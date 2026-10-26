@@ -1,0 +1,387 @@
+<title>NereusSDR Transverters</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: one app-chrome strip with view tabs; Setup view is list + editor, Main view is two slice flags over the radio's rear panel. */
+:root{
+  color-scheme:dark;
+  --page:#06060c; --app:#0f0f1a; --bar:#0a0a14; --panel:#0a0a18; --edge:#304050; --rule:#1a2a3a;
+  --text:#c8d8e8; --bright:#e4eef8; --dim:#8090a0; --faint:#607080;
+  --accent:#00b4d8; --accentDim:#00b4d822; --btn:#1a2a3a; --btnB:#205070; --blue:#0070c0; --blueB:#0090e0;
+  --green:#1a6030; --greenB:#20a040; --greenT:#80ff80; --amber:#604000; --amberB:#906000; --amberT:#ffb800;
+  --red:#7a1c1c; --redB:#c14848; --redT:#ffd0d0; --freq:#00c8f0;
+  --ui:-apple-system,"Segoe UI",Roboto,sans-serif; --mono:ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{background:var(--page);color:var(--text);font:13px/1.4 var(--ui);padding-block:20px 60px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font-size:17px;color:var(--bright);margin:0 0 2px;text-wrap:balance}
+.sub{color:var(--faint);font-size:12px;margin:0 0 14px}
+.views{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.btn{background:var(--btn);border:1px solid var(--btnB);color:var(--text);border-radius:4px;padding:5px 10px;font:12px var(--ui);cursor:pointer;user-select:none;text-align:center}
+.btn:hover{border-color:var(--blueB)}
+.btn:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.btn.on{background:var(--blue);border-color:var(--blueB);color:#fff}
+.btn.dis{background:#141c26;border-color:#253040;color:#506070;cursor:not-allowed}
+.btn.danger{background:transparent;border-color:#5a2a2a;color:#d08080}
+.win{background:var(--app);border:1px solid var(--edge);border-radius:4px;box-shadow:0 8px 28px #000a;overflow:hidden;max-width:1060px}
+.wtitle{background:linear-gradient(#3a4a5a,#2a3a4a 50%,#1a2a38);color:var(--bright);font-size:11px;font-weight:600;padding:5px 10px;border-bottom:1px solid #0a1a28}
+/* setup */
+.setup{display:grid;grid-template-columns:190px 1fr;min-height:560px}
+.tree{background:var(--bar);border-right:1px solid var(--rule);padding:8px 0;font-size:12px}
+.tree div{padding:3px 14px;color:var(--dim)}
+.tree .grp{color:var(--faint);text-transform:uppercase;letter-spacing:.07em;font-size:10px;margin-top:8px}
+.tree .cur{background:#0f3550;color:var(--bright)}
+.tree .ti{cursor:pointer}
+.tree .ti:hover{color:var(--bright)}
+.grid{border-collapse:collapse;font-size:12px;min-width:560px}
+.grid th{background:#1a2a3a;color:var(--dim);font-weight:500;padding:4px 6px;border-bottom:1px solid var(--edge);text-align:center;white-space:nowrap}
+.grid td{padding:3px 6px;border-bottom:1px solid #141e2a;text-align:center}
+.grid td.b{text-align:left;font:12px var(--mono);color:var(--bright);white-space:nowrap}
+.grid td.n{text-align:left;color:var(--faint);font-size:11px}
+.grid tr.xvr td.b{color:var(--amberT)}
+.grid tr.sel td{background:#0f3550}
+.grid tr{cursor:default}
+.scroll{overflow-x:auto}
+.sec{color:var(--accent);font-size:11px;letter-spacing:.06em;text-transform:uppercase;margin:12px 0 6px}
+.tabs{display:flex;gap:4px;margin-bottom:8px}
+.grid input[type=number]{width:62px;text-align:right}
+.grid select{min-width:0}
+.pg{padding:14px 16px;min-width:0}
+.pgh{font-size:13px;color:var(--bright);font-weight:600;margin-bottom:10px}
+.split{display:grid;grid-template-columns:230px 1fr;gap:14px;align-items:start}
+.list{border:1px solid var(--rule);border-radius:3px;background:var(--panel)}
+.li{display:grid;grid-template-columns:18px 1fr auto;gap:8px;align-items:center;padding:7px 9px;border-bottom:1px solid #141e2a;cursor:pointer}
+.li:hover{background:#0c2234}
+.li.sel{background:#0f3550}
+.li .nm{font:600 13px var(--mono);color:var(--bright)}
+.li .rg{font:11px var(--mono);color:var(--dim)}
+.li .tg{font-size:10px;color:var(--faint);text-align:right;line-height:1.3}
+.li.off .nm,.li.off .rg{color:#506070}
+.addrow{padding:8px 9px;display:flex;justify-content:space-between;align-items:center;color:var(--faint);font-size:11px}
+fieldset{border:1px solid var(--rule);border-radius:3px;margin:0 0 10px;padding:8px 10px 10px;min-width:0}
+legend{color:var(--accent);font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:0 4px}
+.f{display:grid;grid-template-columns:150px minmax(0,1fr);gap:6px 10px;align-items:center}
+.f label{color:var(--dim);font-size:12px}
+input[type=text],input[type=number],select{background:var(--btn);border:1px solid var(--edge);color:var(--bright);border-radius:3px;padding:3px 6px;font:12px var(--mono);width:120px}
+select{width:auto;min-width:150px;font-family:var(--ui)}
+.unit{color:var(--faint);font-size:11px;margin-left:5px}
+.calc{grid-column:1/-1;font:12px var(--mono);color:var(--greenT);background:#0a1a10;border:1px solid #1a4028;border-radius:3px;padding:5px 8px}
+.calc.bad{color:var(--amberT);background:#1a1206;border-color:var(--amberB)}
+.hint{grid-column:2;color:var(--faint);font-size:11px;margin-top:-2px}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg .btn{padding:4px 9px}
+.pins{display:grid;grid-template-columns:70px repeat(7,24px);gap:4px;align-items:center}
+.pins .h{color:var(--faint);font-size:10px;text-align:center}
+.pin{width:22px;height:20px;border:1px solid var(--edge);background:var(--btn);border-radius:3px;cursor:pointer}
+.pin.on{background:var(--accent);border-color:var(--accent)}
+.pins label{color:var(--dim);font-size:11px}
+.top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.chk{display:flex;gap:5px;align-items:center;color:var(--text);font-size:12px}
+.adj{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:4px;margin-top:6px}
+.adj div{display:flex;flex-direction:column;gap:2px;align-items:center}
+.adj span{font-size:10px;color:var(--faint)}
+.adj input{width:100%;text-align:center;padding:2px}
+/* main window */
+.main{padding:14px;display:grid;gap:14px}
+.toolrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;position:relative}
+.flags{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.flag{background:#0b0f1c;border:1px solid var(--edge);border-radius:3px;padding:8px 10px;position:relative}
+.flag.act{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.fh{display:flex;align-items:center;gap:6px}
+.fh .bw{font:600 12px var(--mono);color:var(--freq)}
+.fh .sp{flex:1}
+.letter{background:var(--accent);color:#001018;font:700 12px var(--ui);padding:1px 6px;border-radius:2px}
+.txb{border:1px solid var(--edge);color:var(--dim);font-size:10px;padding:1px 5px;border-radius:2px}
+.txb.on{background:var(--red);border-color:var(--redB);color:var(--redT)}
+.xv{font:700 11px var(--mono);color:#001018;background:var(--amberT);padding:1px 6px;border-radius:2px}
+.xv.ro{background:transparent;color:var(--amberT);border:1px solid var(--amberT)}
+.fq{margin:6px 0 4px;border:1px solid var(--edge);background:#000;border-radius:3px;display:flex;align-items:center}
+.fq input{background:transparent;border:0;color:var(--freq);font:600 26px var(--mono);text-align:right;width:100%;padding:4px 8px}
+.meta{font:11px var(--mono);color:var(--dim);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.meta b{color:var(--text);font-weight:500}
+.sm{display:flex;align-items:center;gap:6px;margin-top:6px;font:11px var(--mono)}
+.smbar{flex:1;height:8px;background:#101a28;border-radius:2px;overflow:hidden}
+.smbar i{display:block;height:100%;background:var(--accent)}
+.smv{color:var(--freq);width:70px;text-align:right}
+.warn{margin-top:6px;font-size:11px;color:var(--amberT);background:#1a1206;border:1px solid var(--amberB);border-radius:3px;padding:4px 7px}
+.fbtns{display:flex;gap:4px;margin-top:8px;flex-wrap:wrap}
+.fbtns .btn{padding:3px 8px;font-size:11px}
+.menu{position:absolute;top:32px;left:0;z-index:5;background:#101826;border:1px solid var(--edge);border-radius:4px;box-shadow:0 10px 26px #000c;padding:8px;width:310px}
+.menu .lbl{font-size:10px;color:var(--faint);text-transform:uppercase;letter-spacing:.07em;margin:2px 0 4px}
+.bgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:8px}
+.bgrid .btn{padding:6px 0;font:600 12px var(--mono)}
+.bgrid .btn.xvb{border-color:var(--amberB);color:var(--amberT)}
+.bgrid .btn.xvb.on{background:var(--amber);color:#fff}
+/* rear panel */
+.rear{background:linear-gradient(#b8bec6,#9aa1aa);border-radius:6px;padding:12px 14px 10px;color:#222;overflow-x:auto}
+.jacks{display:flex;gap:14px;min-width:620px;align-items:flex-end}
+.jack{display:flex;flex-direction:column;align-items:center;gap:4px;width:66px;position:relative}
+.jack .lab{font:700 10px var(--ui);letter-spacing:.04em;color:#333}
+.jack .bnc{width:40px;height:40px;border-radius:50%;background:radial-gradient(circle at 50% 50%,#d8d8d0 0 5px,#5a5a50 6px 8px,#e0e2dc 9px 15px,#8a8c86 16px 19px,#c6c8c2 20px);box-shadow:0 2px 3px #0006}
+.jack .who{height:18px;display:flex;gap:3px}
+.jack .who span{background:var(--accent);color:#001018;font:700 11px var(--ui);padding:0 5px;border-radius:2px}
+.jack.use .bnc{box-shadow:0 0 0 3px var(--accent),0 2px 3px #0006}
+.jack.wait .bnc{box-shadow:0 0 0 3px var(--amberT),0 2px 3px #0006}
+.jack.wait .who span{background:var(--amberT)}
+.rx{display:flex;min-width:620px;margin-top:6px;gap:14px}
+.rx div{border-top:2px solid #444;font:10px var(--ui);color:#333;padding-top:2px;text-align:center}
+.legend{font-size:11px;color:var(--faint)}
+@media (max-width:760px){.setup{grid-template-columns:1fr}.tree{display:none}.split{grid-template-columns:1fr}.f{grid-template-columns:1fr}.hint{grid-column:1}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<h1>Transverters</h1>
+<p class="sub">Design mockup for OZ1CT's ANAN-7000DLE. The three transverters and their settings come from his Thetis screenshots; the band output pins are examples. Everything on this page responds to clicks and typing.</p>
+
+<div class="views" role="tablist">
+  <button class="btn on" id="vSetup" role="tab">Setup</button>
+  <button class="btn" id="vMain" role="tab">Main window</button>
+</div>
+
+<!-- SETUP VIEW -->
+<section id="setupView" class="win">
+  <div class="wtitle">Setup</div>
+  <div class="setup">
+    <nav class="tree" aria-label="Setup pages">
+      <div class="grp">Hardware</div>
+      <div class="ti" data-pg="ant" tabindex="0">Antenna Control</div><div class="ti" data-pg="oc" tabindex="0">Band Outputs</div><div class="ti cur" data-pg="xv" tabindex="0">Transverters</div>
+      <div class="grp">Transmit</div>
+      <div class="ti" data-pg="pa" tabindex="0">PA Gain by Band</div>
+    </nav>
+    <div class="pg" id="pg-xv">
+      <div class="pgh">Transverters</div>
+      <div class="split">
+        <div>
+          <div class="list" id="xlist"></div>
+          <div class="addrow"><span id="countTxt"></span><button class="btn" id="addBtn">Add transverter</button></div>
+          <label class="chk" style="padding:4px 9px"><input type="checkbox" id="tunePwr"> TUNE uses each transverter's remembered power</label>
+        </div>
+        <div id="editor"></div>
+      </div>
+    </div>
+    <div class="pg" id="pg-ant" hidden></div>
+    <div class="pg" id="pg-oc" hidden></div>
+    <div class="pg" id="pg-pa" hidden></div>
+  </div>
+</section>
+
+<!-- MAIN VIEW -->
+<section id="mainView" class="win" hidden>
+  <div class="wtitle">NereusSDR · ANAN-7000DLE</div>
+  <div class="main">
+    <div class="toolrow">
+      <button class="btn" id="bandBtn">BAND</button>
+      <span class="legend">Band buttons act on the active slice. Click a slice flag to make it active, or type a frequency in it.</span>
+      <div class="menu" id="bandMenu" hidden></div>
+    </div>
+    <div class="flags" id="flags"></div>
+    <div>
+      <div class="legend" style="margin-bottom:6px">Rear panel: which jack each slice is listening on</div>
+      <div class="rear">
+        <div class="jacks" id="jacks"></div>
+        <div class="rx"><div style="width:80px">second receiver</div><div style="flex:1">first receiver (one jack at a time)</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+const JACKS=["RX2","XVTR IN","EXT 1","RX BYPASS","ANT3","ANT2","ANT1"];
+const SECOND=new Set(["RX2"]);
+const HAM=[[1.8,2,"160 m"],[3.5,4,"80 m"],[5.3,5.41,"60 m"],[7,7.3,"40 m"],[10.1,10.15,"30 m"],[14,14.35,"20 m"],[18.068,18.168,"17 m"],[21,21.45,"15 m"],[24.89,24.99,"12 m"],[28,29.7,"10 m"],[50,54,"6 m"],[144,148,"2 m"]];
+let xv=[
+ {name:"144H",on:true,b:144,e:146,lo:116,le:0,gain:40,input:"XVTR IN",tx:"xvtr",drive:59.0,power:100,adj:[0,0,0,0,0,0,0,0,0],rxp:[0,0,0,0,0,0,0],txp:[1,0,0,0,0,0,0]},
+ {name:"144V",on:true,b:144,e:146,lo:116,le:0,gain:40,input:"RX2",tx:"rx",drive:63.1,power:100,adj:[0,0,0,0,0,0,0,0,0],rxp:[0,1,0,0,0,0,0],txp:[0,0,0,0,0,0,0]},
+ {name:"1296",on:true,b:1296,e:1298,lo:1152,le:0,gain:40,input:"same",tx:"xvtr",drive:63.1,power:100,adj:[0,0,0,0,0,0,0,0,0],rxp:[0,0,1,0,0,0,0],txp:[0,0,1,0,0,0,0]}
+];
+let sel=0;
+const slices=[{L:"A",x:0,f:144.120,tx:true,dbm:-118},{L:"B",x:1,f:144.120,tx:false,dbm:-121}];
+let active=0;
+const $=id=>document.getElementById(id);
+const fmt=(v,d=3)=>Number(v).toFixed(d);
+function ifBand(f){for(const[a,b,n]of HAM){if(f>=a&&f<=b)return n}return null}
+function tunable(f){return (f>=0&&f<=61.44)||(f>=144&&f<=148)}
+function jackOf(t){if(t.input!=="same")return t.input;const bi=BANDS.indexOf(ifBand(t.b-t.lo));return bi<0?"ANT1":bandJack(bi,true)}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+
+function renderList(){
+  $("xlist").innerHTML=xv.map((t,i)=>`<div class="li ${i===sel?"sel":""} ${t.on?"":"off"}" data-i="${i}" tabindex="0">
+    <input type="checkbox" ${t.on?"checked":""} data-en="${i}" aria-label="Enable ${esc(t.name)}">
+    <div><div class="nm">${esc(t.name)||"(unnamed)"}</div><div class="rg">${+t.b}–${+t.e} MHz</div></div>
+    <div class="tg">${esc(t.input==="same"?"IF band jack":t.input)}<br>${t.tx==="rx"?"receive only":t.tx==="xvtr"?"XVTR out":"main out"}</div></div>`).join("");
+  $("countTxt").textContent=`${xv.length} of 14`;
+  $("addBtn").className="btn"+(xv.length>=14?" dis":"");
+  $("xlist").querySelectorAll(".li").forEach(el=>el.onclick=e=>{if(e.target.dataset.en!==undefined)return;sel=+el.dataset.i;renderSetup()});
+  $("xlist").querySelectorAll("[data-en]").forEach(el=>el.onchange=()=>{xv[+el.dataset.en].on=el.checked;renderSetup()});
+}
+function renderEditor(){
+  const t=xv[sel];if(!t){$("editor").innerHTML="";return}
+  const lo1=t.b-t.lo+t.le/1000,lo2=t.e-t.lo+t.le/1000,ok=tunable(lo1)&&tunable(lo2),band=ifBand(lo1);
+  const rcv=SECOND.has(jackOf(t))?"second receiver":"first receiver";
+  $("editor").innerHTML=`
+  <div class="top"><label class="chk"><input type="checkbox" id="eOn" ${t.on?"checked":""}> Enabled</label>
+    <span class="sp" style="flex:1"></span><button class="btn danger" id="eDel">Remove</button></div>
+  <fieldset><legend>Frequencies</legend><div class="f">
+    <label for="eName">Name on band button</label><div><input type="text" id="eName" maxlength="5" value="${esc(t.name)}"></div>
+    <label for="eB">Covers</label><div><input type="number" step="0.001" id="eB" value="${t.b}"> <span class="unit">to</span> <input type="number" step="0.001" id="eE" value="${t.e}"><span class="unit">MHz</span></div>
+    <label for="eLo">Local oscillator</label><div><input type="number" step="0.1" id="eLo" value="${t.lo}"><span class="unit">MHz</span></div>
+    <label for="eLe">LO error</label><div><input type="number" step="0.001" id="eLe" value="${t.le}"><span class="unit">kHz</span></div>
+    <div class="calc ${ok?"":"bad"}">${ok?`Radio tunes ${fmt(lo1)} to ${fmt(lo2)} MHz${band?` (${band})`:""}`:`The radio can't tune ${fmt(lo1)} to ${fmt(lo2)} MHz. Check the local oscillator.`}</div>
+  </div></fieldset>
+  <fieldset><legend>Receive</legend><div class="f">
+    <label for="eIn">Input jack</label><div><select id="eIn">
+      <option value="same" ${t.input==="same"?"selected":""}>Same as the ${band||"IF"} band (${jackOf({...t,input:"same"})})</option>
+      ${JACKS.slice().reverse().map(j=>`<option ${t.input===j?"selected":""}>${j}</option>`).join("")}</select></div>
+    <div class="hint">Listens on the radio's ${rcv}.</div>
+    <label for="eG">Transverter gain</label><div><input type="number" step="0.1" id="eG" value="${t.gain}"><span class="unit">dB</span></div>
+    <div class="hint">S-meter and display read ${fmt(Math.abs(t.gain),1)} dB ${t.gain>=0?"lower":"higher"} so they show the signal at the antenna.</div>
+  </div></fieldset>
+  <fieldset><legend>Transmit</legend><div class="f">
+    <label>Transmit through</label><div class="seg">
+      <button class="btn ${t.tx==="xvtr"?"on":""}" data-tx="xvtr">XVTR output, radio PA off</button>
+      <button class="btn ${t.tx==="main"?"on":""}" data-tx="main">Antenna output, radio PA on</button>
+      <button class="btn ${t.tx==="rx"?"on":""}" data-tx="rx">Receive only</button></div>
+    ${t.tx==="rx"?`<div class="hint">MOX, TUNE and PTT are disabled on slices using ${esc(t.name)}.</div>`:
+    `<div class="hint">${t.tx==="xvtr"?"The radio's transverter relay switches on and its PA stays off.":"Full power reaches the antenna jacks. Only for a transverter that takes high drive."}</div>
+    <label for="eD">Drive gain</label><div><input type="number" step="0.1" id="eD" value="${t.drive}"><span class="unit">dB</span></div>
+    <label for="eP">Remembered power</label><div><input type="number" min="0" max="100" id="eP" value="${t.power}"><span class="unit">% on the RF Power slider</span></div>
+    <label>Drive adjust</label><div class="adj">${t.adj.map((v,i)=>`<div><span>${(i+1)*10}%</span><input type="number" step="0.1" data-adj="${i}" value="${v}"></div>`).join("")}</div>`}
+  </div></fieldset>
+  <fieldset><legend>Band output pins</legend>
+    <div class="pins"><span></span>${[1,2,3,4,5,6,7].map(n=>`<span class="h">${n}</span>`).join("")}
+      <label>Receive</label>${t.rxp.map((v,i)=>`<button class="pin ${v?"on":""}" data-p="rxp" data-i="${i}" aria-label="Receive pin ${i+1}" aria-pressed="${!!v}"></button>`).join("")}
+      <label>Transmit</label>${t.txp.map((v,i)=>`<button class="pin ${v?"on":""}" data-p="txp" data-i="${i}" aria-label="Transmit pin ${i+1}" aria-pressed="${!!v}"></button>`).join("")}
+    </div></fieldset>`;
+  const num=(id,k)=>{$(id).onchange=e=>{t[k]=parseFloat(e.target.value)||0;renderSetup(id)}};
+  $("eOn").onchange=e=>{t.on=e.target.checked;renderSetup()};
+  $("eName").oninput=e=>{t.name=e.target.value.toUpperCase();renderList()};
+  num("eB","b");num("eE","e");num("eLo","lo");num("eLe","le");num("eG","gain");
+  $("eIn").onchange=e=>{t.input=e.target.value;renderSetup()};
+  if($("eD")){num("eD","drive");num("eP","power")}
+  $("editor").querySelectorAll("[data-adj]").forEach(el=>el.onchange=()=>{t.adj[+el.dataset.adj]=parseFloat(el.value)||0});
+  $("editor").querySelectorAll("[data-tx]").forEach(el=>el.onclick=()=>{t.tx=el.dataset.tx;renderSetup()});
+  $("editor").querySelectorAll(".pin").forEach(el=>el.onclick=()=>{const a=t[el.dataset.p];a[+el.dataset.i]^=1;renderEditor()});
+  $("eDel").onclick=()=>{xv.splice(sel,1);slices.forEach(s=>{if(s.x===sel)s.x=-1;else if(s.x>sel)s.x--});sel=Math.max(0,sel-1);renderSetup()};
+}
+/* ---------- per-band pages that transverters touch ---------- */
+const BANDS=["160 m","80 m","60 m","40 m","30 m","20 m","17 m","15 m","12 m","10 m","6 m","2 m"];
+const ant=BANDS.map((b,i)=>({rx:i<5?3:i<10?2:1,byps:0,ext1:0,xvtr:b==="10 m"?1:0,tx:i<5?3:i<10?2:1}));
+const hfOc=BANDS.map(()=>({rxp:[0,0,0,0,0,0,0],txp:[0,0,0,0,0,0,0]}));
+const hfGain=[47.9,50.5,50.8,50.8,50.9,50.9,50.5,47.0,47.9,46.5,44.6,100.0];
+const hfAdj=BANDS.map(()=>[0,0,0,0,0,0,0,0,0]);
+const ACTIONS=["MOX, TUNE and 2-Tone","MOX only","TUNE only","2-Tone only","MOX and TUNE","MOX and 2-Tone","TUNE and 2-Tone"];
+const pinAct={hf:[0,0,0,0,0,0,0],xv:[0,0,0,0,0,0,0]};
+let page="xv",ocTab="xv",paSel={kind:"xv",i:0};
+function bandJack(bi,onXvtr){const a=ant[bi];if(onXvtr&&a.xvtr)return"XVTR IN";if(a.ext1)return"EXT 1";if(a.byps)return"RX BYPASS";return"ANT"+a.rx}
+function usersOf(bi){return xv.filter(t=>t.on&&t.input==="same"&&ifBand(t.b-t.lo)===BANDS[bi]).map(t=>t.name)}
+function renderAnt(){
+  const radios=(bi,k)=>[1,2,3].map(n=>`<td><input type="radio" name="${k}${bi}" data-a="${k}" data-bi="${bi}" value="${n}" ${ant[bi][k]===n?"checked":""} aria-label="${BANDS[bi]} ${k} antenna ${n}"></td>`).join("");
+  const box=(bi,k)=>`<td><input type="checkbox" data-c="${k}" data-bi="${bi}" ${ant[bi][k]?"checked":""} aria-label="${BANDS[bi]} ${k}"></td>`;
+  $("pg-ant").innerHTML=`<div class="pgh">Antenna Control</div><div class="scroll"><table class="grid">
+   <tr><th></th><th colspan="3">Receive</th><th>BYPS</th><th>EXT1</th><th>XVTR</th><th colspan="3">Transmit</th><th style="text-align:left">Transverters using this band's jack</th></tr>
+   <tr><th>Band</th><th>1</th><th>2</th><th>3</th><th></th><th></th><th></th><th>1</th><th>2</th><th>3</th><th></th></tr>
+   ${BANDS.map((b,bi)=>`<tr><td class="b">${b}</td>${radios(bi,"rx")}${box(bi,"byps")}${box(bi,"ext1")}${box(bi,"xvtr")}${radios(bi,"tx")}<td class="n">${usersOf(bi).map(n=>`${esc(n)} → ${bandJack(bi,true)}`).join(", ")}</td></tr>`).join("")}
+  </table></div><p class="legend">The XVTR box only applies while a slice is on a transverter whose input is "same as the IF band". The separate XVTR row is gone: each transverter now carries its own input jack.</p>`;
+  $("pg-ant").querySelectorAll("[data-a]").forEach(el=>el.onchange=()=>{ant[+el.dataset.bi][el.dataset.a]=+el.value;renderAnt()});
+  $("pg-ant").querySelectorAll("[data-c]").forEach(el=>el.onchange=()=>{const a=ant[+el.dataset.bi],k=el.dataset.c;a[k]=el.checked?1:0;if(k==="byps"&&a.byps)a.ext1=0;if(k==="ext1"&&a.ext1)a.byps=0;renderAnt()});
+}
+function pinCells(o,key,attr){return o[key].map((v,i)=>`<td><button class="pin ${v?"on":""}" ${attr} data-k="${key}" data-i="${i}" aria-pressed="${!!v}" aria-label="${key==="rxp"?"Receive":"Transmit"} pin ${i+1}"></button></td>`).join("")}
+function renderOc(){
+  const xvTab=ocTab==="xv",grp=xvTab?"xv":"hf";
+  const rows=xvTab?xv.map((t,i)=>`<tr class="xvr"><td class="b">${esc(t.name)}${t.on?"":" (off)"}</td>${pinCells(t,"rxp",`data-x="${i}"`)}${pinCells(t,"txp",`data-x="${i}"`)}</tr>`).join("")
+    :BANDS.map((b,bi)=>`<tr><td class="b">${b}</td>${pinCells(hfOc[bi],"rxp",`data-h="${bi}"`)}${pinCells(hfOc[bi],"txp",`data-h="${bi}"`)}</tr>`).join("");
+  $("pg-oc").innerHTML=`<div class="pgh">Band Outputs</div>
+   <div class="tabs"><button class="btn ${xvTab?"":"on"}" data-t="hf">HF</button><button class="btn ${xvTab?"on":""}" data-t="xv">Transverters</button></div>
+   <div class="scroll"><table class="grid"><tr><th></th><th colspan="7">Receive pins</th><th colspan="7">Transmit pins</th></tr>
+   <tr><th>${xvTab?"Transverter":"Band"}</th>${[1,2,3,4,5,6,7,1,2,3,4,5,6,7].map(n=>`<th>${n}</th>`).join("")}</tr>${rows}</table></div>
+   <div class="sec">Transmit pin action (${xvTab?"all transverters":"HF bands"})</div>
+   <div class="f">${pinAct[grp].map((v,i)=>`<label for="pa${i}">Pin ${i+1}</label><div><select id="pa${i}" data-pa="${i}">${ACTIONS.map((a,ai)=>`<option value="${ai}" ${v===ai?"selected":""}>${a}</option>`).join("")}</select></div>`).join("")}</div>`;
+  $("pg-oc").querySelectorAll("[data-t]").forEach(el=>el.onclick=()=>{ocTab=el.dataset.t;renderOc()});
+  $("pg-oc").querySelectorAll(".pin").forEach(el=>el.onclick=()=>{const o=el.dataset.x!==undefined?xv[+el.dataset.x]:hfOc[+el.dataset.h];o[el.dataset.k][+el.dataset.i]^=1;renderOc()});
+  $("pg-oc").querySelectorAll("[data-pa]").forEach(el=>el.onchange=()=>{pinAct[grp][+el.dataset.pa]=+el.value});
+}
+function renderPa(){
+  const cur=paSel.kind==="xv"?xv[paSel.i]:null,adj=cur?cur.adj:hfAdj[paSel.i],nm=cur?cur.name:BANDS[paSel.i];
+  const row=(kind,i,label,val,cls)=>`<tr class="${cls} ${paSel.kind===kind&&paSel.i===i?"sel":""}" data-sel="${kind}:${i}"><td class="b">${label}</td><td><input type="number" step="0.1" data-g="${kind}:${i}" value="${val}" aria-label="${label} gain"></td><td class="n">dB</td></tr>`;
+  $("pg-pa").innerHTML=`<div class="pgh">PA Gain by Band · ANAN-7000DLE</div><div class="split" style="grid-template-columns:minmax(0,260px) 1fr">
+   <div class="scroll"><table class="grid" style="min-width:0;width:100%">
+    ${BANDS.map((b,i)=>row("hf",i,b,hfGain[i],"")).join("")}
+    <tr><th colspan="3" style="text-align:left">Transverters</th></tr>
+    ${xv.map((t,i)=>row("xv",i,esc(t.name),t.drive,"xvr")).join("")}</table></div>
+   <div><div class="sec">Drive adjust for ${esc(nm)}</div><div class="adj">${adj.map((v,i)=>`<div><span>${(i+1)*10}%</span><input type="number" step="0.1" data-pj="${i}" value="${v}"></div>`).join("")}</div>
+   <p class="legend">Click a row to edit its drive adjust. Transverter rows are the same values as each transverter's Drive gain on the Transverters page.</p></div></div>`;
+  $("pg-pa").querySelectorAll("[data-sel]").forEach(el=>el.onclick=e=>{if(e.target.tagName==="INPUT")return;const[k,i]=el.dataset.sel.split(":");paSel={kind:k,i:+i};renderPa()});
+  $("pg-pa").querySelectorAll("[data-g]").forEach(el=>{el.onfocus=()=>{const[k,i]=el.dataset.g.split(":");if(paSel.kind!==k||paSel.i!==+i){paSel={kind:k,i:+i};renderPa();$("pg-pa").querySelector(`[data-g="${k}:${i}"]`).focus()}};
+    el.onchange=()=>{const[k,i]=el.dataset.g.split(":");const v=parseFloat(el.value)||0;if(k==="xv")xv[+i].drive=v;else hfGain[+i]=v}});
+  $("pg-pa").querySelectorAll("[data-pj]").forEach(el=>el.onchange=()=>{adj[+el.dataset.pj]=parseFloat(el.value)||0});
+}
+function renderSetup(){
+  document.querySelectorAll(".tree .ti").forEach(el=>el.classList.toggle("cur",el.dataset.pg===page));
+  ["xv","ant","oc","pa"].forEach(p=>$("pg-"+p).hidden=p!==page);
+  if(page==="xv"){renderList();renderEditor()}else if(page==="ant")renderAnt();else if(page==="oc")renderOc();else renderPa();
+}
+document.querySelectorAll(".tree .ti").forEach(el=>{el.onclick=()=>{page=el.dataset.pg;renderSetup()};el.onkeydown=e=>{if(e.key==="Enter"){page=el.dataset.pg;renderSetup()}}});
+$("addBtn").onclick=()=>{if(xv.length>=14)return;xv.push({name:"NEW",on:false,b:432,e:434,lo:404,le:0,gain:0,input:"same",tx:"xvtr",drive:63.1,power:100,adj:[0,0,0,0,0,0,0,0,0],rxp:[0,0,0,0,0,0,0],txp:[0,0,0,0,0,0,0]});sel=xv.length-1;renderSetup()};
+
+/* ---------- main window ---------- */
+function covering(f){return xv.findIndex(t=>t.on&&f>=t.b&&f<=t.e)}
+function setFreq(s,f){
+  const cur=xv[s.x];
+  if(!(cur&&cur.on&&f>=cur.b&&f<=cur.e)) s.x=covering(f); // a slice already on a covering transverter stays on it
+  s.f=f;
+}
+function routing(){
+  // first receiver serves one jack: the transmitting slice wins, then slice order
+  const need=slices.map(s=>{const t=xv[s.x];if(t&&t.on)return jackOf(t);const bi=BANDS.indexOf(ifBand(s.f));return bi<0?"ANT1":bandJack(bi,false)});
+  const order=slices.map((s,i)=>i).sort((a,b)=>(slices[b].tx-slices[a].tx)||(a-b));
+  let firstJack=null;const wait=new Set();
+  for(const i of order){if(SECOND.has(need[i]))continue;if(firstJack===null)firstJack=need[i];else if(need[i]!==firstJack)wait.add(i)}
+  return{need,wait,firstJack};
+}
+function renderFlags(){
+  const r=routing();
+  $("flags").innerHTML=slices.map((s,i)=>{
+    const t=xv[s.x],on=t&&t.on,ifF=on?s.f-t.lo+t.le/1000:s.f,ro=on&&t.tx==="rx";
+    const meter=on?s.dbm+40-t.gain:s.dbm;
+    const pct=Math.max(0,Math.min(100,(meter+127)/0.9));
+    return `<div class="flag ${i===active?"act":""}" data-s="${i}">
+      <div class="fh"><span class="bw">2.4K</span>${on?`<span class="xv ${ro?"ro":""}" title="${ro?"Receive only":"Transverter"}">${esc(t.name)}</span>`:""}<span class="sp"></span>
+        <span class="txb ${s.tx?"on":""}">TX</span><span class="letter">${s.L}</span></div>
+      <div class="fq"><input aria-label="Slice ${s.L} frequency in MHz" data-fq="${i}" value="${fmt(s.f,6)}"></div>
+      <div class="meta"><span>${on?`IF <b>${fmt(ifF,6)}</b> MHz`:""}</span><span>Jack <b>${esc(r.need[i])}</b></span><span><b>CW</b></span></div>
+      <div class="sm"><span>S</span><div class="smbar"><i style="width:${pct}%"></i></div><span class="smv">${fmt(meter,0)} dBm</span></div>
+      ${r.wait.has(i)?`<div class="warn">Not receiving: the first receiver is listening on ${esc(r.firstJack)} for the transmit slice. This slice needs ${esc(r.need[i])}.</div>`:""}
+      <div class="fbtns"><button class="btn ${s.tx?"on":""}" data-tx="${i}">Make TX slice</button>
+        <button class="btn ${ro&&s.tx?"dis":""}" title="${ro?esc(t.name)+" is receive only":""}">MOX</button>
+        <button class="btn ${ro&&s.tx?"dis":""}" title="${ro?esc(t.name)+" is receive only":""}">TUNE</button></div>
+    </div>`}).join("");
+  $("flags").querySelectorAll(".flag").forEach(el=>el.addEventListener("click",e=>{if(e.target.closest("input,button"))return;active=+el.dataset.s;renderMain()}));
+  $("flags").querySelectorAll("[data-fq]").forEach(el=>{
+    el.onfocus=()=>{active=+el.dataset.fq;$("flags").querySelectorAll(".flag").forEach((f,i)=>f.classList.toggle("act",i===active))};
+    el.onkeydown=e=>{if(e.key==="Enter")el.blur()};
+    el.onchange=()=>{const v=parseFloat(el.value);if(!isNaN(v))setFreq(slices[+el.dataset.fq],v);renderMain()}});
+  $("flags").querySelectorAll("[data-tx]").forEach(el=>el.onclick=()=>{slices.forEach((s,i)=>s.tx=i===+el.dataset.tx);renderMain()});
+}
+function renderJacks(){
+  const r=routing();
+  $("jacks").innerHTML=JACKS.map(j=>{
+    const who=slices.map((s,i)=>({s,i})).filter(o=>r.need[o.i]===j);
+    const waiting=who.length&&who.every(o=>r.wait.has(o.i));
+    return `<div class="jack ${who.length?(waiting?"wait":"use"):""}"><div class="who">${who.map(o=>`<span>${o.s.L}</span>`).join("")}</div><div class="bnc"></div><div class="lab">${j}</div></div>`}).join("");
+}
+function renderMenu(){
+  const s=slices[active];
+  const hf=["160","80","60","40","30","20","17","15","12","10","6","2"];
+  $("bandMenu").innerHTML=`<div class="lbl">Slice ${s.L} · HF, 6 m and 2 m</div><div class="bgrid">${hf.map(b=>`<button class="btn" data-hf="${b}">${b}</button>`).join("")}</div>
+    <div class="lbl">Transverters</div><div class="bgrid">${xv.map((t,i)=>`<button class="btn xvb ${s.x===i&&t.on?"on":""} ${t.on?"":"dis"}" data-xb="${i}" ${t.on?"":`title="Turned off in Setup"`}>${esc(t.name)}</button>`).join("")}</div>`;
+  $("bandMenu").querySelectorAll("[data-xb]").forEach(el=>el.onclick=()=>{const i=+el.dataset.xb;if(!xv[i].on)return;s.x=i;if(!(s.f>=xv[i].b&&s.f<=xv[i].e))s.f=xv[i].b+0.1;$("bandMenu").hidden=true;renderMain()});
+  const hfF={"160":1.84,"80":3.573,"60":5.357,"40":7.074,"30":10.136,"20":14.074,"17":18.1,"15":21.074,"12":24.915,"10":28.074,"6":50.313,"2":144.174};
+  $("bandMenu").querySelectorAll("[data-hf]").forEach(el=>el.onclick=()=>{s.x=-1;s.f=hfF[el.dataset.hf];$("bandMenu").hidden=true;renderMain()});
+}
+function renderMain(){renderFlags();renderJacks();renderMenu()}
+$("bandBtn").onclick=()=>{renderMenu();$("bandMenu").hidden=!$("bandMenu").hidden};
+document.addEventListener("click",e=>{if(!e.target.closest("#bandMenu,#bandBtn"))$("bandMenu").hidden=true});
+
+function show(v){$("setupView").hidden=v!=="setup";$("mainView").hidden=v!=="main";$("vSetup").classList.toggle("on",v==="setup");$("vMain").classList.toggle("on",v==="main");if(v==="main")renderMain();else renderSetup()}
+$("vSetup").onclick=()=>show("setup");$("vMain").onclick=()=>show("main");
+show(location.hash==="#main"?"main":"setup");
+</script>
