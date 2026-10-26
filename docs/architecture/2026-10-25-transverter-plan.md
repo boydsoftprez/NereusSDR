@@ -482,8 +482,10 @@ Requires Task 4.
 - B blocked by the transmit slice A on XVTR IN: the line reads exactly
   "Not receiving: the first receiver is listening on XVTR IN for the transmit slice. This slice
   needs ANT2." With a non-transmit holder: "... for slice A. ...".
-- Colors: amber text `kAmberText` on `kBadgeWarnBg` with `kAmberBorder`, from
-  `src/gui/styles/WorkspacePalette.h`, as in the mockup.
+- Look: the flag's existing output-notice convention (`m_outputNotice`,
+  `src/gui/widgets/VfoWidget.cpp:1734-1740`): `kAmberText` from
+  `src/gui/styles/WorkspacePalette.h`, `font-size: 10px`, word wrap, no fill, at the foot of the
+  flag, as in the mockup.
 - The line clears when the conflict ends.
 - Capture `flag-not-receiving` looked at and matching the mockup's main window view.
 
@@ -494,8 +496,9 @@ capture.
 worktree (different files), building only when admitted.
 
 - [ ] **Step 1:** Test the text for both holder cases and the clear.
-- [ ] **Step 2:** Add the line to `VfoWidget` below the S-meter row; bind it in
-  `SliceFlagPresentationBinding`.
+- [ ] **Step 2:** Add the line to `VfoWidget` at the foot of the flag as a word-wrapped `QLabel`
+  styled exactly like `m_outputNotice` (`color: kAmberText; font-size: 10px;`), hidden when empty;
+  bind it in `SliceFlagPresentationBinding`.
 - [ ] **Step 3:** Add the preview scene, capture it, look at it; commit signed.
 
 ## Task 7: Bands VHF0 to VHF13 and per-band state
@@ -568,7 +571,7 @@ Gain); AC4.
   `src/core/PaProfileManager.cpp`, `src/gui/setup/PaSetupPages.h`, `.cpp` (rows `:635-700`,
   `currentOnAirBandIndex` `:1046`), `src/models/RadioModel.cpp` (`:5292, 7133, 7685`,
   `paOnAirBandIndex` `:7107-7133`)
-- Modify: `tests/visual/PreviewScenes.cpp` (`pa-gain` shows the Transverters section)
+- Modify: `tests/visual/PreviewScenes.cpp` (`pa-gain` shows the transverter rows)
 - Test: `tests/tst_pa_profile.cpp`
 
 **Interfaces:**
@@ -583,9 +586,9 @@ Gain); AC4.
   38.8 on HL2 (mi0bot `clsHardwareSpecific.cs:768-796`). Each value cited as a named `constexpr`.
 - A profile string in today's field count loads, with transverter rows at the board defaults; a new
   string round-trips all 14 rows; any other field count is refused as today.
-- PA Gain by Band shows a Transverters section after 2 m listing used slots by name (from Task 9;
-  until then by `VHF<n>` label), and "receive only" in place of the gain for a receive-only
-  transverter (wired in Task 10).
+- PA Gain by Band loses its XVTR row and shows one row per used slot after WWV, with no section
+  header (the table has none, and no 2 m row), named (from Task 9; until then by `VHF<n>` label), and "receive
+  only" in place of the gain for a receive-only transverter (wired in Task 10).
 - Capture `pa-gain` looked at.
 
 **Verification:** medium. Unit: `tst_pa_profile`, `tst_pa_gain_profile`. UI capture.
@@ -680,19 +683,25 @@ errors, overlap note); AC18 (Setup pages).
   then directly through `RadioModel::transverterTable()`.
 
 **Acceptance:**
-- Matches the mockup's Setup view: the list (enabled box, name in amber, range, jack, route), "N of
-  14", Add (disabled at 14 with the reason), the TUNE setting, and the editor's four groups.
-- The IF line shows "Radio tunes 28.000 to 30.000 MHz (10 m)" for 144H; for a bad LO it shows the
-  amber text "The radio can't tune <a> to <b> MHz. Check the local oscillator." and the Enabled
-  box is disabled with that reason.
-- The input menu lists "Same as the <IF band> band (<jack>)" then `offeredJacks` in back-panel
-  order; the hint says "first receiver" or "second receiver".
-- "Transmit through" is a three-way segmented control; Receive only hides drive fields and shows
-  the MOX/TUNE/PTT hint; on HL2 the first choice reads "RF output, radio PA off".
+- Matches the mockup's Setup view: the tab sits between OC Outputs and Calibration; the list
+  (enabled box, name, range, LO, jack, route), "N of 14", Add (disabled at 14 with the reason) and
+  Remove, the TUNE setting, and the editor's four groups, all in the existing Setup widgets.
+- The IF line for 144H reads "IF 28.000 to 30.000 MHz, on the 10m row. The radio can tune it." in
+  the green help style; when the board cannot tune it, "... The radio cannot tune this IF, so it
+  stays off." in amber, and the enabled box refuses with that reason.
+- 144H and 144V enabled with the same range: the editor shows "Overlaps 144V; typed frequencies
+  pick 144H unless a slice is already on 144V." (spec 6).
+- The input menu lists "Same as the IF band" then `offeredJacks` in back-panel order; the help
+  under it says "Lands on the first receiver." or "Lands on the second receiver (RX2 jack).", with
+  "Uses the <band> row in Antenna Control." first for "Same as the IF band".
+- "Transmit through" is three radio buttons; Receive only disables (never hides) drive gain, power,
+  drive adjust and the TX pins; on HL2 the first choice reads "RF output, radio PA off".
+- Band output pins: RX and TX rows P1 to P7, the help line, and "Open OC Outputs" opening the
+  Transverters subtab.
 - Drive gain and drive adjust edit the active PA profile's row (same values as PA Gain).
 - Overlapping enabled ranges show the overlap note from spec 6.
-- Antenna Control's new column names transverters whose "same as the IF band" jack comes from
-  each row.
+- Antenna Control loses the XVTR row in both grids; the RX grid's columns close up and a new
+  Transverters column names the transverters that use each row (spec 5.10).
 - The tab is gated by `Transverters` until Task 22.
 - Captures `setup-transverters` and `setup-antenna-control` looked at against the mockup.
 
@@ -804,7 +813,7 @@ flag).
 
 **Files:**
 - Modify: `src/gui/MainWindow.cpp` (band menu `:12650-12665`; Radio > Transverters `:12068-12073`
-  opens the Transverters tab), `src/gui/widgets/VfoWidget.h`, `.cpp`,
+  opens the Transverters tab), the pan BAND flyout, `src/gui/widgets/VfoWidget.h`, `.cpp`,
   `src/gui/SliceFlagPresentationBinding.cpp`
 - Modify: `tests/visual/PreviewScenes.cpp` (scenes `band-menu-transverters`, `flag-transverter`,
   `flag-transverter-receive-only`)
@@ -816,14 +825,21 @@ flag).
   (empty name clears).
 
 **Acceptance:**
-- The band menu shows a Transverters row after HF, 6 m and 2 m with one button per used slot,
-  named as set up; a disabled transverter's button is disabled with "Turned off in Setup"; a click
-  acts on the active slice and moves it to the transverter (to the middle of the range if its
-  frequency is outside).
-- The flag shows the amber name tag (solid; outlined and dashed when receive only), the IF line
-  "IF 28.120000 MHz" and "Jack XVTR IN", matching the mockup.
+- The pan BAND flyout shows a row of transverter buttons after WWV, one per used slot in the
+  flyout's own 48 x 26 buttons, named as set up; it acts on that pan's slice.
+- The menu bar's Band menu shows a Transverters submenu in place of the hidden "&VHF" one
+  (`MainWindow.cpp:12661-12665`); it acts on the active slice.
+- In both, a disabled transverter is disabled with "Turned off in Setup"; a click moves the slice
+  to the transverter (to its remembered frequency, or the middle of the range if that is outside).
+- The flag shows the amber name tag in the header after the TX badge, in the SPLIT badge's place
+  (its 36 x 18 geometry, header spacing 2, `kBadgeWarnBg`, `kAmberBorder`, `kAmberText`; outlined and dashed when receive only),
+  and under the header the IF line "IF 28.120000 MHz · Jack XVTR IN" in the access-line
+  convention, matching the mockup.
+- Above 1 GHz the frequency reads as `updateFreqLabel` already formats it ("1297.000.000").
 - The receive antenna button shows the transverter's jack and is disabled with "Set by 144H in
-  Setup".
+  Setup". `m_rxAntBtn`'s flat style (`VfoWidget.cpp:632-640`) has no disabled rule today, so add
+  `QPushButton:disabled { color: kTextInactive; }` to it; the disabled button must read grey, not
+  `#4488ff`.
 - Captures looked at against the mockup.
 
 **Verification:** medium (UI). Unit for state; UI captures; JJ looks.
@@ -831,7 +847,8 @@ flag).
 **Execution note (advisory):** opus. Requires Tasks 11 and 12.
 
 - [ ] **Step 1:** Tests for the menu row and flag states.
-- [ ] **Step 2:** Implement the row, the tag, the IF line and the disabled button.
+- [ ] **Step 2:** Implement the flyout row, the menu-bar submenu, the tag, the IF line and the
+  disabled button.
 - [ ] **Step 3:** Scenes, capture, look; commit signed.
 
 ## Task 14: Transmit routing on the wire
@@ -900,8 +917,8 @@ when admitted.
   VOX and PTT)
 - Modify: `src/models/TransmitModel.cpp` (`setPowerUsingTargetDbm` `:1851` uses the transverter
   band; TUNE power with the setting)
-- Modify: `src/gui/MainWindow.cpp` and the TX controls that show MOX, TUNE and 2-Tone (disabled with
-  the reason)
+- Modify: `src/gui/MainWindow.cpp` and the TX applet's MOX, TUNE, VOX and 2-Tone buttons (disabled
+  with the reason, in the applet's existing disabled look, as SWR Prot shows it)
 - Test: `tests/tst_transverter_tx_model.cpp` (new), `tests/tst_radio_model_mox_hardware_flip.cpp`
 
 **Interfaces:**
@@ -1005,7 +1022,10 @@ Requires Task 15.
 - VHF12 and VHF13 pins work (not copied: Thetis's missing handlers and `0x70` mask).
 - `extCtrlBandIndex(VHF0) == 13`, `(VHF13) == 26`.
 - The connection sends `rx` or `tx` by its MOX state; masks are pushed before the MOX flip.
-- OC Outputs > Transverters subtab matches the mockup; capture looked at.
+- OC Outputs > Transverters is a subtab after SWL, laid out like the SWL subtab (RX and TX
+  matrices, one row per used transverter, "Reset transverter OC pins"), then the Transverter
+  group's TX pin action box, the same widget the HF subtab has (exclusive per pin). Matches the
+  mockup; capture looked at.
 
 **Verification:** high (external hardware switching). Unit: `tst_oc_matrix`,
 `tst_oc_outputs_transverters_tab`, `tst_p1_regression_freeze`, `tst_p2_regression_freeze`. UI capture.

@@ -268,7 +268,8 @@ per-slice NB migration in `994177c2`. `Slice<N>/RxAntenna` is read once as a mig
 the slice's current band and then deleted. A remembered jack that the connected board does not
 offer falls back to the band default, silently, since the slice keys are not per radio.
 
-- **Picking on a flag** sets only that slice's jack. The band-wide clear from issue #257
+- **Picking on a flag** sets only that slice's jack, through the flag's existing receive antenna
+  menu (the same popup, listing the jacks the board offers). The band-wide clear from issue #257
   (`RadioModel.cpp:25533-25595`) goes: picking ANT1 on slice A no longer changes slice B.
 - **Editing a row in Antenna Control** changes that band's default and clears every slice's
   memory for that band, so the grid stays authoritative as in Thetis and a flag pick is a per-slice
@@ -481,27 +482,52 @@ row, which is never the 100 dB sentinel unless the operator sets it.
 
 ### 5.10 Screens (all in the mockup)
 
-- **Setup > Hardware > Hardware Config > Transverters** (the hidden XVTR tab, renamed and shown): a
-  list of used slots (enabled box, name, range, jack, transmit route), "N of 14", Add, the TUNE
-  setting, and an editor for the selected transverter with four groups: Frequencies (name, covers,
-  LO, LO error, and the IF line), Receive (input jack, which receiver it lands on, gain and what it
-  does to the meter), Transmit (the three-way choice, drive gain, remembered power, drive adjust),
-  Band output pins.
-- **Antenna / ALEX > Antenna Control:** the XVTR row goes. A new column names the transverters
-  whose "same as the IF band" jack comes from each row.
-- **OC Outputs:** a Transverters subtab replaces the VHF placeholder, with its own transmit pin
-  actions.
-- **PA > PA Gain:** a Transverters section after 2 m. A receive-only transverter shows "receive
-  only" in place of its gain.
-- **Band menu:** a Transverters row of buttons named as set up, after the HF, 6 m and 2 m buttons.
-  A disabled transverter shows disabled with the tooltip "Turned off in Setup". The menu acts on
-  the active slice.
-- **Slice flag:** an amber tag with the transverter's name, outlined when receive only. While on a
-  transverter the flag also shows the IF and the jack. The receive antenna button is disabled while
-  on a transverter (5.4), and the amber "Not receiving" line appears when the slice lost the first
-  receiver.
-- The MOX, TUNE and 2-Tone buttons are disabled with the reason while the transmit slice is on a
-  receive-only transverter.
+The mockup is built from captures of the running app (`nereus_visual_preview --workspace-preview`,
+1512 x 869 at 2x; Setup at 900 x 650). Existing screens are the real captures; a new part is drawn
+only where nothing exists yet, in that component's own conventions.
+[`2026-10-25-transverter-mockups/SOURCES.md`](2026-10-25-transverter-mockups/SOURCES.md) lists each
+piece as a real capture, a moved real part, or new, and the build it was captured from.
+
+- **Setup > Hardware > Hardware Config > Transverters** (the hidden XVTR tab, renamed and shown,
+  between OC Outputs and Calibration): a list of used slots (enabled box, name, range, LO, jack,
+  transmit route), "N of 14", Add and Remove, the TUNE setting, and an editor for the selected
+  transverter with four groups: Frequencies (name, covers, LO, LO error, and the IF line),
+  Receive (input jack, which receiver it lands on, gain and what it does to the meter), Transmit
+  (the three-way choice, drive gain, remembered power, drive adjust), Band output pins (with a
+  button that opens OC Outputs). Built from the Setup widgets on the captured pages.
+- **Antenna / ALEX > Antenna Control:** the XVTR rows go from both grids. The RX grid gains a
+  Transverters column naming the transverters that use each row (5.5): those on "same as the IF
+  band" take the row's receive jack, filters and TX antenna; those on XVTR IN take its filters and
+  TX antenna.
+- **OC Outputs:** a Transverters subtab after SWL (the VHF placeholder stays hidden), laid out like
+  the SWL subtab: RX and TX matrices with one row per used transverter and a reset button, then the
+  transverter group's own TX pin action box, the same box the HF subtab has.
+- **PA > PA Gain:** the captured table has no 2 m row and no section headers, so one row per used
+  transverter follows WWV, named as set up (the XVTR row goes). A receive-only transverter shows
+  "receive only" in place of its gain.
+- **Band buttons, both surfaces.** The pan BAND flyout gains a row of transverter buttons, named as
+  set up, after WWV, in the flyout's own 48 x 26 buttons. The menu bar's Band menu gains a
+  Transverters submenu in place of the hidden VHF one (`MainWindow.cpp`, R-R3-49). A disabled
+  transverter shows disabled with the tooltip "Turned off in Setup". The flyout acts on its pan's
+  slice; the menu acts on the active slice.
+- **Slice flag:** an amber tag with the transverter's name in the header, after the TX badge, in
+  the SPLIT badge's place and geometry (36 x 18, header spacing 2) and the workspace amber colours
+  (`kBadgeWarnBg`, `kAmberBorder`, `kAmberText`); outlined when receive only. While on a
+  transverter an IF line under the header, in the flag's access-line convention (`#c8d8e8`,
+  10 px), reads "IF 28.120000 MHz · Jack XVTR IN", and the receive antenna button shows the jack,
+  disabled, with the tooltip "Set by <name> in Setup" (5.4). The button gains a `:disabled` text
+  colour (`kTextInactive`); today's flat button style has none. On an HF band the same button
+  opens its existing antenna menu and picks the slice's own jack (5.4). The amber "Not receiving"
+  line (5.4 wording) sits at the foot of the flag in the flag's existing output-notice convention
+  (`m_outputNotice`: `kAmberText`, 10 px, word wrap) when the slice lost the first receiver.
+- **TX applet:** MOX, TUNE, VOX and 2-Tone are disabled, with the reason on hover, while the
+  transmit slice is on a receive-only transverter. VOX is included because it keys the same
+  transmitter.
+- **Pan scale:** labels follow the sky frequency, and the band-plan strip draws the selected
+  plan at the sky frequency, as `drawBandPlan` already does for any pan centre. The ARRL and IARU
+  plans have nothing above 54 MHz, so the strip is blank there (the mockup's capture uses ARRL).
+  RAC Canada has 144, 222 and 432 MHz segments, which show on those transverters. No plan has
+  1296 MHz.
 
 ### 5.11 Remote, phone, CAT and TCI
 

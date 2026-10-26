@@ -1,420 +1,1129 @@
-<title>NereusSDR Transverters</title>
-<meta name="claude:viewport-fit-sides" content="cover">
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transverters Mockup</title>
 <style>
-/* Layout: mockup chrome on top; Setup is the real tree + Hardware Config tabs; Main window is two slice flags over the radio's rear panel.
-   Colours are the workspace look's roles (src/gui/styles/WorkspacePalette.h) and the slice colours (ControlRanges kSliceColours). */
-:root{
-  color-scheme:dark;
-  --app:#08080a; --panel:#0c0c0e; --inset:#050507; --insetTop:#101014; --insetB:#232329;
-  --border:#2c2c31; --borderSub:#1f1f23; --borderMuted:#3d3d41;
-  --text:#dcdce1; --title:#c4c4ca; --sec:#a6a6ac; --ter:#909096; --scale:#7e7e85; --inactive:#58585e; --grpHead:#5c5c60;
-  --accent:#4a7ba8; --btnTop:#222227; --btnBot:#141417; --edgeLight:#38383e;
-  --selTop:#2f5f92; --selBot:#1e3d5f; --selB:#3d78b0; --selT:#dbe9f8; --treeSel:#2f5f92;
-  --amberBg:#33280f; --amberT:#d8a55f; --amberB:#6b5426; --warnBg:#372c1d;
-  --okBg:#212b27; --green:#6fa384; --live:#4caf6a;
-  --txRed:#c25a5c; --txBg:#3f2224; --redT:#f0dcdc; --redB:#a86b6d;
-  --disBg:#141417; --disT:#4e4e53; --disB:#232327;
-  --sliceA:#00d4ff; --sliceB:#ff40ff; --meter:#00b4d8;
-  --ui:-apple-system,"Segoe UI",Roboto,sans-serif; --mono:ui-monospace,Menlo,Consolas,monospace;
+/* Mockup chrome only. Everything inside .stage is a real capture or is drawn
+   to colors and sizes sampled from the captures. */
+:root {
+  --bg: #08080a; --panel: #0c0c0e; --text: #dcdce1; --text2: #a6a6ac; --text3: #909096;
+  --border: #2c2c31; --accent: #4a7ba8; --amber: #d8a55f; --mark: #ffd400;
+  color-scheme: dark;
 }
-*{box-sizing:border-box}
-body{background:var(--app);color:var(--text);font:13px/1.4 var(--ui);padding-block:20px 60px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
-h1{font-size:17px;color:var(--text);margin:0 0 2px;text-wrap:balance}
-.sub{color:var(--sec);font-size:12px;margin:0 0 14px;max-width:820px}
-.views{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
-.btn{background:linear-gradient(var(--btnTop),var(--btnBot));border:1px solid var(--border);box-shadow:inset 0 1px 0 rgba(255,255,255,.07);color:var(--text);border-radius:6px;padding:5px 11px;font:12px var(--ui);cursor:pointer;user-select:none;text-align:center}
-.btn:hover{border-color:var(--borderMuted)}
-.btn:focus-visible,input:focus-visible,select:focus-visible,.ti:focus-visible,.li:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.btn.on{background:linear-gradient(var(--selTop),var(--selBot));border-color:var(--selB);color:var(--selT)}
-.btn.dis{background:var(--disBg);border-color:var(--disB);color:var(--disT);box-shadow:none;cursor:not-allowed}
-.btn.danger{color:#d9a3a4;border-color:#4d2a2c}
-.win{background:var(--panel);border:1px solid var(--border);border-radius:8px;box-shadow:0 10px 30px #000c;overflow:hidden;max-width:1080px}
-.wtitle{background:linear-gradient(#26262b,#1c1c20 50%,#141417);color:var(--title);font-size:11px;font-weight:600;padding:6px 12px;border-bottom:1px solid #0d0d0f}
-/* setup */
-.setup{display:grid;grid-template-columns:200px 1fr;min-height:600px;background:var(--app)}
-.tree{border-right:1px solid var(--borderSub);padding:8px 0;font-size:13px}
-.tree .grp{color:var(--text);font-weight:600;padding:4px 10px;display:flex;gap:6px;align-items:center}
-.tree .grp::before{content:"";border:4px solid transparent;border-top:5px solid var(--sec);margin-top:4px}
-.tree .ti{padding:4px 10px 4px 32px;color:var(--text);cursor:pointer}
-.tree .ti:hover{background:#141417}
-.tree .ti.cur{background:var(--treeSel);color:#fff}
-.tree .ti.dim{color:var(--inactive);cursor:default}
-.tree .ti.dim:hover{background:none}
-.pg{padding:14px 18px;min-width:0}
-.pgh{font-size:19px;color:var(--text);font-weight:600;margin-bottom:10px}
-.tabs{display:flex;gap:2px;flex-wrap:wrap;border-bottom:1px solid var(--border);margin-bottom:12px}
-.tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--sec);font:13px var(--ui);padding:6px 12px;cursor:pointer}
-.tab.on{color:var(--text);border-bottom-color:var(--accent)}
-.tab:hover{color:var(--text)}
-.seg{display:inline-flex;flex-wrap:wrap;gap:0;margin-bottom:10px}
-.seg .btn{border-radius:0;margin-left:-1px}
-.seg .btn:first-child{border-radius:6px 0 0 6px;margin-left:0}
-.seg .btn:last-child{border-radius:0 6px 6px 0}
-.split{display:grid;grid-template-columns:240px 1fr;gap:16px;align-items:start}
-.list{border:1px solid var(--border);border-radius:6px;background:var(--inset);overflow:hidden}
-.li{display:grid;grid-template-columns:18px 1fr auto;gap:8px;align-items:center;padding:7px 9px;border-bottom:1px solid var(--borderSub);cursor:pointer}
-.li:last-child{border-bottom:0}
-.li:hover{background:#111114}
-.li.sel{background:var(--selBot)}
-.li .nm{font:600 13px var(--mono);color:var(--amberT)}
-.li .rg{font:11px var(--mono);color:var(--sec)}
-.li .tg{font-size:10px;color:var(--ter);text-align:right;line-height:1.35}
-.li.off .nm,.li.off .rg{color:var(--inactive)}
-.addrow{padding:8px 2px;display:flex;justify-content:space-between;align-items:center;color:var(--ter);font-size:11px}
-fieldset{border:1px solid var(--border);border-radius:6px;margin:0 0 12px;padding:8px 12px 12px;min-width:0}
-legend{color:var(--title);font-size:14px;font-weight:600;padding:0 6px}
-.f{display:grid;grid-template-columns:150px minmax(0,1fr);gap:7px 10px;align-items:center}
-.f label{color:var(--text);font-size:13px}
-input[type=text],input[type=number],select{background:linear-gradient(var(--insetTop),var(--inset));border:1px solid var(--insetB);color:var(--text);border-radius:5px;padding:4px 7px;font:12px var(--mono);width:120px}
-select{width:auto;min-width:170px;font-family:var(--ui)}
-input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
-.unit{color:var(--sec);font-size:12px;margin-left:5px}
-.calc{grid-column:1/-1;font:12px var(--mono);color:var(--green);background:var(--okBg);border:1px solid #2c5c44;border-radius:5px;padding:5px 8px}
-.calc.bad{color:var(--amberT);background:var(--warnBg);border-color:var(--amberB)}
-.hint{grid-column:2;color:var(--sec);font-size:12px;margin-top:-3px}
-.pins{display:grid;grid-template-columns:70px repeat(7,26px);gap:4px;align-items:center}
-.pins .h{color:var(--ter);font-size:10px;text-align:center}
-.pin{width:24px;height:22px;border:1px solid var(--border);background:linear-gradient(var(--btnTop),var(--btnBot));border-radius:4px;cursor:pointer;padding:0}
-.pin.on{background:linear-gradient(var(--selTop),var(--selBot));border-color:var(--selB)}
-.pins label{color:var(--sec);font-size:12px}
-.top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
-.chk{display:flex;gap:6px;align-items:center;color:var(--text);font-size:13px}
-.adj{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:4px;margin-top:4px}
-.adj div{display:flex;flex-direction:column;gap:2px;align-items:center}
-.adj span{font-size:10px;color:var(--ter)}
-.adj input{width:100%;text-align:center;padding:3px 2px}
-.grid{border-collapse:collapse;font-size:12px;min-width:560px}
-.grid th{color:var(--sec);font-weight:500;padding:4px 6px;border-bottom:1px solid var(--border);text-align:center;white-space:nowrap}
-.grid td{padding:3px 6px;border-bottom:1px solid var(--borderSub);text-align:center}
-.grid td.b{text-align:left;font:12px var(--mono);color:var(--text);white-space:nowrap}
-.grid td.n{text-align:left;color:var(--ter);font-size:11px}
-.grid tr.xvr td.b{color:var(--amberT)}
-.grid tr.sel td{background:var(--selBot)}
-.grid input[type=number]{width:66px;text-align:right}
-.scroll{overflow-x:auto}
-.sec{color:var(--title);font-size:13px;font-weight:600;margin:14px 0 6px}
-.legend{font-size:12px;color:var(--sec)}
-/* main window */
-.main{padding:14px;display:grid;gap:14px;background:var(--app)}
-.toolrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;position:relative}
-.flags{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
-.flag{background:#0a0a0c;border:1px solid var(--border);border-top:2px solid var(--sc);border-radius:2px;padding:6px 10px 8px;position:relative;cursor:pointer}
-.flag.act{box-shadow:0 0 0 1px var(--sc)}
-.fh{display:flex;align-items:center;gap:8px;font:600 12px var(--ui)}
-.fh .ant{color:var(--sc)}
-.fh .bw{color:var(--sc)}
-.fh .sp{flex:1}
-.letter{background:var(--sc);color:#000;font:700 12px var(--ui);padding:1px 6px;border-radius:2px}
-.txb{border:1px solid var(--border);color:var(--sec);font-size:11px;font-weight:600;padding:0 6px;border-radius:2px}
-.txb.on{background:var(--txBg);border-color:var(--txRed);color:var(--txRed)}
-.xv{font:700 11px var(--mono);color:var(--amberT);background:var(--amberBg);border:1px solid var(--amberB);padding:0 6px;border-radius:3px}
-.xv.ro{background:transparent;border-style:dashed}
-.fq{margin:6px 0 4px;border:1px solid var(--border);background:#000;border-radius:2px;display:flex;align-items:center}
-.fq input{background:transparent;border:0;color:var(--sc);font:600 26px var(--mono);text-align:right;width:100%;padding:3px 8px}
-.meta{font:11px var(--mono);color:var(--sec);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;min-height:15px}
-.meta b{color:var(--text);font-weight:500}
-.sm{display:flex;align-items:center;gap:6px;margin-top:6px;font:11px var(--mono);color:var(--sec)}
-.smbar{flex:1;height:9px;background:#101014;border:1px solid var(--borderSub)}
-.smbar i{display:block;height:100%;background:var(--meter)}
-.smv{color:var(--txRed);width:72px;text-align:right;font-weight:600}
-.warn{margin-top:6px;font-size:12px;color:var(--amberT);background:var(--warnBg);border:1px solid var(--amberB);border-radius:4px;padding:4px 8px}
-.fbtns{display:flex;gap:4px;margin-top:8px;flex-wrap:wrap;border-top:1px solid var(--borderSub);padding-top:6px}
-.fbtns .btn{padding:3px 9px;font-size:11px}
-.menu{position:absolute;top:34px;left:0;z-index:5;background:var(--panel);border:1px solid var(--border);border-radius:8px;box-shadow:0 12px 30px #000d;padding:10px;width:320px}
-.menu .lbl{font-size:11px;color:var(--sec);font-weight:600;margin:2px 0 5px}
-.bgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-bottom:10px}
-.bgrid .btn{padding:6px 0;font:600 12px var(--mono)}
-.bgrid .btn.xvb{color:var(--amberT);border-color:var(--amberB)}
-.bgrid .btn.xvb.on{background:linear-gradient(#4a3a16,var(--amberBg));color:#f2cf95}
-.bgrid .btn.xvb.dis{color:var(--disT);border-color:var(--disB)}
-/* rear panel (a picture of the radio, so it keeps its own metal) */
-.rear{background:linear-gradient(#a9aeb5,#8e949c);border-radius:6px;padding:12px 14px 10px;color:#222;overflow-x:auto}
-.jacks{display:flex;gap:14px;min-width:620px;align-items:flex-end}
-.jack{display:flex;flex-direction:column;align-items:center;gap:4px;width:66px}
-.jack .lab{font:700 10px var(--ui);letter-spacing:.04em;color:#2a2a2a}
-.jack .bnc{width:40px;height:40px;border-radius:50%;background:radial-gradient(circle at 50% 50%,#d8d8d0 0 5px,#5a5a50 6px 8px,#e0e2dc 9px 15px,#8a8c86 16px 19px,#c6c8c2 20px);box-shadow:0 2px 3px #0006}
-.jack .who{height:18px;display:flex;gap:3px}
-.jack .who span{color:#000;font:700 11px var(--ui);padding:0 5px;border-radius:2px}
-.jack.use .bnc{box-shadow:0 0 0 3px var(--jc),0 2px 3px #0006}
-.jack.wait .bnc{box-shadow:0 0 0 3px var(--amberT),0 2px 3px #0006}
-.rx{display:flex;min-width:620px;margin-top:6px;gap:14px}
-.rx div{border-top:2px solid #444;font:10px var(--ui);color:#2a2a2a;padding-top:2px;text-align:center}
-@media (max-width:760px){.setup{grid-template-columns:1fr}.tree{border-right:0;border-bottom:1px solid var(--borderSub)}.split{grid-template-columns:1fr}.f{grid-template-columns:1fr}.hint{grid-column:1}}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { color-scheme: dark; } }
+:root[data-theme="light"] { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font: 13px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+.chrome { position: sticky; top: 0; z-index: 50; background: #0c0c0e; border-bottom: 1px solid var(--border);
+  padding: 8px 16px; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.chrome h1 { font-size: 14px; margin: 0 8px 0 0; font-weight: 600; letter-spacing: .2px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+.seg button, .chip { background: #16161c; color: var(--text2); border: 0; padding: 4px 10px; font: inherit; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button.on { background: #2f5f92; color: #fff; }
+.chip { border: 1px solid var(--border); border-radius: 4px; }
+.chip.on { border-color: #2f5f92; color: #fff; background: #1e3d5f; }
+.chrome label { color: var(--text2); display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.chrome .grp { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.chrome .grp > span { color: var(--text3); }
+.wrap { padding: 16px; }
+.stagebox { position: relative; overflow: hidden; }
+.stagebox.actual { overflow: auto; }
+.stage { position: relative; transform-origin: 0 0; }
+.frame { position: absolute; overflow: hidden; background: #000; outline: 1px solid #2c2c31; }
+.toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: #1a1a1e; color: var(--text);
+  border: 1px solid #2c2c31; border-radius: 4px; padding: 6px 12px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 99; }
+.toast.show { opacity: 1; }
+
+/* ---------- in-stage building blocks ---------- */
+.sl { position: absolute; background-repeat: no-repeat; }
+.ab { position: absolute; }
+.hot { position: absolute; cursor: pointer; }
+.qt { font-family: system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; color: #dcdce1; white-space: nowrap; }
+body.mark .new { outline: 2px dashed var(--mark); outline-offset: 0; }
+body.mark .moved { outline: 1px dotted #7fb3e0; }
+/* Tooltip: sampled from the real VFO tooltip capture (bg #1a1a1e, border #2c2c31). */
+.qtip { position: absolute; z-index: 40; background: #1a1a1e; border: 1px solid #2c2c31; border-radius: 3px;
+  color: #dcdce1; font-size: 13px; padding: 6px 9px; white-space: nowrap; pointer-events: none; }
+/* Setup widgets, sampled from the Setup captures. */
+.s-text { font-size: 13px; color: #dcdce1; }
+.s-title { font-size: 13px; color: #c4c4ca; }
+.s-help { font-size: 11px; color: #909096; white-space: normal; line-height: 14px; }
+.s-ok { color: #6fa384; } .s-warn { color: #d8a55f; }
+.s-box { position: absolute; border: 1px solid #18181a; border-radius: 2px; }
+.s-btn { position: absolute; height: 22px; padding: 0 10px; border: 1px solid #29292b; box-shadow: 0 0 0 .5px #060607;
+  background: #0d0d0f; color: #dcdce1; font: 13px system-ui, -apple-system, sans-serif; border-radius: 2px; cursor: pointer; }
+.s-btn:hover { background: #16161a; }
+.s-btn[disabled] { color: #4e4e53; cursor: default; background: #0d0d0f; }
+.s-edit { position: absolute; height: 22px; border: 1px solid #2c2c31; background: #050507; color: #dcdce1;
+  font: 13px system-ui, -apple-system, sans-serif; padding: 0 6px; border-radius: 2px; outline: none; }
+.s-edit:focus { border-color: #3d78b0; }
+.s-spin { position: absolute; height: 24px; border: 1px solid #2c2c31; background: #08080a; border-radius: 3px; }
+.s-spin input { position: absolute; left: 0; top: 0; bottom: 0; right: 20px; width: calc(100% - 20px); border: 0; background: transparent;
+  color: #dcdce1; font: 13px system-ui, -apple-system, sans-serif; padding: 0 6px; outline: none; }
+.s-spin .up, .s-spin .dn { position: absolute; right: 4px; width: 12px; height: 9px; cursor: pointer; }
+.s-spin .up { top: 2px; } .s-spin .dn { bottom: 2px; }
+.s-spin .up::after, .s-spin .dn::after { content: ""; position: absolute; left: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; }
+.s-spin .up::after { top: 1px; border-bottom: 7px solid #dcdce1; }
+.s-spin .dn::after { bottom: 1px; border-top: 7px solid #dcdce1; }
+.s-spin.dis input { color: #4e4e53; } .s-spin.dis .up::after { border-bottom-color: #4e4e53; } .s-spin.dis .dn::after { border-top-color: #4e4e53; }
+.s-combo { position: absolute; height: 22px; border: 1px solid #2b2b30; border-radius: 3px; cursor: pointer;
+  background: linear-gradient(#38383e 0, #232327 2px, #161619 100%); color: #dcdce1; font: 11px system-ui, -apple-system, sans-serif;
+  padding: 0 24px 0 7px; line-height: 20px; overflow: hidden; }
+.s-combo::after { content: ""; position: absolute; right: 7px; top: 8px; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid #dcdce1; }
+.s-cb { position: absolute; width: 16px; height: 16px; border: 1px solid #58585e; border-radius: 3px; cursor: pointer;
+  background: linear-gradient(#060608, #19191d); }
+.s-cb.on { border-color: #3d78b0; background: linear-gradient(#2e5d90, #1f3f62); box-shadow: inset 0 1px 0 #4b88c1; }
+.s-cb.on::after { content: ""; position: absolute; left: 5px; top: 1.5px; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.s-cb.dis { border-color: #39393c; cursor: default; }
+.s-rb { position: absolute; width: 16px; height: 16px; border: 1px solid #58585e; border-radius: 50%; background: #101013; cursor: pointer; }
+.s-rb.on { border-color: #3d78b0; background: #264d78; }
+.s-rb.on::after { content: ""; position: absolute; left: 4px; top: 4px; width: 6px; height: 6px; border-radius: 50%; background: #dcdce1; }
+.s-list { position: absolute; border: 1px solid #2c2c31; background: #050507; border-radius: 2px; overflow: hidden; }
+.s-row { position: absolute; left: 0; right: 0; height: 24px; cursor: pointer; }
+.s-row.sel { background: #2f5f92; }
+.s-row .c { position: absolute; top: 3px; font-size: 13px; color: #dcdce1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.s-row.dis .c { color: #4e4e53; }
+.s-hdr { position: absolute; font-size: 13px; color: #a6a6ac; white-space: nowrap; }
+.s-scroll { position: absolute; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: #2c2c31 #0c0c0e; }
+.s-scroll::-webkit-scrollbar { width: 10px; } .s-scroll::-webkit-scrollbar-track { background: #0c0c0e; }
+.s-scroll::-webkit-scrollbar-thumb { background: #2c2c31; border-radius: 5px; }
+/* QMenu, sampled: bg #0c0c0e, border #2c2c31, highlight #2f5f92, disabled #58585e. */
+.qmenu { position: absolute; z-index: 30; background: #0c0c0e; border: 1px solid #2c2c31; padding: 0; }
+.qmenu .it { position: relative; height: 24px; line-height: 24px; padding: 0 20px 0 20px; font-size: 13px; color: #dcdce1; cursor: pointer; white-space: nowrap; }
+.qmenu .it:hover, .qmenu .it.hl { background: #2f5f92; color: #fff; }
+.qmenu .it.dis { color: #58585e; cursor: default; background: none; }
+.qmenu .it .chk { position: absolute; left: 6px; }
+/* Band flyout buttons, sampled: bg #18181c, border #2c2c31, bold 13px. */
+.fbtn { position: absolute; width: 48px; height: 26px; border: 1px solid #2c2c31; border-radius: 3px; background: #18181c;
+  color: #dcdce1; font: bold 11px system-ui, -apple-system, sans-serif; text-align: center; line-height: 24px; cursor: pointer; }
+.fbtn:hover { background: rgba(0,112,192,.7); border-color: #0090e0; }
+.fbtn.dis { color: #58585e; cursor: default; }
+.fbtn.dis:hover { background: #18181c; border-color: #2c2c31; }
+/* Disabled applet button, sampled from the real disabled SWR Prot button. */
+.txdis { position: absolute; background: #0c0c0e; border: 1px solid #232329; border-radius: 4px; color: #58585e;
+  font: bold 11px system-ui, -apple-system, sans-serif; text-align: center; }
+.txbtn { position: absolute; border: 1px solid #2c2c31; border-radius: 4px; background: linear-gradient(#38383e 0, #222226 2px, #151518 100%);
+  color: #dcdce1; font: bold 11px system-ui, -apple-system, sans-serif; text-align: center; }
+.txbtn.green { border-color: #48946b; background: linear-gradient(#2f6146, #1e3e2d); color: #bbe1c6; }
 </style>
-
-<h1>Transverters</h1>
-<p class="sub">Design mockup for OZ1CT's ANAN-7000DLE, in the workspace look. The three transverters and their settings come from his Thetis screenshots; the band output pins are examples. Everything on this page responds to clicks and typing.</p>
-
-<div class="views" role="tablist">
-  <button class="btn on" id="vSetup" role="tab">Setup</button>
-  <button class="btn" id="vMain" role="tab">Main window</button>
+</head>
+<body class="">
+<div class="chrome">
+  <h1>Transverters for OZ1CT</h1>
+  <div class="seg" id="viewSeg">
+    <button data-v="main" class="on">Main window</button>
+    <button data-v="menubar">Menu bar: Band</button>
+    <button data-v="setup">Setup</button>
+  </div>
+  <div class="grp" id="scenarios"><span>Scenario</span>
+    <button class="chip" data-s="eme">EME: 144H and 144V</button>
+    <button class="chip" data-s="rxonlytx">Transmit slice on 144V</button>
+    <button class="chip" data-s="conflict">Not receiving</button>
+    <button class="chip" data-s="captured">As captured (no transverter)</button>
+  </div>
+  <label><input type="checkbox" id="markNew"> Mark new parts</label>
+  <label><input type="checkbox" id="actual"> Actual size</label>
 </div>
-
-<!-- SETUP VIEW -->
-<section id="setupView" class="win">
-  <div class="wtitle">Setup</div>
-  <div class="setup">
-    <nav class="tree" aria-label="Setup pages">
-      <div class="grp">Hardware</div>
-      <div class="ti cur" data-pg="hw" tabindex="0">Hardware Config</div>
-      <div class="grp">PA</div>
-      <div class="ti" data-pg="pa" tabindex="0">PA Gain</div>
-    </nav>
-    <div class="pg" id="pg-hw">
-      <div class="pgh">Hardware Config</div>
-      <div class="tabs" id="hwTabs">
-        <button class="tab" data-hw="ant">Antenna / ALEX</button>
-        <button class="tab" data-hw="oc">OC Outputs</button>
-        <button class="tab on" data-hw="xv">Transverters</button>
-      </div>
-      <div id="hw-xv">
-        <div class="split">
-          <div>
-            <div class="list" id="xlist"></div>
-            <div class="addrow"><span id="countTxt"></span><button class="btn" id="addBtn">Add transverter</button></div>
-            <label class="chk"><input type="checkbox" id="tunePwr"> TUNE uses each transverter's remembered power</label>
-          </div>
-          <div id="editor"></div>
-        </div>
-      </div>
-      <div id="hw-ant" hidden></div>
-      <div id="hw-oc" hidden></div>
-    </div>
-    <div class="pg" id="pg-pa" hidden></div>
-  </div>
-</section>
-
-<!-- MAIN VIEW -->
-<section id="mainView" class="win" hidden>
-  <div class="wtitle">NereusSDR · ANAN-7000DLE</div>
-  <div class="main">
-    <div class="toolrow">
-      <button class="btn" id="bandBtn">BAND</button>
-      <span class="legend">Band buttons act on the active slice. Click a slice flag to make it active, or type a frequency in it.</span>
-      <div class="menu" id="bandMenu" hidden></div>
-    </div>
-    <div class="flags" id="flags"></div>
-    <div>
-      <div class="legend" style="margin-bottom:6px">Rear panel: which jack each slice is listening on</div>
-      <div class="rear">
-        <div class="jacks" id="jacks"></div>
-        <div class="rx"><div style="width:80px">second receiver</div><div style="flex:1">first receiver (one jack at a time)</div></div>
-      </div>
-    </div>
-  </div>
-</section>
-
+<div class="wrap">
+  <div class="stagebox" id="stagebox"><div class="stage" id="stage"></div></div>
+</div>
+<div class="toast" id="toast"></div>
 <script>
-const JACKS=["RX2","XVTR IN","EXT 1","RX BYPASS","ANT3","ANT2","ANT1"];
-const SECOND=new Set(["RX2"]);
-const HAM=[[1.8,2,"160 m"],[3.5,4,"80 m"],[5.3,5.41,"60 m"],[7,7.3,"40 m"],[10.1,10.15,"30 m"],[14,14.35,"20 m"],[18.068,18.168,"17 m"],[21,21.45,"15 m"],[24.89,24.99,"12 m"],[28,29.7,"10 m"],[50,54,"6 m"],[144,148,"2 m"]];
-const BANDS=["160 m","80 m","60 m","40 m","30 m","20 m","17 m","15 m","12 m","10 m","6 m","2 m"];
-const SLICE_COL=["#00d4ff","#ff40ff"];
-let xv=[
- {name:"144H",on:true,b:144,e:146,lo:116,le:0,gain:40,input:"XVTR IN",tx:"xvtr",drive:59.0,power:100,adj:[0,0,0,0,0,0,0,0,0],rxp:[0,0,0,0,0,0,0],txp:[1,0,0,0,0,0,0]},
- {name:"144V",on:true,b:144,e:146,lo:116,le:0,gain:40,input:"RX2",tx:"rx",drive:63.1,power:100,adj:[0,0,0,0,0,0,0,0,0],rxp:[0,1,0,0,0,0,0],txp:[0,0,0,0,0,0,0]},
- {name:"1296",on:true,b:1296,e:1298,lo:1152,le:0,gain:40,input:"same",tx:"xvtr",drive:63.1,power:100,adj:[0,0,0,0,0,0,0,0,0],rxp:[0,0,1,0,0,0,0],txp:[0,0,1,0,0,0,0]}
+'use strict';
+// ------------------------------------------------------------------ images
+// Device-pixel sizes of the captures (all captured at 2x).
+const IM = {
+  'look-two-band': [3024, 1738], 'hw-radio-info': [1800, 1300], 'hw-antenna': [1800, 1300],
+  'hw-alex1': [1800, 1300], 'hw-alex2': [1800, 1300], 'hw-oc-hf': [1800, 1300], 'hw-oc-hf-scrolled': [1800, 1300],
+  'hw-oc-swl': [1800, 1300], 'hw-calibration': [1800, 1300], 'pa-gain': [1800, 1300], 'pa-gain-scrolled': [1800, 1300],
+  'look-menu-pan-flyout-band--popup': [404, 228], 'look-menubar-band--popup': [152, 148],
+  'look-menubar-band--sub-hf--popup': [152, 580], 'mb-topstrip': [3024, 64], 'mb-menus': [400, 600],
+  'tx-applet': [616, 908], 'flyout-toolbar-active': [144, 340], 'rx-ant-popup': [246, 356],
+  'tree-strip': [372, 2688], 'tree-sel': [372, 2184],
+};
+const $ = (s, r = document) => r.querySelector(s);
+function el(tag, cls, parent, css) {
+  const e = document.createElement(tag);
+  if (cls) { e.className = cls; }
+  if (css) { Object.assign(e.style, css); }
+  if (parent) { parent.appendChild(e); }
+  return e;
+}
+const px = v => v + 'px';
+// A slice of a capture: source rect in device px, destination in logical px.
+function sl(parent, name, sx, sy, sw, sh, dx, dy, cls) {
+  const [W, H] = IM[name] || [1398, 1300];   // pg/<page>: a Setup page area, cut at x 402
+  const d = el('div', 'sl' + (cls ? ' ' + cls : ''), parent, {
+    left: px(dx), top: px(dy), width: px(sw / 2), height: px(sh / 2),
+    backgroundImage: `url(img/${name}.webp)`,
+    backgroundSize: `${W / 2}px ${H / 2}px`,
+    backgroundPosition: `${-sx / 2}px ${-sy / 2}px`,
+  });
+  return d;
+}
+function fill(parent, x, y, w, h, color, cls) {
+  return el('div', 'ab' + (cls ? ' ' + cls : ''), parent, { left: px(x), top: px(y), width: px(w), height: px(h), background: color });
+}
+function text(parent, x, y, str, css, cls) {
+  const d = el('div', 'ab qt' + (cls ? ' ' + cls : ''), parent, Object.assign({ left: px(x), top: px(y) }, css || {}));
+  d.textContent = str;
+  return d;
+}
+let tipEl = null;
+function tip(target, str) {
+  target.addEventListener('mouseenter', () => {
+    const st = $('#stage');
+    const r = target.getBoundingClientRect(), s = st.getBoundingClientRect();
+    const k = scale;
+    tipEl = el('div', 'qtip', st);
+    tipEl.textContent = str;
+    tipEl.style.left = px((r.left - s.left) / k + 4);
+    tipEl.style.top = px((r.bottom - s.top) / k + 6);
+  });
+  target.addEventListener('mouseleave', () => { if (tipEl) { tipEl.remove(); tipEl = null; } });
+}
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+// ------------------------------------------------------------------ model
+const JACKS = [
+  ['SameAsIfBand', 'Same as the IF band'], ['Ant1', 'ANT1'], ['Ant2', 'ANT2'], ['Ant3', 'ANT3'],
+  ['RxOnly1', 'BYPS'], ['RxOnly2', 'EXT1'], ['XvtrIn', 'XVTR IN'], ['Rx2', 'RX2'],
 ];
-const ant=BANDS.map((b,i)=>({rx:i<5?3:i<10?2:1,byps:0,ext1:0,xvtr:b==="10 m"?1:0,tx:i<5?3:i<10?2:1}));
-const hfOc=BANDS.map(()=>({rxp:[0,0,0,0,0,0,0],txp:[0,0,0,0,0,0,0]}));
-const hfGain=[47.9,50.5,50.8,50.8,50.9,50.9,50.5,47.0,47.9,46.5,44.6,100.0];
-const hfAdj=BANDS.map(()=>[0,0,0,0,0,0,0,0,0]);
-const ACTIONS=["MOX, TUNE and 2-Tone","MOX only","TUNE only","2-Tone only","MOX and TUNE","MOX and 2-Tone","TUNE and 2-Tone"];
-const pinAct={hf:[0,0,0,0,0,0,0],xv:[0,0,0,0,0,0,0]};
-let sel=0,page="hw",hwTab="xv",ocTab="xv",paSel={kind:"xv",i:0};
-const slices=[{L:"A",x:0,f:144.120,tx:true,dbm:-118},{L:"B",x:1,f:144.120,tx:false,dbm:-121}];
-let active=0;
-const $=id=>document.getElementById(id);
-const fmt=(v,d=3)=>Number(v).toFixed(d);
-function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
-function ifBand(f){for(const[a,b,n]of HAM){if(f>=a&&f<=b)return n}return null}
-function tunable(f){return (f>=0&&f<=61.44)||(f>=144&&f<=148)}
-function bandJack(bi,onXvtr){const a=ant[bi];if(onXvtr&&a.xvtr)return"XVTR IN";if(a.ext1)return"EXT 1";if(a.byps)return"RX BYPASS";return"ANT"+a.rx}
-function jackOf(t){if(t.input!=="same")return t.input;const bi=BANDS.indexOf(ifBand(t.b-t.lo));return bi<0?"ANT1":bandJack(bi,true)}
-function usersOf(bi){return xv.filter(t=>t.on&&t.input==="same"&&ifBand(t.b-t.lo)===BANDS[bi]).map(t=>t.name)}
+const jackLabel = k => (JACKS.find(j => j[0] === k) || ['', k])[1];
+const TXT = { XvtrOutput: 'XVTR output, radio PA off', AntennaOutput: 'Antenna output, radio PA on', ReceiveOnly: 'Receive only' };
+const HF_ROWS = [['160m', 1.8, 2.0], ['80m', 3.5, 4.0], ['60m', 5.25, 5.45], ['40m', 7.0, 7.3], ['30m', 10.1, 10.15],
+  ['20m', 14.0, 14.35], ['17m', 18.068, 18.168], ['15m', 21.0, 21.45], ['12m', 24.89, 24.99], ['10m', 28.0, 29.7],
+  ['6m', 50.0, 54.0], ['2m', 144.0, 148.0]];
+function ifBandOf(mhz) { const r = HF_ROWS.find(b => mhz >= b[1] && mhz <= b[2]); return r ? r[0] : null; }
 
-/* ---------- Transverters tab ---------- */
-function renderList(){
-  $("xlist").innerHTML=xv.map((t,i)=>`<div class="li ${i===sel?"sel":""} ${t.on?"":"off"}" data-i="${i}" tabindex="0">
-    <input type="checkbox" ${t.on?"checked":""} data-en="${i}" aria-label="Enable ${esc(t.name)}">
-    <div><div class="nm">${esc(t.name)||"(unnamed)"}</div><div class="rg">${+t.b}–${+t.e} MHz</div></div>
-    <div class="tg">${esc(t.input==="same"?"IF band jack":t.input)}<br>${t.tx==="rx"?"receive only":t.tx==="xvtr"?"XVTR out":"antenna out"}</div></div>`).join("");
-  $("countTxt").textContent=`${xv.length} of 14`;
-  $("addBtn").className="btn"+(xv.length>=14?" dis":"");
-  $("xlist").querySelectorAll(".li").forEach(el=>{el.onclick=e=>{if(e.target.dataset.en!==undefined)return;sel=+el.dataset.i;renderSetup()};el.onkeydown=e=>{if(e.key==="Enter"){sel=+el.dataset.i;renderSetup()}}});
-  $("xlist").querySelectorAll("[data-en]").forEach(el=>el.onchange=()=>{xv[+el.dataset.en].on=el.checked;renderSetup()});
+function newSlot(i) {
+  return { slot: i, enabled: false, name: 'VHF' + i, begin: 0, end: 0, lo: 0, loErr: 0, gain: 0, input: 'SameAsIfBand',
+    tx: 'XvtrOutput', drive: 63.1, power: 50, adj: Array(9).fill(0), rx: Array(7).fill(false), txp: Array(7).fill(false) };
 }
-function renderEditor(){
-  const t=xv[sel];if(!t){$("editor").innerHTML=`<p class="legend">No transverters. Add one to start.</p>`;return}
-  const lo1=t.b-t.lo+t.le/1000,lo2=t.e-t.lo+t.le/1000,ok=tunable(lo1)&&tunable(lo2),band=ifBand(lo1);
-  const rcv=SECOND.has(jackOf(t))?"second receiver":"first receiver";
-  $("editor").innerHTML=`
-  <div class="top"><label class="chk"><input type="checkbox" id="eOn" ${t.on?"checked":""}> Enabled</label>
-    <span style="flex:1"></span><button class="btn danger" id="eDel">Remove</button></div>
-  <fieldset><legend>Frequencies</legend><div class="f">
-    <label for="eName">Name on band button</label><div><input type="text" id="eName" maxlength="5" value="${esc(t.name)}"></div>
-    <label for="eB">Covers</label><div><input type="number" step="0.001" id="eB" value="${t.b}"> <span class="unit">to</span> <input type="number" step="0.001" id="eE" value="${t.e}"><span class="unit">MHz</span></div>
-    <label for="eLo">Local oscillator</label><div><input type="number" step="0.1" id="eLo" value="${t.lo}"><span class="unit">MHz</span></div>
-    <label for="eLe">LO error</label><div><input type="number" step="0.001" id="eLe" value="${t.le}"><span class="unit">kHz</span></div>
-    <div class="calc ${ok?"":"bad"}">${ok?`Radio tunes ${fmt(lo1)} to ${fmt(lo2)} MHz${band?` (${band})`:""}`:`The radio can't tune ${fmt(lo1)} to ${fmt(lo2)} MHz. Check the local oscillator.`}</div>
-  </div></fieldset>
-  <fieldset><legend>Receive</legend><div class="f">
-    <label for="eIn">Input jack</label><div><select id="eIn">
-      <option value="same" ${t.input==="same"?"selected":""}>Same as the ${band||"IF"} band (${jackOf({...t,input:"same"})})</option>
-      ${JACKS.slice().reverse().map(j=>`<option ${t.input===j?"selected":""}>${j}</option>`).join("")}</select></div>
-    <div class="hint">Listens on the radio's ${rcv}.</div>
-    <label for="eG">Transverter gain</label><div><input type="number" step="0.1" id="eG" value="${t.gain}"><span class="unit">dB</span></div>
-    <div class="hint">S-meter and display read ${fmt(Math.abs(t.gain),1)} dB ${t.gain>=0?"lower":"higher"} so they show the signal at the antenna.</div>
-  </div></fieldset>
-  <fieldset><legend>Transmit</legend><div class="f">
-    <label>Transmit through</label><div><div class="seg" style="margin:0">
-      <button class="btn ${t.tx==="xvtr"?"on":""}" data-tx="xvtr">XVTR output, radio PA off</button>
-      <button class="btn ${t.tx==="main"?"on":""}" data-tx="main">Antenna output, radio PA on</button>
-      <button class="btn ${t.tx==="rx"?"on":""}" data-tx="rx">Receive only</button></div></div>
-    ${t.tx==="rx"?`<div class="hint">MOX, TUNE and PTT are disabled while the transmit slice is on ${esc(t.name)}.</div>`:
-    `<div class="hint">${t.tx==="xvtr"?"The radio's transverter relay switches on and its PA stays off.":"Full power reaches the antenna jacks. Only for a transverter that takes high drive."}</div>
-    <label for="eD">Drive gain</label><div><input type="number" step="0.1" id="eD" value="${t.drive}"><span class="unit">dB</span></div>
-    <label for="eP">Remembered power</label><div><input type="number" min="0" max="100" id="eP" value="${t.power}"><span class="unit">% on the RF Power slider</span></div>
-    <label>Drive adjust</label><div class="adj">${t.adj.map((v,i)=>`<div><span>${(i+1)*10}%</span><input type="number" step="0.1" data-adj="${i}" value="${v}" aria-label="Drive adjust at ${(i+1)*10}%"></div>`).join("")}</div>`}
-  </div></fieldset>
-  <fieldset><legend>Band output pins</legend>
-    <div class="pins"><span></span>${[1,2,3,4,5,6,7].map(n=>`<span class="h">${n}</span>`).join("")}
-      <label>Receive</label>${t.rxp.map((v,i)=>`<button class="pin ${v?"on":""}" data-p="rxp" data-i="${i}" aria-label="Receive pin ${i+1}" aria-pressed="${!!v}"></button>`).join("")}
-      <label>Transmit</label>${t.txp.map((v,i)=>`<button class="pin ${v?"on":""}" data-p="txp" data-i="${i}" aria-label="Transmit pin ${i+1}" aria-pressed="${!!v}"></button>`).join("")}
-    </div></fieldset>`;
-  const num=(id,k)=>{$(id).onchange=e=>{t[k]=parseFloat(e.target.value)||0;renderSetup()}};
-  $("eOn").onchange=e=>{t.on=e.target.checked;renderSetup()};
-  $("eName").oninput=e=>{t.name=e.target.value.toUpperCase();renderList()};
-  num("eB","b");num("eE","e");num("eLo","lo");num("eLe","le");num("eG","gain");
-  $("eIn").onchange=e=>{t.input=e.target.value;renderSetup()};
-  if($("eD")){num("eD","drive");num("eP","power")}
-  $("editor").querySelectorAll("[data-adj]").forEach(el=>el.onchange=()=>{t.adj[+el.dataset.adj]=parseFloat(el.value)||0});
-  $("editor").querySelectorAll("[data-tx]").forEach(el=>el.onclick=()=>{t.tx=el.dataset.tx;renderSetup()});
-  $("editor").querySelectorAll(".pin").forEach(el=>el.onclick=()=>{t[el.dataset.p][+el.dataset.i]^=1;renderEditor()});
-  $("eDel").onclick=()=>{xv.splice(sel,1);slices.forEach(s=>{if(s.x===sel)s.x=-1;else if(s.x>sel)s.x--});sel=Math.max(0,sel-1);renderSetup()};
+function freshModel() {
+  const t0 = Object.assign(newSlot(0), { enabled: true, name: '144H', begin: 144, end: 146, lo: 116, gain: 40, input: 'XvtrIn',
+    tx: 'XvtrOutput', drive: 59.0, rx: [true, false, false, false, false, false, false], txp: [true, true, false, false, false, false, false] });
+  const t1 = Object.assign(newSlot(1), { enabled: true, name: '144V', begin: 144, end: 146, lo: 116, gain: 40, input: 'Rx2',
+    tx: 'ReceiveOnly', rx: [false, true, false, false, false, false, false] });
+  const t2 = Object.assign(newSlot(2), { enabled: true, name: '1296', begin: 1296, end: 1298, lo: 1152, gain: 0, input: 'SameAsIfBand',
+    tx: 'XvtrOutput', rx: [false, false, true, false, false, false, false], txp: [false, false, true, true, false, false, false] });
+  return { slots: [t0, t1, t2], tunePower: false, actions: Array(7).fill(6) };
 }
-$("addBtn").onclick=()=>{if(xv.length>=14)return;xv.push({name:"NEW",on:false,b:432,e:434,lo:404,le:0,gain:0,input:"same",tx:"xvtr",drive:63.1,power:100,adj:[0,0,0,0,0,0,0,0,0],rxp:[0,0,0,0,0,0,0],txp:[0,0,0,0,0,0,0]});sel=xv.length-1;renderSetup()};
-
-/* ---------- Antenna / ALEX tab ---------- */
-function renderAnt(){
-  const radios=(bi,k)=>[1,2,3].map(n=>`<td><input type="radio" name="${k}${bi}" data-a="${k}" data-bi="${bi}" value="${n}" ${ant[bi][k]===n?"checked":""} aria-label="${BANDS[bi]} ${k==="rx"?"receive":"transmit"} antenna ${n}"></td>`).join("");
-  const box=(bi,k,l)=>`<td><input type="checkbox" data-c="${k}" data-bi="${bi}" ${ant[bi][k]?"checked":""} aria-label="${BANDS[bi]} ${l}"></td>`;
-  $("hw-ant").innerHTML=`<div class="sec" style="margin-top:0">Antenna Control</div><div class="scroll"><table class="grid">
-   <tr><th></th><th colspan="3">Receive</th><th>BYPS</th><th>EXT1</th><th>XVTR</th><th colspan="3">Transmit</th><th style="text-align:left">Transverters using this band's jack</th></tr>
-   <tr><th style="text-align:left">Band</th><th>1</th><th>2</th><th>3</th><th></th><th></th><th></th><th>1</th><th>2</th><th>3</th><th></th></tr>
-   ${BANDS.map((b,bi)=>`<tr><td class="b">${b}</td>${radios(bi,"rx")}${box(bi,"byps","BYPS")}${box(bi,"ext1","EXT1")}${box(bi,"xvtr","XVTR")}${radios(bi,"tx")}<td class="n">${usersOf(bi).map(n=>`<span style="color:var(--amberT)">${esc(n)}</span> → ${bandJack(bi,true)}`).join(", ")}</td></tr>`).join("")}
-  </table></div><p class="legend">The XVTR box applies only while a slice is on a transverter set to "same as the IF band". The old XVTR row is gone: each transverter carries its own input jack.</p>`;
-  $("hw-ant").querySelectorAll("[data-a]").forEach(el=>el.onchange=()=>{ant[+el.dataset.bi][el.dataset.a]=+el.value;renderAnt()});
-  $("hw-ant").querySelectorAll("[data-c]").forEach(el=>el.onchange=()=>{const a=ant[+el.dataset.bi],k=el.dataset.c;a[k]=el.checked?1:0;if(k==="byps"&&a.byps)a.ext1=0;if(k==="ext1"&&a.ext1)a.byps=0;renderAnt()});
+let M = freshModel();
+const slotOf = i => M.slots.find(s => s.slot === i);
+const ifOf = (t, sky) => sky - t.lo + t.loErr / 1000;
+function ifTunable(t) {
+  const a = ifOf(t, t.begin), b = ifOf(t, t.end);
+  return t.end > t.begin && ((a >= 0 && b <= 61.44) || (a >= 144 && b <= 148));
 }
 
-/* ---------- OC Outputs tab ---------- */
-function pinCells(o,key,attr){return o[key].map((v,i)=>`<td><button class="pin ${v?"on":""}" ${attr} data-k="${key}" data-i="${i}" aria-pressed="${!!v}" aria-label="${key==="rxp"?"Receive":"Transmit"} pin ${i+1}"></button></td>`).join("")}
-function renderOc(){
-  const xvTab=ocTab==="xv",grp=xvTab?"xv":"hf";
-  const rows=xvTab?xv.map((t,i)=>`<tr class="xvr"><td class="b">${esc(t.name)}${t.on?"":" (off)"}</td>${pinCells(t,"rxp",`data-x="${i}"`)}${pinCells(t,"txp",`data-x="${i}"`)}</tr>`).join("")
-    :BANDS.map((b,bi)=>`<tr><td class="b">${b}</td>${pinCells(hfOc[bi],"rxp",`data-h="${bi}"`)}${pinCells(hfOc[bi],"txp",`data-h="${bi}"`)}</tr>`).join("");
-  $("hw-oc").innerHTML=`<div class="seg"><button class="btn ${xvTab?"":"on"}" data-t="hf">HF</button><button class="btn ${xvTab?"on":""}" data-t="xv">Transverters</button></div>
-   <div class="scroll"><table class="grid"><tr><th></th><th colspan="7">Receive pins</th><th colspan="7">Transmit pins</th></tr>
-   <tr><th style="text-align:left">${xvTab?"Transverter":"Band"}</th>${[1,2,3,4,5,6,7,1,2,3,4,5,6,7].map(n=>`<th>${n}</th>`).join("")}</tr>${rows}</table></div>
-   <div class="sec">Transmit pin action (${xvTab?"all transverters":"HF bands"})</div>
-   <div class="f">${pinAct[grp].map((v,i)=>`<label for="pa${i}">Pin ${i+1}</label><div><select id="pa${i}" data-pa="${i}">${ACTIONS.map((a,ai)=>`<option value="${ai}" ${v===ai?"selected":""}>${a}</option>`).join("")}</select></div>`).join("")}</div>`;
-  $("hw-oc").querySelectorAll("[data-t]").forEach(el=>el.onclick=()=>{ocTab=el.dataset.t;renderOc()});
-  $("hw-oc").querySelectorAll(".pin").forEach(el=>el.onclick=()=>{const o=el.dataset.x!==undefined?xv[+el.dataset.x]:hfOc[+el.dataset.h];o[el.dataset.k][+el.dataset.i]^=1;renderOc()});
-  $("hw-oc").querySelectorAll("[data-pa]").forEach(el=>el.onchange=()=>{pinAct[grp][+el.dataset.pa]=+el.value});
+// Slices: band is an HF band name or a transverter slot number.
+const S = {
+  A: { band: '40m', sky: 7.185, rxAnt: 'Ant1', mem: { 0: 144.120, 1: 144.120 } },
+  B: { band: '20m', sky: 14.225, rxAnt: 'Ant1', mem: { 0: 144.120, 1: 144.120 } },
+  tx: 'A',
+};
+function onXvtr(sl) { return typeof S[sl].band === 'number'; }
+function sliceJack(sl) {
+  if (!onXvtr(sl)) { return { adc: 0, jack: S[sl].rxAnt }; }   // spec 5.4: the slice's own pick
+  const t = slotOf(S[sl].band);
+  if (t.input === 'Rx2') { return { adc: 1, jack: 'Rx2' }; }
+  if (t.input === 'SameAsIfBand') { return { adc: 0, jack: 'Ant1', viaIf: true }; }
+  return { adc: 0, jack: t.input };
+}
+function conflictFor(sl) {
+  const other = sl === 'A' ? 'B' : 'A';
+  const me = sliceJack(sl), them = sliceJack(other);
+  if (me.adc !== 0 || them.adc !== 0 || me.jack === them.jack) { return null; }
+  // The transmit slice wins, otherwise the lowest slice index (spec 5.4).
+  const owner = (S.tx === sl || S.tx === other) ? S.tx : 'A';
+  if (owner === sl) { return null; }
+  const holder = owner === S.tx ? 'the transmit slice' : 'slice ' + owner;
+  return `Not receiving: the first receiver is listening on ${jackLabel(them.jack)} for ${holder}. This slice needs ${jackLabel(me.jack)}.`;
+}
+function moveSlice(sl, band) {
+  const s = S[sl];
+  if (typeof band === 'number') {
+    const t = slotOf(band);
+    if (!t || !t.enabled) { return; }
+    let f = s.mem[band];
+    if (f === undefined || f < t.begin || f > t.end) { f = t.begin + (t.end - t.begin) / 2; }
+    s.band = band; s.sky = f; s.mem[band] = f;
+  } else {
+    s.band = sl === 'A' ? '40m' : '20m';
+    s.sky = sl === 'A' ? 7.185 : 14.225;
+    if (band !== s.band) { toast(`Only the captured ${s.band} state exists for slice ${sl}; ${band} lands there in this mockup.`); }
+  }
+  render();
 }
 
-/* ---------- PA Gain page ---------- */
-function renderPa(){
-  const cur=paSel.kind==="xv"?xv[paSel.i]:null,adj=cur?cur.adj:hfAdj[paSel.i],nm=cur?cur.name:BANDS[paSel.i];
-  const row=(kind,i,label,val,cls,ro)=>`<tr class="${cls} ${paSel.kind===kind&&paSel.i===i?"sel":""}" data-sel="${kind}:${i}"><td class="b">${label}</td><td>${ro?`<span class="legend">receive only</span>`:`<input type="number" step="0.1" data-g="${kind}:${i}" value="${val}" aria-label="${label} gain">`}</td><td class="n">${ro?"":"dB"}</td></tr>`;
-  $("pg-pa").innerHTML=`<div class="pgh">PA Gain</div><div class="sec" style="margin-top:0">PA Gain by Band · ANAN-7000DLE</div><div class="split" style="grid-template-columns:minmax(0,270px) 1fr">
-   <div class="scroll"><table class="grid" style="min-width:0;width:100%">
-    ${BANDS.map((b,i)=>row("hf",i,b,hfGain[i],"",false)).join("")}
-    <tr><th colspan="3" style="text-align:left;padding-top:10px">Transverters</th></tr>
-    ${xv.map((t,i)=>row("xv",i,esc(t.name),t.drive,"xvr",t.tx==="rx")).join("")}</table></div>
-   <div><div class="sec" style="margin-top:0">Drive adjust for ${esc(nm)}</div><div class="adj">${adj.map((v,i)=>`<div><span>${(i+1)*10}%</span><input type="number" step="0.1" data-pj="${i}" value="${v}" aria-label="Drive adjust at ${(i+1)*10}%"></div>`).join("")}</div>
-   <p class="legend">Click a row to edit its drive adjust. Transverter rows hold the same values as each transverter's Drive gain on the Transverters tab.</p></div></div>`;
-  $("pg-pa").querySelectorAll("[data-sel]").forEach(el=>el.onclick=e=>{if(e.target.tagName==="INPUT")return;const[k,i]=el.dataset.sel.split(":");paSel={kind:k,i:+i};renderPa()});
-  $("pg-pa").querySelectorAll("[data-g]").forEach(el=>{el.onchange=()=>{const[k,i]=el.dataset.g.split(":");const v=parseFloat(el.value)||0;if(k==="xv")xv[+i].drive=v;else hfGain[+i]=v}});
-  $("pg-pa").querySelectorAll("[data-pj]").forEach(el=>el.onchange=()=>{adj[+el.dataset.pj]=parseFloat(el.value)||0});
+// Spec 6: a transverter switched off or removed under a slice sends the slice to the
+// IF frequency on the IF band. Only the captured 40m / 20m views exist, so the mockup
+// shows that view and says where the slice really goes.
+function leaveXvtr(t) {
+  for (const k of ['A', 'B']) {
+    if (S[k].band !== t.slot) { continue; }
+    const f = ifOf(t, S[k].sky);
+    const b = ifBandOf(f);
+    S[k].band = k === 'A' ? '40m' : '20m';
+    S[k].sky = k === 'A' ? 7.185 : 14.225;
+    toast(`Slice ${k} leaves ${t.name} for ${f.toFixed(3)} MHz${b ? ' on ' + b : ''}. This mockup only has the captured ${S[k].band} view, so it shows that.`);
+  }
 }
 
-function renderSetup(){
-  document.querySelectorAll(".tree .ti").forEach(el=>el.classList.toggle("cur",el.dataset.pg===page));
-  $("pg-hw").hidden=page!=="hw";$("pg-pa").hidden=page!=="pa";
-  if(page==="pa"){renderPa();return}
-  document.querySelectorAll("#hwTabs .tab").forEach(el=>el.classList.toggle("on",el.dataset.hw===hwTab));
-  ["xv","ant","oc"].forEach(p=>$("hw-"+p).hidden=p!==hwTab);
-  if(hwTab==="xv"){renderList();renderEditor()}else if(hwTab==="ant")renderAnt();else renderOc();
-}
-document.querySelectorAll(".tree .ti").forEach(el=>{const go=()=>{page=el.dataset.pg;renderSetup()};el.onclick=go;el.onkeydown=e=>{if(e.key==="Enter")go()}});
-document.querySelectorAll("#hwTabs .tab").forEach(el=>el.onclick=()=>{hwTab=el.dataset.hw;renderSetup()});
+// ------------------------------------------------------------------ view state
+const V = { view: 'main', setupPage: 'hw', hwTab: 'xvtr', antSub: 'ctrl', ocSub: 'xvtr', paScroll: 'left',
+  sel: 0, flyout: null, antPop: null, menu: null, menuSub: null, combo: null, treeTop: 0, collapsed: {} };
+let scale = 1;
 
-/* ---------- main window ---------- */
-function covering(f){return xv.findIndex(t=>t.on&&f>=t.b&&f<=t.e)}
-function setFreq(s,f){
-  const cur=xv[s.x];
-  if(!(cur&&cur.on&&f>=cur.b&&f<=cur.e)) s.x=covering(f); // a slice already on a covering transverter stays on it
-  s.f=f;
+// ------------------------------------------------------------------ main window
+const FLAG = { A: { x: 571, y: 32, sx: 1142, sy: 64 }, B: { x: 319, y: 422, sx: 638, sy: 844 } };
+const PAN = { A: { strip: 157, scaleTop: 176, labelY: 186, ox: 0 }, B: { strip: 546, scaleTop: 565, labelY: 575 } };
+function fmtFreq(mhz) {
+  const hz = Math.round(mhz * 1e6);
+  const mh = Math.floor(hz / 1e6), k = Math.floor((hz % 1e6) / 1e3), h = hz % 1e3;
+  return `${mh}.${String(k).padStart(3, '0')}.${String(h).padStart(3, '0')}`;
 }
-function routing(){
-  // the first receiver serves one jack: the transmit slice wins, then slice order
-  const need=slices.map(s=>{const t=xv[s.x];if(t&&t.on)return jackOf(t);const bi=BANDS.indexOf(ifBand(s.f));return bi<0?"ANT1":bandJack(bi,false)});
-  const order=slices.map((s,i)=>i).sort((a,b)=>(slices[b].tx-slices[a].tx)||(a-b));
-  let firstJack=null,firstOwner=null;const wait=new Set();
-  for(const i of order){if(SECOND.has(need[i]))continue;if(firstJack===null){firstJack=need[i];firstOwner=i}else if(need[i]!==firstJack)wait.add(i)}
-  return{need,wait,firstJack,firstOwner};
-}
-function renderFlags(){
-  const r=routing();
-  $("flags").innerHTML=slices.map((s,i)=>{
-    const t=xv[s.x],on=t&&t.on,ifF=on?s.f-t.lo+t.le/1000:s.f,ro=on&&t.tx==="rx";
-    const meter=on?s.dbm+40-t.gain:s.dbm;
-    const pct=Math.max(0,Math.min(100,(meter+127)/0.9));
-    const owner=r.firstOwner!==null?slices[r.firstOwner]:null;
-    return `<div class="flag ${i===active?"act":""}" data-s="${i}" style="--sc:${SLICE_COL[i]}">
-      <div class="fh"><span class="ant">${esc(r.need[i])}</span>${on?`<span class="xv ${ro?"ro":""}" title="${ro?"Receive only":"Transverter"}">${esc(t.name)}</span>`:""}<span class="bw">2.4K</span><span class="sp"></span>
-        <span class="txb ${s.tx?"on":""}">TX</span><span class="letter">${s.L}</span></div>
-      <div class="fq"><input aria-label="Slice ${s.L} frequency in MHz" data-fq="${i}" value="${fmt(s.f,6)}"></div>
-      <div class="meta"><span>${on?`IF <b>${fmt(ifF,6)}</b> MHz`:""}</span><span>${on?`Jack <b>${esc(r.need[i])}</b>`:""}</span></div>
-      <div class="sm"><span>S</span><div class="smbar"><i style="width:${pct}%"></i></div><span class="smv">${fmt(meter,0)} dBm</span></div>
-      ${r.wait.has(i)?`<div class="warn">Not receiving: the first receiver is listening on ${esc(r.firstJack)} for ${owner&&owner.tx?"the transmit slice":"slice "+owner.L}. This slice needs ${esc(r.need[i])}.</div>`:""}
-      <div class="fbtns"><button class="btn ${s.tx?"on":""}" data-tx="${i}">Make TX slice</button>
-        <button class="btn ${ro&&s.tx?"dis":""}" title="${ro?esc(t.name)+" is receive only":""}">MOX</button>
-        <button class="btn ${ro&&s.tx?"dis":""}" title="${ro?esc(t.name)+" is receive only":""}">TUNE</button></div>
-    </div>`}).join("");
-  $("flags").querySelectorAll(".flag").forEach(el=>el.addEventListener("click",e=>{if(e.target.closest("input,button"))return;active=+el.dataset.s;renderMain()}));
-  $("flags").querySelectorAll("[data-fq]").forEach(el=>{
-    el.onfocus=()=>{active=+el.dataset.fq;$("flags").querySelectorAll(".flag").forEach((f,i)=>f.classList.toggle("act",i===active))};
-    el.onkeydown=e=>{if(e.key==="Enter")el.blur()};
-    el.onchange=()=>{const v=parseFloat(el.value);if(!isNaN(v))setFreq(slices[+el.dataset.fq],v);renderMain()}});
-  $("flags").querySelectorAll("[data-tx]").forEach(el=>el.onclick=()=>{slices.forEach((s,i)=>s.tx=i===+el.dataset.tx);renderMain()});
-}
-function renderJacks(){
-  const r=routing();
-  $("jacks").innerHTML=JACKS.map(j=>{
-    const who=slices.map((s,i)=>({s,i})).filter(o=>r.need[o.i]===j);
-    const waiting=who.length&&who.every(o=>r.wait.has(o.i));
-    const jc=who.length?SLICE_COL[who.find(o=>!r.wait.has(o.i))?.i??who[0].i]:"transparent";
-    return `<div class="jack ${who.length?(waiting?"wait":"use"):""}" style="--jc:${jc}"><div class="who">${who.map(o=>`<span style="background:${r.wait.has(o.i)?"var(--amberT)":SLICE_COL[o.i]}">${o.s.L}</span>`).join("")}</div><div class="bnc"></div><div class="lab">${j}</div></div>`}).join("");
-}
-function renderMenu(){
-  const s=slices[active];
-  const hf=["160","80","60","40","30","20","17","15","12","10","6","2"];
-  $("bandMenu").innerHTML=`<div class="lbl">Slice ${s.L} · HF, 6 m and 2 m</div><div class="bgrid">${hf.map(b=>`<button class="btn" data-hf="${b}">${b}</button>`).join("")}</div>
-    <div class="lbl">Transverters</div><div class="bgrid">${xv.map((t,i)=>`<button class="btn xvb ${s.x===i&&t.on?"on":""} ${t.on?"":"dis"}" data-xb="${i}" ${t.on?"":`title="Turned off in Setup"`}>${esc(t.name)}</button>`).join("")}</div>`;
-  $("bandMenu").querySelectorAll("[data-xb]").forEach(el=>el.onclick=()=>{const i=+el.dataset.xb;if(!xv[i].on)return;s.x=i;if(!(s.f>=xv[i].b&&s.f<=xv[i].e))s.f=xv[i].b+0.1;$("bandMenu").hidden=true;renderMain()});
-  const hfF={"160":1.84,"80":3.573,"60":5.357,"40":7.074,"30":10.136,"20":14.074,"17":18.1,"15":21.074,"12":24.915,"10":28.074,"6":50.313,"2":144.174};
-  $("bandMenu").querySelectorAll("[data-hf]").forEach(el=>el.onclick=()=>{s.x=-1;s.f=hfF[el.dataset.hf];$("bandMenu").hidden=true;renderMain()});
-}
-function renderMain(){renderFlags();renderJacks();renderMenu()}
-$("bandBtn").onclick=()=>{renderMenu();$("bandMenu").hidden=!$("bandMenu").hidden};
-document.addEventListener("click",e=>{if(!e.target.closest("#bandMenu,#bandBtn"))$("bandMenu").hidden=true});
-document.addEventListener("keydown",e=>{if(e.key==="Escape")$("bandMenu").hidden=true});
+function measure(str, font) { const c = measure.c || (measure.c = document.createElement('canvas').getContext('2d')); c.font = font; return c.measureText(str).width; }
 
-function show(v){$("setupView").hidden=v!=="setup";$("mainView").hidden=v!=="main";$("vSetup").classList.toggle("on",v==="setup");$("vMain").classList.toggle("on",v==="main");if(v==="main")renderMain();else renderSetup()}
-$("vSetup").onclick=()=>show("setup");$("vMain").onclick=()=>show("main");
-show(location.hash==="#main"?"main":"setup");
+function drawPanForXvtr(root, sl) {
+  // Band-plan strip: the captured ARRL plan has nothing above 54 MHz, so the strip
+  // draws nothing and the spectrum fill shows (SpectrumWidget::drawBandPlan).
+  // RAC Canada has 2 m segments, which would show here.
+  const p = PAN[sl];
+  fill(root, 0, p.strip, 1141, 15.5, 'linear-gradient(#054952, #054c55)', 'new');
+  // Scale labels: 25 kHz lines, two decimals (SpectrumWidget::drawFreqScale).
+  fill(root, 0, p.scaleTop + 1, 1141, 26, '#101520', 'new');
+  const f0 = S[sl].sky;
+  const k = 5946.5; // logical px per MHz, measured from the captured scale
+  const first = Math.ceil((f0 - 0.1) / 0.025) * 0.025;
+  for (let f = first; f < f0 + 0.1; f += 0.025) {
+    const x = 570.5 + (f - f0) * k;
+    if (x < 20 || x > 1125) { continue; }
+    const lab = (Math.round(f * 100) / 100).toFixed(2);
+    const w = measure(lab, '12px system-ui');
+    text(root, x - w / 2, p.labelY, lab, { fontSize: '12px', color: '#ffff00', lineHeight: '14px' }, 'new');
+  }
+  // Slice line drawn over the scale, as the capture shows it over "14.22".
+  fill(root, 570.5, p.scaleTop + 1, 1, 26, sl === 'A' ? '#02bae0' : '#701f72');
+  // Pan toolbar buttons back on top, one 68x22 button at a time (rects from the
+  // capture's geometry), so nothing of the 40m/20m strip behind them comes along.
+  const off = sl === 'A' ? 0 : 390;
+  for (let k = 0; k < 5; k++) {
+    const y = 38 + 24 * k + off;
+    sl_(root, 'look-two-band', 12, 2 * y, 136, 44, 6, y);
+  }
+  // VAX and ATT sit over the old strip and scale, which shows through the
+  // buttons' slight translucency, so they are the clean +TNF button relabelled.
+  plainToolButton(root, 'look-two-band', 12, 2 * (86 + off), 6, 158 + off, 'VAX');
+  plainToolButton(root, 'look-two-band', 12, 2 * (86 + off), 6, 182 + off, 'ATT');
+}
+function plainToolButton(root, img, sx, sy, x, y, label) {
+  sl_(root, img, sx, sy, 136, 44, x, y, 'moved');
+  fill(root, x + 4, y + 3, 60, 16, 'linear-gradient(#1e1e24, #141418)');
+  const w = measure(label, 'bold 11px system-ui, -apple-system');
+  text(root, x + 34 - w / 2, y + 4, label, { font: 'bold 11px system-ui, -apple-system', color: '#dcdce1', lineHeight: '14px' }, 'moved');
+}
+const sl_ = sl;
+
+function drawFlag(root, slc) {
+  const F = FLAG[slc];
+  const s = S[slc];
+  const x = onXvtr(slc);
+  const conflict = conflictFor(slc);
+  const isTx = S.tx === slc;
+  const capturedTx = slc === 'A';
+  const hfAnt = !x && s.rxAnt !== 'Ant1';
+  if (!x && !hfAnt && !conflict && isTx === capturedTx) { return; }
+  const ifH = x ? 14 : 0;
+  const cH = conflict ? 44 : 0;
+  const txX = x ? 160 : 198;   // header spacing 2: [TX][tag][A], the SPLIT badge's place
+  const box = el('div', 'ab', root, { left: px(F.x), top: px(F.y), width: '252px', height: px(119 + ifH + cH) });
+  // Header row (real), then the new IF line, then the rest of the flag (real, moved down).
+  sl(box, 'look-two-band', F.sx, F.sy, 504, 42, 0, 0);
+  sl(box, 'look-two-band', F.sx, F.sy + 42, 504, 196, 0, 21 + ifH, ifH ? 'moved' : '');
+  let jl = '';
+  if (x || hfAnt) {
+    const t = x ? slotOf(s.band) : null;
+    // Receive antenna button: on a transverter it shows the jack, disabled (kTextInactive);
+    // on HF it shows the slice's own pick in the button's blue.
+    fill(box, 4, 2, 120, 18, '#0c0c0e', x ? 'new' : 'moved');
+    jl = (x ? jackLabel(sliceJack(slc).viaIf ? 'Ant1' : t.input) : jackLabel(s.rxAnt)).toUpperCase();
+    const rxW = measure(jl, 'bold 11px system-ui, -apple-system');
+    const rx = text(box, 10.5, 5, jl, { font: 'bold 11px system-ui, -apple-system', color: x ? '#58585e' : '#4488ff', lineHeight: '12px',
+      cursor: x ? 'default' : 'pointer' }, x ? 'new' : 'moved');
+    if (x) { tip(rx, `Set by ${t.name} in Setup`); }
+    const d = rxW - 28;
+    sl(box, 'look-two-band', F.sx + 98, F.sy + 8, 64, 36, 49.5 + d, 4, 'moved');   // TX antenna (real)
+    sl(box, 'look-two-band', F.sx + 166, F.sy + 8, 64, 36, 83.5 + d, 4, 'moved');  // filter width (real)
+  }
+  if (x) {
+    const t = slotOf(s.band);
+    // Transverter tag: SPLIT badge geometry (36x18, radius 3, bold 10px), amber role.
+    const ro = t.tx === 'ReceiveOnly';
+    fill(box, 158, 2, 70, 18, '#0c0c0e', 'moved');
+    const tag = el('div', 'ab new', box, { left: '190px', top: '2px', width: '36px', height: '18px', borderRadius: '3px',
+      border: ro ? '1px dashed #6b5426' : '1px solid #6b5426', background: ro ? 'transparent' : '#372c1d',
+      color: '#d8a55f', font: 'bold 10px system-ui, -apple-system, sans-serif', textAlign: 'center', lineHeight: '16px' });
+    tag.textContent = t.name;
+    tip(tag, ro ? `${t.name}: receive only` : `${t.name}: ${TXT[t.tx]}`);
+    // IF line in the flag's access-line convention (10px, primary text).
+    const ifl = el('div', 'ab new qt', box, { left: '0', top: '21px', width: '252px', height: px(ifH), background: '#0c0c0e',
+      borderLeft: '.5px solid #2c2c2d', borderRight: '.5px solid #2c2c2d', fontSize: '10px', lineHeight: '13px', paddingLeft: '10px', color: '#c8d8e8' });
+    ifl.textContent = `IF ${ifOf(t, s.sky).toFixed(6)} MHz · Jack ${jl}`;
+    // Frequency (sky), same font as the flag: Menlo bold 24px, #00e5ff.
+    fill(box, 70, 21 + ifH + 4, 166, 24, '#0c0c0e', 'new');
+    const fs = fmtFreq(s.sky);
+    const fw = measure(fs, 'bold 24px Menlo');
+    text(box, 234.5 - fw, 21 + ifH + 2, fs, { font: 'bold 24px Menlo, monospace', color: '#00e5ff', lineHeight: '28px' }, 'new');
+    // Mode: the band seed is USB; the glyphs come from slice B's real "USB".
+    if (slc === 'A') { sl(box, 'look-two-band', 862, 1045, 52, 24, 113, 101 + ifH, 'moved'); }
+  }
+  // TX badge follows the transmit slice (real lit and unlit badges swapped).
+  if (isTx !== capturedTx || x) {
+    const lit = [1538, 68], unlit = [1034, 848];
+    const src = isTx ? lit : unlit;
+    sl(box, 'look-two-band', src[0], src[1], 56, 36, txX, 2, 'moved');
+  }
+  if (conflict) {
+    // The flag grows by the line: its background and side borders extend and its
+    // bottom edge moves down.
+    const y = 119 + ifH;
+    fill(box, 0, y - 1, 252, cH + 1, '#0c0c0e');
+    el('div', 'ab', box, { left: '0', top: px(y - 1), width: '.5px', height: px(cH + 1), background: '#2c2c2d' });
+    el('div', 'ab', box, { right: '0', top: px(y - 1), width: '.5px', height: px(cH + 1), background: '#2c2c2d' });
+    el('div', 'ab', box, { left: '0', top: px(y + cH - 1), width: '252px', height: '.5px', background: '#2c2c2d' });
+    // The flag's own amber notice convention (m_outputNotice: kAmberText, 10 px, word wrap).
+    const ln = el('div', 'ab new qt', box, { left: '10px', top: px(y + 3), width: '232px', color: '#d8a55f',
+      font: '10px system-ui, -apple-system, sans-serif', whiteSpace: 'normal', lineHeight: '12.5px' });
+    ln.textContent = conflict;
+  }
+}
+
+function drawMain(root) {
+  const frame = el('div', 'frame', root, { left: '0', top: '0', width: '1512px', height: '869px' });
+  sl(frame, 'look-two-band', 0, 0, 3024, 1738, 0, 0);
+  if (onXvtr('A')) { drawPanForXvtr(frame, 'A'); }
+  if (onXvtr('B')) { drawPanForXvtr(frame, 'B'); }
+  // Pan status chips: the red TX chip follows the transmit slice.
+  if (S.tx === 'B') {
+    sl(frame, 'look-two-band', 1798, 80, 128, 44, 899 + 64, 40, 'moved');     // spectrum where the chip was
+    sl(frame, 'look-two-band', 2054, 860, 216, 44, 1027, 40, 'moved');       // pan B's chip set on pan A
+    sl(frame, 'look-two-band', 1926, 80, 344, 44, 963, 430, 'moved');        // pan A's chip set (with TX) on pan B
+  }
+  drawFlag(frame, 'A');
+  drawFlag(frame, 'B');
+  if (onXvtr('A')) {
+    // Status bar mode follows slice A (USB seed).
+    fill(frame, 462, 840, 24, 14, '#0a0a0c', 'new');
+    text(frame, 463, 839, 'USB', { font: 'bold 12px system-ui, -apple-system', color: '#4a7ba8', lineHeight: '15px' }, 'new');
+    // RX applet mode combo follows the active slice (A).
+    fill(frame, 1192, 292, 28, 16, 'linear-gradient(#1e1e23, #18181b)', 'new');
+    text(frame, 1194, 293, 'USB', { font: '12px system-ui, -apple-system', color: '#dcdce1', lineHeight: '15px' }, 'new');
+  }
+  // Receive antenna buttons on HF open the real antenna menu (spec 5.4: each slice picks its own).
+  for (const slc of ['A', 'B']) {
+    if (onXvtr(slc)) { continue; }
+    const F = FLAG[slc];
+    const w = measure(jackLabel(S[slc].rxAnt).toUpperCase(), 'bold 11px system-ui, -apple-system') + 12;
+    const h = el('div', 'hot', frame, { left: px(F.x + 4), top: px(F.y + 2), width: px(w), height: '18px' });
+    h.addEventListener('click', e => { e.stopPropagation(); V.antPop = V.antPop === slc ? null : slc; render(); });
+  }
+  if (V.antPop) { drawAntPopup(frame, V.antPop); }
+  // BAND buttons open the real band flyout.
+  for (const [slc, y] of [['A', 110], ['B', 500]]) {
+    const h = el('div', 'hot', frame, { left: '8px', top: px(y), width: '68px', height: '22px' });
+    h.addEventListener('click', e => { e.stopPropagation(); V.flyout = V.flyout === slc ? null : slc; render(); });
+  }
+  // TX badges move the transmit slice, as the real badge does.
+  for (const slc of ['A', 'B']) {
+    const F = FLAG[slc];
+    const h = el('div', 'hot', frame, { left: px(F.x + (onXvtr(slc) ? 160 : 198)), top: px(F.y + 2), width: '28px', height: '18px' });
+    h.addEventListener('click', () => { S.tx = slc; render(); });
+    tip(h, 'Indicates this slice is the TX slice');
+  }
+  if (V.flyout) { drawFlyout(frame, V.flyout); }
+  // TX applet (real capture from the TX Processing layout), shown beside the window.
+  drawTxApplet(root, 1528, 0);
+}
+
+function drawAntPopup(frame, slc) {
+  const F = FLAG[slc];
+  const box = el('div', 'ab', frame, { left: px(F.x + 4), top: px(F.y + 21), width: '123px', height: '178px', zIndex: 20 });
+  sl(box, 'rx-ant-popup', 0, 0, 246, 356, 0, 0);
+  // Rows from the capture (24 px pitch; a separator between the RX/TX and RX-only jacks).
+  const rows = [['Ant1', 17], ['Ant2', 41], ['Ant3', 65], ['RxOnly1', 103], ['RxOnly2', 127], ['XvtrIn', 151]];
+  const cur = S[slc].rxAnt;
+  if (cur !== 'Ant1') {
+    fill(box, 2, 20, 12, 18, '#2f5f92', 'moved');   // the captured check mark moves to the slice's pick
+    const r = rows.find(([k]) => k === cur);
+    if (r) { text(box, 4, r[1] + 4, '✓', { font: 'bold 11px system-ui, -apple-system', color: '#dcdce1', lineHeight: '16px' }, 'moved'); }
+  }
+  for (const [k, y] of rows) {
+    const h = el('div', 'hot', box, { left: '0', top: px(y), width: '123px', height: '24px' });
+    h.addEventListener('click', e => { e.stopPropagation(); S[slc].rxAnt = k; V.antPop = null; render(); });
+  }
+}
+
+function drawFlyout(frame, slc) {
+  const oy = slc === 'A' ? 36 : 426;
+  // Toolbar with BAND lit (real), button by button as in drawPanForXvtr.
+  for (let k = 0; k < 5; k++) { sl(frame, 'flyout-toolbar-active', 4, 4 + 48 * k, 136, 44, 6, oy + 2 + 24 * k); }
+  plainToolButton(frame, 'flyout-toolbar-active', 4, 4 + 48 * 2, 6, oy + 2 + 24 * 5, 'VAX');
+  plainToolButton(frame, 'flyout-toolbar-active', 4, 4 + 48 * 2, 6, oy + 2 + 24 * 6, 'ATT');
+  const used = M.slots.slice().sort((a, b) => a.slot - b.slot);
+  const extraRows = Math.ceil(used.length / 4);
+  const box = el('div', 'ab', frame, { left: '76px', top: px(oy), width: '202px', height: px(114 + 28 * extraRows), zIndex: 20 });
+  sl(box, 'look-menu-pan-flyout-band--popup', 0, 0, 404, 226, 0, 0);
+  // New row(s): same 48x26 buttons on the same 50x28 pitch, then the popup's bottom edge.
+  fill(box, 0, 113, 202, 28 * extraRows, 'rgba(11, 11, 14, 0.863)', 'new');   // panelStyle(): alpha 220
+  el('div', 'ab', box, { left: '0', top: '113px', width: '.5px', height: px(28 * extraRows), background: '#2c2c31' });
+  el('div', 'ab', box, { right: '0', top: '113px', width: '.5px', height: px(28 * extraRows), background: '#2c2c31' });
+  sl(box, 'look-menu-pan-flyout-band--popup', 0, 224, 404, 4, 0, 112 + 28 * extraRows);
+  used.forEach((t, i) => {
+    const b = el('div', 'fbtn new' + (t.enabled ? '' : ' dis'), box, { left: px(2 + 50 * (i % 4)), top: px(114 + 28 * Math.floor(i / 4)) });
+    b.textContent = t.name;
+    if (!t.enabled) { tip(b, 'Turned off in Setup'); }
+    b.addEventListener('click', e => { e.stopPropagation(); if (!t.enabled) { return; } V.flyout = null; moveSlice(slc, t.slot); });
+  });
+  // Real HF buttons stay clickable.
+  const grid = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m', 'WWV'];
+  grid.forEach((b, i) => {
+    const h = el('div', 'hot', box, { left: px(2 + 50 * (i % 4)), top: px(2 + 28 * Math.floor(i / 4)), width: '48px', height: '26px' });
+    h.addEventListener('click', e => { e.stopPropagation(); V.flyout = null; moveSlice(slc, b); });
+  });
+}
+
+function drawTxApplet(root, x, y) {
+  const box = el('div', 'frame', root, { left: px(x), top: px(y), width: '308px', height: '454px' });
+  sl(box, 'tx-applet', 0, 0, 616, 908, 0, 0);
+  const t = onXvtr(S.tx) ? slotOf(S[S.tx].band) : null;
+  const ro = t && t.tx === 'ReceiveOnly';
+  // A / B transmit-slice buttons follow the transmit slice.
+  if (S.tx === 'B') {
+    const a = el('div', 'txbtn moved', box, { left: '6px', top: '188px', width: '141px', height: '20px', lineHeight: '18px' }); a.textContent = 'A';
+    const b = el('div', 'txbtn green moved', box, { left: '150px', top: '188px', width: '141px', height: '20px', lineHeight: '18px' }); b.textContent = 'B';
+    a.addEventListener('click', () => { S.tx = 'A'; render(); });
+  } else {
+    const h = el('div', 'hot', box, { left: '150px', top: '188px', width: '141px', height: '20px' });
+    h.addEventListener('click', () => { S.tx = 'B'; render(); });
+  }
+  if (ro) {
+    const why = `${t.name} is receive only`;
+    for (const [lx, ly, w, h, s] of [[6, 160, 141, 22, 'TUNE'], [150, 160, 141, 22, 'MOX'], [6, 403, 93, 22, '2-Tone'], [6, 216, 47, 22, 'VOX']]) {
+      const d = el('div', 'txdis new', box, { left: px(lx), top: px(ly), width: px(w), height: px(h), lineHeight: px(h - 2) });
+      d.textContent = s;
+      tip(d, why);
+    }
+  }
+  const cap = el('div', 'qt', box, {});
+  void cap;
+}
+
+// ------------------------------------------------------------------ menu bar view
+function drawMenubar(root) {
+  const frame = el('div', 'frame', root, { left: '0', top: '0', width: '1512px', height: '869px' });
+  sl(frame, 'look-two-band', 0, 0, 3024, 1738, 0, 0);
+  if (onXvtr('A')) { drawPanForXvtr(frame, 'A'); }
+  if (onXvtr('B')) { drawPanForXvtr(frame, 'B'); }
+  drawFlag(frame, 'A');
+  drawFlag(frame, 'B');
+  sl(frame, 'mb-topstrip', 0, 0, 3024, 64, 0, 0);
+  // Band menu: real rows, one new row; the popup widens to fit "Transverters".
+  const W = 128, mx = 201, my = 25;
+  const pop = el('div', 'ab', frame, { left: px(mx), top: px(my), width: px(W), height: px(98), background: '#0c0c0e', border: '1px solid #2c2c31', zIndex: 20 });
+  pop.classList.add('moved');
+  sl(pop, 'look-menubar-band--popup', 2, 2, 116, 48, 0, 0);              // HF (real, normal)
+  sl(pop, 'look-menubar-band--popup', 124, 2, 26, 48, W - 15, 0);        // its arrow
+  const tr = el('div', 'ab new qt', pop, { left: '0', top: '24px', width: px(W - 2), height: '24px', background: V.menuSub === 'xvtr' ? '#2f5f92' : 'transparent',
+    fontSize: '13px', lineHeight: '24px', paddingLeft: '21px', color: V.menuSub === 'xvtr' ? '#ffffff' : '#dcdce1' });
+  tr.innerHTML = '<u>T</u>ransverters';
+  const arr = el('div', 'ab', tr, { right: '9px', top: '8px', width: '0', height: '0', borderTop: '4px solid transparent', borderBottom: '4px solid transparent', borderLeft: '5px solid #a6a6ac' });
+  void arr;
+  sl(pop, 'mb-menus', 22, 50, 116, 96, 0, 48);                            // GEN, WWV (real)
+  const hfHot = el('div', 'hot', pop, { left: '0', top: '0', width: px(W), height: '24px' });
+  hfHot.addEventListener('mouseenter', () => { if (V.menuSub !== 'hf') { V.menuSub = 'hf'; render(); } });
+  tr.style.cursor = 'pointer';
+  tr.addEventListener('mouseenter', () => { if (V.menuSub !== 'xvtr') { V.menuSub = 'xvtr'; render(); } });
+  if (V.menuSub === 'hf') {
+    sl(frame, 'look-menubar-band--sub-hf--popup', 0, 0, 152, 580, mx + W - 2, my + 1).style.zIndex = 21;
+    // The real HF entries (MainWindow's hfBands order), one 24 px row each, act on the active slice.
+    ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m'].forEach((b, i) => {
+      const h = el('div', 'hot', frame, { left: px(mx + W - 2), top: px(my + 2 + 24 * i), width: '76px', height: '24px', zIndex: 22 });
+      h.addEventListener('click', () => moveSlice('A', b));
+    });
+  }
+  // GEN and WWV (real rows) act on the active slice too.
+  ['GEN', 'WWV'].forEach((b, i) => {
+    const h = el('div', 'hot', pop, { left: '0', top: px(48 + 24 * i), width: px(W), height: '24px' });
+    h.addEventListener('mouseenter', () => { if (V.menuSub) { V.menuSub = null; render(); } });
+    h.addEventListener('click', () => moveSlice('A', b));
+  });
+  if (V.menuSub === 'xvtr') {
+    const sub = el('div', 'qmenu new', frame, { left: px(mx + W - 2), top: px(my + 25), width: '76px' });
+    M.slots.slice().sort((a, b) => a.slot - b.slot).forEach(t => {
+      const it = el('div', 'it' + (t.enabled ? '' : ' dis'), sub, { paddingLeft: '21px' });
+      it.textContent = t.name;
+      if (!t.enabled) { tip(it, 'Turned off in Setup'); }
+      it.addEventListener('click', () => { if (t.enabled) { moveSlice('A', t.slot); toast(`Slice A (the active slice) moved to ${t.name}.`); } });
+    });
+  }
+}
+
+// ------------------------------------------------------------------ setup
+const HW_TABS = [ // device x ranges in the captures
+  { k: 'ri', x0: 426, x1: 594, sel: 'hw-radio-info', unsel: 'hw-antenna' },
+  { k: 'ant', x0: 594, x1: 828, sel: 'hw-antenna', unsel: 'hw-radio-info' },
+  { k: 'oc', x0: 828, x1: 1018, sel: 'hw-oc-hf', unsel: 'hw-radio-info' },
+  { k: 'cal', x0: 1018, x1: 1196, sel: 'hw-calibration', unsel: 'hw-radio-info' },
+];
+const XV_TAB_W = 106; // logical; text plus the padding the real tabs have
+
+function drawTabStrip(page, sel) {
+  // Real tabs from captures where each is in the right state; the new tab is drawn in their style.
+  fill(page, 213, 34, 673, 34, '#08080a');
+  for (const t of HW_TABS.slice(0, 3)) {
+    sl(page, t.k === sel ? t.sel : t.unsel, t.x0, 70, t.x1 - t.x0, 66, t.x0 / 2, 35);
+  }
+  const nx = 509, cx = 509 + XV_TAB_W;
+  const cal = HW_TABS[3];
+  sl(page, cal.k === sel ? cal.sel : cal.unsel, cal.x0, 70, cal.x1 - cal.x0, 66, cx, 35, 'moved');
+  sl(page, 'hw-radio-info', 1196, 70, 1772 - 1196 - (XV_TAB_W * 2), 66, cx + (cal.x1 - cal.x0) / 2, 35);
+  const on = sel === 'xvtr';
+  const tab = el('div', 'ab new qt', page, on
+    ? { left: px(nx), top: '38px', width: px(XV_TAB_W), height: '28px', background: '#0c0c0e', border: '1px solid #29292a', borderBottom: '0',
+        boxShadow: '0 0 0 .5px #060607', borderRadius: '2px 2px 0 0', fontSize: '13px', textAlign: 'center', lineHeight: '25px', zIndex: 2 }
+    : { left: px(nx), top: '40px', width: px(XV_TAB_W), height: '24px', background: 'linear-gradient(#0b0b0d 80%, #0a0a0c)', border: '1px solid #282829', borderBottom: '0',
+        boxShadow: '0 0 0 .5px #060608', borderRadius: '2px 2px 0 0', fontSize: '13px', textAlign: 'center', lineHeight: '22px', cursor: 'pointer' });
+  tab.textContent = 'Transverters';
+  if (!on) {
+    // Pane top line under an unselected tab.
+    el('div', 'ab', page, { left: px(nx), top: '64.5px', width: px(XV_TAB_W), height: '1px', background: '#29292a' });
+  }
+  tab.addEventListener('click', () => { V.hwTab = 'xvtr'; render(); });
+  const hots = [['ri', 213, 84], ['ant', 297, 117], ['oc', 414, 95], ['cal', cx, 89]];
+  for (const [k, x, w] of hots) {
+    const h = el('div', 'hot', page, { left: px(x), top: '38px', width: px(w), height: '28px' });
+    h.addEventListener('click', () => { V.hwTab = k; render(); });
+  }
+}
+
+// ----- Setup tree. Stitched from the 52 Setup page captures: 64 rows of 42 device px, the
+// tree scrolling by whole rows as the real one does. tree-strip holds every row unselected;
+// tree-sel holds each leaf's own selected row, in tree order.
+const TREE_ROWS = 64, TREE_VIS = 30, TREE_TRACK = 646;
+const TREE_CATS = [0, 4, 7, 9, 13, 19, 30, 39, 43, 46, 56, 58];
+const TREE_LEAVES = [['startup-preferences', 1], ['general-options', 2], ['filters', 3], ['your-cores', 5], ['audio-with-the-core', 6], ['hw', 8], ['pa', 10], ['watt-meter', 11], ['pa-values', 12], ['outputs', 14], ['microphone', 15], ['digital-modes', 16], ['tx-profile', 17], ['advanced', 18], ['agc-alc', 20], ['nr-anf', 21], ['nb-snb', 22], ['cw', 23], ['am-sam', 24], ['fm', 25], ['cfc', 26], ['tnf', 27], ['filter-presets', 28], ['dsp-options', 29], ['spectrum', 31], ['levels', 32], ['waterfall', 33], ['view', 34], ['peaks-markers', 35], ['fft-engine', 36], ['transmit-display', 37], ['multimeter', 38], ['power', 40], ['speech-processor', 41], ['dexp-vox', 42], ['colors-theme', 44], ['meter-styles', 45], ['serial-ports', 47], ['tci-server', 48], ['4o3a', 49], ['remote-access', 50], ['rf-kit', 51], ['rotor', 52], ['tcp-ip-cat', 53], ['cat-options', 54], ['cat-ptt', 55], ['two-tone-imd', 57], ['radio-status', 59], ['connection-quality', 60], ['settings-validation', 61], ['export-import', 62], ['logs', 63]];
+function treeVisible() {
+  const out = [];
+  let hidden = false;
+  for (let r = 0; r < TREE_ROWS; r++) {
+    if (TREE_CATS.includes(r)) { out.push(r); hidden = !!V.collapsed[r]; } else if (!hidden) { out.push(r); }
+  }
+  return out;
+}
+function treeScrollTo(row) {
+  const vis = treeVisible(), i = vis.indexOf(row);
+  if (i < 0) { return; }
+  if (i < V.treeTop || i >= V.treeTop + TREE_VIS) { V.treeTop = Math.max(0, i - 15); }
+}
+function drawTree(page) {
+  fill(page, 0, 0, 200, 650, '#0c0c0e');
+  fill(page, 200, 0, 1, 650, '#2c2c31');
+  const vis = treeVisible();
+  const maxTop = Math.max(0, vis.length - TREE_VIS);
+  V.treeTop = Math.min(Math.max(0, V.treeTop), maxTop);
+  const selIdx = TREE_LEAVES.findIndex(l => l[0] === V.setupPage);
+  const selRow = selIdx >= 0 ? TREE_LEAVES[selIdx][1] : -1;
+  for (let i = 0; i <= TREE_VIS; i++) {
+    const r = vis[V.treeTop + i];
+    if (r === undefined) { break; }
+    const y = 21 * i;
+    if (r === selRow) { sl(page, 'tree-sel', 0, 42 * selIdx, 372, 42, 0, y); } else { sl(page, 'tree-strip', 0, 42 * r, 372, 42, 0, y); }
+    const cat = TREE_CATS.includes(r);
+    if (cat && V.collapsed[r]) {
+      // Collapsed: the captured branch arrow, turned to point right.
+      const a = sl(page, 'tree-strip', 2, 42 * r + 7, 28, 28, 1, y + 3.5);
+      a.style.transform = 'rotate(-90deg)';
+    }
+    const h = el('div', 'hot', page, { left: '0', top: px(y), width: '186px', height: '21px' });
+    h.addEventListener('click', () => {
+      if (cat) { V.collapsed[r] = !V.collapsed[r]; } else { V.setupPage = TREE_LEAVES.find(l => l[1] === r)[0]; }
+      render();
+    });
+  }
+  // Wheel and scroll bar, whole rows at a time.
+  page.addEventListener('wheel', e => {
+    if ((e.clientX - page.getBoundingClientRect().left) / scale > 200) { return; }
+    e.preventDefault();
+    V.treeAcc = (V.treeAcc || 0) + e.deltaY;
+    const step = Math.trunc(V.treeAcc / 21);
+    if (step) { V.treeAcc -= step * 21; V.treeTop += step; render(); }
+  }, { passive: false });
+  if (maxTop > 0) {
+    const th = Math.min(TREE_TRACK, Math.round(19200 / vis.length));   // 300 at 64 rows, as captured
+    const tt = 2 + (TREE_TRACK - th) * V.treeTop / maxTop;
+    const track = el('div', 'hot', page, { left: '188px', top: '2px', width: '10px', height: px(TREE_TRACK) });
+    track.addEventListener('mousedown', e => {
+      if (e.target !== track) { return; }
+      const ry = (e.clientY - track.getBoundingClientRect().top) / scale;
+      V.treeTop += ry < tt - 2 ? -TREE_VIS : TREE_VIS; render();
+    });
+    const thumb = el('div', 'ab', page, { left: '188px', top: px(tt), width: '10px', height: px(th), background: '#2c2c31', borderRadius: '5px', cursor: 'default' });
+    thumb.addEventListener('mousedown', e => {
+      e.preventDefault();
+      const y0 = e.clientY, top0 = V.treeTop;
+      const move = ev => {
+        const nt = Math.round(top0 + (ev.clientY - y0) / scale / (TREE_TRACK - th) * maxTop);
+        if (nt !== V.treeTop) { V.treeTop = nt; render(); }
+      };
+      const up = () => { removeEventListener('mousemove', move); removeEventListener('mouseup', up); };
+      addEventListener('mousemove', move); addEventListener('mouseup', up);
+    });
+  }
+}
+
+function drawSetup(root) {
+  const page = el('div', 'frame', root, { left: '0', top: '0', width: '900px', height: '650px', background: '#08080a' });
+  if (V.setupPage === 'pa') { drawPaGain(page); drawTree(page); return; }
+  if (V.setupPage !== 'hw') {
+    // Any other page: its own capture, unchanged by this design.
+    sl(page, 'pg/' + V.setupPage, 0, 0, 1398, 1300, 201, 0);
+    const h = el('div', 'hot', page, { left: '201px', top: '0', width: '699px', height: '650px', cursor: 'default' });
+    h.addEventListener('click', () => toast('This page is a capture of the current build. Transverters do not change it.'));
+    drawTree(page);
+    return;
+  }
+  const base = { ri: 'hw-radio-info', ant: V.antSub === 'a1' ? 'hw-alex1' : V.antSub === 'a2' ? 'hw-alex2' : 'hw-antenna',
+    oc: V.ocSub === 'swl' ? 'hw-oc-swl' : 'hw-oc-hf', cal: 'hw-calibration', xvtr: 'hw-radio-info' }[V.hwTab];
+  sl(page, base, 402, 0, 1398, 1300, 201, 0);
+  drawTree(page);
+  if (V.hwTab === 'xvtr') { drawXvtrPage(page); }
+  if (V.hwTab === 'ant') { drawAntenna(page); }
+  if (V.hwTab === 'oc') { drawOc(page); }
+  drawTabStrip(page, V.hwTab);
+}
+
+// ----- Antenna / ALEX > Antenna Control
+function drawAntenna(page) {
+  const subs = [['ctrl', 216, 120], ['a1', 337, 101], ['a2', 437, 102]];
+  for (const [k, x, w] of subs) {
+    const h = el('div', 'hot', page, { left: px(x), top: '67px', width: px(w), height: '26px' });
+    h.addEventListener('click', () => { V.antSub = k; render(); });
+  }
+  if (V.antSub !== 'ctrl') { return; }
+  const S0 = 'hw-antenna';
+  // Remove both XVTR rows: everything below them moves up one row (18 logical).
+  fill(page, 220, 449, 225, 90, '#08080a', 'moved');     // TX: XVTR is the last row
+  fill(page, 445, 467, 438, 72, '#08080a', 'moved');     // RX: one row lower
+  sl(page, S0, 440, 934, 450, 70, 220, 449, 'moved');      // TX box after its XVTR row
+  sl(page, S0, 890, 970, 872, 34, 445, 467, 'moved');      // RX box foot
+  sl(page, S0, 440, 1000, 900, 56, 220, 482, 'moved');     // Ext 1/2 on Tx, Use TX antenna for RX
+  // RX grid: same columns on a tighter pitch, then a new column for transverters.
+  fill(page, 522, 178, 352, 289, '#08080a', 'moved');
+  const cols = [[1076, 1066], [1194, 1150], [1312, 1234], [1442, 1330], [1560, 1414], [1678, 1498]];
+  for (const [src, dst] of cols) { sl(page, S0, src - 40, 398, 80, 536, (dst - 40) / 2, 199, 'moved'); }
+  sl(page, S0, 1160, 362, 70, 30, 1116 / 2, 181, 'moved');   // "RX1"
+  sl(page, S0, 1505, 362, 112, 30, 1358 / 2, 181, 'moved');  // "RX-only"
+  text(page, 777, 181, 'Transverters', { fontSize: '13px', lineHeight: '17px' }, 'new');
+  const byRow = {};
+  M.slots.filter(t => t.input === 'SameAsIfBand' || t.input === 'XvtrIn').forEach(t => {
+    const b = ifBandOf(ifOf(t, t.begin));
+    if (b) { (byRow[b] = byRow[b] || []).push(t.name); }
+  });
+  const rows = ['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m', '6m', '2m', 'GEN', 'WWV'];
+  rows.forEach((r, i) => {
+    if (byRow[r]) { text(page, 777, 215 + 18 * i, byRow[r].join(', '), { fontSize: '13px', lineHeight: '17px' }, 'new'); }
+  });
+}
+
+// ----- OC Outputs
+function drawOc(page) {
+  const subHot = [['hf', 216, 41], ['swl', 257, 51], ['xvtr', 307, 104]];
+  if (V.ocSub !== 'xvtr') {
+    // Real HF or SWL page, with the new subtab added to the right of SWL.
+    if (V.ocSub === 'hf') {
+      const sc = el('div', 's-scroll', page, { left: '216px', top: '143px', width: '669px', height: '497px' });
+      const inner = el('div', 'ab', sc, { left: '0', top: '0', width: '669px', height: px(497 + 92) });
+      sl(inner, 'hw-oc-hf', 432, 286, 1338, 994, 0, 0);
+      sl(inner, 'hw-oc-hf-scrolled', 432, 1096, 1338, 184, 0, 497);
+    }
+    drawOcSubtabs(page, V.ocSub);
+  } else {
+    drawOcSubtabs(page, 'xvtr');
+    drawOcXvtr(page);
+  }
+  for (const [k, x, w] of subHot) {
+    const h = el('div', 'hot', page, { left: px(x), top: '117px', width: px(w), height: '26px' });
+    h.addEventListener('click', () => { V.ocSub = k; render(); });
+  }
+}
+function drawOcSubtabs(page, sel) {
+  fill(page, 216, 115, 668, 30, '#08080a');
+  sl(page, sel === 'hf' ? 'hw-oc-hf' : 'hw-oc-swl', 430, 228, 82, 62, 215, 114);
+  sl(page, sel === 'swl' ? 'hw-oc-swl' : 'hw-oc-hf', 512, 228, 102, 62, 256, 114);
+  sl(page, 'hw-oc-swl', 830, 228, 940, 62, 411, 114);
+  const on = sel === 'xvtr';
+  const tab = el('div', 'ab new qt', page, on
+    ? { left: '307px', top: '115px', width: '104px', height: '28px', background: '#0c0c0e', border: '1px solid #29292a', borderBottom: '0',
+        boxShadow: '0 0 0 .5px #060607', borderRadius: '2px 2px 0 0', fontSize: '13px', textAlign: 'center', lineHeight: '26px', zIndex: 2 }
+    : { left: '307px', top: '117px', width: '104px', height: '24px', background: 'linear-gradient(#0b0b0d 80%, #0a0a0c)', border: '1px solid #282829', borderBottom: '0',
+        boxShadow: '0 0 0 .5px #060608', borderRadius: '2px 2px 0 0', fontSize: '13px', textAlign: 'center', lineHeight: '23px' });
+  tab.textContent = 'Transverters';
+  if (!on) { el('div', 'ab', page, { left: '307px', top: '141.5px', width: '104px', height: '1px', background: '#29292a' }); }
+}
+function drawOcXvtr(page) {
+  const S0 = 'hw-oc-swl';
+  fill(page, 216, 144, 669, 494, '#08080a');
+  // Pane edges from the SWL page.
+  sl(page, S0, 1760, 286, 20, 994, 880, 143);
+  const used = M.slots.slice().sort((a, b) => a.slot - b.slot);
+  const n = used.length;
+  const top = 143;
+  // Titles in the SWL page's wording pattern.
+  text(page, 227, 152, 'Transverters — RX OC matrix', { fontSize: '13px', lineHeight: '17px', color: '#dcdce1' }, 'new');
+  text(page, 558, 152, 'Transverters — TX OC matrix', { fontSize: '13px', lineHeight: '17px', color: '#dcdce1' }, 'new');
+  for (const [bx, bw] of [[450, 644], [1112, 640]]) {
+    sl(page, S0, bx, 336, bw, 52, bx / 2, 168);                          // box top + header row
+    for (let i = 0; i < n; i++) { sl(page, S0, bx, 388 + 34 * (i % 13), bw, 34, bx / 2, 194 + 17 * i, 'moved'); }
+    sl(page, S0, bx, 828, bw, 16, bx / 2, 194 + 17 * n);                 // box foot (below the last row's boxes)
+  }
+  used.forEach((t, i) => {
+    for (const lx of [229, 560]) {
+      fill(page, lx, 196 + 17 * i, 52, 14, '#08080a', 'new');
+      text(page, lx + 3, 194.5 + 17 * i, t.name, { fontSize: '13px', lineHeight: '17px', color: t.enabled ? '#dcdce1' : '#4e4e53' }, 'new');
+    }
+    for (let p = 0; p < 7; p++) {
+      addOcBox(page, 290 + 28 * p, 194 + 17 * i, t.rx, p);
+      addOcBox(page, 621 + 28 * p, 194 + 17 * i, t.txp, p);
+    }
+  });
+  const yb = 194 + 17 * n + 12;
+  // Right edge where the SWL page's "Reset SWL OC pins" ends.
+  const rbt = 'Reset transverter OC pins';
+  const rbw = Math.ceil(measure(rbt, '13px system-ui')) + 22;
+  const rb = el('button', 's-btn new', page, { left: px(674 - rbw), top: px(yb + 7), width: px(rbw), whiteSpace: 'nowrap' });
+  rb.textContent = rbt;
+  rb.addEventListener('click', () => { M.slots.forEach(t => { t.rx.fill(false); t.txp.fill(false); }); M.actions.fill(6); render(); });
+  // Transverter group's own TX pin actions (Penny.cs group 1), real box from the HF page.
+  const ay = yb + 40;
+  sl(page, 'hw-oc-hf-scrolled', 440, 806, 960, 460, 220, ay, 'moved');   // the action box only; the live pin state stays on HF
+  fill(page, 222, ay, 300, 17, '#08080a', 'new');
+  text(page, 227, ay + 1, 'Transverters — TX pin actions', { fontSize: '13px', lineHeight: '17px' }, 'new');
+  const colX = [286, 346, 406, 466, 526, 586, 646];
+  for (let pin = 0; pin < 7; pin++) {
+    for (let a = 0; a < 7; a++) {
+      const yy = ay + (966 - 806) / 2 + 18 * pin;
+      const hot = el('div', 'hot', page, { left: px(colX[a]), top: px(yy), width: '16px', height: '16px' });
+      if (M.actions[pin] !== 6 && a === 6) { sl(page, 'hw-oc-hf-scrolled', 1172, 966 + 36 * pin, 32, 32, colX[a], yy, 'new'); }
+      if (M.actions[pin] === a && a !== 6) { sl(page, 'hw-oc-hf-scrolled', 1292, 966 + 36 * pin, 32, 32, colX[a], yy, 'new'); }
+      hot.addEventListener('click', () => { M.actions[pin] = a; render(); });
+    }
+  }
+}
+function addOcBox(page, x, y, arr, p) {
+  if (arr[p]) { sl(page, 'hw-oc-hf', 1292, 1172, 32, 32, x, y, 'new'); }
+  const h = el('div', 'hot', page, { left: px(x), top: px(y), width: '16px', height: '16px' });
+  h.addEventListener('click', () => { arr[p] = !arr[p]; render(); });
+}
+
+// ----- PA Gain
+function drawPaGain(page) {
+  const src = V.paScroll === 'left' ? 'pa-gain' : 'pa-gain-scrolled';
+  sl(page, src, 402, 0, 1398, 1300, 201, 0);
+  // Rows scroll: real 160m to WWV, then one row per used transverter, with no header.
+  const vp = el('div', 's-scroll', page, { left: '214px', top: '128px', width: '674px', height: '402px', background: '#08080a' });
+  const used = M.slots.slice().sort((a, b) => a.slot - b.slot);
+  // The vertical scrollbar takes 10 px of the viewport, as a Qt scroll area does, so the
+  // rows are cut 10 px narrower (the table already scrolls sideways).
+  const inner = el('div', 'ab', vp, { left: '0', top: '0', width: '654px', height: px(373 + 27 * used.length + 4) });
+  sl(inner, src, 428, 256, 1308, 746, 0, 0);
+  const sy = 373;
+  used.forEach((t, i) => {
+    const y = sy + 27 * i;
+    sl(inner, src, 428, 947, 1308, 54, 0, y, 'moved');
+    if (V.paScroll === 'left') {
+      fill(inner, 2, y + 4, 60, 18, '#08080a', 'new');
+      text(inner, 9, y + 3.5, t.name, { fontSize: '13px', lineHeight: '17px' }, 'new');
+      if (t.tx === 'ReceiveOnly') {
+        fill(inner, 64, y, 600, 27, '#08080a', 'new');
+        text(inner, 72, y + 4, 'receive only', { fontSize: '13px', lineHeight: '17px', color: '#909096' }, 'new');
+      } else {
+        fill(inner, 77, y + 6, 36, 15, '#08080a', 'new');
+        text(inner, 77, y + 4, t.drive.toFixed(1), { fontSize: '13px', lineHeight: '17px' }, 'new');
+        t.adj.forEach((v, k) => {
+          if (v) { fill(inner, 145 + 60 * k, y + 6, 30, 15, '#08080a', 'new'); text(inner, 145 + 60 * k, y + 4, v.toFixed(1), { fontSize: '13px', lineHeight: '17px' }, 'new'); }
+        });
+      }
+    } else if (t.tx === 'ReceiveOnly') {
+      fill(inner, 0, y, 664, 27, '#08080a', 'new');
+    }
+  });
+  // Horizontal scrollbar: click switches between the two real scroll positions.
+  const hs = el('div', 'hot', page, { left: '214px', top: '536px', width: '672px', height: '12px' });
+  hs.addEventListener('click', () => { V.paScroll = V.paScroll === 'left' ? 'right' : 'left'; render(); });
+  tip(hs, 'Scroll the table sideways');
+}
+
+// ----- Hardware Config > Transverters (new page, Setup conventions)
+function spin(parent, x, y, w, val, dec, step, onChange, dis) {
+  const b = el('div', 's-spin' + (dis ? ' dis' : ''), parent, { left: px(x), top: px(y), width: px(w) });
+  const i = el('input', '', b); i.value = Number(val).toFixed(dec); i.disabled = !!dis;
+  const commit = v => { if (!isNaN(v)) { onChange(+(+v).toFixed(dec)); } };
+  i.addEventListener('change', () => commit(parseFloat(i.value)));
+  i.addEventListener('keydown', e => { if (e.key === 'Enter') { i.blur(); } });
+  if (!dis) {
+    el('div', 'up', b).addEventListener('click', () => commit(parseFloat(i.value) + step));
+    el('div', 'dn', b).addEventListener('click', () => commit(parseFloat(i.value) - step));
+  }
+  return b;
+}
+function checkbox(parent, x, y, on, onClick, dis) {
+  const c = el('div', 's-cb' + (on ? ' on' : '') + (dis ? ' dis' : ''), parent, { left: px(x), top: px(y) });
+  if (!dis) { c.addEventListener('click', e => { e.stopPropagation(); onClick(); }); }
+  return c;
+}
+function combo(parent, x, y, w, label, items, onPick) {
+  const c = el('div', 's-combo', parent, { left: px(x), top: px(y), width: px(w) });
+  c.textContent = label;
+  c.addEventListener('click', e => {
+    e.stopPropagation();
+    const st = $('#stage'), r = c.getBoundingClientRect(), s = st.getBoundingClientRect();
+    const m = el('div', 'qmenu', st, { left: px((r.left - s.left) / scale), top: px((r.bottom - s.top) / scale), minWidth: px(w) });
+    for (const [k, lab, dis] of items) {
+      const it = el('div', 'it' + (dis ? ' dis' : ''), m);
+      it.textContent = lab;
+      if (!dis) { it.addEventListener('click', ev => { ev.stopPropagation(); m.remove(); onPick(k); }); }
+    }
+    const close = () => { m.remove(); document.removeEventListener('click', close); };
+    setTimeout(() => document.addEventListener('click', close), 0);
+  });
+  return c;
+}
+function groupBox(parent, x, y, w, h, title) {
+  text(parent, x + 1, y, title, { fontSize: '13px', lineHeight: '17px', color: '#c4c4ca' });
+  return el('div', 's-box', parent, { left: px(x), top: px(y + 22), width: px(w), height: px(h) });
+}
+function drawXvtrPage(page) {
+  fill(page, 214, 66, 671, 573, '#08080a');
+  el('div', 'ab', page, { left: '885.5px', top: '64.5px', width: '1px', height: '575px', background: '#29292a' });
+  const sc = el('div', 's-scroll new', page, { left: '214px', top: '66px', width: '671px', height: '573px' });
+  const P = el('div', 'ab', sc, { left: '0', top: '0', width: '660px', height: '900px' });
+  const used = M.slots.slice().sort((a, b) => a.slot - b.slot);
+  if (!used.find(t => t.slot === V.sel) && used.length) { V.sel = used[0].slot; }
+  // --- list
+  const L = groupBox(P, 11, 10, 640, 150, 'Transverters');
+  const cols = [[30, 'Name'], [74, 'Covers (MHz)'], [218, 'LO (MHz)'], [304, 'Input'], [432, 'Transmit through']];
+  for (const [x, h] of cols) { text(L, x + 8, 8, h, { fontSize: '13px', color: '#a6a6ac' }); }
+  const list = el('div', 's-list', L, { left: '8px', top: '28px', width: '622px', height: '78px' });
+  used.forEach((t, i) => {
+    const r = el('div', 's-row' + (t.slot === V.sel ? ' sel' : '') + (t.enabled ? '' : ' dis'), list, { top: px(1 + 25 * i) });
+    checkbox(r, 8, 4, t.enabled, () => {
+      if (!t.enabled && !ifTunable(t)) { toast(`${t.name}: set a range and LO the radio can tune first.`); return; }
+      t.enabled = !t.enabled;
+      if (!t.enabled) { leaveXvtr(t); }
+      render();
+    });
+    const c = (x, s, w) => { const d = el('div', 'c', r, { left: px(x), width: px(w) }); d.textContent = s; };
+    c(30, t.name, 44);
+    c(74, `${t.begin.toFixed(3)} to ${t.end.toFixed(3)}`, 144);
+    c(218, t.lo.toFixed(6), 80);
+    c(304, jackLabel(t.input), 126);
+    c(432, TXT[t.tx], 186);
+    r.addEventListener('click', () => { V.sel = t.slot; render(); });
+  });
+  const add = el('button', 's-btn', L, { left: '8px', top: '114px' }); add.textContent = 'Add transverter';
+  add.disabled = M.slots.length >= 14;
+  add.addEventListener('click', () => {
+    let i = 0; while (slotOf(i)) { i++; }
+    M.slots.push(newSlot(i)); V.sel = i; render();
+  });
+  const rem = el('button', 's-btn', L, { left: '128px', top: '114px' }); rem.textContent = 'Remove';
+  rem.disabled = !used.length;
+  rem.addEventListener('click', () => {
+    const gone = slotOf(V.sel);
+    if (gone) { leaveXvtr(gone); }
+    M.slots = M.slots.filter(t => t.slot !== V.sel);
+    render();
+  });
+  text(L, 200, 116, `${used.length} of 14`, { fontSize: '13px', color: '#909096' });
+  checkbox(P, 12, 190, M.tunePower, () => { M.tunePower = !M.tunePower; render(); });
+  text(P, 36, 189, "TUNE uses each transverter's remembered power", { fontSize: '13px' });
+
+  const t = slotOf(V.sel);
+  if (!t) { return; }
+  const upd = () => render();
+  // --- Frequencies
+  const F = groupBox(P, 11, 220, 316, 220, 'Frequencies');
+  const row = (box, y, lab) => text(box, 10, y + 3, lab, { fontSize: '13px' });
+  row(F, 10, 'Name:');
+  const nm = el('input', 's-edit', F, { left: '96px', top: '10px', width: '70px' });
+  nm.value = t.name; nm.maxLength = 5;
+  nm.addEventListener('change', () => { t.name = (nm.value || 'VHF' + t.slot).toUpperCase().slice(0, 5); upd(); });
+  row(F, 40, 'Covers:');
+  spin(F, 96, 39, 92, t.begin, 3, 1, v => { t.begin = v; if (!ifTunable(t)) { t.enabled = false; } upd(); });
+  text(F, 195, 43, 'to', { fontSize: '13px' });
+  spin(F, 214, 39, 92, t.end, 3, 1, v => { t.end = v; if (!ifTunable(t)) { t.enabled = false; } upd(); });
+  row(F, 70, 'LO:');
+  spin(F, 96, 69, 112, t.lo, 6, 1, v => { t.lo = v; if (!ifTunable(t)) { t.enabled = false; } upd(); });
+  text(F, 214, 73, 'MHz', { fontSize: '13px' });
+  row(F, 100, 'LO error:');
+  spin(F, 96, 99, 92, t.loErr, 3, 1, v => { t.loErr = Math.max(-1000, Math.min(1000, v)); upd(); });
+  text(F, 195, 103, 'kHz', { fontSize: '13px' });
+  const a = ifOf(t, t.begin), b = ifOf(t, t.end), ib = ifBandOf(a);
+  const ok = ifTunable(t);
+  const ifl = text(F, 10, 134, '', {}, '');
+  ifl.className = 'ab s-help ' + (ok ? 's-ok' : 's-warn');
+  ifl.style.width = '296px';
+  ifl.textContent = t.end > t.begin
+    ? `IF ${a.toFixed(3)} to ${b.toFixed(3)} MHz` + (ib ? `, on the ${ib} row. ` : '. ') + (ok ? 'The radio can tune it.' : 'The radio cannot tune this IF, so it stays off.')
+    : 'Set the range and LO. A new transverter stays off until the radio can tune its IF.';
+  // Spec 6: overlapping enabled ranges are allowed; typing picks the lowest slot.
+  const over = M.slots.filter(o => o !== t && o.enabled && t.enabled && o.begin < t.end && t.begin < o.end)
+    .sort((x, y) => x.slot - y.slot);
+  if (over.length) {
+    const first = [t, ...over].sort((x, y) => x.slot - y.slot)[0];
+    const other = over[0];
+    const on = first === t ? other : t;
+    const ov = text(F, 10, 166, '', {}); ov.className = 'ab s-help new'; ov.style.width = '296px';
+    ov.textContent = `Overlaps ${other.name}; typed frequencies pick ${first.name} unless a slice is already on ${on.name}.`;
+  }
+  // --- Receive
+  const R = groupBox(P, 335, 220, 316, 220, 'Receive');
+  row(R, 10, 'Input:');
+  combo(R, 96, 10, 200, jackLabel(t.input), JACKS.map(([k, l]) => [k, l]), k => { t.input = k; upd(); });
+  const j = t.input === 'Rx2' ? 'the second receiver (RX2 jack)' : 'the first receiver';
+  const via = t.input === 'SameAsIfBand' ? `Uses the ${ib || 'IF band'} row in Antenna Control. ` : '';
+  const h1 = text(R, 10, 40, '', {}); h1.className = 'ab s-help'; h1.style.width = '296px';
+  h1.textContent = `${via}Lands on ${j}.`;
+  row(R, 82, 'RX gain:');
+  spin(R, 96, 81, 92, t.gain, 1, 0.1, v => { t.gain = v; upd(); });
+  text(R, 195, 85, 'dB', { fontSize: '13px' });
+  const h2 = text(R, 10, 114, '', {}); h2.className = 'ab s-help'; h2.style.width = '296px';
+  h2.textContent = t.gain
+    ? `Meters, the panadapter scale, squelch and CAT read ${t.gain.toFixed(1)} dB lower, as at the transverter's antenna.`
+    : 'Meters read what the radio hears at the IF.';
+  // --- Transmit
+  const T = groupBox(P, 11, 460, 316, 250, 'Transmit');
+  ['XvtrOutput', 'AntennaOutput', 'ReceiveOnly'].forEach((k, i) => {
+    const rb = el('div', 's-rb' + (t.tx === k ? ' on' : ''), T, { left: '12px', top: px(12 + 24 * i) });
+    rb.addEventListener('click', () => { t.tx = k; upd(); });
+    const l = text(T, 36, 11 + 24 * i, TXT[k], { fontSize: '13px', cursor: 'pointer' });
+    l.addEventListener('click', () => { t.tx = k; upd(); });
+  });
+  const ro = t.tx === 'ReceiveOnly';
+  row(T, 88, 'Drive gain:');
+  spin(T, 110, 87, 80, t.drive, 1, 0.1, v => { t.drive = v; upd(); }, ro);
+  text(T, 197, 91, 'dB', { fontSize: '13px', color: ro ? '#4e4e53' : '#dcdce1' });
+  row(T, 118, 'Power:');
+  text(T, 197, 121, '%', { fontSize: '13px', color: ro ? '#4e4e53' : '#dcdce1' });
+  tip(spin(T, 110, 117, 80, t.power, 0, 1, v => { t.power = Math.max(0, Math.min(100, v)); upd(); }, ro), 'The RF Power slider remembers this on this transverter');
+
+  text(T, 10, 150, 'Drive adjust (dB):', { fontSize: '13px', color: ro ? '#4e4e53' : '#dcdce1' });
+  t.adj.forEach((v, k) => {
+    const x = 10 + 60 * (k % 5), y = 172 + 34 * Math.floor(k / 5);
+    text(T, x, y - 1, `${(k + 1) * 10}%`, { fontSize: '11px', color: '#909096' });
+    spin(T, x, y + 12, 56, v, 1, 0.1, nv => { t.adj[k] = nv; upd(); }, ro);
+  });
+  // --- Band output pins
+  const O = groupBox(P, 335, 460, 316, 250, 'Band output pins');
+  for (let p = 0; p < 7; p++) { text(O, 58 + 32 * p, 10, `P${p + 1}`, { fontSize: '13px' }); }
+  text(O, 10, 36, 'RX', { fontSize: '13px' });
+  text(O, 10, 66, 'TX', { fontSize: '13px' });
+  for (let p = 0; p < 7; p++) {
+    checkbox(O, 60 + 32 * p, 37, t.rx[p], () => { t.rx[p] = !t.rx[p]; upd(); });
+    checkbox(O, 60 + 32 * p, 67, t.txp[p], () => { t.txp[p] = !t.txp[p]; upd(); }, ro);
+  }
+  const hpn = text(O, 10, 100, '', {}); hpn.className = 'ab s-help'; hpn.style.width = '296px';
+  hpn.textContent = 'The same pins as OC Outputs > Transverters. TX pin actions for all transverters are set there.';
+  const go = el('button', 's-btn', O, { left: '10px', top: '150px' }); go.textContent = 'Open OC Outputs';
+  go.addEventListener('click', () => { V.hwTab = 'oc'; V.ocSub = 'xvtr'; render(); });
+  P.style.height = '740px';
+}
+
+
+// ------------------------------------------------------------------ render
+let ZOOM = null;   // review aid: #z=x,y,k keeps the stage zoomed across re-renders
+function fit() {
+  const sb = $('#stagebox'), st = $('#stage');
+  if (ZOOM) {
+    const [x, y, k] = ZOOM;
+    scale = k;
+    st.style.transform = `scale(${k}) translate(${-x}px, ${-y}px)`;
+    sb.style.height = '100vh';
+    return;
+  }
+  const w = V.view === 'main' ? 1836 : V.view === 'menubar' ? 1512 : 900;
+  const h = V.view === 'setup' ? 650 : 869;
+  const avail = sb.clientWidth || window.innerWidth - 32;
+  scale = $('#actual').checked ? 1 : Math.min(1, avail / w);
+  st.style.width = px(w); st.style.height = px(h);
+  st.style.transform = `scale(${scale})`;
+  sb.style.height = px(h * scale + (scale === 1 && w > avail ? 14 : 0));
+  sb.classList.toggle('actual', $('#actual').checked);
+}
+function render() {
+  const st = $('#stage');
+  st.innerHTML = ''; tipEl = null;
+  if (V.view === 'main') { drawMain(st); }
+  if (V.view === 'menubar') { drawMenubar(st); }
+  if (V.view === 'setup') { drawSetup(st); }
+  $('#scenarios').style.display = V.view === 'setup' ? 'none' : '';
+  document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === V.view));
+  fit();
+}
+function scenario(k) {
+  S.A.rxAnt = 'Ant1'; S.B.rxAnt = 'Ant1'; V.antPop = null; V.flyout = null;
+  if (k === 'eme' || k === 'rxonlytx') {
+    S.A.band = 0; S.A.sky = 144.120; S.B.band = 1; S.B.sky = 144.120;
+    S.tx = k === 'eme' ? 'A' : 'B';
+  } else if (k === 'conflict') {
+    S.A.band = 0; S.A.sky = 144.120; S.B.band = '20m'; S.B.sky = 14.225; S.tx = 'A';
+  } else {
+    S.A.band = '40m'; S.A.sky = 7.185; S.B.band = '20m'; S.B.sky = 14.225; S.tx = 'A';
+  }
+  document.querySelectorAll('#scenarios .chip').forEach(c => c.classList.toggle('on', c.dataset.s === k));
+  render();
+}
+document.querySelectorAll('#viewSeg button').forEach(b => b.addEventListener('click', () => {
+  V.view = b.dataset.v; V.flyout = null; V.menuSub = b.dataset.v === 'menubar' ? 'xvtr' : null; render();
+}));
+document.querySelectorAll('#scenarios .chip').forEach(c => c.addEventListener('click', () => scenario(c.dataset.s)));
+$('#markNew').addEventListener('change', e => document.body.classList.toggle('mark', e.target.checked));
+$('#actual').addEventListener('change', fit);
+document.addEventListener('click', e => { if ((V.flyout || V.antPop) && !e.target.closest('.hot,.fbtn')) { V.flyout = null; V.antPop = null; render(); } });
+window.addEventListener('resize', fit);
+scenario('eme');
+// Review aid: #v=setup&hw=oc&oc=xvtr&s=conflict&z=x,y,k opens a state and zooms the stage.
+function applyHash() {
+  const q = new URLSearchParams(location.hash.slice(1));
+  if (!q.toString()) { return; }
+  if (q.get('s')) { scenario(q.get('s')); }
+  if (q.get('v')) { V.view = q.get('v'); }
+  if (q.get('page')) { V.setupPage = q.get('page'); const l = TREE_LEAVES.find(x => x[0] === V.setupPage); if (l) { treeScrollTo(l[1]); } }
+  if (q.get('hw')) { V.hwTab = q.get('hw'); }
+  if (q.get('oc')) { V.ocSub = q.get('oc'); }
+  if (q.get('ant')) { V.antSub = q.get('ant'); }
+  if (q.get('fly')) { V.flyout = q.get('fly'); }
+  if (q.get('sub')) { V.menuSub = q.get('sub'); }
+  if (q.get('pas')) { V.paScroll = q.get('pas'); }
+  const z = q.get('z');
+  ZOOM = z ? z.split(',').map(Number) : null;
+  render();
+  if (z) {
+    document.querySelector('.chrome').style.display = 'none';
+    document.querySelector('.wrap').style.padding = '0';
+  }
+}
+window.addEventListener('hashchange', applyHash);
+applyHash();
 </script>
+</body>
+</html>
