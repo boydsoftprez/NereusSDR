@@ -216,7 +216,45 @@ JJ's window on STRIX (build `claude/nereus-waterfall-jitter-2cb24c@e3591a22b`, h
 - [ ] **Step 2:** Build, commit.
 - [ ] **Step 3 (controller):** Observe on STRIX and apply the decision rule.
 
-## Task 6: Measure the result and write it down
+## Task 6: One window flush per spectrum frame
+
+**Requirements:** D1, and D5 below. Added after the Task 5 observation (JJ: "Yes, add it", 2026-11-26).
+
+- D5. Ordinary (raster) widget redraws in a window that holds a GPU spectrum are held until that spectrum's next frame, so the window is flushed once per frame instead of once per independent timer. Input stays immediate. What the operator sees does not change except that a raster meter may show its value up to one spectrum frame later.
+
+**Evidence (Task 5 observation, STRIX, Tasks 1 to 5 built, receiving, 18:34):** GUI thread 94% of a core. Waterfall 31 moves a second, 92% one row (Task 1 to 4 worked). A 500-sample profile: 44% of the GUI thread is `QBackingStoreDefaultCompositor::toTexture` calling `image.detach()` (Qt 6.11 `src/gui/painting/qbackingstoredefaultcompositor.cpp` line 103), a deep copy of the whole 2560 x 1400 backing store on every flush whose region is not empty, however small. Qt 6.8.3 (our release builds) does the same (line 103 there). Qt fixed it in `78b521d6` (QTBUG-151881, in 6.12.1): only the dirty rectangle is copied. Qt posts one `QEvent::UpdateRequest` (Qt::LowEventPriority) to the top-level per batch of `update()` calls (`QWidgetRepaintManager::sendUpdateRequest`, `qwidgetrepaintmanager.cpp` ~332), and each delivery flushes. Raster widgets tick on their own clocks: `SpectrumWidget` 50/s, `VintageModMeterWidget` 43/s, `BarInstrument` 32/s, `SsbModScopeWidget` 21/s (`SsbModMonitorApplet` `m_timer`), `SMeterWidget` 20/s (`m_needleAnimation`, `m_historyTimer`, `m_peakDecay`), the filter pane surface 20/s, `MeterWidget` 8/s; each that lands in a different event-loop pass is another flush and another full copy.
+
+**Files:**
+- Create: `src/gui/FlushPacer.{h,cpp}` (NereusSDR-original)
+- Modify: `src/gui/GuiApplication.{h,cpp}` (route top-level `UpdateRequest` through the pacer; add flush counts to the `NEREUS_TRACE_PAINT_RATES` summary), `src/gui/SpectrumWidget.cpp` (tell the pacer a frame is due wherever it requests a GPU frame), `CMakeLists.txt` and `tests/CMakeLists.txt`
+- Test: create `tests/tst_flush_pacer.cpp`
+
+**Interfaces:**
+- Consumes: the paint-rate trace from Task 5 (`GuiApplication`, `NEREUS_TRACE_PAINT_RATES`).
+- Produces: `NereusSDR::FlushPacer`, owned by `GuiApplication`. A pure decision core with an injected clock, so it is unit-testable without a window: `notePacerFrame(QWidget* window)` (a spectrum in that top-level asked for a frame), `noteInput(QWidget* window)` (a mouse, key, wheel or touch event reached that window), and `bool admit(QWidget* window)` (deliver this `UpdateRequest` now, or hold it and arrange redelivery). Trace lines `FLUSH_RATE window=<objectName or class> flushes_per_s=<n> held_per_s=<n>` every 10 s when `NEREUS_TRACE_PAINT_RATES=1`.
+
+**Rules the pacer keeps:**
+- A window is paced only while it holds at least one visible `SpectrumWidget` that has asked for a frame within the last 250 ms. Any other window (floating containers without a spectrum, dialogs, popups, a paused or hidden spectrum) is never held.
+- An `UpdateRequest` is delivered at once when: a pacer frame is pending for that window; or input reached that window within the last 100 ms; or the window is not paced.
+- Otherwise it is held, and delivered on the next pacer frame or after at most 25 ms since the first held request, whichever comes first (one single-shot timer per window, never one per request). Held requests coalesce: Qt has already merged the dirty regions; the pacer delivers one `UpdateRequest`.
+- `NEREUS_FLUSH_PACING=0` in the environment turns the pacer off entirely (for diagnosis); default on, all platforms.
+- Nothing is dropped: every held request is delivered within 25 ms. A window being closed or destroyed drops its state.
+
+**Acceptance:**
+- Unit (`tst_flush_pacer`, clock injected): with pacer frames every 20 ms and raster requests at 7, 13, 23, 31 and 47 ms, deliveries happen only at frame times (20, 40) plus none extra; with no frames for 300 ms the window is unpaced and every request is delivered at once; a held request with no frame arriving is delivered at first-hold + 25 ms; input at t=50 makes a request at t=60 deliver at once and one at t=160 be held.
+- Integration (`tst_flush_pacer`, offscreen top-level `QWidget` with a stand-in pacer source and two child widgets updated by timers at 23 ms and 31 ms periods for 1 s): `UpdateRequest` deliveries to the top-level are no more than the pacer frame count plus 10%, and each child's paint count stays within 10% of the pacer frame count it is capped by (no child starves).
+- With `NEREUS_FLUSH_PACING=0`, the same integration run delivers at least one more flush than with pacing on.
+- `tst_gui_application_stall_trace` still passes.
+
+**Verification:** Tier: medium (touches event delivery for the whole GUI, not the RX path). Build `NereusSDR`, `tst_flush_pacer`, `tst_gui_application_stall_trace`; run those two tests once. The controller then runs the built app on STRIX (receiving, `NEREUS_TRACE_PAINT_RATES=1`) and records `FLUSH_RATE` and the GUI-thread share before and after in the ledger; that is Task 7's measurement, not this task's.
+
+**Execution note (advisory):** opus. Flag for the final review: it changes when every raster widget in the main window repaints. Prerequisites: Task 5. Not parallel.
+
+- [ ] **Step 1:** `FlushPacer` core and its unit cases.
+- [ ] **Step 2:** Wire it into `GuiApplication::notify` for top-level `UpdateRequest` and input events, and into `SpectrumWidget` where it requests a GPU frame; add the `FLUSH_RATE` trace lines.
+- [ ] **Step 3:** The integration case; build, run, commit.
+
+## Task 7: Measure the result and write it down
 
 **Requirements:** the Goal.
 
