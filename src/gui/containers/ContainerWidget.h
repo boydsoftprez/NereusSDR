@@ -214,7 +214,6 @@ mw0lge@grange-lane.co.uk
 
 class QLabel;
 class QPushButton;
-class QGraphicsOpacityEffect;
 class QMenu;
 
 namespace NereusSDR {
@@ -635,7 +634,6 @@ private:
     QWidget* m_arrangeFrame{nullptr};
     QWidget* m_edgeRight{nullptr};
     QWidget* m_edgeBottom{nullptr};
-    QGraphicsOpacityEffect* m_headerOpacity{nullptr};
     bool m_arrangeActive{false};
     bool m_arrangeSwitchOn{false};
     bool m_arrangeDropRule{false};

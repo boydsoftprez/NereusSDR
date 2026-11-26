@@ -779,6 +779,9 @@ nereus_add_test(tst_container_workspace_integration)
 nereus_add_test(tst_container_meter_native NATIVE_WINDOW)
 nereus_add_test(tst_container_chrome NATIVE_WINDOW)
 nereus_add_test(tst_workspace_header_modes)
+# A dimmed panel is a see-through cover over it, not an opacity effect:
+# the blend, one cover, resize, clicks through (offscreen).
+nereus_add_test(tst_dim_cover)
 nereus_add_test(tst_workspace_edge_strips)
 # Holding Shift alone arranges, Escape leaves Arrange; the look-off window has neither (offscreen).
 nereus_add_test(tst_workspace_arrange_hold fakes/RemoteWindowHarness.cpp)

@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-26: The safety badges and the add-pan button dim with DimCover,
+//               not an opacity effect. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-11-16: Any tune of a pan's slice reaches its DsrRewindLink
 //               (sliceTuned): in the past it plays from the top row, or
 //               says nothing was kept at that frequency then. J.J. Boyd
@@ -1539,6 +1542,7 @@ warren@wpratt.com
 #include "containers/EdgeDockStrip.h"
 #include "containers/WorkspaceProfiles.h"
 #include "containers/WorkspaceProfilesDialog.h"
+#include "gui/widgets/DimCover.h"
 #include "gui/widgets/ProfileRail.h"
 #include "gui/widgets/ProfileRailDock.h"
 #include "containers/ContainerContentRegistry.h"
@@ -1734,7 +1738,6 @@ warren@wpratt.com
 #include <QActionGroup>
 #include <QStatusBar>
 #include <QLabel>
-#include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QSplitter>
@@ -16079,12 +16082,7 @@ void MainWindow::buildMenuBar()
 // permanently allocated slot.
 void MainWindow::dimSafetyBadge(QWidget* w, bool active)
 {
-    auto* fx = qobject_cast<QGraphicsOpacityEffect*>(w->graphicsEffect());
-    if (!fx) {
-        fx = new QGraphicsOpacityEffect(w);
-        w->setGraphicsEffect(fx);
-    }
-    fx->setOpacity(active ? 1.0 : 0.14);
+    DimCover::apply(w, active ? 1.0 : 0.14);
 }
 
 // Task B4 (design §8.2): AetherSDR's connection gate on the +PAN affordance
@@ -16098,13 +16096,7 @@ void MainWindow::updateAddPanButtonState()
     if (!m_addPanButton) { return; }
     const bool connected = m_radioModel && m_radioModel->isConnected();
     m_addPanButton->setEnabled(connected);
-    auto* fx = qobject_cast<QGraphicsOpacityEffect*>(
-        m_addPanButton->graphicsEffect());
-    if (!fx) {
-        fx = new QGraphicsOpacityEffect(m_addPanButton);
-        m_addPanButton->setGraphicsEffect(fx);
-    }
-    fx->setOpacity(connected ? 1.0 : 0.35);
+    DimCover::apply(m_addPanButton, connected ? 1.0 : 0.35);
     m_addPanButton->setToolTip(connected
         ? tr("Change panadapter layout")
         : tr("Connect a radio to change pan layout"));

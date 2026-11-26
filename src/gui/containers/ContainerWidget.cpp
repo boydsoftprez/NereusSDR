@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-26 - The Arrange overlay header is see-through through a
+//                 DimCover, not an opacity effect. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-06 - The destructor drops the focusChanged connection: ~QWidget
 //                 clears the focus after the layout has gone, and the chrome
 //                 update read that layout. J.J. Boyd (KG4VCF), AI-assisted via
@@ -206,6 +209,7 @@ mw0lge@grange-lane.co.uk
 #include "ContainerWidget.h"
 #include "ContainerContentHost.h"
 #include "gui/widgets/AppIcon.h"
+#include "gui/widgets/DimCover.h"
 #include <QMenu>
 #include "gui/containers/OwnedMenu.h"
 #include <QContextMenuEvent>
@@ -240,7 +244,6 @@ mw0lge@grange-lane.co.uk
 #include <QMap>
 #include <QStringList>
 #include <QCursor>
-#include <QGraphicsOpacityEffect>
 #include <QPainter>
 #include <QResizeEvent>
 #include <QScopedValueRollback>
@@ -568,10 +571,8 @@ void ContainerWidget::buildWorkspaceHeader()
 
     // A hidden header drawn for Arrange is an overlay: slightly see-through,
     // with a shadow under it. Neither is animated.
-    m_headerOpacity = new QGraphicsOpacityEffect(m_groupHeader);
-    m_headerOpacity->setOpacity(kOverlayOpacity);
-    m_headerOpacity->setEnabled(false);
-    m_groupHeader->setGraphicsEffect(m_headerOpacity);
+    // The see-through part is a DimCover, put on in updateWorkspaceChrome()
+    // only while the header is an overlay.
 
     m_overlayShadow = new OverlayShadow(this);
     m_arrangeFrame = new ArrangeOutline(this);
@@ -646,7 +647,7 @@ void ContainerWidget::updateWorkspaceChrome()
     } else if (!inLayout && placedInLayout) {
         box->removeWidget(m_groupHeader);
     }
-    m_headerOpacity->setEnabled(!inLayout);
+    DimCover::apply(m_groupHeader, inLayout ? 1.0 : kOverlayOpacity);
     m_groupHeader->setVisible(inLayout || overlayShown);
     m_overlayShadow->setVisible(overlayShown);
     m_groupHeader->setKeepShown(m_headerMode == HeaderMode::Shown);
