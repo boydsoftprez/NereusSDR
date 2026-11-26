@@ -85,7 +85,8 @@
 //   plotRect, hzToX, zoneAt and the label helpers) as it stood in
 //   src/gui/widgets/BandwidthFilterPane.cpp at commit 1a660005c, before
 //   any work on its cost. The only additions are the lap() lines, each
-//   marked "test:", which time the passes and change no drawing.
+//   marked "test:", which time the passes and change no drawing, and the
+//   cheaper halo (m_cheapGlow, 2026-11-26), which follows the pane's rule.
 //
 //   The test draws the same states through the real pane and through the
 //   reference and requires every frame to be equal, pixel for pixel in
@@ -104,6 +105,11 @@
 //                 repaints, the frames behind the pane left alone, and
 //                 the cost of a band repaint. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-11-26 - The cheaper halo of builds without GPU widgets: the
+//                 reference follows the same rule, the frames are compared
+//                 with it on every build, and its cost is measured against
+//                 today's halo. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -249,6 +255,14 @@ public:
     Zone    m_hover{Zone::None};
 
     static constexpr int kGrabPx = 8;
+
+    // The pane's cheaper halo rule (BandwidthFilterPane::m_cheapGlow): on
+    // by default where the CPU draws the trace for the operator.
+#ifdef NEREUS_METER_GPU
+    bool m_cheapGlow{false};
+#else
+    bool m_cheapGlow{true};
+#endif
 
     // test: pass timing. Off unless a test turns it on.
     bool m_lapOn{false};
@@ -583,7 +597,15 @@ void ReferencePane::paintEvent(QPaintEvent*)
                 glowPen.setJoinStyle(Qt::RoundJoin);
                 glowPen.setCapStyle(Qt::RoundCap);
                 p.setPen(glowPen);
-                p.drawPath(tracePath);
+                // The cheaper halo (2026-11-26): the two widest passes
+                // without antialiasing, as a polyline of the same points.
+                if (m_cheapGlow && (&g - kGlow) < 2) {
+                    p.setRenderHint(QPainter::Antialiasing, false);
+                    p.drawPolyline(poly);
+                    p.setRenderHint(QPainter::Antialiasing, true);
+                } else {
+                    p.drawPath(tracePath);
+                }
                 lap(kLapGlow0 + static_cast<int>(&g - kGlow));   // test: timing only
             }
         }
@@ -973,6 +995,12 @@ struct Rig {
         pane.setFont(f);
         ref.setFont(f);
     }
+    void cheapGlow(bool on)
+    {
+        pane.setCpuGlowForTest(on);
+        ref.m_cheapGlow = on;
+        ref.update();
+    }
     void hoverAt(const QPoint& pos)
     {
         sendMouse(&pane, QEvent::MouseMove, pos);
@@ -1181,9 +1209,13 @@ private:
         return (ok && asked > 0) ? asked : 40;
     }
 
-    void compareScript(const std::function<qreal(int)>& ratioFor, QImage::Format format)
+    void compareScript(const std::function<qreal(int)>& ratioFor, QImage::Format format,
+                       int cheapGlow = -1)
     {
         Rig rig;
+        if (cheapGlow >= 0) {
+            rig.cheapGlow(cheapGlow != 0);
+        }
         m_referenceFrames.clear();
         m_keptScales.clear();
         const QString dumpDir = qEnvironmentVariable("NEREUS_FILTER_PANE_FRAMES");
@@ -1260,21 +1292,29 @@ private slots:
     {
         QTest::addColumn<qreal>("dpr");
         QTest::addColumn<int>("format");
-        QTest::newRow("ratio 1, with alpha") << qreal(1.0) << int(QImage::Format_ARGB32_Premultiplied);
-        QTest::newRow("ratio 2, with alpha") << qreal(2.0) << int(QImage::Format_ARGB32_Premultiplied);
-        QTest::newRow("ratio 1, opaque") << qreal(1.0) << int(QImage::Format_RGB32);
-        QTest::newRow("ratio 2, opaque") << qreal(2.0) << int(QImage::Format_RGB32);
-        QTest::newRow("ratio 3, with alpha") << qreal(3.0) << int(QImage::Format_ARGB32_Premultiplied);
-        QTest::newRow("ratio 1.5, with alpha") << qreal(1.5) << int(QImage::Format_ARGB32_Premultiplied);
+        // -1: the build's own halo; 0: today's halo; 1: the cheaper halo.
+        QTest::addColumn<int>("cheapGlow");
+        QTest::newRow("ratio 1, with alpha") << qreal(1.0) << int(QImage::Format_ARGB32_Premultiplied) << -1;
+        QTest::newRow("ratio 2, with alpha") << qreal(2.0) << int(QImage::Format_ARGB32_Premultiplied) << -1;
+        QTest::newRow("ratio 1, opaque") << qreal(1.0) << int(QImage::Format_RGB32) << -1;
+        QTest::newRow("ratio 2, opaque") << qreal(2.0) << int(QImage::Format_RGB32) << -1;
+        QTest::newRow("ratio 3, with alpha") << qreal(3.0) << int(QImage::Format_ARGB32_Premultiplied) << -1;
+        QTest::newRow("ratio 1.5, with alpha") << qreal(1.5) << int(QImage::Format_ARGB32_Premultiplied) << -1;
         // A picture format the pane's kept ground is not used for.
-        QTest::newRow("ratio 2, other byte order") << qreal(2.0) << int(QImage::Format_RGBA8888_Premultiplied);
+        QTest::newRow("ratio 2, other byte order") << qreal(2.0) << int(QImage::Format_RGBA8888_Premultiplied) << -1;
+        // Both halos on every build, whichever one the build draws.
+        QTest::newRow("ratio 1, cheaper halo") << qreal(1.0) << int(QImage::Format_ARGB32_Premultiplied) << 1;
+        QTest::newRow("ratio 2, cheaper halo") << qreal(2.0) << int(QImage::Format_ARGB32_Premultiplied) << 1;
+        QTest::newRow("ratio 1.5, cheaper halo") << qreal(1.5) << int(QImage::Format_ARGB32_Premultiplied) << 1;
+        QTest::newRow("ratio 2, today's halo") << qreal(2.0) << int(QImage::Format_ARGB32_Premultiplied) << 0;
     }
 
     void everyFrameEqualsTheReference()
     {
         QFETCH(qreal, dpr);
         QFETCH(int, format);
-        compareScript([dpr](int) { return dpr; }, static_cast<QImage::Format>(format));
+        QFETCH(int, cheapGlow);
+        compareScript([dpr](int) { return dpr; }, static_cast<QImage::Format>(format), cheapGlow);
         if (QTest::currentTestFailed()) {
             return;
         }
@@ -1627,6 +1667,53 @@ private slots:
                                      .arg(100.0 * ns / lapTotal, 5, 'f', 1)
                                      .arg(QLatin1String(kLapNames[static_cast<size_t>(i)]));
         }
+    }
+
+    // The cheaper halo against today's, through the pane's own CPU paint:
+    // a 2560 x 160 pane, a 400-point trace, 20 paints into a picture each
+    // way. The cheaper one must take at most half the time. Set
+    // NEREUS_FILTER_PANE_GLOW_CAPTURES to a directory to have one frame of
+    // each written there (before.png today's halo, after.png the cheaper).
+    void cheaperHaloPaintsTwiceAsFast()
+    {
+        constexpr int kPaints = 20;
+        constexpr int kWarmUp = 5;
+        const QSize size(2560, 160);
+        Rig rig;
+        rig.standardState();
+        rig.resize(size.width(), size.height());
+        const QVector<float> trace = syntheticTrace(400, 0);
+        QImage frame = blankFrame(size, 1.0, QImage::Format_ARGB32_Premultiplied, Qt::transparent);
+        QElapsedTimer timer;
+        const QString captureDir = qEnvironmentVariable("NEREUS_FILTER_PANE_GLOW_CAPTURES");
+
+        auto measure = [&](bool cheap) {
+            rig.cheapGlow(cheap);
+            for (int i = 0; i < kWarmUp; ++i) {
+                rig.feed(trace);
+                renderInto(rig.pane, frame);
+            }
+            if (!captureDir.isEmpty()) {
+                frame.save(QStringLiteral("%1/%2").arg(captureDir,
+                    cheap ? QStringLiteral("after.png") : QStringLiteral("before.png")));
+            }
+            timer.start();
+            for (int i = 0; i < kPaints; ++i) {
+                rig.feed(trace);
+                renderInto(rig.pane, frame);
+            }
+            return timer.nsecsElapsed();
+        };
+        const qint64 todayNs = measure(false);
+        const qint64 cheapNs = measure(true);
+        qInfo().noquote() << QStringLiteral("2560x160, 400 points, %1 paints: today's halo %2 us a paint, "
+                                            "cheaper halo %3 us a paint, %4 times as fast")
+                                 .arg(kPaints)
+                                 .arg(todayNs / 1000.0 / kPaints, 0, 'f', 1)
+                                 .arg(cheapNs / 1000.0 / kPaints, 0, 'f', 1)
+                                 .arg(double(todayNs) / double(std::max<qint64>(1, cheapNs)), 0, 'f', 2);
+        QVERIFY2(cheapNs * 2 <= todayNs,
+                 qPrintable(QStringLiteral("today's halo %1 ns, cheaper %2 ns").arg(todayNs).arg(cheapNs)));
     }
 
     // One tick in a window, from the new trace to the finished repaint,

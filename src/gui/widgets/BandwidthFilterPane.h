@@ -89,6 +89,9 @@
 //                 triangles; paintEvent split into prepareFrame and its
 //                 paint parts. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-11-26 - setCpuGlowForTest(): the cheaper halo of builds without
+//                 GPU widgets, switchable for tests on every build.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #pragma once
 
@@ -191,6 +194,11 @@ public:
     /// NereusSDR: the raster drawing of the frame last prepared (the one
     /// the GPU drew last), at `dpr`. Only for tests.
     QImage cpuFrameForTest(qreal dpr);
+
+    /// NereusSDR: the cheaper halo, the one builds without GPU widgets
+    /// draw (the two widest passes without antialiasing, as a polyline).
+    /// On by default only there; tests switch it on and off on every build.
+    void setCpuGlowForTest(bool on);
 
 #ifdef NEREUS_METER_GPU
     /// NereusSDR: the GPU surface that draws the pane, null where the pane
@@ -348,6 +356,13 @@ private:
 
     bool m_gpu{false};
     int  m_textureUploads{0};
+    // NereusSDR: the cheaper halo (paintTrace). Where the CPU draws the
+    // trace for the operator, always; on GPU builds only for tests.
+#ifdef NEREUS_METER_GPU
+    bool m_cheapGlow{false};
+#else
+    bool m_cheapGlow{true};
+#endif
     void requestGpuFrame();
 
 #ifdef NEREUS_METER_GPU

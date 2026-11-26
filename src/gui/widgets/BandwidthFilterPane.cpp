@@ -115,6 +115,11 @@
 //                 paint parts called in Longpath's order; the raster frames
 //                 are unchanged. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-11-26 - Builds without GPU widgets draw the two widest halo passes
+//                 without antialiasing, as a polyline; the inner pass and the
+//                 line keep it. Widths, alphas and colors unchanged; a test
+//                 switch (setCpuGlowForTest) draws it on every build.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/widgets/BandwidthFilterPane.h"
@@ -176,6 +181,10 @@ constexpr qint64 kBaseLayerMaxPixels = 1500000;
 // (resolveColors) and not on every paint.
 struct GlowPass { double width; int alpha; };
 constexpr std::array<GlowPass, 3> kGlow = {{ {8.0, 14}, {4.0, 30}, {2.5, 60} }};
+
+// NereusSDR: how many of the widest halo passes the cheaper halo draws
+// without antialiasing (paintTrace): kGlow[0] and kGlow[1].
+constexpr size_t kCheapGlowPasses = 2;
 
 // From Longpath src/gui/widgets/BandwidthFilterPane.cpp:39 [@551576e3]
 // Eine Zahl auf der Achse: Megahertz mit drei Nachkommastellen, wie in
@@ -985,9 +994,20 @@ void BandwidthFilterPane::paintTrace(QPainter& p)
         // NereusSDR: the widths and alphas are kGlow at the top of the
         // file; the three pens are made from them in resolveColors.
         p.setBrush(Qt::NoBrush);
-        for (const QPen& glowPen : c.glowPens) {
-            p.setPen(glowPen);
-            p.drawPath(tracePath);
+        for (size_t i = 0; i < c.glowPens.size(); ++i) {
+            p.setPen(c.glowPens[i]);
+            // NereusSDR: the cheaper halo (m_cheapGlow, builds without GPU
+            // widgets): the two widest, palest passes (kGlow[0], kGlow[1])
+            // without antialiasing and as a polyline of the same points,
+            // for the cost of a CPU paint (plan D3; the paint test measures
+            // it). kGlow[2] and the line keep antialiasing.
+            if (m_cheapGlow && i < kCheapGlowPasses) {
+                p.setRenderHint(QPainter::Antialiasing, false);
+                p.drawPolyline(m_poly);
+                p.setRenderHint(QPainter::Antialiasing, true);
+            } else {
+                p.drawPath(tracePath);
+            }
         }
     }
     p.setPen(c.linePen);
@@ -1201,6 +1221,16 @@ void BandwidthFilterPane::requestGpuFrame()
         m_surface->update();
     }
 #endif
+}
+
+// NereusSDR-original. See the header; a new paint picks it up.
+void BandwidthFilterPane::setCpuGlowForTest(bool on)
+{
+    if (m_cheapGlow == on) {
+        return;
+    }
+    m_cheapGlow = on;
+    update();
 }
 
 // NereusSDR-original. The CPU drawing of the frame last prepared, into a
