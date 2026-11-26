@@ -48,6 +48,11 @@
 //                stand at full scale, and its lift when they have room; a word
 //                tail when the station check comes late lifts nothing.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-26 - The same noise on every platform: the random blocks, the
+//                S-meter wobble and the passband noise draw from
+//                RxlSynth's portable uniform and normal, one draw per
+//                statement. Tests by Brian Sutton (W4KZO); fix by J.J.
+//                Boyd (KG4VCF), AI tooling Claude Code / Opus 5.5.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -161,11 +166,13 @@ void printMatrix(const char* title, const std::vector<Segment>& segs, double his
 
 std::vector<float> randomBlock(int frames, std::uint32_t seed, float amp)
 {
+    // RxlSynth::Uniform, not std::uniform_real_distribution: the same
+    // block on every platform.
     std::mt19937 rng(seed);
-    std::uniform_real_distribution<float> u(-amp, amp);
+    const Uniform u;
     std::vector<float> x(static_cast<size_t>(frames) * 2);
     for (float& v : x) {
-        v = u(rng);
+        v = static_cast<float>(-amp + 2.0 * amp * u(rng));
     }
     return x;
 }
@@ -592,7 +599,7 @@ private slots:
     {
         RxStationGate gate;
         std::mt19937 rng(3);
-        std::normal_distribution<double> wob(0.0, 1.0);
+        Normal wob(0.0, 1.0);  // the same wobble on every platform
         for (int i = 0; i < 600; ++i) {
             RxStationReading r;
             r.signalDbm = -120.0 + wob(rng);
@@ -727,7 +734,7 @@ private slots:
         using WeakStation::detail::fft;
         constexpr double kTwoPi = 2.0 * WeakStation::detail::kPi;
         std::mt19937 g(11);
-        std::normal_distribution<double> n01(0.0, 1.0);
+        Normal n01(0.0, 1.0);  // the same noise on every platform
         RxPassbandVoice voice;
         std::vector<std::complex<double>> buf(kFftSize);
         std::vector<float> bins(kFftSize);
@@ -738,7 +745,11 @@ private slots:
                     const double x = kTwoPi * i / (kFftSize - 1);
                     const double w = 0.35875 - 0.48829 * std::cos(x) + 0.14128 * std::cos(2 * x)
                         - 0.01168 * std::cos(3 * x);
-                    buf[static_cast<size_t>(i)] = std::complex<double>(n01(g), n01(g)) * w;
+                    // One draw per statement: C++ leaves the order of two
+                    // in one expression open.
+                    const double re = n01(g);
+                    const double im = n01(g);
+                    buf[static_cast<size_t>(i)] = std::complex<double>(re, im) * w;
                 }
                 fft(buf);
                 for (int i = 0; i < kFftSize; ++i) {

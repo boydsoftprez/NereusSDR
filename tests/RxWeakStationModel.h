@@ -38,11 +38,18 @@
 //                transformation via Anthropic Claude Code.
 //   2026-11-22 - std::numbers::pi. J.J. Boyd (KG4VCF), AI-assisted via
 //                Claude Code.
+//   2026-11-26 - The same noise on every platform: RxlSynth's portable
+//                uniform and normal, an exponential built on the uniform,
+//                and each random draw in its own statement. Weak-station
+//                model and receive leveler by Brian Sutton (W4KZO); fix by
+//                J.J. Boyd (KG4VCF), AI tooling Claude Code / Opus 5.5.
 // =================================================================
 
 #include "core/dsp/RxLeveler.h"
 #include "core/dsp/RxPassbandVoice.h"
 #include "core/dsp/RxStationGate.h"
+
+#include "RxLevelerSynth.h"
 
 #include <algorithm>
 #include <cmath>
@@ -146,12 +153,33 @@ struct BandNoise {
     }
 };
 
+// The standard library's distributions are not the same on every
+// platform (libstdc++, libc++ and MSVC each turn the same mt19937 output
+// into different numbers), and C++ leaves the order of two draws in one
+// expression open. Either made a different band from the same seed on
+// Linux, macOS and Windows. These draws come from the raw mt19937 output
+// only (RxlSynth::Uniform, RxlSynth::Normal), one per statement, so the
+// noise is the same everywhere.
+using Uniform = RxlSynth::Uniform;
+using Normal = RxlSynth::Normal;
+
+inline double uniform(std::mt19937& g, double lo, double hi)
+{
+    return lo + (hi - lo) * Uniform{}(g);
+}
+
+// Exponential with `rate` events a second: -log(1 - u) / rate.
+inline double exponential(std::mt19937& g, double rate)
+{
+    return -std::log(1.0 - Uniform{}(g)) / rate;
+}
+
 // One syllable's pitch: fixed per syllable, from the syllable's number.
 inline double pitchHz(double t, std::mt19937& g, std::vector<double>& pitches)
 {
     const int syllable = static_cast<int>(std::floor((t - kOverStart) / 0.25));
     while (static_cast<int>(pitches.size()) <= std::max(syllable, 0)) {
-        pitches.push_back(std::uniform_real_distribution<double>(95.0, 145.0)(g));
+        pitches.push_back(uniform(g, 95.0, 145.0));
     }
     return pitches[static_cast<size_t>(std::max(syllable, 0))];
 }
@@ -194,7 +222,7 @@ inline Result run(double snrDb, double hissDb, double binHz, const RxLevelerPara
 {
     using namespace detail;
     std::mt19937 g(seed);
-    std::normal_distribution<double> n01(0.0, 1.0);
+    Normal n01(0.0, 1.0);
     std::vector<double> pitches;
     const bool station = snrDb > kNoStation;
 
@@ -203,9 +231,9 @@ inline Result run(double snrDb, double hissDb, double binHz, const RxLevelerPara
     noise.swellDb = band.swellDb;
     if (band.crashesPerSec > 0.0) {
         std::mt19937 gc(seed * 31U + 5U);
-        std::exponential_distribution<double> gap(band.crashesPerSec);
-        std::uniform_real_distribution<double> u01(0.0, 1.0);
-        for (double t = gap(gc); t < kRunSec; t += gap(gc)) {
+        const Uniform u01;
+        for (double t = exponential(gc, band.crashesPerSec); t < kRunSec;
+             t += exponential(gc, band.crashesPerSec)) {
             noise.crashes.push_back({t, 0.005 + 0.035 * u01(gc)});
             noise.crashPeak.push_back(std::pow(10.0, (band.crashDb + 6.0 * (u01(gc) - 0.5)) / 10.0));
         }
@@ -238,7 +266,7 @@ inline Result run(double snrDb, double hissDb, double binHz, const RxLevelerPara
     }
     std::vector<double> harmonicPhase(64);
     for (double& ph : harmonicPhase) {
-        ph = std::uniform_real_distribution<double>(0.0, 2.0 * kPi)(g);
+        ph = uniform(g, 0.0, 2.0 * kPi);
     }
     std::vector<std::complex<double>> buf(kFftSize);
     std::vector<float> bins(kFftSize);
@@ -293,7 +321,9 @@ inline Result run(double snrDb, double hissDb, double binHz, const RxLevelerPara
             for (int i = 0; i < kFftSize; ++i) {
                 const double ti = t + static_cast<double>(i) / fsIq;
                 const double a0 = plainNoise ? std::sqrt(0.5) : std::sqrt(0.5 * noise.at(ti));
-                std::complex<double> s(n01(g) * a0, n01(g) * a0);
+                const double re = n01(g);
+                const double im = n01(g);
+                std::complex<double> s(re * a0, im * a0);
                 if (carrierAmp > 0.0) {
                     s += std::polar(carrierAmp, 2.0 * kPi * kCarrierHz * ti);
                 }
@@ -337,7 +367,9 @@ inline Result run(double snrDb, double hissDb, double binHz, const RxLevelerPara
         for (int i = 0; i < kBlock; ++i) {
             const double ti = t + static_cast<double>(i) / kFs;
             const double h = plainNoise ? hissAmp : hissAmp * std::sqrt(noise.at(ti));
-            const double s = h * n01(g) + (talk ? voiceAmp * n01(g) : 0.0)
+            const double hiss = n01(g);
+            const double speech = talk ? n01(g) : 0.0;
+            const double s = h * hiss + voiceAmp * speech
                 + carrierAudioAmp * std::sin(2.0 * kPi * kCarrierHz * ti);
             audio[static_cast<size_t>(2 * i)] = audio[static_cast<size_t>(2 * i + 1)] = static_cast<float>(s);
         }
