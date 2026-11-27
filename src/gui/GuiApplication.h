@@ -10,15 +10,26 @@
 //                 a paint-rate trace under NEREUS_TRACE_PAINT_RATES=1 that
 //                 logs each widget class's paints and paint time a second,
 //                 top 15 by time, every 10 s; diagnostics only.
+//   2026-11-26 - One window flush per spectrum frame: top-level
+//                 UpdateRequests go through a FlushPacer (off with
+//                 NEREUS_FLUSH_PACING=0), and the paint-rate trace adds
+//                 FLUSH_RATE lines. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+
+#include "gui/FlushPacer.h"
 
 #include <QApplication>
 #include <QElapsedTimer>
 #include <QHash>
 #include <QList>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 
+#include <memory>
+
 class QTimer;
+class QWidget;
 
 namespace NereusSDR {
 
@@ -66,10 +77,35 @@ public:
                                               qint64 windowNs,
                                               int topClasses);
 
+    // A visible spectrum in this top-level asked for a GPU frame: the
+    // window's held raster redraws go out with that frame. A no-op when
+    // the application is not a GuiApplication.
+    static void notePacerFrame(QWidget* window);
+
+    // The flush pacer (read once at construction: NEREUS_FLUSH_PACING=0
+    // starts it disabled). Tests turn it on and off here.
+    FlushPacer* flushPacer() { return m_flushPacer.get(); }
+
 protected:
     bool event(QEvent* event) override;
 
 private:
+    struct PacedWindow {
+        QPointer<QWidget> window;
+        QPointer<QTimer> holdTimer;
+        QMetaObject::Connection destroyedConnection;
+    };
+
+    // Routes a top-level UpdateRequest through the pacer: false when it is
+    // held (swallowed; the pacer redelivers it).
+    bool admitUpdateRequest(QObject* receiver);
+    void notePacerInput(QObject* receiver);
+    void notePacerHide(QObject* receiver);
+    void registerPacedWindow(QWidget* window);
+    void redeliverUpdateRequest(FlushPacer::WindowKey key);
+    void armPacerHoldTimer(FlushPacer::WindowKey key, int delayMs);
+    void logFlushRateSummary(qint64 windowNs);
+
     bool notifyTraced(QObject* receiver, QEvent* event);
     void onStallHeartbeat();
     void rollStallTraceWindow();
@@ -92,6 +128,9 @@ private:
     qint64 m_stallTraceWindowNs = kStallTraceWindowNs;
     int m_stallTraceLines = 0;
     int m_stallTraceSuppressed = 0;
+    std::unique_ptr<FlushPacer> m_flushPacer;
+    QElapsedTimer m_flushPacerClock;
+    QHash<FlushPacer::WindowKey, PacedWindow> m_pacedWindows;
     bool m_quitEventInProgress = false;
     bool m_terminalShutdown = false;
 };

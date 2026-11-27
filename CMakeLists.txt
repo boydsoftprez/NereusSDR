@@ -1877,6 +1877,8 @@ set(MODEL_SOURCES
 set(GUI_SOURCES
     src/gui/GuiApplication.cpp
     src/gui/GuiApplication.h
+    src/gui/FlushPacer.cpp
+    src/gui/FlushPacer.h
     src/gui/MainWindow.cpp
     src/gui/TxHeldIndicator.cpp
     src/gui/TxHeldIndicator.h
