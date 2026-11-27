@@ -6399,9 +6399,6 @@ target_compile_definitions(tst_remote_display_presenter PRIVATE
 nereus_add_test(tst_remote_waterfall_cadence)
 # NEREUS_TRACE_MAIN_STALLS: slow GUI-thread deliveries log MAIN_STALL; off, nothing.
 nereus_add_test(tst_gui_application_stall_trace)
-# One window flush per spectrum frame: FlushPacer's decisions on an
-# injected clock, and an offscreen window's flushes through GuiApplication.
-nereus_add_test(tst_flush_pacer)
 nereus_add_test(tst_time_series_graph)
 nereus_add_test(tst_remote_telemetry fakes/LoopbackTransport.cpp)
 nereus_add_test(tst_remote_diagnostics fakes/LoopbackTransport.cpp)

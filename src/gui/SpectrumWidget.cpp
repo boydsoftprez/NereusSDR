@@ -8,9 +8,6 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-11-26 - Each display frame tells the flush pacer a frame is due,
-//                 so the window's other redraws go out with it. J.J. Boyd
-//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-16 J.J. Boyd / KG4VCF : rewind plays on release (JJ's design
 //                 change): letting go of the picture in the past plays the
 //                 pan's slice from the top row at its own frequency; a
@@ -713,7 +710,6 @@
 
 #include "SpectrumWidget.h"
 #include "gui/ScopedChildWidget.h"
-#include "gui/GuiApplication.h"
 #include "gui/PureSignalViewStyle.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/PanadapterStack.h"
@@ -1015,11 +1011,6 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
             m_dssLastTickMs = 0;
         }
         if (paintSpectrum) {
-            // The window's held raster redraws go out with this frame, one
-            // flush for both (FlushPacer.h).
-            if (isVisible()) {
-                NereusSDR::GuiApplication::notePacerFrame(window());
-            }
 #if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64)
             if (!presentIntelSpectrumFrame(this)) {
                 repaint();
