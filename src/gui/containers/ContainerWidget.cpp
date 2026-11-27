@@ -7,6 +7,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-26 - One style sheet at the container frame (applyStyleSheet),
+//                 set only when it changes: the title bar, its label and
+//                 buttons, the content holder, the grip, the Arrange outline
+//                 and the resize edges no longer set sheets of their own,
+//                 and a commit that leaves a container's border as it was
+//                 no longer re-polishes every meter in it. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-26 - The Arrange overlay header is see-through through a
 //                 DimCover, not an opacity effect. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -292,9 +299,8 @@ public:
         // Covers the whole container in Arrange and is raised over the
         // header: as a native view it took every click on macOS.
         WorkspacePreview::passInputThrough(this);
-        // A window a container floats in gives every widget in it its
-        // background, and this one lies over the header and the content.
-        setStyleSheet(QStringLiteral("background: transparent;"));
+        // Its see-through background is a rule in the container's one
+        // style sheet (ContainerWidget::applyStyleSheet).
         setObjectName(QStringLiteral("containerArrangeOutline"));
         hide();
     }
@@ -384,14 +390,22 @@ void ContainerWidget::buildUI()
     m_titleBar = new QWidget(this);
     m_titleBar->setFixedHeight(22);
     m_titleBar->setVisible(false);
-    m_titleBar->setStyleSheet(QStringLiteral(
-        "background: #1a2a3a; border-bottom: 1px solid #203040;"));
+    m_titleBar->setObjectName(QStringLiteral("containerTitleBar"));
     const bool workspaceLook = WorkspacePreview::enabled();
+    // The bar's, its label's and its buttons' rules go in the container's
+    // one style sheet (applyStyleSheet). The bar's own rule reaches the
+    // bar and everything in it, as the sheet the bar once set on itself
+    // did; the label's and buttons' rules are more specific, so they win
+    // where they set the same property, as the sheets they set on
+    // themselves did.
+    m_chromeRules = QStringLiteral(
+        "QWidget#containerTitleBar, QWidget#containerTitleBar * {"
+        " background: #1a2a3a; border-bottom: 1px solid #203040; }\n");
     if (workspaceLook) {
         // Workspace preview: Longpath's raised title bar, scoped to the bar
         // itself so its borders do not cascade onto the label.
-        m_titleBar->setStyleSheet(QStringLiteral("QWidget#containerTitleBar { %1 }")
-                                      .arg(Workspace::titleBarStyle()));
+        m_chromeRules = QStringLiteral("QWidget#containerTitleBar { %1 }\n")
+                            .arg(Workspace::titleBarStyle());
     }
 
     auto* barLayout = new QHBoxLayout(m_titleBar);
@@ -400,13 +414,15 @@ void ContainerWidget::buildUI()
 
     // Title label — "RX1" + notes (Thetis ucMeter.cs:625-639)
     m_titleLabel = new QLabel(QStringLiteral("RX1"), m_titleBar);
-    m_titleLabel->setStyleSheet(QStringLiteral(
-        "color: #c8d8e8; font-size: 11px; font-weight: bold; background: transparent;"));
-    if (workspaceLook) {
-        m_titleLabel->setStyleSheet(QStringLiteral(
-            "color: %1; font-size: 11px; font-weight: bold; background: transparent;")
-            .arg(Workspace::role("title-text", "#c8d8e8")));
-    }
+    m_titleLabel->setObjectName(QStringLiteral("containerTitleLabel"));
+    m_chromeRules += workspaceLook
+        ? QStringLiteral(
+              "QWidget#containerTitleBar QLabel#containerTitleLabel {"
+              " color: %1; font-size: 11px; font-weight: bold; background: transparent; }\n")
+              .arg(Workspace::role("title-text", "#c8d8e8"))
+        : QStringLiteral(
+              "QWidget#containerTitleBar QLabel#containerTitleLabel {"
+              " color: #c8d8e8; font-size: 11px; font-weight: bold; background: transparent; }\n");
     // Native hand cursors only. Qt 6.11.0 on macOS draws SizeAllCursor (and
     // WaitCursor / BusyCursor) from its own ICC-tagged PNGs, and
     // QImage::toCGImage() frees the colour space before CGImageCreate uses
@@ -418,24 +434,24 @@ void ContainerWidget::buildUI()
     m_titleLabel->setCursor(Qt::OpenHandCursor);
     barLayout->addWidget(m_titleLabel, 1);
 
-    const QString btnStyle = workspaceLook
+    // The title bar's four buttons.
+    m_chromeRules += workspaceLook
         ? QStringLiteral(
-              "QPushButton { background: transparent; border: none; color: %1;"
+              "QWidget#containerTitleBar QPushButton { background: transparent; border: none; color: %1;"
               "  font-size: 11px; padding: 2px 4px; }"
-              "QPushButton:hover { background: %2; color: %3; }")
+              "QWidget#containerTitleBar QPushButton:hover { background: %2; color: %3; }\n")
               .arg(Workspace::role("text-secondary", "#8090a0"),
                    Workspace::role("button-hover", "#2a3a4a"),
                    Workspace::role("text", "#c8d8e8"))
         : QStringLiteral(
-              "QPushButton { background: transparent; border: none; color: #8090a0;"
+              "QWidget#containerTitleBar QPushButton { background: transparent; border: none; color: #8090a0;"
               "  font-size: 11px; padding: 2px 4px; }"
-              "QPushButton:hover { background: #2a3a4a; color: #c8d8e8; }");
+              "QWidget#containerTitleBar QPushButton:hover { background: #2a3a4a; color: #c8d8e8; }\n");
 
     // Axis lock button (overlay-docked only)
     m_btnAxis = new QPushButton(QStringLiteral("\u2196"), m_titleBar);
     m_btnAxis->setFixedSize(22, 22);
     m_btnAxis->setToolTip(QStringLiteral("Axis lock (click to cycle, right-click reverse)"));
-    m_btnAxis->setStyleSheet(btnStyle);
     barLayout->addWidget(m_btnAxis);
 
     // Pin-on-top button (floating only)
@@ -444,7 +460,6 @@ void ContainerWidget::buildUI()
     AppIcon::apply(m_btnPin, QStringLiteral("pin"), kPinIconPx);
     m_btnPin->setFixedSize(22, 22);
     m_btnPin->setToolTip(QStringLiteral("Pin on top"));
-    m_btnPin->setStyleSheet(btnStyle);
     m_btnPin->setVisible(false);
     barLayout->addWidget(m_btnPin);
 
@@ -452,17 +467,14 @@ void ContainerWidget::buildUI()
     m_btnFloat = new QPushButton(QStringLiteral("\u2197"), m_titleBar);
     m_btnFloat->setFixedSize(22, 22);
     m_btnFloat->setToolTip(QStringLiteral("Float / Dock"));
-    m_btnFloat->setStyleSheet(btnStyle);
     barLayout->addWidget(m_btnFloat);
 
     // Settings gear
     m_btnSettings = new QPushButton(QStringLiteral("\u2699"), m_titleBar);
     m_btnSettings->setFixedSize(22, 22);
     m_btnSettings->setToolTip(QStringLiteral("Container settings"));
-    m_btnSettings->setStyleSheet(btnStyle);
     barLayout->addWidget(m_btnSettings);
 
-    m_titleBar->setObjectName(QStringLiteral("containerTitleBar"));
     m_headerSlot = new QWidget(this);
     m_headerSlot->setObjectName(QStringLiteral("containerHeaderExtent"));
     m_headerSlot->setFixedHeight(kTitleBarHeight);
@@ -476,12 +488,17 @@ void ContainerWidget::buildUI()
     // Content holder — layout slot for setContent()
     m_contentHolder = new QWidget(this);
     m_contentHolder->setMouseTracking(true);
-    m_contentHolder->setStyleSheet(QStringLiteral("background: #0f0f1a;"));
+    m_contentHolder->setObjectName(QStringLiteral("containerContentHolder"));
+    // The holder and everything in it, as the selector-less sheet the
+    // holder once set on itself.
+    m_holderRule = QStringLiteral(
+        "QWidget#containerContentHolder, QWidget#containerContentHolder * { background: #0f0f1a; }");
     if (workspaceLook) {
         // Selector-less on purpose, like the original: the content's
         // descendants inherit this background.
-        m_contentHolder->setStyleSheet(QStringLiteral("background: %1;")
-                                           .arg(contentBackground(QColor::fromRgba(kLegacyContentBackground)).name()));
+        m_holderRule = QStringLiteral(
+            "QWidget#containerContentHolder, QWidget#containerContentHolder * { background: %1; }")
+            .arg(contentBackground(QColor::fromRgba(kLegacyContentBackground)).name());
     }
     new QVBoxLayout(m_contentHolder);
     m_contentHolder->layout()->setContentsMargins(0, 0, 0, 0);
@@ -498,8 +515,8 @@ void ContainerWidget::buildUI()
         m_resizeGrip->setObjectName(QStringLiteral("containerResizeGrip"));
         m_resizeGrip->setFixedSize(12, 12);
         m_resizeGrip->setCursor(Qt::SizeFDiagCursor);
-        m_resizeGrip->setStyleSheet(QStringLiteral(
-            "background: #405060; border-radius: 2px;"));
+        m_chromeRules += QStringLiteral(
+            "QWidget#containerResizeGrip { background: #405060; border-radius: 2px; }\n");
     }
     m_resizeGrip->setVisible(false);
 
@@ -576,6 +593,9 @@ void ContainerWidget::buildWorkspaceHeader()
 
     m_overlayShadow = new OverlayShadow(this);
     m_arrangeFrame = new ArrangeOutline(this);
+    // A window a container floats in gives every widget in it its
+    // background, and this one lies over the header and the content.
+    m_chromeRules += QStringLiteral("QWidget#containerArrangeOutline { background: transparent; }\n");
     m_edgeRight = new QWidget(this);
     m_edgeRight->setObjectName(QStringLiteral("containerResizeEdgeRight"));
     m_edgeRight->setCursor(Qt::SizeHorCursor);
@@ -587,10 +607,12 @@ void ContainerWidget::buildWorkspaceHeader()
         // in gives every widget in it its background (FloatingContainer's
         // selector-less sheet): without this each edge was an opaque 4 px
         // strip over the outline, the end of the header and the content.
-        edge->setStyleSheet(QStringLiteral("background: transparent;"));
+        // The rule is in the container's one style sheet, below.
         edge->hide();
         edge->installEventFilter(this);
     }
+    m_chromeRules += QStringLiteral(
+        "QWidget#containerResizeEdgeRight, QWidget#containerResizeEdgeBottom { background: transparent; }\n");
 }
 
 int ContainerWidget::headerExtent() const
@@ -1026,7 +1048,8 @@ void ContainerWidget::setupBorder()
         // The window around the meter is clear. The meter paints itself.
         setAttribute(Qt::WA_StyledBackground, true);
         setAutoFillBackground(false);
-        setStyleSheet(QStringLiteral("ContainerWidget { background: transparent; border: none; }"));
+        m_frameRule = QStringLiteral("ContainerWidget { background: transparent; border: none; }");
+        applyStyleSheet();
         return;
     }
     // Thetis ucMeter.cs:640-643, extended with highlight outline
@@ -1041,24 +1064,41 @@ void ContainerWidget::setupBorder()
             ? QStringLiteral("border: 2px solid %1;").arg(Workspace::role("accent", "#00b4d8"))
             : m_border ? QStringLiteral("border: 1px solid %1;").arg(Workspace::role("border-subtle", "#203040"))
                        : QStringLiteral("border: none;");
-        setStyleSheet(QStringLiteral("ContainerWidget { background: %1; %2 border-radius: %3px; }")
+        m_frameRule = QStringLiteral("ContainerWidget { background: %1; %2 border-radius: %3px; }")
                           .arg(Workspace::glassPanelFill(), edge)
-                          .arg(Workspace::kGlassPanelRadius));
+                          .arg(Workspace::kGlassPanelRadius);
     } else if (WorkspacePreview::enabled() && (m_highlighted || m_border)) {
         // Workspace preview: the highlight is the accent; the plain
         // border is #203040's border-subtle role.
-        setStyleSheet(QStringLiteral("ContainerWidget { border: %1px solid %2; }")
+        m_frameRule = QStringLiteral("ContainerWidget { border: %1px solid %2; }")
                           .arg(m_highlighted ? 2 : 1)
                           .arg(m_highlighted ? Workspace::role("accent", "#00b4d8")
-                                             : Workspace::role("border-subtle", "#203040")));
+                                             : Workspace::role("border-subtle", "#203040"));
     } else if (m_highlighted) {
-        setStyleSheet(QStringLiteral(
-            "ContainerWidget { border: 2px solid #00b4d8; }"));
+        m_frameRule = QStringLiteral(
+            "ContainerWidget { border: 2px solid #00b4d8; }");
     } else if (m_border) {
-        setStyleSheet(QStringLiteral(
-            "ContainerWidget { border: 1px solid #203040; }"));
+        m_frameRule = QStringLiteral(
+            "ContainerWidget { border: 1px solid #203040; }");
     } else {
-        setStyleSheet(QString());
+        m_frameRule.clear();
+    }
+    applyStyleSheet();
+}
+
+void ContainerWidget::applyStyleSheet()
+{
+    // One sheet at the frame, not one per child, and set only when it
+    // changes (screen thread, 2026-11-27): every commit reconciles every
+    // container, and setting its border sheet again re-polished every
+    // meter in it, about 2 ms a container.
+    QString sheet = m_frameRule;
+    if (!sheet.isEmpty()) {
+        sheet += QLatin1Char('\n');
+    }
+    sheet += m_chromeRules + m_holderRule;
+    if (sheet != styleSheet()) {
+        setStyleSheet(sheet);
     }
 }
 
@@ -1247,20 +1287,23 @@ void ContainerWidget::applyContentBackground()
         // Scoped to this holder. An unscoped rule would paint every child,
         // including the S-Meter's right-click menu, the same way.
         m_contentHolder->setObjectName(QStringLiteral("containerContentHolder"));
-        m_contentHolder->setStyleSheet(QStringLiteral(
-            "QWidget#containerContentHolder { background: transparent; }"));
+        m_holderRule = QStringLiteral(
+            "QWidget#containerContentHolder { background: transparent; }");
+        applyStyleSheet();
         return;
     }
     if (m_groupHeader && m_backgroundColor.rgba() == kLegacyContentBackground) {
         // Workspace preview: the default background is the glass plate.
         m_contentHolder->setObjectName(QStringLiteral("containerContentHolder"));
-        m_contentHolder->setStyleSheet(QStringLiteral(
-            "QWidget#containerContentHolder { background: transparent; }"));
+        m_holderRule = QStringLiteral(
+            "QWidget#containerContentHolder { background: transparent; }");
+        applyStyleSheet();
         return;
     }
     m_contentHolder->setObjectName(QStringLiteral("containerContentHolder"));
-    m_contentHolder->setStyleSheet(QStringLiteral(
-        "QWidget#containerContentHolder { background: %1; }").arg(m_backgroundColor.name(QColor::HexArgb)));
+    m_holderRule = QStringLiteral(
+        "QWidget#containerContentHolder { background: %1; }").arg(m_backgroundColor.name(QColor::HexArgb));
+    applyStyleSheet();
 }
 
 void ContainerWidget::applyFloatingClear()
@@ -2199,8 +2242,11 @@ bool ContainerWidget::deserialize(const QString& data)
     if (bgColor.isValid()) {
         m_backgroundColor = bgColor;
         publishUserBackground();
-        m_contentHolder->setStyleSheet(
-            QStringLiteral("background: %1;").arg(bgColor.name(QColor::HexArgb)));
+        // Selector-less as it was: the holder and everything in it.
+        m_holderRule = QStringLiteral(
+            "QWidget#containerContentHolder, QWidget#containerContentHolder * { background: %1; }")
+            .arg(bgColor.name(QColor::HexArgb));
+        applyStyleSheet();
     }
 
     if (p.size() > 13) { setNoControls(p[13].toLower() == QStringLiteral("true")); }
