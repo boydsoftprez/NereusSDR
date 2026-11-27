@@ -218,6 +218,8 @@ JJ's window on STRIX (build `claude/nereus-waterfall-jitter-2cb24c@e3591a22b`, h
 
 ## Task 6: One window flush per spectrum frame
 
+**Status:** done and reverted (`c72b33b67`, reverted in `d9a635adc`): it measured no gain. See D6 under Task 7.
+
 **Requirements:** D1, and D5 below. Added after the Task 5 observation (JJ: "Yes, add it", 2026-11-26).
 
 - D5. Ordinary (raster) widget redraws in a window that holds a GPU spectrum are held until that spectrum's next frame, so the window is flushed once per frame instead of once per independent timer. Input stays immediate. What the operator sees does not change except that a raster meter may show its value up to one spectrum frame later.
@@ -254,7 +256,97 @@ JJ's window on STRIX (build `claude/nereus-waterfall-jitter-2cb24c@e3591a22b`, h
 - [ ] **Step 2:** Wire it into `GuiApplication::notify` for top-level `UpdateRequest` and input events, and into `SpectrumWidget` where it requests a GPU frame; add the `FLUSH_RATE` trace lines.
 - [ ] **Step 3:** The integration case; build, run, commit.
 
-## Task 7: Measure the result and write it down
+## Task 7: Stop the needless per-packet and per-block redraws
+
+**Requirements:** D6 below (JJ: "Yes together", 2026-11-26).
+
+- D6. Task 6 was reverted: measured 49 flushes a second, 2 held, GUI thread unchanged. The real mechanism (Qt 6.11 `qwidgetrepaintmanager.cpp` `paintAndFlush` ~745-805 and ~816-866): a pass in which only GPU (render-to-texture) widgets are dirty repaints nothing in the backing store and copies nothing; a pass in which any raster widget is dirty adds the whole rectangle of every dirty GPU widget to the raster dirty region, so every raster child over the spectrum repaints and the backing store is copied. Spectrum frames must therefore share no pass with a raster redraw. Task 7 removes the needless raster redraws; Tasks 8 and 9 move the live meters onto the GPU so their redraws are texture-only.
+
+**Evidence:** `.crew/2026-11-26-screen-thread-performance-plan/repaint-log-summary.md` (Qt `qt.widgets.painting` log, 15 s while receiving). `ConnectionSegment` is marked dirty about 2,600 times a second: `MainWindow.cpp` ~2142 connects `RadioModel::frameReceived` (every network frame) to `ConnectionSegment::frameTick` (`TitleBar.cpp` ~540), whose only action is `update()` ("this slot exists for future per-frame visual cues"); the pulse has its own 750 ms timer. An unnamed 318 x 18 `QLabel` in `SsbModMonitorApplet` is marked dirty about 575 times a second. A 38 x 19 `QPushButton` with a 32 x 13 `QLabel` and a `QSlider` beside it, in a `ContainerWidget` at (254..328, 150), about 36 a second; `roundtableConnectionLine` about 24 a second.
+
+**Files:**
+- Modify: `src/gui/TitleBar.{h,cpp}`, `src/gui/MainWindow.cpp` (the frameReceived wiring), `src/gui/applets/SsbModMonitorApplet.cpp`, and the owners of the other widgets named above once found
+- Test: extend the existing test of each touched widget, or `tests/tst_title_bar*` / `tests/tst_ssb_mod_monitor*` as they exist; create `tests/tst_needless_redraws.cpp` only if no home fits
+
+**Interfaces:**
+- Consumes: nothing new.
+- Produces: no new API. `ConnectionSegment::frameTick` either goes (with its connection) or stays a no-op slot; the implementer picks and says why.
+
+**Acceptance:**
+- Feeding `RadioModel::frameReceived` (or calling `frameTick`) 1,000 times with nothing else changed causes no `QEvent::Paint` on `ConnectionSegment` and posts no `UpdateRequest`; the state dot, the pulse (its 750 ms timer), the rates (1 Hz), RTT and the audio pip still repaint when their values change (one case each).
+- The SSB monitor readout label's text is set only when the text changes, and no more often than the applet's own refresh (`kRefreshMs`); with a constant input, 1 s of audio blocks produces at most one repaint after the first.
+- The 38 x 19 button / 32 x 13 label / slider group and `roundtableConnectionLine` repaint only when what they show changes (find the per-frame caller; guard the setter or the text).
+- What the operator sees is unchanged (no captures needed: no drawing code changes).
+
+**Verification:** Tier: low. Build `NereusSDR` plus the touched tests; run them once. The controller measures on STRIX in Task 10.
+
+**Execution note (advisory):** opus. Prerequisites: none (Task 6 is reverted). Not parallel with Tasks 8 and 9 (shared build folder).
+
+- [ ] **Step 1:** Find each per-frame caller, fix it at the setter, add the cases.
+- [ ] **Step 2:** Build, run, commit.
+
+## Task 8: A GPU surface for QPainter meters, first used by the modulation meters and the SSB scope
+
+**Requirements:** D1, D2, D3, D6.
+
+**Approach:** the cost of these meters is not their drawing (VintageModMeterWidget about 17 ms a second) but that each redraw is raster dirt (D6). So they keep their exact QPainter drawing and only change where it lands: a new `NereusSDR::PaintedTextureWidget` paints the widget's existing QPainter code into a cached `QImage` (device pixel ratio honored, only when the widget asked for a redraw) and shows it as one textured quad through `QRhiWidget` with the existing `meter_textured` pipeline. Its redraws are then texture-only passes. Without `NEREUS_METER_GPU` (D3 builds) the same class is a plain `QWidget` that runs the same paint code in `paintEvent`.
+
+**Files:**
+- Create: `src/gui/widgets/PaintedTextureWidget.{h,cpp}` (NereusSDR-original)
+- Modify: `src/gui/VintageModMeterWidget.{h,cpp}`, `src/gui/applets/SsbModMonitorApplet.{h,cpp}` (`SsbModScopeWidget`), `CMakeLists.txt`, `tests/CMakeLists.txt`
+- Test: create `tests/tst_painted_texture_widget.cpp` (`NATIVE_WINDOW` where it renders on the GPU)
+
+**Interfaces:**
+- Consumes: `MeterWidget`'s GPU pattern (`NEREUS_METER_GPU`, `MeterBaseClass`, `loadMeterShader`, the `meter_textured` pipeline) and Task 3's lessons (`BandwidthFilterPane::GpuSurface`).
+- Produces: `class PaintedTextureWidget : public <QRhiWidget under NEREUS_METER_GPU, else QWidget>` with `protected: virtual void paintContent(QPainter& p) = 0;` (logical coordinates, `rect()`), `void requestRepaint()` (marks the image stale and calls `update()`), and `QImage renderContentForTest(qreal dpr) const` (runs `paintContent` into an image without a GPU). Subclasses replace `paintEvent` with `paintContent` and `update()` with `requestRepaint()` where content changes.
+
+**Rules:**
+- Not a native window: no `WA_NativeWindow`, unless a test proves it is needed; if it is, mirror the widget's cursor onto the surface and handle reparenting the way `BandwidthFilterPane::GpuSurface` does, and say so in the report.
+- Mouse events, tooltips, cursors and size hints behave as before (the widget itself is the QRhiWidget, so they should).
+- Transparent or rounded corners: what was transparent must still show what is under it. If `QRhiWidget` composition cannot do that, paint the parent's background into the image and say so; any visible difference is a finding for JJ, not a silent change.
+- Resizes and DPR changes rebuild the image and texture; `releaseResources` drops them; a lost device recovers on the next frame.
+
+**Acceptance:**
+- `renderContentForTest` for both meter classes at DPR 1 and 2 equals what the old `paintEvent` drew (grab of the pre-change paint code kept in the test as a reference copy, the way `ReferencePane` works in `tst_bandwidth_filter_pane_paint`): pixel-identical.
+- On a GPU build, a value change on either meter delivers a paint to the meter only: in an offscreen-free window test with a stand-in `QRhiWidget` sibling and a raster sibling, the raster sibling receives no `QEvent::Paint` while the meter updates 50 times (proves the redraw is texture-only).
+- 50 updates with an unchanged value paint the image once.
+- D3 build path (`NEREUS_METER_GPU` undefined, tested by compiling the class's CPU branch into the test) paints the same image.
+
+**Verification:** Tier: medium (visual on two live meters). Build `NereusSDR`, `tst_painted_texture_widget` and the existing tests of the two meters; run once. Captures: before and after crops of the Mod monitor and SSB monitor applets at 100% and 200% for JJ (`tests/visual/capture.py` scenes if they exist, else the test's saved images).
+
+**Execution note (advisory):** opus. Prerequisite: Task 7 committed. Shared build folder: not parallel.
+
+- [ ] **Step 1:** `PaintedTextureWidget` and its tests.
+- [ ] **Step 2:** Move `VintageModMeterWidget` and `SsbModScopeWidget` onto it; reference-image cases.
+- [ ] **Step 3:** Build, run, captures, commit.
+
+## Task 9: The bar meters, the S-meter and the VFO level bar on the same surface
+
+**Requirements:** D1, D2, D3, D6.
+
+**Files:**
+- Modify: `src/gui/instruments/BarInstrument.{h,cpp}` (Longpath port: keep its header and comments), `src/gui/SMeterWidget.{h,cpp}` (Thetis/AetherSDR port: keep headers, every inline comment, the needle timers), `src/gui/widgets/VfoLevelBar.{h,cpp}` (AetherSDR port), their tests
+- Test: extend `tests/tst_painted_texture_widget.cpp` or each widget's existing test with a reference-image case
+
+**Interfaces:**
+- Consumes: `PaintedTextureWidget` from Task 8 exactly as produced there.
+- Produces: nothing new.
+
+**Acceptance:**
+- Each of the three draws pixel-identical images to its pre-change paint code at DPR 1 and 2 (reference copy kept in the test).
+- The S-meter's needle animation, peak decay and history timers still drive repaints at their current rates, now through `requestRepaint()`; an unchanged value paints nothing new.
+- `VfoLevelBar` sits in the VFO flag over the spectrum: a spectrum frame plus a level change produce no raster paint of the VFO flag's other children (window test as in Task 8).
+- Mouse behavior of each (clicks, tooltips, cursors) is unchanged: one case each where the widget handles the mouse.
+
+**Verification:** Tier: medium. Build `NereusSDR` and the touched tests; run once. Captures of the bar meters, the S-meter and a VFO flag at 100% and 200% for JJ.
+
+**Execution note (advisory):** opus. Prerequisite: Task 8. If the S-meter alone pushes the task past 300k tokens, stop after `BarInstrument` and `VfoLevelBar`, commit, and report BLOCKED-on-size; the controller splits it.
+
+- [ ] **Step 1:** `BarInstrument` and `VfoLevelBar`.
+- [ ] **Step 2:** `SMeterWidget`.
+- [ ] **Step 3:** Build, run, captures, commit.
+
+## Task 10: Measure the result and write it down
 
 **Requirements:** the Goal.
 
