@@ -3746,6 +3746,11 @@ target_compile_definitions(tst_bandplan_manager PRIVATE
 # drift in the cap is caught by the build.
 nereus_add_test(tst_waterfall_scrollback)
 
+# ── Waterfall catch-up after a stall (screen-thread plan, D9) ───────────
+# A burst of rows after a screen-thread stall is shown over the next
+# frames, at most two rows a frame, and steady running holds nothing back.
+nereus_add_test(tst_waterfall_catchup)
+
 # ── Waterfall history through a width drag ───────────────────────────────
 # Dragging a dock edge changes the spectrum's width on every mouse move
 # while rows keep arriving. Counts whole-history rescales (none during the

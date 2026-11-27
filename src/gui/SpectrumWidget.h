@@ -1,4 +1,9 @@
 // Modification history (NereusSDR):
+//   2026-11-27: After a screen-thread stall the waterfall catches up over
+//               the next frames, at most two rows a frame, instead of
+//               jumping every queued row at once (m_wfCatchUp,
+//               waterfallCatchUpRows) (screen-thread plan, D9). J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-27: The Roundtable tag child is hidden with nothing to show and
 //               repaints only the tags that moved or changed
 //               (refreshRoundtableTagLayer, layoutAndDrawRoundtableTags),
@@ -579,6 +584,7 @@ mw0lge@grange-lane.co.uk
 #include "gui/ImdWaterfallAnnotations.h"
 #include "gui/RemoteSpectrumCapture.h"
 #include "gui/spectrum/RemoteWaterfallRowClock.h"
+#include "gui/spectrum/WaterfallCatchUp.h"
 #include "gui/spectrum/BucketedImage.h"
 #include "gui/NereusGuiExport.h"
 #include "gui/WaterfallImpulseBlanker.h"
@@ -4726,6 +4732,15 @@ private:
     double waterfallRowPeriodMs() const;
     // Run the waterfall ticker at waterfallRowPeriodMs().
     void applyWaterfallTickerPeriod();
+    // Screen-thread plan (D9): how many rows a drawn frame at nowMs holds
+    // the live local waterfall back from today's glide while it catches up
+    // after a stall (WaterfallCatchUp.h). 0 in steady running, while
+    // paused or rewound, and on a remote pan (RemoteWaterfallRowClock).
+    double waterfallCatchUpRows(qint64 nowMs);
+    WaterfallCatchUp m_wfCatchUp;
+    // Set while onWaterfallTick() writes its row: only the ticker's rows
+    // feed m_wfCatchUp; any other row clears it.
+    bool m_wfWritingTickerRow{false};
     QVector<float> reprojectedToView(const QVector<float>& pixelsDbm,
                                      double centreHz, double spanHz) const;
     void refreshRemoteTraceProjection();

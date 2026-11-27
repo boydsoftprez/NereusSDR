@@ -8,6 +8,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-27 J.J. Boyd / KG4VCF : after a screen-thread stall the local
+//                 waterfall catches up over the next frames, at most two
+//                 rows a frame and twice the row rate while more than a row
+//                 behind, snapping beyond 0.5 s, instead of jumping every
+//                 queued row at once; GPU glide and the QPainter path alike
+//                 (WaterfallCatchUp, waterfallCatchUpRows) (screen-thread
+//                 plan, D9). AI-assisted via Anthropic Claude Code.
 //   2026-11-27 J.J. Boyd / KG4VCF : the Roundtable tag child is hidden
 //                 while it has nothing to show, and a change repaints only
 //                 the tags that moved or changed, old and new places; an
@@ -3143,8 +3150,13 @@ void SpectrumWidget::onWaterfallTick()
     m_pendingWfPixelsDbmDirty = false;
     m_pendingWfImdAcceptedOrdinal = 0;
     if (!m_pendingWfPixelsDbm.isEmpty()) {
+        // Screen-thread plan (D9): the ticker's rows feed the catch-up
+        // (WaterfallCatchUp.h); a burst of them after a stall is shown over
+        // the next frames.
+        m_wfWritingTickerRow = true;
         pushWaterfallRow(m_pendingWfPixelsDbm, imdFreshReceiverRow,
                          imdAcceptedOrdinal);
+        m_wfWritingTickerRow = false;
     }
 }
 
@@ -3739,6 +3751,18 @@ double SpectrumWidget::waterfallRowPeriodMs() const
         return double(rowNs) / 1'000'000.0;
     }
     return double(std::max(1, m_wfUpdatePeriodMs));
+}
+
+double SpectrumWidget::waterfallCatchUpRows(qint64 nowMs)
+{
+    // A paused or rewound waterfall shows a fixed set of rows, and a remote
+    // pan plays a backlog out by its row clock: neither is held back.
+    if (!m_wfLive || m_remoteSpectrum) {
+        m_wfCatchUp.reset();
+        return 0.0;
+    }
+    return m_wfCatchUp.advance(nowMs, waterfallRowPeriodMs(),
+                               double(m_displayTimer.interval()));
 }
 
 void SpectrumWidget::applyWaterfallTickerPeriod()
@@ -8059,6 +8083,7 @@ void SpectrumWidget::rebuildWaterfallImage()
         m_waterfallStore.reshape(m_waterfall, wfSize, QImage::Format_RGB32);
         m_waterfall.fill(WorkspacePreview::dataBackground(QColor(0x0f, 0x0f, 0x1a), "app-bg"));
         m_wfWriteRow = 0;
+        m_wfCatchUp.reset();
 #ifdef NEREUS_GPU_SPECTRUM
         m_wfTexFullUpload = true;
         markOverlayDirty();
@@ -8879,24 +8904,47 @@ void SpectrumWidget::drawWaterfall(QPainter& p, const QRect& wfRect)
     // W5 (reverse scroll) removed in Task 2.8; migration in Task 5.1.
     int wfH = m_waterfall.height();
 
-    // Part 1 (top of screen): from writeRow to end of image
-    int part1Rows = wfH - m_wfWriteRow;
-    if (part1Rows > 0) {
-        QRect src(0, m_wfWriteRow, m_waterfall.width(), part1Rows);
-        QRect dst(wfRect.left(), wfRect.top(), wfRect.width(), part1Rows);
-        p.drawImage(dst, m_waterfall, src);
-    }
-    if (m_wfWriteRow > 0) {
-        QRect src(0, 0, m_waterfall.width(), m_wfWriteRow);
-        QRect dst(wfRect.left(), wfRect.top() + part1Rows, wfRect.width(), m_wfWriteRow);
-        p.drawImage(dst, m_waterfall, src);
+    // Screen-thread plan (D9): this path has no glide, so it is held back by
+    // the whole catch-up rows (WaterfallCatchUp.h), 0 in steady running:
+    // the picture then starts that many rows below the newest and, as the
+    // GPU shader does, the bottom lines repeat the oldest row held.
+    const int catchUpRows = std::clamp(
+        static_cast<int>(std::floor(waterfallCatchUpRows(QDateTime::currentMSecsSinceEpoch()))),
+        0, std::max(0, wfH - 1));
+    if (catchUpRows > 0) {
+        const int shownRows = wfH - catchUpRows;
+        const int firstRow = (m_wfWriteRow + catchUpRows) % wfH;
+        const int firstPart = std::min(shownRows, wfH - firstRow);
+        p.drawImage(QRect(wfRect.left(), wfRect.top(), wfRect.width(), firstPart),
+                    m_waterfall, QRect(0, firstRow, m_waterfall.width(), firstPart));
+        if (shownRows > firstPart) {
+            p.drawImage(QRect(wfRect.left(), wfRect.top() + firstPart, wfRect.width(),
+                              shownRows - firstPart),
+                        m_waterfall, QRect(0, 0, m_waterfall.width(), shownRows - firstPart));
+        }
+        const int oldestRow = (m_wfWriteRow + wfH - 1) % wfH;
+        p.drawImage(QRect(wfRect.left(), wfRect.top() + shownRows, wfRect.width(), catchUpRows),
+                    m_waterfall, QRect(0, oldestRow, m_waterfall.width(), 1));
+    } else {
+        // Part 1 (top of screen): from writeRow to end of image
+        int part1Rows = wfH - m_wfWriteRow;
+        if (part1Rows > 0) {
+            QRect src(0, m_wfWriteRow, m_waterfall.width(), part1Rows);
+            QRect dst(wfRect.left(), wfRect.top(), wfRect.width(), part1Rows);
+            p.drawImage(dst, m_waterfall, src);
+        }
+        if (m_wfWriteRow > 0) {
+            QRect src(0, 0, m_waterfall.width(), m_wfWriteRow);
+            QRect dst(wfRect.left(), wfRect.top() + part1Rows, wfRect.width(), m_wfWriteRow);
+            p.drawImage(dst, m_waterfall, src);
+        }
     }
 
     if (!qFuzzyCompare(opacity, 1.0f)) {
         p.setOpacity(savedOpacity);
     }
 
-    m_imdWaterfallGlideRows = 0.0;
+    m_imdWaterfallGlideRows = catchUpRows;
     drawWaterfallChrome(p, wfRect);
 }
 
@@ -9958,6 +10006,7 @@ void SpectrumWidget::rebuildWaterfallViewport(double centerHz, double bandwidthH
         m_wfHistoryOffsetRows, 0, maxWaterfallHistoryOffsetRows());
     m_waterfall.fill(Qt::black);
     m_wfWriteRow = 0;
+    m_wfCatchUp.reset();
 
     if (m_waterfallHistory.isNull()) {
         update();
@@ -10954,6 +11003,7 @@ void SpectrumWidget::clearWaterfallHistory()
         m_waterfall.fill(Qt::black);
     }
     m_wfWriteRow = 0;
+    m_wfCatchUp.reset();
     std::fill(m_wfHistoryTimestamps.begin(), m_wfHistoryTimestamps.end(), 0);
     std::fill(m_wfHistoryTransmit.begin(), m_wfHistoryTransmit.end(), quint8(0));
     std::fill(m_wfHistoryWindows.begin(), m_wfHistoryWindows.end(), WaterfallRowWindow{});
@@ -11608,6 +11658,13 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm,
     // is still updated for any observability (paint debug, telemetry).
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     m_wfLastPushMs = now;
+    // Screen-thread plan (D9): a ticker row is counted for the catch-up; a
+    // row from anywhere else (transmit, a remote pan) clears it.
+    if (m_wfWritingTickerRow) {
+        m_wfCatchUp.rowWritten(now);
+    } else {
+        m_wfCatchUp.reset();
+    }
 
     // Issue #230 fix: threshold composition moved out — writes go to
     // the render-active mirror (m_wfActiveLow/High), never the
@@ -18879,7 +18936,15 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
     // paused picture a row and slid it back each time. AetherSDR holds its
     // scroll offset at zero while paused as well (SpectrumWidget.cpp
     // waterfallScrollProgressRows() [@aa9336ae]).
-    const float clockGlideRows = m_wfLive ? 1.0f - pushFrac : 0.0f;
+    // Screen-thread plan (D9): after a stall the ticker's queued rows are
+    // all written at once; the picture is held back by the catch-up rows
+    // and glides down to them over the next frames, at most two rows a
+    // frame (WaterfallCatchUp.h). The catch-up is 0 in steady running, so
+    // the glide is the one above to the bit. The shader holds every row it
+    // samples to the ring's rows (waterfall.frag), so while held back the
+    // bottom lines repeat the oldest row held.
+    const float catchUpRows = static_cast<float>(waterfallCatchUpRows(nowMs));
+    const float clockGlideRows = m_wfLive ? 1.0f - pushFrac + catchUpRows : 0.0f;
     // A native test may hold the glide at a point of its choosing.
     const float glideRows = (m_wfGlideRowsForTest >= 0.0f) ? m_wfGlideRowsForTest
                                                            : clockGlideRows;
