@@ -8,6 +8,12 @@
 //                 window, a steady value painting once, a resize and a
 //                 move into another window. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-11-26 - The bar instrument and the AM monitor's Pos / Neg bar:
+//                 against their old paintEvent at ratio 1 and 2, their GPU
+//                 frames over the window's ground, redraws that paint no
+//                 raster sibling, a steady value drawing nothing new, and
+//                 the mouse passing through to the panel. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include <QtTest>
 #include <QApplication>
 #include <QElapsedTimer>
@@ -30,6 +36,8 @@
 #include "gui/StyleConstants.h"
 #include "gui/VintageModMeterWidget.h"
 #include "gui/applets/SsbModMonitorApplet.h"
+#include "gui/instruments/BarInstrument.h"
+#include "gui/meters/MeterPoller.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/widgets/PaintedTextureWidget.h"
 
@@ -456,6 +464,85 @@ void RefScope::paintEvent(QPaintEvent*)
     p.drawPath(path);
 }
 
+// AsymmetryBarWidget as it was at 66b5ef57d.
+class RefAsymBar : public QWidget {
+public:
+    void setValue(double pctPoints) { m_value = std::clamp(pctPoints, -m_range, m_range); update(); }
+    void setRange(double pctPoints) { m_range = std::max(1.0, pctPoints); update(); }
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+
+private:
+    double m_value{0.0};
+    double m_range{25.0};
+};
+
+void RefAsymBar::paintEvent(QPaintEvent* /*event*/)
+{
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const QRectF r = rect().adjusted(1, 1, -1, -1);
+    QPainterPath bez;
+    bez.addRoundedRect(r, 5, 5);
+    p.fillPath(bez, QColor(0x2a, 0x2a, 0x2c));
+
+    QFont f = font();
+    f.setPixelSize(WorkspacePreview::readableTextPixelSize(std::clamp(static_cast<int>(r.width() * 0.34), 6, 11)));
+    f.setBold(true);
+    p.setFont(f);
+    const double labelH = WorkspacePreview::enabled()
+        ? std::max(r.height() * 0.11, QFontMetricsF(f).height())
+        : r.height() * 0.11;
+    p.setPen(QColor(0x38, 0xd0, 0x60));
+    p.drawText(QRectF(r.left(), r.top(), r.width(), labelH), Qt::AlignCenter, QStringLiteral("Pos"));
+    p.setPen(QColor(0xff, 0x60, 0x60));
+    p.drawText(QRectF(r.left(), r.bottom() - labelH, r.width(), labelH), Qt::AlignCenter, QStringLiteral("Neg"));
+
+    const QRectF bar(r.left() + 9, r.top() + labelH + 2, r.width() - 18, r.height() - 2 * labelH - 4);
+    p.fillRect(bar, QColor(0xf2, 0xe6, 0xc4));
+    p.setPen(QPen(QColor(0x80, 0x70, 0x50), 1.0));
+    p.drawRect(bar);
+
+    const double mid = bar.center().y();
+    p.setPen(QPen(QColor(0x50, 0x40, 0x30), 1.0));
+    for (double k : {-1.0, -0.5, 0.0, 0.5, 1.0}) {
+        const double y = mid - k * bar.height() / 2.0;
+        p.drawLine(QPointF(bar.left() - 3, y), QPointF(bar.right() + 3, y));
+    }
+    const double h = (m_value / m_range) * bar.height() / 2.0;
+    QRectF fill = (h >= 0)
+        ? QRectF(bar.left() + 1, mid - h, bar.width() - 2, h)
+        : QRectF(bar.left() + 1, mid, bar.width() - 2, -h);
+    p.fillRect(fill, (h >= 0) ? QColor(0x30, 0xc0, 0x50) : QColor(0xe0, 0x40, 0x40));
+    p.setPen(QPen(QColor(0xf2, 0xe6, 0xc4), 1.0));
+    for (double y = bar.top() + 3; y < bar.bottom(); y += 3.0) {
+        p.drawLine(QPointF(bar.left() + 1, y), QPointF(bar.right() - 1, y));
+    }
+}
+
+// BarInstrument::paintEvent as it was at 66b5ef57d (QPainter on the
+// widget, then paintInto at the widget's size), on a stand-in widget of
+// the same size and font, drawing the instrument under test.
+class RefBarHost : public QWidget {
+public:
+    explicit RefBarHost(BarInstrument& bar) : m_bar(bar)
+    {
+        resize(bar.size());
+        setFont(bar.font());
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        m_bar.paintInto(p, size(), false);
+    }
+
+private:
+    BarInstrument& m_bar;
+};
+
 // ── Helpers ─────────────────────────────────────────────────────────────
 
 // The ground the applets draw the meters on, for the GPU host windows and
@@ -594,6 +681,76 @@ void setUpScope(Scope& s, const ScopeCase& c)
     s.setTrace(envelopeTrace(c.points, 130.0));
 }
 
+struct AsymCase {
+    const char* name;
+    QSize size;
+    double value;
+};
+
+// The bar between the AM monitor's meters (30 wide), centred, both signs,
+// clamped at the range, and taller.
+const AsymCase kAsymCases[] = {
+    {"zero",     {30, 132},   0.0},
+    {"positive", {30, 132},  12.0},
+    {"negative", {30, 132}, -20.0},
+    {"clamped",  {30, 100},  40.0},
+    {"tall",     {30, 200},  -6.5},
+};
+
+template <typename Bar>
+void setUpAsym(Bar& b, const AsymCase& c)
+{
+    b.resize(c.size);
+    b.setRange(25.0);
+    b.setValue(c.value);
+}
+
+struct BarCase {
+    const char* name;
+    int primary;
+    int secondary;      // -1: none
+    double value;       // < -1000: no reading
+    double secondValue;
+    bool compact;
+    bool segmented;
+    bool tube;
+};
+
+// Full and compact forms, with and without a reading, segments, the tube,
+// a held peak and a second trough.
+const BarCase kBarCases[] = {
+    {"full-swr",        MeterBinding::TxSwr,   -1,                    1.8,     0.0, false, false, false},
+    {"full-empty",      MeterBinding::TxSwr,   -1,                -2000.0,     0.0, false, false, false},
+    {"full-seg-tube",   MeterBinding::TxPower, -1,                   40.0,     0.0, false, true,  true},
+    {"full-two",        MeterBinding::TxSwr,   MeterBinding::TxPower, 1.3,    75.0, false, false, false},
+    {"compact-power",   MeterBinding::TxPower, -1,                   50.0,     0.0, true,  false, false},
+    {"compact-empty",   MeterBinding::TxSwr,   -1,                -2000.0,     0.0, true,  false, false},
+};
+
+void setUpBar(BarInstrument& bar, const BarCase& c)
+{
+    bar.setCompact(c.compact);
+    QVERIFY(bar.setPrimary(c.primary));
+    if (c.secondary >= 0) {
+        QVERIFY(bar.setSecondary(c.secondary));
+    }
+    bar.setSegmented(c.segmented);
+    bar.setTube(c.tube);
+    if (c.compact) {
+        bar.setCompactValuePx(13);
+        bar.setCompactNote(QStringLiteral("REF"), QStringLiteral("2 W"));
+    }
+    if (c.value > -1000.0) {
+        // A higher reading first, so a held peak sits ahead of the value.
+        bar.onReading(c.primary, c.value * 1.5);
+        bar.onReading(c.primary, c.value);
+    }
+    if (c.secondary >= 0) {
+        bar.onReading(c.secondary, c.secondValue);
+    }
+    bar.resize(320, c.compact ? 30 : bar.sizeHint().height());
+}
+
 // Counts the paint events a widget receives.
 class PaintCounter : public QObject {
 public:
@@ -603,6 +760,23 @@ protected:
     {
         if (event->type() == QEvent::Paint) {
             ++paints;
+        }
+        return QObject::eventFilter(watched, event);
+    }
+};
+
+// Counts the mouse presses and context-menu events a widget receives.
+class MouseCounter : public QObject {
+public:
+    int presses{0};
+    int menus{0};
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::MouseButtonPress) {
+            ++presses;
+        } else if (event->type() == QEvent::ContextMenu) {
+            ++menus;
         }
         return QObject::eventFilter(watched, event);
     }
@@ -648,6 +822,9 @@ private slots:
     void gpuRedrawsPaintNoRasterWidget();
     void steadyValuePaintsOnce();
     void gpuFrameFollowsResizeAndAnotherWindow();
+    void asymmetryBarDrawsAsBefore();
+    void barInstrumentDrawsAsBefore();
+    void gpuBarsShowWhatLiesUnderAndPaintNoRasterWidget();
 };
 
 // renderContentForTest of the meter equals the old paintEvent, pixel for
@@ -901,6 +1078,149 @@ void TstPaintedTextureWidget::gpuFrameFollowsResizeAndAnotherWindow()
     QVERIFY2(!frame.isNull(), "no GPU frame in the other window");
     diff = frameDifference(referenceFrame(ref, dpr, otherGround), frame);
     QVERIFY2(diff.isEmpty(), qPrintable(QStringLiteral("in the other window: ") + diff));
+#endif
+}
+
+// renderContentForTest of the AM monitor's Pos / Neg bar equals the old
+// paintEvent, at ratio 1 and 2.
+void TstPaintedTextureWidget::asymmetryBarDrawsAsBefore()
+{
+    for (const AsymCase& c : kAsymCases) {
+        RefAsymBar ref;
+        AsymmetryBarWidget bar;
+        setUpAsym(ref, c);
+        setUpAsym(bar, c);
+        for (const qreal dpr : {1.0, 2.0}) {
+            const QImage want = referenceFrame(ref, dpr);
+            const QImage got = bar.renderContentForTest(dpr);
+            const QString diff = frameDifference(want, got);
+            QVERIFY2(diff.isEmpty(), qPrintable(QStringLiteral("bar %1, ratio %2: %3")
+                                                    .arg(QLatin1String(c.name)).arg(dpr).arg(diff)));
+            const QString tag = QStringLiteral("asym-%1-dpr%2").arg(QLatin1String(c.name)).arg(int(dpr));
+            saveCapture(want, QStringLiteral("before-") + tag);
+            saveCapture(got, QStringLiteral("after-") + tag);
+        }
+    }
+}
+
+// renderContentForTest of the bar instrument equals the old paintEvent
+// (paintInto at the widget's size), at ratio 1 and 2. The footer is a
+// child widget and is in neither picture.
+void TstPaintedTextureWidget::barInstrumentDrawsAsBefore()
+{
+    for (const BarCase& c : kBarCases) {
+        BarInstrument bar;
+        setUpBar(bar, c);
+        RefBarHost ref(bar);
+        for (const qreal dpr : {1.0, 2.0}) {
+            const QImage want = referenceFrame(ref, dpr);
+            const QImage got = bar.renderContentForTest(dpr);
+            const QString diff = frameDifference(want, got);
+            QVERIFY2(diff.isEmpty(), qPrintable(QStringLiteral("bar %1, ratio %2: %3")
+                                                    .arg(QLatin1String(c.name)).arg(dpr).arg(diff)));
+            const QString tag = QStringLiteral("bar-%1-dpr%2").arg(QLatin1String(c.name)).arg(int(dpr));
+            saveCapture(want, QStringLiteral("before-") + tag);
+            saveCapture(got, QStringLiteral("after-") + tag);
+        }
+    }
+}
+
+// On the GPU: the compact bar instrument and the Pos / Neg bar show the
+// old drawing over the window's ground; 50 readings beside a GPU widget
+// that redraws with them paint no raster sibling; 50 unchanged values on
+// the Pos / Neg bar draw nothing new; the mouse still passes through both
+// to the panel under them (neither handles it).
+void TstPaintedTextureWidget::gpuBarsShowWhatLiesUnderAndPaintNoRasterWidget()
+{
+#ifndef NEREUS_METER_GPU
+    QSKIP("no GPU widgets in this build (NEREUS_METER_GPU undefined)");
+#else
+    NEREUS_SKIP_WITHOUT_QRHI();
+    QWidget host;
+    host.setAutoFillBackground(true);
+    QPalette pal = host.palette();
+    pal.setColor(QPalette::Window, kHostColor);
+    host.setPalette(pal);
+    host.resize(560, 320);
+    const BarCase& bc = kBarCases[4];   // compact-power: no footer child
+    auto* bar = new BarInstrument(&host);
+    setUpBar(*bar, bc);
+    bar->move(10, 10);
+    const AsymCase& ac = kAsymCases[1];
+    auto* asym = new AsymmetryBarWidget(&host);
+    setUpAsym(*asym, ac);
+    asym->move(340, 10);
+    RefAsymBar refAsym;
+    setUpAsym(refAsym, ac);
+    auto* standIn = new StandInRhi(&host);
+    standIn->setGeometry(10, 160, 460, 140);
+    auto* raster = new QWidget(&host);
+    raster->setGeometry(390, 10, 150, 120);
+    raster->setAutoFillBackground(true);
+    PaintCounter counter;
+    raster->installEventFilter(&counter);
+    MouseCounter mouse;
+    host.installEventFilter(&mouse);
+    QSignalSpy barFrames(bar, &QRhiWidget::frameSubmitted);
+    QSignalSpy asymFrames(asym, &QRhiWidget::frameSubmitted);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    QCOMPARE(NativeWindowFrames::waitForFrames(*bar, barFrames, 1, kFrameTimeoutMs),
+             NativeWindowFrames::FrameWait::Submitted);
+    QCOMPARE(NativeWindowFrames::waitForFrames(*asym, asymFrames, 1, kFrameTimeoutMs),
+             NativeWindowFrames::FrameWait::Submitted);
+
+    const qreal dpr = bar->devicePixelRatioF();
+    RefBarHost refBar(*bar);
+    const QImage barFrame = gpuFrame(*bar);
+    QVERIFY2(!barFrame.isNull(), "no GPU frame of the bar instrument");
+    QString diff = frameDifference(referenceFrame(refBar, dpr, kHostColor), barFrame);
+    QVERIFY2(diff.isEmpty(), qPrintable(QStringLiteral("bar instrument frame: ") + diff));
+    saveCapture(barFrame, QStringLiteral("after-gpu-bar-%1-dpr%2").arg(QLatin1String(bc.name)).arg(dpr));
+    const QImage asymFrame = gpuFrame(*asym);
+    QVERIFY2(!asymFrame.isNull(), "no GPU frame of the Pos / Neg bar");
+    diff = frameDifference(referenceFrame(refAsym, dpr, kHostColor), asymFrame);
+    QVERIFY2(diff.isEmpty(), qPrintable(QStringLiteral("Pos / Neg bar frame: ") + diff));
+    // The corner outside the rounded bezel is the window's ground.
+    QCOMPARE(asymFrame.convertToFormat(QImage::Format_ARGB32_Premultiplied).pixel(0, 0),
+             kHostColor.rgba());
+    saveCapture(asymFrame, QStringLiteral("after-gpu-asym-%1-dpr%2").arg(QLatin1String(ac.name)).arg(dpr));
+
+    QTest::qWait(300);
+    counter.paints = 0;
+    const quint64 barPaints = bar->contentPaintCount();
+    const quint64 asymPaints = asym->contentPaintCount();
+    for (int i = 0; i < kUpdates; ++i) {
+        bar->onReading(bc.primary, 20.0 + i);
+        asym->setValue((i % 2 == 0) ? 8.0 : -8.0);
+        standIn->update();
+        QTest::qWait(16);
+    }
+    QTest::qWait(100);
+    QCOMPARE(counter.paints, 0);
+    QVERIFY2(bar->contentPaintCount() > barPaints, "the bar instrument drew nothing new");
+    QVERIFY2(asym->contentPaintCount() > asymPaints, "the Pos / Neg bar drew nothing new");
+
+    const quint64 steadyPaints = asym->contentPaintCount();
+    for (int i = 0; i < kUpdates; ++i) {
+        asym->setValue(-8.0);
+        asym->setRange(25.0);
+        QTest::qWait(5);
+    }
+    QTest::qWait(100);
+    QCOMPARE(asym->contentPaintCount(), steadyPaints);
+
+    // Neither widget takes the mouse: a click and a right-click reach the
+    // panel under them, as they did.
+    for (QWidget* w : {static_cast<QWidget*>(bar), static_cast<QWidget*>(asym)}) {
+        const int presses = mouse.presses;
+        const int menus = mouse.menus;
+        QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, QPoint(5, 5));
+        QContextMenuEvent menu(QContextMenuEvent::Mouse, QPoint(5, 5), w->mapToGlobal(QPoint(5, 5)));
+        QApplication::sendEvent(w, &menu);
+        QCOMPARE(mouse.presses, presses + 1);
+        QCOMPARE(mouse.menus, menus + 1);
+    }
 #endif
 }
 

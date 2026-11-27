@@ -10,6 +10,9 @@
 //                 a GPU texture on GPU builds); the setters ask for a redraw
 //                 only when the face changes. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-11-26 - AsymmetryBarWidget the same: paintContent, and a redraw
+//                 only when the value or the range changes. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/VintageModMeterWidget.h"
@@ -324,27 +327,35 @@ void VintageModMeterWidget::paintContent(QPainter& p)
 }
 
 // ---------------------------------------------------------------------------
-AsymmetryBarWidget::AsymmetryBarWidget(QWidget* parent) : QWidget(parent)
+AsymmetryBarWidget::AsymmetryBarWidget(QWidget* parent) : PaintedTextureWidget(parent)
 {
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
     setFixedWidth(30);
 }
 
+// A redraw only when the bar shows something else.
 void AsymmetryBarWidget::setValue(double pctPoints)
 {
-    m_value = std::clamp(pctPoints, -m_range, m_range);
-    update();
+    const double v = std::clamp(pctPoints, -m_range, m_range);
+    if (v == m_value) {
+        return;
+    }
+    m_value = v;
+    requestRepaint();
 }
 
 void AsymmetryBarWidget::setRange(double pctPoints)
 {
-    m_range = std::max(1.0, pctPoints);
-    update();
+    const double r = std::max(1.0, pctPoints);
+    if (r == m_range) {
+        return;
+    }
+    m_range = r;
+    requestRepaint();
 }
 
-void AsymmetryBarWidget::paintEvent(QPaintEvent* /*event*/)
+void AsymmetryBarWidget::paintContent(QPainter& p)
 {
-    QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
     const QRectF r = rect().adjusted(1, 1, -1, -1);
     QPainterPath bez;
