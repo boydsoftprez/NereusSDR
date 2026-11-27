@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-27: aClickOnTheOldTagSpotDuringMoxFallsThrough: without DUP a
+//               click on a tag's spot from before the key reaches no tag.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-27: The tag child is hidden with nothing to show and repaints only
 //               where tags were or are; a flag change that moves nothing paints
 //               nothing, and a pan change that moves your line paints it
@@ -3990,6 +3993,42 @@ private slots:
         QCOMPARE(read.size(), 2);
         QCOMPARE(tuned.size(), 0);
         QVERIFY(pan.widget.findChild<QMenu*>(QStringLiteral("roundtableFoldMenu")) == nullptr);
+    }
+
+    // Without DUP, keying loads the transmit span and the tag leaves the
+    // pan: a click where it stood before the key is not a click on it (no
+    // read, no tune of the room), as when the layer repainted on MOX.
+    void aClickOnTheOldTagSpotDuringMoxFallsThrough()
+    {
+        Pan pan;
+        RoundtableTag tag = tagAt(QStringLiteral("frequency:lsb-7185123"), 7185123);
+        tag.stations = {QJsonObject{{"callsign", "K4ABC"}}};
+        pan.widget.setRoundtableTags({tag}, RoundtableTagDisplay::Live);
+        pan.draw();
+        const auto* hit = hitFor(pan.widget, tag.roomId);
+        QVERIFY(hit);
+        const QPoint click = hit->rect.center();
+        QSignalSpy read(&pan.widget, &SpectrumWidget::roundtableReadRequested);
+        QSignalSpy tuned(&pan.widget, &SpectrumWidget::roundtableRoomClicked);
+        QSignalSpy folds(&pan.widget, &SpectrumWidget::roundtableFoldClicked);
+        pan.widget.setMoxOverlay(true);
+        // No draw of the test's own: the widget's layout pass and its
+        // repaint decide what is under the pointer.
+        QCoreApplication::processEvents();
+        const auto* keyedHit = hitFor(pan.widget, tag.roomId);
+        QVERIFY2(keyedHit == nullptr || !keyedHit->rect.contains(click),
+                 "the tag is still under the old spot on the transmit span");
+        QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, click);
+        QCOMPARE(read.size(), 0);
+        QCOMPARE(tuned.size(), 0);
+        QCOMPARE(folds.size(), 0);
+        // After the key the tag is back under its spot and takes the click.
+        pan.widget.setMoxOverlay(false);
+        pan.draw();
+        const auto* back = hitFor(pan.widget, tag.roomId);
+        QVERIFY(back != nullptr);
+        QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, back->rect.center());
+        QCOMPARE(read.size(), 1);
     }
 
     void aTagClickTunesAndAFoldListsItsRooms()
