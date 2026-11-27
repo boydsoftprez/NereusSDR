@@ -14,6 +14,13 @@
 //     and renderNeedle's history wedge, for a container copy's dial)
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-27 - Surface::Texture: paintEvent's body moved unchanged into
+//                 paintDial(), which a PaintedTextureWidget child
+//                 (SMeterTextureSurface) also draws with for the Main
+//                 Panel's dial; repaints go through repaintDial().
+//                 Container copies and dials in a window with a clear
+//                 background draw on the CPU as before. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-15 - The comment on sealDialMenu() describes the parented menu:
 //                 solid over a clear container, closed with the dial.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -200,12 +207,14 @@ mw0lge@grange-lane.co.uk
 #include "gui/meters/MeterPoller.h"
 #include "gui/styles/PopupMenuStyle.h"
 #include "gui/styles/WorkspacePreview.h"
+#include "gui/widgets/PaintedTextureWidget.h"
 
 #include <algorithm>
 #include <cmath>
 
 #include <QActionGroup>
 #include <QContextMenuEvent>
+#include <QEvent>
 #include <QMenu>
 #include <QPointer>
 #include <QPainter>
@@ -275,9 +284,41 @@ SMeterWidget::SMeterWidget(QWidget* parent)
 }
 
 SMeterWidget::SMeterWidget(SettingsStore store, QWidget* parent)
+    : SMeterWidget(store, Surface::Raster, parent)
+{
+}
+
+// The dial's texture surface (NereusSDR-native): a PaintedTextureWidget
+// over the whole SMeterWidget that draws with the dial's own paint code.
+// The mouse, tool tips and the right-click menu pass through to the dial.
+class SMeterTextureSurface final : public PaintedTextureWidget {
+public:
+    explicit SMeterTextureSurface(SMeterWidget* dial)
+        : PaintedTextureWidget(dial)
+        , m_dial(dial)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setFocusPolicy(Qt::NoFocus);
+    }
+
+protected:
+    void paintContent(QPainter& p) override { m_dial->paintDial(p); }
+
+private:
+    SMeterWidget* m_dial;
+};
+
+SMeterWidget::SMeterWidget(SettingsStore store, Surface surface, QWidget* parent)
     : QWidget(parent)
+    , m_surface(surface)
     , m_settingsStore(store)
 {
+    if (m_surface == Surface::Texture) {
+        m_textureSurface = new SMeterTextureSurface(this);
+        m_textureSurface->setGeometry(rect());
+        m_textureInUse = !window()->testAttribute(Qt::WA_TranslucentBackground);
+        m_textureSurface->setVisible(m_textureInUse);
+    }
     setMinimumSize(minimumSizeHint());
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 
@@ -703,11 +744,70 @@ void SMeterWidget::deferRepaint()
     m_repaintQueued = true;
     QMetaObject::invokeMethod(this, [this] {
         m_repaintQueued = false;
-        QWidget::update();
+        repaintDial();
     }, Qt::QueuedConnection);
 #else
-    QWidget::update();
+    repaintDial();
 #endif
+}
+
+// NereusSDR-native: the surface that draws the dial redraws it.
+void SMeterWidget::repaintDial()
+{
+    if (drawsOnTexture()) {
+        m_textureSurface->requestRepaint();
+    } else {
+        QWidget::update();
+    }
+}
+
+bool SMeterWidget::drawsOnTexture() const
+{
+    return m_textureSurface != nullptr && m_textureInUse;
+}
+
+PaintedTextureWidget* SMeterWidget::textureSurfaceForTest() const
+{
+    return m_textureSurface;
+}
+
+// NereusSDR-native: the texture's picture is opaque, so a window with a
+// clear background gets the CPU drawing, whose margin stays clear.  A
+// clear floating container hides and shows its window when the setting
+// changes (FloatingContainer::setClearBackground), so the Show event
+// brings the choice up to date.
+void SMeterWidget::syncTextureSurface()
+{
+    if (m_textureSurface == nullptr) {
+        return;
+    }
+    const bool useTexture = !window()->testAttribute(Qt::WA_TranslucentBackground);
+    if (useTexture == m_textureInUse) {
+        return;
+    }
+    m_textureInUse = useTexture;
+    m_textureSurface->setVisible(useTexture);
+    if (useTexture) {
+        m_textureSurface->setGeometry(rect());
+        m_textureSurface->requestRepaint();
+    }
+    QWidget::update();
+}
+
+void SMeterWidget::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    if (m_textureSurface != nullptr) {
+        m_textureSurface->setGeometry(rect());
+    }
+}
+
+bool SMeterWidget::event(QEvent* event)
+{
+    if (event->type() == QEvent::Show || event->type() == QEvent::ParentChange) {
+        syncTextureSurface();
+    }
+    return QWidget::event(event);
 }
 
 void SMeterWidget::animateNeedle()
@@ -983,7 +1083,16 @@ float SMeterWidget::currentTxValue() const
 
 void SMeterWidget::paintEvent(QPaintEvent*)
 {
+    // NereusSDR: the texture child draws the dial when it is shown.
+    if (drawsOnTexture()) {
+        return;
+    }
     QPainter p(this);
+    paintDial(p);
+}
+
+void SMeterWidget::paintDial(QPainter& p)
+{
     p.setRenderHint(QPainter::Antialiasing);
 
     if (m_faceStyle == FaceStyle::Classic) {
@@ -1029,7 +1138,7 @@ void SMeterWidget::setUniformScale(bool on)
     m_faceCacheKey.clear();
     updatePaintOpacity();
     updateGeometry();
-    update();
+    repaintDial();
 }
 
 void SMeterWidget::setPlateAlign(Qt::Alignment align)
@@ -1043,7 +1152,7 @@ void SMeterWidget::setPlateAlign(Qt::Alignment align)
     m_plateAlign = next;
     m_faceCache = QPixmap();
     m_faceCacheKey.clear();
-    update();
+    repaintDial();
 }
 
 QRectF SMeterWidget::uniformPlate(const QRectF& full) const

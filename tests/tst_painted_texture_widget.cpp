@@ -14,6 +14,13 @@
 //                 raster sibling, a steady value drawing nothing new, and
 //                 the mouse passing through to the panel. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-27 - The Main Panel's S-meter dial (Surface::Texture): every
+//                 face against the CPU dial at ratio 1 and 2, its GPU frame
+//                 over the window's ground, needle steps that paint no
+//                 raster widget, a steady level drawing nothing new, the
+//                 mouse reaching the dial, and the CPU drawing in a window
+//                 with a clear background. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 #include <QtTest>
 #include <QApplication>
 #include <QElapsedTimer>
@@ -33,6 +40,7 @@
 #include <vector>
 
 #include "NativeWindowFrames.h"
+#include "gui/SMeterWidget.h"
 #include "gui/StyleConstants.h"
 #include "gui/VintageModMeterWidget.h"
 #include "gui/applets/SsbModMonitorApplet.h"
@@ -782,6 +790,58 @@ protected:
     }
 };
 
+// The S-meter dial: the CPU dial (Surface::Raster, paintEvent as before)
+// is the reference; the Main Panel's dial (Surface::Texture) must draw the
+// same pixels. Both are Instance dials, so no AppSettings key is touched.
+struct SMeterCase {
+    const char* name;
+    SMeterWidget::FaceStyle face;
+    float peakDbm;    // an earlier, higher level (the peak markers), or 0 for none
+    float levelDbm;   // receive level, or forward watts when transmitting
+    bool tx;
+    bool noReading;
+};
+
+// About the Main Panel's dial on JJ's screen (aspect 2.0).
+constexpr QSize kSMeterSize(300, 150);
+
+const SMeterCase kSMeterCases[] = {
+    {"aged-cream",      SMeterWidget::FaceStyle::AgedCream,    -53.0f, -73.0f, false, false},
+    {"vu-amber",        SMeterWidget::FaceStyle::VuAmber,      -53.0f, -73.0f, false, false},
+    {"collins-white",   SMeterWidget::FaceStyle::CollinsWhite, -53.0f, -73.0f, false, false},
+    {"blackface",       SMeterWidget::FaceStyle::Blackface,    -53.0f, -73.0f, false, false},
+    {"carbon",          SMeterWidget::FaceStyle::Carbon,       -53.0f, -73.0f, false, false},
+    {"ice",             SMeterWidget::FaceStyle::Ice,          -53.0f, -73.0f, false, false},
+    {"classic",         SMeterWidget::FaceStyle::Classic,      -53.0f, -73.0f, false, false},
+    {"aged-cream-tx",   SMeterWidget::FaceStyle::AgedCream,      0.0f,  50.0f, true,  false},
+    {"classic-tx",      SMeterWidget::FaceStyle::Classic,        0.0f,  50.0f, true,  false},
+    {"classic-noread",  SMeterWidget::FaceStyle::Classic,        0.0f,   0.0f, false, true},
+};
+
+void setUpSMeter(SMeterWidget& d, const SMeterCase& c)
+{
+    d.resize(kSMeterSize);
+    // A hidden widget gets its resize event only when shown, so the dial
+    // has not yet laid its texture child over itself; do what it does.
+    if (PaintedTextureWidget* surface = d.textureSurfaceForTest()) {
+        surface->setGeometry(d.rect());
+    }
+    d.setFaceStyle(c.face);
+    if (c.tx) {
+        d.setTransmitting(true);
+        d.setTxMeters(c.levelDbm, 1.5f);
+    } else if (c.noReading) {
+        d.setLevel(-400.0f);
+    } else {
+        if (c.peakDbm != 0.0f) {
+            d.setLevel(c.peakDbm);
+        }
+        d.setLevel(c.levelDbm);
+    }
+    // The needle on its target, in the reference and the dial alike.
+    d.testStepNeedle(10000);
+}
+
 #ifdef NEREUS_METER_GPU
 // Stands in for the spectrum: another GPU widget of the window, redrawn
 // with every meter update.
@@ -825,6 +885,9 @@ private slots:
     void asymmetryBarDrawsAsBefore();
     void barInstrumentDrawsAsBefore();
     void gpuBarsShowWhatLiesUnderAndPaintNoRasterWidget();
+    void sMeterDrawsAsBefore();
+    void gpuSMeterShowsWhatLiesUnderAndPaintsNoRasterWidget();
+    void sMeterInAClearWindowDrawsOnTheCpu();
 };
 
 // renderContentForTest of the meter equals the old paintEvent, pixel for
@@ -1222,6 +1285,160 @@ void TstPaintedTextureWidget::gpuBarsShowWhatLiesUnderAndPaintNoRasterWidget()
         QCOMPARE(mouse.menus, menus + 1);
     }
 #endif
+}
+
+// The Main Panel's dial (Surface::Texture) draws every face as the CPU
+// dial does (paintEvent, Surface::Raster), at ratio 1 and 2.
+void TstPaintedTextureWidget::sMeterDrawsAsBefore()
+{
+    for (const SMeterCase& c : kSMeterCases) {
+        SMeterWidget ref(SMeterWidget::SettingsStore::Instance);
+        SMeterWidget dial(SMeterWidget::SettingsStore::Instance, SMeterWidget::Surface::Texture);
+        QVERIFY(ref.textureSurfaceForTest() == nullptr);
+        QVERIFY(dial.textureSurfaceForTest() != nullptr);
+        setUpSMeter(ref, c);
+        setUpSMeter(dial, c);
+        for (const qreal dpr : {1.0, 2.0}) {
+            const QImage want = referenceFrame(ref, dpr);
+            const QImage got = dial.textureSurfaceForTest()->renderContentForTest(dpr);
+            const QString diff = frameDifference(want, got);
+            QVERIFY2(diff.isEmpty(), qPrintable(QStringLiteral("S-meter %1, ratio %2: %3")
+                                                    .arg(QLatin1String(c.name)).arg(dpr).arg(diff)));
+            const QString tag = QStringLiteral("smeter-%1-dpr%2").arg(QLatin1String(c.name)).arg(int(dpr));
+            saveCapture(want, QStringLiteral("before-") + tag);
+            saveCapture(got, QStringLiteral("after-") + tag);
+        }
+    }
+}
+
+// On the GPU: the dial's frame is the CPU drawing over the window's
+// ground; an unchanged level draws nothing new; 50 level changes beside a
+// GPU widget that redraws with them paint neither a raster sibling nor
+// the dial widget itself; the mouse still reaches the dial (its texture
+// child lets it through).
+void TstPaintedTextureWidget::gpuSMeterShowsWhatLiesUnderAndPaintsNoRasterWidget()
+{
+#ifndef NEREUS_METER_GPU
+    QSKIP("no GPU widgets in this build (NEREUS_METER_GPU undefined)");
+#else
+    NEREUS_SKIP_WITHOUT_QRHI();
+    // The dial's peak resets every 10 s (m_peakReset), a repaint with
+    // nothing changed; the steady check below runs well before that.
+    QElapsedTimer sinceBuilt;
+    sinceBuilt.start();
+    QWidget host;
+    host.setAutoFillBackground(true);
+    QPalette pal = host.palette();
+    pal.setColor(QPalette::Window, kHostColor);
+    host.setPalette(pal);
+    host.resize(560, 340);
+    // One level and no earlier peak: nothing decays while the test waits.
+    SMeterCase c = kSMeterCases[0];
+    c.peakDbm = 0.0f;
+    auto* dial = new SMeterWidget(SMeterWidget::SettingsStore::Instance,
+                                  SMeterWidget::Surface::Texture, &host);
+    dial->move(10, 10);
+    setUpSMeter(*dial, c);
+    SMeterWidget ref(SMeterWidget::SettingsStore::Instance);
+    setUpSMeter(ref, c);
+    PaintedTextureWidget* surface = dial->textureSurfaceForTest();
+    QVERIFY(surface != nullptr);
+    auto* standIn = new StandInRhi(&host);
+    standIn->setGeometry(10, 180, 460, 140);
+    auto* raster = new QWidget(&host);
+    raster->setGeometry(400, 10, 150, 120);
+    raster->setAutoFillBackground(true);
+    PaintCounter siblingPaints;
+    raster->installEventFilter(&siblingPaints);
+    PaintCounter dialPaints;
+    dial->installEventFilter(&dialPaints);
+    QSignalSpy frames(surface, &QRhiWidget::frameSubmitted);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    QCOMPARE(NativeWindowFrames::waitForFrames(*surface, frames, 1, kFrameTimeoutMs),
+             NativeWindowFrames::FrameWait::Submitted);
+    QVERIFY(dial->drawsOnTexture());
+    QCOMPARE(surface->geometry(), dial->rect());
+
+    QTest::qWait(300);
+    surface->requestRepaint();
+    const qreal dpr = dial->devicePixelRatioF();
+    const QImage frame = gpuFrame(*surface);
+    QVERIFY2(!frame.isNull(), "no GPU frame of the S-meter");
+    const QString diff = frameDifference(referenceFrame(ref, dpr, kHostColor), frame);
+    QVERIFY2(diff.isEmpty(), qPrintable(QStringLiteral("S-meter frame: ") + diff));
+    // The vintage face leaves the corner outside its bezel to the ground.
+    QCOMPARE(frame.convertToFormat(QImage::Format_ARGB32_Premultiplied).pixel(0, 0),
+             kHostColor.rgba());
+    saveCapture(frame, QStringLiteral("after-gpu-smeter-%1-dpr%2").arg(QLatin1String(c.name)).arg(dpr));
+
+    // An unchanged level draws nothing new.
+    QTest::qWait(100);
+    const quint64 steadyPaints = surface->contentPaintCount();
+    for (int i = 0; i < kUpdates; ++i) {
+        dial->setLevel(c.levelDbm);
+        QTest::qWait(5);
+    }
+    QTest::qWait(100);
+    QVERIFY2(sinceBuilt.elapsed() < 9000, "the test ran into the dial's 10 s peak reset");
+    QCOMPARE(surface->contentPaintCount(), steadyPaints);
+
+    // Needle steps redraw the texture only.
+    siblingPaints.paints = 0;
+    dialPaints.paints = 0;
+    const quint64 movingPaints = surface->contentPaintCount();
+    for (int i = 0; i < kUpdates; ++i) {
+        dial->setLevel((i % 2 == 0) ? -53.0f : -93.0f);
+        standIn->update();
+        QTest::qWait(16);
+    }
+    QTest::qWait(100);
+    QCOMPARE(siblingPaints.paints, 0);
+    QCOMPARE(dialPaints.paints, 0);
+    QVERIFY2(surface->contentPaintCount() > movingPaints, "the S-meter drew nothing new");
+
+    // The dial takes the mouse, tool tip and right-click menu as before:
+    // the window finds the dial, not its texture child, under the pointer.
+    const QPoint inDial(40, 40);
+    QCOMPARE(dial->childAt(inDial), static_cast<QWidget*>(nullptr));
+    QCOMPARE(host.childAt(dial->mapTo(&host, inDial)), static_cast<QWidget*>(dial));
+#endif
+}
+
+// A dial asked to draw through a texture draws on the CPU in a window with
+// a clear background, so its margin still shows what is behind the
+// window, and through the texture again in an opaque window.
+void TstPaintedTextureWidget::sMeterInAClearWindowDrawsOnTheCpu()
+{
+    SMeterWidget cpuDial(SMeterWidget::SettingsStore::Instance);
+    QCOMPARE(cpuDial.surface(), SMeterWidget::Surface::Raster);
+    QVERIFY(!cpuDial.drawsOnTexture());
+
+    QWidget clear;
+    clear.setAttribute(Qt::WA_TranslucentBackground);
+    clear.resize(320, 170);
+    auto* dial = new SMeterWidget(SMeterWidget::SettingsStore::Instance,
+                                  SMeterWidget::Surface::Texture, &clear);
+    dial->setGeometry(10, 10, kSMeterSize.width(), kSMeterSize.height());
+    QCOMPARE(dial->surface(), SMeterWidget::Surface::Texture);
+    QVERIFY(!dial->drawsOnTexture());
+    QVERIFY(dial->textureSurfaceForTest()->isHidden());
+
+    QWidget opaque;
+    opaque.resize(320, 170);
+    dial->setParent(&opaque);
+    QVERIFY(dial->drawsOnTexture());
+    QVERIFY(!dial->textureSurfaceForTest()->isHidden());
+
+    dial->setParent(&clear);
+    QVERIFY(!dial->drawsOnTexture());
+    PaintCounter paints;
+    dial->installEventFilter(&paints);
+    dial->show();
+    clear.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&clear));
+    QTRY_VERIFY(paints.paints > 0);
+    QVERIFY(!dial->drawsOnTexture());
 }
 
 QTEST_MAIN(TstPaintedTextureWidget)
