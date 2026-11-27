@@ -1,4 +1,8 @@
 // Modification history (NereusSDR):
+//   2026-11-27 - Frames waiting for the reduction thread go to it as one
+//                job and are drawn in order when it returns; a backlog
+//                over 8 frames is logged once. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-11-26 - submitSpectrumLinear reduces a frame on the pan's own
 //                reduction thread; the reducers and averagers moved into
 //                PanSpectrumPipeline (screen-thread plan, D7). J.J. Boyd
@@ -2796,6 +2800,8 @@ public slots:
     {
         return !m_localReductionInFlight && m_localReductionQueue.empty();
     }
+    // Test seam: the jobs posted to the reduction thread so far.
+    int localReductionRoundTripsForTest() const { return m_localReductionRoundTrips; }
     // Test seam: the pan's reduction thread, once a frame has gone to it.
     QThread* reductionThreadForTest()
     {
@@ -4297,9 +4303,19 @@ private:
         // m_localReductionEpoch when the frame arrived.
         quint64 epoch{0};
     };
-    // Frames that arrived while another was being reduced, in order.
+    // Frames that arrived while another was being reduced, in order. All of
+    // them go to the thread in the next job (reduceNextQueuedFrame).
     std::deque<LocalReductionJob> m_localReductionQueue;
     bool m_localReductionInFlight{false};
+    // Moved when the queue is dropped (the pan went remote): the frames of
+    // a job in flight after its first are not drawn, as they would have
+    // been dropped from the queue.
+    quint64 m_localReductionGeneration{0};
+    // Jobs posted to the reduction thread (a test seam counts them).
+    int m_localReductionRoundTrips{0};
+    // A backlog above this many frames is logged, once until it drains.
+    static constexpr std::size_t kLocalReductionBacklogWarnFrames = 8;
+    bool m_localReductionBacklogWarned{false};
     // Moved by a key edge (setDisplayKeyed): a frame that arrived before it
     // and is drawn after it does not end the waterfall's hold, as it would
     // not have when it was drawn before the edge.

@@ -15,6 +15,9 @@
 //   2026-11-26 - Spectrum reduction moved off the screen thread
 //                (screen-thread plan Task 15). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-11-27 - processQueued: frames that waited together reduce in one
+//                job. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                Code.
 // =================================================================
 
 #include "core/spectrum/PanSpectrumPipeline.h"
@@ -316,6 +319,29 @@ PanReducedFrame PanSpectrumPipeline::process(PanReductionInput input)
     out.wfRowMiddle = waterfallRowMiddle(out.wfRenderedPixels.constData(),
                                          static_cast<int>(out.wfRenderedPixels.size()));
     return out;
+}
+
+std::vector<PanReducedFrame> PanSpectrumPipeline::processQueued(std::vector<PanReductionInput> inputs)
+{
+    std::vector<PanReducedFrame> frames;
+    frames.reserve(inputs.size());
+    for (std::size_t i = 0; i < inputs.size(); ++i) {
+        PanReductionInput& input = inputs[i];
+        if (i > 0) {
+            // What the screen thread drew from the frame before this one,
+            // and would have handed this one (SpectrumWidget::attachDrawnRows).
+            input.renderedPixels = m_lastRenderedPixels;
+            input.wfRenderedPixels = m_lastWfRenderedPixels;
+        }
+        frames.push_back(process(std::move(input)));
+        m_lastRenderedPixels = frames.back().renderedPixels;
+        m_lastWfRenderedPixels = frames.back().wfRenderedPixels;
+    }
+    // Shared with the frames handed back; released so the screen thread's
+    // copies do not detach later.
+    m_lastRenderedPixels = {};
+    m_lastWfRenderedPixels = {};
+    return frames;
 }
 
 }  // namespace NereusSDR

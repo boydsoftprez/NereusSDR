@@ -36,6 +36,7 @@
 #include <QVector>
 
 #include <functional>
+#include <vector>
 
 namespace NereusSDR {
 
@@ -133,6 +134,13 @@ public:
     /// arrival order.
     PanReducedFrame process(PanReductionInput input);
 
+    /// Reduces frames that waited together, in order, as process() one
+    /// after another. The first starts from the drawn rows its input
+    /// carries; each later one from the rows the frame before it reduced,
+    /// which the pipeline keeps between them: the rows the screen thread
+    /// would have drawn and handed it.
+    std::vector<PanReducedFrame> processQueued(std::vector<PanReductionInput> inputs);
+
 private:
     SpectrumReducer m_spectrumReducer;
     SpectrumReducer m_waterfallReducer;
@@ -148,6 +156,10 @@ private:
 
     QVector<float> m_postReplanFrozenDb;
     int m_postReplanFrameCount{0};
+
+    // The rows the last frame of processQueued reduced, for the next.
+    QVector<float> m_lastRenderedPixels;
+    QVector<float> m_lastWfRenderedPixels;
 };
 
 }  // namespace NereusSDR

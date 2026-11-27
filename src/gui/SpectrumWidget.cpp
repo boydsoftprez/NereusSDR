@@ -8,6 +8,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-27 - Frames waiting for the reduction thread go to it as one
+//                job and are drawn in order when it returns; a backlog
+//                over 8 frames is logged once. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-11-26 - The spectrum's per-frame reduction (detector, averaging,
 //                replan fade, visual notch, extended wings' composition,
 //                the waterfall row's median for NB Blank) runs on the pan's
@@ -2899,6 +2903,7 @@ void SpectrumWidget::invalidateRemoteSpectrumFrame()
     // are not drawn on a remote pan (finishLocalReduction drops the one
     // being reduced).
     m_localReductionQueue.clear();
+    ++m_localReductionGeneration;
     recomputeExtendedMode();
     m_remoteCodec = {};
     m_pxPeakHold.clear();
@@ -7428,21 +7433,57 @@ void SpectrumWidget::reduceNextQueuedFrame()
         m_reductionThread = std::make_unique<NereusSDR::SpectrumReductionThread>(
             QStringLiteral("SpectrumReduce%1").arg(m_panIndex));
     }
-    auto job = std::make_shared<LocalReductionJob>(std::move(m_localReductionQueue.front()));
-    m_localReductionQueue.pop_front();
+    // Every frame waiting goes in one job, so a backlog drains in one round
+    // trip rather than one frame per pass of the screen thread's event loop.
+    // The pipeline hands each later frame the rows the one before it
+    // reduced, which is what this thread would have drawn and handed it.
+    // While rewound the drawn trace is the moment played
+    // (substituteDsrPastTrace), not the reduced one: frames go one at a time.
+    if (m_localReductionQueue.size() > kLocalReductionBacklogWarnFrames
+        && !m_localReductionBacklogWarned) {
+        m_localReductionBacklogWarned = true;
+        qCWarning(lcSpectrum) << "SpectrumWidget: pan" << m_panIndex << "has"
+                              << m_localReductionQueue.size()
+                              << "spectrum frames waiting for its reduction thread";
+    }
+    const std::size_t take = m_dsrRewound ? 1 : m_localReductionQueue.size();
+    auto jobs = std::make_shared<std::vector<LocalReductionJob>>();
+    jobs->reserve(take);
+    for (std::size_t i = 0; i < take; ++i) {
+        jobs->push_back(std::move(m_localReductionQueue.front()));
+        m_localReductionQueue.pop_front();
+    }
     // The drawn rows now, after every earlier frame was drawn: what the
     // reduction starts from had it run on this thread.
-    attachDrawnRows(*job);
+    attachDrawnRows(jobs->front());
     m_localReductionInFlight = true;
+    ++m_localReductionRoundTrips;
+    const quint64 generation = m_localReductionGeneration;
     const std::shared_ptr<NereusSDR::PanSpectrumPipeline> pipeline = m_localPipeline;
     // The widget outlives the job: its destructor stops the thread first,
     // and a reply still queued to it is dropped with it.
-    m_reductionThread->post([this, pipeline, job]() {
-        auto frame = std::make_shared<NereusSDR::PanReducedFrame>(
-            pipeline->process(std::move(job->input)));
-        QMetaObject::invokeMethod(this, [this, job, frame]() {
+    m_reductionThread->post([this, pipeline, jobs, generation]() {
+        std::vector<NereusSDR::PanReductionInput> inputs;
+        inputs.reserve(jobs->size());
+        for (LocalReductionJob& job : *jobs) {
+            inputs.push_back(std::move(job.input));
+        }
+        auto frames = std::make_shared<std::vector<NereusSDR::PanReducedFrame>>(
+            pipeline->processQueued(std::move(inputs)));
+        QMetaObject::invokeMethod(this, [this, jobs, frames, generation]() {
+            for (std::size_t i = 0; i < jobs->size(); ++i) {
+                // The frames after the first were still queued when they
+                // left, and a pan that went remote since dropped its queue.
+                if (i > 0 && generation != m_localReductionGeneration) { break; }
+                // Frames still to draw count as queued: a frame arriving
+                // from a slot of this one joins the queue behind them.
+                m_localReductionInFlight = (i + 1 < jobs->size());
+                finishLocalReduction((*jobs)[i], std::move((*frames)[i]));
+            }
             m_localReductionInFlight = false;
-            finishLocalReduction(*job, std::move(*frame));
+            if (m_localReductionQueue.empty()) {
+                m_localReductionBacklogWarned = false;
+            }
             reduceNextQueuedFrame();
         }, Qt::QueuedConnection);
     });

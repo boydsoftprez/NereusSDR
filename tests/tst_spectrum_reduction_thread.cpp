@@ -21,6 +21,9 @@
 //   2026-11-26 - Spectrum reduction off the screen thread (screen-thread
 //                plan Task 15). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
+//   2026-11-27 - A backlog drains in one round trip: 20 frames fed while the
+//                screen thread is busy. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest>
@@ -657,6 +660,58 @@ private slots:
         QVERIFY(waitIdle(w));
         w.tickWaterfallForTest();
         QVERIFY(w.liveWaterfallWriteRowForTest() != row);
+    }
+
+    // Frames fed while the screen thread is busy (it does not return to its
+    // event loop between them) wait together and go to the thread as one
+    // job: 20 frames take at most 2 round trips, the first frame's and the
+    // backlog's, and draw what the screen thread drew, frame by frame.
+    void aBacklogDrainsInOneRoundTrip()
+    {
+        constexpr int kFrames = 20;
+        PanCase c;
+        c.frames = kFrames;
+        c.specAvg = SpectrumAveraging::LogRecursive;
+        c.wfAvg = SpectrumAveraging::Recursive;
+        const auto hashAll = [&c](SpectrumWidget& w, Path path, int* rendered) {
+            quint64 h = kFnvOffset;
+            QObject::connect(&w, &SpectrumWidget::spectrumFrameRendered, &w, [&] {
+                hashFrame(h, w);
+                ++*rendered;
+            });
+            for (int f = 0; f < kFrames; ++f) {
+                if (path == Path::Direct) {
+                    w.updateSpectrumLinear(0, framesBins(c, f), kWindowEnb, kDbmOffset);
+                } else {
+                    w.submitSpectrumLinear(0, framesBins(c, f), kWindowEnb, kDbmOffset);
+                    if (f == 0) {
+                        // Busy: the first frame's reply waits for the loop.
+                        QThread::msleep(50);
+                    }
+                }
+            }
+            if (path == Path::ReductionThread && !waitIdle(w)) {
+                return quint64(0);
+            }
+            return h;
+        };
+        qint64 clockA = 1'000'000;
+        qint64 clockB = 1'000'000;
+        SpectrumWidget direct;
+        configure(direct, c, &clockA);
+        SpectrumWidget threaded;
+        configure(threaded, c, &clockB);
+        int directRendered = 0;
+        int threadedRendered = 0;
+        const quint64 a = hashAll(direct, Path::Direct, &directRendered);
+        QCOMPARE(threaded.localReductionRoundTripsForTest(), 0);
+        const quint64 b = hashAll(threaded, Path::ReductionThread, &threadedRendered);
+        QCOMPARE(directRendered, kFrames);
+        QCOMPARE(threadedRendered, kFrames);
+        QVERIFY2(threaded.localReductionRoundTripsForTest() <= 2,
+                 qPrintable(QString::number(threaded.localReductionRoundTripsForTest())));
+        QVERIFY(a != kFnvOffset);
+        QCOMPARE(b, a);
     }
 
     // The pan's reduction runs on its own thread, not the screen thread,
