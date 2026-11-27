@@ -7,9 +7,13 @@
 //                 every other change rebuilding the kept layers, dragging,
 //                 and moving the pane into another window. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-27 - The surface is not a native window and the pane's cursor
+//                 shows over an edge; a fade cover dims the strip.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include <QtTest>
 #include <QApplication>
 #include <QPointer>
+#include <QScreen>
 #include <QSignalSpy>
 #include <QVBoxLayout>
 
@@ -19,6 +23,7 @@
 
 #include "NativeWindowFrames.h"
 #include "core/ControlRanges.h"
+#include "gui/containers/ContentFade.h"
 #include "gui/widgets/BandwidthFilterPane.h"
 
 using namespace NereusSDR;
@@ -436,6 +441,145 @@ private slots:
             frameMatches(QStringLiteral("after dragging"));
         }
 #endif
+    }
+
+    // The surface is composited by Qt, not a native window of its own: the
+    // pointer takes its shape from the widget under it, which is the pane
+    // (the surface lets the mouse through), so the resize arrow shows over
+    // an edge, and widgets raised above the pane draw over the strip.
+    void theSurfaceIsNotANativeWindowSoThePaneCursorShows()
+    {
+        NEREUS_SKIP_WITHOUT_QRHI();
+#ifndef NEREUS_METER_GPU
+        QSKIP("this build draws the pane with QPainter");
+#endif
+        QRhiWidget* surface = m_pane->gpuSurfaceForTest();
+        QVERIFY(surface != nullptr);
+        QVERIFY(!surface->testAttribute(Qt::WA_NativeWindow));
+        QVERIFY(surface->windowHandle() == nullptr);
+        QVERIFY(surface->internalWinId() == 0);
+        QVERIFY(m_pane->internalWinId() == 0);
+
+        const QPoint edge(xFor(*m_pane, kSceneLowHz), 60);
+        sendMouse(m_pane, QEvent::MouseMove, edge);
+        QCOMPARE(m_pane->cursor().shape(), Qt::SizeHorCursor);
+        QCOMPARE(m_host->childAt(m_pane->mapTo(m_host, edge)), static_cast<QWidget*>(m_pane));
+        const QPoint body((xFor(*m_pane, kSceneLowHz) + xFor(*m_pane, kSceneHighHz)) / 2, 60);
+        sendMouse(m_pane, QEvent::MouseMove, body);
+        QCOMPARE(m_pane->cursor().shape(), Qt::OpenHandCursor);
+    }
+
+    // A faded container row: the fade cover (a plain widget raised over the
+    // content) must draw over the strip. A native GPU window would sit on
+    // top of it and the strip would show undimmed. Read from the screen on
+    // a GPU build (what the operator sees), from the widgets elsewhere.
+    void aFadeCoverDimsTheStrip()
+    {
+        const bool gpu = m_pane->drawsOnGpuForTest();
+        const auto shot = [this, gpu]() -> QImage {
+            QCoreApplication::processEvents();
+            QTest::qWait(gpu ? 250 : 20);
+            if (!gpu) {
+                return m_host->grab().toImage();
+            }
+            QScreen* screen = m_host->screen();
+            if (screen == nullptr) {
+                return {};
+            }
+            // The desktop, not the window's own surface: what DWM shows,
+            // GPU swap chains included.
+            const QPoint at = m_host->mapToGlobal(QPoint(0, 0)) - screen->geometry().topLeft();
+            return screen->grabWindow(0, at.x(), at.y(), m_host->width(), m_host->height()).toImage();
+        };
+        // How far the plot's middle (the curve and its passband fill) sits
+        // from the cover's colour, the mean over its pixels and channels.
+        const QColor coverColour = ContentFade::coverColour(m_host);
+        const auto distance = [this, coverColour](const QImage& in) {
+            const QImage img = in.convertToFormat(QImage::Format_ARGB32);
+            const qreal dpr = in.devicePixelRatio();
+            const QPoint origin = m_pane->mapTo(m_host, QPoint(0, 0));
+            const QRect plot(origin.x() + 20, origin.y() + 30, m_pane->width() - 80, m_pane->height() - 50);
+            const QRect px(QPoint(qRound(plot.left() * dpr), qRound(plot.top() * dpr)),
+                           QPoint(qRound(plot.right() * dpr), qRound(plot.bottom() * dpr)));
+            qint64 sum = 0;
+            qint64 n = 0;
+            for (int y = std::max(0, px.top()); y <= std::min(img.height() - 1, px.bottom()); ++y) {
+                for (int x = std::max(0, px.left()); x <= std::min(img.width() - 1, px.right()); ++x) {
+                    const QRgb p = img.pixel(x, y);
+                    sum += std::abs(qRed(p) - coverColour.red()) + std::abs(qGreen(p) - coverColour.green())
+                         + std::abs(qBlue(p) - coverColour.blue());
+                    ++n;
+                }
+            }
+            return n > 0 ? static_cast<double>(sum) / (3.0 * n) : 0.0;
+        };
+        m_host->raise();
+        m_host->activateWindow();
+        const QImage plain = shot();
+        // The curve is amber (red and green over blue): without it the
+        // screen did not show the strip (covered, or not read).
+        const auto hasCurve = [](const QImage& in) {
+            const QImage img = in.convertToFormat(QImage::Format_ARGB32);
+            for (int y = 0; y < img.height(); ++y) {
+                for (int x = 0; x < img.width(); ++x) {
+                    const QRgb p = img.pixel(x, y);
+                    if (qRed(p) + qGreen(p) - 2 * qBlue(p) > 120) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        if (plain.isNull() || !hasCurve(plain)) {
+            QSKIP("the screen did not show the strip on this PC");
+        }
+        ContentFadeOverlay cover(m_host, true, false);
+        cover.setGeometry(m_host->rect());
+        cover.show();
+        cover.raise();
+        for (int i = 0; i < 400 && cover.value() != ContentFade::kDimmedLevel; ++i) {
+            cover.advance();
+        }
+        QCOMPARE(cover.value(), ContentFade::kDimmedLevel);
+        const QImage faded = shot();
+        QVERIFY(!faded.isNull());
+        const QString dir = qEnvironmentVariable("NEREUS_FILTER_PANE_GPU_FRAMES");
+        if (!dir.isEmpty()) {
+            const QString mode = gpu ? QStringLiteral("gpu") : QStringLiteral("cpu");
+            plain.save(QStringLiteral("%1/fade_%2_plain.png").arg(dir, mode));
+            faded.save(QStringLiteral("%1/fade_%2_faded.png").arg(dir, mode));
+        }
+        const double before = distance(plain);
+        const double after = distance(faded);
+        qInfo().noquote() << QStringLiteral("strip %1 from the cover colour plain, %2 faded (%3)")
+                                 .arg(before, 0, 'f', 2).arg(after, 0, 'f', 2)
+                                 .arg(gpu ? QStringLiteral("GPU, screen") : QStringLiteral("CPU, widgets"));
+        if (before < 4.0) {
+            QSKIP("the strip read back as the cover colour on this PC");
+        }
+        // Faded to 48 of 255: the strip at under a fifth of its distance
+        // from the cover colour; well under 0.6 of it.
+        QVERIFY2(after < before * 0.6,
+                 qPrintable(QStringLiteral("strip not dimmed: %1 plain, %2 faded").arg(before).arg(after)));
+        // And still seen through the cover, faintly: the curve's amber in
+        // the plot. A native GPU window under the cover showed no strip at
+        // all here (0 such pixels; about 500 on the widgets' drawing).
+        const QImage fadedArgb = faded.convertToFormat(QImage::Format_ARGB32);
+        const qreal dpr = faded.devicePixelRatio();
+        const QPoint origin = m_pane->mapTo(m_host, QPoint(0, 0));
+        int faint = 0;
+        for (int y = qRound((origin.y() + 30) * dpr); y < qRound((origin.y() + m_pane->height() - 20) * dpr)
+                                                      && y < fadedArgb.height(); ++y) {
+            for (int x = qRound((origin.x() + 20) * dpr); x < qRound((origin.x() + m_pane->width() - 60) * dpr)
+                                                          && x < fadedArgb.width(); ++x) {
+                const QRgb p = fadedArgb.pixel(x, y);
+                if (qRed(p) + qGreen(p) - 2 * qBlue(p) > 15) {
+                    ++faint;
+                }
+            }
+        }
+        qInfo().noquote() << QStringLiteral("%1 faint curve pixels under the cover").arg(faint);
+        QVERIFY2(faint >= 50, qPrintable(QStringLiteral("the strip is not seen under the cover: %1").arg(faint)));
     }
 
     // A container that floats or docks moves its content into another

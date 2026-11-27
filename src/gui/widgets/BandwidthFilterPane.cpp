@@ -120,6 +120,10 @@
 //                 line keep it. Widths, alphas and colors unchanged; a test
 //                 switch (setCpuGlowForTest) draws it on every build.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-27 - The GPU surface is composited by Qt, not a native window:
+//                 the pane's cursors show over it, overlays above it stay
+//                 visible, and the reparent workaround is gone. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/widgets/BandwidthFilterPane.h"
@@ -128,7 +132,6 @@
 #include "core/LogCategories.h"
 
 #include <QFile>
-#include <QWindow>
 #include <QLinearGradient>
 #include <QMouseEvent>
 #include <QResizeEvent>
@@ -1589,29 +1592,28 @@ void BandwidthFilterPane::gpuRender(QRhiCommandBuffer* cb)
     cb->endPass();
 }
 
-// The GPU surface: a QRhiWidget child covering the pane, set up as
-// MeterWidget sets up its own widget (setApi() before WA_NativeWindow).
-// It draws through the pane (gpuInitialize, gpuRender, gpuRelease) and lets
-// the mouse through to the pane, which keeps its events and cursors. A
-// QRhiWidget cannot be painted with QPainter where QRhi is missing (Qt's
-// offscreen platform: "Paint device returned engine == 0"), which is why
-// the pane is not a QRhiWidget itself: there it stays a plain widget and
-// paints as before.
+// The GPU surface: a QRhiWidget child covering the pane, with the API
+// MeterWidget and the spectrum use. Not a native window (WA_NativeWindow):
+// Qt composites it into the window like PaintedTextureWidget, so the
+// pane's cursors reach the pointer, widgets drawn above it (a faded
+// container's ContentFadeOverlay) stay on top, and a move into another
+// window needs nothing of its own. It draws through the pane
+// (gpuInitialize, gpuRender, gpuRelease) and lets the mouse through to the
+// pane, which keeps its events and cursors. A QRhiWidget cannot be painted
+// with QPainter where QRhi is missing (Qt's offscreen platform: "Paint
+// device returned engine == 0"), which is why the pane is not a QRhiWidget
+// itself: there it stays a plain widget and paints as before.
 BandwidthFilterPane::GpuSurface::GpuSurface(BandwidthFilterPane* pane)
     : QRhiWidget(pane)
     , m_pane(pane)
 {
 #ifdef Q_OS_MAC
     setApi(QRhiWidget::Api::Metal);
-    setAttribute(Qt::WA_DontCreateNativeAncestors);
-    setAttribute(Qt::WA_NativeWindow);
 #elif defined(Q_OS_WIN)
     setApi(QRhiWidget::Api::Direct3D11);
-    setAttribute(Qt::WA_NativeWindow);
 #endif
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setFocusPolicy(Qt::NoFocus);
-    watchAncestors();
 }
 
 void BandwidthFilterPane::GpuSurface::initialize(QRhiCommandBuffer* cb)
@@ -1627,64 +1629,6 @@ void BandwidthFilterPane::GpuSurface::render(QRhiCommandBuffer* cb)
 void BandwidthFilterPane::GpuSurface::releaseResources()
 {
     m_pane->gpuRelease();
-}
-
-bool BandwidthFilterPane::GpuSurface::event(QEvent* ev)
-{
-    // The surface has its own native window (WA_NativeWindow), and the
-    // window it lives in gives that native window a swap chain. Moved into
-    // another window (a container floated or docked again), the new one
-    // cannot make its own swap chain on the same native window while the
-    // old one holds it ("Failed to create D3D11 swapchain: Access is
-    // denied") and the pane stays blank there. So the native window goes
-    // before the move, while the old window can still let its swap chain
-    // go, and Qt makes a new one in the new window (WA_NativeWindow stays
-    // set). PanadapterStack does the same for a moved spectrum on macOS
-    // (refreshAfterTopLevelChange). A native child gets no
-    // WindowAboutToChangeInternal (seen on Qt 6.11, Windows), only
-    // ParentAboutToChange when it is moved itself; a move of the pane or a
-    // container around it reaches it through the ancestors it watches.
-    if (ev->type() == QEvent::ParentAboutToChange || ev->type() == QEvent::WindowAboutToChangeInternal) {
-        dropNativeWindowBeforeMove();
-    }
-    if (ev->type() == QEvent::ParentChange) {
-        watchAncestors();
-    }
-    return QRhiWidget::event(ev);
-}
-
-bool BandwidthFilterPane::GpuSurface::eventFilter(QObject* watched, QEvent* ev)
-{
-    if (ev->type() == QEvent::ParentAboutToChange) {
-        dropNativeWindowBeforeMove();
-    } else if (ev->type() == QEvent::ParentChange) {
-        watchAncestors();
-    }
-    return QRhiWidget::eventFilter(watched, ev);
-}
-
-// The pane and the widgets above it, any of which a move may take into
-// another window (ContainerManager floats and docks the container).
-void BandwidthFilterPane::GpuSurface::watchAncestors()
-{
-    for (const QPointer<QWidget>& w : std::as_const(m_watched)) {
-        if (w) {
-            w->removeEventFilter(this);
-        }
-    }
-    m_watched.clear();
-    for (QWidget* a = parentWidget(); a != nullptr; a = a->parentWidget()) {
-        a->installEventFilter(this);
-        m_watched.append(a);
-    }
-}
-
-void BandwidthFilterPane::GpuSurface::dropNativeWindowBeforeMove()
-{
-    QWindow* handle = windowHandle();
-    if (handle != nullptr && handle->handle() != nullptr) {
-        handle->destroy();
-    }
 }
 
 void BandwidthFilterPane::resizeEvent(QResizeEvent* ev)

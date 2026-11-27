@@ -92,6 +92,9 @@
 //   2026-11-26 - setCpuGlowForTest(): the cheaper halo of builds without
 //                 GPU widgets, switchable for tests on every build.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-27 - The GPU surface is no longer a native window, so it needs
+//                 no reparent handling. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 
 #pragma once
 
@@ -104,7 +107,6 @@
 #include <QFontMetrics>
 #include <QImage>
 #include <QPen>
-#include <QPointer>
 #include <QPolygonF>
 #include <QString>
 #include <QWidget>
@@ -382,14 +384,9 @@ private:
         void initialize(QRhiCommandBuffer* cb) override;
         void render(QRhiCommandBuffer* cb) override;
         void releaseResources() override;
-        bool event(QEvent* ev) override;
-        bool eventFilter(QObject* watched, QEvent* ev) override;
 
     private:
-        void dropNativeWindowBeforeMove();
-        void watchAncestors();
         BandwidthFilterPane* m_pane;
-        QVector<QPointer<QWidget>> m_watched;
     };
     GpuSurface* m_surface{nullptr};
     void gpuInitialize(QRhiCommandBuffer* cb);
