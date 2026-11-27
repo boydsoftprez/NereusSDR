@@ -899,6 +899,18 @@ nereus_add_test(tst_bandwidth_filter_pane_paint)
 nereus_add_test(tst_bandwidth_trace_geometry)
 # The filter pane on the GPU: frames against its raster drawing, uploads, drag, another window (native).
 nereus_add_test(tst_bandwidth_filter_pane_gpu NATIVE_WINDOW)
+# QPainter meters on the GPU (PaintedTextureWidget): the modulation meter and
+# the SSB scope against their drawing before, the frame over what lies under
+# it, texture-only redraws, one paint for a steady value (native).
+nereus_add_test(tst_painted_texture_widget NATIVE_WINDOW)
+# PaintedTextureWidget's CPU branch (NEREUS_METER_GPU undefined, the D3
+# builds), compiled into the test on its own (offscreen).
+nereus_add_test(tst_painted_texture_widget_cpu DEPENDENCY_ISOLATED
+    ../src/gui/widgets/PaintedTextureWidget.cpp)
+if(TARGET tst_painted_texture_widget_cpu)
+    target_include_directories(tst_painted_texture_widget_cpu PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(tst_painted_texture_widget_cpu PRIVATE Qt6::Widgets Qt6::Test)
+endif()
 nereus_add_test(tst_workspace_spectrum_font_minimum)
 
 if(APPLE)

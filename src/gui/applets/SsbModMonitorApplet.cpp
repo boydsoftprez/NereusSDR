@@ -12,6 +12,10 @@
 //   2026-11-26 - setLamp sets the text and the style sheet only when they
 //                change, so a steady reading no longer redraws the lamps.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-26 - The scope draws in paintContent (PaintedTextureWidget, a GPU
+//                texture on GPU builds) and redraws only when its trace, its
+//                threshold or its look changes. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 #include "gui/applets/SsbModMonitorApplet.h"
 #include "gui/styles/RequestedStyleSheet.h"
@@ -69,7 +73,7 @@ double envelopeFraction(double pct)
 }
 }
 
-SsbModScopeWidget::SsbModScopeWidget(QWidget* parent) : QWidget(parent)
+SsbModScopeWidget::SsbModScopeWidget(QWidget* parent) : PaintedTextureWidget(parent)
 {
     setMinimumHeight(120);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -77,27 +81,31 @@ SsbModScopeWidget::SsbModScopeWidget(QWidget* parent) : QWidget(parent)
 
 void SsbModScopeWidget::setTrace(std::vector<float> pct)
 {
+    if (pct == m_trace) {
+        return;
+    }
     m_trace = std::move(pct);
-    update();
+    requestRepaint();
 }
 
 void SsbModScopeWidget::setOverThresholdPct(double pct)
 {
-    m_overPct = pct;
-    update();
+    if (m_overPct != pct) {
+        m_overPct = pct;
+        requestRepaint();
+    }
 }
 
 void SsbModScopeWidget::setVintage(bool on)
 {
     if (m_vintage != on) {
         m_vintage = on;
-        update();
+        requestRepaint();
     }
 }
 
-void SsbModScopeWidget::paintEvent(QPaintEvent*)
+void SsbModScopeWidget::paintContent(QPainter& p)
 {
-    QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
 

@@ -17,15 +17,21 @@
 // Modification history (NereusSDR):
 //   2026-09-08 — Created for the AM Mod Monitor applet (Lee, AI-assisted
 //                 via Anthropic Claude Code).
+//   2026-11-26 - VintageModMeterWidget draws through PaintedTextureWidget
+//                 (a GPU texture on GPU builds); setters ask for a redraw
+//                 only when what the face shows changes.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 #pragma once
+
+#include "gui/widgets/PaintedTextureWidget.h"
 
 #include <QElapsedTimer>
 #include <QWidget>
 
 namespace NereusSDR {
 
-class VintageModMeterWidget : public QWidget {
+class VintageModMeterWidget : public PaintedTextureWidget {
     Q_OBJECT
 public:
     explicit VintageModMeterWidget(QWidget* parent = nullptr);
@@ -46,7 +52,7 @@ public:
     QSize minimumSizeHint() const override { return {96, 64}; }
 
 protected:
-    void paintEvent(QPaintEvent* event) override;
+    void paintContent(QPainter& p) override;
 
 private:
     double angleFor(double pct) const;   // degrees, 0 = straight up

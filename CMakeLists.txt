@@ -1991,6 +1991,8 @@ set(GUI_SOURCES
     src/gui/instruments/ReadingSource.h
     src/gui/widgets/BandwidthFilterPane.cpp
     src/gui/widgets/BandwidthFilterPane.h
+    src/gui/widgets/PaintedTextureWidget.cpp
+    src/gui/widgets/PaintedTextureWidget.h
     src/gui/widgets/BandwidthTraceGeometry.cpp
     src/gui/widgets/BandwidthTraceGeometry.h
     src/gui/widgets/DimCover.cpp
