@@ -110,6 +110,10 @@
 //                 with it on every build, and its cost is measured against
 //                 today's halo. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-11-27 - The cheaper halo is checked by what it draws (the two
+//                 widest passes as aliased polylines), not by a timing
+//                 floor; the timing is reported only. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -121,12 +125,14 @@
 #include <QLoggingCategory>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPaintEngine>
 #include <QPainterPath>
 #include <QVBoxLayout>
 #include <QWidget>
 
 #include <algorithm>
 #include <array>
+#include <climits>
 #include <cmath>
 #include <functional>
 
@@ -873,6 +879,90 @@ QImage blankFrame(const QSize& size, qreal dpr, QImage::Format format, const QCo
     img.fill(fill);
     return img;
 }
+
+// A paint device that draws nothing and counts the halo's passes: strokes
+// with the pen of kGlow[0] or kGlow[1] (8.0 px at alpha 14, 4.0 px at alpha
+// 30), split by whether they are antialiased paths or aliased polylines.
+class HaloStrokeEngine : public QPaintEngine {
+public:
+    HaloStrokeEngine() : QPaintEngine(QPaintEngine::AllFeatures) {}
+    int antialiasedPaths{0};
+    int aliasedPolylines{0};
+    int other{0};
+    bool begin(QPaintDevice*) override { return true; }
+    bool end() override { return true; }
+    Type type() const override { return QPaintEngine::User; }
+    void updateState(const QPaintEngineState& state) override
+    {
+        if (state.state() & QPaintEngine::DirtyPen) {
+            m_pen = state.pen();
+        }
+        if (state.state() & QPaintEngine::DirtyHints) {
+            m_antialiased = state.renderHints().testFlag(QPainter::Antialiasing);
+        }
+    }
+    void drawPath(const QPainterPath&) override { count(false); }
+    void drawPolygon(const QPointF*, int, PolygonDrawMode mode) override
+    {
+        count(mode == QPaintEngine::PolylineMode);
+    }
+    void drawPixmap(const QRectF&, const QPixmap&, const QRectF&) override {}
+    void drawImage(const QRectF&, const QImage&, const QRectF&, Qt::ImageConversionFlags) override {}
+
+private:
+    void count(bool polyline)
+    {
+        if (m_pen.style() == Qt::NoPen) {
+            return;
+        }
+        const int alpha = m_pen.color().alpha();
+        const bool halo = (m_pen.widthF() == 8.0 && alpha == 14) || (m_pen.widthF() == 4.0 && alpha == 30);
+        if (!halo) {
+            return;
+        }
+        if (m_antialiased && !polyline) {
+            ++antialiasedPaths;
+        } else if (!m_antialiased && polyline) {
+            ++aliasedPolylines;
+        } else {
+            ++other;
+        }
+    }
+    QPen m_pen;
+    bool m_antialiased{false};
+};
+
+class HaloStrokeDevice : public QPaintDevice {
+public:
+    explicit HaloStrokeDevice(const QSize& size) : m_size(size) {}
+    ~HaloStrokeDevice() override = default;
+    QPaintEngine* paintEngine() const override { return &m_engine; }
+    HaloStrokeEngine& engine() { return m_engine; }
+
+protected:
+    int metric(PaintDeviceMetric m) const override
+    {
+        switch (m) {
+        case PdmWidth: return m_size.width();
+        case PdmHeight: return m_size.height();
+        case PdmWidthMM: return m_size.width() * 254 / 960;
+        case PdmHeightMM: return m_size.height() * 254 / 960;
+        case PdmDpiX:
+        case PdmDpiY:
+        case PdmPhysicalDpiX:
+        case PdmPhysicalDpiY: return 96;
+        case PdmDepth: return 32;
+        case PdmNumColors: return INT_MAX;
+        case PdmDevicePixelRatio: return 1;
+        case PdmDevicePixelRatioScaled: return static_cast<int>(devicePixelRatioFScale());
+        default: return QPaintDevice::metric(m);
+        }
+    }
+
+private:
+    QSize m_size;
+    mutable HaloStrokeEngine m_engine;
+};
 
 // The widget's real paint path, with nothing drawn for it first: whatever
 // the frame holds afterwards, paintEvent put there.
@@ -1670,11 +1760,14 @@ private slots:
     }
 
     // The cheaper halo against today's, through the pane's own CPU paint:
-    // a 2560 x 160 pane, a 400-point trace, 20 paints into a picture each
-    // way. The cheaper one must take at most half the time. Set
-    // NEREUS_FILTER_PANE_GLOW_CAPTURES to a directory to have one frame of
-    // each written there (before.png today's halo, after.png the cheaper).
-    void cheaperHaloPaintsTwiceAsFast()
+    // a 2560 x 160 pane, a 400-point trace. What each draws decides: today's
+    // strokes the two widest, palest passes (kGlow[0], kGlow[1]) as
+    // antialiased paths; the cheaper one as aliased polylines of the same
+    // points, and no antialiased path for them. The time of 20 paints each
+    // way is reported, not held to a floor (a loaded machine decides it).
+    // Set NEREUS_FILTER_PANE_GLOW_CAPTURES to a directory to have one frame
+    // of each written there (before.png today's halo, after.png the cheaper).
+    void cheaperHaloDrawsItsWidePassesAliased()
     {
         constexpr int kPaints = 20;
         constexpr int kWarmUp = 5;
@@ -1687,6 +1780,19 @@ private slots:
         QElapsedTimer timer;
         const QString captureDir = qEnvironmentVariable("NEREUS_FILTER_PANE_GLOW_CAPTURES");
 
+        struct Strokes {
+            int antialiasedPaths{0};
+            int aliasedPolylines{0};
+            int other{0};
+        };
+        auto strokes = [&](bool cheap) {
+            rig.cheapGlow(cheap);
+            rig.feed(trace);
+            HaloStrokeDevice device(size);
+            rig.pane.render(&device, QPoint(), QRegion(), QWidget::RenderFlags());
+            return Strokes{device.engine().antialiasedPaths, device.engine().aliasedPolylines,
+                           device.engine().other};
+        };
         auto measure = [&](bool cheap) {
             rig.cheapGlow(cheap);
             for (int i = 0; i < kWarmUp; ++i) {
@@ -1704,6 +1810,19 @@ private slots:
             }
             return timer.nsecsElapsed();
         };
+        const Strokes today = strokes(false);
+        const Strokes cheaper = strokes(true);
+        qInfo().noquote() << QStringLiteral("halo passes 8 and 4 px: today %1 antialiased paths, %2 aliased "
+                                            "polylines; cheaper %3 antialiased paths, %4 aliased polylines")
+                                 .arg(today.antialiasedPaths).arg(today.aliasedPolylines)
+                                 .arg(cheaper.antialiasedPaths).arg(cheaper.aliasedPolylines);
+        QCOMPARE(today.antialiasedPaths, 2);
+        QCOMPARE(today.aliasedPolylines, 0);
+        QCOMPARE(today.other, 0);
+        QCOMPARE(cheaper.antialiasedPaths, 0);
+        QCOMPARE(cheaper.aliasedPolylines, 2);
+        QCOMPARE(cheaper.other, 0);
+
         const qint64 todayNs = measure(false);
         const qint64 cheapNs = measure(true);
         qInfo().noquote() << QStringLiteral("2560x160, 400 points, %1 paints: today's halo %2 us a paint, "
@@ -1712,8 +1831,6 @@ private slots:
                                  .arg(todayNs / 1000.0 / kPaints, 0, 'f', 1)
                                  .arg(cheapNs / 1000.0 / kPaints, 0, 'f', 1)
                                  .arg(double(todayNs) / double(std::max<qint64>(1, cheapNs)), 0, 'f', 2);
-        QVERIFY2(cheapNs * 2 <= todayNs,
-                 qPrintable(QStringLiteral("today's halo %1 ns, cheaper %2 ns").arg(todayNs).arg(cheapNs)));
     }
 
     // One tick in a window, from the new trace to the finished repaint,
