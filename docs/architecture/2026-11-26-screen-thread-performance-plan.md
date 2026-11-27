@@ -346,7 +346,147 @@ JJ's window on STRIX (build `claude/nereus-waterfall-jitter-2cb24c@e3591a22b`, h
 - [ ] **Step 2:** `SMeterWidget`.
 - [ ] **Step 3:** Build, run, captures, commit.
 
-## Task 10: Measure the result and write it down
+## Task 10: Settings saves and container changes off the screen thread's critical path
+
+**Requirements:** D7 (JJ, 2026-11-27: "yes fix them"). D7: the screen thread does no file I/O and no whole-workspace rebuild in response to one user action; work it cannot avoid is deferred or coalesced.
+
+**Evidence:** live log 2026-11-27 10:36-10:37: "Container created" and "FloatingContainer created" stalled the screen thread 0.6-1.3 s; a container destroy stalled it about 0.3 s. Code (read at bench dfdc1b960): `ContainerManager::createContainer` (`ContainerManager.cpp` ~2393-2407) and destroy (~2449-2454) call `ContainerWorkspaceStore::commit` (`ContainerWorkspaceStore.cpp` ~95-185), which serializes the whole document and runs a synchronous `AppSettings::save` (`AppSettings.cpp` ~944-971), though `saveInBackground()` exists (~973); `reconcileWorkspace` (~933-1100) then walks every container; `ContainerWidget.cpp` ~387-501 makes about 20 `setStyleSheet` calls per container.
+
+**Files:** Modify `ContainerManager.cpp`, `ContainerWorkspaceStore.cpp`, `ContainerWidget.cpp` (paths as found under `src/gui/`), and `src/core/AppSettings.{h,cpp}` only if `saveInBackground` needs a coalescing tweak. Test: extend the existing container store and manager tests.
+
+**Interfaces:** Consumes nothing new. Produces no new public API, or a documented `AppSettings::requestSave()` coalescer if one is needed.
+
+**Acceptance:**
+- Creating or destroying a container writes the settings file off the screen thread. Several commits within 500 ms coalesce into one write, and the saved file's content equals what a synchronous save would have written. A pending write is flushed before the app exits.
+- Reconcile touches only the containers whose document changed: a test with 6 containers shows that creating one rebuilds only that one.
+- Container style is set once at the container frame, not per child, and the look is unchanged: CPU captures of a container before and after are pixel-identical.
+- Saved settings are otherwise unchanged; the settings round-trip tests pass.
+
+**Verification:** Tier: medium (settings persistence). Build `NereusSDR` plus the touched tests and run them once. Captures for the container look.
+
+**Execution note (advisory):** opus. First of Tasks 10-15. Not parallel (shared build folder).
+
+- [ ] **Step 1:** Async coalesced save, scoped reconcile, one style sheet; tests; commit.
+
+## Task 11: Resizing the spectrum without seconds of freeze
+
+**Requirements:** D7.
+
+**Evidence:** live log 10:38:47-10:38:58: paints fell to 1 per second while the spectrum resized, each step logging "locked 11169792 bytes for tag SpectrumWidget::m_overlayStatic (resize)" and the same for `m_overlayDynamic` and `m_waterfall`. `MemoryLock.cpp` ~130-192 calls `SetProcessWorkingSetSize` and `VirtualLock`, which fault in each buffer; each unlock (~236-244) shrinks the working-set limits, which trims pages from the whole process. All three buffers are reallocated on every resize event: `rebuildWaterfallImage` (`SpectrumWidget.cpp` ~8013-8045, refilled by `rebuildWaterfallViewport` ~9931), `m_overlayStatic` ~18885-18905 and `m_overlayDynamic` ~19196-19209.
+
+**Files:** Modify `src/gui/SpectrumWidget.{h,cpp}`, and `src/core/MemoryLock.{h,cpp}` only if its API needs a flag. Test: an existing `tests/tst_spectrum_*` that fits, or a new `tests/tst_spectrum_resize.cpp`.
+
+**Acceptance:**
+- The GUI images (the two overlays and the waterfall image) are no longer memory-locked. Audio and FFT buffers keep their locks, untouched.
+- Buffer capacity rounds up to 256 px buckets and is reused: a drag that changes the size by less than a bucket allocates nothing.
+- Reallocation is debounced until 150 ms after the last resize. Until then the previous textures are drawn scaled, so a frame is still drawn every display tick during a drag.
+- Waterfall history survives a resize, rescaled once, as `ensureWaterfallHistory` does now.
+- Test: 50 resize events in 1 s cause at most 2 reallocations.
+- The look is unchanged once the debounce settles: captures before and after at two sizes.
+
+**Verification:** Tier: medium. Build plus tests, run once; captures.
+
+**Execution note (advisory):** opus. After Task 10.
+
+- [ ] **Step 1:** Drop the GUI locks, bucket, debounce, keep history; tests; commit.
+
+## Task 12: Hidden and unchanged work stops running on the screen thread
+
+**Requirements:** D7. D8: hidden widgets do no per-frame or per-second work, and a widget is restyled or relabeled only when its value changes.
+
+**Evidence:** timestamped GUI-thread profile 2026-11-27 10:39-10:41 (3,600 samples) and the code:
+- `ImdMeasurementPanel::refresh`, 0.9% of the profile. There are two per pan (`PanadapterApplet.cpp` ~91-105). Both refresh on every spectrum frame through `imdMeasurementChanged` (`SpectrumWidget.cpp` ~15136), even while hidden (they show only during a PureSignal two-tone), and each refresh calls `setStyleSheet` (`ImdMeasurementPanel.cpp` ~262).
+- `RoundtablePanel` `m_tick` runs at 1 Hz even when hidden (~1057-1059). It rebuilds the talker and readings, with a `findChildren` every tick (~1960-1965).
+- `InstrumentFooter::setValueColour` calls `setStyleSheet` on every reading (`InstrumentFooter.cpp` ~161, from `BarInstrument.cpp` ~350 and `NeedleInstrument.cpp` ~279).
+- `StationLanAnnouncer::announceNow` runs every 5 s (`StationLanAnnouncer.cpp` ~96-131) and calls `QNetworkInterface::allInterfaces()` and binds sockets on the screen thread.
+- `DspControlThread::scheduleDrainLocked`, 1.4% (`DspControlThread.cpp` ~157-168), from `RxChannel::runKeyed` (`RxChannel.cpp` ~506-519).
+- 1 Hz raster labels set every tick: the waterfall timestamp label (`SpectrumWidget.cpp` ~6744-6747), the network rate segment (`MainWindow.cpp` ~2168-2182), the CPU meter (~18983) and the Roundtable report-age timer (`MainWindow.cpp` ~14121-14136).
+
+**Files:** the files named above. Test: extend each widget's existing test.
+
+**Acceptance (one case each):**
+- With the IMD panel hidden, 100 spectrum frames do 0 refresh work; when it is visible, its output is unchanged.
+- With the Roundtable panel hidden, 10 ticks rebuild nothing. When it is visible, the talker and readings rebuild only when their data changes.
+- `InstrumentFooter` calls `setStyleSheet` only when the colour changes: 100 readings of one colour make 0 calls after the first.
+- The announcer caches its interface list, refreshes it when `QNetworkInformation` reports a change or every 60 s, and keeps its sockets. Its packets on the wire are unchanged (checked against the existing announcer test).
+- A `DspControlThread` post whose value equals the last posted value for the same key posts nothing; changed values still arrive in order. This changes the control path only; no I/Q or audio data changes.
+- Each 1 Hz label sets its text only when the text differs.
+
+**Verification:** Tier: low to medium. Build plus the touched tests, run once.
+
+**Execution note (advisory):** opus. After Task 11. `DspControlThread` sits next to the RX path: change only the de-duplication of control posts, and flag it in the report.
+
+- [ ] **Step 1:** Gate, de-duplicate, cache; tests; commit.
+
+## Task 13: The Roundtable tag layer stops forcing full window copies
+
+**Requirements:** D6, D7.
+
+**Evidence:** `SpectrumWidget.cpp` ~1199-1225: the Roundtable tag layer is a translucent raster child covering the whole spectrum. It is `update()`d on every `markOverlayDirty` (`SpectrumWidget.h` ~5960-5966, `.cpp` ~14338), which has 155 callers. Each such update makes Qt copy the whole 14 MB backing store in the same pass as a GPU frame (D6). The window copy is 4.9% of the profile overall and 25.6% in slow seconds.
+
+**Files:** `src/gui/SpectrumWidget.{h,cpp}` and the tag layer's own files (`RoundtableTagLayer*`, as found). Test: the existing Roundtable tag tests.
+
+**Acceptance:**
+- With no Roundtable tags to show, the layer is hidden, and 100 `markOverlayDirty` calls cause 0 paints of it.
+- With tags, a change updates only the union of the old and new tag rectangles, and only when the tag layout or content changed. An overlay change that moves no tag causes 0 tag-layer paints.
+- The tags look the same: captures with 0, 1 and 3 tags, before and after.
+- Optional, only if simple: draw the tags in the GPU overlay instead. If chosen, the report says why, and the look still matches.
+
+**Verification:** Tier: medium. Build plus tests; captures.
+
+**Execution note (advisory):** opus. After Task 12.
+
+- [ ] **Step 1:** Hide when empty, rect-only updates; tests; captures; commit.
+
+## Task 14: The waterfall catches up smoothly after a stall
+
+**Requirements:** D9 (JJ, 2026-11-27: "the waterfall still has an occasional slight hitch"). The waterfall never jumps more than 2 rows in one displayed frame because of a backlog. After a screen-thread stall it catches up over the following frames, and it never trails by more than 0.5 s (beyond that it snaps).
+
+**Evidence:** the 10:37 recording showed jumps of 8, 10 and 15 rows after stalls of 290-577 ms.
+- `WaterfallTicker` fires on its own thread (`SpectrumWidget.cpp` ~1069-1114). Its queued ticks drain in a burst by design (`WaterfallTicker.h` ~26-31), and each burst row is written by `pushWaterfallRow` (~11602-11615).
+- The glide covers only the last row (`glideRows`, ~18838-18858); the bottom clamp is described at ~18859-18864.
+- `RemoteWaterfallRowClock` (`RemoteWaterfallRowClock.h` ~12-45) already paces rows by a steady clock read every frame (`paintEvent` ~8058).
+
+**Files:** `src/gui/SpectrumWidget.{h,cpp}`, `WaterfallTicker.{h,cpp}`, and the shader that applies the waterfall offset (as found; its `.qsb` is rebuilt the way the build already does it). Test: an existing `tests/tst_waterfall_*` that fits, or a new `tests/tst_waterfall_catchup.cpp`.
+
+**Acceptance:**
+- The shown waterfall position is a float that trails the rows written. Each frame it advances by elapsed time divided by the row period; while the backlog exceeds 1 row, that rate doubles until the backlog is gone. A backlog over 0.5 s of rows snaps.
+- Test with a fake clock: write 15 rows at once after a 500 ms gap. Over the next frames, 16 ms apart, the shown position never moves more than 2 rows in one frame and catches up within 0.6 s.
+- The steady state is unchanged: one row per period with today's glide, and a still frame is pixel-identical to before.
+- The row rate, colours and every waterfall setting are unchanged. No row is dropped; only when rows are shown changes.
+
+**Verification:** Tier: medium (visible behavior). Build plus tests. The controller records the waterfall on STRIX in Task 16.
+
+**Execution note (advisory):** opus. After Task 13.
+
+- [ ] **Step 1:** Trailing position with catch-up; tests; commit.
+
+## Task 15: Spectrum reduction moves to the FFT thread
+
+**Requirements:** D7.
+
+**Evidence:** on the screen thread, per FFT frame:
+- the detector, averaging and notch (`SpectrumWidget::updateSpectrumLinear`, `SpectrumWidget.cpp` ~7514-7678)
+- the impulse blanker's `nth_element` on every row (`WaterfallImpulseBlanker::judge` ~31, ~68)
+- `NoiseFloorEstimator` (~41)
+
+FFT frames are already made on `SpectrumThread%1` (`FftEnginePool.cpp` ~310-315), and a core reducer exists in `SpectrumReducer`.
+
+**Files:** `src/core/spectrum/*` (`SpectrumReducer`, `FftEnginePool`), `src/gui/SpectrumWidget.{h,cpp}` and `src/gui/MainWindow.cpp` (`dispatchFftFrameToPans`). Rule R1 holds: the moved code includes no GUI header.
+
+**Acceptance:**
+- For a fixed set of recorded linear FFT frames, the displayed bins after the move equal those before, bit for bit, for every detector and averaging mode. A test feeds the fixed input.
+- Detector, averaging, notch, blanker and noise-floor settings changed on the screen thread reach the FFT thread through atomics or queued settings, never through a mutex held across a frame (CLAUDE.md). A change applies from the next frame.
+- With several pans, each pan keeps its own settings.
+- On the screen thread, the per-frame work is reduced to taking the reduced row and drawing it.
+
+**Verification:** Tier: medium-high (threads). Build plus the spectrum tests, run once. The controller profiles in Task 16. This moves display processing, not the RX audio path; the report flags the thread change.
+
+**Execution note (advisory):** opus. After Task 14.
+
+- [ ] **Step 1:** Move reduction to the FFT side with equal output; tests; commit.
+
+## Task 16: Measure the result and write it down
 
 **Requirements:** the Goal.
 
