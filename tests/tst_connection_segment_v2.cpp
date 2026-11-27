@@ -26,6 +26,9 @@
 //                                    pulse, rates, RTT and audio pip still
 //                                    repaint when they change, and only then.
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-11-27  J.J. Boyd / KG4VCF  a new rate that reads the same to one
+//                                    decimal paints nothing. AI-assisted via
+//                                    Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -341,6 +344,12 @@ private slots:
         seg.setRates(11.4, 1.2);
         QTest::qWait(50);
         QCOMPARE(count.paints, 0);
+        // The byte count moves every second; the shown "11.4" and "1.2" do not.
+        seg.setRates(11.43, 1.21);
+        QTest::qWait(50);
+        QCOMPARE(count.paints, 0);
+        seg.setRates(11.6, 1.21);
+        QTRY_VERIFY(count.paints > 0);
 
         // RTT: a new shown value paints, a sample that leaves it alone does not.
         count.reset();

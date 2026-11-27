@@ -11,6 +11,8 @@
 //
 // Modification history (NereusSDR):
 //   2026-09-28 : Created for parity ruling C9 by J.J. Boyd (KG4VCF).
+//   2026-11-27 : theTileSetsTheTooltipOnlyWhenItChanges. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //                 AI-assisted implementation via Anthropic Claude Code.
 // =================================================================
 
@@ -186,6 +188,37 @@ private slots:
         QCOMPARE(tile.cpuRowLabel(), QStringLiteral("CPU"));
         QVERIFY(!tile.cpuRowWarning());
         QCOMPARE(tile.cpuRowToolTip(), kNotCurrent);
+    }
+
+    // The CPU tick reaches setCpuRow every second; the row's tooltip is set
+    // only when its words change.
+    void theTileSetsTheTooltipOnlyWhenItChanges()
+    {
+        struct ToolTipChanges : QObject {
+            int count = 0;
+            bool eventFilter(QObject*, QEvent* event) override
+            {
+                if (event->type() == QEvent::ToolTipChange) {
+                    ++count;
+                }
+                return false;
+            }
+        } changes;
+        SystemTile tile;
+        for (QWidget* child : tile.findChildren<QWidget*>()) {
+            child->installEventFilter(&changes);
+        }
+        CpuRowCycler c = withBoth(12.0, 30.0);
+        tile.setCpuRow(c.row());
+        const int afterFirst = changes.count;
+        for (int tick = 0; tick < 10; ++tick) {
+            tile.setCpuRow(c.row());
+        }
+        QCOMPARE(changes.count, afterFirst);
+        c.setCore(std::nullopt, kNotCurrent);
+        tile.setCpuRow(c.row());
+        QCOMPARE(tile.cpuRowToolTip(), kNotCurrent);
+        QVERIFY(changes.count > afterFirst);
     }
 };
 

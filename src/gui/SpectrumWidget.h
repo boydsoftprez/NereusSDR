@@ -1,4 +1,7 @@
 // Modification history (NereusSDR):
+//   2026-11-27: showEvent: the waterfall timestamp catches up after its tick
+//               skipped a hidden pan (screen-thread plan, D8). J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-27: Resizing reuses the waterfall and overlay pixels in 256 px
 //               buckets (m_waterfallStore, m_overlayStaticStore,
 //               m_overlayDynamicStore), no longer memory-locks them, and
@@ -3692,6 +3695,7 @@ protected:
 #endif
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
     bool eventFilter(QObject* obj, QEvent* event) override;  // mouse overlay forwarding
     // Screen-thread plan (D6): which flags' S-meter bars the GPU pass draws.
     // A bar goes to the GPU while the pass runs and no other widget of the

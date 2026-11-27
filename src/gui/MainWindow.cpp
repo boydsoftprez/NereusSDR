@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-27: The CPU tick re-measures the system tile for the chrome bar
+//               only when the row's label or value changed. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-26: RadioModel::frameReceived no longer reaches the title bar's
 //               connection segment, which repainted once per network frame.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -17040,11 +17043,16 @@ void MainWindow::buildStatusBar()
         // Thetis smoothing: smoothed = smoothed*0.8 + new*0.2
         m_cpuSmoothedPct = m_cpuSmoothedPct * 0.8 + pct * 0.2;
         if (m_systemTile) {
+            const QString labelBefore = m_systemTile->cpuRowLabel();
+            const QString textBefore = m_systemTile->cpuRowText();
             refreshCpuRow(m_cpuTimer->interval());
             // CPU's digit count varies (0-100%), so its row can change
             // width tick to tick. Cheap: relayout() no-ops unless the
             // computed rung actually changes (ChromeBarController::relayout).
-            if (m_chromeBar && m_chromeBarWidget) {
+            // An unchanged row has an unchanged width: nothing to measure.
+            const bool rowChanged = m_systemTile->cpuRowLabel() != labelBefore
+                || m_systemTile->cpuRowText() != textBefore;
+            if (rowChanged && m_chromeBar && m_chromeBarWidget) {
                 m_chromeBar->setNaturalWidth(m_systemTile,
                                              m_systemTile->sizeHint().width());
                 m_chromeBar->relayout(m_chromeBarWidget->width());

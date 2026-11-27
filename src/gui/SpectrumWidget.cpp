@@ -8,6 +8,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-27 J.J. Boyd / KG4VCF : the waterfall timestamp's 1 s tick does
+//                 nothing while the pan is hidden; showEvent brings the
+//                 stamp up to date (screen-thread plan, D8). AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-11-27 J.J. Boyd / KG4VCF : resizing no longer freezes the
 //                 spectrum. The waterfall and the two GPU overlays are
 //                 shown from pixel buffers kept in 256 px buckets
@@ -801,6 +805,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QResizeEvent>
+#include <QShowEvent>
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <QFile>
@@ -6743,13 +6748,24 @@ void SpectrumWidget::syncWfTimestampTicker()
         if (!m_wfTimestampTicker) {
             m_wfTimestampTicker = new QTimer(this);
             m_wfTimestampTicker->setInterval(1000);
-            connect(m_wfTimestampTicker, &QTimer::timeout,
-                    this, &SpectrumWidget::refreshWfTimestampLabel);
+            connect(m_wfTimestampTicker, &QTimer::timeout, this, [this]() {
+                // A hidden pan's stamp waits for showEvent.
+                if (isVisible()) {
+                    refreshWfTimestampLabel();
+                }
+            });
         }
         m_wfTimestampTicker->start();
     } else if (m_wfTimestampTicker) {
         m_wfTimestampTicker->stop();
     }
+    refreshWfTimestampLabel();
+}
+
+void SpectrumWidget::showEvent(QShowEvent* event)
+{
+    SpectrumBaseClass::showEvent(event);
+    // The timestamp's tick skipped the time this pan was hidden.
     refreshWfTimestampLabel();
 }
 

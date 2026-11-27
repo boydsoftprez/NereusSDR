@@ -31,6 +31,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-26: showEvent and hideEvent run the refresh tick only while
+//               shown; the talker's keyed-time labels are kept between
+//               ticks. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-16: setPausedForPast: a note while the slice plays the past.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-04: setHoldRead: an open inspector's read outlasts a tune (overlay design
@@ -147,8 +150,11 @@ public:
     /// the window's room list).
     void focusFirstItem();
     /// Re-reads the clock: ages, stale rows, the keyed time, the connection
-    /// line and the 2-second marks. Runs every second on its own.
+    /// line and the 2-second marks. Runs every second on its own while the
+    /// panel is shown.
     void refreshNow();
+    /// Tests only: whether the 1 s refresh tick is running.
+    bool refreshTickActiveForTest() const { return m_tick.isActive(); }
     /// The followed slice's own meter reading, taken at `takenMs` (the
     /// model's clock). While nothing about the station is sent (hidden, or
     /// before the first-run answer) it is the "You" row of the readings,
@@ -172,6 +178,8 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void focusInEvent(QFocusEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     struct Pending {
@@ -319,6 +327,10 @@ private:
     QHash<qint64, QPointer<QWidget>> m_messageRows;
 
     QTimer m_tick;
+    // The talker's keyed-time labels, found once after each talker rebuild
+    // (rebuildTalker) instead of with findChildren on every tick.
+    QList<QPointer<QLabel>> m_keyedTimeLabels;
+    bool m_keyedTimeLabelsStale = true;
     bool m_settingBox = false;
     bool m_subscribing = false;
     QString m_failedContext;

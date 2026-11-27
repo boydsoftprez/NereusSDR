@@ -24,6 +24,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-26: aHiddenPanelRebuildsNothingOnTheClock. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-10-30: Approved frequency-first Roundtable desktop surfaces.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-24: Created (Roundtable plan Task 13). J.J. Boyd (KG4VCF),
@@ -1284,6 +1286,56 @@ private slots:
         QCOMPARE(panel.roomId(), kRoom);
         QVERIFY(p.link.calls.contains(QStringLiteral("unread ") + kOther));
         QVERIFY(!bar->isVisible());
+    }
+
+    // The 1 s tick runs only while the panel is shown: hidden, nothing is
+    // rebuilt on the clock; shown again, it catches up at once. Shown, the
+    // talker and readings keep their widgets while their data stands.
+    void aHiddenPanelRebuildsNothingOnTheClock()
+    {
+        Posed p;
+        p.model.applyRoom(roomOf(kRoom,
+                                 QJsonArray{turn(40, QStringLiteral("talking"),
+                                                 QJsonArray{talker(QStringLiteral("me"), QStringLiteral("KG4VCF"))},
+                                                 g_now - 65000, QJsonValue::Null, true)},
+                                 {}, {}, members()));
+        RoundtablePanel panel(&p.model);
+        QVERIFY(!panel.refreshTickActiveForTest());
+        panel.resize(340, 900);
+        panel.followSlice(0);
+        panel.show();
+        settle();
+        QVERIFY(panel.refreshTickActiveForTest());
+        QCOMPARE(texts(&panel, QStringLiteral("roundtableKeyedTime")).value(0), QStringLiteral("1:05"));
+        QWidget* txBody = child<QWidget>(&panel, QStringLiteral("roundtableTxLineBody"));
+        QLabel* keyedTime = child<QLabel>(&panel, QStringLiteral("roundtableKeyedTime"));
+        const QList<QFrame*> readingRows = panel.findChildren<QFrame*>(QStringLiteral("roundtableReadingRow"));
+        QVERIFY(!readingRows.isEmpty());
+
+        // Shown, the clock moves only the keyed time; nothing is rebuilt.
+        for (int tick = 0; tick < 10; ++tick) {
+            g_now += 1000;
+            panel.refreshNow();
+        }
+        QCOMPARE(child<QWidget>(&panel, QStringLiteral("roundtableTxLineBody")), txBody);
+        QCOMPARE(child<QLabel>(&panel, QStringLiteral("roundtableKeyedTime")), keyedTime);
+        QCOMPARE(panel.findChildren<QFrame*>(QStringLiteral("roundtableReadingRow")), readingRows);
+        QCOMPARE(keyedTime->text(), QStringLiteral("1:15"));
+
+        // Hidden, the tick stops: ten seconds pass and nothing changes.
+        panel.hide();
+        QVERIFY(!panel.refreshTickActiveForTest());
+        g_now += 10000;
+        settle();
+        QCOMPARE(keyedTime->text(), QStringLiteral("1:15"));
+        QCOMPARE(child<QWidget>(&panel, QStringLiteral("roundtableTxLineBody")), txBody);
+
+        // Shown again, it catches up without waiting for a tick.
+        panel.show();
+        settle();
+        QVERIFY(panel.refreshTickActiveForTest());
+        QCOMPARE(keyedTime->text(), QStringLiteral("1:25"));
+        QCOMPARE(child<QWidget>(&panel, QStringLiteral("roundtableTxLineBody")), txBody);
     }
 
     void keyedShowsReadingsOfYou()

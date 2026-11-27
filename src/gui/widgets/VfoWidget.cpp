@@ -14,6 +14,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-27 - setRoundtableLineMenuEnabled sets the line's menu policy
+//                 and tooltip only when they change; the 1 s report-age
+//                 refresh calls it. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-11-27 - setLevelBarDrawnElsewhere and levelBarPicture: with the
 //                 spectrum on the GPU, its pass draws the S-meter bar and
 //                 the panel under it, and paintEvent leaves that rectangle
@@ -1407,9 +1411,15 @@ void VfoWidget::setRoundtableLineMenuEnabled(bool enabled)
     if (!m_roundtableLineButton) {
         return;
     }
-    m_roundtableLineButton->setContextMenuPolicy(enabled ? Qt::CustomContextMenu : Qt::DefaultContextMenu);
-    m_roundtableLineButton->setToolTip(enabled ? QStringLiteral("Open or close the inspector")
-                                               : QStringLiteral("Open the Roundtable panel"));
+    const Qt::ContextMenuPolicy policy = enabled ? Qt::CustomContextMenu : Qt::DefaultContextMenu;
+    if (m_roundtableLineButton->contextMenuPolicy() != policy) {
+        m_roundtableLineButton->setContextMenuPolicy(policy);
+    }
+    const QString tip = enabled ? QStringLiteral("Open or close the inspector")
+                                : QStringLiteral("Open the Roundtable panel");
+    if (m_roundtableLineButton->toolTip() != tip) {
+        m_roundtableLineButton->setToolTip(tip);
+    }
 }
 
 int VfoWidget::roundtableLineTextRoom(const RoundtableFlagLine& line, int lineWidth)

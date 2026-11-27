@@ -7,6 +7,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-26: The 1 s refresh tick runs only while the panel is shown (a
+//               show catches up at once), and the talker's keyed-time labels
+//               are found once per rebuild, not on every tick. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-26: The connection line sets its style sheet only when it changes,
 //               so the refresh tick no longer redraws it. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
@@ -118,6 +122,8 @@
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QShowEvent>
+#include <QHideEvent>
 #include <QStyle>
 #include <QStyleOptionToolButton>
 #include <QStylePainter>
@@ -1056,7 +1062,11 @@ RoundtablePanel::RoundtablePanel(RoundtableModel* model, QWidget* parent)
 
     m_tick.setInterval(1000);
     connect(&m_tick, &QTimer::timeout, this, &RoundtablePanel::refreshNow);
-    m_tick.start();
+    // The tick runs while the panel is shown (showEvent, hideEvent): a
+    // hidden panel rebuilds nothing on a clock.
+    if (isVisible()) {
+        m_tick.start();
+    }
     rebuildImmediately();
 }
 
@@ -1798,6 +1808,27 @@ void RoundtablePanel::fitCount()
     }
 }
 
+void RoundtablePanel::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    if (!m_tick.isActive()) {
+        m_tick.start();
+        // Ages and keyed times stood still while hidden: catch up once the
+        // show's own layout pass has run, not a tick later.
+        QTimer::singleShot(0, this, [this]() {
+            if (isVisible()) {
+                refreshNow();
+            }
+        });
+    }
+}
+
+void RoundtablePanel::hideEvent(QHideEvent* event)
+{
+    QWidget::hideEvent(event);
+    m_tick.stop();
+}
+
 void RoundtablePanel::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
@@ -1962,12 +1993,23 @@ void RoundtablePanel::rebuildTalker(const QJsonObject& room)
                             + compact(membersWithoutSamples(room.value(QStringLiteral("members"))));
     const QString keyedText = clockText(now - start);
     if (signature == property("roundtableTalkerSig").toString()) {
-        for (QLabel* label : findChildren<QLabel*>(QStringLiteral("roundtableKeyedTime"))) {
-            label->setText(keyedText);
+        // The labels are found once after each rebuild below, not per tick.
+        if (m_keyedTimeLabelsStale) {
+            m_keyedTimeLabels.clear();
+            for (QLabel* label : findChildren<QLabel*>(QStringLiteral("roundtableKeyedTime"))) {
+                m_keyedTimeLabels.append(label);
+            }
+            m_keyedTimeLabelsStale = false;
+        }
+        for (const QPointer<QLabel>& label : std::as_const(m_keyedTimeLabels)) {
+            if (label && label->text() != keyedText) {
+                label->setText(keyedText);
+            }
         }
         return;
     }
     setProperty("roundtableTalkerSig", signature);
+    m_keyedTimeLabelsStale = true;
 
     // The TX line (U3).
     {

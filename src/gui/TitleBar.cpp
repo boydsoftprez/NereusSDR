@@ -15,6 +15,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-27 - setRates repaints only when the shown one-decimal Mbps text
+//                 changes, not for every new byte count. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-26 - ConnectionSegment repaints only for what it shows: frameTick
 //                 no longer repaints, and setRttMs repaints only when the
 //                 shown RTT changes. J.J. Boyd (KG4VCF), AI-assisted via
@@ -292,9 +295,15 @@ void ConnectionSegment::setRates(double rxMbps, double txMbps)
         qFuzzyCompare(m_txMbps + 1.0, txMbps + 1.0)) {
         return;
     }
+    // The segment shows each rate to one decimal (paintEvent's " %.1f
+    // Mbps"); a new byte count that reads the same paints nothing.
+    const auto shown = [](double mbps) { return QString::asprintf("%.1f", mbps); };
+    const bool changed = shown(m_rxMbps) != shown(rxMbps) || shown(m_txMbps) != shown(txMbps);
     m_rxMbps = rxMbps;
     m_txMbps = txMbps;
-    update();
+    if (changed) {
+        update();
+    }
 }
 
 void ConnectionSegment::setRemoteStatusText(const QString& text)

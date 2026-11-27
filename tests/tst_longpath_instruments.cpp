@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original checks for the ported Longpath
 // instruments and their container-content registration (workspace preview).
 // Modification history (NereusSDR):
+//   2026-11-26 - footerSetsItsValueSheetOnlyWhenTheColourChanges. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - Final review fix wave (I9): a saved frequency instrument
 //                 keeps its first other slice; a new one follows transmit.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -380,6 +382,37 @@ private slots:
         QVERIFY(arc.minimumSizeHint().height() > strip.minimumSizeHint().height());
         QVERIFY(strip.minimumSizeHint().height() <= strip.sizeHint().height());
         QVERIFY(arc.minimumSizeHint().height() <= arc.sizeHint().height());
+    }
+
+    // The bar and needle set the footer's value colour on every reading.
+    // Setting a style sheet re-polishes the label even when it is the
+    // same sheet, so the footer sets it only when the colour changes.
+    void footerSetsItsValueSheetOnlyWhenTheColourChanges()
+    {
+        InstrumentFooter footer;
+        const int afterConstruction = footer.valueStyleSheetSetsForTest();
+        QCOMPARE(afterConstruction, 1);
+        const QColor red(QStringLiteral("#ff3030"));
+        footer.setValueColour(red);
+        QCOMPARE(footer.valueStyleSheetSetsForTest(), afterConstruction + 1);
+        for (int reading = 0; reading < 100; ++reading) {
+            footer.setValueColour(red);
+        }
+        QCOMPARE(footer.valueStyleSheetSetsForTest(), afterConstruction + 1);
+        footer.setValueColour(QColor(QStringLiteral("#30ff30")));
+        QCOMPARE(footer.valueStyleSheetSetsForTest(), afterConstruction + 2);
+
+        // Through the bar: 100 readings of one colour set it once at most.
+        BarInstrument bar;
+        QVERIFY(bar.setPrimary(MeterBinding::TxSwr));
+        bar.onReading(MeterBinding::TxSwr, 1.25);
+        auto* barFooter = bar.findChild<InstrumentFooter*>();
+        QVERIFY(barFooter);
+        const int afterFirst = barFooter->valueStyleSheetSetsForTest();
+        for (int reading = 0; reading < 100; ++reading) {
+            bar.onReading(MeterBinding::TxSwr, 1.25);
+        }
+        QCOMPARE(barFooter->valueStyleSheetSetsForTest(), afterFirst);
     }
 
     void barFooterOnlyWhenItFits()
