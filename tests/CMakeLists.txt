@@ -11606,6 +11606,18 @@ if(NEREUS_GPU_SPECTRUM)
     nereus_add_test(tst_spectrum_gpu_waterfall_ring_seam NATIVE_WINDOW EXTRA_LABELS gpu)
 endif()
 
+# ── Resizing the spectrum reuses its image buffers ───────────────────────
+# Screen-thread plan (D7): the waterfall and the two GPU overlays are shown
+# from buffers kept in 256 px buckets, are not memory-locked, and a size that
+# needs a new buffer waits until 150 ms after the last resize. 50 resizes in
+# a second reallocate each image at most twice; a drag within a bucket
+# allocates nothing. Needs GPU frames for the overlays, so it needs a native
+# window and carries the `gpu` label; skips where no QRhi comes up.
+# NereusSDR-original.
+if(NEREUS_GPU_SPECTRUM)
+    nereus_add_test(tst_spectrum_resize NATIVE_WINDOW EXTRA_LABELS gpu)
+endif()
+
 # The same rule without a GPU, on every platform CI runs: every combination
 # of planSpectrumTraceFrame()'s inputs binds each trace buffer it writes and
 # draws no fill or peak left from another trace, and MeterWidget's geometry

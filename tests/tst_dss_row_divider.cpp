@@ -152,6 +152,9 @@ private slots:
         QVERIFY(tallExpected > 1);
 
         w.resize(400, 200);
+        // Screen-thread plan (D7): a size the waterfall's buffer cannot
+        // show is taken once the resize settles (150 ms).
+        QTRY_VERIFY(!w.resizeSettlingForTest());
         const int shortHeight = w.waterfallHeightForTest();
         const int shortExpected = std::clamp(
             qRound(double(shortHeight) / kDssVisibleRows),

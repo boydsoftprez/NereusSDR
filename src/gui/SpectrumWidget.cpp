@@ -8,6 +8,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-27 J.J. Boyd / KG4VCF : resizing no longer freezes the
+//                 spectrum. The waterfall and the two GPU overlays are
+//                 shown from pixel buffers kept in 256 px buckets
+//                 (BucketedImage), are no longer memory-locked, and a size
+//                 that needs a new buffer waits until 150 ms after the last
+//                 resize (m_resizeSettleTimer) with the previous textures
+//                 drawn scaled (screen-thread plan, D7). AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-11-27 J.J. Boyd / KG4VCF : the GPU pass draws each flag's S-meter
 //                 bar with the flag's panel under it, after the overlays
 //                 (the level bar layer, refreshLevelBarSurfaces), so a
@@ -1111,6 +1119,16 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
         if (m_wfHistoryRowCount > 0) {
             rebuildWaterfallViewport();
         }
+    });
+
+    // Screen-thread plan (D7): a resize that needs a new image buffer
+    // waits until the resizing rests. NereusSDR-original.
+    m_resizeSettleTimer = new QTimer(this);
+    m_resizeSettleTimer->setSingleShot(true);
+    m_resizeSettleTimer->setInterval(kResizeSettleMs);
+    connect(m_resizeSettleTimer, &QTimer::timeout, this, [this]() {
+        rebuildWaterfallImage();
+        update();
     });
 
     // 2026-05-26 KG4VCF perf instrumentation: 1 Hz poll that updates
@@ -7963,7 +7981,19 @@ void SpectrumWidget::resizeEvent(QResizeEvent* event)
         }
     }
 
-    // Recreate waterfall image at new size
+    // Recreate waterfall image at new size. Screen-thread plan (D7): a
+    // size the current buffers cannot show waits for the settle timer, and
+    // the previous waterfall and overlays are drawn scaled until then.
+    if (m_resizeSettleTimer) {
+        m_resizeSettleTimer->start();
+    }
+    // A pending history rescale waits for the resizing to rest too: a size
+    // held for the settle timer does not restart it in
+    // rebuildWaterfallImage(), and it would otherwise rescale the history
+    // to a width the drag is already leaving.
+    if (m_historyResizeTimer && m_historyResizeTimer->isActive()) {
+        m_historyResizeTimer->start();
+    }
     rebuildWaterfallImage();
 
     // Reposition VFO flags after resize
@@ -7984,23 +8014,24 @@ void SpectrumWidget::rebuildWaterfallImage()
     const int wfH = layout.waterfall.height();
     if (wfW > 0 && wfH > 0 && (m_waterfall.isNull() ||
         m_waterfall.width() != wfW || m_waterfall.height() != wfH)) {
-        traceRxHistoryEvent(RxHistoryEvent::LiveImageResize, -1, 0, QSize(wfW, wfH));
-        // 2026-05-26 KG4VCF: unlock the previous waterfall before
-        // QImage replacement frees it.  Aligned no-op when m_waterfall
-        // was null.
-        if (!m_waterfall.isNull()) {
-            unlockMemory(m_waterfall.constBits(),
-                         m_waterfall.sizeInBytes());
+        const QSize wfSize(wfW, wfH);
+        // Screen-thread plan (D7): while a resize is settling, a size that
+        // needs a new buffer keeps the previous image, which goes on
+        // taking rows and is drawn scaled into the new rectangle; the
+        // settle timer calls here again. A size within the buffer's bucket
+        // is shown at once.
+        if (!m_waterfall.isNull() && resizeSettling()
+            && !m_waterfallStore.fits(wfSize, QImage::Format_RGB32)) {
+            return;
         }
-        m_waterfall = QImage(wfW, wfH, QImage::Format_RGB32);
+        traceRxHistoryEvent(RxHistoryEvent::LiveImageResize, -1, 0, wfSize);
+        // 2026-11-27 KG4VCF (screen-thread plan, D7): no longer memory-
+        // locked. The lock (2026-05-26, ec16ef581) faulted in the whole
+        // image on every resize step and its unlock trimmed the working
+        // set of the whole process: the spectrum drew one frame a second
+        // while JJ resized it.
+        m_waterfallStore.reshape(m_waterfall, wfSize, QImage::Format_RGB32);
         m_waterfall.fill(WorkspacePreview::dataBackground(QColor(0x0f, 0x0f, 0x1a), "app-bg"));
-        // Pin the new waterfall buffer.  Touched every push (write
-        // one row's worth of pixels) and every paint (full incremental
-        // texture upload to GPU); compression stalls here cause the
-        // visible waterfall stutter under build load.
-        lockMemory(m_waterfall.constBits(),
-                   m_waterfall.sizeInBytes(),
-                   "SpectrumWidget::m_waterfall");
         m_wfWriteRow = 0;
 #ifdef NEREUS_GPU_SPECTRUM
         m_wfTexFullUpload = true;
@@ -8022,6 +8053,24 @@ void SpectrumWidget::rebuildWaterfallImage()
             rebuildWaterfallViewport();
         }
     }
+}
+
+int SpectrumWidget::overlayStaticAllocationsForTest() const
+{
+#ifdef NEREUS_GPU_SPECTRUM
+    return m_overlayStaticStore.allocations();
+#else
+    return 0;
+#endif
+}
+
+int SpectrumWidget::overlayDynamicAllocationsForTest() const
+{
+#ifdef NEREUS_GPU_SPECTRUM
+    return m_overlayDynamicStore.allocations();
+#else
+    return 0;
+#endif
 }
 
 static void noteSpectrumPaintMs(qint64 ms);
@@ -17682,17 +17731,11 @@ void SpectrumWidget::initOverlayPipeline()
     m_ovPipeline->setTargetBlends({overlayTargetBlend()});
     m_ovPipeline->create();
 
-    m_overlayStatic = QImage(pw, ph, QImage::Format_RGBA8888_Premultiplied);
+    // 2026-11-27 KG4VCF (screen-thread plan, D7): shown from a bucketed
+    // buffer and no longer memory-locked; see rebuildWaterfallImage().
+    m_overlayStaticStore.reshape(m_overlayStatic, QSize(pw, ph),
+                                 QImage::Format_RGBA8888_Premultiplied);
     m_overlayStatic.setDevicePixelRatio(dpr);
-    // 2026-05-26 KG4VCF: pin the overlay texture so the per-paint
-    // QImage::fill + 16 paint ops + GPU upload don't touch a
-    // compressed page when the system is under memory pressure.
-    // This is the biggest single buffer in the render path (~1.6 MB
-    // at default window size) and is hit on every overlay-rebuild
-    // tick (10 Hz when blob / peak-hold / NF are enabled).
-    lockMemory(m_overlayStatic.constBits(),
-               m_overlayStatic.sizeInBytes(),
-               "SpectrumWidget::m_overlayStatic (init)");
 
     // 2026-05-26 KG4VCF dual-layer split: dynamic overlay texture.
     // Same dimensions, format, sampler, pipeline as the static
@@ -17712,7 +17755,8 @@ void SpectrumWidget::initOverlayPipeline()
             m_ovDynGpuTex, m_ovSampler),
     });
     m_ovDynSrb->create();
-    m_overlayDynamic = QImage(pw, ph, QImage::Format_RGBA8888_Premultiplied);
+    m_overlayDynamicStore.reshape(m_overlayDynamic, QSize(pw, ph),
+                                  QImage::Format_RGBA8888_Premultiplied);
     m_overlayDynamic.setDevicePixelRatio(dpr);
     // QImage's buffer is uninitialized, and the dynamic quad is composited
     // across the WHOLE widget while the rebuild below only clears and
@@ -17721,9 +17765,6 @@ void SpectrumWidget::initOverlayPipeline()
     // garbage, most visibly right after init or a resize.  Codex review,
     // PR #291.
     m_overlayDynamic.fill(Qt::transparent);
-    lockMemory(m_overlayDynamic.constBits(),
-               m_overlayDynamic.sizeInBytes(),
-               "SpectrumWidget::m_overlayDynamic (init)");
 
     // 3DSS surface layer — parallel texture + SRB so the overlay pipeline can
     // paint the cached 3D image as a full-screen quad in 3D mode. The image is
@@ -18755,20 +18796,19 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
         const qreal dpr = spectrumColorBufferRatio();
         const int pw = static_cast<int>(w * dpr);
         const int ph = static_cast<int>(h * dpr);
-        if (m_overlayStatic.size() != QSize(pw, ph)) {
-            // 2026-05-26 KG4VCF: unlock the previous overlay before
-            // replacement frees it.  Aligned no-op when null.
-            if (!m_overlayStatic.isNull()) {
-                unlockMemory(m_overlayStatic.constBits(),
-                             m_overlayStatic.sizeInBytes());
-            }
-            m_overlayStatic = QImage(pw, ph, QImage::Format_RGBA8888_Premultiplied);
+        // Screen-thread plan (D7): while a resize is settling, a size that
+        // needs a new buffer keeps the previous overlay and texture, drawn
+        // scaled over the widget, and leaves the rebuild for the frame the
+        // settle timer asks for. No longer memory-locked (see
+        // rebuildWaterfallImage()).
+        const QSize overlaySize(pw, ph);
+        if (m_overlayStatic.size() != overlaySize
+            && (m_overlayStatic.isNull() || !resizeSettling()
+                || m_overlayStaticStore.fits(overlaySize,
+                                             QImage::Format_RGBA8888_Premultiplied))) {
+            m_overlayStaticStore.reshape(m_overlayStatic, overlaySize,
+                                         QImage::Format_RGBA8888_Premultiplied);
             m_overlayStatic.setDevicePixelRatio(dpr);
-            // Pin the resized overlay (resize trigger fires on
-            // window-size change; tag for log clarity).
-            lockMemory(m_overlayStatic.constBits(),
-                       m_overlayStatic.sizeInBytes(),
-                       "SpectrumWidget::m_overlayStatic (resize)");
             m_ovGpuTex->setPixelSize(QSize(pw, ph));
             m_ovGpuTex->create();
             m_ovSrb->setBindings({
@@ -18811,11 +18851,14 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
         // upload) so the perf overlay can show avg/max cost and
         // confirm whether this is the dominant per-paint expense.
         QElapsedTimer ovlyTimer;
-        const bool needsOverlayRebuild = m_overlayStaticDirty;
+        // A stale-sized overlay (resize settling, above) is not repainted:
+        // the chrome would land at the new size's places in the old image.
+        const bool needsOverlayRebuild = m_overlayStaticDirty
+            && m_overlayStatic.size() == overlaySize;
         if (needsOverlayRebuild) {
             ovlyTimer.start();
         }
-        if (m_overlayStaticDirty) {
+        if (needsOverlayRebuild) {
             m_overlayStatic.fill(Qt::transparent);
             QPainter p(&m_overlayStatic);
             p.setRenderHint(QPainter::Antialiasing, false);
@@ -19064,20 +19107,19 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
         // pressure.  The per-frame paint ops themselves (3 ellipses
         // + 3 small text labels + 1 polyline + 1 dashed line) are
         // < 1 ms even under contention.
-        if (m_overlayDynamic.size() != QSize(pw, ph)) {
-            if (!m_overlayDynamic.isNull()) {
-                unlockMemory(m_overlayDynamic.constBits(),
-                             m_overlayDynamic.sizeInBytes());
-            }
-            m_overlayDynamic = QImage(pw, ph, QImage::Format_RGBA8888_Premultiplied);
+        // Screen-thread plan (D7): held while a resize settles, as the
+        // static layer above.
+        if (m_overlayDynamic.size() != overlaySize
+            && (m_overlayDynamic.isNull() || !resizeSettling()
+                || m_overlayDynamicStore.fits(overlaySize,
+                                              QImage::Format_RGBA8888_Premultiplied))) {
+            m_overlayDynamicStore.reshape(m_overlayDynamic, overlaySize,
+                                          QImage::Format_RGBA8888_Premultiplied);
             m_overlayDynamic.setDevicePixelRatio(dpr);
             // Same uninitialized-buffer hazard as the init path above: the
             // rebuild below only touches the spectrum-height band, while the
             // quad samples the full texture.  Codex review, PR #291.
             m_overlayDynamic.fill(Qt::transparent);
-            lockMemory(m_overlayDynamic.constBits(),
-                       m_overlayDynamic.sizeInBytes(),
-                       "SpectrumWidget::m_overlayDynamic (resize)");
             m_ovDynGpuTex->setPixelSize(QSize(pw, ph));
             m_ovDynGpuTex->create();
             // Clearing the QImage above does not reach the new texture,
@@ -19102,7 +19144,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
             m_overlayDynamicDirty = true;
         }
 
-        if (m_overlayDynamicDirty) {
+        if (m_overlayDynamicDirty && m_overlayDynamic.size() == overlaySize) {
             QElapsedTimer dynTimer;
             dynTimer.start();
 
@@ -19616,21 +19658,9 @@ void SpectrumWidget::releaseResources()
     delete m_ovVbo;           m_ovVbo = nullptr;
     delete m_ovGpuTex;        m_ovGpuTex = nullptr;
     delete m_ovSampler;       m_ovSampler = nullptr;
-    // Release the static overlay's lock too.  initOverlayPipeline() locks
-    // it and, on device/surface recreation, runs again and replaces the
-    // QImage with a freshly locked one -- so skipping it here leaked one
-    // MemoryLock registration per recreate, inflating the locked-byte
-    // count and potentially pinning allocator pages for buffers that no
-    // longer exist.  Codex review, PR #291.
-    //
-    // Deliberately NOT m_waterfall: that buffer is locked where it is
-    // reallocated on a size change, not in initOverlayPipeline(), so it
-    // survives this call still locked and still in use.  Unlocking it here
-    // would drop a live pin that nothing re-establishes.
-    if (!m_overlayStatic.isNull()) {
-        unlockMemory(m_overlayStatic.constBits(),
-                     m_overlayStatic.sizeInBytes());
-    }
+    // 2026-11-27 KG4VCF (screen-thread plan, D7): the overlays are no
+    // longer memory-locked, so there is no lock to release here.
+    // initOverlayPipeline() reshapes them from their bucketed buffers.
     // 2026-05-26 KG4VCF dual-layer overlay split: tear down the
     // dynamic-overlay resources.  Pipeline + VBO + sampler are
     // shared with the static layer; only SRB + texture are
@@ -19644,10 +19674,6 @@ void SpectrumWidget::releaseResources()
     delete m_bgSrb;           m_bgSrb = nullptr;
     delete m_bgGpuTex;        m_bgGpuTex = nullptr;
     m_bgLayerDirty = true;
-    if (!m_overlayDynamic.isNull()) {
-        unlockMemory(m_overlayDynamic.constBits(),
-                     m_overlayDynamic.sizeInBytes());
-    }
 
     delete m_fftLinePipeline;  m_fftLinePipeline = nullptr;
     delete m_fftFillPipeline;  m_fftFillPipeline = nullptr;

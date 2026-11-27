@@ -1,4 +1,10 @@
 // Modification history (NereusSDR):
+//   2026-11-27: Resizing reuses the waterfall and overlay pixels in 256 px
+//               buckets (m_waterfallStore, m_overlayStaticStore,
+//               m_overlayDynamicStore), no longer memory-locks them, and
+//               holds a reallocation until 150 ms after the last resize
+//               (m_resizeSettleTimer) (screen-thread plan, D7). J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-27: The GPU pass draws each flag's S-meter bar with the flag's
 //               panel under it (refreshLevelBarSurfaces, the level bar
 //               layer), so a level step repaints no raster widget
@@ -564,6 +570,7 @@ mw0lge@grange-lane.co.uk
 #include "gui/ImdWaterfallAnnotations.h"
 #include "gui/RemoteSpectrumCapture.h"
 #include "gui/spectrum/RemoteWaterfallRowClock.h"
+#include "gui/spectrum/BucketedImage.h"
 #include "gui/NereusGuiExport.h"
 #include "gui/WaterfallImpulseBlanker.h"
 #include "gui/WheelStepAccumulator.h"
@@ -1660,6 +1667,14 @@ public:
     bool waterfallHistoryResizePendingForTest() const {
         return m_historyResizeTimer && m_historyResizeTimer->isActive();
     }
+    // Screen-thread plan (D7): true until 150 ms after the last resize,
+    // while a size that needs a new buffer shows the previous one scaled.
+    bool resizeSettlingForTest() const { return resizeSettling(); }
+    // Pixel buffers allocated for the live waterfall and the two GPU
+    // overlays since the widget was made (BucketedImage::allocations).
+    int waterfallImageAllocationsForTest() const { return m_waterfallStore.allocations(); }
+    int overlayStaticAllocationsForTest() const;
+    int overlayDynamicAllocationsForTest() const;
     // 3D Speed (Task 24) test seams.
     int  effectiveDssRowDividerForTest() const { return effectiveDssRowDivider(); }
     int  dssFoldCountForTest() const { return m_dssFoldCount; }
@@ -4256,6 +4271,18 @@ private:
 
     // ---- Waterfall ----
     QImage m_waterfall;               // ring buffer (Format_RGB32)
+    // Screen-thread plan (D7): the pixels m_waterfall is shown from, kept
+    // across resizes within a 256 px bucket.
+    BucketedImage m_waterfallStore;
+    // Screen-thread plan (D7): restarted by every resize; a resize whose
+    // images need a new buffer waits for it, and the previous images are
+    // drawn scaled until then. A size within the buffers' bucket is shown
+    // at once.
+    QTimer* m_resizeSettleTimer{nullptr};
+    static constexpr int kResizeSettleMs = 150;
+    bool resizeSettling() const {
+        return m_resizeSettleTimer && m_resizeSettleTimer->isActive();
+    }
     int    m_wfWriteRow{0};
 
     // ── Waterfall scrollback (sub-epic E) ─────────────────────────────────
@@ -5700,6 +5727,7 @@ private:
     QRhiTexture*                m_ovGpuTex{nullptr};
     QRhiSampler*                m_ovSampler{nullptr};
     QImage m_overlayStatic;
+    BucketedImage m_overlayStaticStore;  // screen-thread plan (D7)
     bool   m_readableTextCache{false};
     bool   m_overlayStaticDirty{true};
     bool   m_overlayNeedsUpload{true};
@@ -5738,6 +5766,7 @@ private:
     QRhiShaderResourceBindings* m_ovDynSrb{nullptr};
     QRhiTexture*                m_ovDynGpuTex{nullptr};
     QImage m_overlayDynamic;
+    BucketedImage m_overlayDynamicStore;  // screen-thread plan (D7)
     bool   m_overlayDynamicDirty{true};
 
     // Screen-thread plan (D6): one texture per flag whose S-meter bar this
