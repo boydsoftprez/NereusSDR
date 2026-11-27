@@ -14,6 +14,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-27 - paintEvent's drawing moved unchanged into paintBar(), and
+//                 setDrawnElsewhere(): the spectrum's GPU pass draws the bar
+//                 (screen-thread plan, D6). J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-11-04 - setSourceTag: MAX or AV above the readout, in the tick
 //                 strip (overlay design D41). NereusSDR-native. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -54,18 +58,48 @@ void VfoLevelBar::setValue(float dbm) {
         if (m_noReading) { return; }
         m_noReading = true;
         m_value = kNoReadingDbm;
-        update();
+        pictureChangedHere();
         return;
     }
     if (!m_noReading && dbm == m_value) { return; }
     m_noReading = false;
     m_value = dbm;
-    update();
+    pictureChangedHere();
 }
 void VfoLevelBar::setSourceTag(const QString& tag) {
     if (tag == m_sourceTag) { return; }
     m_sourceTag = tag;
+    pictureChangedHere();
+}
+// NereusSDR (screen-thread plan, D6): while the spectrum's GPU pass draws
+// the bar, a change reaches it as pictureChanged(), and no raster widget
+// repaints for it.
+void VfoLevelBar::pictureChangedHere() {
+    ++m_pictureRevision;
+    if (m_drawnElsewhere) {
+        emit pictureChanged();
+    } else {
+        update();
+    }
+}
+void VfoLevelBar::setDrawnElsewhere(bool elsewhere) {
+    if (elsewhere == m_drawnElsewhere) { return; }
+    m_drawnElsewhere = elsewhere;
+    ++m_pictureRevision;
     update();
+}
+void VfoLevelBar::changeEvent(QEvent* event) {
+    QWidget::changeEvent(event);
+    switch (event->type()) {
+    case QEvent::FontChange:
+    case QEvent::StyleChange:
+    case QEvent::PaletteChange:
+        ++m_pictureRevision;
+        if (m_drawnElsewhere) { emit pictureChanged(); }
+        break;
+    default:
+        break;
+    }
 }
 QString VfoLevelBar::readoutText() const {
     if (m_noReading) {
@@ -129,7 +163,11 @@ QRect VfoLevelBar::sourceTagRect() const {
     return {l.barW - 1 + 4, kTopPad, l.dbmWidth, l.tickH - 2};
 }
 void VfoLevelBar::paintEvent(QPaintEvent*) {
+    if (m_drawnElsewhere) { return; }
     QPainter p(this);
+    paintBar(p);
+}
+void VfoLevelBar::paintBar(QPainter& p) const {
     p.setRenderHint(QPainter::Antialiasing, false);
     QFont tickFont = p.font();
     tickFont.setPixelSize(WorkspacePreview::readableTextPixelSize(8));

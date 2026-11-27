@@ -1,4 +1,9 @@
 // Modification history (NereusSDR):
+//   2026-11-27: The GPU pass draws each flag's S-meter bar with the flag's
+//               panel under it (refreshLevelBarSurfaces, the level bar
+//               layer), so a level step repaints no raster widget
+//               (screen-thread plan, D6). J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 //   2026-11-16: dsrPlayFromTop is public: any tune of the slice in the past
 //               plays from the top row (DsrRewindLink::sliceTuned). J.J.
 //               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -584,7 +589,10 @@ mw0lge@grange-lane.co.uk
 
 #include <functional>
 #include <deque>
+#include <memory>
 #include <optional>
+#include <utility>
+#include <vector>
 #include <QStringList>
 
 #include "core/CwTypes.h"
@@ -3091,6 +3099,12 @@ public:
     /// The textures are premultiplied, so the source color takes One.
     static QRhiGraphicsPipeline::TargetBlend overlayTargetBlend();
 #endif
+    /// Screen-thread plan (D6): off, every flag draws its S-meter bar on the
+    /// CPU as it does without a GPU (the "before" picture of a test). On by
+    /// default.
+    void setLevelBarsOnGpuForTest(bool on);
+    /// How many level bar pictures the GPU path has drawn and uploaded.
+    quint64 levelBarUploadsForTest() const { return m_levelBarUploads; }
     /// This client's own level in the family's sideband window at `hz`, 2.7 kHz
     /// wide (overlay design D23): nullopt off the pan, before the first frame and
     /// while transmitting.
@@ -3664,6 +3678,17 @@ protected:
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     bool eventFilter(QObject* obj, QEvent* event) override;  // mouse overlay forwarding
+    // Screen-thread plan (D6): which flags' S-meter bars the GPU pass draws.
+    // A bar goes to the GPU while the pass runs and no other widget of the
+    // pan (another flag, a sibling above or below, the flag's own earlier
+    // children) reaches into the bar's rectangle. Raster content composites
+    // above the GPU picture, so a widget below the flag would then cover
+    // the bar, and text above it would lose the opaque bar under it and be
+    // smoothed differently. Otherwise the flag draws it on the CPU. Run
+    // when a child of this pan or a bar moves, resizes, shows, hides or
+    // changes its stacking, and when the GPU comes or goes.
+    void refreshLevelBarSurfaces();
+    bool levelBarClearOfOtherWidgets(const VfoWidget* flag) const;
     // Roundtable plan Task 15: every child widget is watched, so the room
     // tags (which keep clear of the pan's toolbar) are drawn again when
     // the toolbar collapses or moves.
@@ -4991,6 +5016,10 @@ private:
 
     // ---- VFO flag widgets ----
     QMap<int, VfoWidget*> m_vfoWidgets;
+    // Screen-thread plan (D6): setLevelBarsOnGpuForTest, and the uploads
+    // the GPU path made of level bar pictures.
+    bool m_levelBarsOnGpu{true};
+    quint64 m_levelBarUploads{0};
     // Slices shown here only as their flag and their own edge marker
     // (setEdgeMarkedSlice).
     QSet<int> m_edgeMarkedSlices;
@@ -5710,6 +5739,28 @@ private:
     QRhiTexture*                m_ovDynGpuTex{nullptr};
     QImage m_overlayDynamic;
     bool   m_overlayDynamicDirty{true};
+
+    // Screen-thread plan (D6): one texture per flag whose S-meter bar this
+    // pass draws (VfoWidget::levelBarPicture: the flag's panel with the bar
+    // on it), blended at the bar's rectangle after the overlays with the
+    // overlay pipeline. Redrawn only when the picture, its size or its
+    // pixel ratio changes.
+    struct GpuLevelBar {
+        QPointer<VfoWidget> flag;
+        std::unique_ptr<QRhiTexture> texture;
+        std::unique_ptr<QRhiShaderResourceBindings> srb;
+        QSize pixels;
+        quint64 revision{0};
+        QRgb panel{0};
+        bool readableText{false};
+        bool uploaded{false};
+    };
+    std::vector<GpuLevelBar> m_gpuLevelBars;
+    // The level bars this frame draws: index into m_gpuLevelBars and the
+    // bar's rectangle in this widget, bottom flag first.
+    std::vector<std::pair<std::size_t, QRect>> m_levelBarDraws;
+    void prepareLevelBarLayers(QRhiResourceUpdateBatch* batch, qreal dpr);
+    void drawLevelBarLayers(QRhiCommandBuffer* cb, int widgetH, float dpr);
     bool   m_overlayDynamicNeedsUpload{true};
     // Rows of m_ovDynGpuTex that may still hold an earlier frame's
     // pixels; renderGpuFrame() clears and uploads them with the band.

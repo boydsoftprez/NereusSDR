@@ -14,6 +14,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-27 - setLevelBarDrawnElsewhere and levelBarPicture: with the
+//                 spectrum on the GPU, its pass draws the S-meter bar and
+//                 the panel under it, and paintEvent leaves that rectangle
+//                 clear (screen-thread plan, D6). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-26 - updateAgcAutoVisuals sets the AUTO badge's style sheet only
 //                 when it changes, so the auto-AGC timer no longer redraws it.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -3227,6 +3232,49 @@ void VfoWidget::setSmeter(double dbm)
     }
 }
 
+// Screen-thread plan (D6): the spectrum's GPU pass draws the bar and the
+// panel under it, so a level step repaints no raster widget. NereusSDR-native.
+void VfoWidget::setLevelBarDrawnElsewhere(bool elsewhere)
+{
+    if (!m_levelBar || m_levelBar->drawnElsewhere() == elsewhere) {
+        return;
+    }
+    m_levelBar->setDrawnElsewhere(elsewhere);
+    update(m_levelBar->geometry());
+}
+
+bool VfoWidget::levelBarDrawnElsewhere() const
+{
+    return m_levelBar && m_levelBar->drawnElsewhere();
+}
+
+QImage VfoWidget::levelBarPicture(qreal dpr) const
+{
+    if (!m_levelBar) {
+        return {};
+    }
+    const QSize logical = m_levelBar->size();
+    QImage img(qMax(1, qRound(logical.width() * dpr)),
+               qMax(1, qRound(logical.height() * dpr)),
+               QImage::Format_ARGB32_Premultiplied);
+    img.setDevicePixelRatio(dpr);
+    img.fill(Qt::transparent);
+    QPainter p(&img);
+    // paintEvent's panel, which lies flat under the whole bar (the layout
+    // keeps the bar inside the rounded border and the slice-colour line).
+    p.fillRect(QRect(QPoint(0, 0), logical), panelFill());
+    p.setFont(m_levelBar->font());
+    m_levelBar->paintBar(p);
+    return img;
+}
+
+QColor VfoWidget::panelFill()
+{
+    // With the workspace look on, the panel role at the same alpha, so
+    // the flag stays as translucent over the spectrum as it is today.
+    return WorkspacePreview::roleColour(QColor(0x0a, 0x0a, 0x14, 230), "panel");
+}
+
 void VfoWidget::setSMeterSource(const QString& source, bool maxBinAvailable)
 {
     m_sMeterSource = source;
@@ -4344,12 +4392,17 @@ void VfoWidget::paintEvent(QPaintEvent* event)
     Q_UNUSED(event);
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
+    // NereusSDR (screen-thread plan, D6): the spectrum's GPU pass draws the
+    // bar's rectangle, panel and all (levelBarPicture), so it stays clear.
+    if (levelBarDrawnElsewhere() && !m_levelBar->isHidden()) {
+        p.setClipRegion(QRegion(rect()) - QRegion(m_levelBar->geometry()));
+    }
 
     // Dark panel background — from AetherSDR VfoWidget::paintEvent
     p.setPen(Qt::NoPen);
     // With the workspace look on, the panel role at the same alpha, so
     // the flag stays as translucent over the spectrum as it is today.
-    p.setBrush(WorkspacePreview::roleColour(QColor(0x0a, 0x0a, 0x14, 230), "panel"));
+    p.setBrush(panelFill());
     p.drawRoundedRect(rect().adjusted(0, 0, -1, -1), 4, 4);
 
     // Subtle border

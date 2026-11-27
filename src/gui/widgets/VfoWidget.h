@@ -379,6 +379,10 @@ warren@wpratt.com
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-27 - levelBar, setLevelBarDrawnElsewhere and levelBarPicture:
+//                 the spectrum's GPU pass can draw the S-meter bar
+//                 (screen-thread plan, D6). J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-04-16 — Ported/adapted in C++20/Qt6 for NereusSDR by
 //                 J.J. Boyd (KG4VCF), with AI-assisted transformation
 //                 via Anthropic Claude Code.
@@ -518,6 +522,21 @@ public:
 
     void setAntennaList(const QStringList& ants);
     void setSmeter(double dbm);
+
+    /// The S-meter bar under the frequency (screen-thread plan, D6).
+    VfoLevelBar* levelBar() const { return m_levelBar; }
+    /// On while the spectrum's GPU pass draws the bar: the flag then leaves
+    /// the bar's rectangle unpainted (clear), and the bar paints nothing
+    /// itself. Off (the default, and every CPU path), as before.
+    void setLevelBarDrawnElsewhere(bool elsewhere);
+    bool levelBarDrawnElsewhere() const;
+    /// What the flag shows in the bar's rectangle over a clear ground: the
+    /// flag's translucent panel with the bar drawn on it, size() of the
+    /// bar at `dpr` device pixels per logical pixel, premultiplied. The
+    /// GPU pass blends it over the spectrum as the window would the flag.
+    QImage levelBarPicture(qreal dpr) const;
+    /// The panel's fill under the controls, as paintEvent draws it.
+    static QColor panelFill();
 
     /// This flag's own slice frequency, in Hz.
     ///

@@ -1705,6 +1705,14 @@ target_compile_definitions(tst_rade_rx_multislice_routing PRIVATE NEREUS_BUILD_T
 
 # ── Phase 3G-10 VFO DSP parity + AetherSDR flag port ─────────────────────
 nereus_add_test(tst_vfo_level_bar)
+# Screen-thread plan (D6): the spectrum's GPU pass draws the flag's S-meter
+# bar with the flag's panel under it. The picture equals the flag's own
+# drawing at ratio 1 and 2; on the GPU the window shows the same flag within
+# readback tolerance (levels, tuned, folded, overlapping flags, a widget
+# under the bar); a level step repaints no raster widget. Needs a native
+# window for the GPU cases, which skip where no QRhi comes up.
+# NereusSDR-original.
+nereus_add_test(tst_vfo_level_bar_gpu NATIVE_WINDOW)
 nereus_add_test(tst_scrollable_label)
 nereus_add_test(tst_vfo_mode_containers)
 nereus_add_test(tst_vfo_tooltip_coverage)

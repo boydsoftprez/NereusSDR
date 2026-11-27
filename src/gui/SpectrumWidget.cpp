@@ -8,6 +8,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-27 J.J. Boyd / KG4VCF : the GPU pass draws each flag's S-meter
+//                 bar with the flag's panel under it, after the overlays
+//                 (the level bar layer, refreshLevelBarSurfaces), so a
+//                 level step repaints no raster widget (screen-thread plan,
+//                 D6). AI-assisted via Anthropic Claude Code.
 //   2026-11-16 J.J. Boyd / KG4VCF : rewind plays on release (JJ's design
 //                 change): letting go of the picture in the past plays the
 //                 pan's slice from the top row at its own frequency; a
@@ -7965,6 +7970,8 @@ void SpectrumWidget::resizeEvent(QResizeEvent* event)
     updateVfoPositions();
     // Rewind (Task 24): the hours map and the typed-time box stay by the strip.
     layoutDsrChildren();
+    // A bar the pan no longer holds whole goes back to its flag.
+    refreshLevelBarSurfaces();
 }
 
 // The waterfall image at the layout's waterfall size, refilled from the
@@ -15175,10 +15182,34 @@ void SpectrumWidget::childEvent(QChildEvent* event)
         && event->child()->isWidgetType()) {
         event->child()->installEventFilter(this);
     }
+    // Screen-thread plan (D6): a widget gone from over or under a bar may
+    // let the GPU pass draw it again.
+    if (event->type() == QEvent::ChildRemoved) {
+        refreshLevelBarSurfaces();
+    }
 }
 
 bool SpectrumWidget::eventFilter(QObject* obj, QEvent* ev)
 {
+    // Screen-thread plan (D6): a child of this pan, or a flag's S-meter bar,
+    // that moves, resizes, shows, hides or changes its stacking can put
+    // something the window paints under a bar the GPU pass draws, or clear
+    // the way for one. Decided here, before the next frame is drawn.
+    switch (ev->type()) {
+    case QEvent::Move:
+    case QEvent::Resize:
+    case QEvent::Show:
+    case QEvent::Hide:
+    case QEvent::ZOrderChange:
+        if (obj->isWidgetType()
+            && (obj->parent() == this || qobject_cast<VfoLevelBar*>(obj) != nullptr)) {
+            refreshLevelBarSurfaces();
+        }
+        break;
+    default:
+        break;
+    }
+
     // This pan's slice flags (addVfoWidget): the marker triangle sits at the
     // flag's bottom edge.
     if (obj->parent() == this && qobject_cast<VfoWidget*>(obj)) {
@@ -18303,6 +18334,10 @@ void SpectrumWidget::initialize(QRhiCommandBuffer* cb)
     m_wfTexFullUpload = false;
     m_wfLastUploadedRow = m_wfWriteRow;
     m_rhiInitialized = true;
+    // Screen-thread plan (D6): the bars move to this pass from the next
+    // event loop turn, outside the paint that runs initialize().
+    QMetaObject::invokeMethod(this, [this]() { refreshLevelBarSurfaces(); },
+                              Qt::QueuedConnection);
 }
 
 // The GPU trace's dBm floor in the spectrum viewport's normalized device
@@ -19286,6 +19321,10 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
     // the background is on. Off, nothing is created, uploaded or drawn.
     const bool drawsBackground = prepareBackgroundLayer(batch, specRect);
 
+    // Screen-thread plan (D6): the flags' S-meter bars, at the pass's ratio.
+    prepareLevelBarLayers(batch,
+        renderTarget()->pixelSize().width() / static_cast<qreal>(qMax(1, w)));
+
     cb->resourceUpdate(batch);
 
     // ---- Begin render pass ----
@@ -19453,6 +19492,9 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
             cb->setShaderResources(m_ovDynSrb);
             cb->draw(4);
         }
+        // The flags' S-meter bars over everything this pass draws, as the
+        // flags lie over the spectrum.
+        drawLevelBarLayers(cb, h, dpr);
     }
 
     cb->endPass();
@@ -19464,6 +19506,94 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
     // command-build cost the main thread paid.
     PerfMonitor::instance().recordPaintFrame(
         static_cast<double>(paintTimer.nsecsElapsed()) / 1e6);
+}
+
+// Screen-thread plan (D6), NereusSDR-native: the level bar layer.
+void SpectrumWidget::prepareLevelBarLayers(QRhiResourceUpdateBatch* batch, qreal dpr)
+{
+    m_levelBarDraws.clear();
+    m_gpuLevelBars.erase(std::remove_if(m_gpuLevelBars.begin(), m_gpuLevelBars.end(),
+                                        [](const GpuLevelBar& g) { return g.flag.isNull(); }),
+                         m_gpuLevelBars.end());
+    if (!m_ovPipeline || !m_ovSampler) {
+        return;
+    }
+    QRhi* r = rhi();
+    const bool readable = WorkspacePreview::enabled();
+    const QRgb panel = VfoWidget::panelFill().rgba();
+    // children() is the stacking order, bottom first: a higher flag's bar
+    // is drawn over a lower one's, as the flags lie.
+    for (QObject* child : children()) {
+        auto* flag = qobject_cast<VfoWidget*>(child);
+        if (flag == nullptr || flag->isHidden() || !flag->levelBarDrawnElsewhere()) {
+            continue;
+        }
+        const VfoLevelBar* bar = flag->levelBar();
+        const QRect barRect(bar->mapTo(this, QPoint(0, 0)), bar->size());
+        if (bar->isHidden() || barRect.isEmpty() || !rect().contains(barRect)) {
+            continue;
+        }
+        std::size_t index = 0;
+        while (index < m_gpuLevelBars.size() && m_gpuLevelBars[index].flag != flag) {
+            ++index;
+        }
+        if (index == m_gpuLevelBars.size()) {
+            m_gpuLevelBars.emplace_back();
+            m_gpuLevelBars.back().flag = flag;
+        }
+        GpuLevelBar& g = m_gpuLevelBars[index];
+        const QSize px(qMax(1, qRound(bar->width() * dpr)), qMax(1, qRound(bar->height() * dpr)));
+        if (!g.texture || g.pixels != px) {
+            g.srb.reset();
+            g.texture.reset(r->newTexture(QRhiTexture::RGBA8, px));
+            if (!g.texture->create()) {
+                qCWarning(lcSpectrum) << "SpectrumWidget: level bar texture not created" << px;
+                g.texture.reset();
+                continue;
+            }
+            g.srb.reset(r->newShaderResourceBindings());
+            g.srb->setBindings({
+                QRhiShaderResourceBinding::sampledTexture(1,
+                    QRhiShaderResourceBinding::FragmentStage, g.texture.get(), m_ovSampler),
+            });
+            g.srb->create();
+            g.pixels = px;
+            g.uploaded = false;
+        }
+        if (!g.uploaded || g.revision != bar->pictureRevision() || g.panel != panel
+            || g.readableText != readable) {
+            // Drawn in the backing store's format, as the flag drew it, then
+            // reordered for the texture.
+            const QImage picture = flag->levelBarPicture(dpr)
+                                       .convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+            batch->uploadTexture(g.texture.get(), QRhiTextureUploadEntry(0, 0,
+                QRhiTextureSubresourceUploadDescription(picture)));
+            g.revision = bar->pictureRevision();
+            g.panel = panel;
+            g.readableText = readable;
+            g.uploaded = true;
+            ++m_levelBarUploads;
+        }
+        m_levelBarDraws.emplace_back(index, barRect);
+    }
+}
+
+void SpectrumWidget::drawLevelBarLayers(QRhiCommandBuffer* cb, int widgetH, float dpr)
+{
+    // The overlay pipeline and quad are bound; each bar is that quad over
+    // its own rectangle, blended premultiplied as the window blends the flag.
+    for (const auto& [index, barRect] : m_levelBarDraws) {
+        const GpuLevelBar& g = m_gpuLevelBars[index];
+        if (!g.srb) {
+            continue;
+        }
+        cb->setShaderResources(g.srb.get());
+        cb->setViewport({static_cast<float>(barRect.x()) * dpr,
+                         static_cast<float>(widgetH - barRect.bottom() - 1) * dpr,
+                         static_cast<float>(barRect.width()) * dpr,
+                         static_cast<float>(barRect.height()) * dpr});
+        cb->draw(4);
+    }
 }
 
 void SpectrumWidget::render(QRhiCommandBuffer* cb)
@@ -19551,7 +19681,13 @@ void SpectrumWidget::releaseResources()
     m_dssFallbackTexH = 0;
     m_dssFallbackUploadedGen = ~0ull;
 
+    // Screen-thread plan (D6): the level bar layer, and the flags draw their
+    // bars again until a pass runs.
+    m_levelBarDraws.clear();
+    m_gpuLevelBars.clear();
+
     m_rhiInitialized = false;
+    refreshLevelBarSurfaces();
 }
 
 #endif // NEREUS_GPU_SPECTRUM
@@ -19813,11 +19949,19 @@ VfoWidget* SpectrumWidget::addVfoWidget(int sliceIndex)
     // that changes size (a tab opened or closed), moves, shows or hides
     // marks it (eventFilter).
     w->installEventFilter(this);
+    // Screen-thread plan (D6): while this pan's GPU pass draws the flag's
+    // S-meter bar, a level step asks for a GPU frame only. The bar's own
+    // show, hide and moves pick where it is drawn (eventFilter).
+    if (VfoLevelBar* bar = w->levelBar()) {
+        connect(bar, &VfoLevelBar::pictureChanged, this, [this]() { update(); });
+        bar->installEventFilter(this);
+    }
     w->show();
     w->raise();
     emit flagsRaised();
     // The new slice's marker, whatever else is or is not marking.
     markOverlayDirty();
+    refreshLevelBarSurfaces();
     return w;
 }
 
@@ -19836,6 +19980,82 @@ void SpectrumWidget::removeVfoWidget(int sliceIndex)
         refreshReceiverFlagRegion();
         markOverlayDirty();  // its off-screen arrow, if it had one
     }
+}
+
+// Screen-thread plan (D6), NereusSDR-native.
+void SpectrumWidget::refreshLevelBarSurfaces()
+{
+#ifdef NEREUS_GPU_SPECTRUM
+    const bool gpu = m_rhiInitialized && m_ovPipeline != nullptr && m_levelBarsOnGpu;
+    bool changed = false;
+    // The children, not m_vfoWidgets: a flag being destroyed no longer casts.
+    for (QObject* child : children()) {
+        auto* flag = qobject_cast<VfoWidget*>(child);
+        if (flag == nullptr) {
+            continue;
+        }
+        const bool onGpu = gpu && flag->levelBar() != nullptr && levelBarClearOfOtherWidgets(flag);
+        if (onGpu != flag->levelBarDrawnElsewhere()) {
+            flag->setLevelBarDrawnElsewhere(onGpu);
+            changed = true;
+        }
+    }
+    if (changed) {
+        update();
+    }
+#endif
+}
+
+bool SpectrumWidget::levelBarClearOfOtherWidgets(const VfoWidget* flag) const
+{
+    const VfoLevelBar* bar = flag->levelBar();
+    if (bar == nullptr) {
+        return false;
+    }
+    const QRect inFlag = bar->geometry();
+    const QRect barRect(bar->mapTo(this, QPoint(0, 0)), bar->size());
+    // A bar the pan does not hold whole stays with its flag.
+    if (!rect().contains(barRect)) {
+        return false;
+    }
+    const auto paintsUnder = [](const QObject* o, const QRect& area) {
+        const auto* w = qobject_cast<const QWidget*>(o);
+        return w != nullptr && !w->isWindow() && !w->isHidden() && w->geometry().intersects(area);
+    };
+    // The flag's own children below the bar (the layout keeps them apart).
+    for (const QObject* o : flag->children()) {
+        if (o == bar) {
+            break;
+        }
+        if (paintsUnder(o, inFlag)) {
+            return false;
+        }
+    }
+    // Everything else on this pan, other flags included, below the flag or
+    // above it.
+    for (const QObject* o : children()) {
+        if (o == flag) {
+            continue;
+        }
+#ifdef NEREUS_GPU_SPECTRUM
+        // The Roundtable tags cover the pan but keep clear of every flag
+        // (drawRoundtableTags, m_receiverFlagRegion).
+        if (o == m_roundtableTagLayer) {
+            continue;
+        }
+#endif
+        if (paintsUnder(o, barRect)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void SpectrumWidget::setLevelBarsOnGpuForTest(bool on)
+{
+    m_levelBarsOnGpu = on;
+    refreshLevelBarSurfaces();
+    update();
 }
 
 VfoWidget* SpectrumWidget::vfoWidget(int sliceIndex) const
