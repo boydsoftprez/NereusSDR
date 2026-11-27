@@ -11,6 +11,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-26 - dispatchFftFrameToPans hands each pan its frame for the
+//                pan's reduction thread (submitSpectrumLinear) instead of
+//                reducing it on the screen thread (screen-thread plan, D7).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-27: The CPU tick re-measures the system tile for the chrome bar
 //               only when the row's label or value changed. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -10674,7 +10678,9 @@ void MainWindow::dispatchFftFrameToPans(int streamIndex,
             // operator's Cal Offset and never written over it.
             sw->setStationCalOffsetDb(
                 static_cast<float>(m_radioModel->rxMeterOffsetDbForStream(streamIndex)));
-            sw->updateSpectrumLinear(streamIndex, binsLinear,
+            // Screen-thread plan Task 15: the pan reduces the frame on its
+            // own reduction thread and draws the rows when they come back.
+            sw->submitSpectrumLinear(streamIndex, binsLinear,
                                      windowEnb, dbmOffset,
                                      computedAfterInputPurge);
         }

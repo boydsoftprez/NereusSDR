@@ -1,4 +1,8 @@
 // Modification history (NereusSDR):
+//   2026-11-26 - submitSpectrumLinear reduces a frame on the pan's own
+//                reduction thread; the reducers and averagers moved into
+//                PanSpectrumPipeline (screen-thread plan, D7). J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-27: After a screen-thread stall the waterfall catches up over
 //               the next frames, at most two rows a frame, instead of
 //               jumping every queued row at once (m_wfCatchUp,
@@ -623,6 +627,8 @@ mw0lge@grange-lane.co.uk
 #include "core/spectrum/PeakBlobDetector.h"
 #include "core/spectrum/SpectrumAvenger.h"
 #include "core/spectrum/SpectrumReducer.h"
+#include "core/spectrum/PanSpectrumPipeline.h"
+#include "core/spectrum/SpectrumReductionThread.h"
 
 #include <array>
 #include <limits>
@@ -1366,12 +1372,14 @@ public:
     /// rise: the trace pipeline averages over ~3 s and during that window the
     /// trace shows a blend of pre-MOX RX state and post-MOX TX state, which
     /// looks like mic-driven content overlaid on the tune tone).
+    //
+    // Screen-thread plan Task 15: the averagers live in the pan's reduction
+    // pipeline, off the screen thread, so this asks for the reset and the
+    // next frame the pan reduces starts from it.
     void clearAvengers()
     {
-        m_spectrumReducer.clearAveraging();
-        m_waterfallReducer.clearAveraging();
-        m_extendedSpectrumAvenger.clear();
-        m_extendedWaterfallAvenger.clear();
+        requestSpectrumAveragingClear();
+        requestWaterfallAveragingClear();
     }
 
     // The pan's saved choice, separate from whether a measured Clarity
@@ -2765,9 +2773,34 @@ public slots:
     // before the last FFT input purge (the window compares the frame's
     // generation with the pool's). Such a frame is drawn as any other, but
     // it does not end the waterfall's hold after a key edge.
+    //
+    // Screen-thread plan Task 15: the reduction itself (detector, averaging,
+    // the replan fade, the visual notch, the waterfall row's median) is
+    // NereusSDR::PanSpectrumPipeline. Here it runs in the call, on the
+    // screen thread, unless frames are already queued for the pan's
+    // reduction thread (then this one joins them, to keep their order).
     void updateSpectrumLinear(int receiverId, const QVector<float>& binsLinear,
                               double windowEnb, double dbmOffset,
                               bool computedAfterInputPurge = true);
+    // The same frame, reduced on the pan's own reduction thread
+    // (NereusSDR::SpectrumReductionThread). The settings are taken now, on
+    // the screen thread; the reduced rows come back to it and are drawn as
+    // updateSpectrumLinear draws them. Frames are reduced one at a time in
+    // arrival order, so a pan shows exactly what updateSpectrumLinear
+    // would have shown. MainWindow::dispatchFftFrameToPans feeds pans here.
+    void submitSpectrumLinear(int receiverId, const QVector<float>& binsLinear,
+                              double windowEnb, double dbmOffset,
+                              bool computedAfterInputPurge = true);
+    // Test seam: no frame is queued for or being reduced on the thread.
+    bool localReductionIdleForTest() const
+    {
+        return !m_localReductionInFlight && m_localReductionQueue.empty();
+    }
+    // Test seam: the pan's reduction thread, once a frame has gone to it.
+    QThread* reductionThreadForTest()
+    {
+        return m_reductionThread ? m_reductionThread->thread() : nullptr;
+    }
 
     // NF-aware grid slot — wired to ClarityController::noiseFloorChanged in MainWindow.
     // From Thetis console.cs:46074-46086 [v2.10.3.13] tmrAutoAGC_Tick NF grid block.
@@ -4066,9 +4099,19 @@ private:
     /// marker exists. Mirrors the Thetis gate plus the _tnf_active half of
     /// its per-notch _Use flag.
     bool visualNotchWillDent() const;
+    // The dent for a pipeline frame: a copy of this frame's markers and
+    // window, applied off the screen thread. Empty when nothing dents.
+    std::function<void(QVector<float>&)> visualNotchDentForFrame() const;
     /// Subtract the notch skirts from `pixels` in place. Safe on either
     /// plane's array; the caller decides which.
     void applyVisualNotchDent(QVector<float>& pixels) const;
+    /// The same dent from explicit markers and window, touching nothing of
+    /// the widget, so a pipeline frame can run it off the screen thread
+    /// (visualNotchDentForFrame).
+    static void applyVisualNotchDent(QVector<float>& pixels,
+                                     const QVector<NotchMarker>& markers,
+                                     double windowCentreHz, double windowSpanHz,
+                                     double notchMinWidthHz);
     /// The pristine (undented) spectrum pixels. Consumers that MEASURE
     /// rather than draw read this, never m_renderedPixels.
     const QVector<float>& measurementPixels() const;
@@ -4236,20 +4279,49 @@ private:
     // The widget still supplies ReducerConfig::pixels from its own geometry,
     // so rendering is unchanged; the dependency is now explicit rather than
     // baked into the reduction stage.
-    NereusSDR::SpectrumReducer m_spectrumReducer;
-    NereusSDR::SpectrumReducer m_waterfallReducer;
-
-    // Extended mode needs one composition buffer and avenger per plane so
-    // the DDC island and wideband wings can be combined in linear power.
-    // Normal rendering and daemon endpoints continue to use SpectrumReducer.
-    QVector<float> m_extendedSpectrumLinearPixels;
-    QVector<float> m_extendedWaterfallLinearPixels;
-    NereusSDR::SpectrumAvenger m_extendedSpectrumAvenger;
-    NereusSDR::SpectrumAvenger m_extendedWaterfallAvenger;
-    // The extended trace's wing pixels that held no data this frame, and
-    // per pixel the frames with data since it last held none.
-    QVector<bool> m_extendedSpectrumPlaceholder;
-    QVector<int> m_extendedSpectrumFramesWithData;
+    //
+    // Screen-thread plan Task 15: both reducers, the extended view's
+    // composition buffers and averagers, and the FFT-replan fade moved into
+    // NereusSDR::PanSpectrumPipeline, which reduces this pan's frames on its
+    // own thread (submitSpectrumLinear) or in the call
+    // (updateSpectrumLinear). The screen thread hands each frame its
+    // settings by value and takes the reduced rows back.
+    std::shared_ptr<NereusSDR::PanSpectrumPipeline> m_localPipeline{
+        std::make_shared<NereusSDR::PanSpectrumPipeline>()};
+    std::unique_ptr<NereusSDR::SpectrumReductionThread> m_reductionThread;
+    struct LocalReductionJob {
+        NereusSDR::PanReductionInput input;
+        int receiverId{-1};
+        bool computedAfterInputPurge{true};
+        bool imdSourceEligible{false};
+        // m_localReductionEpoch when the frame arrived.
+        quint64 epoch{0};
+    };
+    // Frames that arrived while another was being reduced, in order.
+    std::deque<LocalReductionJob> m_localReductionQueue;
+    bool m_localReductionInFlight{false};
+    // Moved by a key edge (setDisplayKeyed): a frame that arrived before it
+    // and is drawn after it does not end the waterfall's hold, as it would
+    // not have when it was drawn before the edge.
+    quint64 m_localReductionEpoch{0};
+    // Pipeline state changes waiting for the next frame (an averaging
+    // reset, an FFT replan): the pipeline applies them before reducing it.
+    bool m_pendingSpectrumAveragingClear{false};
+    bool m_pendingWaterfallAveragingClear{false};
+    bool m_pendingReplan{false};
+    void requestSpectrumAveragingClear() { m_pendingSpectrumAveragingClear = true; }
+    void requestWaterfallAveragingClear() { m_pendingWaterfallAveragingClear = true; }
+    // Takes the frame's settings, as updateSpectrumLinear did before it
+    // reduced; empty when the frame draws nothing.
+    std::optional<LocalReductionJob> prepareLocalReduction(
+        int receiverId, const QVector<float>& binsLinear, double windowEnb,
+        double dbmOffset, bool computedAfterInputPurge);
+    // Hands the job the drawn rows its reduction starts from.
+    void attachDrawnRows(LocalReductionJob& job);
+    void reduceNextQueuedFrame();
+    // Draws a reduced frame, as updateSpectrumLinear did after it reduced.
+    void finishLocalReduction(const LocalReductionJob& job,
+                              NereusSDR::PanReducedFrame&& frame);
     // The row the noise floor measures when it is not the trace: the
     // average with its starting value taken out while it warms up, with NaN
     // for wing pixels that hold no data (or, on a remote pan, the Core's
@@ -4802,7 +4874,12 @@ private:
     // multiplier vs the rolling baseline of tile intensity).
     int   m_wfBlankerThresholdDb{6};
     // Replaces rowDbm with the last good row when it is a burst.
-    void  blankWaterfallRow(QVector<float>& rowDbm);
+    // rowMedianDb, when it holds a value, is the row's median as the
+    // blanker takes it (from the pipeline's NereusSDR::WaterfallRowMiddle;
+    // an empty inner value is a row with no finite bin), so the blanker
+    // does not select it from the row again.
+    void  blankWaterfallRow(QVector<float>& rowDbm,
+                            std::optional<std::optional<float>> rowMedianDb = std::nullopt);
     void  resetWaterfallBlanker();
 
     // From AetherSDR src/gui/SpectrumWidget.h:1426-1427 [@1e0718ad]
@@ -4932,6 +5009,9 @@ private:
     // is the "first-class waterfall" option-A fix from the 2026-05-25
     // bench session.
     QVector<float>     m_pendingWfPixelsDbm;
+    // Screen-thread plan Task 15: the middle values of m_pendingWfPixelsDbm,
+    // taken with it on the reduction thread, for the impulse blanker.
+    NereusSDR::WaterfallRowMiddle m_pendingWfRowMiddle;
     bool               m_pendingWfPixelsDbmDirty{false};
     quint64            m_pendingWfImdAcceptedOrdinal{0};
     // Set on a key or un-key edge (setDisplayKeyed), cleared by the first
@@ -5324,9 +5404,8 @@ private:
     // last good rendered pixels at the moment of replan and crossfade the
     // first kReplanFadeFrames frames of the new resolution against them so
     // the trace dissolves smoothly into the new layout.
-    QVector<float> m_postReplanFrozenDb;
-    int            m_postReplanFrameCount{0};
-    static constexpr int kReplanFadeFrames = 8;
+    // Screen-thread plan Task 15: the frozen trace, its frame count and
+    // kReplanFadeFrames are NereusSDR::PanSpectrumPipeline's now.
 
     // Per-frame + smoothed noise-floor estimates — source-first port of
     // Thetis display.cs:4633-4636 [v2.10.3.13]:

@@ -8,6 +8,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-26 - The spectrum's per-frame reduction (detector, averaging,
+//                replan fade, visual notch, extended wings' composition,
+//                the waterfall row's median for NB Blank) runs on the pan's
+//                own reduction thread (submitSpectrumLinear,
+//                PanSpectrumPipeline); the screen thread takes the settings
+//                and draws the reduced rows (screen-thread plan, D7).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-27 J.J. Boyd / KG4VCF : after a screen-thread stall the local
 //                 waterfall catches up over the next frames, at most two
 //                 rows a frame and twice the row rate while more than a row
@@ -1286,6 +1293,9 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
 
 SpectrumWidget::~SpectrumWidget()
 {
+    // Screen-thread plan Task 15: the reduction thread stops (after the
+    // frame it is reducing, if any) before anything it reports to goes.
+    m_reductionThread.reset();
     auto& pans = spectrumPeaksPans();
     pans.erase(std::remove(pans.begin(), pans.end(), this), pans.end());
     prepareForShutdown();
@@ -2773,10 +2783,8 @@ void SpectrumWidget::resetPanDisplayOverridesImpl(const QStringList& bases)
     // Averaging and detector: a new mode must not inherit the old one's
     // running state (as setSpectrumAveraging() / setWaterfallAveraging() /
     // setWfAverageMode() do).
-    m_spectrumReducer.clearAveraging();
-    m_extendedSpectrumAvenger.clear();
-    m_waterfallReducer.clearAveraging();
-    m_extendedWaterfallAvenger.clear();
+    requestSpectrumAveragingClear();
+    requestWaterfallAveragingClear();
 
     // Waterfall AGC (as setWfAgcEnabled() does on a change).
     if (m_wfAgcEnabled != oldWfAgc) {
@@ -2887,6 +2895,10 @@ void SpectrumWidget::invalidateRemoteSpectrumFrame()
         markOverlayDirty();
     }
     m_remoteSpectrum = true;
+    // Screen-thread plan Task 15: local frames still waiting to be reduced
+    // are not drawn on a remote pan (finishLocalReduction drops the one
+    // being reduced).
+    m_localReductionQueue.clear();
     recomputeExtendedMode();
     m_remoteCodec = {};
     m_pxPeakHold.clear();
@@ -2900,6 +2912,7 @@ void SpectrumWidget::invalidateRemoteSpectrumFrame()
     m_undentedPixels.clear();
     m_wfRenderedPixels.clear();
     m_pendingWfPixelsDbm.clear();
+    m_pendingWfRowMiddle = {};
     m_pendingWfPixelsDbmDirty = false;
     m_pendingRemoteWide.clear();
     m_lastFullBinsDbm.clear();
@@ -4385,8 +4398,7 @@ void SpectrumWidget::setAverageMode(AverageMode m)
     // carry stale averager state forward.  Mirrors WDSP analyzer.c:
     // SetDisplayAverageMode at :1854 [v2.10.3.13] which re-init's the
     // av_sum / av_buff accumulators on mode change.
-    m_spectrumReducer.clearAveraging();
-    m_extendedSpectrumAvenger.clear();
+    requestSpectrumAveragingClear();
     scheduleSettingsSave();
     update();
 }
@@ -4417,8 +4429,7 @@ void SpectrumWidget::setSpectrumAveraging(SpectrumAveraging a)
     m_spectrumAveraging = a;
     // Reset avenger state so mode change doesn't carry stale history.
     // From WDSP analyzer.c:1854 [v2.10.3.13] SetDisplayAverageMode re-init.
-    m_spectrumReducer.clearAveraging();
-    m_extendedSpectrumAvenger.clear();
+    requestSpectrumAveragingClear();
     scheduleSettingsSave();
     update();
     announceDisplaySetting(QStringLiteral("DisplaySpectrumAveraging"));
@@ -4437,8 +4448,7 @@ void SpectrumWidget::setWaterfallAveraging(SpectrumAveraging a)
     if (m_waterfallAveraging == a) { return; }
     m_waterfallAveraging = a;
     // Reset waterfall avenger state on mode change (analyzer.c:1854 [v2.10.3.13]).
-    m_waterfallReducer.clearAveraging();
-    m_extendedWaterfallAvenger.clear();
+    requestWaterfallAveragingClear();
     scheduleSettingsSave();
     update();
     announceDisplaySetting(QStringLiteral("DisplayWaterfallAveraging"));
@@ -5376,6 +5386,9 @@ void SpectrumWidget::setDisplayKeyed(bool keyed, qint64 holdLengthMs, int bandKe
     // waterfall ticker holds is from before the edge. It is not drawn again
     // (onWaterfallTick has the cites).
     m_pendingWfPixelsStaleSinceKeyEdge = true;
+    // Screen-thread plan Task 15: a frame that arrived before this edge is
+    // from before it, however late its reduction comes back.
+    ++m_localReductionEpoch;
     if (keyed) {
         // The run level is kept for the band, not reset.
         // From Thetis display.cs:7682-7685 [v2.10.3.15]:
@@ -6398,7 +6411,8 @@ void SpectrumWidget::resetWaterfallBlanker()
 // The row that replaces a burst, and the fallback fill, are in dBm because
 // the row is.
 // "Transmitting" is this pan keyed (m_moxOverlay), as stop-on-TX reads it.
-void SpectrumWidget::blankWaterfallRow(QVector<float>& rowDbm)
+void SpectrumWidget::blankWaterfallRow(QVector<float>& rowDbm,
+                                       std::optional<std::optional<float>> rowMedianDb)
 {
     // NB Waterfall Blanker (#277) — suppress impulse rows.
     // Skip entirely during TX: with show-tx-in-waterfall enabled, TX-era tiles
@@ -6416,9 +6430,14 @@ void SpectrumWidget::blankWaterfallRow(QVector<float>& rowDbm)
     // for the first 8 receive rows.
     if (m_wfBlankerEnabled && !(m_moxOverlay || m_txActiveForTest)) {
         const int binCount = rowDbm.size();
-        const WaterfallImpulseBlanker::Decision decision = m_wfBlanker.judge(
-            rowDbm.constData(), static_cast<std::size_t>(binCount),
-            static_cast<float>(m_wfBlankerThresholdDb));
+        // Screen-thread plan Task 15: a row whose median the reduction
+        // thread already took is judged on it, without selecting it again.
+        const WaterfallImpulseBlanker::Decision decision = rowMedianDb.has_value()
+            ? m_wfBlanker.judgeMedian(*rowMedianDb,
+                                      static_cast<float>(m_wfBlankerThresholdDb))
+            : m_wfBlanker.judge(
+                rowDbm.constData(), static_cast<std::size_t>(binCount),
+                static_cast<float>(m_wfBlankerThresholdDb));
         switch (decision.verdict) {
         case WaterfallImpulseBlanker::Verdict::Blanked:
             // Impulse detected — replace with last good row (interpolate)
@@ -6769,8 +6788,7 @@ void SpectrumWidget::setWfAverageMode(AverageMode m)
     if (m_wfAverageMode == m) { return; }
     m_wfAverageMode = m;
     // Reset waterfall avenger on mode change (analyzer.c:1854 [v2.10.3.13]).
-    m_waterfallReducer.clearAveraging();
-    m_extendedWaterfallAvenger.clear();
+    requestWaterfallAveragingClear();
     scheduleSettingsSave();
     update();
 }
@@ -7375,8 +7393,73 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
                                           double dbmOffset,
                                           bool computedAfterInputPurge)
 {
-    if (m_remoteSpectrum) { return; }
-    if (binsLinear.isEmpty()) { invalidateImdMeasurement(); return; }
+    // Screen-thread plan Task 15: a frame arriving while earlier ones wait
+    // for the reduction thread joins them, so every frame keeps its turn.
+    if (m_localReductionInFlight || !m_localReductionQueue.empty()) {
+        submitSpectrumLinear(receiverId, binsLinear, windowEnb, dbmOffset,
+                             computedAfterInputPurge);
+        return;
+    }
+    std::optional<LocalReductionJob> job = prepareLocalReduction(
+        receiverId, binsLinear, windowEnb, dbmOffset, computedAfterInputPurge);
+    if (!job) { return; }
+    attachDrawnRows(*job);
+    NereusSDR::PanReducedFrame frame = m_localPipeline->process(std::move(job->input));
+    finishLocalReduction(*job, std::move(frame));
+}
+
+void SpectrumWidget::submitSpectrumLinear(int receiverId,
+                                          const QVector<float>& binsLinear,
+                                          double windowEnb,
+                                          double dbmOffset,
+                                          bool computedAfterInputPurge)
+{
+    std::optional<LocalReductionJob> job = prepareLocalReduction(
+        receiverId, binsLinear, windowEnb, dbmOffset, computedAfterInputPurge);
+    if (!job) { return; }
+    m_localReductionQueue.push_back(std::move(*job));
+    reduceNextQueuedFrame();
+}
+
+void SpectrumWidget::reduceNextQueuedFrame()
+{
+    if (m_localReductionInFlight || m_localReductionQueue.empty()) { return; }
+    if (!m_reductionThread) {
+        m_reductionThread = std::make_unique<NereusSDR::SpectrumReductionThread>(
+            QStringLiteral("SpectrumReduce%1").arg(m_panIndex));
+    }
+    auto job = std::make_shared<LocalReductionJob>(std::move(m_localReductionQueue.front()));
+    m_localReductionQueue.pop_front();
+    // The drawn rows now, after every earlier frame was drawn: what the
+    // reduction starts from had it run on this thread.
+    attachDrawnRows(*job);
+    m_localReductionInFlight = true;
+    const std::shared_ptr<NereusSDR::PanSpectrumPipeline> pipeline = m_localPipeline;
+    // The widget outlives the job: its destructor stops the thread first,
+    // and a reply still queued to it is dropped with it.
+    m_reductionThread->post([this, pipeline, job]() {
+        auto frame = std::make_shared<NereusSDR::PanReducedFrame>(
+            pipeline->process(std::move(job->input)));
+        QMetaObject::invokeMethod(this, [this, job, frame]() {
+            m_localReductionInFlight = false;
+            finishLocalReduction(*job, std::move(*frame));
+            reduceNextQueuedFrame();
+        }, Qt::QueuedConnection);
+    });
+}
+
+void SpectrumWidget::attachDrawnRows(LocalReductionJob& job)
+{
+    job.input.renderedPixels = m_renderedPixels;
+    job.input.wfRenderedPixels = m_wfRenderedPixels;
+}
+
+std::optional<SpectrumWidget::LocalReductionJob> SpectrumWidget::prepareLocalReduction(
+    int receiverId, const QVector<float>& binsLinear, double windowEnb,
+    double dbmOffset, bool computedAfterInputPurge)
+{
+    if (m_remoteSpectrum) { return std::nullopt; }
+    if (binsLinear.isEmpty()) { invalidateImdMeasurement(); return std::nullopt; }
     if (m_imdLocalSource != receiverId) { invalidateImdMeasurement(); }
     m_imdLocalSource = receiverId;
     m_localSpectrumSource = receiverId;
@@ -7396,23 +7479,13 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
     // and a visible step in the spectrum trace.  Clearing both avengers
     // here trades a brief 1-2 frame flicker of un-smoothed data for the
     // cleaner cross-resolution transition.
+    //
+    // Screen-thread plan Task 15: the pipeline captures the last good trace
+    // and clears its averagers before it reduces the next frame
+    // (PanSpectrumPipeline::process).
     if (!m_fullLinearBins.isEmpty()
         && m_fullLinearBins.size() != binsLinear.size()) {
-        // Capture the last good trace BEFORE clearing the avenger.  The
-        // first kReplanFadeFrames frames at the new resolution will blend
-        // against this snapshot so the new trace dissolves in instead of
-        // snapping into place.  No fade if m_renderedPixels was empty
-        // (cold start — no prior frame to blend against).
-        if (!m_renderedPixels.isEmpty()) {
-            m_postReplanFrozenDb = m_renderedPixels;
-            m_postReplanFrameCount = 0;
-        } else {
-            m_postReplanFrozenDb.clear();
-        }
-        m_spectrumReducer.clearAveraging();
-        m_waterfallReducer.clearAveraging();
-        m_extendedSpectrumAvenger.clear();
-        m_extendedWaterfallAvenger.clear();
+        m_pendingReplan = true;
     }
 
     m_fullLinearBins = binsLinear;
@@ -7485,40 +7558,7 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
     // Outside extended mode an empty slice still means nothing to draw, and
     // that path returns exactly as it always did. Found by Codex on PR #318.
     const bool islandVisible = (sliceCount > 0) && (islandWidth > 0);
-    if (!islandVisible && !m_extendedMode) { return; }
-
-    const double pixPerBin = islandVisible
-        ? static_cast<double>(islandWidth) / sliceCount
-        : 1.0;
-    const double binPerPix = (pixPerBin > 0.0) ? 1.0 / pixPerBin : 1.0;
-    const double invEnb    = 1.0 / qMax(windowEnb, 1e-9);
-    // dbmOffset folded into the avenger's power-domain scale so that
-    // 10·log10(linear · scale) == 10·log10(linear) + dbmOffset, matching
-    // FFTEngine.cpp:348 [v2.10.3.13] (binsDbm = 10·log10 + offset).
-    const double dbmScale  = std::pow(10.0, dbmOffset / 10.0);
-    const QVector<double> noCorrection;
-
-    // 3DSS wide channel feed: m_fullLinearBins (this whole FFT frame,
-    // unsliced) converted to dBm at full bin resolution, so
-    // buildDssWideRow() can window bins outside visibleBinRange() using
-    // the SAME calibration as the exact channel above (same dbmScale).
-    // Deliberately skips detector reduction and avenger averaging -- both
-    // are display-pixel/view-width concerns, and DssRenderer applies its
-    // own independent temporal smoothing to whatever it receives (see
-    // smoothDssRow() in DssRenderer.cpp), so a second averaging pass here
-    // would just blur what that smoothing already handles. The conversion
-    // itself mirrors SpectrumAvenger::apply()'s avMode==0 "no averaging"
-    // case -- WDSP avenger() analyzer.c:464-554 [v2.10.3.13], case 0 at
-    // analyzer.c:495-501: dbm = 10*log10(scale * linear) -- with the same
-    // 1.0e-60 log floor SpectrumAvenger.cpp:65 uses. Gated on Mode3D:
-    // nothing reads m_lastFullBinsDbm in 2D (pushDssRow() never runs).
-    if (m_spectrumRenderMode == SpectrumRenderMode::Mode3D) {
-        m_lastFullBinsDbm.resize(m_fullLinearBins.size());
-        for (int i = 0; i < m_fullLinearBins.size(); ++i) {
-            m_lastFullBinsDbm[i] = static_cast<float>(
-                10.0 * std::log10(dbmScale * m_fullLinearBins[i] + 1.0e-60));
-        }
-    }
+    if (!islandVisible && !m_extendedMode) { return std::nullopt; }
 
     auto avengerMode = [](SpectrumAveraging m) -> int {
         // Wire-format integer codes per WDSP analyzer.c:464 [v2.10.3.13].
@@ -7531,9 +7571,15 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
         }
     };
 
+    LocalReductionJob job;
+    NereusSDR::PanReductionInput& in = job.input;
+    in.binsLinear = binsLinear;
+    in.windowEnb = windowEnb;
+    in.dbmOffset = dbmOffset;
+
     // Crop window + stream geometry, identical for both planes.  These are
     // the four members the reducer used to read directly off the widget.
-    NereusSDR::ReducerConfig cfg;
+    NereusSDR::ReducerConfig& cfg = in.geometry;
     cfg.pixels         = displayWidth;
     cfg.centreHz       = m_centerHz;
     cfg.spanHz         = m_bandwidthHz;
@@ -7548,106 +7594,48 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
         ? qMax(1, kMillisecondsPerSecond / intervalMs) : kFallbackAverageFps;
 
     // --- Spectrum plane: detector -> avenger -> m_renderedPixels (dBm) ---
-    cfg.detector    = m_spectrumDetector;
-    cfg.averageMode = avengerMode(m_spectrumAveraging);
-    cfg.averageAlpha  = static_cast<double>(m_spectrumAverageAlpha);
-    cfg.averageFrames = SpectrumAvenger::windowFramesForTimeMs(
+    in.spectrum.detector      = m_spectrumDetector;
+    in.spectrum.averageMode   = avengerMode(m_spectrumAveraging);
+    in.spectrum.averageAlpha  = static_cast<double>(m_spectrumAverageAlpha);
+    in.spectrum.averageFrames = SpectrumAvenger::windowFramesForTimeMs(
         m_spectrumAverageTimeMs, averageFps);
-    m_spectrumReducer.setConfig(cfg);
-    if (!m_extendedMode) {
-        // Keep the extracted reducer as the normal display path and as the
-        // implementation shared with nereusd.
-        m_spectrumReducer.reduce(binsLinear, windowEnb, dbmOffset,
-                                 m_renderedPixels, &m_noiseFloorMeasurement);
-        m_noiseFloorMeasurementFresh = !m_noiseFloorMeasurement.isEmpty();
-    } else {
-        // Extended mode composes the DDC island and the wideband wings in
-        // linear power before the common avenger runs.
-        if (m_extendedSpectrumLinearPixels.size() != displayWidth) {
-            m_extendedSpectrumLinearPixels.resize(displayWidth);
-        }
-        if (m_extendedSpectrumAvenger.numPixels() != displayWidth) {
-            m_extendedSpectrumAvenger.resize(displayWidth);
-        }
-        if (islandVisible) {
-            NereusSDR::applySpectrumDetector(
-                m_spectrumDetector, sliceCount, islandWidth, pixPerBin,
-                binPerPix, m_fullLinearBins.constData() + firstBin,
-                m_extendedSpectrumLinearPixels.data() + islandFirstPx,
-                invEnb, 0.0, static_cast<double>(sliceCount), 0.0);
-        }
-        fillWidebandWings(m_extendedSpectrumLinearPixels, islandFirstPx,
-                          islandLastPx, dbmOffset, m_spectrumDetector,
-                          &m_extendedSpectrumPlaceholder);
-        if (cfg.averageMode == SpectrumAvenger::kTimeWindowMode) {
-            m_extendedSpectrumAvenger.setNumAverage(cfg.averageFrames);
-        }
-        m_extendedSpectrumAvenger.apply(
-            m_extendedSpectrumLinearPixels,
-            avengerMode(m_spectrumAveraging),
-            static_cast<double>(m_spectrumAverageAlpha), dbmScale,
-            noCorrection, false, 0.0, m_renderedPixels);
-        // The row the noise floor measures, as the Core's
-        // ExtendedSpectrumReducer writes it: the average with its starting
-        // value taken out while it warms up, and no data (NaN) at a wing
-        // pixel that had none or whose average still holds a placeholder.
-        const int pixels = static_cast<int>(m_extendedSpectrumPlaceholder.size());
-        if (m_extendedSpectrumFramesWithData.size() != pixels) {
-            m_extendedSpectrumFramesWithData.fill(std::numeric_limits<int>::max(), pixels);
-        }
-        const int averageMode = avengerMode(m_spectrumAveraging);
-        const double averageAlpha = static_cast<double>(m_spectrumAverageAlpha);
-        const int averageFrames = m_extendedSpectrumAvenger.numAverage();
-        const auto pixelWarm = [&](int x) {
-            return SpectrumAvenger::warmAfterFrames(m_extendedSpectrumFramesWithData[x],
-                                                    averageMode, averageAlpha, averageFrames);
-        };
-        bool anyNoData = false;
-        for (int x = 0; x < pixels; ++x) {
-            int& frames = m_extendedSpectrumFramesWithData[x];
-            if (m_extendedSpectrumPlaceholder[x]) {
-                frames = 0;
-            } else if (frames < std::numeric_limits<int>::max()) {
-                ++frames;
-            }
-            anyNoData = anyNoData || !pixelWarm(x);
-        }
-        m_noiseFloorMeasurement.clear();
-        if (m_extendedSpectrumAvenger.warmingUp()) {
-            m_extendedSpectrumAvenger.unseededDb(dbmScale, m_noiseFloorMeasurement);
-        }
-        if (anyNoData && pixels == m_renderedPixels.size()) {
-            if (m_noiseFloorMeasurement.size() != pixels) {
-                m_noiseFloorMeasurement = m_renderedPixels;
-            }
-            for (int x = 0; x < pixels; ++x) {
-                if (!pixelWarm(x)) {
-                    m_noiseFloorMeasurement[x] = std::numeric_limits<float>::quiet_NaN();
-                }
-            }
-        }
-        m_noiseFloorMeasurementFresh = !m_noiseFloorMeasurement.isEmpty();
-    }
 
-    // FFT-replan crossfade (Option A from the 2026-05-08 design).  For the
-    // first kReplanFadeFrames after a resolution change, blend the
-    // avenger's output with the frozen pre-replan trace using a linear
-    // ramp so the new trace dissolves in instead of snapping.  The
-    // avenger's own history rebuilds during these same frames; by the
-    // time the fade finishes the smoothed values are real.
-    if (!m_postReplanFrozenDb.isEmpty()
-        && m_postReplanFrozenDb.size() == m_renderedPixels.size()
-        && m_postReplanFrameCount < kReplanFadeFrames) {
-        const float t = static_cast<float>(m_postReplanFrameCount + 1)
-                      / static_cast<float>(kReplanFadeFrames);
-        const float oneMinusT = 1.0f - t;
-        for (int i = 0; i < m_renderedPixels.size(); ++i) {
-            m_renderedPixels[i] = t * m_renderedPixels[i]
-                                + oneMinusT * m_postReplanFrozenDb[i];
-        }
-        ++m_postReplanFrameCount;
-        if (m_postReplanFrameCount >= kReplanFadeFrames) {
-            m_postReplanFrozenDb.clear();  // free the buffer once done
+    // --- Waterfall plane: own detector + avenger -> m_wfRenderedPixels ---
+    in.waterfall.detector      = m_waterfallDetector;
+    in.waterfall.averageMode   = avengerMode(m_waterfallAveraging);
+    in.waterfall.averageAlpha  = static_cast<double>(m_waterfallAverageAlpha);
+    in.waterfall.averageFrames = SpectrumAvenger::windowFramesForTimeMs(
+        m_waterfallAverageTimeMs, averageFps);
+
+    // Pipeline state changed since the last frame reduced.
+    in.clearSpectrumAveraging = m_pendingSpectrumAveragingClear;
+    in.clearWaterfallAveraging = m_pendingWaterfallAveragingClear;
+    in.replan = m_pendingReplan;
+    m_pendingSpectrumAveragingClear = false;
+    m_pendingWaterfallAveragingClear = false;
+    m_pendingReplan = false;
+
+    in.extendedMode = m_extendedMode;
+    if (m_extendedMode) {
+        // Extended mode composes the DDC island and the wideband wings in
+        // linear power before the common avenger runs. The wings come from
+        // this pan's wideband bins, so they are taken here with the frame;
+        // the pipeline puts them beside the island.
+        in.islandVisible = islandVisible;
+        in.firstBin = firstBin;
+        in.sliceCount = sliceCount;
+        in.islandFirstPx = islandFirstPx;
+        in.islandLastPx = islandLastPx;
+        const bool wingsWritten = displayWidth > 0 && m_bandwidthHz > 0.0;
+        QVector<float> spectrumWings(displayWidth);
+        fillWidebandWings(spectrumWings, islandFirstPx, islandLastPx, dbmOffset,
+                          m_spectrumDetector, &in.spectrumPlaceholder);
+        QVector<float> waterfallWings(displayWidth);
+        fillWidebandWings(waterfallWings, islandFirstPx, islandLastPx, dbmOffset,
+                          m_waterfallDetector);
+        if (wingsWritten) {
+            in.spectrumWings = std::move(spectrumWings);
+            in.waterfallWings = std::move(waterfallWings);
         }
     }
 
@@ -7659,53 +7647,7 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
     // the dent (display.cs:5269, :5280, :5337 [v2.10.3.15]) and so are still
     // fed from m_renderedPixels below.  Do NOT "protect" them: that would be
     // a divergence, not a fix.
-    if (visualNotchWillDent()) {
-        m_undentedPixels = m_renderedPixels;
-        applyVisualNotchDent(m_renderedPixels);
-    } else if (!m_undentedPixels.isEmpty()) {
-        m_undentedPixels.clear();
-    }
-
-    // --- Waterfall plane: own detector + avenger -> m_wfRenderedPixels ---
-    // Thetis runs separate analyzer planes for spectrum and waterfall (see
-    // ANALYZER_INFO[] in analyzer.c).  DetType + AvMode are independent,
-    // which is why this is a second reducer and not a second call on the
-    // first: each carries its own avenger accumulators.
-    cfg.detector    = m_waterfallDetector;
-    cfg.averageMode = avengerMode(m_waterfallAveraging);
-    cfg.averageAlpha  = static_cast<double>(m_waterfallAverageAlpha);
-    cfg.averageFrames = SpectrumAvenger::windowFramesForTimeMs(
-        m_waterfallAverageTimeMs, averageFps);
-    m_waterfallReducer.setConfig(cfg);
-    if (!m_extendedMode) {
-        m_waterfallReducer.reduce(binsLinear, windowEnb, dbmOffset,
-                                  m_wfRenderedPixels);
-    } else {
-        if (m_extendedWaterfallLinearPixels.size() != displayWidth) {
-            m_extendedWaterfallLinearPixels.resize(displayWidth);
-        }
-        if (m_extendedWaterfallAvenger.numPixels() != displayWidth) {
-            m_extendedWaterfallAvenger.resize(displayWidth);
-        }
-        if (islandVisible) {
-            NereusSDR::applySpectrumDetector(
-                m_waterfallDetector, sliceCount, islandWidth, pixPerBin,
-                binPerPix, m_fullLinearBins.constData() + firstBin,
-                m_extendedWaterfallLinearPixels.data() + islandFirstPx,
-                invEnb, 0.0, static_cast<double>(sliceCount), 0.0);
-        }
-        fillWidebandWings(m_extendedWaterfallLinearPixels, islandFirstPx,
-                          islandLastPx, dbmOffset, m_waterfallDetector);
-        if (cfg.averageMode == SpectrumAvenger::kTimeWindowMode) {
-            m_extendedWaterfallAvenger.setNumAverage(cfg.averageFrames);
-        }
-        m_extendedWaterfallAvenger.apply(
-            m_extendedWaterfallLinearPixels,
-            avengerMode(m_waterfallAveraging),
-            static_cast<double>(m_waterfallAverageAlpha), dbmScale,
-            noCorrection, false, 0.0, m_wfRenderedPixels);
-    }
-
+    //
     // Visual notch, waterfall plane.  Thetis re-runs modifyDataForNotches on
     // the waterfall array after `data = current_waterfall_data` (:6567), under
     // the same MOX gate - display.cs:6579-6586 [v2.10.3.15].  A second
@@ -7719,12 +7661,40 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
     // NereusSDR has no such tracker - m_wfLowThreshold is a persisted user
     // setting, and pushWaterfallRow is the only consumer of
     // m_wfRenderedPixels.
-    if (visualNotchWillDent()) {
-        applyVisualNotchDent(m_wfRenderedPixels);
+    //
+    // Screen-thread plan Task 15: the pipeline dents both planes with the
+    // markers and window this frame arrived with.
+    in.notchDent = visualNotchDentForFrame();
+
+    // The 3DSS wide channel's full-resolution dBm row (PanSpectrumPipeline
+    // has the note). Gated on Mode3D: nothing reads m_lastFullBinsDbm in 2D.
+    in.fullBinsDbm = (m_spectrumRenderMode == SpectrumRenderMode::Mode3D);
+
+    job.receiverId = receiverId;
+    job.computedAfterInputPurge = computedAfterInputPurge;
+    job.imdSourceEligible = receiverId >= 0 && !showsTransmitView();
+    job.epoch = m_localReductionEpoch;
+    return job;
+}
+
+void SpectrumWidget::finishLocalReduction(const LocalReductionJob& job,
+                                          NereusSDR::PanReducedFrame&& frame)
+{
+    // A pan that became remote while this frame was reduced draws only the
+    // Core's rows.
+    if (m_remoteSpectrum) { return; }
+
+    m_renderedPixels = std::move(frame.renderedPixels);
+    m_noiseFloorMeasurement = std::move(frame.noiseFloorMeasurement);
+    m_noiseFloorMeasurementFresh = !m_noiseFloorMeasurement.isEmpty();
+    m_undentedPixels = std::move(frame.undentedPixels);
+    m_wfRenderedPixels = std::move(frame.wfRenderedPixels);
+    if (frame.fullBinsDbmValid) {
+        m_lastFullBinsDbm = std::move(frame.fullBinsDbm);
     }
 
     updateReducedSpectrumOverlays();
-    acceptImdVisibleSpectrum(++m_imdLocalFrameSequence, receiverId >= 0 && !showsTransmitView());
+    acceptImdVisibleSpectrum(++m_imdLocalFrameSequence, job.imdSourceEligible);
 
     // Push display-pixel waterfall row -- waterfall AGC + NF-AGC +
     // threshold compute now operate on display pixels per Thetis
@@ -7749,12 +7719,14 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
     // and the drain would replay it under the TX rows.
     if (!m_txExternalWaterfall) {
         m_pendingWfPixelsDbm = m_wfRenderedPixels;
+        m_pendingWfRowMiddle = frame.wfRowMiddle;
         m_pendingWfPixelsDbmDirty = true;
         m_pendingWfImdAcceptedOrdinal = m_imdAcceptedFrameOrdinal;
         // A spectrum from after the key edge: the ticker draws again.
         // One computed before the purge and delivered after the edge is
-        // not from after it, and leaves the hold as it is.
-        if (computedAfterInputPurge) {
+        // not from after it, and leaves the hold as it is. Nor is one that
+        // arrived before the edge and was reduced after it.
+        if (job.computedAfterInputPurge && job.epoch == m_localReductionEpoch) {
             m_pendingWfPixelsStaleSinceKeyEdge = false;
         }
     }
@@ -7876,23 +7848,53 @@ bool SpectrumWidget::visualNotchWillDent() const
 
 void SpectrumWidget::applyVisualNotchDent(QVector<float>& pixels) const
 {
+    applyVisualNotchDent(pixels, m_notchMarkers, m_centerHz, m_bandwidthHz,
+                         m_notchMinWidthHz);
+}
+
+// Screen-thread plan Task 15: the body of the member above, with the
+// widget's window, markers and minimum width passed in, so the reduction
+// thread can dent a frame with the values the frame arrived with.
+std::function<void(QVector<float>&)> SpectrumWidget::visualNotchDentForFrame() const
+{
+    if (!visualNotchWillDent()) { return {}; }
+    const QVector<NotchMarker> markers = m_notchMarkers;
+    const double windowCentreHz = m_centerHz;
+    const double windowSpanHz = m_bandwidthHz;
+    const double notchMinWidthHz = m_notchMinWidthHz;
+    return [markers, windowCentreHz, windowSpanHz, notchMinWidthHz](QVector<float>& pixels) {
+        applyVisualNotchDent(pixels, markers, windowCentreHz, windowSpanHz, notchMinWidthHz);
+    };
+}
+
+void SpectrumWidget::applyVisualNotchDent(QVector<float>& pixels,
+                                          const QVector<NotchMarker>& markers,
+                                          double windowCentreHz, double windowSpanHz,
+                                          double notchMinWidthHz)
+{
     const int n = pixels.size();
-    if (n <= 0 || m_bandwidthHz <= 0.0) { return; }
+    if (n <= 0 || windowSpanHz <= 0.0) { return; }
 
     const float fAttenuation = kNotchDentAttenuationDb;
 
     // A rect the width of the array, so hzToX maps onto the same columns the
     // trace is drawn from regardless of the widget's live geometry.
     const QRect r(0, 0, n, 1);
+    // SpectrumWidget::hzToX on the frame's window.
+    const auto hzToX = [windowCentreHz, windowSpanHz](double hz, const QRect& rect) {
+        double lowHz = windowCentreHz - windowSpanHz / 2.0;
+        double frac = (hz - lowHz) / windowSpanHz;
+        return rect.left() + static_cast<int>(frac * rect.width());
+    };
 
-    for (const NotchMarker& nc : m_notchMarkers) {
+    for (const NotchMarker& nc : markers) {
         if (!nc.active) { continue; } // skip inactive
 
         // From Thetis display.cs:8679-8680 [v2.10.3.15]:
         //   double dNewWidth = n.FWidth < min_notch_wdith ? min_notch_wdith : n.FWidth; // use the min width of filter from WDSP
         //   dNewWidth += 20; // fudge factor to align better with spectrum notch
         const double dNewWidth =
-            ((nc.widthHz < m_notchMinWidthHz) ? m_notchMinWidthHz : nc.widthHz)
+            ((nc.widthHz < notchMinWidthHz) ? notchMinWidthHz : nc.widthHz)
             + kNotchDentFudgeHz;
 
         const double centreHz = nc.freqMhz * 1e6;
@@ -11621,12 +11623,36 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm,
     // Remote rows already carry Core calibration; txWaterfallRow() already
     // added the keyed offset. Only the local receive row needs it here.
     QVector<float> calibratedPixelsDbm = wfPixelsDbm;
+    // Screen-thread plan Task 15: the offset this row took, so the median
+    // the reduction thread took of the uncalibrated row is moved with it.
+    float addedOffsetDb = 0.0f;
     if (!m_remoteSpectrum && !m_moxOverlay) {
         const float offset = displayCalOffsetDb();
         if (offset != 0.0f) {
             for (float& dbm : calibratedPixelsDbm) {
                 dbm += offset;
             }
+            addedOffsetDb = offset;
+        }
+    }
+    // The ticker's row is the reduced frame's waterfall row, and adding one
+    // offset to every bin keeps their order, so its middle values move by
+    // the offset as the bins did (WaterfallImpulseBlanker's median).
+    std::optional<std::optional<float>> rowMedianDb;
+    if (m_wfWritingTickerRow && m_pendingWfRowMiddle.valid
+        && wfPixelsDbm.constData() == m_pendingWfPixelsDbm.constData()) {
+        const NereusSDR::WaterfallRowMiddle& middle = m_pendingWfRowMiddle;
+        if (middle.finiteCount <= 0) {
+            rowMedianDb = std::optional<float>{};
+        } else {
+            float lower = middle.lower;
+            float upper = middle.upper;
+            if (addedOffsetDb != 0.0f) {
+                lower += addedOffsetDb;
+                upper += addedOffsetDb;
+            }
+            rowMedianDb = (middle.finiteCount % 2 == 1)
+                ? upper : 0.5f * (lower + upper);
         }
     }
 
@@ -11647,7 +11673,7 @@ void SpectrumWidget::pushWaterfallRow(const QVector<float>& wfPixelsDbm,
     // the stacked trace is not blanked. A transmit row
     // (pushTxWaterfallRow) passes through untouched, because the blanker
     // stands still while this pan is keyed.
-    blankWaterfallRow(calibratedPixelsDbm);
+    blankWaterfallRow(calibratedPixelsDbm, rowMedianDb);
 
     // 2026-05-25 KG4VCF bench fix: cadence is now driven by
     // m_wfPushTimer (set up in the ctor) at strictly m_wfUpdatePeriodMs
@@ -17168,6 +17194,7 @@ void SpectrumWidget::applyViewWindow(double centreHz, double bandwidthHz)
         m_undentedPixels.clear();
         m_wfRenderedPixels.clear();
         m_pendingWfPixelsDbm.clear();
+        m_pendingWfRowMiddle = {};
         m_pendingWfPixelsDbmDirty = false;
         m_hasNewSpectrum = true;
         // R-R3-21: the last trace, drawn at the frequency it was captured

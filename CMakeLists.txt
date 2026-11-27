@@ -1421,6 +1421,10 @@ set(CORE_SOURCES
     # than reading widget geometry and widget member state, so the daemon
     # can run the same reduction with no widget in the process.
     src/core/spectrum/SpectrumReducer.cpp
+    # Screen-thread plan Task 15: a pan's per-frame reduction, run off the
+    # screen thread on the pan's own reduction thread.
+    src/core/spectrum/PanSpectrumPipeline.cpp
+    src/core/spectrum/SpectrumReductionThread.cpp
     # iPhone app Task 19 (R-IOS-06): the waterfall palettes, moved from
     # SpectrumWidget so the Core's catalogue can send them to an app.
     src/core/spectrum/WaterfallPalettes.cpp

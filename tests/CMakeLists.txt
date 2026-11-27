@@ -6650,6 +6650,10 @@ nereus_add_test(tst_spectrum_reducer)
 # fails here instead of shipping two different spectra.
 nereus_add_test(tst_spectrum_reducer_widget_parity)
 
+# Screen-thread plan Task 15: the spectrum reduction moved off the screen
+# thread and a pan shows what it showed before, bit for bit.
+nereus_add_test(tst_spectrum_reduction_thread)
+
 # Reset to Smooth Defaults sets and saves the spectrum averaging time
 # (650 ms, the March 0.05 new-frame weight at 30 FPS) instead of a
 # transient averaging constant.
