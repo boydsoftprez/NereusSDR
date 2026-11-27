@@ -8,6 +8,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-27 J.J. Boyd / KG4VCF : the Roundtable tag child is hidden
+//                 while it has nothing to show, and a change repaints only
+//                 the tags that moved or changed, old and new places; an
+//                 overlay change that moves no tag repaints nothing
+//                 (refreshRoundtableTagLayer lays the tags out without
+//                 painting, layoutAndDrawRoundtableTags) (screen-thread plan,
+//                 D6). AI-assisted via Anthropic Claude Code.
 //   2026-11-27 J.J. Boyd / KG4VCF : the waterfall timestamp's 1 s tick does
 //                 nothing while the pan is hidden; showEvent brings the
 //                 stamp up to date (screen-thread plan, D8). AI-assisted via
@@ -1233,6 +1240,9 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
     };
     m_roundtableTagLayer = new RoundtableTagLayer(this);
     m_roundtableTagLayer->setGeometry(0, 0, width(), height());
+    // Shown only while it has tags or your line to draw (refreshRoundtableTagLayer):
+    // a visible translucent child makes every GPU frame copy the window under it.
+    m_roundtableTagLayer->hide();
 #endif
 
     m_wfTimestampLabel = new QLabel(this);
@@ -14144,6 +14154,7 @@ void SpectrumWidget::setRoundtableTags(const QList<RoundtableTag>& tags, Roundta
     m_roundtablePanTags = roundtableMergeDoubleTags(tags);
     m_roundtableTagsMeasured = false;
     m_roundtableTagDisplay = display;
+    ++m_roundtableTagContentSerial;
     // The child repaints the tags. The spectrum frame is left alone.
     refreshRoundtableTagLayer();
 }
@@ -14223,18 +14234,84 @@ void SpectrumWidget::setRoundtableCard(const RoundtableCardModel& card, const QS
         m_roundtableTagLayer->update(m_roundtableStripLineDrawn.line.adjusted(-1, -1, 1, 1));
         return;
     }
+    ++m_roundtableTagContentSerial;
     refreshRoundtableTagLayer();
 }
 
+namespace {
+// How far a tag's drawing reaches past its hit rect: the viewed outline is
+// 2 px out with a 2 px pen.
+constexpr int kRoundtableTagPaintMargin = 3;
+
+bool roundtableTagHitsSamePlaces(const QList<SpectrumWidget::RoundtableTagHit>& a,
+                                 const QList<SpectrumWidget::RoundtableTagHit>& b)
+{
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (qsizetype i = 0; i < a.size(); ++i) {
+        const SpectrumWidget::RoundtableTagHit& x = a.at(i);
+        const SpectrumWidget::RoundtableTagHit& y = b.at(i);
+        if (x.rect != y.rect || x.kind != y.kind || x.folded != y.folded || x.hz != y.hz
+            || x.roomIds != y.roomIds) {
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
 void SpectrumWidget::refreshRoundtableTagLayer()
 {
-    if (m_roundtableTagLayer) {
-        m_roundtableTagLayer->update();
-    } else {
+    if (!m_roundtableTagLayer) {
         // CPU builds paint tags in paintEvent. With no incoming FFT there
         // is no other frame to reveal a changed, hidden or aged tag.
         update();
+        return;
     }
+    // Lay the tags out as the child will paint them, without painting: a
+    // whole-child update copies the whole window with the next GPU frame (D6),
+    // so the child repaints only where a tag or your line was or now is.
+    const QList<RoundtableTagHit> before = m_roundtableTagHits;
+    const QFont tagFontBefore = m_roundtableTagMeasuredFont;
+    const QFont lineFontBefore = m_roundtableStripLinePlacedFont;
+    layoutAndDrawRoundtableTags(nullptr, m_roundtableTagLayer, spectrumLayout().spectrum);
+    if (m_roundtableTagHits.isEmpty()) {
+        m_roundtableTagShownSerial = m_roundtableTagContentSerial;
+        if (!m_roundtableTagLayer->isHidden()) {
+            m_roundtableTagLayer->hide();
+        }
+        return;
+    }
+    QList<QRgb> dimmed;
+    if (m_roundtableTagDisplay == RoundtableTagDisplay::Dimmed) {
+        // The dimmed markings take the workspace look's colors.
+        for (int glyph = static_cast<int>(RoundtableGlyph::Quiet); glyph <= static_cast<int>(RoundtableGlyph::Offline);
+             ++glyph) {
+            dimmed.append(roundtableDimmedColor(glyph).rgba());
+        }
+    }
+    const bool restyled = m_roundtableTagShownSerial != m_roundtableTagContentSerial
+        || tagFontBefore != m_roundtableTagMeasuredFont || lineFontBefore != m_roundtableStripLinePlacedFont
+        || dimmed != m_roundtableTagShownDimmed;
+    m_roundtableTagShownSerial = m_roundtableTagContentSerial;
+    m_roundtableTagShownDimmed = dimmed;
+    if (m_roundtableTagLayer->isHidden()) {
+        m_roundtableTagLayer->show();
+        return;
+    }
+    if (!restyled && roundtableTagHitsSamePlaces(before, m_roundtableTagHits)) {
+        return;
+    }
+    QRegion dirty;
+    const QList<RoundtableTagHit>* const both[] = {&before, &m_roundtableTagHits};
+    for (const QList<RoundtableTagHit>* hits : both) {
+        for (const RoundtableTagHit& hit : *hits) {
+            dirty += hit.rect.adjusted(-kRoundtableTagPaintMargin, -kRoundtableTagPaintMargin,
+                                       kRoundtableTagPaintMargin, kRoundtableTagPaintMargin);
+        }
+    }
+    m_roundtableTagLayer->update(dirty);
 }
 
 void SpectrumWidget::paintRoundtableTags(QPainter& painter)
@@ -14248,6 +14325,11 @@ QRect SpectrumWidget::roundtableTagSpectrumRectForTest() const
 }
 
 void SpectrumWidget::drawRoundtableTags(QPainter& p, const QRect& specRect)
+{
+    layoutAndDrawRoundtableTags(&p, p.device(), specRect);
+}
+
+void SpectrumWidget::layoutAndDrawRoundtableTags(QPainter* painter, const QPaintDevice* device, const QRect& specRect)
 {
     // Open details line up with your line: when it moves, appears or goes, they
     // re-place, after this paint (strip design 5).
@@ -14314,16 +14396,16 @@ void SpectrumWidget::drawRoundtableTags(QPainter& p, const QRect& specRect)
                 }
             }
             // The line's text size, which a workspace text size changes.
-            const QFont lineFont = roundtableTagFont(p.device(), 12, QFont::Bold);
+            const QFont lineFont = roundtableTagFont(device, 12, QFont::Bold);
             if (!m_roundtableStripLinePlacedValid || strip != m_roundtableStripLinePlacedStrip
                 || dialX != m_roundtableStripLinePlacedDialX || flipped != m_roundtableStripLinePlacedFlipped
                 || side != m_roundtableStripLinePlacedSide || lineFont != m_roundtableStripLinePlacedFont) {
                 m_roundtableStripLinePlaced = placeRoundtableStripLine(m_roundtableCard, strip, dialX, flipped,
-                                                                       m_roundtableCardFormat, p.device(), side);
+                                                                       m_roundtableCardFormat, device, side);
                 if (m_roundtableStripLinePlaced.line.isNull() && side != RoundtableStripLineSide::Either) {
                     // Not even the head fits there: the rule as without the flag.
                     m_roundtableStripLinePlaced = placeRoundtableStripLine(m_roundtableCard, strip, dialX, flipped,
-                                                                           m_roundtableCardFormat, p.device());
+                                                                           m_roundtableCardFormat, device);
                 }
                 m_roundtableStripLinePlacedStrip = strip;
                 m_roundtableStripLinePlacedDialX = dialX;
@@ -14338,9 +14420,9 @@ void SpectrumWidget::drawRoundtableTags(QPainter& p, const QRect& specRect)
     }
     const bool hasLine = !placed.line.isNull();
 
-    const QFont labelFont = roundtableTagFont(p.device(), 11, QFont::Bold);
-    const QFont countFont = roundtableTagFont(p.device(), 11, QFont::DemiBold);
-    measureRoundtableTags(labelFont, countFont, p.device());
+    const QFont labelFont = roundtableTagFont(device, 11, QFont::Bold);
+    const QFont countFont = roundtableTagFont(device, 11, QFont::DemiBold);
+    measureRoundtableTags(labelFont, countFont, device);
 
     QList<RoundtableTag> shown;
     shown.reserve(m_roundtablePanTags.size());
@@ -14355,8 +14437,8 @@ void SpectrumWidget::drawRoundtableTags(QPainter& p, const QRect& specRect)
         shown.append(tag);
     }
 
-    const QFontMetrics labelMetrics(labelFont, p.device());
-    const QFontMetrics countMetrics(countFont, p.device());
+    const QFontMetrics labelMetrics(labelFont, device);
+    const QFontMetrics countMetrics(countFont, device);
     const int space = labelMetrics.horizontalAdvance(QLatin1Char(' '));
 
     // Tags keep clear of your line and of a flag hanging into the strip; the
@@ -14383,28 +14465,41 @@ void SpectrumWidget::drawRoundtableTags(QPainter& p, const QRect& specRect)
         byId.insert(tag.roomId, &tag);
     }
 
-    p.save();
-    p.setRenderHint(QPainter::Antialiasing, true);
-
+    // The tags, centered in the strip.
+    const int top = strip.top() + (strip.height() - kRoundtableTagHeight) / 2;
+    const auto tagRect = [&specRect, top](const RoundtableTagPlacement& placement) {
+        return QRect(specRect.left() + static_cast<int>(std::lround(placement.rect.left())), top,
+                     static_cast<int>(std::lround(placement.rect.width())), kRoundtableTagHeight);
+    };
     if (hasLine) {
         m_roundtableStripLineDrawn = placed;
         m_roundtableTagHits.append(RoundtableTagHit{placed.line,
             m_roundtableCardRoom.isEmpty() ? QStringList{} : QStringList{m_roundtableCardRoom}, false,
             RoundtableTagHit::Kind::Card, static_cast<qint64>(m_roundtableCard.hz)});
+    }
+    for (const RoundtableTagPlacement& placement : placements) {
+        const RoundtableTag* first = byId.value(placement.roomIds.value(0));
+        m_roundtableTagHits.append(RoundtableTagHit{tagRect(placement), placement.roomIds, placement.folded,
+                                                    RoundtableTagHit::Kind::Tag, first ? first->hz : 0});
+    }
+    if (painter == nullptr) {
+        return;
+    }
+    QPainter& p = *painter;
+
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, true);
+
+    if (hasLine) {
         // Open while the inspector shows your own frequency (.rcs.is-open).
         const bool open = inspecting && !m_roundtableViewedIsFold && !m_roundtableCardRoom.isEmpty()
             && m_roundtableViewedRoom == m_roundtableCardRoom;
         paintRoundtableStripLine(p, m_roundtableCard, placed, m_roundtableCardFormat, dimmed, open);
     }
 
-    // The tags, centered in the strip.
-    const int top = strip.top() + (strip.height() - kRoundtableTagHeight) / 2;
     for (const RoundtableTagPlacement& placement : placements) {
         const RoundtableTag* first = byId.value(placement.roomIds.value(0));
-        const QRect rect(specRect.left() + static_cast<int>(std::lround(placement.rect.left())), top,
-                         static_cast<int>(std::lround(placement.rect.width())), kRoundtableTagHeight);
-        m_roundtableTagHits.append(RoundtableTagHit{rect, placement.roomIds, placement.folded,
-                                                    RoundtableTagHit::Kind::Tag, first ? first->hz : 0});
+        const QRect rect = tagRect(placement);
         if (first == nullptr) {
             continue;
         }
@@ -14627,6 +14722,7 @@ void SpectrumWidget::setRoundtableInspectorRect(const QRect& rect)
         return;
     }
     m_roundtableInspectorRect = rect;
+    ++m_roundtableTagContentSerial;
     refreshRoundtableTagLayer();
 }
 
@@ -14662,6 +14758,7 @@ void SpectrumWidget::setRoundtableViewedRoom(const QString& room, bool fold)
     }
     m_roundtableViewedRoom = room;
     m_roundtableViewedIsFold = fold;
+    ++m_roundtableTagContentSerial;
     refreshRoundtableTagLayer();
 }
 

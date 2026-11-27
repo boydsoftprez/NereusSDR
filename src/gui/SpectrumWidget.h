@@ -1,4 +1,10 @@
 // Modification history (NereusSDR):
+//   2026-11-27: The Roundtable tag child is hidden with nothing to show and
+//               repaints only the tags that moved or changed
+//               (refreshRoundtableTagLayer, layoutAndDrawRoundtableTags),
+//               so an overlay change no longer copies the whole window
+//               (screen-thread plan, D6). J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 //   2026-11-27: showEvent: the waterfall timestamp catches up after its tick
 //               skipped a hidden pan (screen-thread plan, D8). J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -4010,6 +4016,9 @@ private:
     // the Roundtable strip (frequencies mapped across `specRect`), after the
     // spots in both paint paths, and a click on one (true when it took it).
     void drawRoundtableTags(QPainter& p, const QRect& specRect);
+    // Lays the tags out in `device`'s fonts and records the hits; paints them
+    // too when `painter` is set (refreshRoundtableTagLayer passes none).
+    void layoutAndDrawRoundtableTags(QPainter* painter, const QPaintDevice* device, const QRect& specRect);
     bool roundtableTagClick(const QPoint& pos, const QPoint& globalPos);
 
     // ---- TNF / notch overlay (design section 8.2) ----
@@ -5136,6 +5145,12 @@ private:
     void paintRoundtableTags(QPainter& painter);
     RoundtableTagDisplay m_roundtableTagDisplay{RoundtableTagDisplay::Hidden};
     QList<RoundtableTagHit> m_roundtableTagHits;
+    // What the tags show beyond where they sit: bumped by each setter that
+    // changes it, so the child repaints the tags even when none moved.
+    quint64 m_roundtableTagContentSerial{0};
+    quint64 m_roundtableTagShownSerial{0};
+    // The dimmed markings last drawn, which follow the workspace look.
+    QList<QRgb> m_roundtableTagShownDimmed;
     bool   m_showSpots{true};
     int    m_spotFontSize{16};
     int    m_spotMaxLevels{3};
