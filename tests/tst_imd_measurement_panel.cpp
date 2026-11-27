@@ -5,6 +5,9 @@
 //   2026-11-26 - A hidden panel does no refresh work per frame; the cases
 //                 that read a panel's labels show it first. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-27 - renderedFixtures reads the GPU frame after the resize
+//                 settle, not one drawn while a size was held. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include <QtTest>
 #include <QDir>
 #include <QGridLayout>
@@ -552,6 +555,11 @@ private slots:
             qInfo() << "Synthetic fixture" << stem << "logical" << pan.size() << "DPR" << pan.devicePixelRatioF();
         }
 #ifdef NEREUS_GPU_SPECTRUM
+        // The relayouts above resized the spectrum: a size its buffers cannot
+        // show is held, drawn scaled, until the resizing rests (the settle
+        // timer, SpectrumWidget::kResizeSettleMs). The frame read back is
+        // the one after it.
+        QTRY_VERIFY_WITH_TIMEOUT(!spectrum->resizeSettlingForTest(), 2000);
         QSignalSpy frames(spectrum, &QRhiWidget::frameSubmitted);
         NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*spectrum, frames, 2000));
         qInfo() << "Native QRhi frameSubmitted observed; framebuffer acceptance";
