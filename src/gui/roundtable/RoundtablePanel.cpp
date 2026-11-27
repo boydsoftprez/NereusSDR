@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-26: The connection line sets its style sheet only when it changes,
+//               so the refresh tick no longer redraws it. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-11-16: setPausedForPast: a note while the slice plays the past.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-04: setHoldRead keeps an open inspector's read across a tune, and a
@@ -82,6 +85,7 @@
 // =================================================================
 
 #include "gui/roundtable/RoundtablePanel.h"
+#include "gui/styles/RequestedStyleSheet.h"
 #include "gui/roundtable/RoundtableTagLayout.h"
 
 #include "core/AppSettings.h"
@@ -1920,8 +1924,11 @@ void RoundtablePanel::updateConnectionLine(const QJsonObject& room)
         text += QStringLiteral(" · Legacy room server");
     }
     m_connection->setText(text);
-    m_connection->setStyleSheet(labelStyle(color, kSmallPx, false, false)
-                                + QStringLiteral(" %1").arg(rule()));
+    // An unchanged style sheet still re-polishes and redraws the line on
+    // every refresh tick; set it only when it changes.
+    const QString style = labelStyle(color, kSmallPx, false, false)
+                          + QStringLiteral(" %1").arg(rule());
+    setStyleSheetIfChanged(m_connection, style);
 }
 
 void RoundtablePanel::rebuildTalker(const QJsonObject& room)

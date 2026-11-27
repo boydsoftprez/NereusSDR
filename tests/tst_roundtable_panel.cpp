@@ -444,6 +444,20 @@ HeaderFit headerFit(QWidget* panel, const QString& oneLine, const QString& twoLi
     return fit;
 }
 
+// Counts the paints a widget gets. 2026-11-26 (needless redraws).
+class RepaintCount : public QObject {
+public:
+    explicit RepaintCount(QWidget* watched) { watched->installEventFilter(this); }
+    int paints = 0;
+protected:
+    bool eventFilter(QObject*, QEvent* event) override {
+        if (event->type() == QEvent::Paint) {
+            ++paints;
+        }
+        return false;
+    }
+};
+
 void settle()
 {
     for (int i = 0; i < 4; ++i) {
@@ -2869,6 +2883,33 @@ private slots:
         QVERIFY(rooms->currentItem() != nullptr);
         QCOMPARE(rooms->currentItem()->text().left(9), QStringLiteral("7.249.000"));
         QVERIFY(rooms->currentItem()->isSelected());
+    }
+
+    // The refresh tick rewrote the connection line's style sheet each time,
+    // redrawing it with nothing changed; a change of state still redraws it.
+    void theConnectionLineRedrawsOnlyWhenItChanges()
+    {
+        Posed p;
+        p.model.applyRoom(talkingRoom());
+        RoundtablePanel panel(&p.model);
+        panel.resize(340, 900);
+        panel.followSlice(0);
+        panel.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&panel));
+        settle();
+        auto* line = child<QLabel>(&panel, QStringLiteral("roundtableConnectionLine"));
+        panel.refreshNow();
+        QTest::qWait(50);
+        RepaintCount count(line);
+        for (int i = 0; i < 20; ++i) {
+            panel.refreshNow();
+            QCoreApplication::processEvents();
+        }
+        QTest::qWait(50);
+        QCOMPARE(count.paints, 0);
+        p.setLink(RoundtableModel::LinkState::Reconnecting, g_now - 75000);
+        QTRY_VERIFY(count.paints > 0);
+        QVERIFY(line->text().startsWith(QStringLiteral("Reconnecting")));
     }
 };
 

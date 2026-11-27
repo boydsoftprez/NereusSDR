@@ -15,6 +15,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-26 - ConnectionSegment repaints only for what it shows: frameTick
+//                 no longer repaints, and setRttMs repaints only when the
+//                 shown RTT changes. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-12 - JJ's option B: fit small workspace text to the approved
 //                 11 logical-pixel floor. J.J. Boyd (KG4VCF), AI-assisted
 //                 via OpenAI Codex. Classic geometry and colors retained.
@@ -475,13 +479,17 @@ void ConnectionSegment::setRttMs(int ms)
 {
     // Track the latest raw value so callers can read it back for
     // diagnostics; the painted value comes from smoothedRttMs().
+    // 2026-11-26: repaint only when the painted (smoothed) value changes.
+    const int shownBefore = smoothedRttMs();
     m_rttMs = ms;
 
     // Negative samples ("no rtt available") clear the smoothing queue
     // — re-attaching produces "— ms" until real samples flow again.
     if (ms < 0) {
         m_rttSamples.clear();
-        update();
+        if (smoothedRttMs() != shownBefore) {
+            update();
+        }
         return;
     }
 
@@ -489,7 +497,9 @@ void ConnectionSegment::setRttMs(int ms)
     while (m_rttSamples.size() > kRttSmoothingWindow) {
         m_rttSamples.dequeue();
     }
-    update();
+    if (smoothedRttMs() != shownBefore) {
+        update();
+    }
 }
 
 int ConnectionSegment::smoothedRttMs() const noexcept
@@ -542,7 +552,10 @@ void ConnectionSegment::frameTick()
     // Throttled activity tick — for now just nudges a repaint so the
     // pulse looks "live". The pulse timer above already drives the
     // animation; this slot exists for future per-frame visual cues.
-    update();
+    // 2026-11-26: no repaint here. Nothing painted depends on the frame
+    // count, and a repaint per network frame (about 2,600 a second) put
+    // raster redraws into every spectrum frame's repaint pass. MainWindow
+    // no longer connects RadioModel::frameReceived to this slot.
 }
 
 // Workspace preview: the status colours take Longpath's indicator tones

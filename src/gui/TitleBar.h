@@ -187,6 +187,7 @@ public slots:
     // Throttled activity tick — nudges a repaint so the pulse looks "live".
     // The pulse timer in the ctor already drives the animation; this slot
     // exists for future per-frame visual cues.
+    // 2026-11-26: now a no-op, and not connected: it repaints nothing.
     void frameTick();
 
 signals:

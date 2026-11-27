@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-26: RadioModel::frameReceived no longer reaches the title bar's
+//               connection segment, which repainted once per network frame.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-26: The safety badges and the add-pan button dim with DimCover,
 //               not an opacity effect. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
@@ -2139,8 +2142,10 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
 
         // 2. frameTick: forwarded from RadioModel so we never need to
         //    re-wire when m_connection is recreated.
-        connect(m_radioModel, &RadioModel::frameReceived,
-                seg, &ConnectionSegment::frameTick);
+        //    2026-11-26: not connected any more. The slot only repainted
+        //    the segment, once per network frame, and nothing it paints
+        //    depends on frames (the pulse has its own timer). Those
+        //    repaints shared every spectrum frame's repaint pass.
 
         // 3. 1 Hz rate refresh — polls connection().{tx,rx}ByteRate(1000).
         auto* rateTimer = new QTimer(this);

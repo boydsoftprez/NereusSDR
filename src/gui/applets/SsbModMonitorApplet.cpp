@@ -9,8 +9,12 @@
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-14 - The vintage scope marks the OVER threshold on the envelope
 //                scale. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-26 - setLamp sets the text and the style sheet only when they
+//                change, so a steady reading no longer redraws the lamps.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 #include "gui/applets/SsbModMonitorApplet.h"
+#include "gui/styles/RequestedStyleSheet.h"
 
 #include "core/AppSettings.h"
 #include "core/session/IStationLink.h"
@@ -627,11 +631,15 @@ void SsbModMonitorApplet::tick()
 void SsbModMonitorApplet::setLamp(QLabel* lamp, const QString& text,
                                   const char* bg, const char* fg, const char* border)
 {
+    // Every tick calls this. Setting an unchanged style sheet still
+    // re-polishes and redraws the label, so skip what has not changed
+    // (QLabel::setText already skips unchanged text).
     lamp->setText(text);
-    lamp->setStyleSheet(QStringLiteral(
+    const QString style = QStringLiteral(
         "QLabel { background:%1; color:%2; border:1px solid %3; border-radius:2px; "
         "font-weight:bold; font-size:10px; padding:1px 3px; }")
-        .arg(QLatin1String(bg), QLatin1String(fg), QLatin1String(border)));
+        .arg(QLatin1String(bg), QLatin1String(fg), QLatin1String(border));
+    setStyleSheetIfChanged(lamp, style);
 }
 
 void SsbModMonitorApplet::applySnapshot(const SsbModulationAnalyzer::Snapshot& s)

@@ -14,6 +14,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-26 - updateAgcAutoVisuals sets the AUTO badge's style sheet only
+//                 when it changes, so the auto-AGC timer no longer redraws it.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-04 - The flag's ⋯ button opens the right-click list; the S-meter
 //                 item and the bar's source tag (overlay design D39 to D41);
 //                 the Roundtable line's open state. J.J. Boyd (KG4VCF),
@@ -482,6 +485,7 @@ warren@wpratt.com
 
 #include "VfoWidget.h"
 #include "gui/ScopedChildWidget.h"
+#include "gui/styles/RequestedStyleSheet.h"
 #include "gui/widgets/AppIcon.h"
 #include "gui/TuneStepLabel.h"
 #include "DspParamPopup.h"
@@ -3493,10 +3497,11 @@ void VfoWidget::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double of
     if (autoOn) {
         // AUTO badge → bright green (active) — only the button illuminates
         if (m_agcAutoLabel) {
-            m_agcAutoLabel->setStyleSheet(
+            const QString style =
                 QStringLiteral("QPushButton { background: #1a2a1a; border: 1px solid #adff2f;"
                                 "color: #adff2f; font-size: 7px; padding: 0 3px; border-radius: 2px; }"
-                                "QPushButton:hover { background: #2a3a2a; }"));
+                                "QPushButton:hover { background: #2a3a2a; }");
+            setStyleSheetIfChanged(m_agcAutoLabel, style);
         }
 
         // Show info sub-line
@@ -3512,10 +3517,11 @@ void VfoWidget::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double of
     } else {
         // AUTO badge → dim gray (inactive)
         if (m_agcAutoLabel) {
-            m_agcAutoLabel->setStyleSheet(
+            const QString style =
                 QStringLiteral("QPushButton { background: #1a1a1a; border: 1px solid #445;"
                                 "color: #556; font-size: 7px; padding: 0 3px; border-radius: 2px; }"
-                                "QPushButton:hover { border-color: #adff2f; }"));
+                                "QPushButton:hover { border-color: #adff2f; }");
+            setStyleSheetIfChanged(m_agcAutoLabel, style);
         }
         // Hide info sub-line
         if (m_agcInfoLabel) {

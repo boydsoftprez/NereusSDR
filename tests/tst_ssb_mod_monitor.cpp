@@ -35,6 +35,7 @@
 #include <QtTest>
 
 #include <QJsonDocument>
+#include <QLabel>
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -76,6 +77,20 @@ Q_DECLARE_METATYPE(NereusSDR::DSPMode)
 namespace {
 
 constexpr int kFs = 48000;
+
+// Counts the paints a widget gets. 2026-11-26 (needless redraws).
+class RepaintCount : public QObject {
+public:
+    explicit RepaintCount(QWidget* watched) { watched->installEventFilter(this); }
+    int paints = 0;
+protected:
+    bool eventFilter(QObject*, QEvent* event) override {
+        if (event->type() == QEvent::Paint) {
+            ++paints;
+        }
+        return false;
+    }
+};
 
 // The desktop's words, literally, so a change to them fails here; the phone
 // carries its own copy of the first.
@@ -1091,6 +1106,45 @@ private slots:
 
 private:
     QTemporaryDir m_securityDir;
+
+    // A steady tone for a second of audio blocks, read by the applet's own
+    // refresh: the lamps keep their text and colors, so they are not
+    // redrawn after the first reading.
+    void aSteadyReadingDoesNotRedrawTheLamps()
+    {
+        std::unique_ptr<RadioModel> core = makeCore();
+        SsbModMonitorApplet applet(core.get());
+        SsbModulationAnalyzer* tx = core->ssbModulationAnalyzer(static_cast<int>(applet.source()));
+        QVERIFY(tx);
+        tx->setSampleRate(kFs);
+        feedSteady(*tx, 0.5, 0.5f);
+        applet.resize(340, 700);
+        applet.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&applet));
+        QTRY_COMPARE(applet.lampTextForTest(), QStringLiteral("ON"));
+        QLabel* lamp = nullptr;
+        QLabel* over = nullptr;
+        for (QLabel* label : applet.findChildren<QLabel*>()) {
+            if (label->text() == QStringLiteral("ON")) { lamp = label; }
+            if (label->text() == QStringLiteral("OVER")) { over = label; }
+        }
+        QVERIFY(lamp);
+        QVERIFY(over);
+        QTest::qWait(100);
+        RepaintCount lampPaints(lamp);
+        RepaintCount overPaints(over);
+        const QVector<float> block = tone(48, 0.5f);
+        for (int tick = 0; tick < 30; ++tick) {
+            for (int ms = 0; ms < 33; ++ms) {
+                tx->pushIq(block.constData(), 48);
+                tx->advanceClockForTest(std::chrono::milliseconds(1));
+            }
+            QTest::qWait(33);
+        }
+        QCOMPARE(applet.lampTextForTest(), QStringLiteral("ON"));
+        QVERIFY2(lampPaints.paints <= 1, qPrintable(QString::number(lampPaints.paints)));
+        QVERIFY2(overPaints.paints <= 1, qPrintable(QString::number(overPaints.paints)));
+    }
 };
 
 QTEST_MAIN(TstSsbModMonitor)
