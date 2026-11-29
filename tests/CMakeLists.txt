@@ -3283,6 +3283,8 @@ nereus_add_test(tst_fft_router_topology)
 # console.cs:31913-31925 [v2.10.3.15]; promoting to a free DDC instead of
 # disabling Multi-RX is a documented divergence (design doc §3).
 nereus_add_test(tst_slice_stream_allocator)
+# 2026.11.29: per-stage guard attack, release, range, one-stage-only.
+nereus_add_test(tst_stage_guard CORE_ONLY)
 
 # ── Phase 3F Sub-Epic I Tasks 5-6: DDC stream pool + slice binding ─────────
 # RadioModel-level coverage of the pool the allocator sizes: pool sizing per

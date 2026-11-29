@@ -1076,6 +1076,9 @@ set(CORE_SOURCES
     src/core/BuildIdentity.cpp
     src/core/FFTRouter.cpp
     src/core/SliceStreamAllocator.cpp
+    # 2026.11.29: shared per-stage level-guard policy.
+    src/core/StageGuard.cpp
+    src/core/StageGuard.h
     # iPhone app Task 73 (R-IOS-02): whose each slice is, the held-for mark
     # and each owner's active slice.
     src/core/SliceOwnership.cpp
