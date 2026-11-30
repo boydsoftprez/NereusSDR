@@ -14,7 +14,9 @@
 
 #include "core/LogCategories.h"
 
+#include <QAbstractButton>
 #include <QEvent>
+#include <QLabel>
 #include <QMetaEnum>
 #include <QPointer>
 #include <QScopedValueRollback>
@@ -86,7 +88,9 @@ GuiApplication::GuiApplication(int& argc, char** argv)
     }
 
     // Read once: the paint-rate trace (diagnostics only).
-    m_tracePaintRates = qEnvironmentVariableIntValue("NEREUS_TRACE_PAINT_RATES") == 1;
+    const int paintTraceLevel = qEnvironmentVariableIntValue("NEREUS_TRACE_PAINT_RATES");
+    m_tracePaintRates = paintTraceLevel == 1 || paintTraceLevel == 2;
+    m_tracePaintWidgets = paintTraceLevel == 2;
     if (m_tracePaintRates) {
         m_paintRateTimer = new QTimer(this);
         m_paintRateTimer->setInterval(kPaintRateWindowMs);
@@ -156,6 +160,33 @@ bool GuiApplication::notifyTraced(QObject* receiver, QEvent* event)
         ++tally.paints;
         tally.paintNs += std::max<qint64>(0, elapsedNs - m_paintNestedNs);
         m_paintNestedNs = outerNestedPaintNs + elapsedNs;
+        if (m_tracePaintWidgets && guard) {
+            PaintRateTally& widgetTally = m_paintWidgetTallies[guard.data()];
+            if (widgetTally.paints == 0) {
+                const auto* widget = static_cast<const QWidget*>(guard.data());
+                QStringList path;
+                for (const QWidget* w = widget; w != nullptr && path.size() < 6;
+                     w = w->parentWidget()) {
+                    QString part = QString::fromLatin1(w->metaObject()->className())
+                        .remove(QStringLiteral("NereusSDR::"));
+                    if (!w->objectName().isEmpty()) {
+                        part += QLatin1Char('(') + w->objectName() + QLatin1Char(')');
+                    }
+                    if (const auto* button = qobject_cast<const QAbstractButton*>(w)) {
+                        part += QStringLiteral(" \"%1\"").arg(button->text().left(16));
+                    } else if (const auto* label = qobject_cast<const QLabel*>(w)) {
+                        part += QStringLiteral(" \"%1\"").arg(label->text().left(16));
+                    }
+                    path.append(part);
+                }
+                const QPoint topLeft = widget->mapTo(widget->window(), QPoint(0, 0));
+                widgetTally.className = QStringLiteral("rect=%1,%2 %3x%4 path=%5")
+                    .arg(topLeft.x()).arg(topLeft.y())
+                    .arg(widget->width()).arg(widget->height())
+                    .arg(path.join(QStringLiteral(" < ")));
+            }
+            ++widgetTally.paints;
+        }
     }
 
     if (!m_traceMainStalls || elapsedNs < kMainStallLogNs) {
@@ -271,6 +302,23 @@ void GuiApplication::logPaintRateSummary()
     const QStringList lines = formatPaintRateSummary(tallies, windowNs, kPaintRateTopClasses);
     for (const QString& line : lines) {
         qCInfo(lcApp).noquote() << line;
+    }
+    if (!m_tracePaintWidgets || windowNs <= 0) {
+        return;
+    }
+    QList<PaintRateTally> widgets = m_paintWidgetTallies.values();
+    m_paintWidgetTallies.clear();
+    std::sort(widgets.begin(), widgets.end(),
+              [](const PaintRateTally& a, const PaintRateTally& b) {
+                  return a.paints > b.paints;
+              });
+    const double windowS = double(windowNs) / 1e9;
+    const qsizetype count = std::min<qsizetype>(widgets.size(), kPaintRateTopWidgets);
+    for (qsizetype index = 0; index < count; ++index) {
+        const PaintRateTally& tally = widgets.at(index);
+        qCInfo(lcApp).noquote() << QStringLiteral("PAINT_WIDGET paints_per_s=%1 %2")
+            .arg(double(tally.paints) / windowS, 0, 'f', 1)
+            .arg(tally.className);
     }
 }
 

@@ -49,6 +49,10 @@ public:
     // name), and logs a PAINT_RATE summary every window.
     static constexpr int kPaintRateWindowMs = 10'000;
     static constexpr int kPaintRateTopClasses = 15;
+    // With NEREUS_TRACE_PAINT_RATES=2, also one "PAINT_WIDGET" line per
+    // widget for the busiest widgets by paint count: its ancestor path and
+    // its rectangle in window coordinates, to find which one redraws.
+    static constexpr int kPaintRateTopWidgets = 25;
 
     struct PaintRateTally {
         QString className;
@@ -82,6 +86,10 @@ private:
     bool m_tracePaintRates = false;
     // Keyed by the metaobject's static class name.
     QHash<const char*, PaintRateTally> m_paintTallies;
+    bool m_tracePaintWidgets = false;
+    // Keyed by widget address; the tally's className holds the description
+    // taken at its first paint in the window.
+    QHash<const QObject*, PaintRateTally> m_paintWidgetTallies;
     qint64 m_paintNestedNs = 0;
     QTimer* m_paintRateTimer = nullptr;
     QElapsedTimer m_paintRateWindow;
