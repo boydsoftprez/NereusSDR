@@ -42,6 +42,10 @@
 //               inside the central widget and the Core-stop message offset
 //               for it are undone. Settings and Quit keep NoRole. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-30: JJ's decisions on the PR 822 splash: launch only (no
+//               splash on a Core switch), and it names each startup step
+//               (startupStep) with a progress bar. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-16: Any tune of a pan's slice reaches its DsrRewindLink
 //               (sliceTuned): in the past it plays from the top row, or
 //               says nothing was kept at that frequency then. J.J. Boyd
@@ -1956,14 +1960,20 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
                                                        : RadioModel::Role::Local,
                                   this))
 {
-    if (!firstRunPromptsBarredForTestRun()) {
+    // The splash is for launch only: a later window (a Core switch) makes
+    // none (JJ, PR 822).
+    if (!firstRunPromptsBarredForTestRun() && StartupSplash::claimLaunch()) {
         m_startupSplash = std::make_unique<StartupSplash>();
         m_startupSplash->start();
         // The splash goes on the first turn of the event loop. The
         // coordinator has shown this window by then, and this is queued
         // ahead of every startup job queued below (the first-run dialogs
-        // among them), so none of them opens under the splash.
-        QTimer::singleShot(0, this, [this] { m_startupSplash.reset(); });
+        // among them), so none of them opens under the splash. The bar is
+        // filled just before.
+        QTimer::singleShot(0, this, [this] {
+            if (m_startupSplash) { m_startupSplash->finish(); }
+            m_startupSplash.reset();
+        });
     }
     connect(m_radioModel, &RadioModel::miniFilterResponseChanged, this,
             [this](int sliceId) {
@@ -2105,6 +2115,7 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
 #endif
 
     buildUI();
+    startupStep(StartupStep::BuildingMenus);
     buildMenuBar();
 
     // Phase 3O Sub-Phase 10 Task 10c — host the menu bar + master-output
@@ -2607,6 +2618,7 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     }, this);
 
     // The status bar's ☰ and the panel it hides both exist by now.
+    startupStep(StartupStep::RestoringWindow);
     restoreContainerPanelHidden();
 
     // Issue #206 — restore last session's window position, size, and
@@ -4537,6 +4549,7 @@ void MainWindow::startInitialConnection()
 {
     if (m_shuttingDown || m_initialConnectionStarted) { return; }
     m_initialConnectionStarted = true;
+    startupStep(StartupStep::Connecting);
     if (m_station.isRemote()) {
         connectToStation();
     } else if (desktopHosting()) {
@@ -10826,14 +10839,14 @@ bool MainWindow::restoreMainWindowGeometry()
     return true;
 }
 
-void MainWindow::pulseStartupSplash()
+void MainWindow::startupStep(StartupStep step)
 {
-    if (m_startupSplash) { m_startupSplash->pulse(); }
+    if (m_startupSplash) { m_startupSplash->setStep(step); }
 }
 
 void MainWindow::buildUI()
 {
-    pulseStartupSplash();
+    startupStep(StartupStep::BuildingPanels);
     m_clarityRegistry = new PanClarityRegistry(m_radioModel, this);
     // Display pill plan Task 13: Clarity holds after an un-key for as long
     // as the pan itself does.
@@ -11207,7 +11220,7 @@ void MainWindow::buildUI()
     } else {
         setCentralWidget(m_mainSplitter);
     }
-    pulseStartupSplash();
+    startupStep(StartupStep::AddingControls);
 
     // Phase 3F Sub-Epic E Task 3: the badge clicks are armed for every pan
     // from the countChanged hook above, alongside the status-overlay
@@ -11968,9 +11981,9 @@ void MainWindow::buildUI()
     // cache readiness above keeps every disconnected radio reading unavailable.
     m_meterPoller->start();
 
-    pulseStartupSplash();
+    startupStep(StartupStep::RestoringLayout);
     m_containerManager->restoreState();
-    pulseStartupSplash();
+    startupStep(StartupStep::SettingUpApplets);
     for (auto* c : m_containerManager->allContainers()) {
         wireContainerControls(c);
         if (auto* host = m_containerManager->contentHost(c->id())) {
@@ -11988,7 +12001,7 @@ void MainWindow::buildUI()
     // restoreState() recreates the shell but content is lost. This ensures
     // the applet panel is always populated regardless of restore path.
     populateDefaultMeter();
-    pulseStartupSplash();
+    startupStep(StartupStep::FinishingWorkspace);
     m_containerManager->restoreSplitterState();
 
     // Phase 3P-I-a T17 — initial push. `containerAdded` fires during

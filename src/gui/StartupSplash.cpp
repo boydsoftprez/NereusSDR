@@ -14,6 +14,10 @@
 //               dialog opens, named constants, and a 640 px copy of the
 //               picture. J.J. Boyd (KG4VCF), AI-assisted via Claude Code /
 //               Opus 5.5.
+//   2026-11-30: JJ's decisions on PR 822: launch only, sized to its
+//               screen, the current startup step by name, and a progress
+//               bar in place of the Loading dots. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code / Opus 5.5.
 // =================================================================
 
 #include "gui/StartupSplash.h"
@@ -25,8 +29,12 @@
 #include <QGuiApplication>
 #include <QLabel>
 #include <QPixmap>
+#include <QProgressBar>
 #include <QScreen>
 #include <QVBoxLayout>
+
+#include <algorithm>
+#include <array>
 
 #if defined(Q_OS_WIN)
 #include <windows.h>
@@ -35,21 +43,85 @@
 namespace NereusSDR {
 namespace {
 
-// The picture's edge in logical pixels.
-constexpr int kImageEdge = 640;
-// The Loading line under the picture.
-constexpr int kStatusHeight = 72;
-constexpr int kStatusFontPx = 22;
+// The splash never takes more than this share of its screen's width or
+// height (JJ, PR 822).
+constexpr double kScreenShare = 0.6;
+// The picture's largest edge in logical pixels, and its smallest.
+constexpr int kImageEdgeMax = 640;
+constexpr int kImageEdgeMin = 96;
+// The splash-sized copy of the picture, and the full one for screens whose
+// pixel ratio wants more pixels than the copy has.
+constexpr int kSplashAssetEdge = 640;
 // The border around the picture, and the gap inside it.
 constexpr int kBorderPx = 4;
 constexpr int kBorderGapPx = 4;
-// How long each Loading frame stays up.
-constexpr qint64 kFrameMs = 400;
-constexpr int kFrameCount = 4;
+constexpr int kFrameExtra = 2 * (kBorderPx + kBorderGapPx);
+// The band under the picture: the step line, then the bar.
+constexpr int kBandMarginX = 12;
+constexpr int kBandMarginY = 8;
+constexpr int kStatusHeight = 22;
+constexpr int kStatusFontPx = 14;
+constexpr int kBandSpacing = 6;
+constexpr int kBarHeight = 8;
+constexpr int kBandHeight = 2 * kBandMarginY + kStatusHeight + kBandSpacing + kBarHeight;
+
+struct StepInfo {
+    const char* text;
+    // The bar when this step starts: the share of startup the steps before
+    // it took, weighted by rough cost (the saved layout and the applets are
+    // most of it), in thousandths.
+    int progressAtStart;
+};
+
+// In StartupStep order.
+constexpr std::array<StepInfo, 9> kSteps{{
+    {"Starting up", 0},
+    {"Building panels", 50},
+    {"Adding meters and controls", 250},
+    {"Restoring your layout", 400},
+    {"Setting up applets", 650},
+    {"Finishing the workspace", 850},
+    {"Building menus", 880},
+    {"Restoring the window", 920},
+    {"Connecting to the radio", 960},
+}};
+
+QRect primaryAvailable()
+{
+    if (QScreen* screen = QGuiApplication::primaryScreen()) {
+        return screen->availableGeometry();
+    }
+    return QRect(0, 0, 1280, 800);
+}
+
+int imageEdgeFor(const QRect& available)
+{
+    const int maxWidth = int(available.width() * kScreenShare);
+    const int maxHeight = int(available.height() * kScreenShare);
+    const int edge = std::min({kImageEdgeMax, maxWidth - kFrameExtra,
+                               maxHeight - kFrameExtra - kBandHeight});
+    return std::max(kImageEdgeMin, edge);
+}
 
 } // namespace
 
-StartupSplash::StartupSplash()
+bool StartupSplash::claimLaunch()
+{
+    static bool claimed = false;
+    if (claimed) {
+        return false;
+    }
+    claimed = true;
+    return true;
+}
+
+QSize StartupSplash::sizeFor(const QRect& available)
+{
+    const int edge = imageEdgeFor(available);
+    return QSize(edge + kFrameExtra, edge + kFrameExtra + kBandHeight);
+}
+
+StartupSplash::StartupSplash(QRect available, qreal dpr)
     // A tool window, not Qt::SplashScreen: QWidget::show() runs the whole
     // event loop for a Qt::SplashScreen shown before the loop starts, and
     // that would run startup work queued for later inside the main window's
@@ -63,13 +135,27 @@ StartupSplash::StartupSplash()
     setAttribute(Qt::WA_QuitOnClose, false);
     setStyleSheet(QStringLiteral("background: #000000;"));
 
-    // A copy of NereusSDR.png made at the picture's own size: the 1024 px
-    // original decoded and smooth-scaled on every launch cost launch time.
-    QPixmap photo(QStringLiteral(":/icons/NereusSDR-splash.png"));
-    const qreal dpr = devicePixelRatioF();
-    const int edge = qRound(kImageEdge * dpr);
-    if (photo.width() != edge) {
-        photo = photo.scaled(edge, edge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    if (available.isEmpty()) {
+        available = primaryAvailable();
+    }
+    if (dpr <= 0.0) {
+        QScreen* screen = QGuiApplication::screenAt(available.center());
+        if (screen == nullptr) {
+            screen = QGuiApplication::primaryScreen();
+        }
+        dpr = screen ? screen->devicePixelRatio() : 1.0;
+    }
+
+    // The 640 px copy of NereusSDR.png when it has the pixels this screen
+    // needs; the 1024 px original only for a sharper (Retina) screen.
+    const int edge = imageEdgeFor(available);
+    const int physicalEdge = qRound(edge * dpr);
+    QPixmap photo(physicalEdge <= kSplashAssetEdge
+                      ? QStringLiteral(":/icons/NereusSDR-splash.png")
+                      : QStringLiteral(":/icons/NereusSDR.png"));
+    if (photo.width() != physicalEdge) {
+        photo = photo.scaled(physicalEdge, physicalEdge, Qt::KeepAspectRatio,
+                             Qt::SmoothTransformation);
     }
     photo.setDevicePixelRatio(dpr);
 
@@ -83,31 +169,50 @@ StartupSplash::StartupSplash()
     auto* image = new QLabel(frame);
     image->setPixmap(photo);
     image->setAlignment(Qt::AlignCenter);
+    image->setFixedSize(edge, edge);
     frameLayout->addWidget(image);
 
-    m_status = new QLabel(QStringLiteral("Loading"), this);
+    auto* band = new QWidget(this);
+    band->setFixedHeight(kBandHeight);
+    auto* bandLayout = new QVBoxLayout(band);
+    bandLayout->setContentsMargins(kBandMarginX, kBandMarginY, kBandMarginX, kBandMarginY);
+    bandLayout->setSpacing(kBandSpacing);
+
+    m_status = new QLabel(band);
     m_status->setAlignment(Qt::AlignCenter);
     m_status->setFixedHeight(kStatusHeight);
+    m_status->setMinimumWidth(0);
     m_status->setStyleSheet(QStringLiteral(
         "QLabel { color: #e7fbff; background: #000000; font-size: %1px; }")
                                 .arg(kStatusFontPx));
+    bandLayout->addWidget(m_status);
+
+    m_bar = new QProgressBar(band);
+    m_bar->setRange(0, kProgressMax);
+    m_bar->setValue(0);
+    m_bar->setTextVisible(false);
+    m_bar->setFixedHeight(kBarHeight);
+    m_bar->setStyleSheet(QStringLiteral(
+        "QProgressBar { border: 1px solid #1f3a40; border-radius: 3px; background: #0b1214; }"
+        "QProgressBar::chunk { background: #7ef6ff; border-radius: 2px; }"));
+    bandLayout->addWidget(m_bar);
 
     auto* column = new QVBoxLayout(this);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(0);
     column->addWidget(frame);
-    column->addWidget(m_status);
+    column->addWidget(band);
 
-    adjustSize();
-    if (QScreen* screen = QGuiApplication::primaryScreen()) {
-        const QRect avail = screen->availableGeometry();
-        move(avail.center() - QPoint(width() / 2, height() / 2));
-    }
+    const QSize size = sizeFor(available);
+    setFixedSize(size);
+    move(available.center() - QPoint(size.width() / 2, size.height() / 2));
+
+    showProgress(QString::fromLatin1(kSteps[0].text), 0);
+    m_step = 0;
 
     // A dialog that opens while the splash is up (a first-run prompt, a
     // warning) must not sit under an always-on-top window.
     qApp->installEventFilter(this);
-    m_clock.start();
 }
 
 StartupSplash::~StartupSplash()
@@ -130,24 +235,40 @@ void StartupSplash::start()
     repaint();
 }
 
-void StartupSplash::pulse()
+void StartupSplash::setStep(StartupStep step)
 {
-    if (!isVisible()) {
+    const int index = int(step);
+    if (index <= m_step || index >= int(kSteps.size())) {
         return;
     }
-    static const QString kText[kFrameCount] = {
-        QStringLiteral("Loading"),
-        QStringLiteral("Loading."),
-        QStringLiteral("Loading.."),
-        QStringLiteral("Loading..."),
-    };
-    const int phase = int((m_clock.elapsed() / kFrameMs) % kFrameCount);
-    if (phase == m_phase) {
-        return;
+    m_step = index;
+    showProgress(QString::fromLatin1(kSteps[size_t(index)].text),
+                 kSteps[size_t(index)].progressAtStart);
+}
+
+void StartupSplash::finish()
+{
+    m_step = int(kSteps.size());
+    showProgress(QStringLiteral("Ready"), kProgressMax);
+}
+
+QString StartupSplash::stepText() const
+{
+    return m_status->text();
+}
+
+int StartupSplash::progress() const
+{
+    return m_bar->value();
+}
+
+void StartupSplash::showProgress(const QString& text, int value)
+{
+    m_status->setText(text);
+    m_bar->setValue(std::max(m_bar->value(), value));
+    if (isVisible()) {
+        repaint();
     }
-    m_phase = phase;
-    m_status->setText(kText[phase]);
-    repaint();
 }
 
 bool StartupSplash::eventFilter(QObject* watched, QEvent* event)
