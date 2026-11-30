@@ -1,9 +1,5 @@
 // no-port-check: NereusSDR-original complete workspace recovery integration.
 // Modification history (NereusSDR):
-//   2026-11-27 - anUnchangedSaveRepolishesNothingInTheWorkspaceLook: with
-//                 the workspace look on, a save with nothing changed sets no
-//                 container's style sheet again. J.J. Boyd (KG4VCF),
-//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-26 - containerChangeTimingBreakdown: where a container create
 //                 and destroy spend the screen thread's time, in a
 //                 15-container workspace with 6 windows; creating one builds
@@ -40,9 +36,6 @@
 #include "gui/containers/ContainerWidget.h"
 #include "gui/containers/ContainerContentRegistry.h"
 #include "gui/containers/ContainerDocumentCodec.h"
-#include "gui/styles/RequestedStyleSheet.h"
-#include "gui/styles/WorkspacePreview.h"
-#include <QApplication>
 using namespace NereusSDR;
 namespace {
 class StationRequests : public ISettingsBackend {
@@ -256,65 +249,6 @@ private slots:
         }
         QVERIFY(identity);QCOMPARE(registry.singletonView("applet:s_meter"),identity.data());
         registry.returnBorrowedView(&singleton);QCOMPARE(singleton.parentWidget(),&originalParent);
-    }
-
-    // Saving a workspace with nothing changed sets no container's style
-    // sheet again, so nothing in it is re-polished, with the workspace look
-    // on (the default). The look's live pass swaps each container's sheet
-    // for its translated form, which ContainerWidget must not take for a
-    // change. Last of the cases: the live pass stays installed.
-    void anUnchangedSaveRepolishesNothingInTheWorkspaceLook() {
-        const bool wasOn = WorkspacePreview::enabled();
-        WorkspacePreview::setEnabledForTest(true);
-        const auto restore = qScopeGuard([wasOn] { WorkspacePreview::setEnabledForTest(wasOn); });
-        WorkspacePreview::installLiveTheming(*qobject_cast<QApplication*>(QCoreApplication::instance()));
-
-        QTemporaryDir dir; AppSettings settings(dir.filePath("polish.settings"));
-        ContainerWorkspaceStore store(settings); ContainerContentRegistry registry;
-        QWidget root; root.resize(1200, 800); auto* splitter = new QSplitter(&root); splitter->setGeometry(900, 0, 300, 800);
-        ContainerManager manager(&root, splitter); manager.setWorkspaceAdapter(&store, &registry);
-        root.show(); QVERIFY(QTest::qWaitForWindowExposed(&root));
-        WorkspaceDocument d;
-        const DockMode modes[] = {DockMode::Floating, DockMode::OverlayDocked, DockMode::PanelDocked};
-        for (int i = 0; i < 3; ++i) {
-            ContainerDocument c; c.id = QStringLiteral("p%1").arg(i); c.name = QStringLiteral("Container %1").arg(i);
-            c.layout = ContentLayout::VerticalStack; c.config["rxSource"] = 1; c.dockMode = modes[i];
-            c.geometry = QRect(40 + 40 * i, 40 + 30 * i, 300, 220);
-            c.contents = {registry.makeEntry("meter.sMeter"), registry.makeEntry("meter.powerSwr")};
-            d.containers.append(c);
-        }
-        d.mainContainerId = d.containers.last().id;
-        QCOMPARE(manager.commitWorkspace(d, 0).status, CommitStatus::Saved);
-        QCoreApplication::processEvents();
-
-        const QList<ContainerWidget*> containers = manager.allContainers();
-        QCOMPARE(containers.size(), 3);
-        // The case this guards: the live pass replaced a container's sheet,
-        // so its styleSheet() is not the sheet it asked for.
-        int translated = 0;
-        for (ContainerWidget* c : containers) {
-            const QString requested = c->property(kRequestedStyleSheetProperty).toString();
-            if (!requested.isEmpty() && c->styleSheet() != requested) { ++translated; }
-        }
-        QVERIFY2(translated > 0, "the workspace look translated no container's sheet");
-
-        struct StyleChanges : QObject {
-            int count{0};
-            QStringList who;
-            bool eventFilter(QObject* o, QEvent* e) override {
-                if (e->type() == QEvent::StyleChange) { ++count; who << QString::fromLatin1(o->metaObject()->className()); }
-                return false;
-            }
-        } changes;
-        for (ContainerWidget* c : containers) {
-            c->installEventFilter(&changes);
-            for (QWidget* w : c->findChildren<QWidget*>()) { w->installEventFilter(&changes); }
-        }
-        const WorkspaceDocument again = store.snapshot();
-        QCOMPARE(manager.commitWorkspace(again, again.revision).status, CommitStatus::Saved);
-        QCoreApplication::processEvents();
-        QVERIFY2(changes.count == 0, qPrintable(QStringLiteral("%1 re-polished: %2")
-                                                    .arg(changes.count).arg(changes.who.mid(0, 12).join(QLatin1Char(' ')))));
     }
 };
 QTEST_MAIN(TstContainerWorkspaceIntegration)

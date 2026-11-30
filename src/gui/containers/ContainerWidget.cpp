@@ -7,10 +7,6 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-11-27 - applyStyleSheet compares with the sheet it asked for last
-//                 (setStyleSheetIfChanged), not with styleSheet(), which the
-//                 workspace look replaces with its translated form. J.J.
-//                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-26 - One style sheet at the container frame (applyStyleSheet),
 //                 set only when it changes: the title bar, its label and
 //                 buttons, the content holder, the grip, the Arrange outline
@@ -239,7 +235,6 @@ mw0lge@grange-lane.co.uk
 #include "gui/meters/OtherButtonItem.h"
 #include "gui/meters/VoiceRecordPlayItem.h"
 #include "gui/meters/VfoDisplayItem.h"
-#include "gui/styles/RequestedStyleSheet.h"
 #include "gui/styles/WorkspacePalette.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/styles/WorkspaceStyle.h"
@@ -1102,10 +1097,9 @@ void ContainerWidget::applyStyleSheet()
         sheet += QLatin1Char('\n');
     }
     sheet += m_chromeRules + m_holderRule;
-    // Compared with the sheet asked for last time, not styleSheet(): with
-    // the workspace look on, the live theming pass swaps in its translated
-    // sheet, which never equals this one.
-    setStyleSheetIfChanged(this, sheet);
+    if (sheet != styleSheet()) {
+        setStyleSheet(sheet);
+    }
 }
 
 // --- Property setters ---
