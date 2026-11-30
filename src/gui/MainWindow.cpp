@@ -11,6 +11,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30 - Each stream's engine takes its I/Q from that stream's own
+//                held feed (RadioModel::spectrumFeedHold), one post per
+//                block of about 4 ms, not one per engine per stream per
+//                packet (I/Q handoff plan Task 3). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-11-26 - dispatchFftFrameToPans hands each pan its frame for the
 //                pan's reduction thread (submitSpectrumLinear) instead of
 //                reducing it on the screen thread (screen-thread plan, D7).
@@ -7654,11 +7659,27 @@ FFTEngine* MainWindow::ensureStreamWired(int streamIndex)
     // shutdown.
     // The companion tap stamps AUTO's atomic epoch before this queued
     // delivery. Qt retains the existing engine-context lifetime ordering.
-    connect(m_radioModel, &RadioModel::rawIqDataForAutoAgc, engine,
-            [engine, streamIndex](int idx, const QVector<float>& samples, quint64 epoch) {
-        if (idx != streamIndex) { return; }
-        engine->feedIQForAutoAgc(samples, epoch);
-    });
+    //
+    // I/Q handoff plan Task 3: from this stream's own feed, not from
+    // rawIqDataForAutoAgc. That signal had one connection per engine, so
+    // every packet of every stream was posted to every engine and dropped
+    // by all but one on the FFT thread. The feed carries only this stream,
+    // held into blocks of about kSpectrumFeedHoldNs on the Connection
+    // thread (same samples, same order, same epochs), so the engine wakes
+    // once per block. An engine belongs to its stream for its whole life
+    // (FftEnginePool::engineForStream); a pan moved to another receiver
+    // reads that receiver's engine's frames (fftRouter), so nothing here
+    // changes when a pan is retuned. A stream removed and made again gets
+    // a new engine, wired here again, and the engine context drops the
+    // old connection when the old engine goes.
+    SpectrumFeedStream* const feed =
+        m_radioModel ? m_radioModel->spectrumFeedHold()->feedForStream(streamIndex) : nullptr;
+    if (feed) {
+        connect(feed, &SpectrumFeedStream::iqBlock, engine,
+                [engine](const QVector<float>& samples, quint64 epoch) {
+            engine->feedIQForAutoAgc(samples, epoch);
+        }, Qt::QueuedConnection);
+    }
 
     // A lost I/Q packet on this stream (or on every stream, -1): on a
     // healthy link the engine drops its window in progress, so the jump at

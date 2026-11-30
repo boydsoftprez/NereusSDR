@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30 - spectrumFeedHold: the desktop spectrum's I/Q held per
+//                stream into blocks of about 4 ms (I/Q handoff plan Task 3).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-05 - A newly added receiver starts with RIT and XIT off, on a
 //                letter used before too; a restored receiver keeps its own.
 //                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
@@ -1007,6 +1010,7 @@
 // signature, so a forward declaration would not do.
 #include "core/session/StationCapabilities.h"
 #include "core/spectrum/ISpectrumSink.h"
+#include "core/spectrum/SpectrumFeedHold.h"
 #include "core/TxInterlockPolicy.h"
 #include "core/TxChannel.h"  // TxChannel::RfHold (setRemoteRfHold)
 #include "core/TuneMemoryStore.h"
@@ -3640,6 +3644,12 @@ public:
     // stream 0's. Non-owning; MainWindow sets it beside setFftEngine and
     // clears it before the pool goes.
     class FftEnginePool* fftEnginePool() const { return m_fftEnginePool; }
+    // I/Q handoff plan Task 3: the desktop spectrum's per-stream feed.
+    // forkIqToTaps holds each stream's I/Q into blocks of about
+    // kSpectrumFeedHoldNs and sends each block on that stream's
+    // SpectrumFeedStream, so only the engine that owns the stream wakes.
+    // The rawIqData* signals are unchanged, packet by packet.
+    NereusSDR::SpectrumFeedHold* spectrumFeedHold() const { return m_spectrumFeedHold; }
     void setFftEnginePool(class FftEnginePool* pool) { m_fftEnginePool = pool; }
     // Phase 3M-5d: Setup → Display → TX page reaches the TX analyzer the
     // same way it reaches the FFT engine.  Non-owning pointer wired by
@@ -10016,6 +10026,9 @@ private:
     // for, before the service goes.
     std::atomic<DsrRecorder*> m_dsrTap{nullptr};
     std::atomic<int> m_dsrTapInFlight{0};
+    // I/Q handoff plan Task 3: see spectrumFeedHold(). Qt child of the
+    // model; made in the constructor.
+    NereusSDR::SpectrumFeedHold* m_spectrumFeedHold{nullptr};
     // Recording plan Task 22: the replays the DSP worker may read, by slice
     // id. Let go when replaced on a running worker, or once teardown has
     // joined the DSP thread.

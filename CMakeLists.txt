@@ -1425,6 +1425,9 @@ set(CORE_SOURCES
     # screen thread on the pan's own reduction thread.
     src/core/spectrum/PanSpectrumPipeline.cpp
     src/core/spectrum/SpectrumReductionThread.cpp
+    # I/Q handoff plan Task 3: each stream's spectrum I/Q held into blocks
+    # of about 4 ms on the connection thread, one post per block.
+    src/core/spectrum/SpectrumFeedHold.cpp
     # iPhone app Task 19 (R-IOS-06): the waterfall palettes, moved from
     # SpectrumWidget so the Core's catalogue can send them to an app.
     src/core/spectrum/WaterfallPalettes.cpp
