@@ -10,6 +10,12 @@
 // processing delay makes every processed batch take twice its own span, so
 // without the bound the wait before processing grows by one second per
 // second of input.
+//
+// 2026-11-30: the same bound on the DSP feed. Each batch is written into
+// the stream's IqFeed ring with its stamp, as ReceiverManager::feedIqData
+// does, and the worker is woken once per input block (drainIqFeedStream);
+// the processing delay is then per block. J.J. Boyd (KG4VCF), AI-assisted
+// via Anthropic Claude Code.
 
 #include <QtTest/QtTest>
 #include "RealtimeTestLoad.h"
@@ -24,6 +30,7 @@
 #include <mutex>
 #include <thread>
 
+#include "core/IqFeedRing.h"
 #include "core/ReceiverManager.h"
 #include "models/RxDspWorker.h"
 
@@ -115,6 +122,53 @@ struct Harness {
     }
 };
 
+// The DSP feed's harness: the batch goes into the stream's ring, and the
+// wake is posted the way ReceiverManager posts it.
+class WakeFeeder : public QObject {
+    Q_OBJECT
+signals:
+    void wake(int streamIndex);
+};
+
+struct RingHarness {
+    QThread thread;
+    std::shared_ptr<IqFeed> feed{std::make_shared<IqFeed>()};
+    RxDspWorker* worker{new RxDspWorker};
+    WakeFeeder feeder;
+
+    RingHarness()
+    {
+        feed->ensureStream(kStream);
+        worker->setIqFeed(feed);
+        worker->setBufferSizes(kInSize, 64);
+        worker->moveToThread(&thread);
+        QObject::connect(&thread, &QThread::finished, worker, &QObject::deleteLater);
+        // Same connection type production uses for the wake.
+        QObject::connect(&feeder, &WakeFeeder::wake,
+                         worker, &RxDspWorker::drainIqFeedStream,
+                         Qt::QueuedConnection);
+        thread.start();
+    }
+
+    ~RingHarness()
+    {
+        worker->setProcessingDelayUsForTest(0);
+        thread.quit();
+        thread.wait();
+    }
+
+    void send(const QVector<float>& batch)
+    {
+        if (feed->writeStream(kStream, batch.constData(), int(batch.size() / 2),
+                              ReceiverManager::enqueueClockNs())) {
+            emit feeder.wake(kStream);
+        }
+    }
+
+    // Whole blocks still held.
+    bool idle() const { return feed->streamRing(kStream)->heldPairs() < kInSize; }
+};
+
 struct FeedResult {
     int sent{0};
     qint64 maxDelayMs{0};
@@ -151,6 +205,36 @@ qint64 drain(Harness& h, int sent, std::chrono::seconds limit)
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     return std::max(maxDelayMs, h.worker->inputDelayStats(kStream).inputDelayMs);
+}
+
+// Feeds real-time batches through the ring for `duration`, sampling the
+// worker's latest delay after each one, then waits for the ring to drain.
+FeedResult feedRing(RingHarness& h, std::chrono::milliseconds duration,
+                    std::chrono::seconds drainLimit)
+{
+    const QVector<float> batch(2 * kBatchSamples, 0.0f);
+    FeedResult result;
+    const auto start = Clock::now();
+    auto next = start;
+    while (Clock::now() - start < duration) {
+        h.send(batch);
+        ++result.sent;
+        result.maxDelayMs = std::max(result.maxDelayMs,
+                                     h.worker->inputDelayStats(kStream).inputDelayMs);
+        next += kBatchSpan;
+        std::this_thread::sleep_until(next);
+    }
+    const auto drainStart = Clock::now();
+    while (!h.idle() && Clock::now() - drainStart < drainLimit) {
+        result.maxDelayMs = std::max(result.maxDelayMs,
+                                     h.worker->inputDelayStats(kStream).inputDelayMs);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    // The last drain's blocks are taken; let its last one finish.
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    result.maxDelayMs = std::max(result.maxDelayMs,
+                                 h.worker->inputDelayStats(kStream).inputDelayMs);
+    return result;
 }
 
 } // namespace
@@ -272,6 +356,46 @@ private slots:
         QCOMPARE(h.handled.load(), fed.sent);
         QCOMPARE(stats.droppedInputMs, 0LL);
         QCOMPARE(episodeLineCount(), 0);
+    }
+
+    // The DSP feed: a chain slower than real time per block still keeps the
+    // wait bounded, skipping input in episodes, with one line each.
+    void ringFeedDelayStaysBoundedWhenProcessingCannotKeepUp()
+    {
+        RingHarness h;
+        h.worker->setProcessingDelayUsForTest(kOverloadDelayUs);
+        const FeedResult fed = feedRing(h, std::chrono::milliseconds(3000),
+                                        std::chrono::seconds(10));
+        const RxDspWorker::InputDelayStats stats = h.worker->inputDelayStats(kStream);
+
+        qInfo("ring: sent %d batches (%d ms of input); worst delay %lld ms "
+              "(bound %lld); skipped %lld ms; %d episode line(s)",
+              fed.sent, fed.sent * int(kBatchSpan.count()), fed.maxDelayMs, kBoundMs,
+              stats.droppedInputMs, episodeLineCount());
+
+        QVERIFY2(h.idle(), "the ring was not drained");
+        QVERIFY2(fed.maxDelayMs <= kBoundMs, "the receive input delay grew past its bound");
+        QVERIFY2(stats.droppedInputMs > 0, "no input was skipped while overloaded");
+        QVERIFY(episodeLineCount() >= 1);
+        QCOMPARE(h.worker->iqFeedOverrunPairs(), 0LL);
+    }
+
+    // The DSP feed at normal load: nothing skipped, nothing overrun.
+    void ringFeedNormalLoadSkipsNothing()
+    {
+        RingHarness h;
+        const FeedResult fed = feedRing(h, std::chrono::milliseconds(1500),
+                                        std::chrono::seconds(10));
+        const RxDspWorker::InputDelayStats stats = h.worker->inputDelayStats(kStream);
+
+        qInfo("ring: sent %d; worst delay %lld ms; skipped %lld ms",
+              fed.sent, fed.maxDelayMs, stats.droppedInputMs);
+
+        QVERIFY(h.idle());
+        QVERIFY(stats.consistent);
+        QCOMPARE(stats.droppedInputMs, 0LL);
+        QCOMPARE(episodeLineCount(), 0);
+        QCOMPARE(h.worker->iqFeedOverrunPairs(), 0LL);
     }
 
     void untrackedReceiverReportsZero()

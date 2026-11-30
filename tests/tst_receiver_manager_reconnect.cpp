@@ -12,6 +12,7 @@
 
 #include <QMap>
 #include <QMutex>
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -21,6 +22,7 @@
 
 // Inspect lock availability without adding a production test interface.
 #define private public
+#include "core/IqFeedRing.h"
 #include "core/ReceiverManager.h"
 #undef private
 
@@ -358,6 +360,40 @@ private slots:
 
         QCOMPARE(forwarded.count(), 1);
         QCOMPARE(forwarded.first().at(0).toInt(), 0);   // logical 0, not 1
+    }
+
+    // 2026-11-30: a reset (a disconnect, before a reconnect) empties the
+    // DSP feed: what the stream's ring held, whole blocks included, never
+    // reaches the next connection's worker, and the first block it takes is
+    // all new input.
+    void resetEmptiesTheDspFeed()
+    {
+        constexpr int kBlock = 256;
+        ReceiverManager rm;
+        rm.iqFeed()->setDefaultBlockPairs(kBlock);
+        const int rx1 = rm.createReceiver();
+        rm.setDdcMapping(rx1, 2);
+        rm.activateReceiver(rx1);
+        rm.feedIqData(2, QVector<float>(2 * (kBlock + 44), 1.0f));   // a block and a partial
+
+        rm.reset();
+
+        const int rx2 = rm.createReceiver();
+        QCOMPARE(rx2, rx1);   // the same stream, the same ring
+        rm.setDdcMapping(rx2, 2);
+        rm.activateReceiver(rx2);
+        rm.feedIqData(2, QVector<float>(2 * kBlock, 2.0f));
+
+        NereusSDR::IqFeedRing* const ring = rm.iqFeed()->streamRing(rx2);
+        QVERIFY(ring != nullptr);
+        QVector<float> block(2 * kBlock);
+        const NereusSDR::IqFeedRing::Take took = ring->take(block.data(), kBlock);
+        QCOMPARE(took.pairs, kBlock);
+        QVERIFY(took.stampNs > 0);
+        QCOMPARE(took.overrunPairs, 0LL);
+        QVERIFY(std::all_of(block.cbegin(), block.cend(), [](float v) { return v == 2.0f; }));
+        QCOMPARE(ring->take(block.data(), kBlock).pairs, 0);
+        QCOMPARE(ring->heldPairs(), 0LL);
     }
 
     // ── Phase 3F Sub-Epic I closeout, defect C2 ───────────────────────────

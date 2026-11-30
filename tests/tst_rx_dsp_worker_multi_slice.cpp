@@ -4,13 +4,18 @@
 // no-port-check: NereusSDR-original test infrastructure.
 //
 // Phase 3F Sub-Epic I Task 4: per-stream accumulation, per-slice fan-out.
+// 2026-11-30: the DSP feed (ReceiverManager's rings) hands the same blocks
+// as the queued path; one wake per input block; overrun, gate and flush.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 #include <QtTest/QtTest>
 #include <QSignalSpy>
 #include <QThread>
 
+#include <algorithm>
 #include <cstring>
 #include <memory>
+#include "core/IqFeedRing.h"
 #include "core/P2RadioConnection.h"
 #include "core/ReceiverManager.h"
 #include "core/WdspEngine.h"
@@ -40,6 +45,9 @@ class TestRxDspWorkerMultiSlice : public QObject {
         QStringList lifecycle;
         QVector<double> primary;
         QVector<double> secondary;
+        // Every call's legs, in order (2026-11-30).
+        QVector<QVector<double>> primaryCalls;
+        QVector<QVector<double>> secondaryCalls;
         int targetSlice{-1};
         QVector<float> targetI;
         QVector<float> targetQ;
@@ -63,6 +71,8 @@ class TestRxDspWorkerMultiSlice : public QObject {
             QVector<double>(inputs[0], inputs[0] + 2 * samples);
         s_diversity->secondary =
             QVector<double>(inputs[1], inputs[1] + 2 * samples);
+        s_diversity->primaryCalls.append(s_diversity->primary);
+        s_diversity->secondaryCalls.append(s_diversity->secondary);
         for (int i = 0; i < 2 * samples; ++i) {
             output[i] = inputs[0][i] + inputs[1][i];
         }
@@ -166,6 +176,50 @@ class TestRxDspWorkerMultiSlice : public QObject {
         double qRotate[2] = {0.0, 0.0};
         engine.configureExternalDiversity(0, 2, iRotate, qRotate, 2);
         engine.setExternalDiversityRunning(0, true);
+    }
+
+    // ── The DSP feed (2026-11-30) ─────────────────────────────────────────
+    struct FedBlock {
+        int slice{-1};
+        QVector<float> i;
+        QVector<float> q;
+    };
+    static inline QVector<FedBlock>* s_fed = nullptr;
+
+    static void captureFed(int slice, const float* i, const float* q, int samples)
+    {
+        if (s_fed != nullptr) {
+            s_fed->append(FedBlock{slice, QVector<float>(i, i + samples),
+                                   QVector<float>(q, q + samples)});
+        }
+    }
+
+    static bool bitIdentical(const QVector<float>& a, const QVector<float>& b)
+    {
+        return a.size() == b.size()
+            && (a.isEmpty()
+                || std::memcmp(a.constData(), b.constData(),
+                               size_t(a.size()) * sizeof(float)) == 0);
+    }
+
+    // A recorded packet sequence: uneven sizes (Protocol 2's 238, Protocol
+    // 1's 63, odd and large ones) and values whose bits all differ.
+    static QVector<QVector<float>> recordedPackets()
+    {
+        static const int kSizes[] = {238, 238, 63, 500, 1, 238, 1024, 17, 238, 2048, 238, 300};
+        QVector<QVector<float>> packets;
+        quint32 seed = 0x12345678u;
+        for (int round = 0; round < 6; ++round) {
+            for (int pairs : kSizes) {
+                QVector<float> packet(2 * pairs);
+                for (float& value : packet) {
+                    seed = seed * 1664525u + 1013904223u;
+                    value = float(qint32(seed)) / 2147483648.0f;
+                }
+                packets.append(packet);
+            }
+        }
+        return packets;
     }
 
 private slots:
@@ -1087,6 +1141,394 @@ private slots:
         QVERIFY(record.lifecycle.isEmpty());
         QCOMPARE(record.runStops, 1);
         QCOMPARE(record.destroys, 1);
+    }
+
+    // ── The DSP feed (2026-11-30) ─────────────────────────────────────────
+    //
+    // What a slice's demodulator is handed, block by block, on the queued
+    // path (processStampedIqBatch) and on the DSP feed (ReceiverManager's
+    // ring, drainIqFeedStream): the same blocks, bit for bit, in the same
+    // order and size, are what reach fexchange2.
+
+    void dsp_feed_hands_wdsp_the_same_blocks_as_the_queued_path_data()
+    {
+        QTest::addColumn<int>("inSize");
+        QTest::addColumn<bool>("socketDrains");
+        QTest::newRow("192 kHz block, per packet") << 256 << false;
+        QTest::newRow("192 kHz block, socket drains") << 256 << true;
+        QTest::newRow("768 kHz block, per packet") << 1024 << false;
+        QTest::newRow("768 kHz block, socket drains") << 1024 << true;
+    }
+
+    void dsp_feed_hands_wdsp_the_same_blocks_as_the_queued_path()
+    {
+        QFETCH(int, inSize);
+        QFETCH(bool, socketDrains);
+        const QVector<QVector<float>> packets = recordedPackets();
+        qint64 totalPairs = 0;
+        for (const QVector<float>& packet : packets) {
+            totalPairs += packet.size() / 2;
+        }
+
+        QVector<FedBlock> queued;
+        {
+            RxDspWorker worker;
+            worker.setBufferSizes(inSize, 64);
+            worker.setSliceInputHookForTest(&captureFed);
+            s_fed = &queued;
+            for (const QVector<float>& packet : packets) {
+                worker.processStampedIqBatch(0, packet, ReceiverManager::enqueueClockNs());
+            }
+        }
+
+        QVector<FedBlock> fed;
+        int wakes = 0;
+        {
+            ReceiverManager receivers;
+            const int rx = receivers.createReceiver();
+            QCOMPARE(rx, 0);
+            receivers.setDdcMapping(rx, 2);
+            receivers.activateReceiver(rx);
+            RxDspWorker worker;
+            worker.setIqFeed(receivers.iqFeed());
+            worker.setBufferSizes(inSize, 64);
+            worker.setSliceInputHookForTest(&captureFed);
+            connect(&receivers, &ReceiverManager::iqStreamBlocksReady,
+                    &worker, &RxDspWorker::drainIqFeedStream, Qt::DirectConnection);
+            QSignalSpy wakeSpy(&receivers, &ReceiverManager::iqStreamBlocksReady);
+            s_fed = &fed;
+            for (int k = 0; k < packets.size(); ++k) {
+                if (socketDrains && k % 4 == 0) {
+                    receivers.beginIqBatch();
+                }
+                receivers.feedIqData(2, packets[k]);
+                if (socketDrains && k % 4 == 3) {
+                    receivers.endIqBatch();
+                }
+            }
+            receivers.endIqBatch();
+            wakes = wakeSpy.count();
+        }
+        s_fed = nullptr;
+
+        QCOMPARE(queued.size(), int(totalPairs / inSize));
+        QCOMPARE(fed.size(), queued.size());
+        QVERIFY(wakes <= fed.size());
+        for (int b = 0; b < fed.size(); ++b) {
+            QCOMPARE(fed[b].slice, queued[b].slice);
+            QCOMPARE(fed[b].i.size(), inSize);
+            QVERIFY2(bitIdentical(fed[b].i, queued[b].i) && bitIdentical(fed[b].q, queued[b].q),
+                     qPrintable(QStringLiteral("block %1 differs").arg(b)));
+        }
+    }
+
+    // One second at 192 kHz is 807 Protocol 2 packets of 238 pairs. The
+    // worker is woken once per WDSP input block (in_size 64 * rate / 48000,
+    // 256 at 192 kHz), not once per packet.
+    void dsp_feed_wakes_once_per_input_block_data()
+    {
+        QTest::addColumn<int>("inSize");
+        QTest::addColumn<int>("expectedWakes");
+        QTest::newRow("in_size 256 (192 kHz)") << 256 << 750;
+        QTest::newRow("in_size 1024") << 1024 << 187;
+    }
+
+    void dsp_feed_wakes_once_per_input_block()
+    {
+        QFETCH(int, inSize);
+        QFETCH(int, expectedWakes);
+        constexpr int kPacketsPerSecond = 807;
+        constexpr int kPacketPairs = 238;
+        ReceiverManager receivers;
+        const int rx = receivers.createReceiver();
+        receivers.setDdcMapping(rx, 2);
+        receivers.activateReceiver(rx);
+        RxDspWorker worker;
+        worker.setIqFeed(receivers.iqFeed());
+        worker.setBufferSizes(inSize, 64);
+        connect(&receivers, &ReceiverManager::iqStreamBlocksReady,
+                &worker, &RxDspWorker::drainIqFeedStream, Qt::DirectConnection);
+        QSignalSpy wakes(&receivers, &ReceiverManager::iqStreamBlocksReady);
+        QSignalSpy blocks(&worker, &RxDspWorker::chunkDrainedForStream);
+
+        const QVector<float> packet(2 * kPacketPairs, 0.25f);
+        for (int k = 0; k < kPacketsPerSecond; ++k) {
+            receivers.feedIqData(2, packet);
+        }
+        qInfo("%d packets, %lld wakes, %lld blocks in one second at 192 kHz (in_size %d)",
+              kPacketsPerSecond, qlonglong(wakes.count()), qlonglong(blocks.count()), inSize);
+        QCOMPARE(blocks.count(), kPacketsPerSecond * kPacketPairs / inSize);
+        QCOMPARE(wakes.count(), expectedWakes);
+        QVERIFY(wakes.count() < kPacketsPerSecond);
+    }
+
+    // The writer never waits: when the reader is a whole ring behind, the
+    // oldest input is overwritten, and the reader drops the oldest whole
+    // blocks, counts them, and carries on with the newest.
+    void dsp_feed_overrun_drops_the_oldest_whole_blocks_and_continues()
+    {
+        constexpr int kBlock = 1024;
+        auto feed = std::make_shared<IqFeed>();
+        feed->ensureStream(0);
+        RxDspWorker worker;
+        worker.setIqFeed(feed);
+        worker.setBufferSizes(kBlock, 64);
+        worker.setSliceInputHookForTest(&captureFed);
+        QVector<FedBlock> fed;
+        s_fed = &fed;
+
+        // Each pair's I is its input position, Q its negative.
+        qint64 written = 0;
+        auto writeUpTo = [&feed, &written](qint64 end) {
+            while (written < end) {
+                const int n = int(std::min<qint64>(1000, end - written));
+                QVector<float> packet(2 * n);
+                for (int k = 0; k < n; ++k) {
+                    packet[2 * k] = float(written + k);
+                    packet[2 * k + 1] = -float(written + k);
+                }
+                feed->writeStream(0, packet.constData(), n, ReceiverManager::enqueueClockNs());
+                written += n;
+            }
+        };
+        auto contiguousFrom = [&fed](int firstBlock, qint64 firstPosition) {
+            for (int b = firstBlock; b < fed.size(); ++b) {
+                for (int k = 0; k < fed[b].i.size(); ++k) {
+                    const float want = float(firstPosition + qint64(b - firstBlock) * kBlock + k);
+                    if (fed[b].i[k] != want || fed[b].q[k] != -want) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        };
+
+        // No drain while the writer laps the oldest three blocks and more.
+        const qint64 lapped = IqFeedRing::kCapacityPairs + 3 * kBlock + 100;
+        writeUpTo(lapped);
+        QTest::ignoreMessage(QtWarningMsg,
+                             QRegularExpression(QStringLiteral(
+                                 "^Receive input overran its buffer; dropped the oldest "
+                                 "\\d+ ms of input\\.$")));
+        worker.drainIqFeedStream(0);
+        const qint64 dropped = worker.iqFeedOverrunPairs();
+        qInfo("lapped by %lld pairs; dropped %lld (%lld whole blocks)",
+              qlonglong(lapped - IqFeedRing::kCapacityPairs), qlonglong(dropped),
+              qlonglong(dropped / kBlock));
+        QVERIFY(dropped >= lapped - IqFeedRing::kCapacityPairs);
+        QCOMPARE(dropped % kBlock, 0);
+        QCOMPARE(qint64(fed.size()), (lapped - dropped) / kBlock);
+        QVERIFY(contiguousFrom(0, dropped));
+        QVERIFY(worker.inputDelayStats(0).droppedInputMs > 0);
+
+        // Input keeps flowing, contiguous, with nothing more dropped.
+        const int before = fed.size();
+        writeUpTo(lapped + 4 * kBlock);
+        worker.drainIqFeedStream(0);
+        QVERIFY(fed.size() > before);
+        QVERIFY(contiguousFrom(0, dropped));
+        QCOMPARE(worker.iqFeedOverrunPairs(), dropped);
+        s_fed = nullptr;
+    }
+
+    // The stream gate (a live reconfigure) and a flush (a reset, a new
+    // worker) leave nothing stale: a partial block from before is dropped,
+    // nothing enters while the gate is shut, and the first block after is
+    // all new input.
+    void dsp_feed_gate_and_flush_leave_no_stale_samples()
+    {
+        ReceiverManager receivers;
+        const int rx = receivers.createReceiver();
+        receivers.setDdcMapping(rx, 2);
+        receivers.activateReceiver(rx);
+        RxDspWorker worker;
+        worker.setIqFeed(receivers.iqFeed());
+        worker.setBufferSizes(256, 64);
+        worker.setSliceInputHookForTest(&captureFed);
+        connect(&receivers, &ReceiverManager::iqStreamBlocksReady,
+                &worker, &RxDspWorker::drainIqFeedStream, Qt::DirectConnection);
+        QVector<FedBlock> fed;
+        s_fed = &fed;
+        auto packet = [](float value, int pairs) { return QVector<float>(2 * pairs, value); };
+        auto allOf = [](const FedBlock& block, float value) {
+            return std::all_of(block.i.cbegin(), block.i.cend(),
+                               [value](float v) { return v == value; });
+        };
+
+        receivers.feedIqData(2, packet(1.0f, 384));   // a block now, 128 pairs wait
+        QCOMPARE(fed.size(), 1);
+        receivers.closeStreamFeed();
+        receivers.feedIqData(2, packet(2.0f, 512));   // refused: the gate is shut
+        worker.resetAccumulator();                    // the 128 waiting pairs go
+        receivers.openStreamFeed();
+        receivers.feedIqData(2, packet(3.0f, 256));
+        QCOMPARE(fed.size(), 2);
+        QVERIFY(allOf(fed[1], 3.0f));
+
+        // A wake left pending for a worker that went away does not hold up
+        // the next one, and what was held before the flush never plays.
+        disconnect(&receivers, &ReceiverManager::iqStreamBlocksReady,
+                   &worker, &RxDspWorker::drainIqFeedStream);
+        receivers.feedIqData(2, packet(4.0f, 300));   // wake posted, never taken
+        receivers.flushIqFeed();
+        connect(&receivers, &ReceiverManager::iqStreamBlocksReady,
+                &worker, &RxDspWorker::drainIqFeedStream, Qt::DirectConnection);
+        receivers.feedIqData(2, packet(5.0f, 256));
+        QCOMPARE(fed.size(), 3);
+        QVERIFY(allOf(fed[2], 5.0f));
+        s_fed = nullptr;
+    }
+
+    // The diversity legs reach WDSP's diversity mix as they did through the
+    // queued stamped batches: the same pairs, in the same blocks.
+    void dsp_feed_pairs_the_diversity_legs_as_the_queued_path()
+    {
+        auto leg = [](int first, int count, float q) {
+            QVector<float> iq;
+            for (int position = first; position < first + count; ++position) {
+                iq.append(static_cast<float>(position));
+                iq.append(q);
+            }
+            return iq;
+        };
+        // The legs' packets in arrival order: even, then the secondary a
+        // packet behind, then even again, in uneven sizes.
+        struct Packet {
+            int ddc;
+            int first;
+            int count;
+        };
+        QVector<Packet> sequence;
+        int next[2] = {0, 0};
+        auto push = [&sequence, &next](int ddc, int count) {
+            sequence.append(Packet{ddc, next[ddc], count});
+            next[ddc] += count;
+        };
+        for (int count : {3, 5, 4, 2, 7, 1}) {
+            push(0, count);
+            push(1, count);
+        }
+        push(0, 6);
+        push(0, 2);
+        push(1, 6);
+        push(1, 2);
+        for (int count : {4, 4, 9}) {
+            push(0, count);
+            push(1, count);
+        }
+
+        DiversityRecorder queued;
+        {
+            s_diversity = &queued;
+            WdspEngine engine;
+            armDiversity(engine, 4);
+            RxDspWorker worker;
+            worker.setEngines(&engine, nullptr);
+            worker.setBufferSizes(4, 64);
+            worker.setExternalDiversityRoute(0, 7, 0, 1);
+            for (const Packet& p : sequence) {
+                worker.processStampedExternalDiversityIqBatch(
+                    p.ddc, leg(p.first, p.count, float(p.ddc)), ReceiverManager::enqueueClockNs());
+            }
+        }
+
+        DiversityRecorder fed;
+        {
+            // DDC1 has no stream: the first packet's one warning.
+            QTest::ignoreMessage(QtWarningMsg,
+                                 QRegularExpression(QStringLiteral("first feedIqData dropped")));
+            s_diversity = &fed;
+            WdspEngine engine;
+            armDiversity(engine, 4);
+            ReceiverManager receivers;
+            const int rx = receivers.createReceiver();
+            receivers.setDdcMapping(rx, 0);
+            receivers.activateReceiver(rx);
+            receivers.setExternalDiversityActive(0, true);
+            receivers.setExternalDiversityActive(1, true);
+            RxDspWorker worker;
+            worker.setIqFeed(receivers.iqFeed());
+            worker.setEngines(&engine, nullptr);
+            worker.setBufferSizes(4, 64);
+            worker.setExternalDiversityRoute(0, 7, 0, 1);
+            connect(&receivers, &ReceiverManager::iqDiversityBlocksReady,
+                    &worker, &RxDspWorker::drainIqFeedDiversity, Qt::DirectConnection);
+            for (const Packet& p : sequence) {
+                receivers.feedIqData(p.ddc, leg(p.first, p.count, float(p.ddc)));
+            }
+        }
+        s_diversity = nullptr;
+
+        QVERIFY(queued.processCalls > 0);
+        QCOMPARE(fed.processCalls, queued.processCalls);
+        QCOMPARE(fed.primaryCalls, queued.primaryCalls);
+        QCOMPARE(fed.secondaryCalls, queued.secondaryCalls);
+    }
+
+    // A diversity overrun drops input from the legs unevenly; both legs then
+    // start again together from the next pair, so the mix stays aligned.
+    void dsp_feed_diversity_overrun_restarts_both_legs_together()
+    {
+        constexpr int kBlock = 1024;
+        DiversityRecorder record;
+        s_diversity = &record;
+        WdspEngine engine;
+        armDiversity(engine, kBlock);
+        ReceiverManager receivers;
+        receivers.setExternalDiversityActive(0, true);
+        receivers.setExternalDiversityActive(1, true);
+        RxDspWorker worker;
+        worker.setIqFeed(receivers.iqFeed());
+        worker.setEngines(&engine, nullptr);
+        worker.setBufferSizes(kBlock, 64);
+        worker.setExternalDiversityRoute(0, 7, 0, 1);
+
+        // Unmapped DDCs: the first packet's one warning.
+        QTest::ignoreMessage(QtWarningMsg,
+                             QRegularExpression(QStringLiteral("first feedIqData dropped")));
+        qint64 position = 0;
+        auto writePairs = [&receivers, &position](int pairs) {
+            for (int k = 0; k < pairs; ++k) {
+                for (int ddc : {0, 1}) {
+                    QVector<float> iq(2 * kBlock);
+                    for (int s = 0; s < kBlock; ++s) {
+                        iq[2 * s] = float(position + s);
+                        iq[2 * s + 1] = float(ddc);
+                    }
+                    receivers.feedIqData(ddc, iq);
+                }
+                position += kBlock;
+            }
+        };
+        auto aligned = [&record]() {
+            for (int k = 0; k < record.primary.size(); k += 2) {
+                if (record.primary[k] != record.secondary[k]) {
+                    return false;
+                }
+            }
+            return !record.primary.isEmpty();
+        };
+
+        writePairs(2);
+        worker.drainIqFeedDiversity();
+        QCOMPARE(record.processCalls, 2);
+        QVERIFY(aligned());
+
+        // No drain while both legs lap the ring.
+        writePairs(int(IqFeedRing::kCapacityPairs / (2 * kBlock)) + 8);
+        QTest::ignoreMessage(QtWarningMsg,
+                             QRegularExpression(QStringLiteral(
+                                 "^Receive input overran its buffer; dropped the oldest "
+                                 "\\d+ ms of input\\.$")));
+        worker.drainIqFeedDiversity();
+        QVERIFY(worker.iqFeedOverrunPairs() > 0);
+        QVERIFY(aligned());
+
+        const int callsBefore = record.processCalls;
+        writePairs(4);
+        worker.drainIqFeedDiversity();
+        QVERIFY(record.processCalls > callsBefore);
+        QVERIFY(aligned());
     }
 };
 

@@ -58,6 +58,11 @@
 //                 slice and the stream itself are unchanged.
 //                 NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-11-30 - The DSP feed: setIqFeed, drainIqFeedStream and
+//                 drainIqFeedDiversity take whole input blocks from
+//                 ReceiverManager's IqFeed rings, one wake per WDSP input
+//                 block per stream; iqFeedOverrunPairs. NereusSDR-original.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -130,6 +135,8 @@ class AudioEngine;
 class Resampler;
 class DsrReplay;
 class RadeRxBridge;
+class IqFeed;
+class IqFeedRing;
 struct AudioPriorityToken;   // src/core/audio/RealtimeAudioPriority.h
 
 // RxDspWorker runs the per-receiver I/Q → WDSP → audio processing step
@@ -249,6 +256,22 @@ public:
     // Zeroes for an unknown ordinary stream. Safe from any thread.
     InputDelayStats inputDelayStatsForSlice(int sliceId, int streamIndex) const;
 
+    // ── The DSP feed (2026-11-30, NereusSDR-original) ─────────────────────
+    //
+    // The rings ReceiverManager fills on the connection thread (IqFeed). Set
+    // once, before the worker's thread starts (RadioModel does it before
+    // moveToThread); the worker then publishes its drain sizes to the feed
+    // as the stream wake thresholds. ReceiverManager::iqStreamBlocksReady
+    // and iqDiversityBlocksReady reach drainIqFeedStream and
+    // drainIqFeedDiversity through queued connections.
+    void setIqFeed(std::shared_ptr<IqFeed> feed);
+    // Input pairs dropped because a ring was lapped (the oldest whole blocks
+    // go). Any thread.
+    qint64 iqFeedOverrunPairs() const
+    {
+        return m_feedOverrunPairs.load(std::memory_order_relaxed);
+    }
+
     int inSize() const { return m_inSize.load(std::memory_order_relaxed); }
     int outSize() const { return m_outSize.load(std::memory_order_relaxed); }
     double sampleRate() const { return m_sampleRate; }
@@ -288,7 +311,8 @@ public:
     }
 
     // Test-only: sleep this long at the start of every processed (not
-    // skipped) batch, to simulate a DSP chain slower than real time.
+    // skipped) batch, to simulate a DSP chain slower than real time. On the
+    // DSP feed (drainIqFeedStream) it is per processed block.
     void setProcessingDelayUsForTest(int microseconds)
     {
         m_processingDelayUsForTest.store(microseconds, std::memory_order_relaxed);
@@ -364,6 +388,19 @@ public slots:
     void processStampedExternalDiversityIqBatch(
         int sourceStream, const QVector<float>& interleavedIQ,
         qint64 enqueuedNs);
+
+    /// The DSP feed's stream wake (2026-11-30): clears the wake, then takes
+    /// every whole input block the stream's ring holds, oldest first, and
+    /// runs each exactly as processStampedIqBatch runs a block: the input
+    /// delay bound on the time the block's last pair was written, then the
+    /// stream's fan-out to its slices. Partial blocks stay in the ring.
+    void drainIqFeedStream(int streamIndex);
+
+    /// The DSP feed's diversity wake (2026-11-30): takes every write held
+    /// for the route's two legs, in arrival order, through
+    /// processStampedExternalDiversityIqBatch, then asks for the next wake
+    /// once the legs can make a whole block.
+    void drainIqFeedDiversity();
 
     /// Select the two raw source streams and the stable target slice for one
     /// WdspEngine external-diversity slot. Runs on the DSP thread through a
@@ -685,6 +722,43 @@ private:
 #ifdef NEREUS_BUILD_TESTS
     std::atomic<int> m_processingDelayUsForTest{0};
 #endif
+
+    // ── The DSP feed (2026-11-30) ───────────────────────────────────────
+    std::shared_ptr<IqFeed> m_iqFeed;
+    // One block taken from a ring (interleaved; a diversity write is at
+    // most IqFeedRing::kMaxWritePairs), and the same block split into its
+    // legs for the fan-out. DSP thread only; grown once.
+    QVector<float> m_feedScratch;
+    QVector<float> m_feedBlockI;
+    QVector<float> m_feedBlockQ;
+    QVector<float> m_feedDiversityBatch;
+    std::atomic<qint64> m_feedOverrunPairs{0};
+    // Overrun log, at most one line per kFeedOverrunLogIntervalNs.
+    static constexpr qint64 kFeedOverrunLogIntervalNs = 5'000'000'000LL;
+    qint64 m_feedOverrunLoggedNs{0};
+    qint64 m_feedOverrunUnloggedUs{0};
+    // The diversity legs: the position each leg's next write should start
+    // at, to tell input lost to an overrun; and a resync that waits for the
+    // next drain boundary, so both legs start again from the same drain.
+    bool m_feedLegKnown[2]{false, false};
+    qint64 m_feedLegNext[2]{0, 0};
+    bool m_feedDiversityResync{false};
+    // The boundary the resync starts from, -1 until one at or after the
+    // read position is known.
+    qint64 m_feedResyncTarget{-1};
+    void ensureFeedScratch(int pairs);
+    // The input delay bound (R-R3-40) for one block taken from a ring:
+    // true when it is to be processed.
+    bool admitFeedBlock(InputDelayState& state, int streamIndex,
+                        qint64 enqueuedNs, int pairs);
+    void noteFeedOverrun(InputDelayState* state, qint64 pairs, qint64 spanUs);
+    void requestDiversityResync();
+    void publishStreamWakeNeeds();
+
+    // One drained chunk fanned out to the stream's slices (both feeds).
+    void fanOutStreamChunk(int receiverIndex, const QVector<int>& slices,
+                           float* chunkI, float* chunkQ,
+                           int inSize, int outSize);
 
     int externalDiversityChunkSize() const;
     void prepareExternalDiversityBuffers(int chunkSize);

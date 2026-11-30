@@ -48,6 +48,13 @@
 //                 hardwareIqDataStamped is posted only for a hardware DDC
 //                 external diversity reads. J.J. Boyd (KG4VCF), AI-assisted
 //                 via Anthropic Claude Code. NereusSDR-original.
+//   2026-11-30 - The DSP feed through IqFeed rings (iqFeed, closeStreamFeed,
+//                 openStreamFeed, flushIqFeed, iqStreamBlocksReady,
+//                 iqDiversityBlocksReady): one wake per WDSP input block per
+//                 stream instead of one queued batch per packet or drain.
+//                 The stamped batch signals are emitted only while connected.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//                 NereusSDR-original.
 // =================================================================
 
 //=================================================================
@@ -110,9 +117,11 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <memory>
 
 #include "codec/CodecContext.h"   // PsDdcConfig + Q_DECLARE_METATYPE
 #include "HpsdrModel.h"           // HPSDRModel
+#include "core/IqFeedRing.h"
 #include "core/IqLevelMonitor.h"
 #include "core/NereusCoreExport.h"
 
@@ -272,6 +281,37 @@ public:
     void setExternalDiversityActive(int hwReceiverIndex, bool active);
     bool isExternalDiversityActive(int hwReceiverIndex) const;
 
+    // ── The DSP feed (2026-11-30, NereusSDR-original) ───────────────────
+    //
+    // feedIqData copies every packet into its logical stream's IqFeed ring
+    // (and a diversity leg's packet into the diversity ring, tagged with its
+    // DDC, under the same once-per-drain decision as above), on the
+    // connection thread, without waiting. iqStreamBlocksReady(stream) is
+    // emitted once when the stream holds a whole WDSP input block and no
+    // wake is pending; iqDiversityBlocksReady likewise when the diversity
+    // ring holds what the worker's route asked for. RxDspWorker takes the
+    // blocks (drainIqFeedStream, drainIqFeedDiversity). A ring is made by
+    // createReceiver / setExternalDiversityActive, never on the connection
+    // thread.
+    //
+    // iqDataForReceiverStamped and hardwareIqDataStamped below are still
+    // emitted, held and joined per drain as before, but only while something
+    // is connected to them; RadioModel no longer is.
+    std::shared_ptr<IqFeed> iqFeed() const { return m_iqFeed; }
+    // The stream gate, in place of disconnecting the stamped signal: while
+    // shut, no stream sample enters a ring, and what was written before
+    // closeStreamFeed returned never reaches the DSP once the gate opens
+    // (whole blocks before it are still taken, the partial one is dropped,
+    // as the queued batches and the reset accumulator did). Any thread but
+    // the connection thread; close waits out at most one packet's copy. The
+    // diversity ring has no gate, as the diversity fork was never
+    // disconnected.
+    void closeStreamFeed();
+    void openStreamFeed();
+    // Every ring forgets what it holds and any pending wake (a new worker,
+    // a reset): nothing written before reaches the next drain.
+    void flushIqFeed();
+
     // -------------------------------------------------------------------
     // Phase 3M-4 Task 6: PureSignal DDC orchestration
     //
@@ -402,6 +442,11 @@ signals:
                                const QVector<float>& samples,
                                qint64 enqueuedNs);
 
+    // The DSP feed's wakes (see iqFeed above). Emitted on the connection
+    // thread; RadioModel connects them queued to the DSP worker.
+    void iqStreamBlocksReady(int receiverIndex);
+    void iqDiversityBlocksReady();
+
     // Phase 3M-4 Task 6: emitted whenever ReceiverManager re-runs the
     // per-board PS DDC computation (either codec dispatch).  Carries the
     // wire-byte map; the consumer (RadioConnection follow-up) writes it
@@ -479,6 +524,10 @@ private:
     QMutex m_iqBatchMutex;
     std::atomic<Qt::HANDLE> m_iqBatchThread{nullptr};
     QVector<HeldIqBatch> m_heldIq;
+
+    // The DSP feed's rings (iqFeed). Shared with the DSP worker, which may
+    // outlive a drain of this object's signals.
+    std::shared_ptr<IqFeed> m_iqFeed{std::make_shared<IqFeed>()};
 
     // setExternalDiversityActive, one flag per hardware DDC.
     std::array<std::atomic<bool>, kMaxExternalDiversityDdcs> m_externalDiversityActive{};

@@ -15,6 +15,9 @@
 //   2026-11-30 - spectrumFeedHold: the desktop spectrum's I/Q held per
 //                stream into blocks of about 4 ms (I/Q handoff plan Task 3).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-30 - m_dspWorker is fed from ReceiverManager's IqFeed rings,
+//                one wake per WDSP input block per stream. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-05 - A newly added receiver starts with RIT and XIT off, on a
 //                letter used before too; a restored receiver keeps its own.
 //                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
@@ -8568,8 +8571,10 @@ private:
     std::shared_ptr<TransmitCutLine> m_transmitCutLine{std::make_shared<TransmitCutLine>()};
     void syncTransmitCutTargets() { m_transmitCutLine->setTargets(m_connection, m_txChannel); }
 
-    // I/Q DSP worker (owned, lives on m_dspThread). Fed by a queued
-    // connection from ReceiverManager::iqDataForReceiverStamped (R-R3-40).
+    // I/Q DSP worker (owned, lives on m_dspThread). Fed from
+    // ReceiverManager's IqFeed rings, woken by queued connections from
+    // iqStreamBlocksReady and iqDiversityBlocksReady (2026-11-30; was
+    // iqDataForReceiverStamped, R-R3-40).
     RxDspWorker*     m_dspWorker{nullptr};
 
     // R-R3-39: the receive lane (local role only), and what its barriers
