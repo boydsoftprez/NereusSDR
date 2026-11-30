@@ -259,12 +259,9 @@ private:
 //   [spacing]
 //   [💡 feature-request button]
 //
-// macOS caveat: embedding the QMenuBar inside a custom widget prevents Qt
-// from promoting it to the native global menu bar at the top of the
-// screen. The menus render in-window instead. This is the explicit design
-// choice per user-approved Sub-Phase 10 decision (option D); the
-// MasterOutputWidget master-volume controls MUST be visible at all times
-// alongside the menus, and the native global bar cannot host them.
+// On macOS, MainWindow does not put the QMenuBar in this strip. It stays
+// the window menu bar so File, Radio, and the rest appear on the screen
+// menu bar. Other platforms still insert it here.
 class NEREUS_GUI_EXPORT TitleBar : public QWidget {
     Q_OBJECT
 

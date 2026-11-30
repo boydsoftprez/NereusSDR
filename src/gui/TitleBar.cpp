@@ -15,6 +15,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30: On macOS this strip no longer takes the menu bar. File,
+//               Radio, and the rest stay on the screen menu bar. Brian
+//               Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-10-12 - JJ's option B: fit small workspace text to the approved
 //                 11 logical-pixel floor. J.J. Boyd (KG4VCF), AI-assisted
 //                 via OpenAI Codex. Classic geometry and colors retained.

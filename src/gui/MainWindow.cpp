@@ -11,6 +11,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30: A splash (NereusSDR.png, a border, and a cycling
+//               Loading line) stays up until the main window is built.
+//               The radio window is shown after that. On macOS the menu
+//               bar stays the window's menu bar, so File, Radio, and the
+//               rest stay on the screen menu bar. Brian Sutton (W4KZO),
+//               AI-assisted via xAI Grok.
 //   2026-11-28: File > Settings and Quit keep NoRole before they join the
 //               menu. On macOS the default text rule had already moved
 //               "Settings..." out of File, and a later setMenuRole did not
@@ -1442,6 +1448,7 @@ warren@wpratt.com
 //============================================================================================//
 
 #include "MainWindow.h"
+#include "StartupSplash.h"
 #include "TxHeldIndicator.h"
 #include "gui/ScopedChildWidget.h"
 #include "gui/recordings/DsrRewindLink.h"
@@ -1935,6 +1942,9 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
                                                        : RadioModel::Role::Local,
                                   this))
 {
+    if (!firstRunPromptsBarredForTestRun()) {
+        StartupSplash::begin();
+    }
     connect(m_radioModel, &RadioModel::miniFilterResponseChanged, this,
             [this](int sliceId) {
         const auto found = m_miniProducers.find(sliceId);
@@ -2081,11 +2091,11 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     // controls in a custom TitleBar strip. Must run AFTER buildMenuBar()
     // so the menu is fully populated with actions before we re-parent it.
     //
-    // setMenuWidget() hands ownership to QMainWindow and installs the
-    // strip at the top of the window. On macOS this also disables Qt's
-    // promotion of the menu bar to the native global bar — menus render
-    // in-window alongside the master-output controls (explicit design
-    // choice, user-approved option D for Sub-Phase 10).
+    // On macOS the QMenuBar stays the window's own menu bar, so File,
+    // Radio, and the rest stay on the screen menu bar. Moving it into the
+    // title strip detaches that bar and leaves only the NereusSDR menu.
+    // The strip sits above the pans instead. Other platforms keep the
+    // menus inside the strip.
     // R-R3-23: the master output (volume, mute, output device) is this
     // computer's, and drives remote playback in a remote window, so it
     // reaches the engine through localAudioDevices(), not the audited
@@ -2094,8 +2104,19 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     // R-SPK-17: the RADIO group reads and writes this window's model, the
     // Core's radio speaker in a remote window (R-SPK-16).
     m_titleBar->setRadioModel(m_radioModel);
+#if defined(Q_OS_MACOS)
+    QWidget* content = takeCentralWidget();
+    auto* shell = new QWidget(this);
+    auto* column = new QVBoxLayout(shell);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(0);
+    column->addWidget(m_titleBar);
+    column->addWidget(content, 1);
+    setCentralWidget(shell);
+#else
     m_titleBar->setMenuBar(menuBar());
     setMenuWidget(m_titleBar);
+#endif
     if (WorkspacePreview::enabled()) {
         // Workspace preview only: named profiles and the rail. With the
         // switch off nothing reads or writes the WorkspaceProfiles key.
@@ -2618,6 +2639,16 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     QTimer::singleShot(0, this, [this] {
         if (m_radioModel) { m_radioModel->keepTransmitEditsWithoutRadio(); }
     });
+
+    if (!firstRunPromptsBarredForTestRun()) {
+        show();
+        raise();
+        activateWindow();
+        // Paint the finished window under the splash, then take the splash down.
+        QApplication::processEvents(QEventLoop::ExcludeUserInputEvents
+                                    | QEventLoop::ExcludeSocketNotifiers);
+    }
+    StartupSplash::finish();
 }
 
 MainWindow::~MainWindow()
@@ -10798,24 +10829,19 @@ bool MainWindow::restoreMainWindowGeometry()
 
 void MainWindow::presentStartupFrame()
 {
-    // The saved workspace is built on this thread after the pan exists.
-    // Leaving the window hidden until the constructor returned kept it
-    // invisible for that whole build. Show the pan and draw the frame,
-    // then keep building. User input and sockets stay queued: nothing
-    // connected yet, and a click during construction has nowhere to land.
-    // A test run never shows a window from the constructor.
+    // The window stays hidden. The splash is up until the constructor
+    // finishes and the window is shown.
     if (m_startupFramePresented || firstRunPromptsBarredForTestRun()) {
         return;
     }
     m_startupFramePresented = true;
+    StartupSplash::pulse();
     restoreMainWindowGeometry();
-    show();
-    QApplication::processEvents(QEventLoop::ExcludeUserInputEvents
-                                | QEventLoop::ExcludeSocketNotifiers);
 }
 
 void MainWindow::buildUI()
 {
+    StartupSplash::pulse();
     m_clarityRegistry = new PanClarityRegistry(m_radioModel, this);
     // Display pill plan Task 13: Clarity holds after an un-key for as long
     // as the pan itself does.
@@ -11951,7 +11977,9 @@ void MainWindow::buildUI()
     // cache readiness above keeps every disconnected radio reading unavailable.
     m_meterPoller->start();
 
+    StartupSplash::pulse();
     m_containerManager->restoreState();
+    StartupSplash::pulse();
     for (auto* c : m_containerManager->allContainers()) {
         wireContainerControls(c);
         if (auto* host = m_containerManager->contentHost(c->id())) {
@@ -11969,6 +11997,7 @@ void MainWindow::buildUI()
     // restoreState() recreates the shell but content is lost. This ensures
     // the applet panel is always populated regardless of restore path.
     populateDefaultMeter();
+    StartupSplash::pulse();
     m_containerManager->restoreSplitterState();
 
     // Phase 3P-I-a T17 — initial push. `containerAdded` fires during
