@@ -1,129 +1,165 @@
+// =================================================================
+// src/gui/StartupSplash.cpp  (NereusSDR)
+// =================================================================
+// no-port-check: NereusSDR-original. See StartupSplash.h.
+//
+// Modification history (NereusSDR):
+//   2026-11-30: Created. A splash (the NereusSDR picture, a border, and a
+//               cycling Loading line) stays up until the main window is
+//               built. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-30: Review fix round (PR 822). Owned by MainWindow, repainted
+//               directly instead of running the event loop, a tool window
+//               rather than Qt::SplashScreen (whose show() runs the loop),
+//               first paint asked for directly on Windows, hidden when a
+//               dialog opens, named constants, and a 640 px copy of the
+//               picture. J.J. Boyd (KG4VCF), AI-assisted via Claude Code /
+//               Opus 5.5.
+// =================================================================
+
 #include "gui/StartupSplash.h"
 
 #include <QApplication>
-#include <QElapsedTimer>
-#include <QEventLoop>
+#include <QDialog>
+#include <QEvent>
 #include <QFrame>
 #include <QGuiApplication>
 #include <QLabel>
 #include <QPixmap>
 #include <QScreen>
-#include <QTimer>
 #include <QVBoxLayout>
+
+#if defined(Q_OS_WIN)
+#include <windows.h>
+#endif
 
 namespace NereusSDR {
 namespace {
 
-class SplashWindow : public QWidget {
-public:
-    SplashWindow()
-        : QWidget(nullptr, Qt::SplashScreen | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint)
-    {
-        setAttribute(Qt::WA_DeleteOnClose);
-        setStyleSheet(QStringLiteral("background: #000000;"));
-
-        QPixmap source(QStringLiteral(":/icons/NereusSDR.png"));
-        const qreal dpr = devicePixelRatioF();
-        constexpr int kEdge = 640;
-        QPixmap photo = source.scaled(qRound(kEdge * dpr), qRound(kEdge * dpr),
-                                      Qt::KeepAspectRatio, Qt::SmoothTransformation);
-        photo.setDevicePixelRatio(dpr);
-
-        auto* frame = new QFrame(this);
-        frame->setObjectName(QStringLiteral("splashFrame"));
-        frame->setStyleSheet(QStringLiteral(
-            "QFrame#splashFrame { border: 4px solid #7ef6ff; background: #000000; }"));
-        auto* frameLayout = new QVBoxLayout(frame);
-        frameLayout->setContentsMargins(4, 4, 4, 4);
-        auto* image = new QLabel(frame);
-        image->setPixmap(photo);
-        image->setAlignment(Qt::AlignCenter);
-        frameLayout->addWidget(image);
-
-        m_status = new QLabel(QStringLiteral("Loading"), this);
-        m_status->setAlignment(Qt::AlignCenter);
-        m_status->setFixedHeight(72);
-        m_status->setStyleSheet(QStringLiteral(
-            "QLabel { color: #e7fbff; background: #000000; font-size: 22px; }"));
-
-        auto* column = new QVBoxLayout(this);
-        column->setContentsMargins(0, 0, 0, 0);
-        column->setSpacing(0);
-        column->addWidget(frame);
-        column->addWidget(m_status);
-
-        adjustSize();
-        if (QScreen* screen = QGuiApplication::primaryScreen()) {
-            const QRect avail = screen->availableGeometry();
-            move(avail.center() - QPoint(width() / 2, height() / 2));
-        }
-
-        m_clock.start();
-        m_timer = new QTimer(this);
-        m_timer->setInterval(400);
-        connect(m_timer, &QTimer::timeout, this, [this] { refresh(); });
-        m_timer->start();
-    }
-
-    void refresh()
-    {
-        static const QString kText[] = {
-            QStringLiteral("Loading"),
-            QStringLiteral("Loading."),
-            QStringLiteral("Loading.."),
-            QStringLiteral("Loading..."),
-        };
-        const int phase = int((m_clock.elapsed() / 400) % 4);
-        if (phase == m_phase) {
-            return;
-        }
-        m_phase = phase;
-        m_status->setText(kText[phase]);
-        repaint();
-    }
-
-private:
-    QLabel* m_status = nullptr;
-    QTimer* m_timer = nullptr;
-    QElapsedTimer m_clock;
-    int m_phase = 0;
-};
-
-SplashWindow* g_splash = nullptr;
+// The picture's edge in logical pixels.
+constexpr int kImageEdge = 640;
+// The Loading line under the picture.
+constexpr int kStatusHeight = 72;
+constexpr int kStatusFontPx = 22;
+// The border around the picture, and the gap inside it.
+constexpr int kBorderPx = 4;
+constexpr int kBorderGapPx = 4;
+// How long each Loading frame stays up.
+constexpr qint64 kFrameMs = 400;
+constexpr int kFrameCount = 4;
 
 } // namespace
 
-void StartupSplash::begin()
+StartupSplash::StartupSplash()
+    // A tool window, not Qt::SplashScreen: QWidget::show() runs the whole
+    // event loop for a Qt::SplashScreen shown before the loop starts, and
+    // that would run startup work queued for later inside the main window's
+    // constructor. A tool window takes no taskbar button, as a splash.
+    : QWidget(nullptr, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint)
 {
-    if (g_splash != nullptr) {
-        return;
+    // macOS hides a tool window while the application is inactive.
+    setAttribute(Qt::WA_MacAlwaysShowToolWindow);
+    // The window is shown before the splash goes, but a splash must never
+    // be what quits the application.
+    setAttribute(Qt::WA_QuitOnClose, false);
+    setStyleSheet(QStringLiteral("background: #000000;"));
+
+    // A copy of NereusSDR.png made at the picture's own size: the 1024 px
+    // original decoded and smooth-scaled on every launch cost launch time.
+    QPixmap photo(QStringLiteral(":/icons/NereusSDR-splash.png"));
+    const qreal dpr = devicePixelRatioF();
+    const int edge = qRound(kImageEdge * dpr);
+    if (photo.width() != edge) {
+        photo = photo.scaled(edge, edge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     }
-    g_splash = new SplashWindow();
-    g_splash->show();
-    g_splash->raise();
-    g_splash->repaint();
+    photo.setDevicePixelRatio(dpr);
+
+    auto* frame = new QFrame(this);
+    frame->setObjectName(QStringLiteral("splashFrame"));
+    frame->setStyleSheet(QStringLiteral(
+        "QFrame#splashFrame { border: %1px solid #7ef6ff; background: #000000; }")
+                             .arg(kBorderPx));
+    auto* frameLayout = new QVBoxLayout(frame);
+    frameLayout->setContentsMargins(kBorderGapPx, kBorderGapPx, kBorderGapPx, kBorderGapPx);
+    auto* image = new QLabel(frame);
+    image->setPixmap(photo);
+    image->setAlignment(Qt::AlignCenter);
+    frameLayout->addWidget(image);
+
+    m_status = new QLabel(QStringLiteral("Loading"), this);
+    m_status->setAlignment(Qt::AlignCenter);
+    m_status->setFixedHeight(kStatusHeight);
+    m_status->setStyleSheet(QStringLiteral(
+        "QLabel { color: #e7fbff; background: #000000; font-size: %1px; }")
+                                .arg(kStatusFontPx));
+
+    auto* column = new QVBoxLayout(this);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(0);
+    column->addWidget(frame);
+    column->addWidget(m_status);
+
+    adjustSize();
+    if (QScreen* screen = QGuiApplication::primaryScreen()) {
+        const QRect avail = screen->availableGeometry();
+        move(avail.center() - QPoint(width() / 2, height() / 2));
+    }
+
+    // A dialog that opens while the splash is up (a first-run prompt, a
+    // warning) must not sit under an always-on-top window.
+    qApp->installEventFilter(this);
+    m_clock.start();
+}
+
+StartupSplash::~StartupSplash()
+{
+    if (qApp != nullptr) {
+        qApp->removeEventFilter(this);
+    }
+}
+
+void StartupSplash::start()
+{
+    show();
+    raise();
+#if defined(Q_OS_WIN)
+    // Windows asks for the first paint through the message queue, which only
+    // the event loop reads. UpdateWindow delivers that one paint message
+    // now, straight to this window, and runs nothing else.
+    UpdateWindow(reinterpret_cast<HWND>(winId()));
+#endif
+    repaint();
 }
 
 void StartupSplash::pulse()
 {
-    if (g_splash == nullptr) {
+    if (!isVisible()) {
         return;
     }
-    g_splash->refresh();
-    // Lets the splash timer paint the next Loading frame while the main
-    // window is still hidden. Sockets and clicks stay queued.
-    QApplication::processEvents(QEventLoop::ExcludeUserInputEvents
-                                | QEventLoop::ExcludeSocketNotifiers);
+    static const QString kText[kFrameCount] = {
+        QStringLiteral("Loading"),
+        QStringLiteral("Loading."),
+        QStringLiteral("Loading.."),
+        QStringLiteral("Loading..."),
+    };
+    const int phase = int((m_clock.elapsed() / kFrameMs) % kFrameCount);
+    if (phase == m_phase) {
+        return;
+    }
+    m_phase = phase;
+    m_status->setText(kText[phase]);
+    repaint();
 }
 
-void StartupSplash::finish()
+bool StartupSplash::eventFilter(QObject* watched, QEvent* event)
 {
-    if (g_splash == nullptr) {
-        return;
+    if (event->type() == QEvent::Show && watched != this && isVisible()) {
+        auto* widget = qobject_cast<QWidget*>(watched);
+        if (widget != nullptr && widget->isWindow()
+            && (widget->isModal() || qobject_cast<QDialog*>(widget) != nullptr)) {
+            hide();
+        }
     }
-    SplashWindow* splash = g_splash;
-    g_splash = nullptr;
-    splash->close();
+    return QWidget::eventFilter(watched, event);
 }
 
 } // namespace NereusSDR

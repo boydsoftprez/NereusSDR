@@ -27,6 +27,16 @@
 //               workspace, about 18 s. The pan is also shown before that
 //               build (presentStartupFrame). Brian Sutton (W4KZO),
 //               AI-assisted via xAI Grok.
+//   2026-11-30: PR 822 review fix round. The constructor no longer runs
+//               the event loop: the splash is repainted directly, so work
+//               queued for after startup runs after the constructor, as
+//               before. The splash goes on the first turn of the event
+//               loop, before any first-run dialog, and the coordinator
+//               shows the window as before. The early geometry restore in
+//               the middle of buildUI is gone. The Core-stop message is
+//               placed over the pans, not the macOS title strip. The batch
+//               of workspace changes uses a scoped guard. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-16: Any tune of a pan's slice reaches its DsrRewindLink
 //               (sliceTuned): in the past it plays from the top row, or
 //               says nothing was kept at that frequency then. J.J. Boyd
@@ -1732,7 +1742,6 @@ warren@wpratt.com
 #include "core/audio/RealtimeAudioPriority.h"
 
 #include <QApplication>
-#include <QEventLoop>
 #include <QGuiApplication>
 #include <QScreen>
 #include <QSlider>
@@ -1943,7 +1952,13 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
                                   this))
 {
     if (!firstRunPromptsBarredForTestRun()) {
-        StartupSplash::begin();
+        m_startupSplash = std::make_unique<StartupSplash>();
+        m_startupSplash->start();
+        // The splash goes on the first turn of the event loop. The
+        // coordinator has shown this window by then, and this is queued
+        // ahead of every startup job queued below (the first-run dialogs
+        // among them), so none of them opens under the splash.
+        QTimer::singleShot(0, this, [this] { m_startupSplash.reset(); });
     }
     connect(m_radioModel, &RadioModel::miniFilterResponseChanged, this,
             [this](int sliceId) {
@@ -2104,8 +2119,9 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     // R-SPK-17: the RADIO group reads and writes this window's model, the
     // Core's radio speaker in a remote window (R-SPK-16).
     m_titleBar->setRadioModel(m_radioModel);
-#if defined(Q_OS_MACOS)
+#if defined(Q_OS_MAC)
     QWidget* content = takeCentralWidget();
+    m_workspaceContent = content;
     auto* shell = new QWidget(this);
     auto* column = new QVBoxLayout(shell);
     column->setContentsMargins(0, 0, 0, 0);
@@ -2639,16 +2655,6 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     QTimer::singleShot(0, this, [this] {
         if (m_radioModel) { m_radioModel->keepTransmitEditsWithoutRadio(); }
     });
-
-    if (!firstRunPromptsBarredForTestRun()) {
-        show();
-        raise();
-        activateWindow();
-        // Paint the finished window under the splash, then take the splash down.
-        QApplication::processEvents(QEventLoop::ExcludeUserInputEvents
-                                    | QEventLoop::ExcludeSocketNotifiers);
-    }
-    StartupSplash::finish();
 }
 
 MainWindow::~MainWindow()
@@ -6202,8 +6208,11 @@ void MainWindow::showRemoteConnectionPanel()
 void MainWindow::placeCoreStopBanner()
 {
     if (!m_coreStopBanner || !m_coreStopBanner->isVisibleTo(this)) { return; }
-    const QWidget* content = centralWidget();
-    const QRect area = content ? content->geometry() : rect();
+    // On macOS the central widget is the shell that also holds the title
+    // strip; the message goes over the pans under it.
+    const QWidget* content = m_workspaceContent ? m_workspaceContent.data() : centralWidget();
+    const QRect area = content
+        ? QRect(content->mapTo(this, QPoint(0, 0)), content->size()) : rect();
     const int width = std::max(0, std::min(560, area.width() - 32));
     m_coreStopBanner->setFixedWidth(width);
     QLayout* const layout = m_coreStopBanner->layout();
@@ -10827,21 +10836,14 @@ bool MainWindow::restoreMainWindowGeometry()
     return true;
 }
 
-void MainWindow::presentStartupFrame()
+void MainWindow::pulseStartupSplash()
 {
-    // The window stays hidden. The splash is up until the constructor
-    // finishes and the window is shown.
-    if (m_startupFramePresented || firstRunPromptsBarredForTestRun()) {
-        return;
-    }
-    m_startupFramePresented = true;
-    StartupSplash::pulse();
-    restoreMainWindowGeometry();
+    if (m_startupSplash) { m_startupSplash->pulse(); }
 }
 
 void MainWindow::buildUI()
 {
-    StartupSplash::pulse();
+    pulseStartupSplash();
     m_clarityRegistry = new PanClarityRegistry(m_radioModel, this);
     // Display pill plan Task 13: Clarity holds after an un-key for as long
     // as the pan itself does.
@@ -11205,10 +11207,9 @@ void MainWindow::buildUI()
         });
     }
 
-    // The pan is in the window. Show it and draw that frame before the
-    // overlay, the meters and the saved workspace, which are what hold the
-    // constructor. A later restoreMainWindowGeometry() applies the same
-    // saved frame again once the rest of the window exists.
+    // The pan is in the window. The window stays hidden until the
+    // coordinator shows it after the constructor; its saved geometry is
+    // restored last in the constructor (issue #525).
     m_mainSplitter->addWidget(spectrumPane);
     if (WorkspacePreview::enabled()) {
         m_edgeDockArea = new EdgeDockArea(m_mainSplitter, spectrumPane, this);
@@ -11216,7 +11217,7 @@ void MainWindow::buildUI()
     } else {
         setCentralWidget(m_mainSplitter);
     }
-    presentStartupFrame();
+    pulseStartupSplash();
 
     // Phase 3F Sub-Epic E Task 3: the badge clicks are armed for every pan
     // from the countChanged hook above, alongside the status-overlay
@@ -11340,7 +11341,7 @@ void MainWindow::buildUI()
     syncZoomBarToActivePan();
     QTimer::singleShot(0, this, [this]() { syncZoomBarToActivePan(); });
 
-    // The splitter is already the central widget (presentStartupFrame).
+    // The splitter is already the central widget (set above).
     // Container #0 is added by ContainerManager below.
 
     // --- Container Infrastructure (Phase 3G-1) ---
@@ -11977,9 +11978,9 @@ void MainWindow::buildUI()
     // cache readiness above keeps every disconnected radio reading unavailable.
     m_meterPoller->start();
 
-    StartupSplash::pulse();
+    pulseStartupSplash();
     m_containerManager->restoreState();
-    StartupSplash::pulse();
+    pulseStartupSplash();
     for (auto* c : m_containerManager->allContainers()) {
         wireContainerControls(c);
         if (auto* host = m_containerManager->contentHost(c->id())) {
@@ -11997,7 +11998,7 @@ void MainWindow::buildUI()
     // restoreState() recreates the shell but content is lost. This ensures
     // the applet panel is always populated regardless of restore path.
     populateDefaultMeter();
-    StartupSplash::pulse();
+    pulseStartupSplash();
     m_containerManager->restoreSplitterState();
 
     // Phase 3P-I-a T17 — initial push. `containerAdded` fires during
@@ -14546,7 +14547,8 @@ void MainWindow::populateDefaultMeter()
 
     // One workspace rebuild for every availability change and factory
     // registered below. Each one on its own rebuilds every container.
-    m_containerManager->contentRegistry()->beginRuntimeChanges();
+    std::optional<ContainerContentRegistry::RuntimeChangeBatch> runtimeBatch;
+    runtimeBatch.emplace(*m_containerManager->contentRegistry());
     // Apply initial visibility state from the controller (in case
     // AppSettings already had values from a prior session).
     // Uses effective visibility (user pref AND available).
@@ -14690,7 +14692,7 @@ void MainWindow::populateDefaultMeter()
         // entry, and opens on the page that entry names.
         registerPhoneCwSectionContent(*registry, m_phoneCwApplet);
     }
-    registry->endRuntimeChanges();
+    runtimeBatch.reset();
     if (auto* host = m_containerManager->contentHost(c0->id())) { host->setBannerMenu(m_bannerAppletsMenu); }
     if (!m_containerManager->storageError().isEmpty()) {
         showToast(tr("Container layout is read-only: %1").arg(m_containerManager->storageError()), ToastSeverity::Warning, 6000);

@@ -1,5 +1,12 @@
 // no-port-check: NereusSDR-original content catalog and lossless meter adapter.
 // Modification history (NereusSDR):
+//   2026-11-30 - Every runtimeChanged goes through notifyRuntimeChanged,
+//                 which begin/endRuntimeChanges hold for one signal at the
+//                 end of a batch. Brian Sutton (W4KZO), AI-assisted via xAI
+//                 Grok.
+//   2026-11-30 - PR 822 review fix round: covered by a test of nested
+//                 batches (tst_container_content_host). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-06 - A factory widget can report its own free canvas hint and
 //                 minimum, and a type can name a new entry's rect size
 //                 (setNewEntryCanvasSize). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
