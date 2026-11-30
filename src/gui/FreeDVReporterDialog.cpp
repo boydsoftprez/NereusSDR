@@ -2242,7 +2242,11 @@ QMenu* FreeDVReporterDialog::buildRowContextMenuForTest(int proxyRow) {
     // From freedv-gui freedv_reporter.cpp:579-602 [@77e793a]
     //   (callsignPopupMenu_ with QRZ / HamQTH / HamCall lookup items).
     auto* qrzAction = menu->addAction(QStringLiteral("Look up on QRZ.com"));
-    connect(qrzAction, &QAction::triggered, this, [callsign]() {
+    connect(qrzAction, &QAction::triggered, this, [this, callsign]() {
+        if (m_qrzLookup) {
+            m_qrzLookup(callsign);
+            return;
+        }
         QDesktopServices::openUrl(
             QUrl(QStringLiteral("https://www.qrz.com/db/%1").arg(callsign)));
     });

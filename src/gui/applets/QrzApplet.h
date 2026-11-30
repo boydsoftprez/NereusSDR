@@ -1,0 +1,113 @@
+#pragma once
+// SPDX-License-Identifier: GPL-3.0-or-later
+// no-port-check: NereusSDR-original.
+// =================================================================
+// src/gui/applets/QrzApplet.h  (NereusSDR)
+// =================================================================
+//
+// QRZ lookup container (Containers > Applets, id "Qrz", "QRZ"). The
+// operator's own username and password, kept in AppSettings. A lookup
+// from a spot, the panadapter or this panel fills the card.
+//
+// =================================================================
+// Modification history (NereusSDR):
+//   2026-11-30 - Sign-in and the empty lookup are centered. A finished
+//                 lookup is top-aligned. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
+//   2026-11-30 - The photo sits on the left, and the card shows the
+//                 full-record fields QRZ returns. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
+//   2026-11-30 - Login is the only view until the session starts. A missing
+//                 XML image is taken from the public callsign page.
+//                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-30 - New. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+// =================================================================
+
+#include "gui/NereusGuiExport.h"
+#include "gui/applets/AppletWidget.h"
+#include "gui/qrz/QrzClient.h"
+
+#include <QByteArray>
+#include <QStringList>
+#include <QUrl>
+
+#include <functional>
+
+class QEvent;
+class QFrame;
+class QLabel;
+class QLineEdit;
+class QVBoxLayout;
+class QNetworkAccessManager;
+class QPushButton;
+class QWidget;
+
+namespace NereusSDR {
+
+class NEREUS_GUI_EXPORT QrzApplet : public AppletWidget {
+    Q_OBJECT
+public:
+    explicit QrzApplet(RadioModel* model, QWidget* parent = nullptr);
+
+    QString appletId() const override { return QStringLiteral("qrz"); }
+    QString appletTitle() const override { return QStringLiteral("QRZ"); }
+    void syncFromModel() override {}
+
+    // Looks the call up and shows the result on this panel.
+    void lookup(const QString& callsign);
+    QrzClient* client() const { return m_client; }
+    bool photoVisibleForTest() const;
+
+    // Replaces the photo download. deliver(body, error) is the image bytes,
+    // or an empty body and the reason it did not arrive.
+    using ImageHandler = std::function<void(const QByteArray& body, const QString& error)>;
+    using ImageTransport = std::function<void(const QUrl& url, const ImageHandler& deliver)>;
+    void setImageTransportForTest(ImageTransport transport) { m_imageTransport = std::move(transport); }
+
+private:
+    void buildUi();
+    void saveAccount();
+    void loadAccount();
+    void beginSignIn();
+    void showSignedIn();
+    void showAccountForm();
+    void signOut();
+    void showRecord(const QrzRecord& record, const QString& notice);
+    void showFailure(const QString& error);
+    void clearDetails();
+    void setStatus(const QString& text, const QString& color);
+    void showDetailLines(const QStringList& lines);
+    QStringList recordLines(const QrzRecord& record) const;
+    void fetchImage(const QString& url, int generation);
+    void fetchPagePhoto(const QString& call, int generation);
+    void applyImage(const QByteArray& bytes, int generation);
+    void openPage();
+    void placeFields();
+    bool event(QEvent* event) override;
+
+    QrzClient* m_client = nullptr;
+    QNetworkAccessManager* m_network = nullptr;
+    QLineEdit* m_call = nullptr;
+    QPushButton* m_lookupButton = nullptr;
+    QLabel* m_status = nullptr;
+    QLabel* m_loginStatus = nullptr;
+    QLabel* m_notice = nullptr;
+    QWidget* m_lookupPane = nullptr;
+    QWidget* m_resultPane = nullptr;
+    QVBoxLayout* m_bodyLayout = nullptr;
+    QLabel* m_name = nullptr;
+    QVBoxLayout* m_detailsLayout = nullptr;
+    QLabel* m_photo = nullptr;
+    QPushButton* m_openPage = nullptr;
+    QFrame* m_accountForm = nullptr;
+    QWidget* m_signedInRow = nullptr;
+    QLabel* m_signedIn = nullptr;
+    QLineEdit* m_username = nullptr;
+    QLineEdit* m_password = nullptr;
+    ImageTransport m_imageTransport;
+    bool m_awaitingSignIn = false;
+    bool m_lookupDone = false;
+    int m_generation = 0;
+};
+
+} // namespace NereusSDR

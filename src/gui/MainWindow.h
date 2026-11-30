@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30: m_qrzApplet and showQrzLookup(). Brian Sutton (W4KZO),
+//               AI-assisted via xAI Grok.
 //   2026-11-16: m_voiceKeyerApplet and showVoiceKeyerPanel() (recording plan Task 12).
 //                J.J. Boyd (KG4VCF), AI-assisted implementation via Anthropic Claude Code.
 //   2026-11-15: m_recordingsApplet and openRecordingsWindow() (recording plan Task 7).
@@ -2585,6 +2587,8 @@ private:
     // with the recording to select (empty for none).
     void openRecordingsWindow(const QString& recordingId);
     class VoiceKeyerApplet* m_voiceKeyerApplet{nullptr};  // Recording plan Task 12
+    class QrzApplet*        m_qrzApplet{nullptr};
+    void showQrzLookup(const QString& call);
     // Recording plan Task 12: VOICE's panel link (n 0) or an empty message
     // (n 1 to 8): shows the Voice keyer applet, Record lit for message n.
     void showVoiceKeyerPanel(int n);

@@ -1,0 +1,674 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// no-port-check: NereusSDR-original.
+// =================================================================
+// src/gui/applets/QrzApplet.cpp  (NereusSDR)
+// =================================================================
+//
+// Modification history (NereusSDR):
+//   2026-11-30 - Sign-in and the lookup form use the panel fill and
+//                 border. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-30 - Larger card type. The email address opens the mail app.
+//                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-30 - The right-hand photo is back to 220 by 180.
+//                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-30 - The photo sits on the right of the details, and the
+//                 other-calls line is gone. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
+//   2026-11-30 - The card drops latitude, county, license dates, zones,
+//                 DXCC, and time zone, and the remaining lines are larger.
+//                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-30 - Signed-in state hides the account fields. The lookup
+//                 photo is fetched with a browser referer. Brian Sutton
+//                 (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-30 - New. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+// =================================================================
+
+#include "QrzApplet.h"
+
+#include "core/AppSettings.h"
+
+#include <QBoxLayout>
+#include <QDesktopServices>
+#include <QEvent>
+#include <QFrame>
+#include <QRegularExpression>
+#include <QHBoxLayout>
+#include <QImage>
+#include <QLabel>
+#include <QLineEdit>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QPixmap>
+#include <QPushButton>
+#include <QStringList>
+#include <QTimer>
+#include <QUrl>
+#include <QVBoxLayout>
+#include <QWidget>
+
+namespace NereusSDR {
+
+namespace {
+
+const char* kEditStyle =
+    "QLineEdit { background: #1a2a3a; border: 1px solid #304050; color: #c8d8e8;"
+    " border-radius: 3px; padding: 4px 6px; font-size: 15px; }";
+const char* kPanelStyle =
+    "QFrame#qrzAccountForm, QFrame#qrzLookupForm {"
+    " background: #172535; border: 1px solid #304050; border-radius: 6px; }";
+const char* kButtonStyle =
+    "QPushButton { background: #1a2a3a; border: 1px solid #205070; color: #c8d8e8;"
+    " border-radius: 4px; padding: 4px 8px; font-size: 14px; }"
+    "QPushButton:pressed { background: #0070c0; border-color: #0090e0; color: #ffffff; }"
+    "QPushButton:disabled { background: #141c26; border-color: #253040; color: #506070; }";
+
+QString displayName(const QrzRecord& record)
+{
+    if (!record.nameFmt.isEmpty()) {
+        return record.nameFmt;
+    }
+    const QString both = QStringLiteral("%1 %2").arg(record.fname, record.name).simplified();
+    if (!both.isEmpty()) {
+        return both;
+    }
+    return record.nickname;
+}
+
+QString qthLine(const QrzRecord& record)
+{
+    QString city = record.city;
+    if (!record.state.isEmpty()) {
+        city = city.isEmpty() ? record.state : city + QStringLiteral(", ") + record.state;
+    }
+    if (!record.zip.isEmpty()) {
+        city = city.isEmpty() ? record.zip : city + QLatin1Char(' ') + record.zip;
+    }
+    return city;
+}
+
+QString licenseName(const QString& code)
+{
+    const QString trimmed = code.trimmed();
+    const QString letter = trimmed.toUpper();
+    if (letter == QLatin1String("E")) { return QStringLiteral("Extra"); }
+    if (letter == QLatin1String("A")) { return QStringLiteral("Advanced"); }
+    if (letter == QLatin1String("G")) { return QStringLiteral("General"); }
+    if (letter == QLatin1String("T")) { return QStringLiteral("Technician"); }
+    if (letter == QLatin1String("N")) { return QStringLiteral("Novice"); }
+    return trimmed;
+}
+
+QString yesNo(const QString& value)
+{
+    const QString flag = value.trimmed().toLower();
+    if (flag == QLatin1String("1") || flag == QLatin1String("y") || flag == QLatin1String("yes")) {
+        return QStringLiteral("yes");
+    }
+    if (flag == QLatin1String("0") || flag == QLatin1String("n") || flag == QLatin1String("no")) {
+        return QStringLiteral("no");
+    }
+    return {};
+}
+
+QString normalizeCall(QString call)
+{
+    call = call.trimmed();
+    for (int i = 0; i < call.size(); ++i) {
+        if (call[i].isLetter()) {
+            call[i] = call[i].toUpper();
+        }
+    }
+    return call;
+}
+
+} // namespace
+
+QrzApplet::QrzApplet(RadioModel* model, QWidget* parent)
+    : AppletWidget(model, parent)
+    , m_client(new QrzClient(this))
+    , m_network(new QNetworkAccessManager(this))
+{
+    buildUi();
+    connect(m_client, &QrzClient::signedIn, this, [this]() { showSignedIn(); });
+    connect(m_client, &QrzClient::signInFailed, this, [this](const QString& error) {
+        m_awaitingSignIn = false;
+        showAccountForm();
+        m_loginStatus->setText(error);
+        m_loginStatus->setStyleSheet(QStringLiteral(
+            "QLabel { color: #e07070; font-size: 15px; background: transparent; }"));
+    });
+    connect(m_client, &QrzClient::lookupReady, this, [this](const QrzRecord& record, const QString& notice) {
+        showSignedIn();
+        showRecord(record, notice);
+    });
+    connect(m_client, &QrzClient::lookupFailed, this, [this](const QString& error) {
+        const QString lower = error.toLower();
+        if (lower.contains(QStringLiteral("password")) || lower.contains(QStringLiteral("username"))) {
+            showAccountForm();
+            showFailure(error);
+            return;
+        }
+        if (lower.contains(QStringLiteral("subscription"))) {
+            showSignedIn();
+            m_lookupDone = true;
+            m_resultPane->setVisible(true);
+            placeFields();
+            clearDetails();
+            setStatus(normalizeCall(m_call->text()), QStringLiteral("#c8d8e8"));
+            m_notice->setText(error);
+            m_notice->setVisible(true);
+            fetchPagePhoto(normalizeCall(m_call->text()), m_generation);
+            return;
+        }
+        showFailure(error);
+    });
+    loadAccount();
+}
+
+void QrzApplet::buildUi()
+{
+    auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
+    // The host prepends the title from appletTitle(). A second bar here
+    // would stack two headers, as CatApplet avoids.
+
+    auto* body = new QWidget(this);
+    auto* vbox = new QVBoxLayout(body);
+    vbox->setContentsMargins(6, 4, 6, 6);
+    vbox->setSpacing(4);
+
+    m_lookupPane = new QWidget(body);
+    m_lookupPane->setObjectName(QStringLiteral("qrzLookupPane"));
+    auto* lookupLayout = new QVBoxLayout(m_lookupPane);
+    lookupLayout->setContentsMargins(0, 0, 0, 0);
+    lookupLayout->setSpacing(8);
+    m_lookupPane->setVisible(false);
+
+    auto* lookupForm = new QFrame(m_lookupPane);
+    lookupForm->setObjectName(QStringLiteral("qrzLookupForm"));
+    lookupForm->setStyleSheet(QString::fromLatin1(kPanelStyle));
+    auto* lookupFormLayout = new QVBoxLayout(lookupForm);
+    lookupFormLayout->setContentsMargins(12, 12, 12, 12);
+    lookupFormLayout->setSpacing(8);
+
+    m_signedInRow = new QWidget(lookupForm);
+    m_signedInRow->setObjectName(QStringLiteral("qrzSignedInRow"));
+    auto* signedInLayout = new QHBoxLayout(m_signedInRow);
+    signedInLayout->setContentsMargins(0, 0, 0, 0);
+    signedInLayout->setSpacing(4);
+    m_signedIn = new QLabel(m_signedInRow);
+    m_signedIn->setObjectName(QStringLiteral("qrzSignedIn"));
+    m_signedIn->setStyleSheet(QStringLiteral(
+        "QLabel { color: #c8d8e8; font-size: 15px; background: transparent; }"));
+    signedInLayout->addWidget(m_signedIn, 1);
+    auto* signOutButton = new QPushButton(tr("Sign out"), m_signedInRow);
+    signOutButton->setObjectName(QStringLiteral("qrzSignOut"));
+    signOutButton->setStyleSheet(QString::fromLatin1(kButtonStyle));
+    signedInLayout->addWidget(signOutButton);
+    m_signedInRow->setVisible(false);
+    lookupFormLayout->addWidget(m_signedInRow);
+
+    auto* callRow = new QHBoxLayout;
+    callRow->setSpacing(4);
+    m_call = new QLineEdit(lookupForm);
+    m_call->setObjectName(QStringLiteral("qrzCall"));
+    m_call->setPlaceholderText(tr("Callsign"));
+    m_call->setStyleSheet(QString::fromLatin1(kEditStyle));
+    m_call->setClearButtonEnabled(true);
+    callRow->addWidget(m_call, 1);
+    m_lookupButton = new QPushButton(tr("Lookup"), lookupForm);
+    m_lookupButton->setObjectName(QStringLiteral("qrzLookupButton"));
+    m_lookupButton->setStyleSheet(QString::fromLatin1(kButtonStyle));
+    callRow->addWidget(m_lookupButton);
+    lookupFormLayout->addLayout(callRow);
+
+    m_status = new QLabel(lookupForm);
+    m_status->setObjectName(QStringLiteral("qrzStatus"));
+    m_status->setWordWrap(true);
+    setStatus(tr("Enter a callsign."), QStringLiteral("#9ab0c0"));
+    lookupFormLayout->addWidget(m_status);
+    lookupLayout->addWidget(lookupForm);
+
+    m_resultPane = new QWidget(m_lookupPane);
+    m_resultPane->setObjectName(QStringLiteral("qrzResult"));
+    auto* resultLayout = new QVBoxLayout(m_resultPane);
+    resultLayout->setContentsMargins(0, 8, 0, 0);
+    resultLayout->setSpacing(8);
+    m_resultPane->setVisible(false);
+
+    auto* card = new QHBoxLayout;
+    card->setSpacing(12);
+    card->setAlignment(Qt::AlignTop);
+
+    auto* info = new QWidget(m_lookupPane);
+    auto* infoLayout = new QVBoxLayout(info);
+    infoLayout->setContentsMargins(0, 0, 0, 0);
+    infoLayout->setSpacing(6);
+
+    m_name = new QLabel(info);
+    m_name->setObjectName(QStringLiteral("qrzName"));
+    m_name->setWordWrap(true);
+    m_name->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_name->setStyleSheet(QStringLiteral(
+        "QLabel { color: #f4f7fb; font-size: 22px; font-weight: 600; }"));
+    m_name->setVisible(false);
+    infoLayout->addWidget(m_name);
+
+    auto* details = new QWidget(info);
+    details->setObjectName(QStringLiteral("qrzDetails"));
+    m_detailsLayout = new QVBoxLayout(details);
+    m_detailsLayout->setContentsMargins(0, 0, 0, 0);
+    m_detailsLayout->setSpacing(5);
+    infoLayout->addWidget(details);
+    infoLayout->addStretch();
+    card->addWidget(info, 1);
+
+    m_photo = new QLabel(m_lookupPane);
+    m_photo->setObjectName(QStringLiteral("qrzPhoto"));
+    m_photo->setAlignment(Qt::AlignRight | Qt::AlignTop);
+    m_photo->setVisible(false);
+    card->addWidget(m_photo, 0, Qt::AlignRight | Qt::AlignTop);
+    resultLayout->addLayout(card);
+
+    m_notice = new QLabel(m_resultPane);
+    m_notice->setObjectName(QStringLiteral("qrzNotice"));
+    m_notice->setWordWrap(true);
+    m_notice->setVisible(false);
+    m_notice->setStyleSheet(QStringLiteral("QLabel { color: #8ea0b0; font-size: 15px; }"));
+    resultLayout->addWidget(m_notice);
+
+    m_openPage = new QPushButton(tr("Open on QRZ.com"), m_resultPane);
+    m_openPage->setObjectName(QStringLiteral("qrzOpenPage"));
+    m_openPage->setStyleSheet(QString::fromLatin1(kButtonStyle));
+    m_openPage->setEnabled(false);
+    resultLayout->addWidget(m_openPage);
+    lookupLayout->addWidget(m_resultPane);
+    vbox->addWidget(m_lookupPane);
+
+    m_accountForm = new QFrame(body);
+    m_accountForm->setObjectName(QStringLiteral("qrzAccountForm"));
+    m_accountForm->setStyleSheet(QString::fromLatin1(kPanelStyle));
+    auto* accountLayout = new QVBoxLayout(m_accountForm);
+    accountLayout->setContentsMargins(12, 12, 12, 12);
+    accountLayout->setSpacing(8);
+    m_username = new QLineEdit(m_accountForm);
+    m_username->setObjectName(QStringLiteral("qrzUsername"));
+    m_username->setPlaceholderText(tr("QRZ username"));
+    m_username->setStyleSheet(QString::fromLatin1(kEditStyle));
+    accountLayout->addWidget(m_username);
+    m_password = new QLineEdit(m_accountForm);
+    m_password->setObjectName(QStringLiteral("qrzPassword"));
+    m_password->setPlaceholderText(tr("Password"));
+    m_password->setEchoMode(QLineEdit::Password);
+    m_password->setStyleSheet(QString::fromLatin1(kEditStyle));
+    accountLayout->addWidget(m_password);
+    auto* signIn = new QPushButton(tr("Sign in"), m_accountForm);
+    signIn->setObjectName(QStringLiteral("qrzSignIn"));
+    signIn->setStyleSheet(QString::fromLatin1(kButtonStyle));
+    accountLayout->addWidget(signIn);
+    m_loginStatus = new QLabel(tr("Sign in with your QRZ username and password."), m_accountForm);
+    m_loginStatus->setObjectName(QStringLiteral("qrzLoginStatus"));
+    m_loginStatus->setWordWrap(true);
+    m_loginStatus->setStyleSheet(QStringLiteral("QLabel { color: #9ab0c0; font-size: 15px; background: transparent; }"));
+    accountLayout->addWidget(m_loginStatus);
+    vbox->insertWidget(0, m_accountForm);
+    vbox->insertStretch(0, 1);
+    vbox->addStretch(1);
+    m_bodyLayout = vbox;
+    body->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+
+    root->addWidget(body);
+    placeFields();
+
+    connect(m_lookupButton, &QPushButton::clicked, this, [this]() { lookup(m_call->text()); });
+    connect(m_call, &QLineEdit::returnPressed, this, [this]() { lookup(m_call->text()); });
+    connect(m_call, &QLineEdit::textChanged, this, [this](const QString& text) {
+        m_openPage->setEnabled(!normalizeCall(text).isEmpty());
+    });
+    connect(m_openPage, &QPushButton::clicked, this, [this]() { openPage(); });
+    connect(signIn, &QPushButton::clicked, this, [this]() { beginSignIn(); });
+    connect(m_password, &QLineEdit::returnPressed, this, [this]() { beginSignIn(); });
+    connect(signOutButton, &QPushButton::clicked, this, [this]() { signOut(); });
+}
+
+void QrzApplet::loadAccount()
+{
+    const QString username = AppSettings::instance().value(QStringLiteral("qrz/username")).toString();
+    const QString password = AppSettings::instance().value(QStringLiteral("qrz/password")).toString();
+    m_username->setText(username);
+    m_password->setText(password);
+    m_client->setCredentials(username.trimmed(), password);
+    if (!username.trimmed().isEmpty() && !password.isEmpty()) {
+        m_accountForm->setVisible(false);
+        m_signedIn->setText(tr("Signing in as %1...").arg(username.trimmed()));
+        m_signedInRow->setVisible(true);
+        m_awaitingSignIn = true;
+        m_client->signIn();
+        return;
+    }
+    showAccountForm();
+}
+
+void QrzApplet::saveAccount()
+{
+    const QString username = m_username->text().trimmed();
+    const QString password = m_password->text();
+    AppSettings& settings = AppSettings::instance();
+    settings.setValue(QStringLiteral("qrz/username"), username);
+    settings.setValue(QStringLiteral("qrz/password"), password);
+    m_client->setCredentials(username, password);
+}
+
+void QrzApplet::beginSignIn()
+{
+    m_client->setCredentials(m_username->text().trimmed(), m_password->text());
+    m_awaitingSignIn = true;
+    m_loginStatus->setText(tr("Signing in..."));
+    m_loginStatus->setStyleSheet(QStringLiteral(
+        "QLabel { color: #c8d8e8; font-size: 15px; background: transparent; }"));
+    m_client->signIn();
+}
+
+void QrzApplet::showSignedIn()
+{
+    const bool wasWaiting = m_awaitingSignIn;
+    m_awaitingSignIn = false;
+    saveAccount();
+    m_accountForm->setVisible(false);
+    m_lookupPane->setVisible(true);
+    m_signedIn->setText(tr("Signed in as %1").arg(m_client->username()));
+    m_signedInRow->setVisible(true);
+    if (!m_lookupDone) {
+        m_resultPane->setVisible(false);
+        if (wasWaiting) {
+            setStatus(tr("Enter a callsign."), QStringLiteral("#9ab0c0"));
+        }
+    }
+    placeFields();
+}
+
+void QrzApplet::showAccountForm()
+{
+    m_lookupDone = false;
+    m_signedInRow->setVisible(false);
+    m_lookupPane->setVisible(false);
+    if (m_resultPane != nullptr) {
+        m_resultPane->setVisible(false);
+    }
+    m_accountForm->setVisible(true);
+    placeFields();
+}
+
+void QrzApplet::signOut()
+{
+    m_awaitingSignIn = false;
+    m_password->clear();
+    AppSettings::instance().setValue(QStringLiteral("qrz/password"), QString{});
+    m_client->setCredentials(m_username->text().trimmed(), QString{});
+    showAccountForm();
+    clearDetails();
+    m_loginStatus->setText(tr("Sign in with your QRZ username and password."));
+    m_loginStatus->setStyleSheet(QStringLiteral("QLabel { color: #9ab0c0; font-size: 15px; background: transparent; }"));
+}
+
+void QrzApplet::lookup(const QString& callsign)
+{
+    const QString call = normalizeCall(callsign);
+    m_call->setText(call);
+    if (m_accountForm->isVisible()) {
+        m_client->setCredentials(m_username->text().trimmed(), m_password->text());
+    }
+    ++m_generation;
+    clearDetails();
+    if (call.isEmpty()) {
+        showFailure(tr("Enter a callsign."));
+        return;
+    }
+    setStatus(tr("Looking up %1...").arg(call), QStringLiteral("#c8d8e8"));
+    m_client->lookup(call);
+}
+
+void QrzApplet::clearDetails()
+{
+    m_photo->clear();
+    m_photo->setFixedSize(0, 0);
+    m_photo->setVisible(false);
+    m_notice->clear();
+    m_notice->setVisible(false);
+    m_name->clear();
+    m_name->setVisible(false);
+    showDetailLines({});
+}
+
+void QrzApplet::showDetailLines(const QStringList& lines)
+{
+    if (m_detailsLayout == nullptr) {
+        return;
+    }
+    while (QLayoutItem* item = m_detailsLayout->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
+    const QRegularExpression emailAddress(
+        QStringLiteral("^[A-Z0-9._%+\\-]+@[A-Z0-9.\\-]+\\.[A-Z]{2,}$"),
+        QRegularExpression::CaseInsensitiveOption);
+    for (const QString& line : lines) {
+        auto* label = new QLabel(m_detailsLayout->parentWidget());
+        label->setObjectName(QStringLiteral("qrzDetail"));
+        label->setWordWrap(true);
+        label->setStyleSheet(QStringLiteral(
+            "QLabel { color: #dce6f0; font-size: 17px; }"
+            "QLabel a { color: #8ec5ff; text-decoration: none; }"));
+        if (emailAddress.match(line.trimmed()).hasMatch()) {
+            const QString address = line.trimmed();
+            const QUrl mailto(QStringLiteral("mailto:") + address);
+            label->setTextFormat(Qt::RichText);
+            label->setTextInteractionFlags(Qt::TextBrowserInteraction);
+            label->setOpenExternalLinks(true);
+            label->setCursor(Qt::PointingHandCursor);
+            label->setText(QStringLiteral("<a href=\"%1\">%2</a>")
+                               .arg(mailto.toString(QUrl::FullyEncoded).toHtmlEscaped(),
+                                    address.toHtmlEscaped()));
+        } else {
+            label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            label->setText(line);
+        }
+        m_detailsLayout->addWidget(label);
+    }
+}
+
+QStringList QrzApplet::recordLines(const QrzRecord& record) const
+{
+    QStringList lines;
+    const auto add = [&lines](const QString& line) {
+        if (!line.isEmpty()) {
+            lines.append(line);
+        }
+    };
+    add(record.attn);
+    add(record.street);
+    add(qthLine(record));
+    add(record.country);
+    add(record.grid.isEmpty() ? QString{} : tr("Grid %1").arg(record.grid));
+    add(record.licenseClass.isEmpty() ? QString{} : tr("Class %1").arg(licenseName(record.licenseClass)));
+    add(record.previousCall.isEmpty() ? QString{} : tr("Was %1").arg(record.previousCall));
+    add(record.email);
+    add(record.pageUrl);
+    add(record.qslMgr.isEmpty() ? QString{} : tr("QSL via %1").arg(record.qslMgr));
+    QStringList flags;
+    if (const QString eqsl = yesNo(record.eqsl); !eqsl.isEmpty()) { flags.append(tr("eQSL %1").arg(eqsl)); }
+    if (const QString paper = yesNo(record.paperQsl); !paper.isEmpty()) { flags.append(tr("Paper QSL %1").arg(paper)); }
+    if (const QString lotw = yesNo(record.lotw); !lotw.isEmpty()) { flags.append(tr("LoTW %1").arg(lotw)); }
+    add(flags.join(QStringLiteral("    ")));
+    return lines;
+}
+
+void QrzApplet::setStatus(const QString& text, const QString& color)
+{
+    m_status->setText(text);
+    m_status->setStyleSheet(QStringLiteral(
+        "QLabel { color: %1; font-size: 17px; background: transparent; }").arg(color));
+}
+
+void QrzApplet::showRecord(const QrzRecord& record, const QString& notice)
+{
+    m_lookupDone = true;
+    m_resultPane->setVisible(true);
+    placeFields();
+    const QString name = displayName(record);
+    m_name->setText(name);
+    m_name->setVisible(!name.isEmpty());
+    showDetailLines(recordLines(record));
+    setStatus(record.call.isEmpty() ? normalizeCall(m_call->text()) : record.call, QStringLiteral("#c8d8e8"));
+    m_notice->setText(notice);
+    m_notice->setVisible(!notice.isEmpty());
+    const QString call = record.call.isEmpty() ? normalizeCall(m_call->text()) : record.call;
+    if (!record.imageUrl.isEmpty()) {
+        fetchImage(record.imageUrl, m_generation);
+    } else {
+        fetchPagePhoto(call, m_generation);
+    }
+}
+
+void QrzApplet::showFailure(const QString& error)
+{
+    m_lookupDone = true;
+    if (m_resultPane != nullptr) {
+        m_resultPane->setVisible(false);
+    }
+    placeFields();
+    clearDetails();
+    setStatus(error, QStringLiteral("#e07070"));
+}
+
+void QrzApplet::placeFields()
+{
+    const bool top = m_lookupDone;
+    if (m_bodyLayout != nullptr && m_bodyLayout->count() >= 2) {
+        m_bodyLayout->setStretch(0, top ? 0 : 1);
+        m_bodyLayout->setStretch(m_bodyLayout->count() - 1, top ? 0 : 1);
+    }
+    setSizePolicy(QSizePolicy::Expanding, top ? QSizePolicy::Preferred : QSizePolicy::Expanding);
+    QWidget* holder = parentWidget();
+    if (holder == nullptr || holder->layout() == nullptr) {
+        return;
+    }
+    if (auto* box = qobject_cast<QBoxLayout*>(holder->layout())) {
+        const int index = box->indexOf(this);
+        if (index >= 0) {
+            box->setStretch(index, top ? 0 : 1);
+        }
+    }
+}
+
+bool QrzApplet::event(QEvent* event)
+{
+    const bool handled = AppletWidget::event(event);
+    // The container sets the vertical policy after it reparents this applet.
+    // Place again once that call has returned.
+    if (event->type() == QEvent::Show || event->type() == QEvent::ParentChange) {
+        QTimer::singleShot(0, this, [this]() { placeFields(); });
+    }
+    return handled;
+}
+
+bool QrzApplet::photoVisibleForTest() const
+{
+    return m_photo != nullptr && m_photo->isVisible() && m_photo->pixmap().isNull() == false;
+}
+
+void QrzApplet::fetchPagePhoto(const QString& call, int generation)
+{
+    if (call.isEmpty() || generation != m_generation) {
+        return;
+    }
+    const QUrl page(QStringLiteral("https://www.qrz.com/db/")
+                    + QString::fromUtf8(QUrl::toPercentEncoding(call, "/")));
+    QNetworkRequest req(page);
+    req.setTransferTimeout(15000);
+    req.setHeader(QNetworkRequest::UserAgentHeader,
+                  QStringLiteral("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15"));
+    req.setRawHeader("Referer", "https://www.qrz.com/");
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                     QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkReply* reply = m_network->get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation]() {
+        reply->deleteLater();
+        if (generation != m_generation || reply->error() != QNetworkReply::NoError) {
+            return;
+        }
+        const QByteArray html = reply->read(512 * 1024);
+        const QString image = qrzPrimaryImageUrl(QString::fromUtf8(html));
+        if (!image.isEmpty()) {
+            fetchImage(image, generation);
+        }
+    });
+}
+
+void QrzApplet::fetchImage(const QString& url, int generation)
+{
+    QUrl imageUrl(url.trimmed());
+    if (imageUrl.scheme().isEmpty()) {
+        const QString text = url.trimmed();
+        imageUrl = QUrl(text.startsWith(QStringLiteral("//"))
+                            ? QStringLiteral("https:") + text
+                            : QStringLiteral("https://") + text);
+    }
+    if (imageUrl.scheme() != QLatin1String("https") && imageUrl.scheme() != QLatin1String("http")) {
+        return;
+    }
+    if (m_imageTransport) {
+        m_imageTransport(imageUrl, [this, generation](const QByteArray& body, const QString&) {
+            applyImage(body, generation);
+        });
+        return;
+    }
+    QNetworkRequest req(imageUrl);
+    req.setTransferTimeout(15000);
+    // files.qrz.com refuses a bare client. A browser referer is what the
+    // picture link on the callsign page sends.
+    req.setHeader(QNetworkRequest::UserAgentHeader,
+                  QStringLiteral("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15"));
+    req.setRawHeader("Referer", "https://www.qrz.com/");
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                     QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkReply* reply = m_network->get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation]() {
+        reply->deleteLater();
+        if (generation != m_generation || reply->error() != QNetworkReply::NoError) {
+            return;
+        }
+        applyImage(reply->readAll(), generation);
+    });
+}
+
+void QrzApplet::applyImage(const QByteArray& bytes, int generation)
+{
+    if (generation != m_generation || bytes.isEmpty() || bytes.size() > 2 * 1024 * 1024) {
+        return;
+    }
+    QImage image;
+    if (!image.loadFromData(bytes)) {
+        return;
+    }
+    const QPixmap pix = QPixmap::fromImage(
+        image.scaled(220, 180, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    m_photo->setPixmap(pix);
+    m_photo->setFixedSize(pix.size());
+    m_photo->setVisible(true);
+}
+
+void QrzApplet::openPage()
+{
+    const QString call = normalizeCall(m_call->text());
+    if (call.isEmpty()) {
+        return;
+    }
+    const QByteArray encoded = QUrl::toPercentEncoding(call, "/");
+    QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.qrz.com/db/")
+                                   + QString::fromUtf8(encoded)));
+}
+
+} // namespace NereusSDR

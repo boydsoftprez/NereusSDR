@@ -3683,7 +3683,11 @@ void SpotHubDialog::buildSpotListMenu(int viewRow, QMenu& menu)
     menu.addAction(QStringLiteral("Copy Callsign"), this, [call]() {
         QApplication::clipboard()->setText(call);
     });
-    menu.addAction(QStringLiteral("Lookup on QRZ"), this, [call]() {
+    menu.addAction(QStringLiteral("Lookup on QRZ"), this, [this, call]() {
+        if (m_qrzLookup) {
+            m_qrzLookup(call);
+            return;
+        }
         QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.qrz.com/db/") + call));
     });
 }

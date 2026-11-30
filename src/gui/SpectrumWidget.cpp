@@ -15860,7 +15860,7 @@ void SpectrumWidget::mousePressEvent(QMouseEvent* event)
         // Menu actions (non-Memory source):
         //   - Tune to <call>         -> frequencyClicked(hz)
         //   - Copy Callsign          -> clipboard
-        //   - Lookup on QRZ          -> https://www.qrz.com/db/<call>
+        //   - Lookup on QRZ          -> this window's QRZ container
         //   - Remove Spot            -> spotRemoveRequested(index)
         // Memory source replaces the menu with a single action that
         // applies the memory (different verb: "Apply <call>"), matching
@@ -17004,7 +17004,11 @@ void SpectrumWidget::buildSpotContextMenu(int markerIdx, QMenu& menu)
             QApplication::clipboard()->setText(call);
         });
     menu.addAction(QStringLiteral("Lookup on QRZ"), this,
-        [call]() {
+        [this, call]() {
+            if (m_qrzLookup) {
+                m_qrzLookup(call);
+                return;
+            }
             QDesktopServices::openUrl(
                 QUrl(QStringLiteral("https://www.qrz.com/db/")
                      + call));

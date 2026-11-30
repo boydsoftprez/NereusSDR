@@ -1,0 +1,132 @@
+#pragma once
+// SPDX-License-Identifier: GPL-3.0-or-later
+// no-port-check: NereusSDR-original. QRZ XML Logbook Data, spec 1.34.
+// =================================================================
+// src/gui/qrz/QrzClient.h  (NereusSDR)
+// =================================================================
+//
+// One operator's callsign lookup against xmldata.qrz.com. The username
+// and password belong to that operator. The session key stays in memory
+// and is reused until QRZ drops it.
+//
+// =================================================================
+// Modification history (NereusSDR):
+//   2026-11-30 - signIn() starts a session without a callsign lookup.
+//                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-30 - New. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+// =================================================================
+
+#include "gui/NereusGuiExport.h"
+
+#include <QByteArray>
+#include <QObject>
+#include <QString>
+#include <QUrl>
+
+#include <functional>
+
+class QNetworkAccessManager;
+
+namespace NereusSDR {
+
+struct NEREUS_GUI_EXPORT QrzRecord {
+    QString call;
+    QString nameFmt;
+    QString fname;
+    QString name;
+    QString nickname;
+    QString attn;
+    QString street;
+    QString city;
+    QString state;
+    QString zip;
+    QString country;
+    QString grid;
+    QString lat;
+    QString lon;
+    QString county;
+    QString land;
+    QString licenseClass;
+    QString effectiveDate;
+    QString expireDate;
+    QString previousCall;
+    QString aliases;
+    QString cqZone;
+    QString ituZone;
+    QString iota;
+    QString email;
+    QString qslMgr;
+    QString eqsl;
+    QString paperQsl;
+    QString lotw;
+    QString timeZone;
+    QString gmtOffset;
+    QString imageUrl;
+    QString pageUrl;
+};
+
+// What one QRZ XML reply said. parseError is set when the body was not
+// the QRZ document; error and message are QRZ's own Session fields.
+struct NEREUS_GUI_EXPORT QrzReply {
+    QString sessionKey;
+    QString error;
+    QString message;
+    QString subExp;
+    bool hasCallsign = false;
+    QString parseError;
+    QrzRecord callsign;
+};
+
+NEREUS_GUI_EXPORT QrzReply parseQrzXml(const QByteArray& xml);
+// The primary picture on the public callsign page. Empty when the page
+// has none. The XML record omits this without an XML subscription.
+NEREUS_GUI_EXPORT QString qrzPrimaryImageUrl(const QString& html);
+
+class NEREUS_GUI_EXPORT QrzClient : public QObject {
+    Q_OBJECT
+public:
+    explicit QrzClient(QObject* parent = nullptr);
+
+    void setCredentials(const QString& username, const QString& password);
+    QString username() const { return m_username; }
+    bool hasCredentials() const;
+
+    // Starts a session and stops. A later lookup reuses the key.
+    void signIn();
+    // Looks the call up. Logs in first when there is no session key, and
+    // once more if QRZ drops the key during the lookup.
+    void lookup(const QString& callsign);
+
+    // Replaces the HTTPS port. deliver(body, error) is called with the
+    // reply body, or with an empty body and the reason it did not arrive.
+    using ReplyHandler = std::function<void(const QByteArray& body, const QString& error)>;
+    using Transport = std::function<void(const QUrl& url, const ReplyHandler& deliver)>;
+    void setTransportForTest(Transport transport) { m_transport = std::move(transport); }
+
+signals:
+    void signedIn();
+    void signInFailed(QString error);
+    void lookupReady(NereusSDR::QrzRecord record, QString notice);
+    void lookupFailed(QString error);
+
+private:
+    void startLogin(int generation);
+    void startLookup(int generation);
+    void request(const QUrl& url, const std::function<void(const QrzReply&, const QString&)>& done);
+    void handleLogin(int generation, const QrzReply& reply, const QString& transportError);
+    void handleLookup(int generation, const QrzReply& reply, const QString& transportError);
+
+    QString m_username;
+    QString m_password;
+    QString m_sessionKey;
+    QString m_call;
+    bool m_retried = false;
+    bool m_signInOnly = false;
+    int m_generation = 0;
+    Transport m_transport;
+    QNetworkAccessManager* m_network = nullptr;
+};
+
+} // namespace NereusSDR
+
+Q_DECLARE_METATYPE(NereusSDR::QrzRecord)
