@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30 - m_remember, the Remember password check box. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code (Opus 5.5).
 //   2026-11-30 - Review fixes: m_signInWhenShown (a saved login signs in
 //                 on first show or first lookup). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code (Opus 5.5).
@@ -36,6 +38,7 @@
 
 #include <functional>
 
+class QCheckBox;
 class QEvent;
 class QFrame;
 class QLabel;
@@ -107,6 +110,7 @@ private:
     QLabel* m_signedIn = nullptr;
     QLineEdit* m_username = nullptr;
     QLineEdit* m_password = nullptr;
+    QCheckBox* m_remember = nullptr;
     ImageTransport m_imageTransport;
     bool m_awaitingSignIn = false;
     bool m_lookupDone = false;

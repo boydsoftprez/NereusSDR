@@ -5,6 +5,13 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-11-30 - Remember password check box on the sign-in form, off by
+//                 default (JJ's decision on review I2). Qrz/Password is
+//                 kept only while it is ticked; unticking removes it at
+//                 once; otherwise the password stays in memory for the
+//                 session. Qrz/RememberPassword holds the box ("True" /
+//                 "False"). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code (Opus 5.5).
 //   2026-11-30 - Review fixes: settings keys Qrz/Username and
 //                 Qrz/Password; QRZ text shows as plain text, never as
 //                 markup; the photo and page downloads stop past their
@@ -37,6 +44,7 @@
 
 #include "core/AppSettings.h"
 
+#include <QCheckBox>
 #include <QDesktopServices>
 #include <QEvent>
 #include <QFrame>
@@ -76,6 +84,7 @@ constexpr char kButtonStyle[] =
 
 constexpr char kUsernameKey[] = "Qrz/Username";
 constexpr char kPasswordKey[] = "Qrz/Password";
+constexpr char kRememberKey[] = "Qrz/RememberPassword";
 constexpr int kTransferTimeoutMs = 15000;
 // Largest photo taken, and largest callsign page read.
 constexpr qint64 kMaxImageBytes = 2 * 1024 * 1024;
@@ -333,6 +342,14 @@ void QrzApplet::buildUi()
     m_password->setEchoMode(QLineEdit::Password);
     m_password->setStyleSheet(QString::fromLatin1(kEditStyle));
     accountLayout->addWidget(m_password);
+    m_remember = new QCheckBox(tr("Remember password"), m_accountForm);
+    m_remember->setObjectName(QStringLiteral("qrzRememberPassword"));
+    m_remember->setStyleSheet(QStringLiteral(
+        "QCheckBox { color: #c8d8e8; font-size: 14px; background: transparent; }"));
+    m_remember->setChecked(
+        AppSettings::instance().value(QString::fromLatin1(kRememberKey), QStringLiteral("False"))
+            .toString() == QLatin1String("True"));
+    accountLayout->addWidget(m_remember);
     auto* signIn = new QPushButton(tr("Sign in"), m_accountForm);
     signIn->setObjectName(QStringLiteral("qrzSignIn"));
     signIn->setStyleSheet(QString::fromLatin1(kButtonStyle));
@@ -361,12 +378,28 @@ void QrzApplet::buildUi()
     connect(signIn, &QPushButton::clicked, this, [this]() { beginSignIn(); });
     connect(m_password, &QLineEdit::returnPressed, this, [this]() { beginSignIn(); });
     connect(signOutButton, &QPushButton::clicked, this, [this]() { signOut(); });
+    connect(m_remember, &QCheckBox::toggled, this, [](bool on) {
+        AppSettings& settings = AppSettings::instance();
+        settings.setValue(QString::fromLatin1(kRememberKey),
+                          on ? QStringLiteral("True") : QStringLiteral("False"));
+        // Unticked, the stored password goes at once. Ticked, it is saved
+        // at the next sign-in.
+        if (!on) {
+            settings.remove(QString::fromLatin1(kPasswordKey));
+        }
+    });
 }
 
 void QrzApplet::loadAccount()
 {
     const QString username = AppSettings::instance().value(QString::fromLatin1(kUsernameKey)).toString();
-    const QString password = AppSettings::instance().value(QString::fromLatin1(kPasswordKey)).toString();
+    QString password;
+    if (m_remember->isChecked()) {
+        password = AppSettings::instance().value(QString::fromLatin1(kPasswordKey)).toString();
+    } else {
+        // Not remembered: nothing of the password stays in settings.
+        AppSettings::instance().remove(QString::fromLatin1(kPasswordKey));
+    }
     m_username->setText(username);
     m_password->setText(password);
     m_client->setCredentials(username.trimmed(), password);
@@ -389,7 +422,11 @@ void QrzApplet::saveAccount()
     const QString password = m_password->text();
     AppSettings& settings = AppSettings::instance();
     settings.setValue(QString::fromLatin1(kUsernameKey), username);
-    settings.setValue(QString::fromLatin1(kPasswordKey), password);
+    if (m_remember->isChecked()) {
+        settings.setValue(QString::fromLatin1(kPasswordKey), password);
+    } else {
+        settings.remove(QString::fromLatin1(kPasswordKey));
+    }
     m_client->setCredentials(username, password);
 }
 
@@ -439,7 +476,7 @@ void QrzApplet::signOut()
     m_signInWhenShown = false;
     m_awaitingSignIn = false;
     m_password->clear();
-    AppSettings::instance().setValue(QString::fromLatin1(kPasswordKey), QString{});
+    AppSettings::instance().remove(QString::fromLatin1(kPasswordKey));
     m_client->setCredentials(m_username->text().trimmed(), QString{});
     showAccountForm();
     clearDetails();

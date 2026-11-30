@@ -1,6 +1,9 @@
 // no-port-check: NereusSDR-original.
 // QRZ XML lookup: session, encoded password, and the applet card.
 // Modification history (NereusSDR):
+//   2026-11-30 - Remember password: off by default saves no password,
+//                 ticked saves it, unticked deletes it. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code (Opus 5.5).
 //   2026-11-30 - Review fixes: the exact query bytes for a password with
 //                 "+", "%41", "&", "=", a space and non-ASCII, on the seam
 //                 and on the wire; an HTTP error never shows the password;
@@ -12,6 +15,7 @@
 #include <QtTest>
 
 #include <QBuffer>
+#include <QCheckBox>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
@@ -169,13 +173,33 @@ private slots:
     void applet_shows_qrz_text_as_plain_text();
     void applet_refuses_a_plain_http_photo();
     void saved_login_waits_for_the_panel_to_show();
+    void remember_password_off_by_default_saves_no_password();
+    void remember_password_ticked_saves_it();
+    void remember_password_unticked_deletes_it();
 };
 
 void TstQrzLookup::init()
 {
-    AppSettings::instance().setValue(QStringLiteral("Qrz/Username"), QString{});
-    AppSettings::instance().setValue(QStringLiteral("Qrz/Password"), QString{});
+    AppSettings::instance().remove(QStringLiteral("Qrz/Username"));
+    AppSettings::instance().remove(QStringLiteral("Qrz/Password"));
+    AppSettings::instance().remove(QStringLiteral("Qrz/RememberPassword"));
 }
+
+namespace {
+
+// Signs the applet in through its own form.
+void signInThroughForm(QrzApplet& applet)
+{
+    auto* user = applet.findChild<QLineEdit*>(QStringLiteral("qrzUsername"));
+    auto* pass = applet.findChild<QLineEdit*>(QStringLiteral("qrzPassword"));
+    auto* signIn = applet.findChild<QPushButton*>(QStringLiteral("qrzSignIn"));
+    QVERIFY(user && pass && signIn);
+    user->setText(QStringLiteral("W4KZO"));
+    pass->setText(QStringLiteral("secret"));
+    signIn->click();
+}
+
+} // namespace
 
 void TstQrzLookup::parse_reads_the_callsign_and_ignores_an_unknown_field()
 {
@@ -554,6 +578,7 @@ void TstQrzLookup::applet_refuses_a_plain_http_photo()
 
 void TstQrzLookup::saved_login_waits_for_the_panel_to_show()
 {
+    AppSettings::instance().setValue(QStringLiteral("Qrz/RememberPassword"), QStringLiteral("True"));
     AppSettings::instance().setValue(QStringLiteral("Qrz/Username"), QStringLiteral("W4KZO"));
     AppSettings::instance().setValue(QStringLiteral("Qrz/Password"), QStringLiteral("secret"));
     Script script;
@@ -567,6 +592,59 @@ void TstQrzLookup::saved_login_waits_for_the_panel_to_show()
     auto* signedIn = applet.findChild<QLabel*>(QStringLiteral("qrzSignedIn"));
     QVERIFY(signedIn);
     QTRY_COMPARE(signedIn->text(), QStringLiteral("Signed in as W4KZO"));
+}
+
+void TstQrzLookup::remember_password_off_by_default_saves_no_password()
+{
+    Script script;
+    QrzApplet applet(nullptr);
+    applet.client()->setTransportForTest(scripted(&script));
+    auto* remember = applet.findChild<QCheckBox*>(QStringLiteral("qrzRememberPassword"));
+    QVERIFY(remember);
+    QVERIFY(!remember->isChecked());
+    signInThroughForm(applet);
+    QCOMPARE(script.logins, 1);
+    AppSettings& settings = AppSettings::instance();
+    QCOMPARE(settings.value(QStringLiteral("Qrz/Username")).toString(), QStringLiteral("W4KZO"));
+    QVERIFY(!settings.contains(QStringLiteral("Qrz/Password")));
+    // The password still works for this session.
+    QVERIFY(applet.client()->hasCredentials());
+}
+
+void TstQrzLookup::remember_password_ticked_saves_it()
+{
+    Script script;
+    QrzApplet applet(nullptr);
+    applet.client()->setTransportForTest(scripted(&script));
+    auto* remember = applet.findChild<QCheckBox*>(QStringLiteral("qrzRememberPassword"));
+    QVERIFY(remember);
+    remember->setChecked(true);
+    QCOMPARE(AppSettings::instance().value(QStringLiteral("Qrz/RememberPassword")).toString(),
+             QStringLiteral("True"));
+    signInThroughForm(applet);
+    QCOMPARE(AppSettings::instance().value(QStringLiteral("Qrz/Password")).toString(), QStringLiteral("secret"));
+
+    // A new panel starts ticked and with the saved password.
+    QrzApplet again(nullptr);
+    auto* rememberAgain = again.findChild<QCheckBox*>(QStringLiteral("qrzRememberPassword"));
+    QVERIFY(rememberAgain && rememberAgain->isChecked());
+    QVERIFY(again.client()->hasCredentials());
+}
+
+void TstQrzLookup::remember_password_unticked_deletes_it()
+{
+    Script script;
+    QrzApplet applet(nullptr);
+    applet.client()->setTransportForTest(scripted(&script));
+    auto* remember = applet.findChild<QCheckBox*>(QStringLiteral("qrzRememberPassword"));
+    QVERIFY(remember);
+    remember->setChecked(true);
+    signInThroughForm(applet);
+    QVERIFY(AppSettings::instance().contains(QStringLiteral("Qrz/Password")));
+    remember->setChecked(false);
+    QVERIFY(!AppSettings::instance().contains(QStringLiteral("Qrz/Password")));
+    QCOMPARE(AppSettings::instance().value(QStringLiteral("Qrz/RememberPassword")).toString(),
+             QStringLiteral("False"));
 }
 
 QTEST_MAIN(TstQrzLookup)
