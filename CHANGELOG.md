@@ -12,6 +12,16 @@
   tag and the details open over the waterfall, or upward over the spectrum when
   the waterfall is too short.
 
+### Display
+
+- **Smoother waterfall and a lighter screen load on Windows.** The bandwidth
+  filter strip, the bar meters, the Main Panel S-meter dial, the modulation
+  meters, the SSB scope and the S-meter bar in each VFO flag now draw on the
+  graphics card. Widgets that are hidden or unchanged stop redrawing, each pan
+  prepares its spectrum on its own thread, and after a brief stall the
+  waterfall catches up a row or two at a time instead of jumping. Resizing the
+  window and opening or closing a container no longer pause the display.
+
 ## [2026.11.1] - 2026-11-08
 
 Changes since desktop/Core 2026.11.0. Update the Core and desktop together.
