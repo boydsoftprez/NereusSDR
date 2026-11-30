@@ -8,6 +8,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30 - The waterfall ring holds kWaterfallRingMarginRows rows
+//                below the rows shown, so a picture held back after a
+//                stall shows real older rows at its bottom edge, on the
+//                GPU and in drawWaterfall, instead of the oldest row
+//                repeated. Everything that counts rows shown reads
+//                m_wfVisibleRows. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-11-27 - Frames waiting for the reduction thread go to it as one
 //                job and are drawn in order when it returns; a backlog
 //                over 8 frames is logged once. J.J. Boyd (KG4VCF),
@@ -3779,6 +3786,9 @@ double SpectrumWidget::waterfallCatchUpRows(qint64 nowMs)
         m_wfCatchUp.reset();
         return 0.0;
     }
+    if (m_wfCatchUpRowsForTest >= 0) {
+        return double(m_wfCatchUpRowsForTest);
+    }
     return m_wfCatchUp.advance(nowMs, waterfallRowPeriodMs(),
                                double(m_displayTimer.interval()));
 }
@@ -6672,7 +6682,7 @@ int SpectrumWidget::effectiveDssRowDivider() const
     if (m_dssRowDivider > 0) {
         return m_dssRowDivider;
     }
-    return std::clamp(qRound(double(m_waterfall.height()) / kDssVisibleRows),
+    return std::clamp(qRound(double(m_wfVisibleRows) / kDssVisibleRows),
                        1, kDssMaxAutoRowDivider);
 }
 
@@ -8105,9 +8115,14 @@ void SpectrumWidget::rebuildWaterfallImage()
     const SpectrumLayout layout = spectrumLayout();
     const int wfW = layout.waterfall.width();
     const int wfH = layout.waterfall.height();
+    // 2026-11-30: the ring holds kWaterfallRingMarginRows rows below the
+    // wfH rows shown (WaterfallCatchUp.h), so a picture held back by the
+    // catch-up has real older rows for its bottom edge. The buffer's
+    // bucket is checked at the ring's size, the size it is shaped to.
+    const int ringRows = wfH + kWaterfallRingMarginRows;
     if (wfW > 0 && wfH > 0 && (m_waterfall.isNull() ||
-        m_waterfall.width() != wfW || m_waterfall.height() != wfH)) {
-        const QSize wfSize(wfW, wfH);
+        m_waterfall.width() != wfW || m_waterfall.height() != ringRows)) {
+        const QSize wfSize(wfW, ringRows);
         // Screen-thread plan (D7): while a resize is settling, a size that
         // needs a new buffer keeps the previous image, which goes on
         // taking rows and is drawn scaled into the new rectangle; the
@@ -8124,6 +8139,7 @@ void SpectrumWidget::rebuildWaterfallImage()
         // set of the whole process: the spectrum drew one frame a second
         // while JJ resized it.
         m_waterfallStore.reshape(m_waterfall, wfSize, QImage::Format_RGB32);
+        m_wfVisibleRows = wfH;
         m_waterfall.fill(WorkspacePreview::dataBackground(QColor(0x0f, 0x0f, 0x1a), "app-bg"));
         m_wfWriteRow = 0;
         m_wfCatchUp.reset();
@@ -8945,42 +8961,30 @@ void SpectrumWidget::drawWaterfall(QPainter& p, const QRect& wfRect)
     // Ring buffer display — newest row at top, oldest at bottom (normal scroll).
     // From Thetis display.cs:7719-7729: new row written at top, old content shifts down.
     // W5 (reverse scroll) removed in Task 2.8; migration in Task 5.1.
-    int wfH = m_waterfall.height();
+    // 2026-11-30: the ring holds kWaterfallRingMarginRows rows below the
+    // shownRows rows the picture shows (WaterfallCatchUp.h); shownRows are
+    // drawn, from the newest down.
+    const int ringRows = m_waterfall.height();
+    const int shownRows = std::clamp(m_wfVisibleRows, 1, ringRows);
 
     // Screen-thread plan (D9): this path has no glide, so it is held back by
     // the whole catch-up rows (WaterfallCatchUp.h), 0 in steady running:
-    // the picture then starts that many rows below the newest and, as the
-    // GPU shader does, the bottom lines repeat the oldest row held.
+    // the picture then starts that many rows below the newest, and the
+    // ring's margin gives its bottom lines the real older rows.
     const int catchUpRows = std::clamp(
         static_cast<int>(std::floor(waterfallCatchUpRows(QDateTime::currentMSecsSinceEpoch()))),
-        0, std::max(0, wfH - 1));
-    if (catchUpRows > 0) {
-        const int shownRows = wfH - catchUpRows;
-        const int firstRow = (m_wfWriteRow + catchUpRows) % wfH;
-        const int firstPart = std::min(shownRows, wfH - firstRow);
-        p.drawImage(QRect(wfRect.left(), wfRect.top(), wfRect.width(), firstPart),
-                    m_waterfall, QRect(0, firstRow, m_waterfall.width(), firstPart));
-        if (shownRows > firstPart) {
-            p.drawImage(QRect(wfRect.left(), wfRect.top() + firstPart, wfRect.width(),
-                              shownRows - firstPart),
-                        m_waterfall, QRect(0, 0, m_waterfall.width(), shownRows - firstPart));
-        }
-        const int oldestRow = (m_wfWriteRow + wfH - 1) % wfH;
-        p.drawImage(QRect(wfRect.left(), wfRect.top() + shownRows, wfRect.width(), catchUpRows),
-                    m_waterfall, QRect(0, oldestRow, m_waterfall.width(), 1));
-    } else {
-        // Part 1 (top of screen): from writeRow to end of image
-        int part1Rows = wfH - m_wfWriteRow;
-        if (part1Rows > 0) {
-            QRect src(0, m_wfWriteRow, m_waterfall.width(), part1Rows);
-            QRect dst(wfRect.left(), wfRect.top(), wfRect.width(), part1Rows);
-            p.drawImage(dst, m_waterfall, src);
-        }
-        if (m_wfWriteRow > 0) {
-            QRect src(0, 0, m_waterfall.width(), m_wfWriteRow);
-            QRect dst(wfRect.left(), wfRect.top() + part1Rows, wfRect.width(), m_wfWriteRow);
-            p.drawImage(dst, m_waterfall, src);
-        }
+        0, ringRows - shownRows);
+    // Part 1 (top of screen): from writeRow to end of image
+    // (2026-11-30: from the first row shown, writeRow plus the catch-up
+    // rows; part 2 wraps to the image's first row.)
+    const int firstRow = (m_wfWriteRow + catchUpRows) % ringRows;
+    const int firstPart = std::min(shownRows, ringRows - firstRow);
+    p.drawImage(QRect(wfRect.left(), wfRect.top(), wfRect.width(), firstPart),
+                m_waterfall, QRect(0, firstRow, m_waterfall.width(), firstPart));
+    if (shownRows > firstPart) {
+        p.drawImage(QRect(wfRect.left(), wfRect.top() + firstPart, wfRect.width(),
+                          shownRows - firstPart),
+                    m_waterfall, QRect(0, 0, m_waterfall.width(), shownRows - firstPart));
     }
 
     if (!qFuzzyCompare(opacity, 1.0f)) {
@@ -9545,7 +9549,7 @@ void SpectrumWidget::drawTimeScale(QPainter& p, const QRect& wfRect)
     // Rewind (Task 24): your transmit rows, marked down the strip's left
     // edge while it shows times.
     if (!m_wfLive && !m_waterfall.isNull() && wfRect.height() > 0) {
-        const int rows = m_waterfall.height();
+        const int rows = std::max(1, m_wfVisibleRows);
         const QColor yours(0xff, 0x5a, 0x5a);
         int runStart = -1;
         for (int y = 0; y <= rows; ++y) {
@@ -9834,7 +9838,7 @@ int SpectrumWidget::waterfallHistoryCapacityRows() const
 
 int SpectrumWidget::maxWaterfallHistoryOffsetRows() const
 {
-    const int own = std::max(0, m_wfHistoryRowCount - m_waterfall.height());
+    const int own = std::max(0, m_wfHistoryRowCount - m_wfVisibleRows);
     if (!m_dsrAvailable || m_dsrOldestUtcMs <= 0) {
         return own;
     }
@@ -10093,7 +10097,9 @@ void SpectrumWidget::rebuildWaterfallViewport(double centerHz, double bandwidthH
                         dst[x] = dbmToRgb(row->dbm[qsizetype(k)] + coreRowCalDb);
                     }
                 }
-            } else if (!dsrAnswered(t)) {
+            } else if (y < m_wfVisibleRows && !dsrAnswered(t)) {
+                // Only the rows shown are asked for: the ring's margin
+                // below them is for the live catch-up (WaterfallCatchUp.h).
                 if (missing == 0) {
                     missingToMs = t;   // the top row: the newest
                 }
@@ -10386,7 +10392,7 @@ void SpectrumWidget::askDsrRows(qint64 fromMs, qint64 toMs, int missing)
     m_dsrRowsInFlight = true;
     m_dsrInFlightFromMs = fromMs;
     m_dsrInFlightToMs = toMs;
-    if (missing * kDsrDrawingShareDivisor >= std::max(1, m_waterfall.height())) {
+    if (missing * kDsrDrawingShareDivisor >= std::max(1, m_wfVisibleRows)) {
         // Much of the picture waits: dim it with "Drawing" until it comes.
         m_dsrDrawing = true;
         m_dsrDrawingAtMs = waterfallTopUtcMs();
@@ -10423,7 +10429,7 @@ void SpectrumWidget::addDsrPastRows(const NereusSDR::DsrPastFrames& rows)
         m_dsrDrawing = false;
     }
     // Keep the rows nearest the picture.
-    const qsizetype keep = qsizetype(std::max(1, m_waterfall.height())) * kDsrCacheHeights;
+    const qsizetype keep = qsizetype(std::max(1, m_wfVisibleRows)) * kDsrCacheHeights;
     if (m_dsrRows.size() > keep) {
         const qint64 top = waterfallTopUtcMs();
         while (m_dsrRows.size() > keep) {
@@ -11078,7 +11084,7 @@ std::optional<qreal> SpectrumWidget::imdEventY(quint64 sequence,
         return std::nullopt;
     }
     return ImdWaterfallAnnotations::visibleRowY(static_cast<int>(age),
-        m_wfHistoryOffsetRows, m_waterfall.height(), glideRows);
+        m_wfHistoryOffsetRows, m_wfVisibleRows, glideRows);
 }
 
 // Phase 3F Sub-Epic F Task 6: store the latest per-ADC wideband bins.
@@ -17446,7 +17452,7 @@ void SpectrumWidget::mouseReleaseEvent(QMouseEvent* event)
             const SpectrumLayout layout = spectrumLayout();
             const QRect wf = layout.waterfall;
             const int y = static_cast<int>(event->position().y());
-            const int rows = m_waterfall.height();
+            const int rows = m_wfVisibleRows;
             const int row = wf.height() > 0 ? (y - wf.top()) * rows / wf.height() : 0;
             openDsrGoto(waterfallUtcMsForAge(m_wfHistoryOffsetRows + std::max(0, row)), y);
         } else if (m_timeScaleDragMoved) {
@@ -19009,8 +19015,9 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
     // and glides down to them over the next frames, at most two rows a
     // frame (WaterfallCatchUp.h). The catch-up is 0 in steady running, so
     // the glide is the one above to the bit. The shader holds every row it
-    // samples to the ring's rows (waterfall.frag), so while held back the
-    // bottom lines repeat the oldest row held.
+    // samples to the ring's rows (waterfall.frag); the ring holds
+    // kWaterfallRingMarginRows rows below the rows shown (2026-11-30), so
+    // while held back the bottom lines show those real older rows.
     const float catchUpRows = static_cast<float>(waterfallCatchUpRows(nowMs));
     const float clockGlideRows = m_wfLive ? 1.0f - pushFrac + catchUpRows : 0.0f;
     // A native test may hold the glide at a point of its choosing.
@@ -19034,8 +19041,11 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
     // Written further down, from the frame plan, only when the waterfall
     // draws (GUI-M1).
     m_imdWaterfallGlideRows = glideRows;
+    // 2026-11-30: the fourth value, padding before, is the rows the picture
+    // shows; the ring holds kWaterfallRingMarginRows more (waterfall.frag).
     const float wfUniforms[] = {static_cast<float>(m_wfWriteRow), glideRows,
-                                static_cast<float>(qMax(1, m_wfGpuTexH)), 0.0f};
+                                static_cast<float>(qMax(1, m_wfGpuTexH)),
+                                static_cast<float>(qMax(1, m_wfVisibleRows))};
 
     // ---- Overlay texture (static, only on state change) ----
     {

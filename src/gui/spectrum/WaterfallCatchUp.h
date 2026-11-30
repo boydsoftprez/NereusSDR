@@ -44,6 +44,12 @@
 //
 // Pure logic, no Qt objects: the widget passes the time (ms, the clock
 // its glide reads), the row period and the display timer's interval.
+//
+// 2026-11-30 - kWaterfallRingMarginRows: the waterfall ring holds this
+//              many rows below the ones shown, so a picture held back
+//              shows real older rows at its bottom edge instead of the
+//              oldest row repeated. J.J. Boyd (KG4VCF), AI-assisted via
+//              Anthropic Claude Code.
 // =================================================================
 #pragma once
 
@@ -102,5 +108,30 @@ private:
     // to the bit again.
     static constexpr double kNoDebtRows = 1e-6;
 };
+
+// The rows the waterfall ring holds below the rows it shows
+// (SpectrumWidget::rebuildWaterfallImage). A picture held back by the
+// catch-up reads that many rows further down, so these rows fill the bottom
+// edge with real older rows instead of the oldest row repeated. The
+// largest hold-back is kMaxTrailMs of rows at the shortest row period; the
+// glide adds one row and the shader's four-row blend reads one row past
+// it. About 532 KB a pan at 2560 px wide, on the CPU and on the GPU.
+inline constexpr int kWaterfallRingMarginRows = 52;
+// The shortest row period the widget takes (SpectrumWidget::
+// setWfUpdatePeriodMs bounds it to 10..500 ms).
+inline constexpr double kWaterfallMinRowPeriodMs = 10.0;
+
+namespace detail {
+constexpr int ceilToInt(double value)
+{
+    const int whole = static_cast<int>(value);
+    return (value > static_cast<double>(whole)) ? whole + 1 : whole;
+}
+} // namespace detail
+
+static_assert(kWaterfallRingMarginRows
+                  >= detail::ceilToInt(WaterfallCatchUp::kMaxTrailMs
+                                       / kWaterfallMinRowPeriodMs) + 2,
+              "the waterfall ring's margin must cover the longest catch-up");
 
 } // namespace NereusSDR

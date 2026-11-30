@@ -3595,7 +3595,7 @@ private slots:
         const QRect liveHidden = widget.waterfallLiveButtonRect(hidden.waterfallChrome);
         QVERIFY(hidden.roundtableStrip.isNull());
         QVERIFY(widget.roundtableStripRectForTest().isNull());
-        QCOMPARE(widget.waterfallHeightForTest(), hidden.waterfall.height());
+        QCOMPARE(widget.waterfallVisibleRowsForTest(), hidden.waterfall.height());
 
         QSignalSpy spot(&widget, &SpectrumWidget::roundtableInspectorSpotChanged);
         widget.setRoundtableStripShown(true);
@@ -3632,7 +3632,7 @@ private slots:
             QCOMPARE(QColor(image.pixel(right, shown.roundtableStrip.bottom())).name(), QStringLiteral("#2c2c31"));
         }
         // The image follows, as on a resize.
-        QCOMPARE(widget.waterfallHeightForTest(), shown.waterfall.height());
+        QCOMPARE(widget.waterfallVisibleRowsForTest(), shown.waterfall.height());
         // LIVE stays in the frequency scale row.
         QCOMPARE(widget.waterfallLiveButtonRect(shown.waterfallChrome), liveHidden);
 
@@ -3651,7 +3651,7 @@ private slots:
         QCOMPARE(back.waterfallChrome, hidden.waterfallChrome);
         QVERIFY(back.roundtableStrip.isNull());
         QVERIFY(back.roundtableStripChrome.isNull());
-        QCOMPARE(widget.waterfallHeightForTest(), hidden.waterfall.height());
+        QCOMPARE(widget.waterfallVisibleRowsForTest(), hidden.waterfall.height());
     }
 
     void aWaterfallShareUnder58LeavesTheStripOut()

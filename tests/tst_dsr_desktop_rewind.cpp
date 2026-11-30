@@ -224,7 +224,7 @@ private slots:
             return;
         }
         const int visible = w.waterfallRectForTest().height();
-        const int ownMax = kOwnRows - w.liveWaterfallForTest().height();
+        const int ownMax = kOwnRows - w.waterfallVisibleRowsForTest();
         QVERIFY(ownMax > 0);
         QCOMPARE(w.maxWaterfallHistoryOffsetRows(), w.waterfallAgeForUtcMs(kNowMs - kKeptMs));
 
@@ -246,7 +246,7 @@ private slots:
         QCOMPARE(call.sliceId, 0);
         QCOMPARE(call.utcNs, w.waterfallUtcMsForAge(offset) * 1000000LL);
         QVERIFY(call.fromUtcNs < call.utcNs);
-        QVERIFY(call.count >= w.liveWaterfallForTest().height() - 2);
+        QVERIFY(call.count >= w.waterfallVisibleRowsForTest() - 2);
         QCOMPARE(call.view.pixels, w.width() - w.reservedRightEdgeWidth());
         QCOMPARE(call.view.fftSize, 4096);
         QCOMPARE(call.view.centreHz, 7185000);
@@ -269,7 +269,7 @@ private slots:
         const QImage& picture = w.liveWaterfallForTest();
         const QRgb hot = w.dbmToRgbForTest(-40.0f);
         QCOMPARE(reinterpret_cast<const QRgb*>(picture.constScanLine(0))[picture.width() / 2], hot);
-        QCOMPARE(reinterpret_cast<const QRgb*>(picture.constScanLine(picture.height() / 2))[picture.width() / 3],
+        QCOMPARE(reinterpret_cast<const QRgb*>(picture.constScanLine(w.waterfallVisibleRowsForTest() / 2))[picture.width() / 3],
                  hot);
         // Another pan's rows (another slice) are not this one's.
         auto other = answerFor(ask, firstHz, 192000.0 / points, points);
@@ -770,7 +770,7 @@ private slots:
         }
         QVERIFY(!w.dsrRewindAvailable());
         QCOMPARE(w.dsrUnavailableReason(), reason);
-        const int ownMax = kOwnRows - w.liveWaterfallForTest().height();
+        const int ownMax = kOwnRows - w.waterfallVisibleRowsForTest();
         QCOMPARE(w.maxWaterfallHistoryOffsetRows(), ownMax);
         drag(&w, stripPoint(w, 1.0), stripPoint(w, 0.0) - QPoint(0, 200));
         QCOMPARE(w.waterfallHistoryOffsetRowsForTest(), ownMax);

@@ -9,9 +9,18 @@
 // ticker's queued rows are written at once, and the picture catches up over
 // the next frames instead of jumping them all. In steady running it holds
 // nothing back, so the glide is today's.
+//
+// 2026-11-30  J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
+//             the QPainter waterfall held back by the catch-up shows the
+//             ring's margin rows at its bottom edge, not the oldest row
+//             repeated (heldBackPictureShowsTheMarginRows); the margin
+//             covers the longest catch-up.
 // =================================================================
 #include "gui/spectrum/WaterfallCatchUp.h"
+#include "gui/SpectrumWidget.h"
 
+#include <QImage>
+#include <QPainter>
 #include <QtTest>
 
 #include <algorithm>
@@ -48,6 +57,56 @@ struct Picture {
     }
 };
 
+// Rows marked with their own number for the QPainter case: row n is bright
+// in band n % kBands of kBandPixels row pixels, from kFirstBandPixel.
+constexpr int kRowPixels = 256;
+constexpr float kLowDbm = -130.0f;
+constexpr float kHighDbm = -50.0f;
+constexpr float kDarkDbm = -126.0f;
+constexpr float kBrightDbm = -54.0f;
+constexpr int kBands = 16;
+constexpr int kBandPixels = 6;
+constexpr int kFirstBandPixel = 20;
+constexpr int kHeldBackRows = 14;
+// setWfUpdatePeriodMs() and the first show re-size the rewind history
+// 250 ms later and rebuild the picture from it.
+constexpr int kHistoryResizeMs = 350;
+
+QVector<float> markedRow(int n)
+{
+    QVector<float> row(kRowPixels, kDarkDbm);
+    const int first = kFirstBandPixel + (n % kBands) * kBandPixels;
+    for (int x = first; x < first + kBandPixels; ++x) {
+        row[x] = kBrightDbm;
+    }
+    return row;
+}
+
+// The band brightest on line `y` of `image`, drawn into `wf`: the number,
+// modulo kBands, of the row drawn there, or -1 where no band stands out.
+int markedBand(const QImage& image, const QRect& wf, int y)
+{
+    const QRgb* line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+    int best = -1;
+    int second = -1;
+    int bestBand = -1;
+    for (int band = 0; band < kBands; ++band) {
+        // The middle pixel of the band.
+        const int x = wf.left()
+            + (kFirstBandPixel * 2 + (2 * band + 1) * kBandPixels) * wf.width()
+                  / (2 * kRowPixels);
+        const int level = qRed(line[x]) + qGreen(line[x]) + qBlue(line[x]);
+        if (level > best) {
+            second = best;
+            best = level;
+            bestBand = band;
+        } else if (level > second) {
+            second = level;
+        }
+    }
+    return (best - second >= 45) ? bestBand : -1;
+}
+
 } // namespace
 
 class TstWaterfallCatchUp : public QObject {
@@ -60,6 +119,8 @@ private slots:
     void steadyRunningHoldsNothingBack();
     void aBacklogOverHalfASecondSnaps();
     void resetClearsTheDebt();
+    void theRingMarginCoversTheLongestCatchUp();
+    void heldBackPictureShowsTheMarginRows();
 };
 
 void TstWaterfallCatchUp::fifteenRowsAfterAStallCatchUpSmoothly_data()
@@ -215,5 +276,84 @@ void TstWaterfallCatchUp::resetClearsTheDebt()
     QCOMPARE(pic.catchUp.advance(1332, pic.periodMs, pic.timerMs), 0.0);
 }
 
-QTEST_GUILESS_MAIN(TstWaterfallCatchUp)
+// The longest hold-back, kMaxTrailMs of rows at the shortest row period,
+// with the glide's row and the shader's tap below it, stays in the margin.
+void TstWaterfallCatchUp::theRingMarginCoversTheLongestCatchUp()
+{
+    const int longest = static_cast<int>(
+        std::ceil(WaterfallCatchUp::kMaxTrailMs / kWaterfallMinRowPeriodMs));
+    QCOMPARE(longest, 50);
+    QVERIFY(kWaterfallRingMarginRows >= longest + 2);
+}
+
+// Acceptance (2026-11-30), QPainter path: held back kHeldBackRows rows, the
+// bottom lines show the real older rows below the rows shown, each a
+// different row in order. Held back by none, the picture is the newest rows
+// shown, as before.
+void TstWaterfallCatchUp::heldBackPictureShowsTheMarginRows()
+{
+    SpectrumWidget w;
+    w.resize(640, 480);
+    w.setSpectrumRenderMode(static_cast<int>(SpectrumRenderMode::Mode2D));
+    w.setWaterfallTickerPausedForTest(true);
+    w.setWfAgcEnabled(false);
+    w.setClarityActive(false);
+    w.setWfLowThreshold(kLowDbm);
+    w.setWfHighThreshold(kHighDbm);
+    w.setWfOpacity(100);
+    w.setShowRxFilterOnWaterfall(false);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+    QTest::qWait(kHistoryResizeMs);
+
+    const int lines = w.waterfallVisibleRowsForTest();
+    const int ringRows = w.waterfallRingRowsForTest();
+    QVERIFY(lines > 4 * kHeldBackRows);
+    QCOMPARE(ringRows, lines + kWaterfallRingMarginRows);
+    const QRect wf = w.waterfallRectForTest();
+    QCOMPARE(wf.height(), lines);
+
+    const int rows = ringRows + 20;
+    for (int n = 0; n < rows; ++n) {
+        w.pushWaterfallRowForTest(markedRow(n));
+    }
+
+    auto draw = [&w, &wf](int heldBack) {
+        w.setWaterfallCatchUpRowsForTest(heldBack);
+        QImage image(w.size(), QImage::Format_RGB32);
+        image.fill(Qt::black);
+        QPainter p(&image);
+        w.drawWaterfallForTest(p, wf);
+        p.end();
+        return image;
+    };
+
+    // Line y shows the row of age y + heldBack.
+    auto check = [&](const QImage& image, int heldBack, int firstLine) {
+        QString shown;
+        bool allMatch = true;
+        for (int line = firstLine; line < lines; ++line) {
+            const int wanted = (rows - 1 - (line + heldBack)) % kBands;
+            const int band = markedBand(image, wf, wf.top() + line);
+            shown += QStringLiteral(" %1/%2").arg(band).arg(wanted);
+            allMatch = allMatch && band == wanted;
+        }
+        const QString text = QStringLiteral(
+            "held back %1 rows, %2 lines, ring %3 rows; band shown/wanted from line %4:%5")
+            .arg(heldBack).arg(lines).arg(ringRows).arg(firstLine).arg(shown);
+        qInfo().noquote() << text;
+        return allMatch ? QString() : text;
+    };
+
+    const QImage heldBack = draw(kHeldBackRows);
+    const QString heldBackText = check(heldBack, kHeldBackRows, lines - kHeldBackRows);
+    QVERIFY2(heldBackText.isEmpty(), qPrintable(heldBackText));
+
+    const QImage atRest = draw(0);
+    const QString atRestText = check(atRest, 0, 0);
+    QVERIFY2(atRestText.isEmpty(), qPrintable(atRestText));
+    w.setWaterfallCatchUpRowsForTest(-1);
+}
+
+QTEST_MAIN(TstWaterfallCatchUp)
 #include "tst_waterfall_catchup.moc"

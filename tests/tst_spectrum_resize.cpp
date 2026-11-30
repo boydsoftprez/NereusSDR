@@ -12,6 +12,10 @@
 // that needs a new buffer waits until 150 ms after the last resize, with the
 // previous textures drawn scaled.
 //
+// 2026-11-30: the live image holds kWaterfallRingMarginRows rows below the
+// rows shown; its shown size is compared with the waterfall's rectangle.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//
 // Needs real GPU frames for the overlays, so it is registered NATIVE_WINDOW
 // with the `gpu` label; the overlay checks skip where no QRhi comes up.
 
@@ -58,6 +62,18 @@ Allocations allocationsOf(const SpectrumWidget& w)
 {
     return {w.waterfallImageAllocationsForTest(), w.overlayStaticAllocationsForTest(),
             w.overlayDynamicAllocationsForTest()};
+}
+
+// The size of the waterfall picture the live image holds: its width and the
+// rows it shows. The image holds kWaterfallRingMarginRows more rows below
+// them (2026-11-30, WaterfallCatchUp.h).
+QSize shownWaterfallSize(const SpectrumWidget& w)
+{
+    const QImage& live = w.liveWaterfallForTest();
+    if (live.height() != w.waterfallVisibleRowsForTest() + kWaterfallRingMarginRows) {
+        return QSize();
+    }
+    return QSize(live.width(), w.waterfallVisibleRowsForTest());
 }
 
 }  // namespace
@@ -167,13 +183,13 @@ private slots:
         // 1500 x 700 does not fit the 900 x 500 buffers: the last image
         // that fitted is still shown, scaled, until the resizing rests.
         if (w.resizeSettlingForTest()) {
-            QVERIFY(w.liveWaterfallForTest().size() != w.waterfallRectForTest().size());
+            QVERIFY(shownWaterfallSize(w) != w.waterfallRectForTest().size());
         }
         QVERIFY2(dragFrames >= kDragEvents / 5,
                  "the spectrum stopped drawing frames during the drag");
 
         QTRY_VERIFY(!w.resizeSettlingForTest());
-        QCOMPARE(w.liveWaterfallForTest().size(), w.waterfallRectForTest().size());
+        QCOMPARE(shownWaterfallSize(w), w.waterfallRectForTest().size());
         NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(w, frames, kFrameTimeoutMs));
 
         const Allocations after = allocationsOf(w);
@@ -203,7 +219,7 @@ private slots:
             w.resize(1000 + 5 * step, 520 + 2 * step);
             QTest::qWait(kDragSpacingMs);
             // Within the bucket every size is shown at once.
-            QCOMPARE(w.liveWaterfallForTest().size(), w.waterfallRectForTest().size());
+            QCOMPARE(shownWaterfallSize(w), w.waterfallRectForTest().size());
         }
         QTRY_VERIFY(!w.resizeSettlingForTest());
         NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(w, frames, kFrameTimeoutMs));

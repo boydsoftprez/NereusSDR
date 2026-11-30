@@ -1,4 +1,13 @@
 // Modification history (NereusSDR):
+//   2026-11-30 - The waterfall ring holds kWaterfallRingMarginRows rows
+//                below the rows shown (m_wfVisibleRows), so the bottom
+//                edge of a picture held back after a stall shows real
+//                older rows; waterfallHeightForTest() split into
+//                waterfallRingRowsForTest() and
+//                waterfallVisibleRowsForTest(), and
+//                setWaterfallCatchUpRowsForTest() and
+//                drawWaterfallForTest() added. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-11-27 - Frames waiting for the reduction thread go to it as one
 //                job and are drawn in order when it returns; a backlog
 //                over 8 frames is logged once. J.J. Boyd (KG4VCF),
@@ -1706,10 +1715,17 @@ public:
     int  effectiveDssRowDividerForTest() const { return effectiveDssRowDivider(); }
     int  dssFoldCountForTest() const { return m_dssFoldCount; }
     float dssScrollIncrementForTest(int deltaMs) const { return dssScrollIncrement(deltaMs); }
-    // The waterfall image height in pixels, what effectiveDssRowDivider()'s
-    // automatic branch actually divides by kDssVisibleRows. Did not exist
-    // before Task 24; there was no prior reason for a test to read it.
-    int  waterfallHeightForTest() const { return m_waterfall.height(); }
+    // The rows the waterfall shows, what effectiveDssRowDivider()'s
+    // automatic branch divides by kDssVisibleRows, and the rows its ring
+    // holds: kWaterfallRingMarginRows more (WaterfallCatchUp.h).
+    int  waterfallVisibleRowsForTest() const { return m_wfVisibleRows; }
+    int  waterfallRingRowsForTest() const { return m_waterfall.height(); }
+    // Holds the waterfall back by `rows` catch-up rows in place of
+    // WaterfallCatchUp while it is live; a negative value hands it back.
+    void setWaterfallCatchUpRowsForTest(int rows) { m_wfCatchUpRowsForTest = rows; }
+    // The QPainter waterfall (drawWaterfall), which a GPU build does not
+    // paint, drawn into `p` at `wfRect`.
+    void drawWaterfallForTest(QPainter& p, const QRect& wfRect) { drawWaterfall(p, wfRect); }
     // Forwards DssRenderer's own existing rowDataRing()/headRing() row
     // accessors (both already public and used by tst_dss_renderer_ring.cpp
     // against a standalone DssRenderer) so a test can read one column of
@@ -1818,7 +1834,7 @@ public:
     int  wfUpdatePeriodMs() const { return m_wfUpdatePeriodMs; }
 
     /// Existing visible and retained row state; no allocation or refresh.
-    int visibleWaterfallRows() const { return m_waterfall.height(); }
+    int visibleWaterfallRows() const { return m_wfVisibleRows; }
     int waterfallHistoryRows() const { return m_wfHistoryRowCount; }
     int waterfallHistoryCapacityRows() const;
     int maxWaterfallHistoryOffsetRows() const;
@@ -4391,6 +4407,11 @@ private:
         return m_resizeSettleTimer && m_resizeSettleTimer->isActive();
     }
     int    m_wfWriteRow{0};
+    // The rows the waterfall shows: the layout's waterfall height when
+    // m_waterfall was last sized. m_waterfall holds kWaterfallRingMarginRows
+    // more (WaterfallCatchUp.h), real older rows a picture held back by the
+    // catch-up shows at its bottom edge.
+    int    m_wfVisibleRows{0};
 
     // ── Waterfall scrollback (sub-epic E) ─────────────────────────────────
     // From AetherSDR SpectrumWidget.h:493-502 [@0cd4559]
@@ -4826,6 +4847,9 @@ private:
     // paused or rewound, and on a remote pan (RemoteWaterfallRowClock).
     double waterfallCatchUpRows(qint64 nowMs);
     WaterfallCatchUp m_wfCatchUp;
+    // setWaterfallCatchUpRowsForTest(): the catch-up rows a test holds, or
+    // negative for WaterfallCatchUp's own.
+    int m_wfCatchUpRowsForTest{-1};
     // Set while onWaterfallTick() writes its row: only the ticker's rows
     // feed m_wfCatchUp; any other row clears it.
     bool m_wfWritingTickerRow{false};
