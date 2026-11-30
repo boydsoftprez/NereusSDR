@@ -883,6 +883,9 @@
 //   2026-11-05 - bandStack(), reportStationBandStackRefused (band stack plan Task 6).
 //   2026-11-05 - bandStackFacade, the `bandStack` object in every placement.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-30 - wireFrameAndMeterForwards (frameReceived posted only while
+//                 listened to) and setExternalDiversityFeed. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -5606,6 +5609,9 @@ public:
     // The production ReceiverManager -> connection pushes, for a test that
     // injects a connection (injectConnectionForTest does no wiring).
     void wireReceiverManagerHardwarePushesForTest() { wireReceiverManagerHardwarePushes(); }
+    // The production frame tick and meter hook, for a test that injects a
+    // connection.
+    void wireFrameAndMeterForwardsForTest() { wireFrameAndMeterForwards(); }
     void injectConnectionForTest(RadioConnection* conn) {
         m_connection = conn;
         syncTransmitCutTargets();
@@ -7576,6 +7582,10 @@ private:
     // separate so a test can install exactly the production wiring.
     void wireReceiverManagerHardwarePushes();
     void wireWidebandConnection();
+    // RadioConnection::frameReceived and meterDataReceived, posting to the
+    // main thread only what something there needs. Part of
+    // wireConnectionSignals.
+    void wireFrameAndMeterForwards();
     /// Wire one slice's property changes to its OWN WDSP channel and to the
     /// radio. Call for every slice, not just the active one: this used to
     /// read m_activeSlice and run once, leaving 65 per-slice DSP handlers
@@ -8294,6 +8304,11 @@ public:
     /// slot 0. The worker clear is synchronous when it lives on the DSP thread,
     /// so no queued raw-I/Q delivery can process against a torn-down slot.
     void stopExternalDiversityRoute();
+    /// 2026-11-30: tells ReceiverManager which hardware DDCs the route reads
+    /// (setExternalDiversityActive), so the raw diversity fork is posted to
+    /// the DSP worker only while the route runs. Set where the route starts,
+    /// cleared where it stops or its create is refused. -1 legs are skipped.
+    void setExternalDiversityFeed(int primaryDdc, int secondaryDdc, bool active);
 
     /// Streams the codec left without a DDC while slices are still bound to
     /// them. Empty in steady state.

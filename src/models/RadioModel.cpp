@@ -1667,6 +1667,11 @@
 //   2026-11-07 - saveBandMemory writes nothing while sliceKeysAreHeld, as the
 //                 band click does. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-11-30 - frameReceived is posted to the main thread only while
+//                 something listens to it; the empty meter hook runs on the
+//                 connection thread; the external-diversity route tells
+//                 ReceiverManager which DDCs to fork (setExternalDiversityFeed).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -23989,21 +23994,7 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
     // Do not infer one from the active VFO here: the selected RADE target is
     // a mode-publication decision and can legitimately be slice B.
 
-    // Phase 3Q-6: forward frame ticks to RadioModel::frameReceived() so
-    // TitleBar::ConnectionSegment can pulse its activity LED. Using a
-    // forwarding signal here means the segment never holds a raw
-    // RadioConnection* that could be recreated on reconnect.
-    connect(m_connection, &RadioConnection::frameReceived,
-            this, &RadioModel::frameReceived);
-
-    // Meter data → MeterModel
-    connect(m_connection, &RadioConnection::meterDataReceived,
-            this, [](float fwd, float rev, float voltage, float current) {
-        Q_UNUSED(voltage);
-        Q_UNUSED(current);
-        Q_UNUSED(fwd);
-        Q_UNUSED(rev);
-    });
+    wireFrameAndMeterForwards();
 
     // Phase 3P-H Task 4: PA telemetry → RadioStatus.
     // Apply per-board scaling (console.cs computeAlexFwdPower / computeRefPower
@@ -27944,6 +27935,40 @@ bool RadioModel::ssbModFeedbackInUse() const
     // The same fact that picks the DDC assignment (currentCodecContext's
     // puresignalRun) on both protocols.
     return m_pureSignal != nullptr && m_pureSignal->isPsEnabled();
+}
+
+// 2026-11-30: the frame tick and the empty meter hook post nothing to the
+// main thread that nobody needs. Part of wireConnectionSignals; separate so
+// a test can install exactly the production wiring.
+void RadioModel::wireFrameAndMeterForwards()
+{
+    // Phase 3Q-6: forward frame ticks to RadioModel::frameReceived() so
+    // TitleBar::ConnectionSegment can pulse its activity LED. Using a
+    // forwarding signal here means the segment never holds a raw
+    // RadioConnection* that could be recreated on reconnect.
+    // 2026-11-30: nothing listens to RadioModel::frameReceived today (the
+    // title bar stopped on 2026-11-26), so the tick is posted to the main
+    // thread, once per read, only while something does. It is still
+    // emitted on the main thread, as the queued forward did.
+    connect(m_connection, &RadioConnection::frameReceived, this, [this]() {
+        if (!isSignalConnected(QMetaMethod::fromSignal(&RadioModel::frameReceived))) {
+            return;
+        }
+        QMetaObject::invokeMethod(this, [this]() { emit frameReceived(); },
+                                  Qt::QueuedConnection);
+    }, Qt::DirectConnection);
+
+    // Meter data → MeterModel
+    // 2026-11-30: the hook does nothing yet, so it runs where the
+    // connection emits it instead of being posted to the main thread at
+    // every high-priority status packet.
+    connect(m_connection, &RadioConnection::meterDataReceived,
+            this, [](float fwd, float rev, float voltage, float current) {
+        Q_UNUSED(voltage);
+        Q_UNUSED(current);
+        Q_UNUSED(fwd);
+        Q_UNUSED(rev);
+    }, Qt::DirectConnection);
 }
 
 void RadioModel::connectSsbModFeedback()
@@ -40230,6 +40255,9 @@ void RadioModel::reconcileExternalDiversityRoute(
         m_externalDiversityPrimaryDdc = primaryDdc;
         m_externalDiversitySecondaryDdc = secondaryDdc;
         m_externalDiversityChunkSize = chunkSize;
+        // Before the worker is handed the route, so every drain it accepts
+        // carries both legs.
+        setExternalDiversityFeed(primaryDdc, secondaryDdc, true);
         const quint64 generation = ++m_externalDiversityRouteGeneration;
         WdspEngine* const engine = m_wdspEngine;
         RxDspWorker* const worker = m_dspWorker;
@@ -40262,6 +40290,8 @@ void RadioModel::reconcileExternalDiversityRoute(
         m_rxLane->request<bool>([created]() { return created->load(); }, this,
                                 [this, generation](bool ok) {
             if (!ok && generation == m_externalDiversityRouteGeneration) {
+                setExternalDiversityFeed(m_externalDiversityPrimaryDdc,
+                                         m_externalDiversitySecondaryDdc, false);
                 m_externalDiversityRouteActive = false;
                 m_externalDiversityPrimaryDdc = -1;
                 m_externalDiversitySecondaryDdc = -1;
@@ -40279,6 +40309,7 @@ void RadioModel::reconcileExternalDiversityRoute(
         return;
     }
     configureExternalDiversityRotation(target);
+    setExternalDiversityFeed(primaryDdc, secondaryDdc, true);
 
     auto publishRoute = [this, target, primaryDdc, secondaryDdc]() {
         m_dspWorker->setExternalDiversityRoute(
@@ -40324,6 +40355,8 @@ void RadioModel::stopExternalDiversityRoute()
                 engine->destroyExternalDiversity(kExternalDiversityId);
             }
         });
+        setExternalDiversityFeed(m_externalDiversityPrimaryDdc,
+                                 m_externalDiversitySecondaryDdc, false);
         m_externalDiversityRouteActive = false;
         m_externalDiversityPrimaryDdc = -1;
         m_externalDiversitySecondaryDdc = -1;
@@ -40354,10 +40387,24 @@ void RadioModel::stopExternalDiversityRoute()
             kExternalDiversityId);
     }
 
+    setExternalDiversityFeed(m_externalDiversityPrimaryDdc,
+                             m_externalDiversitySecondaryDdc, false);
     m_externalDiversityRouteActive = false;
     m_externalDiversityPrimaryDdc = -1;
     m_externalDiversitySecondaryDdc = -1;
     m_externalDiversityChunkSize = 0;
+}
+
+void RadioModel::setExternalDiversityFeed(int primaryDdc, int secondaryDdc, bool active)
+{
+    if (m_receiverManager == nullptr) {
+        return;
+    }
+    for (const int ddc : {primaryDdc, secondaryDdc}) {
+        if (ddc >= 0) {
+            m_receiverManager->setExternalDiversityActive(ddc, active);
+        }
+    }
 }
 
 // Codex review, PR #293. See RadioModel.h for the defect and for why this
