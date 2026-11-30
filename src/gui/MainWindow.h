@@ -13,8 +13,7 @@
 //               launch splash. Brian Sutton (W4KZO), AI-assisted via xAI
 //               Grok.
 //   2026-11-30: PR 822 review fix round: pulseStartupSplash() and the
-//               owned m_startupSplash replace them; m_workspaceContent
-//               places the Core-stop message on macOS. J.J. Boyd
+//               owned m_startupSplash replace them. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-16: m_voiceKeyerApplet and showVoiceKeyerPanel() (recording plan Task 12).
 //                J.J. Boyd (KG4VCF), AI-assisted implementation via Anthropic Claude Code.
@@ -1916,9 +1915,6 @@ private:
     // The launch splash, from the start of the constructor to the first
     // turn of the event loop. Null in a test run.
     std::unique_ptr<class StartupSplash> m_startupSplash;
-    // macOS: the pans and containers under the title strip, inside the
-    // central shell. Null elsewhere, where the central widget is that.
-    QPointer<QWidget> m_workspaceContent;
     bool m_retiringSession{false};
     bool m_connectionPickerManaged{false};
 

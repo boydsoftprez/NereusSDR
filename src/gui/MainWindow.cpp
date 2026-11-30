@@ -33,9 +33,14 @@
 //               before. The splash goes on the first turn of the event
 //               loop, before any first-run dialog, and the coordinator
 //               shows the window as before. The early geometry restore in
-//               the middle of buildUI is gone. The Core-stop message is
-//               placed over the pans, not the macOS title strip. The batch
-//               of workspace changes uses a scoped guard. J.J. Boyd
+//               the middle of buildUI is gone. The batch of workspace
+//               changes uses a scoped guard. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-30: JJ's decision on PR 822: on macOS the menus stay in the
+//               window's title strip (Sub-Phase 10 option D), as before
+//               this PR. The move to the screen menu bar, the title strip
+//               inside the central widget and the Core-stop message offset
+//               for it are undone. Settings and Quit keep NoRole. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-16: Any tune of a pan's slice reaches its DsrRewindLink
 //               (sliceTuned): in the past it plays from the top row, or
@@ -2106,11 +2111,11 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     // controls in a custom TitleBar strip. Must run AFTER buildMenuBar()
     // so the menu is fully populated with actions before we re-parent it.
     //
-    // On macOS the QMenuBar stays the window's own menu bar, so File,
-    // Radio, and the rest stay on the screen menu bar. Moving it into the
-    // title strip detaches that bar and leaves only the NereusSDR menu.
-    // The strip sits above the pans instead. Other platforms keep the
-    // menus inside the strip.
+    // setMenuWidget() hands ownership to QMainWindow and installs the
+    // strip at the top of the window. On macOS this also disables Qt's
+    // promotion of the menu bar to the native global bar — menus render
+    // in-window alongside the master-output controls (explicit design
+    // choice, user-approved option D for Sub-Phase 10).
     // R-R3-23: the master output (volume, mute, output device) is this
     // computer's, and drives remote playback in a remote window, so it
     // reaches the engine through localAudioDevices(), not the audited
@@ -2119,20 +2124,8 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     // R-SPK-17: the RADIO group reads and writes this window's model, the
     // Core's radio speaker in a remote window (R-SPK-16).
     m_titleBar->setRadioModel(m_radioModel);
-#if defined(Q_OS_MAC)
-    QWidget* content = takeCentralWidget();
-    m_workspaceContent = content;
-    auto* shell = new QWidget(this);
-    auto* column = new QVBoxLayout(shell);
-    column->setContentsMargins(0, 0, 0, 0);
-    column->setSpacing(0);
-    column->addWidget(m_titleBar);
-    column->addWidget(content, 1);
-    setCentralWidget(shell);
-#else
     m_titleBar->setMenuBar(menuBar());
     setMenuWidget(m_titleBar);
-#endif
     if (WorkspacePreview::enabled()) {
         // Workspace preview only: named profiles and the rail. With the
         // switch off nothing reads or writes the WorkspaceProfiles key.
@@ -6208,11 +6201,8 @@ void MainWindow::showRemoteConnectionPanel()
 void MainWindow::placeCoreStopBanner()
 {
     if (!m_coreStopBanner || !m_coreStopBanner->isVisibleTo(this)) { return; }
-    // On macOS the central widget is the shell that also holds the title
-    // strip; the message goes over the pans under it.
-    const QWidget* content = m_workspaceContent ? m_workspaceContent.data() : centralWidget();
-    const QRect area = content
-        ? QRect(content->mapTo(this, QPoint(0, 0)), content->size()) : rect();
+    const QWidget* content = centralWidget();
+    const QRect area = content ? content->geometry() : rect();
     const int width = std::max(0, std::min(560, area.width() - 32));
     m_coreStopBanner->setFixedWidth(width);
     QLayout* const layout = m_coreStopBanner->layout();
