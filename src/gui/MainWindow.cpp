@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30: showQrzLookup moved above the CWX and Voice keyer comment
+//               it had split from showVoiceKeyerPanel. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code (Opus 5.5).
 //   2026-11-30: QRZ lookup applet. Lookup on QRZ opens it for this
 //               operator's own session. Brian Sutton (W4KZO), AI-assisted
 //               via xAI Grok.
@@ -19981,10 +19984,6 @@ void MainWindow::resizeEvent(QResizeEvent* event)
     restackToasts();
 }
 
-// CW transmit (R-CW-44): shows or hides the CWX applet, where the operator
-// can reach its header when shown.
-// Recording plan Task 12: VOICE's "Voice keyer panel ›" (n 0) or an empty
-// message (n 1 to 8, Record lit for it).
 // Shows the QRZ container and looks the call up with this operator's login.
 void MainWindow::showQrzLookup(const QString& call)
 {
@@ -20007,6 +20006,10 @@ void MainWindow::showQrzLookup(const QString& call)
     });
 }
 
+// CW transmit (R-CW-44): shows or hides the CWX applet, where the operator
+// can reach its header when shown.
+// Recording plan Task 12: VOICE's "Voice keyer panel ›" (n 0) or an empty
+// message (n 1 to 8, Record lit for it).
 void MainWindow::showVoiceKeyerPanel(int n)
 {
     if (m_appletVis == nullptr || m_voiceKeyerApplet == nullptr) { return; }

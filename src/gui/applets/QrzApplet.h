@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30 - Review fixes: m_signInWhenShown (a saved login signs in
+//                 on first show or first lookup). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code (Opus 5.5).
 //   2026-11-30 - Sign-in and the empty lookup are centered. A finished
 //                 lookup is top-aligned. Brian Sutton (W4KZO),
 //                 AI-assisted via xAI Grok.
@@ -107,6 +110,7 @@ private:
     ImageTransport m_imageTransport;
     bool m_awaitingSignIn = false;
     bool m_lookupDone = false;
+    bool m_signInWhenShown = false;
     int m_generation = 0;
 };
 

@@ -6,6 +6,14 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-11-30 - Review fixes: request fields are percent-encoded by
+//                 qrzEncodeQuery (a "+" or "%41" in the password reaches
+//                 QRZ as typed); a failed request shows the fixed words of
+//                 qrzNetworkErrorText, never QNetworkReply::errorString(),
+//                 whose text carries the login URL and its password; an
+//                 unreadable reply fails before any field is used.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code (Opus 5.5).
 //   2026-11-30 - signIn() starts a session without a callsign lookup.
 //                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-30 - New. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
@@ -17,19 +25,26 @@
 #include <QRegularExpression>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QUrlQuery>
 #include <QXmlStreamReader>
 
-#include <initializer_list>
 #include <utility>
 
 namespace NereusSDR {
 
 namespace {
 
-QString normalizeCall(QString call)
+constexpr int kTransferTimeoutMs = 15000;
+
+QString fieldText(QXmlStreamReader& reader)
 {
-    call = call.trimmed();
+    return reader.readElementText(QXmlStreamReader::SkipChildElements).trimmed();
+}
+
+} // namespace
+
+QString qrzNormalizeCall(const QString& callsign)
+{
+    QString call = callsign.trimmed();
     for (int i = 0; i < call.size(); ++i) {
         if (call[i].isLetter()) {
             call[i] = call[i].toUpper();
@@ -38,23 +53,46 @@ QString normalizeCall(QString call)
     return call;
 }
 
-QString fieldText(QXmlStreamReader& reader)
+QByteArray qrzEncodeQuery(const QList<std::pair<QString, QString>>& fields)
 {
-    return reader.readElementText(QXmlStreamReader::SkipChildElements).trimmed();
-}
-
-QUrl qrzRequestUrl(std::initializer_list<std::pair<QString, QString>> fields)
-{
-    QUrl url(QStringLiteral("https://xmldata.qrz.com/xml/current/"));
-    QUrlQuery query;
+    // QUrlQuery leaves "+" alone, which the server reads as a space, and
+    // takes "%41" as already encoded. toPercentEncoding encodes every byte
+    // but the unreserved set, so the server decodes exactly what was typed.
+    QByteArray query;
     for (const auto& field : fields) {
-        query.addQueryItem(field.first, field.second);
+        if (!query.isEmpty()) {
+            query += '&';
+        }
+        query += QUrl::toPercentEncoding(field.first);
+        query += '=';
+        query += QUrl::toPercentEncoding(field.second);
     }
-    url.setQuery(query);
-    return url;
+    return query;
 }
 
-} // namespace
+QString qrzNetworkErrorText(QNetworkReply::NetworkError error, int httpStatus)
+{
+    if (httpStatus >= 400) {
+        return QrzClient::tr("QRZ answered with error %1. Try again later.").arg(httpStatus);
+    }
+    switch (error) {
+    case QNetworkReply::OperationCanceledError:
+    case QNetworkReply::TimeoutError:
+        return QrzClient::tr("QRZ did not answer in time.");
+    case QNetworkReply::SslHandshakeFailedError:
+        return QrzClient::tr("Could not make a secure connection to QRZ.");
+    case QNetworkReply::HostNotFoundError:
+    case QNetworkReply::ConnectionRefusedError:
+    case QNetworkReply::RemoteHostClosedError:
+    case QNetworkReply::TemporaryNetworkFailureError:
+    case QNetworkReply::NetworkSessionFailedError:
+    case QNetworkReply::UnknownNetworkError:
+        return QrzClient::tr("Could not reach QRZ. Check the internet connection.");
+    default:
+        break;
+    }
+    return QrzClient::tr("Could not reach QRZ.");
+}
 
 QrzReply parseQrzXml(const QByteArray& xml)
 {
@@ -205,7 +243,7 @@ void QrzClient::lookup(const QString& callsign)
 {
     const int generation = ++m_generation;
     m_signInOnly = false;
-    m_call = normalizeCall(callsign);
+    m_call = qrzNormalizeCall(callsign);
     m_retried = false;
     if (m_call.isEmpty()) {
         emit lookupFailed(tr("Enter a callsign."));
@@ -220,6 +258,13 @@ void QrzClient::lookup(const QString& callsign)
     } else {
         startLookup(generation);
     }
+}
+
+QUrl QrzClient::requestUrl(const QList<std::pair<QString, QString>>& fields) const
+{
+    QUrl url = m_endpoint;
+    url.setQuery(QString::fromLatin1(qrzEncodeQuery(fields)), QUrl::StrictMode);
+    return url;
 }
 
 void QrzClient::request(const QUrl& url, const std::function<void(const QrzReply&, const QString&)>& done)
@@ -238,14 +283,17 @@ void QrzClient::request(const QUrl& url, const std::function<void(const QrzReply
         m_network = new QNetworkAccessManager(this);
     }
     QNetworkRequest req(url);
-    req.setTransferTimeout(15000);
+    req.setTransferTimeout(kTransferTimeoutMs);
     req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("NereusSDR"));
     QNetworkReply* reply = m_network->get(req);
     reply->setParent(this);
     connect(reply, &QNetworkReply::finished, this, [reply, done]() {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
-            done(QrzReply{}, reply->errorString());
+            // Never errorString(): for an HTTP error it quotes the request
+            // URL, and the login URL carries the password.
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            done(QrzReply{}, qrzNetworkErrorText(reply->error(), status));
             return;
         }
         done(parseQrzXml(reply->readAll()), QString{});
@@ -254,7 +302,7 @@ void QrzClient::request(const QUrl& url, const std::function<void(const QrzReply
 
 void QrzClient::startLogin(int generation)
 {
-    const QUrl url = qrzRequestUrl({
+    const QUrl url = requestUrl({
         {QStringLiteral("username"), m_username},
         {QStringLiteral("password"), m_password},
         {QStringLiteral("agent"), QStringLiteral("NereusSDR")}});
@@ -265,7 +313,7 @@ void QrzClient::startLogin(int generation)
 
 void QrzClient::startLookup(int generation)
 {
-    const QUrl url = qrzRequestUrl({
+    const QUrl url = requestUrl({
         {QStringLiteral("s"), m_sessionKey},
         {QStringLiteral("callsign"), m_call}});
     request(url, [this, generation](const QrzReply& reply, const QString& transportError) {
@@ -286,14 +334,18 @@ void QrzClient::handleLogin(int generation, const QrzReply& reply, const QString
         }
     };
     if (!transportError.isEmpty()) {
-        fail(tr("QRZ did not answer: %1").arg(transportError));
+        fail(transportError);
+        return;
+    }
+    // A cut-off or broken reply is not a session, even if a Key was read
+    // before it broke.
+    if (!reply.parseError.isEmpty()) {
+        fail(tr("QRZ returned an unreadable reply."));
         return;
     }
     if (reply.sessionKey.isEmpty()) {
         if (!reply.error.isEmpty()) {
             fail(reply.error);
-        } else if (!reply.parseError.isEmpty()) {
-            fail(tr("QRZ returned an unreadable reply."));
         } else {
             fail(tr("QRZ did not start a session."));
         }
@@ -313,7 +365,12 @@ void QrzClient::handleLookup(int generation, const QrzReply& reply, const QStrin
         return;
     }
     if (!transportError.isEmpty()) {
-        emit lookupFailed(tr("QRZ did not answer: %1").arg(transportError));
+        emit lookupFailed(transportError);
+        return;
+    }
+    // A reply that broke part way would show a partial card.
+    if (!reply.parseError.isEmpty()) {
+        emit lookupFailed(tr("QRZ returned an unreadable reply."));
         return;
     }
     const bool refused = reply.error.contains(QStringLiteral("Connection refused"), Qt::CaseInsensitive);
@@ -329,8 +386,6 @@ void QrzClient::handleLookup(int generation, const QrzReply& reply, const QStrin
     if (!reply.hasCallsign) {
         if (!reply.error.isEmpty()) {
             emit lookupFailed(reply.error);
-        } else if (!reply.parseError.isEmpty()) {
-            emit lookupFailed(tr("QRZ returned an unreadable reply."));
         } else {
             emit lookupFailed(tr("Callsign not found."));
         }

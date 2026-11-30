@@ -11,6 +11,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30 - Review fixes: every request field is percent-encoded
+//                 by hand, so "+", "%", "&", "=", spaces and non-ASCII
+//                 reach QRZ as typed; a failed request shows fixed words
+//                 (qrzNetworkErrorText), never Qt's text with the login
+//                 URL; one qrzNormalizeCall; setEndpointForTest.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code (Opus 5.5).
 //   2026-11-30 - signIn() starts a session without a callsign lookup.
 //                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-30 - New. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
@@ -19,11 +26,15 @@
 #include "gui/NereusGuiExport.h"
 
 #include <QByteArray>
+#include <QNetworkReply>
 #include <QObject>
 #include <QString>
 #include <QUrl>
 
+#include <QList>
+
 #include <functional>
+#include <utility>
 
 class QNetworkAccessManager;
 
@@ -81,6 +92,17 @@ NEREUS_GUI_EXPORT QrzReply parseQrzXml(const QByteArray& xml);
 // The primary picture on the public callsign page. Empty when the page
 // has none. The XML record omits this without an XML subscription.
 NEREUS_GUI_EXPORT QString qrzPrimaryImageUrl(const QString& html);
+// A callsign as QRZ wants it: trimmed, letters upper case.
+NEREUS_GUI_EXPORT QString qrzNormalizeCall(const QString& call);
+// The query string sent to QRZ: each name=value with every byte outside
+// A-Z a-z 0-9 - . _ ~ percent-encoded from UTF-8, so "+" is %2B and an
+// existing "%41" goes out as %2541.
+NEREUS_GUI_EXPORT QByteArray qrzEncodeQuery(
+    const QList<std::pair<QString, QString>>& fields);
+// What the operator sees when a request to QRZ fails. Fixed words built
+// from the error code and HTTP status only, never from the request URL,
+// which carries the password.
+NEREUS_GUI_EXPORT QString qrzNetworkErrorText(QNetworkReply::NetworkError error, int httpStatus);
 
 class NEREUS_GUI_EXPORT QrzClient : public QObject {
     Q_OBJECT
@@ -102,6 +124,9 @@ public:
     using ReplyHandler = std::function<void(const QByteArray& body, const QString& error)>;
     using Transport = std::function<void(const QUrl& url, const ReplyHandler& deliver)>;
     void setTransportForTest(Transport transport) { m_transport = std::move(transport); }
+    // Points the real network path at another server, such as a local
+    // one in a test. The default is https://xmldata.qrz.com/xml/current/.
+    void setEndpointForTest(const QUrl& endpoint) { m_endpoint = endpoint; }
 
 signals:
     void signedIn();
@@ -112,6 +137,7 @@ signals:
 private:
     void startLogin(int generation);
     void startLookup(int generation);
+    QUrl requestUrl(const QList<std::pair<QString, QString>>& fields) const;
     void request(const QUrl& url, const std::function<void(const QrzReply&, const QString&)>& done);
     void handleLogin(int generation, const QrzReply& reply, const QString& transportError);
     void handleLookup(int generation, const QrzReply& reply, const QString& transportError);
@@ -124,6 +150,7 @@ private:
     bool m_signInOnly = false;
     int m_generation = 0;
     Transport m_transport;
+    QUrl m_endpoint{QStringLiteral("https://xmldata.qrz.com/xml/current/")};
     QNetworkAccessManager* m_network = nullptr;
 };
 

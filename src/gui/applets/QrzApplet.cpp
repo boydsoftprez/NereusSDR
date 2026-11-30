@@ -5,6 +5,16 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-11-30 - Review fixes: settings keys Qrz/Username and
+//                 Qrz/Password; QRZ text shows as plain text, never as
+//                 markup; the photo and page downloads stop past their
+//                 size cap and need https; the saved login signs in when
+//                 the panel is first shown or the first lookup runs, not
+//                 at launch; the panel asks its container for the leftover
+//                 height (containerStackFill) instead of changing the
+//                 container's layout; old detail lines are deleted later,
+//                 not with a raw delete. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code (Opus 5.5).
 //   2026-11-30 - Sign-in and the lookup form use the panel fill and
 //                 border. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-30 - Larger card type. The email address opens the mail app.
@@ -27,7 +37,6 @@
 
 #include "core/AppSettings.h"
 
-#include <QBoxLayout>
 #include <QDesktopServices>
 #include <QEvent>
 #include <QFrame>
@@ -47,21 +56,45 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <memory>
+
 namespace NereusSDR {
 
 namespace {
 
-const char* kEditStyle =
+constexpr char kEditStyle[] =
     "QLineEdit { background: #1a2a3a; border: 1px solid #304050; color: #c8d8e8;"
     " border-radius: 3px; padding: 4px 6px; font-size: 15px; }";
-const char* kPanelStyle =
+constexpr char kPanelStyle[] =
     "QFrame#qrzAccountForm, QFrame#qrzLookupForm {"
     " background: #172535; border: 1px solid #304050; border-radius: 6px; }";
-const char* kButtonStyle =
+constexpr char kButtonStyle[] =
     "QPushButton { background: #1a2a3a; border: 1px solid #205070; color: #c8d8e8;"
     " border-radius: 4px; padding: 4px 8px; font-size: 14px; }"
     "QPushButton:pressed { background: #0070c0; border-color: #0090e0; color: #ffffff; }"
     "QPushButton:disabled { background: #141c26; border-color: #253040; color: #506070; }";
+
+constexpr char kUsernameKey[] = "Qrz/Username";
+constexpr char kPasswordKey[] = "Qrz/Password";
+constexpr int kTransferTimeoutMs = 15000;
+// Largest photo taken, and largest callsign page read.
+constexpr qint64 kMaxImageBytes = 2 * 1024 * 1024;
+constexpr qint64 kMaxPageBytes = 2 * 1024 * 1024;
+// How much of the callsign page is searched for the picture.
+constexpr qint64 kPageScanBytes = 512 * 1024;
+constexpr int kPhotoWidth = 220;
+constexpr int kPhotoHeight = 180;
+
+// Stops a download once it passes its cap, so a large body is never read.
+void capDownload(QNetworkReply* reply, qint64 maxBytes)
+{
+    QObject::connect(reply, &QNetworkReply::downloadProgress, reply,
+                     [reply, maxBytes](qint64 received, qint64 total) {
+        if (received > maxBytes || total > maxBytes) {
+            reply->abort();
+        }
+    });
+}
 
 QString displayName(const QrzRecord& record)
 {
@@ -111,17 +144,6 @@ QString yesNo(const QString& value)
     return {};
 }
 
-QString normalizeCall(QString call)
-{
-    call = call.trimmed();
-    for (int i = 0; i < call.size(); ++i) {
-        if (call[i].isLetter()) {
-            call[i] = call[i].toUpper();
-        }
-    }
-    return call;
-}
-
 } // namespace
 
 QrzApplet::QrzApplet(RadioModel* model, QWidget* parent)
@@ -129,6 +151,9 @@ QrzApplet::QrzApplet(RadioModel* model, QWidget* parent)
     , m_client(new QrzClient(this))
     , m_network(new QNetworkAccessManager(this))
 {
+    // The container gives this panel the leftover height. placeFields()
+    // centers the sign-in in it, or puts a finished lookup at the top.
+    setProperty("containerStackFill", true);
     buildUi();
     connect(m_client, &QrzClient::signedIn, this, [this]() { showSignedIn(); });
     connect(m_client, &QrzClient::signInFailed, this, [this](const QString& error) {
@@ -155,10 +180,10 @@ QrzApplet::QrzApplet(RadioModel* model, QWidget* parent)
             m_resultPane->setVisible(true);
             placeFields();
             clearDetails();
-            setStatus(normalizeCall(m_call->text()), QStringLiteral("#c8d8e8"));
+            setStatus(qrzNormalizeCall(m_call->text()), QStringLiteral("#c8d8e8"));
             m_notice->setText(error);
             m_notice->setVisible(true);
-            fetchPagePhoto(normalizeCall(m_call->text()), m_generation);
+            fetchPagePhoto(qrzNormalizeCall(m_call->text()), m_generation);
             return;
         }
         showFailure(error);
@@ -199,6 +224,7 @@ void QrzApplet::buildUi()
     signedInLayout->setContentsMargins(0, 0, 0, 0);
     signedInLayout->setSpacing(4);
     m_signedIn = new QLabel(m_signedInRow);
+    m_signedIn->setTextFormat(Qt::PlainText);
     m_signedIn->setObjectName(QStringLiteral("qrzSignedIn"));
     m_signedIn->setStyleSheet(QStringLiteral(
         "QLabel { color: #c8d8e8; font-size: 15px; background: transparent; }"));
@@ -227,6 +253,7 @@ void QrzApplet::buildUi()
     m_status = new QLabel(lookupForm);
     m_status->setObjectName(QStringLiteral("qrzStatus"));
     m_status->setWordWrap(true);
+    m_status->setTextFormat(Qt::PlainText);
     setStatus(tr("Enter a callsign."), QStringLiteral("#9ab0c0"));
     lookupFormLayout->addWidget(m_status);
     lookupLayout->addWidget(lookupForm);
@@ -250,6 +277,7 @@ void QrzApplet::buildUi()
     m_name = new QLabel(info);
     m_name->setObjectName(QStringLiteral("qrzName"));
     m_name->setWordWrap(true);
+    m_name->setTextFormat(Qt::PlainText);
     m_name->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_name->setStyleSheet(QStringLiteral(
         "QLabel { color: #f4f7fb; font-size: 22px; font-weight: 600; }"));
@@ -275,6 +303,7 @@ void QrzApplet::buildUi()
     m_notice = new QLabel(m_resultPane);
     m_notice->setObjectName(QStringLiteral("qrzNotice"));
     m_notice->setWordWrap(true);
+    m_notice->setTextFormat(Qt::PlainText);
     m_notice->setVisible(false);
     m_notice->setStyleSheet(QStringLiteral("QLabel { color: #8ea0b0; font-size: 15px; }"));
     resultLayout->addWidget(m_notice);
@@ -311,6 +340,7 @@ void QrzApplet::buildUi()
     m_loginStatus = new QLabel(tr("Sign in with your QRZ username and password."), m_accountForm);
     m_loginStatus->setObjectName(QStringLiteral("qrzLoginStatus"));
     m_loginStatus->setWordWrap(true);
+    m_loginStatus->setTextFormat(Qt::PlainText);
     m_loginStatus->setStyleSheet(QStringLiteral("QLabel { color: #9ab0c0; font-size: 15px; background: transparent; }"));
     accountLayout->addWidget(m_loginStatus);
     vbox->insertWidget(0, m_accountForm);
@@ -325,7 +355,7 @@ void QrzApplet::buildUi()
     connect(m_lookupButton, &QPushButton::clicked, this, [this]() { lookup(m_call->text()); });
     connect(m_call, &QLineEdit::returnPressed, this, [this]() { lookup(m_call->text()); });
     connect(m_call, &QLineEdit::textChanged, this, [this](const QString& text) {
-        m_openPage->setEnabled(!normalizeCall(text).isEmpty());
+        m_openPage->setEnabled(!qrzNormalizeCall(text).isEmpty());
     });
     connect(m_openPage, &QPushButton::clicked, this, [this]() { openPage(); });
     connect(signIn, &QPushButton::clicked, this, [this]() { beginSignIn(); });
@@ -335,8 +365,8 @@ void QrzApplet::buildUi()
 
 void QrzApplet::loadAccount()
 {
-    const QString username = AppSettings::instance().value(QStringLiteral("qrz/username")).toString();
-    const QString password = AppSettings::instance().value(QStringLiteral("qrz/password")).toString();
+    const QString username = AppSettings::instance().value(QString::fromLatin1(kUsernameKey)).toString();
+    const QString password = AppSettings::instance().value(QString::fromLatin1(kPasswordKey)).toString();
     m_username->setText(username);
     m_password->setText(password);
     m_client->setCredentials(username.trimmed(), password);
@@ -345,7 +375,9 @@ void QrzApplet::loadAccount()
         m_signedIn->setText(tr("Signing in as %1...").arg(username.trimmed()));
         m_signedInRow->setVisible(true);
         m_awaitingSignIn = true;
-        m_client->signIn();
+        // Signs in when the panel is first shown, or the first lookup does
+        // it. A hidden panel does not call QRZ at every launch.
+        m_signInWhenShown = true;
         return;
     }
     showAccountForm();
@@ -356,13 +388,14 @@ void QrzApplet::saveAccount()
     const QString username = m_username->text().trimmed();
     const QString password = m_password->text();
     AppSettings& settings = AppSettings::instance();
-    settings.setValue(QStringLiteral("qrz/username"), username);
-    settings.setValue(QStringLiteral("qrz/password"), password);
+    settings.setValue(QString::fromLatin1(kUsernameKey), username);
+    settings.setValue(QString::fromLatin1(kPasswordKey), password);
     m_client->setCredentials(username, password);
 }
 
 void QrzApplet::beginSignIn()
 {
+    m_signInWhenShown = false;
     m_client->setCredentials(m_username->text().trimmed(), m_password->text());
     m_awaitingSignIn = true;
     m_loginStatus->setText(tr("Signing in..."));
@@ -403,9 +436,10 @@ void QrzApplet::showAccountForm()
 
 void QrzApplet::signOut()
 {
+    m_signInWhenShown = false;
     m_awaitingSignIn = false;
     m_password->clear();
-    AppSettings::instance().setValue(QStringLiteral("qrz/password"), QString{});
+    AppSettings::instance().setValue(QString::fromLatin1(kPasswordKey), QString{});
     m_client->setCredentials(m_username->text().trimmed(), QString{});
     showAccountForm();
     clearDetails();
@@ -415,7 +449,9 @@ void QrzApplet::signOut()
 
 void QrzApplet::lookup(const QString& callsign)
 {
-    const QString call = normalizeCall(callsign);
+    const QString call = qrzNormalizeCall(callsign);
+    // The lookup signs in itself when there is no session yet.
+    m_signInWhenShown = false;
     m_call->setText(call);
     if (m_accountForm->isVisible()) {
         m_client->setCredentials(m_username->text().trimmed(), m_password->text());
@@ -447,9 +483,12 @@ void QrzApplet::showDetailLines(const QStringList& lines)
     if (m_detailsLayout == nullptr) {
         return;
     }
-    while (QLayoutItem* item = m_detailsLayout->takeAt(0)) {
-        delete item->widget();
-        delete item;
+    while (m_detailsLayout->count() > 0) {
+        const std::unique_ptr<QLayoutItem> item(m_detailsLayout->takeAt(0));
+        if (QWidget* old = item->widget()) {
+            old->hide();
+            old->deleteLater();
+        }
     }
     const QRegularExpression emailAddress(
         QStringLiteral("^[A-Z0-9._%+\\-]+@[A-Z0-9.\\-]+\\.[A-Z]{2,}$"),
@@ -472,6 +511,7 @@ void QrzApplet::showDetailLines(const QStringList& lines)
                                .arg(mailto.toString(QUrl::FullyEncoded).toHtmlEscaped(),
                                     address.toHtmlEscaped()));
         } else {
+            label->setTextFormat(Qt::PlainText);
             label->setTextInteractionFlags(Qt::TextSelectableByMouse);
             label->setText(line);
         }
@@ -521,10 +561,10 @@ void QrzApplet::showRecord(const QrzRecord& record, const QString& notice)
     m_name->setText(name);
     m_name->setVisible(!name.isEmpty());
     showDetailLines(recordLines(record));
-    setStatus(record.call.isEmpty() ? normalizeCall(m_call->text()) : record.call, QStringLiteral("#c8d8e8"));
+    setStatus(record.call.isEmpty() ? qrzNormalizeCall(m_call->text()) : record.call, QStringLiteral("#c8d8e8"));
     m_notice->setText(notice);
     m_notice->setVisible(!notice.isEmpty());
-    const QString call = record.call.isEmpty() ? normalizeCall(m_call->text()) : record.call;
+    const QString call = record.call.isEmpty() ? qrzNormalizeCall(m_call->text()) : record.call;
     if (!record.imageUrl.isEmpty()) {
         fetchImage(record.imageUrl, m_generation);
     } else {
@@ -547,20 +587,12 @@ void QrzApplet::placeFields()
 {
     const bool top = m_lookupDone;
     if (m_bodyLayout != nullptr && m_bodyLayout->count() >= 2) {
+        // Centered: the space splits above and below. Done: it all goes
+        // below, so the card sits at the top of the leftover height.
         m_bodyLayout->setStretch(0, top ? 0 : 1);
-        m_bodyLayout->setStretch(m_bodyLayout->count() - 1, top ? 0 : 1);
+        m_bodyLayout->setStretch(m_bodyLayout->count() - 1, 1);
     }
     setSizePolicy(QSizePolicy::Expanding, top ? QSizePolicy::Preferred : QSizePolicy::Expanding);
-    QWidget* holder = parentWidget();
-    if (holder == nullptr || holder->layout() == nullptr) {
-        return;
-    }
-    if (auto* box = qobject_cast<QBoxLayout*>(holder->layout())) {
-        const int index = box->indexOf(this);
-        if (index >= 0) {
-            box->setStretch(index, top ? 0 : 1);
-        }
-    }
 }
 
 bool QrzApplet::event(QEvent* event)
@@ -570,6 +602,16 @@ bool QrzApplet::event(QEvent* event)
     // Place again once that call has returned.
     if (event->type() == QEvent::Show || event->type() == QEvent::ParentChange) {
         QTimer::singleShot(0, this, [this]() { placeFields(); });
+    }
+    if (event->type() == QEvent::Show && m_signInWhenShown) {
+        // After the show returns, so a lookup that showed the panel runs
+        // first and signs in itself.
+        QTimer::singleShot(0, this, [this]() {
+            if (m_signInWhenShown) {
+                m_signInWhenShown = false;
+                m_client->signIn();
+            }
+        });
     }
     return handled;
 }
@@ -587,19 +629,20 @@ void QrzApplet::fetchPagePhoto(const QString& call, int generation)
     const QUrl page(QStringLiteral("https://www.qrz.com/db/")
                     + QString::fromUtf8(QUrl::toPercentEncoding(call, "/")));
     QNetworkRequest req(page);
-    req.setTransferTimeout(15000);
+    req.setTransferTimeout(kTransferTimeoutMs);
     req.setHeader(QNetworkRequest::UserAgentHeader,
                   QStringLiteral("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15"));
     req.setRawHeader("Referer", "https://www.qrz.com/");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::NoLessSafeRedirectPolicy);
     QNetworkReply* reply = m_network->get(req);
+    capDownload(reply, kMaxPageBytes);
     connect(reply, &QNetworkReply::finished, this, [this, reply, generation]() {
         reply->deleteLater();
         if (generation != m_generation || reply->error() != QNetworkReply::NoError) {
             return;
         }
-        const QByteArray html = reply->read(512 * 1024);
+        const QByteArray html = reply->read(kPageScanBytes);
         const QString image = qrzPrimaryImageUrl(QString::fromUtf8(html));
         if (!image.isEmpty()) {
             fetchImage(image, generation);
@@ -616,7 +659,8 @@ void QrzApplet::fetchImage(const QString& url, int generation)
                             ? QStringLiteral("https:") + text
                             : QStringLiteral("https://") + text);
     }
-    if (imageUrl.scheme() != QLatin1String("https") && imageUrl.scheme() != QLatin1String("http")) {
+    // https only. The redirect policy below keeps it https.
+    if (imageUrl.scheme() != QLatin1String("https")) {
         return;
     }
     if (m_imageTransport) {
@@ -626,7 +670,7 @@ void QrzApplet::fetchImage(const QString& url, int generation)
         return;
     }
     QNetworkRequest req(imageUrl);
-    req.setTransferTimeout(15000);
+    req.setTransferTimeout(kTransferTimeoutMs);
     // files.qrz.com refuses a bare client. A browser referer is what the
     // picture link on the callsign page sends.
     req.setHeader(QNetworkRequest::UserAgentHeader,
@@ -635,6 +679,7 @@ void QrzApplet::fetchImage(const QString& url, int generation)
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::NoLessSafeRedirectPolicy);
     QNetworkReply* reply = m_network->get(req);
+    capDownload(reply, kMaxImageBytes);
     connect(reply, &QNetworkReply::finished, this, [this, reply, generation]() {
         reply->deleteLater();
         if (generation != m_generation || reply->error() != QNetworkReply::NoError) {
@@ -646,7 +691,7 @@ void QrzApplet::fetchImage(const QString& url, int generation)
 
 void QrzApplet::applyImage(const QByteArray& bytes, int generation)
 {
-    if (generation != m_generation || bytes.isEmpty() || bytes.size() > 2 * 1024 * 1024) {
+    if (generation != m_generation || bytes.isEmpty() || bytes.size() > kMaxImageBytes) {
         return;
     }
     QImage image;
@@ -654,7 +699,7 @@ void QrzApplet::applyImage(const QByteArray& bytes, int generation)
         return;
     }
     const QPixmap pix = QPixmap::fromImage(
-        image.scaled(220, 180, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        image.scaled(kPhotoWidth, kPhotoHeight, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     m_photo->setPixmap(pix);
     m_photo->setFixedSize(pix.size());
     m_photo->setVisible(true);
@@ -662,7 +707,7 @@ void QrzApplet::applyImage(const QByteArray& bytes, int generation)
 
 void QrzApplet::openPage()
 {
-    const QString call = normalizeCall(m_call->text());
+    const QString call = qrzNormalizeCall(m_call->text());
     if (call.isEmpty()) {
         return;
     }

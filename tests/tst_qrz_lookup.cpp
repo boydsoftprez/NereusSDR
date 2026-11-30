@@ -1,6 +1,13 @@
 // no-port-check: NereusSDR-original.
 // QRZ XML lookup: session, encoded password, and the applet card.
 // Modification history (NereusSDR):
+//   2026-11-30 - Review fixes: the exact query bytes for a password with
+//                 "+", "%41", "&", "=", a space and non-ASCII, on the seam
+//                 and on the wire; an HTTP error never shows the password;
+//                 a cut-off reply fails; plain-text labels; https-only
+//                 photos; the saved login waits for the panel to show; the
+//                 Qrz/Username and Qrz/Password keys. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code (Opus 5.5).
 //   2026-11-30 - New. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 #include <QtTest>
 
@@ -10,10 +17,13 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QUrlQuery>
 
 #include "gui/applets/QrzApplet.h"
 #include "gui/qrz/QrzClient.h"
+#include "core/AppSettings.h"
 
 using namespace NereusSDR;
 
@@ -97,6 +107,21 @@ const QByteArray kPartial = R"(<?xml version="1.0" ?>
   </Session>
 </QRZDatabase>)";
 
+// A login reply cut off after its Key.
+const QByteArray kCutLogin = R"(<?xml version="1.0" ?>
+<QRZDatabase version="1.34">
+  <Session>
+    <Key>abc123session</Key>
+)";
+
+// A lookup reply cut off part way through the Callsign.
+const QByteArray kCutCall = R"(<?xml version="1.0" ?>
+<QRZDatabase version="1.34">
+  <Callsign>
+    <call>AA7BQ</call>
+    <fname>FRED L</fname>
+)";
+
 struct Script {
     int logins = 0;
     int lookups = 0;
@@ -128,7 +153,10 @@ class TstQrzLookup : public QObject {
 private slots:
     void parse_reads_the_callsign_and_ignores_an_unknown_field();
     void login_then_lookup_fills_the_record();
+    void init();
     void password_is_encoded_in_the_login_url();
+    void login_on_the_wire_is_encoded_and_an_http_error_hides_the_password();
+    void cut_off_replies_fail();
     void session_timeout_logs_in_again_once();
     void not_found_does_not_log_in_again();
     void connection_refused_does_not_retry();
@@ -138,7 +166,16 @@ private slots:
     void sign_in_does_not_look_up();
     void primary_image_url_is_the_callsign_picture();
     void applet_shows_the_record();
+    void applet_shows_qrz_text_as_plain_text();
+    void applet_refuses_a_plain_http_photo();
+    void saved_login_waits_for_the_panel_to_show();
 };
+
+void TstQrzLookup::init()
+{
+    AppSettings::instance().setValue(QStringLiteral("Qrz/Username"), QString{});
+    AppSettings::instance().setValue(QStringLiteral("Qrz/Password"), QString{});
+}
 
 void TstQrzLookup::parse_reads_the_callsign_and_ignores_an_unknown_field()
 {
@@ -191,22 +228,90 @@ void TstQrzLookup::login_then_lookup_fills_the_record()
 
 void TstQrzLookup::password_is_encoded_in_the_login_url()
 {
+    // QUrlQuery leaves "+" (read by the server as a space) and takes "%41"
+    // as already encoded. The bytes sent must decode to exactly this.
     Script script;
     QrzClient client;
     client.setTransportForTest(scripted(&script));
-    const QString password = QStringLiteral("a&b=c?d #%");
-    client.setCredentials(QStringLiteral("W4KZO"), password);
+    client.setCredentials(QStringLiteral("W4KZO"), QStringLiteral("a+b%41&c= d") + QChar(0x00E9));
     client.lookup(QStringLiteral("W1AW"));
-    const QUrlQuery query(script.loginUrl);
-    QCOMPARE(query.queryItemValue(QStringLiteral("username"), QUrl::FullyDecoded), QStringLiteral("W4KZO"));
-    QCOMPARE(query.queryItemValue(QStringLiteral("password"), QUrl::FullyDecoded), password);
-    QCOMPARE(query.queryItemValue(QStringLiteral("agent"), QUrl::FullyDecoded), QStringLiteral("NereusSDR"));
+    QCOMPARE(script.logins, 1);
     QCOMPARE(script.loginUrl.scheme(), QStringLiteral("https"));
     QCOMPARE(script.loginUrl.host(), QStringLiteral("xmldata.qrz.com"));
     QCOMPARE(script.loginUrl.path(), QStringLiteral("/xml/current/"));
-    const QString encoded = script.loginUrl.query(QUrl::FullyEncoded);
-    QVERIFY(!encoded.contains(QStringLiteral("a&b")));
-    QVERIFY(encoded.contains(QStringLiteral("a%26b")));
+    QCOMPARE(script.loginUrl.toEncoded(),
+             QByteArray("https://xmldata.qrz.com/xml/current/"
+                        "?username=W4KZO&password=a%2Bb%2541%26c%3D%20d%C3%A9&agent=NereusSDR"));
+    QCOMPARE(qrzEncodeQuery({{QStringLiteral("s"), QStringLiteral("k+1")},
+                             {QStringLiteral("callsign"), QStringLiteral("VP2E/W1AW")}}),
+             QByteArray("s=k%2B1&callsign=VP2E%2FW1AW"));
+}
+
+void TstQrzLookup::login_on_the_wire_is_encoded_and_an_http_error_hides_the_password()
+{
+    // QRZ answers 503. Qt's own error text for that quotes the request URL,
+    // password and all; the operator must see fixed words instead.
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QByteArray requestLine;
+    connect(&server, &QTcpServer::newConnection, &server, [&server, &requestLine]() {
+        QTcpSocket* socket = server.nextPendingConnection();
+        connect(socket, &QTcpSocket::readyRead, socket, [socket, &requestLine]() {
+            if (!requestLine.isEmpty() || !socket->canReadLine()) {
+                return;
+            }
+            requestLine = socket->readLine().trimmed();
+            socket->write("HTTP/1.1 503 Service Unavailable\r\n"
+                          "Content-Length: 0\r\nConnection: close\r\n\r\n");
+            socket->disconnectFromHost();
+        });
+    });
+    QrzClient client;
+    client.setEndpointForTest(QUrl(QStringLiteral("http://127.0.0.1:%1/xml/current/").arg(server.serverPort())));
+    const QString password = QStringLiteral("a+b%41&c= d");
+    client.setCredentials(QStringLiteral("W4KZO"), password);
+    QSignalSpy failed(&client, &QrzClient::signInFailed);
+    client.signIn();
+    QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, 10000);
+    QCOMPARE(requestLine,
+             QByteArray("GET /xml/current/?username=W4KZO&password=a%2Bb%2541%26c%3D%20d"
+                        "&agent=NereusSDR HTTP/1.1"));
+    const QString shown = failed.first().at(0).toString();
+    QCOMPARE(shown, QStringLiteral("QRZ answered with error 503. Try again later."));
+    QVERIFY(!shown.contains(QStringLiteral("a+b")));
+    QVERIFY(!shown.contains(QStringLiteral("password")));
+    QCOMPARE(qrzNetworkErrorText(QNetworkReply::HostNotFoundError, 0),
+             QStringLiteral("Could not reach QRZ. Check the internet connection."));
+    QCOMPARE(qrzNetworkErrorText(QNetworkReply::OperationCanceledError, 0),
+             QStringLiteral("QRZ did not answer in time."));
+}
+
+void TstQrzLookup::cut_off_replies_fail()
+{
+    Script script;
+    script.loginBody = kCutLogin;
+    QrzClient client;
+    client.setTransportForTest(scripted(&script));
+    client.setCredentials(QStringLiteral("W4KZO"), QStringLiteral("secret"));
+    QSignalSpy in(&client, &QrzClient::signedIn);
+    QSignalSpy inFailed(&client, &QrzClient::signInFailed);
+    client.signIn();
+    QCOMPARE(in.count(), 0);
+    QCOMPARE(inFailed.count(), 1);
+    QCOMPARE(inFailed.first().at(0).toString(), QStringLiteral("QRZ returned an unreadable reply."));
+
+    Script cut;
+    cut.lookupBody = kCutCall;
+    QrzClient lookupClient;
+    lookupClient.setTransportForTest(scripted(&cut));
+    lookupClient.setCredentials(QStringLiteral("W4KZO"), QStringLiteral("secret"));
+    QSignalSpy ready(&lookupClient, &QrzClient::lookupReady);
+    QSignalSpy failed(&lookupClient, &QrzClient::lookupFailed);
+    lookupClient.lookup(QStringLiteral("AA7BQ"));
+    QCOMPARE(ready.count(), 0);
+    QCOMPARE(failed.count(), 1);
+    QCOMPARE(failed.first().at(0).toString(), QStringLiteral("QRZ returned an unreadable reply."));
+    QCOMPARE(cut.logins, 1);
 }
 
 void TstQrzLookup::session_timeout_logs_in_again_once()
@@ -399,6 +504,69 @@ void TstQrzLookup::applet_shows_the_record()
     QCOMPARE(call->text(), QStringLiteral("AA7BQ"));
     QVERIFY(applet.photoVisibleForTest());
     QVERIFY(!pass->isVisible());
+    QCOMPARE(AppSettings::instance().value(QStringLiteral("Qrz/Username")).toString(), QStringLiteral("W4KZO"));
+}
+
+void TstQrzLookup::applet_shows_qrz_text_as_plain_text()
+{
+    // Whatever the call's owner typed on QRZ is shown as text, never markup.
+    Script script;
+    script.lookupBody = QByteArray(kCall)
+                            .replace("<name_fmt>FRED \"The Boss\" LLOYD</name_fmt>",
+                                     "<name_fmt>&lt;b&gt;FRED&lt;/b&gt;</name_fmt>")
+                            .replace("<country>United States</country>",
+                                     "<country>&lt;i&gt;Here&lt;/i&gt;</country>");
+    QrzApplet applet(nullptr);
+    applet.client()->setTransportForTest(scripted(&script));
+    applet.setImageTransportForTest([](const QUrl&, const QrzApplet::ImageHandler&) {});
+    applet.client()->setCredentials(QStringLiteral("W4KZO"), QStringLiteral("secret"));
+    applet.lookup(QStringLiteral("AA7BQ"));
+    auto* name = applet.findChild<QLabel*>(QStringLiteral("qrzName"));
+    QVERIFY(name);
+    QCOMPARE(name->text(), QStringLiteral("<b>FRED</b>"));
+    QCOMPARE(name->textFormat(), Qt::PlainText);
+    bool sawCountry = false;
+    for (QLabel* label : applet.findChildren<QLabel*>(QStringLiteral("qrzDetail"))) {
+        if (label->text() == QStringLiteral("<i>Here</i>")) {
+            sawCountry = true;
+            QCOMPARE(label->textFormat(), Qt::PlainText);
+        }
+    }
+    QVERIFY(sawCountry);
+}
+
+void TstQrzLookup::applet_refuses_a_plain_http_photo()
+{
+    Script script;
+    script.lookupBody = QByteArray(kCall).replace("https://files.qrz.com", "http://files.qrz.com");
+    QrzApplet applet(nullptr);
+    applet.client()->setTransportForTest(scripted(&script));
+    int fetches = 0;
+    applet.setImageTransportForTest([&fetches](const QUrl&, const QrzApplet::ImageHandler&) { ++fetches; });
+    applet.client()->setCredentials(QStringLiteral("W4KZO"), QStringLiteral("secret"));
+    applet.lookup(QStringLiteral("AA7BQ"));
+    auto* name = applet.findChild<QLabel*>(QStringLiteral("qrzName"));
+    QVERIFY(name);
+    QCOMPARE(name->text(), QStringLiteral("FRED \"The Boss\" LLOYD"));
+    QCOMPARE(fetches, 0);
+    QVERIFY(!applet.photoVisibleForTest());
+}
+
+void TstQrzLookup::saved_login_waits_for_the_panel_to_show()
+{
+    AppSettings::instance().setValue(QStringLiteral("Qrz/Username"), QStringLiteral("W4KZO"));
+    AppSettings::instance().setValue(QStringLiteral("Qrz/Password"), QStringLiteral("secret"));
+    Script script;
+    QrzApplet applet(nullptr);
+    applet.client()->setTransportForTest(scripted(&script));
+    QCoreApplication::processEvents();
+    QCOMPARE(script.logins, 0);
+    applet.show();
+    QTRY_COMPARE(script.logins, 1);
+    QCOMPARE(script.lookups, 0);
+    auto* signedIn = applet.findChild<QLabel*>(QStringLiteral("qrzSignedIn"));
+    QVERIFY(signedIn);
+    QTRY_COMPARE(signedIn->text(), QStringLiteral("Signed in as W4KZO"));
 }
 
 QTEST_MAIN(TstQrzLookup)

@@ -1,5 +1,9 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-11-30 - An applet view marked containerStackFill takes the
+//                 leftover stack height too (the QRZ panel asks for it
+//                 instead of changing this layout). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code (Opus 5.5).
 //   2026-11-12 - A factory widget marked containerStackFill takes the
 //                 leftover stack height and may shrink to its minimum.
 //                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
@@ -153,7 +157,8 @@ int preferredWidgetHeight(const QWidget* widget, int width)
     const int preferred = wrapped >= 0 ? wrapped : widget->sizeHint().height();
     return qBound(widget->minimumHeight(), preferred, widget->maximumHeight());
 }
-// The scaled S-Meter dial. It takes leftover stack height and may shrink.
+// The scaled S-Meter dial, or an applet such as QRZ. It takes leftover
+// stack height and may shrink.
 bool stackFills(const QWidget* widget)
 {
     return widget && widget->property("containerStackFill").toBool();
@@ -163,6 +168,13 @@ void addContentWidget(QVBoxLayout* layout, QWidget* widget)
     layout->addWidget(widget);
     if (stackFills(widget)) {
         layout->setStretch(layout->count() - 1, 1);
+    }
+}
+void insertContentWidget(QVBoxLayout* layout, int position, QWidget* widget)
+{
+    layout->insertWidget(position, widget);
+    if (stackFills(widget)) {
+        layout->setStretch(layout->indexOf(widget), 1);
     }
 }
 bool isClockFace(const MeterItem* item)
@@ -466,7 +478,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
                 view->setMinimumHeight(entry.typeId=="applet:s_meter"?130:
                     entry.typeId=="applet:ssb_mod_monitor"?360:0); view->setMaximumHeight(QWIDGETSIZE_MAX);
                 view->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);
-                m_layout->insertWidget(position,view); row.widget=view;
+                insertContentWidget(m_layout,position,view); row.widget=view;
             }
             if ((!view || !claim) && (!row.widget || !row.widget->property("singletonTypeId").toString().isEmpty())) {
                 if (row.widget) { m_layout->removeWidget(row.widget); m_registry.returnBorrowedView(row.widget); }
@@ -555,7 +567,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
                 view->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
                 if (entry.typeId == "applet:s_meter") { view->setMinimumHeight(130); }
                 if (entry.typeId == "applet:ssb_mod_monitor") { view->setMinimumHeight(360); }
-                row.widget = view; m_layout->addWidget(view);
+                row.widget = view; addContentWidget(m_layout, view);
                 // Unavailable, it is grayed with its reason, not hidden.
                 row.presentationVisible = entry.visible;
                 presentAvailability(view, m_registry, entry.typeId);
