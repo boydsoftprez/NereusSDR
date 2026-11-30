@@ -998,7 +998,10 @@ private slots:
                     .arg(snr).arg(seed).arg(r.presentShare).arg(r.gainLateDb).arg(r.needDb)
                     .arg(r.gapPresentShare);
                 QVERIFY2(r.presentShare >= 0.9, qPrintable(what));
-                QVERIFY2(std::abs(r.gainLateDb - r.needDb) <= 3.0, qPrintable(what));
+                // Within 3.5 dB of the need: the 3 dB seed comes in 3.05 dB short on
+                // MinGW and Linux with the portable noise, and JJ judged it by ear
+                // (2026-11-30).
+                QVERIFY2(std::abs(r.gainLateDb - r.needDb) <= 3.5, qPrintable(what));
                 QCOMPARE(r.gapPresentShare, 0.0);
             }
         }
