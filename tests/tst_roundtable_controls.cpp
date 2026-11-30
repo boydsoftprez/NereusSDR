@@ -282,13 +282,13 @@ void TstRoundtableControls::anExistingWorkspaceGainsItUnderRoundtable()
     controller.setWorkspaceAdapter(&store, &registry);
     controller.registerApplet(QStringLiteral("Roundtable"), QStringLiteral("Roundtable"), true);
     controller.registerApplet(QStringLiteral("RoundtableControls"),
-                              QStringLiteral("Roundtable controls (simple)"), true);
+                              QStringLiteral("Roundtable controls"), true);
 
     const QVector<ContentEntry>& contents = store.snapshot().containers.first().contents;
     QCOMPARE(contents.size(), 3);
     QCOMPARE(contents.at(1).typeId, QStringLiteral("applet:roundtable"));
     QCOMPARE(contents.at(2).typeId, QStringLiteral("applet:roundtable_controls"));
-    QCOMPARE(contents.at(2).name, QStringLiteral("Roundtable controls (simple)"));
+    QCOMPARE(contents.at(2).name, QStringLiteral("Roundtable controls"));
     QVERIFY(contents.at(2).visible);
     QVERIFY(controller.isVisible(QStringLiteral("RoundtableControls")));
 }

@@ -16,6 +16,9 @@
 //   2026-11-25: Created. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-25: The panel is named Roundtable controls (simple). Brian Sutton
 //               (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-30: Named Roundtable controls; the longer name held the whole
+//               panel column wider than any other panel needs. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-26: NEREUS_GUI_EXPORT; Start and Hide your status grey with a
 //               reason when Roundtable can't run here (setStationAvailable,
 //               as Spot Hub does), and a line under them says why a start
@@ -50,7 +53,7 @@ public:
     ~RoundtableControlsApplet() override;
 
     QString appletId() const override { return QStringLiteral("roundtable_controls"); }
-    QString appletTitle() const override { return QStringLiteral("Roundtable controls (simple)"); }
+    QString appletTitle() const override { return QStringLiteral("Roundtable controls"); }
     void syncFromModel() override;
 
     QPushButton* startButton() const { return m_start; }

@@ -160,7 +160,7 @@ const Expected kExpected[] = {
     {"applet:cat", "CAT", kPanels},
     {"applet:cwx", "CWX", kPanels},
     {"applet:roundtable", "Roundtable", kPanels},
-    {"applet:roundtable_controls", "Roundtable controls (simple)", kPanels},
+    {"applet:roundtable_controls", "Roundtable controls", kPanels},
     {"applet:recordings", "Recordings", kPanels},
     {"applet:voice_keyer", "Voice keyer", kPanels},
     {"applet:tci", "TCI Server", kPanels},

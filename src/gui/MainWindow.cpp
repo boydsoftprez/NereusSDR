@@ -14457,7 +14457,7 @@ void MainWindow::populateDefaultMeter()
                                 QStringLiteral("Roundtable"),   true);
     // Start, Stop and Hide your status. Shown by default, under Roundtable.
     m_appletVis->registerApplet(QStringLiteral("RoundtableControls"),
-                                QStringLiteral("Roundtable controls (simple)"), true);
+                                QStringLiteral("Roundtable controls"), true);
     m_appletVis->registerApplet(QStringLiteral("Cat"),QStringLiteral("CAT"),true);
     // CWX: placed hidden, as Thetis's CWX form is closed until opened, so
     // no other screen changes; Tools > CWX, the status-bar CWX label and
