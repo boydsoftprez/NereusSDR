@@ -18,6 +18,10 @@
 //               screen, the current startup step by name, and a progress
 //               bar in place of the Loading dots. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-01: On macOS the painted splash is ordered on screen and the
+//               layer is committed (StartupSplashMac.mm). The Qt event
+//               loop still does not run. Brian Sutton (W4KZO), AI-assisted
+//               via xAI Grok.
 // =================================================================
 
 #include "gui/StartupSplash.h"
@@ -104,6 +108,12 @@ int imageEdgeFor(const QRect& available)
 }
 
 } // namespace
+
+#if defined(Q_OS_MACOS)
+// StartupSplashMac.mm. Orders the tool window on screen and commits the
+// layer paint. Does not run the Qt event loop.
+void flushSplashWindow(WId wid, bool orderFront);
+#endif
 
 bool StartupSplash::claimLaunch()
 {
@@ -233,6 +243,9 @@ void StartupSplash::start()
     UpdateWindow(reinterpret_cast<HWND>(winId()));
 #endif
     repaint();
+#if defined(Q_OS_MACOS)
+    flushSplashWindow(winId(), true);
+#endif
 }
 
 void StartupSplash::setStep(StartupStep step)
@@ -268,6 +281,9 @@ void StartupSplash::showProgress(const QString& text, int value)
     m_bar->setValue(std::max(m_bar->value(), value));
     if (isVisible()) {
         repaint();
+#if defined(Q_OS_MACOS)
+        flushSplashWindow(winId(), false);
+#endif
     }
 }
 

@@ -25,6 +25,9 @@
 //               names the startup step in progress; a progress bar replaces
 //               the Loading dots. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //               Code / Opus 5.5.
+//   2026-12-01: On macOS the splash is ordered on screen as it paints, so
+//               it is visible while the main window is built. Brian Sutton
+//               (W4KZO), AI-assisted via xAI Grok.
 // =================================================================
 
 #include "NereusGuiExport.h"

@@ -2464,6 +2464,10 @@ if(APPLE)
     list(APPEND GUI_SOURCES src/gui/bandstack/BandStackReducedMotion.mm)
     set_source_files_properties(src/gui/bandstack/BandStackReducedMotion.mm
         PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    # Launch splash: order the tool window on screen without the Qt loop.
+    list(APPEND GUI_SOURCES src/gui/StartupSplashMac.mm)
+    set_source_files_properties(src/gui/StartupSplashMac.mm
+        PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     # The Intel present path talks to AppKit. The rest of the file is C++.
     set_source_files_properties(src/gui/SpectrumIntelPresent.cpp
         PROPERTIES LANGUAGE OBJCXX SKIP_PRECOMPILE_HEADERS ON)
