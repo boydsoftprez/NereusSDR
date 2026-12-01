@@ -46,13 +46,6 @@
 //                 external diversity reads (setExternalDiversityActive).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //                 NereusSDR-original.
-//   2026-11-30 - feedIqData copies each packet into the DSP feed's ring for
-//                 its stream (and a diversity leg's into the diversity ring)
-//                 and wakes the DSP worker once per WDSP input block
-//                 (IqFeed); the stamped batch signals go out only while
-//                 connected. closeStreamFeed / openStreamFeed / flushIqFeed.
-//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
-//                 NereusSDR-original.
 // =================================================================
 
 //=================================================================
@@ -109,7 +102,6 @@
 #include "ReceiverManager.h"
 #include "LogCategories.h"
 
-#include <QMetaMethod>
 #include <QThread>
 #include <optional>
 #include <QPointer>
@@ -170,10 +162,6 @@ int ReceiverManager::createReceiver()
     m_receivers.insert(index, config);
     qCDebug(lcReceiver) << "Created receiver" << index;
     locker.unlock(); // No member-mutex cleanup may span an application callback.
-    // 2026-11-30: the stream's DSP feed ring, made here, outside the routing
-    // lock (feedIqData takes it per packet), and before any mapping can send
-    // this receiver a packet.
-    m_iqFeed->ensureStream(index);
     emit receiverCreated(index);
     return index;
 }
@@ -241,8 +229,6 @@ void ReceiverManager::reset()
         m_iqBatchThread.store(nullptr, std::memory_order_release);
         m_heldIq.clear();
     }
-    // 2026-11-30: likewise what the DSP feed's rings hold.
-    flushIqFeed();
 
     locker.unlock();
     for (int idx : indices) {
@@ -527,15 +513,6 @@ void ReceiverManager::feedIqData(int hwReceiverIndex, const QVector<float>& samp
             batch->samples = QVector<float>();
         }
     };
-    // 2026-11-30: the stamped batch signals only while something listens
-    // (tests; RadioModel feeds the DSP worker through the rings).
-    static const QMetaMethod stampedSignal =
-        QMetaMethod::fromSignal(&ReceiverManager::iqDataForReceiverStamped);
-    static const QMetaMethod hardwareSignal =
-        QMetaMethod::fromSignal(&ReceiverManager::hardwareIqDataStamped);
-    const bool stampedListened = isSignalConnected(stampedSignal);
-    const bool hardwareListened = isSignalConnected(hardwareSignal);
-    const int pairs = int(samples.size() / 2);
     // 2026-11-30: only a DDC external diversity reads is forked; with
     // diversity off nothing is posted. A held drain uses the flags as
     // beginIqBatch read them, so both legs of one drain go or neither does.
@@ -547,30 +524,10 @@ void ReceiverManager::feedIqData(int hwReceiverIndex, const QVector<float>& samp
         diversityFork = isExternalDiversityActive(hwReceiverIndex);
     }
     if (diversityFork) {
-        // The same decision feeds the diversity ring, so both legs of one
-        // drain enter it or neither does. A drain's legs pair from its start
-        // (beginIqBatch); outside a drain, from the lowest DDC diversity
-        // reads, which every connection emits first of a packet's or a
-        // frame's legs.
-        bool startsBoundary = false;
-        if (!held) {
-            for (int ddc = 0; ddc < kMaxExternalDiversityDdcs; ++ddc) {
-                if (isExternalDiversityActive(ddc)) {
-                    startsBoundary = ddc == hwReceiverIndex;
-                    break;
-                }
-            }
-        }
-        if (m_iqFeed->writeDiversity(hwReceiverIndex, samples.constData(), pairs,
-                                     enqueueClockNs(), startsBoundary)) {
-            emit iqDiversityBlocksReady();
-        }
-        if (hardwareListened) {
-            if (held) {
-                hold(true, hwReceiverIndex);
-            } else {
-                emit hardwareIqDataStamped(hwReceiverIndex, samples, enqueueClockNs());
-            }
+        if (held) {
+            hold(true, hwReceiverIndex);
+        } else {
+            emit hardwareIqDataStamped(hwReceiverIndex, samples, enqueueClockNs());
         }
     }
 
@@ -619,18 +576,10 @@ void ReceiverManager::feedIqData(int hwReceiverIndex, const QVector<float>& samp
                                << "samples=" << samples.size();
         }
         emit iqDataForReceiver(logicalIndex, samples);
-        // 2026-11-30: into the stream's DSP feed ring; one wake per whole
-        // WDSP input block held, never a wait.
-        if (m_iqFeed->writeStream(logicalIndex, samples.constData(), pairs,
-                                  enqueueClockNs())) {
-            emit iqStreamBlocksReady(logicalIndex);
-        }
-        if (stampedListened) {
-            if (held) {
-                hold(false, logicalIndex);
-            } else {
-                emit iqDataForReceiverStamped(logicalIndex, samples, enqueueClockNs());
-            }
+        if (held) {
+            hold(false, logicalIndex);
+        } else {
+            emit iqDataForReceiverStamped(logicalIndex, samples, enqueueClockNs());
         }
         if (rxIt->wdspChannel >= 0) {
             emit iqDataForChannel(rxIt->wdspChannel, samples);
@@ -728,11 +677,6 @@ void ReceiverManager::setExternalDiversityActive(int hwReceiverIndex, bool activ
                               << hwReceiverIndex << "is out of range";
         return;
     }
-    if (active) {
-        // 2026-11-30: the diversity ring exists before the first leg can
-        // reach it.
-        m_iqFeed->ensureDiversity();
-    }
     m_externalDiversityActive[size_t(hwReceiverIndex)].store(active, std::memory_order_release);
 }
 
@@ -756,8 +700,6 @@ void ReceiverManager::beginIqBatch()
         }
     }
     m_iqBatchDiversityMask = diversityMask;
-    // 2026-11-30: both diversity legs of this drain start here.
-    m_iqFeed->markDiversityBoundary();
     m_iqBatchThread.store(QThread::currentThreadId(), std::memory_order_release);
 }
 
@@ -770,21 +712,6 @@ void ReceiverManager::endIqBatch()
         batches.swap(m_heldIq);
     }
     flushHeldIq(batches);
-}
-
-void ReceiverManager::closeStreamFeed()
-{
-    m_iqFeed->closeStreams();
-}
-
-void ReceiverManager::openStreamFeed()
-{
-    m_iqFeed->openStreams();
-}
-
-void ReceiverManager::flushIqFeed()
-{
-    m_iqFeed->flushAll();
 }
 
 void ReceiverManager::flushHeldIq(QVector<HeldIqBatch>& batches)

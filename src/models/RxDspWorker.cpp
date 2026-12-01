@@ -70,12 +70,6 @@
 //                 (takeReplayBlock) instead of the stream's I/Q, and never
 //                 spends the stream's blanker pass. NereusSDR-original.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
-//   2026-11-30 - The DSP feed (drainIqFeedStream, drainIqFeedDiversity):
-//                 whole input blocks from ReceiverManager's rings, one wake
-//                 per WDSP input block per stream, the per-chunk fan-out
-//                 shared with processIqBatch (fanOutStreamChunk).
-//                 NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
-//                 Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -184,7 +178,6 @@ warren@wpratt.com
 #include "RxDspWorker.h"
 
 #include "core/AudioEngine.h"
-#include "core/IqFeedRing.h"
 #include "core/LogCategories.h"
 #include "core/ReceiverManager.h"
 #include "core/RxChannel.h"
@@ -337,9 +330,6 @@ void RxDspWorker::prepareExternalDiversityBuffers(int chunkSize)
     m_sliceOutQ.resize(scratchLen);
     m_interleavedOut.resize(2 * outSize);
     m_interleavedOutAux.resize(2 * outSize);
-    // 2026-11-30: the DSP feed's diversity scratch, on the control path too.
-    ensureFeedScratch(IqFeedRing::kMaxWritePairs);
-    m_feedDiversityBatch.reserve(2 * IqFeedRing::kMaxWritePairs);
 }
 
 void RxDspWorker::setExternalDiversityRoute(
@@ -361,9 +351,6 @@ void RxDspWorker::setExternalDiversityRoute(
         return;
     }
     publishInputSourceContext();
-    // 2026-11-30: the DSP feed's legs start together, at a drain boundary
-    // at or after what the ring has already given out.
-    requestDiversityResync();
 
 #ifdef NEREUS_BUILD_TESTS
     if (m_externalDiversityRouteHookForTest) {
@@ -394,12 +381,6 @@ void RxDspWorker::clearExternalDiversityRoute()
     m_externalDiversityInputDelay.episodeSkippedUs = 0;
     m_externalDiversityEpisodeAdvance[0] = m_externalDiversityEpisodeAdvance[1] = 0;
     m_externalDiversityDropPending[0] = m_externalDiversityDropPending[1] = 0;
-    // 2026-11-30: no route, no diversity wake.
-    m_feedDiversityResync = false;
-    m_feedLegKnown[0] = m_feedLegKnown[1] = false;
-    if (IqFeedRing* const ring = m_iqFeed ? m_iqFeed->diversityRing() : nullptr) {
-        ring->setWakeNeed(IqFeedRing::kNoWake);
-    }
 
 #ifdef NEREUS_BUILD_TESTS
     if (oldRoute.active() && m_externalDiversityRouteHookForTest) {
@@ -723,11 +704,6 @@ void RxDspWorker::setBufferSizes(int inSize, int outSize)
 {
     m_inSize.store(inSize, std::memory_order_relaxed);
     m_outSize.store(outSize, std::memory_order_relaxed);
-    // 2026-11-30: the stream wake threshold for every stream without a size
-    // of its own.
-    if (m_iqFeed) {
-        m_iqFeed->setDefaultBlockPairs(inSize);
-    }
 
     // Phase 3M-3a-iv: emit only on change so steady-state operation does
     // not spam TxWorkerThread::setAntiVoxBlockGeometry with no-op
@@ -1183,6 +1159,22 @@ void RxDspWorker::processIqBatch(int receiverIndex,
                                     ? sliceIt->second
                                     : QVector<int>{};
 
+    // External diversity: the stream hosting the diversity target is the
+    // one receiver whose input is the mix. Every slice on it, the target
+    // and any slice sharing its stream alike, is fed from the mixed buffer
+    // (feedExternalDiversityTarget), so none takes this raw primary-leg
+    // chunk. Thetis's sub-receivers of stream 0 all read Inbound(0), which
+    // is the xdivEXT output while diversity runs:
+    //   From Thetis ChannelMaster/sync.c:49-51 [v2.10.3.15]
+    //     case 0: // diversity receivers
+    //         xdivEXT (0, nsamples, data, psyn->divbuff);
+    //         Inbound (0, nsamples, psyn->divbuff);
+    const bool diversityStream = m_externalDiversityRoute.active()
+        && slices.contains(m_externalDiversityRoute.targetSliceId);
+    const auto fedFromDiversityMix = [this, diversityStream](int sliceId) {
+        return diversityStream || isExternalDiversityTarget(sliceId);
+    };
+
     // (Phase 3F Sub-Epic I closeout defect G1 computed a hostsSliceZero flag
     //  here to elect one stream to raise the anti-VOX fork. Sub-Epic J Task 9
     //  retired that fork; see the note at the bottom of the drain loop.)
@@ -1191,8 +1183,92 @@ void RxDspWorker::processIqBatch(int receiverIndex,
     // calls when engines aren't wired — chunkDrained still fires so the
     // chunking contract is observable).
     while (acc.i.size() >= inSize) {
-        fanOutStreamChunk(receiverIndex, slices, acc.i.data(), acc.q.data(),
-                          inSize, outSize);
+        // ── Phase 3F Sub-Epic I Task 4b: one blanking pass per chunk ─────
+        // The noise blanker belongs to the DDC stream, not the slice
+        // (ANB panb / NOB pnob live in `struct _rcvr` alongside
+        // `double* audio[cmMAXSubRcvr]`, cmaster.h:74-82 [v2.10.3.15]).
+        // This announces that the chunk about to be fanned out gets
+        // exactly one blanking pass, owned by this stream. It reports the
+        // topology, not whether NB happens to be switched on, and fires
+        // without engines wired so the contract stays observable in unit
+        // tests (same rule as chunkDrained / sliceProcessed).
+        const bool hasOrdinarySlice =
+            std::any_of(slices.cbegin(), slices.cend(),
+                        [&fedFromDiversityMix](int sliceId) {
+                            return !fedFromDiversityMix(sliceId);
+                        });
+        if (hasOrdinarySlice) {
+            emit streamNoiseBlankerApplied(receiverIndex);
+        }
+
+        if (m_wdspEngine != nullptr && m_audioEngine != nullptr) {
+            // ── Phase 3F Sub-Epic I Task 4: one stream, many slices ──
+            // Every slice bound to this stream demodulates the SAME I/Q
+            // chunk through its OWN WDSP channel, differing by shift
+            // offset, mode, filter and AGC. This is ChannelMaster's
+            // one-_rcvr-many-subrx topology: `struct _rcvr` holds one
+            // I/Q input and one noise blanker but `double*
+            // audio[cmMAXSubRcvr]` outputs (cmaster.h:74-82
+            // [v2.10.3.15]).
+            //
+            // That topology dictates who blanks: RxChannel::processIq runs
+            // NB1 / NB2 in place on the input legs (xanbEXTF / xnobEXTF,
+            // RxChannel.cpp:1557-1562), so with every slice handed the same
+            // chunk, only ONE of them may blank it. The first slice to reach
+            // processIq owns the stream's blanker and runs with its own NB
+            // settings; the rest are bypassed via setNoiseBlankerBypassed so
+            // they cannot re-blank an already-blanked buffer. Matches
+            // upstream's one ANB / NOB per receiver. Single-slice behaviour
+            // is byte-identical to before (the sole slice is always first,
+            // so it is never bypassed).
+            bool streamBlankerClaimed = false;
+            for (int sliceIdx : slices) {
+                if (fedFromDiversityMix(sliceIdx)) {
+                    continue;
+                }
+
+                // ── Rewind sound (recording plan Task 22): THE SWITCH ──
+                // The one place the recording design changes what reaches
+                // a demodulator. A rewound slice takes this block from its
+                // replay (the past, read from the Digital Spectrum
+                // Recorder's ring file) and blanks its own copy with its
+                // own settings; the stream's I/Q, and the stream's single
+                // blanker pass, stay for the slices that play it live.
+                if (takeReplayBlock(sliceIdx, inSize)) {
+                    noteSliceInput(sliceIdx, m_replayI.constData(),
+                                   m_replayQ.constData(), inSize);
+                    processSliceChunk(sliceIdx, m_replayI.data(),
+                                      m_replayQ.data(), inSize, outSize,
+                                      false);
+                    continue;
+                }
+
+                noteSliceInput(sliceIdx, acc.i.constData(),
+                               acc.q.constData(), inSize);
+                if (processSliceChunk(sliceIdx, acc.i.data(), acc.q.data(),
+                                      inSize, outSize, streamBlankerClaimed)) {
+                    streamBlankerClaimed = true;
+                }
+            }
+        } else {
+            // No engines wired (unit tests): still honour the fan-out
+            // contract so the signal sequence stays observable, exactly
+            // as chunkDrained already fires without engines. The rewind
+            // switch is taken here too, so its input is observable.
+            for (int sliceIdx : slices) {
+                if (fedFromDiversityMix(sliceIdx)) {
+                    continue;
+                }
+                if (takeReplayBlock(sliceIdx, inSize)) {
+                    noteSliceInput(sliceIdx, m_replayI.constData(),
+                                   m_replayQ.constData(), inSize);
+                } else {
+                    noteSliceInput(sliceIdx, acc.i.constData(),
+                                   acc.q.constData(), inSize);
+                }
+                emit sliceProcessed(sliceIdx, inSize);
+            }
+        }
 
         acc.i.remove(0, inSize);
         acc.q.remove(0, inSize);
@@ -1274,119 +1350,6 @@ void RxDspWorker::processIqBatch(int receiverIndex,
     }
 
     emit batchProcessed();
-}
-
-// One drained chunk of a stream, fanned out to the slices bound to it (the
-// stream's one blanking pass, each slice's WDSP channel and audio). The
-// legs are blanked in place. Shared by the queued-batch path
-// (processIqBatch) and the DSP feed (drainIqFeedStream, 2026-11-30), so
-// both hand every slice the same block the same way.
-void RxDspWorker::fanOutStreamChunk(int receiverIndex, const QVector<int>& slices,
-                                    float* chunkI, float* chunkQ,
-                                    int inSize, int outSize)
-{
-    // External diversity: the stream hosting the diversity target is the
-    // one receiver whose input is the mix. Every slice on it, the target
-    // and any slice sharing its stream alike, is fed from the mixed buffer
-    // (feedExternalDiversityTarget), so none takes this raw primary-leg
-    // chunk. Thetis's sub-receivers of stream 0 all read Inbound(0), which
-    // is the xdivEXT output while diversity runs:
-    //   From Thetis ChannelMaster/sync.c:49-51 [v2.10.3.15]
-    //     case 0: // diversity receivers
-    //         xdivEXT (0, nsamples, data, psyn->divbuff);
-    //         Inbound (0, nsamples, psyn->divbuff);
-    const bool diversityStream = m_externalDiversityRoute.active()
-        && slices.contains(m_externalDiversityRoute.targetSliceId);
-    const auto fedFromDiversityMix = [this, diversityStream](int sliceId) {
-        return diversityStream || isExternalDiversityTarget(sliceId);
-    };
-
-    // ── Phase 3F Sub-Epic I Task 4b: one blanking pass per chunk ─────
-    // The noise blanker belongs to the DDC stream, not the slice
-    // (ANB panb / NOB pnob live in `struct _rcvr` alongside
-    // `double* audio[cmMAXSubRcvr]`, cmaster.h:74-82 [v2.10.3.15]).
-    // This announces that the chunk about to be fanned out gets
-    // exactly one blanking pass, owned by this stream. It reports the
-    // topology, not whether NB happens to be switched on, and fires
-    // without engines wired so the contract stays observable in unit
-    // tests (same rule as chunkDrained / sliceProcessed).
-    const bool hasOrdinarySlice =
-        std::any_of(slices.cbegin(), slices.cend(),
-                    [&fedFromDiversityMix](int sliceId) {
-                        return !fedFromDiversityMix(sliceId);
-                    });
-    if (hasOrdinarySlice) {
-        emit streamNoiseBlankerApplied(receiverIndex);
-    }
-
-    if (m_wdspEngine != nullptr && m_audioEngine != nullptr) {
-        // ── Phase 3F Sub-Epic I Task 4: one stream, many slices ──
-        // Every slice bound to this stream demodulates the SAME I/Q
-        // chunk through its OWN WDSP channel, differing by shift
-        // offset, mode, filter and AGC. This is ChannelMaster's
-        // one-_rcvr-many-subrx topology: `struct _rcvr` holds one
-        // I/Q input and one noise blanker but `double*
-        // audio[cmMAXSubRcvr]` outputs (cmaster.h:74-82
-        // [v2.10.3.15]).
-        //
-        // That topology dictates who blanks: RxChannel::processIq runs
-        // NB1 / NB2 in place on the input legs (xanbEXTF / xnobEXTF,
-        // RxChannel.cpp:1557-1562), so with every slice handed the same
-        // chunk, only ONE of them may blank it. The first slice to reach
-        // processIq owns the stream's blanker and runs with its own NB
-        // settings; the rest are bypassed via setNoiseBlankerBypassed so
-        // they cannot re-blank an already-blanked buffer. Matches
-        // upstream's one ANB / NOB per receiver. Single-slice behaviour
-        // is byte-identical to before (the sole slice is always first,
-        // so it is never bypassed).
-        bool streamBlankerClaimed = false;
-        for (int sliceIdx : slices) {
-            if (fedFromDiversityMix(sliceIdx)) {
-                continue;
-            }
-
-            // ── Rewind sound (recording plan Task 22): THE SWITCH ──
-            // The one place the recording design changes what reaches
-            // a demodulator. A rewound slice takes this block from its
-            // replay (the past, read from the Digital Spectrum
-            // Recorder's ring file) and blanks its own copy with its
-            // own settings; the stream's I/Q, and the stream's single
-            // blanker pass, stay for the slices that play it live.
-            if (takeReplayBlock(sliceIdx, inSize)) {
-                noteSliceInput(sliceIdx, m_replayI.constData(),
-                               m_replayQ.constData(), inSize);
-                processSliceChunk(sliceIdx, m_replayI.data(),
-                                  m_replayQ.data(), inSize, outSize,
-                                  false);
-                continue;
-            }
-
-            noteSliceInput(sliceIdx, chunkI,
-                           chunkQ, inSize);
-            if (processSliceChunk(sliceIdx, chunkI, chunkQ,
-                                  inSize, outSize, streamBlankerClaimed)) {
-                streamBlankerClaimed = true;
-            }
-        }
-    } else {
-        // No engines wired (unit tests): still honour the fan-out
-        // contract so the signal sequence stays observable, exactly
-        // as chunkDrained already fires without engines. The rewind
-        // switch is taken here too, so its input is observable.
-        for (int sliceIdx : slices) {
-            if (fedFromDiversityMix(sliceIdx)) {
-                continue;
-            }
-            if (takeReplayBlock(sliceIdx, inSize)) {
-                noteSliceInput(sliceIdx, m_replayI.constData(),
-                               m_replayQ.constData(), inSize);
-            } else {
-                noteSliceInput(sliceIdx, chunkI,
-                               chunkQ, inSize);
-            }
-            emit sliceProcessed(sliceIdx, inSize);
-        }
-    }
 }
 
 // ── Rewind sound (recording plan Task 22, NereusSDR-original) ───────────
@@ -1659,11 +1622,6 @@ void RxDspWorker::setStreamInputChunk(int streamIndex, int inSize)
     } else if (it != m_streamInSize.end()) {
         m_streamInSize.erase(it);
     }
-    // 2026-11-30: the stream's wake threshold follows its drain size.
-    IqFeedRing* const ring = m_iqFeed ? m_iqFeed->streamRing(streamIndex) : nullptr;
-    if (ring != nullptr) {
-        ring->setWakeNeed(inSize > 0 ? inSize : 0);
-    }
 
     if (resolved == previous) {
         return;
@@ -1691,11 +1649,6 @@ void RxDspWorker::setStreamInputChunk(int streamIndex, int inSize)
         accIt->second.i.clear();
         accIt->second.q.clear();
     }
-    // 2026-11-30: the same for what the stream's ring held before the feed
-    // was shut for this change (RadioModel::applyStreamDspGeometry).
-    if (ring != nullptr) {
-        ring->dropBeforeMark();
-    }
 }
 
 void RxDspWorker::clearStreamInputChunks()
@@ -1710,16 +1663,6 @@ void RxDspWorker::clearStreamInputChunks()
     for (auto& entry : m_accums) {
         entry.second.i.clear();
         entry.second.q.clear();
-    }
-    // 2026-11-30: the DSP feed's rings likewise, and every stream's wake
-    // threshold back to the default.
-    publishStreamWakeNeeds();
-    if (m_iqFeed) {
-        for (int st = 0; st < IqFeed::kMaxStreams; ++st) {
-            if (IqFeedRing* const ring = m_iqFeed->streamRing(st)) {
-                ring->dropBeforeMark();
-            }
-        }
     }
 }
 
@@ -1743,288 +1686,6 @@ void RxDspWorker::resetAccumulator()
     for (auto& entry : m_accums) {
         entry.second.i.clear();
         entry.second.q.clear();
-    }
-    // 2026-11-30: the DSP feed's rings drop what was written before the
-    // feed was shut for this reconfigure (ReceiverManager::closeStreamFeed).
-    // Whole blocks from before it were taken by the wakes queued ahead of
-    // this call, as the batches queued ahead of it were.
-    if (m_iqFeed) {
-        for (int st = 0; st < IqFeed::kMaxStreams; ++st) {
-            if (IqFeedRing* const ring = m_iqFeed->streamRing(st)) {
-                ring->dropBeforeMark();
-            }
-        }
-    }
-}
-
-// ── The DSP feed (2026-11-30, NereusSDR-original) ──────────────────────────
-//
-// Shape from Thetis cmbuffs.c:89-121 [v2.10.3.15]: the receive thread is
-// released once per whole input block held (Inbound releases the semaphore
-// once per r1_outsize samples) and takes exactly one block per release
-// (cmdata). Here the release is one queued wake per stream while no wake is
-// pending, and the drain takes every whole block held, so a wake that finds
-// two blocks (the thread was busy) runs both, as the semaphore count would.
-
-void RxDspWorker::setIqFeed(std::shared_ptr<IqFeed> feed)
-{
-    m_iqFeed = std::move(feed);
-    if (m_iqFeed) {
-        m_iqFeed->setDefaultBlockPairs(m_inSize.load(std::memory_order_relaxed));
-        publishStreamWakeNeeds();
-    }
-}
-
-void RxDspWorker::publishStreamWakeNeeds()
-{
-    if (!m_iqFeed) {
-        return;
-    }
-    for (int st = 0; st < IqFeed::kMaxStreams; ++st) {
-        if (IqFeedRing* const ring = m_iqFeed->streamRing(st)) {
-            const auto it = m_streamInSize.find(st);
-            ring->setWakeNeed(it != m_streamInSize.end() && it->second > 0 ? it->second : 0);
-        }
-    }
-}
-
-void RxDspWorker::ensureFeedScratch(int pairs)
-{
-    if (m_feedScratch.size() < 2 * pairs) {
-        m_feedScratch.resize(2 * pairs);
-    }
-    if (m_feedBlockI.size() < pairs) {
-        m_feedBlockI.resize(pairs);
-        m_feedBlockQ.resize(pairs);
-    }
-}
-
-void RxDspWorker::noteFeedOverrun(InputDelayState* state, qint64 pairs, qint64 spanUs)
-{
-    if (pairs <= 0) {
-        return;
-    }
-    m_feedOverrunPairs.fetch_add(pairs, std::memory_order_relaxed);
-    if (state != nullptr) {
-        state->droppedUs.fetch_add(spanUs, std::memory_order_relaxed);
-    }
-    m_feedOverrunUnloggedUs += spanUs;
-    const qint64 nowNs = ReceiverManager::enqueueClockNs();
-    if (m_feedOverrunLoggedNs == 0 || nowNs - m_feedOverrunLoggedNs >= kFeedOverrunLogIntervalNs) {
-        qCWarning(lcDsp).noquote()
-            << QStringLiteral("Receive input overran its buffer; dropped the oldest %1 ms "
-                              "of input.")
-                   .arg(m_feedOverrunUnloggedUs / 1000);
-        m_feedOverrunLoggedNs = nowNs;
-        m_feedOverrunUnloggedUs = 0;
-    }
-}
-
-// The input delay bound of processStampedIqBatch, for one block: the wait is
-// measured from the time the block's last pair was written, the write that
-// completed the block, as the queued batch that completed a chunk was. There
-// is no older partial to drop when an episode starts: the ring holds nothing
-// older than this block.
-bool RxDspWorker::admitFeedBlock(InputDelayState& state, int streamIndex,
-                                 qint64 enqueuedNs, int pairs)
-{
-    const qint64 observedNs = ReceiverManager::enqueueClockNs();
-    const qint64 stampNs = enqueuedNs != 0 ? enqueuedNs : observedNs;
-    const qint64 delayUs = std::max<qint64>(0, (observedNs - stampNs) / 1000);
-    state.delayUs.store(delayUs, std::memory_order_relaxed);
-
-    if (!state.skipping && delayUs > kDspInputDelayLimitMs * 1000) {
-        state.skipping = true;
-        state.episodeSkippedUs = 0;
-    }
-    if (state.skipping) {
-        if (delayUs >= kDspInputDelayResumeMs * 1000) {
-            const qint64 spanUs = inputSpanUs(streamIndex, pairs);
-            state.episodeSkippedUs += spanUs;
-            state.droppedUs.fetch_add(spanUs, std::memory_order_relaxed);
-            publishInputObservation(state, observedNs);
-            return false;
-        }
-        state.skipping = false;
-        qCWarning(lcDsp).noquote()
-            << QStringLiteral("Receive processing fell behind; skipped %1 ms "
-                              "of input to catch up.")
-                   .arg(state.episodeSkippedUs / 1000);
-        state.episodeSkippedUs = 0;
-    }
-    publishInputObservation(state, observedNs);
-    return true;
-}
-
-void RxDspWorker::drainIqFeedStream(int streamIndex)
-{
-    IqFeedRing* const ring = m_iqFeed ? m_iqFeed->streamRing(streamIndex) : nullptr;
-    if (ring == nullptr) {
-        return;
-    }
-    // Cleared before anything is read, so a block written from here on
-    // posts a new wake if this drain does not take it.
-    ring->clearWake();
-    followSpeakersWorkgroup();
-
-    // The same per-stream drain size processIqBatch resolves.
-    const int defaultInSize = m_inSize.load(std::memory_order_relaxed);
-    const int outSize       = m_outSize.load(std::memory_order_relaxed);
-    const auto sizeIt = m_streamInSize.find(streamIndex);
-    const int inSize  = (sizeIt != m_streamInSize.end() && sizeIt->second > 0)
-                            ? sizeIt->second
-                            : defaultInSize;
-    if (inSize <= 0 || inSize > kMaxSaneSamplesPerBatch) {
-        return;
-    }
-    ensureFeedScratch(inSize);
-
-    const auto sliceIt = m_streamSlices.find(streamIndex);
-    const QVector<int> slices = (sliceIt != m_streamSlices.end())
-                                    ? sliceIt->second
-                                    : QVector<int>{};
-    InputDelayState* const state =
-        (streamIndex >= 0 && streamIndex < kMaxInputDelayReceivers)
-            ? &m_inputDelay[size_t(streamIndex)]
-            : nullptr;
-
-    for (;;) {
-        const IqFeedRing::Take took = ring->take(m_feedScratch.data(), inSize);
-        noteFeedOverrun(state, took.overrunPairs, inputSpanUs(streamIndex, took.overrunPairs));
-        if (took.pairs <= 0) {
-            break;
-        }
-        if (state != nullptr && !admitFeedBlock(*state, streamIndex, took.stampNs, inSize)) {
-            continue;
-        }
-#ifdef NEREUS_BUILD_TESTS
-        // Per processed block here (per processed batch on the queued path),
-        // so a test can make the chain slower than real time per block.
-        if (const int delayUs =
-                m_processingDelayUsForTest.load(std::memory_order_relaxed);
-            delayUs > 0) {
-            std::this_thread::sleep_for(std::chrono::microseconds(delayUs));
-        }
-#endif
-        const float* const interleaved = m_feedScratch.constData();
-        float* const blockI = m_feedBlockI.data();
-        float* const blockQ = m_feedBlockQ.data();
-        for (int i = 0; i < inSize; ++i) {
-            blockI[i] = interleaved[2 * i];
-            blockQ[i] = interleaved[2 * i + 1];
-        }
-        fanOutStreamChunk(streamIndex, slices, blockI, blockQ, inSize, outSize);
-        emit chunkDrained(inSize);
-        emit chunkDrainedForStream(streamIndex, inSize);
-    }
-
-    emit batchProcessed();
-}
-
-void RxDspWorker::requestDiversityResync()
-{
-    m_feedDiversityResync = true;
-    m_feedLegKnown[0] = m_feedLegKnown[1] = false;
-    m_feedResyncTarget = -1;
-    if (IqFeedRing* const ring = m_iqFeed ? m_iqFeed->diversityRing() : nullptr) {
-        // The latest boundary, when nothing after it has been given out yet:
-        // what arrives from now on starts there, as the batches queued after
-        // a route change did.
-        const qint64 boundary = ring->boundaryPosition();
-        if (boundary >= ring->readPosition()) {
-            m_feedResyncTarget = boundary;
-        }
-        // Any write may bring the boundary the resync waits for.
-        ring->setWakeNeed(1);
-    }
-}
-
-void RxDspWorker::drainIqFeedDiversity()
-{
-    IqFeedRing* const ring = m_iqFeed ? m_iqFeed->diversityRing() : nullptr;
-    if (ring == nullptr) {
-        return;
-    }
-    ensureFeedScratch(IqFeedRing::kMaxWritePairs);
-    for (;;) {
-        ring->clearWake();
-        if (!m_externalDiversityRoute.active()) {
-            ring->setWakeNeed(IqFeedRing::kNoWake);
-            return;
-        }
-        if (m_feedDiversityResync) {
-            // Both legs start again from the same drain: the boundary known
-            // when the resync was asked for, else the first one at or after
-            // what the ring has already given out.
-            if (m_feedResyncTarget < 0) {
-                const qint64 boundary = ring->boundaryPosition();
-                if (boundary < ring->readPosition()) {
-                    ring->setWakeNeed(1);
-                    return;
-                }
-                m_feedResyncTarget = boundary;
-            }
-            ring->skipTo(m_feedResyncTarget);
-            m_feedDiversityResync = false;
-            m_feedResyncTarget = -1;
-            m_feedLegKnown[0] = m_feedLegKnown[1] = false;
-        }
-        for (;;) {
-            const IqFeedRing::Record record =
-                ring->takeRecord(m_feedScratch.data(), IqFeedRing::kMaxWritePairs);
-            if (record.pairs <= 0) {
-                break;
-            }
-            int leg = -1;
-            if (record.tag == m_externalDiversityRoute.primaryStream) {
-                leg = 0;
-            } else if (record.tag == m_externalDiversityRoute.secondaryStream) {
-                leg = 1;
-            } else {
-                continue;
-            }
-            if (m_feedLegKnown[leg] && record.tagStart != m_feedLegNext[leg]) {
-                // A leg lost input to an overrun. The legs pair by position,
-                // so both start again from the next drain, as a new route
-                // does; an input-delay episode in progress ends with them.
-                const qint64 lost = std::max<qint64>(0, record.tagStart - m_feedLegNext[leg]);
-                noteFeedOverrun(leg == 0 ? &m_externalDiversityInputDelay : nullptr, lost,
-                                spanUsForDrainSize(m_externalDiversityChunkSize, lost));
-                m_externalDiversityPrimary.i.clear();
-                m_externalDiversityPrimary.q.clear();
-                m_externalDiversitySecondary.i.clear();
-                m_externalDiversitySecondary.q.clear();
-                m_externalDiversityInputDelay.skipping = false;
-                m_externalDiversityInputDelay.episodeSkippedUs = 0;
-                m_externalDiversityEpisodeAdvance[0] = m_externalDiversityEpisodeAdvance[1] = 0;
-                m_externalDiversityDropPending[0] = m_externalDiversityDropPending[1] = 0;
-                requestDiversityResync();
-                break;
-            }
-            m_feedLegKnown[leg] = true;
-            m_feedLegNext[leg] = record.tagStart + record.pairs;
-            m_feedDiversityBatch.resize(2 * record.pairs);
-            std::copy(m_feedScratch.constData(), m_feedScratch.constData() + 2 * record.pairs,
-                      m_feedDiversityBatch.data());
-            processStampedExternalDiversityIqBatch(
-                record.tag, m_feedDiversityBatch,
-                record.stampNs != 0 ? record.stampNs : ReceiverManager::enqueueClockNs());
-        }
-        if (m_feedDiversityResync) {
-            continue;
-        }
-        // The next wake: once the ring holds what the legs lack for a whole
-        // block, never later than the block can be made. Stored before the
-        // ring is looked at again, so a write in between is not missed.
-        const qint64 chunk = m_externalDiversityChunkSize;
-        const qint64 need =
-            std::max<qint64>(0, chunk - m_externalDiversityPrimary.i.size())
-            + std::max<qint64>(0, chunk - m_externalDiversitySecondary.i.size());
-        const int wakeNeed = int(std::clamp<qint64>(need, 1, IqFeedRing::kNoWake - 1));
-        ring->setWakeNeed(wakeNeed);
-        if (ring->heldPairs() < wakeNeed) {
-            return;
-        }
     }
 }
 

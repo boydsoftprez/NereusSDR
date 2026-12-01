@@ -2,15 +2,11 @@
 // reaches the DSP worker as one post per stream (ReceiverManager's
 // beginIqBatch / endIqBatch), with the same samples in the same order as
 // the per-packet path.
-// 2026-11-30: the DSP feed's rings get the same samples in the same order
-// from a real drain, the stream's and the diversity leg's. J.J. Boyd
-// (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include <QtTest/QtTest>
 
 #include <QSignalSpy>
 
-#include "core/IqFeedRing.h"
 #include "core/P2RadioConnection.h"
 #include "core/ReceiverManager.h"
 #include "fakes/P2FakeRadio.h"
@@ -130,35 +126,6 @@ private slots:
         QVERIFY2(stamped.count() < kPackets,
                  qPrintable(QStringLiteral("%1 posts for %2 packets")
                                 .arg(stamped.count()).arg(kPackets)));
-
-        // 2026-11-30: the DSP feed holds the same samples in the same order:
-        // the stream's ring after the first packet (sent before the timed
-        // part), and the diversity ring as DDC2's writes, one per packet.
-        IqFeedRing* const streamRing = receivers.iqFeed()->streamRing(rx);
-        QVERIFY(streamRing != nullptr);
-        QVector<float> block(2 * 238);
-        QCOMPARE(streamRing->take(block.data(), 238).pairs, 238);   // the first packet
-        QVector<float> fromStreamRing;
-        for (int i = 0; i < kPackets; ++i) {
-            QCOMPARE(streamRing->take(block.data(), 238).pairs, 238);
-            fromStreamRing += block;
-        }
-        QVERIFY(bitIdentical(fromStreamRing, expected));
-        IqFeedRing* const diversityRing = receivers.iqFeed()->diversityRing();
-        QVERIFY(diversityRing != nullptr);
-        QVector<float> record(2 * IqFeedRing::kMaxWritePairs);
-        QVector<float> fromDiversityRing;
-        for (int i = 0; i <= kPackets; ++i) {
-            const IqFeedRing::Record taken =
-                diversityRing->takeRecord(record.data(), IqFeedRing::kMaxWritePairs);
-            QCOMPARE(taken.tag, 2);
-            QCOMPARE(taken.pairs, 238);
-            QCOMPARE(taken.tagStart, qint64(i) * 238);
-            if (i > 0) {
-                fromDiversityRing += record.mid(0, 2 * taken.pairs);
-            }
-        }
-        QVERIFY(bitIdentical(fromDiversityRing, expected));
 
         conn.disconnect();
         fake.stop();

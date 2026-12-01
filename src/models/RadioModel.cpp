@@ -1676,13 +1676,6 @@
 //                 of about 4 ms (SpectrumFeedHold), sent early before a gap,
 //                 a rate change, a stopped stream and a disconnect. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
-//   2026-11-30 - The DSP worker is fed through ReceiverManager's IqFeed
-//                 rings, one wake per WDSP input block per stream; the
-//                 quiesces shut and open the stream feed's gate
-//                 (closeStreamFeed / openStreamFeed) where they disconnected
-//                 the stamped signal, and reconnect that signal only if it
-//                 was connected. J.J. Boyd (KG4VCF), AI-assisted via
-//                 Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -14892,14 +14885,9 @@ void RadioModel::applyStreamDspGeometry()
             // (processStampedExternalDiversityIqBatch), so a disconnect or
             // reconnect between the legs of one packet would leave them a
             // packet apart. The worker is parked for the re-rate instead.
-            // 2026-11-30: the stream feed is the IqFeed rings' gate now; the
-            // stamped signal is reconnected only if something had it.
-            bool stampedWasConnected = false;
             if (quiesce) {
-                stampedWasConnected =
-                    QObject::disconnect(receivers, &ReceiverManager::iqDataForReceiverStamped,
-                                        worker, &RxDspWorker::processStampedIqBatch);
-                receivers->closeStreamFeed();
+                QObject::disconnect(receivers, &ReceiverManager::iqDataForReceiverStamped,
+                                    worker, &RxDspWorker::processStampedIqBatch);
                 runOnDspWorkerFromLane(worker, [worker]() { worker->resetAccumulator(); });
             }
             // Half 1: the worker's per-stream drain thresholds, and
@@ -14939,13 +14927,10 @@ void RadioModel::applyStreamDspGeometry()
                 engine->applyRxChannelRateOnLane(job.channelId, job.rateHz, job.bufferSize);
             }
             if (quiesce) {
-                if (stampedWasConnected) {
-                    connect(receivers, &ReceiverManager::iqDataForReceiverStamped,
-                            worker, &RxDspWorker::processStampedIqBatch,
-                            static_cast<Qt::ConnectionType>(Qt::QueuedConnection
-                                                            | Qt::UniqueConnection));
-                }
-                receivers->openStreamFeed();
+                connect(receivers, &ReceiverManager::iqDataForReceiverStamped,
+                        worker, &RxDspWorker::processStampedIqBatch,
+                        static_cast<Qt::ConnectionType>(Qt::QueuedConnection
+                                                        | Qt::UniqueConnection));
             }
         });
         return;
@@ -14979,14 +14964,9 @@ void RadioModel::applyStreamDspGeometry()
     const bool quiesce = m_dspWorker != nullptr && m_receiverManager != nullptr
                          && m_dspThread != nullptr && m_dspThread->isRunning()
                          && QThread::currentThread() != m_dspThread;
-    // 2026-11-30: the stream feed is the IqFeed rings' gate now; the stamped
-    // signal is reconnected only if something had it.
-    bool stampedWasConnected = false;
     if (quiesce) {
-        stampedWasConnected =
-            QObject::disconnect(m_receiverManager, &ReceiverManager::iqDataForReceiverStamped,
-                                m_dspWorker, &RxDspWorker::processStampedIqBatch);
-        m_receiverManager->closeStreamFeed();
+        QObject::disconnect(m_receiverManager, &ReceiverManager::iqDataForReceiverStamped,
+                            m_dspWorker, &RxDspWorker::processStampedIqBatch);
         QMetaObject::invokeMethod(m_dspWorker, &RxDspWorker::resetAccumulator,
                                   Qt::BlockingQueuedConnection);
     }
@@ -15073,12 +15053,9 @@ void RadioModel::applyStreamDspGeometry()
     }
 
     if (quiesce) {
-        if (stampedWasConnected) {
-            connect(m_receiverManager, &ReceiverManager::iqDataForReceiverStamped,
-                    m_dspWorker, &RxDspWorker::processStampedIqBatch,
-                    Qt::QueuedConnection);
-        }
-        m_receiverManager->openStreamFeed();
+        connect(m_receiverManager, &ReceiverManager::iqDataForReceiverStamped,
+                m_dspWorker, &RxDspWorker::processStampedIqBatch,
+                Qt::QueuedConnection);
     }
 }
 
@@ -24000,17 +23977,8 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
 
     connect(m_dspThread, &QThread::finished,
             m_dspWorker, &QObject::deleteLater);
-    // 2026-11-30: the worker takes whole input blocks from ReceiverManager's
-    // IqFeed rings, woken once per block per stream (iqStreamBlocksReady),
-    // instead of one queued batch per packet or socket drain
-    // (iqDataForReceiverStamped, no longer connected here). Nothing an
-    // earlier connection wrote reaches this worker, and the stream gate
-    // starts open.
-    m_dspWorker->setIqFeed(m_receiverManager->iqFeed());
-    m_receiverManager->flushIqFeed();
-    m_receiverManager->openStreamFeed();
-    connect(m_receiverManager, &ReceiverManager::iqStreamBlocksReady,
-            m_dspWorker, &RxDspWorker::drainIqFeedStream,
+    connect(m_receiverManager, &ReceiverManager::iqDataForReceiverStamped,
+            m_dspWorker, &RxDspWorker::processStampedIqBatch,
             Qt::QueuedConnection);
 
     // External diversity needs both physical DDC legs. ReceiverManager maps
@@ -24025,12 +23993,8 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
     // ReceiverManager's stamped copy of every hardware batch (feedIqData runs
     // for each RadioConnection::iqDataReceived through the DirectConnection
     // above), so the diversity input is bounded like any receiver's.
-    // 2026-11-30: the fork reaches the worker through the IqFeed diversity
-    // ring (each leg's packets tagged with their DDC, in arrival order) and
-    // its wake, in place of hardwareIqDataStamped; the worker still runs
-    // each through processStampedExternalDiversityIqBatch.
-    connect(m_receiverManager, &ReceiverManager::iqDiversityBlocksReady,
-            m_dspWorker, &RxDspWorker::drainIqFeedDiversity,
+    connect(m_receiverManager, &ReceiverManager::hardwareIqDataStamped,
+            m_dspWorker, &RxDspWorker::processStampedExternalDiversityIqBatch,
             Qt::QueuedConnection);
     m_dspThread->start();
     // R-R3-39: what the receive lane's barriers park.
@@ -36641,14 +36605,9 @@ void RadioModel::startSampleRateChange(SampleRateRequest request)
         // (R-R3-39: from the lane now) ensures any in-flight batch completes
         // before we proceed.
         const bool workerRunning = dspWorkerThreadRunning(worker);
-        // 2026-11-30: the stream feed is the IqFeed rings' gate now; the
-        // stamped signal is reconnected in step 10 only if something had it.
-        bool stampedWasConnected = false;
         if (worker && receivers) {
-            stampedWasConnected =
-                QObject::disconnect(receivers, &ReceiverManager::iqDataForReceiverStamped,
-                                    worker, &RxDspWorker::processStampedIqBatch);
-            receivers->closeStreamFeed();
+            QObject::disconnect(receivers, &ReceiverManager::iqDataForReceiverStamped,
+                                worker, &RxDspWorker::processStampedIqBatch);
             if (workerRunning) {
                 runOnDspWorkerFromLane(worker, [worker]() { worker->resetAccumulator(); });
             }
@@ -36755,13 +36714,10 @@ void RadioModel::startSampleRateChange(SampleRateRequest request)
 
         // ── Step 10: Reconnect I/Q feed ──────────────────────────────────────
         if (worker && receivers) {
-            if (stampedWasConnected) {
-                connect(receivers, &ReceiverManager::iqDataForReceiverStamped,
-                        worker, &RxDspWorker::processStampedIqBatch,
-                        static_cast<Qt::ConnectionType>(Qt::QueuedConnection
-                                                        | Qt::UniqueConnection));
-            }
-            receivers->openStreamFeed();
+            connect(receivers, &ReceiverManager::iqDataForReceiverStamped,
+                    worker, &RxDspWorker::processStampedIqBatch,
+                    static_cast<Qt::ConnectionType>(Qt::QueuedConnection
+                                                    | Qt::UniqueConnection));
         }
     };
 
@@ -36924,16 +36880,9 @@ qint64 RadioModel::setActiveRxCountLive(int newCount)
     // below lets in. The channel creates and destroys in step 3 are
     // receive-lane barriers that park the worker themselves, so no batch is
     // inside a channel while it opens or closes.
-    // 2026-11-30: the stream feed is the IqFeed rings' gate now; the stamped
-    // signal is reconnected in step 7 only if something had it. What the
-    // rings held before the gate shut is dropped by the reset below (whole
-    // blocks before it were taken by the wakes queued ahead of it).
-    bool stampedWasConnected = false;
     if (m_dspWorker && m_receiverManager) {
-        stampedWasConnected =
-            QObject::disconnect(m_receiverManager, &ReceiverManager::iqDataForReceiverStamped,
-                                m_dspWorker, &RxDspWorker::processStampedIqBatch);
-        m_receiverManager->closeStreamFeed();
+        QObject::disconnect(m_receiverManager, &ReceiverManager::iqDataForReceiverStamped,
+                            m_dspWorker, &RxDspWorker::processStampedIqBatch);
         if (m_dspThread && m_dspThread->isRunning()) {
             QMetaObject::invokeMethod(m_dspWorker,
                                       &RxDspWorker::resetAccumulator,
@@ -37033,12 +36982,9 @@ qint64 RadioModel::setActiveRxCountLive(int newCount)
 
     // ── Step 7: Reconnect DSP worker I/Q feed ─────────────────────────────────
     if (m_dspWorker && m_receiverManager) {
-        if (stampedWasConnected) {
-            connect(m_receiverManager, &ReceiverManager::iqDataForReceiverStamped,
-                    m_dspWorker, &RxDspWorker::processStampedIqBatch,
-                    Qt::QueuedConnection);
-        }
-        m_receiverManager->openStreamFeed();
+        connect(m_receiverManager, &ReceiverManager::iqDataForReceiverStamped,
+                m_dspWorker, &RxDspWorker::processStampedIqBatch,
+                Qt::QueuedConnection);
     }
 
     // Resume AudioEngine.
