@@ -4070,8 +4070,15 @@ QString txStageGuardKey(TxChannel::StageGuardStage stage, const char* leaf)
 
 bool txStageGuardEnabled(TxChannel::StageGuardStage stage)
 {
+    // ALC and the leveler set their own level. Trimming their gain does not
+    // lower a regulated peak; it only makes them work harder. They are not
+    // offered, and a stale enabled setting is ignored.
+    if (stage == TxChannel::StageGuardStage::Alc
+        || stage == TxChannel::StageGuardStage::Leveler) {
+        return false;
+    }
     const QString value = AppSettings::instance()
-        .value(txStageGuardKey(stage, "enabled"), QStringLiteral("True"))
+        .value(txStageGuardKey(stage, "enabled"), QStringLiteral("False"))
         .toString().trimmed();
     return value.compare(QStringLiteral("False"), Qt::CaseInsensitive) != 0;
 }
@@ -4124,12 +4131,17 @@ TxGuardTiming txGuardTiming()
 
 double TxChannel::stageGuardMeter(StageGuardStage stage) const
 {
+    // Use the stage's average reading, the meter Thetis shows for EQ, CFC,
+    // COMP, ALC and LEVELER. Peak is the wrong input: speech peaks and a
+    // compressor's controlled peaks sit near full scale continuously, so a
+    // peak guard trims away average power without lowering the peak it
+    // watches. The average stays high only when the stage is genuinely hot.
     switch (stage) {
-    case StageGuardStage::Eq:      return txMeter(TxMeterType::EqPeak);
-    case StageGuardStage::Cfc:     return txMeter(TxMeterType::CfcPeak);
-    case StageGuardStage::Comp:    return txMeter(TxMeterType::CompPeak);
-    case StageGuardStage::Alc:     return txMeter(TxMeterType::AlcPeak);
-    case StageGuardStage::Leveler: return txMeter(TxMeterType::LevelerPeak);
+    case StageGuardStage::Eq:      return txMeter(TxMeterType::EqAvg);
+    case StageGuardStage::Cfc:     return txMeter(TxMeterType::CfcAvg);
+    case StageGuardStage::Comp:    return txMeter(TxMeterType::CompAvg);
+    case StageGuardStage::Alc:     return txMeter(TxMeterType::AlcAvg);
+    case StageGuardStage::Leveler: return txMeter(TxMeterType::LevelerAvg);
     case StageGuardStage::Count:   break;
     }
     return -400.0;
