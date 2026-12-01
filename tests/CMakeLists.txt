@@ -3285,6 +3285,8 @@ nereus_add_test(tst_fft_router_topology)
 nereus_add_test(tst_slice_stream_allocator)
 # 2026.11.29: per-stage guard attack, release, range, one-stage-only.
 nereus_add_test(tst_stage_guard CORE_ONLY)
+# 2026.11.29: forward-power hold deadband, steps, limits and reset.
+nereus_add_test(tst_power_servo CORE_ONLY)
 
 # ── Phase 3F Sub-Epic I Tasks 5-6: DDC stream pool + slice binding ─────────
 # RadioModel-level coverage of the pool the allocator sizes: pool sizing per

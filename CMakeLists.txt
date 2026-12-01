@@ -1079,6 +1079,9 @@ set(CORE_SOURCES
     # 2026.11.29: shared per-stage level-guard policy.
     src/core/StageGuard.cpp
     src/core/StageGuard.h
+    # 2026.11.29: slow forward-power hold loop.
+    src/core/PowerServo.cpp
+    src/core/PowerServo.h
     # iPhone app Task 73 (R-IOS-02): whose each slice is, the held-for mark
     # and each owner's active slice.
     src/core/SliceOwnership.cpp
