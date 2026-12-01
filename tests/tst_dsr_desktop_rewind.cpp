@@ -36,6 +36,10 @@
 //   2026-11-16 - A tune in the past plays from the top row; outside what
 //                 was kept, the waterfall says so. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-11-30 - The ask reaches the row just below the rows shown, and
+//                 the answer fills it; the hours-map jump first answers
+//                 the rewound picture's own ask. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -247,6 +251,10 @@ private slots:
         QCOMPARE(call.utcNs, w.waterfallUtcMsForAge(offset) * 1000000LL);
         QVERIFY(call.fromUtcNs < call.utcNs);
         QVERIFY(call.count >= w.waterfallVisibleRowsForTest() - 2);
+        // Down to the row just below the rows shown: the GPU blend weighs it
+        // into the bottom line.
+        QCOMPARE(call.fromUtcNs,
+                 w.waterfallUtcMsForAge(offset + w.waterfallVisibleRowsForTest()) * 1000000LL);
         QCOMPARE(call.view.pixels, w.width() - w.reservedRightEdgeWidth());
         QCOMPARE(call.view.fftSize, 4096);
         QCOMPARE(call.view.centreHz, 7185000);
@@ -270,6 +278,8 @@ private slots:
         const QRgb hot = w.dbmToRgbForTest(-40.0f);
         QCOMPARE(reinterpret_cast<const QRgb*>(picture.constScanLine(0))[picture.width() / 2], hot);
         QCOMPARE(reinterpret_cast<const QRgb*>(picture.constScanLine(w.waterfallVisibleRowsForTest() / 2))[picture.width() / 3],
+                 hot);
+        QCOMPARE(reinterpret_cast<const QRgb*>(picture.constScanLine(w.waterfallVisibleRowsForTest()))[picture.width() / 2],
                  hot);
         // Another pan's rows (another slice) are not this one's.
         auto other = answerFor(ask, firstHz, 192000.0 / points, points);
@@ -688,6 +698,12 @@ private slots:
 
         // Rewound, then a click on the map two hours back.
         fake.setDocument(dsrDocument(true, rewoundSlice(0, kNowMs - 3000, 7190000, 7185000)));
+        // The Core answers what the rewound picture asked for (the rows past
+        // this window's own, down to the one just below the rows shown), so
+        // the jump's own ask is not held behind it.
+        for (const auto& ask : callsOf(fake, QStringLiteral("requestPastRows"))) {
+            emit fake.pastRowsReady(answerFor(ask, 7185000.0 - 96000.0, 240.0, 800));
+        }
         const int y = map->yForUtcMs(kNowMs - 7200000);
         click(map, QPoint(map->width() / 2, y));
         const qint64 expected = map->utcMsAtY(y);

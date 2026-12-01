@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30: yourLinesFontAloneRepaintsTheTagChild: a change of your
+//               line's font alone repaints the tag child. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-27: aClickOnTheOldTagSpotDuringMoxFallsThrough: without DUP a
 //               click on a tag's spot from before the key reaches no tag.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1867,7 +1870,6 @@ private slots:
         pan.widget.setRoundtableCard(talkingCard(), room);
         pan.draw();
         QCOMPARE(changed.size(), 1);
-        // The dial near the right edge: the spot moves with the line before the paint.
         // The dial near the right edge: the line moves with it. The pan change
         // lays the line out at once (no paint needed), so the move is said from
         // there; painting the moved line says nothing more.
@@ -4771,6 +4773,65 @@ private slots:
         }
         settle();
         QCOMPARE(paints.count, before);
+#endif
+    }
+
+    // Your line placed in another font (a workspace text size change) is
+    // drawn again even where it lands in the same place: a change of the
+    // line's font alone is a restyle of the tag child.
+    void yourLinesFontAloneRepaintsTheTagChild()
+    {
+#ifdef NEREUS_GPU_SPECTRUM
+        class QuietSpectrum : public SpectrumWidget {
+            void paintEvent(QPaintEvent*) override {}
+        } widget;
+        class Paints : public QObject {
+        public:
+            int count = 0;
+            bool eventFilter(QObject*, QEvent* event) override {
+                if (event->type() == QEvent::Paint) { ++count; }
+                return false;
+            }
+        } paints;
+        const auto settle = [] {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
+            QCoreApplication::processEvents();
+        };
+        RoundtableCardModel card;
+        card.hz = 7200000;
+        card.frozen = true;
+        card.note = QStringLiteral("Reconnecting");
+        widget.resize(1000, 700);
+        widget.setSampleRate(kPanSpanHz);
+        widget.setFrequencyRange(kPanCenterHz, kPanSpanHz);
+        widget.setConnectionState(ConnectionState::Connected);
+        widget.setRoundtableStripShown(true);
+        QVERIFY(widget.m_roundtableTagLayer);
+        widget.m_roundtableTagLayer->installEventFilter(&paints);
+        widget.setRoundtableTags({}, RoundtableTagDisplay::Frozen);
+        widget.setRoundtableCard(card, QStringLiteral("frequency:lsb-7200000"));
+        widget.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&widget));
+        QTRY_VERIFY(paints.count > 0);
+        QTRY_VERIFY(!widget.roundtableStripLineForTest().line.isNull());
+        settle();
+        const QRect lineBefore = widget.roundtableStripLineForTest().line;
+
+        // Nothing changed: the child paints nothing.
+        int settled = paints.count;
+        widget.refreshRoundtableTagLayer();
+        settle();
+        QCOMPARE(paints.count, settled);
+
+        // Only the font the line was placed in differs: the line lands where
+        // it was, and the child still draws it again.
+        QFont other = widget.m_roundtableStripLinePlacedFont;
+        other.setPixelSize(other.pixelSize() + 7);
+        widget.m_roundtableStripLinePlacedFont = other;
+        widget.refreshRoundtableTagLayer();
+        QCOMPARE(widget.roundtableStripLineForTest().line, lineBefore);
+        QVERIFY(widget.m_roundtableStripLinePlacedFont != other);
+        QTRY_VERIFY(paints.count > settled);
 #endif
     }
 

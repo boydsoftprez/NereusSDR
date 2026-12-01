@@ -8,6 +8,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30 - Rewind asks the Core for the row just below the rows
+//                shown too, which the GPU blend weighs into the bottom
+//                line; a change of your line's font alone repaints the
+//                tag child again. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-11-30 - The waterfall ring holds kWaterfallRingMarginRows rows
 //                below the rows shown, so a picture held back after a
 //                stall shows real older rows at its bottom edge, on the
@@ -10104,9 +10109,12 @@ void SpectrumWidget::rebuildWaterfallViewport(double centerHz, double bandwidthH
                         dst[x] = dbmToRgb(row->dbm[qsizetype(k)] + coreRowCalDb);
                     }
                 }
-            } else if (y < m_wfVisibleRows && !dsrAnswered(t)) {
-                // Only the rows shown are asked for: the ring's margin
-                // below them is for the live catch-up (WaterfallCatchUp.h).
+            } else if (y <= m_wfVisibleRows && !dsrAnswered(t)) {
+                // The rows shown are asked for, and the one just below
+                // them: at glide 0 the shader blends it into the bottom
+                // line (waterfall.frag), so left black it dims that line.
+                // The rest of the ring's margin is for the live catch-up
+                // (WaterfallCatchUp.h). The loop's bound keeps y in the ring.
                 if (missing == 0) {
                     missingToMs = t;   // the top row: the newest
                 }
@@ -14531,6 +14539,12 @@ bool roundtableTagHitsSamePlaces(const QList<SpectrumWidget::RoundtableTagHit>& 
 
 void SpectrumWidget::refreshRoundtableTagLayer()
 {
+    // What the child last showed, taken before the announce below: placing
+    // your line there already records its new font, and a font change alone
+    // must still count as a restyle.
+    const QList<RoundtableTagHit> before = m_roundtableTagHits;
+    const QFont tagFontBefore = m_roundtableTagMeasuredFont;
+    const QFont lineFontBefore = m_roundtableStripLinePlacedFont;
     // Said before the layout below: open details move with your line in this
     // pass, not on a queued signal from the layout's own watch.
     announceRoundtableStripLine();
@@ -14543,9 +14557,6 @@ void SpectrumWidget::refreshRoundtableTagLayer()
     // Lay the tags out as the child will paint them, without painting: a
     // whole-child update copies the whole window with the next GPU frame (D6),
     // so the child repaints only where a tag or your line was or now is.
-    const QList<RoundtableTagHit> before = m_roundtableTagHits;
-    const QFont tagFontBefore = m_roundtableTagMeasuredFont;
-    const QFont lineFontBefore = m_roundtableStripLinePlacedFont;
     layoutAndDrawRoundtableTags(nullptr, m_roundtableTagLayer, spectrumLayout().spectrum);
     if (m_roundtableTagHits.isEmpty()) {
         m_roundtableTagShownSerial = m_roundtableTagContentSerial;
