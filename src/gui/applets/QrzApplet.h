@@ -107,6 +107,7 @@ private:
     void showRecord(const QrzRecord& record, const QString& notice);
     void showFailure(const QString& error);
     void clearDetails();
+    void clearLookup();
     void setStatus(const QString& text, const QString& color);
     void showDetailLines(const QStringList& lines);
     QStringList recordLines(const QrzRecord& record) const;

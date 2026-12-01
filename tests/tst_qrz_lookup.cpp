@@ -540,6 +540,13 @@ void TstQrzLookup::applet_shows_the_record()
     QVERIFY(sawMail);
     QCOMPARE(call->text(), QStringLiteral("AA7BQ"));
     QVERIFY(applet.photoVisibleForTest());
+    auto* clear = applet.findChild<QPushButton*>(QStringLiteral("qrzClearButton"));
+    QVERIFY(clear);
+    clear->click();
+    QVERIFY(!result->isVisible());
+    QVERIFY(call->text().isEmpty());
+    QCOMPARE(applet.findChild<QLabel*>(QStringLiteral("qrzStatus"))->text(),
+             QStringLiteral("Enter a callsign."));
     QVERIFY(!pass->isVisible());
     QCOMPARE(AppSettings::instance().value(QStringLiteral("Qrz/Username")).toString(), QStringLiteral("W4KZO"));
 }

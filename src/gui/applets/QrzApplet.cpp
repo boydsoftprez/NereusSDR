@@ -5,6 +5,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-11-30 - Clear on the lookup form drops the last result and
+//                 returns to the centered empty form. Brian Sutton
+//                 (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-30 - QRZ position steers the rotor: under the card, "Beam 47°
 //                 (long path 227°), 7,420 km (4,610 mi)" from the station's
 //                 grid square to the QRZ location (lat/lon, else the grid),
@@ -282,6 +285,10 @@ void QrzApplet::buildUi()
     m_lookupButton->setObjectName(QStringLiteral("qrzLookupButton"));
     m_lookupButton->setStyleSheet(QString::fromLatin1(kButtonStyle));
     callRow->addWidget(m_lookupButton);
+    auto* clearButton = new QPushButton(tr("Clear"), lookupForm);
+    clearButton->setObjectName(QStringLiteral("qrzClearButton"));
+    clearButton->setStyleSheet(QString::fromLatin1(kButtonStyle));
+    callRow->addWidget(clearButton);
     lookupFormLayout->addLayout(callRow);
 
     m_status = new QLabel(lookupForm);
@@ -443,6 +450,7 @@ void QrzApplet::buildUi()
     placeFields();
 
     connect(m_lookupButton, &QPushButton::clicked, this, [this]() { lookup(m_call->text()); });
+    connect(clearButton, &QPushButton::clicked, this, [this]() { clearLookup(); });
     connect(m_call, &QLineEdit::returnPressed, this, [this]() { lookup(m_call->text()); });
     connect(m_call, &QLineEdit::textChanged, this, [this](const QString& text) {
         m_openPage->setEnabled(!qrzNormalizeCall(text).isEmpty());
@@ -581,6 +589,21 @@ void QrzApplet::lookup(const QString& callsign)
     }
     setStatus(tr("Looking up %1...").arg(call), QStringLiteral("#c8d8e8"));
     m_client->lookup(call);
+}
+
+void QrzApplet::clearLookup()
+{
+    // Drop a lookup that is still on its way back, and return to the
+    // empty centered form.
+    ++m_generation;
+    m_lookupDone = false;
+    m_call->clear();
+    if (m_resultPane != nullptr) {
+        m_resultPane->setVisible(false);
+    }
+    clearDetails();
+    setStatus(tr("Enter a callsign."), QStringLiteral("#9ab0c0"));
+    placeFields();
 }
 
 void QrzApplet::clearDetails()
