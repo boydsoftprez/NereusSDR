@@ -40,6 +40,10 @@
 //                 the answer fills it; the hours-map jump first answers
 //                 the rewound picture's own ask. J.J. Boyd (KG4VCF), AI-assisted
 //                 via Anthropic Claude Code.
+//   2026-11-30 - The past trace is averaged as the live one for the same
+//                frames, starts again on a jump in time or a new rewind,
+//                and takes the visual notch and the calibration as live.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -53,6 +57,8 @@
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QTimeZone>
+
+#include <cmath>
 
 #include "core/ConnectionState.h"
 #include "core/recordings/RecordingService.h"
@@ -152,6 +158,33 @@ DsrPastFrames answerFor(const FakeRecordingsAccess::Call& call, double firstHz, 
         f.transmit.append(newestTransmit && i == 0);
     }
     return f;
+}
+
+// One past spectrum frame over the pan at 7.185 MHz, 192 kHz, every point
+// at `dbm`.
+DsrPastFrames pastFrame(float dbm)
+{
+    DsrPastFrames f;
+    f.slice = 0;
+    f.firstBinHz = 7185000.0 - 96000.0;
+    f.hzPerBin = 192000.0 / 800.0;
+    f.binCount = 800;
+    f.utcNs = {kNowMs * 1000000LL};
+    f.rows = {QVector<float>(800, dbm)};
+    return f;
+}
+
+// A frame the live trace averages: 4096 bins at `dbm` over the pan.
+QVector<float> liveBins(float dbm)
+{
+    return QVector<float>(4096, std::pow(10.0f, dbm / 10.0f));
+}
+
+// Frame `i` of a sequence that jumps 20 dB every frame on a slow drift:
+// averaged, the trace sits between; drawn raw, it flickers by 20 dB.
+float flickering(int i)
+{
+    return (i % 2 == 0 ? -60.0f : -40.0f) + float(i % 7);
 }
 
 } // namespace
@@ -594,6 +627,163 @@ private slots:
         answerNewest();
         QCOMPARE(int(asks().size()), waiting + 1);
         QCOMPARE(asks().last().utcNs - asks().at(waiting - 1).utcNs, qint64(3 * periodMs) * 1000000LL);
+    }
+
+    // The past trace goes through the pan's own spectrum averaging: for the
+    // same frames it is the live trace (once the live average no longer
+    // holds its starting value), and from its first frame it is the frames
+    // so far, not a climb from the bottom.
+    void thePastTraceIsAveragedAsTheLiveOne()
+    {
+        SpectrumWidget w;
+        FakeRecordingsAccess fake;
+        DsrRewindLink link(&w, [] { return 0; });
+        prepare(w, link, fake);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        SpectrumWidget live;
+        live.setFrequencyRange(7185000.0, 192000.0);
+        live.setDdcCenterFrequency(7185000.0);
+        live.setSampleRate(192000.0);
+        live.resize(1000, 600);
+        for (SpectrumWidget* pan : {&w, &live}) {
+            pan->setSpectrumDetector(SpectrumDetector::Peak);
+            pan->setSpectrumAveraging(SpectrumAveraging::LogRecursive);
+            pan->setSpectrumAverageTimeMs(200);
+        }
+        w.setWaterfallHistoryOffsetForTest(100);
+        w.setDsrRewound(true, 0);
+
+        constexpr int kFrames = 160;
+        constexpr int kCompared = 40;   // the live average is warm by then
+        for (int i = 0; i < kFrames; ++i) {
+            const float dbm = flickering(i);
+            live.updateSpectrumLinear(0, liveBins(dbm), 1.0, 0.0);
+            w.setDsrPastSpectrum(pastFrame(dbm));
+            const QVector<float>& past = w.renderedPixelsForTest();
+            QVERIFY(!past.isEmpty());
+            const float mid = past.at(past.size() / 2);
+            if (i == 0) {
+                QVERIFY2(std::abs(mid - dbm) < 0.01f, qPrintable(QString::number(mid)));
+            }
+            if (i >= kFrames - kCompared) {
+                const QVector<float>& shown = live.renderedPixelsForTest();
+                QVERIFY(!shown.isEmpty());
+                const float expected = shown.at(shown.size() / 2);
+                QVERIFY2(std::abs(mid - expected) < 0.01f,
+                         qPrintable(QStringLiteral("frame %1: past %2, live %3").arg(i).arg(mid).arg(expected)));
+                QVERIFY(std::abs(past.constFirst() - mid) < 0.01f);
+                QVERIFY(std::abs(past.constLast() - mid) < 0.01f);
+            }
+        }
+        // Averaged, not the last frame alone.
+        const float last = w.renderedPixelsForTest().at(w.renderedPixelsForTest().size() / 2);
+        QVERIFY2(std::abs(last - flickering(kFrames - 1)) > 3.0f, qPrintable(QString::number(last)));
+    }
+
+    // A jump in time, or a new rewind, starts the past average again: the
+    // first frame there is drawn as it is, with nothing of before in it.
+    void aJumpInTimeStartsThePastAverageAgain()
+    {
+        SpectrumWidget w;
+        FakeRecordingsAccess fake;
+        DsrRewindLink link(&w, [] { return 0; });
+        prepare(w, link, fake);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        w.setSpectrumAveraging(SpectrumAveraging::LogRecursive);
+        w.setSpectrumAverageTimeMs(500);
+        w.setWaterfallHistoryOffsetForTest(100);
+        w.setDsrRewound(true, 0);
+        const auto mid = [&w] { return w.renderedPixelsForTest().at(w.renderedPixelsForTest().size() / 2); };
+        for (int i = 0; i < 100; ++i) {
+            w.setDsrPastSpectrum(pastFrame(-50.0f));
+        }
+        QVERIFY(std::abs(mid() - -50.0f) < 0.01f);
+        // Without a jump, a new level blends in.
+        w.setDsrPastSpectrum(pastFrame(-80.0f));
+        QVERIFY2(mid() > -79.0f, qPrintable(QString::number(mid())));
+
+        // A jump: the first frame there is itself.
+        w.jumpWaterfallTo(kNowMs - 10000);
+        QVERIFY(w.dsrRewound());
+        w.setDsrPastSpectrum(pastFrame(-80.0f));
+        QVERIFY2(std::abs(mid() - -80.0f) < 0.01f, qPrintable(QString::number(mid())));
+        for (int i = 0; i < 100; ++i) {
+            w.setDsrPastSpectrum(pastFrame(-80.0f));
+        }
+
+        // The Core moving the moment played by more than two rows is a
+        // jump too.
+        w.setDsrRewound(true, kNowMs - 2000);
+        w.setDsrPastSpectrum(pastFrame(-30.0f));
+        QVERIFY2(std::abs(mid() - -30.0f) < 0.01f, qPrintable(QString::number(mid())));
+
+        // Live and back: a new rewind starts fresh as well.
+        w.setWaterfallLiveForTest(true);
+        QVERIFY(!w.dsrRewound());
+        w.setWaterfallHistoryOffsetForTest(100);
+        w.setDsrRewound(true, 0);
+        w.setDsrPastSpectrum(pastFrame(-70.0f));
+        QVERIFY2(std::abs(mid() - -70.0f) < 0.01f, qPrintable(QString::number(mid())));
+    }
+
+    // The trace's other display settings reach the past trace as the live
+    // one: the visual notch dents it (with the S-meter reading it undented)
+    // and the calibration moves it where it moves a live trace.
+    void theDisplaySettingsShapeThePastTrace()
+    {
+        SpectrumWidget w;
+        FakeRecordingsAccess fake;
+        DsrRewindLink link(&w, [] { return 0; });
+        prepare(w, link, fake);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        w.setSpectrumAveraging(SpectrumAveraging::None);
+        w.setWaterfallHistoryOffsetForTest(100);
+        w.setDsrRewound(true, 0);
+
+        // The visual notch at the pan's centre.
+        SpectrumWidget::NotchMarker notch;
+        notch.id = 1;
+        notch.freqMhz = 7.185;
+        notch.widthHz = 2000.0;
+        w.setNotchGlobalEnabled(true);
+        w.setNotchMarkers({notch});
+        w.setVisualNotchEnabled(true);
+        w.setDsrPastSpectrum(pastFrame(-50.0f));
+        const QVector<float>& past = w.renderedPixelsForTest();
+        QVERIFY(!past.isEmpty());
+        QVERIFY2(past.at(past.size() / 2) < -60.0f, qPrintable(QString::number(past.at(past.size() / 2))));
+        QCOMPARE(past.constFirst(), -50.0f);
+        // The S-meter reads the past moment, not the dent.
+        QVERIFY(std::abs(w.peakDbmInPassband(7184000.0, 7186000.0) - -50.0) < 0.01);
+        w.setVisualNotchEnabled(false);
+        w.setDsrPastSpectrum(pastFrame(-50.0f));
+        QCOMPARE(w.renderedPixelsForTest().at(w.renderedPixelsForTest().size() / 2), -50.0f);
+
+#ifdef NEREUS_GPU_SPECTRUM
+        // The calibration: the past trace at -50 dBm with 10 dB of
+        // calibration is drawn where a -40 dBm trace is drawn with none.
+        const auto midY = [&w] {
+            const auto v = w.fftTraceVerticesForTest();
+            const int n = int(v.line.size()) / v.stride;
+            return v.line.at((n / 2) * v.stride + 1);
+        };
+        w.setDbmCalOffset(0.0f);
+        const float uncalibrated = midY();
+        w.setDbmCalOffset(10.0f);
+        w.setDsrPastSpectrum(pastFrame(-50.0f));
+        const float calibrated = midY();
+        QVERIFY(calibrated != uncalibrated);
+        w.setDbmCalOffset(0.0f);
+        w.setRenderedPixelsForTest(QVector<float>(w.renderedPixelsForTest().size(), -40.0f));
+        QVERIFY2(std::abs(midY() - calibrated) < 1e-5f,
+                 qPrintable(QStringLiteral("%1 vs %2").arg(midY()).arg(calibrated)));
+#endif
     }
 
     // LIVE asks for live sound; after PTT took the slice live (the

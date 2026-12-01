@@ -8,6 +8,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30 - Rewound, the past spectrum goes through the pan's own
+//                spectrum averaging (the live plane's settings, its own
+//                average, fresh on entering, leaving or a jump in time)
+//                and the visual notch, and an answer is drawn on the next
+//                display tick like a live frame (JJ: playback "jittery",
+//                "ignoring the display settings"). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-11-30 - Rewind asks the Core for the row just below the rows
 //                shown too, which the GPU blend weighs into the bottom
 //                line; a change of your line's font alone repaints the
@@ -4457,6 +4464,7 @@ void SpectrumWidget::setSpectrumAveraging(SpectrumAveraging a)
     // Reset avenger state so mode change doesn't carry stale history.
     // From WDSP analyzer.c:1854 [v2.10.3.13] SetDisplayAverageMode re-init.
     requestSpectrumAveragingClear();
+    resetDsrPastAverage();   // the rewound average too
     scheduleSettingsSave();
     update();
     announceDisplaySetting(QStringLiteral("DisplaySpectrumAveraging"));
@@ -7517,6 +7525,56 @@ void SpectrumWidget::attachDrawnRows(LocalReductionJob& job)
     job.input.wfRenderedPixels = m_wfRenderedPixels;
 }
 
+namespace {
+
+// One plane's reduction settings (prepareLocalReduction's, moved here on
+// 2026-11-30 so the rewound average takes the same).
+NereusSDR::PanReductionPlane reductionPlaneFor(SpectrumDetector detector,
+                                               SpectrumAveraging averaging,
+                                               float averageAlpha,
+                                               int averageTimeMs,
+                                               int displayIntervalMs)
+{
+    auto avengerMode = [](SpectrumAveraging m) -> int {
+        // Wire-format integer codes per WDSP analyzer.c:464 [v2.10.3.13].
+        switch (m) {
+        case SpectrumAveraging::None:         return 0;
+        case SpectrumAveraging::Recursive:    return 1;
+        case SpectrumAveraging::TimeWindow:   return 2;
+        case SpectrumAveraging::LogRecursive: return 3;
+        default: return 0;
+        }
+    };
+    // Reuse recomputeAverageAlphas' existing native timer authority for
+    // accepted call 51. Remote rows are already reduced by their endpoint.
+    constexpr int kMillisecondsPerSecond = 1000;
+    constexpr int kFallbackAverageFps = 30; // recomputeAverageAlphas existing fallback
+    const int intervalMs = displayIntervalMs;
+    const int averageFps = (intervalMs > 0)
+        ? qMax(1, kMillisecondsPerSecond / intervalMs) : kFallbackAverageFps;
+
+    NereusSDR::PanReductionPlane plane;
+    plane.detector      = detector;
+    plane.averageMode   = avengerMode(averaging);
+    plane.averageAlpha  = static_cast<double>(averageAlpha);
+    plane.averageFrames = SpectrumAvenger::windowFramesForTimeMs(averageTimeMs, averageFps);
+    return plane;
+}
+
+} // namespace
+
+NereusSDR::PanReductionPlane SpectrumWidget::spectrumReductionPlane() const
+{
+    return reductionPlaneFor(m_spectrumDetector, m_spectrumAveraging, m_spectrumAverageAlpha,
+                             m_spectrumAverageTimeMs, m_displayTimer.interval());
+}
+
+NereusSDR::PanReductionPlane SpectrumWidget::waterfallReductionPlane() const
+{
+    return reductionPlaneFor(m_waterfallDetector, m_waterfallAveraging, m_waterfallAverageAlpha,
+                             m_waterfallAverageTimeMs, m_displayTimer.interval());
+}
+
 std::optional<SpectrumWidget::LocalReductionJob> SpectrumWidget::prepareLocalReduction(
     int receiverId, const QVector<float>& binsLinear, double windowEnb,
     double dbmOffset, bool computedAfterInputPurge)
@@ -7623,17 +7681,6 @@ std::optional<SpectrumWidget::LocalReductionJob> SpectrumWidget::prepareLocalRed
     const bool islandVisible = (sliceCount > 0) && (islandWidth > 0);
     if (!islandVisible && !m_extendedMode) { return std::nullopt; }
 
-    auto avengerMode = [](SpectrumAveraging m) -> int {
-        // Wire-format integer codes per WDSP analyzer.c:464 [v2.10.3.13].
-        switch (m) {
-        case SpectrumAveraging::None:         return 0;
-        case SpectrumAveraging::Recursive:    return 1;
-        case SpectrumAveraging::TimeWindow:   return 2;
-        case SpectrumAveraging::LogRecursive: return 3;
-        default: return 0;
-        }
-    };
-
     LocalReductionJob job;
     NereusSDR::PanReductionInput& in = job.input;
     in.binsLinear = binsLinear;
@@ -7648,27 +7695,11 @@ std::optional<SpectrumWidget::LocalReductionJob> SpectrumWidget::prepareLocalRed
     cfg.spanHz         = m_bandwidthHz;
     cfg.streamCentreHz = m_ddcCenterHz;
     cfg.sampleRateHz   = m_sampleRateHz;
-    // Reuse recomputeAverageAlphas' existing native timer authority for
-    // accepted call 51. Remote rows are already reduced by their endpoint.
-    constexpr int kMillisecondsPerSecond = 1000;
-    constexpr int kFallbackAverageFps = 30; // recomputeAverageAlphas existing fallback
-    const int intervalMs = m_displayTimer.interval();
-    const int averageFps = (intervalMs > 0)
-        ? qMax(1, kMillisecondsPerSecond / intervalMs) : kFallbackAverageFps;
-
     // --- Spectrum plane: detector -> avenger -> m_renderedPixels (dBm) ---
-    in.spectrum.detector      = m_spectrumDetector;
-    in.spectrum.averageMode   = avengerMode(m_spectrumAveraging);
-    in.spectrum.averageAlpha  = static_cast<double>(m_spectrumAverageAlpha);
-    in.spectrum.averageFrames = SpectrumAvenger::windowFramesForTimeMs(
-        m_spectrumAverageTimeMs, averageFps);
+    in.spectrum = spectrumReductionPlane();
 
     // --- Waterfall plane: own detector + avenger -> m_wfRenderedPixels ---
-    in.waterfall.detector      = m_waterfallDetector;
-    in.waterfall.averageMode   = avengerMode(m_waterfallAveraging);
-    in.waterfall.averageAlpha  = static_cast<double>(m_waterfallAverageAlpha);
-    in.waterfall.averageFrames = SpectrumAvenger::windowFramesForTimeMs(
-        m_waterfallAverageTimeMs, averageFps);
+    in.waterfall = waterfallReductionPlane();
 
     // Pipeline state changed since the last frame reduced.
     in.clearSpectrumAveraging = m_pendingSpectrumAveragingClear;
@@ -10186,6 +10217,7 @@ void SpectrumWidget::setWaterfallLive(bool live)
         // Rewind (Task 24): the picture and the spectrum are live again.
         m_dsrRewound = false;
         m_dsrPastTrace = NereusSDR::DsrPastFrames{};
+        resetDsrPastAverage();
         m_dsrSpectrumInFlight = false;
         m_dsrDrawing = false;
         m_dsrRowsRefusal.clear();
@@ -10515,11 +10547,19 @@ void SpectrumWidget::setDsrRewound(bool rewound, qint64 playedUtcMs)
     const bool was = m_dsrRewound;
     m_dsrRewound = rewound;
     if (rewound) {
+        // Entering the past: its average starts from its first frame.
+        if (!was) {
+            resetDsrPastAverage();
+        }
         if (playedUtcMs > 0) {
             const int age = std::clamp(waterfallAgeForUtcMs(playedUtcMs), 0,
                                        maxWaterfallHistoryOffsetRows());
             // Already following: a row or two of drift is left alone.
             if (!was || std::abs(age - m_wfHistoryOffsetRows) > 2) {
+                // More is a jump in time: the average starts again there.
+                if (was) {
+                    resetDsrPastAverage();
+                }
                 m_wfHistoryOffsetRows = age;
             }
         }
@@ -10529,6 +10569,7 @@ void SpectrumWidget::setDsrRewound(bool rewound, qint64 playedUtcMs)
         askDsrPastSpectrum();
     } else {
         m_dsrPastTrace = NereusSDR::DsrPastFrames{};
+        resetDsrPastAverage();
         m_dsrSpectrumInFlight = false;
     }
     markOverlayDirty();
@@ -10584,13 +10625,18 @@ void SpectrumWidget::setDsrPastSpectrum(const NereusSDR::DsrPastFrames& frame)
     if (!m_dsrRewound) {
         return;
     }
+    // The PAST tag is in the static overlay: redrawn when it appears.
+    const bool tagWas = !m_dsrPastTrace.rows.isEmpty();
     m_dsrPastTrace = frame;
-    substituteDsrPastTrace();
-    updateReducedSpectrumOverlays();
+    averageDsrPastFrame();
+    updateReducedSpectrumOverlays();   // substitutes the trace first
+    // Drawn on the next display tick, as a live frame is (m_hasNewSpectrum),
+    // so answers that come unevenly still show at the display's own pace.
     m_hasNewSpectrum = true;
     emit spectrumFrameRendered();
-    markOverlayDirty();
-    update();
+    if (!tagWas && !m_dsrPastTrace.rows.isEmpty()) {
+        markOverlayDirty();
+    }
     // An answer that took a frame or more: the moment has moved on, so the
     // next is asked for now rather than on the next tick.
     askDsrPastSpectrum();
@@ -10601,12 +10647,59 @@ void SpectrumWidget::dsrPastSpectrumRefused()
     m_dsrSpectrumInFlight = false;
 }
 
+void SpectrumWidget::resetDsrPastAverage()
+{
+    m_dsrPastAvenger.clear();
+    m_dsrPastAveraged.clear();
+}
+
+void SpectrumWidget::averageDsrPastFrame()
+{
+    if (m_dsrPastTrace.rows.isEmpty()) {
+        return;
+    }
+    const QVector<float>& past = m_dsrPastTrace.rows.constFirst();
+    if (past.isEmpty()) {
+        return;
+    }
+    // The live trace's averaging, as PanSpectrumPipeline runs it on a live
+    // frame (SpectrumReducer::reduce: the avenger after the detector). The
+    // Core already took the Peak detector and the window's dBm offset
+    // (DsrPastRenderer::toPixels), so the points go in as linear power with
+    // no further scale.
+    const NereusSDR::PanReductionPlane plane = spectrumReductionPlane();
+    // After a reset (resetDsrPastAverage) or a new layout the average
+    // starts from this frame.
+    const bool fresh = m_dsrPastAveraged.size() != past.size();
+    if (m_dsrPastAvenger.numPixels() != past.size()) {
+        m_dsrPastAvenger.resize(int(past.size()));
+    }
+    if (plane.averageMode == SpectrumAvenger::kTimeWindowMode) {
+        m_dsrPastAvenger.setNumAverage(plane.averageFrames);
+    }
+    QVector<float> linear(past.size());
+    for (qsizetype k = 0; k < past.size(); ++k) {
+        linear[k] = std::pow(10.0f, past[k] / 10.0f);
+    }
+    // Fresh, it starts from this frame rather than climbing from WDSP's
+    // starting value (-160 dB in Log Recursive): the first frame there is
+    // drawn as it is and the next ones average onto it, as a warm live
+    // trace looks.
+    if (fresh) {
+        m_dsrPastAvenger.clear();
+        m_dsrPastAvenger.startFrom(linear, plane.averageMode, 1.0);
+    }
+    m_dsrPastAvenger.apply(linear, plane.averageMode, plane.averageAlpha, 1.0, {}, false, 0.0,
+                           m_dsrPastAveraged);
+}
+
 void SpectrumWidget::substituteDsrPastTrace()
 {
     if (!m_dsrRewound || m_dsrPastTrace.rows.isEmpty() || m_dsrPastTrace.hzPerBin <= 0.0) {
         return;
     }
-    const QVector<float>& past = m_dsrPastTrace.rows.constFirst();
+    const QVector<float>& past = m_dsrPastAveraged.size() == m_dsrPastTrace.rows.constFirst().size()
+        ? m_dsrPastAveraged : m_dsrPastTrace.rows.constFirst();
     const int n = !m_renderedPixels.isEmpty() ? int(m_renderedPixels.size())
                                               : qMax(width() - effectiveStripW(), 800);
     if (m_renderedPixels.size() != n) {
@@ -10618,6 +10711,14 @@ void SpectrumWidget::substituteDsrPastTrace()
         const double k = std::floor((hz - m_dsrPastTrace.firstBinHz) / m_dsrPastTrace.hzPerBin);
         m_renderedPixels[x] = k >= 0.0 && k < double(past.size())
             ? past[qsizetype(k)] : NereusSDR::DsrPastRenderer::kFloorDbm;
+    }
+    // The visual notch dents the past trace as a live one (the pipeline's
+    // notchDent), and the S-meter reads it undented (measurementPixels).
+    if (visualNotchWillDent()) {
+        m_undentedPixels = m_renderedPixels;
+        applyVisualNotchDent(m_renderedPixels);
+    } else {
+        m_undentedPixels.clear();
     }
 }
 
@@ -10646,6 +10747,8 @@ void SpectrumWidget::dsrPlayFromTop()
     }
     m_dsrPlayRefusal.clear();
     markOverlayDirty();
+    // A new moment: the past average starts again from its first frame.
+    resetDsrPastAverage();
     if (m_dsrRewound) {
         // Already playing the past: the sound follows the picture's top.
         emit dsrPastSeekWanted(waterfallTopUtcMs());

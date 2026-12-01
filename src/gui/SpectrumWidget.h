@@ -1,4 +1,10 @@
 // Modification history (NereusSDR):
+//   2026-11-30 - Rewound, the past spectrum is averaged as the live trace
+//                is (m_dsrPastAvenger, spectrumReductionPlane), starting
+//                fresh on entering, leaving or jumping (resetDsrPastAverage),
+//                and dented by the visual notch; an answer is drawn on the
+//                next display tick, not at once. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-11-30 - The waterfall ring holds kWaterfallRingMarginRows rows
 //                below the rows shown (m_wfVisibleRows), so the bottom
 //                edge of a picture held back after a stall shows real
@@ -4026,6 +4032,12 @@ private:
     void  drawDsrOverlay(QPainter& p, const QRect& specRect, const QRect& wfRect);
     void  layoutDsrChildren();
     void  substituteDsrPastTrace();
+    // Steps the rewound average (m_dsrPastAvenger) with the newest past
+    // frame, as the live pipeline steps its average with a live frame.
+    void  averageDsrPastFrame();
+    // The rewound average starts again from the next past frame: on
+    // entering or leaving rewind, a jump in time, an averaging mode change.
+    void  resetDsrPastAverage();
     void  askDsrPastSpectrum();
     qint64 dsrPlayingUtcMs();
     void  dsrGotoSubmit();
@@ -4359,6 +4371,10 @@ private:
     bool m_pendingReplan{false};
     void requestSpectrumAveragingClear() { m_pendingSpectrumAveragingClear = true; }
     void requestWaterfallAveragingClear() { m_pendingWaterfallAveragingClear = true; }
+    // The spectrum plane's detector and averaging as a live frame is
+    // reduced with them now; the rewound average takes the same.
+    NereusSDR::PanReductionPlane spectrumReductionPlane() const;
+    NereusSDR::PanReductionPlane waterfallReductionPlane() const;
     // Takes the frame's settings, as updateSpectrumLinear did before it
     // reduced; empty when the frame draws nothing.
     std::optional<LocalReductionJob> prepareLocalReduction(
@@ -4489,6 +4505,14 @@ private:
     double          m_dsrCacheSpanHz{0.0};
     int             m_dsrCacheWidth{0};
     NereusSDR::DsrPastFrames m_dsrPastTrace;
+    // The past frames averaged with the pan's own spectrum averaging (mode,
+    // time and frame rate, spectrumReductionPlane) in the answer's points,
+    // in an average of their own so nothing of the live trace smears into
+    // the past or back. It starts from its first frame
+    // (SpectrumAvenger::startFrom), as a warm live trace looks, not from
+    // WDSP's starting value. Empty until the first frame after a reset.
+    NereusSDR::SpectrumAvenger m_dsrPastAvenger;
+    QVector<float>  m_dsrPastAveraged;
     bool            m_dsrSpectrumInFlight{false};
     qint64          m_dsrSpectrumAskedMs{0};
     // The picture's top moment, and when it got there: the moment playing

@@ -38,6 +38,9 @@
 //                                    it taken out (unseededDb), and
 //                                    warmAfterFrames().
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-11-30  J.J. Boyd / KG4VCF  startFrom(): start the average from a
+//                                    frame (the rewound spectrum).
+//                                    AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -191,6 +194,31 @@ void SpectrumAvenger::unseededDb(double scale, QVector<float>& pixelsOut) const
             pixelsOut[i] = static_cast<float>(tenLog10(scale * power));
         }
     }
+}
+
+void SpectrumAvenger::startFrom(const QVector<float>& tPixels, int avMode, double scale)
+{
+    const int numPixels = m_avSum.size();
+    if (numPixels == 0 || tPixels.size() != numPixels) {
+        return;
+    }
+    switch (avMode) {
+    case -1:
+    case 1:
+        for (int i = 0; i < numPixels; ++i) {
+            m_avSum[i] = tPixels[i];
+        }
+        break;
+    case 3:
+        for (int i = 0; i < numPixels; ++i) {
+            m_avSum[i] = tenLog10(scale * tPixels[i]);
+        }
+        break;
+    default:
+        return;   // window and none start from their first frame
+    }
+    m_needsInitialization = false;
+    m_seedShare = 0.0;
 }
 
 bool SpectrumAvenger::warmAfterFrames(int frames, int avMode, double avBackmult, int numAverage)
