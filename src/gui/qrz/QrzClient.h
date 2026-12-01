@@ -11,6 +11,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30 - lookupQuietly: a lookup for the rotor that shares the
+//                 session key and the cache but sends no signal, so the
+//                 QRZ panel neither shows it nor loses its own lookup.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code (Opus 5.5).
 //   2026-11-30 - qrzPrimaryImageUrl removed (no callsign-page download).
 //                 A session cache of found records: the same call twice in
 //                 one run asks QRZ once; cleared by clearCache and a new
@@ -126,6 +131,14 @@ public:
     // Forgets the records found so far. Sign-out calls it; a new username
     // does it too.
     void clearCache() { m_cache.clear(); }
+    // Looks the call up for the rotor, without a signal: the panel's own
+    // lookup keeps running and the panel shows nothing new. Shares the
+    // session key and the cache. done(true, record) when found; done(false,
+    // {}) when not found, on any failure, with no username and password,
+    // or when the username or password changed meanwhile. A cached call is
+    // answered before this returns.
+    using RecordHandler = std::function<void(bool found, const QrzRecord& record)>;
+    void lookupQuietly(const QString& callsign, RecordHandler done);
 
     // Replaces the HTTPS port. deliver(body, error) is called with the
     // reply body, or with an empty body and the reason it did not arrive.
@@ -144,6 +157,10 @@ signals:
 
 private:
     void startLogin(int generation);
+    QUrl loginUrl() const;
+    QUrl lookupUrl(const QString& call) const;
+    void quietLogin(const QString& call, int credentialEpoch, bool retried, RecordHandler done);
+    void quietLookup(const QString& call, int credentialEpoch, bool retried, RecordHandler done);
     void startLookup(int generation);
     QUrl requestUrl(const QList<std::pair<QString, QString>>& fields) const;
     void request(const QUrl& url, const std::function<void(const QrzReply&, const QString&)>& done);
@@ -157,6 +174,9 @@ private:
     bool m_retried = false;
     bool m_signInOnly = false;
     int m_generation = 0;
+    // Changes with the username or password; a quiet lookup started under
+    // other credentials gives up.
+    int m_credentialEpoch = 0;
     struct CachedLookup {
         QrzRecord record;
         QString notice;

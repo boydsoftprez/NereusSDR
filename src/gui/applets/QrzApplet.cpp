@@ -5,6 +5,13 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-11-30 - QRZ position steers the rotor: under the card, "Beam 47°
+//                 (long path 227°), 7,420 km (4,610 mi)" from the station's
+//                 grid square to the QRZ location (lat/lon, else the grid),
+//                 and Turn beam to the short path, greyed with the reason
+//                 when there is no rotor, no grid square or no location.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code
+//                 (Opus 5.5).
 //   2026-11-30 - JJ's shape change (review I4, I5): the public callsign
 //                 page is no longer downloaded or read, and no request
 //                 poses as a browser. The photo comes only from the XML
@@ -54,6 +61,11 @@
 #include "QrzApplet.h"
 
 #include "core/AppSettings.h"
+#include "core/QrzBeam.h"
+#include "core/SpotSourceHost.h"
+#include "core/StationRotorController.h"
+#include "models/RadioModel.h"
+#include "models/RotorCommandSink.h"
 
 #include <QCheckBox>
 #include <QDesktopServices>
@@ -167,6 +179,7 @@ QrzApplet::QrzApplet(RadioModel* model, QWidget* parent)
     : AppletWidget(model, parent)
     , m_client(new QrzClient(this))
     , m_network(new QNetworkAccessManager(this))
+    , m_rotorCommands(model)
 {
     // The container gives this panel the leftover height. placeFields()
     // centers the sign-in in it, or puts a finished lookup at the top.
@@ -205,6 +218,10 @@ QrzApplet::QrzApplet(RadioModel* model, QWidget* parent)
         }
         showFailure(error);
     });
+    if (model != nullptr) {
+        // A remote Core's link comes and goes, and with it the rotor.
+        connect(model, &RadioModel::stationLinkStateChanged, this, [this]() { updateBeam(); });
+    }
     loadAccount();
 }
 
@@ -325,6 +342,31 @@ void QrzApplet::buildUi()
     m_notice->setStyleSheet(QStringLiteral("QLabel { color: #8ea0b0; font-size: 15px; }"));
     resultLayout->addWidget(m_notice);
 
+    // The beam heading to the station and Turn beam.
+    auto* beamRow = new QHBoxLayout;
+    beamRow->setSpacing(8);
+    m_beam = new QLabel(m_resultPane);
+    m_beam->setObjectName(QStringLiteral("qrzBeam"));
+    m_beam->setWordWrap(true);
+    m_beam->setTextFormat(Qt::PlainText);
+    m_beam->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_beam->setStyleSheet(QStringLiteral("QLabel { color: #dce6f0; font-size: 15px; }"));
+    m_beam->setVisible(false);
+    beamRow->addWidget(m_beam, 1);
+    m_turnBeam = new QPushButton(tr("Turn beam"), m_resultPane);
+    m_turnBeam->setObjectName(QStringLiteral("qrzTurnBeam"));
+    m_turnBeam->setStyleSheet(QString::fromLatin1(kButtonStyle));
+    m_turnBeam->setEnabled(false);
+    beamRow->addWidget(m_turnBeam, 0, Qt::AlignRight);
+    resultLayout->addLayout(beamRow);
+    m_beamStatus = new QLabel(m_resultPane);
+    m_beamStatus->setObjectName(QStringLiteral("qrzBeamStatus"));
+    m_beamStatus->setWordWrap(true);
+    m_beamStatus->setTextFormat(Qt::PlainText);
+    m_beamStatus->setStyleSheet(QStringLiteral("QLabel { color: #e07070; font-size: 14px; }"));
+    m_beamStatus->setVisible(false);
+    resultLayout->addWidget(m_beamStatus);
+
     m_openPage = new QPushButton(tr("Open on QRZ.com"), m_resultPane);
     m_openPage->setObjectName(QStringLiteral("qrzOpenPage"));
     m_openPage->setStyleSheet(QString::fromLatin1(kButtonStyle));
@@ -406,6 +448,7 @@ void QrzApplet::buildUi()
         m_openPage->setEnabled(!qrzNormalizeCall(text).isEmpty());
     });
     connect(m_openPage, &QPushButton::clicked, this, [this]() { openPage(m_call->text()); });
+    connect(m_turnBeam, &QPushButton::clicked, this, [this]() { turnBeam(); });
     connect(m_browserCall, &QLineEdit::textChanged, this, [browserOpen](const QString& text) {
         browserOpen->setEnabled(!qrzNormalizeCall(text).isEmpty());
     });
@@ -552,6 +595,12 @@ void QrzApplet::clearDetails()
     m_name->clear();
     m_name->setVisible(false);
     showDetailLines({});
+    m_position.reset();
+    if (m_beamStatus != nullptr) {
+        m_beamStatus->clear();
+        m_beamStatus->setVisible(false);
+    }
+    updateBeam();
 }
 
 void QrzApplet::showDetailLines(const QStringList& lines)
@@ -640,6 +689,10 @@ void QrzApplet::showRecord(const QrzRecord& record, const QString& notice)
     setStatus(record.call.isEmpty() ? qrzNormalizeCall(m_call->text()) : record.call, QStringLiteral("#c8d8e8"));
     m_notice->setText(notice);
     m_notice->setVisible(!notice.isEmpty());
+    m_position = QrzBeam::position({record.lat, record.lon, record.grid});
+    m_beamStatus->clear();
+    m_beamStatus->setVisible(false);
+    updateBeam();
     if (!record.imageUrl.isEmpty()) {
         fetchImage(record.imageUrl, m_generation);
     } else if (notice.contains(QStringLiteral("subscri"), Qt::CaseInsensitive)) {
@@ -802,6 +855,56 @@ void QrzApplet::openPage(const QString& callsign)
     const QByteArray encoded = QUrl::toPercentEncoding(call, "/");
     QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.qrz.com/db/")
                                    + QString::fromUtf8(encoded)));
+}
+
+void QrzApplet::setRotorCommandsForTest(RotorCommandSink* commands)
+{
+    m_rotorCommands = commands;
+    updateBeam();
+}
+
+void QrzApplet::updateBeam()
+{
+    if (m_beam == nullptr || m_turnBeam == nullptr) {
+        return;
+    }
+    const QString grid = SpotSourceHost::freedvGridSquare();
+    const std::optional<QrzBeam::Aim> aim =
+        m_position ? QrzBeam::aim(grid, *m_position) : std::nullopt;
+    m_beam->setText(aim ? QrzBeam::aimText(*aim) : QString{});
+    m_beam->setVisible(aim.has_value());
+
+    // Greyed with the reason, never hidden: no rotor, then no grid square,
+    // then no location.
+    QString reason;
+    if (m_rotorCommands == nullptr) {
+        reason = StationRotorController::noRotorReason();
+    } else if (QString why; !m_rotorCommands->rotorControlAvailable(&why)) {
+        reason = why.isEmpty() ? StationRotorController::noRotorReason() : why;
+    } else if (!GreatCircle::fromMaidenhead(grid).has_value()) {
+        reason = noStationGridReason();
+    } else if (!m_position) {
+        reason = noLocationReason();
+    }
+    m_turnBeam->setEnabled(reason.isEmpty());
+    m_turnBeam->setToolTip(reason);
+}
+
+void QrzApplet::turnBeam()
+{
+    updateBeam();
+    if (!m_turnBeam->isEnabled() || !m_position) {
+        return;
+    }
+    const std::optional<QrzBeam::Aim> aim =
+        QrzBeam::aim(SpotSourceHost::freedvGridSquare(), *m_position);
+    if (!aim) {
+        return;
+    }
+    QString reason;
+    const bool sent = m_rotorCommands->requestRotorTarget(aim->shortPathDeg, -1.0, &reason);
+    m_beamStatus->setText(sent ? QString{} : reason);
+    m_beamStatus->setVisible(!sent && !reason.isEmpty());
 }
 
 QUrl qrzBrowserPageUrl(const QString& call)

@@ -6,6 +6,10 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-11-30 - lookupQuietly for the rotor (no signals; shares the
+//                 session key and the cache); loginUrl and lookupUrl.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code (Opus 5.5).
 //   2026-11-30 - qrzPrimaryImageUrl removed: NereusSDR no longer reads the
 //                 public callsign page. lookup answers a call found earlier
 //                 in this run from m_cache without a request; a new
@@ -186,6 +190,7 @@ void QrzClient::setCredentials(const QString& username, const QString& password)
     m_password = password;
     m_sessionKey.clear();
     ++m_generation;
+    ++m_credentialEpoch;
 }
 
 bool QrzClient::hasCredentials() const
@@ -274,24 +279,101 @@ void QrzClient::request(const QUrl& url, const std::function<void(const QrzReply
     });
 }
 
-void QrzClient::startLogin(int generation)
+QUrl QrzClient::loginUrl() const
 {
-    const QUrl url = requestUrl({
+    return requestUrl({
         {QStringLiteral("username"), m_username},
         {QStringLiteral("password"), m_password},
         {QStringLiteral("agent"), QStringLiteral("NereusSDR")}});
-    request(url, [this, generation](const QrzReply& reply, const QString& transportError) {
+}
+
+QUrl QrzClient::lookupUrl(const QString& call) const
+{
+    return requestUrl({
+        {QStringLiteral("s"), m_sessionKey},
+        {QStringLiteral("callsign"), call}});
+}
+
+void QrzClient::startLogin(int generation)
+{
+    request(loginUrl(), [this, generation](const QrzReply& reply, const QString& transportError) {
         handleLogin(generation, reply, transportError);
     });
 }
 
 void QrzClient::startLookup(int generation)
 {
-    const QUrl url = requestUrl({
-        {QStringLiteral("s"), m_sessionKey},
-        {QStringLiteral("callsign"), m_call}});
-    request(url, [this, generation](const QrzReply& reply, const QString& transportError) {
+    request(lookupUrl(m_call), [this, generation](const QrzReply& reply, const QString& transportError) {
         handleLookup(generation, reply, transportError);
+    });
+}
+
+void QrzClient::lookupQuietly(const QString& callsign, RecordHandler done)
+{
+    const QString call = qrzNormalizeCall(callsign);
+    if (call.isEmpty() || !hasCredentials()) {
+        done(false, QrzRecord{});
+        return;
+    }
+    if (const auto cached = m_cache.constFind(call); cached != m_cache.constEnd()) {
+        done(true, cached->record);
+        return;
+    }
+    if (m_sessionKey.isEmpty()) {
+        quietLogin(call, m_credentialEpoch, false, std::move(done));
+    } else {
+        quietLookup(call, m_credentialEpoch, false, std::move(done));
+    }
+}
+
+void QrzClient::quietLogin(const QString& call, int credentialEpoch, bool retried, RecordHandler done)
+{
+    request(loginUrl(), [this, call, credentialEpoch, retried, done](const QrzReply& reply,
+                                                                     const QString& transportError) {
+        if (credentialEpoch != m_credentialEpoch || !transportError.isEmpty()
+            || !reply.parseError.isEmpty() || reply.sessionKey.isEmpty()) {
+            done(false, QrzRecord{});
+            return;
+        }
+        m_sessionKey = reply.sessionKey;
+        quietLookup(call, credentialEpoch, retried, done);
+    });
+}
+
+void QrzClient::quietLookup(const QString& call, int credentialEpoch, bool retried, RecordHandler done)
+{
+    request(lookupUrl(call), [this, call, credentialEpoch, retried, done](const QrzReply& reply,
+                                                                          const QString& transportError) {
+        if (credentialEpoch != m_credentialEpoch || !transportError.isEmpty()
+            || !reply.parseError.isEmpty()) {
+            done(false, QrzRecord{});
+            return;
+        }
+        // The same rule as handleLookup: a dropped key logs in again once,
+        // unless QRZ refused the connection.
+        const bool refused = reply.error.contains(QStringLiteral("Connection refused"), Qt::CaseInsensitive);
+        if (reply.sessionKey.isEmpty() && !retried && !refused) {
+            m_sessionKey.clear();
+            quietLogin(call, credentialEpoch, true, done);
+            return;
+        }
+        if (!reply.sessionKey.isEmpty()) {
+            m_sessionKey = reply.sessionKey;
+        }
+        if (!reply.hasCallsign) {
+            done(false, QrzRecord{});
+            return;
+        }
+        QString notice = reply.message;
+        if (notice.isEmpty() && reply.subExp.compare(QStringLiteral("non-subscriber"), Qt::CaseInsensitive) == 0) {
+            notice = tr("A QRZ XML subscription is required for the full record.");
+        }
+        QrzRecord record = reply.callsign;
+        if (record.call.isEmpty()) {
+            record.call = call;
+        }
+        m_cache.insert(call, CachedLookup{record, notice});
+        done(true, record);
     });
 }
 

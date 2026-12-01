@@ -16,6 +16,13 @@
 // Modification history (NereusSDR):
 //   2026-10-08  J.J. Boyd / KG4VCF  Created (rotor control plan, Task 8).
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-11-30  J.J. Boyd / KG4VCF  QRZ position steers the rotor: Turn
+//                                    beam and auto-turn aim at the QRZ
+//                                    location when QRZ answers in time, and
+//                                    turn as before when it cannot be asked,
+//                                    finds nothing or is too slow.
+//                                    AI-assisted via Anthropic Claude Code
+//                                    (Opus 5.5).
 
 #include <QAction>
 #include <QCheckBox>
@@ -32,6 +39,7 @@
 #include "core/GreatCircle.h"
 #include "core/PotaClient.h"
 #include "core/PskReporterClient.h"
+#include "core/QrzBeam.h"
 #include "core/SpotCollectorClient.h"
 #include "core/StationRotorController.h"
 #include "core/WsjtxClient.h"
@@ -289,6 +297,98 @@ private slots:
                                          QStringLiteral("JO62"));
         const double fromBerlin = localBearing(m_dxcc, kCall, QStringLiteral("JO62"));
         QVERIFY(std::abs(turner.bearingFor(kCall, -1.0) - fromBerlin) <= 0.05);
+    }
+
+    // ── QRZ position steers the rotor ─────────────────────────────
+
+    void aQrzLocationInTimeTurnsToItsHeading()
+    {
+        RotorModel rotor;
+        rotor.setState(connectedRotor());
+        FakeSink sink;
+        SpotBeamTurner turner(&sink, &rotor, &m_dxcc);
+        const GeoPosition jo65 = *GreatCircle::fromMaidenhead(QStringLiteral("JO65"));
+        const double expected = *GreatCircle::bearingFromGrid(kGrid, jo65);
+        QStringList asked;
+        turner.setQrzLookup([&asked, jo65](const QString& call, const QrzBeam::Answer& answer) {
+            asked.append(call);
+            answer(jo65);
+            return true;
+        });
+
+        // A spot without a served bearing, and one with: QRZ wins for both.
+        QVERIFY(turner.turnBeam(QStringLiteral("ja1abc"), -1.0));
+        QVERIFY(turner.turnBeam(kCall, 330.4));
+        QCOMPARE(asked, QStringList({kCall, kCall}));
+        QCOMPARE(sink.targets.size(), 2);
+        QVERIFY(std::abs(sink.targets.at(0).azimuth - expected) < 1e-9);
+        QCOMPARE(sink.targets.at(0).elevation, -1.0);
+        QVERIFY(std::abs(sink.targets.at(1).azimuth - expected) < 1e-9);
+        QVERIFY(sink.calls.isEmpty());
+
+        // Auto-turn on tune follows the same rule.
+        SpotBeamTurner::setTurnOnTune(true);
+        turner.spotTuned(kCall, -1.0);
+        QCOMPARE(sink.targets.size(), 3);
+        QVERIFY(sink.calls.isEmpty());
+
+        // An answer that comes later, inside the wait, still turns.
+        QrzBeam::Answer pending;
+        turner.setQrzLookup([&pending](const QString&, const QrzBeam::Answer& answer) {
+            pending = answer;
+            return true;
+        });
+        QVERIFY(turner.turnBeam(kCall, -1.0));
+        QCOMPARE(sink.sent(), 3);
+        pending(jo65);
+        QCOMPARE(sink.targets.size(), 4);
+    }
+
+    void withoutAQrzLocationTheTurnIsAsBefore()
+    {
+        RotorModel rotor;
+        rotor.setState(connectedRotor());
+        FakeSink sink;
+        SpotBeamTurner turner(&sink, &rotor, &m_dxcc);
+
+        // Not signed in: QRZ cannot be asked.
+        turner.setQrzLookup([](const QString&, const QrzBeam::Answer&) { return false; });
+        QVERIFY(turner.turnBeam(kCall, -1.0));
+        QVERIFY(turner.turnBeam(kCall, 330.4));
+        QCOMPARE(sink.calls.size(), 1);
+        QCOMPARE(sink.calls.at(0).first, kCall);
+        QCOMPARE(sink.targets.size(), 1);
+        QCOMPARE(sink.targets.at(0).azimuth, 330.4);
+
+        // Not found.
+        turner.setQrzLookup([](const QString&, const QrzBeam::Answer& answer) {
+            answer(std::nullopt);
+            return true;
+        });
+        QVERIFY(turner.turnBeam(kCall, -1.0));
+        QCOMPARE(sink.calls.size(), 2);
+
+        // QRZ too slow: the old turn after the wait, and the late answer
+        // is ignored.
+        QrzBeam::Answer pending;
+        turner.setQrzLookup([&pending](const QString&, const QrzBeam::Answer& answer) {
+            pending = answer;
+            return true;
+        });
+        turner.setQrzWaitMsForTest(30);
+        QVERIFY(turner.turnBeam(kCall, -1.0));
+        QCOMPARE(sink.calls.size(), 2);
+        QTRY_COMPARE(sink.calls.size(), 3);
+        pending(*GreatCircle::fromMaidenhead(QStringLiteral("JO65")));
+        QCOMPARE(sink.targets.size(), 1);
+        QCOMPARE(sink.calls.size(), 3);
+
+        // A refusal when the turn goes after the wait is said on turnRefused.
+        QSignalSpy refused(&turner, &SpotBeamTurner::turnRefused);
+        sink.accept = false;
+        QVERIFY(turner.turnBeam(kCall, -1.0));
+        QTRY_COMPARE(refused.count(), 1);
+        QCOMPARE(refused.at(0).at(0).toString(), sink.refusal);
     }
 
     void withoutARotorTurnBeamIsGreyedWithTheReason_data()

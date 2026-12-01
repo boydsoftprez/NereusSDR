@@ -1,6 +1,11 @@
 // no-port-check: NereusSDR-original.
 // QRZ XML lookup: session, encoded password, and the applet card.
 // Modification history (NereusSDR):
+//   2026-11-30 - QRZ position steers the rotor: QrzBeam (lat/lon before
+//                 the grid, FN31pr to JO65 heading and distance, the wait),
+//                 the quiet lookup, and the card's beam line and Turn beam.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code
+//                 (Opus 5.5).
 //   2026-11-30 - JJ's shape change: the page-scrape test is gone; a record
 //                 without an image makes no photo request and says why; a
 //                 refused photo says it could not be loaded; Lookup on QRZ
@@ -35,6 +40,11 @@
 #include "gui/applets/QrzApplet.h"
 #include "gui/qrz/QrzClient.h"
 #include "core/AppSettings.h"
+#include "core/GreatCircle.h"
+#include "core/QrzBeam.h"
+#include "models/RotorCommandSink.h"
+
+#include <cmath>
 
 using namespace NereusSDR;
 
@@ -186,6 +196,12 @@ private slots:
     void lookup_routes_to_the_panel_only_with_credentials();
     void sign_in_form_opens_a_call_on_qrz_and_says_where_the_password_is_kept();
     void same_call_twice_asks_qrz_once();
+    void beam_position_prefers_lat_lon_then_grid();
+    void beam_aim_fn31pr_to_jo65();
+    void beam_wait_takes_the_first_of_answer_and_timeout();
+    void quiet_lookup_shares_the_cache_and_sends_no_signal();
+    void card_shows_the_beam_and_turns_the_rotor();
+    void card_greys_turn_beam_with_the_reason();
 };
 
 void TstQrzLookup::init()
@@ -783,6 +799,281 @@ void TstQrzLookup::same_call_twice_asks_qrz_once()
     client.setCredentials(QStringLiteral("K1ABC"), QStringLiteral("secret"));
     client.lookup(QStringLiteral("AA7BQ"));
     QCOMPARE(script.lookups, 3);
+}
+
+namespace {
+
+class FakeRotor : public RotorCommandSink {
+public:
+    QList<double> targets;
+    bool available = true;
+    QString unavailableReason =
+        QStringLiteral("This Core does not control a rotor. Updating the Core may help.");
+    bool accept = true;
+    QString refusal = QStringLiteral("The rotor is not connected.");
+
+    bool rotorControlAvailable(QString* reason) const override
+    {
+        if (!available && reason != nullptr) { *reason = unavailableReason; }
+        return available;
+    }
+    bool requestRotorTarget(double azimuthDeg, double, QString* reason) override
+    {
+        if (!accept) {
+            if (reason != nullptr) { *reason = refusal; }
+            return false;
+        }
+        targets.append(azimuthDeg);
+        return true;
+    }
+    bool requestStopRotor(QString*) override { return true; }
+    bool requestTurnRotorToCall(const QString&, bool, QString*) override { return true; }
+    bool requestNudgeRotor(Nudge, bool, QString*) override { return true; }
+    bool requestConfigureRotor(const Setup&, QString*) override { return true; }
+    bool requestRotorPresets(const QString&, QString*) override { return true; }
+    quint32 lastRotorCommandId() const override { return 0; }
+};
+
+const QString kGridKey = QStringLiteral("FreeDvReporter/GridSquare");
+
+QString degreeSign()
+{
+    return QString(QChar(0x00B0));
+}
+
+} // namespace
+
+void TstQrzLookup::beam_position_prefers_lat_lon_then_grid()
+{
+    const QrzReply reply = parseQrzXml(kCall);
+    QCOMPARE(reply.callsign.lat, QStringLiteral("33.7"));
+    QCOMPARE(reply.callsign.lon, QStringLiteral("-111.8"));
+
+    const auto both = QrzBeam::position({reply.callsign.lat, reply.callsign.lon, reply.callsign.grid});
+    QVERIFY(both.has_value());
+    QCOMPARE(both->latitudeDeg, 33.7);
+    QCOMPARE(both->longitudeDeg, -111.8);
+
+    const GeoPosition jo65 = *GreatCircle::fromMaidenhead(QStringLiteral("JO65"));
+    const QList<QrzLocation> gridOnly = {
+        {QString{}, QString{}, QStringLiteral("JO65")},
+        {QStringLiteral("55.5"), QString{}, QStringLiteral("JO65")},
+        {QStringLiteral("north"), QStringLiteral("13"), QStringLiteral("JO65")},
+        {QStringLiteral("95"), QStringLiteral("13"), QStringLiteral("JO65")},
+        {QStringLiteral("55"), QStringLiteral("190"), QStringLiteral("JO65")},
+        {QStringLiteral("0"), QStringLiteral("0"), QStringLiteral("JO65")},
+    };
+    for (const QrzLocation& location : gridOnly) {
+        const auto at = QrzBeam::position(location);
+        QVERIFY(at.has_value());
+        QCOMPARE(at->latitudeDeg, jo65.latitudeDeg);
+        QCOMPARE(at->longitudeDeg, jo65.longitudeDeg);
+    }
+    QVERIFY(!QrzBeam::position({}).has_value());
+    QVERIFY(!QrzBeam::position({QString{}, QString{}, QStringLiteral("ZZ99")}).has_value());
+}
+
+void TstQrzLookup::beam_aim_fn31pr_to_jo65()
+{
+    const GeoPosition jo65 = *GreatCircle::fromMaidenhead(QStringLiteral("JO65"));
+    const auto aim = QrzBeam::aim(QStringLiteral("FN31pr"), jo65);
+    QVERIFY(aim.has_value());
+    QCOMPARE(aim->shortPathDeg, *GreatCircle::bearingFromGrid(QStringLiteral("FN31pr"), jo65));
+    QCOMPARE(aim->longPathDeg, GreatCircle::longPathBearingDeg(aim->shortPathDeg));
+    // Worked separately on the same sphere: 43.905 degrees, 6064.2 km.
+    QVERIFY(std::abs(aim->shortPathDeg - 43.905) < 0.001);
+    QVERIFY(std::abs(aim->longPathDeg - 223.905) < 0.001);
+    QVERIFY(std::abs(aim->distanceKm - 6064.2) < 0.1);
+    QCOMPARE(QrzBeam::aimText(*aim, QLocale(QLocale::English, QLocale::UnitedStates)),
+             QStringLiteral("Beam 44%1 (long path 224%1), 6,064 km (3,768 mi)").arg(degreeSign()));
+    QVERIFY(!QrzBeam::aim(QString{}, jo65).has_value());
+    QVERIFY(!QrzBeam::aim(QStringLiteral("FN3"), jo65).has_value());
+}
+
+void TstQrzLookup::beam_wait_takes_the_first_of_answer_and_timeout()
+{
+    QObject context;
+    const GeoPosition jo65 = *GreatCircle::fromMaidenhead(QStringLiteral("JO65"));
+    QList<std::optional<GeoPosition>> decided;
+    const auto decide = [&decided](std::optional<GeoPosition> at) { decided.append(at); };
+    QrzBeam::Answer pending;
+    const QrzBeam::Lookup slow = [&pending](const QString&, const QrzBeam::Answer& answer) {
+        pending = answer;
+        return true;
+    };
+
+    // No lookup, or QRZ cannot be asked: none, at once.
+    QrzBeam::awaitPosition(&context, QrzBeam::Lookup{}, QStringLiteral("OZ1ABC"), 30, decide);
+    QrzBeam::awaitPosition(&context, [](const QString&, const QrzBeam::Answer&) { return false; },
+                           QStringLiteral("OZ1ABC"), 30, decide);
+    QCOMPARE(decided.size(), 2);
+    QVERIFY(!decided.at(0).has_value());
+    QVERIFY(!decided.at(1).has_value());
+
+    // Answered at once.
+    QrzBeam::awaitPosition(&context, [jo65](const QString&, const QrzBeam::Answer& answer) {
+        answer(jo65);
+        return true;
+    }, QStringLiteral("OZ1ABC"), 30, decide);
+    QCOMPARE(decided.size(), 3);
+    QVERIFY(decided.at(2).has_value());
+
+    // No answer: none after the wait, and the late answer is ignored.
+    QrzBeam::awaitPosition(&context, slow, QStringLiteral("OZ1ABC"), 30, decide);
+    QCOMPARE(decided.size(), 3);
+    QTRY_COMPARE(decided.size(), 4);
+    QVERIFY(!decided.at(3).has_value());
+    pending(jo65);
+    QCOMPARE(decided.size(), 4);
+
+    // Answered inside the wait: the timer adds nothing after it.
+    QrzBeam::awaitPosition(&context, slow, QStringLiteral("OZ1ABC"), 30, decide);
+    pending(jo65);
+    QCOMPARE(decided.size(), 5);
+    QVERIFY(decided.at(4).has_value());
+    QTest::qWait(60);
+    QCOMPARE(decided.size(), 5);
+}
+
+void TstQrzLookup::quiet_lookup_shares_the_cache_and_sends_no_signal()
+{
+    Script script;
+    QrzClient client;
+    client.setTransportForTest(scripted(&script));
+    QSignalSpy ready(&client, &QrzClient::lookupReady);
+    QSignalSpy failed(&client, &QrzClient::lookupFailed);
+    QList<std::pair<bool, QString>> answers;
+    const auto done = [&answers](bool found, const QrzRecord& record) {
+        answers.append({found, record.lat + QLatin1Char(',') + record.lon});
+    };
+
+    // No credentials: not found, nothing asked.
+    client.lookupQuietly(QStringLiteral("aa7bq"), done);
+    QCOMPARE(answers.size(), 1);
+    QVERIFY(!answers.at(0).first);
+    QCOMPARE(script.logins + script.lookups, 0);
+
+    client.setCredentials(QStringLiteral("W4KZO"), QStringLiteral("secret"));
+    client.lookupQuietly(QStringLiteral("aa7bq"), done);
+    QCOMPARE(answers.size(), 2);
+    QVERIFY(answers.at(1).first);
+    QCOMPARE(answers.at(1).second, QStringLiteral("33.7,-111.8"));
+    QCOMPARE(script.logins, 1);
+    QCOMPARE(script.lookups, 1);
+    QCOMPARE(ready.count(), 0);
+    // The panel's lookup of the same call comes from memory, and so does
+    // the next quiet one.
+    client.lookup(QStringLiteral("AA7BQ"));
+    QCOMPARE(script.lookups, 1);
+    QCOMPARE(ready.count(), 1);
+    client.lookupQuietly(QStringLiteral(" AA7BQ "), done);
+    QCOMPARE(answers.size(), 3);
+    QVERIFY(answers.at(2).first);
+    QCOMPARE(script.lookups, 1);
+    QCOMPARE(ready.count(), 1);
+
+    // Not found: false, and no signal for the panel.
+    script.lookupBody = kMissing;
+    client.lookupQuietly(QStringLiteral("G1SRDD"), done);
+    QCOMPARE(answers.size(), 4);
+    QVERIFY(!answers.at(3).first);
+    QCOMPARE(failed.count(), 0);
+    QCOMPARE(ready.count(), 1);
+}
+
+void TstQrzLookup::card_shows_the_beam_and_turns_the_rotor()
+{
+    AppSettings::instance().setValue(kGridKey, QStringLiteral("FN31pr"));
+    Script script;
+    FakeRotor rotor;
+    QrzApplet applet(nullptr);
+    applet.setRotorCommandsForTest(&rotor);
+    applet.client()->setTransportForTest(scripted(&script));
+    applet.setImageTransportForTest([](const QUrl&, const QrzApplet::ImageHandler&) {});
+    applet.show();
+    signInThroughForm(applet);
+    applet.lookup(QStringLiteral("aa7bq"));
+
+    auto* beam = applet.findChild<QLabel*>(QStringLiteral("qrzBeam"));
+    auto* turn = applet.findChild<QPushButton*>(QStringLiteral("qrzTurnBeam"));
+    auto* status = applet.findChild<QLabel*>(QStringLiteral("qrzBeamStatus"));
+    QVERIFY(beam && turn && status);
+    // AA7BQ's lat/lon, not the centre of DM32af.
+    const auto aim = QrzBeam::aim(QStringLiteral("FN31pr"), GeoPosition{33.7, -111.8});
+    QVERIFY(aim.has_value());
+    QVERIFY(beam->isVisible());
+    QCOMPARE(beam->text(), QrzBeam::aimText(*aim));
+    QVERIFY(beam->text().startsWith(QStringLiteral("Beam 268") + degreeSign()));
+    QVERIFY(turn->isVisible());
+    QVERIFY(turn->isEnabled());
+    QVERIFY(turn->toolTip().isEmpty());
+
+    turn->click();
+    QCOMPARE(rotor.targets.size(), 1);
+    QCOMPARE(rotor.targets.at(0), aim->shortPathDeg);
+    QVERIFY(!status->isVisible());
+
+    rotor.accept = false;
+    turn->click();
+    QVERIFY(status->isVisible());
+    QCOMPARE(status->text(), rotor.refusal);
+    rotor.accept = true;
+    turn->click();
+    QVERIFY(!status->isVisible());
+    QCOMPARE(rotor.targets.size(), 2);
+    AppSettings::instance().remove(kGridKey);
+}
+
+void TstQrzLookup::card_greys_turn_beam_with_the_reason()
+{
+    AppSettings::instance().setValue(kGridKey, QStringLiteral("FN31pr"));
+    Script script;
+    FakeRotor rotor;
+    QrzApplet applet(nullptr);
+    applet.setRotorCommandsForTest(&rotor);
+    applet.client()->setTransportForTest(scripted(&script));
+    applet.setImageTransportForTest([](const QUrl&, const QrzApplet::ImageHandler&) {});
+    applet.show();
+    signInThroughForm(applet);
+    auto* beam = applet.findChild<QLabel*>(QStringLiteral("qrzBeam"));
+    auto* turn = applet.findChild<QPushButton*>(QStringLiteral("qrzTurnBeam"));
+    QVERIFY(beam && turn);
+
+    // A record with no location.
+    script.lookupBody = kPartial;
+    applet.lookup(QStringLiteral("W1AW"));
+    QVERIFY(turn->isVisible());
+    QVERIFY(!turn->isEnabled());
+    QCOMPARE(turn->toolTip(), QrzApplet::noLocationReason());
+    QVERIFY(!beam->isVisible());
+
+    // No grid square of ours.
+    script.lookupBody = kCall;
+    const QString userGrid = AppSettings::instance().value(QStringLiteral("User/GridSquare")).toString();
+    AppSettings::instance().remove(QStringLiteral("User/GridSquare"));
+    AppSettings::instance().remove(kGridKey);
+    applet.lookup(QStringLiteral("AA7BQ"));
+    QVERIFY(turn->isVisible());
+    QVERIFY(!turn->isEnabled());
+    QCOMPARE(turn->toolTip(), QrzApplet::noStationGridReason());
+    QVERIFY(!beam->isVisible());
+
+    // No rotor this window can turn.
+    AppSettings::instance().setValue(kGridKey, QStringLiteral("FN31pr"));
+    rotor.available = false;
+    applet.lookup(QStringLiteral("AA7BQ"));
+    QVERIFY(beam->isVisible());
+    QVERIFY(!turn->isEnabled());
+    QCOMPARE(turn->toolTip(), rotor.unavailableReason);
+    applet.setRotorCommandsForTest(nullptr);
+    QVERIFY(!turn->isEnabled());
+    QCOMPARE(turn->toolTip(), QStringLiteral("No rotor is set up on this Core."));
+    QVERIFY(rotor.targets.isEmpty());
+
+    AppSettings::instance().remove(kGridKey);
+    if (!userGrid.isEmpty()) {
+        AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), userGrid);
+    }
 }
 
 QTEST_MAIN(TstQrzLookup)

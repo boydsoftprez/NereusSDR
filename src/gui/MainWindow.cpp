@@ -11,6 +11,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30: QRZ position steers the rotor: the Rotor panel and the
+//               window's SpotBeamTurner get qrzPositionLookup(), which asks
+//               the QRZ panel's client quietly when a username and password
+//               are at hand. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code (Opus 5.5).
 //   2026-11-30: Lookup on QRZ opens the QRZ panel only when a username and
 //               password are at hand, otherwise the call's QRZ page in the
 //               browser, as before the panel (routeQrzLookup). J.J. Boyd
@@ -14022,6 +14027,8 @@ void MainWindow::populateDefaultMeter()
     // up, connected, or controlled by this Core at all is the applet's to
     // show (greyed, with the reason), so it is always available.
     m_rotorApplet = new RotorApplet(m_radioModel, nullptr);
+    // Turn to a callsign aims at the QRZ location when QRZ answers in time.
+    m_rotorApplet->setQrzLookup(qrzPositionLookup());
     panel->addApplet(m_rotorApplet);
 
     // Roundtable plan Task 13 (design 11.2 Panel): the Roundtable applet,
@@ -20021,6 +20028,22 @@ void MainWindow::showQrzPanelLookup(const QString& call)
     });
 }
 
+QrzBeam::Lookup MainWindow::qrzPositionLookup()
+{
+    return [this](const QString& call, const QrzBeam::Answer& answer) -> bool {
+        // The same rule as Lookup on QRZ: only with a username and password
+        // at hand. The panel shows nothing of it and keeps its own lookup.
+        if (m_qrzApplet == nullptr || !m_qrzApplet->credentialsAvailable()) {
+            return false;
+        }
+        m_qrzApplet->client()->lookupQuietly(call, [answer](bool found, const QrzRecord& record) {
+            answer(found ? QrzBeam::position({record.lat, record.lon, record.grid})
+                         : std::nullopt);
+        });
+        return true;
+    };
+}
+
 // CW transmit (R-CW-44): shows or hides the CWX applet, where the operator
 // can reach its header when shown.
 // Recording plan Task 12: VOICE's "Voice keyer panel ›" (n 0) or an empty
@@ -22087,6 +22110,9 @@ SpotBeamTurner* MainWindow::spotBeamTurner()
 {
     if (!m_spotBeamTurner && m_radioModel) {
         m_spotBeamTurner = new SpotBeamTurner(m_radioModel, this);
+        // Turn beam and auto-turn aim at the QRZ location when QRZ answers
+        // in time.
+        m_spotBeamTurner->setQrzLookup(qrzPositionLookup());
         connect(m_spotBeamTurner, &SpotBeamTurner::turnRefused, this,
                 [this](const QString& reason) {
             showToast(OperatorReasonText::forDisplay(reason), ToastSeverity::Warning, 4000);

@@ -11,6 +11,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30 - The card's beam line (heading, long path, distance) and
+//                 Turn beam, from the QRZ location and the station's grid
+//                 square; setRotorCommandsForTest. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code (Opus 5.5).
 //   2026-11-30 - JJ's shape change: no callsign-page download (photo only
 //                 from the XML image, with a reason sentence when there is
 //                 none); credentialsAvailable, qrzBrowserPageUrl and
@@ -37,6 +41,7 @@
 
 #include "gui/NereusGuiExport.h"
 #include "gui/applets/AppletWidget.h"
+#include "core/GreatCircle.h"
 #include "gui/qrz/QrzClient.h"
 
 #include <QByteArray>
@@ -44,6 +49,7 @@
 #include <QUrl>
 
 #include <functional>
+#include <optional>
 
 class QCheckBox;
 class QEvent;
@@ -56,6 +62,8 @@ class QPushButton;
 class QWidget;
 
 namespace NereusSDR {
+
+class RotorCommandSink;
 
 class NEREUS_GUI_EXPORT QrzApplet : public AppletWidget {
     Q_OBJECT
@@ -81,6 +89,12 @@ public:
     using ImageHandler = std::function<void(const QByteArray& body, const QString& error)>;
     using ImageTransport = std::function<void(const QUrl& url, const ImageHandler& deliver)>;
     void setImageTransportForTest(ImageTransport transport) { m_imageTransport = std::move(transport); }
+    // Tests: the rotor Turn beam sends to. The default is the window's
+    // RadioModel.
+    void setRotorCommandsForTest(RotorCommandSink* commands);
+
+    static QString noLocationReason() { return tr("QRZ has no location for this station."); }
+    static QString noStationGridReason() { return tr("Set your grid square in Setup to aim the beam."); }
 
 private:
     void buildUi();
@@ -100,6 +114,8 @@ private:
     void applyImage(const QByteArray& bytes, int generation);
     void showPhotoReason(const QString& reason);
     void openPage(const QString& callsign);
+    void updateBeam();
+    void turnBeam();
     void placeFields();
     bool event(QEvent* event) override;
 
@@ -124,6 +140,12 @@ private:
     QLineEdit* m_password = nullptr;
     QCheckBox* m_remember = nullptr;
     QLineEdit* m_browserCall = nullptr;
+    QLabel* m_beam = nullptr;
+    QPushButton* m_turnBeam = nullptr;
+    QLabel* m_beamStatus = nullptr;
+    RotorCommandSink* m_rotorCommands = nullptr;
+    // The shown record's QRZ location, if it has one.
+    std::optional<GeoPosition> m_position;
     ImageTransport m_imageTransport;
     bool m_awaitingSignIn = false;
     bool m_lookupDone = false;
