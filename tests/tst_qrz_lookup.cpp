@@ -1,6 +1,9 @@
 // no-port-check: NereusSDR-original.
 // QRZ XML lookup: session, encoded password, and the applet card.
 // Modification history (NereusSDR):
+//   2026-12-01 - Stay logged in saves the session key and the next panel
+//                 looks up with it. A Session Timeout drops the key.
+//                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-30 - QRZ position steers the rotor: QrzBeam (lat/lon before
 //                 the grid, FN31pr to JO65 heading and distance, the wait),
 //                 the quiet lookup, and the card's beam line and Turn beam.
@@ -192,6 +195,7 @@ private slots:
     void remember_password_off_by_default_saves_no_password();
     void remember_password_ticked_saves_it();
     void remember_password_unticked_deletes_it();
+    void stay_logged_in_reopens_on_the_session_key();
     void record_without_image_asks_for_no_photo_and_says_why();
     void lookup_routes_to_the_panel_only_with_credentials();
     void sign_in_form_opens_a_call_on_qrz_and_says_where_the_password_is_kept();
@@ -209,6 +213,8 @@ void TstQrzLookup::init()
     AppSettings::instance().remove(QStringLiteral("Qrz/Username"));
     AppSettings::instance().remove(QStringLiteral("Qrz/Password"));
     AppSettings::instance().remove(QStringLiteral("Qrz/RememberPassword"));
+    AppSettings::instance().remove(QStringLiteral("Qrz/StayLoggedIn"));
+    AppSettings::instance().remove(QStringLiteral("Qrz/SessionKey"));
 }
 
 namespace {
@@ -668,6 +674,55 @@ void TstQrzLookup::remember_password_unticked_deletes_it()
              QStringLiteral("False"));
 }
 
+void TstQrzLookup::stay_logged_in_reopens_on_the_session_key()
+{
+    Script script;
+    QrzApplet applet(nullptr);
+    applet.client()->setTransportForTest(scripted(&script));
+    auto* stay = applet.findChild<QCheckBox*>(QStringLiteral("qrzStayLoggedIn"));
+    QVERIFY(stay);
+    QVERIFY(!stay->isChecked());
+    stay->setChecked(true);
+    QCOMPARE(AppSettings::instance().value(QStringLiteral("Qrz/StayLoggedIn")).toString(),
+             QStringLiteral("True"));
+    signInThroughForm(applet);
+    QCOMPARE(script.logins, 1);
+    QVERIFY(!AppSettings::instance().contains(QStringLiteral("Qrz/Password")));
+    QCOMPARE(AppSettings::instance().value(QStringLiteral("Qrz/SessionKey")).toString(),
+             QStringLiteral("abc123session"));
+    stay->setChecked(false);
+    QVERIFY(!AppSettings::instance().contains(QStringLiteral("Qrz/SessionKey")));
+    stay->setChecked(true);
+    QCOMPARE(AppSettings::instance().value(QStringLiteral("Qrz/SessionKey")).toString(),
+             QStringLiteral("abc123session"));
+
+    Script next;
+    QrzApplet again(nullptr);
+    again.client()->setTransportForTest(scripted(&next));
+    again.show();
+    QCOMPARE(next.logins, 0);
+    auto* signedIn = again.findChild<QLabel*>(QStringLiteral("qrzSignedIn"));
+    QVERIFY(signedIn);
+    QVERIFY(signedIn->isVisible());
+    QCOMPARE(signedIn->text(), QStringLiteral("Signed in as W4KZO"));
+    QVERIFY(!again.client()->hasCredentials());
+    QVERIFY(again.client()->hasSession());
+    again.lookup(QStringLiteral("AA7BQ"));
+    QCOMPARE(next.logins, 0);
+    QCOMPARE(next.lookups, 1);
+
+    next.lookupBody = kTimeout;
+    again.lookup(QStringLiteral("W1AW"));
+    QCOMPARE(next.logins, 0);
+    QCOMPARE(next.lookups, 2);
+    QVERIFY(!AppSettings::instance().contains(QStringLiteral("Qrz/SessionKey")));
+    auto* form = again.findChild<QWidget*>(QStringLiteral("qrzAccountForm"));
+    auto* status = again.findChild<QLabel*>(QStringLiteral("qrzLoginStatus"));
+    QVERIFY(form && form->isVisible());
+    QVERIFY(status);
+    QCOMPARE(status->text(), QStringLiteral("QRZ ended the session. Sign in again."));
+}
+
 void TstQrzLookup::record_without_image_asks_for_no_photo_and_says_why()
 {
     int requests = 0;
@@ -764,7 +819,8 @@ void TstQrzLookup::sign_in_form_opens_a_call_on_qrz_and_says_where_the_password_
     auto* call = applet.findChild<QLineEdit*>(QStringLiteral("qrzBrowserCall"));
     auto* open = applet.findChild<QPushButton*>(QStringLiteral("qrzBrowserOpenPage"));
     auto* note = applet.findChild<QLabel*>(QStringLiteral("qrzRememberNote"));
-    QVERIFY(pass && call && open && note);
+    auto* stayNote = applet.findChild<QLabel*>(QStringLiteral("qrzStayNote"));
+    QVERIFY(pass && call && open && note && stayNote);
     QVERIFY(pass->isVisible());
     QVERIFY(call->isVisible());
     QVERIFY(open->isVisible());
@@ -774,6 +830,9 @@ void TstQrzLookup::sign_in_form_opens_a_call_on_qrz_and_says_where_the_password_
     QVERIFY(note->isVisible());
     QCOMPARE(note->text(),
              QStringLiteral("Saved in NereusSDR's settings file on this computer, not encrypted."));
+    QVERIFY(stayNote->isVisible());
+    QCOMPARE(stayNote->text(),
+             QStringLiteral("Saves session in NereusSDR's settings file on this computer until it expires, not encrypted."));
 }
 
 void TstQrzLookup::same_call_twice_asks_qrz_once()

@@ -3,6 +3,9 @@
 // 2026-10-06: settings keep list checks decoded keys and keeps this
 // computer's audio device choices (not device names), by J.J. Boyd (KG4VCF)
 // with Claude Code (Anthropic) assistance.
+// 2026-12-01: a settings name containing "sessionkey" is redacted, so the
+// QRZ stay-logged-in key stays out of a support bundle. Brian Sutton
+// (W4KZO), AI-assisted via xAI Grok.
 // 2026-10-12: the radio's firmware line carries its second number where the
 // radio reported one, by J.J. Boyd (KG4VCF) with Claude Code (Anthropic)
 // assistance.
@@ -183,7 +186,8 @@ bool isSensitiveName(const QString& name)
 {
     const QString lower = name.toLower();
     for (const char* word : {"token", "password", "passwd", "secret", "auth",
-                              "credential", "pairing", "private", "apikey", "devicekey"}) {
+                              "credential", "pairing", "private", "apikey", "devicekey",
+                              "sessionkey"}) {
         if (lower.contains(QLatin1String(word))) { return true; }
     }
     return false;

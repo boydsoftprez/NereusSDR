@@ -7,10 +7,15 @@
 //
 // One operator's callsign lookup against xmldata.qrz.com. The username
 // and password belong to that operator. The session key stays in memory
-// and is reused until QRZ drops it.
+// and is reused until QRZ drops it. restoreSession() puts a key saved
+// from an earlier run back; lookups use it with no password.
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-01 - A restored session key looks up with no password. When
+//                 QRZ drops that key and there is no password, sessionExpired
+//                 is sent instead of logging in again. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
 //   2026-11-30 - lookupQuietly: a lookup for the rotor that shares the
 //                 session key and the cache but sends no signal, so the
 //                 QRZ panel neither shows it nor loses its own lookup.
@@ -118,8 +123,14 @@ public:
     explicit QrzClient(QObject* parent = nullptr);
 
     void setCredentials(const QString& username, const QString& password);
+    // Puts back a session key from an earlier run. The username must already
+    // be set. Lookups use the key and do not send the password.
+    void restoreSession(const QString& sessionKey);
     QString username() const { return m_username; }
+    QString sessionKey() const { return m_sessionKey; }
     bool hasCredentials() const;
+    // A username and a session key, with or without a password.
+    bool hasSession() const;
 
     // Starts a session and stops. A later lookup reuses the key.
     void signIn();
@@ -152,6 +163,8 @@ public:
 signals:
     void signedIn();
     void signInFailed(QString error);
+    // The saved key was rejected and there is no password to sign in again.
+    void sessionExpired();
     void lookupReady(NereusSDR::QrzRecord record, QString notice);
     void lookupFailed(QString error);
 

@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-01 - Stay logged in keeps the QRZ session key in settings and
+//                 restores it with no password. Remember password is
+//                 unchanged. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-30 - The card's beam line (heading, long path, distance) and
 //                 Turn beam, from the QRZ location and the station's grid
 //                 square; setRotorCommandsForTest. J.J. Boyd (KG4VCF),
@@ -81,7 +84,7 @@ public:
     // The sentence shown in the photo area when there is no photo, or
     // empty while a photo shows or none has been asked for.
     QString photoReasonForTest() const;
-    // A username and password are at hand: saved, or entered this session.
+    // A username and password, or a saved QRZ session, are at hand.
     bool credentialsAvailable() const;
 
     // Replaces the photo download. deliver(body, error) is the image bytes,
@@ -100,6 +103,8 @@ private:
     void buildUi();
     void saveAccount();
     void loadAccount();
+    void persistSession();
+    void clearSavedSession();
     void beginSignIn();
     void showSignedIn();
     void showAccountForm();
@@ -140,6 +145,10 @@ private:
     QLineEdit* m_username = nullptr;
     QLineEdit* m_password = nullptr;
     QCheckBox* m_remember = nullptr;
+    QCheckBox* m_stay = nullptr;
+    // lookupFailed follows sessionExpired for the same reply. The form is
+    // already up, so that failure does not paint over it.
+    bool m_sessionJustExpired = false;
     QLineEdit* m_browserCall = nullptr;
     QLabel* m_beam = nullptr;
     QPushButton* m_turnBeam = nullptr;

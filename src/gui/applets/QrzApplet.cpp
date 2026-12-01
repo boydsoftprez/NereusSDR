@@ -5,6 +5,10 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-01 - Stay logged in saves the QRZ session key, not the
+//                 password, and the next launch opens signed in until QRZ
+//                 ends the session. Brian Sutton (W4KZO), AI-assisted via
+//                 xAI Grok.
 //   2026-11-30 - Clear on the lookup form drops the last result and
 //                 returns to the centered empty form. Brian Sutton
 //                 (W4KZO), AI-assisted via xAI Grok.
@@ -111,6 +115,8 @@ constexpr char kButtonStyle[] =
 constexpr char kUsernameKey[] = "Qrz/Username";
 constexpr char kPasswordKey[] = "Qrz/Password";
 constexpr char kRememberKey[] = "Qrz/RememberPassword";
+constexpr char kStayKey[] = "Qrz/StayLoggedIn";
+constexpr char kSessionKey[] = "Qrz/SessionKey";
 constexpr int kTransferTimeoutMs = 15000;
 // Largest photo taken.
 constexpr qint64 kMaxImageBytes = 2 * 1024 * 1024;
@@ -189,6 +195,15 @@ QrzApplet::QrzApplet(RadioModel* model, QWidget* parent)
     setProperty("containerStackFill", true);
     buildUi();
     connect(m_client, &QrzClient::signedIn, this, [this]() { showSignedIn(); });
+    connect(m_client, &QrzClient::sessionExpired, this, [this]() {
+        m_sessionJustExpired = true;
+        m_awaitingSignIn = false;
+        clearSavedSession();
+        showAccountForm();
+        m_loginStatus->setText(tr("QRZ ended the session. Sign in again."));
+        m_loginStatus->setStyleSheet(QStringLiteral(
+            "QLabel { color: #e07070; font-size: 15px; background: transparent; }"));
+    });
     connect(m_client, &QrzClient::signInFailed, this, [this](const QString& error) {
         m_awaitingSignIn = false;
         showAccountForm();
@@ -201,6 +216,10 @@ QrzApplet::QrzApplet(RadioModel* model, QWidget* parent)
         showRecord(record, notice);
     });
     connect(m_client, &QrzClient::lookupFailed, this, [this](const QString& error) {
+        if (m_sessionJustExpired) {
+            m_sessionJustExpired = false;
+            return;
+        }
         const QString lower = error.toLower();
         if (lower.contains(QStringLiteral("password")) || lower.contains(QStringLiteral("username"))) {
             showAccountForm();
@@ -399,22 +418,45 @@ void QrzApplet::buildUi()
     m_password->setEchoMode(QLineEdit::Password);
     m_password->setStyleSheet(QString::fromLatin1(kEditStyle));
     accountLayout->addWidget(m_password);
+    const auto checkStyle = QStringLiteral(
+        "QCheckBox { color: #c8d8e8; font-size: 14px; background: transparent; }");
+    const auto noteStyle = QStringLiteral(
+        "QLabel { color: #8ea0b0; font-size: 12px; background: transparent; }");
+    const auto addChoice = [accountLayout](QCheckBox* box, QLabel* note) {
+        auto* block = new QVBoxLayout;
+        block->setSpacing(2);
+        block->setContentsMargins(0, 0, 0, 0);
+        block->addWidget(box);
+        block->addWidget(note);
+        accountLayout->addLayout(block);
+    };
     m_remember = new QCheckBox(tr("Remember password"), m_accountForm);
     m_remember->setObjectName(QStringLiteral("qrzRememberPassword"));
-    m_remember->setStyleSheet(QStringLiteral(
-        "QCheckBox { color: #c8d8e8; font-size: 14px; background: transparent; }"));
+    m_remember->setStyleSheet(checkStyle);
     m_remember->setChecked(
         AppSettings::instance().value(QString::fromLatin1(kRememberKey), QStringLiteral("False"))
             .toString() == QLatin1String("True"));
-    accountLayout->addWidget(m_remember);
     auto* rememberNote = new QLabel(
         tr("Saved in NereusSDR's settings file on this computer, not encrypted."), m_accountForm);
     rememberNote->setObjectName(QStringLiteral("qrzRememberNote"));
     rememberNote->setWordWrap(true);
     rememberNote->setTextFormat(Qt::PlainText);
-    rememberNote->setStyleSheet(QStringLiteral(
-        "QLabel { color: #8ea0b0; font-size: 12px; background: transparent; }"));
-    accountLayout->addWidget(rememberNote);
+    rememberNote->setStyleSheet(noteStyle);
+    addChoice(m_remember, rememberNote);
+    m_stay = new QCheckBox(tr("Stay logged in"), m_accountForm);
+    m_stay->setObjectName(QStringLiteral("qrzStayLoggedIn"));
+    m_stay->setStyleSheet(checkStyle);
+    m_stay->setChecked(
+        AppSettings::instance().value(QString::fromLatin1(kStayKey), QStringLiteral("False"))
+            .toString() == QLatin1String("True"));
+    auto* stayNote = new QLabel(
+        tr("Saves session in NereusSDR's settings file on this computer until it expires, not encrypted."),
+        m_accountForm);
+    stayNote->setObjectName(QStringLiteral("qrzStayNote"));
+    stayNote->setWordWrap(true);
+    stayNote->setTextFormat(Qt::PlainText);
+    stayNote->setStyleSheet(noteStyle);
+    addChoice(m_stay, stayNote);
     auto* signIn = new QPushButton(tr("Sign in"), m_accountForm);
     signIn->setObjectName(QStringLiteral("qrzSignIn"));
     signIn->setStyleSheet(QString::fromLatin1(kButtonStyle));
@@ -475,21 +517,68 @@ void QrzApplet::buildUi()
             settings.remove(QString::fromLatin1(kPasswordKey));
         }
     });
+    connect(m_stay, &QCheckBox::toggled, this, [this](bool on) {
+        AppSettings& settings = AppSettings::instance();
+        settings.setValue(QString::fromLatin1(kStayKey),
+                          on ? QStringLiteral("True") : QStringLiteral("False"));
+        if (!on) {
+            settings.remove(QString::fromLatin1(kSessionKey));
+        } else {
+            persistSession();
+        }
+    });
+}
+
+void QrzApplet::persistSession()
+{
+    if (m_stay == nullptr || !m_stay->isChecked()) {
+        return;
+    }
+    const QString key = m_client->sessionKey();
+    if (key.isEmpty()) {
+        return;
+    }
+    AppSettings::instance().setValue(QString::fromLatin1(kSessionKey), key);
+}
+
+void QrzApplet::clearSavedSession()
+{
+    AppSettings::instance().remove(QString::fromLatin1(kSessionKey));
 }
 
 void QrzApplet::loadAccount()
 {
-    const QString username = AppSettings::instance().value(QString::fromLatin1(kUsernameKey)).toString();
+    AppSettings& settings = AppSettings::instance();
+    const QString username = settings.value(QString::fromLatin1(kUsernameKey)).toString();
     QString password;
     if (m_remember->isChecked()) {
-        password = AppSettings::instance().value(QString::fromLatin1(kPasswordKey)).toString();
+        password = settings.value(QString::fromLatin1(kPasswordKey)).toString();
     } else {
         // Not remembered: nothing of the password stays in settings.
-        AppSettings::instance().remove(QString::fromLatin1(kPasswordKey));
+        settings.remove(QString::fromLatin1(kPasswordKey));
+    }
+    QString session;
+    if (m_stay->isChecked()) {
+        session = settings.value(QString::fromLatin1(kSessionKey)).toString();
+    } else {
+        settings.remove(QString::fromLatin1(kSessionKey));
     }
     m_username->setText(username);
     m_password->setText(password);
     m_client->setCredentials(username.trimmed(), password);
+    if (!session.isEmpty() && !username.trimmed().isEmpty()) {
+        m_client->restoreSession(session);
+        m_accountForm->setVisible(false);
+        m_lookupPane->setVisible(true);
+        m_signedIn->setText(tr("Signed in as %1").arg(username.trimmed()));
+        m_signedInRow->setVisible(true);
+        if (!m_lookupDone) {
+            m_resultPane->setVisible(false);
+            setStatus(tr("Enter a callsign."), QStringLiteral("#9ab0c0"));
+        }
+        placeFields();
+        return;
+    }
     if (!username.trimmed().isEmpty() && !password.isEmpty()) {
         m_accountForm->setVisible(false);
         m_signedIn->setText(tr("Signing in as %1...").arg(username.trimmed()));
@@ -535,6 +624,7 @@ void QrzApplet::showSignedIn()
     saveAccount();
     m_accountForm->setVisible(false);
     m_lookupPane->setVisible(true);
+    persistSession();
     m_signedIn->setText(tr("Signed in as %1").arg(m_client->username()));
     m_signedInRow->setVisible(true);
     if (!m_lookupDone) {
@@ -564,6 +654,7 @@ void QrzApplet::signOut()
     m_awaitingSignIn = false;
     m_password->clear();
     AppSettings::instance().remove(QString::fromLatin1(kPasswordKey));
+    clearSavedSession();
     m_client->setCredentials(m_username->text().trimmed(), QString{});
     m_client->clearCache();
     showAccountForm();
@@ -785,12 +876,19 @@ QString QrzApplet::photoReasonForTest() const
 
 bool QrzApplet::credentialsAvailable() const
 {
-    if (m_client->hasCredentials()) {
+    if (m_client->hasCredentials() || m_client->hasSession()) {
         return true;
     }
     const AppSettings& settings = AppSettings::instance();
-    return !settings.value(QString::fromLatin1(kUsernameKey)).toString().trimmed().isEmpty()
-        && !settings.value(QString::fromLatin1(kPasswordKey)).toString().isEmpty();
+    if (settings.value(QString::fromLatin1(kUsernameKey)).toString().trimmed().isEmpty()) {
+        return false;
+    }
+    const bool remember = settings.value(QString::fromLatin1(kRememberKey)).toString()
+        == QLatin1String("True");
+    const bool stay = settings.value(QString::fromLatin1(kStayKey)).toString()
+        == QLatin1String("True");
+    return (remember && !settings.value(QString::fromLatin1(kPasswordKey)).toString().isEmpty())
+        || (stay && !settings.value(QString::fromLatin1(kSessionKey)).toString().isEmpty());
 }
 
 void QrzApplet::fetchImage(const QString& url, int generation)

@@ -6,6 +6,10 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-01 - restoreSession() puts a saved key back. A lookup with that
+//                 key and no password asks QRZ once; Session Timeout emits
+//                 sessionExpired instead of logging in. Brian Sutton
+//                 (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-30 - lookupQuietly for the rotor (no signals; shares the
 //                 session key and the cache); loginUrl and lookupUrl.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
@@ -198,17 +202,27 @@ bool QrzClient::hasCredentials() const
     return !m_username.isEmpty() && !m_password.isEmpty();
 }
 
+bool QrzClient::hasSession() const
+{
+    return !m_username.isEmpty() && !m_sessionKey.isEmpty();
+}
+
+void QrzClient::restoreSession(const QString& sessionKey)
+{
+    m_sessionKey = sessionKey.trimmed();
+}
+
 void QrzClient::signIn()
 {
     const int generation = ++m_generation;
     m_retried = false;
     m_signInOnly = true;
-    if (!hasCredentials()) {
-        emit signInFailed(tr("Enter your QRZ username and password."));
+    if (hasSession()) {
+        emit signedIn();
         return;
     }
-    if (!m_sessionKey.isEmpty()) {
-        emit signedIn();
+    if (!hasCredentials()) {
+        emit signInFailed(tr("Enter your QRZ username and password."));
         return;
     }
     startLogin(generation);
@@ -224,12 +238,12 @@ void QrzClient::lookup(const QString& callsign)
         emit lookupFailed(tr("Enter a callsign."));
         return;
     }
-    if (!hasCredentials()) {
-        emit lookupFailed(tr("Enter your QRZ username and password."));
-        return;
-    }
     if (const auto cached = m_cache.constFind(m_call); cached != m_cache.constEnd()) {
         emit lookupReady(cached->record, cached->notice);
+        return;
+    }
+    if (m_sessionKey.isEmpty() && !hasCredentials()) {
+        emit lookupFailed(tr("Enter your QRZ username and password."));
         return;
     }
     if (m_sessionKey.isEmpty()) {
@@ -311,7 +325,7 @@ void QrzClient::startLookup(int generation)
 void QrzClient::lookupQuietly(const QString& callsign, RecordHandler done)
 {
     const QString call = qrzNormalizeCall(callsign);
-    if (call.isEmpty() || !hasCredentials()) {
+    if (call.isEmpty() || (m_sessionKey.isEmpty() && !hasCredentials())) {
         done(false, QrzRecord{});
         return;
     }
@@ -354,6 +368,11 @@ void QrzClient::quietLookup(const QString& call, int credentialEpoch, bool retri
         const bool refused = reply.error.contains(QStringLiteral("Connection refused"), Qt::CaseInsensitive);
         if (reply.sessionKey.isEmpty() && !retried && !refused) {
             m_sessionKey.clear();
+            if (!hasCredentials()) {
+                emit sessionExpired();
+                done(false, QrzRecord{});
+                return;
+            }
             quietLogin(call, credentialEpoch, true, done);
             return;
         }
@@ -433,6 +452,13 @@ void QrzClient::handleLookup(int generation, const QrzReply& reply, const QStrin
     if (reply.sessionKey.isEmpty() && !m_retried && !refused) {
         m_sessionKey.clear();
         m_retried = true;
+        if (!hasCredentials()) {
+            emit sessionExpired();
+            emit lookupFailed(reply.error.isEmpty()
+                                  ? tr("QRZ ended the session. Sign in again.")
+                                  : reply.error);
+            return;
+        }
         startLogin(generation);
         return;
     }
