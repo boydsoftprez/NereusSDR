@@ -81,6 +81,19 @@ private slots:
         QCOMPARE(guard.trimDb(), -12.0);
     }
 
+    void adoptsAnExternalTrim()
+    {
+        StageGuard guard;
+        guard.setPolicy(fastPolicy());
+        guard.adoptTrimDb(-4.0, 100);
+        QCOMPARE(guard.trimDb(), -4.0);
+        QVERIFY(!guard.hot());
+
+        QVERIFY(!guard.step(-1.0, 200));    // first hot poll after adopt
+        QVERIFY(guard.step(-1.0, 300));     // confirmed, another 1 dB
+        QCOMPARE(guard.trimDb(), -5.0);
+    }
+
     void onlyTheHotStageMoves()
     {
         StageGuard a;

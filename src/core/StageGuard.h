@@ -51,6 +51,10 @@ public:
     /// Feed one meter reading (dBFS). Returns true when the trim changed.
     bool step(double peakDb, qint64 nowMs);
 
+    /// Adopt a trim applied outside the guard (the Test button or a rebuilt
+    /// stage) so the next step starts from the value actually in effect.
+    void adoptTrimDb(double trimDb, qint64 nowMs);
+
     /// Remove the trim and all timing state.
     void reset();
 

@@ -52,6 +52,15 @@ bool StageGuard::step(double peakDb, qint64 nowMs)
     return false;
 }
 
+void StageGuard::adoptTrimDb(double trimDb, qint64 nowMs)
+{
+    m_trimDb = std::clamp(trimDb, m_policy.maxTrimDb, 0.0);
+    m_hotPolls = 0;
+    m_hot = false;
+    m_lastChangeMs = nowMs;
+    m_lowSinceMs = 0;
+}
+
 void StageGuard::reset()
 {
     m_trimDb = 0.0;
