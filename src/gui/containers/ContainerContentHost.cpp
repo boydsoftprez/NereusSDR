@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-01 - containsTypeId reports a reconciled entry's type without
+//                 walking meter items. Brian Sutton (W4KZO), AI-assisted
+//                 via xAI Grok.
 //   2026-11-30 - An applet view marked containerStackFill takes the
 //                 leftover stack height too (the QRZ panel asks for it
 //                 instead of changing this layout). J.J. Boyd (KG4VCF),
@@ -907,6 +910,16 @@ QJsonObject ContainerContentHost::sourceContext(const MeterWidget* meter) const
 {
     return meter ? meter->property("containerSourceContext").toJsonObject() : QJsonObject();
 }
+bool ContainerContentHost::containsTypeId(const QString& typeId) const
+{
+    for (const ContentEntry& entry : m_document.contents) {
+        if (entry.typeId == typeId) {
+            return true;
+        }
+    }
+    return false;
+}
+
 ContainerDocument ContainerContentHost::captureDocument() const
 {
     ContainerDocument document = m_document;

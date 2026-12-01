@@ -7,6 +7,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-01 - A collapsed QRZ container stays at header height in Place
+//                 Free and in a popped-out window. The remembered place
+//                 keeps the expanded height. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
 //   2026-10-26 - Final review fix wave (I5): Duplicate container gives each
 //                 copied LED and web image its own guid. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -1279,7 +1283,7 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         host->setContainerHeaderMode(d.header);
         host->setArrangeActive(arranging());
         host->reconcile(d);
-        if (d.autoHeight && d.dockMode != DockMode::PanelDocked) {
+        if (d.autoHeight && d.dockMode != DockMode::PanelDocked && !c->isMinimised()) {
             QWidget *target = d.dockMode == DockMode::Floating ? static_cast<QWidget *>(form) : c;
             int height=host->preferredContentHeight()+c->headerExtent();
             if (const int available = availableHeightFor(target); d.layout == ContentLayout::FreeCanvas && available > 0) {
@@ -1298,7 +1302,7 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             }
         }
         if (!d.autoHeight && d.dockMode == DockMode::Floating && c->operatorSizesHeight()
-            && form->height() < c->naturalHeight() && !c->dragActive()) {
+            && !c->isMinimised() && form->height() < c->naturalHeight() && !c->dragActive()) {
             // Workspace preview: the operator's height, but never less than
             // the content needs (nor more than all the screens have).
             form->resize(form->fittedSize(QSize(form->width(), c->naturalHeight())));
@@ -1310,6 +1314,9 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             // one the app is restoring.
             const bool restoring = m_displaced.contains(d.id) || (windowPlaced && !atDocumentPlace);
             placeFloatingWindow(d.id, d.geometry, d.screen, form, windowPlaced, restoring);
+        }
+        if (c->isMinimised()) {
+            c->applyQrzCollapsedFrame();
         }
         // A free container is shown by placeFreeContainers() below, from its
         // remembered place; nothing is clamped into that place here.
@@ -2093,7 +2100,8 @@ void ContainerManager::followContentHeight(const QString& id)
     ContainerWidget* view = container(id);
     ContainerContentHost* content = contentHost(id);
     FloatingContainer* shell = m_floatingForms.value(id);
-    if (!m_store || m_reconciling || GuiApplication::applicationQuitInProgress() || !view || !content) {
+    if (!m_store || m_reconciling || GuiApplication::applicationQuitInProgress() || !view || !content
+        || view->isMinimised()) {
         return;
     }
     const WorkspaceDocument latest = m_store->snapshot();
@@ -2984,7 +2992,7 @@ void ContainerManager::rememberOperatorGeometry(const QString& id)
     if (!m_store || !c || m_geometryCaptureSuppressed) {
         return;
     }
-    const QRect place = liveGeometry(id);
+    const QRect place = c->qrzPlaceToRemember(liveGeometry(id));
     m_rememberedGeometry[id] = place;
     if (c->isOverlayDocked()) {
         if (dockParentLaidOut()) {
@@ -3054,7 +3062,10 @@ void ContainerManager::placeFreeContainersIn(const QSize& pane)
         c->setDockedSize(place.size());
         c->setDelta(QPoint(base.width(), base.height()));
         QRect shown(anchoredTopLeft(place.topLeft(), c->axisLock(), pane - base), place.size());
-        if (c->autoHeight()) {
+        if (c->isMinimised()) {
+            // The saved place stays the expanded card. The bar is the header.
+            shown.setHeight(ContainerWidget::qrzCollapsedHeight());
+        } else if (c->autoHeight()) {
             // Derived from the content on reconcile, not remembered.
             shown.setHeight(c->height());
         }

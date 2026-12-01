@@ -1,6 +1,9 @@
 #pragma once
 // no-port-check: NereusSDR-original committed mixed-content projection.
 // Modification history (NereusSDR):
+//   2026-12-01 - containsTypeId reports a reconciled entry's type without
+//                 walking meter items. Brian Sutton (W4KZO), AI-assisted
+//                 via xAI Grok.
 //   2026-10-26 - Fade on RX / Fade on TX for widget-factory rows: each row
 //                 gets ContentFade's overlay, setTransmitting hands it the
 //                 transmit state (a row created later starts in it), and a
@@ -76,6 +79,8 @@ public:
     bool needsReconcile(const ContainerDocument& document) const;
     QVector<MeterWidget*> meterSurfaces() const;
     const QVector<EntryRow>& entryRows() const { return m_rows; }
+    // True when the reconciled document has an entry of this typeId.
+    bool containsTypeId(const QString& typeId) const;
     QRect entryBoundary(const QString& entryId) const;
     QJsonObject sourceContext(const MeterWidget* meter) const;
     ContainerDocument captureDocument() const;

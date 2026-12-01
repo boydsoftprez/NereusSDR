@@ -17,12 +17,16 @@
 //                 With the look on a saved Reveal is saved once as Hidden
 //                 and the combo has two choices. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-01 - Place Free QRZ collapses to the header and the saved
+//                 height stays the expanded card. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
 #include <QtTest>
 #include <QAbstractButton>
 #include <QApplication>
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QGraphicsEffect>
+#include <QLabel>
 #include <QMenu>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -152,6 +156,16 @@ void openBodyMenu(ContainerWidget* c)
     const QPoint at(c->width() / 2, c->height() - 12);
     QContextMenuEvent event(QContextMenuEvent::Mouse, at, c->mapToGlobal(at));
     QApplication::sendEvent(c, &event);
+}
+
+int savedHeight(const ContainerWorkspaceStore& store, const QString& id)
+{
+    for (const ContainerDocument& container : store.snapshot().containers) {
+        if (container.id == id) {
+            return container.geometry.height();
+        }
+    }
+    return -1;
 }
 
 const QString kKeepHeaderShowing = QStringLiteral("Keep Header Showing");
@@ -719,6 +733,72 @@ private slots:
         QCOMPARE(combo->itemData(2).toInt(), int(HeaderMode::Hidden));
         QCOMPARE(combo->currentData().toInt(), int(HeaderMode::Reveal));
         dialog.reject();
+    }
+
+    void qrzPlaceFreeCollapsesToTheHeader()
+    {
+        WorkspaceFixture fixture;
+        WorkspaceDocument document;
+        ContainerDocument qrz;
+        qrz.id = QStringLiteral("qrz");
+        qrz.name = QStringLiteral("QRZ");
+        qrz.layout = ContentLayout::VerticalStack;
+        qrz.dockMode = DockMode::OverlayDocked;
+        qrz.header = HeaderMode::Shown;
+        qrz.geometry = QRect(40, 30, 420, 360);
+        ContentEntry entry = fixture.registry.makeEntry(QStringLiteral("applet:qrz"));
+        entry.id = QStringLiteral("qrz-entry");
+        entry.visible = true;
+        qrz.contents.append(entry);
+        document.containers.append(qrz);
+        document.containers.append(fixture.container(QStringLiteral("meters"), HeaderMode::Shown, 500));
+        document.mainContainerId = QStringLiteral("qrz");
+        const auto committed = fixture.manager.commitWorkspace(document, 0);
+        QVERIFY2(committed.status == CommitStatus::Saved, qPrintable(committed.error));
+        fixture.dock.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&fixture.dock));
+        settle();
+
+        ContainerWidget* c = fixture.manager.container(QStringLiteral("qrz"));
+        QVERIFY(c);
+        QVERIFY(c->holdsQrzLookup());
+        QVERIFY(c->qrzCollapseAvailable());
+        const int expanded = c->height();
+        QVERIFY(expanded > ContainerWidget::qrzCollapsedHeight());
+        auto* title = c->workspaceHeader()->findChild<QLabel*>(QStringLiteral("workspaceGroupTitle"));
+        QVERIFY(title);
+        QCOMPARE(title->toolTip(), QStringLiteral("Double-click to collapse"));
+
+        ContainerWidget* meters = fixture.manager.container(QStringLiteral("meters"));
+        QVERIFY(withMenu([&] { QTest::mouseClick(meters->workspaceHeader()->optionsButton(), Qt::LeftButton); },
+                         [&](QMenu* menu) { QVERIFY(actionNamed(menu, QStringLiteral("Collapse")) == nullptr); }));
+
+        QVERIFY(withMenu([&] { QTest::mouseClick(c->workspaceHeader()->optionsButton(), Qt::LeftButton); },
+                         [&](QMenu* menu) {
+                             QAction* collapse = actionNamed(menu, QStringLiteral("Collapse"));
+                             QVERIFY(collapse);
+                             collapse->trigger();
+                         }));
+        settle();
+        QVERIFY(c->isMinimised());
+        QVERIFY(!c->contentHolder()->isVisible());
+        QCOMPARE(c->height(), ContainerWidget::qrzCollapsedHeight());
+        QVERIFY(c->chromeVisible());
+        QTest::qWait(300);
+        QCOMPARE(savedHeight(fixture.store, QStringLiteral("qrz")), 360);
+
+        fixture.dock.resize(1000, 700);
+        settle();
+        QCOMPARE(c->height(), ContainerWidget::qrzCollapsedHeight());
+        QCOMPARE(savedHeight(fixture.store, QStringLiteral("qrz")), 360);
+
+        QTest::mouseDClick(c->workspaceHeader(), Qt::LeftButton, Qt::NoModifier, QPoint(40, 8));
+        settle();
+        QVERIFY(!c->isMinimised());
+        QVERIFY(c->contentHolder()->isVisible());
+        QCOMPARE(c->height(), expanded);
+        QTest::qWait(300);
+        QCOMPARE(savedHeight(fixture.store, QStringLiteral("qrz")), 360);
     }
 };
 
