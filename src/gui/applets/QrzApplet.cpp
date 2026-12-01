@@ -5,6 +5,17 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-11-30 - JJ's shape change (review I4, I5): the public callsign
+//                 page is no longer downloaded or read, and no request
+//                 poses as a browser. The photo comes only from the XML
+//                 image, https, with the NereusSDR agent; without one the
+//                 photo area says why. Lookup on QRZ opens the browser
+//                 when no username and password are at hand
+//                 (routeQrzLookup). The sign-in form has its own Open on
+//                 QRZ.com. A line under Remember password says where it is
+//                 kept. Sign-out clears the client's lookup cache.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code
+//                 (Opus 5.5).
 //   2026-11-30 - Remember password check box on the sign-in form, off by
 //                 default (JJ's decision on review I2). Qrz/Password is
 //                 kept only while it is ticked; unticking removes it at
@@ -86,11 +97,8 @@ constexpr char kUsernameKey[] = "Qrz/Username";
 constexpr char kPasswordKey[] = "Qrz/Password";
 constexpr char kRememberKey[] = "Qrz/RememberPassword";
 constexpr int kTransferTimeoutMs = 15000;
-// Largest photo taken, and largest callsign page read.
+// Largest photo taken.
 constexpr qint64 kMaxImageBytes = 2 * 1024 * 1024;
-constexpr qint64 kMaxPageBytes = 2 * 1024 * 1024;
-// How much of the callsign page is searched for the picture.
-constexpr qint64 kPageScanBytes = 512 * 1024;
 constexpr int kPhotoWidth = 220;
 constexpr int kPhotoHeight = 180;
 
@@ -192,7 +200,7 @@ QrzApplet::QrzApplet(RadioModel* model, QWidget* parent)
             setStatus(qrzNormalizeCall(m_call->text()), QStringLiteral("#c8d8e8"));
             m_notice->setText(error);
             m_notice->setVisible(true);
-            fetchPagePhoto(qrzNormalizeCall(m_call->text()), m_generation);
+            showPhotoReason(tr("No photo: QRZ shares photos with XML subscribers only."));
             return;
         }
         showFailure(error);
@@ -350,6 +358,14 @@ void QrzApplet::buildUi()
         AppSettings::instance().value(QString::fromLatin1(kRememberKey), QStringLiteral("False"))
             .toString() == QLatin1String("True"));
     accountLayout->addWidget(m_remember);
+    auto* rememberNote = new QLabel(
+        tr("Saved in NereusSDR's settings file on this computer, not encrypted."), m_accountForm);
+    rememberNote->setObjectName(QStringLiteral("qrzRememberNote"));
+    rememberNote->setWordWrap(true);
+    rememberNote->setTextFormat(Qt::PlainText);
+    rememberNote->setStyleSheet(QStringLiteral(
+        "QLabel { color: #8ea0b0; font-size: 12px; background: transparent; }"));
+    accountLayout->addWidget(rememberNote);
     auto* signIn = new QPushButton(tr("Sign in"), m_accountForm);
     signIn->setObjectName(QStringLiteral("qrzSignIn"));
     signIn->setStyleSheet(QString::fromLatin1(kButtonStyle));
@@ -360,6 +376,21 @@ void QrzApplet::buildUi()
     m_loginStatus->setTextFormat(Qt::PlainText);
     m_loginStatus->setStyleSheet(QStringLiteral("QLabel { color: #9ab0c0; font-size: 15px; background: transparent; }"));
     accountLayout->addWidget(m_loginStatus);
+    // No QRZ login: the call's page still opens in the browser.
+    auto* browserRow = new QHBoxLayout;
+    browserRow->setSpacing(4);
+    m_browserCall = new QLineEdit(m_accountForm);
+    m_browserCall->setObjectName(QStringLiteral("qrzBrowserCall"));
+    m_browserCall->setPlaceholderText(tr("Callsign"));
+    m_browserCall->setStyleSheet(QString::fromLatin1(kEditStyle));
+    m_browserCall->setClearButtonEnabled(true);
+    browserRow->addWidget(m_browserCall, 1);
+    auto* browserOpen = new QPushButton(tr("Open on QRZ.com"), m_accountForm);
+    browserOpen->setObjectName(QStringLiteral("qrzBrowserOpenPage"));
+    browserOpen->setStyleSheet(QString::fromLatin1(kButtonStyle));
+    browserOpen->setEnabled(false);
+    browserRow->addWidget(browserOpen);
+    accountLayout->addLayout(browserRow);
     vbox->insertWidget(0, m_accountForm);
     vbox->insertStretch(0, 1);
     vbox->addStretch(1);
@@ -374,7 +405,12 @@ void QrzApplet::buildUi()
     connect(m_call, &QLineEdit::textChanged, this, [this](const QString& text) {
         m_openPage->setEnabled(!qrzNormalizeCall(text).isEmpty());
     });
-    connect(m_openPage, &QPushButton::clicked, this, [this]() { openPage(); });
+    connect(m_openPage, &QPushButton::clicked, this, [this]() { openPage(m_call->text()); });
+    connect(m_browserCall, &QLineEdit::textChanged, this, [browserOpen](const QString& text) {
+        browserOpen->setEnabled(!qrzNormalizeCall(text).isEmpty());
+    });
+    connect(browserOpen, &QPushButton::clicked, this, [this]() { openPage(m_browserCall->text()); });
+    connect(m_browserCall, &QLineEdit::returnPressed, this, [this]() { openPage(m_browserCall->text()); });
     connect(signIn, &QPushButton::clicked, this, [this]() { beginSignIn(); });
     connect(m_password, &QLineEdit::returnPressed, this, [this]() { beginSignIn(); });
     connect(signOutButton, &QPushButton::clicked, this, [this]() { signOut(); });
@@ -478,6 +514,7 @@ void QrzApplet::signOut()
     m_password->clear();
     AppSettings::instance().remove(QString::fromLatin1(kPasswordKey));
     m_client->setCredentials(m_username->text().trimmed(), QString{});
+    m_client->clearCache();
     showAccountForm();
     clearDetails();
     m_loginStatus->setText(tr("Sign in with your QRZ username and password."));
@@ -506,6 +543,8 @@ void QrzApplet::lookup(const QString& callsign)
 void QrzApplet::clearDetails()
 {
     m_photo->clear();
+    m_photo->setStyleSheet(QString{});
+    m_photo->setWordWrap(false);
     m_photo->setFixedSize(0, 0);
     m_photo->setVisible(false);
     m_notice->clear();
@@ -601,11 +640,13 @@ void QrzApplet::showRecord(const QrzRecord& record, const QString& notice)
     setStatus(record.call.isEmpty() ? qrzNormalizeCall(m_call->text()) : record.call, QStringLiteral("#c8d8e8"));
     m_notice->setText(notice);
     m_notice->setVisible(!notice.isEmpty());
-    const QString call = record.call.isEmpty() ? qrzNormalizeCall(m_call->text()) : record.call;
     if (!record.imageUrl.isEmpty()) {
         fetchImage(record.imageUrl, m_generation);
+    } else if (notice.contains(QStringLiteral("subscri"), Qt::CaseInsensitive)) {
+        // Non-subscribers get no image field; QRZ's notice says so.
+        showPhotoReason(tr("No photo: QRZ shares photos with XML subscribers only."));
     } else {
-        fetchPagePhoto(call, m_generation);
+        showPhotoReason(tr("No photo on file at QRZ."));
     }
 }
 
@@ -658,33 +699,22 @@ bool QrzApplet::photoVisibleForTest() const
     return m_photo != nullptr && m_photo->isVisible() && m_photo->pixmap().isNull() == false;
 }
 
-void QrzApplet::fetchPagePhoto(const QString& call, int generation)
+QString QrzApplet::photoReasonForTest() const
 {
-    if (call.isEmpty() || generation != m_generation) {
-        return;
+    if (m_photo == nullptr || !m_photo->pixmap().isNull()) {
+        return {};
     }
-    const QUrl page(QStringLiteral("https://www.qrz.com/db/")
-                    + QString::fromUtf8(QUrl::toPercentEncoding(call, "/")));
-    QNetworkRequest req(page);
-    req.setTransferTimeout(kTransferTimeoutMs);
-    req.setHeader(QNetworkRequest::UserAgentHeader,
-                  QStringLiteral("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15"));
-    req.setRawHeader("Referer", "https://www.qrz.com/");
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
-    QNetworkReply* reply = m_network->get(req);
-    capDownload(reply, kMaxPageBytes);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, generation]() {
-        reply->deleteLater();
-        if (generation != m_generation || reply->error() != QNetworkReply::NoError) {
-            return;
-        }
-        const QByteArray html = reply->read(kPageScanBytes);
-        const QString image = qrzPrimaryImageUrl(QString::fromUtf8(html));
-        if (!image.isEmpty()) {
-            fetchImage(image, generation);
-        }
-    });
+    return m_photo->text();
+}
+
+bool QrzApplet::credentialsAvailable() const
+{
+    if (m_client->hasCredentials()) {
+        return true;
+    }
+    const AppSettings& settings = AppSettings::instance();
+    return !settings.value(QString::fromLatin1(kUsernameKey)).toString().trimmed().isEmpty()
+        && !settings.value(QString::fromLatin1(kPasswordKey)).toString().isEmpty();
 }
 
 void QrzApplet::fetchImage(const QString& url, int generation)
@@ -698,6 +728,7 @@ void QrzApplet::fetchImage(const QString& url, int generation)
     }
     // https only. The redirect policy below keeps it https.
     if (imageUrl.scheme() != QLatin1String("https")) {
+        showPhotoReason(tr("The photo could not be loaded."));
         return;
     }
     if (m_imageTransport) {
@@ -708,18 +739,20 @@ void QrzApplet::fetchImage(const QString& url, int generation)
     }
     QNetworkRequest req(imageUrl);
     req.setTransferTimeout(kTransferTimeoutMs);
-    // files.qrz.com refuses a bare client. A browser referer is what the
-    // picture link on the callsign page sends.
-    req.setHeader(QNetworkRequest::UserAgentHeader,
-                  QStringLiteral("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15"));
-    req.setRawHeader("Referer", "https://www.qrz.com/");
+    // The app's own name, as QrzClient sends. A host that refuses it gets
+    // the "could not be loaded" sentence; NereusSDR never poses as a browser.
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("NereusSDR"));
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                      QNetworkRequest::NoLessSafeRedirectPolicy);
     QNetworkReply* reply = m_network->get(req);
     capDownload(reply, kMaxImageBytes);
     connect(reply, &QNetworkReply::finished, this, [this, reply, generation]() {
         reply->deleteLater();
-        if (generation != m_generation || reply->error() != QNetworkReply::NoError) {
+        if (generation != m_generation) {
+            return;
+        }
+        if (reply->error() != QNetworkReply::NoError) {
+            showPhotoReason(tr("The photo could not be loaded."));
             return;
         }
         applyImage(reply->readAll(), generation);
@@ -728,29 +761,64 @@ void QrzApplet::fetchImage(const QString& url, int generation)
 
 void QrzApplet::applyImage(const QByteArray& bytes, int generation)
 {
-    if (generation != m_generation || bytes.isEmpty() || bytes.size() > kMaxImageBytes) {
+    if (generation != m_generation) {
         return;
     }
     QImage image;
-    if (!image.loadFromData(bytes)) {
+    if (bytes.isEmpty() || bytes.size() > kMaxImageBytes || !image.loadFromData(bytes)) {
+        showPhotoReason(tr("The photo could not be loaded."));
         return;
     }
     const QPixmap pix = QPixmap::fromImage(
         image.scaled(kPhotoWidth, kPhotoHeight, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    m_photo->setStyleSheet(QString{});
+    m_photo->setWordWrap(false);
     m_photo->setPixmap(pix);
     m_photo->setFixedSize(pix.size());
     m_photo->setVisible(true);
 }
 
-void QrzApplet::openPage()
+void QrzApplet::showPhotoReason(const QString& reason)
 {
-    const QString call = qrzNormalizeCall(m_call->text());
+    // Plain words in the photo area. The Open on QRZ.com button stays.
+    m_photo->clear();
+    m_photo->setTextFormat(Qt::PlainText);
+    m_photo->setWordWrap(true);
+    m_photo->setStyleSheet(QStringLiteral(
+        "QLabel { color: #8ea0b0; font-size: 14px; background: transparent; }"));
+    m_photo->setMinimumSize(0, 0);
+    m_photo->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+    m_photo->setFixedWidth(kPhotoWidth);
+    m_photo->setText(reason);
+    m_photo->setVisible(true);
+}
+
+void QrzApplet::openPage(const QString& callsign)
+{
+    const QString call = qrzNormalizeCall(callsign);
     if (call.isEmpty()) {
         return;
     }
     const QByteArray encoded = QUrl::toPercentEncoding(call, "/");
     QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.qrz.com/db/")
                                    + QString::fromUtf8(encoded)));
+}
+
+QUrl qrzBrowserPageUrl(const QString& call)
+{
+    // The same URL the spot menus opened before the QRZ panel.
+    return QUrl(QStringLiteral("https://www.qrz.com/db/") + call);
+}
+
+void routeQrzLookup(const QrzApplet* applet, const QString& call,
+                    const std::function<void(const QString&)>& showPanel,
+                    const std::function<void(const QUrl&)>& openUrl)
+{
+    if (applet != nullptr && applet->credentialsAvailable()) {
+        showPanel(call);
+        return;
+    }
+    openUrl(qrzBrowserPageUrl(call));
 }
 
 } // namespace NereusSDR

@@ -11,6 +11,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30 - JJ's shape change: no callsign-page download (photo only
+//                 from the XML image, with a reason sentence when there is
+//                 none); credentialsAvailable, qrzBrowserPageUrl and
+//                 routeQrzLookup (Lookup on QRZ opens the browser without a
+//                 login); Open on QRZ.com on the sign-in form.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code
+//                 (Opus 5.5).
 //   2026-11-30 - m_remember, the Remember password check box. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code (Opus 5.5).
 //   2026-11-30 - Review fixes: m_signInWhenShown (a saved login signs in
@@ -63,6 +70,11 @@ public:
     void lookup(const QString& callsign);
     QrzClient* client() const { return m_client; }
     bool photoVisibleForTest() const;
+    // The sentence shown in the photo area when there is no photo, or
+    // empty while a photo shows or none has been asked for.
+    QString photoReasonForTest() const;
+    // A username and password are at hand: saved, or entered this session.
+    bool credentialsAvailable() const;
 
     // Replaces the photo download. deliver(body, error) is the image bytes,
     // or an empty body and the reason it did not arrive.
@@ -85,9 +97,9 @@ private:
     void showDetailLines(const QStringList& lines);
     QStringList recordLines(const QrzRecord& record) const;
     void fetchImage(const QString& url, int generation);
-    void fetchPagePhoto(const QString& call, int generation);
     void applyImage(const QByteArray& bytes, int generation);
-    void openPage();
+    void showPhotoReason(const QString& reason);
+    void openPage(const QString& callsign);
     void placeFields();
     bool event(QEvent* event) override;
 
@@ -111,11 +123,23 @@ private:
     QLineEdit* m_username = nullptr;
     QLineEdit* m_password = nullptr;
     QCheckBox* m_remember = nullptr;
+    QLineEdit* m_browserCall = nullptr;
     ImageTransport m_imageTransport;
     bool m_awaitingSignIn = false;
     bool m_lookupDone = false;
     bool m_signInWhenShown = false;
     int m_generation = 0;
 };
+
+// The call's QRZ page in a browser, in the form Lookup on QRZ used before
+// this panel existed.
+NEREUS_GUI_EXPORT QUrl qrzBrowserPageUrl(const QString& call);
+
+// Lookup on QRZ from a spot menu. With a username and password at hand,
+// showPanel(call) looks it up on the panel; otherwise openUrl gets the
+// call's QRZ page. A null applet always opens the page.
+NEREUS_GUI_EXPORT void routeQrzLookup(const QrzApplet* applet, const QString& call,
+                                      const std::function<void(const QString&)>& showPanel,
+                                      const std::function<void(const QUrl&)>& openUrl);
 
 } // namespace NereusSDR

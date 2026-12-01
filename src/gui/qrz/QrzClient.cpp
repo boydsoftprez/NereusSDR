@@ -6,6 +6,11 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-11-30 - qrzPrimaryImageUrl removed: NereusSDR no longer reads the
+//                 public callsign page. lookup answers a call found earlier
+//                 in this run from m_cache without a request; a new
+//                 username clears it. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code (Opus 5.5).
 //   2026-11-30 - Review fixes: request fields are percent-encoded by
 //                 qrzEncodeQuery (a "+" or "%41" in the password reaches
 //                 QRZ as typed); a failed request shows the fixed words of
@@ -22,7 +27,6 @@
 #include "gui/qrz/QrzClient.h"
 
 #include <QNetworkAccessManager>
-#include <QRegularExpression>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QXmlStreamReader>
@@ -164,43 +168,6 @@ QrzReply parseQrzXml(const QByteArray& xml)
     return reply;
 }
 
-QString qrzPrimaryImageUrl(const QString& html)
-{
-    const QRegularExpression img(QStringLiteral("<img\\b[^>]*>"),
-                                 QRegularExpression::CaseInsensitiveOption);
-    const QRegularExpression attr(
-        QStringLiteral("\\b(src|alt)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')"),
-        QRegularExpression::CaseInsensitiveOption);
-    QString bio;
-    auto tags = img.globalMatch(html);
-    while (tags.hasNext()) {
-        const QString tag = tags.next().captured(0);
-        QString src;
-        QString alt;
-        auto fields = attr.globalMatch(tag);
-        while (fields.hasNext()) {
-            const auto field = fields.next();
-            const QString value = field.captured(2).isNull() ? field.captured(3) : field.captured(2);
-            if (field.captured(1).compare(QStringLiteral("src"), Qt::CaseInsensitive) == 0) {
-                src = value;
-            } else {
-                alt = value;
-            }
-        }
-        src.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
-        if (src.isEmpty() || src.contains(QStringLiteral("/ads/"), Qt::CaseInsensitive)) {
-            continue;
-        }
-        if (alt.contains(QStringLiteral("Primary Image"), Qt::CaseInsensitive)) {
-            return src;
-        }
-        if (bio.isEmpty() && src.contains(QStringLiteral("cdn-bio.qrz.com"), Qt::CaseInsensitive)) {
-            bio = src;
-        }
-    }
-    return bio;
-}
-
 QrzClient::QrzClient(QObject* parent)
     : QObject(parent)
 {
@@ -211,6 +178,9 @@ void QrzClient::setCredentials(const QString& username, const QString& password)
 {
     if (username == m_username && password == m_password) {
         return;
+    }
+    if (username != m_username) {
+        m_cache.clear();
     }
     m_username = username;
     m_password = password;
@@ -251,6 +221,10 @@ void QrzClient::lookup(const QString& callsign)
     }
     if (!hasCredentials()) {
         emit lookupFailed(tr("Enter your QRZ username and password."));
+        return;
+    }
+    if (const auto cached = m_cache.constFind(m_call); cached != m_cache.constEnd()) {
+        emit lookupReady(cached->record, cached->notice);
         return;
     }
     if (m_sessionKey.isEmpty()) {
@@ -399,6 +373,7 @@ void QrzClient::handleLookup(int generation, const QrzReply& reply, const QStrin
     if (record.call.isEmpty()) {
         record.call = m_call;
     }
+    m_cache.insert(m_call, CachedLookup{record, notice});
     emit lookupReady(record, notice);
 }
 

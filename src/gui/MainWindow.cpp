@@ -11,6 +11,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30: Lookup on QRZ opens the QRZ panel only when a username and
+//               password are at hand, otherwise the call's QRZ page in the
+//               browser, as before the panel (routeQrzLookup). J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code (Opus 5.5).
 //   2026-11-30: showQrzLookup moved above the CWX and Voice keyer comment
 //               it had split from showVoiceKeyerPanel. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code (Opus 5.5).
@@ -19984,8 +19988,19 @@ void MainWindow::resizeEvent(QResizeEvent* event)
     restackToasts();
 }
 
-// Shows the QRZ container and looks the call up with this operator's login.
+// Lookup on QRZ from a spot. With this operator's QRZ username and password
+// at hand, shows the QRZ container and looks the call up; otherwise opens
+// the call's QRZ page in the browser.
 void MainWindow::showQrzLookup(const QString& call)
+{
+    const QrzApplet* qrz = (m_appletVis != nullptr) ? m_qrzApplet : nullptr;
+    routeQrzLookup(qrz, call,
+                   [this](const QString& c) { showQrzPanelLookup(c); },
+                   [](const QUrl& url) { QDesktopServices::openUrl(url); });
+}
+
+// Shows the QRZ container and looks the call up with this operator's login.
+void MainWindow::showQrzPanelLookup(const QString& call)
 {
     if (m_appletVis == nullptr || m_qrzApplet == nullptr) { return; }
     m_appletVis->setVisible(QStringLiteral("Qrz"), true);

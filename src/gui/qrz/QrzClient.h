@@ -11,6 +11,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30 - qrzPrimaryImageUrl removed (no callsign-page download).
+//                 A session cache of found records: the same call twice in
+//                 one run asks QRZ once; cleared by clearCache and a new
+//                 username. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code (Opus 5.5).
 //   2026-11-30 - Review fixes: every request field is percent-encoded
 //                 by hand, so "+", "%", "&", "=", spaces and non-ASCII
 //                 reach QRZ as typed; a failed request shows fixed words
@@ -26,6 +31,7 @@
 #include "gui/NereusGuiExport.h"
 
 #include <QByteArray>
+#include <QHash>
 #include <QNetworkReply>
 #include <QObject>
 #include <QString>
@@ -89,9 +95,6 @@ struct NEREUS_GUI_EXPORT QrzReply {
 };
 
 NEREUS_GUI_EXPORT QrzReply parseQrzXml(const QByteArray& xml);
-// The primary picture on the public callsign page. Empty when the page
-// has none. The XML record omits this without an XML subscription.
-NEREUS_GUI_EXPORT QString qrzPrimaryImageUrl(const QString& html);
 // A callsign as QRZ wants it: trimmed, letters upper case.
 NEREUS_GUI_EXPORT QString qrzNormalizeCall(const QString& call);
 // The query string sent to QRZ: each name=value with every byte outside
@@ -117,7 +120,12 @@ public:
     void signIn();
     // Looks the call up. Logs in first when there is no session key, and
     // once more if QRZ drops the key during the lookup.
+    // A call found earlier in this run is answered from memory, with no
+    // request to QRZ.
     void lookup(const QString& callsign);
+    // Forgets the records found so far. Sign-out calls it; a new username
+    // does it too.
+    void clearCache() { m_cache.clear(); }
 
     // Replaces the HTTPS port. deliver(body, error) is called with the
     // reply body, or with an empty body and the reason it did not arrive.
@@ -149,6 +157,13 @@ private:
     bool m_retried = false;
     bool m_signInOnly = false;
     int m_generation = 0;
+    struct CachedLookup {
+        QrzRecord record;
+        QString notice;
+    };
+    // Found records only, keyed on qrzNormalizeCall; never "not found" or
+    // an error.
+    QHash<QString, CachedLookup> m_cache;
     Transport m_transport;
     QUrl m_endpoint{QStringLiteral("https://xmldata.qrz.com/xml/current/")};
     QNetworkAccessManager* m_network = nullptr;

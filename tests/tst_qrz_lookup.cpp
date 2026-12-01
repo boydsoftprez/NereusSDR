@@ -1,6 +1,13 @@
 // no-port-check: NereusSDR-original.
 // QRZ XML lookup: session, encoded password, and the applet card.
 // Modification history (NereusSDR):
+//   2026-11-30 - JJ's shape change: the page-scrape test is gone; a record
+//                 without an image makes no photo request and says why; a
+//                 refused photo says it could not be loaded; Lookup on QRZ
+//                 picks the panel or the browser; the sign-in form opens a
+//                 typed call on QRZ.com and says where a remembered password
+//                 is kept; the same call twice asks QRZ once. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code (Opus 5.5).
 //   2026-11-30 - Remember password: off by default saves no password,
 //                 ticked saves it, unticked deletes it. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code (Opus 5.5).
@@ -168,7 +175,6 @@ private slots:
     void unreadable_reply_fails();
     void subscription_message_is_the_notice();
     void sign_in_does_not_look_up();
-    void primary_image_url_is_the_callsign_picture();
     void applet_shows_the_record();
     void applet_shows_qrz_text_as_plain_text();
     void applet_refuses_a_plain_http_photo();
@@ -176,6 +182,10 @@ private slots:
     void remember_password_off_by_default_saves_no_password();
     void remember_password_ticked_saves_it();
     void remember_password_unticked_deletes_it();
+    void record_without_image_asks_for_no_photo_and_says_why();
+    void lookup_routes_to_the_panel_only_with_credentials();
+    void sign_in_form_opens_a_call_on_qrz_and_says_where_the_password_is_kept();
+    void same_call_twice_asks_qrz_once();
 };
 
 void TstQrzLookup::init()
@@ -457,19 +467,6 @@ void TstQrzLookup::sign_in_does_not_look_up()
     QCOMPARE(in.count(), 2);
 }
 
-void TstQrzLookup::primary_image_url_is_the_callsign_picture()
-{
-    const QString html = QStringLiteral(
-        "<img src=\"https://static.qrz.com/ads/1.gif\" alt=\"ad\">"
-        "<img alt=\"Primary Image for W1AW\" "
-        "src=\"https://cdn-bio.qrz.com/w/w1aw/pic.jpg?p=1&amp;x=2\">");
-    QCOMPARE(qrzPrimaryImageUrl(html),
-             QStringLiteral("https://cdn-bio.qrz.com/w/w1aw/pic.jpg?p=1&x=2"));
-    QCOMPARE(qrzPrimaryImageUrl(QStringLiteral("<img src=\"https://cdn-bio.qrz.com/w/w4kzo/a.jpg\">")),
-             QStringLiteral("https://cdn-bio.qrz.com/w/w4kzo/a.jpg"));
-    QVERIFY(qrzPrimaryImageUrl(QStringLiteral("<img src=\"https://static.qrz.com/ads/1.gif\" alt=\"ad\">")).isEmpty());
-}
-
 void TstQrzLookup::applet_shows_the_record()
 {
     Script script;
@@ -574,6 +571,7 @@ void TstQrzLookup::applet_refuses_a_plain_http_photo()
     QCOMPARE(name->text(), QStringLiteral("FRED \"The Boss\" LLOYD"));
     QCOMPARE(fetches, 0);
     QVERIFY(!applet.photoVisibleForTest());
+    QCOMPARE(applet.photoReasonForTest(), QStringLiteral("The photo could not be loaded."));
 }
 
 void TstQrzLookup::saved_login_waits_for_the_panel_to_show()
@@ -645,6 +643,146 @@ void TstQrzLookup::remember_password_unticked_deletes_it()
     QVERIFY(!AppSettings::instance().contains(QStringLiteral("Qrz/Password")));
     QCOMPARE(AppSettings::instance().value(QStringLiteral("Qrz/RememberPassword")).toString(),
              QStringLiteral("False"));
+}
+
+void TstQrzLookup::record_without_image_asks_for_no_photo_and_says_why()
+{
+    int requests = 0;
+    int photoRequests = 0;
+    QByteArray body = kCall;
+    body.replace("<image>https://files.qrz.com/q/aa7bq/aa7bq.jpg</image>", "");
+    QrzApplet applet(nullptr);
+    applet.client()->setTransportForTest([&](const QUrl& url, const QrzClient::ReplyHandler& deliver) {
+        ++requests;
+        const QUrlQuery query(url);
+        deliver(query.hasQueryItem(QStringLiteral("username")) ? kLogin : body, QString{});
+    });
+    applet.setImageTransportForTest([&photoRequests](const QUrl&, const QrzApplet::ImageHandler&) {
+        ++photoRequests;
+    });
+    applet.client()->setCredentials(QStringLiteral("W4KZO"), QStringLiteral("secret"));
+    applet.lookup(QStringLiteral("AA7BQ"));
+    QCoreApplication::processEvents();
+    auto* name = applet.findChild<QLabel*>(QStringLiteral("qrzName"));
+    QVERIFY(name);
+    QCOMPARE(name->text(), QStringLiteral("FRED \"The Boss\" LLOYD"));
+    // Login and lookup only: no photo request, no callsign page.
+    QCOMPARE(requests, 2);
+    QCOMPARE(photoRequests, 0);
+    QVERIFY(!applet.photoVisibleForTest());
+    QCOMPARE(applet.photoReasonForTest(), QStringLiteral("No photo on file at QRZ."));
+    auto* open = applet.findChild<QPushButton*>(QStringLiteral("qrzOpenPage"));
+    QVERIFY(open && open->isEnabled());
+
+    // A non-subscriber record says the photo needs a subscription.
+    QrzApplet partial(nullptr);
+    Script script;
+    script.lookupBody = kPartial;
+    partial.client()->setTransportForTest(scripted(&script));
+    partial.setImageTransportForTest([&photoRequests](const QUrl&, const QrzApplet::ImageHandler&) {
+        ++photoRequests;
+    });
+    partial.client()->setCredentials(QStringLiteral("W4KZO"), QStringLiteral("secret"));
+    partial.lookup(QStringLiteral("W1AW"));
+    QCOMPARE(photoRequests, 0);
+    QCOMPARE(partial.photoReasonForTest(),
+             QStringLiteral("No photo: QRZ shares photos with XML subscribers only."));
+}
+
+void TstQrzLookup::lookup_routes_to_the_panel_only_with_credentials()
+{
+    QStringList panel;
+    QList<QUrl> browser;
+    const auto showPanel = [&panel](const QString& call) { panel.append(call); };
+    const auto openUrl = [&browser](const QUrl& url) { browser.append(url); };
+
+    // No login at all: the browser, at the same page as before the panel.
+    QrzApplet applet(nullptr);
+    QVERIFY(!applet.credentialsAvailable());
+    routeQrzLookup(&applet, QStringLiteral("W1AW"), showPanel, openUrl);
+    QVERIFY(panel.isEmpty());
+    QCOMPARE(browser.size(), 1);
+    QCOMPARE(browser.first(), QUrl(QStringLiteral("https://www.qrz.com/db/W1AW")));
+
+    // No panel in this window: the browser too.
+    routeQrzLookup(nullptr, QStringLiteral("W1AW"), showPanel, openUrl);
+    QCOMPARE(browser.size(), 2);
+
+    // A username alone is not enough.
+    applet.client()->setCredentials(QStringLiteral("W4KZO"), QString{});
+    routeQrzLookup(&applet, QStringLiteral("W1AW"), showPanel, openUrl);
+    QCOMPARE(browser.size(), 3);
+    QVERIFY(panel.isEmpty());
+
+    // Entered this session: the panel.
+    applet.client()->setCredentials(QStringLiteral("W4KZO"), QStringLiteral("secret"));
+    routeQrzLookup(&applet, QStringLiteral("W1AW"), showPanel, openUrl);
+    QCOMPARE(panel, QStringList{QStringLiteral("W1AW")});
+    QCOMPARE(browser.size(), 3);
+
+    // Saved (Remember password ticked): the panel.
+    AppSettings::instance().setValue(QStringLiteral("Qrz/RememberPassword"), QStringLiteral("True"));
+    AppSettings::instance().setValue(QStringLiteral("Qrz/Username"), QStringLiteral("W4KZO"));
+    AppSettings::instance().setValue(QStringLiteral("Qrz/Password"), QStringLiteral("secret"));
+    QrzApplet fresh(nullptr);
+    fresh.client()->setCredentials(QString{}, QString{});
+    QVERIFY(fresh.credentialsAvailable());
+    routeQrzLookup(&fresh, QStringLiteral("K1ABC"), showPanel, openUrl);
+    QCOMPARE(panel.size(), 2);
+    QCOMPARE(panel.last(), QStringLiteral("K1ABC"));
+    QCOMPARE(browser.size(), 3);
+}
+
+void TstQrzLookup::sign_in_form_opens_a_call_on_qrz_and_says_where_the_password_is_kept()
+{
+    QrzApplet applet(nullptr);
+    applet.show();
+    auto* pass = applet.findChild<QLineEdit*>(QStringLiteral("qrzPassword"));
+    auto* call = applet.findChild<QLineEdit*>(QStringLiteral("qrzBrowserCall"));
+    auto* open = applet.findChild<QPushButton*>(QStringLiteral("qrzBrowserOpenPage"));
+    auto* note = applet.findChild<QLabel*>(QStringLiteral("qrzRememberNote"));
+    QVERIFY(pass && call && open && note);
+    QVERIFY(pass->isVisible());
+    QVERIFY(call->isVisible());
+    QVERIFY(open->isVisible());
+    QVERIFY(!open->isEnabled());
+    call->setText(QStringLiteral("w1aw"));
+    QVERIFY(open->isEnabled());
+    QVERIFY(note->isVisible());
+    QCOMPARE(note->text(),
+             QStringLiteral("Saved in NereusSDR's settings file on this computer, not encrypted."));
+}
+
+void TstQrzLookup::same_call_twice_asks_qrz_once()
+{
+    Script script;
+    QrzClient client;
+    client.setTransportForTest(scripted(&script));
+    client.setCredentials(QStringLiteral("W4KZO"), QStringLiteral("secret"));
+    QSignalSpy ready(&client, &QrzClient::lookupReady);
+    client.lookup(QStringLiteral("aa7bq"));
+    client.lookup(QStringLiteral(" AA7BQ "));
+    QCOMPARE(ready.count(), 2);
+    QCOMPARE(script.lookups, 1);
+    QCOMPARE(ready.at(1).at(0).value<QrzRecord>().call, QStringLiteral("AA7BQ"));
+
+    // "Not found" is not kept.
+    Script missing;
+    missing.lookupBody = kMissing;
+    QrzClient other;
+    other.setTransportForTest(scripted(&missing));
+    other.setCredentials(QStringLiteral("W4KZO"), QStringLiteral("secret"));
+    other.lookup(QStringLiteral("G1SRDD"));
+    other.lookup(QStringLiteral("G1SRDD"));
+    QCOMPARE(missing.lookups, 2);
+
+    // Sign-out and a new username forget the records.
+    client.clearCache();
+    client.lookup(QStringLiteral("AA7BQ"));
+    QCOMPARE(script.lookups, 2);
+    client.setCredentials(QStringLiteral("K1ABC"), QStringLiteral("secret"));
+    client.lookup(QStringLiteral("AA7BQ"));
+    QCOMPARE(script.lookups, 3);
 }
 
 QTEST_MAIN(TstQrzLookup)
