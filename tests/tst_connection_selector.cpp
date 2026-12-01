@@ -92,11 +92,15 @@ void ConnectionSelectorTest::selectionRefreshIsStableAndDoesNotConnect()
          QStringLiteral("Available")},
         savedRow(),
     };
+    targets.front().connectedAs = QStringLiteral("ANAN-200D");
     selector.setTargets(targets);
     auto* tree = selector.findChild<QTreeWidget*>(QStringLiteral("connectionSelectorTargets"));
     QVERIFY(tree != nullptr);
+    QCOMPARE(tree->headerItem()->text(4), QStringLiteral("Connected as"));
+    QCOMPARE(tree->topLevelItem(0)->child(0)->text(4), QStringLiteral("ANAN-200D"));
     QTreeWidgetItem* savedRowItem = tree->topLevelItem(2)->child(0);
     QVERIFY(savedRowItem != nullptr);
+    QVERIFY(savedRowItem->text(4).isEmpty());
     tree->setCurrentItem(savedRowItem);
     QCOMPARE(selector.selectedKey(), QStringLiteral("saved-core"));
 
@@ -520,9 +524,10 @@ void ConnectionSelectorTest::columnsResizeAndShowTheirWholeText()
     // The window resizes: no fixed size.
     QCOMPARE(selector.maximumWidth(), QWIDGETSIZE_MAX);
     QCOMPARE(selector.maximumHeight(), QWIDGETSIZE_MAX);
-    selector.resize(1400, 760);
+    const QSize wider(qMax(1400, selector.width() + 100), 760);
+    selector.resize(wider);
     QCoreApplication::processEvents();
-    QCOMPARE(selector.size(), QSize(1400, 760));
+    QCOMPARE(selector.size(), wider);
 
     const QString captures = qEnvironmentVariable("NEREUS_SELECTOR_CAPTURE_DIR");
     if (!captures.isEmpty()) {

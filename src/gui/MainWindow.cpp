@@ -22714,23 +22714,21 @@ void MainWindow::onConnectionStateChanged()
         // has always tested it this way.
         RadioConnection* const conn = m_radioModel->connection();
 
-        // Board widget top line: show model code ("Saturn") not marketing name
-        // ("ANAN-G2 (Saturn)") — the marketing name truncates at status-bar widths.
-        // boardCodeName() returns the HPSDRHW enum label which is short and unambiguous.
+        // The hardware line shows the model applied to the live connection.
         {
             // With no connection of our own, the station's radioModelName is
             // the identity we have. Same source the line below already uses
             // for firmware: model state populated by applyStationCapabilities,
             // not the connection.
-            const QString code = conn != nullptr
-                ? QString::fromLatin1(boardCodeName(conn->radioInfo().boardType))
+            const QString modelName = conn != nullptr
+                ? QString::fromLatin1(displayName(m_radioModel->hardwareProfile().model))
                 : m_radioModel->model();
             // A connection of our own knows the radio's second firmware
             // number; without one the model has the station's, where the
             // Core sent it.
             const QString firmware = conn != nullptr
                 ? conn->radioInfo().firmwareText() : m_radioModel->firmwareText();
-            m_stationBlock->setHardwareLine(code, QStringLiteral("v%1").arg(firmware));
+            m_stationBlock->setHardwareLine(modelName, QStringLiteral("v%1").arg(firmware));
             // The second row's text (and hence StationBlock's sizeHint)
             // just changed (Task A8 fix round 1 finding 4).
             if (m_chromeBar && m_chromeBarWidget) {
