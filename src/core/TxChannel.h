@@ -1429,6 +1429,12 @@ public:
     /// call when invoked (subject to HAVE_WDSP + null-guard).
     void recomputeTxAPanelGain1();
 
+    /// Temporary input-drive trim from the TX drive guard, 0 to -24 dB.
+    /// Applied on top of the operator's mic preamp, so the saved mic gain and
+    /// every processor setting stay untouched. 0 restores the plain preamp.
+    void setAutoDriveTrimDb(double dB);
+    double autoDriveTrimDb() const noexcept { return m_autoDriveTrimDb; }
+
     // ── TX meter readouts (3M-1b D.7) ───────────────────────────────────────
 
     /// Sentinel value returned by active meters when the WDSP channel is not
@@ -3445,6 +3451,10 @@ private:
     //   Audio.MicPreamp = 0.0  (mute=true)
     //   Audio.MicPreamp = Math.Pow(10.0, gain_db / 20.0)  (mute=false)
     double m_micPreampLast = std::numeric_limits<double>::quiet_NaN();
+    // The operator's linear preamp (before the drive guard's temporary trim)
+    // and the current guard trim in dB (0 to -24).
+    double m_micPreampBase = std::numeric_limits<double>::quiet_NaN();
+    double m_autoDriveTrimDb = 0.0;
 
     // ── TX fixed-gain last-set value (issue #167 Phase 1 Agent 1C) ───────────
     //

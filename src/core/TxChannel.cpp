@@ -4022,6 +4022,15 @@ void TxChannel::setMicPreamp(double linearGain)
     // NaN-aware idempotent guard (matching D.3 pattern for double setters).
     if (!std::isnan(m_micPreampLast) && linearGain == m_micPreampLast) return;
     m_micPreampLast = linearGain;
+    m_micPreampBase = linearGain;
+    recomputeTxAPanelGain1();
+}
+
+void TxChannel::setAutoDriveTrimDb(double dB)
+{
+    dB = std::clamp(dB, -24.0, 0.0);
+    if (qFuzzyCompare(m_autoDriveTrimDb + 1.0, dB + 1.0)) { return; }
+    m_autoDriveTrimDb = dB;
     recomputeTxAPanelGain1();
 }
 
@@ -4050,7 +4059,9 @@ void TxChannel::recomputeTxAPanelGain1()
         return;
     }
     // R-R3-39: the lane gets the value, not the member.
-    runKeyed(laneParameter("setMicPreamp"), [this, gain = m_micPreampLast]() {
+    if (std::isnan(m_micPreampBase)) { return; }
+    const double gain = m_micPreampBase * std::pow(10.0, m_autoDriveTrimDb / 20.0);
+    runKeyed(laneParameter("setMicPreamp"), [this, gain]() {
         // From Thetis wdsp/patchpanel.c:209-216 [v2.10.3.13]
         if (!txaOpenLive()) return;
         SetTXAPanelGain1(m_channelId, gain);
