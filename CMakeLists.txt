@@ -3084,7 +3084,8 @@ endfunction()
 
 function(nereus_apply_gui_deps target)
     if(APPLE)
-        target_link_libraries(${target} PUBLIC "-framework Cocoa")
+        # QuartzCore commits the launch splash's layer without the Qt event loop.
+        target_link_libraries(${target} PUBLIC "-framework Cocoa" "-framework QuartzCore")
     endif()
     # Intel waterfall present reads QWidgetRepaintManager. The header is
     # private; the core library does not need it.
