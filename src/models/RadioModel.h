@@ -15,6 +15,10 @@
 //   2026-11-30 - spectrumFeedHold: the desktop spectrum's I/Q held per
 //                stream into blocks of about 4 ms (I/Q handoff plan Task 3).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-29 - Power hold: a slow post-chain TX gain trim that holds the
+//                RF Power setting from a measured sensor. NereusSDR-original;
+//                the saved power and drive are untouched. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-11-22 - Receive leveler reset count per slice
 //                (m_rxLevelerResetCounts). NereusSDR-original. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.

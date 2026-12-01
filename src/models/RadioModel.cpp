@@ -20,6 +20,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-29 - Power hold: a slow post-chain TX gain trim that holds the
+//                 RF Power setting from a measured sensor. NereusSDR-original;
+//                 the saved power and drive are untouched. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-25 - The window's profile manager learns each request's command
 //                 id. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-22 - PR 809 review: txProfile.save and txProfile.import refuse a
