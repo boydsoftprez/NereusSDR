@@ -22,6 +22,9 @@
 //               layer is committed (StartupSplashMac.mm). The Qt event
 //               loop still does not run. Brian Sutton (W4KZO), AI-assisted
 //               via xAI Grok.
+//   2026-12-01: Review fix (PR 822): Q_OS_MACOS guards back to Q_OS_MAC
+//               per the project rule. J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code / Opus 5.5.
 // =================================================================
 
 #include "gui/StartupSplash.h"
@@ -109,7 +112,7 @@ int imageEdgeFor(const QRect& available)
 
 } // namespace
 
-#if defined(Q_OS_MACOS)
+#if defined(Q_OS_MAC)
 // StartupSplashMac.mm. Orders the tool window on screen and commits the
 // layer paint. Does not run the Qt event loop.
 void flushSplashWindow(WId wid, bool orderFront);
@@ -243,7 +246,7 @@ void StartupSplash::start()
     UpdateWindow(reinterpret_cast<HWND>(winId()));
 #endif
     repaint();
-#if defined(Q_OS_MACOS)
+#if defined(Q_OS_MAC)
     flushSplashWindow(winId(), true);
 #endif
 }
@@ -281,7 +284,7 @@ void StartupSplash::showProgress(const QString& text, int value)
     m_bar->setValue(std::max(m_bar->value(), value));
     if (isVisible()) {
         repaint();
-#if defined(Q_OS_MACOS)
+#if defined(Q_OS_MAC)
         flushSplashWindow(winId(), false);
 #endif
     }
