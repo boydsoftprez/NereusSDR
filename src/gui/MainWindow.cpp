@@ -26,6 +26,9 @@
 //   2026-11-30: QRZ lookup applet. Lookup on QRZ opens it for this
 //               operator's own session. Brian Sutton (W4KZO), AI-assisted
 //               via xAI Grok.
+//   2026-11-17: The Setup dialog's gate for transmitSettingsVersion 17
+//               (TX Profile's Import...). Brian Sutton (W4KZO), AI-assisted
+//               via xAI Grok.
 //   2026-11-16: Any tune of a pan's slice reaches its DsrRewindLink
 //               (sliceTuned): in the past it plays from the top row, or
 //               says nothing was kept at that frequency then. J.J. Boyd
@@ -20438,7 +20441,8 @@ SetupDialog* MainWindow::createSetupDialog()
         // transmit pins, pin actions and transmit calibration.
         // And version 11, Transmit > Power's "Disable HF PA".
         // CW transmit (R-CW-03): and version 16, Setup > DSP > CW.
-        for (const int version : {2, 3, 4, 5, 6, 8, 11, kTransmitSettingsCwVersion}) {
+        for (const int version : {2, 3, 4, 5, 6, 8, 11, kTransmitSettingsCwVersion,
+                                   kTransmitSettingsTxProfileFileVersion}) {
             dialog->setTransmitSettingsPermitted(transmitSettingsPermitted(version),
                                                  transmitSettingsReason(version), version);
         }
@@ -21608,6 +21612,10 @@ void MainWindow::applyRemoteRoleGating()
         dialog->setTransmitSettingsPermitted(settingsAt(kTransmitSettingsCwVersion),
                                              settingsReasonAt(kTransmitSettingsCwVersion),
                                              kTransmitSettingsCwVersion);
+        // TX Profile import (transmitSettingsVersion 17).
+        dialog->setTransmitSettingsPermitted(settingsAt(kTransmitSettingsTxProfileFileVersion),
+                                             settingsReasonAt(kTransmitSettingsTxProfileFileVersion),
+                                             kTransmitSettingsTxProfileFileVersion);
         dialog->setStationSettingsAvailable(stationAvailable, stationSettingsReason());
     }
     // Parity Task 19 (B7.2): and the Spot Hub's Core settings and sources.
