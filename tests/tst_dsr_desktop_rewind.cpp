@@ -36,6 +36,10 @@
 //   2026-11-16 - A tune in the past plays from the top row; outside what
 //                 was kept, the waterfall says so. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-11-17 - The hours-map case is rewound at the picture's top, inside
+//                 the window's own rows at any picture height (the 16 px
+//                 frequency row made the waterfall taller). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-30 - The ask reaches the row just below the rows shown, and
 //                 the answer fills it; the hours-map jump first answers
 //                 the rewound picture's own ask. J.J. Boyd (KG4VCF), AI-assisted
