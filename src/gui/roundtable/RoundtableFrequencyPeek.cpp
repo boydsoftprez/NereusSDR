@@ -7,6 +7,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-02: Review fixes: a drag cut short by a close or another button's
+//               release no longer lets the next press in the body drag it, and
+//               the head's buttons show the plain arrow. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-01: Drag by the head to move it; where it was left is kept in
 //               Roundtable/InspectorPos and used on every open. A double-click on
 //               the head puts it back under the strip. Brian Sutton (W4KZO),
@@ -119,6 +123,8 @@ RoundtableFrequencyPeek::RoundtableFrequencyPeek(QWidget* parent)
         "QToolButton:hover { background: #26262b; color: #ffffff; }");
     m_close->setStyleSheet(headButton);
     connect(m_close, &QToolButton::clicked, this, &RoundtableFrequencyPeek::closePeek);
+    // The head drags; its buttons are for clicking.
+    m_close->setCursor(Qt::ArrowCursor);
     m_more = new QToolButton(this);
     m_more->setObjectName(QStringLiteral("roundtablePeekMore"));
     m_more->setFocusPolicy(Qt::NoFocus);
@@ -126,6 +132,7 @@ RoundtableFrequencyPeek::RoundtableFrequencyPeek(QWidget* parent)
     m_more->setAccessibleName(QStringLiteral("More"));
     m_more->setToolTip(QStringLiteral("More"));
     m_more->setStyleSheet(headButton);
+    m_more->setCursor(Qt::ArrowCursor);
     connect(m_more, &QToolButton::clicked, this, [this]() {
         emit moreRequested(m_more->mapToGlobal(QPoint(0, m_more->height())));
     });
@@ -311,6 +318,9 @@ void RoundtableFrequencyPeek::closePeek()
     m_open = false;
     m_listing = false;
     m_rows.clear();
+    // A drag cut short here is over; the release never comes to this widget.
+    m_pressOffset.reset();
+    m_dragging = false;
     hide();
     emit closed();
 }
@@ -480,6 +490,9 @@ void RoundtableFrequencyPeek::paintEvent(QPaintEvent*)
 void RoundtableFrequencyPeek::mousePressEvent(QMouseEvent* event)
 {
     event->accept();
+    // Whatever a press began before is over, even if its release never came.
+    m_pressOffset.reset();
+    m_dragging = false;
     // The head is the handle; its buttons take their own clicks first.
     if (event->button() == Qt::LeftButton && event->position().toPoint().y() < headHeight()) {
         m_pressOffset = event->position().toPoint();
