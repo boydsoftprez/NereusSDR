@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-01 - noLocationReason says "callsign", not "station" (the
+//                 Core's word). Brian Sutton (W4KZO), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-01 - Stay logged in keeps the QRZ session key in settings and
 //                 restores it with no password. Remember password is
 //                 unchanged. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
@@ -96,7 +99,7 @@ public:
     // RadioModel.
     void setRotorCommandsForTest(RotorCommandSink* commands);
 
-    static QString noLocationReason() { return tr("QRZ has no location for this station."); }
+    static QString noLocationReason() { return tr("QRZ has no location for this callsign."); }
     static QString noStationGridReason() { return tr("Set your grid square in Setup to aim the beam."); }
 
 private:

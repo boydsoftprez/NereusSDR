@@ -383,6 +383,9 @@
 //                                    and StationServer's forward of
 //                                    RoundtableState::readOnlyReason named.
 //                                    AI tooling: Claude Code.
+//   2026-12-01  Brian Sutton / W4KZO  SpotBeamTurner::sendTurn (turnBeam's
+//                                    send step, after the QRZ lookup) is
+//                                    the window's own. AI tooling: Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -2376,6 +2379,8 @@ const QList<AppSideReason>& appSideReasons()
          "a window's own reason Turn beam is disabled: StationRotorController's or the link's words"},
         {"src/models/SpotBeamTurner.cpp", "turnBeam",
          "a window's own Turn beam: passes on its disabled reason or its rotor command's refusal"},
+        {"src/models/SpotBeamTurner.cpp", "sendTurn",
+         "turnBeam's send step: passes on its rotor command's refusal"},
         {"src/core/session/IStationLink.h", "pgxlDeviceSettingsUnavailableReason",
          "a remote window's own reason when its Core cannot take the request"},
         {"src/core/session/IStationLink.h", "tgxlDeviceSettingsUnavailableReason",
