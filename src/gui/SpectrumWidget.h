@@ -1,6 +1,13 @@
 // Modification history (NereusSDR):
 //   2026-11-30: Lookup on QRZ asks the window's QRZ container
 //               (setQrzLookup). Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-17: kFreqScaleH 16 (was 28) and the row's tick constants; the
+//               grid text colour defaults to white-grey. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-18: Your line holds its side (m_roundtableStripLineHeldSide) and
+//               is placed outside paint (roundtableStripLineNow), so the open
+//               details move with it in the same pass. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-11-16: dsrPlayFromTop is public: any tune of the slice in the past
 //               plays from the top row (DsrRewindLink::sliceTuned). J.J.
 //               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -3085,6 +3092,8 @@ public:
     int roundtableCardPlacementsForTest() const { return m_roundtableCardPlacements; }
     /// Where the last tag pass drew your frequency's line; null when it drew none.
     RoundtableStripLinePlacement roundtableStripLineForTest() const { return m_roundtableStripLineDrawn; }
+    /// Where the next paint draws your line, as the details' spot reads it.
+    RoundtableStripLinePlacement roundtableStripLineNowForTest() const { return roundtableStripLineNow(); }
     /// What the last tag pass drew (it is redrawn with the overlay).
     const QList<RoundtableTagHit>& roundtableTagHitsForTest() const { return m_roundtableTagHits; }
     void drawRoundtableTagsForTest(QPainter& p, const QRect& specRect) { drawRoundtableTags(p, specRect); }
@@ -3970,6 +3979,13 @@ private:
     // the Roundtable strip (frequencies mapped across `specRect`), after the
     // spots in both paint paths, and a click on one (true when it took it).
     void drawRoundtableTags(QPainter& p, const QRect& specRect);
+    // Your frequency's line as it stands now, placed when its inputs changed:
+    // what the next paint draws and what the details line up with. Null when no
+    // line shows. Placed in this widget's fonts.
+    RoundtableStripLinePlacement roundtableStripLineNow() const;
+    // Says roundtableInspectorSpotChanged when the line now differs from the
+    // one last said, so open details move in the same pass as the line.
+    void announceRoundtableStripLine();
     bool roundtableTagClick(const QPoint& pos, const QPoint& globalPos);
 
     // ---- TNF / notch overlay (design section 8.2) ----
@@ -4373,7 +4389,17 @@ private:
     // Height of the frequency scale bar at the default 8 pt label size.
     // Use freqScaleH() in layout code — it grows with the user's label
     // font so larger text never clips (#3501).
-    static constexpr int kFreqScaleH = 28;  // Taller for easier grab target
+    // NereusSDR differs here by the maintainer's design choice (2026-11-17):
+    // a slim 16 px row (was 28, "taller for easier grab target") with short
+    // ticks along its top edge; freqScaleHeight() still grows it for larger
+    // text and never lets it clip the numbers.
+    static constexpr int kFreqScaleH = 16;
+    // The row's ticks: 1 px wide, kFreqScaleTickH tall, at every label
+    // position and evenly between (kFreqScaleTicksPerLabel per label step),
+    // in the label colour at kFreqScaleTickAlpha.
+    static constexpr int kFreqScaleTickH = 2;
+    static constexpr int kFreqScaleTicksPerLabel = 5;
+    static constexpr int kFreqScaleTickAlpha = 128;
     static constexpr int kDividerH = 4;
     static constexpr int kDbmStripW = 36;
     // Height of each arrow button at the top of the dBm strip.
@@ -4938,7 +4964,9 @@ private:
     static constexpr int kMinDbGridStep = 1;
     static constexpr int kMaxDbGridStep = 40;
     int    m_dbGridStep{kDefaultDbGridStep};     // dB between horizontal grid lines
-    QColor m_gridTextColor{255, 255, 0};         // yellow text default
+    // Workspace::kTextPrimary (#dcdce1); yellow (Thetis display.cs:2003)
+    // until 2026-11-17, see kPanDefaultGridTextColor.
+    QColor m_gridTextColor{0xdc, 0xdc, 0xe1};
     // Plan 4 D9c-1: split zero-line color into RX + TX.
     QColor m_rxZeroLineColor{255, 0, 0};         // red default (Thetis convention)
     QColor m_txZeroLineColor{255, 184, 0};       // amber default (NereusSDR-original)
@@ -5061,15 +5089,21 @@ private:
     // Your frequency's line as last placed, and what it was placed for: the
     // strip, the dial, the flag's side and the line's font (with the format and
     // structure, which setRoundtableCard checks).
-    RoundtableStripLinePlacement m_roundtableStripLinePlaced;
-    QRect m_roundtableStripLinePlacedStrip;
-    QFont m_roundtableStripLinePlacedFont;
-    int m_roundtableStripLinePlacedDialX = 0;
-    bool m_roundtableStripLinePlacedFlipped = false;
-    RoundtableStripLineSide m_roundtableStripLinePlacedSide = RoundtableStripLineSide::Either;
-    bool m_roundtableStripLinePlacedValid = false;
+    // Mutable: roundtableStripLineNow places on demand for the details' spot.
+    mutable RoundtableStripLinePlacement m_roundtableStripLinePlaced;
+    mutable QRect m_roundtableStripLinePlacedStrip;
+    mutable QFont m_roundtableStripLinePlacedFont;
+    mutable int m_roundtableStripLinePlacedDialX = 0;
+    mutable bool m_roundtableStripLinePlacedFlipped = false;
+    mutable RoundtableStripLineSide m_roundtableStripLinePlacedSide = RoundtableStripLineSide::Either;
+    mutable qsizetype m_roundtableStripLinePlacedPlaces = -1;
+    mutable bool m_roundtableStripLinePlacedValid = false;
+    // The side the line sits on. Kept while only data changes; on a tune, zoom,
+    // resize, flag or station change it is kept when the whole line still fits.
+    mutable RoundtableStripLineSide m_roundtableStripLineHeldSide = RoundtableStripLineSide::Either;
     RoundtableStripLinePlacement m_roundtableStripLineDrawn;
-    int m_roundtableCardPlacements = 0;
+    QRect m_roundtableStripLineAnnounced;
+    mutable int m_roundtableCardPlacements = 0;
     QString m_roundtableViewedRoom;
     bool m_roundtableViewedIsFold{false};
     QString m_roundtableSliceName{QStringLiteral("A")};
