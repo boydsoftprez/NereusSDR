@@ -1200,6 +1200,8 @@ set(CORE_SOURCES
     src/core/dsp/DspAssetStore.cpp
     src/core/MoxController.cpp
     src/core/MicProfileManager.cpp
+    src/core/TxProfileFile.cpp
+    src/core/TxProfileFile.h
     src/core/ParaEqEnvelope.cpp
     src/core/CfcProfile.cpp
     # CW transmit (R-CW-01, R-CW-02): the CW value types and the pitch accessor.
@@ -2396,6 +2398,8 @@ set(GUI_SOURCES
     src/gui/setup/RecordingsSetupPage.cpp
     # Recording plan Task 26: Setup > Cores > Digital Spectrum Recorder.
     src/gui/setup/DsrSetupPage.cpp
+    # PR 808 crash fix: Core disk drop-downs filled in place.
+    src/gui/setup/DiskComboFiller.cpp
     src/gui/setup/TciLogWindow.cpp
     src/gui/setup/HotKeySetupPages.cpp
     src/gui/setup/KeyboardMapWidget.cpp

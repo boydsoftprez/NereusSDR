@@ -11,6 +11,18 @@
   keeps its full height; the waterfall gives up the room. Click the line or a
   tag and the details open over the waterfall, or upward over the spectrum when
   the waterfall is too short.
+- **The Roundtable strip holds still.** Your line keeps one place for each
+  station on the frequency, so it no longer jumps sideways, and drags its
+  details with it, every time a report comes or goes.
+
+### Display
+
+- **A slimmer frequency scale.** The row of frequency numbers under the
+  spectrum is now 16 px tall instead of 28, with short tick marks along its
+  top edge, and its numbers are plain bright white-grey instead of bold
+  yellow. The room it frees goes to the spectrum and waterfall. A grid text
+  color you chose in Setup is kept; larger label sizes still make the row
+  taller.
 
 ## [2026.11.1] - 2026-11-08
 
