@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-01: A dragged Roundtable inspector tells its pan where it stands
+//               (RoundtableFrequencyPeek::moved). Brian Sutton (W4KZO),
+//               AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-16: Any tune of a pan's slice reaches its DsrRewindLink
 //               (sliceTuned): in the past it plays from the top row, or
 //               says nothing was kept at that frequency then. J.J. Boyd
@@ -8306,6 +8309,10 @@ void MainWindow::adoptRoundtablePeek(SpectrumWidget* pan)
     });
     connect(peek, &RoundtableFrequencyPeek::foldRowClicked, this, [this, pan](const QString& roomId) {
         viewRoundtableFrequency(pan, roomId);
+    });
+    // Dragged: the pan's tags keep clear of where it stands now.
+    connect(peek, &RoundtableFrequencyPeek::moved, this, [peek, pan]() {
+        pan->setRoundtableInspectorRect(peek->inspectorRect());
     });
     // Flags raise themselves on every pass; the view stays over them.
     connect(pan, &SpectrumWidget::flagsRaised, peek, [peek]() {
