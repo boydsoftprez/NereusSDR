@@ -26,6 +26,10 @@
 //                it tells the receiver count. TAPR Hermes v1.x has no
 //                PureSignal feedback. J.J. Boyd (KG4VCF), AI-assisted via
 //                Claude Code / Opus 5.5.
+//   2026-12-02 - hermesHasTwoReceivers also covers a Hermes II board byte
+//                and code 13 (TAPR ANAN-10E v1.3); the codec holds the
+//                discovered board byte for it. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code / Opus 5.5.
 // =================================================================
 //
 // === Verbatim Thetis ChannelMaster/networkproto1.c header (lines 1-45) ===
@@ -85,31 +89,27 @@ public:
         quint8 adcCtrl2
     ) const override;
 
-    // Discovery code version (major*10+minor). 0 means unknown. Set by
-    // P1RadioConnection when the codec is built.
+    // What discovery reported, set by P1RadioConnection when the codec is
+    // built: the firmware code (major*10+minor; 0 means unknown) and the
+    // board byte (Unknown until then).
     void setProtocol1FirmwareVersion(int version) { m_protocol1FirmwareVersion = version; }
     int protocol1FirmwareVersion() const { return m_protocol1FirmwareVersion; }
-    // True for a Hermes, ANAN-10 or ANAN-100 whose firmware has two
-    // receivers. Thetis has no such rule: it asks these models for four
-    // whatever their firmware (console.cs:8387-8392 [v2.10.3.15]). The
-    // receiver counts are from the TAPR release notes, TAPR/OpenHPSDR-Firmware
-    // [@e7c6584] "Protocol 1/Hermes/previous Hermes versions/Release
-    // notes_v1.3 to v3.1.txt": v1.4 added the second receiver and v1.9 still
-    // has two; v2.0 has four, v2.1 to v2.8 four or five, v2.9 and later four.
-    // Below v1.4 the notes give one receiver (v1.3) and five (v0.4), so those
-    // codes keep the four-receiver map too.
-    bool hermesHasTwoReceivers(HPSDRModel model) const
-    {
-        switch (model) {
-            case HPSDRModel::HERMES:
-            case HPSDRModel::ANAN10:
-            case HPSDRModel::ANAN100:
-                return m_protocol1FirmwareVersion >= kFirstTwoReceiverHermesCode
-                    && m_protocol1FirmwareVersion < kFirstFourReceiverHermesCode;
-            default:
-                return false;
-        }
-    }
+    void setDiscoveredBoard(HPSDRHW board) { m_discoveredBoard = board; }
+    HPSDRHW discoveredBoard() const { return m_discoveredBoard; }
+
+    // True for a Hermes, ANAN-10 or ANAN-100 model whose radio runs two
+    // receivers; it then takes the ANAN-10E / ANAN-100B map (feedback on
+    // DDC0, transmit DAC on DDC1). Thetis has no such rule: it picks the map
+    // from the model alone (clsHardwareSpecific.cs:87-120 [v2.10.3.15]) and
+    // asks these models for four whatever the radio is (console.cs:8387-8392
+    // [v2.10.3.15]). Two cases, sources at hermesHasTwoReceivers in
+    // P1CodecStandard.cpp:
+    //   - a Hermes II board byte (an ANAN-10E / 100B set as ANAN-10 / 100);
+    //   - firmware codes 13 to 19: TAPR's ANAN-10E firmware v1.3 to v1.5
+    //     (codes 13 to 15, two receivers, PureSignal, Hermes board byte) and
+    //     TAPR Hermes v1.4 to v1.9 (two receivers, no PureSignal feedback).
+    // ANAN10E / ANAN100B models take that map in their own switch cases.
+    bool hermesHasTwoReceivers(HPSDRModel model) const;
 
     DdcAssignment applyDdcAssignment(
         const CodecContext& ctx,
@@ -157,11 +157,31 @@ protected:
         const CodecContext& ctx, const std::array<SliceConfig, 5>& slices,
         bool redPitaya) const;
 
-    // TAPR Hermes release notes, cited above: v1.4 and v2.0.
-    static constexpr int kFirstTwoReceiverHermesCode  = 14;
+    // Firmware codes on a Hermes board byte that get the two-receiver map,
+    // [13, 20).
+    // Code 13 is two firmwares: TAPR ANAN-10E v1.3, which has two receivers
+    //   (From TAPR Hermes10E_v1.3.qar Hermes.v:253 code 13, :1065 NR = 2
+    //   [@e7c6584]), and Hermes v1.3, which has one (From TAPR Protocol 1/
+    //   Hermes "Release notes_v1.3 to v3.1.txt" line 3 [@e7c6584]).
+    //   Asking the one-receiver Hermes for two is safe: the gateware sizes
+    //   each packet from the receiver count the host asks for, not from its
+    //   own receiver count (From TAPR Hermes10E_v1.3.qar Hermes.v:1755
+    //   IF_last_chan <= IF_Rx_ctrl_4[5:3], Hermes_Tx_fifo_ctrl.v:143-165
+    //   num_loops / pad_loops per IF_last_chan [@e7c6584]; the same lines are
+    //   in Hermes10E_v1.5.qar Hermes.v:1762 and Hermes_Tx_fifo_ctrl.v:143-165).
+    //   There is no Hermes v1.3 archive, so that last point is read from the
+    //   10E build of the same code base.
+    // Codes 14 to 19: Hermes v1.4 to v1.9 have two receivers (Release notes
+    //   lines 5-6, 36-38 [@e7c6584]); 10E v1.4 and v1.5 are codes 14 and 15
+    //   with NR = 2 (Hermes10E_v1.4.qar Hermes.v:256, :1068; Hermes10E_v1.5.qar
+    //   Hermes.v:260, :1072 [@e7c6584]).
+    // Code 20: Hermes v2.0, the first with four receivers (Release notes
+    //   lines 48-50 [@e7c6584]).
+    static constexpr int kFirstTwoReceiverHermesCode  = 13;
     static constexpr int kFirstFourReceiverHermesCode = 20;
 
-    int m_protocol1FirmwareVersion{0};
+    int     m_protocol1FirmwareVersion{0};
+    HPSDRHW m_discoveredBoard{HPSDRHW::Unknown};
 };
 
 } // namespace NereusSDR
