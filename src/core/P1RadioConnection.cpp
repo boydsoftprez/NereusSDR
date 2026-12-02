@@ -27,6 +27,10 @@
 //   2026-11-26 - The log line names the receiver count, not PureSignal:
 //                TAPR Hermes v1.x has no PureSignal feedback. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-02 - selectCodec also hands the codec the discovered board byte:
+//                a Hermes II board set as ANAN-10 / ANAN-100 has two
+//                receivers too. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//                Code / Opus 5.5.
 //   2026-10-26 - Bank 17 carries the Anvelina DX open collector outputs:
 //                ctx.ocExtrasByte from setOcExtrasByte (J.J. Boyd KG4VCF,
 //                AI-assisted: Claude Code).
@@ -4320,11 +4324,15 @@ void P1RadioConnection::selectCodec()
         case HPM::REDPITAYA:    m_codec = std::make_unique<P1CodecRedPitaya>();    break;
         default:                m_codec = std::make_unique<P1CodecStandard>();     break;
     }
+    // The receiver map needs what discovery reported as well as the model
+    // (P1CodecStandard::hermesHasTwoReceivers). m_radioInfo is set at the top
+    // of connectToRadio, before applyBoardQuirks calls this.
     if (auto* standard = dynamic_cast<P1CodecStandard*>(m_codec.get())) {
         standard->setProtocol1FirmwareVersion(m_radioInfo.firmwareVersion);
+        standard->setDiscoveredBoard(m_radioInfo.boardType);
         if (standard->hermesHasTwoReceivers(m_hardwareProfile.model)) {
-            qCInfo(lcConnection) << "P1: Hermes firmware"
-                                 << m_radioInfo.firmwareVersion
+            qCInfo(lcConnection) << "P1: board" << int(m_radioInfo.boardType)
+                                 << "firmware" << m_radioInfo.firmwareVersion
                                  << "has two receivers; using the two-receiver map";
         }
     }
