@@ -8,6 +8,18 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-17: The frequency row slimmed to 16 px with short ticks along
+//                 its top edge; its numbers plain weight, and the grid text
+//                 colour defaults to the workspace's bright white-grey
+//                 instead of yellow; the LIVE button fits the slim row.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-18 J.J. Boyd / KG4VCF : Roundtable holds still (JJ: "roundtable
+//                 jumps around the screen"): your line is placed outside
+//                 paint (roundtableStripLineNow) and keeps its side while
+//                 only data changes; a new line re-places the open details
+//                 at once, not after the paint; a tag is as wide as the
+//                 widest callsign of its stations, not its current talker's.
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-16 J.J. Boyd / KG4VCF : rewind plays on release (JJ's design
 //                 change): letting go of the picture in the past plays the
 //                 pan's slice from the top row at its own frequency; a
@@ -711,6 +723,7 @@
 #include "SpectrumWidget.h"
 #include "gui/ScopedChildWidget.h"
 #include "gui/PureSignalViewStyle.h"
+#include "gui/styles/WorkspacePalette.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/PanadapterStack.h"
 #include "gui/RemoteDisplayPresenter.h"
@@ -1403,7 +1416,12 @@ const QColor kPanDefaultBackgroundColor{0x0a, 0x0a, 0x14};
 const QColor kPanDefaultGridColor{255, 255, 255, 40};
 const QColor kPanDefaultGridFineColor{255, 255, 255, 20};
 const QColor kPanDefaultHGridColor{255, 255, 255, 40};
-const QColor kPanDefaultGridTextColor{255, 255, 0};
+// NereusSDR differs here by the maintainer's design choice (2026-11-17):
+// the workspace's bright white-grey text, not Thetis's yellow
+// (display.cs:2003 grid_text_color, AetherSDR's {255, 255, 0}). A stored
+// yellow from before is forgotten once at startup, see
+// AppSettings::forgetOldDefaultGridTextColor().
+const QColor kPanDefaultGridTextColor = QColor::fromString(Workspace::kTextPrimary);
 const QColor kPanDefaultRxZeroLineColor{255, 0, 0};
 const QColor kPanDefaultTxZeroLineColor{255, 184, 0};
 const QColor kPanDefaultBandEdgeColor{255, 0, 0};
@@ -7036,15 +7054,19 @@ void SpectrumWidget::setFreqScaleFontPx(int px)
 }
 
 // From AetherSDR src/gui/SpectrumWidget.cpp:16989-16996 [@1e0718ad]
-// NereusSDR, based on AetherSDR: the default text is 10 px in a 28 px
+// NereusSDR, based on AetherSDR: the default text is 10 px in a 16 px
 // strip (AetherSDR: 8 pt in 20), so the strip only grows when the chosen
-// text plus AetherSDR's 6 px of padding is taller than 28.
+// text plus AetherSDR's 6 px of padding is taller than 16.
+// NereusSDR differs here by the maintainer's design choice (2026-11-17):
+// 16 px, was 28. At the default size the row still holds a whole line of
+// the text as drawn (the workspace look's 11 px minimum) under the ticks.
 int SpectrumWidget::freqScaleHeight() const
 {
-    if (m_freqScaleFontPx <= kPanDefaultFreqScaleFontPx) {
-        return kFreqScaleH;
-    }
     QFont f = font();
+    if (m_freqScaleFontPx <= kPanDefaultFreqScaleFontPx) {
+        f.setPixelSize(WorkspacePreview::readableTextPixelSize(kPanDefaultFreqScaleFontPx));
+        return std::max(kFreqScaleH, QFontMetrics(f).height() + kFreqScaleTickH);
+    }
     f.setPixelSize(m_freqScaleFontPx);
     return std::max(kFreqScaleH, QFontMetrics(f).height() + 6);
 }
@@ -7119,7 +7141,7 @@ void SpectrumWidget::resetDisplayColorsToDefaults()
     // m_gridColor default
     // m_gridFineColor default
     // m_hGridColor default
-    // m_gridTextColor default (yellow)
+    // m_gridTextColor default (white-grey since 2026-11-17, was yellow)
     // m_bandEdgeColor default (red)
     // Zero-line colours — Plan 4 D9c-1 (unchanged values, kept for test compat)
     // red — Thetis convention
@@ -8958,6 +8980,10 @@ void SpectrumWidget::drawFreqScale(QPainter& p, const QRect& r)
     // From AetherSDR src/gui/SpectrumWidget.cpp:17009-17011 [@1e0718ad]
     QFont font = WorkspacePreview::readableFont(p.font(), p.device());
     font.setPixelSize(WorkspacePreview::readableTextPixelSize(m_freqScaleFontPx));
+    // NereusSDR differs here by the maintainer's design choice (2026-11-17):
+    // plain weight. The painter arrives carrying the band plan's bold label
+    // font (drawBandPlan), which made these numbers bold.
+    font.setWeight(QFont::Normal);
     p.setFont(font);
     // From Thetis display.cs:2003 — grid_text_color (now configurable).
     p.setPen(m_gridTextColor);
@@ -8993,6 +9019,25 @@ void SpectrumWidget::drawFreqScale(QPainter& p, const QRect& r)
     // 25 kHz) needs the third decimal; Auto keeps the decimals it had.
     const bool fixedNeedsKhzDigit = m_freqGridSpacingHz > 0
         && (m_freqGridSpacingHz % 10000) != 0;
+
+    // NereusSDR differs here by the maintainer's design choice (2026-11-17):
+    // short ticks along the row's top edge, at every label position and
+    // evenly between neighbouring ones (kFreqScaleTicksPerLabel per label
+    // step), all the same length, in the label colour at about half opacity.
+    // They follow the labels' thinning: a thinned-out grid line gets a tick
+    // when it falls on one of the in-between marks.
+    {
+        const double tickStep = freqStep * labelEvery / kFreqScaleTicksPerLabel;
+        QColor tickColor = m_gridTextColor;
+        tickColor.setAlpha(kFreqScaleTickAlpha);
+        const double lowHz = m_centerHz - m_bandwidthHz / 2.0;
+        const double highHz = m_centerHz + m_bandwidthHz / 2.0;
+        if (tickStep > 0.0) {
+            for (double t = std::ceil(lowHz / tickStep) * tickStep; t < highHz; t += tickStep) {
+                p.fillRect(QRect(hzToX(t, r), r.top(), 1, kFreqScaleTickH), tickColor);
+            }
+        }
+    }
 
     double startFreq = std::ceil((m_centerHz - m_bandwidthHz / 2.0) / freqStep) * freqStep;
     for (double f = startFreq; f < m_centerHz + m_bandwidthHz / 2.0; f += freqStep) {
@@ -9030,7 +9075,9 @@ void SpectrumWidget::drawFreqScale(QPainter& p, const QRect& r)
         // Position the cached text inside the same 60-wide rect that
         // drawText was using, honoring the configured alignment.  The
         // rect itself isn't drawn; it's only used to anchor the label.
-        const QRectF textRect(x - 30, r.top() + 2, 60, r.height() - 2);
+        // The numbers sit below the ticks, centred in the room left.
+        const QRectF textRect(x - 30, r.top() + kFreqScaleTickH, 60,
+                              r.height() - kFreqScaleTickH);
         const QSizeF labelSize = cit.value().size();
         qreal lx = textRect.left();   // AlignLeft default
         if (baseFlags & Qt::AlignHCenter) {
@@ -10021,7 +10068,8 @@ QRect SpectrumWidget::waterfallTimeScaleRect(const QRect& wfRect) const
 }
 
 // From AetherSDR SpectrumWidget.cpp:728-735 [@0cd4559]
-//   adapter: NereusSDR uses kFreqScaleH = 28 (vs AetherSDR's 20),
+//   adapter: NereusSDR uses kFreqScaleH = 16 (vs AetherSDR's 20; 28 until
+//   2026-11-17),
 //   button Y inset adjusted accordingly.
 QRect SpectrumWidget::waterfallLiveButtonRect(const QRect& wfRect) const
 {
@@ -10031,12 +10079,19 @@ QRect SpectrumWidget::waterfallLiveButtonRect(const QRect& wfRect) const
     // when paused (strip widens to 72 px and the user is actively trying
     // to click it to resume — bigger target is friendlier).
     const int buttonW = m_wfLive ? 32 : 40;
-    const int buttonH = m_wfLive ? 16 : 20;
     const int padding = m_wfLive ? 2 : 4;
     const int buttonX = strip.right() - buttonW - 2;
     // Anchored to the frequency scale row, so the Roundtable strip between
     // the scale and the waterfall leaves it where it was.
-    const int buttonY = spectrumLayout().frequency.top() + padding;
+    // NereusSDR, 2026-11-17: the row is 16 px at the default text size, so
+    // the button keeps its height only while the row has room for it and
+    // its padding; otherwise it shrinks to the row less 1 px above and
+    // below (the maintainer's slim row), so it never reaches past the row.
+    constexpr int kLiveButtonMinInset = 1;
+    const QRect row = spectrumLayout().frequency;
+    const int rowH = row.height() > 0 ? row.height() : freqScaleHeight();
+    const int buttonH = std::min(m_wfLive ? 16 : 20, rowH - 2 * kLiveButtonMinInset);
+    const int buttonY = row.top() + std::min(padding, (rowH - buttonH) / 2);
     return QRect(buttonX, buttonY, buttonW, buttonH);
 }
 
@@ -14005,7 +14060,7 @@ bool roundtableCardRowsEqual(const QVector<RoundtableCardRow>& a, const QVector<
         const RoundtableCardRow& x = a.at(i);
         const RoundtableCardRow& y = b.at(i);
         if (x.call != y.call || x.dbm != y.dbm || x.ageMs != y.ageMs || x.you != y.you || x.old != y.old
-            || x.peakDbm != y.peakDbm || x.hasPeak != y.hasPeak) {
+            || x.peakDbm != y.peakDbm || x.hasPeak != y.hasPeak || x.reported != y.reported || x.id != y.id) {
             return false;
         }
     }
@@ -14053,6 +14108,24 @@ QFont roundtableTagFont(const QPaintDevice* device, int pixels, int weight)
     return font;
 }
 
+// The words a tag may name while its stations stay: its own label and each of
+// its stations' callsigns. A tag is as wide as the widest of them, so a key or
+// an unkey there renames it in place and moves no neighbor.
+QStringList roundtableTagLabelChoices(const RoundtableTag& tag)
+{
+    QStringList choices{tag.label};
+    for (const QJsonValue& value : tag.stations) {
+        const QJsonObject station = value.toObject();
+        const QString call = station.value(QStringLiteral("callsign")).toString();
+        const int nth = station.value(QStringLiteral("nth")).toInt(1);
+        const QString label = nth > 1 ? QStringLiteral("%1 (%2)").arg(call).arg(nth) : call;
+        if (!label.isEmpty() && !choices.contains(label)) {
+            choices.append(label);
+        }
+    }
+    return choices;
+}
+
 QString roundtableFoldWho(const RoundtableTag& tag)
 {
     if (static_cast<RoundtableGlyph>(tag.state) == RoundtableGlyph::Unknown) {
@@ -14074,9 +14147,11 @@ void SpectrumWidget::setRoundtableTags(const QList<RoundtableTag>& tags, Roundta
     m_roundtableTagDisplay = display;
     // The child repaints the tags. The spectrum frame is left alone.
     refreshRoundtableTagLayer();
+    announceRoundtableStripLine();
 }
 
-// Each tag is as wide as its own text (D20), within the bound. A paint with
+// Each tag is as wide as its own text (D20) at its widest station's callsign,
+// within the bound. A paint with
 // nothing new measures nothing; new tags measure only text not yet seen.
 void SpectrumWidget::measureRoundtableTags(const QFont& labelFont, const QFont& countFont, const QPaintDevice* device)
 {
@@ -14095,14 +14170,20 @@ void SpectrumWidget::measureRoundtableTags(const QFont& labelFont, const QFont& 
     for (RoundtableTag& tag : m_roundtablePanTags) {
         const QString count = roundtableTagCountText(tag);
         const int names = roundtableTagNames(tag);
-        QString key = tag.label + QChar(0x1f) + count;
+        // A double names who is on it; any other tag takes room for any of its stations.
+        const QStringList choices = names > 0 ? QStringList{tag.label} : roundtableTagLabelChoices(tag);
+        QString key = choices.join(QChar(0x1e)) + QChar(0x1f) + count;
         for (int k = 0; k < names; ++k) {
             key += QChar(0x1f) + tag.keyed.at(k);
         }
         auto found = m_roundtableTagWidths.constFind(key);
         if (found == m_roundtableTagWidths.constEnd()) {
+            int labelWidth = 0;
+            for (const QString& choice : choices) {
+                labelWidth = std::max(labelWidth, labelMetrics.horizontalAdvance(choice));
+            }
             // 2 px over: advances round, and a name must not elide at its own width.
-            int width = fixed + labelMetrics.horizontalAdvance(tag.label) + 2;
+            int width = fixed + labelWidth + 2;
             if (names == 0 && !count.isEmpty()) {
                 width += labelMetrics.horizontalAdvance(QLatin1Char(' ')) + countMetrics.horizontalAdvance(count);
             }
@@ -14152,6 +14233,96 @@ void SpectrumWidget::setRoundtableCard(const RoundtableCardModel& card, const QS
         return;
     }
     refreshRoundtableTagLayer();
+    announceRoundtableStripLine();
+}
+
+void SpectrumWidget::announceRoundtableStripLine()
+{
+    // The line placed now, before the paint: open details move with it in the
+    // same pass, not a frame after it (strip design 5).
+    const QRect line = roundtableStripLineNow().line;
+    if (line != m_roundtableStripLineAnnounced) {
+        m_roundtableStripLineAnnounced = line;
+        emit roundtableInspectorSpotChanged();
+    }
+}
+
+RoundtableStripLinePlacement SpectrumWidget::roundtableStripLineNow() const
+{
+    const QRect strip = spectrumLayout().roundtableStrip;
+    const QRect specRect = spectrumLayout().spectrum;
+    const bool wantsLine = m_roundtableCard.kind != RoundtableCardModel::Kind::Quiet || !m_roundtableCard.note.isEmpty();
+    if (!wantsLine || m_roundtableTagDisplay == RoundtableTagDisplay::Hidden || strip.isEmpty() || m_bandwidthHz <= 0.0
+        || specRect.width() <= 0) {
+        return {};
+    }
+    const int dialX = hzToX(static_cast<double>(m_roundtableCard.hz), specRect);
+    if (dialX < specRect.left() || dialX > specRect.right()) {
+        return {};
+    }
+    // The flag whose dial this is says which side it hangs on.
+    bool flipped = false;
+    double nearest = -1.0;
+    for (const VfoWidget* vfo : std::as_const(m_vfoWidgets)) {
+        const double off = std::abs(vfo->frequency() - static_cast<double>(m_roundtableCard.hz));
+        if (nearest < 0.0 || off < nearest) {
+            nearest = off;
+            flipped = vfo->geometry().center().x() < dialX;
+        }
+    }
+    // The flag hanging into the strip nearest the dial sends the line to
+    // the dial's other side, when at least its head fits there.
+    RoundtableStripLineSide side = RoundtableStripLineSide::Either;
+    int nearestFlag = -1;
+    for (const QRect& rect : m_receiverFlagRegion) {
+        if (rect.top() > strip.bottom() || rect.bottom() < strip.top()) {
+            continue;
+        }
+        const int off = std::min(std::abs(rect.left() - dialX), std::abs(rect.right() - dialX));
+        if (nearestFlag < 0 || off < nearestFlag) {
+            nearestFlag = off;
+            side = rect.center().x() < dialX ? RoundtableStripLineSide::Right : RoundtableStripLineSide::Left;
+        }
+    }
+    // The line's text size, which a workspace text size changes.
+    const QFont lineFont = roundtableTagFont(this, 12, QFont::Bold);
+    const qsizetype places = m_roundtableCard.rows.size();
+    const bool reasons = strip != m_roundtableStripLinePlacedStrip || dialX != m_roundtableStripLinePlacedDialX
+        || flipped != m_roundtableStripLinePlacedFlipped || side != m_roundtableStripLinePlacedSide
+        || lineFont != m_roundtableStripLinePlacedFont || places != m_roundtableStripLinePlacedPlaces;
+    if (m_roundtableStripLinePlacedValid && !reasons) {
+        return m_roundtableStripLinePlaced;
+    }
+    const RoundtableStripLineSide held = m_roundtableStripLineHeldSide;
+    RoundtableStripLinePlacement placed;
+    if (side == RoundtableStripLineSide::Either && held != RoundtableStripLineSide::Either && !reasons) {
+        // Only the data changed: the line keeps its side, whatever its width.
+        placed = placeRoundtableStripLine(m_roundtableCard, strip, dialX, flipped, m_roundtableCardFormat, this, held);
+    }
+    if (placed.line.isNull()) {
+        // A tune, zoom, resize, flag or station change: the side it sits on
+        // stays when the whole line still fits there.
+        placed = placeRoundtableStripLine(m_roundtableCard, strip, dialX, flipped, m_roundtableCardFormat, this, side,
+                                          held);
+    }
+    if (placed.line.isNull() && side != RoundtableStripLineSide::Either) {
+        // Not even the head fits there: the rule as without the flag.
+        placed = placeRoundtableStripLine(m_roundtableCard, strip, dialX, flipped, m_roundtableCardFormat, this,
+                                          RoundtableStripLineSide::Either, held);
+    }
+    if (!placed.line.isNull()) {
+        m_roundtableStripLineHeldSide = roundtableStripLineSideOf(placed, dialX);
+    }
+    m_roundtableStripLinePlaced = placed;
+    m_roundtableStripLinePlacedStrip = strip;
+    m_roundtableStripLinePlacedDialX = dialX;
+    m_roundtableStripLinePlacedFlipped = flipped;
+    m_roundtableStripLinePlacedSide = side;
+    m_roundtableStripLinePlacedFont = lineFont;
+    m_roundtableStripLinePlacedPlaces = places;
+    m_roundtableStripLinePlacedValid = true;
+    ++m_roundtableCardPlacements;
+    return placed;
 }
 
 void SpectrumWidget::refreshRoundtableTagLayer()
@@ -14177,18 +14348,19 @@ QRect SpectrumWidget::roundtableTagSpectrumRectForTest() const
 
 void SpectrumWidget::drawRoundtableTags(QPainter& p, const QRect& specRect)
 {
-    // Open details line up with your line: when it moves, appears or goes, they
-    // re-place, after this paint (strip design 5).
+    // Open details line up with your line. Its moves are announced before the
+    // paint (announceRoundtableStripLine); one no setter announced is caught
+    // here and re-places them after this paint.
     struct LineWatch {
         SpectrumWidget* widget;
-        QRect before;
         ~LineWatch()
         {
-            if (widget->m_roundtableStripLineDrawn.line != before) {
+            if (widget->m_roundtableStripLineDrawn.line != widget->m_roundtableStripLineAnnounced) {
+                widget->m_roundtableStripLineAnnounced = widget->m_roundtableStripLineDrawn.line;
                 QMetaObject::invokeMethod(widget, &SpectrumWidget::roundtableInspectorSpotChanged, Qt::QueuedConnection);
             }
         }
-    } lineWatch{this, m_roundtableStripLineDrawn.line};
+    } lineWatch{this};
     m_roundtableTagHits.clear();
     m_roundtableStripLineDrawn = RoundtableStripLinePlacement{};
     // Everything Roundtable sits in the strip under the frequency scale (strip
@@ -14215,55 +14387,9 @@ void SpectrumWidget::drawRoundtableTags(QPainter& p, const QRect& specRect)
         }
     }
 
-    // Your frequency's line, beside its dial (strip design 3), when the dial is here.
-    RoundtableStripLinePlacement placed;
-    if (wantsLine) {
-        const int dialX = hzToX(static_cast<double>(m_roundtableCard.hz), specRect);
-        if (dialX >= specRect.left() && dialX <= specRect.right()) {
-            // The flag whose dial this is says which side it hangs on.
-            bool flipped = false;
-            double nearest = -1.0;
-            for (const VfoWidget* vfo : std::as_const(m_vfoWidgets)) {
-                const double off = std::abs(vfo->frequency() - static_cast<double>(m_roundtableCard.hz));
-                if (nearest < 0.0 || off < nearest) {
-                    nearest = off;
-                    flipped = vfo->geometry().center().x() < dialX;
-                }
-            }
-            // The flag hanging into the strip nearest the dial sends the line to
-            // the dial's other side, when at least its head fits there.
-            RoundtableStripLineSide side = RoundtableStripLineSide::Either;
-            int nearestFlag = -1;
-            for (const QRect& rect : std::as_const(flagsInStrip)) {
-                const int off = std::min(std::abs(rect.left() - dialX), std::abs(rect.right() - dialX));
-                if (nearestFlag < 0 || off < nearestFlag) {
-                    nearestFlag = off;
-                    side = rect.center().x() < dialX ? RoundtableStripLineSide::Right : RoundtableStripLineSide::Left;
-                }
-            }
-            // The line's text size, which a workspace text size changes.
-            const QFont lineFont = roundtableTagFont(p.device(), 12, QFont::Bold);
-            if (!m_roundtableStripLinePlacedValid || strip != m_roundtableStripLinePlacedStrip
-                || dialX != m_roundtableStripLinePlacedDialX || flipped != m_roundtableStripLinePlacedFlipped
-                || side != m_roundtableStripLinePlacedSide || lineFont != m_roundtableStripLinePlacedFont) {
-                m_roundtableStripLinePlaced = placeRoundtableStripLine(m_roundtableCard, strip, dialX, flipped,
-                                                                       m_roundtableCardFormat, p.device(), side);
-                if (m_roundtableStripLinePlaced.line.isNull() && side != RoundtableStripLineSide::Either) {
-                    // Not even the head fits there: the rule as without the flag.
-                    m_roundtableStripLinePlaced = placeRoundtableStripLine(m_roundtableCard, strip, dialX, flipped,
-                                                                           m_roundtableCardFormat, p.device());
-                }
-                m_roundtableStripLinePlacedStrip = strip;
-                m_roundtableStripLinePlacedDialX = dialX;
-                m_roundtableStripLinePlacedFlipped = flipped;
-                m_roundtableStripLinePlacedSide = side;
-                m_roundtableStripLinePlacedFont = lineFont;
-                m_roundtableStripLinePlacedValid = true;
-                ++m_roundtableCardPlacements;
-            }
-            placed = m_roundtableStripLinePlaced;
-        }
-    }
+    // Your frequency's line, beside its dial (strip design 3), when the dial is
+    // here, as placed for the details too.
+    const RoundtableStripLinePlacement placed = roundtableStripLineNow();
     const bool hasLine = !placed.line.isNull();
 
     const QFont labelFont = roundtableTagFont(p.device(), 11, QFont::Bold);
@@ -14515,9 +14641,10 @@ SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(
     }
     // Lined up with your line when it is drawn here, whatever the details show;
     // else beside the dial on the flag's far side (strip design 5).
-    const bool lineDrawn = !layout.roundtableStrip.isNull() && !m_roundtableStripLineDrawn.line.isNull();
-    if (lineDrawn) {
-        spot.anchorLeft = m_roundtableStripLineDrawn.line.left();
+    // The line as the next paint draws it, so the details move in the same pass.
+    const QRect line = layout.roundtableStrip.isNull() ? QRect() : roundtableStripLineNow().line;
+    if (!line.isNull()) {
+        spot.anchorLeft = line.left();
     } else if (spot.flagFlipped) {
         const int width = std::min(kRoundtableInspectorWidth, std::max(0, below.width()));
         spot.anchorLeft = spot.dialX - kRoundtableDetailsDialGap - width;
@@ -19975,6 +20102,8 @@ void SpectrumWidget::updateVfoPositions()
         emit flagsRaised();
     }
     refreshReceiverFlagRegion();
+    // A tune, zoom or pan moves the dial: the details move with your line now.
+    announceRoundtableStripLine();
 }
 
 void SpectrumWidget::refreshReceiverFlagRegion()
