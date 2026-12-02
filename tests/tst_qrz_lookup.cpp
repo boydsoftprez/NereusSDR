@@ -1,6 +1,9 @@
 // no-port-check: NereusSDR-original.
 // QRZ XML lookup: session, encoded password, and the applet card.
 // Modification history (NereusSDR):
+//   2026-12-01 - An expired saved session found by the rotor's quiet lookup
+//                 does not hide the next panel lookup's failure. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-01 - Stay logged in saves the session key and the next panel
 //                 looks up with it. A Session Timeout drops the key.
 //                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
@@ -196,6 +199,7 @@ private slots:
     void remember_password_ticked_saves_it();
     void remember_password_unticked_deletes_it();
     void stay_logged_in_reopens_on_the_session_key();
+    void quiet_lookup_expiry_does_not_hide_the_next_panel_failure();
     void record_without_image_asks_for_no_photo_and_says_why();
     void lookup_routes_to_the_panel_only_with_credentials();
     void sign_in_form_opens_a_call_on_qrz_and_says_where_the_password_is_kept();
@@ -721,6 +725,43 @@ void TstQrzLookup::stay_logged_in_reopens_on_the_session_key()
     QVERIFY(form && form->isVisible());
     QVERIFY(status);
     QCOMPARE(status->text(), QStringLiteral("QRZ ended the session. Sign in again."));
+}
+
+void TstQrzLookup::quiet_lookup_expiry_does_not_hide_the_next_panel_failure()
+{
+    // A saved session key from an earlier run, no password.
+    AppSettings::instance().setValue(QStringLiteral("Qrz/StayLoggedIn"), QStringLiteral("True"));
+    AppSettings::instance().setValue(QStringLiteral("Qrz/Username"), QStringLiteral("W4KZO"));
+    AppSettings::instance().setValue(QStringLiteral("Qrz/SessionKey"), QStringLiteral("abc123session"));
+    Script script;
+    QrzApplet applet(nullptr);
+    applet.client()->setTransportForTest(scripted(&script));
+    applet.show();
+    QVERIFY(applet.client()->hasSession());
+    QVERIFY(!applet.client()->hasCredentials());
+
+    // The rotor's quiet lookup finds the key expired: the form comes up.
+    script.lookupBody = kTimeout;
+    int answers = 0;
+    applet.client()->lookupQuietly(QStringLiteral("W1AW"), [&answers](bool found, const QrzRecord&) {
+        QVERIFY(!found);
+        ++answers;
+    });
+    QCOMPARE(answers, 1);
+    QCOMPARE(script.logins, 0);
+    auto* form = applet.findChild<QWidget*>(QStringLiteral("qrzAccountForm"));
+    QVERIFY(form && form->isVisible());
+
+    // The next panel lookup fails, and the panel says so.
+    auto* pass = applet.findChild<QLineEdit*>(QStringLiteral("qrzPassword"));
+    QVERIFY(pass);
+    pass->setText(QStringLiteral("secret"));
+    script.lookupBody = kMissing;
+    applet.lookup(QStringLiteral("G1SRDD"));
+    QCOMPARE(script.logins, 1);
+    auto* status = applet.findChild<QLabel*>(QStringLiteral("qrzStatus"));
+    QVERIFY(status);
+    QCOMPARE(status->text(), QStringLiteral("Not found: g1srdd"));
 }
 
 void TstQrzLookup::record_without_image_asks_for_no_photo_and_says_why()

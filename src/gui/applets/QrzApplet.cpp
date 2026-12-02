@@ -5,6 +5,11 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-01 - Review fix: an expired session found by the rotor's quiet
+//                 lookup no longer swallows the next panel lookup failure;
+//                 only a panel lookup in flight expects the failure that
+//                 follows sessionExpired. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Claude Code / Opus 5.5.
 //   2026-12-01 - Stay logged in saves the QRZ session key, not the
 //                 password, and the next launch opens signed in until QRZ
 //                 ends the session. Brian Sutton (W4KZO), AI-assisted via
@@ -196,7 +201,9 @@ QrzApplet::QrzApplet(RadioModel* model, QWidget* parent)
     buildUi();
     connect(m_client, &QrzClient::signedIn, this, [this]() { showSignedIn(); });
     connect(m_client, &QrzClient::sessionExpired, this, [this]() {
-        m_sessionJustExpired = true;
+        // Only the panel's own lookup is followed by lookupFailed; the
+        // rotor's quiet lookup sends sessionExpired alone.
+        m_sessionJustExpired = m_panelLookupPending;
         m_awaitingSignIn = false;
         clearSavedSession();
         showAccountForm();
@@ -212,10 +219,13 @@ QrzApplet::QrzApplet(RadioModel* model, QWidget* parent)
             "QLabel { color: #e07070; font-size: 15px; background: transparent; }"));
     });
     connect(m_client, &QrzClient::lookupReady, this, [this](const QrzRecord& record, const QString& notice) {
+        m_panelLookupPending = false;
+        m_sessionJustExpired = false;
         showSignedIn();
         showRecord(record, notice);
     });
     connect(m_client, &QrzClient::lookupFailed, this, [this](const QString& error) {
+        m_panelLookupPending = false;
         if (m_sessionJustExpired) {
             m_sessionJustExpired = false;
             return;
@@ -679,6 +689,7 @@ void QrzApplet::lookup(const QString& callsign)
         return;
     }
     setStatus(tr("Looking up %1...").arg(call), QStringLiteral("#c8d8e8"));
+    m_panelLookupPending = true;
     m_client->lookup(call);
 }
 

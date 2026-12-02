@@ -7,6 +7,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-01 - Review fixes (PR 824): the content host's reconciled
+//                 connection is kept and dropped before a new one (a
+//                 lambda ignores Qt::UniqueConnection). qrzPlaceToRemember
+//                 no longer changes state; trackQrzExpandedWidth keeps the
+//                 expanded width. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code / Opus 5.5.
 //   2026-12-01 - QRZ only: Place Free and a popped-out window collapse to
 //                 the header for the session. The saved place keeps the
 //                 expanded height. Brian Sutton (W4KZO), AI-assisted via
@@ -973,6 +979,8 @@ void ContainerWidget::setContent(QWidget* widget)
         m_content->setParent(nullptr);
         m_content->deleteLater();
     }
+    disconnect(m_reconciledConnection);
+    m_reconciledConnection = {};
     m_content = widget;
     if (m_content) {
         m_content->setParent(m_contentHolder);
@@ -988,11 +996,13 @@ void ContainerWidget::setContent(QWidget* widget)
         if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
             // The type list arrives on reconcile, after this call. The
             // QRZ collapse tooltip reads it from the header.
-            connect(host, &ContainerContentHost::reconciled, this, [this] {
+            // Qt::UniqueConnection has no effect on a lambda, so the
+            // connection is kept and dropped before a new one is made.
+            m_reconciledConnection = connect(host, &ContainerContentHost::reconciled, this, [this] {
                 if (m_groupHeader) {
                     updateChrome();
                 }
-            }, Qt::UniqueConnection);
+            });
         }
         if (m_clearFloatingBackground) {
             applyFloatingClear();
@@ -1458,14 +1468,21 @@ void ContainerWidget::setQrzCollapsed(bool collapsed)
     }
 }
 
-QRect ContainerWidget::qrzPlaceToRemember(const QRect& live)
+void ContainerWidget::trackQrzExpandedWidth(int width)
+{
+    if (!m_minimised || !m_qrzExpandedSize.isValid()) {
+        return;
+    }
+    m_qrzExpandedSize.setWidth(width);
+}
+
+QRect ContainerWidget::qrzPlaceToRemember(const QRect& live) const
 {
     if (!m_minimised || !m_qrzExpandedSize.isValid()) {
         return live;
     }
     QRect place = live;
     place.setHeight(m_qrzExpandedSize.height());
-    m_qrzExpandedSize.setWidth(place.width());
     return place;
 }
 

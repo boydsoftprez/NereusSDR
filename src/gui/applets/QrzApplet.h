@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-01 - m_panelLookupPending: the rotor's quiet lookup no longer
+//                 arms m_sessionJustExpired. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-01 - noLocationReason says "callsign", not "station" (the
 //                 Core's word). Brian Sutton (W4KZO), AI-assisted via
 //                 Anthropic Claude Code.
@@ -152,6 +155,9 @@ private:
     // lookupFailed follows sessionExpired for the same reply. The form is
     // already up, so that failure does not paint over it.
     bool m_sessionJustExpired = false;
+    // A panel lookup is waiting for lookupReady or lookupFailed. The
+    // rotor's quiet lookup never sets it.
+    bool m_panelLookupPending = false;
     QLineEdit* m_browserCall = nullptr;
     QLabel* m_beam = nullptr;
     QPushButton* m_turnBeam = nullptr;

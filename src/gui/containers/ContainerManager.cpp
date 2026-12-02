@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-01 - Review fix (PR 824): the expanded width is kept by
+//                 trackQrzExpandedWidth before qrzPlaceToRemember reads it.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-01 - A collapsed QRZ container stays at header height in Place
 //                 Free and in a popped-out window. The remembered place
 //                 keeps the expanded height. Brian Sutton (W4KZO),
@@ -2992,7 +2995,9 @@ void ContainerManager::rememberOperatorGeometry(const QString& id)
     if (!m_store || !c || m_geometryCaptureSuppressed) {
         return;
     }
-    const QRect place = c->qrzPlaceToRemember(liveGeometry(id));
+    const QRect live = liveGeometry(id);
+    c->trackQrzExpandedWidth(live.width());
+    const QRect place = c->qrzPlaceToRemember(live);
     m_rememberedGeometry[id] = place;
     if (c->isOverlayDocked()) {
         if (dockParentLaidOut()) {

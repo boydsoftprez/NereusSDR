@@ -3,12 +3,12 @@
 // 2026-10-06: settings keep list checks decoded keys and keeps this
 // computer's audio device choices (not device names), by J.J. Boyd (KG4VCF)
 // with Claude Code (Anthropic) assistance.
-// 2026-12-01: a settings name containing "sessionkey" is redacted, so the
-// QRZ stay-logged-in key stays out of a support bundle. Brian Sutton
-// (W4KZO), AI-assisted via xAI Grok.
 // 2026-10-12: the radio's firmware line carries its second number where the
 // radio reported one, by J.J. Boyd (KG4VCF) with Claude Code (Anthropic)
 // assistance.
+// 2026-12-01: a settings name containing "sessionkey" is redacted, so the
+// QRZ stay-logged-in key stays out of a support bundle. Brian Sutton
+// (W4KZO), AI-assisted via xAI Grok.
 #include "SupportBundle.h"
 #include "LogCategories.h"
 #include "AppSettings.h"

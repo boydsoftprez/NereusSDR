@@ -11,6 +11,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-01 - Review fixes (PR 824): m_reconciledConnection;
+//                 qrzPlaceToRemember is const and trackQrzExpandedWidth
+//                 keeps the expanded width while collapsed. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-01 - QRZ only: Place Free and a popped-out window collapse to
 //                 the header for the session. The saved place keeps the
 //                 expanded height. Brian Sutton (W4KZO), AI-assisted via
@@ -414,8 +418,11 @@ public:
     bool holdsQrzLookup() const;
     bool qrzCollapseAvailable() const;
     void setQrzCollapsed(bool collapsed);
+    // While collapsed, a width change of the live frame becomes the
+    // expanded width the frame restores to.
+    void trackQrzExpandedWidth(int width);
     // The frame to write while collapsed: `live`, with the expanded height.
-    QRect qrzPlaceToRemember(const QRect& live);
+    QRect qrzPlaceToRemember(const QRect& live) const;
     QSize qrzExpandedSize() const { return m_qrzExpandedSize; }
     static constexpr int qrzCollapsedHeight() { return kMinContainerHeight; }
     // Put a collapsed QRZ frame back to header height after a layout pass
@@ -607,6 +614,8 @@ private:
     // The Place Free widget, or the popped-out window, before a QRZ collapse.
     // Invalid unless that collapse is in effect. Not saved.
     QSize m_qrzExpandedSize;
+    // The content host's reconciled signal, dropped when the content changes.
+    QMetaObject::Connection m_reconciledConnection;
     bool m_highlighted{false};        // runtime only, not persisted
     QColor m_backgroundColor{0x0f, 0x0f, 0x1a};
     bool m_clearFloatingBackground{false};
