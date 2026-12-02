@@ -10366,6 +10366,9 @@ target_compile_definitions(tst_roundtable_spothub PRIVATE
 # the read bar, keyed, the connection line, drafts, the counter, Not sent,
 # the message menus, the mute fold, the pills and the keyboard.
 nereus_add_test(tst_roundtable_panel)
+# A live room's steady traffic remakes no earlier turn or message, and a
+# new message makes only its own row; both timed, workspace look on.
+nereus_add_test(tst_roundtable_panel_rebuild)
 # PR 657 container bugs: the Roundtable applet as a container item like any
 # other in the real MainWindow, workspace look on: Move to a new container
 # applies, a drag drops, the container Pop Out is the pop-out container (its

@@ -31,6 +31,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-02: Earlier turns and messages keep their unchanged rows; the
+//               band list's signature. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-11-26: showEvent and hideEvent run the refresh tick only while
 //               shown; the talker's keyed-time labels are kept between
 //               ticks. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -325,6 +328,31 @@ private:
     QToolButton* m_popButton = nullptr;
     QList<QPointer<QWidget>> m_navItems;
     QHash<qint64, QPointer<QWidget>> m_messageRows;
+    // The earlier turns' and the messages' bodies stay; a rebuild keeps
+    // each row whose turn or message (and how it is shown) has not changed,
+    // so only a new or changed row is made and themed. A row's key is what
+    // it was built from.
+    struct KeptRow {
+        QPointer<QFrame> row;
+        QString key;
+    };
+    QPointer<QWidget> m_earlierBody;
+    QPointer<QLabel> m_earlierCap;
+    QPointer<QLabel> m_earlierRange;
+    QPointer<QWidget> m_nameEditor;
+    QHash<qint64, KeptRow> m_turnRows;
+    QPointer<QWidget> m_messagesBody;
+    QPointer<QLabel> m_historyStatus;
+    QPointer<QLabel> m_messagesTally;
+    QPointer<QLabel> m_noMessages;
+    QHash<qint64, KeptRow> m_keptMessageRows;
+    // The band list as the panel shows it: which rooms, and how many are in
+    // each. A summary's readings and last-heard time change on every report.
+    QString m_roomsSignature;
+    QString roomsSignature() const;
+    QFrame* makeTurnRow(QWidget* body, const QJsonObject& room, const QJsonObject& turn, bool canName);
+    QFrame* makeMessageRow(QWidget* body, const QJsonObject& room, const QJsonObject& message,
+                           bool isMine, bool mention, bool folded, bool retained);
 
     QTimer m_tick;
     // The talker's keyed-time labels, found once after each talker rebuild
