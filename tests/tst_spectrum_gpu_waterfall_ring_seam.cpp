@@ -44,6 +44,11 @@
 // edge, each row marked with its own number; oldestRow_holdsTheBottomEdge
 // now finds the oldest row repeated only past the margin.
 //
+// 2026-12-02, J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
+// overlayUpload_sharesTheImage. The dynamic overlay's upload was described
+// while its painter was still open, which made QImage deep-copy the overlay
+// on every frame.
+//
 // Needs a real QRhi: the offscreen platform gives the widget no GPU backend,
 // so renderGpuFrame() never runs there. Registered NATIVE_WINDOW with the
 // extra `gpu` label; it skips where no QRhi comes up.
@@ -458,6 +463,23 @@ private:
     }
 
 private slots:
+    // The dynamic overlay (peak hold, blobs, noise floor) goes to its
+    // texture sharing the image: no frame copies it for the upload.
+    void overlayUpload_sharesTheImage()
+    {
+        SpectrumWidget w;
+        QSignalSpy submitted(&w, &QRhiWidget::frameSubmitted);
+        QString why;
+        const Stage stage = start(w, submitted, &why);
+        if (stage == Stage::NoGpu) {
+            QSKIP("no QRhi on this platform; the GPU frame path did not run");
+        }
+        QVERIFY2(stage == Stage::Ready, qPrintable(why));
+        pushRowsDrawn(w, 4, kDarkDbm);
+        QVERIFY(w.overlayDynamicUploadsForTest() > 0);
+        QCOMPARE(w.overlayDynamicUploadCopiesForTest(), 0);
+    }
+
     // The newest rows are the bright ones. Right after a row arrives, and
     // again once its glide has ended, the bottom row shows none of them and
     // the top row ends up showing nothing else.

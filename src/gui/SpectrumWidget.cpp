@@ -8,6 +8,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-02 - The dynamic overlay's painter ends before its texture
+//                upload is described, so the upload shares the image
+//                instead of deep-copying it every frame (about 15% of the
+//                screen thread in a stack sample of the combined build).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-02 - A waterfall tick waits for the frames that arrived before
 //                it to come back from the reduction thread
 //                (flushDeferredWaterfallTicks), so the rows of a
@@ -19722,12 +19727,23 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb)
             PerfMonitor::instance().recordOverlayRebuild(
                 static_cast<double>(dynTimer.nsecsElapsed()) / 1e6);
 
+            // 2026-12-02: ended before the upload is described. QImage's copy
+            // constructor deep-copies an image a painter is still open on,
+            // so building the description with pd open copied the whole
+            // overlay on every frame (stack sample: renderGpuFrame ->
+            // QRhiTextureSubresourceUploadDescription -> QImage::copy).
+            pd.end();
+
             // Partial-region upload.  setSourceTopLeft / setSourceSize
             // tell QRhi to copy only the spectrum portion of the QImage
             // into the matching region of the texture; the rest of the
             // texture is untouched.  Cuts Metal command-buffer payload
             // by 30-50% depending on spectrum / waterfall split.
             QRhiTextureSubresourceUploadDescription desc(m_overlayDynamic);
+            ++m_overlayDynamicUploads;
+            if (desc.image().constBits() != m_overlayDynamic.constBits()) {
+                ++m_overlayDynamicUploadCopies;
+            }
             desc.setSourceTopLeft(QPoint(0, 0));
             desc.setSourceSize(dynRectDevPx.size());
             desc.setDestinationTopLeft(QPoint(0, 0));

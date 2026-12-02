@@ -1,4 +1,8 @@
 // Modification history (NereusSDR):
+//   2026-12-02 - overlayDynamicUploadsForTest() and
+//                overlayDynamicUploadCopiesForTest(): the dynamic overlay's
+//                uploads, and those that copied the image. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-02 - A waterfall tick that lands while frames that arrived
 //                before it are still being reduced waits for them
 //                (m_wfDeferredTicks), so the rows of a screen-thread stall
@@ -2834,6 +2838,10 @@ public slots:
     }
     // Test seam: the jobs posted to the reduction thread so far.
     int localReductionRoundTripsForTest() const { return m_localReductionRoundTrips; }
+    // The dynamic overlay's texture uploads (renderGpuFrame), and those whose
+    // description holds a copy of the image rather than sharing it.
+    int overlayDynamicUploadsForTest() const { return m_overlayDynamicUploads; }
+    int overlayDynamicUploadCopiesForTest() const { return m_overlayDynamicUploadCopies; }
     // Test seam: the pan's reduction thread, once a frame has gone to it.
     QThread* reductionThreadForTest()
     {
@@ -4365,6 +4373,9 @@ private:
     quint64 m_localReductionGeneration{0};
     // Jobs posted to the reduction thread (a test seam counts them).
     int m_localReductionRoundTrips{0};
+    // overlayDynamicUploadsForTest() / overlayDynamicUploadCopiesForTest().
+    int m_overlayDynamicUploads{0};
+    int m_overlayDynamicUploadCopies{0};
     // A backlog above this many frames is logged, once until it drains.
     static constexpr std::size_t kLocalReductionBacklogWarnFrames = 8;
     bool m_localReductionBacklogWarned{false};
