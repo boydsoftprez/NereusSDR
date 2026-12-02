@@ -1,5 +1,10 @@
 // no-port-check: NereusSDR-original complete workspace recovery integration.
 // Modification history (NereusSDR):
+//   2026-12-02 - appletToggleTimingBreakdown: what hiding and showing the
+//                 S-Meter in the Main Panel costs the screen thread, with
+//                 the workspace look on, in a station-sized workspace; the
+//                 toggle re-polishes only the panel that holds it. J.J.
+//                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-26 - containerChangeTimingBreakdown: where a container create
 //                 and destroy spend the screen thread's time, in a
 //                 15-container workspace with 6 windows; creating one builds
@@ -36,6 +41,12 @@
 #include "gui/containers/ContainerWidget.h"
 #include "gui/containers/ContainerContentRegistry.h"
 #include "gui/containers/ContainerDocumentCodec.h"
+#include "gui/applets/AppletVisibilityController.h"
+#include "gui/applets/RxApplet.h"
+#include "gui/applets/TxApplet.h"
+#include "gui/SMeterWidget.h"
+#include "gui/styles/WorkspacePreview.h"
+#include <QApplication>
 using namespace NereusSDR;
 namespace {
 class StationRequests : public ISettingsBackend {
@@ -249,6 +260,128 @@ private slots:
         }
         QVERIFY(identity);QCOMPARE(registry.singletonView("applet:s_meter"),identity.data());
         registry.returnBorrowedView(&singleton);QCOMPARE(singleton.parentWidget(),&originalParent);
+    }
+
+    // QA 2026-12-01 (STRIX): Containers > S-Meter off and on stalled the
+    // screen thread long enough to leave a band in the waterfall. A
+    // station-like workspace with the workspace look on (the default): the
+    // Main Panel docked at the side with the S-Meter, RX and TX applets,
+    // and 12 more containers, 6 of them windows. Each toggle is timed from
+    // the menu's call to the end of the events it posts (layout and the
+    // first paint), and the widgets given a style change are counted.
+    // Last of the cases: the workspace look's live pass stays installed.
+    void appletToggleTimingBreakdown() {
+        const bool wasOn = WorkspacePreview::enabled();
+        WorkspacePreview::setEnabledForTest(true);
+        const auto restoreLook = qScopeGuard([wasOn] { WorkspacePreview::setEnabledForTest(wasOn); });
+        WorkspacePreview::installLiveTheming(*qobject_cast<QApplication*>(QCoreApplication::instance()));
+        constexpr int kOthers = 12;
+        constexpr int kWindows = 6;
+        constexpr int kOtherPreferences = 3000;
+        QTemporaryDir dir; AppSettings settings(dir.filePath("toggle.settings"));
+        for (int i = 0; i < kOtherPreferences; ++i) {
+            settings.setValue(QStringLiteral("TimingPadding/Preference%1").arg(i), QStringLiteral("value %1 of a station preference").arg(i));
+        }
+        QVERIFY(settings.save());
+        ContainerWorkspaceStore store(settings); ContainerContentRegistry registry;
+        RadioModel model(RadioModel::Role::Remote); SliceModel slice(0);
+        QWidget liveParent;
+        auto* rx = new RxApplet(&slice, &model, &liveParent);
+        auto* tx = new TxApplet(&model, &liveParent);
+        auto* sMeter = new SMeterWidget(&liveParent);
+        registry.attachSingleton("applet:rx", rx);
+        registry.attachSingleton("applet:TX", tx);
+        registry.attachSingleton("applet:s_meter", sMeter);
+        QWidget root; root.resize(1600, 1000); auto* splitter = new QSplitter(&root); splitter->setGeometry(1250, 0, 350, 1000);
+        ContainerManager manager(&root, splitter); manager.setWorkspaceAdapter(&store, &registry);
+        AppletVisibilityController visibility; visibility.setWorkspaceAdapter(&store, &registry);
+        root.show(); QVERIFY(QTest::qWaitForWindowExposed(&root));
+        WorkspaceDocument d;
+        ContainerDocument main; main.id = QStringLiteral("main"); main.name = QStringLiteral("Main Panel");
+        main.layout = ContentLayout::VerticalStack; main.config["rxSource"] = 1; main.dockMode = DockMode::PanelDocked;
+        main.contents = {registry.makeEntry("applet:s_meter"), registry.makeEntry("applet:rx"), registry.makeEntry("applet:TX")};
+        d.containers.append(main);
+        for (int i = 0; i < kOthers; ++i) {
+            ContainerDocument c; c.id = QStringLiteral("c%1").arg(i); c.name = QStringLiteral("Container %1").arg(i);
+            c.layout = ContentLayout::VerticalStack; c.config["rxSource"] = 1;
+            c.dockMode = i < kWindows ? DockMode::Floating : DockMode::OverlayDocked;
+            c.geometry = QRect(40 + 30 * i, 40 + 20 * i, 300, 220);
+            c.contents = {registry.makeEntry("meter.sMeter"), registry.makeEntry("meter.powerSwr"), registry.makeEntry("meter.mic")};
+            d.containers.append(c);
+        }
+        d.mainContainerId = main.id;
+        QCOMPARE(manager.commitWorkspace(d, 0).status, CommitStatus::Saved);
+        visibility.registerApplet(QStringLiteral("SMeter"), QStringLiteral("S-Meter"), true);
+        QCoreApplication::processEvents();
+        QCOMPARE(sMeter->parentWidget() != &liveParent, true);
+        QVERIFY(sMeter->isVisible());
+        // Settled: the applets' own deferred styling after the first show
+        // (the live theming pass, queued restyles) is done before timing.
+        QTest::qWait(200);
+
+        // The S-Meter's own widgets are counted apart: showing it may
+        // polish what it holds; nothing else may change style.
+        struct StyleChanges : QObject {
+            QWidget* toggled{nullptr};
+            int count{0};
+            int toggledCount{0};
+            QStringList who;
+            bool eventFilter(QObject* o, QEvent* e) override {
+                if (e->type() == QEvent::StyleChange) {
+                    auto* w = qobject_cast<QWidget*>(o);
+                    if (w && (w == toggled || toggled->isAncestorOf(w))) { ++toggledCount; }
+                    else { ++count; who << QString::fromLatin1(o->metaObject()->className()); }
+                }
+                return false;
+            }
+        } changes;
+        changes.toggled = sMeter;
+        const auto watch = [&changes](QWidget* top) {
+            top->installEventFilter(&changes);
+            for (QWidget* w : top->findChildren<QWidget*>()) { w->installEventFilter(&changes); }
+        };
+        watch(&root);
+        for (ContainerWidget* c : manager.allContainers()) {
+            if (c->window() != &root) { watch(c->window()); }
+        }
+        QStringList lines; g_timingLines = &lines; g_previousHandler = qInstallMessageHandler(captureTiming);
+        QLoggingCategory::setFilterRules(QStringLiteral("nereus.container.timing.debug=true"));
+        const auto stop = qScopeGuard([] {
+            QLoggingCategory::setFilterRules(QStringLiteral("nereus.container.timing.debug=false"));
+            qInstallMessageHandler(g_previousHandler); g_timingLines = nullptr;
+        });
+        QVector<double> totals;
+        QVector<int> restyled;
+        for (int toggle = 0; toggle < 4; ++toggle) {
+            const bool on = toggle % 2 == 1;
+            changes.count = 0; changes.toggledCount = 0; changes.who.clear();
+            lines.append(QStringLiteral("--- S-Meter %1").arg(on ? QStringLiteral("on") : QStringLiteral("off")));
+            QElapsedTimer total; total.start();
+            visibility.setVisible(QStringLiteral("SMeter"), on);
+            const double callMs = total.nsecsElapsed() / 1.0e6;
+            QCoreApplication::processEvents();
+            const double allMs = total.nsecsElapsed() / 1.0e6;
+            totals.append(allMs);
+            restyled.append(changes.count);
+            lines.append(QStringLiteral("toggle: call %1 ms, with its events %2 ms, %3 widgets restyled, %4 of them the S-Meter's %5")
+                             .arg(callMs, 0, 'f', 2).arg(allMs, 0, 'f', 2).arg(changes.count + changes.toggledCount)
+                             .arg(changes.toggledCount).arg(changes.who.mid(0, 8).join(QLatin1Char(' '))));
+            QCOMPARE(sMeter->isVisible(), on);
+        }
+        for (const QString& line : std::as_const(lines)) { qInfo().noquote() << line; }
+        // Both directions: what the S-Meter's own row shows changed, and
+        // nothing else in the workspace is restyled for it.
+        for (int count : std::as_const(restyled)) {
+            QVERIFY2(count == 0, qPrintable(QStringLiteral("a toggle restyled %1 widgets").arg(count)));
+        }
+        // A save with nothing changed still takes the full pass and its
+        // re-polish, which brings a docked panel on screen on Windows
+        // (7cd61fbb9).
+        changes.count = 0;
+        const WorkspaceDocument again = store.snapshot();
+        QCOMPARE(manager.commitWorkspace(again, again.revision).status, CommitStatus::Saved);
+        QCoreApplication::processEvents();
+        QVERIFY2(changes.count > 0, "a save with nothing changed re-polished nothing");
     }
 };
 QTEST_MAIN(TstContainerWorkspaceIntegration)

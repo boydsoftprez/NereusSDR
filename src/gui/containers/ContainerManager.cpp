@@ -7,6 +7,17 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-02 - reconcileWorkspace: a commit whose only change is which
+//                 applets are shown (Containers > Applets, an entry's hide
+//                 button) leaves every container's properties as they are
+//                 and reconciles only the containers holding those applets.
+//                 The property pass set each container's style sheet again
+//                 and re-polished every widget in the workspace: about
+//                 3,500 widgets and 280 ms a toggle offscreen, which put a
+//                 stall band in the waterfall (QA 2026-12-01). Every other
+//                 commit, a save with nothing changed among them, still
+//                 takes the full pass (7cd61fbb9). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-26 - createContainer, destroyContainer and reconcileWorkspace
 //                 log where their time goes under nereus.container.timing,
 //                 off by default. J.J. Boyd (KG4VCF), AI-assisted via
@@ -340,6 +351,20 @@ mw0lge@grange-lane.co.uk
 namespace NereusSDR {
 
 namespace {
+// The document with every applet entry hidden and no revision: two
+// documents equal this way differ in nothing but which applets show.
+WorkspaceDocument withAppletsHidden(WorkspaceDocument document)
+{
+    document.revision = 0;
+    for (auto& c : document.containers) {
+        for (auto& entry : c.contents) {
+            if (entry.typeId.startsWith(QLatin1String("applet:"))) {
+                entry.visible = false;
+            }
+        }
+    }
+    return document;
+}
 // Locate the MeterWidget hosted inside a container's content widget.
 // Container shape varies: user-created containers use a bare MeterWidget
 // as content; the panel container wraps a MeterWidget inside an
@@ -958,6 +983,21 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         }
     }
     QScopedValueRollback<bool> guard(m_reconciling, true);
+    // 2026-12-02: a commit that only shows or hides applets. Their rows are
+    // shown or hidden by the content pass of the containers holding them;
+    // nothing a container's properties set changed. A commit that changed
+    // nothing at all is not one of these: it takes the full pass, whose
+    // re-polish brings a docked panel on screen on Windows (7cd61fbb9).
+    bool appletVisibilityOnly = false;
+    if (m_haveReconciledDocument && m_storageError.isEmpty()
+        && m_containers.size() == document.containers.size()) {
+        WorkspaceDocument previous = m_reconciledDocument;
+        WorkspaceDocument current = document;
+        previous.revision = 0;
+        current.revision = 0;
+        appletVisibilityOnly = current != previous
+            && withAppletsHidden(current) == withAppletsHidden(previous);
+    }
     // Where a reconcile's time goes (nereus.container.timing, off by default).
     QElapsedTimer timing;
     timing.start();
@@ -1212,25 +1252,28 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         }
         reparentNs += part.nsecsElapsed();
         part.start();
-        c->setDockMode(d.dockMode); c->setNotes(d.name); c->setRxSource(d.config.value("rxSource").toInt(1));
-        c->setAxisLock(d.anchor); c->setLocked(lockApplies() && d.locked); c->setAutoHeight(d.autoHeight);
-        c->setPopOutShell(d.popOutShell);
-        c->setHeaderMode(d.header);
-        if (WorkspacePreview::enabled()) {
-            applyWorkspaceHeader(c, d);
-            c->setDockEdge(d.edge);
-            // The one drop rule needs the edge area to judge a release.
-            c->setArrangeDropRule(edgeMode());
-            c->setGridAlignment(document.arrangement.gridAlignment ? kWorkspaceSnapGridPx : 0);
+        // An applets-only commit changes none of these (appletVisibilityOnly).
+        if (!appletVisibilityOnly) {
+            c->setDockMode(d.dockMode); c->setNotes(d.name); c->setRxSource(d.config.value("rxSource").toInt(1));
+            c->setAxisLock(d.anchor); c->setLocked(lockApplies() && d.locked); c->setAutoHeight(d.autoHeight);
+            c->setPopOutShell(d.popOutShell);
+            c->setHeaderMode(d.header);
+            if (WorkspacePreview::enabled()) {
+                applyWorkspaceHeader(c, d);
+                c->setDockEdge(d.edge);
+                // The one drop rule needs the edge area to judge a release.
+                c->setArrangeDropRule(edgeMode());
+                c->setGridAlignment(document.arrangement.gridAlignment ? kWorkspaceSnapGridPx : 0);
+            }
+            c->setContainerEnabled(d.config.value("enabled").toBool(true));
+            c->setShowOnRx(d.config.value("showOnRx").toBool(true)); c->setShowOnTx(d.config.value("showOnTx").toBool(true));
+            c->setContainerMinimises(d.config.value("containerMinimises").toBool(false));
+            c->setContainerHidesWhenRxNotUsed(d.config.value("hidesWhenRxNotUsed").toBool(false));
+            c->setBackgroundColor(QColor(d.config.value("backgroundColor").toString("#0f0f1a")));
+            c->setClearFloatingBackground(d.config.value("clearFloatingBackground").toBool(false));
+            c->setBorder(d.config.value("border").toBool(true)); c->setNoControls(d.config.value("noControls").toBool(false));
+            c->setPinOnTop(d.config.value("pinOnTop").toBool(false));
         }
-        c->setContainerEnabled(d.config.value("enabled").toBool(true));
-        c->setShowOnRx(d.config.value("showOnRx").toBool(true)); c->setShowOnTx(d.config.value("showOnTx").toBool(true));
-        c->setContainerMinimises(d.config.value("containerMinimises").toBool(false));
-        c->setContainerHidesWhenRxNotUsed(d.config.value("hidesWhenRxNotUsed").toBool(false));
-        c->setBackgroundColor(QColor(d.config.value("backgroundColor").toString("#0f0f1a")));
-        c->setClearFloatingBackground(d.config.value("clearFloatingBackground").toBool(false));
-        c->setBorder(d.config.value("border").toBool(true)); c->setNoControls(d.config.value("noControls").toBool(false));
-        c->setPinOnTop(d.config.value("pinOnTop").toBool(false));
         propertiesNs += part.nsecsElapsed();
         part.start();
         if (fresh && d.dockMode==DockMode::Floating && !d.geometry.isValid()) {
@@ -1312,12 +1355,18 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         }
         buildNs += part.nsecsElapsed();
         part.start();
-        host->setArrangeController(m_arrange);
-        // Workspace preview: entry headers follow the container's header mode
-        // and the app-level Arrange (both inert with the switch off).
-        host->setContainerHeaderMode(d.header);
-        host->setArrangeActive(arranging());
-        host->reconcile(d);
+        // An applets-only commit leaves a container whose document did not
+        // change as it is: nothing in it is shown or hidden.
+        const bool contentUnchanged = appletVisibilityOnly
+            && m_documentSizing.contains(d.id) && m_documentSizing.value(d.id) == d;
+        if (!contentUnchanged) {
+            host->setArrangeController(m_arrange);
+            // Workspace preview: entry headers follow the container's header mode
+            // and the app-level Arrange (both inert with the switch off).
+            host->setContainerHeaderMode(d.header);
+            host->setArrangeActive(arranging());
+            host->reconcile(d);
+        }
         contentNs += part.nsecsElapsed();
         part.start();
         if (d.autoHeight && d.dockMode != DockMode::PanelDocked) {
@@ -1404,6 +1453,8 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
                .arg(built).arg(ms(reparentNs), ms(propertiesNs), ms(placementNs), ms(contentNs), ms(showNs))
                .arg(unchanged)
                .arg(ms(unchangedNs), ms(timing.nsecsElapsed() - walkNs), ms(timing.nsecsElapsed()));
+    m_reconciledDocument = document;
+    m_haveReconciledDocument = true;
     emit workspaceReconciled();
 }
 void ContainerManager::setArrangeMode(bool on)
