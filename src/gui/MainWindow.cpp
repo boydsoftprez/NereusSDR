@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-01: A Roundtable Stop closes the frequency view over the pan
+//               (refreshRoundtablePeek); it stayed open on cached rooms.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-26: The Roundtable controls applet's Start and Hide your status
 //               grey with Spot Hub's reasons
 //               (refreshRoundtableControlsAvailability), and its Start asks
@@ -8535,7 +8538,10 @@ void MainWindow::refreshRoundtablePeek()
     if (!m_roundtablePeek->isOpen()) { return; }
     const RoundtableModel* roundtable = m_radioModel ? m_radioModel->roundtableModel() : nullptr;
     const SliceModel* active = activeSliceForWindow();
-    if (!roundtable) {
+    // Stopped (Spot Hub's or the controls applet's Stop) or unavailable: the
+    // view goes with the strip. A dropped link is not Off and keeps it open
+    // on last known (D27).
+    if (!roundtable || !roundtableStripShownFor(roundtable)) {
         closeRoundtablePeek();
         return;
     }
