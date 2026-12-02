@@ -8,7 +8,7 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-11-26 - Test seams setDiscoveredRadioForTest and codecForTest, for
+//   2026-12-02 - Test seams setDiscoveredRadioForTest and codecForTest, for
 //                the two-receiver PureSignal map tests. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
 //   2026-10-26 - The OC byte applies the TX pin actions: TUNE and two-tone

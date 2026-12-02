@@ -157,9 +157,26 @@ protected:
         const CodecContext& ctx, const std::array<SliceConfig, 5>& slices,
         bool redPitaya) const;
 
-    // Firmware codes with two receivers on a Hermes board byte, [13, 20):
-    // TAPR ANAN-10E v1.3 (code 13) and Hermes v2.0 (the first with four).
-    // Sources at hermesHasTwoReceivers in P1CodecStandard.cpp.
+    // Firmware codes on a Hermes board byte that get the two-receiver map,
+    // [13, 20).
+    // Code 13 is two firmwares: TAPR ANAN-10E v1.3, which has two receivers
+    //   (From TAPR Hermes10E_v1.3.qar Hermes.v:253 code 13, :1065 NR = 2
+    //   [@e7c6584]), and Hermes v1.3, which has one (From TAPR Protocol 1/
+    //   Hermes "Release notes_v1.3 to v3.1.txt" line 3 [@e7c6584]).
+    //   Asking the one-receiver Hermes for two is safe: the gateware sizes
+    //   each packet from the receiver count the host asks for, not from its
+    //   own receiver count (From TAPR Hermes10E_v1.3.qar Hermes.v:1755
+    //   IF_last_chan <= IF_Rx_ctrl_4[5:3], Hermes_Tx_fifo_ctrl.v:143-165
+    //   num_loops / pad_loops per IF_last_chan [@e7c6584]; the same lines are
+    //   in Hermes10E_v1.5.qar Hermes.v:1762 and Hermes_Tx_fifo_ctrl.v:143-165).
+    //   There is no Hermes v1.3 archive, so that last point is read from the
+    //   10E build of the same code base.
+    // Codes 14 to 19: Hermes v1.4 to v1.9 have two receivers (Release notes
+    //   lines 5-6, 36-38 [@e7c6584]); 10E v1.4 and v1.5 are codes 14 and 15
+    //   with NR = 2 (Hermes10E_v1.4.qar Hermes.v:256, :1068; Hermes10E_v1.5.qar
+    //   Hermes.v:260, :1072 [@e7c6584]).
+    // Code 20: Hermes v2.0, the first with four receivers (Release notes
+    //   lines 48-50 [@e7c6584]).
     static constexpr int kFirstTwoReceiverHermesCode  = 13;
     static constexpr int kFirstFourReceiverHermesCode = 20;
 
