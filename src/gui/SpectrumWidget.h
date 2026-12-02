@@ -1,4 +1,9 @@
 // Modification history (NereusSDR):
+//   2026-12-02 - A waterfall tick that lands while frames that arrived
+//                before it are still being reduced waits for them
+//                (m_wfDeferredTicks), so the rows of a screen-thread stall
+//                are the stall's own frames, not the last one repeated.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-30 - Rewound, the past spectrum is averaged as the live trace
 //                is (m_dsrPastAvenger, spectrumReductionPlane), starting
 //                fresh on entering, leaving or jumping (resetDsrPastAverage),
@@ -1690,6 +1695,7 @@ public:
     qint64 waterfallTickerPeriodNsForTest() const;
     double waterfallRowPeriodMsForTest() const { return waterfallRowPeriodMs(); }
     void tickWaterfallForTest() { onWaterfallTick(); }
+    std::size_t deferredWaterfallTicksForTest() const { return m_wfDeferredTicks.size(); }
     // The remote row clock run by hand, at a time of the test's choosing.
     void setRemoteRowNowNsForTest(qint64 ns) { m_remoteRowNowNsForTest = ns; }
     // A drawn frame's pump (paintEvent), and the ticker's.
@@ -4346,6 +4352,8 @@ private:
         bool imdSourceEligible{false};
         // m_localReductionEpoch when the frame arrived.
         quint64 epoch{0};
+        // m_localFramesSubmitted after this frame was counted.
+        quint64 sequence{0};
     };
     // Frames that arrived while another was being reduced, in order. All of
     // them go to the thread in the next job (reduceNextQueuedFrame).
@@ -4364,6 +4372,28 @@ private:
     // and is drawn after it does not end the waterfall's hold, as it would
     // not have when it was drawn before the edge.
     quint64 m_localReductionEpoch{0};
+    // Local frames handed to the reduction (counted in arrival order) and
+    // the newest of them drawn (finishLocalReduction). A waterfall tick
+    // that lands while frames that arrived before it are still being
+    // reduced waits in m_wfDeferredTicks, holding the count it needs, and
+    // writes its row once that frame is drawn. After a screen-thread stall
+    // the ticks and frames queued meanwhile drain in their arrival order,
+    // but the frames go to the reduction thread and come back after every
+    // tick: without the wait each tick wrote the last row from before the
+    // stall again, and the stall's frames were reduced to one row (the
+    // vertical streaks of the stall band, QA 2026-12-01).
+    quint64 m_localFramesSubmitted{0};
+    quint64 m_localFramesDrawn{0};
+    std::deque<quint64> m_wfDeferredTicks;
+    // Ticks held at once, at most. They wait one or two reduction round
+    // trips, not the stall: 256 ticks is 2.56 s at the shortest row period
+    // (10 ms), longer than any stall the waterfall keeps rows for. Past it
+    // the oldest tick writes the row there is, as every tick did before.
+    static constexpr std::size_t kMaxDeferredWaterfallTicks = 256;
+    // Writes the deferred ticks whose frames are drawn now.
+    void flushDeferredWaterfallTicks();
+    // The ticker's row for a local pan: onWaterfallTick's last step.
+    void writeLocalTickerRow();
     // Pipeline state changes waiting for the next frame (an averaging
     // reset, an FFT replan): the pipeline applies them before reducing it.
     bool m_pendingSpectrumAveragingClear{false};

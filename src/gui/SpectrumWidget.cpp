@@ -8,6 +8,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-02 - A waterfall tick waits for the frames that arrived before
+//                it to come back from the reduction thread
+//                (flushDeferredWaterfallTicks), so the rows of a
+//                screen-thread stall are the stall's own frames instead of
+//                the last row from before it repeated. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-11-30 - Rewound, the past spectrum goes through the pan's own
 //                spectrum averaging (the live plane's settings, its own
 //                average, fresh on entering, leaving or a jump in time)
@@ -2930,6 +2936,9 @@ void SpectrumWidget::invalidateRemoteSpectrumFrame()
     // being reduced).
     m_localReductionQueue.clear();
     ++m_localReductionGeneration;
+    // The dropped frames will not be drawn: no tick waits for them.
+    m_localFramesDrawn = m_localFramesSubmitted;
+    m_wfDeferredTicks.clear();
     recomputeExtendedMode();
     m_remoteCodec = {};
     m_pxPeakHold.clear();
@@ -3163,15 +3172,50 @@ void SpectrumWidget::onWaterfallTick()
         // transmit rows, as the one pending row was; none plays out late.
         m_remoteRowQueue.clear();
         m_remoteRowClock.reset("transmit-view");
+        m_wfDeferredTicks.clear();
         return;
     }
     // Core controls remote waterfall cadence. Replaying a cached row
     // would invent new waterfall time during loss or a paused session;
     // R-R3-21: a remote pan draws only the rows its queue holds.
     if (m_remoteSpectrum) {
+        m_wfDeferredTicks.clear();
         drainRemoteWaterfallRows();
         return;
     }
+    // 2026-12-02: frames that arrived before this tick and are still on the
+    // reduction thread are drawn first; the tick writes its row after them
+    // (m_wfDeferredTicks in SpectrumWidget.h has the why). A tick with
+    // ticks already waiting waits behind them, so rows keep their order.
+    if (m_localFramesDrawn < m_localFramesSubmitted || !m_wfDeferredTicks.empty()) {
+        if (m_wfDeferredTicks.size() >= kMaxDeferredWaterfallTicks) {
+            m_wfDeferredTicks.pop_front();
+            writeLocalTickerRow();
+        }
+        m_wfDeferredTicks.push_back(m_localFramesSubmitted);
+        flushDeferredWaterfallTicks();
+        return;
+    }
+    writeLocalTickerRow();
+}
+
+void SpectrumWidget::flushDeferredWaterfallTicks()
+{
+    while (!m_wfDeferredTicks.empty()
+           && m_wfDeferredTicks.front() <= m_localFramesDrawn) {
+        m_wfDeferredTicks.pop_front();
+        // A transmit view or a remote pan since the tick: its rows come
+        // from elsewhere, as onWaterfallTick would have found.
+        if (m_txExternalWaterfall || m_remoteSpectrum) {
+            m_wfDeferredTicks.clear();
+            return;
+        }
+        writeLocalTickerRow();
+    }
+}
+
+void SpectrumWidget::writeLocalTickerRow()
+{
     const bool imdFreshReceiverRow = m_pendingWfPixelsDbmDirty
         && m_imdPresenter.frame().context.sourceEligible;
     const quint64 imdAcceptedOrdinal = m_pendingWfImdAcceptedOrdinal;
@@ -7438,9 +7482,11 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
     std::optional<LocalReductionJob> job = prepareLocalReduction(
         receiverId, binsLinear, windowEnb, dbmOffset, computedAfterInputPurge);
     if (!job) { return; }
+    job->sequence = ++m_localFramesSubmitted;
     attachDrawnRows(*job);
     NereusSDR::PanReducedFrame frame = m_localPipeline->process(std::move(job->input));
     finishLocalReduction(*job, std::move(frame));
+    flushDeferredWaterfallTicks();
 }
 
 void SpectrumWidget::submitSpectrumLinear(int receiverId,
@@ -7452,6 +7498,7 @@ void SpectrumWidget::submitSpectrumLinear(int receiverId,
     std::optional<LocalReductionJob> job = prepareLocalReduction(
         receiverId, binsLinear, windowEnb, dbmOffset, computedAfterInputPurge);
     if (!job) { return; }
+    job->sequence = ++m_localFramesSubmitted;
     m_localReductionQueue.push_back(std::move(*job));
     reduceNextQueuedFrame();
 }
@@ -7509,6 +7556,9 @@ void SpectrumWidget::reduceNextQueuedFrame()
                 // from a slot of this one joins the queue behind them.
                 m_localReductionInFlight = (i + 1 < jobs->size());
                 finishLocalReduction((*jobs)[i], std::move((*frames)[i]));
+                // The ticks that came after this frame and before the next
+                // write their rows now, between the two.
+                flushDeferredWaterfallTicks();
             }
             m_localReductionInFlight = false;
             if (m_localReductionQueue.empty()) {
@@ -7774,6 +7824,7 @@ std::optional<SpectrumWidget::LocalReductionJob> SpectrumWidget::prepareLocalRed
 void SpectrumWidget::finishLocalReduction(const LocalReductionJob& job,
                                           NereusSDR::PanReducedFrame&& frame)
 {
+    m_localFramesDrawn = std::max(m_localFramesDrawn, job.sequence);
     // A pan that became remote while this frame was reduced draws only the
     // Core's rows.
     if (m_remoteSpectrum) { return; }

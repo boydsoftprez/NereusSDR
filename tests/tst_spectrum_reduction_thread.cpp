@@ -24,6 +24,10 @@
 //   2026-11-27 - A backlog drains in one round trip: 20 frames fed while the
 //                screen thread is busy. J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
+//   2026-12-02 - A screen-thread stall of about a second: the waterfall's
+//                rows after it are the stall's own frames, each once, as
+//                the screen-thread path draws them. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest>
@@ -36,6 +40,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <thread>
 #include <vector>
 
 #include "core/WidebandFftEngine.h"
@@ -712,6 +717,102 @@ private slots:
                  qPrintable(QString::number(threaded.localReductionRoundTripsForTest())));
         QVERIFY(a != kFnvOffset);
         QCOMPARE(b, a);
+    }
+
+    // QA 2026-12-01 (S-Meter toggle, Anvelina, 80 m): a screen-thread
+    // stall of about a second left a band of vertical streaks in the
+    // waterfall. During the stall the FFT frames and the waterfall ticks
+    // queue on the screen thread in the order they come; after it each
+    // frame goes to the reduction thread and comes back behind every
+    // queued tick, so each tick wrote the last row from before the stall
+    // again. Here frames and ticks are posted from another thread, a row
+    // period apart, while the screen thread sleeps for about a second.
+    // The rows written after it are the stall's frames, each once, and
+    // the same rows the screen-thread path writes for that order.
+    void aStallsRowsAreItsOwnFrames()
+    {
+        static constexpr int kStallFrames = 30;     // 30 rows of 33 ms: ~1 s
+        static constexpr int kRowPeriodMs = 33;
+        PanCase c;
+        c.specAvg = SpectrumAveraging::Recursive;
+        c.wfAvg = SpectrumAveraging::None;
+        const auto rowHash = [](const SpectrumWidget& w, int age) {
+            const QImage& image = w.liveWaterfallForTest();
+            const int row = (w.liveWaterfallWriteRowForTest() + age) % image.height();
+            quint64 h = kFnvOffset;
+            hashBytes(h, image.constScanLine(row),
+                      static_cast<std::size_t>(image.bytesPerLine()));
+            return h;
+        };
+        const auto prepare = [&c](SpectrumWidget& w, qint64* clock) {
+            configure(w, c, clock);
+            w.resize(800, 400);
+            w.show();
+            w.setWaterfallTickerPausedForTest(true);
+        };
+
+        // The screen-thread path: frame, then tick, one row period apart.
+        qint64 clockA = 1'000'000;
+        SpectrumWidget direct;
+        prepare(direct, &clockA);
+        QVERIFY(QTest::qWaitForWindowExposed(&direct));
+        std::vector<quint64> expected;
+        for (int f = 0; f <= kStallFrames; ++f) {
+            direct.updateSpectrumLinear(0, framesBins(c, f), kWindowEnb, kDbmOffset);
+            direct.tickWaterfallForTest();
+            expected.push_back(rowHash(direct, 0));
+        }
+
+        qint64 clockB = 1'000'000;
+        SpectrumWidget threaded;
+        prepare(threaded, &clockB);
+        QVERIFY(QTest::qWaitForWindowExposed(&threaded));
+        threaded.submitSpectrumLinear(0, framesBins(c, 0), kWindowEnb, kDbmOffset);
+        QVERIFY(waitIdle(threaded));
+        threaded.tickWaterfallForTest();
+        QCOMPARE(rowHash(threaded, 0), expected[0]);
+
+        // The stall: the screen thread does not return to its event loop
+        // while the frames and ticks of about a second are posted to it.
+        SpectrumWidget* target = &threaded;
+        std::thread poster([target, &c] {
+            for (int f = 1; f <= kStallFrames; ++f) {
+                const QVector<float> bins = framesBins(c, f);
+                QMetaObject::invokeMethod(target, [target, bins] {
+                    target->submitSpectrumLinear(0, bins, kWindowEnb, kDbmOffset);
+                }, Qt::QueuedConnection);
+                QMetaObject::invokeMethod(target, [target] {
+                    target->tickWaterfallForTest();
+                }, Qt::QueuedConnection);
+                std::this_thread::sleep_for(std::chrono::milliseconds(kRowPeriodMs));
+            }
+        });
+        poster.join();
+        // The stall ends: what queued meanwhile runs, in its order.
+        QCoreApplication::processEvents();
+        QVERIFY(QTest::qWaitFor([&threaded] {
+            return threaded.localReductionIdleForTest()
+                && threaded.deferredWaterfallTicksForTest() == 0;
+        }, 10'000));
+
+        // The newest row is the last frame's; each older row the frame
+        // before, back to the row from before the stall.
+        // Which frame each row is (-1: none), newest first, for the message.
+        QStringList drawn;
+        for (int age = 0; age <= kStallFrames + 2; ++age) {
+            const auto at = std::find(expected.cbegin(), expected.cend(), rowHash(threaded, age));
+            drawn << QString::number(at == expected.cend() ? -1 : int(at - expected.cbegin()));
+        }
+        const QString drawnRows = drawn.join(QLatin1Char(' '));
+        QSet<quint64> distinct;
+        for (int age = 0; age <= kStallFrames; ++age) {
+            const quint64 h = rowHash(threaded, age);
+            distinct.insert(h);
+            QVERIFY2(h == expected[static_cast<std::size_t>(kStallFrames - age)],
+                     qPrintable(QStringLiteral("row %1 rows old is not frame %2; rows, newest first: %3")
+                                    .arg(age).arg(kStallFrames - age).arg(drawnRows)));
+        }
+        QCOMPARE(distinct.size(), kStallFrames + 1);
     }
 
     // The pan's reduction runs on its own thread, not the screen thread,
