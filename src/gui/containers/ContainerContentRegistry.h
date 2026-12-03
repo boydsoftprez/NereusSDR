@@ -1,6 +1,12 @@
 #pragma once
 // no-port-check: NereusSDR-original content catalog and lossless meter adapter.
 // Modification history (NereusSDR):
+//   2026-11-30 - begin/endRuntimeChanges hold runtimeChanged for one
+//                 workspace rebuild at startup. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
+//   2026-11-30 - PR 822 review fix round: RuntimeChangeBatch, a scoped
+//                 guard for that pair. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code / Opus 5.5.
 //   2026-11-06 - A type can name a new entry's free canvas size
 //                 (setNewEntryCanvasSize). J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -166,6 +172,27 @@ public:
     // meters; any other prefix keeps the descriptor's own group.
     void registerWidgetFactory(const QString& typeId, const ContentDescriptor& descriptor, WidgetFactory factory,
                                const QVector<ContentProperty>& properties = {});
+    // Hold runtimeChanged until the matching end. Startup attaches every
+    // applet and registers every widget factory; each change otherwise
+    // rebuilds the whole workspace.
+    void beginRuntimeChanges();
+    void endRuntimeChanges();
+    // Holds runtimeChanged for its own scope (beginRuntimeChanges, then
+    // endRuntimeChanges when it goes), so no return between the two can
+    // leave the registry silent. Nested batches send one signal, at the end
+    // of the outermost, and none when nothing changed.
+    class RuntimeChangeBatch {
+    public:
+        explicit RuntimeChangeBatch(ContainerContentRegistry& registry) : m_registry(registry)
+        {
+            m_registry.beginRuntimeChanges();
+        }
+        ~RuntimeChangeBatch() { m_registry.endRuntimeChanges(); }
+        RuntimeChangeBatch(const RuntimeChangeBatch&) = delete;
+        RuntimeChangeBatch& operator=(const RuntimeChangeBatch&) = delete;
+    private:
+        ContainerContentRegistry& m_registry;
+    };
     // The properties a widget type declared; empty for every other type.
     QVector<ContentProperty> declaredProperties(const QString& typeId) const;
     // A widget type whose default free canvas size isn't the usual one. The
@@ -194,6 +221,9 @@ private:
     QStringList m_widgetFactoryOrder;
     QWidget* m_parking = nullptr;
     quint64 m_generation = 0;
+    int m_runtimeDeferral = 0;
+    bool m_runtimeChangePending = false;
+    void notifyRuntimeChanged();
 };
 } // namespace NereusSDR
 Q_DECLARE_METATYPE(NereusSDR::ContentEntry)

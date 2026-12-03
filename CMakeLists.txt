@@ -1883,6 +1883,8 @@ set(GUI_SOURCES
     src/gui/GuiApplication.cpp
     src/gui/GuiApplication.h
     src/gui/MainWindow.cpp
+    src/gui/StartupSplash.cpp
+    src/gui/StartupSplash.h
     src/gui/TxHeldIndicator.cpp
     src/gui/TxHeldIndicator.h
     src/gui/SessionEndSave.cpp
@@ -2469,6 +2471,10 @@ if(APPLE)
         PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     list(APPEND GUI_SOURCES src/gui/bandstack/BandStackReducedMotion.mm)
     set_source_files_properties(src/gui/bandstack/BandStackReducedMotion.mm
+        PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    # Launch splash: order the tool window on screen without the Qt loop.
+    list(APPEND GUI_SOURCES src/gui/StartupSplashMac.mm)
+    set_source_files_properties(src/gui/StartupSplashMac.mm
         PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     # The Intel present path talks to AppKit. The rest of the file is C++.
     set_source_files_properties(src/gui/SpectrumIntelPresent.cpp
@@ -3086,7 +3092,8 @@ endfunction()
 
 function(nereus_apply_gui_deps target)
     if(APPLE)
-        target_link_libraries(${target} PUBLIC "-framework Cocoa")
+        # QuartzCore commits the launch splash's layer without the Qt event loop.
+        target_link_libraries(${target} PUBLIC "-framework Cocoa" "-framework QuartzCore")
     endif()
     # Intel waterfall present reads QWidgetRepaintManager. The header is
     # private; the core library does not need it.

@@ -12242,6 +12242,7 @@ nereus_add_test(tst_waveform_codec CORE_ONLY)
 nereus_add_test(tst_waveform_publisher CORE_ONLY)
 nereus_add_test(tst_waveform_history CORE_ONLY)
 nereus_add_test(tst_container_content_host)
+nereus_add_test(tst_startup_splash)
 nereus_add_test(tst_container_content_host_native NATIVE_WINDOW)
 
 # The NR3 regression compiles the production module with bounded dependency
