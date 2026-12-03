@@ -1998,6 +1998,17 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
                                                        : RadioModel::Role::Local,
                                   this))
 {
+    QElapsedTimer startupTimer;
+    if (qEnvironmentVariableIntValue("NEREUS_TRACE_STARTUP") == 1) {
+        startupTimer.start();
+    }
+    const auto traceStartup = [&startupTimer](const char* stage) {
+        if (startupTimer.isValid()) {
+            qInfo() << "Main window startup:" << stage << startupTimer.elapsed() << "ms";
+        }
+    };
+    traceStartup("radio model initialized");
+
     // The splash is for launch only: a later window (a Core switch) makes
     // none (JJ, PR 822).
     if (!firstRunPromptsBarredForTestRun() && StartupSplash::claimLaunch()) {
@@ -2152,9 +2163,12 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     }
 #endif
 
+    traceStartup("before building UI");
     buildUI();
+    traceStartup("after building UI");
     startupStep(StartupStep::BuildingMenus);
     buildMenuBar();
+    traceStartup("after building menu bar");
 
     // Phase 3O Sub-Phase 10 Task 10c — host the menu bar + master-output
     // controls in a custom TitleBar strip. Must run AFTER buildMenuBar()
@@ -2170,6 +2184,7 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     // reaches the engine through localAudioDevices(), not the audited
     // local-DSP accessor.
     m_titleBar = new TitleBar(m_radioModel->localAudioDevices(), this);
+    traceStartup("after constructing title bar");
     // R-SPK-17: the RADIO group reads and writes this window's model, the
     // Core's radio speaker in a remote window (R-SPK-16).
     m_titleBar->setRadioModel(m_radioModel);
@@ -2331,7 +2346,9 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     }
 
     buildStatusBar();
+    traceStartup("after building status bar");
     applyDarkTheme();
+    traceStartup("after applying theme");
     if (WorkspacePreview::enabled()) {
         WorkspacePreview::themeSubtree(m_chromeBarWidget);
     }
@@ -2682,6 +2699,7 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     // nothing. A window saved at normal size is created at show(), after
     // the pans, and the maximized start now follows the same order.
     restoreMainWindowGeometry();
+    traceStartup("after restoring window geometry");
 
     // ── Remote-daemon R2 Task 20: the remote gate, then the dial ─────────
     //
@@ -2693,6 +2711,7 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     applyRemoteRoleGating();
 
     ensureRemoteSession();
+    traceStartup("after preparing session");
     if (startup == ConnectionStartup::Automatic) { startInitialConnection(); }
 
     // Queued so it runs after show() and after the zero timers above: all of
@@ -10912,6 +10931,15 @@ void MainWindow::startupStep(StartupStep step)
 
 void MainWindow::buildUI()
 {
+    QElapsedTimer uiTimer;
+    if (qEnvironmentVariableIntValue("NEREUS_TRACE_STARTUP") == 1) {
+        uiTimer.start();
+    }
+    const auto traceUi = [&uiTimer](const char* stage) {
+        if (uiTimer.isValid()) {
+            qInfo() << "Main window UI:" << stage << uiTimer.elapsed() << "ms";
+        }
+    };
     startupStep(StartupStep::BuildingPanels);
     m_clarityRegistry = new PanClarityRegistry(m_radioModel, this);
     // Display pill plan Task 13: Clarity holds after an un-key for as long
@@ -11301,6 +11329,7 @@ void MainWindow::buildUI()
     // Parity Task 18: each strip's display controls are wired to its own pan
     // there (wirePanDisplayFlyout); nothing is wired to pan-0's strip alone.
     ensureOverlayPanels();
+    traceUi("after creating pan overlays");
 
     // ── 2026-05-12 bench fix: SpotModel → SpectrumWidget bridge ───────────
     //
@@ -11424,6 +11453,7 @@ void MainWindow::buildUI()
     // Hot keys: what every source calls. The targets reach the same entry
     // points as the on-screen controls, m_containerButtons among them.
     m_hotKeyBindings = std::make_unique<HotKeyBindings>();
+    traceUi("before setting up controllers");
     m_hotKeyBindings->load();
     // Every change sticks at once, wherever it was made (Setup, the View menu).
     connect(m_hotKeyBindings.get(), &HotKeyBindings::bindingsChanged, this, [this] { m_hotKeyBindings->save(); });
@@ -11494,6 +11524,7 @@ void MainWindow::buildUI()
         m_containerManager->onSliceOpenChanged(existing->sliceIndex(), true);
     }
     installEventFilter(this);
+    traceUi("after setting up controllers and workspace");
     connect(m_containerManager, &ContainerManager::workspaceError, this, [this](const QString& error) {
         // While every change is refused the notice that stays up says so,
         // and what to do; a toast on top would repeat it.
@@ -12049,6 +12080,7 @@ void MainWindow::buildUI()
 
     startupStep(StartupStep::RestoringLayout);
     m_containerManager->restoreState();
+    traceUi("after restoring containers");
     startupStep(StartupStep::SettingUpApplets);
     for (auto* c : m_containerManager->allContainers()) {
         wireContainerControls(c);
@@ -12067,6 +12099,7 @@ void MainWindow::buildUI()
     // restoreState() recreates the shell but content is lost. This ensures
     // the applet panel is always populated regardless of restore path.
     populateDefaultMeter();
+    traceUi("after populating default meter");
     startupStep(StartupStep::FinishingWorkspace);
     m_containerManager->restoreSplitterState();
 
@@ -12191,6 +12224,7 @@ void MainWindow::buildUI()
     connect(m_radioModel, &RadioModel::activeSliceChanged, this,
             [rebindDashboard]() { rebindDashboard(); });
     rebindDashboard();
+    traceUi("after binding dashboard");
 
     // Slice control plan Task 13: a new slice the chooser asked for is
     // answered by the slice or by the refusal. The picker's own connection
@@ -12529,6 +12563,7 @@ void MainWindow::buildUI()
     // their DDCs (see the streamCentreChanged handler below).
     m_fftEnginePool = new FftEnginePool(this);
     ensureStreamWired(0);
+    traceUi("after wiring initial stream");
 
     // Linear-power frame -> every pan subscribed to its stream.  One
     // connection for the whole pool (fftFrameReady carries the stream index),
@@ -12931,6 +12966,7 @@ void MainWindow::buildUI()
 
     // Each full pan owns the existing adaptive policy and full-source inputs.
     reconcileClarityBindings();
+    traceUi("after reconciling pan clarity");
     if (m_moxDisplay) {
         m_clarityRegistry->setKeyed(m_moxDisplay->isKeyed());
         connect(m_moxDisplay, &MoxDisplayController::keyedChanged,
@@ -13616,6 +13652,16 @@ void MainWindow::createDefaultContainers()
 
 void MainWindow::populateDefaultMeter()
 {
+    QElapsedTimer meterTimer;
+    if (qEnvironmentVariableIntValue("NEREUS_TRACE_STARTUP") == 1) {
+        meterTimer.start();
+    }
+    const auto traceMeter = [&meterTimer](const char* stage) {
+        if (meterTimer.isValid()) {
+            qInfo() << "Main window meter panel:" << stage << meterTimer.elapsed() << "ms";
+        }
+    };
+    traceMeter("begin");
     ContainerWidget* c0 = m_containerManager->panelContainer();
     if (!c0) {
         qCWarning(lcContainer) << "No panel container for meter widget";
@@ -13635,6 +13681,7 @@ void MainWindow::populateDefaultMeter()
     m_appletPanel->setManagedWorkspace(true);
     m_appletPanel->setArrangeController(m_containerManager->arrangeController());
     m_appletPanel->hide();
+    traceMeter("after creating applet panel");
     auto* panel = m_appletPanel;
     // Overlay design D40: every flag in this window shows the meter's RX mode,
     // however it changes. The panel's own menu and a flag land here alike.
@@ -13829,6 +13876,7 @@ void MainWindow::populateDefaultMeter()
     // RxApplet — Tier 1 wired to SliceModel (slice attached in wireSliceToSpectrum)
     m_rxApplet = new RxApplet(nullptr, m_radioModel, nullptr);
     panel->addApplet(m_rxApplet);
+    traceMeter("after receiver applet");
 
     // Right-click the AGC-T slider or AUTO (this panel or an RX AGC
     // copy) → open Setup dialog to the AGC/ALC page. Connected here, once,
@@ -13937,6 +13985,7 @@ void MainWindow::populateDefaultMeter()
             this, &MainWindow::setDisplayDuplexSetting);
     applyDisplayDuplex();
     panel->addApplet(txApplet);
+    traceMeter("after transmit applet");
 
     // ── 3M-1c Phase L: hand TxApplet the controllers it needs ──────────────
     //
@@ -14033,6 +14082,7 @@ void MainWindow::populateDefaultMeter()
     m_vaxApplet = new VaxApplet(m_radioModel,
                                 m_radioModel->audioEngine(), nullptr);
     panel->addApplet(m_vaxApplet);
+    traceMeter("after VAX applet");
     // iPhone app plan Task 25: in a remote window, the Core computer's VAX
     // below this computer's own; its meters only while the applet shows.
     connect(m_vaxApplet, &VaxApplet::stationLevelsWantedChanged, this, [this](bool wanted) {
@@ -14079,6 +14129,7 @@ void MainWindow::populateDefaultMeter()
     // A refused request says why in a toast.
     m_cwxApplet = new CwxApplet(m_radioModel, nullptr);
     panel->addApplet(m_cwxApplet);
+    traceMeter("after CAT and CWX applets");
     connect(m_cwxApplet, &CwxApplet::requestRefused, this, [this](const QString& words) {
         showToast(words, ToastSeverity::Warning, 4000);
     });
@@ -14164,6 +14215,7 @@ void MainWindow::populateDefaultMeter()
         m_roundtableControlsApplet->setSourceHost(host);
     }
     refreshRoundtableControlsAvailability();
+    traceMeter("after accessory and Roundtable applets");
     // This window's own slice, so the label, the stream and Tune agree and a hosting
     // window never moves a slice another device controls. activeSliceChanged is not
     // enough: it stays silent when only this station's choice changes while a phone
@@ -14457,6 +14509,7 @@ void MainWindow::populateDefaultMeter()
     // panel opens it; Take transmit goes the TX panel's way.
     m_voiceKeyerApplet = new VoiceKeyerApplet(m_radioModel, m_radioModel->recordings(), nullptr);
     panel->addApplet(m_voiceKeyerApplet);
+    traceMeter("after voice keyer applet");
     // This computer's own microphone, which the transmitter reads (the
     // engine's clip tap copies it; a remote window's microphone too).
     m_voiceKeyerApplet->setMicSourceFactory([this]() {
@@ -14734,6 +14787,7 @@ void MainWindow::populateDefaultMeter()
 
     // Detach the analog singleton before the old header wrapper is disposed.
     panel->clearHeaderWidget();
+    traceMeter("after registering applet visibility");
     auto* registry = m_containerManager->contentRegistry();
     registry->attachSingleton("applet:s_meter", panel->smeterWidget());
     for (const auto& descriptor : registry->descriptors()) {
@@ -14785,6 +14839,7 @@ void MainWindow::populateDefaultMeter()
         showToast(tr("Container layout is read-only: %1").arg(m_containerManager->storageError()), ToastSeverity::Warning, 6000);
     }
     qCDebug(lcMeter) << "Installed default meter layout: S-Meter + Power/SWR + ALC";
+    traceMeter("after registering content");
     qCDebug(lcContainer) << "Container #0: Meters + RxApplet + TxApplet + PhoneCwApplet + VaxApplet + TciApplet + ClientChainApplet";
 }
 
