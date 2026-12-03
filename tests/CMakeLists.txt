@@ -898,7 +898,10 @@ nereus_add_test(tst_native_cursors EXTRA_LABELS gui)
 # The filter pane draws every frame as it did before its cost work (offscreen).
 nereus_add_test(tst_bandwidth_filter_pane_paint)
 # The filter pane's trace as GPU triangles: fills, halo strips, corners, cost (offscreen).
-nereus_add_test(tst_bandwidth_trace_geometry)
+# REALTIME: fourHundredPointsBuildInUnderHalfAMillisecond times the mesh
+# build against the wall clock, which tests running beside it on a shared
+# runner can push over the limit although the code is right.
+nereus_add_test(tst_bandwidth_trace_geometry REALTIME)
 # The filter pane on the GPU: frames against its raster drawing, uploads, drag, another window (native).
 nereus_add_test(tst_bandwidth_filter_pane_gpu NATIVE_WINDOW)
 # QPainter meters on the GPU (PaintedTextureWidget): the modulation meter and
