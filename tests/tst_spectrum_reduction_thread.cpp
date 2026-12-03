@@ -560,9 +560,15 @@ private slots:
             if (h != golden) {
                 qWarning("blanker failed on repeat %d", rep);
                 const std::vector<FrameParts> drawn = m_lastParts;
-                run(c, Path::Direct);
+                const quint64 drawnBlanked = m_lastBlanked;
+                const quint64 direct = run(c, Path::Direct);
                 QFAIL(qPrintable(c.name + QStringLiteral(": ")
-                                 + describeFirstDifference(m_lastParts, drawn)));
+                                 + describeFirstDifference(m_lastParts, drawn)
+                                 + QStringLiteral("; direct rerun %1 the recorded output;"
+                                                  " rows blanked %2, direct %3")
+                                       .arg(direct == golden ? QStringLiteral("matches")
+                                                             : QStringLiteral("also misses"))
+                                       .arg(drawnBlanked).arg(m_lastBlanked)));
             }
             checkExercised(c);
           }
@@ -873,6 +879,9 @@ private:
         // Each expected row's pixels and levels, for the failure message.
         std::vector<QVector<QRgb>> expectedPixels;
         std::vector<std::pair<float, float>> expectedLevels;
+        quint64 directWf0 = 0;
+        int directWriteRow0 = -1;
+        QSize directSize0;
         const auto rowPixels = [](const SpectrumWidget& w, int age) {
             const QImage& image = w.liveWaterfallForTest();
             const int row = (w.liveWaterfallWriteRowForTest() + age) % image.height();
@@ -885,6 +894,11 @@ private:
             expected.push_back(rowHash(direct, 0));
             expectedPixels.push_back(rowPixels(direct, 0));
             expectedLevels.push_back(direct.effectiveWaterfallLevelsForTest());
+            if (f == 0) {
+                directWf0 = hashOf(direct.wfRenderedPixels());
+                directWriteRow0 = direct.liveWaterfallWriteRowForTest();
+                directSize0 = direct.liveWaterfallForTest().size();
+            }
         }
 
         qint64 clockB = 1'000'000;
@@ -894,12 +908,45 @@ private:
         threaded.submitSpectrumLinear(0, framesBins(c, 0), kWindowEnb, kDbmOffset);
         QVERIFY(waitIdle(threaded));
         threaded.tickWaterfallForTest();
+        // TEMPORARY (diagnosis): how frame 0's row differs.
+        QString frame0;
+        {
+            const QVector<QRgb> got = rowPixels(threaded, 0);
+            const QVector<QRgb>& want = expectedPixels[0];
+            int differ = 0;
+            int first = -1;
+            for (int x = 0; x < std::min(got.size(), want.size()); ++x) {
+                if (got[x] != want[x]) {
+                    ++differ;
+                    if (first < 0) { first = x; }
+                }
+            }
+            const auto matches = [&expected](quint64 h) {
+                const auto at = std::find(expected.cbegin(), expected.cend(), h);
+                return at == expected.cend() ? -1 : int(at - expected.cbegin());
+            };
+            frame0 = QStringLiteral("; %1 of %2 pixels differ, first x %3 (%4 not %5);"
+                                    " input %6 not %7; write row %8 not %9; image %10x%11 not %12x%13;"
+                                    " row is frame %14, row before is frame %15; rows blanked %16")
+                         .arg(differ).arg(want.size()).arg(first)
+                         .arg(first >= 0 ? got[first] : 0u, 8, 16, QLatin1Char('0'))
+                         .arg(first >= 0 ? want[first] : 0u, 8, 16, QLatin1Char('0'))
+                         .arg(hashOf(threaded.wfRenderedPixels()), 16, 16, QLatin1Char('0'))
+                         .arg(directWf0, 16, 16, QLatin1Char('0'))
+                         .arg(threaded.liveWaterfallWriteRowForTest()).arg(directWriteRow0)
+                         .arg(threaded.liveWaterfallForTest().width())
+                         .arg(threaded.liveWaterfallForTest().height())
+                         .arg(directSize0.width()).arg(directSize0.height())
+                         .arg(matches(rowHash(threaded, 0))).arg(matches(rowHash(threaded, 1)))
+                         .arg(threaded.waterfallRowsBlanked());
+        }
         QVERIFY2(rowHash(threaded, 0) == expected[0],
                  qPrintable(QStringLiteral("frame 0's row differs; levels %1..%2 not %3..%4")
                                 .arg(double(threaded.effectiveWaterfallLevelsForTest().first), 0, 'g', 9)
                                 .arg(double(threaded.effectiveWaterfallLevelsForTest().second), 0, 'g', 9)
                                 .arg(double(expectedLevels[0].first), 0, 'g', 9)
-                                .arg(double(expectedLevels[0].second), 0, 'g', 9)));
+                                .arg(double(expectedLevels[0].second), 0, 'g', 9)
+                            + frame0));
 
         // The stall: the screen thread does not return to its event loop
         // while the frames and ticks of about a second are posted to it.
