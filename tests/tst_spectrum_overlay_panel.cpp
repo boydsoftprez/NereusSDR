@@ -60,6 +60,12 @@
 // 2026-10-16: "Setup defaults" names the Setup Display pages as the tree
 // shows them, and the FFT tab's opens FFT & Engine. J.J. Boyd (KG4VCF),
 // AI-assisted via Anthropic Claude Code.
+//
+// 2026-11-26 (screen thread plan Task 1): a closed pill places no dots;
+// an open one places them where they sit, only when they move; opening
+// places every dot; a widget added later is filtered; an outside click
+// closes the pill. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+// Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -1144,6 +1150,196 @@ private slots:
         QCOMPARE(h.pan.wfOpacity(), 71);
         QVERIFY(dot->isHidden());
         QCOMPARE(footer->property("ownValueCount").toInt(), 1);
+    }
+
+private:
+    // ── Screen thread plan Task 1: the pill's dots ─────────────────────
+
+    // Where a dot sits on an open pill: in its anchor's top right corner
+    // when it is the anchor's child, otherwise just left of the anchor,
+    // centered on it. kPillMarginH is PillStyle::kMarginH
+    // (SpectrumOverlayPanel.cpp, the Display grid's 8 px side margin).
+    static constexpr int kPillMarginH = 8;
+    static QWidget* dotAnchor(QPushButton* dot) {
+        return qobject_cast<QWidget*>(dot->property("pillOwnAnchor").value<QObject*>());
+    }
+    static QPoint openPillDotSpot(QPushButton* dot) {
+        QWidget* anchor = dotAnchor(dot);
+        if (dot->parentWidget() == anchor) {
+            return QPoint(std::max(0, anchor->width() - dot->width()), 0);
+        }
+        const QPoint origin = dot->parentWidget()->mapFromGlobal(anchor->mapToGlobal(QPoint(0, 0)));
+        return QPoint(origin.x() - kPillMarginH,
+                      origin.y() + (anchor->height() - dot->height()) / 2);
+    }
+    static QList<QPushButton*> pillDots(PillHarness& h) {
+        QList<QPushButton*> dots;
+        for (QPushButton* button : h.pill()->findChildren<QPushButton*>()) {
+            if (button->objectName().startsWith(QStringLiteral("pillOwn")) && dotAnchor(button)) {
+                dots.append(button);
+            }
+        }
+        return dots;
+    }
+    static void sendMovesAndResizes(QWidget* target, int count) {
+        for (int i = 0; i < count; ++i) {
+            QMoveEvent move(target->pos() + QPoint(1, 0), target->pos());
+            QApplication::sendEvent(target, &move);
+            QResizeEvent resize(target->size() + QSize(1, 0), target->size());
+            QApplication::sendEvent(target, &resize);
+        }
+    }
+    static void closePill(PillHarness& h) {
+        QPushButton* att = h.panel->findChild<QPushButton*>(QStringLiteral("attMenuButton"));
+        QVERIFY(att);
+        att->click();
+        QVERIFY(!h.panel->displayPillVisible());
+    }
+
+private slots:
+    void aClosedPillPlacesNoDots() {
+        PillHarness h;
+        h.panel->setDisplayPillTab(Tab::Spectrum);
+        h.pan.setLineWidth(2.5f);
+        h.panel->openDisplayPill();
+        h.layOut();
+        auto* dot = h.control<QPushButton>("pillOwnDisplayLineWidth");
+        QVERIFY(dot);
+        QWidget* anchor = dotAnchor(dot);
+        QVERIFY(anchor);
+        closePill(h);
+
+        // The anchor moves where an open pill would move the dot.
+        anchor->move(anchor->pos() + QPoint(11, 7));
+        QHash<QPushButton*, QPoint> before;
+        const QList<QPushButton*> dots = pillDots(h);
+        QVERIFY(!dots.isEmpty());
+        for (QPushButton* d : dots) { before.insert(d, d->pos()); }
+        const int placements = h.panel->pillDotPlacementsForTest();
+        sendMovesAndResizes(anchor, 50);
+        QCOMPARE(h.panel->pillDotPlacementsForTest(), placements);
+        for (QPushButton* d : dots) {
+            QCOMPARE(d->pos(), before.value(d));
+        }
+    }
+
+    void anOpenPillPlacesItsDotsWhereTheySitAndOnlyWhenTheyMove() {
+        PillHarness h;
+        h.panel->setDisplayPillTab(Tab::Spectrum);
+        setEveryRowAwayFromDefault(h.pan);
+        h.panel->openDisplayPill();
+        h.layOut();
+        // Anchors laid out by hand send no move, so ask for a pass.
+        sendMovesAndResizes(h.pill(), 1);
+        const QList<QPushButton*> dots = pillDots(h);
+        int corners = 0;
+        int beside = 0;
+        for (QPushButton* dot : dots) {
+            QCOMPARE(dot->pos(), openPillDotSpot(dot));
+            if (dot->isHidden()) { continue; }
+            if (dot->parentWidget() == dotAnchor(dot)) {
+                ++corners;
+            } else {
+                ++beside;
+            }
+        }
+        QVERIFY(corners > 0);
+        QVERIFY(beside > 0);
+
+        // A second pass with nothing changed moves and raises nothing.
+        auto* label = h.control<QPushButton>("pillOwnDisplayLineWidth");
+        QVERIFY(label);
+        const int placements = h.panel->pillDotPlacementsForTest();
+        for (QPushButton* dot : dots) {
+            sendMovesAndResizes(dotAnchor(dot), 2);
+        }
+        QCOMPARE(h.panel->pillDotPlacementsForTest(), placements);
+
+        // An anchor that moves takes its dot with it, once.
+        QWidget* anchor = dotAnchor(label);
+        anchor->move(anchor->pos() + QPoint(3, 2));
+        sendMovesAndResizes(anchor, 3);
+        QCOMPARE(h.panel->pillDotPlacementsForTest(), placements + 1);
+        QCOMPARE(label->pos(), openPillDotSpot(label));
+    }
+
+    void openingAfterAnchorsMovedWhileClosedPlacesEveryDot() {
+        PillHarness h;
+        h.panel->setDisplayPillTab(Tab::Spectrum);
+        h.pan.setLineWidth(2.5f);
+        h.panel->openDisplayPill();
+        h.layOut();
+        auto* dot = h.control<QPushButton>("pillOwnDisplayLineWidth");
+        QVERIFY(dot);
+        QWidget* anchor = dotAnchor(dot);
+        QVERIFY(anchor);
+        sendMovesAndResizes(anchor, 1);
+        const QPoint openSpot = dot->pos();
+        closePill(h);
+
+        // Hold the page's layout so opening does not put the anchor back.
+        QWidget* page = h.page("displayPageSpectrum");
+        QVERIFY(page && page->layout());
+        page->layout()->setEnabled(false);
+        anchor->move(anchor->pos() + QPoint(9, 5));
+        sendMovesAndResizes(anchor, 10);
+        QCOMPARE(dot->pos(), openSpot);
+
+        h.panel->openDisplayPill();
+        QVERIFY(h.panel->displayPillVisible());
+        for (QPushButton* d : pillDots(h)) {
+            QCOMPARE(d->pos(), openPillDotSpot(d));
+        }
+        QVERIFY(dot->pos() != openSpot);
+        page->layout()->setEnabled(true);
+    }
+
+    // The panel filters the pill's widgets, including one added after the
+    // pill was built: the wheel over it still goes nowhere.
+    void aWidgetAddedToThePillLaterIsFilteredToo() {
+        PillHarness h;
+        h.panel->openDisplayPill();
+        auto* late = new QLabel(QStringLiteral("late"), h.page("displayPageSpectrum"));
+        late->resize(40, 12);
+        QVERIFY(sendWheel(late));
+        auto* inner = new QLabel(QStringLiteral("inner"), late);
+        inner->resize(20, 10);
+        QVERIFY(sendWheel(inner));
+    }
+
+    // A click anywhere outside an open Display pill still closes it, and
+    // the pill is closed by nothing while it is not open.
+    void anOutsideClickClosesTheDisplayPill() {
+        PanelHarness h;
+        h.host.resize(900, 600);
+        h.host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&h.host));
+
+        QPushButton* displayButton = nullptr;
+        for (QPushButton* button : h.panel->findChildren<QPushButton*>()) {
+            if (button->text() == QStringLiteral("Display")) {
+                displayButton = button;
+            }
+        }
+        QVERIFY(displayButton);
+        displayButton->click();
+        QWidget* pill = h.host.findChild<QWidget*>(QStringLiteral("displayPill"));
+        QVERIFY(pill);
+        QVERIFY(pill->isVisible());
+        QVERIFY(h.panel->displayPillVisible());
+
+        const QPoint elsewhere(880, 580);
+        QVERIFY(!pill->geometry().contains(elsewhere));
+        QVERIFY(!h.panel->geometry().contains(elsewhere));
+        QTest::mouseClick(h.host.windowHandle(), Qt::LeftButton, Qt::NoModifier, elsewhere);
+        QVERIFY(!pill->isVisible());
+        QVERIFY(!h.panel->displayPillVisible());
+
+        // Opened again, it closes again.
+        displayButton->click();
+        QVERIFY(pill->isVisible());
+        QTest::mouseClick(h.host.windowHandle(), Qt::LeftButton, Qt::NoModifier, elsewhere);
+        QVERIFY(!pill->isVisible());
     }
 
     void ownFooterIncludesSetupOnlyValuesAndExcludesSharedAndViewSettings() {

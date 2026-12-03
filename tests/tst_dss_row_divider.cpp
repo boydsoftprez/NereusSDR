@@ -132,8 +132,8 @@ private slots:
 
     // Acceptance: divider 0; resize so the waterfall is tall, then
     // short; each time effectiveDssRowDividerForTest() equals
-    // clamp(qRound(h / 96), 1, 64) where h is the waterfall image height
-    // read through waterfallHeightForTest(). The two heights below give
+    // clamp(qRound(h / 96), 1, 64) where h is the rows the waterfall
+    // shows, read through waterfallVisibleRowsForTest(). The two heights below give
     // two different dividers (12 and 1), one of them greater than 1.
     void autoDivider_tracksWaterfallHeight()
     {
@@ -144,7 +144,7 @@ private slots:
         w.resize(400, 2000);
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
-        const int tallHeight = w.waterfallHeightForTest();
+        const int tallHeight = w.waterfallVisibleRowsForTest();
         const int tallExpected = std::clamp(
             qRound(double(tallHeight) / kDssVisibleRows),
             1, SpectrumWidget::kDssMaxAutoRowDivider);
@@ -152,7 +152,10 @@ private slots:
         QVERIFY(tallExpected > 1);
 
         w.resize(400, 200);
-        const int shortHeight = w.waterfallHeightForTest();
+        // Screen-thread plan (D7): a size the waterfall's buffer cannot
+        // show is taken once the resize settles (150 ms).
+        QTRY_VERIFY(!w.resizeSettlingForTest());
+        const int shortHeight = w.waterfallVisibleRowsForTest();
         const int shortExpected = std::clamp(
             qRound(double(shortHeight) / kDssVisibleRows),
             1, SpectrumWidget::kDssMaxAutoRowDivider);

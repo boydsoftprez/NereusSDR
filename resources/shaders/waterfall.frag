@@ -30,6 +30,13 @@
 //                 glides. Kept NereusSDR's uniforms; AetherSDR's floor
 //                 color row is not taken. J.J. Boyd (KG4VCF), AI-assisted
 //                 via Anthropic Claude Code.
+//   2026-11-30 - The ring holds more rows than the picture shows:
+//                 padding3 became visibleRows, the position is counted
+//                 over the rows shown and each tap is held to the ring's
+//                 rows, so a picture held back after a stall shows real
+//                 older rows at its bottom edge. UBO size and layout
+//                 unchanged. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 layout(location = 0) in vec2 v_uv;
@@ -41,7 +48,7 @@ layout(std140, binding = 0) uniform Uniforms {
     float newestRow;  // ring row that holds the newest waterfall row
     float glideRows;  // rows the picture has still to glide down, 1 to 0
     float ringRows;   // rows in the ring texture
-    float padding3;
+    float visibleRows; // rows the picture shows, fewer than ringRows
 };
 
 void main()
@@ -66,8 +73,14 @@ void main()
     // v_uv.y * rows + glideRows - 0.5 and a tap maps into the ring with
     // mod() on whole rows. Each tap is taken at its row's center, so the
     // sampler's own linear filter adds nothing down the picture.
+    //
+    // 2026-11-30: the ring holds kWaterfallRingMarginRows more rows than
+    // the picture shows (WaterfallCatchUp.h). The position is counted over
+    // the rows shown and the taps are held to the ring's rows, so a glide
+    // past the rows shown reads the real older rows below them.
     float rows = max(ringRows, 1.0);
-    float logicalTexel = v_uv.y * rows + glideRows - 0.5;
+    float shown = clamp(visibleRows, 1.0, rows);
+    float logicalTexel = v_uv.y * shown + glideRows - 0.5;
     float base = floor(logicalTexel);
     float f = fract(logicalTexel);
     float f2 = f * f;

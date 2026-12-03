@@ -28,11 +28,20 @@
 //                                    loses activation; the long-way
 //                                    threshold is RotorRoute::kLongWayDeg.
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-11-30  J.J. Boyd / KG4VCF  Turn to a callsign asks QRZ first
+//                                    (up to 3 s) and turns to the heading
+//                                    from the station's grid square to the
+//                                    QRZ location, short or long path;
+//                                    otherwise turns to the call as before.
+//                                    A line says which was used.
+//                                    AI-assisted via Anthropic Claude Code
+//                                    (Opus 5.5).
 // =================================================================
 
 #include "RotorApplet.h"
 
 #include "core/RotorRoute.h"
+#include "core/SpotSourceHost.h"
 #include "gui/widgets/RotorDialWidget.h"
 #include "models/RadioModel.h"
 #include "models/RotorModel.h"
@@ -571,6 +580,7 @@ void RotorApplet::updateMessage()
 void RotorApplet::startHold(QPushButton* button, RotorCommandSink::Nudge direction)
 {
     if (!m_commands || !m_controlsEnabled) { return; }
+    ++m_turnToGeneration;
     if (m_holding) { endHold(); }
     m_holding = true;
     m_holdDirection = direction;
@@ -637,6 +647,7 @@ void RotorApplet::sendTarget(double azimuthDeg, double elevationDeg, bool fromDi
         if (fromDial) { m_dial->clearSelection(); }
         return;
     }
+    ++m_turnToGeneration;
     QString reason;
     const bool sent = m_commands->requestRotorTarget(azimuthDeg, elevationDeg, &reason);
     noteSent(sent, reason, fromDial);
@@ -645,6 +656,7 @@ void RotorApplet::sendTarget(double azimuthDeg, double elevationDeg, bool fromDi
 void RotorApplet::sendStop()
 {
     if (!m_commands) { return; }
+    ++m_turnToGeneration;
     if (m_holding) { endHold(); }
     QString reason;
     const bool sent = m_commands->requestStopRotor(&reason);
@@ -656,9 +668,40 @@ void RotorApplet::sendTurnToCall()
 {
     const QString call = m_call->text().trimmed().toUpper();
     if (call.isEmpty() || !m_commands || !m_controlsEnabled) { return; }
+    // The path is the one chosen when Turn was pressed.
+    const bool longPath = m_longPath;
+    const quint64 generation = ++m_turnToGeneration;
+    QrzBeam::awaitPosition(this, m_qrzLookup, call, m_qrzWaitMs,
+                           [this, call, longPath, generation](std::optional<GeoPosition> at) {
+        // A newer command has gone since this Turn was pressed.
+        if (generation != m_turnToGeneration) { return; }
+        finishTurnToCall(call, longPath, at);
+    });
+}
+
+void RotorApplet::finishTurnToCall(const QString& call, bool longPath,
+                                   const std::optional<GeoPosition>& at)
+{
+    // The rotor may have gone while QRZ was asked.
+    if (!m_commands || !m_controlsEnabled) { return; }
+    // The QRZ location, from this window's grid square, as the spot
+    // bearings are worked out here (SpotSourceHost::freedvGridSquare).
+    const std::optional<QrzBeam::Aim> aim =
+        at ? QrzBeam::aim(SpotSourceHost::freedvGridSquare(), *at) : std::nullopt;
     QString reason;
-    const bool sent = m_commands->requestTurnRotorToCall(call, m_longPath, &reason);
+    bool sent = false;
+    if (aim) {
+        sent = m_commands->requestRotorTarget(longPath ? aim->longPathDeg : aim->shortPathDeg,
+                                              -1.0, &reason);
+    } else {
+        sent = m_commands->requestTurnRotorToCall(call, longPath, &reason);
+    }
     noteSent(sent, reason, false);
+    if (sent) {
+        // Until the next command, or the Core's refusal of this one.
+        m_message = aim ? aimedAtQrzText() : aimedAtCountryText();
+        updateMessage();
+    }
 }
 
 void RotorApplet::noteSent(bool sent, const QString& reason, bool fromDial)

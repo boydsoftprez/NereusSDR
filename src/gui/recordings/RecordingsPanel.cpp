@@ -17,6 +17,7 @@
 //   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 25: a whole-pan
 //                 row opens on the pan, and its menu plays its sound only.
 //                 AI-assisted implementation via Anthropic Claude Code.
+//   2026-11-26 - The unavailable list dims with DimCover, not an opacity effect. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "gui/recordings/RecordingsPanel.h"
@@ -27,7 +28,6 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFrame>
-#include <QGraphicsOpacityEffect>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QJsonArray>
@@ -53,6 +53,7 @@
 #include "gui/recordings/FlagRecordPlay.h"
 #include "gui/recordings/RecordingsWindow.h"
 #include "gui/recordings/RevealFile.h"
+#include "gui/widgets/DimCover.h"
 #include "models/recordings/RecordingsAccess.h"
 
 namespace NereusSDR {
@@ -271,13 +272,7 @@ void RecordingsPanel::onDocumentChanged()
     m_listBox->setEnabled(why.isEmpty());
     m_all->setEnabled(why.isEmpty());
     for (QWidget* w : {m_listBox, static_cast<QWidget*>(m_all)}) {
-        if (why.isEmpty()) {
-            w->setGraphicsEffect(nullptr);
-        } else if (w->graphicsEffect() == nullptr) {
-            auto* dim = new QGraphicsOpacityEffect(w);
-            dim->setOpacity(kDimmedOpacity);
-            w->setGraphicsEffect(dim);
-        }
+        DimCover::apply(w, why.isEmpty() ? 1.0 : kDimmedOpacity);
     }
     m_all->setAccessibleDescription(why);
     requestListIfStale();

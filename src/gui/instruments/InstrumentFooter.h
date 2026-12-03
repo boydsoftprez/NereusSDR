@@ -50,6 +50,9 @@
 //   2026-10-12 - setDetailVisible(): the footer without its peak and
 //                 limit text. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-11-26 - valueStyleSheetSetsForTest(): how often the value's
+//                 style sheet was really set. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -66,6 +69,8 @@ class InstrumentFooter : public QWidget {
 
 public:
     int valueMinimumWidthForTest() const;
+    // NereusSDR: how many times setValueColour() really set the sheet.
+    int valueStyleSheetSetsForTest() const;
     explicit InstrumentFooter(QWidget* parent = nullptr);
 
     /// Die Grösse links, z. B. „Stehwelle".
@@ -95,6 +100,7 @@ private:
     QLabel* m_value{nullptr};
     bool    m_detailVisible{true};   // NereusSDR: see setDetailVisible()
     int     m_valueWidth{0};   // groesste bisher gezeigte Breite (2026-09-27)
+    int     m_valueSheetSets{0};   // NereusSDR: see setValueColour()
 };
 
 } // namespace NereusSDR

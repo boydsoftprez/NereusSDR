@@ -2,6 +2,12 @@
 // Modification history (NereusSDR):
 //   2026-10-26 — Skip the GPU frame cases where QRhi is unavailable by
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-26 - A hidden panel does no refresh work per frame; the cases
+//                 that read a panel's labels show it first. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-27 - renderedFixtures reads the GPU frame after the resize
+//                 settle, not one drawn while a size was held. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include <QtTest>
 #include <QDir>
 #include <QGridLayout>
@@ -94,6 +100,7 @@ private slots:
     void invalidFrameExplainsReasonWithoutNumbers() {
         ImdMeasurementPanel panel;
         panel.setPresentation(ImdMeasurementPanel::Presentation::Inspector);
+        panel.show();
         for (ImdStatus status : {ImdStatus::WaitingForTx, ImdStatus::DuplexRequired, ImdStatus::WaitingForSpectrum,
                                 ImdStatus::FundamentalsUnresolved, ImdStatus::ProductsOutsideView, ImdStatus::ProductsMissing}) {
             ImdMeasurementFrame frame;
@@ -119,6 +126,7 @@ private slots:
         for (auto presentation : {ImdMeasurementPanel::Presentation::Inspector, ImdMeasurementPanel::Presentation::Window}) {
             ImdMeasurementPanel panel;
             panel.setPresentation(presentation);
+            panel.show();
             panel.setFrame(measured);
             QLabel* label = panel.findChild<QLabel*>(QStringLiteral("ImdToneSeparation"));
             QVERIFY(label);
@@ -134,6 +142,7 @@ private slots:
 
         ImdMeasurementPanel panel;
         panel.setPresentation(ImdMeasurementPanel::Presentation::Inspector);
+        panel.show();
         ImdMeasurementFrame lowerOnly;
         lowerOnly.status = ImdStatus::FundamentalsUnresolved;
         lowerOnly.peaks[0] = measured.peaks[0];
@@ -191,6 +200,54 @@ private slots:
             QVERIFY(button);
             QVERIFY2(!button->geometry().intersects(selection->geometry()), qPrintable(button->text()));
         }
+    }
+    // Both panels per pan stay hidden outside a PureSignal two-tone, yet
+    // every spectrum frame reaches them. Hidden, they do no refresh work;
+    // shown again, they show the latest frame as if they had followed it.
+    void aHiddenPanelDoesNoRefreshWorkPerFrame()
+    {
+        ImdMeasurementFrame measured;
+        measured.status = ImdStatus::Valid;
+        measured.context.firstSampleHz = 14190000.0;
+        measured.context.sampleStepHz = 1.0;
+        measured.peaks[0] = ImdPeakReading{9400, 14199400.0, -22.0f, std::nullopt};
+        measured.peaks[1] = ImdPeakReading{10600, 14200600.0, -24.0f, 0.0f};
+
+        // The reference: a panel that is shown throughout.
+        ImdMeasurementPanel shown;
+        shown.setPresentation(ImdMeasurementPanel::Presentation::Inspector);
+        shown.show();
+        shown.setFrame(measured);
+
+        ImdMeasurementPanel panel;
+        panel.setPresentation(ImdMeasurementPanel::Presentation::Inspector);
+        panel.show();
+        panel.hide();
+        const quint64 before = panel.refreshCountForTest();
+        const QString statusBefore = textOf(panel, "ImdStatus");
+        for (int frame = 0; frame < 100; ++frame) {
+            ImdMeasurementFrame next = measured;
+            next.context.frameSequence = static_cast<quint64>(frame + 1);
+            panel.setFrame(next);
+        }
+        QCOMPARE(panel.refreshCountForTest(), before);
+        QCOMPARE(textOf(panel, "ImdStatus"), statusBefore);
+        QCOMPARE(panel.frame().context.frameSequence, quint64{100});
+
+        panel.show();
+        QCOMPARE(panel.refreshCountForTest(), before + 1);
+        ImdMeasurementFrame last = measured;
+        last.context.frameSequence = 100;
+        shown.setFrame(last);
+        for (const char* name : {"ImdStatus", "ImdSource", "ImdWorstThird", "ImdWorstFifth", "ImdSelection",
+                                 "ImdToneSeparation", "ImdReading0_0", "ImdReading1_1", "ImdReading1_2"}) {
+            QCOMPARE(textOf(panel, name), textOf(shown, name));
+        }
+        QCOMPARE(panel.findChild<QLabel*>(QStringLiteral("ImdStatus"))->styleSheet(),
+                 shown.findChild<QLabel*>(QStringLiteral("ImdStatus"))->styleSheet());
+        // Visible, each frame is shown as it arrives.
+        panel.setFrame(measured);
+        QCOMPARE(panel.refreshCountForTest(), before + 2);
     }
     void railCloseRequestsMeasurementVisibilityClear()
     {
@@ -309,17 +366,23 @@ private slots:
         PanadapterApplet pan(QStringLiteral("synthetic-selection"));
         pan.resize(736, 850);
         configure(*pan.spectrumWidget());
-        ImdSpectrumTestAccess::seedVisiblePixels(*pan.spectrumWidget(), pixels(736));
         pan.spectrumWidget()->setImdInspectorVisible(true);
+        // Shown first: a hidden panel leaves its labels for its next show.
+        // The pixels are seeded at the shown width, as in
+        // inspectorSelectionKeepsItsWrappedHeight.
+        pan.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&pan));
+        QTest::qWait(40);
+        ImdSpectrumTestAccess::seedVisiblePixels(*pan.spectrumWidget(), pixels(pan.spectrumWidget()->width()));
+        settleLayouts();
         const auto& frame = pan.spectrumWidget()->imdMeasurementFrame();
         QCOMPARE(frame.status, ImdStatus::Valid);
+        QVERIFY(pan.imdInspector()->isVisible());
         for (int i = 0; i < 6; ++i) {
             pan.imdRail()->findChild<QPushButton*>(QStringLiteral("ImdProduct%1").arg(i))->click();
             QCOMPARE(pan.imdInspector()->selectedProduct(), static_cast<ImdProduct>(i));
             QVERIFY(textOf(*pan.imdInspector(), "ImdSelection").contains(QString::number(frame.peaks[i]->frequencyHz / 1e6, 'f', 6)));
         }
-        pan.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&pan));
         QPushButton* focused = pan.imdRail()->findChild<QPushButton*>(QStringLiteral("ImdProduct0"));
         focused->setFocus();
         QTest::keyClick(focused, Qt::Key_3);
@@ -492,6 +555,11 @@ private slots:
             qInfo() << "Synthetic fixture" << stem << "logical" << pan.size() << "DPR" << pan.devicePixelRatioF();
         }
 #ifdef NEREUS_GPU_SPECTRUM
+        // The relayouts above resized the spectrum: a size its buffers cannot
+        // show is held, drawn scaled, until the resizing rests (the settle
+        // timer, SpectrumWidget::kResizeSettleMs). The frame read back is
+        // the one after it.
+        QTRY_VERIFY_WITH_TIMEOUT(!spectrum->resizeSettlingForTest(), 2000);
         QSignalSpy frames(spectrum, &QRhiWidget::frameSubmitted);
         NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*spectrum, frames, 2000));
         qInfo() << "Native QRhi frameSubmitted observed; framebuffer acceptance";

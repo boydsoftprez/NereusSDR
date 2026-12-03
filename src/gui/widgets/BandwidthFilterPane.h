@@ -84,8 +84,23 @@
 // Modification history (NereusSDR):
 //   2026-10-12 - Track the approved workspace text minimum in paint caches.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-11-26 - A GPU surface (a QRhiWidget child) on GPU builds: kept
+//                 textures under and over the curve, the curve as
+//                 triangles; paintEvent split into prepareFrame and its
+//                 paint parts. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-11-26 - setCpuGlowForTest(): the cheaper halo of builds without
+//                 GPU widgets, switchable for tests on every build.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-27 - The GPU surface is no longer a native window, so it needs
+//                 no reparent handling. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 
 #pragma once
+
+// NereusSDR: NEREUS_METER_GPU (and <QRhiWidget>, <rhi/qrhi.h> with it).
+#include "gui/meters/MeterWidget.h"
+#include "gui/widgets/BandwidthTraceGeometry.h"
 
 #include <QColor>
 #include <QFont>
@@ -97,6 +112,8 @@
 #include <QWidget>
 
 #include <array>
+#include <cstdint>
+#include <memory>
 #include <optional>
 
 namespace NereusSDR {
@@ -168,6 +185,29 @@ public:
     /// the kept picture unless it was in use.
     int keptGroundScaleForTest() const { return m_base.isNull() ? 0 : m_baseKey.scale; }
 
+    /// NereusSDR: true when the pane draws on the GPU (a GPU build on a
+    /// platform that renders through QRhi). Only for tests.
+    bool drawsOnGpuForTest() const { return m_gpu; }
+
+    /// NereusSDR: how many times a GPU layer texture was painted and
+    /// uploaded. Only for tests: a new trace must upload none.
+    int textureUploadsForTest() const { return m_textureUploads; }
+
+    /// NereusSDR: the raster drawing of the frame last prepared (the one
+    /// the GPU drew last), at `dpr`. Only for tests.
+    QImage cpuFrameForTest(qreal dpr);
+
+    /// NereusSDR: the cheaper halo, the one builds without GPU widgets
+    /// draw (the two widest passes without antialiasing, as a polyline).
+    /// On by default only there; tests switch it on and off on every build.
+    void setCpuGlowForTest(bool on);
+
+#ifdef NEREUS_METER_GPU
+    /// NereusSDR: the GPU surface that draws the pane, null where the pane
+    /// paints with QPainter. Only for tests (frames, read-back).
+    QRhiWidget* gpuSurfaceForTest() const;
+#endif
+
 signals:
     // Beim Ziehen einer Kante. Die Breite darf sich aendern.
     void filterChanged(int low, int high);
@@ -178,7 +218,10 @@ signals:
     void filterCentreChanged(int centreHz);
 
 protected:
-    void paintEvent(QPaintEvent*) override;
+    void paintEvent(QPaintEvent* ev) override;
+#ifdef NEREUS_METER_GPU
+    void resizeEvent(QResizeEvent* ev) override;
+#endif
     void mousePressEvent(QMouseEvent* ev) override;
     void mouseMoveEvent(QMouseEvent* ev) override;
     void mouseReleaseEvent(QMouseEvent* ev) override;
@@ -252,6 +295,8 @@ private:
     };
     void resolveColors();
     Colors m_colors;
+    // NereusSDR: counts resolveColors, so a GPU layer knows its colors.
+    quint64 m_colorsGeneration{0};
 
     // The fonts made from the widget's font, and their metrics
     // (resolveFonts).
@@ -288,6 +333,124 @@ private:
                    const QRect& r, const QVector<int>& marks, int xl, int xh);
     QImage  m_base;
     BaseKey m_baseKey;
+
+    // NereusSDR: what one frame is drawn from, worked out once per frame
+    // (prepareFrame), and the parts of Longpath's paintEvent that draw it.
+    struct Frame {
+        bool prepared{false};
+        bool valid{false};      // a trace to draw (two points, room for it)
+        int xl{0};
+        int xh{0};
+        int top{0};
+        int bot{0};
+        float lo{0.0f};
+        float hi{0.0f};
+    };
+    void prepareFrame();
+    void paintFrame(QPainter& p);
+    void paintUnder(QPainter& p);
+    void paintDbLabels(QPainter& p);
+    void paintTrace(QPainter& p);
+    void paintOver(QPainter& p);
+    bool dbLabelShown(int k, int textHeight) const;
+    int  dbLabelValue(int k) const;
+    Frame m_frame;
+
+    bool m_gpu{false};
+    int  m_textureUploads{0};
+    // NereusSDR: the cheaper halo (paintTrace). Where the CPU draws the
+    // trace for the operator, always; on GPU builds only for tests.
+#ifdef NEREUS_METER_GPU
+    bool m_cheapGlow{false};
+#else
+    bool m_cheapGlow{true};
+#endif
+    void requestGpuFrame();
+
+#ifdef NEREUS_METER_GPU
+    static bool platformRendersRhi();
+    std::unique_ptr<QRhiGraphicsPipeline> makeTexturedPipeline(QRhiShaderResourceBindings* srb,
+                                                               bool blend);
+    void bindLayerTextures();
+    // The GPU surface (see the .cpp), a Qt child of the pane.
+    class GpuSurface : public QRhiWidget
+    {
+    public:
+        explicit GpuSurface(BandwidthFilterPane* pane);
+        QRhi* rhiForPane() const { return rhi(); }
+        QRhiRenderTarget* targetForPane() const { return renderTarget(); }
+
+    protected:
+        void initialize(QRhiCommandBuffer* cb) override;
+        void render(QRhiCommandBuffer* cb) override;
+        void releaseResources() override;
+
+    private:
+        BandwidthFilterPane* m_pane;
+    };
+    GpuSurface* m_surface{nullptr};
+    void gpuInitialize(QRhiCommandBuffer* cb);
+    void gpuRender(QRhiCommandBuffer* cb);
+    void gpuRelease();
+
+    // What each kept GPU texture was painted for.
+    struct BaseLayerKey {
+        QSize pixels;
+        qreal dpr{0.0};
+        quint64 colors{0};
+        double vfoHz{0.0};
+        int spanHz{0};
+        int low{0};
+        int high{0};
+        bool valid{false};
+        int top{0};
+        int bot{0};
+        QRect plot;
+        bool operator==(const BaseLayerKey& other) const = default;
+    };
+    struct OverlayLayerKey {
+        QSize pixels;
+        qreal dpr{0.0};
+        quint64 colors{0};
+        double vfoHz{0.0};
+        int spanHz{0};
+        int low{0};
+        int high{0};
+        int hover{0};
+        int drag{0};
+        QString label;
+        QRgb accent{0};
+        bool hasFrequency{false};
+        QFont font;
+        bool readable{false};
+        bool enabled{false};
+        bool valid{false};
+        int top{0};
+        int bot{0};
+        std::array<int, 3> db{};
+        bool operator==(const OverlayLayerKey& other) const = default;
+    };
+    std::optional<BaseLayerKey> m_baseLayerKey;
+    std::optional<OverlayLayerKey> m_overlayLayerKey;
+
+    bool m_rhiReady{false};
+    // The QRhi the resources below were made with.
+    QRhi* m_rhiUsed{nullptr};
+    std::unique_ptr<QRhiBuffer> m_quadVbo;
+    std::unique_ptr<QRhiBuffer> m_meshVbo;
+    std::unique_ptr<QRhiSampler> m_sampler;
+    std::unique_ptr<QRhiTexture> m_baseTex;
+    std::unique_ptr<QRhiTexture> m_overlayTex;
+    std::unique_ptr<QRhiShaderResourceBindings> m_baseSrb;
+    std::unique_ptr<QRhiShaderResourceBindings> m_overlaySrb;
+    std::unique_ptr<QRhiShaderResourceBindings> m_meshSrb;
+    std::unique_ptr<QRhiGraphicsPipeline> m_basePipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_overlayPipeline;
+    std::unique_ptr<QRhiGraphicsPipeline> m_meshPipeline;
+    BandwidthTraceStyle m_traceStyle;
+    BandwidthTraceMesh m_mesh;
+    QVector<QPointF> m_curve;
+#endif
 
     // From Longpath src/gui/widgets/BandwidthFilterPane.h:164 [@551576e3]
     // Fangbereich an den Kanten. Groesser als die gezeichnete Pille,

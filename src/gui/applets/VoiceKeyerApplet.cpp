@@ -17,6 +17,7 @@
 //                 says whether the file was imported (fixed level on the
 //                 air) or recorded on the mic. AI-assisted implementation
 //                 via Anthropic Claude Code.
+//   2026-11-26 - The unavailable panel dims with DimCover, not an opacity effect. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "gui/applets/VoiceKeyerApplet.h"
@@ -29,7 +30,6 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFrame>
-#include <QGraphicsOpacityEffect>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -49,6 +49,7 @@
 #include "core/recordings/VoiceKeyer.h"
 #include "gui/StyleConstants.h"
 #include "gui/recordings/LocalMicClipRecorder.h"
+#include "gui/widgets/DimCover.h"
 #include "models/recordings/RecordingsAccess.h"
 
 namespace NereusSDR {
@@ -432,13 +433,7 @@ void VoiceKeyerApplet::refresh()
     m_note->setText(why);
     m_note->setVisible(!usable);
     m_body->setEnabled(usable);
-    if (usable) {
-        m_body->setGraphicsEffect(nullptr);
-    } else if (m_body->graphicsEffect() == nullptr) {
-        auto* dim = new QGraphicsOpacityEffect(m_body);
-        dim->setOpacity(kDimmedOpacity);
-        m_body->setGraphicsEffect(dim);
-    }
+    DimCover::apply(m_body, usable ? 1.0 : kDimmedOpacity);
     if (!usable && m_recordingSlot > 0) {
         // The link went, or the Core cannot take a message: nothing is kept.
         if (m_recorder) {

@@ -1140,6 +1140,9 @@ set(CORE_SOURCES
     src/core/WdspThreadCheck.cpp
     src/core/DspControlThread.cpp
     src/core/RxChannel.cpp
+    src/core/dsp/RxLeveler.cpp
+    src/core/dsp/RxPassbandVoice.cpp
+    src/core/dsp/RxStationGate.cpp
     src/core/TxChannel.cpp
     src/models/RadeWaveformModel.cpp
     src/core/session/media/WaveformCodec.cpp
@@ -1200,6 +1203,8 @@ set(CORE_SOURCES
     src/core/dsp/DspAssetStore.cpp
     src/core/MoxController.cpp
     src/core/MicProfileManager.cpp
+    src/core/TxProfileFile.cpp
+    src/core/TxProfileFile.h
     src/core/ParaEqEnvelope.cpp
     src/core/CfcProfile.cpp
     # CW transmit (R-CW-01, R-CW-02): the CW value types and the pitch accessor.
@@ -1351,6 +1356,8 @@ set(CORE_SOURCES
     src/core/SpotSourceHost.cpp
     src/core/CtyDatParser.cpp
     src/core/GreatCircle.cpp
+    # QRZ position steers the rotor: QRZ lat/lon or grid to a beam heading.
+    src/core/QrzBeam.cpp
     src/core/RotorRoute.cpp
     # Rotor control plan Task 3b: the Core's rotor link and rotctld starter
     src/core/RotorConnection.cpp
@@ -1421,6 +1428,13 @@ set(CORE_SOURCES
     # than reading widget geometry and widget member state, so the daemon
     # can run the same reduction with no widget in the process.
     src/core/spectrum/SpectrumReducer.cpp
+    # Screen-thread plan Task 15: a pan's per-frame reduction, run off the
+    # screen thread on the pan's own reduction thread.
+    src/core/spectrum/PanSpectrumPipeline.cpp
+    src/core/spectrum/SpectrumReductionThread.cpp
+    # I/Q handoff plan Task 3: each stream's spectrum I/Q held into blocks
+    # of about 4 ms on the connection thread, one post per block.
+    src/core/spectrum/SpectrumFeedHold.cpp
     # iPhone app Task 19 (R-IOS-06): the waterfall palettes, moved from
     # SpectrumWidget so the Core's catalogue can send them to an app.
     src/core/spectrum/WaterfallPalettes.cpp
@@ -1878,6 +1892,8 @@ set(GUI_SOURCES
     src/gui/GuiApplication.cpp
     src/gui/GuiApplication.h
     src/gui/MainWindow.cpp
+    src/gui/StartupSplash.cpp
+    src/gui/StartupSplash.h
     src/gui/TxHeldIndicator.cpp
     src/gui/TxHeldIndicator.h
     src/gui/SessionEndSave.cpp
@@ -1991,6 +2007,13 @@ set(GUI_SOURCES
     src/gui/instruments/ReadingSource.h
     src/gui/widgets/BandwidthFilterPane.cpp
     src/gui/widgets/BandwidthFilterPane.h
+    src/gui/widgets/PaintedTextureWidget.cpp
+    src/gui/widgets/PaintedTextureWidget.h
+    src/gui/widgets/WidgetDevicePainter.h
+    src/gui/widgets/BandwidthTraceGeometry.cpp
+    src/gui/widgets/BandwidthTraceGeometry.h
+    src/gui/widgets/DimCover.cpp
+    src/gui/widgets/DimCover.h
     src/gui/widgets/PillStyle.cpp
     src/gui/widgets/PillStyle.h
     src/gui/widgets/ProfileRail.cpp
@@ -2052,6 +2075,8 @@ set(GUI_SOURCES
     src/gui/SpectrumOverlayMenu.cpp
     src/gui/spectrum/WaterfallTicker.cpp
     src/gui/spectrum/RemoteWaterfallRowClock.cpp
+    src/gui/spectrum/WaterfallCatchUp.cpp
+    src/gui/spectrum/BucketedImage.cpp
     src/gui/widgets/CenterMarkSlider.h
     src/gui/widgets/DexpPeakMeter.h
     src/gui/widgets/DexpPeakMeter.cpp
@@ -2442,10 +2467,13 @@ set(GUI_SOURCES
     src/gui/applets/DvkApplet.cpp
     src/gui/applets/VoiceKeyerApplet.cpp
     src/gui/applets/CatApplet.cpp
+    src/gui/qrz/QrzClient.cpp
+    src/gui/applets/QrzApplet.cpp
     src/gui/applets/AccessoryReadouts.cpp
     src/gui/applets/TunerApplet.cpp
     src/gui/applets/RotorApplet.cpp
     src/gui/applets/RoundtableApplet.cpp
+    src/gui/applets/RoundtableControlsApplet.cpp
     src/gui/applets/AmpApplet.cpp
     src/gui/applets/Rf2ksApplet.cpp
     src/gui/applets/TciApplet.cpp
@@ -2463,6 +2491,10 @@ if(APPLE)
         PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     list(APPEND GUI_SOURCES src/gui/bandstack/BandStackReducedMotion.mm)
     set_source_files_properties(src/gui/bandstack/BandStackReducedMotion.mm
+        PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    # Launch splash: order the tool window on screen without the Qt loop.
+    list(APPEND GUI_SOURCES src/gui/StartupSplashMac.mm)
+    set_source_files_properties(src/gui/StartupSplashMac.mm
         PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     # The Intel present path talks to AppKit. The rest of the file is C++.
     set_source_files_properties(src/gui/SpectrumIntelPresent.cpp
@@ -3080,7 +3112,8 @@ endfunction()
 
 function(nereus_apply_gui_deps target)
     if(APPLE)
-        target_link_libraries(${target} PUBLIC "-framework Cocoa")
+        # QuartzCore commits the launch splash's layer without the Qt event loop.
+        target_link_libraries(${target} PUBLIC "-framework Cocoa" "-framework QuartzCore")
     endif()
     # Intel waterfall present reads QWidgetRepaintManager. The header is
     # private; the core library does not need it.

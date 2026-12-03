@@ -134,6 +134,9 @@
 //                                    cases had grown past the 120 s limit
 //                                    under load.
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-11-26 - Dimming is read from DimCover, which replaced the
+//                 opacity effect. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -153,7 +156,6 @@
 #include <QRadioButton>
 #include <QScopeGuard>
 #include <QComboBox>
-#include <QGraphicsOpacityEffect>
 #include <QGroupBox>
 #include <QSlider>
 #include <QSpinBox>
@@ -199,6 +201,7 @@
 #include "core/session/TransmitStateFacade.h"
 #include "gui/meters/MeterPoller.h"
 #include "gui/MainWindow.h"
+#include "gui/widgets/DimCover.h"
 #include "gui/MoxDisplayController.h"
 #include "gui/RemoteMediaController.h"
 #include "gui/OperatorReasonText.h"
@@ -1898,8 +1901,8 @@ private slots:
         auto* badge = h.window()->findChild<QWidget*>(QStringLiteral("adcOvlBadge"));
         QVERIFY(badge);
         const auto opacity = [badge] {
-            auto* fx = qobject_cast<QGraphicsOpacityEffect*>(badge->graphicsEffect());
-            return fx ? fx->opacity() : 1.0;
+            const DimCover* cover = DimCover::coverFor(badge);
+            return cover ? cover->opacity() : 1.0;
         };
         QVERIFY(opacity() < 0.5);
         coreAtt.onAdcOverflow(0);

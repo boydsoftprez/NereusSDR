@@ -105,6 +105,11 @@
 //                 (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-26: CW transmit, setApfFreq keeps the value for apfFreqHz()
 //                 (R-CW-27). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-26 - The meter refresh posts nothing when the same refresh is
+//                 already last on the receive lane (runKeyed with a value).
+//                 Control lane only; no I/Q or audio path changes.
+//                 NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -503,20 +508,42 @@ void RxChannel::setControlLane(DspControlThread* lane)
 #endif
 }
 
+quint64 RxChannel::laneKey(quint64 parameter, int sub) const
+{
+    return parameter
+        ^ (static_cast<quint64>(static_cast<quint32>(m_channelId) + 1u) * 0x9E3779B97F4A7C15ull)
+        ^ (static_cast<quint64>(static_cast<quint32>(sub)) << 17);
+}
+
 void RxChannel::runKeyed(quint64 parameter, int sub, std::function<void()> job) const
 {
     if (m_lane == nullptr || m_lane->isCurrentThread()) {
         job();
         return;
     }
-    const quint64 key = parameter
-        ^ (static_cast<quint64>(static_cast<quint32>(m_channelId) + 1u) * 0x9E3779B97F4A7C15ull)
-        ^ (static_cast<quint64>(static_cast<quint32>(sub)) << 17);
+    const quint64 key = laneKey(parameter, sub);
     m_lane->postKeyed(key, [alive = m_alive, job = std::move(job)]() {
         if (alive->load(std::memory_order_acquire)) {
             job();
         }
     });
+}
+
+void RxChannel::runKeyed(quint64 parameter, int sub, quint64 value,
+                         std::function<void()> job) const
+{
+    if (m_lane == nullptr || m_lane->isCurrentThread()) {
+        job();
+        return;
+    }
+    // Every meter reader asks for a refresh; while the same refresh is
+    // still last in the queue, a second one would replace it in place.
+    m_lane->postKeyedValue(laneKey(parameter, sub), value,
+                           [alive = m_alive, job = std::move(job)]() {
+                               if (alive->load(std::memory_order_acquire)) {
+                                   job();
+                               }
+                           });
 }
 
 void RxChannel::runOrdered(std::function<void()> job) const
@@ -3297,7 +3324,7 @@ double RxChannel::getMeter(RxMeterType type) const
 void RxChannel::requestMeterRefresh() const
 {
     const quint64 generation = m_meterGeneration.load(std::memory_order_acquire);
-    runKeyed(laneParameter("meterRefresh"), 0,
+    runKeyed(laneParameter("meterRefresh"), 0, generation,
              [this, generation]() { refreshMeterCacheOnLane(generation); });
 }
 

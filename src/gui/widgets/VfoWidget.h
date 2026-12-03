@@ -15,6 +15,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-15 - The RXL tag on the "You control" line: rxlTagForTest,
+//                topLineForTest, rxlTagText. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-11-04 - The flag's ⋯ button, the S-meter item and its source tag
 //                 (overlay design D39 to D41), and the Roundtable line's open
 //                 state. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
@@ -379,6 +382,13 @@ warren@wpratt.com
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-02 - levelBarPicture draws through a WidgetDevicePainter, so
+//                 its text is the bar's own (subpixel on Linux). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-27 - levelBar, setLevelBarDrawnElsewhere and levelBarPicture:
+//                 the spectrum's GPU pass can draw the S-meter bar
+//                 (screen-thread plan, D6). J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-04-16 — Ported/adapted in C++20/Qt6 for NereusSDR by
 //                 J.J. Boyd (KG4VCF), with AI-assisted transformation
 //                 via Anthropic Claude Code.
@@ -413,12 +423,14 @@ warren@wpratt.com
 
 #include <array>
 #include <limits>
+#include <memory>
 #include <optional>
 
 namespace NereusSDR {
 
 class VaxChannelSelector;  // forward declaration — full include in VfoWidget.cpp
 class RadioModel;          // forward declaration — Phase 3F closeout (AntennaPickerMenu wiring)
+class WidgetDevicePainter;
 enum class HPSDRModel : int;  // forward declaration — Phase 3P-I-b T9
 
 // Floating VFO flag widget — AetherSDR pattern.
@@ -519,6 +531,21 @@ public:
     void setAntennaList(const QStringList& ants);
     void setSmeter(double dbm);
 
+    /// The S-meter bar under the frequency (screen-thread plan, D6).
+    VfoLevelBar* levelBar() const { return m_levelBar; }
+    /// On while the spectrum's GPU pass draws the bar: the flag then leaves
+    /// the bar's rectangle unpainted (clear), and the bar paints nothing
+    /// itself. Off (the default, and every CPU path), as before.
+    void setLevelBarDrawnElsewhere(bool elsewhere);
+    bool levelBarDrawnElsewhere() const;
+    /// What the flag shows in the bar's rectangle over a clear ground: the
+    /// flag's translucent panel with the bar drawn on it, size() of the
+    /// bar at `dpr` device pixels per logical pixel, premultiplied. The
+    /// GPU pass blends it over the spectrum as the window would the flag.
+    QImage levelBarPicture(qreal dpr) const;
+    /// The panel's fill under the controls, as paintEvent draws it.
+    static QColor panelFill();
+
     /// This flag's own slice frequency, in Hz.
     ///
     /// Phase 3F: read back by SpectrumWidget::updateVfoPositions so each flag
@@ -580,6 +607,16 @@ public:
     void setNbMode(NereusSDR::NbMode m);
     void setNr2Enabled(bool v);
     void setSnbEnabled(bool v);
+    void setRxLevelerMode(NereusSDR::RxLevelerMode mode);
+    void updateRxlToolTip();
+    // The RXL tag at the right end of the "You control" line: how far RXL
+    // is turning the station up or down, while RXL is on in a voice mode.
+    void setRxLevelerGainDb(double dB);
+    // "RXL +12 dB", "RXL \u221212 dB", "RXL 0 dB": whole dB, with a real
+    // minus sign for a cut.
+    static QString rxlTagText(double dB);
+    QLabel* rxlTagForTest() const { return m_rxlTag; }
+    QWidget* topLineForTest() const { return m_topLine; }
     void setApfEnabled(bool v);
     void setApfTuneHz(int hz);
 
@@ -1028,6 +1065,7 @@ private:
     void onActiveNrChanged(NereusSDR::NrSlot slot);
     void onNrSelectionRefused(const QString& reason);
     void showNr1Popup(const QPoint& globalPos);
+    void showRxlPopup(const QPoint& globalPos);
     void showNr2Popup(const QPoint& globalPos);
     void showNr3Popup(const QPoint& globalPos);
     void showNr4Popup(const QPoint& globalPos);
@@ -1121,6 +1159,8 @@ private:
 
     // --- S-meter row ---
     VfoLevelBar* m_levelBar{nullptr};
+    // Draws levelBarPicture as the bar draws itself (made on first use).
+    mutable std::unique_ptr<WidgetDevicePainter> m_levelBarPainter;
 
     // --- SNR row (Phase 3R L1) ---
     // Surfaces SliceModel::snrDb (set by RadeChannel via I5 routing).
@@ -1269,6 +1309,11 @@ private:
     QString      m_mnrToolTip;
     QPushButton*        m_anfToggle{nullptr};
     QPushButton*        m_snbToggle{nullptr};
+    QPushButton*        m_rxlToggle{nullptr};
+    RxLevelerMode       m_rxlMode{RxLevelerMode::Off};
+    // The mode a left-click restores after Off. Auto until the operator
+    // picks Custom on the setup page.
+    RxLevelerMode       m_rxlLatched{RxLevelerMode::Auto};
     QPushButton*        m_apfToggle{nullptr};
     QLabel*             m_apfLabel{nullptr};        // "APF" row label (S1.9 — promoted from local)
     QSlider*            m_apfTuneSlider{nullptr};
@@ -1341,6 +1386,12 @@ private:
 
     // --- Task 14a: slice access ---
     QLabel*     m_accessLine{nullptr};
+    // The line under the header: the access words at the left, the RXL
+    // tag at the right. Shown while either has something to say.
+    QWidget*    m_topLine{nullptr};
+    QLabel*     m_rxlTag{nullptr};
+    double      m_rxlGainDb{0.0};
+    void updateTopLine();
     SliceAccess m_sliceAccess;
     QString     m_accessPending;
     void applySliceAccess();

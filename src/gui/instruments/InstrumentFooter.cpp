@@ -63,12 +63,16 @@
 //                 `QLabel { font-size: ... }` rule no longer resizes the
 //                 footer; setDetailVisible() leaves the middle text empty.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-26 - setValueColour() sets the value's style sheet only when
+//                 the colour changes, not on every reading. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "gui/instruments/InstrumentFooter.h"
 
 #include "gui/instruments/InstrumentStyle.h"
 #include "gui/instruments/InstrumentPainter.h"
+#include "gui/styles/RequestedStyleSheet.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -158,7 +162,11 @@ void InstrumentFooter::setValueText(const QString& text)
 void InstrumentFooter::setValueColour(const QColor& c)
 {
     // NereusSDR: labelSheet() adds the font's own size, see above.
-    m_value->setStyleSheet(labelSheet(m_value, c.name()));
+    // NereusSDR: the bar and needle call this on every reading; the sheet,
+    // and with it a re-polish of the label, changes only with the colour.
+    if (setStyleSheetIfChanged(m_value, labelSheet(m_value, c.name()))) {
+        ++m_valueSheetSets;
+    }
 }
 
 void InstrumentFooter::setPeakAndLimit(const QString& peakText,
@@ -185,5 +193,6 @@ void InstrumentFooter::setDetailVisible(bool on)
 }
 
 int InstrumentFooter::valueMinimumWidthForTest() const { return m_value->minimumWidth(); }
+int InstrumentFooter::valueStyleSheetSetsForTest() const { return m_valueSheetSets; }
 
 } // namespace NereusSDR

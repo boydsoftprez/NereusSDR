@@ -49,6 +49,10 @@
 // ==========================================================================
 //
 // Modification history (NereusSDR):
+//   2026-11-30: setQrzLookup, the window's QRZ container for Lookup on QRZ.
+//               Brian Sutton (W4KZO), AI-assisted via xAI Grok. History
+//               line added in review by J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code (Opus 5.5).
 //   2026-05-11  J.J. Boyd / KG4VCF  Phase 3J-2 Task G1. Initial shell
 //                                    port. Constructor wires the
 //                                    FreeDVStationModel pointer that
@@ -177,6 +181,8 @@
 //                                    via Anthropic Claude Code.
 
 #pragma once
+
+#include <functional>
 
 #include <QColor>
 #include <QHash>
@@ -308,6 +314,8 @@ public:
     void setIdleSweepIntervalMsForTest(int ms);
     QMenu* buildRowContextMenuForTest(int proxyRow);
     QString qrzUrlForCallsignForTest(const QString& callsign) const;
+    // Look up on QRZ.com. Without one, the menu opens the call's QRZ page.
+    void setQrzLookup(std::function<void(const QString&)> lookup) { m_qrzLookup = std::move(lookup); }
 
 signals:
     // G2: QSY request - connected externally to FreeDVReporterClient
@@ -357,6 +365,7 @@ private slots:
     void onIdleSweepTick();
 
 private:
+    std::function<void(const QString&)> m_qrzLookup;
     void buildUi();
     void buildBottomBar();
     void buildMenuBar();
