@@ -26,6 +26,11 @@ Q_DECLARE_LOGGING_CATEGORY(lcAudio)
 Q_DECLARE_LOGGING_CATEGORY(lcDsp)
 Q_DECLARE_LOGGING_CATEGORY(lcSpectrum)
 Q_DECLARE_LOGGING_CATEGORY(lcContainer)
+// How long a container change keeps the screen thread: the workspace
+// commit, the settings save, the reconcile walk, building and showing a
+// container. Off unless asked for:
+// QT_LOGGING_RULES="nereus.container.timing.debug=true".
+Q_DECLARE_LOGGING_CATEGORY(lcContainerTiming)
 Q_DECLARE_LOGGING_CATEGORY(lcMeter)
 Q_DECLARE_LOGGING_CATEGORY(lcMmio)
 Q_DECLARE_LOGGING_CATEGORY(lcCat)
@@ -33,6 +38,9 @@ Q_DECLARE_LOGGING_CATEGORY(lcTci)
 Q_DECLARE_LOGGING_CATEGORY(lcSpots)
 Q_DECLARE_LOGGING_CATEGORY(lcHotKeys)
 Q_DECLARE_LOGGING_CATEGORY(lcHotKeyDevice)
+// Contact recordings, voice keyer messages and the Digital Spectrum Recorder
+// on the Core: files, encoders, the recordings worker.
+Q_DECLARE_LOGGING_CATEGORY(lcRecordings)
 
 // Runtime-manageable logging category metadata.
 struct LogCategoryInfo {

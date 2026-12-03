@@ -32,12 +32,36 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-02: The pan without the active slice is put on screen before
+//               it is narrowed: a hidden pan takes no resize until shown, so
+//               the narrowing moved nothing. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
+//   2026-12-01: A Roundtable Stop closes the frequency view. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-18: Reports coming and going move neither your line nor its open
+//               details; a station joining moves both in the same pass. J.J.
+//               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: Placement checks pass the details' upward left edge;
+//               your own tag stays while its details are open. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: The details open over the waterfall from your line, a tag, a
+//               fold and the flag's line (theDetailsOpenOverTheWaterfallFromEveryRoute);
+//               placement checks use placeRoundtableDetails. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-10-24: Created (Roundtable plan Task 15). J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
 //   2026-10-25: Roundtable fix wave: the Core's meter pump stops while the
 //               own reading is shown, since a clear now reaches the panel.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-16: Your frequency's line in the strip stays while the inspector is
+//               open, where the card on the spectrum gave way to it. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-25: Run as four ctest entries (TestFunctionGroups), past the
+//               120 s limit as one on a loaded Linux runner. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
+
+#include "TestFunctionGroups.h"
 
 #include <QtTest/QtTest>
 
@@ -1496,7 +1520,9 @@ private slots:
         // Before the stream: the directory's stations, no readings.
         QCOMPARE(peek()->viewForTest().card.kind, RoundtableCardModel::Kind::Talking);
         QCOMPARE(peek()->viewForTest().card.onFrequency.size(), qsizetype(2));
-        QVERIFY(peek()->viewForTest().card.rows.isEmpty());
+        // One place per station, none with a reading.
+        QCOMPARE(peek()->viewForTest().card.rows.size(), qsizetype(2));
+        for (const RoundtableCardRow& row : peek()->viewForTest().card.rows) { QVERIFY(!row.reported); }
         QCOMPARE(roundtableViewSubText(peek()->viewForTest()),
                  QStringLiteral("Viewing \u00b7 \u221211.4 kHz"));
 
@@ -1510,9 +1536,18 @@ private slots:
         QJsonObject view{{"id", QStringLiteral("usb-%1").arg(viewedHz)}, {"view", "frequency"}, {"family", "usb"},
             {"hz", viewedHz}, {"now", QJsonArray{turn}}, {"members", QJsonArray{talker, reporter}}};
         model->applyRoom(view);
-        QTRY_COMPARE_WITH_TIMEOUT(peek()->viewForTest().card.rows.size(), qsizetype(1), kWaitMs);
-        QCOMPARE(peek()->viewForTest().card.rows.first().call, QStringLiteral("W2ABC"));
-        QCOMPARE(peek()->viewForTest().card.rows.first().km.value_or(0), 2000);
+        // The reading lands in W2ABC's place.
+        const auto heard = [&]() {
+            QVector<RoundtableCardRow> rows;
+            for (const RoundtableCardRow& row : peek()->viewForTest().card.rows) {
+                if (row.reported) { rows.append(row); }
+            }
+            return rows;
+        };
+        QTRY_COMPARE_WITH_TIMEOUT(heard().size(), qsizetype(1), kWaitMs);
+        QCOMPARE(peek()->viewForTest().card.rows.size(), qsizetype(2));
+        QCOMPARE(heard().first().call, QStringLiteral("W2ABC"));
+        QCOMPARE(heard().first().km.value_or(0), 2000);
         QCOMPARE(peek()->viewForTest().card.onFrequency.first().name, QStringLiteral("VE3XYZ"));
         QVERIFY(peek()->viewForTest().card.onFrequency.first().keyed);
         QCOMPARE(peek()->viewForTest().card.onFrequency.at(1).offsetHz, qint64(20));
@@ -1527,8 +1562,11 @@ private slots:
         doubledView.insert("members", QJsonArray{talker, second, reporter});
         model->applyRoom(doubledView);
         QTRY_COMPARE_WITH_TIMEOUT(peek()->viewForTest().card.kind, RoundtableCardModel::Kind::Double, kWaitMs);
-        QVERIFY(!peek()->viewForTest().card.rows.first().km.has_value());
-        QCOMPARE(peek()->viewForTest().card.onFrequency.at(1).offsetHz, qint64(60));
+        QCOMPARE(heard().size(), qsizetype(1));
+        QVERIFY(!heard().first().km.has_value());
+        // By callsign: KD8LMN first.
+        QCOMPARE(peek()->viewForTest().card.onFrequency.first().name, QStringLiteral("KD8LMN"));
+        QCOMPARE(peek()->viewForTest().card.onFrequency.first().offsetHz, qint64(60));
         model->applyRoom(view);
 
         // ── The link drops: last known, still open ──
@@ -1673,7 +1711,8 @@ private slots:
         newerReporter.insert("reading", QJsonObject{{"turn", 1}, {"present", true}, {"dbm", -61}, {"t", g_now}});
         refreshedView.insert("members", QJsonArray{talker, newerReporter});
         model->applyRoom(refreshedView);
-        QTRY_COMPARE_WITH_TIMEOUT(peek()->viewForTest().card.rows.first().dbm, -61.0, kWaitMs);
+        // W2ABC's place, after VE3XYZ's.
+        QTRY_COMPARE_WITH_TIMEOUT(peek()->viewForTest().card.rows.last().dbm, -61.0, kWaitMs);
         QCOMPARE(peek()->viewForTest().panDbm.value_or(0.0), sampled);
         peekTimer->start();
         QTRY_COMPARE_WITH_TIMEOUT(peek()->viewForTest().panDbm.value_or(0.0), sampled + 20.0, kWaitMs);
@@ -1779,14 +1818,14 @@ private slots:
         QVERIFY(!open());
         QCOMPARE(swapped.size(), 1);
 
-        // ── Your own card: it toggles, and it is hidden while the inspector stands ──
+        // ── Your own line: it toggles, and it stays in the strip while the inspector is open ──
         const QJsonObject onMine{{"sourceRoom", "usb-14200000"}, {"ref", "cq"}, {"callsign", "W1AW"},
             {"hz", 14200000}, {"family", "usb"}, {"keyed", true}};
         QJsonObject mineTurn{{"id", 5}, {"kind", "talking"}, {"sourceRoom", "usb-14200000"}, {"hz", 14200000},
             {"start", g_now - 1000}, {"end", QJsonValue::Null}, {"talkers", QJsonArray{onMine}}};
         model->applyRoom(QJsonObject{{"id", "usb-14200000"}, {"view", "frequency"}, {"family", "usb"},
             {"hz", 14200000}, {"now", QJsonArray{mineTurn}}, {"members", QJsonArray{onMine}}});
-        const auto cardShown = [&]() {
+        const auto lineShown = [&]() {
             QImage image(pan->size(), QImage::Format_ARGB32_Premultiplied);
             image.fill(Qt::black);
             QPainter painter(&image);
@@ -1797,7 +1836,7 @@ private slots:
                 return hit.kind == SpectrumWidget::RoundtableTagHit::Kind::Card;
             });
         };
-        QTRY_VERIFY_WITH_TIMEOUT(cardShown(), kWaitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(lineShown(), kWaitMs);
         const qsizetype readsBefore = link.reads.size();
         QVERIFY(clickHit(mine));
         QVERIFY(open());
@@ -1805,17 +1844,18 @@ private slots:
         // No read of your own room, which the panel would take for going back to the slice.
         QCOMPARE(link.reads.size(), readsBefore);
         QVERIFY(!panel->isReading());
-        QVERIFY(!cardShown());
+        // Open on your own frequency, the line stays (drawn open).
+        QVERIFY(lineShown());
         // The inspector carries the same talker.
         QTRY_COMPARE_WITH_TIMEOUT(peek()->viewForTest().card.kind, RoundtableCardModel::Kind::Talking, kWaitMs);
         emit pan->roundtableReadRequested(mine);
         QVERIFY(!open());
-        QVERIFY(cardShown());
+        QVERIFY(lineShown());
 
-        // Viewing another, the card stays hidden too, and Back goes to your own in place.
+        // Viewing another, the line stays too, and Back goes to your own in place.
         QVERIFY(clickHit(viewed));
         QVERIFY(open());
-        QVERIFY(!cardShown());
+        QVERIFY(lineShown());
         QSignalSpy backClosed(peek(), &RoundtableFrequencyPeek::closed);
         button("roundtablePeekBack")->click();
         QVERIFY(open());
@@ -1847,6 +1887,18 @@ private slots:
         QVERIFY(open());
         menu->close();
         button("roundtablePeekClose")->click();
+
+        // ── Roundtable stopped (Spot Hub's or the controls applet's Stop): the view closes ──
+        // A dropped link keeps it open on last known (above); Off is the operator's own stop.
+        hideApplet();
+        ownFlag->roundtableLineButtonForTest()->click();
+        QVERIFY(open());
+        QSignalSpy stopClosed(peek(), &RoundtableFrequencyPeek::closed);
+        state.applyStationValue("linkState", static_cast<int>(RoundtableModel::LinkState::Off));
+        QTRY_VERIFY_WITH_TIMEOUT(!open(), kWaitMs);
+        QCOMPARE(stopClosed.size(), 1);
+        QVERIFY(pan->roundtableViewedRoom().isEmpty());
+        QVERIFY(!peekTimer->isActive());
         model->detach();
     }
 
@@ -2127,7 +2179,7 @@ private slots:
         QVERIFY(!panel->isReading());
         QVERIFY(nothingMoved());
 
-        // ── Your own compact tag: your own inspector, no read, and the tag goes ──
+        // ── Your own compact tag: your own inspector, no read, and the tag stays ──
         const qsizetype reads = link.reads.size();
         QVERIFY(!lineFlag->roundtableLineOpen());
         QVERIFY(click(mine));
@@ -2137,7 +2189,13 @@ private slots:
         QCOMPARE(link.reads.size(), reads);
         QVERIFY(!panel->isReading());
         SpectrumWidget::RoundtableTagHit gone;
-        QVERIFY(!hitOf(mine, &gone));
+        // It stays, outlined, so a click on it closes the details again.
+        QVERIFY(hitOf(mine, &gone));
+        QVERIFY(click(mine));
+        QVERIFY(!open());
+        QVERIFY(click(mine));
+        QVERIFY(open());
+        QVERIFY(peek()->showsOwn());
         QVERIFY(!button("roundtablePeekTune")->isEnabled());
         QVERIFY(button("roundtablePeekTune")->isVisible());
         QVERIFY(nothingMoved());
@@ -2731,7 +2789,7 @@ private slots:
         QCOMPARE(viewing->hz(), quint64(14200000));
         QVERIFY(openOn(first) == nullptr);
 
-        // Your slice's own pan keeps its card, since the inspector is not standing there.
+        // Your slice's own pan keeps its line in the strip.
         const QJsonObject actor{{"sourceRoom", "usb-14200000"}, {"ref", "tx"}, {"callsign", "W1AW"},
                                 {"hz", 14200000}, {"family", "usb"}, {"keyed", true}};
         const QJsonObject turn{{"id", 1}, {"kind", "talking"}, {"sourceRoom", "usb-14200000"}, {"hz", 14200000},
@@ -2854,6 +2912,237 @@ private slots:
         meter->setRxMode(QStringLiteral("S-Meter"));
     }
 
+    // Strip design 5 (V4): with 400 px of waterfall, the details from your line, a tag,
+    // a fold and the flag's line all hang under the strip, inside the waterfall clear
+    // of its time scale, lined up with your line.
+    void theDetailsOpenOverTheWaterfallFromEveryRoute()
+    {
+        ReadingLink link;
+        RoundtableState state;
+        Everything p;
+        SliceModel* slice = p.model()->sliceById(p.sliceId());
+        QVERIFY(slice);
+        slice->setDspMode(DSPMode::USB);
+        slice->setFrequency(14200000);
+        RoundtableModel* model = p.model()->roundtableModel();
+        QVERIFY(model);
+        model->attachStation(&link, &state);
+        state.applyStationValue("linkState", static_cast<int>(RoundtableModel::LinkState::Live));
+        const auto room = [](qint64 hz, const char* call) {
+            const QString id = QStringLiteral("usb-%1").arg(hz);
+            return QJsonObject{{"id", id}, {"stations", QJsonArray{QJsonObject{{"sourceRoom", id}, {"ref", "q"},
+                {"callsign", QString::fromLatin1(call)}, {"hz", hz}, {"family", "usb"}, {"keyed", false}}}}};
+        };
+        model->applyRooms({{"frequencyVersion", 1}, {"rooms", QJsonArray{room(14188600, "VE3XYZ"),
+            room(14150000, "N1AAA"), room(14150050, "N1BBB"), room(14150100, "N1CCC")}}});
+        // Your frequency is on the air, so your line is drawn.
+        const QJsonObject actor{{"sourceRoom", "usb-14200000"}, {"ref", "tx"}, {"callsign", "W1AW"},
+                                {"hz", 14200000}, {"family", "usb"}, {"keyed", true}};
+        const QJsonObject turn{{"id", 1}, {"kind", "talking"}, {"sourceRoom", "usb-14200000"}, {"hz", 14200000},
+                               {"start", g_now - 1000}, {"end", QJsonValue::Null}, {"talkers", QJsonArray{actor}}};
+        model->applyRoom(QJsonObject{{"id", "usb-14200000"}, {"view", "frequency"}, {"family", "usb"}, {"hz", 14200000},
+                                     {"now", QJsonArray{turn}}, {"members", QJsonArray{actor}}});
+        p.model()->setActiveSliceById(p.sliceId());
+        SpectrumWidget* pan = panOf(p.window());
+        QVERIFY(pan != nullptr);
+        settle();
+        QTRY_VERIFY_WITH_TIMEOUT(!pan->roundtableStripRectForTest().isNull(), kWaitMs);
+
+        // 400 px of waterfall under the strip: the split gives the rest to the spectrum.
+        // The split shares out the spectrum, the strip and the waterfall.
+        const int content = pan->roundtableTagSpectrumRectForTest().height() + kRoundtableStripHeight
+            + pan->roundtableInspectorSpot(-1, 0).below.height();
+        QVERIFY2(content > 400 + kRoundtableStripHeight + 60, qPrintable(QString::number(content)));
+        pan->setSpectrumFrac((static_cast<float>(content - 400 - kRoundtableStripHeight) + 0.5f) / static_cast<float>(content));
+        settle();
+        QCOMPARE(pan->roundtableInspectorSpot(-1, 0).below.height(), 400);
+        const auto draw = [pan]() {
+            if (pan->bandwidth() != kPanSpanHz) { pan->setFrequencyRange(14200000.0, kPanSpanHz); }
+            QImage image(pan->size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::black);
+            QPainter painter(&image);
+            pan->drawRoundtableTagsForTest(painter, pan->roundtableTagSpectrumRectForTest());
+        };
+        const auto hitWhere = [&](const std::function<bool(const SpectrumWidget::RoundtableTagHit&)>& want,
+                                  SpectrumWidget::RoundtableTagHit* out) {
+            draw();
+            for (const SpectrumWidget::RoundtableTagHit& hit : pan->roundtableTagHitsForTest()) {
+                if (want(hit)) {
+                    *out = hit;
+                    return true;
+                }
+            }
+            return false;
+        };
+        const auto peek = [pan]() { return pan->findChild<RoundtableFrequencyPeek*>(); };
+        const auto standsUnderTheStrip = [&](const char* route) {
+            QCoreApplication::processEvents();
+            const RoundtableFrequencyPeek* details = peek();
+            if (details == nullptr || !details->isOpen()) { return QStringLiteral("%1: not open").arg(route); }
+            const QRect rect = details->inspectorRect();
+            const QRect strip = pan->roundtableStripRectForTest();
+            const QRect line = pan->roundtableStripLineForTest().line;
+            const SpectrumWidget::RoundtableInspectorSpot spot = pan->roundtableInspectorSpot(-1, 0);
+            QStringList wrong;
+            if (spot.below.height() != 400) { wrong.append(QStringLiteral("waterfall %1").arg(spot.below.height())); }
+            if (spot.below.top() != strip.bottom() + 1) { wrong.append(QStringLiteral("waterfall top")); }
+            if (!spot.below.contains(rect)) { wrong.append(QStringLiteral("outside the waterfall")); }
+            if (rect.top() != strip.bottom() + 1 + 4) { wrong.append(QStringLiteral("top %1").arg(rect.top())); }
+            if (rect.intersects(pan->roundtableTagSpectrumRectForTest()) || rect.intersects(spot.above)) {
+                wrong.append(QStringLiteral("on the spectrum"));
+            }
+            if (rect.intersects(strip)) { wrong.append(QStringLiteral("on the strip")); }
+            if (rect.right() > spot.below.right()) { wrong.append(QStringLiteral("on the time scale")); }
+            if (line.isNull()) {
+                wrong.append(QStringLiteral("no line"));
+            } else if (rect.left() != line.left()) {
+                wrong.append(QStringLiteral("left %1, line %2").arg(rect.left()).arg(line.left()));
+            }
+            if (pan->roundtableInspectorRect() != rect) { wrong.append(QStringLiteral("pan's record")); }
+            return wrong.isEmpty() ? QString() : QStringLiteral("%1: %2").arg(route, wrong.join(QStringLiteral(", ")));
+        };
+
+        // From your line.
+        SpectrumWidget::RoundtableTagHit hit;
+        QTRY_VERIFY_WITH_TIMEOUT(hitWhere([](const SpectrumWidget::RoundtableTagHit& h) {
+            return h.kind == SpectrumWidget::RoundtableTagHit::Kind::Card; }, &hit), kWaitMs);
+        QTest::mouseClick(pan, Qt::LeftButton, Qt::NoModifier, hit.rect.center());
+        QVERIFY(peek() != nullptr && peek()->showsOwn());
+        QCOMPARE(standsUnderTheStrip("line"), QString());
+        // Your line stays, drawn open.
+        QVERIFY(hitWhere([](const SpectrumWidget::RoundtableTagHit& h) {
+            return h.kind == SpectrumWidget::RoundtableTagHit::Kind::Card; }, &hit));
+        peek()->closePeek();
+
+        // From a tag of another frequency: still lined up with your line, not the tag.
+        const QString viewed = RoundtableModel::frequencyContextId(14188600, QStringLiteral("usb"));
+        QTRY_VERIFY_WITH_TIMEOUT(hitWhere([&](const SpectrumWidget::RoundtableTagHit& h) {
+            return h.kind == SpectrumWidget::RoundtableTagHit::Kind::Tag && !h.folded && h.roomIds.contains(viewed); }, &hit),
+            kWaitMs);
+        QTest::mouseClick(pan, Qt::LeftButton, Qt::NoModifier, hit.rect.center());
+        QVERIFY(peek() != nullptr && peek()->isOpen() && !peek()->showsOwn());
+        QCOMPARE(standsUnderTheStrip("tag"), QString());
+        peek()->closePeek();
+
+        // From a fold's list.
+        QVERIFY(hitWhere([](const SpectrumWidget::RoundtableTagHit& h) { return h.folded; }, &hit));
+        QTest::mouseClick(pan, Qt::LeftButton, Qt::NoModifier, hit.rect.center());
+        QVERIFY(peek() != nullptr && peek()->showsFold());
+        QCOMPARE(standsUnderTheStrip("fold"), QString());
+        peek()->closePeek();
+
+        // From the flag's Roundtable line.
+        VfoWidget* flag = flagFor(p.window(), p.sliceId());
+        QVERIFY(flag != nullptr);
+        QTRY_VERIFY_WITH_TIMEOUT(flag->roundtableLineButtonForTest()->isVisible(), kWaitMs);
+        QTest::mouseClick(flag->roundtableLineButtonForTest(), Qt::LeftButton);
+        QVERIFY(peek() != nullptr && peek()->showsOwn());
+        QCOMPARE(standsUnderTheStrip("flag line"), QString());
+
+        // Hiding the strip re-places it under the scale; showing it puts it back.
+        pan->setRoundtableStripShown(false);
+        QCoreApplication::processEvents();
+        QCOMPARE(peek()->inspectorRect().top(), pan->roundtableInspectorSpot(-1, 0).below.top() + 4);
+        pan->setRoundtableStripShown(true);
+        draw();
+        QCOMPARE(standsUnderTheStrip("strip back"), QString());
+        peek()->closePeek();
+        model->detach();
+    }
+
+    // JJ's capture: near the right band edge, each report that came or went moved
+    // your line and dragged the open details and their buttons sideways, a frame
+    // late. Reports now move nothing; a station joining moves both at once.
+    void reportsComingAndGoingMoveNeitherYourLineNorItsDetails()
+    {
+        ReadingLink link;
+        RoundtableState state;
+        Everything p;
+        SliceModel* slice = p.model()->sliceById(p.sliceId());
+        QVERIFY(slice);
+        slice->setDspMode(DSPMode::USB);
+        slice->setFrequency(14200000);
+        RoundtableModel* model = p.model()->roundtableModel();
+        QVERIFY(model);
+        model->attachStation(&link, &state);
+        state.applyStationValue("linkState", static_cast<int>(RoundtableModel::LinkState::Live));
+        model->applyRooms({{"frequencyVersion", 1}, {"rooms", QJsonArray{}}});
+        const QString source = QStringLiteral("usb-14200000");
+        const auto member = [&](const char* ref, const char* call, bool keyed, bool you, std::optional<double> dbm) {
+            QJsonObject person{{"sourceRoom", source}, {"ref", ref}, {"callsign", call}, {"hz", 14200000},
+                               {"family", "usb"}, {"keyed", keyed}};
+            if (you) { person.insert("you", true); }
+            if (dbm) {
+                person.insert("reading", QJsonObject{{"turn", 1}, {"dbm", *dbm}, {"present", true}, {"t", g_now - 1000}});
+            }
+            return person;
+        };
+        const QJsonObject actor = member("tx", "W1AW", true, false, std::nullopt);
+        const QJsonObject turn{{"id", 1}, {"kind", "talking"}, {"sourceRoom", source}, {"hz", 14200000},
+                               {"start", g_now - 1000}, {"end", QJsonValue::Null}, {"talkers", QJsonArray{actor}}};
+        // `reports`: bit 0 W4ECN has a reading, bit 1 you do.
+        const auto apply = [&](int reports, bool joined) {
+            QJsonArray members{actor, member("a", "W4ECN", false, false, (reports & 1) ? std::optional<double>(-62.0) : std::nullopt),
+                               member("me", "KG4VCF", false, true, (reports & 2) ? std::optional<double>(-66.0) : std::nullopt)};
+            if (joined) { members.append(member("n", "AA4QQ", false, false, std::nullopt)); }
+            model->applyRoom(QJsonObject{{"id", source}, {"view", "frequency"}, {"family", "usb"}, {"hz", 14200000},
+                                         {"now", QJsonArray{turn}}, {"members", members}});
+        };
+        apply(0, false);
+        p.model()->setActiveSliceById(p.sliceId());
+        SpectrumWidget* pan = panOf(p.window());
+        QVERIFY(pan != nullptr);
+        settle();
+        QTRY_VERIFY_WITH_TIMEOUT(!pan->roundtableStripRectForTest().isNull(), kWaitMs);
+        // The dial near the right band edge, as in JJ's window.
+        pan->setFrequencyRange(14200000.0 - kPanSpanHz / 2.0 + 15000.0, kPanSpanHz);
+        settle();
+        const auto draw = [pan]() {
+            QImage image(pan->size(), QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::black);
+            QPainter painter(&image);
+            pan->drawRoundtableTagsForTest(painter, pan->roundtableTagSpectrumRectForTest());
+        };
+        draw();
+        const QRect line = pan->roundtableStripLineForTest().line;
+        QVERIFY(!line.isNull());
+        QTest::mouseClick(pan, Qt::LeftButton, Qt::NoModifier, line.center());
+        auto* details = pan->findChild<RoundtableFrequencyPeek*>();
+        QVERIFY(details != nullptr && details->showsOwn());
+        QCoreApplication::processEvents();
+        const QRect opened = details->inspectorRect();
+        QCOMPARE(opened.left(), line.left());
+        const auto buttons = [details]() {
+            QList<QRect> rects;
+            for (const QString& name : {QStringLiteral("roundtablePeekTune"), QStringLiteral("roundtablePeekMessages"),
+                                        QStringLiteral("roundtablePeekMore"), QStringLiteral("roundtablePeekClose")}) {
+                QWidget* button = details->findChild<QWidget*>(name);
+                rects.append(button != nullptr ? button->geometry() : QRect());
+            }
+            return rects;
+        };
+        const QList<QRect> openedButtons = buttons();
+        for (const int reports : {1, 3, 2, 0, 1}) {
+            apply(reports, false);
+            g_now += 1000;
+            QCoreApplication::processEvents();
+            draw();
+            const QString what = QStringLiteral("reports %1").arg(reports);
+            QVERIFY2(pan->roundtableStripLineForTest().line == line, qPrintable(what));
+            QVERIFY2(details->inspectorRect() == opened, qPrintable(what));
+            QVERIFY2(buttons() == openedButtons, qPrintable(what));
+        }
+        // A station joins: the line changes and the details follow it before any paint.
+        apply(1, true);
+        const QRect moved = pan->roundtableStripLineNowForTest().line;
+        QVERIFY(moved != line);
+        QCOMPARE(details->inspectorRect().left(), moved.left());
+        draw();
+        QCOMPARE(pan->roundtableStripLineForTest().line, moved);
+        details->closePeek();
+        model->detach();
+    }
+
     // D37: a pan that does not hold the active slice places it by its own slice's flag.
     void aPanWithoutTheActiveSlicePlacesByItsOwnFlag()
     {
@@ -2871,9 +3160,17 @@ private slots:
         model->applyRooms({{"frequencyVersion", 1}, {"rooms", QJsonArray{}}});
         auto* stack = p.window()->findChild<PanadapterStack*>();
         QVERIFY(stack != nullptr);
-        QVERIFY(stack->addPanadapter(QStringLiteral("pan-second")) != nullptr);
+        PanadapterApplet* secondApplet = stack->addPanadapter(QStringLiteral("pan-second"));
+        QVERIFY(secondApplet != nullptr);
         SpectrumWidget* second = stack->spectrum(QStringLiteral("pan-second"));
         QVERIFY(second != nullptr);
+        // 2026-12-02: on screen, as a pan is. The stack keeps a pan it made
+        // outside its splitter hidden, and a hidden widget takes a resize only
+        // when it is next shown, so the resize below reached nothing; it
+        // passed only while the hidden pan sat at its 320 px floor, where the
+        // narrowing was no change at all. Wide enough to narrow by 60 px.
+        secondApplet->setGeometry(0, 0, 640, 400);
+        secondApplet->show();
         settle();
         QVERIFY(second->vfoWidget(p.sliceId()) == nullptr);
         const QList<VfoWidget*> flags = second->findChildren<VfoWidget*>();
@@ -2897,14 +3194,18 @@ private slots:
         auto* peek = second->findChild<RoundtableFrequencyPeek*>();
         QVERIFY(peek != nullptr && peek->isOpen());
         const SpectrumWidget::RoundtableInspectorSpot spot = second->roundtableInspectorSpot(p.sliceId(), 14230000);
-        QVERIFY(!spot.flags.isEmpty());
         QCOMPARE(second->roundtableInspectorRect(), peek->inspectorRect());
-        QCOMPARE(peek->inspectorRect(), placeRoundtableInspector(spot.pan, spot.dialX, spot.flags, spot.flagFlipped, peek->height()));
+        QCOMPARE(peek->inspectorRect(), placeRoundtableDetails(spot.below, spot.above, spot.anchorLeft, peek->height(),
+                                                               spot.upwardAnchorLeft).rect);
         // A resize moves it with the spot, not by the one it had.
-        second->resize(second->width() - 60, second->height());
+        const int widthBefore = second->width();
+        second->resize(widthBefore - 60, second->height());
         settle();
+        QCOMPARE(second->width(), widthBefore - 60);
         const SpectrumWidget::RoundtableInspectorSpot after = second->roundtableInspectorSpot(p.sliceId(), 14230000);
-        QVERIFY(after.pan.contains(peek->inspectorRect()));
+        const RoundtableDetailsPlacement placed = placeRoundtableDetails(after.below, after.above, after.anchorLeft, 2000,
+                                                                        after.upwardAnchorLeft);
+        QVERIFY((placed.upward ? after.above : after.below).contains(peek->inspectorRect()));
         QCOMPARE(second->roundtableInspectorRect(), peek->inspectorRect());
         // A view on another pan: a change of pan is a close and an open.
         peek->closePeek();
@@ -3341,7 +3642,38 @@ int main(int argc, char** argv)
     app.setAttribute(Qt::AA_Use96Dpi, true);
     TstRoundtableDesktopFlow test;
     QTEST_SET_MAIN_SOURCE_PATH
-    return QTest::qExec(&test, argc, argv);
+    // 83 to 108 s by itself on GitHub's Linux runner and past ctest's 120 s
+    // there twice, every case that finished passing: each case builds a whole
+    // MainWindow (several a Core and a window of it too). Three groups run
+    // as their own ctest entries, tst_roundtable_desktop_flow_tags,
+    // _inspector and _hosting (tests/CMakeLists.txt); the rest, the two
+    // whole flows, as tst_roundtable_desktop_flow. The window of the Core's
+    // flow compares its screens with the Everything flow's, so those two
+    // stay together in the rest, in this order. The limit is not raised.
+    const std::optional<QStringList> arguments = NereusSDR::TestFunctionGroups::arguments(
+        test.metaObject(), app.arguments(), "NEREUS_ROUNDTABLE_DESKTOP_FLOW_GROUP",
+        {{QStringLiteral("tags"),
+          {QStringLiteral("frequencyTagsPresentStructureImmediatelyAndCoalesceSampleBursts"),
+           QStringLiteral("aTagViewsAFrequencyWithoutTuning"),
+           QStringLiteral("removingAPanEndsItsView"),
+           QStringLiteral("everyFlagOnTheInspectorsFrequencyReadsOpen"),
+           QStringLiteral("aFlagsSMeterChoiceIsThisWindowsAloneOnARadio"),
+           QStringLiteral("aFlagsSMeterChoiceIsThisWindowsAloneOnACore")}},
+         {QStringLiteral("inspector"),
+          {QStringLiteral("theInspectorsRoutesMoveNothingInTheEverythingPlacement"),
+           QStringLiteral("theInspectorsRoutesMoveNothingInAWindowOfTheCore"),
+           QStringLiteral("yourOwnInspectorFollowsTheActiveSliceToItsPan"),
+           QStringLiteral("theInspectorStaysOnThePanWhereYouOpenedIt"),
+           QStringLiteral("aMissingRadioIsNotCalledTransmitting"),
+           QStringLiteral("aFlagLineWithNoFrequencyShowsTheMenuGreyed"),
+           QStringLiteral("theFlagsSourceFollowsTheMeterChoice"),
+           QStringLiteral("theDetailsOpenOverTheWaterfallFromEveryRoute"),
+           QStringLiteral("aPanWithoutTheActiveSlicePlacesByItsOwnFlag")}},
+         {QStringLiteral("hosting"),
+          {QStringLiteral("aHostingWindowViewsAnotherSliceAndMovesNothing"),
+           QStringLiteral("aHostingWindowFollowsItsOwnSliceAndNeverThePhones"),
+           QStringLiteral("aRemoteWindowViewsAnotherSliceAndMovesNothing")}}});
+    return arguments ? QTest::qExec(&test, *arguments) : 1;
 }
 
 #include "tst_roundtable_desktop_flow.moc"

@@ -20,9 +20,9 @@
 // tst_dss_row_tee.cpp's stopOnTx_freezesBothPanesTogether, which
 // documents the same trap).
 //
-// A 400x200 widget's waterfall image lands at 88 px tall with the
-// default 0.40 spectrum split (int(200*0.6) - kFreqScaleH(28) -
-// kDividerH(4) = 88), so qRound(88/96.0) clamps to an automatic divider
+// A 400x200 widget's waterfall image lands at about 100 px tall with the
+// default 0.40 spectrum split (int(200*0.6) - kFreqScaleH(16, 28 before
+// 2026-11-17) - kDividerH(4) = 100), so qRound(100/96.0) gives an automatic divider
 // of 1 -- every test below that wants a MANUAL divider therefore calls
 // setDssRowDivider() explicitly rather than relying on that widget size
 // to produce anything but Match's default 1:1 behaviour.
@@ -132,8 +132,8 @@ private slots:
 
     // Acceptance: divider 0; resize so the waterfall is tall, then
     // short; each time effectiveDssRowDividerForTest() equals
-    // clamp(qRound(h / 96), 1, 64) where h is the waterfall image height
-    // read through waterfallHeightForTest(). The two heights below give
+    // clamp(qRound(h / 96), 1, 64) where h is the rows the waterfall
+    // shows, read through waterfallVisibleRowsForTest(). The two heights below give
     // two different dividers (12 and 1), one of them greater than 1.
     void autoDivider_tracksWaterfallHeight()
     {
@@ -144,7 +144,7 @@ private slots:
         w.resize(400, 2000);
         w.show();
         QVERIFY(QTest::qWaitForWindowExposed(&w));
-        const int tallHeight = w.waterfallHeightForTest();
+        const int tallHeight = w.waterfallVisibleRowsForTest();
         const int tallExpected = std::clamp(
             qRound(double(tallHeight) / kDssVisibleRows),
             1, SpectrumWidget::kDssMaxAutoRowDivider);
@@ -152,7 +152,10 @@ private slots:
         QVERIFY(tallExpected > 1);
 
         w.resize(400, 200);
-        const int shortHeight = w.waterfallHeightForTest();
+        // Screen-thread plan (D7): a size the waterfall's buffer cannot
+        // show is taken once the resize settles (150 ms).
+        QTRY_VERIFY(!w.resizeSettlingForTest());
+        const int shortHeight = w.waterfallVisibleRowsForTest();
         const int shortExpected = std::clamp(
             qRound(double(shortHeight) / kDssVisibleRows),
             1, SpectrumWidget::kDssMaxAutoRowDivider);

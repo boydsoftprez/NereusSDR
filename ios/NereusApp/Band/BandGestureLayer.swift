@@ -11,6 +11,53 @@
 // 2026-11-03: Overlay redesign D17, D18 and D20: the card and tags keep off the flags,
 // the side buttons and the dBm scale, and a frequency another flag speaks for has no tag.
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-11-16: Recording plan Task 16, each flag's Record and Play, the playing
+// bar and the Kept notice. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-16: Recording plan Task 28, the Digital Spectrum Recorder on Pan 1:
+// the time strip, the hours map, LIVE, SAVE, the past picture and a tap that
+// rewinds. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-16: Rewind plays on release: a tap in the recorder's past tunes as
+// live. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-16: A tap in the recorder's past plays at the frequency the tap
+// tunes to (on the step), not the raw tapped one. J.J. Boyd (KG4VCF),
+// AI-assisted via Claude Code.
+// 2026-11-16: A drag in from the right edge over the recorder's time strip
+// is the edge's swipe again (or moves the band with the edge Off).
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-15: a tap on a flag's letter folds it to its tag, and a tap on
+// that tag opens it again, kept per receiver on this phone. J.J. Boyd
+// (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-11-17: The recorder strip's LIVE is red while the band's own waterfall
+// looks back. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-17: Screen walk for PR 808, SAVE's panel stops left of the time
+//   strip, so its handles stay free. J.J. Boyd (KG4VCF), AI-assisted via
+//   Claude Code.
+// 2026-11-17: PR 808 design calls, zoom left of the time strip on a
+//   sideways phone; the PAST tag keeps clear of the flags. J.J. Boyd
+//   (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-17: PR 808 sheet overlap: the time strip draws under the flags'
+//   menus and panels and the step menu; on the main screen SAVE's panel
+//   is drawn over PTT and VOICE (savePanelHere); the dial and its step box
+//   wait while a flag's menu or panel or a sheet is open (sheetOver).
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-17: PR 808 part 2: PAST on every flag and folded tag (the tag on
+//   the spectrum only where no flag shows it, clear of the edge markers);
+//   Roundtable's tags keep off other devices' slice labels; a sideways
+//   flag panel with no room above PTT takes the whole band.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-17: PR 808 final overlaps: a folded tag keeps off the frequency
+//   scale and, in the past, the play label; the play label drops below a
+//   flag over it. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-19: Fixes after JJ's phone run of PR 808: a folded tag carries
+//   PAST only where the chip keeps it on its own side of its dial line, so
+//   the tag no longer jumps sides when the past starts or ends (the PAST tag
+//   on the spectrum shows where no flag or tag carries it).
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-19: Round B of those fixes: a full flag ends left of the dBm
+//   scale's arrows, so its slice letter is never under them; the Kept notice
+//   sits at the waterfall's top, clear of the talker cards and the tags at
+//   the spectrum's foot; SAVE's panel names the active slice it saves.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import NereusBand
@@ -77,6 +124,9 @@ struct BandGestureLayer: View {
     var leadingInset: CGFloat = 0
     /// The button column over this band, and whether it is folded; nil when there is none.
     var buttonColumnFolded: Bool?
+    /// A phone held sideways: zoom sits left of the recorder's time strip
+    /// (``DialLayer/zoomOrigin(kind:waterfall:sideways:trailingInset:uprightWidth:besideStrip:)``).
+    var zoomBesideStrip = false
     /// The pan's display, which a drag up or down on the frequency-scale
     /// row (the split) or on the dBm scale moves; nil leaves those places to
     /// pan the band, as everywhere else.
@@ -88,7 +138,7 @@ struct BandGestureLayer: View {
     var readout: SMeterReadout = .desktopDefaults
     /// Each flag's level, from the S-meter's RX Mode (``FlagMeterChoice``);
     /// nil shows the Core's `signalStrengthDbm` (the flag pictures).
-    var flagLevel: (@MainActor (BandSlicesModel.Entry) -> Double?)?
+    var flagLevel: (@MainActor (BandSlicesModel.Entry, BandSlicesModel.Reading) -> Double?)?
     /// The S-meter's RX Mode, which `flagLevel` follows: the flags' tag.
     var meterRxMode: SMeterRxMode = SMeterSettings.desktopDefaults.rxMode
     /// The Core refused this phone's key until a taken slice's TX button
@@ -130,6 +180,23 @@ struct BandGestureLayer: View {
     var bandStack: BandStackModel?
     /// The radio is on the air, whatever keyed it: the marks wait.
     var radioOnAir = false
+    /// Each full flag's Record and Play, the playing bar and the Kept
+    /// notice (the recording design of 2026-11-15); nil leaves Record and
+    /// Play idle and inert (the flag pictures).
+    var recordings: RecordingFlagModel?
+    /// The playing bar's All recordings… and Recording settings…; nil greys them.
+    var openAllRecordings: (() -> Void)?
+    var openRecordingSettings: (() -> Void)?
+    /// The Digital Spectrum Recorder's strip, map and past picture (Pan 1
+    /// only; the recording design's sections 6.7 and 6.8); nil shows none.
+    var dsr: DsrPanModel?
+    /// SAVE's panel is drawn here, at the band's foot; false when the
+    /// screen draws it over its own floating buttons instead (MainScreen,
+    /// PR 808: nothing floats over the save banner).
+    var savePanelHere = true
+    /// A sheet is open over the band (the screen's drop sheets): the dial
+    /// and its step box wait under it, as under a flag's menu or panel (JJ, PR 808).
+    var sheetOver = false
     @Environment(\.uprightBandWidth) private var uprightWidth
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -162,11 +229,16 @@ struct BandGestureLayer: View {
             }
         }
         .overlay {
-            if let tuning, settings.dialKind != .off {
-                GeometryReader { proxy in
-                    if let axes = band.pointGeometry(size: proxy.size) {
-                        DialLayer(tuning: tuning, slices: slices, settings: settings, layout: axes.layout,
-                                  sideways: sideways, trailingInset: trailingInset, strip: dialStrip)
+            if let tuning, settings.dialKind != .off, !sheetOver, dsr?.saving != true {
+                // While a flag's menu or panel is open the dial and its step box
+                // wait, so they never cover its controls (JJ, PR 808); PTT stays.
+                // They wait under the Save banner too, which would cover part of them.
+                DialGate(controls: flagControls) {
+                    GeometryReader { proxy in
+                        if let axes = band.pointGeometry(size: proxy.size) {
+                            DialLayer(tuning: tuning, slices: slices, settings: settings, layout: axes.layout,
+                                      sideways: sideways, trailingInset: trailingInset, strip: dialStrip)
+                        }
                     }
                 }
             }
@@ -174,6 +246,24 @@ struct BandGestureLayer: View {
         .overlay(alignment: .bottom) {
             if let tuning {
                 PadLayer(tuning: tuning)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if savePanelHere, let dsr, dsr.saving {
+                // SAVE's panel, left of the strip and the hours map, so the
+                // handles on the strip stay free beside it: on a short pan
+                // (a small phone, or sideways) the panel stood over them.
+                // Sound only saves the active slice (JJ's phone run, PR 808).
+                DsrSavePanel(model: dsr, sliceLetter: slices.active?.slice.letter ?? "A",
+                             sliceFrequencyHz: slices.active?.slice.frequencyHz)
+                    .padding(.trailing, trailingInset + DsrStripPlace.stripWidth + DsrStripPlace.mapWidth)
+            }
+        }
+        .sheet(isPresented: Binding(get: { dsr?.timeSheetOpen ?? false },
+                                    set: { dsr?.timeSheetOpen = $0 })) {
+            if let dsr {
+                DsrTimeSheet(model: dsr)
+                    .presentationDetents([.height(DsrTimeSheet.height)])
             }
         }
     }
@@ -205,12 +295,38 @@ struct BandGestureLayer: View {
         let measured = flagHeights
         let column = FlagLayout.sideColumnSize(button: FlagSideButtons.diameter(large: large))
         let olderRade = Set(entries.filter { $0.rade?.wraps == true }.map(\.id))
+        // The flags folded by their letter, read once for this layout.
+        let foldedFlags = settings.foldedFlags
+        // In the past each folded tag ends with PAST (PR 808).
+        let pastShows = dsr?.inPast == true
+        // A folded tag never sits on the frequency scale's numbers, nor on
+        // the play label ("▶ time Slice A") at the waterfall's top while it
+        // shows: one that would drops below them (PR 808 final overlaps).
+        let scaleRow = CGRect(x: 0, y: layout.frequencyScale.minY, width: layout.size.width,
+                              height: layout.frequencyScale.height)
+        let tagKeepOut = [scaleRow]
+            + (pastShows && dsr?.followsSound == true ? [DsrPictureLayer.playLabelRoom(waterfall: layout.waterfall)] : [])
+        // The dBm scale's arrows at the band's top right sit over the flags:
+        // a full flag beside them ends at their left (JJ's phone run, PR 808,
+        // the slice letter was half under them).
+        let arrowsRect = layout.dbmArrows.offsetBy(dx: -trailingInset, dy: 0)
         func place(top: CGFloat) -> [FlagPlacement] {
             FlagLayout.layout(slices: entries.map(\.slice), activeSliceId: slices.activeSliceId,
                               geometry: geometry,
                               foldedSize: { slice in
-                                  entries.first(where: { $0.id == slice.id }).map(FoldedTagView.size(for:))
-                                    ?? FlagLayout.foldedSize(frequencyText: slice.frequencyText)
+                                  guard let entry = entries.first(where: { $0.id == slice.id }) else {
+                                      return FlagLayout.foldedSize(frequencyText: slice.frequencyText)
+                                  }
+                                  // PAST grows the tag only where it stays on its own side of its line.
+                                  let usual = FoldedTagView.size(for: entry)
+                                  guard pastShows else {
+                                      return usual
+                                  }
+                                  let grown = FoldedTagView.size(for: entry, past: true)
+                                  return FlagLayout.keepsSide(lineX: geometry.x(forHz: slice.frequencyHz),
+                                                              width: Double(usual.width), wider: Double(grown.width),
+                                                              bandWidth: Double(geometry.size.width),
+                                                              lowerSideband: slice.lowerSideband) ? grown : usual
                               },
                               flagHeight: { slice in
                                   let fixed = expected[slice.id] ?? FlagLayout.flagSize.height
@@ -222,7 +338,11 @@ struct BandGestureLayer: View {
                                   }
                                   return measured[slice.id] ?? fixed
                               },
-                              sideColumn: column, top: top)
+                              sideColumn: column, top: top,
+                              folded: { foldedFlags.contains($0.letter) },
+                              keepOut: tagKeepOut,
+                              fullRight: arrowsRect.width > 0 && top < arrowsRect.maxY
+                                  ? Double(arrowsRect.minX) - Double(FlagLayout.sideGap) : nil)
         }
         // While another slice's band shows, the flags start under Back to
         // your band; sideways, where the band is short, they stay at the top
@@ -271,13 +391,16 @@ struct BandGestureLayer: View {
         // The dBm scale's arrows where DbmScaleArrows draws them: sideways, in from the rounded edge.
         let arrows = layout.dbmArrows.offsetBy(dx: -trailingInset, dy: 0)
         let dialKind = tuning == nil ? DialKind.off : settings.dialKind
+        let besideStrip = zoomBesideStrip && dsr != nil
         let zoomAt = DialLayer.zoomOrigin(kind: dialKind, waterfall: layout.waterfall, sideways: sideways,
-                                          trailingInset: trailingInset, uprightWidth: uprightWidth)
+                                          trailingInset: trailingInset, uprightWidth: uprightWidth,
+                                          besideStrip: besideStrip)
         // The band's own controls, which the edge markers keep clear of:
         // zoom and the dial as DialLayer places them (the one list the keyed
         // meters keep clear of too), and PTT.
         let controls = DialLayer.controlFrames(kind: dialKind, waterfall: layout.waterfall, sideways: sideways,
-                                               trailingInset: trailingInset, uprightWidth: uprightWidth)
+                                               trailingInset: trailingInset, uprightWidth: uprightWidth,
+                                               besideStrip: besideStrip)
             + [PttButton.frame(bandSize: layout.size, leadingInset: leadingInset)]
         let edgeRects = EdgeMarkers.rects(shown.edges, spectrumFoot: layout.spectrum.maxY,
                                           bandWidth: geometry.size.width, avoid: rects, sideways: sideways,
@@ -303,8 +426,26 @@ struct BandGestureLayer: View {
             return BandMenuHit.isEmptyBand(at: point, flags: flagAndTagRects, spots: spotRects, stations: stations,
                                            layout: layout)
         }
+        // The recorder's strip ends above the band's own controls at the waterfall's foot.
+        let dsrPlace = DsrStripPlace(waterfall: layout.waterfall, trailingInset: trailingInset, avoid: controls)
         return ZStack(alignment: .topLeading) {
-            touchSurface(geometry: geometry, emptyBand: emptyBand)
+            touchSurface(layout: layout, geometry: geometry, emptyBand: emptyBand)
+            if let dsr {
+                // The past over the waterfall, under everything that takes a touch.
+                DsrPictureLayer(model: dsr, band: band, layout: layout, geometry: geometry, place: dsrPlace,
+                                sliceLetter: slices.active?.slice.letter ?? "A",
+                                // Every flag and folded tag shows PAST; the tag only where none does.
+                                // (A slice placed off the band's edge shows no flag.)
+                                pastOnFlag: flags.contains { entry, placement in
+                                    placement.rect.intersects(CGRect(origin: .zero, size: layout.size))
+                                        && (!placement.isFolded || Self.tagCarriesPast(entry, rect: placement.rect))
+                                },
+                                flags: flagAndTagRects,
+                                avoid: flagAndTagRects + markerRects + edgeRects
+                                    + (buttonColumnFolded.map { [BandColumnLayout.frame(bandHeight: layout.size.height,
+                                                                                         leadingInset: leadingInset,
+                                                                                         folded: $0)] } ?? []))
+            }
             if let txFilterHz {
                 txFilter(txFilterHz, layout: layout, geometry: geometry)
             }
@@ -332,7 +473,9 @@ struct BandGestureLayer: View {
                                    tickFoot: layout.strip.minY,
                                    flagRects: placements.map(\.rect) + columns.values.sorted { $0.minX < $1.minX }, keyed: keyed,
                                    sliceLetter: slices.active?.slice.letter ?? "A",
+                                   // Other devices' slice labels share the tag row's height (PR 808: tags piled on them).
                                    panKeepOut: [arrows] + markerRects
+                                    + others.compactMap { BandMenuHit.stationRect($0.slice, geometry: geometry, layout: layout) }
                                     + (buttonColumnFolded.map { [BandColumnLayout.frame(bandHeight: layout.size.height,
                                                                                          leadingInset: leadingInset, folded: $0)] } ?? []),
                                    usableWidth: arrows.minX,
@@ -361,6 +504,18 @@ struct BandGestureLayer: View {
             ForEach(ordered, id: \.0.id) { pair in
                 flag(pair.0, pair.1, column: columns[pair.0.id])
             }
+            if let recordings {
+                // Under each full flag: the playing bar and the Kept notice, over the other flags.
+                RecordingFlagLayer(model: recordings,
+                                   flags: ordered.compactMap { entry, placement in
+                                       placement.isFolded ? nil
+                                           : RecordingFlagLayer.Item(slice: entry.id, letter: entry.slice.letter,
+                                                                     flag: placement.rect)
+                                   },
+                                   bandWidth: geometry.size.width, waterfallTop: layout.waterfall.minY,
+                                   waterfallRight: dsr == nil ? nil : dsrPlace.map.minX,
+                                   openAll: openAllRecordings, openSettings: openRecordingSettings)
+            }
             EdgeMarkers(slices: slices, edges: shown.edges, spectrumFoot: layout.spectrum.maxY,
                         bandWidth: geometry.size.width, avoid: rects, sideways: sideways, large: large,
                         dbmArrows: arrows, controls: controls)
@@ -370,11 +525,15 @@ struct BandGestureLayer: View {
             if let flagControls, let store = flagControls.store {
                 WideChipLayer(store: store, controls: flagControls, rect: chipRect, large: large)
             }
-            if !dialStrip {
+            if !dialStrip, !sheetOver, dsr?.saving != true {
                 // Under the Roundtable sheet zoom waits with the band; the strip keeps PTT and the dial only.
-                ZoomButtons(zoomOut: { zoom(by: 1 / TuneGestures.buttonZoomFactor, geometry: geometry) },
-                            zoomIn: { zoom(by: TuneGestures.buttonZoomFactor, geometry: geometry) })
-                    .offset(x: zoomAt.x, y: zoomAt.y)
+                // Like the dial, zoom waits while a flag's menu or panel, a sheet or the
+                // Save banner is open, so it is never half covered (JJ, PR 808).
+                DialGate(controls: flagControls) {
+                    ZoomButtons(zoomOut: { zoom(by: 1 / TuneGestures.buttonZoomFactor, geometry: geometry) },
+                                zoomIn: { zoom(by: TuneGestures.buttonZoomFactor, geometry: geometry) })
+                        .offset(x: zoomAt.x, y: zoomAt.y)
+                }
             }
             if let tuning {
                 // Over the flags: a tap outside the step menu closes it, and a drag there moves the band.
@@ -385,11 +544,8 @@ struct BandGestureLayer: View {
         .simultaneousGesture(drag(layout: layout, geometry: geometry, entries: entries, placements: placements))
         .onChange(of: dragging) { _, now in
             // A drag cancelled before it ended: its swipe springs back.
-            if !now, dragKind != .undecided {
-                if dragKind == .swipe {
-                    swipes?.cancel(reduceMotion: reduceMotion)
-                }
-                dragKind = .undecided
+            if !now {
+                dragCancelled()
             }
         }
         .overlay(alignment: .topLeading) {
@@ -397,11 +553,23 @@ struct BandGestureLayer: View {
             // open menu or panel (a slider, a scroll) is that control's
             // alone and never moves, tunes or zooms the band behind it.
             ZStack(alignment: .topLeading) {
+                if let dsr {
+                    // Over the band's drag: a drag on the strip moves time, never the band.
+                    // A drag in from the right edge stays the band's swipe (spec 11.3).
+                    // Under the flags' menus and panels and the step menu: they cover it
+                    // as they cover the band (PR 808, the strip was drawn over them).
+                    DsrStripLayer(model: dsr, place: dsrPlace,
+                                  secondsPerPoint: Double(band.settings.waterfallPeriodMs) / 1000,
+                                  edge: stripEdge(layout: layout, geometry: geometry, entries: entries,
+                                                  placements: placements),
+                                  bandLooksBack: band.lookBackLines > 0)
+                }
                 if let flagControls {
                     FlagPopoverLayer(controls: flagControls, slices: slices, flags: fullFlags, columns: columns,
                                      // The whole band, waterfall included: menus and panels hang over it.
                                      bandSize: layout.size, sideways: sideways, large: large,
-                                     transmitReason: transmitReason, wideChip: chipRect)
+                                     transmitReason: transmitReason, wideChip: chipRect,
+                                     ptt: PttButton.frame(bandSize: layout.size, leadingInset: leadingInset))
                 }
                 if let tuning {
                     StepMenuLayer(tuning: tuning, flags: flags, bandWidth: geometry.size.width, large: large,
@@ -494,7 +662,7 @@ struct BandGestureLayer: View {
         let id = entry.id
         switch placement {
         case .full:
-            VfoFlagView(entry: entry, meter: band.catalog?.meters.sMeter, readout: readout,
+            VfoFlagView(entry: entry, readings: slices.readings, meter: band.catalog?.meters.sMeter, readout: readout,
                         level: flagLevel, meterSource: FlagMeterChoice(meterRxMode),
                         openPad: tuning.map { tuning in {
                             controls?.close()
@@ -525,7 +693,13 @@ struct BandGestureLayer: View {
                         openRoundtable: toggleRoundtableLine.map { toggle in {
                             controls?.close()
                             toggle(id)
-                        } })
+                        } },
+                        rxlReadings: slices.rxlLifts,
+                        fold: {
+                            controls?.close()
+                            settings.setFlagFolded(true, letter: entry.slice.letter)
+                        },
+                        past: dsr)
                 .onTapGesture(coordinateSpace: .local) { point in
                     // Even if an ancestor recognises the tap, the DIV target never selects its band slice.
                     guard !entry.diversityOn || !FlagMetrics(large: large).diversity.contains(point) else { return }
@@ -534,10 +708,13 @@ struct BandGestureLayer: View {
                 }
                 .offset(x: rect.minX, y: rect.minY)
             if let column {
+                let recordings = recordings
                 FlagSideButtons(letter: entry.slice.letter, colour: BandColours.slice(entry.slice.colour),
                                 locked: entry.locked, dimmedWords: entry.ownerLine,
                                 showReason: { [weak slices] in slices?.showReason($0) },
                                 moreOpen: (controls?.isOpen(.more(id)) ?? false) && controls?.moreFromWideChip != true,
+                                recording: recordings?.look(slice: id) ?? .idle,
+                                blinks: recordings?.blinks ?? true,
                                 close: {
                                     if let controls {
                                         controls.closeSlice(id)
@@ -552,16 +729,36 @@ struct BandGestureLayer: View {
                                         slices.setLocked(!entry.locked, sliceId: id)
                                     }
                                 },
+                                record: {
+                                    controls?.close()
+                                    Task { await recordings?.tapRecord(slice: id) }
+                                },
+                                play: {
+                                    controls?.close()
+                                    Task { await recordings?.tapPlay(slice: id) }
+                                },
                                 more: { controls?.toggle(.more(id)) })
                     .offset(x: column.minX, y: column.minY)
             }
         case .folded:
+            let letterFolded = settings.flagFolded(entry.slice.letter)
             FoldedTagView(entry: entry, activate: {
                 controls?.close()
+                // A flag folded by its letter opens again; either way the slice becomes active.
+                if letterFolded {
+                    settings.setFlagFolded(false, letter: entry.slice.letter)
+                }
                 slices.activate(id)
-            }, openDiversity: { controls?.openDiversity(entry) })
+            }, openDiversity: { controls?.openDiversity(entry) }, opensFlag: letterFolded,
+               past: Self.tagCarriesPast(entry, rect: rect) ? dsr : nil)
                 .offset(x: rect.minX, y: rect.minY)
         }
+    }
+
+    /// The folded tag was laid out with room for PAST at its end: the chip
+    /// kept it on its own side of its line (``FlagLayout/keepsSide``).
+    static func tagCarriesPast(_ entry: BandSlicesModel.Entry, rect: CGRect) -> Bool {
+        rect.width >= FoldedTagView.size(for: entry, past: true).width - 0.5
     }
 
     /// The TX filter while keyed (the board's `.pan__tx`): a wash in the
@@ -614,12 +811,13 @@ struct BandGestureLayer: View {
 
     /// The band's own surface: the taps and the pinch, and under them the
     /// hold (``BandHoldSurface``), which opens the band menu.
-    private func touchSurface(geometry: BandGeometry, emptyBand: @escaping (CGPoint) -> Bool) -> some View {
+    private func touchSurface(layout: BandLayout, geometry: BandGeometry,
+                              emptyBand: @escaping (CGPoint) -> Bool) -> some View {
         BandHoldSurface(enabled: bandMenu != nil) { point in
             held(at: point, geometry: geometry, emptyBand: emptyBand)
         }
             .contentShape(Rectangle())
-            .gesture(taps(geometry: geometry))
+            .gesture(taps(layout: layout, geometry: geometry))
             .simultaneousGesture(pinch(geometry: geometry), including: settings.pinchToZoom ? .all : .none)
             .accessibilityElement()
             .accessibilityIdentifier("bandSurface")
@@ -651,40 +849,89 @@ struct BandGestureLayer: View {
                 state = true
             }
             .onChanged { value in
-                // While the band menu is open the finger that opened it moves nothing.
-                guard !pinching, !menuOpen || dragger.target != nil else {
-                    return
-                }
-                if dragKind == .undecided {
-                    dragKind = swipeBegins(value, layout: layout) ? .swipe : .band
-                }
-                if dragKind == .swipe {
-                    if let origin = swipes?.drag?.origin {
-                        swipes?.move(SwipeShortcuts.inward(origin, value.translation))
-                    }
-                    return
-                }
-                dragger.changed(from: value.startLocation, translation: value.translation.width,
-                                rise: value.translation.height, geometry: geometry, entries: entries,
-                                placements: placements, band: band, slices: slices, dragToTune: settings.dragToTune,
-                                layout: layout, display: display)
-                // The frequency under the finger, for the cursor readout.
-                band.cursorHz = geometry.hz(forX: Double(value.location.x))
+                dragChanged(start: value.startLocation, translation: value.translation, location: value.location,
+                            layout: layout, geometry: geometry, entries: entries, placements: placements)
             }
             .onEnded { value in
-                let kind = dragKind
-                dragKind = .undecided
-                if kind == .swipe {
-                    if let swipes, let origin = swipes.drag?.origin {
-                        swipes.end(distance: SwipeShortcuts.inward(origin, value.translation),
-                                   predicted: SwipeShortcuts.inward(origin, value.predictedEndTranslation),
-                                   reduceMotion: reduceMotion)
-                    }
-                    return
-                }
-                dragger.ended(slices: slices)
-                band.cursorHz = nil
+                dragEnded(translation: value.translation, predicted: value.predictedEndTranslation)
             }
+    }
+
+    /// The drag so far, from wherever it was seen: the band's own drag, or
+    /// the recorder's strip handing over one that begins at the right edge.
+    private func dragChanged(start: CGPoint, translation: CGSize, location: CGPoint, layout: BandLayout,
+                             geometry: BandGeometry, entries: [BandSlicesModel.Entry], placements: [FlagPlacement]) {
+        // While the band menu is open the finger that opened it moves nothing.
+        guard !pinching, !menuOpen || dragger.target != nil else {
+            return
+        }
+        if dragKind == .undecided {
+            dragKind = swipeBegins(start: start, translation: translation, layout: layout) ? .swipe : .band
+        }
+        if dragKind == .swipe {
+            if let origin = swipes?.drag?.origin {
+                swipes?.move(SwipeShortcuts.inward(origin, translation))
+            }
+            return
+        }
+        dragger.changed(from: start, translation: translation.width,
+                        rise: translation.height, geometry: geometry, entries: entries,
+                        placements: placements, band: band, slices: slices, dragToTune: settings.dragToTune,
+                        layout: layout, display: display)
+        // The frequency under the finger, for the cursor readout.
+        band.cursorHz = geometry.hz(forX: Double(location.x))
+    }
+
+    private func dragEnded(translation: CGSize, predicted: CGSize) {
+        let kind = dragKind
+        dragKind = .undecided
+        if kind == .swipe {
+            if let swipes, let origin = swipes.drag?.origin {
+                swipes.end(distance: SwipeShortcuts.inward(origin, translation),
+                           predicted: SwipeShortcuts.inward(origin, predicted),
+                           reduceMotion: reduceMotion)
+            }
+            return
+        }
+        dragger.ended(slices: slices)
+        band.cursorHz = nil
+    }
+
+    /// A drag cancelled before it ended: its swipe springs back.
+    private func dragCancelled() {
+        if dragKind != .undecided {
+            if dragKind == .swipe {
+                swipes?.cancel(reduceMotion: reduceMotion)
+            }
+            dragKind = .undecided
+        }
+    }
+
+    /// The edge zone under the recorder's strip (spec 11.3): a drag that
+    /// starts there and heads in is the band's, as it would be with no strip
+    /// over it, so the edge opens what it is set to, or with the edge Off
+    /// moves the band. Every other drag on the strip moves time.
+    private func stripEdge(layout: BandLayout, geometry: BandGeometry, entries: [BandSlicesModel.Entry],
+                           placements: [FlagPlacement]) -> DsrStripEdge {
+        let foot = PttButton.frame(bandSize: layout.size, leadingInset: leadingInset).minY
+            - SwipeShortcuts.aboveControls
+        let origin: (CGPoint) -> SwipeOrigin? = { [leadingInset, trailingInset] start in
+            SwipeShortcuts.edgeOrigin(start: start, bandSize: layout.size, zoneFoot: foot,
+                                      leadingInset: leadingInset, trailingInset: trailingInset)
+        }
+        return DsrStripEdge(
+            inZone: { origin($0) != nil },
+            claims: { start, translation in
+                origin(start).map { SwipeShortcuts.claims($0, translation: translation) } ?? false
+            },
+            changed: { start, translation, location in
+                dragChanged(start: start, translation: translation, location: location, layout: layout,
+                            geometry: geometry, entries: entries, placements: placements)
+            },
+            ended: { translation, predicted in
+                dragEnded(translation: translation, predicted: predicted)
+            },
+            cancelled: { dragCancelled() })
     }
 
     /// The band menu is open.
@@ -714,28 +961,34 @@ struct BandGestureLayer: View {
     /// A drag that starts in a live edge zone and heads in begins its
     /// swipe; any other is the band's (spec 11.3: 18 points at each edge,
     /// ending above PTT; Off gives the edge back to the band).
-    private func swipeBegins(_ value: DragGesture.Value, layout: BandLayout) -> Bool {
+    private func swipeBegins(start: CGPoint, translation: CGSize, layout: BandLayout) -> Bool {
         guard let swipes else {
             return false
         }
         let foot = PttButton.frame(bandSize: layout.size, leadingInset: leadingInset).minY
             - SwipeShortcuts.aboveControls
-        guard let origin = SwipeShortcuts.edgeOrigin(start: value.startLocation, bandSize: layout.size,
+        guard let origin = SwipeShortcuts.edgeOrigin(start: start, bandSize: layout.size,
                                                      zoneFoot: foot, leadingInset: leadingInset,
                                                      trailingInset: trailingInset),
-              SwipeShortcuts.claims(origin, translation: value.translation), swipes.begin(origin) else {
+              SwipeShortcuts.claims(origin, translation: translation), swipes.begin(origin) else {
             return false
         }
-        swipes.move(SwipeShortcuts.inward(origin, value.translation))
+        swipes.move(SwipeShortcuts.inward(origin, translation))
         return true
     }
 
     /// A tap tunes at once whenever a double tap would do the same thing;
     /// it waits to rule out a double tap only when the two differ.
-    private func taps(geometry: BandGeometry) -> AnyGesture<Void> {
+    private func taps(layout: BandLayout, geometry: BandGeometry) -> AnyGesture<Void> {
         let action = settings.doubleTapAction
         let single = SpatialTapGesture(count: 1).onEnded { value in
-            tap(atX: value.location.x, geometry: geometry)
+            // In the recorder's past a tap tunes as live, and plays the
+            // active slice from the picture's top when it is not playing
+            // yet, at the frequency the tap tuned it to.
+            let tuned = tap(atX: value.location.x, geometry: geometry)
+            if let dsr, let tuned, layout.waterfall.contains(value.location) {
+                dsr.tapWaterfall(pointsDown: Double(value.location.y - layout.waterfall.minY), hz: tuned)
+            }
         }
         let double = SpatialTapGesture(count: 2).onEnded { value in
             doubleTap(action, atX: value.location.x, geometry: geometry)
@@ -780,21 +1033,25 @@ struct BandGestureLayer: View {
                                              spanLimits: spanLimits), byHand: ended)
     }
 
-    private func tap(atX x: CGFloat, geometry: BandGeometry) {
+    /// The frequency the tap tuned the active slice to, nil when it tuned nothing.
+    @discardableResult
+    private func tap(atX x: CGFloat, geometry: BandGeometry) -> Double? {
         // The lift that ends the hold opening the band menu tunes nothing.
         guard !menuOpen else {
-            return
+            return nil
         }
         if foreign.openNote != nil {
             // A touch on the band closes an open note, and tunes nothing.
             foreign.openNote = nil
-            return
+            return nil
         }
         guard settings.tapToTune, let active = slices.active else {
-            return
+            return nil
         }
-        slices.tap(to: TuneGestures.tapped(atX: x, geometry: geometry, snap: settings.snapTapToStep,
-                                           stepHz: snapStep(active)))
+        let hz = TuneGestures.tapped(atX: x, geometry: geometry, snap: settings.snapTapToStep,
+                                     stepHz: snapStep(active))
+        slices.tap(to: hz)
+        return slices.isTunable(active) ? hz : nil
     }
 
     /// Tune writes to the active slice, even with tap-to-tune off; Center
@@ -1011,6 +1268,31 @@ struct StepMenuLayer: View {
 
 /// The open number pad at the foot of the band, over a clear layer whose
 /// tap closes it.
+/// Draws the dial only while no flag has a menu or panel open.
+private struct DialGate<Content: View>: View {
+    let controls: FlagControls?
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if let controls {
+            Observing(controls: controls, content: content)
+        } else {
+            content()
+        }
+    }
+
+    private struct Observing: View {
+        @ObservedObject var controls: FlagControls
+        @ViewBuilder let content: () -> Content
+
+        var body: some View {
+            if controls.open == nil {
+                content()
+            }
+        }
+    }
+}
+
 private struct PadLayer: View {
     @ObservedObject var tuning: BandTuningModel
 

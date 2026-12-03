@@ -1,5 +1,18 @@
 // no-port-check: NereusSDR-original content catalog and lossless meter adapter.
 // Modification history (NereusSDR):
+//   2026-11-30 - The QRZ lookup applet (applet:qrz), hidden until a lookup
+//                 or the panels list asks for it. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
+//   2026-11-25 - The Roundtable controls applet (applet:roundtable_controls),
+//                 placed under Roundtable. Brian Sutton (W4KZO), AI-assisted
+//                 via xAI Grok.
+//   2026-11-30 - Every runtimeChanged goes through notifyRuntimeChanged,
+//                 which begin/endRuntimeChanges hold for one signal at the
+//                 end of a batch. Brian Sutton (W4KZO), AI-assisted via xAI
+//                 Grok.
+//   2026-11-30 - PR 822 review fix round: covered by a test of nested
+//                 batches (tst_container_content_host). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-06 - A factory widget can report its own free canvas hint and
 //                 minimum, and a type can name a new entry's rect size
 //                 (setNewEntryCanvasSize). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -74,6 +87,12 @@
 //   2026-10-25 - makeEntry applies MeterItem::applyNewItemDefaults() to new
 //                 items. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-11-15 - The Recordings applet (applet:recordings), placed hidden,
+//                 recording plan Task 7. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-11-16 - The Voice keyer applet (applet:voice_keyer), placed hidden,
+//                 recording plan Task 12. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-24 - The Roundtable applet (applet:roundtable), Roundtable plan
 //                 Task 13, by J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -265,9 +284,9 @@ ContainerContentRegistry::~ContainerContentRegistry()
 }
 // The Main Panel's first-launch order: the S-Meter first, the Mod Monitor
 // second at the time it is placed, the SSB Mod Monitor directly under it,
-// every other applet after the ones already there. The first launch and
-// Reset Default Layout both place through this, so a reset draws what a
-// first launch draws.
+// Roundtable controls directly under Roundtable, every other applet after
+// the ones already there. The first launch and Reset Default Layout both
+// place through this, so a reset draws what a first launch draws.
 void ContainerContentRegistry::placeFirstLaunchApplet(QVector<ContentEntry>& contents,
                                                       const ContentEntry& entry)
 {
@@ -283,6 +302,14 @@ void ContainerContentRegistry::placeFirstLaunchApplet(QVector<ContentEntry>& con
             }
         }
         contents.append(entry);
+    } else if (entry.typeId == QLatin1String("applet:roundtable_controls")) {
+        for (int i = 0; i < contents.size(); ++i) {
+            if (contents[i].typeId == QLatin1String("applet:roundtable")) {
+                contents.insert(i + 1, entry);
+                return;
+            }
+        }
+        contents.append(entry);
     } else {
         contents.append(entry);
     }
@@ -290,12 +317,16 @@ void ContainerContentRegistry::placeFirstLaunchApplet(QVector<ContentEntry>& con
 
 // CW transmit (R-CW-44): the CWX applet is placed hidden until asked for
 // (Tools > CWX, the status-bar CWX label, CAT ZZKO), as its registration
-// says. The SSB Mod Monitor starts off and is one click away in the panels
-// list. Every other applet keeps its first-launch state.
+// says. The SSB Mod Monitor, the Recordings panel, the Voice keyer and the
+// QRZ lookup start off and are one click away in the panels list. Every
+// other applet keeps its first-launch state.
 ContentEntry ContainerContentRegistry::firstLaunchEntry(ContentEntry entry)
 {
     if (entry.typeId == QLatin1String("applet:cwx")
-        || entry.typeId == QLatin1String("applet:ssb_mod_monitor")) {
+        || entry.typeId == QLatin1String("applet:ssb_mod_monitor")
+        || entry.typeId == QLatin1String("applet:recordings")
+        || entry.typeId == QLatin1String("applet:voice_keyer")
+        || entry.typeId == QLatin1String("applet:qrz")) {
         entry.visible = false;
     }
     return entry;
@@ -307,7 +338,7 @@ QString ContainerContentRegistry::appletTypeForVisibilityId(const QString& id)
         {"Rx","rx"},{"Display","Display"},{"Tx","TX"},{"PhoneCw","PHCW"},
         {"Rade","RADE"},{"Vax","vax"},{"PureSignal","pure_signal"},
         {"ModMon","mod_monitor"},{"SsbModMon","ssb_mod_monitor"},{"Tci","tci"},{"ClientChain","tci_clients"},
-        {"Cat","cat"},{"Cwx","cwx"},{"Amp","amp"},{"Tuner","tuner"},{"Rotor","rotor"},{"Roundtable","roundtable"},{"RfKit","RfKit"},
+        {"Cat","cat"},{"Cwx","cwx"},{"Amp","amp"},{"Tuner","tuner"},{"Rotor","rotor"},{"Roundtable","roundtable"},{"RoundtableControls","roundtable_controls"},{"Recordings","recordings"},{"VoiceKeyer","voice_keyer"},{"Qrz","qrz"},{"RfKit","RfKit"},
         {"SMeter","s_meter"}};
     return aliases.contains(id) ? QStringLiteral("applet:") + aliases.value(id) : QString();
 }
@@ -331,10 +362,10 @@ void ContainerContentRegistry::attachSingleton(const QString& typeId, QWidget* w
             m_originalParents.remove(widget); m_nativeSizes.remove(widget);
             if (m_attachedIdentities.value(typeId) != widget) { return; }
             m_singletons.remove(typeId); m_attachedIdentities.remove(typeId);
-            ++m_generation; emit runtimeChanged();
+            ++m_generation; notifyRuntimeChanged();
         });
     }
-    ++m_generation; emit runtimeChanged();
+    ++m_generation; notifyRuntimeChanged();
 }
 QWidget* ContainerContentRegistry::singletonView(const QString& typeId) const { return m_singletons.value(typeId); }
 QSize ContainerContentRegistry::singletonCanvasMinimum(const QString& typeId) const {return m_nativeSizes.value(singletonView(typeId)).editMinimum.expandedTo(QSize(24,24));}
@@ -368,7 +399,7 @@ void ContainerContentRegistry::setAvailable(const QString& typeId, bool availabl
     const QString value = available ? QString() : (reason.isEmpty() ? QStringLiteral("This capability is unavailable") : reason);
     if (m_unavailable.value(typeId) == value) { return; }
     if (available) { m_unavailable.remove(typeId); } else { m_unavailable[typeId] = value; }
-    ++m_generation; emit runtimeChanged();
+    ++m_generation; notifyRuntimeChanged();
 }
 bool ContainerContentRegistry::isAvailable(const QString& typeId) const
 {
@@ -501,6 +532,10 @@ QVector<ContentDescriptor> ContainerContentRegistry::descriptors() const {
     add(QStringLiteral("applet:tuner"), QStringLiteral("4O3A Tuner Genius"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:rotor"), QStringLiteral("Rotor"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:roundtable"), QStringLiteral("Roundtable"), ContentGroup::Panels, true);
+    add(QStringLiteral("applet:roundtable_controls"), QStringLiteral("Roundtable controls"), ContentGroup::Panels, true);
+    add(QStringLiteral("applet:recordings"), QStringLiteral("Recordings"), ContentGroup::Panels, true);
+    add(QStringLiteral("applet:voice_keyer"), QStringLiteral("Voice keyer"), ContentGroup::Panels, true);
+    add(QStringLiteral("applet:qrz"), QStringLiteral("QRZ"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:RfKit"), QStringLiteral("RF-Kit RF2K-S"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:s_meter"), QStringLiteral("S-Meter"), ContentGroup::Panels, true);
     for (auto& descriptor : result) {
@@ -686,6 +721,27 @@ void ContainerContentRegistry::registerWidgetFactory(const QString& typeId, cons
     if (!m_widgetFactories.contains(typeId)) { m_widgetFactoryOrder.append(typeId); }
     m_widgetFactories.insert(typeId, {stored, std::move(factory), properties, {}});
     ++m_generation;
+    notifyRuntimeChanged();
+}
+void ContainerContentRegistry::beginRuntimeChanges()
+{
+    ++m_runtimeDeferral;
+}
+void ContainerContentRegistry::endRuntimeChanges()
+{
+    if (m_runtimeDeferral == 0) { return; }
+    --m_runtimeDeferral;
+    if (m_runtimeDeferral == 0 && m_runtimeChangePending) {
+        m_runtimeChangePending = false;
+        emit runtimeChanged();
+    }
+}
+void ContainerContentRegistry::notifyRuntimeChanged()
+{
+    if (m_runtimeDeferral > 0) {
+        m_runtimeChangePending = true;
+        return;
+    }
     emit runtimeChanged();
 }
 void ContainerContentRegistry::unregisterWidgetFactory(const QString& typeId)
@@ -693,7 +749,7 @@ void ContainerContentRegistry::unregisterWidgetFactory(const QString& typeId)
     if (!m_widgetFactories.remove(typeId)) { return; }
     m_widgetFactoryOrder.removeAll(typeId);
     ++m_generation;
-    emit runtimeChanged();
+    notifyRuntimeChanged();
 }
 bool ContainerContentRegistry::hasWidgetFactory(const QString& typeId) const { return m_widgetFactories.contains(typeId); }
 QVector<ContentProperty> ContainerContentRegistry::declaredProperties(const QString& typeId) const

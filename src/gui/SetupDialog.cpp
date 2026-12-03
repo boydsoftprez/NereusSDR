@@ -8,6 +8,18 @@
 // behaviour rules consulted while implementing visibility wiring.
 //
 // Modification history (NereusSDR):
+//   2026-11-17 - Diagnostics > Export / Import's Open TX Profile... selects
+//                the TX Profile page. Brian Sutton (W4KZO), AI-assisted via
+//                xAI Grok.
+//   2026-11-17 - Cores > Recordings is Mixed scope: it also carries this
+//                computer's VOICE button switch. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-11-16 - Cores > Digital Spectrum Recorder (DsrSetupPage, Core
+//                scope), before Recordings, recording plan Task 26.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-15 - Cores > Recordings (RecordingsSetupPage, Core scope),
+//                recording plan Task 8. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-10-24 - General > Filters (GeneralFiltersPage, Core scope), Thetis's
 //                tpFilters tab with its "Limit filter edges to sidebands"
 //                box. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
@@ -243,6 +255,8 @@
 #include "setup/ThisCorePage.h"
 #include "setup/CoresSetupPage.h"
 #include "setup/CoreAudioSetupPage.h"
+#include "setup/DsrSetupPage.h"
+#include "setup/RecordingsSetupPage.h"
 #include "gui/RemoteMediaController.h"
 #include "gui/RemoteTelemetryController.h"
 #include "setup/HardwareDdcRoutingPage.h"
@@ -1873,6 +1887,27 @@ void SetupDialog::buildTree()
         return page;
     });
 
+    // Recording plan Task 26: the Core's Digital Spectrum Recorder (spec 3
+    // "Recorder Setup", 6.7), before Recordings as the spec places it.
+    // Core: every device shares it and this window stores none of it.
+    registerPage(cores, "Digital Spectrum Recorder", SetupScope::Core, [this]() -> QWidget* {
+        auto* page = new DsrSetupPage(m_model ? m_model->recordings() : nullptr);
+        connect(page, &DsrSetupPage::recordingsWindowRequested,
+                this, &SetupDialog::recordingsWindowRequested);
+        return page;
+    });
+
+    // Recording plan Task 8: the Core's recording settings (spec 6.5),
+    // through the model's recordings access, which every device shares.
+    // Mixed: it also carries this computer's own switch for VOICE in the
+    // TUNE / MOX row, which stays usable with no Core.
+    registerPage(cores, "Recordings", SetupScope::Mixed, [this]() -> QWidget* {
+        auto* page = new RecordingsSetupPage(m_model ? m_model->recordings() : nullptr);
+        connect(page, &RecordingsSetupPage::recordingsWindowRequested,
+                this, &SetupDialog::recordingsWindowRequested);
+        return page;
+    });
+
     // ── Hardware ─────────────────────────────────────────────────────────────
     QTreeWidgetItem* hardware = addCategory("Hardware");
 
@@ -2414,7 +2449,13 @@ void SetupDialog::buildTree()
     registerPage(diagnostics, "Settings Validation", SetupScope::Mixed,
                  [this] { return new SettingsValidationPage(m_model); });
     registerPage(diagnostics, "Export / Import", SetupScope::ThisComputer,
-                 [this] { return new ExportImportConfigPage(m_model); });
+                 [this]() -> QWidget* {
+        auto* page = new ExportImportConfigPage(m_model);
+        connect(page, &ExportImportConfigPage::txProfilePageRequested, this, [this] {
+            selectPage(QStringLiteral("TX Profile"));
+        });
+        return page;
+    });
     // Remote-window parity Task 22 (R-R3-49): in a remote window the page
     // also shows the Core's recent log.
     registerPage(diagnostics, "Logs", SetupScope::ThisComputer,

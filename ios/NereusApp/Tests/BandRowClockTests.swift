@@ -170,6 +170,34 @@ struct BandRowClockTests {
         }
     }
 
+    /// PR 808: a stretch the band was not sent (the phone in another app)
+    /// ends how far back the band's own picture runs whole: the recorder
+    /// draws the past from the Core past it, not the band's black gap.
+    @Test("the band's own whole reach stops at a gap in its rows")
+    func continuousReachStopsAtAGap() throws {
+        let band = try Self.band(stacked: false)
+        band.settings.waterfallPeriodMs = 100
+        var now = 1000.0
+        band.lineClock = { now }
+        band.receive(.context(try #require(BandFlagShotTests.context(fps: 10))))
+        // 30 s of rows, three minutes away, then 60 s more.
+        for sequence in 0..<300 {
+            now = 1000 + Double(sequence) / 10
+            band.receive(.displayFrame(Self.capture(sequence: UInt32(sequence + 1),
+                                                    stamp: UInt64(sequence + 1) * 100_000_000)))
+        }
+        for sequence in 0..<600 {
+            now = 1210 + Double(sequence) / 10
+            band.receive(.displayFrame(Self.capture(sequence: UInt32(sequence + 301),
+                                                    stamp: 210_000_000_000 + UInt64(sequence) * 100_000_000)))
+        }
+        _ = band.prepareToDraw(size: CGSize(width: 400, height: 200), scale: 1)
+        #expect(band.mostLookBackSeconds > 200)
+        // Back to the gap, less the picture's own height.
+        #expect(band.continuousLookBackSeconds < 60)
+        #expect(band.continuousLookBackSeconds > 30)
+    }
+
     @Test("rewind reaches old low-FPS history through a newer high-FPS viewport")
     func mixedRateRewindReachesOlderHistory() throws {
         let band = try Self.band(stacked: false)
@@ -411,6 +439,37 @@ struct BandRowClockTests {
         #expect(waited, "the lines waited for the clock")
         #expect(await ShotWait.until { band.state.linesWaiting == 0 && band.state.history.linesAppended == before + 20 })
         try await ShotWait.requireBandShown(band, in: window, after: ready)
+    }
+
+    @Test("a hidden tab's band keeps each frame's extras: the Core's levels still go in")
+    func aHiddenTabKeepsTheExtras() async throws {
+        let band = try Self.band(stacked: false)
+        let tab = TabShown()
+        let window = try BandFlagShotTests.window(size: CGSize(width: 402, height: 874))
+        window.rootViewController = ShotHosting.host(TabbedBand(tab: tab, band: band))
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        _ = try await ShotWait.requireBandLaidOut(band, in: window)
+        tab.shown = false
+        #expect(await ShotWait.until(seconds: 10) { !band.pacingLines })
+        band.gates = MediaFeatureGates(agreedMinor: 11) { _ in 1 }
+        try #require(band.state.expectsExtras)
+        // The frame asks for a draw, which a hidden band leaves to the
+        // view's own draw: the frame waits for its extras.
+        band.receive(.displayFrame(BandFixturesForApp.frame(sequence: 1)))
+        band.receive(.displayExtras(DisplayExtras(endpointId: 1, contextGeneration: 1, encoderSequence: 1,
+            waterfallLevels: .init(lowDbm: -131, highDbm: -71))))
+        #expect(band.state.history.heldLevels == WaterfallHistory.Levels(lowDbm: -131, highDbm: -71),
+                "the hidden band dropped the frame's extras")
+        // Hidden, each later frame's levels go in as well.
+        try await Task.sleep(for: .milliseconds(50))
+        band.receive(.displayFrame(BandFixturesForApp.frame(sequence: 2)))
+        band.receive(.displayExtras(DisplayExtras(endpointId: 1, contextGeneration: 1, encoderSequence: 2,
+            waterfallLevels: .init(lowDbm: -127, highDbm: -67))))
+        #expect(band.state.history.heldLevels == WaterfallHistory.Levels(lowDbm: -127, highDbm: -67))
     }
 
     #if DEBUG

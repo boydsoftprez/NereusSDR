@@ -9,6 +9,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-02 - m_reconciledDocument: a commit that only shows or hides
+//                 applets skips the container property pass (and its
+//                 re-polish). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-10-26 - clearItemHistory() reaches added S-meter dials. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - setTransmitting reaches widget content fade overlays;
@@ -639,6 +643,10 @@ private:
     QMap<QString, std::optional<SavedScreen>> m_documentScreen;
     // Each container in the document last reconciled, for what sizes it.
     QMap<QString, ContainerDocument> m_documentSizing;
+    // The whole document last reconciled (revision included), so a commit
+    // that only shows or hides applets is told from any other.
+    WorkspaceDocument m_reconciledDocument;
+    bool m_haveReconciledDocument = false;
     // Floating windows shown away from their remembered place.
     QSet<QString> m_displaced;
     QString m_storageError;

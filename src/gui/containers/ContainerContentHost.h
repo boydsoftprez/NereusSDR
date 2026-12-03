@@ -1,6 +1,9 @@
 #pragma once
 // no-port-check: NereusSDR-original committed mixed-content projection.
 // Modification history (NereusSDR):
+//   2026-12-01 - containsTypeId reports a reconciled entry's type without
+//                 walking meter items. Brian Sutton (W4KZO), AI-assisted
+//                 via xAI Grok.
 //   2026-10-26 - Fade on RX / Fade on TX for widget-factory rows: each row
 //                 gets ContentFade's overlay, setTransmitting hands it the
 //                 transmit state (a row created later starts in it), and a
@@ -76,6 +79,8 @@ public:
     bool needsReconcile(const ContainerDocument& document) const;
     QVector<MeterWidget*> meterSurfaces() const;
     const QVector<EntryRow>& entryRows() const { return m_rows; }
+    // True when the reconciled document has an entry of this typeId.
+    bool containsTypeId(const QString& typeId) const;
     QRect entryBoundary(const QString& entryId) const;
     QJsonObject sourceContext(const MeterWidget* meter) const;
     ContainerDocument captureDocument() const;
@@ -104,6 +109,9 @@ public:
     // never keys the radio.
     void setTransmitting(bool transmitting);
     bool transmitting() const { return m_transmitting; }
+    // The scroll surface behind the entries is clear, so a floating window
+    // can show the desktop around a meter. The entries still paint themselves.
+    void setClearBackground(bool clear);
     // This window's session (radio) id. A row whose context names another
     // session stays in the receive state, as a meter item does
     // (MeterItem::setForeignSession).
@@ -173,6 +181,7 @@ private:
     int m_contentMinimumWidth = -1;  // last value announced; -1 before the first
     QPointer<QMenu> m_bannerMenu;
     bool m_transmitting = false;
+    bool m_clearBackground = false;
     std::function<QString()> m_sessionIdSource;
 };
 }

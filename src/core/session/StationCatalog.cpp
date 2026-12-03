@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-14 — J.J. Boyd (KG4VCF), the receive leveler's Custom ranges in
+//                `agc`; AI-assisted via Anthropic Claude Code.
 //   2026-10-12 — J.J. Boyd (KG4VCF), gate experimental RADE V2 opt-in;
 //                AI-assisted implementation via OpenAI Codex.
 //   2026-09-24: original implementation for NereusSDR by J.J. Boyd
@@ -68,6 +70,13 @@
 //               gains Sizing, first in its group, and `rememberedKey` on
 //               Hz/bin Target; the two averaging times run from 1 ms.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: Recording plan Task 17: the `recordings` tool after VAX
+//               Audio, offered when the Core runs the recordings service.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: Recording plan Task 18: the `voiceKeyer` tool just before
+//               Recordings, offered with the recordings service, which
+//               owns the voice keyer. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 // =================================================================
 
 #include "core/session/StationCatalog.h"
@@ -78,6 +87,7 @@
 #include "core/SampleRateCatalog.h"
 #include "core/SkuUiProfile.h"
 #include "core/UnbuiltFeatureList.h"
+#include "core/dsp/RxLeveler.h"
 #include "core/spectrum/WaterfallPalettes.h"
 #include "models/BandGrid.h"
 #include "models/BandPlanManager.h"
@@ -214,11 +224,24 @@ QJsonObject agcObject()
     }
     // The Modes tab's AGC section shows the five modes, AGC-T and AUTO (an
     // on/off switch), so AGC-T is the one range it needs.
+    // Receive leveler: its Custom settings' ranges, each named after the
+    // slice setting it bounds, as the desktop's setup page holds them
+    // (core/dsp/RxLeveler.h), in whole dB and ms.
     return QJsonObject{
         {QStringLiteral("modes"), modes},
         {QStringLiteral("thresholdDb"),
          rangeObject(ControlRanges::kAgcThresholdMinDb, ControlRanges::kAgcThresholdMaxDb,
                      ControlRanges::kAgcThresholdStepDb)},
+        {QStringLiteral("rxLevelerTargetDb"),
+         rangeObject(RxLeveler::kTargetDbMin, RxLeveler::kTargetDbMax, 1)},
+        {QStringLiteral("rxLevelerMaxBoostDb"),
+         rangeObject(RxLeveler::kMaxBoostDbMin, RxLeveler::kMaxBoostDbMax, 1)},
+        {QStringLiteral("rxLevelerMaxCutDb"),
+         rangeObject(RxLeveler::kMaxCutDbMin, RxLeveler::kMaxCutDbMax, 1)},
+        {QStringLiteral("rxLevelerAttackMs"),
+         rangeObject(RxLeveler::kAttackMsMin, RxLeveler::kAttackMsMax, 1)},
+        {QStringLiteral("rxLevelerReleaseMs"),
+         rangeObject(RxLeveler::kReleaseMsMin, RxLeveler::kReleaseMsMax, 1)},
     };
 }
 
@@ -883,6 +906,7 @@ enum class Offer {
     Memories,
     Cat,
     Transverters,
+    Recordings,
 };
 
 struct ToolEntry {
@@ -902,6 +926,11 @@ constexpr ToolEntry kTools[] = {
     {"catControl", "CAT Control", "station", Offer::Cat},
     {"tciServer", "TCI Server", "station", Offer::StationTci},
     {"vaxAudio", "VAX Audio", "station", Offer::Vax},
+    // Recording plan Task 18: the voice keyer's eight messages (design section
+    // 6.6), kept by the recordings service.
+    {"voiceKeyer", "Voice Keyer", "station", Offer::Recordings},
+    // Recording plan Task 17: the Core's saved recordings (design section 6.4).
+    {"recordings", "Recordings", "station", Offer::Recordings},
     {"networkDiagnostics", "Network Diagnostics", "both", Offer::Always},
     {"supportBundle", "Support Bundle", "both", Offer::Always},
 };
@@ -945,6 +974,8 @@ bool offered(Offer offer, const StationCatalog::Inputs& inputs)
         return UnbuiltFeatures::isBuilt(UnbuiltFeature::Cat);
     case Offer::Transverters:
         return UnbuiltFeatures::isBuilt(UnbuiltFeature::Transverters);
+    case Offer::Recordings:
+        return inputs.recordingService;
     }
     return false;
 }
@@ -1083,6 +1114,9 @@ StationCatalog::Inputs StationCatalog::inputsFrom(const RadioModel& model)
     // Rotor control plan Task 4b: a rotor set up on the Core.
     inputs.rotorConfigured = model.rotorModel() != nullptr
         && model.rotorModel()->driver() != RotorLink::RotorModel::Driver::None;
+    // Recording plan Task 17: the recordings service, made with the model
+    // where it runs the radio.
+    inputs.recordingService = model.recordingService() != nullptr;
     return inputs;
 }
 

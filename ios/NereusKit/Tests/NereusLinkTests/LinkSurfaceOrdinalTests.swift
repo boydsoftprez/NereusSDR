@@ -18,6 +18,11 @@
 // 2026-11-07: merge of the band stack and the SSB Mod Monitor: bandStackVersion at 119,
 //   txSsbModMonitorVersion at 120, coreBuildInfo at 121. J.J. Boyd (KG4VCF),
 //   AI-assisted via Anthropic Claude Code.
+// 2026-11-16: Recordings: recordingsVersion at 120, after bandStackVersion and
+//   before txSsbModMonitorVersion (now 121), which goes after every other entry;
+//   coreBuildInfo at 122. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-11-22: Receive leveler: the slice's RXL properties pinned at 156 to 162.
+//   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import Foundation
 import LinkTestSupport
@@ -35,7 +40,7 @@ import Testing
 
     @Test func newestCapabilitiesSitWhereTheSurfacePinsThem() throws {
         let capabilities = try #require(try Self.surface()["capabilities"] as? [[String: Any]])
-        #expect(capabilities.count == 122)
+        #expect(capabilities.count == 123)
         #expect(capabilities[69]["value"] == nil, "The loopback capture cannot advertise a live TX watch value")
         // The merged b44d638 surface inserts diversityControlVersion after
         // diversityPatternVersion. Capture b20ad1186 also includes the existing
@@ -100,10 +105,13 @@ import Testing
             // declares) goes before the build info as well, which stays
             // last.
             (119, "bandStackVersion", "i64"),
-            // The SSB Mod Monitor goes before the build info too, which is
-            // read by name and moves to 121. Nothing else moved.
-            (120, "txSsbModMonitorVersion", "i64"),
-            (121, "coreBuildInfo", "utf8"),
+            // Recordings (feature `recordings` 1, which the phone declares)
+            // go after the band stack and before the SSB Mod Monitor.
+            (120, "recordingsVersion", "i64"),
+            // The SSB Mod Monitor goes after every other entry and before
+            // the build info, which is read by name and moves to 122.
+            (121, "txSsbModMonitorVersion", "i64"),
+            (122, "coreBuildInfo", "utf8"),
         ]
         // Core trunk b26112687: sliceAccessVersion reads 3 (the Core's own
         // slice can be taken); nothing moved.
@@ -116,8 +124,9 @@ import Testing
         #expect((capabilities[117]["value"] as? NSNumber)?.intValue == 2)
         #expect((capabilities[118]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[119]["value"] as? NSNumber)?.intValue == 1)
-        #expect((capabilities[120]["value"] as? NSNumber)?.intValue == 1)
-        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 122)
+        #expect((capabilities[120]["value"] as? NSNumber)?.intValue == 4)
+        #expect((capabilities[121]["value"] as? NSNumber)?.intValue == 1)
+        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 123)
         for entry in expected {
             try #require(capabilities.count > entry.index)
             #expect(capabilities[entry.index]["name"] as? String == entry.name, "\(entry.name)")
@@ -347,7 +356,7 @@ import Testing
         let classes = try #require(try Self.surface()["mirrorClasses"] as? [String: Any])
         let slice = try #require(classes["SliceModel"] as? [String: Any])
         let properties = try #require(slice["properties"] as? [[String: Any]])
-        #expect(properties.count == 156)
+        #expect(properties.count == 163)
         let warning = try #require(properties.first { $0["name"] as? String == "nnrLoadWarning" })
         #expect((warning["ordinal"] as? NSNumber)?.intValue == 155)
         #expect(warning["kind"] as? String == "utf8")
@@ -363,6 +372,31 @@ import Testing
         #expect((reason["ordinal"] as? NSNumber)?.intValue == 153)
         #expect(reason["kind"] as? String == "utf8")
         #expect(reason["direction"] as? String == "outbound")
+    }
+
+    /// The receive leveler's six settings and its live gain are appended
+    /// after the NNR warning, 156 to 162, so no earlier ordinal moves.
+    @Test func sliceReceiveLevelerPropertiesAreAppendedLast() throws {
+        let classes = try #require(try Self.surface()["mirrorClasses"] as? [String: Any])
+        let slice = try #require(classes["SliceModel"] as? [String: Any])
+        let properties = try #require(slice["properties"] as? [[String: Any]])
+        let expected: [(String, Int, String, String)] = [
+            ("rxLevelerMode", 156, "enum", "bidirectional"),
+            ("rxLevelerTargetDb", 157, "i64", "bidirectional"),
+            ("rxLevelerMaxBoostDb", 158, "i64", "bidirectional"),
+            ("rxLevelerAttackMs", 159, "i64", "bidirectional"),
+            ("rxLevelerReleaseMs", 160, "i64", "bidirectional"),
+            ("rxLevelerMaxCutDb", 161, "i64", "bidirectional"),
+            ("rxLevelerGainDb", 162, "f64", "outbound"),
+        ]
+        for (name, ordinal, kind, direction) in expected {
+            let entry = try #require(properties.first { $0["name"] as? String == name }, "\(name)")
+            #expect((entry["ordinal"] as? NSNumber)?.intValue == ordinal, "\(name)")
+            #expect(entry["kind"] as? String == kind, "\(name)")
+            #expect(entry["direction"] as? String == direction, "\(name)")
+        }
+        let ordinals = properties.compactMap { ($0["ordinal"] as? NSNumber)?.intValue }
+        #expect(ordinals.max() == 162)
     }
 
     /// The CFC profile the band editor reads (`cfcProfile` 1): the Core's

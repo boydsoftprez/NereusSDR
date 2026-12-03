@@ -24,6 +24,9 @@
 //   2026-10-10 : Created for display pill plan Task 13 by J.J. Boyd
 //                 (KG4VCF). AI-assisted implementation via Anthropic Claude
 //                 Code.
+//   2026-11-26 - The window hands pans their frames through
+//                submitSpectrumLinear (screen-thread plan Task 15).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -383,7 +386,7 @@ private slots:
         QCOMPARE(window.count(QStringLiteral(
                      "inputGeneration >= m_fftEnginePool->inputGeneration()")), 1);
         const QRegularExpression handed(QStringLiteral(
-            "sw->updateSpectrumLinear\\(streamIndex, binsLinear,\\s*windowEnb, dbmOffset,"
+            "sw->submitSpectrumLinear\\(streamIndex, binsLinear,\\s*windowEnb, dbmOffset,"
             "\\s*computedAfterInputPurge\\)"));
         QCOMPARE(window.count(handed), 1);
     }

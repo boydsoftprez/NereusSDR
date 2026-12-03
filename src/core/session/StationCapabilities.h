@@ -59,6 +59,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-15: Recording plan Task 5: recordingsVersion, for a peer that declared recordings.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-05: Band stack plan Task 4: bandStackVersion, for a peer that declared bandStack.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-05: Hot keys (R-HK-13), remote dot and dash: remoteCwVersion 3.
@@ -271,6 +273,8 @@
 //               remoteCw 1. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-04 - SSB Mod Monitor added. Brian Sutton (W4KZO),
 //                 AI-assisted via xAI Grok.
+//   2026-11-17 - kTransmitSettingsTxProfileFileVersion (17): txProfile.import.
+//                Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 // =================================================================
 
 #include <QByteArray>
@@ -315,6 +319,12 @@ inline constexpr int kTransmitSettingsCfcProfileVersion = 15;
 /// an older Core a window shows its CW controls disabled with the update
 /// reason.
 inline constexpr int kTransmitSettingsCwVersion = 16;
+
+/// From this transmitSettingsVersion the Core takes txProfile.import: one
+/// transmit profile's keys, stored and selected as Setup > Audio > TX
+/// Profile's Import does. Against an older Core a window can still export
+/// a profile and leaves Import disabled.
+inline constexpr int kTransmitSettingsTxProfileFileVersion = 17;
 
 /// The newest radioAntennaRowsVersion. 1: the one-band Alex edits bound to
 /// the connected radio's MAC. 2: and `rxOnlyAntennas` entries 0..5, Thetis's
@@ -973,6 +983,13 @@ struct StationCapabilities {
     /// minor 11 whose hello declared `bandStack` 1. 0 (absent): band buttons
     /// work through slice.selectBand as they did.
     int bandStackVersion = 0;
+    /// Recording plan Task 5: 1 means the Core mirrors its recordings (slice
+    /// states, the last kept recording, the index and the settings) as the
+    /// read-only `recordings` object and takes the recordings.* verbs. Sent
+    /// after bandStackVersion and before txSsbModMonitorVersion, only to a
+    /// peer at minor 11 whose hello declared `recordings` 1, on a Core that
+    /// runs its own radio. 0 (absent): the recording controls are disabled.
+    int recordingsVersion = 0;
     int psAlgorithmVersion = 0;
     int propertyResultVersion = 0;
     int dspAssetVersion = 0;

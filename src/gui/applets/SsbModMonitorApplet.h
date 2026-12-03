@@ -19,11 +19,17 @@
 //   2026-11-04 — Created. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-05 - Corrections for review findings.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-14 - The vintage scope marks the OVER threshold on the envelope
+//                scale. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-26 - SsbModScopeWidget draws through PaintedTextureWidget (a GPU
+//                texture on GPU builds). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 // =================================================================
 #pragma once
 
 #include "AppletWidget.h"
 #include "core/SsbModulationAnalyzer.h"
+#include "gui/widgets/PaintedTextureWidget.h"
 
 #include <QPaintEvent>
 #include <QShowEvent>
@@ -41,12 +47,13 @@ namespace NereusSDR {
 class HGauge;
 class VintageModMeterWidget;
 
-class SsbModScopeWidget : public QWidget {
+class SsbModScopeWidget : public PaintedTextureWidget {
     Q_OBJECT
 public:
     explicit SsbModScopeWidget(QWidget* parent = nullptr);
     void setTrace(std::vector<float> pct);
     void setOverThresholdPct(double pct);
+    double overThresholdPct() const { return m_overPct; }
     /// The AM monitor's green screen: 10 columns by 6 rows, with the
     /// envelope drawn across it.
     void setVintage(bool on);
@@ -54,7 +61,7 @@ public:
     QSize sizeHint() const override { return {240, 140}; }
     QSize minimumSizeHint() const override { return {120, 120}; }
 protected:
-    void paintEvent(QPaintEvent* event) override;
+    void paintContent(QPainter& p) override;
 private:
     std::vector<float> m_trace;
     double m_overPct{89.0};
@@ -77,6 +84,8 @@ public:
 
     Source source() const noexcept { return m_source; }
     double overThresholdDbfs() const;
+    void setOverThresholdDbForTest(int db);
+    double scopeOverPercentForTest() const;
 
     void applySnapshotForTest(const SsbModulationAnalyzer::Snapshot& s) { applySnapshot(s); }
     void tickForTest() { tick(); }

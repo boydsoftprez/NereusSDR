@@ -28,11 +28,14 @@
 // Modification history (NereusSDR):
 //   2026-11-05  Corrections for review findings. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
+//   2026-11-14  The OVER lamp and the scope line share one full-scale
+//               threshold. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 // =================================================================
 
 #include <QtTest>
 
 #include <QJsonDocument>
+#include <QLabel>
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -74,6 +77,20 @@ Q_DECLARE_METATYPE(NereusSDR::DSPMode)
 namespace {
 
 constexpr int kFs = 48000;
+
+// Counts the paints a widget gets. 2026-11-26 (needless redraws).
+class RepaintCount : public QObject {
+public:
+    explicit RepaintCount(QWidget* watched) { watched->installEventFilter(this); }
+    int paints = 0;
+protected:
+    bool eventFilter(QObject*, QEvent* event) override {
+        if (event->type() == QEvent::Paint) {
+            ++paints;
+        }
+        return false;
+    }
+};
 
 // The desktop's words, literally, so a change to them fails here; the phone
 // carries its own copy of the first.
@@ -887,6 +904,69 @@ private slots:
         QCOMPARE(applet.lampTextForTest(), QStringLiteral("NO RF"));
     }
 
+    void overLampMatchesTheFullScaleThreshold()
+    {
+        std::unique_ptr<RadioModel> core = makeCore();
+        SsbModMonitorApplet applet(core.get());
+        // 100 percent is 0 dBFS. The default warning is 1 dB under that,
+        // which is 100 * 10^(-1/20) percent of full scale.
+        applet.setOverThresholdDbForTest(-1);
+        const double line = 100.0 * std::pow(10.0, -1.0 / 20.0);
+        QVERIFY(std::fabs(applet.scopeOverPercentForTest() - line) < 1e-9);
+        QCOMPARE(applet.overThresholdDbfs(), -1.0);
+
+        SsbModulationAnalyzer::Snapshot at;
+        at.signalPresent = true;
+        at.peakHoldDbfs = -1.0;
+        at.peakHoldPct = line;
+        applet.applySnapshotForTest(at);
+        QCOMPARE(applet.lampTextForTest(), QStringLiteral("OVER"));
+
+        SsbModulationAnalyzer::Snapshot under = at;
+        under.peakHoldDbfs = -1.01;
+        applet.applySnapshotForTest(under);
+        QCOMPARE(applet.lampTextForTest(), QStringLiteral("ON"));
+
+        // No carrier-style latch: silence puts the lamp out even at full scale.
+        SsbModulationAnalyzer::Snapshot quiet;
+        quiet.signalPresent = false;
+        quiet.peakHoldDbfs = 0.0;
+        applet.applySnapshotForTest(quiet);
+        QCOMPARE(applet.lampTextForTest(), QStringLiteral("NO RF"));
+
+        // A tone at the threshold, measured by the analyzer, follows the same rule.
+        applet.setOverThresholdDbForTest(-1);
+        SsbModulationAnalyzer* tx = core->ssbModulationAnalyzer(static_cast<int>(applet.source()));
+        tx->setSampleRate(kFs);
+        const float level = static_cast<float>(std::pow(10.0, -1.0 / 20.0));
+        feedSteady(*tx, 0.5, level);
+        applet.tickForTest();
+        const auto measured = tx->snapshot(SsbModulationAnalyzer::Consumer::Core);
+        QVERIFY(std::fabs(measured.peakHoldDbfs - (-1.0)) < 0.02);
+        QVERIFY(std::fabs(measured.peakHoldPct - line) < 0.2);
+        const bool over = measured.signalPresent && measured.peakHoldDbfs >= applet.overThresholdDbfs();
+        QCOMPARE(applet.lampTextForTest() == QStringLiteral("OVER"), over);
+
+        // One decibel further down stays under the default line.
+        tx->reset();
+        feedSteady(*tx, 0.5, static_cast<float>(std::pow(10.0, -2.0 / 20.0)));
+        applet.tickForTest();
+        QCOMPARE(applet.lampTextForTest(), QStringLiteral("ON"));
+
+        // Moving the control moves the line, and the lamp follows the new level.
+        applet.setOverThresholdDbForTest(-6);
+        const double sixDown = 100.0 * std::pow(10.0, -6.0 / 20.0);
+        QVERIFY(std::fabs(applet.scopeOverPercentForTest() - sixDown) < 1e-6);
+        SsbModulationAnalyzer::Snapshot six;
+        six.signalPresent = true;
+        six.peakHoldDbfs = -6.0;
+        applet.applySnapshotForTest(six);
+        QCOMPARE(applet.lampTextForTest(), QStringLiteral("OVER"));
+        six.peakHoldDbfs = -6.2;
+        applet.applySnapshotForTest(six);
+        QCOMPARE(applet.lampTextForTest(), QStringLiteral("ON"));
+    }
+
     void crestShowsNoValueWhileTheOverGoesOn()
     {
         std::unique_ptr<RadioModel> core = makeCore();
@@ -1026,6 +1106,45 @@ private slots:
 
 private:
     QTemporaryDir m_securityDir;
+
+    // A steady tone for a second of audio blocks, read by the applet's own
+    // refresh: the lamps keep their text and colors, so they are not
+    // redrawn after the first reading.
+    void aSteadyReadingDoesNotRedrawTheLamps()
+    {
+        std::unique_ptr<RadioModel> core = makeCore();
+        SsbModMonitorApplet applet(core.get());
+        SsbModulationAnalyzer* tx = core->ssbModulationAnalyzer(static_cast<int>(applet.source()));
+        QVERIFY(tx);
+        tx->setSampleRate(kFs);
+        feedSteady(*tx, 0.5, 0.5f);
+        applet.resize(340, 700);
+        applet.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&applet));
+        QTRY_COMPARE(applet.lampTextForTest(), QStringLiteral("ON"));
+        QLabel* lamp = nullptr;
+        QLabel* over = nullptr;
+        for (QLabel* label : applet.findChildren<QLabel*>()) {
+            if (label->text() == QStringLiteral("ON")) { lamp = label; }
+            if (label->text() == QStringLiteral("OVER")) { over = label; }
+        }
+        QVERIFY(lamp);
+        QVERIFY(over);
+        QTest::qWait(100);
+        RepaintCount lampPaints(lamp);
+        RepaintCount overPaints(over);
+        const QVector<float> block = tone(48, 0.5f);
+        for (int tick = 0; tick < 30; ++tick) {
+            for (int ms = 0; ms < 33; ++ms) {
+                tx->pushIq(block.constData(), 48);
+                tx->advanceClockForTest(std::chrono::milliseconds(1));
+            }
+            QTest::qWait(33);
+        }
+        QCOMPARE(applet.lampTextForTest(), QStringLiteral("ON"));
+        QVERIFY2(lampPaints.paints <= 1, qPrintable(QString::number(lampPaints.paints)));
+        QVERIFY2(overPaints.paints <= 1, qPrintable(QString::number(overPaints.paints)));
+    }
 };
 
 QTEST_MAIN(TstSsbModMonitor)

@@ -13,6 +13,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-18: The details hold still while reports come and go: one Heard by
+//               row per station, Your pan always there off your own frequency.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: The details hang under the strip over the waterfall, lined up
+//               with the line, and open upward over a short waterfall. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-16: The pan shows the Roundtable strip, where the tags now sit.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-04: The one inspector. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //               Claude Code.
 //   2026-11-03: original implementation for NereusSDR by J.J. Boyd (KG4VCF),
@@ -108,6 +116,8 @@ struct Pan {
         widget.setDdcCenterFrequency(kPanCenterHz);
         widget.setFrequencyRange(kPanCenterHz, kPanSpanHz);
         widget.setConnectionState(ConnectionState::Connected);
+        // Roundtable is on: the tags sit in the strip under the frequency scale.
+        widget.setRoundtableStripShown(true);
         peek = new RoundtableFrequencyPeek(&widget);
         peek->setSlice(kSliceHz, QStringLiteral("lsb"), QStringLiteral("A"));
         widget.show();
@@ -141,6 +151,29 @@ QImage render(const RoundtableFrequencyPeek& peek)
 }
 
 // A card too long for most pans: three on frequency and 14 readings.
+// JJ's frequency: W4ECN and you on it. `reports` says which place has a
+// reading: bit 0 W4ECN, bit 1 you.
+RoundtableCardModel placesCard(Kind kind, int reports, quint64 hz = kViewedHz)
+{
+    RoundtableCardModel card;
+    card.kind = kind;
+    card.hz = hz;
+    card.clockMs = kind == Kind::LastTalker ? 0 : 3000;
+    card.endedAgoMs = kind == Kind::LastTalker ? 16000 : 0;
+    if (kind == Kind::Talking || kind == Kind::LastTalker) { card.keyed = {QStringLiteral("W4ECN")}; }
+    card.onFrequency = {RoundtableCardPerson{QStringLiteral("W4ECN"), kind == Kind::Talking, false, 0, QStringLiteral("r/a")},
+                        RoundtableCardPerson{QStringLiteral("KG4VCF"), false, true, 0, QStringLiteral("r/me")}};
+    for (int i = 0; i < 2; ++i) {
+        RoundtableCardRow row = rowOf(card.onFrequency.at(i).name, -62.0 - 4.0 * i, 3000);
+        row.you = card.onFrequency.at(i).you;
+        row.id = card.onFrequency.at(i).id;
+        row.reported = ((reports >> i) & 1) != 0;
+        row.hasPeak = row.reported;
+        card.rows.append(row);
+    }
+    return card;
+}
+
 RoundtableCardModel longTalker()
 {
     RoundtableCardModel card = talker();
@@ -413,15 +446,22 @@ private slots:
         view.card = doubled();
         QCOMPARE(roundtableViewRows(view).first().label, QStringLiteral("Your pan"));
 
-        // Blank off the pan, and with nobody talking, and on a frozen card.
+        // A dash off the pan and with nobody talking, so the view keeps its
+        // height; none on a frozen card.
         view.panDbm.reset();
-        QCOMPARE(roundtableViewRows(view).size(), 2);
+        rows = roundtableViewRows(view);
+        QCOMPARE(rows.size(), 3);
+        QVERIFY(!rows.first().reported);
         view.panDbm = -74.0;
         view.card = RoundtableCardModel{};
-        QVERIFY(roundtableViewRows(view).isEmpty());
+        rows = roundtableViewRows(view);
+        QCOMPARE(rows.size(), 1);
+        QVERIFY(!rows.first().reported);
         view.card = talker();
         view.card.kind = Kind::LastTalker;
-        QCOMPARE(roundtableViewRows(view).size(), 2);
+        rows = roundtableViewRows(view);
+        QCOMPARE(rows.size(), 3);
+        QVERIFY(!rows.first().reported);
         view.card = talker();
         view.card.frozen = true;
         QCOMPARE(roundtableViewRows(view).size(), 2);
@@ -476,6 +516,48 @@ private slots:
         more.onFrequency.append(RoundtableCardPerson{QStringLiteral("K4ABC"), false, false, 0});
         pan.peek->refresh(more, -71.0, false);
         QVERIFY(pan.peek->height() > geometry.height());
+    }
+
+    // JJ's capture: the details grew and shrank by a row as reports came and went,
+    // and moved with the line. Now one row per station: nothing moves until a
+    // station joins or leaves.
+    void theDetailsHoldStillAsReportsComeAndGo()
+    {
+        for (const bool own : {true, false}) {
+            Pan pan;
+            pan.peek->setInspectorSpot(QRect(0, 330, 1100, 400), QRect(0, 0, 1200, 300), 608);
+            const quint64 hz = own ? kSliceHz : kViewedHz;
+            if (own) {
+                pan.peek->showOwn(hz, QStringLiteral("lsb"));
+            } else {
+                pan.peek->showFor(hz, QStringLiteral("lsb"));
+            }
+            pan.peek->refresh(placesCard(Kind::Unknown, 0, hz), std::nullopt, false);
+            const QRect geometry = pan.peek->geometry();
+            const QList<QRect> buttons{pan.tune()->geometry(), pan.messages()->geometry(), pan.more()->geometry(),
+                                       pan.close()->geometry()};
+            for (const Kind kind : {Kind::Unknown, Kind::Talking, Kind::LastTalker, Kind::Unknown}) {
+                for (const int reports : {1, 3, 2, 0}) {
+                    RoundtableCardModel card = placesCard(kind, reports, hz);
+                    card.clockMs += reports * 1000;
+                    pan.peek->refresh(card, reports % 2 == 0 ? std::optional<double>() : std::optional<double>(-70.0), false);
+                    const QString what = QStringLiteral("own %1 kind %2 reports %3").arg(own).arg(static_cast<int>(kind)).arg(reports);
+                    QVERIFY2(pan.peek->geometry() == geometry, qPrintable(what));
+                    const QList<QRect> now{pan.tune()->geometry(), pan.messages()->geometry(), pan.more()->geometry(),
+                                           pan.close()->geometry()};
+                    QVERIFY2(now == buttons, qPrintable(what));
+                }
+            }
+            // A station joining is a real change: a row more.
+            RoundtableCardModel joined = placesCard(Kind::Unknown, 0, hz);
+            joined.onFrequency.append(RoundtableCardPerson{QStringLiteral("AA4QQ"), false, false, 0, QStringLiteral("r/b")});
+            RoundtableCardRow row = rowOf(QStringLiteral("AA4QQ"), -80.0);
+            row.reported = false;
+            joined.rows.append(row);
+            pan.peek->refresh(joined, std::nullopt, false);
+            QCOMPARE(pan.peek->geometry().topLeft(), geometry.topLeft());
+            QVERIFY(pan.peek->height() > geometry.height());
+        }
     }
 
     // D22: your own frequency drops the Viewing line and Your pan; Tune stays, greyed, with why.
@@ -604,44 +686,69 @@ private slots:
         QVERIFY(pan.peek->isOpen());
     }
 
-    void itStandsOnTheFootLineInTheCardsSpot()
+    // Strip design 5 (V4): under the strip, 4 px down, lined up with the line.
+    void itHangsUnderTheStripLinedUpWithTheLine()
     {
         Pan pan;
-        const QRect spot(4, 30, 1192, 500);
-        const int dialX = 600;
-        const QRect flag(dialX - 24, 30, 276, 162);
+        const QRect below(0, 330, 1100, 400);
+        const QRect above(0, 0, 1200, 300);
         QSignalSpy closed(pan.peek, &RoundtableFrequencyPeek::closed);
-        pan.peek->setInspectorSpot(spot, dialX, {flag}, false);
+        pan.peek->setInspectorSpot(below, above, 608);
         QVERIFY(pan.peek->inspectorRect().isNull());
         pan.peek->showOwn(kSliceHz, QStringLiteral("lsb"));
         pan.peek->refresh(talker(), std::nullopt, false);
         QRect rect = pan.peek->inspectorRect();
         QCOMPARE(rect, pan.peek->geometry());
         QCOMPARE(rect.width(), 300);
-        QCOMPARE(rect.left(), flag.left() + flag.width() + 4);
-        QCOMPARE(rect.top() + rect.height(), spot.top() + spot.height());
+        QCOMPARE(rect.left(), 608);
+        QCOMPARE(rect.top(), below.top() + 4);
+        QVERIFY(below.contains(rect));
+        QVERIFY(!pan.peek->upwardForTest());
 
-        // The same spot again does nothing; a flipped flag moves it past the flag.
+        // The same spot again does nothing; the line on the other side moves it there.
         const int fits = pan.peek->fitsForTest();
-        pan.peek->setInspectorSpot(spot, dialX, {flag}, false);
+        pan.peek->setInspectorSpot(below, above, 608);
         QCOMPARE(pan.peek->fitsForTest(), fits);
-        const QRect flipped(dialX - 252, 30, 276, 162);
-        pan.peek->setInspectorSpot(spot, dialX, {flipped}, true);
+        pan.peek->setInspectorSpot(below, above, 292);
         rect = pan.peek->inspectorRect();
-        QCOMPARE(rect.left() + rect.width(), flipped.left() - 4);
-        QCOMPARE(rect.top() + rect.height(), spot.top() + spot.height());
+        QCOMPARE(rect.left(), 292);
+        QCOMPARE(rect.top(), below.top() + 4);
         QCOMPARE(closed.size(), 0);
 
-        // A taller card grows upward from the foot.
-        const int top = rect.top();
+        // A taller card grows downward from the strip.
+        const int height = rect.height();
         RoundtableCardModel card = talker();
         card.rows.append(rowOf(QStringLiteral("K4NEW"), -60.0));
         pan.peek->refresh(card, std::nullopt, false);
-        QVERIFY(pan.peek->geometry().top() < top);
-        QCOMPARE(pan.peek->geometry().top() + pan.peek->height(), spot.top() + spot.height());
+        QCOMPARE(pan.peek->geometry().top(), below.top() + 4);
+        QVERIFY(pan.peek->height() > height);
+
+        // Past the waterfall's right edge, the edge holds it.
+        pan.peek->setInspectorSpot(below, above, 1000);
+        QCOMPARE(pan.peek->geometry().right(), below.right());
 
         pan.peek->closePeek();
         QVERIFY(pan.peek->inspectorRect().isNull());
+    }
+
+    // Strip design 5 (V5): a waterfall with under 140 px of room and a taller
+    // spectrum opens it upward, standing on the frequency scale.
+    void aShortWaterfallOpensItUpward()
+    {
+        Pan pan;
+        const QRect above(0, 0, 1200, 300);
+        pan.peek->setInspectorSpot(QRect(0, 330, 1100, 100), above, 608);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(longTalker(), -71.0, false);
+        QVERIFY(pan.peek->upwardForTest());
+        const QRect rect = pan.peek->inspectorRect();
+        QCOMPARE(rect.bottom(), above.bottom());
+        QVERIFY(above.contains(rect));
+        QCOMPARE(rect.left(), 608);
+        // Less above than below: it stays below, cut.
+        pan.peek->setInspectorSpot(QRect(0, 330, 1100, 130), QRect(0, 0, 1200, 100), 608);
+        QVERIFY(!pan.peek->upwardForTest());
+        QCOMPARE(pan.peek->geometry(), QRect(608, 334, 300, 122));
     }
 
     // D19: a short pan folds everyone not keyed before anything else gives way.
@@ -660,8 +767,9 @@ private slots:
         view.card.onFrequency.removeLast();
         QCOMPARE(roundtableViewLayout(view, 300, true, pan.peek).total, roundtableViewLayout(view, 300, false, pan.peek).total);
 
-        const QRect spot(4, 30, 1192, 500);
-        pan.peek->setInspectorSpot(spot, 600, {}, false);
+        // The waterfall under the strip, 500 px of room once 4 px are kept each end.
+        const QRect below(4, 26, 1192, 508);
+        pan.peek->setInspectorSpot(below, QRect(), 600);
         pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
         pan.peek->refresh(talker(), std::nullopt, false);
         QVERIFY(!pan.peek->foldedForTest());
@@ -669,11 +777,11 @@ private slots:
         QCOMPARE(pan.peek->maxScrollForTest(), 0);
 
         // One pixel short of the whole list folds, and the fold is enough: nothing scrolls.
-        pan.peek->setInspectorSpot(QRect(4, 30, 1192, wants - 1), 600, {}, false);
+        pan.peek->setInspectorSpot(QRect(4, 26, 1192, wants - 1 + 8), QRect(), 600);
         QVERIFY(pan.peek->foldedForTest());
         QCOMPARE(pan.peek->maxScrollForTest(), 0);
         QVERIFY(pan.peek->height() < wants);
-        pan.peek->setInspectorSpot(spot, 600, {}, false);
+        pan.peek->setInspectorSpot(below, QRect(), 600);
         QVERIFY(!pan.peek->foldedForTest());
     }
 
@@ -717,8 +825,9 @@ private slots:
     {
         Pan pan;
         pan.widget.setUpdatesEnabled(true);
+        // 200 px of room under the strip.
         const QRect spot(4, 30, 1192, 200);
-        pan.peek->setInspectorSpot(spot, 600, {}, false);
+        pan.peek->setInspectorSpot(spot.adjusted(0, -4, 0, 4), QRect(), 600);
         pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
         pan.peek->refresh(longTalker(), -71.0, false);
         QVERIFY(pan.peek->foldedForTest());
@@ -776,12 +885,13 @@ private slots:
         QCOMPARE(pan.peek->scrollForTest(), 0);
     }
 
-    // The two ends of the short pan: 120 px still holds the head and the buttons.
+    // The two ends of short room: 120 px under the strip, with nothing taller above,
+    // still holds the head and the buttons.
     void aVeryShortPanKeepsTheButtons()
     {
         Pan pan;
         const QRect spot(4, 30, 1192, 120);
-        pan.peek->setInspectorSpot(spot, 600, {}, false);
+        pan.peek->setInspectorSpot(spot.adjusted(0, -4, 0, 4), QRect(4, 0, 1192, 20), 600);
         pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
         pan.peek->refresh(longTalker(), -71.0, false);
         QCOMPARE(pan.peek->height(), 120);
@@ -957,7 +1067,7 @@ private slots:
             row.hz = 7185000 + i * 50;
             rows.append(row);
         }
-        pan.peek->setInspectorSpot(QRect(4, 2, 1000, 240), 300, {}, false);
+        pan.peek->setInspectorSpot(QRect(4, -2, 1000, 248), QRect(), 300);
         pan.peek->showFold(rows);
         QCOMPARE(pan.peek->height(), 240);
         QVERIFY(pan.peek->maxScrollForTest() > 0);
@@ -1190,7 +1300,7 @@ private slots:
         const int footTop = fold ? 133 : scroll ? 93 : tiny ? 183 : 32;
         const QRect spot(80, footTop, 1109 - 80, 303 - footTop);
         if (onFoot) {
-            pan.peek->setInspectorSpot(spot, dialX, {flag}, flipped);
+            pan.peek->setInspectorSpot(spot, QRect(), flipped ? dialX - 8 - 300 : dialX + 8);
             if (own) {
                 pan.peek->setSlice(kViewedHz, QStringLiteral("lsb"), QStringLiteral("A"));
                 pan.peek->showOwn(kViewedHz, QStringLiteral("lsb"));
@@ -1204,7 +1314,8 @@ private slots:
         if (fold) {
             // Exactly the room the folded list needs, and one row less than the whole.
             const RoundtableViewLayout folded = roundtableViewLayout(pan.peek->viewForTest(), 300, true, pan.peek);
-            pan.peek->setInspectorSpot(QRect(80, 303 - (folded.total + 45), 1109 - 80, folded.total + 45), dialX, {flag}, false);
+            pan.peek->setInspectorSpot(QRect(80, 303 - (folded.total + 45) - 4, 1109 - 80, folded.total + 45 + 8), QRect(),
+                                       dialX + 8);
         }
         QImage image;
         if (onFoot) {

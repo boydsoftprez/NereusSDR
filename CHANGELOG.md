@@ -1,5 +1,37 @@
 # Changelog
 
+## [Unreleased]
+
+### Roundtable
+
+- **Roundtable moves off the spectrum on the desktop.** While Roundtable is on,
+  each pan has a thin strip between the frequency scale and the waterfall. Your
+  frequency's readings sit in one line there beside the slice's dial, and the
+  other frequencies' tags sit at their spots in the same strip. The spectrum
+  keeps its full height; the waterfall gives up the room. Click the line or a
+  tag and the details open over the waterfall, or upward over the spectrum when
+  the waterfall is too short.
+- **The Roundtable strip holds still.** Your line keeps one place for each
+  station on the frequency, so it no longer jumps sideways, and drags its
+  details with it, every time a report comes or goes.
+
+### Display
+
+- **Smoother waterfall and a lighter screen load on Windows.** The bandwidth
+  filter strip, the bar meters, the Main Panel S-meter dial, the modulation
+  meters, the SSB scope and the S-meter bar in each VFO flag now draw on the
+  graphics card. Widgets that are hidden or unchanged stop redrawing, each pan
+  prepares its spectrum on its own thread, and after a brief stall the
+  waterfall catches up a row or two at a time instead of jumping. Resizing the
+  window and opening or closing a container no longer pause the display.
+
+- **A slimmer frequency scale.** The row of frequency numbers under the
+  spectrum is now 16 px tall instead of 28, with short tick marks along its
+  top edge, and its numbers are plain bright white-grey instead of bold
+  yellow. The room it frees goes to the spectrum and waterfall. A grid text
+  color you chose in Setup is kept; larger label sizes still make the row
+  taller.
+
 ## [2026.11.1] - 2026-11-08
 
 Changes since desktop/Core 2026.11.0. Update the Core and desktop together.

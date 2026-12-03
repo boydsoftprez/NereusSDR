@@ -779,6 +779,9 @@ nereus_add_test(tst_container_workspace_integration)
 nereus_add_test(tst_container_meter_native NATIVE_WINDOW)
 nereus_add_test(tst_container_chrome NATIVE_WINDOW)
 nereus_add_test(tst_workspace_header_modes)
+# A dimmed panel is a see-through cover over it, not an opacity effect:
+# the blend, one cover, resize, clicks through (offscreen).
+nereus_add_test(tst_dim_cover)
 nereus_add_test(tst_workspace_edge_strips)
 # Holding Shift alone arranges, Escape leaves Arrange; the look-off window has neither (offscreen).
 nereus_add_test(tst_workspace_arrange_hold fakes/RemoteWindowHarness.cpp)
@@ -821,6 +824,8 @@ nereus_add_test(tst_container_document)
 # Container picker: every type's plain name and heading, the grouped
 # Available list, and old default names taking the new ones on load.
 nereus_add_test(tst_container_picker_catalog)
+# QRZ callsign lookup: the XML session, an encoded password, and the applet card.
+nereus_add_test(tst_qrz_lookup)
 # Container item colours and button grid styling survive a save and reload;
 # records saved before those fields existed still load.
 nereus_add_test(tst_container_item_persistence)
@@ -892,6 +897,22 @@ nereus_add_test(tst_visual_preview_quiet_layout visual/PreviewData.cpp)
 nereus_add_test(tst_native_cursors EXTRA_LABELS gui)
 # The filter pane draws every frame as it did before its cost work (offscreen).
 nereus_add_test(tst_bandwidth_filter_pane_paint)
+# The filter pane's trace as GPU triangles: fills, halo strips, corners, cost (offscreen).
+nereus_add_test(tst_bandwidth_trace_geometry)
+# The filter pane on the GPU: frames against its raster drawing, uploads, drag, another window (native).
+nereus_add_test(tst_bandwidth_filter_pane_gpu NATIVE_WINDOW)
+# QPainter meters on the GPU (PaintedTextureWidget): the modulation meter and
+# the SSB scope against their drawing before, the frame over what lies under
+# it, texture-only redraws, one paint for a steady value (native).
+nereus_add_test(tst_painted_texture_widget NATIVE_WINDOW)
+# PaintedTextureWidget's CPU branch (NEREUS_METER_GPU undefined, the D3
+# builds), compiled into the test on its own (offscreen).
+nereus_add_test(tst_painted_texture_widget_cpu DEPENDENCY_ISOLATED
+    ../src/gui/widgets/PaintedTextureWidget.cpp)
+if(TARGET tst_painted_texture_widget_cpu)
+    target_include_directories(tst_painted_texture_widget_cpu PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    target_link_libraries(tst_painted_texture_widget_cpu PRIVATE Qt6::Widgets Qt6::Test)
+endif()
 nereus_add_test(tst_workspace_spectrum_font_minimum)
 
 if(APPLE)
@@ -1686,9 +1707,25 @@ target_compile_definitions(tst_rade_rx_multislice_routing PRIVATE NEREUS_BUILD_T
 
 # ── Phase 3G-10 VFO DSP parity + AetherSDR flag port ─────────────────────
 nereus_add_test(tst_vfo_level_bar)
+# Screen-thread plan (D6): the spectrum's GPU pass draws the flag's S-meter
+# bar with the flag's panel under it. The picture equals the flag's own
+# drawing at ratio 1 and 2; on the GPU the window shows the same flag within
+# readback tolerance (levels, tuned, folded, overlapping flags, a widget
+# under the bar); a level step repaints no raster widget. Needs a native
+# window for the GPU cases, which skip where no QRhi comes up.
+# NereusSDR-original.
+nereus_add_test(tst_vfo_level_bar_gpu NATIVE_WINDOW)
 nereus_add_test(tst_scrollable_label)
 nereus_add_test(tst_vfo_mode_containers)
 nereus_add_test(tst_vfo_tooltip_coverage)
+# Recording plan Task 6: Record and Play on the slice flag.
+nereus_add_test(tst_flag_record_play)
+# Recording plan Task 7: the Recordings panel and the Recordings window.
+nereus_add_test(tst_recordings_panel_window)
+# Recording plan Task 12: the Voice keyer panel, VOICE and the clip recorder.
+nereus_add_test(tst_voice_keyer_desktop)
+# Recording plan Task 8: Setup > Cores > Recordings.
+nereus_add_test(tst_recordings_setup_page)
 
 # Regression test for issue #73 — VfoWidget frequency-entry parser
 nereus_add_test(tst_vfo_frequency_parser)
@@ -2056,6 +2093,9 @@ target_compile_definitions(tst_radio_model_drive_path PRIVATE NEREUS_BUILD_TESTS
 # btnTXProfileSave_Click / btnTXProfileDelete_Click handlers).
 nereus_add_test(tst_mic_profile_manager)
 
+# One transmit profile file: the JSON document, and import into the bank.
+nereus_add_test(tst_tx_profile_file)
+
 # ── AM Mod Monitor: AmModulationAnalyzer + ModMonitorApplet ──
 # Synthetic AM I/Q (carrier + symmetric / asymmetric audio) through the
 # peak-reading analyzer: +/- peak %, carrier tracking, no-carrier, peak
@@ -2408,6 +2448,9 @@ nereus_add_test(tst_audio_engine_vax_gain)
 # the MOX gate, before mute/gain/pan/mix/master volume) with no AF level in
 # it; the master tap and speakers stay byte-for-byte unchanged.
 nereus_add_test(tst_audio_engine_slice_tap)
+# Receive leveler (2026-11-14): VAX and the receiver taps stay plain with
+# RXL on, RXL off is bit-identical at the speakers, the AF slider stays 1:1.
+nereus_add_test(tst_audio_engine_rx_leveler)
 # iPhone app Task 76 (R-IOS-31, ruling 9.2): one mix per owner, and the
 # Core's local output playing the station device's slices only.
 nereus_add_test(tst_audio_engine_owner_mix)
@@ -3124,6 +3167,11 @@ nereus_add_test(tst_panadapter_applet_slice_assoc)
 # A file of its own because these build the whole window more than once per
 # function, and tst_panadapter_stack_layouts is already split for load.
 nereus_add_test(tst_window_layout_restart)
+# Sixteen windows in all: 82 to 100 s on GitHub's Linux runner and past the
+# 120 s limit there (PR 809, run 45056656010), so three entries of the same
+# binary (the limit is not raised; groups in the test's main()).
+nereus_split_test(tst_window_layout_restart ENV NEREUS_WINDOW_LAYOUT_RESTART_GROUP
+    GROUPS panel zoom)
 
 nereus_add_test(tst_panadapter_stack_layouts fakes/LoopbackTransport.cpp)
 # CI load round, 2026-10-26: the whole run took 63 to 73 s on a quiet Linux
@@ -3706,6 +3754,11 @@ target_compile_definitions(tst_bandplan_manager PRIVATE
 # drift in the cap is caught by the build.
 nereus_add_test(tst_waterfall_scrollback)
 
+# ── Waterfall catch-up after a stall (screen-thread plan, D9) ───────────
+# A burst of rows after a screen-thread stall is shown over the next
+# frames, at most two rows a frame, and steady running holds nothing back.
+nereus_add_test(tst_waterfall_catchup)
+
 # ── Waterfall history through a width drag ───────────────────────────────
 # Dragging a dock edge changes the spectrum's width on every mouse move
 # while rows keep arriving. Counts whole-history rescales (none during the
@@ -3987,6 +4040,10 @@ target_compile_definitions(tst_tx_mic_latency PRIVATE NEREUS_BUILD_TESTS)
 # WDSP channels: the Setup > DSP filter type reaches TXASetMP / RXASetMP as
 # Thetis sends it (Low Latency is minimum phase).
 nereus_add_test(tst_tx_latency_dsp)
+# Receive leveler (2026-11-14): the leveler and its station check on
+# synthetic voice nets (tests/RxLevelerSynth.h); the measurement the Auto
+# values came from prints with NEREUS_RXL_MATRIX=1.
+nereus_add_test(tst_rx_leveler)
 # Leveler lane (2026-10-01): remote microphone audio (the phone's Opus, a
 # desktop remote window's Opus or L16, the local microphone) through the real
 # WDSP TX channel with the Leveler and PROC, offline; the measurement matrix
@@ -6605,6 +6662,10 @@ nereus_add_test(tst_spectrum_reducer)
 # fails here instead of shipping two different spectra.
 nereus_add_test(tst_spectrum_reducer_widget_parity)
 
+# Screen-thread plan Task 15: the spectrum reduction moved off the screen
+# thread and a pan shows what it showed before, bit for bit.
+nereus_add_test(tst_spectrum_reduction_thread)
+
 # Reset to Smooth Defaults sets and saves the spectrum averaging time
 # (650 ms, the March 0.05 new-frame weight at 30 FPS) instead of a
 # transient averaging constant.
@@ -8556,6 +8617,10 @@ nereus_add_test(tst_spectrum_widget_display_signals)
 # and the frequency scale's text size (AetherSDR ports), and that Auto
 # spacing and 10 px text draw what they drew before. Test sandbox.
 nereus_add_test(tst_spectrum_widget_additions)
+# NEREUS_SOURCE_DIR: the test reads src/main.cpp to prove only the window
+# forgets a stored grid text colour equal to the old yellow default.
+target_compile_definitions(tst_spectrum_widget_additions PRIVATE
+    NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 # -- The GPU spectrum trace and its peak hold sit on their grid line with
 #    the band plan shown and with the 1 Hz normalization on, and a new bin
@@ -9853,11 +9918,14 @@ nereus_add_test(tst_desktop_station_window)
 # HostingSliceActions::hasTakeBackForTest.
 target_compile_definitions(tst_desktop_station_window PRIVATE NEREUS_BUILD_TESTS)
 # Every case a hosting window of its own: 95 s by itself at load 18 to 28
-# and past the 120 s limit in a loaded run; nine entries of the same binary
-# (the limit is not raised; groups in the test's main()).
+# and past the 120 s limit in a loaded run; ten entries of the same binary
+# (the limit is not raised; groups in the test's main()). The layout entry
+# alone took 53 to 115 s on GitHub's Linux runner and ran past 120 s there
+# (PR 809, run 45056656010), so its wideband flag cases are an entry of
+# their own.
 nereus_split_test(tst_desktop_station_window
-    ENV NEREUS_DESKTOP_STATION_WINDOW_GROUP GROUPS host listen keying layout placed
-        select pending badges)
+    ENV NEREUS_DESKTOP_STATION_WINDOW_GROUP GROUPS host listen keying layout wideband
+        placed select pending badges)
 nereus_add_test(tst_receive_layout_store)
 nereus_add_test(tst_receive_layout_hydration)
 nereus_add_test(tst_receive_layout_runtime)
@@ -10087,6 +10155,10 @@ nereus_add_test(tst_slice_chooser
 # with that reason, never writes the slice, and offers Take control and
 # Stop listening; a controlled flag offers Release. No radio, no RF.
 nereus_add_test(tst_vfo_widget_slice_access EXTRA_LABELS gui)
+# The RXL tag on the flag's "You control" line (JJ, 2026-11-15): text,
+# when it shows, colours, the slice's reading, folding. NEREUS_FLAG_CAPTURE_DIR
+# saves captures. No radio, no RF.
+nereus_add_test(tst_vfo_widget_rxl_tag EXTRA_LABELS gui)
 # Radio speaker plan Task 7 (R-SPK-18, D6): the flag's audio tab shows
 # pc-on / pc-muted from the mute its audio controls show (the slice's, or
 # this device's listen mute on a listened flag). NEREUS_FLAG_CAPTURE_DIR
@@ -10309,22 +10381,62 @@ nereus_add_test(tst_roundtable_model)
 nereus_add_test(tst_roundtable_spothub)
 target_compile_definitions(tst_roundtable_spothub PRIVATE
     NEREUS_ROUNDTABLE_CONFORMANCE_DIR="${CMAKE_SOURCE_DIR}/roundtable/conformance/v1")
+# The small Roundtable controls panel: Start/Stop, Hide your status, both
+# greyed with a reason, the refusal line, and where an existing workspace
+# and a first launch place it.
+nereus_add_test(tst_roundtable_controls)
 # Roundtable plan Task 13 (design 11.1, 11.2 Panel): the room panel the
 # applet and the pop-out show: its order, readings, earlier turns and Name,
 # the read bar, keyed, the connection line, drafts, the counter, Not sent,
 # the message menus, the mute fold, the pills and the keyboard.
 nereus_add_test(tst_roundtable_panel)
+# A live room's steady traffic remakes no earlier turn or message, and a
+# new message makes only its own row; both timed, workspace look on.
+nereus_add_test(tst_roundtable_panel_rebuild)
 # PR 657 container bugs: the Roundtable applet as a container item like any
 # other in the real MainWindow, workspace look on: Move to a new container
 # applies, a drag drops, the container Pop Out is the pop-out container (its
 # own window stays on its own arrow), the container snaps, and a rooms
 # refresh leaves the saved workspace alone (offscreen).
 nereus_add_test(tst_roundtable_containers fakes/RemoteWindowHarness.cpp)
+# Each case builds a MainWindow (about 9 s of every case); the eight windows
+# took 85 s to past the 120 s limit on the hosted Linux runner. Three entries
+# of two or three windows each (the limit is not raised; groups in the
+# test's main()).
+nereus_split_test(tst_roundtable_containers ENV NEREUS_ROUNDTABLE_CONTAINERS_GROUP
+    GROUPS settings popout)
 # Roundtable plan Task 14: the Roundtable tags on a panadapter: where they
 # go, which fold into +N (your room and rooms that name you never do, a
 # lone neighbor moves aside, folds widen only when the tags don't fit),
 # the tags a model gives, and how each link state shows them.
 nereus_add_test(tst_roundtable_tag_layout)
+# The one case of it that needs the spectrum composited as a GPU texture
+# (theTagChildRepaintsOnlyChangedTags skips offscreen), run again on the
+# caller's platform: xcb under xvfb in CI, the desktop locally. Native-window
+# rules: no offscreen override, the desktop lock, the native-window label.
+if(TEST tst_roundtable_tag_layout)
+    add_test(NAME tst_roundtable_tag_layout_gpu
+        COMMAND tst_roundtable_tag_layout theTagChildRepaintsOnlyChangedTags)
+    set_tests_properties(tst_roundtable_tag_layout_gpu PROPERTIES
+        LABELS "native-window"
+        TIMEOUT 120
+        RESOURCE_LOCK "native-window-desktop"
+        ENVIRONMENT "NEREUS_WORKSPACE_PREVIEW=0")
+    if(WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
+        set_property(TEST tst_roundtable_tag_layout_gpu APPEND PROPERTY ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:NereusSDRLib>")
+    endif()
+    if(NOT WIN32)
+        set(_rt_gpu_home "${CMAKE_CURRENT_BINARY_DIR}/test-home/tst_roundtable_tag_layout_gpu")
+        file(MAKE_DIRECTORY "${_rt_gpu_home}")
+        set_property(TEST tst_roundtable_tag_layout_gpu APPEND PROPERTY ENVIRONMENT
+            "HOME=${_rt_gpu_home}" "NEREUS_TEST_HOME=${_rt_gpu_home}")
+        if(APPLE)
+            set_property(TEST tst_roundtable_tag_layout_gpu APPEND PROPERTY ENVIRONMENT
+                "CFFIXED_USER_HOME=${_rt_gpu_home}")
+        endif()
+    endif()
+endif()
 # Overlay redesign D21 to D24: the floating view of another frequency: what it
 # says, the Tune gates, Your pan and how it closes, offscreen.
 nereus_add_test(tst_roundtable_frequency_peek)
@@ -10343,6 +10455,13 @@ nereus_add_test(tst_roundtable_desktop_flow
     EXTRA_LABELS session)
 target_compile_definitions(tst_roundtable_desktop_flow PRIVATE NEREUS_BUILD_TESTS
     NEREUS_ROUNDTABLE_CONFORMANCE_DIR="${CMAKE_SOURCE_DIR}/roundtable/conformance/v1")
+# Every case a whole MainWindow (some a Core and a window of it too): 83 to
+# 108 s on GitHub's Linux runner and past the 120 s limit there twice (PR 786
+# run 45063104302, PR 809 run 45056656010), so four entries of the same
+# binary; the two whole flows stay together in the rest (the limit is not
+# raised; groups in the test's main()).
+nereus_split_test(tst_roundtable_desktop_flow ENV NEREUS_ROUNDTABLE_DESKTOP_FLOW_GROUP
+    GROUPS tags inspector hosting)
 # Roundtable plan Task 11: Roundtable on the station link: the
 # stationRoundtableVersion capability and `roundtable` object only for a
 # peer that declared roundtable, the thirteen verbs, the room streams and
@@ -10657,6 +10776,18 @@ nereus_add_test(tst_bandstack_link
 # tests/data/bandstack/facade-document.json is shared with the phone's BandStackTests.
 target_compile_definitions(tst_bandstack_link PRIVATE
     NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+
+# Recording plan Task 5: recordings through a loopback link: the facade, the
+# feature gate and every recordings.* verb, then RecordingsAccess, local and
+# remote. No RF, no audio device.
+nereus_add_test(tst_recordings_link
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+target_compile_definitions(tst_recordings_link PRIVATE
+    NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_recordings_access
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
 
 # Band stack plan Task 7: the panel shell and its place beside the pans, both
 # looks, real MainWindow offscreen.
@@ -11538,6 +11669,18 @@ if(NEREUS_GPU_SPECTRUM)
     nereus_add_test(tst_spectrum_gpu_waterfall_ring_seam NATIVE_WINDOW EXTRA_LABELS gpu)
 endif()
 
+# ── Resizing the spectrum reuses its image buffers ───────────────────────
+# Screen-thread plan (D7): the waterfall and the two GPU overlays are shown
+# from buffers kept in 256 px buckets, are not memory-locked, and a size that
+# needs a new buffer waits until 150 ms after the last resize. 50 resizes in
+# a second reallocate each image at most twice; a drag within a bucket
+# allocates nothing. Needs GPU frames for the overlays, so it needs a native
+# window and carries the `gpu` label; skips where no QRhi comes up.
+# NereusSDR-original.
+if(NEREUS_GPU_SPECTRUM)
+    nereus_add_test(tst_spectrum_resize NATIVE_WINDOW EXTRA_LABELS gpu)
+endif()
+
 # The same rule without a GPU, on every platform CI runs: every combination
 # of planSpectrumTraceFrame()'s inputs binds each trace buffer it writes and
 # draws no fill or peak left from another trace, and MeterWidget's geometry
@@ -12060,6 +12203,101 @@ nereus_add_test(tst_cat_rigctld CORE_ONLY)
 nereus_add_test(tst_remote_rigctld)
 target_compile_definitions(tst_remote_rigctld PRIVATE NEREUS_BUILD_TESTS)
 
+# Recordings on the Core: WAV and MP3 files written and read back
+# (src/core/recordings/AudioFileWriter.cpp, AudioFileReader.cpp).
+nereus_add_test(tst_recording_audio_files CORE_ONLY)
+# The writer compiled without NEREUS_HAVE_LAME, as a build without LAME has
+# it: MP3 is refused with a reason and WAV still opens.
+nereus_add_test(tst_recording_audio_files_no_lame DEPENDENCY_ISOLATED
+    ../src/core/recordings/AudioFileWriter.cpp EXTRA_LABELS core)
+if(TARGET tst_recording_audio_files_no_lame)
+    target_include_directories(tst_recording_audio_files_no_lame PRIVATE
+        ${CMAKE_SOURCE_DIR}/src)
+    target_compile_definitions(tst_recording_audio_files_no_lame PRIVATE NEREUS_CORE_STATIC)
+    target_link_libraries(tst_recording_audio_files_no_lame PRIVATE Qt6::Test)
+endif()
+# The recording store: names, the recordings.json index, rename and delete,
+# the disk list's SD card rule and the Core's recording settings
+# (src/core/recordings/RecordingNames.cpp, RecordingStore.cpp,
+# RecordingDisks.cpp, RecordingSettings.cpp).
+nereus_add_test(tst_recording_store CORE_ONLY)
+# The quiet rule for "stop by itself when it goes quiet" (spec V4;
+# src/core/recordings/QuietRule.h).
+nereus_add_test(tst_recording_quiet_rule CORE_ONLY)
+# The contact recorder and the recording service: 24 kHz files, your voice
+# together or apart, start and stop from any device, start and stop by
+# themselves, a full disk, MP3 without an encoder, the taps' copy-only
+# contract and the call from Roundtable (src/core/recordings/
+# ContactRecorder.cpp, RecordingService.cpp).
+nereus_add_test(tst_recording_contact CORE_ONLY)
+# The recording player: the mixer's playback slot reaches only its owner's
+# speakers, 48 kHz from any file rate, seek, the end and a whole-pan refusal
+# (src/core/recordings/RecordingPlayer.cpp, RecordingService.cpp,
+# src/core/audio/MasterMixer.cpp).
+nereus_add_test(tst_recording_player CORE_ONLY)
+# A recording on the air: keying while it plays sends it from where it is,
+# another device's key sends its own microphone, the end hands over to the
+# microphone within one block, and the five processing switches act on the
+# TX channel and come back from TransmitModel (src/core/recordings/
+# OnAirSource.cpp, RecordingService.cpp, src/core/TxWorkerThread.cpp).
+nereus_add_test(tst_recording_on_air CORE_ONLY)
+target_compile_definitions(tst_recording_on_air PRIVATE NEREUS_BUILD_TESTS)
+
+# Recording plan Task 11: the voice keyer on the Core. Only a send keys;
+# every way a message stops unkeys; another station holding transmit
+# refuses a send; 48 kHz mono messages, Repeat and its wait
+# (src/core/recordings/VoiceKeyer.cpp).
+nereus_add_test(tst_voice_keyer CORE_ONLY)
+target_compile_definitions(tst_voice_keyer PRIVATE NEREUS_BUILD_TESTS)
+# Recording plan Task 21: the Digital Spectrum Recorder's ring file:
+# one-second 16-bit I/Q blocks, the size limit, reading back, transmit
+# marks and a restart (src/core/recordings/dsr/DsrRingFile.cpp).
+nereus_add_test(tst_dsr_ring CORE_ONLY)
+# Recording plan Task 21: the Digital Spectrum Recorder on the Core: the
+# lock-free I/Q tap (no allocation, no disk, counted overflow), one-second
+# blocks, your transmit marked, on by default, never on an SD card, and a
+# missing disk that stops only the recorder
+# (src/core/recordings/dsr/DsrRecorder.cpp, RecordingService.cpp).
+nereus_add_test(tst_dsr_recorder CORE_ONLY)
+# Recording plan Task 22: rewind sound, the one switch on the receive path.
+# A rewound slice's demodulator is fed from the ring file through
+# RxDspWorker's switch, in real time, while the other slices keep the radio's
+# I/Q; LIVE, seek, PTT while rewound, the newest second playing on into live,
+# a moment no longer kept refused, and a past carrier demodulated by a real
+# WDSP channel (src/core/recordings/dsr/DsrReplay.cpp, RecordingService.cpp,
+# src/models/RxDspWorker.cpp).
+nereus_add_test(tst_dsr_rewind CORE_ONLY)
+# Recording plan Task 23: the past picture. Past rows and a past spectrum
+# frame drawn from the ring file with the pan's own FFT settings put a kept
+# carrier in the live spectrum's bin; rows newest first, only what is kept,
+# in chunks; the hours map over a three-hour ring; drawn on the recordings
+# worker; bad requests refused in plain words
+# (src/core/recordings/dsr/DsrReplay.cpp, RecordingService.cpp).
+nereus_add_test(tst_dsr_past_rows CORE_ONLY)
+# Recording plan Task 24: rewind on the desktop waterfall. A strip drag past
+# the window's own minutes asks the Core for rows and dims with "Drawing"; a
+# click on a past signal rewinds Slice A there and the picture moves with the
+# sound; the past spectrum replaces the trace; LIVE and PTT while rewound;
+# your transmit rows marked; the hours map and a typed time jump; an older
+# Core or the recorder off keeps the strip as it was, the new parts disabled
+# with the reason (src/gui/SpectrumWidget.cpp, src/gui/recordings/).
+nereus_add_test(tst_dsr_desktop_rewind)
+# Recording plan Task 25: saving a stretch. A whole-pan save is a WholePan
+# recording of the bracket's length and the ring's bytes, kept outside the
+# ring; a stretch partly gone saves what is kept and says so; sound only is
+# slice A's sound in the Files format; Save sound only from a whole pan; a
+# saved stretch opened on the waterfall replays like rewind with the
+# recorder off. SAVE's yellow bracket and box against a fake access, SAVE
+# disabled with the reason, and the Recordings window's whole-pan rows
+# (src/core/recordings/, src/gui/recordings/DsrSaveBox.cpp, DsrHoursMap.cpp).
+nereus_add_test(tst_dsr_save)
+# Recording plan Task 26: Setup > Cores > Digital Spectrum Recorder against a
+# fake access. On and its status, the hours at the receivers and rates now,
+# the in-use bar's moving head and red zone, each control sending its field,
+# the erase asking first, an SD card only Core with the switch off and the
+# red warning, an older Core dimmed (src/gui/setup/DsrSetupPage.cpp).
+nereus_add_test(tst_dsr_setup_page)
+
 # --------------------------------------------------------------------------
 # Aggregate "all_tests" target  (2026-05-26 KG4VCF dev-loop fix, from PR #291)
 # --------------------------------------------------------------------------
@@ -12084,6 +12322,7 @@ nereus_add_test(tst_waveform_codec CORE_ONLY)
 nereus_add_test(tst_waveform_publisher CORE_ONLY)
 nereus_add_test(tst_waveform_history CORE_ONLY)
 nereus_add_test(tst_container_content_host)
+nereus_add_test(tst_startup_splash)
 nereus_add_test(tst_container_content_host_native NATIVE_WINDOW)
 
 # The NR3 regression compiles the production module with bounded dependency

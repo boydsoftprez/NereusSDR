@@ -53,6 +53,8 @@
 //               the implementation's "f0 diff" port; upstream notice added.
 //   2026-10-26: J.J. Boyd (KG4VCF), Claude Code; drop the no-port-check
 //               marker now that the pair ports display.cs.
+//   2026-11-26: J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code;
+//               showEvent and a refresh count for the hidden-panel gate.
 #include "gui/ImdMeasurementFrame.h"
 #include "gui/NereusGuiExport.h"
 #include <QString>
@@ -62,6 +64,7 @@ class QLabel;
 class QPushButton;
 class QGridLayout;
 class QResizeEvent;
+class QShowEvent;
 class QKeyEvent;
 namespace NereusSDR {
 class NEREUS_GUI_EXPORT ImdMeasurementPanel : public QWidget {
@@ -78,6 +81,8 @@ public:
     ImdProduct selectedProduct() const { return m_selected; }
     const ImdMeasurementFrame& frame() const { return m_frame; }
     static QString statusText(ImdStatus status);
+    /// Tests only: how many times the panel rebuilt what it shows.
+    quint64 refreshCountForTest() const { return m_refreshCount; }
 signals:
     void productSelected(ImdProduct product);
     void guidesVisibleChanged(bool visible);
@@ -87,6 +92,7 @@ signals:
 protected:
     void resizeEvent(QResizeEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 private:
     void refresh();
     void reflow();
@@ -114,5 +120,7 @@ private:
     std::array<std::array<QLabel*, 3>, 6> m_values;
     bool m_displayDuplexAvailable{false};
     QString m_displayDuplexUnavailableReason;
+    bool m_refreshPending{false};
+    quint64 m_refreshCount{0};
 };
 } // namespace NereusSDR

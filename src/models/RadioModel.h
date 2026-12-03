@@ -12,6 +12,21 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30 - spectrumFeedHold: the desktop spectrum's I/Q held per
+//                stream into blocks of about 4 ms (I/Q handoff plan Task 3).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-22 - Receive leveler reset count per slice
+//                (m_rxLevelerResetCounts). NereusSDR-original. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-15 - The receive leveler's station check also reads the
+//                panadapter bins in each receiver's passband
+//                (feedRxLevelerSpectrum). NereusSDR-original. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-14 - Receive leveler station checks (publishRxLevelers,
+//                updateRxLevelers). NereusSDR-original. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-17 - importTxProfileForStation (transmitSettingsVersion 17).
+//                Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-05 - A newly added receiver starts with RIT and XIT off, on a
 //                letter used before too; a restored receiver keeps its own.
 //                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
@@ -883,6 +898,9 @@
 //   2026-11-05 - bandStack(), reportStationBandStackRefused (band stack plan Task 6).
 //   2026-11-05 - bandStackFacade, the `bandStack` object in every placement.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-30 - wireFrameAndMeterForwards (frameReceived posted only while
+//                 listened to) and setExternalDiversityFeed. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -968,6 +986,18 @@
 //                Anthropic Claude Code.
 //   2026-11-05 - Hot keys plan Task 5: cwSoftPaddle. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-11-15 - Recording plan Task 3: recordingService(). J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-15 - Recording plan Task 5: recordingsFacade() and recordings(),
+//                the access by role. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-11-16 - Recording plan Task 21: the Digital Spectrum Recorder's
+//                I/Q tap gate (m_dsrTap). J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
+//   2026-11-16 - Recording plan Task 22: setSliceReplay, rewind sound's
+//                switch handed to the DSP worker, and the replays it keeps
+//                alive while the worker may read them. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/MoxController.h"
@@ -992,6 +1022,7 @@
 // signature, so a forward declaration would not do.
 #include "core/session/StationCapabilities.h"
 #include "core/spectrum/ISpectrumSink.h"
+#include "core/spectrum/SpectrumFeedHold.h"
 #include "core/TxInterlockPolicy.h"
 #include "core/TxChannel.h"  // TxChannel::RfHold (setRemoteRfHold)
 #include "core/TuneMemoryStore.h"
@@ -1000,6 +1031,8 @@
 #include "models/ReceiverDspLoadSampler.h"
 #include "core/dsp/NnrLoadGovernor.h"
 #include "core/dsp/NnrLoadWarningMonitor.h"
+#include "core/dsp/RxPassbandVoice.h"
+#include "core/dsp/RxStationGate.h"
 #include <QElapsedTimer>
 #include "Band.h"
 #include "BandPlanManager.h"
@@ -1072,6 +1105,9 @@ class QTimer;   // Core speaker's delay readout (native audio plan Task 21)
 #include <vector>
 
 namespace NereusSDR { class VoltsAmpsLog; }
+// Receive leveler tests, friends below (global scope, as QtTest declares them).
+class TestDsrRewind;
+class TstAudioEngineRxLeveler;
 
 namespace NereusSDR {
 
@@ -1207,6 +1243,11 @@ class RoundtableModel;
 class StationTciController;
 class StationTciModel;
 class StationCatController;
+class RecordingService;
+class DsrRecorder;
+class DsrReplay;
+class RecordingsFacade;
+class RecordingsAccess;
 class StationCatModel;
 class CatControl;
 class SliceOwnership;
@@ -3620,6 +3661,12 @@ public:
     // stream 0's. Non-owning; MainWindow sets it beside setFftEngine and
     // clears it before the pool goes.
     class FftEnginePool* fftEnginePool() const { return m_fftEnginePool; }
+    // I/Q handoff plan Task 3: the desktop spectrum's per-stream feed.
+    // forkIqToTaps holds each stream's I/Q into blocks of about
+    // kSpectrumFeedHoldNs and sends each block on that stream's
+    // SpectrumFeedStream, so only the engine that owns the stream wakes.
+    // The rawIqData* signals are unchanged, packet by packet.
+    NereusSDR::SpectrumFeedHold* spectrumFeedHold() const { return m_spectrumFeedHold; }
     void setFftEnginePool(class FftEnginePool* pool) { m_fftEnginePool = pool; }
     // Phase 3M-5d: Setup → Display → TX page reaches the TX analyzer the
     // same way it reaches the FFT engine.  Non-owning pointer wired by
@@ -3783,6 +3830,15 @@ public:
     /// to measure the band it is on. With one shared tracker (stream 0's), a
     /// 20m slice would take its threshold from 40m's noise floor.
     void setStreamNoiseFloorTracker(int streamIndex, NoiseFloorTracker* t);
+
+    /// One spectrum frame of a DDC stream (FFTEngine's dBm bins, in
+    /// frequency order across the stream's rate), for the receive
+    /// leveler: each receiver on that stream with RXL on reads the bins
+    /// in its filter passband (RxPassbandVoice), so its station check
+    /// sees a weak voice the S-meter average hardly shows. Fed with the
+    /// Auto AGC-T frames by MainWindow (desktop) and DaemonAgcSource
+    /// (headless Core). Main thread.
+    void feedRxLevelerSpectrum(int streamIndex, const QVector<float>& binsDbm);
     void clearStreamNoiseFloorTracker(int streamIndex, NoiseFloorTracker* expected) {
         if (m_streamNoiseFloors.value(streamIndex, nullptr) == expected) {
             m_streamNoiseFloors.remove(streamIndex);
@@ -4190,6 +4246,27 @@ public:
     // construction; Qt children.
     RoundtableState*      roundtableState()     const { return m_roundtableState; }
     RoundtableModel*      roundtableModel()     const { return m_roundtableModel; }
+
+    /// Recording plan Task 3: the Core's recordings (contact recorders,
+    /// the store, start and stop from any device). Built only by a model
+    /// that runs its own radio (Role::Local); nullptr in a remote window.
+    RecordingService*     recordingService()    const { return m_recordingService.get(); }
+    /// Recording plan Task 22, rewind sound: feeds slice `sliceId`'s
+    /// demodulator from `replay` (the Digital Spectrum Recorder's past
+    /// I/Q), or (null) from the radio again, through the DSP worker's one
+    /// switch (RxDspWorker::setSliceReplay). Main thread. False when there
+    /// is no DSP worker (no radio streaming), and nothing changes. The
+    /// replay is kept alive here until the worker can no longer read it.
+    bool setSliceReplay(int sliceId, std::shared_ptr<DsrReplay> replay);
+    /// Recording plan Task 5: the `recordings` object. On a model that runs
+    /// its own radio it follows recordingService() once published (the
+    /// Core's StationServer or the window's access publishes it); in a
+    /// remote window it reads the mirror. Never null.
+    RecordingsFacade*     recordingsFacade()    const { return m_recordingsFacade; }
+    /// Recording plan Task 5: what a window talks to for recordings:
+    /// LocalRecordingsAccess where this model runs the radio, and
+    /// RemoteRecordingsAccess in a remote window. Never null.
+    RecordingsAccess*     recordings()          const { return m_recordingsAccess; }
 
     /// Parity Task 19 (R-IOS-25): a remote window applies the Core's
     /// `spots` stream (the Core's cluster, RBN, POTA and PSK Reporter
@@ -4948,6 +5025,13 @@ public:
                                  bool takenOnAir = false);
     bool deleteTxProfileForStation(const QString& name, QString* reason,
                                    bool takenOnAir = false);
+    // transmitSettingsVersion 17: store one imported profile and select it,
+    // as Setup > Audio > TX Profile's Import does. `values` are the file's
+    // keys; missing live keys take the factory defaults. Refused on the air
+    // the same way select is. None keys the radio.
+    bool importTxProfileForStation(const QString& name,
+                                   const QHash<QString, QVariant>& values,
+                                   QString* reason, bool takenOnAir = false);
     // R-R3-49 / R-IOS-18 (paProfileVersion 1): the PA Gain page's profile
     // actions and edits, for a paProfile verb, through the Core's own
     // PaProfileManager as the local page uses it. Each is refused, changing
@@ -5568,6 +5652,9 @@ public:
     // The production ReceiverManager -> connection pushes, for a test that
     // injects a connection (injectConnectionForTest does no wiring).
     void wireReceiverManagerHardwarePushesForTest() { wireReceiverManagerHardwarePushes(); }
+    // The production frame tick and meter hook, for a test that injects a
+    // connection.
+    void wireFrameAndMeterForwardsForTest() { wireFrameAndMeterForwards(); }
     void injectConnectionForTest(RadioConnection* conn) {
         m_connection = conn;
         syncTransmitCutTargets();
@@ -7538,6 +7625,10 @@ private:
     // separate so a test can install exactly the production wiring.
     void wireReceiverManagerHardwarePushes();
     void wireWidebandConnection();
+    // RadioConnection::frameReceived and meterDataReceived, posting to the
+    // main thread only what something there needs. Part of
+    // wireConnectionSignals.
+    void wireFrameAndMeterForwards();
     /// Wire one slice's property changes to its OWN WDSP channel and to the
     /// radio. Call for every slice, not just the active one: this used to
     /// read m_activeSlice and run once, leaving 65 per-slice DSP handlers
@@ -8256,6 +8347,11 @@ public:
     /// slot 0. The worker clear is synchronous when it lives on the DSP thread,
     /// so no queued raw-I/Q delivery can process against a torn-down slot.
     void stopExternalDiversityRoute();
+    /// 2026-11-30: tells ReceiverManager which hardware DDCs the route reads
+    /// (setExternalDiversityActive), so the raw diversity fork is posted to
+    /// the DSP worker only while the route runs. Set where the route starts,
+    /// cleared where it stops or its create is refused. -1 legs are skipped.
+    void setExternalDiversityFeed(int primaryDdc, int secondaryDdc, bool active);
 
     /// Streams the codec left without a DDC while slices are still bound to
     /// them. Empty in steady state.
@@ -8363,6 +8459,37 @@ private:
     // change, so the audio thread never walks m_slices or touches a
     // SliceModel the main thread may be deleting.
     void publishSliceAudioView();
+    // Receive leveler (core/dsp/RxLeveler.h, RxStationGate.h), local role
+    // only. publishRxLevelers hands AudioEngine every slice's leveler
+    // settings, Auto resolved to its preset, with the slice's station
+    // check verdict, and turns the leveler off for every other id. Called
+    // from publishSliceAudioView and on each RXL setting or mode change.
+    // updateRxLevelers runs on each S-meter tick: it feeds every slice's
+    // station check from its S-meter, panadapter noise floor and ADC
+    // readings, publishes, and writes the leveler's gain back to the slice
+    // (rxLevelerGainDb), which is how local and remote windows read it.
+    void publishRxLevelers();
+    void updateRxLevelers();
+    // A retune (more than kRxLevelerRetuneHz), a mode or a filter change,
+    // or a receiver made on the id: the station check starts learning the
+    // quiet level again, and the leveler starts over (its reset count).
+    void resetRxStationGate(int sliceId);
+    static constexpr double kRxLevelerRetuneHz = 1000.0;
+    struct RxLevelerTrack {
+        RxStationGate gate;
+        RxPassbandVoice voice;
+        QElapsedTimer frameClock;
+        double frequencyHz{0.0};
+    };
+    friend class ::TstAudioEngineRxLeveler;   // the leveler's RadioModel half
+    friend class ::TestDsrRewind;             // no live bins while rewound
+    QHash<int, RxLevelerTrack> m_rxLevelerTracks;
+    // Per slice id, RxLevelerParams::resetCount: bumped by resetRxStationGate
+    // (a retune, a mode or filter change, a receiver made on the id) and
+    // published, so the audio thread starts that leveler over. Kept apart
+    // from the tracks, which go with their slice: a reused id still moves on.
+    QHash<int, int> m_rxLevelerResetCounts;
+    QElapsedTimer m_rxLevelerClock;
     // RADE gaps (2026-09-30): the slices in RADE mode (bit n for id n), and
     // their hand-off to the DSP worker (RxDspWorker::setRadeModeSlices).
     // Main thread; called from publishSliceAudioView, on each slice's mode
@@ -9956,6 +10083,23 @@ private:
     // the Core, its publisher (destroyed first in ~RadioModel).
     StationCatModel*                      m_stationCatModel{nullptr};
     std::unique_ptr<StationCatController> m_stationCat;
+    // Recording plan Task 3: Role::Local only; see recordingService().
+    std::unique_ptr<RecordingService> m_recordingService;
+    // Recording plan Task 21: the spectrum recorder forkIqToTaps copies
+    // into (connection thread). Cleared, and any copy in progress waited
+    // for, before the service goes.
+    std::atomic<DsrRecorder*> m_dsrTap{nullptr};
+    std::atomic<int> m_dsrTapInFlight{0};
+    // I/Q handoff plan Task 3: see spectrumFeedHold(). Qt child of the
+    // model; made in the constructor.
+    NereusSDR::SpectrumFeedHold* m_spectrumFeedHold{nullptr};
+    // Recording plan Task 22: the replays the DSP worker may read, by slice
+    // id. Let go when replaced on a running worker, or once teardown has
+    // joined the DSP thread.
+    std::array<std::shared_ptr<DsrReplay>, 32> m_sliceReplays{};
+    // Recording plan Task 5: Qt children, in every placement.
+    RecordingsFacade*                     m_recordingsFacade{nullptr};
+    RecordingsAccess*                     m_recordingsAccess{nullptr};
     CatControl*                           m_catControl{nullptr};
     // Follow-up 3: accessory requests whose refusal their page shows.
     QHash<quint32, QPointer<QObject>> m_pageShownAccessoryRequests;

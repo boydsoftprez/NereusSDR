@@ -4,6 +4,17 @@
 //   carry the accepted waterfall frame divider for capture-row continuity.
 // 2026-11-03: J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
 //   panLevel, the level Roundtable's frequency view shows as Your pan (overlay design D23).
+// 2026-11-17: J.J. Boyd (KG4VCF), AI-assisted via Claude Code:
+//   liveSpectrumHidden, so the recorder's past spectrum replaces the live one.
+// 2026-11-17: J.J. Boyd (KG4VCF), AI-assisted via Claude Code:
+//   pastTrace, the recorder's past spectrum drawn as the live trace is, and
+//   continuousLookBackSeconds, the band's own reach back to its newest gap (PR 808).
+// 2026-11-17: J.J. Boyd (KG4VCF), AI-assisted via Claude Code:
+//   viewHeld, the band's view holds where it was while the recorder shows
+//   the past, so a rewind's retune never moves the scale (PR 808 part 2).
+// 2026-11-19: J.J. Boyd (KG4VCF), AI-assisted via Claude Code:
+//   heldLiveTrace, the last live trace held while the past's first spectrum
+//   is on its way, so the spectrum is never empty on entering the past.
 
 import Combine
 import Foundation
@@ -88,6 +99,11 @@ final class BandModel: ObservableObject {
                 stackChanged()
             }
             applyToState()
+            if settings != oldValue {
+                // A real change asks for its own draw; the band's view no
+                // longer draws on every update of the screen (``BandView``).
+                redraw()
+            }
         }
     }
 
@@ -425,12 +441,32 @@ final class BandModel: ObservableObject {
                 // The 3D view's paused note reads it.
                 objectWillChange.send()
                 applyToState()
+                redraw()
             }
         }
     }
     /// How many lines back the waterfall is looked at: 0 is live. While
     /// looking back the view stays on the same lines as new ones arrive.
     @Published private(set) var lookBackLines = 0
+    /// The live spectrum is left out of the band (the recorder shows the
+    /// past one in its place); read on each draw.
+    var liveSpectrumHidden: () -> Bool = { false }
+    /// While the live spectrum is left out: the recorder's past spectrum
+    /// and the frequencies it spans, drawn in the live trace's place by the
+    /// same path (its colour, fill and width); read on each draw.
+    var pastTrace: () -> (trace: [Float], coverage: BandCoverage)? = { nil }
+    /// The recorder shows the past on this band: the view holds where it
+    /// was when the past began, and moves only when asked (a zoom, a pan,
+    /// a band stack recall), never by the slice the rewind retunes; read on
+    /// each draw (PR 808 part 2).
+    var viewHeld: () -> Bool = { false }
+    /// The view held while ``viewHeld``; nil live.
+    private var heldView: TuneGestures.View?
+    /// The last live trace when the live spectrum was left out, and the
+    /// frequencies it spans: drawn until the recorder's first past spectrum
+    /// comes, so entering the past never shows an empty spectrum (JJ's phone
+    /// run, PR 808). Nil while the live one shows.
+    private var heldLiveTrace: (trace: [Float], coverage: BandCoverage?)?
     /// Where the finger is on the band while it drags it, for the cursor
     /// frequency readout; nil when no finger is down.
     @Published var cursorHz: Double?
@@ -447,7 +483,14 @@ final class BandModel: ObservableObject {
     private var frameCountStart: Double?
     /// Now, in seconds since 1970; the tests set their own.
     var clock: () -> Double = { Date().timeIntervalSince1970 }
-    @Published var catalog: StationCatalog?
+    @Published var catalog: StationCatalog? {
+        didSet {
+            if catalog != oldValue {
+                // The band plan strip is drawn from it.
+                redraw()
+            }
+        }
+    }
     /// The Core's band plan by its `BandPlanName` setting, as this app
     /// last knew it (nil when the Core has none): the plan the strip shows
     /// when the catalogue marks none `active` (D79).
@@ -461,6 +504,9 @@ final class BandModel: ObservableObject {
     @Published var gates: MediaFeatureGates = .none {
         didSet {
             state.expectsExtras = (settings.extrasRequest(gates: gates)?.sections ?? 0) != 0
+            if gates != oldValue {
+                redraw()
+            }
         }
     }
     /// The display is suspended for want of room: the frozen band shows paused.
@@ -468,6 +514,9 @@ final class BandModel: ObservableObject {
         didSet {
             if paused { freezeWaterfall() }
             else if !state.waterfallHeld { frozenWaterfallTop = nil }
+            if paused != oldValue {
+                redraw()
+            }
         }
     }
     private var frozenWaterfallTop: Double?
@@ -513,6 +562,42 @@ final class BandModel: ObservableObject {
     final class AwayMarks: ObservableObject {
         /// Newest first.
         @Published fileprivate(set) var marks: [AwayMark] = []
+        /// What else places the marks (``AwayPlacement``), published when
+        /// it moves while there are marks: the layer watches this and the
+        /// marks, not the whole band.
+        @Published fileprivate(set) var placement = AwayPlacement()
+    }
+
+    /// What places the marks on the band besides the marks themselves: the
+    /// band's parts (``BandLayout``'s settings), the look back, the
+    /// waterfall held still or let go, and the Update period the
+    /// waterfall's time axis spaces its rows by. A new line moves the marks
+    /// themselves, so the waterfall's top is not here.
+    struct AwayPlacement: Equatable {
+        var hasGeometry = false
+        var bandPlanSize: BandPlanSize = .small
+        var spectrumShare: CGFloat = 0
+        var showsDbmScale = true
+        var lookBackLines = 0
+        var frozen = false
+        var waterfallPeriodMs = 0
+    }
+
+    /// Brings ``AwayMarks/placement`` up to date while there are marks.
+    private func noteAwayPlacement() {
+        guard !away.marks.isEmpty else {
+            return
+        }
+        // As ``pointGeometry(size:)`` and ``awayMarkY(_:scale:)`` read them.
+        let laid = Self.raised(drawnSettings, floor: jumpedShareFloor)
+        let view = view
+        let next = AwayPlacement(hasGeometry: spanHz > 0 && view.spanHz > 0, bandPlanSize: laid.bandPlanSize,
+                                 spectrumShare: laid.spectrumShare, showsDbmScale: laid.showDbmScale,
+                                 lookBackLines: lookBackLines, frozen: frozenWaterfallTop != nil,
+                                 waterfallPeriodMs: settings.waterfallPeriodMs)
+        if next != away.placement {
+            away.placement = next
+        }
     }
     let away = AwayMarks()
     /// The marks still on the waterfall, newest first.
@@ -783,6 +868,56 @@ final class BandModel: ObservableObject {
         return max(0, newest - oldest - visibleWaterfallSeconds)
     }
 
+    /// How far back the band's own waterfall runs whole: back to the
+    /// newest stretch it was not sent (sound only while locked or in
+    /// another app), where its rows jump by more than
+    /// ``continuousGapSeconds``, or to the newest row drawn over other
+    /// frequencies than the newest (the view moved since);
+    /// ``mostLookBackSeconds`` when there is neither. The recorder draws
+    /// the past from the Core past this (PR 808: the band's own picture
+    /// left those stretches black, and a moved view's rows short of the
+    /// pan's edge).
+    var continuousLookBackSeconds: Double {
+        let most = mostLookBackSeconds
+        let history = state.history
+        guard history.hasPresentationTimeline, let newest = history.presentationTime(age: 0) else {
+            return most
+        }
+        let key = ContinuityKey(lines: history.linesAppended, count: history.count)
+        if continuity?.key != key {
+            let gap = max(Self.continuousGapSeconds, 4 * secondsPerLine)
+            let newestCoverage = history.coverage(storageRow: history.storageRow(age: 0))
+            var oldest = newest
+            var age = 1
+            while age < history.count, let time = history.presentationTime(age: age), oldest - time <= gap {
+                if let newestCoverage, let coverage = history.coverage(storageRow: history.storageRow(age: age)),
+                   coverage != newestCoverage {
+                    break
+                }
+                oldest = time
+                age += 1
+            }
+            continuity = (key, newest - oldest)
+        }
+        return min(most, max(0, (continuity?.span ?? 0) - visibleWaterfallSeconds))
+    }
+
+    /// Rows further apart than this mark a stretch the band was not sent.
+    nonisolated static let continuousGapSeconds = 1.0
+
+    private struct ContinuityKey: Equatable {
+        let lines: UInt64
+        let count: Int
+    }
+
+    /// The last ``continuousLookBackSeconds`` walk: for which rows, and the span it found.
+    private var continuity: (key: ContinuityKey, span: Double)?
+
+    /// The recorder's past spectrum changed: the band draws it.
+    func pastTraceChanged() {
+        redraw()
+    }
+
     func lookBack(seconds: Double) {
         guard state.history.hasPresentationTimeline, let newest = state.history.presentationTime(age: 0) else {
             lookBack(lines: Int((seconds / secondsPerLine).rounded()), visibleLines: visibleLines)
@@ -881,6 +1016,9 @@ final class BandModel: ObservableObject {
                 transmitViewShared = false
                 applyToState()
             }
+            // The band drawn as the media left it: the receive settings
+            // back, the waterfall held where it stopped.
+            redraw()
         case .displayFrame(let frame) where frame.endpointId == endpointId:
             guard !holdsReceiveFrame(frame) else {
                 // The receiver hearing its own transmitter while the band
@@ -975,6 +1113,20 @@ final class BandModel: ObservableObject {
     /// desktop's does), else the Core's context. The Core's frames are drawn
     /// where their own frequencies fall in it (D74).
     var view: TuneGestures.View {
+        let shown = askedOrContextView
+        guard viewHeld() else {
+            heldView = nil
+            return shown
+        }
+        if let heldView {
+            return heldView
+        }
+        heldView = shown.spanHz > 0 ? shown : nil
+        return shown
+    }
+
+    /// The view asked for, else the Core's context.
+    private var askedOrContextView: TuneGestures.View {
         if let requestedView, requestedView.spanHz > 0 {
             return requestedView
         }
@@ -1002,6 +1154,21 @@ final class BandModel: ObservableObject {
                                     markers: markers, frameCoverage: state.frameCoverage)
         overlays.peakHold = state.peakHold
         overlays.lookBackLines = lookBackLines
+        overlays.liveSpectrumHidden = liveSpectrumHidden()
+        if overlays.liveSpectrumHidden {
+            if heldLiveTrace == nil, let frame = state.frame, frame.traceDbm.count > 1 {
+                heldLiveTrace = (frame.traceDbm, state.frameCoverage)
+            }
+            if let past = pastTrace() {
+                overlays.pastTrace = past.trace
+                overlays.pastTraceCoverage = past.coverage
+            } else if let held = heldLiveTrace {
+                overlays.pastTrace = held.trace
+                overlays.pastTraceCoverage = held.coverage
+            }
+        } else {
+            heldLiveTrace = nil
+        }
         overlays.waterfallTimeAxis = waterfallTimeAxis
         if drawsStack {
             overlays.stacked = StackedTraceOverlay(noiseFloorDbm: stackFloorDbm, glide: stackGlide(at: clock()),
@@ -1040,6 +1207,10 @@ final class BandModel: ObservableObject {
             kept.rxViewSpanHz = view.spanHz
             settings = kept
             keepSettings(kept)
+        }
+        if heldView != nil, view.spanHz > 0 {
+            // Asked while the past holds the view: the past follows the ask.
+            heldView = view
         }
         guard view != requestedView else {
             return
@@ -1258,6 +1429,7 @@ final class BandModel: ObservableObject {
     private func redraw() {
         revision &+= 1
         draws.send()
+        noteAwayPlacement()
     }
 
     /// Publishes the Display page's live numbers when one it prints moved.
