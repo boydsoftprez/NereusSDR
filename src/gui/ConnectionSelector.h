@@ -58,6 +58,7 @@ struct ConnectionTargetRow {
     /// iPhone app Task 18: a Core on this network that takes new devices.
     /// Its action is Pair, in place of Connect.
     bool pairable = false;
+    QString connectedAs;
 };
 
 class NEREUS_GUI_EXPORT ConnectionSelector final : public QDialog {

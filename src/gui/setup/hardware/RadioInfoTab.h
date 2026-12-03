@@ -111,6 +111,7 @@ private:
     RadioModel*  m_model{nullptr};
 
     QLabel*      m_boardLabel{nullptr};
+    QLabel*      m_connectedAsLabel{nullptr};
     QLabel*      m_protocolLabel{nullptr};
     QLabel*      m_adcCountLabel{nullptr};
     QLabel*      m_maxRxLabel{nullptr};
