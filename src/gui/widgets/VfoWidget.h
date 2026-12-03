@@ -379,6 +379,9 @@ warren@wpratt.com
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-02 - levelBarPicture draws through a WidgetDevicePainter, so
+//                 its text is the bar's own (subpixel on Linux). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-27 - levelBar, setLevelBarDrawnElsewhere and levelBarPicture:
 //                 the spectrum's GPU pass can draw the S-meter bar
 //                 (screen-thread plan, D6). J.J. Boyd (KG4VCF), AI-assisted
@@ -417,12 +420,14 @@ warren@wpratt.com
 
 #include <array>
 #include <limits>
+#include <memory>
 #include <optional>
 
 namespace NereusSDR {
 
 class VaxChannelSelector;  // forward declaration — full include in VfoWidget.cpp
 class RadioModel;          // forward declaration — Phase 3F closeout (AntennaPickerMenu wiring)
+class WidgetDevicePainter;
 enum class HPSDRModel : int;  // forward declaration — Phase 3P-I-b T9
 
 // Floating VFO flag widget — AetherSDR pattern.
@@ -1140,6 +1145,8 @@ private:
 
     // --- S-meter row ---
     VfoLevelBar* m_levelBar{nullptr};
+    // Draws levelBarPicture as the bar draws itself (made on first use).
+    mutable std::unique_ptr<WidgetDevicePainter> m_levelBarPainter;
 
     // --- SNR row (Phase 3R L1) ---
     // Surfaces SliceModel::snrDb (set by RadeChannel via I5 routing).

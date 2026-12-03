@@ -6,10 +6,18 @@
 // Modification history (NereusSDR):
 //   2026-11-26 - Created for the modulation meters and the SSB scope.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-02 - The kept image and renderContentForTest draw through
+//                 WidgetDevicePainter, so text keeps the antialiasing the
+//                 widget's own paintEvent gives it (subpixel on Linux; a
+//                 painter on a QImage drew it grayscale there). The painter
+//                 font carries every property of the widget's font. J.J.
+//                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 #include "gui/widgets/PaintedTextureWidget.h"
+#include "gui/widgets/WidgetDevicePainter.h"
 
 #include <QEvent>
+#include <QFont>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPalette>
@@ -44,6 +52,17 @@ PaintedTextureWidget::PaintedTextureWidget(QWidget* parent) : PaintedTextureBase
 
 PaintedTextureWidget::~PaintedTextureWidget() = default;
 
+void PaintedTextureWidget::paintContentInto(QImage& img)
+{
+    if (!m_devicePainter) {
+        m_devicePainter = std::make_unique<WidgetDevicePainter>();
+    }
+    m_devicePainter->paint(img, size(), [this](QPainter& p) {
+        preparePainter(p);
+        paintContent(p);
+    });
+}
+
 void PaintedTextureWidget::requestRepaint()
 {
     m_stale = true;
@@ -55,7 +74,11 @@ void PaintedTextureWidget::preparePainter(QPainter& p) const
     // What QPainter::begin takes from a widget it paints on.
     p.setPen(palette().color(QPalette::WindowText));
     p.setBackground(palette().brush(QPalette::Window));
-    p.setFont(font());
+    // Every property the widget's own, none filled in from the device's
+    // font (the stand-in widget of paintContentInto).
+    QFont f = font();
+    f.setResolveMask(QFont::AllPropertiesResolved);
+    p.setFont(f);
     p.setLayoutDirection(layoutDirection());
 }
 
@@ -64,11 +87,9 @@ QImage PaintedTextureWidget::renderContentForTest(qreal dpr) const
     QImage img(size() * dpr, QImage::Format_ARGB32_Premultiplied);
     img.setDevicePixelRatio(dpr);
     img.fill(Qt::transparent);
-    QPainter p(&img);
-    preparePainter(p);
     // paintContent is the widget's paint code, which may advance its own
     // animation as paintEvent did.
-    const_cast<PaintedTextureWidget*>(this)->paintContent(p);
+    const_cast<PaintedTextureWidget*>(this)->paintContentInto(img);
     return img;
 }
 
@@ -302,10 +323,8 @@ void PaintedTextureWidget::rebuildImage(const QSize& px, qreal dpr)
     }
     m_image = m_backdrop.copy();
     m_image.setDevicePixelRatio(dpr);
-    QPainter p(&m_image);
-    preparePainter(p);
     ++m_contentPaints;
-    paintContent(p);
+    paintContentInto(m_image);
 }
 
 // What the window shows under the widget: each ancestor's own background

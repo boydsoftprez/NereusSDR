@@ -30,6 +30,9 @@
 // Modification history (NereusSDR):
 //   2026-11-26 - Created for the modulation meters and the SSB scope.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-02 - paintContentInto: drawing into an image keeps the text of
+//                 a widget's paintEvent (WidgetDevicePainter). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 #pragma once
 
@@ -46,6 +49,8 @@
 class QPainter;
 
 namespace NereusSDR {
+
+class WidgetDevicePainter;
 
 #ifdef NEREUS_METER_GPU
 using PaintedTextureBaseClass = QRhiWidget;
@@ -86,6 +91,11 @@ protected:
 private:
     // A painter on `img` set up as QPainter(this) would be on the widget.
     void preparePainter(QPainter& p) const;
+    // paintContent over what `img` holds (logical size(), the image's
+    // pixel ratio), with text drawn as on the widget (WidgetDevicePainter).
+    void paintContentInto(QImage& img);
+
+    std::unique_ptr<WidgetDevicePainter> m_devicePainter;
 
     bool   m_stale{true};
     quint64 m_contentPaints{0};

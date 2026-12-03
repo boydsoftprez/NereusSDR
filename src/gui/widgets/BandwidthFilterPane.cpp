@@ -131,6 +131,7 @@
 #include "gui/instruments/InstrumentStyle.h"
 #include "core/LogCategories.h"
 
+#include <QEvent>
 #include <QFile>
 #include <QLinearGradient>
 #include <QMouseEvent>

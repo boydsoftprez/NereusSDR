@@ -2002,6 +2002,7 @@ set(GUI_SOURCES
     src/gui/widgets/BandwidthFilterPane.h
     src/gui/widgets/PaintedTextureWidget.cpp
     src/gui/widgets/PaintedTextureWidget.h
+    src/gui/widgets/WidgetDevicePainter.h
     src/gui/widgets/BandwidthTraceGeometry.cpp
     src/gui/widgets/BandwidthTraceGeometry.h
     src/gui/widgets/DimCover.cpp

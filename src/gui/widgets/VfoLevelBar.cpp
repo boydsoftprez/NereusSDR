@@ -39,6 +39,7 @@
 #include "VfoLevelBar.h"
 #include "VfoStyles.h"
 #include "gui/styles/WorkspacePreview.h"
+#include <QEvent>
 #include <QFontMetrics>
 #include <QLinearGradient>
 #include <QPainter>

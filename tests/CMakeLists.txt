@@ -10393,6 +10393,33 @@ nereus_split_test(tst_roundtable_containers ENV NEREUS_ROUNDTABLE_CONTAINERS_GRO
 # lone neighbor moves aside, folds widen only when the tags don't fit),
 # the tags a model gives, and how each link state shows them.
 nereus_add_test(tst_roundtable_tag_layout)
+# The one case of it that needs the spectrum composited as a GPU texture
+# (theTagChildRepaintsOnlyChangedTags skips offscreen), run again on the
+# caller's platform: xcb under xvfb in CI, the desktop locally. Native-window
+# rules: no offscreen override, the desktop lock, the native-window label.
+if(TEST tst_roundtable_tag_layout)
+    add_test(NAME tst_roundtable_tag_layout_gpu
+        COMMAND tst_roundtable_tag_layout theTagChildRepaintsOnlyChangedTags)
+    set_tests_properties(tst_roundtable_tag_layout_gpu PROPERTIES
+        LABELS "native-window"
+        TIMEOUT 120
+        RESOURCE_LOCK "native-window-desktop"
+        ENVIRONMENT "NEREUS_WORKSPACE_PREVIEW=0")
+    if(WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.22)
+        set_property(TEST tst_roundtable_tag_layout_gpu APPEND PROPERTY ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:NereusSDRLib>")
+    endif()
+    if(NOT WIN32)
+        set(_rt_gpu_home "${CMAKE_CURRENT_BINARY_DIR}/test-home/tst_roundtable_tag_layout_gpu")
+        file(MAKE_DIRECTORY "${_rt_gpu_home}")
+        set_property(TEST tst_roundtable_tag_layout_gpu APPEND PROPERTY ENVIRONMENT
+            "HOME=${_rt_gpu_home}" "NEREUS_TEST_HOME=${_rt_gpu_home}")
+        if(APPLE)
+            set_property(TEST tst_roundtable_tag_layout_gpu APPEND PROPERTY ENVIRONMENT
+                "CFFIXED_USER_HOME=${_rt_gpu_home}")
+        endif()
+    endif()
+endif()
 # Overlay redesign D21 to D24: the floating view of another frequency: what it
 # says, the Tune gates, Your pan and how it closes, offscreen.
 nereus_add_test(tst_roundtable_frequency_peek)

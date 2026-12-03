@@ -73,6 +73,13 @@
 //   2026-10-25: the hidden tags dim the same through the GPU overlay's
 //               blend as on the CPU path. J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
+//   2026-12-02: theTagChildRepaintsOnlyChangedTags needs the spectrum
+//               composited as a GPU texture: on a platform without QRhi
+//               (offscreen) the spectrum is a raster widget, and each of
+//               its own repaints draws the tag child over it. It skips
+//               there and runs in the native-window entry
+//               tst_roundtable_tag_layout_gpu. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -99,6 +106,7 @@
 #include <QSignalSpy>
 #include <QScopeGuard>
 
+#include "NativeWindowFrames.h"
 #include "OperatorWording.h"
 #include "core/AppSettings.h"
 #include "core/roundtable/RoundtableState.h"
@@ -4677,6 +4685,11 @@ private slots:
     void theTagChildRepaintsOnlyChangedTags()
     {
 #ifdef NEREUS_GPU_SPECTRUM
+        // A raster spectrum (no QRhi: the offscreen platform) repaints its
+        // children with each of its own repaints, so the counts below hold
+        // only for the GPU spectrum, whose repaint is its texture alone. The
+        // native-window entry tst_roundtable_tag_layout_gpu runs this case.
+        NEREUS_SKIP_WITHOUT_QRHI();
         class QuietSpectrum : public SpectrumWidget {
             void paintEvent(QPaintEvent*) override {}
         } widget;

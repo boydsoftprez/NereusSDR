@@ -14,6 +14,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-02 - levelBarPicture draws the panel and the bar through a
+//                 WidgetDevicePainter: a painter begun on the image drew
+//                 the bar's text grayscale on Linux, where the bar itself
+//                 draws it subpixel. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-11-27 - setRoundtableLineMenuEnabled sets the line's menu policy
 //                 and tooltip only when they change; the 1 s report-age
 //                 refresh calls it. J.J. Boyd (KG4VCF), AI-assisted via
@@ -519,6 +524,7 @@ warren@wpratt.com
 #include "core/dsp/DspAssetService.h"
 #include "models/SliceModel.h"
 #include "gui/widgets/FilterPresetEditDialog.h"
+#include "gui/widgets/WidgetDevicePainter.h"
 #include "core/AppSettings.h"
 
 #include <QFontMetrics>
@@ -528,6 +534,7 @@ warren@wpratt.com
 #include <QCoreApplication>
 #include <QEvent>
 #include <QGuiApplication>
+#include <QImage>
 #include <QPainter>
 #include <QAbstractButton>
 #include <QContextMenuEvent>
@@ -3269,12 +3276,22 @@ QImage VfoWidget::levelBarPicture(qreal dpr) const
                QImage::Format_ARGB32_Premultiplied);
     img.setDevicePixelRatio(dpr);
     img.fill(Qt::transparent);
-    QPainter p(&img);
-    // paintEvent's panel, which lies flat under the whole bar (the layout
-    // keeps the bar inside the rounded border and the slice-colour line).
-    p.fillRect(QRect(QPoint(0, 0), logical), panelFill());
-    p.setFont(m_levelBar->font());
-    m_levelBar->paintBar(p);
+    // On a painter Qt takes for a widget's, as the bar's own paintEvent
+    // (WidgetDevicePainter: text antialiased as the bar draws it).
+    if (!m_levelBarPainter) {
+        m_levelBarPainter = std::make_unique<WidgetDevicePainter>();
+    }
+    m_levelBarPainter->paint(img, logical, [this, logical](QPainter& p) {
+        // paintEvent's panel, which lies flat under the whole bar (the layout
+        // keeps the bar inside the rounded border and the slice-colour line).
+        p.fillRect(QRect(QPoint(0, 0), logical), panelFill());
+        // The bar's font with every property its own, as QPainter on the
+        // bar starts with.
+        QFont barFont = m_levelBar->font();
+        barFont.setResolveMask(QFont::AllPropertiesResolved);
+        p.setFont(barFont);
+        m_levelBar->paintBar(p);
+    });
     return img;
 }
 
