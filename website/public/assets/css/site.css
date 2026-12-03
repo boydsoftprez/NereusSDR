@@ -6,44 +6,46 @@
 
 :root {
   /* Depth: the page gets darker the further down you scroll. */
-  --surface-0: #0b1020;
-  --surface-1: #080b16;
-  --surface-2: #05070e;
+  --surface-0: #0c0c0e;
+  --surface-1: #08080a;
+  --surface-2: #050507;
 
-  /* App colours (StyleConstants.h) */
-  --app-bg: #0f0f1a;
-  --inset: #0a0a18;
-  --inset-border: #1e2e3e;
-  --border: #205070;
-  --border-subtle: #203040;
-  --button-bg: #1a2a3a;
-  --button-hover: #203040;
+  /* App colours: the workspace look (src/gui/styles/WorkspacePalette.h) */
+  --app-bg: #08080a;
+  --inset: #050507;
+  --inset-border: #232329;
+  --border: #2c2c31;
+  --border-subtle: #1f1f23;
+  --button-bg: #1a1a1e;
+  --button-hover: #26262b;
 
-  --text: #c8d8e8;
-  --text-strong: #eef6ff;
-  --text-2: #93a4b8;
-  --text-3: #7a8da3;
+  --text: #dcdce1;
+  --text-strong: #ffffff;
+  --text-2: #a6a6ac;
+  --text-3: #909096;
 
+  /* #4a7ba8 is 4.4:1 on the panels, so text in the accent uses --accent-hi. */
   --accent: #00b4d8;
   --accent-hi: #52dcf7;
   --accent-soft: rgba(0, 180, 216, 0.14);
   --accent-glow: rgba(0, 180, 216, 0.45);
 
-  --green: #00ff88;
-  --green-bg: #006040;
-  --green-border: #00a060;
-  --blue: #0070c0;
-  --blue-border: #0090e0;
-  --amber: #ffb800;
-  --amber-bg: #604000;
-  --amber-border: #906000;
-  --red: #ff4444;
+  --green: #6fa384;
+  --green-bg: #1c3a2a;
+  --green-border: #2c5c44;
+  --blue: #1e3d5f;
+  --blue-top: #2f5f92;
+  --blue-border: #3d78b0;
+  --amber: #d8a55f;
+  --amber-bg: #33280f;
+  --amber-border: #6b5426;
+  --red: #a86b6d;
 
-  --title-top: #3a4a5a;
-  --title-mid: #2a3a4a;
-  --title-bot: #1a2a38;
-  --title-border: #0a1a28;
-  --title-text: #8aa8c0;
+  --title-top: #26262b;
+  --title-mid: #1c1c20;
+  --title-bot: #141417;
+  --title-border: #0d0d0f;
+  --title-text: #c4c4ca;
 
   --font-display: "Saira", "Eurostile", "Microgramma", system-ui, sans-serif;
   --font-body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, sans-serif;
@@ -85,8 +87,8 @@ body {
   line-height: 1.6;
   color: var(--text);
   background:
-    radial-gradient(1100px 600px at 82% -120px, rgba(0, 180, 216, 0.16), transparent 70%),
-    radial-gradient(900px 520px at 8% -80px, rgba(28, 58, 150, 0.30), transparent 70%),
+    radial-gradient(1100px 600px at 82% -120px, rgba(74, 123, 168, 0.10), transparent 70%),
+    radial-gradient(900px 520px at 8% -80px, rgba(255, 255, 255, 0.03), transparent 70%),
     linear-gradient(180deg, var(--surface-0) 0, var(--surface-1) 38%, var(--surface-2) 100%);
   background-color: var(--surface-2);
   overflow-x: hidden;
@@ -127,7 +129,7 @@ a:hover {
 }
 
 ::selection {
-  background: rgba(0, 180, 216, 0.35);
+  background: rgba(0, 180, 216, 0.45);
   color: var(--text-strong);
 }
 
@@ -159,8 +161,8 @@ pre {
   top: -4rem;
   z-index: 200;
   padding: 0.6rem 1rem;
-  background: var(--accent);
-  color: #001018;
+  background: var(--accent-hi);
+  color: #08080a;
   font-weight: 700;
   border-radius: var(--radius);
 }
@@ -199,7 +201,7 @@ pre {
   font-stretch: 125%;
   letter-spacing: 0.2em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--accent-hi);
 }
 
 .eyebrow::before {
@@ -223,12 +225,12 @@ pre {
 
 .led--green {
   background: var(--green);
-  box-shadow: 0 0 8px rgba(0, 255, 136, 0.55);
+  box-shadow: 0 0 8px rgba(111, 163, 132, 0.55);
 }
 
 .led--amber {
   background: var(--amber);
-  box-shadow: 0 0 8px rgba(255, 184, 0, 0.5);
+  box-shadow: 0 0 8px rgba(216, 165, 95, 0.5);
 }
 
 /* A frequency-scale ruler used as a section divider. */
@@ -236,8 +238,8 @@ pre {
   height: 14px;
   margin-bottom: clamp(2.5rem, 6vw, 4rem);
   background:
-    repeating-linear-gradient(90deg, rgba(128, 144, 160, 0.55) 0 1px, transparent 1px 120px) bottom / 100% 14px no-repeat,
-    repeating-linear-gradient(90deg, rgba(128, 144, 160, 0.22) 0 1px, transparent 1px 12px) bottom / 100% 6px no-repeat;
+    repeating-linear-gradient(90deg, rgba(126, 126, 133, 0.55) 0 1px, transparent 1px 120px) bottom / 100% 14px no-repeat,
+    repeating-linear-gradient(90deg, rgba(126, 126, 133, 0.22) 0 1px, transparent 1px 12px) bottom / 100% 6px no-repeat;
   border-bottom: 1px solid var(--inset-border);
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
   mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
@@ -303,18 +305,18 @@ pre {
   transform: translateY(1px);
 }
 
-/* White text keeps at least 4.5:1 on every part of both gradients. */
+/* The workspace selection: #2f5f92 to #1e3d5f, white text 6.6:1 at the top. */
 .btn--primary {
-  background: linear-gradient(180deg, #0a78b8, var(--blue));
+  background: linear-gradient(180deg, var(--blue-top), var(--blue));
   border-color: var(--blue-border);
   color: #fff;
-  box-shadow: 0 0 0 1px rgba(0, 144, 224, 0.25), 0 10px 30px -10px rgba(0, 150, 230, 0.7);
+  box-shadow: 0 0 0 1px rgba(61, 120, 176, 0.25), 0 10px 30px -10px rgba(0, 0, 0, 0.8);
 }
 
 .btn--primary:hover {
-  background: linear-gradient(180deg, #0a7ac0, #0074c8);
+  background: linear-gradient(180deg, #3576e0, var(--blue-top));
   color: #fff;
-  box-shadow: 0 0 0 1px rgba(82, 220, 247, 0.4), 0 12px 36px -8px rgba(0, 170, 240, 0.85);
+  box-shadow: 0 0 0 1px rgba(94, 141, 184, 0.4), 0 12px 36px -8px rgba(0, 0, 0, 0.85);
 }
 
 .btn svg {
@@ -375,7 +377,7 @@ pre {
 }
 
 .nav.is-scrolled {
-  background: rgba(8, 11, 22, 0.82);
+  background: rgba(8, 8, 10, 0.86);
   border-bottom-color: var(--inset-border);
   -webkit-backdrop-filter: blur(14px) saturate(1.2);
   backdrop-filter: blur(14px) saturate(1.2);
@@ -443,7 +445,7 @@ pre {
 
 .nav__menu a:hover {
   color: var(--text-strong);
-  background: rgba(32, 48, 64, 0.55);
+  background: rgba(38, 38, 43, 0.75);
 }
 
 .nav__menu .nav__gh {
@@ -529,7 +531,7 @@ pre {
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 0 22px rgba(0, 180, 216, 0.35));
+  filter: drop-shadow(0 0 22px rgba(74, 123, 168, 0.30));
 }
 
 .hero__lede {
@@ -585,7 +587,7 @@ pre {
   position: absolute;
   inset: 12%;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(0, 200, 230, 0.28), rgba(0, 120, 200, 0.06) 55%, transparent 72%);
+  background: radial-gradient(circle, rgba(74, 123, 168, 0.22), rgba(74, 123, 168, 0.05) 55%, transparent 72%);
   filter: blur(36px);
   animation: breathe 9s ease-in-out infinite;
 }
@@ -1724,7 +1726,7 @@ pre {
 
 .path__node--app {
   border-color: var(--border);
-  box-shadow: 0 0 0 1px rgba(0, 180, 216, 0.08), 0 20px 50px -30px rgba(0, 180, 216, 0.4);
+  box-shadow: 0 0 0 1px rgba(74, 123, 168, 0.08), 0 20px 50px -30px rgba(74, 123, 168, 0.4);
 }
 
 .path__node--app h3 {
@@ -1771,7 +1773,7 @@ pre {
   content: "";
   position: absolute;
   inset: -1px 0;
-  background: repeating-linear-gradient(90deg, transparent 0 14px, rgba(160, 240, 255, 0.95) 14px 20px, transparent 20px 34px);
+  background: repeating-linear-gradient(90deg, transparent 0 14px, rgba(94, 141, 184, 0.95) 14px 20px, transparent 20px 34px);
   animation: flow 1.2s linear infinite;
 }
 
@@ -1822,7 +1824,7 @@ pre {
 .rack:hover {
   border-color: var(--border);
   transform: translateY(-2px);
-  box-shadow: 0 24px 50px -30px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(0, 180, 216, 0.08);
+  box-shadow: 0 24px 50px -30px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(74, 123, 168, 0.08);
 }
 
 .rack--wide {
@@ -1849,9 +1851,8 @@ pre {
   font-stretch: 116%;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  /* Lighter than the app's title text so it keeps 4.5:1 on the top of the
-     title gradient. */
-  color: #a8c2d8;
+  /* The workspace title text, 8.7:1 on the top of the title gradient. */
+  color: var(--title-text);
 }
 
 .titlebar::before {
@@ -1860,7 +1861,7 @@ pre {
   width: 6px;
   height: 12px;
   flex: none;
-  background: radial-gradient(circle, rgba(138, 168, 192, 0.6) 1px, transparent 1.5px) 0 0 / 3px 3px;
+  background: radial-gradient(circle, rgba(126, 126, 133, 0.6) 1px, transparent 1.5px) 0 0 / 3px 3px;
 }
 
 .titlebar__tags {
@@ -2102,7 +2103,7 @@ pre {
   grid-row: span 2;
   font-family: var(--font-mono);
   font-size: 0.8rem;
-  color: var(--accent);
+  color: var(--accent-hi);
   padding-top: 0.2rem;
 }
 
@@ -2138,7 +2139,7 @@ pre {
 
 .dl.is-yours {
   border-color: var(--blue-border);
-  box-shadow: 0 0 0 1px rgba(0, 144, 224, 0.35), 0 30px 70px -40px rgba(0, 150, 230, 0.8);
+  box-shadow: 0 0 0 1px rgba(61, 120, 176, 0.35), 0 30px 70px -40px rgba(0, 0, 0, 0.9);
 }
 
 .dl__yours {
@@ -2214,7 +2215,7 @@ pre {
 
 .dl__files a:hover {
   border-color: var(--blue-border);
-  background: #0b3a60;
+  background: var(--blue);
   color: #fff;
 }
 
@@ -2234,7 +2235,7 @@ pre {
 }
 
 .dl__files a:hover small {
-  color: #b8d8f0;
+  color: #dbe9f8;
 }
 
 .dl__files a .dl__size {
@@ -2367,7 +2368,7 @@ html:not(.js) .tabs {
   overflow-x: auto;
   font-size: 0.84rem;
   line-height: 1.7;
-  color: #d6e6f5;
+  color: var(--text);
 }
 
 .code pre .c {
@@ -2436,7 +2437,7 @@ html:not(.js) .tabs {
 .lineage li:last-child {
   border-radius: 0 4px 4px 0;
   border-color: var(--border);
-  background: linear-gradient(180deg, rgba(0, 180, 216, 0.08), transparent 70%), var(--app-bg);
+  background: linear-gradient(180deg, rgba(74, 123, 168, 0.08), transparent 70%), var(--app-bg);
 }
 
 .lineage li:not(:last-child)::after {
@@ -2539,7 +2540,7 @@ html:not(.js) .tabs {
 
 .involve a:hover {
   border-color: var(--border);
-  background: #111a2a;
+  background: var(--button-bg);
   transform: translateY(-2px);
   color: var(--text-2);
 }
@@ -2572,7 +2573,7 @@ html:not(.js) .tabs {
 .footer {
   padding: 3.5rem 0 2.5rem;
   border-top: 1px solid var(--inset-border);
-  background: rgba(3, 5, 10, 0.6);
+  background: rgba(5, 5, 7, 0.6);
   font-size: 0.92rem;
   color: var(--text-3);
 }
@@ -2684,7 +2685,7 @@ html:not(.js) .tabs {
 
   .path__wire::after {
     inset: 0 -1px;
-    background: repeating-linear-gradient(180deg, transparent 0 10px, rgba(160, 240, 255, 0.95) 10px 16px, transparent 16px 26px);
+    background: repeating-linear-gradient(180deg, transparent 0 10px, rgba(94, 141, 184, 0.95) 10px 16px, transparent 16px 26px);
     animation-name: flow-v;
   }
 
@@ -2726,7 +2727,7 @@ html:not(.js) .tabs {
     align-items: stretch;
     gap: 0.2rem;
     padding: 0.6rem var(--gutter) 1rem;
-    background: rgba(8, 11, 22, 0.97);
+    background: rgba(8, 8, 10, 0.97);
     border-bottom: 1px solid var(--inset-border);
   }
 
@@ -2735,7 +2736,7 @@ html:not(.js) .tabs {
   }
 
   .nav.is-open {
-    background: rgba(8, 11, 22, 0.97);
+    background: rgba(8, 8, 10, 0.97);
   }
 
   .nav__menu a {
@@ -2886,9 +2887,9 @@ html:not(.js) .tabs {
 .hero__phone img {
   width: 100%;
   height: auto;
-  border: 5px solid #243044;
+  border: 5px solid #26262b;
   border-radius: 30px;
-  box-shadow: 0 28px 70px #0009, 0 0 70px #00b4d821;
+  box-shadow: 0 28px 70px #0009, 0 0 70px #4a7ba821;
 }
 .hero__phone figcaption {
   margin-top: 1rem;
@@ -3036,7 +3037,7 @@ html:not(.js) .tabs {
   border: 1px solid var(--inset-border);
   border-radius: 3px;
   background: var(--inset);
-  color: #d6e6f5;
+  color: var(--text);
   overflow-wrap: anywhere;
 }
 
