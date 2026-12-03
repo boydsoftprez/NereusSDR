@@ -20,6 +20,17 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30: yourLinesFontAloneRepaintsTheTagChild: a change of your
+//               line's font alone repaints the tag child. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-27: aClickOnTheOldTagSpotDuringMoxFallsThrough: without DUP a
+//               click on a tag's spot from before the key reaches no tag.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-27: The tag child is hidden with nothing to show and repaints only
+//               where tags were or are; a flag change that moves nothing paints
+//               nothing, and a pan change that moves your line paints it
+//               (screen-thread plan, D6). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-11-18: The line holds still (JJ: "roundtable jumps around the
 //               screen"): one place per station whatever reports exist, a
 //               fixed head and status place, the side kept, the details moved
@@ -62,6 +73,13 @@
 //   2026-10-25: the hidden tags dim the same through the GPU overlay's
 //               blend as on the CPU path. J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
+//   2026-12-02: theTagChildRepaintsOnlyChangedTags needs the spectrum
+//               composited as a GPU texture: on a platform without QRhi
+//               (offscreen) the spectrum is a raster widget, and each of
+//               its own repaints draws the tag child over it. It skips
+//               there and runs in the native-window entry
+//               tst_roundtable_tag_layout_gpu. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -88,6 +106,7 @@
 #include <QSignalSpy>
 #include <QScopeGuard>
 
+#include "NativeWindowFrames.h"
 #include "OperatorWording.h"
 #include "core/AppSettings.h"
 #include "core/roundtable/RoundtableState.h"
@@ -1859,14 +1878,21 @@ private slots:
         pan.widget.setRoundtableCard(talkingCard(), room);
         pan.draw();
         QCOMPARE(changed.size(), 1);
-        // The dial near the right edge: the spot moves with the line before the paint.
+        // The dial near the right edge: the line moves with it. The pan change
+        // lays the line out at once (no paint needed), so the move is said from
+        // there; painting the moved line says nothing more.
+        const qsizetype before = changed.size();
         pan.widget.setFrequencyRange(7200000.0 - kPanSpanHz / 2.0 + 20000.0, kPanSpanHz);
-        QVERIFY(changed.size() > 1);
+        QVERIFY(changed.size() > before);
         const QRect moved = pan.widget.roundtableStripLineNow().line;
         QVERIFY(moved != first);
+        QCoreApplication::processEvents();
+        const qsizetype said = changed.size();
         QCOMPARE(pan.widget.roundtableInspectorSpot(0, 0).anchorLeft, moved.left());
         pan.draw();
         QCOMPARE(pan.widget.roundtableStripLineForTest().line, moved);
+        QCoreApplication::processEvents();
+        QCOMPARE(changed.size(), said);
     }
 
     // The line's right-click: the flag's own menu unless a frequency server asks for the short one.
@@ -2376,7 +2402,7 @@ private slots:
         pan.draw();
         tags[0].reportLines = {QStringLiteral("K4ABC  -73  1s")};
         pan.widget.setRoundtableTags(tags, RoundtableTagDisplay::Live);
-        QVERIFY(!pan.widget.m_roundtableTagsMeasured);
+        QCOMPARE(pan.widget.m_roundtableTagWidths.size(), texts);
         pan.draw();
         QCOMPARE(pan.widget.m_roundtableTagWidths.size(), texts);
         tags[0].label = QStringLiteral("N9NEW");
@@ -3399,6 +3425,8 @@ private slots:
         RoundtableTag cochannel = tagAt(QStringLiteral("lsb-7120000"), 7120000);
         cochannel.stations = {QJsonObject{{"callsign", "K4ABC"}}};
         for (Pan* pan : {&transmitting, &other}) {
+            // DUP keeps the receive span while keyed, so the tags stay on the pan.
+            pan->widget.setDisplayDuplex(true);
             pan->widget.setRoundtableTags({frequency, legacy, cochannel}, RoundtableTagDisplay::Live);
             pan->draw();
             pan->widget.setDisplayKeyed(true, 0, 0);
@@ -3836,7 +3864,7 @@ private slots:
         const QRect liveHidden = widget.waterfallLiveButtonRect(hidden.waterfallChrome);
         QVERIFY(hidden.roundtableStrip.isNull());
         QVERIFY(widget.roundtableStripRectForTest().isNull());
-        QCOMPARE(widget.waterfallHeightForTest(), hidden.waterfall.height());
+        QCOMPARE(widget.waterfallVisibleRowsForTest(), hidden.waterfall.height());
 
         QSignalSpy spot(&widget, &SpectrumWidget::roundtableInspectorSpotChanged);
         widget.setRoundtableStripShown(true);
@@ -3873,7 +3901,7 @@ private slots:
             QCOMPARE(QColor(image.pixel(right, shown.roundtableStrip.bottom())).name(), QStringLiteral("#2c2c31"));
         }
         // The image follows, as on a resize.
-        QCOMPARE(widget.waterfallHeightForTest(), shown.waterfall.height());
+        QCOMPARE(widget.waterfallVisibleRowsForTest(), shown.waterfall.height());
         // LIVE stays in the frequency scale row.
         QCOMPARE(widget.waterfallLiveButtonRect(shown.waterfallChrome), liveHidden);
 
@@ -3892,7 +3920,7 @@ private slots:
         QCOMPARE(back.waterfallChrome, hidden.waterfallChrome);
         QVERIFY(back.roundtableStrip.isNull());
         QVERIFY(back.roundtableStripChrome.isNull());
-        QCOMPARE(widget.waterfallHeightForTest(), hidden.waterfall.height());
+        QCOMPARE(widget.waterfallVisibleRowsForTest(), hidden.waterfall.height());
     }
 
     void aWaterfallShareUnder58LeavesTheStripOut()
@@ -4153,10 +4181,21 @@ private slots:
         widget.show();
         QTRY_VERIFY(paints.count > 0);
         QTRY_VERIFY(!widget.roundtableStripLineForTest().line.isNull());
-        const int before = paints.count;
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
+        QCoreApplication::processEvents();
+        // A flag change that leaves your line where it is paints nothing (D6).
+        const int settled = paints.count;
+        const QRect lineBefore = widget.roundtableStripLineForTest().line;
         widget.m_receiverFlagRegion = QRegion(QRect(-100, -100, 10, 10));
         widget.refreshReceiverFlagRegion();
-        QTRY_VERIFY(paints.count > before);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
+        QCoreApplication::processEvents();
+        QCOMPARE(widget.roundtableStripLineForTest().line, lineBefore);
+        QCOMPARE(paints.count, settled);
+        // A pan change that moves the line asks the child to draw it again.
+        widget.setFrequencyRange(kPanCenterHz + 20000.0, kPanSpanHz);
+        QVERIFY(widget.roundtableStripLineForTest().line != lineBefore);
+        QTRY_VERIFY(paints.count > settled);
 #endif
     }
 
@@ -4198,7 +4237,10 @@ private slots:
         QCOMPARE(read.first().first().toString(), tag.roomId);
         QCOMPARE(tuned.size(), 0);
         QCOMPARE(plainTune.size(), 0);
+        // DUP keeps the receive span while keyed, so the tag stays under the click.
+        pan.widget.setDisplayDuplex(true);
         pan.widget.setMoxOverlay(true);
+        QCOMPARE(hitFor(pan.widget, tag.roomId)->rect.center(), click);
         QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, click);
         QCOMPARE(read.size(), 2);
         QCOMPARE(tuned.size(), 0);
@@ -4220,6 +4262,42 @@ private slots:
         QCOMPARE(read.size(), 2);
         QCOMPARE(tuned.size(), 0);
         QVERIFY(pan.widget.findChild<QMenu*>(QStringLiteral("roundtableFoldMenu")) == nullptr);
+    }
+
+    // Without DUP, keying loads the transmit span and the tag leaves the
+    // pan: a click where it stood before the key is not a click on it (no
+    // read, no tune of the room), as when the layer repainted on MOX.
+    void aClickOnTheOldTagSpotDuringMoxFallsThrough()
+    {
+        Pan pan;
+        RoundtableTag tag = tagAt(QStringLiteral("frequency:lsb-7185123"), 7185123);
+        tag.stations = {QJsonObject{{"callsign", "K4ABC"}}};
+        pan.widget.setRoundtableTags({tag}, RoundtableTagDisplay::Live);
+        pan.draw();
+        const auto* hit = hitFor(pan.widget, tag.roomId);
+        QVERIFY(hit);
+        const QPoint click = hit->rect.center();
+        QSignalSpy read(&pan.widget, &SpectrumWidget::roundtableReadRequested);
+        QSignalSpy tuned(&pan.widget, &SpectrumWidget::roundtableRoomClicked);
+        QSignalSpy folds(&pan.widget, &SpectrumWidget::roundtableFoldClicked);
+        pan.widget.setMoxOverlay(true);
+        // No draw of the test's own: the widget's layout pass and its
+        // repaint decide what is under the pointer.
+        QCoreApplication::processEvents();
+        const auto* keyedHit = hitFor(pan.widget, tag.roomId);
+        QVERIFY2(keyedHit == nullptr || !keyedHit->rect.contains(click),
+                 "the tag is still under the old spot on the transmit span");
+        QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, click);
+        QCOMPARE(read.size(), 0);
+        QCOMPARE(tuned.size(), 0);
+        QCOMPARE(folds.size(), 0);
+        // After the key the tag is back under its spot and takes the click.
+        pan.widget.setMoxOverlay(false);
+        pan.draw();
+        const auto* back = hitFor(pan.widget, tag.roomId);
+        QVERIFY(back != nullptr);
+        QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, back->rect.center());
+        QCOMPARE(read.size(), 1);
     }
 
     void aTagClickTunesAndAFoldListsItsRooms()
@@ -4590,11 +4668,183 @@ private slots:
         QVERIFY(widget.m_roundtableTagLayer);
         widget.m_roundtableTagLayer->installEventFilter(&paints);
         widget.show();
-        QTRY_VERIFY(paints.count > 0);
-        const int before = paints.count;
+        QVERIFY(QTest::qWaitForWindowExposed(&widget));
+        // Nothing to show: the child stays hidden and paints nothing (D6).
+        QVERIFY(widget.m_roundtableTagLayer->isHidden());
+        QCOMPARE(paints.count, 0);
         widget.setRoundtableTags(panTags(), RoundtableTagDisplay::Live);
-        QTRY_VERIFY(paints.count > before);
+        QVERIFY(!widget.m_roundtableTagLayer->isHidden());
+        QTRY_VERIFY(paints.count > 0);
         QVERIFY(!widget.roundtableTagHitsForTest().isEmpty());
+#endif
+    }
+
+    // Screen-thread plan D6: a visible tag child makes the GPU frame copy the
+    // window, so it is hidden with nothing to show and repaints only where tags
+    // were or are, only when one moved or changed.
+    void theTagChildRepaintsOnlyChangedTags()
+    {
+#ifdef NEREUS_GPU_SPECTRUM
+        // A raster spectrum (no QRhi: the offscreen platform) repaints its
+        // children with each of its own repaints, so the counts below hold
+        // only for the GPU spectrum, whose repaint is its texture alone. The
+        // native-window entry tst_roundtable_tag_layout_gpu runs this case.
+        NEREUS_SKIP_WITHOUT_QRHI();
+        class QuietSpectrum : public SpectrumWidget {
+            void paintEvent(QPaintEvent*) override {}
+        } widget;
+        class Paints : public QObject {
+        public:
+            int count = 0;
+            QRegion region;
+            bool eventFilter(QObject*, QEvent* event) override {
+                if (event->type() == QEvent::Paint) {
+                    ++count;
+                    region += static_cast<QPaintEvent*>(event)->region();
+                }
+                return false;
+            }
+        } paints;
+        const auto settle = [] {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
+            QCoreApplication::processEvents();
+        };
+        widget.resize(1000, 700);
+        widget.setSampleRate(kPanSpanHz);
+        widget.setFrequencyRange(kPanCenterHz, kPanSpanHz);
+        widget.setConnectionState(ConnectionState::Connected);
+        widget.setRoundtableStripShown(true);
+        QVERIFY(widget.m_roundtableTagLayer);
+        widget.m_roundtableTagLayer->installEventFilter(&paints);
+        widget.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&widget));
+        settle();
+
+        // No tags: hidden, and 100 overlay changes paint it 0 times.
+        QVERIFY(widget.m_roundtableTagLayer->isHidden());
+        for (int i = 0; i < 100; ++i) {
+            widget.markOverlayDirty();
+        }
+        settle();
+        QCOMPARE(paints.count, 0);
+
+        // Tags: shown and painted.
+        QList<RoundtableTag> tags = panTags();
+        widget.setRoundtableTags(tags, RoundtableTagDisplay::Live);
+        QVERIFY(!widget.m_roundtableTagLayer->isHidden());
+        QTRY_VERIFY(paints.count > 0);
+        settle();
+
+        // Overlay changes that move no tag paint nothing.
+        int before = paints.count;
+        for (int i = 0; i < 100; ++i) {
+            widget.markOverlayDirty();
+        }
+        settle();
+        QCOMPARE(paints.count, before);
+
+        // A tag that changes repaints the tags' places, never the whole child.
+        QRegion places;
+        for (const SpectrumWidget::RoundtableTagHit& hit : widget.roundtableTagHitsForTest()) {
+            places += hit.rect.adjusted(-3, -3, 3, 3);
+        }
+        tags[1].state = static_cast<int>(RoundtableGlyph::Talking);
+        paints.region = QRegion();
+        widget.setRoundtableTags(tags, RoundtableTagDisplay::Live);
+        QTRY_VERIFY(paints.count > before);
+        settle();
+        QVERIFY(!paints.region.isEmpty());
+        QVERIFY2(places.boundingRect().contains(paints.region.boundingRect()),
+                 qPrintable(QStringLiteral("painted %1,%2 %3x%4")
+                                .arg(paints.region.boundingRect().x()).arg(paints.region.boundingRect().y())
+                                .arg(paints.region.boundingRect().width())
+                                .arg(paints.region.boundingRect().height())));
+        QVERIFY(paints.region.boundingRect().height() < widget.height() / 4);
+
+        // A tag that moves repaints its old and new places with the others.
+        const QRect oldPlace = hitFor(widget, tags[2].roomId)->rect;
+        tags[2].hz += 4000;
+        before = paints.count;
+        paints.region = QRegion();
+        widget.setRoundtableTags(tags, RoundtableTagDisplay::Live);
+        const QRect newPlace = hitFor(widget, tags[2].roomId)->rect;
+        QVERIFY(newPlace != oldPlace);
+        QTRY_VERIFY(paints.count > before);
+        settle();
+        QVERIFY(paints.region.contains(oldPlace));
+        QVERIFY(paints.region.contains(newPlace));
+        QVERIFY(paints.region.boundingRect().height() < widget.height() / 4);
+
+        // Tags gone: hidden again, and further overlay changes paint nothing.
+        widget.setRoundtableTags({}, RoundtableTagDisplay::Live);
+        QVERIFY(widget.m_roundtableTagLayer->isHidden());
+        QVERIFY(widget.roundtableTagHitsForTest().isEmpty());
+        settle();
+        before = paints.count;
+        for (int i = 0; i < 100; ++i) {
+            widget.markOverlayDirty();
+        }
+        settle();
+        QCOMPARE(paints.count, before);
+#endif
+    }
+
+    // Your line placed in another font (a workspace text size change) is
+    // drawn again even where it lands in the same place: a change of the
+    // line's font alone is a restyle of the tag child.
+    void yourLinesFontAloneRepaintsTheTagChild()
+    {
+#ifdef NEREUS_GPU_SPECTRUM
+        class QuietSpectrum : public SpectrumWidget {
+            void paintEvent(QPaintEvent*) override {}
+        } widget;
+        class Paints : public QObject {
+        public:
+            int count = 0;
+            bool eventFilter(QObject*, QEvent* event) override {
+                if (event->type() == QEvent::Paint) { ++count; }
+                return false;
+            }
+        } paints;
+        const auto settle = [] {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
+            QCoreApplication::processEvents();
+        };
+        RoundtableCardModel card;
+        card.hz = 7200000;
+        card.frozen = true;
+        card.note = QStringLiteral("Reconnecting");
+        widget.resize(1000, 700);
+        widget.setSampleRate(kPanSpanHz);
+        widget.setFrequencyRange(kPanCenterHz, kPanSpanHz);
+        widget.setConnectionState(ConnectionState::Connected);
+        widget.setRoundtableStripShown(true);
+        QVERIFY(widget.m_roundtableTagLayer);
+        widget.m_roundtableTagLayer->installEventFilter(&paints);
+        widget.setRoundtableTags({}, RoundtableTagDisplay::Frozen);
+        widget.setRoundtableCard(card, QStringLiteral("frequency:lsb-7200000"));
+        widget.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&widget));
+        QTRY_VERIFY(paints.count > 0);
+        QTRY_VERIFY(!widget.roundtableStripLineForTest().line.isNull());
+        settle();
+        const QRect lineBefore = widget.roundtableStripLineForTest().line;
+
+        // Nothing changed: the child paints nothing.
+        int settled = paints.count;
+        widget.refreshRoundtableTagLayer();
+        settle();
+        QCOMPARE(paints.count, settled);
+
+        // Only the font the line was placed in differs: the line lands where
+        // it was, and the child still draws it again.
+        QFont other = widget.m_roundtableStripLinePlacedFont;
+        other.setPixelSize(other.pixelSize() + 7);
+        widget.m_roundtableStripLinePlacedFont = other;
+        widget.refreshRoundtableTagLayer();
+        QCOMPARE(widget.roundtableStripLineForTest().line, lineBefore);
+        QVERIFY(widget.m_roundtableStripLinePlacedFont != other);
+        QTRY_VERIFY(paints.count > settled);
 #endif
     }
 

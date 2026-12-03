@@ -16,6 +16,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-27 - The Main Panel's S-meter dial draws through a GPU texture
+//                 (SMeterWidget::Surface::Texture). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - The container's Pop Out is the pop-out container for every
 //                applet again: setArrangeController no longer installs the
 //                pop-out override, which sent Roundtable's to its own window
@@ -154,7 +157,10 @@ AppletPanelWidget::AppletPanelWidget(QWidget* parent)
     // The inline settings strip (TX/RX combos + peak-hold checkbox + decay
     // combo + reset button) that AetherSDR renders in AppletPanel is not
     // present in NereusSDR.
-    m_sMeter = new SMeterWidget(this);
+    // The Main Panel's dial sits over the opaque panel, so it draws through
+    // a GPU texture; copies in containers draw on the CPU.
+    m_sMeter = new SMeterWidget(SMeterWidget::SettingsStore::Global,
+                                SMeterWidget::Surface::Texture, this);
     // aspectRatio 2.0f: width/height = 2.0 gives the needle arc comfortable
     // vertical room (same ratio as AetherSDR's 280:140 default).
     setHeaderWidget(m_sMeter, QStringLiteral("S-Meter"), 2.0f);

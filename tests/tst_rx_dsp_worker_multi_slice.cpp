@@ -7,6 +7,10 @@
 // =================================================================
 #include <QtTest/QtTest>
 #include <QSignalSpy>
+#include <QThread>
+
+#include <cstring>
+#include <memory>
 #include "core/P2RadioConnection.h"
 #include "core/ReceiverManager.h"
 #include "core/WdspEngine.h"
@@ -113,6 +117,45 @@ class TestRxDspWorkerMultiSlice : public QObject {
             QCOMPARE(primarySource, 0);
             QCOMPARE(secondarySource, 1);
         }
+    }
+
+    // Counts the queued calls posted to one object (QEvent::MetaCall).
+    struct MetaCallCounter : QObject {
+        int count{0};
+        bool eventFilter(QObject* watched, QEvent* event) override
+        {
+            if (event->type() == QEvent::MetaCall) {
+                ++count;
+            }
+            return QObject::eventFilter(watched, event);
+        }
+    };
+
+    // Emits `signalCount` frame ticks and meter readings from another
+    // thread, as the connection thread does, then delivers what was posted
+    // to the model.
+    static void emitFromConnectionThread(P2RadioConnection& connection, RadioModel& model,
+                                         int signalCount)
+    {
+        std::unique_ptr<QThread> emitter(QThread::create([&connection, signalCount]() {
+            for (int i = 0; i < signalCount; ++i) {
+                emit connection.frameReceived();
+                emit connection.meterDataReceived(0.0f, 0.0f, 0.0f, 0.0f);
+            }
+        }));
+        emitter->start();
+        QVERIFY(emitter->wait(10000));
+        QCoreApplication::sendPostedEvents(&model, QEvent::MetaCall);
+    }
+
+    static QVector<float> diversityPacket(int packet, float leg)
+    {
+        QVector<float> iq;
+        for (int k = 0; k < 4; ++k) {
+            iq.append(float(packet) + float(k) * 0.25f);
+            iq.append(leg);
+        }
+        return iq;
     }
 
     static void armDiversity(WdspEngine& engine, int samples)
@@ -714,6 +757,170 @@ private slots:
         QCOMPARE(worker.inputDelayStatsForSlice(8, 0).droppedInputMs, 0LL);
         worker.clearExternalDiversityRoute();
         QCOMPARE(worker.inputDelayStatsForSlice(7, 0).droppedInputMs, 0LL);
+    }
+
+    // 2026-11-30: the raw diversity fork is posted only for a DDC external
+    // diversity reads. Off, 100 packets post nothing; on, 100 posts per leg
+    // with the samples as fed, and the worker mixes them as before.
+    void the_diversity_fork_is_posted_only_while_diversity_reads_the_ddc()
+    {
+        DiversityRecorder record;
+        s_diversity = &record;
+        WdspEngine engine;
+        armDiversity(engine, 4);
+        RxDspWorker worker;
+        worker.setEngines(&engine, nullptr);
+        worker.setBufferSizes(4, 64);
+        worker.setExternalDiversityRoute(0, 7, 10, 11);
+
+        ReceiverManager receivers;
+        connect(&receivers, &ReceiverManager::hardwareIqDataStamped, &worker,
+                &RxDspWorker::processStampedExternalDiversityIqBatch, Qt::DirectConnection);
+        QSignalSpy fork(&receivers, &ReceiverManager::hardwareIqDataStamped);
+        constexpr int kPackets = 100;
+
+        QVERIFY(!receivers.isExternalDiversityActive(10));
+        for (int packet = 0; packet < kPackets; ++packet) {
+            receivers.feedIqData(10, diversityPacket(packet, 0.5f));
+            receivers.feedIqData(11, diversityPacket(packet, -0.5f));
+        }
+        QCOMPARE(fork.count(), 0);
+        QCOMPARE(record.processCalls, 0);
+
+        receivers.setExternalDiversityActive(10, true);
+        receivers.setExternalDiversityActive(11, true);
+        QVERIFY(receivers.isExternalDiversityActive(10));
+        QVERIFY(!receivers.isExternalDiversityActive(12));
+        QVector<float> primaryFed;
+        QVector<float> primaryPosted;
+        for (int packet = 0; packet < kPackets; ++packet) {
+            primaryFed += diversityPacket(packet, 0.5f);
+            receivers.feedIqData(10, diversityPacket(packet, 0.5f));
+            receivers.feedIqData(11, diversityPacket(packet, -0.5f));
+            receivers.feedIqData(12, diversityPacket(packet, 0.0f));  // not a leg
+        }
+        QCOMPARE(fork.count(), 2 * kPackets);
+        for (const QList<QVariant>& args : std::as_const(fork)) {
+            QVERIFY(args.at(0).toInt() == 10 || args.at(0).toInt() == 11);
+            if (args.at(0).toInt() == 10) {
+                primaryPosted += args.at(1).value<QVector<float>>();
+            }
+        }
+        QCOMPARE(primaryPosted.size(), primaryFed.size());
+        QVERIFY(std::memcmp(primaryPosted.constData(), primaryFed.constData(),
+                            size_t(primaryFed.size()) * sizeof(float)) == 0);
+        QCOMPARE(record.processCalls, kPackets);
+        QCOMPARE(record.primary.size(), 8);
+        for (int k = 0; k < 4; ++k) {
+            QCOMPARE(record.primary[2 * k], double(float(kPackets - 1) + float(k) * 0.25f));
+            QCOMPARE(record.secondary[2 * k + 1], double(-0.5f));
+        }
+
+        // A drain decides once, at its start: switched on inside one, it
+        // posts nothing until the next.
+        fork.clear();
+        receivers.setExternalDiversityActive(10, false);
+        receivers.setExternalDiversityActive(11, false);
+        receivers.beginIqBatch();
+        receivers.feedIqData(10, diversityPacket(0, 0.5f));
+        receivers.setExternalDiversityActive(10, true);
+        receivers.setExternalDiversityActive(11, true);
+        receivers.feedIqData(11, diversityPacket(0, -0.5f));
+        receivers.endIqBatch();
+        QCOMPARE(fork.count(), 0);
+        receivers.beginIqBatch();
+        receivers.feedIqData(10, diversityPacket(1, 0.5f));
+        receivers.feedIqData(11, diversityPacket(1, -0.5f));
+        receivers.endIqBatch();
+        QCOMPARE(fork.count(), 2);
+
+        // Out of range is refused, and never active.
+        QTest::ignoreMessage(QtWarningMsg,
+                             "ReceiverManager: external diversity DDC 32 is out of range");
+        receivers.setExternalDiversityActive(ReceiverManager::kMaxExternalDiversityDdcs, true);
+        QVERIFY(!receivers.isExternalDiversityActive(ReceiverManager::kMaxExternalDiversityDdcs));
+        QVERIFY(!receivers.isExternalDiversityActive(-1));
+    }
+
+    // 2026-11-30: RadioModel sets the fork's flags where it starts the
+    // route and clears them where it stops it.
+    void radio_model_route_turns_the_diversity_fork_on_and_off()
+    {
+        DiversityRecorder record;
+        s_diversity = &record;
+        RxDspWorker worker;
+        RadioModel model;
+        model.setDiversityAdmissionBypassForTest();
+        P2RadioConnection connection;
+        connection.setBoardForTest(HPSDRHW::Saturn);
+        model.injectConnectionForTest(&connection);
+        DetachConnection detach{&model};
+        model.configureStreamPool(
+            /*userDdcCount=*/2, /*maxSlices=*/2, /*defaultRateHz=*/48000);
+        const int targetId = model.addSlice();
+        SliceModel* target = model.sliceById(targetId);
+        QVERIFY(target != nullptr);
+        model.attachDspWorkerForTest(&worker);
+        worker.setEngines(model.wdspEngine(), nullptr);
+        worker.setBufferSizes(64, 64);
+        model.wdspEngine()->setExternalDiversityApiForTest(diversityApi());
+        ReceiverManager* const receivers = model.receiverManager();
+        const auto activeDdcs = [receivers]() {
+            QVector<int> ddcs;
+            for (int ddc = 0; ddc < ReceiverManager::kMaxExternalDiversityDdcs; ++ddc) {
+                if (receivers->isExternalDiversityActive(ddc)) {
+                    ddcs.append(ddc);
+                }
+            }
+            return ddcs;
+        };
+        QCOMPARE(activeDdcs(), QVector<int>());
+
+        target->setDiversityEnabled(true);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QCOMPARE(activeDdcs(), QVector<int>({0, 1}));
+
+        target->setDiversityEnabled(false);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QCOMPARE(activeDdcs(), QVector<int>());
+    }
+
+    // 2026-11-30: RadioModel::frameReceived is posted to the main thread
+    // only while something listens to it, and the empty meter hook posts
+    // nothing. With a listener, every tick arrives, on the main thread.
+    void the_frame_tick_is_posted_only_while_listened_to()
+    {
+        RadioModel model;
+        P2RadioConnection connection;
+        model.injectConnectionForTest(&connection);
+        DetachConnection detach{&model};
+        model.wireFrameAndMeterForwardsForTest();
+        QCoreApplication::sendPostedEvents(&model, QEvent::MetaCall);
+        MetaCallCounter posted;
+        model.installEventFilter(&posted);
+        constexpr int kReads = 100;
+
+        emitFromConnectionThread(connection, model, kReads);
+        QCOMPARE(posted.count, 0);
+
+        int ticks = 0;
+        bool onMainThread = true;
+        const QMetaObject::Connection listener =
+            connect(&model, &RadioModel::frameReceived, &model, [&ticks, &onMainThread]() {
+                ++ticks;
+                onMainThread = onMainThread && QThread::currentThread() == qApp->thread();
+            });
+        emitFromConnectionThread(connection, model, kReads);
+        QCOMPARE(posted.count, kReads);
+        QCOMPARE(ticks, kReads);
+        QVERIFY(onMainThread);
+
+        disconnect(listener);
+        posted.count = 0;
+        emitFromConnectionThread(connection, model, kReads);
+        QCOMPARE(posted.count, 0);
+        QCOMPARE(ticks, kReads);
+        model.removeEventFilter(&posted);
     }
 
     // Mutation caught: removing clearExternalDiversityRoute() from

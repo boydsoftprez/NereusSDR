@@ -59,10 +59,15 @@
 //                 the baseline, so a loud SSB station no longer freezes
 //                 the waterfall while a fence charger's line is still
 //                 hidden. Fix wave: AetherSDR block-level attribution.
+//   2026-11-26 - judgeMedian: the decision for a row whose median the
+//                spectrum reduction thread already took (screen-thread
+//                plan Task 15). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 // =================================================================
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <vector>
 
 #include "gui/NereusGuiExport.h"
@@ -108,6 +113,12 @@ public:
     // Judges one row of `count` bins in dB (as drawn; dBm here) against
     // `thresholdDb` dB over the baseline, and updates the ring.
     Decision judge(const float* rowDb, std::size_t count, float thresholdDb);
+
+    // As judge, for a row whose level is already known: rowDb is the median
+    // of its finite bins (as judge takes it), nullopt for a row with none.
+    // The spectrum reduction thread takes it with the row, so the screen
+    // thread does not select it again.
+    Decision judgeMedian(std::optional<float> rowDb, float thresholdDb);
 
     // Forgets the baseline and the burst run.
     void reset();

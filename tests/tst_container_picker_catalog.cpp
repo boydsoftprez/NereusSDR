@@ -1,6 +1,10 @@
 // no-port-check: NereusSDR-original tests of the container picker's names
 // and headings.
 // Modification history (NereusSDR):
+//   2026-11-30 - The QRZ lookup applet (applet:qrz). Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
+//   2026-11-25 - The Roundtable controls applet (applet:roundtable_controls).
+//                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-16 - The Voice keyer applet (applet:voice_keyer), recording plan
 //                 Task 12. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -158,8 +162,10 @@ const Expected kExpected[] = {
     {"applet:cat", "CAT", kPanels},
     {"applet:cwx", "CWX", kPanels},
     {"applet:roundtable", "Roundtable", kPanels},
+    {"applet:roundtable_controls", "Roundtable controls", kPanels},
     {"applet:recordings", "Recordings", kPanels},
     {"applet:voice_keyer", "Voice keyer", kPanels},
+    {"applet:qrz", "QRZ", kPanels},
     {"applet:tci", "TCI Server", kPanels},
     {"applet:tci_clients", "TCI Clients", kPanels},
     {"applet:amp", "4O3A Power Genius", kPanels},

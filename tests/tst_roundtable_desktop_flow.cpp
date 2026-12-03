@@ -32,6 +32,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-02: The pan without the active slice is put on screen before
+//               it is narrowed: a hidden pan takes no resize until shown, so
+//               the narrowing moved nothing. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
+//   2026-12-01: A Roundtable Stop closes the frequency view. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-18: Reports coming and going move neither your line nor its open
 //               details; a station joining moves both in the same pass. J.J.
 //               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1881,6 +1887,18 @@ private slots:
         QVERIFY(open());
         menu->close();
         button("roundtablePeekClose")->click();
+
+        // ── Roundtable stopped (Spot Hub's or the controls applet's Stop): the view closes ──
+        // A dropped link keeps it open on last known (above); Off is the operator's own stop.
+        hideApplet();
+        ownFlag->roundtableLineButtonForTest()->click();
+        QVERIFY(open());
+        QSignalSpy stopClosed(peek(), &RoundtableFrequencyPeek::closed);
+        state.applyStationValue("linkState", static_cast<int>(RoundtableModel::LinkState::Off));
+        QTRY_VERIFY_WITH_TIMEOUT(!open(), kWaitMs);
+        QCOMPARE(stopClosed.size(), 1);
+        QVERIFY(pan->roundtableViewedRoom().isEmpty());
+        QVERIFY(!peekTimer->isActive());
         model->detach();
     }
 
@@ -3142,9 +3160,17 @@ private slots:
         model->applyRooms({{"frequencyVersion", 1}, {"rooms", QJsonArray{}}});
         auto* stack = p.window()->findChild<PanadapterStack*>();
         QVERIFY(stack != nullptr);
-        QVERIFY(stack->addPanadapter(QStringLiteral("pan-second")) != nullptr);
+        PanadapterApplet* secondApplet = stack->addPanadapter(QStringLiteral("pan-second"));
+        QVERIFY(secondApplet != nullptr);
         SpectrumWidget* second = stack->spectrum(QStringLiteral("pan-second"));
         QVERIFY(second != nullptr);
+        // 2026-12-02: on screen, as a pan is. The stack keeps a pan it made
+        // outside its splitter hidden, and a hidden widget takes a resize only
+        // when it is next shown, so the resize below reached nothing; it
+        // passed only while the hidden pan sat at its 320 px floor, where the
+        // narrowing was no change at all. Wide enough to narrow by 60 px.
+        secondApplet->setGeometry(0, 0, 640, 400);
+        secondApplet->show();
         settle();
         QVERIFY(second->vfoWidget(p.sliceId()) == nullptr);
         const QList<VfoWidget*> flags = second->findChildren<VfoWidget*>();
@@ -3172,8 +3198,10 @@ private slots:
         QCOMPARE(peek->inspectorRect(), placeRoundtableDetails(spot.below, spot.above, spot.anchorLeft, peek->height(),
                                                                spot.upwardAnchorLeft).rect);
         // A resize moves it with the spot, not by the one it had.
-        second->resize(second->width() - 60, second->height());
+        const int widthBefore = second->width();
+        second->resize(widthBefore - 60, second->height());
         settle();
+        QCOMPARE(second->width(), widthBefore - 60);
         const SpectrumWidget::RoundtableInspectorSpot after = second->roundtableInspectorSpot(p.sliceId(), 14230000);
         const RoundtableDetailsPlacement placed = placeRoundtableDetails(after.below, after.above, after.anchorLeft, 2000,
                                                                         after.upwardAnchorLeft);

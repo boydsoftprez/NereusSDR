@@ -8,6 +8,8 @@
 //   2026-09-24: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), with AI-assisted implementation via Anthropic
 //               Claude Code (R-R3-39).
+//   2026-11-26: postKeyedValue. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 // =================================================================
 
 #include "core/DspControlThread.h"
@@ -112,6 +114,11 @@ void DspControlThread::postKeyed(quint64 key, Job job)
     enqueue(Entry{EntryKind::Keyed, key, std::move(job)});
 }
 
+bool DspControlThread::postKeyedValue(quint64 key, quint64 value, Job job)
+{
+    return enqueue(Entry{EntryKind::Keyed, key, std::move(job), true, value});
+}
+
 void DspControlThread::postBarrier(Job job)
 {
     enqueue(Entry{EntryKind::Barrier, 0, std::move(job)});
@@ -130,12 +137,22 @@ bool DspControlThread::waitIdleForTest(int timeoutMs)
                            [this]() { return m_queue.empty() && !m_busy; });
 }
 
-void DspControlThread::enqueue(Entry entry)
+bool DspControlThread::enqueue(Entry entry)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (!m_accepting) {
         qCWarning(lcDsp) << "DSP control lane is stopping; a job was dropped";
-        return;
+        return false;
+    }
+    if (entry.hasValue && !m_queue.empty()) {
+        // The same key and value already last in the queue: replacing it
+        // would queue the same job at the same place. Only the tail is
+        // matched, so no job's order relative to another changes.
+        const Entry& tail = m_queue.back();
+        if (tail.kind == EntryKind::Keyed && tail.hasValue && tail.key == entry.key
+            && tail.value == entry.value) {
+            return false;
+        }
     }
     if (entry.kind == EntryKind::Keyed) {
         // Newest first, back to the most recent barrier: a job queued
@@ -152,6 +169,7 @@ void DspControlThread::enqueue(Entry entry)
     }
     m_queue.push_back(std::move(entry));
     scheduleDrainLocked();
+    return true;
 }
 
 void DspControlThread::scheduleDrainLocked()

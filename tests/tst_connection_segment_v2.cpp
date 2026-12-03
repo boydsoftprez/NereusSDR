@@ -22,6 +22,13 @@
 //   2026-10-01  J.J. Boyd / KG4VCF  The radio-offline audio group is checked
 //                                    for its exact wording, "Radio offline".
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-11-26  J.J. Boyd / KG4VCF  frameTick repaints nothing; the state,
+//                                    pulse, rates, RTT and audio pip still
+//                                    repaint when they change, and only then.
+//                                    AI-assisted via Anthropic Claude Code.
+//   2026-11-27  J.J. Boyd / KG4VCF  a new rate that reads the same to one
+//                                    decimal paints nothing. AI-assisted via
+//                                    Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -37,6 +44,39 @@
 #include "core/session/NetworkPathSnapshot.h"
 
 using namespace NereusSDR;
+
+namespace {
+// Counts the paints a widget gets and the update requests it is posted.
+class RepaintCount : public QObject {
+public:
+    explicit RepaintCount(QWidget* watched) { watched->installEventFilter(this); }
+    int paints = 0;
+    int updateRequests = 0;
+    void reset() { paints = 0; updateRequests = 0; }
+protected:
+    bool eventFilter(QObject*, QEvent* event) override {
+        if (event->type() == QEvent::Paint) {
+            ++paints;
+        } else if (event->type() == QEvent::UpdateRequest) {
+            ++updateRequests;
+        }
+        return false;
+    }
+};
+
+// A shown segment with its pulse held, so only the case's own change paints.
+bool showHeld(ConnectionSegment& seg)
+{
+    seg.resize(280, 30);
+    seg.setPulsePausedForTest(true);
+    seg.show();
+    if (!QTest::qWaitForWindowExposed(&seg)) {
+        return false;
+    }
+    QTest::qWait(50);
+    return true;
+}
+} // namespace
 
 class TstConnectionSegmentV2 : public QObject {
     Q_OBJECT
@@ -266,6 +306,75 @@ private slots:
                  QStringLiteral("Audio unavailable"));
         QCOMPARE(ConnectionSegment::audioMetricText(std::nullopt, State::RadioOffline),
                  QStringLiteral("Radio offline"));
+    }
+
+    // Each network frame once reached frameTick, which repainted the
+    // segment about 2,600 times a second for nothing it shows.
+    void frameTickRepaintsNothing() {
+        ConnectionSegment seg;
+        QVERIFY(showHeld(seg));
+        RepaintCount count(&seg);
+        for (int i = 0; i < 1000; ++i) {
+            seg.frameTick();
+            if (i % 100 == 0) {
+                QCoreApplication::processEvents();
+            }
+        }
+        QTest::qWait(50);
+        QCOMPARE(count.paints, 0);
+        QCOMPARE(count.updateRequests, 0);
+    }
+
+    void whatItShowsStillRepaintsWhenItChanges() {
+        ConnectionSegment seg;
+        QVERIFY(showHeld(seg));
+        RepaintCount count(&seg);
+
+        // The state dot.
+        seg.setState(ConnectionState::Connected);
+        QTRY_VERIFY(count.paints > 0);
+        seg.setPulsePausedForTest(true);
+        QTest::qWait(50);
+
+        // The rates (the 1 Hz poll): a new value paints, the same one does not.
+        count.reset();
+        seg.setRates(11.4, 1.2);
+        QTRY_VERIFY(count.paints > 0);
+        count.reset();
+        seg.setRates(11.4, 1.2);
+        QTest::qWait(50);
+        QCOMPARE(count.paints, 0);
+        // The byte count moves every second; the shown "11.4" and "1.2" do not.
+        seg.setRates(11.43, 1.21);
+        QTest::qWait(50);
+        QCOMPARE(count.paints, 0);
+        seg.setRates(11.6, 1.21);
+        QTRY_VERIFY(count.paints > 0);
+
+        // RTT: a new shown value paints, a sample that leaves it alone does not.
+        count.reset();
+        seg.setRttMs(12);
+        QTRY_VERIFY(count.paints > 0);
+        count.reset();
+        seg.setRttMs(12);
+        QTest::qWait(50);
+        QCOMPARE(count.paints, 0);
+        QCOMPARE(seg.rttMs(), 12);
+
+        // The audio pip.
+        count.reset();
+        seg.setAudioFlowState(AudioEngine::FlowState::Stalled);
+        QTRY_VERIFY(count.paints > 0);
+        count.reset();
+        seg.setAudioFlowState(AudioEngine::FlowState::Stalled);
+        QTest::qWait(50);
+        QCOMPARE(count.paints, 0);
+
+        // The pulse, from its own 750 ms timer with nothing else changing.
+        seg.setPulsePausedForTest(false);
+        QTest::qWait(50);
+        count.reset();
+        QTRY_VERIFY_WITH_TIMEOUT(count.paints > 0, 2000);
     }
 };
 

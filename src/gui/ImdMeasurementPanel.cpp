@@ -55,12 +55,17 @@
 //   2026-10-26: J.J. Boyd (KG4VCF), Claude Code; whole-Hz edge plus a
 //               truncated offset, as display.cs builds f0l_freq and f0h_freq;
 //               no-port-check marker dropped now that the file ports display.cs.
+//   2026-11-26: J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code;
+//               a hidden panel defers its refresh to its next show, and the
+//               status color sheet is set only when it changes.
 #include "gui/ImdMeasurementPanel.h"
 #include "gui/PureSignalViewStyle.h"
+#include "gui/styles/RequestedStyleSheet.h"
 #include <QGridLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QShowEvent>
 #include <QSignalBlocker>
 #include <QKeyEvent>
 #include <QVBoxLayout>
@@ -234,6 +239,14 @@ void ImdMeasurementPanel::setDisplayDuplexCapability(bool available, const QStri
 }
 void ImdMeasurementPanel::refresh()
 {
+    // A hidden panel (both per pan stay hidden outside a PureSignal
+    // two-tone) does no work per spectrum frame; showEvent catches up.
+    if (!isVisible()) {
+        m_refreshPending = true;
+        return;
+    }
+    m_refreshPending = false;
+    ++m_refreshCount;
     m_status->setText(statusText(m_frame.status));
     const bool current = m_frame.context.sourceEligible && m_frame.context.frameSequence > 0
         && (m_frame.status == ImdStatus::Valid || m_frame.status == ImdStatus::ProductsMissing
@@ -259,7 +272,7 @@ void ImdMeasurementPanel::refresh()
             ? QStringLiteral("Keep the receiver spectrum visible while transmitting")
             : m_displayDuplexUnavailableReason);
     m_enableDuplex->setVisible(m_presentation == Presentation::Rail && duplexRequired && m_displayDuplexAvailable);
-    m_status->setStyleSheet(QStringLiteral("color: %1;").arg(WorkspacePreview::statusColour(QColor("#9db6cd"), m_frame.status == ImdStatus::Valid ? "ok" : "warn").name()));
+    setStyleSheetIfChanged(m_status, QStringLiteral("color: %1;").arg(WorkspacePreview::statusColour(QColor("#9db6cd"), m_frame.status == ImdStatus::Valid ? "ok" : "warn").name()));
     const QString summaryTemplate = QStringLiteral("<span style='font-size:11px;color:%1'>%2</span><br><span style='font-size:22px;font-weight:600'>%3</span> <span style='font-size:11px'>dBc</span>");
     m_third->setText(summaryTemplate.arg(PureSignalViewStyle::muted().name(), QStringLiteral("WORST IMD3"), m_frame.summary ? level(-m_frame.summary->worstImd3DBc) : QStringLiteral("–")));
     m_fifth->setText(summaryTemplate.arg(PureSignalViewStyle::muted().name(), QStringLiteral("WORST IMD5"), m_frame.summary ? level(-m_frame.summary->worstImd5DBc) : QStringLiteral("–")));
@@ -317,6 +330,13 @@ void ImdMeasurementPanel::keyPressEvent(QKeyEvent* event)
     QWidget::keyPressEvent(event);
 }
 void ImdMeasurementPanel::resizeEvent(QResizeEvent* event) { QWidget::resizeEvent(event); reflow(); }
+void ImdMeasurementPanel::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    if (m_refreshPending) {
+        refresh();
+    }
+}
 void ImdMeasurementPanel::reflow()
 {
     const bool narrow = width() < 520 || m_presentation == Presentation::Inspector;
