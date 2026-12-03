@@ -2,166 +2,160 @@
   "downloads": [
     {
       "output": "manual/01-desktop-connect.md",
-      "output_sha256": "036162ebcef7db76d5a75a788ad1b14dc7867aa04759794cecc1bbfbfc97bd99",
-      "sha256": "036162ebcef7db76d5a75a788ad1b14dc7867aa04759794cecc1bbfbfc97bd99",
+      "output_sha256": "ef64970f4186048310f141bbdb1f4bfdb16172d0ab7720c66f3ea2edaa7df240",
+      "sha256": "ef64970f4186048310f141bbdb1f4bfdb16172d0ab7720c66f3ea2edaa7df240",
       "source": "docs/manual/01-desktop-connect.md"
     },
     {
       "output": "manual/02-desktop-window.md",
-      "output_sha256": "61ab01f81dd6c1ffa522e357ccd3f2a00d574cd84cb6cce06277cfd761dba37e",
-      "sha256": "61ab01f81dd6c1ffa522e357ccd3f2a00d574cd84cb6cce06277cfd761dba37e",
+      "output_sha256": "f86ca850e19fe3f406be1c41f7960bfb4051e0dc3030a7069c529acdea4fcbb5",
+      "sha256": "f86ca850e19fe3f406be1c41f7960bfb4051e0dc3030a7069c529acdea4fcbb5",
       "source": "docs/manual/02-desktop-window.md"
     },
     {
       "output": "manual/03-receive.md",
-      "output_sha256": "1ccb3d02b4d55780829c2163d531944629e1c42f98f86f3e98d23a479a194063",
-      "sha256": "1ccb3d02b4d55780829c2163d531944629e1c42f98f86f3e98d23a479a194063",
+      "output_sha256": "34907302b478381c8a0e484d11e7edc26c71a5b3a5b123929c93d30cb2e7927d",
+      "sha256": "34907302b478381c8a0e484d11e7edc26c71a5b3a5b123929c93d30cb2e7927d",
       "source": "docs/manual/03-receive.md"
     },
     {
       "output": "manual/04-slices.md",
-      "output_sha256": "bf3a669d90b8b1bf20b3720b2e6a3e9a52dece07463a549236bf63f3e04fd330",
-      "sha256": "bf3a669d90b8b1bf20b3720b2e6a3e9a52dece07463a549236bf63f3e04fd330",
+      "output_sha256": "4a62967660f3ab09cfda25eef336843c6c928cb70e6814660283104dc7b3d29e",
+      "sha256": "4a62967660f3ab09cfda25eef336843c6c928cb70e6814660283104dc7b3d29e",
       "source": "docs/manual/04-slices.md"
     },
     {
       "output": "manual/05-transmit.md",
-      "output_sha256": "0649e77cd066114cd6c186ce1997c250513ff7bc5abefff8541a53f51b05d09d",
-      "sha256": "0649e77cd066114cd6c186ce1997c250513ff7bc5abefff8541a53f51b05d09d",
+      "output_sha256": "c55a7f69724a9e87bd7df3af640d61b49b59facfc98dad29e0cd2e1be513bbb0",
+      "sha256": "c55a7f69724a9e87bd7df3af640d61b49b59facfc98dad29e0cd2e1be513bbb0",
       "source": "docs/manual/05-transmit.md"
     },
     {
       "output": "manual/06-iphone-connect.md",
-      "output_sha256": "dab4a3616cb89c4e6f30e77eedc6376708c3b50b61fcfc209950ae0f872b808f",
-      "sha256": "dab4a3616cb89c4e6f30e77eedc6376708c3b50b61fcfc209950ae0f872b808f",
+      "output_sha256": "8069392c488de284b716fa5646687651d053ac046e1aec54346bb7840d03f3d0",
+      "sha256": "8069392c488de284b716fa5646687651d053ac046e1aec54346bb7840d03f3d0",
       "source": "docs/manual/06-iphone-connect.md"
     },
     {
       "output": "manual/07-iphone-operate.md",
-      "output_sha256": "df4658ca2bd8b9116974a720ebbbc7f473638d060cf7df91db7e8dbf58a94151",
-      "sha256": "df4658ca2bd8b9116974a720ebbbc7f473638d060cf7df91db7e8dbf58a94151",
+      "output_sha256": "b2966bd4147c0f0ce5f05e4e582d9a5a0400ca960b003fb14c2f16168471a649",
+      "sha256": "b2966bd4147c0f0ce5f05e4e582d9a5a0400ca960b003fb14c2f16168471a649",
       "source": "docs/manual/07-iphone-operate.md"
     },
     {
       "output": "manual/08-shared-core.md",
-      "output_sha256": "56912a1fe3e0f581ee0bf6055f846a41877799d099ad97dcb4d428239403036d",
-      "sha256": "56912a1fe3e0f581ee0bf6055f846a41877799d099ad97dcb4d428239403036d",
+      "output_sha256": "cfee32bd08a1a6ef5e18e89a7dea58f7e4c88065940bbdd9fc52091160e02dce",
+      "sha256": "cfee32bd08a1a6ef5e18e89a7dea58f7e4c88065940bbdd9fc52091160e02dce",
       "source": "docs/manual/08-shared-core.md"
     },
     {
       "output": "manual/09-tools.md",
-      "output_sha256": "c2f1b1ed489923a71e648b0ced8a52a4457db14cb6936fc718807b950ba569eb",
-      "sha256": "c2f1b1ed489923a71e648b0ced8a52a4457db14cb6936fc718807b950ba569eb",
+      "output_sha256": "cc66c0181d58809f789715692e27300c9a5a15da7bd7546ed776f0c7abe898b6",
+      "sha256": "cc66c0181d58809f789715692e27300c9a5a15da7bd7546ed776f0c7abe898b6",
       "source": "docs/manual/09-tools.md"
     },
     {
       "output": "manual/10-customize.md",
-      "output_sha256": "9ad2a6b21d04d01e3e0df05a9dd83b985df87ad35e56ecafea845e086c220bd5",
-      "sha256": "9ad2a6b21d04d01e3e0df05a9dd83b985df87ad35e56ecafea845e086c220bd5",
+      "output_sha256": "8bd79d2c4249c19eaa07c308cba5ff61443527529ac2fef2f278b7dd7ff694c5",
+      "sha256": "8bd79d2c4249c19eaa07c308cba5ff61443527529ac2fef2f278b7dd7ff694c5",
       "source": "docs/manual/10-customize.md"
     },
     {
       "output": "manual/11-troubleshooting.md",
-      "output_sha256": "e1fb77ba7958dc5925ceccd153100a57be47ca9e76ca3ddb43c8f19cc78c4540",
-      "sha256": "e1fb77ba7958dc5925ceccd153100a57be47ca9e76ca3ddb43c8f19cc78c4540",
+      "output_sha256": "a481050d4b5ff6fda2f6b8e1edc80cd409f79cee8304d4d412b51133c4468910",
+      "sha256": "a481050d4b5ff6fda2f6b8e1edc80cd409f79cee8304d4d412b51133c4468910",
       "source": "docs/manual/11-troubleshooting.md"
     },
     {
       "output": "manual/12-reference.md",
-      "output_sha256": "bb82f4e1187332d633e2594678bec75fd613fe9d41eb3119dbc56c203c7babda",
-      "sha256": "bb82f4e1187332d633e2594678bec75fd613fe9d41eb3119dbc56c203c7babda",
+      "output_sha256": "d66256195ca2762bc5d1ab69c3f558b27aaa653a308e6b163a4e93bc8de24368",
+      "sha256": "d66256195ca2762bc5d1ab69c3f558b27aaa653a308e6b163a4e93bc8de24368",
       "source": "docs/manual/12-reference.md"
     },
     {
       "output": "manual/13-receiver-dsp.md",
-      "output_sha256": "4e3c19c9578d4e2a5bac4d27e70375d01ddaca2b5bd00f71b0fdb5c7ac9868fb",
-      "sha256": "4e3c19c9578d4e2a5bac4d27e70375d01ddaca2b5bd00f71b0fdb5c7ac9868fb",
+      "output_sha256": "8ab3dc3fbb840a3b206b11aab303b0fa643963c6bede92dd25b243c5a03d8337",
+      "sha256": "8ab3dc3fbb840a3b206b11aab303b0fa643963c6bede92dd25b243c5a03d8337",
       "source": "docs/manual/13-receiver-dsp.md"
     },
     {
       "output": "manual/14-voice-profiles.md",
-      "output_sha256": "5f06b30bf0d02b834cfb5d8c83dd7d8c46db72cad636222b3a97c389edb46812",
-      "sha256": "5f06b30bf0d02b834cfb5d8c83dd7d8c46db72cad636222b3a97c389edb46812",
+      "output_sha256": "1a08b03a10a60f9fa7254465bfcb36009403b66f134be56af9fc4226b9cb24ef",
+      "sha256": "1a08b03a10a60f9fa7254465bfcb36009403b66f134be56af9fc4226b9cb24ef",
       "source": "docs/manual/14-voice-profiles.md"
     },
     {
       "output": "manual/15-rade-freedv.md",
-      "output_sha256": "38f2f4c8fa72136f4ca67c49ad2fe5e9ad63a5d1e3b2315f1ef1a79b4274173f",
-      "sha256": "38f2f4c8fa72136f4ca67c49ad2fe5e9ad63a5d1e3b2315f1ef1a79b4274173f",
+      "output_sha256": "0412be0d466892ecd7d357d9334daaefa576ca5932cf02a3e667924b689e2ab1",
+      "sha256": "0412be0d466892ecd7d357d9334daaefa576ca5932cf02a3e667924b689e2ab1",
       "source": "docs/manual/15-rade-freedv.md"
     },
     {
       "output": "manual/16-spots-reporters.md",
-      "output_sha256": "e8e9ddabc32ba622f07aefa858a4a126b8945bda6e62d39e9fced115cb9976a6",
-      "sha256": "e8e9ddabc32ba622f07aefa858a4a126b8945bda6e62d39e9fced115cb9976a6",
+      "output_sha256": "3c7d6af8a9ea6fa2e59e93471a41140d007380659e9fd76b7c6a8fb103bae8cc",
+      "sha256": "3c7d6af8a9ea6fa2e59e93471a41140d007380659e9fd76b7c6a8fb103bae8cc",
       "source": "docs/manual/16-spots-reporters.md"
     },
     {
       "output": "manual/17-hardware-antennas-calibration.md",
-      "output_sha256": "d77f7081c7478257bc653bca0acee85f3c41de6a89db90be72eab66152b2844f",
-      "sha256": "d77f7081c7478257bc653bca0acee85f3c41de6a89db90be72eab66152b2844f",
+      "output_sha256": "c015619cfc087a0c13d193ae5fbbfd1d4327269c28d2bae98f3424ca3223a55e",
+      "sha256": "c015619cfc087a0c13d193ae5fbbfd1d4327269c28d2bae98f3424ca3223a55e",
       "source": "docs/manual/17-hardware-antennas-calibration.md"
     },
     {
       "output": "manual/18-puresignal-diversity.md",
-      "output_sha256": "47febc37d56212193cd7521bcec249779a00f2526599d4362b541ad378e992b2",
-      "sha256": "47febc37d56212193cd7521bcec249779a00f2526599d4362b541ad378e992b2",
+      "output_sha256": "6bbcaf3588643b32f6a5745b8df657a77e8407b3d39cebc3a67763e4ee2fb871",
+      "sha256": "6bbcaf3588643b32f6a5745b8df657a77e8407b3d39cebc3a67763e4ee2fb871",
       "source": "docs/manual/18-puresignal-diversity.md"
     },
     {
       "output": "manual/19-amplifiers-tuners.md",
-      "output_sha256": "43a83a1bb3ac9c5c31dde8f0e67f5db084d6e620bf39913be215d5e8938e8869",
-      "sha256": "43a83a1bb3ac9c5c31dde8f0e67f5db084d6e620bf39913be215d5e8938e8869",
+      "output_sha256": "aaa190d6ccb8088118945e3786cebd4637f70d07ddd75b2a56ed9cbb6f288b8a",
+      "sha256": "aaa190d6ccb8088118945e3786cebd4637f70d07ddd75b2a56ed9cbb6f288b8a",
       "source": "docs/manual/19-amplifiers-tuners.md"
     },
     {
       "output": "manual/20-phone-preferences.md",
-      "output_sha256": "c437cc96eb764fc78f0114237d14ef148229dc68ceba65e75ea5ea74358e2536",
-      "sha256": "c437cc96eb764fc78f0114237d14ef148229dc68ceba65e75ea5ea74358e2536",
+      "output_sha256": "9689aa2f3622bc5082352846d12fe50596d2e6a1bc39e79aa5d12075fb598c3b",
+      "sha256": "9689aa2f3622bc5082352846d12fe50596d2e6a1bc39e79aa5d12075fb598c3b",
       "source": "docs/manual/20-phone-preferences.md"
     },
     {
-      "output": "manual/README.md",
-      "output_sha256": "cd5347f20e64f097ca1510e3d3e7300c2d36bf777a77a29351188a4f9d2ff7bf",
-      "sha256": "cd5347f20e64f097ca1510e3d3e7300c2d36bf777a77a29351188a4f9d2ff7bf",
-      "source": "docs/manual/README.md"
-    },
-    {
       "output": "manual/authoring.md",
-      "output_sha256": "880186466935dc00ac12aa4d7a1948ac3c84c93eb9d8a92015527daaa6270672",
-      "sha256": "880186466935dc00ac12aa4d7a1948ac3c84c93eb9d8a92015527daaa6270672",
+      "output_sha256": "632c903c53763780e409d3877b6451d19cbdc38560183c44a7bfdf4d1993dd89",
+      "sha256": "632c903c53763780e409d3877b6451d19cbdc38560183c44a7bfdf4d1993dd89",
       "source": "docs/manual/authoring.md"
     },
     {
       "output": "manual/coverage.md",
-      "output_sha256": "2cd695234d4f6eeb1623c88fc36c47fae3e4c9ae2641e6a19b728b27bbd4d1a7",
-      "sha256": "2cd695234d4f6eeb1623c88fc36c47fae3e4c9ae2641e6a19b728b27bbd4d1a7",
+      "output_sha256": "90ed9c18f52a83cb25b59c023b7eab46c00222e5431309289e0b1bdcf11781c4",
+      "sha256": "90ed9c18f52a83cb25b59c023b7eab46c00222e5431309289e0b1bdcf11781c4",
       "source": "docs/manual/coverage.md"
     },
     {
       "output": "manual/images/README.md",
-      "output_sha256": "8da7ee7b0d4911f1213f5d27c2a56e7d637c414bf1355e9dbb71043c35d8811a",
-      "sha256": "8da7ee7b0d4911f1213f5d27c2a56e7d637c414bf1355e9dbb71043c35d8811a",
+      "output_sha256": "cd7d02734ecf9f81100fa916b48f2bc27bc1d4a233e4c05cf41c59f3925a27aa",
+      "sha256": "cd7d02734ecf9f81100fa916b48f2bc27bc1d4a233e4c05cf41c59f3925a27aa",
       "source": "docs/manual/images/README.md"
     },
     {
+      "output": "manual/README.md",
+      "output_sha256": "fde896e2d8d814e3e7232ee8dda008a46bc3a148d9a2f624a03cd0f1ab18e233",
+      "sha256": "fde896e2d8d814e3e7232ee8dda008a46bc3a148d9a2f624a03cd0f1ab18e233",
+      "source": "docs/manual/README.md"
+    },
+    {
       "output": "manual/verification.md",
-      "output_sha256": "e3cb1b78cf141713ed361e7b0be3960395a46847d428199f68f679ec3f2f70d1",
-      "sha256": "e3cb1b78cf141713ed361e7b0be3960395a46847d428199f68f679ec3f2f70d1",
+      "output_sha256": "b8a73a1f86f17739c9dd8fddf206a439887a4a8a1088aff08ec7043e60b8d46e",
+      "sha256": "b8a73a1f86f17739c9dd8fddf206a439887a4a8a1088aff08ec7043e60b8d46e",
       "source": "docs/manual/verification.md"
     }
   ],
   "images": [
     {
-      "output": "manual/images/README.md",
-      "output_sha256": "8da7ee7b0d4911f1213f5d27c2a56e7d637c414bf1355e9dbb71043c35d8811a",
-      "sha256": "8da7ee7b0d4911f1213f5d27c2a56e7d637c414bf1355e9dbb71043c35d8811a",
-      "source": "docs/manual/images/README.md"
-    },
-    {
       "output": "manual/images/capture-provenance.json",
-      "output_sha256": "8672c361d38a4771b0e6f47f023f1cd0b786e928dab63c46ae156cc423c034a6",
-      "sha256": "1b6dbc33e4a5044ec541d2c33c5c3baf7fa895425067a510cdc9b130af28d374",
+      "output_sha256": "f31da57d84e096ac1a5972013d00c62f248803f80061ef481477d63d26aa180d",
+      "sha256": "d39f29618e58439dbfd342f91ae0b3fa840f683ab72e658ae2a0b309dc71bfd4",
       "source": "docs/manual/images/capture-provenance.json"
     },
     {
@@ -226,8 +220,8 @@
     },
     {
       "output": "manual/images/desktop-overview.svg",
-      "output_sha256": "439b86e3edce767de55bdd3301a3b2445f586a77886633835b6cdfa2e43d0482",
-      "sha256": "439b86e3edce767de55bdd3301a3b2445f586a77886633835b6cdfa2e43d0482",
+      "output_sha256": "79cc7422a3f9ad20e98d4b299df57923bd258e13ba7665ce6c937015aab1f6dd",
+      "sha256": "79cc7422a3f9ad20e98d4b299df57923bd258e13ba7665ce6c937015aab1f6dd",
       "source": "docs/manual/images/desktop-overview.svg"
     },
     {
@@ -256,8 +250,8 @@
     },
     {
       "output": "manual/images/desktop-rx.svg",
-      "output_sha256": "6f8b8984f793d01589509ac79b4a174aa99553018fdb16f2dd60c6b139b9bb56",
-      "sha256": "6f8b8984f793d01589509ac79b4a174aa99553018fdb16f2dd60c6b139b9bb56",
+      "output_sha256": "6072f2eab9d227553d1463592ba7f26fa7b91523b02c0c03d73d111265297924",
+      "sha256": "6072f2eab9d227553d1463592ba7f26fa7b91523b02c0c03d73d111265297924",
       "source": "docs/manual/images/desktop-rx.svg"
     },
     {
@@ -322,8 +316,8 @@
     },
     {
       "output": "manual/images/desktop-tx.svg",
-      "output_sha256": "37ca5920985463111e54ac9547a785882428019bce0fe60f52d0fbaf629d7487",
-      "sha256": "37ca5920985463111e54ac9547a785882428019bce0fe60f52d0fbaf629d7487",
+      "output_sha256": "4c0d4c0809cffe6eb7dd5ebd4d83bfe692154008cbd1a1259fceeccc42b1b9a6",
+      "sha256": "4c0d4c0809cffe6eb7dd5ebd4d83bfe692154008cbd1a1259fceeccc42b1b9a6",
       "source": "docs/manual/images/desktop-tx.svg"
     },
     {
@@ -346,8 +340,8 @@
     },
     {
       "output": "manual/images/desktop-vfo.svg",
-      "output_sha256": "b0abe0a0c74d444169c55b41fc9d60c4a53c5a5ef25ad3185b37015db2b59afb",
-      "sha256": "b0abe0a0c74d444169c55b41fc9d60c4a53c5a5ef25ad3185b37015db2b59afb",
+      "output_sha256": "28317208ec367d88f49b6ef97633bdffef1994485d0964f12617fa1de60275c9",
+      "sha256": "28317208ec367d88f49b6ef97633bdffef1994485d0964f12617fa1de60275c9",
       "source": "docs/manual/images/desktop-vfo.svg"
     },
     {
@@ -421,187 +415,205 @@
       "output_sha256": "935b0ad249fea2c07e549ff14961f5b5a4d7b99ef709d00890c95be68c6c9b68",
       "sha256": "935b0ad249fea2c07e549ff14961f5b5a4d7b99ef709d00890c95be68c6c9b68",
       "source": "docs/manual/images/iphone-welcome-original.png"
+    },
+    {
+      "output": "manual/images/README.md",
+      "output_sha256": "cd7d02734ecf9f81100fa916b48f2bc27bc1d4a233e4c05cf41c59f3925a27aa",
+      "sha256": "cd7d02734ecf9f81100fa916b48f2bc27bc1d4a233e4c05cf41c59f3925a27aa",
+      "source": "docs/manual/images/README.md"
     }
   ],
   "pages": [
     {
       "output": "manual/index.html",
-      "output_sha256": "aa892f7ddcef9b4f0ec7ad71041dd9bfffa9470d233b70210e078b710554fdca",
-      "sha256": "cd5347f20e64f097ca1510e3d3e7300c2d36bf777a77a29351188a4f9d2ff7bf",
+      "output_sha256": "a64f1116bdcf6835e5a0fe4f0294cb25f3291f892087742ac823e9d391936a50",
+      "sha256": "fde896e2d8d814e3e7232ee8dda008a46bc3a148d9a2f624a03cd0f1ab18e233",
       "source": "docs/manual/README.md"
     },
     {
       "output": "manual/01-desktop-connect.html",
-      "output_sha256": "6627e9540493cffc4dc8dbaf0bb20cf9de4fa550d709f8d6c3ffa9527ba79f06",
-      "sha256": "036162ebcef7db76d5a75a788ad1b14dc7867aa04759794cecc1bbfbfc97bd99",
+      "output_sha256": "eb57c715e3b7255e77c38d0c415a8adee98ce7892993cedf782a5a046b648d48",
+      "sha256": "ef64970f4186048310f141bbdb1f4bfdb16172d0ab7720c66f3ea2edaa7df240",
       "source": "docs/manual/01-desktop-connect.md"
     },
     {
       "output": "manual/02-desktop-window.html",
-      "output_sha256": "011b09026432eddd2e7bd1e78232395cb8c232cc5d82c447b99f1775191eda4c",
-      "sha256": "61ab01f81dd6c1ffa522e357ccd3f2a00d574cd84cb6cce06277cfd761dba37e",
+      "output_sha256": "4cb32365892c8b399071a076cc46c7fc132b5e2874aa54d63e1a4d5206708970",
+      "sha256": "f86ca850e19fe3f406be1c41f7960bfb4051e0dc3030a7069c529acdea4fcbb5",
       "source": "docs/manual/02-desktop-window.md"
     },
     {
       "output": "manual/03-receive.html",
-      "output_sha256": "eeea0177048b734c481ee231b7fd7207ac139f7d4448e9ac76b212d30cdc1ed2",
-      "sha256": "1ccb3d02b4d55780829c2163d531944629e1c42f98f86f3e98d23a479a194063",
+      "output_sha256": "80afc8875e6ad341d713affa3903464d2e5c02d8dd5b9d1ada5d11d7fb2d790a",
+      "sha256": "34907302b478381c8a0e484d11e7edc26c71a5b3a5b123929c93d30cb2e7927d",
       "source": "docs/manual/03-receive.md"
     },
     {
       "output": "manual/04-slices.html",
-      "output_sha256": "2ede22c26cb6d9ffa255f5b9ff5e193fe88c3729f0f33a6903005b4d23ab7605",
-      "sha256": "bf3a669d90b8b1bf20b3720b2e6a3e9a52dece07463a549236bf63f3e04fd330",
+      "output_sha256": "1f60f0af0131c6b93884ca6b051137e2584662fe2f15c500c9dc3a00bc019269",
+      "sha256": "4a62967660f3ab09cfda25eef336843c6c928cb70e6814660283104dc7b3d29e",
       "source": "docs/manual/04-slices.md"
     },
     {
       "output": "manual/05-transmit.html",
-      "output_sha256": "dd971fa05b4e0f6eebc3022369b6808c98e36612d351e2ec125ea6dbd73ca6b5",
-      "sha256": "0649e77cd066114cd6c186ce1997c250513ff7bc5abefff8541a53f51b05d09d",
+      "output_sha256": "3c886dea0c3704c69e91b337654bba9da30cecc8d6a17084f2a924f3c75532d3",
+      "sha256": "c55a7f69724a9e87bd7df3af640d61b49b59facfc98dad29e0cd2e1be513bbb0",
       "source": "docs/manual/05-transmit.md"
     },
     {
       "output": "manual/06-iphone-connect.html",
-      "output_sha256": "f73faffb60841ac5323c2d038be76d74ebd1eb20aff1bc8d8f8b89bb9e5435ce",
-      "sha256": "dab4a3616cb89c4e6f30e77eedc6376708c3b50b61fcfc209950ae0f872b808f",
+      "output_sha256": "724ce8bcbb67a8e3de6bd28567d9b12e4b1bbe813f199d9ed4304b535a844a05",
+      "sha256": "8069392c488de284b716fa5646687651d053ac046e1aec54346bb7840d03f3d0",
       "source": "docs/manual/06-iphone-connect.md"
     },
     {
       "output": "manual/07-iphone-operate.html",
-      "output_sha256": "402d3165fd31ccf84260d4055b1e31501a50a136b819f9077177b8ad2a26f2a3",
-      "sha256": "df4658ca2bd8b9116974a720ebbbc7f473638d060cf7df91db7e8dbf58a94151",
+      "output_sha256": "b0e7f74062da37a696bf846e41345fee5478efcc577220ec7b39dd5063ee8d74",
+      "sha256": "b2966bd4147c0f0ce5f05e4e582d9a5a0400ca960b003fb14c2f16168471a649",
       "source": "docs/manual/07-iphone-operate.md"
     },
     {
       "output": "manual/08-shared-core.html",
-      "output_sha256": "cb0c687c0ddb04e749aeadaa3020e8546c88513de5de994678b1046eb21a539d",
-      "sha256": "56912a1fe3e0f581ee0bf6055f846a41877799d099ad97dcb4d428239403036d",
+      "output_sha256": "ff92fed82c5262e1a5f51810651c07d0724d9fb681bb3770c0bc1b9b16cb1076",
+      "sha256": "cfee32bd08a1a6ef5e18e89a7dea58f7e4c88065940bbdd9fc52091160e02dce",
       "source": "docs/manual/08-shared-core.md"
     },
     {
       "output": "manual/09-tools.html",
-      "output_sha256": "704271664aad7c366a8010c3df7fb922347d6dc226fb63989d5af2b0a089e692",
-      "sha256": "c2f1b1ed489923a71e648b0ced8a52a4457db14cb6936fc718807b950ba569eb",
+      "output_sha256": "d507570aabeac6afe5a11ebb52857b2e75236fc18f9c13ce15f3fa210c97b185",
+      "sha256": "cc66c0181d58809f789715692e27300c9a5a15da7bd7546ed776f0c7abe898b6",
       "source": "docs/manual/09-tools.md"
     },
     {
       "output": "manual/10-customize.html",
-      "output_sha256": "b7a59c8c62467a1870272206c35a475e48970f191d0e5ce37c3079d940670e7a",
-      "sha256": "9ad2a6b21d04d01e3e0df05a9dd83b985df87ad35e56ecafea845e086c220bd5",
+      "output_sha256": "57a96539b5e9dd01af341f023d2a96eef716e1261c38afca7327d4415fe9ba40",
+      "sha256": "8bd79d2c4249c19eaa07c308cba5ff61443527529ac2fef2f278b7dd7ff694c5",
       "source": "docs/manual/10-customize.md"
     },
     {
       "output": "manual/11-troubleshooting.html",
-      "output_sha256": "273c5bc6c03e450a12a9f0bcef2162766c5d3650896a762365a2991ce88399ab",
-      "sha256": "e1fb77ba7958dc5925ceccd153100a57be47ca9e76ca3ddb43c8f19cc78c4540",
+      "output_sha256": "78ae68272c9ae6ac252bbcc66eb4a7c1683f9a63251ed15284e775e71081d9b1",
+      "sha256": "a481050d4b5ff6fda2f6b8e1edc80cd409f79cee8304d4d412b51133c4468910",
       "source": "docs/manual/11-troubleshooting.md"
     },
     {
       "output": "manual/12-reference.html",
-      "output_sha256": "3fae35f2ac27e19716e17855083682355948148081a3d44fdc88361d8153e748",
-      "sha256": "bb82f4e1187332d633e2594678bec75fd613fe9d41eb3119dbc56c203c7babda",
+      "output_sha256": "44de7b56a1505013f9362e8822bff933784b5b908de0f81b2093e1f51fa826f8",
+      "sha256": "d66256195ca2762bc5d1ab69c3f558b27aaa653a308e6b163a4e93bc8de24368",
       "source": "docs/manual/12-reference.md"
     },
     {
       "output": "manual/13-receiver-dsp.html",
-      "output_sha256": "49247d10d5abd16c00af85be87636ff98424842b8e934d7abffe54c1bf0d1b1a",
-      "sha256": "4e3c19c9578d4e2a5bac4d27e70375d01ddaca2b5bd00f71b0fdb5c7ac9868fb",
+      "output_sha256": "71e57c3cc3fefb7534a4146ddcbf7a098d2414498f3a88e2920034dec568e8e7",
+      "sha256": "8ab3dc3fbb840a3b206b11aab303b0fa643963c6bede92dd25b243c5a03d8337",
       "source": "docs/manual/13-receiver-dsp.md"
     },
     {
       "output": "manual/14-voice-profiles.html",
-      "output_sha256": "043204d37b3c39004d5d7c68fec90230847e94496e02f9c24f9eaceeded5fe63",
-      "sha256": "5f06b30bf0d02b834cfb5d8c83dd7d8c46db72cad636222b3a97c389edb46812",
+      "output_sha256": "5c21bdb7614d0a47b9f9392818d9d62beb2739b79ec6aa7d14ee8ea90f72215b",
+      "sha256": "1a08b03a10a60f9fa7254465bfcb36009403b66f134be56af9fc4226b9cb24ef",
       "source": "docs/manual/14-voice-profiles.md"
     },
     {
       "output": "manual/15-rade-freedv.html",
-      "output_sha256": "2202ca02a69de54ebb6b913eacf582910c228cfa1f57ed755ac61d1ede622ba1",
-      "sha256": "38f2f4c8fa72136f4ca67c49ad2fe5e9ad63a5d1e3b2315f1ef1a79b4274173f",
+      "output_sha256": "ee602113e13b4c1c4656f74df6e43865db34847ed1477bf13a0cafa3f01b1e82",
+      "sha256": "0412be0d466892ecd7d357d9334daaefa576ca5932cf02a3e667924b689e2ab1",
       "source": "docs/manual/15-rade-freedv.md"
     },
     {
       "output": "manual/16-spots-reporters.html",
-      "output_sha256": "941198534837ce823fb1a64d39c2112c105e2786d7905f526d5ca982c81d58fd",
-      "sha256": "e8e9ddabc32ba622f07aefa858a4a126b8945bda6e62d39e9fced115cb9976a6",
+      "output_sha256": "62e6f46e3c58dd2561b5008e53a2321691c0e134c200077d08af3dfab8dd5845",
+      "sha256": "3c7d6af8a9ea6fa2e59e93471a41140d007380659e9fd76b7c6a8fb103bae8cc",
       "source": "docs/manual/16-spots-reporters.md"
     },
     {
       "output": "manual/17-hardware-antennas-calibration.html",
-      "output_sha256": "4eb22d01803a88238af2886326c67dbd4ed9460ad2d6a3a5ef6b2f0b89a51554",
-      "sha256": "d77f7081c7478257bc653bca0acee85f3c41de6a89db90be72eab66152b2844f",
+      "output_sha256": "a2917894b159c97e829cdff72698d5b109dcffc8a1b72d57b2d6c9c2de4c966f",
+      "sha256": "c015619cfc087a0c13d193ae5fbbfd1d4327269c28d2bae98f3424ca3223a55e",
       "source": "docs/manual/17-hardware-antennas-calibration.md"
     },
     {
       "output": "manual/18-puresignal-diversity.html",
-      "output_sha256": "4f2d4af59759141dce1b73eb0c7c31d98976f74266ada03c19692dfee060c2a5",
-      "sha256": "47febc37d56212193cd7521bcec249779a00f2526599d4362b541ad378e992b2",
+      "output_sha256": "523d280d52d63b3593834ebbbd27fcaa9443d4ceed4228e3c86afa333305177d",
+      "sha256": "6bbcaf3588643b32f6a5745b8df657a77e8407b3d39cebc3a67763e4ee2fb871",
       "source": "docs/manual/18-puresignal-diversity.md"
     },
     {
       "output": "manual/19-amplifiers-tuners.html",
-      "output_sha256": "5ecb92f94de0e3ab6eb530459a8e3022f1c3d42530a0bfe61b5174686321efb3",
-      "sha256": "43a83a1bb3ac9c5c31dde8f0e67f5db084d6e620bf39913be215d5e8938e8869",
+      "output_sha256": "7556739aca75ce659e47547e4e6f88a64d3a5a3df97c4c1ba46416e3e74e9a7b",
+      "sha256": "aaa190d6ccb8088118945e3786cebd4637f70d07ddd75b2a56ed9cbb6f288b8a",
       "source": "docs/manual/19-amplifiers-tuners.md"
     },
     {
       "output": "manual/20-phone-preferences.html",
-      "output_sha256": "58fe077c28de43cafa31c166ea8b609226d77e735e859f4c54ac9305327d2bd8",
-      "sha256": "c437cc96eb764fc78f0114237d14ef148229dc68ceba65e75ea5ea74358e2536",
+      "output_sha256": "4574f288556931c168f73367ed7df1c2140561b8c6b2219e13cff0a3b270c4d6",
+      "sha256": "9689aa2f3622bc5082352846d12fe50596d2e6a1bc39e79aa5d12075fb598c3b",
       "source": "docs/manual/20-phone-preferences.md"
     },
     {
       "output": "guides/install-core-sbc.html",
-      "output_sha256": "eee300f6a3a8fa92184fd108052f00ebacf00bd43957757b0936670589771376",
-      "sha256": "8136373a17f6ed97e7d30dc5cca8e00a5e01a29bad2c4c7e7ed1db807bb18841",
+      "output_sha256": "1181f4a7692686a7babf660d6e7095b81c43befd660f4b4b181258928a05093f",
+      "sha256": "d3ccfb5e80458b8388d41eb366a6ba415f95ed5d981ce45c743eb68596a0eb68",
       "source": "docs/guides/install-core-sbc.md"
     },
     {
       "output": "guides/tx-eq-cfc.html",
-      "output_sha256": "386bb3460bcebe8b7cfd944a5e0dee98313dff09efbfcefdafdd1bf89e974341",
-      "sha256": "a4780f58435b7e1e1eee8fb765179c04388fb240af93d2c96c23f40721ad0340",
+      "output_sha256": "0abf029bae071fe63eea935720efe1b86cbc972c1b52bc34409d3f94826099c8",
+      "sha256": "df527a9372bf0efc95c686324d43899c25238a508a045454e714e97570f29cca",
       "source": "docs/guides/tx-eq-cfc.md"
     },
     {
+      "output": "guides/recordings-and-spectrum-recorder.html",
+      "output_sha256": "404eaa3eddbb3bee71ed3d73a784502e0f732eabd6c143d279396713a4f4cd90",
+      "sha256": "1a40e307e3aa5271455aebcd1d449e790552fac51c52e13ce049199eef97a292",
+      "source": "docs/guides/recordings-and-spectrum-recorder.md"
+    },
+    {
       "output": "guides/upgrading-to-2026.10.0.html",
-      "output_sha256": "e48796467ef4f4eb78d3e656c40891b5b3da1afcd6c7cdbe638ef0aa57e2cdf7",
-      "sha256": "47f32454c35f64f344500e286a8bf4aec918779d961ba15612a6d65bbf3998f6",
+      "output_sha256": "a12695391c2452bbc28b9098f13f9b89e7083a4d1c9d868775d40cec5a0a2cd4",
+      "sha256": "ffb50516c897e1be901b9d0b0c36c8931f8d4fecbba708916a464dc6908612d9",
       "source": "docs/guides/upgrading-to-2026.10.0.md"
     },
     {
       "output": "guides/upgrading-to-2026.10.1.html",
-      "output_sha256": "17ff017fd820030e9e763f3bf959fdde82ca25919363af4359021af5fcd3c171",
-      "sha256": "8dcde06da8cf2ea55ed9b61d7108df84b79d1c9c6cad52d6425f3d1dce4db67f",
+      "output_sha256": "84cf1394313cf80aa73e1415652730de9d842d91bae92ae640af4a572262f7f5",
+      "sha256": "21eda336059f9310ff71148cc099db1ad85742d1808f56962cfb34a9cae401b6",
       "source": "docs/guides/upgrading-to-2026.10.1.md"
     },
     {
       "output": "guides/upgrading-to-2026.10.2.html",
-      "output_sha256": "c85dda300156ab3fef58c36110cab044f82cf7126072e6d3173b141e86bf78ee",
-      "sha256": "0cc2f1c25dbba32306f75b79431d56b98eea46a9b9544b0be5819eff6ea6c2b4",
+      "output_sha256": "72e4e3b3791b2d4bde7c214b5ee2d16c33ce074e3277978774211c99cc8a769e",
+      "sha256": "302dc60042ce2f54d8df0d67edaf313c53c7dabf5e023f280e0957730c1a2675",
       "source": "docs/guides/upgrading-to-2026.10.2.md"
     },
     {
       "output": "guides/upgrading-to-2026.11.0.html",
-      "output_sha256": "dcece49d2a532ca00144f296af7d24ed53aececf2704050446e0263fa31798ee",
-      "sha256": "848d1c07427cca0ac1adb564aee9e766dec124c5a506402355cd3f0c0834e008",
+      "output_sha256": "390dc4366bd51917782d528289d51272ea23002bf528928ad8a028286b84132c",
+      "sha256": "9332fd10dd7d3c5f9261edb0d6f3326b27ab253c3d0ef3e0576a6e02a032a5da",
       "source": "docs/guides/upgrading-to-2026.11.0.md"
     },
     {
+      "output": "guides/upgrading-to-2026.12.0.html",
+      "output_sha256": "abfea3002fbdcf073cc5cb488647e6b8a92c8d656240423d8d3f5b986e529a36",
+      "sha256": "9534b8c5cad59e537a0402f5f9302f772724a72a9e6a8f41b03673f39fc26760",
+      "source": "docs/guides/upgrading-to-2026.12.0.md"
+    },
+    {
       "output": "guides/contributing-with-ai.html",
-      "output_sha256": "9213028a560de082abcbedb353a8800981d952b448ea1f93b9ff88b408673e61",
-      "sha256": "a8ca3ac9081589e7ada14d972396216d19ecf44b4ba831c91491acc0ace0d3c4",
+      "output_sha256": "aa7864a0cd3f7b895507ad5bc11b7ca430c69411aa67a121b0dc595520b14bf1",
+      "sha256": "cc1531e5beea08ede7c7dcc2843344904c73749a1cf71d42568af11856097604",
       "source": "docs/guides/contributing-with-ai.md"
     },
     {
       "output": "guides/remote-access.html",
-      "output_sha256": "036f6426fe06e27a8557638964c1c8c24610e9e0b04b032b6e9b8a6f710ecc35",
-      "sha256": "f4956766f7bc56030faa8044ce2fed7b36cb396e0058f68b430cfd92d9f368fd",
+      "output_sha256": "ca2724ace560834cf5a8cb706fe4f38ec936c52c392debd4f3e13a0d28e26117",
+      "sha256": "f6e569674ddeab598c56dd726ea36eaf85b875d5f73e158f126e4e891b0a07fa",
       "source": "rendezvous/README.md"
     },
     {
       "output": "roundtable/api.html",
-      "output_sha256": "3b8c99c122cd65d87bab7e0b2823b9cbeb47b7ded1db2e0369d519b23480d026",
-      "sha256": "14ac528b20b070ee2dab6babdb891ed860b9ae0623682546a4a39ce573475216",
+      "output_sha256": "95033403392c14127092a0674799ef26a7dfa742027bfae0e88542cee8aceb41",
+      "sha256": "d65833b5cd9085eabba765ca51e2c4da439edcf01df9405ccb9822f4115d058e",
       "source": "docs/architecture/2026-10-23-roundtable-v1.md"
     }
   ]
