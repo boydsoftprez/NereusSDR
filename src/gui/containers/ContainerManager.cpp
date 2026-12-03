@@ -7,6 +7,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-02 - applyEdgeStripContentHints also reads each content's own
+//                 minimum, not only the container's cached size hint: a
+//                 window built before it shows had a side strip 14 px too
+//                 narrow that widened after the show. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-02 - reconcileWorkspace: a commit whose only change is which
 //                 applets are shown (Containers > Applets, an entry's hide
 //                 button) leaves every container's properties as they are
@@ -1573,6 +1578,18 @@ void ContainerManager::applyEdgeStripContentHints(bool sideStripsOnly)
                 if (auto* scroll = c->contentHolder()->findChild<QScrollArea*>();
                     scroll != nullptr && scroll->widget() != nullptr) {
                     widest = qMax(widest, scroll->widget()->minimumSizeHint().width());
+                }
+                // 2026-12-02: and the content's own minimum as it stands
+                // now. The container's minimum size hint is its layout's
+                // cached one, renewed only when that layout next runs (an
+                // event loop turn); a window built before it is shown has
+                // had none since its content grew. A reconcile that set
+                // each container's style sheet again used to renew it, and
+                // set only when it changes (44eec1cc3) it does not, so the
+                // side strip started narrow and widened after the window
+                // showed, moving the right-anchored free containers.
+                if (const auto* host = contentHost(c->id())) {
+                    widest = qMax(widest, host->contentMinimumWidth());
                 }
                 minimumCross = qMax(minimumCross, widest);
             } else if (auto* host = contentHost(c->id())) {
