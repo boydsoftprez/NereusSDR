@@ -120,7 +120,7 @@ switches them:
 website/release-blocks.py list             # what is waiting
 website/release-blocks.py on 786           # PR 786 merged: show its copy
 website/release-blocks.py off 797          # PR 797 waits: delete its copy
-website/release-blocks.py cut 2026.11.2    # at the release
+website/release-blocks.py cut 2026.12.0    # at the release
 ```
 
 `cut` refuses while any PR block is undecided. It then removes the copy marked

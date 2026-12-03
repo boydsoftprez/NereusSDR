@@ -14,7 +14,7 @@ A browser never shows a <template>, so a block left in place is invisible.
     website/release-blocks.py list            what is waiting
     website/release-blocks.py on 786 780      show the blocks for merged PRs
     website/release-blocks.py off 797         delete the blocks for PRs that wait
-    website/release-blocks.py cut 2026.11.2   at the release: retire the old
+    website/release-blocks.py cut 2026.12.0   at the release: retire the old
                                               copy, show the "cut" blocks, write
                                               the version, move the download
                                               links; refuses while a PR block
@@ -91,7 +91,7 @@ if opts.command in ('on', 'off'):
 
 # cut
 if len(opts.args) != 1 or not re.fullmatch(r'\d{4}\.\d{1,2}\.\d+', opts.args[0]):
-    sys.exit('Usage: release-blocks.py cut <version>, for example 2026.11.2')
+    sys.exit('Usage: release-blocks.py cut <version>, for example 2026.12.0')
 version = opts.args[0]
 undecided = sorted({' '.join(b[4]) for b in blocks(page) if b[4] != ['cut']})
 if undecided:
