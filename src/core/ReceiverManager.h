@@ -44,6 +44,10 @@
 //                 the ADC overload flag and the DDC map; noteAdcOverflow and
 //                 setIqLevelReportIntervalNsForTest. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code. NereusSDR-original.
+//   2026-11-30 - setExternalDiversityActive / isExternalDiversityActive:
+//                 hardwareIqDataStamped is posted only for a hardware DDC
+//                 external diversity reads. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code. NereusSDR-original.
 // =================================================================
 
 //=================================================================
@@ -256,6 +260,18 @@ public:
     // leg backlog, so no joined batch is refused or trimmed there.
     static constexpr int kIqBatchMaxSamples = 2048;
 
+    // External diversity reads this hardware DDC (RadioModel sets it for
+    // the route's two legs where it starts the route, and clears it where
+    // it stops it). hardwareIqDataStamped, the diversity fork, is emitted
+    // only for a DDC set here, so with diversity off no raw hardware batch
+    // is posted to the DSP worker. Any thread; the flag is atomic. A
+    // socket drain decides once, at beginIqBatch, so both legs of one drain
+    // are posted or neither is. Indexes outside 0..kMaxExternalDiversityDdcs-1
+    // are refused. reset() leaves the flags alone: RadioModel owns them.
+    static constexpr int kMaxExternalDiversityDdcs = 32;
+    void setExternalDiversityActive(int hwReceiverIndex, bool active);
+    bool isExternalDiversityActive(int hwReceiverIndex) const;
+
     // -------------------------------------------------------------------
     // Phase 3M-4 Task 6: PureSignal DDC orchestration
     //
@@ -463,6 +479,12 @@ private:
     QMutex m_iqBatchMutex;
     std::atomic<Qt::HANDLE> m_iqBatchThread{nullptr};
     QVector<HeldIqBatch> m_heldIq;
+
+    // setExternalDiversityActive, one flag per hardware DDC.
+    std::array<std::atomic<bool>, kMaxExternalDiversityDdcs> m_externalDiversityActive{};
+    // The flags as beginIqBatch read them, one bit per DDC. Read and written
+    // only by the thread that holds the batch (m_iqBatchThread).
+    quint32 m_iqBatchDiversityMask{0};
 
     // I/Q level diagnostics, fed and read in feedIqData under
     // m_routingMutex (noteAdcOverflow is lock-free).

@@ -17,6 +17,14 @@
 
 ### Display
 
+- **Smoother waterfall and a lighter screen load on Windows.** The bandwidth
+  filter strip, the bar meters, the Main Panel S-meter dial, the modulation
+  meters, the SSB scope and the S-meter bar in each VFO flag now draw on the
+  graphics card. Widgets that are hidden or unchanged stop redrawing, each pan
+  prepares its spectrum on its own thread, and after a brief stall the
+  waterfall catches up a row or two at a time instead of jumping. Resizing the
+  window and opening or closing a container no longer pause the display.
+
 - **A slimmer frequency scale.** The row of frequency numbers under the
   spectrum is now 16 px tall instead of 28, with short tick marks along its
   top edge, and its numbers are plain bright white-grey instead of bold

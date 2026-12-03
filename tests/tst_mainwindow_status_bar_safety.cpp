@@ -52,16 +52,19 @@
 //               "Held" fitting the TX slot and drawn in amber in the
 //               classic and workspace looks. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
+//   2026-11-26 - Dimming is read from DimCover, which replaced the
+//                 opacity effect. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
 #include <QLabel>
 #include <QCoreApplication>
-#include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
 
 #include "gui/widgets/StatusBadge.h"
 #include "gui/widgets/AdcOverloadBadge.h"
+#include "gui/widgets/DimCover.h"
 #include "gui/chrome/ChromeBarItems.h"
 #include "gui/TxHeldIndicator.h"
 #include "core/session/TransmitStateFacade.h"
@@ -227,12 +230,7 @@ private:
     // never changes the layout's required width.
     static void dimBadge(QWidget* w, bool active)
     {
-        auto* fx = qobject_cast<QGraphicsOpacityEffect*>(w->graphicsEffect());
-        if (!fx) {
-            fx = new QGraphicsOpacityEffect(w);
-            w->setGraphicsEffect(fx);
-        }
-        fx->setOpacity(active ? 1.0 : 0.14);
+        DimCover::apply(w, active ? 1.0 : 0.14);
     }
 
 private slots:

@@ -159,7 +159,7 @@ void prepareWaterfall(SpectrumWidget& w)
     w.show();
     QVERIFY(QTest::qWaitForWindowExposed(&w));
     w.setWfAgcEnabled(false);
-    QVERIFY(w.waterfallHeightForTest() > 0);
+    QVERIFY(w.waterfallVisibleRowsForTest() > 0);
 }
 
 // The newest waterfall row's colour at the middle pixel and at the first.

@@ -26,6 +26,11 @@ Q_DECLARE_LOGGING_CATEGORY(lcAudio)
 Q_DECLARE_LOGGING_CATEGORY(lcDsp)
 Q_DECLARE_LOGGING_CATEGORY(lcSpectrum)
 Q_DECLARE_LOGGING_CATEGORY(lcContainer)
+// How long a container change keeps the screen thread: the workspace
+// commit, the settings save, the reconcile walk, building and showing a
+// container. Off unless asked for:
+// QT_LOGGING_RULES="nereus.container.timing.debug=true".
+Q_DECLARE_LOGGING_CATEGORY(lcContainerTiming)
 Q_DECLARE_LOGGING_CATEGORY(lcMeter)
 Q_DECLARE_LOGGING_CATEGORY(lcMmio)
 Q_DECLARE_LOGGING_CATEGORY(lcCat)

@@ -14,6 +14,23 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-02 - levelBarPicture draws the panel and the bar through a
+//                 WidgetDevicePainter: a painter begun on the image drew
+//                 the bar's text grayscale on Linux, where the bar itself
+//                 draws it subpixel. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-11-27 - setRoundtableLineMenuEnabled sets the line's menu policy
+//                 and tooltip only when they change; the 1 s report-age
+//                 refresh calls it. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-11-27 - setLevelBarDrawnElsewhere and levelBarPicture: with the
+//                 spectrum on the GPU, its pass draws the S-meter bar and
+//                 the panel under it, and paintEvent leaves that rectangle
+//                 clear (screen-thread plan, D6). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-11-26 - updateAgcAutoVisuals sets the AUTO badge's style sheet only
+//                 when it changes, so the auto-AGC timer no longer redraws it.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-15 - RXL's words say "voice" or "signal" where they said
 //                "station", which user text keeps for one meaning.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -497,6 +514,7 @@ warren@wpratt.com
 
 #include "VfoWidget.h"
 #include "gui/ScopedChildWidget.h"
+#include "gui/styles/RequestedStyleSheet.h"
 #include "gui/widgets/AppIcon.h"
 #include "gui/TuneStepLabel.h"
 #include "DspParamPopup.h"
@@ -523,6 +541,7 @@ warren@wpratt.com
 #include "core/dsp/DspAssetService.h"
 #include "models/SliceModel.h"
 #include "gui/widgets/FilterPresetEditDialog.h"
+#include "gui/widgets/WidgetDevicePainter.h"
 #include "core/AppSettings.h"
 
 #include <QFontMetrics>
@@ -532,6 +551,7 @@ warren@wpratt.com
 #include <QCoreApplication>
 #include <QEvent>
 #include <QGuiApplication>
+#include <QImage>
 #include <QPainter>
 #include <QAbstractButton>
 #include <QContextMenuEvent>
@@ -1432,9 +1452,15 @@ void VfoWidget::setRoundtableLineMenuEnabled(bool enabled)
     if (!m_roundtableLineButton) {
         return;
     }
-    m_roundtableLineButton->setContextMenuPolicy(enabled ? Qt::CustomContextMenu : Qt::DefaultContextMenu);
-    m_roundtableLineButton->setToolTip(enabled ? QStringLiteral("Open or close the inspector")
-                                               : QStringLiteral("Open the Roundtable panel"));
+    const Qt::ContextMenuPolicy policy = enabled ? Qt::CustomContextMenu : Qt::DefaultContextMenu;
+    if (m_roundtableLineButton->contextMenuPolicy() != policy) {
+        m_roundtableLineButton->setContextMenuPolicy(policy);
+    }
+    const QString tip = enabled ? QStringLiteral("Open or close the inspector")
+                                : QStringLiteral("Open the Roundtable panel");
+    if (m_roundtableLineButton->toolTip() != tip) {
+        m_roundtableLineButton->setToolTip(tip);
+    }
 }
 
 int VfoWidget::roundtableLineTextRoom(const RoundtableFlagLine& line, int lineWidth)
@@ -3282,6 +3308,59 @@ void VfoWidget::setSmeter(double dbm)
     }
 }
 
+// Screen-thread plan (D6): the spectrum's GPU pass draws the bar and the
+// panel under it, so a level step repaints no raster widget. NereusSDR-native.
+void VfoWidget::setLevelBarDrawnElsewhere(bool elsewhere)
+{
+    if (!m_levelBar || m_levelBar->drawnElsewhere() == elsewhere) {
+        return;
+    }
+    m_levelBar->setDrawnElsewhere(elsewhere);
+    update(m_levelBar->geometry());
+}
+
+bool VfoWidget::levelBarDrawnElsewhere() const
+{
+    return m_levelBar && m_levelBar->drawnElsewhere();
+}
+
+QImage VfoWidget::levelBarPicture(qreal dpr) const
+{
+    if (!m_levelBar) {
+        return {};
+    }
+    const QSize logical = m_levelBar->size();
+    QImage img(qMax(1, qRound(logical.width() * dpr)),
+               qMax(1, qRound(logical.height() * dpr)),
+               QImage::Format_ARGB32_Premultiplied);
+    img.setDevicePixelRatio(dpr);
+    img.fill(Qt::transparent);
+    // On a painter Qt takes for a widget's, as the bar's own paintEvent
+    // (WidgetDevicePainter: text antialiased as the bar draws it).
+    if (!m_levelBarPainter) {
+        m_levelBarPainter = std::make_unique<WidgetDevicePainter>();
+    }
+    m_levelBarPainter->paint(img, logical, [this, logical](QPainter& p) {
+        // paintEvent's panel, which lies flat under the whole bar (the layout
+        // keeps the bar inside the rounded border and the slice-colour line).
+        p.fillRect(QRect(QPoint(0, 0), logical), panelFill());
+        // The bar's font with every property its own, as QPainter on the
+        // bar starts with.
+        QFont barFont = m_levelBar->font();
+        barFont.setResolveMask(QFont::AllPropertiesResolved);
+        p.setFont(barFont);
+        m_levelBar->paintBar(p);
+    });
+    return img;
+}
+
+QColor VfoWidget::panelFill()
+{
+    // With the workspace look on, the panel role at the same alpha, so
+    // the flag stays as translucent over the spectrum as it is today.
+    return WorkspacePreview::roleColour(QColor(0x0a, 0x0a, 0x14, 230), "panel");
+}
+
 void VfoWidget::setSMeterSource(const QString& source, bool maxBinAvailable)
 {
     m_sMeterSource = source;
@@ -3664,10 +3743,11 @@ void VfoWidget::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double of
     if (autoOn) {
         // AUTO badge → bright green (active) — only the button illuminates
         if (m_agcAutoLabel) {
-            m_agcAutoLabel->setStyleSheet(
+            const QString style =
                 QStringLiteral("QPushButton { background: #1a2a1a; border: 1px solid #adff2f;"
                                 "color: #adff2f; font-size: 7px; padding: 0 3px; border-radius: 2px; }"
-                                "QPushButton:hover { background: #2a3a2a; }"));
+                                "QPushButton:hover { background: #2a3a2a; }");
+            setStyleSheetIfChanged(m_agcAutoLabel, style);
         }
 
         // Show info sub-line
@@ -3683,10 +3763,11 @@ void VfoWidget::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double of
     } else {
         // AUTO badge → dim gray (inactive)
         if (m_agcAutoLabel) {
-            m_agcAutoLabel->setStyleSheet(
+            const QString style =
                 QStringLiteral("QPushButton { background: #1a1a1a; border: 1px solid #445;"
                                 "color: #556; font-size: 7px; padding: 0 3px; border-radius: 2px; }"
-                                "QPushButton:hover { border-color: #adff2f; }"));
+                                "QPushButton:hover { border-color: #adff2f; }");
+            setStyleSheetIfChanged(m_agcAutoLabel, style);
         }
         // Hide info sub-line
         if (m_agcInfoLabel) {
@@ -4522,12 +4603,17 @@ void VfoWidget::paintEvent(QPaintEvent* event)
     Q_UNUSED(event);
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
+    // NereusSDR (screen-thread plan, D6): the spectrum's GPU pass draws the
+    // bar's rectangle, panel and all (levelBarPicture), so it stays clear.
+    if (levelBarDrawnElsewhere() && !m_levelBar->isHidden()) {
+        p.setClipRegion(QRegion(rect()) - QRegion(m_levelBar->geometry()));
+    }
 
     // Dark panel background — from AetherSDR VfoWidget::paintEvent
     p.setPen(Qt::NoPen);
     // With the workspace look on, the panel role at the same alpha, so
     // the flag stays as translucent over the spectrum as it is today.
-    p.setBrush(WorkspacePreview::roleColour(QColor(0x0a, 0x0a, 0x14, 230), "panel"));
+    p.setBrush(panelFill());
     p.drawRoundedRect(rect().adjusted(0, 0, -1, -1), 4, 4);
 
     // Subtle border

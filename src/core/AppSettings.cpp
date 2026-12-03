@@ -71,6 +71,10 @@
 //   2026-11-17 - forgetOldDefaultGridTextColor(): a stored grid text
 //                 colour equal to the old yellow default is removed once.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-26 - save() logs where its time goes (building the XML, waiting
+//                 for the writer, writing) under nereus.container.timing,
+//                 off by default. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -129,6 +133,7 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -951,18 +956,29 @@ bool AppSettings::save(QString* error)
     if (m_savesHeldUntilRestart) {
         return true;
     }
+    QElapsedTimer timing;
+    timing.start();
     const QByteArray localXml = serializeLocalXml(m_settings, m_stationSettings,
                                                    m_stationName, error);
     if (localXml.isEmpty()) {
         return false;
     }
+    const qint64 serializeNs = timing.nsecsElapsed();
     // This save holds every value a background save still waiting for the
     // writer thread would write, so that one is dropped (it sees a newer
     // save and reports nothing). One already writing finishes first.
     ++m_backgroundSave->newestSave;
     cancelTimedSave();
     QMutexLocker lock(&settingsFileMutex());
+    const qint64 lockedNs = timing.nsecsElapsed();
     const bool written = writeSettingsFile(m_filePath, localXml, error);
+    // Where a save's time goes on the calling thread (off by default).
+    qCDebug(lcContainerTiming).noquote()
+        << QStringLiteral("settings save: build XML %1 ms, wait for writer %2 ms, write %3 ms, %4 bytes")
+               .arg(serializeNs / 1.0e6, 0, 'f', 2)
+               .arg((lockedNs - serializeNs) / 1.0e6, 0, 'f', 2)
+               .arg((timing.nsecsElapsed() - lockedNs) / 1.0e6, 0, 'f', 2)
+               .arg(localXml.size());
     if (!written) {
         // Still not on the disk: the next write or a stop's flush tries again.
         m_timedSaveDirty = true;

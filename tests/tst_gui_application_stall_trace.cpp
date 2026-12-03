@@ -1,6 +1,7 @@
 // no-port-check: NereusSDR-original main-thread stall trace regressions.
 // Modification history (NereusSDR):
 //   2026-10-22 - J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-26 - The paint-rate summary's format. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include <QtTest>
 #include <QEventLoop>
 #include <QMutex>
@@ -170,6 +171,28 @@ private slots:
         // MAIN_LATE shares the budget, so at least the slow calls past the cap.
         QVERIFY2(match.captured(1).toInt() >= kCalls - GuiApplication::kStallTraceLineCap,
                  qPrintable(suppressed.constFirst()));
+    }
+
+    // Most paint time first, ties by name, rates over the window, capped.
+    void paintRateSummaryRanksByTimeAndCaps()
+    {
+        using Tally = GuiApplication::PaintRateTally;
+        const QList<Tally> tallies = {
+            Tally{QStringLiteral("QLabel"), 30, 15'000'000},
+            Tally{QStringLiteral("BandwidthFilterPane"), 200, 400'000'000},
+            Tally{QStringLiteral("QAbstractButton"), 10, 15'000'000},
+            Tally{QStringLiteral("QFrame"), 5, 1'000'000},
+        };
+        const QStringList lines =
+            GuiApplication::formatPaintRateSummary(tallies, 10'000'000'000LL, 3);
+        const QStringList expected = {
+            QStringLiteral("PAINT_RATE class=BandwidthFilterPane paints_per_s=20.0 ms_per_s=40.00"),
+            QStringLiteral("PAINT_RATE class=QAbstractButton paints_per_s=1.0 ms_per_s=1.50"),
+            QStringLiteral("PAINT_RATE class=QLabel paints_per_s=3.0 ms_per_s=1.50"),
+        };
+        QCOMPARE(lines, expected);
+        QVERIFY(GuiApplication::formatPaintRateSummary(tallies, 0, 3).isEmpty());
+        QVERIFY(GuiApplication::formatPaintRateSummary({}, 10'000'000'000LL, 3).isEmpty());
     }
 
     void traceOffLogsNothing()

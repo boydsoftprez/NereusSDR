@@ -25,6 +25,9 @@
 //                 popped-out QRZ window collapses to the header and comes
 //                 back to its expanded size. J.J. Boyd (KG4VCF), AI-assisted
 //                 via Claude Code / Opus 5.5.
+//   2026-11-26 - Dimming is read from DimCover, which replaced the
+//                 opacity effect. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 #include <QtTest>
 #include <QAbstractButton>
 #include <QApplication>
@@ -49,6 +52,7 @@
 #include "gui/containers/FloatingContainer.h"
 #include "gui/containers/WorkspaceHeader.h"
 #include "gui/styles/WorkspacePreview.h"
+#include "gui/widgets/DimCover.h"
 
 using namespace NereusSDR;
 
@@ -244,9 +248,10 @@ private slots:
         QVERIFY(c->chromeVisible());
         QCOMPARE(c->headerExtent(), 0);
         // As an overlay it is slightly see-through, with a shadow under it.
-        auto* overlayOpacity = qobject_cast<QGraphicsOpacityEffect*>(c->workspaceHeader()->graphicsEffect());
-        QVERIFY(overlayOpacity && overlayOpacity->isEnabled());
-        QCOMPARE(overlayOpacity->opacity(), kOverlayOpacity);
+        const DimCover* overlayCover = DimCover::coverFor(c->workspaceHeader());
+        QVERIFY(overlayCover);
+        QCOMPARE(overlayCover->opacity(), kOverlayOpacity);
+        QVERIFY(c->workspaceHeader()->graphicsEffect() == nullptr);
         QCOMPARE(c->workspaceHeader()->geometry(), QRect(0, 0, c->width(), WorkspaceGroupHeader::kHeight));
         QCOMPARE(content.mapTo(c, QPoint()), idle);
         QCOMPARE(content.size(), idleSize);
@@ -261,6 +266,8 @@ private slots:
         settle();
         QVERIFY(c->chromeVisible());
         QCOMPARE(c->headerExtent(), WorkspaceGroupHeader::kHeight);
+        // In the layout it is no overlay: not see-through.
+        QVERIFY(DimCover::coverFor(c->workspaceHeader()) == nullptr);
         c->setMinimised(false);
         settle();
         QVERIFY(!c->chromeVisible());

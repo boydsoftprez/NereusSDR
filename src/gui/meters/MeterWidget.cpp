@@ -7,6 +7,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-02 - The background layer's painter ends before its texture
+//                 upload is described, so the upload shares the image
+//                 instead of deep-copying it. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-09 - On Intel macOS meters paint with QPainter. Each GPU meter
 //                 was its own Metal swapchain, and Qt waits on every other
 //                 swapchain before the spectrum presents a waterfall row.
@@ -1558,6 +1562,9 @@ void MeterWidget::renderGpuFrame(QRhiCommandBuffer* cb)
                     item->paintForLayer(p, w, h, MeterItem::Layer::Background);
                 }
             }
+            // Ended first: QImage's copy constructor deep-copies an image a
+            // painter is still open on.
+            p.end();
             batch->uploadTexture(m_bgGpuTex, QRhiTextureUploadEntry(0, 0,
                 QRhiTextureSubresourceUploadDescription(m_bgImage)));
             m_bgDirty = false;

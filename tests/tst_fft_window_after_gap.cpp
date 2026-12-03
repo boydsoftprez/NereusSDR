@@ -41,6 +41,12 @@
 //               tests declare their clock before the connection that reads
 //               it. J.J. Boyd (KG4VCF), with AI-assisted implementation via
 //               Claude Code.
+//   2026-11-30 - NereusSDR-original case: the spectrum feed held into
+//                blocks (SpectrumFeedHold) sends what it holds before a
+//                gap, so the engine drops the same window and draws the
+//                same frames as one fed packet by packet (I/Q handoff plan
+//                Task 3). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 //
 // --- From tst_fft_window_after_gap.cpp (Longpath) ---
 //
@@ -76,6 +82,7 @@
 #include "core/P2RadioConnection.h"
 #include "core/RadioConnection.h"
 #include "core/ReceiverManager.h"
+#include "core/spectrum/SpectrumFeedHold.h"
 #include "fakes/P1FakeRadio.h"
 #include "fakes/P2FakeRadio.h"
 
@@ -913,6 +920,72 @@ private slots:
     // drops one packet now and then. A gap after five clean windows drops
     // the window, as the first gap did: two resets, none let through, and
     // the frame after it is clean.
+    // NereusSDR, 2026-11-30 (I/Q handoff plan Task 3): the desktop engine
+    // is fed through a hold that joins a stream's packets into blocks of
+    // about 4 ms. RadioModel sends what the hold has before it sends the
+    // gap (flushBeforeGap, then iqSequenceGapForStream), which this case
+    // does in the same order. The engine then drops the window at the same
+    // sample and draws the same frames, bit for bit, as a twin fed one
+    // Protocol 2 packet at a time with the reset between the packets.
+    void aHeldFeedTakesTheGapAtTheSameSample()
+    {
+        constexpr int kPacket = 238;     // Protocol 2 DDC packet, pairs
+        constexpr double kRate = 192000.0;
+        FFTEngine held(0);
+        FFTEngine twin(1);
+        qint64 heldMs = 0;
+        qint64 twinMs = 0;
+        held.setFrameGapClockForTest([&heldMs] { return heldMs += 10; });
+        twin.setFrameGapClockForTest([&twinMs] { return twinMs += 10; });
+        for (FFTEngine* e : {&held, &twin}) {
+            e->setFftSize(kFftSize);
+            e->setSampleRate(kRate);
+            e->setOutputFps(60);
+        }
+        QSignalSpy heldFrames(&held, &FFTEngine::fftReadyLinear);
+        QSignalSpy twinFrames(&twin, &FFTEngine::fftReadyLinear);
+
+        SpectrumFeedHold hold;
+        hold.setStreamRate(0, kRate);
+        SpectrumFeedStream* feed = hold.feedForStream(0);
+        QVERIFY(feed != nullptr);
+        QVERIFY(hold.blockFloatsForStream(0) > 2 * kPacket);
+        int blocks = 0;
+        connect(feed, &SpectrumFeedStream::iqBlock, &held,
+                [&held, &blocks](const QVector<float>& samples, quint64 epoch) {
+                    ++blocks;
+                    held.feedIQForAutoAgc(samples, epoch);
+                }, Qt::DirectConnection);
+
+        qint64 first = 0;
+        auto send = [&](int packets) {
+            for (int i = 0; i < packets; ++i) {
+                const QVector<float> p = tone(first, kPacket);
+                first += kPacket;
+                hold.append(0, p, 2);
+                twin.feedIQForAutoAgc(p, 2);
+            }
+        };
+        // Past one frame, then part of the next window, then the gap.
+        send(22);
+        QVERIFY(hold.heldFloatsForTest(0) > 0);
+        hold.flushBeforeGap(0);
+        held.requestWindowReset();
+        twin.requestWindowReset();
+        first += kGapPairs;
+        send(40);
+        hold.flushAll();
+
+        QVERIFY(blocks < 60);
+        QCOMPARE(held.windowResets(), quint64(1));
+        QCOMPARE(twin.windowResets(), held.windowResets());
+        QVERIFY(heldFrames.count() >= 2);
+        QCOMPARE(heldFrames.count(), twinFrames.count());
+        for (int i = 0; i < heldFrames.count(); ++i) {
+            QCOMPARE(frameBins(heldFrames, i), frameBins(twinFrames, i));
+        }
+    }
+
     void aSingleGapAfterFiveCleanWindowsStillDropsTheWindow()
     {
         FFTEngine engine(0);

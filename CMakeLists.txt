@@ -1428,6 +1428,13 @@ set(CORE_SOURCES
     # than reading widget geometry and widget member state, so the daemon
     # can run the same reduction with no widget in the process.
     src/core/spectrum/SpectrumReducer.cpp
+    # Screen-thread plan Task 15: a pan's per-frame reduction, run off the
+    # screen thread on the pan's own reduction thread.
+    src/core/spectrum/PanSpectrumPipeline.cpp
+    src/core/spectrum/SpectrumReductionThread.cpp
+    # I/Q handoff plan Task 3: each stream's spectrum I/Q held into blocks
+    # of about 4 ms on the connection thread, one post per block.
+    src/core/spectrum/SpectrumFeedHold.cpp
     # iPhone app Task 19 (R-IOS-06): the waterfall palettes, moved from
     # SpectrumWidget so the Core's catalogue can send them to an app.
     src/core/spectrum/WaterfallPalettes.cpp
@@ -2000,6 +2007,13 @@ set(GUI_SOURCES
     src/gui/instruments/ReadingSource.h
     src/gui/widgets/BandwidthFilterPane.cpp
     src/gui/widgets/BandwidthFilterPane.h
+    src/gui/widgets/PaintedTextureWidget.cpp
+    src/gui/widgets/PaintedTextureWidget.h
+    src/gui/widgets/WidgetDevicePainter.h
+    src/gui/widgets/BandwidthTraceGeometry.cpp
+    src/gui/widgets/BandwidthTraceGeometry.h
+    src/gui/widgets/DimCover.cpp
+    src/gui/widgets/DimCover.h
     src/gui/widgets/PillStyle.cpp
     src/gui/widgets/PillStyle.h
     src/gui/widgets/ProfileRail.cpp
@@ -2061,6 +2075,8 @@ set(GUI_SOURCES
     src/gui/SpectrumOverlayMenu.cpp
     src/gui/spectrum/WaterfallTicker.cpp
     src/gui/spectrum/RemoteWaterfallRowClock.cpp
+    src/gui/spectrum/WaterfallCatchUp.cpp
+    src/gui/spectrum/BucketedImage.cpp
     src/gui/widgets/CenterMarkSlider.h
     src/gui/widgets/DexpPeakMeter.h
     src/gui/widgets/DexpPeakMeter.cpp

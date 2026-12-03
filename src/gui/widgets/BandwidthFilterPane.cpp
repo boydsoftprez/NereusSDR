@@ -107,14 +107,35 @@
 // Modification history (NereusSDR):
 //   2026-10-12 - Floor cached painter fonts only in the workspace look.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-11-26 - GPU builds draw the pane on a QRhiWidget surface: the parts under
+//                 and over the curve as kept textures, the curve, its fills,
+//                 halo and average line as triangles (BandwidthTraceGeometry),
+//                 so a new trace is a vertex upload, not a raster repaint of
+//                 the window. paintEvent is split into prepareFrame and four
+//                 paint parts called in Longpath's order; the raster frames
+//                 are unchanged. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-11-26 - Builds without GPU widgets draw the two widest halo passes
+//                 without antialiasing, as a polyline; the inner pass and the
+//                 line keep it. Widths, alphas and colors unchanged; a test
+//                 switch (setCpuGlowForTest) draws it on every build.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-27 - The GPU surface is composited by Qt, not a native window:
+//                 the pane's cursors show over it, overlays above it stay
+//                 visible, and the reparent workaround is gone. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/widgets/BandwidthFilterPane.h"
 
 #include "gui/instruments/InstrumentStyle.h"
+#include "core/LogCategories.h"
 
+#include <QEvent>
+#include <QFile>
 #include <QLinearGradient>
 #include <QMouseEvent>
+#include <QResizeEvent>
 #include <QPaintEngine>
 #include <QPainter>
 #include <QPainterPath>
@@ -122,6 +143,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
+
+#ifdef NEREUS_METER_GPU
+#include <QtGui/private/qguiapplication_p.h>
+#include <qpa/qplatformintegration.h>
+#endif
 
 namespace NereusSDR {
 
@@ -158,6 +185,10 @@ constexpr qint64 kBaseLayerMaxPixels = 1500000;
 // (resolveColors) and not on every paint.
 struct GlowPass { double width; int alpha; };
 constexpr std::array<GlowPass, 3> kGlow = {{ {8.0, 14}, {4.0, 30}, {2.5, 60} }};
+
+// NereusSDR: how many of the widest halo passes the cheaper halo draws
+// without antialiasing (paintTrace): kGlow[0] and kGlow[1].
+constexpr size_t kCheapGlowPasses = 2;
 
 // From Longpath src/gui/widgets/BandwidthFilterPane.cpp:39 [@551576e3]
 // Eine Zahl auf der Achse: Megahertz mit drei Nachkommastellen, wie in
@@ -208,6 +239,16 @@ BandwidthFilterPane::BandwidthFilterPane(QWidget* parent)
     : QWidget(parent)
     , m_accent(QColor(Style::role("accent", Style::kAccent)))
 {
+#ifdef NEREUS_METER_GPU
+    // NereusSDR: on a platform that renders through QRhi the pane is drawn
+    // by a GPU surface over its whole area (GpuSurface below); elsewhere
+    // (Qt's offscreen platform) it paints with QPainter as it always did.
+    m_gpu = platformRendersRhi();
+    if (m_gpu) {
+        m_surface = new GpuSurface(this);
+        m_surface->setGeometry(rect());
+    }
+#endif
     // Klein genug fuer den Platz im RxApplet (dort rund 92 px), gross
     // genug, dass Beschriftungen und Achse hineinpassen.
     setMinimumHeight(84);
@@ -274,6 +315,8 @@ void BandwidthFilterPane::resolveColors()
 
     // The kept ground picture was drawn with the old colors.
     m_base = QImage();
+    // NereusSDR: and the GPU layers too.
+    ++m_colorsGeneration;
     // Opaque only while the ground color has no transparency: otherwise
     // what is behind the pane would show and must be painted first.
     setAttribute(Qt::WA_OpaquePaintEvent, c.insetBg.isValid() && c.insetBg.alpha() == 255);
@@ -301,6 +344,11 @@ void BandwidthFilterPane::changeEvent(QEvent* ev)
 {
     if (ev->type() == QEvent::PaletteChange || ev->type() == QEvent::StyleChange) {
         resolveColors();
+    }
+    // A GPU frame is drawn only when asked for; the font and the enabled
+    // state are in the overlay's key, so ask.
+    if (m_gpu && (ev->type() == QEvent::FontChange || ev->type() == QEvent::EnabledChange)) {
+        requestGpuFrame();
     }
     QWidget::changeEvent(ev);
 }
@@ -408,6 +456,12 @@ void BandwidthFilterPane::setTrace(const QVector<float>& dbm)
     // NereusSDR: only the rows the curve can reach, where Longpath repaints
     // the whole pane (update()). Still one paint per trace, so the average
     // line, which moves a step on every paint, keeps its speed.
+    // NereusSDR: on the GPU, a frame of the surface alone; nothing of the
+    // window is painted with QPainter for a new trace.
+    if (m_gpu) {
+        requestGpuFrame();
+        return;
+    }
     update(traceBand());
 }
 
@@ -650,14 +704,46 @@ void BandwidthFilterPane::stampBase(QPainter& p, int scale, QImage::Format forma
 }
 
 // From Longpath src/gui/widgets/BandwidthFilterPane.cpp:279 [@551576e3]
-void BandwidthFilterPane::paintEvent(QPaintEvent*)
+// NereusSDR: Longpath's paintEvent in parts, so that a GPU build can draw
+// the parts under the curve and over it into kept pictures and the curve
+// itself as triangles (see the header). The raster paint calls the parts
+// in Longpath's order; the drawing is Longpath's, line for line.
+void BandwidthFilterPane::paintEvent(QPaintEvent* ev)
 {
+    Q_UNUSED(ev);
+    if (m_gpu) {
+        // NereusSDR: the GPU surface covers the pane and draws it; this
+        // paint comes from a change other than a new trace (a setter's
+        // update()), so the surface draws a frame for it.
+        requestGpuFrame();
+        return;
+    }
     QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing, false);
+    prepareFrame();
+    paintFrame(p);
+}
 
+// NereusSDR: one frame on a painter, from what prepareFrame worked out.
+void BandwidthFilterPane::paintFrame(QPainter& p)
+{
+    p.setRenderHint(QPainter::Antialiasing, false);
+    paintUnder(p);
+    paintDbLabels(p);
+    paintTrace(p);
+    paintOver(p);
+}
+
+// From Longpath src/gui/widgets/BandwidthFilterPane.cpp:279 [@551576e3]
+// NereusSDR: the arithmetic of Longpath's paintEvent, once per frame: the
+// axis marks, the level range of the trace, the curve and the average
+// line, which moves a step on every frame. [original inline comments from
+// BandwidthFilterPane.cpp:286-368]
+void BandwidthFilterPane::prepareFrame()
+{
     const QRect r = plotRect();
-    const Colors& c = m_colors;
     resolveFonts();
+    Frame& frame = m_frame;
+    frame.prepared = true;
 
     // ── Die Marken der Achse: auf RUNDEN Frequenzen ─────────────────
     //
@@ -682,19 +768,8 @@ void BandwidthFilterPane::paintEvent(QPaintEvent*)
         }
     }
 
-    const int xl = hzToX(m_low);
-    const int xh = hzToX(m_high);
-
-    // NereusSDR: ground, grid, strip and VFO line (paintBase). They change
-    // only with the size, the VFO, the span and the filter, so where a
-    // stamp is exact they come from a kept picture.
-    QImage::Format baseFormat = QImage::Format_Invalid;
-    const int baseScale = baseLayerScale(p, &baseFormat);
-    if (baseScale > 0) {
-        stampBase(p, baseScale, baseFormat, r, marks, xl, xh);
-    } else {
-        paintBase(p, r, marks, xl, xh);
-    }
+    frame.xl = hzToX(m_low);
+    frame.xh = hzToX(m_high);
 
     // ── Das Signal ──────────────────────────────────────────────────
     //
@@ -715,149 +790,257 @@ void BandwidthFilterPane::paintEvent(QPaintEvent*)
     // es braucht, plus 3 dB Luft, damit der Gipfel nicht am Rahmen klebt.
     const int top = r.top() + 6;
     const int bot = r.bottom() - 2;
-    if (m_trace.size() >= 2 && bot > top) {
-        // From Longpath src/gui/widgets/BandwidthFilterPane.cpp:368 [@551576e3]
-        // NereusSDR: Longpath sorts a copy of the whole trace to read two
-        // values from it, the one a tenth of the way up and the largest.
-        // Those two are found here without ordering the rest, in a list
-        // kept between paints; they are the same two values.
-        QVector<float>& sorted = m_sortScratch;
-        sorted = m_trace;
-        const auto tenth = sorted.begin() + sorted.size() / 10;
-        std::nth_element(sorted.begin(), tenth, sorted.end());
-        const float lo = *tenth;
-        const float spitze = *std::max_element(tenth, sorted.end());
-        const float hi = std::max(lo + 40.0f, spitze + 3.0f);
-        const double yScale = (bot - top) / static_cast<double>(hi - lo);
+    frame.top = top;
+    frame.bot = bot;
+    frame.valid = m_trace.size() >= 2 && bot > top;
+    if (!frame.valid) {
+        return;
+    }
+    // From Longpath src/gui/widgets/BandwidthFilterPane.cpp:368 [@551576e3]
+    // NereusSDR: Longpath sorts a copy of the whole trace to read two
+    // values from it, the one a tenth of the way up and the largest.
+    // Those two are found here without ordering the rest, in a list
+    // kept between paints; they are the same two values.
+    QVector<float>& sorted = m_sortScratch;
+    sorted = m_trace;
+    const auto tenth = sorted.begin() + sorted.size() / 10;
+    std::nth_element(sorted.begin(), tenth, sorted.end());
+    const float lo = *tenth;
+    const float spitze = *std::max_element(tenth, sorted.end());
+    const float hi = std::max(lo + 40.0f, spitze + 3.0f);
+    const double yScale = (bot - top) / static_cast<double>(hi - lo);
+    frame.lo = lo;
+    frame.hi = hi;
 
-        // NereusSDR: the point list is a member, emptied and filled again.
-        QPolygonF& poly = m_poly;
-        poly.resize(0);
-        poly.reserve(m_trace.size() + 2);
-        poly << QPointF(r.left(), bot);
+    // NereusSDR: the point list is a member, emptied and filled again.
+    QPolygonF& poly = m_poly;
+    poly.resize(0);
+    poly.reserve(m_trace.size() + 2);
+    poly << QPointF(r.left(), bot);
+    for (int i = 0; i < m_trace.size(); ++i) {
+        const double x = r.left()
+            + (r.width() - 1.0) * i / (m_trace.size() - 1.0);
+        const double y = bot - (m_trace[i] - lo) * yScale;
+        poly << QPointF(x, qBound<double>(top, y, bot));
+    }
+    poly << QPointF(r.right(), bot);
+
+    // NereusSDR: the average line's step, which Longpath takes where it
+    // draws the line (paintTrace); nothing drawn before it reads it.
+    if (m_avgLine.size() != m_trace.size()) {
+        m_avgLine = m_trace;
+    } else {
+        // From Longpath src/gui/widgets/BandwidthFilterPane.cpp:488 [@551576e3]
+        constexpr float aa = 0.02f;
         for (int i = 0; i < m_trace.size(); ++i) {
-            const double x = r.left()
-                + (r.width() - 1.0) * i / (m_trace.size() - 1.0);
-            const double y = bot - (m_trace[i] - lo) * yScale;
-            poly << QPointF(x, qBound<double>(top, y, bot));
+            m_avgLine[i] = m_avgLine[i] * (1.0f - aa) + m_trace[i] * aa;
         }
-        poly << QPointF(r.right(), bot);
-        QPainterPath tracePath;
-        tracePath.addPolygon(poly);
+    }
+    // NereusSDR: the point list is a member, emptied and filled again.
+    QPolygonF& ap = m_avgPoly;
+    ap.resize(0);
+    ap.reserve(m_avgLine.size());
+    for (int i = 0; i < m_avgLine.size(); ++i) {
+        const double x = r.left()
+            + (r.width() - 1.0) * i / (m_avgLine.size() - 1.0);
+        const double y = bot - (m_avgLine[i] - lo) * yScale;
+        ap << QPointF(x, qBound<double>(top, y, bot));
+    }
+}
 
-        // ── Pegelraster mit dBm-Marke ───────────────────────────────
-        //
-        // Drei waagrechte Linien. Die Zahlen nur, wenn sie Platz
-        // haben (2026-09-17: bei elf Punkten Abstand beruehrten sich
-        // alle drei) — eine Linie ohne Zahl ist immer noch ein Raster.
-        {
-            p.setFont(m_smallFont);
-            const QColor& gridLine = c.gridLine;
-            const QColor& gridText = c.faint;
-            const int spacing = (bot - top) / 4;
-            const int textHeight = WorkspacePreview::enabled() ? qMax(12, p.fontMetrics().height()) : 12;
-            const bool roomForAll = spacing >= qMax(14, textHeight);
-            const bool roomForOne = spacing >= (WorkspacePreview::enabled() ? textHeight : 10);
-            for (int k = 1; k <= 3; ++k) {
-                const double frac = k / 4.0;
-                const int y = static_cast<int>(bot - (bot - top) * frac);
-                p.setPen(gridLine);
-                p.drawLine(r.left() + 1, y, r.right() - 1, y);
-                if (!roomForAll && !(roomForOne && k == 2)) { continue; }
-                const int dbm = static_cast<int>(std::lround(lo + (hi - lo) * frac));
-                p.setPen(gridText);
-                p.drawText(QRect(r.right() - 46, y - (WorkspacePreview::enabled() ? textHeight / 2 : 7), 42, textHeight),
-                           Qt::AlignRight | Qt::AlignVCenter,
-                           QStringLiteral("%1").arg(dbm));
-            }
+// From Longpath src/gui/widgets/BandwidthFilterPane.cpp:286 [@551576e3]
+// NereusSDR: everything under the curve: the ground (paintBase, stamped
+// where that is exact) and the lines of the level grid.
+void BandwidthFilterPane::paintUnder(QPainter& p)
+{
+    const QRect r = plotRect();
+    const Frame& f = m_frame;
+
+    // NereusSDR: ground, grid, strip and VFO line (paintBase). They change
+    // only with the size, the VFO, the span and the filter, so where a
+    // stamp is exact they come from a kept picture.
+    QImage::Format baseFormat = QImage::Format_Invalid;
+    const int baseScale = baseLayerScale(p, &baseFormat);
+    if (baseScale > 0) {
+        stampBase(p, baseScale, baseFormat, r, m_marks, f.xl, f.xh);
+    } else {
+        paintBase(p, r, m_marks, f.xl, f.xh);
+    }
+    if (!f.valid) {
+        return;
+    }
+
+    // ── Pegelraster mit dBm-Marke ───────────────────────────────
+    //
+    // Drei waagrechte Linien. Die Zahlen nur, wenn sie Platz
+    // haben (2026-09-17: bei elf Punkten Abstand beruehrten sich
+    // alle drei) — eine Linie ohne Zahl ist immer noch ein Raster.
+    // NereusSDR: the lines here, under the curve; their numbers in
+    // paintDbLabels. No number touches another line (see there).
+    const int top = f.top;
+    const int bot = f.bot;
+    const QColor& gridLine = m_colors.gridLine;
+    for (int k = 1; k <= 3; ++k) {
+        const double frac = k / 4.0;
+        const int y = static_cast<int>(bot - (bot - top) * frac);
+        p.setPen(gridLine);
+        p.drawLine(r.left() + 1, y, r.right() - 1, y);
+    }
+}
+
+// NereusSDR: whether the level grid's number k (1 to 3) is drawn, and the
+// number. Longpath's conditions and arithmetic, from paintDbLabels.
+bool BandwidthFilterPane::dbLabelShown(int k, int textHeight) const
+{
+    const int spacing = (m_frame.bot - m_frame.top) / 4;
+    const bool roomForAll = spacing >= qMax(14, textHeight);
+    const bool roomForOne = spacing >= (WorkspacePreview::enabled() ? textHeight : 10);
+    return roomForAll || (roomForOne && k == 2);
+}
+
+int BandwidthFilterPane::dbLabelValue(int k) const
+{
+    const double frac = k / 4.0;
+    return static_cast<int>(std::lround(m_frame.lo + (m_frame.hi - m_frame.lo) * frac));
+}
+
+// From Longpath src/gui/widgets/BandwidthFilterPane.cpp:368 [@551576e3]
+// NereusSDR: the numbers of the level grid. Longpath draws each right
+// after its line; drawn after all three lines they give the same pixels,
+// since a number's box is never taller than the room to the next line
+// (roomForAll needs that room, roomForOne draws only the middle number).
+void BandwidthFilterPane::paintDbLabels(QPainter& p)
+{
+    const Frame& f = m_frame;
+    if (!f.valid) {
+        return;
+    }
+    const QRect r = plotRect();
+    const int top = f.top;
+    const int bot = f.bot;
+    {
+        p.setFont(m_smallFont);
+        const QColor& gridText = m_colors.faint;
+        const int textHeight = WorkspacePreview::enabled() ? qMax(12, p.fontMetrics().height()) : 12;
+        for (int k = 1; k <= 3; ++k) {
+            const double frac = k / 4.0;
+            const int y = static_cast<int>(bot - (bot - top) * frac);
+            if (!dbLabelShown(k, textHeight)) { continue; }
+            const int dbm = dbLabelValue(k);
+            p.setPen(gridText);
+            p.drawText(QRect(r.right() - 46, y - (WorkspacePreview::enabled() ? textHeight / 2 : 7), 42, textHeight),
+                       Qt::AlignRight | Qt::AlignVCenter,
+                       QStringLiteral("%1").arg(dbm));
         }
+    }
+}
 
-        const int xlF = qBound(r.left(), xl, r.right());
-        const int xhF = qBound(r.left(), xh, r.right());
+// From Longpath src/gui/widgets/BandwidthFilterPane.cpp:368 [@551576e3]
+// NereusSDR: the curve, its fills and halo and the average line. On a GPU
+// build these are BandwidthTraceGeometry's triangles instead.
+void BandwidthFilterPane::paintTrace(QPainter& p)
+{
+    const Frame& f = m_frame;
+    if (!f.valid) {
+        return;
+    }
+    const QRect r = plotRect();
+    const Colors& c = m_colors;
+    const int top = f.top;
+    const int bot = f.bot;
+    QPainterPath tracePath;
+    tracePath.addPolygon(m_poly);
 
-        // Kantenglaettung NUR fuer den Kurvenzug: Raster, Streifen und
-        // Griffe sind waagrecht und senkrecht, Glaettung machte sie
-        // nur unscharf.
-        p.setRenderHint(QPainter::Antialiasing, true);
+    const int xlF = qBound(r.left(), f.xl, r.right());
+    const int xhF = qBound(r.left(), f.xh, r.right());
 
-        // ── Verlauf unter der ganzen Kurve ──────────────────────────
-        {
-            QLinearGradient grad(0, top, 0, bot);
-            grad.setColorAt(0.0, c.fillTop);
-            grad.setColorAt(1.0, c.fillBottom);
-            p.setPen(Qt::NoPen);
-            p.setBrush(grad);
-            p.drawPath(tracePath);
-        }
+    // Kantenglaettung NUR fuer den Kurvenzug: Raster, Streifen und
+    // Griffe sind waagrecht und senkrecht, Glaettung machte sie
+    // nur unscharf.
+    p.setRenderHint(QPainter::Antialiasing, true);
 
-        // ── Im Durchlass gefuellt ───────────────────────────────────
-        //
-        // Was HOERBAR ist, steht als Flaeche da (2026-09-17: "leider
-        // ist da nur ein kleiner strich"); ausserhalb bleibt der zarte
-        // Verlauf — man sieht auf einen Blick, was die Kante
-        // abschneidet.
-        {
-            p.save();
-            p.setClipRect(QRect(xlF, top, std::max(1, xhF - xlF), bot - top + 1));
-            QLinearGradient inner(0, top, 0, bot);
-            inner.setColorAt(0.0, c.innerTop);
-            inner.setColorAt(1.0, c.innerBottom);
-            p.setPen(Qt::NoPen);
-            p.setBrush(inner);
-            p.drawPath(tracePath);
-            p.restore();
-        }
+    // ── Verlauf unter der ganzen Kurve ──────────────────────────
+    {
+        QLinearGradient grad(0, top, 0, bot);
+        grad.setColorAt(0.0, c.fillTop);
+        grad.setColorAt(1.0, c.fillBottom);
+        p.setPen(Qt::NoPen);
+        p.setBrush(grad);
+        p.drawPath(tracePath);
+    }
 
-        // ── Hof, dann Linie ─────────────────────────────────────────
-        //
-        // Der Hof ist es, was der Betreiber am OpenHPSDR-Bild als
-        // "wirkt eher 3D" beschrieben hat (2026-08-23): kein breiter
-        // Strich, sondern Durchgaenge von breit und blass nach schmal
-        // und kraeftig. Drei, seit die Stuetzstellen dicht genug
-        // liegen, dass keine Zacke zum Klumpen wird.
-        {
-            // NereusSDR: the widths and alphas are kGlow at the top of the
-            // file; the three pens are made from them in resolveColors.
-            p.setBrush(Qt::NoBrush);
-            for (const QPen& glowPen : c.glowPens) {
-                p.setPen(glowPen);
+    // ── Im Durchlass gefuellt ───────────────────────────────────
+    //
+    // Was HOERBAR ist, steht als Flaeche da (2026-09-17: "leider
+    // ist da nur ein kleiner strich"); ausserhalb bleibt der zarte
+    // Verlauf — man sieht auf einen Blick, was die Kante
+    // abschneidet.
+    {
+        p.save();
+        p.setClipRect(QRect(xlF, top, std::max(1, xhF - xlF), bot - top + 1));
+        QLinearGradient inner(0, top, 0, bot);
+        inner.setColorAt(0.0, c.innerTop);
+        inner.setColorAt(1.0, c.innerBottom);
+        p.setPen(Qt::NoPen);
+        p.setBrush(inner);
+        p.drawPath(tracePath);
+        p.restore();
+    }
+
+    // ── Hof, dann Linie ─────────────────────────────────────────
+    //
+    // Der Hof ist es, was der Betreiber am OpenHPSDR-Bild als
+    // "wirkt eher 3D" beschrieben hat (2026-08-23): kein breiter
+    // Strich, sondern Durchgaenge von breit und blass nach schmal
+    // und kraeftig. Drei, seit die Stuetzstellen dicht genug
+    // liegen, dass keine Zacke zum Klumpen wird.
+    {
+        // NereusSDR: the widths and alphas are kGlow at the top of the
+        // file; the three pens are made from them in resolveColors.
+        p.setBrush(Qt::NoBrush);
+        for (size_t i = 0; i < c.glowPens.size(); ++i) {
+            p.setPen(c.glowPens[i]);
+            // NereusSDR: the cheaper halo (m_cheapGlow, builds without GPU
+            // widgets): the two widest, palest passes (kGlow[0], kGlow[1])
+            // without antialiasing and as a polyline of the same points,
+            // for the cost of a CPU paint (plan D3; the paint test measures
+            // it). kGlow[2] and the line keep antialiasing.
+            if (m_cheapGlow && i < kCheapGlowPasses) {
+                p.setRenderHint(QPainter::Antialiasing, false);
+                p.drawPolyline(m_poly);
+                p.setRenderHint(QPainter::Antialiasing, true);
+            } else {
                 p.drawPath(tracePath);
             }
         }
-        p.setPen(c.linePen);
-        p.setBrush(Qt::NoBrush);
-        p.drawPath(tracePath);
-
-        // ── Die blasse Bezugslinie ──────────────────────────────────
-        //
-        // Der GEGLAETTETE Mittelwert, traege (alpha 0,02): sagt, wo
-        // der Empfaenger im Mittel steht, und macht sichtbar, ob eine
-        // Spitze wirklich heraussticht oder nur der Flur atmet.
-        {
-            if (m_avgLine.size() != m_trace.size()) {
-                m_avgLine = m_trace;
-            } else {
-                // From Longpath src/gui/widgets/BandwidthFilterPane.cpp:488 [@551576e3]
-                constexpr float aa = 0.02f;
-                for (int i = 0; i < m_trace.size(); ++i) {
-                    m_avgLine[i] = m_avgLine[i] * (1.0f - aa) + m_trace[i] * aa;
-                }
-            }
-            p.setPen(c.avgPen);
-            // NereusSDR: the point list is a member, emptied and filled again.
-            QPolygonF& ap = m_avgPoly;
-            ap.resize(0);
-            ap.reserve(m_avgLine.size());
-            for (int i = 0; i < m_avgLine.size(); ++i) {
-                const double x = r.left()
-                    + (r.width() - 1.0) * i / (m_avgLine.size() - 1.0);
-                const double y = bot - (m_avgLine[i] - lo) * yScale;
-                ap << QPointF(x, qBound<double>(top, y, bot));
-            }
-            p.drawPolyline(ap);
-        }
-        p.setRenderHint(QPainter::Antialiasing, false);
     }
+    p.setPen(c.linePen);
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(tracePath);
+
+    // ── Die blasse Bezugslinie ──────────────────────────────────
+    //
+    // Der GEGLAETTETE Mittelwert, traege (alpha 0,02): sagt, wo
+    // der Empfaenger im Mittel steht, und macht sichtbar, ob eine
+    // Spitze wirklich heraussticht oder nur der Flur atmet.
+    // NereusSDR: the step and the points are taken in prepareFrame.
+    {
+        p.setPen(c.avgPen);
+        p.drawPolyline(m_avgPoly);
+    }
+    p.setRenderHint(QPainter::Antialiasing, false);
+}
+
+// From Longpath src/gui/widgets/BandwidthFilterPane.cpp:510 [@551576e3]
+// NereusSDR: everything over the curve: edges, handles, the numbers and
+// words at the top, the receiver's label and the axis.
+void BandwidthFilterPane::paintOver(QPainter& p)
+{
+    const QRect r = plotRect();
+    const Colors& c = m_colors;
+    const QVector<int>& marks = m_marks;
+    const int xl = m_frame.xl;
+    const int xh = m_frame.xh;
 
     // ── Die Kanten ──────────────────────────────────────────────────
     //
@@ -1033,6 +1216,455 @@ void BandwidthFilterPane::paintEvent(QPaintEvent*)
                    Qt::AlignCenter, t);
     }
 }
+
+// NereusSDR-original. Asks the GPU surface for a frame (GPU builds).
+void BandwidthFilterPane::requestGpuFrame()
+{
+#ifdef NEREUS_METER_GPU
+    if (m_surface != nullptr) {
+        m_surface->update();
+    }
+#endif
+}
+
+// NereusSDR-original. See the header; a new paint picks it up.
+void BandwidthFilterPane::setCpuGlowForTest(bool on)
+{
+    if (m_cheapGlow == on) {
+        return;
+    }
+    m_cheapGlow = on;
+    update();
+}
+
+// NereusSDR-original. The CPU drawing of the frame last prepared, into a
+// picture, for tests that hold the GPU frame against it.
+QImage BandwidthFilterPane::cpuFrameForTest(qreal dpr)
+{
+    if (!m_frame.prepared) {
+        prepareFrame();
+    }
+    QImage img(size() * dpr, QImage::Format_ARGB32_Premultiplied);
+    img.setDevicePixelRatio(dpr);
+    img.fill(Qt::transparent);
+    QPainter p(&img);
+    paintFrame(p);
+    return img;
+}
+
+#ifdef NEREUS_METER_GPU
+
+// ── GPU frame (NereusSDR-original) ───────────────────────────────────
+//
+// Three layers, as MeterWidget draws: the ground under the curve as a
+// kept texture (paintUnder), the curve as triangles (BandwidthTraceGeometry,
+// the meter_geometry pipeline with the meter blend), and everything over
+// the curve as a second kept texture (paintDbLabels and paintOver, the
+// meter_textured pipeline with the meter overlay blend). A new trace builds
+// and uploads the triangles only; a texture is painted and uploaded again
+// only when what it shows changes (BaseLayerKey, OverlayLayerKey).
+
+namespace {
+
+// Fullscreen quad: position (x,y) + texcoord (u,v), as MeterWidget's.
+// From AetherSDR SpectrumWidget.cpp:1779 / SpectrumWidget.cpp:1266
+constexpr float kQuadData[] = {
+    -1, -1,  0, 1,   // bottom-left
+     1, -1,  1, 1,   // bottom-right
+    -1,  1,  0, 0,   // top-left
+     1,  1,  1, 0,   // top-right
+};
+
+// The trace vertex buffer starts at this many vertices and grows by half
+// again whenever a mesh needs more.
+constexpr int kInitialMeshVertices = 16384;
+
+QShader loadShader(const QString& path)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+        qCWarning(lcMeter) << "BandwidthFilterPane: failed to load shader" << path;
+        return {};
+    }
+    QShader s = QShader::fromSerialized(f.readAll());
+    if (!s.isValid()) {
+        qCWarning(lcMeter) << "BandwidthFilterPane: invalid shader" << path;
+    }
+    return s;
+}
+
+} // namespace
+
+// True when this platform's widgets render through QRhi: the question
+// QRhiWidget's constructor asks (QPlatformIntegration::RhiBasedRendering,
+// Qt 6.11). Qt's offscreen platform says no, and the pane then paints
+// with QPainter as a plain widget.
+bool BandwidthFilterPane::platformRendersRhi()
+{
+    const QPlatformIntegration* integration = QGuiApplicationPrivate::platformIntegration();
+    return integration != nullptr
+        && integration->hasCapability(QPlatformIntegration::RhiBasedRendering);
+}
+
+std::unique_ptr<QRhiGraphicsPipeline> BandwidthFilterPane::makeTexturedPipeline(
+    QRhiShaderResourceBindings* srb, bool blend)
+{
+    const QShader vs = loadShader(QStringLiteral(":/shaders/resources/shaders/meter_textured.vert.qsb"));
+    const QShader fs = loadShader(QStringLiteral(":/shaders/resources/shaders/meter_textured.frag.qsb"));
+    if (!vs.isValid() || !fs.isValid()) {
+        return {};
+    }
+    std::unique_ptr<QRhiGraphicsPipeline> pipeline(m_surface->rhiForPane()->newGraphicsPipeline());
+    pipeline->setShaderStages({
+        {QRhiShaderStage::Vertex, vs},
+        {QRhiShaderStage::Fragment, fs},
+    });
+    QRhiVertexInputLayout layout;
+    layout.setBindings({{4 * sizeof(float)}});
+    layout.setAttributes({
+        {0, 0, QRhiVertexInputAttribute::Float2, 0},
+        {0, 1, QRhiVertexInputAttribute::Float2, 2 * sizeof(float)},
+    });
+    pipeline->setVertexInputLayout(layout);
+    pipeline->setTopology(QRhiGraphicsPipeline::TriangleStrip);
+    pipeline->setShaderResourceBindings(srb);
+    pipeline->setRenderPassDescriptor(m_surface->targetForPane()->renderPassDescriptor());
+    if (blend) {
+        // As MeterWidget's overlay: the QPainter picture is premultiplied,
+        // so only the destination is multiplied by what remains.
+        QRhiGraphicsPipeline::TargetBlend b;
+        b.enable = true;
+        b.srcColor = QRhiGraphicsPipeline::One;
+        b.dstColor = QRhiGraphicsPipeline::OneMinusSrcAlpha;
+        b.srcAlpha = QRhiGraphicsPipeline::One;
+        b.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
+        pipeline->setTargetBlends({b});
+    }
+    if (!pipeline->create()) {
+        qCWarning(lcMeter) << "BandwidthFilterPane: textured pipeline failed";
+        return {};
+    }
+    return pipeline;
+}
+
+void BandwidthFilterPane::bindLayerTextures()
+{
+    m_baseSrb->setBindings({
+        QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage,
+                                                  m_baseTex.get(), m_sampler.get()),
+    });
+    m_baseSrb->create();
+    m_overlaySrb->setBindings({
+        QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage,
+                                                  m_overlayTex.get(), m_sampler.get()),
+    });
+    m_overlaySrb->create();
+}
+
+void BandwidthFilterPane::gpuInitialize(QRhiCommandBuffer* cb)
+{
+    QRhi* r = m_surface->rhiForPane();
+    // QRhiWidget calls this on a resize and when the pane has moved into
+    // another window, which on Direct3D 11 is another QRhi and another
+    // device. The resources made for the old one must not be drawn with
+    // the new one: that removed the D3D11 device in
+    // tst_bandwidth_filter_pane_gpu (survivesMovingToAnotherWindow).
+    if (m_rhiReady && r == m_rhiUsed) {
+        return;
+    }
+    if (m_rhiReady) {
+        gpuRelease();
+    }
+    if (r == nullptr) {
+        qCWarning(lcMeter) << "BandwidthFilterPane: QRhi init failed, no GPU backend";
+        return;
+    }
+    m_rhiUsed = r;
+
+    m_quadVbo.reset(r->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, sizeof(kQuadData)));
+    m_quadVbo->create();
+    m_meshVbo.reset(r->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer,
+                                 kInitialMeshVertices * sizeof(BandwidthTraceVertex)));
+    m_meshVbo->create();
+    m_sampler.reset(r->newSampler(QRhiSampler::Nearest, QRhiSampler::Nearest, QRhiSampler::None,
+                                  QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
+    m_sampler->create();
+
+    const QSize px = m_surface->targetForPane()->pixelSize().expandedTo(QSize(1, 1));
+    m_baseTex.reset(r->newTexture(QRhiTexture::RGBA8, px));
+    m_baseTex->create();
+    m_overlayTex.reset(r->newTexture(QRhiTexture::RGBA8, px));
+    m_overlayTex->create();
+    m_baseSrb.reset(r->newShaderResourceBindings());
+    m_overlaySrb.reset(r->newShaderResourceBindings());
+    bindLayerTextures();
+    m_meshSrb.reset(r->newShaderResourceBindings());
+    m_meshSrb->setBindings({});
+    m_meshSrb->create();
+
+    m_basePipeline = makeTexturedPipeline(m_baseSrb.get(), false);
+    m_overlayPipeline = makeTexturedPipeline(m_overlaySrb.get(), true);
+
+    const QShader vs = loadShader(QStringLiteral(":/shaders/resources/shaders/meter_geometry.vert.qsb"));
+    const QShader fs = loadShader(QStringLiteral(":/shaders/resources/shaders/meter_geometry.frag.qsb"));
+    if (vs.isValid() && fs.isValid()) {
+        m_meshPipeline.reset(r->newGraphicsPipeline());
+        m_meshPipeline->setShaderStages({
+            {QRhiShaderStage::Vertex, vs},
+            {QRhiShaderStage::Fragment, fs},
+        });
+        QRhiVertexInputLayout layout;
+        layout.setBindings({{sizeof(BandwidthTraceVertex)}});
+        layout.setAttributes({
+            {0, 0, QRhiVertexInputAttribute::Float2, 0},
+            {0, 1, QRhiVertexInputAttribute::Float4, 2 * sizeof(float)},
+        });
+        m_meshPipeline->setVertexInputLayout(layout);
+        m_meshPipeline->setTopology(QRhiGraphicsPipeline::Triangles);
+        m_meshPipeline->setShaderResourceBindings(m_meshSrb.get());
+        m_meshPipeline->setRenderPassDescriptor(m_surface->targetForPane()->renderPassDescriptor());
+        // The meter geometry blend (MeterWidget::initGeometryPipeline):
+        // straight color, source over.
+        QRhiGraphicsPipeline::TargetBlend blend;
+        blend.enable = true;
+        blend.srcColor = QRhiGraphicsPipeline::SrcAlpha;
+        blend.dstColor = QRhiGraphicsPipeline::OneMinusSrcAlpha;
+        blend.srcAlpha = QRhiGraphicsPipeline::One;
+        blend.dstAlpha = QRhiGraphicsPipeline::OneMinusSrcAlpha;
+        m_meshPipeline->setTargetBlends({blend});
+        // Each mesh layer takes a pixel once (BandwidthTraceGeometry.h):
+        // drawn where its layer number is greater than the stored one,
+        // which it then replaces.
+        QRhiGraphicsPipeline::StencilOpState once;
+        once.failOp = QRhiGraphicsPipeline::Keep;
+        once.depthFailOp = QRhiGraphicsPipeline::Keep;
+        once.passOp = QRhiGraphicsPipeline::Replace;
+        once.compareOp = QRhiGraphicsPipeline::Greater;
+        m_meshPipeline->setStencilTest(true);
+        m_meshPipeline->setStencilFront(once);
+        m_meshPipeline->setStencilBack(once);
+        m_meshPipeline->setStencilReadMask(0xFF);
+        m_meshPipeline->setStencilWriteMask(0xFF);
+        m_meshPipeline->setFlags(QRhiGraphicsPipeline::UsesStencilRef);
+        if (!m_meshPipeline->create()) {
+            qCWarning(lcMeter) << "BandwidthFilterPane: trace pipeline failed";
+            m_meshPipeline.reset();
+        }
+    }
+
+    auto* batch = r->nextResourceUpdateBatch();
+    batch->uploadStaticBuffer(m_quadVbo.get(), kQuadData);
+    cb->resourceUpdate(batch);
+    m_baseLayerKey.reset();
+    m_overlayLayerKey.reset();
+    m_rhiReady = true;
+}
+
+void BandwidthFilterPane::gpuRender(QRhiCommandBuffer* cb)
+{
+    QRhi* r = m_surface->rhiForPane();
+    if (!m_rhiReady || r != m_rhiUsed) {
+        return;
+    }
+    const QSize px = m_surface->targetForPane()->pixelSize();
+    if (px.isEmpty() || width() <= 0 || height() <= 0) {
+        return;
+    }
+    const qreal dpr = devicePixelRatioF();
+    prepareFrame();
+
+    auto* batch = r->nextResourceUpdateBatch();
+    if (m_baseTex->pixelSize() != px) {
+        m_baseTex->setPixelSize(px);
+        m_baseTex->create();
+        m_overlayTex->setPixelSize(px);
+        m_overlayTex->create();
+        bindLayerTextures();
+        m_baseLayerKey.reset();
+        m_overlayLayerKey.reset();
+    }
+
+    const QRect plot = plotRect();
+    const BaseLayerKey baseKey{px, dpr, m_colorsGeneration, m_vfoHz, m_spanHz, m_low, m_high,
+                               m_frame.valid, m_frame.top, m_frame.bot, plot};
+    if (!m_baseLayerKey.has_value() || !(*m_baseLayerKey == baseKey)) {
+        QImage img(px, QImage::Format_RGBA8888_Premultiplied);
+        img.setDevicePixelRatio(dpr);
+        img.fill(m_colors.insetBg);
+        {
+            QPainter p(&img);
+            p.setRenderHint(QPainter::Antialiasing, false);
+            paintUnder(p);
+        }
+        batch->uploadTexture(m_baseTex.get(), QRhiTextureUploadEntry(0, 0,
+            QRhiTextureSubresourceUploadDescription(img)));
+        ++m_textureUploads;
+        m_baseLayerKey = baseKey;
+    }
+
+    OverlayLayerKey overlayKey{px, dpr, m_colorsGeneration, m_vfoHz, m_spanHz, m_low, m_high,
+                               int(m_hover), int(m_drag), m_label, m_accent.rgba(), m_hasFrequency,
+                               m_fontBase, m_readableFonts, isEnabled(), m_frame.valid,
+                               m_frame.top, m_frame.bot, {0, 0, 0}};
+    if (m_frame.valid) {
+        for (int k = 1; k <= 3; ++k) {
+            overlayKey.db[static_cast<size_t>(k - 1)] = dbLabelValue(k);
+        }
+    }
+    if (!m_overlayLayerKey.has_value() || !(*m_overlayLayerKey == overlayKey)) {
+        QImage img(px, QImage::Format_RGBA8888_Premultiplied);
+        img.setDevicePixelRatio(dpr);
+        img.fill(Qt::transparent);
+        {
+            QPainter p(&img);
+            p.setRenderHint(QPainter::Antialiasing, false);
+            paintDbLabels(p);
+            paintOver(p);
+        }
+        batch->uploadTexture(m_overlayTex.get(), QRhiTextureUploadEntry(0, 0,
+            QRhiTextureSubresourceUploadDescription(img)));
+        ++m_textureUploads;
+        m_overlayLayerKey = overlayKey;
+    }
+
+    m_mesh.triangles.resize(0);
+    m_mesh.draws.resize(0);
+    if (m_frame.valid && m_meshPipeline) {
+        const int xlF = qBound(plot.left(), m_frame.xl, plot.right());
+        const int xhF = qBound(plot.left(), m_frame.xh, plot.right());
+        BandwidthTraceStyle& style = m_traceStyle;
+        style.fillTop = m_colors.fillTop;
+        style.fillBottom = m_colors.fillBottom;
+        style.innerTop = m_colors.innerTop;
+        style.innerBottom = m_colors.innerBottom;
+        // The clip of the passband fill in paintTrace.
+        style.passXl = xlF;
+        style.passXh = xlF + std::max(1, xhF - xlF);
+        style.glowPens = m_colors.glowPens;
+        style.linePen = m_colors.linePen;
+        style.averagePen = m_colors.avgPen;
+        style.average = m_avgPoly;
+        style.devicePixelRatio = dpr;
+        // The curve without the two foot points paintTrace's path closes on.
+        m_curve.resize(m_poly.size() - 2);
+        std::copy(m_poly.cbegin() + 1, m_poly.cend() - 1, m_curve.begin());
+        const QRectF curveBox(plot.left(), m_frame.top, plot.width() - 1.0, m_frame.bot - m_frame.top);
+        buildBandwidthTraceMesh(m_curve, style, curveBox, QSizeF(size()), m_mesh);
+    }
+    const auto bytes = static_cast<quint32>(m_mesh.triangles.size() * sizeof(BandwidthTraceVertex));
+    if (bytes > 0) {
+        if (bytes > m_meshVbo->size()) {
+            m_meshVbo->setSize(bytes + bytes / 2);
+            m_meshVbo->create();
+        }
+        batch->updateDynamicBuffer(m_meshVbo.get(), 0, bytes, m_mesh.triangles.constData());
+    }
+    cb->resourceUpdate(batch);
+
+    cb->beginPass(m_surface->targetForPane(), m_colors.insetBg, {1.0f, 0});
+    const QRhiViewport viewport(0, 0, static_cast<float>(px.width()), static_cast<float>(px.height()));
+    if (m_basePipeline) {
+        cb->setGraphicsPipeline(m_basePipeline.get());
+        cb->setShaderResources(m_baseSrb.get());
+        cb->setViewport(viewport);
+        const QRhiCommandBuffer::VertexInput vbuf(m_quadVbo.get(), 0);
+        cb->setVertexInput(0, 1, &vbuf);
+        cb->draw(4);
+    }
+    if (bytes > 0) {
+        cb->setGraphicsPipeline(m_meshPipeline.get());
+        cb->setShaderResources(m_meshSrb.get());
+        cb->setViewport(viewport);
+        const QRhiCommandBuffer::VertexInput vbuf(m_meshVbo.get(), 0);
+        cb->setVertexInput(0, 1, &vbuf);
+        for (const BandwidthTraceDraw& d : std::as_const(m_mesh.draws)) {
+            cb->setStencilRef(static_cast<quint32>(d.layer));
+            cb->draw(static_cast<quint32>(d.count), 1, static_cast<quint32>(d.first), 0);
+        }
+    }
+    if (m_overlayPipeline) {
+        cb->setGraphicsPipeline(m_overlayPipeline.get());
+        cb->setShaderResources(m_overlaySrb.get());
+        cb->setViewport(viewport);
+        const QRhiCommandBuffer::VertexInput vbuf(m_quadVbo.get(), 0);
+        cb->setVertexInput(0, 1, &vbuf);
+        cb->draw(4);
+    }
+    cb->endPass();
+}
+
+// The GPU surface: a QRhiWidget child covering the pane, with the API
+// MeterWidget and the spectrum use. Not a native window (WA_NativeWindow):
+// Qt composites it into the window like PaintedTextureWidget, so the
+// pane's cursors reach the pointer, widgets drawn above it (a faded
+// container's ContentFadeOverlay) stay on top, and a move into another
+// window needs nothing of its own. It draws through the pane
+// (gpuInitialize, gpuRender, gpuRelease) and lets the mouse through to the
+// pane, which keeps its events and cursors. A QRhiWidget cannot be painted
+// with QPainter where QRhi is missing (Qt's offscreen platform: "Paint
+// device returned engine == 0"), which is why the pane is not a QRhiWidget
+// itself: there it stays a plain widget and paints as before.
+BandwidthFilterPane::GpuSurface::GpuSurface(BandwidthFilterPane* pane)
+    : QRhiWidget(pane)
+    , m_pane(pane)
+{
+#ifdef Q_OS_MAC
+    setApi(QRhiWidget::Api::Metal);
+#elif defined(Q_OS_WIN)
+    setApi(QRhiWidget::Api::Direct3D11);
+#endif
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    setFocusPolicy(Qt::NoFocus);
+}
+
+void BandwidthFilterPane::GpuSurface::initialize(QRhiCommandBuffer* cb)
+{
+    m_pane->gpuInitialize(cb);
+}
+
+void BandwidthFilterPane::GpuSurface::render(QRhiCommandBuffer* cb)
+{
+    m_pane->gpuRender(cb);
+}
+
+void BandwidthFilterPane::GpuSurface::releaseResources()
+{
+    m_pane->gpuRelease();
+}
+
+void BandwidthFilterPane::resizeEvent(QResizeEvent* ev)
+{
+    QWidget::resizeEvent(ev);
+    if (m_surface != nullptr) {
+        m_surface->setGeometry(rect());
+    }
+}
+
+QRhiWidget* BandwidthFilterPane::gpuSurfaceForTest() const
+{
+    return m_surface;
+}
+
+void BandwidthFilterPane::gpuRelease()
+{
+    m_basePipeline.reset();
+    m_overlayPipeline.reset();
+    m_meshPipeline.reset();
+    m_baseSrb.reset();
+    m_overlaySrb.reset();
+    m_meshSrb.reset();
+    m_baseTex.reset();
+    m_overlayTex.reset();
+    m_sampler.reset();
+    m_quadVbo.reset();
+    m_meshVbo.reset();
+    m_baseLayerKey.reset();
+    m_overlayLayerKey.reset();
+    m_rhiReady = false;
+    m_rhiUsed = nullptr;
+}
+
+#endif // NEREUS_METER_GPU
 
 // ── Ziehen ───────────────────────────────────────────────────────────
 

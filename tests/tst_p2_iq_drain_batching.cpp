@@ -66,6 +66,8 @@ private slots:
         QVERIFY(rx >= 0);
         receivers.setDdcMapping(rx, 2);
         receivers.activateReceiver(rx);
+        // External diversity reads DDC2, so its fork is posted too.
+        receivers.setExternalDiversityActive(2, true);
 
         P2FakeRadio fake;
         QVERIFY(fake.start());
@@ -187,6 +189,8 @@ private slots:
         const int rx = receivers.createReceiver();
         receivers.setDdcMapping(rx, 3);
         receivers.activateReceiver(rx);
+        // External diversity reads DDC3, so its fork is held and posted too.
+        receivers.setExternalDiversityActive(3, true);
         QSignalSpy stamped(&receivers, &ReceiverManager::iqDataForReceiverStamped);
         QSignalSpy hardware(&receivers, &ReceiverManager::hardwareIqDataStamped);
 

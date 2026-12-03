@@ -1,5 +1,9 @@
 // no-port-check: NereusSDR-original transactional client presentation store.
 // Modification history (NereusSDR):
+//   2026-11-26 - commit() logs where its time goes (check and encode, the
+//                 settings save, the reconcile it starts) under
+//                 nereus.container.timing, off by default. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-27 - Notify consumers after every successful load. J.J. Boyd
 //                 (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - Every refused commit is logged with its status and
@@ -22,6 +26,7 @@
 #include "core/AppSettings.h"
 #include "core/LogCategories.h"
 #include "gui/styles/WorkspacePreview.h"
+#include <QElapsedTimer>
 #include <QScopedValueRollback>
 #include <limits>
 
@@ -97,6 +102,8 @@ CommitResult ContainerWorkspaceStore::commit(const WorkspaceDocument& document, 
     if (m_committing) {
         return refuse(CommitStatus::Conflict, m_document.revision, QStringLiteral("A workspace commit is in progress"));
     }
+    QElapsedTimer timing;
+    timing.start();
     if (!m_loadError.isEmpty()) {
         return refuse(CommitStatus::Invalid, m_document.revision, m_loadError);
     }
@@ -144,6 +151,7 @@ CommitResult ContainerWorkspaceStore::commit(const WorkspaceDocument& document, 
         }
     }
     const QByteArray encoded = ContainerDocumentCodec::encode(saved);
+    const qint64 encodedNs = timing.nsecsElapsed();
     const QVariant oldWorkspace = m_settings.value(m_workspaceKey);
     const bool backupPresent = m_settings.contains(m_backupKey);
     const QVariant oldBackup = m_settings.value(m_backupKey);
@@ -158,7 +166,10 @@ CommitResult ContainerWorkspaceStore::commit(const WorkspaceDocument& document, 
     }
     m_settings.setValue(m_workspaceKey, QString::fromUtf8(encoded));
     QString error;
-    if (!m_settings.save(&error)) {
+    const qint64 saveStartNs = timing.nsecsElapsed();
+    const bool written = m_settings.save(&error);
+    const qint64 savedNs = timing.nsecsElapsed();
+    if (!written) {
         // Restore only owned keys: changes to other preferences during this
         // transaction belong to their writers and must survive a failed save.
         if (present) {
@@ -181,6 +192,17 @@ CommitResult ContainerWorkspaceStore::commit(const WorkspaceDocument& document, 
     guard.commit();
     setBlockedReason({});
     emit committed(m_document.revision);
+    // Where a commit's time goes on the screen thread (off by default).
+    // Reconcile is whatever the committed() consumers did.
+    qCDebug(lcContainerTiming).noquote()
+        << QStringLiteral("workspace commit: %1 containers, check and encode %2 ms, "
+                          "settings save %3 ms, reconcile %4 ms, total %5 ms, %6 bytes")
+               .arg(saved.containers.size())
+               .arg(encodedNs / 1.0e6, 0, 'f', 2)
+               .arg((savedNs - saveStartNs) / 1.0e6, 0, 'f', 2)
+               .arg((timing.nsecsElapsed() - savedNs) / 1.0e6, 0, 'f', 2)
+               .arg(timing.nsecsElapsed() / 1.0e6, 0, 'f', 2)
+               .arg(encoded.size());
     return {CommitStatus::Saved, saved.revision, {}};
 }
 } // namespace NereusSDR
