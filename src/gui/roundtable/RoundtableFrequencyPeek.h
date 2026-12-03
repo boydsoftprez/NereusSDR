@@ -27,6 +27,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-01: The head drags the inspector anywhere on the pan, and it opens
+//               where it was left until a double-click on the head puts it back
+//               under the strip (m_dragTopLeft). Brian Sutton (W4KZO),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-11-16: Review fixes: details opened upward line up with their own left
 //               edge (setInspectorSpot's upwardAnchorLeft) and paint opaque.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -120,6 +124,11 @@ public:
     int bodyHeightForTest() const { return m_bodyHeight; }
     /// Standing on the divider over the spectrum, not hanging under the strip.
     bool upwardForTest() const { return m_upward; }
+    /// Where the user dragged it, in the parent's coordinates; none while it
+    /// follows the strip.
+    std::optional<QPoint> dragTopLeftForTest() const { return m_dragTopLeft; }
+    /// Forgets the dragged spot: it goes back under the strip.
+    void resetDragPosition();
 
 signals:
     void tuneRequested(quint64 hz);
@@ -131,6 +140,8 @@ signals:
     void moreRequested(QPoint globalPos);
     /// A row of a fold's list was clicked. It tunes nothing.
     void foldRowClicked(QString roomId);
+    /// The user dragged it somewhere else, or put it back under the strip.
+    void moved();
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -150,6 +161,8 @@ private:
     RoundtableDetailsPlacement placeFor(int height) const;
     void placeHeadButtons(const QRect& wanted);
     void setHoverRow(int row);
+    int headHeight() const;
+    QRect dragged(const QRect& wanted) const;
 
     RoundtableViewModel m_view;
     RoundtablePeakTracker m_panPeak;
@@ -174,6 +187,10 @@ private:
     bool m_listing{false};
     QVector<RoundtableFoldRow> m_rows;
     int m_hoverRow{-1};
+    // Dragging by the head: where the user left it outlives a close and reopen.
+    std::optional<QPoint> m_dragTopLeft;
+    std::optional<QPoint> m_pressOffset;
+    bool m_dragging{false};
 };
 
 } // namespace NereusSDR
