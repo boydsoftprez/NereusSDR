@@ -8,6 +8,9 @@
 //   2026-11-27 - renderedFixtures reads the GPU frame after the resize
 //                 settle, not one drawn while a size was held. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-03 - The inspector selection cases seed again until the
+//                 spectrum holds its size, as renderedFixtures does.
+//                 AI-assisted via Anthropic Claude Code.
 #include <QtTest>
 #include <QDir>
 #include <QGridLayout>
@@ -89,6 +92,19 @@ int inkPixels(const QImage& image, const QColor& ink) {
 // A new frame changes label text, and Qt lays the panel out again on a posted
 // LayoutRequest. A capture taken before that request runs shows the old heights.
 void settleLayouts() { QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest); }
+// The first readings relayout the rail and inspector, which can resize the
+// spectrum and retire the frame seeded at the old size: seed again until the
+// spectrum holds its size, so the panels read a frame of the shown width.
+void seedAtSettledWidth(SpectrumWidget& spectrum) {
+    for (int pass = 0; pass < 4; ++pass) {
+        const QSize seededAt = spectrum.size();
+        ImdSpectrumTestAccess::seedVisiblePixels(spectrum, pixels(spectrum.width()));
+        settleLayouts();
+        QCoreApplication::processEvents();
+        if (spectrum.size() == seededAt) { break; }
+    }
+    settleLayouts();
+}
 QString textOf(QWidget& widget, const char* name) { return widget.findChild<QLabel*>(QString::fromLatin1(name))->text(); }
 }
 class TestImdMeasurementPanel : public QObject {
@@ -185,8 +201,7 @@ private slots:
         pan.show();
         QVERIFY(QTest::qWaitForWindowExposed(&pan));
         QTest::qWait(40);
-        ImdSpectrumTestAccess::seedVisiblePixels(*spectrum, pixels(spectrum->width()));
-        settleLayouts();
+        seedAtSettledWidth(*spectrum);
         ImdMeasurementPanel* inspector = pan.imdInspector();
         QVERIFY(inspector->isVisible());
         QLabel* selection = inspector->findChild<QLabel*>(QStringLiteral("ImdSelection"));
@@ -373,8 +388,7 @@ private slots:
         pan.show();
         QVERIFY(QTest::qWaitForWindowExposed(&pan));
         QTest::qWait(40);
-        ImdSpectrumTestAccess::seedVisiblePixels(*pan.spectrumWidget(), pixels(pan.spectrumWidget()->width()));
-        settleLayouts();
+        seedAtSettledWidth(*pan.spectrumWidget());
         const auto& frame = pan.spectrumWidget()->imdMeasurementFrame();
         QCOMPARE(frame.status, ImdStatus::Valid);
         QVERIFY(pan.imdInspector()->isVisible());
