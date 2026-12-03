@@ -71,6 +71,20 @@ under **iPhone and iPad app** and reach phones and iPads with its next build.
 - **Larger Roundtable readings.** Signal readings are a size larger and easier
   to read. Thanks to Brian Sutton (W4KZO).
   ([#780](https://github.com/boydsoftprez/NereusSDR/pull/780))
+- **Roundtable controls panel.** A new **Roundtable controls** panel
+  sits directly under Roundtable in a workspace. **Start** and **Stop** turn
+  Roundtable on and off, and **Hide your status** hides your station, the same
+  two actions as Spot Hub, all on one line. An existing workspace gets the
+  panel by itself, and a saved entry still named "Roundtable controls" loads
+  under the new name. Written by Brian Sutton (W4KZO).
+  ([#819](https://github.com/boydsoftprez/NereusSDR/pull/819))
+- **Drag the Roundtable frequency view where you want it.** Drag the details
+  that open under the strip by their top row and they stay where you leave
+  them, after you close and reopen them, switch panadapters or restart. They
+  never leave the panadapter. Double-click the top row to put them back under
+  the strip. One spot is shared by every panadapter. Written by Brian Sutton
+  (W4KZO).
+  ([#831](https://github.com/boydsoftprez/NereusSDR/pull/831))
 
 ### Display
 
@@ -88,6 +102,23 @@ under **iPhone and iPad app** and reach phones and iPads with its next build.
   Linux are unchanged. Thanks to Brian Sutton (W4KZO).
   ([#775](https://github.com/boydsoftprez/NereusSDR/pull/775),
   [#793](https://github.com/boydsoftprez/NereusSDR/pull/793))
+- **Smoother waterfall on Windows.** On Windows the waterfall scrolled in
+  jumps of two or three rows and the screen thread was almost fully busy.
+  The filter strip, bar meters, modulation meters, SSB scope, the S-meter dial
+  and each flag's S-meter bar are now drawn on the graphics card, panels dim
+  without redrawing, and widgets that have not changed do no work. On a test
+  radio the screen thread dropped from about 94% busy to about 40%, and the
+  waterfall moved 32 times a second, one row at a time, with no pause over
+  100 ms. After a stall the waterfall catches up in small steps instead of
+  jumping, and the bottom edge shows real older rows. Receive audio is
+  unchanged.
+  ([#823](https://github.com/boydsoftprez/NereusSDR/pull/823))
+- **Playback spectrum is averaged like live.** When you drag the waterfall
+  back in time, the spectrum used to look jittery and ignored your averaging
+  setting. It now uses the same averaging as the live spectrum, and the
+  notch dent shows in playback too. The detector setting and the extended
+  view are still not applied in playback.
+  ([#823](https://github.com/boydsoftprez/NereusSDR/pull/823))
 
 ### Meters and containers
 
@@ -142,6 +173,48 @@ under **iPhone and iPad app** and reach phones and iPads with its next build.
   dashed line at the OVER threshold, so you can see how close peaks come to
   lighting the lamp. Thanks to Brian Sutton (W4KZO).
   ([#781](https://github.com/boydsoftprez/NereusSDR/pull/781))
+- **ANAN-10E and ANAN-100B on two receivers for PureSignal.** These radios
+  have two receivers, but PureSignal asked for four and failed. They now use
+  the two-receiver layout, including when the radio reports a Hermes II board
+  or the early 1.3 firmware, and when you set the radio as a Hermes, ANAN-10
+  or ANAN-100. Other radios are unchanged. Not yet tried on a radio.
+  ([#821](https://github.com/boydsoftprez/NereusSDR/pull/821))
+
+### Lookup and rotor
+
+- **Look up a callsign on QRZ.** A new QRZ lookup panel (a container) shows a
+  station's record: name, address, grid, license class, previous call, email,
+  web page, QSL manager, and eQSL, paper QSL and LoTW. Sign in with your own
+  QRZ username and password. **Remember password** and **Stay logged in** are
+  both off by default. **Remember password** saves the password, and **Stay
+  logged in** saves QRZ's session key, both unencrypted in the settings file
+  on this computer, and the panel says so. Your session stays in that window or
+  desktop client. The record needs a QRZ XML Logbook Data subscription. The
+  email address opens your mail app. The photo always comes from QRZ.
+  ([#824](https://github.com/boydsoftprez/NereusSDR/pull/824))
+- **Lookup on QRZ from spots and the panadapter.** The spot menus, the
+  panadapter menu and FreeDV Reporter have **Lookup on QRZ**. Signed in, it
+  opens the panel and fills it. Not signed in, it opens the call's page in
+  your browser.
+  ([#824](https://github.com/boydsoftprez/NereusSDR/pull/824))
+- **Beam heading and distance, and Turn beam.** A finished lookup shows the
+  beam heading, the long-path heading and the distance, such as **Beam 47°
+  (long path 227°), 7,420 km (4,610 mi)**, from your grid square. **Turn
+  beam** sends the rotor there. When you are signed in, the rotor aims at the
+  station's QRZ location; otherwise it aims at the middle of the country, as before.
+  ([#824](https://github.com/boydsoftprez/NereusSDR/pull/824))
+
+### Startup
+
+- **Faster launch, with a splash.** NereusSDR took about 20 seconds to launch
+  because every panel and container change rebuilt the saved workspace. It is
+  now rebuilt once, and on Windows the first scan for radios starts about 4
+  seconds after launch. A splash shows the logo, the step it is on, such as
+  **Building panels** or **Restoring your layout**, and a progress bar. The
+  main window stays hidden until the build is done. Written by Brian Sutton
+  (W4KZO), with thanks to Sigi (DH1KLM).
+  ([#822](https://github.com/boydsoftprez/NereusSDR/pull/822),
+  [#827](https://github.com/boydsoftprez/NereusSDR/pull/827))
 
 ### Windows connected to a Core
 
