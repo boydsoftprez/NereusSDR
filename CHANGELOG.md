@@ -209,12 +209,14 @@ under **iPhone and iPad app** and reach phones and iPads with its next build.
 - **Faster launch, with a splash.** NereusSDR took about 20 seconds to launch
   because every panel and container change rebuilt the saved workspace. It is
   now rebuilt once, and on Windows the first scan for radios starts about 4
-  seconds after launch. A splash shows the logo, the step it is on, such as
+  seconds after launch. A splash shows the logo with the NereusSDR name, the
+  step it is on, such as
   **Building panels** or **Restoring your layout**, and a progress bar. The
   main window stays hidden until the build is done. Written by Brian Sutton
   (W4KZO), with thanks to Sigi (DH1KLM).
   ([#822](https://github.com/boydsoftprez/NereusSDR/pull/822),
-  [#827](https://github.com/boydsoftprez/NereusSDR/pull/827))
+  [#827](https://github.com/boydsoftprez/NereusSDR/pull/827),
+  [#833](https://github.com/boydsoftprez/NereusSDR/pull/833))
 
 ### Windows connected to a Core
 
