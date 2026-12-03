@@ -6,7 +6,17 @@ NereusSDR is an independent cross-platform SDR client deeply informed by the wor
 
 ---
 
-## Latest stable release: 2026.11.1
+## Latest stable release: 2026.12.0
+
+2026.12.0 follows 2026.11.1 with recordings, a voice keyer and the Digital
+Spectrum Recorder on the Core, QRZ lookup with Turn beam, the Roundtable strip
+and controls panel, the receive leveler (off by default), a faster launch with a
+splash, a smoother Windows waterfall, TX profile export and import, and
+PureSignal on two-receiver ANAN-10E and ANAN-100B. Update Core and desktop
+together. Phone changes ship with the next phone build. See the
+[release notes](../CHANGELOG.md).
+
+### 2026.11.1
 
 2026.11.1 follows 2026.11.0 with band stacks, hot keys (MIDI, knobs and deck
 plugins untested on real devices), Classic and Modern meter faces, the

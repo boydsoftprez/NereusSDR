@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2026.12.0] - 2026-12-03
 
 Changes since desktop/Core 2026.11.1. Update the Core and desktop together.
 The iPhone and iPad app is delivered separately. Changes in that app are listed

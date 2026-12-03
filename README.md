@@ -34,6 +34,34 @@ together, from the first connection to shared stations, digital modes and
 accessories. Join Discord for questions and discussion; use GitHub Issues
 for bug reports and feature requests that need tracking.
 
+## What's new in 2026.12.0
+
+- **Recordings, a voice keyer and the Digital Spectrum Recorder.** Record a
+  contact from the slice flag, play it back or send it on the air, keep eight
+  voice messages on the Core (F1 to F8), and drag the waterfall back to hear
+  what was on the band earlier.
+- **QRZ lookup and Turn beam.** Look up a call in the new QRZ panel or from
+  the spot and panadapter menus, see the beam heading and distance, and turn
+  the rotor there.
+- **Roundtable on a strip.** Roundtable moves to a thin strip under the
+  frequency scale, gets its own controls panel, and its frequency view can be
+  dragged where you want it.
+- **Receive leveler (RXL).** Evens out how loud each station on a net sounds.
+  It ships off.
+- **Faster launch with a splash.** The first radio scan starts in about 4
+  seconds instead of about 20, with a splash that shows each startup step.
+- **Smoother waterfall on Windows**, TX profile export and import, PureSignal
+  on two-receiver ANAN-10E and ANAN-100B radios, and more. The
+  [release notes](CHANGELOG.md) list every change, including the phone app.
+
+**Current release: 2026.12.0.** Download the desktop and Core packages from
+[the release page](https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.12.0).
+Update the Core and desktop together; recordings and the Digital Spectrum
+Recorder need the 2026.12.0 Core. The phone app is delivered separately, and its
+changes in the release notes reach phones and iPads with its next build. Read the
+[2026.12.0 upgrade note](https://nereussdr.com/guides/upgrading-to-2026.12.0.html)
+first.
+
 ## What's new in 2026.11.1
 
 - **Band stacks.** Save several spots on each band and step through them from
@@ -61,15 +89,6 @@ for bug reports and feature requests that need tracking.
   receivers, and a failed speaker no longer ends a Core session. The
   [release notes](CHANGELOG.md) list every change, including transmit and the
   phone app.
-
-**Current release: 2026.11.1.** Download the desktop and Core packages from
-[the release page](https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.11.1).
-Update the Core and desktop together; some changes for windows connected to a
-Core need the 2026.11.1 Core. The phone app is delivered separately, and its
-changes in the release notes reach phones and iPads with its next build. Coming
-from 2026.10.1? Read the
-[2026.11.0 upgrade note](https://nereussdr.com/guides/upgrading-to-2026.11.0.html)
-first.
 
 ## What's new in 2026.11.0
 
