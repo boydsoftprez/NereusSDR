@@ -1,0 +1,153 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Recordings, the voice keyer and the Digital Spectrum Recorder | NereusSDR</title><link rel="canonical" href="https://nereussdr.com/manual/21-recordings.html"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="stylesheet" href="/assets/css/site.css"><link rel="stylesheet" href="/manual/manual.css"></head><body><a class="skip-link" href="#content">Skip to chapter</a><div class="manual-shell"><nav class="manual-nav" aria-label="Manual chapters"><a class="manual-brand" href="/">NereusSDR</a><a href="/">Home</a><p class="manual-draft">User manual<br>NereusSDR 2026.12.0</p><details open><summary>Browse all chapters</summary><a href="/manual/index.html">NereusSDR User Manual</a><a href="/manual/01-desktop-connect.html">Install, connect, and check desktop audio</a><a href="/manual/02-desktop-window.html">Get to know the desktop window</a><a href="/manual/03-receive.html">Tune and receive</a><a href="/manual/04-slices.html">Slices, receiver windows, and panadapters</a><a href="/manual/05-transmit.html">Set up and transmit</a><a href="/manual/06-iphone-connect.html">Connect an iPhone to a Core</a><a href="/manual/07-iphone-operate.html">Operate from an iPhone</a><a href="/manual/08-shared-core.html">Share a Core with other devices</a><a href="/manual/09-tools.html">Digital audio and external applications</a><a href="/manual/10-customize.html">Display, meters, and desktop layout</a><a href="/manual/11-troubleshooting.html">Troubleshoot operation</a><a href="/manual/12-reference.html">Control reference</a><a href="/manual/13-receiver-dsp.html">Receiver DSP and filter setup</a><a href="/manual/14-voice-profiles.html">Voice processing and profiles</a><a href="/manual/15-rade-freedv.html">RADE and FreeDV Reporter</a><a href="/manual/16-spots-reporters.html">Spots and reporters</a><a href="/manual/17-hardware-antennas-calibration.html">Radio hardware, antennas, and calibration</a><a href="/manual/18-puresignal-diversity.html">PureSignal and diversity</a><a href="/manual/19-amplifiers-tuners.html">Amplifiers and tuners</a><a href="/manual/20-phone-preferences.html">Phone preferences and session care</a><a href="/manual/21-recordings.html" aria-current=page>Recordings, the voice keyer and the Digital Spectrum Recorder</a></details><details open><summary>How-to guides</summary><a href="/guides/install-core-sbc.html">Fresh Raspberry Pi or Armbian Core install</a><a href="/guides/tx-eq-cfc.html">Transmitter EQ and CFC</a><a href="/guides/recordings-and-spectrum-recorder.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a><a href="/guides/upgrading-to-2026.10.0.html">Upgrading to NereusSDR 2026.10.0</a><a href="/guides/upgrading-to-2026.10.1.html">Upgrading to NereusSDR 2026.10.1</a><a href="/guides/upgrading-to-2026.10.2.html">Upgrade note for the earlier 2026.10.2 candidate</a><a href="/guides/upgrading-to-2026.11.0.html">Upgrading to NereusSDR 2026.11.0</a><a href="/guides/upgrading-to-2026.12.0.html">Upgrading to NereusSDR 2026.12.0</a><a href="/guides/contributing-with-ai.html">Contribute to NereusSDR with AI</a><a href="/guides/remote-access.html">NereusSDR rendezvous</a></details></nav><main id="content"><h1 id="recordings-the-voice-keyer-and-the-digital-spectrum-recorder">Recordings, the voice keyer and the Digital Spectrum Recorder</h1><details class="page-contents" open><summary>On this page</summary><ol><li><a href="#record-a-contact">Record a contact</a></li><li><a href="#play-a-recording">Play a recording</a></li><li><a href="#send-a-recording-on-the-air">Send a recording on the air</a></li><li><a href="#the-voice-keyer">The voice keyer</a></li><li><a href="#find-rename-and-delete-recordings">Find, rename and delete recordings</a></li><li><a href="#recording-settings">Recording settings</a></li><li><a href="#the-digital-spectrum-recorder">The Digital Spectrum Recorder</a></li></ol></details>
+<p>The Core makes and keeps every recording. A desktop window, an iPhone or an iPad shows the recordings and controls them, but keeps none of its own. Every computer and phone signed in to the same Core sees the same list, the same recording in progress and the same voice messages.</p>
+<p>There are three kinds of recording:</p>
+<table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>Made by</th>
+<th>Holds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Contact</strong></td>
+<td><strong>Record</strong> on a slice flag</td>
+<td>What you hear on that slice, and your own voice while you transmit.</td>
+</tr>
+<tr>
+<td><strong>Whole pan</strong></td>
+<td><strong>SAVE</strong> on the Digital Spectrum Recorder</td>
+<td>A stretch of the whole band as the radio saw it. It replays like rewind, any station on it.</td>
+</tr>
+<tr>
+<td><strong>Sound</strong></td>
+<td><strong>Save sound only</strong></td>
+<td>The sound of one slice over a saved stretch, as MP3 or WAV.</td>
+</tr>
+</tbody>
+</table>
+<p>A window or phone connected to a Core without recordings shows every control described here, grayed, with <strong>This Core needs an update for recordings.</strong> Update the Core to use them. A desktop window running its own radio (not through a Core) has recordings too.</p>
+<h2 id="record-a-contact">Record a contact</h2>
+<p>Each slice flag has a column of round buttons: close, lock, <strong>Record</strong>, <strong>Play</strong>, then the more button at the bottom. Slice A has no close button.</p>
+<ol>
+<li>Press <strong>Record</strong> on the slice you are working. It blinks red with the running time beside it. On the phone the time is under it.</li>
+<li>Transmit as usual. While you are keyed, <strong>+ your voice</strong> shows beside the time, and your transmitted voice goes into the recording. It sounds the way MON plays it.</li>
+<li>Press <strong>Record</strong> again to stop. A <strong>Kept</strong> notice shows under the flag for about 6 seconds with the name, the length, why it stopped and <strong>Play</strong>.</li>
+</ol>
+<p>Any device can stop a recording any device started. Each slice records on its own, so two slices recording at once make two files. If the disk fills, the recording stops, is kept up to that point, and the flag says <strong>Stopped: the disk is full</strong>. If the link to the Core drops, the Core keeps recording and the flag shows it again on reconnect.</p>
+<h3 id="start-and-stop-by-themselves">Start and stop by themselves</h3>
+<p>In Recording settings (below):</p>
+<ul>
+<li><strong>Start recording by itself when I transmit</strong> (off at first). While it is on, <strong>Record</strong> shows a hollow red ring and the tip reads <strong>Waits for you to transmit</strong>. On the phone the switch reads <strong>Start by itself when I transmit</strong>. Keying starts a recording on the slice you transmit on. Pressing <strong>Record</strong> while it waits starts one at once.</li>
+<li><strong>Stop by itself after</strong> a number of minutes <strong>with nothing heard and no transmit</strong> (on at first, after 2 minutes; 1 to 60). Quiet means you have not transmitted and the slice has heard nothing above its squelch. With squelch off, it means nothing more than 6 dB above the noise. The Kept notice says it stopped by itself.</li>
+</ul>
+<h3 id="the-name">The name</h3>
+<p>A recording is named when it stops, for example <code>2026-11-15 1432Z 7.236.400 LSB K4ABC.mp3</code>: the date, the UTC time, the frequency, the mode and the other station's call. The call comes from Roundtable: the station heard longest in that slice's room while you recorded, leaving out your own call. With Roundtable off, or nobody named, there is no call. Nothing guesses a call from spots or decodes.</p>
+<h2 id="play-a-recording">Play a recording</h2>
+<ul>
+<li><strong>Play</strong> on a flag plays that slice's latest recording. Press it again to stop. While it plays, the desktop shows a blue stop square with a label (frequency, call, time). The phone and iPad show a blue playing bar under the flag with <strong>Others</strong> and <strong>Stop</strong>.</li>
+<li><strong>Right-click Play</strong> on the desktop flag for the slice's last eight, <strong>All recordings…</strong>, <strong>Show in Finder</strong> (Explorer on Windows, folder on Linux), and <strong>Recording settings…</strong>. On the phone, <strong>Others</strong> on the playing bar gives the last eight, <strong>All recordings…</strong> and <strong>Recording settings…</strong>.</li>
+<li>A recording plays only through the speakers of the device that pressed <strong>Play</strong>. Other devices on the Core stay quiet.</li>
+</ul>
+<h2 id="send-a-recording-on-the-air">Send a recording on the air</h2>
+<p>Key with <strong>MOX</strong> or PTT while a recording plays on this device, and the recording goes out instead of your mic.</p>
+<ul>
+<li>It goes out from where it was playing, not from the start. It stops coming out of your speaker; you hear it through MON the way you hear your own voice.</li>
+<li>The desktop label turns red with <strong>ON AIR</strong> and the Play ring turns red. The phone and iPad playing bar turns red and reads, for example, <strong>ON AIR · 0:12 / 3:25</strong>.</li>
+<li>It goes out at a fixed level, whatever your mic gain is set to.</li>
+<li>Unkey and it comes back to your speaker and keeps playing from the new spot.</li>
+<li>If it ends while you are still keyed, your mic takes over. The radio stays keyed until you let go.</li>
+<li><strong>TUNE</strong>, VOX and CW do not send it. The recording keeps playing on your speaker.</li>
+<li>Only the device that keys sends its own playback. If the phone is playing and you key from the desktop, the desktop's mic goes out and the phone keeps playing to its own speaker.</li>
+</ul>
+<p>While a recording goes out, EQ, compressor, leveler, CFC and phase rotator are off unless you turn them on under <strong>Playing back</strong> in Recording settings. Your own transmit settings come back unchanged afterward.</p>
+<h2 id="the-voice-keyer">The voice keyer</h2>
+<p>The voice keyer holds eight messages, M1 to M8, each up to 2 minutes, kept on the Core.</p>
+<h3 id="record-a-message">Record a message</h3>
+<p>On the desktop, open the <strong>Voice keyer</strong> panel (<strong>Containers &gt; Applets &gt; Voice keyer</strong>), or press <strong>VOICE</strong> in the transmit row beside TUNE and MOX and choose <strong>Voice keyer panel ›</strong>. On the phone or iPad, open <strong>Tools &gt; Voice Keyer</strong>.</p>
+<ol>
+<li>Press <strong>Record</strong>, then click the message to record into (on the phone, choose it on the Record card).</li>
+<li>Speak, then press <strong>Stop</strong>.</li>
+</ol>
+<p>Messages are recorded from the mic before processing, so each send gets your mic gain and your current EQ, compressor and other transmit settings, and sounds like your live voice. A message imported from a WAV file goes out at a fixed level, whatever the mic gain. On the desktop, recording needs this computer's mic as the transmit source. <strong>Import WAV…</strong> fills the first empty message from a WAV file. Right-click a message (the more button on the phone) for <strong>Listen</strong> (your speaker only), <strong>Rename</strong>, <strong>Load WAV…</strong>, <strong>Save as WAV…</strong> and <strong>Clear</strong>.</p>
+<h3 id="send-a-message">Send a message</h3>
+<ul>
+<li>Click a message in the panel, or press <strong>VOICE</strong> and choose one. The radio keys, sends it and unkeys at the end. While it goes out, <strong>VOICE</strong> turns red, shows the message and time (for example <strong>M2 0:01</strong>) and fills from left to right.</li>
+<li><strong>Repeat</strong> with a wait sends, waits (<strong>M2 again in 5 s</strong>) and sends again.</li>
+<li><strong>VOICE</strong>, Escape, PTT or <strong>MOX</strong> stops it and unkeys. Escape keeps its usual meaning in a text field or an open popup. On the phone, tap <strong>VOICE</strong> or PTT.</li>
+<li><strong>F1</strong> to <strong>F8</strong> send M1 to M8 in voice modes and CW messages 1 to 8 in CW modes. <strong>Ctrl+Shift+F1</strong> to <strong>F8</strong> always send voice messages and <strong>Ctrl+F1</strong> to <strong>F8</strong> always send CW messages. The keys do nothing while you type in a text box. Change them in Setup's Keyboard page, where the message keys have their own color.</li>
+<li>An empty message opens the panel instead of keying. In CW a voice message is refused with <strong>Voice messages go out in voice modes. The transmit slice is in CW.</strong> and the radio does not key.</li>
+<li>When another station holds transmit, sending is grayed with <strong>Take transmit</strong>.</li>
+</ul>
+<h2 id="find-rename-and-delete-recordings">Find, rename and delete recordings</h2>
+<ul>
+<li><strong>Recordings panel</strong> (desktop: <strong>Containers &gt; Applets &gt; Recordings</strong>): the six latest, a play button on each, a red row while a slice records. Right-click a row for <strong>Play</strong>, <strong>Rename…</strong>, <strong>Save a copy here…</strong>, <strong>Show in Finder</strong> and <strong>Delete…</strong>.</li>
+<li><strong>Recordings window</strong> (<strong>All recordings…</strong>): totals for what is kept on the Core and its free space, a filter (<strong>All</strong>, <strong>Contact</strong>, <strong>Whole pan</strong>, <strong>Sound</strong>), search, and a table you can sort by any column. <strong>Rename</strong>, <strong>Save sound only</strong> (whole pan), <strong>Save a copy here</strong>, <strong>Show in Finder</strong> (only when the Core runs on this computer) and <strong>Delete</strong> for one or several.</li>
+<li><strong>Phone and iPad:</strong> <strong>Tools &gt; Recordings</strong>. Filter, search, sort, a more button on each row, swipe left, <strong>Select</strong> for several, and the share sheet. A large whole-pan copy warns before it starts. On the iPad, a Recordings panel can also be shown in the right column; turn on <strong>Recordings panel in the column</strong> in <strong>Setup &gt; Recording settings</strong>. It is off at first.</li>
+<li>A rename changes the shown name and the file name on every device.</li>
+<li><strong>Delete</strong> always asks first, and cannot be undone.</li>
+<li><strong>Save a copy here</strong> downloads a copy to this computer or phone. The original stays on the Core.</li>
+</ul>
+<h2 id="recording-settings">Recording settings</h2>
+<p>Desktop: <strong>File &gt; Settings... &gt; Cores &gt; Recordings</strong>. Phone and iPad: <strong>Setup &gt; Recording settings</strong>. The settings belong to the Core, so every device sees the same. With no Core connected, the page is grayed with a note.</p>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Settings</th>
+<th>At first</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>What the Record button keeps</td>
+<td>Your own voice when you transmit; <strong>Put the two sides:</strong> <strong>Together, one after the other</strong>, or <strong>Apart: them on the left, you on the right</strong></td>
+<td>On; together</td>
+</tr>
+<tr>
+<td>Starting and stopping</td>
+<td>Start recording by itself when I transmit; Stop by itself after a number of minutes with nothing heard and no transmit</td>
+<td>Off; on, 2 minutes</td>
+</tr>
+<tr>
+<td>Files</td>
+<td><strong>Save as:</strong> MP3 or WAV (the page shows the size per hour); a name example</td>
+<td>MP3</td>
+</tr>
+<tr>
+<td>Where they are kept</td>
+<td>Which disk; how many and how much space</td>
+<td>The Core's own disk</td>
+</tr>
+<tr>
+<td>Playing back</td>
+<td>Keying while a recording plays sends it on the air; which of EQ, compressor, leveler, CFC and phase rotator stay on while it goes out</td>
+<td>Each off</td>
+</tr>
+</tbody>
+</table>
+<p>An SD card is fine for recordings. If MP3 fails for any reason, the recording is kept as WAV and the Kept notice says <strong>Kept as WAV: the MP3 encoder failed</strong>. A Core without an MP3 encoder offers WAV only and says so.</p>
+<p><strong>Show the VOICE button beside TUNE and MOX</strong> on the desktop page, or <strong>Show the VOICE button beside PTT</strong> in the phone's <strong>Tools &gt; Voice Keyer</strong>, takes VOICE off this device's main screen. The voice keyer panel and the hot keys still send messages.</p>
+<h2 id="the-digital-spectrum-recorder">The Digital Spectrum Recorder</h2>
+<p>The Digital Spectrum Recorder keeps the band on the Core's disk in a loop, so you can go back in time on the pan, hear any signal that was there, and save a stretch. It works like a DVR for television. It is always erasing the oldest to make room; saved stretches are never erased.</p>
+<p>It is on at first on a new Core, using up to 10 GB on the Core's own disk. It starts off in a desktop window running its own radio. If the Core's only disk is an SD card, it stays off and Setup says why in red: connect a USB SSD or NVMe drive (a thumb drive is not enough). How far back it reaches depends on the size limit and the sample rate: about 2.8, 5.5, 11 and 22 GB an hour per receiver at 192, 384, 768 and 1536 kHz.</p>
+<h3 id="go-back-in-time">Go back in time</h3>
+<ol>
+<li>Drag the time strip beside the waterfall back and let go. The pan's slice plays from that moment on the frequency it is tuned to.</li>
+<li>To hear another signal, tune the slice: click or tap the signal, use the dial, or type a frequency. It plays from the moment you are at.</li>
+<li>The waterfall scrolls with the sound (its top row is the moment you hear), the spectrum shows the past, <strong>PAST</strong> shows on the pan (on the phone, on the slice flag), and the S-meter follows. Roundtable says <strong>Paused while you listen to the past.</strong></li>
+<li>Press the red <strong>LIVE</strong> to return to live sound on the frequency you were on before.</li>
+</ol>
+<p>When it cannot play, the waterfall says why. <strong>Nothing was kept at this frequency then.</strong> means the recorder was running, but not over that frequency.</p>
+<p>Further back than the window's own 20 minutes, the Core redraws the waterfall from its disk; the picture dims while it does. The hours map beside the time strip shows every kept hour, newest at the top, shaded by how busy the band was, with a white mark where you are. Click or drag it to jump. Click a time on the strip to type one. Your own transmissions are kept too and marked on the waterfall, so a replayed contact has both sides.</p>
+<p>Keying while rewound takes every rewound slice live, on the frequency it was playing, so you can call the station you went back to.</p>
+<h3 id="save-a-stretch">Save a stretch</h3>
+<ol>
+<li>Press <strong>SAVE</strong> above the hours map. A yellow bracket marks 10 minutes. Drag its ends or middle.</li>
+<li>The box shows the times, the length and the sizes. Choose <strong>Save stretch (whole pan)</strong>, <strong>Save sound only (MP3)</strong> (or <strong>(WAV)</strong>, following the Files choice in Recording settings), or <strong>Cancel</strong>. On the phone, sound only saves the active slice, and the picture holds still while SAVE is open.</li>
+</ol>
+<p>A whole-pan stretch appears in Recordings and opens on the waterfall to replay like rewind. <strong>Play its sound only</strong> plays just its sound.</p>
+<h3 id="recorder-settings">Recorder settings</h3>
+<p>Desktop: <strong>File &gt; Settings... &gt; Cores &gt; Digital Spectrum Recorder</strong>. Phone and iPad: <strong>Setup &gt; Digital Spectrum Recorder</strong>. On or off and its status; which disk; the size limit and how many hours it holds; a bar showing what is in use, where it is writing and the part erased next; and <strong>Erase what is kept now</strong>, which asks first and cannot be undone. If the disk is unplugged, the recorder stops, the strip shows only the window's own 20 minutes, and Setup says the disk is missing.</p>
+<div class="page-next"><a href="/manual/20-phone-preferences.html">Previous chapter</a></div></main></div></body></html>

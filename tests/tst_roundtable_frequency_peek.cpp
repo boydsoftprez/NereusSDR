@@ -13,6 +13,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-02: Review fixes: a drag cut short by a close leaves no drag behind,
+//               the head's buttons show the arrow, and a shrunk pan keeps a
+//               dragged inspector on it. J.J. Boyd (KG4VCF), AI-assisted via
+//               Claude Code / Opus 5.5.
+//   2026-12-01: The head drags it, a reopen keeps the spot, and a double-click
+//               puts it back. Brian Sutton (W4KZO), AI-assisted via Anthropic
+//               Claude Code.
 //   2026-11-18: The details hold still while reports come and go: one Heard by
 //               row per station, Your pan always there off your own frequency.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -221,6 +228,166 @@ class TestRoundtableFrequencyPeek : public QObject {
     Q_OBJECT
 
 private slots:
+    // A dragged spot is saved; no test leaves one for the next.
+    void cleanup() { AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorPos")); }
+
+    void theHeadDragsItAndAReopenKeepsTheSpot()
+    {
+        const auto send = [](QWidget* to, QEvent::Type type, const QPoint& at, Qt::MouseButtons buttons) {
+            QMouseEvent event(type, QPointF(at), QPointF(to->mapToGlobal(at)),
+                              type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, buttons, Qt::NoModifier);
+            QApplication::sendEvent(to, &event);
+        };
+        const QRect below(0, 330, 1100, 300);
+        const QRect above(0, 0, 1200, 300);
+        Pan pan;
+        QSignalSpy moved(pan.peek, &RoundtableFrequencyPeek::moved);
+        pan.peek->setInspectorSpot(below, above, 608);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        const QRect home = pan.peek->geometry();
+        QVERIFY(!pan.peek->dragTopLeftForTest());
+
+        // Pressed on the head, left of its buttons, and dragged up and left.
+        const QPoint grab(20, 10);
+        send(pan.peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
+        send(pan.peek, QEvent::MouseMove, grab + QPoint(-300, -200), Qt::LeftButton);
+        send(pan.peek, QEvent::MouseButtonRelease, grab + QPoint(-300, -200), Qt::NoButton);
+        QCOMPARE(moved.size(), 1);
+        QCOMPARE(pan.peek->geometry().topLeft(), home.topLeft() + QPoint(-300, -200));
+        QCOMPARE(pan.peek->geometry().size(), home.size());
+        const QPoint saved = home.topLeft() + QPoint(-300, -200);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorPos")).toString(),
+                 QStringLiteral("%1,%2").arg(saved.x()).arg(saved.y()));
+        QVERIFY(pan.peek->isOpen());
+
+        // Closed and opened again, as from the strip: it comes back where it was left.
+        const QRect left = pan.peek->geometry();
+        pan.peek->closePeek();
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        QCOMPARE(pan.peek->geometry().topLeft(), left.topLeft());
+        // A new spot from the strip does not pull it back.
+        pan.peek->setInspectorSpot(below, above, 292);
+        QCOMPARE(pan.peek->geometry().topLeft(), left.topLeft());
+
+        // Dragged past the pan's edge, the edge holds it.
+        send(pan.peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
+        send(pan.peek, QEvent::MouseMove, grab + QPoint(-5000, -5000), Qt::LeftButton);
+        send(pan.peek, QEvent::MouseButtonRelease, grab + QPoint(-5000, -5000), Qt::NoButton);
+        QCOMPARE(pan.peek->geometry().topLeft(), QPoint(0, 0));
+
+        // A new view on another pan opens at the saved spot too.
+        Pan other;
+        other.peek->setInspectorSpot(below, above, 608);
+        other.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        other.peek->refresh(talker(), std::nullopt, false);
+        QCOMPARE(other.peek->geometry().topLeft(), QPoint(0, 0));
+
+        // A double-click on the head puts it back under the strip and forgets the spot.
+        QTest::mouseDClick(pan.peek, Qt::LeftButton, Qt::NoModifier, grab);
+        QVERIFY(!pan.peek->dragTopLeftForTest());
+        QCOMPARE(pan.peek->geometry().left(), 292);
+        QCOMPARE(pan.peek->geometry().top(), below.top() + 4);
+        QVERIFY(!AppSettings::instance().value(QStringLiteral("Roundtable/InspectorPos")).isValid());
+    }
+
+    // A press below the head moves nothing.
+    void theBodyDoesNotDrag()
+    {
+        Pan pan;
+        pan.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 608);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        const QRect home = pan.peek->geometry();
+        const QPoint body(20, home.height() / 2);
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(body), QPointF(pan.peek->mapToGlobal(body)),
+                          Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(pan.peek, &press);
+        const QPoint to = body + QPoint(-200, -100);
+        QMouseEvent move(QEvent::MouseMove, QPointF(to), QPointF(pan.peek->mapToGlobal(to)),
+                         Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(pan.peek, &move);
+        QCOMPARE(pan.peek->geometry(), home);
+        QVERIFY(!pan.peek->dragTopLeftForTest());
+    }
+
+    // Closed in the middle of a drag (Escape, ×), the next open starts clean:
+    // a press and move in the body neither moves it nor saves a spot.
+    void aDragCutShortByACloseLeavesNothingBehind()
+    {
+        const auto send = [](QWidget* to, QEvent::Type type, const QPoint& at, Qt::MouseButtons buttons) {
+            QMouseEvent event(type, QPointF(at), QPointF(to->mapToGlobal(at)),
+                              type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, buttons, Qt::NoModifier);
+            QApplication::sendEvent(to, &event);
+        };
+        Pan pan;
+        pan.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 608);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        const QPoint grab(20, 10);
+        send(pan.peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
+        send(pan.peek, QEvent::MouseMove, grab + QPoint(-300, -200), Qt::LeftButton);
+        pan.peek->closePeek();
+
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        const QRect at = pan.peek->geometry();
+        const QVariant savedBefore = AppSettings::instance().value(QStringLiteral("Roundtable/InspectorPos"));
+        const QPoint body(20, at.height() / 2);
+        send(pan.peek, QEvent::MouseButtonPress, body, Qt::LeftButton);
+        send(pan.peek, QEvent::MouseMove, body + QPoint(-200, -100), Qt::LeftButton);
+        send(pan.peek, QEvent::MouseButtonRelease, body + QPoint(-200, -100), Qt::NoButton);
+        QCOMPARE(pan.peek->geometry(), at);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorPos")), savedBefore);
+    }
+
+    // The head's ⋯ and × are buttons, not the handle: they show the arrow.
+    void theHeadButtonsShowTheArrow()
+    {
+        Pan pan;
+        QCOMPARE(pan.close()->cursor().shape(), Qt::ArrowCursor);
+        QCOMPARE(pan.more()->cursor().shape(), Qt::ArrowCursor);
+    }
+
+    // A pan shrunk under a dragged inspector keeps it wholly on the pan, and the
+    // spot it was left at comes back when the pan grows again.
+    void aShrunkPanKeepsADraggedInspectorOnIt()
+    {
+        const auto send = [](QWidget* to, QEvent::Type type, const QPoint& at, Qt::MouseButtons buttons) {
+            QMouseEvent event(type, QPointF(at), QPointF(to->mapToGlobal(at)),
+                              type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, buttons, Qt::NoModifier);
+            QApplication::sendEvent(to, &event);
+        };
+        Pan pan;
+        pan.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 608);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        const QRect home = pan.peek->geometry();
+        const QPoint grab(20, 10);
+        send(pan.peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
+        send(pan.peek, QEvent::MouseMove, grab + QPoint(-300, -200), Qt::LeftButton);
+        send(pan.peek, QEvent::MouseButtonRelease, grab + QPoint(-300, -200), Qt::NoButton);
+        const QPoint spot = home.topLeft() + QPoint(-300, -200);
+        QCOMPARE(pan.peek->geometry().topLeft(), spot);
+        const QString saved = QStringLiteral("%1,%2").arg(spot.x()).arg(spot.y());
+
+        // Too small to hold it at its spot, still big enough to hold it.
+        // (The pan has a smallest size of its own.)
+        const QSize small = QSize(home.width() + 50, home.height() + 50).expandedTo(pan.widget.minimumSize());
+        QVERIFY(!QRect(QPoint(0, 0), small).contains(QRect(spot, home.size())));
+        pan.widget.resize(small);
+        QTRY_COMPARE(pan.widget.size(), small);
+        QTRY_VERIFY(pan.widget.rect().contains(pan.peek->geometry()));
+        QCOMPARE(pan.peek->geometry().size(), home.size());
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorPos")).toString(), saved);
+
+        pan.widget.resize(1200, 640);
+        QTRY_COMPARE(pan.widget.size(), QSize(1200, 640));
+        QTRY_COMPARE(pan.peek->geometry().topLeft(), spot);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorPos")).toString(), saved);
+    }
+
     // D35: the distance and nothing else, and no line at all on your own frequency.
     void theLineSaysHowFar()
     {

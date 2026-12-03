@@ -7,6 +7,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-02: Review fixes: a drag cut short by a close or another button's
+//               release no longer lets the next press in the body drag it, and
+//               the head's buttons show the plain arrow. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-01: Drag by the head to move it; where it was left is kept in
+//               Roundtable/InspectorPos and used on every open. A double-click on
+//               the head puts it back under the strip. Brian Sutton (W4KZO),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-11-16: Review fixes: details opened upward line up with their own left
 //               edge (setInspectorSpot's upwardAnchorLeft) and paint opaque.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -30,6 +38,7 @@
 #include "core/AppSettings.h"
 #include "models/RoundtableModel.h"
 
+#include <QApplication>
 #include <QEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -59,6 +68,7 @@ constexpr int kBackHeight = 22;     // .ins-view button
 constexpr int kWheelNotch = 120;
 constexpr int kWheelPixelsPerNotch = 40;
 const QColor kRuleColor(0x2a, 0x2a, 0x2e);
+const QString kPositionKey = QStringLiteral("Roundtable/InspectorPos");
 
 int actionsHeight()
 {
@@ -113,6 +123,8 @@ RoundtableFrequencyPeek::RoundtableFrequencyPeek(QWidget* parent)
         "QToolButton:hover { background: #26262b; color: #ffffff; }");
     m_close->setStyleSheet(headButton);
     connect(m_close, &QToolButton::clicked, this, &RoundtableFrequencyPeek::closePeek);
+    // The head drags; its buttons are for clicking.
+    m_close->setCursor(Qt::ArrowCursor);
     m_more = new QToolButton(this);
     m_more->setObjectName(QStringLiteral("roundtablePeekMore"));
     m_more->setFocusPolicy(Qt::NoFocus);
@@ -120,6 +132,7 @@ RoundtableFrequencyPeek::RoundtableFrequencyPeek(QWidget* parent)
     m_more->setAccessibleName(QStringLiteral("More"));
     m_more->setToolTip(QStringLiteral("More"));
     m_more->setStyleSheet(headButton);
+    m_more->setCursor(Qt::ArrowCursor);
     connect(m_more, &QToolButton::clicked, this, [this]() {
         emit moreRequested(m_more->mapToGlobal(QPoint(0, m_more->height())));
     });
@@ -142,6 +155,19 @@ RoundtableFrequencyPeek::RoundtableFrequencyPeek(QWidget* parent)
 
     if (parent != nullptr) {
         parent->installEventFilter(this);
+    }
+
+    // Where the user last left it, on any pan and across restarts.
+    // Saved as "x,y": AppSettings keeps strings.
+    const QStringList saved = AppSettings::instance().value(kPositionKey).toString().split(QLatin1Char(','));
+    if (saved.size() == 2) {
+        bool xOk = false;
+        bool yOk = false;
+        const int x = saved.at(0).trimmed().toInt(&xOk);
+        const int y = saved.at(1).trimmed().toInt(&yOk);
+        if (xOk && yOk && x >= 0 && y >= 0) {
+            m_dragTopLeft = QPoint(x, y);
+        }
     }
 }
 
@@ -292,6 +318,9 @@ void RoundtableFrequencyPeek::closePeek()
     m_open = false;
     m_listing = false;
     m_rows.clear();
+    // A drag cut short here is over; the release never comes to this widget.
+    m_pressOffset.reset();
+    m_dragging = false;
     hide();
     emit closed();
 }
@@ -318,6 +347,44 @@ void RoundtableFrequencyPeek::updateTuneButton()
     m_back->setEnabled(!noSlice);
 }
 
+int RoundtableFrequencyPeek::headHeight() const
+{
+    return m_listing ? roundtableFoldListBodyTop() : m_layout.head;
+}
+
+QRect RoundtableFrequencyPeek::dragged(const QRect& wanted) const
+{
+    if (!m_dragTopLeft) {
+        return wanted;
+    }
+    QRect rect(*m_dragTopLeft, wanted.size());
+    // Kept wholly on the pan, whatever its size now.
+    if (const QWidget* host = parentWidget()) {
+        const QRect area = host->rect();
+        rect.moveLeft(std::clamp(rect.left(), 0, std::max(0, area.width() - rect.width())));
+        rect.moveTop(std::clamp(rect.top(), 0, std::max(0, area.height() - rect.height())));
+    }
+    return rect;
+}
+
+void RoundtableFrequencyPeek::resetDragPosition()
+{
+    if (!m_dragTopLeft) {
+        return;
+    }
+    m_dragTopLeft.reset();
+    AppSettings::instance().remove(kPositionKey);
+    if (m_open) {
+        if (m_listing) {
+            fitList();
+        } else {
+            fitToContents();
+        }
+        update();
+    }
+    emit moved();
+}
+
 int RoundtableFrequencyPeek::maxScrollForTest() const
 {
     if (m_listing) {
@@ -341,7 +408,7 @@ void RoundtableFrequencyPeek::fitList()
 {
     ++m_fits;
     const RoundtableDetailsPlacement placed = placeFor(roundtableFoldListHeight(static_cast<int>(m_rows.size())));
-    const QRect wanted = placed.rect;
+    const QRect wanted = dragged(placed.rect);
     m_upward = placed.upward;
     m_bodyHeight = std::max(0, wanted.height() - roundtableFoldListBodyTop());
     m_scroll = std::clamp(m_scroll, 0, maxScrollForTest());
@@ -381,7 +448,7 @@ void RoundtableFrequencyPeek::fitToContents()
         m_layout = roundtableViewLayout(m_view, measureWidth, true, this);
         placed = placeFor(m_layout.total + actionsHeight());
     }
-    const QRect wanted = placed.rect;
+    const QRect wanted = dragged(placed.rect);
     m_upward = placed.upward;
     m_bodyHeight = std::max(0, wanted.height() - m_layout.head - actionsHeight());
     m_scroll = std::clamp(m_scroll, 0, maxScrollForTest());
@@ -407,7 +474,7 @@ void RoundtableFrequencyPeek::paintEvent(QPaintEvent*)
 {
     QPainter painter(this);
     // Over the spectrum a flag may stand under them: nothing shows through.
-    if (m_upward) {
+    if (m_upward || m_dragTopLeft) {
         paintRoundtableDetailsBacking(painter, rect());
     }
     if (m_listing) {
@@ -423,11 +490,32 @@ void RoundtableFrequencyPeek::paintEvent(QPaintEvent*)
 void RoundtableFrequencyPeek::mousePressEvent(QMouseEvent* event)
 {
     event->accept();
+    // Whatever a press began before is over, even if its release never came.
+    m_pressOffset.reset();
+    m_dragging = false;
+    // The head is the handle; its buttons take their own clicks first.
+    if (event->button() == Qt::LeftButton && event->position().toPoint().y() < headHeight()) {
+        m_pressOffset = event->position().toPoint();
+        m_dragging = false;
+        setCursor(Qt::ClosedHandCursor);
+    }
 }
 
 void RoundtableFrequencyPeek::mouseReleaseEvent(QMouseEvent* event)
 {
     event->accept();
+    if (m_pressOffset && event->button() == Qt::LeftButton) {
+        const bool wasDragging = m_dragging;
+        m_pressOffset.reset();
+        m_dragging = false;
+        setCursor(event->position().toPoint().y() < headHeight() ? Qt::OpenHandCursor : Qt::ArrowCursor);
+        if (wasDragging) {
+            AppSettings::instance().setValue(
+                kPositionKey, QStringLiteral("%1,%2").arg(m_dragTopLeft->x()).arg(m_dragTopLeft->y()));
+            emit moved();
+        }
+        return;
+    }
     if (m_listing && event->button() == Qt::LeftButton) {
         const int row = roundtableFoldListRowAt(event->position().toPoint(), rect(), static_cast<int>(m_rows.size()), m_scroll);
         if (row >= 0) {
@@ -439,11 +527,31 @@ void RoundtableFrequencyPeek::mouseReleaseEvent(QMouseEvent* event)
 void RoundtableFrequencyPeek::mouseDoubleClickEvent(QMouseEvent* event)
 {
     event->accept();
+    // A double-click on the head sends it back under the strip.
+    if (event->button() == Qt::LeftButton && event->position().toPoint().y() < headHeight()) {
+        resetDragPosition();
+    }
 }
 
 void RoundtableFrequencyPeek::mouseMoveEvent(QMouseEvent* event)
 {
     event->accept();
+    const QPoint pos = event->position().toPoint();
+    if (m_pressOffset && (event->buttons() & Qt::LeftButton)) {
+        if (!m_dragging && (pos - *m_pressOffset).manhattanLength() < QApplication::startDragDistance()) {
+            return;
+        }
+        m_dragging = true;
+        m_dragTopLeft = mapToParent(pos) - *m_pressOffset;
+        const QRect rect = dragged(geometry());
+        m_dragTopLeft = rect.topLeft();
+        if (rect.topLeft() != geometry().topLeft()) {
+            move(rect.topLeft());
+        }
+        update();
+        return;
+    }
+    setCursor(pos.y() < headHeight() ? Qt::OpenHandCursor : Qt::ArrowCursor);
     if (m_listing) {
         setHoverRow(roundtableFoldListRowAt(event->position().toPoint(), rect(), static_cast<int>(m_rows.size()), m_scroll));
     }
