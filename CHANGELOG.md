@@ -161,7 +161,7 @@ under **iPhone and iPad app** and reach phones and iPads with its next build.
   **File > Settings... > Audio > TX Profile** save the selected profile to a
   `.nereus-tx-profile` file and read one back. The file carries the profile's
   sound, not how your radio is wired. **Diagnostics > Export / Import** has
-  **Open TX Profile…**. In a remote window, importing needs a 2026.11.2
+  **Open TX Profile…**. In a remote window, importing needs a 2026.12.0
   Core; exporting works with older ones. Written by Brian Sutton (W4KZO).
   ([#809](https://github.com/boydsoftprez/NereusSDR/pull/809))
 - **PureSignal on an early Hermes, ANAN-10 or ANAN-100.** With early firmware
@@ -234,26 +234,9 @@ under **iPhone and iPad app** and reach phones and iPads with its next build.
   Keyer**; **Setup > Recording settings** and **Setup > Digital Spectrum
   Recorder**; and the time strip, **LIVE** and **SAVE** on the waterfall. The
   iPad can also show a Recordings panel in its right column. Needs a
-  2026.11.2 Core.
+  2026.12.0 Core.
   ([#797](https://github.com/boydsoftprez/NereusSDR/pull/797),
   [#808](https://github.com/boydsoftprez/NereusSDR/pull/808))
-- **More room in the Roundtable panel on your own frequency.** The grayed
-  **Tune slice A here** button and its **Slice A is already here** note are
-  gone when the slice is already on that frequency, so the list and messages
-  reach down to the message box. Looking at another frequency still shows
-  **Tune slice A here** as before.
-- **The iPhone's Roundtable panel stays where you let go of its grab bar.**
-  Drag the bar to any height, from just one station showing up to full. A drag
-  well below the smallest height closes the panel. A tap on the bar goes
-  between full and your height, and the panel opens at your height again until
-  the app is closed. A receiver flag, a Roundtable tag, the talker card, LIVE,
-  SAVE or the dBm arrows that the panel's top edge would cut in half are hidden
-  until the edge moves off them.
-- **The Roundtable talker card on the band stays put on a busy frequency.** It
-  no longer jumps between under the receiver flag and beside it as reports come
-  and go, and it keeps its height when the first report arrives and when a new
-  one turns the last row into **+N more**.
-  ([#810](https://github.com/boydsoftprez/NereusSDR/pull/810))
 - **RXL on the phone and iPad.** The **Modes** tab has an **RXL** button
   beside **APF** and **RXL (receive leveler)** settings with **Off**,
   **Auto** and **Custom** and the gain it is adding now. The flag shows the

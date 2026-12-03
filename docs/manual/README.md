@@ -1,7 +1,7 @@
 # NereusSDR User Manual
 
-This manual covers NereusSDR 2026.11.2. Read the
-[2026.11.2 release notes](https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.11.2) for changes since
+This manual covers NereusSDR 2026.12.0. Read the
+[2026.12.0 release notes](https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.12.0) for changes since
 2026.11.1, and the
 [2026.11.0 upgrade note](https://nereussdr.com/guides/upgrading-to-2026.11.0.html) if you are coming from
 2026.10.1. Procedures retain their documented source and capture baselines,
@@ -9,7 +9,7 @@ with some release captures and live station checks still pending.
 
 The native iPhone/iPad app is available as a
 [public TestFlight preview](https://testflight.apple.com/join/61K3p3xn). Mobile installation
-is separate from the 2026.11.2 desktop and Core packages. The phone's **Rotor** and **CAT Control** tools need a 2026.10.1 Core. Install
+is separate from the 2026.12.0 desktop and Core packages. The phone's **Rotor** and **CAT Control** tools need a 2026.10.1 Core. Install
 TestFlight on your device, open the invitation and follow its installation steps.
 The app requires your own running NereusCore station. These chapters retain
 their documented source and capture baselines; public availability does not
