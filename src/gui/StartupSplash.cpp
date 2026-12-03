@@ -25,6 +25,11 @@
 //   2026-12-01: Review fix (PR 822): Q_OS_MACOS guards back to Q_OS_MAC
 //               per the project rule. J.J. Boyd (KG4VCF), AI-assisted via
 //               Claude Code / Opus 5.5.
+//   2026-12-03: The splash pictures carry the NereusSDR name in the
+//               website's wordmark (Saira, drawn into the image), and the
+//               1024 px splash is its own file so the app icon stays
+//               plain. J.J. Boyd (KG4VCF), AI-assisted via Claude Code /
+//               Opus 5.5.
 // =================================================================
 
 #include "gui/StartupSplash.h"
@@ -159,13 +164,14 @@ StartupSplash::StartupSplash(QRect available, qreal dpr)
         dpr = screen ? screen->devicePixelRatio() : 1.0;
     }
 
-    // The 640 px copy of NereusSDR.png when it has the pixels this screen
-    // needs; the 1024 px original only for a sharper (Retina) screen.
+    // The 640 px splash picture when it has the pixels this screen needs;
+    // the 1024 px one only for a sharper (Retina) screen. Both carry the
+    // NereusSDR name; the app icon (NereusSDR.png) stays plain.
     const int edge = imageEdgeFor(available);
     const int physicalEdge = qRound(edge * dpr);
     QPixmap photo(physicalEdge <= kSplashAssetEdge
                       ? QStringLiteral(":/icons/NereusSDR-splash.png")
-                      : QStringLiteral(":/icons/NereusSDR.png"));
+                      : QStringLiteral(":/icons/NereusSDR-splash-1024.png"));
     if (photo.width() != physicalEdge) {
         photo = photo.scaled(physicalEdge, physicalEdge, Qt::KeepAspectRatio,
                              Qt::SmoothTransformation);
