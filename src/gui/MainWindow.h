@@ -21,6 +21,13 @@
 //               startRoundtableFromControls() and
 //               m_startRoundtableAfterFirstRun. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-30: presentStartupFrame() and m_startupFramePresented for the
+//               launch splash. Brian Sutton (W4KZO), AI-assisted via xAI
+//               Grok.
+//   2026-11-30: PR 822 review fix round: pulseStartupSplash() and the
+//               owned m_startupSplash replace them; startupStep() names
+//               each startup step on the splash. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-25: m_roundtableControlsApplet. Brian Sutton (W4KZO),
 //               AI-assisted via xAI Grok.
 //   2026-11-16: m_voiceKeyerApplet and showVoiceKeyerPanel() (recording plan Task 12).
@@ -389,6 +396,8 @@ enum class ToastSeverity : int;
 
 class RadioModel;
 class TxHeldIndicator;
+class StartupSplash;
+enum class StartupStep;
 class MeterItem;
 class VfoDisplayItem;
 class DialItem;
@@ -1700,6 +1709,9 @@ private:
     // on the primary screen at the default size.
     void saveMainWindowGeometry();
     bool restoreMainWindowGeometry();
+    // Names a startup step on the launch splash, if there is one. Never
+    // runs the event loop.
+    void startupStep(StartupStep step);
 
     // Task A8 fix round 1 shipped reapplyHardwarePresenceGates(), a second
     // pass ANDing a live hardware query on top of m_chromeBar's fold
@@ -1925,6 +1937,9 @@ private:
     int m_offlineEditsToastCount{0};
     bool m_stationDisconnectRequested{false};
     bool m_initialConnectionStarted{false};
+    // The launch splash, from the start of the constructor to the first
+    // turn of the event loop. Null in a test run.
+    std::unique_ptr<StartupSplash> m_startupSplash;
     bool m_retiringSession{false};
     bool m_connectionPickerManaged{false};
 

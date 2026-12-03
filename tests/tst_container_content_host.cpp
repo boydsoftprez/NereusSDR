@@ -1,5 +1,9 @@
 // no-port-check: NereusSDR-original mixed host integration invariants.
 // Modification history (NereusSDR):
+//   2026-11-30 - PR 822 review fix round: a batch of registry changes sends
+//                 one runtimeChanged at the end of the outermost batch, and
+//                 none when nothing changed. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Claude Code / Opus 5.5.
 //   2026-10-26 - A stack holding one button grid shows whole rows.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - Fix wave round 2 (R2): a signal text unit chosen in the
@@ -604,6 +608,34 @@ private slots:
     // its own flags, as effectiveVisible judges them: hidden on receive
     // (or on transmit while transmitting) and hidden by a macro too. Its
     // entry shows the container again.
+    void runtimeBatchSendsOneSignalAtTheOuterEnd()
+    {
+        ContainerContentRegistry registry;
+        // By name: the class is not exported, so its signal address differs
+        // in a shared-library build.
+        QSignalSpy changes(&registry, SIGNAL(runtimeChanged()));
+        {
+            ContainerContentRegistry::RuntimeChangeBatch outer(registry);
+            registry.setAvailable(QStringLiteral("applet:rx"), false, QStringLiteral("Off"));
+            {
+                ContainerContentRegistry::RuntimeChangeBatch inner(registry);
+                registry.setAvailable(QStringLiteral("applet:tx"), false, QStringLiteral("Off"));
+            }
+            QCOMPARE(changes.count(), 0);
+            registry.setAvailable(QStringLiteral("applet:tx"), true);
+            QCOMPARE(changes.count(), 0);
+        }
+        QCOMPARE(changes.count(), 1);
+        {
+            // The same value again changes nothing, so the batch says nothing.
+            ContainerContentRegistry::RuntimeChangeBatch quiet(registry);
+            registry.setAvailable(QStringLiteral("applet:rx"), false, QStringLiteral("Off"));
+        }
+        QCOMPARE(changes.count(), 1);
+        // Outside a batch each change is sent at once, as before.
+        registry.setAvailable(QStringLiteral("applet:rx"), true);
+        QCOMPARE(changes.count(), 2);
+    }
     void hiddenMenuListsReceiveAndMacroHiddenContainers()
     {
         QTemporaryDir dir; AppSettings settings(dir.filePath("settings.xml"));
