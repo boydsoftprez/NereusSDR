@@ -28,6 +28,10 @@
 //                rows after it are the stall's own frames, each once, as
 //                the screen-thread path draws them. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-03 - A mismatch names the first frame and part that differs
+//                and, for the stall, each wrong row's pixels and levels
+//                (diagnosing failures seen only on CI runners). J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest>

@@ -80,6 +80,11 @@
 //               there and runs in the native-window entry
 //               tst_roundtable_tag_layout_gpu. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
+//   2026-12-03: theTagChildRepaintsOnlyChangedTags waits out the resize
+//               settle timer (its update() repaints the whole tag child)
+//               and the history debounce before measuring, and a failure
+//               lists each paint event. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
