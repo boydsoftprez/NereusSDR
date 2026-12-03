@@ -1140,6 +1140,9 @@ set(CORE_SOURCES
     src/core/WdspThreadCheck.cpp
     src/core/DspControlThread.cpp
     src/core/RxChannel.cpp
+    src/core/dsp/RxLeveler.cpp
+    src/core/dsp/RxPassbandVoice.cpp
+    src/core/dsp/RxStationGate.cpp
     src/core/TxChannel.cpp
     src/models/RadeWaveformModel.cpp
     src/core/session/media/WaveformCodec.cpp
@@ -1200,6 +1203,8 @@ set(CORE_SOURCES
     src/core/dsp/DspAssetStore.cpp
     src/core/MoxController.cpp
     src/core/MicProfileManager.cpp
+    src/core/TxProfileFile.cpp
+    src/core/TxProfileFile.h
     src/core/ParaEqEnvelope.cpp
     src/core/CfcProfile.cpp
     # CW transmit (R-CW-01, R-CW-02): the CW value types and the pitch accessor.
@@ -1878,6 +1883,8 @@ set(GUI_SOURCES
     src/gui/GuiApplication.cpp
     src/gui/GuiApplication.h
     src/gui/MainWindow.cpp
+    src/gui/StartupSplash.cpp
+    src/gui/StartupSplash.h
     src/gui/TxHeldIndicator.cpp
     src/gui/TxHeldIndicator.h
     src/gui/SessionEndSave.cpp
@@ -2394,6 +2401,8 @@ set(GUI_SOURCES
     src/gui/setup/RecordingsSetupPage.cpp
     # Recording plan Task 26: Setup > Cores > Digital Spectrum Recorder.
     src/gui/setup/DsrSetupPage.cpp
+    # PR 808 crash fix: Core disk drop-downs filled in place.
+    src/gui/setup/DiskComboFiller.cpp
     src/gui/setup/TciLogWindow.cpp
     src/gui/setup/HotKeySetupPages.cpp
     src/gui/setup/KeyboardMapWidget.cpp
@@ -2444,6 +2453,7 @@ set(GUI_SOURCES
     src/gui/applets/TunerApplet.cpp
     src/gui/applets/RotorApplet.cpp
     src/gui/applets/RoundtableApplet.cpp
+    src/gui/applets/RoundtableControlsApplet.cpp
     src/gui/applets/AmpApplet.cpp
     src/gui/applets/Rf2ksApplet.cpp
     src/gui/applets/TciApplet.cpp
@@ -2461,6 +2471,10 @@ if(APPLE)
         PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     list(APPEND GUI_SOURCES src/gui/bandstack/BandStackReducedMotion.mm)
     set_source_files_properties(src/gui/bandstack/BandStackReducedMotion.mm
+        PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    # Launch splash: order the tool window on screen without the Qt loop.
+    list(APPEND GUI_SOURCES src/gui/StartupSplashMac.mm)
+    set_source_files_properties(src/gui/StartupSplashMac.mm
         PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     # The Intel present path talks to AppKit. The rest of the file is C++.
     set_source_files_properties(src/gui/SpectrumIntelPresent.cpp
@@ -3078,7 +3092,8 @@ endfunction()
 
 function(nereus_apply_gui_deps target)
     if(APPLE)
-        target_link_libraries(${target} PUBLIC "-framework Cocoa")
+        # QuartzCore commits the launch splash's layer without the Qt event loop.
+        target_link_libraries(${target} PUBLIC "-framework Cocoa" "-framework QuartzCore")
     endif()
     # Intel waterfall present reads QWidgetRepaintManager. The header is
     # private; the core library does not need it.

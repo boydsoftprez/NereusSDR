@@ -11,6 +11,11 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2026-11-18: The roundtable-steady-* scenes: JJ's frequency (an unknown
+//               signal, W4ECN and you on it) with 0, 1 and 2 reports, the dial
+//               near the pan's left and right ends, the details closed and
+//               open, to show nothing moves as reports come and go. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-16: Details opened upward are checked against their own left edge
 //               (past the flag, or the dial's other side) and the flags.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -355,6 +360,11 @@
 //                dsr-setup--sd-card (a Pi with only an SD card: the switch off and the red
 //                warning) and dsr-setup--erase-confirm pose Setup > Cores > Digital Spectrum
 //                Recorder against a fake recordings access, as the dsr-setup mockup does.
+//                AI-assisted implementation via Anthropic Claude Code.
+//   2026-11-17 - J.J. Boyd (KG4VCF), PR 808 screen walk: dsr-rewind--reason-off, --gone,
+//                --rate, --diversity and --no-frequency (each reason's note on the waterfall),
+//                dsr-rewind--roundtable (rewind with the Roundtable strip and panel paused) and
+//                voice-button--switched-off (VOICE off, TUNE and MOX close up).
 //                AI-assisted implementation via Anthropic Claude Code.
 
 #include "models/MainPowerMeter.h"
@@ -7224,6 +7234,62 @@ struct WindowRoundtable {
                                      {QStringLiteral("messages"), QJsonArray{}}});
     }
 
+    // JJ's frequency from his capture, on 7.185 LSB: an unknown signal on the
+    // air, W4ECN and you on the frequency. `reports` says who has a reading of
+    // it: 0 nobody, 1 W4ECN, 2 W4ECN and you.
+    void stripPair(int reports)
+    {
+        rt.live(false);
+        if (model == nullptr) {
+            return;
+        }
+        static constexpr qint64 kDial = 7185000;
+        constexpr qint64 kTurn = 31;
+        const QString home = QStringLiteral("lsb-7184000");
+        const auto station = [&home](const QString& ref, const QString& call) {
+            return QJsonObject{{QStringLiteral("sourceRoom"), home}, {QStringLiteral("ref"), ref},
+                               {QStringLiteral("callsign"), call},   {QStringLiteral("hz"), kDial},
+                               {QStringLiteral("family"), QStringLiteral("lsb")},
+                               {QStringLiteral("keyed"), false}};
+        };
+        const QJsonArray stations{station(QStringLiteral("w4"), QStringLiteral("W4ECN")),
+                                  station(QStringLiteral("me"), QStringLiteral("KG4VCF"))};
+        model->applyRooms(QJsonObject{
+            {QStringLiteral("frequencyVersion"), 1},
+            {QStringLiteral("rooms"), QJsonArray{QJsonObject{{QStringLiteral("id"), home},
+                                                             {QStringLiteral("family"), QStringLiteral("lsb")},
+                                                             {QStringLiteral("state"), QStringLiteral("unknown")},
+                                                             {QStringLiteral("talkers"), QJsonArray{}},
+                                                             {QStringLiteral("stations"), stations}}}}});
+        QJsonArray members;
+        for (int i = 0; i < 2; ++i) {
+            QJsonObject member = stations.at(i).toObject();
+            member.insert(QStringLiteral("you"), i == 1);
+            if (i < reports) {
+                member.insert(QStringLiteral("reading"),
+                              QJsonObject{{QStringLiteral("turn"), kTurn}, {QStringLiteral("dbm"), i == 0 ? -62.0 : -66.0},
+                                          {QStringLiteral("present"), true},
+                                          {QStringLiteral("t"), kRoundtableNow - 3000}});
+            }
+            members.append(member);
+        }
+        const QJsonObject turn{{QStringLiteral("id"), kTurn},
+                               {QStringLiteral("kind"), QStringLiteral("unknown")},
+                               {QStringLiteral("hz"), kDial},
+                               {QStringLiteral("sourceRoom"), home},
+                               {QStringLiteral("start"), kRoundtableNow - 4000},
+                               {QStringLiteral("end"), QJsonValue::Null},
+                               {QStringLiteral("talkers"), QJsonArray{}}};
+        model->applyRoom(QJsonObject{{QStringLiteral("id"), QStringLiteral("lsb-%1").arg(kDial)},
+                                     {QStringLiteral("view"), QStringLiteral("frequency")},
+                                     {QStringLiteral("family"), QStringLiteral("lsb")},
+                                     {QStringLiteral("hz"), kDial},
+                                     {QStringLiteral("members"), members},
+                                     {QStringLiteral("now"), QJsonArray{turn}},
+                                     {QStringLiteral("earlier"), QJsonArray{}},
+                                     {QStringLiteral("messages"), QJsonArray{}}});
+    }
+
     void setLink(RoundtableModel::LinkState state, qint64 since)
     {
         rt.state.applyStationValue("linkSince", since);
@@ -7899,6 +7965,93 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
     stripScene(QStringLiteral("roundtable-strip-details-short"), StripTalk::Talking, 5, 0.80f, 2,
                QStringLiteral("the details opened from your line with under 140 px of waterfall: they open "
                               "upward over the spectrum"));
+
+    // JJ's capture, steady: his frequency with 0, 1 and 2 reports, the dial near
+    // pan 1's right end (as in his window) and near its left end, the details
+    // closed and open. The line, its "Unknown" and the details stay put across
+    // the report counts.
+    const auto steadyScene = [&scenes](int reports, bool rightEnd, bool details) {
+        const QString name = QStringLiteral("roundtable-steady-r%1-%2-%3")
+                                 .arg(reports)
+                                 .arg(rightEnd ? QStringLiteral("right") : QStringLiteral("left"))
+                                 .arg(details ? QStringLiteral("open") : QStringLiteral("closed"));
+        scenes.append({name, QStringLiteral("2v"), false, [name, reports, rightEnd, details](SceneContext& ctx) {
+            onRoundtableClock([&] {
+                WindowRoundtable rt(ctx.model, true);
+                if (rt.model == nullptr) {
+                    ctx.failure = QStringLiteral("the window has no Roundtable model");
+                    return;
+                }
+                runWindowScene(ctx, twoBandPoses(), 0, [&](SceneContext&) { rt.stripPair(reports); });
+                SpectrumWidget* s = panOne(ctx);
+                if (!ctx.failure.isEmpty() || s == nullptr) {
+                    if (ctx.failure.isEmpty()) {
+                        ctx.failure = QStringLiteral("%1: no pan 1").arg(name);
+                    }
+                    return;
+                }
+                // The dial 90 px in from the pan's right or left end.
+                const double span = s->bandwidth();
+                const double savedCenter = s->centerFrequency();
+                const QRect spec = s->roundtableTagSpectrumRectForTest();
+                const double hzPerPixel = spec.width() > 0 ? span / spec.width() : 0.0;
+                const double fromDial = span / 2.0 - 90.0 * hzPerPixel;
+                s->setFrequencyRange(7185000.0 + (rightEnd ? -fromDial : fromDial), span);
+                pump(kFinalSettleMs);
+                const auto restore = [&]() {
+                    if (auto* open = s->findChild<RoundtableFrequencyPeek*>(); open != nullptr && open->isOpen()) {
+                        open->closePeek();
+                    }
+                    s->setFrequencyRange(savedCenter, span);
+                    pump(kTabSettleMs);
+                };
+                if (details) {
+                    QRect line;
+                    for (const auto& hit : s->roundtableTagHitsForTest()) {
+                        if (hit.kind == SpectrumWidget::RoundtableTagHit::Kind::Card) {
+                            line = hit.rect;
+                        }
+                    }
+                    if (line.isNull()) {
+                        ctx.failure = QStringLiteral("%1: no line in pan 1's strip to click").arg(name);
+                        restore();
+                        return;
+                    }
+                    sendMouse(s, QEvent::MouseButtonPress, line.center(), Qt::LeftButton, Qt::LeftButton);
+                    sendMouse(s, QEvent::MouseButtonRelease, line.center(), Qt::LeftButton, Qt::NoButton);
+                    pump(kFinalSettleMs);
+                }
+                captureWindow(ctx, name);
+                const RoundtableStripLinePlacement line = s->roundtableStripLineForTest();
+                QJsonObject check{{QStringLiteral("check"), QStringLiteral("roundtable-steady")},
+                                  {QStringLiteral("scene"), name},
+                                  {QStringLiteral("lineLeft"), line.line.left()},
+                                  {QStringLiteral("lineRight"), line.line.right()},
+                                  {QStringLiteral("readings"), line.readings},
+                                  {QStringLiteral("more"), line.moreReadings}};
+                if (auto* open = s->findChild<RoundtableFrequencyPeek*>(); open != nullptr && open->isOpen()) {
+                    const QRect rect = open->inspectorRect();
+                    check.insert(QStringLiteral("details"), QStringLiteral("%1,%2 %3x%4")
+                                                                .arg(rect.left()).arg(rect.top())
+                                                                .arg(rect.width()).arg(rect.height()));
+                }
+                ctx.checks.append(check);
+                ctx.notes.append(QStringLiteral("an unknown signal on 7.185 LSB, W4ECN and you on it, %1 of 2 reporting; "
+                                                "dial near pan 1's %2 end; details %3")
+                                     .arg(reports)
+                                     .arg(rightEnd ? QStringLiteral("right") : QStringLiteral("left"))
+                                     .arg(details ? QStringLiteral("open") : QStringLiteral("closed")));
+                restore();
+            });
+        }});
+    };
+    for (const bool rightEnd : {true, false}) {
+        for (const bool details : {false, true}) {
+            for (int reports = 0; reports <= 2; ++reports) {
+                steadyScene(reports, rightEnd, details);
+            }
+        }
+    }
 
     // Slice A's flag line: live in room 7.185 (six there, W1TLK talking),
     // two messages naming you, you transmitting there, offline and
@@ -9488,6 +9641,33 @@ void sceneVoiceButton(SceneContext& ctx, const QString& name, VoiceButtonPose po
     }
 }
 
+// PR 808 screen walk: Setup > Cores > Recordings' "Show the VOICE button"
+// switch off. VOICE leaves the TX row and TUNE and MOX close up; the
+// switch is put back on after the capture.
+void sceneVoiceButtonOff(SceneContext& ctx, const QString& name)
+{
+    ctx.provenance = provProposed();
+    VoiceButton* voice = nullptr;
+    runWindowScene(ctx, recPlayPoses(), 0,
+                   [&voice](SceneContext& c) { voice = poseVoiceButton(c, VoiceButtonPose::Idle); });
+    if (!ctx.failure.isEmpty() || voice == nullptr) {
+        return;
+    }
+    VoiceButton::setShownSetting(false);
+    pump(kFinalSettleMs);
+    if (voice->button() != nullptr && voice->button()->isVisible()) {
+        ctx.failure = QStringLiteral("VOICE is still in the TX row with the switch off");
+    } else {
+        captureWindow(ctx, name);
+        if (auto* tx = ctx.window->findChild<TxApplet*>(); tx != nullptr) {
+            addDetail(ctx, name + QStringLiteral("--tx"), tx);
+        }
+    }
+    VoiceButton::setShownSetting(true);
+    pump(kSettleMs);
+    ctx.notes.append(QStringLiteral("this computer's VoiceButtonShown switched off for the capture, then back on"));
+}
+
 // ---- Recording plan Task 24: rewind on the waterfall ----
 // Slice A at 7.185.000 LSB on one pan, as the dsr-rewind mockups show it,
 // the waterfall's clock on the mockup's afternoon (14:32 UTC on 14 November
@@ -9664,7 +9844,7 @@ void poseDsrRewind(SceneContext& ctx, DsrRewindPose pose, const PanSpectrum& ban
                                     "rows are drawn from the pose's band"));
 }
 
-void sceneDsrRewind(SceneContext& ctx, const QString& name, DsrRewindPose pose)
+void sceneDsrRewind(SceneContext& ctx, const QString& name, DsrRewindPose pose, const QString& note = QString())
 {
     ctx.provenance = provProposed();
     const QVector<PanPose> poses = dsrRewindPoses();
@@ -9683,11 +9863,82 @@ void sceneDsrRewind(SceneContext& ctx, const QString& name, DsrRewindPose pose)
             sw->setWaterfallClockForTest(
                 [started] { return kDsrSceneNowMs + (QDateTime::currentMSecsSinceEpoch() - started); });
         },
-        [pose, band](SceneContext& c) { poseDsrRewind(c, pose, band); });
+        [pose, band, note](SceneContext& c) {
+            poseDsrRewind(c, pose, band);
+            // PR 808 screen walk: a reason the past cannot play, as its note on the waterfall.
+            if (c.failure.isEmpty() && !note.isEmpty()) {
+                if (SpectrumWidget* sw = spectrumFor(c.window, panIdAt(0)); sw != nullptr) {
+                    sw->showDsrNote(note);
+                    pump(kSettleMs);
+                }
+            }
+        });
     if (!ctx.failure.isEmpty()) {
         return;
     }
     captureWindow(ctx, name);
+}
+
+// PR 808 screen walk: rewind and main's Roundtable strip (PRs 804 and 805)
+// on the same pan: W1TLK talking on 7.185 LSB with listeners, Slice A
+// playing 13:05 from this window, and the docked Roundtable panel paused
+// while the slice plays the past.
+void sceneDsrRewindRoundtable(SceneContext& ctx, const QString& name)
+{
+    ctx.provenance = provProposed();
+    const QVector<PanPose> poses = dsrRewindPoses();
+    const PanSpectrum band = poses.constFirst().spectrum;
+    const qint64 started = QDateTime::currentMSecsSinceEpoch();
+    onRoundtableClock([&] {
+        WindowRoundtable rt(ctx.model, true);
+        if (rt.model == nullptr) {
+            ctx.failure = QStringLiteral("the window has no Roundtable model");
+            return;
+        }
+        runWindowScene(
+            ctx, poses, 0,
+            [&rt, started](SceneContext& c) {
+                rt.strip(WindowRoundtable::StripTalk::Talking, 5);
+                if (SpectrumWidget* sw = spectrumFor(c.window, panIdAt(0)); sw != nullptr) {
+                    sw->setWaterfallClockForTest(
+                        [started] { return kDsrSceneNowMs + (QDateTime::currentMSecsSinceEpoch() - started); });
+                }
+            },
+            [band](SceneContext& c) { poseDsrRewind(c, DsrRewindPose::Past, band); });
+        if (!ctx.failure.isEmpty()) {
+            return;
+        }
+        auto* applet = ctx.window->findChild<RoundtableApplet*>();
+        if (applet != nullptr && applet->panel() != nullptr) {
+            const qint64 rewoundMs =
+                QDateTime(QDate(2026, 11, 14), QTime(13, 5, 12), QTimeZone::utc()).toMSecsSinceEpoch();
+            QJsonArray rewound;
+            rewound.append(QJsonObject{{QStringLiteral("slice"), 0},
+                                       {QStringLiteral("utcNs"), rewoundMs * 1000000LL},
+                                       {QStringLiteral("frequencyHz"), 7185000},
+                                       {QStringLiteral("liveFrequencyHz"), 7185000}});
+            applet->notePastDocument(QJsonObject{{QStringLiteral("dsr"),
+                                                  QJsonObject{{QStringLiteral("rewound"), rewound}}}});
+            for (QWidget* up = applet->parentWidget(); up != nullptr; up = up->parentWidget()) {
+                if (auto* area = qobject_cast<QScrollArea*>(up)) {
+                    area->ensureWidgetVisible(applet, 0, 0);
+                    break;
+                }
+            }
+        } else {
+            ctx.notes.append(QStringLiteral("no Roundtable applet in the window to pause"));
+        }
+        pump(kFinalSettleMs);
+        captureWindow(ctx, name);
+        if (applet != nullptr) {
+            addDetail(ctx, name + QStringLiteral("--applet"), applet);
+            ctx.checks.append(QJsonObject{{QStringLiteral("check"), QStringLiteral("roundtable-paused-for-past")},
+                                          {QStringLiteral("paused"), applet->panel()->pausedForPast()}});
+            applet->notePastDocument(QJsonObject{});
+        }
+        ctx.notes.append(QStringLiteral("the Roundtable strip from a frequency-first server and the first pan's "
+                                        "rewind from a fake recordings access, on one pan"));
+    });
 }
 
 void sceneFlagFoldTwoBand(SceneContext& ctx, const QString& name)
@@ -11750,6 +12001,25 @@ QVector<Scene> fixedScenes()
         scenes.append({name, QStringLiteral("1"), false,
                        [name, p](SceneContext& ctx) { sceneDsrRewind(ctx, name, p); }, true});
     }
+    // ---- PR 808 screen walk: the reasons on the waterfall, Roundtable and rewind, VOICE off ----
+    for (const auto& [suffix, note] : std::initializer_list<std::pair<const char*, const char*>>{
+             {"reason-off", "The Digital Spectrum Recorder is off. Turn it on in Setup."},
+             {"reason-gone", "That moment is no longer kept."},
+             {"reason-rate", "That moment was kept at another sample rate."},
+             {"reason-diversity", "Turn diversity off to rewind that slice."},
+             {"reason-no-frequency", "Nothing was kept at this frequency then."}}) {
+        const QString name = QStringLiteral("dsr-rewind--") + QLatin1String(suffix);
+        const QString text = QString::fromUtf8(note);
+        scenes.append({name, QStringLiteral("1"), false,
+                       [name, text](SceneContext& ctx) { sceneDsrRewind(ctx, name, DsrRewindPose::Past, text); },
+                       true});
+    }
+    scenes.append({QStringLiteral("dsr-rewind--roundtable"), QStringLiteral("2v"), false,
+                   [](SceneContext& ctx) { sceneDsrRewindRoundtable(ctx, QStringLiteral("dsr-rewind--roundtable")); },
+                   true});
+    scenes.append({QStringLiteral("voice-button--switched-off"), QStringLiteral("1"), false,
+                   [](SceneContext& ctx) { sceneVoiceButtonOff(ctx, QStringLiteral("voice-button--switched-off")); },
+                   true});
     // ---- Recording plan Task 25: saving a stretch ----
     for (const auto& [suffix, pose] : std::initializer_list<std::pair<const char*, DsrRewindPose>>{
              {"bracket", DsrRewindPose::SaveBracket}, {"box", DsrRewindPose::SaveBox}}) {

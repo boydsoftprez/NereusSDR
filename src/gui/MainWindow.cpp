@@ -11,6 +11,57 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-01: A Roundtable Stop closes the frequency view over the pan
+//               (refreshRoundtablePeek); it stayed open on cached rooms.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-30: A splash (NereusSDR.png, a border, and a cycling
+//               Loading line) stays up until the main window is built.
+//               The radio window is shown after that. On macOS the menu
+//               bar stays the window's menu bar, so File, Radio, and the
+//               rest stay on the screen menu bar. Brian Sutton (W4KZO),
+//               AI-assisted via xAI Grok.
+//   2026-11-28: File > Settings and Quit keep NoRole before they join the
+//               menu. On macOS the default text rule had already moved
+//               "Settings..." out of File, and a later setMenuRole did not
+//               put it back. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-28: Startup attaches every applet and registers every container
+//               factory in one batch (ContainerContentRegistry::
+//               beginRuntimeChanges). Each change was rebuilding the whole
+//               workspace, about 18 s. The pan is also shown before that
+//               build (presentStartupFrame). Brian Sutton (W4KZO),
+//               AI-assisted via xAI Grok.
+//   2026-11-30: PR 822 review fix round. The constructor no longer runs
+//               the event loop: the splash is repainted directly, so work
+//               queued for after startup runs after the constructor, as
+//               before. The splash goes on the first turn of the event
+//               loop, before any first-run dialog, and the coordinator
+//               shows the window as before. The early geometry restore in
+//               the middle of buildUI is gone. The batch of workspace
+//               changes uses a scoped guard. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-30: JJ's decision on PR 822: on macOS the menus stay in the
+//               window's title strip (Sub-Phase 10 option D), as before
+//               this PR. The move to the screen menu bar, the title strip
+//               inside the central widget and the Core-stop message offset
+//               for it are undone. Settings and Quit keep NoRole. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-30: JJ's decisions on the PR 822 splash: launch only (no
+//               splash on a Core switch), and it names each startup step
+//               (startupStep) with a progress bar. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-26: The Roundtable controls applet's Start and Hide your status
+//               grey with Spot Hub's reasons
+//               (refreshRoundtableControlsAvailability), and its Start asks
+//               "Roundtable is public" first while unanswered
+//               (startRoundtableFromControls); a question closed with the
+//               window lets the next Start ask again. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-25: The Roundtable controls applet, Start/Stop and Hide your
+//               status, wired to the same spot source host as Spot Hub.
+//               Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-17: The Setup dialog's gate for transmitSettingsVersion 17
+//               (TX Profile's Import...). Brian Sutton (W4KZO), AI-assisted
+//               via xAI Grok.
 //   2026-11-16: Any tune of a pan's slice reaches its DsrRewindLink
 //               (sliceTuned): in the past it plays from the top row, or
 //               says nothing was kept at that frequency then. J.J. Boyd
@@ -27,6 +78,9 @@
 //   2026-11-16: Every pan shows the Roundtable strip while Roundtable is on
 //               (refreshRoundtableTags, roundtableStripShownFor). J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-15: Each stream's Auto AGC-T frame also goes to the receive
+//               leveler's station check (feedRxLevelerSpectrum).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-06: A pan raises the wideband flag only for a slice this window
 //               controls, not one it only listens to, JJ's decision.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -1432,6 +1486,7 @@ warren@wpratt.com
 //============================================================================================//
 
 #include "MainWindow.h"
+#include "StartupSplash.h"
 #include "TxHeldIndicator.h"
 #include "gui/ScopedChildWidget.h"
 #include "gui/recordings/DsrRewindLink.h"
@@ -1656,6 +1711,7 @@ warren@wpratt.com
 #include "applets/TunerApplet.h"
 #include "applets/RotorApplet.h"
 #include "applets/RoundtableApplet.h"
+#include "applets/RoundtableControlsApplet.h"
 // Phase 23: TCI server + applets (guarded so non-WebSocket builds still compile)
 #ifdef HAVE_WEBSOCKETS
 #  include "applets/TciApplet.h"
@@ -1935,6 +1991,21 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     };
     traceStartup("radio model initialized");
 
+    // The splash is for launch only: a later window (a Core switch) makes
+    // none (JJ, PR 822).
+    if (!firstRunPromptsBarredForTestRun() && StartupSplash::claimLaunch()) {
+        m_startupSplash = std::make_unique<StartupSplash>();
+        m_startupSplash->start();
+        // The splash goes on the first turn of the event loop. The
+        // coordinator has shown this window by then, and this is queued
+        // ahead of every startup job queued below (the first-run dialogs
+        // among them), so none of them opens under the splash. The bar is
+        // filled just before.
+        QTimer::singleShot(0, this, [this] {
+            if (m_startupSplash) { m_startupSplash->finish(); }
+            m_startupSplash.reset();
+        });
+    }
     connect(m_radioModel, &RadioModel::miniFilterResponseChanged, this,
             [this](int sliceId) {
         const auto found = m_miniProducers.find(sliceId);
@@ -2077,6 +2148,7 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     traceStartup("before building UI");
     buildUI();
     traceStartup("after building UI");
+    startupStep(StartupStep::BuildingMenus);
     buildMenuBar();
     traceStartup("after building menu bar");
 
@@ -2583,6 +2655,7 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     }, this);
 
     // The status bar's ☰ and the panel it hides both exist by now.
+    startupStep(StartupStep::RestoringWindow);
     restoreContainerPanelHidden();
 
     // Issue #206 — restore last session's window position, size, and
@@ -4515,6 +4588,7 @@ void MainWindow::startInitialConnection()
 {
     if (m_shuttingDown || m_initialConnectionStarted) { return; }
     m_initialConnectionStarted = true;
+    startupStep(StartupStep::Connecting);
     if (m_station.isRemote()) {
         connectToStation();
     } else if (desktopHosting()) {
@@ -7694,9 +7768,14 @@ FFTEngine* MainWindow::ensureStreamWired(int streamIndex)
     m_streamNoiseFloors.insert(streamIndex, nf);
     if (m_radioModel) { m_radioModel->setStreamNoiseFloorTracker(streamIndex, nf); }
     connect(engine, &FFTEngine::autoAgcFrameReady, this,
-            [nf](int, const QVector<float>& binsDbm, quint64 epoch) {
+            [this, nf, streamIndex](int, const QVector<float>& binsDbm, quint64 epoch) {
         static constexpr float kFrameIntervalMs = 33.0f;
         nf->feedForEpoch(binsDbm, kFrameIntervalMs, epoch);
+        // The same frame for the receive leveler's station check
+        // (RadioModel::feedRxLevelerSpectrum, NereusSDR-original).
+        if (m_radioModel) {
+            m_radioModel->feedRxLevelerSpectrum(streamIndex, binsDbm);
+        }
     });
     // Rulings wave R2: every FFT size change, wherever it came from (a
     // pan's Display pill, Setup, a station setting change), restarts this
@@ -8543,7 +8622,10 @@ void MainWindow::refreshRoundtablePeek()
     if (!m_roundtablePeek->isOpen()) { return; }
     const RoundtableModel* roundtable = m_radioModel ? m_radioModel->roundtableModel() : nullptr;
     const SliceModel* active = activeSliceForWindow();
-    if (!roundtable) {
+    // Stopped (Spot Hub's or the controls applet's Stop) or unavailable: the
+    // view goes with the strip. A dropped link is not Off and keeps it open
+    // on last known (D27).
+    if (!roundtable || !roundtableStripShownFor(roundtable)) {
         closeRoundtablePeek();
         return;
     }
@@ -10804,6 +10886,11 @@ bool MainWindow::restoreMainWindowGeometry()
     return true;
 }
 
+void MainWindow::startupStep(StartupStep step)
+{
+    if (m_startupSplash) { m_startupSplash->setStep(step); }
+}
+
 void MainWindow::buildUI()
 {
     QElapsedTimer uiTimer;
@@ -10815,6 +10902,7 @@ void MainWindow::buildUI()
             qInfo() << "Main window UI:" << stage << uiTimer.elapsed() << "ms";
         }
     };
+    startupStep(StartupStep::BuildingPanels);
     m_clarityRegistry = new PanClarityRegistry(m_radioModel, this);
     // Display pill plan Task 13: Clarity holds after an un-key for as long
     // as the pan itself does.
@@ -11178,6 +11266,18 @@ void MainWindow::buildUI()
         });
     }
 
+    // The pan is in the window. The window stays hidden until the
+    // coordinator shows it after the constructor; its saved geometry is
+    // restored last in the constructor (issue #525).
+    m_mainSplitter->addWidget(spectrumPane);
+    if (WorkspacePreview::enabled()) {
+        m_edgeDockArea = new EdgeDockArea(m_mainSplitter, spectrumPane, this);
+        setCentralWidget(m_edgeDockArea);
+    } else {
+        setCentralWidget(m_mainSplitter);
+    }
+    startupStep(StartupStep::AddingControls);
+
     // Phase 3F Sub-Epic E Task 3: the badge clicks are armed for every pan
     // from the countChanged hook above, alongside the status-overlay
     // triggers. See wirePanBadgeHandlers.
@@ -11301,16 +11401,8 @@ void MainWindow::buildUI()
     syncZoomBarToActivePan();
     QTimer::singleShot(0, this, [this]() { syncZoomBarToActivePan(); });
 
-    m_mainSplitter->addWidget(spectrumPane);
-
-    // Right side: Container #0 will be added by ContainerManager
-    if (WorkspacePreview::enabled()) {
-        // Workspace preview: strips on all four edges around the spectrum.
-        m_edgeDockArea = new EdgeDockArea(m_mainSplitter, spectrumPane, this);
-        setCentralWidget(m_edgeDockArea);
-    } else {
-        setCentralWidget(m_mainSplitter);
-    }
+    // The splitter is already the central widget (set above).
+    // Container #0 is added by ContainerManager below.
 
     // --- Container Infrastructure (Phase 3G-1) ---
     m_containerManager = new ContainerManager(m_panColumn, m_mainSplitter, this);
@@ -11948,8 +12040,10 @@ void MainWindow::buildUI()
     // cache readiness above keeps every disconnected radio reading unavailable.
     m_meterPoller->start();
 
+    startupStep(StartupStep::RestoringLayout);
     m_containerManager->restoreState();
     traceUi("after restoring containers");
+    startupStep(StartupStep::SettingUpApplets);
     for (auto* c : m_containerManager->allContainers()) {
         wireContainerControls(c);
         if (auto* host = m_containerManager->contentHost(c->id())) {
@@ -11968,6 +12062,7 @@ void MainWindow::buildUI()
     // the applet panel is always populated regardless of restore path.
     populateDefaultMeter();
     traceUi("after populating default meter");
+    startupStep(StartupStep::FinishingWorkspace);
     m_containerManager->restoreSplitterState();
 
     // Phase 3P-I-a T17 — initial push. `containerAdded` fires during
@@ -14068,6 +14163,20 @@ void MainWindow::populateDefaultMeter()
     // Roundtable tab.
     m_roundtableApplet = new RoundtableApplet(m_radioModel);
     panel->addApplet(m_roundtableApplet);
+    // Start, Stop and Hide your status, without opening Spot Hub. Start and
+    // Stop are the Spot Hub buttons; the checkbox writes setHidden.
+    m_roundtableControlsApplet = new RoundtableControlsApplet(m_radioModel);
+    panel->addApplet(m_roundtableControlsApplet);
+    if (SpotSourceHost* host = m_radioModel ? m_radioModel->spotSourceHost() : nullptr) {
+        // Start asks "Roundtable is public" first, as Spot Hub's tab and
+        // the Roundtable flag do.
+        connect(m_roundtableControlsApplet, &RoundtableControlsApplet::startRequested,
+                this, &MainWindow::startRoundtableFromControls);
+        connect(m_roundtableControlsApplet, &RoundtableControlsApplet::stopRequested,
+                host, &SpotSourceHost::stopRoundtable);
+        m_roundtableControlsApplet->setSourceHost(host);
+    }
+    refreshRoundtableControlsAvailability();
     traceMeter("after accessory and Roundtable applets");
     // This window's own slice, so the label, the stream and Tune agree and a hosting
     // window never moves a slice another device controls. activeSliceChanged is not
@@ -14418,6 +14527,7 @@ void MainWindow::populateDefaultMeter()
     m_appletsById[QStringLiteral("Tuner")]      = m_tunerApplet;
     m_appletsById[QStringLiteral("Rotor")]      = m_rotorApplet;
     m_appletsById[QStringLiteral("Roundtable")] = m_roundtableApplet;
+    m_appletsById[QStringLiteral("RoundtableControls")] = m_roundtableControlsApplet;
     m_appletsById[QStringLiteral("RfKit")]      = m_rfKitApplet;
     m_appletsById[QStringLiteral("Cat")]        = m_catApplet;
     m_appletsById[QStringLiteral("Cwx")]        = m_cwxApplet;
@@ -14482,6 +14592,9 @@ void MainWindow::populateDefaultMeter()
     // Roundtable plan Task 13: shown by default (design 11.2 Panel).
     m_appletVis->registerApplet(QStringLiteral("Roundtable"),
                                 QStringLiteral("Roundtable"),   true);
+    // Start, Stop and Hide your status. Shown by default, under Roundtable.
+    m_appletVis->registerApplet(QStringLiteral("RoundtableControls"),
+                                QStringLiteral("Roundtable controls"), true);
     m_appletVis->registerApplet(QStringLiteral("Cat"),QStringLiteral("CAT"),true);
     // CWX: placed hidden, as Thetis's CWX form is closed until opened, so
     // no other screen changes; Tools > CWX, the status-bar CWX label and
@@ -14534,6 +14647,10 @@ void MainWindow::populateDefaultMeter()
     const bool rfKitOn = m_radioModel && m_radioModel->rfKitEnabled();
     m_appletVis->setAvailable(QStringLiteral("RfKit"), rfKitOn, appletUnavailableReason(QStringLiteral("RfKit")));
 
+    // One workspace rebuild for every availability change and factory
+    // registered below. Each one on its own rebuilds every container.
+    std::optional<ContainerContentRegistry::RuntimeChangeBatch> runtimeBatch;
+    runtimeBatch.emplace(*m_containerManager->contentRegistry());
     // Apply initial visibility state from the controller (in case
     // AppSettings already had values from a prior session).
     // Uses effective visibility (user pref AND available).
@@ -14634,10 +14751,6 @@ void MainWindow::populateDefaultMeter()
     panel->clearHeaderWidget();
     traceMeter("after registering applet visibility");
     auto* registry = m_containerManager->contentRegistry();
-    const auto previousGeneration = registry->generation();
-    // Each registry notification reconciles the entire workspace. Publish
-    // the initial applets and factories together once they are all registered.
-    QSignalBlocker registryNotifications(registry);
     registry->attachSingleton("applet:s_meter", panel->smeterWidget());
     for (const auto& descriptor : registry->descriptors()) {
         if (descriptor.singleton && descriptor.typeId != "applet:s_meter") { registry->setAvailable(descriptor.typeId, false, tr("The live applet is not available in this session")); }
@@ -14682,10 +14795,7 @@ void MainWindow::populateDefaultMeter()
         // entry, and opens on the page that entry names.
         registerPhoneCwSectionContent(*registry, m_phoneCwApplet);
     }
-    registryNotifications.unblock();
-    if (registry->generation() != previousGeneration) {
-        emit registry->runtimeChanged();
-    }
+    runtimeBatch.reset();
     if (auto* host = m_containerManager->contentHost(c0->id())) { host->setBannerMenu(m_bannerAppletsMenu); }
     if (!m_containerManager->storageError().isEmpty()) {
         showToast(tr("Container layout is read-only: %1").arg(m_containerManager->storageError()), ToastSeverity::Warning, 6000);
@@ -14802,17 +14912,22 @@ void MainWindow::buildMenuBar()
     QMenu* fileMenu = menuBar()->addMenu(QStringLiteral("&File"));
 
     {
-        QAction* settingsAction = fileMenu->addAction(QStringLiteral("&Settings..."),
-            this, [this]() {
-                auto* dialog = createSetupDialog();
-                if (dialog == nullptr) {
-                    return;  // the gate refused and has already said why
-                }
-                dialog->show();
-            });
+        // Role before the action joins the menu bar. The default role reads
+        // the text, treats "Settings..." as the application preferences item,
+        // and on macOS removes it from File. Setting NoRole afterwards does
+        // not put it back.
+        auto* settingsAction = new QAction(QStringLiteral("&Settings..."), this);
+        settingsAction->setMenuRole(QAction::NoRole);
         settingsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Comma));
-        settingsAction->setMenuRole(QAction::NoRole);  // Keep in File menu, don't let macOS move it
         settingsAction->setToolTip(QStringLiteral("Open application settings"));
+        connect(settingsAction, &QAction::triggered, this, [this]() {
+            auto* dialog = createSetupDialog();
+            if (dialog == nullptr) {
+                return;  // the gate refused and has already said why
+            }
+            dialog->show();
+        });
+        fileMenu->addAction(settingsAction);
     }
 
     {
@@ -14842,8 +14957,13 @@ void MainWindow::buildMenuBar()
 
     fileMenu->addSeparator();
 
-    fileMenu->addAction(QStringLiteral("&Quit"), QKeySequence(Qt::CTRL | Qt::Key_Q),
-                        qApp, &QApplication::quit);
+    // Same text rule as Settings: "Quit" is taken for the application menu
+    // unless the role is set before the action is added.
+    auto* quitAction = new QAction(QStringLiteral("&Quit"), this);
+    quitAction->setMenuRole(QAction::NoRole);
+    quitAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Q));
+    connect(quitAction, &QAction::triggered, qApp, &QApplication::quit);
+    fileMenu->addAction(quitAction);
 
     // =========================================================================
     // RADIO
@@ -20424,7 +20544,8 @@ SetupDialog* MainWindow::createSetupDialog()
         // transmit pins, pin actions and transmit calibration.
         // And version 11, Transmit > Power's "Disable HF PA".
         // CW transmit (R-CW-03): and version 16, Setup > DSP > CW.
-        for (const int version : {2, 3, 4, 5, 6, 8, 11, kTransmitSettingsCwVersion}) {
+        for (const int version : {2, 3, 4, 5, 6, 8, 11, kTransmitSettingsCwVersion,
+                                   kTransmitSettingsTxProfileFileVersion}) {
             dialog->setTransmitSettingsPermitted(transmitSettingsPermitted(version),
                                                  transmitSettingsReason(version), version);
         }
@@ -20665,6 +20786,8 @@ void MainWindow::refreshSpotHubAvailability()
     // every source itself. A remote window's Spot Hub edits the Core's
     // settings (Setup's words while there is no Core session) and asks the
     // Core to run the station's sources.
+    // The Roundtable controls panel follows the same Core.
+    refreshRoundtableControlsAvailability();
     if (!m_spotHubDialog || m_radioModel == nullptr) {
         return;
     }
@@ -20688,6 +20811,77 @@ void MainWindow::refreshSpotHubAvailability()
     const bool roundtable = m_stationClient != nullptr && m_stationClient->roundtableAvailable();
     m_spotHubDialog->setStationRoundtableAvailable(
         roundtable, IStationLink::roundtableUnavailableReason());
+}
+
+void MainWindow::refreshRoundtableControlsAvailability()
+{
+    // Spot Hub's Roundtable actions (SpotHubDialog::applyRoundtableAvailability):
+    // a Core that runs Roundtable and runs the station's spot sources. A
+    // window running its own radio runs both itself.
+    if (!m_roundtableControlsApplet || m_radioModel == nullptr) {
+        return;
+    }
+    if (m_radioModel->ownsLocalDsp()) {
+        m_roundtableControlsApplet->setStationAvailable(true, QString());
+        return;
+    }
+    const bool roundtable = m_stationClient != nullptr && m_stationClient->roundtableAvailable();
+    const bool sources = m_stationClient != nullptr && m_stationClient->spotSourcesAvailable();
+    QString reason;
+    if (!roundtable) {
+        reason = IStationLink::roundtableUnavailableReason();
+    } else if (!sources) {
+        reason = stationSettingsAvailable() ? IStationLink::spotSourcesUnavailableReason()
+                                            : stationSettingsReason();
+    }
+    m_roundtableControlsApplet->setStationAvailable(roundtable && sources, reason);
+}
+
+void MainWindow::startRoundtableFromControls()
+{
+    SpotSourceHost* host = m_radioModel ? m_radioModel->spotSourceHost() : nullptr;
+    if (host == nullptr) {
+        return;
+    }
+    RoundtableModel* model = m_radioModel->roundtableModel();
+    // Nobody has answered "Roundtable is public": ask first, and start
+    // only once it is answered (Stay hidden starts hidden). Closing the
+    // question without an answer starts nothing.
+    if (model != nullptr && model->available() && !model->firstRunAnswered()) {
+        if (!m_roundtableFirstRun) {
+            QWidget* parent = m_spotHubDialog && m_spotHubDialog->isVisible()
+                ? static_cast<QWidget*>(m_spotHubDialog.data())
+                : static_cast<QWidget*>(this);
+            m_roundtableFirstRun = new RoundtableFirstRunDialog(model, parent);
+            m_roundtableFirstRun->setAttribute(Qt::WA_DeleteOnClose);
+        }
+        if (!m_startRoundtableAfterFirstRun) {
+            m_startRoundtableAfterFirstRun = true;
+            QPointer<SpotSourceHost> waiting(host);
+            QPointer<RoundtableModel> asked(model);
+            connect(m_roundtableFirstRun.data(), &QDialog::finished, this,
+                    [this, waiting, asked] {
+                        m_startRoundtableAfterFirstRun = false;
+                        if (waiting && asked && asked->firstRunAnswered()) {
+                            waiting->startRoundtable();
+                        }
+                    });
+            // Gone without finishing (the window closing): the next Start
+            // asks again.
+            connect(m_roundtableFirstRun.data(), &QObject::destroyed, this,
+                    [this] { m_startRoundtableAfterFirstRun = false; });
+        }
+        if (m_roundtableFirstRun->isVisible()) {
+            m_roundtableFirstRun->raise();
+            m_roundtableFirstRun->activateWindow();
+        } else {
+            m_roundtableFirstRun->open();
+        }
+        return;
+    }
+    // Answered: another device's answer gets its one-time note here.
+    openRoundtableFirstRunIfNeeded();
+    host->startRoundtable();
 }
 
 void MainWindow::openRoundtableFirstRunIfNeeded()
@@ -21594,6 +21788,10 @@ void MainWindow::applyRemoteRoleGating()
         dialog->setTransmitSettingsPermitted(settingsAt(kTransmitSettingsCwVersion),
                                              settingsReasonAt(kTransmitSettingsCwVersion),
                                              kTransmitSettingsCwVersion);
+        // TX Profile import (transmitSettingsVersion 17).
+        dialog->setTransmitSettingsPermitted(settingsAt(kTransmitSettingsTxProfileFileVersion),
+                                             settingsReasonAt(kTransmitSettingsTxProfileFileVersion),
+                                             kTransmitSettingsTxProfileFileVersion);
         dialog->setStationSettingsAvailable(stationAvailable, stationSettingsReason());
     }
     // Parity Task 19 (B7.2): and the Spot Hub's Core settings and sources.

@@ -8,7 +8,12 @@
 // 2026-10-25: Roundtable plan Task 19, the iPad's swipe defaults (both edges
 // Off) and where the Roundtable applet sits in its column. J.J. Boyd
 // (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-15: the flags folded by a tap on their letter, per receiver, as
+// the desktop keeps ReceiverFlag_<n>_Collapsed. J.J. Boyd (KG4VCF),
+// AI-assisted via Claude Code.
 // 2026-11-16: Recording plan Task 19, the iPad's Recordings panel, off by default.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-17: The switch that takes VOICE off the main screen, on by default.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
@@ -453,6 +458,15 @@ final class PhoneSettings: ObservableObject {
 
     static let recordingsAppletShownKey = "applets.recordingsShown"
 
+    /// The round VOICE beside PTT on the main screen. On until turned off
+    /// on Tools > Voice Keyer; off, the voice keyer still works from that page.
+    var voiceButtonShown: Bool {
+        get { bool(Self.voiceButtonShownKey, default: true) }
+        set { setBool(newValue, for: Self.voiceButtonShownKey) }
+    }
+
+    static let voiceButtonShownKey = "voiceKeyer.buttonShown"
+
     // MARK: The iPad's pans
 
     /// The pans below Pan 1 the operator left open, by number: the ones
@@ -579,6 +593,45 @@ final class PhoneSettings: ObservableObject {
         }
     }
 
+    /// The receivers whose flag was folded by a tap on its letter, by
+    /// letter (A to D), as the desktop keeps each receiver's own fold. On
+    /// this phone only; nothing goes to the Core.
+    var foldedFlags: Set<String> {
+        get {
+            if let foldedFlagsCache {
+                return foldedFlagsCache
+            }
+            let letters = Set(defaults.stringArray(forKey: Self.keyPrefix + Self.foldedFlagsKey) ?? [])
+            foldedFlagsCache = letters
+            return letters
+        }
+        set {
+            foldedFlagsCache = newValue
+            store(newValue.sorted(), for: Self.foldedFlagsKey)
+        }
+    }
+
+    /// The folded flags, read from the store once: the band lays its flags
+    /// out with them many times a second.
+    private var foldedFlagsCache: Set<String>?
+
+    func flagFolded(_ letter: String) -> Bool {
+        foldedFlags.contains(letter)
+    }
+
+    func setFlagFolded(_ folded: Bool, letter: String) {
+        var letters = foldedFlags
+        if folded {
+            letters.insert(letter)
+        } else {
+            letters.remove(letter)
+        }
+        if letters != foldedFlags {
+            foldedFlags = letters
+        }
+    }
+
+    static let foldedFlagsKey = "layout.foldedFlags"
     static let displayPaintFpsKey = "display.paintFps"
     static let displayPillTabKey = "layout.displayPillTab"
     static let appletColumnShownKey = "layout.appletColumnShown"
