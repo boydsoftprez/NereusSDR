@@ -204,9 +204,9 @@ The **Rotor** applet is shown by default. It shows a status dot and text, a dial
 - **CCW** and **CW** turn only while you hold the button; on an azimuth and elevation rotor, **Down** and **Up** do the same for elevation.
 - **Short path** and **Long path** choose which way around **TURN TO** reaches a callsign's bearing. Presets turn to their exact heading.
 - Under **PRESETS**, click a preset to turn to its heading. With no presets the applet says "No presets set up."
-- Under **TURN TO**, type a callsign and click **Turn** to turn to its bearing by the path chosen above.
+- Under **TURN TO**, type a callsign and click **Turn** to turn to its bearing by the path chosen above. While the [QRZ panel](16-spots-reporters.md#look-up-a-callsign-on-qrz) is signed in, the rotor aims at the station's QRZ location and the applet says **Aimed at the QRZ location.** Otherwise it aims at the middle of the station's country and says **Aimed at the middle of the country.**
 
-A grayed control carries the reason, such as no rotor set up. To turn the beam from a spot, use **Turn beam to [callsign]** on a panadapter spot label or a Spot List row; see [Spots](16-spots-reporters.md). The phone has its own Rotor page: see [Turn the antenna with the Rotor page](07-iphone-operate.md#turn-the-antenna-with-the-rotor-page). **Rotor** on the phone needs a 2026.10.1 Core.
+A grayed control carries the reason, such as no rotor set up. To turn the beam from a spot, use **Turn beam to [callsign]** on a panadapter spot label or a Spot List row; see [Spots](16-spots-reporters.md). **Turn beam** in the QRZ panel turns to a looked-up station; see [Aim the beam from a lookup](16-spots-reporters.md#aim-the-beam-from-a-lookup). The phone has its own Rotor page: see [Turn the antenna with the Rotor page](07-iphone-operate.md#turn-the-antenna-with-the-rotor-page). **Rotor** on the phone needs a 2026.10.1 Core.
 
 ## Phone and remote-device availability
 
