@@ -19,6 +19,41 @@
 //                block of about 4 ms, not one per engine per stream per
 //                packet (I/Q handoff plan Task 3). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-11-30: A splash (NereusSDR.png, a border, and a cycling
+//               Loading line) stays up until the main window is built.
+//               The radio window is shown after that. On macOS the menu
+//               bar stays the window's menu bar, so File, Radio, and the
+//               rest stay on the screen menu bar. Brian Sutton (W4KZO),
+//               AI-assisted via xAI Grok.
+//   2026-11-28: File > Settings and Quit keep NoRole before they join the
+//               menu. On macOS the default text rule had already moved
+//               "Settings..." out of File, and a later setMenuRole did not
+//               put it back. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-28: Startup attaches every applet and registers every container
+//               factory in one batch (ContainerContentRegistry::
+//               beginRuntimeChanges). Each change was rebuilding the whole
+//               workspace, about 18 s. The pan is also shown before that
+//               build (presentStartupFrame). Brian Sutton (W4KZO),
+//               AI-assisted via xAI Grok.
+//   2026-11-30: PR 822 review fix round. The constructor no longer runs
+//               the event loop: the splash is repainted directly, so work
+//               queued for after startup runs after the constructor, as
+//               before. The splash goes on the first turn of the event
+//               loop, before any first-run dialog, and the coordinator
+//               shows the window as before. The early geometry restore in
+//               the middle of buildUI is gone. The batch of workspace
+//               changes uses a scoped guard. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-30: JJ's decision on PR 822: on macOS the menus stay in the
+//               window's title strip (Sub-Phase 10 option D), as before
+//               this PR. The move to the screen menu bar, the title strip
+//               inside the central widget and the Core-stop message offset
+//               for it are undone. Settings and Quit keep NoRole. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-30: JJ's decisions on the PR 822 splash: launch only (no
+//               splash on a Core switch), and it names each startup step
+//               (startupStep) with a progress bar. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-26 - dispatchFftFrameToPans hands each pan its frame for the
 //                pan's reduction thread (submitSpectrumLinear) instead of
 //                reducing it on the screen thread (screen-thread plan, D7).
@@ -61,6 +96,9 @@
 //   2026-11-16: Every pan shows the Roundtable strip while Roundtable is on
 //               (refreshRoundtableTags, roundtableStripShownFor). J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-15: Each stream's Auto AGC-T frame also goes to the receive
+//               leveler's station check (feedRxLevelerSpectrum).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-06: A pan raises the wideband flag only for a slice this window
 //               controls, not one it only listens to, JJ's decision.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -1466,6 +1504,7 @@ warren@wpratt.com
 //============================================================================================//
 
 #include "MainWindow.h"
+#include "StartupSplash.h"
 #include "TxHeldIndicator.h"
 #include "gui/ScopedChildWidget.h"
 #include "gui/recordings/DsrRewindLink.h"
@@ -1959,6 +1998,21 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
                                                        : RadioModel::Role::Local,
                                   this))
 {
+    // The splash is for launch only: a later window (a Core switch) makes
+    // none (JJ, PR 822).
+    if (!firstRunPromptsBarredForTestRun() && StartupSplash::claimLaunch()) {
+        m_startupSplash = std::make_unique<StartupSplash>();
+        m_startupSplash->start();
+        // The splash goes on the first turn of the event loop. The
+        // coordinator has shown this window by then, and this is queued
+        // ahead of every startup job queued below (the first-run dialogs
+        // among them), so none of them opens under the splash. The bar is
+        // filled just before.
+        QTimer::singleShot(0, this, [this] {
+            if (m_startupSplash) { m_startupSplash->finish(); }
+            m_startupSplash.reset();
+        });
+    }
     connect(m_radioModel, &RadioModel::miniFilterResponseChanged, this,
             [this](int sliceId) {
         const auto found = m_miniProducers.find(sliceId);
@@ -2099,6 +2153,7 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
 #endif
 
     buildUI();
+    startupStep(StartupStep::BuildingMenus);
     buildMenuBar();
 
     // Phase 3O Sub-Phase 10 Task 10c — host the menu bar + master-output
@@ -2603,6 +2658,7 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     }, this);
 
     // The status bar's ☰ and the panel it hides both exist by now.
+    startupStep(StartupStep::RestoringWindow);
     restoreContainerPanelHidden();
 
     // Issue #206 — restore last session's window position, size, and
@@ -4533,6 +4589,7 @@ void MainWindow::startInitialConnection()
 {
     if (m_shuttingDown || m_initialConnectionStarted) { return; }
     m_initialConnectionStarted = true;
+    startupStep(StartupStep::Connecting);
     if (m_station.isRemote()) {
         connectToStation();
     } else if (desktopHosting()) {
@@ -7728,9 +7785,14 @@ FFTEngine* MainWindow::ensureStreamWired(int streamIndex)
     m_streamNoiseFloors.insert(streamIndex, nf);
     if (m_radioModel) { m_radioModel->setStreamNoiseFloorTracker(streamIndex, nf); }
     connect(engine, &FFTEngine::autoAgcFrameReady, this,
-            [nf](int, const QVector<float>& binsDbm, quint64 epoch) {
+            [this, nf, streamIndex](int, const QVector<float>& binsDbm, quint64 epoch) {
         static constexpr float kFrameIntervalMs = 33.0f;
         nf->feedForEpoch(binsDbm, kFrameIntervalMs, epoch);
+        // The same frame for the receive leveler's station check
+        // (RadioModel::feedRxLevelerSpectrum, NereusSDR-original).
+        if (m_radioModel) {
+            m_radioModel->feedRxLevelerSpectrum(streamIndex, binsDbm);
+        }
     });
     // Rulings wave R2: every FFT size change, wherever it came from (a
     // pan's Display pill, Setup, a station setting change), restarts this
@@ -10843,8 +10905,14 @@ bool MainWindow::restoreMainWindowGeometry()
     return true;
 }
 
+void MainWindow::startupStep(StartupStep step)
+{
+    if (m_startupSplash) { m_startupSplash->setStep(step); }
+}
+
 void MainWindow::buildUI()
 {
+    startupStep(StartupStep::BuildingPanels);
     m_clarityRegistry = new PanClarityRegistry(m_radioModel, this);
     // Display pill plan Task 13: Clarity holds after an un-key for as long
     // as the pan itself does.
@@ -11208,6 +11276,18 @@ void MainWindow::buildUI()
         });
     }
 
+    // The pan is in the window. The window stays hidden until the
+    // coordinator shows it after the constructor; its saved geometry is
+    // restored last in the constructor (issue #525).
+    m_mainSplitter->addWidget(spectrumPane);
+    if (WorkspacePreview::enabled()) {
+        m_edgeDockArea = new EdgeDockArea(m_mainSplitter, spectrumPane, this);
+        setCentralWidget(m_edgeDockArea);
+    } else {
+        setCentralWidget(m_mainSplitter);
+    }
+    startupStep(StartupStep::AddingControls);
+
     // Phase 3F Sub-Epic E Task 3: the badge clicks are armed for every pan
     // from the countChanged hook above, alongside the status-overlay
     // triggers. See wirePanBadgeHandlers.
@@ -11330,16 +11410,8 @@ void MainWindow::buildUI()
     syncZoomBarToActivePan();
     QTimer::singleShot(0, this, [this]() { syncZoomBarToActivePan(); });
 
-    m_mainSplitter->addWidget(spectrumPane);
-
-    // Right side: Container #0 will be added by ContainerManager
-    if (WorkspacePreview::enabled()) {
-        // Workspace preview: strips on all four edges around the spectrum.
-        m_edgeDockArea = new EdgeDockArea(m_mainSplitter, spectrumPane, this);
-        setCentralWidget(m_edgeDockArea);
-    } else {
-        setCentralWidget(m_mainSplitter);
-    }
+    // The splitter is already the central widget (set above).
+    // Container #0 is added by ContainerManager below.
 
     // --- Container Infrastructure (Phase 3G-1) ---
     m_containerManager = new ContainerManager(m_panColumn, m_mainSplitter, this);
@@ -11975,7 +12047,9 @@ void MainWindow::buildUI()
     // cache readiness above keeps every disconnected radio reading unavailable.
     m_meterPoller->start();
 
+    startupStep(StartupStep::RestoringLayout);
     m_containerManager->restoreState();
+    startupStep(StartupStep::SettingUpApplets);
     for (auto* c : m_containerManager->allContainers()) {
         wireContainerControls(c);
         if (auto* host = m_containerManager->contentHost(c->id())) {
@@ -11993,6 +12067,7 @@ void MainWindow::buildUI()
     // restoreState() recreates the shell but content is lost. This ensures
     // the applet panel is always populated regardless of restore path.
     populateDefaultMeter();
+    startupStep(StartupStep::FinishingWorkspace);
     m_containerManager->restoreSplitterState();
 
     // Phase 3P-I-a T17 — initial push. `containerAdded` fires during
@@ -14557,6 +14632,10 @@ void MainWindow::populateDefaultMeter()
     const bool rfKitOn = m_radioModel && m_radioModel->rfKitEnabled();
     m_appletVis->setAvailable(QStringLiteral("RfKit"), rfKitOn, appletUnavailableReason(QStringLiteral("RfKit")));
 
+    // One workspace rebuild for every availability change and factory
+    // registered below. Each one on its own rebuilds every container.
+    std::optional<ContainerContentRegistry::RuntimeChangeBatch> runtimeBatch;
+    runtimeBatch.emplace(*m_containerManager->contentRegistry());
     // Apply initial visibility state from the controller (in case
     // AppSettings already had values from a prior session).
     // Uses effective visibility (user pref AND available).
@@ -14700,6 +14779,7 @@ void MainWindow::populateDefaultMeter()
         // entry, and opens on the page that entry names.
         registerPhoneCwSectionContent(*registry, m_phoneCwApplet);
     }
+    runtimeBatch.reset();
     if (auto* host = m_containerManager->contentHost(c0->id())) { host->setBannerMenu(m_bannerAppletsMenu); }
     if (!m_containerManager->storageError().isEmpty()) {
         showToast(tr("Container layout is read-only: %1").arg(m_containerManager->storageError()), ToastSeverity::Warning, 6000);
@@ -14815,17 +14895,22 @@ void MainWindow::buildMenuBar()
     QMenu* fileMenu = menuBar()->addMenu(QStringLiteral("&File"));
 
     {
-        QAction* settingsAction = fileMenu->addAction(QStringLiteral("&Settings..."),
-            this, [this]() {
-                auto* dialog = createSetupDialog();
-                if (dialog == nullptr) {
-                    return;  // the gate refused and has already said why
-                }
-                dialog->show();
-            });
+        // Role before the action joins the menu bar. The default role reads
+        // the text, treats "Settings..." as the application preferences item,
+        // and on macOS removes it from File. Setting NoRole afterwards does
+        // not put it back.
+        auto* settingsAction = new QAction(QStringLiteral("&Settings..."), this);
+        settingsAction->setMenuRole(QAction::NoRole);
         settingsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Comma));
-        settingsAction->setMenuRole(QAction::NoRole);  // Keep in File menu, don't let macOS move it
         settingsAction->setToolTip(QStringLiteral("Open application settings"));
+        connect(settingsAction, &QAction::triggered, this, [this]() {
+            auto* dialog = createSetupDialog();
+            if (dialog == nullptr) {
+                return;  // the gate refused and has already said why
+            }
+            dialog->show();
+        });
+        fileMenu->addAction(settingsAction);
     }
 
     {
@@ -14855,8 +14940,13 @@ void MainWindow::buildMenuBar()
 
     fileMenu->addSeparator();
 
-    fileMenu->addAction(QStringLiteral("&Quit"), QKeySequence(Qt::CTRL | Qt::Key_Q),
-                        qApp, &QApplication::quit);
+    // Same text rule as Settings: "Quit" is taken for the application menu
+    // unless the role is set before the action is added.
+    auto* quitAction = new QAction(QStringLiteral("&Quit"), this);
+    quitAction->setMenuRole(QAction::NoRole);
+    quitAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Q));
+    connect(quitAction, &QAction::triggered, qApp, &QApplication::quit);
+    fileMenu->addAction(quitAction);
 
     // =========================================================================
     // RADIO

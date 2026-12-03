@@ -24,6 +24,9 @@
 // 2026-11-16: A drag in from the right edge over the recorder's time strip
 // is the edge's swipe again (or moves the band with the edge Off).
 // J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-15: a tap on a flag's letter folds it to its tag, and a tap on
+// that tag opens it again, kept per receiver on this phone. J.J. Boyd
+// (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-11-17: The recorder strip's LIVE is red while the band's own waterfall
 // looks back. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-17: Screen walk for PR 808, SAVE's panel stops left of the time
@@ -292,6 +295,8 @@ struct BandGestureLayer: View {
         let measured = flagHeights
         let column = FlagLayout.sideColumnSize(button: FlagSideButtons.diameter(large: large))
         let olderRade = Set(entries.filter { $0.rade?.wraps == true }.map(\.id))
+        // The flags folded by their letter, read once for this layout.
+        let foldedFlags = settings.foldedFlags
         // In the past each folded tag ends with PAST (PR 808).
         let pastShows = dsr?.inPast == true
         // A folded tag never sits on the frequency scale's numbers, nor on
@@ -333,7 +338,9 @@ struct BandGestureLayer: View {
                                   }
                                   return measured[slice.id] ?? fixed
                               },
-                              sideColumn: column, top: top, keepOut: tagKeepOut,
+                              sideColumn: column, top: top,
+                              folded: { foldedFlags.contains($0.letter) },
+                              keepOut: tagKeepOut,
                               fullRight: arrowsRect.width > 0 && top < arrowsRect.maxY
                                   ? Double(arrowsRect.minX) - Double(FlagLayout.sideGap) : nil)
         }
@@ -687,6 +694,11 @@ struct BandGestureLayer: View {
                             controls?.close()
                             toggle(id)
                         } },
+                        rxlReadings: slices.rxlLifts,
+                        fold: {
+                            controls?.close()
+                            settings.setFlagFolded(true, letter: entry.slice.letter)
+                        },
                         past: dsr)
                 .onTapGesture(coordinateSpace: .local) { point in
                     // Even if an ancestor recognises the tap, the DIV target never selects its band slice.
@@ -729,10 +741,15 @@ struct BandGestureLayer: View {
                     .offset(x: column.minX, y: column.minY)
             }
         case .folded:
+            let letterFolded = settings.flagFolded(entry.slice.letter)
             FoldedTagView(entry: entry, activate: {
                 controls?.close()
+                // A flag folded by its letter opens again; either way the slice becomes active.
+                if letterFolded {
+                    settings.setFlagFolded(false, letter: entry.slice.letter)
+                }
                 slices.activate(id)
-            }, openDiversity: { controls?.openDiversity(entry) },
+            }, openDiversity: { controls?.openDiversity(entry) }, opensFlag: letterFolded,
                past: Self.tagCarriesPast(entry, rect: rect) ? dsr : nil)
                 .offset(x: rect.minX, y: rect.minY)
         }
