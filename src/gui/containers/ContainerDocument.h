@@ -1,6 +1,9 @@
 #pragma once
 // no-port-check: NereusSDR-original GUI presentation value records.
 // Modification history (NereusSDR):
+//   2026-12-03 - qrzCollapsed: a Place Free or popped-out QRZ lookup was
+//                 folded. The geometry stays the expanded card. Brian
+//                 Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-10-11 - SavedScreen::extensions: unknown keys inside "screen" are
 //                 kept. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -106,6 +109,11 @@ struct ContainerDocument {
     bool locked = false;
     bool autoHeight = false;
     bool popOutShell = false;
+    // QRZ lookup only, and only while Place Free or popped out. The
+    // geometry stays the expanded card; this says the frame was folded
+    // to the header. Absent in documents from before 2026-12-03, which
+    // open the card full size. A strip has no fold, so it is clear there.
+    bool qrzCollapsed = false;
     QJsonObject config, extensions;
     QSizeF freeCanvasExtent() const;
     void setFreeCanvasExtent(const QSizeF&);
