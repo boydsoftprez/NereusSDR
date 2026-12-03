@@ -12,6 +12,10 @@
 //                 painter on a QImage drew it grayscale there). The painter
 //                 font carries every property of the widget's font. J.J.
 //                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-02 - watchOutgoingRhi: a widget moved to another window clears
+//                 its outgoing QRhi pointer if that QRhi is destroyed before
+//                 the widget draws again; its destructor crashed on it.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 #include "gui/widgets/PaintedTextureWidget.h"
 #include "gui/widgets/WidgetDevicePainter.h"
@@ -30,6 +34,7 @@
 #include <QList>
 
 #include <QtGui/private/qguiapplication_p.h>
+#include <QtWidgets/private/qrhiwidget_p.h>
 #include <qpa/qplatformintegration.h>
 #endif
 
@@ -50,7 +55,12 @@ PaintedTextureWidget::PaintedTextureWidget(QWidget* parent) : PaintedTextureBase
 #endif
 }
 
-PaintedTextureWidget::~PaintedTextureWidget() = default;
+PaintedTextureWidget::~PaintedTextureWidget()
+{
+#ifdef NEREUS_METER_GPU
+    unwatchOutgoingRhi();
+#endif
+}
 
 void PaintedTextureWidget::paintContentInto(QImage& img)
 {
@@ -129,6 +139,14 @@ bool PaintedTextureWidget::event(QEvent* event)
     case QEvent::EnabledChange:
         requestRepaint();
         break;
+    case QEvent::WindowAboutToChangeInternal: {
+        // QRhiWidget drops its cleanup callback from the outgoing window's
+        // QRhi here but keeps the pointer until it next draws (ensureRhi).
+        QRhi* const outgoing = rhi();
+        const bool handled = PaintedTextureBaseClass::event(event);
+        watchOutgoingRhi(outgoing);
+        return handled;
+    }
     default:
         break;
     }
@@ -289,6 +307,41 @@ void PaintedTextureWidget::render(QRhiCommandBuffer* cb)
     cb->setVertexInput(0, 1, &vbuf);
     cb->draw(4);
     cb->endPass();
+}
+
+void PaintedTextureWidget::watchOutgoingRhi(QRhi* outgoing)
+{
+    // Qt 6.8.3 and 6.11 qrhiwidget.cpp, QRhiWidget::event
+    // (WindowAboutToChangeInternal): the cleanup callback goes, d->rhi stays
+    // ("must _not_ null out d->rhi here"), and ~QRhiWidget calls
+    // d->rhi->removeCleanupCallback(this). A widget moved to another window
+    // that is destroyed before it draws there (an applet docked back from a
+    // floating container that then closes) keeps a pointer to a destroyed
+    // QRhi, and its destructor crashes in removeCleanupCallback (Linux CI,
+    // tst_container_meter_native). Our own callback on the outgoing QRhi
+    // clears the pointer when that QRhi goes first, as Qt's own callback
+    // does before the window change; a widget that drew in its new window
+    // already holds the new QRhi and is left alone. NereusSDR-original.
+    unwatchOutgoingRhi();
+    if (outgoing == nullptr || outgoing != rhi()) {
+        return;
+    }
+    m_outgoingRhi = outgoing;
+    outgoing->addCleanupCallback(&m_outgoingRhi, [this](QRhi* dying) {
+        auto* d = static_cast<QRhiWidgetPrivate*>(QWidgetPrivate::get(this));
+        if (d->rhi == dying) {
+            d->rhi = nullptr;
+        }
+        m_outgoingRhi = nullptr;
+    });
+}
+
+void PaintedTextureWidget::unwatchOutgoingRhi()
+{
+    if (m_outgoingRhi != nullptr) {
+        m_outgoingRhi->removeCleanupCallback(&m_outgoingRhi);
+        m_outgoingRhi = nullptr;
+    }
 }
 
 void PaintedTextureWidget::releaseResources()

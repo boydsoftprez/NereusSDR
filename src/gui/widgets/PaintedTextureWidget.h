@@ -33,6 +33,10 @@
 //   2026-12-02 - paintContentInto: drawing into an image keeps the text of
 //                 a widget's paintEvent (WidgetDevicePainter). J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-02 - Moved to another window, the widget forgets that window's
+//                 QRhi when the QRhi goes before the widget draws again
+//                 (watchOutgoingRhi). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 #pragma once
 
@@ -106,6 +110,10 @@ private:
     void rebuildImage(const QSize& px, qreal dpr);
     void bindTexture();
     void dropGpuResources();
+    // QRhiWidget keeps the outgoing window's QRhi after a window change
+    // until it next draws; this clears it if that QRhi is destroyed first.
+    void watchOutgoingRhi(QRhi* outgoing);
+    void unwatchOutgoingRhi();
 
     // What the kept backdrop was painted for.
     struct BackdropKey {
@@ -122,6 +130,8 @@ private:
     std::unique_ptr<QRhiShaderResourceBindings> m_srb;
     std::unique_ptr<QRhiGraphicsPipeline> m_pipeline;
     QRhi* m_rhiUsed{nullptr};
+    // The outgoing window's QRhi this widget watches (watchOutgoingRhi).
+    QRhi* m_outgoingRhi{nullptr};
     QImage m_image;
     QImage m_backdrop;
     BackdropKey m_backdropKey;
