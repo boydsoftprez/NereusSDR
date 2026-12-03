@@ -8,6 +8,8 @@
 //                (m_wfDeferredTicks), so the rows of a screen-thread stall
 //                are the stall's own frames, not the last one repeated.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-30: Lookup on QRZ asks the window's QRZ container
+//               (setQrzLookup). Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-30 - Rewound, the past spectrum is averaged as the live trace
 //                is (m_dsrPastAvenger, spectrumReductionPlane), starting
 //                fresh on entering, leaving or jumping (resetDsrPastAverage),
@@ -3438,6 +3440,8 @@ public:
     // to CALL (330°)" (shown greyed with the reason without one, or with no
     // rotor or bearing). Not owned.
     void setSpotBeamTurner(SpotBeamTurner* turner) { m_spotBeamTurner = turner; }
+    // Lookup on QRZ. Without one, the menu opens the call's QRZ page.
+    void setQrzLookup(std::function<void(const QString&)> lookup) { m_qrzLookup = std::move(lookup); }
 
     // Overlay-cache seam.  Returns false on a CPU-only build, where there
     // is no cached texture to invalidate.
@@ -5336,6 +5340,7 @@ private:
     // match AetherSDR src/gui/SpectrumWidget.h:634-651 [@0cd4559].
     QVector<SpotMarker>  m_spotMarkers;
     QPointer<SpotBeamTurner> m_spotBeamTurner;  // rotor control plan Task 8
+    std::function<void(const QString&)> m_qrzLookup;
     QVector<SpotHitRect> m_spotClickRects;
     QVector<SpotCluster> m_spotClusters;
     // Roundtable plan Task 14: the room tags and what the last pass drew.

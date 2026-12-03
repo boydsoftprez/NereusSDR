@@ -38,6 +38,11 @@
 // ==========================================================================
 //
 // Modification history (NereusSDR):
+//   2026-11-30: Lookup on QRZ asks the window's QRZ container
+//               (setQrzLookup); without one it opens the call's QRZ page.
+//               Brian Sutton (W4KZO), AI-assisted via xAI Grok. History
+//               line added in review by J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code (Opus 5.5).
 //   2026-05-11  J.J. Boyd / KG4VCF  Phase 3J-2 Task G1. Initial shell
 //                                    port. Implementation. AI tooling:
 //                                    Anthropic Claude Code.
@@ -2242,7 +2247,11 @@ QMenu* FreeDVReporterDialog::buildRowContextMenuForTest(int proxyRow) {
     // From freedv-gui freedv_reporter.cpp:579-602 [@77e793a]
     //   (callsignPopupMenu_ with QRZ / HamQTH / HamCall lookup items).
     auto* qrzAction = menu->addAction(QStringLiteral("Look up on QRZ.com"));
-    connect(qrzAction, &QAction::triggered, this, [callsign]() {
+    connect(qrzAction, &QAction::triggered, this, [this, callsign]() {
+        if (m_qrzLookup) {
+            m_qrzLookup(callsign);
+            return;
+        }
         QDesktopServices::openUrl(
             QUrl(QStringLiteral("https://www.qrz.com/db/%1").arg(callsign)));
     });

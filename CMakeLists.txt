@@ -1356,6 +1356,8 @@ set(CORE_SOURCES
     src/core/SpotSourceHost.cpp
     src/core/CtyDatParser.cpp
     src/core/GreatCircle.cpp
+    # QRZ position steers the rotor: QRZ lat/lon or grid to a beam heading.
+    src/core/QrzBeam.cpp
     src/core/RotorRoute.cpp
     # Rotor control plan Task 3b: the Core's rotor link and rotctld starter
     src/core/RotorConnection.cpp
@@ -2465,6 +2467,8 @@ set(GUI_SOURCES
     src/gui/applets/DvkApplet.cpp
     src/gui/applets/VoiceKeyerApplet.cpp
     src/gui/applets/CatApplet.cpp
+    src/gui/qrz/QrzClient.cpp
+    src/gui/applets/QrzApplet.cpp
     src/gui/applets/AccessoryReadouts.cpp
     src/gui/applets/TunerApplet.cpp
     src/gui/applets/RotorApplet.cpp

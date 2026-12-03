@@ -824,6 +824,8 @@ nereus_add_test(tst_container_document)
 # Container picker: every type's plain name and heading, the grouped
 # Available list, and old default names taking the new ones on load.
 nereus_add_test(tst_container_picker_catalog)
+# QRZ callsign lookup: the XML session, an encoded password, and the applet card.
+nereus_add_test(tst_qrz_lookup)
 # Container item colours and button grid styling survive a save and reload;
 # records saved before those fields existed still load.
 nereus_add_test(tst_container_item_persistence)

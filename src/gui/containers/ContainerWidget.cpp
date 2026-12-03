@@ -7,6 +7,16 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-01 - Review fixes (PR 824): the content host's reconciled
+//                 connection is kept and dropped before a new one (a
+//                 lambda ignores Qt::UniqueConnection). qrzPlaceToRemember
+//                 no longer changes state; trackQrzExpandedWidth keeps the
+//                 expanded width. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Claude Code / Opus 5.5.
+//   2026-12-01 - QRZ only: Place Free and a popped-out window collapse to
+//                 the header for the session. The saved place keeps the
+//                 expanded height. Brian Sutton (W4KZO), AI-assisted via
+//                 xAI Grok.
 //   2026-11-26 - One style sheet at the container frame (applyStyleSheet),
 //                 set only when it changes: the title bar, its label and
 //                 buttons, the content holder, the grip, the Arrange outline
@@ -676,6 +686,9 @@ void ContainerWidget::updateWorkspaceChrome()
     m_groupHeader->setArrangeAccent(m_arrangeActive);
     m_groupHeader->setFloating(isFloating());
     m_groupHeader->setPinned(m_pinOnTop);
+    m_groupHeader->setTitleToolTip(qrzCollapseAvailable()
+        ? (m_minimised ? tr("Double-click to expand") : tr("Double-click to collapse"))
+        : QString());
 
     const bool resizable = m_arrangeActive && !isPanelDocked();
     // A frameless floating window keeps its resize corner, inside its bounds.
@@ -683,9 +696,11 @@ void ContainerWidget::updateWorkspaceChrome()
     // A popped-out object's window keeps both although its height follows
     // its content: a resize in height makes the height the operator's.
     const bool heightIsSet = !m_autoHeight || operatorSizesHeight();
-    m_resizeGrip->setVisible((resizable || floatingCorner) && heightIsSet);
+    // A collapsed QRZ bar is the header only: no corner or bottom edge.
+    const bool qrzBar = m_minimised && m_qrzExpandedSize.isValid();
+    m_resizeGrip->setVisible((resizable || floatingCorner) && heightIsSet && !qrzBar);
     m_edgeRight->setVisible(resizable);
-    m_edgeBottom->setVisible(resizable && heightIsSet);
+    m_edgeBottom->setVisible(resizable && heightIsSet && !qrzBar);
     m_arrangeFrame->setVisible(m_arrangeActive);
     m_btnFloat->setEnabled(true);
     m_btnAxis->setEnabled(true);
@@ -748,6 +763,7 @@ void ContainerWidget::resizeEvent(QResizeEvent* event)
 
 void ContainerWidget::populateWorkspaceMenu(QMenu& menu)
 {
+    addQrzCollapseAction(menu);
     if (isOverlayDocked()) {
         menu.addAction(tr("Axis Lock %1 (cycle)").arg(m_btnAxis->text()), this,
                        [this] { cycleAxisLock(false); });
@@ -912,6 +928,7 @@ void ContainerWidget::contextMenuEvent(QContextMenuEvent *event)
     // container, and its shell, while the menu is open (OwnedMenu.h).
     OwnedMenu owned(this);
     QMenu& menu = owned.menu();
+    addQrzCollapseAction(menu);
     if (m_groupHeader && !m_popOutShell) {
         // Workspace preview: what the header's pop-out button does. A
         // pop-out shell has its own return item below.
@@ -985,6 +1002,8 @@ void ContainerWidget::setContent(QWidget* widget)
         m_content->setParent(nullptr);
         m_content->deleteLater();
     }
+    disconnect(m_reconciledConnection);
+    m_reconciledConnection = {};
     m_content = widget;
     if (m_content) {
         m_content->setParent(m_contentHolder);
@@ -997,6 +1016,17 @@ void ContainerWidget::setContent(QWidget* widget)
             child->installEventFilter(this);
         }
         layout->addWidget(m_content);
+        if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
+            // The type list arrives on reconcile, after this call. The
+            // QRZ collapse tooltip reads it from the header.
+            // Qt::UniqueConnection has no effect on a lambda, so the
+            // connection is kept and dropped before a new one is made.
+            m_reconciledConnection = connect(host, &ContainerContentHost::reconciled, this, [this] {
+                if (m_groupHeader) {
+                    updateChrome();
+                }
+            });
+        }
         if (m_clearFloatingBackground) {
             applyFloatingClear();
         }
@@ -1122,6 +1152,11 @@ QString ContainerWidget::sliceNameForRxSource(int rx)
 void ContainerWidget::setDockMode(DockMode mode)
 {
     bool changed = (m_dockMode != mode);
+    // A strip has no collapse. Open the body before the mode changes, so
+    // the restore still sees the Place Free widget or the popped-out window.
+    if (changed && m_minimised && mode == DockMode::PanelDocked) {
+        setQrzCollapsed(false);
+    }
     m_dockMode = mode;
 
     // Enforce minimum width in all dock modes so the applets are always usable.
@@ -1410,6 +1445,101 @@ void ContainerWidget::setMinimised(bool minimised)
     update();
 }
 
+bool ContainerWidget::holdsQrzLookup() const
+{
+    const auto* host = qobject_cast<const ContainerContentHost*>(m_content);
+    if (!host) {
+        return false;
+    }
+    return host->containsTypeId(QStringLiteral("applet:qrz"));
+}
+
+bool ContainerWidget::qrzCollapseAvailable() const
+{
+    return holdsQrzLookup() && (isOverlayDocked() || isFloating());
+}
+
+QSize ContainerWidget::qrzFrameSize() const
+{
+    if (isFloating() && parentWidget()) {
+        return parentWidget()->size();
+    }
+    return size();
+}
+
+void ContainerWidget::resizeQrzFrame(const QSize& frame)
+{
+    const QSize wanted(qMax(kMinContainerWidth, frame.width()),
+                       qMax(qrzCollapsedHeight(), frame.height()));
+    if (isFloating()) {
+        if (auto* form = qobject_cast<FloatingContainer*>(parentWidget())) {
+            form->resize(form->fittedSize(wanted));
+            return;
+        }
+    }
+    if (size() != wanted) {
+        resize(wanted);
+    }
+}
+
+void ContainerWidget::applyQrzCollapsedFrame()
+{
+    if (!m_minimised || !m_qrzExpandedSize.isValid()) {
+        return;
+    }
+    resizeQrzFrame(QSize(qrzFrameSize().width(), qrzCollapsedHeight()));
+}
+
+void ContainerWidget::setQrzCollapsed(bool collapsed)
+{
+    if (collapsed == m_minimised) {
+        return;
+    }
+    if (collapsed && !qrzCollapseAvailable()) {
+        return;
+    }
+    if (collapsed) {
+        m_qrzExpandedSize = qrzFrameSize();
+        setMinimised(true);
+        applyQrzCollapsedFrame();
+        return;
+    }
+    const QSize back = m_qrzExpandedSize;
+    m_qrzExpandedSize = QSize();
+    setMinimised(false);
+    if (back.isValid()) {
+        resizeQrzFrame(back);
+    }
+}
+
+void ContainerWidget::trackQrzExpandedWidth(int width)
+{
+    if (!m_minimised || !m_qrzExpandedSize.isValid()) {
+        return;
+    }
+    m_qrzExpandedSize.setWidth(width);
+}
+
+QRect ContainerWidget::qrzPlaceToRemember(const QRect& live) const
+{
+    if (!m_minimised || !m_qrzExpandedSize.isValid()) {
+        return live;
+    }
+    QRect place = live;
+    place.setHeight(m_qrzExpandedSize.height());
+    return place;
+}
+
+void ContainerWidget::addQrzCollapseAction(QMenu& menu)
+{
+    if (!qrzCollapseAvailable()) {
+        return;
+    }
+    menu.addAction(isMinimised() ? tr("Expand") : tr("Collapse"), this, [this] {
+        setQrzCollapsed(!isMinimised());
+    });
+}
+
 void ContainerWidget::setHighlighted(bool highlighted)
 {
     if (m_highlighted == highlighted) { return; }
@@ -1588,6 +1718,16 @@ bool ContainerWidget::eventFilter(QObject* watched, QEvent* event)
     // chip and empty header area reach here. A panel-docked container
     // keeps its place (edges arrive with the four-edge strips).
     if (m_groupHeader && watched == m_groupHeader) {
+        if (event->type() == QEvent::MouseButtonDblClick) {
+            auto* me = static_cast<QMouseEvent*>(event);
+            if (me->button() == Qt::LeftButton && qrzCollapseAvailable()) {
+                if (m_dragging) {
+                    cancelDrag();
+                }
+                setQrzCollapsed(!isMinimised());
+                return true;
+            }
+        }
         if (event->type() == QEvent::MouseButtonPress) {
             auto* me = static_cast<QMouseEvent*>(event);
             if (me->button() == Qt::LeftButton) {

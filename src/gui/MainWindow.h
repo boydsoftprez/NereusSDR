@@ -9,6 +9,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30: qrzPositionLookup(): the window's QRZ lookup for the Rotor
+//               panel and Turn beam on spots. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code (Opus 5.5).
+//   2026-11-30: showQrzPanelLookup(); showQrzLookup() picks the panel or
+//               the browser. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code (Opus 5.5).
+//   2026-11-30: m_qrzApplet and showQrzLookup(). Brian Sutton (W4KZO),
+//               AI-assisted via xAI Grok.
 //   2026-11-26: refreshRoundtableControlsAvailability(),
 //               startRoundtableFromControls() and
 //               m_startRoundtableAfterFirstRun. J.J. Boyd (KG4VCF),
@@ -361,6 +369,7 @@
 // otherwise forward-declares), so the complete type is needed here rather
 // than just in MainWindow.cpp.
 #include "core/ControlRanges.h"
+#include "core/QrzBeam.h"
 #include "core/spectrum/FftTopology.h"
 // Remote-daemon R2 Task 20: by value in the constructor overload and in
 // m_station below, so it cannot be forward-declared.
@@ -2616,6 +2625,13 @@ private:
     // with the recording to select (empty for none).
     void openRecordingsWindow(const QString& recordingId);
     class VoiceKeyerApplet* m_voiceKeyerApplet{nullptr};  // Recording plan Task 12
+    class QrzApplet*        m_qrzApplet{nullptr};
+    void showQrzLookup(const QString& call);
+    void showQrzPanelLookup(const QString& call);
+    // The QRZ position of a call, for turning the rotor: asks the QRZ
+    // panel's client without showing anything, when a username and
+    // password are at hand (the same rule as Lookup on QRZ).
+    QrzBeam::Lookup qrzPositionLookup();
     // Recording plan Task 12: VOICE's panel link (n 0) or an empty message
     // (n 1 to 8): shows the Voice keyer applet, Record lit for message n.
     void showVoiceKeyerPanel(int n);

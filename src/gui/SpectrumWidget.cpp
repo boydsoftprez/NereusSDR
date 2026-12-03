@@ -19,6 +19,11 @@
 //                screen-thread stall are the stall's own frames instead of
 //                the last row from before it repeated. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-11-30: Lookup on QRZ asks the window's QRZ container
+//               (setQrzLookup); without one it opens the call's QRZ page.
+//               Brian Sutton (W4KZO), AI-assisted via xAI Grok. History
+//               line added in review by J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code (Opus 5.5).
 //   2026-11-30 - Rewound, the past spectrum goes through the pan's own
 //                spectrum averaging (the live plane's settings, its own
 //                average, fresh on entering, leaving or a jump in time)
@@ -16498,7 +16503,7 @@ void SpectrumWidget::mousePressEvent(QMouseEvent* event)
         // Menu actions (non-Memory source):
         //   - Tune to <call>         -> frequencyClicked(hz)
         //   - Copy Callsign          -> clipboard
-        //   - Lookup on QRZ          -> https://www.qrz.com/db/<call>
+        //   - Lookup on QRZ          -> this window's QRZ container
         //   - Remove Spot            -> spotRemoveRequested(index)
         // Memory source replaces the menu with a single action that
         // applies the memory (different verb: "Apply <call>"), matching
@@ -17643,7 +17648,11 @@ void SpectrumWidget::buildSpotContextMenu(int markerIdx, QMenu& menu)
             QApplication::clipboard()->setText(call);
         });
     menu.addAction(QStringLiteral("Lookup on QRZ"), this,
-        [call]() {
+        [this, call]() {
+            if (m_qrzLookup) {
+                m_qrzLookup(call);
+                return;
+            }
             QDesktopServices::openUrl(
                 QUrl(QStringLiteral("https://www.qrz.com/db/")
                      + call));

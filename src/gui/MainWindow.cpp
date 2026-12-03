@@ -11,6 +11,21 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30: QRZ position steers the rotor: the Rotor panel and the
+//               window's SpotBeamTurner get qrzPositionLookup(), which asks
+//               the QRZ panel's client quietly when a username and password
+//               are at hand. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code (Opus 5.5).
+//   2026-11-30: Lookup on QRZ opens the QRZ panel only when a username and
+//               password are at hand, otherwise the call's QRZ page in the
+//               browser, as before the panel (routeQrzLookup). J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code (Opus 5.5).
+//   2026-11-30: showQrzLookup moved above the CWX and Voice keyer comment
+//               it had split from showVoiceKeyerPanel. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code (Opus 5.5).
+//   2026-11-30: QRZ lookup applet. Lookup on QRZ opens it for this
+//               operator's own session. Brian Sutton (W4KZO), AI-assisted
+//               via xAI Grok.
 //   2026-12-01: A Roundtable Stop closes the frequency view over the pan
 //               (refreshRoundtablePeek); it stayed open on cached rooms.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
@@ -1512,6 +1527,7 @@ warren@wpratt.com
 #include "gui/recordings/RecordingsPanel.h"
 #include "gui/recordings/RecordingsWindow.h"
 #include "gui/applets/VoiceKeyerApplet.h"
+#include "gui/applets/QrzApplet.h"
 #include "gui/recordings/LocalMicClipRecorder.h"
 #include "SessionEndSave.h"
 #include "gui/multidevice/DeviceWords.h"
@@ -9116,6 +9132,7 @@ void MainWindow::wireSpectrumForPan(SpectrumWidget* sw, const QString& panId)
         sw->setSpotBeamTurner(turner);
         connect(sw, &SpectrumWidget::spotTuned, turner, &SpotBeamTurner::spotTuned);
     }
+    sw->setQrzLookup([this](const QString& call) { showQrzLookup(call); });
 
     if (!m_radioModel->ownsLocalDsp()) {
         // This transient Qt property is retired by its first owned flag or
@@ -14194,6 +14211,8 @@ void MainWindow::populateDefaultMeter()
     // up, connected, or controlled by this Core at all is the applet's to
     // show (greyed, with the reason), so it is always available.
     m_rotorApplet = new RotorApplet(m_radioModel, nullptr);
+    // Turn to a callsign aims at the QRZ location when QRZ answers in time.
+    m_rotorApplet->setQrzLookup(qrzPositionLookup());
     panel->addApplet(m_rotorApplet);
 
     // Roundtable plan Task 13 (design 11.2 Panel): the Roundtable applet,
@@ -14524,6 +14543,11 @@ void MainWindow::populateDefaultMeter()
         });
     }
 
+    // This operator's QRZ login. Hidden until a lookup or the panels list
+    // asks for it. The session key stays in the client.
+    m_qrzApplet = new QrzApplet(m_radioModel, nullptr);
+    panel->addApplet(m_qrzApplet);
+
     // ── Applet visibility controller (Containers > Applets + ☰ menus) ──
     // NereusSDR-original. Backs the show/hide menu surfaces.
     //
@@ -14571,6 +14595,7 @@ void MainWindow::populateDefaultMeter()
     m_appletsById[QStringLiteral("Cwx")]        = m_cwxApplet;
     m_appletsById[QStringLiteral("Recordings")] = m_recordingsApplet;
     m_appletsById[QStringLiteral("VoiceKeyer")] = m_voiceKeyerApplet;
+    m_appletsById[QStringLiteral("Qrz")]        = m_qrzApplet;
 #ifdef HAVE_WEBSOCKETS
     if (m_tciApplet) {
         m_appletsById[QStringLiteral("Tci")]        = m_tciApplet;
@@ -14654,6 +14679,9 @@ void MainWindow::populateDefaultMeter()
     // Containers > Applets, and opened by VOICE's "Voice keyer panel ›".
     m_appletVis->registerApplet(QStringLiteral("VoiceKeyer"),
                                 QStringLiteral("Voice keyer"),  false);
+    // Hidden until Lookup on QRZ, or Containers > Applets, asks for it.
+    m_appletVis->registerApplet(QStringLiteral("Qrz"),
+                                QStringLiteral("QRZ"),          false);
 #ifdef HAVE_WEBSOCKETS
     if (m_tciApplet) {
         m_appletVis->registerApplet(QStringLiteral("Tci"),
@@ -20182,6 +20210,55 @@ void MainWindow::resizeEvent(QResizeEvent* event)
     restackToasts();
 }
 
+// Lookup on QRZ from a spot. With this operator's QRZ username and password
+// at hand, shows the QRZ container and looks the call up; otherwise opens
+// the call's QRZ page in the browser.
+void MainWindow::showQrzLookup(const QString& call)
+{
+    const QrzApplet* qrz = (m_appletVis != nullptr) ? m_qrzApplet : nullptr;
+    routeQrzLookup(qrz, call,
+                   [this](const QString& c) { showQrzPanelLookup(c); },
+                   [](const QUrl& url) { QDesktopServices::openUrl(url); });
+}
+
+// Shows the QRZ container and looks the call up with this operator's login.
+void MainWindow::showQrzPanelLookup(const QString& call)
+{
+    if (m_appletVis == nullptr || m_qrzApplet == nullptr) { return; }
+    m_appletVis->setVisible(QStringLiteral("Qrz"), true);
+    if (m_containerManager) {
+        m_containerManager->bringAppletOnScreen(
+            ContainerContentRegistry::appletTypeForVisibilityId(QStringLiteral("Qrz")));
+    }
+    m_qrzApplet->lookup(call);
+    QPointer<QWidget> applet(m_qrzApplet);
+    QTimer::singleShot(0, this, [applet]() {
+        if (applet.isNull()) { return; }
+        for (QWidget* w = applet->parentWidget(); w != nullptr; w = w->parentWidget()) {
+            if (auto* area = qobject_cast<QScrollArea*>(w)) {
+                area->ensureWidgetVisible(applet, 0, 0);
+                return;
+            }
+        }
+    });
+}
+
+QrzBeam::Lookup MainWindow::qrzPositionLookup()
+{
+    return [this](const QString& call, const QrzBeam::Answer& answer) -> bool {
+        // The same rule as Lookup on QRZ: only with a username and password
+        // at hand. The panel shows nothing of it and keeps its own lookup.
+        if (m_qrzApplet == nullptr || !m_qrzApplet->credentialsAvailable()) {
+            return false;
+        }
+        m_qrzApplet->client()->lookupQuietly(call, [answer](bool found, const QrzRecord& record) {
+            answer(found ? QrzBeam::position({record.lat, record.lon, record.grid})
+                         : std::nullopt);
+        });
+        return true;
+    };
+}
+
 // CW transmit (R-CW-44): shows or hides the CWX applet, where the operator
 // can reach its header when shown.
 // Recording plan Task 12: VOICE's "Voice keyer panel ›" (n 0) or an empty
@@ -22326,6 +22403,9 @@ SpotBeamTurner* MainWindow::spotBeamTurner()
 {
     if (!m_spotBeamTurner && m_radioModel) {
         m_spotBeamTurner = new SpotBeamTurner(m_radioModel, this);
+        // Turn beam and auto-turn aim at the QRZ location when QRZ answers
+        // in time.
+        m_spotBeamTurner->setQrzLookup(qrzPositionLookup());
         connect(m_spotBeamTurner, &SpotBeamTurner::turnRefused, this,
                 [this](const QString& reason) {
             showToast(OperatorReasonText::forDisplay(reason), ToastSeverity::Warning, 4000);
@@ -22369,6 +22449,7 @@ void MainWindow::openSpotHub()
                 });
         // Rotor control plan Task 8: Turn beam in the Spot List, and
         // auto-turn when the operator tunes to a row.
+        m_spotHubDialog->setQrzLookup([this](const QString& call) { showQrzLookup(call); });
         if (SpotBeamTurner* turner = spotBeamTurner()) {
             m_spotHubDialog->setSpotBeamTurner(turner);
             // Final review M7: auto-turn follows only a tune that happened,
@@ -22525,6 +22606,7 @@ void MainWindow::openFreeDVReporter()
             m_radioModel->freeDvStationModel(),
             m_radioModel->freeDvReporter(),
             this);
+        m_freeDVReporterDialog->setQrzLookup([this](const QString& call) { showQrzLookup(call); });
         // QSY: dialog -> reporter client -> network broadcast.
         // iPhone plan Task 22 / parity Task 20 (R-IOS-26): in a remote
         // window the list is the Core's, so the request names the row's

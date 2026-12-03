@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original content catalog and lossless meter adapter.
 // Modification history (NereusSDR):
+//   2026-11-30 - The QRZ lookup applet (applet:qrz), hidden until a lookup
+//                 or the panels list asks for it. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
 //   2026-11-25 - The Roundtable controls applet (applet:roundtable_controls),
 //                 placed under Roundtable. Brian Sutton (W4KZO), AI-assisted
 //                 via xAI Grok.
@@ -314,14 +317,16 @@ void ContainerContentRegistry::placeFirstLaunchApplet(QVector<ContentEntry>& con
 
 // CW transmit (R-CW-44): the CWX applet is placed hidden until asked for
 // (Tools > CWX, the status-bar CWX label, CAT ZZKO), as its registration
-// says. The SSB Mod Monitor, the Recordings panel and the Voice keyer start
-// off and are one click away in the panels list. Every other applet keeps its first-launch state.
+// says. The SSB Mod Monitor, the Recordings panel, the Voice keyer and the
+// QRZ lookup start off and are one click away in the panels list. Every
+// other applet keeps its first-launch state.
 ContentEntry ContainerContentRegistry::firstLaunchEntry(ContentEntry entry)
 {
     if (entry.typeId == QLatin1String("applet:cwx")
         || entry.typeId == QLatin1String("applet:ssb_mod_monitor")
         || entry.typeId == QLatin1String("applet:recordings")
-        || entry.typeId == QLatin1String("applet:voice_keyer")) {
+        || entry.typeId == QLatin1String("applet:voice_keyer")
+        || entry.typeId == QLatin1String("applet:qrz")) {
         entry.visible = false;
     }
     return entry;
@@ -333,7 +338,7 @@ QString ContainerContentRegistry::appletTypeForVisibilityId(const QString& id)
         {"Rx","rx"},{"Display","Display"},{"Tx","TX"},{"PhoneCw","PHCW"},
         {"Rade","RADE"},{"Vax","vax"},{"PureSignal","pure_signal"},
         {"ModMon","mod_monitor"},{"SsbModMon","ssb_mod_monitor"},{"Tci","tci"},{"ClientChain","tci_clients"},
-        {"Cat","cat"},{"Cwx","cwx"},{"Amp","amp"},{"Tuner","tuner"},{"Rotor","rotor"},{"Roundtable","roundtable"},{"RoundtableControls","roundtable_controls"},{"Recordings","recordings"},{"VoiceKeyer","voice_keyer"},{"RfKit","RfKit"},
+        {"Cat","cat"},{"Cwx","cwx"},{"Amp","amp"},{"Tuner","tuner"},{"Rotor","rotor"},{"Roundtable","roundtable"},{"RoundtableControls","roundtable_controls"},{"Recordings","recordings"},{"VoiceKeyer","voice_keyer"},{"Qrz","qrz"},{"RfKit","RfKit"},
         {"SMeter","s_meter"}};
     return aliases.contains(id) ? QStringLiteral("applet:") + aliases.value(id) : QString();
 }
@@ -530,6 +535,7 @@ QVector<ContentDescriptor> ContainerContentRegistry::descriptors() const {
     add(QStringLiteral("applet:roundtable_controls"), QStringLiteral("Roundtable controls"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:recordings"), QStringLiteral("Recordings"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:voice_keyer"), QStringLiteral("Voice keyer"), ContentGroup::Panels, true);
+    add(QStringLiteral("applet:qrz"), QStringLiteral("QRZ"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:RfKit"), QStringLiteral("RF-Kit RF2K-S"), ContentGroup::Panels, true);
     add(QStringLiteral("applet:s_meter"), QStringLiteral("S-Meter"), ContentGroup::Panels, true);
     for (auto& descriptor : result) {

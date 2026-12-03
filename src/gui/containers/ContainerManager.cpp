@@ -23,6 +23,13 @@
 //                 commit, a save with nothing changed among them, still
 //                 takes the full pass (7cd61fbb9). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-01 - Review fix (PR 824): the expanded width is kept by
+//                 trackQrzExpandedWidth before qrzPlaceToRemember reads it.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-01 - A collapsed QRZ container stays at header height in Place
+//                 Free and in a popped-out window. The remembered place
+//                 keeps the expanded height. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
 //   2026-11-26 - createContainer, destroyContainer and reconcileWorkspace
 //                 log where their time goes under nereus.container.timing,
 //                 off by default. J.J. Boyd (KG4VCF), AI-assisted via
@@ -1374,7 +1381,7 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         }
         contentNs += part.nsecsElapsed();
         part.start();
-        if (d.autoHeight && d.dockMode != DockMode::PanelDocked) {
+        if (d.autoHeight && d.dockMode != DockMode::PanelDocked && !c->isMinimised()) {
             QWidget *target = d.dockMode == DockMode::Floating ? static_cast<QWidget *>(form) : c;
             int height=host->preferredContentHeight()+c->headerExtent();
             if (const int available = availableHeightFor(target); d.layout == ContentLayout::FreeCanvas && available > 0) {
@@ -1393,7 +1400,7 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             }
         }
         if (!d.autoHeight && d.dockMode == DockMode::Floating && c->operatorSizesHeight()
-            && form->height() < c->naturalHeight() && !c->dragActive()) {
+            && !c->isMinimised() && form->height() < c->naturalHeight() && !c->dragActive()) {
             // Workspace preview: the operator's height, but never less than
             // the content needs (nor more than all the screens have).
             form->resize(form->fittedSize(QSize(form->width(), c->naturalHeight())));
@@ -1407,6 +1414,9 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             placeFloatingWindow(d.id, d.geometry, d.screen, form, windowPlaced, restoring);
         }
         placementNs += part.nsecsElapsed();
+        if (c->isMinimised()) {
+            c->applyQrzCollapsedFrame();
+        }
         // A free container is shown by placeFreeContainers() below, from its
         // remembered place; nothing is clamped into that place here.
         part.start();
@@ -2220,7 +2230,8 @@ void ContainerManager::followContentHeight(const QString& id)
     ContainerWidget* view = container(id);
     ContainerContentHost* content = contentHost(id);
     FloatingContainer* shell = m_floatingForms.value(id);
-    if (!m_store || m_reconciling || GuiApplication::applicationQuitInProgress() || !view || !content) {
+    if (!m_store || m_reconciling || GuiApplication::applicationQuitInProgress() || !view || !content
+        || view->isMinimised()) {
         return;
     }
     const WorkspaceDocument latest = m_store->snapshot();
@@ -3121,7 +3132,9 @@ void ContainerManager::rememberOperatorGeometry(const QString& id)
     if (!m_store || !c || m_geometryCaptureSuppressed) {
         return;
     }
-    const QRect place = liveGeometry(id);
+    const QRect live = liveGeometry(id);
+    c->trackQrzExpandedWidth(live.width());
+    const QRect place = c->qrzPlaceToRemember(live);
     m_rememberedGeometry[id] = place;
     if (c->isOverlayDocked()) {
         if (dockParentLaidOut()) {
@@ -3191,7 +3204,10 @@ void ContainerManager::placeFreeContainersIn(const QSize& pane)
         c->setDockedSize(place.size());
         c->setDelta(QPoint(base.width(), base.height()));
         QRect shown(anchoredTopLeft(place.topLeft(), c->axisLock(), pane - base), place.size());
-        if (c->autoHeight()) {
+        if (c->isMinimised()) {
+            // The saved place stays the expanded card. The bar is the header.
+            shown.setHeight(ContainerWidget::qrzCollapsedHeight());
+        } else if (c->autoHeight()) {
             // Derived from the content on reconcile, not remembered.
             shown.setHeight(c->height());
         }

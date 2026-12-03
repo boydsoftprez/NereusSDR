@@ -8,6 +8,11 @@
 // remain stubs).
 //
 // Modification history (NereusSDR):
+//   2026-11-30: Lookup on QRZ asks the window's QRZ container
+//               (setQrzLookup); without one it opens the call's QRZ page.
+//               Brian Sutton (W4KZO), AI-assisted via xAI Grok. History
+//               line added in review by J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code (Opus 5.5).
 //   2026-10-30: Approved frequency-first Roundtable desktop surfaces.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-11  J.J. Boyd / KG4VCF  Phase 3J-2 Task F1. Initial
@@ -3683,7 +3688,11 @@ void SpotHubDialog::buildSpotListMenu(int viewRow, QMenu& menu)
     menu.addAction(QStringLiteral("Copy Callsign"), this, [call]() {
         QApplication::clipboard()->setText(call);
     });
-    menu.addAction(QStringLiteral("Lookup on QRZ"), this, [call]() {
+    menu.addAction(QStringLiteral("Lookup on QRZ"), this, [this, call]() {
+        if (m_qrzLookup) {
+            m_qrzLookup(call);
+            return;
+        }
         QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.qrz.com/db/") + call));
     });
 }
