@@ -1702,6 +1702,15 @@
 //   2026-11-07 - saveBandMemory writes nothing while sliceKeysAreHeld, as the
 //                 band click does. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-11-30 - frameReceived is posted to the main thread only while
+//                 something listens to it; the empty meter hook runs on the
+//                 connection thread; the external-diversity route tells
+//                 ReceiverManager which DDCs to fork (setExternalDiversityFeed).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-30 - forkIqToTaps holds each stream's spectrum I/Q into blocks
+//                 of about 4 ms (SpectrumFeedHold), sent early before a gap,
+//                 a rate change, a stopped stream and a disconnect. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -2466,6 +2475,42 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             [this](bool) { refreshAutoAgcAcquisition(); });
     connect(this, &RadioModel::connectionStateChanged, this,
             [this]() { refreshAutoAgcAcquisition(); });
+    // I/Q handoff plan Task 3: the desktop spectrum's feed, held per stream
+    // (spectrumFeedHold()). Wired here, before any window connects to these
+    // signals, so a block held at the old rate is posted to its engine
+    // ahead of the window's setSampleRate. The hold is the context, not
+    // `this`: teardownConnection disconnects ReceiverManager from `this`.
+    m_spectrumFeedHold = new SpectrumFeedHold(this);
+    connect(this, &RadioModel::streamCentreChanged, m_spectrumFeedHold,
+            [this](int streamIndex, double, int sampleRateHz) {
+        m_spectrumFeedHold->setStreamRate(streamIndex, static_cast<double>(sampleRateHz));
+    }, Qt::DirectConnection);
+    connect(this, &RadioModel::wireSampleRateChanged, m_spectrumFeedHold,
+            [this](double rateHz) {
+        // The rate each stream's engine takes from the same signal
+        // (MainWindow): the wire rate on Protocol 1, the allocator's rate
+        // for an active stream on Protocol 2.
+        for (int streamIndex : m_spectrumFeedHold->streams()) {
+            double rate = rateHz;
+            if (!sampleRateIsRadioWide() && m_streamAllocator.isStreamActive(streamIndex)) {
+                const int streamRate = m_streamAllocator.streamSampleRateHz(streamIndex);
+                if (streamRate > 0) {
+                    rate = static_cast<double>(streamRate);
+                }
+            }
+            m_spectrumFeedHold->setStreamRate(streamIndex, rate);
+        }
+    }, Qt::DirectConnection);
+    // A stream that stops sending leaves nothing held.
+    connect(m_receiverManager, &ReceiverManager::receiverDeactivated, m_spectrumFeedHold,
+            [this](int streamIndex) { m_spectrumFeedHold->flushStream(streamIndex); },
+            Qt::DirectConnection);
+    connect(this, &RadioModel::connectionStateChanged, m_spectrumFeedHold,
+            [this](ConnectionState state) {
+        if (state != ConnectionState::Connected) {
+            m_spectrumFeedHold->flushAll();
+        }
+    }, Qt::DirectConnection);
     // Ship default 2026-04-30: Clarity ON for fresh installs. Auto-tuning
     // the noise floor is the better first-launch experience than asking
     // the user to find and toggle the setting themselves.
@@ -24171,9 +24216,14 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
     connect(m_connection, &RadioConnection::iqSequenceGap,
             m_receiverManager, &ReceiverManager::noteIqSequenceGap,
             Qt::DirectConnection);
+    // I/Q handoff plan Task 3: what the spectrum feed holds for the stream
+    // goes first, so the gap still lands between the samples before it and
+    // after it on the engine's thread.
     connect(m_receiverManager, &ReceiverManager::iqSequenceGapForReceiver,
-            this, &RadioModel::iqSequenceGapForStream,
-            Qt::DirectConnection);
+            this, [this](int streamIndex) {
+        m_spectrumFeedHold->flushBeforeGap(streamIndex);
+        emit iqSequenceGapForStream(streamIndex);
+    }, Qt::DirectConnection);
 
     // Step 2b: ReceiverManager → DSP worker (queued, off the main thread).
     // RxDspWorker accumulates samples into in_size chunks, runs each
@@ -24277,21 +24327,7 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
     // Do not infer one from the active VFO here: the selected RADE target is
     // a mode-publication decision and can legitimately be slice B.
 
-    // Phase 3Q-6: forward frame ticks to RadioModel::frameReceived() so
-    // TitleBar::ConnectionSegment can pulse its activity LED. Using a
-    // forwarding signal here means the segment never holds a raw
-    // RadioConnection* that could be recreated on reconnect.
-    connect(m_connection, &RadioConnection::frameReceived,
-            this, &RadioModel::frameReceived);
-
-    // Meter data → MeterModel
-    connect(m_connection, &RadioConnection::meterDataReceived,
-            this, [](float fwd, float rev, float voltage, float current) {
-        Q_UNUSED(voltage);
-        Q_UNUSED(current);
-        Q_UNUSED(fwd);
-        Q_UNUSED(rev);
-    });
+    wireFrameAndMeterForwards();
 
     // Phase 3P-H Task 4: PA telemetry → RadioStatus.
     // Apply per-board scaling (console.cs computeAlexFwdPower / computeRefPower
@@ -28254,6 +28290,40 @@ bool RadioModel::ssbModFeedbackInUse() const
     return m_pureSignal != nullptr && m_pureSignal->isPsEnabled();
 }
 
+// 2026-11-30: the frame tick and the empty meter hook post nothing to the
+// main thread that nobody needs. Part of wireConnectionSignals; separate so
+// a test can install exactly the production wiring.
+void RadioModel::wireFrameAndMeterForwards()
+{
+    // Phase 3Q-6: forward frame ticks to RadioModel::frameReceived() so
+    // TitleBar::ConnectionSegment can pulse its activity LED. Using a
+    // forwarding signal here means the segment never holds a raw
+    // RadioConnection* that could be recreated on reconnect.
+    // 2026-11-30: nothing listens to RadioModel::frameReceived today (the
+    // title bar stopped on 2026-11-26), so the tick is posted to the main
+    // thread, once per read, only while something does. It is still
+    // emitted on the main thread, as the queued forward did.
+    connect(m_connection, &RadioConnection::frameReceived, this, [this]() {
+        if (!isSignalConnected(QMetaMethod::fromSignal(&RadioModel::frameReceived))) {
+            return;
+        }
+        QMetaObject::invokeMethod(this, [this]() { emit frameReceived(); },
+                                  Qt::QueuedConnection);
+    }, Qt::DirectConnection);
+
+    // Meter data → MeterModel
+    // 2026-11-30: the hook does nothing yet, so it runs where the
+    // connection emits it instead of being posted to the main thread at
+    // every high-priority status packet.
+    connect(m_connection, &RadioConnection::meterDataReceived,
+            this, [](float fwd, float rev, float voltage, float current) {
+        Q_UNUSED(voltage);
+        Q_UNUSED(current);
+        Q_UNUSED(fwd);
+        Q_UNUSED(rev);
+    }, Qt::DirectConnection);
+}
+
 void RadioModel::connectSsbModFeedback()
 {
     // SSB Mod Monitor's PA FB: the same feedback samples PureSignal corrects
@@ -31692,6 +31762,9 @@ void RadioModel::teardownConnection()
     // teardown (the line's mutex waits out a cut already under way).
     m_transmitCutLine->setTargets(nullptr, m_txChannel);
     teardownWorkerThreadedConnection(m_connection, m_connThread);
+    // I/Q handoff plan Task 3: the connection thread has stopped, so no
+    // packet can follow; what the spectrum feed still holds goes now.
+    m_spectrumFeedHold->flushAll();
 
     // Parity Task 12 (group B fix wave re-review, Minor 2): the relays of a
     // radio that was transmitting when it went away are not on TX any more.
@@ -40538,6 +40611,9 @@ void RadioModel::reconcileExternalDiversityRoute(
         m_externalDiversityPrimaryDdc = primaryDdc;
         m_externalDiversitySecondaryDdc = secondaryDdc;
         m_externalDiversityChunkSize = chunkSize;
+        // Before the worker is handed the route, so every drain it accepts
+        // carries both legs.
+        setExternalDiversityFeed(primaryDdc, secondaryDdc, true);
         const quint64 generation = ++m_externalDiversityRouteGeneration;
         WdspEngine* const engine = m_wdspEngine;
         RxDspWorker* const worker = m_dspWorker;
@@ -40570,6 +40646,8 @@ void RadioModel::reconcileExternalDiversityRoute(
         m_rxLane->request<bool>([created]() { return created->load(); }, this,
                                 [this, generation](bool ok) {
             if (!ok && generation == m_externalDiversityRouteGeneration) {
+                setExternalDiversityFeed(m_externalDiversityPrimaryDdc,
+                                         m_externalDiversitySecondaryDdc, false);
                 m_externalDiversityRouteActive = false;
                 m_externalDiversityPrimaryDdc = -1;
                 m_externalDiversitySecondaryDdc = -1;
@@ -40587,6 +40665,7 @@ void RadioModel::reconcileExternalDiversityRoute(
         return;
     }
     configureExternalDiversityRotation(target);
+    setExternalDiversityFeed(primaryDdc, secondaryDdc, true);
 
     auto publishRoute = [this, target, primaryDdc, secondaryDdc]() {
         m_dspWorker->setExternalDiversityRoute(
@@ -40632,6 +40711,8 @@ void RadioModel::stopExternalDiversityRoute()
                 engine->destroyExternalDiversity(kExternalDiversityId);
             }
         });
+        setExternalDiversityFeed(m_externalDiversityPrimaryDdc,
+                                 m_externalDiversitySecondaryDdc, false);
         m_externalDiversityRouteActive = false;
         m_externalDiversityPrimaryDdc = -1;
         m_externalDiversitySecondaryDdc = -1;
@@ -40662,10 +40743,24 @@ void RadioModel::stopExternalDiversityRoute()
             kExternalDiversityId);
     }
 
+    setExternalDiversityFeed(m_externalDiversityPrimaryDdc,
+                             m_externalDiversitySecondaryDdc, false);
     m_externalDiversityRouteActive = false;
     m_externalDiversityPrimaryDdc = -1;
     m_externalDiversitySecondaryDdc = -1;
     m_externalDiversityChunkSize = 0;
+}
+
+void RadioModel::setExternalDiversityFeed(int primaryDdc, int secondaryDdc, bool active)
+{
+    if (m_receiverManager == nullptr) {
+        return;
+    }
+    for (const int ddc : {primaryDdc, secondaryDdc}) {
+        if (ddc >= 0) {
+            m_receiverManager->setExternalDiversityActive(ddc, active);
+        }
+    }
 }
 
 // Codex review, PR #293. See RadioModel.h for the defect and for why this
@@ -41319,6 +41414,12 @@ void RadioModel::forkIqToTaps(int receiverIndex, const QVector<float>& samples)
     // Capture at ingress, before fan-out can queue or re-enter a consumer.
     const quint64 autoAgcEpoch = m_autoAgcAcquisitionEpoch->load();
     emit rawIqDataForAutoAgc(receiverIndex, samples, autoAgcEpoch);
+    // I/Q handoff plan Task 3: the desktop spectrum's feed. The same
+    // samples and epoch, held per stream into blocks of about
+    // kSpectrumFeedHoldNs and posted to the one engine that owns the
+    // stream (MainWindow::ensureStreamWired), instead of one post per
+    // engine per stream per packet.
+    m_spectrumFeedHold->append(receiverIndex, samples, autoAgcEpoch);
     // The untagged tap is stream zero and nothing else.
     //
     // It predates multi-stream and its only subscriber, TciServer, still

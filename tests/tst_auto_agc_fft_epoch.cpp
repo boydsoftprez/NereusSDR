@@ -1,10 +1,14 @@
 // no-port-check: NereusSDR-original AUTO acquisition metadata regression.
 // 2026-11-02 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-11-30 - The held spectrum feed keeps one epoch per block (I/Q
+//              handoff plan Task 3). J.J. Boyd (KG4VCF), AI-assisted via
+//              Anthropic Claude Code.
 #include <QtTest>
 #include "core/FFTEngine.h"
 #include "core/NoiseFloorTracker.h"
 #include "models/RadioModel.h"
 #include "core/MoxController.h"
+#include "core/spectrum/SpectrumFeedHold.h"
 
 using namespace NereusSDR;
 
@@ -128,6 +132,42 @@ private slots:
         receiver.reset();
         QCoreApplication::sendPostedEvents();
         QCOMPARE(delivered.size(), 2);
+        model.moxController()->setMox(false);
+        QTRY_VERIFY(!model.autoAgcAcquisitionInhibited());
+    }
+
+    // I/Q handoff plan Task 3: the desktop spectrum's held feed never
+    // joins packets of two epochs into one block. The packet that comes
+    // with a new epoch sends what is held under the old one first, so the
+    // engine sees each epoch from the packet it was stamped on, as when
+    // every packet was posted alone.
+    void heldFeedSplitsItsBlockAtAnEpochChange()
+    {
+        RadioModel model;
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        emit model.streamCentreChanged(0, 7.1e6, 192000);
+        SpectrumFeedHold* hold = model.spectrumFeedHold();
+        SpectrumFeedStream* feed = hold->feedForStream(0);
+        QVERIFY(feed != nullptr);
+        QSignalSpy blocks(feed, &SpectrumFeedStream::iqBlock);
+
+        const QVector<float> a(476, 0.1f), b(476, 0.2f), c(476, 0.3f);
+        const quint64 receiving = model.autoAgcAcquisitionEpoch();
+        model.forkIqToTapsForTest(0, a);
+        model.forkIqToTapsForTest(0, b);
+        QCOMPARE(blocks.count(), 0);
+        model.moxController()->setTimerIntervals(0, 0, 0, 0, 0, 0);
+        model.moxController()->setMox(true);
+        const quint64 keyed = model.autoAgcAcquisitionEpoch();
+        QVERIFY(keyed != receiving);
+        model.forkIqToTapsForTest(0, c);
+        QCOMPARE(blocks.count(), 1);
+        QCOMPARE(blocks.at(0).at(0).value<QVector<float>>(), a + b);
+        QCOMPARE(blocks.at(0).at(1).value<quint64>(), receiving);
+        hold->flushStream(0);
+        QCOMPARE(blocks.count(), 2);
+        QCOMPARE(blocks.at(1).at(0).value<QVector<float>>(), c);
+        QCOMPARE(blocks.at(1).at(1).value<quint64>(), keyed);
         model.moxController()->setMox(false);
         QTRY_VERIFY(!model.autoAgcAcquisitionInhibited());
     }

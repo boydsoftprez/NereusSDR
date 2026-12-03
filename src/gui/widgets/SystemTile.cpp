@@ -1,4 +1,8 @@
 // no-port-check: NereusSDR-original. No upstream port.
+// Modification history (NereusSDR):
+//   2026-11-27: setCpuRow sets the tooltip only when it changes (the CPU
+//               tick runs every second). J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gui/widgets/SystemTile.h"
@@ -71,7 +75,9 @@ void SystemTile::setCpuRow(const CpuRowCycler::Row& row)
 {
     m_cpuRow->setLabel(row.label);
     m_cpuRow->setValue(QString::asprintf("%.0f%%", row.percent));
-    m_cpuRow->setToolTip(row.toolTip);
+    if (m_cpuRow->toolTip() != row.toolTip) {
+        m_cpuRow->setToolTip(row.toolTip);
+    }
     if (m_cpuWarning != row.warning) {
         m_cpuWarning = row.warning;
         m_cpuRow->setWarning(row.warning);

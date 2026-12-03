@@ -11,6 +11,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-26 - One style sheet at the container frame (applyStyleSheet),
+//                 set only when it changes: the frame rule from
+//                 setupBorder() and the title bar, button, content holder,
+//                 grip, outline and edge rules that each child set on
+//                 itself. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-10-12 - dragActive, and the press size a dragged floating window
 //                 is held at. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -214,7 +220,6 @@ mw0lge@grange-lane.co.uk
 
 class QLabel;
 class QPushButton;
-class QGraphicsOpacityEffect;
 class QMenu;
 
 namespace NereusSDR {
@@ -529,6 +534,13 @@ private:
     void updateTitle();
     void setupBorder();
     void applyContentBackground();
+    // The container's one style sheet: m_frameRule, then the rules for the
+    // title bar, its label and buttons, the content holder (m_holderRule),
+    // the grip, the Arrange outline and the resize edges. Set only when it
+    // differs from the sheet already set: setting a sheet re-polishes every
+    // meter in the container, and a commit re-applies every container's
+    // border.
+    void applyStyleSheet();
     void applyFloatingClear();
     bool floatingClearActive() const;
 
@@ -621,6 +633,11 @@ private:
     bool m_shiftChrome{false};
     QWidget* m_titleBar{nullptr};
     QWidget* m_contentHolder{nullptr};
+    // See applyStyleSheet(). m_chromeRules are made once, as the widgets
+    // they style are built.
+    QString m_frameRule;
+    QString m_chromeRules;
+    QString m_holderRule;
     QWidget* m_content{nullptr};
     QWidget* m_resizeGrip{nullptr};
     QLabel* m_titleLabel{nullptr};
@@ -635,7 +652,6 @@ private:
     QWidget* m_arrangeFrame{nullptr};
     QWidget* m_edgeRight{nullptr};
     QWidget* m_edgeBottom{nullptr};
-    QGraphicsOpacityEffect* m_headerOpacity{nullptr};
     bool m_arrangeActive{false};
     bool m_arrangeSwitchOn{false};
     bool m_arrangeDropRule{false};

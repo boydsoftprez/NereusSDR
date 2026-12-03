@@ -139,6 +139,20 @@ QString lookElsewhere(const QString& original, const QWidget* like)
     return control->styleSheet();
 }
 
+// Counts the paints a widget gets. 2026-11-26 (needless redraws).
+class RepaintCount : public QObject {
+public:
+    explicit RepaintCount(QWidget* watched) { watched->installEventFilter(this); }
+    int paints = 0;
+protected:
+    bool eventFilter(QObject*, QEvent* event) override {
+        if (event->type() == QEvent::Paint) {
+            ++paints;
+        }
+        return false;
+    }
+};
+
 } // namespace
 
 class TestVfoWidgetWorkspaceLook : public QObject
@@ -310,6 +324,33 @@ private slots:
         host.show();
         QVERIFY(QTest::qWaitForWindowExposed(&host));
         QCOMPARE(plain->styleSheet(), kFlagSliderSheet);
+    }
+
+    // With the workspace look, the live pass rewrites the badge's sheet after
+    // each set, so an unchanged state must not set it again: that redrew the
+    // badge over the spectrum on every auto-AGC tick.
+    void lookOn_theAutoBadgeRedrawsOnlyWhenItsStateChanges()
+    {
+        WorkspacePreview::setEnabledForTest(true);
+        Flag f;
+        f.tabs().at(0)->click();
+        QPushButton* badge = nullptr;
+        for (QPushButton* button : f.flag->findChildren<QPushButton*>()) {
+            if (button->text() == QStringLiteral("AUTO")) { badge = button; }
+        }
+        QVERIFY(badge);
+        f.flag->updateAgcAutoVisuals(true, -98.0f, 20.0, true);
+        QTest::qWait(50);
+        QVERIFY(badge->styleSheet().contains(QStringLiteral("#adff2f")));
+        RepaintCount count(badge);
+        for (int i = 0; i < 20; ++i) {
+            f.flag->updateAgcAutoVisuals(true, -98.0f, 20.0, true);
+            QCoreApplication::processEvents();
+        }
+        QTest::qWait(50);
+        QCOMPARE(count.paints, 0);
+        f.flag->updateAgcAutoVisuals(false, -98.0f, 20.0, true);
+        QTRY_VERIFY(count.paints > 0);
     }
 };
 

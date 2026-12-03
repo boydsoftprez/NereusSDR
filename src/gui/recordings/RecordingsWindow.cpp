@@ -17,6 +17,7 @@
 //   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 25: saving a
 //                 stretch, sound only and opening a saved stretch.
 //                 AI-assisted implementation via Anthropic Claude Code.
+//   2026-11-26 - The unavailable window body dims with DimCover, not an opacity effect. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "gui/recordings/RecordingsWindow.h"
@@ -25,7 +26,6 @@
 #include <QButtonGroup>
 #include <QDir>
 #include <QFileDialog>
-#include <QGraphicsOpacityEffect>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -50,6 +50,7 @@
 #include "gui/ScopedChildWidget.h"
 #include "gui/recordings/FlagRecordPlay.h"
 #include "gui/recordings/RevealFile.h"
+#include "gui/widgets/DimCover.h"
 #include "models/recordings/RecordingsAccess.h"
 
 namespace NereusSDR {
@@ -526,13 +527,7 @@ void RecordingsWindow::refreshAvailability()
     m_note->setText(why);
     m_note->setVisible(!why.isEmpty());
     m_body->setEnabled(why.isEmpty());
-    if (why.isEmpty()) {
-        m_body->setGraphicsEffect(nullptr);
-    } else if (m_body->graphicsEffect() == nullptr) {
-        auto* dim = new QGraphicsOpacityEffect(m_body);
-        dim->setOpacity(kDimmedOpacity);
-        m_body->setGraphicsEffect(dim);
-    }
+    DimCover::apply(m_body, why.isEmpty() ? 1.0 : kDimmedOpacity);
 }
 
 void RecordingsWindow::onDocumentChanged()

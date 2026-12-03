@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30 - spectrumFeedHold: the desktop spectrum's I/Q held per
+//                stream into blocks of about 4 ms (I/Q handoff plan Task 3).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-22 - Receive leveler reset count per slice
 //                (m_rxLevelerResetCounts). NereusSDR-original. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
@@ -895,6 +898,9 @@
 //   2026-11-05 - bandStack(), reportStationBandStackRefused (band stack plan Task 6).
 //   2026-11-05 - bandStackFacade, the `bandStack` object in every placement.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-30 - wireFrameAndMeterForwards (frameReceived posted only while
+//                 listened to) and setExternalDiversityFeed. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -1016,6 +1022,7 @@
 // signature, so a forward declaration would not do.
 #include "core/session/StationCapabilities.h"
 #include "core/spectrum/ISpectrumSink.h"
+#include "core/spectrum/SpectrumFeedHold.h"
 #include "core/TxInterlockPolicy.h"
 #include "core/TxChannel.h"  // TxChannel::RfHold (setRemoteRfHold)
 #include "core/TuneMemoryStore.h"
@@ -3654,6 +3661,12 @@ public:
     // stream 0's. Non-owning; MainWindow sets it beside setFftEngine and
     // clears it before the pool goes.
     class FftEnginePool* fftEnginePool() const { return m_fftEnginePool; }
+    // I/Q handoff plan Task 3: the desktop spectrum's per-stream feed.
+    // forkIqToTaps holds each stream's I/Q into blocks of about
+    // kSpectrumFeedHoldNs and sends each block on that stream's
+    // SpectrumFeedStream, so only the engine that owns the stream wakes.
+    // The rawIqData* signals are unchanged, packet by packet.
+    NereusSDR::SpectrumFeedHold* spectrumFeedHold() const { return m_spectrumFeedHold; }
     void setFftEnginePool(class FftEnginePool* pool) { m_fftEnginePool = pool; }
     // Phase 3M-5d: Setup → Display → TX page reaches the TX analyzer the
     // same way it reaches the FFT engine.  Non-owning pointer wired by
@@ -5639,6 +5652,9 @@ public:
     // The production ReceiverManager -> connection pushes, for a test that
     // injects a connection (injectConnectionForTest does no wiring).
     void wireReceiverManagerHardwarePushesForTest() { wireReceiverManagerHardwarePushes(); }
+    // The production frame tick and meter hook, for a test that injects a
+    // connection.
+    void wireFrameAndMeterForwardsForTest() { wireFrameAndMeterForwards(); }
     void injectConnectionForTest(RadioConnection* conn) {
         m_connection = conn;
         syncTransmitCutTargets();
@@ -7609,6 +7625,10 @@ private:
     // separate so a test can install exactly the production wiring.
     void wireReceiverManagerHardwarePushes();
     void wireWidebandConnection();
+    // RadioConnection::frameReceived and meterDataReceived, posting to the
+    // main thread only what something there needs. Part of
+    // wireConnectionSignals.
+    void wireFrameAndMeterForwards();
     /// Wire one slice's property changes to its OWN WDSP channel and to the
     /// radio. Call for every slice, not just the active one: this used to
     /// read m_activeSlice and run once, leaving 65 per-slice DSP handlers
@@ -8327,6 +8347,11 @@ public:
     /// slot 0. The worker clear is synchronous when it lives on the DSP thread,
     /// so no queued raw-I/Q delivery can process against a torn-down slot.
     void stopExternalDiversityRoute();
+    /// 2026-11-30: tells ReceiverManager which hardware DDCs the route reads
+    /// (setExternalDiversityActive), so the raw diversity fork is posted to
+    /// the DSP worker only while the route runs. Set where the route starts,
+    /// cleared where it stops or its create is refused. -1 legs are skipped.
+    void setExternalDiversityFeed(int primaryDdc, int secondaryDdc, bool active);
 
     /// Streams the codec left without a DDC while slices are still bound to
     /// them. Empty in steady state.
@@ -10065,6 +10090,9 @@ private:
     // for, before the service goes.
     std::atomic<DsrRecorder*> m_dsrTap{nullptr};
     std::atomic<int> m_dsrTapInFlight{0};
+    // I/Q handoff plan Task 3: see spectrumFeedHold(). Qt child of the
+    // model; made in the constructor.
+    NereusSDR::SpectrumFeedHold* m_spectrumFeedHold{nullptr};
     // Recording plan Task 22: the replays the DSP worker may read, by slice
     // id. Let go when replaced on a running worker, or once teardown has
     // joined the DSP thread.

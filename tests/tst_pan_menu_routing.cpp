@@ -60,12 +60,12 @@
 #include <QLabel>
 #include <QPainter>
 #include <QPixmap>
-#include <QGraphicsOpacityEffect>
 #include <QSignalSpy>
 #include <QMenu>
 #include <QAction>
 
 #include "gui/PanadapterApplet.h"
+#include "gui/widgets/DimCover.h"
 
 using namespace NereusSDR;
 
@@ -110,12 +110,7 @@ void buildPanIcon(QLabel& panBtn)
 void applyConnectionState(QLabel& panBtn, bool connected)
 {
     panBtn.setEnabled(connected);
-    auto* fx = qobject_cast<QGraphicsOpacityEffect*>(panBtn.graphicsEffect());
-    if (!fx) {
-        fx = new QGraphicsOpacityEffect(&panBtn);
-        panBtn.setGraphicsEffect(fx);
-    }
-    fx->setOpacity(connected ? 1.0 : 0.35);
+    DimCover::apply(&panBtn, connected ? 1.0 : 0.35);
     panBtn.setToolTip(connected
         ? QStringLiteral("Change panadapter layout")
         : QStringLiteral("Connect a radio to change pan layout"));

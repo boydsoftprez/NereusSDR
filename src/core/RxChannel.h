@@ -105,6 +105,9 @@
 //   2026-10-26: CW transmit, apfFreqHz(): the value last handed to
 //                 setApfFreq, for the APF centre tests (R-CW-27). J.J. Boyd
 //                 (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-26 - laneKey() and a value form of runKeyed, for the meter
+//                 refresh. NereusSDR-original. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -1395,6 +1398,11 @@ private:
     // unkeyed, for calls whose order against the others matters (state,
     // notches, NNR, sizes). Both drop the job once the wrapper is retired.
     void runKeyed(quint64 parameter, int sub, std::function<void()> job) const;
+    // runKeyed for a job fully named by (parameter, sub, value): when the
+    // same job is already last on the lane, nothing more is queued
+    // (DspControlThread::postKeyedValue).
+    void runKeyed(quint64 parameter, int sub, quint64 value, std::function<void()> job) const;
+    quint64 laneKey(quint64 parameter, int sub) const;
     void runOrdered(std::function<void()> job) const;
     // Posts one keyed meter-cache refresh (getMeter).
     void requestMeterRefresh() const;

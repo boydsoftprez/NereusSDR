@@ -14,6 +14,11 @@
 //   2026-12-01: A Roundtable Stop closes the frequency view over the pan
 //               (refreshRoundtablePeek); it stayed open on cached rooms.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-30 - Each stream's engine takes its I/Q from that stream's own
+//                held feed (RadioModel::spectrumFeedHold), one post per
+//                block of about 4 ms, not one per engine per stream per
+//                packet (I/Q handoff plan Task 3). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-11-30: A splash (NereusSDR.png, a border, and a cycling
 //               Loading line) stays up until the main window is built.
 //               The radio window is shown after that. On macOS the menu
@@ -49,6 +54,19 @@
 //               splash on a Core switch), and it names each startup step
 //               (startupStep) with a progress bar. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-26 - dispatchFftFrameToPans hands each pan its frame for the
+//                pan's reduction thread (submitSpectrumLinear) instead of
+//                reducing it on the screen thread (screen-thread plan, D7).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-27: The CPU tick re-measures the system tile for the chrome bar
+//               only when the row's label or value changed. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-26: RadioModel::frameReceived no longer reaches the title bar's
+//               connection segment, which repainted once per network frame.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-26: The safety badges and the add-pan button dim with DimCover,
+//               not an opacity effect. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-11-26: The Roundtable controls applet's Start and Hide your status
 //               grey with Spot Hub's reasons
 //               (refreshRoundtableControlsAvailability), and its Start asks
@@ -1594,6 +1612,7 @@ warren@wpratt.com
 #include "containers/EdgeDockStrip.h"
 #include "containers/WorkspaceProfiles.h"
 #include "containers/WorkspaceProfilesDialog.h"
+#include "gui/widgets/DimCover.h"
 #include "gui/widgets/ProfileRail.h"
 #include "gui/widgets/ProfileRailDock.h"
 #include "containers/ContainerContentRegistry.h"
@@ -1790,7 +1809,6 @@ warren@wpratt.com
 #include <QActionGroup>
 #include <QStatusBar>
 #include <QLabel>
-#include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QSplitter>
@@ -2208,8 +2226,10 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
 
         // 2. frameTick: forwarded from RadioModel so we never need to
         //    re-wire when m_connection is recreated.
-        connect(m_radioModel, &RadioModel::frameReceived,
-                seg, &ConnectionSegment::frameTick);
+        //    2026-11-26: not connected any more. The slot only repainted
+        //    the segment, once per network frame, and nothing it paints
+        //    depends on frames (the pulse has its own timer). Those
+        //    repaints shared every spectrum frame's repaint pass.
 
         // 3. 1 Hz rate refresh — polls connection().{tx,rx}ByteRate(1000).
         auto* rateTimer = new QTimer(this);
@@ -7713,11 +7733,27 @@ FFTEngine* MainWindow::ensureStreamWired(int streamIndex)
     // shutdown.
     // The companion tap stamps AUTO's atomic epoch before this queued
     // delivery. Qt retains the existing engine-context lifetime ordering.
-    connect(m_radioModel, &RadioModel::rawIqDataForAutoAgc, engine,
-            [engine, streamIndex](int idx, const QVector<float>& samples, quint64 epoch) {
-        if (idx != streamIndex) { return; }
-        engine->feedIQForAutoAgc(samples, epoch);
-    });
+    //
+    // I/Q handoff plan Task 3: from this stream's own feed, not from
+    // rawIqDataForAutoAgc. That signal had one connection per engine, so
+    // every packet of every stream was posted to every engine and dropped
+    // by all but one on the FFT thread. The feed carries only this stream,
+    // held into blocks of about kSpectrumFeedHoldNs on the Connection
+    // thread (same samples, same order, same epochs), so the engine wakes
+    // once per block. An engine belongs to its stream for its whole life
+    // (FftEnginePool::engineForStream); a pan moved to another receiver
+    // reads that receiver's engine's frames (fftRouter), so nothing here
+    // changes when a pan is retuned. A stream removed and made again gets
+    // a new engine, wired here again, and the engine context drops the
+    // old connection when the old engine goes.
+    SpectrumFeedStream* const feed =
+        m_radioModel ? m_radioModel->spectrumFeedHold()->feedForStream(streamIndex) : nullptr;
+    if (feed) {
+        connect(feed, &SpectrumFeedStream::iqBlock, engine,
+                [engine](const QVector<float>& samples, quint64 epoch) {
+            engine->feedIQForAutoAgc(samples, epoch);
+        }, Qt::QueuedConnection);
+    }
 
     // A lost I/Q packet on this stream (or on every stream, -1): on a
     // healthy link the engine drops its window in progress, so the jump at
@@ -10745,7 +10781,9 @@ void MainWindow::dispatchFftFrameToPans(int streamIndex,
             // operator's Cal Offset and never written over it.
             sw->setStationCalOffsetDb(
                 static_cast<float>(m_radioModel->rxMeterOffsetDbForStream(streamIndex)));
-            sw->updateSpectrumLinear(streamIndex, binsLinear,
+            // Screen-thread plan Task 15: the pan reduces the frame on its
+            // own reduction thread and draws the rows when they come back.
+            sw->submitSpectrumLinear(streamIndex, binsLinear,
                                      windowEnb, dbmOffset,
                                      computedAfterInputPurge);
         }
@@ -16207,12 +16245,7 @@ void MainWindow::buildMenuBar()
 // permanently allocated slot.
 void MainWindow::dimSafetyBadge(QWidget* w, bool active)
 {
-    auto* fx = qobject_cast<QGraphicsOpacityEffect*>(w->graphicsEffect());
-    if (!fx) {
-        fx = new QGraphicsOpacityEffect(w);
-        w->setGraphicsEffect(fx);
-    }
-    fx->setOpacity(active ? 1.0 : 0.14);
+    DimCover::apply(w, active ? 1.0 : 0.14);
 }
 
 // Task B4 (design §8.2): AetherSDR's connection gate on the +PAN affordance
@@ -16226,13 +16259,7 @@ void MainWindow::updateAddPanButtonState()
     if (!m_addPanButton) { return; }
     const bool connected = m_radioModel && m_radioModel->isConnected();
     m_addPanButton->setEnabled(connected);
-    auto* fx = qobject_cast<QGraphicsOpacityEffect*>(
-        m_addPanButton->graphicsEffect());
-    if (!fx) {
-        fx = new QGraphicsOpacityEffect(m_addPanButton);
-        m_addPanButton->setGraphicsEffect(fx);
-    }
-    fx->setOpacity(connected ? 1.0 : 0.35);
+    DimCover::apply(m_addPanButton, connected ? 1.0 : 0.35);
     m_addPanButton->setToolTip(connected
         ? tr("Change panadapter layout")
         : tr("Connect a radio to change pan layout"));
@@ -17171,11 +17198,16 @@ void MainWindow::buildStatusBar()
         // Thetis smoothing: smoothed = smoothed*0.8 + new*0.2
         m_cpuSmoothedPct = m_cpuSmoothedPct * 0.8 + pct * 0.2;
         if (m_systemTile) {
+            const QString labelBefore = m_systemTile->cpuRowLabel();
+            const QString textBefore = m_systemTile->cpuRowText();
             refreshCpuRow(m_cpuTimer->interval());
             // CPU's digit count varies (0-100%), so its row can change
             // width tick to tick. Cheap: relayout() no-ops unless the
             // computed rung actually changes (ChromeBarController::relayout).
-            if (m_chromeBar && m_chromeBarWidget) {
+            // An unchanged row has an unchanged width: nothing to measure.
+            const bool rowChanged = m_systemTile->cpuRowLabel() != labelBefore
+                || m_systemTile->cpuRowText() != textBefore;
+            if (rowChanged && m_chromeBar && m_chromeBarWidget) {
                 m_chromeBar->setNaturalWidth(m_systemTile,
                                              m_systemTile->sizeHint().width());
                 m_chromeBar->relayout(m_chromeBarWidget->width());

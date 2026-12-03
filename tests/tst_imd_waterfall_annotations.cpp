@@ -462,7 +462,7 @@ private slots:
         QVERIFY(widget.imdMeasurementFrame().context.sourceEligible);
         QVERIFY(widget.imdMeasurementFrame().expectedFrequencyHz[2].has_value());
         const QVector<float> row(640, -45.0f);
-        const int visibleRows = widget.waterfallHeightForTest();
+        const int visibleRows = widget.waterfallVisibleRowsForTest();
         QVERIFY(visibleRows > 40);
         for (int i = 0; i < visibleRows + 8; ++i) { widget.pushWaterfallRowForTest(row); }
         widget.queueImdCorrectionEdge(true);
