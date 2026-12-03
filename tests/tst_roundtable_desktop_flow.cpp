@@ -32,6 +32,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-01: A Roundtable Stop closes the frequency view. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-18: Reports coming and going move neither your line nor its open
 //               details; a station joining moves both in the same pass. J.J.
 //               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1881,6 +1883,18 @@ private slots:
         QVERIFY(open());
         menu->close();
         button("roundtablePeekClose")->click();
+
+        // ── Roundtable stopped (Spot Hub's or the controls applet's Stop): the view closes ──
+        // A dropped link keeps it open on last known (above); Off is the operator's own stop.
+        hideApplet();
+        ownFlag->roundtableLineButtonForTest()->click();
+        QVERIFY(open());
+        QSignalSpy stopClosed(peek(), &RoundtableFrequencyPeek::closed);
+        state.applyStationValue("linkState", static_cast<int>(RoundtableModel::LinkState::Off));
+        QTRY_VERIFY_WITH_TIMEOUT(!open(), kWaitMs);
+        QCOMPARE(stopClosed.size(), 1);
+        QVERIFY(pan->roundtableViewedRoom().isEmpty());
+        QVERIFY(!peekTimer->isActive());
         model->detach();
     }
 
