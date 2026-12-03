@@ -551,17 +551,21 @@ private slots:
     void reductionThreadMatchesTheRecordedOutput()
     {
         for (const PanCase& c : allCases()) {
+          // TEMPORARY: the blanker case repeated (hosted-runner diagnosis).
+          for (int rep = 0; rep < (c.blanker ? kDiagRepeats : 1); ++rep) {
             bool found = false;
             const quint64 golden = goldenFor(c.name, &found);
             QVERIFY2(found, qPrintable(QStringLiteral("no golden for ") + c.name));
             const quint64 h = run(c, Path::ReductionThread);
             if (h != golden) {
+                qWarning("blanker failed on repeat %d", rep);
                 const std::vector<FrameParts> drawn = m_lastParts;
                 run(c, Path::Direct);
                 QFAIL(qPrintable(c.name + QStringLiteral(": ")
                                  + describeFirstDifference(m_lastParts, drawn)));
             }
             checkExercised(c);
+          }
         }
     }
 
@@ -824,6 +828,22 @@ private slots:
     // the same rows the screen-thread path writes for that order.
     void aStallsRowsAreItsOwnFrames()
     {
+        // TEMPORARY (diagnosis of a hosted-runner-only failure): repeated so
+        // one CI run is likelier to show it.
+        for (int i = 0; i < kDiagRepeats; ++i) {
+            stallOnce();
+            if (QTest::currentTestFailed()) {
+                qWarning("aStallsRowsAreItsOwnFrames failed on repeat %d", i);
+                return;
+            }
+        }
+    }
+
+private:
+    static constexpr int kDiagRepeats = 20;
+
+    void stallOnce()
+    {
         static constexpr int kStallFrames = 30;     // 30 rows of 33 ms: ~1 s
         static constexpr int kRowPeriodMs = 33;
         PanCase c;
@@ -959,6 +979,7 @@ private slots:
         QCOMPARE(distinct.size(), kStallFrames + 1);
     }
 
+private slots:
     // The pan's reduction runs on its own thread, not the screen thread,
     // and the rows are drawn back on the screen thread.
     void theReductionRunsOffTheScreenThread()
