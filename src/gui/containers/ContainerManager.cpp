@@ -7,6 +7,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-04 - Prototype profile keep-alive: during a profile switch a
+//                 removed container is parked and a later reconcile takes
+//                 it back (parkContainer, reviveContainer). On only with
+//                 NEREUS_PROFILE_KEEP_ALIVE. Brian Sutton (W4KZO),
+//                 AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-04 - During a timed profile switch, the store-commit and
 //                 registry triggers of a reconcile are logged
 //                 (ProfileSwitchTrace). J.J. Boyd (KG4VCF),
@@ -522,6 +527,15 @@ ContainerManager::~ContainerManager()
     for (auto* c : m_containers) { if (auto* host = contentHost(c->id())) { host->releaseViews(); } }
     const auto forms=m_floatingForms.values();
     for (auto* form : forms) { delete form; }
+    // Parked containers: content was released when they were parked. A
+    // form is a top-level window and is deleted here; a docked container
+    // goes with m_parking (a child of the main window, or deleted here
+    // when it has no parent).
+    for (const auto& parked : std::as_const(m_parked)) {
+        if (parked.form) { delete parked.form.data(); }
+    }
+    m_parked.clear();
+    if (m_parking && !m_parking->parentWidget()) { delete m_parking.data(); }
     qCDebug(lcContainer) << "ContainerManager destroyed —" << m_containers.size() << "containers";
 }
 
@@ -1071,8 +1085,17 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         }
     }
     part.start();
+    int parkedNow = 0;
+    int revivedNow = 0;
     for (const QString& id : m_containers.keys()) {
-        if (!ids.contains(id)) { destroyContainer(id); }
+        if (!ids.contains(id)) {
+            if (m_parkRemoved) {
+                parkContainer(id);
+                ++parkedNow;
+            } else {
+                destroyContainer(id);
+            }
+        }
     }
     removeNs = part.nsecsElapsed();
     m_pendingGeometry.intersect(ids);
@@ -1096,6 +1119,12 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         QElapsedTimer containerTiming;
         containerTiming.start();
         auto* c = container(d.id);
+        // Profile keep-alive: a container parked by an earlier switch comes
+        // back as it was left, with its content released.
+        const bool revived = !c && m_parked.contains(d.id) && (c = reviveContainer(d.id)) != nullptr;
+        if (revived) {
+            ++revivedNow;
+        }
         const bool fresh = !c;
         // Timing only: a container this commit did not touch.
         const bool untouched = !fresh && !changed.contains(d.id)
@@ -1262,7 +1291,10 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         buildNs += part.nsecsElapsed();
         part.start();
         auto* host = contentHost(d.id);
-        const bool reparent = fresh || c->dockMode() != d.dockMode;
+        // A revived docked container is in the parking widget: it goes
+        // home like a new one. A revived floating one is still in its form.
+        const bool reparent = fresh || c->dockMode() != d.dockMode
+            || (revived && m_parking && c->parentWidget() == m_parking);
         if (host && reparent) { host->releaseViews(); }
         auto* form = m_floatingForms.value(d.id);
         if (reparent) {
@@ -1441,7 +1473,7 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         }
         // Showing a widget the first time polishes it: its style sheets.
         showNs += part.nsecsElapsed();
-        if (fresh) { emit containerAdded(d.id); }
+        if (fresh || revived) { emit containerAdded(d.id); }
         m_documentGeometry[d.id] = d.geometry;
         m_documentPane[d.id] = d.geometryPane;
         m_documentScreen[d.id] = d.screen;
@@ -1481,6 +1513,11 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
                .arg(built).arg(ms(reparentNs), ms(propertiesNs), ms(placementNs), ms(contentNs), ms(showNs))
                .arg(unchanged)
                .arg(ms(unchangedNs), ms(timing.nsecsElapsed() - walkNs), ms(timing.nsecsElapsed()));
+    if (parkedNow > 0 || revivedNow > 0) {
+        qCDebug(lcContainerTiming).noquote()
+            << QStringLiteral("reconcile: kept alive, %1 parked, %2 revived, %3 waiting")
+                   .arg(parkedNow).arg(revivedNow).arg(m_parked.size());
+    }
     m_reconciledDocument = document;
     m_haveReconciledDocument = true;
     emit workspaceReconciled();
@@ -2639,6 +2676,71 @@ void ContainerManager::destroyContainer(const QString& id)
 
     qCDebug(lcContainer) << "Destroyed container:" << id;
     emit containerRemoved(id);
+}
+
+bool ContainerManager::keepAliveEnabled()
+{
+    static const bool enabled = qEnvironmentVariableIntValue("NEREUS_PROFILE_KEEP_ALIVE") != 0;
+    return enabled;
+}
+
+void ContainerManager::setParkRemovedContainers(bool on)
+{
+    m_parkRemoved = on && keepAliveEnabled();
+}
+
+void ContainerManager::parkContainer(const QString& id)
+{
+    // Called from the reconcile's remove pass, after the container's content
+    // was released (singleton applets parked in the registry, meters gone).
+    ContainerWidget* c = m_containers.take(id);
+    FloatingContainer* form = m_floatingForms.take(id);
+    if (!c) {
+        return;
+    }
+    if (!m_parking) {
+        QWidget* owner = m_dockParent ? m_dockParent->window()
+                       : m_splitter    ? m_splitter->window()
+                                       : nullptr;
+        m_parking = new QWidget(owner);
+        m_parking->setObjectName(QStringLiteral("parkedContainers"));
+        m_parking->hide();
+    }
+    if (form) {
+        form->hide();
+    }
+    c->hide();
+    // A floating container stays in its hidden form; a docked one leaves
+    // its strip or splitter for the parking widget, so the strip counts
+    // only the containers it shows.
+    if (!form || !form->isAncestorOf(c)) {
+        c->setParent(m_parking);
+    }
+    m_parked.insert(id, ParkedContainer{c, form});
+    if (m_panelContainerId == id) {
+        m_panelContainerId.clear();
+    }
+    qCDebug(lcContainer) << "Parked container:" << id;
+    emit containerRemoved(id);
+}
+
+ContainerWidget* ContainerManager::reviveContainer(const QString& id)
+{
+    const ParkedContainer parked = m_parked.take(id);
+    if (!parked.container || !parked.form) {
+        // Something deleted it while it waited: build a new one.
+        if (parked.form) { parked.form->deleteLater(); }
+        if (parked.container) { parked.container->deleteLater(); }
+        return nullptr;
+    }
+    m_containers.insert(id, parked.container);
+    m_floatingForms.insert(id, parked.form);
+    if (auto* host = contentHost(id)) {
+        // Transmit changed nothing in it while it waited.
+        host->setTransmitting(m_transmitting);
+    }
+    qCDebug(lcContainer) << "Revived container:" << id;
+    return parked.container;
 }
 
 void ContainerManager::floatContainer(const QString& id)

@@ -9,6 +9,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-04 - Prototype: setParkRemovedContainers. During a profile
+//                 switch a removed container is parked (hidden, kept by
+//                 id) and a later reconcile takes it back instead of
+//                 building a new one. On only with NEREUS_PROFILE_KEEP_ALIVE.
+//                 Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-02 - m_reconciledDocument: a commit that only shows or hides
 //                 applets skips the container property pass (and its
 //                 re-polish). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -280,6 +285,16 @@ public:
     // off drops what the apply's layout passes queued.
     void setGeometryCaptureSuppressed(bool on);
     bool geometryCaptureSuppressed() const { return m_geometryCaptureSuppressed; }
+    // Workspace profiles (prototype): while on, a reconcile parks each
+    // container it removes instead of destroying it. Its content is
+    // released as before (singleton applets move to the target profile);
+    // the container and its floating window are kept, hidden, by id, and
+    // a later reconcile that names the id takes them back instead of
+    // building new ones. Has effect only when the environment variable
+    // NEREUS_PROFILE_KEEP_ALIVE is set to a non-zero number.
+    void setParkRemovedContainers(bool on);
+    static bool keepAliveEnabled();
+    int parkedContainerCount() const { return static_cast<int>(m_parked.size()); }
 
     // --- Workspace preview: four-edge strips ---
     // Set before the first reconcile. With an area and the preview on,
@@ -672,6 +687,19 @@ private:
     QSplitter* m_splitter{nullptr};
     QMap<QString, ContainerWidget*> m_containers;
     QMap<QString, FloatingContainer*> m_floatingForms;
+    // Profile keep-alive (prototype): containers a profile switch removed,
+    // hidden. A docked one waits in m_parking, a hidden child of the main
+    // window, so it leaves its strip or splitter without becoming a
+    // top-level window; a floating one stays in its hidden form.
+    struct ParkedContainer {
+        QPointer<ContainerWidget> container;
+        QPointer<FloatingContainer> form;
+    };
+    QMap<QString, ParkedContainer> m_parked;
+    QPointer<QWidget> m_parking;
+    bool m_parkRemoved = false;
+    void parkContainer(const QString& id);
+    ContainerWidget* reviveContainer(const QString& id);
     QString m_panelContainerId;
     ContainerContentFactory m_contentFactory;
 

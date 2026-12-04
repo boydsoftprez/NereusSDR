@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-04 - applyLive parks the containers it removes (prototype
+//                 keep-alive, NEREUS_PROFILE_KEEP_ALIVE). Brian Sutton
+//                 (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-04 - switchTo and applyLive time their steps for
 //                 ProfileSwitchTrace (nereus.container.timing). J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -387,7 +390,11 @@ WorkspaceProfiles::Result WorkspaceProfiles::applyLive(const WorkspaceProfile& t
     m_manager->setGeometryCaptureSuppressed(true);
     QElapsedTimer applyTimer;
     applyTimer.start();
+    // Prototype keep-alive: the containers this apply removes are parked
+    // for the next switch back (NEREUS_PROFILE_KEEP_ALIVE).
+    m_manager->setParkRemovedContainers(true);
     const CommitResult result = m_manager->commitWorkspace(next, previous.revision);
+    m_manager->setParkRemovedContainers(false);
     ProfileSwitchTrace::step(QStringLiteral("  commitWorkspace (reconcile + store save)"),
                              applyTimer.nsecsElapsed() / 1.0e6);
     applyTimer.restart();
