@@ -115,6 +115,19 @@ int main(int argc, char* argv[])
         }
     }
 
+    // macOS only: only widgets that ask for a native window get one (the
+    // QRhi meters and spectrum). Without this, Qt also makes every sibling
+    // of such a widget native: about 190 native windows in a 27-container
+    // workspace, and each one's resize waited a display frame (about 0.7 s
+    // of a profile switch on the bench). On Windows the same attribute left
+    // the containers unpainted, so Windows keeps Qt's default.
+    // NEREUS_NATIVE_SIBLINGS=1 puts Qt's default back on macOS too, for
+    // comparison. Must be set before the application.
+#if defined(Q_OS_MACOS)
+    if (qEnvironmentVariableIntValue("NEREUS_NATIVE_SIBLINGS") != 1) {
+        QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+    }
+#endif
     NereusSDR::GuiApplication app(argc, argv);
     NereusSDR::DeviceInput::allowRealDevices();
 #if defined(Q_OS_MAC)
