@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-04 - An STG button opens the TX audio chain inspector. Joe
+//                 Torrey (WD5Y), AI-assisted via OpenCode.
 //   2026-10-25 - The row's parts (SectionParts), which a container copy
 //                 hides and orders from its entry config. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -120,6 +122,7 @@ public:
     QPushButton* levButton() const { return m_levBtn; }
     QPushButton* eqButton() const { return m_eqBtn; }
     QPushButton* cfcButton() const { return m_cfcBtn; }
+    QPushButton* stagesButton() const { return m_stagesBtn; }
     QComboBox*   profileCombo() const { return m_profileCombo; }
 
     // The row's parts, which a container copy hides and orders
@@ -139,6 +142,7 @@ private:
     QPushButton* m_levBtn = nullptr;
     QPushButton* m_eqBtn = nullptr;
     QPushButton* m_cfcBtn = nullptr;
+    QPushButton* m_stagesBtn = nullptr;
     QComboBox*   m_profileCombo = nullptr;
 };
 

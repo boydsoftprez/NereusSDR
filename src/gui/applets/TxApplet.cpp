@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-04 - Wire the chain section's STG button to the Audio Chain
+//                 inspector. Joe Torrey (WD5Y), AI-assisted via OpenCode.
 //   2026-11-16 - VOICE in each keying row (recording plan Task 12): a
 //                 VoiceButton per row on the model's recordings access,
 //                 gated with TUNE and MOX, with Take transmit in its box.
@@ -3118,6 +3120,12 @@ void TxApplet::wireChainSection(TxChainSection* s)
         connectRow(s, s->cfcButton(), &QPushButton::customContextMenuRequested,
                 [this](const QPoint& /*pos*/) {
             requestOpenCfcDialog();
+        });
+    }
+    if (s->stagesButton()) {
+        connectRow(s, s->stagesButton(), &QPushButton::clicked, [this](bool) {
+            if (!m_model) { return; }
+            AudioChainDialog::instance(m_model, AudioChainDialog::Path::Tx, this);
         });
     }
     // ── Phase 3M-1c J.1 ─ TX Profile combo wiring ────────────────────────────

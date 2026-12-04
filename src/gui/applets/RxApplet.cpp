@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-04 - An STG button by the AGC controls opens the RX audio chain
+//                 inspector. Joe Torrey (WD5Y), AI-assisted via OpenCode.
 //   2026-11-26 - updateAgcAutoVisuals sets the AUTO badge's style sheet only
 //                 when it changes, so the auto-AGC timer no longer redraws it.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -256,6 +258,7 @@
 //============================================================================================//
 
 #include "RxApplet.h"
+#include "AudioChainDialog.h"
 #include "RxControlSections.h"
 #include "gui/ScopedChildWidget.h"
 #include "gui/styles/RequestedStyleSheet.h"
@@ -1259,6 +1262,27 @@ void RxApplet::buildUi()
         m_agcTLabelWidget->setStyleSheet(QStringLiteral("color: %1; font-size: 11px;").arg(Style::kLabelMid));
         m_agcTLabelWidget->setFixedWidth(40);
         headerRow->addWidget(m_agcTLabelWidget);
+
+        // The RX audio chain inspector: every stage in signal order, with a
+        // live meter. It sits with the AGC controls because AGC is the last
+        // stage the chain shows.
+        m_rxStagesBtn = new QPushButton(QStringLiteral("STG"), m_agcTContainer);
+        m_rxStagesBtn->setObjectName(QStringLiteral("RxStagesButton"));
+        m_rxStagesBtn->setFlat(true);
+        m_rxStagesBtn->setStyleSheet(QStringLiteral(
+            "QPushButton {"
+            "  color: #4488ff; background: transparent; border: none;"
+            "  font-size: 10px; font-weight: bold; padding: 0 2px;"
+            "}"
+            "QPushButton:hover { color: #66aaff; }"));
+        m_rxStagesBtn->setToolTip(tr("Open the RX audio chain: every stage in "
+                                     "signal order with a live meter."));
+        m_rxStagesBtn->setAccessibleName(tr("RX audio chain stages"));
+        connect(m_rxStagesBtn, &QPushButton::clicked, this, [this]() {
+            if (!m_model) { return; }
+            AudioChainDialog::instance(m_model, AudioChainDialog::Path::Rx, this);
+        });
+        headerRow->addWidget(m_rxStagesBtn);
 
         headerRow->addStretch(1);
 
