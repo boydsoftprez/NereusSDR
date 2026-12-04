@@ -18177,8 +18177,15 @@ void SpectrumWidget::initWaterfallPipeline()
     m_wfUbo = r->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, 16);
     m_wfUbo->create();
 
-    m_wfGpuTexW = qMax(width(), 64);
-    m_wfGpuTexH = qMax(m_waterfall.height(), 64);
+    // 2026-12-04: the texture is made at the waterfall image's size, as
+    // renderGpuFrame() keeps it. Made at width() instead, the first frame
+    // found the image narrower (a layout whose waterfall is narrower than
+    // the widget), recreated the texture, and the upload initialize() had
+    // already recorded went to the released D3D11 texture: the Intel
+    // driver crashed on it (igd10um64xe.dll +0x76a06, inside
+    // QRhi::endOffscreenFrame) on every launch into such a layout.
+    m_wfGpuTexW = m_waterfall.isNull() ? qMax(width(), 64) : qMax(m_waterfall.width(), 1);
+    m_wfGpuTexH = m_waterfall.isNull() ? qMax(m_waterfall.height(), 64) : qMax(m_waterfall.height(), 1);
     m_wfGpuTex = r->newTexture(QRhiTexture::RGBA8, QSize(m_wfGpuTexW, m_wfGpuTexH));
     m_wfGpuTex->create();
 
