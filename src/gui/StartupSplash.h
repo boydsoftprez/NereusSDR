@@ -33,10 +33,9 @@
 #include "NereusGuiExport.h"
 
 #include <QRect>
+#include <QPixmap>
 #include <QWidget>
 
-class QLabel;
-class QProgressBar;
 
 namespace NereusSDR {
 
@@ -72,11 +71,11 @@ public:
 
     // Shows the splash and paints it.
     void start();
-    // Names this step and fills the bar with the steps before it. A step
-    // earlier than the current one changes nothing: the bar never goes
+    // Names this step and fills the ring with the steps before it. A step
+    // earlier than the current one changes nothing: the ring never goes
     // back. Paints at once; never runs the event loop.
     void setStep(StartupStep step);
-    // Fills the bar, just before the splash goes.
+    // Fills the ring, just before the splash goes.
     void finish();
 
     QString stepText() const;
@@ -84,13 +83,15 @@ public:
     static constexpr int kProgressMax = 1000;
 
 protected:
+    void paintEvent(QPaintEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void showProgress(const QString& text, int value);
 
-    QLabel* m_status = nullptr;
-    QProgressBar* m_bar = nullptr;
+    QPixmap m_photo;
+    QString m_status;
+    int m_progress = 0;
     int m_step = -1;
 };
 
