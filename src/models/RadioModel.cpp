@@ -3157,6 +3157,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             [this](ConnectionState state) {
         if (m_role != Role::Remote && state != ConnectionState::Connected) {
             m_paCurrentReported = false;
+            m_diyVoltageRaw = m_diyCurrentRaw = 0xffff;
             m_paTemperatureReported = false;
         }
         // The HL2 temperature average starts fresh on the next connection,
@@ -10365,6 +10366,39 @@ void RadioModel::refreshTxInhibitReason()
     emit txInhibitReasonChanged(reason);
 }
 
+namespace {
+struct DiyPanelCalibration {
+    double reference;
+    double divider;
+    double offset;
+    double sensitivity;
+};
+
+std::optional<DiyPanelCalibration> diyPanelCalibration(const RadioModel& model)
+{
+    const auto& settings = AppSettings::instance();
+    if (!model.isConnected()) { return std::nullopt; }
+    const auto mac = model.currentRadioMac();
+    if (mac.isEmpty()) { return std::nullopt; }
+    const auto legacy = QStringLiteral("Controller/Andromeda/");
+    const auto root = legacy + QStringLiteral("Sensors/") + mac + QLatin1Char('/');
+    const bool legacyAssigned = settings.value(legacy + QStringLiteral("Radio")).toString() == mac;
+    const auto valueFor = [&](const char* key) {
+        return settings.value(root + QLatin1String(key), legacyAssigned
+            ? settings.value(legacy + QLatin1String(key)) : QVariant());
+    };
+    if (valueFor("Diy").toString() != QLatin1String("True")) { return std::nullopt; }
+    const auto read = [&](const char* key, double fallback, double min, double max) {
+        bool ok = false;
+        const double value = valueFor(key).toDouble(&ok);
+        return ok && value >= min && value <= max ? value : fallback;
+    };
+    return DiyPanelCalibration{
+        read("AdcReference", 5.0, 0.1, 10.0), read("VoltageDivider", 23.0 / 1.1, 0.01, 1000.0),
+        read("CurrentOffset", 360.0, 0.0, 5000.0), read("CurrentSensitivity", 120.0, 0.001, 5000.0)};
+}
+}
+
 RadioModel::PaReadings RadioModel::paReadings() const
 {
     // R-R3-32 (parity Task 6): a remote window shows the Core's.
@@ -10373,7 +10407,7 @@ RadioModel::PaReadings RadioModel::paReadings() const
     if (!isConnected() || m_connection == nullptr) { return readings; }
     // The connection's cached volts, -1 until a status frame reported them
     // (RadioConnection::lastUserAdc0Volts / lastSupplyVolts). The user ADC0
-    // volts are reported only by the boards that sense their PA drain.
+    // volt conversion is available on boards with native PA drain telemetry.
     const float paVolts = m_connection->lastUserAdc0Volts();
     if (paVolts >= 0.0f) { readings.paVolts = static_cast<double>(paVolts); }
     const float supplyVolts = m_connection->lastSupplyVolts();
@@ -10383,6 +10417,15 @@ RadioModel::PaReadings RadioModel::paReadings() const
     // //N1GP G2E added
     if (m_paCurrentReported && boardCapabilities().hasPaAmpsTelemetry) {
         readings.paCurrentAmps = m_radioStatus.paCurrentAmps();
+    }
+    if (const auto diy = diyPanelCalibration(*this)) {
+        if (m_diyVoltageRaw <= 4095) {
+            readings.paVolts = m_diyVoltageRaw * diy->reference / 4095.0 * diy->divider;
+        }
+        if (m_diyCurrentRaw <= 4095) {
+            const double millivolts = m_diyCurrentRaw * diy->reference * 1000.0 / 4095.0;
+            readings.paCurrentAmps = std::max(0.0, (millivolts - diy->offset) / diy->sensitivity);
+        }
     }
     if (m_paTemperatureReported) {
         readings.paTemperatureCelsius = m_radioStatus.paTemperatureCelsius();
@@ -10394,7 +10437,8 @@ RadioModel::PaRowVolts RadioModel::paRowVolts() const
 {
     const PaReadings readings = paReadings();
     PaRowVolts row;
-    if (m_hardwareProfile.model == HPSDRModel::ANAN_G2E) {
+    if (m_hardwareProfile.model == HPSDRModel::ANAN_G2E
+        && !(m_diyVoltageRaw <= 4095 && diyPanelCalibration(*this))) {
         row.volts = readings.supplyVolts;
         row.supply = true;
     } else {
@@ -24653,6 +24697,9 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
                                    m_calController.paCurrentOffset(),
                                    m_calController.paCurrentSensitivity())
         : 0.0;
+    const bool diyRawChanged = m_diyVoltageRaw != userAdc0Raw || m_diyCurrentRaw != userAdc1Raw;
+    m_diyVoltageRaw = userAdc0Raw;
+    m_diyCurrentRaw = userAdc1Raw;
     const double paTemp = scalePaTemperatureCelsius(0, model);
     // R-R3-49: the Volts/Amps log, on the boards that read both. Thetis's
     // reading loop runs while HasVolts && HasAmps:
@@ -24817,7 +24864,8 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     // sample has reported it. The first sample may repeat RadioStatus's
     // starting value, which emits nothing, so announce the flip here.
     const bool temperatureNow = m_paTemperatureReported || paTemp > 0.0 || hl2TempValid;
-    if (!m_paCurrentReported || temperatureNow != m_paTemperatureReported) {
+    if (!m_paCurrentReported || temperatureNow != m_paTemperatureReported
+        || (diyRawChanged && diyPanelCalibration(*this))) {
         m_paCurrentReported = true;
         m_paTemperatureReported = temperatureNow;
         emit paReadingsChanged();
