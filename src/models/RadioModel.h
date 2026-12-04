@@ -10462,6 +10462,8 @@ private:
     // SetI2CPollingPause).
     void updateIoBoardPollingPause();
     bool m_paCurrentReported{false};
+    quint16 m_diyVoltageRaw{0xffff};
+    quint16 m_diyCurrentRaw{0xffff};
     bool m_paTemperatureReported{false};
     // R-R3-46 (parity Task 6): the remote window's PA reload.
     QTimer* m_remotePaReloadTimer{nullptr};

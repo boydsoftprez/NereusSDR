@@ -16999,6 +16999,11 @@ void MainWindow::buildStatusBar()
         // branch). The label formatting respects
         // PaTempUnitNotifier::currentUnit().
         const RadioModel::PaReadings readings = m_radioModel->paReadings();
+        if (readings.paCurrentAmps && showVolts) {
+            m_systemTile->setPaCurrent(*readings.paCurrentAmps);
+        } else {
+            m_systemTile->clearPaCurrent();
+        }
         if (readings.paTemperatureCelsius) {
             m_systemTile->setPaTempCelsius(*readings.paTemperatureCelsius);
         } else {
@@ -19212,6 +19217,7 @@ void MainWindow::setVoltsAmpsVisible(bool visible)
     // guard is needed the way the old m_paVoltLabel check had.
     if (!visible) {
         m_systemTile->clearPaVolts();
+        m_systemTile->clearPaCurrent();
         if (m_chromeBar && m_chromeBarWidget) {
             m_chromeBar->setNaturalWidth(m_systemTile,
                                          m_systemTile->sizeHint().width());

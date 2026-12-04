@@ -53,6 +53,20 @@ void SystemTile::clearPaVolts()
     refreshPaRow();
 }
 
+void SystemTile::setPaCurrent(double amps)
+{
+    m_hasCurrent = true;
+    m_amps = amps;
+    refreshPaRow();
+}
+
+void SystemTile::clearPaCurrent()
+{
+    if (!m_hasCurrent) { return; }
+    m_hasCurrent = false;
+    refreshPaRow();
+}
+
 void SystemTile::setPaTempCelsius(double celsius)
 {
     m_celsius = celsius;
@@ -132,6 +146,10 @@ void SystemTile::refreshPaRow()
     QString text;
     if (m_hasVolts) {
         text = QString::asprintf("%.1fV", m_volts);
+    }
+    if (m_hasCurrent) {
+        if (!text.isEmpty()) { text += QLatin1Char(' '); }
+        text += QString::asprintf("%.2fA", m_amps);
     }
     if (m_hasTemp) {
         // Both readings share row one rather than evicting CPU (design §4.3).

@@ -195,6 +195,7 @@
 #include "gui/UnbuiltFeatures.h"
 #include "gui/setup/SetupFit.h"
 
+#include "core/AppSettings.h"
 #include "core/BoardCapabilities.h"
 #include "core/CalibrationController.h"
 #include "core/RadioDiscovery.h"
@@ -518,6 +519,129 @@ CalibrationTab::CalibrationTab(RadioModel* model, QWidget* parent)
     vaCalForm->addRow(m_logVoltsAmpsCheck);
 
     mainLayout->addWidget(vaCalGroup);
+
+    if (m_model && m_model->ownsLocalDsp()) {
+        auto* sensors = new QGroupBox(tr("DIY voltage and current calibration"), scrollWidget);
+        auto* form = new QFormLayout(sensors);
+        auto* enabled = new QCheckBox(tr("Enable voltage and current sensors for the connected radio"), sensors);
+        enabled->setObjectName(QStringLiteral("andromedaDiySensors"));
+        form->addRow(enabled);
+        auto* hint = new QLabel(sensors);
+        hint->setWordWrap(true);
+        form->addRow(hint);
+
+        const auto field = [&](const char* name, const QString& label,
+                               double minimum, double maximum, double initial) {
+            auto* spin = makeSpinBox(minimum, maximum, initial, 0.1, 3, sensors);
+            spin->setObjectName(QLatin1String(name));
+            spin->setProperty("sensorDefault", initial);
+            spin->setKeyboardTracking(false);
+            form->addRow(label, spin);
+            return spin;
+        };
+        auto* reference = field("AdcReference", tr("ADC reference (V)"), 0.1, 10.0, 5.0);
+        auto* divider = field("VoltageDivider", tr("Voltage divider"), 0.01, 1000.0, 23.0 / 1.1);
+        auto* offset = field("CurrentOffset", tr("Current offset (mV)"), 0.0, 5000.0, 360.0);
+        auto* sensitivity = field("CurrentSensitivity", tr("Current sensitivity (mV/A)"), 0.001, 5000.0, 120.0);
+        const QList<QDoubleSpinBox*> fields{reference, divider, offset, sensitivity};
+        mainLayout->addWidget(sensors);
+
+        const auto radioMac = [this] {
+            return m_model->isConnected() ? m_model->currentRadioMac() : QString();
+        };
+        const auto settingsRoot = QStringLiteral("Controller/Andromeda/");
+        const auto sensorRoot = [settingsRoot](const QString& mac) {
+            return settingsRoot + QStringLiteral("Sensors/") + mac + QLatin1Char('/');
+        };
+        const auto load = [=, this] {
+            const auto mac = radioMac();
+            if (mac.isEmpty()) {
+                hint->setText(tr("Connect a radio to see its wiring information."));
+            } else {
+                const auto savedOverride = AppSettings::instance().modelOverride(mac);
+                const auto model = savedOverride == HPSDRModel::FIRST
+                    ? m_model->hardwareProfile().model : savedOverride;
+                const QString modelName = QString::fromLatin1(displayName(model));
+                const QString title = savedOverride != HPSDRModel::FIRST
+                        && m_model->currentRadioInfo().boardType == HPSDRHW::Hermes
+                        && model != HPSDRModel::HERMES
+                    ? tr("Hermes > %1").arg(modelName) : modelName;
+                switch (model) {
+                case HPSDRModel::REDPITAYA:
+                    hint->setText(tr("Red Pitaya Sensor pins\n"
+                                     "Voltage sensor: E2 header, pin 15 (AI2)\n"
+                                     "Current sensor: E2 header, pin 16 (AI3)"));
+                    break;
+                case HPSDRModel::HERMES:
+                case HPSDRModel::ANAN10:
+                case HPSDRModel::ANAN10E:
+                case HPSDRModel::ANAN100:
+                case HPSDRModel::ANAN100B:
+                case HPSDRModel::ANAN100D:
+                case HPSDRModel::ANAN200D:
+                    hint->setText(tr("%1 Sensor pins\n"
+                                     "J16 header, pin 11: User Analog Input 1\n"
+                                     "J16 header, pin 12: User Analog Input 2")
+                                      .arg(title));
+                    break;
+                case HPSDRModel::ORIONMKII:
+                case HPSDRModel::ANAN7000D:
+                case HPSDRModel::ANAN8000D:
+                    hint->setText(tr("%1 Sensor pins (Orion MkII Rev. 5.2)\n"
+                                     "Voltage sensor: internal J16 header, pin 12\n"
+                                     "Current sensor: internal J16 header, pin 11")
+                                      .arg(title));
+                    break;
+                case HPSDRModel::ANAN_G2:
+                case HPSDRModel::ANAN_G2_1K:
+                case HPSDRModel::ANAN_G2E:
+                    hint->setText(tr("ANAN G2 family: use the radio's built-in telemetry. "
+                                     "DIY sensor header pins have not been verified for this model."));
+                    break;
+                default:
+                    hint->setText(tr("Voltage uses the first user ADC reading and current uses the second. "
+                                     "Check the board and firmware documentation for the header pins."));
+                    break;
+                }
+            }
+            const auto& settings = AppSettings::instance();
+            const bool legacyAssigned = !mac.isEmpty()
+                && settings.value(settingsRoot + QStringLiteral("Radio")).toString() == mac;
+            const auto valueFor = [&](const QString& key, const QVariant& fallback) {
+                if (mac.isEmpty()) { return fallback; }
+                return settings.value(sensorRoot(mac) + key,
+                    legacyAssigned ? settings.value(settingsRoot + key, fallback) : fallback);
+            };
+            sensors->setEnabled(!mac.isEmpty());
+            const QSignalBlocker blockEnabled(enabled);
+            enabled->setChecked(valueFor(QStringLiteral("Diy"), QStringLiteral("False")).toString()
+                                == QLatin1String("True"));
+            for (auto* spin : fields) {
+                const QSignalBlocker blockSpin(spin);
+                spin->setEnabled(enabled->isChecked());
+                spin->setValue(valueFor(spin->objectName(), spin->property("sensorDefault")).toDouble());
+            }
+        };
+        const auto save = [=, this] {
+            const auto mac = radioMac();
+            if (mac.isEmpty()) { return; }
+            auto& settings = AppSettings::instance();
+            const auto root = sensorRoot(mac);
+            for (auto* spin : fields) {
+                spin->setEnabled(enabled->isChecked());
+                settings.setValue(root + spin->objectName(), QString::number(spin->value()));
+            }
+            settings.setValue(root + QStringLiteral("Diy"),
+                              enabled->isChecked() ? QStringLiteral("True") : QStringLiteral("False"));
+            emit m_model->paReadingsChanged();
+        };
+        connect(m_model, &RadioModel::connectionStateChanged, sensors, load);
+        connect(enabled, &QCheckBox::toggled, sensors, save);
+        for (auto* spin : fields) {
+            connect(spin, &QDoubleSpinBox::valueChanged, sensors, save);
+        }
+        load();
+    }
     // The groups keep their own height; what is left of the page goes
     // below them (JJ, 2026-10-10), as on the other Setup pages.
     mainLayout->addStretch(1);
