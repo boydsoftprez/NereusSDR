@@ -7349,6 +7349,38 @@ void SpectrumWidget::setBandEdgeColor(const QColor& c)
     setSharedAppearanceColor(QStringLiteral("DisplayBandEdgeColor"), c, &SpectrumWidget::m_bandEdgeColor);
 }
 
+bool SpectrumWidget::showBandEdges()
+{
+    return AppSettings::instance().value(QStringLiteral("DisplayShowBandEdges"), true).toBool();
+}
+
+void SpectrumWidget::setShowBandEdges(bool on)
+{
+    if (showBandEdges() == on) { return; }
+    AppSettings::instance().setValue(QStringLiteral("DisplayShowBandEdges"), on);
+    AppSettings::instance().save();
+    for (SpectrumWidget* pan : spectrumPeaksPans()) {
+        pan->markOverlayDirty();
+        pan->update();
+    }
+}
+
+bool SpectrumWidget::showBandPlanEdges()
+{
+    return AppSettings::instance().value(QStringLiteral("DisplayShowBandPlanEdges"), true).toBool();
+}
+
+void SpectrumWidget::setShowBandPlanEdges(bool on)
+{
+    if (showBandPlanEdges() == on) { return; }
+    AppSettings::instance().setValue(QStringLiteral("DisplayShowBandPlanEdges"), on);
+    AppSettings::instance().save();
+    for (SpectrumWidget* pan : spectrumPeaksPans()) {
+        pan->markOverlayDirty();
+        pan->update();
+    }
+}
+
 // Shared overlay consumers of the final local or remote reduced trace.
 void SpectrumWidget::updateReducedSpectrumOverlays()
 {
@@ -8598,16 +8630,52 @@ void SpectrumWidget::drawGrid(QPainter& p, const QRect& specRect)
     // Source boundaries are the existing models/Band.cpp union identity
     // table. Reuse the normal one-pixel frequency-grid painter in CPU/GPU
     // cached chrome; the selected shared Appearance color now has a consumer.
-    p.save();
-    p.setClipRect(specRect, Qt::IntersectClip);
-    p.setPen(QPen(m_bandEdgeColor, 1));
-    const QVector<double> edges = hamBandEdgesHz(m_centerHz - m_bandwidthHz / 2.0,
-                                               m_centerHz + m_bandwidthHz / 2.0);
-    for (const double edge : edges) {
-        const int x = qBound(specRect.left(), hzToX(edge, specRect), specRect.right());
-        p.drawLine(x, specRect.top(), x, specRect.bottom());
+    if (showBandEdges()) {
+        p.save();
+        p.setClipRect(specRect, Qt::IntersectClip);
+        p.setPen(QPen(m_bandEdgeColor, 1));
+        const QVector<double> edges = hamBandEdgesHz(m_centerHz - m_bandwidthHz / 2.0,
+                                                   m_centerHz + m_bandwidthHz / 2.0);
+        for (const double edge : edges) {
+            const int x = qBound(specRect.left(), hzToX(edge, specRect), specRect.right());
+            p.drawLine(x, specRect.top(), x, specRect.bottom());
+        }
+        p.restore();
     }
-    p.restore();
+
+    if (m_bandPlanMgr && showBandPlanEdges()) {
+        const double minHz = m_centerHz - m_bandwidthHz / 2.0;
+        const double maxHz = m_centerHz + m_bandwidthHz / 2.0;
+        QVector<std::pair<double, double>> ranges;
+        for (const BandSegment& segment : m_bandPlanMgr->segments()) {
+            const double low = segment.lowMhz * 1.0e6;
+            const double high = segment.highMhz * 1.0e6;
+            if (low < high && high >= minHz && low <= maxHz) {
+                ranges.append({low, high});
+            }
+        }
+        std::sort(ranges.begin(), ranges.end());
+        p.save();
+        p.setClipRect(specRect, Qt::IntersectClip);
+        p.setPen(QPen(QColor(80, 220, 240), 1, Qt::DashLine));
+        const auto drawEdge = [&](double hz) {
+            if (hz >= minHz && hz <= maxHz) {
+                const int x = qBound(specRect.left(), hzToX(hz, specRect), specRect.right());
+                p.drawLine(x, specRect.top(), x, specRect.bottom());
+            }
+        };
+        // Contiguous mode and licence segments share one pair of outer edges.
+        for (qsizetype i = 0; i < ranges.size();) {
+            const auto [low, firstHigh] = ranges[i++];
+            double high = firstHigh;
+            while (i < ranges.size() && ranges[i].first <= high) {
+                high = std::max(high, ranges[i++].second);
+            }
+            drawEdge(low);
+            drawEdge(high);
+        }
+        p.restore();
+    }
 
     drawExtendedIslandBounds(p, specRect);
 }

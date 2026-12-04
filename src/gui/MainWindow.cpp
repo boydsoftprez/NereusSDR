@@ -15414,6 +15414,22 @@ void MainWindow::buildMenuBar()
         UnbuiltFeatures::hideUnlessBuilt(minimalAction, UnbuiltFeature::MinimalMode);
     }
 
+    auto* bandEdgesAction = viewMenu->addAction(tr("Show Band Edges"));
+    bandEdgesAction->setCheckable(true);
+    bandEdgesAction->setChecked(SpectrumWidget::showBandEdges());
+    connect(viewMenu, &QMenu::aboutToShow, bandEdgesAction, [bandEdgesAction] {
+        bandEdgesAction->setChecked(SpectrumWidget::showBandEdges());
+    });
+    connect(bandEdgesAction, &QAction::triggered, this, &SpectrumWidget::setShowBandEdges);
+
+    auto* bandPlanEdgesAction = viewMenu->addAction(tr("Show Band Plan Edges"));
+    bandPlanEdgesAction->setCheckable(true);
+    bandPlanEdgesAction->setChecked(SpectrumWidget::showBandPlanEdges());
+    connect(viewMenu, &QMenu::aboutToShow, bandPlanEdgesAction, [bandPlanEdgesAction] {
+        bandPlanEdgesAction->setChecked(SpectrumWidget::showBandPlanEdges());
+    });
+    connect(bandPlanEdgesAction, &QAction::triggered, this, &SpectrumWidget::setShowBandPlanEdges);
+
     // 2026-05-26 KG4VCF perf instrumentation: toggle the in-spectrum
     // perf overlay (paint/gap/fft/overlay timings + audio underruns
     // + UDP drops + memory pressure).  Persisted via AppSettings
