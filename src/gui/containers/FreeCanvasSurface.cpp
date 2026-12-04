@@ -1,5 +1,9 @@
 // no-port-check: NereusSDR-original native QWidget placement and geometry gestures.
 // Modification history (NereusSDR):
+//   2026-12-04 - Text overlays and spacers are moved by their body on a free
+//                 canvas; buttons and meters keep the header/grip, and the
+//                 body cursor follows the container Lock. Joe Torrey (WD5Y),
+//                 AI-assisted via OpenCode.
 //   2026-10-08 - Workspace preview only: the header's hide button hides the
 //                 entry or container (Containers > Hidden brings it back).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -122,6 +126,12 @@ void FreeCanvasSurface::project(const ContainerDocument& document,const QHash<QS
             leaf.corner->setProperty("canvasResize",true);m_leaves.insert(entry.id,leaf);
         }
         auto& leaf=m_leaves[entry.id];leaf.view=view;leaf.order=entry.paintOrder;view->setProperty("freeCanvasEntryId",entry.id);
+        // Text overlays and spacers have no interactive mouse behaviour of
+        // their own, so the whole body can be the move handle. Buttons and
+        // meters keep their own presses and use the header/grip instead.
+        view->setProperty("canvasBodyDrag",
+            entry.typeId == QStringLiteral("TEXTOVERLAY")
+            || entry.typeId == QStringLiteral("SPACER"));
         if(auto* header=qobject_cast<WorkspaceEntryHeader*>(leaf.grip.data())) {
             header->setTitle(entry.name.isEmpty()?entry.id:entry.name);
             // The host projects locked when there is no arrange controller, as the entry menu is then empty.
@@ -205,6 +215,11 @@ void FreeCanvasSurface::syncPresentation() {
         }
         leaf.grip->setCursor(m_document.locked?Qt::ArrowCursor:Qt::OpenHandCursor);
         leaf.corner->setCursor(m_document.locked?Qt::ArrowCursor:Qt::SizeFDiagCursor);
+        // A text overlay or spacer is moved by its body, so its own cursor
+        // has to follow the same lock state as the grip and corner.
+        if(leaf.view && leaf.view->property("canvasBodyDrag").toBool()) {
+            leaf.view->setCursor(m_document.locked?Qt::ArrowCursor:Qt::OpenHandCursor);
+        }
         leaf.grip->raise();leaf.corner->raise();
     }
     m_extent=QSizeF(extent);setMinimumSize(extent);
@@ -264,9 +279,19 @@ void FreeCanvasSurface::finishGesture(bool cancel) {
 }
 bool FreeCanvasSurface::eventFilter(QObject* watched,QEvent* event) {
     auto* handle=qobject_cast<QWidget*>(watched);if(!handle) {return false;}
-    const QString id=handle->property("canvasEntryId").toString();
+    QString id=handle->property("canvasEntryId").toString();
+    const QString leafId=handle->property("freeCanvasEntryId").toString();
+    // A text overlay or spacer has no mouse action of its own: its body is
+    // the move handle. Buttons and meters keep the grip/header so their own
+    // clicks still work.
+    if(id.isEmpty() && !leafId.isEmpty() && handle->property("canvasBodyDrag").toBool()
+        && (event->type()==QEvent::MouseButtonPress
+            || event->type()==QEvent::MouseMove
+            || event->type()==QEvent::MouseButtonRelease
+            || event->type()==QEvent::KeyPress)) {
+        id=leafId;
+    }
     if(id.isEmpty()) {
-        const QString leafId=handle->property("freeCanvasEntryId").toString();
         if(!leafId.isEmpty() && (event->type()==QEvent::Enter || event->type()==QEvent::FocusIn)) {updateReveal(leafId);}
         if(event->type()==QEvent::Leave) {
             // Workspace preview: moving onto the object's own header is not
