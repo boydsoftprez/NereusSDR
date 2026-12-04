@@ -23,6 +23,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-04 - An STG button opens the TX audio chain inspector. Joe
+//                 Torrey (WD5Y), AI-assisted via OpenCode.
 //   2026-10-25 - The row's parts (SectionParts), which a container copy
 //                 hides and orders from its entry config. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -180,6 +182,17 @@ void TxChainSection::buildUI(int rowSpacing)
         // Right-click → modeless TxCfcDialog (mirrors EQ button pattern).
         m_cfcBtn->setContextMenuPolicy(Qt::CustomContextMenu);
         row->addWidget(m_cfcBtn, 1);
+
+        m_stagesBtn = new QPushButton(QStringLiteral("STG"), this);
+        m_stagesBtn->setFixedHeight(22);
+        m_stagesBtn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        m_stagesBtn->setStyleSheet(btnStyle);
+        m_stagesBtn->setObjectName(QStringLiteral("TxStagesButton"));
+        m_stagesBtn->setAccessibleName(QStringLiteral("TX audio chain stages"));
+        m_stagesBtn->setToolTip(QStringLiteral(
+            "Open the TX audio chain: every stage in signal order with a live "
+            "meter, and the stage's current setting."));
+        row->addWidget(m_stagesBtn, 1);
 
         vbox->addLayout(row);
     }

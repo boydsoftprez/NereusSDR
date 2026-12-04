@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-04 - An STG button by the AGC controls opens the RX audio chain
+//                 inspector. Joe Torrey (WD5Y), AI-assisted via OpenCode.
 //   2026-11-05 - Corrections for review findings. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
 //   2026-11-04 - openSetupRequested is the right-click on the AGC-T slider
@@ -566,6 +568,7 @@ private:
     QLabel*      m_agcTLabelWidget{nullptr};
     QLabel*      m_agcTLabel{nullptr};       // dB value readout
     QPushButton* m_agcAutoLabel{nullptr};  // clickable AUTO toggle
+    QPushButton* m_rxStagesBtn{nullptr};   // RX audio chain inspector
     QLabel*      m_agcInfoLabel{nullptr};
     bool         m_autoAgcActive{false};
     float        m_noiseFloorDbm{-200.0f};

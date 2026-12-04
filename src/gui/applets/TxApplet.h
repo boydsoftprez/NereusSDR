@@ -14,6 +14,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-04 - Wire the chain section's STG button to the Audio Chain
+//                 inspector. Joe Torrey (WD5Y), AI-assisted via OpenCode.
 //   2026-11-16 - VOICE in each keying row (recording plan Task 12): a
 //                VoiceButton per row, gated as TUNE and MOX are, and
 //                voiceButton(), voiceKeyerPanelRequested and voiceRefused.

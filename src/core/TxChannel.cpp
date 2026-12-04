@@ -67,6 +67,9 @@ warren@wpratt.com
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-04 - Report the EQ, leveler, CFC and COMP peak meters to the
+//                 Audio Chain inspector. Joe Torrey (WD5Y), AI-assisted via
+//                 OpenCode.
 //   2026-11-02 - Issue #734: reject nonfinite/nonpositive PureSignal hardware
 //                 peaks before WDSP divides by them. J.J. Boyd (KG4VCF),
 //                 with OpenAI Codex assistance.
@@ -4144,10 +4147,10 @@ float TxChannel::getAlcMeter() const
 //   getCfcMeter()  → GetTXAMeter(ch, TXA_CFC_PK)   TXA.h:58 [v2.10.3.13]
 //   getCompMeter() → GetTXAMeter(ch, TXA_COMP_PK)  TXA.h:61 [v2.10.3.13]
 // ---------------------------------------------------------------------------
-float TxChannel::getEqMeter()   const { return 0.0f; }  // deferred 3M-3a
-float TxChannel::getLvlrMeter() const { return 0.0f; }  // deferred 3M-3a
-float TxChannel::getCfcMeter()  const { return 0.0f; }  // deferred 3M-3a
-float TxChannel::getCompMeter() const { return 0.0f; }  // deferred 3M-3a
+float TxChannel::getEqMeter()   const { return float(txMeter(TxMeterType::EqPeak)); }
+float TxChannel::getLvlrMeter() const { return float(txMeter(TxMeterType::LevelerPeak)); }
+float TxChannel::getCfcMeter()  const { return float(txMeter(TxMeterType::CfcPeak)); }
+float TxChannel::getCompMeter() const { return float(txMeter(TxMeterType::CompPeak)); }
 
 // ---------------------------------------------------------------------------
 // getDexpPeakSignal()  — Phase 3M-3a-iii Task 6
