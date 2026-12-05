@@ -1394,6 +1394,8 @@ set(CORE_SOURCES
     src/models/RotorModel.cpp
     src/models/RoundtableModel.cpp
     src/models/SpotBeamTurner.cpp
+    # Rotor other-programs plan Task 1: PstRotator commands from other programs
+    src/models/PstRotatorListener.cpp
     src/models/StationCatModel.cpp
     # Phase 3P-II Phase 4 (Advanced UI + helpers)
     src/core/FaultLog.cpp

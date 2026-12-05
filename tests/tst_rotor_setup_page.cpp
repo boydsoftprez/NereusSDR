@@ -25,6 +25,11 @@
 //   2026-10-08  J.J. Boyd / KG4VCF  Re-review N6: a remote page asks as
 //                                    soon as the Core's rotor arrives.
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-12-05  J.J. Boyd / KG4VCF  Rotor other-programs plan Task 1: the
+//                                    "Other programs" group drives the
+//                                    window's PstRotator listener.
+//                                    AI-assisted via Anthropic Claude Code
+//                                    (Opus 5.5).
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -38,6 +43,9 @@
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QAbstractSpinBox>
+#include <QCheckBox>
+#include <QHostAddress>
+#include <QUdpSocket>
 #include <QSignalSpy>
 
 #include <memory>
@@ -48,6 +56,7 @@
 #include "core/session/IStationLink.h"
 #include "gui/SetupDialog.h"
 #include "gui/setup/RotorSetupPage.h"
+#include "models/PstRotatorListener.h"
 #include "models/RadioModel.h"
 #include "models/RotorModel.h"
 #include "ExpiredAccessibleCells.h"
@@ -166,6 +175,18 @@ bool waitForHostScan(StationRotorController* controller)
     QSignalSpy scanned(controller, &StationRotorController::hostScanned);
     if (!controller->hostScanRunning()) { return true; }
     return scanned.wait(5000);
+}
+
+// A UDP port on 127.0.0.1 that nothing holds right now (never 12000, so a
+// GridTracker set up on this computer is left alone).
+quint16 freeUdpPort()
+{
+    QUdpSocket probe;
+    if (!probe.bind(QHostAddress(QHostAddress::LocalHost), 0,
+                    QAbstractSocket::DontShareAddress)) {
+        return 0;
+    }
+    return probe.localPort();
 }
 
 void verifyPlain(const RotorSetupPage& page)
@@ -484,6 +505,77 @@ private slots:
         page.savePresetsButtonForTesting()->click();
         QVERIFY(link.configures.isEmpty());
         QVERIFY(link.presets.isEmpty());
+        verifyPlain(page);
+    }
+
+    void otherProgramsGroupIsGreyedWhenTheWindowCannotTurnARotor()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        link.available = false;
+        window.attachStation(&link);
+        PstRotatorListener listener(&window, window.rotorModel());
+        RotorSetupPage page(&window, &listener);
+        QGroupBox* box = page.otherProgramsGroupForTesting();
+        QVERIFY(box != nullptr);
+        QVERIFY(!box->isEnabled());
+        QVERIFY(!box->isHidden());
+        QCOMPARE(box->toolTip(), IStationLink::rotorUnavailableReason());
+    }
+
+    void otherProgramsGroupDrivesTheListener()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        window.attachStation(&link);
+        window.rotorModel()->setState(coreRotor());
+        PstRotatorListener listener(&window, window.rotorModel());
+        const quint16 port = freeUdpPort();
+        QVERIFY(port != 0);
+        listener.setPort(port);
+        RotorSetupPage page(&window, &listener);
+
+        QGroupBox* box = page.otherProgramsGroupForTesting();
+        QVERIFY(box != nullptr);
+        QCOMPARE(box->title(), QStringLiteral("Other programs"));
+        QVERIFY(box->isEnabled());
+        QCheckBox* check = page.otherProgramsCheckForTesting();
+        QSpinBox* spin = page.otherProgramsPortForTesting();
+        QCOMPARE(check->text(), QStringLiteral("Let other programs on this computer turn the rotor"));
+        QCOMPARE(spin->minimum(), 1024);
+        QCOMPARE(spin->maximum(), 65535);
+        QCOMPARE(spin->value(), int(port));
+
+        // Off: the port is greyed, never hidden.
+        QVERIFY(!check->isChecked());
+        QVERIFY(!spin->isEnabled());
+        QVERIFY(!spin->isHidden());
+        QCOMPARE(page.otherProgramsStatusForTesting(), QStringLiteral("Off."));
+
+        // Ticking it applies at once.
+        check->setChecked(true);
+        QVERIFY(listener.enabled());
+        QCOMPARE(listener.state(), PstRotatorListener::State::Listening);
+        QVERIFY(spin->isEnabled());
+        QCOMPARE(page.otherProgramsStatusForTesting(),
+                 QStringLiteral("Listening on port %1.").arg(port));
+
+        // A port changed on the page goes to the listener.
+        const quint16 other = freeUdpPort();
+        QVERIFY(other != 0 && other != port);
+        spin->setValue(other);
+        QCOMPARE(listener.port(), other);
+        QCOMPARE(page.otherProgramsStatusForTesting(),
+                 QStringLiteral("Listening on port %1.").arg(other));
+
+        // The label follows the listener (stateChanged).
+        listener.handleDatagram("<PST><AZIMUTH>273</AZIMUTH></PST>");
+        QCOMPARE(page.otherProgramsStatusForTesting(), listener.statusText());
+        QVERIFY(listener.statusText().contains(QStringLiteral("273°")));
+        listener.setEnabled(false);
+        QVERIFY(!check->isChecked());
+        QVERIFY(!spin->isEnabled());
+        QCOMPARE(page.otherProgramsStatusForTesting(), QStringLiteral("Off."));
         verifyPlain(page);
     }
 
