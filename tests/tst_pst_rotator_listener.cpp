@@ -19,12 +19,20 @@
 //   2026-12-05  J.J. Boyd / KG4VCF  Created (rotor other-programs plan,
 //                                    Task 1). AI-assisted via Anthropic
 //                                    Claude Code (Opus 5.5).
+//   2026-12-05  J.J. Boyd / KG4VCF  Final review I1, M6: a port another
+//                                    program holds on 0.0.0.0 (a copy of
+//                                    this test run as a second process)
+//                                    shows as in use; an elevation sent
+//                                    alone reads as elevation. AI-assisted
+//                                    via Anthropic Claude Code (Opus 5.5).
 // =================================================================
 
 #include <QtTest/QtTest>
 
+#include <QCoreApplication>
 #include <QHostAddress>
 #include <QLoggingCategory>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QSignalSpy>
 #include <QUdpSocket>
@@ -33,6 +41,10 @@
 #include "models/PstRotatorListener.h"
 #include "models/RotorCommandSink.h"
 #include "models/RotorModel.h"
+
+#include <cstring>
+#include <iostream>
+#include <string>
 
 using namespace NereusSDR;
 using RotorLink::RotorModel;
@@ -86,6 +98,28 @@ quint16 freePort()
         return 0;
     }
     return probe.localPort();
+}
+
+// The second process: hold 0.0.0.0:<port> the way a program that does not
+// ask for an exclusive port does (Qt's default, which shares on Windows),
+// say "ready", and keep it until the test closes our input.
+constexpr const char* kHoldAnyArg = "--hold-udp-any";
+
+int holdAnyIPv4(int argc, char** argv)
+{
+    QCoreApplication app(argc, argv);
+    const quint16 port = static_cast<quint16>(QString::fromLocal8Bit(argv[2]).toUInt());
+    QUdpSocket holder;
+    if (port == 0 || !holder.bind(QHostAddress(QHostAddress::AnyIPv4), port,
+                                  QAbstractSocket::DefaultForPlatform)) {
+        std::cout << "failed" << std::endl;
+        return 1;
+    }
+    std::cout << "ready" << std::endl;
+    std::string line;
+    while (std::getline(std::cin, line)) {
+    }
+    return 0;
 }
 
 RotorModel::State azElRotor(double azimuth, RotorModel::Motion motion, double target)
@@ -307,6 +341,75 @@ private slots:
         QCOMPARE(listener.statusText(), QStringLiteral("Listening on port %1.").arg(free));
     }
 
+    void portHeldOnAnyAddressByAnotherProgramShowsInUse()
+    {
+        const quint16 taken = freePort();
+        QVERIFY(taken != 0);
+        QProcess holder;
+        holder.setProgram(QCoreApplication::applicationFilePath());
+        holder.setArguments({QString::fromLatin1(kHoldAnyArg), QString::number(taken)});
+        holder.start();
+        QVERIFY(holder.waitForStarted(10000));
+        QVERIFY(holder.waitForReadyRead(10000));
+        const QByteArray said = holder.readAllStandardOutput().trimmed();
+        QCOMPARE(said, QByteArrayLiteral("ready"));
+
+        FakeSink sink;
+        PstRotatorListener listener(&sink, nullptr);
+        listener.setPort(taken);
+        QTest::ignoreMessage(QtWarningMsg,
+                             QRegularExpression(QStringLiteral("cannot listen on 127\\.0\\.0\\.1 port")));
+        listener.setEnabled(true);
+        const PstRotatorListener::State state = listener.state();
+        const QString status = listener.statusText();
+        listener.setEnabled(false);
+        holder.closeWriteChannel();
+        if (!holder.waitForFinished(10000)) {
+            holder.kill();
+            holder.waitForFinished(5000);
+        }
+        QCOMPARE(state, PstRotatorListener::State::PortInUse);
+        QCOMPARE(status,
+                 QStringLiteral("Port %1 is already in use by another program, perhaps "
+                                "PstRotator. Close that program or choose another port.")
+                     .arg(taken));
+    }
+
+    void elevationAloneReadsAsElevation()
+    {
+        const quint16 port = freePort();
+        QVERIFY(port != 0);
+        FakeSink sink;
+        RotorModel rotor;
+        rotor.setState(azElRotor(100.0, RotorModel::Motion::Stopped, 100.0));
+        PstRotatorListener listener(&sink, &rotor);
+        listener.setPort(port);
+        listener.setEnabled(true);
+        QCOMPARE(listener.state(), PstRotatorListener::State::Listening);
+        listener.handleDatagram("<PST><ELEVATION>30</ELEVATION></PST>");
+        QCOMPARE(sink.targets.size(), 1);
+        QVERIFY2(listener.statusText().startsWith(
+                     QStringLiteral("Listening on port %1. Last aim: elevation 30° from another "
+                                    "program at ").arg(port)),
+                 qPrintable(listener.statusText()));
+
+        sink.refuse = kNotConnected;
+        listener.handleDatagram("<PST><ELEVATION>40</ELEVATION></PST>");
+        QCOMPARE(listener.statusText(),
+                 QStringLiteral("Listening on port %1. Last aim (elevation 40° from another "
+                                "program) was not carried out: the rotor is not connected.")
+                     .arg(port));
+
+        // An azimuth aim reads as the heading again.
+        sink.refuse.clear();
+        listener.handleDatagram("<PST><AZIMUTH>120</AZIMUTH><ELEVATION>10</ELEVATION></PST>");
+        QVERIFY2(listener.statusText().startsWith(
+                     QStringLiteral("Listening on port %1. Last aim: 120° from another "
+                                    "program at ").arg(port)),
+                 qPrintable(listener.statusText()));
+        listener.setEnabled(false);
+    }
+
     void settingsPersist()
     {
         const quint16 port = freePort();
@@ -335,5 +438,16 @@ private slots:
     }
 };
 
-QTEST_MAIN(TstPstRotatorListener)
+// QTEST_MAIN, plus the second process portHeldOnAnyAddressByAnotherProgramShowsInUse
+// starts from this same binary.
+int main(int argc, char** argv)
+{
+    if (argc == 3 && std::strcmp(argv[1], kHoldAnyArg) == 0) {
+        return holdAnyIPv4(argc, argv);
+    }
+    QCoreApplication app(argc, argv);
+    TstPstRotatorListener test;
+    QTEST_SET_MAIN_SOURCE_PATH
+    return QTest::qExec(&test, argc, argv);
+}
 #include "tst_pst_rotator_listener.moc"

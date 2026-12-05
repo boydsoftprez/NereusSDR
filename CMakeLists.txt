@@ -2936,6 +2936,10 @@ function(nereus_apply_core_deps target)
         # src/core/audio/Wasapi*Win.cpp; ksuser carries the kernel-streaming
         # format GUIDs, which that engine also defines itself with cites.
         target_link_libraries(${target} PUBLIC avrt ole32 uuid ksuser)
+        # iphlpapi (GetExtendedUdpTable): src/models/PstRotatorListener.cpp
+        # reads the UDP table so a port another program holds on 0.0.0.0
+        # shows as in use (Windows would let 127.0.0.1 bind over it).
+        target_link_libraries(${target} PUBLIC iphlpapi)
     endif()
 
     if(Qt6SerialPort_FOUND)

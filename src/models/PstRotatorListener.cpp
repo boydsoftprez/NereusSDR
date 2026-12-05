@@ -13,6 +13,9 @@
 //   2026-12-05  J.J. Boyd / KG4VCF  Created (rotor other-programs plan,
 //                                    Task 1). AI-assisted via Anthropic
 //                                    Claude Code (Opus 5.5).
+//   2026-12-05  J.J. Boyd / KG4VCF  Final review fixes I1, M1, M3-M6 (see
+//                                    PstRotatorListener.h). AI-assisted via
+//                                    Anthropic Claude Code (Opus 5.5).
 // =================================================================
 
 #include "models/PstRotatorListener.h"
@@ -29,8 +32,18 @@
 #include <QRegularExpression>
 #include <QTime>
 #include <QUdpSocket>
+#include <QtEndian>
 
 #include <cmath>
+#include <memory>
+
+#ifdef Q_OS_WIN
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
+
+#include <vector>
+#endif
 
 Q_LOGGING_CATEGORY(lcPstRotator, "nereus.rotor.pst")
 
@@ -52,6 +65,73 @@ QString afterColon(const QString& reason)
     }
     return reason;
 }
+
+// Why a bind failed, in plain words, for "Could not listen on port N: ...".
+// A port in use has its own status line and never reaches here.
+QString plainBindFailure(QAbstractSocket::SocketError error, const QString& qtText)
+{
+    switch (error) {
+    case QAbstractSocket::SocketAccessError:
+        return PstRotatorListener::tr("this computer did not allow it");
+    case QAbstractSocket::SocketAddressNotAvailableError:
+        return PstRotatorListener::tr("127.0.0.1 is not available on this computer");
+    case QAbstractSocket::SocketResourceError:
+        return PstRotatorListener::tr("this computer is out of network resources");
+    default:
+        break;
+    }
+    QString text = afterColon(qtText.trimmed());
+    while (text.endsWith(QLatin1Char('.'))) {
+        text.chop(1);
+    }
+    return text.isEmpty() ? PstRotatorListener::tr("the computer did not say why") : text;
+}
+
+#ifdef Q_OS_WIN
+// Windows lets a socket bind 127.0.0.1:N while another program holds
+// 0.0.0.0:N, even with SO_EXCLUSIVEADDRUSE on ours (DontShareAddress), and
+// ours then takes the datagrams on 127.0.0.1 that program was waiting for.
+// So the system's UDP table is read first: an endpoint on this port, on
+// 0.0.0.0 or 127.0.0.1, owned by another process, means the port is in use.
+// No trial bind on 0.0.0.0: that would raise the firewall's prompt.
+bool anotherProgramHoldsPort(quint16 port, quint32* ownerPid)
+{
+    ULONG size = 0;
+    DWORD rc = ERROR_INSUFFICIENT_BUFFER;
+    std::vector<unsigned char> buffer;
+    // The table can grow between the size query and the read; try again.
+    for (int attempt = 0; attempt < 4 && rc == ERROR_INSUFFICIENT_BUFFER; ++attempt) {
+        buffer.resize(size);
+        rc = GetExtendedUdpTable(buffer.empty() ? nullptr : buffer.data(), &size, FALSE,
+                                 AF_INET, UDP_TABLE_OWNER_PID, 0);
+    }
+    if (rc != NO_ERROR || buffer.empty()) {
+        qCWarning(lcPstRotator) << "cannot read this computer's UDP table, error" << rc;
+        return false;
+    }
+    const auto* table = reinterpret_cast<const MIB_UDPTABLE_OWNER_PID*>(buffer.data());
+    const DWORD self = GetCurrentProcessId();
+    constexpr quint32 kAnyAddress = 0x00000000u;       // 0.0.0.0
+    constexpr quint32 kLoopbackAddress = 0x7F000001u;  // 127.0.0.1
+    for (DWORD i = 0; i < table->dwNumEntries; ++i) {
+        const MIB_UDPROW_OWNER_PID& row = table->table[i];
+        // Both are in network byte order; the port is the low 16 bits.
+        const quint16 rowPort =
+            qFromBigEndian<quint16>(static_cast<quint16>(row.dwLocalPort & 0xFFFFu));
+        const quint32 rowAddress = qFromBigEndian<quint32>(static_cast<quint32>(row.dwLocalAddr));
+        if (rowPort != port || row.dwOwningPid == self) {
+            continue;
+        }
+        if (rowAddress == kAnyAddress || rowAddress == kLoopbackAddress) {
+            if (ownerPid != nullptr) {
+                *ownerPid = static_cast<quint32>(row.dwOwningPid);
+            }
+            return true;
+        }
+    }
+    return false;
+}
+#endif
 
 // Compass degrees reduced into 0 to under 360.
 double wrapAzimuth(double deg)
@@ -137,19 +217,31 @@ void PstRotatorListener::setPort(quint16 port)
 void PstRotatorListener::bindSocket()
 {
     closeSocket();
-    m_socket = new QUdpSocket(this);
-    // DontShareAddress and no ReuseAddressHint: a port another program
-    // (PstRotator itself, say) already holds must show as in use, not be
-    // shared so that each program hears only some of the commands.
-    if (!m_socket->bind(QHostAddress(QHostAddress::LocalHost), m_port,
-                        QAbstractSocket::DontShareAddress)) {
-        qCWarning(lcPstRotator) << "cannot listen on 127.0.0.1 port" << m_port << ":"
-                                << m_socket->errorString();
-        delete m_socket;  // Qt child, never left half-open
-        m_socket = nullptr;
+#ifdef Q_OS_WIN
+    quint32 holder = 0;
+    if (anotherProgramHoldsPort(m_port, &holder)) {
+        qCWarning(lcPstRotator) << "cannot listen on 127.0.0.1 port" << m_port
+                                << ": process" << holder << "already holds it";
         m_state = State::PortInUse;
         return;
     }
+#endif
+    auto socket = std::make_unique<QUdpSocket>();
+    // DontShareAddress and no ReuseAddressHint: a port another program
+    // (PstRotator itself, say) already holds must show as in use, not be
+    // shared so that each program hears only some of the commands.
+    if (!socket->bind(QHostAddress(QHostAddress::LocalHost), m_port,
+                      QAbstractSocket::DontShareAddress)) {
+        qCWarning(lcPstRotator) << "cannot listen on 127.0.0.1 port" << m_port << ":"
+                                << socket->errorString();
+        if (socket->error() != QAbstractSocket::AddressInUseError) {
+            m_bindFailure = plainBindFailure(socket->error(), socket->errorString());
+        }
+        m_state = State::PortInUse;
+        return;  // the socket is never left half-open
+    }
+    socket->setParent(this);
+    m_socket = socket.release();
     connect(m_socket, &QUdpSocket::readyRead, this, &PstRotatorListener::readPending);
     m_state = State::Listening;
 }
@@ -162,8 +254,10 @@ void PstRotatorListener::closeSocket()
         m_socket = nullptr;
     }
     m_state = State::Off;
+    m_bindFailure.clear();
     m_lastEvent = Event::None;
     m_lastAzimuthDeg = -1.0;
+    m_lastElevationOnlyDeg = -1.0;
     m_lastReason.clear();
     m_lastTime.clear();
 }
@@ -179,6 +273,11 @@ void PstRotatorListener::readPending()
             continue;
         }
         const QNetworkDatagram datagram = m_socket->receiveDatagram();
+        // Only programs on this computer are heard.
+        if (!datagram.senderAddress().isLoopback()) {
+            qCDebug(lcPstRotator) << "ignored a datagram from" << datagram.senderAddress();
+            continue;
+        }
         handleDatagram(datagram.data());
     }
 }
@@ -264,9 +363,9 @@ void PstRotatorListener::handleDatagram(const QByteArray& datagram)
     QString why;
     if (cmd.stop) {
         if (commands->requestStopRotor(&why)) {
-            record(Event::Stopped, -1.0, QString());
+            record(Event::Stopped, -1.0, -1.0, QString());
         } else {
-            record(Event::StopRefused, -1.0, why);
+            record(Event::StopRefused, -1.0, -1.0, why);
         }
         return;
     }
@@ -275,8 +374,10 @@ void PstRotatorListener::handleDatagram(const QByteArray& datagram)
         && m_rotor->axes() == RotorLink::RotorModel::Axes::AzimuthElevation;
     double azimuth = -1.0;
     double elevation = azEl ? cmd.elevationDeg : -1.0;
+    // The status line names the elevation when it was sent alone.
+    double elevationOnly = -1.0;
     if (cmd.azimuthDeg >= 0.0) {
-        azimuth = wrapAzimuth(cmd.azimuthDeg);
+        azimuth = cmd.azimuthDeg;  // parse() reduced it into 0 to under 360
     } else {
         // Elevation alone: only an az/el rotor turns in elevation, and it
         // keeps its azimuth (where it is turning to, if it is moving).
@@ -296,19 +397,22 @@ void PstRotatorListener::handleDatagram(const QByteArray& datagram)
             return;
         }
         azimuth = wrapAzimuth(held);
+        elevationOnly = cmd.elevationDeg;
     }
 
     if (commands->requestRotorTarget(azimuth, elevation, &why)) {
-        record(Event::Aimed, azimuth, QString());
+        record(Event::Aimed, azimuth, elevationOnly, QString());
     } else {
-        record(Event::AimRefused, azimuth, why);
+        record(Event::AimRefused, azimuth, elevationOnly, why);
     }
 }
 
-void PstRotatorListener::record(Event event, double azimuthDeg, const QString& reason)
+void PstRotatorListener::record(Event event, double azimuthDeg, double elevationOnlyDeg,
+                                const QString& reason)
 {
     m_lastEvent = event;
     m_lastAzimuthDeg = azimuthDeg;
+    m_lastElevationOnlyDeg = elevationOnlyDeg;
     m_lastReason = reason;
     m_lastTime = QLocale().toString(QTime::currentTime(), QLocale::ShortFormat);
     emit stateChanged();
@@ -326,6 +430,9 @@ QString PstRotatorListener::statusText() const
     case State::Off:
         return tr("Off.");
     case State::PortInUse:
+        if (!m_bindFailure.isEmpty()) {
+            return tr("Could not listen on port %1: %2.").arg(m_port).arg(m_bindFailure);
+        }
         return tr("Port %1 is already in use by another program, perhaps PstRotator. "
                   "Close that program or choose another port.")
             .arg(m_port);
@@ -333,7 +440,12 @@ QString PstRotatorListener::statusText() const
         break;
     }
     QString text = tr("Listening on port %1.").arg(m_port);
-    const QString heading = SpotBeamTurner::degreesText(m_lastAzimuthDeg);
+    // An elevation sent alone reads as one ("elevation 30°"), not as the
+    // azimuth the rotor kept.
+    const QString heading = m_lastElevationOnlyDeg >= 0.0
+        ? tr("elevation %1")
+              .arg(QString::number(std::lround(m_lastElevationOnlyDeg)) + QChar(0x00B0))
+        : SpotBeamTurner::degreesText(m_lastAzimuthDeg);
     const QString why = m_lastReason.isEmpty() ? tr("the rotor did not say why.")
                                                : afterColon(m_lastReason);
     switch (m_lastEvent) {

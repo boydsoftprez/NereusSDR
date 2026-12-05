@@ -39,6 +39,15 @@
 //   2026-12-05  J.J. Boyd / KG4VCF  Created (rotor other-programs plan,
 //                                    Task 1). AI-assisted via Anthropic
 //                                    Claude Code (Opus 5.5).
+//   2026-12-05  J.J. Boyd / KG4VCF  Final review fixes: on Windows a port
+//                                    another program holds on 0.0.0.0 or
+//                                    127.0.0.1 is found in the system's UDP
+//                                    table before binding (I1); a bind that
+//                                    fails for another reason says so (M3);
+//                                    only datagrams from this computer are
+//                                    read (M4); an elevation-only aim reads
+//                                    as one (M6). AI-assisted via Anthropic
+//                                    Claude Code (Opus 5.5).
 // =================================================================
 
 #include "core/NereusCoreExport.h"
@@ -60,6 +69,8 @@ class NEREUS_CORE_EXPORT PstRotatorListener : public QObject {
     Q_OBJECT
 
 public:
+    /// PortInUse also covers a bind that failed for another reason; the
+    /// status line then says why (statusText()).
     enum class State { Off, Listening, PortInUse };
     static constexpr quint16 kDefaultPort = 12000;
     static constexpr const char* kEnabledKey = "Rotor/OtherProgramsEnabled";
@@ -89,6 +100,9 @@ public:
 
     /// Parsing, testable without a socket. Returns false for anything that
     /// is not one of the three commands.
+    /// azimuthDeg is already reduced into 0 to under 360 by parse() (-90
+    /// is 270, 370 is 10), or -1 when the datagram had none. elevationDeg
+    /// is 0 or more, or -1 when the datagram had none.
     struct Command {
         bool stop{false};
         double azimuthDeg{-1};
@@ -109,7 +123,8 @@ private:
     void bindSocket();
     void closeSocket();
     void readPending();
-    void record(Event event, double azimuthDeg, const QString& reason);
+    void record(Event event, double azimuthDeg, double elevationOnlyDeg,
+                const QString& reason);
 
     RotorCommandSink* m_sink{nullptr};
     // When the sink is a QObject (RadioModel), whether it is still there.
@@ -121,9 +136,14 @@ private:
     bool m_enabled{false};
     quint16 m_port{kDefaultPort};
     State m_state{State::Off};
+    // Empty when the port is in use; otherwise why listening failed.
+    QString m_bindFailure;
 
     Event m_lastEvent{Event::None};
     double m_lastAzimuthDeg{-1.0};
+    // 0 or more when the last aim was elevation alone (the status line
+    // names the elevation, not the azimuth it kept); -1 otherwise.
+    double m_lastElevationOnlyDeg{-1.0};
     QString m_lastReason;
     QString m_lastTime;
 };

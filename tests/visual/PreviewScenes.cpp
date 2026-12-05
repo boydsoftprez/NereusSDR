@@ -11,6 +11,9 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2026-12-05: The rotor Setup page's scrolled scene (look-dialog-setup-
+//               rotor--scrolled) shows the new "Other programs" group.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-18: The roundtable-steady-* scenes: JJ's frequency (an unknown
 //               signal, W4ECN and you on it) with 0, 1 and 2 reports, the dial
 //               near the pan's left and right ends, the details closed and
@@ -12837,6 +12840,7 @@ QVector<SetupScrollSpec> setupScrollSpecs()
         {QStringLiteral("4o3a"), {}},
         {QStringLiteral("4o3a"), {QStringLiteral("PowerGenius XL")}},
         {QStringLiteral("4o3a"), {QStringLiteral("Tuner Genius XL")}},
+        {QStringLiteral("rotor"), {}},
         {QStringLiteral("remote-access"), {}},
         {hardware, {alex, QStringLiteral("Alex-1 Filters")}},
         {hardware, {alex, QStringLiteral("Alex-2 Filters")}},

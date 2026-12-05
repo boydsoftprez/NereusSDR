@@ -30,6 +30,11 @@
 //                                    window's PstRotator listener.
 //                                    AI-assisted via Anthropic Claude Code
 //                                    (Opus 5.5).
+//   2026-12-05  J.J. Boyd / KG4VCF  Final review M8, M9: the rotor gets the
+//                                    273 degree aim, a refused aim turns the
+//                                    status the warning color, and a page
+//                                    with no listener says why. AI-assisted
+//                                    via Anthropic Claude Code (Opus 5.5).
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -83,8 +88,14 @@ public:
         int rangeDeg;
         double offsetDeg;
     };
+    struct Target {
+        double az;
+        double el;
+    };
     bool available{true};
     QList<Configure> configures;
+    QList<Target> targets;
+    QString refuseTarget;  // non-empty: aims are refused with this
     QStringList presets;
     int refreshes{0};
     quint32 nextId{100};
@@ -108,6 +119,17 @@ public:
         }
         configures.append({driver, serialPort, baud, host, port, hamlibModel, axes, endStop,
                            rangeDeg, offsetDeg});
+        return {true, {}, ++nextId};
+    }
+    CommandOutcome requestRotorTarget(double az, double el) override
+    {
+        if (!available) {
+            return IStationLink::requestRotorTarget(az, el);
+        }
+        if (!refuseTarget.isEmpty()) {
+            return {false, refuseTarget};
+        }
+        targets.append({az, el});
         return {true, {}, ++nextId};
     }
     CommandOutcome requestRotorPresets(const QString& text) override
@@ -568,8 +590,12 @@ private slots:
         QCOMPARE(page.otherProgramsStatusForTesting(),
                  QStringLiteral("Listening on port %1.").arg(other));
 
-        // The label follows the listener (stateChanged).
+        // The label follows the listener (stateChanged), and the aim
+        // reached the rotor.
         listener.handleDatagram("<PST><AZIMUTH>273</AZIMUTH></PST>");
+        QCOMPARE(link.targets.size(), 1);
+        QCOMPARE(link.targets[0].az, 273.0);
+        QCOMPARE(link.targets[0].el, -1.0);
         QCOMPARE(page.otherProgramsStatusForTesting(), listener.statusText());
         QVERIFY(listener.statusText().contains(QStringLiteral("273°")));
         listener.setEnabled(false);
@@ -577,6 +603,46 @@ private slots:
         QVERIFY(!spin->isEnabled());
         QCOMPARE(page.otherProgramsStatusForTesting(), QStringLiteral("Off."));
         verifyPlain(page);
+    }
+
+    void otherProgramsRefusalShowsAsAWarning()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        link.refuseTarget = QStringLiteral("The rotor is not connected.");
+        window.attachStation(&link);
+        window.rotorModel()->setState(coreRotor());
+        PstRotatorListener listener(&window, window.rotorModel());
+        const quint16 port = freeUdpPort();
+        QVERIFY(port != 0);
+        listener.setPort(port);
+        listener.setEnabled(true);
+        RotorSetupPage page(&window, &listener);
+        auto* status = page.findChild<QLabel*>(QStringLiteral("rotorSetupOtherProgramsStatus"));
+        QVERIFY(status != nullptr);
+        QVERIFY(status->styleSheet().contains(QStringLiteral("#7ec850")));
+
+        listener.handleDatagram("<PST><AZIMUTH>45</AZIMUTH></PST>");
+        QVERIFY(link.targets.isEmpty());
+        QCOMPARE(page.otherProgramsStatusForTesting(),
+                 QStringLiteral("Listening on port %1. Last aim (45° from another program) "
+                                "was not carried out: the rotor is not connected.")
+                     .arg(port));
+        QVERIFY(status->styleSheet().contains(QStringLiteral("#ffcc66")));
+        listener.setEnabled(false);
+    }
+
+    void otherProgramsWithoutAListenerSaysWhy()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        window.attachStation(&link);
+        window.rotorModel()->setState(coreRotor());
+        RotorSetupPage page(&window);
+        QGroupBox* box = page.otherProgramsGroupForTesting();
+        QVERIFY(!box->isEnabled());
+        QVERIFY(!box->isHidden());
+        QCOMPARE(box->toolTip(), QStringLiteral("This window can't listen for other programs."));
     }
 
     void localWindowSetsUpItsOwnRotor()

@@ -35,6 +35,10 @@
 //                                    "Other programs" group (the window's
 //                                    PstRotatorListener). AI-assisted via
 //                                    Anthropic Claude Code (Opus 5.5).
+//   2026-12-05  J.J. Boyd / KG4VCF  Final review M9: with no listener the
+//                                    greyed group says why in its tooltip.
+//                                    AI-assisted via Anthropic Claude Code
+//                                    (Opus 5.5).
 // =================================================================
 
 #include "RotorSetupPage.h"
@@ -731,7 +735,13 @@ void RotorSetupPage::refreshAvailability()
     // greyed (with the same reason) when this window cannot turn one, and
     // when the window gave the page no listener.
     m_otherBox->setEnabled(available && !m_otherPrograms.isNull());
-    m_otherBox->setToolTip(available ? QString() : reason);
+    if (!available) {
+        m_otherBox->setToolTip(reason);
+    } else if (m_otherPrograms.isNull()) {
+        m_otherBox->setToolTip(tr("This window can't listen for other programs."));
+    } else {
+        m_otherBox->setToolTip(QString());
+    }
     if (available) {
         m_save->setToolTip(tr("Save this setup with the rotor and connect to it. With no rotor "
                               "chosen, the rotor is disconnected and its setup forgotten."));
