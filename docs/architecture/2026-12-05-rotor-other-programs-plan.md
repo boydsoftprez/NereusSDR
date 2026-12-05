@@ -61,7 +61,7 @@ and its siblings):
 - **Commits:** GPG signed, no `--no-gpg-sign`, and no Claude co-author trailer
   (JJ's rule).
 
-## Task 1 — PstRotator command listener and the "Other programs" box
+## Task 1: PstRotator command listener and the "Other programs" box
 
 **Model:** opus.
 
