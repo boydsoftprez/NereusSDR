@@ -2170,6 +2170,10 @@ public:
     QColor subRxFilterColor() const noexcept { return m_subRxFilterColor; }
 
     void setBandEdgeColor(const QColor& c);
+    static bool showBandEdges();
+    static void setShowBandEdges(bool on);
+    static bool showBandPlanEdges();
+    static void setShowBandPlanEdges(bool on);
     QColor bandEdgeColor() const { return m_bandEdgeColor; }
 
     // ---- Task 2.3: Spectrum text overlays ----
