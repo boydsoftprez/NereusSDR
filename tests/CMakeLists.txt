@@ -898,7 +898,10 @@ nereus_add_test(tst_native_cursors EXTRA_LABELS gui)
 # The filter pane draws every frame as it did before its cost work (offscreen).
 nereus_add_test(tst_bandwidth_filter_pane_paint)
 # The filter pane's trace as GPU triangles: fills, halo strips, corners, cost (offscreen).
-nereus_add_test(tst_bandwidth_trace_geometry)
+# REALTIME: fourHundredPointsBuildInUnderHalfAMillisecond times the mesh
+# build against the wall clock, which tests running beside it on a shared
+# runner can push over the limit although the code is right.
+nereus_add_test(tst_bandwidth_trace_geometry REALTIME)
 # The filter pane on the GPU: frames against its raster drawing, uploads, drag, another window (native).
 nereus_add_test(tst_bandwidth_filter_pane_gpu NATIVE_WINDOW)
 # QPainter meters on the GPU (PaintedTextureWidget): the modulation meter and
@@ -6744,6 +6747,10 @@ nereus_add_test(tst_display_fft_replan)
 # does not stretch the panadapter. Protocol 1 and an inactive stream keep the
 # wire rate.
 nereus_add_test(tst_pan_rate_follows_stream)
+
+# Issue 700: the Linux platform theme choice before QApplication: Cinnamon goes
+# through the desktop portal unless the user picked a theme.
+nereus_add_test(tst_portal_theme_choice)
 
 # Display pill plan Task 9: PanModels, a per-band PanadapterModel for every
 # window pan. The pan's band follows its centre, the band's stored dB Max

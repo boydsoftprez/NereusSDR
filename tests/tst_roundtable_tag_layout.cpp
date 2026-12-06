@@ -80,6 +80,11 @@
 //               there and runs in the native-window entry
 //               tst_roundtable_tag_layout_gpu. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
+//   2026-12-03: theTagChildRepaintsOnlyChangedTags waits out the resize
+//               settle timer (its update() repaints the whole tag child)
+//               and the history debounce before measuring, and a failure
+//               lists each paint event. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -4697,12 +4702,28 @@ private slots:
         public:
             int count = 0;
             QRegion region;
+            // Each paint event's own rectangle since region was last
+            // cleared, so a failure says which event was too large.
+            QStringList events;
             bool eventFilter(QObject*, QEvent* event) override {
                 if (event->type() == QEvent::Paint) {
                     ++count;
-                    region += static_cast<QPaintEvent*>(event)->region();
+                    const QRegion painted = static_cast<QPaintEvent*>(event)->region();
+                    region += painted;
+                    const QRect r = painted.boundingRect();
+                    events << QStringLiteral("%1,%2 %3x%4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height());
                 }
                 return false;
+            }
+            void clear() {
+                region = QRegion();
+                events.clear();
+            }
+            QString describe() const {
+                const QRect r = region.boundingRect();
+                return QStringLiteral("painted %1,%2 %3x%4 in %5 events: %6")
+                    .arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height())
+                    .arg(events.size()).arg(events.join(QStringLiteral("; ")));
             }
         } paints;
         const auto settle = [] {
@@ -4718,6 +4739,13 @@ private slots:
         widget.m_roundtableTagLayer->installEventFilter(&paints);
         widget.show();
         QVERIFY(QTest::qWaitForWindowExposed(&widget));
+        // Showing the window is its first resize: 150 ms later the resize
+        // settle timer repaints the whole widget, children with it, and the
+        // history debounce follows at 250 ms. On a loaded runner the steps
+        // below reached that moment, and the whole tag child's repaint
+        // landed in the region a tag change is measured by. Wait them out.
+        QTRY_VERIFY(!widget.resizeSettlingForTest()
+                    && !widget.waterfallHistoryResizePendingForTest());
         settle();
 
         // No tags: hidden, and 100 overlay changes paint it 0 times.
@@ -4749,31 +4777,27 @@ private slots:
             places += hit.rect.adjusted(-3, -3, 3, 3);
         }
         tags[1].state = static_cast<int>(RoundtableGlyph::Talking);
-        paints.region = QRegion();
+        paints.clear();
         widget.setRoundtableTags(tags, RoundtableTagDisplay::Live);
         QTRY_VERIFY(paints.count > before);
         settle();
         QVERIFY(!paints.region.isEmpty());
-        QVERIFY2(places.boundingRect().contains(paints.region.boundingRect()),
-                 qPrintable(QStringLiteral("painted %1,%2 %3x%4")
-                                .arg(paints.region.boundingRect().x()).arg(paints.region.boundingRect().y())
-                                .arg(paints.region.boundingRect().width())
-                                .arg(paints.region.boundingRect().height())));
-        QVERIFY(paints.region.boundingRect().height() < widget.height() / 4);
+        QVERIFY2(places.boundingRect().contains(paints.region.boundingRect()), qPrintable(paints.describe()));
+        QVERIFY2(paints.region.boundingRect().height() < widget.height() / 4, qPrintable(paints.describe()));
 
         // A tag that moves repaints its old and new places with the others.
         const QRect oldPlace = hitFor(widget, tags[2].roomId)->rect;
         tags[2].hz += 4000;
         before = paints.count;
-        paints.region = QRegion();
+        paints.clear();
         widget.setRoundtableTags(tags, RoundtableTagDisplay::Live);
         const QRect newPlace = hitFor(widget, tags[2].roomId)->rect;
         QVERIFY(newPlace != oldPlace);
         QTRY_VERIFY(paints.count > before);
         settle();
-        QVERIFY(paints.region.contains(oldPlace));
-        QVERIFY(paints.region.contains(newPlace));
-        QVERIFY(paints.region.boundingRect().height() < widget.height() / 4);
+        QVERIFY2(paints.region.contains(oldPlace), qPrintable(paints.describe()));
+        QVERIFY2(paints.region.contains(newPlace), qPrintable(paints.describe()));
+        QVERIFY2(paints.region.boundingRect().height() < widget.height() / 4, qPrintable(paints.describe()));
 
         // Tags gone: hidden again, and further overlay changes paint nothing.
         widget.setRoundtableTags({}, RoundtableTagDisplay::Live);
