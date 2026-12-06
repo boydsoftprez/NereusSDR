@@ -2000,10 +2000,13 @@ void TestDisplaySetupBinding::readoutLineSaysWhatTheFftRunsAt()
     QCOMPARE(page.m_binWidthLabel->text(), QStringLiteral("0.732"));
     QCOMPARE(storedFftSize(), QStringLiteral("131072"));
 
-    // Decimation divides the rate the transform sees.
+    // Issue #813: decimation is pixel decimation, as in Thetis. It draws
+    // fewer, wider columns and leaves the bins alone, so neither the line
+    // nor the bin-width cell divides by it.
     page.m_decimationSpin->setValue(2);
     QCOMPARE(line->text(),
-             QStringLiteral("0.37 Hz per bin · 2.73 s per transform at 192 kHz"));
+             QStringLiteral("0.73 Hz per bin · 1.37 s per transform at 192 kHz"));
+    QCOMPARE(page.m_binWidthLabel->text(), QStringLiteral("0.732"));
     page.m_decimationSpin->setValue(1);
 
     // The Hz/bin mode: the line is still the running numbers, never a

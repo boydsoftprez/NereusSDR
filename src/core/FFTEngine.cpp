@@ -26,6 +26,9 @@
 //   2026-09-27: the decimation cite corrected: Thetis's range is 1 to 16;
 //               1 to 32 is NereusSDR's own (R-IOS-06). J.J. Boyd (KG4VCF),
 //               with AI-assisted implementation via Anthropic Claude Code.
+//               (Corrected 2026-12-05, issue #813: Thetis's control is
+//               pixel decimation, not I/Q sample decimation; the range is
+//               now 1 to 16 here too.)
 //   2026-10-11: Follow-up wave F6, NereusSDR-original: each frame carries
 //               the generation of the input purge it was computed after.
 //               J.J. Boyd (KG4VCF), with AI-assisted implementation via
@@ -66,6 +69,11 @@
 //   2026-10-26: The 5 ms minimum frame gap reads a test's clock when one is
 //               set (setFrameGapClockForTest). J.J. Boyd (KG4VCF), with
 //               AI-assisted implementation via Claude Code.
+//   2026-12-05: Issue #813: Display Decimation no longer drops I/Q pairs
+//               before the FFT. In Thetis it is pixel decimation
+//               (display.cs:1139-1141 [v2.10.3.14]); the column step lives
+//               in SpectrumReducer now. feedIQ feeds every pair. J.J. Boyd
+//               (KG4VCF), with AI-assisted implementation via Claude Code.
 // =================================================================
 
 //=================================================================
@@ -336,15 +344,18 @@ void FFTEngine::setTransformsFollowFrameRate(bool on)
 //   this.udDisplayDecimation.Maximum = new decimal(new int[] { 16, 0, 0, 0});
 //   this.udDisplayDecimation.Minimum = new decimal(new int[] { 1, 0, 0, 0});
 // JJ approved matching Thetis on 2026-09-27. The shared control range
-// governs local engines and remote requests. 1 uses every sample.
+// governs local engines and remote requests.
+// Issue #813: the value is held here for the display, which reads it to
+// draw ceil(width / N) columns N pixels wide (SpectrumReducer). The engine
+// itself always transforms every I/Q pair: in Thetis, Display.Decimation
+// only asks the analyzer for fewer pixels,
+// From Thetis display.cs:1139 [v2.10.3.14]:
+//   console.specRX.GetSpecRX(0).Pixels = displayTargetWidth / m_nDecimation;
 void FFTEngine::setDecimation(int factor)
 {
     if (factor < ControlRanges::kDisplayDecimationMin
         || factor > ControlRanges::kDisplayDecimationMax) { return; }
     m_decimation.store(factor);
-    // Reset the counter so the new factor takes effect cleanly on the
-    // next feedIQ call rather than mid-stride.
-    m_decimationCounter = 0;
 }
 
 void FFTEngine::feedIQ(const QVector<float>& interleavedIQ)
@@ -382,14 +393,17 @@ void FFTEngine::feedIQWithAutoAgcEpoch(const QVector<float>& interleavedIQ, quin
         replanFft();
     }
 
-    // Append interleaved I/Q to RAW ring buffer (m_iqRaw), honouring
-    // decimation.  processFrame() applies the window into m_fftIn just
+    // Append interleaved I/Q to RAW ring buffer (m_iqRaw).
+    // processFrame() applies the window into m_fftIn just
     // before fftwf_execute and then shifts the trailing overlap region
     // back to the head -- mirrors the WDSP analyzer overlap pattern
     // driven by Thetis specHPSDR.cs:155 [v2.10.3.13] overlap=30000.
-    // From Thetis setup.designer.cs:33732 udDisplayDecimation [v2.10.3.13]:
-    // only every Nth sample pair is passed to the FFT accumulator.
-    const int dec = m_decimation.load();
+    // Issue #813: every pair reaches the FFT whatever the display
+    // decimation. Thetis's udDisplayDecimation is pixel decimation
+    // (display.cs:1139-1141 [v2.10.3.14]: the analyzer is asked for
+    // displayTargetWidth / m_nDecimation pixels); it never drops I/Q.
+    // Dropping every Nth pair here, with no filter, narrowed the bins to
+    // rate / N while the pan still laid them over the full rate.
     const int numPairs = interleavedIQ.size() / 2;
     // R-R3-08/40: a skip left from a transform while transforms followed
     // the frame rate ends as soon as they no longer do.
@@ -397,13 +411,6 @@ void FFTEngine::feedIQWithAutoAgcEpoch(const QVector<float>& interleavedIQ, quin
         m_skipPending = 0;
     }
     for (int i = 0; i < numPairs; ++i) {
-        if (dec > 1) {
-            if (m_decimationCounter != 0) {
-                m_decimationCounter = (m_decimationCounter + 1) % dec;
-                continue;
-            }
-            m_decimationCounter = (m_decimationCounter + 1) % dec;
-        }
         // NereusSDR-original (2026-10-23): input since the last frame, for
         // the gap-reset stall bound; skipped pairs count too, as they pass
         // in time between frames.
@@ -504,7 +511,7 @@ bool FFTEngine::applyPendingWindowReset()
 qint64 FFTEngine::frameIntervalPairs() const
 {
     // NereusSDR-original (2026-10-23): the advance processFrame() takes
-    // between frames, in decimated input pairs. Clamped to the FFT size as
+    // between frames, in input pairs. Clamped to the FFT size as
     // there, unless transforms follow the frame rate, when the samples
     // skipped between windows make up the rest of the interval.
     const double sr  = m_sampleRate.load();
@@ -559,7 +566,6 @@ void FFTEngine::resetInputHistory()
     // new-context frame through immediately.
     m_iqWritePos = 0;
     m_autoAgcCleanSamples = 0;
-    m_decimationCounter = 0;
     m_skipPending = 0;
     m_frameTimerStarted = false;
     m_frameTimer.invalidate();

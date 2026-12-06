@@ -829,8 +829,10 @@ private slots:
         QCOMPARE(moxHoldLengthMs(4096, 1, 192000.0), qint64(1000));
         // 262144 at 48 kHz fills in 5461 ms.
         QCOMPARE(moxHoldLengthMs(262144, 1, 48000.0), qint64(10922));
-        // Decimation counts: 65536 x 2 at 96 kHz fills in 1365 ms.
-        QCOMPARE(moxHoldLengthMs(65536, 2, 96000.0), qint64(2730));
+        // Issue #813: decimation does not count (pixel decimation, as in
+        // Thetis): 65536 at 96 kHz fills in 682 ms at decimation 2 too.
+        QCOMPARE(moxHoldLengthMs(65536, 2, 96000.0), qint64(1364));
+        QCOMPARE(moxHoldLengthMs(65536, 2, 96000.0), moxHoldLengthMs(65536, 1, 96000.0));
         // Nothing to compute a fill from: the second.
         QCOMPARE(moxHoldLengthMs(4096, 1, 0.0), qint64(1000));
         QCOMPARE(moxHoldLengthMs(4096, 1, -48000.0), qint64(1000));
