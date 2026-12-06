@@ -17,6 +17,9 @@
 //               setup check for RadioModel and the dispatcher
 //               (configFromSetup). J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-05: Issue 836: configureRotor takes a serial port the scan
+//               does not list when its path exists (a udev symlink).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/StationRotorController.h"
@@ -28,7 +31,9 @@
 #include "core/RotorRoute.h"
 #include "core/SpotSourceHost.h"
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QLoggingCategory>
 #include <QPromise>
 #include <QRegularExpression>
@@ -112,6 +117,18 @@ QStringList systemSerialPorts()
     }
 #endif
     return StationRotorController::orderSerialPorts(ports, consoles);
+}
+
+// Issue 836: a port the scan does not list is still one when its path is
+// there, such as a udev symlink (/dev/ttyACM-EA4TX -> ttyACM1), which
+// QSerialPortInfo never reports. Absolute paths only, and not a folder.
+bool serialPortPathExists(const QString& port)
+{
+    if (port.isEmpty() || !QDir::isAbsolutePath(port)) {
+        return false;
+    }
+    const QFileInfo info(port);
+    return info.exists() && !info.isDir();
 }
 
 QString baseName(const QString& port)
@@ -794,7 +811,8 @@ bool StationRotorController::configureRotor(const RotorConfig& config, QString* 
         setReason(reason, rotctldMissingReason());
         return false;
     }
-    if (isSerialDriver(config.driver) && !serialPorts().contains(config.serialPort)) {
+    if (isSerialDriver(config.driver) && !serialPorts().contains(config.serialPort)
+        && !serialPortPathExists(config.serialPort)) {
         setReason(reason, unknownSerialPortReason());
         return false;
     }

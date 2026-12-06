@@ -13,6 +13,9 @@
 // Modification history (NereusSDR):
 //   2026-10-08: Initial version. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-05: Issue 836: a port path the scan does not list is taken
+//               when it exists. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 
 #include <QtTest>
 
@@ -30,6 +33,7 @@
 #include <QPointer>
 #include <QRegularExpression>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 
 #include <cmath>
 #include <limits>
@@ -254,6 +258,52 @@ private slots:
         QCOMPARE(why, QStringLiteral("That serial port is not on the Core's computer."));
         QVERIFY(!AppSettings::instance().contains(QStringLiteral("Rotor/Driver")));
         QCOMPARE(m_ctl->serialPortsText(), QStringLiteral("/dev/ttyUSB0\nCOM4"));
+    }
+
+    void configureTakesAPathTheScanDoesNotList()
+    {
+        // Issue 836: a udev symlink (/dev/ttyACM-EA4TX) is never in the
+        // scan; a path that exists is taken, saved, opened and read back.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("ttyACM-EA4TX"));
+        {
+            QFile link(path);
+            QVERIFY(link.open(QIODevice::WriteOnly));
+        }
+        make();
+        QString opened;
+        m_ctl->connection()->setTransportFactoryForTesting(
+            [this, &opened](const RotorTransportTarget& target) {
+                opened = target.serialPort;
+                auto t = std::make_unique<FakeTransport>();
+                m_fake = t.get();
+                return std::unique_ptr<RotorTransport>(std::move(t));
+            });
+        RotorConfig c = gs232b();
+        c.serialPort = path;
+        QVERIFY(!m_ctl->serialPorts().contains(path));
+        QString why;
+        QVERIFY2(m_ctl->configureRotor(c, &why), qPrintable(why));
+        QCOMPARE(opened, path);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Rotor/SerialPort")).toString(),
+                 path);
+
+        // Restarted, the saved path stays though the scan still lacks it.
+        m_ctl.reset();
+        make();
+        m_ctl->start();
+        QCOMPARE(m_ctl->config().serialPort, path);
+        QCOMPARE(m_ctl->serialPort(), path);
+
+        // A folder, or a path that is not there, is still refused.
+        c.serialPort = dir.path();
+        QVERIFY(!m_ctl->configureRotor(c, &why));
+        QCOMPARE(why, StationRotorController::unknownSerialPortReason());
+        c.serialPort = dir.filePath(QStringLiteral("ttyNOTHERE"));
+        QVERIFY(!m_ctl->configureRotor(c, &why));
+        QCOMPARE(why, StationRotorController::unknownSerialPortReason());
+        QCOMPARE(m_ctl->config().serialPort, path);
     }
 
     void configureRefusesDriver4WithoutRotctld()
