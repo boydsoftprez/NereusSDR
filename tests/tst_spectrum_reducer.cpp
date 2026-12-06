@@ -1,3 +1,5 @@
+// no-port-check: NereusSDR-original tests. The comments cite Thetis display.cs
+// for the behavior being checked (issue #813); no Thetis code is ported here.
 // =================================================================
 // tests/tst_spectrum_reducer.cpp  (NereusSDR)
 // =================================================================
