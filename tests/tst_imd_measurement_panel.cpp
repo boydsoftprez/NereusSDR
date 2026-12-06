@@ -10,7 +10,8 @@
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-03 - The inspector selection cases seed again until the
 //                 spectrum holds its size, as renderedFixtures does.
-//                 AI-assisted via Anthropic Claude Code.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude
+//                 Code.
 #include <QtTest>
 #include <QDir>
 #include <QGridLayout>

@@ -17,6 +17,10 @@
 //                 With the look on a saved Reveal is saved once as Hidden
 //                 and the combo has two choices. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-06 - Review fix (PR 837): a document that says the QRZ lookup
+//                 is open opens a folded live card at the document's
+//                 place (a profile switch), and nothing is saved back.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-03 - A folded Place Free QRZ lookup opens folded again, and
 //                 expanding it opens the card full size. Brian Sutton
 //                 (W4KZO), AI-assisted via xAI Grok.
@@ -866,6 +870,60 @@ private slots:
             QVERIFY(restored->contentHolder()->isVisible());
             QCOMPARE(restored->height(), expanded);
         }
+    }
+
+    // A profile switch: folded in the profile left, open in the one
+    // switched to. The commit opens the live card at that profile's place.
+    void qrzOpenDocumentOpensAFoldedCard()
+    {
+        WorkspaceFixture fixture;
+        WorkspaceDocument document;
+        ContainerDocument qrz;
+        qrz.id = QStringLiteral("qrz");
+        qrz.name = QStringLiteral("QRZ");
+        qrz.layout = ContentLayout::VerticalStack;
+        qrz.dockMode = DockMode::OverlayDocked;
+        qrz.header = HeaderMode::Shown;
+        qrz.geometry = QRect(40, 30, 420, 360);
+        ContentEntry entry = fixture.registry.makeEntry(QStringLiteral("applet:qrz"));
+        entry.id = QStringLiteral("qrz-entry");
+        entry.visible = true;
+        qrz.contents.append(entry);
+        document.containers.append(qrz);
+        document.containers.append(fixture.container(QStringLiteral("meters"), HeaderMode::Shown, 500));
+        document.mainContainerId = QStringLiteral("qrz");
+        const auto committed = fixture.manager.commitWorkspace(document, 0);
+        QVERIFY2(committed.status == CommitStatus::Saved, qPrintable(committed.error));
+        fixture.dock.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&fixture.dock));
+        settle();
+
+        ContainerWidget* c = fixture.manager.container(QStringLiteral("qrz"));
+        QVERIFY(c);
+        c->setQrzCollapsed(true);
+        settle();
+        QVERIFY(c->isMinimised());
+        QTRY_VERIFY(!fixture.manager.geometryCommitPendingForTest());
+        QVERIFY(savedQrzCollapsed(fixture.store, QStringLiteral("qrz")));
+
+        // The other profile: the same container, open, at another height.
+        WorkspaceDocument other = fixture.store.snapshot();
+        for (ContainerDocument& container : other.containers) {
+            if (container.id == QStringLiteral("qrz")) {
+                container.qrzCollapsed = false;
+                container.geometry = QRect(60, 40, 420, 300);
+            }
+        }
+        const auto switched = fixture.manager.commitWorkspace(other, other.revision);
+        QVERIFY2(switched.status == CommitStatus::Saved, qPrintable(switched.error));
+        settle();
+        QCOMPARE(fixture.manager.container(QStringLiteral("qrz")), c);
+        QVERIFY(!c->isMinimised());
+        QVERIFY(c->contentHolder()->isVisible());
+        QCOMPARE(c->height(), 300);
+        QTRY_VERIFY(!fixture.manager.geometryCommitPendingForTest());
+        QVERIFY(!savedQrzCollapsed(fixture.store, QStringLiteral("qrz")));
+        QCOMPARE(savedHeight(fixture.store, QStringLiteral("qrz")), 300);
     }
 
     void qrzPoppedOutCollapsesAndRestores()

@@ -7,6 +7,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06 - Review fix (PR 837): a commit that says the QRZ lookup is
+//                 open opens a folded live card (a profile switch where it
+//                 was open), inside the reconcile guard so nothing is saved
+//                 back. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-03 - A folded QRZ lookup is written on the container
 //                 (qrzCollapsed) and opened folded. The remembered place
 //                 stays the expanded card. Moving it onto an edge clears
@@ -1405,6 +1410,13 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         }
         contentNs += part.nsecsElapsed();
         part.start();
+        // The document says the QRZ lookup is open and the live card is
+        // folded (a profile switch, or a commit made elsewhere): open it
+        // before it is placed, so the document's place is the open card.
+        // Inside the reconcile guard, so the fold is not saved back.
+        if (!d.qrzCollapsed && c->isMinimised() && c->holdsQrzLookup()) {
+            c->setQrzCollapsed(false);
+        }
         if (d.autoHeight && d.dockMode != DockMode::PanelDocked && !c->isMinimised()) {
             QWidget *target = d.dockMode == DockMode::Floating ? static_cast<QWidget *>(form) : c;
             int height=host->preferredContentHeight()+c->headerExtent();
