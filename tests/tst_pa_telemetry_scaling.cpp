@@ -68,6 +68,10 @@ private slots:
     void amps_below_the_offset_read_zero();
     void hl2_amps_use_the_fixed_sense_scaling();
     void default_volt_calibration_follows_the_model();
+
+    // ─── convertToVolts, and the operator's reference and divider ────────
+    void volts_defaults_are_thetis_convert_to_volts();
+    void volts_and_amps_take_the_operators_reference_and_divider();
 };
 
 // ─── scaleFwdPowerWatts ─────────────────────────────────────────────────
@@ -403,6 +407,36 @@ void TestPaTelemetryScaling::default_volt_calibration_follows_the_model()
     QCOMPARE(c8000.sens, 120.0f);
     QCOMPARE(defaultVoltCalibrationFor(HPSDRModel::ANAN_G2E).voff, 360.0f);
     QCOMPARE(defaultVoltCalibrationFor(HPSDRModel::HERMESLITE).sens, 120.0f);
+}
+
+// From Thetis console.cs:24930-24936 [v2.10.3.14] convertToVolts:
+//   volt_div = (22 + 1) / 1.1 = 20.909; volts = raw / 4095 * 5.0 * volt_div.
+//   raw=2048 -> 2.50061 V at the ADC -> 52.2855 V.
+void TestPaTelemetryScaling::volts_defaults_are_thetis_convert_to_volts()
+{
+    QCOMPARE(kPaVoltsAdcReferenceVolts, 5.0);
+    QCOMPARE(kPaVoltsDivider, (22.0 + 1.0) / 1.1);
+    QCOMPARE(kPaAmpsAdcReferenceMillivolts, 5000.0);
+    const double v = convertToVolts(2048.0);
+    QVERIFY2(qAbs(v - 52.2855) < 1e-3, qPrintable(QString::number(v, 'f', 6)));
+    QCOMPARE(convertToVolts(0.0), 0.0);
+    // The default reference is Thetis's 5000 mV for the current too.
+    QCOMPARE(convertToAmps(HPSDRModel::HERMES, 2048.0, 360.0, 120.0),
+             convertToAmps(HPSDRModel::HERMES, 2048.0, 360.0, 120.0, 5000.0));
+}
+
+// A home-built sensor on a 3.3 V ADC with an 11:1 divider, and a current
+// sensor of 100 mV/A with a 330 mV offset:
+//   raw=2048 -> 2048 / 4095 * 3.3 = 1.65040 V * 11 = 18.1544 V
+//   raw=1241 -> 1241 * 3300 / 4095 = 1000.07 mV; (1000.07 - 330) / 100 = 6.7007 A
+void TestPaTelemetryScaling::volts_and_amps_take_the_operators_reference_and_divider()
+{
+    const double v = convertToVolts(2048.0, 3.3, 11.0);
+    QVERIFY2(qAbs(v - 18.1544) < 1e-3, qPrintable(QString::number(v, 'f', 6)));
+    const double a = convertToAmps(HPSDRModel::HERMES, 1241.0, 330.0, 100.0, 3300.0);
+    QVERIFY2(qAbs(a - 6.7007) < 1e-3, qPrintable(QString::number(a, 'f', 6)));
+    // Below the offset still reads 0 A.
+    QCOMPARE(convertToAmps(HPSDRModel::HERMES, 100.0, 330.0, 100.0, 3300.0), 0.0);
 }
 
 QTEST_GUILESS_MAIN(TestPaTelemetryScaling)

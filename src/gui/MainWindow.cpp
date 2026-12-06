@@ -11,6 +11,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06: The System tile shows PA amps for a radio with home-built
+//               (DIY) voltage and current sensors turned on
+//               (RadioModel::paRowAmps), from PR 840 by DH1KLM, reworked.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-01: A dragged Roundtable inspector tells its pan where it stands
 //               (RoundtableFrequencyPeek::moved). Brian Sutton (W4KZO),
 //               AI-assisted via Claude Code / Opus 5.5.
@@ -16999,8 +17003,12 @@ void MainWindow::buildStatusBar()
         // branch). The label formatting respects
         // PaTempUnitNotifier::currentUnit().
         const RadioModel::PaReadings readings = m_radioModel->paReadings();
-        if (readings.paCurrentAmps && showVolts) {
-            m_systemTile->setPaCurrent(*readings.paCurrentAmps);
+        // PA amps only for a radio with home-built (DIY) sensors turned on
+        // (RadioModel::paRowAmps); a radio that reports its own PA current
+        // keeps its row as it was (JJ, 2026-12-06).
+        const std::optional<double> amps = m_radioModel->paRowAmps();
+        if (amps && showVolts) {
+            m_systemTile->setPaCurrent(*amps);
         } else {
             m_systemTile->clearPaCurrent();
         }

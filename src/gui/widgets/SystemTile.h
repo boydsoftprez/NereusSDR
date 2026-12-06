@@ -1,6 +1,10 @@
 // no-port-check: NereusSDR-original. No upstream port. Merges the PA
 // telemetry stack with the CPU metric into one two-row tile; see
 // docs/architecture/2026-08-02-bottom-banner-and-pan-menu-design.md §4.3.
+// Modification history (NereusSDR):
+//   2026-12-06: setPaCurrent / clearPaCurrent (home-built sensors, PR 840 by
+//               DH1KLM, reworked). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once

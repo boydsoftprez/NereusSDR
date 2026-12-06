@@ -26,6 +26,11 @@
 //                 HL2 current branch, for the PA current reading and its
 //                 volt calibration. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-06 — convertToVolts() (Thetis console.cs:24930-24936
+//                 [v2.10.3.14]), and convertToAmps() takes the ADC
+//                 reference, for home-built (DIY) sensors. Rework of PR 840
+//                 by DH1KLM. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 // --- From console.cs ---
@@ -329,7 +334,8 @@ double scaleHermesLiteTempCelsius(quint16 raw) noexcept
 }
 
 double convertToAmps(HPSDRModel model, double ioReading,
-                     double ampVoff, double ampSens) noexcept
+                     double ampVoff, double ampSens,
+                     double adcReferenceMillivolts) noexcept
 {
     // From mi0bot console.cs:25114-25141 [v2.10.3.13-beta2]:
     //   private float convertToAmps(float IOreading)
@@ -350,7 +356,10 @@ double convertToAmps(HPSDRModel model, double ioReading,
     const float sens = static_cast<float>(ampSens);
     float amps = 0.0f;
 
-    float fwdvolts = (reading * 5000.0f) / 4095.0f;
+    // Thetis's 5000.0f is kPaAmpsAdcReferenceMillivolts, the default; a
+    // home-built sensor passes its own reference.
+    const float adcReferenceMv = static_cast<float>(adcReferenceMillivolts);
+    float fwdvolts = (reading * adcReferenceMv) / 4095.0f;
     if (model == HPSDRModel::HERMESLITE)       // MI0BOT: HL2 current
     {
         // 3.26 Ref voltage
@@ -371,6 +380,21 @@ double convertToAmps(HPSDRModel model, double ioReading,
     }
 
     return static_cast<double>(amps);
+}
+
+double convertToVolts(double ioReading, double adcReferenceVolts,
+                      double voltDivider) noexcept
+{
+    // From Thetis console.cs:24930-24936 [v2.10.3.14] convertToVolts:
+    //   float volt_div = (22.0f + 1.0f) / 1.1f; // Voltage divider (R1 + R2) / R2
+    //   float volts = (IOreading / 4095.0f) * 5.0f;
+    //   volts = volts * volt_div;
+    // The divider and the 5.0 reference are the parameters' defaults
+    // (kPaVoltsDivider, kPaVoltsAdcReferenceVolts).
+    const double volt_div = voltDivider; // Voltage divider (R1 + R2) / R2
+    double volts = (ioReading / 4095.0) * adcReferenceVolts;
+    volts = volts * volt_div;
+    return volts;
 }
 
 }  // namespace NereusSDR

@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original. No upstream port.
 // Modification history (NereusSDR):
+//   2026-12-06: setPaCurrent / clearPaCurrent: the PA row shows amps after
+//               the volts (home-built sensors, PR 840 by DH1KLM, reworked).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-27: setCpuRow sets the tooltip only when it changes (the CPU
 //               tick runs every second). J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.

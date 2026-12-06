@@ -12,6 +12,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06 - Home-built (DIY) voltage and current sensors (rework of PR
+//                 840 by DH1KLM): diySensorsUnavailableReason,
+//                 diySensorsActive and paRowAmps; paReadings converts the
+//                 user ADC readings with the operator's calibration from
+//                 CalibrationController (convertToVolts / convertToAmps);
+//                 a window's change applies on the Core at once (the "diy"
+//                 hardware reload). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-11-30 - spectrumFeedHold: the desktop spectrum's I/Q held per
 //                stream into blocks of about 4 ms (I/Q handoff plan Task 3).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -2186,6 +2194,19 @@ public:
         bool supply = false;   // true: supply volts ("PSU"), else PA volts ("PA")
     };
     PaRowVolts paRowVolts() const;
+    // Home-built (DIY) voltage and current sensors on the user analog
+    // inputs (CalibrationController's DIY calibration). Empty when this
+    // radio can use them; otherwise the plain reason it cannot: no radio,
+    // the Hermes Lite 2 (its first user reading is its own PA current), or
+    // a radio that senses its own PA current (HasAmps). In a remote window
+    // it is about the Core's radio.
+    QString diySensorsUnavailableReason() const;
+    // True when the radio can use them and they are turned on for it.
+    bool diySensorsActive() const;
+    // The PA row's amps, as the System tile shows them: the PA current only
+    // while DIY sensors are active (JJ, 2026-12-06: radios that report PA
+    // current natively keep their row as it was), absent otherwise.
+    std::optional<double> paRowAmps() const;
     // Remote window only: the Core's latest readings, or all absent when
     // its telemetry is out of date or the session ended.
     void applyCorePaReadings(const PaReadings& readings);

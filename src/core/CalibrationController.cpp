@@ -46,6 +46,13 @@
 //                 atomics: the P1 EP2 sender and the P2 connection thread
 //                 read them while the main thread sets them. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-06 - Home-built (DIY) voltage and current sensors: the on/off
+//                 choice, ADC reference and voltage divider, per radio
+//                 under hardware/<mac>/cal/{DiySensors, DiyAdcReference,
+//                 DiyVoltageDivider} (loadDiySensorCalibration,
+//                 diySensorsChanged); hardwareModelChanged. Rework of PR 840
+//                 by DH1KLM. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 // --- From setup.cs ---
@@ -152,6 +159,8 @@
 
 #include "core/AppSettings.h"
 #include "core/HardwareProfile.h"
+
+#include <algorithm>
 
 namespace NereusSDR {
 
@@ -329,6 +338,7 @@ void CalibrationController::setPaCurrentOffset(double offset)
 
 void CalibrationController::setHardwareModel(HPSDRModel model)
 {
+    const bool modelChanged = m_hardwareModel != model;
     m_hardwareModel = model;
     // The model's defaults stand in until the operator sets a value, as
     // initVoltsAmpsCalibration applies them at start-up (setup.cs:24365-24368
@@ -336,6 +346,66 @@ void CalibrationController::setHardwareModel(HPSDRModel model)
     if (!m_paCurrentSensitivitySet && !m_paCurrentOffsetSet) {
         applyModelVoltCalibration();
     }
+    if (modelChanged) {
+        emit hardwareModelChanged(model);
+    }
+}
+
+// ── Home-built (DIY) voltage and current sensors ──────────────────────────────
+
+void CalibrationController::setDiySensorsEnabled(bool on)
+{
+    if (m_diySensorsEnabled == on) { return; }
+    m_diySensorsEnabled = on;
+    emit diySensorsChanged();
+    emit changed();
+}
+
+void CalibrationController::setDiyAdcReferenceVolts(double volts)
+{
+    volts = std::clamp(volts, kDiyAdcReferenceMinVolts, kDiyAdcReferenceMaxVolts);
+    if (m_diyAdcReferenceVolts == volts) { return; }
+    m_diyAdcReferenceVolts = volts;
+    emit diySensorsChanged();
+    emit changed();
+}
+
+void CalibrationController::setDiyVoltageDivider(double divider)
+{
+    divider = std::clamp(divider, kDiyVoltageDividerMin, kDiyVoltageDividerMax);
+    if (m_diyVoltageDivider == divider) { return; }
+    m_diyVoltageDivider = divider;
+    emit diySensorsChanged();
+    emit changed();
+}
+
+void CalibrationController::loadDiySensorCalibration()
+{
+    if (m_mac.isEmpty()) { return; }
+    const auto& s = AppSettings::instance();
+    const QString base = QStringLiteral("hardware/%1/cal/").arg(m_mac);
+    // A stored value outside the box's range, or not a number, reads as
+    // Thetis's default rather than a clamped edge.
+    const auto read = [&](const QString& key, double fallback, double lo, double hi) {
+        bool ok = false;
+        const double value = s.value(base + key).toString().toDouble(&ok);
+        return ok && value >= lo && value <= hi ? value : fallback;
+    };
+    const bool on = s.value(base + QStringLiteral("DiySensors"), QStringLiteral("False"))
+                        .toString().compare(QLatin1String("True"), Qt::CaseInsensitive) == 0;
+    const double reference = read(QStringLiteral("DiyAdcReference"), kPaVoltsAdcReferenceVolts,
+                                  kDiyAdcReferenceMinVolts, kDiyAdcReferenceMaxVolts);
+    const double divider = read(QStringLiteral("DiyVoltageDivider"), kPaVoltsDivider,
+                                kDiyVoltageDividerMin, kDiyVoltageDividerMax);
+    if (on == m_diySensorsEnabled && reference == m_diyAdcReferenceVolts
+        && divider == m_diyVoltageDivider) {
+        return;
+    }
+    m_diySensorsEnabled = on;
+    m_diyAdcReferenceVolts = reference;
+    m_diyVoltageDivider = divider;
+    emit diySensorsChanged();
+    emit changed();
 }
 
 void CalibrationController::restoreDefaultVoltCalibration()
@@ -463,6 +533,8 @@ void CalibrationController::load()
                                s.value(base + QStringLiteral("paOffset")).toString());
     // R-R3-49: the Volts/Amps log box.
     readLogVoltsAmps();
+    // The home-built (DIY) sensors.
+    loadDiySensorCalibration();
 
     // PA forward-power cal profile under hardware/<mac>/paCalibration/.
     // Source: Thetis console.cs:6691-6724 CalibratedPAPower [v2.10.3.13] —
@@ -565,6 +637,14 @@ void CalibrationController::save()
         store(base + QStringLiteral("paSens"),   QString::number(m_paCurrentSensitivity), QString());
         store(base + QStringLiteral("paOffset"), QString::number(m_paCurrentOffset),      QString());
     }
+    // The home-built (DIY) sensors, an absent key reading as its default.
+    store(base + QStringLiteral("DiySensors"),
+          m_diySensorsEnabled ? QStringLiteral("True") : QStringLiteral("False"),
+          QStringLiteral("False"));
+    store(base + QStringLiteral("DiyAdcReference"), QString::number(m_diyAdcReferenceVolts, 'g', 15),
+          QString::number(kPaVoltsAdcReferenceVolts, 'g', 15));
+    store(base + QStringLiteral("DiyVoltageDivider"), QString::number(m_diyVoltageDivider, 'g', 15),
+          QString::number(kPaVoltsDivider, 'g', 15));
 
     // PA forward-power cal profile -- see load() for schema.
     // Source: Thetis console.cs:6691-6724 CalibratedPAPower [v2.10.3.13]
