@@ -27,6 +27,7 @@
 
 #include <QtTest>
 #include <QSignalSpy>
+#include <QUdpSocket>
 
 #include "core/PskReporterClient.h"
 #include "core/DxSpot.h"
@@ -56,6 +57,8 @@ private slots:
     void buildsDatagramWithSenderRecords();
     void parsesIncomingSpotDatagram();
     void setIdentityAffectsOutgoingPackets();
+    void sendsNothingWithoutAServer();
+    void sendsOnlyToTheServerItIsGiven();
 };
 
 void TestPskReporterProtocol::initTestCase() {
@@ -64,8 +67,8 @@ void TestPskReporterProtocol::initTestCase() {
 
 void TestPskReporterProtocol::buildsValidIpfixHeader() {
     PskReporterClient c;
-    c.setIdentity(QStringLiteral("K6AQ"), QStringLiteral("DM12kw"),
-                  QStringLiteral("NereusSDR 0.4.0"));
+    c.setIdentity(QStringLiteral("Q0RX"), QStringLiteral("DM12kw"),
+                  QStringLiteral("NereusSDR tests"));
 
     // Build an RX-only datagram (no sender records queued).
     QByteArray dg = c.buildDatagramForTest();
@@ -85,8 +88,8 @@ void TestPskReporterProtocol::buildsValidIpfixHeader() {
 
 void TestPskReporterProtocol::includesReceiverTemplateAndDataSet() {
     PskReporterClient c;
-    c.setIdentity(QStringLiteral("K6AQ"), QStringLiteral("DM12kw"),
-                  QStringLiteral("NereusSDR 0.4.0"));
+    c.setIdentity(QStringLiteral("Q0RX"), QStringLiteral("DM12kw"),
+                  QStringLiteral("NereusSDR tests"));
 
     QByteArray dg = c.buildDatagramForTest();
 
@@ -101,7 +104,7 @@ void TestPskReporterProtocol::includesReceiverTemplateAndDataSet() {
     // RX data set length includes the 4-byte header + the three
     // length-prefixed fields, padded to 4-byte boundary.
     // Per upstream: 4 + (1 + cs.size) + (1 + loc.size) + (1 + sw.size)
-    // For "K6AQ" (4) + "DM12kw" (6) + "NereusSDR 0.4.0" (15):
+    // For "Q0RX" (4) + "DM12kw" (6) + "NereusSDR tests" (15):
     //   4 + 5 + 7 + 16 = 32 -> padded to 32 (already aligned).
     int expectedRxSize = 4 + (1 + 4) + (1 + 6) + (1 + 15);
     if (expectedRxSize % 4) {
@@ -113,10 +116,10 @@ void TestPskReporterProtocol::includesReceiverTemplateAndDataSet() {
 void TestPskReporterProtocol::senderRecordSizeMatchesUpstream() {
     // From freedv-gui pskreporter.cpp:113-116 [@77e793a]:
     //   (1 + callsign.size()) + 5 + 1 + (1 + mode.size()) + 1 + 4
-    // For dxCall="N1DQ" (4 chars) + mode="FT8" (3 chars):
+    // For dxCall="Q0TX" (4 chars) + mode="FT8" (3 chars):
     //   (1+4) + 5 + 1 + (1+3) + 1 + 4 = 5+5+1+4+1+4 = 20
     int sz = PskReporterClient::senderRecordSizeForTest(
-        QStringLiteral("N1DQ"), QStringLiteral("FT8"));
+        QStringLiteral("Q0TX"), QStringLiteral("FT8"));
     QCOMPARE(sz, 20);
 }
 
@@ -125,14 +128,14 @@ void TestPskReporterProtocol::encodesSenderRecordFields() {
     //   length-prefixed callsign, 5-byte BE frequency, signed SNR byte,
     //   length-prefixed mode, 1-byte infoSource, 4-byte BE flowTime.
     QByteArray rec = PskReporterClient::encodeSenderRecordForTest(
-        QStringLiteral("N1DQ"), 14236000ULL, -5,
+        QStringLiteral("Q0TX"), 14236000ULL, -5,
         QStringLiteral("FT8"), /*flowTimeSeconds=*/0x12345678);
 
     QVERIFY(rec.size() == 20);
 
     int off = 0;
     QCOMPARE(quint8(rec[off]), quint8(4));            // callsign length
-    QCOMPARE(rec.mid(off + 1, 4), QByteArray("N1DQ"));
+    QCOMPARE(rec.mid(off + 1, 4), QByteArray("Q0TX"));
     off += 1 + 4;
 
     // 5-byte big-endian frequency. 14236000 = 0x00D93960
@@ -164,11 +167,11 @@ void TestPskReporterProtocol::encodesSenderRecordFields() {
 
 void TestPskReporterProtocol::buildsDatagramWithSenderRecords() {
     PskReporterClient c;
-    c.setIdentity(QStringLiteral("K6AQ"), QStringLiteral("DM12kw"),
-                  QStringLiteral("NereusSDR 0.4.0"));
+    c.setIdentity(QStringLiteral("Q0RX"), QStringLiteral("DM12kw"),
+                  QStringLiteral("NereusSDR tests"));
 
     // Queue one sender record.
-    c.reportDecode(QStringLiteral("N1DQ"), QStringLiteral("FT8"),
+    c.reportDecode(QStringLiteral("Q0TX"), QStringLiteral("FT8"),
                    14.236, /*snr=*/-5);
     QByteArray dg = c.buildDatagramForTest();
 
@@ -190,13 +193,13 @@ void TestPskReporterProtocol::buildsDatagramWithSenderRecords() {
 
 void TestPskReporterProtocol::parsesIncomingSpotDatagram() {
     PskReporterClient c;
-    c.setIdentity(QStringLiteral("K6AQ"), QStringLiteral("DM12kw"),
-                  QStringLiteral("NereusSDR 0.4.0"));
+    c.setIdentity(QStringLiteral("Q0RX"), QStringLiteral("DM12kw"),
+                  QStringLiteral("NereusSDR tests"));
 
     // Build a self-consistent datagram with one sender record so we can
     // round-trip it through the parser. PSK Reporter parsers in the
     // wild treat incoming sender records as spots.
-    c.reportDecode(QStringLiteral("N1DQ"), QStringLiteral("FT8"),
+    c.reportDecode(QStringLiteral("Q0TX"), QStringLiteral("FT8"),
                    14.236, /*snr=*/-5);
     QByteArray dg = c.buildDatagramForTest();
 
@@ -204,7 +207,7 @@ void TestPskReporterProtocol::parsesIncomingSpotDatagram() {
     QVector<DxSpot> spots = c.parseDatagramForTest(dg);
 
     QCOMPARE(spots.size(), 1);
-    QCOMPARE(spots[0].dxCall, QStringLiteral("N1DQ"));
+    QCOMPARE(spots[0].dxCall, QStringLiteral("Q0TX"));
     QCOMPARE(spots[0].source, QStringLiteral("PSK"));
     QCOMPARE(spots[0].snr, -5);
     // Frequency was sent in Hz (14236000) but DxSpot.freqMhz is MHz.
@@ -218,7 +221,7 @@ void TestPskReporterProtocol::parsesIncomingSpotDatagram() {
 void TestPskReporterProtocol::setIdentityAffectsOutgoingPackets() {
     PskReporterClient c;
 
-    c.setIdentity(QStringLiteral("AA1AA"), QStringLiteral("FN42"),
+    c.setIdentity(QStringLiteral("Q1AAA"), QStringLiteral("FN42"),
                   QStringLiteral("TestSW 1.0"));
     QByteArray dg1 = c.buildDatagramForTest();
     // The RX data set encodes our identity; find the receiver callsign
@@ -228,15 +231,54 @@ void TestPskReporterProtocol::setIdentityAffectsOutgoingPackets() {
     QCOMPARE(beU16(dg1, rxOff), quint16(0x9992));
     int csLen = quint8(dg1[rxOff + 4]);
     QByteArray cs = dg1.mid(rxOff + 5, csLen);
-    QCOMPARE(cs, QByteArray("AA1AA"));
+    QCOMPARE(cs, QByteArray("Q1AAA"));
 
     // Now change identity and re-encode.
-    c.setIdentity(QStringLiteral("ZZ9ZZ"), QStringLiteral("RR99"),
+    c.setIdentity(QStringLiteral("Q9ZZZ"), QStringLiteral("RR99"),
                   QStringLiteral("TestSW 2.0"));
     QByteArray dg2 = c.buildDatagramForTest();
     int csLen2 = quint8(dg2[rxOff + 4]);
     QByteArray cs2 = dg2.mid(rxOff + 5, csLen2);
-    QCOMPARE(cs2, QByteArray("ZZ9ZZ"));
+    QCOMPARE(cs2, QByteArray("Q9ZZZ"));
+}
+
+// Issue 829: a client nobody pointed at a server must not send. Before the
+// fix, a queued record was flushed to report.pskreporter.info when the
+// test's client went out of scope, and showed on the live map.
+void TestPskReporterProtocol::sendsNothingWithoutAServer() {
+    PskReporterClient c;
+    QVERIFY(!c.hasServerHost());
+    c.setIdentity(QStringLiteral("Q0RX"), QStringLiteral("DM12kw"),
+                  QStringLiteral("NereusSDR tests"));
+    c.reportDecode(QStringLiteral("Q0TX"), QStringLiteral("FT8"),
+                   14.236, -5);
+    QVERIFY(!c.send());
+}
+
+// With a server set, send() delivers to that server and nowhere else. A
+// socket on this computer stands in for PSK Reporter.
+void TestPskReporterProtocol::sendsOnlyToTheServerItIsGiven() {
+    QUdpSocket server;
+    QVERIFY(server.bind(QHostAddress::LocalHost, 0));
+
+    {
+        PskReporterClient c;
+        c.setServerHost(QStringLiteral("127.0.0.1"), server.localPort());
+        QVERIFY(c.hasServerHost());
+        c.setIdentity(QStringLiteral("Q0RX"), QStringLiteral("DM12kw"),
+                      QStringLiteral("NereusSDR tests"));
+        c.reportDecode(QStringLiteral("Q0TX"), QStringLiteral("FT8"),
+                       14.236, -5);
+        QVERIFY(c.send());
+    }
+
+    QTRY_VERIFY(server.hasPendingDatagrams());
+    QByteArray dg(int(server.pendingDatagramSize()), Qt::Uninitialized);
+    server.readDatagram(dg.data(), dg.size());
+    QCOMPARE(beU16(dg, 0), quint16(0x000A));  // IPFIX v10
+    QVERIFY(dg.contains(QByteArray("Q0TX")));
+    // The queue was emptied by send(), so going out of scope sent nothing more.
+    QVERIFY(!server.hasPendingDatagrams());
 }
 
 QTEST_GUILESS_MAIN(TestPskReporterProtocol)

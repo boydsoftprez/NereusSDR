@@ -8,6 +8,7 @@
 #include "core/AppSettings.h"
 #include "gui/SpectrumWidget.h"
 #include "models/Band.h"
+#include "models/BandPlanManager.h"
 using namespace NereusSDR;
 
 class TestDisplayBandEdges : public QObject {
@@ -55,6 +56,72 @@ private slots:
         }
         QCOMPARE(image.pixelColor(60, 50), next);
         QCOMPARE(image.pixelColor(340, 50), next);
+
+        SpectrumWidget::setShowBandEdges(false);
+        QVERIFY(!AppSettings::instance().value(QStringLiteral("DisplayShowBandEdges")).toBool());
+        image.fill(Qt::black);
+        {
+            QPainter painter(&image);
+            pan.drawFrequencyGridForTest(painter, image.rect());
+        }
+        QCOMPARE(image.pixelColor(60, 50), QColor(Qt::black));
+        QCOMPARE(image.pixelColor(340, 50), QColor(Qt::black));
+
+        SpectrumWidget::setShowBandEdges(true);
+        {
+            QPainter painter(&image);
+            pan.drawFrequencyGridForTest(painter, image.rect());
+        }
+        QCOMPARE(image.pixelColor(60, 50), next);
+        QCOMPARE(image.pixelColor(340, 50), next);
+    }
+
+    void planEdgesFollowTheActivePlanAndHaveTheirOwnToggle() {
+        BandPlanManager manager;
+        manager.loadPlans();
+        manager.setActivePlan(QStringLiteral("IARU Region 1"));
+        SpectrumWidget pan;
+        pan.setBandPlanManager(&manager);
+        pan.setFrequencyRange(7'150'000, 500'000);
+        pan.setGridColor(Qt::transparent);
+        pan.setGridFineColor(Qt::transparent);
+        pan.setHGridColor(Qt::transparent);
+        SpectrumWidget::setShowBandEdges(false);
+        // Plan edges start off (maintainer ruling, PR 839); turn them on here.
+        QVERIFY(!SpectrumWidget::showBandPlanEdges());
+        SpectrumWidget::setShowBandPlanEdges(true);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("DisplayShowBandPlanEdges")).toString(), QStringLiteral("True"));
+
+        QImage image(400, 100, QImage::Format_ARGB32_Premultiplied);
+        const auto redraw = [&] {
+            image.fill(Qt::black);
+            QPainter painter(&image);
+            pan.drawFrequencyGridForTest(painter, image.rect());
+        };
+        const auto markerAt = [&](int x) {
+            for (int y = 0; y < image.height(); ++y) {
+                if (image.pixelColor(x, y) != QColor(Qt::black)) { return true; }
+            }
+            return false;
+        };
+
+        redraw();
+        QVERIFY(markerAt(80));      // 7.000 MHz
+        QVERIFY(!markerAt(112));   // 7.040 MHz, internal segment boundary
+        QVERIFY(markerAt(240));    // 7.200 MHz
+        QVERIFY(!markerAt(320));   // 7.300 MHz
+
+        manager.setActivePlan(QStringLiteral("ARRL (US)"));
+        redraw();
+        QVERIFY(markerAt(80));
+        QVERIFY(!markerAt(240));
+        QVERIFY(markerAt(320));
+
+        SpectrumWidget::setShowBandPlanEdges(false);
+        QVERIFY(!AppSettings::instance().value(QStringLiteral("DisplayShowBandPlanEdges")).toBool());
+        redraw();
+        QVERIFY(!markerAt(80));
+        QVERIFY(!markerAt(320));
     }
 
     void boundariesAtBothViewportEndsRemainVisible() {
