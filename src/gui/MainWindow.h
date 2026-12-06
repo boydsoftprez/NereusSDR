@@ -9,6 +9,27 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30: qrzPositionLookup(): the window's QRZ lookup for the Rotor
+//               panel and Turn beam on spots. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code (Opus 5.5).
+//   2026-11-30: showQrzPanelLookup(); showQrzLookup() picks the panel or
+//               the browser. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code (Opus 5.5).
+//   2026-11-30: m_qrzApplet and showQrzLookup(). Brian Sutton (W4KZO),
+//               AI-assisted via xAI Grok.
+//   2026-11-26: refreshRoundtableControlsAvailability(),
+//               startRoundtableFromControls() and
+//               m_startRoundtableAfterFirstRun. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-30: presentStartupFrame() and m_startupFramePresented for the
+//               launch splash. Brian Sutton (W4KZO), AI-assisted via xAI
+//               Grok.
+//   2026-11-30: PR 822 review fix round: pulseStartupSplash() and the
+//               owned m_startupSplash replace them; startupStep() names
+//               each startup step on the splash. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
+//   2026-11-25: m_roundtableControlsApplet. Brian Sutton (W4KZO),
+//               AI-assisted via xAI Grok.
 //   2026-11-16: m_voiceKeyerApplet and showVoiceKeyerPanel() (recording plan Task 12).
 //                J.J. Boyd (KG4VCF), AI-assisted implementation via Anthropic Claude Code.
 //   2026-11-15: m_recordingsApplet and openRecordingsWindow() (recording plan Task 7).
@@ -348,6 +369,7 @@
 // otherwise forward-declares), so the complete type is needed here rather
 // than just in MainWindow.cpp.
 #include "core/ControlRanges.h"
+#include "core/QrzBeam.h"
 #include "core/spectrum/FftTopology.h"
 // Remote-daemon R2 Task 20: by value in the constructor overload and in
 // m_station below, so it cannot be forward-declared.
@@ -374,6 +396,8 @@ enum class ToastSeverity : int;
 
 class RadioModel;
 class TxHeldIndicator;
+class StartupSplash;
+enum class StartupStep;
 class MeterItem;
 class VfoDisplayItem;
 class DialItem;
@@ -1222,6 +1246,9 @@ private slots:
     // Parity Task 19 (R-IOS-25, B7.2): the Spot Hub's Core settings and the
     // station's spot sources, available or disabled with a reason.
     void refreshSpotHubAvailability();
+    // The Roundtable controls panel's Start and Hide your status, greyed
+    // with a reason as Spot Hub's Roundtable tab greys its own.
+    void refreshRoundtableControlsAvailability();
     // iPhone plan Task 22 / parity Task 20 (R-IOS-26): the FreeDV Reporter
     // dialog's Send QSY, Send and Clear, the Core's in a remote window.
     void refreshFreedvReporterAvailability();
@@ -1262,6 +1289,10 @@ private slots:
     /// public") or the one-time note, when RoundtableFirstRunDialog says
     /// this computer should show it. Not modal; one at a time.
     void openRoundtableFirstRunIfNeeded();
+    /// The Roundtable controls panel's Start: while nobody has answered
+    /// "Roundtable is public", asks it first and starts only once it is
+    /// answered; closing the question without an answer starts nothing.
+    void startRoundtableFromControls();
     /// Rotor control plan Task 8: the window's one SpotBeamTurner (made on
     /// first use), behind every pan's spot menu, the Spot Hub and
     /// auto-turn. Its refusals are toasted.
@@ -1678,6 +1709,9 @@ private:
     // on the primary screen at the default size.
     void saveMainWindowGeometry();
     bool restoreMainWindowGeometry();
+    // Names a startup step on the launch splash, if there is one. Never
+    // runs the event loop.
+    void startupStep(StartupStep step);
 
     // Task A8 fix round 1 shipped reapplyHardwarePresenceGates(), a second
     // pass ANDing a live hardware query on top of m_chromeBar's fold
@@ -1903,6 +1937,9 @@ private:
     int m_offlineEditsToastCount{0};
     bool m_stationDisconnectRequested{false};
     bool m_initialConnectionStarted{false};
+    // The launch splash, from the start of the constructor to the first
+    // turn of the event loop. Null in a test run.
+    std::unique_ptr<StartupSplash> m_startupSplash;
     bool m_retiringSession{false};
     bool m_connectionPickerManaged{false};
 
@@ -1959,6 +1996,8 @@ private:
     SpotBeamTurner*                m_spotBeamTurner{nullptr};  // Qt child; rotor plan Task 8
     QPointer<FreeDVReporterDialog> m_freeDVReporterDialog;
     QPointer<RoundtableFirstRunDialog> m_roundtableFirstRun;  // Roundtable plan Task 12
+    // A Roundtable controls Start waits for the first-run answer.
+    bool m_startRoundtableAfterFirstRun{false};
 
     // Status bar widgets (double-height AetherSDR design, 46px)
     //
@@ -2580,11 +2619,19 @@ private:
     class TunerApplet*      m_tunerApplet{nullptr};
     class RotorApplet*      m_rotorApplet{nullptr};
     class RoundtableApplet* m_roundtableApplet{nullptr};  // Roundtable plan Task 13
+    class RoundtableControlsApplet* m_roundtableControlsApplet{nullptr};
     class RecordingsPanel*  m_recordingsApplet{nullptr};  // Recording plan Task 7
     // Recording plan Task 7: All recordings... on a flag or in the panel,
     // with the recording to select (empty for none).
     void openRecordingsWindow(const QString& recordingId);
     class VoiceKeyerApplet* m_voiceKeyerApplet{nullptr};  // Recording plan Task 12
+    class QrzApplet*        m_qrzApplet{nullptr};
+    void showQrzLookup(const QString& call);
+    void showQrzPanelLookup(const QString& call);
+    // The QRZ position of a call, for turning the rotor: asks the QRZ
+    // panel's client without showing anything, when a username and
+    // password are at hand (the same rule as Lookup on QRZ).
+    QrzBeam::Lookup qrzPositionLookup();
     // Recording plan Task 12: VOICE's panel link (n 0) or an empty message
     // (n 1 to 8): shows the Voice keyer applet, Record lit for message n.
     void showVoiceKeyerPanel(int n);

@@ -34,9 +34,18 @@
 // Modification history (NereusSDR):
 //   2026-10-08  J.J. Boyd / KG4VCF  Created (rotor control plan, Task 8).
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-11-30  J.J. Boyd / KG4VCF  QRZ position steers the rotor: with
+//                                    the window's QRZ lookup set
+//                                    (setQrzLookup) and QRZ answering within
+//                                    3 s, Turn beam and auto-turn aim at the
+//                                    QRZ location (short path from the
+//                                    station's grid square); otherwise they
+//                                    turn as before. AI-assisted via
+//                                    Anthropic Claude Code (Opus 5.5).
 // =================================================================
 
 #include "core/NereusCoreExport.h"
+#include "core/QrzBeam.h"
 
 #include <QObject>
 #include <QPointer>
@@ -89,8 +98,17 @@ public:
 
     /// Turn the beam to the spot. True when the command went to the rotor
     /// (or left for the Core); false with the reason otherwise, which is
-    /// also emitted on turnRefused.
+    /// also emitted on turnRefused. With a QRZ lookup set, QRZ is asked
+    /// first (up to the wait): true then means the turn is under way, and
+    /// a refusal when it is sent comes on turnRefused only.
     bool turnBeam(const QString& call, double servedBearingDeg, QString* reason = nullptr);
+
+    /// The window's QRZ lookup. With it set and QRZ able to answer, a turn
+    /// aims at the station's QRZ location when it arrives within the wait;
+    /// otherwise the turn is as without it.
+    void setQrzLookup(QrzBeam::Lookup lookup) { m_qrzLookup = std::move(lookup); }
+    /// Tests: a shorter wait than QrzBeam::kWaitMs.
+    void setQrzWaitMsForTest(int ms) { m_qrzWaitMs = ms; }
 
     /// The auto-turn preference (Rotor/TurnOnTune, "True"/"False", default
     /// "False").
@@ -115,12 +133,16 @@ signals:
 
 private:
     RotorCommandSink* commands() const;
+    bool sendTurn(const QString& call, double servedBearingDeg,
+                  const std::optional<GeoPosition>& at, QString* reason);
 
     QPointer<RadioModel> m_model;
     RotorCommandSink* m_commands{nullptr};
     bool m_viaModel{false};
     QPointer<RotorLink::RotorModel> m_rotor;
     QPointer<DxccColorProvider> m_dxcc;
+    QrzBeam::Lookup m_qrzLookup;
+    int m_qrzWaitMs{QrzBeam::kWaitMs};
 };
 
 } // namespace NereusSDR

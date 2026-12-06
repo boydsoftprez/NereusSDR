@@ -41,6 +41,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-01 - The group title can carry a tooltip (QRZ collapse).
+//                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-10-07 - Written for the workspace visual review by J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-08 - The source chip is a click target: it opens the source
@@ -124,6 +126,7 @@ public:
 
     void setTitle(const QString& title);
     QString title() const;
+    void setTitleToolTip(const QString& tip);
     // Empty text hides the chip.
     void setSource(const QString& text, const QColor& colour);
     QString sourceText() const;

@@ -117,7 +117,16 @@ public:
     // constructor signature (pskreporter.cpp:148-169 [@77e793a]).
     void setIdentity(const QString& callsign, const QString& gridSquare,
                      const QString& version);
-    void setServerHost(const QString& host, quint16 port = 4739);
+    // The client sends nowhere until a server is set. The application
+    // sets kDefaultServerHost; tests that queue records must not, so a
+    // test can never post a made-up spot to the live map (issue 829).
+    void setServerHost(const QString& host, quint16 port = kDefaultServerPort);
+    bool hasServerHost() const { return !m_serverHost.isEmpty(); }
+
+    // Server hostname/port from freedv-gui src/reporting/pskreporter.cpp
+    // [@77e793a], as noted in this file's header.
+    static constexpr const char* kDefaultServerHost = "report.pskreporter.info";
+    static constexpr quint16     kDefaultServerPort = 4739;
 
     // Optional UDP listener for relay-style ingest. Port 0 disables.
     void startListening(quint16 port = 0);
@@ -211,8 +220,9 @@ private:
     QString           m_receiverGridSquare;
     QString           m_decodingSoftware;
 
-    QString           m_serverHost{QStringLiteral("report.pskreporter.info")};
-    quint16           m_serverPort{4739};
+    // Empty until setServerHost(); send() refuses without it.
+    QString           m_serverHost;
+    quint16           m_serverPort{kDefaultServerPort};
 
     QVector<PendingRecord> m_queue;
 

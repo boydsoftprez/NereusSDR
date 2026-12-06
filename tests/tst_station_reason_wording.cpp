@@ -75,6 +75,9 @@
 // 2026-11-16: Recording plan Task 25 placed: saving a stretch's refusals
 // (RecordingService saveStretch, saveSoundOnly, startSave, openStretch).
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-11-19: saveSliceReason, the slice's letter in a refused sound
+// only (JJ's phone run, PR 808). J.J. Boyd (KG4VCF), AI-assisted via
+// Anthropic Claude Code.
 // 2026-11-16: A recording's name refused as a Windows reserved name
 // inserts the name typed (stem). J.J. Boyd (KG4VCF), AI-assisted via
 // Anthropic Claude Code.
@@ -132,6 +135,13 @@
 //                                    AI-assisted via Anthropic Claude Code.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-22  J.J. Boyd / KG4VCF  txProfile.import's
+//                                    importTxProfileForStation (CI fix);
+//                                    then TxProfileFile.cpp, and
+//                                    MicProfileManager's name and value
+//                                    checks for txProfile.import and save
+//                                    (review fixes), are scanned.
+//                                    AI tooling: Claude Code.
 //   2026-11-16  J.J. Boyd / KG4VCF  workerServeSpectra (the past spectrum's
 //                                    refusal, moved there) is scanned too.
 //                                    AI tooling: Claude Code.
@@ -383,6 +393,9 @@
 //                                    and StationServer's forward of
 //                                    RoundtableState::readOnlyReason named.
 //                                    AI tooling: Claude Code.
+//   2026-12-01  Brian Sutton / W4KZO  SpotBeamTurner::sendTurn (turnBeam's
+//                                    send step, after the QRZ lookup) is
+//                                    the window's own. AI tooling: Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -1885,17 +1898,20 @@ const QList<ReasonSource>& reasonSources()
         // (scanned above), and startSave words one of its own.
         {"src/core/recordings/RecordingService.cpp",
          {QStringLiteral("saveStretch"), QStringLiteral("saveSoundOnly"), QStringLiteral("startSave"),
-          QStringLiteral("openStretch")},
+          QStringLiteral("openStretch"), QStringLiteral("saveSliceReason")},
          {}, 1,
          {// What is being saved: its UTC times, "whole pan" or the
-          // format's name, and a frequency.
+          // format's name, and a frequency; the slice's letter (PR 808).
           QStringLiteral("utcText(extent.fromUtcNs), utcText(extent.toUtcNs), what"),
-          QStringLiteral("format"), QStringLiteral("recordingFrequencyText(sound.frequencyHz), format")},
+          QStringLiteral("format"), QStringLiteral("recordingFrequencyText(sound.frequencyHz), format"),
+          QStringLiteral("QChar(u'A' + sliceId)")},
          {QStringLiteral("QString::fromLatin1(why)"), QStringLiteral("QString::fromLatin1(kPlayFailedReason)"),
           QStringLiteral("QString::fromLatin1(kPlayGoneReason)"),
           QStringLiteral("QString::fromLatin1(kSaveNoFolderReason)"),
           QStringLiteral("QString::fromLatin1(kSaveNotWholePanReason)"),
-          QStringLiteral("QString::fromLatin1(kSaveSliceReason)"), QStringLiteral("why")}},
+          QStringLiteral("QString::fromLatin1(kSaveSliceReason)"), QStringLiteral("why"),
+          // saveSliceReason's words (scanned in this entry).
+          QStringLiteral("saveSliceReason(sliceId)")}},
         // Recording plan Task 11: what a refused recordings.play or
         // voiceKeyer.listen says (RecordingService::playbackRefused). The
         // recorder's file name is a file name, never a reason. A kept
@@ -2059,6 +2075,8 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("selectTxProfileForStation"),
           QStringLiteral("saveTxProfileForStation"),
           QStringLiteral("deleteTxProfileForStation"),
+          // transmitSettingsVersion 17: txProfile.import.
+          QStringLiteral("importTxProfileForStation"),
           QStringLiteral("resetRadeVocoderForStation"),
           // R-R3-49 / R-IOS-18: the paProfile verbs.
           QStringLiteral("paProfileActionForStation"),
@@ -2139,6 +2157,10 @@ const QList<ReasonSource>& reasonSources()
           // R-R3-49 / R-IOS-18: paProfileActionForStation's name check, its
           // literals in that function.
           QStringLiteral("nameRefusal(name)"),
+          // PR 809 review: save's and import's name rule,
+          // MicProfileManager::profileNameRefusal (scanned in its entry).
+          QStringLiteral("MicProfileManager::profileNameRefusal( "
+                         "MicProfileManager::normalizedProfileName(trimmed))"),
           QStringLiteral("outcome.reason"), QStringLiteral("kUnknownNotchReason"),
           QStringLiteral("kNotchListBusyReason"),
           // R-R3-49 (parity Task 1): onAirReason, a function of this file
@@ -2195,6 +2217,26 @@ const QList<ReasonSource>& reasonSources()
         {"src/core/ParaEqCurve.cpp", {QStringLiteral("txEqPointsFromCurveJson")}, {}, 7, {},
          // refuse(why): each literal handed to it is scanned here.
          {QStringLiteral("why")}},
+        // PR 809 (transmitSettingsVersion 17): txProfile.import's keysJson
+        // and the profile file's refusals, the whole file.
+        {"src/core/TxProfileFile.cpp", {}, {}, 6, {},
+         // MicProfileManager::profileNameRefusal, scanned in the entry below.
+         {QStringLiteral("MicProfileManager::profileNameRefusal( "
+                         "MicProfileManager::normalizedProfileName(name.toString()))")}},
+        // PR 809 review: the name and value checks txProfile.import and
+        // txProfile.save share. The insert is the switch's own label, a
+        // literal of importKeyChecks().
+        {"src/core/MicProfileManager.cpp",
+         {QStringLiteral("profileNameRefusal"), QStringLiteral("importValuesRefusal"),
+          QStringLiteral("importProfile")},
+         {}, 12, {QStringLiteral("label")},
+         // refuse(text): each literal handed to it is scanned here; range is
+         // TransmitModel::settingRangeRefusal's (scanned below).
+         {QStringLiteral("text"), QStringLiteral("range"),
+          // profileNameRefusal and importValuesRefusal, functions of this
+          // entry.
+          QStringLiteral("profileNameRefusal(name)"),
+          QStringLiteral("importValuesRefusal(portable)")}},
         // R-R3-49 (transmitSettingsVersion 15): cfc.setProfile's refusals.
         {"src/core/CfcProfile.cpp", {QStringLiteral("fromPublishedJson")}, {}, 10, {},
          // refuse(why) and the shared notUnderstood: each literal is scanned here.
@@ -2376,6 +2418,8 @@ const QList<AppSideReason>& appSideReasons()
          "a window's own reason Turn beam is disabled: StationRotorController's or the link's words"},
         {"src/models/SpotBeamTurner.cpp", "turnBeam",
          "a window's own Turn beam: passes on its disabled reason or its rotor command's refusal"},
+        {"src/models/SpotBeamTurner.cpp", "sendTurn",
+         "turnBeam's send step: passes on its rotor command's refusal"},
         {"src/core/session/IStationLink.h", "pgxlDeviceSettingsUnavailableReason",
          "a remote window's own reason when its Core cannot take the request"},
         {"src/core/session/IStationLink.h", "tgxlDeviceSettingsUnavailableReason",

@@ -33,6 +33,14 @@
 //                 Code. Roundtable's live frequency for a slice playing the
 //                 past holds through the rewind's retune and any tune in
 //                 the past, and lets go on LIVE and on PTT.
+//   2026-11-22 - The receive leveler takes no live panadapter bins for a
+//                 slice playing the past, and takes them again on LIVE
+//                 (this class is RadioModel's friend for its tracks). J.J.
+//                 Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-11-17 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code. A rewind or seek to a moment kept around but not
+//                 recorded (the receiver was closed) says so; older than
+//                 the oldest kept is still gone.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -55,7 +63,9 @@
 #include "core/recordings/dsr/DsrRecorder.h"
 #include "core/recordings/dsr/DsrReplay.h"
 #include "core/session/RecordingsFacade.h"
+#include "models/RadioModel.h"
 #include "models/RxDspWorker.h"
+#include "models/SliceModel.h"
 
 #include <algorithm>
 #include <functional>
@@ -715,6 +725,52 @@ private slots:
         radio->worker = nullptr;
     }
 
+    // A receiver closed for 30 s and reopened leaves a gap in what is kept.
+    // A rewind or a seek into the gap says the receiver was off, not that
+    // the moment is gone, and plays nothing; older than the oldest kept is
+    // still gone.
+    void aMomentWhenTheReceiverWasOffSaysSo()
+    {
+        RecordingService svc(nullptr);
+        FakeRadio* radio = prepare(svc);
+        RxDspWorker worker;
+        prepareWorker(worker);
+        radio->worker = &worker;
+        keepCarrier(svc, 2);
+        svc.dsrRecorder()->setStream(0, kKeptCentreHz, 0);
+        m_clockMs += 30000;
+        svc.pumpForTest();
+        svc.dsrRecorder()->setStream(0, kKeptCentreHz, kRate);
+        keepCarrier(svc, 2);
+        const DsrRingFile& ring = svc.dsrRecorder()->ring();
+        const qint64 oldest = ring.oldestUtcNs(0);
+        QCOMPARE(ring.newestUtcNs(0) - oldest, 34 * kNs);
+        const qint64 inGap = oldest + 10 * kNs;
+        const QString off = QStringLiteral("Nothing was recorded then. The receiver was off.");
+        QCOMPARE(QString::fromLatin1(RecordingService::kRewindReceiverOffReason), off);
+        QString why;
+        QVERIFY(!svc.rewind(0, inGap, kPlayHz, &why));
+        QCOMPARE(why, off);
+        QVERIFY(svc.rewound().isEmpty());
+        QCOMPARE(radio->frequency.value(0), kSliceAHz);
+        QVERIFY(!svc.rewind(0, oldest - kNs, kPlayHz, &why));
+        QCOMPARE(why, QString::fromLatin1(RecordingService::kRewindGoneReason));
+
+        // Rewound on the near side, a seek into the gap is refused the same
+        // way and the slice plays on from where it was.
+        QVERIFY(svc.rewind(0, oldest + kNs, kPlayHz, &why));
+        svc.pumpForTest();
+        QVERIFY(!svc.seekRewind(0, inGap, &why));
+        QCOMPARE(why, off);
+        QCOMPARE(svc.replayForTest(0)->fromUtcNs(), oldest + kNs);
+        QVERIFY(!svc.seekRewind(0, oldest - kNs, &why));
+        QCOMPARE(why, QString::fromLatin1(RecordingService::kRewindGoneReason));
+        // The far side plays.
+        QVERIFY(svc.seekRewind(0, ring.newestUtcNs(0) - kNs, &why));
+        svc.goLive(0, &why);
+        radio->worker = nullptr;
+    }
+
     // The acceptance case: a carrier kept at 7.100 MHz, played in USB at
     // 7.099 MHz through a real WDSP receive channel, is a 1 kHz tone. The
     // pan has moved 5 kHz since (the live centre is 7.090 MHz), so the past
@@ -787,6 +843,56 @@ private slots:
         QVERIFY2(std::abs(toneHz - 1000.0) < 10.0, qPrintable(QStringLiteral("tone %1 Hz").arg(toneHz)));
         rx->setActive(false);
 #endif
+    }
+
+    // The receive leveler: while a slice plays the past, the live
+    // panadapter bins are not its station check's (its S-meter follows the
+    // replay and decides, and the leveler reads the whole block); back to
+    // live, the bins count again.
+    void aRewoundSliceTakesNoLiveBinsForTheLeveler()
+    {
+        RxDspWorker worker;     // outlives the model and its recordings
+        prepareWorker(worker);
+        RadioModel model;
+        model.configureStreamPool(/*userDdcCount=*/5, /*maxSlices=*/5, kRate);
+        const int id = model.addSlice();
+        QCOMPARE(id, 0);
+        SliceModel* slice = model.sliceById(id);
+        QVERIFY(slice);
+        slice->setDspMode(DSPMode::USB);
+        slice->setFilter(100, 2900);
+        slice->setRxLevelerMode(RxLevelerMode::Auto);
+        const int stream = slice->streamIndex();
+        QVERIFY(stream >= 0);
+        QVERIFY(model.streamSampleRateHz(stream) > 0);
+        // The slice in the middle of its stream's bins.
+        slice->setFrequency(model.streamCentreHz(stream));
+        model.updateRxLevelers();       // makes the slice's station check
+        QVERIFY(model.m_rxLevelerTracks.contains(id));
+        const QVector<float> bins(1024, -130.0f);
+        const auto binsTaken = [&model, id] {
+            return model.m_rxLevelerTracks[id].voice.take() >= 0.0;
+        };
+        model.feedRxLevelerSpectrum(stream, bins);
+        QVERIFY(binsTaken());
+
+        RecordingService* svc = model.recordingService();
+        QVERIFY(svc);
+        FakeRadio* radio = prepare(*svc);
+        radio->worker = &worker;
+        keepCarrier(*svc, 3);
+        const DsrRingFile& ring = svc->dsrRecorder()->ring();
+        QString why;
+        QVERIFY2(svc->rewind(id, ring.oldestUtcNs(0) + kNs, kPlayHz, &why), qPrintable(why));
+        QVERIFY(svc->rewoundLiveFrequencyHz(id).has_value());
+        model.feedRxLevelerSpectrum(stream, bins);
+        QVERIFY(!binsTaken());
+
+        QVERIFY2(svc->goLive(id, &why), qPrintable(why));
+        QVERIFY(!svc->rewoundLiveFrequencyHz(id).has_value());
+        model.feedRxLevelerSpectrum(stream, bins);
+        QVERIFY(binsTaken());
+        radio->worker = nullptr;
     }
 };
 

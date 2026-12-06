@@ -8,6 +8,8 @@ Download the package matching your operating system and processor from the [Nere
 
 The first local launch may show **NereusSDR: FFTW Wisdom** while it creates optimized DSP tables. Allow this one-time work to finish; closing the application interrupts startup and the next launch may repeat it. The wisdom cache is local to this computer. It is not a radio setting and does not travel with a saved radio entry. If a later release changes the DSP build, a new wisdom pass may be needed. First-start time varies with the computer, so the progress display is the readback; there is no fixed completion time to promise.
 
+While NereusSDR starts, a splash shows the logo, the step it is on and a progress bar. The steps are **Starting up**, **Building panels**, **Adding meters and controls**, **Restoring your layout**, **Setting up applets**, **Finishing the workspace**, **Building menus**, **Restoring the window** and **Connecting to the radio**. The main window stays hidden until the splash closes, so wait for it rather than starting NereusSDR a second time.
+
 Before connecting, power the radio and attach it to the network. A local desktop needs network reachability to the radio. A remote desktop needs reachability to the Core computer, while that Core computer needs reachability to its radio. The desktop's **Connections** picker chooses this window's target; it does not start the Core service on another computer. Open it through **Radio > Connections…** in a picker-managed window. Windows using the local radio panel call that command **Manage Radios…**; a dedicated remote window can instead open **This Core**. The connection procedures below use the picker name where applicable.
 
 ## Connect to a radio through this computer's Core

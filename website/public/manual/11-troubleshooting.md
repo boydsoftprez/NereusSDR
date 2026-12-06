@@ -208,9 +208,11 @@ what the available operation includes.
 A remote export can stop if the Core connection or availability changes; retry
 after restoring it. Container-layout files use their own editor and layout import/export commands.
 They are not interchangeable with full configuration or per-radio exports.
-TX and mic profiles are managed in the profile editor; this build has no
-individual profile-file import/export. The File menu profile Import/Export
-entries open the Diagnostics configuration workflow. The Core identity-key backup in
+To save or load one TX profile as a file, use **Export…** and **Import…** on
+**Audio > TX Profile**, or **Open TX Profile…** on this page; see
+[Export or import one TX profile](14-voice-profiles.md#export-or-import-one-tx-profile).
+The File menu profile Import/Export entries open the Diagnostics configuration
+workflow. The Core identity-key backup in
 [device management](08-shared-core.md) is another separate operation.
 
 ## Inspect logs and reproduce an incident

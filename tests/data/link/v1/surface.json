@@ -263,7 +263,7 @@
         {
             "kind": "i64",
             "name": "transmitSettingsVersion",
-            "value": 16
+            "value": 17
         },
         {
             "kind": "i64",
@@ -1138,6 +1138,24 @@
             "capabilityVersion": 3,
             "minMinor": 11,
             "verb": "txProfile.delete"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "name",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "keysJson",
+                    "optional": false
+                }
+            ],
+            "capability": "transmitSettingsVersion",
+            "capabilityVersion": 17,
+            "minMinor": 11,
+            "verb": "txProfile.import"
         },
         {
             "arguments": [
@@ -2128,6 +2146,11 @@
                     "kind": "utf8",
                     "name": "kind",
                     "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "slice",
+                    "optional": true
                 }
             ],
             "capability": "recordingsVersion",
@@ -8853,6 +8876,53 @@
                     "kind": "utf8",
                     "name": "nnrLoadWarning",
                     "ordinal": 155
+                },
+                {
+                    "direction": "bidirectional",
+                    "enumValues": [
+                        0,
+                        1,
+                        2
+                    ],
+                    "kind": "enum",
+                    "name": "rxLevelerMode",
+                    "ordinal": 156
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "rxLevelerTargetDb",
+                    "ordinal": 157
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "rxLevelerMaxBoostDb",
+                    "ordinal": 158
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "rxLevelerAttackMs",
+                    "ordinal": 159
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "rxLevelerReleaseMs",
+                    "ordinal": 160
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "rxLevelerMaxCutDb",
+                    "ordinal": 161
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "f64",
+                    "name": "rxLevelerGainDb",
+                    "ordinal": 162
                 }
             ]
         },

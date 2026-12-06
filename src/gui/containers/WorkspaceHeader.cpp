@@ -31,6 +31,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-01 - The group title can carry a tooltip (QRZ collapse).
+//                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-10-26 - PR 677 review fix wave (GUI M10): the header title
 //                 shortens anew after a font change. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -301,6 +303,14 @@ public:
         refresh();
     }
     QString fullText() const { return m_full; }
+    // Shown with the full title when the title is shortened, and on its
+    // own when the title fits. refresh() is the only place the tooltip
+    // is written.
+    void setExtraToolTip(const QString& tip)
+    {
+        m_extra = tip;
+        refresh();
+    }
 
     QSize sizeHint() const override
     {
@@ -340,10 +350,17 @@ private:
         if (shown != text()) {
             setText(shown);
         }
-        setToolTip(shown == m_full ? QString() : m_full);
+        if (shown == m_full) {
+            setToolTip(m_extra);
+        } else if (m_extra.isEmpty()) {
+            setToolTip(m_full);
+        } else {
+            setToolTip(m_full + QLatin1Char('\n') + m_extra);
+        }
     }
 
     QString m_full;
+    QString m_extra;
 };
 
 } // namespace
@@ -551,6 +568,10 @@ void WorkspaceGroupHeader::applyStyle()
 void WorkspaceGroupHeader::setTitle(const QString& title)
 {
     static_cast<ElidedHeaderTitle*>(m_title)->setFullText(title);
+}
+void WorkspaceGroupHeader::setTitleToolTip(const QString& tip)
+{
+    static_cast<ElidedHeaderTitle*>(m_title)->setExtraToolTip(tip);
 }
 QString WorkspaceGroupHeader::title() const { return static_cast<ElidedHeaderTitle*>(m_title)->fullText(); }
 void WorkspaceGroupHeader::setSource(const QString& text, const QColor& colour)

@@ -20,6 +20,23 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-30: yourLinesFontAloneRepaintsTheTagChild: a change of your
+//               line's font alone repaints the tag child. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-27: aClickOnTheOldTagSpotDuringMoxFallsThrough: without DUP a
+//               click on a tag's spot from before the key reaches no tag.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-27: The tag child is hidden with nothing to show and repaints only
+//               where tags were or are; a flag change that moves nothing paints
+//               nothing, and a pan change that moves your line paints it
+//               (screen-thread plan, D6). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-11-18: The line holds still (JJ: "roundtable jumps around the
+//               screen"): one place per station whatever reports exist, a
+//               fixed head and status place, the side kept, the details moved
+//               in the same pass, tags as wide as their widest station. Model
+//               cases read the reported places. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-11-16: Review fixes: details opened upward stand past the flag, under
 //               the divider, opaque; the strip left out over a waterfall share
 //               under 58 px; a flag hanging into the strip moves your line and
@@ -56,6 +73,18 @@
 //   2026-10-25: the hidden tags dim the same through the GPU overlay's
 //               blend as on the CPU path. J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
+//   2026-12-02: theTagChildRepaintsOnlyChangedTags needs the spectrum
+//               composited as a GPU texture: on a platform without QRhi
+//               (offscreen) the spectrum is a raster widget, and each of
+//               its own repaints draws the tag child over it. It skips
+//               there and runs in the native-window entry
+//               tst_roundtable_tag_layout_gpu. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-12-03: theTagChildRepaintsOnlyChangedTags waits out the resize
+//               settle timer (its update() repaints the whole tag child)
+//               and the history debounce before measuring, and a failure
+//               lists each paint event. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -82,6 +111,7 @@
 #include <QSignalSpy>
 #include <QScopeGuard>
 
+#include "NativeWindowFrames.h"
 #include "OperatorWording.h"
 #include "core/AppSettings.h"
 #include "core/roundtable/RoundtableState.h"
@@ -293,6 +323,60 @@ RoundtableCardModel talkingCard(int rows = 3, RoundtableCardModel::Kind kind = R
 
 // A strip 1200 wide, as a pan's, with room above and below it.
 const QRect kStrip(0, 100, 1200, 30);
+
+// The frequency in JJ's capture: W4ECN and you on it. `reports` says which place
+// has a reading: bit 0 W4ECN, bit 1 you.
+RoundtableCardModel twoStationCard(RoundtableCardModel::Kind kind, int reports, quint64 hz = 7200000)
+{
+    using Kind = RoundtableCardModel::Kind;
+    RoundtableCardModel card;
+    card.kind = kind;
+    card.hz = hz;
+    card.clockMs = kind == Kind::LastTalker ? 0 : 3000;
+    card.endedAgoMs = kind == Kind::LastTalker ? 15000 : 0;
+    if (kind == Kind::Talking || kind == Kind::LastTalker) { card.keyed = {QStringLiteral("W4ECN")}; }
+    if (kind == Kind::You) { card.keyed = {QStringLiteral("KG4VCF")}; }
+    card.onFrequency = {RoundtableCardPerson{QStringLiteral("W4ECN"), kind == Kind::Talking, false, 0, QStringLiteral("r/w4ecn")},
+                        RoundtableCardPerson{QStringLiteral("KG4VCF"), kind == Kind::You, true, 0, QStringLiteral("r/me")}};
+    for (int i = 0; i < 2; ++i) {
+        RoundtableCardRow row;
+        row.call = card.onFrequency.at(i).name;
+        row.you = card.onFrequency.at(i).you;
+        row.id = card.onFrequency.at(i).id;
+        row.reported = ((reports >> i) & 1) != 0;
+        row.dbm = row.reported ? -62.0 - 4.0 * i : -121.0;
+        row.peakDbm = row.dbm;
+        row.hasPeak = row.reported;
+        row.ageMs = row.reported ? 3000 : 0;
+        card.rows.append(row);
+    }
+    return card;
+}
+
+// The same frequency once a third station joins.
+RoundtableCardModel threeStationCard(RoundtableCardModel::Kind kind, int reports)
+{
+    RoundtableCardModel card = twoStationCard(kind, reports);
+    card.onFrequency.insert(0, RoundtableCardPerson{QStringLiteral("AA4QQ"), false, false, 0, QStringLiteral("r/aa4qq")});
+    RoundtableCardRow row;
+    row.call = QStringLiteral("AA4QQ");
+    row.id = QStringLiteral("r/aa4qq");
+    row.reported = false;
+    row.dbm = -121.0;
+    row.peakDbm = row.dbm;
+    card.rows.insert(0, row);
+    return card;
+}
+
+// Only the places with a reading.
+QVector<RoundtableCardRow> reportedRows(const RoundtableCardModel& card)
+{
+    QVector<RoundtableCardRow> rows;
+    for (const RoundtableCardRow& row : card.rows) {
+        if (row.reported) { rows.append(row); }
+    }
+    return rows;
+}
 
 // The line placed in kStrip by `dialX`, then drawn on black.
 struct DrawnLine {
@@ -1024,14 +1108,14 @@ private slots:
         const QStringList calls{"K1A", "K2B", "K3C", "K4D", "K5E"};
         for (int i = 0; i < 5; ++i) { card.rows[i].call = calls.at(i); }
         const RoundtableStripLinePlacement placed
-            = placeRoundtableStripLine(card, kStrip, 600, false, QStringLiteral("dBm"), &device);
+            = placeRoundtableStripLine(card, kStrip, 200, false, QStringLiteral("dBm"), &device);
         QVERIFY(!placed.line.isNull());
         QCOMPARE(placed.readings, 5);
         QCOMPARE(placed.moreReadings, 0);
         QCOMPARE(placed.line.height(), 24);
         QCOMPARE(placed.line.top(), kStrip.top() + 3);
         // Beside the dial, 8 px off it, on one side or the other.
-        QVERIFY2(placed.line.left() == 608 || placed.line.right() + 1 == 592,
+        QVERIFY2(placed.line.left() == 208 || placed.line.right() + 1 == 192,
                  qPrintable(QStringLiteral("%1 to %2").arg(placed.line.left()).arg(placed.line.right())));
         QVERIFY(placed.line.left() >= kStrip.left() + 4);
         QVERIFY(placed.line.right() <= kStrip.right() - 4);
@@ -1178,6 +1262,143 @@ private slots:
         QCOMPARE(placeRoundtableStripLine(last, kStrip, 600, false, QStringLiteral("dBm"), &device), lastFirst);
     }
 
+    // JJ's capture: every report coming or going, a new talker, an unkey, a clock
+    // tick and a link note moved the line and the label. Now only the stations do.
+    void theLineHoldsStillAsReportsComeAndGo()
+    {
+        using Kind = RoundtableCardModel::Kind;
+        QImage device(1, 1, QImage::Format_ARGB32_Premultiplied);
+        const QString format = QStringLiteral("S-units");
+        for (const bool flipped : {true, false}) {
+            for (const int dialX : {150, 600, kStrip.right() + 1 - 230}) {
+                const RoundtableCardModel first = twoStationCard(Kind::Unknown, 0);
+                const RoundtableStripLinePlacement base
+                    = placeRoundtableStripLine(first, kStrip, dialX, flipped, format, &device);
+                QVERIFY(!base.line.isNull());
+                const RoundtableStripLineParts baseParts = roundtableStripLineParts(first, base, format, &device);
+                QVERIFY(!baseParts.status.isNull());
+                QCOMPARE(baseParts.readings.size() + base.moreReadings, qsizetype(2));
+
+                QList<RoundtableCardModel> cards;
+                for (const Kind kind : {Kind::Unknown, Kind::Talking, Kind::You, Kind::LastTalker}) {
+                    for (int reports = 0; reports < 4; ++reports) { cards.append(twoStationCard(kind, reports)); }
+                }
+                RoundtableCardModel card = twoStationCard(Kind::Unknown, 3);
+                card.clockMs = 9 * 60000 + 59000;
+                cards.append(card);
+                card = twoStationCard(Kind::LastTalker, 1);
+                card.endedAgoMs = 59 * 60000;
+                cards.append(card);
+                for (const QString& note : {QStringLiteral("Double ended 3s ago"), QStringLiteral("You are hidden")}) {
+                    card = twoStationCard(Kind::Talking, 1);
+                    card.note = note;
+                    cards.append(card);
+                }
+                for (const QString& note : {QStringLiteral("Reconnecting"), QStringLiteral("Offline since 23:08 UTC")}) {
+                    card = twoStationCard(Kind::Unknown, 2);
+                    card.frozen = true;
+                    card.note = note;
+                    cards.append(card);
+                }
+                for (const RoundtableCardModel& changed : std::as_const(cards)) {
+                    const RoundtableStripLinePlacement placed
+                        = placeRoundtableStripLine(changed, kStrip, dialX, flipped, format, &device);
+                    const QString what = QStringLiteral("kind %1 note '%2' at %3 flipped %4")
+                                             .arg(static_cast<int>(changed.kind)).arg(changed.note).arg(dialX).arg(flipped);
+                    QVERIFY2(placed == base, qPrintable(what));
+                    const RoundtableStripLineParts parts = roundtableStripLineParts(changed, placed, format, &device);
+                    QVERIFY2(parts.head == baseParts.head, qPrintable(what));
+                    QVERIFY2(parts.status == baseParts.status, qPrintable(what));
+                    QVERIFY2(parts.readings == baseParts.readings, qPrintable(what));
+                    QVERIFY2(parts.more == baseParts.more, qPrintable(what));
+                    QCOMPARE(roundtableStripLineSideOf(placed, dialX), roundtableStripLineSideOf(base, dialX));
+                }
+
+                // A station joining is a real change: a third place.
+                const RoundtableCardModel joined = threeStationCard(Kind::Unknown, 0);
+                const RoundtableStripLinePlacement more
+                    = placeRoundtableStripLine(joined, kStrip, dialX, flipped, format, &device);
+                QCOMPARE(more.readings + more.moreReadings, 3);
+            }
+        }
+    }
+
+    // A place with no reading keeps its callsign and shows a dash, no value or age.
+    void aPlaceWithNoReadingShowsItsCallsignAndADash()
+    {
+        QImage device(1, 1, QImage::Format_ARGB32_Premultiplied);
+        const RoundtableCardModel card = twoStationCard(RoundtableCardModel::Kind::Unknown, 1);
+        const RoundtableStripLinePlacement placed
+            = placeRoundtableStripLine(card, kStrip, 600, false, QStringLiteral("dBm"), &device);
+        const QStringList texts = lineTexts(card, placed);
+        QVERIFY2(texts.contains(QStringLiteral("W4ECN")), qPrintable(texts.join('|')));
+        QVERIFY2(texts.contains(QStringLiteral("You")), qPrintable(texts.join('|')));
+        QVERIFY2(texts.contains(roundtableNoReadingText()), qPrintable(texts.join('|')));
+        QCOMPARE(texts.count(roundtableNoReadingText()), 1);
+        QCOMPARE(texts.count(QStringLiteral("3s")), 1);
+    }
+
+    // The coordinator's case from JJ's two-minute capture: near the right band edge
+    // a talker with no reports went right of the dial, then flipped left.
+    void nearTheRightEdgeReportsArrivingNeverMoveTheSide()
+    {
+        using Kind = RoundtableCardModel::Kind;
+        QImage device(1, 1, QImage::Format_ARGB32_Premultiplied);
+        const int dialX = kStrip.right() + 1 - 260;
+        for (const bool flipped : {true, false}) {
+            const RoundtableStripLinePlacement talkerOnly
+                = placeRoundtableStripLine(twoStationCard(Kind::Unknown, 0), kStrip, dialX, flipped, QStringLiteral("dBm"), &device);
+            for (const int reports : {1, 3}) {
+                const RoundtableStripLinePlacement placed = placeRoundtableStripLine(
+                    twoStationCard(Kind::Unknown, reports), kStrip, dialX, flipped, QStringLiteral("dBm"), &device);
+                QCOMPARE(roundtableStripLineSideOf(placed, dialX), roundtableStripLineSideOf(talkerOnly, dialX));
+                QCOMPARE(placed.line, talkerOnly.line);
+            }
+        }
+
+        // On a pan, through setRoundtableCard: the line and the details' spot hold.
+        Pan pan;
+        const quint64 hz = 7200000 + 80000;
+        pan.flag->setFrequency(static_cast<double>(hz));
+        pan.widget.updateVfoPositions();
+        const QString room = QStringLiteral("frequency:lsb-7280000");
+        pan.widget.setRoundtableTags({}, RoundtableTagDisplay::Live);
+        pan.widget.setRoundtableCard(twoStationCard(Kind::Unknown, 0, hz), room);
+        pan.draw();
+        const QRect first = pan.widget.roundtableStripLineForTest().line;
+        QVERIFY(!first.isNull());
+        const int anchor = pan.widget.roundtableInspectorSpot(0, 0).anchorLeft;
+        for (const int reports : {1, 3, 2, 0}) {
+            pan.widget.setRoundtableCard(twoStationCard(Kind::Unknown, reports, hz), room);
+            QCOMPARE(pan.widget.roundtableStripLineNow().line, first);
+            pan.draw();
+            QCOMPARE(pan.widget.roundtableStripLineForTest().line, first);
+            QCOMPARE(pan.widget.roundtableInspectorSpot(0, 0).anchorLeft, anchor);
+        }
+    }
+
+    // A tune, zoom or join re-decides the side, keeping the one it has while the
+    // whole line still fits there.
+    void aPreferredSideIsKeptWhileTheWholeLineFits()
+    {
+        QImage device(1, 1, QImage::Format_ARGB32_Premultiplied);
+        const RoundtableCardModel card = twoStationCard(RoundtableCardModel::Kind::Unknown, 0);
+        // The flag's far side is the right: with no preference the line goes there.
+        const RoundtableStripLinePlacement free
+            = placeRoundtableStripLine(card, kStrip, 600, false, QStringLiteral("dBm"), &device);
+        QCOMPARE(free.line.left(), 608);
+        const RoundtableStripLinePlacement kept = placeRoundtableStripLine(
+            card, kStrip, 600, false, QStringLiteral("dBm"), &device, RoundtableStripLineSide::Either,
+            RoundtableStripLineSide::Left);
+        QCOMPARE(kept.line.right() + 1, 592);
+        QCOMPARE(roundtableStripLineSideOf(kept, 600), RoundtableStripLineSide::Left);
+        // No room for the whole line on the kept side: the rule decides again.
+        const RoundtableStripLinePlacement cramped = placeRoundtableStripLine(
+            card, kStrip, 60, false, QStringLiteral("dBm"), &device, RoundtableStripLineSide::Either,
+            RoundtableStripLineSide::Left);
+        QCOMPARE(cramped.line.left(), 68);
+    }
+
     // ---- Your frequency's line: drawing (D10, D11, D13, D15; strip design 3, 6) ----
 
     void aTalkingLineSitsInTheStripAndClickingItAsksForTheInspector()
@@ -1187,6 +1408,10 @@ private slots:
         RoundtableTag tag = tagAt(room, 7200000);
         tag.active = true;
         tag.stations = {QJsonObject{{"callsign", "W1AW"}}};
+        // Room for the head, its status place and three readings beside the dial.
+        pan.widget.resize(1800, 760);
+        pan.widget.setFrequencyRange(kPanCenterHz, kPanSpanHz);
+        pan.widget.updateVfoPositions();
         pan.widget.setRoundtableTags({tag}, RoundtableTagDisplay::Live);
         pan.widget.setRoundtableCard(talkingCard(), room);
         const QImage image = pan.draw();
@@ -1635,7 +1860,8 @@ private slots:
         QCOMPARE(byTag.anchorLeft, byTag.dialX + 8);
     }
 
-    // Your line appearing, moving sides or going re-places open details, after the paint.
+    // Your line appearing or moving re-places open details in the same pass: the
+    // spot already says where the next paint draws the line.
     void yourLineMovingReplacesTheDetails()
     {
         Pan pan;
@@ -1646,29 +1872,32 @@ private slots:
         QCoreApplication::processEvents();
         changed.clear();
         pan.widget.setRoundtableCard(talkingCard(), room);
-        pan.draw();
-        const QRect first = pan.widget.roundtableStripLineForTest().line;
+        // At once, before any paint.
+        QCOMPARE(changed.size(), 1);
+        const QRect first = pan.widget.roundtableStripLineNow().line;
         QVERIFY(!first.isNull());
-        // Queued: nothing during the paint, once after it.
-        QCOMPARE(changed.size(), 0);
-        QCoreApplication::processEvents();
-        QCOMPARE(changed.size(), 1);
         QCOMPARE(pan.widget.roundtableInspectorSpot(0, 0).anchorLeft, first.left());
+        pan.draw();
+        QCOMPARE(pan.widget.roundtableStripLineForTest().line, first);
         // The same line again says nothing.
+        pan.widget.setRoundtableCard(talkingCard(), room);
         pan.draw();
-        QCoreApplication::processEvents();
         QCOMPARE(changed.size(), 1);
-        // The dial near the right edge: the line moves with it.
-        pan.widget.setFrequencyRange(7200000.0 - kPanSpanHz / 2.0 + 20000.0, kPanSpanHz);
-        QCoreApplication::processEvents();
+        // The dial near the right edge: the line moves with it. The pan change
+        // lays the line out at once (no paint needed), so the move is said from
+        // there; painting the moved line says nothing more.
         const qsizetype before = changed.size();
-        pan.draw();
-        const QRect moved = pan.widget.roundtableStripLineForTest().line;
+        pan.widget.setFrequencyRange(7200000.0 - kPanSpanHz / 2.0 + 20000.0, kPanSpanHz);
+        QVERIFY(changed.size() > before);
+        const QRect moved = pan.widget.roundtableStripLineNow().line;
         QVERIFY(moved != first);
-        QCOMPARE(changed.size(), before);
         QCoreApplication::processEvents();
-        QCOMPARE(changed.size(), before + 1);
+        const qsizetype said = changed.size();
         QCOMPARE(pan.widget.roundtableInspectorSpot(0, 0).anchorLeft, moved.left());
+        pan.draw();
+        QCOMPARE(pan.widget.roundtableStripLineForTest().line, moved);
+        QCoreApplication::processEvents();
+        QCOMPARE(changed.size(), said);
     }
 
     // The line's right-click: the flag's own menu unless a frequency server asks for the short one.
@@ -1757,6 +1986,9 @@ private slots:
     void aDoubleLineHasStripedMeters()
     {
         Pan pan;
+        pan.widget.resize(1800, 760);
+        pan.widget.setFrequencyRange(kPanCenterHz, kPanSpanHz);
+        pan.widget.updateVfoPositions();
         pan.widget.setRoundtableTags({}, RoundtableTagDisplay::Live);
         RoundtableCardModel card = talkingCard(2, RoundtableCardModel::Kind::Double);
         card.rows[1].you = true;
@@ -1890,17 +2122,20 @@ private slots:
         }
     }
 
-    void theClockIsOnADoublesHeadOnly_data()
+    // The status place shows the live turn's clock on every live turn (it holds
+    // "Last heard" once the turn ends), so the place is never an empty gap.
+    void theClockShowsOnEveryLiveTurn_data()
     {
         QTest::addColumn<int>("kind");
         QTest::addColumn<bool>("clock");
         QTest::newRow("double") << static_cast<int>(RoundtableCardModel::Kind::Double) << true;
-        QTest::newRow("talking") << static_cast<int>(RoundtableCardModel::Kind::Talking) << false;
-        QTest::newRow("you") << static_cast<int>(RoundtableCardModel::Kind::You) << false;
-        QTest::newRow("unknown") << static_cast<int>(RoundtableCardModel::Kind::Unknown) << false;
+        QTest::newRow("talking") << static_cast<int>(RoundtableCardModel::Kind::Talking) << true;
+        QTest::newRow("you") << static_cast<int>(RoundtableCardModel::Kind::You) << true;
+        QTest::newRow("unknown") << static_cast<int>(RoundtableCardModel::Kind::Unknown) << true;
+        QTest::newRow("last talker") << static_cast<int>(RoundtableCardModel::Kind::LastTalker) << false;
     }
 
-    void theClockIsOnADoublesHeadOnly()
+    void theClockShowsOnEveryLiveTurn()
     {
         QFETCH(int, kind);
         QFETCH(bool, clock);
@@ -2124,6 +2359,41 @@ private slots:
         QCOMPARE(hitFor(pan.widget, shortName.roomId)->rect.width(), shortWidth);
     }
 
+    // A key or an unkey at another frequency renames its tag in place: it is as
+    // wide as its widest station's callsign, so neither it nor a neighbor moves.
+    void aTagHoldsItsWidthAsItsTalkerChanges()
+    {
+        Pan pan;
+        RoundtableTag tag = tagAt(QStringLiteral("frequency:lsb-7150000"), 7150000);
+        tag.stations = {QJsonObject{{"sourceRoom", "r"}, {"ref", "a"}, {"callsign", "K4A"}},
+                        QJsonObject{{"sourceRoom", "r"}, {"ref", "b"}, {"callsign", "WB4ABCD"}}};
+        tag.members = 2;
+        RoundtableTag neighbor = tagAt(QStringLiteral("frequency:lsb-7160000"), 7160000);
+        neighbor.label = QStringLiteral("N0XYZ");
+        neighbor.stations = {QJsonObject{{"sourceRoom", "r"}, {"ref", "c"}, {"callsign", "N0XYZ"}}};
+        neighbor.members = 1;
+        QList<QRect> rects;
+        const struct { const char* label; int state; QStringList keyed; } states[] = {
+            {"K4A", static_cast<int>(RoundtableGlyph::Quiet), {}},
+            {"K4A", static_cast<int>(RoundtableGlyph::Talking), {QStringLiteral("K4A")}},
+            {"WB4ABCD", static_cast<int>(RoundtableGlyph::Talking), {QStringLiteral("WB4ABCD")}},
+        };
+        for (const auto& state : states) {
+            tag.label = QString::fromLatin1(state.label);
+            tag.state = state.state;
+            tag.keyed = state.keyed;
+            pan.widget.setRoundtableTags({tag, neighbor}, RoundtableTagDisplay::Live);
+            pan.draw();
+            QVERIFY(hitFor(pan.widget, tag.roomId) != nullptr);
+            QVERIFY(hitFor(pan.widget, neighbor.roomId) != nullptr);
+            rects.append(hitFor(pan.widget, tag.roomId)->rect);
+            rects.append(hitFor(pan.widget, neighbor.roomId)->rect);
+        }
+        for (qsizetype i = 2; i < rects.size(); ++i) {
+            QCOMPARE(rects.at(i), rects.at(i % 2));
+        }
+    }
+
     void tagWidthsAreOnlyMeasuredForNewText()
     {
         Pan pan;
@@ -2137,7 +2407,7 @@ private slots:
         pan.draw();
         tags[0].reportLines = {QStringLiteral("K4ABC  -73  1s")};
         pan.widget.setRoundtableTags(tags, RoundtableTagDisplay::Live);
-        QVERIFY(!pan.widget.m_roundtableTagsMeasured);
+        QCOMPARE(pan.widget.m_roundtableTagWidths.size(), texts);
         pan.draw();
         QCOMPARE(pan.widget.m_roundtableTagWidths.size(), texts);
         tags[0].label = QStringLiteral("N9NEW");
@@ -2173,6 +2443,9 @@ private slots:
     void onLowerSidebandTheLineIsPastTheFlagOnTheRight()
     {
         Pan pan;
+        // Room past the flag for the head, its status place and the readings.
+        pan.widget.resize(1800, 760);
+        pan.widget.setFrequencyRange(kPanCenterHz, kPanSpanHz);
         pan.flag->setMode(DSPMode::LSB);
         pan.widget.updateVfoPositions();
         pan.widget.refreshReceiverFlagRegion();
@@ -3157,6 +3430,8 @@ private slots:
         RoundtableTag cochannel = tagAt(QStringLiteral("lsb-7120000"), 7120000);
         cochannel.stations = {QJsonObject{{"callsign", "K4ABC"}}};
         for (Pan* pan : {&transmitting, &other}) {
+            // DUP keeps the receive span while keyed, so the tags stay on the pan.
+            pan->widget.setDisplayDuplex(true);
             pan->widget.setRoundtableTags({frequency, legacy, cochannel}, RoundtableTagDisplay::Live);
             pan->draw();
             pan->widget.setDisplayKeyed(true, 0, 0);
@@ -3263,7 +3538,8 @@ private slots:
         QCOMPARE(pan.widget.roundtableCardPlacementsForTest(), placements + 1);
     }
 
-    // A link note's new words are structure: the line is placed again at the new width.
+    // A link note's new words are structure: the line is placed again, at the same
+    // width, since the note's place is as wide as its widest words.
     void aNewLinkNotePlacesTheLineAgain()
     {
         Pan pan;
@@ -3286,7 +3562,7 @@ private slots:
         pan.draw();
         QCOMPARE(pan.widget.roundtableCardPlacementsForTest(), placements + 1);
         const RoundtableStripLinePlacement after = pan.widget.roundtableStripLineForTest();
-        QVERIFY2(after.line.width() > before.width(),
+        QVERIFY2(after.line == before,
                  qPrintable(QStringLiteral("line %1 wide, was %2").arg(after.line.width()).arg(before.width())));
         QVERIFY(lineTexts(offline, after).join(QLatin1Char('|')).contains(QStringLiteral("Offline since 14:02 UTC")));
     }
@@ -3341,14 +3617,17 @@ private slots:
         rig.view(7185000, {single}, {doubled}, {a, b, rx});
         RoundtableCardModel card = rig.card(7185000);
         QCOMPARE(card.kind, RoundtableCardModel::Kind::Talking);
-        QVERIFY(card.rows.isEmpty());
+        // Each station keeps its place, none with a reading yet.
+        QVERIFY(reportedRows(card).isEmpty());
+        QCOMPARE(card.rows.size(), qsizetype(3));
         QCOMPARE(card.note, QStringLiteral("Double ended 3s ago"));
-        // A new turn's readings arrive one by one.
+        // A new turn's readings arrive one by one, in their stations' places.
         const QJsonObject heard = cardReader("lsb-7184000", "rx", "VK3ABC", 6, -70, rig.now);
         rig.view(7185000, {single}, {doubled}, {a, b, heard});
         card = rig.card(7185000);
-        QCOMPARE(card.rows.size(), 1);
-        QCOMPARE(card.rows.first().dbm, -70.0);
+        QCOMPARE(card.rows.size(), qsizetype(3));
+        QCOMPARE(reportedRows(card).size(), qsizetype(1));
+        QCOMPARE(reportedRows(card).first().dbm, -70.0);
         rig.now = ended + 7999;
         QCOMPARE(rig.card(7185000).note, QStringLiteral("Double ended 7s ago"));
         rig.now = ended + 8000;
@@ -3456,21 +3735,29 @@ private slots:
         rig.view(7185000, {cardTurn(5, "talking", 7185000, "lsb-7184000", 100, {a})}, {},
                  {a, far, near, gone, stranger, otherTurn});
         RoundtableCardModel card = rig.card(7185000);
-        QCOMPARE(card.rows.size(), 2);
-        QCOMPARE(card.rows.at(0).call, QStringLiteral("KG4VCF"));
-        QVERIFY(card.rows.at(0).you);
-        QCOMPARE(card.rows.at(0).km, std::optional<int>(12));
-        QCOMPARE(card.rows.at(1).call, QStringLiteral("VK3ABC"));
-        QCOMPARE(card.rows.at(1).km, std::optional<int>(15000));
-        QCOMPARE(card.rows.at(1).bearingDeg, std::optional<int>(95));
-        QCOMPARE(card.rows.at(1).offsetHz, -40);
+        // One place per station on the frequency, by callsign with you last; only
+        // present listeners of this turn have a reading.
+        QCOMPARE(card.rows.size(), card.onFrequency.size());
+        for (qsizetype i = 0; i < card.rows.size(); ++i) {
+            QCOMPARE(card.rows.at(i).id, card.onFrequency.at(i).id);
+        }
+        QVERIFY(card.rows.last().you);
+        QVector<RoundtableCardRow> heard = reportedRows(card);
+        QCOMPARE(heard.size(), 2);
+        QCOMPARE(heard.at(1).call, QStringLiteral("KG4VCF"));
+        QVERIFY(heard.at(1).you);
+        QCOMPARE(heard.at(1).km, std::optional<int>(12));
+        QCOMPARE(heard.at(0).call, QStringLiteral("VK3ABC"));
+        QCOMPARE(heard.at(0).km, std::optional<int>(15000));
+        QCOMPARE(heard.at(0).bearingDeg, std::optional<int>(95));
+        QCOMPARE(heard.at(0).offsetHz, -40);
 
         // Combined RF: the same rows, no path, and no transmitter.
         const QJsonObject doubled = cardTurn(5, "doubled", 7185000, "lsb-7184000", 100, {a, b});
         rig.view(7185000, {doubled}, {}, {a, b, far, near, gone, stranger, otherTurn});
         card = rig.card(7185000);
         QCOMPARE(card.kind, RoundtableCardModel::Kind::Double);
-        QCOMPARE(card.rows.size(), 2);
+        QCOMPARE(reportedRows(card).size(), 2);
         for (const RoundtableCardRow& row : card.rows) {
             QVERIFY(!row.km.has_value());
             QVERIFY(!row.bearingDeg.has_value());
@@ -3481,8 +3768,8 @@ private slots:
         rig.view(7185000, {}, {ended}, {a, b, far});
         card = rig.card(7185000);
         QCOMPARE(card.kind, RoundtableCardModel::Kind::LastDouble);
-        QCOMPARE(card.rows.size(), 1);
-        QVERIFY(!card.rows.first().km.has_value());
+        QCOMPARE(reportedRows(card).size(), 1);
+        QVERIFY(!reportedRows(card).first().km.has_value());
     }
 
     void anOldRowLosesItsPeak()
@@ -3495,7 +3782,7 @@ private slots:
         rig.view(7185000, {turn}, {}, {a, atLimit, past});
         RoundtablePeakTracker peaks;
         RoundtableCardModel card = rig.card(7185000, &peaks);
-        QCOMPARE(card.rows.size(), 2);
+        QCOMPARE(reportedRows(card).size(), 2);
         QVERIFY(!card.rows.at(0).old);
         QVERIFY(card.rows.at(0).hasPeak);
         QCOMPARE(card.rows.at(0).peakDbm, -60.0);
@@ -3582,7 +3869,7 @@ private slots:
         const QRect liveHidden = widget.waterfallLiveButtonRect(hidden.waterfallChrome);
         QVERIFY(hidden.roundtableStrip.isNull());
         QVERIFY(widget.roundtableStripRectForTest().isNull());
-        QCOMPARE(widget.waterfallHeightForTest(), hidden.waterfall.height());
+        QCOMPARE(widget.waterfallVisibleRowsForTest(), hidden.waterfall.height());
 
         QSignalSpy spot(&widget, &SpectrumWidget::roundtableInspectorSpotChanged);
         widget.setRoundtableStripShown(true);
@@ -3619,7 +3906,7 @@ private slots:
             QCOMPARE(QColor(image.pixel(right, shown.roundtableStrip.bottom())).name(), QStringLiteral("#2c2c31"));
         }
         // The image follows, as on a resize.
-        QCOMPARE(widget.waterfallHeightForTest(), shown.waterfall.height());
+        QCOMPARE(widget.waterfallVisibleRowsForTest(), shown.waterfall.height());
         // LIVE stays in the frequency scale row.
         QCOMPARE(widget.waterfallLiveButtonRect(shown.waterfallChrome), liveHidden);
 
@@ -3638,7 +3925,7 @@ private slots:
         QCOMPARE(back.waterfallChrome, hidden.waterfallChrome);
         QVERIFY(back.roundtableStrip.isNull());
         QVERIFY(back.roundtableStripChrome.isNull());
-        QCOMPARE(widget.waterfallHeightForTest(), hidden.waterfall.height());
+        QCOMPARE(widget.waterfallVisibleRowsForTest(), hidden.waterfall.height());
     }
 
     void aWaterfallShareUnder58LeavesTheStripOut()
@@ -3899,10 +4186,21 @@ private slots:
         widget.show();
         QTRY_VERIFY(paints.count > 0);
         QTRY_VERIFY(!widget.roundtableStripLineForTest().line.isNull());
-        const int before = paints.count;
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
+        QCoreApplication::processEvents();
+        // A flag change that leaves your line where it is paints nothing (D6).
+        const int settled = paints.count;
+        const QRect lineBefore = widget.roundtableStripLineForTest().line;
         widget.m_receiverFlagRegion = QRegion(QRect(-100, -100, 10, 10));
         widget.refreshReceiverFlagRegion();
-        QTRY_VERIFY(paints.count > before);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
+        QCoreApplication::processEvents();
+        QCOMPARE(widget.roundtableStripLineForTest().line, lineBefore);
+        QCOMPARE(paints.count, settled);
+        // A pan change that moves the line asks the child to draw it again.
+        widget.setFrequencyRange(kPanCenterHz + 20000.0, kPanSpanHz);
+        QVERIFY(widget.roundtableStripLineForTest().line != lineBefore);
+        QTRY_VERIFY(paints.count > settled);
 #endif
     }
 
@@ -3944,7 +4242,10 @@ private slots:
         QCOMPARE(read.first().first().toString(), tag.roomId);
         QCOMPARE(tuned.size(), 0);
         QCOMPARE(plainTune.size(), 0);
+        // DUP keeps the receive span while keyed, so the tag stays under the click.
+        pan.widget.setDisplayDuplex(true);
         pan.widget.setMoxOverlay(true);
+        QCOMPARE(hitFor(pan.widget, tag.roomId)->rect.center(), click);
         QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, click);
         QCOMPARE(read.size(), 2);
         QCOMPARE(tuned.size(), 0);
@@ -3966,6 +4267,42 @@ private slots:
         QCOMPARE(read.size(), 2);
         QCOMPARE(tuned.size(), 0);
         QVERIFY(pan.widget.findChild<QMenu*>(QStringLiteral("roundtableFoldMenu")) == nullptr);
+    }
+
+    // Without DUP, keying loads the transmit span and the tag leaves the
+    // pan: a click where it stood before the key is not a click on it (no
+    // read, no tune of the room), as when the layer repainted on MOX.
+    void aClickOnTheOldTagSpotDuringMoxFallsThrough()
+    {
+        Pan pan;
+        RoundtableTag tag = tagAt(QStringLiteral("frequency:lsb-7185123"), 7185123);
+        tag.stations = {QJsonObject{{"callsign", "K4ABC"}}};
+        pan.widget.setRoundtableTags({tag}, RoundtableTagDisplay::Live);
+        pan.draw();
+        const auto* hit = hitFor(pan.widget, tag.roomId);
+        QVERIFY(hit);
+        const QPoint click = hit->rect.center();
+        QSignalSpy read(&pan.widget, &SpectrumWidget::roundtableReadRequested);
+        QSignalSpy tuned(&pan.widget, &SpectrumWidget::roundtableRoomClicked);
+        QSignalSpy folds(&pan.widget, &SpectrumWidget::roundtableFoldClicked);
+        pan.widget.setMoxOverlay(true);
+        // No draw of the test's own: the widget's layout pass and its
+        // repaint decide what is under the pointer.
+        QCoreApplication::processEvents();
+        const auto* keyedHit = hitFor(pan.widget, tag.roomId);
+        QVERIFY2(keyedHit == nullptr || !keyedHit->rect.contains(click),
+                 "the tag is still under the old spot on the transmit span");
+        QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, click);
+        QCOMPARE(read.size(), 0);
+        QCOMPARE(tuned.size(), 0);
+        QCOMPARE(folds.size(), 0);
+        // After the key the tag is back under its spot and takes the click.
+        pan.widget.setMoxOverlay(false);
+        pan.draw();
+        const auto* back = hitFor(pan.widget, tag.roomId);
+        QVERIFY(back != nullptr);
+        QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, back->rect.center());
+        QCOMPARE(read.size(), 1);
     }
 
     void aTagClickTunesAndAFoldListsItsRooms()
@@ -4336,11 +4673,202 @@ private slots:
         QVERIFY(widget.m_roundtableTagLayer);
         widget.m_roundtableTagLayer->installEventFilter(&paints);
         widget.show();
-        QTRY_VERIFY(paints.count > 0);
-        const int before = paints.count;
+        QVERIFY(QTest::qWaitForWindowExposed(&widget));
+        // Nothing to show: the child stays hidden and paints nothing (D6).
+        QVERIFY(widget.m_roundtableTagLayer->isHidden());
+        QCOMPARE(paints.count, 0);
         widget.setRoundtableTags(panTags(), RoundtableTagDisplay::Live);
-        QTRY_VERIFY(paints.count > before);
+        QVERIFY(!widget.m_roundtableTagLayer->isHidden());
+        QTRY_VERIFY(paints.count > 0);
         QVERIFY(!widget.roundtableTagHitsForTest().isEmpty());
+#endif
+    }
+
+    // Screen-thread plan D6: a visible tag child makes the GPU frame copy the
+    // window, so it is hidden with nothing to show and repaints only where tags
+    // were or are, only when one moved or changed.
+    void theTagChildRepaintsOnlyChangedTags()
+    {
+#ifdef NEREUS_GPU_SPECTRUM
+        // A raster spectrum (no QRhi: the offscreen platform) repaints its
+        // children with each of its own repaints, so the counts below hold
+        // only for the GPU spectrum, whose repaint is its texture alone. The
+        // native-window entry tst_roundtable_tag_layout_gpu runs this case.
+        NEREUS_SKIP_WITHOUT_QRHI();
+        class QuietSpectrum : public SpectrumWidget {
+            void paintEvent(QPaintEvent*) override {}
+        } widget;
+        class Paints : public QObject {
+        public:
+            int count = 0;
+            QRegion region;
+            // Each paint event's own rectangle since region was last
+            // cleared, so a failure says which event was too large.
+            QStringList events;
+            bool eventFilter(QObject*, QEvent* event) override {
+                if (event->type() == QEvent::Paint) {
+                    ++count;
+                    const QRegion painted = static_cast<QPaintEvent*>(event)->region();
+                    region += painted;
+                    const QRect r = painted.boundingRect();
+                    events << QStringLiteral("%1,%2 %3x%4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height());
+                }
+                return false;
+            }
+            void clear() {
+                region = QRegion();
+                events.clear();
+            }
+            QString describe() const {
+                const QRect r = region.boundingRect();
+                return QStringLiteral("painted %1,%2 %3x%4 in %5 events: %6")
+                    .arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height())
+                    .arg(events.size()).arg(events.join(QStringLiteral("; ")));
+            }
+        } paints;
+        const auto settle = [] {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
+            QCoreApplication::processEvents();
+        };
+        widget.resize(1000, 700);
+        widget.setSampleRate(kPanSpanHz);
+        widget.setFrequencyRange(kPanCenterHz, kPanSpanHz);
+        widget.setConnectionState(ConnectionState::Connected);
+        widget.setRoundtableStripShown(true);
+        QVERIFY(widget.m_roundtableTagLayer);
+        widget.m_roundtableTagLayer->installEventFilter(&paints);
+        widget.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&widget));
+        // Showing the window is its first resize: 150 ms later the resize
+        // settle timer repaints the whole widget, children with it, and the
+        // history debounce follows at 250 ms. On a loaded runner the steps
+        // below reached that moment, and the whole tag child's repaint
+        // landed in the region a tag change is measured by. Wait them out.
+        QTRY_VERIFY(!widget.resizeSettlingForTest()
+                    && !widget.waterfallHistoryResizePendingForTest());
+        settle();
+
+        // No tags: hidden, and 100 overlay changes paint it 0 times.
+        QVERIFY(widget.m_roundtableTagLayer->isHidden());
+        for (int i = 0; i < 100; ++i) {
+            widget.markOverlayDirty();
+        }
+        settle();
+        QCOMPARE(paints.count, 0);
+
+        // Tags: shown and painted.
+        QList<RoundtableTag> tags = panTags();
+        widget.setRoundtableTags(tags, RoundtableTagDisplay::Live);
+        QVERIFY(!widget.m_roundtableTagLayer->isHidden());
+        QTRY_VERIFY(paints.count > 0);
+        settle();
+
+        // Overlay changes that move no tag paint nothing.
+        int before = paints.count;
+        for (int i = 0; i < 100; ++i) {
+            widget.markOverlayDirty();
+        }
+        settle();
+        QCOMPARE(paints.count, before);
+
+        // A tag that changes repaints the tags' places, never the whole child.
+        QRegion places;
+        for (const SpectrumWidget::RoundtableTagHit& hit : widget.roundtableTagHitsForTest()) {
+            places += hit.rect.adjusted(-3, -3, 3, 3);
+        }
+        tags[1].state = static_cast<int>(RoundtableGlyph::Talking);
+        paints.clear();
+        widget.setRoundtableTags(tags, RoundtableTagDisplay::Live);
+        QTRY_VERIFY(paints.count > before);
+        settle();
+        QVERIFY(!paints.region.isEmpty());
+        QVERIFY2(places.boundingRect().contains(paints.region.boundingRect()), qPrintable(paints.describe()));
+        QVERIFY2(paints.region.boundingRect().height() < widget.height() / 4, qPrintable(paints.describe()));
+
+        // A tag that moves repaints its old and new places with the others.
+        const QRect oldPlace = hitFor(widget, tags[2].roomId)->rect;
+        tags[2].hz += 4000;
+        before = paints.count;
+        paints.clear();
+        widget.setRoundtableTags(tags, RoundtableTagDisplay::Live);
+        const QRect newPlace = hitFor(widget, tags[2].roomId)->rect;
+        QVERIFY(newPlace != oldPlace);
+        QTRY_VERIFY(paints.count > before);
+        settle();
+        QVERIFY2(paints.region.contains(oldPlace), qPrintable(paints.describe()));
+        QVERIFY2(paints.region.contains(newPlace), qPrintable(paints.describe()));
+        QVERIFY2(paints.region.boundingRect().height() < widget.height() / 4, qPrintable(paints.describe()));
+
+        // Tags gone: hidden again, and further overlay changes paint nothing.
+        widget.setRoundtableTags({}, RoundtableTagDisplay::Live);
+        QVERIFY(widget.m_roundtableTagLayer->isHidden());
+        QVERIFY(widget.roundtableTagHitsForTest().isEmpty());
+        settle();
+        before = paints.count;
+        for (int i = 0; i < 100; ++i) {
+            widget.markOverlayDirty();
+        }
+        settle();
+        QCOMPARE(paints.count, before);
+#endif
+    }
+
+    // Your line placed in another font (a workspace text size change) is
+    // drawn again even where it lands in the same place: a change of the
+    // line's font alone is a restyle of the tag child.
+    void yourLinesFontAloneRepaintsTheTagChild()
+    {
+#ifdef NEREUS_GPU_SPECTRUM
+        class QuietSpectrum : public SpectrumWidget {
+            void paintEvent(QPaintEvent*) override {}
+        } widget;
+        class Paints : public QObject {
+        public:
+            int count = 0;
+            bool eventFilter(QObject*, QEvent* event) override {
+                if (event->type() == QEvent::Paint) { ++count; }
+                return false;
+            }
+        } paints;
+        const auto settle = [] {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
+            QCoreApplication::processEvents();
+        };
+        RoundtableCardModel card;
+        card.hz = 7200000;
+        card.frozen = true;
+        card.note = QStringLiteral("Reconnecting");
+        widget.resize(1000, 700);
+        widget.setSampleRate(kPanSpanHz);
+        widget.setFrequencyRange(kPanCenterHz, kPanSpanHz);
+        widget.setConnectionState(ConnectionState::Connected);
+        widget.setRoundtableStripShown(true);
+        QVERIFY(widget.m_roundtableTagLayer);
+        widget.m_roundtableTagLayer->installEventFilter(&paints);
+        widget.setRoundtableTags({}, RoundtableTagDisplay::Frozen);
+        widget.setRoundtableCard(card, QStringLiteral("frequency:lsb-7200000"));
+        widget.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&widget));
+        QTRY_VERIFY(paints.count > 0);
+        QTRY_VERIFY(!widget.roundtableStripLineForTest().line.isNull());
+        settle();
+        const QRect lineBefore = widget.roundtableStripLineForTest().line;
+
+        // Nothing changed: the child paints nothing.
+        int settled = paints.count;
+        widget.refreshRoundtableTagLayer();
+        settle();
+        QCOMPARE(paints.count, settled);
+
+        // Only the font the line was placed in differs: the line lands where
+        // it was, and the child still draws it again.
+        QFont other = widget.m_roundtableStripLinePlacedFont;
+        other.setPixelSize(other.pixelSize() + 7);
+        widget.m_roundtableStripLinePlacedFont = other;
+        widget.refreshRoundtableTagLayer();
+        QCOMPARE(widget.roundtableStripLineForTest().line, lineBefore);
+        QVERIFY(widget.m_roundtableStripLinePlacedFont != other);
+        QTRY_VERIFY(paints.count > settled);
 #endif
     }
 

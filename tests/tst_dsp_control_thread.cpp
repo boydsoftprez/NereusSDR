@@ -4,6 +4,8 @@
 // ordering, keyed replacement and barriers, request completion, the event
 // loop staying responsive while a lane waits on a slow DSP worker, and the
 // count of WDSP calls made from the event loop.
+// 2026-11-26: valuePostEqualToTheTailPostsNothing (postKeyedValue).
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include <QtTest>
 #include "RealtimeTestLoad.h"
 
@@ -206,6 +208,41 @@ private slots:
         // One survivor on each side, each the last value posted on its side.
         const std::vector<int> expected{kKeyedPosts / 2 - 1, kBarrier, kKeyedPosts - 1};
         QCOMPARE(ran, expected);
+        lane.stop();
+    }
+
+    // A keyed post with a value: equal to the job last in the queue, it
+    // posts nothing; changed values, or the same value after another job,
+    // still arrive in order; and a value posted again after its job ran
+    // runs again (a re-apply is never lost).
+    void valuePostEqualToTheTailPostsNothing()
+    {
+        DspControlThread lane(DspLane::Receive);
+        lane.start();
+        Gate gate;
+        blockLane(lane, gate);
+
+        std::vector<int> ran;   // lane only
+        QVERIFY(lane.postKeyedValue(5, 100, [&ran] { ran.push_back(100); }));
+        for (int repeat = 0; repeat < 99; ++repeat) {
+            QVERIFY(!lane.postKeyedValue(5, 100, [&ran] { ran.push_back(-1); }));
+        }
+        // Another job after it: the same value now replaces as postKeyed
+        // does, at the newest position.
+        lane.post([&ran] { ran.push_back(2); });
+        QVERIFY(lane.postKeyedValue(5, 100, [&ran] { ran.push_back(101); }));
+        // A changed value replaces it in place at the end.
+        QVERIFY(lane.postKeyedValue(5, 200, [&ran] { ran.push_back(200); }));
+        QVERIFY(lane.postKeyedValue(6, 200, [&ran] { ran.push_back(600); }));
+        gate.open();
+        QVERIFY(lane.waitIdleForTest(kIdleTimeoutMs));
+        const std::vector<int> expected{2, 200, 600};
+        QCOMPARE(ran, expected);
+
+        // The job ran: the same value posted again runs again.
+        QVERIFY(lane.postKeyedValue(6, 200, [&ran] { ran.push_back(601); }));
+        QVERIFY(lane.waitIdleForTest(kIdleTimeoutMs));
+        QCOMPARE(ran.back(), 601);
         lane.stop();
     }
 

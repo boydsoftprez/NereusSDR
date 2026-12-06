@@ -89,6 +89,26 @@ When several labels overlap at one frequency on desktop, a `+N` badge represents
 
 For FreeDV station status, filtering, messages and QSY, use [Chapter 15](15-rade-freedv.md). A reporter's incoming station list is distinct from the spot marker overlay described here.
 
+## Look up a callsign on QRZ
+
+The **QRZ** panel shows a station's record from QRZ.com. Show it with **Containers > Applets > QRZ**. It is on the desktop only.
+
+### Sign in to QRZ
+
+Enter your **QRZ username** and **Password** and press **Sign in**. The full record needs a QRZ XML Logbook Data subscription; without one the panel says **A QRZ XML subscription is required for the full record.** and shows what QRZ sends. **Remember password** saves the password, and **Stay logged in** saves QRZ's session so the next start needs no password. Both start off. Both are saved unencrypted in NereusSDR's settings file on this computer, as the note under each says, and unchecking one removes what it saved. The sign-in belongs to this window and is not shared through the Core. **Sign out** ends it.
+
+Without an account, type a call in the **Callsign** box under the sign-in form and press **Open on QRZ.com** to open its page in your browser.
+
+### Look up a station
+
+Signed in, the panel reads **Signed in as** and your call. Type a call in **Callsign** and press **Lookup** or Return. The record shows the name and address, **Grid**, license **Class**, a previous call (**Was**), email, web page, QSL manager (**QSL via**), **eQSL**, **Paper QSL** and **LoTW**, and the photo from QRZ. Click the email address to open your mail program. **Open on QRZ.com** opens the full page in your browser, and **Clear** empties the panel. With no photo, the photo area says why, such as **No photo on file at QRZ.** Problems show in red, such as **Callsign not found.** or **QRZ ended the session. Sign in again.**
+
+You can also look up a call where you see it. Right-click a spot label on the panadapter or a row in Spot List and choose **Lookup on QRZ**, or right-click a station in **Tools > FreeDV Reporter** and choose **Look up on QRZ.com**. Signed in, the panel opens and fills in. Not signed in, the call's QRZ page opens in your browser.
+
+### Aim the beam from a lookup
+
+When the record has a location and your grid square is saved in Spot Hub **Settings**, the panel shows the heading and distance from your station, such as **Beam 47° (long path 227°), 7,420 km (4,610 mi)**. **Turn beam** sends the rotor to the short-path heading. It is grayed, with the reason in its tooltip, when there is no rotor, no grid square (**Set your grid square in Setup to aim the beam.**) or no location (**QRZ has no location for this callsign.**). To set up a rotor, see [Control a rotor](19-amplifiers-tuners.md#control-a-rotor).
+
 ## Read live Roundtable reports
 
 Roundtable is a public list of who is on each frequency and how each station hears the talker. This section covers starting it on the desktop and reading its live reports on the panadapter.
@@ -97,11 +117,13 @@ Roundtable is a public list of who is on each frequency and how each station hea
 
 Open **Tools > Spot Hub**, select the **Roundtable** tab and select **Start**. The Core holds this connection. The first time, **Roundtable is public** lists what your station will share. Choose **Go live**, or **Stay hidden** to keep reading while your station and your readings are not sent. Other stations can still hear you when you talk, and may name you. The status line reads **Connected as** and your callsign once it is up. **Hide my station from Roundtable** changes that choice later, and **Auto-Start** starts the connection with the Core. On iPhone or iPad, use **Tools > Roundtable**, which has its own **Start** and **Stop**.
 
+The **Roundtable controls** panel, directly under the Roundtable panel, does the same without opening Spot Hub. **Start** turns into **Stop** while Roundtable runs, and the first time it shows **Roundtable is public** as Spot Hub does. **Hide your status** is the same choice as **Hide my station from Roundtable**. Both are grayed, with the reason in their tooltip, when this window's Core cannot run Roundtable. If Roundtable does not start, such as with no callsign saved, the reason shows in amber under the line. Show or hide the panel with **Containers > Applets > Roundtable controls**.
+
 ### Read the line on your frequency
 
 While Roundtable is on, each pan has a thin Roundtable strip between the frequency scale and the waterfall. The spectrum keeps its full height; the waterfall gives up the room. When the waterfall is too short to keep some of itself under the strip, the strip is left out; the Roundtable line on the slice's flag still opens the details. Each frequency with stations has a tag in the strip at its spot. Tags that would overlap fold into one `+N` tag. Click it to list its frequencies in a box over the waterfall, and click a row to look at that frequency.
 
-On the frequency your slice is tuned to, in its current mode, a line stands in the strip beside the slice's dial whenever someone is talking or has just talked. A quiet frequency shows only its tag. The line starts with who it is about, then one reading per listener side by side: callsign, signal and age, with a small meter under each reading. Listeners are listed nearest first. If the line cannot fit every reading, it ends with a count of the rest, such as **+2 more ›**.
+On the frequency your slice is tuned to, in its current mode, a line stands in the strip beside the slice's dial whenever someone is talking or has just talked. A quiet frequency shows only its tag. The line starts with who it is about and how long the turn has run (or how long ago it ended), then one place for each station on the frequency, side by side in callsign order with you last: callsign, signal and age, with a small meter under each. A station with no report of this turn yet keeps its place, dimmed, with a dash. Reports coming and going, a new talker and a turn ending change the words in place; the line and the details move only when a station joins or leaves, or when you tune, zoom or resize. If the line cannot fit every station, it ends with a count of the rest, such as **+2 more ›**.
 
 | The line or its details show | What it means |
 | --- | --- |
@@ -112,7 +134,8 @@ On the frequency your slice is tuned to, in its current mode, a line stands in t
 | **Last double**, with **Combined RF** | The overlap has ended. |
 | **Double ended 3s ago** | Shown for 8 seconds on the remaining talker's line. Its readings start fresh after the overlap. |
 | **Unknown** | A signal is on the air that nobody has been identified on. Roundtable does not guess who it is. |
-| **No readings** or **Waiting for readings**, in the details | Nobody has a report for this turn yet. It is not a reading of zero. |
+| A dimmed callsign with a dash | That station is on the frequency but has no report of this turn. It is not a reading of zero. |
+| **No readings** or **Waiting for readings**, in the details | Nobody is listed on the frequency yet. |
 
 Two stations keyed a few kilohertz apart in different rooms are not a double.
 
@@ -122,7 +145,9 @@ To change the units, open the **Roundtable** tab in Spot Hub and set **Signal fo
 
 ### Look at a frequency without tuning
 
-Click any tag, your own line in the strip, or the Roundtable line on any slice's flag. A box opens over the waterfall, just under the strip and lined up with your line, showing that frequency. When the waterfall is too short for it, the box opens upward over the spectrum instead. Your radio does not move. When it is not your frequency, the box says **Viewing** and how far away it is, with **‹ Back to my slice**. It lists who is **On frequency**, with **keyed** and each station's offset, then the readings with distance and bearing. When someone is on the air there, a **Your pan** row first shows the strongest signal your own panadapter sees in that sideband. It is blank while you transmit or when the frequency is off your pan.
+Click any tag, your own line in the strip, or the Roundtable line on any slice's flag. A box opens over the waterfall, just under the strip and lined up with your line, showing that frequency. When the waterfall is too short for it, the box opens upward over the spectrum instead. Your radio does not move. When it is not your frequency, the box says **Viewing** and how far away it is, with **‹ Back to my slice**. It lists who is **On frequency**, with **keyed** and each station's offset, then the readings with distance and bearing. A **Your pan** row first shows the strongest signal your own panadapter sees in that sideband while someone is on the air there. It shows a dash while nobody is on the air, while you transmit, or when the frequency is off your pan.
+
+To move the box, drag it by its top row. It opens where you left it after you close it, switch panadapters or restart, and it never goes off the panadapter. Every panadapter uses the same spot. Double-click the top row to put it back under the strip.
 
 **Tune slice A here** moves your slice there and closes the box. It is grayed while you transmit, when no radio is connected, and when the slice is already there. **Messages** opens the Roundtable panel on that frequency. The **⋯** button offers the same choices plus **Read reports**. Click the same thing again, select **×**, or press Escape to close the box. Clicking another tag switches the box to it. Clicking or dragging the band still tunes as usual and leaves the box open. You can look at a frequency while you are transmitting.
 

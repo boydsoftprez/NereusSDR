@@ -42,6 +42,10 @@
 //                 overload flag, DDC map) and noteAdcOverflow. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //                 NereusSDR-original.
+//   2026-11-30 - feedIqData posts hardwareIqDataStamped only for a DDC
+//                 external diversity reads (setExternalDiversityActive).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//                 NereusSDR-original.
 // =================================================================
 
 //=================================================================
@@ -509,10 +513,22 @@ void ReceiverManager::feedIqData(int hwReceiverIndex, const QVector<float>& samp
             batch->samples = QVector<float>();
         }
     };
+    // 2026-11-30: only a DDC external diversity reads is forked; with
+    // diversity off nothing is posted. A held drain uses the flags as
+    // beginIqBatch read them, so both legs of one drain go or neither does.
+    bool diversityFork = false;
     if (held) {
-        hold(true, hwReceiverIndex);
+        diversityFork = hwReceiverIndex >= 0 && hwReceiverIndex < kMaxExternalDiversityDdcs
+            && (m_iqBatchDiversityMask & (quint32{1} << hwReceiverIndex)) != 0;
     } else {
-        emit hardwareIqDataStamped(hwReceiverIndex, samples, enqueueClockNs());
+        diversityFork = isExternalDiversityActive(hwReceiverIndex);
+    }
+    if (diversityFork) {
+        if (held) {
+            hold(true, hwReceiverIndex);
+        } else {
+            emit hardwareIqDataStamped(hwReceiverIndex, samples, enqueueClockNs());
+        }
     }
 
     QMutexLocker locker(&m_routingMutex);
@@ -654,10 +670,36 @@ QStringList ReceiverManager::describeIqLevels(const IqLevelMonitor::Report& repo
     return lines;
 }
 
+void ReceiverManager::setExternalDiversityActive(int hwReceiverIndex, bool active)
+{
+    if (hwReceiverIndex < 0 || hwReceiverIndex >= kMaxExternalDiversityDdcs) {
+        qCWarning(lcReceiver) << "ReceiverManager: external diversity DDC"
+                              << hwReceiverIndex << "is out of range";
+        return;
+    }
+    m_externalDiversityActive[size_t(hwReceiverIndex)].store(active, std::memory_order_release);
+}
+
+bool ReceiverManager::isExternalDiversityActive(int hwReceiverIndex) const
+{
+    if (hwReceiverIndex < 0 || hwReceiverIndex >= kMaxExternalDiversityDdcs) {
+        return false;
+    }
+    return m_externalDiversityActive[size_t(hwReceiverIndex)].load(std::memory_order_acquire);
+}
+
 void ReceiverManager::beginIqBatch()
 {
     // A batch this thread left open (it cannot, but be safe) goes out first.
     endIqBatch();
+    // The diversity fork is decided once per drain (feedIqData).
+    quint32 diversityMask = 0;
+    for (int ddc = 0; ddc < kMaxExternalDiversityDdcs; ++ddc) {
+        if (isExternalDiversityActive(ddc)) {
+            diversityMask |= quint32{1} << ddc;
+        }
+    }
+    m_iqBatchDiversityMask = diversityMask;
     m_iqBatchThread.store(QThread::currentThreadId(), std::memory_order_release);
 }
 

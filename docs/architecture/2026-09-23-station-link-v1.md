@@ -1261,7 +1261,7 @@ table.
 | `pairingVersion` | 1 |
 | `stationCatalogVersion` | 1 |
 | `displayExtrasVersion` | 4 |
-| `transmitSettingsVersion` | 16 |
+| `transmitSettingsVersion` | 17 |
 | `bandSelectVersion` | 1 |
 | `meterReadingsVersion` | 1 |
 | `dspInfoVersion` | 1 |
@@ -3272,7 +3272,7 @@ resume below 250 ms remains independent of warning presentation.
 | 12 | `streamIndex` | `i64` | outbound |  |
 | 13 | `psPaused` | `bool` | outbound |  |
 
-**SliceModel** (156 properties)
+**SliceModel** (163 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3432,6 +3432,13 @@ resume below 250 ms remains independent of warning presentation.
 | 153 | `radeReason` | `utf8` | outbound |  |
 | 154 | `meterReadingNs` | `i64` | outbound |  |
 | 155 | `nnrLoadWarning` | `utf8` | outbound |  |
+| 156 | `rxLevelerMode` | `enum` | bidirectional | 0, 1, 2 |
+| 157 | `rxLevelerTargetDb` | `i64` | bidirectional |  |
+| 158 | `rxLevelerMaxBoostDb` | `i64` | bidirectional |  |
+| 159 | `rxLevelerAttackMs` | `i64` | bidirectional |  |
+| 160 | `rxLevelerReleaseMs` | `i64` | bidirectional |  |
+| 161 | `rxLevelerMaxCutDb` | `i64` | bidirectional |  |
+| 162 | `rxLevelerGainDb` | `f64` | outbound |  |
 
 **SpotSourceHost** (13 properties)
 
@@ -3835,7 +3842,10 @@ Notes on the keys:
   each time the list changes, `count`, `usedBytes`, `freeBytes`, `folder`)
   and `settings` (`keepMyVoice`, `sidesApart`, `autoStart`, `autoStop`,
   `quietMinutes`, `format` `mp3` or `wav`, `disk` with "" for the Core's own,
-  `disks`: `root`, `name`, `free`, `total`, `sd`, `own`, and from version 2
+  `disks`: `root`, `name`, `free`, `total`, `sd`, `own`, `mp3`, false on a
+  Core that cannot write MP3 (built without LAME), so every MP3 is kept as
+  WAV and the `wav` reason means no encoder rather than a failed one (left
+  out by an older Core), and from version 2
   the on-air switches `onAirUseTxEq`, `onAirUseCompressor`, `onAirUseLeveler`,
   `onAirUseCfc`, `onAirUsePhaseRotator`, each false by default: while a
   recording goes on the air the TX EQ, compressor, leveler, CFC and phase
@@ -4502,6 +4512,14 @@ Notes on the keys:
   (section 6.1); every other peer's `transmit` schema, snapshot and deltas
   carry none of them, and its write of one is refused "Update this app to
   change the CW settings on this Core.".
+- **`transmitSettingsVersion` 17** (PR 809, one transmit profile from a
+  file). Adds no property; it offers the command `txProfile.import`
+  (section 9.1, "TX profiles and the RADE vocoder"), which stores one
+  profile from Setup > Audio > TX Profile's Import... and selects it. A
+  window against a Core below 17 can still export a profile and leaves
+  Import... disabled, its tooltip the window's transmit settings reason
+  ("This Core does not let this app change transmit settings. Updating the
+  Core may help.").
 - **Why QSK is not offered** (`cwQskUnavailableReason`, `utf8`, outbound,
   after `cwxMemory8`; the CW transmit final fix wave). The Core's reason
   in the words its own CW page shows, for example "The Hermes Lite 2 can't
@@ -6626,6 +6644,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `txProfile.select` | `name` utf8 | `transmitSettingsVersion` | 3 | 11 |
 | `txProfile.save` | `name` utf8 | `transmitSettingsVersion` | 3 | 11 |
 | `txProfile.delete` | `name` utf8 | `transmitSettingsVersion` | 3 | 11 |
+| `txProfile.import` | `name` utf8, `keysJson` utf8 | `transmitSettingsVersion` | 17 | 11 |
 | `rade.resetVocoder` | none | `transmitSettingsVersion` | 3 | 11 |
 | `txEq.setCurve` | `curveJson` utf8 | `txEqCurveVersion` | 2 | 11 |
 | `txEq.resetCurve` | none | `txEqCurveVersion` | 2 | 11 |
@@ -6677,7 +6696,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `dsr.rows` | `slice` i64, `fromUtcNs` i64, `toUtcNs` i64, `rowCount` i64, `fftSize` i64, `windowType` i64, `centreHz` i64, `spanHz` i64, `pixels` i64 | `recordingsVersion` | 4 | 11 |
 | `dsr.spectrum` | `slice` i64, `utcNs` i64, `fftSize` i64, `windowType` i64, `centreHz` i64, `spanHz` i64, `pixels` i64 | `recordingsVersion` | 4 | 11 |
 | `dsr.hours` | none | `recordingsVersion` | 4 | 11 |
-| `dsr.saveStretch` | `fromUtcNs` i64, `toUtcNs` i64, `kind` utf8 | `recordingsVersion` | 4 | 11 |
+| `dsr.saveStretch` | `fromUtcNs` i64, `toUtcNs` i64, `kind` utf8, `slice` i64 (optional) | `recordingsVersion` | 4 | 11 |
 | `recordings.saveSoundOnly` | `id` utf8 | `recordingsVersion` | 4 | 11 |
 | `recordings.openStretch` | `id` utf8 | `recordingsVersion` | 4 | 11 |
 | `dsr.eraseAll` | none | `recordingsVersion` | 4 | 11 |
@@ -7188,8 +7207,10 @@ These command groups need a sentence beyond the table:
   saves that stretch of the Digital Spectrum Recorder as a recording, on the
   recordings worker. `WholePan` copies every receiver's kept I/Q for it out
   of the loop into the recordings folder, where the loop never overwrites
-  it; `Sound` keeps Slice A's sound over it, demodulated as Slice A is set,
-  in the Files format. Only what is still kept is saved. Accepted, the
+  it; `Sound` keeps the sound of `slice` (Slice A when it is left out) over
+  it, demodulated as that slice is set, in the Files format; a slice not on
+  a frequency kept then is refused ("Slice B is not on a frequency kept in
+  that stretch."). Only what is still kept is saved. Accepted, the
   result's `values` carry `note`, the Core's words for what it is doing
   ("Saving 14:00 to 14:10 UTC to Recordings, whole pan.", or "Only 14:02 to
   14:10 UTC is still kept. Saving that part to Recordings, sound only as
@@ -7560,6 +7581,45 @@ These command groups need a sentence beyond the table:
   understood." and "The request to reset the RADE vocoder was not
   understood." A peer below agreed minor 11 gets "Update this app to
   change transmit profiles on this Core."
+- **Importing a TX profile** (`transmitSettingsVersion` 17).
+  `txProfile.import` (`name`, `keysJson`) stores one transmit profile on
+  the Core and selects it, as Setup > Audio > TX Profile's Import... does
+  in a local window. `keysJson` is a JSON object of the profile's settings
+  by their saved key names (`MicGain`, `TXEQ1`, `CFCParaEQData` and the
+  rest of the profile's live keys), each value text, as the
+  `.nereus-tx-profile` file's `keys` holds them. A key the Core does not
+  keep in a profile is left out; a live key the object does not carry
+  takes the factory default (`MicProfileManager::defaultProfileValues`).
+  The radio's own wiring keys (`Mic_XLR`, `Line_Input_On`, `Mic_TipRing`,
+  `Mic_Bias`, `Mic_PTT_Disabled`, `Mic_UserDigOut` and `Mic_Source`) are
+  never taken from it: the imported profile keeps the Core's current
+  values for them, and an exported file leaves them out. The name follows
+  save's rules (trimmed, a comma becomes `_`); an existing name is
+  overwritten. It has the gates, the on-air rule and the holder rule of
+  `txProfile.select`. Its refusals: "Give the transmit profile a name.",
+  "Use a transmit profile name of 64 characters or fewer.", "Use a
+  transmit profile name without tabs, line breaks or other control
+  characters.", "The settings file cannot keep this transmit profile
+  name. Use a different name." (a name whose keys the settings file would
+  read back as other keys, such as `plan c` or `Rig__c`; `My__Profile` is
+  taken; the same rules hold for `txProfile.save`), "The transmit profile is too large." (`keysJson` over 256
+  KiB), "The transmit profile was not understood." (`keysJson` not a JSON
+  object), "A setting in the transmit profile is not text.", "The
+  transmit profile has no settings." (no key the Core keeps), a value its
+  setting does not take in that setting's own words (for example "Choose
+  a mic level from -50 to 70 dB.", "The transmit profile's leveler setting
+  is not on or off.", "Choose a TX filter low cut below its high cut." or
+  "The Core could not read that equalizer curve. Save the curve again and
+  retry."), "The Core has no radio to keep transmit profiles for." and
+  "The request for the transmit profile was not understood." The same
+  name rules refuse `txProfile.save`. An accepted import's `command.result`
+  goes out after the deltas of the values it loaded (the asking session's
+  pending deltas are sent first), so the asking window has them when it
+  reads the answer; an import over the active profile names no new
+  `activeTxProfile`, and the answer is the window's word that the profile
+  was loaded. A window does not send it to a Core
+  below `transmitSettingsVersion` 17; its own reason is "This Core does not
+  let this app change transmit settings. Updating the Core may help."
 - **The TX EQ curve.** `txEq.setCurve` (`curveJson`) and
   `txEq.resetCurve` (no arguments) change the TX EQ dialog's parametric
   curve, and are its Reset, from a peer offered `txEqCurveVersion` 2

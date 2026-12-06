@@ -67,6 +67,11 @@
 //                 (a case is mostly its MainWindow build); Duplicate is one
 //                 function per look. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-02 - The group header's buttons left of its hide button are
+//                 its controls: the see-through DimCover over a hidden
+//                 header drawn for Arrange covers the whole header and is
+//                 not one. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 #include <QtTest>
 #include <QAction>
 #include <QApplication>
@@ -1765,7 +1770,9 @@ private slots:
         QCOMPARE(hide->size(), header->optionsButton()->size());
         QVERIFY(header->optionsButton()->geometry().right() < hide->geometry().left());
         for (QWidget* child : header->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
-            if (child != hide && child->isVisible()) {
+            // The DimCover dims the whole header (mouse-transparent), as the
+            // opacity effect it replaced did; it is no control.
+            if (child != hide && child->isVisible() && !child->inherits("NereusSDR::DimCover")) {
                 QVERIFY(child->geometry().right() < hide->geometry().left());
             }
         }

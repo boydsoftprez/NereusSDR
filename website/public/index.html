@@ -70,7 +70,7 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="wrap hero__grid">
         <div class="hero__copy">
-          <p class="eyebrow">2026.11.1 is here · Free and open source</p>
+          <p class="eyebrow">2026.12.0 is here · Free and open source</p>
           <h1 id="hero-title">
             <span class="line">Your station.</span>
             <span class="line line--lit">Wherever you operate.</span>
@@ -84,12 +84,12 @@
           <div class="hero__cta">
             <a class="btn btn--primary" href="#download" data-os-cta>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg>
-              <span data-os-cta-label>Download <span data-release-version>v2026.11.1</span></span>
+              <span data-os-cta-label>Download <span data-release-version>v2026.12.0</span></span>
             </a>
             <a class="btn" href="https://testflight.apple.com/join/61K3p3xn">Join the iPhone &amp; iPad preview</a>
           </div>
           <p class="hero__meta">
-            <span><i class="led led--green" aria-hidden="true"></i><span>Latest <span data-release-version>v2026.11.1</span>, <time data-release-date datetime="2026-11-09T13:32:53Z">9 November 2026</time></span></span>
+            <span><i class="led led--green" aria-hidden="true"></i><span>Latest <span data-release-version>v2026.12.0</span>, <time data-release-date datetime="2026-12-03T19:49:52Z">3 December 2026</time></span></span>
             <span>GPLv3</span>
             <span>Built for real stations</span>
           </p>
@@ -173,7 +173,7 @@
           <li><span class="feature-index">03 / CONSOLE</span><h3>Your choice of screen</h3><p>macOS, Windows or Linux.<br>Native iPhone and iPad.</p></li>
         </ol>
         <div class="core__cards" data-reveal>
-          <article class="panel"><div class="titlebar"><h3>Single-board computers</h3></div><div class="panel__body"><h4>Keep the processing beside the radio.</h4><p>Development used a <strong>Raspberry Pi 4</strong> and a <strong>Radxa Rock 5C with 2 GB RAM</strong>. A station Core needs no local screen or GUI. Receiver count, DSP choices and display load depend on the radio and the computer's capacity.</p><p>The fresh-board guide covers 64-bit <strong>Raspberry Pi OS Lite</strong> and compatible <strong>Armbian Debian Trixie</strong>, using the published 2026.11.1 ARM64 Core package that matches your operating system. The guide also covers the sound card and the serial adapter a rotor or serial CAT uses.</p><a href="/guides/install-core-sbc.html">Install a station Core →</a></div></article>
+          <article class="panel"><div class="titlebar"><h3>Single-board computers</h3></div><div class="panel__body"><h4>Keep the processing beside the radio.</h4><p>Development used a <strong>Raspberry Pi 4</strong> and a <strong>Radxa Rock 5C with 2 GB RAM</strong>. A station Core needs no local screen or GUI. Receiver count, DSP choices and display load depend on the radio and the computer's capacity.</p><p>The fresh-board guide covers 64-bit <strong>Raspberry Pi OS Lite</strong> and compatible <strong>Armbian Debian Trixie</strong>, using the published 2026.12.0 ARM64 Core package that matches your operating system. The guide also covers the sound card and the serial adapter a rotor or serial CAT uses.</p><a href="/guides/install-core-sbc.html">Install a station Core →</a></div></article>
           <article class="panel"><div class="titlebar"><h3>Local and remote operation</h3></div><div class="panel__body"><h4>Connect from home or away.</h4><p>Find and pair with your Core on the LAN, choose an address on a VPN, or use the <strong>rendezvous (RV) service</strong> for an introduction across networks.</p><p>The station session connects directly where possible, through <strong>TURN</strong>, or through a separate <strong>WebSocket relay</strong> when needed. RV signalling handles the introduction; the Core runs the radio and DSP on every path.</p><p>Core Settings shows the selected Core and its control, audio and display paths.</p><a href="/manual/01-desktop-connect.html#connect-to-another-computers-core">Connect to a remote Core →</a></div></article>
           <article class="panel"><div class="titlebar"><h3>One station, several devices</h3></div><div class="panel__body"><h4>Up to four devices share a Core.</h4><p>Desktop and mobile clients use the same station, each with its own pans and slices. Receiver access is coordinated, other devices' slices are visible as markers, and one device holds transmit at a time.</p><p>The radio's available receivers and the Core's processing capacity set what the station can run together.</p><a href="/manual/08-shared-core.html">Operate with several devices →</a></div></article>
         </div>
@@ -469,9 +469,9 @@
             <div class="titlebar"><h3>RX DSP</h3></div>
             <div class="applet__body">
               <h4>WDSP does the heavy lifting.</h4>
-              <p>WDSP 2.10 handles SSB, CW, AM, FM and digital modes. Choose conventional, spectral or neural noise reduction for each receiver. NNR offers Standard and Premium models, tuning controls and measured processing warnings. Your selected model keeps running until you choose Standard or turn NNR off. Right-click AUTO to open AGC/ALC setup.</p>
+              <p>WDSP 2.10 handles SSB, CW, AM, FM and digital modes. Choose conventional, spectral or neural noise reduction for each receiver. NNR offers Standard and Premium models, tuning controls and measured processing warnings. Your selected model keeps running until you choose Standard or turn NNR off. Right-click AUTO to open AGC/ALC setup. RXL evens out how loud each station on a net sounds, lifting only when a station shows above the noise.</p>
               <ul class="chips">
-                <li class="is-blue">AGC</li><li>NB</li><li>NB2</li><li>SNB</li><li class="is-green">NR2</li><li>NR3</li><li>NR4</li><li>DFNR</li><li class="is-green">NNR</li><li>MNR</li><li>ANF</li><li>APF</li><li>SQL</li><li class="is-amber">RIT</li>
+                <li class="is-blue">AGC</li><li>NB</li><li>NB2</li><li>SNB</li><li class="is-green">NR2</li><li>NR3</li><li>NR4</li><li>DFNR</li><li class="is-green">NNR</li><li>MNR</li><li>ANF</li><li>APF</li><li>SQL</li><li class="is-amber">RIT</li><li class="is-green">RXL</li>
               </ul>
             </div>
           </article>
@@ -480,7 +480,7 @@
             <div class="titlebar"><h3>TX</h3></div>
             <div class="applet__body">
               <h4>Voice transmit with a full speech chain.</h4>
-              <p>SSB, AM, SAM and DSB transmit, with equalization, leveler, ALC, CFC compression, CESSB and phase rotation. Select a microphone source, choose a transmit profile and keep your audio controls beside the receiver you are working. The SSB Mod Monitor shows peak and average level, crest factor and an OVER lamp while you transmit in USB or LSB.</p>
+              <p>SSB, AM, SAM and DSB transmit, with equalization, leveler, ALC, CFC compression, CESSB and phase rotation. Select a microphone source, choose a transmit profile and keep your audio controls beside the receiver you are working. The SSB Mod Monitor shows peak and average level, crest factor and an OVER lamp while you transmit in USB or LSB. A dashed line on its trace marks the OVER level.</p>
               <ul class="chips">
                 <li class="is-green">EQ</li><li>LEV</li><li>ALC</li><li>CFC</li><li>CPDR</li><li>CESSB</li><li>VOX</li><li>DEXP</li><li class="is-blue">PS-A</li><li>2-Tone</li><li>SSB monitor</li>
               </ul>
@@ -502,9 +502,9 @@
             <div class="titlebar"><h3>Your desktop workspace</h3></div>
             <div class="applet__body">
               <h4>Build the panel you want.</h4>
-              <p>The workspace look is the default on the desktop, and the iPhone and iPad app now wears it too. Dock containers on any of the four edges, float them, or pop them out into their own windows, and show or hide each header. Workspace profiles save and recall whole layouts. Mix meters, applets and individual controls in a stack or on a Canvas, including any row of the RX or TX applet on its own, Nereus Band Buttons in your own colors, and a Frequency (Custom) readout sized and colored your way; vintage S-meter faces, cross-needle meters, Classic or Modern bar meters and the AM and SSB modulation monitors give your instruments their own character. A container can also hold the Phone/CW panel, with the rows you choose.</p>
+              <p>The workspace look is the default on the desktop, and the iPhone and iPad app now wears it too. Dock containers on any of the four edges, float them, or pop them out into their own windows, and show or hide each header. Workspace profiles save and recall whole layouts. Mix meters, applets and individual controls in a stack or on a Canvas, including any row of the RX or TX applet on its own, Nereus Band Buttons in your own colors, and a Frequency (Custom) readout sized and colored your way; vintage S-meter faces, cross-needle meters, Classic or Modern bar meters and the AM and SSB modulation monitors give your instruments their own character. A container can also hold the Phone/CW panel, with the rows you choose. The S-Meter dial can scale to fit its container, and a container can clear its background so the desktop shows through.</p>
               <ul class="chips">
-                <li class="is-green">Workspace look</li><li>Four-edge docking</li><li>Pop-outs</li><li>Profiles</li><li>Canvas</li><li>Applets</li><li>RX and TX rows</li><li>Band buttons</li><li>Frequency (Custom)</li><li>S-meter</li><li>Cross-needle</li><li>Modern bars</li><li>Phone/CW</li><li>AM and SSB monitors</li>
+                <li class="is-green">Workspace look</li><li>Four-edge docking</li><li>Pop-outs</li><li>Profiles</li><li>Canvas</li><li>Applets</li><li>RX and TX rows</li><li>Band buttons</li><li>Frequency (Custom)</li><li>S-meter</li><li>Cross-needle</li><li>Modern bars</li><li>Phone/CW</li><li>AM and SSB monitors</li><li>Scaling S-meter</li><li>Clear background</li>
               </ul>
             </div>
           </article>
@@ -528,6 +528,26 @@
           </article>
 
           <article class="applet" data-reveal>
+            <div class="titlebar"><h3>Recordings</h3></div>
+            <div class="applet__body">
+              <h4>Keep the contact.</h4>
+              <p>Record what you hear on a slice, with your own voice while you transmit, as WAV or MP3. Press Record on the slice flag, or let recording start when you transmit and stop after a quiet stretch. Each file carries the date, time, frequency, mode and, from Roundtable, the other station's call. Play recordings back from the flag or the Recordings window. Key while one plays and it goes out on the air. A voice keyer sends eight messages from its panel, the VOICE button or F1 to F8.</p>
+              <ul class="chips"><li class="is-blue">Record</li><li>Starts on transmit</li><li>WAV</li><li>MP3</li><li>Named by contact</li><li>Playback</li><li class="is-green">Voice keyer</li></ul>
+            </div>
+          </article>
+
+          <article class="applet" data-reveal>
+            <div class="titlebar"><h3>Digital Spectrum Recorder</h3></div>
+            <div class="applet__body">
+              <h4>Rewind the band.</h4>
+              <p>The Core keeps the band on its disk in a loop. Drag the waterfall back and let go, and the slice plays from that moment; tune to hear any other signal that was there, with the spectrum and S-meter following. Press LIVE to return. Save a stretch of the whole band to replay later, or keep just its sound.</p>
+              <ul class="chips"><li class="is-blue">Rewind</li><li>Any signal</li><li>Loop on disk</li><li>Save a stretch</li><li>LIVE</li></ul>
+            </div>
+          </article>
+
+          
+
+          <article class="applet" data-reveal>
             <div class="titlebar"><h3>Station tools</h3></div>
             <div class="applet__body">
               <h4>Plays well with your other software.</h4>
@@ -542,8 +562,8 @@
             <div class="titlebar"><h3>Rotor</h3></div>
             <div class="applet__body">
               <h4>Point the beam from any console.</h4>
-              <p>Turn a Yaesu GS-232A or GS-232B rotor on a serial port, or any rotor Hamlib's rotctld runs. The Core owns the rotor, so every window and the iPhone or iPad app show one heading. Use the Rotor applet's dial, drag the compass meter, or turn the beam to a spot from its bearing.</p>
-              <ul class="chips"><li class="is-blue">GS-232A/B</li><li>rotctld</li><li>Short / long path</li><li>Spot bearing</li><li>Core-owned</li></ul>
+              <p>Turn a Yaesu GS-232A or GS-232B rotor on a serial port, or any rotor Hamlib's rotctld runs. The Core owns the rotor, so every window and the iPhone or iPad app show one heading. Use the Rotor applet's dial, drag the compass meter, or turn the beam to a spot from its bearing. Look a call up on QRZ to see the beam heading, the long path and the distance, and Turn beam sends the rotor there.</p>
+              <ul class="chips"><li class="is-blue">GS-232A/B</li><li>rotctld</li><li>Short / long path</li><li>Spot bearing</li><li>QRZ lookup</li><li>Core-owned</li></ul>
             </div>
           </article>
 
@@ -569,9 +589,9 @@
             <div class="titlebar"><h3>Roundtable</h3></div>
             <div class="applet__body">
               <h4>See who hears you, on every mode.</h4>
-              <p>Roundtable groups people by frequency. On the frequency you are tuned to, a card on the panadapter shows who is talking and each listener's report. Click a tag to see who is on any other frequency without tuning, and Double tells you when two stations in the same room keyed together. Choose S-units, dBm or both. Find it on the desktop, iPhone and iPad, and at <a href="https://roundtable.nereussdr.com/">roundtable.nereussdr.com</a>.</p>
+              <p>Roundtable groups people by frequency. On the desktop, a thin strip under the frequency scale shows who is talking on your frequency and each listener's report, with every other frequency's tag at its own spot. Drag the details where you want them, and start or stop Roundtable from its controls panel. Click a tag to see who is on any other frequency without tuning, and Double tells you when two stations in the same room keyed together. Choose S-units, dBm or both. Find it on the desktop, iPhone and iPad, and at <a href="https://roundtable.nereussdr.com/">roundtable.nereussdr.com</a>.</p>
               <ul class="chips">
-                <li class="is-blue">Rooms</li><li>Live card</li><li>Look without tuning</li><li>S-meter readings</li><li>Turns</li><li>Messages</li><li>Public page</li>
+                <li class="is-blue">Rooms</li><li>Live strip</li><li>Controls panel</li><li>Look without tuning</li><li>S-meter readings</li><li>Turns</li><li>Messages</li><li>Public page</li>
               </ul>
             </div>
           </article>
@@ -608,7 +628,7 @@
             <div class="applet__body">
               <h4>Shape the sound you send.</h4>
               <p>Use graphic or parametric EQ, adjust band frequency, gain and width, and tune CFC's compression and post-EQ curves. Desktop editors offer 5, 10 and 18 bands, exact entries and undo. Native mobile EQ and CFC controls put voice shaping within reach of your phone.</p>
-              <ul class="chips"><li class="is-blue">Graphic / parametric</li><li>Q factors</li><li>CFC</li><li>Post-EQ</li><li>TX profiles</li></ul>
+              <ul class="chips"><li class="is-blue">Graphic / parametric</li><li>Q factors</li><li>CFC</li><li>Post-EQ</li><li>TX profiles</li><li>Profile export / import</li></ul>
             </div>
           </article>
 
@@ -636,9 +656,9 @@
           <p>Connect your radio, get comfortable with the console, or set up a Core beside the station. Follow the guide for the job in front of you.</p>
         </header>
         <div class="core__cards" data-reveal>
-          <article class="panel"><div class="titlebar"><h3>Operate your station</h3></div><div class="panel__body"><h4>Find the control you need.</h4><p>The user guide takes you through tuning, receivers, displays, audio, profiles and station tools on desktop and native mobile.</p><ul class="guide-links"><li><a href="/manual/">Read the user guide →</a></li><li><a href="/manual/01-desktop-connect.html">Start on the desktop →</a></li><li><a href="/manual/06-iphone-connect.html">Pair an iPhone or iPad →</a></li><li><a href="/guides/upgrading-to-2026.11.0.html">Upgrade from 2026.10.1 →</a></li><li><a href="/guides/upgrading-to-2026.10.1.html">Upgrade from 2026.10.0 →</a></li><li><a href="/guides/upgrading-to-2026.10.0.html">Upgrade from 0.5.2 →</a></li><li><a href="/manual/11-troubleshooting.html">Troubleshoot operation →</a></li></ul></div></article>
+          <article class="panel"><div class="titlebar"><h3>Operate your station</h3></div><div class="panel__body"><h4>Find the control you need.</h4><p>The user guide takes you through tuning, receivers, displays, audio, profiles and station tools on desktop and native mobile.</p><ul class="guide-links"><li><a href="/manual/">Read the user guide →</a></li><li><a href="/manual/01-desktop-connect.html">Start on the desktop →</a></li><li><a href="/manual/06-iphone-connect.html">Pair an iPhone or iPad →</a></li><li><a href="/guides/upgrading-to-2026.12.0.html">Upgrade from 2026.11.1 →</a></li><li><a href="/guides/upgrading-to-2026.11.0.html">Upgrade from 2026.10.1 →</a></li><li><a href="/guides/upgrading-to-2026.10.1.html">Upgrade from 2026.10.0 →</a></li><li><a href="/guides/upgrading-to-2026.10.0.html">Upgrade from 0.5.2 →</a></li><li><a href="/manual/11-troubleshooting.html">Troubleshoot operation →</a></li></ul></div></article>
           <article class="panel"><div class="titlebar"><h3>Run a station Core</h3></div><div class="panel__body"><h4>Put the processing where it belongs.</h4><p>Prepare a fresh Pi OS Lite or Armbian Trixie system, install the matching Core package, start the service and connect your console.</p><ul class="guide-links"><li><a href="/guides/install-core-sbc.html">Install Core on an SBC →</a></li><li><a href="/manual/01-desktop-connect.html#connect-to-another-computers-core">Connect to a remote Core →</a></li><li><a href="/manual/08-shared-core.html">Share the station →</a></li><li><a href="/guides/remote-access.html#self-hosting">Host your own RV service →</a></li></ul></div></article>
-          <article class="panel"><div class="titlebar"><h3>Shape your transmitted audio</h3></div><div class="panel__body"><h4>Make your voice sound like you.</h4><p>Work through EQ and CFC, keep the settings with your transmit profile, and understand the feedback and diversity tools available to your radio.</p><ul class="guide-links"><li><a href="/guides/tx-eq-cfc.html">Use the EQ and CFC editors →</a></li><li><a href="/manual/14-voice-profiles.html">Set up voice profiles →</a></li><li><a href="/manual/18-puresignal-diversity.html">Use PureSignal and diversity →</a></li><li><a href="/manual/10-customize.html">Arrange controls and meters →</a></li></ul></div></article>
+          <article class="panel"><div class="titlebar"><h3>Shape your transmitted audio</h3></div><div class="panel__body"><h4>Make your voice sound like you.</h4><p>Work through EQ and CFC, keep the settings with your transmit profile, and understand the feedback and diversity tools available to your radio.</p><ul class="guide-links"><li><a href="/guides/tx-eq-cfc.html">Use the EQ and CFC editors →</a></li><li><a href="/guides/recordings-and-spectrum-recorder.html">Record contacts and use the voice keyer →</a></li><li><a href="/manual/14-voice-profiles.html">Set up voice profiles →</a></li><li><a href="/manual/18-puresignal-diversity.html">Use PureSignal and diversity →</a></li><li><a href="/manual/10-customize.html">Arrange controls and meters →</a></li></ul></div></article>
         </div>
       </div>
     </section>
@@ -650,17 +670,18 @@
         <header class="section__head" data-reveal>
           <p class="eyebrow">Status</p>
           <h2 id="status-title">A new chapter <strong>for your station.</strong></h2>
-          <p>
-            2026.11.1 brings band stacks on every band, hot keys with MIDI and knob support, Roundtable reports
-            right on the spectrum, new panels and meters, and settings that stay where you put them. The iPhone
-            and iPad app continues in its separate TestFlight preview.
-          </p>
+                    <p>2026.12.0 adds the receive leveler (RXL), which evens out how loud each station sounds on a net. The Core can now record your contacts, both sides, as WAV or MP3. A voice keyer sends up to eight recorded messages. The Digital Spectrum Recorder keeps hours of the band on the Core's disk, so you can rewind and hear any signal again. On the desktop, Roundtable moves into a thin strip under the spectrum, and the frequency row gets slimmer. Look up a call on QRZ and turn your beam to it, launch faster behind a splash, and watch a smoother waterfall on Windows. Brian Sutton (W4KZO) brings new meter options and a run of fixes. The iPhone and iPad app continues in its separate TestFlight preview.</p>
         </header>
 
         <div class="status">
           <ol class="releases" reversed data-reveal aria-label="Release history">
             <li class="is-latest">
-              <div><span class="ver">v2026.11.1</span><time data-release-history datetime="2026-11-09T13:32:53Z">9 Nov 2026</time></div>
+              <div><span class="ver">v2026.12.0</span><time data-release-history datetime="2026-12-03T19:49:52Z">3 Dec 2026</time></div>
+              <p>The receive leveler (RXL) for even station loudness. Recording your contacts. A voice keyer. Rewind the band with the Digital Spectrum Recorder. Roundtable in a strip under the spectrum. A slimmer frequency row. QRZ lookup with Turn beam, a faster launch and a smoother Windows waterfall. Meter options and fixes from Brian Sutton (W4KZO). <a href="https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.12.0">Read the release notes →</a></p>
+            </li>
+
+            <li>
+              <div><span class="ver">v2026.11.1</span><time datetime="2026-11-09T13:32:53Z">9 Nov 2026</time></div>
               <p>Band stacks, hot keys with MIDI, knob and deck support, Roundtable reports on the spectrum, the SSB Mod Monitor, and settings that stay put. <a href="https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.11.1">Read the release notes →</a></p>
             </li>
             <li>
@@ -706,17 +727,29 @@
           </ol>
 
           <div data-reveal>
-            <div class="next">
-              <div class="titlebar"><h3>New in 2026.11.1</h3></div>
+                                    <div class="next">
+              <div class="titlebar"><h3>New in 2026.12.0</h3></div>
               <div class="next__body"><ol>
-                <li><b>Band stacks on every band</b><span>Each band keeps a list of saved spots, shared by every window and phone on the Core. Press a band to go to your place on it, press it again for the next spot, Shift for the previous one, and Ctrl (Command on a Mac) to add where you are. The status bar shows your place, such as 40m 5/6, and its dots open the list to rename, lock, reorder and delete spots.</span></li>
-                <li><b>Hot keys, MIDI, knobs and decks</b><span>Keys work from the first launch: the arrows tune and set volume, B and V change the filter, J and H the band, X and Z the mode, and Space talks while held. Change any key under File &gt; Settings... &gt; Keys and controllers. MIDI controllers, eight USB knobs and controllers, and plugins for the Stream Deck app, Ulanzi Studio and StreamController use the same actions. None has been tried with a real device yet, so each is marked Untested. On Linux a knob needs an access rule, which the AppImage carries; the Knobs page says where to copy it.</span></li>
-                <li><b>Roundtable on the spectrum</b><span>On your active slice's frequency, a card on the panadapter shows who is talking and each listener's report with its age. Click a tag, your card or a flag's Roundtable line to see who is on any frequency without tuning; only Tune slice A here moves your radio. Double now means stations keyed together in the same room, and while Roundtable reconnects, the card and tags freeze in gray as Last known.</span></li>
-                <li><b>New panels and meters</b><span>The SSB Mod Monitor shows how hard your USB or LSB signal is driven: peak and average level, crest factor, an OVER lamp and a live trace. A container can hold the Phone/CW panel, bar meters can take a Modern face, and a right-click on AUTO in the RX panel opens AGC/ALC setup. Thanks to Brian Sutton (W4KZO) for all four.</span></li>
-                <li><b>Settings that stay put</b><span>Each receiver keeps one sample rate on every band and each slice one tune step. A new slice copies the one you are on with RIT and XIT off, every slice comes back after a restart, settings are saved about 2 seconds after a change, and the layout returns as you left it. Plus fixes for Protocol 2 pan width, radios that report fewer receivers, PureSignal on the ANAN-100 and ANAN-200D, and a profile left marked in use on another computer, and AUTO AGC now holds through transmit.</span></li>
+                <li><b>Receive leveler (RXL)</b><span>On a voice net, RXL evens out how loud each station sounds. It lifts a quiet voice and, while it is on, turns a loud one down, so you can leave the AF slider alone. It lifts only when a station shows above the noise, so the hiss between overs is not turned up. Turn it on with RXL on the flag's DSP tab and right-click it for its settings; File &gt; Settings... &gt; DSP &gt; AGC/ALC has the full set, and the flag shows how much it is adding. It starts off, each receiver keeps its own setting, and it levels LSB, USB, DSB, AM and SAM, leaving the other modes as they are. Brian Sutton (W4KZO) wrote the first version. </span></li>
+                <li><b>Record your contacts</b><span>The Core can record what you hear on a slice, with your own voice while you transmit, as WAV or MP3. Press Record on the slice flag, or let it start when you transmit and stop after a quiet stretch. Each file is named with the date, time, frequency, mode and, from Roundtable, the other station's call. Play a recording back from the flag or the Recordings window through the speakers of the device you pressed it on. File &gt; Settings... &gt; Cores &gt; Recordings chooses the disk and the format. Key the radio while a recording plays and the recording goes out on the air instead of your microphone; EQ, compressor, leveler, CFC and phase rotator are off while it goes out, each with a switch to keep it on.</span></li>
+                <li><b>Voice keyer</b><span>Eight voice messages, kept on the Core. Record them in the Voice keyer panel and send them from the panel, from the new VOICE button beside TUNE and MOX, or with F1 to F8: the radio keys, sends and returns to receive by itself. Repeat sends it again after a wait, and VOICE, Escape, PTT or MOX stops it. In CW modes F1 to F8 send CW messages instead.</span></li>
+                <li><b>Digital Spectrum Recorder</b><span>The Core keeps the band on its disk in a loop, 10 GB at first. Drag the waterfall back and let go, and the slice plays from that moment; tune to hear any other signal that was there. The waterfall, spectrum and S-meter go back with it, and LIVE comes back. SAVE keeps a stretch of the whole band, or just its sound. File &gt; Settings... &gt; Cores &gt; Digital Spectrum Recorder sets the disk and the size. It stays off on a Core whose only disk is an SD card, and starts off in a desktop window running its own radio.</span></li>
+                <li><b>Recordings on the iPhone and iPad</b><span>Record and Play on the flag, Tools &gt; Recordings, Setup &gt; Recording settings, a VOICE button beside PTT for the voice keyer, and the time strip, LIVE and SAVE on the waterfall. They arrive with the next phone build.</span></li>
+                <li><b>Roundtable in a strip</b><span>On the desktop, Roundtable moves off the spectrum into a thin strip between the frequency scale and the waterfall, one on each panadapter, shown whenever Roundtable is on. Your frequency's talker and each listener's reading sit on one line beside the dial, in callsign order with you last, and the line holds still as reports come and go. Other frequencies' tags sit at their own spots, and details open just below. The spectrum keeps its full height. The iPhone and iPad are unchanged.</span></li>
+                <li><b>Roundtable controls, and details where you want them</b><span>A new Roundtable controls panel sits under Roundtable in a workspace, with Start, Stop and Hide your status on one line. Drag the details that open under the strip by their top row and they stay where you leave them, even after a restart; double-click the top row to put them back. Written by Brian Sutton (W4KZO).</span></li>
+                <li><b>QRZ lookup and Turn beam</b><span>A new QRZ lookup panel shows a station's record, such as name, grid, license class and QSL details, after you sign in with your own QRZ account; the record needs a QRZ XML Logbook Data subscription. Lookup on QRZ is in the spot menus, the panadapter menu and FreeDV Reporter. A finished lookup shows the beam heading, the long-path heading and the distance from your grid, and Turn beam sends the rotor there.</span></li>
+                <li><b>Faster launch, with a splash</b><span>NereusSDR took about 20 seconds to launch. It now builds the saved workspace once, and a splash shows the logo, the step it is on and a progress bar until the window is ready. Written by Brian Sutton (W4KZO), with thanks to Sigi (DH1KLM).</span></li>
+                <li><b>Smoother waterfall on Windows</b><span>On Windows the waterfall scrolled in jumps. Meters, the filter strip and the S-meter dial are now drawn on the graphics card, so on a test radio the waterfall moved 32 times a second, one row at a time, with no pause over 100 ms. When you drag the waterfall back in time, the spectrum now uses your averaging setting too.</span></li>
+                <li><b>Export and import a TX profile</b><span>Export... and Import... in File &gt; Settings... &gt; Audio &gt; TX Profile save the selected profile to a file and read one back. The file carries the profile's sound, not how your radio is wired. Written by Brian Sutton (W4KZO).</span></li>
+                <li><b>A slimmer frequency row</b><span>The frequency numbers under the spectrum sit in a slimmer, quieter row: white-gray numbers with short ticks, and the spectrum and waterfall share the room it frees. A larger number size in Setup still makes the row grow, and a color you picked for the numbers yourself is kept. The iPhone and iPad keep their look.</span></li>
+                <li><b>An S-Meter dial that fits, and clear containers</b><span>S-Meter dial (scales) is the analog dial sized to its container, placed at the top, center or bottom of the space. A container's new Transparent background setting keeps the meters solid and clears the rest, so a floating container shows the desktop behind it. Thanks to Brian Sutton (W4KZO).</span></li>
+                <li><b>Fixes from Brian Sutton (W4KZO)</b><span>On a Mac with an Intel processor the waterfall scrolls smoothly instead of in jumps. It has been tried only on the author's Intel Mac so far. Moving, opening or closing a window or panel no longer interrupts the speaker audio from a Core. Roundtable readings are a size larger. The SSB Mod Monitor's trace marks the OVER level with a dashed line. In a tall container the RX Attenuator's S-ATT caption stays beside its control. PureSignal works on an early Hermes, ANAN-10 or ANAN-100 whose firmware has only two receivers.</span></li>
+                
+                <li><b>A cooler iPhone</b><span>The next phone build does much less repeat work while the band is on screen, so the phone stays cooler with the waterfall up. Nothing looks or works differently. It also brings RXL to the Modes tab, with the same Off, Auto and Custom choices.</span></li>
               </ol></div>
             </div>
-            <p class="capture-note">Updating a station? Update the Core and the desktop together. A window connected to a Core needs the 2026.11.1 Core for band stacks, CW dot and dash keys and the SSB Mod Monitor. The SSB Mod Monitor and the knob, MIDI and deck support have not yet been tried on a radio or a real device. The iPhone and iPad parts of this release, including band stacks, the SSB Mod Monitor and the Roundtable frequency view, arrive with the next phone build; phone version 2026.10.1, build 9645, is in TestFlight testing, and desktop and Core packages do not update it. Coming from 2026.10.1? Read the <a href="/guides/upgrading-to-2026.11.0.html">2026.11.0 upgrade note</a> first. <a href="https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.11.1">Read the full release notes →</a></p>
+            <p class="capture-note">Updating a station? Update the Core and the desktop together. A window connected to a Core needs the 2026.12.0 Core for RXL. Recording needs the 2026.12.0 Core; a window connected to an older Core shows the recording controls grayed. Importing a TX profile in a remote window needs the 2026.12.0 Core. The iPhone and iPad changes arrive with the next phone build; desktop and Core packages do not update it. <a href="https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.12.0">Read the full release notes →</a></p>
+
           </div>
         </div>
       </div>
@@ -729,12 +762,12 @@
         <header class="section__head" data-reveal>
           <p class="eyebrow">Download</p>
           <h2 id="download-title">Get <strong>NereusSDR.</strong></h2>
-          <p>Desktop releases are free, with no account and no telemetry. Download 2026.11.1 for your desktop, install a headless Core at the station, or join the native iPhone and iPad public preview through TestFlight.</p>
+          <p>Desktop releases are free, with no account and no telemetry. Download 2026.12.0 for your desktop, install a headless Core at the station, or join the native iPhone and iPad public preview through TestFlight.</p>
         </header>
 
         <p class="dl-meta" data-reveal>
-          <span>Latest <b data-release-version>v2026.11.1</b>, released <time data-release-date datetime="2026-11-09T13:32:53Z">9 November 2026</time></span>
-          <a href="https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.11.1" data-release-notes>Release notes</a>
+          <span>Latest <b data-release-version>v2026.12.0</b>, released <time data-release-date datetime="2026-12-03T19:49:52Z">3 December 2026</time></span>
+          <a href="https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.12.0" data-release-notes>Release notes</a>
           <a href="https://github.com/boydsoftprez/NereusSDR/releases">All releases</a>
         </p>
 
@@ -749,14 +782,14 @@
               <span class="tag tag--p2 dl__yours">YOUR SYSTEM</span>
             </div>
             <ul class="dl__files">
-              <li><a data-asset="macOS-apple-silicon.dmg" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.11.1/NereusSDR-2026.11.1-macOS-apple-silicon.dmg">
-                <b>Apple Silicon · DMG</b><small>NereusSDR-2026.11.1-macOS-apple-silicon.dmg</small><span class="dl__size">129.8 MB</span></a></li>
-              <li><a data-asset="macOS-apple-silicon.pkg" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.11.1/NereusSDR-2026.11.1-macOS-apple-silicon.pkg">
-                <b>Apple Silicon · Installer</b><small>NereusSDR-2026.11.1-macOS-apple-silicon.pkg</small><span class="dl__size">126.7 MB</span></a></li>
-              <li><a data-asset="macOS-intel.dmg" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.11.1/NereusSDR-2026.11.1-macOS-intel.dmg">
-                <b>Intel · DMG</b><small>NereusSDR-2026.11.1-macOS-intel.dmg</small><span class="dl__size">126.1 MB</span></a></li>
-              <li><a data-asset="macOS-intel.pkg" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.11.1/NereusSDR-2026.11.1-macOS-intel.pkg">
-                <b>Intel · Installer</b><small>NereusSDR-2026.11.1-macOS-intel.pkg</small><span class="dl__size">123.1 MB</span></a></li>
+              <li><a data-asset="macOS-apple-silicon.dmg" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.0/NereusSDR-2026.12.0-macOS-apple-silicon.dmg">
+                <b>Apple Silicon · DMG</b><small>NereusSDR-2026.12.0-macOS-apple-silicon.dmg</small><span class="dl__size">133.1 MB</span></a></li>
+              <li><a data-asset="macOS-apple-silicon.pkg" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.0/NereusSDR-2026.12.0-macOS-apple-silicon.pkg">
+                <b>Apple Silicon · Installer</b><small>NereusSDR-2026.12.0-macOS-apple-silicon.pkg</small><span class="dl__size">130.0 MB</span></a></li>
+              <li><a data-asset="macOS-intel.dmg" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.0/NereusSDR-2026.12.0-macOS-intel.dmg">
+                <b>Intel · DMG</b><small>NereusSDR-2026.12.0-macOS-intel.dmg</small><span class="dl__size">129.4 MB</span></a></li>
+              <li><a data-asset="macOS-intel.pkg" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.0/NereusSDR-2026.12.0-macOS-intel.pkg">
+                <b>Intel · Installer</b><small>NereusSDR-2026.12.0-macOS-intel.pkg</small><span class="dl__size">126.4 MB</span></a></li>
             </ul>
             <p class="dl__note"><i class="led led--green" aria-hidden="true"></i>Signed with an Apple Developer ID and notarized, so it opens normally.</p>
           </article>
@@ -773,10 +806,10 @@
               <span class="tag tag--p2 dl__yours">YOUR SYSTEM</span>
             </div>
             <ul class="dl__files">
-              <li><a data-asset="Windows-x64-setup.exe" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.11.1/NereusSDR-2026.11.1-Windows-x64-setup.exe">
-                <b>Installer</b><small>NereusSDR-2026.11.1-Windows-x64-setup.exe</small><span class="dl__size">126.0 MB</span></a></li>
-              <li><a data-asset="Windows-x64-portable.zip" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.11.1/NereusSDR-2026.11.1-Windows-x64-portable.zip">
-                <b>Portable ZIP</b><small>NereusSDR-2026.11.1-Windows-x64-portable.zip</small><span class="dl__size">127.9 MB</span></a></li>
+              <li><a data-asset="Windows-x64-setup.exe" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.0/NereusSDR-2026.12.0-Windows-x64-setup.exe">
+                <b>Installer</b><small>NereusSDR-2026.12.0-Windows-x64-setup.exe</small><span class="dl__size">129.4 MB</span></a></li>
+              <li><a data-asset="Windows-x64-portable.zip" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.0/NereusSDR-2026.12.0-Windows-x64-portable.zip">
+                <b>Portable ZIP</b><small>NereusSDR-2026.12.0-Windows-x64-portable.zip</small><span class="dl__size">131.3 MB</span></a></li>
             </ul>
             <p class="dl__note"><i class="led led--amber" aria-hidden="true"></i>Not code-signed yet, so SmartScreen will warn you. Choose More info, then Run anyway.</p>
           </article>
@@ -791,16 +824,16 @@
               <span class="tag tag--p2 dl__yours">YOUR SYSTEM</span>
             </div>
             <ul class="dl__files">
-              <li><a data-asset="x86_64.AppImage" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.11.1/NereusSDR-2026.11.1-x86_64.AppImage">
-                <b>AppImage · x86_64</b><small>NereusSDR-2026.11.1-x86_64.AppImage</small><span class="dl__size">129.3 MB</span></a></li>
-              <li><a data-asset="aarch64.AppImage" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.11.1/NereusSDR-2026.11.1-aarch64.AppImage">
-                <b>AppImage · ARM64</b><small>NereusSDR-2026.11.1-aarch64.AppImage</small><span class="dl__size">150.0 MB</span></a></li>
+              <li><a data-asset="x86_64.AppImage" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.0/NereusSDR-2026.12.0-x86_64.AppImage">
+                <b>AppImage · x86_64</b><small>NereusSDR-2026.12.0-x86_64.AppImage</small><span class="dl__size">132.9 MB</span></a></li>
+              <li><a data-asset="aarch64.AppImage" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.0/NereusSDR-2026.12.0-aarch64.AppImage">
+                <b>AppImage · ARM64</b><small>NereusSDR-2026.12.0-aarch64.AppImage</small><span class="dl__size">153.3 MB</span></a></li>
             </ul>
             <p class="dl__note"><i class="led led--green" aria-hidden="true"></i>Built on Ubuntu 22.04 (x86_64) and 24.04 (ARM64). Mark the file executable, then run it.</p>
           </article>
         </div>
 
-        <p class="capture-note" data-reveal><strong>Headless Core packages:</strong> <a href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.11.1/nereusd_2026.11.1_arm64_trixie.deb">Debian Trixie · ARM64</a> for Pi OS Lite and compatible Armbian, <a href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.11.1/nereusd_2026.11.1_arm64.deb">Ubuntu · ARM64</a>, and <a href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.11.1/nereusd_2026.11.1_amd64.deb">Ubuntu · AMD64</a>. Follow the <a href="/guides/install-core-sbc.html">Core installation guide</a> for setup and signature verification. For iPhone and iPad, <a href="https://testflight.apple.com/join/61K3p3xn">join the public TestFlight preview</a>; mobile installation is separate from desktop and Core packages.</p>
+        <p class="capture-note" data-reveal><strong>Headless Core packages:</strong> <a href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.0/nereusd_2026.12.0_arm64_trixie.deb">Debian Trixie · ARM64</a> for Pi OS Lite and compatible Armbian, <a href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.0/nereusd_2026.12.0_arm64.deb">Ubuntu · ARM64</a>, and <a href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.0/nereusd_2026.12.0_amd64.deb">Ubuntu · AMD64</a>. Follow the <a href="/guides/install-core-sbc.html">Core installation guide</a> for setup and signature verification. For iPhone and iPad, <a href="https://testflight.apple.com/join/61K3p3xn">join the public TestFlight preview</a>; mobile installation is separate from desktop and Core packages.</p>
 
         <p class="radios__note" data-reveal>
           On first launch NereusSDR measures the fastest FFT plans for your processor. That can take up to
@@ -826,21 +859,21 @@
 <pre><code><span class="c"># macOS</span>
 curl -fsSLO https://nereussdr.com/nereussdr-signing-key.asc
 gpg --import nereussdr-signing-key.asc
-gpg --verify <span data-version-swap>NereusSDR-2026.11.1</span>-macOS-apple-silicon.dmg.asc</code></pre>
+gpg --verify <span data-version-swap>NereusSDR-2026.12.0</span>-macOS-apple-silicon.dmg.asc</code></pre>
               </div>
               <div class="code" role="tabpanel" id="v-linux" aria-labelledby="tab-v-linux">
                 <button class="copy" type="button" data-copy>Copy</button>
 <pre><code><span class="c"># Linux</span>
 curl -fsSLO https://nereussdr.com/nereussdr-signing-key.asc
 gpg --import nereussdr-signing-key.asc
-gpg --verify <span data-version-swap>NereusSDR-2026.11.1</span>-x86_64.AppImage.asc</code></pre>
+gpg --verify <span data-version-swap>NereusSDR-2026.12.0</span>-x86_64.AppImage.asc</code></pre>
               </div>
               <div class="code" role="tabpanel" id="v-win" aria-labelledby="tab-v-win">
                 <button class="copy" type="button" data-copy>Copy</button>
 <pre><code><span class="c"># Windows: PowerShell, with Gpg4win installed</span>
 curl.exe -fsSLO https://nereussdr.com/nereussdr-signing-key.asc
 gpg --import nereussdr-signing-key.asc
-gpg --verify <span data-version-swap>NereusSDR-2026.11.1</span>-Windows-x64-setup.exe.asc</code></pre>
+gpg --verify <span data-version-swap>NereusSDR-2026.12.0</span>-Windows-x64-setup.exe.asc</code></pre>
               </div>
             </div>
           </div>
@@ -862,7 +895,7 @@ cmake --build build
               </div>
               <p class="panel__foot">
                 Or take the signed source tarball from the release:
-                <a data-asset="source.tar.gz" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.11.1/NereusSDR-2026.11.1-source.tar.gz"><span data-version-swap>NereusSDR-2026.11.1</span>-source.tar.gz</a>
+                <a data-asset="source.tar.gz" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.0/NereusSDR-2026.12.0-source.tar.gz"><span data-version-swap>NereusSDR-2026.12.0</span>-source.tar.gz</a>
               </p>
             </div>
           </div>
