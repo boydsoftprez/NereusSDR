@@ -3396,6 +3396,19 @@ nereus_add_test(tst_fft_topology)
 # [@0cd4559]; see docs/attribution/aethersdr-reconciliation.md Bucket A.
 nereus_add_test(tst_pan_floating_window)
 
+# ── Pan container plan phase 1: a pan lent to a container ───────────────────
+# PanadapterStack lend/reclaim and the PanadapterSlot container item
+# (docs/architecture/2026-12-04-pan-container-workspace-plan.md).
+nereus_add_test(tst_panadapter_stack_lending)
+
+# Container zoom: a widget tree zoomed in place (WidgetZoom), for applets in
+# a Place Free container (docs/architecture/2026-12-04-pan-container-workspace-plan.md).
+nereus_add_test(tst_widget_zoom)
+
+# Button colours for container items (ButtonColours): TX Keying, VOX, Chain
+# and Roundtable controls take the RX Filter item's colour choices.
+nereus_add_test(tst_button_colours)
+
 # ── Phase 3P-F Task 5a: ApolloController model ───────────────────────────────
 # Smoke test: defaults all-off (present/filter/tuner = false), individual setter
 # signal emission (idempotent no-fire), and per-MAC AppSettings persistence round-trip.

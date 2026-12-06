@@ -1,5 +1,15 @@
 // no-port-check: NereusSDR-original lossless presentation JSON codec.
 // Modification history (NereusSDR):
+//   2026-12-05 - Container borders: one workspace switch puts a light border
+//                 on every container (colour chosen once), saved per
+//                 profile. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-04 - WorkspaceArrangement::canvasColor ("canvasColor", a valid
+//                 colour name or absent). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-04 - Pan container plan phase 2: WorkspaceArrangement::panAreaHidden,
+//                 the Containers > Show Main Pan Area switch, per workspace.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-25 - decodeEntry runs migrateEntryOnLoad on every entry it
 //                 decodes. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -33,6 +43,7 @@
 #include "ContainerContentRegistry.h"
 #include "ContentEntryMigration.h"
 #include "core/LogCategories.h"
+#include <QColor>
 #include <QUuid>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -49,7 +60,7 @@ const QStringList kContainerFields{"id", "name", "contents", "layout", "dockMode
                                    "config"};
 const QStringList kScreenFields{"name", "serial", "geometry"};
 const QStringList kHomeFields{"dockMode", "edge", "before", "after", "geometry", "geometryPane"};
-const QStringList kArrangementFields{"strips", "gridAlignment"};
+const QStringList kArrangementFields{"strips", "gridAlignment", "panAreaHidden", "canvasColor"};
 const QStringList kStripFields{"thickness", "extents"};
 
 // Edge names as saved. Right is the default and is never written.
@@ -291,6 +302,16 @@ bool decodeArrangement(const QJsonValue& value, WorkspaceArrangement& arrangemen
     if (!boolField(object, "gridAlignment", arrangement.gridAlignment)) {
         return false;
     }
+    if (!boolField(object, "panAreaHidden", arrangement.panAreaHidden)) {
+        return false;
+    }
+    if (object.contains("canvasColor")) {
+        const QJsonValue color = object["canvasColor"];
+        if (!color.isString() || !QColor::isValidColorName(color.toString())) {
+            return false;
+        }
+        arrangement.canvasColor = color.toString();
+    }
     if (object.contains("strips")) {
         if (!object["strips"].isObject()) {
             return false;
@@ -347,6 +368,12 @@ QJsonObject encodeArrangement(const WorkspaceArrangement& arrangement)
     }
     if (arrangement.gridAlignment) {
         object["gridAlignment"] = true;
+    }
+    if (arrangement.panAreaHidden) {
+        object["panAreaHidden"] = true;
+    }
+    if (!arrangement.canvasColor.isEmpty()) {
+        object["canvasColor"] = arrangement.canvasColor;
     }
     return object;
 }

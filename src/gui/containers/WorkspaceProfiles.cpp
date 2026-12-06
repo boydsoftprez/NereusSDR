@@ -7,6 +7,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-04 - Pan container plan phase 4: createBlank, an Empty profile
+//                 with the main pan area off (a blank canvas), and the summary
+//                 says when a profile has no main pan area. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-11 - captureLive's note: the snapshot holds remembered places.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-08 - Review fixes: settled suppression lift, checked
@@ -307,7 +311,10 @@ QString WorkspaceProfiles::summaryFor(const WorkspaceDocument& workspace)
         }
     }
     if (parts.isEmpty()) {
-        return QStringLiteral("No containers");
+        parts.append(QStringLiteral("No containers"));
+    }
+    if (workspace.arrangement.panAreaHidden) {
+        parts.append(QStringLiteral("No main pan area"));
     }
     return parts.join(QStringLiteral(" · "));
 }
@@ -538,6 +545,16 @@ WorkspaceProfiles::Result WorkspaceProfiles::save()
 
 WorkspaceProfiles::Result WorkspaceProfiles::createEmpty(const QString& name)
 {
+    return createWithout(name, false);
+}
+
+WorkspaceProfiles::Result WorkspaceProfiles::createBlank(const QString& name)
+{
+    return createWithout(name, true);
+}
+
+WorkspaceProfiles::Result WorkspaceProfiles::createWithout(const QString& name, bool panAreaHidden)
+{
     if (name.trimmed().isEmpty()) {
         return fail(Status::Invalid, QStringLiteral("A profile needs a name"));
     }
@@ -560,6 +577,7 @@ WorkspaceProfiles::Result WorkspaceProfiles::createEmpty(const QString& name)
     created.name = name.trimmed();
     created.savedAt = now();
     created.workspace = emptyFrom(live);
+    created.workspace.arrangement.panAreaHidden = panAreaHidden;
     if (Result applied = applyLive(created); !applied.ok()) {
         return applied;
     }

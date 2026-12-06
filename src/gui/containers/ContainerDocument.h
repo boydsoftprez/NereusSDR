@@ -1,6 +1,16 @@
 #pragma once
 // no-port-check: NereusSDR-original GUI presentation value records.
 // Modification history (NereusSDR):
+//   2026-12-05 - Container borders: one workspace switch puts a light border
+//                 on every container (colour chosen once), saved per
+//                 profile. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-04 - WorkspaceArrangement::canvasColor, the Blank Canvas
+//                 background, per workspace. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-04 - Pan container plan phase 2: WorkspaceArrangement::panAreaHidden,
+//                 the Containers > Show Main Pan Area switch, per workspace.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-11 - SavedScreen::extensions: unknown keys inside "screen" are
 //                 kept. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -126,8 +136,18 @@ struct EdgeStripLayout {
 struct WorkspaceArrangement {
     QMap<DockEdge, EdgeStripLayout> strips;
     bool gridAlignment = false;
+    // Pan container plan phase 2: the console's own pan stack is hidden and
+    // its column is an empty canvas for free containers. Pans can still be
+    // shown in containers. Not written while false.
+    bool panAreaHidden = false;
+    // The colour of that canvas (where the main pan area is), "#rrggbb".
+    // Empty is the window's own background. Not written while empty.
+    QString canvasColor;
     QJsonObject extensions;
-    bool isEmpty() const { return strips.isEmpty() && !gridAlignment && extensions.isEmpty(); }
+    bool isEmpty() const
+    {
+        return strips.isEmpty() && !gridAlignment && !panAreaHidden && canvasColor.isEmpty() && extensions.isEmpty();
+    }
     bool operator==(const WorkspaceArrangement&) const = default;
 };
 

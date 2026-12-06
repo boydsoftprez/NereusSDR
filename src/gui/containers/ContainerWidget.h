@@ -11,6 +11,27 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-05 - Container borders: one workspace switch puts a light border
+//                 on every container (colour chosen once), saved per
+//                 profile. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-05 - Group selection in Arrange: a free container is selected
+//                 by Cmd/Shift-click on its header or a box drawn on the
+//                 canvas, shows the accent outline, and moves with the
+//                 others. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-05 - Container zoom: a Place Free container's applets zoom
+//                 with it (WidgetZoom), set by the Arrange corner grip and
+//                 saved per container (config "zoom"). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Blank Canvas: no edge docking at all (JJ: remove it
+//                 entirely). No Move to Edge in the container menu, and no
+//                 edge or strip takes a drop while arranging. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Free sizing: a free container on a Blank Canvas (main pan
+//                 area off) resizes freely, narrower than its content, which
+//                 scrolls. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-01 - Review fixes (PR 824): m_reconciledConnection;
 //                 qrzPlaceToRemember is const and trackQrzExpandedWidth
 //                 keeps the expanded width while collapsed. J.J. Boyd
@@ -275,6 +296,35 @@ public:
     // kMinContainerWidth, in every dock mode.
     void setContentMinimumWidth(int width);
     int contentMinimumWidth() const { return m_contentMinimumWidth; }
+    /// Free sizing (2026-12-05, JJ: "on a free-form layout, all the
+    /// containers should be scalable"): the content's width is no longer a
+    /// minimum and the 260 px floor drops to kFreeMinContainerWidth, so the
+    /// operator can size the container freely; content wider than it
+    /// scrolls (ContainerContentHost::setFreeSizing). The manager turns it
+    /// on for every Place Free container.
+    void setFreeSizing(bool on);
+    bool freeSizing() const { return m_freeSizing; }
+    static constexpr int kFreeMinContainerWidth = 120;
+    /// Dynamic properties (QColor) this container sets on itself: the
+    /// backdrop behind its content, top to bottom of the container (the
+    /// glass plate, or the chosen background as both). Unset where nothing
+    /// is behind. Read by NereusBandButtonItem by name, so the meters need
+    /// no container header.
+    static constexpr const char* kBackdropTopProperty = "nereusContainerBackdropTop";
+    static constexpr const char* kBackdropBottomProperty = "nereusContainerBackdropBottom";
+    /// The Border setting's edge colour: light, so it shows on the canvas.
+    static constexpr const char* kBorderColour = "#8b98a6";
+    /// Whether the workspace menu offers Move to Edge. Off on a Blank
+    /// Canvas, where nothing docks (JJ, 2026-12-05).
+    void setEdgeMovesOffered(bool offered) { m_edgeMovesOffered = offered; }
+    /// Container zoom (JJ, 2026-12-05): the content zoomed by this factor
+    /// (ContainerContentHost::setContentZoom). In Arrange, dragging a free
+    /// container's corner grip sets it -- the container and its applets
+    /// grow and shrink together -- while the right and bottom edges resize
+    /// without zooming. Saved per container (config "zoom").
+    void setContentZoom(double zoom);
+    double contentZoom() const { return m_contentZoom; }
+    bool edgeMovesOffered() const { return m_edgeMovesOffered; }
 
     // --- Axis Lock ---
     AxisLock axisLock() const { return m_axisLock; }
@@ -288,6 +338,10 @@ public:
     // --- Container Properties ---
     QColor backgroundColor() const {return m_backgroundColor;}
     void setBackgroundColor(const QColor& color);
+    /// The Border setting's colour. Invalid is the default light
+    /// kBorderColour. Saved as config "borderColor".
+    QColor borderColor() const { return m_borderColor; }
+    void setBorderColor(const QColor& color);
     // When set, a popped-out or floating window leaves the area around the
     // meter clear. Docked containers keep their background. The meter still
     // paints itself.
@@ -359,6 +413,11 @@ public:
     // while minimised) and 0 when it is hidden. A hidden header drawn
     // while arranging lies over the content and reserves nothing.
     int headerExtent() const;
+    // The border's share of the container's size, both sides together (2 px
+    // for a 1 px border); the content sits inside it.
+    int frameExtent() const { return 2 * m_frameInset; }
+    // Everything around the content, top to bottom: the header and the border.
+    int chromeExtent() const { return headerExtent() + frameExtent(); }
     // App-level Arrange (ContainerManager::setArrangeMode): every header
     // shows, the outline and the inside resize handles appear. Not saved.
     void setArrangeActive(bool active);
@@ -440,6 +499,10 @@ public:
     // (setup.cs:24443). Cleared on dialog close.
     bool isHighlighted() const { return m_highlighted; }
     void setHighlighted(bool highlighted);
+    /// Group selection in Arrange (JJ, 2026-12-05): the accent outline, as
+    /// a highlighted container shows. Runtime only.
+    void setGroupSelected(bool selected);
+    bool isGroupSelected() const { return m_groupSelected; }
 
     // --- Docked Position (overlay mode only) ---
     QPoint dockedLocation() const { return m_dockedLocation; }
@@ -496,6 +559,10 @@ signals:
     void edgeDragMoved(const QPoint& globalPos);
     void edgeDragFinished(const QPoint& globalPos);
     void edgeDragCancelled();
+    /// A Cmd- or Shift-click on the header in Arrange: press and release
+    /// without moving. The manager adds or removes the container from the
+    /// group selection.
+    void groupSelectClicked();
     void floatRequested();
     void dockRequested();
     void settingsRequested();
@@ -561,6 +628,8 @@ private:
     void updateTitleBar();
     void updateTitle();
     void setupBorder();
+    // Holds the content inside a `width` px border.
+    void setFrameInset(int width);
     void applyContentBackground();
     // The container's one style sheet: m_frameRule, then the rules for the
     // title bar, its label and buttons, the content holder (m_holderRule),
@@ -600,6 +669,12 @@ private:
     QString m_id;
     int m_rxSource{1};
     int m_contentMinimumWidth{0};
+    int m_frameInset{0};              // border width the content is held inside
+    bool m_freeSizing{false};
+    bool m_edgeMovesOffered{true};
+    double m_contentZoom{1.0};
+    double m_zoomStart{1.0};
+    bool m_zoomResize{false};
 
     // --- State ---
     DockMode m_dockMode{DockMode::OverlayDocked};
@@ -609,7 +684,7 @@ private:
     bool m_pinOnTop{false};
 
     // --- Properties (defaults from Thetis ucMeter.cs:95-103) ---
-    bool m_border{true};
+    bool m_border{false};             // off unless chosen (JJ, 2026-12-06)
     bool m_noControls{false};
     bool m_locked{false};
     bool m_enabled{true};
@@ -629,7 +704,10 @@ private:
     // The content host's reconciled signal, dropped when the content changes.
     QMetaObject::Connection m_reconciledConnection;
     bool m_highlighted{false};        // runtime only, not persisted
+    bool m_groupSelected{false};      // runtime only, not persisted
+    Qt::KeyboardModifiers m_pressModifiers;
     QColor m_backgroundColor{0x0f, 0x0f, 0x1a};
+    QColor m_borderColor;             // invalid: kBorderColour
     bool m_clearFloatingBackground{false};
 
     // --- Drag/Resize state ---

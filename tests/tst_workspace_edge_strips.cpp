@@ -41,6 +41,7 @@
 #include <QApplication>
 #include <QLabel>
 #include <QMainWindow>
+#include <QMouseEvent>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSplitter>
@@ -455,7 +456,8 @@ private slots:
             QVERIFY2(content + headerExtent + kPadding > EdgeDockStrip::kEndThicknessPx,
                      qPrintable(QString::number(content)));
             EdgeDockStrip* strip = f.area->strip(DockEdge::Top);
-            QCOMPARE(strip->height(), content + headerExtent + kPadding);
+            // The border, when on, is held outside the content.
+            QCOMPARE(strip->height(), content + top->chromeExtent() + kPadding);
             QVERIFY(top->contentHolder()->height() >= content);
             // Made smaller by the user, the content scrolls instead of clipping.
             const int smaller = content + headerExtent + kPadding - 30;
@@ -871,6 +873,308 @@ private slots:
         target = f.area->dropTargetAt(f.window.mapToGlobal(QPoint(f.window.width() + 200, 40)));
         QVERIFY(!target.valid);
         QVERIFY(target.detach);
+    }
+
+    // On a Blank Canvas nothing docks (JJ, 2026-12-05: "remove it
+    // entirely"). With the main pan area off no edge takes a drop -- no hot
+    // zone, no band, not even a strip that is shown -- and the container
+    // menu offers no Move to Edge. Turning the area back on restores both.
+    void blankCanvasDocksNothing()
+    {
+        EdgeFixture f;
+        QVERIFY(f.commit({f.container("main", DockEdge::Right)}));
+        f.show();
+        const QRect r = f.area->rect();
+        const QPoint nearTop = areaGlobal(f.area, QPoint(r.center().x() - 150, 10));
+        const QPoint nearLeft = areaGlobal(f.area, QPoint(10, r.center().y()));
+        const QPoint nearBottom = areaGlobal(f.area, QPoint(r.center().x() - 150, r.height() - 10));
+        ContainerWidget* main = f.manager->container("main");
+        QVERIFY(main);
+        const QPoint onStrip = areaGlobal(f.area, main->mapTo(f.area, main->rect().center()));
+        QVERIFY(f.area->dropTargetAt(nearTop).valid);
+        QVERIFY(f.area->dropTargetAt(onStrip).valid);
+        QVERIFY(main->edgeMovesOffered());
+
+        f.manager->setPanAreaShown(false);
+        settle();
+
+        for (DockEdge edge : {DockEdge::Left, DockEdge::Right, DockEdge::Top, DockEdge::Bottom}) {
+            QVERIFY(!f.area->edgeTargetable(edge));
+        }
+        for (const QPoint& p : {nearTop, nearLeft, nearBottom, onStrip}) {
+            QVERIFY(!f.area->dropTargetAt(p).valid);
+        }
+        QVERIFY(!main->edgeMovesOffered());
+
+        f.manager->setPanAreaShown(true);
+        settle();
+        const auto top = f.area->dropTargetAt(nearTop);
+        QVERIFY(top.valid);
+        QCOMPARE(top.edge, DockEdge::Top);
+        const auto left = f.area->dropTargetAt(nearLeft);
+        QVERIFY(left.valid);
+        QCOMPARE(left.edge, DockEdge::Left);
+        QVERIFY(f.area->dropTargetAt(onStrip).valid);
+        QVERIFY(main->edgeMovesOffered());
+    }
+
+    // A new container made free (New Container on a Blank Canvas) opens in
+    // the middle of the canvas, not at the corner.
+    void aNewFreeContainerOpensInTheMiddleOfTheCanvas()
+    {
+        EdgeFixture f;
+        QVERIFY(f.commit({f.container("main", DockEdge::Right)}));
+        f.show();
+        ContainerWidget* c = f.manager->createContainer(1, DockMode::OverlayDocked);
+        QVERIFY(c);
+        settle();
+        ContainerDocument made;
+        for (const auto& d : f.store.snapshot().containers) {
+            if (d.id == c->id()) { made = d; }
+        }
+        QCOMPARE(made.dockMode, DockMode::OverlayDocked);
+        QVERIFY(made.geometry.isValid());
+        const QRect pane = f.center->rect();
+        QVERIFY(pane.contains(made.geometry));
+        QVERIFY(qAbs(made.geometry.center().x() - pane.center().x()) < 40);
+        QVERIFY(qAbs(made.geometry.center().y() - pane.center().y()) < 40);
+    }
+
+    // JJ, 2026-12-05: every Place Free container sizes freely, narrower
+    // than its content (wide applets such as PureSignal held it there) and
+    // down to about its header; the content scrolls. Docked containers keep
+    // the content minimum (JJ, 2026-10-08), with the main pan area on or off.
+    void freeContainersSizeFreely()
+    {
+        EdgeFixture f;
+        ContainerDocument free = f.container("free", DockEdge::Right);
+        free.dockMode = DockMode::OverlayDocked;
+        free.geometry = QRect(40, 40, 600, 300);
+        QVERIFY(f.commit({f.container("main", DockEdge::Right), free}));
+        f.show();
+        ContainerWidget* c = f.manager->container("free");
+        ContainerWidget* docked = f.manager->container("main");
+        QVERIFY(c && docked);
+        c->setContentMinimumWidth(600);       // a wide applet's need
+        docked->setContentMinimumWidth(600);
+
+        for (const bool areaShown : {true, false}) {
+            f.manager->setPanAreaShown(areaShown);
+            settle();
+            QVERIFY(c->freeSizing());
+            QVERIFY(!docked->freeSizing());
+            QCOMPARE(c->minimumWidth(), ContainerWidget::kFreeMinContainerWidth);
+            QCOMPARE(docked->minimumWidth(), 600 + docked->frameExtent());  // and its border
+            c->resize(200, 40);
+            settle();
+            QCOMPARE(c->width(), 200);
+            QVERIFY2(c->height() <= 50, qPrintable(QString::number(c->height())));
+            auto* host = qobject_cast<ContainerContentHost*>(c->content());
+            QVERIFY(host);
+            auto* scroll = host->findChild<QScrollArea*>();
+            QVERIFY(scroll);
+            QCOMPARE(scroll->horizontalScrollBarPolicy(), Qt::ScrollBarAsNeeded);
+        }
+    }
+
+    // Bench report 2026-12-05: a new container set to Overlay in its
+    // settings never showed. The Placement change keeps the container's
+    // place, and a window's place is on the screen: read in the pane it
+    // was off the canvas. Made free with no place inside the pane, it is
+    // centred there; one already free keeps the place it has.
+    void aContainerMadeFreeOffThePaneIsCentred()
+    {
+        EdgeFixture f;
+        ContainerDocument window = f.container("window", DockEdge::Right);
+        window.dockMode = DockMode::Floating;
+        window.geometry = QRect(1500, 900, 400, 300);   // screen coordinates
+        QVERIFY(f.commit({f.container("main", DockEdge::Right), window}));
+        f.show();
+
+        WorkspaceDocument d = f.store.snapshot();
+        for (auto& c : d.containers) {
+            if (c.id == "window") { c.dockMode = DockMode::OverlayDocked; }
+        }
+        QCOMPARE(f.manager->commitWorkspace(d, d.revision).status, CommitStatus::Saved);
+        settle();
+
+        ContainerDocument made;
+        for (const auto& c : f.store.snapshot().containers) {
+            if (c.id == "window") { made = c; }
+        }
+        const QRect pane = f.center->rect();
+        QCOMPARE(made.dockMode, DockMode::OverlayDocked);
+        QVERIFY2(pane.contains(made.geometry), qPrintable(QStringLiteral("%1,%2 %3x%4").arg(made.geometry.x())
+            .arg(made.geometry.y()).arg(made.geometry.width()).arg(made.geometry.height())));
+        QCOMPARE(made.geometry.size(), QSize(400, 300));
+        ContainerWidget* shown = f.manager->container("window");
+        QVERIFY(shown && shown->isVisible());
+        QVERIFY(QRect(QPoint(), f.center->size()).contains(shown->geometry()));
+
+        // Already free: a commit keeps its place, even one the pane clips.
+        d = f.store.snapshot();
+        for (auto& c : d.containers) {
+            if (c.id == "window") { c.geometry = QRect(pane.width() - 100, 20, 400, 300); }
+        }
+        QCOMPARE(f.manager->commitWorkspace(d, d.revision).status, CommitStatus::Saved);
+        for (const auto& c : f.store.snapshot().containers) {
+            if (c.id == "window") { QCOMPARE(c.geometry.x(), pane.width() - 100); }
+        }
+    }
+
+    // JJ, 2026-12-05: move a group of containers at once. In Arrange,
+    // Cmd-click (or Shift-click) on a header or a box on the canvas selects
+    // free containers; dragging one moves them all by the same offset, kept
+    // on the canvas, saved once; Esc, a click on empty canvas or leaving
+    // Arrange clears the selection.
+    void aGroupOfFreeContainersMovesTogether()
+    {
+        EdgeFixture f;
+        const auto freeAt = [&f](const char* id, const QRect& geometry) {
+            ContainerDocument c = f.container(id, DockEdge::Right);
+            c.dockMode = DockMode::OverlayDocked;
+            c.geometry = geometry;
+            return c;
+        };
+        QVERIFY(f.commit({f.container("main", DockEdge::Right), freeAt("a", QRect(40, 40, 200, 120)),
+                          freeAt("b", QRect(300, 60, 200, 120)), freeAt("c", QRect(40, 400, 200, 120))}));
+        f.manager->setPanAreaShown(false);
+        f.show();
+        settle();
+        ContainerWidget* a = f.manager->container("a");
+        ContainerWidget* b = f.manager->container("b");
+        ContainerWidget* c = f.manager->container("c");
+        QVERIFY(a && b && c);
+        const QPoint aAt = a->pos(), bAt = b->pos(), cAt = c->pos();
+        f.manager->setArrangeMode(true);
+        settle();
+
+        const auto send = [](QWidget* target, QEvent::Type type, const QPoint& global,
+                             Qt::MouseButtons buttons, Qt::KeyboardModifiers modifiers) {
+            QMouseEvent event(type, target->mapFromGlobal(global), global, Qt::LeftButton, buttons, modifiers);
+            QApplication::sendEvent(target, &event);
+        };
+        const auto click = [&send](QWidget* target, const QPoint& global, Qt::KeyboardModifiers modifiers) {
+            send(target, QEvent::MouseButtonPress, global, Qt::LeftButton, modifiers);
+            send(target, QEvent::MouseButtonRelease, global, Qt::NoButton, modifiers);
+        };
+        const auto headerPoint = [](ContainerWidget* w) {
+            QWidget* h = w->workspaceHeader();
+            return h->mapToGlobal(QPoint(h->width() / 2, h->height() / 2));
+        };
+
+        // Cmd-click two headers.
+        click(a->workspaceHeader(), headerPoint(a), Qt::ControlModifier);
+        click(b->workspaceHeader(), headerPoint(b), Qt::ControlModifier);
+        settle();
+        QCOMPARE(f.manager->groupSelection(), (QStringList{"a", "b"}));
+        QVERIFY(a->isGroupSelected() && b->isGroupSelected() && !c->isGroupSelected());
+
+        // Drag a: b comes along by the same offset; c stays.
+        const QPoint grab = headerPoint(a);
+        send(a->workspaceHeader(), QEvent::MouseButtonPress, grab, Qt::LeftButton, Qt::NoModifier);
+        for (int i = 1; i <= 10; ++i) {
+            send(a->workspaceHeader(), QEvent::MouseMove, grab + QPoint(6 * i, 4 * i), Qt::LeftButton, Qt::NoModifier);
+        }
+        send(a->workspaceHeader(), QEvent::MouseButtonRelease, grab + QPoint(60, 40), Qt::NoButton, Qt::NoModifier);
+        settle();
+        QCOMPARE(a->pos(), aAt + QPoint(60, 40));
+        QCOMPARE(b->pos(), bAt + QPoint(60, 40));
+        QCOMPARE(c->pos(), cAt);
+        const auto savedBoth = [&f] {
+            QRect first;
+            QRect second;
+            for (const auto& d : f.store.snapshot().containers) {
+                if (d.id == "a") { first = d.geometry; }
+                if (d.id == "b") { second = d.geometry; }
+            }
+            return first.topLeft() == QPoint(100, 80) && second.topLeft() == QPoint(360, 100);
+        };
+        QTRY_VERIFY(savedBoth());
+
+        // Dragged far right, the group stops at the canvas edge together.
+        const QPoint grab2 = headerPoint(a);
+        send(a->workspaceHeader(), QEvent::MouseButtonPress, grab2, Qt::LeftButton, Qt::NoModifier);
+        send(a->workspaceHeader(), QEvent::MouseMove, grab2 + QPoint(20, 0), Qt::LeftButton, Qt::NoModifier);
+        send(a->workspaceHeader(), QEvent::MouseMove, grab2 + QPoint(5000, 0), Qt::LeftButton, Qt::NoModifier);
+        send(a->workspaceHeader(), QEvent::MouseButtonRelease, grab2 + QPoint(5000, 0), Qt::NoButton, Qt::NoModifier);
+        settle();
+        QCOMPARE(b->x() + b->width(), f.center->width());
+        QCOMPARE(b->x() - a->x(), bAt.x() - aAt.x());   // spacing kept
+
+        // A click on empty canvas clears; a box selects what it touches.
+        QWidget* pane = f.center;
+        const QPoint empty = pane->mapToGlobal(QPoint(10, pane->height() - 10));
+        QVERIFY(!pane->childAt(pane->mapFromGlobal(empty)));
+        click(pane, empty, Qt::NoModifier);
+        QVERIFY(f.manager->groupSelection().isEmpty());
+        QVERIFY(!a->isGroupSelected());
+        const QPoint from = pane->mapToGlobal(QPoint(5, c->y() - 10));
+        const QPoint to = pane->mapToGlobal(QPoint(c->x() + 20, c->y() + 20));
+        QVERIFY(!pane->childAt(pane->mapFromGlobal(from)));
+        send(pane, QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::NoModifier);
+        send(pane, QEvent::MouseMove, to, Qt::LeftButton, Qt::NoModifier);
+        send(pane, QEvent::MouseButtonRelease, to, Qt::NoButton, Qt::NoModifier);
+        QCOMPARE(f.manager->groupSelection(), (QStringList{"c"}));
+
+        // Leaving Arrange clears it.
+        f.manager->setArrangeMode(false);
+        settle();
+        QVERIFY(f.manager->groupSelection().isEmpty());
+        QVERIFY(!c->isGroupSelected());
+    }
+
+    // JJ, 2026-12-05: one switch puts a light border on every container,
+    // docked or free, in one colour; off, each container's own Border
+    // setting stands again.
+    // The container settings Border box draws a light edge that the
+    // content does not cover, docked, free and clear alike (JJ, 2026-12-05).
+    void theBorderSettingDrawsALightEdgeOrItsOwnColour()
+    {
+        EdgeFixture f;
+        ContainerDocument docked = f.container("main", DockEdge::Right);
+        ContainerDocument free = f.container("free", DockEdge::Right);
+        free.dockMode = DockMode::OverlayDocked;
+        free.geometry = QRect(40, 40, 200, 120);
+        // A clear background (the applet containers) draws it too.
+        ContainerDocument clear = f.container("clear", DockEdge::Right);
+        clear.dockMode = DockMode::OverlayDocked;
+        clear.geometry = QRect(300, 40, 200, 120);
+        clear.config["clearFloatingBackground"] = true;
+        docked.config["border"] = false;
+        free.config["border"] = false;
+        clear.config["border"] = false;
+        QVERIFY(f.commit({docked, free, clear}));
+        f.show();
+        const QColor light(QString::fromLatin1(ContainerWidget::kBorderColour));
+        const auto edgeIsLight = [&light](ContainerWidget* w) {
+            const QImage image = w->grab().toImage();
+            const QColor left = image.pixelColor(0, image.height() / 2);
+            const QColor top = image.pixelColor(image.width() / 2, 0);
+            return left == light && top == light;
+        };
+        for (const char* id : {"main", "free", "clear"}) {
+            ContainerWidget* w = f.manager->container(QString::fromLatin1(id));
+            QVERIFY(w);
+            QVERIFY2(!edgeIsLight(w), id);
+            WorkspaceDocument draft = f.store.snapshot();
+            for (ContainerDocument& d : draft.containers) {
+                if (d.id == QLatin1String(id)) { d.config["border"] = true; }
+            }
+            QCOMPARE(f.manager->commitWorkspace(draft, draft.revision).status, CommitStatus::Saved);
+            settle();
+            QVERIFY(w->hasBorder());
+            QVERIFY2(edgeIsLight(w), id);
+            // Its own colour, chosen in its settings.
+            draft = f.store.snapshot();
+            for (ContainerDocument& d : draft.containers) {
+                if (d.id == QLatin1String(id)) { d.config["borderColor"] = QStringLiteral("#ff4000"); }
+            }
+            QCOMPARE(f.manager->commitWorkspace(draft, draft.revision).status, CommitStatus::Saved);
+            settle();
+            const QImage image = w->grab().toImage();
+            QCOMPARE(image.pixelColor(0, image.height() / 2), QColor(QStringLiteral("#ff4000")));
+        }
     }
 
     void headerDragCommitsOnlyOnAValidRelease()

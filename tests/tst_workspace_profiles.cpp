@@ -221,6 +221,75 @@ private slots:
         QCOMPARE(filterSpy.count(), 0);
     }
 
+    // Pan container plan phase 4: Blank Canvas is Empty with the main pan
+    // area off, and the area comes back with the profile it belongs to.
+    void blankCanvasHidesThePanAreaAndSwitchingBackShowsIt()
+    {
+        ProfilesFixture f;
+        QVERIFY(f.commitA());
+        WorkspaceProfiles profiles(f.settings, f.manager.get());
+        QVERIFY(profiles.load().ok());
+        const QString first = profiles.activeId();
+        QVERIFY(f.manager->panAreaShown());
+        QSignalSpy announced(f.manager.get(), &ContainerManager::panAreaShownChanged);
+
+        const auto blank = profiles.createBlank(QStringLiteral("Canvas"));
+        QVERIFY2(blank.ok(), qPrintable(blank.error));
+        settle();
+
+        QCOMPARE(profiles.activeId(), blank.id);
+        QVERIFY(!f.manager->panAreaShown());
+        QVERIFY(!announced.isEmpty());
+        QCOMPARE(announced.last().at(0).toBool(), false);
+        const WorkspaceDocument canvas = f.store.snapshot();
+        for (const ContainerDocument& d : canvas.containers) {
+            QVERIFY2(!d.visible, qPrintable(d.id));
+        }
+        QCOMPARE(profiles.summary(blank.id), QStringLiteral("No containers · No main pan area"));
+
+        QVERIFY(profiles.switchTo(first).ok());
+        settle();
+        QVERIFY(f.manager->panAreaShown());
+        QCOMPARE(announced.last().at(0).toBool(), true);
+        QVERIFY(!profiles.summary(first).contains(QStringLiteral("pan area")));
+
+        // Empty keeps the console's pan area.
+        const auto empty = profiles.createEmpty(QStringLiteral("Empty"));
+        QVERIFY(empty.ok());
+        settle();
+        QVERIFY(f.manager->panAreaShown());
+        QCOMPARE(profiles.summary(empty.id), QStringLiteral("No containers"));
+    }
+
+    // The canvas colour belongs to the profile it was set in.
+    void canvasColorSwitchesWithTheProfile()
+    {
+        ProfilesFixture f;
+        QVERIFY(f.commitA());
+        WorkspaceProfiles profiles(f.settings, f.manager.get());
+        QVERIFY(profiles.load().ok());
+        const QString first = profiles.activeId();
+        const auto blank = profiles.createBlank(QStringLiteral("Canvas"));
+        QVERIFY(blank.ok());
+        settle();
+        QSignalSpy announced(f.manager.get(), &ContainerManager::canvasColorChanged);
+
+        f.manager->setCanvasColor(QColor(QStringLiteral("#3c1a2b")));
+        settle();
+        QCOMPARE(announced.size(), 1);
+        QVERIFY(profiles.save().ok());
+
+        QVERIFY(profiles.switchTo(first).ok());
+        settle();
+        QVERIFY(!f.manager->canvasColor().isValid());
+        QCOMPARE(announced.size(), 2);
+
+        QVERIFY(profiles.switchTo(blank.id).ok());
+        settle();
+        QCOMPARE(f.manager->canvasColor(), QColor(QStringLiteral("#3c1a2b")));
+        QCOMPARE(announced.size(), 3);
+    }
+
     void stripSizesStayWithTheirProfile()
     {
         // Two left containers; one profile drags the strip and its split,
