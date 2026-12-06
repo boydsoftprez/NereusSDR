@@ -30,6 +30,9 @@
 //               1024 px splash is its own file so the app icon stays
 //               plain. J.J. Boyd (KG4VCF), AI-assisted via Claude Code /
 //               Opus 5.5.
+//   2026-12-06: A round splash with a progress ring that fills one step at a
+//               time as startup goes on. DH1KLM, AI-assisted via OpenAI
+//               Codex.
 // =================================================================
 
 #include "gui/StartupSplash.h"

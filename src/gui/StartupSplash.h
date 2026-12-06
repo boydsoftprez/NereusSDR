@@ -28,6 +28,9 @@
 //   2026-12-01: On macOS the splash is ordered on screen as it paints, so
 //               it is visible while the main window is built. Brian Sutton
 //               (W4KZO), AI-assisted via xAI Grok.
+//   2026-12-06: A round splash with a progress ring that fills one step at a
+//               time as startup goes on. DH1KLM, AI-assisted via OpenAI
+//               Codex.
 // =================================================================
 
 #include "NereusGuiExport.h"
