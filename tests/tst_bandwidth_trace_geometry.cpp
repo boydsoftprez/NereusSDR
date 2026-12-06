@@ -7,6 +7,10 @@
 //                 corners leave no gap, short curves give nothing, and 400
 //                 points build in under half a millisecond. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-03 - A realtime test: the half-millisecond build is timed
+//                 alone, after the other tests, and a failure prints the
+//                 load average. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 #include <QtTest>
 #include <QElapsedTimer>
 
@@ -15,6 +19,8 @@
 #include <numbers>
 
 #include "gui/widgets/BandwidthTraceGeometry.h"
+
+#include "RealtimeTestLoad.h"
 
 using namespace NereusSDR;
 
@@ -127,6 +133,8 @@ class TstBandwidthTraceGeometry : public QObject {
     Q_OBJECT
 
 private slots:
+    void cleanup() { NereusSDR::RealtimeTestLoad::printLoadAverageIfFailed(); }
+
     void theFillRunsFromTheCurveToThePlotFoot()
     {
         const BandwidthTraceStyle style = testStyle();
