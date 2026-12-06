@@ -7453,8 +7453,9 @@ private slots:
         QTest::addColumn<qint64>("holdMs");
         QTest::newRow("262144 at 48 kHz") << 262144 << 48000.0 << 1 << qint64(10922);
         QTest::newRow("4096 at 192 kHz") << 4096 << 192000.0 << 1 << qint64(1000);
-        // 65536 x 4 samples at 192 kHz fill in 1365 ms.
-        QTest::newRow("65536 at 192 kHz, decimation 4") << 65536 << 192000.0 << 4 << qint64(2730);
+        // Issue #813: decimation is pixel decimation and does not lengthen
+        // the fill: 262144 samples at 192 kHz fill in 1365 ms at any value.
+        QTest::newRow("262144 at 192 kHz, decimation 4") << 262144 << 192000.0 << 4 << qint64(2730);
     }
 
     void remoteKeyEdgesAskNothingAndHoldForTheCoresFft()

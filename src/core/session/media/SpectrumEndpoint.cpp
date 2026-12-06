@@ -5,6 +5,14 @@
 // no-port-check: NereusSDR-original. Remote daemon R3 Task 2.
 //
 // Modification history (NereusSDR):
+//   2026-12-05: Issue #813: DDC rows are reduced at the source's display
+//               decimation (SpectrumEndpointSourceContext::decimation), Thetis's
+//               pixel decimation (display.cs:1139-1141 [v2.10.3.14]).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-05: Issue #813: the trace row joins one point per column with
+//               lines (ReducerConfig::joinColumns), as Thetis draws its
+//               trace (display.cs:5241-5242, 5376-5377 [v2.10.3.14]).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-23: A frame carries the row its noise floor measures
 //               (measurementDbm) while the trace's average warms up or a
 //               wing holds no data. J.J. Boyd (KG4VCF), AI-assisted via
@@ -29,6 +37,7 @@
 // =================================================================
 
 #include "core/session/media/SpectrumEndpoint.h"
+#include "core/ControlRanges.h"
 #include "core/FFTEngine.h"
 
 #include "core/session/media/DssWideRow.h"
@@ -77,6 +86,9 @@ ReducerConfig reducerConfig(const SpectrumEndpointRequest& request,
     config.averageMode = plane.averageMode;
     config.averageAlpha = plane.averageAlpha;
     config.averageFrames = plane.averageFrames;
+    // Issue #813: pixel decimation (ReducerConfig::decimation). The sample
+    // count stays `pixels`; the columns behind it are fewer.
+    config.decimation = std::max(1, source.decimation);
     return config;
 }
 
@@ -98,7 +110,7 @@ bool samePlanePicture(const ReducerConfig& held, const ReducerConfig& next)
     return held.pixels == next.pixels && held.centreHz == next.centreHz
         && held.spanHz == next.spanHz && held.streamCentreHz == next.streamCentreHz
         && held.sampleRateHz == next.sampleRateHz && held.detector == next.detector
-        && held.averageMode == next.averageMode;
+        && held.averageMode == next.averageMode && held.decimation == next.decimation;
 }
 
 // R-DISP-RETUNE: the same picture in another place. Everything that shapes
@@ -119,7 +131,7 @@ bool movedPlanePicture(const ReducerConfig& held, const ReducerConfig& next)
     }
     return held.pixels == next.pixels && held.spanHz == next.spanHz
         && held.sampleRateHz == next.sampleRateHz && held.detector == next.detector
-        && held.averageMode == next.averageMode
+        && held.averageMode == next.averageMode && held.decimation == next.decimation
         && (held.centreHz != next.centreHz || held.streamCentreHz != next.streamCentreHz);
 }
 
@@ -280,6 +292,8 @@ bool SpectrumEndpoint::validSourceContext(const SpectrumEndpointSourceContext& s
         && finite(sourceContext.centreHz)
         && finite(sourceContext.sampleRateHz) && sourceContext.sampleRateHz > 0.0
         && sourceContext.contextGeneration != 0
+        && sourceContext.decimation >= ControlRanges::kDisplayDecimationMin
+        && sourceContext.decimation <= ControlRanges::kDisplayDecimationMax
         && finite(sourceContext.centreHz - sourceContext.sampleRateHz * 0.5)
         && finite(sourceContext.centreHz + sourceContext.sampleRateHz * 0.5);
 }
@@ -315,7 +329,13 @@ bool SpectrumEndpoint::configure(const SpectrumEndpointRequest& request,
     if (pixels <= 0) {
         return false;
     }
-    const ReducerConfig traceConfig = reducerConfig(request, sourceContext, request.trace, pixels);
+    ReducerConfig traceConfig = reducerConfig(request, sourceContext, request.trace, pixels);
+    // Issue #813: at a display decimation above 1 the trace row is the line
+    // through one point per column, as Thetis draws its trace (display.cs
+    // :5241-5242, 5376-5377 [v2.10.3.14]); the waterfall row keeps its
+    // N-wide blocks. Same sample count, so the wire and the clients are
+    // unchanged: they draw a line through the samples as before.
+    traceConfig.joinColumns = true;
     const double binHz = sourceContext.sampleRateHz / sourceContext.fftBins;
     SpectrumEndpointContext accepted;
     accepted.codec.endpointId = request.endpointId;
