@@ -18,7 +18,10 @@
 //               Anthropic Claude Code.
 //   2026-12-06: Issue 836 review: a typed path is taken only when it is a
 //               character device under /dev (Linux, macOS); Windows takes
-//               only scanned ports; a plain file is refused. J.J. Boyd (KG4VCF),
+//               only scanned ports; a plain file is refused. Second fix:
+//               the device needs a serial port's name, so /dev/null and
+//               /dev/watchdog are refused; the accept case links to a real
+//               tty of the test computer. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
 
 #include <QtTest>
@@ -30,6 +33,7 @@
 #include "core/RotorConnection.h"
 #include "core/StationRotorController.h"
 
+#include "SerialTtyForTesting.h"
 #include "fakes/HeldSettingsWriter.h"
 
 #include <QElapsedTimer>
@@ -280,12 +284,18 @@ private slots:
         QCOMPARE(refusal, StationRotorController::unknownSerialPortReason());
         QVERIFY(!AppSettings::instance().contains(QStringLiteral("Rotor/Driver")));
 #else
+        // On Linux and macOS the link is followed and its target must be a
+        // serial-named character device under /dev; a real tty* (or cu.*)
+        // device of this computer stands in for ttyACM1. Nothing opens it:
+        // the transport is a fake.
+        const QString tty = TestSupport::serialTtyForTesting();
+        if (tty.isEmpty()) {
+            QSKIP("No tty character device under /dev on this computer.");
+        }
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        // On Linux and macOS the link is followed and its target must be a
-        // character device under /dev; /dev/null stands in for ttyACM1.
         const QString path = dir.filePath(QStringLiteral("ttyACM-EA4TX"));
-        QVERIFY(QFile::link(QStringLiteral("/dev/null"), path));
+        QVERIFY(QFile::link(tty, path));
         make();
         QString opened;
         m_ctl->connection()->setTransportFactoryForTesting(
@@ -342,10 +352,20 @@ private slots:
                 << QStringLiteral("\\\\.\\COM5") << QStringLiteral("COM5:");
 #else
         // A link to a plain file, a folder under /dev and a device name
-        // without its path are refused too.
+        // without its path are refused too. So is a character device
+        // without a serial port's name, typed or behind a tty-named link:
+        // /dev/null, and /dev/watchdog, whose open alone arms the hardware
+        // watchdog. The name is checked before anything is opened.
         const QString linkToPlain = dir.filePath(QStringLiteral("ttyLINK"));
         QVERIFY(QFile::link(plain, linkToPlain));
-        refused << linkToPlain << QStringLiteral("/dev") << QStringLiteral("null");
+        const QString linkToNull = dir.filePath(QStringLiteral("ttyNULL"));
+        QVERIFY(QFile::link(QStringLiteral("/dev/null"), linkToNull));
+        const QString linkToWatchdog = dir.filePath(QStringLiteral("ttyWATCHDOG"));
+        QVERIFY(QFile::link(QStringLiteral("/dev/watchdog"), linkToWatchdog));
+        refused << linkToPlain << QStringLiteral("/dev") << QStringLiteral("null")
+                << QStringLiteral("/dev/null") << linkToNull
+                << QStringLiteral("/dev/watchdog") << QStringLiteral("/dev/watchdog0")
+                << linkToWatchdog << QStringLiteral("/dev/zero");
 #endif
         for (const QString& port : refused) {
             c.serialPort = port;

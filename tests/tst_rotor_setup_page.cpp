@@ -32,6 +32,8 @@
 //                                    exactly, with no name filled in; a
 //                                    typed port is a link to a /dev device
 //                                    (Linux, macOS); Windows is scan-only.
+//                                    The link's target is a real tty of
+//                                    the test computer, not /dev/null.
 //                                    AI-assisted via Anthropic Claude Code.
 // =================================================================
 
@@ -64,6 +66,7 @@
 #include "models/RotorModel.h"
 #include "ExpiredAccessibleCells.h"
 #include "OperatorWording.h"
+#include "SerialTtyForTesting.h"
 
 using namespace NereusSDR;
 using RotorLink::RotorModel;
@@ -130,13 +133,15 @@ public:
 
 #ifndef Q_OS_WIN
 // A typed port the Core takes though its scan does not list it, on Linux
-// and macOS: a link in `dir` to /dev/null (a character device under /dev,
-// as a udev link's target is). Empty when the link cannot be made. On
+// and macOS: a link in `dir` to `tty`, a real serial-named character
+// device under /dev (as a udev link's target is). Nothing opens it; the
+// tests' transport is silent. Empty when the link cannot be made. On
 // Windows the Core takes only the ports its scan lists.
-QString typedPortThatQualifies(const QTemporaryDir& dir, const QString& number)
+QString typedPortThatQualifies(const QTemporaryDir& dir, const QString& tty,
+                               const QString& number)
 {
     const QString path = dir.filePath(QStringLiteral("ttyACM-EA4TX") + number);
-    return QFile::link(QStringLiteral("/dev/null"), path) ? path : QString();
+    return QFile::link(tty, path) ? path : QString();
 }
 #endif
 
@@ -604,9 +609,13 @@ private slots:
         // refused as before.
         const QString path = QStringLiteral("COM57");
 #else
+        const QString tty = TestSupport::serialTtyForTesting();
+        if (tty.isEmpty()) {
+            QSKIP("No tty character device under /dev on this computer.");
+        }
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString path = typedPortThatQualifies(dir, QStringLiteral("57"));
+        const QString path = typedPortThatQualifies(dir, tty, QStringLiteral("57"));
         QVERIFY(!path.isEmpty());
 #endif
 
@@ -673,9 +682,13 @@ private slots:
         const QStringList listed{QStringLiteral("COM12"), typed};
 #else
         // Only the longer name is listed; the typed link is taken as typed.
+        const QString tty = TestSupport::serialTtyForTesting();
+        if (tty.isEmpty()) {
+            QSKIP("No tty character device under /dev on this computer.");
+        }
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString typed = typedPortThatQualifies(dir, QStringLiteral("1"));
+        const QString typed = typedPortThatQualifies(dir, tty, QStringLiteral("1"));
         QVERIFY(!typed.isEmpty());
         const QStringList listed{typed + QStringLiteral("2")};
 #endif
