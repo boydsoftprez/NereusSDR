@@ -5,6 +5,9 @@
 // no-port-check: NereusSDR-original. R3 Core session presentation and actions.
 // =================================================================
 // Modification history (NereusSDR):
+$L1
+//               radio as (Connections, Radio Info, status line). DH1KLM,
+//               AI-assisted via OpenAI Codex.
 //   2026-10-22: every column Interactive (dragged by the operator), fitted
 //               to its contents until one is dragged, the list scrolling
 //               sideways when they do not fit, and a tooltip with each

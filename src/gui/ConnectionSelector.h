@@ -15,6 +15,9 @@
 // address (the Core setup editor, which the Add Core button used to open).
 // =================================================================
 // Modification history (NereusSDR):
+$L1
+//               radio as (Connections, Radio Info, status line). DH1KLM,
+//               AI-assisted via OpenAI Codex.
 //   2026-10-22: every column can be dragged wider or narrower; the columns
 //               fit their contents until the operator drags one, the list
 //               scrolls sideways when they do not fit, and every cell's

@@ -10,6 +10,8 @@
 // token sign-in and is saved with its identity from then on.
 // 2026-10-01: Authenticated Core address inventory and reconnect learning.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex. NereusSDR-original.
+// 2026-12-06: the model the radio is treated as, for "Connected as".
+// DH1KLM, AI-assisted via OpenAI Codex.
 // 2026-10-16: The Core's explicit empty address list clears its saved Core
 // addresses, and the reached ones it no longer names, but for the one in
 // use. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.

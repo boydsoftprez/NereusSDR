@@ -5,6 +5,9 @@
 // no-port-check: NereusSDR-original. R3 Core session presentation and actions.
 // =================================================================
 // Modification history (NereusSDR):
+$L1
+//               radio as (Connections, Radio Info, status line). DH1KLM,
+//               AI-assisted via OpenAI Codex.
 //   2026-10-22: columnsResizeAndShowTheirWholeText. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
 //   2026-10-22: the widths grow only, and the sideways scroll is checked
