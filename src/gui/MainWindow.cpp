@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06: View menu: Show Band Edges and Show Band Plan Edges.
+//               DH1KLM, AI-assisted via OpenAI Codex.
 //   2026-12-01: A dragged Roundtable inspector tells its pan where it stands
 //               (RoundtableFrequencyPeek::moved). Brian Sutton (W4KZO),
 //               AI-assisted via Claude Code / Opus 5.5.

@@ -87,6 +87,10 @@ private slots:
         pan.setGridFineColor(Qt::transparent);
         pan.setHGridColor(Qt::transparent);
         SpectrumWidget::setShowBandEdges(false);
+        // Plan edges start off (maintainer ruling, PR 839); turn them on here.
+        QVERIFY(!SpectrumWidget::showBandPlanEdges());
+        SpectrumWidget::setShowBandPlanEdges(true);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("DisplayShowBandPlanEdges")).toString(), QStringLiteral("True"));
 
         QImage image(400, 100, QImage::Format_ARGB32_Premultiplied);
         const auto redraw = [&] {

@@ -8,6 +8,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06 - Band plan edges: cyan dashed lines at the selected plan's
+//                outer edges, with their own View switch (off by default),
+//                saved as "True"/"False" like the band edge switch.
+//                DH1KLM, AI-assisted via OpenAI Codex; default and storage
+//                by J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-02 - The dynamic overlay's painter ends before its texture
 //                upload is described, so the upload shares the image
 //                instead of deep-copying it every frame (about 15% of the
@@ -7351,13 +7356,13 @@ void SpectrumWidget::setBandEdgeColor(const QColor& c)
 
 bool SpectrumWidget::showBandEdges()
 {
-    return AppSettings::instance().value(QStringLiteral("DisplayShowBandEdges"), true).toBool();
+    return AppSettings::instance().value(QStringLiteral("DisplayShowBandEdges"), QStringLiteral("True")).toString() == QStringLiteral("True");
 }
 
 void SpectrumWidget::setShowBandEdges(bool on)
 {
     if (showBandEdges() == on) { return; }
-    AppSettings::instance().setValue(QStringLiteral("DisplayShowBandEdges"), on);
+    AppSettings::instance().setValue(QStringLiteral("DisplayShowBandEdges"), on ? QStringLiteral("True") : QStringLiteral("False"));
     AppSettings::instance().save();
     for (SpectrumWidget* pan : spectrumPeaksPans()) {
         pan->markOverlayDirty();
@@ -7367,13 +7372,13 @@ void SpectrumWidget::setShowBandEdges(bool on)
 
 bool SpectrumWidget::showBandPlanEdges()
 {
-    return AppSettings::instance().value(QStringLiteral("DisplayShowBandPlanEdges"), true).toBool();
+    return AppSettings::instance().value(QStringLiteral("DisplayShowBandPlanEdges"), QStringLiteral("False")).toString() == QStringLiteral("True");
 }
 
 void SpectrumWidget::setShowBandPlanEdges(bool on)
 {
     if (showBandPlanEdges() == on) { return; }
-    AppSettings::instance().setValue(QStringLiteral("DisplayShowBandPlanEdges"), on);
+    AppSettings::instance().setValue(QStringLiteral("DisplayShowBandPlanEdges"), on ? QStringLiteral("True") : QStringLiteral("False"));
     AppSettings::instance().save();
     for (SpectrumWidget* pan : spectrumPeaksPans()) {
         pan->markOverlayDirty();
