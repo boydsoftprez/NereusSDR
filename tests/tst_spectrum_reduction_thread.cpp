@@ -28,6 +28,14 @@
 //                rows after it are the stall's own frames, each once, as
 //                the screen-thread path draws them. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-03 - A mismatch names the first frame and part that differs
+//                and, for the stall, each wrong row's pixels and levels
+//                (diagnosing failures seen only on CI runners). J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-03 - A waterfall row is hashed by its pixels, not the unused
+//                bytes past them, which held leftover memory and failed
+//                these cases at random on CI. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest>
@@ -262,6 +270,20 @@ void configure(SpectrumWidget& w, const PanCase& c, qint64* clock)
     }
 }
 
+// One waterfall row's pixels. The image is a view on a buffer whose lines
+// are longer than the image is wide (BucketedImage keeps spare width and
+// does not clear it), so the bytes past the last pixel are whatever that
+// memory held before; hashing them made these cases fail at random on CI.
+// Only the pixels are hashed, and the rest of the line counts as zeros, as
+// it was when the recorded hashes were taken.
+void hashWaterfallRow(quint64& h, const QImage& image, int row)
+{
+    const std::size_t visible = static_cast<std::size_t>(image.width()) * sizeof(QRgb);
+    hashBytes(h, image.constScanLine(row), visible);
+    const std::vector<uchar> spare(static_cast<std::size_t>(image.bytesPerLine()) - visible, 0);
+    hashBytes(h, spare.data(), spare.size());
+}
+
 // The newest waterfall row as drawn.
 void hashNewestWaterfallRow(quint64& h, const SpectrumWidget& w)
 {
@@ -270,7 +292,7 @@ void hashNewestWaterfallRow(quint64& h, const SpectrumWidget& w)
     if (image.isNull() || row < 0 || row >= image.height()) {
         return;
     }
-    hashBytes(h, image.constScanLine(row), static_cast<std::size_t>(image.bytesPerLine()));
+    hashWaterfallRow(h, image, row);
 }
 
 int binCountFor(const PanCase& c, int frame)
@@ -297,6 +319,75 @@ void hashFrame(quint64& h, const SpectrumWidget& w)
     hashFloats(h, w.undentedPixelsForTest());
     hashFloat(h, w.nfFftBinAverageForTest());
     hashFloat(h, w.nfLerpAverageForTest());
+}
+
+// One frame's parts, hashed apart, so a case that draws something else
+// says which frame and which part first differs, and with which
+// waterfall levels (CI diagnosis of a hosted-runner-only failure).
+struct FrameParts {
+    quint64 trace{0};
+    quint64 wf{0};
+    quint64 undented{0};
+    quint64 nf{0};
+    quint64 row{0};
+    float low{0.0f};
+    float high{0.0f};
+    int writeRow{-1};
+    int width{0};
+};
+
+quint64 hashOf(const QVector<float>& v)
+{
+    quint64 h = kFnvOffset;
+    hashFloats(h, v);
+    return h;
+}
+
+FrameParts framePartsOf(const SpectrumWidget& w)
+{
+    FrameParts parts;
+    parts.trace = hashOf(w.renderedPixels());
+    parts.wf = hashOf(w.wfRenderedPixels());
+    parts.undented = hashOf(w.undentedPixelsForTest());
+    parts.nf = kFnvOffset;
+    hashFloat(parts.nf, w.nfFftBinAverageForTest());
+    hashFloat(parts.nf, w.nfLerpAverageForTest());
+    const auto levels = w.effectiveWaterfallLevelsForTest();
+    parts.low = levels.first;
+    parts.high = levels.second;
+    parts.writeRow = w.liveWaterfallWriteRowForTest();
+    parts.width = w.liveWaterfallForTest().width();
+    return parts;
+}
+
+QString describeFirstDifference(const std::vector<FrameParts>& expected,
+                                const std::vector<FrameParts>& drawn)
+{
+    if (expected.size() != drawn.size()) {
+        return QStringLiteral("%1 frames drawn, %2 expected").arg(drawn.size()).arg(expected.size());
+    }
+    const auto describe = [](const FrameParts& p) {
+        return QStringLiteral("levels %1..%2 dBm, write row %3, width %4")
+            .arg(double(p.low), 0, 'g', 9).arg(double(p.high), 0, 'g', 9)
+            .arg(p.writeRow).arg(p.width);
+    };
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        const FrameParts& e = expected[i];
+        const FrameParts& d = drawn[i];
+        QStringList parts;
+        if (e.trace != d.trace) { parts << QStringLiteral("trace"); }
+        if (e.wf != d.wf) { parts << QStringLiteral("waterfall pixels"); }
+        if (e.undented != d.undented) { parts << QStringLiteral("undented trace"); }
+        if (e.nf != d.nf) { parts << QStringLiteral("noise floor"); }
+        if (e.row != d.row) { parts << QStringLiteral("waterfall row"); }
+        if (e.low != d.low || e.high != d.high) { parts << QStringLiteral("levels"); }
+        if (e.writeRow != d.writeRow || e.width != d.width) { parts << QStringLiteral("image"); }
+        if (!parts.isEmpty()) {
+            return QStringLiteral("frame %1 differs in %2; expected %3; drawn %4")
+                .arg(i).arg(parts.join(QStringLiteral(", ")), describe(e), describe(d));
+        }
+    }
+    return QStringLiteral("every frame's parts match");
 }
 
 // The golden hash per case, from the screen-thread reduction (3686a157d).
@@ -358,6 +449,8 @@ private:
     int m_dentedFrames{0};
     bool m_lastExtended{false};
     quint64 m_lastBlanked{0};
+    // Each frame's parts in the last run, for the failure message.
+    std::vector<FrameParts> m_lastParts;
 
     enum class Path {
         // updateSpectrumLinear: reduced in the call, on this thread.
@@ -378,12 +471,14 @@ private:
     {
         qint64 clock = 1'000'000;
         m_dentedFrames = 0;
+        m_lastParts.clear();
         SpectrumWidget w;
         configure(w, c, &clock);
         quint64 h = kFnvOffset;
         int rendered = 0;
         connect(&w, &SpectrumWidget::spectrumFrameRendered, &w, [&] {
             hashFrame(h, w);
+            m_lastParts.push_back(framePartsOf(w));
             ++rendered;
             if (!w.undentedPixelsForTest().isEmpty()
                 && w.undentedPixelsForTest() != w.renderedPixels()) {
@@ -404,6 +499,17 @@ private:
             if (c.blanker) {
                 w.tickWaterfallForTest();
                 hashNewestWaterfallRow(h, w);
+                if (!m_lastParts.empty()) {
+                    quint64 row = kFnvOffset;
+                    hashNewestWaterfallRow(row, w);
+                    FrameParts& last = m_lastParts.back();
+                    last.row = row;
+                    const auto levels = w.effectiveWaterfallLevelsForTest();
+                    last.low = levels.first;
+                    last.high = levels.second;
+                    last.writeRow = w.liveWaterfallWriteRowForTest();
+                    last.width = w.liveWaterfallForTest().width();
+                }
             }
         }
         m_lastExtended = w.extendedMode();
@@ -467,7 +573,12 @@ private slots:
             const quint64 golden = goldenFor(c.name, &found);
             QVERIFY2(found, qPrintable(QStringLiteral("no golden for ") + c.name));
             const quint64 h = run(c, Path::ReductionThread);
-            QVERIFY2(h == golden, qPrintable(c.name));
+            if (h != golden) {
+                const std::vector<FrameParts> drawn = m_lastParts;
+                run(c, Path::Direct);
+                QFAIL(qPrintable(c.name + QStringLiteral(": ")
+                                 + describeFirstDifference(m_lastParts, drawn)));
+            }
             checkExercised(c);
         }
     }
@@ -740,8 +851,7 @@ private slots:
             const QImage& image = w.liveWaterfallForTest();
             const int row = (w.liveWaterfallWriteRowForTest() + age) % image.height();
             quint64 h = kFnvOffset;
-            hashBytes(h, image.constScanLine(row),
-                      static_cast<std::size_t>(image.bytesPerLine()));
+            hashWaterfallRow(h, image, row);
             return h;
         };
         const auto prepare = [&c](SpectrumWidget& w, qint64* clock) {
@@ -757,10 +867,21 @@ private slots:
         prepare(direct, &clockA);
         QVERIFY(QTest::qWaitForWindowExposed(&direct));
         std::vector<quint64> expected;
+        // Each expected row's pixels and levels, for the failure message.
+        std::vector<QVector<QRgb>> expectedPixels;
+        std::vector<std::pair<float, float>> expectedLevels;
+        const auto rowPixels = [](const SpectrumWidget& w, int age) {
+            const QImage& image = w.liveWaterfallForTest();
+            const int row = (w.liveWaterfallWriteRowForTest() + age) % image.height();
+            const auto* p = reinterpret_cast<const QRgb*>(image.constScanLine(row));
+            return QVector<QRgb>(p, p + image.width());
+        };
         for (int f = 0; f <= kStallFrames; ++f) {
             direct.updateSpectrumLinear(0, framesBins(c, f), kWindowEnb, kDbmOffset);
             direct.tickWaterfallForTest();
             expected.push_back(rowHash(direct, 0));
+            expectedPixels.push_back(rowPixels(direct, 0));
+            expectedLevels.push_back(direct.effectiveWaterfallLevelsForTest());
         }
 
         qint64 clockB = 1'000'000;
@@ -770,19 +891,29 @@ private slots:
         threaded.submitSpectrumLinear(0, framesBins(c, 0), kWindowEnb, kDbmOffset);
         QVERIFY(waitIdle(threaded));
         threaded.tickWaterfallForTest();
-        QCOMPARE(rowHash(threaded, 0), expected[0]);
+        QVERIFY2(rowHash(threaded, 0) == expected[0],
+                 qPrintable(QStringLiteral("frame 0's row differs; levels %1..%2 not %3..%4")
+                                .arg(double(threaded.effectiveWaterfallLevelsForTest().first), 0, 'g', 9)
+                                .arg(double(threaded.effectiveWaterfallLevelsForTest().second), 0, 'g', 9)
+                                .arg(double(expectedLevels[0].first), 0, 'g', 9)
+                                .arg(double(expectedLevels[0].second), 0, 'g', 9)));
 
         // The stall: the screen thread does not return to its event loop
         // while the frames and ticks of about a second are posted to it.
         SpectrumWidget* target = &threaded;
-        std::thread poster([target, &c] {
+        // The levels each threaded tick wrote its row with, in tick order
+        // (only the poster's ticks; filled on this thread).
+        std::vector<std::pair<float, float>> drawnLevels;
+        std::vector<std::pair<float, float>>* levelsOut = &drawnLevels;
+        std::thread poster([target, &c, levelsOut] {
             for (int f = 1; f <= kStallFrames; ++f) {
                 const QVector<float> bins = framesBins(c, f);
                 QMetaObject::invokeMethod(target, [target, bins] {
                     target->submitSpectrumLinear(0, bins, kWindowEnb, kDbmOffset);
                 }, Qt::QueuedConnection);
-                QMetaObject::invokeMethod(target, [target] {
+                QMetaObject::invokeMethod(target, [target, levelsOut] {
                     target->tickWaterfallForTest();
+                    levelsOut->push_back(target->effectiveWaterfallLevelsForTest());
                 }, Qt::QueuedConnection);
                 std::this_thread::sleep_for(std::chrono::milliseconds(kRowPeriodMs));
             }
@@ -803,7 +934,37 @@ private slots:
             const auto at = std::find(expected.cbegin(), expected.cend(), rowHash(threaded, age));
             drawn << QString::number(at == expected.cend() ? -1 : int(at - expected.cbegin()));
         }
-        const QString drawnRows = drawn.join(QLatin1Char(' '));
+        QString drawnRows = drawn.join(QLatin1Char(' '));
+        // How each wrong row differs from the frame it should be: pixels
+        // that differ, the first one, and the levels at each tick.
+        QStringList detail;
+        for (int age = 0; age <= kStallFrames; ++age) {
+            const int frame = kStallFrames - age;
+            const QVector<QRgb> got = rowPixels(threaded, age);
+            const QVector<QRgb>& want = expectedPixels[static_cast<std::size_t>(frame)];
+            if (got == want) { continue; }
+            int differ = 0;
+            int first = -1;
+            for (int x = 0; x < std::min(got.size(), want.size()); ++x) {
+                if (got[x] != want[x]) {
+                    ++differ;
+                    if (first < 0) { first = x; }
+                }
+            }
+            const auto& e = expectedLevels[static_cast<std::size_t>(frame)];
+            const QString tickLevels = (frame >= 1 && frame - 1 < int(drawnLevels.size()))
+                ? QStringLiteral("%1..%2").arg(double(drawnLevels[std::size_t(frame - 1)].first), 0, 'g', 9)
+                      .arg(double(drawnLevels[std::size_t(frame - 1)].second), 0, 'g', 9)
+                : QStringLiteral("?");
+            detail << QStringLiteral("frame %1: %2 of %3 pixels differ, first x %4 (%5 not %6); levels %7 not %8..%9")
+                          .arg(frame).arg(differ).arg(want.size()).arg(first)
+                          .arg(first >= 0 ? got[first] : 0u, 8, 16, QLatin1Char('0'))
+                          .arg(first >= 0 ? want[first] : 0u, 8, 16, QLatin1Char('0'))
+                          .arg(tickLevels).arg(double(e.first), 0, 'g', 9).arg(double(e.second), 0, 'g', 9);
+        }
+        if (!detail.isEmpty()) {
+            drawnRows += QStringLiteral("; ") + detail.join(QStringLiteral("; "));
+        }
         QSet<quint64> distinct;
         for (int age = 0; age <= kStallFrames; ++age) {
             const quint64 h = rowHash(threaded, age);
