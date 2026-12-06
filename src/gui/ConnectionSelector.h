@@ -15,7 +15,7 @@
 // address (the Core setup editor, which the Add Core button used to open).
 // =================================================================
 // Modification history (NereusSDR):
-$L1
+//   2026-12-06: "Connected as" shows the radio model NereusSDR treats the
 //               radio as (Connections, Radio Info, status line). DH1KLM,
 //               AI-assisted via OpenAI Codex.
 //   2026-10-22: every column can be dragged wider or narrower; the columns
