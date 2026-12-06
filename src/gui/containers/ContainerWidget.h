@@ -314,6 +314,12 @@ public:
     static constexpr const char* kBackdropBottomProperty = "nereusContainerBackdropBottom";
     /// The Border setting's edge colour: light, so it shows on the canvas.
     static constexpr const char* kBorderColour = "#8b98a6";
+    /// The config key the Border setting is saved under. Not "border": that
+    /// key was saved true for nearly every container while the border never
+    /// drew (the frame rule's selector never matched), so honouring it
+    /// would put an edge on every container at once. Starting a new key
+    /// starts every container without one (JJ, 2026-12-06).
+    static constexpr const char* kBorderConfigKey = "showBorder";
     /// Whether the workspace menu offers Move to Edge. Off on a Blank
     /// Canvas, where nothing docks (JJ, 2026-12-05).
     void setEdgeMovesOffered(bool offered) { m_edgeMovesOffered = offered; }

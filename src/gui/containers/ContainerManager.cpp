@@ -1412,7 +1412,7 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             c->setBackgroundColor(QColor(d.config.value("backgroundColor").toString("#0f0f1a")));
             c->setClearFloatingBackground(d.config.value("clearFloatingBackground").toBool(false));
             // Border off unless chosen (JJ, 2026-12-06).
-            c->setBorder(d.config.value("border").toBool(false));
+            c->setBorder(d.config.value(QLatin1String(ContainerWidget::kBorderConfigKey)).toBool(false));
             c->setBorderColor(QColor(d.config.value("borderColor").toString())); c->setNoControls(d.config.value("noControls").toBool(false));
             c->setPinOnTop(d.config.value("pinOnTop").toBool(false));
         }
@@ -3314,7 +3314,7 @@ bool ContainerManager::sizesWindowDifferently(const ContainerDocument& before, c
 {
     // What a window's size follows besides its geometry: whether its
     // height is its content's, and what that content and its header are.
-    static const QStringList kChromeKeys{QStringLiteral("border"), QStringLiteral("noControls")};
+    static const QStringList kChromeKeys{QLatin1String(ContainerWidget::kBorderConfigKey), QStringLiteral("noControls")};
     const bool chrome = std::any_of(kChromeKeys.cbegin(), kChromeKeys.cend(), [&before, &now](const QString& key) {
         return before.config.value(key) != now.config.value(key);
     });
@@ -3854,7 +3854,9 @@ void ContainerManager::saveState()
             if (c->rxSource() != d.config.value("rxSource").toInt(1)) { d.config["rxSource"] = c->rxSource(); }
             d.config["enabled"] = c->isContainerEnabled();
             d.config["showOnRx"] = c->showOnRx(); d.config["showOnTx"] = c->showOnTx();
-            d.config["border"] = c->hasBorder(); d.config["pinOnTop"] = c->isPinOnTop();
+            d.config[QLatin1String(ContainerWidget::kBorderConfigKey)] = c->hasBorder();
+            d.config.remove(QStringLiteral("border"));  // the old key, never drawn (kBorderConfigKey)
+            d.config["pinOnTop"] = c->isPinOnTop();
             if (c->borderColor().isValid()) {
                 d.config["borderColor"] = c->borderColor().name(QColor::HexRgb);
             } else {

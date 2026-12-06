@@ -2827,7 +2827,7 @@ void ContainerSettingsDialog::loadCurrentDraft()
         if (c.id!=m_selectedId) { continue; }
         m_bgColorBtn->setProperty("draftColor",c.config.value("backgroundColor").toString("#0f0f1a"));
         m_bgColorBtn->setStyleSheet(QStringLiteral("background:%1; min-width:32px;").arg(m_bgColorBtn->property("draftColor").toString()));
-        m_titleEdit->setText(c.name); m_borderCheck->setChecked(c.config.value("border").toBool(false));
+        m_titleEdit->setText(c.name); m_borderCheck->setChecked(c.config.value(QLatin1String(ContainerWidget::kBorderConfigKey)).toBool(false));
         showBorderColour(c.config.value("borderColor").toString());
         const bool follows=c.config.value("rxSourceMode").toString()==QStringLiteral("followSelectedRx");
         m_rxSourceCombo->setCurrentIndex(m_rxSourceCombo->findData(follows ? ContainerWidget::kActiveSliceSource
@@ -2922,7 +2922,7 @@ void ContainerSettingsDialog::saveCurrentDraft()
             if(m_meterFaceCombo && d.config.value("meterFace").toString("Classic")!=m_meterFaceCombo->currentData().toString()) {d.config["meterFace"]=m_meterFaceCombo->currentData().toString();}
             const QString background=m_bgColorBtn->property("draftColor").toString();
             if(!background.isEmpty() && background!=d.config.value("backgroundColor").toString("#0f0f1a")) {d.config["backgroundColor"]=background;}
-            d.name=m_titleEdit->text(); setBool("border",m_borderCheck->isChecked(),false);
+            d.name=m_titleEdit->text(); setBool(QLatin1String(ContainerWidget::kBorderConfigKey),m_borderCheck->isChecked(),false);
             const QString borderColour=m_borderColorBtn->property("draftColor").toString();
             if(borderColour.isEmpty()) { d.config.remove(QStringLiteral("borderColor")); }
             else if(borderColour!=d.config.value("borderColor").toString()) { d.config["borderColor"]=borderColour; }

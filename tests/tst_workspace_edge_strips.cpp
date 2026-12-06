@@ -1141,9 +1141,9 @@ private slots:
         clear.dockMode = DockMode::OverlayDocked;
         clear.geometry = QRect(300, 40, 200, 120);
         clear.config["clearFloatingBackground"] = true;
-        docked.config["border"] = false;
-        free.config["border"] = false;
-        clear.config["border"] = false;
+        docked.config[QLatin1String(ContainerWidget::kBorderConfigKey)] = false;
+        free.config[QLatin1String(ContainerWidget::kBorderConfigKey)] = false;
+        clear.config[QLatin1String(ContainerWidget::kBorderConfigKey)] = false;
         QVERIFY(f.commit({docked, free, clear}));
         f.show();
         const QColor light(QString::fromLatin1(ContainerWidget::kBorderColour));
@@ -1159,7 +1159,7 @@ private slots:
             QVERIFY2(!edgeIsLight(w), id);
             WorkspaceDocument draft = f.store.snapshot();
             for (ContainerDocument& d : draft.containers) {
-                if (d.id == QLatin1String(id)) { d.config["border"] = true; }
+                if (d.id == QLatin1String(id)) { d.config[QLatin1String(ContainerWidget::kBorderConfigKey)] = true; }
             }
             QCOMPARE(f.manager->commitWorkspace(draft, draft.revision).status, CommitStatus::Saved);
             settle();

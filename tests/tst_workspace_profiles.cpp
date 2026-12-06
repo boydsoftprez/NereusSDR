@@ -751,7 +751,7 @@ private slots:
         free.dockMode = DockMode::OverlayDocked;
         free.geometry = QRect(120, 80, 320, 200);
         free.geometryPane = QSize(1000, 700);
-        free.config["border"] = true;
+        free.config[QLatin1String(ContainerWidget::kBorderConfigKey)] = true;
         free.config["borderColor"] = QStringLiteral("#ff4000");
         free.config["zoom"] = 1.5;
         free.config["backgroundTop"] = QStringLiteral("#203040");
@@ -790,7 +790,7 @@ private slots:
         QCOMPARE(arrived.dockMode, DockMode::OverlayDocked);
         QCOMPARE(arrived.geometry, free.geometry);
         QCOMPARE(arrived.geometryPane, free.geometryPane);
-        for (const char* key : {"border", "borderColor", "zoom", "backgroundTop"}) {
+        for (const char* key : {ContainerWidget::kBorderConfigKey, "borderColor", "zoom", "backgroundTop"}) {
             QCOMPARE(arrived.config.value(QLatin1String(key)), free.config.value(QLatin1String(key)));
         }
         QCOMPARE(arrived.contents.size(), 2);
