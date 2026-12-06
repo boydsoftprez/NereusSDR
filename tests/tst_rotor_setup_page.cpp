@@ -35,6 +35,14 @@
 //                                    status the warning color, and a page
 //                                    with no listener says why. AI-assisted
 //                                    via Anthropic Claude Code (Opus 5.5).
+//   2026-12-06  J.J. Boyd / KG4VCF  PR 846 review fixes: the page opens
+//                                    ticked on an enabled listener; greyed
+//                                    but listening says the window cannot
+//                                    turn a rotor; a Core's later refusal
+//                                    shows as a warning; a port in use
+//                                    starts listening once it frees.
+//                                    AI-assisted via Anthropic Claude Code
+//                                    (Opus 5.5).
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -52,6 +60,7 @@
 #include <QHostAddress>
 #include <QUdpSocket>
 #include <QSignalSpy>
+#include <QRegularExpression>
 
 #include <memory>
 
@@ -643,6 +652,135 @@ private slots:
         QVERIFY(!box->isEnabled());
         QVERIFY(!box->isHidden());
         QCOMPARE(box->toolTip(), QStringLiteral("This window can't listen for other programs."));
+    }
+
+    // The screen walk's case: the page opens on a listener already ticked.
+    void otherProgramsOpensTickedOnAnEnabledListener()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        window.attachStation(&link);
+        window.rotorModel()->setState(coreRotor());
+        PstRotatorListener listener(&window, window.rotorModel());
+        const quint16 port = freeUdpPort();
+        QVERIFY(port != 0);
+        listener.setPort(port);
+        listener.setEnabled(true);
+        QCOMPARE(listener.state(), PstRotatorListener::State::Listening);
+        RotorSetupPage page(&window, &listener);
+        QVERIFY(page.otherProgramsGroupForTesting()->isEnabled());
+        QVERIFY(page.otherProgramsCheckForTesting()->isChecked());
+        QVERIFY(page.otherProgramsPortForTesting()->isEnabled());
+        QCOMPARE(page.otherProgramsPortForTesting()->value(), int(port));
+        QCOMPARE(page.otherProgramsStatusForTesting(),
+                 QStringLiteral("Listening on port %1.").arg(port));
+        listener.setEnabled(false);
+    }
+
+    // Greyed because this window cannot turn a rotor: still listening, but
+    // the status does not read green as if an aim would be carried out.
+    void otherProgramsListeningWhileGreyedSaysTheWindowCannotTurnARotor()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        link.available = false;
+        window.attachStation(&link);
+        PstRotatorListener listener(&window, window.rotorModel());
+        const quint16 port = freeUdpPort();
+        QVERIFY(port != 0);
+        listener.setPort(port);
+        listener.setEnabled(true);
+        RotorSetupPage page(&window, &listener);
+        QVERIFY(!page.otherProgramsGroupForTesting()->isEnabled());
+        QVERIFY(page.otherProgramsCheckForTesting()->isChecked());
+        QCOMPARE(listener.state(), PstRotatorListener::State::Listening);
+        QCOMPARE(page.otherProgramsStatusForTesting(),
+                 QStringLiteral("Listening on port %1, but this window cannot turn a rotor now.")
+                     .arg(port));
+        auto* status = page.findChild<QLabel*>(QStringLiteral("rotorSetupOtherProgramsStatus"));
+        QVERIFY(status != nullptr);
+        QVERIFY(status->styleSheet().contains(QStringLiteral("#9aa5b1")));
+        QVERIFY(!status->styleSheet().contains(QStringLiteral("#7ec850")));
+
+        // Once the window can turn one, the plain Listening status is back.
+        link.available = true;
+        window.rotorModel()->setState(coreRotor());
+        emit window.stationLinkStateChanged();
+        QVERIFY(page.otherProgramsGroupForTesting()->isEnabled());
+        QCOMPARE(page.otherProgramsStatusForTesting(),
+                 QStringLiteral("Listening on port %1.").arg(port));
+        QVERIFY(status->styleSheet().contains(QStringLiteral("#7ec850")));
+        listener.setEnabled(false);
+    }
+
+    // A remote Core refuses an aim after it was sent: the status says so,
+    // with the Core's reason, in the warning style.
+    void otherProgramsCoresLaterRefusalShowsAsAWarning()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        window.attachStation(&link);
+        window.rotorModel()->setState(coreRotor());
+        PstRotatorListener listener(&window, window.rotorModel());
+        const quint16 port = freeUdpPort();
+        QVERIFY(port != 0);
+        listener.setPort(port);
+        listener.setEnabled(true);
+        RotorSetupPage page(&window, &listener);
+        auto* status = page.findChild<QLabel*>(QStringLiteral("rotorSetupOtherProgramsStatus"));
+        QVERIFY(status != nullptr);
+
+        listener.handleDatagram("<PST><AZIMUTH>326</AZIMUTH></PST>");
+        QCOMPARE(link.targets.size(), 1);
+        QVERIFY2(page.otherProgramsStatusForTesting().startsWith(
+                     QStringLiteral("Listening on port %1. Last aim: 326° from another "
+                                    "program at ").arg(port)),
+                 qPrintable(page.otherProgramsStatusForTesting()));
+        QVERIFY(status->styleSheet().contains(QStringLiteral("#7ec850")));
+
+        window.reportStationCommandFinished(link.nextId, false,
+                                            QStringLiteral("The rotor is not connected."));
+        QCOMPARE(page.otherProgramsStatusForTesting(),
+                 QStringLiteral("Listening on port %1. Last aim (326° from another program) "
+                                "was not carried out: the rotor is not connected.")
+                     .arg(port));
+        QVERIFY(status->styleSheet().contains(QStringLiteral("#ffcc66")));
+        listener.setEnabled(false);
+    }
+
+    // Port in use: the page says listening starts by itself, and it does
+    // once the other program lets the port go.
+    void otherProgramsPortInUseStartsListeningOnceItFrees()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        window.attachStation(&link);
+        window.rotorModel()->setState(coreRotor());
+        const quint16 port = freeUdpPort();
+        QVERIFY(port != 0);
+        auto holder = std::make_unique<QUdpSocket>();
+        QVERIFY(holder->bind(QHostAddress(QHostAddress::LocalHost), port,
+                             QAbstractSocket::DontShareAddress));
+        PstRotatorListener listener(&window, window.rotorModel());
+        listener.setRetryIntervalForTesting(50);
+        listener.setPort(port);
+        QTest::ignoreMessage(QtWarningMsg,
+                             QRegularExpression(QStringLiteral("cannot listen on 127\\.0\\.0\\.1 port")));
+        listener.setEnabled(true);
+        RotorSetupPage page(&window, &listener);
+        QVERIFY(page.otherProgramsCheckForTesting()->isChecked());
+        QCOMPARE(page.otherProgramsStatusForTesting(),
+                 QStringLiteral("Port %1 is already in use by another program, perhaps "
+                                "PstRotator. Close that program or choose another port. "
+                                "Listening starts by itself once the port is free.")
+                     .arg(port));
+
+        QTest::ignoreMessage(QtInfoMsg,
+                             QRegularExpression(QStringLiteral("now that it is free")));
+        holder.reset();
+        QTRY_COMPARE(page.otherProgramsStatusForTesting(),
+                     QStringLiteral("Listening on port %1.").arg(port));
+        listener.setEnabled(false);
     }
 
     void localWindowSetsUpItsOwnRotor()

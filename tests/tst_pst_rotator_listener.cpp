@@ -25,6 +25,11 @@
 //                                    shows as in use; an elevation sent
 //                                    alone reads as elevation. AI-assisted
 //                                    via Anthropic Claude Code (Opus 5.5).
+//   2026-12-06  J.J. Boyd / KG4VCF  PR 846 review fixes: a remote Core's
+//                                    later refusal shows on the status line,
+//                                    and a port in use is tried again until
+//                                    it frees. AI-assisted via Anthropic
+//                                    Claude Code (Opus 5.5).
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -43,6 +48,7 @@
 #include "models/RotorModel.h"
 
 #include <cstring>
+#include <memory>
 #include <iostream>
 #include <string>
 
@@ -62,6 +68,7 @@ public:
     QList<Target> targets;
     int stops{0};
     QString refuse;  // non-empty: every command is refused with this
+    quint32 commandId{0};  // what lastRotorCommandId() answers (a remote Core's id)
 
     bool rotorControlAvailable(QString*) const override { return true; }
     bool requestRotorTarget(double az, double el, QString* reason) override
@@ -86,7 +93,7 @@ public:
     bool requestNudgeRotor(Nudge, bool, QString*) override { return false; }
     bool requestConfigureRotor(const Setup&, QString*) override { return false; }
     bool requestRotorPresets(const QString&, QString*) override { return false; }
-    quint32 lastRotorCommandId() const override { return 0; }
+    quint32 lastRotorCommandId() const override { return commandId; }
 };
 
 // A UDP port on 127.0.0.1 that nothing holds right now.
@@ -331,7 +338,8 @@ private slots:
         QCOMPARE(listener.state(), PstRotatorListener::State::PortInUse);
         QCOMPARE(listener.statusText(),
                  QStringLiteral("Port %1 is already in use by another program, perhaps "
-                                "PstRotator. Close that program or choose another port.")
+                                "PstRotator. Close that program or choose another port. "
+                                "Listening starts by itself once the port is free.")
                      .arg(taken));
 
         const quint16 free = freePort();
@@ -339,6 +347,102 @@ private slots:
         listener.setPort(free);
         QCOMPARE(listener.state(), PstRotatorListener::State::Listening);
         QCOMPARE(listener.statusText(), QStringLiteral("Listening on port %1.").arg(free));
+    }
+
+    void coresLaterRefusalShowsWithItsReason()
+    {
+        const quint16 port = freePort();
+        QVERIFY(port != 0);
+        FakeSink sink;
+        sink.commandId = 41;  // a remote Core's id: its answer comes later
+        PstRotatorListener listener(&sink, nullptr);
+        listener.setPort(port);
+        listener.setEnabled(true);
+        QCOMPARE(listener.state(), PstRotatorListener::State::Listening);
+
+        listener.handleDatagram("<PST><AZIMUTH>326</AZIMUTH></PST>");
+        QVERIFY2(listener.statusText().startsWith(
+                     QStringLiteral("Listening on port %1. Last aim: 326° from another "
+                                    "program at ").arg(port)),
+                 qPrintable(listener.statusText()));
+        QVERIFY(!listener.lastCommandRefused());
+
+        // Another command's answer, or an acceptance, changes nothing.
+        listener.commandFinished(40, false, kNotConnected);
+        QVERIFY(!listener.lastCommandRefused());
+        listener.commandFinished(41, true, QString());
+        QVERIFY(!listener.lastCommandRefused());
+        // Each command is answered once: a later refusal under the same id is ignored.
+        listener.commandFinished(41, false, kNotConnected);
+        QVERIFY(!listener.lastCommandRefused());
+
+        // The Core refuses the next aim: the status says so, with its reason.
+        sink.commandId = 42;
+        listener.handleDatagram("<PST><AZIMUTH>45</AZIMUTH></PST>");
+        QSignalSpy changed(&listener, &PstRotatorListener::stateChanged);
+        listener.commandFinished(42, false, kNotConnected);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(listener.lastCommandRefused());
+        QCOMPARE(listener.statusText(),
+                 QStringLiteral("Listening on port %1. Last aim (45° from another program) "
+                                "was not carried out: the rotor is not connected.")
+                     .arg(port));
+
+        // A stop the Core refuses reads as a refused stop.
+        sink.commandId = 43;
+        listener.handleDatagram("<PST><STOP>1</STOP></PST>");
+        QVERIFY(!listener.lastCommandRefused());
+        listener.commandFinished(43, false, kNotConnected);
+        QCOMPARE(listener.statusText(),
+                 QStringLiteral("Listening on port %1. Last stop from another program was "
+                                "not carried out: the rotor is not connected.")
+                     .arg(port));
+        listener.setEnabled(false);
+    }
+
+    void portInUseIsTriedAgainUntilItFrees()
+    {
+        const quint16 taken = freePort();
+        QVERIFY(taken != 0);
+        auto holder = std::make_unique<QUdpSocket>();
+        QVERIFY(holder->bind(QHostAddress(QHostAddress::LocalHost), taken,
+                             QAbstractSocket::DontShareAddress));
+
+        FakeSink sink;
+        PstRotatorListener listener(&sink, nullptr);
+        listener.setRetryIntervalForTesting(50);
+        listener.setPort(taken);
+        // One warning for the first failure; the retries are quiet.
+        QTest::ignoreMessage(QtWarningMsg,
+                             QRegularExpression(QStringLiteral("cannot listen on 127\\.0\\.0\\.1 port")));
+        listener.setEnabled(true);
+        QCOMPARE(listener.state(), PstRotatorListener::State::PortInUse);
+        // Still in use after several retries.
+        QTest::qWait(200);
+        QCOMPARE(listener.state(), PstRotatorListener::State::PortInUse);
+
+        // The other program lets go: listening starts by itself.
+        QSignalSpy changed(&listener, &PstRotatorListener::stateChanged);
+        QTest::ignoreMessage(QtInfoMsg,
+                             QRegularExpression(QStringLiteral("now that it is free")));
+        holder.reset();
+        QTRY_COMPARE(listener.state(), PstRotatorListener::State::Listening);
+        QVERIFY(changed.count() >= 1);
+        QCOMPARE(listener.statusText(), QStringLiteral("Listening on port %1.").arg(taken));
+        listener.setEnabled(false);
+
+        // Unticked while in use: no retry starts listening later.
+        auto again = std::make_unique<QUdpSocket>();
+        QVERIFY(again->bind(QHostAddress(QHostAddress::LocalHost), taken,
+                            QAbstractSocket::DontShareAddress));
+        QTest::ignoreMessage(QtWarningMsg,
+                             QRegularExpression(QStringLiteral("cannot listen on 127\\.0\\.0\\.1 port")));
+        listener.setEnabled(true);
+        QCOMPARE(listener.state(), PstRotatorListener::State::PortInUse);
+        listener.setEnabled(false);
+        again.reset();
+        QTest::qWait(200);
+        QCOMPARE(listener.state(), PstRotatorListener::State::Off);
     }
 
     void portHeldOnAnyAddressByAnotherProgramShowsInUse()
@@ -371,7 +475,8 @@ private slots:
         QCOMPARE(state, PstRotatorListener::State::PortInUse);
         QCOMPARE(status,
                  QStringLiteral("Port %1 is already in use by another program, perhaps "
-                                "PstRotator. Close that program or choose another port.")
+                                "PstRotator. Close that program or choose another port. "
+                                "Listening starts by itself once the port is free.")
                      .arg(taken));
     }
 

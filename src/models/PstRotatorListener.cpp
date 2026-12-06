@@ -16,11 +16,16 @@
 //   2026-12-05  J.J. Boyd / KG4VCF  Final review fixes I1, M1, M3-M6 (see
 //                                    PstRotatorListener.h). AI-assisted via
 //                                    Anthropic Claude Code (Opus 5.5).
+//   2026-12-06  J.J. Boyd / KG4VCF  PR 846 review fixes: the Core's later
+//                                    refusal, and retrying a port in use
+//                                    (see PstRotatorListener.h). AI-assisted
+//                                    via Anthropic Claude Code (Opus 5.5).
 // =================================================================
 
 #include "models/PstRotatorListener.h"
 
 #include "core/AppSettings.h"
+#include "models/RadioModel.h"
 #include "models/RotorCommandSink.h"
 #include "models/RotorModel.h"
 #include "models/SpotBeamTurner.h"
@@ -31,6 +36,7 @@
 #include <QNetworkDatagram>
 #include <QRegularExpression>
 #include <QTime>
+#include <QTimer>
 #include <QUdpSocket>
 #include <QtEndian>
 
@@ -156,6 +162,14 @@ PstRotatorListener::PstRotatorListener(RotorCommandSink* sink, RotorLink::RotorM
     , m_sinkIsObject(dynamic_cast<QObject*>(sink) != nullptr)
     , m_rotor(rotor)
 {
+    m_retryTimer = new QTimer(this);
+    m_retryTimer->setInterval(kRetryIntervalMs);
+    connect(m_retryTimer, &QTimer::timeout, this, &PstRotatorListener::retryBind);
+    // A remote Core answers an aim or stop later; its refusal is shown.
+    if (auto* radio = qobject_cast<RadioModel*>(m_sinkObject.data())) {
+        connect(radio, &RadioModel::stationCommandFinished, this,
+                &PstRotatorListener::commandFinished);
+    }
 }
 
 PstRotatorListener::~PstRotatorListener() = default;
@@ -214,15 +228,18 @@ void PstRotatorListener::setPort(quint16 port)
     emit stateChanged();
 }
 
-void PstRotatorListener::bindSocket()
+void PstRotatorListener::bindSocket(bool quiet)
 {
     closeSocket();
 #ifdef Q_OS_WIN
     quint32 holder = 0;
     if (anotherProgramHoldsPort(m_port, &holder)) {
-        qCWarning(lcPstRotator) << "cannot listen on 127.0.0.1 port" << m_port
-                                << ": process" << holder << "already holds it";
+        if (!quiet) {
+            qCWarning(lcPstRotator) << "cannot listen on 127.0.0.1 port" << m_port
+                                    << ": process" << holder << "already holds it";
+        }
         m_state = State::PortInUse;
+        m_retryTimer->start();
         return;
     }
 #endif
@@ -232,18 +249,44 @@ void PstRotatorListener::bindSocket()
     // shared so that each program hears only some of the commands.
     if (!socket->bind(QHostAddress(QHostAddress::LocalHost), m_port,
                       QAbstractSocket::DontShareAddress)) {
-        qCWarning(lcPstRotator) << "cannot listen on 127.0.0.1 port" << m_port << ":"
-                                << socket->errorString();
+        if (!quiet) {
+            qCWarning(lcPstRotator) << "cannot listen on 127.0.0.1 port" << m_port << ":"
+                                    << socket->errorString();
+        }
         if (socket->error() != QAbstractSocket::AddressInUseError) {
             m_bindFailure = plainBindFailure(socket->error(), socket->errorString());
         }
         m_state = State::PortInUse;
+        // Tried again until the port frees (or the box is unticked).
+        m_retryTimer->start();
         return;  // the socket is never left half-open
     }
     socket->setParent(this);
     m_socket = socket.release();
     connect(m_socket, &QUdpSocket::readyRead, this, &PstRotatorListener::readPending);
     m_state = State::Listening;
+    if (quiet) {
+        qCInfo(lcPstRotator) << "listening on 127.0.0.1 port" << m_port
+                             << "now that it is free";
+    }
+}
+
+void PstRotatorListener::retryBind()
+{
+    if (!m_enabled || m_state != State::PortInUse) {
+        m_retryTimer->stop();
+        return;
+    }
+    const QString before = statusText();
+    bindSocket(true);
+    if (m_state != State::PortInUse || statusText() != before) {
+        emit stateChanged();
+    }
+}
+
+void PstRotatorListener::setRetryIntervalForTesting(int ms)
+{
+    m_retryTimer->setInterval(ms);
 }
 
 void PstRotatorListener::closeSocket()
@@ -253,6 +296,7 @@ void PstRotatorListener::closeSocket()
         m_socket->deleteLater();
         m_socket = nullptr;
     }
+    m_retryTimer->stop();
     m_state = State::Off;
     m_bindFailure.clear();
     m_lastEvent = Event::None;
@@ -260,6 +304,7 @@ void PstRotatorListener::closeSocket()
     m_lastElevationOnlyDeg = -1.0;
     m_lastReason.clear();
     m_lastTime.clear();
+    m_pendingCommandId = 0;
 }
 
 void PstRotatorListener::readPending()
@@ -364,6 +409,7 @@ void PstRotatorListener::handleDatagram(const QByteArray& datagram)
     if (cmd.stop) {
         if (commands->requestStopRotor(&why)) {
             record(Event::Stopped, -1.0, -1.0, QString());
+            m_pendingCommandId = commands->lastRotorCommandId();
         } else {
             record(Event::StopRefused, -1.0, -1.0, why);
         }
@@ -402,14 +448,36 @@ void PstRotatorListener::handleDatagram(const QByteArray& datagram)
 
     if (commands->requestRotorTarget(azimuth, elevation, &why)) {
         record(Event::Aimed, azimuth, elevationOnly, QString());
+        m_pendingCommandId = commands->lastRotorCommandId();
     } else {
         record(Event::AimRefused, azimuth, elevationOnly, why);
+    }
+}
+
+void PstRotatorListener::commandFinished(quint32 commandId, bool accepted,
+                                         const QString& reason)
+{
+    if (commandId == 0 || commandId != m_pendingCommandId) {
+        return;
+    }
+    m_pendingCommandId = 0;
+    if (accepted || m_state != State::Listening) {
+        return;
+    }
+    // The Core refused what the status line reported as sent: the same
+    // aim (or stop), now with the Core's reason, in the warning style.
+    if (m_lastEvent == Event::Aimed) {
+        record(Event::AimRefused, m_lastAzimuthDeg, m_lastElevationOnlyDeg, reason);
+    } else if (m_lastEvent == Event::Stopped) {
+        record(Event::StopRefused, -1.0, -1.0, reason);
     }
 }
 
 void PstRotatorListener::record(Event event, double azimuthDeg, double elevationOnlyDeg,
                                 const QString& reason)
 {
+    // A new command (or a refusal) ends the wait on the one before.
+    m_pendingCommandId = 0;
     m_lastEvent = event;
     m_lastAzimuthDeg = azimuthDeg;
     m_lastElevationOnlyDeg = elevationOnlyDeg;
@@ -431,10 +499,13 @@ QString PstRotatorListener::statusText() const
         return tr("Off.");
     case State::PortInUse:
         if (!m_bindFailure.isEmpty()) {
-            return tr("Could not listen on port %1: %2.").arg(m_port).arg(m_bindFailure);
+            return tr("Could not listen on port %1: %2. Trying again every few seconds.")
+                .arg(m_port)
+                .arg(m_bindFailure);
         }
         return tr("Port %1 is already in use by another program, perhaps PstRotator. "
-                  "Close that program or choose another port.")
+                  "Close that program or choose another port. Listening starts by itself "
+                  "once the port is free.")
             .arg(m_port);
     case State::Listening:
         break;

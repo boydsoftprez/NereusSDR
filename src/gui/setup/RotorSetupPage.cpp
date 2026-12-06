@@ -39,6 +39,12 @@
 //                                    greyed group says why in its tooltip.
 //                                    AI-assisted via Anthropic Claude Code
 //                                    (Opus 5.5).
+//   2026-12-06  J.J. Boyd / KG4VCF  PR 846 review fix: while this window
+//                                    cannot turn a rotor, a listening Other
+//                                    programs status says so in the note
+//                                    style, not a green "Listening".
+//                                    AI-assisted via Anthropic Claude Code
+//                                    (Opus 5.5).
 // =================================================================
 
 #include "RotorSetupPage.h"
@@ -530,9 +536,21 @@ void RotorSetupPage::refreshOtherPrograms()
     case PstRotatorListener::State::PortInUse:
         style = kWarnStyle;
         break;
-    case PstRotatorListener::State::Listening:
-        style = m_otherPrograms->lastCommandRefused() ? kWarnStyle : kGoodStyle;
+    case PstRotatorListener::State::Listening: {
+        // The group is greyed while this window cannot turn a rotor; the
+        // listener keeps listening, but the status must not read as if an
+        // aim will be carried out.
+        QString unused;
+        if (!m_commands || !m_commands->rotorControlAvailable(&unused)) {
+            m_otherStatus->setText(
+                tr("Listening on port %1, but this window cannot turn a rotor now.")
+                    .arg(m_otherPrograms->port()));
+            style = kNoteStyle;
+        } else {
+            style = m_otherPrograms->lastCommandRefused() ? kWarnStyle : kGoodStyle;
+        }
         break;
+    }
     }
     m_otherStatus->setStyleSheet(QString::fromLatin1(style));
 }
@@ -757,6 +775,8 @@ void RotorSetupPage::refreshAvailability()
         m_availability->setText(tr("This computer runs the rotor."));
         m_availability->setStyleSheet(QString::fromLatin1(kGoodStyle));
     }
+    // The Other programs status depends on whether this window can turn one.
+    refreshOtherPrograms();
 }
 
 void RotorSetupPage::onSaveClicked()

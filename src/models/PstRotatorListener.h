@@ -48,6 +48,13 @@
 //                                    read (M4); an elevation-only aim reads
 //                                    as one (M6). AI-assisted via Anthropic
 //                                    Claude Code (Opus 5.5).
+//   2026-12-06  J.J. Boyd / KG4VCF  PR 846 review fixes: a remote Core's
+//                                    later refusal of an aim or stop shows
+//                                    on the status line (commandFinished,
+//                                    fed by RadioModel::stationCommandFinished);
+//                                    a port in use is tried again every
+//                                    5 seconds until it frees. AI-assisted
+//                                    via Anthropic Claude Code (Opus 5.5).
 // =================================================================
 
 #include "core/NereusCoreExport.h"
@@ -58,6 +65,7 @@
 #include <QString>
 #include <QtGlobal>
 
+class QTimer;
 class QUdpSocket;
 
 namespace NereusSDR {
@@ -78,6 +86,9 @@ public:
     /// The port range the setup page offers (no system ports).
     static constexpr int kMinPort = 1024;
     static constexpr int kMaxPort = 65535;
+    /// While the port is in use (or listening failed), binding is tried
+    /// again this often, so listening starts by itself once the port frees.
+    static constexpr int kRetryIntervalMs = 5000;
 
     PstRotatorListener(RotorCommandSink* sink, RotorLink::RotorModel* rotor,
                        QObject* parent = nullptr);
@@ -112,6 +123,16 @@ public:
     /// Parse and act (tests call it).
     void handleDatagram(const QByteArray& datagram);
 
+    /// A remote Core answered command `commandId` (RadioModel's
+    /// stationCommandFinished, connected by the constructor when the sink is
+    /// a RadioModel). When it is the last aim or stop sent for another
+    /// program and the Core refused it, the status line says so, with the
+    /// Core's reason. Any other id is ignored.
+    void commandFinished(quint32 commandId, bool accepted, const QString& reason);
+
+    /// Tests shorten the retry interval (kRetryIntervalMs otherwise).
+    void setRetryIntervalForTesting(int ms);
+
 signals:
     /// State or status text changed.
     void stateChanged();
@@ -120,8 +141,11 @@ private:
     enum class Event { None, Aimed, Stopped, AimRefused, StopRefused };
 
     RotorCommandSink* sink() const;
-    void bindSocket();
+    // `quiet`: a timed retry, which logs nothing when the port is still
+    // in use (the first failure already did).
+    void bindSocket(bool quiet = false);
     void closeSocket();
+    void retryBind();
     void readPending();
     void record(Event event, double azimuthDeg, double elevationOnlyDeg,
                 const QString& reason);
@@ -132,6 +156,7 @@ private:
     bool m_sinkIsObject{false};
     QPointer<RotorLink::RotorModel> m_rotor;
     QUdpSocket* m_socket{nullptr};  // Qt child while listening
+    QTimer* m_retryTimer{nullptr};  // Qt child; runs only while PortInUse
 
     bool m_enabled{false};
     quint16 m_port{kDefaultPort};
@@ -146,6 +171,10 @@ private:
     double m_lastElevationOnlyDeg{-1.0};
     QString m_lastReason;
     QString m_lastTime;
+    // The id the last aim or stop left for a remote Core under (0 when it
+    // went to this computer's rotor, which answers at once), so the Core's
+    // later answer can be matched to it.
+    quint32 m_pendingCommandId{0};
 };
 
 } // namespace NereusSDR
