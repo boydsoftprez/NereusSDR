@@ -552,7 +552,7 @@ CalibrationTab::CalibrationTab(RadioModel* model, QWidget* parent)
     m_diyHint->setWordWrap(true);
     diyForm->addRow(m_diyHint);
     // Thetis's reference and divider by default (convertToVolts,
-    // console.cs:24930-24936 [v2.10.3.14]); NereusSDR's own ranges.
+    // console.cs:24930-24936 [v2.10.3.15]); NereusSDR's own ranges.
     m_diyReferenceSpin = makeSpinBox(CalibrationController::kDiyAdcReferenceMinVolts,
                                      CalibrationController::kDiyAdcReferenceMaxVolts,
                                      kPaVoltsAdcReferenceVolts, 0.1, 3, diyGroup);

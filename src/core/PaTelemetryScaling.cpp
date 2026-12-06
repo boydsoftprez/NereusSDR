@@ -385,7 +385,7 @@ double convertToAmps(HPSDRModel model, double ioReading,
 double convertToVolts(double ioReading, double adcReferenceVolts,
                       double voltDivider) noexcept
 {
-    // From Thetis console.cs:24930-24936 [v2.10.3.14] convertToVolts:
+    // From Thetis console.cs:24930-24936 [v2.10.3.15] convertToVolts:
     //   float volt_div = (22.0f + 1.0f) / 1.1f; // Voltage divider (R1 + R2) / R2
     //   float volts = (IOreading / 4095.0f) * 5.0f;
     //   volts = volts * volt_div;

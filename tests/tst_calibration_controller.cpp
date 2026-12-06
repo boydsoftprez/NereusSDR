@@ -546,7 +546,7 @@ void TstCalibrationController::diySensorsTakeThetisDefaultsAndRefuseOutOfRangeVa
 {
     NereusSDR::CalibrationController ctrl;
     QVERIFY(!ctrl.diySensorsEnabled());
-    // From Thetis console.cs:24930-24936 [v2.10.3.14] convertToVolts.
+    // From Thetis console.cs:24930-24936 [v2.10.3.15] convertToVolts.
     QCOMPARE(ctrl.diyAdcReferenceVolts(), 5.0);
     QCOMPARE(ctrl.diyVoltageDivider(), (22.0 + 1.0) / 1.1);
 

@@ -188,12 +188,12 @@ float scaleExciterPowerMw(HPSDRModel model, quint16 raw) noexcept;
 double scaleHermesLiteTempCelsius(quint16 raw) noexcept;
 
 // The PA volts and amps conversions' ADC reference and voltage divider.
-// From Thetis console.cs:24930-24936 [v2.10.3.14] convertToVolts:
+// From Thetis console.cs:24930-24936 [v2.10.3.15] convertToVolts:
 //   float volt_div = (22.0f + 1.0f) / 1.1f; // Voltage divider (R1 + R2) / R2
 //   float volts = (IOreading / 4095.0f) * 5.0f;
 inline constexpr double kPaVoltsAdcReferenceVolts = 5.0;
 inline constexpr double kPaVoltsDivider = (22.0 + 1.0) / 1.1; // Voltage divider (R1 + R2) / R2
-// From Thetis console.cs:24960-24970 [v2.10.3.14] convertToAmps:
+// From Thetis console.cs:24960-24970 [v2.10.3.15] convertToAmps:
 //   float fwdvolts = (IOreading * 5000.0f) / 4095.0f;
 inline constexpr double kPaAmpsAdcReferenceMillivolts = 5000.0;
 
@@ -228,7 +228,7 @@ double convertToAmps(HPSDRModel model, double ioReading,
 /// over 4095 counts, times the ADC reference, times the voltage divider.
 /// The defaults are Thetis's; a home-built sensor passes its own.
 ///
-/// From Thetis console.cs:24930-24936 [v2.10.3.14] convertToVolts:
+/// From Thetis console.cs:24930-24936 [v2.10.3.15] convertToVolts:
 ///   float volt_div = (22.0f + 1.0f) / 1.1f; // Voltage divider (R1 + R2) / R2
 ///   float volts = (IOreading / 4095.0f) * 5.0f;
 ///   volts = volts * volt_div;

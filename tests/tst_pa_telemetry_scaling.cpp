@@ -409,7 +409,7 @@ void TestPaTelemetryScaling::default_volt_calibration_follows_the_model()
     QCOMPARE(defaultVoltCalibrationFor(HPSDRModel::HERMESLITE).sens, 120.0f);
 }
 
-// From Thetis console.cs:24930-24936 [v2.10.3.14] convertToVolts:
+// From Thetis console.cs:24930-24936 [v2.10.3.15] convertToVolts:
 //   volt_div = (22 + 1) / 1.1 = 20.909; volts = raw / 4095 * 5.0 * volt_div.
 //   raw=2048 -> 2.50061 V at the ADC -> 52.2855 V.
 void TestPaTelemetryScaling::volts_defaults_are_thetis_convert_to_volts()
