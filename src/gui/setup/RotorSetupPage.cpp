@@ -35,6 +35,10 @@
 //               a typed path (a udev symlink such as /dev/ttyACM-EA4TX)
 //               and, editable, drops down a scrolling list of every port.
 //               AI-assisted via Anthropic Claude Code.
+//   2026-12-06  J.J. Boyd (KG4VCF): issue 836 review, the serial port box
+//               no longer fills in a matching port name as you type, so a
+//               typed path is saved exactly as typed. AI-assisted via
+//               Anthropic Claude Code.
 // =================================================================
 
 #include "RotorSetupPage.h"
@@ -274,6 +278,10 @@ QGroupBox* RotorSetupPage::buildConnectionGroup()
     // SH_ComboBox_Popup), which cut a long port list off; an editable box
     // drops down a list that scrolls through every port.
     m_serialPort->setEditable(true);
+    // The default completer fills in a listed name as you type, so a typed
+    // "/dev/ttyUSB" could quietly become "/dev/ttyUSB0" and be saved that
+    // way. Typed text is saved exactly as typed.
+    m_serialPort->setCompleter(nullptr);
     m_serialPort->setToolTip(tr("The serial ports on the computer that runs the rotor. "
                                 "Pick one, or type a port's path, such as a udev link."));
     form->addRow(tr("Serial port:"), m_serialPort);

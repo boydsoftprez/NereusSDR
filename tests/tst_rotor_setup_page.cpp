@@ -28,6 +28,11 @@
 //   2026-12-05  J.J. Boyd / KG4VCF  Issue 836: a typed port path is saved
 //                                    and kept; the box's list scrolls.
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-12-06  J.J. Boyd / KG4VCF  Issue 836 review: typed text is saved
+//                                    exactly, with no name filled in; a
+//                                    typed port is a link to a /dev device
+//                                    (Linux, macOS); Windows is scan-only.
+//                                    AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -122,6 +127,18 @@ public:
         return {true, {}, ++nextId};
     }
 };
+
+#ifndef Q_OS_WIN
+// A typed port the Core takes though its scan does not list it, on Linux
+// and macOS: a link in `dir` to /dev/null (a character device under /dev,
+// as a udev link's target is). Empty when the link cannot be made. On
+// Windows the Core takes only the ports its scan lists.
+QString typedPortThatQualifies(const QTemporaryDir& dir, const QString& number)
+{
+    const QString path = dir.filePath(QStringLiteral("ttyACM-EA4TX") + number);
+    return QFile::link(QStringLiteral("/dev/null"), path) ? path : QString();
+}
+#endif
 
 // A rotor byte stream that never opens: the rotor stays connecting.
 class SilentTransport : public RotorTransport {
@@ -582,13 +599,16 @@ private slots:
             return std::unique_ptr<RotorTransport>(std::make_unique<SilentTransport>());
         });
         radio.rotorModel()->bindController(controller);
+#ifdef Q_OS_WIN
+        // Windows takes only the ports its scan lists: a typed COM57 is
+        // refused as before.
+        const QString path = QStringLiteral("COM57");
+#else
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QString path = dir.filePath(QStringLiteral("ttyACM-EA4TX"));
-        {
-            QFile link(path);
-            QVERIFY(link.open(QIODevice::WriteOnly));
-        }
+        const QString path = typedPortThatQualifies(dir, QStringLiteral("57"));
+        QVERIFY(!path.isEmpty());
+#endif
 
         auto page = std::make_unique<RotorSetupPage>(&radio);
         page->show();
@@ -615,6 +635,11 @@ private slots:
         QTest::keyClicks(box->lineEdit(), path);
         QCOMPARE(box->currentText(), path);
         page->saveButtonForTesting()->click();
+#ifdef Q_OS_WIN
+        QCOMPARE(page->messageTextForTesting(), kUnknownPort);
+        QCOMPARE(controller->config().driver, RotorDriver::None);
+        verifyPlain(*page);
+#else
         QVERIFY2(page->messageTextForTesting().isEmpty(),
                  qPrintable(page->messageTextForTesting()));
         QCOMPARE(controller->config().serialPort, path);
@@ -630,6 +655,53 @@ private slots:
         QCOMPARE(items(again.serialPortComboForTesting()),
                  QStringList({path, QStringLiteral("COM4"), QStringLiteral("COM7")}));
         verifyPlain(again);
+#endif
+        QVERIFY(waitForHostScan(controller));
+    }
+
+    // Issue 836 review: typing the start of a listed port's name does not
+    // fill in the rest; what was typed is what is saved.
+    void serialPortBoxSavesTypedTextExactly()
+    {
+        RadioModel radio;
+        radio.enableStationRotor();
+        StationRotorController* controller = radio.stationRotorController();
+        QVERIFY(controller != nullptr);
+#ifdef Q_OS_WIN
+        // Both listed: typed COM1 must not become COM12.
+        const QString typed = QStringLiteral("COM1");
+        const QStringList listed{QStringLiteral("COM12"), typed};
+#else
+        // Only the longer name is listed; the typed link is taken as typed.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString typed = typedPortThatQualifies(dir, QStringLiteral("1"));
+        QVERIFY(!typed.isEmpty());
+        const QStringList listed{typed + QStringLiteral("2")};
+#endif
+        controller->setSerialPortListerForTesting([listed] { return listed; });
+        controller->connection()->setTransportFactoryForTesting([](const RotorTransportTarget&) {
+            return std::unique_ptr<RotorTransport>(std::make_unique<SilentTransport>());
+        });
+        radio.rotorModel()->bindController(controller);
+
+        RotorSetupPage page(&radio);
+        page.show();
+        QComboBox* box = page.serialPortComboForTesting();
+        QTRY_COMPARE(items(box), listed);
+        QVERIFY(box->completer() == nullptr);
+
+        selectData(page.driverComboForTesting(), static_cast<int>(RotorModel::Driver::Gs232b));
+        box->lineEdit()->selectAll();
+        QTest::keyClicks(box->lineEdit(), typed);
+        QCOMPARE(box->lineEdit()->text(), typed);
+        QCOMPARE(box->currentText(), typed);
+        page.saveButtonForTesting()->click();
+        QVERIFY2(page.messageTextForTesting().isEmpty(),
+                 qPrintable(page.messageTextForTesting()));
+        QCOMPARE(controller->config().serialPort, typed);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Rotor/SerialPort")).toString(),
+                 typed);
         QVERIFY(waitForHostScan(controller));
     }
 

@@ -20,6 +20,12 @@
 //   2026-12-05: Issue 836: configureRotor takes a serial port the scan
 //               does not list when its path exists (a udev symlink).
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-06: Issue 836 review: a typed port the scan does not list is
+//               taken only when it is a character device under /dev (a
+//               link is followed) on Linux and macOS; Windows keeps to the
+//               scanned COMn ports. A remote window cannot make the Core
+//               open any file. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 // =================================================================
 
 #include "core/StationRotorController.h"
@@ -47,6 +53,10 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+
+#ifndef Q_OS_WIN
+#include <sys/stat.h>
+#endif
 
 namespace NereusSDR {
 
@@ -119,16 +129,35 @@ QStringList systemSerialPorts()
     return StationRotorController::orderSerialPorts(ports, consoles);
 }
 
-// Issue 836: a port the scan does not list is still one when its path is
-// there, such as a udev symlink (/dev/ttyACM-EA4TX -> ttyACM1), which
-// QSerialPortInfo never reports. Absolute paths only, and not a folder.
-bool serialPortPathExists(const QString& port)
+// Issue 836: a port the scan does not list is still one when it is a real
+// serial device, such as a udev symlink (/dev/ttyACM-EA4TX -> ttyACM1),
+// which QSerialPortInfo never reports. The setup can come from any paired
+// remote window, so nothing else is opened: on Linux and macOS the path,
+// with any link followed, must be a character device under /dev/. On
+// Windows a port is a COMn name the scan lists, so nothing more is taken.
+bool typedSerialPortAccepted(const QString& port)
 {
-    if (port.isEmpty() || !QDir::isAbsolutePath(port)) {
+    if (port.isEmpty()) {
         return false;
     }
-    const QFileInfo info(port);
-    return info.exists() && !info.isDir();
+#ifdef Q_OS_WIN
+    return false;
+#else
+    if (!QDir::isAbsolutePath(port)) {
+        return false;
+    }
+    // canonicalFilePath follows every link and is empty when the target
+    // is not there.
+    const QString target = QFileInfo(port).canonicalFilePath();
+    if (!target.startsWith(QStringLiteral("/dev/"))) {
+        return false;
+    }
+    struct stat st {};
+    if (::stat(QFile::encodeName(target).constData(), &st) != 0) {
+        return false;
+    }
+    return S_ISCHR(st.st_mode);
+#endif
 }
 
 QString baseName(const QString& port)
@@ -812,7 +841,7 @@ bool StationRotorController::configureRotor(const RotorConfig& config, QString* 
         return false;
     }
     if (isSerialDriver(config.driver) && !serialPorts().contains(config.serialPort)
-        && !serialPortPathExists(config.serialPort)) {
+        && !typedSerialPortAccepted(config.serialPort)) {
         setReason(reason, unknownSerialPortReason());
         return false;
     }

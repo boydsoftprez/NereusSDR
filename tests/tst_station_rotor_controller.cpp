@@ -16,6 +16,10 @@
 //   2026-12-05: Issue 836: a port path the scan does not list is taken
 //               when it exists. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-06: Issue 836 review: a typed path is taken only when it is a
+//               character device under /dev (Linux, macOS); Windows takes
+//               only scanned ports; a plain file is refused. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 
 #include <QtTest>
 
@@ -263,14 +267,25 @@ private slots:
     void configureTakesAPathTheScanDoesNotList()
     {
         // Issue 836: a udev symlink (/dev/ttyACM-EA4TX) is never in the
-        // scan; a path that exists is taken, saved, opened and read back.
+        // scan; a port that qualifies is taken, saved, opened and read back.
+#ifdef Q_OS_WIN
+        // Windows has no udev links: the Core takes only the COMn ports its
+        // scan lists, so an unlisted COM57 is refused as before.
+        make();
+        RotorConfig w = gs232b();
+        w.serialPort = QStringLiteral("COM57");
+        QVERIFY(!m_ctl->serialPorts().contains(w.serialPort));
+        QString refusal;
+        QVERIFY(!m_ctl->configureRotor(w, &refusal));
+        QCOMPARE(refusal, StationRotorController::unknownSerialPortReason());
+        QVERIFY(!AppSettings::instance().contains(QStringLiteral("Rotor/Driver")));
+#else
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
+        // On Linux and macOS the link is followed and its target must be a
+        // character device under /dev; /dev/null stands in for ttyACM1.
         const QString path = dir.filePath(QStringLiteral("ttyACM-EA4TX"));
-        {
-            QFile link(path);
-            QVERIFY(link.open(QIODevice::WriteOnly));
-        }
+        QVERIFY(QFile::link(QStringLiteral("/dev/null"), path));
         make();
         QString opened;
         m_ctl->connection()->setTransportFactoryForTesting(
@@ -304,6 +319,41 @@ private slots:
         QVERIFY(!m_ctl->configureRotor(c, &why));
         QCOMPARE(why, StationRotorController::unknownSerialPortReason());
         QCOMPARE(m_ctl->config().serialPort, path);
+#endif
+    }
+
+    void configureRefusesATypedPathThatIsNotASerialDevice()
+    {
+        // A remote window's setup must not make the Core open any file:
+        // a plain file that exists is refused, word for word as before.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString plain = dir.filePath(QStringLiteral("ttyACM-EA4TX"));
+        {
+            QFile file(plain);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        make();
+        RotorConfig c = gs232b();
+        QStringList refused{plain, QStringLiteral("ttyACM0")};
+#ifdef Q_OS_WIN
+        // Only scanned ports: an unlisted COM name, in any spelling.
+        refused << QStringLiteral("COM5") << QStringLiteral("com5")
+                << QStringLiteral("\\\\.\\COM5") << QStringLiteral("COM5:");
+#else
+        // A link to a plain file, a folder under /dev and a device name
+        // without its path are refused too.
+        const QString linkToPlain = dir.filePath(QStringLiteral("ttyLINK"));
+        QVERIFY(QFile::link(plain, linkToPlain));
+        refused << linkToPlain << QStringLiteral("/dev") << QStringLiteral("null");
+#endif
+        for (const QString& port : refused) {
+            c.serialPort = port;
+            QString why;
+            QVERIFY2(!m_ctl->configureRotor(c, &why), qPrintable(port));
+            QCOMPARE(why, QStringLiteral("That serial port is not on the Core's computer."));
+        }
+        QVERIFY(!AppSettings::instance().contains(QStringLiteral("Rotor/Driver")));
     }
 
     void configureRefusesDriver4WithoutRotctld()
