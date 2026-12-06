@@ -1,5 +1,11 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-06 - A singleton applet with a native window is marked
+//                 WA_NativeWindow as it is adopted (adoptView), so its window
+//                 follows when an ancestor becomes native. The QRZ lookup
+//                 covered its container header after a workspace switch onto
+//                 a Blank Canvas. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-05 - Button colours for container items (ButtonColours): TX
 //                 Keying, VOX and Chain and Roundtable controls take the RX
 //                 Filter item's five colour choices. J.J. Boyd (KG4VCF),
@@ -168,6 +174,26 @@ Q_LOGGING_CATEGORY(lcFreeCanvas,"nereus.container.canvas")
 #include <utility>
 namespace NereusSDR {
 namespace {
+// Puts a singleton applet under `parent`. One that already has a native
+// window (on Windows a widget becomes native when it sits beside one, as
+// next to the QRhi meters) gets its new parent made native first, so its
+// window goes under the parent's own window. Reparented first, its window
+// went under the nearest native ancestor of the moment, the container;
+// when the parent and the levels between became native afterwards, Qt did
+// not move it. It stayed 18 px up, over the container's header, after a
+// workspace switch onto a Blank Canvas holding a panadapter (bench report
+// 2026-12-06). Only when the parent is already in a native window: a
+// parent not yet placed would be made a window of its own.
+void adoptView(QWidget* view, QWidget* parent)
+{
+    if (view->internalWinId() != 0) {
+        const QWidget* top = parent->window();
+        if (top != parent && top->internalWinId() != 0) {
+            parent->winId();
+        }
+    }
+    view->setParent(parent);
+}
 int preferredWidgetHeight(const QWidget* widget, int width)
 {
     const int wrapped = widget->hasHeightForWidth() ? widget->heightForWidth(width) : -1;
@@ -543,7 +569,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
                     if (!row.widget->property("singletonTypeId").toString().isEmpty()) { m_registry.returnBorrowedView(row.widget); }
                     else { delete row.widget.data(); }
                 }
-                view->setProperty("singletonTypeId",entry.typeId); view->setParent(m_body);
+                view->setProperty("singletonTypeId",entry.typeId); adoptView(view, m_body);
                 view->setMinimumHeight(entry.typeId=="applet:s_meter"?130:
                     entry.typeId=="applet:ssb_mod_monitor"?360:0); view->setMaximumHeight(QWIDGETSIZE_MAX);
                 view->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);
@@ -633,7 +659,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
             const bool unique = m_registry.claimSingleton(entry.typeId, entry.id);
             if (view && unique) {
                 view->setProperty("singletonTypeId", entry.typeId);
-                view->setParent(m_body);
+                adoptView(view, m_body);
                 view->setMinimumHeight(0); view->setMaximumHeight(QWIDGETSIZE_MAX);
                 view->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
                 if (entry.typeId == "applet:s_meter") { view->setMinimumHeight(130); }
@@ -770,7 +796,7 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
         if(entry.typeId.startsWith("applet:")) {
             QWidget* singleton=m_registry.singletonView(entry.typeId);const bool claim=m_registry.claimSingleton(entry.typeId,entry.id);
             if(singleton && claim) {
-                singleton->setProperty("singletonTypeId",entry.typeId);singleton->setParent(m_canvas);
+                singleton->setProperty("singletonTypeId",entry.typeId);adoptView(singleton, m_canvas);
                 const QSize minimum=m_registry.singletonCanvasMinimum(entry.typeId);
                 singleton->setProperty("freeCanvasHint",m_registry.singletonCanvasSizeHint(entry.typeId));
                 singleton->setProperty("freeCanvasMinimum",QSizeF(minimum));singleton->setMinimumSize(0,0);singleton->setMaximumSize(QWIDGETSIZE_MAX,QWIDGETSIZE_MAX);
