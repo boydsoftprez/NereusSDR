@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+- **When a program asks to transmit and nothing goes out, the window says why.**
+  If WSJT-X or another TCI program keys while this window does not have
+  transmit, a notice stays up with a **Take transmit** button while the
+  program keeps asking, and the taskbar button flashes. It goes when you take
+  transmit or the radio keys.
+
 ## [2026.12.0] - 2026-12-03
 
 Changes since desktop/Core 2026.11.1. Update the Core and desktop together.
