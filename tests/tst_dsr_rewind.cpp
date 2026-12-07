@@ -41,6 +41,11 @@
 //                 Code. A rewind or seek to a moment kept around but not
 //                 recorded (the receiver was closed) says so; older than
 //                 the oldest kept is still gone.
+//   2026-12-07 - keepCarrier and keepLiveSecond hold the worker's own
+//                 drain rounds while a second is fed, so a drain cannot
+//                 anchor it before the test clock moves (CI flake: 33.5 s
+//                 kept for 34 s). Brian Sutton (W4KZO), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -213,6 +218,18 @@ private:
         return raw;
     }
 
+    // The worker's own drain timer must not take a second's samples before
+    // the test clock has moved past them: a drain halfway through anchors
+    // the lane at the clock less the part fed so far, and the kept times
+    // come out short (33.5 s for 34 s on a busy CI runner). Held, only
+    // pumpForTest drains, after the clock moves. waitForWorker lets a
+    // round already running finish first.
+    static void holdWorkerRounds(RecordingService& svc)
+    {
+        svc.holdWorkerRoundsForTest(true);
+        svc.waitForWorker();
+    }
+
     // `seconds` of a carrier at kCarrierHz through the tap, kept around
     // kKeptCentreHz, one second at a time.
     void keepCarrier(RecordingService& svc, int seconds)
@@ -220,6 +237,7 @@ private:
         const double step = 2.0 * std::numbers::pi * double(kCarrierHz - kKeptCentreHz) / double(kRate);
         std::vector<float> chunk(static_cast<size_t>(kChunkFrames) * 2);
         for (int sec = 0; sec < seconds; ++sec) {
+            holdWorkerRounds(svc);
             for (int c = 0; c < kRate / kChunkFrames; ++c) {
                 for (int k = 0; k < kChunkFrames; ++k) {
                     chunk[size_t(2 * k)] = kCarrierAmplitude * float(std::cos(m_carrierPhase));
@@ -230,6 +248,7 @@ private:
             }
             m_clockMs += 1000;
             svc.pumpForTest();
+            svc.holdWorkerRoundsForTest(false);
         }
     }
 
@@ -241,11 +260,13 @@ private:
             chunk[size_t(2 * k)] = kLiveI;
             chunk[size_t(2 * k + 1)] = kLiveQ;
         }
+        holdWorkerRounds(svc);
         for (int c = 0; c < kRate / kChunkFrames; ++c) {
             svc.dsrRecorder()->consumeIq(0, chunk.data(), kChunkFrames);
         }
         m_clockMs += 1000;
         svc.pumpForTest();
+        svc.holdWorkerRoundsForTest(false);
     }
 
     // A worker fanning receiver 0 out to slices A and B, its inputs seen.
