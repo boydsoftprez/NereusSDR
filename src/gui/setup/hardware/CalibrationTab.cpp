@@ -94,6 +94,10 @@
 //                 disabled with its reason where it cannot apply; the
 //                 Volts/Amps offset and sensitivity serve it. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-07 - The DIY group sits beside Volts/Amps Calibration in a
+//                 second row of two columns (D25 FitRow), so the tab fits
+//                 the Settings window side by side again. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 // --- From setup.cs ---
@@ -257,9 +261,10 @@ CalibrationTab::CalibrationTab(RadioModel* model, QWidget* parent)
     outerLayout->setContentsMargins(8, 8, 8, 8);
     outerLayout->setSpacing(8);
 
-    // We lay out the 5 group boxes in a 2-column grid using two QVBoxLayouts
-    // inside a QHBoxLayout (top half: col 0 = Freq Cal + Level Cal,
-    // col 1 = HPSDR Diag + TX Display Cal; bottom: Volts/Amps Cal full-width).
+    // We lay out the 6 group boxes in two rows of two columns, each row two
+    // QVBoxLayouts inside a FitRow (top: col 0 = Freq Cal + Level Cal,
+    // col 1 = HPSDR Diag + TX Display Cal; bottom: col 0 = Volts/Amps Cal,
+    // col 1 = DIY voltage and current calibration).
     // D25: side by side whenever the columns fit without a vertical scroll
     // bar (SetupFit::FitScrollArea).
     auto* scrollArea = new SetupFit::FitScrollArea(this);
@@ -524,7 +529,19 @@ CalibrationTab::CalibrationTab(RadioModel* model, QWidget* parent)
     m_logVoltsAmpsCheck->setObjectName(QStringLiteral("logVoltsAmpsCheck"));
     vaCalForm->addRow(m_logVoltsAmpsCheck);
 
-    mainLayout->addWidget(vaCalGroup);
+    // D25: Volts/Amps and the DIY group under it go side by side under the
+    // top row, as the top row's columns do, and stack, Volts/Amps first,
+    // when they do not fit. Each column ends in a stretch so each group
+    // keeps its own height.
+    auto* bottomRow  = new SetupFit::FitRow;
+    bottomRow->setObjectName(QStringLiteral("calibrationBottomRow"));
+    auto* bottomLeft = new QVBoxLayout;
+    auto* bottomRight= new QVBoxLayout;
+    bottomRow->addLayout(bottomLeft, 1);
+    bottomRow->addLayout(bottomRight, 1);
+    mainLayout->addLayout(bottomRow);
+    bottomLeft->addWidget(vaCalGroup);
+    bottomLeft->addStretch();
 
     // =========================================================================
     // Group 6: DIY voltage and current calibration (NereusSDR; PR 840 by
@@ -534,7 +551,7 @@ CalibrationTab::CalibrationTab(RadioModel* model, QWidget* parent)
     // capture-reference.md:317-318). The readings go through Thetis's
     // convertToVolts / convertToAmps (PaTelemetryScaling) with the reference
     // and divider here and Volts/Amps Calibration's Sensitivity and Offset
-    // above, which this enables: one offset and sensitivity on the page.
+    // beside it, which this enables: one offset and sensitivity on the page.
     // Stored per radio by CalibrationController (hardware/<mac>/cal/Diy...);
     // in a remote window the edit reaches the Core, as Volts/Amps does.
     // No header pin numbers: none has a source in the repository.
@@ -565,7 +582,8 @@ CalibrationTab::CalibrationTab(RadioModel* model, QWidget* parent)
     m_diyDividerSpin->setObjectName(QStringLiteral("diyVoltageDividerSpin"));
     m_diyDividerSpin->setKeyboardTracking(false);
     diyForm->addRow(tr("Voltage divider"), m_diyDividerSpin);
-    mainLayout->addWidget(diyGroup);
+    bottomRight->addWidget(diyGroup);
+    bottomRight->addStretch();
 
     // The groups keep their own height; what is left of the page goes
     // below them (JJ, 2026-10-10), as on the other Setup pages.
@@ -933,7 +951,7 @@ void CalibrationTab::refreshVoltsAmpsControls()
         const bool diyAvailable = m_model && m_model->diySensorsUnavailableReason().isEmpty();
         ampsReason = diyAvailable
             ? tr("This radio does not report PA current. Turn on DIY voltage and current "
-                 "sensors below to use these values.")
+                 "sensors to use these values.")
             : tr("This radio does not report PA current.");
     } else if (m_model && m_model->hardwareProfile().model == HPSDRModel::HERMESLITE) {
         ampsReason = tr("The Hermes Lite 2 reads its PA current with fixed scaling. "
