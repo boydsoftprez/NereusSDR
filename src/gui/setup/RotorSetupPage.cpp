@@ -31,6 +31,14 @@
 //   2026-10-15  J.J. Boyd (KG4VCF): rows change after a real model reset
 //               (resetItemsBeforeRowChange), so accessibility cannot read a
 //               deleted cell. AI-assisted via Anthropic Claude Code.
+//   2026-12-05  J.J. Boyd (KG4VCF): issue 836, the serial port box takes
+//               a typed path (a udev symlink such as /dev/ttyACM-EA4TX)
+//               and, editable, drops down a scrolling list of every port.
+//               AI-assisted via Anthropic Claude Code.
+//   2026-12-06  J.J. Boyd (KG4VCF): issue 836 review, the serial port box
+//               no longer fills in a matching port name as you type, so a
+//               typed path is saved exactly as typed. AI-assisted via
+//               Anthropic Claude Code.
 //   2026-12-05  J.J. Boyd / KG4VCF  Rotor other-programs plan Task 1: the
 //                                    "Other programs" group (the window's
 //                                    PstRotatorListener). AI-assisted via
@@ -204,6 +212,8 @@ RotorSetupPage::RotorSetupPage(RadioModel* model, PstRotatorListener* otherProgr
         connect(combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, touchSetup);
     }
     connect(m_host, &QLineEdit::textEdited, this, touchSetup);
+    // A typed port changes the text, not the row.
+    connect(m_serialPort->lineEdit(), &QLineEdit::textEdited, this, touchSetup);
     connect(m_port, QOverload<int>::of(&QSpinBox::valueChanged), this, touchSetup);
     connect(m_hamlibModel, QOverload<int>::of(&QSpinBox::valueChanged), this, touchSetup);
     connect(m_offset, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, touchSetup);
@@ -293,7 +303,19 @@ QGroupBox* RotorSetupPage::buildConnectionGroup()
 
     m_serialPort = new QComboBox(m_connectionBox);
     m_serialPort->setObjectName(QStringLiteral("rotorSetupSerialPort"));
-    m_serialPort->setToolTip(tr("The serial ports on the computer that runs the rotor."));
+    // Issue 836: editable, as the CAT Serial Ports device box is, so a port
+    // the scan does not list (a udev symlink such as /dev/ttyACM-EA4TX) can
+    // be typed. Editable also fixes the drop-down: Fusion shows a
+    // non-editable box as a screen-tall menu with no scroll bar (its
+    // SH_ComboBox_Popup), which cut a long port list off; an editable box
+    // drops down a list that scrolls through every port.
+    m_serialPort->setEditable(true);
+    // The default completer fills in a listed name as you type, so a typed
+    // "/dev/ttyUSB" could quietly become "/dev/ttyUSB0" and be saved that
+    // way. Typed text is saved exactly as typed.
+    m_serialPort->setCompleter(nullptr);
+    m_serialPort->setToolTip(tr("The serial ports on the computer that runs the rotor. "
+                                "Pick one, or type a port's path, such as a udev link."));
     form->addRow(tr("Serial port:"), m_serialPort);
     m_serialNote = noteLabel(m_connectionBox);
     form->addRow(QString(), m_serialNote);
@@ -579,13 +601,15 @@ void RotorSetupPage::refreshSerialPorts()
     for (int i = 0; i < m_serialPort->count(); ++i) {
         current.append(m_serialPort->itemText(i));
     }
-    if (current != items) {
+    const bool rebuilt = current != items;
+    if (rebuilt) {
         const QSignalBlocker block(m_serialPort);
         resetItemsBeforeRowChange(m_serialPort);
         m_serialPort->clear();
         m_serialPort->addItems(items);
     }
-    {
+    // A port being typed is left as it is when the list has not changed.
+    if (rebuilt || m_serialPort->currentText() != keep) {
         const QSignalBlocker block(m_serialPort);
         int index = keep.isEmpty() ? -1 : m_serialPort->findText(keep);
         if (index < 0 && m_serialPort->count() > 0) {
@@ -597,7 +621,9 @@ void RotorSetupPage::refreshSerialPorts()
     if (ports.isEmpty()) {
         m_serialNote->setText(tr("No serial ports were found on %1.").arg(where));
     } else if (!keep.isEmpty() && !ports.contains(keep)) {
-        m_serialNote->setText(tr("%1 is not on %2 now.").arg(keep, where));
+        // Issue 836: a typed path, such as a udev link, is not in the list
+        // either, though it may well be there.
+        m_serialNote->setText(tr("%1 is not in the list of ports found on %2.").arg(keep, where));
     } else {
         m_serialNote->setText(tr("Serial ports on %1.").arg(where));
     }
@@ -786,7 +812,8 @@ void RotorSetupPage::onSaveClicked()
     }
     RotorCommandSink::Setup setup;
     setup.driver = m_driver->currentData().toInt();
-    setup.serialPort = usesSerialPort(setup.driver) ? m_serialPort->currentText() : QString();
+    setup.serialPort = usesSerialPort(setup.driver) ? m_serialPort->currentText().trimmed()
+                                                  : QString();
     setup.baud = m_baud->currentData().toInt();
     setup.host = m_host->text().trimmed();
     setup.port = m_port->value();

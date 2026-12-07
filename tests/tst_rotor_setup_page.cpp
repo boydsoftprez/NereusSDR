@@ -25,6 +25,16 @@
 //   2026-10-08  J.J. Boyd / KG4VCF  Re-review N6: a remote page asks as
 //                                    soon as the Core's rotor arrives.
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-12-05  J.J. Boyd / KG4VCF  Issue 836: a typed port path is saved
+//                                    and kept; the box's list scrolls.
+//                                    AI-assisted via Anthropic Claude Code.
+//   2026-12-06  J.J. Boyd / KG4VCF  Issue 836 review: typed text is saved
+//                                    exactly, with no name filled in; a
+//                                    typed port is a link to a /dev device
+//                                    (Linux, macOS); Windows is scan-only.
+//                                    The link's target is a real tty of
+//                                    the test computer, not /dev/null.
+//                                    AI-assisted via Anthropic Claude Code.
 //   2026-12-05  J.J. Boyd / KG4VCF  Rotor other-programs plan Task 1: the
 //                                    "Other programs" group drives the
 //                                    window's PstRotator listener.
@@ -60,6 +70,10 @@
 #include <QHostAddress>
 #include <QUdpSocket>
 #include <QSignalSpy>
+#include <QStyle>
+#include <QStyleFactory>
+#include <QStyleOptionComboBox>
+#include <QTemporaryDir>
 #include <QRegularExpression>
 
 #include <memory>
@@ -75,6 +89,7 @@
 #include "models/RotorModel.h"
 #include "ExpiredAccessibleCells.h"
 #include "OperatorWording.h"
+#include "SerialTtyForTesting.h"
 
 using namespace NereusSDR;
 using RotorLink::RotorModel;
@@ -155,6 +170,20 @@ public:
         return {true, {}, ++nextId};
     }
 };
+
+#ifndef Q_OS_WIN
+// A typed port the Core takes though its scan does not list it, on Linux
+// and macOS: a link in `dir` to `tty`, a real serial-named character
+// device under /dev (as a udev link's target is). Nothing opens it; the
+// tests' transport is silent. Empty when the link cannot be made. On
+// Windows the Core takes only the ports its scan lists.
+QString typedPortThatQualifies(const QTemporaryDir& dir, const QString& tty,
+                               const QString& number)
+{
+    const QString path = dir.filePath(QStringLiteral("ttyACM-EA4TX") + number);
+    return QFile::link(tty, path) ? path : QString();
+}
+#endif
 
 // A rotor byte stream that never opens: the rotor stays connecting.
 class SilentTransport : public RotorTransport {
@@ -854,6 +883,162 @@ private slots:
         page.hide();
         QVERIFY(!radio.rotorModel()->hostRefreshActive());
         QVERIFY(waitForHostScan(controller));
+    }
+
+    // Issue 836: the port box takes a typed path, such as a udev symlink
+    // the scan never lists, keeps it, and its drop-down scrolls.
+    void serialPortBoxTakesATypedPathAndKeepsIt()
+    {
+        RadioModel radio;
+        radio.enableStationRotor();
+        StationRotorController* controller = radio.stationRotorController();
+        QVERIFY(controller != nullptr);
+        const auto ports = std::make_shared<QStringList>(
+            QStringList{QStringLiteral("COM4"), QStringLiteral("COM7")});
+        controller->setSerialPortListerForTesting([ports] { return *ports; });
+        controller->connection()->setTransportFactoryForTesting([](const RotorTransportTarget&) {
+            return std::unique_ptr<RotorTransport>(std::make_unique<SilentTransport>());
+        });
+        radio.rotorModel()->bindController(controller);
+#ifdef Q_OS_WIN
+        // Windows takes only the ports its scan lists: a typed COM57 is
+        // refused as before.
+        const QString path = QStringLiteral("COM57");
+#else
+        const QString tty = TestSupport::serialTtyForTesting();
+        if (tty.isEmpty()) {
+            QSKIP("No tty character device under /dev on this computer.");
+        }
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = typedPortThatQualifies(dir, tty, QStringLiteral("57"));
+        QVERIFY(!path.isEmpty());
+#endif
+
+        auto page = std::make_unique<RotorSetupPage>(&radio);
+        page->show();
+        QComboBox* box = page->serialPortComboForTesting();
+        QTRY_COMPARE(items(box), QStringList({QStringLiteral("COM4"), QStringLiteral("COM7")}));
+        QVERIFY(box->isEditable());
+        QVERIFY(box->lineEdit() != nullptr);
+
+        // Fusion (the app's style) drops a non-editable box down as a
+        // screen-tall menu with no scroll bar, which cut the list off; an
+        // editable one gets a list that scrolls.
+        const std::unique_ptr<QStyle> fusion(QStyleFactory::create(QStringLiteral("Fusion")));
+        QVERIFY(fusion);
+        QStyleOptionComboBox option;
+        option.initFrom(box);
+        option.editable = false;
+        QVERIFY(fusion->styleHint(QStyle::SH_ComboBox_Popup, &option, box));
+        option.editable = box->isEditable();
+        QVERIFY(!fusion->styleHint(QStyle::SH_ComboBox_Popup, &option, box));
+
+        // Typed, saved and opened, though the scan does not list it.
+        selectData(page->driverComboForTesting(), static_cast<int>(RotorModel::Driver::Gs232b));
+        box->lineEdit()->selectAll();
+        QTest::keyClicks(box->lineEdit(), path);
+        QCOMPARE(box->currentText(), path);
+        page->saveButtonForTesting()->click();
+#ifdef Q_OS_WIN
+        QCOMPARE(page->messageTextForTesting(), kUnknownPort);
+        QCOMPARE(controller->config().driver, RotorDriver::None);
+        verifyPlain(*page);
+#else
+        QVERIFY2(page->messageTextForTesting().isEmpty(),
+                 qPrintable(page->messageTextForTesting()));
+        QCOMPARE(controller->config().serialPort, path);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Rotor/SerialPort")).toString(),
+                 path);
+        QCOMPARE(radio.rotorModel()->serialPort(), path);
+        QCOMPARE(box->currentText(), path);
+
+        // Opened again, the saved path shows though it is not in the list.
+        page.reset();
+        RotorSetupPage again(&radio);
+        QCOMPARE(again.serialPortComboForTesting()->currentText(), path);
+        QCOMPARE(items(again.serialPortComboForTesting()),
+                 QStringList({path, QStringLiteral("COM4"), QStringLiteral("COM7")}));
+        verifyPlain(again);
+#endif
+        QVERIFY(waitForHostScan(controller));
+    }
+
+    // Issue 836 review: typing the start of a listed port's name does not
+    // fill in the rest; what was typed is what is saved.
+    void serialPortBoxSavesTypedTextExactly()
+    {
+        RadioModel radio;
+        radio.enableStationRotor();
+        StationRotorController* controller = radio.stationRotorController();
+        QVERIFY(controller != nullptr);
+#ifdef Q_OS_WIN
+        // Both listed: typed COM1 must not become COM12.
+        const QString typed = QStringLiteral("COM1");
+        const QStringList listed{QStringLiteral("COM12"), typed};
+#else
+        // Only the longer name is listed; the typed link is taken as typed.
+        const QString tty = TestSupport::serialTtyForTesting();
+        if (tty.isEmpty()) {
+            QSKIP("No tty character device under /dev on this computer.");
+        }
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString typed = typedPortThatQualifies(dir, tty, QStringLiteral("1"));
+        QVERIFY(!typed.isEmpty());
+        const QStringList listed{typed + QStringLiteral("2")};
+#endif
+        controller->setSerialPortListerForTesting([listed] { return listed; });
+        controller->connection()->setTransportFactoryForTesting([](const RotorTransportTarget&) {
+            return std::unique_ptr<RotorTransport>(std::make_unique<SilentTransport>());
+        });
+        radio.rotorModel()->bindController(controller);
+
+        RotorSetupPage page(&radio);
+        page.show();
+        QComboBox* box = page.serialPortComboForTesting();
+        QTRY_COMPARE(items(box), listed);
+        QVERIFY(box->completer() == nullptr);
+
+        selectData(page.driverComboForTesting(), static_cast<int>(RotorModel::Driver::Gs232b));
+        box->lineEdit()->selectAll();
+        QTest::keyClicks(box->lineEdit(), typed);
+        QCOMPARE(box->lineEdit()->text(), typed);
+        QCOMPARE(box->currentText(), typed);
+        page.saveButtonForTesting()->click();
+        QVERIFY2(page.messageTextForTesting().isEmpty(),
+                 qPrintable(page.messageTextForTesting()));
+        QCOMPARE(controller->config().serialPort, typed);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Rotor/SerialPort")).toString(),
+                 typed);
+        QVERIFY(waitForHostScan(controller));
+    }
+
+    void remoteSerialPortBoxShowsAndSendsATypedPath()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        window.attachStation(&link);
+        RotorModel::State s = coreRotor();
+        s.serialPort = QStringLiteral("/dev/ttyACM-EA4TX");
+        window.rotorModel()->setState(s);
+        RotorSetupPage page(&window);
+        QComboBox* box = page.serialPortComboForTesting();
+        QVERIFY(box->isEditable());
+        QCOMPARE(box->currentText(), QStringLiteral("/dev/ttyACM-EA4TX"));
+        QCOMPARE(items(box), QStringList({QStringLiteral("/dev/ttyACM-EA4TX"),
+                                          QStringLiteral("/dev/ttyCORE1"),
+                                          QStringLiteral("/dev/ttyCORE2")}));
+        verifyPlain(page);
+
+        box->lineEdit()->selectAll();
+        QTest::keyClicks(box->lineEdit(), QStringLiteral("/dev/ttyUSB-ACOM600S"));
+        // The Core's ports arriving again leave the typed text alone.
+        window.rotorModel()->setState(s);
+        QCOMPARE(box->currentText(), QStringLiteral("/dev/ttyUSB-ACOM600S"));
+        page.saveButtonForTesting()->click();
+        QCOMPARE(link.configures.size(), 1);
+        QCOMPARE(link.configures.constFirst().serialPort, QStringLiteral("/dev/ttyUSB-ACOM600S"));
     }
 
     // Bench fix: in the Settings window at the size JJ uses, every field
