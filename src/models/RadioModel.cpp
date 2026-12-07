@@ -10458,6 +10458,7 @@ QString RadioModel::diySensorsUnavailableReason() const
     }
     // From Thetis clsHardwareSpecific.cs:255-264 [v2.10.3.15] HasAmps: these
     // radios sense their own PA current (and volts), shown as before.
+    // [original inline comment from clsHardwareSpecific.cs:250,260]: //N1GP G2E added
     if (boardCapabilities().hasPaAmpsTelemetry) {
         return tr("This radio measures its own PA voltage and current.");
     }
