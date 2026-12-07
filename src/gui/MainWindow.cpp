@@ -1306,6 +1306,9 @@
 //   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 24: one DsrRewindLink per pan, rewind on
 //                its waterfall for the slice it tunes. AI-assisted implementation via Anthropic
 //                Claude Code.
+//   2026-12-05 - J.J. Boyd (KG4VCF), rotor other-programs plan Task 1: the window's
+//                PstRotatorListener, made at startup and handed to Setup > Rotor. AI-assisted
+//                implementation via Anthropic Claude Code (Opus 5.5).
 // =================================================================
 
 /*  MeterManager.cs
@@ -1718,6 +1721,7 @@ warren@wpratt.com
 // Phase 3F Sub-Epic G T4: bench-minimum Diversity dialog (Tools menu).
 #include "DiversityDialog.h"
 #include "models/SpotBeamTurner.h"
+#include "models/PstRotatorListener.h"
 #include "models/SpotModel.h"
 #include "models/SpotModeResolver.h"
 #include "models/NotchModel.h"
@@ -2190,6 +2194,9 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     traceStartup("before building UI");
     buildUI();
     traceStartup("after building UI");
+    // Rotor other-programs plan Task 1: with "Let other programs on this
+    // computer turn the rotor" saved on, the window listens from startup.
+    pstRotatorListener();
     startupStep(StartupStep::BuildingMenus);
     buildMenuBar();
     traceStartup("after building menu bar");
@@ -20660,6 +20667,7 @@ SetupDialog* MainWindow::createSetupDialog()
         return m_hotKeyTargets->setupUnavailableReason(id);
     });
     dialog->setControllerHost(m_controllerHost.get());
+    dialog->setPstRotatorListener(pstRotatorListener());
     dialog->setDeckLink(m_deckLink.get());
     dialog->setReceiverSelector([this] { return activeSliceForWindow(); },
                                 [this] { return desktopHosting(); });
@@ -22442,6 +22450,18 @@ SpotBeamTurner* MainWindow::spotBeamTurner()
         });
     }
     return m_spotBeamTurner;
+}
+
+// Rotor other-programs plan Task 1: one listener for the window, turning
+// the rotor through RadioModel (this computer's rotor or a remote Core's).
+PstRotatorListener* MainWindow::pstRotatorListener()
+{
+    if (!m_pstRotatorListener && m_radioModel) {
+        m_pstRotatorListener =
+            new PstRotatorListener(m_radioModel, m_radioModel->rotorModel(), this);
+        m_pstRotatorListener->loadSettings();
+    }
+    return m_pstRotatorListener;
 }
 
 void MainWindow::openSpotHub()
