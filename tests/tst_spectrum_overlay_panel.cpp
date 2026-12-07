@@ -10,6 +10,10 @@
 // The IQ Ch combo stays disabled (feature-flagged per design spec
 // §6.7/§11.3).
 //
+// 2026-12-06 (issue #813): the Display Decimation readout keeps the bin
+// width and transform time; decimation draws fewer, wider columns.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//
 // 2026-09-25 (R-IOS-27, R-IOS-06): the BAND flyout draws the same twelve
 // buttons, in the same places, and emits the same bandSelected arguments
 // now that its table lives in models/BandGrid.h. J.J. Boyd (KG4VCF),
@@ -4389,17 +4393,19 @@ private slots:
         state.runningSize = 262144;
         state.sampleRateHz = 44100.0;
         state.decimation = 16;
+        // Issue #813: decimation draws fewer, wider columns; it no longer
+        // divides the bin width or lengthens the transform.
         h.panel->setFftState(state);
         QVERIFY(fits("pillFftReadout",
-                     QStringLiteral("0.01 Hz per bin ") + dot
-                         + QStringLiteral(" 95.11 s per transform at 44.1 kHz")));
+                     QStringLiteral("0.17 Hz per bin ") + dot
+                         + QStringLiteral(" 5.94 s per transform at 44.1 kHz")));
         // The line is the same in every sizing mode (design D38).
         state.sizingMode = ControlRanges::DisplayFftSizingMode::HzPerBin;
         state.hzPerBinTarget = 0.5;
         h.panel->setFftState(state);
         QVERIFY(fits("pillFftReadout",
-                     QStringLiteral("0.01 Hz per bin ") + dot
-                         + QStringLiteral(" 95.11 s per transform at 44.1 kHz")));
+                     QStringLiteral("0.17 Hz per bin ") + dot
+                         + QStringLiteral(" 5.94 s per transform at 44.1 kHz")));
         h.panel->setRemoteWindow(true, false);
         QVERIFY(fits("pillStationNote",
                      QStringLiteral("This Core is too old to change Decimation.")));
