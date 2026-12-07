@@ -7,6 +7,7 @@
   {"id": "step.smaller", "name": "Tune step smaller", "group": "Tuning", "gesture": "press", "transmits": false},
   {"id": "slice.lock", "name": "Lock", "group": "Tuning", "gesture": "press", "transmits": false},
   {"id": "tune.goto", "name": "Go to frequency", "group": "Tuning", "gesture": "press", "transmits": false},
+  {"id": "tune.zerobeat", "name": "Zero beat", "group": "Tuning", "gesture": "press", "transmits": false},
   {"id": "slice.next", "name": "Next slice", "group": "Tuning", "gesture": "press", "transmits": false},
   {"id": "filter.next", "name": "Filter next", "group": "Filter", "gesture": "press", "transmits": false},
   {"id": "filter.previous", "name": "Filter previous", "group": "Filter", "gesture": "press", "transmits": false},

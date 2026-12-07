@@ -378,6 +378,9 @@
 //               AI-assisted via OpenAI Codex.
 //   2026-10-12: Refresh CTUN container state on mirrored pan changes without
 //               a new pin request. J.J. Boyd / KG4VCF, AI-assisted via Codex.
+//   2026-12-07 - Zero beat (step 4): RadioModel::zeroBeatRefused is toasted
+//                 as a container button's refusal. Simo (IU3QEZ), AI-assisted
+//                 via Anthropic Claude Code.
 //
 //   2026-10-12 — J.J. Boyd (KG4VCF), gate experimental RADE V2 opt-in;
 //                AI-assisted implementation via OpenAI Codex.
@@ -13206,6 +13209,12 @@ void MainWindow::buildUI()
             showToast(OperatorReasonText::forDisplay(reason), ToastSeverity::Warning, 4000);
         }
     });
+    // Zero beat (step 4): a refusal the Core sends after the press (the
+    // zeroBeat verb's result) is shown as the press's own refusal is
+    // (showContainerButtonReason). A search that finds no peak shows nothing,
+    // as Thetis's btnZeroBeat_Click (console.cs:36095-36182 [v2.10.3.15]).
+    connect(m_radioModel, &RadioModel::zeroBeatRefused, this,
+            [this](const QString& reason) { showContainerButtonReason(reason); });
 
     // Phase 3F Sub-Epic I closeout, defect F4.
     //

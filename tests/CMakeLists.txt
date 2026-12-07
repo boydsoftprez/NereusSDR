@@ -4187,6 +4187,10 @@ nereus_add_test(tst_zero_beat_service)
 nereus_add_test(tst_zero_beat_station
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS session)
+# Zero beat step 4, the triggers other than the container button (that one
+# is in tst_other_button_actions): CAT ZZZB, the ZeroBeatRIT scope and the
+# Setup > General > Options box.
+nereus_add_test(tst_zero_beat_triggers)
 
 # ── Phase 3M-1a H.3: TxApplet wiring model-layer contracts ───────────────────
 # Verifies TransmitModel::setPower/tunePowerForBand round-trips, powerChanged
