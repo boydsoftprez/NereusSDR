@@ -13,6 +13,11 @@
 // mapping (Phase 3F Sub-Epic I Tasks 8-9); that content is unchanged and
 // now lives in tst_fft_router_topology.cpp, since FftEnginePool did not
 // exist as a class until this task.
+//
+// Modification history (NereusSDR):
+//   2026-12-05: Issue #813: an engine at any decimation transforms every
+//               I/Q pair (pixel decimation, as in Thetis). J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 #include <QtTest>
 #include "core/spectrum/FftEnginePool.h"
@@ -28,6 +33,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <memory>
 
 using namespace NereusSDR;
@@ -378,6 +384,57 @@ private slots:
         pool.setDecimation(17);
         QCOMPARE(pool.decimation(), 5);
         QCOMPARE(first->decimation(), 5);
+    }
+
+    // Issue #813: Display Decimation is pixel decimation, as in Thetis
+    // (display.cs:1139-1141 [v2.10.3.14]); the engine never drops I/Q for
+    // it. One window of a tone gives one frame at decimation 4 as at 1, with
+    // the same bins, so the tone stays in its bin. Dropping every fourth
+    // pair needed four windows of input and put the tone at four times its
+    // offset.
+    void decimationDoesNotDropSamples()
+    {
+#ifndef HAVE_FFTW3
+        QSKIP("FFTEngine has no FFTW3 backend in this build");
+#else
+        QLoggingCategory::setFilterRules(
+            QStringLiteral("nereus.dsp.info=false\nnereus.memlock.info=false"));
+        const auto restoreRules = qScopeGuard([] { QLoggingCategory::setFilterRules({}); });
+        constexpr int kFftSize = 4096;
+        constexpr int kToneBin = 100;  // cycles per window
+        QVector<float> tone((kFftSize + 1) * 2);
+        for (int n = 0; n <= kFftSize; ++n) {
+            const double phase = 6.283185307179586 * kToneBin * n / kFftSize;
+            tone[n * 2] = static_cast<float>(std::cos(phase));
+            tone[n * 2 + 1] = static_cast<float>(std::sin(phase));
+        }
+        QList<QVector<float>> rows[2];
+        for (int i = 0; i < 2; ++i) {
+            FFTEngine engine(0);
+            engine.setSampleRate(192000.0);
+            engine.setFftSize(kFftSize);
+            engine.setWindowFunction(WindowFunction::Rectangular);
+            engine.setDecimation(i == 0 ? 1 : 4);
+            QList<QVector<float>>& frames = rows[i];
+            connect(&engine, &FFTEngine::fftReadyLinear, this,
+                    [&frames](int, const QVector<float>& bins, double, double) {
+                        frames.append(bins);
+                    });
+            engine.feedIQ(tone);
+            QCOMPARE(engine.decimation(), i == 0 ? 1 : 4);
+        }
+        QCOMPARE(rows[0].size(), 1);
+        QCOMPARE(rows[1].size(), 1);
+        QCOMPARE(rows[1].at(0), rows[0].at(0));
+        const QVector<float>& bins = rows[1].at(0);
+        const auto peak = std::max_element(bins.cbegin(), bins.cend()) - bins.cbegin();
+        QVERIFY(peak >= 0 && peak < kFftSize);
+        // The same bin at decimation 1 (wherever the engine's FFT shift puts
+        // it), which the comparison above already pins.
+        const QVector<float>& reference = rows[0].at(0);
+        QCOMPARE(std::max_element(reference.cbegin(), reference.cend()) - reference.cbegin(),
+                 peak);
+#endif
     }
 
     // Display pill plan Task 7 (R-DSP-30): the Size slider's choice reaches
