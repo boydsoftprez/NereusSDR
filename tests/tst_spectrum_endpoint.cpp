@@ -4,6 +4,13 @@
 //
 // no-port-check: NereusSDR-original. Remote daemon R3 Task 2.
 //
+// Modification history (NereusSDR):
+//   2026-12-05: Issue #813: the Core's rows at a display decimation keep
+//               their sample count and put a signal where decimation 1
+//               does; the trace row joins one point per column with
+//               lines, the waterfall row keeps N-wide blocks. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//
 // =================================================================
 
 #include <QtTest>
@@ -19,6 +26,7 @@
 #include "core/session/media/SpectrumEndpoint.h"
 #include "core/session/media/SpectrumSampleClock.h"
 #include "core/spectrum/ExtendedSpectrumReducer.h"
+#include "core/spectrum/SpectrumReducer.h"
 #include "core/spectrum/WidebandDisplayReference.h"
 
 using namespace NereusSDR;
@@ -151,6 +159,69 @@ class TstSpectrumEndpoint : public QObject
     Q_OBJECT
 
 private slots:
+    // Issue #813: display decimation is pixel decimation on the Core too.
+    // A row keeps the samples granted (the wire is unchanged), the columns
+    // behind them are ceil(pixels / N), each repeated over the samples under
+    // it, and a signal stays where decimation 1 puts it.
+    void decimatedRowsKeepTheirSamplesAndTheSignalsPlace()
+    {
+        const auto peakAt = [](const QVector<float>& row) {
+            return static_cast<int>(std::distance(row.cbegin(),
+                                                  std::max_element(row.cbegin(), row.cend())));
+        };
+        SpectrumEndpointRequest req = request();
+        req.spanHz = 192'000.0;
+        SpectrumEndpointSourceContext source = sourceContext();
+
+        SpectrumEndpoint reference;
+        QVERIFY(reference.configure(req, source));
+        const auto undecimated = reference.consume(frame(source, 1'000'000'000));
+        QVERIFY(undecimated.has_value());
+        QCOMPARE(undecimated->traceDbm.size(), 64);
+        // Bin 800 of 1024 is 800 / 1024 of the way across the span.
+        const int referencePeak = peakAt(undecimated->traceDbm);
+        QCOMPARE(referencePeak, (800 * 64) / 1024);
+
+        for (const int decimation : {2, 4, 16}) {
+            source.decimation = decimation;
+            SpectrumEndpoint endpoint;
+            QVERIFY(endpoint.configure(req, source));
+            QCOMPARE(endpoint.context().codec.traceSamples, quint16(64));
+            QCOMPARE(endpoint.context().codec.waterfallSamples, quint16(64));
+            const auto output = endpoint.consume(frame(source, 1'000'000'000));
+            QVERIFY(output.has_value());
+            QCOMPARE(output->traceDbm.size(), 64);
+            QCOMPARE(output->waterfallDbm.size(), 64);
+            // The waterfall: the first sample of the peak's column, within
+            // one column, and the column drawn N samples wide.
+            const int wfPeak = peakAt(output->waterfallDbm);
+            QVERIFY2(wfPeak <= referencePeak && referencePeak - wfPeak < decimation,
+                     qPrintable(QStringLiteral("decimation %1: waterfall peak at %2, %3 undecimated")
+                                    .arg(decimation).arg(wfPeak).arg(referencePeak)));
+            QCOMPARE(output->waterfallDbm.at(wfPeak + decimation - 1),
+                     output->waterfallDbm.at(wfPeak));
+            // The trace: one point per column joined by lines (JJ's call,
+            // as Thetis draws it). The peak is its column's point, the
+            // column's middle sample, and the line slopes away from it
+            // toward the next point rather than repeating it.
+            const int columns = (64 + decimation - 1) / decimation;
+            const int peak = peakAt(output->traceDbm);
+            const int column = (peak * columns) / 64;
+            QCOMPARE(peak, SpectrumReducer::columnPointPixel(column, columns, 64));
+            QCOMPARE(peak, column * decimation + (decimation - 1) / 2);
+            QVERIFY(std::abs(peak - referencePeak) < decimation);
+            if (column + 1 < columns) {
+                QVERIFY(output->traceDbm.at(peak + 1) < output->traceDbm.at(peak));
+            }
+        }
+
+        // Outside 1 to 16, as the control's range, is not a source.
+        source.decimation = 0;
+        QVERIFY(!SpectrumEndpoint().configure(req, source));
+        source.decimation = 17;
+        QVERIFY(!SpectrumEndpoint().configure(req, source));
+    }
+
     void acceptedPlaneWindowDepthReachesTheReducersAcrossCadenceChanges()
     {
         SpectrumEndpoint endpoint;

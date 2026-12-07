@@ -14,6 +14,11 @@
 //   2026-12-06: "Connected as" shows the radio model NereusSDR treats the
 //               radio as (Connections, Radio Info, status line). DH1KLM,
 //               AI-assisted via OpenAI Codex.
+//   2026-12-06: View menu: Show Band Edges and Show Band Plan Edges.
+//               DH1KLM, AI-assisted via OpenAI Codex.
+//   2026-12-05: Issue #813: entering Hz/bin starts from rate / FFT size;
+//               display decimation is pixel decimation and no longer divides
+//               it. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-01: A dragged Roundtable inspector tells its pan where it stands
 //               (RoundtableFrequencyPeek::moved). Brian Sutton (W4KZO),
 //               AI-assisted via Claude Code / Opus 5.5.
@@ -9347,7 +9352,9 @@ void MainWindow::applyDisplayFftSizingMode(ControlRanges::DisplayFftSizingMode m
         if (!(target > 0.0) || !std::isfinite(target)) {
             const DisplayPillFftState state =
                 displayPillFftState(m_panStack ? m_panStack->activePanId() : QString());
-            const double bins = double(std::max(1, state.decimation)) * double(state.runningSize);
+            // Issue #813: decimation is pixel decimation; the bins are
+            // rate / size at any value.
+            const double bins = double(state.runningSize);
             target = ControlRanges::hzPerBinTargetForBinWidth(
                 bins > 0.0 ? state.sampleRateHz / bins : 0.0);
         }
@@ -15416,6 +15423,22 @@ void MainWindow::buildMenuBar()
         // R-R3-49: hidden until minimal mode is built.
         UnbuiltFeatures::hideUnlessBuilt(minimalAction, UnbuiltFeature::MinimalMode);
     }
+
+    auto* bandEdgesAction = viewMenu->addAction(tr("Show Band Edges"));
+    bandEdgesAction->setCheckable(true);
+    bandEdgesAction->setChecked(SpectrumWidget::showBandEdges());
+    connect(viewMenu, &QMenu::aboutToShow, bandEdgesAction, [bandEdgesAction] {
+        bandEdgesAction->setChecked(SpectrumWidget::showBandEdges());
+    });
+    connect(bandEdgesAction, &QAction::triggered, this, &SpectrumWidget::setShowBandEdges);
+
+    auto* bandPlanEdgesAction = viewMenu->addAction(tr("Show Band Plan Edges"));
+    bandPlanEdgesAction->setCheckable(true);
+    bandPlanEdgesAction->setChecked(SpectrumWidget::showBandPlanEdges());
+    connect(viewMenu, &QMenu::aboutToShow, bandPlanEdgesAction, [bandPlanEdgesAction] {
+        bandPlanEdgesAction->setChecked(SpectrumWidget::showBandPlanEdges());
+    });
+    connect(bandPlanEdgesAction, &QAction::triggered, this, &SpectrumWidget::setShowBandPlanEdges);
 
     // 2026-05-26 KG4VCF perf instrumentation: toggle the in-spectrum
     // perf overlay (paint/gap/fft/overlay timings + audio underruns
