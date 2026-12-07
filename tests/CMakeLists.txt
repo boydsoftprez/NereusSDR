@@ -8465,6 +8465,13 @@ nereus_add_test(tst_rfkit_page_master_gate)
 # sets up its own rotor over a fake byte stream. No real serial port.
 nereus_add_test(tst_rotor_setup_page)
 
+# Rotor other-programs plan Task 1: other programs on this computer
+# (GridTracker, loggers) turn the rotor with PstRotator commands on
+# 127.0.0.1. The parser, the commands each one sends to the rotor, the
+# status line, a real datagram, a port in use and the saved settings. Ports
+# are picked at run time, never 12000.
+nereus_add_test(tst_pst_rotator_listener)
+
 # Task 13: SMeterWidget subscribes to RadioModel::externalAmpOperateChanged
 # (cross-vendor aggregator) instead of the PGXL-specific statusUpdated signal.
 # Both PGXL and RF-Kit OPERATE states flip the meter to 2 kW scale; all-STANDBY

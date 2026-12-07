@@ -2,11 +2,21 @@
 
 ## [Unreleased]
 
+### Transmit
+
 - **When a program asks to transmit and nothing goes out, the window says why.**
   If WSJT-X or another TCI program keys while this window does not have
   transmit, a notice stays up with a **Take transmit** button while the
   program keeps asking, and the taskbar button flashes. It goes when you take
   transmit or the radio keys.
+
+### Rotor
+
+- **Other programs can turn the rotor.** Tick **Let other programs on this
+  computer turn the rotor** in **File > Settings... > CAT & Network > Rotor**
+  and GridTracker, N1MM Logger+, Log4OM and other programs that aim a beam
+  through PstRotator can aim it here (address 127.0.0.1, port 12000 unless
+  you choose another).
 
 ## [2026.12.0] - 2026-12-03
 
