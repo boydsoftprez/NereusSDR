@@ -14,6 +14,9 @@
 //   2026-12-04 - A hidden slot sends its pan home after kReturnDelayMs and
 //                 takes it back when shown. J.J. Boyd (KG4VCF), AI-assisted
 //                 via Anthropic Claude Code.
+//   2026-12-06 - The slot is zoomExempt: container zoom squeezed the overlay
+//                 panel's buttons together. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 // =================================================================
 
 #include "gui/containers/PanadapterContent.h"
@@ -101,6 +104,11 @@ PanadapterSlot::PanadapterSlot(PanadapterStack* stack, const QString& panId, QWi
     // stackFills). Without it the row kept the applet's size hint whatever
     // the container's height.
     setProperty("containerStackFill", true);
+    // Container zoom leaves the pan as built, as it leaves meter runs: the
+    // spectrum paints itself, and the overlay panel places its fixed-size
+    // buttons by hand at unzoomed steps, so zoomed buttons overlapped (bench
+    // report 2026-12-06: +RX..ATT squeezed together at zoom 1.306).
+    setProperty("zoomExempt", true);
     setMinimumSize(160, 90);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setAutoFillBackground(true);

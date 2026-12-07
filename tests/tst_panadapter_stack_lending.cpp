@@ -11,9 +11,13 @@
 // Modification history (NereusSDR):
 //   2026-12-04 - Written for NereusSDR by J.J. Boyd (KG4VCF), with
 //                 AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-06 - Container zoom leaves a lent pan's overlay buttons at
+//                 their built size. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 #include <QtTest/QtTest>
 #include <QPointer>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QSplitter>
 #include <QStandardPaths>
@@ -28,8 +32,10 @@
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/PanadapterApplet.h"
 #include "gui/PanadapterStack.h"
+#include "gui/SpectrumOverlayPanel.h"
 #include "gui/SpectrumWidget.h"
 #include "gui/containers/PanadapterContent.h"
+#include "gui/containers/WidgetZoom.h"
 
 using namespace NereusSDR;
 
@@ -328,6 +334,48 @@ private slots:
         QVERIFY(applet);   // the slot must not take the pan with it
         QVERIFY(!stack.isLent(kPan0));
         QCOMPARE(applet->window(), &stack);
+    }
+
+    // Container zoom never reaches into a pan: its overlay panel places
+    // fixed-size buttons by hand, and zoomed they overlapped (bench report
+    // 2026-12-06, zoom 1.306).
+    void container_zoom_leaves_a_lent_pan_as_built()
+    {
+        PanadapterStack stack;
+        QWidget window;
+        auto* body = new QWidget(&window);
+        new QVBoxLayout(&window);
+        window.layout()->addWidget(body);
+        auto* layout = new QVBoxLayout(body);
+        auto* slot = new PanadapterSlot(&stack, kPan0, body);
+        layout->addWidget(slot);
+        window.resize(800, 500);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QTRY_VERIFY(slot->holdsPan());
+        // The console puts the overlay panel on each pan's spectrum
+        // (MainWindow); this test builds it the same way.
+        new SpectrumOverlayPanel(stack.panadapter(kPan0)->spectrumWidget());
+
+        QList<QPushButton*> buttons;
+        for (QPushButton* button : stack.panadapter(kPan0)->findChildren<QPushButton*>()) {
+            if (button->text() == QStringLiteral("+RX") || button->text() == QStringLiteral("ATT")) {
+                buttons.append(button);
+            }
+        }
+        QCOMPARE(buttons.size(), 2);
+        QList<QSize> before;
+        for (const QPushButton* button : buttons) {
+            before.append(button->minimumSize());
+        }
+
+        WidgetZoom::apply(body, 1.306);
+        QCoreApplication::processEvents();
+
+        for (int i = 0; i < buttons.size(); ++i) {
+            QCOMPARE(buttons.at(i)->minimumSize(), before.at(i));
+            QCOMPARE(WidgetZoom::zoomOf(buttons.at(i)), 1.0);
+        }
     }
 
     // A container popping out: the pan goes home through the stack before
