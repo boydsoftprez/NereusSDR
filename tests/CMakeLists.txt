@@ -4179,6 +4179,10 @@ nereus_add_test(tst_level_calibration_run)
 # (Thetis btnZeroBeat_Click / FindPeakFreqInPassband) on synthetic frames.
 nereus_add_test(tst_zero_beat)
 
+# ZeroBeatService: btnZeroBeat_Click on a RadioModel slice with a fake
+# capture host: refusals, dial or RIT move per mode, lock, timeout.
+nereus_add_test(tst_zero_beat_service)
+
 # ── Phase 3M-1a H.3: TxApplet wiring model-layer contracts ───────────────────
 # Verifies TransmitModel::setPower/tunePowerForBand round-trips, powerChanged
 # and tunePowerByBandChanged signals, MoxController default states,
