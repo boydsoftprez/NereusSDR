@@ -11,6 +11,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06 - beginStyleBatch / endStyleBatch: a reconcile sets each
+//                 container's style sheet once, not once per setter.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude
+//                 Code.
 //   2026-12-01 - Review fixes (PR 824): m_reconciledConnection;
 //                 qrzPlaceToRemember is const and trackQrzExpandedWidth
 //                 keeps the expanded width while collapsed. J.J. Boyd
@@ -303,6 +307,12 @@ public:
     static QColor userBackground(const QColor& configured);
     bool hasBorder() const { return m_border; }
     void setBorder(bool border);
+    // While a batch is open the setters only note that the style sheet
+    // must change; endStyleBatch() sets it once. A reconcile runs many
+    // setters on every container, and each sheet set re-polishes every
+    // meter in it (and the workspace look themes it again).
+    void beginStyleBatch();
+    void endStyleBatch();
     bool isLocked() const { return m_locked; }
     void setLocked(bool locked);
     bool isContainerEnabled() const { return m_enabled; }
@@ -671,6 +681,9 @@ private:
     QString m_frameRule;
     QString m_chromeRules;
     QString m_holderRule;
+    // See beginStyleBatch().
+    int m_styleBatchDepth{0};
+    bool m_styleBatchPending{false};
     QWidget* m_content{nullptr};
     QWidget* m_resizeGrip{nullptr};
     QLabel* m_titleLabel{nullptr};

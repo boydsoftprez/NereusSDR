@@ -7,6 +7,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06 - A style batch (beginStyleBatch / endStyleBatch) sets the
+//                 sheet once for a run of setters. With the workspace look
+//                 on, a clear-background container set it 6 to 7 times
+//                 per reconcile, each a full re-polish, so a drop in
+//                 Arrange froze the window for 2 to 3 s. Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-01 - Review fixes (PR 824): the content host's reconciled
 //                 connection is kept and dropped before a new one (a
 //                 lambda ignores Qt::UniqueConnection). qrzPlaceToRemember
@@ -1118,6 +1124,10 @@ void ContainerWidget::setupBorder()
 
 void ContainerWidget::applyStyleSheet()
 {
+    if (m_styleBatchDepth > 0) {
+        m_styleBatchPending = true;
+        return;
+    }
     // One sheet at the frame, not one per child, and set only when it
     // changes (screen thread, 2026-11-27): every commit reconciles every
     // container, and setting its border sheet again re-polished every
@@ -1129,6 +1139,23 @@ void ContainerWidget::applyStyleSheet()
     sheet += m_chromeRules + m_holderRule;
     if (sheet != styleSheet()) {
         setStyleSheet(sheet);
+    }
+}
+
+void ContainerWidget::beginStyleBatch()
+{
+    ++m_styleBatchDepth;
+}
+
+void ContainerWidget::endStyleBatch()
+{
+    if (m_styleBatchDepth == 0) {
+        return;
+    }
+    --m_styleBatchDepth;
+    if (m_styleBatchDepth == 0 && m_styleBatchPending) {
+        m_styleBatchPending = false;
+        applyStyleSheet();
     }
 }
 

@@ -7,6 +7,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06 - The reconcile's property setters run inside a style
+//                 batch, so each container's sheet is set once per
+//                 reconcile. A drop in Arrange froze the window for 2 to
+//                 3 s. Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-02 - applyEdgeStripContentHints also reads each content's own
 //                 minimum, not only the container's cached size hint: a
 //                 window built before it shows had a side strip 14 px too
@@ -1266,6 +1271,11 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         part.start();
         // An applets-only commit changes none of these (appletVisibilityOnly).
         if (!appletVisibilityOnly) {
+            // One sheet set for all of these, not one per setter: each set
+            // re-polishes every meter in the container. The set still
+            // happens on every reconcile; a docked panel on Windows needs
+            // that re-polish to show (7cd61fbb9).
+            c->beginStyleBatch();
             c->setDockMode(d.dockMode); c->setNotes(d.name); c->setRxSource(d.config.value("rxSource").toInt(1));
             c->setAxisLock(d.anchor); c->setLocked(lockApplies() && d.locked); c->setAutoHeight(d.autoHeight);
             c->setPopOutShell(d.popOutShell);
@@ -1285,6 +1295,7 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             c->setClearFloatingBackground(d.config.value("clearFloatingBackground").toBool(false));
             c->setBorder(d.config.value("border").toBool(true)); c->setNoControls(d.config.value("noControls").toBool(false));
             c->setPinOnTop(d.config.value("pinOnTop").toBool(false));
+            c->endStyleBatch();
         }
         propertiesNs += part.nsecsElapsed();
         part.start();
