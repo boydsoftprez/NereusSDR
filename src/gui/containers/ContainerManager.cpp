@@ -7,6 +7,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07 - setTransmitting lays the edge strips out again (content
+//                 hints and strip layout, under the reconcile guard): a
+//                 container shown only on transmit or only on receive opens
+//                 or closes its strip and takes its width on key-down and
+//                 key-up, which the removed per-applet rebuild used to do
+//                 (PR 844). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-04 - During a timed profile switch, the store-commit and
 //                 registry triggers of a reconcile are logged
 //                 (ProfileSwitchTrace). J.J. Boyd (KG4VCF),
@@ -835,6 +842,17 @@ void ContainerManager::setTransmitting(bool transmitting)
         if (auto *c = container(document.id)) {
             (c->isFloating() ? c->window() : c)->setVisible(effectiveVisible(document));
         }
+    }
+    if (edgeMode()) {
+        // 2026-12-07 (PR 844): a container shown only on transmit or only on
+        // receive changes which strips hold a shown container and how wide
+        // each must be. A strip opens or closes, and takes its width, only
+        // when the strips are laid out; key-down and key-up no longer bring
+        // a full reconcile that did it. The content's need, not a user
+        // resize: nothing is captured.
+        QScopedValueRollback<bool> guard(m_reconciling, true);
+        applyEdgeStripContentHints(false);
+        m_edgeArea->refreshLayout();
     }
 }
 // From Thetis MeterManager.cs:4405-4462 [v2.10.3.15]: bandChange zeroes
