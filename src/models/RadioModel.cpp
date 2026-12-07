@@ -5129,6 +5129,9 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             this, &RadioModel::flushFreedvFrequencyDwell);
 
     m_pskReporter = std::make_unique<PskReporterClient>(this);
+    m_pskReporter->setServerHost(
+        QString::fromLatin1(PskReporterClient::kDefaultServerHost),
+        PskReporterClient::kDefaultServerPort);
     m_pskReporter->setIdentity(
         s.value(QStringLiteral("PskReporter/Callsign"),
                 QString()).toString(),

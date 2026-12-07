@@ -4,6 +4,9 @@
 // no-port-check: NereusSDR-original. See DaemonMediaController.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-05: Issue #813: an endpoint's source context carries its
+//               engine's display decimation, drawn as pixel decimation.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-15: Recording player (spec 6.1, 6.3): acquireOwnerMix routes the
 //               owner mix's playback slot to its speakers and binds the
 //               session's device to it in the recording service.
@@ -6339,6 +6342,12 @@ void DaemonMediaController::configureEndpointFromFrame(EndpointEntry& entry,
     sourceContext.fftBins = frame.binsLinear.size();
     sourceContext.centreHz = frame.centreHz;
     sourceContext.sampleRateHz = frame.sampleRateHz;
+    // Issue #813: the decimation the endpoint's engine runs at, drawn as
+    // pixel decimation by the endpoint's reducers. A change restarts the
+    // source (a new generation), which configures the endpoint again.
+    sourceContext.decimation = std::clamp(entry.sourceDecimation,
+                                          ControlRanges::kDisplayDecimationMin,
+                                          ControlRanges::kDisplayDecimationMax);
     const auto wideband = widebandContext(entry);
     if (!wideband) { entry.contextSent = false; return; }
     sourceContext.wideband = *wideband;
@@ -6653,6 +6662,9 @@ bool DaemonMediaController::trySendSpectrum(MediaPeer* peer, quint64 epoch, qint
                 // frame carries one. The configured rate is not the rate
                 // frames come at under decimation (each transform advances
                 // decimation times as many input samples).
+                // [Issue #813: decimation no longer slows the frames, as the
+                // engine takes every sample; the measured spacing is still
+                // the better clock when the Core is busy.]
                 const qint64 sourcePeriodNs = sourceFrameGapNs > 0
                     ? sourceFrameGapNs : 1'000'000'000LL / source->config.fft.fps;
                 const qint64 frames = std::max<qint64>(

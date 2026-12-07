@@ -11,6 +11,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06: View menu: Show Band Edges and Show Band Plan Edges.
+//               DH1KLM, AI-assisted via OpenAI Codex.
+//   2026-12-05: Issue #813: entering Hz/bin starts from rate / FFT size;
+//               display decimation is pixel decimation and no longer divides
+//               it. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-01: A dragged Roundtable inspector tells its pan where it stands
 //               (RoundtableFrequencyPeek::moved). Brian Sutton (W4KZO),
 //               AI-assisted via Claude Code / Opus 5.5.
@@ -1305,6 +1310,9 @@
 //                handler no longer reconciles the whole workspace once per
 //                applet (11 extra passes, about 3 s of each switch). J.J. Boyd
 //                (KG4VCF), AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-05 - J.J. Boyd (KG4VCF), rotor other-programs plan Task 1: the window's
+//                PstRotatorListener, made at startup and handed to Setup > Rotor. AI-assisted
+//                implementation via Anthropic Claude Code (Opus 5.5).
 // =================================================================
 
 /*  MeterManager.cs
@@ -1717,6 +1725,7 @@ warren@wpratt.com
 // Phase 3F Sub-Epic G T4: bench-minimum Diversity dialog (Tools menu).
 #include "DiversityDialog.h"
 #include "models/SpotBeamTurner.h"
+#include "models/PstRotatorListener.h"
 #include "models/SpotModel.h"
 #include "models/SpotModeResolver.h"
 #include "models/NotchModel.h"
@@ -2189,6 +2198,9 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     traceStartup("before building UI");
     buildUI();
     traceStartup("after building UI");
+    // Rotor other-programs plan Task 1: with "Let other programs on this
+    // computer turn the rotor" saved on, the window listens from startup.
+    pstRotatorListener();
     startupStep(StartupStep::BuildingMenus);
     buildMenuBar();
     traceStartup("after building menu bar");
@@ -9348,7 +9360,9 @@ void MainWindow::applyDisplayFftSizingMode(ControlRanges::DisplayFftSizingMode m
         if (!(target > 0.0) || !std::isfinite(target)) {
             const DisplayPillFftState state =
                 displayPillFftState(m_panStack ? m_panStack->activePanId() : QString());
-            const double bins = double(std::max(1, state.decimation)) * double(state.runningSize);
+            // Issue #813: decimation is pixel decimation; the bins are
+            // rate / size at any value.
+            const double bins = double(state.runningSize);
             target = ControlRanges::hzPerBinTargetForBinWidth(
                 bins > 0.0 ? state.sampleRateHz / bins : 0.0);
         }
@@ -15425,6 +15439,22 @@ void MainWindow::buildMenuBar()
         UnbuiltFeatures::hideUnlessBuilt(minimalAction, UnbuiltFeature::MinimalMode);
     }
 
+    auto* bandEdgesAction = viewMenu->addAction(tr("Show Band Edges"));
+    bandEdgesAction->setCheckable(true);
+    bandEdgesAction->setChecked(SpectrumWidget::showBandEdges());
+    connect(viewMenu, &QMenu::aboutToShow, bandEdgesAction, [bandEdgesAction] {
+        bandEdgesAction->setChecked(SpectrumWidget::showBandEdges());
+    });
+    connect(bandEdgesAction, &QAction::triggered, this, &SpectrumWidget::setShowBandEdges);
+
+    auto* bandPlanEdgesAction = viewMenu->addAction(tr("Show Band Plan Edges"));
+    bandPlanEdgesAction->setCheckable(true);
+    bandPlanEdgesAction->setChecked(SpectrumWidget::showBandPlanEdges());
+    connect(viewMenu, &QMenu::aboutToShow, bandPlanEdgesAction, [bandPlanEdgesAction] {
+        bandPlanEdgesAction->setChecked(SpectrumWidget::showBandPlanEdges());
+    });
+    connect(bandPlanEdgesAction, &QAction::triggered, this, &SpectrumWidget::setShowBandPlanEdges);
+
     // 2026-05-26 KG4VCF perf instrumentation: toggle the in-spectrum
     // perf overlay (paint/gap/fft/overlay timings + audio underruns
     // + UDP drops + memory pressure).  Persisted via AppSettings
@@ -20648,6 +20678,7 @@ SetupDialog* MainWindow::createSetupDialog()
         return m_hotKeyTargets->setupUnavailableReason(id);
     });
     dialog->setControllerHost(m_controllerHost.get());
+    dialog->setPstRotatorListener(pstRotatorListener());
     dialog->setDeckLink(m_deckLink.get());
     dialog->setReceiverSelector([this] { return activeSliceForWindow(); },
                                 [this] { return desktopHosting(); });
@@ -22430,6 +22461,18 @@ SpotBeamTurner* MainWindow::spotBeamTurner()
         });
     }
     return m_spotBeamTurner;
+}
+
+// Rotor other-programs plan Task 1: one listener for the window, turning
+// the rotor through RadioModel (this computer's rotor or a remote Core's).
+PstRotatorListener* MainWindow::pstRotatorListener()
+{
+    if (!m_pstRotatorListener && m_radioModel) {
+        m_pstRotatorListener =
+            new PstRotatorListener(m_radioModel, m_radioModel->rotorModel(), this);
+        m_pstRotatorListener->loadSettings();
+    }
+    return m_pstRotatorListener;
 }
 
 void MainWindow::openSpotHub()

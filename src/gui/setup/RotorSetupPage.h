@@ -41,11 +41,18 @@
 //                                    is on screen, so the rotor's computer
 //                                    reads its ports only then.
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-12-05  J.J. Boyd / KG4VCF  Rotor other-programs plan Task 1: the
+//                                    "Other programs" group below Presets,
+//                                    this window's PstRotator listener (a
+//                                    window preference, applied at once,
+//                                    outside Save and connect). AI-assisted
+//                                    via Anthropic Claude Code (Opus 5.5).
 // =================================================================
 
 #include <QPointer>
 #include <QWidget>
 
+class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QGroupBox;
@@ -57,6 +64,7 @@ class QTableWidget;
 
 namespace NereusSDR {
 
+class PstRotatorListener;
 class RadioModel;
 class RotorCommandSink;
 namespace RotorLink { class RotorModel; }
@@ -65,7 +73,10 @@ class RotorSetupPage : public QWidget {
     Q_OBJECT
 
 public:
-    explicit RotorSetupPage(RadioModel* model, QWidget* parent = nullptr);
+    /// `otherPrograms` is the window's PstRotator listener, which the
+    /// "Other programs" group drives; with none the group stays disabled.
+    explicit RotorSetupPage(RadioModel* model, PstRotatorListener* otherPrograms = nullptr,
+                            QWidget* parent = nullptr);
     ~RotorSetupPage() override;
 
     // Test seams (tst_rotor_setup_page).
@@ -88,6 +99,10 @@ public:
     QString         statusTextForTesting() const;
     QString         messageTextForTesting() const;
     QString         availabilityTextForTesting() const;
+    QGroupBox*      otherProgramsGroupForTesting() const { return m_otherBox; }
+    QCheckBox*      otherProgramsCheckForTesting() const { return m_otherEnabled; }
+    QSpinBox*       otherProgramsPortForTesting() const { return m_otherPort; }
+    QString         otherProgramsStatusForTesting() const;
 
 protected:
     // On screen, the rotor's computer reads its serial ports (and, on a
@@ -101,6 +116,9 @@ private:
     QGroupBox* buildConnectionGroup();
     QGroupBox* buildRotorGroup();
     QGroupBox* buildPresetsGroup();
+    QGroupBox* buildOtherProgramsGroup();
+    // The "Other programs" group as the listener reports it.
+    void refreshOtherPrograms();
 
     bool isRemote() const;
     // The rotor's setup and presets as the rotor reports them, into the
@@ -136,6 +154,13 @@ private:
     QGroupBox* m_connectionBox{nullptr};
     QGroupBox* m_rotorBox{nullptr};
     QGroupBox* m_presetsBox{nullptr};
+    QGroupBox* m_otherBox{nullptr};
+
+    QPointer<PstRotatorListener> m_otherPrograms;
+    QCheckBox* m_otherEnabled{nullptr};
+    QLabel* m_otherPortLabel{nullptr};
+    QSpinBox* m_otherPort{nullptr};
+    QLabel* m_otherStatus{nullptr};
 
     QComboBox* m_driver{nullptr};
     QLabel* m_driverNote{nullptr};

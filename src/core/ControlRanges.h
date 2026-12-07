@@ -19,6 +19,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-05: Issue #813: Decimation documented as Thetis's pixel
+//               decimation; the bin width is rate / FFT size. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-09-29: Slice colours E to H from AetherSDR's theme seed, so a
 //               fifth slice no longer repeats slice A's colour. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -524,8 +527,9 @@ inline constexpr const char* kDisplayHzPerBinTargetUnit = "Hz/bin";
 /// asks for more points than run now, and the next power of two is twice
 /// the size (23.4375 Hz at 192 kHz and 8192 points: 23.5 plans 8192 again,
 /// 23.0 would plan 16384). A bin width that is not above 0 gives the
-/// control's maximum, the coarsest. `binWidthHz` is sample rate /
-/// (decimation x FFT size).
+/// control's maximum, the coarsest. `binWidthHz` is sample rate / FFT
+/// size (display decimation is pixel decimation and leaves it alone,
+/// issue #813).
 inline double hzPerBinTargetForBinWidth(double binWidthHz) noexcept
 {
     // !(x > 0) is also true for NaN.
@@ -652,6 +656,9 @@ inline constexpr int kDisplayAvgTimePillPageMs = 25;
 // Decimation matches Thetis by JJ's 2026-09-27 ruling: 1 to 16, step 1,
 // starting at 1 (setup.designer.cs:33828-33853 [v2.10.3.15]). The desktop
 // saves it beside the other FFT knobs; a window's engines hold what it says.
+// Issue #813: it is Thetis's pixel decimation (display.cs:1139-1141
+// [v2.10.3.14]): ceil(width / N) display columns, each N pixels wide, over
+// the same span. It never drops I/Q samples.
 inline constexpr const char* kDisplayDecimationKey = "DisplayDecimation";
 inline constexpr const char* kDisplayDecimationLabel = "Decimation";
 inline constexpr int kDisplayDecimationMin = 1;
