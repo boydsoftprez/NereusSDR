@@ -7,6 +7,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-05 - Issue #813: the bin-width cell is rate / FFT size; display
+//                 decimation (pixel decimation, as in Thetis) no longer
+//                 divides it. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-10-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //                 Keep disabled explanations stable during live level refreshes.
 //   2026-10-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -414,10 +418,12 @@ void SpectrumDefaultsPage::showChosenFftSize(int position)
     // (refreshGrantedReadouts); it is left for the grant.
     auto* fe = model() ? model()->fftEngine() : nullptr;
     if (m_binWidthLabel && fe && !remoteWindow()) {
-        // The width that size runs at: the decimation in use divides the
-        // rate (FFT sizing mode, design D38: the cell never shows a width
-        // the FFT would not run).
-        const double sampleRate = fe->sampleRate() / double(std::max(1, fe->decimation()));
+        // The width that size runs at (FFT sizing mode, design D38: the
+        // cell never shows a width the FFT would not run). Issue #813:
+        // decimation is pixel decimation and leaves the bins alone, so the
+        // width is rate / size, as Thetis's own readout computes it
+        // (setup.cs:16151 [v2.10.3.13], sample rate over FFT size).
+        const double sampleRate = fe->sampleRate();
         const double bw = (newSize > 0) ? sampleRate / newSize : 0.0;
         m_binWidthLabel->setText(
             bw > 0.0 ? QString::number(bw, 'f', ControlRanges::kDisplayBinWidthDecimals)

@@ -256,6 +256,13 @@ const QRegularExpression& internalClassName()
     return pattern;
 }
 
+// Other programs' own names that happen to end like a class name. The
+// operator knows them by these names, so they are not internal wording.
+bool isOtherProgramName(const QString& word)
+{
+    return word == QLatin1String("GridTracker");
+}
+
 // The first piece of developer wording in `text`, an em dash included, or an
 // empty string.
 QString developerWordingIn(const QString& text)
@@ -2098,6 +2105,10 @@ private slots:
                                   "MacBook Pro", "Hermes Lite 2", "Model:", "Server"}) {
             QVERIFY2(!internalClassName().match(QLatin1String(plain)).hasMatch(), plain);
         }
+        // Another program's own name reads like a class name but is what the
+        // operator sees in that program (the Rotor page names GridTracker).
+        QVERIFY(internalClassName().match(QLatin1String("GridTracker")).hasMatch());
+        QVERIFY(isOtherProgramName(QStringLiteral("GridTracker")));
 
         QStringList failures;
         int strings = 0;
@@ -2109,7 +2120,7 @@ private slots:
             for (const QString& text : trLiterals(codeWithoutComments(path))) {
                 ++strings;
                 const QRegularExpressionMatch match = internalClassName().match(text);
-                if (match.hasMatch()) {
+                if (match.hasMatch() && !isOtherProgramName(match.captured(0))) {
                     failures << QStringLiteral("%1 [%2]: %3").arg(file, match.captured(0), text);
                 }
             }

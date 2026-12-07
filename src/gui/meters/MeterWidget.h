@@ -340,6 +340,7 @@ private:
 
 #ifdef NEREUS_METER_GPU
     bool m_rhiInitialized{false};
+    bool m_traceFirstRenderPending{false}; // ProfileSwitchTrace: first frame after GPU init
 
     // Intel macOS draws this meter at logical pixels. Each meter is its own
     // offscreen Metal frame on the GUI thread, in the same window sync that

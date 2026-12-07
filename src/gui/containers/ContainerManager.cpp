@@ -7,6 +7,17 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07 - setTransmitting lays the edge strips out again (content
+//                 hints and strip layout, under the reconcile guard): a
+//                 container shown only on transmit or only on receive opens
+//                 or closes its strip and takes its width on key-down and
+//                 key-up, which the removed per-applet rebuild used to do
+//                 (PR 844). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-04 - During a timed profile switch, the store-commit and
+//                 registry triggers of a reconcile are logged
+//                 (ProfileSwitchTrace). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-02 - applyEdgeStripContentHints also reads each content's own
 //                 minimum, not only the container's cached size hint: a
 //                 window built before it shows had a side strip 14 px too
@@ -318,6 +329,7 @@ mw0lge@grange-lane.co.uk
 //============================================================================================//
 
 #include "ContainerManager.h"
+#include "ProfileSwitchTrace.h"
 #include "gui/ScopedChildWidget.h"
 #include "gui/meters/MeterPoller.h"
 #include "ContainerArrangeController.h"
@@ -547,7 +559,12 @@ void ContainerManager::setWorkspaceAdapter(ContainerWorkspaceStore* store, Conta
     if (!store || !registry) { return; }
     m_arrange = new ContainerArrangeController(*store, this, this);
     m_storageError = store->loadError();
-    connect(store, &ContainerWorkspaceStore::committed, this, [this] { reconcileWorkspace(m_store->snapshot()); });
+    connect(store, &ContainerWorkspaceStore::committed, this, [this] {
+        if (ProfileSwitchTrace::active()) {
+            qCDebug(lcContainerTiming).noquote() << QStringLiteral("profile switch: reconcile trigger = store committed (reconciling %1)").arg(m_reconciling);
+        }
+        reconcileWorkspace(m_store->snapshot());
+    });
     const auto recoverLoadedWorkspace = [this] {
         // A good reload ended a state that refused every save. Saving resumes
         // at once (geometry capture waits on m_storageError), from the layout
@@ -562,6 +579,9 @@ void ContainerManager::setWorkspaceAdapter(ContainerWorkspaceStore* store, Conta
         if (!m_storageError.isEmpty()) { recoverLoadedWorkspace(); }
     });
     connect(registry, &ContainerContentRegistry::runtimeChanged, this, [this] {
+        if (ProfileSwitchTrace::active()) {
+            qCDebug(lcContainerTiming).noquote() << QStringLiteral("profile switch: reconcile trigger = registry runtimeChanged (reconciling %1)").arg(m_reconciling);
+        }
         if (!m_reconciling && m_store) { reconcileWorkspace(m_store->snapshot()); }
     });
     if (m_splitter) {
@@ -822,6 +842,17 @@ void ContainerManager::setTransmitting(bool transmitting)
         if (auto *c = container(document.id)) {
             (c->isFloating() ? c->window() : c)->setVisible(effectiveVisible(document));
         }
+    }
+    if (edgeMode()) {
+        // 2026-12-07 (PR 844): a container shown only on transmit or only on
+        // receive changes which strips hold a shown container and how wide
+        // each must be. A strip opens or closes, and takes its width, only
+        // when the strips are laid out; key-down and key-up no longer bring
+        // a full reconcile that did it. The content's need, not a user
+        // resize: nothing is captured.
+        QScopedValueRollback<bool> guard(m_reconciling, true);
+        applyEdgeStripContentHints(false);
+        m_edgeArea->refreshLayout();
     }
 }
 // From Thetis MeterManager.cs:4405-4462 [v2.10.3.15]: bandChange zeroes
