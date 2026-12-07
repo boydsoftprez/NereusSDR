@@ -21,6 +21,7 @@
 #include "gui/PanadapterApplet.h"
 #include "gui/SpectrumWidget.h"
 #include "gui/ImdMeasurementPanel.h"
+#include "gui/NativeOverlay.h"
 #include "gui/StyleConstants.h"
 #include "gui/widgets/SpectrumStatusOverlay.h"
 #include "models/SliceModel.h"
@@ -137,6 +138,13 @@ PanadapterApplet::PanadapterApplet(const QString& panId, QWidget* parent)
     m_takeReceiverButton->hide();
     connect(m_takeReceiverButton, &QPushButton::clicked, this,
             [this]() { emit addSliceRequested(m_panId); });
+    // macOS, native siblings off (main.cpp): these three sit over the
+    // native spectrum view, so each asks for its own native window to stay
+    // above it, as Qt's default gave them.
+    for (QWidget* overPan : {static_cast<QWidget*>(m_statusOverlay), static_cast<QWidget*>(m_noSliceHint),
+                             static_cast<QWidget*>(m_takeReceiverButton)}) {
+        stackAboveNativeViews(overPan);
+    }
 
     // Phase 3F: clicking anywhere in this pan makes it the active pan.
     //

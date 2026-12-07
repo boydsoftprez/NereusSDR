@@ -1306,6 +1306,10 @@
 //   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 24: one DsrRewindLink per pan, rewind on
 //                its waterfall for the slice it tunes. AI-assisted implementation via Anthropic
 //                Claude Code.
+//   2026-12-04 - Workspace profile switch: the applet effective-visibility
+//                handler no longer reconciles the whole workspace once per
+//                applet (11 extra passes, about 3 s of each switch). J.J. Boyd
+//                (KG4VCF), AI-assisted implementation via Anthropic Claude Code.
 //   2026-12-05 - J.J. Boyd (KG4VCF), rotor other-programs plan Task 1: the window's
 //                PstRotatorListener, made at startup and handed to Setup > Rotor. AI-assisted
 //                implementation via Anthropic Claude Code (Opus 5.5).
@@ -14748,15 +14752,22 @@ void MainWindow::populateDefaultMeter()
     }
 
     // Pump future EFFECTIVE-visibility changes from the controller into
-    // the panel. effectiveVisibilityChanged fires when either the user
+    // the registry. effectiveVisibilityChanged fires when either the user
     // toggle or the availability gate flips the net visibility, so we
     // catch both menu clicks and external capability changes (e.g. 4O3A).
+    //
+    // 2026-12-04: no reconcile here. A changed availability reaches the
+    // container manager as the registry's runtimeChanged, and a shown or
+    // hidden applet comes from a workspace commit, which the manager
+    // reconciles itself. The reconcile this handler used to run (kept from
+    // the old applet panel) rebuilt the whole workspace once per applet a
+    // profile switch showed or hid: 11 extra passes, about 3 s of the
+    // switch on the bench.
     connect(m_appletVis, &AppletVisibilityController::effectiveVisibilityChanged,
             this, [this](const QString& id, bool effective) {
         Q_UNUSED(effective);
         if (m_containerManager && m_containerManager->contentRegistry()) {
             m_containerManager->contentRegistry()->setAvailable(ContainerContentRegistry::appletTypeForVisibilityId(id), m_appletVis->isAvailable(id), m_appletVis->unavailableReason(id));
-            m_containerManager->reconcileWorkspace(m_containerManager->workspaceStore()->snapshot());
         }
     });
 

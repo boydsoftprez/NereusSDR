@@ -9,10 +9,15 @@
 //                 a paint-rate trace under NEREUS_TRACE_PAINT_RATES=1 that
 //                 logs each widget class's paints and paint time a second,
 //                 top 15 by time, every 10 s; diagnostics only.
+//   2026-12-04 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
+//                 during a timed workspace profile switch (ProfileSwitchTrace,
+//                 nereus.container.timing), notify times each delivery after
+//                 switchTo returns; diagnostics only.
 
 #include "GuiApplication.h"
 
 #include "core/LogCategories.h"
+#include "gui/containers/ProfileSwitchTrace.h"
 
 #include <QAbstractButton>
 #include <QEvent>
@@ -103,6 +108,26 @@ GuiApplication::GuiApplication(int& argc, char** argv)
 
 bool GuiApplication::notify(QObject* receiver, QEvent* event)
 {
+    // A timed workspace profile switch (nereus.container.timing): every
+    // delivery after switchTo returns, so its layout and paint can be split.
+    if (ProfileSwitchTrace::timingEvents() && receiver != nullptr && event != nullptr
+        && QThread::currentThread() == thread()) {
+        static int depth = 0;
+        const char* type = QMetaEnum::fromType<QEvent::Type>().valueToKey(event->type());
+        const char* className = receiver->metaObject()->className();
+        const QString objectName = receiver->objectName();
+        const double startAt = ProfileSwitchTrace::elapsedMs();
+        QElapsedTimer clock;
+        clock.start();
+        ++depth;
+        const int myDepth = depth;
+        const bool result = m_traceNotify ? notifyTraced(receiver, event)
+                                          : QApplication::notify(receiver, event);
+        --depth;
+        ProfileSwitchTrace::eventDelivered(myDepth, type ? type : "?", className, objectName,
+                                           startAt, clock.nsecsElapsed() / 1.0e6);
+        return result;
+    }
     if (!m_traceNotify) {
         return QApplication::notify(receiver, event);
     }
