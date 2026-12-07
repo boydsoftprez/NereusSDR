@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07 - Zero beat: zeroBeatService, zeroBeatAvailable,
+//                requestZeroBeat and the zeroBeat refusal. Simo (IU3QEZ),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-11-25 - The window's profile manager learns each request's command
 //                 id. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-22 - PR 809 review: txProfile.save and txProfile.import refuse a
@@ -2072,6 +2075,7 @@ mw0lge@grange-lane.co.uk
 #include "core/PureSignal.h"
 #include "core/PsFeedbackChannel.h"
 #include "core/LevelCalibrationService.h"
+#include "core/ZeroBeatService.h"
 #include "core/StepAttenuatorController.h"
 #include "core/TwoToneController.h"
 #include "core/TxAnalyzer.h"
@@ -12235,6 +12239,13 @@ void RadioModel::reportStationCommandFinished(quint32 commandId, bool accepted,
     // Follow-up 3: the command is over, so no page's claim on it remains
     // (a refusal's claim was already taken by reportStationAccessoryRefusal).
     m_pageShownAccessoryRequests.remove(commandId);
+    // Zero beat: the Core refused the request this window sent.
+    if (commandId != 0 && commandId == m_zeroBeatCommandId) {
+        m_zeroBeatCommandId = 0;
+        if (!accepted) {
+            emit zeroBeatRefused(reason);
+        }
+    }
     // Level Cal: the Core refused the start this window sent.
     if (commandId != 0 && commandId == m_levelCalStartCommandId) {
         m_levelCalStartCommandId = 0;
@@ -21727,6 +21738,58 @@ LevelCalibrationService* RadioModel::levelCalibrationService()
 LevelCalibrationService* RadioModel::levelCalibrationServiceForTest()
 {
     return levelCalibrationService();
+}
+
+// --- Zero beat ---
+
+ZeroBeatService* RadioModel::zeroBeatService()
+{
+    if (m_role == Role::Remote) {
+        return nullptr;
+    }
+    if (m_zeroBeatService == nullptr) {
+        m_zeroBeatService = new ZeroBeatService(this, this);
+    }
+    return m_zeroBeatService;
+}
+
+ZeroBeatService* RadioModel::zeroBeatServiceForTest()
+{
+    return zeroBeatService();
+}
+
+bool RadioModel::zeroBeatAvailable() const
+{
+    if (m_role != Role::Remote) {
+        return true;
+    }
+    return m_station != nullptr && m_station->zeroBeatAvailable();
+}
+
+QString RadioModel::requestZeroBeat(int sliceId)
+{
+    if (m_role != Role::Remote) {
+        return zeroBeatService()->request(sliceId);
+    }
+    if (m_station == nullptr) {
+        return noStationReason(QStringLiteral("the zero beat"));
+    }
+    if (!m_station->zeroBeatAvailable()) {
+        return IStationLink::zeroBeatUnavailableReason();
+    }
+    // -1 at the Core is the station's active slice, which may be another
+    // device's. A window's "active slice" is its own, so it names that one
+    // (as requestStartLevelCalibration).
+    int target = sliceId;
+    if (target < 0 && m_activeSlice != nullptr) {
+        target = m_activeSlice->sliceIndex();
+    }
+    const IStationLink::CommandOutcome outcome = m_station->requestZeroBeat(target);
+    if (!outcome.sent) {
+        return outcome.reason;
+    }
+    m_zeroBeatCommandId = outcome.commandId;
+    return {};
 }
 
 bool RadioModel::levelCalibrationRunAvailable() const

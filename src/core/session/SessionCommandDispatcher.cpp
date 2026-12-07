@@ -6,6 +6,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07  Simo / IU3QEZ       Zero beat: the zeroBeat verb
+//                                    (zeroBeatVersion 1), a slice verb.
+//                                    AI-assisted via Anthropic Claude Code.
 //   2026-11-16: recordings.rename and recordings.delete go through the
 //               recording service, which lets go of the file first.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -777,6 +780,8 @@ bool findBoolArgument(const QList<MirrorUpdate>& arguments, const QByteArray& na
 //                          radioHardwareVersion 12
 //                          (requestStartLevelCalibration,
 //                          requestCancelLevelCalibration)
+//   zeroBeat               zeroBeatVersion 1, to a peer whose hello declared
+//                          zeroBeat (requestZeroBeat)
 //   dsp.filterResponse     dspInfoVersion 1 (requestFilterResponse)
 //   records.subscribe, records.unsubscribe, spots.connect, spots.disconnect,
 //   spots.sendCommand, spots.clearAll
@@ -1314,6 +1319,9 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
          {arg("levelDbm", kDouble), arg("frequencyHz", kDouble), arg("sliceId", kInt)},
          "radioHardwareVersion", 12, kRadioIdentitySessionProtocolMinor},
         {"cancelLevelCalibration", {}, "radioHardwareVersion", 12,
+         kRadioIdentitySessionProtocolMinor},
+        // Zero beat: Thetis's zero beat on one slice, run by the Core.
+        {"zeroBeat", {arg("sliceId", kInt)}, "zeroBeatVersion", 1,
          kRadioIdentitySessionProtocolMinor},
         // The filter graph's curve (R-R3-49, parity Task 16).
         {"dsp.filterResponse", {arg("sliceId", kInt), arg("highResolution", kBool)},
@@ -2050,6 +2058,8 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
         handleStartLevelCalibration(invoke);
     } else if (invoke.commandVerb == "cancelLevelCalibration") {
         handleCancelLevelCalibration(invoke);
+    } else if (invoke.commandVerb == "zeroBeat") {
+        handleZeroBeat(invoke);
     } else if (invoke.commandVerb == "dsp.filterResponse") {
         handleFilterResponse(invoke);
     } else if (invoke.commandVerb == "records.subscribe"
@@ -2569,6 +2579,7 @@ bool SessionCommandDispatcher::refusedForAnotherDevice(const SessionMessage& inv
     // listener's verbs on a slice it hears are refused as well.
     // startLevelCalibration (Level Cal 2): a run retunes the slice and
     // switches its preamp, so a device calibrates only a slice it may change.
+    // zeroBeat: it moves the slice's dial or RIT, likewise.
     static const QSet<QByteArray> kSliceVerbs{
         QByteArrayLiteral("removeSlice"), QByteArrayLiteral("setActiveSliceById"),
         QByteArrayLiteral("nnr.setDiagnostics"), QByteArrayLiteral("nnr.resetTuning"),
@@ -2576,6 +2587,7 @@ bool SessionCommandDispatcher::refusedForAnotherDevice(const SessionMessage& inv
         QByteArrayLiteral("requestSliceSampleRate"), QByteArrayLiteral("requestStreamCentre"),
         QByteArrayLiteral("requestStreamCtunPinned"), QByteArrayLiteral("slice.selectBand"),
         QByteArrayLiteral("notch.addAtSlice"), QByteArrayLiteral("startLevelCalibration"),
+        QByteArrayLiteral("zeroBeat"),
         // Band stack plan Task 4: a recall or a save acts on its own slice only.
         QByteArrayLiteral("bandStack.press"), QByteArrayLiteral("bandStack.step"),
         QByteArrayLiteral("bandStack.goTo"), QByteArrayLiteral("bandStack.add"),
@@ -6529,6 +6541,34 @@ void SessionCommandDispatcher::handleStartLevelCalibration(const SessionMessage&
     }
     const QString refusal = m_radioModel->requestStartLevelCalibration(
         static_cast<float>(levelDbm), frequencyHz, sliceId);
+    emitResult(invoke.commandVerb, invoke.commandId, refusal.isEmpty(), refusal, {});
+}
+
+// Zero beat: the Core's ZeroBeatService on a slice. The answer says whether
+// the search started; the dial or RIT move, when a peak is found, reaches
+// the window as the slice's own properties. Thetis does nothing visible
+// when its search fails, and nor does this.
+void SessionCommandDispatcher::handleZeroBeat(const SessionMessage& invoke)
+{
+    int sliceId = -1;
+    if (!hasExactlyArguments(invoke.arguments, {"sliceId"})
+        || findIntArgument(invoke.arguments, "sliceId", &sliceId) != ArgumentStatus::Ok) {
+        emitResult(invoke.commandVerb, invoke.commandId, false,
+                   QStringLiteral("The Core could not read this request."), {});
+        return;
+    }
+    // A named slice was checked in refusedForAnotherDevice. -1 is the Core's
+    // active slice, which may be another device's (as startLevelCalibration).
+    if (sliceId < 0 && !m_requester.isEmpty() && m_sliceAccess) {
+        const SliceModel* active = m_radioModel->activeSlice();
+        const QString reason =
+            active != nullptr ? m_sliceAccess(m_requester, active->sliceIndex()) : QString();
+        if (!reason.isEmpty()) {
+            emitResult(invoke.commandVerb, invoke.commandId, false, reason, {});
+            return;
+        }
+    }
+    const QString refusal = m_radioModel->requestZeroBeat(sliceId);
     emitResult(invoke.commandVerb, invoke.commandId, refusal.isEmpty(), refusal, {});
 }
 

@@ -4182,6 +4182,11 @@ nereus_add_test(tst_zero_beat)
 # ZeroBeatService: btnZeroBeat_Click on a RadioModel slice with a fake
 # capture host: refusals, dial or RIT move per mode, lock, timeout.
 nereus_add_test(tst_zero_beat_service)
+# Zero beat over the session: the zeroBeat verb (zeroBeatVersion 1) from a
+# paired device and from a remote window, refusals and slice ownership.
+nereus_add_test(tst_zero_beat_station
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
 
 # ── Phase 3M-1a H.3: TxApplet wiring model-layer contracts ───────────────────
 # Verifies TransmitModel::setPower/tunePowerForBand round-trips, powerChanged

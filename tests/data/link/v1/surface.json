@@ -610,6 +610,11 @@
             "value": 1
         },
         {
+            "kind": "i64",
+            "name": "zeroBeatVersion",
+            "value": 1
+        },
+        {
             "kind": "utf8",
             "name": "coreBuildInfo",
             "value": "{\"productVersion\":\"0.5.2\",\"sourceTag\":\"link-surface@fixture\"}"
@@ -3494,6 +3499,19 @@
             "capabilityVersion": 12,
             "minMinor": 11,
             "verb": "cancelLevelCalibration"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                }
+            ],
+            "capability": "zeroBeatVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "zeroBeat"
         },
         {
             "arguments": [

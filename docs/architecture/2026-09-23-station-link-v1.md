@@ -1325,6 +1325,7 @@ table.
 | `bandStackVersion` | 1 |
 | `recordingsVersion` | 4 |
 | `txSsbModMonitorVersion` | 1 |
+| `zeroBeatVersion` | 1 |
 
 <!-- /surface -->
 
@@ -2306,6 +2307,14 @@ When a feature is off, its version is 0:
   window shows the panel disabled with "This Core does not send the SSB
   modulation monitor. Updating the Core may help.".
 
+- `zeroBeatVersion`: optional, sent at 1 only at agreed minor 11 to a peer
+  whose hello declared `zeroBeat` 1, on a Core that runs its own radio,
+  after `txSsbModMonitorVersion` (or after the last entry before it when that
+  is absent) and immediately before `coreBuildInfo`. At 1 the Core takes the
+  `zeroBeat` verb (section 9). The session protocol minor did not change. A
+  window on a Core that sends no entry refuses its own zero beat with "This
+  Core cannot zero beat for this app. Updating the Core may help.".
+
 - `mediaTunnelVersion` (Task 29 step 2b): 1 when media is on, after every
   previously emitted minor-11 entry (including conditional transmit
   readings). This unpublished field was ordered here at trunk integration
@@ -2828,7 +2837,8 @@ older window sees only the values it was built for.
 | 120 | `bandStackVersion` | `i64` |
 | 121 | `recordingsVersion` | `i64` |
 | 122 | `txSsbModMonitorVersion` | `i64` |
-| 123 | `coreBuildInfo` | `utf8` |
+| 123 | `zeroBeatVersion` | `i64` |
+| 124 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -6781,6 +6791,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `resetLevelCalibration` | none | `radioHardwareVersion` | 12 | 11 |
 | `startLevelCalibration` | `levelDbm` f64, `frequencyHz` f64, `sliceId` i64 | `radioHardwareVersion` | 12 | 11 |
 | `cancelLevelCalibration` | none | `radioHardwareVersion` | 12 | 11 |
+| `zeroBeat` | `sliceId` i64 | `zeroBeatVersion` | 1 | 11 |
 | `dsp.filterResponse` | `sliceId` i64, `highResolution` bool | `dspInfoVersion` | 1 | 11 |
 | `records.subscribe` | `stream` utf8, `backlog` i64 | `recordStreamVersion` | 1 | 11 |
 | `records.unsubscribe` | `stream` utf8 | `recordStreamVersion` | 1 | 11 |
@@ -7411,6 +7422,26 @@ These command groups need a sentence beyond the table:
   and puts the receiver back; it is taken from any window and is accepted
   when nothing runs. "The Core could not read this request." answers
   arguments either verb does not take.
+- **Zero beat** (`zeroBeatVersion` 1). `zeroBeat` (`sliceId` i64, the slice,
+  -1 for the Core's active slice) runs Thetis's `btnZeroBeat_Click`
+  (console.cs:36095-36182 [v2.10.3.15]) on the Core: it takes one spectrum
+  frame of the slice's receiver, finds the strongest signal in the slice's
+  passband and moves the dial so that signal sits at the mode's target (the
+  CW pitch in CW and SSB, 1500 Hz in DIGU, 2210 Hz in DIGL, the carrier in
+  AM, SAM and FM, the passband centre when the target is outside the
+  passband), or moves RIT and turns it on when the Core's `ZeroBeatRIT` is
+  `True`. A locked slice's dial does not move. A device names only a slice
+  it may change (ruling 5.9), and -1 only when it may change the Core's
+  active slice. `accepted` means the search started; the move, when a
+  signal is found, arrives as the slice's own properties, and a search that
+  finds nothing changes nothing, as in Thetis. The refusals are "The radio
+  is not on, so zero beat did nothing.", "A zero beat is already running.",
+  "Open a slice before zero beat.", "The slice to zero beat is not open.",
+  "The slice has no receiver stream, so zero beat did nothing." and "The
+  slice's spectrum could not be opened, so zero beat did nothing.". A peer
+  that did not declare `zeroBeat` is answered "Update this app to zero beat
+  on this Core.". "The Core could not read this request." answers
+  arguments the verb does not take.
 - **The amp's and tuner's own settings.** `setPgxlName`,
   `setPgxlHardware`, `setPgxlNetwork`, `savePgxlSettings` and
   `readPgxlSettings`, and `setTgxlName`, `setTgxlNetwork`,

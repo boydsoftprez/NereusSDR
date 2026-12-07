@@ -14,6 +14,7 @@
 
 #include <QtTest/QtTest>
 
+#include "FakeZeroBeatHost.h"
 #include "core/AppSettings.h"
 #include "core/ZeroBeatService.h"
 #include "models/RadioModel.h"
@@ -24,82 +25,7 @@
 #include <optional>
 
 using namespace NereusSDR;
-
-namespace {
-
-constexpr double kRate = 48000.0;
-constexpr int kFft = 16384;
-constexpr double kHzPerBin = kRate / kFft;  // 2.93 Hz
-constexpr double kCentreBelowDialHz = 10000.0;
-// The peak and the origin bin are both truncated to a bin: the result is
-// within two bins of exact.
-constexpr double kToleranceHz = 2.0 * kHzPerBin;
-
-class FakeHost : public ZeroBeatHost {
-public:
-    bool live = true;
-    double rateHz = kRate;
-    bool canBegin = true;
-    std::optional<ZeroBeatFrame> frameOnBegin;
-
-    int begins = 0;
-    int ends = 0;
-    int stream = -1;
-    int fftSize = 0;
-    int fps = 0;
-    std::function<void(const ZeroBeatFrame&)> deliver;
-
-    bool radioLive() const override { return live; }
-    double streamSampleRateHz(int) const override { return rateHz; }
-
-    bool beginCapture(int s, int fft, int f,
-                      std::function<void(const ZeroBeatFrame&)> frame) override
-    {
-        ++begins;
-        stream = s;
-        fftSize = fft;
-        fps = f;
-        if (!canBegin) {
-            return false;
-        }
-        deliver = std::move(frame);
-        if (frameOnBegin) {
-            const auto d = deliver;
-            d(*frameOnBegin);
-        }
-        return true;
-    }
-
-    void endCapture() override
-    {
-        ++ends;
-        deliver = nullptr;
-    }
-
-    void send(const ZeroBeatFrame& frame)
-    {
-        const auto d = deliver;
-        if (d) {
-            d(frame);
-        }
-    }
-};
-
-// A frame centred at `centreHz` with one carrier at `carrierHz`.
-ZeroBeatFrame frameWithCarrier(double centreHz, double carrierHz)
-{
-    ZeroBeatFrame f;
-    f.centreHz = centreHz;
-    f.sampleRateHz = kRate;
-    f.binsLinear = QVector<float>(kFft, 1.0e-6f);
-    const int bin = kFft / 2 + int(std::lround((carrierHz - centreHz) / kHzPerBin));
-    if (bin >= 0 && bin < kFft) {
-        f.binsLinear[bin] = 1.0f;
-    }
-    return f;
-}
-
-} // namespace
+using namespace NereusSDR::ZeroBeatTest;
 
 class TestZeroBeatService : public QObject {
     Q_OBJECT
