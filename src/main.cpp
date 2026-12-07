@@ -1,3 +1,10 @@
+// Modification history (NereusSDR):
+//   2026-12-07 - The macOS native-siblings switch uses Q_OS_MAC, as the rest
+//                 of this file does. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-04 - macOS: Qt::AA_DontCreateNativeWidgetSiblings unless
+//                 NEREUS_NATIVE_SIBLINGS=1 (faster profile switches). Brian
+//                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 #include "gui/GuiConnectionController.h"
 #include "gui/hotkeys/devices/DeviceInput.h"
 #include "gui/GuiApplication.h"
@@ -138,7 +145,9 @@ int main(int argc, char* argv[])
     // the containers unpainted, so Windows keeps Qt's default.
     // NEREUS_NATIVE_SIBLINGS=1 puts Qt's default back on macOS too, for
     // comparison. Must be set before the application.
-#if defined(Q_OS_MACOS)
+#if defined(Q_OS_MAC)
+    // Widgets drawn over a native spectrum or meter view ask for their own
+    // native window (stackAboveNativeViews, gui/NativeOverlay.h).
     if (qEnvironmentVariableIntValue("NEREUS_NATIVE_SIBLINGS") != 1) {
         QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
     }

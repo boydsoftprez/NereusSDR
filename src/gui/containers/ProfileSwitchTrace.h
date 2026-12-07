@@ -10,11 +10,21 @@
 // initialize(), releaseResources() and first render() after the switch,
 // and a 5 ms watchdog timer records the longest time the GUI thread did
 // not return to the event loop. A summary is logged 4 s after the switch.
+//
+// Modification history (NereusSDR):
+//   2026-12-07 - The generation counter survives the state reset, so a
+//                 second switch within 4 s is no longer cut short by the
+//                 first switch's summary timer; the watchdog timer has the
+//                 application as its Qt parent. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-04 - New: times a workspace profile switch. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 
 #pragma once
 
 #include "core/LogCategories.h"
 
+#include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
@@ -225,14 +235,17 @@ inline void begin(const QString& name)
         return;
     }
     State& s = state();
+    // Each switch gets the next generation: the reset below must not put it
+    // back to zero, or an earlier switch's summary timer would match it.
+    const int generation = s.generation + 1;
     s = State{};
+    s.generation = generation;
     s.name = name;
     s.active = true;
-    ++s.generation;
     s.clock.start();
     // The watchdog only runs when the GUI thread is back in the event loop,
     // so the gap between two ticks is how long the thread was busy.
-    s.watchdog = new QTimer;
+    s.watchdog = new QTimer(QCoreApplication::instance());
     s.watchdog->setTimerType(Qt::PreciseTimer);
     s.watchdog->setInterval(5);
     QObject::connect(s.watchdog, &QTimer::timeout, [] {
@@ -250,7 +263,7 @@ inline void begin(const QString& name)
     });
     s.watchdog->start();
     const int gen = s.generation;
-    QTimer::singleShot(4000, [gen] {
+    QTimer::singleShot(4000, QCoreApplication::instance(), [gen] {
         if (state().active && state().generation == gen) {
             finish();
         }
