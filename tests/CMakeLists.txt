@@ -2822,6 +2822,7 @@ nereus_add_test(tst_preamp_mode)
 # (Thetis enums.cs:443 TXPinActions [@501e3f5]), and AppSettings round-trip
 # under hardware/<mac>/oc/{rx,tx}/<band>/pin<n> and .../actions/pin<n>/action.
 nereus_add_test(tst_oc_matrix)
+nereus_add_test(tst_usb_bcd_output)
 
 # ── Anvelina PRO3 DX open collector outputs (DX OUT 7..10) ───────────────────
 # Wire byte (bits 1-4, kDxWireMask 0x1E), per-MAC persistence under
