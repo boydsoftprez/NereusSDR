@@ -20,6 +20,7 @@
 #include <functional>
 #include <vector>
 
+class QAbstractButton;
 class QCheckBox;
 class QComboBox;
 class QGroupBox;
@@ -31,6 +32,7 @@ class QWidget;
 namespace NereusSDR {
 
 class ControllerHost;
+class AndromedaPanel;
 class HotKeyBindings;
 
 class NEREUS_GUI_EXPORT KnobsSetupPage : public SetupPage {
@@ -56,6 +58,7 @@ public:
     bool selectDevice(DeviceId id);
     DeviceId selectedDevice() const { return m_device; }
     ControllerHost* controllerHost() const;
+    void setAndromedaPanel(AndromedaPanel* panel);
 
     // What each device's line and message say. Free of the running system so a test
     // on one computer can read all three.
@@ -124,8 +127,12 @@ private:
     DeviceId m_device{DeviceId::Rc28};
 
     QHash<DeviceId, QWidget*> m_deviceRows;
+    QWidget* m_standardControls{};
+    QWidget* m_andromedaControls{};
+    QAbstractButton* m_andromedaRow{};
     QWidget* m_drawing{nullptr};
     std::vector<QWidget*> m_controlCaps;
+    QCheckBox* m_deviceEnabled{nullptr};
     QLabel* m_state{nullptr};
     QLabel* m_note{nullptr};
     QTableWidget* m_table{nullptr};

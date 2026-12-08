@@ -1091,6 +1091,7 @@ void P2RadioConnection::connectToRadio(const RadioInfo& info)
 
 void P2RadioConnection::disconnect()
 {
+    m_frontPanelCatPort = 0;
     m_intentionalDisconnect = true;
     m_linkLossLatched = true;
     ++m_connectionGeneration;
@@ -5076,6 +5077,13 @@ void P2RadioConnection::sendCmdGeneral()
     m_socket->writeDatagram(pkt, m_radioInfo.address, m_baseOutboundPort);
 }
 
+void P2RadioConnection::setFrontPanelCatPort(quint16 port)
+{
+    if (m_frontPanelCatPort == port) { return; }
+    m_frontPanelCatPort = port;
+    if (m_socket && m_state == ConnectionState::Connected) { sendCmdHighPriority(); }
+}
+
 QByteArray P2RadioConnection::buildCmdHighPriorityPacket()
 {
     char buf[kBufLen];
@@ -5083,6 +5091,13 @@ QByteArray P2RadioConnection::buildCmdHighPriorityPacket()
     // TAPR openHPSDR Ethernet Protocol v4.4, High Priority Packet p34 [@e7c6584].
     writeBE32(buf, 0, kCommandSequence);
     composeCmdHighPriority(buf);
+    const auto board = m_radioInfo.boardType == HPSDRHW::Unknown
+        ? m_hardwareProfile.effectiveBoard : m_radioInfo.boardType;
+    if (board == HPSDRHW::Saturn || board == HPSDRHW::SaturnMKII) {
+        // Saturn p2app InHighPriority.c reads the CAT listener port at bytes 1398–1399.
+        buf[1398] = static_cast<char>(m_frontPanelCatPort >> 8);
+        buf[1399] = static_cast<char>(m_frontPanelCatPort & 0xff);
+    }
     if (cwOutputSuppressed()) { buf[5] = 0; } // late captured-context fence
     QByteArray pkt(buf, sizeof(buf));
     return pkt;

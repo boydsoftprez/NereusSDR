@@ -61,6 +61,24 @@ private slots:
         QCOMPARE(qgetenv("NEREUS_USE_LEGACY_P2_CODEC"), m_legacyValue);
     }
 
+    void frontPanelPortIsAdvertisedOnlyToSaturn()
+    {
+        P2RadioConnection connection;
+        connection.setBoardForTest(HPSDRHW::Saturn);
+        connection.setFrontPanelCatPort(31001);
+        const auto portInPacket = [&connection] {
+            const QByteArray packet = connection.cmdHighPriorityPacketForTest();
+            return qFromBigEndian<quint16>(packet.constData() + 1398);
+        };
+        QCOMPARE(portInPacket(), quint16(31001));
+        connection.setBoardForTest(HPSDRHW::OrionMKII);
+        QCOMPARE(portInPacket(), quint16(0));
+        connection.setBoardForTest(HPSDRHW::SaturnMKII);
+        QCOMPARE(portInPacket(), quint16(31001));
+        connection.setFrontPanelCatPort(0);
+        QCOMPARE(portInPacket(), quint16(0));
+    }
+
     void repeatedConstruction_data()
     {
         QTest::addColumn<QString>("path");

@@ -590,6 +590,12 @@ void SetupDialog::refreshHotKeyAvailability()
     }
 }
 
+void SetupDialog::setAndromedaPanel(AndromedaPanel* panel)
+{
+    m_andromedaPanel = panel;
+    if (m_knobsPage) { m_knobsPage->setAndromedaPanel(panel); }
+}
+
 void SetupDialog::setControllerHost(ControllerHost* host)
 {
     m_controllerHost = host;
@@ -2430,6 +2436,7 @@ void SetupDialog::buildTree()
     });
     registerPage(keysAndControllers, "Knobs", SetupScope::ThisComputer, [this]() -> QWidget* {
         auto* page = new KnobsSetupPage(m_controllerHost, m_hotKeyBindings);
+        page->setAndromedaPanel(m_andromedaPanel);
         page->setUnavailableReasonProvider(m_hotKeyUnavailableReason);
         m_knobsPage = page;
         return page;
