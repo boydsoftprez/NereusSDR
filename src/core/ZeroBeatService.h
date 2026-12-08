@@ -36,6 +36,19 @@
 //                  its first window.
 //                - The request returns at once and the result arrives as
 //                  finished(); Thetis blocks the UI thread in the snap.
+//   2026-12-08 - Averaged frames, by Simo (IU3QEZ), with AI-assisted
+//                transformation via Anthropic Claude Code. Thetis searches
+//                one snapped frame of its display FFT, 131072 points by
+//                default (setup.designer.cs:35169, setup.cs:16189): 683 ms
+//                at 192 kHz, 2.73 s at 48 kHz. One frame of this service's
+//                341 ms window let a noise bin beat a weak carrier on the
+//                bench, so the service averages the power of
+//                kAverageFrames frames, a new one every half window
+//                (captureFps), and searches the mean (a NereusSDR choice,
+//                not in Thetis). A frame with another centre, rate or size
+//                restarts the average. The timeout covers every frame;
+//                when it expires after at least one, the frames so far
+//                are searched.
 // =================================================================
 
 // --- From console.cs ---
@@ -148,6 +161,18 @@ public:
     // NereusSDR choice: the capture's widest bin. The peak is found to the
     // nearest bin, so this is the zero beat's resolution.
     static constexpr double kTargetHzPerBin = 3.0;
+    // NereusSDR choice: frames whose power is averaged before the peak
+    // search. A noise bin's level varies from frame to frame and a steady
+    // carrier's does not, so the mean keeps the carrier above the noise
+    // peaks that win single frames.
+    static constexpr int kAverageFrames = 4;
+    // NereusSDR choice: frames per window length. 2 starts a frame every
+    // half window, so frames share half their samples and the four cover
+    // 2.5 windows (0.85 s at a 341 ms window). Bench: eight frames (1.5 s)
+    // and five (1.02 s) found the carrier as well but felt slow; four keep
+    // most of the gain (the strongest of 170 noise bins about 4.4 dB above
+    // the mean noise, against 3.3 dB with eight and 7.1 dB with one).
+    static constexpr int kFramesPerWindow = 2;
 
     explicit ZeroBeatService(RadioModel* model, QObject* parent = nullptr);
     ~ZeroBeatService() override;
@@ -161,11 +186,13 @@ public:
     // The smallest display FFT size (4096 to 262144) whose bins are at most
     // kTargetHzPerBin wide at `sampleRateHz`; 262144 when none is.
     static int captureFftSize(double sampleRateHz);
-    // How long to wait for the first frame: the time to fill `fftSize`
-    // samples at `sampleRateHz`, plus Thetis's ten frame periods at `fps`.
+    // How long to wait for kAverageFrames frames: the time to fill
+    // `fftSize` samples at `sampleRateHz`, kAverageFrames - 1 frame
+    // periods at `fps`, plus Thetis's ten frame periods at `fps`.
     static int captureTimeoutMs(int fftSize, double sampleRateHz, int fps);
-    // The capture's frame rate, the FFT pool's default.
-    static int captureFps();
+    // The capture's frame rate: kFramesPerWindow frames per `fftSize`
+    // window at `sampleRateHz`, rounded up, within FFTEngine's 1 to 60.
+    static int captureFps(int fftSize, double sampleRateHz);
 
     // Tests: capture through `host` in place of the model's receiver
     // (nullptr puts the model's back). Ignored while a request is open.
@@ -183,6 +210,8 @@ private:
 
     ZeroBeatHost* host() const;
     void onFrame(const ZeroBeatFrame& frame);
+    // Searches the mean of the frames so far and moves the slice.
+    void searchAverage();
     void finish(bool found, int deltaHz);
 
     RadioModel* m_model = nullptr;
@@ -192,6 +221,12 @@ private:
     int m_sliceId = -1;
     bool m_busy = false;
     QTimer m_timeout;
+    // The frames so far: the sum of their bins, their count, and the
+    // centre and rate they share.
+    QVector<double> m_powerSum;
+    int m_frames = 0;
+    double m_frameCentreHz = 0.0;
+    double m_frameRateHz = 0.0;
 };
 
 } // namespace NereusSDR

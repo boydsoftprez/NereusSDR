@@ -6,10 +6,11 @@
 
 - **Zero beat onto a signal.** Press **0 Beat** in a container's buttons,
   a key, MIDI control or deck key you bind to **Zero beat** (it has no
-  default key), or send CAT **ZZZB;**. The slice moves onto the
-  strongest signal inside its filter: to your CW pitch in CW, USB and LSB,
-  to the 1500 Hz or 2210 Hz tone in DIGU or DIGL, onto the carrier in AM
-  and FM.
+  default key), or send CAT **ZZZB;**. It listens for about 1 s, and
+  the slice moves onto the signal that stays strongest inside its filter,
+  so noise that peaks for a moment is not picked: to your CW pitch in CW,
+  USB and LSB, to the 1500 Hz or 2210 Hz tone in DIGU or DIGL, onto the
+  carrier in AM and FM.
   Tick **Zero Beat -  RIT** in **File > Settings... > General > Options** to
   move RIT instead and keep the transmit frequency. A window connected to a
   Core needs a Core of this version. Unlike Thetis, CAT **ZZZB** works with

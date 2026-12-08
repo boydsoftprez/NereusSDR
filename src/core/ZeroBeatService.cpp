@@ -36,6 +36,19 @@
 //                  its first window.
 //                - The request returns at once and the result arrives as
 //                  finished(); Thetis blocks the UI thread in the snap.
+//   2026-12-08 - Averaged frames, by Simo (IU3QEZ), with AI-assisted
+//                transformation via Anthropic Claude Code. Thetis searches
+//                one snapped frame of its display FFT, 131072 points by
+//                default (setup.designer.cs:35169, setup.cs:16189): 683 ms
+//                at 192 kHz, 2.73 s at 48 kHz. One frame of this service's
+//                341 ms window let a noise bin beat a weak carrier on the
+//                bench, so the service averages the power of
+//                kAverageFrames frames, a new one every half window
+//                (captureFps), and searches the mean (a NereusSDR choice,
+//                not in Thetis). A frame with another centre, rate or size
+//                restarts the average. The timeout covers every frame;
+//                when it expires after at least one, the frames so far
+//                are searched.
 // =================================================================
 
 // --- From console.cs ---
@@ -220,9 +233,14 @@ ZeroBeatService::ZeroBeatService(RadioModel* model, QObject* parent)
 {
     m_timeout.setSingleShot(true);
     connect(&m_timeout, &QTimer::timeout, this, [this]() {
-        if (m_busy) {
-            finish(false, 0);  // if (flag == 0) return -1;  [console.cs:36234]
+        if (!m_busy) {
+            return;
         }
+        if (m_frames > 0) {
+            searchAverage();  // fewer than kAverageFrames: the frames so far
+            return;
+        }
+        finish(false, 0);  // if (flag == 0) return -1;  [console.cs:36234]
     });
 }
 
@@ -245,9 +263,14 @@ void ZeroBeatService::setHostForTest(ZeroBeatHost* host)
     }
 }
 
-int ZeroBeatService::captureFps()
+int ZeroBeatService::captureFps(int fftSize, double sampleRateHz)
 {
-    return FftPoolConfig{}.fps;
+    if (fftSize <= 0 || !(sampleRateHz > 0.0)) {
+        return 1;
+    }
+    const double windowsPerSecond = sampleRateHz / double(fftSize);
+    // FFTEngine::setOutputFps's range (FFTEngine.cpp:333).
+    return std::clamp(int(std::ceil(windowsPerSecond * kFramesPerWindow)), 1, 60);
 }
 
 int ZeroBeatService::captureFftSize(double sampleRateHz)
@@ -271,7 +294,9 @@ int ZeroBeatService::captureTimeoutMs(int fftSize, double sampleRateHz, int fps)
     //[2.10.2.3]MW0LGE timeout version used, with 10 times frame rate to give some additional time
     //   SpecHPSDRDLL.SnapSpectrumTimeout(0, ss, 0, ptr, (uint)((1000 / (float)_display_fps) * 10), ref flag);
     const int snapMs = int((1000.0f / float(std::max(1, fps))) * 10.0f);
-    return fillMs + snapMs;
+    // NereusSDR: the frames after the first, one frame period each.
+    const int moreFramesMs = int(std::ceil(double(kAverageFrames - 1) * 1000.0 / double(std::max(1, fps))));
+    return fillMs + moreFramesMs + snapMs;
 }
 
 QString ZeroBeatService::request(int sliceId)
@@ -295,11 +320,13 @@ QString ZeroBeatService::request(int sliceId)
         return QStringLiteral("The slice has no receiver stream, so zero beat did nothing.");
     }
     const int fftSize = captureFftSize(rateHz);
-    const int fps = captureFps();
+    const int fps = captureFps(fftSize, rateHz);
 
     m_slice = slice;
     m_sliceId = slice->sliceIndex();
     m_busy = true;
+    m_powerSum.clear();
+    m_frames = 0;
     if (!host()->beginCapture(stream, fftSize, fps,
                               [this](const ZeroBeatFrame& frame) { onFrame(frame); })) {
         m_busy = false;
@@ -315,29 +342,64 @@ QString ZeroBeatService::request(int sliceId)
     return {};
 }
 
-// btnZeroBeat_Click after the snap, on the request's slice. The slice's
-// mode, filter and origin are read here, when the frame arrives, as
-// Thetis reads them after its snap.
+// Each frame of the capture: its power is added to the sum until
+// kAverageFrames frames are in, then the mean is searched.
 void ZeroBeatService::onFrame(const ZeroBeatFrame& frame)
 {
     if (!m_busy) {
         return;
     }
-    SliceModel* slice = m_slice.data();
-    if (slice == nullptr) {
+    if (m_slice.isNull()) {
         finish(false, 0);  // the slice closed while waiting
         return;
     }
     if (frame.binsLinear.isEmpty() || !(frame.sampleRateHz > 0.0)) {
         return;  // not a usable frame: wait for the next, up to the timeout
     }
-    const int fftSize = int(frame.binsLinear.size());
-    const double hzPerBucket = frame.sampleRateHz / double(fftSize);
+    // A moved DDC or a new rate or size: bins no longer line up with the
+    // sum, so the average starts again from this frame.
+    if (m_frames > 0
+        && (frame.binsLinear.size() != m_powerSum.size() || frame.centreHz != m_frameCentreHz
+            || frame.sampleRateHz != m_frameRateHz)) {
+        m_powerSum.clear();
+        m_frames = 0;
+    }
+    if (m_frames == 0) {
+        m_powerSum = QVector<double>(frame.binsLinear.size(), 0.0);
+        m_frameCentreHz = frame.centreHz;
+        m_frameRateHz = frame.sampleRateHz;
+    }
+    for (int i = 0; i < frame.binsLinear.size(); ++i) {
+        m_powerSum[i] += double(frame.binsLinear[i]);
+    }
+    ++m_frames;
+    if (m_frames >= kAverageFrames) {
+        searchAverage();
+    }
+}
+
+// btnZeroBeat_Click after the snap, on the request's slice. The slice's
+// mode, filter and origin are read here, when the last frame arrives, as
+// Thetis reads them after its snap.
+void ZeroBeatService::searchAverage()
+{
+    SliceModel* slice = m_slice.data();
+    if (slice == nullptr || m_frames <= 0 || m_powerSum.isEmpty()) {
+        finish(false, 0);
+        return;
+    }
+    // The mean power of each bin over the frames so far.
+    const int fftSize = int(m_powerSum.size());
+    QVector<float> meanBins(fftSize);
+    for (int i = 0; i < fftSize; ++i) {
+        meanBins[i] = float(m_powerSum[i] / double(m_frames));
+    }
+    const double hzPerBucket = m_frameRateHz / double(fftSize);
     const int filterLowHz = slice->filterLow();
     const int filterHighHz = slice->filterHigh();
     const int zeroBucket = ZeroBeat::zeroBucket(fftSize, slice->demodulatedRxFrequency(),
-                                                frame.centreHz, hzPerBucket);
-    const std::optional<int> peakHz = ZeroBeat::findPeakHz(frame.binsLinear, hzPerBucket,
+                                                m_frameCentreHz, hzPerBucket);
+    const std::optional<int> peakHz = ZeroBeat::findPeakHz(meanBins, hzPerBucket,
                                                            zeroBucket, filterLowHz, filterHighHz);
     // From Thetis console.cs:36099-36103 [v2.10.3.15]
     //   if (peak_hz == -1)
@@ -375,6 +437,8 @@ void ZeroBeatService::finish(bool found, int deltaHz)
     m_timeout.stop();
     host()->endCapture();
     m_busy = false;
+    m_powerSum.clear();
+    m_frames = 0;
     const int sliceId = m_sliceId;
     m_slice = nullptr;
     m_sliceId = -1;

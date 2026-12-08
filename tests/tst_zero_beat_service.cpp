@@ -73,15 +73,30 @@ private slots:
         QCOMPARE(ZeroBeatService::captureFftSize(rate), size);
     }
 
-    // Window fill plus Thetis's (uint)((1000 / (float)_display_fps) * 10)
-    // (console.cs:36232).
+    // Window fill, kAverageFrames - 1 more frame periods, plus Thetis's
+    // (uint)((1000 / (float)_display_fps) * 10) (console.cs:36232).
     void captureTimeout()
     {
-        // 65536 / 192000 s = 341.33 ms, rounded up; 1000/30*10 = 333.
-        QCOMPARE(ZeroBeatService::captureTimeoutMs(65536, 192000.0, 30), 342 + 333);
-        // 60 fps: 166.67 -> 166.
-        QCOMPARE(ZeroBeatService::captureTimeoutMs(16384, 48000.0, 60), 342 + 166);
-        QCOMPARE(ZeroBeatService::captureFps(), 30);
+        QCOMPARE(ZeroBeatService::kAverageFrames, 4);
+        // 65536 / 192000 s = 341.33 ms, rounded up; 3 * 1000/6 = 500;
+        // 1000/6*10 = 1666.67 -> 1666.
+        QCOMPARE(ZeroBeatService::captureTimeoutMs(65536, 192000.0, 6), 342 + 500 + 1666);
+        // 60 fps: 3 * 16.67 = 50; 166.67 -> 166.
+        QCOMPARE(ZeroBeatService::captureTimeoutMs(16384, 48000.0, 60), 342 + 50 + 166);
+    }
+
+    // Two frames per window, rounded up, within FFTEngine's 1 to 60.
+    void captureFps()
+    {
+        QCOMPARE(ZeroBeatService::kFramesPerWindow, 2);
+        // 48000 / 16384 = 2.93 windows a second -> 5.86 -> 6.
+        QCOMPARE(ZeroBeatService::captureFps(16384, 48000.0), 6);
+        QCOMPARE(ZeroBeatService::captureFps(65536, 192000.0), 6);
+        // 1536000 / 262144 = 5.86 -> 11.72 -> 12.
+        QCOMPARE(ZeroBeatService::captureFps(262144, 1536000.0), 12);
+        QCOMPARE(ZeroBeatService::captureFps(4096, 1536000.0), 60);
+        QCOMPARE(ZeroBeatService::captureFps(0, 48000.0), 1);
+        QCOMPARE(ZeroBeatService::captureFps(16384, 0.0), 1);
     }
 
     void refusals()
@@ -123,7 +138,7 @@ private slots:
         QVERIFY(service.busy());
         QCOMPARE(fake.stream, 0);
         QCOMPARE(fake.fftSize, kFft);
-        QCOMPARE(fake.fps, 30);
+        QCOMPARE(fake.fps, 6);
         QCOMPARE(service.request(-1), QStringLiteral("A zero beat is already running."));
         QCOMPARE(fake.begins, 1);
     }
@@ -286,8 +301,8 @@ private slots:
         QVERIFY(s != nullptr);
         QSignalSpy finished(&service, &ZeroBeatService::finished);
         QCOMPARE(service.request(-1), QString());
-        // 342 + 333 ms at 48 kHz and 30 fps.
-        QVERIFY(finished.wait(3000));
+        // 342 + 500 + 1666 ms at 48 kHz and 6 fps.
+        QVERIFY(finished.wait(5000));
         QVERIFY(!finished.first().at(1).toBool());
         QCOMPARE(s->frequency(), dial);
         QCOMPARE(fake.ends, 1);
@@ -310,8 +325,92 @@ private slots:
         QCOMPARE(service.request(-1), QString());
         QCOMPARE(finished.count(), 1);
         QVERIFY(!service.busy());
-        QTest::qWait(800);  // past the timeout a stale timer would fire at
+        QTest::qWait(3500);  // past the timeout a stale timer would fire at
         QCOMPARE(finished.count(), 1);
+    }
+
+    // A frame with a noise bin above the carrier, at another bin in each
+    // frame: one frame would pick the noise, the mean of kAverageFrames
+    // picks the carrier. Nothing moves before the last frame.
+    void averageBeatsNoiseThatMoves()
+    {
+        RadioModel model;
+        FakeHost fake;
+        ZeroBeatService service(&model);
+        service.setHostForTest(&fake);
+        const double dial = 7100000.0;
+        SliceModel* s = openSlice(model, dial, DSPMode::AM, -5000, 5000);
+        QVERIFY(s != nullptr);
+        QSignalSpy finished(&service, &ZeroBeatService::finished);
+        QCOMPARE(service.request(-1), QString());
+        const double centre = dial - kCentreBelowDialHz;
+        for (int i = 0; i < ZeroBeatService::kAverageFrames; ++i) {
+            ZeroBeatFrame f = frameWithCarrier(centre, dial + 100.0);
+            // 3x the carrier, 100 bins apart from frame to frame.
+            const int noiseBin = kFft / 2 + int(std::lround((dial - 2000.0 - centre) / kHzPerBin)) + 100 * i;
+            f.binsLinear[noiseBin] = 3.0f;
+            QCOMPARE(finished.count(), 0);
+            QCOMPARE(s->frequency(), dial);
+            fake.sendOne(f);
+        }
+        QCOMPARE(finished.count(), 1);
+        QVERIFY(finished.first().at(1).toBool());
+        // AM: the carrier goes to the dial.
+        QVERIFY(std::abs(s->frequency() - (dial + 100.0)) <= kToleranceHz);
+    }
+
+    // The centre moves mid-capture (DDC retuned): the frames before it
+    // are dropped and kAverageFrames frames at the new centre are needed.
+    void centreChangeRestartsAverage()
+    {
+        RadioModel model;
+        FakeHost fake;
+        ZeroBeatService service(&model);
+        service.setHostForTest(&fake);
+        const double dial = 7100000.0;
+        SliceModel* s = openSlice(model, dial, DSPMode::AM, -5000, 5000);
+        QVERIFY(s != nullptr);
+        QSignalSpy finished(&service, &ZeroBeatService::finished);
+        QCOMPARE(service.request(-1), QString());
+        for (int i = 0; i < ZeroBeatService::kAverageFrames - 1; ++i) {
+            fake.sendOne(frameWithCarrier(dial - kCentreBelowDialHz, dial + 2000.0));
+        }
+        // Above the dial now, with the AM filter still inside the FFT.
+        const double moved = dial + 5000.0;
+        for (int i = 0; i < ZeroBeatService::kAverageFrames - 1; ++i) {
+            fake.sendOne(frameWithCarrier(moved, dial + 300.0));
+        }
+        QCOMPARE(finished.count(), 0);
+        fake.sendOne(frameWithCarrier(moved, dial + 300.0));
+        QCOMPARE(finished.count(), 1);
+        QVERIFY(finished.first().at(1).toBool());
+        QVERIFY2(std::abs(s->frequency() - (dial + 300.0)) <= kToleranceHz,
+                 qPrintable(QStringLiteral("%1 Hz, moved by %2 Hz")
+                                .arg(s->frequency(), 0, 'f', 1)
+                                .arg(finished.first().at(2).toInt())));
+    }
+
+    // Fewer than kAverageFrames frames by the timeout: the frames so far
+    // are searched.
+    void timeoutSearchesFramesSoFar()
+    {
+        RadioModel model;
+        FakeHost fake;
+        ZeroBeatService service(&model);
+        service.setHostForTest(&fake);
+        const double dial = 7100000.0;
+        SliceModel* s = openSlice(model, dial, DSPMode::AM, -5000, 5000);
+        QVERIFY(s != nullptr);
+        QSignalSpy finished(&service, &ZeroBeatService::finished);
+        QCOMPARE(service.request(-1), QString());
+        for (int i = 0; i < 3; ++i) {
+            fake.sendOne(frameWithCarrier(dial - kCentreBelowDialHz, dial + 150.0));
+        }
+        QCOMPARE(finished.count(), 0);
+        QVERIFY(finished.wait(5000));
+        QVERIFY(finished.first().at(1).toBool());
+        QVERIFY(std::abs(s->frequency() - (dial + 150.0)) <= kToleranceHz);
+        QCOMPARE(fake.ends, 1);
     }
 };
 

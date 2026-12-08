@@ -4,13 +4,18 @@
 // =================================================================
 // A ZeroBeatHost for tests: the radio's power state, the stream's rate and
 // a capture that hands over whatever frame the test sends (or one set to
-// arrive during beginCapture). The stream runs at 48 kHz, so the capture is
-// 16384 points and one bin is 2.93 Hz.
+// arrive during beginCapture). send() and frameOnBegin hand the frame over
+// ZeroBeatService::kAverageFrames times, a whole capture of a steady
+// spectrum; sendOne() hands it over once. The stream runs at 48 kHz, so
+// the capture is 16384 points and one bin is 2.93 Hz.
 // =================================================================
 // Modification history (NereusSDR):
 //   2026-12-07 - Written for NereusSDR by Simo (IU3QEZ), with AI-assisted
 //                implementation via Anthropic Claude Code; moved out of
 //                tst_zero_beat_service for tst_zero_beat_station.
+//   2026-12-08 - send() and frameOnBegin give kAverageFrames frames;
+//                sendOne() gives one. Simo (IU3QEZ), AI-assisted via
+//                Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -62,8 +67,7 @@ public:
         }
         deliver = std::move(frame);
         if (frameOnBegin) {
-            const auto d = deliver;
-            d(*frameOnBegin);
+            send(*frameOnBegin);
         }
         return true;
     }
@@ -74,11 +78,21 @@ public:
         deliver = nullptr;
     }
 
-    void send(const ZeroBeatFrame& frame)
+    // One frame. The service may end the capture inside, which clears
+    // `deliver`, so it runs from a copy.
+    void sendOne(const ZeroBeatFrame& frame)
     {
         const auto d = deliver;
         if (d) {
             d(frame);
+        }
+    }
+
+    // A whole capture of the same frame; stops once the capture ends.
+    void send(const ZeroBeatFrame& frame)
+    {
+        for (int i = 0; i < ZeroBeatService::kAverageFrames && deliver; ++i) {
+            sendOne(frame);
         }
     }
 };
