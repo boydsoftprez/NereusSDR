@@ -8,6 +8,20 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06 - Band plan edges: cyan dashed lines at the selected plan's
+//                outer edges, with their own View switch (off by default),
+//                saved as "True"/"False" like the band edge switch.
+//                DH1KLM, AI-assisted via OpenAI Codex; default and storage
+//                by J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Issue #813: a local pan reduces at its engine's display
+//                decimation (ReducerConfig::decimation): ceil(width / N)
+//                columns over the same span, N pixels wide on the
+//                waterfall and one point each joined by lines on the trace
+//                (the pipeline's joinColumns), as Thetis draws them
+//                (display.cs:1139-1141, 5241-5242, 5376-5377, 7582-7590
+//                [v2.10.3.14]). The extended view stays at one column per
+//                pixel.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-02 - The dynamic overlay's painter ends before its texture
 //                upload is described, so the upload shares the image
 //                instead of deep-copying it every frame (about 15% of the
@@ -7349,6 +7363,38 @@ void SpectrumWidget::setBandEdgeColor(const QColor& c)
     setSharedAppearanceColor(QStringLiteral("DisplayBandEdgeColor"), c, &SpectrumWidget::m_bandEdgeColor);
 }
 
+bool SpectrumWidget::showBandEdges()
+{
+    return AppSettings::instance().value(QStringLiteral("DisplayShowBandEdges"), QStringLiteral("True")).toString() == QStringLiteral("True");
+}
+
+void SpectrumWidget::setShowBandEdges(bool on)
+{
+    if (showBandEdges() == on) { return; }
+    AppSettings::instance().setValue(QStringLiteral("DisplayShowBandEdges"), on ? QStringLiteral("True") : QStringLiteral("False"));
+    AppSettings::instance().save();
+    for (SpectrumWidget* pan : spectrumPeaksPans()) {
+        pan->markOverlayDirty();
+        pan->update();
+    }
+}
+
+bool SpectrumWidget::showBandPlanEdges()
+{
+    return AppSettings::instance().value(QStringLiteral("DisplayShowBandPlanEdges"), QStringLiteral("False")).toString() == QStringLiteral("True");
+}
+
+void SpectrumWidget::setShowBandPlanEdges(bool on)
+{
+    if (showBandPlanEdges() == on) { return; }
+    AppSettings::instance().setValue(QStringLiteral("DisplayShowBandPlanEdges"), on ? QStringLiteral("True") : QStringLiteral("False"));
+    AppSettings::instance().save();
+    for (SpectrumWidget* pan : spectrumPeaksPans()) {
+        pan->markOverlayDirty();
+        pan->update();
+    }
+}
+
 // Shared overlay consumers of the final local or remote reduced trace.
 void SpectrumWidget::updateReducedSpectrumOverlays()
 {
@@ -7694,6 +7740,10 @@ std::optional<SpectrumWidget::LocalReductionJob> SpectrumWidget::prepareLocalRed
     // and :4993 nDecimatedWidth = W / m_nDecimation [v2.10.3.13].  Thetis
     // S16 display-side decimation (an additional W / N reduction) is a
     // Phase 2 follow-up; for now we use the full panel width.
+    // [Issue #813: done in the reducer, cfg.decimation below. The pixel
+    // count stays the full width; the reducer lays its W / N columns
+    // inside it, N-wide blocks on the waterfall and one point each joined
+    // by lines on the trace.]
     //
     // R1 Task 5: this is now computed to FILL IN ReducerConfig::pixels
     // rather than being read from inside the reduction stage.  Local
@@ -7770,6 +7820,14 @@ std::optional<SpectrumWidget::LocalReductionJob> SpectrumWidget::prepareLocalRed
     cfg.spanHz         = m_bandwidthHz;
     cfg.streamCentreHz = m_ddcCenterHz;
     cfg.sampleRateHz   = m_sampleRateHz;
+    // Issue #813: Display Decimation is pixel decimation, as in Thetis
+    // (display.cs:1139 [v2.10.3.14], the analyzer asked for
+    // displayTargetWidth / m_nDecimation pixels). The engine feeding this pan
+    // transforms every I/Q pair, so the bins span the full m_sampleRateHz and
+    // the reducer draws fewer, wider columns over the same span. The
+    // extended view composes the DDC island with wideband wings pixel by
+    // pixel (PanSpectrumPipeline) and stays at one column per pixel.
+    cfg.decimation     = m_extendedMode ? 1 : std::max(1, m_localFftDecimation);
     // --- Spectrum plane: detector -> avenger -> m_renderedPixels (dBm) ---
     in.spectrum = spectrumReductionPlane();
 
@@ -7983,6 +8041,9 @@ double SpectrumWidget::peakDbmInPassband(double loHz, double hiHz) const
 // our pixel array is absolute-RF and undecimated (the m_nDecimation == 1 case,
 // see updateSpectrumLinear), so a pixel index here IS Thetis's xPos and hzToX
 // is the whole coordinate map.
+// [Issue #813: at a display decimation above 1 the reducer still hands back
+// one value per pixel, its columns laid N wide, so the dent keeps working
+// per pixel on the full-width array.]
 //
 // Two terms of the upstream maths are deliberately NOT ported, per section 8.3:
 //
@@ -8598,16 +8659,52 @@ void SpectrumWidget::drawGrid(QPainter& p, const QRect& specRect)
     // Source boundaries are the existing models/Band.cpp union identity
     // table. Reuse the normal one-pixel frequency-grid painter in CPU/GPU
     // cached chrome; the selected shared Appearance color now has a consumer.
-    p.save();
-    p.setClipRect(specRect, Qt::IntersectClip);
-    p.setPen(QPen(m_bandEdgeColor, 1));
-    const QVector<double> edges = hamBandEdgesHz(m_centerHz - m_bandwidthHz / 2.0,
-                                               m_centerHz + m_bandwidthHz / 2.0);
-    for (const double edge : edges) {
-        const int x = qBound(specRect.left(), hzToX(edge, specRect), specRect.right());
-        p.drawLine(x, specRect.top(), x, specRect.bottom());
+    if (showBandEdges()) {
+        p.save();
+        p.setClipRect(specRect, Qt::IntersectClip);
+        p.setPen(QPen(m_bandEdgeColor, 1));
+        const QVector<double> edges = hamBandEdgesHz(m_centerHz - m_bandwidthHz / 2.0,
+                                                   m_centerHz + m_bandwidthHz / 2.0);
+        for (const double edge : edges) {
+            const int x = qBound(specRect.left(), hzToX(edge, specRect), specRect.right());
+            p.drawLine(x, specRect.top(), x, specRect.bottom());
+        }
+        p.restore();
     }
-    p.restore();
+
+    if (m_bandPlanMgr && showBandPlanEdges()) {
+        const double minHz = m_centerHz - m_bandwidthHz / 2.0;
+        const double maxHz = m_centerHz + m_bandwidthHz / 2.0;
+        QVector<std::pair<double, double>> ranges;
+        for (const BandSegment& segment : m_bandPlanMgr->segments()) {
+            const double low = segment.lowMhz * 1.0e6;
+            const double high = segment.highMhz * 1.0e6;
+            if (low < high && high >= minHz && low <= maxHz) {
+                ranges.append({low, high});
+            }
+        }
+        std::sort(ranges.begin(), ranges.end());
+        p.save();
+        p.setClipRect(specRect, Qt::IntersectClip);
+        p.setPen(QPen(QColor(80, 220, 240), 1, Qt::DashLine));
+        const auto drawEdge = [&](double hz) {
+            if (hz >= minHz && hz <= maxHz) {
+                const int x = qBound(specRect.left(), hzToX(hz, specRect), specRect.right());
+                p.drawLine(x, specRect.top(), x, specRect.bottom());
+            }
+        };
+        // Contiguous mode and licence segments share one pair of outer edges.
+        for (qsizetype i = 0; i < ranges.size();) {
+            const auto [low, firstHigh] = ranges[i++];
+            double high = firstHigh;
+            while (i < ranges.size() && ranges[i].first <= high) {
+                high = std::max(high, ranges[i++].second);
+            }
+            drawEdge(low);
+            drawEdge(high);
+        }
+        p.restore();
+    }
 
     drawExtendedIslandBounds(p, specRect);
 }
@@ -18177,8 +18274,15 @@ void SpectrumWidget::initWaterfallPipeline()
     m_wfUbo = r->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, 16);
     m_wfUbo->create();
 
-    m_wfGpuTexW = qMax(width(), 64);
-    m_wfGpuTexH = qMax(m_waterfall.height(), 64);
+    // 2026-12-04: the texture is made at the waterfall image's size, as
+    // renderGpuFrame() keeps it. Made at width() instead, the first frame
+    // found the image narrower (a layout whose waterfall is narrower than
+    // the widget), recreated the texture, and the upload initialize() had
+    // already recorded went to the released D3D11 texture: the Intel
+    // driver crashed on it (igd10um64xe.dll +0x76a06, inside
+    // QRhi::endOffscreenFrame) on every launch into such a layout.
+    m_wfGpuTexW = m_waterfall.isNull() ? qMax(width(), 64) : qMax(m_waterfall.width(), 1);
+    m_wfGpuTexH = m_waterfall.isNull() ? qMax(m_waterfall.height(), 64) : qMax(m_waterfall.height(), 1);
     m_wfGpuTex = r->newTexture(QRhiTexture::RGBA8, QSize(m_wfGpuTexW, m_wfGpuTexH));
     m_wfGpuTex->create();
 

@@ -20,6 +20,12 @@
 //                 settle time of display.cs:5912 as one helper; the fill
 //                 time counts the display decimation, and the "2 extra
 //                 frames" term of display.cs:2857 is not ported (see below).
+//   2026-12-05 - Issue #813: the fill time no longer counts the display
+//                 decimation. It is pixel decimation now, as in Thetis, and
+//                 the engine takes size samples per transform at any value
+//                 (Thetis's fill time has no decimation either,
+//                 console.cs:47833-47858 [v2.10.3.14]). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 // --- From display.cs ---
@@ -83,10 +89,16 @@ namespace NereusSDR {
 inline constexpr qint64 kMoxHoldMinMs = 1000;
 
 /// How long a display holds its estimates after an un-key, in milliseconds:
-/// max(kMoxHoldMinMs, 2 x fill), where fill = fftSize x decimation x 1000 /
-/// sampleRateHz, truncated to whole milliseconds (the engine takes
-/// size x decimation samples for one transform). A rate that is not finite
-/// or not positive, or a size or decimation below 1, gives kMoxHoldMinMs.
+/// max(kMoxHoldMinMs, 2 x fill), where fill = fftSize x 1000 /
+/// sampleRateHz, truncated to whole milliseconds (the engine takes size
+/// samples for one transform). A rate that is not finite or not positive,
+/// or a size or decimation below 1, gives kMoxHoldMinMs.
+///
+/// Issue #813: `decimation` no longer lengthens the fill. Display
+/// decimation is pixel decimation (FFTEngine::setDecimation) and the engine
+/// transforms every I/Q pair. Thetis's fill time likewise takes only the
+/// FFT size and the sample rate, with no decimation (console.cs:47833-47858
+/// [v2.10.3.14], InitFFTFillTime).
 ///
 /// NereusSDR, based on Thetis display.cs:5912 [v2.10.3.15] (the line quoted
 /// at kMoxHoldMinMs). Thetis doubles the fill time only when
@@ -113,7 +125,7 @@ inline qint64 moxHoldLengthMs(int fftSize, int decimation, double sampleRateHz) 
     constexpr double kFillCeilingMs = 3'600'000.0;
     const double fill = std::min(
         kFillCeilingMs,
-        static_cast<double>(fftSize) * static_cast<double>(decimation) * 1000.0 / sampleRateHz);
+        static_cast<double>(fftSize) * 1000.0 / sampleRateHz);
     const qint64 fillMs = static_cast<qint64>(fill);
     return std::max<qint64>(kMoxHoldMinMs, 2 * fillMs);
 }

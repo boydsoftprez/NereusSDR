@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Rotor
+
+- **Other programs can turn the rotor.** Tick **Let other programs on this
+  computer turn the rotor** in **File > Settings... > CAT & Network > Rotor**
+  and GridTracker, N1MM Logger+, Log4OM and other programs that aim a beam
+  through PstRotator can aim it here (address 127.0.0.1, port 12000 unless
+  you choose another).
+
 ## [2026.12.0] - 2026-12-03
 
 Changes since desktop/Core 2026.11.1. Update the Core and desktop together.

@@ -18,6 +18,11 @@
 //   2026-11-27 - processQueued: frames that waited together reduce in one
 //                job. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
 //                Code.
+//   2026-12-05 - Issue #813: the spectrum plane joins its decimated columns
+//                with lines (ReducerConfig::joinColumns), the waterfall plane
+//                keeps blocks, as Thetis draws them (display.cs:5241-5242,
+//                5376-5377, 7582-7590 [v2.10.3.14]). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/spectrum/PanSpectrumPipeline.h"
@@ -167,6 +172,10 @@ PanReducedFrame PanSpectrumPipeline::process(PanReductionInput input)
     cfg.averageMode   = input.spectrum.averageMode;
     cfg.averageAlpha  = input.spectrum.averageAlpha;
     cfg.averageFrames = input.spectrum.averageFrames;
+    // Issue #813: at a display decimation above 1 the trace is the line
+    // through one point per column, as Thetis draws it (display.cs
+    // :5241-5242, 5376-5377 [v2.10.3.14]).
+    cfg.joinColumns   = true;
     m_spectrumReducer.setConfig(cfg);
     if (!input.extendedMode) {
         // Keep the extracted reducer as the normal display path and as the
@@ -279,6 +288,9 @@ PanReducedFrame PanSpectrumPipeline::process(PanReductionInput input)
     cfg.averageMode   = input.waterfall.averageMode;
     cfg.averageAlpha  = input.waterfall.averageAlpha;
     cfg.averageFrames = input.waterfall.averageFrames;
+    // Issue #813: the waterfall keeps N-wide blocks, as Thetis fills its
+    // row (display.cs:7582-7590 [v2.10.3.14]).
+    cfg.joinColumns   = false;
     m_waterfallReducer.setConfig(cfg);
     if (!input.extendedMode) {
         m_waterfallReducer.reduce(binsLinear, windowEnb, dbmOffset,

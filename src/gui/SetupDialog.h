@@ -34,6 +34,7 @@ namespace NereusSDR {
 
 class ControllerHost;
 class DeckLink;
+class PstRotatorListener;
 class HotKeyBindings;
 class KeyboardPage;
 class KnobsSetupPage;
@@ -113,6 +114,10 @@ public:
     // Hot keys plan Task 21: what the Deck Plugins page switches. With none, it says so
     // and its switch stays disabled.
     void setDeckLink(DeckLink* link);
+    // Rotor other-programs plan Task 1: the window's PstRotator listener,
+    // which Rotor's "Other programs" group drives. With none, that group
+    // stays disabled.
+    void setPstRotatorListener(PstRotatorListener* listener);
 
     // Display pill plan Task 20 (D22, D26; R-DSP-33): how Setup's FFT
     // controls change the station's FFT settings. One handler per control;
@@ -481,6 +486,7 @@ private:
     QPointer<MidiSetupPage> m_midiPage;
     QPointer<KnobsSetupPage> m_knobsPage;
     DeckLink* m_deckLink{nullptr};
+    QPointer<PstRotatorListener> m_pstRotatorListener;
     int m_displayPanIndex{-1};
     QWidget* m_displaySourceHost{nullptr};
     QHash<QString, SetupPage*> m_displaySourcePages;
