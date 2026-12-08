@@ -11017,6 +11017,7 @@
             "MultimeterDelayMs",
             "NetworkWatchdogEnabled",
             "LimitFiltersToSidebands",
+            "ZeroBeatRIT",
             "MoxTimeOutEnabled",
             "MoxTimeOutSeconds",
             "PingTimeOutEnabled",
