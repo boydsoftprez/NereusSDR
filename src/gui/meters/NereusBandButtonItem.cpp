@@ -31,7 +31,7 @@
 //                 their meaning. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
 //   2026-12-08 - The face matches the RX Filter preset buttons: flat 1px
-//                 rim (#3a3a42, #36b056 when selected), 8px corners, 12px
+//                 rim (#3a3a42, #36b056 when selected), 8px corners, 14px
 //                 bold text. AI-assisted via Anthropic Claude Code.
 // =================================================================
 
@@ -102,12 +102,13 @@ QColor shifted(const QColor& color, int delta)
 }
 
 // The RX Filter preset face (RxFilterSection::presetButtonStyle): a flat
-// 1px rim, #3a3a42 at rest and #36b056 when selected, 8px corners, 12px
-// bold text.
+// 1px rim, #3a3a42 at rest and #36b056 when selected, 8px corners. The
+// bold text is 14px, a step larger than the RX Filter's 12px so the band
+// names read easily.
 constexpr auto kRestingRim = "#3a3a42";
 constexpr auto kSelectedRim = "#36b056";
 constexpr qreal kCornerRadius = 8.0;
-constexpr int kTextPixels = 12;
+constexpr int kTextPixels = 14;
 
 } // namespace
 
