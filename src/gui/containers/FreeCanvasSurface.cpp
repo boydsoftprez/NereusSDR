@@ -1,5 +1,10 @@
 // no-port-check: NereusSDR-original native QWidget placement and geometry gestures.
 // Modification history (NereusSDR):
+//   2026-12-07 - Each object's header and resize corner ask for a native
+//                 window on macOS with native siblings off, so they stay
+//                 above the object's native meter view
+//                 (stackAboveNativeViews, PR 844). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-08 - Workspace preview only: the header's hide button hides the
 //                 entry or container (Containers > Hidden brings it back).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -37,6 +42,7 @@
 //                 round. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include "FreeCanvasSurface.h"
 #include "WorkspaceHeader.h"
+#include "gui/NativeOverlay.h"
 #include "gui/styles/WorkspacePreview.h"
 #include <QCursor>
 #include <QPushButton>
@@ -117,6 +123,8 @@ void FreeCanvasSurface::project(const ContainerDocument& document,const QHash<QS
             } else {leaf.grip=new CanvasHandle(false,this);leaf.corner=new CanvasHandle(true,this);}
             for(QWidget* handle:{leaf.grip.data(),leaf.corner.data()}) {
                 handle->setProperty("canvasEntryId",entry.id);handle->installEventFilter(this);
+                // Drawn over the object's native meter view (macOS, native siblings off).
+                stackAboveNativeViews(handle);
             }
             leaf.grip->setObjectName("freeCanvasGrip_"+entry.id);leaf.corner->setObjectName("freeCanvasResize_"+entry.id);
             leaf.corner->setProperty("canvasResize",true);m_leaves.insert(entry.id,leaf);

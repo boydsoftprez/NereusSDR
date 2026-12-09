@@ -19,6 +19,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07  J.J. Boyd (KG4VCF): the status strip, the "no slice" hint
+//               and Take a receiver ask for a native window on macOS with
+//               native siblings off, so they stay above the native spectrum
+//               view (stackAboveNativeViews, PR 844). AI-assisted via
+//               Anthropic Claude Code.
 //   2026-10-22  J.J. Boyd (KG4VCF): the right-click menu is freed only if
 //               it is still there after exec(), since a parent that dies
 //               while it is open takes it along. With AI-assisted
