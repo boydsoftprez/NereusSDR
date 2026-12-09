@@ -234,6 +234,9 @@
 //   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 18: Keys and controllers > Knobs.
 //   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 21: Keys and controllers > Deck Plugins.
 //                AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-05 - J.J. Boyd (KG4VCF), rotor other-programs plan Task 1: the Rotor page gets the
+//                window's PstRotator listener (setPstRotatorListener) for its "Other programs"
+//                group. AI-assisted implementation via Anthropic Claude Code (Opus 5.5).
 // =================================================================
 
 #include "SetupDialog.h"
@@ -300,6 +303,7 @@
 // Rotor control plan Task 7: the antenna rotor (Settings -> CAT & Network
 // -> Rotor).
 #include "setup/RotorSetupPage.h"
+#include "models/PstRotatorListener.h"
 // Keys and controllers
 #include "setup/HotKeySetupPages.h"
 #include "setup/DeckPluginsSetupPage.h"
@@ -594,6 +598,11 @@ void SetupDialog::setControllerHost(ControllerHost* host)
 void SetupDialog::setDeckLink(DeckLink* link)
 {
     m_deckLink = link;
+}
+
+void SetupDialog::setPstRotatorListener(PstRotatorListener* listener)
+{
+    m_pstRotatorListener = listener;
 }
 
 void SetupDialog::selectPage(const QString& label)
@@ -2383,7 +2392,16 @@ void SetupDialog::buildTree()
     // Rotor control plan Task 7: the Core's antenna rotor, set up through
     // the rotor commands (configureRotor, setRotorPresets); in a remote
     // window it lists the Core's serial ports.
-    registerPage(cat, "Rotor", SetupScope::Core, [this] { return new RotorSetupPage(m_model); });
+    //
+    // Rotor other-programs plan Task 1: the page also carries this window's
+    // "Other programs" group (a window preference). It stays Core, not
+    // Mixed: Mixed pages gate their own Core controls through
+    // SetupPage::setStationSettingsAvailable, and RotorSetupPage is not a
+    // SetupPage, so Mixed would leave its Core controls live (and build it
+    // before the Core's rotor arrives) in a disconnected remote window.
+    registerPage(cat, "Rotor", SetupScope::Core, [this] {
+        return new RotorSetupPage(m_model, m_pstRotatorListener.data());
+    });
     if (UnbuiltFeatures::isBuilt(UnbuiltFeature::Cat)) {
         registerPage(cat, "TCP/IP CAT", SetupScope::Core, [this] { return new CatTcpIpPage(m_model); });
         registerPage(cat, "CAT Options", SetupScope::Core, [this] {

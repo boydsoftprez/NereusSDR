@@ -884,6 +884,8 @@ nereus_add_test(tst_container_edit_session)
 nereus_add_test(tst_container_exchange)
 nereus_add_test(tst_container_settings_workflow NATIVE_WINDOW)
 nereus_add_test(tst_container_preview NATIVE_WINDOW)
+# Issue 743: adding the first meter keeps the container dialog's native window.
+nereus_add_test(tst_container_dialog_keeps_window)
 # Item settings paste between compatible bar meters (Thetis canPasteSettings).
 nereus_add_test(tst_container_copy_paste)
 nereus_add_test(tst_free_canvas NATIVE_WINDOW)
@@ -898,7 +900,10 @@ nereus_add_test(tst_native_cursors EXTRA_LABELS gui)
 # The filter pane draws every frame as it did before its cost work (offscreen).
 nereus_add_test(tst_bandwidth_filter_pane_paint)
 # The filter pane's trace as GPU triangles: fills, halo strips, corners, cost (offscreen).
-nereus_add_test(tst_bandwidth_trace_geometry)
+# REALTIME: fourHundredPointsBuildInUnderHalfAMillisecond times the mesh
+# build against the wall clock, which tests running beside it on a shared
+# runner can push over the limit although the code is right.
+nereus_add_test(tst_bandwidth_trace_geometry REALTIME)
 # The filter pane on the GPU: frames against its raster drawing, uploads, drag, another window (native).
 nereus_add_test(tst_bandwidth_filter_pane_gpu NATIVE_WINDOW)
 # QPainter meters on the GPU (PaintedTextureWidget): the modulation meter and
@@ -6758,6 +6763,10 @@ nereus_add_test(tst_display_fft_replan)
 # wire rate.
 nereus_add_test(tst_pan_rate_follows_stream)
 
+# Issue 700: the Linux platform theme choice before QApplication: Cinnamon goes
+# through the desktop portal unless the user picked a theme.
+nereus_add_test(tst_portal_theme_choice)
+
 # Display pill plan Task 9: PanModels, a per-band PanadapterModel for every
 # window pan. The pan's band follows its centre, the band's stored dB Max
 # and Min set its range, the store is shared, the per-band 3D Floor is
@@ -8470,6 +8479,13 @@ nereus_add_test(tst_rfkit_page_master_gate)
 # Core too old for the rotor greys the page with the reason; a local window
 # sets up its own rotor over a fake byte stream. No real serial port.
 nereus_add_test(tst_rotor_setup_page)
+
+# Rotor other-programs plan Task 1: other programs on this computer
+# (GridTracker, loggers) turn the rotor with PstRotator commands on
+# 127.0.0.1. The parser, the commands each one sends to the rotor, the
+# status line, a real datagram, a port in use and the saved settings. Ports
+# are picked at run time, never 12000.
+nereus_add_test(tst_pst_rotator_listener)
 
 # Task 13: SMeterWidget subscribes to RadioModel::externalAmpOperateChanged
 # (cross-vendor aggregator) instead of the PGXL-specific statusUpdated signal.

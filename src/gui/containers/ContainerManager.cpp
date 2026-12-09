@@ -43,6 +43,26 @@
 //   2026-12-04 - Pan container plan phase 2: WorkspaceArrangement::panAreaHidden,
 //                 the Containers > Show Main Pan Area switch, per workspace.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-07 - setTransmitting lays the edge strips out again (content
+//                 hints and strip layout, under the reconcile guard): a
+//                 container shown only on transmit or only on receive opens
+//                 or closes its strip and takes its width on key-down and
+//                 key-up, which the removed per-applet rebuild used to do
+//                 (PR 844). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-06 - Review fix (PR 837): a commit that says the QRZ lookup is
+//                 open opens a folded live card (a profile switch where it
+//                 was open), inside the reconcile guard so nothing is saved
+//                 back. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-04 - During a timed profile switch, the store-commit and
+//                 registry triggers of a reconcile are logged
+//                 (ProfileSwitchTrace). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-03 - A folded QRZ lookup is written on the container
+//                 (qrzCollapsed) and opened folded. The remembered place
+//                 stays the expanded card. Moving it onto an edge clears
+//                 the fold. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-12-02 - applyEdgeStripContentHints also reads each content's own
 //                 minimum, not only the container's cached size hint: a
 //                 window built before it shows had a side strip 14 px too
@@ -354,6 +374,7 @@ mw0lge@grange-lane.co.uk
 //============================================================================================//
 
 #include "ContainerManager.h"
+#include "ProfileSwitchTrace.h"
 #include "gui/ScopedChildWidget.h"
 #include "gui/meters/MeterPoller.h"
 #include "ContainerArrangeController.h"
@@ -413,6 +434,18 @@ WorkspaceDocument withAppletsHidden(WorkspaceDocument document)
                 entry.visible = false;
             }
         }
+    }
+    return document;
+}
+
+// The QRZ fold is not a container property and not a content change.
+// Compared with the flag cleared, so a commit that only folds or opens
+// the lookup does not re-polish the workspace.
+WorkspaceDocument withoutQrzCollapsed(WorkspaceDocument document)
+{
+    document.revision = 0;
+    for (auto& c : document.containers) {
+        c.qrzCollapsed = false;
     }
     return document;
 }
@@ -586,7 +619,12 @@ void ContainerManager::setWorkspaceAdapter(ContainerWorkspaceStore* store, Conta
     if (!store || !registry) { return; }
     m_arrange = new ContainerArrangeController(*store, this, this);
     m_storageError = store->loadError();
-    connect(store, &ContainerWorkspaceStore::committed, this, [this] { reconcileWorkspace(m_store->snapshot()); });
+    connect(store, &ContainerWorkspaceStore::committed, this, [this] {
+        if (ProfileSwitchTrace::active()) {
+            qCDebug(lcContainerTiming).noquote() << QStringLiteral("profile switch: reconcile trigger = store committed (reconciling %1)").arg(m_reconciling);
+        }
+        reconcileWorkspace(m_store->snapshot());
+    });
     const auto recoverLoadedWorkspace = [this] {
         // A good reload ended a state that refused every save. Saving resumes
         // at once (geometry capture waits on m_storageError), from the layout
@@ -601,6 +639,9 @@ void ContainerManager::setWorkspaceAdapter(ContainerWorkspaceStore* store, Conta
         if (!m_storageError.isEmpty()) { recoverLoadedWorkspace(); }
     });
     connect(registry, &ContainerContentRegistry::runtimeChanged, this, [this] {
+        if (ProfileSwitchTrace::active()) {
+            qCDebug(lcContainerTiming).noquote() << QStringLiteral("profile switch: reconcile trigger = registry runtimeChanged (reconciling %1)").arg(m_reconciling);
+        }
         if (!m_reconciling && m_store) { reconcileWorkspace(m_store->snapshot()); }
     });
     if (m_splitter) {
@@ -911,6 +952,17 @@ void ContainerManager::setTransmitting(bool transmitting)
             (c->isFloating() ? c->window() : c)->setVisible(effectiveVisible(document));
         }
     }
+    if (edgeMode()) {
+        // 2026-12-07 (PR 844): a container shown only on transmit or only on
+        // receive changes which strips hold a shown container and how wide
+        // each must be. A strip opens or closes, and takes its width, only
+        // when the strips are laid out; key-down and key-up no longer bring
+        // a full reconcile that did it. The content's need, not a user
+        // resize: nothing is captured.
+        QScopedValueRollback<bool> guard(m_reconciling, true);
+        applyEdgeStripContentHints(false);
+        m_edgeArea->refreshLayout();
+    }
 }
 // From Thetis MeterManager.cs:4405-4462 [v2.10.3.15]: bandChange zeroes
 // every meter (m.ZeroOut, and so ClearHistory) whichever receiver changed
@@ -1092,13 +1144,19 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
     // nothing at all is not one of these: it takes the full pass, whose
     // re-polish brings a docked panel on screen on Windows (7cd61fbb9).
     bool appletVisibilityOnly = false;
+    // A fold or expand of the QRZ lookup. Same rule as an applet toggle:
+    // the container's properties stay as they are. A commit that changed
+    // nothing still takes the full pass (7cd61fbb9).
+    bool qrzFoldOnly = false;
     if (m_haveReconciledDocument && m_storageError.isEmpty()
         && m_containers.size() == document.containers.size()) {
         WorkspaceDocument previous = m_reconciledDocument;
         WorkspaceDocument current = document;
         previous.revision = 0;
         current.revision = 0;
-        appletVisibilityOnly = current != previous
+        qrzFoldOnly = current != previous
+            && withoutQrzCollapsed(current) == withoutQrzCollapsed(previous);
+        appletVisibilityOnly = !qrzFoldOnly && current != previous
             && withAppletsHidden(current) == withAppletsHidden(previous);
     }
     // Where a reconcile's time goes (nereus.container.timing, off by default).
@@ -1382,8 +1440,9 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         }
         reparentNs += part.nsecsElapsed();
         part.start();
-        // An applets-only commit changes none of these (appletVisibilityOnly).
-        if (!appletVisibilityOnly) {
+        // An applets-only commit, or one that only folds the QRZ lookup,
+        // changes none of these.
+        if (!appletVisibilityOnly && !qrzFoldOnly) {
             c->setDockMode(d.dockMode); c->setNotes(d.name); c->setRxSource(d.config.value("rxSource").toInt(1));
             c->setAxisLock(d.anchor); c->setLocked(lockApplies() && d.locked); c->setAutoHeight(d.autoHeight);
             c->setPopOutShell(d.popOutShell);
@@ -1499,8 +1558,9 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         part.start();
         // An applets-only commit leaves a container whose document did not
         // change as it is: nothing in it is shown or hidden.
-        const bool contentUnchanged = appletVisibilityOnly
-            && m_documentSizing.contains(d.id) && m_documentSizing.value(d.id) == d;
+        const bool contentUnchanged = qrzFoldOnly
+            || (appletVisibilityOnly
+                && m_documentSizing.contains(d.id) && m_documentSizing.value(d.id) == d);
         if (!contentUnchanged) {
             host->setArrangeController(m_arrange);
             // Workspace preview: entry headers follow the container's header mode
@@ -1511,6 +1571,13 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         }
         contentNs += part.nsecsElapsed();
         part.start();
+        // The document says the QRZ lookup is open and the live card is
+        // folded (a profile switch, or a commit made elsewhere): open it
+        // before it is placed, so the document's place is the open card.
+        // Inside the reconcile guard, so the fold is not saved back.
+        if (!d.qrzCollapsed && c->isMinimised() && c->holdsQrzLookup()) {
+            c->setQrzCollapsed(false);
+        }
         if (d.autoHeight && d.dockMode != DockMode::PanelDocked && !c->isMinimised()) {
             QWidget *target = d.dockMode == DockMode::Floating ? static_cast<QWidget *>(form) : c;
             int height=host->preferredContentHeight()+c->chromeExtent();
@@ -1544,6 +1611,11 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             placeFloatingWindow(d.id, d.geometry, d.screen, form, windowPlaced, restoring);
         }
         placementNs += part.nsecsElapsed();
+        // The place applied above is the expanded card. Fold it when that
+        // is how the QRZ lookup was left. A strip refuses the fold.
+        if (d.qrzCollapsed && !c->isMinimised()) {
+            c->setQrzCollapsed(true);
+        }
         if (c->isMinimised()) {
             c->applyQrzCollapsedFrame();
         }
@@ -1940,6 +2012,9 @@ void ContainerManager::moveContainerToEdge(const QString& id, DockEdge edge, int
     ContainerDocument moved = draft.containers.takeAt(position);
     moved.dockMode = DockMode::PanelDocked;
     moved.edge = edge;
+    // A strip has no fold. Leaving it set would fold the card again the
+    // next time it is Place Free.
+    moved.qrzCollapsed = false;
     int insertAt = draft.containers.size();
     if (target < order.size()) {
         insertAt = indexOfId(order[target]);
@@ -1996,7 +2071,13 @@ QSize ContainerManager::freePlacementSize(const QString& id, const ContainerDocu
         return d.geometry.isValid() ? d.geometry.size() : kFallback;
     }
     if (d.dockMode != DockMode::PanelDocked) {
-        return c->size();
+        QSize size = c->size();
+        // A folded QRZ frame is the header. The place it is given keeps
+        // the expanded height.
+        if (c->isMinimised() && c->qrzExpandedSize().isValid()) {
+            size.setHeight(c->qrzExpandedSize().height());
+        }
+        return size;
     }
     int height = c->height();
     if (auto* host = contentHost(id)) {
@@ -2345,21 +2426,25 @@ void ContainerManager::finishArrangeDrop(const QString& id, const QPoint& global
     const QWidget* mainWindow = m_edgeArea->window();
     const bool outside = target.detach && !mainWindow->frameGeometry().contains(globalPos);
 
-    const auto commitPlace = [this, &id](DockMode mode, const QRect& geometry, const QSize& paneSize = QSize()) {
+    const auto commitPlace = [this, &id, c](DockMode mode, const QRect& geometry, const QSize& paneSize = QSize()) {
         WorkspaceDocument draft = m_store->snapshot();
         for (auto& d : draft.containers) {
             if (d.id != id) {
                 continue;
             }
+            const QRect place = c->qrzPlaceToRemember(geometry);
             d.dockMode = mode;
-            d.geometry = geometry;
+            d.geometry = place;
             d.geometryPane.reset();
             d.screen.reset();
+            // The live fold comes with the place. These drops are free or
+            // floating, which is where a QRZ fold is allowed.
+            d.qrzCollapsed = c->isMinimised() && c->holdsQrzLookup();
             if (mode == DockMode::OverlayDocked && dockParentLaidOut()) {
                 // Placed for the pane it lands in.
                 d.geometryPane = paneSize.isValid() ? paneSize : m_dockParent->size();
             } else if (mode == DockMode::Floating) {
-                if (const std::optional<ScreenInfo> on = m_screens->screenHolding(geometry)) {
+                if (const std::optional<ScreenInfo> on = m_screens->screenHolding(place)) {
                     d.screen = savedScreenOf(*on);
                 }
             }
@@ -2555,6 +2640,10 @@ bool ContainerManager::commitDockMode(const QString& id, DockMode mode)
             }
             const bool becomesWindow = mode == DockMode::Floating && d.dockMode != mode;
             d.dockMode = mode;
+            if (mode == DockMode::PanelDocked) {
+                // A strip has no fold.
+                d.qrzCollapsed = false;
+            }
             if (commitWorkspace(document, document.revision).status == CommitStatus::Saved && becomesWindow) {
                 keepNewWindowPlace(id);
             }
@@ -2621,6 +2710,15 @@ void ContainerManager::wireContainer(ContainerWidget* container)
     connect(container, &ContainerWidget::geometryInteractionStarted, this, [this, container] {
         m_geometryCommit.stop();
         m_interactionStart[container->id()] = liveGeometry(container->id());
+    });
+    // The QRZ fold is part of the place. Saved as soon as it changes, so a
+    // quit does not wait out the geometry timer, and a later commit does
+    // not snapshot the card as open.
+    connect(container, &ContainerWidget::minimisedChanged, this, [this, container](bool) {
+        if (!m_store || m_reconciling || m_geometryCaptureSuppressed || !container->holdsQrzLookup()) {
+            return;
+        }
+        saveState();
     });
     connect(container, &ContainerWidget::geometryInteractionFinished, this, [this, container] {
         if (m_store && !m_reconciling) {
@@ -3555,6 +3653,7 @@ void ContainerManager::placeFreeContainersIn(const QSize& pane)
         QRect shown(anchoredTopLeft(place.topLeft(), c->axisLock(), pane - base), place.size());
         if (c->isMinimised()) {
             // The saved place stays the expanded card. The bar is the header.
+            // The fold itself is qrzCollapsed, restored when the workspace opens.
             shown.setHeight(ContainerWidget::qrzCollapsedHeight());
         } else if (c->autoHeight()) {
             // Derived from the content on reconcile, not remembered.
@@ -3836,6 +3935,10 @@ void ContainerManager::saveState()
             // Geometry commits retain the committed content verbatim; live readings
             // and stack projection are presentation state, not document edits.
             d.name = c->notes(); d.dockMode = c->dockMode(); d.locked = c->isLocked(); d.autoHeight = c->autoHeight(); d.anchor = c->axisLock();
+            // The fold, not the live height. The geometry below stays the
+            // expanded card. A strip, or any container that is not the QRZ
+            // lookup, keeps the flag clear.
+            d.qrzCollapsed = c->isMinimised() && c->qrzCollapseAvailable();
             // The remembered place, never the widget's rect: what is shown
             // may differ for a while (a small pane, a missing screen).
             d.geometry = m_rememberedGeometry.value(d.id, d.geometry);

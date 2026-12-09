@@ -1,5 +1,9 @@
 // no-port-check: NereusSDR-original workspace preview four-edge strip regressions.
 // Modification history (NereusSDR):
+//   2026-12-07 - A transmit-only container alone on an edge opens its strip
+//                 at full width on key-down; a receive-only one leaves no
+//                 band while transmitting (PR 844). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - A header title wider than the strip shortens instead of
 //                 widening the side strip. J.J. Boyd (KG4VCF), AI-assisted
 //                 via Anthropic Claude Code.
@@ -1257,6 +1261,69 @@ private slots:
         QCOMPARE(workspaceSnappedTopLeft(QPoint(13, 21)), QPoint(16, 24));
         QCOMPARE(workspaceSnappedTopLeft(QPoint(11, 3)), QPoint(8, 0));
         QCOMPARE(workspaceSnappedTopLeft(QPoint(13, 21), 1), QPoint(13, 21));
+    }
+
+    // PR 844: key-down and key-up lay the strips out again. A container shown
+    // only on transmit, alone on an edge, opens its strip at its full width;
+    // one shown only on receive leaves no empty band while transmitting.
+    void transmitOnlyContainerOpensItsStripOnKeyDown()
+    {
+        EdgeFixture f;
+        ContainerDocument txOnly = f.container("tx", DockEdge::Left);
+        txOnly.config["showOnRx"] = false;
+        txOnly.config["showOnTx"] = true;
+        QVERIFY(f.commit({f.container("main", DockEdge::Right), txOnly}));
+        f.show();
+        EdgeDockStrip* left = f.area->strip(DockEdge::Left);
+        QVERIFY(left->isHidden());
+        QCOMPARE(f.area->middleSplitter()->sizes().at(0), 0);
+
+        f.manager->setTransmitting(true);
+        // Laid out at once, not at the next layout pass.
+        QVERIFY(!left->isHidden());
+        settle();
+        ContainerWidget* tx = f.manager->container("tx");
+        QVERIFY(tx->isVisible());
+        int widest = qMax(tx->minimumWidth(), tx->minimumSizeHint().width());
+        if (auto* scroll = tx->contentHolder()->findChild<QScrollArea*>(); scroll && scroll->widget()) {
+            widest = qMax(widest, scroll->widget()->minimumSizeHint().width());
+        }
+        constexpr int kPadding = 2 * EdgeDockStrip::kPaddingPx;
+        QCOMPARE(left->minimumWidth(), widest + kPadding);
+        QVERIFY2(left->width() >= widest + kPadding, qPrintable(QString::number(left->width())));
+        QCOMPARE(f.area->middleSplitter()->sizes().at(0), left->width());
+        QVERIFY(tx->width() >= widest);
+
+        f.manager->setTransmitting(false);
+        QVERIFY(left->isHidden());
+        settle();
+        QCOMPARE(f.area->middleSplitter()->sizes().at(0), 0);
+    }
+
+    void receiveOnlyContainerLeavesNoBandWhileTransmitting()
+    {
+        EdgeFixture f;
+        ContainerDocument rxOnly = f.container("rx", DockEdge::Left);
+        rxOnly.config["showOnRx"] = true;
+        rxOnly.config["showOnTx"] = false;
+        QVERIFY(f.commit({f.container("main", DockEdge::Right), rxOnly}));
+        f.show();
+        EdgeDockStrip* left = f.area->strip(DockEdge::Left);
+        QVERIFY(!left->isHidden());
+        const int receiveWidth = left->width();
+        QVERIFY(receiveWidth > 0);
+
+        f.manager->setTransmitting(true);
+        QVERIFY(left->isHidden());
+        settle();
+        QCOMPARE(f.area->middleSplitter()->sizes().at(0), 0);
+        QCOMPARE(f.center->width() + f.area->strip(DockEdge::Right)->width()
+                     + EdgeDockStrip::kRightHandlePx, f.area->width());
+
+        f.manager->setTransmitting(false);
+        settle();
+        QVERIFY(!left->isHidden());
+        QCOMPARE(left->width(), receiveWidth);
     }
 
     void switchOffKeepsTheSplitter()

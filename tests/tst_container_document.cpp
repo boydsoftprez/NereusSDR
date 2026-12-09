@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original presentation document contract tests.
 // Modification history (NereusSDR):
+//   2026-12-03 - qrzCollapsed is written only when true, and a document
+//                 without the key loads unfolded. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
 //   2026-10-11 - Unknown keys inside screen are kept. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
 //   2026-10-11 - A free home's geometryPane round trips. J.J. Boyd
@@ -158,6 +161,49 @@ private slots:
         decoded = ContainerDocumentCodec::decode(QJsonDocument(root).toJson(QJsonDocument::Compact));
         QVERIFY2(decoded.ok, qPrintable(decoded.error));
         QCOMPARE(decoded.document, doc);
+    }
+    void qrzCollapsedIsWrittenOnlyWhenTrue()
+    {
+        const auto containerObject = [](const WorkspaceDocument& doc) {
+            return QJsonDocument::fromJson(ContainerDocumentCodec::encode(doc)).object()["containers"].toArray().first().toObject();
+        };
+        WorkspaceDocument doc = sample();
+        QVERIFY(!doc.containers[0].qrzCollapsed);
+        QJsonObject written = containerObject(doc);
+        QVERIFY(!written.contains("qrzCollapsed"));
+        DocumentResult decoded = ContainerDocumentCodec::decode(ContainerDocumentCodec::encode(doc));
+        QVERIFY2(decoded.ok, qPrintable(decoded.error));
+        QVERIFY(!decoded.document.containers[0].qrzCollapsed);
+        QCOMPARE(decoded.document, doc);
+
+        doc.containers[0].qrzCollapsed = true;
+        written = containerObject(doc);
+        QCOMPARE(written["qrzCollapsed"], QJsonValue(true));
+        decoded = ContainerDocumentCodec::decode(ContainerDocumentCodec::encode(doc));
+        QVERIFY2(decoded.ok, qPrintable(decoded.error));
+        QVERIFY(decoded.document.containers[0].qrzCollapsed);
+        QCOMPARE(decoded.document, doc);
+
+        // A document that carries "qrzCollapsed": false still loads, unfolded,
+        // and the key is dropped on the way back out.
+        doc.containers[0].qrzCollapsed = false;
+        QJsonObject root = QJsonDocument::fromJson(ContainerDocumentCodec::encode(doc)).object();
+        QJsonArray containers = root["containers"].toArray();
+        QJsonObject first = containers.first().toObject();
+        first["qrzCollapsed"] = false;
+        containers[0] = first;
+        root["containers"] = containers;
+        decoded = ContainerDocumentCodec::decode(QJsonDocument(root).toJson(QJsonDocument::Compact));
+        QVERIFY2(decoded.ok, qPrintable(decoded.error));
+        QVERIFY(!decoded.document.containers[0].qrzCollapsed);
+        QCOMPARE(decoded.document, doc);
+        QVERIFY(!containerObject(decoded.document).contains("qrzCollapsed"));
+
+        first["qrzCollapsed"] = QStringLiteral("yes");
+        containers[0] = first;
+        root["containers"] = containers;
+        decoded = ContainerDocumentCodec::decode(QJsonDocument(root).toJson(QJsonDocument::Compact));
+        QVERIFY(!decoded.ok);
     }
     void headerLoadsAndSavesItsThreeValues_data()
     {

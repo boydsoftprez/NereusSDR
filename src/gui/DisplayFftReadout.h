@@ -19,6 +19,10 @@
 //                the slider always states what runs; its "Hz/bin target is
 //                setting the size" form is gone. AI-assisted via Anthropic
 //                Claude Code.
+//   2026-12-05  J.J. Boyd (KG4VCF). Issue #813: decimation is pixel
+//                decimation (as in Thetis), so it no longer divides the bin
+//                width or lengthens the transform. AI-assisted via
+//                Anthropic Claude Code.
 // =================================================================
 
 #include <QString>
@@ -38,16 +42,18 @@ inline constexpr int kDisplayFftSizeKeyDelayMs = 300;
 struct DisplayFftReadoutFacts {
     int    runningSize{0};          ///< the size the FFT runs at now
     double sampleRateHz{0.0};       ///< the rate it runs at
+    /// The display decimation. Issue #813: pixel decimation, so it plays
+    /// no part in the bin width or the transform time below.
     int    decimation{1};
 
-    /// The bin width that runs: sample rate / (decimation x size). 0 while
-    /// there is no running size or rate.
+    /// The bin width that runs: sample rate / size. 0 while there is no
+    /// running size or rate.
     double binWidthHz() const
     {
         if (runningSize <= 0 || !(sampleRateHz > 0.0)) {
             return 0.0;
         }
-        return sampleRateHz / (double(std::max(1, decimation)) * double(runningSize));
+        return sampleRateHz / double(runningSize);
     }
 };
 
@@ -57,8 +63,9 @@ struct DisplayFftReadoutFacts {
 inline QString displayFftReadoutText(const DisplayFftReadoutFacts& facts)
 {
     if (facts.runningSize > 0 && facts.sampleRateHz > 0.0) {
-        const int decimation = std::max(1, facts.decimation);
-        const double points = double(facts.runningSize) * double(decimation);
+        // Issue #813: decimation draws fewer, wider columns; the transform
+        // still takes runningSize samples.
+        const double points = double(facts.runningSize);
         return QStringLiteral("%1 Hz per bin · %2 s per transform at %3 kHz")
             .arg(facts.sampleRateHz / points, 0, 'f', 2)
             .arg(points / facts.sampleRateHz, 0, 'f', 2)

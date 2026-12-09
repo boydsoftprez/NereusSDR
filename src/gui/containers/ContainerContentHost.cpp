@@ -18,6 +18,11 @@
 //                 area off) resizes freely, narrower than its content, which
 //                 scrolls. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-07 - The drop line, entry grips and entry headers ask for a
+//                 native window on macOS with native siblings off, so they
+//                 stay above native meter views (stackAboveNativeViews,
+//                 PR 844). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-01 - containsTypeId reports a reconciled entry's type without
 //                 walking meter items. Brian Sutton (W4KZO), AI-assisted
 //                 via xAI Grok.
@@ -129,6 +134,7 @@
 //                 AI-assisted via xAI Grok.
 #include "ContainerContentHost.h"
 #include "gui/ScopedChildWidget.h"
+#include "gui/NativeOverlay.h"
 #include "ContainerControlCatalog.h"
 #include "ContainerArrangeController.h"
 #include "ContainerWorkspaceStore.h"
@@ -345,6 +351,9 @@ ContainerContentHost::ContainerContentHost(ContainerContentRegistry& registry, Q
     if (WorkspacePreview::enabled()) { scroll->verticalScrollBar()->installEventFilter(this); }
     m_indicator=new QWidget(m_body);m_indicator->setObjectName(QStringLiteral("containerInsertionLine"));
     m_indicator->setStyleSheet(QStringLiteral("background:#00b4d8;"));m_indicator->setAttribute(Qt::WA_TransparentForMouseEvents);m_indicator->hide();
+    // The drop line, entry grips and overlaid entry headers are drawn over
+    // native meter views in the body (macOS, native siblings off).
+    stackAboveNativeViews(m_indicator);
     m_layout->setSpacing(0);
     m_canvas=new FreeCanvasSurface(m_body);m_canvas->hide();
     connect(m_canvas,&FreeCanvasSurface::geometryCommitted,this,[this](const QString& id,const QRectF& rect,const QRectF& original){
@@ -1345,6 +1354,7 @@ void ContainerContentHost::updateGrips()
         m_grips.clear();
         for (const auto &row : m_rows) {
             auto *grip = new EntryGrip(m_body);
+            stackAboveNativeViews(grip);
             grip->setObjectName(QStringLiteral("entryGrip_") + row.entryId);
             grip->setProperty("entryGripId", row.entryId);
             grip->installEventFilter(this);
@@ -1488,6 +1498,7 @@ void ContainerContentHost::updateEntryHeaders()
         }
         if (!header) {
             header = new WorkspaceEntryHeader(row.entryId, m_body);
+            stackAboveNativeViews(header);
             header->setProperty("entryGripId", row.entryId);
             header->installEventFilter(this);
             const QString id = row.entryId;

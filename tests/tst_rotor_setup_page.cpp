@@ -25,6 +25,34 @@
 //   2026-10-08  J.J. Boyd / KG4VCF  Re-review N6: a remote page asks as
 //                                    soon as the Core's rotor arrives.
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-12-05  J.J. Boyd / KG4VCF  Issue 836: a typed port path is saved
+//                                    and kept; the box's list scrolls.
+//                                    AI-assisted via Anthropic Claude Code.
+//   2026-12-06  J.J. Boyd / KG4VCF  Issue 836 review: typed text is saved
+//                                    exactly, with no name filled in; a
+//                                    typed port is a link to a /dev device
+//                                    (Linux, macOS); Windows is scan-only.
+//                                    The link's target is a real tty of
+//                                    the test computer, not /dev/null.
+//                                    AI-assisted via Anthropic Claude Code.
+//   2026-12-05  J.J. Boyd / KG4VCF  Rotor other-programs plan Task 1: the
+//                                    "Other programs" group drives the
+//                                    window's PstRotator listener.
+//                                    AI-assisted via Anthropic Claude Code
+//                                    (Opus 5.5).
+//   2026-12-05  J.J. Boyd / KG4VCF  Final review M8, M9: the rotor gets the
+//                                    273 degree aim, a refused aim turns the
+//                                    status the warning color, and a page
+//                                    with no listener says why. AI-assisted
+//                                    via Anthropic Claude Code (Opus 5.5).
+//   2026-12-06  J.J. Boyd / KG4VCF  PR 846 review fixes: the page opens
+//                                    ticked on an enabled listener; greyed
+//                                    but listening says the window cannot
+//                                    turn a rotor; a Core's later refusal
+//                                    shows as a warning; a port in use
+//                                    starts listening once it frees.
+//                                    AI-assisted via Anthropic Claude Code
+//                                    (Opus 5.5).
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -38,7 +66,15 @@
 #include <QSpinBox>
 #include <QTableWidget>
 #include <QAbstractSpinBox>
+#include <QCheckBox>
+#include <QHostAddress>
+#include <QUdpSocket>
 #include <QSignalSpy>
+#include <QStyle>
+#include <QStyleFactory>
+#include <QStyleOptionComboBox>
+#include <QTemporaryDir>
+#include <QRegularExpression>
 
 #include <memory>
 
@@ -48,10 +84,12 @@
 #include "core/session/IStationLink.h"
 #include "gui/SetupDialog.h"
 #include "gui/setup/RotorSetupPage.h"
+#include "models/PstRotatorListener.h"
 #include "models/RadioModel.h"
 #include "models/RotorModel.h"
 #include "ExpiredAccessibleCells.h"
 #include "OperatorWording.h"
+#include "SerialTtyForTesting.h"
 
 using namespace NereusSDR;
 using RotorLink::RotorModel;
@@ -74,8 +112,14 @@ public:
         int rangeDeg;
         double offsetDeg;
     };
+    struct Target {
+        double az;
+        double el;
+    };
     bool available{true};
     QList<Configure> configures;
+    QList<Target> targets;
+    QString refuseTarget;  // non-empty: aims are refused with this
     QStringList presets;
     int refreshes{0};
     quint32 nextId{100};
@@ -101,6 +145,17 @@ public:
                            rangeDeg, offsetDeg});
         return {true, {}, ++nextId};
     }
+    CommandOutcome requestRotorTarget(double az, double el) override
+    {
+        if (!available) {
+            return IStationLink::requestRotorTarget(az, el);
+        }
+        if (!refuseTarget.isEmpty()) {
+            return {false, refuseTarget};
+        }
+        targets.append({az, el});
+        return {true, {}, ++nextId};
+    }
     CommandOutcome requestRotorPresets(const QString& text) override
     {
         if (!available) {
@@ -115,6 +170,20 @@ public:
         return {true, {}, ++nextId};
     }
 };
+
+#ifndef Q_OS_WIN
+// A typed port the Core takes though its scan does not list it, on Linux
+// and macOS: a link in `dir` to `tty`, a real serial-named character
+// device under /dev (as a udev link's target is). Nothing opens it; the
+// tests' transport is silent. Empty when the link cannot be made. On
+// Windows the Core takes only the ports its scan lists.
+QString typedPortThatQualifies(const QTemporaryDir& dir, const QString& tty,
+                               const QString& number)
+{
+    const QString path = dir.filePath(QStringLiteral("ttyACM-EA4TX") + number);
+    return QFile::link(tty, path) ? path : QString();
+}
+#endif
 
 // A rotor byte stream that never opens: the rotor stays connecting.
 class SilentTransport : public RotorTransport {
@@ -166,6 +235,18 @@ bool waitForHostScan(StationRotorController* controller)
     QSignalSpy scanned(controller, &StationRotorController::hostScanned);
     if (!controller->hostScanRunning()) { return true; }
     return scanned.wait(5000);
+}
+
+// A UDP port on 127.0.0.1 that nothing holds right now (never 12000, so a
+// GridTracker set up on this computer is left alone).
+quint16 freeUdpPort()
+{
+    QUdpSocket probe;
+    if (!probe.bind(QHostAddress(QHostAddress::LocalHost), 0,
+                    QAbstractSocket::DontShareAddress)) {
+        return 0;
+    }
+    return probe.localPort();
 }
 
 void verifyPlain(const RotorSetupPage& page)
@@ -487,6 +568,250 @@ private slots:
         verifyPlain(page);
     }
 
+    void otherProgramsGroupIsGreyedWhenTheWindowCannotTurnARotor()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        link.available = false;
+        window.attachStation(&link);
+        PstRotatorListener listener(&window, window.rotorModel());
+        RotorSetupPage page(&window, &listener);
+        QGroupBox* box = page.otherProgramsGroupForTesting();
+        QVERIFY(box != nullptr);
+        QVERIFY(!box->isEnabled());
+        QVERIFY(!box->isHidden());
+        QCOMPARE(box->toolTip(), IStationLink::rotorUnavailableReason());
+    }
+
+    void otherProgramsGroupDrivesTheListener()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        window.attachStation(&link);
+        window.rotorModel()->setState(coreRotor());
+        PstRotatorListener listener(&window, window.rotorModel());
+        const quint16 port = freeUdpPort();
+        QVERIFY(port != 0);
+        listener.setPort(port);
+        RotorSetupPage page(&window, &listener);
+
+        QGroupBox* box = page.otherProgramsGroupForTesting();
+        QVERIFY(box != nullptr);
+        QCOMPARE(box->title(), QStringLiteral("Other programs"));
+        QVERIFY(box->isEnabled());
+        QCheckBox* check = page.otherProgramsCheckForTesting();
+        QSpinBox* spin = page.otherProgramsPortForTesting();
+        QCOMPARE(check->text(), QStringLiteral("Let other programs on this computer turn the rotor"));
+        QCOMPARE(spin->minimum(), 1024);
+        QCOMPARE(spin->maximum(), 65535);
+        QCOMPARE(spin->value(), int(port));
+
+        // Off: the port is greyed, never hidden.
+        QVERIFY(!check->isChecked());
+        QVERIFY(!spin->isEnabled());
+        QVERIFY(!spin->isHidden());
+        QCOMPARE(page.otherProgramsStatusForTesting(), QStringLiteral("Off."));
+
+        // Ticking it applies at once.
+        check->setChecked(true);
+        QVERIFY(listener.enabled());
+        QCOMPARE(listener.state(), PstRotatorListener::State::Listening);
+        QVERIFY(spin->isEnabled());
+        QCOMPARE(page.otherProgramsStatusForTesting(),
+                 QStringLiteral("Listening on port %1.").arg(port));
+
+        // A port changed on the page goes to the listener.
+        const quint16 other = freeUdpPort();
+        QVERIFY(other != 0 && other != port);
+        spin->setValue(other);
+        QCOMPARE(listener.port(), other);
+        QCOMPARE(page.otherProgramsStatusForTesting(),
+                 QStringLiteral("Listening on port %1.").arg(other));
+
+        // The label follows the listener (stateChanged), and the aim
+        // reached the rotor.
+        listener.handleDatagram("<PST><AZIMUTH>273</AZIMUTH></PST>");
+        QCOMPARE(link.targets.size(), 1);
+        QCOMPARE(link.targets[0].az, 273.0);
+        QCOMPARE(link.targets[0].el, -1.0);
+        QCOMPARE(page.otherProgramsStatusForTesting(), listener.statusText());
+        QVERIFY(listener.statusText().contains(QStringLiteral("273°")));
+        listener.setEnabled(false);
+        QVERIFY(!check->isChecked());
+        QVERIFY(!spin->isEnabled());
+        QCOMPARE(page.otherProgramsStatusForTesting(), QStringLiteral("Off."));
+        verifyPlain(page);
+    }
+
+    void otherProgramsRefusalShowsAsAWarning()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        link.refuseTarget = QStringLiteral("The rotor is not connected.");
+        window.attachStation(&link);
+        window.rotorModel()->setState(coreRotor());
+        PstRotatorListener listener(&window, window.rotorModel());
+        const quint16 port = freeUdpPort();
+        QVERIFY(port != 0);
+        listener.setPort(port);
+        listener.setEnabled(true);
+        RotorSetupPage page(&window, &listener);
+        auto* status = page.findChild<QLabel*>(QStringLiteral("rotorSetupOtherProgramsStatus"));
+        QVERIFY(status != nullptr);
+        QVERIFY(status->styleSheet().contains(QStringLiteral("#7ec850")));
+
+        listener.handleDatagram("<PST><AZIMUTH>45</AZIMUTH></PST>");
+        QVERIFY(link.targets.isEmpty());
+        QCOMPARE(page.otherProgramsStatusForTesting(),
+                 QStringLiteral("Listening on port %1. Last aim (45° from another program) "
+                                "was not carried out: the rotor is not connected.")
+                     .arg(port));
+        QVERIFY(status->styleSheet().contains(QStringLiteral("#ffcc66")));
+        listener.setEnabled(false);
+    }
+
+    void otherProgramsWithoutAListenerSaysWhy()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        window.attachStation(&link);
+        window.rotorModel()->setState(coreRotor());
+        RotorSetupPage page(&window);
+        QGroupBox* box = page.otherProgramsGroupForTesting();
+        QVERIFY(!box->isEnabled());
+        QVERIFY(!box->isHidden());
+        QCOMPARE(box->toolTip(), QStringLiteral("This window can't listen for other programs."));
+    }
+
+    // The screen walk's case: the page opens on a listener already ticked.
+    void otherProgramsOpensTickedOnAnEnabledListener()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        window.attachStation(&link);
+        window.rotorModel()->setState(coreRotor());
+        PstRotatorListener listener(&window, window.rotorModel());
+        const quint16 port = freeUdpPort();
+        QVERIFY(port != 0);
+        listener.setPort(port);
+        listener.setEnabled(true);
+        QCOMPARE(listener.state(), PstRotatorListener::State::Listening);
+        RotorSetupPage page(&window, &listener);
+        QVERIFY(page.otherProgramsGroupForTesting()->isEnabled());
+        QVERIFY(page.otherProgramsCheckForTesting()->isChecked());
+        QVERIFY(page.otherProgramsPortForTesting()->isEnabled());
+        QCOMPARE(page.otherProgramsPortForTesting()->value(), int(port));
+        QCOMPARE(page.otherProgramsStatusForTesting(),
+                 QStringLiteral("Listening on port %1.").arg(port));
+        listener.setEnabled(false);
+    }
+
+    // Greyed because this window cannot turn a rotor: still listening, but
+    // the status does not read green as if an aim would be carried out.
+    void otherProgramsListeningWhileGreyedSaysTheWindowCannotTurnARotor()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        link.available = false;
+        window.attachStation(&link);
+        PstRotatorListener listener(&window, window.rotorModel());
+        const quint16 port = freeUdpPort();
+        QVERIFY(port != 0);
+        listener.setPort(port);
+        listener.setEnabled(true);
+        RotorSetupPage page(&window, &listener);
+        QVERIFY(!page.otherProgramsGroupForTesting()->isEnabled());
+        QVERIFY(page.otherProgramsCheckForTesting()->isChecked());
+        QCOMPARE(listener.state(), PstRotatorListener::State::Listening);
+        QCOMPARE(page.otherProgramsStatusForTesting(),
+                 QStringLiteral("Listening on port %1, but this window cannot turn a rotor now.")
+                     .arg(port));
+        auto* status = page.findChild<QLabel*>(QStringLiteral("rotorSetupOtherProgramsStatus"));
+        QVERIFY(status != nullptr);
+        QVERIFY(status->styleSheet().contains(QStringLiteral("#9aa5b1")));
+        QVERIFY(!status->styleSheet().contains(QStringLiteral("#7ec850")));
+
+        // Once the window can turn one, the plain Listening status is back.
+        link.available = true;
+        window.rotorModel()->setState(coreRotor());
+        emit window.stationLinkStateChanged();
+        QVERIFY(page.otherProgramsGroupForTesting()->isEnabled());
+        QCOMPARE(page.otherProgramsStatusForTesting(),
+                 QStringLiteral("Listening on port %1.").arg(port));
+        QVERIFY(status->styleSheet().contains(QStringLiteral("#7ec850")));
+        listener.setEnabled(false);
+    }
+
+    // A remote Core refuses an aim after it was sent: the status says so,
+    // with the Core's reason, in the warning style.
+    void otherProgramsCoresLaterRefusalShowsAsAWarning()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        window.attachStation(&link);
+        window.rotorModel()->setState(coreRotor());
+        PstRotatorListener listener(&window, window.rotorModel());
+        const quint16 port = freeUdpPort();
+        QVERIFY(port != 0);
+        listener.setPort(port);
+        listener.setEnabled(true);
+        RotorSetupPage page(&window, &listener);
+        auto* status = page.findChild<QLabel*>(QStringLiteral("rotorSetupOtherProgramsStatus"));
+        QVERIFY(status != nullptr);
+
+        listener.handleDatagram("<PST><AZIMUTH>326</AZIMUTH></PST>");
+        QCOMPARE(link.targets.size(), 1);
+        QVERIFY2(page.otherProgramsStatusForTesting().startsWith(
+                     QStringLiteral("Listening on port %1. Last aim: 326° from another "
+                                    "program at ").arg(port)),
+                 qPrintable(page.otherProgramsStatusForTesting()));
+        QVERIFY(status->styleSheet().contains(QStringLiteral("#7ec850")));
+
+        window.reportStationCommandFinished(link.nextId, false,
+                                            QStringLiteral("The rotor is not connected."));
+        QCOMPARE(page.otherProgramsStatusForTesting(),
+                 QStringLiteral("Listening on port %1. Last aim (326° from another program) "
+                                "was not carried out: the rotor is not connected.")
+                     .arg(port));
+        QVERIFY(status->styleSheet().contains(QStringLiteral("#ffcc66")));
+        listener.setEnabled(false);
+    }
+
+    // Port in use: the page says listening starts by itself, and it does
+    // once the other program lets the port go.
+    void otherProgramsPortInUseStartsListeningOnceItFrees()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        window.attachStation(&link);
+        window.rotorModel()->setState(coreRotor());
+        const quint16 port = freeUdpPort();
+        QVERIFY(port != 0);
+        auto holder = std::make_unique<QUdpSocket>();
+        QVERIFY(holder->bind(QHostAddress(QHostAddress::LocalHost), port,
+                             QAbstractSocket::DontShareAddress));
+        PstRotatorListener listener(&window, window.rotorModel());
+        listener.setRetryIntervalForTesting(50);
+        listener.setPort(port);
+        QTest::ignoreMessage(QtWarningMsg,
+                             QRegularExpression(QStringLiteral("cannot listen on 127\\.0\\.0\\.1 port")));
+        listener.setEnabled(true);
+        RotorSetupPage page(&window, &listener);
+        QVERIFY(page.otherProgramsCheckForTesting()->isChecked());
+        QCOMPARE(page.otherProgramsStatusForTesting(),
+                 QStringLiteral("Port %1 is already in use by another program, perhaps "
+                                "PstRotator. Close that program or choose another port. "
+                                "Listening starts by itself once the port is free.")
+                     .arg(port));
+
+        QTest::ignoreMessage(QtInfoMsg,
+                             QRegularExpression(QStringLiteral("now that it is free")));
+        holder.reset();
+        QTRY_COMPARE(page.otherProgramsStatusForTesting(),
+                     QStringLiteral("Listening on port %1.").arg(port));
+        listener.setEnabled(false);
+    }
+
     void localWindowSetsUpItsOwnRotor()
     {
         RadioModel radio;
@@ -558,6 +883,162 @@ private slots:
         page.hide();
         QVERIFY(!radio.rotorModel()->hostRefreshActive());
         QVERIFY(waitForHostScan(controller));
+    }
+
+    // Issue 836: the port box takes a typed path, such as a udev symlink
+    // the scan never lists, keeps it, and its drop-down scrolls.
+    void serialPortBoxTakesATypedPathAndKeepsIt()
+    {
+        RadioModel radio;
+        radio.enableStationRotor();
+        StationRotorController* controller = radio.stationRotorController();
+        QVERIFY(controller != nullptr);
+        const auto ports = std::make_shared<QStringList>(
+            QStringList{QStringLiteral("COM4"), QStringLiteral("COM7")});
+        controller->setSerialPortListerForTesting([ports] { return *ports; });
+        controller->connection()->setTransportFactoryForTesting([](const RotorTransportTarget&) {
+            return std::unique_ptr<RotorTransport>(std::make_unique<SilentTransport>());
+        });
+        radio.rotorModel()->bindController(controller);
+#ifdef Q_OS_WIN
+        // Windows takes only the ports its scan lists: a typed COM57 is
+        // refused as before.
+        const QString path = QStringLiteral("COM57");
+#else
+        const QString tty = TestSupport::serialTtyForTesting();
+        if (tty.isEmpty()) {
+            QSKIP("No tty character device under /dev on this computer.");
+        }
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = typedPortThatQualifies(dir, tty, QStringLiteral("57"));
+        QVERIFY(!path.isEmpty());
+#endif
+
+        auto page = std::make_unique<RotorSetupPage>(&radio);
+        page->show();
+        QComboBox* box = page->serialPortComboForTesting();
+        QTRY_COMPARE(items(box), QStringList({QStringLiteral("COM4"), QStringLiteral("COM7")}));
+        QVERIFY(box->isEditable());
+        QVERIFY(box->lineEdit() != nullptr);
+
+        // Fusion (the app's style) drops a non-editable box down as a
+        // screen-tall menu with no scroll bar, which cut the list off; an
+        // editable one gets a list that scrolls.
+        const std::unique_ptr<QStyle> fusion(QStyleFactory::create(QStringLiteral("Fusion")));
+        QVERIFY(fusion);
+        QStyleOptionComboBox option;
+        option.initFrom(box);
+        option.editable = false;
+        QVERIFY(fusion->styleHint(QStyle::SH_ComboBox_Popup, &option, box));
+        option.editable = box->isEditable();
+        QVERIFY(!fusion->styleHint(QStyle::SH_ComboBox_Popup, &option, box));
+
+        // Typed, saved and opened, though the scan does not list it.
+        selectData(page->driverComboForTesting(), static_cast<int>(RotorModel::Driver::Gs232b));
+        box->lineEdit()->selectAll();
+        QTest::keyClicks(box->lineEdit(), path);
+        QCOMPARE(box->currentText(), path);
+        page->saveButtonForTesting()->click();
+#ifdef Q_OS_WIN
+        QCOMPARE(page->messageTextForTesting(), kUnknownPort);
+        QCOMPARE(controller->config().driver, RotorDriver::None);
+        verifyPlain(*page);
+#else
+        QVERIFY2(page->messageTextForTesting().isEmpty(),
+                 qPrintable(page->messageTextForTesting()));
+        QCOMPARE(controller->config().serialPort, path);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Rotor/SerialPort")).toString(),
+                 path);
+        QCOMPARE(radio.rotorModel()->serialPort(), path);
+        QCOMPARE(box->currentText(), path);
+
+        // Opened again, the saved path shows though it is not in the list.
+        page.reset();
+        RotorSetupPage again(&radio);
+        QCOMPARE(again.serialPortComboForTesting()->currentText(), path);
+        QCOMPARE(items(again.serialPortComboForTesting()),
+                 QStringList({path, QStringLiteral("COM4"), QStringLiteral("COM7")}));
+        verifyPlain(again);
+#endif
+        QVERIFY(waitForHostScan(controller));
+    }
+
+    // Issue 836 review: typing the start of a listed port's name does not
+    // fill in the rest; what was typed is what is saved.
+    void serialPortBoxSavesTypedTextExactly()
+    {
+        RadioModel radio;
+        radio.enableStationRotor();
+        StationRotorController* controller = radio.stationRotorController();
+        QVERIFY(controller != nullptr);
+#ifdef Q_OS_WIN
+        // Both listed: typed COM1 must not become COM12.
+        const QString typed = QStringLiteral("COM1");
+        const QStringList listed{QStringLiteral("COM12"), typed};
+#else
+        // Only the longer name is listed; the typed link is taken as typed.
+        const QString tty = TestSupport::serialTtyForTesting();
+        if (tty.isEmpty()) {
+            QSKIP("No tty character device under /dev on this computer.");
+        }
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString typed = typedPortThatQualifies(dir, tty, QStringLiteral("1"));
+        QVERIFY(!typed.isEmpty());
+        const QStringList listed{typed + QStringLiteral("2")};
+#endif
+        controller->setSerialPortListerForTesting([listed] { return listed; });
+        controller->connection()->setTransportFactoryForTesting([](const RotorTransportTarget&) {
+            return std::unique_ptr<RotorTransport>(std::make_unique<SilentTransport>());
+        });
+        radio.rotorModel()->bindController(controller);
+
+        RotorSetupPage page(&radio);
+        page.show();
+        QComboBox* box = page.serialPortComboForTesting();
+        QTRY_COMPARE(items(box), listed);
+        QVERIFY(box->completer() == nullptr);
+
+        selectData(page.driverComboForTesting(), static_cast<int>(RotorModel::Driver::Gs232b));
+        box->lineEdit()->selectAll();
+        QTest::keyClicks(box->lineEdit(), typed);
+        QCOMPARE(box->lineEdit()->text(), typed);
+        QCOMPARE(box->currentText(), typed);
+        page.saveButtonForTesting()->click();
+        QVERIFY2(page.messageTextForTesting().isEmpty(),
+                 qPrintable(page.messageTextForTesting()));
+        QCOMPARE(controller->config().serialPort, typed);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Rotor/SerialPort")).toString(),
+                 typed);
+        QVERIFY(waitForHostScan(controller));
+    }
+
+    void remoteSerialPortBoxShowsAndSendsATypedPath()
+    {
+        RadioModel window(RadioModel::Role::Remote);
+        RecordingRotorLink link;
+        window.attachStation(&link);
+        RotorModel::State s = coreRotor();
+        s.serialPort = QStringLiteral("/dev/ttyACM-EA4TX");
+        window.rotorModel()->setState(s);
+        RotorSetupPage page(&window);
+        QComboBox* box = page.serialPortComboForTesting();
+        QVERIFY(box->isEditable());
+        QCOMPARE(box->currentText(), QStringLiteral("/dev/ttyACM-EA4TX"));
+        QCOMPARE(items(box), QStringList({QStringLiteral("/dev/ttyACM-EA4TX"),
+                                          QStringLiteral("/dev/ttyCORE1"),
+                                          QStringLiteral("/dev/ttyCORE2")}));
+        verifyPlain(page);
+
+        box->lineEdit()->selectAll();
+        QTest::keyClicks(box->lineEdit(), QStringLiteral("/dev/ttyUSB-ACOM600S"));
+        // The Core's ports arriving again leave the typed text alone.
+        window.rotorModel()->setState(s);
+        QCOMPARE(box->currentText(), QStringLiteral("/dev/ttyUSB-ACOM600S"));
+        page.saveButtonForTesting()->click();
+        QCOMPARE(link.configures.size(), 1);
+        QCOMPARE(link.configures.constFirst().serialPort, QStringLiteral("/dev/ttyUSB-ACOM600S"));
     }
 
     // Bench fix: in the Settings window at the size JJ uses, every field

@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-04 - QRhi initialize, release and first frame report to
+//                 ProfileSwitchTrace during a timed profile switch.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-02 - The background layer's painter ends before its texture
 //                 upload is described, so the upload shares the image
 //                 instead of deep-copying it. J.J. Boyd (KG4VCF),
@@ -162,6 +165,7 @@ mw0lge@grange-lane.co.uk
 #include "gui/containers/ContentFade.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/containers/ContainerContentRegistry.h"
+#include "gui/containers/ProfileSwitchTrace.h"
 #include "gui/containers/LegacyContainerImporter.h"
 #include "MeterItem.h"
 #include "core/LogCategories.h"
@@ -198,6 +202,7 @@ mw0lge@grange-lane.co.uk
 #include "presets/CompositePresetItem.h"
 
 #include <QElapsedTimer>
+#include <QScopeGuard>
 #include <QHelpEvent>
 #include <QPainter>
 #include <QPaintEvent>
@@ -1492,6 +1497,14 @@ void MeterWidget::initOverlayPipeline()
 void MeterWidget::initialize(QRhiCommandBuffer* cb)
 {
     if (m_rhiInitialized) { return; }
+    QElapsedTimer initTimer;
+    initTimer.start();
+    const auto reportInit = qScopeGuard([&initTimer, this] {
+        if (m_rhiInitialized) {
+            ProfileSwitchTrace::meterInitialized(initTimer.nsecsElapsed() / 1.0e6);
+            m_traceFirstRenderPending = true;
+        }
+    });
 
     QRhi* r = rhi();
     if (!r) {
@@ -1702,10 +1715,17 @@ void MeterWidget::render(QRhiCommandBuffer* cb)
 {
     if (!m_rhiInitialized) { return; }
     renderGpuFrame(cb);
+    if (m_traceFirstRenderPending) {
+        m_traceFirstRenderPending = false;
+        ProfileSwitchTrace::meterFirstRender();
+    }
 }
 
 void MeterWidget::releaseResources()
 {
+    if (m_rhiInitialized) {
+        ProfileSwitchTrace::meterReleased();
+    }
     delete m_bgPipeline;    m_bgPipeline = nullptr;
     delete m_bgSrb;         m_bgSrb = nullptr;
     delete m_bgVbo;         m_bgVbo = nullptr;

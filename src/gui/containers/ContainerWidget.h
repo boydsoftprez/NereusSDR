@@ -32,6 +32,10 @@
 //                 area off) resizes freely, narrower than its content, which
 //                 scrolls. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-03 - The QRZ fold is remembered: the saved place stays the
+//                 expanded card, and the container document's qrzCollapsed
+//                 says to open folded. Brian Sutton (W4KZO), AI-assisted
+//                 via xAI Grok.
 //   2026-12-01 - Review fixes (PR 824): m_reconciledConnection;
 //                 qrzPlaceToRemember is const and trackQrzExpandedWidth
 //                 keeps the expanded width while collapsed. J.J. Boyd
@@ -483,8 +487,9 @@ public:
     void setMinimised(bool minimised);
     // QRZ lookup only, and only while Place Free or popped out. The body
     // hides and the frame drops to the header. The saved place keeps the
-    // expanded height, so the next launch opens full size. A double-click
-    // on the title and the options menu both call this.
+    // expanded height; qrzCollapsed on the container says the next launch
+    // opens folded. A double-click on the title and the options menu both
+    // call this.
     bool holdsQrzLookup() const;
     bool qrzCollapseAvailable() const;
     void setQrzCollapsed(bool collapsed);
