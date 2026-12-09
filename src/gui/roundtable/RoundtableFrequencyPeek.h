@@ -30,6 +30,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-09: A drag follows the mouse in screen coordinates (m_pressGlobal,
+//               m_pressTopLeft, dragTo). On Windows, on a canvas, a picture of
+//               the view in a window of its own moves while the head is
+//               dragged (m_ghost). Brian Sutton (W4KZO), AI-assisted via
+//               Claude Code / Opus 5.5.
 //   2026-12-08: On a Blank Canvas the inspector can be dragged off its pan,
 //               anywhere on the canvas: the two-argument constructor parents it
 //               to the canvas and anchors it to the pan (anchor(), hostChanged,
@@ -224,7 +229,23 @@ private:
     QPointer<QWidget> m_anchor;
     QVector<QPointer<QWidget>> m_watched;
     std::optional<QPoint> m_pressOffset;
+    // The press in screen coordinates and where the view stood then: a drag
+    // follows the mouse from these, not from positions relative to a view
+    // that moves under it.
+    QPoint m_pressGlobal;
+    QPoint m_pressTopLeft;
     bool m_dragging{false};
+    // Windows, on a canvas: while the head is dragged, a picture of the view
+    // in a window of its own moves instead of the view (startDragGhost).
+    QPointer<QWidget> m_ghost;
+
+    // The drag's step to the mouse at `global`, from the view or its picture.
+    void dragTo(const QPoint& global);
+    // The release, from the view or its picture.
+    void endDrag();
+    void startDragGhost();
+    // The picture goes; the view shows where it was left, if it is still open.
+    void endDragGhost();
 };
 
 } // namespace NereusSDR

@@ -276,6 +276,92 @@ class TestRoundtableFrequencyPeek : public QObject {
 
 private slots:
     // A dragged spot is saved; no test leaves one for the next.
+    // A move queued before the view last moved carries a position relative to
+    // where it was (a native window on Windows). The drag follows the mouse on
+    // screen, so such a move puts it where the mouse is, not back and forth.
+    void aDragFollowsTheMouseOnScreenNotTheMovingView()
+    {
+        Canvas canvas;
+        canvas.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 608);
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        canvas.peek->refresh(talker(), std::nullopt, false);
+        RoundtableFrequencyPeek* peek = canvas.peek;
+        const QPoint home = peek->geometry().topLeft();
+        const QPoint grab(20, 10);
+        const QPoint pressGlobal = peek->mapToGlobal(grab);
+        const auto moveTo = [peek](const QPoint& local, const QPoint& global) {
+            QMouseEvent event(QEvent::MouseMove, QPointF(local), QPointF(global), Qt::NoButton, Qt::LeftButton,
+                              Qt::NoModifier);
+            QApplication::sendEvent(peek, &event);
+        };
+        sendMouse(peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
+        moveTo(grab + QPoint(-100, -40), pressGlobal + QPoint(-100, -40));
+        QCOMPARE(peek->geometry().topLeft(), home + QPoint(-100, -40));
+        // Queued before that move: relative to the view at home, so 100 px to
+        // the right of where the view is now.
+        moveTo(grab + QPoint(-110, -45), pressGlobal + QPoint(-110, -45));
+        QCOMPARE(peek->geometry().topLeft(), home + QPoint(-110, -45));
+        sendMouse(peek, QEvent::MouseButtonRelease, grab, Qt::NoButton);
+    }
+
+    // On Windows, on a canvas, a picture of the view in a window of its own
+    // moves while the head is dragged; the view hides under it and shows again
+    // at the spot on the release. A close mid-drag takes the picture away too.
+    // Elsewhere the view itself moves.
+    void onACanvasAPictureMovesWhileTheHeadIsDragged()
+    {
+        Canvas canvas;
+        canvas.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 608);
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        canvas.peek->refresh(talker(), std::nullopt, false);
+        RoundtableFrequencyPeek* peek = canvas.peek;
+        const QPoint home = peek->geometry().topLeft();
+        const QPoint grab(20, 10);
+        const QPoint pressGlobal = peek->mapToGlobal(grab);
+        const auto ghost = [&canvas]() {
+            return canvas.canvas.findChild<QWidget*>(QStringLiteral("roundtablePeekDragGhost"));
+        };
+        const auto moveTo = [](QWidget* to, const QPoint& global) {
+            QMouseEvent event(QEvent::MouseMove, QPointF(to->mapFromGlobal(global)), QPointF(global), Qt::NoButton,
+                              Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(to, &event);
+        };
+#if defined(Q_OS_WIN)
+        const bool pictured = peek->internalWinId() != 0;
+#else
+        const bool pictured = false;
+#endif
+        sendMouse(peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
+        moveTo(peek, pressGlobal + QPoint(-200, -100));
+        QCOMPARE(peek->geometry().topLeft(), home + QPoint(-200, -100));
+        QCOMPARE(ghost() != nullptr, pictured);
+        if (pictured) {
+            QWidget* picture = ghost();
+            QVERIFY(picture->isVisible());
+            QVERIFY(!peek->isVisible());
+            QCOMPARE(picture->geometry().topLeft(), canvas.canvas.mapToGlobal(peek->geometry().topLeft()));
+            // The picture has the mouse now: its moves drive the drag.
+            moveTo(picture, pressGlobal + QPoint(-300, -150));
+            QCOMPARE(peek->geometry().topLeft(), home + QPoint(-300, -150));
+            QCOMPARE(picture->geometry().topLeft(), canvas.canvas.mapToGlobal(peek->geometry().topLeft()));
+            QMouseEvent release(QEvent::MouseButtonRelease, QPointF(grab), QPointF(pressGlobal + QPoint(-300, -150)),
+                                Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(picture, &release);
+        } else {
+            sendMouse(peek, QEvent::MouseButtonRelease, grab, Qt::NoButton);
+        }
+        QVERIFY(peek->isVisible());
+        QCOMPARE(peek->geometry().topLeft(), home + (pictured ? QPoint(-300, -150) : QPoint(-200, -100)));
+        QTRY_VERIFY(ghost() == nullptr);
+
+        // Closed mid-drag: no picture left behind, and it stays closed.
+        sendMouse(peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
+        moveTo(peek, peek->mapToGlobal(grab) + QPoint(40, 40));
+        peek->closePeek();
+        QVERIFY(!peek->isVisible());
+        QTRY_VERIFY(ghost() == nullptr);
+    }
+
     void cleanup()
     {
         AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorPos"));

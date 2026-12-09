@@ -7,6 +7,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-09: A drag by the head follows the mouse in screen coordinates
+//               from the press (dragTo): on Windows the view is a native
+//               window, and positions relative to it made it jitter. There, on
+//               a canvas, a picture of the view in a window of its own
+//               (DragGhost) moves while the head is dragged, and the view
+//               shows again where it was left on the release: moving the view
+//               itself had the main window present itself again on every step.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-08: On a Blank Canvas it lives on the canvas, anchored to its pan:
 //               spots, drags and inspectorRect map through anchorOffset, the
 //               drag is clamped to the canvas, the spot is kept relative to the
@@ -46,6 +54,7 @@
 
 #include <QApplication>
 #include <QEvent>
+#include <QCursor>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
@@ -54,7 +63,11 @@
 #include <QToolButton>
 #include <QWheelEvent>
 
+#include <QPixmap>
+
 #include <algorithm>
+#include <functional>
+#include <utility>
 
 namespace NereusSDR {
 
@@ -77,6 +90,58 @@ const QColor kRuleColor(0x2a, 0x2a, 0x2e);
 const QString kPositionKey = QStringLiteral("Roundtable/InspectorPos");
 // On a canvas, relative to the pan's top left: it may be left of or above it.
 const QString kCanvasPositionKey = QStringLiteral("Roundtable/InspectorCanvasPos");
+
+// A picture of the view, in a window of its own over the main window, that
+// moves while the head is dragged. Moving a window like this is the
+// compositor's work alone. Moving the view itself, a child window there, had
+// the main window draw and present itself again on each step: 15 to 45 ms in
+// the bench log of 2026-12-09, against 0.6 ms to paint the view, so the drag
+// stepped every few frames of a 120 Hz display.
+class DragGhost final : public QWidget {
+public:
+    DragGhost(QWidget* owner, const QPixmap& picture, std::function<void(QPoint)> moved,
+              std::function<void()> released)
+        : QWidget(owner, Qt::Tool | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint
+                             | Qt::WindowDoesNotAcceptFocus)
+        , m_picture(picture)
+        , m_moved(std::move(moved))
+        , m_released(std::move(released))
+    {
+        setObjectName(QStringLiteral("roundtablePeekDragGhost"));
+        setAttribute(Qt::WA_TranslucentBackground, true);
+        setAttribute(Qt::WA_NoSystemBackground, true);
+        setAttribute(Qt::WA_ShowWithoutActivating, true);
+        setAttribute(Qt::WA_QuitOnClose, false);
+        setFixedSize(picture.deviceIndependentSize().toSize());
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.drawPixmap(0, 0, m_picture);
+    }
+    void mouseMoveEvent(QMouseEvent* event) override
+    {
+        event->accept();
+        if (event->buttons() & Qt::LeftButton) {
+            m_moved(event->globalPosition().toPoint());
+        }
+    }
+    void mouseReleaseEvent(QMouseEvent* event) override
+    {
+        event->accept();
+        if (event->button() == Qt::LeftButton) {
+            m_released();
+        }
+    }
+
+private:
+    QPixmap m_picture;
+    std::function<void(QPoint)> m_moved;
+    std::function<void()> m_released;
+};
 
 int actionsHeight()
 {
@@ -262,7 +327,11 @@ void RoundtableFrequencyPeek::keepOnTop()
     }
 }
 
-RoundtableFrequencyPeek::~RoundtableFrequencyPeek() = default;
+RoundtableFrequencyPeek::~RoundtableFrequencyPeek()
+{
+    // The picture belongs to the main window, not to this view.
+    delete m_ghost.data();
+}
 
 void RoundtableFrequencyPeek::showFor(quint64 hz, const QString& family)
 {
@@ -306,7 +375,8 @@ void RoundtableFrequencyPeek::showFold(const QVector<RoundtableFoldRow>& rows)
     m_back->hide();
     fitList();
     // On a canvas it shows only while its pan does (a closed container hides both).
-    setVisible(!isFree() || m_anchor->isVisible());
+    // Mid-drag its picture stands in for it until the release.
+    setVisible(!m_ghost && (!isFree() || m_anchor->isVisible()));
     raise();
     update();
 }
@@ -347,7 +417,8 @@ void RoundtableFrequencyPeek::open(quint64 hz, const QString& family, bool mine)
     m_open = true;
     updateTuneButton();
     fitToContents();
-    setVisible(!isFree() || m_anchor->isVisible());
+    // Mid-drag its picture stands in for it until the release.
+    setVisible(!m_ghost && (!isFree() || m_anchor->isVisible()));
     raise();
     update();
 }
@@ -407,6 +478,7 @@ void RoundtableFrequencyPeek::closePeek()
     // A drag cut short here is over; the release never comes to this widget.
     m_pressOffset.reset();
     m_dragging = false;
+    endDragGhost();
     hide();
     emit closed();
 }
@@ -584,9 +656,12 @@ void RoundtableFrequencyPeek::mousePressEvent(QMouseEvent* event)
     // Whatever a press began before is over, even if its release never came.
     m_pressOffset.reset();
     m_dragging = false;
+    endDragGhost();
     // The head is the handle; its buttons take their own clicks first.
     if (event->button() == Qt::LeftButton && event->position().toPoint().y() < headHeight()) {
         m_pressOffset = event->position().toPoint();
+        m_pressGlobal = event->globalPosition().toPoint();
+        m_pressTopLeft = geometry().topLeft();
         m_dragging = false;
         setCursor(Qt::ClosedHandCursor);
     }
@@ -596,15 +671,7 @@ void RoundtableFrequencyPeek::mouseReleaseEvent(QMouseEvent* event)
 {
     event->accept();
     if (m_pressOffset && event->button() == Qt::LeftButton) {
-        const bool wasDragging = m_dragging;
-        m_pressOffset.reset();
-        m_dragging = false;
-        setCursor(event->position().toPoint().y() < headHeight() ? Qt::OpenHandCursor : Qt::ArrowCursor);
-        if (wasDragging) {
-            AppSettings::instance().setValue(
-                positionKey(), QStringLiteral("%1,%2").arg(m_dragTopLeft->x()).arg(m_dragTopLeft->y()));
-            emit moved();
-        }
+        endDrag();
         return;
     }
     if (m_listing && event->button() == Qt::LeftButton) {
@@ -613,6 +680,83 @@ void RoundtableFrequencyPeek::mouseReleaseEvent(QMouseEvent* event)
             emit foldRowClicked(m_rows.at(row).roomId);
         }
     }
+}
+
+// In screen coordinates from the press: on Windows the view is a native
+// window, and a move still queued when it moved is relative to where it was,
+// so following positions relative to the view made it jump back and forth.
+void RoundtableFrequencyPeek::dragTo(const QPoint& global)
+{
+    if (!m_pressOffset) {
+        return;
+    }
+    const QPoint offset = anchorOffset();
+    m_dragTopLeft = m_pressTopLeft + (global - m_pressGlobal) - offset;
+    const QRect rect = dragged(geometry());
+    m_dragTopLeft = rect.topLeft() - offset;
+    if (rect.topLeft() != geometry().topLeft()) {
+        // Hidden behind its picture, the view moves with nothing drawn.
+        move(rect.topLeft());
+    }
+    if (m_ghost) {
+        if (const QWidget* host = parentWidget()) {
+            m_ghost->move(host->mapToGlobal(rect.topLeft()));
+        }
+        return;
+    }
+    update();
+}
+
+void RoundtableFrequencyPeek::endDrag()
+{
+    if (!m_pressOffset) {
+        return;
+    }
+    const bool wasDragging = m_dragging;
+    m_pressOffset.reset();
+    m_dragging = false;
+    endDragGhost();
+    setCursor(mapFromGlobal(QCursor::pos()).y() < headHeight() ? Qt::OpenHandCursor : Qt::ArrowCursor);
+    if (wasDragging && m_dragTopLeft) {
+        AppSettings::instance().setValue(
+            positionKey(), QStringLiteral("%1,%2").arg(m_dragTopLeft->x()).arg(m_dragTopLeft->y()));
+        emit moved();
+    }
+}
+
+void RoundtableFrequencyPeek::startDragGhost()
+{
+#if defined(Q_OS_WIN)
+    // Only a view on a canvas is a window of its own over the pans there.
+    if (m_ghost || !isFree() || !isVisible() || internalWinId() == 0) {
+        return;
+    }
+    auto* ghost = new DragGhost(window(), grab(), [this](QPoint global) { dragTo(global); }, [this]() { endDrag(); });
+    ghost->move(mapToGlobal(QPoint(0, 0)));
+    ghost->show();
+    ghost->raise();
+    // The mouse goes with the picture before the view hides under it.
+    ghost->grabMouse(Qt::ClosedHandCursor);
+    m_ghost = ghost;
+    hide();
+#endif
+}
+
+void RoundtableFrequencyPeek::endDragGhost()
+{
+    if (!m_ghost) {
+        return;
+    }
+    QWidget* ghost = m_ghost;
+    m_ghost = nullptr;
+    ghost->releaseMouse();
+    if (m_open && (!isFree() || (m_anchor && m_anchor->isVisible()))) {
+        show();
+        raise();
+    }
+    // After the view is back: no frame with neither.
+    ghost->hide();
+    ghost->deleteLater();
 }
 
 void RoundtableFrequencyPeek::mouseDoubleClickEvent(QMouseEvent* event)
@@ -629,18 +773,15 @@ void RoundtableFrequencyPeek::mouseMoveEvent(QMouseEvent* event)
     event->accept();
     const QPoint pos = event->position().toPoint();
     if (m_pressOffset && (event->buttons() & Qt::LeftButton)) {
-        if (!m_dragging && (pos - *m_pressOffset).manhattanLength() < QApplication::startDragDistance()) {
+        const QPoint global = event->globalPosition().toPoint();
+        if (!m_dragging && (global - m_pressGlobal).manhattanLength() < QApplication::startDragDistance()) {
             return;
         }
-        m_dragging = true;
-        const QPoint offset = anchorOffset();
-        m_dragTopLeft = mapToParent(pos) - *m_pressOffset - offset;
-        const QRect rect = dragged(geometry());
-        m_dragTopLeft = rect.topLeft() - offset;
-        if (rect.topLeft() != geometry().topLeft()) {
-            move(rect.topLeft());
+        if (!m_dragging) {
+            m_dragging = true;
+            startDragGhost();
         }
-        update();
+        dragTo(global);
         return;
     }
     setCursor(pos.y() < headHeight() ? Qt::OpenHandCursor : Qt::ArrowCursor);
@@ -682,11 +823,17 @@ bool RoundtableFrequencyPeek::eventFilter(QObject* watched, QEvent* event)
             break;
         case QEvent::Hide:
             if (watched == m_anchor && m_open) {
+                // A drag under way ends here; its picture goes with the view.
+                if (m_ghost) {
+                    m_pressOffset.reset();
+                    m_dragging = false;
+                    endDragGhost();
+                }
                 hide();
             }
             break;
         case QEvent::Show:
-            if (watched == m_anchor && m_open) {
+            if (watched == m_anchor && m_open && !m_ghost) {
                 refit();
                 show();
                 raise();
