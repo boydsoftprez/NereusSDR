@@ -1394,6 +1394,8 @@ set(CORE_SOURCES
     src/models/RotorModel.cpp
     src/models/RoundtableModel.cpp
     src/models/SpotBeamTurner.cpp
+    # Rotor other-programs plan Task 1: PstRotator commands from other programs
+    src/models/PstRotatorListener.cpp
     src/models/StationCatModel.cpp
     # Phase 3P-II Phase 4 (Advanced UI + helpers)
     src/core/FaultLog.cpp
@@ -1891,6 +1893,7 @@ set(MODEL_SOURCES
 set(GUI_SOURCES
     src/gui/GuiApplication.cpp
     src/gui/GuiApplication.h
+    src/gui/PortalThemeChoice.h
     src/gui/MainWindow.cpp
     src/gui/StartupSplash.cpp
     src/gui/StartupSplash.h
@@ -2942,6 +2945,10 @@ function(nereus_apply_core_deps target)
         # src/core/audio/Wasapi*Win.cpp; ksuser carries the kernel-streaming
         # format GUIDs, which that engine also defines itself with cites.
         target_link_libraries(${target} PUBLIC avrt ole32 uuid ksuser)
+        # iphlpapi (GetExtendedUdpTable): src/models/PstRotatorListener.cpp
+        # reads the UDP table so a port another program holds on 0.0.0.0
+        # shows as in use (Windows would let 127.0.0.1 bind over it).
+        target_link_libraries(${target} PUBLIC iphlpapi)
     endif()
 
     if(Qt6SerialPort_FOUND)

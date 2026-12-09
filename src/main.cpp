@@ -1,6 +1,14 @@
+// Modification history (NereusSDR):
+//   2026-12-07 - The macOS native-siblings switch uses Q_OS_MAC, as the rest
+//                 of this file does. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-04 - macOS: Qt::AA_DontCreateNativeWidgetSiblings unless
+//                 NEREUS_NATIVE_SIBLINGS=1 (faster profile switches). Brian
+//                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 #include "gui/GuiConnectionController.h"
 #include "gui/hotkeys/devices/DeviceInput.h"
 #include "gui/GuiApplication.h"
+#include "gui/PortalThemeChoice.h"
 #include "gui/styles/AppTheme.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "core/AppSettings.h"
@@ -115,6 +123,35 @@ int main(int argc, char* argv[])
         }
     }
 
+#if defined(Q_OS_LINUX)
+    // On Cinnamon (X11) Qt's native file dialog is created but never mapped,
+    // leaving the window modal-blocked behind an invisible dialog. Routing
+    // dialogs through xdg-desktop-portal shows Cinnamon's own chooser. Only
+    // when no platform theme is set already, and not in an AppImage, whose
+    // runtime sets APPDIR and APPIMAGE (StationBinaryLocator.h reads them too).
+    if (NereusSDR::shouldUsePortalThemeOnThisDesktop(
+            qEnvironmentVariable("XDG_CURRENT_DESKTOP"),
+            qEnvironmentVariable("QT_QPA_PLATFORMTHEME"),
+            !qEnvironmentVariableIsEmpty("APPDIR") || !qEnvironmentVariableIsEmpty("APPIMAGE"))) {
+        qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
+    }
+#endif
+
+    // macOS only: only widgets that ask for a native window get one (the
+    // QRhi meters and spectrum). Without this, Qt also makes every sibling
+    // of such a widget native: about 190 native windows in a 27-container
+    // workspace, and each one's resize waited a display frame (about 0.7 s
+    // of a profile switch on the bench). On Windows the same attribute left
+    // the containers unpainted, so Windows keeps Qt's default.
+    // NEREUS_NATIVE_SIBLINGS=1 puts Qt's default back on macOS too, for
+    // comparison. Must be set before the application.
+#if defined(Q_OS_MAC)
+    // Widgets drawn over a native spectrum or meter view ask for their own
+    // native window (stackAboveNativeViews, gui/NativeOverlay.h).
+    if (qEnvironmentVariableIntValue("NEREUS_NATIVE_SIBLINGS") != 1) {
+        QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+    }
+#endif
     NereusSDR::GuiApplication app(argc, argv);
     NereusSDR::DeviceInput::allowRealDevices();
 #if defined(Q_OS_MAC)

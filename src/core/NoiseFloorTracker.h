@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-05 — Issue #813: a comment corrected; display decimation is
+//                 pixel decimation and leaves the bins alone. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-02 — #720: AUTO acquisition epochs hold pre-TX estimates and
 //                 reject stale/mixed TX frames without changing display DSP.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -86,8 +89,9 @@ public:
     // per (rate / 4096) Hz: 10 * log10(binCount / 4096), 3.01 dB per
     // doubling. FFTEngine normalizes by the window's coherent gain only, so
     // the noise in each bin falls by that much when the size doubles. The
-    // display's decimation plays no part: it drops samples without a
-    // filter, so the whole band's noise folds into the bins that remain.
+    // display's decimation plays no part: it is pixel decimation (issue
+    // #813, as in Thetis) and the engine transforms every sample, so the
+    // bins are those of the full rate at any value.
     static float agcReferenceOffsetDb(int binCount) noexcept;
 
     // One frame of full-band bins, as FFTEngine::fftReady sends them: the

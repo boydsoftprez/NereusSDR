@@ -38,6 +38,9 @@
 //                 area off) resizes freely, narrower than its content, which
 //                 scrolls. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-03 - The QRZ fold is remembered with the container. The saved
+//                 place stays the expanded card. Brian Sutton (W4KZO),
+//                 AI-assisted via xAI Grok.
 //   2026-12-01 - Review fixes (PR 824): the content host's reconciled
 //                 connection is kept and dropped before a new one (a
 //                 lambda ignores Qt::UniqueConnection). qrzPlaceToRemember
@@ -45,9 +48,8 @@
 //                 expanded width. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Claude Code / Opus 5.5.
 //   2026-12-01 - QRZ only: Place Free and a popped-out window collapse to
-//                 the header for the session. The saved place keeps the
-//                 expanded height. Brian Sutton (W4KZO), AI-assisted via
-//                 xAI Grok.
+//                 the header. The saved place keeps the expanded height.
+//                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-26 - One style sheet at the container frame (applyStyleSheet),
 //                 set only when it changes: the title bar, its label and
 //                 buttons, the content holder, the grip, the Arrange outline

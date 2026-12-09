@@ -14,6 +14,12 @@
 //               nearest each of its slots (earlyToleranceNs), so its rows
 //               are evenly spaced. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-05: Issue #813: the source context carries the display
+//               decimation, and the reducers draw ceil(pixels / N) columns
+//               over the same span, each about N samples wide, as Thetis's
+//               pixel decimation does (display.cs:1139-1141 [v2.10.3.14]).
+//               The wire is unchanged: a row still has `pixels` samples.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //
 // =================================================================
 
@@ -115,6 +121,14 @@ struct SpectrumEndpointSourceContext {
     quint32 contextGeneration {0};
     /// ADC metadata is a separate identity from the DDC FFT source above.
     WidebandDisplayContext wideband;
+    /// Issue #813: the display decimation the source's engine holds (1 to
+    /// 16): pixel decimation, as ReducerConfig::decimation. The DDC rows
+    /// are reduced to ceil(pixels / N) columns: the waterfall row repeats
+    /// each over the samples under it (N-wide blocks), the trace row joins
+    /// one point per column with lines (ReducerConfig::joinColumns), so
+    /// every client draws both as Thetis does with no change.
+    /// The extended (wideband) row stays at one column per sample.
+    int decimation {1};
 };
 
 struct SpectrumEndpointContext {

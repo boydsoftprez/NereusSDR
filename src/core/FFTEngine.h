@@ -23,6 +23,9 @@
 //   2026-09-27: the decimation cite corrected: Thetis's range is 1 to 16;
 //               1 to 32 is NereusSDR's own (R-IOS-06). J.J. Boyd (KG4VCF),
 //               with AI-assisted implementation via Anthropic Claude Code.
+//               (Corrected 2026-12-05, issue #813: Thetis's control is
+//               pixel decimation, not I/Q sample decimation; the range is
+//               now 1 to 16 here too.)
 //   2026-10-11: Follow-up wave F6, NereusSDR-original: each frame carries
 //               the generation of the input purge it was computed after
 //               (purgeInputForGeneration, fftReadyLinear's last argument).
@@ -64,6 +67,11 @@
 //   2026-10-26: NereusSDR-original test seam setFrameGapClockForTest: the
 //               5 ms minimum frame gap can read a test's clock, so a test
 //               passes it without sleeping. J.J. Boyd (KG4VCF), with
+//               AI-assisted implementation via Claude Code.
+//   2026-12-05: Issue #813: setDecimation() no longer drops I/Q pairs. As
+//               in Thetis (display.cs:1139-1141 [v2.10.3.14]) it is pixel
+//               decimation, which the display applies (SpectrumReducer);
+//               the engine only holds the value. J.J. Boyd (KG4VCF), with
 //               AI-assisted implementation via Claude Code.
 // =================================================================
 
@@ -258,10 +266,13 @@ public:
     void setTransformsFollowFrameRate(bool on);
     bool transformsFollowFrameRate() const { return m_transformsFollowFrameRate.load(); }
 
-    // setDecimation — apply I/Q decimation before FFT processing.
-    // Only every Nth I/Q sample pair is passed to the FFT accumulator.
-    // Higher decimation reduces effective bandwidth and FFT resolution,
-    // mirroring Thetis setup.designer.cs:33732 udDisplayDecimation [v2.10.3.13].
+    // setDecimation — the display decimation for this engine's pictures.
+    // Thetis's udDisplayDecimation (setup.designer.cs:33732 [v2.10.3.13]) is
+    // pixel decimation: the analyzer is asked for width / N pixels and each
+    // is drawn N pixels wide (display.cs:1139-1141, 5241-5247, 7585-7590
+    // [v2.10.3.14]). The engine never drops I/Q for it (issue #813): every
+    // pair is transformed, the bins span the full rate, and the display
+    // reads decimation() to draw fewer, wider columns over the same span.
     void setDecimation(int factor);
     int  decimation() const { return m_decimation.load(); }
 
@@ -393,11 +404,10 @@ public:
     /// which holds no input from before it.
     void setInputGeneration(quint64 generation) { m_inputGeneration.store(generation); }
 
-    /// NereusSDR-original. How many I/Q pairs feedIQ had taken, before
-    /// decimation, when the frame being emitted was computed: the position
-    /// its samples end at, give or take one decimation step. It counts every
-    /// pair fed since construction, including pairs decimation passes over
-    /// and pairs the 5 ms rule drops, so the difference between two frames'
+    /// NereusSDR-original. How many I/Q pairs feedIQ had taken when the
+    /// frame being emitted was computed: the position its samples end at.
+    /// It counts every pair fed since construction, including pairs the
+    /// 5 ms rule drops, so the difference between two frames'
     /// positions over the sample rate is the time between their samples.
     /// Read it on this engine's thread, from a slot connected directly to
     /// fftReady or fftReadyLinear.
@@ -500,12 +510,12 @@ private:
     std::atomic<bool>   m_transformsFollowFrameRate{false};
     // Thetis's udDisplayDecimation (setup.designer.cs:33732 [v2.10.3.13])
     // spans 1..16 (setup.designer.cs:33834 [v2.10.3.15]); NereusSDR now uses
-    // that shared range too. 1 = no decimation (pass every sample).
+    // that shared range too. Pixel decimation, read by the display; 1 = one
+    // column per pixel. The engine transforms every sample at any value.
     std::atomic<int>    m_decimation{1};
 
     // Internal state (only accessed on worker thread)
     int m_currentFftSize{0};  // last planned size (triggers replan on mismatch)
-    int m_decimationCounter{0};  // counts input sample pairs; reset each decimation pass
     // Input sample pairs still to pass over before the next transform's
     // window starts (setTransformsFollowFrameRate only).
     int m_skipPending{0};
@@ -543,12 +553,12 @@ private:
     std::atomic<bool>    m_windowResetPending{false};  // von requestWindowReset()
     std::atomic<quint64> m_windowResets{0};            // nur Diagnose
     // NereusSDR-original (2026-10-23): the stall bound. Resets the bound
-    // let through, and the decimated input pairs (written to the window or
+    // let through, and the input pairs (written to the window or
     // skipped between windows) since the last frame (worker thread only).
     std::atomic<quint64> m_windowResetsSkipped{0};
     qint64 m_pairsSinceFrame{0};
-    // NereusSDR-original (2026-10-24), JJ's ruling (option c): decimated
-    // input pairs since the last gap, let through or reset (counted like
+    // NereusSDR-original (2026-10-24), JJ's ruling (option c): input
+    // pairs since the last gap, let through or reset (counted like
     // m_pairsSinceFrame), and whether the window is refilling after a
     // reset, with no frame since (worker thread only). Before the first
     // gap the count stands further back than any kGapLossyLinkWindows

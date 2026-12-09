@@ -29,6 +29,9 @@
 //   2026-12-04 - Pan container plan phase 2: WorkspaceArrangement::panAreaHidden,
 //                 the Containers > Show Main Pan Area switch, per workspace.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-03 - A folded QRZ lookup is saved with the container and opened
+//                 folded. The remembered place stays the expanded card.
+//                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-12-02 - m_reconciledDocument: a commit that only shows or hides
 //                 applets skips the container property pass (and its
 //                 re-polish). J.J. Boyd (KG4VCF), AI-assisted via Anthropic

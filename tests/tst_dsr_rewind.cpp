@@ -754,6 +754,11 @@ private slots:
     {
         RecordingService svc(nullptr);
         FakeRadio* radio = prepare(svc);
+        // Only pumpForTest drains here. The worker's own drain timer, firing
+        // part way through a second on a busy machine, anchored the reopened
+        // receiver's time to the test clock before that second ended, and the
+        // kept span read 33.025 s, not 34 s (Linux CI, 2026-12-07).
+        svc.holdWorkerRoundsForTest(true);
         RxDspWorker worker;
         prepareWorker(worker);
         radio->worker = &worker;

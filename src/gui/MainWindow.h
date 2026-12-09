@@ -291,6 +291,10 @@
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-04 - SSB Mod Monitor added. Brian Sutton (W4KZO),
 //                 AI-assisted via xAI Grok.
+//   2026-12-05 - J.J. Boyd (KG4VCF), rotor other-programs plan Task 1:
+//                pstRotatorListener(), the window's one listener for
+//                PstRotator commands from other programs. AI-assisted via
+//                Anthropic Claude Code (Opus 5.5).
 // =================================================================
 
 //=================================================================
@@ -457,6 +461,7 @@ class RemoteMediaController;
 // Phase 3J-2 H1: Tools menu modeless singletons.
 class SpotHubDialog;
 class SpotBeamTurner;
+class PstRotatorListener;
 class FreeDVReporterDialog;
 class RoundtableFirstRunDialog;
 
@@ -1297,6 +1302,11 @@ private slots:
     /// first use), behind every pan's spot menu, the Spot Hub and
     /// auto-turn. Its refusals are toasted.
     SpotBeamTurner* spotBeamTurner();
+    /// Rotor other-programs plan Task 1: the window's one listener for
+    /// PstRotator commands from other programs on this computer (made at
+    /// startup, so a saved "on" listens at once). Setup > Rotor's "Other
+    /// programs" group drives it.
+    PstRotatorListener* pstRotatorListener();
     /// Task B4 (bottom-banner + pan-menu epic): +PAN icon click handler.
     /// Also the View > Pan Layout… (Ctrl+L) menu action's target. Gated on
     /// m_radioModel->isConnected(); opens PanLayoutDialog sized to
@@ -2001,6 +2011,7 @@ private:
     // the H1 test seam below.
     QPointer<SpotHubDialog>        m_spotHubDialog;
     SpotBeamTurner*                m_spotBeamTurner{nullptr};  // Qt child; rotor plan Task 8
+    PstRotatorListener*            m_pstRotatorListener{nullptr};  // Qt child; other-programs Task 1
     QPointer<FreeDVReporterDialog> m_freeDVReporterDialog;
     QPointer<RoundtableFirstRunDialog> m_roundtableFirstRun;  // Roundtable plan Task 12
     // A Roundtable controls Start waits for the first-run answer.

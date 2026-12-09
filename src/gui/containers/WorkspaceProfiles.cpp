@@ -11,6 +11,9 @@
 //                 with the main pan area off (a blank canvas), and the summary
 //                 says when a profile has no main pan area. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-04 - switchTo and applyLive time their steps for
+//                 ProfileSwitchTrace (nereus.container.timing). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-11 - captureLive's note: the snapshot holds remembered places.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-08 - Review fixes: settled suppression lift, checked
@@ -28,16 +31,19 @@
 #include "ContainerManager.h"
 #include "ContainerWidget.h"
 #include "ContainerWorkspaceStore.h"
+#include "ProfileSwitchTrace.h"
 #include "core/AppSettings.h"
 #include "core/LogCategories.h"
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QEvent>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QScreen>
 #include <QSet>
+#include <QTimer>
 #include <QUuid>
 
 #include <limits>
@@ -386,10 +392,16 @@ WorkspaceProfiles::Result WorkspaceProfiles::applyLive(const WorkspaceProfile& t
     // Geometry capture is suppressed while the target settles, so the
     // layout passes of the apply are not written back as user edits.
     m_manager->setGeometryCaptureSuppressed(true);
+    QElapsedTimer applyTimer;
+    applyTimer.start();
     const CommitResult result = m_manager->commitWorkspace(next, previous.revision);
+    ProfileSwitchTrace::step(QStringLiteral("  commitWorkspace (reconcile + store save)"),
+                             applyTimer.nsecsElapsed() / 1.0e6);
+    applyTimer.restart();
     for (int pass = 0; pass < kApplySettlePasses; ++pass) {
         QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
     }
+    ProfileSwitchTrace::step(QStringLiteral("  layout settle passes"), applyTimer.nsecsElapsed() / 1.0e6);
     // Moves and resizes the passes posted are delivered before capture
     // resumes: the lift is queued behind them. A later apply supersedes
     // an earlier apply's lift. The manager is the context: the lift runs
@@ -494,6 +506,13 @@ WorkspaceProfiles::Result WorkspaceProfiles::switchTo(const QString& id)
     if (id == m_state.activeId) {
         return {Status::Ok, {}, id};
     }
+    ProfileSwitchTrace::begin(m_state.profiles.at(target).name);
+    QElapsedTimer stepTimer;
+    stepTimer.start();
+    const auto endStep = [&stepTimer](const QString& what) {
+        ProfileSwitchTrace::step(what, stepTimer.nsecsElapsed() / 1.0e6);
+        stepTimer.restart();
+    };
     WorkspaceProfilesState next = m_state;
     const int active = indexOf(m_state.activeId);
     QString error;
@@ -504,11 +523,14 @@ WorkspaceProfiles::Result WorkspaceProfiles::switchTo(const QString& id)
         }
         current.savedAt = now();
     }
+    endStep(QStringLiteral("capture the profile being left (saveState + snapshot)"));
     if (Result applied = applyLive(next.profiles.at(target)); !applied.ok()) {
         return applied;
     }
+    endStep(QStringLiteral("apply the target (commitWorkspace + settle passes)"));
     next.activeId = id;
     Result result = commit(next, m_state.revision);
+    endStep(QStringLiteral("save profiles to the settings file"));
     if (!result.ok()) {
         // Restore the arrangement that was live before the switch.
         if (active >= 0) {
@@ -519,6 +541,16 @@ WorkspaceProfiles::Result WorkspaceProfiles::switchTo(const QString& id)
     result.id = id;
     emit profilesChanged();
     emit activeChanged(id);
+    endStep(QStringLiteral("profilesChanged + activeChanged handlers"));
+    ProfileSwitchTrace::markReturned();
+    // The first event-loop turn after the switch: everything up to here
+    // ran before the window could paint.
+    const int gen = ProfileSwitchTrace::generation();
+    QTimer::singleShot(0, [gen] {
+        if (ProfileSwitchTrace::active() && ProfileSwitchTrace::generation() == gen) {
+            ProfileSwitchTrace::step(QStringLiteral("back in the event loop"), 0.0);
+        }
+    });
     return result;
 }
 
