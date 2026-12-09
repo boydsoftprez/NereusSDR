@@ -837,7 +837,7 @@ QWidget* AndromedaPanel::createSettings(QWidget* parent)
     connect(transport, &QComboBox::currentIndexChanged, page, refreshTransport);
     refreshTransport();
 
-    const auto makeVariant = [this, page, fieldWidth](bool tcp) {
+    const auto makeVariant = [this, page](bool tcp) {
         const QString scope = tcp ? QStringLiteral("TCP") : QStringLiteral("USB");
         auto* variant = new QWidget(page);
         auto* variantLayout = new QVBoxLayout(variant);
@@ -854,11 +854,6 @@ QWidget* AndromedaPanel::createSettings(QWidget* parent)
             "QStackedWidget#andromedaAssignment { background: #1a1b1f; border: 1px solid #292a30; border-radius: 4px; }"));
         panel->place(display, tcp ? g2Rect({139, 35, 330, 210}) : QRect(312, 46, 757, 436));
         variantLayout->addWidget(panel);
-        const auto model = tcp ? tr("Saturn G2 V2") : tr("Andromeda Rev 5f");
-        auto* legend = new QLabel(tr("%1 · Outer ring · Inner ring · Centre: push switch").arg(model), variant);
-        legend->setWordWrap(true);
-        variantLayout->addWidget(legend);
-
         const auto editor = [this, variant, scope, tcp](QWidget* parent, int id, int gesture) {
             auto* action = new QComboBox(parent);
             const auto standard = tr("Default · %1").arg(standardAssignment(tcp, id / 100, id % 100, gesture));
@@ -1040,28 +1035,6 @@ QWidget* AndromedaPanel::createSettings(QWidget* parent)
             addShaft(9, 13, {628, 45}, 241);
         }
 
-        auto* extra = new QComboBox(variant);
-        extra->setObjectName(QStringLiteral("andromedaOtherControls"));
-        extra->setFixedWidth(fieldWidth);
-        extra->addItem(tr("Other controls"));
-        for (int n = 1; n <= 20; ++n) {
-            if (!pages->contains(100 + n)) { extra->addItem(tr("Encoder %1").arg(n), 100 + n); }
-        }
-        for (int n = 1; n <= 99; ++n) {
-            if (!pages->contains(200 + n)) { extra->addItem(tr("Button %1").arg(n), 200 + n); }
-        }
-        int popupWidth = fieldWidth;
-        for (int i = 0; i < extra->count(); ++i) {
-            popupWidth = qMax(popupWidth, extra->fontMetrics().horizontalAdvance(extra->itemText(i)) + 24);
-        }
-        extra->view()->setMinimumWidth(popupWidth);
-        variantLayout->addWidget(extra);
-        connect(extra, &QComboBox::activated, variant, [=](int index) {
-            if (!extra->itemData(index).isValid()) { return; }
-            const int id = extra->itemData(index).toInt();
-            if (!pages->contains(id)) { addAssignment(id, extra->itemText(index)); }
-            selectControl(id);
-        });
         selectControl(0);
         return variant;
     };
