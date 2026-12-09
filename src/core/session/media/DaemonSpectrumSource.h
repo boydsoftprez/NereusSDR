@@ -7,6 +7,9 @@
 // transport policy.
 //
 // Modification history (NereusSDR):
+//   2026-12-05: Issue #813: decimation is documented as the display's
+//               pixel decimation; the engine no longer drops I/Q for it.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-03: #720 review: optional immutable AUTO ingress epoch and
 //               frame stamp. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-15: Display send thread: setFrameWake(), a published frame
@@ -68,10 +71,13 @@ struct DaemonSpectrumSourceConfig {
     /// frame rate it changes how far the window moves, not what a bin
     /// represents.
     bool transformsFollowFrameRate{false};
-    /// Parity Task 17 (R-R3-01): the engine's input decimation, 1 to 16
-    /// (FFTEngine::setDecimation, Setup > Display > Rendering > Decimation):
-    /// only every Nth I/Q pair reaches the FFT. A change renews the input
-    /// history, as the FFT size does.
+    /// Parity Task 17 (R-R3-01): the engine's display decimation, 1 to 16
+    /// (FFTEngine::setDecimation, Setup > Display > Rendering > Decimation).
+    /// Issue #813: pixel decimation, as in Thetis; every I/Q pair still
+    /// reaches the FFT, and the endpoints draw fewer, wider columns
+    /// (SpectrumEndpointSourceContext::decimation). A change renews the
+    /// input history, as the FFT size does, so each endpoint is configured
+    /// again at the new value.
     int decimation{1};
     /// AUTO-only ingress: accept the stamped companion tap only for this
     /// receiving epoch. Immutable until deactivation; display sources leave

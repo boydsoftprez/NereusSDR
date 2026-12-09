@@ -85,9 +85,10 @@ private slots:
         // Twice the fill time: 262144 samples at 48 kHz fill in 5461 ms.
         w.setLocalFftShape(262144, 1, 48000.0);
         QCOMPARE(w.moxHoldLengthMs(), qint64(10922));
-        // Decimation lengthens the fill: 65536 x 2 at 48 kHz is 2730 ms.
+        // Issue #813: decimation does not lengthen the fill: 65536 at
+        // 48 kHz fills in 1365 ms at decimation 2 too.
         w.setLocalFftShape(65536, 2, 48000.0);
-        QCOMPARE(w.moxHoldLengthMs(), qint64(5460));
+        QCOMPARE(w.moxHoldLengthMs(), qint64(2730));
         // A short fill still holds a second.
         w.setLocalFftShape(4096, 1, 192000.0);
         QCOMPARE(w.moxHoldLengthMs(), qint64(1000));
