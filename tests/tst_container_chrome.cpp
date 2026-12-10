@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original native grips, reserved chrome and ownership regressions.
 // Modification history (NereusSDR):
+//   2026-12-10 - The group header, resize edges and corner grip stack
+//                 above native meter views with native siblings off. J.J.
+//                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-06 - Destroying a focused container in the workspace look, by
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-26 — Skip the GPU frame cases where QRhi is unavailable by
@@ -33,6 +36,7 @@
 #include "gui/containers/ContainerContentRegistry.h"
 #include "gui/containers/ContainerManager.h"
 #include "gui/containers/ContainerWidget.h"
+#include "gui/containers/WorkspaceHeader.h"
 #include "gui/containers/FloatingContainer.h"
 #include "gui/containers/ContainerWorkspaceStore.h"
 #include "gui/containers/ContainerDocumentCodec.h"
@@ -113,6 +117,37 @@ class TstContainerChrome : public QObject
         QCOMPARE(QApplication::focusWidget(), holder);
         container.reset();
         QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(nullptr));
+    }
+
+    // With native siblings off (macOS, main.cpp), a hidden header drawn
+    // over a meter's native view while arranging, and the resize edges and
+    // corner, ask for native windows of their own, or the meter covers them
+    // and they never get the pointer (Clock and Band Buttons, 2026-12-10).
+    void workspaceOverlaysStackAboveNativeViews()
+    {
+#ifndef Q_OS_MAC
+        QSKIP("Native siblings are only turned off on macOS.");
+#else
+        const bool wasEnabled = WorkspacePreview::enabled();
+        const bool hadAttribute = QCoreApplication::testAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+        WorkspacePreview::setEnabledForTest(true);
+        QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, true);
+        const auto restore = qScopeGuard([wasEnabled, hadAttribute] {
+            WorkspacePreview::setEnabledForTest(wasEnabled);
+            QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, hadAttribute);
+        });
+        ContainerWidget c;
+        QVERIFY(c.workspaceHeader());
+        QVERIFY(c.workspaceHeader()->testAttribute(Qt::WA_NativeWindow));
+        for (const char* name : {"containerResizeEdgeRight", "containerResizeEdgeBottom", "containerResizeGrip"}) {
+            auto* overlay = c.findChild<QWidget*>(QLatin1String(name));
+            QVERIFY2(overlay, name);
+            QVERIFY2(overlay->testAttribute(Qt::WA_NativeWindow), name);
+            // Like the meter views it covers, it makes no ancestor native.
+            QVERIFY2(overlay->testAttribute(Qt::WA_DontCreateNativeAncestors), name);
+        }
+        QVERIFY(!c.testAttribute(Qt::WA_NativeWindow));
+#endif
     }
 
     void reservedHeaderFocusAndHiddenRecovery()
