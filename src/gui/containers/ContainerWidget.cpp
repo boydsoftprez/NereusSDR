@@ -1048,6 +1048,8 @@ void ContainerWidget::setWindowScale(double scale)
     m_windowScale = scale;
     if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
         host->setContentZoom(m_contentZoom * m_windowScale);
+        // A free canvas inside is not zoomed; its objects scale instead.
+        host->setCanvasScale(m_windowScale);
     }
 }
 
@@ -1086,6 +1088,7 @@ void ContainerWidget::setContent(QWidget* widget)
     if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
         host->setFreeSizing(m_freeSizing);
         host->setContentZoom(m_contentZoom * m_windowScale);
+        host->setCanvasScale(m_windowScale);
     }
     if (m_content) {
         m_content->setParent(m_contentHolder);
