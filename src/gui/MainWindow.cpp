@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-09: roundtablePeekHostFor's comment: the canvas inspector is a
+//               native window on macOS; the Intel detach is off for now.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-08: On a Blank Canvas the Roundtable inspector lives on the
 //               canvas, anchored to its pan (roundtablePeekHostFor,
 //               rehomeRoundtablePeek): a drag can take it off the pan.
@@ -8479,8 +8482,11 @@ bool MainWindow::viewRoundtableFrequency(SpectrumWidget* pan, const QString& con
 }
 
 // On a Blank Canvas the inspector lives on the canvas, so a drag can take it off
-// its pan; anywhere else it stays a child of the pan. Not where the spectrum is a
-// window of its own (Intel macOS): nothing drawn beside it would show over it.
+// its pan; anywhere else it stays a child of the pan. On the canvas it asks for a
+// native window on macOS so it stacks over the pan's native spectrum view
+// (RoundtableFrequencyPeek, stackAboveNativeViews). Not where the spectrum is a
+// window of its own (the Intel macOS detach, off for now in
+// PanadapterApplet::retargetDetachedSpectrum): nothing beside it shows over it.
 QWidget* MainWindow::roundtablePeekHostFor(SpectrumWidget* pan) const
 {
     if (pan && m_panColumn && m_containerManager && !m_containerManager->panAreaShown() && !pan->isWindow()

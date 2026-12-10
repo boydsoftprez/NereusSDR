@@ -13,6 +13,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-09: On macOS, with only the widgets that ask made native (as
+//               main.cpp sets it), the view on a canvas is a native window of
+//               its own and the view on a pan is left as it was. Brian Sutton
+//               (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-08: On a Blank Canvas it lives on the canvas, anchored to its pan:
 //               it opens under the strip, drags off the pan, follows and hides
 //               with the pan's container, and keeps its own saved spot. Brian
@@ -48,6 +52,7 @@
 #include <QDir>
 #include <QPainter>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QToolButton>
 #include <QWheelEvent>
@@ -405,6 +410,34 @@ private slots:
         QVERIFY(canvas.peek->isVisible());
         QCOMPARE(canvas.peek->geometry(), alone.peek->geometry().translated(Canvas::kContainerAt));
         QCOMPARE(canvas.peek->inspectorRect(), alone.peek->geometry());
+    }
+
+    // On macOS main.cpp makes native only the widgets that ask. On a canvas the
+    // view is the pans' sibling, so it asks: otherwise it is drawn under the
+    // spectrum's native view, which takes its clicks, and it cannot be dragged.
+    // On a pan it is inside that view already and asks for nothing.
+    void onMacOSOnACanvasItIsANativeWindowOverThePan()
+    {
+#if !defined(Q_OS_MAC)
+        QSKIP("Only macOS turns off Qt's native siblings.");
+#else
+        const bool wasOn = QCoreApplication::testAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+        QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, true);
+        const auto restore = qScopeGuard([wasOn]() {
+            QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, wasOn);
+        });
+
+        Canvas canvas;
+        QVERIFY(canvas.peek->isFree());
+        QVERIFY(canvas.pan->testAttribute(Qt::WA_NativeWindow));
+        QVERIFY(canvas.peek->testAttribute(Qt::WA_NativeWindow));
+        // Its own window only: the canvas is not made native for it.
+        QVERIFY(!canvas.canvas.testAttribute(Qt::WA_NativeWindow));
+
+        Pan pan;
+        QVERIFY(!pan.peek->isFree());
+        QVERIFY(!pan.peek->testAttribute(Qt::WA_NativeWindow));
+#endif
     }
 
     // The head drags it off the pan, anywhere on the canvas and no further; the

@@ -7,6 +7,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-09: On a canvas it asks for a native window on macOS
+//               (stackAboveNativeViews): with AA_DontCreateNativeWidgetSiblings
+//               (PR 844) it was drawn under the pan's native spectrum view,
+//               which took every click, so it could not be dragged at all.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-09: A drag by the head follows the mouse in screen coordinates
 //               from the press (dragTo): on Windows the view is a native
 //               window, and positions relative to it made it jitter. There, on
@@ -50,6 +55,7 @@
 #include "RoundtableFrequencyPeek.h"
 
 #include "core/AppSettings.h"
+#include "gui/NativeOverlay.h"
 #include "models/RoundtableModel.h"
 
 #include <QApplication>
@@ -177,6 +183,13 @@ RoundtableFrequencyPeek::RoundtableFrequencyPeek(QWidget* anchor, QWidget* surfa
     setFocusPolicy(Qt::NoFocus);
     setCursor(Qt::ArrowCursor);
     setMouseTracking(true);
+    // On a canvas it is a sibling of the pans, not a child: on macOS only a
+    // widget that asks is native, and anything else is drawn under the
+    // spectrum's native view, which takes its clicks. On a pan it is already
+    // inside that view.
+    if (isFree()) {
+        stackAboveNativeViews(this);
+    }
     hide();
 
     const QString buttons = QStringLiteral(
