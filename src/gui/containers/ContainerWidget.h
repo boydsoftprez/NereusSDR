@@ -11,6 +11,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-10 - moveEvent and event(): a moved container re-places its
+//                 native views (a meter's Metal view on macOS), and a
+//                 raised one restacks them over what it now covers. They
+//                 had stayed where the container was, and under a
+//                 container it was raised over. Brian Sutton (W4KZO),
+//                 AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-05 - Container borders: one workspace switch puts a light border
 //                 on every container (colour chosen once), saved per
 //                 profile. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -618,6 +624,8 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void moveEvent(QMoveEvent* event) override;
+    bool event(QEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
