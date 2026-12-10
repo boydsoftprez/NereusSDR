@@ -11,6 +11,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-10 - Copy to Workspace: a container's options menu copies it,
+//                 whole and at the same place, into another workspace
+//                 profile. Brian Sutton (W4KZO), AI-assisted via Claude Code
+//                 / Opus 5.5.
 //   2026-12-06: View menu: Show Band Edges and Show Band Plan Edges.
 //               DH1KLM, AI-assisted via OpenAI Codex.
 //   2026-12-05: Issue #813: entering Hz/bin starts from rate / FFT size;
@@ -14964,6 +14968,35 @@ void MainWindow::setupWorkspaceProfiles()
     connect(m_workspaceProfiles, &WorkspaceProfiles::profileError, this, [this](const QString& error) {
         showToast(tr("Workspace profile: %1").arg(error), ToastSeverity::Warning, 6000);
     });
+    // Copy to Workspace: every profile but the one on screen.
+    m_containerManager->setCopyTargets([profiles = QPointer<WorkspaceProfiles>(m_workspaceProfiles)] {
+        QVector<std::pair<QString, QString>> targets;
+        if (!profiles) {
+            return targets;
+        }
+        for (const QString& id : profiles->ids()) {
+            if (id != profiles->activeId()) {
+                targets.append({id, profiles->name(id)});
+            }
+        }
+        return targets;
+    });
+    connect(m_containerManager, &ContainerManager::copyToWorkspaceRequested, this,
+            [this](const QString& containerId, const QString& profileId) {
+                const auto result = m_workspaceProfiles->copyContainerTo(containerId, profileId);
+                if (!result.ok()) {
+                    // profileError has shown the reason.
+                    return;
+                }
+                const QString name = m_workspaceProfiles->name(profileId);
+                if (result.skipped.isEmpty()) {
+                    showToast(tr("Copied to %1").arg(name), ToastSeverity::Info, 3000);
+                } else {
+                    showToast(tr("Copied to %1, without %2: that workspace already shows it")
+                                  .arg(name, result.skipped.join(QStringLiteral(", "))),
+                              ToastSeverity::Warning, 6000);
+                }
+            });
     // The rail rests as the active badge just left of the centre title
     // and fans out on hover, click or Tab. The title label is found by
     // its text: TitleBar has no accessor for it.

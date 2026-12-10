@@ -7,6 +7,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-10 - Copy to Workspace: the options and right-click menus list
+//                 the other workspace profiles and copy the container, whole,
+//                 into one. Brian Sutton (W4KZO), AI-assisted via Claude Code
+//                 / Opus 5.5.
 //   2026-12-05 - The Border setting shows: the content is held inside the
 //                 edge (it painted over it), the frame rule names the class
 //                 as Qt matches it (NereusSDR--ContainerWidget), and the
@@ -838,9 +842,24 @@ void ContainerWidget::populateWorkspaceMenu(QMenu& menu)
     // The switch, not a Shift hold: choosing it while Shift is held turns
     // the switch on.
     arrange->setChecked(m_arrangeSwitchOn);
+    addCopyToWorkspaceMenu(menu);
     if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
         menu.addSeparator();
         host->addContentsMenu(menu);
+    }
+}
+
+void ContainerWidget::addCopyToWorkspaceMenu(QMenu& menu)
+{
+    // The whole container, into another workspace at the same place.
+    const CopyTargets targets = m_copyTargets ? m_copyTargets() : CopyTargets{};
+    if (targets.isEmpty()) {
+        return;
+    }
+    auto* copy = menu.addMenu(tr("Copy to Workspace"));
+    copy->setObjectName(QStringLiteral("copyToWorkspaceMenu"));
+    for (const auto& [id, name] : targets) {
+        copy->addAction(name, this, [this, id] { emit copyToWorkspaceRequested(id); });
     }
 }
 
@@ -1007,6 +1026,7 @@ void ContainerWidget::contextMenuEvent(QContextMenuEvent *event)
         arrange->setCheckable(true);
         arrange->setChecked(m_arrangeSwitchOn);
     }
+    addCopyToWorkspaceMenu(menu);
     if (auto *host = qobject_cast<ContainerContentHost *>(m_content)) {
         host->addContentsMenu(menu);
     }

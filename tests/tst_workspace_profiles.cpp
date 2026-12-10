@@ -1,5 +1,10 @@
 // no-port-check: NereusSDR-original workspace preview profile regressions.
 // Modification history (NereusSDR):
+//   2026-12-10 - Copy to Workspace: a container copied whole into another
+//                 profile at the same place, a one-of-a-kind applet the
+//                 target shows left out, and the menu signal reaching the
+//                 manager. Brian Sutton (W4KZO), AI-assisted via Claude Code
+//                 / Opus 5.5.
 //   2026-10-11 - Headers are Shown or Hidden; the fixtures that used the
 //                 hover mode use Hidden. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -709,6 +714,119 @@ private slots:
             QCOMPARE(l->toolTip(), full);
             QVERIFY(l->fontMetrics().horizontalAdvance(l->text()) <= l->contentsRect().width());
         }
+    }
+
+    // Copy to Workspace: the whole container lands in the other profile at
+    // the same place, with new ids; nothing live or active changes.
+    void copyToWorkspaceCopiesTheWholeContainerInPlace()
+    {
+        ProfilesFixture f;
+        ContainerDocument floating = f.container(QStringLiteral("float"), DockEdge::Right, HeaderMode::Shown);
+        floating.dockMode = DockMode::Floating;
+        floating.geometry = QRect(140, 90, 320, 210);
+        floating.locked = true;
+        QVERIFY(f.commit({f.container(QStringLiteral("main"), DockEdge::Right, HeaderMode::Hidden),
+                          f.container(QStringLiteral("meters"), DockEdge::Left, HeaderMode::Shown), floating}));
+        WorkspaceProfiles profiles(f.settings, f.manager.get());
+        QVERIFY(profiles.load().ok());
+        const QString first = profiles.activeId();
+        const auto other = profiles.createEmpty(QStringLiteral("Other"));
+        QVERIFY2(other.ok(), qPrintable(other.error));
+        QVERIFY(profiles.switchTo(first).ok());
+        settle();
+        const WorkspaceDocument liveBefore = f.store.snapshot();
+        const int before = profiles.profile(other.id)->workspace.containers.size();
+
+        for (const QString& id : {QStringLiteral("meters"), QStringLiteral("float")}) {
+            const auto copied = profiles.copyContainerTo(id, other.id);
+            QVERIFY2(copied.ok(), qPrintable(copied.error));
+            QVERIFY(copied.skipped.isEmpty());
+        }
+
+        QCOMPARE(profiles.activeId(), first);
+        QCOMPARE(arrangement(f.store.snapshot()), arrangement(liveBefore));
+        const WorkspaceDocument& target = profiles.profile(other.id)->workspace;
+        QCOMPARE(target.containers.size(), before + 2);
+        for (const QString& id : {QStringLiteral("meters"), QStringLiteral("float")}) {
+            const ContainerDocument* source = nullptr;
+            for (const auto& d : liveBefore.containers) {
+                if (d.id == id) { source = &d; }
+            }
+            QVERIFY(source);
+            const ContainerDocument* copy = nullptr;
+            for (const auto& d : target.containers) {
+                if (d.name == id) { copy = &d; }
+            }
+            QVERIFY2(copy, qPrintable(id));
+            QVERIFY(copy->id != source->id);
+            QCOMPARE(copy->dockMode, source->dockMode);
+            QCOMPARE(copy->edge, source->edge);
+            QCOMPARE(copy->header, source->header);
+            QCOMPARE(copy->geometry, source->geometry);
+            QCOMPARE(copy->locked, source->locked);
+            QCOMPARE(copy->contents.size(), source->contents.size());
+            QCOMPARE(copy->contents.first().typeId, source->contents.first().typeId);
+            QVERIFY(copy->contents.first().id != source->contents.first().id);
+        }
+
+        // The copy is there once that workspace is opened.
+        QVERIFY(profiles.switchTo(other.id).ok());
+        settle();
+        int named = 0;
+        for (const auto& d : f.store.snapshot().containers) {
+            if (d.name == QStringLiteral("float")) {
+                ++named;
+                QCOMPARE(d.geometry.topLeft(), floating.geometry.topLeft());
+            }
+        }
+        QCOMPARE(named, 1);
+
+        // The workspace on screen is not a target.
+        QVERIFY(!profiles.copyContainerTo(QStringLiteral("meters"), other.id).ok());
+    }
+
+    // A one-of-a-kind applet the target already shows stays out of the copy.
+    void copyToWorkspaceLeavesOutAnAppletTheTargetShows()
+    {
+        ProfilesFixture f;
+        ContainerDocument meters = f.container(QStringLiteral("meters"), DockEdge::Left, HeaderMode::Shown);
+        ContentEntry rx = f.registry.makeEntry(QStringLiteral("applet:rx"));
+        rx.id = QStringLiteral("meters-rx");
+        meters.contents.append(rx);
+        QVERIFY(f.commit({f.container(QStringLiteral("main"), DockEdge::Right, HeaderMode::Hidden), meters}));
+        WorkspaceProfiles profiles(f.settings, f.manager.get());
+        QVERIFY(profiles.load().ok());
+        const QString first = profiles.activeId();
+        const auto twin = profiles.createFromCurrent(QStringLiteral("Twin"));
+        QVERIFY(twin.ok());
+        QVERIFY(profiles.switchTo(first).ok());
+        settle();
+
+        const auto copied = profiles.copyContainerTo(QStringLiteral("meters"), twin.id);
+        QVERIFY2(copied.ok(), qPrintable(copied.error));
+        QCOMPARE(copied.skipped, QStringList{QStringLiteral("RX")});
+        int applets = 0;
+        for (const auto& d : profiles.profile(twin.id)->workspace.containers) {
+            for (const auto& e : d.contents) {
+                applets += e.typeId == QStringLiteral("applet:rx") ? 1 : 0;
+            }
+        }
+        QCOMPARE(applets, 1);
+        QVERIFY(profiles.switchTo(twin.id).ok());
+    }
+
+    // The options menu's choice reaches the manager with the container's id.
+    void copyToWorkspaceMenuSignalReachesTheManager()
+    {
+        ProfilesFixture f;
+        QVERIFY(f.commitA());
+        QSignalSpy spy(f.manager.get(), &ContainerManager::copyToWorkspaceRequested);
+        ContainerWidget* meters = f.manager->container(QStringLiteral("meters"));
+        QVERIFY(meters);
+        emit meters->copyToWorkspaceRequested(QStringLiteral("profile-2"));
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.first().at(0).toString(), QStringLiteral("meters"));
+        QCOMPARE(spy.first().at(1).toString(), QStringLiteral("profile-2"));
     }
 
     void importCreatesANewId()

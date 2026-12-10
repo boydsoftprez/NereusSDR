@@ -9,6 +9,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-10 - Copy to Workspace: the options menu lists the other
+//                 workspace profiles and copies the container, whole, into
+//                 one. Brian Sutton (W4KZO), AI-assisted via Claude Code /
+//                 Opus 5.5.
 //   2026-12-05 - Container borders: one workspace switch puts a light border
 //                 on every container (colour chosen once), saved per
 //                 profile. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -355,6 +359,9 @@ public:
     // Whether a slice id exists, for the menu's enabled slices. MainWindow
     // sets it from the RadioModel; unset, every slice counts.
     void setSliceAvailability(std::function<bool(int sliceId)> available);
+    // The profiles a container's Copy to Workspace offers. MainWindow sets
+    // it from the workspace profiles; unset, the menu offers none.
+    void setCopyTargets(std::function<QVector<std::pair<QString, QString>>()> targets);
     // Commits a container's source as Container Settings' Slice combo does:
     // `rxSource` 1..4 is a fixed slice (A to D), and
     // ContainerWidget::kActiveSliceSource follows the selected receiver.
@@ -494,6 +501,8 @@ public:
 
 signals:
     void containerAdded(const QString& id);
+    // A container's Copy to Workspace chose `profileId`.
+    void copyToWorkspaceRequested(const QString& containerId, const QString& profileId);
     void containerRemoved(const QString& id);
     // Emitted when a container's notes change (notes are the source
     // of the display title). MainWindow consumes this in commit 45 to
@@ -604,6 +613,7 @@ private:
     QPointer<ContainerWorkspaceStore> m_store;
     QPointer<ContainerContentRegistry> m_registry;
     std::function<bool(int)> m_sliceAvailable;
+    std::function<QVector<std::pair<QString, QString>>()> m_copyTargets;
     bool m_reconciling = false;
     // The pan-area state last announced by panAreaShownChanged.
     bool m_panAreaShownAnnounced = true;
