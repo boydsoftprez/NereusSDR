@@ -13,6 +13,12 @@
 //                 per reconcile, each a full re-polish, so a drop in
 //                 Arrange froze the window for 2 to 3 s. Brian Sutton
 //                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-10 - The group header, resize edges and corner grip stack
+//                 above a native meter view (stackAboveNativeViews): with a
+//                 hidden header, Arrange draws them over the content, and on
+//                 macOS a meter's native view covered them -- no hand cursor
+//                 and no drag on a Clock or Band Buttons container. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-03 - The QRZ fold is remembered with the container. The saved
 //                 place stays the expanded card. Brian Sutton (W4KZO),
 //                 AI-assisted via xAI Grok.
@@ -257,6 +263,7 @@ mw0lge@grange-lane.co.uk
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/styles/WorkspaceStyle.h"
 #include "WorkspaceHeader.h"
+#include "gui/NativeOverlay.h"
 #include "EdgeDockStrip.h"
 
 #include <QUuid>
@@ -631,6 +638,14 @@ void ContainerWidget::buildWorkspaceHeader()
     }
     m_chromeRules += QStringLiteral(
         "QWidget#containerResizeEdgeRight, QWidget#containerResizeEdgeBottom { background: transparent; }\n");
+    // A hidden header is drawn over the content while arranging, and the
+    // edges and corner always are. Over a meter's native view (macOS,
+    // native siblings off) they would be drawn under it and never get the
+    // pointer; native, the raise in placeWorkspaceOverlays() keeps them on
+    // top.
+    for (QWidget* overlay : {static_cast<QWidget*>(m_groupHeader), m_edgeRight, m_edgeBottom, m_resizeGrip}) {
+        stackAboveNativeViews(overlay);
+    }
 }
 
 int ContainerWidget::headerExtent() const
