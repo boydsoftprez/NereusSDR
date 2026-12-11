@@ -11,6 +11,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-10 - Copy to Workspace: a container's options menu copies it,
+//                 whole and at the same place, into another workspace
+//                 profile. Brian Sutton (W4KZO), AI-assisted via Claude Code
+//                 / Opus 5.5.
 //   2026-12-06: View menu: Show Band Edges and Show Band Plan Edges.
 //               DH1KLM, AI-assisted via OpenAI Codex.
 //   2026-12-05: Issue #813: entering Hz/bin starts from rate / FFT size;
@@ -1306,6 +1310,25 @@
 //   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 24: one DsrRewindLink per pan, rewind on
 //                its waterfall for the slice it tunes. AI-assisted implementation via Anthropic
 //                Claude Code.
+//   2026-12-04 - J.J. Boyd (KG4VCF), pan container plan phase 1: the Panadapter container item
+//                (view:panadapter) under the workspace preview, borrowing pans from m_panStack.
+//                AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-04 - J.J. Boyd (KG4VCF), pan container plan phase 2: Containers > Show Main Pan Area,
+//                per workspace; off hides m_panStack and the zoom slider under it, and leaves
+//                their column for free containers.
+//   2026-12-04 - J.J. Boyd (KG4VCF), New Container on a blank canvas (main pan area off) is placed
+//                free on the canvas, not a window. AI-assisted implementation via Anthropic
+//                Claude Code.
+//   2026-12-05 - J.J. Boyd (KG4VCF), Containers > Container Borders and Container Border
+//                Colour…: a light border on every container, per workspace. AI-assisted
+//                implementation via Anthropic Claude Code.
+//   2026-12-04 - J.J. Boyd (KG4VCF), Containers > Canvas Background Colour… / Default Canvas
+//                Background: the empty canvas's colour, per workspace. AI-assisted
+//                implementation via Anthropic Claude Code.
+//                AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-04 - J.J. Boyd (KG4VCF), pan container plan phase 3 (decision D4): a pan shown nowhere
+//                takes no local spectrum frames; the stack retires lent pans in place at close.
+//                AI-assisted implementation via Anthropic Claude Code.
 //   2026-12-04 - Workspace profile switch: the applet effective-visibility
 //                handler no longer reconciles the whole workspace once per
 //                applet (11 extra passes, about 3 s of each switch). J.J. Boyd
@@ -1641,6 +1664,8 @@ warren@wpratt.com
 #include "core/LogCategories.h"
 #include "containers/ContainerManager.h"
 #include "containers/EdgeDockStrip.h"
+#include "containers/PanadapterContent.h"
+#include "containers/ButtonColours.h"
 #include "containers/WorkspaceProfiles.h"
 #include "containers/WorkspaceProfilesDialog.h"
 #include "gui/widgets/DimCover.h"
@@ -1843,6 +1868,7 @@ warren@wpratt.com
 #include <QLabel>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
+#include <QColorDialog>
 #include <QSplitter>
 #include <QDateTime>
 #include <QPainter>
@@ -2779,6 +2805,11 @@ MainWindow::~MainWindow()
         m_meterPoller->setRadioStatus(nullptr);
     }
     if (m_radioModel && m_radioModel->meterPoller()==m_meterPoller) { m_radioModel->setMeterPoller(nullptr); }
+    // Pan container plan: the containers go first, and each Panadapter item
+    // hands its pan back as it dies. From here the stack retires such a pan
+    // in place, in the window it is drawn in, instead of moving its native
+    // GPU surface back into this closing window.
+    if (m_panStack) { m_panStack->beginShutdown(); }
     if (m_containerManager) {
         auto* registry=m_containerManager->contentRegistry();
         if (m_radioModel && m_radioModel->containerManager()==m_containerManager) { m_radioModel->setContainerManager(nullptr); }
@@ -10835,6 +10866,13 @@ void MainWindow::dispatchFftFrameToPans(int streamIndex,
         // one's frames are another band's, and against this pan's one DDC
         // center they would alternate with its own, frame by frame.
         if (!panShowsStream(panId, streamIndex)) { continue; }
+        // Pan container plan phase 3 (decision D4): a pan shown nowhere
+        // takes no frames, so its reduction thread rests. The stream's
+        // engine keeps running: auto-AGC, the noise floor, Max Bin and the
+        // mini filter displays are fed from it above, not through a pan.
+        // isPanShown turns false only after the stack's hidden grace, so a
+        // float, dock or container move never starves a pan.
+        if (!m_panStack->isPanShown(panId)) { continue; }
         if (SpectrumWidget* sw = m_panStack->spectrum(panId)) {
             // R-R3-46 / R-R3-11: the receive offset of this stream's ADC
             // (unchanged values return early in setStationCalOffsetDb).
@@ -11457,6 +11495,7 @@ void MainWindow::buildUI()
 
     // Zoom slider bar below spectrum
     auto* zoomBar = new QSlider(Qt::Horizontal, m_panColumn);
+    zoomBar->setObjectName(QStringLiteral("panZoomBar"));
     zoomBar->setRange(1, 768);
     zoomBar->setValue(768);
     zoomBar->setFixedHeight(20);
@@ -14892,6 +14931,14 @@ void MainWindow::populateDefaultMeter()
         // The copy hides each row, and the Phone and CW buttons, from its
         // entry, and opens on the page that entry names.
         registerPhoneCwSectionContent(*registry, m_phoneCwApplet);
+        // Pan container plan phase 1: a panadapter as container content.
+        // The item borrows the live pan from m_panStack, which keeps owning
+        // it (docs/architecture/2026-12-04-pan-container-workspace-plan.md).
+        PanadapterContent::registerContent(*registry, m_panStack);
+        // Roundtable controls takes the operator's button colours, like the
+        // TX Keying, VOX and Chain items (ButtonColours).
+        registry->declareProperties(QStringLiteral("applet:roundtable_controls"), ButtonColours::properties());
+        registry->setButtonColoured(QStringLiteral("applet:roundtable_controls"));
     }
     runtimeBatch.reset();
     if (auto* host = m_containerManager->contentHost(c0->id())) { host->setBannerMenu(m_bannerAppletsMenu); }
@@ -14921,6 +14968,35 @@ void MainWindow::setupWorkspaceProfiles()
     connect(m_workspaceProfiles, &WorkspaceProfiles::profileError, this, [this](const QString& error) {
         showToast(tr("Workspace profile: %1").arg(error), ToastSeverity::Warning, 6000);
     });
+    // Copy to Workspace: every profile but the one on screen.
+    m_containerManager->setCopyTargets([profiles = QPointer<WorkspaceProfiles>(m_workspaceProfiles)] {
+        QVector<std::pair<QString, QString>> targets;
+        if (!profiles) {
+            return targets;
+        }
+        for (const QString& id : profiles->ids()) {
+            if (id != profiles->activeId()) {
+                targets.append({id, profiles->name(id)});
+            }
+        }
+        return targets;
+    });
+    connect(m_containerManager, &ContainerManager::copyToWorkspaceRequested, this,
+            [this](const QString& containerId, const QString& profileId) {
+                const auto result = m_workspaceProfiles->copyContainerTo(containerId, profileId);
+                if (!result.ok()) {
+                    // profileError has shown the reason.
+                    return;
+                }
+                const QString name = m_workspaceProfiles->name(profileId);
+                if (result.skipped.isEmpty()) {
+                    showToast(tr("Copied to %1").arg(name), ToastSeverity::Info, 3000);
+                } else {
+                    showToast(tr("Copied to %1, without %2: that workspace already shows it")
+                                  .arg(name, result.skipped.join(QStringLiteral(", "))),
+                              ToastSeverity::Warning, 6000);
+                }
+            });
     // The rail rests as the active badge just left of the centre title
     // and fans out on hover, click or Tab. The title label is found by
     // its text: TitleBar has no accessor for it.
@@ -15958,7 +16034,12 @@ void MainWindow::buildMenuBar()
             {
                 // A refusal is shown in the box below, not also as a toast.
                 const ContainerManager::RefusalShownByCaller boxShowsRefusal(*m_containerManager);
-                c = m_containerManager->createContainer(1, DockMode::Floating);
+                // On a blank canvas (main pan area off) a new container is
+                // placed free on the canvas; otherwise a window, as before.
+                const DockMode mode = m_containerManager->workspaceStore()
+                        && !m_containerManager->panAreaShown()
+                    ? DockMode::OverlayDocked : DockMode::Floating;
+                c = m_containerManager->createContainer(1, mode);
             }
             if (!c) {
                 // A refused save otherwise shows only as a toast that floating
@@ -16045,6 +16126,73 @@ void MainWindow::buildMenuBar()
             QSignalBlocker block(gridAction);
             gridAction->setChecked(on);
         });
+        // Pan container plan phase 2: the console's own pan stack can be
+        // switched off per workspace. Its column stays as an empty canvas
+        // for free containers, and a pan can still be shown in a container
+        // (the Panadapter item). Pans left in the hidden stack count as
+        // shown nowhere, so phase 3 rests them.
+        QAction* panAreaAction = containersMenu->addAction(QStringLiteral("Show Main &Pan Area"));
+        panAreaAction->setObjectName(QStringLiteral("containersShowMainPanArea"));
+        panAreaAction->setCheckable(true);
+        panAreaAction->setToolTip(QStringLiteral(
+            "Off: the main window keeps no panadapters of its own. Add a Panadapter item to a "
+            "container to show one. Saved with the workspace profile."));
+        const auto applyPanArea = [this, panAreaAction](bool shown) {
+            {
+                QSignalBlocker block(panAreaAction);
+                panAreaAction->setChecked(shown);
+            }
+            if (m_panStack) { m_panStack->setVisible(shown); }
+            // The zoom slider sits under the stack in the same column and
+            // zooms the active pan there. Left alone it was the column's
+            // only item and floated in the middle of the empty canvas.
+            if (m_zoomBar) { m_zoomBar->setVisible(shown); }
+        };
+        applyPanArea(m_containerManager->panAreaShown());
+        connect(panAreaAction, &QAction::toggled, m_containerManager, &ContainerManager::setPanAreaShown);
+        connect(m_containerManager, &ContainerManager::panAreaShownChanged, this, applyPanArea);
+        // The canvas's colour, per workspace: what shows behind free
+        // containers where the main pan area is (Blank Canvas, or Show Main
+        // Pan Area off). With the pans shown they cover it.
+        QAction* canvasColorAction = containersMenu->addAction(
+            QStringLiteral("Canvas &Background Colour\u2026"));
+        canvasColorAction->setObjectName(QStringLiteral("containersCanvasColor"));
+        canvasColorAction->setToolTip(QStringLiteral(
+            "The colour behind your containers where the main pan area is, when it is off. "
+            "Saved with the workspace profile."));
+        QAction* canvasDefaultAction = containersMenu->addAction(
+            QStringLiteral("Default Canvas Background"));
+        canvasDefaultAction->setObjectName(QStringLiteral("containersCanvasColorDefault"));
+        const auto applyCanvasColor = [this, canvasDefaultAction](const QColor& color) {
+            canvasDefaultAction->setEnabled(color.isValid());
+            if (!m_panColumn) { return; }
+            // A style-sheet rule, not a palette: the window is styled by
+            // style sheets, and re-polishing during startup put back the
+            // palette the column had before, so a colour set by palette was
+            // lost on every launch (bench report 2026-12-05). The rule names
+            // the column alone, so its children keep their own look.
+            m_panColumn->setAttribute(Qt::WA_StyledBackground, color.isValid());
+            m_panColumn->setStyleSheet(color.isValid()
+                ? QStringLiteral("QWidget#panColumn { background: %1; }")
+                      .arg(color.name(QColor::HexRgb))
+                : QString());
+        };
+        applyCanvasColor(m_containerManager->canvasColor());
+        connect(canvasColorAction, &QAction::triggered, this, [this]() {
+            const QColor current = m_containerManager->canvasColor();
+            // Qt's own dialog, not the macOS colour panel: the panel works in
+            // the display's colour space and handed back a converted --
+            // lighter -- colour each time it was opened on the current one
+            // (bench report 2026-12-05). The display pill's swatch already
+            // avoids it for the same kind of reason.
+            const QColor chosen = QColorDialog::getColor(
+                current.isValid() ? current : QColor(Style::kAppBg), this,
+                QStringLiteral("Canvas Background Colour"), QColorDialog::DontUseNativeDialog);
+            if (chosen.isValid()) { m_containerManager->setCanvasColor(chosen); }
+        });
+        connect(canvasDefaultAction, &QAction::triggered, m_containerManager,
+                [this]() { m_containerManager->setCanvasColor(QColor()); });
+        connect(m_containerManager, &ContainerManager::canvasColorChanged, this, applyCanvasColor);
         // Named arrangements: switch, save and share them.
         QAction* profilesAction = containersMenu->addAction(QStringLiteral("Manage Workspace &Profiles\u2026"));
         profilesAction->setObjectName(QStringLiteral("containersManageProfiles"));
