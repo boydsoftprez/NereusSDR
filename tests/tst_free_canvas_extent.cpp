@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original offscreen regression for the free canvas extent.
 // Modification history (NereusSDR):
+//   2026-12-10 - Scale to Window: setScale shows the object and the extent
+//                 scaled and keeps the logical rect. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-09 - The free canvas minimum follows where its views are now:
 //                a view's earlier, larger boundary (a native window's
 //                geometry before it settles) no longer keeps the canvas
@@ -108,6 +111,24 @@ class TstFreeCanvasExtent : public QObject
     Q_OBJECT
 
 private slots:
+    // Scale to Window: the object is shown at the scale, margin included,
+    // and its logical rect (what is saved) is unchanged.
+    void scaleShowsTheObjectScaledAndKeepsItsRect()
+    {
+        Canvas canvas;
+        const QRect shown = canvas.view->geometry();
+        const int minimum = canvas.surface->minimumWidth();
+        QCOMPARE(shown.size(), QSize(420, 49));
+        canvas.surface->setScale(0.5);
+        settle();
+        QCOMPARE(canvas.view->size(), QSize(210, 25));
+        QVERIFY(std::abs(canvas.view->x() - shown.x() / 2) <= 1);
+        QVERIFY2(std::abs(canvas.surface->minimumWidth() - minimum / 2) <= 1, qPrintable(QStringLiteral("%1 then %2").arg(minimum).arg(canvas.surface->minimumWidth())));
+        QCOMPARE(canvas.surface->logicalRect(QStringLiteral("meter")), QRectF(0, 0, 420, 49));
+        canvas.surface->setScale(1.0);
+        settle();
+        QCOMPARE(canvas.view->geometry(), shown);
+    }
     void minimumFollowsTheViewsWhereTheyAreNow()
     {
         QWidget host;

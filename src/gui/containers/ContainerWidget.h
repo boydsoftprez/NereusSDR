@@ -21,6 +21,9 @@
 //                 had stayed where the container was, and under a
 //                 container it was raised over. Brian Sutton (W4KZO),
 //                 AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-10 - Scale to Window: setWindowScale multiplies the content
+//                 zoom shown; contentZoom() stays the operator's, as saved.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-05 - Container borders: one workspace switch puts a light border
 //                 on every container (colour chosen once), saved per
 //                 profile. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -344,6 +347,11 @@ public:
     /// without zooming. Saved per container (config "zoom").
     void setContentZoom(double zoom);
     double contentZoom() const { return m_contentZoom; }
+    /// Scale to Window (JJ, 2026-12-10): the factor the manager shows this
+    /// free container at to fit the window. The content is shown zoomed by
+    /// contentZoom() times this; neither is saved through it.
+    void setWindowScale(double scale);
+    double windowScale() const { return m_windowScale; }
     bool edgeMovesOffered() const { return m_edgeMovesOffered; }
 
     // --- Axis Lock ---
@@ -702,6 +710,7 @@ private:
     bool m_freeSizing{false};
     bool m_edgeMovesOffered{true};
     double m_contentZoom{1.0};
+    double m_windowScale{1.0};
     double m_zoomStart{1.0};
     bool m_zoomResize{false};
 

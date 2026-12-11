@@ -9,6 +9,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-10 - Scale to Window, per workspace: free containers are shown
+//                 scaled to fit the pane, proportions kept and centred, no
+//                 smaller than half size; their content zooms with them.
+//                 Places are still saved at the size they were laid out
+//                 for. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code.
 //   2026-12-05 - Container borders: one workspace switch puts a light border
 //                 on every container (colour chosen once), saved per
 //                 profile. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -344,6 +350,15 @@ public:
     /// canvasColorChanged follows every reconcile that changes it.
     void setCanvasColor(const QColor& color);
     QColor canvasColor() const;
+    /// Scale to Window (WorkspaceArrangement::scaleToWindow), saved per
+    /// workspace: free containers grow and shrink with the pane, the
+    /// layout's proportions kept (kMinWindowScale at the least).
+    /// canvasScaleToWindowChanged follows every reconcile that changes it.
+    void setCanvasScaleToWindow(bool on);
+    bool canvasScaleToWindow() const;
+    /// The smallest Scale to Window shows a layout at (JJ, 2026-12-10).
+    /// Below it the containers are held inside the pane as without it.
+    static constexpr double kMinWindowScale = 0.5;
     // Test and preview seam: the target bands and a destination preview
     // at `edge`, `index`, as during a header drag.
     void showDropPreviewForTest(DockEdge edge, int index);
@@ -519,6 +534,7 @@ signals:
     void panAreaShownChanged(bool shown);
     void groupSelectionChanged(const QStringList& ids);
     void canvasColorChanged(const QColor& color);
+    void canvasScaleToWindowChanged(bool on);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -622,6 +638,11 @@ private:
     QPoint moveGroupBy(QPoint delta);
     bool handleSelectionBand(QEvent* event);
     QString m_canvasColorAnnounced;
+    // The Scale to Window state last announced.
+    bool m_scaleToWindowAnnounced = false;
+    // Scale to Window: a free container's live rect, shown scaled for the
+    // pane now, as the place it stands for at its remembered pane.
+    QRect unscaledPlace(const QString& id, const QRect& live) const;
     bool m_transmitting = false;
     // Hide when slice not open: the open slice ids, once any is reported.
     QSet<int> m_openSlices;

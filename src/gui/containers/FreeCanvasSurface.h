@@ -1,6 +1,10 @@
 #pragma once
 // no-port-check: NereusSDR-original native free-placement presentation.
 // Modification history (NereusSDR):
+//   2026-12-10 - setScale: Scale to Window shows the objects scaled; their
+//                 rects stay in the layout's own units and a drag is
+//                 converted back to them. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-08 - Workspace preview only: the header's hide button hides the
 //                 entry or container (Containers > Hidden brings it back).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -31,6 +35,10 @@ public:
     QRect entryBoundary(const QString&) const;
     int contentHeight() const;
     void selectEntry(const QString&);
+    // Scale to Window: the objects are shown at this factor of their
+    // logical rects. The rects, and what is saved, do not change.
+    void setScale(double scale);
+    double scale() const {return m_scale;}
 signals:
     void entrySelected(const QString&);
     void geometryEdited(const QString&,const QRectF&);
@@ -67,5 +75,6 @@ private:
     QString m_selected, m_active;
     QPointer<QWidget> m_capture;
     bool m_resizing=false, m_presentationSyncQueued=false;
+    double m_scale=1.0;
 };
 }

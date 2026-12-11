@@ -1,6 +1,10 @@
 #pragma once
 // no-port-check: NereusSDR-original GUI presentation value records.
 // Modification history (NereusSDR):
+//   2026-12-10 - WorkspaceArrangement::scaleToWindow: free containers on
+//                 the canvas scale with the window, proportions kept, per
+//                 workspace. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-05 - Container borders: one workspace switch puts a light border
 //                 on every container (colour chosen once), saved per
 //                 profile. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -151,10 +155,14 @@ struct WorkspaceArrangement {
     // The colour of that canvas (where the main pan area is), "#rrggbb".
     // Empty is the window's own background. Not written while empty.
     QString canvasColor;
+    // Scale to Window: free containers grow and shrink with the window, the
+    // layout's proportions kept. Not written while false.
+    bool scaleToWindow = false;
     QJsonObject extensions;
     bool isEmpty() const
     {
-        return strips.isEmpty() && !gridAlignment && !panAreaHidden && canvasColor.isEmpty() && extensions.isEmpty();
+        return strips.isEmpty() && !gridAlignment && !panAreaHidden && canvasColor.isEmpty() && !scaleToWindow
+            && extensions.isEmpty();
     }
     bool operator==(const WorkspaceArrangement&) const = default;
 };

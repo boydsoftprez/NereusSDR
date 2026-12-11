@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original lossless presentation JSON codec.
 // Modification history (NereusSDR):
+//   2026-12-10 - WorkspaceArrangement::scaleToWindow ("scaleToWindow",
+//                 written only when true). J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-12-05 - Container borders: one workspace switch puts a light border
 //                 on every container (colour chosen once), saved per
 //                 profile. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -63,7 +66,7 @@ const QStringList kContainerFields{"id", "name", "contents", "layout", "dockMode
                                    "qrzCollapsed", "config"};
 const QStringList kScreenFields{"name", "serial", "geometry"};
 const QStringList kHomeFields{"dockMode", "edge", "before", "after", "geometry", "geometryPane"};
-const QStringList kArrangementFields{"strips", "gridAlignment", "panAreaHidden", "canvasColor"};
+const QStringList kArrangementFields{"strips", "gridAlignment", "panAreaHidden", "canvasColor", "scaleToWindow"};
 const QStringList kStripFields{"thickness", "extents"};
 
 // Edge names as saved. Right is the default and is never written.
@@ -308,6 +311,9 @@ bool decodeArrangement(const QJsonValue& value, WorkspaceArrangement& arrangemen
     if (!boolField(object, "panAreaHidden", arrangement.panAreaHidden)) {
         return false;
     }
+    if (!boolField(object, "scaleToWindow", arrangement.scaleToWindow)) {
+        return false;
+    }
     if (object.contains("canvasColor")) {
         const QJsonValue color = object["canvasColor"];
         if (!color.isString() || !QColor::isValidColorName(color.toString())) {
@@ -377,6 +383,9 @@ QJsonObject encodeArrangement(const WorkspaceArrangement& arrangement)
     }
     if (!arrangement.canvasColor.isEmpty()) {
         object["canvasColor"] = arrangement.canvasColor;
+    }
+    if (arrangement.scaleToWindow) {
+        object["scaleToWindow"] = true;
     }
     return object;
 }

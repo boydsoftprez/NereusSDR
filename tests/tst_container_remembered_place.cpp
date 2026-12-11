@@ -1,5 +1,10 @@
 // no-port-check: NereusSDR-original offscreen regressions for the place the operator gave a container.
 // Modification history (NereusSDR):
+//   2026-12-10 - Scale to Window: the layout is shown scaled to the pane,
+//                 proportions kept, centred, no smaller than half; nothing is
+//                 saved for it, and a drag on the scaled layout is saved at
+//                 the layout's own size. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-27 - Reloading a blocked store restores the saved placement
 //                 even without a manager error. J.J. Boyd (KG4VCF),
 //                 AI-assisted via OpenAI Codex.
@@ -424,6 +429,97 @@ private slots:
                                   kSaveTimeoutMs);
         // The pane it was placed in is saved with it.
         QCOMPARE(storedPane(store, QStringLiteral("a")), std::optional<QSize>(kPaneSize));
+    }
+
+    // Scale to Window: the layout follows the pane, proportions kept, and
+    // the content zooms with it. Nothing is saved for it.
+    void scaleToWindowScalesTheLayoutAndSavesNothing()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("scale.settings")));
+        ContainerWorkspaceStore store(settings);
+        Rig rig(store);
+        QVERIFY(rig.show());
+        const QRect wide(100, 80, 600, 250);
+        ContainerDocument a = freeContainer(QStringLiteral("a"), wide);
+        a.geometryPane = kPaneSize;
+        WorkspaceDocument document = workspace({a});
+        document.arrangement.scaleToWindow = true;
+        QCOMPARE(rig.manager->commitWorkspace(document, 0).status, CommitStatus::Saved);
+        QVERIFY(rig.settleCapture());
+        QVERIFY(rig.manager->canvasScaleToWindow());
+        QCOMPARE(rig.shown(QStringLiteral("a")), wide);
+        const QByteArray before = ContainerDocumentCodec::encode(store.snapshot());
+
+        // 0.8 of the layout's pane, both ways: everything at 0.8.
+        QVERIFY(rig.resizePane(QSize(800, 560)));
+        rig.manager->updateDockedPositions(rig.pane->width(), rig.pane->height());
+        QCOMPARE(rig.shown(QStringLiteral("a")), QRect(80, 64, 480, 200));
+        ContainerWidget* c = rig.manager->container(QStringLiteral("a"));
+        QCOMPARE(c->windowScale(), 0.8);
+        QCOMPARE(c->contentZoom(), 1.0);
+
+        // Wider than the layout's shape: the height sets the scale (0.5)
+        // and the layout is centred across.
+        QVERIFY(rig.resizePane(QSize(900, 350)));
+        rig.manager->updateDockedPositions(rig.pane->width(), rig.pane->height());
+        QCOMPARE(rig.shown(QStringLiteral("a")), QRect(50 + 200, 40, 300, 125));
+
+        // Never below half size: held inside the pane instead.
+        QVERIFY(rig.resizePane(QSize(300, 200)));
+        rig.manager->updateDockedPositions(rig.pane->width(), rig.pane->height());
+        QCOMPARE(c->windowScale(), ContainerManager::kMinWindowScale);
+        QCOMPARE(rig.shown(QStringLiteral("a")).width(), 300);
+        QVERIFY2(rig.pane->rect().contains(rig.shown(QStringLiteral("a"))), "a is wholly inside the pane");
+
+        QVERIFY(rig.resizePane(kPaneSize));
+        rig.manager->updateDockedPositions(rig.pane->width(), rig.pane->height());
+        QCOMPARE(rig.shown(QStringLiteral("a")), wide);
+        QVERIFY(rig.settleCapture());
+        QCOMPARE(ContainerDocumentCodec::encode(store.snapshot()), before);
+
+        // Off again: shown at its place as without it, at zoom 1.
+        rig.manager->setCanvasScaleToWindow(false);
+        QVERIFY(!rig.manager->canvasScaleToWindow());
+        QVERIFY(rig.resizePane(QSize(800, 560)));
+        rig.manager->updateDockedPositions(rig.pane->width(), rig.pane->height());
+        QCOMPARE(c->windowScale(), 1.0);
+        QCOMPARE(rig.shown(QStringLiteral("a")).size(), wide.size());
+    }
+
+    // Scale to Window: a drag on the scaled layout is saved at the layout's
+    // own size, with the layout's pane, so the rest of it stays put.
+    void dragOnAScaledLayoutIsSavedAtTheLayoutsSize()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("scaledrag.settings")));
+        ContainerWorkspaceStore store(settings);
+        Rig rig(store);
+        QVERIFY(rig.show());
+        const QRect wide(100, 80, 600, 250);
+        ContainerDocument a = freeContainer(QStringLiteral("a"), wide);
+        a.geometryPane = kPaneSize;
+        WorkspaceDocument document = workspace({a});
+        document.arrangement.scaleToWindow = true;
+        QCOMPARE(rig.manager->commitWorkspace(document, 0).status, CommitStatus::Saved);
+        QVERIFY(rig.settleCapture());
+        QVERIFY(rig.resizePane(QSize(800, 560)));
+        rig.manager->updateDockedPositions(rig.pane->width(), rig.pane->height());
+        QCOMPARE(rig.shown(QStringLiteral("a")), QRect(80, 64, 480, 200));
+
+        auto* bar = rig.manager->container(QStringLiteral("a"))->findChild<QWidget*>(QStringLiteral("containerTitleBar"));
+        QVERIFY(bar);
+        dragBy(bar, QPoint(40, 32));
+        QCOMPARE(rig.shown(QStringLiteral("a")), QRect(120, 96, 480, 200));
+        QVERIFY(rig.settleCapture());
+        QTRY_COMPARE_WITH_TIMEOUT(storedGeometry(store, QStringLiteral("a")), wide.translated(50, 40),
+                                  kSaveTimeoutMs);
+        QCOMPARE(storedPane(store, QStringLiteral("a")), std::optional<QSize>(kPaneSize));
+        // Still shown where it was dropped.
+        rig.manager->updateDockedPositions(rig.pane->width(), rig.pane->height());
+        QCOMPARE(rig.shown(QStringLiteral("a")), QRect(120, 96, 480, 200));
     }
 
     // A press and release with no move re-bases nothing, even while the

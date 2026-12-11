@@ -28,6 +28,9 @@
 //                 (restackNativeViews): a Clock raised over Tattletales drew
 //                 its frame on top and its face under the meters. Brian
 //                 Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-10 - Scale to Window: setWindowScale multiplies the content
+//                 zoom shown; contentZoom() stays the operator's, as saved.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-05 - The Border setting shows: the content is held inside the
 //                 edge (it painted over it), the frame rule names the class
 //                 as Qt matches it (NereusSDR--ContainerWidget), and the
@@ -324,6 +327,7 @@ mw0lge@grange-lane.co.uk
 #include <QScopedValueRollback>
 #include <QScreen>
 #include <algorithm>
+#include <cmath>
 
 namespace NereusSDR {
 
@@ -1160,7 +1164,18 @@ void ContainerWidget::setContentZoom(double zoom)
     zoom = std::clamp(zoom, WidgetZoom::kMinimum, WidgetZoom::kMaximum);
     m_contentZoom = zoom;
     if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
-        host->setContentZoom(zoom);
+        host->setContentZoom(zoom * m_windowScale);
+    }
+}
+
+void ContainerWidget::setWindowScale(double scale)
+{
+    if (!(scale > 0.0) || std::abs(scale - m_windowScale) < 1e-6) {
+        return;
+    }
+    m_windowScale = scale;
+    if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
+        host->setContentZoom(m_contentZoom * m_windowScale);
     }
 }
 
@@ -1198,7 +1213,7 @@ void ContainerWidget::setContent(QWidget* widget)
     m_content = widget;
     if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
         host->setFreeSizing(m_freeSizing);
-        host->setContentZoom(m_contentZoom);
+        host->setContentZoom(m_contentZoom * m_windowScale);
     }
     if (m_content) {
         m_content->setParent(m_contentHolder);

@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original presentation document contract tests.
 // Modification history (NereusSDR):
+//   2026-12-10 - Scale to Window (arrangement scaleToWindow) round-trips,
+//                 written only when true. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-12-03 - qrzCollapsed is written only when true, and a document
 //                 without the key loads unfolded. Brian Sutton (W4KZO),
 //                 AI-assisted via xAI Grok.
@@ -836,6 +839,25 @@ private slots:
             root["arrangement"] = QJsonObject{{"canvasColor", bad}};
             QVERIFY(!ContainerDocumentCodec::decode(QJsonDocument(root).toJson()).ok);
         }
+    }
+    // Scale to Window, per workspace: written only while on, and only a
+    // boolean is accepted.
+    void scaleToWindowRoundTripsAndRejectsNonBooleans()
+    {
+        WorkspaceDocument doc = sample();
+        QVERIFY(!QJsonDocument::fromJson(ContainerDocumentCodec::encode(doc)).object()["arrangement"]
+                     .toObject().contains("scaleToWindow"));
+        doc.arrangement.scaleToWindow = true;
+        QVERIFY(!doc.arrangement.isEmpty());
+        const QByteArray json = ContainerDocumentCodec::encode(doc);
+        const DocumentResult decoded = ContainerDocumentCodec::decode(json);
+        QVERIFY2(decoded.ok, qPrintable(decoded.error));
+        QVERIFY(decoded.document.arrangement.scaleToWindow);
+        QCOMPARE(decoded.document, doc);
+
+        QJsonObject root = QJsonDocument::fromJson(json).object();
+        root["arrangement"] = QJsonObject{{"scaleToWindow", "yes"}};
+        QVERIFY(!ContainerDocumentCodec::decode(QJsonDocument(root).toJson()).ok);
     }
     void unknownEdgeIsRejected()
     {

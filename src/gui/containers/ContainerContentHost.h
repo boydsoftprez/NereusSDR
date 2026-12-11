@@ -1,6 +1,9 @@
 #pragma once
 // no-port-check: NereusSDR-original committed mixed-content projection.
 // Modification history (NereusSDR):
+//   2026-12-10 - Container zoom (the corner grip, and Scale to Window)
+//                 scales a free canvas's objects too. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-05 - Button colours for container items (ButtonColours): TX
 //                 Keying, VOX and Chain and Roundtable controls take the RX
 //                 Filter item's five colour choices. J.J. Boyd (KG4VCF),
@@ -93,7 +96,8 @@ public:
     void setFreeSizing(bool on);
     /// Container zoom: the stacked rows (applets and widget items) zoomed by
     /// `zoom` (WidgetZoom). Meter runs are left out; their heights are the
-    /// host's own. A free canvas is not zoomed.
+    /// host's own. A free canvas is not zoomed; its objects are shown
+    /// scaled by `zoom` instead (FreeCanvasSurface::setScale).
     void setContentZoom(double zoom);
     double contentZoom() const { return m_zoom; }
     bool needsReconcile(const ContainerDocument& document) const;

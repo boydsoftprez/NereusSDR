@@ -18,6 +18,10 @@
 //   2026-12-06: "Connected as" shows the radio model NereusSDR treats the
 //               radio as (Connections, Radio Info, status line). DH1KLM,
 //               AI-assisted via OpenAI Codex.
+//   2026-12-10 - Containers > Scale Canvas to Window, per workspace: free
+//                 containers grow and shrink with the window, proportions
+//                 kept. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code.
 //   2026-12-06: View menu: Show Band Edges and Show Band Plan Edges.
 //               DH1KLM, AI-assisted via OpenAI Codex.
 //   2026-12-05: Issue #813: entering Hz/bin starts from rate / FFT size;
@@ -16167,6 +16171,21 @@ void MainWindow::buildMenuBar()
         connect(canvasDefaultAction, &QAction::triggered, m_containerManager,
                 [this]() { m_containerManager->setCanvasColor(QColor()); });
         connect(m_containerManager, &ContainerManager::canvasColorChanged, this, applyCanvasColor);
+        // Scale to Window, per workspace (JJ, 2026-12-10): the free
+        // containers grow and shrink with the window, proportions kept.
+        QAction* scaleAction = containersMenu->addAction(QStringLiteral("&Scale Canvas to Window"));
+        scaleAction->setObjectName(QStringLiteral("containersCanvasScaleToWindow"));
+        scaleAction->setCheckable(true);
+        scaleAction->setToolTip(QStringLiteral(
+            "On: your free containers grow and shrink with the window, keeping the layout's "
+            "proportions (down to half size). Saved with the workspace profile."));
+        const auto applyScale = [scaleAction](bool on) {
+            QSignalBlocker block(scaleAction);
+            scaleAction->setChecked(on);
+        };
+        applyScale(m_containerManager->canvasScaleToWindow());
+        connect(scaleAction, &QAction::toggled, m_containerManager, &ContainerManager::setCanvasScaleToWindow);
+        connect(m_containerManager, &ContainerManager::canvasScaleToWindowChanged, this, applyScale);
         // Named arrangements: switch, save and share them.
         QAction* profilesAction = containersMenu->addAction(QStringLiteral("Manage Workspace &Profiles\u2026"));
         profilesAction->setObjectName(QStringLiteral("containersManageProfiles"));
