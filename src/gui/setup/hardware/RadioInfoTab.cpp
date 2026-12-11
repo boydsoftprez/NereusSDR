@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06: "Connected as" shows the radio model NereusSDR treats the
+//               radio as (Connections, Radio Info, status line). DH1KLM,
+//               AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -138,6 +141,7 @@ RadioInfoTab::RadioInfoTab(RadioModel* model, QWidget* parent)
     form->setLabelAlignment(Qt::AlignRight);
 
     m_boardLabel    = new QLabel(QStringLiteral("–"), identGroup);
+    m_connectedAsLabel = new QLabel(QStringLiteral("–"), identGroup);
     m_protocolLabel = new QLabel(QStringLiteral("–"), identGroup);
     m_adcCountLabel = new QLabel(QStringLiteral("–"), identGroup);
     m_maxRxLabel    = new QLabel(QStringLiteral("–"), identGroup);
@@ -145,7 +149,7 @@ RadioInfoTab::RadioInfoTab(RadioModel* model, QWidget* parent)
     m_macLabel      = new QLabel(QStringLiteral("–"), identGroup);
     m_ipLabel       = new QLabel(QStringLiteral("–"), identGroup);
 
-    for (QLabel* lbl : {m_boardLabel, m_protocolLabel, m_adcCountLabel,
+    for (QLabel* lbl : {m_boardLabel, m_connectedAsLabel, m_protocolLabel, m_adcCountLabel,
                         m_maxRxLabel, m_firmwareLabel, m_macLabel, m_ipLabel}) {
         lbl->setTextInteractionFlags(Qt::TextSelectableByMouse);
     }
@@ -159,6 +163,7 @@ RadioInfoTab::RadioInfoTab(RadioModel* model, QWidget* parent)
     m_ipLabel->setProperty("nereusSetupId", "hardware.radioInfo.ip");
 
     form->addRow(tr("Board:"),      m_boardLabel);
+    form->addRow(tr("Connected as:"), m_connectedAsLabel);
     form->addRow(tr("Protocol:"),   m_protocolLabel);
     form->addRow(tr("ADC count:"),  m_adcCountLabel);
     form->addRow(tr("Max RX:"),     m_maxRxLabel);
@@ -276,6 +281,7 @@ void RadioInfoTab::populate(const RadioInfo& info, const BoardCapabilities& caps
     // Core's Setup description publishes (radioInfoFacts).
     const RadioInfoFacts facts = radioInfoFacts(info, caps, model);
     m_boardLabel->setText(facts.board);
+    m_connectedAsLabel->setText(QString::fromLatin1(displayName(model)));
     m_protocolLabel->setText(facts.protocol);
     m_adcCountLabel->setText(facts.adcCount);
     m_maxRxLabel->setText(facts.maxRx);
