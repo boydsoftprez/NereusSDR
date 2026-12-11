@@ -26,6 +26,13 @@
 //                 whole and at the same place, into another workspace
 //                 profile. Brian Sutton (W4KZO), AI-assisted via Claude Code
 //                 / Opus 5.5.
+//   2026-12-09: roundtablePeekHostFor's comment: the canvas inspector is a
+//               native window on macOS; the Intel detach is off for now.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-08: On a Blank Canvas the Roundtable inspector lives on the
+//               canvas, anchored to its pan (roundtablePeekHostFor,
+//               rehomeRoundtablePeek): a drag can take it off the pan.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-06: View menu: Show Band Edges and Show Band Plan Edges.
 //               DH1KLM, AI-assisted via OpenAI Codex.
 //   2026-12-05: Issue #813: entering Hz/bin starts from rate / FFT size;
@@ -8261,7 +8268,7 @@ void MainWindow::wirePanRoundtableTags()
             connect(sw, &SpectrumWidget::roundtableMessagesRequested, this, &MainWindow::openRoundtableMessages);
             connect(sw, &SpectrumWidget::roundtableReportsRequested, this, &MainWindow::openRoundtableReports);
             connect(sw, &SpectrumWidget::roundtableInspectorSpotChanged, this, [this, sw]() {
-                if (m_roundtablePeek && m_roundtablePeek->parentWidget() == sw) { updateRoundtableInspectorSpot(); }
+                if (m_roundtablePeek && m_roundtablePeek->anchor() == sw) { updateRoundtableInspectorSpot(); }
             });
             connect(sw, &SpectrumWidget::roundtableSignalFormatCycled, this, [this]() {
                 if (RoundtableModel* model = m_radioModel ? m_radioModel->roundtableModel() : nullptr) {
@@ -8489,9 +8496,40 @@ bool MainWindow::viewRoundtableFrequency(SpectrumWidget* pan, const QString& con
     return true;
 }
 
+// On a Blank Canvas the inspector lives on the canvas, so a drag can take it off
+// its pan; anywhere else it stays a child of the pan. On the canvas it asks for a
+// native window on macOS so it stacks over the pan's native spectrum view
+// (RoundtableFrequencyPeek, stackAboveNativeViews). Not where the spectrum is a
+// window of its own (the Intel macOS detach, off for now in
+// PanadapterApplet::retargetDetachedSpectrum): nothing beside it shows over it.
+QWidget* MainWindow::roundtablePeekHostFor(SpectrumWidget* pan) const
+{
+    if (pan && m_panColumn && m_containerManager && !m_containerManager->panAreaShown() && !pan->isWindow()
+        && m_panColumn->isAncestorOf(pan)) {
+        return m_panColumn;
+    }
+    return pan;
+}
+
+// The pan moved, or the workspace became or stopped being a canvas: an inspector
+// whose home is no longer right closes, as a change of pan closes it. The next
+// open builds it in the right place.
+void MainWindow::rehomeRoundtablePeek()
+{
+    if (!m_roundtablePeek) { return; }
+    auto* pan = qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor());
+    if (pan && m_roundtablePeek->parentWidget() == roundtablePeekHostFor(pan)) { return; }
+    m_roundtablePeek->closePeek();
+    if (m_roundtablePeek) {
+        m_roundtablePeek->deleteLater();
+        m_roundtablePeek = nullptr;
+    }
+}
+
 void MainWindow::adoptRoundtablePeek(SpectrumWidget* pan)
 {
-    if (m_roundtablePeek && m_roundtablePeek->parentWidget() != pan) {
+    QWidget* const host = roundtablePeekHostFor(pan);
+    if (m_roundtablePeek && (m_roundtablePeek->anchor() != pan || m_roundtablePeek->parentWidget() != host)) {
         m_roundtablePeek->closePeek();
         m_roundtablePeek->deleteLater();
         m_roundtablePeek = nullptr;
@@ -8503,24 +8541,30 @@ void MainWindow::adoptRoundtablePeek(SpectrumWidget* pan)
         connect(m_roundtablePeekTimer, &QTimer::timeout, this, &MainWindow::sampleRoundtablePeekPan);
     }
     if (m_roundtablePeek) { return; }
-    auto* peek = new RoundtableFrequencyPeek(pan);
+    auto* peek = new RoundtableFrequencyPeek(pan, host);
     m_roundtablePeek = peek;
+    // On a canvas the view outlives a pan that is deleted or moved; guard the pan.
+    const QPointer<SpectrumWidget> guarded(pan);
+    connect(peek, &RoundtableFrequencyPeek::hostChanged, this, &MainWindow::rehomeRoundtablePeek, Qt::QueuedConnection);
     connect(peek, &RoundtableFrequencyPeek::closed, this, &MainWindow::onRoundtablePeekClosed);
     connect(peek, &RoundtableFrequencyPeek::tuneRequested, this, [this]() { tuneRoundtableRoom(m_roundtablePeekContext); });
     connect(peek, &RoundtableFrequencyPeek::messagesRequested, this, [this]() {
         openRoundtableMessages(m_roundtablePeekContext);
     });
     // Back moves nothing: it is your own frequency, in place (D35).
-    connect(peek, &RoundtableFrequencyPeek::backRequested, this, [this, pan]() { showOwnRoundtableInspector(pan); });
-    connect(peek, &RoundtableFrequencyPeek::moreRequested, this, [this, pan](QPoint at) {
-        openRoundtableMenu(pan, m_roundtablePeekContext, at, true);
+    connect(peek, &RoundtableFrequencyPeek::backRequested, this, [this, guarded]() {
+        if (guarded) { showOwnRoundtableInspector(guarded); }
     });
-    connect(peek, &RoundtableFrequencyPeek::foldRowClicked, this, [this, pan](const QString& roomId) {
-        viewRoundtableFrequency(pan, roomId);
+    connect(peek, &RoundtableFrequencyPeek::moreRequested, this, [this, guarded](QPoint at) {
+        if (guarded) { openRoundtableMenu(guarded, m_roundtablePeekContext, at, true); }
     });
-    // Dragged: the pan's tags keep clear of where it stands now.
-    connect(peek, &RoundtableFrequencyPeek::moved, this, [peek, pan]() {
-        pan->setRoundtableInspectorRect(peek->inspectorRect());
+    connect(peek, &RoundtableFrequencyPeek::foldRowClicked, this, [this, guarded](const QString& roomId) {
+        if (guarded) { viewRoundtableFrequency(guarded, roomId); }
+    });
+    // Dragged: the pan's tags keep clear of where it stands now (in the pan's
+    // coordinates, so off the pan on a canvas it keeps nothing clear).
+    connect(peek, &RoundtableFrequencyPeek::moved, this, [peek, guarded]() {
+        if (guarded) { guarded->setRoundtableInspectorRect(peek->inspectorRect()); }
     });
     // Flags raise themselves on every pass; the view stays over them.
     connect(pan, &SpectrumWidget::flagsRaised, peek, [peek]() {
@@ -8569,7 +8613,7 @@ void MainWindow::toggleRoundtableInspector(SpectrumWidget* pan, qint64 hz, const
 {
     if (!pan || hz <= 0 || family.isEmpty()) { return; }
     if (m_roundtablePeek && m_roundtablePeek->isOpen() && !m_roundtablePeek->showsFold()
-        && m_roundtablePeek->parentWidget() == pan && m_roundtablePeek->hz() == static_cast<quint64>(hz)
+        && m_roundtablePeek->anchor() == pan && m_roundtablePeek->hz() == static_cast<quint64>(hz)
         && m_roundtablePeek->family() == family) {
         closeRoundtablePeek();
         return;
@@ -8588,7 +8632,7 @@ void MainWindow::toggleRoundtableFold(SpectrumWidget* pan, const QStringList& ro
         const QSet<QString> clicked(roomIds.cbegin(), roomIds.cend());
         return opened.contains(clicked) || clicked.contains(opened);
     };
-    if (m_roundtablePeek && m_roundtablePeek->showsFold() && m_roundtablePeek->parentWidget() == pan && sameFold()) {
+    if (m_roundtablePeek && m_roundtablePeek->showsFold() && m_roundtablePeek->anchor() == pan && sameFold()) {
         closeRoundtablePeek();
         return;
     }
@@ -8611,7 +8655,7 @@ void MainWindow::toggleRoundtableFold(SpectrumWidget* pan, const QStringList& ro
 
 void MainWindow::updateRoundtableInspectorSpot()
 {
-    auto* pan = m_roundtablePeek ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->parentWidget()) : nullptr;
+    auto* pan = m_roundtablePeek ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor()) : nullptr;
     if (!pan) { return; }
     const SliceModel* active = activeSliceForWindow();
     const SpectrumWidget::RoundtableInspectorSpot spot
@@ -8629,7 +8673,7 @@ void MainWindow::openRoundtableMenu(SpectrumWidget* pan, const QString& context,
     const SliceModel* active = activeSliceForWindow();
     SpectrumWidget::RoundtableMenuOptions options;
     options.fromInspector = fromInspector;
-    options.inspectorOpen = m_roundtablePeek && m_roundtablePeek->isOpen() && m_roundtablePeek->parentWidget() == pan
+    options.inspectorOpen = m_roundtablePeek && m_roundtablePeek->isOpen() && m_roundtablePeek->anchor() == pan
         && m_roundtablePeekContext == context;
     // What the inspector's own button waits on (refreshRoundtablePeek).
     options.transmitting = m_radioModel->isTransmitting();
@@ -8673,7 +8717,7 @@ void MainWindow::openRoundtableMessages(const QString& context)
     if (!panel || context.isEmpty()) { return; }
     const bool open = m_roundtablePeek && m_roundtablePeek->isOpen();
     const bool viewing = open && !m_roundtablePeek->showsOwn() && !m_roundtablePeek->showsFold();
-    auto* pan = open ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->parentWidget()) : nullptr;
+    auto* pan = open ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor()) : nullptr;
     const SliceModel* active = activeSliceForWindow();
     const QString activeFamily = familyOfSlice(active);
     const bool own = active && !activeFamily.isEmpty()
@@ -8703,7 +8747,7 @@ void MainWindow::openRoundtableReports()
     if (!active) { return; }
     // Your own room is the panel's now: a view of another turns to it in place.
     if (m_roundtablePeek && m_roundtablePeek->isOpen() && !m_roundtablePeek->showsOwn() && !m_roundtablePeek->showsFold()) {
-        showOwnRoundtableInspector(qobject_cast<SpectrumWidget*>(m_roundtablePeek->parentWidget()));
+        showOwnRoundtableInspector(qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor()));
     }
     openRoundtableForSlice(active->sliceIndex());
 }
@@ -8720,7 +8764,7 @@ void MainWindow::tuneRoundtableRoom(const QString& context)
 // design D23: about five times a second, however often the tags refresh).
 void MainWindow::sampleRoundtablePeekPan()
 {
-    const auto* pan = m_roundtablePeek ? qobject_cast<const SpectrumWidget*>(m_roundtablePeek->parentWidget()) : nullptr;
+    const auto* pan = m_roundtablePeek ? qobject_cast<const SpectrumWidget*>(m_roundtablePeek->anchor()) : nullptr;
     // Keyed, a pan with no overlay still has a level, and it is not one to come
     // back to: holding it would show it on unkey and latch the peak tick.
     m_roundtablePeekPanDbm = pan && m_roundtablePeek->isOpen() && !m_roundtablePeek->showsFold()
@@ -8746,7 +8790,7 @@ void MainWindow::refreshRoundtablePeek()
         closeRoundtablePeek();
         return;
     }
-    auto* pan = qobject_cast<SpectrumWidget*>(m_roundtablePeek->parentWidget());
+    auto* pan = qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor());
     if (m_roundtablePeek->showsFold()) {
         const QVector<RoundtableFoldRow> rows = pan ? pan->roundtableFoldRows(m_roundtablePeekFold) : QVector<RoundtableFoldRow>{};
         if (rows.isEmpty()) {
@@ -8755,6 +8799,8 @@ void MainWindow::refreshRoundtablePeek()
         }
         m_roundtablePeek->setFoldRows(rows);
         updateRoundtableInspectorSpot();
+        // A list has no refresh of its own to raise it over a container clicked on a canvas.
+        m_roundtablePeek->keepOnTop();
         return;
     }
     const qint64 activeHz = active ? std::llround(active->frequency()) : 0;
@@ -8817,7 +8863,7 @@ void MainWindow::closeRoundtablePeek()
 void MainWindow::onRoundtablePeekClosed()
 {
     if (m_roundtablePeekTimer) { m_roundtablePeekTimer->stop(); }
-    if (auto* pan = m_roundtablePeek ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->parentWidget()) : nullptr) {
+    if (auto* pan = m_roundtablePeek ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor()) : nullptr) {
         pan->setRoundtableViewedRoom(QString());
         pan->setRoundtableInspectorRect(QRect());
     }
@@ -16162,6 +16208,10 @@ void MainWindow::buildMenuBar()
         applyPanArea(m_containerManager->panAreaShown());
         connect(panAreaAction, &QAction::toggled, m_containerManager, &ContainerManager::setPanAreaShown);
         connect(m_containerManager, &ContainerManager::panAreaShownChanged, this, applyPanArea);
+        // A Blank Canvas lets the Roundtable inspector leave its pan; switching to or
+        // from one rebuilds it where it now belongs.
+        connect(m_containerManager, &ContainerManager::panAreaShownChanged, this,
+                &MainWindow::rehomeRoundtablePeek, Qt::QueuedConnection);
         // The canvas's colour, per workspace: what shows behind free
         // containers where the main pan area is (Blank Canvas, or Show Main
         // Pan Area off). With the pans shown they cover it.
