@@ -49,7 +49,7 @@ void MainWindow::setupAndromedaPanel()
     auto state = std::make_shared<PanelState>();
     connect(panel, &AndromedaPanel::tcpListeningPortChanged, this, [this](quint16 port) {
         if (auto* p2 = qobject_cast<P2RadioConnection*>(m_radioModel->connection())) {
-            p2->setFrontPanelCatPort(port);
+            QMetaObject::invokeMethod(p2, &P2RadioConnection::setFrontPanelCatPort, Qt::QueuedConnection, port);
         }
     });
     const auto followRadio = [this, panel] {
@@ -57,7 +57,7 @@ void MainWindow::setupAndromedaPanel()
         panel->setRadioAddress(connected ? m_radioModel->currentRadioInfo().address : QHostAddress{});
         if (connected) {
             if (auto* p2 = qobject_cast<P2RadioConnection*>(m_radioModel->connection())) {
-                p2->setFrontPanelCatPort(panel->tcpListeningPort());
+                QMetaObject::invokeMethod(p2, &P2RadioConnection::setFrontPanelCatPort, Qt::QueuedConnection, panel->tcpListeningPort());
             }
         }
     };

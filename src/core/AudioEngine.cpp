@@ -584,7 +584,7 @@ AudioEngine::AudioEngine(QObject* parent)
     auto* diagnosticTimer = new QTimer(this);
     diagnosticTimer->setInterval(2000);
     connect(diagnosticTimer, &QTimer::timeout, this, &AudioEngine::logRxAudioDiagnostics);
-    diagnosticTimer->start();
+    if (m_rxDiagnosticsEnabled) { diagnosticTimer->start(); }
     m_rxTuningDiagnosticTimer = new QTimer(this);
     m_rxTuningDiagnosticTimer->setSingleShot(true);
     m_rxTuningDiagnosticTimer->setInterval(250);
@@ -4468,7 +4468,7 @@ void AudioEngine::setRxDiagnosticContext(std::function<QString(int)> context)
 
 void AudioEngine::scheduleRxTuningDiagnostic()
 {
-    if (m_running && !m_rxTuningDiagnosticTimer->isActive()) {
+    if (m_rxDiagnosticsEnabled && m_running && !m_rxTuningDiagnosticTimer->isActive()) {
         m_rxTuningDiagnosticTimer->start();
     }
 }
@@ -4509,7 +4509,7 @@ void AudioEngine::logRxAudioDiagnostics()
 void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
 {
     // The incoming interleaved stereo block is still straight from WDSP.
-    if (sliceId >= 0 && sliceId < kMaxSliceAudioViews && samples && frames > 0) {
+    if (m_rxDiagnosticsEnabled && sliceId >= 0 && sliceId < kMaxSliceAudioViews && samples && frames > 0) {
         measureRxAudio(m_wdspAudioDiagnostics[sliceId], samples, frames * 2);
     }
     // R-R3-45 fix wave: seq_cst on both sides of this gate (a Dekker
@@ -5077,7 +5077,7 @@ void AudioEngine::drainMixes(int frames, bool monitorOnly)
         }
     }
 
-    measureRxAudio(m_speakerMixDiagnostics, mix.data(), stereoFloats);
+    if (m_rxDiagnosticsEnabled) { measureRxAudio(m_speakerMixDiagnostics, mix.data(), stereoFloats); }
 
     // Radio codec (2026-09-30): the radio's own speaker out. Thetis hands
     // the receive audio mixer's output, every receiver and MON, to the

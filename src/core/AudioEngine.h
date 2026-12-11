@@ -1326,6 +1326,7 @@ public:
     // drain loop.
     void setRxDiagnosticContext(std::function<QString(int)> context);
     void scheduleRxTuningDiagnostic();
+    bool rxDiagnosticsEnabled() const { return m_rxDiagnosticsEnabled; }
     void recordWdspInputPeak(int sliceId, float peak);
     void rxBlockReady(int sliceId, const float* samples, int frames);
 
@@ -1924,6 +1925,8 @@ private:
     static void measureRxAudio(std::atomic<quint64>& snapshot, const float* samples, int count);
     static void recordRxDiagnosticPeak(std::atomic<quint64>& snapshot, float peak);
     void logRxAudioDiagnostics();
+    // Read once at construction, never look up the environment in a callback.
+    const bool m_rxDiagnosticsEnabled = qEnvironmentVariableIntValue("NEREUS_RX_DIAGNOSTICS") == 1;
     QTimer* m_rxTuningDiagnosticTimer{nullptr};
     std::function<QString(int)> m_rxDiagnosticContext;
     std::array<std::atomic<quint64>, kMaxSliceAudioViews> m_wdspInputDiagnostics{};

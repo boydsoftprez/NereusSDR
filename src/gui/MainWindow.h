@@ -2756,6 +2756,7 @@ private:
     void takeTransmitForProgram();
     void closeProgramTransmitRefusal();
     QPointer<class StatusToast> m_programTxRefusalToast;
+    QString m_programTxRefusalReason;
 
     /// Re-stack live toasts bottom-right, newest nearest the bar.
     /// Called on show, on close, and on move/resize.

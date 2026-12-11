@@ -85,7 +85,7 @@ NewSliceDefaultsPage::NewSliceDefaultsPage(RadioModel* model, QWidget* parent)
                           "frequency. Its usual mode is used unless Mode is set below."));
 
     m_mode = addChoice(tr("Mode"), QStringLiteral("newSliceMode"));
-    addItem(m_mode, follow, NewSliceDefaults::kFollowSlice);
+    addItem(m_mode, tr("Follow slice or use selected band’s mode"), NewSliceDefaults::kFollowSlice);
     for (int mode = static_cast<int>(DSPMode::LSB);
          mode <= static_cast<int>(DSPMode::RADE2_L); ++mode) {
         addItem(m_mode, SliceModel::modeName(static_cast<DSPMode>(mode)), mode);
@@ -410,6 +410,11 @@ void NewSliceDefaultsPage::installNrDetails()
             } else {
                 return;
             }
+            if (auto* follow = editor->parentWidget()->findChild<QPushButton*>(
+                    editor->objectName() + QStringLiteral("_follow"))) {
+                follow->setEnabled(true);
+                follow->setText(tr("Restore inherited value"));
+            }
             NewSliceDefaults::setNrSetting(slotKey.toUtf8().constData(),
                                            property.toUtf8().constData(), value);
         };
@@ -499,6 +504,16 @@ void NewSliceDefaultsPage::installNrDetails()
                 panelLayout->addLayout(row);
                 editor = spin;
             }
+            auto* follow = new QPushButton(tr("Inherited"), panel);
+            follow->setObjectName(name + QStringLiteral("_follow"));
+            follow->setToolTip(tr("Use the source slice’s setting again"));
+            const auto slotKey = slot.key;
+            const auto property = control.property;
+            connect(follow, &QPushButton::clicked, this, [this, slotKey, property] {
+                NewSliceDefaults::followNrSetting(slotKey, property);
+                syncNrDetails();
+            });
+            panelLayout->addWidget(follow, 0, Qt::AlignRight);
             remember(editor, QString::fromLatin1(slot.key), QString::fromLatin1(control.property));
         }
         panel->setVisible(false);
@@ -539,9 +554,13 @@ void NewSliceDefaultsPage::syncNrDetails()
         for (std::size_t i = 0; i < slot.count; ++i) {
             const ControlRanges::NrControl& control = slot.controls[i];
             double value = control.defaultValue;
-            NewSliceDefaults::nrSetting(slot.key, control.property, &value);
+            const bool overridden = NewSliceDefaults::nrSetting(slot.key, control.property, &value);
             const QString name = QStringLiteral("newSliceNr_%1_%2")
                 .arg(QLatin1String(slot.key), QLatin1String(control.property));
+            if (auto* follow = m_nrDetails->findChild<QPushButton*>(name + QStringLiteral("_follow"))) {
+                follow->setEnabled(overridden);
+                follow->setText(overridden ? tr("Restore inherited value") : tr("Inherited"));
+            }
             if (auto* box = m_nrDetails->findChild<QCheckBox*>(name)) {
                 const QSignalBlocker blocker(box);
                 box->setChecked(value != 0.0);
