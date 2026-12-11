@@ -11,6 +11,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06: The System tile shows PA amps for a radio with home-built
+//               (DIY) voltage and current sensors turned on
+//               (RadioModel::paRowAmps), from PR 840 by DH1KLM, reworked.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-06: View menu: Show Band Edges and Show Band Plan Edges.
 //               DH1KLM, AI-assisted via OpenAI Codex.
 //   2026-12-05: Issue #813: entering Hz/bin starts from rate / FFT size;
@@ -17040,6 +17044,15 @@ void MainWindow::buildStatusBar()
         // branch). The label formatting respects
         // PaTempUnitNotifier::currentUnit().
         const RadioModel::PaReadings readings = m_radioModel->paReadings();
+        // PA amps only for a radio with home-built (DIY) sensors turned on
+        // (RadioModel::paRowAmps); a radio that reports its own PA current
+        // keeps its row as it was (JJ, 2026-12-06).
+        const std::optional<double> amps = m_radioModel->paRowAmps();
+        if (amps && showVolts) {
+            m_systemTile->setPaCurrent(*amps);
+        } else {
+            m_systemTile->clearPaCurrent();
+        }
         if (readings.paTemperatureCelsius) {
             m_systemTile->setPaTempCelsius(*readings.paTemperatureCelsius);
         } else {
@@ -19253,6 +19266,7 @@ void MainWindow::setVoltsAmpsVisible(bool visible)
     // guard is needed the way the old m_paVoltLabel check had.
     if (!visible) {
         m_systemTile->clearPaVolts();
+        m_systemTile->clearPaCurrent();
         if (m_chromeBar && m_chromeBarWidget) {
             m_chromeBar->setNaturalWidth(m_systemTile,
                                          m_systemTile->sizeHint().width());

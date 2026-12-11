@@ -81,6 +81,10 @@
 // 2026-11-16: A recording's name refused as a Windows reserved name
 // inserts the name typed (stem). J.J. Boyd (KG4VCF), AI-assisted via
 // Anthropic Claude Code.
+// 2026-12-07: DIY voltage and current calibration (PR 840): RadioModel's
+// diySensorsUnavailableReason is placed on the app side, the window's own
+// reason its Calibration tab's DIY group is disabled. J.J. Boyd (KG4VCF),
+// AI-assisted via Anthropic Claude Code.
 //
 // 2026-11-16: Recording plan Task 21: the recorder's size refusal in
 // RecordingsFacade::applySettingsChange.
@@ -2402,6 +2406,11 @@ const QList<AppSideReason>& appSideReasons()
         // radio without the switch, the window's own words.
         {"src/models/RadioModel.cpp", "hfPaSwitchUnavailableReason",
          "a window's own reason Disable HF PA is disabled on this radio"},
+        // DIY voltage and current calibration (PR 840): why the DIY group
+        // on this window's own Calibration tab is disabled; no verb sends
+        // it.
+        {"src/models/RadioModel.cpp", "diySensorsUnavailableReason",
+         "a window's own reason its DIY voltage and current sensors are disabled"},
         {"src/core/session/IStationLink.h", "stationCatUnavailableReason",
          "a remote window's own reason when its Core cannot take the request"},
         {"src/core/cat/CatControl.cpp", "unavailableReason",

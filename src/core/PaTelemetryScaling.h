@@ -30,6 +30,12 @@
 //                 RadioModel.cpp private copy is intentionally retained
 //                 here so this commit is a non-breaking ADD (not a
 //                 refactor).
+//   2026-12-06 — convertToVolts() and the ADC reference / divider
+//                 defaults (Thetis console.cs:24930-24936, 24960-24970
+//                 [v2.10.3.14]) as named constants; convertToAmps() takes
+//                 the ADC reference so home-built (DIY) sensors can use
+//                 the operator's. Rework of PR 840 by DH1KLM. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 // --- From console.cs ---
@@ -181,6 +187,16 @@ float scaleExciterPowerMw(HPSDRModel model, quint16 raw) noexcept;
 ///   // MI0BOT: temp for HL2
 double scaleHermesLiteTempCelsius(quint16 raw) noexcept;
 
+// The PA volts and amps conversions' ADC reference and voltage divider.
+// From Thetis console.cs:24930-24936 [v2.10.3.15] convertToVolts:
+//   float volt_div = (22.0f + 1.0f) / 1.1f; // Voltage divider (R1 + R2) / R2
+//   float volts = (IOreading / 4095.0f) * 5.0f;
+inline constexpr double kPaVoltsAdcReferenceVolts = 5.0;
+inline constexpr double kPaVoltsDivider = (22.0 + 1.0) / 1.1; // Voltage divider (R1 + R2) / R2
+// From Thetis console.cs:24960-24970 [v2.10.3.15] convertToAmps:
+//   float fwdvolts = (IOreading * 5000.0f) / 4095.0f;
+inline constexpr double kPaAmpsAdcReferenceMillivolts = 5000.0;
+
 /// Convert a raw PA current ADC reading to amps.
 ///
 /// Non-HL2 boards: the reading is sensor millivolts (5000 mV over 4095
@@ -199,7 +215,26 @@ double scaleHermesLiteTempCelsius(quint16 raw) noexcept;
 ///     amps = amps / (1000.0f / 1270.0f); }
 ///   else { if (fwdvolts < 0) fwdvolts = 0.0f;
 ///          amps = ((fwdvolts - voff) / sens); if (amps < 0) amps = 0.0f; }
+///
+/// `adcReferenceMillivolts` is the ADC's full-scale reference; Thetis's
+/// 5000 mV unless a home-built sensor's own reference is given (Setup >
+/// Calibration, DIY voltage and current calibration). The HL2 branch
+/// ignores it.
 double convertToAmps(HPSDRModel model, double ioReading,
-                     double ampVoff, double ampSens) noexcept;
+                     double ampVoff, double ampSens,
+                     double adcReferenceMillivolts = kPaAmpsAdcReferenceMillivolts) noexcept;
+
+/// Convert a raw PA volts ADC reading (user ADC0) to volts: the reading
+/// over 4095 counts, times the ADC reference, times the voltage divider.
+/// The defaults are Thetis's; a home-built sensor passes its own.
+///
+/// From Thetis console.cs:24930-24936 [v2.10.3.15] convertToVolts:
+///   float volt_div = (22.0f + 1.0f) / 1.1f; // Voltage divider (R1 + R2) / R2
+///   float volts = (IOreading / 4095.0f) * 5.0f;
+///   volts = volts * volt_div;
+/// Double arithmetic, as RadioModel's scalePaVolts port has always used.
+double convertToVolts(double ioReading,
+                      double adcReferenceVolts = kPaVoltsAdcReferenceVolts,
+                      double voltDivider = kPaVoltsDivider) noexcept;
 
 }  // namespace NereusSDR
