@@ -1,9 +1,6 @@
 # Changelog
 
-## [Unreleased, after 2026.11.2]
-
-This section is for the release after 2026.11.2. It joins that release's
-notes when this change merges.
+## [Unreleased]
 
 ### Receive
 
@@ -17,8 +14,6 @@ notes when this change merges.
   receiver is free for it, the slice opens on the band you are on and a
   note says why. The choices belong to the Core, so every window on the
   Core shares them. Contributed by Brian Sutton.
-
-## [Unreleased]
 
 ### Zero beat
 
@@ -49,6 +44,29 @@ notes when this change merges.
   and GridTracker, N1MM Logger+, Log4OM and other programs that aim a beam
   through PstRotator can aim it here (address 127.0.0.1, port 12000 unless
   you choose another).
+
+### iPhone and iPad app
+
+These reach phones and iPads with the app's next build, not with this download.
+
+- **More room in the Roundtable panel on your own frequency.** The grayed
+  **Tune slice A here** button and its **Slice A is already here** note are
+  gone when the slice is already on that frequency, so the list and messages
+  reach down to the message box. Looking at another frequency still shows
+  **Tune slice A here** as before.
+- **The iPhone's Roundtable panel stays where you let go of its grab bar.**
+  Drag the bar to any height, from just one station showing up to full, to
+  see more of the spectrum when only one or two people are on the frequency.
+  A drag well below the smallest height closes the panel. A tap on the bar
+  goes between full and your height, and the panel opens at your height again
+  even after relaunch. LIVE and SAVE move above the panel when space allows.
+  A receiver flag, a Roundtable tag, the talker card or the dBm arrows that the panel's top edge would cut in half are
+  hidden until the edge moves off them. While hidden they take no touch: a
+  drag that starts where a hidden flag stood moves the band there.
+- **The Roundtable talker card on the band stays put on a busy frequency.** It
+  no longer jumps between under the receiver flag and beside it as reports come
+  and go, and it keeps its height when the first report arrives and when a new
+  one turns the last row into **+N more**.
 
 ## [2026.12.0] - 2026-12-03
 
