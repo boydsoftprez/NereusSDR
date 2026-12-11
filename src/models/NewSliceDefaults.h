@@ -83,6 +83,7 @@ public:
     // One knob, in the SliceModel property's own units. Absent means the
     // copied slice's value stays.
     static bool nrSetting(const char* slotKey, const char* property, double* value);
+    static void followNrSetting(const char* slotKey, const char* property);
     static void setNrSetting(const char* slotKey, const char* property, double value);
 
     static FilterPolicy filterPolicy();

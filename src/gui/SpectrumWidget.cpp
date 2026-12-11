@@ -8676,7 +8676,7 @@ void SpectrumWidget::drawGrid(QPainter& p, const QRect& specRect)
         p.restore();
     }
 
-    if (m_bandPlanMgr && showBandPlanEdges()) {
+    if (m_bandPlanMgr && (m_zoomPreset == ZoomPreset::Band || showBandPlanEdges())) {
         const double minHz = m_centerHz - m_bandwidthHz / 2.0;
         const double maxHz = m_centerHz + m_bandwidthHz / 2.0;
         p.save();
@@ -11750,20 +11750,9 @@ void SpectrumWidget::zoomBy(double factor)
 void SpectrumWidget::setZoomPreset(ZoomPreset preset)
 {
     if (m_zoomPreset == preset) { return; }
-    const bool wasBandZoom = m_zoomPreset == ZoomPreset::Band;
     m_zoomPreset = preset;
-    if (preset == ZoomPreset::Band) {
-        setShowBandPlanEdges(true);
-        BandPlanManager::setLimitTuning(true);
-    } else if (wasBandZoom) {
-        const auto& pans = spectrumPeaksPans();
-        const bool anotherBandZoom = std::any_of(pans.begin(), pans.end(), [](const SpectrumWidget* pan) {
-            return pan->zoomPreset() == ZoomPreset::Band;
-        });
-        if (!anotherBandZoom) {
-            BandPlanManager::setLimitTuning(false);
-        }
-    }
+    markOverlayDirty();
+    update();
     emit zoomPresetChanged();
 }
 

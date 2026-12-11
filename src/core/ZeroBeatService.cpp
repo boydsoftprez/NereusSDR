@@ -236,10 +236,7 @@ ZeroBeatService::ZeroBeatService(RadioModel* model, QObject* parent)
         if (!m_busy) {
             return;
         }
-        if (m_frames > 0) {
-            searchAverage();  // fewer than kAverageFrames: the frames so far
-            return;
-        }
+        // Partial measurements can follow a retune. Require a full average.
         finish(false, 0);  // if (flag == 0) return -1;  [console.cs:36234]
     });
 }
@@ -327,8 +324,23 @@ QString ZeroBeatService::request(int sliceId)
     m_busy = true;
     m_powerSum.clear();
     m_frames = 0;
+    const quint64 generation = ++m_generation;
+    m_receiverChanged = false;
+    const auto invalidate = [this]() { m_receiverChanged = true; };
+    m_watch = {
+        connect(slice, &SliceModel::frequencyChanged, this, invalidate),
+        connect(slice, &SliceModel::filterChanged, this, invalidate),
+        connect(slice, &SliceModel::dspModeChanged, this, invalidate),
+        connect(slice, &SliceModel::ritEnabledChanged, this, invalidate),
+        connect(slice, &SliceModel::ritHzChanged, this, invalidate),
+        connect(slice, &SliceModel::streamIndexChanged, this, invalidate)
+    };
     if (!host()->beginCapture(stream, fftSize, fps,
-                              [this](const ZeroBeatFrame& frame) { onFrame(frame); })) {
+                              [this, generation](const ZeroBeatFrame& frame) {
+                                  if (generation == m_generation) { onFrame(frame); }
+                              })) {
+        for (const auto& watch : m_watch) { disconnect(watch); }
+        m_watch.clear();
         m_busy = false;
         m_slice = nullptr;
         m_sliceId = -1;
@@ -349,7 +361,7 @@ void ZeroBeatService::onFrame(const ZeroBeatFrame& frame)
     if (!m_busy) {
         return;
     }
-    if (m_slice.isNull()) {
+    if (m_receiverChanged || !host()->radioLive() || m_slice.isNull() || m_model->sliceById(m_sliceId) != m_slice) {
         finish(false, 0);  // the slice closed while waiting
         return;
     }
@@ -424,7 +436,7 @@ void ZeroBeatService::searchAverage()
                                  .value(QLatin1String(kZeroBeatRitKey), QStringLiteral("False"))
                                  .toString() == QStringLiteral("True");
     if (zeroBeatRit) {
-        slice->setRitHz(slice->ritHz() + deltaHz);
+        slice->setRitHz((slice->ritEnabled() ? slice->ritHz() : 0) + deltaHz);
         slice->setRitEnabled(true);
     } else {
         slice->setFrequency(slice->frequency() + double(deltaHz));
@@ -434,6 +446,9 @@ void ZeroBeatService::searchAverage()
 
 void ZeroBeatService::finish(bool found, int deltaHz)
 {
+    ++m_generation;
+    for (const auto& watch : m_watch) { disconnect(watch); }
+    m_watch.clear();
     m_timeout.stop();
     host()->endCapture();
     m_busy = false;

@@ -143,7 +143,7 @@ private slots:
         QCOMPARE(requests.size(), 1);
     }
 
-    void bandZoomTogglesTuningLimit() {
+    void bandZoomPreservesGlobalPreferences() {
         BandPlanManager manager;
         manager.loadPlans();
         SpectrumWidget pan;
@@ -151,11 +151,12 @@ private slots:
         pan.setFrequencyRange(7'150'000, 500'000);
         pan.setVfoFrequency(7'150'000);
 
+        const bool edges = BandPlanManager::showEdges();
         QVERIFY(!BandPlanManager::limitTuning());
         pan.zoomToBand();
         QCOMPARE(pan.zoomPreset(), SpectrumWidget::ZoomPreset::Band);
-        QVERIFY(BandPlanManager::showEdges());
-        QVERIFY(BandPlanManager::limitTuning());
+        QCOMPARE(BandPlanManager::showEdges(), edges);
+        QVERIFY(!BandPlanManager::limitTuning());
 
         const double span = pan.bandwidth();
         pan.zoomToBand();

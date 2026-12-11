@@ -581,13 +581,14 @@ void RxDspWorker::feedExternalDiversityTarget(int samples)
         // The target is excluded from normal source-stream fan-out. It owns
         // the single blanker pass on the already-combined stream instead.
         target->setNoiseBlankerBypassed(false);
+        const bool measureInput = m_audioEngine && m_audioEngine->rxDiagnosticsEnabled();
         float wdspInputPeak = -1.0f;
         target->processIq(
             m_externalDiversityOutputI.data(),
             m_externalDiversityOutputQ.data(),
             m_sliceOutI.data(), m_sliceOutQ.data(),
-            samples, outSize, &wdspInputPeak);
-        m_audioEngine->recordWdspInputPeak(m_externalDiversityRoute.targetSliceId, wdspInputPeak);
+            samples, outSize, measureInput ? &wdspInputPeak : nullptr);
+        if (measureInput) { m_audioEngine->recordWdspInputPeak(m_externalDiversityRoute.targetSliceId, wdspInputPeak); }
 
         QVector<float>& scratch =
             (m_externalDiversityRoute.targetSliceId == 0)
@@ -1474,10 +1475,11 @@ bool RxDspWorker::processSliceChunk(int sliceIdx, float* inI, float* inQ,
     m_sliceOutQ.fill(0.0f);
     QVector<float>& outI = m_sliceOutI;
     QVector<float>& outQ = m_sliceOutQ;
+    const bool measureInput = m_audioEngine && m_audioEngine->rxDiagnosticsEnabled();
     float wdspInputPeak = -1.0f;
     rxCh->processIq(inI, inQ,
-                    outI.data(), outQ.data(), inSize, outSize, &wdspInputPeak);
-    m_audioEngine->recordWdspInputPeak(sliceIdx, wdspInputPeak);
+                    outI.data(), outQ.data(), inSize, outSize, measureInput ? &wdspInputPeak : nullptr);
+    if (measureInput) { m_audioEngine->recordWdspInputPeak(sliceIdx, wdspInputPeak); }
 
     // ── Phase 3R K-bench (source-first reframe): RADE RX fork
     //

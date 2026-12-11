@@ -10,6 +10,8 @@
 #include <utility>
 #ifdef Q_OS_WIN
 #include <windows.h>
+#elif defined(NEREUS_HAVE_LIBFTDI)
+#include <ftdi.h>
 #endif
 
 namespace NereusSDR {
@@ -47,6 +49,8 @@ public:
             && resolve(m_timeouts, "FT_SetTimeouts")
             && resolve(m_getMode, "FT_GetBitMode")
             && resolve(m_write, "FT_Write");
+#elif defined(NEREUS_HAVE_LIBFTDI)
+        return true;
 #else
         return false;
 #endif
@@ -68,6 +72,21 @@ public:
             }
         }
         result.removeDuplicates();
+#elif defined(NEREUS_HAVE_LIBFTDI)
+        // Enumeration gets its own context so a refresh cannot close the active adapter.
+        Context scan(ftdi_new(), &ftdi_free);
+        if (!scan) { return result; }
+        ftdi_device_list* devices = nullptr;
+        if (ftdi_usb_find_all(scan.get(), &devices, 0, 0) >= 0) {
+            for (auto* entry = devices; entry; entry = entry->next) {
+                char serial[256]{};
+                if (ftdi_usb_get_strings(scan.get(), entry->dev, nullptr, 0, nullptr, 0,
+                                         serial, sizeof(serial)) == 0 && serial[0]) {
+                    result.append(QString::fromLatin1(serial));
+                }
+            }
+        }
+        ftdi_list_free(&devices);
 #endif
         return result;
     }
@@ -79,6 +98,33 @@ public:
         if (!available() || m_open(name.data(), 1, &m_handle) != 0) { return false; }
         if (m_timeouts(m_handle, 100, 100) == 0 && m_baud(m_handle, 921600) == 0
             && m_mode(m_handle, 0xff, 0x04) == 0) {
+            m_bitBang = true;
+            if (write(0x00)) { return true; }
+        }
+        close();
+#elif defined(NEREUS_HAVE_LIBFTDI)
+        if (serial.isEmpty() || devices().count(serial) != 1) { return false; }
+        m_context.reset(ftdi_new());
+        if (!m_context) { return false; }
+        auto* ctx = m_context.get();
+        ctx->usb_read_timeout = 100;
+        ctx->usb_write_timeout = 100;
+        ctx->module_detach_mode = AUTO_DETACH_REATACH_SIO_MODULE;
+        ftdi_device_list* devices = nullptr;
+        if (ftdi_usb_find_all(ctx, &devices, 0, 0) >= 0) {
+            for (auto* entry = devices; entry; entry = entry->next) {
+                char name[256]{};
+                if (ftdi_usb_get_strings(ctx, entry->dev, nullptr, 0, nullptr, 0, name, sizeof(name)) == 0
+                    && QString::fromLatin1(name) == serial) {
+                    m_opened = ftdi_usb_open_dev(ctx, entry->dev) == 0;
+                    break;
+                }
+            }
+        }
+        ftdi_list_free(&devices);
+        // Match the D2XX transport in this file. libftdi 1.5 ftdi.h:72 defines synchronous mode.
+        if (m_opened && ftdi_set_baudrate(ctx, 921600) == 0
+            && ftdi_set_bitmode(ctx, 0xff, BITMODE_SYNCBB) == 0) {
             m_bitBang = true;
             if (write(0x00)) { return true; }
         }
@@ -96,6 +142,13 @@ public:
             if (std::exchange(m_bitBang, false)) { write(0x00); }
             m_close(std::exchange(m_handle, nullptr));
         }
+#elif defined(NEREUS_HAVE_LIBFTDI)
+        if (m_opened) {
+            if (std::exchange(m_bitBang, false)) { write(0x00); }
+            ftdi_usb_close(m_context.get());
+            m_opened = false;
+        }
+        m_context.reset();
 #endif
     }
 
@@ -104,6 +157,9 @@ public:
 #ifdef Q_OS_WIN
         UCHAR pins{};
         return m_handle && m_getMode(m_handle, &pins) == 0;
+#elif defined(NEREUS_HAVE_LIBFTDI)
+        unsigned char pins{};
+        return m_opened && ftdi_read_pins(m_context.get(), &pins) == 0;
 #else
         return false;
 #endif
@@ -114,6 +170,8 @@ public:
 #ifdef Q_OS_WIN
         DWORD written{};
         return m_handle && m_write(m_handle, &code, 1, &written) == 0 && written == 1;
+#elif defined(NEREUS_HAVE_LIBFTDI)
+        return m_opened && ftdi_write_data(m_context.get(), &code, 1) == 1;
 #else
         Q_UNUSED(code);
         return false;
@@ -141,6 +199,11 @@ private:
     DWORD (WINAPI* m_timeouts)(void*, DWORD, DWORD){};
     DWORD (WINAPI* m_getMode)(void*, UCHAR*){};
     DWORD (WINAPI* m_write)(void*, void*, DWORD, DWORD*){};
+#elif defined(NEREUS_HAVE_LIBFTDI)
+    using Context = std::unique_ptr<ftdi_context, decltype(&ftdi_free)>;
+    Context m_context{nullptr, &ftdi_free};
+    bool m_opened{};
+    bool m_bitBang{};
 #endif
 };
 
@@ -154,6 +217,8 @@ UsbBcdOutput::UsbBcdOutput(RadioModel* radio)
     connect(radio, &RadioModel::sliceAdded, this, &UsbBcdOutput::followReceiver);
     connect(radio, &RadioModel::sliceRemoved, this, &UsbBcdOutput::followReceiver);
     connect(radio, &RadioModel::connectionStateChanged, this, &UsbBcdOutput::refresh);
+    connect(radio, &RadioModel::transmittingChanged, this, &UsbBcdOutput::refresh);
+    connect(radio, &RadioModel::txSliceSelected, this, &UsbBcdOutput::refresh);
     followReceiver();
     configurationChanged();
 }
@@ -187,7 +252,7 @@ void UsbBcdOutput::setStatus(const QString& status)
 void UsbBcdOutput::configurationChanged()
 {
     m_retry.invalidate();
-    if (setting("enabled").toBool() || !m_serial.isEmpty()) {
+    if (setting("Enabled").toBool() || !m_serial.isEmpty()) {
         m_timer.start();
     }
     refresh();
@@ -195,20 +260,31 @@ void UsbBcdOutput::configurationChanged()
 
 void UsbBcdOutput::followReceiver()
 {
-    disconnect(m_bandConnection);
-    if (auto* slice = m_radio->sliceById(0)) {
-        m_bandConnection = connect(slice, &SliceModel::bandChanged, this, &UsbBcdOutput::refresh);
+    for (auto* slice : m_radio->slices()) {
+        connect(slice, &SliceModel::bandChanged, this, &UsbBcdOutput::refresh, Qt::UniqueConnection);
+        connect(slice, &SliceModel::txSliceChanged, this, &UsbBcdOutput::refresh, Qt::UniqueConnection);
     }
     refresh();
 }
 
 void UsbBcdOutput::refresh()
 {
-    const bool enabled = setting("enabled").toBool();
-    const QString selected = setting("serial").toString();
-    const auto* slice = m_radio->sliceById(0);
+    const bool enabled = setting("Enabled").toBool();
+    const QString selected = setting("Serial").toString();
+    const int source = setting("Source").toInt();
+    const SliceModel* slice = source >= 0 ? m_radio->sliceById(source) : nullptr;
+    if (source == -1) {
+        for (const auto* candidate : m_radio->slices()) {
+            if (candidate->isTxSlice()) { slice = candidate; break; }
+        }
+    }
+    // Never switch an accessory mid-transmission. Disconnect always clears it.
+    if (m_radio->isConnected() && m_radio->isTransmitting()) {
+        setStatus(tr("Output held during transmit"));
+        return;
+    }
 
-    if (!enabled || selected != m_serial) {
+    if (!enabled || !m_radio->isConnected() || !slice || selected != m_serial) {
         if (!m_serial.isEmpty()) {
             m_driver->close();
             m_serial.clear();
@@ -221,6 +297,10 @@ void UsbBcdOutput::refresh()
         setStatus(tr("Disabled"));
         return;
     }
+    if (!m_radio->isConnected() || !slice) {
+        setStatus(tr("Waiting for radio and selected slice"));
+        return;
+    }
     if (selected.isEmpty()) {
         setStatus(tr("Select an FTDI adapter"));
         return;
@@ -229,7 +309,7 @@ void UsbBcdOutput::refresh()
         if (m_retry.isValid() && m_retry.elapsed() < 2000) { return; }
         m_retry.start();
         if (!m_driver->available()) {
-            setStatus(tr("FTDI D2XX driver unavailable"));
+            setStatus(tr("FTDI driver unavailable"));
             return;
         }
         if (!m_driver->open(selected)) {

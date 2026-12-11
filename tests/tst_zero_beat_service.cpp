@@ -224,7 +224,32 @@ private slots:
         QVERIFY2(std::abs(delta - 300) <= kToleranceHz, qPrintable(QString::number(delta)));
         QCOMPARE(s->frequency(), dial);
         QVERIFY(s->ritEnabled());
-        QCOMPARE(s->ritHz(), 50 + delta);
+        QCOMPARE(s->ritHz(), delta);
+        s->setRitHz(50);
+        QCOMPARE(service.request(-1), QString());
+        fake.send(frameWithCarrier(dial - kCentreBelowDialHz, dial + 300.0));
+        QCOMPARE(s->ritHz(), 50 + finished.last().at(2).toInt());
+        QVERIFY(std::abs(s->ritHz() - 300) <= kToleranceHz);
+    }
+
+    void deliberateRetuneCancelsCapture()
+    {
+        RadioModel model;
+        FakeHost fake;
+        ZeroBeatService service(&model);
+        service.setHostForTest(&fake);
+        const double dial = 7100000.0;
+        SliceModel* s = openSlice(model, dial, DSPMode::AM, -5000, 5000);
+        QVERIFY(s);
+        QSignalSpy done(&service, &ZeroBeatService::finished);
+        QCOMPARE(service.request(-1), QString());
+        const auto frame = frameWithCarrier(dial - kCentreBelowDialHz, dial + 300.0);
+        fake.sendOne(frame);
+        s->setFrequency(dial + 200);
+        fake.sendOne(frame);
+        QCOMPARE(done.count(), 1);
+        QVERIFY(!done.first().at(1).toBool());
+        QCOMPARE(s->frequency(), dial + 200);
     }
 
     // VFOAFreq's setter returns on a locked VFO A (console.cs:18333);
@@ -391,8 +416,8 @@ private slots:
     }
 
     // Fewer than kAverageFrames frames by the timeout: the frames so far
-    // are searched.
-    void timeoutSearchesFramesSoFar()
+    // are discarded.
+    void timeoutDiscardsPartialMeasurement()
     {
         RadioModel model;
         FakeHost fake;
@@ -408,8 +433,8 @@ private slots:
         }
         QCOMPARE(finished.count(), 0);
         QVERIFY(finished.wait(5000));
-        QVERIFY(finished.first().at(1).toBool());
-        QVERIFY(std::abs(s->frequency() - (dial + 150.0)) <= kToleranceHz);
+        QVERIFY(!finished.first().at(1).toBool());
+        QCOMPARE(s->frequency(), dial);
         QCOMPARE(fake.ends, 1);
     }
 };

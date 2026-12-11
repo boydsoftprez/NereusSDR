@@ -488,7 +488,7 @@ void SliceModel::setFrequency(double freq)
 {
     const auto* radio = qobject_cast<const RadioModel*>(parent());
     if (radio && !(m_stationApplyProbe && m_stationApplyProbe())
-        && BandPlanManager::limitTuning() && BandPlanManager::showEdges()) {
+        && (m_bandViewActive || (BandPlanManager::limitTuning() && BandPlanManager::showEdges()))) {
         const auto& manager = radio->bandPlanManager();
         const auto edges = m_bandViewActive ? manager.bandViewEdgesHz(frequency()) : std::nullopt;
         freq = edges ? std::clamp(freq, edges->first, edges->second)

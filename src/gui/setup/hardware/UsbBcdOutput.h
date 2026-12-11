@@ -38,7 +38,6 @@ private:
     RadioModel* m_radio;
     std::unique_ptr<Driver> m_driver;
     QTimer m_timer;
-    QMetaObject::Connection m_bandConnection;
     QElapsedTimer m_retry;
     QElapsedTimer m_health;
     QString m_serial;

@@ -74,8 +74,8 @@ buttons and band-stack recalls can still select a different band. Nereus
 remembers B mode separately for each band and panadapter. It restores the
 saved mode when you return to a band or when the receiver is ready after restart. The
 footer shows the confirmed sample rate for three seconds when B is
-activated or the receive rate changes. With B off, the first manual
-zoom-out selects the highest supported receive sample rate. Protocol 1
+activated or the receive rate changes. With B off, manual zoom-out keeps the current rate unless you enable
+**View → Use highest sample rate on manual zoom out**. Protocol 1
 changes the shared rate for the radio. Turning B back on selects the rate
 for the current band again.
 When **CTUN** is also enabled, tuning stops at the edge of the current

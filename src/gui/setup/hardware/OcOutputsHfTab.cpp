@@ -99,6 +99,7 @@
 #include "gui/ComboStyle.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -337,14 +338,14 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
 
             const QString prefix = QStringLiteral("hardware/oc/usbBcd/");
             auto& settings = AppSettings::instance();
-            enabled->setChecked(settings.value(prefix + QStringLiteral("enabled")).toBool());
+            enabled->setChecked(settings.value(prefix + QStringLiteral("Enabled")).toBool());
             auto* const output = m_model ? m_model->findChild<UsbBcdOutput*>() : nullptr;
             if (output) {
                 status->setText(output->status());
                 connect(output, &UsbBcdOutput::statusChanged, status, &QLabel::setText);
                 const auto refreshAdapters = [adapter, output, prefix] {
                     const QSignalBlocker blocker(adapter);
-                    const QString saved = AppSettings::instance().value(prefix + QStringLiteral("serial")).toString();
+                    const QString saved = AppSettings::instance().value(prefix + QStringLiteral("Serial")).toString();
                     adapter->clear();
                     adapter->addItem(tr("Select an FTDI adapter"), QString());
                     for (const QString& name : output->devices()) { adapter->addItem(name, name); }
@@ -353,26 +354,50 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
                     }
                     adapter->setCurrentIndex(saved.isEmpty() ? 0 : adapter->findData(saved));
                 };
-                refreshAdapters();
+                if (enabled->isChecked()) { refreshAdapters(); }
                 connect(scan, &QPushButton::clicked, bcdGroup, refreshAdapters);
 
                 const auto store = [prefix, output](const QString& key, const QVariant& value) {
                     AppSettings::instance().setValue(prefix + key, value);
                     output->configurationChanged();
                 };
+                auto* source = new QComboBox(bcdGroup);
+                applyComboStyle(source);
+                source->setAccessibleName(tr("BCD band source"));
+                bcdLayout->addWidget(source);
+                const auto refreshSources = [source, prefix, model = m_model] {
+                    const QSignalBlocker blocker(source);
+                    const int saved = AppSettings::instance().value(prefix + QStringLiteral("Source"), 0).toInt();
+                    source->clear();
+                    source->addItem(tr("Receiver 1"), 0);
+                    source->addItem(tr("Transmit slice"), -1);
+                    for (const auto* slice : model->slices()) {
+                        if (slice->sliceIndex() == 0) { continue; }
+                        source->addItem(tr("Slice %1").arg(slice->sliceLetter()), slice->sliceIndex());
+                    }
+                    if (source->findData(saved) < 0) { source->addItem(tr("Selected slice unavailable"), saved); }
+                    source->setCurrentIndex(source->findData(saved));
+                };
+                refreshSources();
+                connect(m_model, &RadioModel::sliceAdded, source, refreshSources);
+                connect(m_model, &RadioModel::sliceRemoved, source, refreshSources);
+                connect(source, &QComboBox::currentIndexChanged, source, [source, store] {
+                    store(QStringLiteral("Source"), source->currentData());
+                });
                 adapter->setEnabled(enabled->isChecked());
                 scan->setEnabled(enabled->isChecked());
-                connect(enabled, &QCheckBox::toggled, bcdGroup, [store, adapter, scan](bool value) {
-                    store(QStringLiteral("enabled"), value);
+                connect(enabled, &QCheckBox::toggled, bcdGroup, [store, adapter, scan, refreshAdapters](bool value) {
+                    store(QStringLiteral("Enabled"), value ? QStringLiteral("True") : QStringLiteral("False"));
                     if (!value) {
                         adapter->setCurrentIndex(0);
-                        store(QStringLiteral("serial"), QString());
+                        store(QStringLiteral("Serial"), QString());
                     }
                     adapter->setEnabled(value);
                     scan->setEnabled(value);
+                    if (value) { refreshAdapters(); }
                 });
                 connect(adapter, &QComboBox::currentIndexChanged, bcdGroup, [store, adapter] {
-                    store(QStringLiteral("serial"), adapter->currentData());
+                    store(QStringLiteral("Serial"), adapter->currentData());
                 });
             } else {
                 bcdGroup->hide();

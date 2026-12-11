@@ -601,6 +601,15 @@ private slots:
         QSignalSpy frames(spectrum, &QRhiWidget::frameSubmitted);
         NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*spectrum, frames, 2000));
         qInfo() << "Native QRhi frameSubmitted observed; framebuffer acceptance";
+        // A native frame can finish a pending inspector relayout on macOS.
+        // Refresh the synthetic input at that final pixel width before readback.
+        if (condition != 3 && spectrum->size() != seededAt) {
+            spectrum->setFixedSize(spectrum->size());
+            seed();
+            QTRY_VERIFY_WITH_TIMEOUT(!spectrum->resizeSettlingForTest(), 2000);
+            NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*spectrum, frames, 2000));
+            QCOMPARE(spectrum->size(), seededAt);
+        }
         const QImage gpu = spectrum->grabFramebuffer();
         QVERIFY(!gpu.isNull());
         if (condition == 0) { for (int index : {0, 2, 4}) { QVERIFY(inkPixels(gpu, PureSignalViewStyle::product(index)) > 8); } }

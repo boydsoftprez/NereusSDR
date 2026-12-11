@@ -2249,7 +2249,7 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
 
     traceStartup("before building UI");
     buildUI();
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(NEREUS_HAVE_LIBFTDI)
     if (m_radioModel->ownsLocalDsp() && DeviceInput::realDevicesAllowed()) {
         new UsbBcdOutput(m_radioModel);
     }
@@ -3159,9 +3159,6 @@ bool MainWindow::updateBandZoom(SpectrumWidget* host, SliceModel* slice, bool se
     const auto view = manager.bandView(hz, rate);
     if (!view) { return false; }
     slice->setBandViewTuning(true, !view->wholeBand);
-    if (!host->ctunEnabled()) {
-        host->setCtunEnabled(true);
-    }
 
     // A wide band follows only when the VFO reaches the current view's margin.
     const double ddcHz = m_radioModel->streamCentreHz(stream);
@@ -4675,6 +4672,11 @@ void MainWindow::refreshDesktopStationState()
     applyDesktopVoxHolderGate();
     // A program's refused key: its notice goes once transmit is here.
     if (desktopHosting() && desktopOwnsTransmit()) { closeProgramTransmitRefusal(); }
+    else if (m_programTxRefusalToast) {
+        const QString holder = desktopVoxHolderReason();
+        const QString refusal = holder.isEmpty() ? TxRefusals::programNeedsTransmit().text : holder;
+        if (refusal != m_programTxRefusalReason) { showProgramTransmitRefusal(refusal, true); }
+    }
     refreshActiveSlicePresentation();
     refreshContainerControls();
     for (SetupDialog* dialog : findChildren<SetupDialog*>()) {
@@ -5770,6 +5772,11 @@ void MainWindow::refreshRemoteDeviceScreens()
 
     // A program's refused key: its notice goes once transmit is here.
     if (m_stationClient->holdsTransmitHere()) { closeProgramTransmitRefusal(); }
+    else if (m_programTxRefusalToast) {
+        const QString holder = m_stationClient->otherHolderReason();
+        const QString refusal = holder.isEmpty() ? TxRefusals::programNeedsTransmit().text : holder;
+        if (refusal != m_programTxRefusalReason) { showProgramTransmitRefusal(refusal, true); }
+    }
 
     // Ruling 8.11: a slice the radio's own PTT transmits on.
     const bool radioKeyed = known && tx.keyed()
@@ -7211,7 +7218,7 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
         target->setFrequency(hz);
         // A request past an edge can clamp to the current frequency, in
         // which case the slice has no frequencyChanged signal to publish.
-        if (target && flag && BandPlanManager::limitTuning() && BandPlanManager::showEdges()
+        if (target && flag
             && !qFuzzyCompare(hz, target->frequency())) {
             flag->setFrequency(target->frequency());
         }
@@ -10344,6 +10351,8 @@ void MainWindow::ensureOverlayPanels()
         // P1 changes the radio-wide rate asynchronously; ignore wheel repeats
         // until that request completes. P2 commits on the target stream.
         connect(sw, &SpectrumWidget::manualZoomOutRequested, panel, [this, panId, panel] {
+            if (AppSettings::instance().value(QStringLiteral("Display/MaxRateOnZoomOut"),
+                                              QStringLiteral("False")).toString() != QStringLiteral("True")) { return; }
             auto* slice = sliceForPan(panId);
             if (!slice || !m_radioModel->ownsLocalDsp() || m_radioModel->isTransmitting()
                 || panel->property("zoomOutRatePending").toBool()) {
@@ -10374,7 +10383,7 @@ void MainWindow::ensureOverlayPanels()
         connect(panel, &SpectrumOverlayPanel::zoomSegment, sw, &SpectrumWidget::zoomToSegment);
         connect(panel, &SpectrumOverlayPanel::zoomBand, sw, &SpectrumWidget::zoomToBand);
         connect(sw, &SpectrumWidget::zoomPresetChanged, panel,
-                [this, panId, sw, enabledCtun = false]() mutable {
+                [this, panId, sw]() {
             if (m_shuttingDown) { return; }
             auto* slice = sliceForPan(panId);
             const bool active = sw->zoomPreset() == SpectrumWidget::ZoomPreset::Band;
@@ -10384,13 +10393,9 @@ void MainWindow::ensureOverlayPanels()
                 settings.save();
             }
             if (active) {
-                const bool wasCtun = sw->ctunEnabled();
                 updateBandZoom(sw, slice, true);
-                enabledCtun = !wasCtun && sw->ctunEnabled();
             } else {
                 if (slice) { slice->setBandViewTuning(false); }
-                if (enabledCtun) { sw->setCtunEnabled(false); }
-                enabledCtun = false;
             }
         });
 
@@ -15844,6 +15849,14 @@ void MainWindow::buildMenuBar()
         bandPlanEdgesAction->setChecked(SpectrumWidget::showBandPlanEdges());
     });
     connect(bandPlanEdgesAction, &QAction::triggered, this, &SpectrumWidget::setShowBandPlanEdges);
+    auto* maxRate = viewMenu->addAction(tr("Use highest sample rate on manual zoom out"));
+    maxRate->setCheckable(true);
+    maxRate->setChecked(AppSettings::instance().value(QStringLiteral("Display/MaxRateOnZoomOut"),
+                                                      QStringLiteral("False")).toString() == QStringLiteral("True"));
+    connect(maxRate, &QAction::triggered, this, [](bool enabled) {
+        AppSettings::instance().setValue(QStringLiteral("Display/MaxRateOnZoomOut"),
+                                         enabled ? QStringLiteral("True") : QStringLiteral("False"));
+    });
     auto* limitBandPlanTuning = viewMenu->addAction(tr("Limit Tuning to Band Plan Edges"));
     limitBandPlanTuning->setCheckable(true);
     const auto refreshBandPlanTuning = [limitBandPlanTuning] {
@@ -18051,7 +18064,8 @@ bool MainWindow::isProgramTransmitRefusal(const QString& reason) const
     if (reason == TxRefusals::programNeedsTransmit().text) { return true; }
     // Another device holds transmit: a remote window knows it from its Core,
     // a hosting window from its own holder.
-    if (m_stationClient && m_stationClient->transmitHeldElsewhere()) { return true; }
+    if (m_stationClient && m_stationClient->transmitHeldElsewhere()
+        && !reason.isEmpty() && reason == m_stationClient->otherHolderReason()) { return true; }
     const QString hostReason = desktopVoxHolderReason();
     return !hostReason.isEmpty() && reason == hostReason;
 }
@@ -18062,9 +18076,13 @@ void MainWindow::showProgramTransmitRefusal(const QString& reason, bool raiseToa
     // 7.5 s for FT4). Each refused ask keeps the notice up this long, so it
     // stays while the program keeps asking and goes soon after it stops.
     constexpr int kProgramTxRefusalMs = 40000;
-    if (m_programTxRefusalToast) {
+    if (m_programTxRefusalToast && m_programTxRefusalReason == reason) {
         m_programTxRefusalToast->refresh(kProgramTxRefusalMs);
         return;
+    }
+    if (m_programTxRefusalToast) {
+        closeProgramTransmitRefusal();
+        raiseToast = true;
     }
     // A repeat within TciServer's quiet time after the operator closed it
     // does not bring it back at once.
@@ -18078,6 +18096,7 @@ void MainWindow::showProgramTransmitRefusal(const QString& reason, bool raiseToa
     StatusToast* toast = showToast(message, ToastSeverity::Warning, kProgramTxRefusalMs);
     if (!toast) { return; }
     m_programTxRefusalToast = toast;
+    m_programTxRefusalReason = reason;
     const QPointer<MainWindow> self(this);
     toast->setAction(tr("Take transmit"), [self]() {
         if (self) { self->takeTransmitForProgram(); }
@@ -18108,7 +18127,12 @@ void MainWindow::takeTransmitForProgram()
 
 void MainWindow::closeProgramTransmitRefusal()
 {
-    if (m_programTxRefusalToast) { m_programTxRefusalToast->close(); }
+    if (m_programTxRefusalToast) {
+        auto* toast = m_programTxRefusalToast.data();
+        m_programTxRefusalToast.clear();
+        m_programTxRefusalReason.clear();
+        toast->close();
+    }
 }
 
 void MainWindow::updateContainerWorkspaceNotice()

@@ -257,6 +257,29 @@ const ControlRanges::NrSlotControls* NewSliceDefaults::nrControlsForChoice(int n
     return nullptr;
 }
 
+static bool validNrValue(const char* key, const char* property, double value)
+{
+    if (!std::isfinite(value)) { return false; }
+    for (const auto& slot : ControlRanges::kNoiseReductionSlots) {
+        if (std::strcmp(slot.key, key) != 0) { continue; }
+        for (std::size_t i = 0; i < slot.count; ++i) {
+            const auto& control = slot.controls[i];
+            if (std::strcmp(control.property, property) != 0) { continue; }
+            if (control.kind == ControlRanges::NrControlKind::Switch) {
+                return value == 0.0 || value == 1.0;
+            }
+            if (control.kind == ControlRanges::NrControlKind::Choice) {
+                for (std::size_t n = 0; n < control.optionCount; ++n) {
+                    if (control.options[n].id == value) { return true; }
+                }
+                return false;
+            }
+            return value >= control.min * control.scale && value <= control.max * control.scale;
+        }
+    }
+    return false;
+}
+
 bool NewSliceDefaults::nrSetting(const char* slotKey, const char* property, double* value)
 {
     if (slotKey == nullptr || property == nullptr || value == nullptr) {
@@ -266,7 +289,10 @@ bool NewSliceDefaults::nrSetting(const char* slotKey, const char* property, doub
     if (!AppSettings::instance().contains(key)) {
         return false;
     }
-    *value = AppSettings::instance().value(key).toDouble();
+    bool ok = false;
+    const double stored = AppSettings::instance().value(key).toDouble(&ok);
+    if (!ok || !validNrValue(slotKey, property, stored)) { return false; }
+    *value = stored;
     return true;
 }
 
@@ -275,7 +301,16 @@ void NewSliceDefaults::setNrSetting(const char* slotKey, const char* property, d
     if (slotKey == nullptr || property == nullptr) {
         return;
     }
-    AppSettings::instance().setValue(nrFieldKey(slotKey, property), value);
+    if (validNrValue(slotKey, property, value)) {
+        AppSettings::instance().setValue(nrFieldKey(slotKey, property), value);
+    }
+}
+
+void NewSliceDefaults::followNrSetting(const char* slotKey, const char* property)
+{
+    if (slotKey && property) {
+        AppSettings::instance().remove(nrFieldKey(slotKey, property));
+    }
 }
 
 NewSliceDefaults::FilterPolicy NewSliceDefaults::filterPolicy()
@@ -525,18 +560,18 @@ void NewSliceDefaults::apply(SliceModel& slice, const SliceModel* seed, bool use
     if (seed == &slice) {
         seed = nullptr;
     }
+    const DSPMode modeBefore = slice.dspMode();
     const int band = bandChoice();
     if (useBand && band != kFollowSlice) {
         const BandSeed opening = BandDefaults::seedFor(static_cast<Band>(band));
         if (opening.valid) {
-            slice.setFrequency(opening.frequencyHz);
+            slice.setFrequencyIgnoringBandPlan(opening.frequencyHz);
             // The band's usual mode, unless Mode names one of its own.
             if (modeChoice() == kFollowSlice) {
                 slice.setDspModeForNewReceiver(opening.mode);
             }
         }
     }
-    const DSPMode modeBefore = slice.dspMode();
     const int mode = modeChoice();
     if (mode != kFollowSlice) {
         slice.setDspModeForNewReceiver(static_cast<DSPMode>(mode));

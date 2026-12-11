@@ -219,6 +219,9 @@ private:
     ZeroBeatHost* m_testHost = nullptr;
     QPointer<SliceModel> m_slice;
     int m_sliceId = -1;
+    QVector<QMetaObject::Connection> m_watch;
+    bool m_receiverChanged = false;
+    quint64 m_generation = 0;
     bool m_busy = false;
     QTimer m_timeout;
     // The frames so far: the sum of their bins, their count, and the
