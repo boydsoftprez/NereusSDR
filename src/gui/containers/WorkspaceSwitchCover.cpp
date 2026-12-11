@@ -12,6 +12,12 @@
 //                 the rebuild starts; a Qt window is not exposed until the
 //                 event loop runs, which is after the switch. Brian Sutton
 //                 (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-10 - macOS: the cover is an AppKit child window committed with
+//                 [CATransaction flush] (WorkspaceSwitchCoverMac.mm), so it is
+//                 on screen before the rebuild, as on Windows. Main windows
+//                 are covered before tool windows, so a tool window's cover
+//                 stays above the main window's. Brian Sutton (W4KZO),
+//                 AI-assisted via Claude Code / Opus 5.5.
 // =================================================================
 
 #include "WorkspaceSwitchCover.h"
@@ -22,6 +28,7 @@
 #include <QEasingCurve>
 #include <QElapsedTimer>
 #include <QGuiApplication>
+#include <QImage>
 #include <QPainter>
 #include <QPixmap>
 #include <QPointer>
@@ -164,7 +171,52 @@ private:
 
 #endif // Q_OS_WIN
 
-// Elsewhere: a frameless Qt tool window showing the widget tree's grab().
+#ifdef Q_OS_MACOS
+
+} // namespace
+namespace mac {
+// WorkspaceSwitchCoverMac.mm. Shows the snapshot in an AppKit child window
+// of the covered one and commits it without the Qt event loop.
+void* create(WId coveredView, const QImage& snapshot, qreal devicePixelRatio);
+void setOpacity(void* handle, qreal opacity);
+void destroy(void* handle);
+} // namespace mac
+namespace {
+
+// The snapshot is the widget tree's grab(), shown in an AppKit window that
+// is ordered on screen and committed at once, so it shows while the GUI
+// thread is still busy with the switch.
+class MacCover final : public Cover {
+public:
+    static std::unique_ptr<MacCover> create(QWidget* covered)
+    {
+        const QPixmap snapshot = covered->grab();
+        if (snapshot.isNull()) {
+            return {};
+        }
+        void* handle = mac::create(covered->winId(), snapshot.toImage(), snapshot.devicePixelRatio());
+        if (handle == nullptr) {
+            return {};
+        }
+        return std::make_unique<MacCover>(covered, handle);
+    }
+
+    MacCover(QWidget* covered, void* handle) : m_covered(covered), m_handle(handle) {}
+
+    ~MacCover() override { mac::destroy(m_handle); }
+
+    bool alive() const override { return !m_covered.isNull(); }
+
+    void setOpacity(qreal opacity) override { mac::setOpacity(m_handle, opacity); }
+
+private:
+    QPointer<QWidget> m_covered;
+    void* m_handle = nullptr;
+};
+
+#endif // Q_OS_MACOS
+
+// Linux, or if the native cover fails: a frameless Qt tool window showing the widget tree's grab().
 // It is only exposed once the event loop runs.
 class QtCoverWindow : public QWidget {
 public:
@@ -233,6 +285,11 @@ std::unique_ptr<Cover> coverFor(QWidget* covered)
 {
 #ifdef Q_OS_WIN
     if (auto cover = NativeCover::create(covered)) {
+        return cover;
+    }
+#endif
+#ifdef Q_OS_MACOS
+    if (auto cover = MacCover::create(covered)) {
         return cover;
     }
 #endif
@@ -370,7 +427,11 @@ void begin()
     } else {
         QElapsedTimer grabTimer;
         grabTimer.start();
-        const QList<QWidget*> tops = QApplication::topLevelWidgets();
+        QList<QWidget*> tops = QApplication::topLevelWidgets();
+        // Main windows first: a later cover is ordered above an earlier
+        // one, so a floating window's cover stays above the main window's.
+        std::stable_partition(tops.begin(), tops.end(),
+                              [](const QWidget* w) { return w->windowType() == Qt::Window; });
         for (QWidget* w : tops) {
             if (!coverable(w)) {
                 continue;
