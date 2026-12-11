@@ -42,6 +42,10 @@
 //   dims the whole waterfall's width, so the past picture below the strip's
 //   foot (beside zoom) no longer shows brighter than the rest.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-02: Live, the time strip redraws once a waterfall point, so its
+//   times scroll with the waterfall instead of standing still between
+//   other changes (JJ's build 10347 recording).
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import CoreGraphics
 import NereusBand
@@ -221,10 +225,10 @@ struct DsrStripLayer: View {
         // In the past, or while a rewind plays, the strip redraws every display
         // frame and moves as the picture's top does, which the display link
         // steps every frame while the sound plays and the finger moves while it
-        // drags. Live it redraws only as its values change, as before, to keep
-        // the phone cool (stripRunsEveryFrame).
-        TimelineView(.animation(minimumInterval: DsrPanModel.defaultFrameSeconds,
-                                paused: !model.stripRunsEveryFrame)) { _ in
+        // drags. Live it redraws once a waterfall point, so its times move
+        // with the waterfall's lines without drawing 60 times a second, to
+        // keep the phone cool (stripRedrawSeconds).
+        TimelineView(.animation(minimumInterval: model.stripRedrawSeconds)) { _ in
             let top = model.top
             Canvas { context, size in
                 Self.drawStrip(context, size: size, model: model, top: top)
