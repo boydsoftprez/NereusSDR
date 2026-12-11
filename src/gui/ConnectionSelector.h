@@ -15,6 +15,9 @@
 // address (the Core setup editor, which the Add Core button used to open).
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06: "Connected as" shows the radio model NereusSDR treats the
+//               radio as (Connections, Radio Info, status line). DH1KLM,
+//               AI-assisted via OpenAI Codex.
 //   2026-10-22: every column can be dragged wider or narrower; the columns
 //               fit their contents until the operator drags one, the list
 //               scrolls sideways when they do not fit, and every cell's
@@ -58,6 +61,7 @@ struct ConnectionTargetRow {
     /// iPhone app Task 18: a Core on this network that takes new devices.
     /// Its action is Pair, in place of Connect.
     bool pairable = false;
+    QString connectedAs;
 };
 
 class NEREUS_GUI_EXPORT ConnectionSelector final : public QDialog {

@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06: "Connected as" shows the radio model NereusSDR treats the
+//               radio as (Connections, Radio Info, status line). DH1KLM,
+//               AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -111,6 +114,7 @@ private:
     RadioModel*  m_model{nullptr};
 
     QLabel*      m_boardLabel{nullptr};
+    QLabel*      m_connectedAsLabel{nullptr};
     QLabel*      m_protocolLabel{nullptr};
     QLabel*      m_adcCountLabel{nullptr};
     QLabel*      m_maxRxLabel{nullptr};
