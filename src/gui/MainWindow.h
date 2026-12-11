@@ -2729,6 +2729,16 @@ private:
     /// refused; see updateContainerWorkspaceNotice().
     QPointer<class StatusToast> m_containerWorkspaceNotice;
 
+    /// A program's key over TCI refused because this window does not have
+    /// transmit (JJ, 2026-12-06): one notice with a Take transmit button that
+    /// stays up while the program keeps asking, and goes when this window
+    /// takes transmit or the radio keys.
+    bool isProgramTransmitRefusal(const QString& reason) const;
+    void showProgramTransmitRefusal(const QString& reason, bool raiseToast);
+    void takeTransmitForProgram();
+    void closeProgramTransmitRefusal();
+    QPointer<class StatusToast> m_programTxRefusalToast;
+
     /// Re-stack live toasts bottom-right, newest nearest the bar.
     /// Called on show, on close, and on move/resize.
     void restackToasts();
