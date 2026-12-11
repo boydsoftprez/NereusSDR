@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-10 - Container zoom (the corner grip, and Scale to Window)
+//                 scales a free canvas's objects too. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-06 - A singleton applet with a native window is marked
 //                 WA_NativeWindow as it is adopted (adoptView), so its window
 //                 follows when an ancestor becomes native. The QRZ lookup
@@ -528,6 +531,11 @@ void ContainerContentHost::applyContentZoom()
     // objects by geometry and is not zoomed.
     if (m_document.layout != ContentLayout::FreeCanvas) {
         WidgetZoom::apply(m_body, m_zoom);
+    }
+    // Its objects are shown scaled instead, the layout kept (JJ,
+    // 2026-12-10: the corner grip scales a free canvas too).
+    if (m_canvas) {
+        m_canvas->setScale(m_zoom);
     }
 }
 void ContainerContentHost::applyButtonColours()

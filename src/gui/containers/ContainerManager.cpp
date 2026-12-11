@@ -12,6 +12,12 @@
 //                 reconcile. A drop in Arrange froze the window for 2 to
 //                 3 s. Brian Sutton (W4KZO), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-10 - Scale to Window, per workspace: free containers are shown
+//                 scaled to fit the pane, proportions kept and centred, no
+//                 smaller than half size; their content zooms with them.
+//                 Places are still saved at the size they were laid out
+//                 for. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code.
 //   2026-12-06 - A container's Border is off unless chosen, in its own
 //                 colour (config borderColor). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -423,7 +429,9 @@ mw0lge@grange-lane.co.uk
 #include "ContainerSourceAdapter.h"
 #include "gui/styles/WorkspacePalette.h"
 #include "gui/styles/WorkspaceStyle.h"
+#include "WidgetZoom.h"
 #include <algorithm>
+#include <cmath>
 
 namespace NereusSDR {
 
@@ -1471,6 +1479,10 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
                 c->setEdgeMovesOffered(!document.arrangement.panAreaHidden);
                 // Container zoom belongs to a free container; docked or
                 // floating it shows at 1 and keeps the value for its return.
+                // Scale to Window too (placeFreeContainersIn sets it).
+                if (d.dockMode != DockMode::OverlayDocked) {
+                    c->setWindowScale(1.0);
+                }
                 c->setContentZoom(d.dockMode == DockMode::OverlayDocked
                                   ? d.config.value(QStringLiteral("zoom")).toDouble(1.0) : 1.0);
             }
@@ -1693,6 +1705,11 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
     if (document.arrangement.canvasColor != m_canvasColorAnnounced) {
         m_canvasColorAnnounced = document.arrangement.canvasColor;
         emit canvasColorChanged(QColor(m_canvasColorAnnounced));
+    }
+    if (document.arrangement.scaleToWindow != m_scaleToWindowAnnounced) {
+        m_scaleToWindowAnnounced = document.arrangement.scaleToWindow;
+        placeFreeContainers();
+        emit canvasScaleToWindowChanged(m_scaleToWindowAnnounced);
     }
     emit workspaceReconciled();
 }
@@ -2290,6 +2307,22 @@ void ContainerManager::setCanvasColor(const QColor& color)
 QColor ContainerManager::canvasColor() const
 {
     return m_store ? QColor(m_store->snapshot().arrangement.canvasColor) : QColor();
+}
+
+void ContainerManager::setCanvasScaleToWindow(bool on)
+{
+    if (!m_store || m_reconciling || m_store->snapshot().arrangement.scaleToWindow == on) {
+        return;
+    }
+    WorkspaceDocument draft = m_store->snapshot();
+    draft.arrangement.scaleToWindow = on;
+    // The reconcile this commit runs announces the change and re-places.
+    commitWorkspace(draft, draft.revision);
+}
+
+bool ContainerManager::canvasScaleToWindow() const
+{
+    return m_store && m_store->snapshot().arrangement.scaleToWindow;
 }
 
 void ContainerManager::showDropPreviewForTest(DockEdge edge, int index)
@@ -3584,6 +3617,41 @@ QRect ContainerManager::liveGeometry(const QString& id) const
     return c->isFloating() && form ? form->geometry() : c->geometry();
 }
 
+namespace {
+// Scale to Window: the factor and offset that show a layout made for `base`
+// in `pane`, its proportions kept and centred. Never below
+// kMinWindowScale; never above the largest container zoom.
+struct WindowFit {
+    double scale = 1.0;
+    QPointF offset;
+};
+WindowFit windowFit(const QSize& base, const QSize& pane)
+{
+    if (base.isEmpty() || pane.isEmpty()) {
+        return {};
+    }
+    const double fit = std::min(double(pane.width()) / base.width(), double(pane.height()) / base.height());
+    const double scale = std::clamp(fit, ContainerManager::kMinWindowScale, WidgetZoom::kMaximum);
+    return {scale, QPointF((pane.width() - base.width() * scale) / 2.0,
+                           (pane.height() - base.height() * scale) / 2.0)};
+}
+} // namespace
+
+QRect ContainerManager::unscaledPlace(const QString& id, const QRect& live) const
+{
+    if (!m_scaleToWindowAnnounced || !m_dockParent || !m_rememberedPane.contains(id)
+        || m_provisionalPane.contains(id)) {
+        return live;
+    }
+    const WindowFit fit = windowFit(m_rememberedPane.value(id), m_dockParent->size());
+    if (std::abs(fit.scale - 1.0) < 1e-6 && fit.offset.isNull()) {
+        return live;
+    }
+    const QPointF topLeft = (QPointF(live.topLeft()) - fit.offset) / fit.scale;
+    return QRect(QPoint(int(std::lround(topLeft.x())), int(std::lround(topLeft.y()))),
+                 QSize(int(std::lround(live.width() / fit.scale)), int(std::lround(live.height() / fit.scale))));
+}
+
 void ContainerManager::rememberOperatorGeometry(const QString& id)
 {
     ContainerWidget* c = container(id);
@@ -3592,10 +3660,17 @@ void ContainerManager::rememberOperatorGeometry(const QString& id)
     }
     const QRect live = liveGeometry(id);
     c->trackQrzExpandedWidth(live.width());
-    const QRect place = c->qrzPlaceToRemember(live);
+    // Scale to Window: what the operator set on the scaled layout is kept
+    // as the place it stands for in the layout's own size, with that
+    // layout's pane, so the rest of the layout and the saved zoom agree.
+    const bool scaled = c->isOverlayDocked() && dockParentLaidOut() && unscaledPlace(id, live) != live;
+    const QRect place = scaled ? unscaledPlace(id, c->qrzPlaceToRemember(live)) : c->qrzPlaceToRemember(live);
     m_rememberedGeometry[id] = place;
     if (c->isOverlayDocked()) {
-        if (dockParentLaidOut()) {
+        if (scaled) {
+            const QSize base = m_rememberedPane.value(id);
+            c->setDelta(QPoint(base.width(), base.height()));
+        } else if (dockParentLaidOut()) {
             m_rememberedPane[id] = m_dockParent->size();
             c->setDelta(QPoint(m_dockParent->width(), m_dockParent->height()));
         } else {
@@ -3662,6 +3737,20 @@ void ContainerManager::placeFreeContainersIn(const QSize& pane)
         c->setDockedSize(place.size());
         c->setDelta(QPoint(base.width(), base.height()));
         QRect shown(anchoredTopLeft(place.topLeft(), c->axisLock(), pane - base), place.size());
+        QSize minimum = c->minimumSizeHint().expandedTo(QSize(260, 24));
+        if (m_scaleToWindowAnnounced) {
+            // Scale to Window: the layout scaled to fit the pane, centred;
+            // the axis lock has nothing to hold. The content zooms with it.
+            const WindowFit fit = windowFit(base, pane);
+            const QPointF topLeft = QPointF(place.topLeft()) * fit.scale + fit.offset;
+            shown = QRect(QPoint(int(std::lround(topLeft.x())), int(std::lround(topLeft.y()))),
+                          QSize(int(std::lround(place.width() * fit.scale)),
+                                int(std::lround(place.height() * fit.scale))));
+            c->setWindowScale(fit.scale);
+            minimum = c->minimumSize().expandedTo(QSize(ContainerWidget::kFreeMinContainerWidth, 24));
+        } else {
+            c->setWindowScale(1.0);
+        }
         if (c->isMinimised()) {
             // The saved place stays the expanded card. The bar is the header.
             // The fold itself is qrzCollapsed, restored when the workspace opens.
@@ -3670,8 +3759,7 @@ void ContainerManager::placeFreeContainersIn(const QSize& pane)
             // Derived from the content on reconcile, not remembered.
             shown.setHeight(c->height());
         }
-        shown = FloatingContainer::clampedGeometry(shown, QRect(QPoint(0, 0), pane),
-                                                   c->minimumSizeHint().expandedTo(QSize(260, 24)));
+        shown = FloatingContainer::clampedGeometry(shown, QRect(QPoint(0, 0), pane), minimum);
         if (shown != c->geometry()) {
             c->setGeometry(shown);
         }
