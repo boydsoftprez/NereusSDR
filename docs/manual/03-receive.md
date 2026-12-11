@@ -130,6 +130,24 @@ through Huge. Check the highlighted segment and frequency scale. A band-plan
 label is operating context; it does not choose your receive mode or grant TX
 permission. Keep it legible without obscuring the passband.
 
+## Use an ANAN front panel
+
+In a local radio window, open **Settings > Keys and Controllers > Knobs**
+and select **Andromeda / G2-V2**. Choose **USB Andromeda** and its serial
+port for any radio model. For a network panel or emulator, choose
+**G2-V2 TCP** and set its listener address, panel IP address and port. The
+default TCP port is 31001. The listener also works without a connected radio.
+A physical Saturn radio receives the listener port through Protocol 2.
+Turn on **Enable controller**. Changes take effect directly. Input starts
+after the panel identifies itself. The panel follows the keyboard shortcuts
+master switch.
+
+Turn the main VFO to tune. The standard controls include receiver volume,
+AGC-T, filter edges, RIT/XIT offsets, band and mode selection, VFO copy,
+receiver selection, lock and CTUN. The first softkey advances the menu.
+The multifunction button cycles the encoder between volume, tuning and
+zoom. Select a switch, encoder ring, or push switch on the diagram to open its assignments in the panel display. The first choice shows the default action. USB and TCP assignments are saved separately.
+
 ## Select the mode before the filter
 
 Choose the mode in the RX applet, open the flag's mode tab and select it

@@ -390,6 +390,21 @@ void DeckLink::handleLine(QLocalSocket* socket, const QByteArray& line)
     }
 }
 
+void DeckLink::setPluginAllowed(const QString& plugin, bool allowed)
+{
+    if (allowed) {
+        m_blockedPlugins.remove(plugin);
+        return;
+    }
+    m_blockedPlugins.insert(plugin);
+    const auto sockets = m_connections.keys();
+    for (QLocalSocket* socket : sockets) {
+        if (m_connections.value(socket).plugin == plugin) {
+            dropConnection(socket);
+        }
+    }
+}
+
 void DeckLink::handleHello(QLocalSocket* socket, const QJsonObject& message)
 {
     const QString plugin = message.value(QStringLiteral("plugin")).toString();
@@ -399,6 +414,10 @@ void DeckLink::handleHello(QLocalSocket* socket, const QJsonObject& message)
     }
     if (plugin.isEmpty()) {
         qCWarning(lcHotKeys) << "Ignored a deck plugin hello with no plugin name";
+        return;
+    }
+    if (m_blockedPlugins.contains(plugin)) {
+        dropConnection(socket);
         return;
     }
     connection->plugin = plugin;

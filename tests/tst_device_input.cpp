@@ -472,6 +472,30 @@ private slots:
         QVERIFY(!m_bus->reports.empty());
     }
 
+    void disabledDeviceIsReleasedAndSkippedUntilEnabled()
+    {
+        DeviceInput input;
+        QSignalSpy states(&input, &DeviceInput::deviceStateChanged);
+        m_bus->plug(kKnobVid, kKnobPid);
+        m_bus->plug(kRc28Vid, kRc28Pid);
+
+        input.setDeviceEnabled(DeviceId::Rc28, false);
+        input.start();
+        QCOMPARE(openCount(), 1);
+        input.setDeviceEnabled(DeviceId::Rc28, true);
+        QCOMPARE(openCount(), 2);
+
+        input.setDeviceEnabled(DeviceId::Rc28, false);
+        QCOMPARE(m_bus->closes, 1);
+        input.checkPresence();
+        QCOMPARE(openCount(), 2);
+
+        input.setDeviceEnabled(DeviceId::Rc28, true);
+        QCOMPARE(openCount(), 3);
+        QCOMPARE(states.last().at(0).value<DeviceId>(), DeviceId::Rc28);
+        QVERIFY(states.last().at(1).toBool());
+    }
+
     void readFailureIsAnUnplugAndItComesBack()
     {
         DeviceInput input;
@@ -1019,6 +1043,24 @@ private slots:
         host().onGestureTick();
         host().onDeviceEvent(DeviceId::Rc28, up("f1"));
         QVERIFY(t().sliceActions.isEmpty());
+    }
+
+    void disablingOneControllerReleasesItsHoldAndPersists()
+    {
+        host().onDeviceEvent(DeviceId::Rc28, down("tx"));
+        QCOMPARE(t().keyHolds, QList<bool>{true});
+        host().setDeviceEnabled(DeviceId::Rc28, false);
+        QCOMPARE(t().keyHolds, (QList<bool>{true, false}));
+        QVERIFY(host().deviceEnabled(DeviceId::PowerMate));
+
+        host().onDeviceEvent(DeviceId::Rc28, down("tx"));
+        QCOMPARE(t().keyHolds, (QList<bool>{true, false}));
+        m_host.reset();
+        m_host = std::make_unique<ControllerHost>(m_dispatcher.get(), m_bindings.get());
+        QVERIFY(!host().deviceEnabled(DeviceId::Rc28));
+        host().setDeviceEnabled(DeviceId::Rc28, true);
+        host().onDeviceEvent(DeviceId::Rc28, down("tx"));
+        QCOMPARE(t().keyHolds, (QList<bool>{true, false, true}));
     }
 
     void anUnplugReleasesOnlyThatDevice()

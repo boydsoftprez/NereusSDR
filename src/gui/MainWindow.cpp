@@ -1660,6 +1660,7 @@ warren@wpratt.com
 #include "containers/ContainerButtonDispatcher.h"
 #include "core/hotkeys/HotKeyBindings.h"
 #include "gui/hotkeys/ControllerHost.h"
+#include "gui/hotkeys/devices/AndromedaPanel.h"
 #include "gui/hotkeys/DeckLink.h"
 #include "gui/hotkeys/devices/DeviceInput.h"
 #include "gui/hotkeys/HotKeyStateFeed.h"
@@ -2202,6 +2203,7 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     // computer turn the rotor" saved on, the window listens from startup.
     pstRotatorListener();
     startupStep(StartupStep::BuildingMenus);
+    if (m_radioModel->ownsLocalDsp()) { setupAndromedaPanel(); }
     buildMenuBar();
     traceStartup("after building menu bar");
 
@@ -2759,6 +2761,7 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
 MainWindow::~MainWindow()
 {
     m_shuttingDown = true;
+    m_andromedaPanel.reset();
     // Ahead of the feed it reads: a plugin's hold drops here, and the socket goes with it.
     m_deckLink.reset();
     // It reads this window on the models' signals, and they can fire through teardown.
@@ -11534,6 +11537,16 @@ void MainWindow::buildUI()
         }
         m_controllerHost->setStateFeed(feed);
         m_deckLink = std::make_unique<DeckLink>(m_hotKeyDispatcher.get(), feed);
+        const auto updateDeckPlugin = [this](DeviceId id, bool enabled) {
+            if (id == DeviceId::StreamDeckPlus) {
+                m_deckLink->setPluginAllowed(QStringLiteral("elgato"), enabled);
+            } else if (id == DeviceId::UlanziDial) {
+                m_deckLink->setPluginAllowed(QStringLiteral("ulanzi"), enabled);
+            }
+        };
+        connect(m_controllerHost.get(), &ControllerHost::deviceEnabledChanged, m_deckLink.get(), updateDeckPlugin);
+        updateDeckPlugin(DeviceId::StreamDeckPlus, m_controllerHost->deviceEnabled(DeviceId::StreamDeckPlus));
+        updateDeckPlugin(DeviceId::UlanziDial, m_controllerHost->deviceEnabled(DeviceId::UlanziDial));
         connect(m_deckLink.get(), &DeckLink::elgatoConnectionChanged, m_controllerHost.get(),
                 &ControllerHost::setStreamDeckClaimedByPlugin);
         connect(m_deckLink.get(), &DeckLink::ulanziConnectionChanged, m_controllerHost.get(),
@@ -20679,6 +20692,7 @@ SetupDialog* MainWindow::createSetupDialog()
     });
     dialog->setControllerHost(m_controllerHost.get());
     dialog->setPstRotatorListener(pstRotatorListener());
+    dialog->setAndromedaPanel(m_andromedaPanel.get());
     dialog->setDeckLink(m_deckLink.get());
     dialog->setReceiverSelector([this] { return activeSliceForWindow(); },
                                 [this] { return desktopHosting(); });

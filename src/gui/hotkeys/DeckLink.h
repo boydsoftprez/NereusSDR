@@ -15,6 +15,7 @@
 
 #include <QByteArray>
 #include <QHash>
+#include <QSet>
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
@@ -51,6 +52,7 @@ public:
     // Saves the choice to HotKeys/DeckLink/Enabled and opens or closes the link. False
     // means it could not open, and lastError says why. The choice stays saved: the next
     // launch tries again. Nothing listens until this is called.
+    void setPluginAllowed(const QString& plugin, bool allowed);
     bool setEnabled(bool on);
     static bool savedEnabled();     // default on
     bool isListening() const;
@@ -93,6 +95,7 @@ private:
     QPointer<HotKeyDispatcher> m_dispatcher;
     QPointer<HotKeyStateFeed> m_feed;
     std::unique_ptr<QLocalServer> m_server;
+    QSet<QString> m_blockedPlugins;
     QHash<QLocalSocket*, Connection> m_connections;
     QList<QLocalSocket*> m_droppedWhileReading;
     int m_readDepth{0};

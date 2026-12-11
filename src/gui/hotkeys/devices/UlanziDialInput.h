@@ -42,6 +42,7 @@ public:
     // A plugin in Ulanzi Studio has the dial: let go of it, so one press can't arrive
     // twice, and take it back when that plugin goes. Same thread as start and stop.
     void setClaimedElsewhere(bool claimed);
+    void setDeviceEnabled(bool enabled);
 
 signals:
     void deviceEvent(NereusSDR::DeviceId id, NereusSDR::DeviceEvent event);
@@ -62,6 +63,7 @@ private:
     bool m_stateKnown{false};
     bool m_connected{false};
     bool m_claimedElsewhere{false};
+    bool m_enabled{true};
     QString m_reason;
 };
 

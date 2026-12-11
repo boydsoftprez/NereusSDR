@@ -1854,6 +1854,11 @@ if(WIN32)
     set_source_files_properties(${NEREUS_WASAPI_SOURCES} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 endif()
 
+if(MSVC)
+    set_property(SOURCE src/models/RadioModel.cpp src/gui/MainWindow.cpp
+        APPEND PROPERTY COMPILE_OPTIONS /bigobj)
+endif()
+
 set(MODEL_SOURCES
     src/models/RadioModel.cpp
     src/models/CwKeyerController.cpp
@@ -2040,6 +2045,8 @@ set(GUI_SOURCES
     src/gui/hotkeys/KeyboardRouter.cpp
     src/gui/hotkeys/MainWindowHotKeyTargets.cpp
     src/gui/hotkeys/ControllerHost.cpp
+    src/gui/hotkeys/devices/AndromedaPanel.cpp
+    src/gui/MainWindow_Andromeda.cpp
     src/gui/hotkeys/DeckLink.cpp
     src/gui/hotkeys/midi/MidiInput.cpp
     src/gui/hotkeys/midi/MidiProfile.cpp
