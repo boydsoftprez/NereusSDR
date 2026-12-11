@@ -9,6 +9,32 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-10 - Scale to Window, per workspace: free containers are shown
+//                 scaled to fit the pane, proportions kept and centred, no
+//                 smaller than half size; their content zooms with them.
+//                 Places are still saved at the size they were laid out
+//                 for. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code.
+//   2026-12-05 - Container borders: one workspace switch puts a light border
+//                 on every container (colour chosen once), saved per
+//                 profile. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-05 - Group selection and move in Arrange: Cmd/Shift-click a
+//                 free container's header or draw a box on the canvas;
+//                 dragging one selected container moves them all, kept on
+//                 the canvas and snapped as one, saved once. Esc or a click
+//                 on empty canvas clears. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-05 - Blank Canvas: no edge docking at all (JJ: remove it
+//                 entirely). No Move to Edge in the container menu, and no
+//                 edge or strip takes a drop while arranging. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-04 - setCanvasColor / canvasColor / canvasColorChanged: the
+//                 Blank Canvas background, per workspace. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-04 - Pan container plan phase 2: WorkspaceArrangement::panAreaHidden,
+//                 the Containers > Show Main Pan Area switch, per workspace.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-03 - A folded QRZ lookup is saved with the container and opened
 //                 folded. The remembered place stays the expanded card.
 //                 Brian Sutton (W4KZO), AI-assisted via xAI Grok.
@@ -171,6 +197,8 @@ mw0lge@grange-lane.co.uk
 // Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
 //============================================================================================//
 
+#include <QColor>
+#include <QHash>
 #include <QObject>
 #include <QList>
 #include <QMap>
@@ -189,6 +217,9 @@ class QScreen;
 class QSplitter;
 class QSplitterHandle;
 class QWidget;
+
+class QRubberBand;
+class QShortcut;
 
 namespace NereusSDR {
 
@@ -299,6 +330,35 @@ public:
     // the workspace arrangement. Off by default.
     void setGridAlignment(bool on);
     bool gridAlignment() const;
+    /// Pan container plan phase 2: whether the console shows its own pan
+    /// stack (WorkspaceArrangement::panAreaHidden, saved per workspace).
+    /// Hidden, the pan column is an empty canvas for free containers.
+    /// panAreaShownChanged follows every reconcile that changes it, a
+    /// profile switch included, not only this setter.
+    /// Group selection in Arrange (JJ, 2026-12-05): free containers picked
+    /// with Cmd/Shift-click on a header or a box drawn on the canvas, moved
+    /// together by dragging any of them. Runtime only; cleared when Arrange
+    /// ends. Only free (Place Free) containers can be selected.
+    QStringList groupSelection() const;
+    void setGroupSelection(const QStringList& ids);
+    void toggleGroupSelected(const QString& id);
+    void clearGroupSelection();
+    void setPanAreaShown(bool shown);
+    bool panAreaShown() const;
+    /// The canvas background (WorkspaceArrangement::canvasColor), saved per
+    /// workspace. An invalid colour is the window's own background.
+    /// canvasColorChanged follows every reconcile that changes it.
+    void setCanvasColor(const QColor& color);
+    QColor canvasColor() const;
+    /// Scale to Window (WorkspaceArrangement::scaleToWindow), saved per
+    /// workspace: free containers grow and shrink with the pane, the
+    /// layout's proportions kept (kMinWindowScale at the least).
+    /// canvasScaleToWindowChanged follows every reconcile that changes it.
+    void setCanvasScaleToWindow(bool on);
+    bool canvasScaleToWindow() const;
+    /// The smallest Scale to Window shows a layout at (JJ, 2026-12-10).
+    /// Below it the containers are held inside the pane as without it.
+    static constexpr double kMinWindowScale = 0.5;
     // Test and preview seam: the target bands and a destination preview
     // at `edge`, `index`, as during a header drag.
     void showDropPreviewForTest(DockEdge edge, int index);
@@ -471,6 +531,10 @@ signals:
     // A header drag or grip resize ended, kept or cancelled.
     void containerDragFinished();
     void gridAlignmentChanged(bool on);
+    void panAreaShownChanged(bool shown);
+    void groupSelectionChanged(const QStringList& ids);
+    void canvasColorChanged(const QColor& color);
+    void canvasScaleToWindowChanged(bool on);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -500,6 +564,10 @@ private:
     // strip and neighbours there, or its free rect); one that is no longer
     // a window has none.
     void recordHomes(WorkspaceDocument& saved) const;
+    // A container made free by this commit whose place is not inside the
+    // pane (a window's screen place, a never-placed panel) is centred in it.
+    void placeNewlyFree(WorkspaceDocument& saved) const;
+    void applyEdgeDocking(bool offered);
     // Workspace preview: Return. Puts a window back at its home: in its
     // strip beside the neighbours it had (after the one before it, else
     // before the one after it, else at the end of that strip), or free at
@@ -553,6 +621,28 @@ private:
     QPointer<ContainerContentRegistry> m_registry;
     std::function<bool(int)> m_sliceAvailable;
     bool m_reconciling = false;
+    // The pan-area state last announced by panAreaShownChanged.
+    bool m_panAreaShownAnnounced = true;
+    // Group selection and move (Arrange).
+    QSet<QString> m_groupSelection;
+    bool m_groupDrag = false;
+    QString m_groupDragId;
+    QHash<QString, QPoint> m_groupStart;
+    QRubberBand* m_selectionBand = nullptr;
+    QPoint m_bandOrigin;
+    bool m_bandPressed = false;
+    QShortcut* m_clearSelectionShortcut = nullptr;
+    void applyGroupSelection();
+    // Moves every selected container by `delta` from where the drag began,
+    // held so the group stays inside the pane; returns the delta used.
+    QPoint moveGroupBy(QPoint delta);
+    bool handleSelectionBand(QEvent* event);
+    QString m_canvasColorAnnounced;
+    // The Scale to Window state last announced.
+    bool m_scaleToWindowAnnounced = false;
+    // Scale to Window: a free container's live rect, shown scaled for the
+    // pane now, as the place it stands for at its remembered pane.
+    QRect unscaledPlace(const QString& id, const QRect& live) const;
     bool m_transmitting = false;
     // Hide when slice not open: the open slice ids, once any is reported.
     QSet<int> m_openSlices;

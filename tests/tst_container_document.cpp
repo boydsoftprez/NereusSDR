@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original presentation document contract tests.
 // Modification history (NereusSDR):
+//   2026-12-10 - Scale to Window (arrangement scaleToWindow) round-trips,
+//                 written only when true. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-12-03 - qrzCollapsed is written only when true, and a document
 //                 without the key loads unfolded. Brian Sutton (W4KZO),
 //                 AI-assisted via xAI Grok.
@@ -794,6 +797,67 @@ private slots:
         QVERIFY2(decoded.ok, qPrintable(decoded.error));
         QCOMPARE(decoded.document, doc);
         QCOMPARE(ContainerDocumentCodec::encode(decoded.document), json);
+    }
+    // Pan container plan phase 2: the console's pan area switched off is
+    // saved with the workspace, and only while it is off.
+    void panAreaHiddenRoundTripsAndIsWrittenOnlyWhenSet()
+    {
+        WorkspaceDocument doc = sample();
+        QVERIFY(!QJsonDocument::fromJson(ContainerDocumentCodec::encode(doc)).object()["arrangement"]
+                     .toObject().contains("panAreaHidden"));
+        doc.arrangement.panAreaHidden = true;
+        QVERIFY(!doc.arrangement.isEmpty());
+        const QByteArray json = ContainerDocumentCodec::encode(doc);
+        QCOMPARE(QJsonDocument::fromJson(json).object()["arrangement"].toObject()["panAreaHidden"],
+                 QJsonValue(true));
+        const DocumentResult decoded = ContainerDocumentCodec::decode(json);
+        QVERIFY2(decoded.ok, qPrintable(decoded.error));
+        QVERIFY(decoded.document.arrangement.panAreaHidden);
+        QCOMPARE(decoded.document, doc);
+
+        QJsonObject root = QJsonDocument::fromJson(json).object();
+        root["arrangement"] = QJsonObject{{"panAreaHidden", "yes"}};
+        QVERIFY(!ContainerDocumentCodec::decode(QJsonDocument(root).toJson()).ok);
+    }
+    // The Blank Canvas background, per workspace: written only while set,
+    // and only a real colour name is accepted.
+    void canvasColorRoundTripsAndRejectsNonColours()
+    {
+        WorkspaceDocument doc = sample();
+        QVERIFY(!QJsonDocument::fromJson(ContainerDocumentCodec::encode(doc)).object()["arrangement"]
+                     .toObject().contains("canvasColor"));
+        doc.arrangement.canvasColor = QStringLiteral("#1a2b3c");
+        QVERIFY(!doc.arrangement.isEmpty());
+        const QByteArray json = ContainerDocumentCodec::encode(doc);
+        const DocumentResult decoded = ContainerDocumentCodec::decode(json);
+        QVERIFY2(decoded.ok, qPrintable(decoded.error));
+        QCOMPARE(decoded.document.arrangement.canvasColor, QStringLiteral("#1a2b3c"));
+        QCOMPARE(decoded.document, doc);
+
+        QJsonObject root = QJsonDocument::fromJson(json).object();
+        for (const QJsonValue& bad : {QJsonValue("not a colour"), QJsonValue(12), QJsonValue(true)}) {
+            root["arrangement"] = QJsonObject{{"canvasColor", bad}};
+            QVERIFY(!ContainerDocumentCodec::decode(QJsonDocument(root).toJson()).ok);
+        }
+    }
+    // Scale to Window, per workspace: written only while on, and only a
+    // boolean is accepted.
+    void scaleToWindowRoundTripsAndRejectsNonBooleans()
+    {
+        WorkspaceDocument doc = sample();
+        QVERIFY(!QJsonDocument::fromJson(ContainerDocumentCodec::encode(doc)).object()["arrangement"]
+                     .toObject().contains("scaleToWindow"));
+        doc.arrangement.scaleToWindow = true;
+        QVERIFY(!doc.arrangement.isEmpty());
+        const QByteArray json = ContainerDocumentCodec::encode(doc);
+        const DocumentResult decoded = ContainerDocumentCodec::decode(json);
+        QVERIFY2(decoded.ok, qPrintable(decoded.error));
+        QVERIFY(decoded.document.arrangement.scaleToWindow);
+        QCOMPARE(decoded.document, doc);
+
+        QJsonObject root = QJsonDocument::fromJson(json).object();
+        root["arrangement"] = QJsonObject{{"scaleToWindow", "yes"}};
+        QVERIFY(!ContainerDocumentCodec::decode(QJsonDocument(root).toJson()).ok);
     }
     void unknownEdgeIsRejected()
     {

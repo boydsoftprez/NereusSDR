@@ -85,6 +85,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-05 - Blank Canvas: no edge docking at all (JJ: remove it
+//                 entirely). No Move to Edge in the container menu, and no
+//                 edge or strip takes a drop while arranging. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-04 - EdgeDockArea::setEdgeTargetable: an edge with no strip can
+//                 be taken out of the drop targets (no hot zone, no band).
+//                 The Top edge on a Blank Canvas. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-08 - Today's split that the right strip follows is set against
 //                 the 260 px container floor, as today's splitter now is
 //                 before the Main Panel's minimum rises to its content; the
@@ -481,7 +489,9 @@ public:
         QRegion region;
         if (bands) {
             for (DockEdge edge : kEdges) {
-                region += m_area->targetBandRect(edge);
+                if (m_area->edgeTargetable(edge)) {
+                    region += m_area->targetBandRect(edge);
+                }
             }
         }
         if (preview && previewRect.isValid()) {
@@ -521,7 +531,9 @@ protected:
             QColor band = accent;
             band.setAlphaF(EdgeDockArea::kTargetBandAlpha);
             for (DockEdge edge : kEdges) {
-                painter.fillRect(m_area->targetBandRect(edge), band);
+                if (m_area->edgeTargetable(edge)) {
+                    painter.fillRect(m_area->targetBandRect(edge), band);
+                }
             }
         }
         if (preview && previewRect.isValid()) {
@@ -811,7 +823,8 @@ EdgeDockArea::DropTarget EdgeDockArea::dropTargetAt(const QPoint& globalPos) con
     }
     const QPoint p = mapFromGlobal(globalPos);
     for (DockEdge edge : kEdges) {
-        if (!m_shown[indexOf(edge)]) {
+        // An untargetable edge takes no drop, its shown strip included.
+        if (!m_shown[indexOf(edge)] || !m_targetable[indexOf(edge)]) {
             continue;
         }
         if (stripRect(edge).contains(p)) {
@@ -825,13 +838,18 @@ EdgeDockArea::DropTarget EdgeDockArea::dropTargetAt(const QPoint& globalPos) con
         return target;
     }
     const int distances[4] = {p.x(), width() - 1 - p.x(), p.y(), height() - 1 - p.y()};
-    int nearest = 0;
-    for (int i = 1; i < 4; ++i) {
-        if (distances[i] < distances[nearest]) {
+    // The nearest edge that takes drops; an untargetable one is not a hot
+    // zone, so a drop there falls through to the pane (a free place).
+    int nearest = -1;
+    for (int i = 0; i < 4; ++i) {
+        if (!m_targetable[indexOf(kEdges[i])]) {
+            continue;
+        }
+        if (nearest < 0 || distances[i] < distances[nearest]) {
             nearest = i;
         }
     }
-    if (distances[nearest] < kEdgeHotZonePx) {
+    if (nearest >= 0 && distances[nearest] < kEdgeHotZonePx) {
         target.valid = true;
         target.edge = kEdges[nearest];
         target.index = strip(target.edge)->count();
@@ -878,6 +896,20 @@ void EdgeDockArea::setTargetBandsVisible(bool visible)
 bool EdgeDockArea::targetBandsVisible() const
 {
     return m_overlay->bands;
+}
+
+void EdgeDockArea::setEdgeTargetable(DockEdge edge, bool targetable)
+{
+    bool& slot = m_targetable[indexOf(edge)];
+    if (slot != targetable) {
+        slot = targetable;
+        m_overlay->sync();
+    }
+}
+
+bool EdgeDockArea::edgeTargetable(DockEdge edge) const
+{
+    return m_targetable[indexOf(edge)];
 }
 
 void EdgeDockArea::showDropPreview(DockEdge edge, int index)
