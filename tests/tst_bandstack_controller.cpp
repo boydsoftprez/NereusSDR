@@ -199,8 +199,8 @@ private slots:
         // 40 m's memory, with settings distinct from where the slice is now.
         a->setFrequency(7100000.0);
         a->setAgcMode(AGCMode::Slow);
-        a->setNbMode(NbMode::NB2);
         a->setAgcThreshold(-118);
+        a->setNbMode(NbMode::NB2);
         a->setDiversityPhaseDeg(45.0);
         a->setDiversityGainDb(3.0);
         a->setStepHz(50);
@@ -210,8 +210,8 @@ private slots:
         a->setFrequency(14100000.0);
         a->setDspMode(DSPMode::USB);
         a->setAgcMode(AGCMode::Fast);
-        a->setNbMode(NbMode::Off);
         a->setAgcThreshold(-20);
+        a->setNbMode(NbMode::Off);
         a->setDiversityPhaseDeg(120.0);
         a->setDiversityGainDb(-3.0);
         a->setStepHz(1000);
@@ -234,8 +234,8 @@ private slots:
                  qPrintable(refusal));
 
         QCOMPARE(a->agcMode(), AGCMode::Slow);
-        QCOMPARE(a->nbMode(), NbMode::NB2);
         QCOMPARE(a->agcThreshold(), -118);
+        QCOMPARE(a->nbMode(), NbMode::NB2);
         QCOMPARE(a->diversityPhaseDeg(), 45.0);
         QCOMPARE(a->diversityGainDb(), 3.0);
 
