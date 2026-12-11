@@ -1040,6 +1040,21 @@ struct DsrTests {
         #expect(model.rewound != nil && !model.inPast && !model.stripRunsEveryFrame)
     }
 
+    /// Live, the time strip redraws once a waterfall point, never faster than
+    /// the display; in the past, every display frame (JJ's build 10347
+    /// recording: live, its times stood still while the waterfall moved).
+    @Test func theStripRedrawsOnceAPointLive() async {
+        let (_, model, _) = await Self.pan()
+        model.tick()
+        model.secondsPerPoint = 0.055
+        #expect(!model.inPast && model.stripRedrawSeconds == 0.055)
+        model.secondsPerPoint = 0.001
+        #expect(model.stripRedrawSeconds == DsrPanModel.defaultFrameSeconds)
+        model.secondsPerPoint = 0.1
+        model.drag(from: model.top, by: -200)
+        #expect(model.inPast && model.stripRedrawSeconds == DsrPanModel.defaultFrameSeconds)
+    }
+
     /// The hours are asked once the recorder is usable, not again on every
     /// tick, and again after an erase or a reconnect, which also drop the
     /// hours and the past drawn.
