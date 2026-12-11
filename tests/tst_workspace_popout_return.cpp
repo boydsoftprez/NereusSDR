@@ -969,7 +969,8 @@ private slots:
             QCOMPARE(drawn(each, insideRight, background), 0);
         }
         // The header reaches the window's right edge under the edge zone.
-        QCOMPARE(f.header("window")->geometry().right(), c->rect().right());
+        // (inside its border, when the container has one)
+        QCOMPARE(f.header("window")->geometry().right(), c->rect().right() - c->frameExtent() / 2);
         f.manager->setArrangeMode(false);
         settle();
     }

@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-05 - TX Chain, VOX and Keying take button colours (text,
+//                 resting and selected gradients). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-19 - The TX applet's rows as independent container content, so a
 //                 container can hold the monitor controls (or any other row)
 //                 on their own.  The applet stays the wiring authority.
@@ -33,6 +36,7 @@
 #include "TxProcessingSection.h"
 #include "TxKeyingSection.h"
 
+#include "gui/containers/ButtonColours.h"
 #include "gui/containers/ContainerContentRegistry.h"
 
 #include <algorithm>
@@ -103,6 +107,23 @@ QWidget* withParts(Section* section, const ContentEntry& entry)
 
 } // namespace
 
+namespace {
+// The five button colour choices (ButtonColours, the RX Filter item's
+// keys), after an item's own properties and before its Order list.
+QVector<ContentProperty> withButtonColours(QVector<ContentProperty> properties)
+{
+    // Before the Order list, which stays last in every section's settings.
+    const bool orderLast = !properties.isEmpty()
+        && properties.last().kind == ContentProperty::Kind::Order;
+    const qsizetype at = orderLast ? properties.size() - 1 : properties.size();
+    const QVector<ContentProperty> colours = ButtonColours::properties();
+    for (qsizetype i = 0; i < colours.size(); ++i) {
+        properties.insert(at + i, colours.at(i));
+    }
+    return properties;
+}
+} // namespace
+
 void registerTxSectionContent(ContainerContentRegistry& registry, TxApplet* txApplet)
 {
     if (!txApplet) {
@@ -149,7 +170,8 @@ void registerTxSectionContent(ContainerContentRegistry& registry, TxApplet* txAp
         [txApplet](const ContentEntry& entry, QWidget* parent, ContentRenderMode mode) -> QWidget* {
             return withParts(txApplet->createChainSection(parent, isPreview(mode)), entry);
         },
-        partProperties(txApplet->createChainSection(nullptr, true)));
+        withButtonColours(partProperties(txApplet->createChainSection(nullptr, true))));
+    registry.setButtonColoured(QLatin1String(kChainType));
 
     // The VOX rows: the [VOX] toggle, the threshold and hold sliders, their
     // labels and the peak meter.
@@ -159,7 +181,8 @@ void registerTxSectionContent(ContainerContentRegistry& registry, TxApplet* txAp
         [txApplet](const ContentEntry& entry, QWidget* parent, ContentRenderMode mode) -> QWidget* {
             return withParts(txApplet->createVoxSection(parent, isPreview(mode)), entry);
         },
-        partProperties(txApplet->createVoxSection(nullptr, true)));
+        withButtonColours(partProperties(txApplet->createVoxSection(nullptr, true))));
+    registry.setButtonColoured(QLatin1String(kVoxType));
 
     // The processing rows: the 2-TONE, PS-A and DUP buttons and the SWR
     // protection LED.
@@ -180,7 +203,8 @@ void registerTxSectionContent(ContainerContentRegistry& registry, TxApplet* txAp
         [txApplet](const ContentEntry& entry, QWidget* parent, ContentRenderMode mode) -> QWidget* {
             return withParts(txApplet->createKeyingSection(parent, isPreview(mode)), entry);
         },
-        partProperties(txApplet->createKeyingSection(nullptr, true), keyingProperties()));
+        withButtonColours(partProperties(txApplet->createKeyingSection(nullptr, true), keyingProperties())));
+    registry.setButtonColoured(QLatin1String(kKeyingType));
 }
 
 } // namespace NereusSDR
