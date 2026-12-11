@@ -15,6 +15,10 @@
 //   2026-11-30 - spectrumFeedHold: the desktop spectrum's I/Q held per
 //                stream into blocks of about 4 ms (I/Q handoff plan Task 3).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-11-29 - Power hold: a slow post-chain TX gain trim that holds the
+//                RF Power setting from a measured sensor. NereusSDR-original;
+//                the saved power and drive are untouched. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-11-22 - Receive leveler reset count per slice
 //                (m_rxLevelerResetCounts). NereusSDR-original. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
@@ -1025,6 +1029,7 @@
 #include "core/spectrum/SpectrumFeedHold.h"
 #include "core/TxInterlockPolicy.h"
 #include "core/TxChannel.h"  // TxChannel::RfHold (setRemoteRfHold)
+#include "core/PowerServo.h"   // slow forward-power hold
 #include "core/TuneMemoryStore.h"
 #include "models/RotorCommandSink.h"
 #include "models/TunerModel.h"
@@ -4434,6 +4439,27 @@ public:
     // Wired by 3M-1a Task G.1 (bench fix: TUNE carrier now reaches the radio).
     TxChannel* txChannel() const { return m_txChannel; }
 
+    // -----------------------------------------------------------------
+    // 2026.11.29 Power hold: a slow outer loop around the existing ALC.
+    //
+    // The target and measured watts are supplied by the operator's UI: the
+    // RF Power row's displayed setting and the selected sensor. The correction
+    // is a temporary post-chain TX gain trim; the saved power and drive are
+    // never changed. It runs only while keyed, in normal transmit, with a
+    // fresh sensor and no SWR foldback.
+    // -----------------------------------------------------------------
+    void pollPowerHold(qint64 nowMs, double targetWatts,
+                       const QString& targetText, double measuredWatts,
+                       bool sensorFresh);
+    void resetPowerHold();
+    bool powerHoldEnabled() const;
+    double powerHoldTrimDb() const noexcept { return m_powerHoldTrimDb; }
+    double powerHoldMeasuredWatts() const noexcept { return m_powerHoldMeasuredW; }
+    double powerHoldTargetWatts() const noexcept { return m_powerHoldTargetW; }
+    QString powerHoldTargetText() const { return m_powerHoldTargetText; }
+    bool powerHoldSensorFresh() const noexcept { return m_powerHoldSensorFresh; }
+    PowerServo::State powerHoldState() const noexcept { return m_powerHoldState; }
+
     // ── AM Mod Monitor (NereusSDR-original) ───────────────────────────────
     /// source 0 = TX I/Q leaving WDSP, 1 = PureSignal feedback receiver.
     AmModulationAnalyzer* amModulationAnalyzer(int source) const;
@@ -7410,6 +7436,9 @@ private slots:
     // reassigned anywhere in baseline Thetis — effectively no-op.
     void pumpAudioVolume(double audioVolume);
 
+    // Power Hold helper (2026.11.29).
+    void applyPowerHoldTrim(double trimDb);
+
     /// Recompute the drive byte through the NORMAL (non-tune) power path.
     ///
     /// Ports the restore mi0bot performs on every MOX-to-TX transition, at
@@ -9530,6 +9559,17 @@ private:
     //   `Audio.RadioVolume = Audio.RadioVolume` self-assign re-emission when
     //   SWRProtect changes mid-TX).  Updated only by pumpAudioVolume.
     double m_lastAudioVolume{0.0};
+    bool   m_lastAudioVolumeValid{false};
+
+    // 2026.11.29 Power Hold. The trim is a temporary post-chain dB correction
+    // layered on the IQ fixed gain; m_powerServo owns the slow loop state.
+    PowerServo m_powerServo;
+    double m_powerHoldTrimDb{0.0};
+    double m_powerHoldMeasuredW{0.0};
+    double m_powerHoldTargetW{0.0};
+    QString m_powerHoldTargetText;
+    bool   m_powerHoldSensorFresh{false};
+    PowerServo::State m_powerHoldState{PowerServo::State::Idle};
 
     // ── Issue #177 fix — Thetis-faithful TUN-off ordering ────────────────────
     //

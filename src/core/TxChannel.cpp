@@ -67,6 +67,10 @@ warren@wpratt.com
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-11-29 - Per-stage TX audio guards and the temporary input-drive
+//                 trim. Each guard layers a temporary stage trim; the saved
+//                 stage settings are never changed. NereusSDR-original.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-02 - Issue #734: reject nonfinite/nonpositive PureSignal hardware
 //                 peaks before WDSP divides by them. J.J. Boyd (KG4VCF),
 //                 with OpenAI Codex assistance.
@@ -421,6 +425,7 @@ warren@wpratt.com
 #include "WdspEngine.h"  // for rebuild() delegate to WdspEngine::rebuildTxChannel()
 #include "platform/ThreadPlacement.h"
 
+#include <QDateTime>
 #include <QElapsedTimer>
 
 #include <QByteArray>   // toUtf8() return type for psSaveCorr / psRestoreCorr (Task 7)
@@ -907,6 +912,10 @@ TxChannel::TxChannel(int channelId,
     , m_outputBufferSize(outputBufferSize > 0 ? outputBufferSize : 64)
     , m_channelId(channelId)
 {
+    // 2026.11.29: no meter and a -3 dBFS default until the first poll.
+    m_stageGuardMeterDb.fill(-400.0);
+    m_stageGuardCeilingDb.fill(-3.0);
+
     // Allocate fexchange0 I/O buffers at correct sizes.
     //
     // Phase 3M-1c TX pump v3: switched from fexchange2 (separate float
@@ -4022,7 +4031,333 @@ void TxChannel::setMicPreamp(double linearGain)
     // NaN-aware idempotent guard (matching D.3 pattern for double setters).
     if (!std::isnan(m_micPreampLast) && linearGain == m_micPreampLast) return;
     m_micPreampLast = linearGain;
+    m_micPreampBase = linearGain;
     recomputeTxAPanelGain1();
+}
+
+void TxChannel::setAutoDriveTrimDb(double dB)
+{
+    dB = std::clamp(dB, -24.0, 0.0);
+    if (qFuzzyCompare(m_autoDriveTrimDb + 1.0, dB + 1.0)) { return; }
+    m_autoDriveTrimDb = dB;
+    recomputeTxAPanelGain1();
+}
+
+// ===========================================================================
+// 2026.11.29 per-stage guards
+// ===========================================================================
+//
+// One shared policy for every stage. The saved stage values (m_levelerMaxGainDb,
+// m_alcMaxGainDb, m_cfcPrecompDb, m_cpdrLevelDb, the EQ profile's preamp) are
+// never changed. The guard's trim is layered on top only when the stage is
+// written to WDSP, and a zero trim restores the saved value exactly.
+//
+// Only the stage whose own meter is at or above its ceiling moves. A stage
+// that is off, disabled, or has no meter is not touched.
+
+namespace {
+
+QString txStageGuardKey(TxChannel::StageGuardStage stage, const char* leaf)
+{
+    const char* name = "eq";
+    switch (stage) {
+    case TxChannel::StageGuardStage::Eq:      name = "eq"; break;
+    case TxChannel::StageGuardStage::Cfc:     name = "cfc"; break;
+    case TxChannel::StageGuardStage::Comp:    name = "comp"; break;
+    case TxChannel::StageGuardStage::Alc:     name = "alc"; break;
+    case TxChannel::StageGuardStage::Leveler: name = "leveler"; break;
+    case TxChannel::StageGuardStage::Count:   break;
+    }
+    return QStringLiteral("tx/stageGuard/%1/%2")
+        .arg(QLatin1String(name), QLatin1String(leaf));
+}
+
+bool txStageGuardEnabled(TxChannel::StageGuardStage stage)
+{
+    // ALC and the leveler set their own level. Trimming their gain does not
+    // lower a regulated peak; it only makes them work harder. They are not
+    // offered, and a stale enabled setting is ignored.
+    if (stage == TxChannel::StageGuardStage::Alc
+        || stage == TxChannel::StageGuardStage::Leveler) {
+        return false;
+    }
+    const QString value = AppSettings::instance()
+        .value(txStageGuardKey(stage, "enabled"), QStringLiteral("False"))
+        .toString().trimmed();
+    return value.compare(QStringLiteral("False"), Qt::CaseInsensitive) != 0;
+}
+
+double txStageGuardCeiling(TxChannel::StageGuardStage stage)
+{
+    const double ceiling = AppSettings::instance()
+        .value(txStageGuardKey(stage, "ceilingDb"), -3.0).toDouble();
+    return std::clamp(ceiling, -24.0, 0.0);
+}
+
+struct TxGuardTiming {
+    int    confirmPolls{2};
+    qint64 attackStepMs{250};
+    qint64 releaseStepMs{1000};
+    qint64 releaseHoldMs{3000};
+};
+
+TxGuardTiming txGuardTiming()
+{
+    TxGuardTiming timing;
+    const QString attack = AppSettings::instance()
+        .value(QStringLiteral("tx/guardAttack"), QStringLiteral("normal"))
+        .toString().trimmed().toLower();
+    if (attack == QStringLiteral("fast")) {
+        timing.confirmPolls = 1;
+        timing.attackStepMs = 100;
+    } else if (attack == QStringLiteral("slow")) {
+        timing.confirmPolls = 3;
+        timing.attackStepMs = 500;
+    }
+
+    const QString release = AppSettings::instance()
+        .value(QStringLiteral("tx/guardRelease"), QStringLiteral("normal"))
+        .toString().trimmed().toLower();
+    if (release == QStringLiteral("fast")) {
+        timing.releaseHoldMs = 1000;
+        timing.releaseStepMs = 500;
+    } else if (release == QStringLiteral("slow")) {
+        timing.releaseHoldMs = 10000;
+        timing.releaseStepMs = 2000;
+    } else if (release == QStringLiteral("hold")) {
+        timing.releaseHoldMs = 0;
+        timing.releaseStepMs = 0;
+    }
+    return timing;
+}
+
+} // namespace
+
+double TxChannel::stageGuardMeter(StageGuardStage stage) const
+{
+    // Use the stage's average reading, the meter Thetis shows for EQ, CFC,
+    // COMP, ALC and LEVELER. Peak is the wrong input: speech peaks and a
+    // compressor's controlled peaks sit near full scale continuously, so a
+    // peak guard trims away average power without lowering the peak it
+    // watches. The average stays high only when the stage is genuinely hot.
+    switch (stage) {
+    case StageGuardStage::Eq:      return txMeter(TxMeterType::EqAvg);
+    case StageGuardStage::Cfc:     return txMeter(TxMeterType::CfcAvg);
+    case StageGuardStage::Comp:    return txMeter(TxMeterType::CompAvg);
+    case StageGuardStage::Alc:     return txMeter(TxMeterType::AlcAvg);
+    case StageGuardStage::Leveler: return txMeter(TxMeterType::LevelerAvg);
+    case StageGuardStage::Count:   break;
+    }
+    return -400.0;
+}
+
+void TxChannel::applyStageGuardTrim(StageGuardStage stage, double trimDb)
+{
+    trimDb = std::clamp(trimDb, -12.0, 0.0);
+    const int index = static_cast<int>(stage);
+    if (index < 0 || index >= kStageGuardCount) {
+        return;
+    }
+    m_stageGuardTrimDb[static_cast<std::size_t>(index)] = trimDb;
+
+    const auto changed = [trimDb](double current) {
+        return !qFuzzyCompare(current + 1.0, trimDb + 1.0);
+    };
+
+    switch (stage) {
+    case StageGuardStage::Eq:
+        if (changed(m_eqGuardTrimDb)) {
+            m_eqGuardTrimDb = trimDb;
+            if (m_txEqGraphValid) {
+                applyTxEqGraphWithTrim();
+            } else {
+                applyTxEqProfileWithTrim();
+            }
+        }
+        break;
+    case StageGuardStage::Cfc:
+        if (changed(m_cfcGuardTrimDb)) {
+            m_cfcGuardTrimDb = trimDb;
+            applyTxCfcPrecomp();
+        }
+        break;
+    case StageGuardStage::Comp:
+        if (changed(m_compGuardTrimDb)) {
+            m_compGuardTrimDb = trimDb;
+            applyTxCpdrGain();
+        }
+        break;
+    case StageGuardStage::Alc:
+        if (changed(m_alcGuardTrimDb)) {
+            m_alcGuardTrimDb = trimDb;
+            applyTxAlcMaxGain();
+        }
+        break;
+    case StageGuardStage::Leveler:
+        if (changed(m_levelerGuardTrimDb)) {
+            m_levelerGuardTrimDb = trimDb;
+            applyTxLevelerTop();
+        }
+        break;
+    case StageGuardStage::Count:
+        break;
+    }
+}
+
+void TxChannel::pollStageGuards(qint64 nowMs, bool keyed)
+{
+    const TxGuardTiming timing = txGuardTiming();
+
+    StageGuard::Policy policy;
+    policy.ceilingDb = -3.0;
+    policy.attackStepDb = 1.0;
+    policy.releaseStepDb = 1.0;
+    policy.attackConfirmPolls = timing.confirmPolls;
+    policy.attackStepMs = timing.attackStepMs;
+    policy.releaseStepMs = timing.releaseStepMs;
+    policy.releaseHoldMs = keyed
+        ? std::max<qint64>(10000, timing.releaseHoldMs)
+        : timing.releaseHoldMs;
+    policy.maxTrimDb = -12.0;
+    policy.releaseHysteresisDb = 3.0;
+
+    for (int i = 0; i < kStageGuardCount; ++i) {
+        const auto stage = static_cast<StageGuardStage>(i);
+        const std::size_t index = static_cast<std::size_t>(i);
+
+        bool stageOn = true;
+        switch (stage) {
+        case StageGuardStage::Eq:      stageOn = m_eqEnabled; break;
+        case StageGuardStage::Cfc:     stageOn = m_cfcOn; break;
+        case StageGuardStage::Comp:    stageOn = m_cpdrOn; break;
+        case StageGuardStage::Alc:     stageOn = true; break;  // always in line
+        case StageGuardStage::Leveler: stageOn = m_levelerOn; break;
+        case StageGuardStage::Count:   stageOn = false; break;
+        }
+
+        const bool enabled = txStageGuardEnabled(stage);
+        m_stageGuardCeilingDb[index] = txStageGuardCeiling(stage);
+
+        if (!enabled || !stageOn) {
+            m_stageGuards[index].reset();
+            m_stageGuardTestActive[index] = false;
+            m_stageGuardTestUntilMs[index] = 0;
+            m_stageGuardHotUntilMs[index] = 0;
+            m_stageGuardMeterDb[index] = stageGuardMeter(stage);
+            if (m_stageGuardTrimDb[index] != 0.0) {
+                applyStageGuardTrim(stage, 0.0);
+            }
+            continue;
+        }
+
+        policy.ceilingDb = m_stageGuardCeilingDb[index];
+        m_stageGuards[index].setPolicy(policy);
+
+        const double meter = stageGuardMeter(stage);
+        if (std::isfinite(meter) && meter > -200.0) {
+            m_stageGuardMeterDb[index] = meter;
+        }
+
+        // A Test button applies one fixed trim for a few seconds. It bypasses
+        // the guard so the badge can be checked even from a quiet signal.
+        if (m_stageGuardTestActive[index]) {
+            if (nowMs < m_stageGuardTestUntilMs[index]) {
+                applyStageGuardTrim(stage, m_stageGuardTestTrimDb[index]);
+                m_stageGuardHotUntilMs[index] = nowMs + 1500;
+                continue;
+            }
+            m_stageGuardTestActive[index] = false;
+            m_stageGuardTestUntilMs[index] = 0;
+            m_stageGuards[index].reset();
+            applyStageGuardTrim(stage, 0.0);
+        }
+
+        if (!std::isfinite(meter) || meter < -200.0) {
+            continue;    // no meter: skip, never guess
+        }
+
+        const double before = m_stageGuards[index].trimDb();
+        const bool changed = m_stageGuards[index].step(meter, nowMs);
+        if (changed) {
+            applyStageGuardTrim(stage, m_stageGuards[index].trimDb());
+        }
+        if (m_stageGuards[index].trimDb() < before - 0.01
+            || m_stageGuards[index].hot()) {
+            m_stageGuardHotUntilMs[index] = nowMs + 1500;
+        }
+    }
+}
+
+double TxChannel::stageGuardTrimDb(StageGuardStage stage) const noexcept
+{
+    const int index = static_cast<int>(stage);
+    if (index < 0 || index >= kStageGuardCount) {
+        return 0.0;
+    }
+    return m_stageGuardTrimDb[static_cast<std::size_t>(index)];
+}
+
+bool TxChannel::stageGuardHot(StageGuardStage stage) const noexcept
+{
+    const int index = static_cast<int>(stage);
+    if (index < 0 || index >= kStageGuardCount) {
+        return false;
+    }
+    return QDateTime::currentMSecsSinceEpoch()
+        < m_stageGuardHotUntilMs[static_cast<std::size_t>(index)];
+}
+
+double TxChannel::stageGuardMeterDb(StageGuardStage stage) const noexcept
+{
+    const int index = static_cast<int>(stage);
+    if (index < 0 || index >= kStageGuardCount) {
+        return -400.0;
+    }
+    return m_stageGuardMeterDb[static_cast<std::size_t>(index)];
+}
+
+double TxChannel::stageGuardCeilingDb(StageGuardStage stage) const noexcept
+{
+    const int index = static_cast<int>(stage);
+    if (index < 0 || index >= kStageGuardCount) {
+        return -3.0;
+    }
+    return m_stageGuardCeilingDb[static_cast<std::size_t>(index)];
+}
+
+void TxChannel::setStageGuardTestTrim(StageGuardStage stage, double trimDb,
+                                      int durationMs)
+{
+    const int index = static_cast<int>(stage);
+    if (index < 0 || index >= kStageGuardCount) {
+        return;
+    }
+    if (durationMs <= 0) {
+        resetStageGuards();
+        return;
+    }
+    trimDb = std::clamp(trimDb, -12.0, 0.0);
+    m_stageGuards[static_cast<std::size_t>(index)].reset();
+    m_stageGuardTestTrimDb[static_cast<std::size_t>(index)] = trimDb;
+    m_stageGuardTestUntilMs[static_cast<std::size_t>(index)] =
+        QDateTime::currentMSecsSinceEpoch() + durationMs;
+    m_stageGuardTestActive[static_cast<std::size_t>(index)] = true;
+    m_stageGuardHotUntilMs[static_cast<std::size_t>(index)] =
+        QDateTime::currentMSecsSinceEpoch() + 1500;
+    applyStageGuardTrim(stage, trimDb);
+}
+
+void TxChannel::resetStageGuards()
+{
+    for (int i = 0; i < kStageGuardCount; ++i) {
+        const auto stage = static_cast<StageGuardStage>(i);
+        const std::size_t index = static_cast<std::size_t>(i);
+        m_stageGuards[index].reset();
+        m_stageGuardTestActive[index] = false;
+        m_stageGuardTestUntilMs[index] = 0;
+        m_stageGuardHotUntilMs[index] = 0;
+        applyStageGuardTrim(stage, 0.0);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -4050,7 +4385,9 @@ void TxChannel::recomputeTxAPanelGain1()
         return;
     }
     // R-R3-39: the lane gets the value, not the member.
-    runKeyed(laneParameter("setMicPreamp"), [this, gain = m_micPreampLast]() {
+    if (std::isnan(m_micPreampBase)) { return; }
+    const double gain = m_micPreampBase * std::pow(10.0, m_autoDriveTrimDb / 20.0);
+    runKeyed(laneParameter("setMicPreamp"), [this, gain]() {
         // From Thetis wdsp/patchpanel.c:209-216 [v2.10.3.13]
         if (!txaOpenLive()) return;
         SetTXAPanelGain1(m_channelId, gain);
@@ -4678,24 +5015,33 @@ void TxChannel::setTxEqRunning(bool on)
 
 void TxChannel::setTxEqGraph10(const std::array<int, 11>& preampPlus10Bands)
 {
+    // Keep the operator's graph as the base; the guard trim is added when the
+    // graph is pushed, so removing it restores this exact graph.
+    m_txEqGraphBase = preampPlus10Bands;
+    m_txEqGraphValid = true;
+    applyTxEqGraphWithTrim();
+}
+
+void TxChannel::applyTxEqGraphWithTrim()
+{
+    if (!m_txEqGraphValid) {
+        return;
+    }
+    std::array<int, 11> eq = m_txEqGraphBase;
+    eq[0] = std::clamp(
+        eq[0] + static_cast<int>(std::lround(m_eqGuardTrimDb)), -24, 24);
 #ifdef HAVE_WDSP
     if (!txaOpenAtOnce()) {
         return;
     }
-    runKeyed(laneParameter("setTxEqGraph10"), [=, this]() {
+    runKeyed(laneParameter("setTxEqGraph10"), [eq, this]() {
         if (!txaOpenLive()) return;
-        // From Thetis wdsp/eq.c:859-883 [v2.10.3.13] — SetTXAGrphEQ10(channel, txeq).
-        //   txeq[0]      = preamp dB
-        //   txeq[1..10]  = 10-band gains dB at fixed centers per WDSP eq.c:870-879.
-        // SetTXAGrphEQ10 reallocates the impulse — main-thread only.
         int txeq[11];
         for (int i = 0; i < 11; ++i) {
-            txeq[i] = preampPlus10Bands[static_cast<std::size_t>(i)];
+            txeq[i] = eq[static_cast<std::size_t>(i)];
         }
         SetTXAGrphEQ10(m_channelId, txeq);
     });
-#else
-    Q_UNUSED(preampPlus10Bands);
 #endif
 }
 
@@ -4741,16 +5087,36 @@ void TxChannel::setTxEqProfile(const std::vector<double>& F, const std::vector<d
     m_txEqProfileFLast = F;  // R-R3-49: test read-back only
     m_txEqProfileGLast = G;
     m_txEqProfileQLast = Q;
+    m_txEqGraphValid = false;   // the profile is now the authoritative EQ
     ++m_txEqProfilePushCount;
+
+    applyTxEqProfileWithTrim();
+
+#ifdef NEREUS_BUILD_TESTS
+    // Accepted arguments after validation, channel guard and WDSP boundary.
+    m_lastEqProfile = {std::vector<double>(F.begin() + 1, F.end()), G};
+    ++m_eqProfileApplyCount;
+#endif
+}
+
+void TxChannel::applyTxEqProfileWithTrim()
+{
+    if (m_txEqProfileFLast.size() < 2
+        || m_txEqProfileGLast.size() != m_txEqProfileFLast.size()) {
+        return;
+    }
+    std::vector<double> f = m_txEqProfileFLast;
+    std::vector<double> g = m_txEqProfileGLast;
+    std::vector<double> q = m_txEqProfileQLast;
+    if (!g.empty()) {
+        g[0] = std::clamp(g[0] + m_eqGuardTrimDb, -24.0, 24.0);
+    }
 
 #ifdef HAVE_WDSP
     if (!txaOpenAtOnce()) {
         return;
     }
     // R-R3-39: the WDSP call runs on the transmit lane, with its own copies.
-    std::vector<double> f = F;
-    std::vector<double> g = G;
-    std::vector<double> q = Q;
     runKeyed(laneParameter("setTxEqProfile"), [this, f, g, q]() mutable {
         if (!txaOpenLive()) return;
         // From Thetis eqform.cs:3067-3071 [v2.10.3.15]:
@@ -4758,13 +5124,9 @@ void TxChannel::setTxEqProfile(const std::vector<double>& F, const std::vector<d
         //                        _state.TX_ParametricEQ ? Qptr : null);
         // SetTXAEQProfile copies the arrays; it takes non-const pointers.
         const int nfreqs = static_cast<int>(f.size()) - 1;
-        SetTXAEQProfile(m_channelId, nfreqs, f.data(), g.data(), q.empty() ? nullptr : q.data());
+        SetTXAEQProfile(m_channelId, nfreqs, f.data(), g.data(),
+                        q.empty() ? nullptr : q.data());
     });
-#endif
-#ifdef NEREUS_BUILD_TESTS
-    // Accepted arguments after validation, channel guard and WDSP boundary.
-    m_lastEqProfile = {std::vector<double>(F.begin() + 1, F.end()), G};
-    ++m_eqProfileApplyCount;
 #endif
 }
 
@@ -4869,21 +5231,23 @@ void TxChannel::setTxLevelerOn(bool on)
 
 void TxChannel::setTxLevelerTopDb(double dB)
 {
-    m_levelerMaxGainDb = dB;  // carry
+    m_levelerMaxGainDb = dB;  // saved base; the guard trim is layered below
+    applyTxLevelerTop();
+}
+
+void TxChannel::applyTxLevelerTop()
+{
+    const double effective =
+        std::clamp(m_levelerMaxGainDb + m_levelerGuardTrimDb, -30.0, 30.0);
 #ifdef HAVE_WDSP
     if (!txaOpenAtOnce()) {
         return;
     }
-    runKeyed(laneParameter("setTxLevelerTopDb"), [=, this]() {
+    runKeyed(laneParameter("setTxLevelerTopDb"), [effective, this]() {
         if (!txaOpenLive()) return;
-        // From Thetis wdsp/wcpAGC.c:647-650 [v2.10.3.13] — SetTXALevelerTop(channel, maxgain).
-        // Thetis converts dB → linear via pow(10, dB/20.0) inside wcpAGC; we pass dB
-        // straight, matching the radio.cs TXLevelerMaxGain setter pattern.
-        // Cited handler: setup.cs:9095-9099 [v2.10.3.13] — udDSPLevelerThreshold_ValueChanged.
-        SetTXALevelerTop(m_channelId, dB);
+        // From Thetis wdsp/wcpAGC.c:647-650 [v2.10.3.13] - SetTXALevelerTop.
+        SetTXALevelerTop(m_channelId, effective);
     });
-#else
-    Q_UNUSED(dB);
 #endif
 }
 
@@ -4908,21 +5272,23 @@ void TxChannel::setTxLevelerDecayMs(int ms)
 
 void TxChannel::setTxAlcMaxGainDb(double dB)
 {
-    m_alcMaxGainDb = dB;  // carry
+    m_alcMaxGainDb = dB;  // saved base; the guard trim is layered below
+    applyTxAlcMaxGain();
+}
+
+void TxChannel::applyTxAlcMaxGain()
+{
+    const double effective =
+        std::clamp(m_alcMaxGainDb + m_alcGuardTrimDb, -30.0, 30.0);
 #ifdef HAVE_WDSP
     if (!txaOpenAtOnce()) {
         return;
     }
-    runKeyed(laneParameter("setTxAlcMaxGainDb"), [=, this]() {
+    runKeyed(laneParameter("setTxAlcMaxGainDb"), [effective, this]() {
         if (!txaOpenLive()) return;
-        // From Thetis wdsp/wcpAGC.c:603-610 [v2.10.3.13] — SetTXAALCMaxGain(channel, maxgain).
-        // Thetis converts dB → linear via pow(10, dB/20.0) inside wcpAGC.
-        // Cited handler: setup.cs:9129-9134 [v2.10.3.13] — udDSPALCMaximumGain_ValueChanged
-        //   calls SetTXAALCMaxGain directly + updates WDSP.ALCGain readout cache.
-        SetTXAALCMaxGain(m_channelId, dB);
+        // From Thetis wdsp/wcpAGC.c:603-610 [v2.10.3.13] - SetTXAALCMaxGain.
+        SetTXAALCMaxGain(m_channelId, effective);
     });
-#else
-    Q_UNUSED(dB);
 #endif
 }
 
@@ -5075,23 +5441,26 @@ void TxChannel::setTxCfcProfile(const std::vector<double>& F,
 
 void TxChannel::setTxCfcPrecompDb(double dB)
 {
-    m_cfcPrecompDb = dB;  // carry
+    m_cfcPrecompDb = dB;  // saved base; the guard trim is layered below
+    applyTxCfcPrecomp();
+}
+
+void TxChannel::applyTxCfcPrecomp()
+{
+    const double effective =
+        std::clamp(m_cfcPrecompDb + m_cfcGuardTrimDb, -24.0, 24.0);
 #ifdef HAVE_WDSP
     if (!txaOpenAtOnce()) {
         return;
     }
-    runKeyed(laneParameter("setTxCfcPrecompDb"), [=, this]() {
+    runKeyed(laneParameter("setTxCfcPrecompDb"), [effective, this]() {
         if (!txaOpenLive()) return;
-        // From Thetis wdsp/cfcomp.c:700-715 [v2.10.3.13] — SetTXACFCOMPPrecomp(channel, precomp).
-        // csDSP-protected.  WDSP stores precomplin = pow(10, 0.05 * dB) and
-        // re-multiplies cfc_gain[].
-        SetTXACFCOMPPrecomp(m_channelId, dB);
+        // From Thetis wdsp/cfcomp.c:700-715 [v2.10.3.13] - SetTXACFCOMPPrecomp.
+        SetTXACFCOMPPrecomp(m_channelId, effective);
     });
-#else
-    Q_UNUSED(dB);
 #endif
 #ifdef NEREUS_BUILD_TESTS
-    m_lastCfcPrecompDb = dB;
+    m_lastCfcPrecompDb = effective;
 #endif
 }
 
@@ -5156,19 +5525,23 @@ void TxChannel::setTxCpdrOn(bool on)
 
 void TxChannel::setTxCpdrGainDb(double dB)
 {
-    m_cpdrLevelDb = dB;  // carry
+    m_cpdrLevelDb = dB;  // saved base; the guard trim is layered below
+    applyTxCpdrGain();
+}
+
+void TxChannel::applyTxCpdrGain()
+{
+    const double effective =
+        std::clamp(m_cpdrLevelDb + m_compGuardTrimDb, -24.0, 24.0);
 #ifdef HAVE_WDSP
     if (!txaOpenAtOnce()) {
         return;
     }
-    runKeyed(laneParameter("setTxCpdrGainDb"), [=, this]() {
+    runKeyed(laneParameter("setTxCpdrGainDb"), [effective, this]() {
         if (!txaOpenLive()) return;
-        // From Thetis wdsp/compress.c:111-117 [v2.10.3.13] — SetTXACompressorGain(channel, gain).
-        // csDSP-protected.  WDSP stores pow(10, dB / 20.0) internally.
-        SetTXACompressorGain(m_channelId, dB);
+        // From Thetis wdsp/compress.c:111-117 [v2.10.3.13] - SetTXACompressorGain.
+        SetTXACompressorGain(m_channelId, effective);
     });
-#else
-    Q_UNUSED(dB);
 #endif
 }
 
