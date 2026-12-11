@@ -12,6 +12,12 @@
 //                 zoomed slowly, then ran away (fonts at 900x after twenty
 //                 moves). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-10 - The watcher queues one re-check per widget at a time:
+//                 every font or style change queued its own, and each
+//                 re-check's changes queued more. A switch to a zoomed
+//                 canvas workspace ran 7,400 re-checks and 40,000 font
+//                 changes (2.5 s). Brian Sutton (W4KZO), AI-assisted via
+//                 Claude Code / Opus 5.5.
 // =================================================================
 
 #include "gui/containers/WidgetZoom.h"
@@ -54,6 +60,8 @@ constexpr const char* kAppliedMargins = "_wzAppliedMargins";
 constexpr const char* kAppliedSpacing = "_wzAppliedSpacing";
 constexpr const char* kExempt = "zoomExempt";
 constexpr const char* kWatched = "_wzWatched";
+// A re-check is queued for the widget and has not run yet.
+constexpr const char* kRecheckQueued = "_wzRecheckQueued";
 
 bool isOne(double zoom) { return std::abs(zoom - 1.0) < 1e-6; }
 
@@ -122,10 +130,15 @@ protected:
         // twenty mouse moves).
         case QEvent::StyleChange:
         case QEvent::FontChange:
-            if (!isOne(zoom)) {
+            // One queued re-check covers every change before it runs: it
+            // reads the widget as it is then.
+            if (!isOne(zoom) && !widget->property(kRecheckQueued).toBool()) {
+                widget->setProperty(kRecheckQueued, true);
                 const QPointer<QWidget> guarded(widget);
                 QTimer::singleShot(0, widget, [guarded] {
-                    if (guarded) { zoomOne(guarded, zoomOf(guarded), false); }
+                    if (!guarded) { return; }
+                    guarded->setProperty(kRecheckQueued, false);
+                    zoomOne(guarded, zoomOf(guarded), false);
                 });
             }
             break;
