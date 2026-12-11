@@ -59,6 +59,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07: Zero beat: zeroBeatVersion, for a peer that declared zeroBeat.
+//               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-15: Recording plan Task 5: recordingsVersion, for a peer that declared recordings.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-05: Band stack plan Task 4: bandStackVersion, for a peer that declared bandStack.
@@ -990,6 +992,13 @@ struct StationCapabilities {
     /// peer at minor 11 whose hello declared `recordings` 1, on a Core that
     /// runs its own radio. 0 (absent): the recording controls are disabled.
     int recordingsVersion = 0;
+    /// Zero beat: 1 means the Core takes the zeroBeat verb and runs Thetis's
+    /// zero beat (ZeroBeatService) on the named slice; the dial or RIT move
+    /// reaches the window as the slice's own properties. Sent after
+    /// txSsbModMonitorVersion and before coreBuildInfo, only to a peer at
+    /// minor 11 whose hello declared `zeroBeat` 1, on a Core that runs its
+    /// own radio. 0 (absent): a window's zero beat is unavailable.
+    int zeroBeatVersion = 0;
     int psAlgorithmVersion = 0;
     int propertyResultVersion = 0;
     int dspAssetVersion = 0;

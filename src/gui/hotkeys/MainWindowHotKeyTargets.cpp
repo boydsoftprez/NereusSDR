@@ -18,6 +18,8 @@
 //   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 13: voice messages
 //                through RecordingsAccess, and F1 to F8 (msg.N) by the transmit
 //                slice's mode. AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-07 - Simo (IU3QEZ), zero beat step 4: tune.zerobeat presses the
+//                container's 0 Beat button. AI-assisted via Anthropic Claude Code.
 // no-port-check: NereusSDR-original.
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
 
@@ -146,6 +148,9 @@ std::optional<OtherButtonItem::ButtonId> containerButtonFor(const QString& id)
     }
     if (id == QLatin1String("xit.toggle")) {
         return Id::Xit;
+    }
+    if (id == QLatin1String("tune.zerobeat")) {
+        return Id::ZeroBeat;
     }
     return std::nullopt;
 }

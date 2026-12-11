@@ -182,6 +182,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07: Zero beat: zeroBeatVersion 1 and the zeroBeat gate
+//               (peerGetsZeroBeat). Simo (IU3QEZ), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-11-16: Recording plan Task 11 fix round 2: voiceMessageOnAir,
 //               recheckMicLineAfterVoiceMessage and EndedMicLine's
 //               afterVoiceMessage. J.J. Boyd (KG4VCF), AI-assisted via
@@ -2184,6 +2187,9 @@ private:
     /// 11, a Core that runs its own radio and its recordings, and recordings
     /// 1 declared).
     bool peerGetsRecordings(SessionTransport* transport) const;
+    /// Zero beat: zeroBeatVersion 1 reaches `transport` (minor 11, a Core
+    /// that runs its own radio, and zeroBeat 1 declared).
+    bool peerGetsZeroBeat(SessionTransport* transport) const;
     /// The signed-in sessions of the device whose listener id is `who`.
     QList<SessionTransport*> recordingsListenerSessions(const QString& who) const;
     /// RecordingService::playbackChanged and playbackRefused, to that device.

@@ -1,6 +1,9 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-07: Zero beat: zeroBeatVersion 1 and the zeroBeat gate
+//               (peerGetsZeroBeat). Simo (IU3QEZ), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-11-26: PR 809 review: an accepted txProfile.import answers after
 //               the values it loaded, so the asking window's TX Profile
 //               page clears its unsaved mark once they are in. J.J. Boyd
@@ -7125,6 +7128,16 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                     : QStringLiteral("Update this app to use recordings on this Core."), {}));
             break;
         }
+        // Zero beat (zeroBeatVersion 1): to a peer that declared zeroBeat on
+        // a Core that runs its own radio.
+        if (message.commandVerb == "zeroBeat" && !peerGetsZeroBeat(transport)) {
+            send(transport, SessionMessages::commandResult(
+                message.commandVerb, message.commandId, false,
+                !m_radioModel.isNull() && m_radioModel->role() == RadioModel::Role::Remote
+                    ? QStringLiteral("This Core cannot zero beat for this app.")
+                    : QStringLiteral("Update this app to zero beat on this Core."), {}));
+            break;
+        }
         if (message.commandVerb.startsWith("bandStack.") && !peerGetsBandStack(transport)) {
             send(transport, SessionMessages::commandResult(
                 message.commandVerb, message.commandId, false,
@@ -10783,6 +10796,16 @@ bool StationServer::peerGetsRecordings(SessionTransport* transport) const
         && m_radioModel->recordingService() != nullptr
         && peer->agreedMinor >= kRadioIdentitySessionProtocolMinor
         && peerDeclares(transport, QByteArrayLiteral("recordings"), 1);
+}
+
+bool StationServer::peerGetsZeroBeat(SessionTransport* transport) const
+{
+    // peerPtr, not m_peers: the station device's own peer is not in m_peers.
+    const Peer* peer = peerPtr(transport);
+    return peer != nullptr && !m_radioModel.isNull()
+        && m_radioModel->role() != RadioModel::Role::Remote
+        && peer->agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && peerDeclares(transport, QByteArrayLiteral("zeroBeat"), 1);
 }
 
 QList<SessionTransport*> StationServer::recordingsListenerSessions(const QString& who) const
@@ -15547,6 +15570,9 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             // Recording plan Task 5: the Core's recordings, to a peer that
             // declared recordings 1 (after bandStackVersion on the wire).
             caps.recordingsVersion = peerGetsRecordings(transport) ? RecordingsFacade::kVersion : 0;
+            // Zero beat: the zeroBeat verb, to a peer that declared zeroBeat 1
+            // (after txSsbModMonitorVersion on the wire).
+            caps.zeroBeatVersion = peerGetsZeroBeat(transport) ? 1 : 0;
             // R-R3-47 / R-R3-22: the Tuner Genius's own settings.
             caps.remoteTgxlControlVersion = tgxlControlVersion();
             // iPhone app Task 12 (R-IOS-08): device sign-in by key, last.
