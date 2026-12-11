@@ -12,6 +12,12 @@
 //                 spectrum holds its size, as renderedFixtures does.
 //                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude
 //                 Code.
+//   2026-12-09 - renderedFixtures seeds again when the last relayout still
+//                 moved the spectrum (it retires the frame, and the render
+//                 showed no products: CI run 2719, Linux 3/4), fails if the
+//                 layout never holds still, and says the sizes when the
+//                 products are missing. Brian Sutton (W4KZO), AI-assisted
+//                 via Claude Code / Opus 5.5.
 #include <QtTest>
 #include <QDir>
 #include <QGridLayout>
@@ -530,8 +536,9 @@ private slots:
         // The new readings relayout the rail and inspector, which can resize the
         // spectrum and retire the frame seeded at the old size: seed again until
         // the layout holds still, so captures show settled geometry.
-        for (int pass = 0; pass < 4; ++pass) {
-            const QSize seededAt = spectrum->size();
+        QSize seededAt;
+        const auto seed = [&]() {
+            seededAt = spectrum->size();
             QVector<float> input = pixels(spectrum->width());
             if (condition == 1) { input[qRound(.875 * (input.size() - 1))] = -120; }
             if (condition == 2) { // Actual resolved fundamentals ground expected fifth products outside the visible grid.
@@ -540,10 +547,21 @@ private slots:
             ImdSpectrumTestAccess::seedVisiblePixels(*spectrum, input);
             settleLayouts();
             QCoreApplication::processEvents();
+        };
+        for (int pass = 0; pass < 8; ++pass) {
+            seed();
             if (spectrum->size() == seededAt) { break; }
         }
+        QVERIFY2(spectrum->size() == seededAt, "the spectrum never held its size after a seed");
         if (condition == 3) { spectrum->setTestingIMD(false); }
         settleLayouts();
+        // A relayout this late (a busy runner) also retires the frame: the
+        // render then shows no products. Seed it again at the settled size.
+        if (condition != 3 && spectrum->size() != seededAt) {
+            seed();
+            settleLayouts();
+            QVERIFY2(spectrum->size() == seededAt, "the spectrum moved again after the last seed");
+        }
         QCOMPARE(pan.width(), width);
         QVERIFY(pan.imdRail()->geometry().bottom() < spectrum->geometry().top());
         if (inspector) {
@@ -554,7 +572,12 @@ private slots:
         }
         const QImage cpu = ImdSpectrumTestAccess::render(*spectrum);
         if (condition == 0) {
-            for (int index : {0, 2, 4}) { QVERIFY(inkPixels(cpu, PureSignalViewStyle::product(index)) > 8); }
+            for (int index : {0, 2, 4}) {
+                const int ink = inkPixels(cpu, PureSignalViewStyle::product(index));
+                QVERIFY2(ink > 8, qPrintable(QStringLiteral("product %1: %2 px; spectrum %3x%4, seeded at %5x%6")
+                                                 .arg(index).arg(ink).arg(spectrum->width()).arg(spectrum->height())
+                                                 .arg(seededAt.width()).arg(seededAt.height())));
+            }
         }
         if (condition == 3) {
             for (int index : {0, 2, 4}) { QCOMPARE(inkPixels(cpu, PureSignalViewStyle::product(index)), 0); }
