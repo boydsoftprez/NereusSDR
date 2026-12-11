@@ -422,32 +422,32 @@ void RefScope::paintEvent(QPaintEvent*)
             p.drawPath(bottom);
         }
         const double overAmp = envelopeFraction(m_overPct);
-        p.setPen(QPen(QColor(Style::kRedBorder), 1.0, Qt::DashLine));
+        p.setPen(QPen(QColor(NereusSDR::Style::kRedBorder), 1.0, Qt::DashLine));
         p.drawLine(QPointF(r.left(), mid - overAmp * half), QPointF(r.right(), mid - overAmp * half));
         p.drawLine(QPointF(r.left(), mid + overAmp * half), QPointF(r.right(), mid + overAmp * half));
         return;
     }
 
-    p.fillRect(r, QColor(Style::kInsetBg));
-    p.setPen(QColor(Style::kInsetBorder));
+    p.fillRect(r, QColor(NereusSDR::Style::kInsetBg));
+    p.setPen(QColor(NereusSDR::Style::kInsetBorder));
     p.drawRect(r);
 
     auto yFor = [&](double pct) {
         const double t = (std::clamp(pct, 0.0, kScopeMax)) / kScopeMax;
         return r.bottom() - t * r.height();
     };
-    p.setPen(QPen(QColor(Style::kBorderSubtle), 1.0));
+    p.setPen(QPen(QColor(NereusSDR::Style::kBorderSubtle), 1.0));
     p.drawLine(QPointF(r.left(), yFor(0.0)), QPointF(r.right(), yFor(0.0)));
     p.drawLine(QPointF(r.left(), yFor(50.0)), QPointF(r.right(), yFor(50.0)));
     p.drawLine(QPointF(r.left(), yFor(100.0)), QPointF(r.right(), yFor(100.0)));
-    p.setPen(QPen(QColor(Style::kRedBorder), 1.0, Qt::DashLine));
+    p.setPen(QPen(QColor(NereusSDR::Style::kRedBorder), 1.0, Qt::DashLine));
     p.drawLine(QPointF(r.left(), yFor(m_overPct)), QPointF(r.right(), yFor(m_overPct)));
 
     QFont f = font();
     f.setPointSizeF(std::max(6.0, f.pointSizeF() - 2.0));
     f = WorkspacePreview::readableFont(f);
     p.setFont(f);
-    p.setPen(QColor(Style::kTextTertiary));
+    p.setPen(QColor(NereusSDR::Style::kTextTertiary));
     p.drawText(QPointF(r.left() + 3, yFor(100.0) - 2), QStringLiteral("100"));
     p.drawText(QPointF(r.left() + 3, yFor(50.0) - 2), QStringLiteral("50"));
     p.drawText(QPointF(r.left() + 3, yFor(0.0) - 2), QStringLiteral("0"));
@@ -465,10 +465,10 @@ void RefScope::paintEvent(QPaintEvent*)
     fill.lineTo(r.right(), yFor(0.0));
     fill.lineTo(r.left(), yFor(0.0));
     fill.closeSubpath();
-    QColor fillCol(Style::kGreenText);
+    QColor fillCol(NereusSDR::Style::kGreenText);
     fillCol.setAlpha(40);
     p.fillPath(fill, fillCol);
-    p.setPen(QPen(QColor(Style::kGreenText), 1.2));
+    p.setPen(QPen(QColor(NereusSDR::Style::kGreenText), 1.2));
     p.drawPath(path);
 }
 
@@ -555,7 +555,7 @@ private:
 
 // The ground the applets draw the meters on, for the GPU host windows and
 // the before and after pictures.
-const QColor kHostColor(QString::fromLatin1(Style::kPanelBg));
+const QColor kHostColor(QString::fromLatin1(NereusSDR::Style::kPanelBg));
 constexpr int kFrameTimeoutMs = 3000;
 // The needle rises with a 60 ms time constant; after this long it is on its
 // target to the last bit of a double, in the reference and the widget alike.
@@ -888,6 +888,7 @@ private slots:
     void sMeterDrawsAsBefore();
     void gpuSMeterShowsWhatLiesUnderAndPaintsNoRasterWidget();
     void sMeterInAClearWindowDrawsOnTheCpu();
+    void gpuBarBuiltInAShownWindowGivesItAGpuSurface();
 };
 
 // renderContentForTest of the meter equals the old paintEvent, pixel for
@@ -1439,6 +1440,35 @@ void TstPaintedTextureWidget::sMeterInAClearWindowDrawsOnTheCpu()
     QVERIFY(QTest::qWaitForWindowExposed(&clear));
     QTRY_VERIFY(paints.paints > 0);
     QVERIFY(!dial->drawsOnTexture());
+}
+
+// A bar constructed with a parent in a window already shown with a raster
+// surface (the Edit Container preview adding a bar to the open dialog,
+// crash of 2026-12-07) turns that window into a GPU surface, and a resize
+// then draws a frame instead of crashing in beginOffscreenFrame().
+void TstPaintedTextureWidget::gpuBarBuiltInAShownWindowGivesItAGpuSurface()
+{
+#ifndef NEREUS_METER_GPU
+    QSKIP("no GPU widgets in this build (NEREUS_METER_GPU undefined)");
+#else
+    NEREUS_SKIP_WITHOUT_QRHI();
+    QWidget host;
+    host.resize(400, 260);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    QCOMPARE(host.windowHandle()->surfaceType(), QSurface::RasterSurface);
+
+    auto* bar = new BarInstrument(&host);
+    bar->setGeometry(10, 10, 300, 80);
+    bar->show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    QVERIFY(host.windowHandle()->surfaceType() != QSurface::RasterSurface);
+
+    host.resize(420, 300);
+    bar->resize(320, 90);
+    QTest::qWait(100);
+    QVERIFY(!gpuFrame(*bar).isNull());
+#endif
 }
 
 QTEST_MAIN(TstPaintedTextureWidget)
