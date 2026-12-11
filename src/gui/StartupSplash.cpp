@@ -30,9 +30,17 @@
 //               1024 px splash is its own file so the app icon stays
 //               plain. J.J. Boyd (KG4VCF), AI-assisted via Claude Code /
 //               Opus 5.5.
+//   2026-12-11: On X11 the painted splash is put into its window with xcb
+//               once the window manager maps it (StartupSplashX11.cpp), so
+//               it shows on Linux too. The Qt event loop still does not
+//               run. J.J. Boyd (KG4VCF), AI-assisted via Claude Code /
+//               Opus 5.5.
 // =================================================================
 
 #include "gui/StartupSplash.h"
+#if defined(Q_OS_LINUX) && defined(NEREUS_HAVE_XCB_SPLASH)
+#include "gui/StartupSplashX11.h"
+#endif
 
 #include <QApplication>
 #include <QDialog>
@@ -254,6 +262,10 @@ void StartupSplash::start()
     repaint();
 #if defined(Q_OS_MAC)
     flushSplashWindow(winId(), true);
+#elif defined(Q_OS_LINUX) && defined(NEREUS_HAVE_XCB_SPLASH)
+    // X11 shows a window's pixels after its Expose event, which only the
+    // event loop reads. Wait for the map and put the paint in directly.
+    flushSplashWindowX11(this, true);
 #endif
 }
 
@@ -292,6 +304,8 @@ void StartupSplash::showProgress(const QString& text, int value)
         repaint();
 #if defined(Q_OS_MAC)
         flushSplashWindow(winId(), false);
+#elif defined(Q_OS_LINUX) && defined(NEREUS_HAVE_XCB_SPLASH)
+        flushSplashWindowX11(this, false);
 #endif
     }
 }
