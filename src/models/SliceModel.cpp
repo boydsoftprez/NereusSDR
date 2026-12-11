@@ -3773,6 +3773,14 @@ void SliceModel::restoreStepFromSettings(Band band)
         // first save writes the key above; the older values stay on disk.
         const Band olderBand = loadLastBandFromSettings(m_sliceIndex).value_or(band);
         key = bandPrefix(m_sliceIndex, olderBand) + QStringLiteral("StepHz");
+std::optional<int> SliceModel::storedAgcThreshold(Band band) const
+{
+    const auto& settings = AppSettings::instance();
+    const auto key = bandPrefix(m_sliceIndex, band) + QStringLiteral("AgcThreshold");
+    if (!settings.contains(key)) { return std::nullopt; }
+    return settings.value(key).toInt();
+}
+
     }
     if (s.contains(key)) {
         setStepHz(s.value(key).toInt());
@@ -4066,8 +4074,8 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
             applyFrequency(savedFrequency);
         }
     }
-    if (s.contains(bp + QStringLiteral("AgcThreshold"))) {
-        setAgcThreshold(s.value(bp + QStringLiteral("AgcThreshold")).toInt());
+    if (const auto threshold = storedAgcThreshold(band)) {
+        setAgcThreshold(*threshold);
     }
     if (s.contains(bp + QStringLiteral("AgcHang"))) {
         setAgcHang(s.value(bp + QStringLiteral("AgcHang")).toInt());

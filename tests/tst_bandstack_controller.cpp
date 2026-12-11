@@ -200,6 +200,7 @@ private slots:
         a->setFrequency(7100000.0);
         a->setAgcMode(AGCMode::Slow);
         a->setNbMode(NbMode::NB2);
+        a->setAgcThreshold(-118);
         a->setDiversityPhaseDeg(45.0);
         a->setDiversityGainDb(3.0);
         a->setStepHz(50);
@@ -210,6 +211,7 @@ private slots:
         a->setDspMode(DSPMode::USB);
         a->setAgcMode(AGCMode::Fast);
         a->setNbMode(NbMode::Off);
+        a->setAgcThreshold(-20);
         a->setDiversityPhaseDeg(120.0);
         a->setDiversityGainDb(-3.0);
         a->setStepHz(1000);
@@ -233,6 +235,7 @@ private slots:
 
         QCOMPARE(a->agcMode(), AGCMode::Slow);
         QCOMPARE(a->nbMode(), NbMode::NB2);
+        QCOMPARE(a->agcThreshold(), -118);
         QCOMPARE(a->diversityPhaseDeg(), 45.0);
         QCOMPARE(a->diversityGainDb(), 3.0);
 
