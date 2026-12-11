@@ -28,6 +28,8 @@
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-17: PR 808 part 2: the band's view holds while the recorder shows
 //   the past (BandModel.viewHeld). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-18: The Roundtable sheet's dragged height, kept until the app quits.
+//   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import Combine
 import Foundation
@@ -156,6 +158,17 @@ final class AppModel: ObservableObject {
     /// and the sheet, tied to this app, so it stops reading as connected
     /// once the app and its session are gone.
     lazy var roundtable = RoundtableModel(mirror: mirror, commands: commands, records: records, settings: settings, catalogFeed: main.catalogFeed, phoneSettings: phoneSettings, owner: self)
+    /// Fractional height survives relaunch and changes in screen size.
+    var roundtableSheetDragged: RoundtableSheet.Detent? {
+        get {
+            let top = phoneSettings.double("roundtable.sheetTop", default: -1)
+            guard top.isFinite, (0...1).contains(top) else { return nil }
+            return .init(top: CGFloat(top))
+        }
+        set {
+            phoneSettings.setDouble(newValue.map { Double($0.top) } ?? -1, for: "roundtable.sheetTop")
+        }
+    }
     /// The Panadapter tab's swipes (spec 11.3, S1): the band reads its edges, the root its tab bar.
     lazy var swipes = SwipeShortcutModel(settings: phoneSettings)
     /// The speaker at the radio, as the Sound panel shows it: one level and
