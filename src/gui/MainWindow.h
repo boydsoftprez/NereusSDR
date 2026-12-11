@@ -1964,6 +1964,13 @@ private:
     // Lazy-constructed on first openPureSignalDialog() call; lives for the
     // lifetime of MainWindow.  Hidden on close, never destroyed.
     PsForm* m_psForm{nullptr};
+    // Container items holding an embedded PureSignal Bench
+    // (PureSignalBenchContent). Owned by their containers; a destroyed one
+    // reads null here.
+    QVector<QPointer<PsForm>> m_embeddedPsForms;
+    // The Tools > PureSignal window (when built) and every live embedded
+    // bench, for the IMD and two-tone display forwarding.
+    QVector<PsForm*> allPsForms();
     // R-R3-21: one Diversity dialog per window, kept across closes. It was
     // a function-local static, shared by every window a session switch
     // built, so the second window reopened a dialog its first window had

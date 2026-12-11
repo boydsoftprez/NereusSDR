@@ -28,6 +28,9 @@
 //   2026-10-11 - A status update restyles the correction light only when
 //                 its color changes. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-07 - Presentation::Embedded for the container copy of the bench.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude
+//                 Code.
 //   2026-10-15 - The SetPk warning sign asks for text presentation
 //                 (U+FE0E), so Windows draws it in the label's color instead
 //                 of as a color emoji. J.J. Boyd (KG4VCF), AI-assisted via
@@ -185,8 +188,10 @@ static QString blackBadgeStyle()
 // Construction
 // ─────────────────────────────────────────────────────────────────────────
 
-PsForm::PsForm(RadioModel* radioModel, PureSignal* pureSignal, QWidget* parent)
+PsForm::PsForm(RadioModel* radioModel, PureSignal* pureSignal, QWidget* parent,
+               Presentation presentation)
     : QDialog(parent)
+    , m_presentation(presentation)
     , m_radioModel(radioModel)
     , m_pureSignal(pureSignal)
 {
@@ -199,6 +204,11 @@ PsForm::PsForm(RadioModel* radioModel, PureSignal* pureSignal, QWidget* parent)
     setModal(false);
     // Singleton lifecycle (matches TxEqDialog) — survive close/hide cycles.
     setAttribute(Qt::WA_DeleteOnClose, false);
+    if (isEmbedded()) {
+        // A child widget, not a window: the container item owns it.
+        setWindowFlags(Qt::Widget);
+        setObjectName(QStringLiteral("PsFormEmbedded"));
+    }
 
     buildUi();
     if (m_radioModel) {
@@ -212,6 +222,18 @@ PsForm::PsForm(RadioModel* radioModel, PureSignal* pureSignal, QWidget* parent)
                           : m_pureSignal ? m_pureSignal->settings() : nullptr;
     wireToPureSignal();
     syncFromPureSignal();
+    if (isEmbedded()) {
+        // None of the window's saved geometry, Always On Top or Advanced
+        // state: those belong to the Tools > PureSignal window.
+        m_chkOnTop->hide();
+        setMinimumWidth(0);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        // In a vertical stack the bench takes the height the other rows
+        // leave (ContainerContentHost stackFills).
+        setProperty("containerStackFill", true);
+        WorkspacePreview::themeOnShow(this);
+        return;
+    }
     restoreAdvancedMode();
 
     const QByteArray savedGeometry = QByteArray::fromBase64(
@@ -1546,12 +1568,15 @@ void PsForm::setAdvancedMode(bool collapsed)
     // Adjust the dialog size so the layout reflows.  Thetis hardcodes
     // ClientSize 560x60 (collapsed) / 560x300 (expanded); we let Qt
     // recompute from the visible widgets via adjustSize() so DPI scaling
-    // works out of the box.
-    adjustSize();
+    // works out of the box.  An embedded bench takes the container's size.
+    if (!isEmbedded()) {
+        adjustSize();
+    }
 }
 
 void PsForm::persistAdvancedMode() const
 {
+    if (isEmbedded()) { return; }
     AppSettings::instance().setValue(
         QLatin1String(kAdvancedCollapsedSettingsKey),
         m_advancedCollapsed ? QStringLiteral("True") : QStringLiteral("False"));
@@ -1605,12 +1630,23 @@ void PsForm::resizeEvent(QResizeEvent* event)
     }
 }
 
+void PsForm::reject()
+{
+    if (isEmbedded()) { return; }
+    QDialog::reject();
+}
+
 void PsForm::closeEvent(QCloseEvent* event)
 {
     // From Thetis PSForm.cs:418-422 PSForm_Closing [v2.10.3.13]:
     //   e.Cancel = true;
     //   Common.SaveForm(this, "PureSignal");
     // NereusSDR mirrors via hide() so the singleton survives across opens.
+    if (isEmbedded()) {
+        // A container item is closed by its container, not by itself.
+        event->ignore();
+        return;
+    }
     AppSettings::instance().setValue(
         QLatin1String(kGeometrySettingsKey),
         QString::fromLatin1(saveGeometry().toBase64()));
