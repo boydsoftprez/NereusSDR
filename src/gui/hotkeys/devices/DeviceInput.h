@@ -96,6 +96,7 @@ public:
     Q_INVOKABLE void sendOutput(NereusSDR::DeviceId id, QByteArray report);
     // Something else has this device, a deck plugin's own app, say. While claimed it
     // stays closed here, so one press can't arrive twice. Letting go opens it again.
+    void setDeviceEnabled(DeviceId id, bool enabled);
     Q_INVOKABLE void setDeviceClaimedElsewhere(NereusSDR::DeviceId id, bool claimed);
 
     static bool supported();    // false in a build without hidapi
@@ -147,6 +148,7 @@ private:
         QString reason;
     };
     QHash<DeviceId, State> m_states;
+    QSet<DeviceId> m_disabled;
     QSet<DeviceId> m_claimedElsewhere;
 };
 

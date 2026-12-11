@@ -12088,6 +12088,7 @@ nereus_add_test(tst_display_popup_binding)
 nereus_add_test(tst_display_setup_binding)
 nereus_add_test(tst_display_setup_assembly)
 nereus_add_test(tst_display_band_edges)
+nereus_add_test(tst_andromeda_panel)
 
 # ── 3D stacked-trace spectrum plan, Task 22: DisplayApplet ───────────────
 # Pins the left-panel display-controls applet: RadioModel::

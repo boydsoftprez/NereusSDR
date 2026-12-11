@@ -1,0 +1,376 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/AppSettings.h"
+#include "gui/hotkeys/devices/AndromedaPanel.h"
+#include <QAbstractButton>
+#include <QComboBox>
+#include <QCheckBox>
+#include <QLabel>
+#include <QLayout>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QStackedWidget>
+#include <QTcpSocket>
+#include <QtTest>
+#include <array>
+#include <tuple>
+
+using namespace NereusSDR;
+
+class TestAndromedaPanel : public QObject {
+    Q_OBJECT
+private slots:
+    void rev5fSwitchesAndBothEncoderShaftsUseIndependentCatCodes()
+    {
+        auto& settings = AppSettings::instance();
+        settings.setValue(QStringLiteral("Controller/Andromeda/Transport"), QStringLiteral("USB"));
+        AndromedaPanel panel(nullptr);
+        const std::unique_ptr<QWidget> page(panel.createSettings(nullptr));
+        page->resize(1020, page->sizeHint().height());
+        page->show();
+        QCoreApplication::processEvents();
+
+        auto* face = page->findChild<QWidget*>(QStringLiteral("andromedaRev5f"));
+        QVERIFY(face && face->isVisible());
+        auto* assignment = face->findChild<QStackedWidget*>(QStringLiteral("andromedaAssignment"));
+        QVERIFY(assignment);
+        const auto button = [face](int id) {
+            return face->findChild<QAbstractButton*>(QStringLiteral("andromedaTarget:%1").arg(id));
+        };
+        const auto action = [face](int id, int gesture) {
+            return face->findChild<QComboBox*>(QStringLiteral("andromedaAction:%1:%2").arg(id).arg(gesture));
+        };
+        const int switchCodes[] = {
+            46, 47, 48, 49, 50, 21, 22, 23, 24, 25, 26, 27, 28, 45, 30, 33,
+            36, 39, 31, 34, 37, 40, 32, 35, 38, 41, 42, 43, 44, 0, 29
+        };
+        for (int i = 0; i < 31; ++i) {
+            const int id = switchCodes[i] == 0 ? -1 : 200 + switchCodes[i];
+            auto* target = button(id);
+            QVERIFY(target);
+            QVERIFY(target->accessibleName().startsWith(QStringLiteral("SW %1").arg(i + 1)));
+            target->click();
+            QCOMPARE(assignment->currentWidget()->objectName(), QStringLiteral("andromedaAssignment:%1").arg(id));
+            if (id >= 0) { QVERIFY(action(id, 1) && action(id, 2)); }
+            else { QVERIFY(assignment->currentWidget()->findChildren<QComboBox*>().isEmpty()); }
+        }
+        QCOMPARE(action(101, 1)->itemText(0), QStringLiteral("Default · RX1 volume up"));
+        QCOMPARE(action(101, -1)->itemText(0), QStringLiteral("Default · RX1 volume down"));
+        QCOMPARE(action(201, 1)->itemText(0), QStringLiteral("Default · Toggle RX1 mute"));
+        QCOMPARE(action(201, 2)->itemText(0), QStringLiteral("Default · No action"));
+        QVERIFY(action(101, 1)->itemData(0).toString().isEmpty());
+        for (int inner = 1; inner <= 11; inner += 2) {
+            const int outerId = 101 + inner;
+            const int innerId = 100 + inner;
+            const int pushId = 200 + inner;
+            auto* outer = button(outerId);
+            auto* shaft = button(innerId);
+            auto* push = button(pushId);
+            QVERIFY(outer && shaft && push);
+            const auto centre = push->geometry().center();
+            const auto outerPoint = centre + QPoint(qRound(outer->width() * 0.41), 0);
+            const auto innerPoint = centre + QPoint(qRound(shaft->width() * 0.38), 0);
+            const std::array targets{
+                std::pair{outer, outerPoint}, std::pair{shaft, innerPoint}, std::pair{push, centre}
+            };
+            const QColor selected(0x2e, 0x59, 0x85);
+            const qreal ratio = face->devicePixelRatioF();
+            for (const auto& [target, point] : targets) {
+                QCOMPARE(face->childAt(point), target);
+                QTest::mouseClick(target, Qt::LeftButton, Qt::NoModifier, target->mapFrom(face, point));
+                QVERIFY(target->isChecked());
+                const QImage rendered = face->grab().toImage();
+                for (const auto& [segment, sample] : targets) {
+                    const auto fill = rendered.pixelColor(qRound(sample.x() * ratio), qRound(sample.y() * ratio));
+                    QCOMPARE(fill == selected, segment == target);
+                }
+            }
+            QVERIFY(action(outerId, 1) && action(outerId, -1));
+            QVERIFY(action(innerId, 1) && action(innerId, -1));
+            QVERIFY(action(pushId, 1) && action(pushId, 2));
+            QCOMPARE(assignment->currentWidget()->objectName(),
+                     QStringLiteral("andromedaAssignment:%1").arg(pushId));
+        }
+    }
+
+    void rev5fFacingEncodersAndLabelsShareRows()
+    {
+        AppSettings::instance().setValue(QStringLiteral("Controller/Andromeda/Transport"), QStringLiteral("USB"));
+        AndromedaPanel panel(nullptr);
+        const std::unique_ptr<QWidget> page(panel.createSettings(nullptr));
+        auto* face = page->findChild<QWidget*>(QStringLiteral("andromedaRev5f"));
+        QVERIFY(face);
+        page->show();
+        for (const int width : {800, 1020, 1440}) {
+            page->resize(width, page->sizeHint().height());
+            QCoreApplication::processEvents();
+            const auto render = face->grab().toImage();
+            const qreal dpr = render.devicePixelRatio();
+            const auto checkRound = [&](QWidget* item) {
+                const QRect area = item->geometry();
+                const int left = qRound(area.left() * dpr);
+                const int top = qRound(area.top() * dpr);
+                const int right = qRound((area.right() + 1) * dpr) - 1;
+                const int bottom = qRound((area.bottom() + 1) * dpr) - 1;
+                const int middleX = (left + right) / 2;
+                const int middleY = (top + bottom) / 2;
+                const auto background = render.pixelColor(left, top);
+                const auto visible = [&](int x, int y) {
+                    const auto fill = render.pixelColor(x, y);
+                    return fill.red() > background.red() + 10;
+                };
+                int horizontal = 0;
+                int vertical = 0;
+                for (int x = left; x <= right; ++x) { horizontal += visible(x, middleY); }
+                for (int y = top; y <= bottom; ++y) { vertical += visible(middleX, y); }
+                QVERIFY(horizontal > 10);
+                QVERIFY(qAbs(horizontal - vertical) <= 2);
+            };
+
+            for (const auto& [left, right] : {std::pair{11, 5}, std::pair{3, 7}, std::pair{1, 9}}) {
+                auto* leftArtwork = face->findChild<QWidget*>(QStringLiteral("andromedaEncoderArtwork:%1").arg(left));
+                auto* rightArtwork = face->findChild<QWidget*>(QStringLiteral("andromedaEncoderArtwork:%1").arg(right));
+                auto* leftLabel = face->findChild<QLabel*>(QStringLiteral("andromedaEncoderLabel:%1").arg(left));
+                auto* rightLabel = face->findChild<QLabel*>(QStringLiteral("andromedaEncoderLabel:%1").arg(right));
+                QVERIFY(leftArtwork && rightArtwork && leftLabel && rightLabel);
+                QCOMPARE(leftArtwork->geometry().center().y(), rightArtwork->geometry().center().y());
+                QCOMPARE(leftLabel->geometry().center().y(), rightLabel->geometry().center().y());
+                checkRound(leftArtwork);
+                checkRound(rightArtwork);
+            }
+            const auto* enc9 = face->findChild<QWidget*>(QStringLiteral("andromedaEncoderArtwork:9"));
+            QVERIFY(enc9);
+            int previousBottom = enc9->geometry().bottom();
+            for (const int code : {242, 243, 244}) {
+                const auto* sw = face->findChild<QAbstractButton*>(QStringLiteral("andromedaTarget:%1").arg(code));
+                QVERIFY(sw);
+                QVERIFY(qAbs(sw->geometry().center().x() - enc9->geometry().center().x()) <= 1);
+                QVERIFY(sw->geometry().top() > previousBottom);
+                previousBottom = sw->geometry().bottom();
+            }
+            auto* vfo = face->findChild<QAbstractButton*>(QStringLiteral("andromedaTarget:0"));
+            QVERIFY(vfo);
+            checkRound(vfo);
+        }
+    }
+
+    void compactSettingsFitAvailableWidth()
+    {
+        AppSettings::instance().setValue(QStringLiteral("Controller/Andromeda/Transport"), QStringLiteral("USB"));
+        AndromedaPanel panel(nullptr);
+        QScrollArea pageViewport;
+        pageViewport.setWidgetResizable(true);
+        auto* page = panel.createSettings(nullptr);
+        pageViewport.setWidget(page);
+        pageViewport.resize(420, 470);
+        pageViewport.show();
+        QCoreApplication::processEvents();
+
+        auto* transport = page->findChild<QComboBox*>(QStringLiteral("andromedaTransport"));
+        QVERIFY(transport);
+        const int fieldWidth = transport->width();
+        QVERIFY(fieldWidth >= transport->fontMetrics().horizontalAdvance(transport->itemText(0)));
+        QVERIFY(fieldWidth < pageViewport.viewport()->width() / 2);
+        for (const auto* name : {"andromedaSerialPort", "andromedaListenAddress", "andromedaPanelAddress", "andromedaTcpPort"}) {
+            auto* field = page->findChild<QWidget*>(QString::fromLatin1(name));
+            QVERIFY(field);
+            QCOMPARE(field->width(), fieldWidth);
+        }
+
+        for (const int mode : {0, 1}) {
+            transport->setCurrentIndex(mode);
+            QCoreApplication::processEvents();
+            const auto faceName = mode == 0 ? QStringLiteral("andromedaRev5f") : QStringLiteral("andromedaSaturnG2V2");
+            auto* face = page->findChild<QWidget*>(faceName);
+            QVERIFY(face && face->isVisible());
+            QCOMPARE(pageViewport.horizontalScrollBar()->maximum(), 0);
+            QVERIFY(face->mapTo(page, QPoint(face->width(), 0)).x() <= page->width());
+            QVERIFY(face->height() <= 220);
+
+            auto* key = face->findChild<QAbstractButton*>(mode == 0
+                ? QStringLiteral("andromedaTarget:244") : QStringLiteral("andromedaTarget:214"));
+            auto* display = face->findChild<QStackedWidget*>(QStringLiteral("andromedaAssignment"));
+            QVERIFY(key && display);
+            QVERIFY(face->rect().contains(key->geometry()));
+            key->click();
+            QCoreApplication::processEvents();
+            auto* selector = display->currentWidget()->findChild<QComboBox*>(mode == 0
+                ? QStringLiteral("andromedaAction:244:1") : QStringLiteral("andromedaAction:214:1"));
+            QVERIFY(selector);
+            QVERIFY(selector->itemText(0).startsWith(QStringLiteral("Default · ")));
+            const QRect field(selector->mapTo(display, QPoint()), selector->size());
+            const auto context = QStringLiteral("Transport %1, display %2x%3, field %4,%5 %6x%7")
+                .arg(mode).arg(display->width()).arg(display->height()).arg(field.x()).arg(field.y())
+                .arg(field.width()).arg(field.height());
+            QVERIFY2(display->rect().contains(field), qPrintable(context));
+        }
+    }
+
+    void saturnShiftBanksAndTransportBindingsAreSeparate()
+    {
+        auto& settings = AppSettings::instance();
+        const auto prefix = QStringLiteral("Controller/Andromeda/");
+        settings.setValue(prefix + QStringLiteral("Transport"), QStringLiteral("USB"));
+        settings.setValue(prefix + QStringLiteral("Binding/2/1/1"), QStringLiteral("legacy-usb"));
+        AndromedaPanel panel(nullptr);
+        const std::unique_ptr<QWidget> page(panel.createSettings(nullptr));
+        page->resize(1020, page->sizeHint().height());
+        page->show();
+        auto* usb = page->findChild<QWidget*>(QStringLiteral("andromedaRev5f"));
+        auto* g2 = page->findChild<QWidget*>(QStringLiteral("andromedaSaturnG2V2"));
+        QVERIFY(usb && g2);
+        QCOMPARE(panel.binding(2, 1, 1), QStringLiteral("legacy-usb"));
+        auto* transport = page->findChild<QComboBox*>(QStringLiteral("andromedaTransport"));
+        QVERIFY(transport);
+        transport->setCurrentIndex(1);
+        QVERIFY(g2->isVisible() && !usb->isVisible());
+        QVERIFY(panel.binding(2, 1, 1).isEmpty());
+
+        auto* pb = g2->findChild<QAbstractButton*>(QStringLiteral("andromedaTarget:214"));
+        auto* selectors = g2->findChild<QStackedWidget*>(QStringLiteral("andromedaAssignment"));
+        QVERIFY(pb && selectors);
+        pb->click();
+        const auto action = [selectors](int id, int gesture) {
+            return selectors->currentWidget()->findChild<QComboBox*>(QStringLiteral("andromedaAction:%1:%2").arg(id).arg(gesture));
+        };
+        QVERIFY(action(214, 1) && action(227, 2));
+        auto* shifted = action(227, 1);
+        QVERIFY(shifted);
+        QCOMPARE(action(214, 1)->itemText(0), QStringLiteral("Default · Next mode"));
+        QVERIFY(shifted->itemText(0).startsWith(QStringLiteral("Default · Select ")));
+        QVERIFY(shifted->itemText(0).contains(QStringLiteral("160")));
+        const int zoom = shifted->findData(QStringLiteral("zoom.in"));
+        QVERIFY(zoom >= 0);
+        QVERIFY(QMetaObject::invokeMethod(shifted, "activated", Q_ARG(int, zoom)));
+        QCOMPARE(panel.binding(2, 27, 1), QStringLiteral("zoom.in"));
+        QVERIFY(panel.binding(2, 14, 1).isEmpty());
+
+        for (const auto& [id, shiftedId, gesture] : {std::tuple{109, 111, -1}, std::tuple{110, 112, 1},
+                                                      std::tuple{213, 241, 2}}) {
+            auto* knob = g2->findChild<QAbstractButton*>(QStringLiteral("andromedaTarget:%1").arg(id));
+            QVERIFY(knob);
+            knob->click();
+            QVERIFY(action(id, gesture) && action(shiftedId, gesture));
+        }
+        transport->setCurrentIndex(0);
+        QVERIFY(usb->isVisible() && !g2->isVisible());
+        QVERIFY(panel.binding(2, 27, 1).isEmpty());
+        QCOMPARE(panel.binding(2, 1, 1), QStringLiteral("legacy-usb"));
+    }
+
+    void settingsExposeIndependentButtonGestures()
+    {
+        AndromedaPanel panel(nullptr);
+        panel.setRadioAddress({});
+        AppSettings::instance().setValue(QStringLiteral("Controller/Andromeda/Transport"), QStringLiteral("USB"));
+        const std::unique_ptr<QWidget> page(panel.createSettings(nullptr));
+        auto* action = page->findChild<QComboBox*>(QStringLiteral("andromedaAction:245:1"));
+        QVERIFY(action);
+        QVERIFY(page->findChild<QComboBox*>(QStringLiteral("andromedaAction:245:2")));
+        QVERIFY(page->findChild<QComboBox*>(QStringLiteral("andromedaAction:0:-1")));
+        const int mapping = action->findData(QStringLiteral("zoom.in"));
+        QVERIFY(mapping >= 0);
+        QVERIFY(QMetaObject::invokeMethod(action, "activated", Q_ARG(int, mapping)));
+        QCOMPARE(panel.binding(2, 45, 1), QStringLiteral("zoom.in"));
+        QVERIFY(panel.binding(2, 45, 2).isEmpty());
+        QVERIFY(!page->findChild<QCheckBox*>(QStringLiteral("andromedaDiySensors")));
+        auto* enable = page->findChild<QCheckBox*>(QStringLiteral("andromedaEnabled"));
+        QVERIFY(enable);
+        QCOMPARE(page->layout()->itemAt(0)->widget(), enable);
+        QCOMPARE(enable->text(), QStringLiteral("Enable controller"));
+        auto* transport = page->findChild<QComboBox*>(QStringLiteral("andromedaTransport"));
+        QVERIFY(transport);
+        transport->setCurrentIndex(1);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Controller/Andromeda/Transport")).toString(),
+                 QStringLiteral("TCP"));
+        for (auto* button : page->findChildren<QPushButton*>()) { QVERIFY(button->text() != QStringLiteral("Apply")); }
+    }
+
+
+    void usbDoesNotRequireAnAnanModelOrRadioAssignment()
+    {
+        auto& settings = AppSettings::instance();
+        const auto prefix = QStringLiteral("Controller/Andromeda/");
+        settings.setValue(prefix + QStringLiteral("Enabled"), QStringLiteral("True"));
+        settings.setValue(prefix + QStringLiteral("Transport"), QStringLiteral("USB"));
+        settings.setValue(prefix + QStringLiteral("Radio"), QStringLiteral("previous-radio"));
+        settings.setValue(prefix + QStringLiteral("SerialPort"), QString());
+
+        AndromedaPanel panel(nullptr);
+        QSignalSpy status(&panel, &AndromedaPanel::statusChanged);
+        panel.setRadioAddress({});
+        QVERIFY(!status.isEmpty());
+#if defined(HAVE_SERIALPORT)
+        QCOMPARE(status.last().first().toString(), QStringLiteral("Select the panel serial port"));
+#else
+        QCOMPARE(status.last().first().toString(),
+                 QStringLiteral("SerialPort support is unavailable in this build"));
+#endif
+    }
+
+    void tcpRegistrationIdentityAndDisconnect()
+    {
+        QTcpServer portProbe;
+        QVERIFY(portProbe.listen(QHostAddress::LocalHost));
+        const quint16 port = portProbe.serverPort();
+        portProbe.close();
+        auto& settings = AppSettings::instance();
+        settings.setValue(QStringLiteral("Controller/Andromeda/Enabled"), QStringLiteral("True"));
+        settings.setValue(QStringLiteral("Controller/Andromeda/Transport"), QStringLiteral("TCP"));
+        settings.setValue(QStringLiteral("Controller/Andromeda/Radio"), QStringLiteral("previous-radio"));
+        settings.setValue(QStringLiteral("Controller/Andromeda/Port"), QString::number(port));
+
+        AndromedaPanel panel(nullptr);
+        QSignalSpy controls(&panel, &AndromedaPanel::control);
+        QSignalSpy lost(&panel, &AndromedaPanel::panelLost);
+        QSignalSpy connected(&panel, &AndromedaPanel::connectedChanged);
+        QSignalSpy listening(&panel, &AndromedaPanel::tcpListeningPortChanged);
+        panel.setIndicator(8, true);
+        panel.setRadioAddress({});
+        QCOMPARE(listening.size(), 1);
+        QCOMPARE(listening.last().at(0).toUInt(), uint(port));
+        QTcpSocket peer;
+        peer.connectToHost(QHostAddress::LocalHost, port);
+        QTRY_COMPARE(peer.state(), QAbstractSocket::ConnectedState);
+        peer.write("ZZZU012;");
+        peer.flush();
+        QTest::qWait(20);
+        QCOMPARE(controls.size(), 0);
+        peer.write("ZZZS0501001;ZZGA9f2b6c5a-4d7e-4c3b-9a21-3f8d0e6b12c4;ZZZE");
+        peer.flush();
+        QTRY_VERIFY(peer.bytesAvailable() > 0);
+        QByteArray response = peer.readAll();
+        const auto gotIndicator = [&] {
+            response += peer.readAll();
+            return response.contains("ZZZI071;");
+        };
+        QTRY_VERIFY(gotIndicator());
+        QCOMPARE(connected.size(), 1);
+        QVERIFY(connected.at(0).at(0).toBool());
+        QVERIFY(response.contains("ZZGA9f2b6c5a-4d7e-4c3b-9a21-3f8d0e6b12c4;"));
+        peer.write("513;ZZZP451;ZZZP450;");
+        peer.flush();
+        QTRY_COMPARE(controls.size(), 3);
+        QCOMPARE(controls.at(0), (QList<QVariant>{1, 1, -3}));
+        QCOMPARE(controls.at(1), (QList<QVariant>{2, 45, 1}));
+        QCOMPARE(controls.at(2), (QList<QVariant>{2, 45, 0}));
+        peer.disconnectFromHost();
+        QTRY_COMPARE(lost.size(), 1);
+        QCOMPARE(connected.size(), 2);
+        QVERIFY(!connected.at(1).at(0).toBool());
+        const std::unique_ptr<QWidget> page(panel.createSettings(nullptr));
+        auto* enable = page->findChild<QCheckBox*>(QStringLiteral("andromedaEnabled"));
+        QVERIFY(enable && enable->isChecked());
+        enable->setChecked(false);
+        QCOMPARE(listening.size(), 2);
+        QCOMPARE(listening.last().at(0).toUInt(), 0u);
+        QVERIFY(portProbe.listen(QHostAddress::LocalHost, port));
+        portProbe.close();
+        enable->setChecked(true);
+        QCOMPARE(listening.size(), 3);
+        QCOMPARE(listening.last().at(0).toUInt(), uint(port));
+    }
+};
+
+QTEST_MAIN(TestAndromedaPanel)
+#include "tst_andromeda_panel.moc"

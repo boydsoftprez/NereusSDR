@@ -4,6 +4,7 @@
 //                AI-assisted implementation via Anthropic Claude Code.
 // no-port-check: NereusSDR-original.
 #include "gui/setup/KnobsSetupPage.h"
+#include "gui/hotkeys/devices/AndromedaPanel.h"
 
 #include "core/hotkeys/HotKeyAction.h"
 #include "core/hotkeys/HotKeyActionList.h"
@@ -427,8 +428,19 @@ KnobsSetupPage::KnobsSetupPage(ControllerHost* host, HotKeyBindings* bindings, Q
     buildList(listFrame);
     columns->addWidget(listFrame, 0, Qt::AlignTop);
 
-    auto* const right = new QVBoxLayout;
+    m_standardControls = new QWidget;
+    auto* const right = new QVBoxLayout(m_standardControls);
+    right->setContentsMargins(0, 0, 0, 0);
     right->setSpacing(8);
+
+    m_deviceEnabled = new QCheckBox(QStringLiteral("Enable controller"));
+    m_deviceEnabled->setObjectName(QStringLiteral("knobsDeviceEnabled"));
+    right->addWidget(m_deviceEnabled);
+    connect(m_deviceEnabled, &QCheckBox::toggled, this, [this](bool enabled) {
+        if (m_host) {
+            m_host->setDeviceEnabled(m_device, enabled);
+        }
+    });
 
     m_state = new QLabel;
     m_state->setObjectName(QStringLiteral("knobsState"));
@@ -487,7 +499,12 @@ KnobsSetupPage::KnobsSetupPage(ControllerHost* host, HotKeyBindings* bindings, Q
     buildBehavior();
     right->addWidget(m_behavior);
 
-    columns->addLayout(right, 1);
+    columns->addWidget(m_standardControls, 1, Qt::AlignTop);
+    m_andromedaControls = new QWidget;
+    auto* panelLayout = new QVBoxLayout(m_andromedaControls);
+    panelLayout->setContentsMargins(0, 0, 0, 0);
+    m_andromedaControls->hide();
+    columns->addWidget(m_andromedaControls, 1, Qt::AlignTop);
     addContent(columns);
 
     if (m_host) {
@@ -511,6 +528,20 @@ KnobsSetupPage::KnobsSetupPage(ControllerHost* host, HotKeyBindings* bindings, Q
 }
 
 KnobsSetupPage::~KnobsSetupPage() = default;
+
+void KnobsSetupPage::setAndromedaPanel(AndromedaPanel* panel)
+{
+    if (!panel || m_andromedaControls->layout()->count() != 0) { return; }
+    auto* settings = panel->createSettings(m_andromedaControls);
+    m_andromedaControls->layout()->addWidget(settings);
+    m_andromedaRow->setEnabled(true);
+    auto* row = static_cast<KnobDeviceRow*>(m_andromedaRow);
+    const auto refresh = [row](bool connected) {
+        row->setStateLine(connected ? tr("Connected") : tr("Not plugged in"));
+    };
+    connect(panel, &AndromedaPanel::connectedChanged, row, refresh);
+    refresh(panel->connected());
+}
 
 ControllerHost* KnobsSetupPage::controllerHost() const
 {
@@ -614,6 +645,17 @@ void KnobsSetupPage::buildList(QWidget* parent)
         layout->addWidget(row);
         m_deviceRows.insert(id, row);
     }
+    m_andromedaRow = new KnobDeviceRow(tr("Andromeda / G2-V2"), parent);
+    static_cast<KnobDeviceRow*>(m_andromedaRow)->setStateLine(tr("Not plugged in"));
+    m_andromedaRow->setObjectName(QStringLiteral("knobDevice:andromeda"));
+    m_andromedaRow->setEnabled(false);
+    connect(m_andromedaRow, &QAbstractButton::clicked, this, [this] {
+        m_standardControls->hide();
+        m_andromedaControls->show();
+        for (auto* row : m_deviceRows) { static_cast<QAbstractButton*>(row)->setChecked(false); }
+        m_andromedaRow->setChecked(true);
+    });
+    layout->addWidget(m_andromedaRow);
 }
 
 void KnobsSetupPage::buildBehavior()
@@ -680,7 +722,7 @@ bool KnobsSetupPage::selectDevice(DeviceId id)
     if (!deviceSupported(id)) {
         return false;
     }
-    if (id != m_device) {
+    if (id != m_device || m_andromedaRow->isChecked()) {
         showDevice(id);
     }
     return true;
@@ -688,6 +730,9 @@ bool KnobsSetupPage::selectDevice(DeviceId id)
 
 void KnobsSetupPage::showDevice(DeviceId id)
 {
+    m_andromedaControls->hide();
+    m_standardControls->show();
+    m_andromedaRow->setChecked(false);
     m_device = id;
     setStatus({});
 
@@ -936,7 +981,11 @@ void KnobsSetupPage::refreshStates()
         const bool supported = deviceSupported(id);
         const bool connected = connectedNow(id);
         const QString reason = reasonNow(id);
-        const QString word = supported ? stateWord(connected, reason) : QStringLiteral("Not in this build");
+        const bool disabled = m_host && !m_host->deviceEnabled(id);
+        QString word = QStringLiteral("Not in this build");
+        if (supported) {
+            word = disabled ? QStringLiteral("Disabled") : stateWord(connected, reason);
+        }
         // R-HK-19: this line follows testedOnRealDevice and nothing else, and that says
         // false until a real device has been tried and the code is changed to say so.
         const QString tested = HotKeyDeviceBindings::testedOnRealDevice(id) ? QStringLiteral("Tested")
@@ -944,11 +993,14 @@ void KnobsSetupPage::refreshStates()
         row->setStateLine(QStringLiteral("%1. %2.").arg(word, tested));
         row->setEnabled(supported);
         const QString fix = supported ? stateFix(id, connected, reason, m_platform) : unsupportedReason(id);
-        setReason(row, fix);
-        row->setChecked(id == m_device);
+        setReason(row, disabled ? QStringLiteral("This controller is disabled.") : fix);
+        row->setChecked(!m_andromedaRow->isChecked() && id == m_device);
     }
 
     const bool supported = deviceSupported(m_device);
+    const QSignalBlocker blocker(m_deviceEnabled);
+    m_deviceEnabled->setEnabled(m_host && supported);
+    m_deviceEnabled->setChecked(m_host && m_host->deviceEnabled(m_device));
     const bool connected = connectedNow(m_device);
     const QString reason = reasonNow(m_device);
     const QString fix = supported ? stateFix(m_device, connected, reason, m_platform) : unsupportedReason(m_device);
@@ -1074,6 +1126,9 @@ QString KnobsSetupPage::unavailableReason() const
     }
     if (!deviceSupported(m_device)) {
         return unsupportedReason(m_device);
+    }
+    if (!m_host->deviceEnabled(m_device)) {
+        return QStringLiteral("This controller is disabled.");
     }
     if (!m_bindings->enabled()) {
         return switchedOffReason();

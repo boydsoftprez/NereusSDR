@@ -381,6 +381,21 @@ void DeviceInput::setDeviceClaimedElsewhere(DeviceId id, bool claimed)
     }
 }
 
+void DeviceInput::setDeviceEnabled(DeviceId id, bool enabled)
+{
+    if (enabled) {
+        m_disabled.remove(id);
+        checkPresence();
+        return;
+    }
+    m_disabled.insert(id);
+    m_states.remove(id);
+    closeDevice(id);
+    if (id == DeviceId::PowerMate && m_powerMateLinux != nullptr) {
+        m_powerMateLinux->close();
+    }
+}
+
 void DeviceInput::checkPresence()
 {
     if (!m_started || !m_layer) {
@@ -390,6 +405,9 @@ void DeviceInput::checkPresence()
     // is what brings up the Input Monitoring prompt on macOS.
     const QSet<quint32> present = m_layer->present();
     for (const DeviceId id : tableDevices()) {
+        if (m_disabled.contains(id)) {
+            continue;
+        }
         if (m_claimedElsewhere.contains(id)) {
             notify(id, false, claimedReason());
             continue;
