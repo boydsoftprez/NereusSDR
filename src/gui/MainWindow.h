@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-08: roundtablePeekHostFor, rehomeRoundtablePeek: on a Blank
+//               Canvas the Roundtable inspector lives on the canvas. Brian
+//               Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-30: qrzPositionLookup(): the window's QRZ lookup for the Rotor
 //               panel and Turn beam on spots. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code (Opus 5.5).
@@ -1022,6 +1025,10 @@ private slots:
     SpectrumWidget* panHoldingRoundtableSlice(int sliceId) const;
     // Makes the one inspector this pan's, closing it on any other (a change of pan).
     void adoptRoundtablePeek(SpectrumWidget* pan);
+    // Where the inspector lives for this pan: the canvas on a Blank Canvas, else the pan.
+    QWidget* roundtablePeekHostFor(SpectrumWidget* pan) const;
+    // Closes an inspector whose home is no longer right (pan moved, canvas toggled).
+    void rehomeRoundtablePeek();
     // Ends the read of what the inspector was viewing, with no close.
     void releaseRoundtablePeekRead();
     void updateRoundtableInspectorSpot();

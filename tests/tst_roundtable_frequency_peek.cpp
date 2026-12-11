@@ -13,6 +13,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-09: On macOS, with only the widgets that ask made native (as
+//               main.cpp sets it), the view on a canvas is a native window of
+//               its own and the view on a pan is left as it was. Brian Sutton
+//               (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-08: On a Blank Canvas it lives on the canvas, anchored to its pan:
+//               it opens under the strip, drags off the pan, follows and hides
+//               with the pan's container, and keeps its own saved spot. Brian
+//               Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-02: Review fixes: a drag cut short by a close leaves no drag behind,
 //               the head's buttons show the arrow, and a shrunk pan keeps a
 //               dragged inspector on it. J.J. Boyd (KG4VCF), AI-assisted via
@@ -44,6 +52,7 @@
 #include <QDir>
 #include <QPainter>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QToolButton>
 #include <QWheelEvent>
@@ -135,6 +144,49 @@ struct Pan {
     QToolButton* more() const { return peek->findChild<QToolButton*>(QStringLiteral("roundtablePeekMore")); }
     QPushButton* back() const { return peek->findChild<QPushButton*>(QStringLiteral("roundtablePeekBack")); }
 };
+
+// A Blank Canvas: a pan in a container placed on the canvas, and the
+// inspector living on the canvas, anchored to the pan.
+struct Canvas {
+    QWidget canvas;
+    QWidget* container;
+    SpectrumWidget* pan;
+    RoundtableFrequencyPeek* peek;
+    static constexpr QPoint kContainerAt{300, 200};
+
+    Canvas()
+    {
+        canvas.resize(1800, 1100);
+        container = new QWidget(&canvas);
+        container->setGeometry(QRect(kContainerAt, QSize(1200, 640)));
+        pan = new SpectrumWidget(container);
+        pan->setUpdatesEnabled(false);
+        pan->setGeometry(0, 0, 1200, 640);
+        pan->setSampleRate(kPanSpanHz);
+        pan->setDdcCenterFrequency(kPanCenterHz);
+        pan->setFrequencyRange(kPanCenterHz, kPanSpanHz);
+        pan->setConnectionState(ConnectionState::Connected);
+        pan->setRoundtableStripShown(true);
+        peek = new RoundtableFrequencyPeek(pan, &canvas);
+        peek->setSlice(kSliceHz, QStringLiteral("lsb"), QStringLiteral("A"));
+        canvas.show();
+    }
+};
+
+void sendMouse(QWidget* to, QEvent::Type type, const QPoint& at, Qt::MouseButtons buttons)
+{
+    QMouseEvent event(type, QPointF(at), QPointF(to->mapToGlobal(at)),
+                      type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, buttons, Qt::NoModifier);
+    QApplication::sendEvent(to, &event);
+}
+
+void dragHead(QWidget* peek, const QPoint& by)
+{
+    const QPoint grab(20, 10);
+    sendMouse(peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
+    sendMouse(peek, QEvent::MouseMove, grab + by, Qt::LeftButton);
+    sendMouse(peek, QEvent::MouseButtonRelease, grab + by, Qt::NoButton);
+}
 
 // Whether any pixel of `rect` is `color`.
 bool hasColor(const QImage& image, const QRect& rect, const QColor& color)
@@ -229,7 +281,266 @@ class TestRoundtableFrequencyPeek : public QObject {
 
 private slots:
     // A dragged spot is saved; no test leaves one for the next.
-    void cleanup() { AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorPos")); }
+    // A move queued before the view last moved carries a position relative to
+    // where it was (a native window on Windows). The drag follows the mouse on
+    // screen, so such a move puts it where the mouse is, not back and forth.
+    void aDragFollowsTheMouseOnScreenNotTheMovingView()
+    {
+        Canvas canvas;
+        canvas.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 608);
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        canvas.peek->refresh(talker(), std::nullopt, false);
+        RoundtableFrequencyPeek* peek = canvas.peek;
+        const QPoint home = peek->geometry().topLeft();
+        const QPoint grab(20, 10);
+        const QPoint pressGlobal = peek->mapToGlobal(grab);
+        const auto moveTo = [peek](const QPoint& local, const QPoint& global) {
+            QMouseEvent event(QEvent::MouseMove, QPointF(local), QPointF(global), Qt::NoButton, Qt::LeftButton,
+                              Qt::NoModifier);
+            QApplication::sendEvent(peek, &event);
+        };
+        sendMouse(peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
+        moveTo(grab + QPoint(-100, -40), pressGlobal + QPoint(-100, -40));
+        QCOMPARE(peek->geometry().topLeft(), home + QPoint(-100, -40));
+        // Queued before that move: relative to the view at home, so 100 px to
+        // the right of where the view is now.
+        moveTo(grab + QPoint(-110, -45), pressGlobal + QPoint(-110, -45));
+        QCOMPARE(peek->geometry().topLeft(), home + QPoint(-110, -45));
+        sendMouse(peek, QEvent::MouseButtonRelease, grab, Qt::NoButton);
+    }
+
+    // On Windows, on a canvas, a picture of the view in a window of its own
+    // moves while the head is dragged; the view hides under it and shows again
+    // at the spot on the release. A close mid-drag takes the picture away too.
+    // Elsewhere the view itself moves.
+    void onACanvasAPictureMovesWhileTheHeadIsDragged()
+    {
+        Canvas canvas;
+        canvas.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 608);
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        canvas.peek->refresh(talker(), std::nullopt, false);
+        RoundtableFrequencyPeek* peek = canvas.peek;
+        const QPoint home = peek->geometry().topLeft();
+        const QPoint grab(20, 10);
+        const QPoint pressGlobal = peek->mapToGlobal(grab);
+        const auto ghost = [&canvas]() {
+            return canvas.canvas.findChild<QWidget*>(QStringLiteral("roundtablePeekDragGhost"));
+        };
+        const auto moveTo = [](QWidget* to, const QPoint& global) {
+            QMouseEvent event(QEvent::MouseMove, QPointF(to->mapFromGlobal(global)), QPointF(global), Qt::NoButton,
+                              Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(to, &event);
+        };
+#if defined(Q_OS_WIN)
+        const bool pictured = peek->internalWinId() != 0;
+#else
+        const bool pictured = false;
+#endif
+        sendMouse(peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
+        moveTo(peek, pressGlobal + QPoint(-200, -100));
+        QCOMPARE(peek->geometry().topLeft(), home + QPoint(-200, -100));
+        QCOMPARE(ghost() != nullptr, pictured);
+        if (pictured) {
+            QWidget* picture = ghost();
+            QVERIFY(picture->isVisible());
+            QVERIFY(!peek->isVisible());
+            QCOMPARE(picture->geometry().topLeft(), canvas.canvas.mapToGlobal(peek->geometry().topLeft()));
+            // The picture has the mouse now: its moves drive the drag.
+            moveTo(picture, pressGlobal + QPoint(-300, -150));
+            QCOMPARE(peek->geometry().topLeft(), home + QPoint(-300, -150));
+            QCOMPARE(picture->geometry().topLeft(), canvas.canvas.mapToGlobal(peek->geometry().topLeft()));
+            QMouseEvent release(QEvent::MouseButtonRelease, QPointF(grab), QPointF(pressGlobal + QPoint(-300, -150)),
+                                Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(picture, &release);
+        } else {
+            sendMouse(peek, QEvent::MouseButtonRelease, grab, Qt::NoButton);
+        }
+        QVERIFY(peek->isVisible());
+        QCOMPARE(peek->geometry().topLeft(), home + (pictured ? QPoint(-300, -150) : QPoint(-200, -100)));
+        QTRY_VERIFY(ghost() == nullptr);
+
+        // Closed mid-drag: no picture left behind, and it stays closed.
+        sendMouse(peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
+        moveTo(peek, peek->mapToGlobal(grab) + QPoint(40, 40));
+        peek->closePeek();
+        QVERIFY(!peek->isVisible());
+        QTRY_VERIFY(ghost() == nullptr);
+    }
+
+    void cleanup()
+    {
+        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorPos"));
+        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorCanvasPos"));
+    }
+
+    // Given a canvas that does not hold the pan, or the pan itself, it is the
+    // pan's child as ever.
+    void onlyACanvasHoldingThePanTakesIt()
+    {
+        Pan pan;
+        QVERIFY(!pan.peek->isFree());
+        QCOMPARE(pan.peek->anchor(), &pan.widget);
+        QWidget elsewhere;
+        auto* stray = new RoundtableFrequencyPeek(&pan.widget, &elsewhere);
+        QCOMPARE(stray->parentWidget(), &pan.widget);
+        QVERIFY(!stray->isFree());
+        auto* self = new RoundtableFrequencyPeek(&pan.widget, &pan.widget);
+        QCOMPARE(self->parentWidget(), &pan.widget);
+        QVERIFY(!self->isFree());
+    }
+
+    // On a canvas it opens where it would on the pan, moved by where the pan
+    // stands, and tells the pan where it is in the pan's own coordinates.
+    void onACanvasItOpensUnderItsPansStrip()
+    {
+        const QRect below(0, 330, 1100, 300);
+        const QRect above(0, 0, 1200, 300);
+        Pan alone;
+        alone.peek->setInspectorSpot(below, above, 608);
+        alone.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        alone.peek->refresh(talker(), std::nullopt, false);
+
+        Canvas canvas;
+        QVERIFY(canvas.peek->isFree());
+        QCOMPARE(canvas.peek->parentWidget(), &canvas.canvas);
+        QCOMPARE(canvas.peek->anchor(), canvas.pan);
+        canvas.peek->setInspectorSpot(below, above, 608);
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        canvas.peek->refresh(talker(), std::nullopt, false);
+        QVERIFY(canvas.peek->isVisible());
+        QCOMPARE(canvas.peek->geometry(), alone.peek->geometry().translated(Canvas::kContainerAt));
+        QCOMPARE(canvas.peek->inspectorRect(), alone.peek->geometry());
+    }
+
+    // On macOS main.cpp makes native only the widgets that ask. On a canvas the
+    // view is the pans' sibling, so it asks: otherwise it is drawn under the
+    // spectrum's native view, which takes its clicks, and it cannot be dragged.
+    // On a pan it is inside that view already and asks for nothing.
+    void onMacOSOnACanvasItIsANativeWindowOverThePan()
+    {
+#if !defined(Q_OS_MAC)
+        QSKIP("Only macOS turns off Qt's native siblings.");
+#else
+        const bool wasOn = QCoreApplication::testAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+        QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, true);
+        const auto restore = qScopeGuard([wasOn]() {
+            QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, wasOn);
+        });
+
+        Canvas canvas;
+        QVERIFY(canvas.peek->isFree());
+        QVERIFY(canvas.pan->testAttribute(Qt::WA_NativeWindow));
+        QVERIFY(canvas.peek->testAttribute(Qt::WA_NativeWindow));
+        // Its own window only: the canvas is not made native for it.
+        QVERIFY(!canvas.canvas.testAttribute(Qt::WA_NativeWindow));
+
+        Pan pan;
+        QVERIFY(!pan.peek->isFree());
+        QVERIFY(!pan.peek->testAttribute(Qt::WA_NativeWindow));
+#endif
+    }
+
+    // The head drags it off the pan, anywhere on the canvas and no further; the
+    // spot is kept relative to the pan, under its own key.
+    void onACanvasTheHeadDragsItOffThePan()
+    {
+        Canvas canvas;
+        QSignalSpy moved(canvas.peek, &RoundtableFrequencyPeek::moved);
+        canvas.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 608);
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        canvas.peek->refresh(talker(), std::nullopt, false);
+        const QRect home = canvas.peek->geometry();
+
+        dragHead(canvas.peek, QPoint(-800, -450));
+        QCOMPARE(moved.size(), 1);
+        const QPoint left = home.topLeft() + QPoint(-800, -450);
+        QCOMPARE(canvas.peek->geometry().topLeft(), left);
+        // Past the pan's left and top edges, where the pan would have clamped it.
+        QVERIFY(canvas.peek->geometry().left() < Canvas::kContainerAt.x());
+        QVERIFY(canvas.peek->geometry().top() < Canvas::kContainerAt.y());
+        const QPoint relative = left - Canvas::kContainerAt;
+        QCOMPARE(*canvas.peek->dragTopLeftForTest(), relative);
+        QCOMPARE(canvas.peek->inspectorRect().topLeft(), relative);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorCanvasPos")).toString(),
+                 QStringLiteral("%1,%2").arg(relative.x()).arg(relative.y()));
+        QVERIFY(!AppSettings::instance().value(QStringLiteral("Roundtable/InspectorPos")).isValid());
+
+        // The canvas's edge holds it.
+        dragHead(canvas.peek, QPoint(-5000, -5000));
+        QCOMPARE(canvas.peek->geometry().topLeft(), QPoint(0, 0));
+        dragHead(canvas.peek, QPoint(5000, 5000));
+        QCOMPARE(canvas.peek->geometry().bottomRight(),
+                 QPoint(canvas.canvas.width() - 1, canvas.canvas.height() - 1));
+
+        // A double-click on the head puts it back under the strip.
+        QTest::mouseDClick(canvas.peek, Qt::LeftButton, Qt::NoModifier, QPoint(20, 10));
+        QCOMPARE(canvas.peek->geometry(), home);
+        QVERIFY(!AppSettings::instance().value(QStringLiteral("Roundtable/InspectorCanvasPos")).isValid());
+    }
+
+    // The pan's container moved on the canvas takes the view with it, dragged
+    // or not; closed, the container takes the view out of sight with it.
+    void onACanvasItFollowsAndHidesWithThePansContainer()
+    {
+        Canvas canvas;
+        canvas.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 608);
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        canvas.peek->refresh(talker(), std::nullopt, false);
+        const QRect home = canvas.peek->geometry();
+        canvas.container->move(Canvas::kContainerAt + QPoint(100, 50));
+        QCOMPARE(canvas.peek->geometry(), home.translated(100, 50));
+
+        dragHead(canvas.peek, QPoint(-300, -200));
+        const QRect dragged = canvas.peek->geometry();
+        canvas.container->move(Canvas::kContainerAt);
+        QCOMPARE(canvas.peek->geometry(), dragged.translated(-100, -50));
+
+        canvas.container->hide();
+        QVERIFY(!canvas.peek->isVisible());
+        QVERIFY(canvas.peek->isOpen());
+        canvas.container->show();
+        QVERIFY(canvas.peek->isVisible());
+        QCOMPARE(canvas.peek->geometry(), dragged.translated(-100, -50));
+        // Opened while the pan is out of sight, it waits for the pan.
+        canvas.peek->closePeek();
+        canvas.container->hide();
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        QVERIFY(canvas.peek->isOpen());
+        QVERIFY(!canvas.peek->isVisible());
+    }
+
+    // A spot saved on a canvas is the canvas's: a pan's own inspector ignores it,
+    // and a canvas one opens there, even left of and above its pan.
+    void aCanvasSpotIsTheCanvassAlone()
+    {
+        AppSettings::instance().setValue(QStringLiteral("Roundtable/InspectorCanvasPos"), QStringLiteral("-120,-60"));
+        Pan pan;
+        QVERIFY(!pan.peek->dragTopLeftForTest());
+        Canvas canvas;
+        QCOMPARE(*canvas.peek->dragTopLeftForTest(), QPoint(-120, -60));
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        canvas.peek->refresh(talker(), std::nullopt, false);
+        QCOMPARE(canvas.peek->geometry().topLeft(), Canvas::kContainerAt + QPoint(-120, -60));
+    }
+
+    // Moved to another parent, the pan's container asks whoever placed the view;
+    // the pan deleted, the view goes with it.
+    void onACanvasAReparentAsksAndADeletedPanTakesTheView()
+    {
+        Canvas canvas;
+        QSignalSpy host(canvas.peek, &RoundtableFrequencyPeek::hostChanged);
+        QWidget other;
+        canvas.container->setParent(&other);
+        QVERIFY(host.size() >= 1);
+
+        Canvas second;
+        QPointer<RoundtableFrequencyPeek> peek = second.peek;
+        second.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        QSignalSpy closed(second.peek, &RoundtableFrequencyPeek::closed);
+        delete second.pan;
+        QCOMPARE(closed.size(), 1);
+        QTRY_VERIFY(peek.isNull());
+    }
 
     void theHeadDragsItAndAReopenKeepsTheSpot()
     {
