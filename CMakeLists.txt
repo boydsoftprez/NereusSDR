@@ -2238,6 +2238,8 @@ set(GUI_SOURCES
     src/gui/containers/WorkspaceProfiles.cpp
     src/gui/containers/WorkspaceProfilesDialog.h
     src/gui/containers/WorkspaceProfilesDialog.cpp
+    src/gui/containers/WorkspaceSwitchCover.h
+    src/gui/containers/WorkspaceSwitchCover.cpp
     src/gui/containers/ScreenSource.h
     src/gui/containers/ScreenSource.cpp
     src/gui/containers/FloatingContainer.cpp
@@ -2498,6 +2500,10 @@ if(APPLE)
     # Launch splash: order the tool window on screen without the Qt loop.
     list(APPEND GUI_SOURCES src/gui/StartupSplashMac.mm)
     set_source_files_properties(src/gui/StartupSplashMac.mm
+        PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    # Workspace switch cover: order the snapshot on screen without the Qt loop.
+    list(APPEND GUI_SOURCES src/gui/containers/WorkspaceSwitchCoverMac.mm)
+    set_source_files_properties(src/gui/containers/WorkspaceSwitchCoverMac.mm
         PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     # The Intel present path talks to AppKit. The rest of the file is C++.
     set_source_files_properties(src/gui/SpectrumIntelPresent.cpp
