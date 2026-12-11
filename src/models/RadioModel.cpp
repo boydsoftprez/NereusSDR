@@ -21373,23 +21373,6 @@ QString RadioModel::retuneRefusalFor(const SliceModel* slice, double frequencyHz
         .arg(placement.reason);
 }
 
-void RadioModel::saveBandMemory(SliceModel* slice, Band band)
-{
-    if (slice == nullptr) {
-        return;
-    }
-    // As the band click: while the restore holds this slice's keys, a recall
-    // still moves the slice but writes none of them.
-    if (!sliceKeysAreHeld(slice->sliceIndex())) {
-        materializePendingBandSettings(slice->sliceIndex());
-        slice->saveToSettings(band);
-    }
-}
-
-// --- Panadapter Management ---
-
-int RadioModel::addPanadapter()
-{
 bool RadioModel::restoreBandMemory(SliceModel* slice, Band band,
                                    const std::function<bool()>& restore)
 {
@@ -21416,6 +21399,23 @@ bool RadioModel::restoreBandMemory(SliceModel* slice, Band band,
     return true;
 }
 
+void RadioModel::saveBandMemory(SliceModel* slice, Band band)
+{
+    if (slice == nullptr) {
+        return;
+    }
+    // As the band click: while the restore holds this slice's keys, a recall
+    // still moves the slice but writes none of them.
+    if (!sliceKeysAreHeld(slice->sliceIndex())) {
+        materializePendingBandSettings(slice->sliceIndex());
+        slice->saveToSettings(band);
+    }
+}
+
+// --- Panadapter Management ---
+
+int RadioModel::addPanadapter()
+{
     auto* pan = new PanadapterModel(this);
     int index = m_panadapters.size();
     m_panadapters.append(pan);
@@ -26784,6 +26784,7 @@ void RadioModel::pushNotchOrigin(SliceModel* slice, RxChannel* ch,
     // that produced this.
     ch->setNotchTuneFrequency(streamCentreHz);
     ch->setShiftFrequency(composedShiftHz(slice, streamCentreHz));
+    m_audioEngine->scheduleRxTuningDiagnostic();
 }
 
 double RadioModel::composedShiftHz(const SliceModel* slice) const
@@ -26801,7 +26802,6 @@ double RadioModel::composedShiftHz(const SliceModel* slice) const
 double RadioModel::composedShiftHz(const SliceModel* slice,
                                    double streamCentreHz) const
 {
-    m_audioEngine->scheduleRxTuningDiagnostic();
     if (!slice) {
         return 0.0;
     }
@@ -30819,6 +30819,9 @@ void RadioModel::scheduleSettingsSave(SliceModel* slice)
     if (!slice) {
         slice = m_activeSlice;
     }
+    if (slice && slice->sliceIndex() == m_restoringBandSettingsSliceId) {
+        return;
+    }
     // A protected layout holds back its own record (flushPendingSettingsSave),
     // not the keys of the receivers that are running. Only a letter the
     // record still waits on keeps its keys as they are.
@@ -30836,9 +30839,6 @@ void RadioModel::scheduleSettingsSave(SliceModel* slice)
         // Capture the destination from the already-updated VFO, never pair
         // that new VFO with the outgoing band's key.
         for (const QPair<QString, QVariant>& value :
-    if (slice && slice->sliceIndex() == m_restoringBandSettingsSliceId) {
-        return;
-    }
              slice->captureBandSettings(bandFromFrequency(slice->frequency()))) {
             pending.insert(value.first, value.second);
         }
