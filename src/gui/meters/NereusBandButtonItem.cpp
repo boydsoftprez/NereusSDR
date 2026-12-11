@@ -35,6 +35,9 @@
 //                 ends with its layout marker so the visibility bits keep
 //                 their meaning. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-08 - The face matches the RX Filter preset buttons: flat 1px
+//                 rim (#3a3a42, #36b056 when selected), 8px corners, 14px
+//                 bold text. AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -107,36 +110,14 @@ QColor shifted(const QColor& color, int delta)
     return QColor(Workspace::shiftL(color, delta));
 }
 
-// Same radius rule as the PureSignal button: round(height * 7 / 26).
-qreal pureSignalRadius(const QRectF& rect)
-{
-    const qreal scaled = qRound(rect.height() * 7.0 / 26.0);
-    const qreal limit = qMin(rect.width(), rect.height()) / 2.0;
-    return qBound(1.0, scaled, limit);
-}
-
-void strokeRoundedBorder(QPainter& painter, const QRectF& box, qreal radius,
-                         const QColor& side, const QColor& top, const QColor& bottom)
-{
-    painter.save();
-    painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen(side, 1.0));
-    painter.drawRoundedRect(box, radius, radius);
-
-    painter.setClipRect(QRectF(box.left(), box.top(), box.width(), radius + 1.0),
-                        Qt::IntersectClip);
-    painter.setPen(QPen(top, 1.0));
-    painter.drawRoundedRect(box, radius, radius);
-    painter.restore();
-
-    painter.save();
-    painter.setBrush(Qt::NoBrush);
-    painter.setClipRect(QRectF(box.left(), box.bottom() - radius - 1.0, box.width(), radius + 1.0),
-                        Qt::IntersectClip);
-    painter.setPen(QPen(bottom, 1.0));
-    painter.drawRoundedRect(box, radius, radius);
-    painter.restore();
-}
+// The RX Filter preset face (RxFilterSection::presetButtonStyle): a flat
+// 1px rim, #3a3a42 at rest and #36b056 when selected, 8px corners. The
+// bold text is 14px, a step larger than the RX Filter's 12px so the band
+// names read easily.
+constexpr auto kRestingRim = "#3a3a42";
+constexpr auto kSelectedRim = "#36b056";
+constexpr qreal kCornerRadius = 8.0;
+constexpr int kTextPixels = 14;
 
 } // namespace
 
@@ -195,7 +176,7 @@ void NereusBandButtonItem::applyChrome()
         face.fillColour = m_backgroundTop;
         face.offColour = m_backgroundBottom;
         face.hoverColour = lighten(m_backgroundTop);
-        face.borderColour = fromHex(Workspace::kGlassEdgeLight);
+        face.borderColour = fromHex(kRestingRim);
         face.onColour = m_selectedTop;
         face.clickColour = m_backgroundBottom;
     }
@@ -254,43 +235,30 @@ void NereusBandButtonItem::paintButton(QPainter& painter, int index, const QRect
         top = lighten(top);
         bottom = lighten(bottom);
     }
-    // A press turns the PureSignal gradient over, the same way for both faces.
+    // A press turns the gradient over.
     if (pressed && face.enabled) {
         std::swap(top, bottom);
     }
 
     // 1px rim, drawn on the half-pixel so it matches a stylesheet border.
     const QRectF box = rect.adjusted(0.5, 0.5, -0.5, -0.5);
-    const qreal radius = pureSignalRadius(box);
+    const qreal radius = qMin(kCornerRadius, qMin(box.width(), box.height()) / 2.0);
     QLinearGradient fill(box.topLeft(), box.bottomLeft());
     fill.setColorAt(0.0, top);
     fill.setColorAt(1.0, bottom);
-    painter.setPen(Qt::NoPen);
+    QColor rim = fromHex(selected ? kSelectedRim : kRestingRim);
+    if (!face.enabled) {
+        rim = QColor(Style::kDisabledBorder);
+    }
+    painter.setPen(QPen(rim, 1.0));
     painter.setBrush(fill);
     painter.drawRoundedRect(box, radius, radius);
-
-    QColor side = fromHex(Workspace::kBorder);
-    QColor edgeTop = fromHex(Workspace::kGlassEdgeLight);
-    QColor edgeBottom = fromHex(Workspace::kGlassEdgeDark);
-    if (!face.enabled) {
-        side = edgeTop = edgeBottom = QColor(Style::kDisabledBorder);
-    } else if (selected) {
-        // Checked PureSignal button: green rim, lighter along the top.
-        const QColor rim = shifted(fromHex(Workspace::kDspToggleBorder), 16);
-        side = edgeBottom = rim;
-        edgeTop = shifted(rim, 16);
-    }
-    if (pressed && face.enabled) {
-        std::swap(edgeTop, edgeBottom);
-    }
-    strokeRoundedBorder(painter, box, radius, side, edgeTop, edgeBottom);
 
     if (face.text.isEmpty()) {
         return;
     }
     QFont font = WorkspacePreview::readableFont(painter.font(), painter.device());
-    font.setPixelSize(WorkspacePreview::readableTextPixelSize(
-        qMax(8, static_cast<int>(rect.height() * 0.4))));
+    font.setPixelSize(WorkspacePreview::readableTextPixelSize(kTextPixels));
     font.setBold(true);
     font = fitObjectText(font, font.pixelSize(), face.text, rect, false,
                          Qt::TextSingleLine, painter.device());
