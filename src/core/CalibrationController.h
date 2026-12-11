@@ -41,6 +41,13 @@
 //                 atomics: the P1 EP2 sender and the P2 connection thread
 //                 read them while the main thread sets them. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-06 - Home-built (DIY) voltage and current sensors: the on/off
+//                 choice, ADC reference and voltage divider, per radio
+//                 under hardware/<mac>/cal/{DiySensors, DiyAdcReference,
+//                 DiyVoltageDivider} (loadDiySensorCalibration,
+//                 diySensorsChanged); hardwareModelChanged. Rework of PR 840
+//                 by DH1KLM. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 // --- From setup.cs ---
@@ -148,6 +155,7 @@
 #include "core/NereusCoreExport.h"
 #include "core/HpsdrModel.h"
 #include "core/PaCalProfile.h"
+#include "core/PaTelemetryScaling.h"
 
 #include <QObject>
 #include <QString>
@@ -233,6 +241,35 @@ public:
     void setHardwareModel(HPSDRModel model);
     HPSDRModel hardwareModel() const noexcept { return m_hardwareModel; }
 
+    // ── Home-built (DIY) voltage and current sensors ──────────────────────────
+    // A radio with no PA voltage or current sensing of its own can carry
+    // home-built sensors on its two user analog inputs: user ADC0 (AIN3)
+    // for volts and user ADC1 (AIN4) for current
+    // (docs/protocols/openhpsdr-protocol1-capture-reference.md:317-318).
+    // With them on, RadioModel converts those readings with Thetis's
+    // convertToVolts / convertToAmps (PaTelemetryScaling) using this ADC
+    // reference and voltage divider, and the Volts/Amps Calibration's
+    // offset and sensitivity above (paCurrentOffset, paCurrentSensitivity).
+    // Display only. Per radio: hardware/<mac>/cal/{DiySensors ("True" /
+    // "False"), DiyAdcReference (volts), DiyVoltageDivider}. The defaults
+    // are Thetis's (kPaVoltsAdcReferenceVolts, kPaVoltsDivider); the
+    // ranges are NereusSDR's own, the Setup boxes' ranges.
+    static constexpr double kDiyAdcReferenceMinVolts = 0.1;
+    static constexpr double kDiyAdcReferenceMaxVolts = 10.0;
+    static constexpr double kDiyVoltageDividerMin = 0.01;
+    static constexpr double kDiyVoltageDividerMax = 1000.0;
+    bool   diySensorsEnabled() const noexcept { return m_diySensorsEnabled; }
+    void   setDiySensorsEnabled(bool on);
+    double diyAdcReferenceVolts() const noexcept { return m_diyAdcReferenceVolts; }
+    // Clamped to kDiyAdcReferenceMinVolts..kDiyAdcReferenceMaxVolts.
+    void   setDiyAdcReferenceVolts(double volts);
+    double diyVoltageDivider() const noexcept { return m_diyVoltageDivider; }
+    // Clamped to kDiyVoltageDividerMin..kDiyVoltageDividerMax.
+    void   setDiyVoltageDivider(double divider);
+    // Re-read only the DIY sensor keys (load() reads them too), so another
+    // window's change applies at once.
+    void   loadDiySensorCalibration();
+
     // Thetis btnAmpDefault_Click (setup.cs:24346-24352 [v2.10.3.15]): the
     // model's defaults, which then count as set and are saved.
     void restoreDefaultVoltCalibration();
@@ -302,6 +339,13 @@ signals:
     // R-R3-49: the Volts/Amps log was turned on or off.
     void logVoltsAmpsChanged(bool on);
 
+    // The DIY sensor choice, reference or divider changed (changed() also
+    // fires).
+    void diySensorsChanged();
+
+    // setHardwareModel was given a different model.
+    void hardwareModelChanged(NereusSDR::HPSDRModel model);
+
 private:
     void readLogVoltsAmps();
     bool m_logVoltsAmps{false};
@@ -339,6 +383,10 @@ private:
     bool m_paCurrentSensitivitySet{false};
     bool m_paCurrentOffsetSet{false};
     HPSDRModel m_hardwareModel{HPSDRModel::FIRST};
+
+    bool   m_diySensorsEnabled{false};
+    double m_diyAdcReferenceVolts{kPaVoltsAdcReferenceVolts};
+    double m_diyVoltageDivider{kPaVoltsDivider};
 
     // initVoltsAmpsCalibration's rule for values read from the settings.
     void applyLoadedVoltCalibration(const QString& sensText, const QString& voffText);

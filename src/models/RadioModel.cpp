@@ -20,6 +20,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06 - Home-built (DIY) voltage and current sensors (rework of PR
+//                 840 by DH1KLM): diySensorsUnavailableReason,
+//                 diySensorsActive and paRowAmps; paReadings converts the
+//                 user ADC readings with the operator's calibration from
+//                 CalibrationController (convertToVolts / convertToAmps);
+//                 a window's change applies on the Core at once (the "diy"
+//                 hardware reload). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-11-25 - The window's profile manager learns each request's command
 //                 id. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-22 - PR 809 review: txProfile.save and txProfile.import refuse a
@@ -2370,10 +2378,9 @@ double scalePaVolts(quint16 adcRaw, HPSDRModel model)
     case HPSDRModel::ANAN_G2:
     case HPSDRModel::ANAN_G2_1K:
     case HPSDRModel::ANVELINAPRO3: {
-        const double volt_div = (22.0 + 1.0) / 1.1;  // 20.9091
-        double volts = (static_cast<double>(adcRaw) / 4095.0) * 5.0;
-        volts *= volt_div;
-        return volts;
+        // Thetis convertToVolts, ported once in PaTelemetryScaling with
+        // its 5.0 V reference and (22 + 1) / 1.1 divider as the defaults.
+        return NereusSDR::convertToVolts(static_cast<double>(adcRaw));
     }
     default:
         return 0.0;
@@ -3153,10 +3160,16 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             [this](double) { if (m_role != Role::Remote) { emit paReadingsChanged(); } });
     connect(&m_radioStatus, &RadioStatus::paTemperatureChanged, this,
             [this](double) { if (m_role != Role::Remote) { emit paReadingsChanged(); } });
+    // Home-built (DIY) sensors turned on or off, or recalibrated: the PA
+    // readings (and, in every window, whether the System tile shows amps)
+    // change with them.
+    connect(&m_calController, &CalibrationController::diySensorsChanged,
+            this, &RadioModel::paReadingsChanged);
     connect(this, &RadioModel::connectionStateChanged, this,
             [this](ConnectionState state) {
         if (m_role != Role::Remote && state != ConnectionState::Connected) {
             m_paCurrentReported = false;
+            m_diyVoltageRaw = m_diyCurrentRaw = 0xffff;
             m_paTemperatureReported = false;
         }
         // The HL2 temperature average starts fresh on the next connection,
@@ -10373,19 +10386,44 @@ RadioModel::PaReadings RadioModel::paReadings() const
     // R-R3-32 (parity Task 6): a remote window shows the Core's.
     if (m_role == Role::Remote) { return m_corePaReadings; }
     PaReadings readings;
-    if (!isConnected() || m_connection == nullptr) { return readings; }
+    if (!isConnected()) { return readings; }
     // The connection's cached volts, -1 until a status frame reported them
     // (RadioConnection::lastUserAdc0Volts / lastSupplyVolts). The user ADC0
     // volts are reported only by the boards that sense their PA drain.
-    const float paVolts = m_connection->lastUserAdc0Volts();
-    if (paVolts >= 0.0f) { readings.paVolts = static_cast<double>(paVolts); }
-    const float supplyVolts = m_connection->lastSupplyVolts();
-    if (supplyVolts >= 0.0f) { readings.supplyVolts = static_cast<double>(supplyVolts); }
+    if (m_connection != nullptr) {
+        const float paVolts = m_connection->lastUserAdc0Volts();
+        if (paVolts >= 0.0f) { readings.paVolts = static_cast<double>(paVolts); }
+        const float supplyVolts = m_connection->lastSupplyVolts();
+        if (supplyVolts >= 0.0f) { readings.supplyVolts = static_cast<double>(supplyVolts); }
+    }
     // From Thetis clsHardwareSpecific.cs:255-264 [v2.10.3.15] HasAmps: only
     // the boards with a PA current sensor report amps.
     // //N1GP G2E added
     if (m_paCurrentReported && boardCapabilities().hasPaAmpsTelemetry) {
         readings.paCurrentAmps = m_radioStatus.paCurrentAmps();
+    }
+    // Home-built (DIY) sensors on the user analog inputs: user ADC0 (AIN3)
+    // volts and user ADC1 (AIN4) current (docs/protocols/openhpsdr-
+    // protocol1-capture-reference.md:317-318), through Thetis's
+    // convertToVolts / convertToAmps with the operator's ADC reference and
+    // divider and the Volts/Amps Calibration's offset and sensitivity. Only
+    // on radios with no PA sensing of their own (diySensorsActive), so a
+    // native reading is never replaced. A 12-bit reading is 0..4095; a raw
+    // value above that means no status frame since the connect.
+    if (diySensorsActive()) {
+        constexpr quint16 kMaxAdcCounts = 4095;   // convertToVolts' 4095.0f
+        const double referenceVolts = m_calController.diyAdcReferenceVolts();
+        if (m_diyVoltageRaw <= kMaxAdcCounts) {
+            readings.paVolts = NereusSDR::convertToVolts(
+                static_cast<double>(m_diyVoltageRaw), referenceVolts,
+                m_calController.diyVoltageDivider());
+        }
+        if (m_diyCurrentRaw <= kMaxAdcCounts) {
+            readings.paCurrentAmps = NereusSDR::convertToAmps(
+                m_hardwareProfile.model, static_cast<double>(m_diyCurrentRaw),
+                m_calController.paCurrentOffset(), m_calController.paCurrentSensitivity(),
+                referenceVolts * 1000.0);
+        }
     }
     if (m_paTemperatureReported) {
         readings.paTemperatureCelsius = m_radioStatus.paTemperatureCelsius();
@@ -10404,6 +10442,40 @@ RadioModel::PaRowVolts RadioModel::paRowVolts() const
         row.volts = readings.paVolts;
     }
     return row;
+}
+
+QString RadioModel::diySensorsUnavailableReason() const
+{
+    if (!isConnected()) {
+        return tr("Connect a radio to use home-built voltage and current sensors.");
+    }
+    // mi0bot HL2 current: the HL2's first user reading (user ADC0) is its
+    // own PA current (handlePaTelemetry's ampsRaw), so it has no free input
+    // for a voltage sensor.
+    if (m_hardwareProfile.model == HPSDRModel::HERMESLITE) {
+        return tr("The Hermes Lite 2 already uses its first sensor input for its own "
+                  "PA current.");
+    }
+    // From Thetis clsHardwareSpecific.cs:255-264 [v2.10.3.15] HasAmps: these
+    // radios sense their own PA current (and volts), shown as before.
+    // [original inline comment from clsHardwareSpecific.cs:250,260]: //N1GP G2E added
+    if (boardCapabilities().hasPaAmpsTelemetry) {
+        return tr("This radio measures its own PA voltage and current.");
+    }
+    return {};
+}
+
+bool RadioModel::diySensorsActive() const
+{
+    return m_calController.diySensorsEnabled() && diySensorsUnavailableReason().isEmpty();
+}
+
+std::optional<double> RadioModel::paRowAmps() const
+{
+    if (!diySensorsActive()) {
+        return std::nullopt;
+    }
+    return paReadings().paCurrentAmps;
 }
 
 void RadioModel::applyCorePaReadings(const PaReadings& readings)
@@ -24656,6 +24728,9 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
                                    m_calController.paCurrentOffset(),
                                    m_calController.paCurrentSensitivity())
         : 0.0;
+    const bool diyRawChanged = m_diyVoltageRaw != userAdc0Raw || m_diyCurrentRaw != userAdc1Raw;
+    m_diyVoltageRaw = userAdc0Raw;
+    m_diyCurrentRaw = userAdc1Raw;
     const double paTemp = scalePaTemperatureCelsius(0, model);
     // R-R3-49: the Volts/Amps log, on the boards that read both. Thetis's
     // reading loop runs while HasVolts && HasAmps:
@@ -24820,7 +24895,8 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     // sample has reported it. The first sample may repeat RadioStatus's
     // starting value, which emits nothing, so announce the flip here.
     const bool temperatureNow = m_paTemperatureReported || paTemp > 0.0 || hl2TempValid;
-    if (!m_paCurrentReported || temperatureNow != m_paTemperatureReported) {
+    if (!m_paCurrentReported || temperatureNow != m_paTemperatureReported
+        || (diyRawChanged && diySensorsActive())) {
         m_paCurrentReported = true;
         m_paTemperatureReported = temperatureNow;
         emit paReadingsChanged();
@@ -37673,7 +37749,11 @@ void RadioModel::scheduleRemoteHardwareApply(const QString& key)
         reload = QStringLiteral("oc");
     } else if (rest == QLatin1String("hl2IoBoard/n2adrFilter")) {
         reload = QStringLiteral("n2adr");
-    } else if (rest.compare(QLatin1String("cal/txDisplayOffset"), Qt::CaseInsensitive) == 0
+    } else if (rest.startsWith(QLatin1String("cal/Diy"), Qt::CaseInsensitive)) {
+        // Home-built (DIY) sensors: display only, so they apply at once,
+        // keyed or not (no on-air hold in flushRemoteHardwareApply).
+        reload = QStringLiteral("diy");
+} else if (rest.compare(QLatin1String("cal/txDisplayOffset"), Qt::CaseInsensitive) == 0
                || rest.compare(QLatin1String("cal/paSens"), Qt::CaseInsensitive) == 0
                || rest.compare(QLatin1String("cal/paOffset"), Qt::CaseInsensitive) == 0
                || rest.compare(QLatin1String("paCalibration/cal/logVoltsAmps"),
@@ -37836,6 +37916,13 @@ void RadioModel::flushRemoteHardwareApply()
         m_calController.setMacAddress(mac);
         m_calController.loadTransmitCalibration();
         observe(QStringLiteral("txCal"));
+    }
+    // Home-built (DIY) sensors alone; diySensorsChanged re-announces the
+    // PA readings.
+    if (reloads.contains(QStringLiteral("diy"))) {
+        m_calController.setMacAddress(mac);
+        m_calController.loadDiySensorCalibration();
+        observe(QStringLiteral("diy"));
     }
     if (reloads.contains(QStringLiteral("hl2"))) {
         m_hl2Options.setMacAddress(mac);
@@ -38136,8 +38223,11 @@ void RadioModel::scheduleRemotePaReload(const QString& key)
             return;
         }
         const QString rest = key.mid(prefix.size());
+        // And the home-built (DIY) sensor keys, which decide whether this
+        // window's System tile shows amps (diySensorsActive).
         if (!rest.startsWith(QLatin1String("pa/"))
-            && !rest.startsWith(QLatin1String("paCalibration/"))) {
+            && !rest.startsWith(QLatin1String("paCalibration/"))
+            && !rest.startsWith(QLatin1String("cal/Diy"), Qt::CaseInsensitive)) {
             return;
         }
     }

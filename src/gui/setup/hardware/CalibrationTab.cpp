@@ -88,6 +88,16 @@
 //                 columns, and Level Cal's message takes a row only while
 //                 there is one. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-06 - DIY voltage and current calibration (PR 840 by DH1KLM,
+//                 reworked): its own group, stored per radio through
+//                 CalibrationController, shown in remote windows too and
+//                 disabled with its reason where it cannot apply; the
+//                 Volts/Amps offset and sensitivity serve it. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-07 - The DIY group sits beside Volts/Amps Calibration in a
+//                 second row of two columns (D25 FitRow), so the tab fits
+//                 the Settings window side by side again. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 // --- From setup.cs ---
@@ -197,6 +207,7 @@
 
 #include "core/BoardCapabilities.h"
 #include "core/CalibrationController.h"
+#include "core/PaTelemetryScaling.h"
 #include "core/RadioDiscovery.h"
 #include "core/SliceOwnership.h"
 #include "core/session/IStationLink.h"
@@ -250,9 +261,10 @@ CalibrationTab::CalibrationTab(RadioModel* model, QWidget* parent)
     outerLayout->setContentsMargins(8, 8, 8, 8);
     outerLayout->setSpacing(8);
 
-    // We lay out the 5 group boxes in a 2-column grid using two QVBoxLayouts
-    // inside a QHBoxLayout (top half: col 0 = Freq Cal + Level Cal,
-    // col 1 = HPSDR Diag + TX Display Cal; bottom: Volts/Amps Cal full-width).
+    // We lay out the 6 group boxes in two rows of two columns, each row two
+    // QVBoxLayouts inside a FitRow (top: col 0 = Freq Cal + Level Cal,
+    // col 1 = HPSDR Diag + TX Display Cal; bottom: col 0 = Volts/Amps Cal,
+    // col 1 = DIY voltage and current calibration).
     // D25: side by side whenever the columns fit without a vertical scroll
     // bar (SetupFit::FitScrollArea).
     auto* scrollArea = new SetupFit::FitScrollArea(this);
@@ -517,7 +529,62 @@ CalibrationTab::CalibrationTab(RadioModel* model, QWidget* parent)
     m_logVoltsAmpsCheck->setObjectName(QStringLiteral("logVoltsAmpsCheck"));
     vaCalForm->addRow(m_logVoltsAmpsCheck);
 
-    mainLayout->addWidget(vaCalGroup);
+    // D25: Volts/Amps and the DIY group under it go side by side under the
+    // top row, as the top row's columns do, and stack, Volts/Amps first,
+    // when they do not fit. Each column ends in a stretch so each group
+    // keeps its own height.
+    auto* bottomRow  = new SetupFit::FitRow;
+    bottomRow->setObjectName(QStringLiteral("calibrationBottomRow"));
+    auto* bottomLeft = new QVBoxLayout;
+    auto* bottomRight= new QVBoxLayout;
+    bottomRow->addLayout(bottomLeft, 1);
+    bottomRow->addLayout(bottomRight, 1);
+    mainLayout->addLayout(bottomRow);
+    bottomLeft->addWidget(vaCalGroup);
+    bottomLeft->addStretch();
+
+    // =========================================================================
+    // Group 6: DIY voltage and current calibration (NereusSDR; PR 840 by
+    // DH1KLM). A radio with no PA sensing of its own can carry home-built
+    // sensors on its two user analog inputs: user ADC0 (AIN3) for volts and
+    // user ADC1 (AIN4) for current (docs/protocols/openhpsdr-protocol1-
+    // capture-reference.md:317-318). The readings go through Thetis's
+    // convertToVolts / convertToAmps (PaTelemetryScaling) with the reference
+    // and divider here and Volts/Amps Calibration's Sensitivity and Offset
+    // beside it, which this enables: one offset and sensitivity on the page.
+    // Stored per radio by CalibrationController (hardware/<mac>/cal/Diy...);
+    // in a remote window the edit reaches the Core, as Volts/Amps does.
+    // No header pin numbers: none has a source in the repository.
+    // =========================================================================
+    auto* diyGroup = new QGroupBox(tr("DIY voltage and current calibration"), scrollWidget);
+    diyGroup->setObjectName(QStringLiteral("diySensorsGroup"));
+    m_diyGroup = diyGroup;
+    auto* diyForm = new QFormLayout(diyGroup);
+    m_diyCheck = new QCheckBox(tr("Enable voltage and current sensors for the connected radio"),
+                               diyGroup);
+    m_diyCheck->setObjectName(QStringLiteral("diySensorsCheck"));
+    diyForm->addRow(m_diyCheck);
+    m_diyHint = new QLabel(diyGroup);
+    m_diyHint->setObjectName(QStringLiteral("diySensorsHint"));
+    m_diyHint->setWordWrap(true);
+    diyForm->addRow(m_diyHint);
+    // Thetis's reference and divider by default (convertToVolts,
+    // console.cs:24930-24936 [v2.10.3.15]); NereusSDR's own ranges.
+    m_diyReferenceSpin = makeSpinBox(CalibrationController::kDiyAdcReferenceMinVolts,
+                                     CalibrationController::kDiyAdcReferenceMaxVolts,
+                                     kPaVoltsAdcReferenceVolts, 0.1, 3, diyGroup);
+    m_diyReferenceSpin->setObjectName(QStringLiteral("diyAdcReferenceSpin"));
+    m_diyReferenceSpin->setKeyboardTracking(false);
+    diyForm->addRow(tr("ADC reference (V)"), m_diyReferenceSpin);
+    m_diyDividerSpin = makeSpinBox(CalibrationController::kDiyVoltageDividerMin,
+                                   CalibrationController::kDiyVoltageDividerMax,
+                                   kPaVoltsDivider, 0.1, 3, diyGroup);
+    m_diyDividerSpin->setObjectName(QStringLiteral("diyVoltageDividerSpin"));
+    m_diyDividerSpin->setKeyboardTracking(false);
+    diyForm->addRow(tr("Voltage divider"), m_diyDividerSpin);
+    bottomRight->addWidget(diyGroup);
+    bottomRight->addStretch();
+
     // The groups keep their own height; what is left of the page goes
     // below them (JJ, 2026-10-10), as on the other Setup pages.
     mainLayout->addStretch(1);
@@ -716,10 +783,39 @@ CalibrationTab::CalibrationTab(RadioModel* model, QWidget* parent)
         });
     }
 
+    // DIY voltage and current calibration: each edit saves for the radio
+    // (in a remote window, on the Core) and enables or disables the
+    // Volts/Amps pair the current reading uses.
+    connect(m_diyCheck, &QCheckBox::toggled, this, [this]() { saveDiySensorControls(); });
+    connect(m_diyReferenceSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged),
+            this, [this]() { saveDiySensorControls(); });
+    connect(m_diyDividerSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged),
+            this, [this]() { saveDiySensorControls(); });
+    if (m_model) {
+        // Whether the radio can use DIY sensors follows the connection and
+        // the radio's model (a model change reaches setHardwareModel).
+        connect(m_model, &RadioModel::connectionStateChanged, this, [this]() {
+            refreshVoltsAmpsControls();
+            refreshDiySensorControls();
+        });
+        connect(m_model, &RadioModel::currentRadioChanged, this, [this]() {
+            refreshVoltsAmpsControls();
+            refreshDiySensorControls();
+        });
+    }
+    if (m_calCtrl) {
+        connect(m_calCtrl, &CalibrationController::hardwareModelChanged, this, [this]() {
+            refreshVoltsAmpsControls();
+            refreshDiySensorControls();
+        });
+    }
+
     // Sync from controller if already available
     if (m_calCtrl) {
         syncFromController();
     }
+    refreshVoltsAmpsControls();
+    refreshDiySensorControls();
     refreshLevelCalControls();
 
     // Note: the PaCalibrationGroup live-rebuild on paCalProfileChanged was moved
@@ -786,23 +882,77 @@ void CalibrationTab::syncFromController()
         QSignalBlocker sb9(m_logVoltsAmpsCheck);
         m_logVoltsAmpsCheck->setChecked(m_calCtrl->logVoltsAmps());
     }
+    {
+        // DIY voltage and current calibration, as stored for this radio.
+        QSignalBlocker sb10(m_diyCheck);
+        QSignalBlocker sb11(m_diyReferenceSpin);
+        QSignalBlocker sb12(m_diyDividerSpin);
+        m_diyCheck->setChecked(m_calCtrl->diySensorsEnabled());
+        m_diyReferenceSpin->setValue(m_calCtrl->diyAdcReferenceVolts());
+        m_diyDividerSpin->setValue(m_calCtrl->diyVoltageDivider());
+    }
 
     m_updatingFromModel = false;
+    // The DIY box decides whether the Volts/Amps pair applies.
+    refreshVoltsAmpsControls();
+    refreshDiySensorControls();
 }
 
-// -- populate ------------------------------------------------------------------
+// -- DIY voltage and current calibration ---------------------------------------
 
-void CalibrationTab::populate(const RadioInfo& info, const BoardCapabilities& caps)
+void CalibrationTab::saveDiySensorControls()
 {
+    if (m_updatingFromModel || !m_calCtrl) { return; }
+    // Read all three first: each setter's changed() re-syncs the boxes
+    // from the controller.
+    const bool on = m_diyCheck->isChecked();
+    const double reference = m_diyReferenceSpin->value();
+    const double divider = m_diyDividerSpin->value();
+    m_calCtrl->setDiySensorsEnabled(on);
+    m_calCtrl->setDiyAdcReferenceVolts(reference);
+    m_calCtrl->setDiyVoltageDivider(divider);
+    m_calCtrl->save();
+}
+
+void CalibrationTab::refreshDiySensorControls()
+{
+    if (m_diyGroup == nullptr) { return; }
+    const QString reason = m_model
+        ? m_model->diySensorsUnavailableReason()
+        : tr("Connect a radio to use home-built voltage and current sensors.");
+    const bool available = reason.isEmpty();
+    // Disabled, never hidden: the box and its values stay in view with the
+    // reason in the hint line.
+    m_diyCheck->setEnabled(available);
+    const bool on = available && m_diyCheck->isChecked();
+    m_diyReferenceSpin->setEnabled(on);
+    m_diyDividerSpin->setEnabled(on);
+    m_diyHint->setText(available
+        ? tr("Voltage uses the radio's first user analog input and current the second. "
+             "Current uses Sensitivity and Offset under Volts/Amps Calibration. "
+             "Check your board's documentation for the header pins.")
+        : reason);
+}
+
+void CalibrationTab::refreshVoltsAmpsControls()
+{
+    if (m_ampSensSpin == nullptr || !m_voltsAmpsGateKnown) { return; }
     // Volts/Amps Calibration changes the PA current reading only on a radio
-    // with a current sensor (Thetis HasAmps), and not on the HL2, whose
-    // reading uses a fixed sense chain (mi0bot convertToAmps, MI0BOT: HL2
-    // current). Elsewhere the values are shown, disabled, with the reason.
-    // The transmit-settings gate (setTransmitCalibrationPermitted) disables
-    // the group around them on its own.
+    // with a current sensor (Thetis HasAmps) or with DIY sensors turned on,
+    // and not on the HL2, whose reading uses a fixed sense chain (mi0bot
+    // convertToAmps, MI0BOT: HL2 current). Elsewhere the values are shown,
+    // disabled, with the reason. The transmit-settings gate
+    // (setTransmitCalibrationPermitted) disables the group around them on
+    // its own.
     QString ampsReason;
-    if (!caps.hasPaAmpsTelemetry) {
-        ampsReason = tr("This radio does not report PA current.");
+    const bool boardHasPaAmps = m_model && m_model->boardCapabilities().hasPaAmpsTelemetry;
+    const bool diyOn = m_model && m_model->diySensorsActive();
+    if (!boardHasPaAmps && !diyOn) {
+        const bool diyAvailable = m_model && m_model->diySensorsUnavailableReason().isEmpty();
+        ampsReason = diyAvailable
+            ? tr("This radio does not report PA current. Turn on DIY voltage and current "
+                 "sensors to use these values.")
+            : tr("This radio does not report PA current.");
     } else if (m_model && m_model->hardwareProfile().model == HPSDRModel::HERMESLITE) {
         ampsReason = tr("The Hermes Lite 2 reads its PA current with fixed scaling. "
                         "These values do not change it.");
@@ -811,6 +961,17 @@ void CalibrationTab::populate(const RadioInfo& info, const BoardCapabilities& ca
     HardwareTransmitGate::apply(m_ampSensSpin, ampsCalApplies, ampsReason);
     HardwareTransmitGate::apply(m_ampVoffSpin, ampsCalApplies, ampsReason);
     HardwareTransmitGate::apply(m_ampDefaultBtn, ampsCalApplies, ampsReason);
+}
+
+// -- populate ------------------------------------------------------------------
+
+void CalibrationTab::populate(const RadioInfo& info, const BoardCapabilities& caps)
+{
+    // Volts/Amps Calibration's pair and the DIY group follow the model's
+    // board (caps is its hardware profile's; refreshVoltsAmpsControls,
+    // refreshDiySensorControls, below).
+    Q_UNUSED(caps);
+    m_voltsAmpsGateKnown = true;
 
     // R-R3-46: a remote window has no connect of its own to load the
     // controller, so it reads the Core's radio's saved calibration here
@@ -826,6 +987,8 @@ void CalibrationTab::populate(const RadioInfo& info, const BoardCapabilities& ca
     if (m_calCtrl) {
         syncFromController();
     }
+    refreshVoltsAmpsControls();
+    refreshDiySensorControls();
     // Note: PaCalibrationGroup repopulation on radio swap is now handled by
     // PaWattMeterPage (Setup IA reshape Phase 3A, 2026-05-02).
 }

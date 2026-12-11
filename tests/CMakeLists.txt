@@ -4112,6 +4112,13 @@ nereus_add_test(tst_pa_scaling)
 nereus_add_test(tst_pa_telemetry_scaling)
 nereus_add_test(tst_pa_temp_unit)
 nereus_add_test(tst_radio_model_hl2_temp_routing)
+# PR 840 (DH1KLM), reworked 2026-12-06: home-built (DIY) voltage and
+# current sensors. The user ADC readings converted with the operator's
+# reference, divider, offset and sensitivity (Thetis convertToVolts /
+# convertToAmps); System tile amps only with DIY on; radios with their own
+# PA sensing and the HL2 unchanged with their reasons; a window's change
+# applied on the Core at once.
+nereus_add_test(tst_diy_pa_sensors)
 
 # ── Phase 3M-0 Task 8: SpectrumWidget "HIGH SWR" overlay state ───────────────
 # Verifies setHighSwrOverlay(active, foldback) stores state, foldback flag
