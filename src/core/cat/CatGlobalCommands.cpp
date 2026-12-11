@@ -194,6 +194,9 @@ mw0lge@grange-lane.co.uk
 //              and ZZCI on the Core's CWX sender, keyer controller and
 //              CW settings; KY switches the mode only on a set (D13).
 //              J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-07 - Zero beat step 4: ZZZB zero beats the primary slice through
+//              RadioModel::requestZeroBeat, with no display AVG condition.
+//              Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 #include "CatGlobalCommands.h"
 #include "CatModelAdapter.h"
 #include "CatService.h"
@@ -1234,9 +1237,27 @@ CatCommandResult CatGlobalCommands::execute(const CatRequest& request,CatSession
     // [original inline comment from CATCommands.cs:4127]
     // Current RadioModel::handleGanymedeTrip(int) is functional and feeds actual MoxController::setPaTripped every asserted message (RadioModel.cpp25833-25873; global applyTxKeyBlock27954). Old safety absence is superseded. This controller-owned incoming message remains unavailable on ordinary serial/TCP CAT by approved separate-integration scope; do not permit arbitrary clients to impersonate a Ganymede protection device or clear real trips.
     if (code == "ZZZA") { return {CatResultKind::Error,"?;",kUnavailable}; }
-    // From Thetis CAT/CATCommands.cs:8545-8550 [v2.10.3.15].
-    // Zero beat has no production model capability within the approved ordinary endpoint scope.
-    if (code == "ZZZB") { return {CatResultKind::Error,"?;",kUnavailable}; }
+    // From Thetis CAT/CATCommands.cs:8545-8550 [v2.10.3.15]:
+    //   if(console.CATDisplayAvg == 1)
+    //       console.CATZB = "1";
+    //   return "";
+    // and console.cs:16018-16024 [v2.10.3.15], CATZB's setter:
+    //   btnZeroBeat_Click(this, EventArgs.Empty);
+    // Nereus adaptation (IU3QEZ, 2026-12-07; for maintainer review): no display AVG
+    // condition.
+    // Display AVG is a window setting the Core does not have (ZZDA is
+    // unavailable), so ZZZB zero beats the session's primary slice (Thetis's
+    // VFO A) whenever it is sent. Thetis answers nothing in every case; here
+    // a request the Core refuses answers ?; before any change. The write is
+    // checked as a frequency write, the stricter of the dial and RIT moves.
+    if (code == "ZZZB") {
+        if (get) { return error(); }
+        const QPointer<SliceModel> slice(m_adapter.resolveSlice(binding,CatVfo::Primary));
+        if (!slice) { return error(); }
+        const CatWriteToken write=m_adapter.prepareWrite(binding,CatVfo::Primary,"frequency");
+        if (!m_adapter.revalidateWrite(write)) { return error(); }
+        return model->requestZeroBeat(slice->sliceIndex()).isEmpty() ? silence() : error();
+    }
     // From Thetis CAT/CATCommands.cs:4046-4056 [v2.10.3.15].
     //Andromeda front panel VFO encoder down
     // [original inline comment from CATCommands.cs:4044]

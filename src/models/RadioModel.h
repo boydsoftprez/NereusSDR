@@ -20,6 +20,10 @@
 //                 a window's change applies on the Core at once (the "diy"
 //                 hardware reload). J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-07 - Zero beat: zeroBeatAvailable, requestZeroBeat (the Core's
+//                ZeroBeatService locally, the zeroBeat verb in a remote
+//                window) and zeroBeatRefused. Simo (IU3QEZ), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-11-30 - spectrumFeedHold: the desktop spectrum's I/Q held per
 //                stream into blocks of about 4 ms (I/Q handoff plan Task 3).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -5291,6 +5295,15 @@ public:
     void clearStationLevelCal();
     // The Core's run (created on first use). Null on a Remote model.
     class LevelCalibrationService* levelCalibrationServiceForTest();
+    // Zero beat, Thetis btnZeroBeat_Click (console.cs:36095-36182
+    // [v2.10.3.15]) on one slice (-1: the active slice). Available always
+    // locally, in a remote window when its Core offers zeroBeat. Empty when
+    // it started or was sent; otherwise the reason it was not. A refusal
+    // the Core sends later arrives as zeroBeatRefused.
+    bool zeroBeatAvailable() const;
+    QString requestZeroBeat(int sliceId);
+    // The Core's zero beat (created on first use). Null on a Remote model.
+    class ZeroBeatService* zeroBeatServiceForTest();
     // Recompute rxMeterOffsetDb() and emit rxMeterOffsetChanged if it moved.
     void refreshRxMeterOffset();
     // Level Cal: moves a one-value calibration of an earlier build to the
@@ -5336,6 +5349,8 @@ signals:
     void levelCalStateChanged();
     // Remote window: the Core refused a start this window sent.
     void levelCalibrationRefused(const QString& reason);
+    // Remote window: the Core refused a zero beat this window sent.
+    void zeroBeatRefused(const QString& reason);
     // Emitted when rxMeterOffsetDb() changes (model swap, preamp change,
     // step-att enable/disable, attenuator dB change, or AppSettings
     // RX1_MeterCalOffsetDb override).  MeterPoller connects this to
@@ -9461,6 +9476,11 @@ private:
     bool m_stationLevelCalSucceeded{false};
     // The start this window sent, whose refusal it reports.
     quint32 m_levelCalStartCommandId{0};
+    // Zero beat: the Core's service (local role), created on first use, and
+    // the request a remote window sent, whose refusal it reports.
+    class ZeroBeatService* zeroBeatService();
+    class ZeroBeatService* m_zeroBeatService{nullptr};
+    quint32 m_zeroBeatCommandId{0};
 
 #ifdef NEREUS_BUILD_TESTS
     std::optional<BoardCapabilities> m_testWidebandCaps;

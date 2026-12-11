@@ -28,6 +28,10 @@
 // NeedKeyframe asks once and recovers, as before.
 //
 // Modification history (NereusSDR):
+//   2026-12-07  Simo / IU3QEZ       Zero beat: expectedAfterCodecField
+//                                    places zeroBeatVersion before
+//                                    coreBuildInfo. AI-assisted via
+//                                    Anthropic Claude Code.
 //   2026-11-15  J.J. Boyd / KG4VCF  Recording plan Task 5: a window's
 //                                    recordingsVersion follows
 //                                    bandStackVersion. AI-assisted via Claude
@@ -400,7 +404,9 @@ QStringList capabilityNamesOn(const Test::LoopbackTransport* link)
 }
 
 // What follows displayCodecVersion on `names`: the Roundtable, NNR warning,
-// band stack and recordings entries, when this Core sends them, then what every peer gets.
+// band stack and recordings entries, when this Core sends them, then what every peer gets,
+// with the zero beat entry (sent after txSsbModMonitorVersion to a peer that declared
+// zeroBeat, as the desktop's window does) before coreBuildInfo.
 QStringList expectedAfterCodecField(const QStringList& names)
 {
     QStringList expected;
@@ -412,7 +418,11 @@ QStringList expectedAfterCodecField(const QStringList& names)
             expected.append(optional);
         }
     }
-    return expected + kCapabilitiesAfterPeerGatedWithBuildInfo;
+    QStringList tail = kCapabilitiesAfterPeerGatedWithBuildInfo;
+    if (names.contains(QStringLiteral("zeroBeatVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("zeroBeatVersion"));
+    }
+    return expected + tail;
 }
 
 } // namespace

@@ -23,6 +23,8 @@
 //   coreBuildInfo at 122. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-11-22: Receive leveler: the slice's RXL properties pinned at 156 to 162.
 //   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-07: Zero beat: zeroBeatVersion at 122, after txSsbModMonitorVersion;
+//   coreBuildInfo at 123. Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 
 import Foundation
 import LinkTestSupport
@@ -40,7 +42,7 @@ import Testing
 
     @Test func newestCapabilitiesSitWhereTheSurfacePinsThem() throws {
         let capabilities = try #require(try Self.surface()["capabilities"] as? [[String: Any]])
-        #expect(capabilities.count == 123)
+        #expect(capabilities.count == 124)
         #expect(capabilities[69]["value"] == nil, "The loopback capture cannot advertise a live TX watch value")
         // The merged b44d638 surface inserts diversityControlVersion after
         // diversityPatternVersion. Capture b20ad1186 also includes the existing
@@ -109,9 +111,13 @@ import Testing
             // go after the band stack and before the SSB Mod Monitor.
             (120, "recordingsVersion", "i64"),
             // The SSB Mod Monitor goes after every other entry and before
-            // the build info, which is read by name and moves to 122.
+            // the build info, which is read by name.
             (121, "txSsbModMonitorVersion", "i64"),
-            (122, "coreBuildInfo", "utf8"),
+            // Zero beat (feature `zeroBeat` 1, which the phone does not
+            // declare) goes after it, before the build info, which moves
+            // to 123.
+            (122, "zeroBeatVersion", "i64"),
+            (123, "coreBuildInfo", "utf8"),
         ]
         // Core trunk b26112687: sliceAccessVersion reads 3 (the Core's own
         // slice can be taken); nothing moved.
@@ -126,7 +132,8 @@ import Testing
         #expect((capabilities[119]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[120]["value"] as? NSNumber)?.intValue == 4)
         #expect((capabilities[121]["value"] as? NSNumber)?.intValue == 1)
-        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 123)
+        #expect((capabilities[122]["value"] as? NSNumber)?.intValue == 1)
+        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 124)
         for entry in expected {
             try #require(capabilities.count > entry.index)
             #expect(capabilities[entry.index]["name"] as? String == entry.name, "\(entry.name)")

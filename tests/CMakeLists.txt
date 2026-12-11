@@ -4196,6 +4196,23 @@ endif()
 # and a fake spectrum: offsets, refusals, cancel and full restore.
 nereus_add_test(tst_level_calibration_run)
 
+# Zero beat: the filter-origin bin, the peak search and the per-mode target
+# (Thetis btnZeroBeat_Click / FindPeakFreqInPassband) on synthetic frames.
+nereus_add_test(tst_zero_beat)
+
+# ZeroBeatService: btnZeroBeat_Click on a RadioModel slice with a fake
+# capture host: refusals, dial or RIT move per mode, lock, timeout.
+nereus_add_test(tst_zero_beat_service)
+# Zero beat over the session: the zeroBeat verb (zeroBeatVersion 1) from a
+# paired device and from a remote window, refusals and slice ownership.
+nereus_add_test(tst_zero_beat_station
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+# Zero beat step 4, the triggers other than the container button (that one
+# is in tst_other_button_actions): CAT ZZZB, the ZeroBeatRIT scope and the
+# Setup > General > Options box.
+nereus_add_test(tst_zero_beat_triggers)
+
 # ── Phase 3M-1a H.3: TxApplet wiring model-layer contracts ───────────────────
 # Verifies TransmitModel::setPower/tunePowerForBand round-trips, powerChanged
 # and tunePowerByBandChanged signals, MoxController default states,

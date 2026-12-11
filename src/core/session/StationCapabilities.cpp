@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07: Zero beat: zeroBeatVersion, after txSsbModMonitorVersion and before
+//               coreBuildInfo, for a peer that declared zeroBeat.
+//               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-15: Recording plan Task 5: recordingsVersion, after bandStackVersion and before
 //               txSsbModMonitorVersion, for a peer that declared recordings.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -680,6 +683,13 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     if (radioIdentityEntries && txSsbModMonitorVersion > 0) {
         updates.append(intEntry("txSsbModMonitorVersion", txSsbModMonitorVersion));
     }
+    // Zero beat: the zeroBeat verb, after txSsbModMonitorVersion and before
+    // coreBuildInfo (which stays last), only for a peer that declared
+    // zeroBeat; any other peer is sent no entry, so its capabilities are
+    // today's.
+    if (zeroBeatVersion > 0) {
+        updates.append(intEntry("zeroBeatVersion", zeroBeatVersion));
+    }
     if (coreBuildInfo) {
         const QByteArray json = coreBuildInfo->toJson();
         if (!json.isEmpty()) updates.append(stringEntry("coreBuildInfo", QString::fromUtf8(json)));
@@ -709,6 +719,7 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
     int stationRoundtableEntries = 0;
     int bandStackEntries = 0;
     int recordingsEntries = 0;
+    int zeroBeatEntries = 0;
     int stationCatEntries = 0;
     int radioSpeakerEntries = 0;
     int coreSpeakerEntries = 0;
@@ -778,6 +789,15 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
                 && u.value.typeId() == QMetaType::LongLong) {
                 const qlonglong version = u.value.toLongLong();
                 caps.recordingsVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
+        } else if (u.name == "zeroBeatVersion") {
+            // Zero beat: one entry, an Int64 of 1 or more.
+            if (++zeroBeatEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64
+                && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.zeroBeatVersion = version > 0 && version <= 65535
                     ? static_cast<int>(version) : 0;
             }
         } else if (u.name == "rxMeterStampsVersion") {

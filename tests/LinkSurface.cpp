@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07: Zero beat: declares zeroBeat, so zeroBeatVersion and the zeroBeat verb are
+//               captured. Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-16: Recording plan Task 21: recordingsVersion 4, the Digital Spectrum Recorder.
 //   2026-11-16: Recording plan Task 11: recordingsVersion 3, the voice keyer.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -758,6 +760,8 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   {"bandStack", 1},
                                   // Recording plan Task 5: the `recordings` object.
                                   {"recordings", 1},
+                                  // Zero beat: the zeroBeat verb.
+                                  {"zeroBeat", 1},
                                   // RADE status: each slice's radeSynced
                                   // and radeFreqOffsetHz.
                                   {"radeStatus", 1},
@@ -898,6 +902,8 @@ QJsonArray captureCapabilities()
     caps.bandStackVersion = 1;
     // Recording plan Task 5: sent to a peer that declared recordings.
     caps.recordingsVersion = 4;
+    // Zero beat: sent to a peer that declared zeroBeat.
+    caps.zeroBeatVersion = 1;
     // RADE status: sent to a peer that declared radeStatus.
     caps.radeStatusVersion = 1;
     // HL2 port part 2: sent to a peer that declared txInhibitReason.

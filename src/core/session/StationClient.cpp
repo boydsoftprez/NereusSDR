@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07: Zero beat: declares zeroBeat; zeroBeatAvailable and
+//               requestZeroBeat (verb zeroBeat, zeroBeatVersion 1). Simo
+//               (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-22: The TX profile page hears the Core's answer to every
 //               txProfile.* request (reportStationRequestFinished); an
 //               import's refusal, and that of the save an export waits on,
@@ -1107,6 +1110,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // Recording plan Task 5: this window shows and uses the Core's recordings
     // (the `recordings` object and the recordings.* verbs; recordingsVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("recordings"), 1);
+    // Zero beat: this window asks the Core to zero beat its slices (the
+    // zeroBeat verb; zeroBeatVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("zeroBeat"), 1);
     // R-R3-46 / R-R3-11: this window shows and sets the other ADC's own
     // attenuator for the slices on it (stepAtt rx2AttenuationDb,
     // rx2SliceMask; adcAttenuatorVersion 1).
@@ -6659,6 +6665,22 @@ StationClient::CommandOutcome StationClient::requestStartLevelCalibration(float 
                          doubleArgument("frequencyHz", frequencyHz),
                          intArgument("sliceId", sliceId) },
                        QStringLiteral("the level calibration"));
+}
+
+bool StationClient::zeroBeatAvailable() const
+{
+    // The Core sends zeroBeatVersion only to a window that declared zeroBeat.
+    return stationLinkReady() && m_agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && m_capabilities.zeroBeatVersion >= 1;
+}
+
+StationClient::CommandOutcome StationClient::requestZeroBeat(int sliceId)
+{
+    if (!zeroBeatAvailable()) {
+        return IStationLink::requestZeroBeat(sliceId);
+    }
+    return sendCommand("zeroBeat", -1, { intArgument("sliceId", sliceId) },
+                       QStringLiteral("the zero beat"));
 }
 
 StationClient::CommandOutcome StationClient::requestCancelLevelCalibration()
