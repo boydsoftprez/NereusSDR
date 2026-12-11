@@ -31,6 +31,8 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <utility>
+#include <optional>
 
 #include "BandPlan.h"
 
@@ -71,6 +73,20 @@ public:
     const QVector<BandSegment>& segments() const { return m_segments; }
     const QVector<BandSpot>&    spots()    const { return m_spots; }
 
+    const QVector<std::pair<double, double>>& outerEdgesHz() const { return m_outerEdgesHz; }
+    struct BandView {
+        double centerHz;
+        double spanHz;
+        bool wholeBand;
+    };
+    std::optional<std::pair<double, double>> bandViewEdgesHz(double frequencyHz) const;
+    std::optional<BandView> bandView(double frequencyHz, int rateHz) const;
+    int bandViewRateHz(double frequencyHz, const QVector<int>& supportedRates) const;
+    double limitTuningHz(double currentHz, double requestedHz) const;
+    static bool showEdges();
+    static bool limitTuning();
+    static void setLimitTuning(bool enabled);
+
     // All loaded plan display names (for Setup → Display dropdown).
     QStringList availablePlans() const;
 
@@ -86,6 +102,7 @@ private:
     QVector<PlanData>    m_plans;
     QString              m_activeName;
     QVector<BandSegment> m_segments;  // active plan's segments
+    QVector<std::pair<double, double>> m_outerEdgesHz;
     QVector<BandSpot>    m_spots;     // active plan's spots
 };
 

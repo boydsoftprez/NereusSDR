@@ -32,6 +32,7 @@
 //                                    Anthropic Claude Code.
 
 #include "BandPlanManager.h"
+#include "Band.h"
 
 #include "core/AppSettings.h"
 
@@ -43,6 +44,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
+#include <algorithm>
 
 // R-R3-10 / R-R3-21: the band plans are compiled into NereusCore from
 // resources/bandplans.qrc (CMakeLists.txt). Q_INIT_RESOURCE must sit
@@ -103,6 +105,81 @@ void BandPlanManager::loadPlans()
 }
 
 // From AetherSDR BandPlanManager.cpp:42-55 [@0cd4559]
+bool BandPlanManager::showEdges()
+{
+    return AppSettings::instance().value(QStringLiteral("DisplayShowBandPlanEdges"),
+                                         QStringLiteral("False")).toString() == QStringLiteral("True");
+}
+
+bool BandPlanManager::limitTuning()
+{
+    return AppSettings::instance().value(QStringLiteral("LimitTuningToBandPlanEdges"), false).toBool();
+}
+
+void BandPlanManager::setLimitTuning(bool enabled)
+{
+    auto& settings = AppSettings::instance();
+    settings.setValue(QStringLiteral("LimitTuningToBandPlanEdges"), enabled);
+    settings.save();
+}
+
+std::optional<std::pair<double, double>> BandPlanManager::bandViewEdgesHz(double frequencyHz) const
+{
+    const Band band = bandFromFrequency(frequencyHz);
+    std::optional<std::pair<double, double>> edges;
+    for (const auto& segment : m_segments) {
+        const double low = segment.lowMhz * 1.0e6;
+        const double high = segment.highMhz * 1.0e6;
+        if (low >= high || bandFromFrequency((low + high) / 2.0) != band) { continue; }
+        if (!edges) {
+            edges = std::pair{low, high};
+        } else {
+            edges->first = std::min(edges->first, low);
+            edges->second = std::max(edges->second, high);
+        }
+    }
+    if (edges && frequencyHz >= edges->first && frequencyHz <= edges->second) { return edges; }
+    return std::nullopt;
+}
+
+std::optional<BandPlanManager::BandView> BandPlanManager::bandView(double frequencyHz, int rateHz) const
+{
+    const auto edges = bandViewEdgesHz(frequencyHz);
+    if (!edges || rateHz <= 0) { return std::nullopt; }
+    const auto [low, high] = *edges;
+    // Match Thetis: leave 4% of the capture on either side of the display.
+    const double usableHz = rateHz * 0.92;
+    if (high - low <= usableHz) {
+        return BandView{(low + high) / 2.0, high - low, true};
+    }
+    const double half = usableHz / 2.0;
+    return BandView{std::clamp(frequencyHz, low + half, high - half), usableHz, false};
+}
+
+int BandPlanManager::bandViewRateHz(double frequencyHz, const QVector<int>& supportedRates) const
+{
+    int smallestFit = 0;
+    int largest = 0;
+    for (int rate : supportedRates) {
+        const auto view = bandView(frequencyHz, rate);
+        if (!view) { continue; }
+        largest = std::max(largest, rate);
+        if (view->wholeBand && (smallestFit == 0 || rate < smallestFit)) {
+            smallestFit = rate;
+        }
+    }
+    return smallestFit ? smallestFit : largest;
+}
+
+double BandPlanManager::limitTuningHz(double currentHz, double requestedHz) const
+{
+    for (const auto& [low, high] : m_outerEdgesHz) {
+        if (currentHz < low) { break; }
+        if (currentHz <= high) { return std::clamp(requestedHz, low, high); }
+    }
+    return requestedHz;
+}
+
 void BandPlanManager::setActivePlan(const QString& name)
 {
     for (const auto& p : m_plans) {
@@ -110,6 +187,22 @@ void BandPlanManager::setActivePlan(const QString& name)
             m_activeName = name;
             m_segments   = p.segments;
             m_spots      = p.spots;
+            QVector<std::pair<double, double>> ranges;
+            for (const BandSegment& segment : m_segments) {
+                if (segment.lowMhz < segment.highMhz) {
+                    ranges.append({segment.lowMhz * 1.0e6, segment.highMhz * 1.0e6});
+                }
+            }
+            std::sort(ranges.begin(), ranges.end());
+            m_outerEdgesHz.clear();
+            for (const auto& range : ranges) {
+                if (m_outerEdgesHz.isEmpty() || range.first > m_outerEdgesHz.last().second) {
+                    m_outerEdgesHz.append(range);
+                } else {
+                    auto& high = m_outerEdgesHz.last().second;
+                    high = std::max(high, range.second);
+                }
+            }
             // R-R3-17 / R-R3-21 (R3 Setup fix wave): persist only a real
             // change. loadPlans() re-activates the plan it just read, and
             // in a remote window that read comes from the Core before its

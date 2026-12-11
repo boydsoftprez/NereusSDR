@@ -845,6 +845,8 @@ public:
     /// FFT replans and the wideband view follows as it does there. The
     /// fits do nothing where the band plan has no segment under the VFO.
     void zoomBy(double factor);
+    enum class ZoomPreset { None, Segment, Band };
+    ZoomPreset zoomPreset() const { return m_zoomPreset; }
     void zoomToSegment();
     void zoomToBand();
 
@@ -3753,6 +3755,8 @@ signals:
     // path through applyViewWindow()). Not emitted while the transmit view
     // span is loaded; that centre is the transmitter's, not the pan's.
     // PanModels follows it to know the pan's band.
+    void zoomPresetChanged();
+    void manualZoomOutRequested();
     void centerFrequencyChanged(double centreHz);
 
     // Plan 4 D9 test seam: fires from drawTxFilterOverlay() after pixel
@@ -5744,6 +5748,8 @@ private:
     ///
     /// Menu actions go through it too. The hazard is the radio moving while
     /// keyed, which does not care whether the operator meant it.
+    void setZoomPreset(ZoomPreset preset);
+    ZoomPreset m_zoomPreset{ZoomPreset::None};
     void requestTune(double hz);
 
     bool   m_draggingDbmRange{false};

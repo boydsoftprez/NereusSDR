@@ -1852,6 +1852,7 @@ warren@wpratt.com
 #include <QStandardPaths>
 #include <QTabWidget>
 #include <QTimer>
+#include <QScopedValueRollback>
 #include <QScrollArea>
 #include <QThread>
 #include <QFile>          // /proc/stat reader for Linux system-CPU path
@@ -3029,6 +3030,94 @@ void MainWindow::bindBandStackAccess(BandStackAccess* access)
     refreshBandStackAvailability();
 }
 
+static QString bandZoomSettingsKey(const QString& panId, double frequencyHz)
+{
+    return QStringLiteral("Pan/%1/BandZoom/%2").arg(panId, bandLabel(bandFromFrequency(frequencyHz)));
+}
+
+static bool restoredBandZoom(const QString& panId, double frequencyHz)
+{
+    auto& settings = AppSettings::instance();
+    const QString key = bandZoomSettingsKey(panId, frequencyHz);
+    const QString legacyKey = QStringLiteral("Pan/%1/BandZoom").arg(panId);
+    if (settings.contains(legacyKey)) {
+        // The old pan-wide choice belongs to the band restored on this pan.
+        if (!settings.contains(key)) {
+            settings.setValue(key, settings.value(legacyKey, false).toBool());
+        }
+        settings.remove(legacyKey);
+        settings.save();
+    }
+    return settings.value(key, false).toBool();
+}
+
+static void showRxSampleRate(QWidget* footer, int rateHz)
+{
+    if (!footer || rateHz <= 0) { return; }
+    auto* label = footer->findChild<QLabel*>(QStringLiteral("rxSampleRateNotice"));
+    if (!label) { return; }
+    label->setText(QCoreApplication::translate("MainWindow", "RX sample rate %1 kS/s")
+                       .arg(rateHz / 1000.0, 0, 'g', 6));
+    label->show();
+    if (auto* timer = label->findChild<QTimer*>()) { timer->start(3000); }
+}
+
+bool MainWindow::updateBandZoom(SpectrumWidget* host, SliceModel* slice, bool selectRate)
+{
+    if (!host || !slice || !m_radioModel->ownsLocalDsp()
+        || host->zoomPreset() != SpectrumWidget::ZoomPreset::Band
+        || m_radioModel->isTransmitting()) {
+        return false;
+    }
+
+    const int stream = slice->streamIndex();
+    const double hz = slice->frequency();
+    const auto& manager = m_radioModel->bandPlanManager();
+    const int currentRate = m_radioModel->streamSampleRateHz(stream);
+    if (!manager.bandView(hz, currentRate)) {
+        slice->setBandViewTuning(false);
+        return false;
+    }
+
+    const QScopedValueRollback<bool> handlingJump(m_handlingBandJump, true);
+    int pendingRate = 0;
+    if (selectRate) {
+        const int chosen = manager.bandViewRateHz(hz, m_radioModel->allowedStreamSampleRates());
+        if (chosen > 0 && chosen != currentRate
+            && m_radioModel->setStreamSampleRate(stream, chosen)) {
+            pendingRate = chosen;
+        }
+    }
+
+    const int rate = m_radioModel->streamSampleRateHz(stream);
+    if (selectRate && (!pendingRate || pendingRate == rate)) {
+        showRxSampleRate(statusBar(), rate);
+    }
+    const auto view = manager.bandView(hz, rate);
+    if (!view) { return false; }
+    slice->setBandViewTuning(true, !view->wholeBand);
+    if (!host->ctunEnabled()) {
+        host->setCtunEnabled(true);
+    }
+
+    // A wide band follows only when the VFO reaches the current view's margin.
+    const double ddcHz = m_radioModel->streamCentreHz(stream);
+    const bool follows = std::abs(hz - host->centerFrequency()) > view->spanHz * 0.45
+        || std::abs(hz - ddcHz) > rate * 0.45;
+    if (selectRate || view->wholeBand || follows
+        || !qFuzzyCompare(host->bandwidth(), view->spanHz)) {
+        const double wantedCenter = std::round(view->centerHz);
+        if (!qFuzzyCompare(ddcHz, wantedCenter)
+            && !m_radioModel->requestStreamCentre(slice->sliceIndex(), wantedCenter)) {
+            return false;
+        }
+        host->setDdcCenterFrequency(m_radioModel->streamCentreHz(stream));
+        host->setDisplayWindowClamped(view->centerHz, view->spanHz);
+    }
+    host->setVfoFrequency(hz);
+    return true;
+}
+
 void MainWindow::applyBandStackRecall()
 {
     if (m_shuttingDown || !m_bandStackAccess || !m_radioModel) {
@@ -3066,6 +3155,8 @@ void MainWindow::applyBandStackRecall()
     if (!host || sliceIsOffPanStream(panIdOfSpectrum(host), slice)) {
         return;
     }
+
+    if (host->zoomPreset() == SpectrumWidget::ZoomPreset::Band) { return; }
 
     // The 1 kHz floor of the operator's zoom controls, and their ceiling.
     constexpr double kMinimumSpanHz = 1000.0;
@@ -7048,7 +7139,15 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
     // the Core in a remote window -- wrote the freed SliceModel on its next
     // click: JJ's crash in SliceModel::lockedChanged from the lock button.
     connect(newFlag, &VfoWidget::frequencyChanged, slice,
-            [slice](double hz) { slice->setFrequency(hz); });
+            [target = QPointer<SliceModel>(slice), flag = QPointer<VfoWidget>(newFlag)](double hz) {
+        target->setFrequency(hz);
+        // A request past an edge can clamp to the current frequency, in
+        // which case the slice has no frequencyChanged signal to publish.
+        if (target && flag && BandPlanManager::limitTuning() && BandPlanManager::showEdges()
+            && !qFuzzyCompare(hz, target->frequency())) {
+            flag->setFrequency(target->frequency());
+        }
+    });
     connect(newFlag, &VfoWidget::modeChanged, slice,
             [slice](DSPMode mode) { slice->setDspMode(mode); });
     connect(newFlag, &VfoWidget::filterChanged, slice,
@@ -7138,6 +7237,18 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
         // shows another stream, and its geometry would put the slice off
         // frequency for the device that controls it.
         const bool foreignHost = hostIsNotSlicesOwnPan(slice);
+        const bool crossedBand = bandFromFrequency(host->vfoFrequency()) != bandFromFrequency(hz);
+        if (!foreignHost && crossedBand) {
+            const bool wanted = AppSettings::instance()
+                .value(bandZoomSettingsKey(panIdOfSpectrum(host), hz), false).toBool();
+            const bool active = host->zoomPreset() == SpectrumWidget::ZoomPreset::Band;
+            if (wanted != active) {
+                if (wanted) { host->setVfoFrequency(hz); }
+                host->zoomToBand();
+                if (host->zoomPreset() == SpectrumWidget::ZoomPreset::Band) { return; }
+            }
+        }
+        if (!foreignHost && updateBandZoom(host, slice, crossedBand)) { return; }
 
         // Band jump: the slice moved outside what this pan is showing, so the
         // pan has to follow it. Restored after the flag-path unification
@@ -7900,7 +8011,25 @@ void MainWindow::applyStreamWindowToPan(const QString& panId, int streamIndex)
     // extended zoom right back onto the DDC. It was the third copy of that
     // same clamp on this branch, each found in a different review round; the
     // shared helper is what stops a fourth. Codex, PR #318.
-    sw->setDisplayWindowClamped(it->centreHz, sw->bandwidth());
+    if (sw->zoomPreset() != SpectrumWidget::ZoomPreset::Band) {
+        sw->setDisplayWindowClamped(it->centreHz, sw->bandwidth());
+        if (it->sampleRateHz > 0) {
+            // The pan and its flag may still be binding to this stream.
+            QTimer::singleShot(0, sw, [this, panId, streamIndex, sw] {
+                if (m_shuttingDown || !m_radioModel->isConnected()
+                    || sw->zoomPreset() != SpectrumWidget::ZoomPreset::None) {
+                    return;
+                }
+                auto* slice = sliceForPan(panId);
+                if (!slice || slice->streamIndex() != streamIndex
+                    || !panShowsStream(panId, streamIndex)
+                    || !m_radioModel->bandPlanManager().bandViewEdgesHz(slice->frequency())
+                    || !restoredBandZoom(panId, slice->frequency())) { return; }
+                sw->setVfoFrequency(slice->frequency());
+                sw->zoomToBand();
+            });
+        }
+    }
 }
 
 int MainWindow::streamShownOnPan(const QString& panId) const
@@ -10105,8 +10234,58 @@ void MainWindow::ensureOverlayPanels()
         // [@1e0718ad]: emitZoom(1.5) out, emitZoom(1.0 / 1.5) in.
         connect(panel, &SpectrumOverlayPanel::zoomOut, sw, [sw]() { sw->zoomBy(1.5); });
         connect(panel, &SpectrumOverlayPanel::zoomIn, sw, [sw]() { sw->zoomBy(1.0 / 1.5); });
+        // P1 changes the radio-wide rate asynchronously; ignore wheel repeats
+        // until that request completes. P2 commits on the target stream.
+        connect(sw, &SpectrumWidget::manualZoomOutRequested, panel, [this, panId, panel] {
+            auto* slice = sliceForPan(panId);
+            if (!slice || !m_radioModel->ownsLocalDsp() || m_radioModel->isTransmitting()
+                || panel->property("zoomOutRatePending").toBool()) {
+                return;
+            }
+            const auto rates = m_radioModel->allowedStreamSampleRates();
+            const int stream = slice->streamIndex();
+            const int current = m_radioModel->streamSampleRateHz(stream);
+            if (rates.isEmpty() || current <= 0) { return; }
+            const int highest = *std::max_element(rates.cbegin(), rates.cend());
+            if (highest <= current) { return; }
+            const bool radioWide = m_radioModel->sampleRateIsRadioWide();
+            if (radioWide) { panel->setProperty("zoomOutRatePending", true); }
+            if (!m_radioModel->setStreamSampleRate(stream, highest) && radioWide) {
+                panel->setProperty("zoomOutRatePending", false);
+            }
+        });
+        connect(m_radioModel, &RadioModel::sampleRateChangeFinished, panel,
+                [this, panel, sw, panId](int, bool ok) {
+            const bool wasPending = panel->property("zoomOutRatePending").toBool();
+            panel->setProperty("zoomOutRatePending", false);
+            if (ok && wasPending && sw->zoomPreset() == SpectrumWidget::ZoomPreset::Band) {
+                QTimer::singleShot(0, panel, [this, sw, panId] {
+                    updateBandZoom(sw, sliceForPan(panId), true);
+                });
+            }
+        });
         connect(panel, &SpectrumOverlayPanel::zoomSegment, sw, &SpectrumWidget::zoomToSegment);
         connect(panel, &SpectrumOverlayPanel::zoomBand, sw, &SpectrumWidget::zoomToBand);
+        connect(sw, &SpectrumWidget::zoomPresetChanged, panel,
+                [this, panId, sw, enabledCtun = false]() mutable {
+            if (m_shuttingDown) { return; }
+            auto* slice = sliceForPan(panId);
+            const bool active = sw->zoomPreset() == SpectrumWidget::ZoomPreset::Band;
+            auto& settings = AppSettings::instance();
+            if (slice) {
+                settings.setValue(bandZoomSettingsKey(panId, slice->frequency()), active);
+                settings.save();
+            }
+            if (active) {
+                const bool wasCtun = sw->ctunEnabled();
+                updateBandZoom(sw, slice, true);
+                enabledCtun = !wasCtun && sw->ctunEnabled();
+            } else {
+                if (slice) { slice->setBandViewTuning(false); }
+                if (enabledCtun) { sw->setCtunEnabled(false); }
+                enabledCtun = false;
+            }
+        });
 
         // Band clicks act on this pan's active slice rather than the globally
         // active one, for the same reason (#118 fixed the mode-vs-frequency
@@ -12801,6 +12980,7 @@ void MainWindow::buildUI()
     // which pan shows the stream (see m_streamWindows in the header).
     connect(m_radioModel, &RadioModel::streamCentreChanged, this,
             [this](int streamIndex, double centreHz, int sampleRateHz) {
+        const bool rateChanged = m_streamWindows.value(streamIndex).sampleRateHz != sampleRateHz;
         m_streamWindows.insert(streamIndex, StreamWindow{centreHz, sampleRateHz});
         // This signal is emitted exactly when the allocator claims or moves
         // a DDC, which is the only way a stream starts producing I/Q, so it
@@ -12818,6 +12998,20 @@ void MainWindow::buildUI()
                     // merely carries it for another slice stays put.
                     if (!panShowsStream(panId, streamIndex)) { continue; }
                     applyStreamWindowToPan(panId, streamIndex);
+                    if (rateChanged) {
+                        QTimer::singleShot(0, this, [this, panId, streamIndex] {
+                            auto* slice = sliceForPan(panId);
+                            if (slice && slice->streamIndex() == streamIndex) {
+                                auto* host = spectrumForSlice(slice);
+                                if (host && (host->zoomPreset() == SpectrumWidget::ZoomPreset::Band
+                                             || slice == activeSliceForWindow())) {
+                                    showRxSampleRate(statusBar(),
+                                                     m_radioModel->streamSampleRateHz(streamIndex));
+                                }
+                                updateBandZoom(host, slice, false);
+                            }
+                        });
+                    }
                 }
             }
         }
@@ -15454,6 +15648,16 @@ void MainWindow::buildMenuBar()
         bandPlanEdgesAction->setChecked(SpectrumWidget::showBandPlanEdges());
     });
     connect(bandPlanEdgesAction, &QAction::triggered, this, &SpectrumWidget::setShowBandPlanEdges);
+    auto* limitBandPlanTuning = viewMenu->addAction(tr("Limit Tuning to Band Plan Edges"));
+    limitBandPlanTuning->setCheckable(true);
+    const auto refreshBandPlanTuning = [limitBandPlanTuning] {
+        limitBandPlanTuning->setChecked(BandPlanManager::limitTuning());
+        limitBandPlanTuning->setEnabled(BandPlanManager::showEdges());
+    };
+    refreshBandPlanTuning();
+    connect(viewMenu, &QMenu::aboutToShow, limitBandPlanTuning, refreshBandPlanTuning);
+    connect(bandPlanEdgesAction, &QAction::triggered, limitBandPlanTuning, refreshBandPlanTuning);
+    connect(limitBandPlanTuning, &QAction::triggered, this, &BandPlanManager::setLimitTuning);
 
     // 2026-05-26 KG4VCF perf instrumentation: toggle the in-spectrum
     // perf overlay (paint/gap/fft/overlay timings + audio underruns
@@ -17485,6 +17689,16 @@ void MainWindow::buildStatusBar()
     // add a showMessage here, it will blank this entire bar. Use
     // showToast().
     sb->addWidget(barWidget, 1);
+
+    // Keep the receiver indicators visible while showing the confirmed rate.
+    auto* rateNotice = new QLabel(sb);
+    rateNotice->setObjectName(QStringLiteral("rxSampleRateNotice"));
+    rateNotice->setContentsMargins(6, 0, 6, 0);
+    sb->addPermanentWidget(rateNotice);
+    rateNotice->hide();
+    auto* rateNoticeTimer = new QTimer(rateNotice);
+    rateNoticeTimer->setSingleShot(true);
+    connect(rateNoticeTimer, &QTimer::timeout, rateNotice, &QWidget::hide);
 }
 
 // ── Transient notices ────────────────────────────────────────────────────────

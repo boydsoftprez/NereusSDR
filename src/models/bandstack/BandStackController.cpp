@@ -510,7 +510,7 @@ bool BandStackController::performRecall(const BandStackRecallRequest& request, Q
         slice->setStepHz(stepHz);
     }
 
-    slice->setFrequency(targetHz);
+    slice->setFrequencyIgnoringBandPlan(targetHz);
     if (!r.mode.isEmpty()) {
         const std::optional<DSPMode> mode = knownMode(r.mode);
         if (mode.has_value()) {
