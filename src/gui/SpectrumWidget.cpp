@@ -4062,6 +4062,9 @@ void SpectrumWidget::syncDisplaySettingsFromWidget()
 void SpectrumWidget::setFrequencyRange(double centerHz, double bandwidthHz)
 {
     const bool bwChanged = !qFuzzyCompare(m_bandwidthHz, bandwidthHz);
+    if (bwChanged && m_zoomPreset != ZoomPreset::Band) {
+        setZoomPreset(ZoomPreset::None);
+    }
 
     // ── Sub-epic E: detect large shifts (band jumps) for history-clear ─
     // From AetherSDR SpectrumWidget.cpp:1042-1062 [@0cd4559]
@@ -7170,6 +7173,7 @@ void SpectrumWidget::setBandPlanManager(NereusSDR::BandPlanManager* mgr)
     if (mgr) {
         connect(mgr, &NereusSDR::BandPlanManager::planChanged,
                 this, [this]() {
+                    setZoomPreset(ZoomPreset::None);
                     markOverlayDirty();
                     update();
                 });
@@ -7381,7 +7385,7 @@ void SpectrumWidget::setShowBandEdges(bool on)
 
 bool SpectrumWidget::showBandPlanEdges()
 {
-    return AppSettings::instance().value(QStringLiteral("DisplayShowBandPlanEdges"), QStringLiteral("False")).toString() == QStringLiteral("True");
+    return BandPlanManager::showEdges();
 }
 
 void SpectrumWidget::setShowBandPlanEdges(bool on)
@@ -8675,15 +8679,6 @@ void SpectrumWidget::drawGrid(QPainter& p, const QRect& specRect)
     if (m_bandPlanMgr && showBandPlanEdges()) {
         const double minHz = m_centerHz - m_bandwidthHz / 2.0;
         const double maxHz = m_centerHz + m_bandwidthHz / 2.0;
-        QVector<std::pair<double, double>> ranges;
-        for (const BandSegment& segment : m_bandPlanMgr->segments()) {
-            const double low = segment.lowMhz * 1.0e6;
-            const double high = segment.highMhz * 1.0e6;
-            if (low < high && high >= minHz && low <= maxHz) {
-                ranges.append({low, high});
-            }
-        }
-        std::sort(ranges.begin(), ranges.end());
         p.save();
         p.setClipRect(specRect, Qt::IntersectClip);
         p.setPen(QPen(QColor(80, 220, 240), 1, Qt::DashLine));
@@ -8693,15 +8688,17 @@ void SpectrumWidget::drawGrid(QPainter& p, const QRect& specRect)
                 p.drawLine(x, specRect.top(), x, specRect.bottom());
             }
         };
-        // Contiguous mode and licence segments share one pair of outer edges.
-        for (qsizetype i = 0; i < ranges.size();) {
-            const auto [low, firstHigh] = ranges[i++];
-            double high = firstHigh;
-            while (i < ranges.size() && ranges[i].first <= high) {
-                high = std::max(high, ranges[i++].second);
+        const auto bandEdges = m_zoomPreset == ZoomPreset::Band
+            ? m_bandPlanMgr->bandViewEdgesHz(m_vfoHz) : std::nullopt;
+        if (bandEdges) {
+            drawEdge(bandEdges->first);
+            drawEdge(bandEdges->second);
+        } else {
+            for (const auto& [low, high] : m_bandPlanMgr->outerEdgesHz()) {
+                if (low > maxHz) { break; }
+                drawEdge(low);
+                drawEdge(high);
             }
-            drawEdge(low);
-            drawEdge(high);
         }
         p.restore();
     }
@@ -11741,8 +11738,33 @@ void SpectrumWidget::applyOperatorZoom(double centreHz, double bandwidthHz)
 void SpectrumWidget::zoomBy(double factor)
 {
     if (!(factor > 0.0) || m_bandwidthHz <= 0.0) { return; }
+    // Only an explicit zoom out with B already off changes the receive rate.
+    if (factor > 1.0 && m_zoomPreset != ZoomPreset::Band) {
+        emit manualZoomOutRequested();
+    }
     // Recentre on the VFO, as the Ctrl+wheel zoom does.
+    setZoomPreset(ZoomPreset::None);
     applyOperatorZoom(m_vfoHz, m_bandwidthHz * factor);
+}
+
+void SpectrumWidget::setZoomPreset(ZoomPreset preset)
+{
+    if (m_zoomPreset == preset) { return; }
+    const bool wasBandZoom = m_zoomPreset == ZoomPreset::Band;
+    m_zoomPreset = preset;
+    if (preset == ZoomPreset::Band) {
+        setShowBandPlanEdges(true);
+        BandPlanManager::setLimitTuning(true);
+    } else if (wasBandZoom) {
+        const auto& pans = spectrumPeaksPans();
+        const bool anotherBandZoom = std::any_of(pans.begin(), pans.end(), [](const SpectrumWidget* pan) {
+            return pan->zoomPreset() == ZoomPreset::Band;
+        });
+        if (!anotherBandZoom) {
+            BandPlanManager::setLimitTuning(false);
+        }
+    }
+    emit zoomPresetChanged();
 }
 
 void SpectrumWidget::zoomToSegment()
@@ -11753,6 +11775,7 @@ void SpectrumWidget::zoomToSegment()
         if (vfoMhz >= seg.lowMhz && vfoMhz <= seg.highMhz && seg.highMhz > seg.lowMhz) {
             applyOperatorZoom((seg.lowMhz + seg.highMhz) * 0.5e6,
                               (seg.highMhz - seg.lowMhz) * 1.0e6);
+            setZoomPreset(ZoomPreset::Segment);
             return;
         }
     }
@@ -11760,24 +11783,18 @@ void SpectrumWidget::zoomToSegment()
 
 void SpectrumWidget::zoomToBand()
 {
-    if (!m_bandPlanMgr) { return; }
-    const Band band = bandFromFrequency(m_vfoHz);
-    double lowMhz = 0.0;
-    double highMhz = 0.0;
-    for (const BandSegment& seg : m_bandPlanMgr->segments()) {
-        const double mid = (seg.lowMhz + seg.highMhz) * 0.5e6;
-        if (bandFromFrequency(mid) != band) { continue; }
-        if (highMhz <= lowMhz) {
-            lowMhz = seg.lowMhz;
-            highMhz = seg.highMhz;
-        } else {
-            lowMhz = std::min(lowMhz, seg.lowMhz);
-            highMhz = std::max(highMhz, seg.highMhz);
-        }
+    if (m_zoomPreset == ZoomPreset::Band) {
+        setZoomPreset(ZoomPreset::None);
+        return;
     }
-    const double vfoMhz = m_vfoHz / 1.0e6;
-    if (highMhz <= lowMhz || vfoMhz < lowMhz || vfoMhz > highMhz) { return; }
-    applyOperatorZoom((lowMhz + highMhz) * 0.5e6, (highMhz - lowMhz) * 1.0e6);
+    if (!m_bandPlanMgr) { return; }
+    const auto edges = m_bandPlanMgr->bandViewEdgesHz(m_vfoHz);
+    if (!edges) { return; }
+    const auto [low, high] = *edges;
+    const auto view = m_bandPlanMgr->bandView(m_vfoHz, static_cast<int>(m_sampleRateHz));
+    applyOperatorZoom(view ? view->centerHz : (low + high) / 2.0,
+                      view ? view->spanHz : high - low);
+    setZoomPreset(ZoomPreset::Band);
 }
 
 void SpectrumWidget::recomputeExtendedMode()
@@ -17628,6 +17645,10 @@ void SpectrumWidget::mouseMoveEvent(QMouseEvent* event)
 
 void SpectrumWidget::applyViewWindow(double centreHz, double bandwidthHz)
 {
+    if (m_zoomPreset != ZoomPreset::Band
+        && (!qFuzzyCompare(centreHz, m_centerHz) || !qFuzzyCompare(bandwidthHz, m_bandwidthHz))) {
+        setZoomPreset(ZoomPreset::None);
+    }
     const bool moved   = !qFuzzyCompare(m_centerHz, centreHz);
     const bool resized = !qFuzzyCompare(m_bandwidthHz, bandwidthHz);
     if (!moved && !resized) { return; }
@@ -17925,7 +17946,10 @@ void SpectrumWidget::mouseReleaseEvent(QMouseEvent* event)
                 tunedInPast = !m_wfLive;
                 const QRect specRect = spectrumLayout().spectrum;
                 double hz = xToHz(static_cast<int>(event->position().x()), specRect);
-                hz = std::round(hz / m_stepHz) * m_stepHz;
+                if (m_stepHz > 0 && AppSettings::instance()
+                        .value(QStringLiteral("SnapClickTuneToStep"), true).toBool()) {
+                    hz = std::round(hz / m_stepHz) * m_stepHz;
+                }
 
                 // Phase 3F Sub-Epic F Task 12: click-in-wing vs click-in-island
                 // disambiguation. Only engages when extended-mode is on
@@ -18132,6 +18156,10 @@ void SpectrumWidget::wheelEvent(QWheelEvent* event)
     const int delta = steps;
 
     if (event->modifiers() & Qt::MetaModifier || event->modifiers() & Qt::ControlModifier) {
+        if (delta < 0 && m_zoomPreset != ZoomPreset::Band) {
+            emit manualZoomOutRequested();
+        }
+        setZoomPreset(ZoomPreset::None);
         // Cmd+scroll (macOS) or Ctrl+scroll: zoom bandwidth in/out
         double factor = (delta > 0) ? 0.8 : 1.25;
         double newBw = m_bandwidthHz * factor;
@@ -20507,7 +20535,7 @@ void SpectrumWidget::setVfoFrequency(double hz)
 {
     m_vfoHz = hz;
 
-    if (!m_ctunEnabled) {
+    if (!m_ctunEnabled && m_zoomPreset != ZoomPreset::Band) {
         // Traditional mode: auto-scroll pan center to keep VFO visible
         // From Thetis console.cs:31371-31385
         // Upstream inline attribution preserved verbatim (console.cs:31381):

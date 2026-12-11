@@ -512,7 +512,7 @@ bool BandStackController::performRecall(const BandStackRecallRequest& request, Q
         }
 
         // A recall explicitly selects a stored frequency and may change bands.
-        slice->setFrequency(targetHz);
+        slice->setFrequencyIgnoringBandPlan(targetHz);
         if (!r.mode.isEmpty()) {
             const std::optional<DSPMode> mode = knownMode(r.mode);
             if (mode.has_value()) {

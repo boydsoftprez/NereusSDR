@@ -1649,6 +1649,7 @@ private:
     bool panShowsStream(const QString& panId, int streamIndex) const;
     /// The id of the pan a spectrum widget belongs to (empty for none).
     QString panIdOfSpectrum(const SpectrumWidget* sw) const;
+    bool updateBandZoom(SpectrumWidget* host, SliceModel* slice, bool selectRate);
     /// True for a slice this pan hosts on a stream it does not show. Such a
     /// slice is a flag and, off the span, its own edge marker there: it
     /// never moves the pan's view, VFO or DDC center.
