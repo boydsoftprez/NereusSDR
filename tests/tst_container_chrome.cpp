@@ -442,7 +442,7 @@ class TstContainerChrome : public QObject
         auto* host = manager.contentHost("F");
         auto* form = manager.container("F")->window();
         QVERIFY(form->width() >= 260);
-        QCOMPARE(form->height(), host->preferredContentHeight() + ContainerWidget::kTitleBarHeight);
+        QCOMPARE(form->height(), host->preferredContentHeight() + manager.container("F")->chromeExtent());
         QVERIFY(form->screen()->availableGeometry().contains(form->geometry()));
     }
 };

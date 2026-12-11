@@ -1,5 +1,11 @@
 // no-port-check: NereusSDR-original. Remote daemon R3 receive display wiring.
 // Modification history (NereusSDR):
+//   2026-12-04: Pan container plan phase 3 (decision D4): a pan shown
+//               nowhere (PanadapterStack::isPanShown) is left out of the
+//               wanted displays, so its subscription is released and the
+//               Core stops its engine when nothing else uses it; shown
+//               again, it subscribes afresh. Its waterfall is kept. J.J.
+//               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-10: speaker RTP is delivered on the transport's playback thread
 //               (armPlaybackSink). The GUI publishes who may receive it and
 //               still keeps the stall clocks. A window move no longer holds
@@ -2828,6 +2834,15 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel* 
                 this, &RemoteMediaController::refreshSubscriptions);
         connect(stack, &PanadapterStack::activePanChanged,
                 this, &RemoteMediaController::refreshSubscriptions);
+        // Decision D4: a pan shown nowhere gives up its display; shown again
+        // it asks afresh.
+        connect(stack, &PanadapterStack::panShownChanged,
+                this, [this](const QString& panId, bool shown) {
+            qCInfo(lcRemoteMedia).noquote() << "Pan" << panId
+                << (shown ? "is shown again; asking the Core for its display"
+                          : "is shown nowhere; releasing its display");
+            refreshSubscriptions();
+        });
         connect(stack, &QObject::destroyed, this, [this] {
             d->stack = nullptr;
             QList<quint32> endpoints;
@@ -6169,12 +6184,20 @@ void RemoteMediaController::refreshSubscriptions()
         QJsonObject request;
     };
     QList<Desired> desired;
+    // Pans shown nowhere (decision D4). Their releases keep what they drew.
+    QSet<SpectrumWidget*> hiddenPans;
     for (PanadapterApplet* applet : d->stack->allApplets()) {
         SpectrumWidget* widget = applet->spectrumWidget();
         SliceModel* slice = d->model->sliceById(applet->activeSliceIndex());
         // The stack's membership is pane intent. Float/dock and layout
-        // rebuilding temporarily hide the same renderer without disabling it.
+        // rebuilding temporarily hide the same renderer without disabling it;
+        // isPanShown only turns false after the stack's hidden grace, so
+        // those moves never release a subscription.
         if (!widget || !slice || slice->streamIndex() < 0) { continue; }
+        if (!d->stack->isPanShown(applet->panId())) {
+            hiddenPans.insert(widget);
+            continue;
+        }
         QJsonObject request = d->request(widget, slice);
         if (!request.isEmpty()) {
             desired.append({applet->panId(), widget, slice, std::move(request)});
@@ -6217,6 +6240,7 @@ void RemoteMediaController::refreshSubscriptions()
         }
         retiredEndpoints.append(it->first);
     }
+    keepHistory.unite(hiddenPans);
     if (!retireSubscriptions(retiredEndpoints, keepHistory) || !current()) { return; }
     for (const Desired& item : desired) {
         SpectrumWidget* widget = item.widget;
@@ -6577,11 +6601,18 @@ void RemoteMediaController::refreshBudgetSubscriptions()
         RemoteDisplayIntent intent;
     };
     QList<Desired> desired;
+    // Pans shown nowhere (decision D4): not wanted, and their releases keep
+    // what they drew.
+    QSet<SpectrumWidget*> hiddenPans;
     for (PanadapterApplet* applet : d->stack->allApplets()) {
         if (!applet) { continue; }
         SpectrumWidget* widget = applet->spectrumWidget();
         SliceModel* slice = d->model->sliceById(applet->activeSliceIndex());
         if (!widget || !slice || slice->streamIndex() < 0) { continue; }
+        if (!d->stack->isPanShown(applet->panId())) {
+            hiddenPans.insert(widget);
+            continue;
+        }
         QJsonObject original = d->request(widget, slice);
         if (original.isEmpty()) { continue; }
         RemoteDisplayIntent intent;
@@ -6650,6 +6681,7 @@ void RemoteMediaController::refreshBudgetSubscriptions()
         }
     }
     if (!obsolete.isEmpty()) {
+        keepHistory.unite(hiddenPans);
         retireSubscriptions(obsolete, keepHistory);
         return;
     }

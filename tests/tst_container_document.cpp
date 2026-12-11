@@ -795,6 +795,48 @@ private slots:
         QCOMPARE(decoded.document, doc);
         QCOMPARE(ContainerDocumentCodec::encode(decoded.document), json);
     }
+    // Pan container plan phase 2: the console's pan area switched off is
+    // saved with the workspace, and only while it is off.
+    void panAreaHiddenRoundTripsAndIsWrittenOnlyWhenSet()
+    {
+        WorkspaceDocument doc = sample();
+        QVERIFY(!QJsonDocument::fromJson(ContainerDocumentCodec::encode(doc)).object()["arrangement"]
+                     .toObject().contains("panAreaHidden"));
+        doc.arrangement.panAreaHidden = true;
+        QVERIFY(!doc.arrangement.isEmpty());
+        const QByteArray json = ContainerDocumentCodec::encode(doc);
+        QCOMPARE(QJsonDocument::fromJson(json).object()["arrangement"].toObject()["panAreaHidden"],
+                 QJsonValue(true));
+        const DocumentResult decoded = ContainerDocumentCodec::decode(json);
+        QVERIFY2(decoded.ok, qPrintable(decoded.error));
+        QVERIFY(decoded.document.arrangement.panAreaHidden);
+        QCOMPARE(decoded.document, doc);
+
+        QJsonObject root = QJsonDocument::fromJson(json).object();
+        root["arrangement"] = QJsonObject{{"panAreaHidden", "yes"}};
+        QVERIFY(!ContainerDocumentCodec::decode(QJsonDocument(root).toJson()).ok);
+    }
+    // The Blank Canvas background, per workspace: written only while set,
+    // and only a real colour name is accepted.
+    void canvasColorRoundTripsAndRejectsNonColours()
+    {
+        WorkspaceDocument doc = sample();
+        QVERIFY(!QJsonDocument::fromJson(ContainerDocumentCodec::encode(doc)).object()["arrangement"]
+                     .toObject().contains("canvasColor"));
+        doc.arrangement.canvasColor = QStringLiteral("#1a2b3c");
+        QVERIFY(!doc.arrangement.isEmpty());
+        const QByteArray json = ContainerDocumentCodec::encode(doc);
+        const DocumentResult decoded = ContainerDocumentCodec::decode(json);
+        QVERIFY2(decoded.ok, qPrintable(decoded.error));
+        QCOMPARE(decoded.document.arrangement.canvasColor, QStringLiteral("#1a2b3c"));
+        QCOMPARE(decoded.document, doc);
+
+        QJsonObject root = QJsonDocument::fromJson(json).object();
+        for (const QJsonValue& bad : {QJsonValue("not a colour"), QJsonValue(12), QJsonValue(true)}) {
+            root["arrangement"] = QJsonObject{{"canvasColor", bad}};
+            QVERIFY(!ContainerDocumentCodec::decode(QJsonDocument(root).toJson()).ok);
+        }
+    }
     void unknownEdgeIsRejected()
     {
         QJsonObject root = QJsonDocument::fromJson(ContainerDocumentCodec::encode(sample())).object();

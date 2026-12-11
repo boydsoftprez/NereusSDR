@@ -7,6 +7,42 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06 - A container's Border is off unless chosen, in its own
+//                 colour (config borderColor). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Group selection and move in Arrange: Cmd/Shift-click a
+//                 free container's header or draw a box on the canvas;
+//                 dragging one selected container moves them all, kept on
+//                 the canvas and snapped as one, saved once. Esc or a click
+//                 on empty canvas clears. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-05 - Container zoom: a Place Free container's applets zoom
+//                 with it (WidgetZoom), set by the Arrange corner grip and
+//                 saved per container (config "zoom"). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Blank Canvas: no edge docking at all (JJ: remove it
+//                 entirely). No Move to Edge in the container menu, and no
+//                 edge or strip takes a drop while arranging. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - placeNewlyFree: a container made free by any commit (the
+//                 settings dialog's Placement included) whose place is not in
+//                 the pane is centred there. Bench report: a new container
+//                 set to Overlay never showed -- its window's screen place
+//                 was read as a place in the pane. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Free containers size freely while the main pan area is off
+//                 (ContainerWidget::setFreeSizing). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-04 - Main pan area off: the Top edge takes no drops (the top of
+//                 the canvas places containers), and createContainer gives a
+//                 new free container a centred place. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-04 - Canvas background colour per workspace (canvasColorChanged
+//                 follows each reconcile). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-04 - Pan container plan phase 2: WorkspaceArrangement::panAreaHidden,
+//                 the Containers > Show Main Pan Area switch, per workspace.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-07 - setTransmitting lays the edge strips out again (content
 //                 hints and strip layout, under the reconcile guard): a
 //                 container shown only on transmit or only on receive opens
@@ -366,6 +402,9 @@ mw0lge@grange-lane.co.uk
 #include <QJsonArray>
 #include <QEvent>
 #include <QUuid>
+#include <QMouseEvent>
+#include <QRubberBand>
+#include <QShortcut>
 #include <algorithm>
 #include "ContainerContentHost.h"
 #include "ContainerContentRegistry.h"
@@ -643,6 +682,7 @@ CommitResult ContainerManager::commitWorkspace(const WorkspaceDocument& document
         hideRevealHeaders(saved);
     }
     recordHomes(saved);
+    placeNewlyFree(saved);
     const CommitResult result = m_store->commit(saved, expectedRevision);
     if (result.status != CommitStatus::Saved) {
         m_storageError = result.error;
@@ -697,6 +737,54 @@ void ContainerManager::recordHomes(WorkspaceDocument& saved) const
             }
         }
         d.home = home;
+    }
+}
+
+// A Blank Canvas (main pan area off) docks nothing: every drop places the
+// container free (JJ, 2026-12-05). With the pans shown, every edge docks.
+void ContainerManager::applyEdgeDocking(bool offered)
+{
+    if (!m_edgeArea) {
+        return;
+    }
+    for (DockEdge edge : {DockEdge::Left, DockEdge::Right, DockEdge::Top, DockEdge::Bottom}) {
+        m_edgeArea->setEdgeTargetable(edge, offered);
+    }
+}
+
+void ContainerManager::placeNewlyFree(WorkspaceDocument& saved) const
+{
+    if (!m_store || !m_dockParent || !dockParentLaidOut()) {
+        return;
+    }
+    const QRect pane(QPoint(), m_dockParent->size());
+    const WorkspaceDocument before = m_store->snapshot();
+    for (ContainerDocument& d : saved.containers) {
+        if (d.dockMode != DockMode::OverlayDocked) {
+            continue;
+        }
+        const auto was = std::find_if(before.containers.cbegin(), before.containers.cend(),
+                                      [&d](const ContainerDocument& b) { return b.id == d.id; });
+        const bool becameFree = was == before.containers.cend() || was->dockMode != DockMode::OverlayDocked;
+        // A place made for the pane as it will be (a strip drop: the strip
+        // closes behind the container) is judged against that pane.
+        const QRect placedFor = d.geometryPane ? QRect(QPoint(), *d.geometryPane) : pane;
+        if (!becameFree || (d.geometry.isValid() && placedFor.contains(d.geometry))) {
+            continue;
+        }
+        // As Place Free puts one: its size where known, in the middle, off
+        // any spot another free container has.
+        constexpr QSize kFallback(360, 300);
+        QSize size = d.geometry.isValid() ? d.geometry.size() : kFallback;
+        if (const ContainerWidget* c = container(d.id); !d.geometry.isValid() && c && c->width() > 0) {
+            size = c->size();
+        }
+        size = size.boundedTo(pane.size());
+        const QPoint origin(qMax(0, (pane.width() - size.width()) / 2),
+                            qMax(0, (pane.height() - size.height()) / 2));
+        d.geometry = defaultFreeRect(QRect(origin, size), d.id);
+        d.geometryPane.reset();
+        d.screen.reset();
     }
 }
 
@@ -969,6 +1057,9 @@ void ContainerManager::onMainWindowStateChanged(Qt::WindowStates state)
 }
 bool ContainerManager::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == m_dockParent && handleSelectionBand(event)) {
+        return true;
+    }
     if (event->type() == QEvent::Show) {
         // Bench fix: whatever shows a window (a reconcile, the end of a
         // transmit, Containers > Hidden, the main window restored), it is
@@ -1270,6 +1361,33 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
                     [this, id = d.id](DockEdge edge) { moveContainerToEdge(id, edge); });
             connect(c, &ContainerWidget::placeFreeRequested, this,
                     [this, id = d.id] { placeContainerFree(id); });
+            connect(c, &ContainerWidget::groupSelectClicked, this,
+                    [this, id = d.id] { toggleGroupSelected(id); });
+            // Group move: dragging a selected container takes the others
+            // along by the same offset (applied to each from where it began).
+            connect(c, &ContainerWidget::edgeDragStarted, this, [this, id = d.id] {
+                m_groupDrag = arranging() && m_groupSelection.contains(id) && m_groupSelection.size() > 1;
+                if (!m_groupDrag) { return; }
+                m_groupDragId = id;
+                m_groupStart.clear();
+                for (const QString& selected : std::as_const(m_groupSelection)) {
+                    if (ContainerWidget* member = container(selected)) {
+                        m_groupStart.insert(selected, member->pos());
+                    }
+                }
+            });
+            connect(c, &ContainerWidget::edgeDragMoved, this, [this, id = d.id](const QPoint&) {
+                if (!m_groupDrag || id != m_groupDragId) { return; }
+                if (ContainerWidget* dragged = container(id)) {
+                    moveGroupBy(dragged->pos() - m_groupStart.value(id));
+                }
+            });
+            connect(c, &ContainerWidget::edgeDragCancelled, this, [this, id = d.id] {
+                if (!m_groupDrag || id != m_groupDragId) { return; }
+                moveGroupBy(QPoint());
+                m_groupDrag = false;
+                m_groupStart.clear();
+            });
             connect(c, &ContainerWidget::edgeDragStarted, this, [this, id = d.id] {
                 if (edgeMode()) {
                     m_edgeDragId = id;
@@ -1335,6 +1453,16 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
                 // The one drop rule needs the edge area to judge a release.
                 c->setArrangeDropRule(edgeMode());
                 c->setGridAlignment(document.arrangement.gridAlignment ? kWorkspaceSnapGridPx : 0);
+                // Every Place Free container sizes freely, in width and
+                // height (JJ, 2026-12-05); docked and floating ones stay as
+                // wide as their content (JJ, 2026-10-08).
+                c->setFreeSizing(d.dockMode == DockMode::OverlayDocked);
+                // No Move to Edge on a Blank Canvas.
+                c->setEdgeMovesOffered(!document.arrangement.panAreaHidden);
+                // Container zoom belongs to a free container; docked or
+                // floating it shows at 1 and keeps the value for its return.
+                c->setContentZoom(d.dockMode == DockMode::OverlayDocked
+                                  ? d.config.value(QStringLiteral("zoom")).toDouble(1.0) : 1.0);
             }
             c->setContainerEnabled(d.config.value("enabled").toBool(true));
             c->setShowOnRx(d.config.value("showOnRx").toBool(true)); c->setShowOnTx(d.config.value("showOnTx").toBool(true));
@@ -1342,7 +1470,9 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             c->setContainerHidesWhenRxNotUsed(d.config.value("hidesWhenRxNotUsed").toBool(false));
             c->setBackgroundColor(QColor(d.config.value("backgroundColor").toString("#0f0f1a")));
             c->setClearFloatingBackground(d.config.value("clearFloatingBackground").toBool(false));
-            c->setBorder(d.config.value("border").toBool(true)); c->setNoControls(d.config.value("noControls").toBool(false));
+            // Border off unless chosen (JJ, 2026-12-06).
+            c->setBorder(d.config.value(QLatin1String(ContainerWidget::kBorderConfigKey)).toBool(false));
+            c->setBorderColor(QColor(d.config.value("borderColor").toString())); c->setNoControls(d.config.value("noControls").toBool(false));
             c->setPinOnTop(d.config.value("pinOnTop").toBool(false));
         }
         propertiesNs += part.nsecsElapsed();
@@ -1450,7 +1580,7 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
         }
         if (d.autoHeight && d.dockMode != DockMode::PanelDocked && !c->isMinimised()) {
             QWidget *target = d.dockMode == DockMode::Floating ? static_cast<QWidget *>(form) : c;
-            int height=host->preferredContentHeight()+c->headerExtent();
+            int height=host->preferredContentHeight()+c->chromeExtent();
             if (const int available = availableHeightFor(target); d.layout == ContentLayout::FreeCanvas && available > 0) {
                 height = qMin(height, available);
             }
@@ -1542,6 +1672,17 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
                .arg(ms(unchangedNs), ms(timing.nsecsElapsed() - walkNs), ms(timing.nsecsElapsed()));
     m_reconciledDocument = document;
     m_haveReconciledDocument = true;
+    // Phase 2: the console's pan area follows the reconciled workspace, so
+    // a profile switch shows or hides it as that profile was saved.
+    if (const bool shown = !document.arrangement.panAreaHidden; shown != m_panAreaShownAnnounced) {
+        m_panAreaShownAnnounced = shown;
+        applyEdgeDocking(shown);
+        emit panAreaShownChanged(shown);
+    }
+    if (document.arrangement.canvasColor != m_canvasColorAnnounced) {
+        m_canvasColorAnnounced = document.arrangement.canvasColor;
+        emit canvasColorChanged(QColor(m_canvasColorAnnounced));
+    }
     emit workspaceReconciled();
 }
 void ContainerManager::setArrangeMode(bool on)
@@ -1577,6 +1718,10 @@ void ContainerManager::applyArranging()
         return;
     }
     m_arrangingApplied = on;
+    if (!on) {
+        // A group selection lives only while arranging.
+        clearGroupSelection();
+    }
     for (auto it = m_containers.cbegin(); it != m_containers.cend(); ++it) {
         if (!it.value()) {
             continue;
@@ -1618,6 +1763,7 @@ void ContainerManager::setEdgeDockArea(EdgeDockArea* area)
     if (!area) {
         return;
     }
+    applyEdgeDocking(m_panAreaShownAnnounced);
     // A dragged strip edge or extent is a geometry edit like any other.
     connect(area, &EdgeDockArea::thicknessChanged, this, [this] {
         if (m_store && !m_reconciling) {
@@ -1671,12 +1817,12 @@ void ContainerManager::applyEdgeStripContentHints(bool sideStripsOnly)
                 // side strip started narrow and widened after the window
                 // showed, moving the right-anchored free containers.
                 if (const auto* host = contentHost(c->id())) {
-                    widest = qMax(widest, host->contentMinimumWidth());
+                    widest = qMax(widest, host->contentMinimumWidth() + c->frameExtent());
                 }
                 minimumCross = qMax(minimumCross, widest);
             } else if (auto* host = contentHost(c->id())) {
                 preferredCross = qMax(preferredCross,
-                                      host->preferredContentHeight() + c->headerExtent());
+                                      host->preferredContentHeight() + c->chromeExtent());
             }
         }
         m_edgeArea->setStripContentHint(edge, minimumCross, preferredCross);
@@ -1944,6 +2090,147 @@ QSize ContainerManager::freePlacementSize(const QString& id, const ContainerDocu
     return QSize(endStrip ? qMin(c->width(), kEndStripFreeWidth) : c->width(), height);
 }
 
+QStringList ContainerManager::groupSelection() const
+{
+    QStringList ids = m_groupSelection.values();
+    ids.sort();
+    return ids;
+}
+
+void ContainerManager::setGroupSelection(const QStringList& ids)
+{
+    m_groupSelection = QSet<QString>(ids.cbegin(), ids.cend());
+    applyGroupSelection();
+}
+
+void ContainerManager::toggleGroupSelected(const QString& id)
+{
+    if (!m_groupSelection.remove(id)) {
+        m_groupSelection.insert(id);
+    }
+    applyGroupSelection();
+}
+
+void ContainerManager::clearGroupSelection()
+{
+    if (m_groupSelection.isEmpty()) {
+        return;
+    }
+    m_groupSelection.clear();
+    applyGroupSelection();
+}
+
+void ContainerManager::applyGroupSelection()
+{
+    // Only shown free containers can be in a group.
+    for (auto it = m_groupSelection.begin(); it != m_groupSelection.end();) {
+        ContainerWidget* c = container(*it);
+        it = c && c->isOverlayDocked() && !c->isHidden() ? std::next(it) : m_groupSelection.erase(it);
+    }
+    for (auto it = m_containers.cbegin(); it != m_containers.cend(); ++it) {
+        if (it.value()) {
+            it.value()->setGroupSelected(m_groupSelection.contains(it.key()));
+        }
+    }
+    if (!m_groupSelection.isEmpty() && !m_clearSelectionShortcut && m_dockParent) {
+        // Esc clears the selection, in the window the canvas is in.
+        m_clearSelectionShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), m_dockParent);
+        m_clearSelectionShortcut->setContext(Qt::WindowShortcut);
+        connect(m_clearSelectionShortcut, &QShortcut::activated, this, &ContainerManager::clearGroupSelection);
+    }
+    if (m_clearSelectionShortcut) {
+        m_clearSelectionShortcut->setEnabled(!m_groupSelection.isEmpty());
+    }
+    emit groupSelectionChanged(groupSelection());
+}
+
+QPoint ContainerManager::moveGroupBy(QPoint delta)
+{
+    if (!m_dockParent || m_groupStart.isEmpty()) {
+        return delta;
+    }
+    // The group's box where the drag began; the offset is held so all of
+    // it stays on the canvas (a group wider than the canvas keeps its left
+    // or top edge on it).
+    QRect bounds;
+    for (auto it = m_groupStart.cbegin(); it != m_groupStart.cend(); ++it) {
+        if (const ContainerWidget* c = container(it.key())) {
+            bounds |= QRect(it.value(), c->size());
+        }
+    }
+    const QSize pane = m_dockParent->size();
+    const auto hold = [](int d, int low, int high) { return high < low ? low : std::clamp(d, low, high); };
+    delta.setX(hold(delta.x(), -bounds.left(), pane.width() - bounds.right() - 1));
+    delta.setY(hold(delta.y(), -bounds.top(), pane.height() - bounds.bottom() - 1));
+    QScopedValueRollback<bool> guard(m_reconciling, true);
+    for (auto it = m_groupStart.cbegin(); it != m_groupStart.cend(); ++it) {
+        if (ContainerWidget* c = container(it.key()); c && c->pos() != it.value() + delta) {
+            c->move(it.value() + delta);
+        }
+    }
+    return delta;
+}
+
+bool ContainerManager::handleSelectionBand(QEvent* event)
+{
+    if (!m_dockParent || !arranging()) {
+        return false;
+    }
+    switch (event->type()) {
+    case QEvent::MouseButtonPress: {
+        auto* me = static_cast<QMouseEvent*>(event);
+        const QPoint at = me->position().toPoint();
+        // Only on empty canvas: a press on a container is the container's.
+        if (me->button() != Qt::LeftButton || m_dockParent->childAt(at)) {
+            return false;
+        }
+        m_bandPressed = true;
+        m_bandOrigin = at;
+        return true;
+    }
+    case QEvent::MouseMove: {
+        if (!m_bandPressed) { return false; }
+        const QPoint at = static_cast<QMouseEvent*>(event)->position().toPoint();
+        if (!m_selectionBand && (at - m_bandOrigin).manhattanLength() < QApplication::startDragDistance()) {
+            return true;
+        }
+        if (!m_selectionBand) {
+            m_selectionBand = new QRubberBand(QRubberBand::Rectangle, m_dockParent);
+        }
+        m_selectionBand->setGeometry(QRect(m_bandOrigin, at).normalized());
+        m_selectionBand->show();
+        m_selectionBand->raise();
+        return true;
+    }
+    case QEvent::MouseButtonRelease: {
+        if (!m_bandPressed) { return false; }
+        m_bandPressed = false;
+        auto* me = static_cast<QMouseEvent*>(event);
+        const bool adding = me->modifiers() & (Qt::ControlModifier | Qt::MetaModifier | Qt::ShiftModifier);
+        if (m_selectionBand && m_selectionBand->isVisible()) {
+            const QRect box = m_selectionBand->geometry();
+            m_selectionBand->hide();
+            QSet<QString> picked = adding ? m_groupSelection : QSet<QString>();
+            for (auto it = m_containers.cbegin(); it != m_containers.cend(); ++it) {
+                ContainerWidget* c = it.value();
+                if (c && c->isOverlayDocked() && c->parentWidget() == m_dockParent && c->isVisible()
+                    && c->geometry().intersects(box)) {
+                    picked.insert(it.key());
+                }
+            }
+            m_groupSelection = picked;
+            applyGroupSelection();
+        } else if (!adding) {
+            // A click on empty canvas clears the selection.
+            clearGroupSelection();
+        }
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
 void ContainerManager::setGridAlignment(bool on)
 {
     if (!m_store || m_reconciling || gridAlignment() == on) {
@@ -1959,6 +2246,39 @@ void ContainerManager::setGridAlignment(bool on)
 bool ContainerManager::gridAlignment() const
 {
     return m_store && m_store->snapshot().arrangement.gridAlignment;
+}
+
+void ContainerManager::setPanAreaShown(bool shown)
+{
+    if (!m_store || m_reconciling || panAreaShown() == shown) {
+        return;
+    }
+    WorkspaceDocument draft = m_store->snapshot();
+    draft.arrangement.panAreaHidden = !shown;
+    // The reconcile this commit runs announces the change.
+    commitWorkspace(draft, draft.revision);
+}
+
+bool ContainerManager::panAreaShown() const
+{
+    return !(m_store && m_store->snapshot().arrangement.panAreaHidden);
+}
+
+void ContainerManager::setCanvasColor(const QColor& color)
+{
+    const QString name = color.isValid() ? color.name(QColor::HexRgb) : QString();
+    if (!m_store || m_reconciling || m_store->snapshot().arrangement.canvasColor == name) {
+        return;
+    }
+    WorkspaceDocument draft = m_store->snapshot();
+    draft.arrangement.canvasColor = name;
+    // The reconcile this commit runs announces the change.
+    commitWorkspace(draft, draft.revision);
+}
+
+QColor ContainerManager::canvasColor() const
+{
+    return m_store ? QColor(m_store->snapshot().arrangement.canvasColor) : QColor();
 }
 
 void ContainerManager::showDropPreviewForTest(DockEdge edge, int index)
@@ -2066,6 +2386,25 @@ QRect ContainerManager::freeDropRect(const QRect& wanted, const QSize& pane) con
 
 void ContainerManager::finishArrangeDrop(const QString& id, const QPoint& globalPos)
 {
+    if (m_groupDrag && id == m_groupDragId) {
+        // A group lands where it was let go, all of it on the canvas: no
+        // edge or window decides it. The grid snaps the group as one.
+        m_groupDrag = false;
+        if (ContainerWidget* dragged = container(id)) {
+            QPoint delta = dragged->pos() - m_groupStart.value(id);
+            if (gridAlignment() && !(QApplication::keyboardModifiers() & Qt::AltModifier)) {
+                const QPoint at = m_groupStart.value(id) + delta;
+                delta += workspaceSnappedTopLeft(at, kWorkspaceSnapGridPx) - at;
+            }
+            moveGroupBy(delta);
+        }
+        for (auto it = m_groupStart.cbegin(); it != m_groupStart.cend(); ++it) {
+            if (container(it.key())) { rememberOperatorGeometry(it.key()); }
+        }
+        m_groupStart.clear();
+        saveState();
+        return;
+    }
     ContainerWidget* c = container(id);
     FloatingContainer* form = m_floatingForms.value(id);
     if (!c || !m_store || !m_dockParent) {
@@ -2345,7 +2684,7 @@ void ContainerManager::followContentHeight(const QString& id)
     if (!target) {
         return;
     }
-    int height = content->preferredContentHeight() + view->headerExtent();
+    int height = content->preferredContentHeight() + view->chromeExtent();
     if (const int available = availableHeightFor(target);
         placement->layout == ContentLayout::FreeCanvas && available > 0) {
         height = qMin(height, available);
@@ -2565,6 +2904,7 @@ ContainerWidget* ContainerManager::duplicateContainer(const QString& sourceId)
     // the source.
     dup->setNotes(src->notes());
     dup->setBorder(src->hasBorder());
+    dup->setBorderColor(src->borderColor());
     dup->setLocked(src->isLocked());
     dup->setContainerEnabled(src->isContainerEnabled());
     dup->setShowOnRx(src->showOnRx());
@@ -2638,6 +2978,15 @@ ContainerWidget* ContainerManager::createContainer(int rxSource, DockMode mode)
         WorkspaceDocument document = m_store->snapshot();
         ContainerDocument d; d.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         d.name = QStringLiteral("Container"); d.layout = ContentLayout::VerticalStack; d.dockMode = mode; d.config["rxSource"] = rxSource;
+        if (mode == DockMode::OverlayDocked && m_dockParent) {
+            // A new free container opens in the middle of the pane, off any
+            // spot another free container has (as Place Free puts one).
+            constexpr QSize kNewFreeSize(360, 300);
+            const QSize size = kNewFreeSize.boundedTo(m_dockParent->size());
+            const QPoint origin(qMax(0, (m_dockParent->width() - size.width()) / 2),
+                                qMax(0, (m_dockParent->height() - size.height()) / 2));
+            d.geometry = defaultFreeRect(QRect(origin, size), d.id);
+        }
         document.containers.append(d);
         if (document.mainContainerId.isEmpty()) { document.mainContainerId = d.id; }
         if (commitWorkspace(document, document.revision).status != CommitStatus::Saved) { return nullptr; }
@@ -3063,7 +3412,7 @@ bool ContainerManager::sizesWindowDifferently(const ContainerDocument& before, c
 {
     // What a window's size follows besides its geometry: whether its
     // height is its content's, and what that content and its header are.
-    static const QStringList kChromeKeys{QStringLiteral("border"), QStringLiteral("noControls")};
+    static const QStringList kChromeKeys{QLatin1String(ContainerWidget::kBorderConfigKey), QStringLiteral("noControls")};
     const bool chrome = std::any_of(kChromeKeys.cbegin(), kChromeKeys.cend(), [&before, &now](const QString& key) {
         return before.config.value(key) != now.config.value(key);
     });
@@ -3608,7 +3957,22 @@ void ContainerManager::saveState()
             if (c->rxSource() != d.config.value("rxSource").toInt(1)) { d.config["rxSource"] = c->rxSource(); }
             d.config["enabled"] = c->isContainerEnabled();
             d.config["showOnRx"] = c->showOnRx(); d.config["showOnTx"] = c->showOnTx();
-            d.config["border"] = c->hasBorder(); d.config["pinOnTop"] = c->isPinOnTop();
+            d.config[QLatin1String(ContainerWidget::kBorderConfigKey)] = c->hasBorder();
+            d.config.remove(QStringLiteral("border"));  // the old key, never drawn (kBorderConfigKey)
+            d.config["pinOnTop"] = c->isPinOnTop();
+            if (c->borderColor().isValid()) {
+                d.config["borderColor"] = c->borderColor().name(QColor::HexRgb);
+            } else {
+                d.config.remove(QStringLiteral("borderColor"));
+            }
+            if (d.dockMode == DockMode::OverlayDocked) {
+                // Container zoom, saved only while it is not 1.
+                if (std::abs(c->contentZoom() - 1.0) > 1e-3) {
+                    d.config["zoom"] = std::round(c->contentZoom() * 1000.0) / 1000.0;
+                } else {
+                    d.config.remove(QStringLiteral("zoom"));
+                }
+            }
         }
         if (m_splitter && !edgeMode()) { QJsonArray sizes; for (int size : m_splitter->sizes()) { sizes.append(size); } document.extensions["splitterSizes"] = sizes; }
         // Workspace preview: strip thickness and extents, not the splitter.

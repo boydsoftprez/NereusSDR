@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-04 - newProfile takes a NewProfileKind (Blank Canvas added, pan
+//                 container plan phase 4). J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-10-08 - Written for the workspace visual review by J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
@@ -58,7 +61,10 @@ public:
     // Shared actions. Each prompts or confirms where it must and reports
     // a failure in a message box. They return true when the profiles
     // changed.
-    static bool newProfile(WorkspaceProfiles* profiles, QWidget* parent, bool fromCurrent);
+    // What New makes: Empty, Blank Canvas (Empty with the main pan area
+    // off), or a copy of the current arrangement.
+    enum class NewProfileKind { Empty, Blank, FromCurrent };
+    static bool newProfile(WorkspaceProfiles* profiles, QWidget* parent, NewProfileKind kind);
     static bool renameProfile(WorkspaceProfiles* profiles, QWidget* parent, const QString& id);
     static bool duplicateProfile(WorkspaceProfiles* profiles, QWidget* parent, const QString& id);
     static bool removeProfile(WorkspaceProfiles* profiles, QWidget* parent, const QString& id);

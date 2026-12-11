@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-04 - New > Blank Canvas (pan container plan phase 4). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-08 - Written for the workspace visual review by J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-08 - Letter badges in the rail's pill style; long summaries
@@ -332,18 +334,25 @@ QMenu* WorkspaceProfilesDialog::createNewMenu(WorkspaceProfiles* profiles, QWidg
     menu->setObjectName(QStringLiteral("workspaceProfilesNewMenu"));
     QAction* empty = menu->addAction(QStringLiteral("Empty"));
     empty->setToolTip(QStringLiteral("A profile with no containers shown."));
+    QAction* blank = menu->addAction(QStringLiteral("Blank Canvas"));
+    blank->setObjectName(QStringLiteral("workspaceProfilesNewBlank"));
+    blank->setToolTip(QStringLiteral(
+        "One window with nothing in it, not even panadapters. Add containers where you want "
+        "them, and a Panadapter item for each waterfall you want."));
     QAction* current = menu->addAction(QStringLiteral("From Current Arrangement"));
     current->setToolTip(QStringLiteral("A copy of the arrangement on screen now."));
     const QPointer<WorkspaceProfiles> guard(profiles);
     QObject::connect(empty, &QAction::triggered, menu,
-                     [guard, parent]() { newProfile(guard, parent, false); });
+                     [guard, parent]() { newProfile(guard, parent, NewProfileKind::Empty); });
+    QObject::connect(blank, &QAction::triggered, menu,
+                     [guard, parent]() { newProfile(guard, parent, NewProfileKind::Blank); });
     QObject::connect(current, &QAction::triggered, menu,
-                     [guard, parent]() { newProfile(guard, parent, true); });
+                     [guard, parent]() { newProfile(guard, parent, NewProfileKind::FromCurrent); });
     return menu;
 }
 
 bool WorkspaceProfilesDialog::newProfile(WorkspaceProfiles* profiles, QWidget* parent,
-                                         bool fromCurrent)
+                                         NewProfileKind kind)
 {
     if (!profiles) {
         return false;
@@ -354,7 +363,9 @@ bool WorkspaceProfilesDialog::newProfile(WorkspaceProfiles* profiles, QWidget* p
     if (!ok || name.isEmpty()) {
         return false;
     }
-    const auto r = fromCurrent ? profiles->createFromCurrent(name) : profiles->createEmpty(name);
+    const auto r = kind == NewProfileKind::FromCurrent ? profiles->createFromCurrent(name)
+                 : kind == NewProfileKind::Blank       ? profiles->createBlank(name)
+                                                       : profiles->createEmpty(name);
     reportFailure(parent, QStringLiteral("Creating the profile"), r);
     return r.ok();
 }
