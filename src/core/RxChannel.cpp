@@ -848,9 +848,9 @@ void RxChannel::requestAgcReadBack(QObject* context,
         });
 }
 
-void RxChannel::setAgcThreshold(int dBu)
+void RxChannel::setAgcThreshold(int dBu, bool force)
 {
-    if (dBu == m_agcThreshold.load()) {
+    if (!force && dBu == m_agcThreshold.load()) {
         return;
     }
 
@@ -859,7 +859,7 @@ void RxChannel::setAgcThreshold(int dBu)
 #ifdef HAVE_WDSP
     // The rate is read here, on the owner's thread, where it changes.
     const int sampleRate = m_sampleRate;
-    runKeyed(laneParameter("setAgcThreshold"), 0, [=, this]() {
+    auto apply = [=, this]() {
         // From Thetis Project Files/Source/Console/console.cs:45976-45977
         //   size = (double)specRX.GetSpecRX(0).FFTSize;  // 4096
         //   WDSP.SetRXAAGCThresh(WDSP.id(0, 0), agc_thresh_point, size, sample_rate_rx1);
@@ -873,7 +873,13 @@ void RxChannel::setAgcThreshold(int dBu)
         SetRXAAGCThresh(m_channelId, static_cast<double>(dBu),
                         kDspSize,
                         static_cast<double>(sampleRate));
-    });
+    };
+    if (force) {
+        // A restore must follow the filter and all other AGC writes already posted.
+        runOrdered(std::move(apply));
+    } else {
+        runKeyed(laneParameter("setAgcThreshold"), 0, std::move(apply));
+    }
 #else
     Q_UNUSED(dBu);
 #endif
@@ -3103,7 +3109,8 @@ void RxChannel::finishPendingStop()
 
 void RxChannel::processIq(float* inI, float* inQ,
                           float* outI, float* outQ,
-                          int sampleCount, int outSampleCount)
+                          int sampleCount, int outSampleCount,
+                          [[maybe_unused]] float* wdspInputPeak)
 {
     // fexchange2 writes outSampleCount samples (WDSP's decimated output
     // rate) which may be smaller than sampleCount (input rate). Post-WDSP
@@ -3206,6 +3213,15 @@ void RxChannel::processIq(float* inI, float* inQ,
             case NereusSDR::NbMode::NB2: xnobEXTF(m_channelId, inI, inQ); break;
             case NereusSDR::NbMode::Off: /* no-op */                      break;
         }
+    }
+
+    if (wdspInputPeak) {
+        float peak = 0.0f;
+        for (int i = 0; i < sampleCount; ++i) {
+            const float magnitude = inI[i] * inI[i] + inQ[i] * inQ[i];
+            if (std::isfinite(magnitude)) { peak = std::max(peak, magnitude); }
+        }
+        *wdspInputPeak = std::sqrt(peak);
     }
 
     // Main WDSP processing: demod, AGC, NR, ANF, filter, EQ, audio panel.

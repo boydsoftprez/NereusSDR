@@ -2456,6 +2456,22 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     , m_wdspEngine(new WdspEngine(this))
 {
     m_role = role;
+    m_audioEngine->setRxDiagnosticContext([this](int id) -> QString {
+        const RxChannel* ch = m_wdspEngine->rxChannel(id);
+        if (!ch) { return {}; }
+        return QStringLiteral(" [WDSP requested: DDC centre=%1 Hz; shift=%2 Hz; mode=%3; "
+                              "filter=%4..%5 Hz; AGC mode=%6 threshold=%7; "
+                              "squelch enabled=%8 threshold=%9 dB]")
+            .arg(ch->notchTuneFrequencyHz(), 0, 'f', 1)
+            .arg(ch->shiftOffsetHz(), 0, 'f', 1)
+            .arg(static_cast<int>(ch->mode()))
+            .arg(ch->filterLow(), 0, 'f', 1)
+            .arg(ch->filterHigh(), 0, 'f', 1)
+            .arg(static_cast<int>(ch->agcMode()))
+            .arg(ch->agcThreshold())
+            .arg(ch->squelchEnabled())
+            .arg(ch->squelchThresholdDb());
+    });
     // F3: an injected idle sender takes the same wiring at the existing
     // wireCwxSender call below; there is no live replacement path.
     m_cwxSender = std::move(senderForTest);
@@ -13220,7 +13236,6 @@ bool RadioModel::pushSliceStateToChannel(SliceModel* slice, RxChannel* rxCh, boo
     rxCh->setAgcTop(slice->rfGain());
     if (!alive()) { return false; }
     // AGC advanced — push slice state to WDSP (Stage 2)
-    rxCh->setAgcThreshold(slice->agcThreshold());
     rxCh->setAgcHang(slice->agcHang());
     rxCh->setAgcSlope(slice->agcSlope());
     rxCh->setAgcAttack(slice->agcAttack());
@@ -13228,6 +13243,8 @@ bool RadioModel::pushSliceStateToChannel(SliceModel* slice, RxChannel* rxCh, boo
     rxCh->setAgcHangThreshold(slice->agcHangThreshold());
     rxCh->setAgcFixedGain(slice->agcFixedGain());
     rxCh->setAgcMaxGain(slice->agcMaxGain());
+    rxCh->setAgcThreshold(slice->agcThreshold(), /*force=*/true);
+    syncRfGainFromAgcTop(slice, rxCh, false);
     // NB mode is per-band, and so is the detailed tuning beside
     // it. The tuning pass-through was removed 2026-04-22 in favour
     // of NbFamily seeding from radio-global AppSettings, but the
@@ -21421,7 +21438,10 @@ void RadioModel::onBandButtonClicked(SliceModel* slice, Band band)
     if (slice->hasSettingsFor(band)) {
         // Second+ visit: restore last-used state for the clicked band. The
         // step is one per slice and stays what it is.
-        slice->restoreFromSettingsForBandChange(band);
+        restoreBandMemory(slice, band, [&] {
+            slice->restoreFromSettingsForBandChange(band);
+            return true;
+        });
         return;
     }
 
@@ -21447,11 +21467,11 @@ void RadioModel::onBandButtonClicked(SliceModel* slice, Band band)
     // then freq (console.cs:5886/5911 [v2.10.3.13]); both orderings
     // produce the same end state, but the freq-first order exposes the
     // Alex switch earlier in the signal chain.
-    slice->setFrequency(seed.frequencyHz);
-    slice->setDspMode(seed.mode);
-    if (!sliceKeysAreHeld(slice->sliceIndex())) {
-        slice->saveToSettings(band);   // Bake seed for next visit.
-    }
+    restoreBandMemory(slice, band, [&] {
+        slice->setFrequency(seed.frequencyHz);
+        slice->setDspMode(seed.mode);
+        return true;
+    });
 }
 
 QString RadioModel::retuneRefusalFor(const SliceModel* slice, double frequencyHz) const
@@ -21477,6 +21497,32 @@ QString RadioModel::retuneRefusalFor(const SliceModel* slice, double frequencyHz
         .arg(slice->sliceLetter())
         .arg(slice->frequency() / 1.0e6, 0, 'f', 4)
         .arg(placement.reason);
+}
+
+bool RadioModel::restoreBandMemory(SliceModel* slice, Band band,
+                                   const std::function<bool()>& restore)
+{
+    const int id = slice->sliceIndex();
+    const int threshold = slice->storedAgcThreshold(band).value_or(slice->agcThreshold());
+    const bool maySave = m_role != Role::Remote && !sliceKeysAreHeld(id);
+    {
+        const QScopedValueRollback<int> restoring(m_restoringBandSettingsSliceId, id);
+        if (!restore()) { return false; }
+        if (maySave) {
+            const QScopedValueRollback<bool> syncing(m_syncingAgc, true);
+            slice->setAgcThreshold(threshold);
+            if (RxChannel* channel = m_wdspEngine->rxChannel(id)) {
+                channel->setAgcThreshold(threshold, /*force=*/true);
+                // Invalidate readbacks queued by the RF gain during the restore.
+                syncRfGainFromAgcTop(slice, channel, false);
+            }
+        }
+    }
+    if (maySave) {
+        saveBandMemory(slice, band);
+        scheduleSettingsSave(slice);
+    }
+    return true;
 }
 
 void RadioModel::saveBandMemory(SliceModel* slice, Band band)
@@ -26868,6 +26914,7 @@ void RadioModel::pushNotchOrigin(SliceModel* slice, RxChannel* ch,
     // that produced this.
     ch->setNotchTuneFrequency(streamCentreHz);
     ch->setShiftFrequency(composedShiftHz(slice, streamCentreHz));
+    m_audioEngine->scheduleRxTuningDiagnostic();
 }
 
 double RadioModel::composedShiftHz(const SliceModel* slice) const
@@ -30901,6 +30948,9 @@ void RadioModel::scheduleSettingsSave(SliceModel* slice)
     }
     if (!slice) {
         slice = m_activeSlice;
+    }
+    if (slice && slice->sliceIndex() == m_restoringBandSettingsSliceId) {
+        return;
     }
     // A protected layout holds back its own record (flushPendingSettingsSave),
     // not the keys of the receivers that are running. Only a letter the

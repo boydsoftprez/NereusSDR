@@ -480,7 +480,7 @@ public:
     // From Thetis Project Files/Source/Console/radio.cs:1037-1124
     // From Thetis Project Files/Source/Console/console.cs:45977
     int agcThreshold() const { return m_agcThreshold.load(); }
-    void setAgcThreshold(int dBu);
+    void setAgcThreshold(int dBu, bool force = false);
 
     int agcHang() const { return m_agcHang.load(); }
     void setAgcHang(int ms);
@@ -1004,6 +1004,8 @@ public:
 
     // --- Squelch carry (single unified squelch for state round-trip) ---
     // Carry-only; per-mode squelch (SSQL/AMSQ/FMSQ) is still the primary API.
+    bool squelchEnabled() const { return m_squelchEnabled; }
+    int squelchThresholdDb() const { return m_squelchThresholdDb; }
     void setSquelchEnabled(bool enabled);
     void setSquelchThreshold(int thresholdDb);
 
@@ -1179,7 +1181,8 @@ public:
     //                zero-padded tail.
     void processIq(float* inI, float* inQ,
                    float* outI, float* outQ,
-                   int sampleCount, int outSampleCount = -1);
+                   int sampleCount, int outSampleCount = -1,
+                   float* wdspInputPeak = nullptr);
 
     // --- Metering ---
 
