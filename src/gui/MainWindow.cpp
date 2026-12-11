@@ -1714,6 +1714,7 @@ warren@wpratt.com
 #include "gui/hotkeys/devices/AndromedaPanel.h"
 #include "gui/hotkeys/DeckLink.h"
 #include "gui/hotkeys/devices/DeviceInput.h"
+#include "gui/setup/hardware/UsbBcdOutput.h"
 #include "gui/hotkeys/HotKeyStateFeed.h"
 #include "gui/hotkeys/HotKeyDispatcher.h"
 #include "gui/hotkeys/KeyboardRouter.h"
@@ -2251,6 +2252,11 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
 
     traceStartup("before building UI");
     buildUI();
+#ifdef Q_OS_WIN
+    if (m_radioModel->ownsLocalDsp() && DeviceInput::realDevicesAllowed()) {
+        new UsbBcdOutput(m_radioModel);
+    }
+#endif
     traceStartup("after building UI");
     // Rotor other-programs plan Task 1: with "Let other programs on this
     // computer turn the rotor" saved on, the window listens from startup.

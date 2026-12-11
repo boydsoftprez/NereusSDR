@@ -215,9 +215,6 @@ private:
     std::array<std::array<QCheckBox*, kActionCount>, kPinCount> m_actionChecks{};
 
     // USB BCD
-    QCheckBox* m_usbBcdEnabled{nullptr};
-    QComboBox* m_usbBcdFormat{nullptr};
-    QCheckBox* m_usbBcdInvert{nullptr};
 
     // External PA
     QComboBox* m_extPaModel{nullptr};

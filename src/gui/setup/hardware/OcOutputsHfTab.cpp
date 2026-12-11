@@ -87,6 +87,7 @@
 //============================================================================================//
 
 #include "OcOutputsHfTab.h"
+#include "UsbBcdOutput.h"
 #include "IndicatorColumn.h"
 #include "HardwareTransmitGate.h"
 #include "gui/UnbuiltFeatures.h"
@@ -317,46 +318,65 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
         {
             auto* bcdGroup = new QGroupBox(tr("USB BCD output"), this);
             bcdGroup->setObjectName(QStringLiteral("ocUsbBcdGroup"));
-            // R-R3-49: saved but not applied; hidden until it is.
-            UnbuiltFeatures::hideUnlessBuilt(bcdGroup, UnbuiltFeature::OcExtras);
             auto* bcdLayout = new QVBoxLayout(bcdGroup);
+            auto* enabled = new QCheckBox(tr("Enable BCD"), bcdGroup);
+            bcdLayout->addWidget(enabled);
 
-            m_usbBcdEnabled = new QCheckBox(tr("Enable BCD"), bcdGroup);
-            bcdLayout->addWidget(m_usbBcdEnabled);
+            auto* adapterRow = new QHBoxLayout();
+            adapterRow->addWidget(new QLabel(tr("FTDI serial number:"), bcdGroup));
+            auto* adapter = new QComboBox(bcdGroup);
+            applyComboStyle(adapter);
+            adapterRow->addWidget(adapter, 1);
+            auto* scan = new QPushButton(tr("Refresh"), bcdGroup);
+            adapterRow->addWidget(scan);
+            bcdLayout->addLayout(adapterRow);
 
-            auto* fmtRow = new QHBoxLayout();
-            fmtRow->addWidget(new QLabel(tr("Format:"), bcdGroup));
-            m_usbBcdFormat = new QComboBox(bcdGroup);
-            applyComboStyle(m_usbBcdFormat);
-            m_usbBcdFormat->setMinimumWidth(120);
-            m_usbBcdFormat->setMaximumWidth(160);
-            m_usbBcdFormat->addItem(tr("4-bit binary"));
-            m_usbBcdFormat->addItem(tr("BCD"));
-            fmtRow->addWidget(m_usbBcdFormat);
-            bcdLayout->addLayout(fmtRow);
+            auto* status = new QLabel(bcdGroup);
+            status->setWordWrap(true);
+            bcdLayout->addWidget(status);
 
-            m_usbBcdInvert = new QCheckBox(tr("Invert"), bcdGroup);
-            bcdLayout->addWidget(m_usbBcdInvert);
+            const QString prefix = QStringLiteral("hardware/oc/usbBcd/");
+            auto& settings = AppSettings::instance();
+            enabled->setChecked(settings.value(prefix + QStringLiteral("enabled")).toBool());
+            auto* const output = m_model ? m_model->findChild<UsbBcdOutput*>() : nullptr;
+            if (output) {
+                status->setText(output->status());
+                connect(output, &UsbBcdOutput::statusChanged, status, &QLabel::setText);
+                const auto refreshAdapters = [adapter, output, prefix] {
+                    const QSignalBlocker blocker(adapter);
+                    const QString saved = AppSettings::instance().value(prefix + QStringLiteral("serial")).toString();
+                    adapter->clear();
+                    adapter->addItem(tr("Select an FTDI adapter"), QString());
+                    for (const QString& name : output->devices()) { adapter->addItem(name, name); }
+                    if (!saved.isEmpty() && adapter->findData(saved) < 0) {
+                        adapter->addItem(tr("%1 (not detected)").arg(saved), saved);
+                    }
+                    adapter->setCurrentIndex(saved.isEmpty() ? 0 : adapter->findData(saved));
+                };
+                refreshAdapters();
+                connect(scan, &QPushButton::clicked, bcdGroup, refreshAdapters);
 
-            bcdLayout->addStretch();
-
-            // Wire BCD controls → AppSettings (direct; not routed via OcMatrix)
-            connect(m_usbBcdEnabled, &QCheckBox::toggled, this, [this](bool v) {
-                if (m_syncing) { return; }
-                AppSettings::instance().setValue(
-                    QStringLiteral("hardware/oc/usbBcd/enabled"), v);
-            });
-            connect(m_usbBcdFormat, QOverload<int>::of(&QComboBox::currentIndexChanged),
-                    this, [this](int idx) {
-                        if (m_syncing) { return; }
-                        AppSettings::instance().setValue(
-                            QStringLiteral("hardware/oc/usbBcd/format"), idx);
-                    });
-            connect(m_usbBcdInvert, &QCheckBox::toggled, this, [this](bool v) {
-                if (m_syncing) { return; }
-                AppSettings::instance().setValue(
-                    QStringLiteral("hardware/oc/usbBcd/invert"), v);
-            });
+                const auto store = [prefix, output](const QString& key, const QVariant& value) {
+                    AppSettings::instance().setValue(prefix + key, value);
+                    output->configurationChanged();
+                };
+                adapter->setEnabled(enabled->isChecked());
+                scan->setEnabled(enabled->isChecked());
+                connect(enabled, &QCheckBox::toggled, bcdGroup, [store, adapter, scan](bool value) {
+                    store(QStringLiteral("enabled"), value);
+                    if (!value) {
+                        adapter->setCurrentIndex(0);
+                        store(QStringLiteral("serial"), QString());
+                    }
+                    adapter->setEnabled(value);
+                    scan->setEnabled(value);
+                });
+                connect(adapter, &QComboBox::currentIndexChanged, bcdGroup, [store, adapter] {
+                    store(QStringLiteral("serial"), adapter->currentData());
+                });
+            } else {
+                bcdGroup->hide();
+            }
 
             bottomRow->addWidget(bcdGroup, 1);
         }
