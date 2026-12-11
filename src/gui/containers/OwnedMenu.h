@@ -23,6 +23,10 @@
 //                 Claude Code.
 //   2026-10-22 - Points to ScopedChildWidget.h. J.J. Boyd (KG4VCF), with
 //                 AI-assisted transformation via Claude Code.
+//   2026-12-04 - Parent the menu to the owner's top-level window, so a native
+//                 child container is not its QWidgetWindow popup parent (the
+//                 "must be a top level window" warning and the menu hang).
+//                 Joe Torrey (WD5Y), AI-assisted via OpenCode.
 // =================================================================
 
 #pragma once
@@ -44,7 +48,13 @@ class OwnedMenu
 {
 public:
     explicit OwnedMenu(QWidget* owner)
-        : m_menu(new QMenu(owner))
+        // Parent to the owner's top-level window, not to the owner itself.
+        // A container can be a native child window; a QMenu parented to it
+        // makes Qt treat the container's QWidgetWindow as a popup parent
+        // ("must be a top level window") and can hang the menu's nested
+        // event loop. The top-level parent keeps the menu alive if the
+        // container is deleted by an action while the menu is open.
+        : m_menu(new QMenu(owner ? owner->window() : nullptr))
     {
     }
     ~OwnedMenu()
