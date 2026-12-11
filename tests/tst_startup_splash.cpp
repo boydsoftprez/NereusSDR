@@ -14,6 +14,7 @@
 // =================================================================
 #include <QtTest>
 #include <QDialog>
+#include <QImage>
 #include <QTimer>
 
 #include "gui/StartupSplash.h"
@@ -59,6 +60,7 @@ private slots:
         for (int step = 1; step <= int(StartupStep::Connecting); ++step) {
             splash.setStep(StartupStep(step));
             QVERIFY2(splash.progress() > last, qPrintable(splash.stepText()));
+            QCOMPARE(splash.progress(), step * StartupSplash::kProgressMax / (int(StartupStep::Connecting) + 1));
             QVERIFY(splash.stepText() != lastText);
             last = splash.progress();
             lastText = splash.stepText();
@@ -110,6 +112,27 @@ private slots:
         QVERIFY(size.height() <= 840);
         QVERIFY(size.width() <= 1536);
         QVERIFY(size.width() >= 640);
+    }
+
+    void circularArtworkLeavesItsCornersTransparent()
+    {
+        StartupSplash splash(QRect(0, 0, 1920, 1080), 2.0);
+        QImage snapshot(splash.size(), QImage::Format_ARGB32_Premultiplied);
+        snapshot.fill(Qt::transparent);
+        splash.render(&snapshot);
+        QCOMPARE(snapshot.width(), snapshot.height());
+        const int edge = snapshot.width() - 1;
+        QCOMPARE(snapshot.pixelColor(0, 0).alpha(), 0);
+        QCOMPARE(snapshot.pixelColor(edge, 0).alpha(), 0);
+        QCOMPARE(snapshot.pixelColor(0, edge).alpha(), 0);
+        QCOMPARE(snapshot.pixelColor(edge, edge).alpha(), 0);
+        QCOMPARE(snapshot.pixelColor(edge / 2, edge / 2).alpha(), 255);
+
+        splash.setStep(StartupStep::SettingUpApplets);
+        snapshot.fill(Qt::transparent);
+        splash.render(&snapshot, QPoint(), QRegion(), QWidget::IgnoreMask);
+        QVERIFY(snapshot.pixelColor(edge / 2, 7).green() > 200);
+        QVERIFY(snapshot.pixelColor(7, edge / 2).green() < 150);
     }
 
     // The splash belongs to launch: a later window (a Core switch) is told

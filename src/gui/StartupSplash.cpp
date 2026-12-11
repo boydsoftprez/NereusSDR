@@ -35,6 +35,9 @@
 //               it shows on Linux too. The Qt event loop still does not
 //               run. J.J. Boyd (KG4VCF), AI-assisted via Claude Code /
 //               Opus 5.5.
+//   2026-12-06: A round splash with a progress ring that fills one step at a
+//               time as startup goes on. DH1KLM, AI-assisted via OpenAI
+//               Codex.
 // =================================================================
 
 #include "gui/StartupSplash.h"
@@ -45,13 +48,12 @@
 #include <QApplication>
 #include <QDialog>
 #include <QEvent>
-#include <QFrame>
 #include <QGuiApplication>
-#include <QLabel>
+#include <QPainter>
+#include <QPainterPath>
 #include <QPixmap>
-#include <QProgressBar>
+#include <QRegion>
 #include <QScreen>
-#include <QVBoxLayout>
 
 #include <algorithm>
 #include <array>
@@ -72,38 +74,19 @@ constexpr int kImageEdgeMin = 96;
 // The splash-sized copy of the picture, and the full one for screens whose
 // pixel ratio wants more pixels than the copy has.
 constexpr int kSplashAssetEdge = 640;
-// The border around the picture, and the gap inside it.
-constexpr int kBorderPx = 4;
-constexpr int kBorderGapPx = 4;
-constexpr int kFrameExtra = 2 * (kBorderPx + kBorderGapPx);
-// The band under the picture: the step line, then the bar.
-constexpr int kBandMarginX = 12;
-constexpr int kBandMarginY = 8;
-constexpr int kStatusHeight = 22;
 constexpr int kStatusFontPx = 14;
-constexpr int kBandSpacing = 6;
-constexpr int kBarHeight = 8;
-constexpr int kBandHeight = 2 * kBandMarginY + kStatusHeight + kBandSpacing + kBarHeight;
-
-struct StepInfo {
-    const char* text;
-    // The bar when this step starts: the share of startup the steps before
-    // it took, weighted by rough cost (the saved layout and the applets are
-    // most of it), in thousandths.
-    int progressAtStart;
-};
 
 // In StartupStep order.
-constexpr std::array<StepInfo, 9> kSteps{{
-    {"Starting up", 0},
-    {"Building panels", 50},
-    {"Adding meters and controls", 250},
-    {"Restoring your layout", 400},
-    {"Setting up applets", 650},
-    {"Finishing the workspace", 850},
-    {"Building menus", 880},
-    {"Restoring the window", 920},
-    {"Connecting to the radio", 960},
+constexpr std::array<const char*, 9> kSteps{{
+    "Starting up",
+    "Building panels",
+    "Adding meters and controls",
+    "Restoring your layout",
+    "Setting up applets",
+    "Finishing the workspace",
+    "Building menus",
+    "Restoring the window",
+    "Connecting to the radio",
 }};
 
 QRect primaryAvailable()
@@ -114,12 +97,22 @@ QRect primaryAvailable()
     return QRect(0, 0, 1280, 800);
 }
 
+QRectF ringRect(int width)
+{
+    const qreal inset = width * (7.0 / 600.0);
+    return QRectF(0, 0, width, width).adjusted(inset, inset, -inset, -inset);
+}
+
+qreal ringWidth(int width)
+{
+    return std::max(2.0, width * (5.0 / 600.0));
+}
+
 int imageEdgeFor(const QRect& available)
 {
     const int maxWidth = int(available.width() * kScreenShare);
     const int maxHeight = int(available.height() * kScreenShare);
-    const int edge = std::min({kImageEdgeMax, maxWidth - kFrameExtra,
-                               maxHeight - kFrameExtra - kBandHeight});
+    const int edge = std::min({kImageEdgeMax, maxWidth, maxHeight});
     return std::max(kImageEdgeMin, edge);
 }
 
@@ -144,7 +137,7 @@ bool StartupSplash::claimLaunch()
 QSize StartupSplash::sizeFor(const QRect& available)
 {
     const int edge = imageEdgeFor(available);
-    return QSize(edge + kFrameExtra, edge + kFrameExtra + kBandHeight);
+    return QSize(edge, edge);
 }
 
 StartupSplash::StartupSplash(QRect available, qreal dpr)
@@ -159,7 +152,9 @@ StartupSplash::StartupSplash(QRect available, qreal dpr)
     // The window is shown before the splash goes, but a splash must never
     // be what quits the application.
     setAttribute(Qt::WA_QuitOnClose, false);
-    setStyleSheet(QStringLiteral("background: #000000;"));
+#if !defined(Q_OS_WIN)
+    setAttribute(Qt::WA_TranslucentBackground);
+#endif
 
     if (available.isEmpty()) {
         available = primaryAvailable();
@@ -177,64 +172,30 @@ StartupSplash::StartupSplash(QRect available, qreal dpr)
     // NereusSDR name; the app icon (NereusSDR.png) stays plain.
     const int edge = imageEdgeFor(available);
     const int physicalEdge = qRound(edge * dpr);
-    QPixmap photo(physicalEdge <= kSplashAssetEdge
+    m_photo = QPixmap(physicalEdge <= kSplashAssetEdge
                       ? QStringLiteral(":/icons/NereusSDR-splash.png")
                       : QStringLiteral(":/icons/NereusSDR-splash-1024.png"));
-    if (photo.width() != physicalEdge) {
-        photo = photo.scaled(physicalEdge, physicalEdge, Qt::KeepAspectRatio,
+    if (m_photo.width() != physicalEdge) {
+        m_photo = m_photo.scaled(physicalEdge, physicalEdge, Qt::KeepAspectRatio,
                              Qt::SmoothTransformation);
     }
-    photo.setDevicePixelRatio(dpr);
-
-    auto* frame = new QFrame(this);
-    frame->setObjectName(QStringLiteral("splashFrame"));
-    frame->setStyleSheet(QStringLiteral(
-        "QFrame#splashFrame { border: %1px solid #7ef6ff; background: #000000; }")
-                             .arg(kBorderPx));
-    auto* frameLayout = new QVBoxLayout(frame);
-    frameLayout->setContentsMargins(kBorderGapPx, kBorderGapPx, kBorderGapPx, kBorderGapPx);
-    auto* image = new QLabel(frame);
-    image->setPixmap(photo);
-    image->setAlignment(Qt::AlignCenter);
-    image->setFixedSize(edge, edge);
-    frameLayout->addWidget(image);
-
-    auto* band = new QWidget(this);
-    band->setFixedHeight(kBandHeight);
-    auto* bandLayout = new QVBoxLayout(band);
-    bandLayout->setContentsMargins(kBandMarginX, kBandMarginY, kBandMarginX, kBandMarginY);
-    bandLayout->setSpacing(kBandSpacing);
-
-    m_status = new QLabel(band);
-    m_status->setAlignment(Qt::AlignCenter);
-    m_status->setFixedHeight(kStatusHeight);
-    m_status->setMinimumWidth(0);
-    m_status->setStyleSheet(QStringLiteral(
-        "QLabel { color: #e7fbff; background: #000000; font-size: %1px; }")
-                                .arg(kStatusFontPx));
-    bandLayout->addWidget(m_status);
-
-    m_bar = new QProgressBar(band);
-    m_bar->setRange(0, kProgressMax);
-    m_bar->setValue(0);
-    m_bar->setTextVisible(false);
-    m_bar->setFixedHeight(kBarHeight);
-    m_bar->setStyleSheet(QStringLiteral(
-        "QProgressBar { border: 1px solid #1f3a40; border-radius: 3px; background: #0b1214; }"
-        "QProgressBar::chunk { background: #7ef6ff; border-radius: 2px; }"));
-    bandLayout->addWidget(m_bar);
-
-    auto* column = new QVBoxLayout(this);
-    column->setContentsMargins(0, 0, 0, 0);
-    column->setSpacing(0);
-    column->addWidget(frame);
-    column->addWidget(band);
+    m_photo.setDevicePixelRatio(dpr);
 
     const QSize size = sizeFor(available);
     setFixedSize(size);
+    QFont statusFont = font();
+    statusFont.setPixelSize(std::clamp(qRound(size.width() * (14.0 / 600.0)), 8, kStatusFontPx));
+    setFont(statusFont);
+#if defined(Q_OS_WIN)
+    // The shaped window can repaint synchronously before the Qt event loop.
+    const qreal radius = ringWidth(width()) / 2.0;
+    QPainterPath outline;
+    outline.addEllipse(ringRect(width()).adjusted(-radius, -radius, radius, radius));
+    setMask(QRegion(outline.toFillPolygon().toPolygon()));
+#endif
     move(available.center() - QPoint(size.width() / 2, size.height() / 2));
 
-    showProgress(QString::fromLatin1(kSteps[0].text), 0);
+    showProgress(QString::fromLatin1(kSteps[0]), 0);
     m_step = 0;
 
     // A dialog that opens while the splash is up (a first-run prompt, a
@@ -276,8 +237,8 @@ void StartupSplash::setStep(StartupStep step)
         return;
     }
     m_step = index;
-    showProgress(QString::fromLatin1(kSteps[size_t(index)].text),
-                 kSteps[size_t(index)].progressAtStart);
+    showProgress(QString::fromLatin1(kSteps[size_t(index)]),
+                 index * kProgressMax / int(kSteps.size()));
 }
 
 void StartupSplash::finish()
@@ -288,18 +249,18 @@ void StartupSplash::finish()
 
 QString StartupSplash::stepText() const
 {
-    return m_status->text();
+    return m_status;
 }
 
 int StartupSplash::progress() const
 {
-    return m_bar->value();
+    return m_progress;
 }
 
 void StartupSplash::showProgress(const QString& text, int value)
 {
-    m_status->setText(text);
-    m_bar->setValue(std::max(m_bar->value(), value));
+    m_status = text;
+    m_progress = std::max(m_progress, value);
     if (isVisible()) {
         repaint();
 #if defined(Q_OS_MAC)
@@ -308,6 +269,52 @@ void StartupSplash::showProgress(const QString& text, int value)
         flushSplashWindowX11(this, false);
 #endif
     }
+}
+
+void StartupSplash::paintEvent(QPaintEvent*)
+{
+    QPainter painter(this);
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+
+    const qreal scale = width() / 600.0;
+    const QRectF ring = ringRect(width());
+#if defined(Q_OS_WIN)
+    // Cover the narrow gap between the picture and ring inside the window mask.
+    const qreal edge = ringWidth(width()) / 2.0;
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor("#040e13"));
+    painter.drawEllipse(ring.adjusted(-edge, -edge, edge, edge));
+#endif
+    const QRectF artwork = ring.adjusted(6 * scale, 6 * scale, -6 * scale, -6 * scale);
+    QPainterPath aperture;
+    aperture.addEllipse(artwork);
+    painter.save();
+    painter.setClipPath(aperture);
+    painter.fillRect(artwork, QColor("#040e13"));
+    painter.drawPixmap(artwork.translated(0, -30 * scale), m_photo, QRectF(m_photo.rect()));
+    painter.restore();
+
+    const qreal lineWidth = ringWidth(width());
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(QColor("#26464e"), lineWidth));
+    painter.drawEllipse(ring);
+    if (m_progress > 0) {
+        painter.setPen(QPen(QColor("#7ef6ff"), lineWidth, Qt::SolidLine, Qt::RoundCap));
+        painter.drawArc(ring, 90 * 16, -360 * 16 * m_progress / kProgressMax);
+    }
+
+    const auto metrics = painter.fontMetrics();
+    const int padding = std::max(8, qRound(32 * scale));
+    const QString text = metrics.elidedText(m_status, Qt::ElideRight, width() / 3 - padding);
+    const int captionWidth = metrics.horizontalAdvance(text) + padding;
+    const qreal captionHeight = metrics.height() + 6 * scale;
+    const QRectF caption((width() - captionWidth) / 2.0, width() * 0.89,
+                         captionWidth, captionHeight);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor("#101b20"));
+    painter.drawRoundedRect(caption, captionHeight / 2, captionHeight / 2);
+    painter.setPen(QColor("#e7fbff"));
+    painter.drawText(caption, Qt::AlignCenter, text);
 }
 
 bool StartupSplash::eventFilter(QObject* watched, QEvent* event)
