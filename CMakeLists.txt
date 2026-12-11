@@ -2211,6 +2211,8 @@ set(GUI_SOURCES
     src/gui/containers/ContainerContentRegistry.cpp
     src/gui/containers/PanadapterContent.cpp
     src/gui/containers/PanadapterContent.h
+    src/gui/containers/PureSignalBenchContent.cpp
+    src/gui/containers/PureSignalBenchContent.h
     src/gui/containers/WidgetZoom.cpp
     src/gui/containers/WidgetZoom.h
     src/gui/containers/ButtonColours.cpp

@@ -1337,6 +1337,10 @@
 //   2026-12-04 - J.J. Boyd (KG4VCF), New Container on a blank canvas (main pan area off) is placed
 //                free on the canvas, not a window. AI-assisted implementation via Anthropic
 //                Claude Code.
+//   2026-12-07 - Brian Sutton (W4KZO), the PureSignal Bench as container content
+//                (PureSignalBenchContent): each item an embedded PsForm, fed the same IMD
+//                frames and two-tone preference as the Tools > PureSignal window.
+//                AI-assisted implementation via Anthropic Claude Code.
 //   2026-12-05 - J.J. Boyd (KG4VCF), Containers > Container Borders and Container Border
 //                Colour…: a light border on every container, per workspace. AI-assisted
 //                implementation via Anthropic Claude Code.
@@ -1683,6 +1687,7 @@ warren@wpratt.com
 #include "containers/ContainerManager.h"
 #include "containers/EdgeDockStrip.h"
 #include "containers/PanadapterContent.h"
+#include "containers/PureSignalBenchContent.h"
 #include "containers/ButtonColours.h"
 #include "containers/WorkspaceProfiles.h"
 #include "containers/WorkspaceProfilesDialog.h"
@@ -11258,7 +11263,7 @@ void MainWindow::buildUI()
         if (m_clarityRegistry) { m_clarityRegistry->retirePan(panId); }
         if (m_panModels) { m_panModels->retire(panId); }
         m_topology.unsubscribe(panId);
-        if (m_psForm && m_moxDisplay && m_moxDisplay->keyedPanId() == panId) {
+        if (m_moxDisplay && m_moxDisplay->keyedPanId() == panId) {
             refreshImdMeasurementForwarding();
         }
     });
@@ -14992,6 +14997,24 @@ void MainWindow::populateDefaultMeter()
         // The item borrows the live pan from m_panStack, which keeps owning
         // it (docs/architecture/2026-12-04-pan-container-workspace-plan.md).
         PanadapterContent::registerContent(*registry, m_panStack);
+        // A copy of the PureSignal Bench (Tools > PureSignal) in a
+        // container. Each item builds its own embedded PsForm; the window
+        // is unchanged.
+        PureSignalBenchContent::LiveFactory bench;
+        if (m_radioModel) {
+            bench = [this](QWidget* parent) -> QWidget* {
+                PureSignal* coordinator = m_radioModel ? m_radioModel->pureSignal() : nullptr;
+                auto* form = new PsForm(m_radioModel, coordinator, parent,
+                                        PsForm::Presentation::Embedded);
+                connect(form, &PsForm::showTwoToneMeasurementsChanged,
+                        this, &MainWindow::setImdMeasurementsShown);
+                m_embeddedPsForms.append(form);
+                wireImdMeasurementForwarding();
+                refreshImdMeasurementForwarding();
+                return form;
+            };
+        }
+        PureSignalBenchContent::registerContent(*registry, std::move(bench));
         // Roundtable controls takes the operator's button colours, like the
         // TX Keying, VOX and Chain items (ButtonColours).
         registry->declareProperties(QStringLiteral("applet:roundtable_controls"), ButtonColours::properties());
@@ -22580,11 +22603,11 @@ void MainWindow::wireImdMeasurementForwarding()
             spectrum->setProperty("ImdOwnerDestructionBound", true);
             const QString panId = applet->panId();
             connect(spectrum, &QObject::destroyed, this, [this, panId]() {
-                if (m_psForm && m_moxDisplay && m_moxDisplay->keyedPanId() == panId) {
+                if (m_moxDisplay && m_moxDisplay->keyedPanId() == panId) {
                     ImdMeasurementFrame invalid;
                     invalid.context.measurementsEnabled = m_moxDisplay->showIMDMeasurements();
                     invalid.status = invalid.context.measurementsEnabled ? ImdStatus::WaitingForSpectrum : ImdStatus::Disabled;
-                    m_psForm->setImdMeasurementFrame(invalid);
+                    for (PsForm* form : allPsForms()) { form->setImdMeasurementFrame(invalid); }
                 }
             });
         }
@@ -22598,8 +22621,8 @@ void MainWindow::setImdMeasurementsShown(bool shown)
     AppSettings::instance().setValue(
         QStringLiteral("puresignal/showTwoToneMeasurements"),
         shown ? QStringLiteral("True") : QStringLiteral("False"));
-    if (m_psForm != nullptr) {
-        m_psForm->setShowTwoToneMeasurements(shown);
+    for (PsForm* form : allPsForms()) {
+        form->setShowTwoToneMeasurements(shown);
     }
     if (m_moxDisplay != nullptr) {
         m_moxDisplay->setShowIMDMeasurements(shown);
@@ -22647,9 +22670,19 @@ void MainWindow::onImdPureSignalStatusChanged()
     if (owner) { owner->queueImdCorrectionEdge(applied); }
 }
 
+QVector<PsForm*> MainWindow::allPsForms()
+{
+    QVector<PsForm*> forms;
+    if (m_psForm) { forms.append(m_psForm); }
+    m_embeddedPsForms.removeIf([](const QPointer<PsForm>& form) { return form.isNull(); });
+    for (const QPointer<PsForm>& form : m_embeddedPsForms) { forms.append(form.data()); }
+    return forms;
+}
+
 void MainWindow::refreshImdMeasurementForwarding()
 {
-    if (!m_psForm) { return; }
+    const QVector<PsForm*> forms = allPsForms();
+    if (forms.isEmpty()) { return; }
     ImdMeasurementFrame frame;
     if (m_moxDisplay) {
         frame.context.measurementsEnabled = m_moxDisplay->showIMDMeasurements();
@@ -22664,7 +22697,7 @@ void MainWindow::refreshImdMeasurementForwarding()
         SpectrumWidget* owner = m_panStack ? m_panStack->spectrum(m_moxDisplay->keyedPanId()) : nullptr;
         if (owner) { frame = owner->imdMeasurementFrame(); }
     }
-    m_psForm->setImdMeasurementFrame(frame);
+    for (PsForm* form : forms) { form->setImdMeasurementFrame(frame); }
 }
 
 // Phase 3J-2 H1: open the modeless SpotHubDialog.
