@@ -985,7 +985,16 @@ jobs:
           # already checked against its pinned SHA-256.
           mkdir -p third_party/fftw3/{include,lib,bin}
           cp .nereus-deps/fftw-3.3.5-dll64.zip /tmp/fftw3.zip
-          cd /tmp && unzip -o fftw3.zip -d fftw3
+          # Windows image 20261207 dropped unzip from Git Bash (run
+          # 48715512632: "unzip: command not found"); PowerShell's
+          # Expand-Archive is on every Windows image.
+          cd /tmp
+          if command -v unzip >/dev/null 2>&1; then
+            unzip -o fftw3.zip -d fftw3
+          else
+            powershell -NoProfile -Command "Expand-Archive -Force -Path fftw3.zip -DestinationPath fftw3"
+          fi
+          test -f /tmp/fftw3/fftw3.h
           cp /tmp/fftw3/fftw3.h $GITHUB_WORKSPACE/third_party/fftw3/include/
           cp /tmp/fftw3/libfftw3-3.dll $GITHUB_WORKSPACE/third_party/fftw3/bin/
           cp /tmp/fftw3/libfftw3-3.def $GITHUB_WORKSPACE/third_party/fftw3/lib/
