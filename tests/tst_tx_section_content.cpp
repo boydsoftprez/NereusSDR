@@ -924,8 +924,10 @@ private slots:
 
         const QVector<ContentProperty> properties = registry.declaredProperties(QStringLiteral("tx.keying"));
         // The slice indicators keep their key and their place; TUNE, MOX,
-        // VOICE (recording plan Task 12) and the order follow.
-        QCOMPARE(properties.size(), 5);
+        // VOICE (recording plan Task 12), the five button colours
+        // (2026-12-05) and the order follow.
+        QCOMPARE(properties.size(), 10);
+        QCOMPARE(properties.last().kind, ContentProperty::Kind::Order);
         QCOMPARE(properties.at(0).key, QStringLiteral("hideSliceIndicators"));
         QCOMPARE(properties.at(0).label, QStringLiteral("Hide slice indicators"));
 

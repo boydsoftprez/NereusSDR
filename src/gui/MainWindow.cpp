@@ -11,6 +11,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-09: roundtablePeekHostFor's comment: the canvas inspector is a
+//               native window on macOS; the Intel detach is off for now.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-08: On a Blank Canvas the Roundtable inspector lives on the
+//               canvas, anchored to its pan (roundtablePeekHostFor,
+//               rehomeRoundtablePeek): a drag can take it off the pan.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-06: View menu: Show Band Edges and Show Band Plan Edges.
 //               DH1KLM, AI-assisted via OpenAI Codex.
 //   2026-12-05: Issue #813: entering Hz/bin starts from rate / FFT size;
@@ -1306,6 +1313,25 @@
 //   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 24: one DsrRewindLink per pan, rewind on
 //                its waterfall for the slice it tunes. AI-assisted implementation via Anthropic
 //                Claude Code.
+//   2026-12-04 - J.J. Boyd (KG4VCF), pan container plan phase 1: the Panadapter container item
+//                (view:panadapter) under the workspace preview, borrowing pans from m_panStack.
+//                AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-04 - J.J. Boyd (KG4VCF), pan container plan phase 2: Containers > Show Main Pan Area,
+//                per workspace; off hides m_panStack and the zoom slider under it, and leaves
+//                their column for free containers.
+//   2026-12-04 - J.J. Boyd (KG4VCF), New Container on a blank canvas (main pan area off) is placed
+//                free on the canvas, not a window. AI-assisted implementation via Anthropic
+//                Claude Code.
+//   2026-12-05 - J.J. Boyd (KG4VCF), Containers > Container Borders and Container Border
+//                Colour…: a light border on every container, per workspace. AI-assisted
+//                implementation via Anthropic Claude Code.
+//   2026-12-04 - J.J. Boyd (KG4VCF), Containers > Canvas Background Colour… / Default Canvas
+//                Background: the empty canvas's colour, per workspace. AI-assisted
+//                implementation via Anthropic Claude Code.
+//                AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-04 - J.J. Boyd (KG4VCF), pan container plan phase 3 (decision D4): a pan shown nowhere
+//                takes no local spectrum frames; the stack retires lent pans in place at close.
+//                AI-assisted implementation via Anthropic Claude Code.
 //   2026-12-04 - Workspace profile switch: the applet effective-visibility
 //                handler no longer reconciles the whole workspace once per
 //                applet (11 extra passes, about 3 s of each switch). J.J. Boyd
@@ -1641,6 +1667,8 @@ warren@wpratt.com
 #include "core/LogCategories.h"
 #include "containers/ContainerManager.h"
 #include "containers/EdgeDockStrip.h"
+#include "containers/PanadapterContent.h"
+#include "containers/ButtonColours.h"
 #include "containers/WorkspaceProfiles.h"
 #include "containers/WorkspaceProfilesDialog.h"
 #include "gui/widgets/DimCover.h"
@@ -1843,6 +1871,7 @@ warren@wpratt.com
 #include <QLabel>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
+#include <QColorDialog>
 #include <QSplitter>
 #include <QDateTime>
 #include <QPainter>
@@ -2779,6 +2808,11 @@ MainWindow::~MainWindow()
         m_meterPoller->setRadioStatus(nullptr);
     }
     if (m_radioModel && m_radioModel->meterPoller()==m_meterPoller) { m_radioModel->setMeterPoller(nullptr); }
+    // Pan container plan: the containers go first, and each Panadapter item
+    // hands its pan back as it dies. From here the stack retires such a pan
+    // in place, in the window it is drawn in, instead of moving its native
+    // GPU surface back into this closing window.
+    if (m_panStack) { m_panStack->beginShutdown(); }
     if (m_containerManager) {
         auto* registry=m_containerManager->contentRegistry();
         if (m_radioModel && m_radioModel->containerManager()==m_containerManager) { m_radioModel->setContainerManager(nullptr); }
@@ -8219,7 +8253,7 @@ void MainWindow::wirePanRoundtableTags()
             connect(sw, &SpectrumWidget::roundtableMessagesRequested, this, &MainWindow::openRoundtableMessages);
             connect(sw, &SpectrumWidget::roundtableReportsRequested, this, &MainWindow::openRoundtableReports);
             connect(sw, &SpectrumWidget::roundtableInspectorSpotChanged, this, [this, sw]() {
-                if (m_roundtablePeek && m_roundtablePeek->parentWidget() == sw) { updateRoundtableInspectorSpot(); }
+                if (m_roundtablePeek && m_roundtablePeek->anchor() == sw) { updateRoundtableInspectorSpot(); }
             });
             connect(sw, &SpectrumWidget::roundtableSignalFormatCycled, this, [this]() {
                 if (RoundtableModel* model = m_radioModel ? m_radioModel->roundtableModel() : nullptr) {
@@ -8447,9 +8481,40 @@ bool MainWindow::viewRoundtableFrequency(SpectrumWidget* pan, const QString& con
     return true;
 }
 
+// On a Blank Canvas the inspector lives on the canvas, so a drag can take it off
+// its pan; anywhere else it stays a child of the pan. On the canvas it asks for a
+// native window on macOS so it stacks over the pan's native spectrum view
+// (RoundtableFrequencyPeek, stackAboveNativeViews). Not where the spectrum is a
+// window of its own (the Intel macOS detach, off for now in
+// PanadapterApplet::retargetDetachedSpectrum): nothing beside it shows over it.
+QWidget* MainWindow::roundtablePeekHostFor(SpectrumWidget* pan) const
+{
+    if (pan && m_panColumn && m_containerManager && !m_containerManager->panAreaShown() && !pan->isWindow()
+        && m_panColumn->isAncestorOf(pan)) {
+        return m_panColumn;
+    }
+    return pan;
+}
+
+// The pan moved, or the workspace became or stopped being a canvas: an inspector
+// whose home is no longer right closes, as a change of pan closes it. The next
+// open builds it in the right place.
+void MainWindow::rehomeRoundtablePeek()
+{
+    if (!m_roundtablePeek) { return; }
+    auto* pan = qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor());
+    if (pan && m_roundtablePeek->parentWidget() == roundtablePeekHostFor(pan)) { return; }
+    m_roundtablePeek->closePeek();
+    if (m_roundtablePeek) {
+        m_roundtablePeek->deleteLater();
+        m_roundtablePeek = nullptr;
+    }
+}
+
 void MainWindow::adoptRoundtablePeek(SpectrumWidget* pan)
 {
-    if (m_roundtablePeek && m_roundtablePeek->parentWidget() != pan) {
+    QWidget* const host = roundtablePeekHostFor(pan);
+    if (m_roundtablePeek && (m_roundtablePeek->anchor() != pan || m_roundtablePeek->parentWidget() != host)) {
         m_roundtablePeek->closePeek();
         m_roundtablePeek->deleteLater();
         m_roundtablePeek = nullptr;
@@ -8461,24 +8526,30 @@ void MainWindow::adoptRoundtablePeek(SpectrumWidget* pan)
         connect(m_roundtablePeekTimer, &QTimer::timeout, this, &MainWindow::sampleRoundtablePeekPan);
     }
     if (m_roundtablePeek) { return; }
-    auto* peek = new RoundtableFrequencyPeek(pan);
+    auto* peek = new RoundtableFrequencyPeek(pan, host);
     m_roundtablePeek = peek;
+    // On a canvas the view outlives a pan that is deleted or moved; guard the pan.
+    const QPointer<SpectrumWidget> guarded(pan);
+    connect(peek, &RoundtableFrequencyPeek::hostChanged, this, &MainWindow::rehomeRoundtablePeek, Qt::QueuedConnection);
     connect(peek, &RoundtableFrequencyPeek::closed, this, &MainWindow::onRoundtablePeekClosed);
     connect(peek, &RoundtableFrequencyPeek::tuneRequested, this, [this]() { tuneRoundtableRoom(m_roundtablePeekContext); });
     connect(peek, &RoundtableFrequencyPeek::messagesRequested, this, [this]() {
         openRoundtableMessages(m_roundtablePeekContext);
     });
     // Back moves nothing: it is your own frequency, in place (D35).
-    connect(peek, &RoundtableFrequencyPeek::backRequested, this, [this, pan]() { showOwnRoundtableInspector(pan); });
-    connect(peek, &RoundtableFrequencyPeek::moreRequested, this, [this, pan](QPoint at) {
-        openRoundtableMenu(pan, m_roundtablePeekContext, at, true);
+    connect(peek, &RoundtableFrequencyPeek::backRequested, this, [this, guarded]() {
+        if (guarded) { showOwnRoundtableInspector(guarded); }
     });
-    connect(peek, &RoundtableFrequencyPeek::foldRowClicked, this, [this, pan](const QString& roomId) {
-        viewRoundtableFrequency(pan, roomId);
+    connect(peek, &RoundtableFrequencyPeek::moreRequested, this, [this, guarded](QPoint at) {
+        if (guarded) { openRoundtableMenu(guarded, m_roundtablePeekContext, at, true); }
     });
-    // Dragged: the pan's tags keep clear of where it stands now.
-    connect(peek, &RoundtableFrequencyPeek::moved, this, [peek, pan]() {
-        pan->setRoundtableInspectorRect(peek->inspectorRect());
+    connect(peek, &RoundtableFrequencyPeek::foldRowClicked, this, [this, guarded](const QString& roomId) {
+        if (guarded) { viewRoundtableFrequency(guarded, roomId); }
+    });
+    // Dragged: the pan's tags keep clear of where it stands now (in the pan's
+    // coordinates, so off the pan on a canvas it keeps nothing clear).
+    connect(peek, &RoundtableFrequencyPeek::moved, this, [peek, guarded]() {
+        if (guarded) { guarded->setRoundtableInspectorRect(peek->inspectorRect()); }
     });
     // Flags raise themselves on every pass; the view stays over them.
     connect(pan, &SpectrumWidget::flagsRaised, peek, [peek]() {
@@ -8527,7 +8598,7 @@ void MainWindow::toggleRoundtableInspector(SpectrumWidget* pan, qint64 hz, const
 {
     if (!pan || hz <= 0 || family.isEmpty()) { return; }
     if (m_roundtablePeek && m_roundtablePeek->isOpen() && !m_roundtablePeek->showsFold()
-        && m_roundtablePeek->parentWidget() == pan && m_roundtablePeek->hz() == static_cast<quint64>(hz)
+        && m_roundtablePeek->anchor() == pan && m_roundtablePeek->hz() == static_cast<quint64>(hz)
         && m_roundtablePeek->family() == family) {
         closeRoundtablePeek();
         return;
@@ -8546,7 +8617,7 @@ void MainWindow::toggleRoundtableFold(SpectrumWidget* pan, const QStringList& ro
         const QSet<QString> clicked(roomIds.cbegin(), roomIds.cend());
         return opened.contains(clicked) || clicked.contains(opened);
     };
-    if (m_roundtablePeek && m_roundtablePeek->showsFold() && m_roundtablePeek->parentWidget() == pan && sameFold()) {
+    if (m_roundtablePeek && m_roundtablePeek->showsFold() && m_roundtablePeek->anchor() == pan && sameFold()) {
         closeRoundtablePeek();
         return;
     }
@@ -8569,7 +8640,7 @@ void MainWindow::toggleRoundtableFold(SpectrumWidget* pan, const QStringList& ro
 
 void MainWindow::updateRoundtableInspectorSpot()
 {
-    auto* pan = m_roundtablePeek ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->parentWidget()) : nullptr;
+    auto* pan = m_roundtablePeek ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor()) : nullptr;
     if (!pan) { return; }
     const SliceModel* active = activeSliceForWindow();
     const SpectrumWidget::RoundtableInspectorSpot spot
@@ -8587,7 +8658,7 @@ void MainWindow::openRoundtableMenu(SpectrumWidget* pan, const QString& context,
     const SliceModel* active = activeSliceForWindow();
     SpectrumWidget::RoundtableMenuOptions options;
     options.fromInspector = fromInspector;
-    options.inspectorOpen = m_roundtablePeek && m_roundtablePeek->isOpen() && m_roundtablePeek->parentWidget() == pan
+    options.inspectorOpen = m_roundtablePeek && m_roundtablePeek->isOpen() && m_roundtablePeek->anchor() == pan
         && m_roundtablePeekContext == context;
     // What the inspector's own button waits on (refreshRoundtablePeek).
     options.transmitting = m_radioModel->isTransmitting();
@@ -8631,7 +8702,7 @@ void MainWindow::openRoundtableMessages(const QString& context)
     if (!panel || context.isEmpty()) { return; }
     const bool open = m_roundtablePeek && m_roundtablePeek->isOpen();
     const bool viewing = open && !m_roundtablePeek->showsOwn() && !m_roundtablePeek->showsFold();
-    auto* pan = open ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->parentWidget()) : nullptr;
+    auto* pan = open ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor()) : nullptr;
     const SliceModel* active = activeSliceForWindow();
     const QString activeFamily = familyOfSlice(active);
     const bool own = active && !activeFamily.isEmpty()
@@ -8661,7 +8732,7 @@ void MainWindow::openRoundtableReports()
     if (!active) { return; }
     // Your own room is the panel's now: a view of another turns to it in place.
     if (m_roundtablePeek && m_roundtablePeek->isOpen() && !m_roundtablePeek->showsOwn() && !m_roundtablePeek->showsFold()) {
-        showOwnRoundtableInspector(qobject_cast<SpectrumWidget*>(m_roundtablePeek->parentWidget()));
+        showOwnRoundtableInspector(qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor()));
     }
     openRoundtableForSlice(active->sliceIndex());
 }
@@ -8678,7 +8749,7 @@ void MainWindow::tuneRoundtableRoom(const QString& context)
 // design D23: about five times a second, however often the tags refresh).
 void MainWindow::sampleRoundtablePeekPan()
 {
-    const auto* pan = m_roundtablePeek ? qobject_cast<const SpectrumWidget*>(m_roundtablePeek->parentWidget()) : nullptr;
+    const auto* pan = m_roundtablePeek ? qobject_cast<const SpectrumWidget*>(m_roundtablePeek->anchor()) : nullptr;
     // Keyed, a pan with no overlay still has a level, and it is not one to come
     // back to: holding it would show it on unkey and latch the peak tick.
     m_roundtablePeekPanDbm = pan && m_roundtablePeek->isOpen() && !m_roundtablePeek->showsFold()
@@ -8704,7 +8775,7 @@ void MainWindow::refreshRoundtablePeek()
         closeRoundtablePeek();
         return;
     }
-    auto* pan = qobject_cast<SpectrumWidget*>(m_roundtablePeek->parentWidget());
+    auto* pan = qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor());
     if (m_roundtablePeek->showsFold()) {
         const QVector<RoundtableFoldRow> rows = pan ? pan->roundtableFoldRows(m_roundtablePeekFold) : QVector<RoundtableFoldRow>{};
         if (rows.isEmpty()) {
@@ -8713,6 +8784,8 @@ void MainWindow::refreshRoundtablePeek()
         }
         m_roundtablePeek->setFoldRows(rows);
         updateRoundtableInspectorSpot();
+        // A list has no refresh of its own to raise it over a container clicked on a canvas.
+        m_roundtablePeek->keepOnTop();
         return;
     }
     const qint64 activeHz = active ? std::llround(active->frequency()) : 0;
@@ -8775,7 +8848,7 @@ void MainWindow::closeRoundtablePeek()
 void MainWindow::onRoundtablePeekClosed()
 {
     if (m_roundtablePeekTimer) { m_roundtablePeekTimer->stop(); }
-    if (auto* pan = m_roundtablePeek ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->parentWidget()) : nullptr) {
+    if (auto* pan = m_roundtablePeek ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor()) : nullptr) {
         pan->setRoundtableViewedRoom(QString());
         pan->setRoundtableInspectorRect(QRect());
     }
@@ -10835,6 +10908,13 @@ void MainWindow::dispatchFftFrameToPans(int streamIndex,
         // one's frames are another band's, and against this pan's one DDC
         // center they would alternate with its own, frame by frame.
         if (!panShowsStream(panId, streamIndex)) { continue; }
+        // Pan container plan phase 3 (decision D4): a pan shown nowhere
+        // takes no frames, so its reduction thread rests. The stream's
+        // engine keeps running: auto-AGC, the noise floor, Max Bin and the
+        // mini filter displays are fed from it above, not through a pan.
+        // isPanShown turns false only after the stack's hidden grace, so a
+        // float, dock or container move never starves a pan.
+        if (!m_panStack->isPanShown(panId)) { continue; }
         if (SpectrumWidget* sw = m_panStack->spectrum(panId)) {
             // R-R3-46 / R-R3-11: the receive offset of this stream's ADC
             // (unchanged values return early in setStationCalOffsetDb).
@@ -11457,6 +11537,7 @@ void MainWindow::buildUI()
 
     // Zoom slider bar below spectrum
     auto* zoomBar = new QSlider(Qt::Horizontal, m_panColumn);
+    zoomBar->setObjectName(QStringLiteral("panZoomBar"));
     zoomBar->setRange(1, 768);
     zoomBar->setValue(768);
     zoomBar->setFixedHeight(20);
@@ -14892,6 +14973,14 @@ void MainWindow::populateDefaultMeter()
         // The copy hides each row, and the Phone and CW buttons, from its
         // entry, and opens on the page that entry names.
         registerPhoneCwSectionContent(*registry, m_phoneCwApplet);
+        // Pan container plan phase 1: a panadapter as container content.
+        // The item borrows the live pan from m_panStack, which keeps owning
+        // it (docs/architecture/2026-12-04-pan-container-workspace-plan.md).
+        PanadapterContent::registerContent(*registry, m_panStack);
+        // Roundtable controls takes the operator's button colours, like the
+        // TX Keying, VOX and Chain items (ButtonColours).
+        registry->declareProperties(QStringLiteral("applet:roundtable_controls"), ButtonColours::properties());
+        registry->setButtonColoured(QStringLiteral("applet:roundtable_controls"));
     }
     runtimeBatch.reset();
     if (auto* host = m_containerManager->contentHost(c0->id())) { host->setBannerMenu(m_bannerAppletsMenu); }
@@ -15958,7 +16047,12 @@ void MainWindow::buildMenuBar()
             {
                 // A refusal is shown in the box below, not also as a toast.
                 const ContainerManager::RefusalShownByCaller boxShowsRefusal(*m_containerManager);
-                c = m_containerManager->createContainer(1, DockMode::Floating);
+                // On a blank canvas (main pan area off) a new container is
+                // placed free on the canvas; otherwise a window, as before.
+                const DockMode mode = m_containerManager->workspaceStore()
+                        && !m_containerManager->panAreaShown()
+                    ? DockMode::OverlayDocked : DockMode::Floating;
+                c = m_containerManager->createContainer(1, mode);
             }
             if (!c) {
                 // A refused save otherwise shows only as a toast that floating
@@ -16045,6 +16139,77 @@ void MainWindow::buildMenuBar()
             QSignalBlocker block(gridAction);
             gridAction->setChecked(on);
         });
+        // Pan container plan phase 2: the console's own pan stack can be
+        // switched off per workspace. Its column stays as an empty canvas
+        // for free containers, and a pan can still be shown in a container
+        // (the Panadapter item). Pans left in the hidden stack count as
+        // shown nowhere, so phase 3 rests them.
+        QAction* panAreaAction = containersMenu->addAction(QStringLiteral("Show Main &Pan Area"));
+        panAreaAction->setObjectName(QStringLiteral("containersShowMainPanArea"));
+        panAreaAction->setCheckable(true);
+        panAreaAction->setToolTip(QStringLiteral(
+            "Off: the main window keeps no panadapters of its own. Add a Panadapter item to a "
+            "container to show one. Saved with the workspace profile."));
+        const auto applyPanArea = [this, panAreaAction](bool shown) {
+            {
+                QSignalBlocker block(panAreaAction);
+                panAreaAction->setChecked(shown);
+            }
+            if (m_panStack) { m_panStack->setVisible(shown); }
+            // The zoom slider sits under the stack in the same column and
+            // zooms the active pan there. Left alone it was the column's
+            // only item and floated in the middle of the empty canvas.
+            if (m_zoomBar) { m_zoomBar->setVisible(shown); }
+        };
+        applyPanArea(m_containerManager->panAreaShown());
+        connect(panAreaAction, &QAction::toggled, m_containerManager, &ContainerManager::setPanAreaShown);
+        connect(m_containerManager, &ContainerManager::panAreaShownChanged, this, applyPanArea);
+        // A Blank Canvas lets the Roundtable inspector leave its pan; switching to or
+        // from one rebuilds it where it now belongs.
+        connect(m_containerManager, &ContainerManager::panAreaShownChanged, this,
+                &MainWindow::rehomeRoundtablePeek, Qt::QueuedConnection);
+        // The canvas's colour, per workspace: what shows behind free
+        // containers where the main pan area is (Blank Canvas, or Show Main
+        // Pan Area off). With the pans shown they cover it.
+        QAction* canvasColorAction = containersMenu->addAction(
+            QStringLiteral("Canvas &Background Colour\u2026"));
+        canvasColorAction->setObjectName(QStringLiteral("containersCanvasColor"));
+        canvasColorAction->setToolTip(QStringLiteral(
+            "The colour behind your containers where the main pan area is, when it is off. "
+            "Saved with the workspace profile."));
+        QAction* canvasDefaultAction = containersMenu->addAction(
+            QStringLiteral("Default Canvas Background"));
+        canvasDefaultAction->setObjectName(QStringLiteral("containersCanvasColorDefault"));
+        const auto applyCanvasColor = [this, canvasDefaultAction](const QColor& color) {
+            canvasDefaultAction->setEnabled(color.isValid());
+            if (!m_panColumn) { return; }
+            // A style-sheet rule, not a palette: the window is styled by
+            // style sheets, and re-polishing during startup put back the
+            // palette the column had before, so a colour set by palette was
+            // lost on every launch (bench report 2026-12-05). The rule names
+            // the column alone, so its children keep their own look.
+            m_panColumn->setAttribute(Qt::WA_StyledBackground, color.isValid());
+            m_panColumn->setStyleSheet(color.isValid()
+                ? QStringLiteral("QWidget#panColumn { background: %1; }")
+                      .arg(color.name(QColor::HexRgb))
+                : QString());
+        };
+        applyCanvasColor(m_containerManager->canvasColor());
+        connect(canvasColorAction, &QAction::triggered, this, [this]() {
+            const QColor current = m_containerManager->canvasColor();
+            // Qt's own dialog, not the macOS colour panel: the panel works in
+            // the display's colour space and handed back a converted --
+            // lighter -- colour each time it was opened on the current one
+            // (bench report 2026-12-05). The display pill's swatch already
+            // avoids it for the same kind of reason.
+            const QColor chosen = QColorDialog::getColor(
+                current.isValid() ? current : QColor(Style::kAppBg), this,
+                QStringLiteral("Canvas Background Colour"), QColorDialog::DontUseNativeDialog);
+            if (chosen.isValid()) { m_containerManager->setCanvasColor(chosen); }
+        });
+        connect(canvasDefaultAction, &QAction::triggered, m_containerManager,
+                [this]() { m_containerManager->setCanvasColor(QColor()); });
+        connect(m_containerManager, &ContainerManager::canvasColorChanged, this, applyCanvasColor);
         // Named arrangements: switch, save and share them.
         QAction* profilesAction = containersMenu->addAction(QStringLiteral("Manage Workspace &Profiles\u2026"));
         profilesAction->setObjectName(QStringLiteral("containersManageProfiles"));
