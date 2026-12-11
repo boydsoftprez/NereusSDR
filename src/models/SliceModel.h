@@ -2042,6 +2042,7 @@ signals:
 private:
     friend class RadioModel;
     friend class BandStackController;
+    friend class NewSliceDefaults;
     void setFrequencyIgnoringBandPlan(double freq);
     void applyFrequency(double freq);
     // Phase 3R Task J3 - resolves the RadeChannel model-path argument
