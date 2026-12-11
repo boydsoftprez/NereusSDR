@@ -239,7 +239,8 @@ private slots:
         // Zero extent: the content area starts the header's height higher,
         // at the container's top edge.
         QCOMPARE(c->contentHolder()->mapTo(c, QPoint()).y(), shownTop - WorkspaceGroupHeader::kHeight);
-        QCOMPARE(c->contentHolder()->mapTo(c, QPoint()).y(), 0);
+        // (just inside the border, when the container has one)
+        QCOMPARE(c->contentHolder()->mapTo(c, QPoint()).y(), c->frameExtent() / 2);
 
         // Hovering the top of it for 2 s shows nothing.
         constexpr int kHoverMs = 2000;
