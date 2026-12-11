@@ -208,6 +208,8 @@
 //                preference. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-24 - NewSlice/ is the Core's defaults for a slice an operator
 //                opens. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-12-07 - Zero beat step 4: ZeroBeatRIT is Station scope. Simo
+//                 (IU3QEZ), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/settings/SettingsScope.h"
@@ -682,6 +684,11 @@ const Rule kWholeKeys[] = {
     // for the Core and every window on it. RadioModel applies it to every
     // slice (StationServer when a window's change lands).
     { "LimitFiltersToSidebands", SettingsScope::Station },
+
+    // Zero beat step 4: Setup > General > Options' "Zero Beat -  RIT". The
+    // Core's ZeroBeatService reads it when it moves a slice, so one value
+    // for the Core and every window on it.
+    { "ZeroBeatRIT", SettingsScope::Station },
 
     // iPhone app plan Task 38 (R-IOS-04, D29): the transmit time-out stops
     // the radio where it is, so every limit is the Core's: Thetis's MOX and

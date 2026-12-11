@@ -128,6 +128,9 @@
 //                 MeterManager.cs headers for the ported step constants,
 //                 NR cycle and lit states. J.J. Boyd (KG4VCF), AI-assisted
 //                 via Anthropic Claude Code.
+//   2026-12-07 - Zero beat (step 4): the 0 Beat button calls
+//                 RadioModel::requestZeroBeat on the container's slice. Simo
+//                 (IU3QEZ), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 // --- From console.cs ---
@@ -290,6 +293,8 @@ constexpr Id kConnected[] = {
     Id::Nf, Id::PeakBlobs, Id::CursorInfo, Id::Spots, Id::FillSpectrum, Id::Ztb,
     Id::ActivePeak, Id::MafP5, Id::MafM5,
     Id::FormSetup, Id::FormDiversity, Id::FormLinearity,
+    // Zero beat (step 4): RadioModel::requestZeroBeat on the container's slice.
+    Id::ZeroBeat,
 };
 
 // From Thetis console.cs:51556-51557 [v2.10.3.15]:
@@ -832,6 +837,15 @@ ContainerButtonDispatcher::stateOf(Id id, int rxSource) const
                            [](const SliceModel* s) { return s->muted(); });
         break;
     }
+    case Id::ZeroBeat:
+        // Momentary, never lit. A remote window needs a Core that offers
+        // zeroBeatVersion 1.
+        if (!m_model->zeroBeatAvailable()) {
+            unavailable(IStationLink::zeroBeatUnavailableReason());
+        } else if (!sliceFor(rxSource)) {
+            unavailable(sliceUnavailableReason(rxSource));
+        }
+        break;
     case Id::StackUp:
     case Id::StackDown: {
         const QString reason = m_hooks.stepBandStack
@@ -977,6 +991,12 @@ QString ContainerButtonDispatcher::click(Id id, int rxSource)
         //   case OtherButtonId.MUTE_ALL: SetMute(0, !GetMute(0)); break;
         for (SliceModel* slice : changeableSlices()) { slice->setMuted(turnOn); }
         break;
+    case Id::ZeroBeat:
+        // From Thetis console.cs:51411 [v2.10.3.15]:
+        //   case OtherButtonId.ZERO_BEAT: btnZeroBeat_Click(this, EventArgs.Empty); break; // no rx2
+        // Thetis acts on RX1 / VFO A only; here the container's slice. A
+        // refusal the Core sends later arrives as RadioModel::zeroBeatRefused.
+        return m_model->requestZeroBeat(sliceFor(rxSource)->sliceIndex());
     case Id::StackUp:
     case Id::StackDown:
         // From Thetis console.cs:51615-51616 [v2.10.3.15]:

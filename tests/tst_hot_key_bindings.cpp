@@ -10,6 +10,8 @@
 //   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 13: eight voice
 //                messages, Escape, and F1 to F8 (msg.N).
 //                AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-07 - Simo (IU3QEZ), zero beat step 4: tune.zerobeat, no default key.
+//                AI-assisted implementation via Anthropic Claude Code.
 // no-port-check: NereusSDR-original test.
 //
 // The action list, chord text and bindings, against the plan's Action ids table
@@ -50,6 +52,7 @@ QList<ExpectedAction> expectedActions()
         {"step.smaller", "Tuning", G::Press, false, {"["}},
         {"slice.lock", "Tuning", G::Press, false, {"L"}},
         {"tune.goto", "Tuning", G::Press, false, {"G"}},
+        {"tune.zerobeat", "Tuning", G::Press, false, {}},
         {"slice.next", "Tuning", G::Press, false, {"`"}},
         {"filter.next", "Filter", G::Press, false, {"B"}},
         {"filter.previous", "Filter", G::Press, false, {"V"}},
@@ -142,7 +145,7 @@ private slots:
     {
         const QList<ExpectedAction> expected = expectedActions();
         const QList<HotKeyAction>& actual = HotKeyActionList::all();
-        QCOMPARE(actual.size(), 63);
+        QCOMPARE(actual.size(), 64);
         QCOMPARE(actual.size(), expected.size());
         for (int i = 0; i < expected.size(); ++i) {
             const ExpectedAction& e = expected.at(i);
@@ -646,7 +649,7 @@ private slots:
         HotKeyBindings b;
         b.setPin("tune.up", QLatin1Char('D'));
         const QStringList lines = b.exportText().split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(lines.size(), 64);
+        QCOMPARE(lines.size(), 65);
         QCOMPARE(lines.at(0), QStringLiteral("# NereusSDR shortcuts 1"));
         QCOMPARE(lines.at(1), QStringLiteral("tune.up\tRight\tD"));
         QVERIFY(lines.contains(QStringLiteral("volume.up\tUp Num++\t")));
