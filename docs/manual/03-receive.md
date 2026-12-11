@@ -63,6 +63,25 @@ Core's message when the requested frequency requires moving a shared receive
 window. Changing a local display is not proof that the Core accepted a radio
 retune: use the final frequency and received audio as confirmation.
 
+With **View → Show Band Plan Edges** and **Limit Tuning to Band Plan Edges**
+enabled, tuning stops at the outer edges of the current band-plan range.
+The panadapter **B** button fits the band, shows its edges and enables the
+tuning limit. Click it again to release the limit while keeping the current
+view. On a local receiver, B selects the smallest supported sample rate that
+covers the band within 92% of the receive sample rate. If the widest supported rate only covers part
+of the band, the view follows the VFO as it approaches an edge. The band
+buttons and band-stack recalls can still select a different band. Nereus
+remembers B mode separately for each band and panadapter. It restores the
+saved mode when you return to a band or when the receiver is ready after restart. The
+footer shows the confirmed sample rate for three seconds when B is
+activated or the receive rate changes. With B off, the first manual
+zoom-out selects the highest supported receive sample rate. Protocol 1
+changes the shared rate for the radio. Turning B back on selects the rate
+for the current band again.
+When **CTUN** is also enabled, tuning stops at the edge of the current
+receiver window if it comes first. Move the pan deliberately to reach
+frequencies beyond that window.
+
 ## Change bands and inspect the recalled state
 
 Use **Band > HF** and choose the named band, or select **GEN** for general

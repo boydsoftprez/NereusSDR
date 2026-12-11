@@ -1209,6 +1209,11 @@ public:
     int  streamIndex() const { return m_streamIndex; }
     void setStreamIndex(int idx);
     bool streamCtunPinned() const { return m_streamCtunPinned; }
+    void setBandViewTuning(bool active, bool follows = false)
+    {
+        m_bandViewActive = active;
+        m_bandViewFollowsTuning = follows;
+    }
     void setStreamCtunPinned(bool pinned);
     quint64 streamEpoch() const { return m_streamEpoch; }
     void setStreamEpoch(quint64 epoch);
@@ -2034,6 +2039,9 @@ signals:
     void lastRadeRxCallsignChanged(const QString& callsign);
 
 private:
+    friend class RadioModel;
+    friend class BandStackController;
+    void setFrequencyIgnoringBandPlan(double freq);
     void applyFrequency(double freq);
     // Phase 3R Task J3 - resolves the RadeChannel model-path argument
     // used when setDspMode transitions into DSPMode::RADE_U or
@@ -2080,6 +2088,8 @@ private:
     bool    m_stationAutoAgcNoiseFloorValid{false};
     quint64 m_stationAutoAgcNoiseFloorGeneration{0};
     bool    m_streamCtunPinned{false};
+    bool    m_bandViewActive{false};
+    bool    m_bandViewFollowsTuning{false};
     quint64 m_streamEpoch{0};
     quint64 m_modeRevision{0};
     quint64 m_modeFilterRevision{0};

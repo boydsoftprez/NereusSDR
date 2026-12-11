@@ -486,6 +486,22 @@ SliceModel::~SliceModel() = default;
 
 void SliceModel::setFrequency(double freq)
 {
+    const auto* radio = qobject_cast<const RadioModel*>(parent());
+    if (radio && !(m_stationApplyProbe && m_stationApplyProbe())
+        && BandPlanManager::limitTuning() && BandPlanManager::showEdges()) {
+        const auto& manager = radio->bandPlanManager();
+        const auto edges = m_bandViewActive ? manager.bandViewEdgesHz(frequency()) : std::nullopt;
+        freq = edges ? std::clamp(freq, edges->first, edges->second)
+                     : manager.limitTuningHz(frequency(), freq);
+        if (!m_bandViewFollowsTuning) {
+            freq = radio->limitCtunTuningHz(streamIndex(), freq);
+        }
+    }
+    setFrequencyIgnoringBandPlan(freq);
+}
+
+void SliceModel::setFrequencyIgnoringBandPlan(double freq)
+{
     if (holdsListenerWrite(frequency(), freq)) { return; }
     // 3G-10 S2.9: client-side lock guard. When locked, setFrequency is a
     // no-op — prevents accidental tuning. The hardware VFO is not changed.
