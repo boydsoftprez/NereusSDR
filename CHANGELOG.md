@@ -34,6 +34,14 @@ notes when this change merges.
   Core needs a Core of this version. Unlike Thetis, CAT **ZZZB** works with
   the display average on or off.
 
+### Transmit
+
+- **When a program asks to transmit and nothing goes out, the window says why.**
+  If WSJT-X or another TCI program keys while this window does not have
+  transmit, a notice stays up with a **Take transmit** button while the
+  program keeps asking, and the taskbar button flashes. It goes when you take
+  transmit or the radio keys.
+
 ### Rotor
 
 - **Other programs can turn the rotor.** Tick **Let other programs on this

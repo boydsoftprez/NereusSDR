@@ -3003,9 +3003,32 @@ private slots:
         QVERIFY(tci != nullptr);
         emit tci->operatorNotice(QStringLiteral("127.0.0.1:50000"),
                                  TxRefusals::programNeedsTransmit().text, true);
-        QTRY_COMPARE(toastsSaying(h, QStringLiteral(
-                         "A program using TCI asked to transmit, but this window does not "
-                         "have transmit. Click Take transmit, then try again.")), 1);
+        const QString refused = QStringLiteral(
+            "A program asked to transmit, but nothing is going out because this window "
+            "does not have transmit.");
+        QTRY_COMPARE(toastsSaying(h, refused), 1);
+        // 2026-12-06: it stays up (no countdown ends it while the program
+        // asks), a repeat inside TciServer's quiet time keeps the one
+        // notice, and its own button takes transmit.
+        emit tci->operatorNotice(QStringLiteral("127.0.0.1:50000"),
+                                 TxRefusals::programNeedsTransmit().text, false);
+        QCOMPARE(toastsSaying(h, refused), 1);
+        QPushButton* toastTake = nullptr;
+        for (StatusToast* toast : h.window()->findChildren<StatusToast*>()) {
+            if (toast->message() == refused) {
+                toastTake = toast->findChild<QPushButton*>(QStringLiteral("statusToastAction"));
+            }
+        }
+        QVERIFY(toastTake != nullptr);
+        QCOMPARE(toastTake->text(), QStringLiteral("Take transmit"));
+        toastTake->click();
+        QTRY_VERIFY(client->holdsTransmitHere());
+        QTRY_COMPARE(toastsSaying(h, refused), 0);
+        // Give it back so the applet's button is tested below as before.
+        holder->release(self, QStringLiteral("test hand-back"));
+        QTRY_VERIFY(holder->state() == TransmitHolder::State::Unheld);
+        QTRY_VERIFY(client->transmitTakeOffered());
+        QTRY_VERIFY(!takeButton->isHidden());
 #endif
 
         takeButton->click();

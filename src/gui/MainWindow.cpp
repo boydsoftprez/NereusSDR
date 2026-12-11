@@ -64,6 +64,12 @@
 //                block of about 4 ms, not one per engine per stream per
 //                packet (I/Q handoff plan Task 3). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-06: A program's key refused because this window does not have
+//               transmit shows one notice with a Take transmit button. It
+//               stays up while the program keeps asking, goes when transmit
+//               is here or the radio keys, and flashes the taskbar button.
+//               Before, it was a five-second toast shown once in 30 s.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-30: A splash (NereusSDR.png, a border, and a cycling
 //               Loading line) stays up until the main window is built.
 //               The radio window is shown after that. On macOS the menu
@@ -2195,30 +2201,18 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
         connect(m_tciServer, &TciServer::operatorNotice, this,
                 [this](const QString& peer, const QString& reason, bool raiseToast) {
             qCInfo(lcConnection) << "TCI notice" << peer << ":" << reason;
+            // A program's key refused because this window does not have
+            // transmit, whether nobody holds it or another device does
+            // (iPhone app plan Task 78, ruling 8.3). Its notice stays up
+            // while the program keeps asking, repeats included, so it is
+            // handled before the repeat check below.
+            if (isProgramTransmitRefusal(reason)) {
+                showProgramTransmitRefusal(reason, raiseToast);
+                return;
+            }
             // A receiver's audio stopping is toasted from
             // receiverStopNotice below, which names the receiver.
             if (!raiseToast || ReceiverStopNotices::isReceiverStop(reason)) { return; }
-            // iPhone app plan Task 78 (ruling 8.3; the several-devices
-            // design, section 12 item 2): a program's key refused because
-            // another device holds transmit says so in this window's terms.
-            if (m_stationClient && m_stationClient->transmitHeldElsewhere()) {
-                showToast(tr("A program using TCI can transmit only while this window has "
-                             "transmit. %1")
-                              .arg(OperatorReasonText::forDisplay(reason)),
-                          ToastSeverity::Warning, 5000);
-                return;
-            }
-            // Nobody holds transmit and a program asked to key: what it
-            // asked for, why nothing keyed, and the control that fixes it.
-            // The radio stays in receive, so it is kept up longer than a
-            // passing notice.
-            if (m_stationClient && m_stationClient->transmitTakeOffered()
-                && reason == TxRefusals::programNeedsTransmit().text) {
-                showToast(tr("A program using TCI asked to transmit, but this window does not "
-                             "have transmit. Click Take transmit, then try again."),
-                          ToastSeverity::Warning, 10000);
-                return;
-            }
             showToast(tr("TCI: %1").arg(OperatorReasonText::forDisplay(reason)),
                       ToastSeverity::Warning, 5000);
         });
@@ -4679,6 +4673,8 @@ void MainWindow::refreshDesktopStationState()
     refreshFlagTransmitGates();
     // Station VOX: and VOX, as a remote window's does.
     applyDesktopVoxHolderGate();
+    // A program's refused key: its notice goes once transmit is here.
+    if (desktopHosting() && desktopOwnsTransmit()) { closeProgramTransmitRefusal(); }
     refreshActiveSlicePresentation();
     refreshContainerControls();
     for (SetupDialog* dialog : findChildren<SetupDialog*>()) {
@@ -5771,6 +5767,9 @@ void MainWindow::refreshRemoteDeviceScreens()
             }
         }
     }
+
+    // A program's refused key: its notice goes once transmit is here.
+    if (m_stationClient->holdsTransmitHere()) { closeProgramTransmitRefusal(); }
 
     // Ruling 8.11: a slice the radio's own PTT transmits on.
     const bool radioKeyed = known && tx.keyed()
@@ -13676,6 +13675,10 @@ void MainWindow::buildUI()
     if (MoxController* mox = m_radioModel->moxController()) {
         connect(mox, &MoxController::moxStateChanged, this,
                 [this](bool) { if (desktopHosting()) { refreshDesktopFlags(); } });
+        // A program's refused key: once the radio keys, its notice goes.
+        connect(mox, &MoxController::moxStateChanged, this, [this](bool on) {
+            if (on) { closeProgramTransmitRefusal(); }
+        });
     }
 
     // Same fan-out for the selected slice, which colours the markers on the
@@ -18041,6 +18044,71 @@ StatusToast* MainWindow::showToast(const QString& message,
     toast->show();
     restackToasts();
     return toast;
+}
+
+bool MainWindow::isProgramTransmitRefusal(const QString& reason) const
+{
+    if (reason == TxRefusals::programNeedsTransmit().text) { return true; }
+    // Another device holds transmit: a remote window knows it from its Core,
+    // a hosting window from its own holder.
+    if (m_stationClient && m_stationClient->transmitHeldElsewhere()) { return true; }
+    const QString hostReason = desktopVoxHolderReason();
+    return !hostReason.isEmpty() && reason == hostReason;
+}
+
+void MainWindow::showProgramTransmitRefusal(const QString& reason, bool raiseToast)
+{
+    // WSJT-X and its kin ask to transmit once a period (15 s for FT8,
+    // 7.5 s for FT4). Each refused ask keeps the notice up this long, so it
+    // stays while the program keeps asking and goes soon after it stops.
+    constexpr int kProgramTxRefusalMs = 40000;
+    if (m_programTxRefusalToast) {
+        m_programTxRefusalToast->refresh(kProgramTxRefusalMs);
+        return;
+    }
+    // A repeat within TciServer's quiet time after the operator closed it
+    // does not bring it back at once.
+    if (!raiseToast) { return; }
+    const QString message = reason == TxRefusals::programNeedsTransmit().text
+        ? tr("A program asked to transmit, but nothing is going out because this window "
+             "does not have transmit.")
+        : tr("A program asked to transmit, but nothing is going out because this window "
+             "does not have transmit. %1")
+              .arg(OperatorReasonText::forDisplay(reason));
+    StatusToast* toast = showToast(message, ToastSeverity::Warning, kProgramTxRefusalMs);
+    if (!toast) { return; }
+    m_programTxRefusalToast = toast;
+    const QPointer<MainWindow> self(this);
+    toast->setAction(tr("Take transmit"), [self]() {
+        if (self) { self->takeTransmitForProgram(); }
+    });
+    restackToasts();
+    // The program is usually in front: flash the taskbar button too.
+    QApplication::alert(this);
+}
+
+void MainWindow::takeTransmitForProgram()
+{
+    if (windowHoldsTransmit()) { return; }
+    if (desktopHosting()) {
+        // The TX badge's take: asked first while another device holds it,
+        // at once while nobody does. Nothing keys.
+        const QPointer<MainWindow> self(this);
+        if (m_desktopTakeDialog) { m_desktopTakeDialog->close(); }
+        if (!self || !desktopHosting()) { return; }
+        const QPointer<DesktopStationController> controller(m_desktopStationController);
+        const DesktopStationController::RequestResult result = controller->requestTakeTransmit();
+        if (!self) { return; }
+        handleDesktopTakeResult(result);
+        return;
+    }
+    // The TX applet's Take transmit button's way.
+    if (m_multiDevice) { m_multiDevice->askTakeTransmit(); }
+}
+
+void MainWindow::closeProgramTransmitRefusal()
+{
+    if (m_programTxRefusalToast) { m_programTxRefusalToast->close(); }
 }
 
 void MainWindow::updateContainerWorkspaceNotice()

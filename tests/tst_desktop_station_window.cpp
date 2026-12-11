@@ -1980,6 +1980,65 @@ private slots:
         controller.stop();
     }
 
+    // JJ, 2026-12-06: a program (the WS app over TCI) asked to transmit while
+    // nobody held transmit, and nothing told him why it did not go out. The
+    // refusal is one notice that stays while the program keeps asking, with
+    // a Take transmit button that takes transmit here at once. Nothing keys.
+    void hostProgramKeyRefusedOffersTakeTransmit()
+    {
+#ifndef HAVE_WEBSOCKETS
+        QSKIP("TCI is not built.");
+#else
+        if (!QSslSocket::supportsSsl()) { QSKIP("Qt reports no working TLS backend."); }
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("station.settings")));
+        MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+        RadioModel* model = window.radioModel();
+        model->setBoardForTest(HPSDRHW::Saturn);
+        model->configureStreamPool(5, 5, 192000);
+        model->setConnectionStateForTest(ConnectionState::Connected);
+        QVERIFY(model->addSlice(QStringLiteral("pan-0")) >= 0);
+        DesktopStationController controller(model, optionsFor(settings, directory.path()));
+        window.setDesktopStationController(&controller);
+        QVERIFY(controller.start(true));
+        TransmitHolder* holder = controller.server()->transmitHolder();
+        QCOMPARE(holder->state(), TransmitHolder::State::Unheld);
+        auto* tci = window.findChild<TciServer*>();
+        QVERIFY(tci != nullptr);
+
+        const QString refused = QStringLiteral(
+            "A program asked to transmit, but nothing is going out because this window "
+            "does not have transmit.");
+        emit tci->operatorNotice(QStringLiteral("127.0.0.1:50000"),
+                                 TxRefusals::programNeedsTransmit().text, true);
+        QTRY_COMPARE(toastsSaying(window, refused), 1);
+        // A repeat the TCI server does not toast keeps the one notice up.
+        emit tci->operatorNotice(QStringLiteral("127.0.0.1:50000"),
+                                 TxRefusals::programNeedsTransmit().text, false);
+        QCOMPARE(toastsSaying(window, refused), 1);
+
+        QPushButton* take = nullptr;
+        for (StatusToast* toast : window.findChildren<StatusToast*>()) {
+            if (toast->message() == refused) {
+                take = toast->findChild<QPushButton*>(QStringLiteral("statusToastAction"));
+            }
+        }
+        QVERIFY(take != nullptr);
+        QCOMPARE(take->text(), QStringLiteral("Take transmit"));
+        take->click();
+        QTRY_VERIFY(holder->isHeldBy(SliceOwnership::stationDevice()));
+        QTRY_COMPARE(toastsSaying(window, refused), 0);
+        QVERIFY(!model->mox());
+
+        // Held here: a later refusal for another reason is not this notice.
+        emit tci->operatorNotice(QStringLiteral("127.0.0.1:50000"),
+                                 TxRefusals::notReady().text, true);
+        QCOMPARE(toastsSaying(window, refused), 0);
+        controller.stop();
+#endif
+    }
+
     // Desktop listening lane (JJ, 2026-09-30; it replaces Task 16's
     // auto-stop): listening ends only when the operator ends it. A layout
     // change that takes away the pan showing a slice this window listens to
