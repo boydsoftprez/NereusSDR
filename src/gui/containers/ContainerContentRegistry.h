@@ -1,6 +1,10 @@
 #pragma once
 // no-port-check: NereusSDR-original content catalog and lossless meter adapter.
 // Modification history (NereusSDR):
+//   2026-12-05 - Button colours for container items (ButtonColours): TX
+//                 Keying, VOX and Chain and Roundtable controls take the RX
+//                 Filter item's five colour choices. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-30 - begin/endRuntimeChanges hold runtimeChanged for one
 //                 workspace rebuild at startup. Brian Sutton (W4KZO),
 //                 AI-assisted via xAI Grok.
@@ -46,6 +50,7 @@
 #include <QMetaType>
 #include <QPointer>
 #include <QHash>
+#include <QSet>
 #include <QJsonValue>
 #include <QVector>
 #include <QWidget>
@@ -195,6 +200,13 @@ public:
     };
     // The properties a widget type declared; empty for every other type.
     QVector<ContentProperty> declaredProperties(const QString& typeId) const;
+    /// Properties for a type with no widget factory (a singleton applet such
+    /// as Roundtable controls), shown in its item settings like a factory
+    /// type's. A factory's own list is used first.
+    void declareProperties(const QString& typeId, const QVector<ContentProperty>& properties);
+    /// Whether an item of this type takes ButtonColours from its config.
+    void setButtonColoured(const QString& typeId);
+    bool isButtonColoured(const QString& typeId) const { return m_buttonColoured.contains(typeId); }
     // A widget type whose default free canvas size isn't the usual one. The
     // settings dialog saves a rect when it adds an entry, and asks here for
     // its size. An invalid size means the usual one, as for every other type.
@@ -218,6 +230,8 @@ private:
     QHash<QString, QString> m_unavailable;
     struct WidgetFactoryRecord { ContentDescriptor descriptor; WidgetFactory factory; QVector<ContentProperty> properties; std::function<QSize(const ContentEntry&)> newEntryCanvasSize; };
     QHash<QString, WidgetFactoryRecord> m_widgetFactories;
+    QHash<QString, QVector<ContentProperty>> m_declaredProperties;
+    QSet<QString> m_buttonColoured;
     QStringList m_widgetFactoryOrder;
     QWidget* m_parking = nullptr;
     quint64 m_generation = 0;

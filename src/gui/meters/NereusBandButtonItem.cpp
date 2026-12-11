@@ -12,6 +12,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-05 - Paints its container's backdrop (glass plate slice or
+//                 chosen background) behind its buttons, so it sits on the
+//                 container like the TX Filter buttons rather than on the
+//                 meter panel. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-10-26 - Colours at their defaults follow the workspace look when
 //                 drawn (ItemColourLook.h); saved colours are unchanged.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -73,6 +78,7 @@ mw0lge@grange-lane.co.uk
 //============================================================================================//
 
 #include "NereusBandButtonItem.h"
+#include "MeterWidget.h"
 #include "ItemColourLook.h"
 
 #include "ResponsiveText.h"
@@ -82,7 +88,10 @@ mw0lge@grange-lane.co.uk
 #include "gui/styles/WorkspaceStyle.h"
 
 #include <QLinearGradient>
+#include <QPainter>
+#include <QWidget>
 
+#include <algorithm>
 #include <utility>
 
 namespace NereusSDR {
@@ -135,6 +144,42 @@ NereusBandButtonItem::NereusBandButtonItem(QObject* parent)
     : BandButtonItem(parent)
 {
     applyChrome();
+}
+
+void NereusBandButtonItem::paint(QPainter& p, int widgetW, int widgetH)
+{
+    // The container this meter surface sits in, and what it shows behind
+    // content with no background of its own (ContainerWidget publishes it
+    // as two colours down its height; the names are its properties').
+    auto* meter = qobject_cast<MeterWidget*>(parent());
+    QWidget* container = meter ? meter->parentWidget() : nullptr;
+    while (container && !container->property("nereusContainerBackdropTop").isValid()) {
+        container = container->parentWidget();
+    }
+    if (meter && container) {
+        const QColor top = container->property("nereusContainerBackdropTop").value<QColor>();
+        const QColor bottom = container->property("nereusContainerBackdropBottom").value<QColor>();
+        bool alone = true;
+        for (const MeterItem* item : meter->items()) {
+            if (!qobject_cast<const NereusBandButtonItem*>(item)) { alone = false; break; }
+        }
+        const QRectF area = alone ? QRectF(0, 0, widgetW, widgetH) : pixelRect(widgetW, widgetH);
+        // The plate runs from the container's top to its bottom: this area's
+        // slice of it, so the seam with the container is invisible.
+        const double height = std::max(1, container->height());
+        const double y0 = meter->mapTo(container, QPoint(0, 0)).y();
+        const auto at = [&](double y) {
+            const double t = std::clamp((y0 + y) / height, 0.0, 1.0);
+            return QColor::fromRgbF(float(top.redF() + (bottom.redF() - top.redF()) * t),
+                                    float(top.greenF() + (bottom.greenF() - top.greenF()) * t),
+                                    float(top.blueF() + (bottom.blueF() - top.blueF()) * t));
+        };
+        QLinearGradient slice(area.topLeft(), area.bottomLeft());
+        slice.setColorAt(0.0, at(area.top()));
+        slice.setColorAt(1.0, at(area.bottom()));
+        p.fillRect(area, slice);
+    }
+    BandButtonItem::paint(p, widgetW, widgetH);
 }
 
 QColor NereusBandButtonItem::lighten(const QColor& color)

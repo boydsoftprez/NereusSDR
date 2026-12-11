@@ -408,6 +408,37 @@ class TstContainerArrangement : public QObject
         QVERIFY(manager.container("S"));
         QCOMPARE(station.requests, 0);
     }
+
+    // Bench report 2026-12-05: on a Blank Canvas, deleting a container
+    // popped out of the hidden Main Panel returned its item and showed the
+    // whole Main Panel over the canvas. There the item goes home and its
+    // hidden home stays hidden; with the main pan area on the home is shown,
+    // as before.
+    void returnedItemsLeaveAHiddenHomeHiddenOnABlankCanvas()
+    {
+        for (const bool blank : {true, false}) {
+            WorkspaceDocument d;
+            ContainerDocument main;
+            main.id = QStringLiteral("main");
+            main.visible = false;
+            ContainerDocument shell;
+            shell.id = QStringLiteral("qrz");
+            ContentEntry qrz;
+            qrz.id = QStringLiteral("qrz-entry");
+            qrz.typeId = QStringLiteral("applet:qrz");
+            qrz.returnLocation = ReturnLocation{QStringLiteral("main"), {}, {}, {}};
+            shell.contents = {qrz};
+            d.containers = {main, shell};
+            d.mainContainerId = main.id;
+            d.arrangement.panAreaHidden = blank;
+
+            const auto result = ContainerArrangeController::returnBatch(d, 1, d.containers[1].contents);
+            QVERIFY(result.ok);
+            QCOMPARE(d.containers[0].contents.size(), 1);
+            QCOMPARE(d.containers[0].contents[0].id, qrz.id);
+            QCOMPARE(d.containers[0].visible, !blank);
+        }
+    }
 };
 QTEST_MAIN(TstContainerArrangement)
 #include "tst_container_arrangement.moc"

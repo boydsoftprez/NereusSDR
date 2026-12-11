@@ -221,6 +221,75 @@ private slots:
         QCOMPARE(filterSpy.count(), 0);
     }
 
+    // Pan container plan phase 4: Blank Canvas is Empty with the main pan
+    // area off, and the area comes back with the profile it belongs to.
+    void blankCanvasHidesThePanAreaAndSwitchingBackShowsIt()
+    {
+        ProfilesFixture f;
+        QVERIFY(f.commitA());
+        WorkspaceProfiles profiles(f.settings, f.manager.get());
+        QVERIFY(profiles.load().ok());
+        const QString first = profiles.activeId();
+        QVERIFY(f.manager->panAreaShown());
+        QSignalSpy announced(f.manager.get(), &ContainerManager::panAreaShownChanged);
+
+        const auto blank = profiles.createBlank(QStringLiteral("Canvas"));
+        QVERIFY2(blank.ok(), qPrintable(blank.error));
+        settle();
+
+        QCOMPARE(profiles.activeId(), blank.id);
+        QVERIFY(!f.manager->panAreaShown());
+        QVERIFY(!announced.isEmpty());
+        QCOMPARE(announced.last().at(0).toBool(), false);
+        const WorkspaceDocument canvas = f.store.snapshot();
+        for (const ContainerDocument& d : canvas.containers) {
+            QVERIFY2(!d.visible, qPrintable(d.id));
+        }
+        QCOMPARE(profiles.summary(blank.id), QStringLiteral("No containers · No main pan area"));
+
+        QVERIFY(profiles.switchTo(first).ok());
+        settle();
+        QVERIFY(f.manager->panAreaShown());
+        QCOMPARE(announced.last().at(0).toBool(), true);
+        QVERIFY(!profiles.summary(first).contains(QStringLiteral("pan area")));
+
+        // Empty keeps the console's pan area.
+        const auto empty = profiles.createEmpty(QStringLiteral("Empty"));
+        QVERIFY(empty.ok());
+        settle();
+        QVERIFY(f.manager->panAreaShown());
+        QCOMPARE(profiles.summary(empty.id), QStringLiteral("No containers"));
+    }
+
+    // The canvas colour belongs to the profile it was set in.
+    void canvasColorSwitchesWithTheProfile()
+    {
+        ProfilesFixture f;
+        QVERIFY(f.commitA());
+        WorkspaceProfiles profiles(f.settings, f.manager.get());
+        QVERIFY(profiles.load().ok());
+        const QString first = profiles.activeId();
+        const auto blank = profiles.createBlank(QStringLiteral("Canvas"));
+        QVERIFY(blank.ok());
+        settle();
+        QSignalSpy announced(f.manager.get(), &ContainerManager::canvasColorChanged);
+
+        f.manager->setCanvasColor(QColor(QStringLiteral("#3c1a2b")));
+        settle();
+        QCOMPARE(announced.size(), 1);
+        QVERIFY(profiles.save().ok());
+
+        QVERIFY(profiles.switchTo(first).ok());
+        settle();
+        QVERIFY(!f.manager->canvasColor().isValid());
+        QCOMPARE(announced.size(), 2);
+
+        QVERIFY(profiles.switchTo(blank.id).ok());
+        settle();
+        QCOMPARE(f.manager->canvasColor(), QColor(QStringLiteral("#3c1a2b")));
+        QCOMPARE(announced.size(), 3);
+    }
+
     void stripSizesStayWithTheirProfile()
     {
         // Two left containers; one profile drags the strip and its split,
@@ -669,6 +738,69 @@ private slots:
 
         QVERIFY(!profiles.importProfile(QByteArrayLiteral("{\"format\":\"other\"}")).ok());
         QCOMPARE(profiles.ids().size(), 3);
+    }
+
+    // A Blank Canvas layout exported here and imported on another machine
+    // (its own settings file) arrives whole: the pan area off, the canvas
+    // colour, a Place Free container's place, zoom, border and button
+    // colours, and a Panadapter item (JJ, 2026-12-06).
+    void aCanvasLayoutExportsToAnotherMachine()
+    {
+        ProfilesFixture here;
+        ContainerDocument free = here.container(QStringLiteral("free"), DockEdge::Right, HeaderMode::Shown);
+        free.dockMode = DockMode::OverlayDocked;
+        free.geometry = QRect(120, 80, 320, 200);
+        free.geometryPane = QSize(1000, 700);
+        free.config[QLatin1String(ContainerWidget::kBorderConfigKey)] = true;
+        free.config["borderColor"] = QStringLiteral("#ff4000");
+        free.config["zoom"] = 1.5;
+        free.config["backgroundTop"] = QStringLiteral("#203040");
+        ContentEntry pan;
+        pan.id = QStringLiteral("free-pan");
+        pan.typeId = QStringLiteral("view:panadapter");
+        pan.context["panId"] = 1;
+        free.contents.append(pan);
+        WorkspaceDocument document = here.store.snapshot();
+        document.containers = {free};
+        document.mainContainerId = free.id;
+        document.arrangement.panAreaHidden = true;
+        document.arrangement.canvasColor = QStringLiteral("#102030");
+        QCOMPARE(here.manager->commitWorkspace(document, document.revision).status, CommitStatus::Saved);
+        settle();
+        WorkspaceProfiles source(here.settings, here.manager.get());
+        QVERIFY(source.load().ok());
+        const QByteArray bytes = source.exportProfile(source.activeId());
+        QVERIFY(!bytes.isEmpty());
+
+        ProfilesFixture there;
+        QVERIFY(there.commitA());
+        WorkspaceProfiles target(there.settings, there.manager.get());
+        QVERIFY(target.load().ok());
+        const auto imported = target.importProfile(bytes);
+        QVERIFY2(imported.ok(), qPrintable(imported.error));
+        const auto switched = target.switchTo(imported.id);
+        QVERIFY2(switched.ok(), qPrintable(switched.error));
+        settle();
+
+        const WorkspaceDocument live = there.store.snapshot();
+        QVERIFY(live.arrangement.panAreaHidden);
+        QCOMPARE(live.arrangement.canvasColor, QStringLiteral("#102030"));
+        QCOMPARE(live.containers.size(), 1);
+        const ContainerDocument& arrived = live.containers.first();
+        QCOMPARE(arrived.dockMode, DockMode::OverlayDocked);
+        QCOMPARE(arrived.geometry, free.geometry);
+        QCOMPARE(arrived.geometryPane, free.geometryPane);
+        for (const char* key : {ContainerWidget::kBorderConfigKey, "borderColor", "zoom", "backgroundTop"}) {
+            QCOMPARE(arrived.config.value(QLatin1String(key)), free.config.value(QLatin1String(key)));
+        }
+        QCOMPARE(arrived.contents.size(), 2);
+        QCOMPARE(arrived.contents.last().typeId, QStringLiteral("view:panadapter"));
+        QCOMPARE(arrived.contents.last().context.value("panId").toInt(), 1);
+        ContainerWidget* widget = there.manager->container(QStringLiteral("free"));
+        QVERIFY(widget);
+        QVERIFY(widget->hasBorder());
+        QCOMPARE(widget->borderColor(), QColor(QStringLiteral("#ff4000")));
+        QVERIFY(!there.manager->panAreaShown());
     }
 
     void staleRevisionIsRejected()

@@ -607,15 +607,24 @@ private slots:
         QCOMPARE(f.source()->pos(), QPoint(143, 117));
 
         if (arranging) {
-            // The corner grip is there while arranging.
+            // The corner grip is there while arranging. On a free container
+            // it zooms (JJ, 2026-12-05), keeping proportions, so the plain,
+            // unstepped resize is checked on the right and bottom edges.
             auto* grip = f.source()->findChild<QWidget*>(QStringLiteral("containerResizeGrip"));
             QVERIFY(grip && grip->isVisible());
+            auto* right = f.source()->findChild<QWidget*>(QStringLiteral("containerResizeEdgeRight"));
+            auto* bottom = f.source()->findChild<QWidget*>(QStringLiteral("containerResizeEdgeBottom"));
+            QVERIFY(right && right->isVisible() && bottom && bottom->isVisible());
             const QSize size = f.source()->size();
-            const QPoint corner = grip->mapToGlobal(grip->rect().center());
-            press(grip, corner);
-            move(grip, corner + QPoint(23, 17));
+            const QPoint edgeRight = right->mapToGlobal(right->rect().center());
+            press(right, edgeRight);
+            move(right, edgeRight + QPoint(23, 0));
+            release(right, edgeRight + QPoint(23, 0));
+            const QPoint edgeBottom = bottom->mapToGlobal(bottom->rect().center());
+            press(bottom, edgeBottom);
+            move(bottom, edgeBottom + QPoint(0, 17));
             const QSize resized = f.source()->size();
-            release(grip, corner + QPoint(23, 17));
+            release(bottom, edgeBottom + QPoint(0, 17));
             settle();
             QCOMPARE(resized, size + QSize(23, 17));
         }

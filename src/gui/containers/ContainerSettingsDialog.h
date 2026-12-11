@@ -325,6 +325,8 @@ private:
     QLineEdit* m_titleEdit{nullptr};
     QPushButton* m_bgColorBtn{nullptr};
     QCheckBox* m_borderCheck{nullptr};
+    QPushButton* m_borderColorBtn{nullptr};   // draftColor: "" is the default
+    void showBorderColour(const QString& name);
     QComboBox* m_rxSourceCombo{nullptr};
     QCheckBox* m_showOnRxCheck{nullptr};
     QCheckBox* m_showOnTxCheck{nullptr};

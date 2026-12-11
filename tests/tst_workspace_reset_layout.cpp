@@ -12,6 +12,7 @@
 #include <QLoggingCategory>
 #include <QMenu>
 #include <QMenuBar>
+#include <QSlider>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -20,6 +21,13 @@
 #include "core/RadioDiscovery.h"
 #include "fakes/RemoteWindowHarness.h"
 #include "gui/MainWindow.h"
+#include "gui/containers/WidgetZoom.h"
+#include "gui/containers/ContainerContentHost.h"
+#include <QMouseEvent>
+#include <QScrollArea>
+#include <QPushButton>
+#include <QFontInfo>
+#include "gui/PanadapterStack.h"
 #include "gui/containers/ContainerContentRegistry.h"
 #include "gui/containers/ContainerManager.h"
 #include "gui/containers/ContainerWidget.h"
@@ -185,6 +193,369 @@ private slots:
         WorkspacePreview::setEnabledForTest(false);
         RadioDiscovery::clearHoldOffForTest();
         QVERIFY(RemoteWindowHarness::removeIsolatedProfile());
+    }
+
+    // Pan container plan phase 2. Bench report 2026-12-04: with the main
+    // pan area off (or on a Blank Canvas profile) the zoom slider stayed,
+    // alone in the middle of the empty column. It goes and comes back with
+    // the pans.
+    void mainPanAreaOffHidesThePansAndTheZoomBar()
+    {
+        LookWindow f(true);
+        auto* stack = f.window->findChild<PanadapterStack*>();
+        auto* zoom = f.window->findChild<QSlider*>(QStringLiteral("panZoomBar"));
+        auto* toggle = f.window->findChild<QAction*>(QStringLiteral("containersShowMainPanArea"));
+        QVERIFY(stack && zoom && toggle);
+        QVERIFY(toggle->isChecked());
+        QVERIFY(stack->isVisible());
+        QVERIFY(zoom->isVisible());
+
+        toggle->trigger();
+        settle();
+
+        QVERIFY(!f.manager->panAreaShown());
+        QVERIFY(!toggle->isChecked());
+        QVERIFY(!stack->isVisible());
+        QVERIFY(!zoom->isVisible());
+
+        // Back on, from the workspace itself (as a profile switch does).
+        WorkspaceDocument d = f.document();
+        d.arrangement.panAreaHidden = false;
+        QCOMPARE(f.manager->commitWorkspace(d, d.revision).status, CommitStatus::Saved);
+        settle();
+        QVERIFY(toggle->isChecked());
+        QVERIFY(stack->isVisible());
+        QVERIFY(zoom->isVisible());
+    }
+
+    // The canvas behind free containers takes the workspace's colour and
+    // gives it back with Default (and with a profile that has none).
+    void canvasColorPaintsThePanColumn()
+    {
+        LookWindow f(true);
+        auto* column = f.window->findChild<QWidget*>(QStringLiteral("panColumn"));
+        auto* reset = f.window->findChild<QAction*>(QStringLiteral("containersCanvasColorDefault"));
+        QVERIFY(column && reset);
+        QVERIFY(!reset->isEnabled());
+        f.manager->setPanAreaShown(false);   // nothing in the column's middle
+        settle();
+        const auto middle = [column] {
+            return column->grab().toImage().pixelColor(column->width() / 2, column->height() / 2);
+        };
+        const QColor before = middle();
+
+        f.manager->setCanvasColor(QColor(QStringLiteral("#203a5c")));
+        settle();
+        QCOMPARE(f.document().arrangement.canvasColor, QStringLiteral("#203a5c"));
+        QCOMPARE(middle(), QColor(QStringLiteral("#203a5c")));
+        QVERIFY(reset->isEnabled());
+
+        reset->trigger();
+        settle();
+        QVERIFY(f.document().arrangement.canvasColor.isEmpty());
+        QCOMPARE(middle(), before);
+        QVERIFY(!reset->isEnabled());
+    }
+
+    // JJ, 2026-12-05: on a Blank Canvas the RX, TX and PureSignal applets
+    // "still don't appear to be scalable", and in Arrange their container
+    // kept the applets' full height. Dragged by its Arrange edges, a free
+    // container holding them goes narrower and shorter than the applets
+    // (they scroll), and the height drag turns Auto height off.
+    void freeAppletContainersResizeFreelyOnABlankCanvas()
+    {
+        LookWindow f(true);
+        f.manager->setPanAreaShown(false);
+        settle();
+        WorkspaceDocument w = f.document();
+        ContainerDocument applets;
+        applets.id = QStringLiteral("applets");
+        applets.name = QStringLiteral("Applets");
+        applets.layout = ContentLayout::VerticalStack;
+        applets.dockMode = DockMode::OverlayDocked;
+        applets.autoHeight = true;
+        applets.geometry = QRect(100, 60, 500, 600);
+        for (auto& c : w.containers) {
+            if (c.id != w.mainContainerId) { continue; }
+            for (int i = c.contents.size() - 1; i >= 0; --i) {
+                const QString t = c.contents[i].typeId;
+                if (t == QLatin1String("applet:rx") || t == QLatin1String("applet:TX")
+                    || t == QLatin1String("applet:pure_signal")) {
+                    ContentEntry e = c.contents.takeAt(i);
+                    e.visible = true;
+                    applets.contents.prepend(e);
+                }
+            }
+        }
+        QVERIFY(!applets.contents.isEmpty());
+        w.containers.append(applets);
+        QCOMPARE(f.manager->commitWorkspace(w, w.revision).status, CommitStatus::Saved);
+        settle();
+        ContainerWidget* c = f.manager->container(QStringLiteral("applets"));
+        QVERIFY(c && c->freeSizing() && c->autoHeight());
+        auto* host = qobject_cast<ContainerContentHost*>(c->content());
+        QVERIFY(host);
+        QCOMPARE(host->minimumWidth(), 0);
+        QVERIFY(host->contentMinimumWidth() > 300);   // the applets do need more
+
+        f.manager->setArrangeMode(true);
+        settle();
+        auto* right = c->findChild<QWidget*>(QStringLiteral("containerResizeEdgeRight"));
+        auto* bottom = c->findChild<QWidget*>(QStringLiteral("containerResizeEdgeBottom"));
+        QVERIFY(right && right->isVisible());
+        QVERIFY2(bottom && bottom->isVisible(), "Auto height hid the bottom edge");
+        const auto drag = [](QWidget* handle, const QPoint& from, const QPoint& to) {
+            for (const auto& [type, at, buttons] : {std::tuple{QEvent::MouseButtonPress, from, Qt::LeftButton},
+                                                    std::tuple{QEvent::MouseMove, to, Qt::LeftButton},
+                                                    std::tuple{QEvent::MouseButtonRelease, to, Qt::NoButton}}) {
+                QMouseEvent event(type, handle->mapFromGlobal(at), at, Qt::LeftButton,
+                                  Qt::MouseButtons(buttons), Qt::NoModifier);
+                QApplication::sendEvent(handle, &event);
+            }
+        };
+        const QPoint rightMid = right->mapToGlobal(right->rect().center());
+        drag(right, rightMid, rightMid - QPoint(c->width() - 200, 0));
+        settle();
+        QVERIFY2(c->width() <= 210, qPrintable(QString::number(c->width())));
+        const QPoint bottomMid = bottom->mapToGlobal(bottom->rect().center());
+        // Dragged far up, the bottom edge stops flush with the bottom of
+        // the applets (JJ, 2026-12-05): exactly their height, no less.
+        drag(bottom, bottomMid, bottomMid - QPoint(0, c->height() - 60));
+        settle();
+        // (The canvas edge comes first when the applets are taller than it.)
+        QCOMPARE(c->height(), qMin(c->naturalHeight(), c->parentWidget()->height() - c->y()));
+        QVERIFY(c->height() > 60);
+        QVERIFY(!c->autoHeight());
+        auto* scroll = host->findChild<QScrollArea*>();
+        QVERIFY(scroll);
+        QCOMPARE(scroll->horizontalScrollBarPolicy(), Qt::ScrollBarAsNeeded);
+        f.manager->setArrangeMode(false);
+        settle();
+    }
+
+    // JJ, 2026-12-05: in Arrange, dragging a free container's corner down
+    // and to the right scales its applets larger. The container keeps its
+    // proportions, the applets' fonts and fixed sizes grow with it, the
+    // zoom is saved, the edges still resize without zooming, and a docked
+    // container shows its applets at their own size.
+    void cornerDragZoomsTheApplets()
+    {
+        LookWindow f(true);
+        WorkspaceDocument w = f.document();
+        ContainerDocument applets;
+        applets.id = QStringLiteral("zoomed");
+        applets.name = QStringLiteral("Zoomed");
+        applets.layout = ContentLayout::VerticalStack;
+        applets.dockMode = DockMode::OverlayDocked;
+        applets.autoHeight = false;
+        applets.geometry = QRect(60, 40, 400, 300);
+        for (auto& c : w.containers) {
+            if (c.id != w.mainContainerId) { continue; }
+            for (int i = c.contents.size() - 1; i >= 0; --i) {
+                const QString t = c.contents[i].typeId;
+                if (t == QLatin1String("applet:rx") || t == QLatin1String("applet:TX")) {
+                    ContentEntry e = c.contents.takeAt(i);
+                    e.visible = true;
+                    applets.contents.prepend(e);
+                }
+            }
+        }
+        QCOMPARE(applets.contents.size(), 2);
+        w.containers.append(applets);
+        QCOMPARE(f.manager->commitWorkspace(w, w.revision).status, CommitStatus::Saved);
+        settle();
+        ContainerWidget* c = f.manager->container(QStringLiteral("zoomed"));
+        QVERIFY(c);
+        auto* host = qobject_cast<ContainerContentHost*>(c->content());
+        QVERIFY(host);
+        // A fixed-size control inside the applets, to watch grow.
+        QWidget* fixed = nullptr;
+        for (QWidget* child : host->findChildren<QWidget*>()) {
+            if (child->minimumSize() == child->maximumSize() && child->minimumWidth() >= 16
+                && child->minimumWidth() <= 80 && child->isVisibleTo(host)) {
+                fixed = child;
+                break;
+            }
+        }
+        QVERIFY(fixed);
+        const QSize fixedBefore = fixed->minimumSize();
+        const QSize before = c->size();
+
+        f.manager->setArrangeMode(true);
+        settle();
+        auto* grip = c->findChild<QWidget*>(QStringLiteral("containerResizeGrip"));
+        QVERIFY(grip && grip->isVisible());
+        const auto drag = [](QWidget* handle, const QPoint& from, const QPoint& to) {
+            for (const auto& [type, at, buttons] : {std::tuple{QEvent::MouseButtonPress, from, Qt::LeftButton},
+                                                    std::tuple{QEvent::MouseMove, to, Qt::LeftButton},
+                                                    std::tuple{QEvent::MouseButtonRelease, to, Qt::NoButton}}) {
+                QMouseEvent event(type, handle->mapFromGlobal(at), at, Qt::LeftButton,
+                                  Qt::MouseButtons(buttons), Qt::NoModifier);
+                QApplication::sendEvent(handle, &event);
+            }
+        };
+        // In forty small moves, as a mouse sends them: each step zooms from
+        // the unzoomed values, never from the last step's (bench report
+        // 2026-12-05: a real drag ran away -- fonts at 900x -- where one
+        // big move did not).
+        const QPoint corner = grip->mapToGlobal(grip->rect().center());
+        const auto send = [grip](QEvent::Type type, const QPoint& at, Qt::MouseButtons buttons) {
+            QMouseEvent event(type, grip->mapFromGlobal(at), at, Qt::LeftButton, buttons, Qt::NoModifier);
+            QApplication::sendEvent(grip, &event);
+        };
+        QList<QPair<QWidget*, int>> fonts;   // every widget and its unzoomed font size
+        for (QWidget* child : host->findChildren<QWidget*>()) {
+            fonts.append({child, QFontInfo(child->font()).pixelSize()});
+        }
+        send(QEvent::MouseButtonPress, corner, Qt::LeftButton);
+        constexpr int kSteps = 40;
+        for (int i = 1; i <= kSteps; ++i) {
+            send(QEvent::MouseMove, corner + QPoint(before.width() / 2 * i / kSteps,
+                                                    before.height() / 2 * i / kSteps), Qt::LeftButton);
+            QCoreApplication::processEvents();
+        }
+        send(QEvent::MouseButtonRelease, corner + QPoint(before.width() / 2, before.height() / 2), Qt::NoButton);
+        settle();
+        for (const auto& [child, unzoomed] : fonts) {
+            if (unzoomed <= 0) { continue; }
+            const double ratio = double(QFontInfo(child->font()).pixelSize()) / unzoomed;
+            QVERIFY2(ratio < 1.5 + 0.15, qPrintable(QStringLiteral("%1 %2: font %3x")
+                .arg(QString::fromLatin1(child->metaObject()->className()), child->objectName()).arg(ratio)));
+        }
+
+        QVERIFY2(qAbs(c->contentZoom() - 1.5) < 0.02, qPrintable(QString::number(c->contentZoom())));
+        QVERIFY(qAbs(c->width() - before.width() * 1.5) <= 3);
+        QVERIFY(qAbs(c->height() - before.height() * 1.5) <= 3);
+        QVERIFY(qAbs(fixed->minimumWidth() - fixedBefore.width() * 1.5) <= 1);
+        QCOMPARE(WidgetZoom::zoomOf(fixed), c->contentZoom());
+        // Saved with the geometry, once its short settle has passed.
+        const auto savedZoom = [&f, c] {
+            for (const auto& d : f.document().containers) {
+                if (d.id == c->id()) { return d.config.value(QStringLiteral("zoom")).toDouble(1.0); }
+            }
+            return 1.0;
+        };
+        QTRY_VERIFY(qAbs(savedZoom() - 1.5) < 0.02);
+
+        // The right edge resizes without zooming.
+        auto* right = c->findChild<QWidget*>(QStringLiteral("containerResizeEdgeRight"));
+        QVERIFY(right && right->isVisible());
+        const double zoom = c->contentZoom();
+        const QPoint edge = right->mapToGlobal(right->rect().center());
+        drag(right, edge, edge + QPoint(40, 0));
+        settle();
+        QCOMPARE(c->contentZoom(), zoom);
+        f.manager->setArrangeMode(false);
+        settle();
+
+        // Docked, the applets are at their own size; the zoom is kept for
+        // when the container is placed free again.
+        f.manager->moveContainerToEdge(c->id(), DockEdge::Left);
+        settle();
+        QVERIFY(qAbs(fixed->minimumWidth() - fixedBefore.width()) <= 1);
+        for (const auto& d : f.document().containers) {
+            if (d.id == c->id()) { QVERIFY(d.config.contains(QStringLiteral("zoom"))); }
+        }
+    }
+
+    // JJ, 2026-12-05: the bottom edge of a free container is not tied to
+    // its width and stops flush with the bottom of its applets.
+    void theBottomEdgeStopsFlushWithTheApplets()
+    {
+        LookWindow f(true);
+        WorkspaceDocument w = f.document();
+        ContainerDocument ps;
+        ps.id = QStringLiteral("flush");
+        ps.name = QStringLiteral("Flush");
+        ps.layout = ContentLayout::VerticalStack;
+        ps.dockMode = DockMode::OverlayDocked;
+        ps.autoHeight = false;
+        ps.geometry = QRect(60, 40, 360, 600);
+        for (auto& c : w.containers) {
+            if (c.id != w.mainContainerId) { continue; }
+            for (int i = c.contents.size() - 1; i >= 0; --i) {
+                if (c.contents[i].typeId == QLatin1String("applet:pure_signal")) {
+                    ContentEntry e = c.contents.takeAt(i);
+                    e.visible = true;
+                    ps.contents.append(e);
+                }
+            }
+        }
+        QCOMPARE(ps.contents.size(), 1);
+        w.containers.append(ps);
+        QCOMPARE(f.manager->commitWorkspace(w, w.revision).status, CommitStatus::Saved);
+        settle();
+        ContainerWidget* c = f.manager->container(QStringLiteral("flush"));
+        QVERIFY(c);
+        const int width = c->width();
+        QVERIFY2(c->naturalHeight() < 560, qPrintable(QString::number(c->naturalHeight())));
+        f.manager->setArrangeMode(true);
+        settle();
+        auto* bottom = c->findChild<QWidget*>(QStringLiteral("containerResizeEdgeBottom"));
+        QVERIFY(bottom && bottom->isVisible());
+        const QPoint mid = bottom->mapToGlobal(bottom->rect().center());
+        for (const auto& [type, at, buttons] : {std::tuple{QEvent::MouseButtonPress, mid, Qt::LeftButton},
+                                                std::tuple{QEvent::MouseMove, mid - QPoint(0, 560), Qt::LeftButton},
+                                                std::tuple{QEvent::MouseButtonRelease, mid - QPoint(0, 560), Qt::NoButton}}) {
+            QMouseEvent event(type, bottom->mapFromGlobal(at), at, Qt::LeftButton, Qt::MouseButtons(buttons), Qt::NoModifier);
+            QApplication::sendEvent(bottom, &event);
+        }
+        settle();
+        QCOMPARE(c->height(), c->naturalHeight());
+        QCOMPARE(c->width(), width);          // not tied to the width
+        QCOMPARE(c->contentZoom(), 1.0);      // and not a zoom
+        f.manager->setArrangeMode(false);
+        settle();
+    }
+
+    // JJ, 2026-12-05: the TX Keying, VOX and Chain items and Roundtable
+    // controls take the operator's button colours.
+    void txKeyingAndRoundtableTakeButtonColours()
+    {
+        LookWindow f(true);
+        auto* registry = f.manager->contentRegistry();
+        for (const char* type : {"tx.keying", "tx.vox", "tx.chain", "applet:roundtable_controls"}) {
+            const QString id = QString::fromLatin1(type);
+            QVERIFY2(registry->isButtonColoured(id), type);
+            QStringList keys;
+            for (const auto& p : registry->declaredProperties(id)) { keys << p.key; }
+            for (const char* key : {"buttonText", "backgroundTop", "backgroundBottom", "selectedTop", "selectedBottom"}) {
+                QVERIFY2(keys.contains(QString::fromLatin1(key)), qPrintable(id + QLatin1Char(' ') + QLatin1String(key)));
+            }
+        }
+        WorkspaceDocument w = f.document();
+        ContainerDocument tx;
+        tx.id = QStringLiteral("keying");
+        tx.name = QStringLiteral("Keying");
+        tx.layout = ContentLayout::VerticalStack;
+        tx.dockMode = DockMode::OverlayDocked;
+        tx.geometry = QRect(60, 40, 360, 200);
+        ContentEntry keying = registry->makeEntry(QStringLiteral("tx.keying"));
+        keying.id = QStringLiteral("keying-entry");
+        keying.config[QStringLiteral("buttonText")] = QStringLiteral("#abcdef");
+        tx.contents = {keying};
+        w.containers.append(tx);
+        QCOMPARE(f.manager->commitWorkspace(w, w.revision).status, CommitStatus::Saved);
+        settle();
+        ContainerWidget* c = f.manager->container(QStringLiteral("keying"));
+        QVERIFY(c);
+        QPushButton* mox = nullptr;
+        for (QPushButton* b : c->findChildren<QPushButton*>()) {
+            if (b->text() == QStringLiteral("MOX")) { mox = b; }
+        }
+        QVERIFY(mox);
+        QTRY_VERIFY(mox->styleSheet().contains(QStringLiteral("#abcdef")));
+
+        // Taken off when the colour is cleared from the item.
+        w = f.document();
+        for (auto& d : w.containers) {
+            if (d.id == tx.id) { d.contents[0].config.remove(QStringLiteral("buttonText")); }
+        }
+        QCOMPARE(f.manager->commitWorkspace(w, w.revision).status, CommitStatus::Saved);
+        settle();
+        for (QPushButton* b : c->findChildren<QPushButton*>()) {
+            if (b->text() == QStringLiteral("MOX")) { QVERIFY(!b->styleSheet().contains(QStringLiteral("#abcdef"))); }
+        }
     }
 
     // However the S-Meter was lost, a reset draws what a first launch

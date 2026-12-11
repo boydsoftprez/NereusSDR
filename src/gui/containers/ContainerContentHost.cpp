@@ -1,5 +1,23 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-06 - A singleton applet with a native window is marked
+//                 WA_NativeWindow as it is adopted (adoptView), so its window
+//                 follows when an ancestor becomes native. The QRZ lookup
+//                 covered its container header after a workspace switch onto
+//                 a Blank Canvas. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-05 - Button colours for container items (ButtonColours): TX
+//                 Keying, VOX and Chain and Roundtable controls take the RX
+//                 Filter item's five colour choices. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Container zoom: a Place Free container's applets zoom
+//                 with it (WidgetZoom), set by the Arrange corner grip and
+//                 saved per container (config "zoom"). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Free sizing: a free container on a Blank Canvas (main pan
+//                 area off) resizes freely, narrower than its content, which
+//                 scrolls. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-07 - The drop line, entry grips and entry headers ask for a
 //                 native window on macOS with native siblings off, so they
 //                 stay above native meter views (stackAboveNativeViews,
@@ -153,6 +171,8 @@ Q_LOGGING_CATEGORY(lcFreeCanvas,"nereus.container.canvas")
 #include <QJsonArray>
 #include <QScrollArea>
 #include <QScrollBar>
+#include "gui/containers/ButtonColours.h"
+#include "gui/containers/WidgetZoom.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -160,6 +180,26 @@ Q_LOGGING_CATEGORY(lcFreeCanvas,"nereus.container.canvas")
 #include <utility>
 namespace NereusSDR {
 namespace {
+// Puts a singleton applet under `parent`. One that already has a native
+// window (on Windows a widget becomes native when it sits beside one, as
+// next to the QRhi meters) gets its new parent made native first, so its
+// window goes under the parent's own window. Reparented first, its window
+// went under the nearest native ancestor of the moment, the container;
+// when the parent and the levels between became native afterwards, Qt did
+// not move it. It stayed 18 px up, over the container's header, after a
+// workspace switch onto a Blank Canvas holding a panadapter (bench report
+// 2026-12-06). Only when the parent is already in a native window: a
+// parent not yet placed would be made a window of its own.
+void adoptView(QWidget* view, QWidget* parent)
+{
+    if (view->internalWinId() != 0) {
+        const QWidget* top = parent->window();
+        if (top != parent && top->internalWinId() != 0) {
+            parent->winId();
+        }
+    }
+    view->setParent(parent);
+}
 int preferredWidgetHeight(const QWidget* widget, int width)
 {
     const int wrapped = widget->hasHeightForWidth() ? widget->heightForWidth(width) : -1;
@@ -462,9 +502,61 @@ bool ContainerContentHost::needsReconcile(const ContainerDocument& document) con
     }
     return false;
 }
+void ContainerContentHost::setFreeSizing(bool on)
+{
+    if (m_freeSizing == on) {
+        return;
+    }
+    m_freeSizing = on;
+    applyHorizontalScrollPolicy();
+    setMinimumWidth(on ? 0 : qMax(qMax(0, m_contentMinimumWidth), m_surfaceMinimumWidth));
+}
+void ContainerContentHost::setContentZoom(double zoom)
+{
+    zoom = std::clamp(zoom, WidgetZoom::kMinimum, WidgetZoom::kMaximum);
+    if (std::abs(zoom - m_zoom) < 1e-6) {
+        return;
+    }
+    m_zoom = zoom;
+    applyContentZoom();
+    updateContentMinimumWidth();
+    scheduleStackProjection();
+}
+void ContainerContentHost::applyContentZoom()
+{
+    // The stack's body and every row in it; a free canvas places its
+    // objects by geometry and is not zoomed.
+    if (m_document.layout != ContentLayout::FreeCanvas) {
+        WidgetZoom::apply(m_body, m_zoom);
+    }
+}
+void ContainerContentHost::applyButtonColours()
+{
+    // An item type that takes button colours gets its entry's colours on
+    // every reconcile, whether its widget was built now (a factory row) or
+    // kept (a singleton applet); an entry with none chosen takes them off.
+    for (const auto& row : std::as_const(m_rows)) {
+        if (!row.widget || row.item) { continue; }
+        for (const auto& entry : m_document.contents) {
+            if (entry.id == row.entryId && m_registry.isButtonColoured(entry.typeId)) {
+                ButtonColours::apply(row.widget, ButtonColours::fromConfig(entry.config));
+            }
+        }
+    }
+}
+void ContainerContentHost::applyHorizontalScrollPolicy()
+{
+    // Free sizing: the scroll area asks for no height of its own either, so
+    // the container can go down to its header. 0 hands the minimum back to
+    // the scroll area's hint.
+    m_scroll->setMinimumHeight(m_freeSizing ? 1 : 0);
+    m_scroll->setHorizontalScrollBarPolicy(m_document.layout == ContentLayout::FreeCanvas || m_freeSizing
+                                               ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
+}
 void ContainerContentHost::reconcile(const ContainerDocument& document)
 {
-    m_scroll->setHorizontalScrollBarPolicy(document.layout==ContentLayout::FreeCanvas?Qt::ScrollBarAsNeeded:Qt::ScrollBarAlwaysOff);
+    m_scroll->setHorizontalScrollBarPolicy(document.layout==ContentLayout::FreeCanvas || m_freeSizing
+                                               ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
     if(document.layout==ContentLayout::FreeCanvas) {reconcileFreeCanvas(document);return;}
     if (!needsReconcile(document)) {
         m_document = document;
@@ -486,7 +578,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
                     if (!row.widget->property("singletonTypeId").toString().isEmpty()) { m_registry.returnBorrowedView(row.widget); }
                     else { delete row.widget.data(); }
                 }
-                view->setProperty("singletonTypeId",entry.typeId); view->setParent(m_body);
+                view->setProperty("singletonTypeId",entry.typeId); adoptView(view, m_body);
                 view->setMinimumHeight(entry.typeId=="applet:s_meter"?130:
                     entry.typeId=="applet:ssb_mod_monitor"?360:0); view->setMaximumHeight(QWIDGETSIZE_MAX);
                 view->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);
@@ -510,9 +602,11 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
             if (row.widget) { row.widget->setVisible(row.presentationVisible); }
         }
         // A row shown or hidden changes what the body needs across.
+        applyContentZoom();
         updateContentMinimumWidth();
         scheduleStackProjection();
         updateGrips();
+        applyButtonColours();
         emit reconciled();
         return;
     }
@@ -574,7 +668,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
             const bool unique = m_registry.claimSingleton(entry.typeId, entry.id);
             if (view && unique) {
                 view->setProperty("singletonTypeId", entry.typeId);
-                view->setParent(m_body);
+                adoptView(view, m_body);
                 view->setMinimumHeight(0); view->setMaximumHeight(QWIDGETSIZE_MAX);
                 view->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
                 if (entry.typeId == "applet:s_meter") { view->setMinimumHeight(130); }
@@ -622,6 +716,8 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
             // constructor, before QRhiWidget selects its API. Configure the
             // leaf fully, then attach it to its final host before any paint.
             run = new MeterWidget(); run->setParent(m_body); runContext = row.context;
+            // The host sizes meter runs itself; container zoom leaves them.
+            run->setProperty("zoomExempt", true);
             m_meters.append(run);
         }
         MeterItem* item = m_registry.createMeterItem(entry, run);
@@ -682,11 +778,14 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
     // Workspace preview: no left gutter, so Arrange adds no width.
     const int gutter = m_arrange && !WorkspacePreview::enabled() ? 28 : 8;
     m_surfaceMinimumWidth = minimumWidth ? minimumWidth + gutter : 0;
-    setMinimumWidth(m_surfaceMinimumWidth);
+    // Free sizing: the content scrolls inside; the host sets no width.
+    setMinimumWidth(m_freeSizing ? 0 : m_surfaceMinimumWidth);
+    applyContentZoom();
     // Applet and widget rows and the vertical bar count too.
     updateContentMinimumWidth();
     scheduleStackProjection();
     updateGrips();
+    applyButtonColours();
     emit reconciled();
 }
 void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document)
@@ -706,7 +805,7 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
         if(entry.typeId.startsWith("applet:")) {
             QWidget* singleton=m_registry.singletonView(entry.typeId);const bool claim=m_registry.claimSingleton(entry.typeId,entry.id);
             if(singleton && claim) {
-                singleton->setProperty("singletonTypeId",entry.typeId);singleton->setParent(m_canvas);
+                singleton->setProperty("singletonTypeId",entry.typeId);adoptView(singleton, m_canvas);
                 const QSize minimum=m_registry.singletonCanvasMinimum(entry.typeId);
                 singleton->setProperty("freeCanvasHint",m_registry.singletonCanvasSizeHint(entry.typeId));
                 singleton->setProperty("freeCanvasMinimum",QSizeF(minimum));singleton->setMinimumSize(0,0);singleton->setMaximumSize(QWIDGETSIZE_MAX,QWIDGETSIZE_MAX);
@@ -793,6 +892,7 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
     auto sceneDocument=document;sceneDocument.locked=document.locked || !m_arrange;
     m_canvas->project(sceneDocument,views);m_generation=m_registry.generation();m_materialized=true;
     updateContentMinimumWidth();
+    applyButtonColours();
     emit reconciled();
 }
 void ContainerContentHost::connectConfigNotifier(QWidget* widget, const QString& entryId)
@@ -1057,8 +1157,11 @@ void ContainerContentHost::updateContentMinimumWidth()
             minimum = qMax(minimum, need);
         }
     }
-    if (minimumWidth() != minimum) {
-        setMinimumWidth(minimum);
+    // Free sizing: still measured and announced, but not imposed here --
+    // the scroll area shows what does not fit.
+    const int own = m_freeSizing ? 0 : minimum;
+    if (minimumWidth() != own) {
+        setMinimumWidth(own);
     }
     if (m_contentMinimumWidth != minimum) {
         m_contentMinimumWidth = minimum;

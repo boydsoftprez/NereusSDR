@@ -97,7 +97,7 @@ ContainerDocument floatingContainer(const QString& id, const QRect& geometry,
     d.config = {{QStringLiteral("enabled"), true},
                 {QStringLiteral("showOnRx"), true},
                 {QStringLiteral("showOnTx"), true},
-                {QStringLiteral("border"), true},
+                {QStringLiteral("showBorder"), false},
                 {QStringLiteral("pinOnTop"), false}};
     return d;
 }
