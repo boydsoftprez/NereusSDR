@@ -50,6 +50,8 @@ private slots:
     void theDefaultButtonRestoresTheModelDefaultsAndSavesThem();
     void voltCalibrationSettersClampAsThetis();
     void sixMeterLnaStoredValuesAreKeptAndUnsetOnesTakeThirteen();
+    void diySensorsRoundTripUnderTheRadiosHardwareKeys();
+    void diySensorsTakeThetisDefaultsAndRefuseOutOfRangeValues();
 };
 
 void TstCalibrationController::defaults_allCorrect()
@@ -485,6 +487,93 @@ void TstCalibrationController::sixMeterLnaStoredValuesAreKeptAndUnsetOnesTakeThi
     fresh.setRx1_6mLnaOffset(0.0);
     fresh.save();
     QCOMPARE(s.value(base + QStringLiteral("rx1_6mLna")).toString(), QStringLiteral("0"));
+}
+
+// DIY voltage and current calibration (PR 840, reworked): per radio under
+// hardware/<mac>/cal/, booleans as "True"/"False", nothing written while
+// the values are the defaults, and each change announced.
+void TstCalibrationController::diySensorsRoundTripUnderTheRadiosHardwareKeys()
+{
+    const QString mac = QStringLiteral("00:11:22:33:44:D1");
+    NereusSDR::AppSettings& s = NereusSDR::AppSettings::instance();
+    s.clearHardwareValues(mac);
+    const auto clean = qScopeGuard([&s, mac] { s.clearHardwareValues(mac); });
+    const QString base = QStringLiteral("hardware/%1/cal/").arg(mac);
+
+    NereusSDR::CalibrationController ctrl;
+    ctrl.setMacAddress(mac);
+    ctrl.load();
+    ctrl.save();
+    for (const QString& key : {QStringLiteral("DiySensors"), QStringLiteral("DiyAdcReference"),
+                               QStringLiteral("DiyVoltageDivider")}) {
+        QVERIFY2(!s.contains(base + key), qPrintable(key));
+    }
+
+    QSignalSpy diySpy(&ctrl, &NereusSDR::CalibrationController::diySensorsChanged);
+    ctrl.setDiySensorsEnabled(true);
+    ctrl.setDiyAdcReferenceVolts(3.3);
+    ctrl.setDiyVoltageDivider(11.0);
+    QCOMPARE(diySpy.count(), 3);
+    ctrl.setDiySensorsEnabled(true);
+    QCOMPARE(diySpy.count(), 3);
+    ctrl.save();
+    QCOMPARE(s.value(base + QStringLiteral("DiySensors")).toString(), QStringLiteral("True"));
+    QCOMPARE(s.value(base + QStringLiteral("DiyAdcReference")).toString(), QStringLiteral("3.3"));
+    QCOMPARE(s.value(base + QStringLiteral("DiyVoltageDivider")).toString(), QStringLiteral("11"));
+
+    NereusSDR::CalibrationController reader;
+    reader.setMacAddress(mac);
+    reader.load();
+    QVERIFY(reader.diySensorsEnabled());
+    QCOMPARE(reader.diyAdcReferenceVolts(), 3.3);
+    QCOMPARE(reader.diyVoltageDivider(), 11.0);
+
+    // Turned off: stored as "False", and a reload (another window's change
+    // reaching the Core) announces it.
+    ctrl.setDiySensorsEnabled(false);
+    ctrl.save();
+    QCOMPARE(s.value(base + QStringLiteral("DiySensors")).toString(), QStringLiteral("False"));
+    QSignalSpy readerSpy(&reader, &NereusSDR::CalibrationController::diySensorsChanged);
+    reader.loadDiySensorCalibration();
+    QCOMPARE(readerSpy.count(), 1);
+    QVERIFY(!reader.diySensorsEnabled());
+
+    // Nothing under the old fork's Controller/Andromeda keys.
+    QVERIFY(!s.contains(QStringLiteral("Controller/Andromeda/Diy")));
+}
+
+void TstCalibrationController::diySensorsTakeThetisDefaultsAndRefuseOutOfRangeValues()
+{
+    NereusSDR::CalibrationController ctrl;
+    QVERIFY(!ctrl.diySensorsEnabled());
+    // From Thetis console.cs:24930-24936 [v2.10.3.15] convertToVolts.
+    QCOMPARE(ctrl.diyAdcReferenceVolts(), 5.0);
+    QCOMPARE(ctrl.diyVoltageDivider(), (22.0 + 1.0) / 1.1);
+
+    // Copied to locals: QCOMPARE takes references, and the exported
+    // class's static constants have no address outside the core library.
+    const double referenceMax = NereusSDR::CalibrationController::kDiyAdcReferenceMaxVolts;
+    const double dividerMin = NereusSDR::CalibrationController::kDiyVoltageDividerMin;
+    ctrl.setDiyAdcReferenceVolts(50.0);
+    QCOMPARE(ctrl.diyAdcReferenceVolts(), referenceMax);
+    ctrl.setDiyVoltageDivider(0.0);
+    QCOMPARE(ctrl.diyVoltageDivider(), dividerMin);
+
+    // A stored value out of range, or not a number, reads as the default.
+    const QString mac = QStringLiteral("00:11:22:33:44:D2");
+    NereusSDR::AppSettings& s = NereusSDR::AppSettings::instance();
+    s.clearHardwareValues(mac);
+    const auto clean = qScopeGuard([&s, mac] { s.clearHardwareValues(mac); });
+    const QString base = QStringLiteral("hardware/%1/cal/").arg(mac);
+    s.setValue(base + QStringLiteral("DiySensors"), QStringLiteral("True"));
+    s.setValue(base + QStringLiteral("DiyAdcReference"), QStringLiteral("99"));
+    s.setValue(base + QStringLiteral("DiyVoltageDivider"), QStringLiteral("abc"));
+    NereusSDR::CalibrationController reader;
+    reader.setMacAddress(mac);
+    reader.load();
+    QVERIFY(reader.diySensorsEnabled());
+    QCOMPARE(reader.diyAdcReferenceVolts(), 5.0);
+    QCOMPARE(reader.diyVoltageDivider(), (22.0 + 1.0) / 1.1);
 }
 
 QTEST_MAIN(TstCalibrationController)

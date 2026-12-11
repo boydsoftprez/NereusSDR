@@ -1,4 +1,8 @@
 // no-port-check: NereusSDR-original. No upstream port.
+// Modification history (NereusSDR):
+//   2026-12-06: PA amps after the volts (home-built sensors, PR 840 by
+//               DH1KLM, reworked). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 #include <QtTest/QtTest>
 #include "core/PaTempUnit.h"
 #include "gui/widgets/SystemTile.h"
@@ -83,6 +87,19 @@ private slots:
         t.setPaLabel(QStringLiteral("PSU"));
         t.setPaVolts(13.4);
         QCOMPARE(t.paLabel(), QStringLiteral("PSU"));
+    }
+
+    // Home-built (DIY) sensors: amps follow the volts, and clearing them
+    // leaves the row as it was.
+    void ampsFollowTheVoltsAndClearBackToTheVolts() {
+        SystemTile t;
+        t.setPaVolts(13.8);
+        t.setPaCurrent(2.5);
+        QCOMPARE(t.paRowText(), QStringLiteral("13.8V 2.50A"));
+        t.clearPaCurrent();
+        QCOMPARE(t.paRowText(), QStringLiteral("13.8V"));
+        t.clearPaVolts();
+        QVERIFY(!t.hasPaRow());
     }
 };
 QTEST_MAIN(TstSystemTile)

@@ -1,6 +1,10 @@
 // no-port-check: NereusSDR-original. No upstream port. Merges the PA
 // telemetry stack with the CPU metric into one two-row tile; see
 // docs/architecture/2026-08-02-bottom-banner-and-pan-menu-design.md §4.3.
+// Modification history (NereusSDR):
+//   2026-12-06: setPaCurrent / clearPaCurrent (home-built sensors, PR 840 by
+//               DH1KLM, reworked). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
@@ -28,6 +32,8 @@ public:
 
     void setPaVolts(double volts);
     void clearPaVolts();
+    void setPaCurrent(double amps);
+    void clearPaCurrent();
     void setPaTempCelsius(double celsius);
     void clearPaTemp();
     void setCpuPercent(double percent);
@@ -52,7 +58,7 @@ public:
     QString cpuRowToolTip() const;
     QString cpuRowStyleSheet() const;
     /// False when the board publishes neither volts nor temperature.
-    bool hasPaRow() const noexcept { return m_hasVolts || m_hasTemp; }
+    bool hasPaRow() const noexcept { return m_hasVolts || m_hasCurrent || m_hasTemp; }
 
     /// Re-render row one from cached values. Call on a unit toggle.
     void refreshPaRow();
@@ -69,8 +75,10 @@ private:
     MetricLabel* m_cpuRow{nullptr};
 
     bool   m_hasVolts{false};
+    bool   m_hasCurrent{false};
     bool   m_hasTemp{false};
     double m_volts{0.0};
+    double m_amps{0.0};
     double m_celsius{0.0};
     QString m_paSourceNote;
     bool m_cpuWarning{false};
