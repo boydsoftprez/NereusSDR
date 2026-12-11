@@ -14,6 +14,9 @@
 //   2026-11-17 - Cores > Recordings is Mixed scope: it also carries this
 //                computer's VOICE button switch. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-11-24 - General > New Slice (NewSliceDefaultsPage, Core scope):
+//                the operator's defaults for a slice they open.
+//                Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-16 - Cores > Digital Spectrum Recorder (DsrSetupPage, Core
 //                scope), before Recordings, recording plan Task 26.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -253,6 +256,7 @@
 #include "setup/GeneralSetupPages.h"
 #include "setup/GeneralOptionsPage.h"
 #include "setup/GeneralFiltersPage.h"
+#include "setup/NewSliceDefaultsPage.h"
 // Hardware
 #include "setup/HardwarePage.h"
 #include "setup/ThisCorePage.h"
@@ -1863,6 +1867,10 @@ void SetupDialog::buildTree()
     // the slice lives.
     registerPage(general, "Filters", SetupScope::Core,
                  [this] { return new GeneralFiltersPage(m_model); });
+    // The Core mints a slice someone asked for, so the choices live there
+    // and every window on the Core opens a new slice the same way.
+    registerPage(general, "New Slice", SetupScope::Core,
+                 [this] { return new NewSliceDefaultsPage(m_model); });
 
     // Parity Task 21 (R-IOS-18; the operator's "Option A"): a remote
     // window's Core, its radio first (Change radio). A window running its
