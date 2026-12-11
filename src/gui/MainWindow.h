@@ -416,6 +416,7 @@ class HotKeyStateFeed;
 class HotKeyDispatcher;
 class KeyboardRouter;
 class MainWindowHotKeyTargets;
+class AndromedaPanel;
 class ConnectionPanel;
 class SupportDialog;
 class WdspEngine;
@@ -1992,6 +1993,8 @@ private:
     std::unique_ptr<KeyboardRouter> m_keyboardRouter;
     // Declared after the dispatcher, so its worker has stopped before that goes.
     std::unique_ptr<ControllerHost> m_controllerHost;
+    std::unique_ptr<AndromedaPanel> m_andromedaPanel;
+    void setupAndromedaPanel();
     std::unique_ptr<HotKeyStateFeed> m_hotKeyStateFeed;
     // After what it calls and reads, and reset first of them in ~MainWindow: a plugin's hold
     // has to go while the radio model can still hear it.

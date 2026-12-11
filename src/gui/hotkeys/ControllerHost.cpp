@@ -54,6 +54,11 @@ bool isHoldAction(const QString& id)
     return action != nullptr && action->gesture == HotKeyGesture::Hold;
 }
 
+QString deviceEnabledKey(DeviceId id)
+{
+    return QStringLiteral("HotKeys/Device/%1/Enabled").arg(HotKeyDeviceBindings::deviceKey(id));
+}
+
 const QString& deviceKey()
 {
     static const QString kKey = QStringLiteral("HotKeys/Midi/Device");
@@ -176,9 +181,14 @@ ControllerHost::ControllerHost(HotKeyDispatcher* dispatcher, HotKeyBindings* bin
 
     m_midiThread.start();
     m_usbThread.start();
+    for (const DeviceId id : HotKeyDeviceBindings::devices()) {
+        const bool enabled = settings.value(deviceEnabledKey(id)).toString() != QLatin1String("False");
+        if (!enabled) {
+            m_disabledDevices.insert(id);
+        }
+        updateDeviceInput(id, enabled);
+    }
     QMetaObject::invokeMethod(m_usb, &DeviceInput::start, Qt::QueuedConnection);
-    QMetaObject::invokeMethod(m_flex, &FlexControlInput::start, Qt::QueuedConnection);
-    QMetaObject::invokeMethod(m_ulanzi, &UlanziDialInput::start, Qt::QueuedConnection);
 
     const QString active = MidiProfile::activeName();
     if (!active.isEmpty()) {
@@ -344,8 +354,50 @@ HotKeySource ControllerHost::deviceSource(DeviceId id)
     return HotKeySource{HotKeySourceKind::Knob, HotKeyDeviceBindings::deviceKey(id)};
 }
 
+void ControllerHost::setDeviceEnabled(DeviceId id, bool enabled)
+{
+    if (deviceEnabled(id) == enabled) {
+        return;
+    }
+    if (enabled) {
+        m_disabledDevices.remove(id);
+    } else {
+        m_disabledDevices.insert(id);
+        m_deviceStates.remove(id);
+        m_dispatcher->releaseAll(deviceSource(id));
+        forgetDevice(id);
+        pumpOutputs();
+    }
+    AppSettings& settings = AppSettings::instance();
+    settings.setValue(deviceEnabledKey(id),
+                      enabled ? QStringLiteral("True") : QStringLiteral("False"));
+    settings.save();
+    updateDeviceInput(id, enabled);
+    emit deviceEnabledChanged(id, enabled);
+    emit deviceStateChanged(id, false, {});
+}
+
+void ControllerHost::updateDeviceInput(DeviceId id, bool enabled)
+{
+    if (id == DeviceId::FlexControl) {
+        QMetaObject::invokeMethod(m_flex, enabled ? &FlexControlInput::start : &FlexControlInput::stop,
+                                  Qt::QueuedConnection);
+    } else if (id == DeviceId::UlanziDial) {
+        UlanziDialInput* const ulanzi = m_ulanzi;
+        QMetaObject::invokeMethod(ulanzi, [ulanzi, enabled] { ulanzi->setDeviceEnabled(enabled); },
+                                  Qt::QueuedConnection);
+    } else {
+        DeviceInput* const usb = m_usb;
+        QMetaObject::invokeMethod(usb, [usb, id, enabled] { usb->setDeviceEnabled(id, enabled); },
+                                  Qt::QueuedConnection);
+    }
+}
+
 void ControllerHost::onDeviceStateChanged(DeviceId id, bool connected, const QString& reason)
 {
+    if (!deviceEnabled(id)) {
+        return;
+    }
     m_deviceStates.insert(id, DeviceState{connected, reason});
     if (!connected) {
         // The release can't arrive now. Only this device's holds drop.
@@ -391,6 +443,9 @@ void ControllerHost::setUlanziDialClaimedByPlugin(bool claimed)
 
 void ControllerHost::onDeviceEvent(DeviceId id, const DeviceEvent& event)
 {
+    if (!deviceEnabled(id)) {
+        return;
+    }
     // Ahead of the off switch: this is about the button, not what it runs.
     if (id == DeviceId::Rc28) {
         noteRc28Button(event);
