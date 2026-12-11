@@ -19,6 +19,15 @@
 //                 macOS a meter's native view covered them -- no hand cursor
 //                 and no drag on a Clock or Band Buttons container. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-10 - moveEvent: a moved container re-places its native views
+//                 (followNativeViews). With native siblings off on macOS a
+//                 meter's Metal view is native and the container is not;
+//                 Qt left the view where the container had been, so a Clock
+//                 moved on the canvas showed an empty frame until a profile
+//                 switch. A raised container restacks them too
+//                 (restackNativeViews): a Clock raised over Tattletales drew
+//                 its frame on top and its face under the meters. Brian
+//                 Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-05 - The Border setting shows: the content is held inside the
 //                 edge (it painted over it), the frame rule names the class
 //                 as Qt matches it (NereusSDR--ContainerWidget), and the
@@ -309,6 +318,8 @@ mw0lge@grange-lane.co.uk
 #include <QStringList>
 #include <QCursor>
 #include <QPainter>
+#include <QMoveEvent>
+#include <QWindow>
 #include <QResizeEvent>
 #include <QScopedValueRollback>
 #include <QScreen>
@@ -795,6 +806,102 @@ void ContainerWidget::placeWorkspaceOverlays()
     place(m_edgeBottom, QRect(0, height() - kArrangeEdgePx, width(), kArrangeEdgePx));
     place(m_resizeGrip, QRect(width() - WorkspaceCornerGrip::kSize, height() - WorkspaceCornerGrip::kSize,
                               WorkspaceCornerGrip::kSize, WorkspaceCornerGrip::kSize));
+}
+
+namespace {
+// A native view inside a container that is not native itself (a meter's
+// Metal view on macOS with Qt::AA_DontCreateNativeWidgetSiblings, its
+// ancestors kept alien) has a window placed relative to its native parent.
+// When the container moves, Qt does not move that window, so the view
+// stays where the container was. Each one is put back over its widget.
+void followNativeViews(QWidget* root)
+{
+    if (root->internalWinId()) {
+        return; // Native itself: its children's windows move with it.
+    }
+    const auto descendants = root->findChildren<QWidget*>();
+    for (QWidget* w : descendants) {
+        if (w->isWindow() || !w->internalWinId()) {
+            continue;
+        }
+        QWindow* window = w->windowHandle();
+        QWidget* nativeParent = w->nativeParentWidget();
+        // Only a window still a child of its native parent's: one moved
+        // elsewhere (the Intel spectrum detach) is placed by its owner.
+        if (!window || !nativeParent || window->parent() != nativeParent->windowHandle()) {
+            continue;
+        }
+        const QRect wanted(w->mapTo(nativeParent, QPoint(0, 0)), w->size());
+        if (window->geometry() != wanted) {
+            window->setGeometry(wanted);
+        }
+    }
+}
+
+// Raising an alien widget reorders the widgets but not the native views
+// in it: each is a window under its native parent's, stacked on its own.
+// These raise, in paint order, the native views at `level` under `w`; a
+// native widget's own descendants move with its window.
+void raiseNativeViews(QWidget* w, QWindow* level)
+{
+    if (w->isWindow()) {
+        return;
+    }
+    if (w->internalWinId()) {
+        QWindow* window = w->windowHandle();
+        if (window && window->parent() == level) {
+            window->raise();
+        }
+        return;
+    }
+    for (QObject* child : w->children()) {
+        if (auto* childWidget = qobject_cast<QWidget*>(child)) {
+            raiseNativeViews(childWidget, level);
+        }
+    }
+}
+
+// After a stacking change of `root` (alien): its native views, then those
+// of everything painted after it, are raised in paint order, so the views
+// stack as the widgets do. What is painted before it is left alone.
+void restackNativeViews(QWidget* root)
+{
+    QWidget* nativeParent = root->internalWinId() ? nullptr : root->nativeParentWidget();
+    QWindow* level = nativeParent ? nativeParent->windowHandle() : nullptr;
+    if (!level) {
+        return;
+    }
+    raiseNativeViews(root, level);
+    for (QWidget* w = root; w != nativeParent; w = w->parentWidget()) {
+        QWidget* parent = w->parentWidget();
+        if (!parent) {
+            break;
+        }
+        bool after = false;
+        for (QObject* sibling : parent->children()) {
+            if (sibling == w) {
+                after = true;
+            } else if (auto* siblingWidget = qobject_cast<QWidget*>(sibling); after && siblingWidget) {
+                raiseNativeViews(siblingWidget, level);
+            }
+        }
+    }
+}
+} // namespace
+
+void ContainerWidget::moveEvent(QMoveEvent* event)
+{
+    QWidget::moveEvent(event);
+    followNativeViews(this);
+}
+
+bool ContainerWidget::event(QEvent* event)
+{
+    const bool handled = QWidget::event(event);
+    if (event->type() == QEvent::ZOrderChange) {
+        restackNativeViews(this);
+    }
+    return handled;
 }
 
 void ContainerWidget::resizeEvent(QResizeEvent* event)
