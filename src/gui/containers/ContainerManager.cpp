@@ -18,6 +18,10 @@
 //                 Places are still saved at the size they were laid out
 //                 for. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
 //                 Code.
+//   2026-12-10 - Copy to Workspace: the options menu lists the other
+//                 workspace profiles and copies the container, whole, into
+//                 one. Brian Sutton (W4KZO), AI-assisted via Claude Code /
+//                 Opus 5.5.
 //   2026-12-06 - A container's Border is off unless chosen, in its own
 //                 colour (config borderColor). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -1366,6 +1370,10 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             // write as Container Settings' Slice combo, committed as a draft;
             // nothing tunes.
             c->setSliceAvailability(m_sliceAvailable);
+            c->setCopyTargets(m_copyTargets);
+            connect(c, &ContainerWidget::copyToWorkspaceRequested, this, [this, id = d.id](const QString& profileId) {
+                emit copyToWorkspaceRequested(id, profileId);
+            });
             connect(c, &ContainerWidget::sourceRequested, this, [this, id = d.id](int rxSource) {
                 commitContainerSource(id, rxSource);
             });
@@ -2613,6 +2621,13 @@ void ContainerManager::setSliceAvailability(std::function<bool(int sliceId)> ava
     m_sliceAvailable = std::move(available);
     for (auto* c : std::as_const(m_containers)) {
         c->setSliceAvailability(m_sliceAvailable);
+    }
+}
+void ContainerManager::setCopyTargets(std::function<QVector<std::pair<QString, QString>>()> targets)
+{
+    m_copyTargets = std::move(targets);
+    for (auto* c : std::as_const(m_containers)) {
+        c->setCopyTargets(m_copyTargets);
     }
 }
 bool ContainerManager::commitContainerSource(const QString& id, int rxSource)

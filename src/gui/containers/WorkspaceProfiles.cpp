@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-10 - copyContainerTo: a container, whole, into another profile at
+//                 the same place. Brian Sutton (W4KZO), AI-assisted via
+//                 Claude Code / Opus 5.5.
 //   2026-12-04 - Pan container plan phase 4: createBlank, an Empty profile
 //                 with the main pan area off (a blank canvas), and the summary
 //                 says when a profile has no main pan area. J.J. Boyd
@@ -678,6 +681,94 @@ WorkspaceProfiles::Result WorkspaceProfiles::duplicate(const QString& id, const 
     Result result = commit(next, m_state.revision);
     if (result.ok()) {
         result.id = copy.id;
+        emit profilesChanged();
+    }
+    return result;
+}
+
+WorkspaceProfiles::Result WorkspaceProfiles::copyContainerTo(const QString& containerId, const QString& targetId)
+{
+    const int target = indexOf(targetId);
+    if (target < 0) {
+        return fail(Status::NotFound, QStringLiteral("No such profile"));
+    }
+    if (targetId == m_state.activeId) {
+        return fail(Status::Invalid, QStringLiteral("The container is already in this workspace"));
+    }
+    WorkspaceDocument live;
+    QJsonObject liveScreens;
+    QString error;
+    if (!captureLive(live, liveScreens, &error)) {
+        return fail(Status::NoWorkspace, error);
+    }
+    const ContainerDocument* source = nullptr;
+    for (const ContainerDocument& d : live.containers) {
+        if (d.id == containerId) {
+            source = &d;
+            break;
+        }
+    }
+    if (source == nullptr) {
+        return fail(Status::NotFound, QStringLiteral("No such container"));
+    }
+
+    WorkspaceProfilesState next = m_state;
+    WorkspaceProfile& destination = next.profiles[target];
+    // A one-of-a-kind applet has one live widget per workspace, so a target
+    // that already shows it keeps its own; the commit refuses a second.
+    QSet<QString> placed;
+    for (const ContainerDocument& d : destination.workspace.containers) {
+        for (const ContentEntry& e : d.contents) {
+            placed.insert(e.typeId);
+        }
+    }
+    const ContainerContentRegistry* registry = m_manager ? m_manager->contentRegistry() : nullptr;
+    const auto titleOf = [registry](const QString& typeId) {
+        if (registry != nullptr) {
+            for (const ContentDescriptor& d : registry->descriptors()) {
+                if (d.typeId == typeId) {
+                    return d.title;
+                }
+            }
+        }
+        return typeId;
+    };
+
+    // The whole container: frame, place (dock mode, edge, geometry, home),
+    // header, lock and look, with new ids as Duplicate gives them.
+    ContainerDocument copy = *source;
+    copy.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    QStringList skipped;
+    QVector<ContentEntry> contents;
+    for (const ContentEntry& entry : std::as_const(copy.contents)) {
+        if (entry.typeId.startsWith(QStringLiteral("applet:")) && placed.contains(entry.typeId)) {
+            skipped << titleOf(entry.typeId);
+            continue;
+        }
+        ContentEntry fresh = registry != nullptr ? registry->withNewItemIdentity(entry) : entry;
+        fresh.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        fresh.returnLocation.reset();
+        contents.append(fresh);
+    }
+    copy.contents = contents;
+    destination.workspace.containers.append(copy);
+    // A docked container keeps its share of the strip.
+    if (copy.dockMode == DockMode::PanelDocked) {
+        const EdgeStripLayout sourceStrip = live.arrangement.strips.value(copy.edge);
+        if (sourceStrip.extents.contains(containerId)) {
+            destination.workspace.arrangement.strips[copy.edge].extents.insert(
+                copy.id, sourceStrip.extents.value(containerId));
+        }
+    }
+    if (liveScreens.contains(containerId)) {
+        destination.screens.insert(copy.id, liveScreens.value(containerId));
+    }
+    destination.savedAt = now();
+
+    Result result = commit(next, m_state.revision);
+    if (result.ok()) {
+        result.id = targetId;
+        result.skipped = skipped;
         emit profilesChanged();
     }
     return result;
