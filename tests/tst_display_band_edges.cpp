@@ -124,6 +124,46 @@ private slots:
         QVERIFY(!markerAt(320));
     }
 
+    void onlyManualZoomOutWithBandZoomOffRequestsMaximumRate() {
+        BandPlanManager manager;
+        manager.loadPlans();
+        SpectrumWidget pan;
+        pan.setBandPlanManager(&manager);
+        pan.setFrequencyRange(7'150'000, 100'000);
+        pan.setVfoFrequency(7'150'000);
+        QSignalSpy requests(&pan, &SpectrumWidget::manualZoomOutRequested);
+
+        pan.zoomBy(0.8);
+        QCOMPARE(requests.size(), 0);
+        pan.zoomBy(1.25);
+        QCOMPARE(requests.size(), 1);
+        pan.zoomToBand();
+        QCOMPARE(pan.zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        pan.zoomBy(1.25);
+        QCOMPARE(requests.size(), 1);
+    }
+
+    void bandZoomTogglesTuningLimit() {
+        BandPlanManager manager;
+        manager.loadPlans();
+        SpectrumWidget pan;
+        pan.setBandPlanManager(&manager);
+        pan.setFrequencyRange(7'150'000, 500'000);
+        pan.setVfoFrequency(7'150'000);
+
+        QVERIFY(!BandPlanManager::limitTuning());
+        pan.zoomToBand();
+        QCOMPARE(pan.zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        QVERIFY(BandPlanManager::showEdges());
+        QVERIFY(BandPlanManager::limitTuning());
+
+        const double span = pan.bandwidth();
+        pan.zoomToBand();
+        QCOMPARE(pan.zoomPreset(), SpectrumWidget::ZoomPreset::None);
+        QVERIFY(!BandPlanManager::limitTuning());
+        QCOMPARE(pan.bandwidth(), span);
+    }
+
     void boundariesAtBothViewportEndsRemainVisible() {
         SpectrumWidget pan;
         pan.setFrequencyRange(14'175'000, 350'000);

@@ -2984,6 +2984,7 @@ public:
     /// iPhone app Task 74: the placement policy's state, read to plan a pan
     /// move or a take on a copy before anything changes.
     const NereusSDR::SliceStreamAllocator& streamAllocator() const { return m_streamAllocator; }
+    double limitCtunTuningHz(int streamIndex, double requestedHz) const;
     /// iPhone app Task 74 (ruling 6.9): the slice cap every device shares.
     int sliceCapForDevices() const { return sliceChannelLimit(); }
 

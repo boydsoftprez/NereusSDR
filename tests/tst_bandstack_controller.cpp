@@ -24,6 +24,7 @@
 #include <QLoggingCategory>
 #include <QRegularExpression>
 #include <QSignalSpy>
+#include <QScopeGuard>
 
 #include <memory>
 

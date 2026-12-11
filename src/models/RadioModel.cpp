@@ -14813,6 +14813,23 @@ bool RadioModel::streamCtunPinned(int streamIndex) const
         && m_streamCtunPinned.at(streamIndex);
 }
 
+double RadioModel::limitCtunTuningHz(int streamIndex, double requestedHz) const
+{
+    const bool pinned = streamCtunPinned(streamIndex)
+        || (m_receiverManager && m_receiverManager->ddcFrequencyLocked());
+    const int rateHz = m_streamAllocator.streamSampleRateHz(streamIndex);
+    if (!pinned || !m_streamAllocator.isStreamActive(streamIndex) || rateHz <= 2) {
+        return requestedHz;
+    }
+
+    const double centerHz = m_streamAllocator.streamCentreHz(streamIndex);
+    const double halfWindow = rateHz / 2.0;
+    // The allocator treats the exact Nyquist edges as outside the window.
+    const double lowerHz = std::floor(centerHz - halfWindow) + 1.0;
+    const double upperHz = std::ceil(centerHz + halfWindow) - 1.0;
+    return std::clamp(requestedHz, lowerHz, upperHz);
+}
+
 void RadioModel::setStreamCtunPinned(int streamIndex, bool pinned)
 {
     const QPointer<RadioModel> self(this);
@@ -17881,7 +17898,7 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
         // mode through the ordinary setters, as a new slice's seed is.
         slice->restoreFromSettings(bandFromFrequency(restoreSeed->frequencyHz));
         if (!self || !added) { return -1; }
-        slice->setFrequency(restoreSeed->frequencyHz);
+        slice->setFrequencyIgnoringBandPlan(restoreSeed->frequencyHz);
         if (!self || !added) { return -1; }
         slice->setDspMode(restoreSeed->dspMode);
         if (!self || !added) { return -1; }
@@ -18026,7 +18043,7 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
         if (hasSeed) {
             const double seedFrequency = seedFrom->frequency();
             const DSPMode seedMode = seedFrom->dspMode();
-            slice->setFrequency(seedFrequency);
+            slice->setFrequencyIgnoringBandPlan(seedFrequency);
             if (!currentAdded()) { return -1; }
             if (newReceiver) {
                 slice->setDspModeForNewReceiver(seedMode);
@@ -18330,7 +18347,7 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
         const auto rollback = qScopeGuard([self] {
             if (self) { self->m_rollingBackFrequency = false; }
         });
-        slice->setFrequency(lastGoodHz);
+        slice->setFrequencyIgnoringBandPlan(lastGoodHz);
         if (!self || !target || sliceById(targetId) != target.data()) { return; }
         m_rollingBackFrequency = false;
 
@@ -21468,7 +21485,7 @@ void RadioModel::onBandButtonClicked(SliceModel* slice, Band band)
     // produce the same end state, but the freq-first order exposes the
     // Alex switch earlier in the signal chain.
     restoreBandMemory(slice, band, [&] {
-        slice->setFrequency(seed.frequencyHz);
+        slice->setFrequencyIgnoringBandPlan(seed.frequencyHz);
         slice->setDspMode(seed.mode);
         return true;
     });

@@ -369,6 +369,13 @@ See [shared Core operation](https://nereussdr.com/manual/08-shared-core.html) fo
 station from several devices, and [RV installation](https://nereussdr.com/guides/remote-access.html)
 if you want to host the remote-access service yourself.
 
+The panadapter **B** button toggles band zoom and the band-plan tuning limit.
+The local receiver selects a sample rate to cover the band and follows tuning
+when the band exceeds the widest available rate. B mode is remembered per band and restored on restart.
+With B off, manual zoom-out selects the highest supported receive sample rate.
+With **Limit Tuning to Band Plan Edges** enabled, CTUN also keeps VFO
+tuning inside the current receiver window. See [the receive guide](docs/manual/03-receive.md).
+
 ## Make the console your own
 
 - **Independent receivers and displays.** Tune, filter and listen to each
