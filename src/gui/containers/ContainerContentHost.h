@@ -1,6 +1,18 @@
 #pragma once
 // no-port-check: NereusSDR-original committed mixed-content projection.
 // Modification history (NereusSDR):
+//   2026-12-05 - Button colours for container items (ButtonColours): TX
+//                 Keying, VOX and Chain and Roundtable controls take the RX
+//                 Filter item's five colour choices. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Container zoom: a Place Free container's applets zoom
+//                 with it (WidgetZoom), set by the Arrange corner grip and
+//                 saved per container (config "zoom"). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Free sizing: a free container on a Blank Canvas (main pan
+//                 area off) resizes freely, narrower than its content, which
+//                 scrolls. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-01 - containsTypeId reports a reconciled entry's type without
 //                 walking meter items. Brian Sutton (W4KZO), AI-assisted
 //                 via xAI Grok.
@@ -76,6 +88,14 @@ public:
     explicit ContainerContentHost(ContainerContentRegistry& registry, QWidget* parent = nullptr);
     ~ContainerContentHost() override;
     void reconcile(const ContainerDocument& document);
+    /// Free sizing (ContainerWidget::setFreeSizing): content wider than the
+    /// container scrolls sideways instead of setting its width.
+    void setFreeSizing(bool on);
+    /// Container zoom: the stacked rows (applets and widget items) zoomed by
+    /// `zoom` (WidgetZoom). Meter runs are left out; their heights are the
+    /// host's own. A free canvas is not zoomed.
+    void setContentZoom(double zoom);
+    double contentZoom() const { return m_zoom; }
     bool needsReconcile(const ContainerDocument& document) const;
     QVector<MeterWidget*> meterSurfaces() const;
     const QVector<EntryRow>& entryRows() const { return m_rows; }
@@ -171,6 +191,11 @@ private:
     QVBoxLayout* m_layout = nullptr;
     QWidget* m_body = nullptr;
     QScrollArea* m_scroll = nullptr;
+    bool m_freeSizing = false;
+    double m_zoom = 1.0;
+    void applyContentZoom();
+    void applyButtonColours();
+    void applyHorizontalScrollPolicy();
     FreeCanvasSurface* m_canvas = nullptr;
     quint64 m_generation = 0;
     quint64 m_projectionEpoch = 0;
