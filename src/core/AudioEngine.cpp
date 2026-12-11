@@ -581,6 +581,16 @@ int AudioEngine::paTerminateCallsForTest()
 AudioEngine::AudioEngine(QObject* parent)
     : QObject(parent)
 {
+    auto* diagnosticTimer = new QTimer(this);
+    diagnosticTimer->setInterval(2000);
+    connect(diagnosticTimer, &QTimer::timeout, this, &AudioEngine::logRxAudioDiagnostics);
+    diagnosticTimer->start();
+    m_rxTuningDiagnosticTimer = new QTimer(this);
+    m_rxTuningDiagnosticTimer->setSingleShot(true);
+    m_rxTuningDiagnosticTimer->setInterval(250);
+    connect(m_rxTuningDiagnosticTimer, &QTimer::timeout,
+            this, &AudioEngine::logRxAudioDiagnostics);
+
     // R-R3-45 fix wave: the mix scratch rxBlockReady uses, sized here and
     // grown only by ensureMixScratchFrames(), never on the DSP thread.
     m_mixScratch.assign(static_cast<size_t>(kMixScratchMinFrames) * 2, 0.0f);
@@ -4422,8 +4432,86 @@ void AudioEngine::skipSliceTaps(int sliceId, int frames) noexcept
     }
 }
 
+void AudioEngine::measureRxAudio(std::atomic<quint64>& snapshot, const float* samples, int count)
+{
+    float peak = 0.0f;
+    for (int i = 0; i < count; ++i) {
+        const float magnitude = std::abs(samples[i]);
+        if (std::isfinite(magnitude)) { peak = std::max(peak, magnitude); }
+    }
+    recordRxDiagnosticPeak(snapshot, peak);
+}
+
+void AudioEngine::recordWdspInputPeak(int sliceId, float peak)
+{
+    if (sliceId >= 0 && sliceId < kMaxSliceAudioViews && peak >= 0.0f) {
+        recordRxDiagnosticPeak(m_wdspInputDiagnostics[sliceId], peak);
+    }
+}
+
+void AudioEngine::recordRxDiagnosticPeak(std::atomic<quint64>& snapshot, float peak)
+{
+    static_assert(std::atomic<quint64>::is_always_lock_free);
+    const auto units = static_cast<quint64>(std::min(peak, 16.0f) * 1'000'000.0f);
+    quint64 previous = snapshot.load(std::memory_order_relaxed);
+    quint64 next;
+    do {
+        next = ((previous >> 32) + 1) << 32;
+        next |= std::max(previous & quint64{0xffffffff}, units);
+    } while (!snapshot.compare_exchange_weak(previous, next, std::memory_order_relaxed));
+}
+
+void AudioEngine::setRxDiagnosticContext(std::function<QString(int)> context)
+{
+    m_rxDiagnosticContext = std::move(context);
+}
+
+void AudioEngine::scheduleRxTuningDiagnostic()
+{
+    if (m_running && !m_rxTuningDiagnosticTimer->isActive()) {
+        m_rxTuningDiagnosticTimer->start();
+    }
+}
+
+void AudioEngine::logRxAudioDiagnostics()
+{
+    const auto describe = [](quint64 value) {
+        const quint64 blocks = value >> 32;
+        const double peak = (value & quint64{0xffffffff}) / 1'000'000.0;
+        const QString level = peak > 0.0
+            ? QString::number(20.0 * std::log10(peak), 'f', 1) + QStringLiteral(" dBFS")
+            : QStringLiteral("silent");
+        return QStringLiteral("%1 blocks, peak %2").arg(blocks).arg(level);
+    };
+
+    QStringList wdsp;
+    for (int id = 0; id < kMaxSliceAudioViews; ++id) {
+        const quint64 value = m_wdspAudioDiagnostics[id].exchange(0, std::memory_order_relaxed);
+        const quint64 input = m_wdspInputDiagnostics[id].exchange(0, std::memory_order_relaxed);
+        const SliceAudioView slice = sliceAudioView(id);
+        if (input || value || slice.present) {
+            QString line = QStringLiteral("slice %1 [I/Q in: %2; audio out: %3; mute=%4 headphones=%5]")
+                               .arg(id).arg(describe(input), describe(value))
+                               .arg(slice.muted).arg(slice.headphones);
+            if (m_rxDiagnosticContext) {
+                line += m_rxDiagnosticContext(id);
+            }
+            wdsp.append(line);
+        }
+    }
+    const quint64 speakers = m_speakerMixDiagnostics.exchange(0, std::memory_order_relaxed);
+    if (!m_running) { return; }
+    qCInfo(lcAudio).noquote() << "RX audio diagnostic: WDSP" << wdsp.join(QStringLiteral("; "))
+                             << "| PC speaker mix:" << describe(speakers)
+                             << "| master mute:" << masterMuted();
+}
+
 void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
 {
+    // The incoming interleaved stereo block is still straight from WDSP.
+    if (sliceId >= 0 && sliceId < kMaxSliceAudioViews && samples && frames > 0) {
+        measureRxAudio(m_wdspAudioDiagnostics[sliceId], samples, frames * 2);
+    }
     // R-R3-45 fix wave: seq_cst on both sides of this gate (a Dekker
     // pattern: store-closed then load-count against increment then
     // load-closed), as the tap gates beside it already are. Acquire and
@@ -4988,6 +5076,8 @@ void AudioEngine::drainMixes(int frames, bool monitorOnly)
             mix[i] *= vol;
         }
     }
+
+    measureRxAudio(m_speakerMixDiagnostics, mix.data(), stereoFloats);
 
     // Radio codec (2026-09-30): the radio's own speaker out. Thetis hands
     // the receive audio mixer's output, every receiver and MON, to the

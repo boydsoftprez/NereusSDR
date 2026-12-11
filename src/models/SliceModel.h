@@ -1725,6 +1725,7 @@ public:
     // RadioModel retains these until its existing coalesced save runs.
     QList<QPair<QString, QVariant>> captureBandSettings(Band band) const;
     void saveToSettings(NereusSDR::Band band);
+    std::optional<int> storedAgcThreshold(NereusSDR::Band band) const;
     // Fresh creation that is not a new receiver passes false after its
     // creator/station VFO seed (a new receiver does not come here at all):
     // frequency, DSP mode, filter and sample rate stay with that seed and
