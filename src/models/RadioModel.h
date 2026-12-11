@@ -3613,6 +3613,8 @@ public:
     /// sliceKeysAreHeld for the slice, as the band click does.
     void saveBandMemory(SliceModel* slice, NereusSDR::Band band);
 
+    bool restoreBandMemory(SliceModel* slice, NereusSDR::Band band,
+                           const std::function<bool()>& restore);
     // Panadapter management (client-side)
     QList<PanadapterModel*> panadapters() const { return m_panadapters; }
     int addPanadapter();
@@ -9362,6 +9364,7 @@ private:
     int m_settingsWriteObserverId = 0;
     bool m_materializingPendingBandSettings = false;
     // Phase 3P-I-a — dirty flag for AlexController persistence.
+    int m_restoringBandSettingsSliceId{-1};
     // AlexController::antennaChanged can fire 14× during load(); the
     // flag + scheduleSettingsSave() timer coalesces them into a single
     // write at flush time. Set from the antennaChanged/blockTxChanged

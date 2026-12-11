@@ -501,34 +501,39 @@ bool BandStackController::performRecall(const BandStackRecallRequest& request, Q
     // Design section 5.5 steps 2 to 4.
     const Band band = r.plan.band;
     m_model->saveBandMemory(slice, r.leftBand);
-    if (band != r.leftBand) {
-        // J.J.'s ruling, 2026-11-05: one tune step per slice on every band, so
-        // a recall never restores one from per-band memory. Put back whatever
-        // the restore did. Harmless once the restore stops touching the step.
-        const int stepHz = slice->stepHz();
-        slice->restoreFromSettings(band, false);
-        slice->setStepHz(stepHz);
-    }
-
-    slice->setFrequency(targetHz);
-    if (!r.mode.isEmpty()) {
-        const std::optional<DSPMode> mode = knownMode(r.mode);
-        if (mode.has_value()) {
-            slice->setDspMode(*mode);
+    if (!m_model->restoreBandMemory(slice, band, [&] {
+        if (band != r.leftBand) {
+            // J.J.'s ruling, 2026-11-05: one tune step per slice on every band, so
+            // a recall never restores one from per-band memory. Put back whatever
+            // the restore did. Harmless once the restore stops touching the step.
+            const int stepHz = slice->stepHz();
+            slice->restoreFromSettings(band, false);
+            slice->setStepHz(stepHz);
         }
-    }
-    if (r.filterLow != 0 || r.filterHigh != 0) {
-        slice->setFilter(r.filterLow, r.filterHigh);
-    }
 
-    // The check above should have caught this; a rollback still saves nothing.
-    if (qRound64(slice->frequency()) != r.plan.frequencyHz) {
-        setRefusal(refusal, QStringLiteral("Slice %1 stayed on %2.")
-                                .arg(QString(slice->sliceLetter()),
-                                     BandStackStore::displayFrequency(qRound64(slice->frequency()))));
+        // A recall explicitly selects a stored frequency and may change bands.
+        slice->setFrequency(targetHz);
+        if (!r.mode.isEmpty()) {
+            const std::optional<DSPMode> mode = knownMode(r.mode);
+            if (mode.has_value()) {
+                slice->setDspMode(*mode);
+            }
+        }
+        if (r.filterLow != 0 || r.filterHigh != 0) {
+            slice->setFilter(r.filterLow, r.filterHigh);
+        }
+
+        // The check above should have caught this; a rollback still saves nothing.
+        if (qRound64(slice->frequency()) != r.plan.frequencyHz) {
+            setRefusal(refusal, QStringLiteral("Slice %1 stayed on %2.")
+                                    .arg(QString(slice->sliceLetter()),
+                                         BandStackStore::displayFrequency(qRound64(slice->frequency()))));
+            return false;
+        }
+        return true;
+    })) {
         return false;
     }
-    m_model->saveBandMemory(slice, band);
 
     // Design section 5.5 step 6.
     const QChar letter = slice->sliceLetter();

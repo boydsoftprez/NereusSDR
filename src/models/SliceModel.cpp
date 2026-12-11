@@ -3757,6 +3757,14 @@ int SliceModel::savedSampleRateHz() const
     return ok && rate > 0 ? rate : 0;
 }
 
+std::optional<int> SliceModel::storedAgcThreshold(Band band) const
+{
+    const auto& settings = AppSettings::instance();
+    const auto key = bandPrefix(m_sliceIndex, band) + QStringLiteral("AgcThreshold");
+    if (!settings.contains(key)) { return std::nullopt; }
+    return settings.value(key).toInt();
+}
+
 void SliceModel::restoreFromSettingsForBandChange(Band band)
 {
     const QScopedValueRollback<bool> keepStep(m_keepStepOnRestore, true);
@@ -4066,8 +4074,8 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
             applyFrequency(savedFrequency);
         }
     }
-    if (s.contains(bp + QStringLiteral("AgcThreshold"))) {
-        setAgcThreshold(s.value(bp + QStringLiteral("AgcThreshold")).toInt());
+    if (const auto threshold = storedAgcThreshold(band)) {
+        setAgcThreshold(*threshold);
     }
     if (s.contains(bp + QStringLiteral("AgcHang"))) {
         setAgcHang(s.value(bp + QStringLiteral("AgcHang")).toInt());
