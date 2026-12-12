@@ -2,40 +2,182 @@
 
 ## [Unreleased]
 
+### Workspaces and instruments
+
+- **Build a workspace from a blank canvas.** Choose **Containers > Manage
+  Workspace Profiles… > New > Blank Canvas**. Add a panadapter with a waterfall
+  to a container, put a second pan beside it or drag the Roundtable inspector
+  off the pan to see more of the band. **PureSignal Bench** can live in a
+  container alongside the meters. Thanks to Brian Sutton (W4KZO).
+  ([#850](https://github.com/boydsoftprez/NereusSDR/pull/850),
+  [#862](https://github.com/boydsoftprez/NereusSDR/pull/862),
+  [#853](https://github.com/boydsoftprez/NereusSDR/pull/853))
+- **Fit panels to your screen.** New panels look for open space and leave
+  room for the pan controls and S-meter labels. Opening a saved workspace
+  leaves its arrangement alone. **Containers > Tidy Canvas** rearranges
+  free panels only if they all fit. **Scale Canvas to Window** starts off
+  in each workspace and stops shrinking the panels at half size.
+  Thanks to Brian Sutton (W4KZO) for canvas scaling.
+  ([#865](https://github.com/boydsoftprez/NereusSDR/pull/865))
+- **Copy a container to another workspace.** Choose **Copy to Workspace**
+  from its menu. The copy keeps the original position, even if another
+  panel is there. Applets already present in the destination are skipped.
+  If every item is a duplicate, no empty frame appears. Thanks to Brian
+  Sutton (W4KZO).
+  ([#868](https://github.com/boydsoftprez/NereusSDR/pull/868))
+- **Arrange instruments with fewer pauses.** Moving panels and zooming
+  them now take fewer redraws. Windows and macOS show a temporary snapshot
+  while the new workspace loads. Panel-style band buttons match the RX
+  filter buttons. Thanks to Brian Sutton (W4KZO).
+  ([#851](https://github.com/boydsoftprez/NereusSDR/pull/851),
+  [#870](https://github.com/boydsoftprez/NereusSDR/pull/870),
+  [#869](https://github.com/boydsoftprez/NereusSDR/pull/869),
+  [#856](https://github.com/boydsoftprez/NereusSDR/pull/856))
+- **Open container menus and move labels.** In Arrange you can drag text
+  and spacers by their bodies. Thanks to Joe Torrey (WD5Y).
+  ([#845](https://github.com/boydsoftprez/NereusSDR/pull/845))
+- **Keep controls accessible over meters.** Headers and resize grips stay
+  above the meters. On macOS, meters follow their panels as you move them.
+  Scrolling keeps the meters inside the panel and the station status in
+  view. Notices accept clicks over the display. Thanks to Brian Sutton
+  (W4KZO).
+  ([#866](https://github.com/boydsoftprez/NereusSDR/pull/866),
+  [#867](https://github.com/boydsoftprez/NereusSDR/pull/867))
+- **Add and resize instruments in an open editor.** Fixed a crash when the
+  new instrument first draws. The IMD display test now checks a known
+  reading after a late resize. Thanks to Brian Sutton (W4KZO).
+  ([#855](https://github.com/boydsoftprez/NereusSDR/pull/855),
+  [#863](https://github.com/boydsoftprez/NereusSDR/pull/863))
+
 ### Receive
 
-- **Choose how a new slice opens.** Setup > General > New Slice sets the
-  band, mode, filter, AGC, AGC-T, AGC offset, noise reduction, noise blanker,
-  squelch, step, volume, lock, mute, RIT and XIT a new slice starts with.
-  +RX, Ctrl+R and Add slice on the pan use those choices. A row left on its
-  usual choice still copies the slice you are on, and lock, mute, RIT and
-  XIT still start off. The new slice stays on your frequency and keeps the
-  sample rate of the receiver it joins. When a band is chosen and no
-  receiver is free for it, the slice opens on the band you are on and a
-  note says why. The choices belong to the Core, so every window on the
-  Core shares them. Contributed by Brian Sutton.
+- **Choose how a new slice opens.** Under **File > Settings… > General >
+  New Slice**, set the band, mode, filter, AGC, AGC-T, offset, noise
+  controls, squelch, tuning step and volume for **+RX**, **Ctrl+R** and
+  **Add slice**. Inherit individual noise reduction settings or replace
+  just the ones you want to change. With the defaults, lock, mute, RIT and
+  XIT always start off. Other settings follow the slice you are on.
+  The new slice keeps the sample rate of the receiver it joins.
+  If you choose a band and no receiver is free for it, the slice opens on
+  your current band and a note explains why. Every window on the Core
+  shares these choices. Existing slices keep their saved settings when
+  you reconnect. Contributed by Brian Sutton (W4KZO).
+  ([#816](https://github.com/boydsoftprez/NereusSDR/pull/816))
+- **Keep the right gain at startup and when changing bands.** A fresh
+  receiver now starts with its configured gain and shows the corresponding
+  **AGC-T** value. A saved threshold, including −20, still takes precedence.
+  The receiver remembers AGC-T by band. Thanks to Sigi (DH1KLM).
+  ([#874](https://github.com/boydsoftprez/NereusSDR/pull/874))
+- **Fit the band to a panadapter.** Press **B** to fit the current band,
+  show its edges from the selected band plan and limit tuning to them.
+  Press it again to release the limit and keep the view. Each pan remembers
+  the choice by band. **S** fits a segment of the band. The active button
+  lights up.
+  On a local receiver, **B** selects a suitable sample rate. Protocol 1
+  radios share that rate. Zooming out by hand keeps the rate unless you
+  enable **View > Use highest sample rate on manual zoom out**. **View >
+  Snap click-tune to step** controls click rounding. Thanks to Sigi (DH1KLM).
+  ([#839](https://github.com/boydsoftprez/NereusSDR/pull/839),
+  [#875](https://github.com/boydsoftprez/NereusSDR/pull/875))
+- **Keep signals at the right frequency.** Display Decimation now groups
+  pixels across the same span and keeps all receiver samples. The
+  spectrum, waterfall and Hz/bin readout agree at higher decimation
+  settings.
+  ([#848](https://github.com/boydsoftprez/NereusSDR/pull/848))
 
 ### Zero beat
 
-- **Zero beat onto a signal.** Press **0 Beat** in a container's buttons,
-  a key, MIDI control or deck key you bind to **Zero beat** (it has no
-  default key), or send CAT **ZZZB;**. It listens for about 1 s, and
-  the slice moves onto the signal that stays strongest inside its filter,
-  so noise that peaks for a moment is not picked: to your CW pitch in CW,
-  USB and LSB, to the 1500 Hz or 2210 Hz tone in DIGU or DIGL, onto the
-  carrier in AM and FM.
-  Tick **Zero Beat -  RIT** in **File > Settings... > General > Options** to
-  move RIT instead and keep the transmit frequency. A window connected to a
-  Core needs a Core of this version. Unlike Thetis, CAT **ZZZB** works with
-  the display average on or off.
+- **Zero beat onto a signal.** Press **0 Beat** in a container,
+  bind **Zero beat** to a keyboard, MIDI or deck control, or send CAT
+  **`ZZZB;`**. No key is assigned by default. The Core averages four
+  spectrum frames to find the strongest signal in the filter. It uses
+  your CW pitch in CW, USB and LSB, 1500 Hz in DIGU, 2210 Hz in DIGL,
+  and the carrier in AM, SAM and FM. A pitch outside the filter
+  falls back to the passband center. Display averaging can be on or off.
+- **Keep the transmit frequency unchanged.** Select **Zero Beat - RIT**
+  in **File > Settings… > General > Options** to apply the correction
+  to RIT. An offset saved with RIT off is ignored. Retuning during the
+  measurement cancels the correction. Remote windows need a Core with
+  Zero Beat support. Contributed by Simo (IU3QEZ).
+  ([#858](https://github.com/boydsoftprez/NereusSDR/pull/858))
+
+### Audio and meters
+
+The audio tools and WaveNode meters adapt selected work by Joe Torrey
+(WD5Y) from [#826](https://github.com/boydsoftprez/NereusSDR/pull/826) and his
+[subsequent work](https://github.com/WD5Y/NereusSDR/tree/5b8117fb2970fcabd46bc6ebbc3b6c4d8799990e).
+Update the desktop and Core together for remote readings and controls.
+
+- **Find the first stage that overloads.** **Tools > Audio Chain…** shows
+  receive and transmit peaks and marks overloads. The inspector is
+  read-only. On a paired Core, control the slice to see its receive levels
+  or hold transmit control to see transmit levels.
+- **Equalize one receiver or all of them.** **Tools > RX Equalizer…** uses
+  the graphic and parametric editors with independent receive settings and
+  undo history. RX EQ starts off. Edit the shared curve, override or bypass
+  it on one slice, or place it **After AGC and NR**. Digital modes bypass
+  the curve. The optional **Spectrum** in both parametric editors shows
+  the measurement point, peak hold, decay, floor and whether data is live.
+- **Check microphone audio off the air.** On a directly connected desktop
+  with VOX off, **TX Audio Check** in the TX parametric editor runs the
+  audio processing and blocks transmission during the check.
+- **Limit repeated high peaks.** **Tools > TX Audio Guards…** offers
+  independent temporary trims for microphone drive, TX EQ, CFC and
+  compressor. All four start off. You can reset the trims without changing
+  the saved gains. Receive gain and EQ stay under your control.
+- **Compare radio and WaveNode readings.** **RF Power** remains a relative
+  drive setting. The app shows measured watts separately and never adjusts
+  drive to maintain a wattage target. **Tools > WaveNode…** reads a
+  compatible meter provider on this computer or a paired Core. Choose a
+  sensor and a crossed-needle or round face, add the panel to a workspace
+  or use the readings in existing meters. Stale readings clear.
+
+### Station equipment
+
+- **Read a Palstar HF-Auto.** In **Tools > HF-Auto…**, choose the input
+  for the window and its container meters. On Windows, macOS or Linux,
+  select a serial port on **This computer**, even in a remote window.
+  For a tuner at the station, the Core owner can set
+  `NEREUS_HF_AUTO_PORT` for `nereusd`. Select **Core · HF-Auto** in the
+  paired window. Click **Start**. This read-only meter sends no commands
+  to the tuner.
+  Verify frequency, antenna, mode, power and SWR against the tuner display.
+  The meter blanks stale or uncertain readings, power above 255 W and SWR
+  at zero power. **Capture…** records a local serial input for **Replay…**.
+  **Demo** runs without a tuner. Contributed by JJ Boyd (KG4VCF).
+- **Send band data to an FTDI adapter.** On supported radios, use **USB
+  BCD output** on the **HF** page of **OC Outputs** or **Hermes Lite
+  Control**. Each output starts off. Keep station equipment disconnected
+  while checking the pins. Check **Enable BCD**, refresh the list and
+  choose **Receiver 1**, **Transmit slice** or a specific slice. Selecting
+  the adapter's unique serial number can drive its pins at once.
+  A paired window can configure **This computer** and **Core** separately.
+  Both can operate at once. The Core output can stay active when the
+  window closes. Windows uses the FTDI D2XX driver. macOS and Linux use
+  libftdi and libusb. Thanks to Sigi (DH1KLM).
+  ([#860](https://github.com/boydsoftprez/NereusSDR/pull/860))
+- **Choose which controllers to use.** Under **Settings > Keys and
+  controllers > Knobs**, enable individual controllers such as FlexControl
+  or RC-28. A local radio window can also use USB Andromeda or the Saturn
+  G2-V2 network front panel. Thanks to Sigi (DH1KLM).
+  ([#859](https://github.com/boydsoftprez/NereusSDR/pull/859))
+- **Check your radio model and supply readings.** Connections shows the
+  detected board and the effective radio model. DIY operators can adjust
+  voltage and current calibration against a reference measurement.
+  Thanks to Sigi (DH1KLM).
+  ([#828](https://github.com/boydsoftprez/NereusSDR/pull/828),
+  [#840](https://github.com/boydsoftprez/NereusSDR/pull/840))
 
 ### Transmit
 
-- **When a program asks to transmit and nothing goes out, the window says why.**
-  If WSJT-X or another TCI program keys while this window does not have
-  transmit, a notice stays up with a **Take transmit** button while the
-  program keeps asking, and the taskbar button flashes. It goes when you take
-  transmit or the radio keys.
+- **See why a TCI program could not transmit.** If WSJT-X or another
+  program asks to transmit from a window without transmit control, one
+  notice explains why and the window requests attention. Each refusal
+  refreshes the notice for 40 seconds. It clears when the window gets
+  transmit control or the radio keys. **Take transmit** follows the usual
+  consent process. It never keys the radio or replays the refused request.
+  The program must ask again. Contributed by JJ Boyd (KG4VCF).
+  ([#849](https://github.com/boydsoftprez/NereusSDR/pull/849))
 
 ### Rotor
 
@@ -45,28 +187,42 @@
   through PstRotator can aim it here (address 127.0.0.1, port 12000 unless
   you choose another).
 
+### Startup and saved layouts
+
+- **Follow startup progress.** A circular progress ring shows the current
+  step, including on Linux X11. Thanks to Sigi (DH1KLM) for the new
+  display and Brian Sutton (W4KZO) for the X11 fix.
+  ([#841](https://github.com/boydsoftprez/NereusSDR/pull/841),
+  [#872](https://github.com/boydsoftprez/NereusSDR/pull/872))
+- Fixed a first-frame waterfall crash on some Windows graphics drivers.
+  Workspace profiles load with fewer repeated layout changes and a
+  collapsed QRZ lookup stays folded when the layout reopens.
+  Thanks to Brian Sutton (W4KZO).
+  ([#842](https://github.com/boydsoftprez/NereusSDR/pull/842),
+  [#844](https://github.com/boydsoftprez/NereusSDR/pull/844),
+  [#837](https://github.com/boydsoftprez/NereusSDR/pull/837))
+
 ### iPhone and iPad app
 
-These reach phones and iPads with the app's next build, not with this download.
+These changes arrive with the next mobile app build. The desktop download
+does not update the mobile app.
 
-- **More room in the Roundtable panel on your own frequency.** The grayed
-  **Tune slice A here** button and its **Slice A is already here** note are
-  gone when the slice is already on that frequency, so the list and messages
-  reach down to the message box. Looking at another frequency still shows
-  **Tune slice A here** as before.
-- **The iPhone's Roundtable panel stays where you let go of its grab bar.**
-  Drag the bar to any height, from just one station showing up to full, to
-  see more of the spectrum when only one or two people are on the frequency.
-  A drag well below the smallest height closes the panel. A tap on the bar
-  goes between full and your height, and the panel opens at your height again
-  even after relaunch. LIVE and SAVE move above the panel when space allows.
-  A receiver flag, a Roundtable tag, the talker card or the dBm arrows that the panel's top edge would cut in half are
-  hidden until the edge moves off them. While hidden they take no touch: a
-  drag that starts where a hidden flag stood moves the band there.
-- **The Roundtable talker card on the band stays put on a busy frequency.** It
-  no longer jumps between under the receiver flag and beside it as reports come
-  and go, and it keeps its height when the first report arrives and when a new
-  one turns the last row into **+N more**.
+- **Read the age of a live waterfall trace.** The time labels scroll
+  with the waterfall as new rows arrive.
+  ([#832](https://github.com/boydsoftprez/NereusSDR/pull/832))
+- **Keep more of the band visible in Roundtable.** When your slice is
+  already on the selected frequency, the redundant Tune row disappears.
+  On another frequency you still get **Tune slice A here**.
+- **Set the iPhone panel height.** Drag the grab bar and the panel
+  remembers that height across launches. Tap to switch between your
+  height and full height, or drag well below the smallest height to
+  close it. **LIVE** and **SAVE** move above the panel when space allows.
+  A flag, tag, talker card or dBm arrow that would be cut in half hides
+  completely, so a drag in that space moves the band. The talker card
+  stays in place as reports arrive or expire.
+  ([#810](https://github.com/boydsoftprez/NereusSDR/pull/810))
+
+Mobile changes contributed by JJ Boyd (KG4VCF).
 
 ## [2026.12.0] - 2026-12-03
 
