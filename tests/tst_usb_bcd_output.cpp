@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "gui/setup/hardware/UsbBcdOutput.h"
+#include "core/accessories/UsbBcdOutput.h"
 #include "models/Band.h"
 #include <QtTest>
 
