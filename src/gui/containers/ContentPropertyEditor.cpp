@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original contextual draft property editor.
 // Modification history (NereusSDR):
+//   2026-12-12 - Classic dial finish availability.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-05 - Colour properties open Qt's colour dialog, not the macOS
 //                 panel, whose colour-space round trip lightened the colour.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -328,6 +330,7 @@ QString fieldLabel(QString key)
     if(key=="peakHoldColor") {return QObject::tr("Peak hold color");}
     if(key=="peakValueColor") {return QObject::tr("Peak value color");}
     if(key=="subNeedleColor") {return QObject::tr("Other needles color");}
+    if(key=="classicDial") {return QObject::tr("Classic dial");}
     if(key=="darkMode") {return QObject::tr("Dark mode");}
     if(key=="eyeScale") {return QObject::tr("Eye size");}
     if(key=="bezelScale") {return QObject::tr("Bezel size");}
@@ -590,11 +593,18 @@ QWidget* ContentPropertyEditor::control(const QString& key,const QJsonValue& val
         connect(combo,&QComboBox::currentTextChanged,this,[this,key,channel](const QString& text){property(key,text,channel);});widget=combo;
     } else if(value.isBool()) {
         auto* check=new QCheckBox(this);check->setChecked(value.toBool());connect(check,&QCheckBox::toggled,this,[this,key,channel](bool v){property(key,v,channel);});widget=check;
-        // The ANAN face has no dark art: Dark mode stays visible, disabled,
-        // with the reason; a saved value is kept and shown.
         if(key=="darkMode") {
             const auto* face=qobject_cast<const CompositePresetItem*>(m_item.get());
-            if(face && !face->darkFaceArtAvailable()) {check->setEnabled(false);check->setToolTip(BaseItemEditor::noArtworkReason());}
+            if(face) {
+                const auto updateDark=[check](bool available) {
+                    check->setEnabled(available);
+                    check->setToolTip(available ? QString() : BaseItemEditor::noArtworkReason());
+                };
+                updateDark(face->darkFaceArtAvailable());
+                if(auto* classic=findChild<QCheckBox*>("classicDial")) {
+                    connect(classic,&QCheckBox::toggled,check,updateDark);
+                }
+            }
         }
     } else if(value.isDouble()) {
         const bool integral=key.endsWith("Ms") || QStringList{"rowHeight","faceHeight","fontSize","displayGroup","historyCapacity"}.contains(key);

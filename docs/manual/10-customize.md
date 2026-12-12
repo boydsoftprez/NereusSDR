@@ -392,6 +392,16 @@ Add **Filter passband** to a container and select the receiver slice. Drag eithe
 
 Select **Filter passband** in **Contents** to set **Display span (Hz)** from 2,000 to 20,000 Hz. This changes the view only. **Show WDSP filter shape** draws a bright green line over the passband. Hover over either blue edge handle in a sufficiently large pane to inspect the response within 100 Hz of the cutoff. The dashed line marks the selected cutoff. It shows the main WDSP receive filter design before notch edits and phase conversion, with its peak at the top and −120 dB at the bottom. The signal trace uses the separate dBm scale. If the Core cannot provide the slice spectrum, the pane falls back to the panadapter trace and omits the response.
 
+### Read the needle meters
+
+New **ANAN multi meter** and **Cross needle** items use a cream **Classic dial**. Select **Dark mode** for a brushed charcoal finish. For an existing layout, enable **Classic dial** in the meter’s **Contents** properties to switch faces. Clear it to restore the previous face.
+
+The **ANAN multi meter** shows the selected group’s pointers on a common pivot. With the standard bindings, receive shows signal strength and voltage. During transmit, click the group name to cycle through power and SWR, compression, ALC, current and all transmit readings. A parked pointer with a dash in the readout has no measurement yet.
+
+With the standard **Cross needle** bindings, the red pointer reads forward watts and blue reads reflected watts. The coloured SWR guides require an in-range pair from the same radio during transmission. Wait for the pointers to settle before estimating SWR from their intersection. The two pointers are smoothed independently. The radio’s reported SWR may use different averaging.
+
+**SWR —** means the intersection cannot be used. Examples include amplifier forward power paired with radio reflected power, a custom sensor, an unavailable or over-range reading, or waiting for a new radio power update after a source or transmit change. A pointer stops at the end of its scale even when the digital value exceeds it.
+
 ### Add and tune a Filter Display
 
 **Filter Display** is implemented and can be added from **Available > FilterDisplay** in the catalog (older editors group it under **Special**). It is a compact receiver display that draws a panadapter, waterfall, or both, with the current receive/transmit filter edges and notch markers. It needs live analyzer frames to show signal detail; without a feed it can still appear as a blank configured item. The display follows its effective source: the container's **Slice** unless **Advanced bindings > Source** overrides it. Check both before tuning its item.

@@ -8,11 +8,51 @@
 #include "core/RadioStatus.h"
 #include "gui/meters/MeterPoller.h"
 #include "gui/meters/MeterWidget.h"
+#include "gui/meters/presets/CrossNeedleItem.h"
 #include "gui/meters/MeterItem.h"
 using namespace NereusSDR;
 class TstMainPowerMeterPoller : public QObject {
     Q_OBJECT
 private slots:
+    void crossGuidesRequireTheSameRadioAndFreshPower()
+    {
+        AmplifierModel amp;
+        RfKitModel rf;
+        RadioStatus radio;
+        MainPowerMeter meter(&amp, &rf, &radio);
+        MeterPoller poller;
+        MeterWidget widget;
+        auto* cross = new CrossNeedleItem(&widget);
+        cross->applyNewItemDefaults();
+        widget.addItem(cross);
+        poller.setRadioStatus(&radio);
+        poller.setMainPowerMeter(&meter);
+        poller.rescalePowerMeters(100);
+        poller.addTarget(&widget);
+        poller.setInTx(true);
+        QVERIFY(!cross->crossGuidesAvailable());
+        radio.setPowerReadings(65, 3.5, 1.6);
+        cross->advanceMeter(0);
+        QVERIFY(cross->crossGuidesAvailable());
+        amp.applyStationValue("forwardPowerW", 100.);
+        amp.applyStationValue("present", true);
+        amp.applyStationValue("operate", true);
+        radio.setPowerReadings(10, 2., 2.6);
+        for (int tick=1;tick<=60;++tick) { cross->advanceMeter(tick*200); }
+        QVERIFY(cross->channelValue(0)>99.);
+        QVERIFY(!cross->crossGuidesAvailable());
+        amp.applyStationValue("operate", false);
+        cross->advanceMeter(12200);
+        QVERIFY(!cross->crossGuidesAvailable());
+        radio.setPowerReadings(10, 2., 2.7);
+        cross->advanceMeter(12400);
+        QVERIFY(cross->channelValue(0)<=10.);
+        QVERIFY(cross->channelPeak(0)<=10.);
+        QVERIFY(cross->crossGuidesAvailable());
+        poller.setRadioStatus(nullptr);
+        QVERIFY(!cross->crossGuidesAvailable());
+    }
+
     void powerGeniusSamplesAreIndependentDuringTransmit()
     {
         AmplifierModel amp;

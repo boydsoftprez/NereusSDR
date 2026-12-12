@@ -26,7 +26,7 @@ class TestFilterHighResolution : public QObject {
     Q_OBJECT
 
 private slots:
-    void returns_n_points_of_magnitude_data()
+    void returns_n_points_of_magnitude()
     {
         RxChannel ch(kTestChannel, kTestBufSize, kTestRate);
 
