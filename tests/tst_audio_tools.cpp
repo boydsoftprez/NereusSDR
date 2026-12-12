@@ -104,23 +104,32 @@ private slots:
         for (int i = 0; i < kSize; ++i) {
             input[i] = float(0.1 * std::cos(2.0 * std::numbers::pi * kToneBin * i / kFrame));
         }
+        unsigned submitted = 0;
         const auto feed = [&] {
             int error = 0;
             fexchange2(kChannel, input.data(), zero.data(), left.data(), right.data(), &error);
             QCOMPARE(error, 0);
+            ++submitted;
         };
         for (int i = 0; i < 80; ++i) { feed(); }
         int rate = 0;
         std::vector<float> view(kFrame);
+        // WDSP primes Sem_OutReady before the first exchange (iobuffs.c,
+        // create_iobuffs). A returned output can leave input blocks queued.
+        // At equal rates each exchange advances xsiphon once. Observe that
+        // counter without requesting a capture before checking block counts.
+        const auto processed = [&] { return NereusAudioFrame(kChannel, 1, nullptr, 0, &rate); };
+        QTRY_COMPARE_WITH_TIMEOUT(processed(), submitted, 2000);
         // The meter-only path reports the running analyzer without arming
         // a copy. The first actual sample request starts a fresh capture.
         QCOMPARE(NereusAudioFrame(kChannel, 1, nullptr, kFrame, &rate), 0u);
         QCOMPARE(NereusAudioFrame(kChannel, 1, view.data(), kFrame, nullptr), 0u);
         QCOMPARE(NereusAudioFrame(kChannel, 1, view.data(), -1, &rate), 0u);
-        QVERIFY(NereusAudioFrame(kChannel, 1, nullptr, 0, &rate));
         feed();
+        QTRY_COMPARE_WITH_TIMEOUT(processed(), submitted, 2000);
         QCOMPARE(NereusAudioFrame(kChannel, 1, view.data(), kFrame, &rate), 0u);
         for (int i = 0; i < 4; ++i) { feed(); }
+        QTRY_COMPARE_WITH_TIMEOUT(processed(), submitted, 2000);
         const auto sequence = NereusAudioFrame(kChannel, 1, view.data(), kFrame, &rate);
         QVERIFY(sequence);
         QCOMPARE(rate, kRate);
@@ -138,10 +147,14 @@ private slots:
         constexpr int kLongFrame = 3 * kSize;
         std::vector<float> longer(kLongFrame);
         QCOMPARE(NereusAudioFrame(kChannel, 1, longer.data(), kLongFrame, &rate), 0u);
+        for (int block = 1; block < 3; ++block) {
+            feed();
+            QTRY_COMPARE_WITH_TIMEOUT(processed(), submitted, 2000);
+            QCOMPARE(NereusAudioFrame(kChannel, 1, longer.data(), kLongFrame, &rate), 0u);
+        }
         feed();
-        QCOMPARE(NereusAudioFrame(kChannel, 1, longer.data(), kLongFrame, &rate), 0u);
-        for (int i = 0; i < 4; ++i) { feed(); }
-        QVERIFY(NereusAudioFrame(kChannel, 1, longer.data(), kLongFrame, &rate) > sequence);
+        QTRY_COMPARE_WITH_TIMEOUT(processed(), submitted, 2000);
+        QCOMPARE(NereusAudioFrame(kChannel, 1, longer.data(), kLongFrame, &rate), submitted);
         const auto longBins = AudioTools::spectrum(longer);
         QCOMPARE(int(std::max_element(longBins.cbegin(), longBins.cend()) - longBins.cbegin()), kToneBin);
     }
