@@ -130,6 +130,7 @@ public:
     ~ContainerSettingsDialog() override;
     ContainerEditSession* editSession() const { return m_editSession.get(); }
     CommitResult applyDraft();
+    void fitOnFirstApply(const QString& id) { m_newCanvasPanelId = id; }
     void selectDraftContainer(const QString& id);
     // Show next: selects the draft web image whose 4-char ID is fourChar,
     // in the current container first, then in any other. False if none.
@@ -229,6 +230,7 @@ private:
 
     QPointer<ContainerWidget> m_container;
     QPointer<ContainerManager> m_manager;
+    QString m_newCanvasPanelId;
     std::unique_ptr<ContainerEditSession> m_editSession;
     ContainerPreviewWidget* m_preview=nullptr;
     QLabel* m_transactionStatus=nullptr;

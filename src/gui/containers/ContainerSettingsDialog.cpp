@@ -489,10 +489,21 @@ ContainerSettingsDialog::ContainerSettingsDialog(ContainerWidget* container,
         // commits to the store, as it always has.
         ContainerEditSession::Commit commit;
         if (WorkspacePreview::enabled()) {
-            commit = [manager = m_manager](const WorkspaceDocument& document, quint64 expectedRevision) {
-                return manager ? manager->commitWorkspace(document, expectedRevision)
-                               : CommitResult{CommitStatus::Invalid, expectedRevision,
-                                              QStringLiteral("No container manager")};
+            commit = [this](const WorkspaceDocument& document, quint64 expectedRevision) {
+                if (!m_manager) {
+                    return CommitResult{CommitStatus::Invalid, expectedRevision,
+                                        QStringLiteral("No container manager")};
+                }
+                if (m_newCanvasPanelId.isEmpty()) {
+                    return m_manager->commitWorkspace(document, expectedRevision);
+                }
+                WorkspaceDocument draft = document;
+                m_manager->fitNewCanvasPanel(draft, m_newCanvasPanelId);
+                const CommitResult result = m_manager->commitWorkspace(draft, expectedRevision);
+                if (result.status == CommitStatus::Saved) {
+                    m_newCanvasPanelId.clear();
+                }
+                return result;
             };
         }
         m_editSession=std::make_unique<ContainerEditSession>(*m_manager->workspaceStore(), std::move(commit));

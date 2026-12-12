@@ -333,6 +333,9 @@ public:
     // Optional 8 px alignment for free and floating placement, saved in
     // the workspace arrangement. Off by default.
     void setGridAlignment(bool on);
+    // Only New Container's editor supplies an id, never profile restore.
+    void fitNewCanvasPanel(WorkspaceDocument& draft, const QString& id) const;
+    bool tidyCanvas();
     bool gridAlignment() const;
     /// Pan container plan phase 2: whether the console shows its own pan
     /// stack (WorkspaceArrangement::panAreaHidden, saved per workspace).

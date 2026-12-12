@@ -179,6 +179,83 @@ private slots:
     void init() { WorkspacePreview::setEnabledForTest(false); }
     void cleanup() { WorkspacePreview::setEnabledForTest(false); }
 
+    void firstCanvasFitIsExplicitAndTidyPreservesLockedPanels_data()
+    {
+        QTest::addColumn<bool>("preview");
+        QTest::newRow("current-workspace") << true;
+        QTest::newRow("classic-with-locks") << false;
+    }
+
+    void firstCanvasFitIsExplicitAndTidyPreservesLockedPanels()
+    {
+        QFETCH(bool, preview);
+        WorkspacePreview::setEnabledForTest(preview);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("tidy.settings")));
+        ContainerWorkspaceStore store(settings);
+        Rig rig(store, QSize(1600, 900));
+        QVERIFY(rig.show());
+        const QString panId = QStringLiteral("pan");
+        const QString meterId = QStringLiteral("meter");
+        const QString fixedId = QStringLiteral("fixed");
+        ContainerDocument pan = freeContainer(panId, kFirstRect);
+        ContainerDocument meter = freeContainer(meterId, kSecondRect);
+        ContainerDocument fixed = freeContainer(fixedId, QRect(0, 0, 300, 190));
+        fixed.locked = true;
+        pan.layout = ContentLayout::VerticalStack;
+        meter.layout = ContentLayout::VerticalStack;
+        ContentEntry view;
+        view.id = QStringLiteral("panItem");
+        view.typeId = QStringLiteral("view:panadapter");
+        pan.contents.append(view);
+        ContentEntry bar;
+        bar.id = QStringLiteral("meterItem");
+        bar.typeId = QStringLiteral("meter.sMeter");
+        meter.contents.append(bar);
+        QCOMPARE(rig.manager->commitWorkspace(workspace({pan, meter, fixed}), 0).status, CommitStatus::Saved);
+        QCOMPARE(storedGeometry(store, panId), kFirstRect);
+        QCOMPARE(storedGeometry(store, meterId), kSecondRect);
+        WorkspaceDocument draft = store.snapshot();
+        rig.manager->fitNewCanvasPanel(draft, panId);
+        QCOMPARE(draft.containers.first().geometry.size(), QSize(720, 400));
+        QVERIFY(!draft.containers.first().geometry.intersects(rig.shown(meterId)));
+        QCOMPARE(storedGeometry(store, panId), kFirstRect);
+        QVERIFY(rig.manager->tidyCanvas());
+        const QRect newPan = storedGeometry(store, panId);
+        const QRect newMeter = storedGeometry(store, meterId);
+        const QRect placed = storedGeometry(store, fixedId);
+        if (!preview) {
+            QCOMPARE(placed, fixed.geometry);
+        }
+        QCOMPARE(newMeter.width(), 600);
+        QCOMPARE(newPan.size(), QSize(720, 400));
+        QVERIFY(!newMeter.intersects(newPan));
+        QVERIFY(!placed.intersects(newPan));
+        QVERIFY(!placed.intersects(newMeter));
+        QVERIFY(rig.pane->rect().contains(newPan));
+        QVERIFY(rig.pane->rect().contains(newMeter));
+    }
+
+    void noRoomToTidyLeavesDocumentUntouched()
+    {
+        WorkspacePreview::setEnabledForTest(true);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("full.settings")));
+        ContainerWorkspaceStore store(settings);
+        Rig rig(store, kSmallPaneSize);
+        QVERIFY(rig.show());
+        const QRect full(QPoint(), kSmallPaneSize);
+        QCOMPARE(rig.manager->commitWorkspace(workspace({freeContainer(QStringLiteral("a"), full),
+                                                        freeContainer(QStringLiteral("b"), full)}), 0).status,
+                 CommitStatus::Saved);
+        const QByteArray before = ContainerDocumentCodec::encode(store.snapshot());
+        QVERIFY(!rig.manager->tidyCanvas());
+        QCOMPARE(ContainerDocumentCodec::encode(store.snapshot()), before);
+    }
+
+
     // Spec "The stacking bug", cause 1: restore runs before the pane has
     // its size.
     void restoreBeforeThePaneIsLaidOutKeepsSavedPlaces()
