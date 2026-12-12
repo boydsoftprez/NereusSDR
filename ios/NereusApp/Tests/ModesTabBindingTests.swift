@@ -402,7 +402,9 @@ struct ModesTabBindingTests {
         }
         // AGC-T over the catalogue's range, the slice's values.
         #expect(modes.agcThresholdRange == catalog.agc.thresholdDb)
-        #expect(modes.agcThreshold == -20 && modes.autoAgc == false)
+        // Both catalogues reuse the fresh slice in session-connect-connectable.
+        // Its 80 dB gain reads back as −102 on this 192 kHz receiver.
+        #expect(modes.agcThreshold == -102 && modes.autoAgc == false)
         #expect(modes.stepHz == 100 && modes.ritHz == 0 && modes.xitHz == 0)
         await model.disconnect()
     }
