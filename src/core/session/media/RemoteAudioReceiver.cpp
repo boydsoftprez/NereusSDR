@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original remote audio lifecycle and worker wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-12: Timestamp native playout with the queue at the time of
+//               the read. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Rescue the next queued packet if a device matcher cannot
 //               supply its next callback after a receipt gap. J.J. Boyd
 //               (KG4VCF), AI-assisted via OpenAI Codex.
@@ -157,7 +159,7 @@ struct RemoteAudioReceiver::WorkerState {
     // a decode failure.
     QVector<float> decodePacket(const QByteArray& packet);
     void publishSpeakerQueue(const std::optional<IAudioBus::OutputPacing>& pacing);
-    RemoteAudioRateMatcherStats publishMatcherStats();
+    RemoteAudioRateMatcherStats publishMatcherStats(std::optional<int>* liveQueueFrames = nullptr);
     void notify(const QString& reason, Fault fault, bool fatal = false);
     void trimStartBacklog(std::deque<ReceivedAudioPacket>& batch, bool backlog);
     void noteReleased(quint32 timestamp, bool concealed, qint64 atNs);
@@ -709,7 +711,8 @@ void RemoteAudioReceiver::WorkerState::publishSpeakerQueue(
     d->speakerQueuedFrames.store(pacing ? pacing->queuedFrames : -1);
 }
 
-RemoteAudioRateMatcherStats RemoteAudioReceiver::WorkerState::publishMatcherStats()
+RemoteAudioRateMatcherStats RemoteAudioReceiver::WorkerState::publishMatcherStats(
+    std::optional<int>* liveQueueFrames)
 {
     RemoteAudioRateMatcherStats stats = matcher.stats();
     if (intoMatcher) {
@@ -725,6 +728,9 @@ RemoteAudioRateMatcherStats RemoteAudioReceiver::WorkerState::publishMatcherStat
             stats.ringCapacityFrames = bus->rsizeFrames;
             stats.ringFillFrames = int(std::lround(std::max(0.0, bus->fillFrames)));
             stats.controlActive = bus->controlActive;
+            if (liveQueueFrames && bus->packetFrames == packetFrames) {
+                *liveQueueFrames = bus->queuedFrames;
+            }
         }
     }
     const quint64 underflows = std::max(0, stats.underflows);
@@ -1506,14 +1512,18 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, bool shortOfC
     // The bus's matcher counters. Its dry runs and overruns are its own to
     // repair (a slew, a crossfaded skip, a size step), so they are counted,
     // not a reason to ask for a fresh context.
-    const auto stats = publishMatcherStats();
+    const qint64 readStart = d->now();
+    std::optional<int> liveQueueFrames;
+    const auto stats = publishMatcherStats(&liveQueueFrames);
     if (stats.controlActive) {
         d->driftRatio.store(stats.currentRatio);
         d->hasDriftRatio.store(true);
     }
     // R-R3-35: the newest written sample is heard after the matcher fill,
-    // then the device. The matcher is the whole queue.
-    const qint64 readStart = d->now();
+    // then the device. Once control is active outputPacing() can report
+    // a smoothed fill. Pair the packet end with the instantaneous queue
+    // from the same read window to avoid a packet-period timing error.
+    // Keep the control average for clock steering and delay shedding.
     const auto finalPacing = d->engine->remotePlaybackPacing(d->output);
     const qint64 readEnd = d->now();
     publishSpeakerQueue(finalPacing);
@@ -1523,7 +1533,7 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, bool shortOfC
             RemoteAudioPlayoutPoint point;
             point.rtpTimestamp = *pushedEnd;
             point.measuredNs = readStart + (readEnd - readStart) / 2;
-            point.matcherFillFrames = std::max(0, finalPacing->queuedFrames);
+            point.matcherFillFrames = std::max(0, liveQueueFrames.value_or(finalPacing->queuedFrames));
             point.speakerQueuedFrames = 0;
             point.deviceLatencyNs = finalPacing->deviceLatencyNs;
             point.deviceRateHz = deviceRate;
