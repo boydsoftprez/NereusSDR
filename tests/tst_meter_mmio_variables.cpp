@@ -15,15 +15,23 @@
 // =================================================================
 
 #include <QtTest>
+#include <QCheckBox>
+#include <QDialog>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QMenu>
+#include <QSpinBox>
+#include <QTimer>
 #include "gui/applets/AudioToolsDialog.h"
 #include "gui/containers/MmioEndpointsDialog.h"
 #include <QSignalSpy>
 
 #include "core/mmio/MmioEndpoint.h"
 #include "models/AudioTools.h"
+#include "models/MainPowerMeter.h"
 #include "models/RadioModel.h"
 #include "gui/containers/ContainerContentRegistry.h"
 #include "gui/containers/ContainerDocumentCodec.h"
@@ -306,6 +314,129 @@ private slots:
         tick();
         QVERIFY(power->value() < 0);
         QCOMPARE(generic->value(), 99.0);
+    }
+
+    void nativeWaveNodeFace_data()
+    {
+        QTest::addColumn<bool>("dialog");
+        QTest::newRow("container") << false;
+        QTest::newRow("audio tools") << true;
+    }
+
+    void nativeWaveNodeFace()
+    {
+        QFETCH(bool, dialog);
+        RadioModel model(RadioModel::Role::Remote);
+        auto* tools = model.findChild<AudioTools*>();
+        QVERIFY(tools && model.mainPowerMeter());
+        QSignalSpy requests(tools, &AudioTools::remoteRead);
+        ContainerContentRegistry registry;
+        registerWaveNode(registry, &model);
+        const auto entry = registry.makeEntry(QStringLiteral("meter.waveNodePanel"));
+        QWidget owner;
+        QMenu menu;
+        if (dialog) {
+            registerAudioTools(&menu, &model, &owner);
+            for (auto* action : menu.actions()) {
+                if (action->text().contains(QStringLiteral("WaveNode"))) { action->trigger(); }
+            }
+            QVERIFY(owner.findChild<QDialog*>());
+        } else {
+            std::unique_ptr<QWidget> preview(registry.createPreview(entry, nullptr));
+            QVERIFY(preview);
+            QVERIFY(!preview->findChild<QTimer*>(QString(), Qt::FindDirectChildrenOnly));
+            QVERIFY(registry.createWidget(entry, &owner));
+            owner.show();
+        }
+        auto* face = owner.findChild<QWidget*>(QStringLiteral("waveNodeFace"));
+        QVERIFY(face && face->isVisible());
+        auto* panel = face->parentWidget();
+        auto* timer = panel->findChild<QTimer*>(QString(), Qt::FindDirectChildrenOnly);
+        auto* reading = panel->findChild<QLabel*>();
+        auto* round = panel->findChild<QCheckBox*>();
+        auto* sensor = panel->findChild<QSpinBox*>();
+        QVERIFY(timer && reading && round && sensor);
+        timer->stop();
+        QCOMPARE(requests.count(), 0);
+        const auto guid = QUuid::createUuid().toString();
+        quint32 request = 0;
+        const auto feed = [&](double forward, double reflected, int age = 0) {
+            QVERIFY(tools->beginRead(++request, -2, sensor->value()));
+            const QJsonObject source{{"name", "Bridge"}, {"fwdpwr", forward}, {"refpwr", reflected},
+                {"ageMs", QJsonObject{{"fwdpwr", 0}, {"refpwr", age}}}};
+            const QJsonObject providers{{guid, source}};
+            tools->acceptRead(request, QString::fromUtf8(QJsonDocument(providers).toJson()));
+            QVERIFY(QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection));
+        };
+        // Only the printed scale and needles, excluding the multiplier
+        // band. Equal fractions on different decades must coincide.
+        face->setFixedSize(360, 260);
+        const auto glass = [&] { return face->grab(QRect(0, 0, 360, 195)).toImage(); };
+        feed(0, 0);
+        const QImage zero = glass();
+        feed(15, 0);
+        const QImage forwardOnly = glass();
+        QVERIFY(forwardOnly != zero);
+        feed(15, 3);
+        const QImage both = glass();
+        QVERIFY(both != forwardOnly);
+        QCOMPARE(face->accessibleName(), QStringLiteral("Watts ×1"));
+        feed(1500, 300);
+        QCOMPARE(face->accessibleName(), QStringLiteral("Watts ×100"));
+        QVERIFY(glass() == both);
+        QVERIFY(reading->text().contains("FWD 1500.0 W   REF 300.0 W   SWR unavailable"));
+        feed(30, 6);
+        QCOMPARE(face->accessibleName(), QStringLiteral("Watts ×1"));
+        feed(30.1, 6);
+        QCOMPARE(face->accessibleName(), QStringLiteral("Watts ×10"));
+        feed(30, 6.1);
+        QCOMPARE(face->accessibleName(), QStringLiteral("Watts ×10"));
+        round->setChecked(true);
+        QCOMPARE(face->accessibleName(), QStringLiteral("0 – 100 W"));
+        // Both readings share the single round scale. A small increase
+        // in reflected watts must move the left-hand end of the dial.
+        feed(70, 0);
+        const QImage noReflection = glass();
+        feed(70, 7);
+        const QImage reflection = glass();
+        const int left = reflection.width() / 3;
+        QVERIFY(reflection.copy(0, 0, left, reflection.height())
+                != noReflection.copy(0, 0, left, noReflection.height()));
+        round->setChecked(false);
+        QCOMPARE(face->accessibleName(), QStringLiteral("Watts ×10"));
+        feed(30, 6, 3000);
+        QCOMPARE(face->accessibleName(), QStringLiteral("No fresh measurements"));
+        QVERIFY(reading->text().contains("stale"));
+        feed(15, 3);
+        QVERIFY(model.mainPowerMeter()->waveNodeReport().contains("Bridge"));
+        sensor->setValue(2);
+        QCOMPARE(face->accessibleName(), QStringLiteral("No fresh measurements"));
+        QVERIFY(model.mainPowerMeter()->waveNodeReport().isEmpty());
+        feed(15, 3);
+        QVERIFY(glass() == both);
+        panel->hide();
+        QVERIFY(model.mainPowerMeter()->waveNodeReport().isEmpty());
+        panel->show();
+        QCOMPARE(face->accessibleName(), QStringLiteral("No fresh measurements"));
+    }
+
+    void compactWaveNodeKeepsReadoutClear()
+    {
+        ContainerContentRegistry registry;
+        registerWaveNode(registry, nullptr);
+        const auto entry = registry.makeEntry(QStringLiteral("meter.waveNodePanel"));
+        QWidget owner;
+        QWidget* panel = registry.createWidget(entry, &owner);
+        QVERIFY(panel);
+        auto* face = panel->findChild<QWidget*>(QStringLiteral("waveNodeFace"));
+        auto* reading = panel->findChild<QLabel*>();
+        QVERIFY(face && reading);
+        reading->setText(QStringLiteral("MMIO · live   FWD 25.0 W   REF 1.0 W   SWR unavailable"));
+        panel->resize(256, 171);
+        owner.show();
+        panel->layout()->activate();
+        QVERIFY(!face->geometry().intersects(reading->geometry()));
+        QVERIFY(panel->rect().contains(reading->geometry()));
     }
 
     void entryWithoutTheKeyBehavesAsToday()
