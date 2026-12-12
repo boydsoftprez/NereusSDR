@@ -101,6 +101,7 @@
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 
+#include <QAbstractItemView>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFrame>
@@ -113,6 +114,7 @@
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace NereusSDR {
@@ -336,69 +338,103 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
             status->setWordWrap(true);
             bcdLayout->addWidget(status);
 
-            const QString prefix = QStringLiteral("hardware/oc/usbBcd/");
-            auto& settings = AppSettings::instance();
-            enabled->setChecked(settings.value(prefix + QStringLiteral("Enabled")).toBool());
             auto* const output = m_model ? m_model->findChild<UsbBcdOutput*>() : nullptr;
             if (output) {
-                status->setText(output->status());
-                connect(output, &UsbBcdOutput::statusChanged, status, &QLabel::setText);
-                const auto refreshAdapters = [adapter, output, prefix] {
-                    const QSignalBlocker blocker(adapter);
-                    const QString saved = AppSettings::instance().value(prefix + QStringLiteral("Serial")).toString();
-                    adapter->clear();
-                    adapter->addItem(tr("Select an FTDI adapter"), QString());
-                    for (const QString& name : output->devices()) { adapter->addItem(name, name); }
-                    if (!saved.isEmpty() && adapter->findData(saved) < 0) {
-                        adapter->addItem(tr("%1 (not detected)").arg(saved), saved);
-                    }
-                    adapter->setCurrentIndex(saved.isEmpty() ? 0 : adapter->findData(saved));
-                };
-                if (enabled->isChecked()) { refreshAdapters(); }
-                connect(scan, &QPushButton::clicked, bcdGroup, refreshAdapters);
-
-                const auto store = [prefix, output](const QString& key, const QVariant& value) {
-                    AppSettings::instance().setValue(prefix + key, value);
-                    output->configurationChanged();
-                };
+                auto* location = new QComboBox(bcdGroup);
+                applyComboStyle(location);
+                location->setObjectName(QStringLiteral("usbBcdLocation"));
+                location->setAccessibleName(tr("Adapter location"));
+                location->addItem(tr("This computer"), false);
+                location->addItem(tr("Core"), true);
+                location->setToolTip(tr("Choose which adapter to configure. Each has its own enable switch. "
+                                        "A Core adapter follows the station even after this window closes."));
+                location->setVisible(output->remoteWindow());
+                bcdLayout->insertWidget(0, location);
+                enabled->setObjectName(QStringLiteral("usbBcdEnabled"));
+                adapter->setObjectName(QStringLiteral("usbBcdSerial"));
+                adapter->setAccessibleName(tr("FTDI serial number"));
+                status->setTextFormat(Qt::PlainText);
                 auto* source = new QComboBox(bcdGroup);
                 applyComboStyle(source);
+                source->setObjectName(QStringLiteral("usbBcdSource"));
                 source->setAccessibleName(tr("BCD band source"));
                 bcdLayout->addWidget(source);
-                const auto refreshSources = [source, prefix, model = m_model] {
-                    const QSignalBlocker blocker(source);
-                    const int saved = AppSettings::instance().value(prefix + QStringLiteral("Source"), 0).toInt();
-                    source->clear();
-                    source->addItem(tr("Receiver 1"), 0);
-                    source->addItem(tr("Transmit slice"), -1);
-                    for (const auto* slice : model->slices()) {
-                        if (slice->sliceIndex() == 0) { continue; }
-                        source->addItem(tr("Slice %1").arg(slice->sliceLetter()), slice->sliceIndex());
+                const auto onCore = [location] { return location->currentData().toBool(); };
+                const auto render = [=, model = m_model] {
+                    const bool core = onCore();
+                    const auto& view = output->view(core);
+                    const auto& choice = view.selection;
+                    const bool busy = core && output->awaitingEdit();
+                    const bool editable = output->available(core) && !view.revision.isEmpty()
+                        && !busy && !output->held() && (!core || model->isConnected());
+                    enabled->setEnabled(editable);
+                    adapter->setEnabled(editable && choice.enabled);
+                    source->setEnabled(editable && choice.enabled);
+                    scan->setEnabled(editable && choice.enabled);
+                    status->setText(busy ? tr("Waiting for the Core") : view.status);
+                    const QSignalBlocker blocker(enabled);
+                    enabled->setChecked(choice.enabled);
+                    if (!adapter->view()->isVisible()) {
+                        const QSignalBlocker blockSerial(adapter);
+                        adapter->clear();
+                        adapter->addItem(tr("Select an FTDI adapter"), QString());
+                        for (const auto& serial : view.devices) {
+                            if (adapter->findData(serial) < 0) { adapter->addItem(serial, serial); }
+                        }
+                        if (!choice.serial.isEmpty() && adapter->findData(choice.serial) < 0) {
+                            adapter->addItem(tr("%1 (saved)").arg(choice.serial), choice.serial);
+                        }
+                        adapter->setCurrentIndex(choice.serial.isEmpty() ? 0 : adapter->findData(choice.serial));
                     }
-                    if (source->findData(saved) < 0) { source->addItem(tr("Selected slice unavailable"), saved); }
-                    source->setCurrentIndex(source->findData(saved));
+                    if (!source->view()->isVisible()) {
+                        const QSignalBlocker blockSource(source);
+                        source->clear();
+                        source->addItem(tr("Receiver 1"), 0);
+                        source->addItem(tr("Transmit slice"), -1);
+                        for (const auto* slice : model->slices()) {
+                            if (slice->sliceIndex() == 0) { continue; }
+                            source->addItem(tr("Slice %1").arg(slice->sliceLetter()), slice->sliceIndex());
+                        }
+                        if (source->findData(choice.source) < 0) {
+                            source->addItem(tr("Selected slice unavailable"), choice.source);
+                        }
+                        source->setCurrentIndex(source->findData(choice.source));
+                    }
                 };
-                refreshSources();
-                connect(m_model, &RadioModel::sliceAdded, source, refreshSources);
-                connect(m_model, &RadioModel::sliceRemoved, source, refreshSources);
-                connect(source, &QComboBox::currentIndexChanged, source, [source, store] {
-                    store(QStringLiteral("Source"), source->currentData());
+                connect(output, &UsbBcdOutput::changed, bcdGroup, render);
+                connect(m_model, &RadioModel::sliceAdded, bcdGroup, render);
+                connect(m_model, &RadioModel::sliceRemoved, bcdGroup, render);
+                connect(m_model, &RadioModel::connectionStateChanged, bcdGroup, render);
+                connect(location, &QComboBox::currentIndexChanged, bcdGroup, [=] {
+                    render();
+                    output->query(onCore(), false);
                 });
-                adapter->setEnabled(enabled->isChecked());
-                scan->setEnabled(enabled->isChecked());
-                connect(enabled, &QCheckBox::toggled, bcdGroup, [store, adapter, scan, refreshAdapters](bool value) {
-                    store(QStringLiteral("Enabled"), value ? QStringLiteral("True") : QStringLiteral("False"));
-                    if (!value) {
-                        adapter->setCurrentIndex(0);
-                        store(QStringLiteral("Serial"), QString());
-                    }
-                    adapter->setEnabled(value);
-                    scan->setEnabled(value);
-                    if (value) { refreshAdapters(); }
+                connect(scan, &QPushButton::clicked, bcdGroup, [=] { output->query(onCore(), true); });
+                connect(enabled, &QCheckBox::toggled, bcdGroup, [=](bool active) {
+                    auto choice = output->view(onCore()).selection;
+                    choice.enabled = active;
+                    if (!active) { choice.serial.clear(); }
+                    if (!output->configure(onCore(), choice)) { render(); }
                 });
-                connect(adapter, &QComboBox::currentIndexChanged, bcdGroup, [store, adapter] {
-                    store(QStringLiteral("Serial"), adapter->currentData());
+                connect(source, &QComboBox::activated, bcdGroup, [=] {
+                    auto choice = output->view(onCore()).selection;
+                    choice.source = source->currentData().toInt();
+                    if (!output->configure(onCore(), choice)) { render(); }
                 });
+                connect(adapter, &QComboBox::activated, bcdGroup, [=] {
+                    auto choice = output->view(onCore()).selection;
+                    choice.serial = adapter->currentData().toString();
+                    if (!output->configure(onCore(), choice)) { render(); }
+                });
+                if (output->remoteWindow()) {
+                    auto* poll = new QTimer(bcdGroup);
+                    connect(poll, &QTimer::timeout, output, [=] {
+                        if (bcdGroup->isVisible() && onCore()) { output->query(true, false); }
+                    });
+                    poll->start(1000);
+                }
+                render();
+                if (output->view(false).selection.enabled) { output->query(false, true); }
             } else {
                 bcdGroup->hide();
             }

@@ -44,9 +44,54 @@ The purpose is to keep the ADC in a usable range for current band conditions. If
 
 Open **Hardware Config > OC Outputs** and select **HF**, **SWL**, or **User Dig Out**. The **HF** matrix maps supported open-collector pins to RX and TX bands/states; use its row and column labels to assign the external relay or band-decoder action, then check the live pin strip for the resulting state. **SWL** provides its own supported input/band mapping. **User Dig Out** exposes the radio's supported user-digital-output bits where a Penny lane is present. These are Core/radio output settings; external wiring and the attached relay logic still determine the physical result.
 
-**USB BCD output** follows receiver 1, the transmit slice or a selected slice. It requires D2XX on Windows or a build with libftdi1 on macOS and Linux. Output is held during transmission and cleared on disconnect. The feature is off by default. Enable BCD, refresh the adapter list, and choose the adapter by serial number. Like Thetis, it drives D0–D7 in synchronous bit-bang mode, uses the binary band code 0x0A for 6 m, and writes 0x00 when opening or closing the adapter.
-
 Only assign outputs after identifying the pin and the external device's active polarity. Change one mapping at a time, observe the pin strip and connected hardware, and restore the prior mapping if the output is inverted or the relay does not follow the expected RX/TX state. Some TX pin actions require transmit-settings permission and stay locked while on air. The **VHF** subtab is hidden because transverter support is unbuilt. OC hot switching and external PA extras are also explicitly unbuilt; no VHF, band-stack, or external-PA procedure should be inferred from the HF matrix.
+
+### Send band data to a USB adapter
+
+On the desktop, open **File > Settings... > Hardware > Hardware Config > OC Outputs > HF** and scroll to **USB BCD output**. On Hermes Lite 2, including the receive-only model, use **Hermes Lite Control > HF** instead. The page appears for radios with open-collector outputs, including Hermes, Hermes II, Angelia, Orion, Orion MkII, G2, G2 MkII, G2E and Andromeda, and for the Hermes Lite 2 family. Atlas and unidentified boards lack this page.
+
+The adapter must support FTDI synchronous bit-bang output on D0 through D7 and have a unique serial number. This setting is off by default. **Selecting an adapter can immediately drive its pins.** Leave amplifiers, relays and other station equipment disconnected from the adapter during the first test. Use an isolated indicator or a compatible logic analyzer to verify the lines. Physical adapter operation still needs field verification.
+
+### Choose the adapter location
+
+A directly connected desktop shows one set of controls for its own adapter. In a paired remote window, the location menu lets you edit two independent outputs.
+
+- **This computer** uses an adapter at the desktop. NereusSDR remembers the selection separately for each paired Core. The desktop needs the Core's current transmit state.
+- **Core** uses an adapter plugged into the station computer. This requires a paired connection to a Core that supports USB BCD. The Core can keep driving its adapter after the remote window closes.
+
+Changing the location menu leaves the other output as it was. Both can be active. Check each location before reconnecting equipment.
+
+### Prepare the adapter host
+
+Close other programs using that adapter.
+
+- **Windows** needs the system FTDI D2XX driver. If the status says **FTDI driver unavailable**, install the driver for that adapter on the selected host.
+- **macOS** uses libftdi and libusb. A serial driver may already own the interface even if the adapter appears in the list. If it cannot open, check for other users and confirm direct USB access with the adapter supplier. Run NereusSDR as your normal user.
+- **Linux** uses libftdi and libusb. The desktop account or Core service needs read/write access to that adapter's node under `/dev/bus/usb`, including when listing serial numbers. Membership in `dialout` alone does not grant USB access. The [SBC installation guide](https://nereussdr.com/guides/install-core-sbc.html) shows how to grant access to one USB device.
+
+### Check the USB band code while receiving
+
+1. With the station off the air and only the test indicator attached, choose the intended location. Check **Enable BCD** and click **Refresh**. Wait for the Core to reply before editing another field.
+2. Choose **Receiver 1**, **Transmit slice** or a listed slice such as **Slice B** as the band source. **Transmit slice** follows the slice selected for transmission even while receiving. Selecting this source does not key the radio.
+3. Choose the exact **FTDI serial number**. Avoid adapters with duplicate serials. A serial marked **(saved)** identifies an earlier selection and may be disconnected.
+4. Compare the **Output** code with the adapter pins. For example, a receiver on 40 m should show `0x03`, and one on 20 m should show `0x05`. The status reports the code sent to the driver. The radio's OC pin strip shows a separate output.
+5. Uncheck **Enable BCD** at the tested location. This clears the saved serial number. Confirm the lines clear before ending the test. Repeat for the other location if used.
+
+The byte follows the [Thetis band table](https://github.com/ramdor/Thetis/blob/v2.10.3.15/Project%20Files/Source/Console/CAT/UsbBCDCable.cs#L381-L461). In particular, 6 m uses the binary value ten.
+
+| Band | Output | Band | Output |
+|---|---|---|---|
+| 160 m | `0x01` | 17 m | `0x06` |
+| 80 m | `0x02` | 15 m | `0x07` |
+| 40 m | `0x03` | 12 m | `0x08` |
+| 30 m | `0x04` | 10 m | `0x09` |
+| 20 m | `0x05` | 6 m | `0x0a` |
+
+All other bands, including 60 m, use `0x00`.
+
+**If the output stops**, check the status at the selected location. **Waiting for radio and selected slice** means the host needs its radio connection and the selected slice. Choose an existing slice if needed. **Output held during transmit** means changes wait until the station returns to receive. For **No adapters found** or an open failure, verify access at the selected host, reconnect the adapter and click **Refresh**. A saved, enabled selection can resume automatically when its adapter returns. If another user changed the Core settings, wait for the current selection to appear and review it before retrying.
+
+NereusSDR requests `0x00` on opening and on normal close, including when the host loses the radio or the selected slice. Losing USB power or unplugging a cable can prevent that write. Always verify the actual lines separately.
 
 ## Configure Hermes Lite 2 options and I/O
 

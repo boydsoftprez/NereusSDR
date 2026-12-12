@@ -746,7 +746,6 @@ QMap<F, QList<Surface>> surfaces()
     map[F::OcExtras] = {
         functionButton(QStringLiteral("XPA"), B::Xpa),
         onPage(QStringLiteral("Hardware Config"), QStringLiteral("hot switching"), named(QStringLiteral("ocAllowHotSwitching"))),
-        onPage(QStringLiteral("Hardware Config"), QStringLiteral("USB BCD"), named(QStringLiteral("ocUsbBcdGroup"))),
         onPage(QStringLiteral("Hardware Config"), QStringLiteral("external PA"), named(QStringLiteral("ocExternalPaGroup")))};
     map[F::MultimeterHolds] = {
         onPage(QStringLiteral("Multimeter"), QStringLiteral("peak hold"), text(QStringLiteral("Peak hold time:"))),
@@ -1050,6 +1049,14 @@ private slots:
             QSet<Host> used;
             for (const Surface& s : map.value(entry.feature)) { used.insert(s.host); }
 
+            if (entry.feature == F::OcExtras) {
+                // USB BCD has its own driver. Flipping the unfinished OC
+                // switches cannot install one in this test window.
+                QWidget* const hardware = hosts.page(QStringLiteral("Hardware Config"));
+                QVERIFY(hardware);
+                QWidget* const bcd = hardware->findChild<QWidget*>(QStringLiteral("ocUsbBcdGroup"));
+                QVERIFY(bcd && bcd->isHidden());
+            }
             QStringList missing;
             for (const Surface& s : map.value(entry.feature)) {
                 if (!s.shown(hosts)) { missing << s.name; }

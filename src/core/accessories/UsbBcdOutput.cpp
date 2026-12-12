@@ -6,7 +6,12 @@
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLibrary>
+#include <QSet>
+#include <QUuid>
 #include <utility>
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -17,20 +22,64 @@
 namespace NereusSDR {
 namespace {
 
-constexpr auto kSettings = "hardware/oc/usbBcd/";
+// Device settings from Thetis CAT/UsbBCDCable.cs:99-101,140-157
+// [v2.10.3.15]. The two transports drive the same eight lines.
+constexpr int kBaudRate = 921600;
+constexpr quint8 kOutputMask = 0xff;
+constexpr int kIoTimeoutMs = 100;
+#ifdef Q_OS_WIN
+// libftdi1 1.5, src/ftdi.h:72 (BITMODE_SYNCBB).
+constexpr quint8 kSyncBitBang = 0x04;
+#endif
 
-QVariant setting(const char* name)
+QString accessHint()
 {
-    return AppSettings::instance().value(QLatin1String(kSettings) + QLatin1String(name));
+#if defined(Q_OS_LINUX)
+    return UsbBcdOutput::tr("Check read/write access to the adapter in /dev/bus/usb. Serial access alone is insufficient.");
+#elif defined(Q_OS_MAC)
+    return UsbBcdOutput::tr("Check USB access. A macOS serial driver may already own the adapter.");
+#else
+    return UsbBcdOutput::tr("Check USB access and the FTDI D2XX driver.");
+#endif
+}
+
+// Restrict both local selection and replies to the serial fields the
+// driver can represent. Never treat a device index or product name as a serial.
+bool validSerial(const QString& serial)
+{
+    if (serial.isEmpty()) { return true; }
+    if (serial.size() > 255 || serial.trimmed().isEmpty()) { return false; }
+    for (QChar ch : serial) {
+        if (!ch.isPrint() || ch.toLatin1() == 0) { return false; }
+    }
+    return true;
+}
+
+QJsonObject encode(const UsbBcdOutput::Selection& value)
+{
+    return {{"enabled", value.enabled}, {"serial", value.serial}, {"source", value.source}};
+}
+
+bool decode(const QJsonObject& obj, UsbBcdOutput::Selection& result)
+{
+    if (obj.size() != 3 || !obj.value("enabled").isBool() || !obj.value("serial").isString()) {
+        return false;
+    }
+    result = {obj.value("enabled").toBool(), obj.value("serial").toString(), obj.value("source").toInt(-2)};
+    return validSerial(result.serial) && result.source >= -1 && (result.enabled || result.serial.isEmpty());
+}
+
+QString json(const QJsonObject& obj)
+{
+    return QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
 }
 
 } // namespace
 
-class UsbBcdOutput::Driver {
+class UsbBcdOutput::FtdiDriver final : public Driver {
 public:
-    ~Driver() { close(); }
-
-    bool available()
+    ~FtdiDriver() override { close(); }
+    bool available() override
     {
 #ifdef Q_OS_WIN
         if (!m_library.isLoaded()) {
@@ -56,7 +105,7 @@ public:
 #endif
     }
 
-    QStringList devices()
+    QStringList devices() override
     {
         QStringList result;
 #ifdef Q_OS_WIN
@@ -71,7 +120,6 @@ public:
                 result.append(QString::fromLatin1(serial));
             }
         }
-        result.removeDuplicates();
 #elif defined(NEREUS_HAVE_LIBFTDI)
         // Enumeration gets its own context so a refresh cannot close the active adapter.
         Context scan(ftdi_new(), &ftdi_free);
@@ -91,24 +139,24 @@ public:
         return result;
     }
 
-    bool open(const QString& serial)
+    bool open(const QString& serial) override
     {
+        if (serial.isEmpty() || devices().count(serial) != 1) { return false; }
 #ifdef Q_OS_WIN
         auto name = serial.toLatin1();
         if (!available() || m_open(name.data(), 1, &m_handle) != 0) { return false; }
-        if (m_timeouts(m_handle, 100, 100) == 0 && m_baud(m_handle, 921600) == 0
-            && m_mode(m_handle, 0xff, 0x04) == 0) {
+        if (m_timeouts(m_handle, kIoTimeoutMs, kIoTimeoutMs) == 0 && m_baud(m_handle, kBaudRate) == 0
+            && m_mode(m_handle, kOutputMask, kSyncBitBang) == 0) {
             m_bitBang = true;
             if (write(0x00)) { return true; }
         }
         close();
 #elif defined(NEREUS_HAVE_LIBFTDI)
-        if (serial.isEmpty() || devices().count(serial) != 1) { return false; }
         m_context.reset(ftdi_new());
         if (!m_context) { return false; }
         auto* ctx = m_context.get();
-        ctx->usb_read_timeout = 100;
-        ctx->usb_write_timeout = 100;
+        ctx->usb_read_timeout = kIoTimeoutMs;
+        ctx->usb_write_timeout = kIoTimeoutMs;
         ctx->module_detach_mode = AUTO_DETACH_REATACH_SIO_MODULE;
         ftdi_device_list* devices = nullptr;
         if (ftdi_usb_find_all(ctx, &devices, 0, 0) >= 0) {
@@ -123,8 +171,8 @@ public:
         }
         ftdi_list_free(&devices);
         // Match the D2XX transport in this file. libftdi 1.5 ftdi.h:72 defines synchronous mode.
-        if (m_opened && ftdi_set_baudrate(ctx, 921600) == 0
-            && ftdi_set_bitmode(ctx, 0xff, BITMODE_SYNCBB) == 0) {
+        if (m_opened && ftdi_set_baudrate(ctx, kBaudRate) == 0
+            && ftdi_set_bitmode(ctx, kOutputMask, BITMODE_SYNCBB) == 0) {
             m_bitBang = true;
             if (write(0x00)) { return true; }
         }
@@ -135,7 +183,7 @@ public:
         return false;
     }
 
-    void close()
+    void close() override
     {
 #ifdef Q_OS_WIN
         if (m_handle) {
@@ -152,7 +200,7 @@ public:
 #endif
     }
 
-    bool connected()
+    bool connected() override
     {
 #ifdef Q_OS_WIN
         UCHAR pins{};
@@ -165,7 +213,7 @@ public:
 #endif
     }
 
-    bool write(quint8 code)
+    bool write(quint8 code) override
     {
 #ifdef Q_OS_WIN
         DWORD written{};
@@ -207,10 +255,10 @@ private:
 #endif
 };
 
-UsbBcdOutput::UsbBcdOutput(RadioModel* radio)
+UsbBcdOutput::UsbBcdOutput(RadioModel* radio, std::unique_ptr<Driver> driver)
     : QObject(radio)
     , m_radio(radio)
-    , m_driver(std::make_unique<Driver>())
+    , m_driver(driver ? std::move(driver) : std::make_unique<FtdiDriver>())
 {
     m_timer.setInterval(250);
     connect(&m_timer, &QTimer::timeout, this, &UsbBcdOutput::refresh);
@@ -219,15 +267,20 @@ UsbBcdOutput::UsbBcdOutput(RadioModel* radio)
     connect(radio, &RadioModel::connectionStateChanged, this, &UsbBcdOutput::refresh);
     connect(radio, &RadioModel::transmittingChanged, this, &UsbBcdOutput::refresh);
     connect(radio, &RadioModel::txSliceSelected, this, &UsbBcdOutput::refresh);
+    connect(radio, &RadioModel::coreOnAirChanged, this, &UsbBcdOutput::refresh);
     followReceiver();
-    configurationChanged();
+    // A directly attached desktop also hosts this adapter for its clients.
+    if (!remoteWindow()) { load(QStringLiteral("UsbBcd/Core/")); }
 }
 
-UsbBcdOutput::~UsbBcdOutput() = default;
+UsbBcdOutput::~UsbBcdOutput()
+{
+    closeAdapter();
+}
 
 quint8 UsbBcdOutput::bandCode(Band band)
 {
-    // Thetis UsbBCDCable.cs, SetBCDbyBand: 160 m = 1 through 6 m = 10,
+    // Thetis CAT/UsbBCDCable.cs:381-461 [v2.10.3.15], 160 m = 1 through 6 m = 10,
     // with 60 m and bands outside that table yielding zero.
     const int index = static_cast<int>(band);
     int code = 0;
@@ -237,25 +290,227 @@ quint8 UsbBcdOutput::bandCode(Band band)
     return quint8(code);
 }
 
-QStringList UsbBcdOutput::devices()
+bool UsbBcdOutput::remoteWindow() const
 {
-    return m_driver->devices();
+    return !m_radio->ownsLocalDsp();
+}
+
+bool UsbBcdOutput::held() const
+{
+    return m_radio->isConnected() && (m_radio->isCoreOnAir() || m_radio->stationOnAirRefusal(nullptr));
+}
+
+bool UsbBcdOutput::available(bool onCore) const
+{
+    return onCore ? m_coreOffered : !m_prefix.isEmpty();
+}
+
+void UsbBcdOutput::closeAdapter()
+{
+    if (!m_serial.isEmpty()) {
+        m_driver->close();
+        m_serial.clear();
+        m_lastCode = -1;
+    }
+    m_retry.invalidate();
+    m_health.invalidate();
+}
+
+void UsbBcdOutput::load(const QString& prefix)
+{
+    // OperatorLocal keys deliberately live outside hardware/oc/. A remote
+    // desktop must never read adapter choices out of the Core's settings
+    // proxy, and ordinary key writes cannot activate the station driver.
+    m_prefix = prefix;
+    const auto& settings = AppSettings::instance();
+    const bool enabled = settings.value(m_prefix + "Enabled").toBool();
+    const QString serial = enabled ? settings.value(m_prefix + "Serial").toString() : QString();
+    const int source = settings.value(m_prefix + "Source", 0).toInt();
+    m_local.selection = {enabled, validSerial(serial) ? serial : QString(), source};
+    m_local.revision = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    if (enabled) { m_timer.start(); }
+    refresh();
+}
+
+void UsbBcdOutput::setSession(const QByteArray& identity, bool coreOffered)
+{
+    if (!remoteWindow()) { return; }
+    const QString prefix = identity.size() == 32
+        ? QStringLiteral("UsbBcd/Desktop/%1/").arg(QString::fromLatin1(identity.toHex())) : QString();
+    coreOffered = coreOffered && !prefix.isEmpty();
+    if (m_prefix == prefix && m_coreOffered == coreOffered && !m_core.status.isEmpty()) { return; }
+    m_pending = 0;
+    m_awaitingEdit = false;
+    m_core = {};
+    m_coreOffered = coreOffered;
+    m_core.status = coreOffered ? tr("Waiting for the Core") : tr("Requires a paired Core with USB BCD support");
+    if (!prefix.isEmpty() && prefix == m_prefix) {
+        emit changed();
+        return;
+    }
+    m_timer.stop();
+    closeAdapter();
+    m_prefix.clear();
+    m_local = {};
+    m_lastScan.invalidate();
+    if (!prefix.isEmpty()) {
+        load(prefix);
+    } else {
+        m_local.status = tr("Waiting for a paired Core");
+    }
+    emit changed();
 }
 
 void UsbBcdOutput::setStatus(const QString& status)
 {
-    if (m_status == status) { return; }
-    m_status = status;
-    emit statusChanged(m_status);
+    if (m_local.status == status) { return; }
+    m_local.status = status;
+    emit changed();
 }
 
-void UsbBcdOutput::configurationChanged()
+bool UsbBcdOutput::configure(bool onCore, const Selection& selection)
 {
-    m_retry.invalidate();
-    if (setting("Enabled").toBool() || !m_serial.isEmpty()) {
-        m_timer.start();
+    if (!available(onCore) || (onCore && m_awaitingEdit) || held() || !validSerial(selection.serial)
+        || selection.source < -1 || (!selection.enabled && !selection.serial.isEmpty())) {
+        return false;
     }
+    const View& previous = view(onCore);
+    if (previous.revision.isEmpty()) { return false; }
+    if (selection.enabled && selection.source >= 0 && selection.source != previous.selection.source
+        && !m_radio->sliceById(selection.source)) {
+        return false;
+    }
+    if (selection.enabled && !selection.serial.isEmpty() && selection.serial != previous.selection.serial
+        && previous.devices.count(selection.serial) != 1) {
+        return false;
+    }
+    if (onCore) {
+        request(QStringLiteral("configure"), &selection);
+        return true;
+    }
+    auto& settings = AppSettings::instance();
+    settings.setValue(m_prefix + "Serial", selection.serial);
+    settings.setValue(m_prefix + "Source", selection.source);
+    settings.setValue(m_prefix + "Enabled", selection.enabled ? QStringLiteral("True") : QStringLiteral("False"));
+    const bool newlyEnabled = !m_local.selection.enabled && selection.enabled;
+    m_local.selection = selection;
+    m_local.revision = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    if (selection.enabled) { m_timer.start(); }
+    if (!selection.enabled) {
+        m_local.devices.clear();
+        m_lastScan.invalidate();
+    }
+    m_retry.invalidate();
     refresh();
+    if (newlyEnabled) { scanDevices(); }
+    emit changed();
+    return true;
+}
+
+void UsbBcdOutput::scanDevices()
+{
+    if (held() || !m_local.selection.enabled || (m_lastScan.isValid() && m_lastScan.elapsed() < 500)) { return; }
+    m_lastScan.start();
+    m_driverAvailable = m_driver->available();
+    m_local.devices = m_driverAvailable ? m_driver->devices() : QStringList{};
+    m_local.devices.removeIf([](const QString& serial) { return serial.isEmpty() || !validSerial(serial); });
+    if (m_local.devices.size() > 64) { m_local.devices.resize(64); }
+    if (m_local.selection.serial.isEmpty()) { refresh(); }
+    emit changed();
+}
+
+void UsbBcdOutput::query(bool onCore, bool scan)
+{
+    if (!available(onCore)) { return; }
+    if (onCore) { request(scan ? QStringLiteral("scan") : QStringLiteral("read")); }
+    else if (scan) { scanDevices(); }
+}
+
+// Only the explicit user action includes a configuration. A status poll
+// cannot change hardware, and the Core lists serials only when requested.
+void UsbBcdOutput::request(const QString& action, const Selection* selection)
+{
+    QJsonObject obj{{"action", action}};
+    if (selection) {
+        obj.insert("selection", encode(*selection));
+        obj.insert("revision", m_core.revision);
+    }
+    // User refreshes and changes take priority over a background read.
+    emit requestCore(json(obj), action != QStringLiteral("read"));
+}
+
+bool UsbBcdOutput::beginRequest(quint32 id, bool editing)
+{
+    if (!id || !m_coreOffered) { return false; }
+    // A click may overtake a status poll. Only one settings change can
+    // be outstanding and its id must be matched before the next edit.
+    if (m_pending && m_requestTime.elapsed() < 3000 && (!editing || m_awaitingEdit)) {
+        return false;
+    }
+    const bool timedOut = m_pending && m_requestTime.elapsed() >= 3000;
+    if (timedOut) {
+        m_core = {};
+        m_core.status = tr("No current reply from the Core");
+    }
+    m_pending = id;
+    m_awaitingEdit = editing;
+    m_requestTime.start();
+    if (timedOut || editing) { emit changed(); }
+    return true;
+}
+
+void UsbBcdOutput::acceptReply(quint32 id, const QString& reply)
+{
+    if (!m_coreOffered || !id || id != m_pending) { return; }
+    m_pending = 0;
+    const bool edited = std::exchange(m_awaitingEdit, false);
+    const QJsonObject obj = reply.size() <= 32768
+        ? QJsonDocument::fromJson(reply.toUtf8()).object() : QJsonObject{};
+    View result;
+    const auto devices = obj.value("devices").toArray();
+    result.revision = obj.value("revision").toString();
+    result.status = obj.value("status").toString();
+    if (m_requestTime.elapsed() >= 3000 || !decode(obj.value("selection").toObject(), result.selection)
+        || result.revision.size() != 36 || result.status.size() > 512
+        || !obj.value("devices").isArray() || devices.size() > 64) {
+        result = {};
+        result.status = tr("Core settings changed or unavailable. Refresh to check.");
+    } else {
+        for (const auto& device : devices) {
+            const QString serial = device.toString();
+            if (!serial.isEmpty() && validSerial(serial)) { result.devices.append(serial); }
+        }
+    }
+    if (!edited && m_core == result) { return; }
+    m_core = result;
+    emit changed();
+}
+
+QString UsbBcdOutput::answer(const QString& request)
+{
+    if (remoteWindow() || request.size() > 4096) { return {}; }
+    const auto obj = QJsonDocument::fromJson(request.toUtf8()).object();
+    const auto action = obj.value("action").toString();
+    if (action == QStringLiteral("configure")) {
+        Selection selection;
+        // A competing editor or repeated command must not overwrite a
+        // different choice. The driver replaces the revision on each edit.
+        if (obj.size() != 3 || obj.value("revision").toString() != m_local.revision
+            || !m_radio->isConnected() || !decode(obj.value("selection").toObject(), selection)
+            || !configure(false, selection)) {
+            return {};
+        }
+    } else if (obj.size() != 1) {
+        return {};
+    } else if (action == QStringLiteral("scan")) {
+        scanDevices();
+    } else if (action != QStringLiteral("read")) {
+        return {};
+    }
+    return json({{"selection", encode(m_local.selection)},
+                 {"revision", m_local.revision},
+                 {"status", m_local.status},
+                 {"devices", QJsonArray::fromStringList(m_local.devices)}});
 }
 
 void UsbBcdOutput::followReceiver()
@@ -269,9 +524,18 @@ void UsbBcdOutput::followReceiver()
 
 void UsbBcdOutput::refresh()
 {
-    const bool enabled = setting("Enabled").toBool();
-    const QString selected = setting("Serial").toString();
-    const int source = setting("Source").toInt();
+    const bool onAir = held();
+    if (std::exchange(m_lastHeld, onAir) != onAir) { emit changed(); }
+    const auto& [enabled, selected, source] = m_local.selection;
+    if (!enabled) {
+        closeAdapter();
+        // MOX can drop before TX-to-RX handover completes. Check the
+        // interlock again so even a disabled checkbox becomes editable.
+        if (onAir && !m_timer.isActive()) { m_timer.start(); }
+        if (!onAir) { m_timer.stop(); }
+        setStatus(m_prefix.isEmpty() ? tr("Waiting for a paired Core") : tr("Disabled"));
+        return;
+    }
     const SliceModel* slice = source >= 0 ? m_radio->sliceById(source) : nullptr;
     if (source == -1) {
         for (const auto* candidate : m_radio->slices()) {
@@ -279,30 +543,28 @@ void UsbBcdOutput::refresh()
         }
     }
     // Never switch an accessory mid-transmission. Disconnect always clears it.
-    if (m_radio->isConnected() && m_radio->isTransmitting()) {
+    if (onAir) {
         setStatus(tr("Output held during transmit"));
         return;
     }
-
-    if (!enabled || !m_radio->isConnected() || !slice || selected != m_serial) {
-        if (!m_serial.isEmpty()) {
-            m_driver->close();
-            m_serial.clear();
-            m_lastCode = -1;
-        }
+    if (!m_radio->isConnected() || !slice || (!m_serial.isEmpty() && selected != m_serial)) {
+        closeAdapter();
     }
 
-    if (!enabled) {
-        m_timer.stop();
-        setStatus(tr("Disabled"));
-        return;
-    }
     if (!m_radio->isConnected() || !slice) {
         setStatus(tr("Waiting for radio and selected slice"));
         return;
     }
     if (selected.isEmpty()) {
-        setStatus(tr("Select an FTDI adapter"));
+        if (m_lastScan.isValid() && !m_driverAvailable) {
+            setStatus(tr("FTDI driver unavailable"));
+        } else if (m_lastScan.isValid() && m_local.devices.isEmpty()) {
+            setStatus(tr("No adapters found. %1").arg(accessHint()));
+        } else {
+            setStatus(m_local.devices.size() != QSet<QString>(m_local.devices.cbegin(), m_local.devices.cend()).size()
+                ? tr("Duplicate serial numbers. Select a uniquely identified adapter.")
+                : tr("Select an FTDI adapter"));
+        }
         return;
     }
     if (m_serial.isEmpty()) {
@@ -313,14 +575,18 @@ void UsbBcdOutput::refresh()
             return;
         }
         if (!m_driver->open(selected)) {
-            setStatus(tr("Could not open FTDI adapter %1").arg(selected));
+            setStatus(tr("Cannot open FTDI adapter %1. Check its serial and other users. %2").arg(selected, accessHint()));
             return;
         }
         m_serial = selected;
     }
-    const quint8 code = bandCode(slice ? slice->band() : Band::GEN);
+    const quint8 code = bandCode(slice->band());
     const bool changed = m_lastCode != code;
-    if (!changed && m_health.isValid() && m_health.elapsed() < 2000) { return; }
+    const QString activeStatus = tr("Output 0x%1").arg(code, 2, 16, QLatin1Char('0'));
+    if (!changed && m_health.isValid() && m_health.elapsed() < 2000) {
+        setStatus(activeStatus);
+        return;
+    }
     m_health.start();
     if (!(changed ? m_driver->write(code) : m_driver->connected())) {
         m_driver->close();
@@ -331,7 +597,7 @@ void UsbBcdOutput::refresh()
         return;
     }
     m_lastCode = code;
-    setStatus(tr("Output 0x%1").arg(code, 2, 16, QLatin1Char('0')));
+    setStatus(activeStatus);
 }
 
 } // namespace NereusSDR

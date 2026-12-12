@@ -277,6 +277,7 @@ private:
     void setupAudioTools(SliceModel* rx);
     TransmitModel* m_eq = nullptr;
     bool m_receive = false;
+    QPointer<SliceModel> m_receiveSlice;
     QPointer<RadioModel> m_radio;          // non-owning
     QLabel* m_settingsReasonLabel = nullptr;  // R-R3-49 (parity Task 4)
     bool m_updatingFromModel = false;

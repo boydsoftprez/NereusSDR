@@ -3296,7 +3296,6 @@ private slots:
             {"FM", "FM transmit group", named("fmTxGroup")},
             {"Hardware Config", "antenna conflict policy", named("antennaConflictPolicyGroup")},
             {"Hardware Config", "OC hot switching", named("ocAllowHotSwitching")},
-            {"Hardware Config", "OC USB BCD", named("ocUsbBcdGroup")},
             {"Hardware Config", "OC external PA", named("ocExternalPaGroup")},
             {"Hardware Config", "OC VHF tab", tab("VHF")},
         };
@@ -3345,6 +3344,12 @@ private slots:
                     wrong << QStringLiteral("%1: %2").arg(label, QString::fromLatin1(check.what));
                 }
             }
+            // This fixture supplies no USB driver. The finished USB BCD
+            // feature is independent of the unfinished OC controls.
+            QWidget* const hardware = dialog.realizedPageForTest(QStringLiteral("Hardware Config"));
+            QVERIFY(hardware);
+            QWidget* const bcd = hardware->findChild<QWidget*>(QStringLiteral("ocUsbBcdGroup"));
+            QVERIFY(bcd && bcd->isHidden());
             QVERIFY2(wrong.isEmpty(),
                      qPrintable((allBuilt ? QStringLiteral("built, not shown: ")
                                           : QStringLiteral("not built, shown: "))

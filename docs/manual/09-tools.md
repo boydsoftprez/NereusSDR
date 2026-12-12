@@ -147,4 +147,29 @@ The **TCI Clients** applet is in the default meter/container panel when WebSocke
 
 For a local desktop client, its **Disconnect** button closes that client's WebSocket immediately. For an app attached to a remote Core, inspect the separate **The Core's TCI server** rows. They report app name/address, TX badge, subscriptions and last command. Their **Disconnect** requests removal from the Core and is disabled while that Core is on air; the tooltip directs you to try again when transmission stops. An empty client list means no apps are connected to that server. A server unavailable reason means the Core lacks that TCI capability. A listed connection and subscriptions do not confirm successful audio reception or permission to transmit.
 
+## Try the HF-Auto meter on the desktop
+
+Open **Tools > HF-Auto…**. This experimental meter reads Palstar HF-Auto status reports. It never sends commands, selects an antenna or changes radio power. Hardware accuracy still needs verification against the tuner's front panel.
+
+To keep the meter on screen, open **Containers > Edit Container** or **Containers > New Container...**. Select **HF-Auto** under **Available**, click **Add →**, then **Apply**. The editor preview stays inactive. The live meter follows the input selected under **Tools > HF-Auto…** in that window, independently of the container's slice.
+
+### Run the demo without hardware
+
+Click **Demo**. Check for **Demo · synthetic data**, 14.180 MHz, ANT 1, 42 W and SWR 1.26. A deliberately damaged report increments the bad checksum count. Both bars clear at about three seconds. At 4.5 seconds the display recovers with 7.050 MHz, ANT 2, 90 W and SWR 1.60. Bypass clears both readings. The last report shows 0 W with no SWR, then playback ends. No serial port opens.
+
+### Compare a local tuner and save a sample
+
+1. Connect the tuner to a dedicated serial port on this computer. Close other applications using that port. Click **Refresh**, select **This computer** with the correct port name, then click **Start**. This choice works even when the radio is on a remote Core.
+2. Check the source and report age. Compare the mode, frequency and antenna with the front panel at the same instant. A tuner can retain earlier readings. After two seconds without a valid report the meter clears. It omits power above 255 W, ambiguous fields and SWR at zero power. A blank reading means unavailable.
+3. Click **Capture…** and choose a private location for the `.hfa` file. The recording includes every incoming byte from that port, including damaged data. Review it before sharing. **Finish capture** saves the file. Recording also ends when you close the dialog, reach ten minutes or reach 1 MiB. An empty recording produces no file.
+4. Click **Stop** to release the input. Closing the dialog alone leaves the input available to containers. Click **Replay…** and open your file. Check for **Replay · recorded data** and compare the sequence with your observations. If the port disconnects, reconnect it, click **Refresh** and start again.
+
+For a useful test report, include the platform, application build, tuner firmware, timestamps and matching display readings. You can check this workflow with the station idle. No transmission or tuning is needed.
+
+### Read a tuner attached to the Core
+
+The Core owner can enable sharing by setting `NEREUS_HF_AUTO_PORT` in the `nereusd` service environment to the Core's Qt serial port name, for example `ttyUSB0` on Linux without the `/dev/` prefix. The service account needs access to that port. Restart the service only when the station is idle. Remove the variable and restart to disable sharing.
+
+On a paired desktop select **Core · HF-Auto** and click **Start**. **Core · unavailable** can mean the Core lacks support, the session isn't paired or the Core could not open the configured port. Check pairing and the Core log. Only local inputs support **Capture…**. A desktop cannot change the Core's port, and the Core never shares recordings or demo data.
+
 For RADE receive and FreeDV Reporter, see [chapter 15](15-rade-freedv.md). For Spot Hub sources, see [chapter 16](16-spots-reporters.md). For receiver noise reduction and filter setup, see [chapter 13](13-receiver-dsp.md).

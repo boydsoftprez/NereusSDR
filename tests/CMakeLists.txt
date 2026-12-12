@@ -2822,7 +2822,8 @@ nereus_add_test(tst_preamp_mode)
 # (Thetis enums.cs:443 TXPinActions [@501e3f5]), and AppSettings round-trip
 # under hardware/<mac>/oc/{rx,tx}/<band>/pin<n> and .../actions/pin<n>/action.
 nereus_add_test(tst_oc_matrix)
-nereus_add_test(tst_usb_bcd_output)
+nereus_add_test(tst_usb_bcd_output fakes/LoopbackTransport.cpp)
+target_compile_definitions(tst_usb_bcd_output PRIVATE NEREUS_BUILD_TESTS)
 
 # ── Anvelina PRO3 DX open collector outputs (DX OUT 7..10) ───────────────────
 # Wire byte (bits 1-4, kDxWireMask 0x1E), per-MAC persistence under
@@ -3420,6 +3421,9 @@ nereus_add_test(tst_button_colours)
 # signal emission (idempotent no-fire), and per-MAC AppSettings persistence round-trip.
 # Ports setup.cs:15566-15590 + console.cs:19060-19105 [@501e3f5].
 nereus_add_test(tst_apollo_controller)
+nereus_add_test(tst_hf_auto)
+nereus_add_test(tst_hf_auto_panel)
+nereus_add_test(tst_hf_auto_station)
 
 # ── Phase 3P-F Task 5b: PennyLaneController model ────────────────────────────
 # Smoke test: default extCtrlEnabled = true (matches Thetis penny_ext_ctrl_enabled=true),
@@ -4334,7 +4338,9 @@ nereus_add_test(tst_phone_applet_vax_toggle)
 # and model → UI), the m_updatingFromModel echo guard, and the
 # instance() singleton pattern.
 nereus_add_test(tst_stage_guard)
-nereus_add_test(tst_audio_tools)
+nereus_add_test(tst_audio_tools
+    fakes/P1FakeRadio.cpp
+    fakes/ConnectableRadioModel.cpp)
 nereus_add_test(tst_tx_eq_dialog)
 
 # R-R3-49 (parity Task 4, group A fix wave): the TX EQ arrays the TX

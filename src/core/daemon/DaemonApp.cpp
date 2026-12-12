@@ -192,6 +192,7 @@
 
 #include "core/AppSettings.h"
 #include "core/AudioEngine.h"
+#include "core/accessories/UsbBcdOutput.h"
 #if defined(NEREUS_HAVE_ALSA_DIRECT)
 #include "core/audio/AlsaDirectSystem.h"
 #include "core/audio/AudioTestBarrier.h"
@@ -221,6 +222,7 @@
 #include "core/session/media/DaemonMediaController.h"
 #include "core/recordings/RecordingService.h"
 #include "models/RadioModel.h"
+#include "core/accessories/HfAutoMonitor.h"
 #include "core/mmio/ExternalVariableEngine.h"
 #include "models/SliceModel.h"
 
@@ -322,11 +324,27 @@ bool DaemonApp::start(const DaemonConfig& cfg)
     NereusSDR::CoreInit::initialize();
 
     m_radioModel = std::make_unique<RadioModel>();
+    // The Core owner chooses a local serial port. Never open a device for a
+    // peer-supplied name, a test process or a desktop preference.
+    const QString hfAutoPort = qEnvironmentVariable("NEREUS_HF_AUTO_PORT").trimmed();
+    if (!hfAutoPort.isEmpty() && !qEnvironmentVariableIsSet("NEREUS_TEST_HOME")) {
+        auto* input = m_radioModel->findChild<HfAutoMonitor*>();
+        if (input && !input->openSerial(hfAutoPort, true)) {
+            qCWarning(lcApp) << "HF-Auto input unavailable" << input->error();
+        }
+    }
     // A headless host only starts its configured providers by explicit opt-in.
     if (qEnvironmentVariableIntValue("NEREUS_WAVENODE_MMIO") == 1) {
         ExternalVariableEngine::instance().init();
         connect(m_radioModel.get(), &QObject::destroyed, [] { ExternalVariableEngine::instance().shutdown(); });
     }
+#if defined(Q_OS_WIN) || defined(NEREUS_HAVE_LIBFTDI)
+    // A saved, explicit selection belongs to this Core and continues to
+    // follow its radio after a window leaves. Test processes supply fakes.
+    if (qEnvironmentVariableIsEmpty("NEREUS_TEST_HOME")) {
+        new UsbBcdOutput(m_radioModel.get());
+    }
+#endif
     // R-R3-36: nereusd never opens a microphone. Set before anything below
     // can connect the model, so no local-session capture demand is ever
     // taken and the capture helper is never started.

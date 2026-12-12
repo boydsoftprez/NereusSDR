@@ -716,6 +716,7 @@
 #include "models/RoundtableModel.h"
 #include "core/roundtable/RoundtableState.h"
 #include "core/session/BandStackFacade.h"
+#include "core/accessories/UsbBcdOutput.h"
 #include "core/session/RecordingsFacade.h"
 #include "models/recordings/RemoteRecordingsAccess.h"
 #include "core/session/RecordStream.h"
@@ -733,6 +734,7 @@
 #include "core/IoBoardHl2Facade.h"
 #include "core/SpotSourceHost.h"
 #include "models/RadioModel.h"
+#include "core/accessories/HfAutoMonitor.h"
 #include "models/AudioTools.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
@@ -1127,8 +1129,37 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // RX meter stamps: the window holds each slice's RX meter readings until
     // their audio plays, on the spectrum's map (rxMeterStampsVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("rxMeterStamps"), 1);
+    m_declaredFeatures.insert(QByteArrayLiteral("hfAuto"), 1);
+    if (auto* input = radioModel ? radioModel->findChild<HfAutoMonitor*>() : nullptr) {
+        connect(input, &HfAutoMonitor::readCore, this, [this, input] {
+            if (!m_handshakeComplete || m_capabilities.hfAutoVersion != 1) { return; }
+            const quint32 id = m_nextCommandId++;
+            if (!m_nextCommandId) { ++m_nextCommandId; }
+            if (input->beginRequest(id)) {
+                send(SessionMessages::commandInvoke("hfAuto.read", id, {}));
+            }
+        });
+    }
     m_declaredFeatures.insert(QByteArrayLiteral("audioTools"), 1);
     if (auto* tools = radioModel ? radioModel->findChild<AudioTools*>() : nullptr) {
+        connect(tools, &AudioTools::remoteGuardReset, this, [this, tools](const QString& token) {
+            if (!m_handshakeComplete || m_capabilities.audioToolsVersion != 1 || m_guardResetId) {
+                tools->finishGuardReset(false);
+                return;
+            }
+            m_guardResetId = invokeCommand("audioTools.resetGuards",
+                {{0, "token", MirrorWireKind::Utf8, token}});
+            if (!m_guardResetId) {
+                tools->finishGuardReset(false);
+                return;
+            }
+            QTimer::singleShot(1500, this, [this, id = m_guardResetId, target = QPointer<AudioTools>(tools)] {
+                if (m_guardResetId == id) {
+                    m_guardResetId = 0;
+                    if (target) { target->finishGuardReset(false); }
+                }
+            });
+        });
         connect(tools, &AudioTools::remoteRead, this, [this, tools](int channel, int flags) {
             if (!m_handshakeComplete || m_capabilities.audioToolsVersion != 1) { return; }
             const quint32 id = m_nextCommandId++;
@@ -1137,6 +1168,17 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
             send(SessionMessages::commandInvoke("audioTools.read", id, {
                 {0, "channel", MirrorWireKind::Int64, qlonglong(channel)},
                 {0, "flags", MirrorWireKind::Int64, qlonglong(flags)}}));
+        });
+    }
+    if (auto* output = radioModel ? radioModel->findChild<UsbBcdOutput*>() : nullptr) {
+        m_declaredFeatures.insert(QByteArrayLiteral("usbBcd"), 1);
+        connect(output, &UsbBcdOutput::requestCore, this, [this, output](const QString& request, bool editing) {
+            if (!m_handshakeComplete || m_capabilities.usbBcdVersion != 1) { return; }
+            const quint32 id = m_nextCommandId++;
+            if (!m_nextCommandId) { ++m_nextCommandId; }
+            if (!output->beginRequest(id, editing)) { return; }
+            send(SessionMessages::commandInvoke("usbBcd.adapter", id,
+                {{0, "request", MirrorWireKind::Utf8, request}}));
         });
     }
     m_declaredFeatures.insert(QByteArrayLiteral("nnrLoadWarning"), 1);
@@ -2577,9 +2619,16 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     });
     m_sessionActive = false;
     if (auto* tools = m_radioModel ? m_radioModel->findChild<AudioTools*>() : nullptr) {
+        m_guardResetId = 0;
         tools->clearRemote();
     }
+    if (auto* input = m_radioModel ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr) {
+        input->offerCore(false);
+    }
     m_handshakeComplete = false;
+    if (auto* output = m_radioModel ? m_radioModel->findChild<UsbBcdOutput*>() : nullptr) {
+        output->setSession({}, false);
+    }
     m_authenticated = false;
     m_cancelledSettingsBackupBegin.reset();
     const QPointer<StationClient> watchSelf(this);
@@ -3148,12 +3197,45 @@ void StationClient::onTransportText(const QByteArray& wire)
         qCWarning(lcStationClient) << "Undecodable message from station; ignoring";
         return;
     }
+    if (message.kind == SessionMessageKind::CommandResult && message.commandVerb == "hfAuto.read") {
+        if (m_handshakeComplete && m_capabilities.hfAutoVersion == 1 && m_radioModel) {
+            if (auto* input = m_radioModel->findChild<HfAutoMonitor*>()) {
+                const bool valid = message.accepted && message.updates.size() == 1
+                    && message.updates.first().name == "frame" && message.updates.first().ordinal == 0
+                    && message.updates.first().kind == MirrorWireKind::Utf8;
+                input->acceptReply(message.commandId,
+                                   valid ? message.updates.first().value.toString() : QString(),
+                                   message.accepted);
+            }
+        }
+        return;
+    }
+    if (message.kind == SessionMessageKind::CommandResult && message.commandVerb == "audioTools.resetGuards") {
+        if (m_handshakeComplete && m_guardResetId && message.commandId == m_guardResetId && m_radioModel) {
+            m_guardResetId = 0;
+            if (auto* tools = m_radioModel->findChild<AudioTools*>()) {
+                tools->finishGuardReset(message.accepted);
+            }
+        }
+        return;
+    }
     if (message.kind == SessionMessageKind::CommandResult && message.commandVerb == "audioTools.read") {
         if (m_handshakeComplete && m_capabilities.audioToolsVersion == 1 && m_radioModel
             && message.accepted && message.updates.size() == 1 && message.updates.front().name == "snapshot"
             && message.updates.front().kind == MirrorWireKind::Utf8) {
             if (auto* tools = m_radioModel->findChild<AudioTools*>()) {
                 tools->acceptRead(message.commandId, message.updates.front().value.toString());
+            }
+        }
+        return;
+    }
+    if (message.kind == SessionMessageKind::CommandResult && message.commandVerb == "usbBcd.adapter") {
+        if (m_handshakeComplete && m_capabilities.usbBcdVersion == 1 && m_radioModel) {
+            const auto& values = message.updates;
+            const bool ok = message.accepted && values.size() == 1 && values.front().name == "adapter"
+                && values.front().kind == MirrorWireKind::Utf8 && values.front().ordinal == 0;
+            if (auto* output = m_radioModel->findChild<UsbBcdOutput*>()) {
+                output->acceptReply(message.commandId, ok ? values.front().value.toString() : QString());
             }
         }
         return;
@@ -3249,6 +3331,9 @@ void StationClient::onTransportText(const QByteArray& wire)
         // reconcileSlicesAgainstStation().
         reconcileSlicesAgainstStation();
         m_handshakeComplete = true;
+        if (auto* input = m_radioModel ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr) {
+            input->offerCore(m_capabilitiesThisSession && m_capabilities.hfAutoVersion == 1);
+        }
         // R-R3-16/17: the connect sequence finished inside its deadline.
         m_handshakeDeadlineTimer->stop();
         // The heartbeat counts missed pongs from here (onHeartbeatTick);
@@ -3265,6 +3350,13 @@ void StationClient::onTransportText(const QByteArray& wire)
             m_radioModel->dspAssets()->setRemoteNr3ModelsSupported(remoteNr3ModelsAvailable());
         }
         if (m_radioModel) {
+            if (firstSnapshot) {
+                if (auto* output = m_radioModel->findChild<UsbBcdOutput*>()) {
+                    // The complete snapshot includes the Core's on-air state.
+                    output->setSession(m_signedInWithDeviceKey && transmitSettingsAvailable(1)
+                        ? stationIdentityFingerprint() : QByteArray{}, m_capabilities.usbBcdVersion == 1);
+                }
+            }
             m_radioModel->setStationFilterSnapshotReady();
             m_radioModel->reportStationLinkStateChanged();
         }
@@ -4008,6 +4100,17 @@ void StationClient::handleCapabilities(const SessionMessage& message)
     }
     m_capabilities = incoming;
     m_capabilitiesThisSession = true;
+    if (auto* input = m_radioModel ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr) {
+        input->offerCore(m_handshakeComplete && m_capabilities.hfAutoVersion == 1);
+        if (!self || m_sessionEpoch != epoch) { return; }
+    }
+    if (m_handshakeComplete && m_radioModel) {
+        if (auto* output = m_radioModel->findChild<UsbBcdOutput*>()) {
+            output->setSession(m_signedInWithDeviceKey && transmitSettingsAvailable(1)
+                ? stationIdentityFingerprint() : QByteArray{}, m_capabilities.usbBcdVersion == 1);
+            if (!self || m_sessionEpoch != epoch) { return; }
+        }
+    }
     if (m_settingsBackupExport && m_capabilities.settingsBackupVersion < 1) {
         finishSettingsBackupExport(false, QStringLiteral("The Core stopped offering settings export."),
                                    {}, true);
