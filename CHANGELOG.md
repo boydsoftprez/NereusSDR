@@ -129,6 +129,8 @@ Update the desktop and Core together for remote readings and controls.
 - Remote playback now checks how many samples the output device currently
   requests before releasing a queued packet early. This accounts for
   changes in the device's buffer size during playback.
+- On Windows, remote playback uses a high-resolution timer when available
+  to keep audio moving through brief gaps in packet delivery.
 - **Check microphone audio off the air.** On a directly connected desktop
   with VOX off, **TX Audio Check** in the TX parametric editor runs the
   audio processing and blocks transmission during the check.
