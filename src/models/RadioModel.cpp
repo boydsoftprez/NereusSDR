@@ -18302,12 +18302,17 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
         if (savedLetterBand) {
             slice->forgetSavedRitXit();
         }
+        const int eqSeed = hasSeed ? seedFrom->sliceIndex() : -1;
         if (hasSeed) {
             slice->copyFilterMemoryFrom(*seedFrom, bandFromFrequency(slice->frequency()));
             scheduleSettingsSave(slice);
         } else if (savedLetterBand) {
             scheduleSettingsSave();
         }
+        // As for the filter memory, only a successful fresh receiver
+        // inherits the selected slice's RX EQ. Restore keeps its own.
+        AudioTools::inheritReceiveEq(index, eqSeed);
+        if (!currentAdded()) { return -1; }
     }
 
     // Retuning re-runs the allocator: the slice may stay on its stream
