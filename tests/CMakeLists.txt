@@ -4338,7 +4338,9 @@ nereus_add_test(tst_phone_applet_vax_toggle)
 # and model → UI), the m_updatingFromModel echo guard, and the
 # instance() singleton pattern.
 nereus_add_test(tst_stage_guard)
-nereus_add_test(tst_audio_tools)
+nereus_add_test(tst_audio_tools
+    fakes/P1FakeRadio.cpp
+    fakes/ConnectableRadioModel.cpp)
 nereus_add_test(tst_tx_eq_dialog)
 
 # R-R3-49 (parity Task 4, group A fix wave): the TX EQ arrays the TX
