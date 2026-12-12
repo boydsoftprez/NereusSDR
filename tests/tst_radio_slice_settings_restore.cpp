@@ -919,6 +919,78 @@ private slots:
         QCOMPARE(seed->xitHz(), 400);
     }
 
+    void eachNewSliceNrOverrideCanReturnToInheritance_data()
+    {
+        QTest::addColumn<int>("choice");
+        QTest::addColumn<int>("knob");
+        for (const NrSlot slot : {NrSlot::NR1, NrSlot::NR2, NrSlot::NR3, NrSlot::NR4,
+                                  NrSlot::DFNR, NrSlot::MNR, NrSlot::NNR}) {
+            const int choice = static_cast<int>(slot);
+            const auto* group = NewSliceDefaults::nrControlsForChoice(choice);
+            QVERIFY(group);
+            for (std::size_t i = 0; i < group->count; ++i) {
+                QTest::newRow(group->controls[i].property) << choice << static_cast<int>(i);
+            }
+        }
+    }
+
+    void eachNewSliceNrOverrideCanReturnToInheritance()
+    {
+        QFETCH(int, choice);
+        QFETCH(int, knob);
+        const auto* group = NewSliceDefaults::nrControlsForChoice(choice);
+        const auto& control = group->controls[knob];
+        using Kind = ControlRanges::NrControlKind;
+        const double first = control.kind == Kind::Choice ? control.options[0].id
+            : control.kind == Kind::Switch ? 0.0 : control.min * control.scale;
+        const double last = control.kind == Kind::Choice ? control.options[control.optionCount - 1].id
+            : control.kind == Kind::Switch ? 1.0 : control.max * control.scale;
+        QVERIFY(first != last);
+        const auto read = [&](const SliceModel& slice) {
+            const QVariant value = slice.property(control.property);
+            return control.kind == Kind::Choice ? double(value.toInt()) : value.toDouble();
+        };
+        SliceModel target(1);
+        QVERIFY(target.property(control.property).isValid());
+        NewSliceDefaults::setNrChoice(choice);
+        double saved = 0;
+        QVERIFY(!NewSliceDefaults::nrSetting(group->key, control.property, &saved));
+        for (const double bound : {last, first}) {
+            NewSliceDefaults::setNrSetting(group->key, control.property, bound);
+            QVERIFY(NewSliceDefaults::nrSetting(group->key, control.property, &saved));
+            QCOMPARE(saved, bound);
+            NewSliceDefaults::apply(target, nullptr);
+            QCOMPARE(read(target), bound);
+        }
+        NewSliceDefaults::setNrSetting(group->key, control.property, last + 10000.0);
+        QVERIFY(NewSliceDefaults::nrSetting(group->key, control.property, &saved));
+        QCOMPARE(saved, first);
+        NewSliceDefaults::followNrSetting(group->key, control.property);
+        QVERIFY(!NewSliceDefaults::nrSetting(group->key, control.property, &saved));
+        QVERIFY(target.setProperty(control.property, control.kind == Kind::Choice
+                   ? QVariant(static_cast<int>(last)) : QVariant(last)));
+        NewSliceDefaults::apply(target, nullptr);
+        QCOMPARE(read(target), last);
+    }
+
+    void restoringOneNrKnobPreservesOtherOverridesAndCopiesTheSeed()
+    {
+        RadioModel radio;
+        SliceModel* seed = radio.sliceById(radio.addSlice());
+        QVERIFY(seed);
+        seed->setNr1Delay(37);
+        seed->setNr1Taps(64);
+        NewSliceDefaults::setNrChoice(static_cast<int>(NrSlot::NR1));
+        NewSliceDefaults::setNrSetting("nr1", "nr1Delay", 11);
+        NewSliceDefaults::setNrSetting("nr1", "nr1Taps", 128);
+        NewSliceDefaults::followNrSetting("nr1", "nr1Delay");
+        auto* copy = radio.sliceById(radio.addSlice(QString(), false, true));
+        QVERIFY(copy);
+        QCOMPARE(copy->nr1Delay(), seed->nr1Delay());
+        QCOMPARE(copy->nr1Taps(), 128);
+        QCOMPARE(seed->nr1Taps(), 64);
+    }
+
     void aNewReceiversChoicesComeFromNewSliceSettings()
     {
         RadioModel radio;
