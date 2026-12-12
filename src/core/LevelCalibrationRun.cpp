@@ -46,6 +46,8 @@
 //                (src/core/ZeroBeat.cpp), the same search the zero beat
 //                action uses; behaviour unchanged. Simo (IU3QEZ),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-12 - Guard both spectrum measurements against unusable
+//                power. J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 // =================================================================
 
 // --- From console.cs ---
@@ -473,7 +475,9 @@ void LevelCalibrationRun::buildSteps()
             }
         }
         avgmag /= m_searchOffset * 2.0;
-        if ((maxsumsq - avgmag) < kMinPeakOverNoiseDb) {
+        // Zero power in the log sum makes the average -infinity, so
+        // even silence can otherwise pass the signal-to-noise check.
+        if (!std::isfinite(avgmag) || (maxsumsq - avgmag) < kMinPeakOverNoiseDb) {
             m_failure = weakSignalMessage();
             return;
         }
@@ -538,6 +542,12 @@ void LevelCalibrationRun::buildSteps()
             if (m_sum[size_t(i)] > maxsumsq) {
                 maxsumsq = m_sum[size_t(i)];
             }
+        }
+        // The signal can disappear after the initial search. Never
+        // turn log10(0) into a saved infinite display correction.
+        if (!std::isfinite(maxsumsq) || maxsumsq <= 0.0) {
+            m_failure = weakSignalMessage();
+            return;
         }
         const float avg2 = 10.0f * float(std::log10(
             maxsumsq / kIterations / std::pow(double(m_fftSize), 2.0)));
