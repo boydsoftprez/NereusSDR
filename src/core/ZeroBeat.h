@@ -113,8 +113,8 @@ NEREUS_CORE_EXPORT int zeroBucket(int fftSize, double originHz, double centreHz,
 
 // FindPeakFreqInPassband: the offset in Hz from the origin of the strongest
 // bin between filterLowHz and filterHighHz. binsLinear is |X|^2 per bin,
-// FFT-shifted. std::nullopt when the frame is empty or the passband runs
-// off either end of it.
+// FFT-shifted. std::nullopt when the passband falls outside the frame
+// or contains no finite positive power.
 NEREUS_CORE_EXPORT std::optional<int> findPeakHz(const QVector<float>& binsLinear,
                                                  double hzPerBucket, int zeroBucket,
                                                  int filterLowHz, int filterHighHz);

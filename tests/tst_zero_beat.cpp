@@ -14,6 +14,8 @@
 
 #include <QtTest/QtTest>
 
+#include <limits>
+
 #include "core/ZeroBeat.h"
 
 using namespace NereusSDR;
@@ -51,6 +53,26 @@ private slots:
     {
         QCOMPARE(ZeroBeat::zeroBucket(kFft, 7.0e6 + 1050.0, 7.0e6, kHzPerBucket), kCentreBin + 10);
         QCOMPARE(ZeroBeat::zeroBucket(kFft, 7.0e6 - 1050.0, 7.0e6, kHzPerBucket), kCentreBin - 10);
+    }
+
+    void silentPassbandHasNoPeak()
+    {
+        QVector<float> bins(kFft, 0.0f);
+        bins[kCentreBin + 9] = 1000.0f;
+        QVERIFY(!ZeroBeat::findPeakHz(bins, kHzPerBucket, kCentreBin, 400, 800));
+    }
+
+    void invalidPassbandPowerHasNoPeak()
+    {
+        const QVector<float> bins(kFft, std::numeric_limits<float>::quiet_NaN());
+        QVERIFY(!ZeroBeat::findPeakHz(bins, kHzPerBucket, kCentreBin, 400, 800));
+    }
+
+    void nonFinitePowerCannotOutrankACarrier()
+    {
+        const QVector<float> bins = frameWith({{kCentreBin + 4, std::numeric_limits<float>::infinity()},
+                                               {kCentreBin + 7, 1000.0f}});
+        QCOMPARE(ZeroBeat::findPeakHz(bins, kHzPerBucket, kCentreBin, 400, 800), std::optional<int>(700));
     }
 
     void findsThePeakInsideThePassband()

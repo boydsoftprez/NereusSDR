@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//                Require finite positive power before reporting a peak.
 //   2026-12-07 - Reimplemented in C++20/Qt6 for NereusSDR by Simo
 //                (IU3QEZ), with AI-assisted transformation via Anthropic
 //                Claude Code. Zero beat's peak search and per-mode target
@@ -89,7 +91,7 @@
 
 #include "core/ZeroBeat.h"
 
-#include <limits>
+#include <cmath>
 
 namespace NereusSDR::ZeroBeat {
 
@@ -137,14 +139,20 @@ std::optional<int> findPeakHz(const QVector<float>& binsLinear, double hzPerBuck
     }
 
     //~~~~
-    double maxVal = std::numeric_limits<double>::lowest();
-    int maxBucket = 0;
+    // A silent or invalid passband has no carrier to tune to. Defaulting
+    // to its first bin (or FFT bin zero for all NaNs) would move the dial.
+    double maxVal = 0.0;
+    int maxBucket = -1;
     for (int i = loBucket; i <= hiBucket; ++i) {
         const double magSqr = binsLinear[i];
-        if (magSqr > maxVal) {
+        if (std::isfinite(magSqr) && magSqr > maxVal) {
             maxBucket = i;
             maxVal = magSqr;
         }
+    }
+
+    if (maxBucket < 0) {
+        return std::nullopt;
     }
 
     // From Thetis console.cs:36257 [v2.10.3.15]
