@@ -50,8 +50,8 @@
     },
     {
       "output": "manual/09-tools.md",
-      "output_sha256": "449c8c8f2dc892625798775943a839ba6a900456577067625de490876e922439",
-      "sha256": "449c8c8f2dc892625798775943a839ba6a900456577067625de490876e922439",
+      "output_sha256": "a468dea954f603bcc95346021ba1ade2774e29a7ede279aaaec05b71352975b8",
+      "sha256": "a468dea954f603bcc95346021ba1ade2774e29a7ede279aaaec05b71352975b8",
       "source": "docs/manual/09-tools.md"
     },
     {
@@ -558,8 +558,8 @@
     },
     {
       "output": "manual/09-tools.html",
-      "output_sha256": "43723e137a5675d3e7a6a15fc9f22bda4dc6bb4380040344d83e9371b6081606",
-      "sha256": "449c8c8f2dc892625798775943a839ba6a900456577067625de490876e922439",
+      "output_sha256": "c3a6718ff435292b97c1c391c8258f3c82f7c87ddd4e9079bd38bb94c4983b0a",
+      "sha256": "a468dea954f603bcc95346021ba1ade2774e29a7ede279aaaec05b71352975b8",
       "source": "docs/manual/09-tools.md"
     },
     {

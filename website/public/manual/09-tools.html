@@ -116,9 +116,12 @@ and the EQ editor becomes read-only. Regaining control lets you edit again.</p>
 <p>The rows show peaks in dBFS. Follow the signal from <strong>Demodulated</strong> through
 <strong>EQ</strong>, <strong>AGC</strong> and <strong>After NR</strong> to <strong>Output</strong>. If <strong>EQ · after NR</strong> appears,
 the EQ reading comes after noise reduction even though its row stays near
-the top. The transmit rows show the microphone, EQ, CFC, compressor, leveler
-and ALC. The inspector only measures. It leaves the receive gain, EQ curve
-and microphone profile alone.</p>
+the top.</p>
+<p>For <strong>TX</strong>, trace the signal from <strong>Microphone</strong> through <strong>EQ</strong>, <strong>Leveler</strong>,
+<strong>CFC</strong> and <strong>Compressor</strong> to <strong>ALC</strong>. The <strong>Leveler</strong> row appears below
+<strong>Compressor</strong>, even though the leveler processes the signal before CFC
+and the compressor. The inspector only measures. It leaves the receive
+gain, EQ curve and microphone profile alone.</p>
 <table>
 <thead>
 <tr>
@@ -129,7 +132,7 @@ and microphone profile alone.</p>
 <tbody>
 <tr>
 <td><strong>OVER</strong></td>
-<td>The peak reached or exceeded 0 dBFS. Find the first stage where it appeared. If that stage has a bypass, compare with it off before changing the next stage.</td>
+<td>The peak reached or exceeded 0 dBFS. Follow the signal order above to find the first stage that went over. If that stage has a bypass, compare with it off before changing the next stage.</td>
 </tr>
 <tr>
 <td><strong>Bypassed</strong></td>
@@ -221,8 +224,9 @@ stay unchanged. Guards apply to voice modes during transmit or a local
 <strong>TX Audio Check</strong>. They stay out of tuning and two-tone tests.</p>
 <p>Trims clear at the end of a transmission or audio check. <strong>Reset temporary
 trims</strong> clears the current reductions and leaves the switches as you set
-them. Persistent high peaks can bring the reductions back. Check the
-earliest high stage in <strong>Audio Chain…</strong> before adding gain elsewhere.</p>
+them. Persistent high peaks can bring the reductions back. In <strong>Audio
+Chain…</strong>, check the leveler before CFC and the compressor when tracing
+a high peak.</p>
 <p>On a paired remote desktop, change the switches while receiving with
 transmit control and fresh Core readings. <strong>No fresh data</strong> leaves the
 controls unavailable. A reset also needs current transmit control. If

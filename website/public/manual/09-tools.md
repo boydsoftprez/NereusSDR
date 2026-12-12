@@ -166,13 +166,17 @@ and the EQ editor becomes read-only. Regaining control lets you edit again.
 The rows show peaks in dBFS. Follow the signal from **Demodulated** through
 **EQ**, **AGC** and **After NR** to **Output**. If **EQ · after NR** appears,
 the EQ reading comes after noise reduction even though its row stays near
-the top. The transmit rows show the microphone, EQ, CFC, compressor, leveler
-and ALC. The inspector only measures. It leaves the receive gain, EQ curve
-and microphone profile alone.
+the top.
+
+For **TX**, trace the signal from **Microphone** through **EQ**, **Leveler**,
+**CFC** and **Compressor** to **ALC**. The **Leveler** row appears below
+**Compressor**, even though the leveler processes the signal before CFC
+and the compressor. The inspector only measures. It leaves the receive
+gain, EQ curve and microphone profile alone.
 
 | What you see | What to check |
 |---|---|
-| **OVER** | The peak reached or exceeded 0 dBFS. Find the first stage where it appeared. If that stage has a bypass, compare with it off before changing the next stage. |
+| **OVER** | The peak reached or exceeded 0 dBFS. Follow the signal order above to find the first stage that went over. If that stage has a bypass, compare with it off before changing the next stage. |
 | **Bypassed** | The stage is off or the mode bypasses it. |
 | **Idle** on TX | Normal while receiving. Use the local audio check below to inspect a microphone off the air. |
 | **Slice control required** | Select a slice you control. A listener can hear a slice without being able to inspect or edit it. |
@@ -262,8 +266,9 @@ stay unchanged. Guards apply to voice modes during transmit or a local
 
 Trims clear at the end of a transmission or audio check. **Reset temporary
 trims** clears the current reductions and leaves the switches as you set
-them. Persistent high peaks can bring the reductions back. Check the
-earliest high stage in **Audio Chain…** before adding gain elsewhere.
+them. Persistent high peaks can bring the reductions back. In **Audio
+Chain…**, check the leveler before CFC and the compressor when tracing
+a high peak.
 
 On a paired remote desktop, change the switches while receiving with
 transmit control and fresh Core readings. **No fresh data** leaves the
