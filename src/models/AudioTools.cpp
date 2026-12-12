@@ -3,6 +3,8 @@
 // Stage order and measurement points follow the vendored RXA.c and TXA.c.
 // Guard policy from Joe WD5Y's 5b8117fb2. Operator gains are never rewritten.
 // Modification history (NereusSDR):
+// 2026-12-12: Reject invalid RX readings and isolate host checks and trims
+// across transmit handoffs. J.J. Boyd (KG4VCF) with OpenAI Codex.
 // 2026-12-12: Apply the selected RX EQ when a receiver starts or resumes.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include "AudioTools.h"
@@ -209,6 +211,9 @@ QString AudioTools::snapshot(int channel, int flags, quint64 session, quint64 ho
 {
     QJsonObject reply;
     if (!m_model->ownsLocalDsp()) { return {}; }
+    // A local microphone check belongs to the hosting window. A paired
+    // session must not obtain its measurements or a guard reset offer.
+    if (channel == kTx && session && checking()) { return QStringLiteral("{}"); }
     if (channel == -2) {
         reply = waveNode(flags);
     } else {
@@ -404,6 +409,11 @@ AudioTools::AudioTools(RadioModel* model) : QObject(model), m_model(model)
     connect(&model->transmitModel(), &TransmitModel::voxEnabledChanged, this, [this](bool enabled) {
         if (enabled && checking()) { setCheck(false); }
     });
+    connect(model, &RadioModel::transmitHolderChanged, this, [this] {
+        // Like station VOX, a local check ends when someone else takes
+        // transmit. Its ordinary stop invalidates queued frames and trims.
+        if (checking() && !m_model->otherDeviceHoldsRefusal().isEmpty()) { setCheck(false); }
+    });
     connect(model, &RadioModel::connectionStateChanged, this, [this] {
         m_guardTimer.stop();
         if (checking()) { setCheck(false); }
@@ -512,6 +522,7 @@ void AudioTools::apply(SliceModel* slice)
 bool AudioTools::setCheck(bool on)
 {
     if (!m_model->ownsLocalDsp()) { return false; }
+    if (on && !m_model->otherDeviceHoldsRefusal().isEmpty()) { return false; }
     if (on == checking()) { return true; }
     if (on) {
         auto* channel = m_model->txChannel();
@@ -541,17 +552,18 @@ bool AudioTools::setCheck(bool on)
 }
 bool AudioTools::canRequestGuardReset() const
 {
-    return m_model->ownsLocalDsp() || (!m_guardResetPending && !m_remoteOffer.token.isEmpty()
-        && m_time.elapsed() - m_remoteOffer.issued <= kMaxAgeMs);
+    if (m_model->ownsLocalDsp()) { return m_model->otherDeviceHoldsRefusal().isEmpty(); }
+    return !m_guardResetPending && !m_remoteOffer.token.isEmpty()
+        && m_time.elapsed() - m_remoteOffer.issued <= kMaxAgeMs;
 }
 
 void AudioTools::requestGuardReset()
 {
+    if (!canRequestGuardReset()) { return; }
     if (m_model->ownsLocalDsp()) {
         resetGuards();
         return;
     }
-    if (!canRequestGuardReset()) { return; }
     const QString token = m_remoteOffer.token;
     m_remoteOffer = {};
     m_guardResetPending = true;

@@ -43,12 +43,16 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 — Observe the hosting station's transmit holder for TX
+//                 Audio Check. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-12-12 — Retain TX edits when a floating panel returns or closes.
 //                 J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-12-12 — Keep RX editors in step with the selected profile and
 //                 Core replies. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-11-03 — Native frequency editor sizing by J.J. Boyd (KG4VCF),
 //                 assisted by OpenAI Codex.
+//   2026-12-12 — Recheck RX control on edits and spectrum updates.
+//                 J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-10-02 — Native dual-mode editor and exact session history by
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-04-29 — Phase 3M-3a-i Batch 3 (Task A.1): created by
@@ -275,8 +279,10 @@ constexpr double kParaPreampMaxDb        =  24.0;          // cs:680-684
 // Construction
 // ─────────────────────────────────────────────────────────────────────
 
-TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent, SliceModel* rx)
+TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent, SliceModel* rx,
+                       const AudioToolReceivers& receivers)
     : QDialog(parent)
+    , m_receivers(receivers)
     , m_radio(radio)
 {
     m_receive = rx != nullptr;
@@ -287,10 +293,26 @@ TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent, SliceModel* rx)
         m_receiveData = AppSettings::instance().value(m_receiveKey).toString();
         AudioTools::decode(*m_eq, m_receiveData);
         connect(rx, &QObject::destroyed, this, &QWidget::close);
-        connect(rx, &SliceModel::readOnlyListenerChanged, this, [this] {
+        if (radio) {
+            connect(radio, &RadioModel::sliceRemoved, this, [this, id = rx->sliceIndex()](int removed) {
+                if (removed != id) { return; }
+                // A replacement can reuse the ID before deleteLater runs.
+                // Retire this editor before any focus-out saves or lookups.
+                m_receiveSlice.clear();
+                setObjectName({});
+                close();
+            });
+        }
+        m_receivePermitted = m_receivers.permits(rx);
+        const auto refresh = [this] {
+            const bool allowed = m_receivers.permits(m_receiveSlice);
+            if (m_receivePermitted == allowed) { return; }
+            m_receivePermitted = allowed;
             syncReceiveSettings(true);
             applySettingsPermitted();
-        });
+        };
+        connect(rx, &SliceModel::readOnlyListenerChanged, this, refresh);
+        if (m_receivers.watchAccess) { m_receivers.watchAccess(this, refresh); }
     }
     setWindowTitle(rx ? tr("RX Equalizer · Slice %1").arg(rx->sliceIndex() + 1) : tr("TX Equalizer"));
     setObjectName(QStringLiteral("TxEqDialog"));
@@ -373,7 +395,7 @@ bool TxEqDialog::canSaveReceiveSettings()
 {
     // Check the cache again before the write. A focused edit can finish
     // before the change notification, or after control of the slice moved.
-    if (!m_receiveSlice || m_receiveSlice->isReadOnlyListener()
+    if (!m_receivers.permits(m_receiveSlice)
         || AudioTools::selectedProfile(m_receiveSlice->sliceIndex()) != m_receiveKey
         || AppSettings::instance().value(m_receiveKey).toString() != m_receiveData) {
         QTimer::singleShot(0, this, [this] { syncReceiveSettings(true); });
@@ -475,7 +497,16 @@ void TxEqDialog::setupAudioTools(SliceModel* rx)
     if (!rx && m_radio->ownsLocalDsp()) {
         auto* check = new QCheckBox(tr("TX Audio Check"), panel);
         check->setObjectName(QStringLiteral("LocalTxAudioCheck"));
-        check->setToolTip(tr("Run TX DSP for the spectrum while receiving. Requires VOX off. Blocks transmit while active."));
+        const auto refreshCheck = [this, check] {
+            if (!m_radio) { return; }
+            const QString reason = m_radio->otherDeviceHoldsRefusal();
+            check->setEnabled(reason.isEmpty() || check->isChecked());
+            check->setToolTip(reason.isEmpty()
+                ? tr("Run TX DSP for the spectrum while receiving. Requires VOX off. Blocks transmit while active.")
+                : reason);
+        };
+        refreshCheck();
+        connect(m_radio, &RadioModel::transmitHolderChanged, check, refreshCheck);
         row->addWidget(check);
         connect(check, &QCheckBox::toggled, tools, [tools, check, show, status](bool enabled) {
             if (enabled && tools->checking()) {
@@ -497,8 +528,9 @@ void TxEqDialog::setupAudioTools(SliceModel* rx)
         });
         connect(this, &QDialog::finished, check, [check] { check->setChecked(false); });
         connect(m_panelStack, &QStackedWidget::currentChanged, check, [check](int) { check->setChecked(false); });
-        connect(tools, &AudioTools::guardChanged, check, [tools, check] {
+        connect(tools, &AudioTools::guardChanged, check, [tools, check, refreshCheck] {
             if (!tools->checking()) { QSignalBlocker blocker(check); check->setChecked(false); }
+            refreshCheck();
         });
     }
     row->addWidget(hold);
@@ -518,13 +550,23 @@ void TxEqDialog::setupAudioTools(SliceModel* rx)
     timer->setInterval(80);
     const QString source = rx ? tr("RX after NR") : tr("TX after ALC / modulation");
     const auto stamp = std::make_shared<QElapsedTimer>();
+    if (!rx && m_radio->ownsLocalDsp()) {
+        connect(m_radio, &RadioModel::transmitHolderChanged, panel, [this, stamp, show, status] {
+            if (!m_radio || m_radio->otherDeviceHoldsRefusal().isEmpty()) { return; }
+            // Discard live and held mic data without changing the spectrum preference.
+            stamp->invalidate();
+            m_parametricWidget->setSpectrumVisible(false);
+            m_parametricWidget->setSpectrumVisible(show->isChecked());
+            status->clear();
+        });
+    }
     connect(show, &QCheckBox::toggled, panel, [timer, stamp, status, source](bool enabled) {
         stamp->invalidate();
         status->setText(enabled ? source : QString());
         if (enabled) { timer->start(); } else { timer->stop(); }
     });
-    connect(timer, &QTimer::timeout, panel, [=] {
-        if (!panel->isVisible()) { return; }
+    connect(timer, &QTimer::timeout, panel, [=, this] {
+        if (!panel->isVisible() || (m_receive && !m_receivers.permits(m_receiveSlice))) { return; }
         if (!stamp->isValid() || stamp->elapsed() > 350) {
             status->setText(source + (stamp->isValid() ? tr(" · held") : tr(" · waiting")));
         }
@@ -533,6 +575,7 @@ void TxEqDialog::setupAudioTools(SliceModel* rx)
     connect(tools, &AudioTools::audioFrame, panel,
         [this, id, panel, show, source, stamp, status](int channel, const QVector<float>& data, int rate, const QVector<double>&) {
             if (channel != id || !panel->isVisible() || !show->isChecked() || data.isEmpty() || rate <= 0) { return; }
+            if (m_receive && !m_receivers.permits(m_receiveSlice)) { return; }
             stamp->start();
             m_parametricWidget->setSpectrumBins(data, rate);
             status->setText(source + tr(" · live · floor %1 dBFS").arg(qRound(m_parametricWidget->spectrumFloorMeasuredDb())));
@@ -1545,10 +1588,16 @@ void TxEqDialog::applySettingsPermitted()
     const bool local = m_radio && m_radio->ownsLocalDsp();
     // The Core gates RX measurements and edits by slice ownership. They
     // must work without asking a receiver-only operator to take transmit.
-    const bool open = m_receive ? m_receiveSlice && !m_receiveSlice->isReadOnlyListener()
-                                : local || s_settingsPermitted;
-    const QString reason = m_receive && m_receiveSlice
-        ? m_receiveSlice->readOnlyListenerReason() : s_settingsReason;
+    const bool open = m_receive ? m_receivers.permits(m_receiveSlice) : local || s_settingsPermitted;
+    QString reason = s_settingsReason;
+    if (m_receive && !open) {
+        reason = m_receiveSlice ? m_receiveSlice->readOnlyListenerReason() : QString();
+        if (reason.isEmpty()) { reason = tr("Slice control required"); }
+        // Switching off stops the timer and clears both the live and held trace.
+        if (auto* show = findChild<QCheckBox*>(QStringLiteral("EqShowSpectrum"))) {
+            show->setChecked(false);
+        }
+    }
     for (QWidget* child : findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
         if (child == m_settingsReasonLabel) { continue; }
         child->setEnabled(open);

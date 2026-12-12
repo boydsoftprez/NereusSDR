@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Bind the audio tools to this window's RX and slice control.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Reset only the affected diversity display input.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Share the TX applet's EQ editor across pop-outs and returns.
@@ -16771,7 +16773,20 @@ void MainWindow::buildMenuBar()
 
     toolsMenu->addSeparator();
 
-    registerAudioTools(toolsMenu, m_radioModel, this);
+    registerAudioTools(toolsMenu, m_radioModel, this, {
+        [this] { return windowRxSlice(); },
+        [this](const SliceModel* slice) {
+            const int id = slice->sliceIndex();
+            return m_radioModel && m_radioModel->sliceById(id) == slice && windowControlsSlice(id);
+        },
+        [this](QObject* context, std::function<void()> changed) {
+            connect(this, &MainWindow::desktopHostingChanged, context, changed);
+            connect(this, &MainWindow::sliceAccessChanged, context, changed);
+            if (auto* ownership = m_radioModel->sliceOwnership()) {
+                connect(ownership, &SliceOwnership::markChanged, context, changed);
+            }
+        }
+    });
     registerHfAutoTools(toolsMenu, m_radioModel->findChild<HfAutoMonitor*>(), this);
     // TX Equalizer: modeless singleton dialog (Phase 3M-3a-i Batch 3 A.1).
     {

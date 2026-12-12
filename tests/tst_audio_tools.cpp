@@ -215,6 +215,13 @@ private slots:
         }
         QVERIFY(!profile.voxEnabled());
         QVERIFY(!mox->isMox());
+        model.setOtherDeviceHoldsRefusal([] { return QStringLiteral("Phone holds transmit"); });
+        model.reportTransmitHolderChanged();
+        QVERIFY(!tools->setCheck(true));
+        QVERIFY(!tools->checking());
+        QVERIFY(!mox->transmitBlockReason().contains("Audio Check"));
+        model.setOtherDeviceHoldsRefusal({});
+        model.reportTransmitHolderChanged();
         QVERIFY(tools->setCheck(true));
         QVERIFY(tools->checking());
         QVERIFY(mox->transmitBlockReason().contains("Audio Check"));
@@ -234,6 +241,8 @@ private slots:
         };
         QTRY_VERIFY_WITH_TIMEOUT(frameReady(), 5000);
         QVERIFY(!frames.isEmpty());
+        // A local Audio Check never feeds a paired device's TX meters.
+        QVERIFY(QJsonDocument::fromJson(tools->snapshot(-1, 3, 1, 1).toUtf8()).object().isEmpty());
         QVERIFY(!mox->isMox());
         QVERIFY(!tx->isRunning());
         profile.setVoxEnabled(true);
@@ -241,6 +250,21 @@ private slots:
         QVERIFY(!tools->setCheck(true));
         profile.setVoxEnabled(false);
         QTRY_VERIFY(!tx->voxListeningForTest());
+        QVERIFY(tools->setCheck(true));
+        QTRY_VERIFY(tx->voxListeningForTest());
+        model.setOtherDeviceHoldsRefusal([] { return QStringLiteral("Phone holds transmit"); });
+        model.reportTransmitHolderChanged();
+        QVERIFY(!tools->checking());
+        QVERIFY(!mox->transmitBlockReason().contains("Audio Check"));
+        QTRY_VERIFY(!tx->voxListeningForTest());
+        QVERIFY(!tools->setCheck(true));
+        const auto report = QJsonDocument::fromJson(tools->snapshot(-1, 3, 1, 1).toUtf8()).object();
+        QVERIFY(!report.contains("peaks"));
+        QVERIFY(!report.contains("bins"));
+        QVERIFY(!report.contains("resetToken"));
+        model.setOtherDeviceHoldsRefusal({});
+        model.reportTransmitHolderChanged();
+        QVERIFY(!tools->checking());
         QVERIFY(tools->setCheck(true));
         QVERIFY(tools->setCheck(false));
         QTRY_VERIFY(!tx->voxListeningForTest());

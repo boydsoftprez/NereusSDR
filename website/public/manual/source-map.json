@@ -50,8 +50,8 @@
     },
     {
       "output": "manual/09-tools.md",
-      "output_sha256": "d6b3b6814ab09901ca7f6e05ff502e54c3e8a1ca5049dc05476bb7d26d084893",
-      "sha256": "d6b3b6814ab09901ca7f6e05ff502e54c3e8a1ca5049dc05476bb7d26d084893",
+      "output_sha256": "449c8c8f2dc892625798775943a839ba6a900456577067625de490876e922439",
+      "sha256": "449c8c8f2dc892625798775943a839ba6a900456577067625de490876e922439",
       "source": "docs/manual/09-tools.md"
     },
     {
@@ -558,8 +558,8 @@
     },
     {
       "output": "manual/09-tools.html",
-      "output_sha256": "9bf3db787b0bf7ee8b4448b44e53aff0f1775033f38f8113a76bc8f238054173",
-      "sha256": "d6b3b6814ab09901ca7f6e05ff502e54c3e8a1ca5049dc05476bb7d26d084893",
+      "output_sha256": "43723e137a5675d3e7a6a15fc9f22bda4dc6bb4380040344d83e9371b6081606",
+      "sha256": "449c8c8f2dc892625798775943a839ba6a900456577067625de490876e922439",
       "source": "docs/manual/09-tools.md"
     },
     {
@@ -684,8 +684,8 @@
     },
     {
       "output": "guides/upgrading-to-2026.12.1.html",
-      "output_sha256": "8cdf0a896028e1aaf927f58d8248469db760792ae363aa3cd624f71616b30b18",
-      "sha256": "d64aa0b9a455eb3aee53591923d26216acbed73fba80cd708f726f9121e783a9",
+      "output_sha256": "8e2c169f2499acb4cd4ae10eeba6d4c01edced4d08c4fc91497f04917d0d5ec5",
+      "sha256": "fb80bd91e8318c177daf514538215015098f89d7eeb6027b560e42f1b34259d6",
       "source": "docs/guides/upgrading-to-2026.12.1.md"
     },
     {

@@ -278,8 +278,27 @@ private slots:
         QCOMPARE(requests.size(), 1);
         QVERIFY(tools->beginRead(4, -1, 2));
         tools->acceptRead(4, frame);
+        QSignalSpy finished(tools, &AudioTools::guardResetFinished);
+        tools->requestGuardReset();
+        QCOMPARE(requests.size(), 2);
+        QVERIFY(tools->beginRead(6, -1, 2));
         tools->clearRemote();
+        QCOMPARE(finished.size(), 1);
+        QVERIFY(!finished.first().first().toBool());
+        // Replies from the departed Core cannot confirm the reset or
+        // supply an offer for the next session.
+        tools->finishGuardReset(true);
+        tools->acceptRead(6, frame);
+        QCOMPARE(finished.size(), 1);
         QVERIFY(!tools->canRequestGuardReset());
+        QVERIFY(tools->beginRead(7, -1, 2));
+        tools->acceptRead(7, frame);
+        QVERIFY(tools->canRequestGuardReset());
+        tools->requestGuardReset();
+        QCOMPARE(requests.size(), 3);
+        tools->finishGuardReset(true);
+        QCOMPARE(finished.size(), 2);
+        QVERIFY(finished.last().first().toBool());
     }
 
     void version_onlyToADeclaringPeer()

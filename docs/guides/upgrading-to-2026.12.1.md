@@ -70,16 +70,21 @@ your usual settings after checking. See [diversity on Slice A](../manual/18-pure
 
 - **Tools > Audio Chain…** shows peak levels through the receive and transmit
   stages. The display makes no automatic adjustments to receive gain or EQ.
+  On a shared station, the RX display and EQ editor follow the receiver
+  selected in your window. Losing control clears the RX readings and
+  leaves the editor read-only.
 - **Tools > RX Equalizer…** starts off. Choose graphic or parametric EQ.
   **Edit slice override** keeps changes local to that slice. **Bypass this
   slice** lets you compare. Turn on **Spectrum** for a live trace in the
   parametric editor. On a directly connected desktop, **TX Audio Check** in
   the TX editor displays the microphone spectrum while receiving. It requires
-  VOX off and blocks transmit while active.
+  VOX off and blocks transmit while active. If another device takes
+  transmit control, the check ends, its readings clear and the block lifts.
 - **Tools > TX Audio Guards…** offers separate switches for microphone drive,
   TX EQ, CFC and compressor. Each starts off. The trims are temporary. On a
   remote station, **Reset temporary trims** requires current transmit control
-  and fresh Core readings.
+  and fresh Core readings. The host cannot change the guards or reset
+  trims while another device holds transmit control.
 - **RF Power** is a relative drive setting. Read measured power on a meter.
   In **Tools > WaveNode…**, select a compatible station MMIO source and
   sensor. Check the status for missing or stale readings.

@@ -109,6 +109,10 @@ chain</a> for their actual controls.</p>
 <p>Select a slice and open <strong>Tools &gt; Audio Chain…</strong>. The RX heading identifies
 the slice you had selected when you opened the window. To compare two
 receivers, select the other slice and open a second window.</p>
+<p>On a desktop hosting a shared station, <strong>Audio Chain…</strong> and <strong>RX Equalizer…</strong>
+use the receiver selected in your window, even when a phone holds transmit
+on another slice. If you lose control of your slice, its readings clear
+and the EQ editor becomes read-only. Regaining control lets you edit again.</p>
 <p>The rows show peaks in dBFS. Follow the signal from <strong>Demodulated</strong> through
 <strong>EQ</strong>, <strong>AGC</strong> and <strong>After NR</strong> to <strong>Output</strong>. If <strong>EQ · after NR</strong> appears,
 the EQ reading comes after noise reduction even though its row stays near
@@ -196,6 +200,10 @@ floor leaves audio gain unchanged.</li>
 open <strong>Audio Chain…</strong> alongside it. The check runs the transmit audio
 processing and blocks transmission while active. Clear <strong>TX Audio Check</strong>
 when finished. Closing the editor also stops the check.</p>
+<p>If another device takes transmit control, the hosting desktop ends the
+check, clears the microphone readings and releases the transmit block.
+The handoff leaves the station in receive. To run another check, wait
+until the other device releases transmit control and select the check again.</p>
 <p>This check needs an available transmit audio path on the local computer.
 It tests audio up to the indicated processing point. It cannot establish
 RF output, antenna match or on-air audio quality. See
@@ -221,6 +229,8 @@ controls unavailable. A reset also needs current transmit control. If
 <strong>Reset unconfirmed</strong> appears, check the holder and wait for a fresh
 reading before deciding whether to retry. Resetting trims neither takes
 control nor keys the radio.</p>
+<p>While another device holds transmit control, the hosting desktop cannot
+change the guard switches or reset that operator's trims.</p>
 <p><a href="/manual/images/desktop-audio-guards-original.png"><img src="/manual/images/desktop-audio-guards-original.png" alt="TX Audio Guards with four unchecked switches, all temporary trims at 0.0 dB and the Reset temporary trims button" /></a></p>
 <p><em>All four guards are off here. A trim of 0.0 dB means that stage has no temporary reduction.</em></p>
 <h2 id="compare-radio-and-wavenode-readings">Compare radio and WaveNode readings</h2>

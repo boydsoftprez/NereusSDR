@@ -1,5 +1,9 @@
 // no-port-check: NereusSDR-original. Desktop host presentation over a borrowed local model.
 // Modification history (NereusSDR):
+//   2026-12-12 - Verify per-window RX Audio Chain and EQ control.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Exercise TX Audio Guards in a hosting window during handoff.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Verify panel loss during a second TUNE preserves the first off.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Guard tagged TUNE cancellation during acceptance over MOX.
@@ -83,6 +87,9 @@
 #include "gui/PanFloatingWindow.h"
 #include "gui/SetupDialog.h"
 #include "gui/setup/DspSetupPages.h"
+#include "gui/applets/TxEqDialog.h"
+#include "gui/widgets/ParametricEqWidget.h"
+#include "models/AudioTools.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
@@ -91,6 +98,9 @@
 #include <cmath>
 #include <QImage>
 #include <QLabel>
+#include <QButtonGroup>
+#include <QCheckBox>
+#include <QDialog>
 #include <QMenu>
 #include <QPointer>
 #include <QPainter>
@@ -1253,6 +1263,119 @@ private slots:
         controller.stop();
     }
 
+    void hostAudioToolsFollowReceiverControl()
+    {
+        if (!QSslSocket::supportsSsl()) { QSKIP("Qt reports no working TLS backend."); }
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("station.settings")));
+        MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+        RadioModel* model = window.radioModel();
+        model->setBoardForTest(HPSDRHW::Saturn);
+        model->configureStreamPool(5, 5, 192000);
+        model->setConnectionStateForTest(ConnectionState::Connected);
+        const int aId = model->addSlice(QStringLiteral("pan-0"));
+        const int bId = model->addSlice(QStringLiteral("pan-0"));
+        DesktopStationController controller(model, optionsFor(settings, directory.path()));
+        window.setDesktopStationController(&controller);
+        QVERIFY(controller.start(true));
+        SliceOwnership* ownership = model->sliceOwnership();
+        const QByteArray station = SliceOwnership::stationDevice();
+        const QByteArray phone = QByteArrayLiteral("token:phone");
+        ownership->setOwner(bId, phone);
+        QVERIFY(model->setActiveSliceByIdFor(phone, bId));
+        model->setTransmitHolder(phone);
+        QCOMPARE(model->activeSlice(), model->sliceById(bId));
+        QCOMPARE(ownership->activeRxFor(station), aId);
+
+        QMenu* menu = menuNamed(window, QStringLiteral("Tools"));
+        QAction* equalizer = actionNamed(menu, QStringLiteral("RX Equalizer…"));
+        QAction* inspector = actionNamed(menu, QStringLiteral("Audio Chain…"));
+        auto* tools = model->findChild<AudioTools*>();
+        QVERIFY(equalizer && inspector && tools);
+        equalizer->trigger();
+        inspector->trigger();
+        const auto editor = [&window](int id) {
+            return window.findChild<TxEqDialog*>(QStringLiteral("RxEqDialog%1").arg(id));
+        };
+        TxEqDialog* eq = editor(aId);
+        QVERIFY(eq && !editor(bId));
+        auto* enable = eq->findChild<QCheckBox*>("TxEqEnableChk");
+        auto* bypass = eq->findChild<QCheckBox*>("RxEqBypass");
+        auto* spectrum = eq->findChild<QCheckBox*>("EqShowSpectrum");
+        QVERIFY(enable && bypass && spectrum);
+        QVERIFY(enable->isEnabled());
+        auto& store = AppSettings::instance();
+        const QString shared = AudioTools::profileKey(-1);
+        const QString bypassKey = AudioTools::profileKey(aId) + QStringLiteral("/Bypass");
+        const QVariant before = store.value(shared);
+        enable->click();
+        QVERIFY(store.value(shared) != before);
+        eq->modeSelector()->button(1)->click();
+        spectrum->click();
+        const auto frame = [tools](int id, float level) {
+            emit tools->audioFrame(id, QVector<float>(512, level), 48000,
+                                   {level, -20.0, -21.0, -22.0, -23.0});
+        };
+        frame(bId, -37.0f);
+        QCOMPARE(eq->parametricWidget()->spectrumPeakDb(), -400.0);
+        frame(aId, -15.0f);
+        QCOMPARE(eq->parametricWidget()->spectrumPeakDb(), -15.0);
+        QLabel* peak = nullptr;
+        for (auto* label : window.findChildren<QLabel*>()) {
+            if (label->text() == QStringLiteral("-15.0 dBFS")) { peak = label; break; }
+        }
+        QVERIFY(peak);
+
+        // The RX tab can select a listened slice. It gets a read-only
+        // editor while the already open editor for A remains usable.
+        QVERIFY(model->setActiveRxFor(station, bId));
+        equalizer->trigger();
+        QVERIFY(editor(bId));
+        auto* other = editor(bId)->findChild<QCheckBox*>("RxEqOverride");
+        QVERIFY(other && !other->isEnabled());
+        QVERIFY(enable->isEnabled());
+
+        // The host's local SliceModel has no remote listener flag. Even a
+        // late frame or a pending edit must check the window's control.
+        const QVariant saved = store.value(shared);
+        const QVariant bypassed = store.value(bypassKey);
+        ownership->setOwner(aId, phone);
+        QVERIFY(!model->sliceById(aId)->isReadOnlyListener());
+        QVERIFY(!enable->isEnabled() && !bypass->isEnabled() && !spectrum->isEnabled());
+        QVERIFY(!eq->settingsReasonLabel()->text().isEmpty());
+        QCOMPARE(peak->text(), QStringLiteral("Slice control required"));
+        QCOMPARE(eq->parametricWidget()->spectrumPeakDb(), -400.0);
+        enable->setChecked(!enable->isChecked());
+        bypass->setChecked(!bypass->isChecked());
+        spectrum->setChecked(true);
+        frame(aId, -3.0f);
+        QCOMPARE(store.value(shared), saved);
+        QCOMPARE(store.value(bypassKey), bypassed);
+        QCOMPARE(peak->text(), QStringLiteral("Slice control required"));
+        QCOMPARE(eq->parametricWidget()->spectrumPeakDb(), -400.0);
+
+        ownership->setOwner(aId, station);
+        QVERIFY(enable->isEnabled() && bypass->isEnabled());
+        bypass->click();
+        QCOMPARE(store.value(bypassKey).toString(), QStringLiteral("True"));
+        frame(aId, -9.0f);
+        QCOMPARE(peak->text(), QStringLiteral("-9.0 dBFS"));
+
+        // Removal is deferred, but the same numeric ID is already free.
+        // Use the old editor before the deferred deletes are delivered.
+        const QPointer<TxEqDialog> oldEditor(eq);
+        model->removeSlice(aId);
+        QCOMPARE(model->addSlice(QStringLiteral("pan-0")), aId);
+        ownership->setOwner(aId, station);
+        QVERIFY(model->setActiveRxFor(station, aId));
+        const QVariant replacement = store.value(bypassKey);
+        if (oldEditor) { bypass->setChecked(!bypass->isChecked()); }
+        QCOMPARE(store.value(bypassKey), replacement);
+        equalizer->trigger();
+        QVERIFY(editor(aId) && editor(aId) != oldEditor.data());
+    }
+
     // Slice control plan Task 14a: a slice the hosting window listens to
     // keeps its flag, says who controls it, never writes the slice, and its
     // Stop listening leaves the slice.
@@ -2178,6 +2301,23 @@ private slots:
         QCOMPARE(holder->state(), TransmitHolder::State::Unheld);
         QVERIFY(vox->isEnabled());
 
+        auto* tools = model->findChild<AudioTools*>();
+        QVERIFY(tools);
+        QAction* guards = actionNamed(menuNamed(window, QStringLiteral("Tools")),
+                                      QStringLiteral("TX Audio Guards…"));
+        QVERIFY(guards);
+        guards->trigger();
+        QDialog* panel = nullptr;
+        for (auto* dialog : window.findChildren<QDialog*>()) {
+            if (dialog->windowTitle() == QStringLiteral("TX Audio Guards")) { panel = dialog; }
+        }
+        QVERIFY(panel);
+        const auto switches = panel->findChildren<QCheckBox*>();
+        QCOMPARE(switches.size(), 4);
+        auto* reset = panel->findChild<QPushButton*>();
+        QVERIFY(reset && reset->isEnabled());
+        for (auto* box : switches) { QVERIFY(box->isEnabled()); }
+
         // VOX armed here, then a phone takes transmit: VOX is dropped.
         vox->click();
         QVERIFY(transmit.voxEnabled());
@@ -2205,12 +2345,22 @@ private slots:
         QCOMPARE(vox->accessibleDescription(), reason);
         vox->click();
         QVERIFY(!transmit.voxEnabled());
+        QVERIFY(!tools->canRequestGuardReset());
+        QVERIFY(!reset->isEnabled());
+        for (auto* box : switches) { QVERIFY(!box->isEnabled()); }
+        QSignalSpy changes(tools, &AudioTools::guardChanged);
+        tools->requestGuardReset();
+        QCOMPARE(changes.count(), 0);
 
         // The phone lets go: VOX is live here again.
         holder->release(peer.deviceId, QStringLiteral("test hand-back"));
         QTRY_VERIFY(holder->state() == TransmitHolder::State::Unheld);
         QTRY_VERIFY(vox->isEnabled());
         QVERIFY(vox->toolTip() != reason);
+        QVERIFY(tools->canRequestGuardReset());
+        QVERIFY(reset->isEnabled());
+        for (auto* box : switches) { QVERIFY(box->isEnabled()); }
+        panel->close();
         vox->click();
         QVERIFY(transmit.voxEnabled());
         vox->click();
@@ -4078,6 +4228,7 @@ int main(int argc, char** argv)
            QStringLiteral("closingTheHostCardForgetsItsTakeBack")}},
          {QStringLiteral("listen"),
           {QStringLiteral("hostListensToAnotherDevicesSlice"),
+           QStringLiteral("hostAudioToolsFollowReceiverControl"),
            QStringLiteral("hostRxAppletFollowsAListenedTab"),
            QStringLiteral("hostContainerOnAListenedSliceRefusesMute"),
            QStringLiteral("hostTabFallbackReachesAListenedSlice")}},

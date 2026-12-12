@@ -27,6 +27,11 @@
 #include <cmath>
 
 namespace NereusSDR {
+bool AudioToolReceivers::permits(const SliceModel* slice) const
+{
+    return slice && !slice->isReadOnlyListener() && (!controls || controls(slice));
+}
+
 namespace {
 using Q = QObject;
 QDialog* window(QWidget* owner, const QString& title)
@@ -37,12 +42,17 @@ QDialog* window(QWidget* owner, const QString& title)
     dialog->setMinimumWidth(370);
     return dialog;
 }
-void inspector(QWidget* parent, RadioModel* model, AudioTools* tools)
+void inspector(QWidget* parent, RadioModel* model, AudioTools* tools, const AudioToolReceivers& receivers)
 {
-    const QPointer<SliceModel> rx = model->activeSlice();
+    const QPointer<SliceModel> rx = receivers.selected();
     const int id = rx ? rx->sliceIndex() : -2;
     auto* dlg = window(parent, Q::tr("Audio Chain · Peak levels"));
-    if (rx) { Q::connect(rx.data(), &QObject::destroyed, dlg, &QWidget::close); }
+    if (rx) {
+        Q::connect(rx.data(), &QObject::destroyed, dlg, &QWidget::close);
+        Q::connect(model, &RadioModel::sliceRemoved, dlg, [dlg, id](int removed) {
+            if (removed == id) { dlg->close(); }
+        });
+    }
     auto* layout = new QVBoxLayout(dlg);
     auto* timer = new QTimer(dlg);
     for (int channel : {id, -1}) {
@@ -63,9 +73,28 @@ void inspector(QWidget* parent, RadioModel* model, AudioTools* tools)
         }
         auto* eqLabel = qobject_cast<QLabel*>(form->labelForField(rows.at(1)));
         const auto stamp = std::make_shared<QElapsedTimer>();
+        if (tx && model->ownsLocalDsp()) {
+            Q::connect(model, &RadioModel::transmitHolderChanged, dlg, [=] {
+                if (model->otherDeviceHoldsRefusal().isEmpty()) { return; }
+                stamp->invalidate();
+                for (auto* row : rows) { row->setText(Q::tr("Idle")); }
+            });
+        }
+        if (!tx) {
+            const auto refresh = [=] {
+                if (receivers.permits(rx)) { return; }
+                stamp->invalidate();
+                if (eqLabel) { eqLabel->setText(Q::tr("EQ")); }
+                for (auto* row : rows) { row->setText(Q::tr("Slice control required")); }
+            };
+            Q::connect(rx.data(), &SliceModel::readOnlyListenerChanged, dlg, refresh);
+            if (receivers.watchAccess) { receivers.watchAccess(dlg, refresh); }
+            refresh();
+        }
         Q::connect(tools, &AudioTools::audioFrame, dlg,
             [=](int bound, const QVector<float>&, int, const QVector<double>& data) {
-                if (bound != channel || data.size() != rows.size() || !dlg->isVisible() || (!tx && !rx)) { return; }
+                if (bound != channel || data.size() != rows.size() || !dlg->isVisible()
+                    || (!tx && !receivers.permits(rx))) { return; }
                 stamp->start();
                 const auto& state = model->transmitModel();
                 if (!tx && eqLabel) {
@@ -86,11 +115,7 @@ void inspector(QWidget* parent, RadioModel* model, AudioTools* tools)
                 }
             });
         Q::connect(timer, &QTimer::timeout, tools, [=] {
-            if (!dlg->isVisible() || (!tx && !rx)) { return; }
-            if (!tx && rx->isReadOnlyListener()) {
-                for (auto* row : rows) { row->setText(Q::tr("Slice control required")); }
-                return;
-            }
+            if (!dlg->isVisible() || (!tx && !receivers.permits(rx))) { return; }
             if (!stamp->isValid() || stamp->elapsed() > 400) {
                 for (auto* row : rows) { row->setText(tx && !model->isTransmitting() ? Q::tr("Idle") : Q::tr("No fresh data")); }
             }
@@ -109,8 +134,9 @@ void guards(QWidget* parent, RadioModel* model, AudioTools* tools)
     auto* status = new QTimer(dlg);
     status->start(200);
     const auto canEdit = [model, tools] {
-        return model->ownsLocalDsp() || (model->isConnected() && !model->isTransmitting()
-            && tools->guardReportFresh() && TxEqDialog::settingsPermitted());
+        if (model->ownsLocalDsp()) { return model->otherDeviceHoldsRefusal().isEmpty(); }
+        return model->isConnected() && !model->isTransmitting()
+            && tools->guardReportFresh() && TxEqDialog::settingsPermitted();
     };
     for (int i = 0; i < names.size(); ++i) {
         auto* box = new QCheckBox(names[i], dlg);
@@ -121,10 +147,12 @@ void guards(QWidget* parent, RadioModel* model, AudioTools* tools)
             const QSignalBlocker blocker(box);
             box->setChecked(AppSettings::instance().value(key).toString() == QStringLiteral("True"));
             box->setEnabled(canEdit());
+            if (model->ownsLocalDsp()) { box->setToolTip(model->otherDeviceHoldsRefusal()); }
             value->setText(tools->guardReportFresh() ? Q::tr("%1 dB").arg(tools->trim(i), 0, 'f', 1)
                                                       : Q::tr("No fresh data"));
         };
         update();
+        Q::connect(model, &RadioModel::transmitHolderChanged, dlg, update);
         Q::connect(tools, &AudioTools::guardChanged, dlg, update);
         Q::connect(status, &QTimer::timeout, dlg, [dlg, update] { if (dlg->isVisible()) { update(); } });
         Q::connect(box, &QCheckBox::toggled, dlg, [=](bool checked) {
@@ -136,7 +164,14 @@ void guards(QWidget* parent, RadioModel* model, AudioTools* tools)
     }
     auto* reset = new QPushButton(Q::tr("Reset temporary trims"), dlg);
     layout->addRow(reset);
-    if (!model->ownsLocalDsp()) {
+    if (model->ownsLocalDsp()) {
+        const auto refresh = [=] {
+            reset->setEnabled(tools->canRequestGuardReset());
+            reset->setToolTip(model->otherDeviceHoldsRefusal());
+        };
+        refresh();
+        Q::connect(model, &RadioModel::transmitHolderChanged, dlg, refresh);
+    } else {
         auto* feedback = new QLabel(dlg);
         feedback->setWordWrap(true);
         layout->addRow(feedback);
@@ -288,21 +323,22 @@ void registerWaveNode(ContainerContentRegistry& registry, RadioModel* radio)
             return bridge(parent, radio, mode == ContentRenderMode::Live);
         });
 }
-void registerAudioTools(QMenu* menu, RadioModel* radio, QWidget* parent)
+void registerAudioTools(QMenu* menu, RadioModel* radio, QWidget* parent, AudioToolReceivers receivers)
 {
     if (!radio) { return; }
     auto* tools = radio->findChild<AudioTools*>();
     if (!tools) { return; }
+    if (!receivers.selected) { receivers.selected = [radio] { return radio->activeSlice(); }; }
     menu->addAction(Q::tr("RX Equalizer…"), parent, [=] {
-        auto* slice = radio->activeSlice();
+        auto* slice = receivers.selected();
         if (!slice) { return; }
         const QString name = QStringLiteral("RxEqDialog%1").arg(slice->sliceIndex());
         auto* dlg = parent->findChild<TxEqDialog*>(name);
-        if (!dlg) { dlg = new TxEqDialog(radio, parent, slice); dlg->setObjectName(name); }
+        if (!dlg) { dlg = new TxEqDialog(radio, parent, slice, receivers); dlg->setObjectName(name); }
         dlg->show();
         dlg->raise();
     });
-    menu->addAction(Q::tr("Audio Chain…"), parent, [=] { inspector(parent, radio, tools); });
+    menu->addAction(Q::tr("Audio Chain…"), parent, [=] { inspector(parent, radio, tools, receivers); });
     menu->addAction(Q::tr("TX Audio Guards…"), parent, [=] { guards(parent, radio, tools); });
     // Draft previews never edit a live source. This dialog changes only
     // the desktop's own providers and cannot configure a remote Core.

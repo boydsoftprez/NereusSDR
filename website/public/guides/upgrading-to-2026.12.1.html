@@ -62,17 +62,22 @@ Window</strong> if you want the layout to follow window size.</li>
 <h2 id="check-audio-without-changing-your-microphone-profile">Check audio without changing your microphone profile</h2>
 <ul>
 <li><strong>Tools &gt; Audio Chain…</strong> shows peak levels through the receive and transmit
-stages. The display makes no automatic adjustments to receive gain or EQ.</li>
+stages. The display makes no automatic adjustments to receive gain or EQ.
+On a shared station, the RX display and EQ editor follow the receiver
+selected in your window. Losing control clears the RX readings and
+leaves the editor read-only.</li>
 <li><strong>Tools &gt; RX Equalizer…</strong> starts off. Choose graphic or parametric EQ.
 <strong>Edit slice override</strong> keeps changes local to that slice. <strong>Bypass this
 slice</strong> lets you compare. Turn on <strong>Spectrum</strong> for a live trace in the
 parametric editor. On a directly connected desktop, <strong>TX Audio Check</strong> in
 the TX editor displays the microphone spectrum while receiving. It requires
-VOX off and blocks transmit while active.</li>
+VOX off and blocks transmit while active. If another device takes
+transmit control, the check ends, its readings clear and the block lifts.</li>
 <li><strong>Tools &gt; TX Audio Guards…</strong> offers separate switches for microphone drive,
 TX EQ, CFC and compressor. Each starts off. The trims are temporary. On a
 remote station, <strong>Reset temporary trims</strong> requires current transmit control
-and fresh Core readings.</li>
+and fresh Core readings. The host cannot change the guards or reset
+trims while another device holds transmit control.</li>
 <li><strong>RF Power</strong> is a relative drive setting. Read measured power on a meter.
 In <strong>Tools &gt; WaveNode…</strong>, select a compatible station MMIO source and
 sensor. Check the status for missing or stale readings.</li>
