@@ -47,18 +47,21 @@ void MainWindow::setupAndromedaPanel()
     m_andromedaPanel = std::make_unique<AndromedaPanel>(this);
     auto* panel = m_andromedaPanel.get();
     auto state = std::make_shared<PanelState>();
-    connect(panel, &AndromedaPanel::tcpListeningPortChanged, this, [this](quint16 port) {
+    // Keep connection work queued on older Qt 6 builds too. Copy the
+    // current port here so the worker never reads a GUI-owned panel.
+    const auto queuePanelPort = [this](quint16 port) {
         if (auto* p2 = qobject_cast<P2RadioConnection*>(m_radioModel->connection())) {
-            QMetaObject::invokeMethod(p2, &P2RadioConnection::setFrontPanelCatPort, Qt::QueuedConnection, port);
+            QMetaObject::invokeMethod(p2, [p2, port] {
+                p2->setFrontPanelCatPort(port);
+            }, Qt::QueuedConnection);
         }
-    });
-    const auto followRadio = [this, panel] {
+    };
+    connect(panel, &AndromedaPanel::tcpListeningPortChanged, this, queuePanelPort);
+    const auto followRadio = [this, panel, queuePanelPort] {
         const bool connected = m_radioModel->isConnected();
         panel->setRadioAddress(connected ? m_radioModel->currentRadioInfo().address : QHostAddress{});
         if (connected) {
-            if (auto* p2 = qobject_cast<P2RadioConnection*>(m_radioModel->connection())) {
-                QMetaObject::invokeMethod(p2, &P2RadioConnection::setFrontPanelCatPort, Qt::QueuedConnection, panel->tcpListeningPort());
-            }
+            queuePanelPort(panel->tcpListeningPort());
         }
     };
     connect(m_radioModel, &RadioModel::connectionStateChanged, panel, followRadio);
