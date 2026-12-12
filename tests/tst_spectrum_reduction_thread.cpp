@@ -18,6 +18,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Round the FFT fixture products before adding.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-26 - Spectrum reduction off the screen thread (screen-thread
 //                plan Task 15). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -91,8 +93,10 @@ QVector<float> makeBins(int n, int frame)
     QVector<float> bins(n, 1.0e-12f);
     for (int i = 0; i < n; ++i) {
         const double phase = static_cast<double>(i) * 0.017 + frame * 0.31;
-        bins[i] += static_cast<float>(std::abs(std::sin(phase))) * 1.0e-11f
-                 + static_cast<float>((i * 7 + frame * 13) % 17) * 1.0e-13f;
+        // Round each product before adding, as in the recorded FFT frames.
+        const float wave = static_cast<float>(std::abs(std::sin(phase))) * 1.0e-11f;
+        const float ripple = static_cast<float>((i * 7 + frame * 13) % 17) * 1.0e-13f;
+        bins[i] += wave + ripple;
     }
     bins[n / 2]           = 1.0e-3f * (1.0f + 0.1f * static_cast<float>(frame % 3));
     bins[n / 4 + 7]       = 3.0e-5f;
