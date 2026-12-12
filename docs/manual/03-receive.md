@@ -44,8 +44,7 @@ avoid an unintended interpretation.
 
 For an unknown signal, click its position in the spectrum or waterfall.
 By default a short click tunes the active slice to the nearest selected step.
-To tune directly to the clicked frequency, clear **Snap click-tune to step**
-in **File > Settings… > General > Navigation**. The wheel still uses your step.
+To tune directly to the clicked frequency, clear **View > Snap click-tune to step**. The wheel still uses your step.
 Dragging empty space pans the view; dragging inside a receiver's passband,
 or near its center line, selects that receiver and slides it. Dragging a VFO
 flag sideways tunes its slice. The gesture table in [the window chapter](02-desktop-window.md)

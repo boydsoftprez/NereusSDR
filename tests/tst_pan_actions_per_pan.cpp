@@ -1230,6 +1230,44 @@ private slots:
         QCOMPARE(dspModeForSpot(spot), std::optional<DSPMode>(DSPMode::RADE_U));
     }
 
+    void viewMenuControlsClickRoundingAndLeavesWheelStepAlone()
+    {
+        RemoteWindowHarness h;
+        QVERIFY(h.start());
+        h.startStartupConnection();
+        QTRY_VERIFY(h.client()->isHandshakeComplete());
+        QAction* snap = h.menuAction(QStringLiteral("&View"), QStringLiteral("Snap click-tune to step"));
+        QVERIFY(snap && snap->isVisible() && snap->isEnabled() && snap->isCheckable());
+        QVERIFY(snap->isChecked());
+        SpectrumWidget pan;
+        pan.resize(930, 500);
+        pan.setFrequencyRange(7'150'000, 100'000);
+        pan.setVfoFrequency(7'150'000);
+        pan.setConnectionState(ConnectionState::Connected);
+        pan.setStepSize(5000);
+        pan.show();
+        QCoreApplication::processEvents();
+        QSignalSpy clicked(&pan, &SpectrumWidget::frequencyClicked);
+        const QRect plot = pan.spectrumRectForTest();
+        const QPoint at(plot.left() + 2 * plot.width() / 3, plot.center().y());
+        QTest::mouseClick(&pan, Qt::LeftButton, Qt::NoModifier, at);
+        QCOMPARE(clicked.size(), 1);
+        const double rounded = clicked.takeFirst().first().toDouble();
+        snap->trigger();
+        QVERIFY(!snap->isChecked());
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("SnapClickTuneToStep")).toString(),
+                 QStringLiteral("False"));
+        QTest::mouseClick(&pan, Qt::LeftButton, Qt::NoModifier, at);
+        QCOMPARE(clicked.size(), 1);
+        const double direct = clicked.takeFirst().first().toDouble();
+        QVERIFY(rounded != direct);
+        QCOMPARE(rounded, qRound64(direct / 5000.0) * 5000.0);
+        QCOMPARE(pan.stepSize(), 5000);
+        snap->trigger();
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("SnapClickTuneToStep")).toString(),
+                 QStringLiteral("True"));
+    }
+
     void noSliceHintIsPlain()
     {
         QVERIFY(OperatorWording::isPlain(PanadapterApplet::noSliceHintText()));

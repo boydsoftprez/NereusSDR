@@ -15854,6 +15854,20 @@ void MainWindow::buildMenuBar()
         bandPlanEdgesAction->setChecked(SpectrumWidget::showBandPlanEdges());
     });
     connect(bandPlanEdgesAction, &QAction::triggered, this, &SpectrumWidget::setShowBandPlanEdges);
+    // General > Navigation is still gated. Offer the implemented tuning
+    // preference alongside the other per-desktop pan controls.
+    auto* snapTune = viewMenu->addAction(tr("Snap click-tune to step"));
+    snapTune->setCheckable(true);
+    const auto refreshSnap = [snapTune] {
+        snapTune->setChecked(AppSettings::instance().value(QStringLiteral("SnapClickTuneToStep"),
+                                                         QStringLiteral("True")).toBool());
+    };
+    refreshSnap();
+    connect(viewMenu, &QMenu::aboutToShow, snapTune, refreshSnap);
+    connect(snapTune, &QAction::triggered, this, [](bool on) {
+        AppSettings::instance().setValue(QStringLiteral("SnapClickTuneToStep"),
+                                         on ? QStringLiteral("True") : QStringLiteral("False"));
+    });
     auto* maxRate = viewMenu->addAction(tr("Use highest sample rate on manual zoom out"));
     maxRate->setCheckable(true);
     maxRate->setChecked(AppSettings::instance().value(QStringLiteral("Display/MaxRateOnZoomOut"),

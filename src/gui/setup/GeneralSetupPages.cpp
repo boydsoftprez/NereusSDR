@@ -196,7 +196,8 @@ NavigationPage::NavigationPage(RadioModel* model, QWidget* parent)
         .value(QStringLiteral("SnapClickTuneToStep"), true).toBool());
     connect(snapTune, &QPushButton::toggled, this, [](bool on) {
         auto& settings = AppSettings::instance();
-        settings.setValue(QStringLiteral("SnapClickTuneToStep"), on);
+        settings.setValue(QStringLiteral("SnapClickTuneToStep"),
+                          on ? QStringLiteral("True") : QStringLiteral("False"));
         settings.save();
     });
 
