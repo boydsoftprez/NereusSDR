@@ -46,3 +46,16 @@ The desktop fixture used `look-dialog-release-rx-eq` on 12 December 2026 at `a89
 with [capture details in the manual](../docs/manual/images/README.md#desktop-dialogs-12-december-2026).
 The original PNG is 2000 × 1440 pixels. Its SHA-256 is
 `3d099138f5895023e3c225b28d70218fb414eced90c52a10e79fef1919361da4`.
+
+## iphone-roundtable.png
+
+Captured 12 December 2026 on an iPhone 17e simulator with iOS 27.2, portrait
+1170 × 2532. The [phone fixture](../docs/manual/images/README.md#mobile-roundtable-12-december-2026) used
+`cb81fe1597d33cc6d891ec076d06896374da04f0` plus the waterfall edge change.
+`RoundtableUITests.testOneSheetTogglesAndBackStaysOnYourOwn`
+saved `roundtable-ui-one-sheet-viewed.png` via `XCUIScreen.main.screenshot()`.
+The native app used simulated stations without a Core or live waterfall. The
+gallery file matches the [manual original](../docs/manual/images/iphone-roundtable-viewed-original.png)
+byte for byte. The hero still uses the panadapter capture above.
+
+Its SHA-256 is `7c147594df612949de70d671db5baa1d598b57c3900482b6bba280b85d8ea51a`.

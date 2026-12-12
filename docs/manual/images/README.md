@@ -190,6 +190,38 @@ fixture. The driver reported support, with no connected adapter. The run
 would fail on scanning, opening or writing an adapter. Physical device
 access stayed disabled.
 
+## Mobile Roundtable, 12 December 2026
+
+The running iPhone 17e app on an iOS 27.2 simulator supplied four chapter 7
+examples at 1170 × 2532 in portrait. The app used the ANAN-G2 test catalogue,
+the Roundtable frequency fixture and simulated stations. No Core, radio or
+live waterfall was connected. The images show the sheet and slice state.
+
+| Original | State |
+| --- | --- |
+| [iphone-roundtable-initial-original.png](iphone-roundtable-initial-original.png) | Roundtable in the active slice flag, before opening the sheet. |
+| [iphone-roundtable-own-original.png](iphone-roundtable-own-original.png) | Active frequency, with LIVE and SAVE above the sheet and the tune row omitted. |
+| [iphone-roundtable-raised-original.png](iphone-roundtable-raised-original.png) | The sheet has too little room above it for both buttons. Both are hidden. |
+| [iphone-roundtable-viewed-original.png](iphone-roundtable-viewed-original.png) | Another frequency, with the offset and the two navigation choices. |
+| [ipad-roundtable-panel-original.png](ipad-roundtable-panel-original.png) | The same frequency in the panel over the band, with the applet column hidden. |
+
+The iPad Pro 11-inch (M5) simulator used iOS 27.2 in landscape. The original
+PNG stores 1668 × 2420 pixels with orientation 8, displayed as 2420 × 1668.
+`RoundtableIPadUITests.testWithTheColumnHiddenTheLineOpensThePanel`
+saved the panel with the same launch flags as the phone.
+
+The iPad app matches `cb81fe1597d33cc6d891ec076d06896374da04f0`.
+The phone build used that revision plus the waterfall edge change to
+`DsrStrip.swift`, `RoundtableSheetTests.swift` and `RoundtableUITests.swift`.
+The [capture records](capture-provenance.json) include the patch digest
+and the byte hash of each original.
+The tests
+`RoundtableUITests.testWhatTheSheetEdgeWouldCutIsHiddenWhole` and
+`RoundtableUITests.testOneSheetTogglesAndBackStaysOnYourOwn` used
+`-NereusShowBand -NereusFlagsOnBand -NereusRoundtableFixture -NereusStartOnPanadapter -NereusRoundtableFrequency`.
+Setting `TEST_RUNNER_NEREUS_CONNECT_SHOTS` to a writable directory enabled
+the native `XCUIScreen.main.screenshot()` PNG exports.
+
 ## Remaining screenshot work
 
 These figures improve the draft but do not finish the release screenshot plan.
@@ -206,7 +238,6 @@ Capture the selected release build and record a complete connected state for:
 | Mobile daily operation | Live portrait/landscape receive, iPad two-slice portrait columns, Modes, interruption and reconnect. |
 | Diagnostics | Desktop and phone performance pages with attributable observed state. |
 
-No usable running Simulator UI was available during this authoring session.
-The existing native test captures are therefore labeled precisely instead of
-being presented as a new live walkthrough. Fault, keying and calibration
-captures require a deliberate station session with the equipment and operator.
+The simulator fixtures above have no physical station attached. Fault,
+keying and calibration captures require a separate station session with
+the operator present.
