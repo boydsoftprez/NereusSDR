@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Publish the display route with its diversity pair.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Preserve the pending TUNE off until a new cycle adopts it.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Guard tagged TUNE cancellation during acceptance over MOX.
@@ -24627,6 +24629,9 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
     connect(m_receiverManager, &ReceiverManager::hardwareIqDataStamped,
             m_dspWorker, &RxDspWorker::processStampedExternalDiversityIqBatch,
             Qt::QueuedConnection);
+    connect(m_receiverManager, &ReceiverManager::hardwareIqGapStamped,
+            m_dspWorker, &RxDspWorker::noteExternalDiversityGap,
+            Qt::QueuedConnection);
     m_dspThread->start();
     // R-R3-39: what the receive lane's barriers park.
     setRxWorkerTarget(m_dspWorker, m_dspThread);
@@ -40960,7 +40965,8 @@ void RadioModel::reconcileExternalDiversityRoute(
         m_externalDiversityRouteActive
         && m_externalDiversityPrimaryDdc == primaryDdc
         && m_externalDiversitySecondaryDdc == secondaryDdc
-        && m_externalDiversityChunkSize == chunkSize;
+        && m_externalDiversityChunkSize == chunkSize
+        && m_spectrumFeedHold->isDiversityStream(target->streamIndex());
     if (unchanged) {
         return;
     }
@@ -40969,6 +40975,15 @@ void RadioModel::reconcileExternalDiversityRoute(
         stopExternalDiversityRoute();
     }
 
+    // Zero in the hardware stamp denotes a stopped pair.
+    if (quint32(++m_externalDiversityRouteGeneration) == 0) {
+        ++m_externalDiversityRouteGeneration;
+    }
+    const quint64 generation = m_externalDiversityRouteGeneration;
+    const auto spectrum = m_spectrumFeedHold->startDiversity(
+        target->streamIndex(), quint32(generation), chunkSize);
+    ReceiverManager* const receivers = m_receiverManager;
+    receivers->prepareExternalDiversityPair(quint32(generation));
     if (m_rxLane) {
         // R-R3-39: the same order as one receive-lane barrier (create, then
         // configure, then publish the route to the worker, which the lane
@@ -40978,10 +40993,6 @@ void RadioModel::reconcileExternalDiversityRoute(
         m_externalDiversityPrimaryDdc = primaryDdc;
         m_externalDiversitySecondaryDdc = secondaryDdc;
         m_externalDiversityChunkSize = chunkSize;
-        // Before the worker is handed the route, so every drain it accepts
-        // carries both legs.
-        setExternalDiversityFeed(primaryDdc, secondaryDdc, true);
-        const quint64 generation = ++m_externalDiversityRouteGeneration;
         WdspEngine* const engine = m_wdspEngine;
         RxDspWorker* const worker = m_dspWorker;
         const int targetSliceId = target->sliceIndex();
@@ -40997,18 +41008,22 @@ void RadioModel::reconcileExternalDiversityRoute(
         });
         configureExternalDiversityRotation(target);
         m_rxLane->postBarrier([this, engine, worker, targetSliceId, primaryDdc,
-                               secondaryDdc, created]() {
+                               secondaryDdc, created, spectrum, receivers, generation]() {
             if (!created->load()) {
                 return;
             }
             if (worker) {
                 runOnDspWorkerFromLane(worker, [worker, targetSliceId, primaryDdc,
-                                                secondaryDdc]() {
+                                                secondaryDdc, spectrum]() {
                     worker->setExternalDiversityRoute(
                         kExternalDiversityId, targetSliceId, primaryDdc, secondaryDdc);
+                    worker->setDiversitySpectrumBuffer(spectrum);
                 });
             }
             engine->setExternalDiversityRunning(kExternalDiversityId, true);
+            // Do not starve the installed audio route waiting for the GUI.
+            // The generation check also prevents a late start after stop.
+            receivers->setExternalDiversityPair(primaryDdc, secondaryDdc, quint32(generation));
         });
         m_rxLane->request<bool>([created]() { return created->load(); }, this,
                                 [this, generation](bool ok) {
@@ -41029,15 +41044,16 @@ void RadioModel::reconcileExternalDiversityRoute(
     // it; InboundBlock may only enter after the paired source route exists.
     if (!m_wdspEngine->createExternalDiversity(
             kExternalDiversityId, 2, chunkSize)) {
+        setExternalDiversityFeed(primaryDdc, secondaryDdc, false);
         return;
     }
     configureExternalDiversityRotation(target);
-    setExternalDiversityFeed(primaryDdc, secondaryDdc, true);
 
-    auto publishRoute = [this, target, primaryDdc, secondaryDdc]() {
+    auto publishRoute = [this, target, primaryDdc, secondaryDdc, spectrum]() {
         m_dspWorker->setExternalDiversityRoute(
             kExternalDiversityId, target->sliceIndex(),
             primaryDdc, secondaryDdc);
+        m_dspWorker->setDiversitySpectrumBuffer(spectrum);
     };
     const bool workerThreadRunning =
         m_dspThread && m_dspThread->isRunning()
@@ -41051,6 +41067,7 @@ void RadioModel::reconcileExternalDiversityRoute(
 
     m_wdspEngine->setExternalDiversityRunning(
         kExternalDiversityId, true);
+    setExternalDiversityFeed(primaryDdc, secondaryDdc, true);
     m_externalDiversityRouteActive = true;
     m_externalDiversityPrimaryDdc = primaryDdc;
     m_externalDiversitySecondaryDdc = secondaryDdc;
@@ -41120,14 +41137,12 @@ void RadioModel::stopExternalDiversityRoute()
 
 void RadioModel::setExternalDiversityFeed(int primaryDdc, int secondaryDdc, bool active)
 {
-    if (m_receiverManager == nullptr) {
-        return;
+    if (m_receiverManager) {
+        m_receiverManager->setExternalDiversityPair(
+            active ? primaryDdc : -1, active ? secondaryDdc : -1,
+            quint32(m_externalDiversityRouteGeneration));
     }
-    for (const int ddc : {primaryDdc, secondaryDdc}) {
-        if (ddc >= 0) {
-            m_receiverManager->setExternalDiversityActive(ddc, active);
-        }
-    }
+    if (!active) { m_spectrumFeedHold->stopDiversity(); }
 }
 
 // Codex review, PR #293. See RadioModel.h for the defect and for why this

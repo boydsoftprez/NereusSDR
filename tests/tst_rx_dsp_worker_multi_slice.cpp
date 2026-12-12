@@ -13,6 +13,7 @@
 #include <memory>
 #include "core/P2RadioConnection.h"
 #include "core/ReceiverManager.h"
+#include "core/DspControlThread.h"
 #include "core/WdspEngine.h"
 #include "models/RadioModel.h"
 #include "models/RxDspWorker.h"
@@ -842,6 +843,22 @@ private slots:
         QVERIFY(!receivers.isExternalDiversityActive(-1));
     }
 
+    void stopped_or_replaced_diversity_pair_cannot_reopen()
+    {
+        ReceiverManager receivers;
+        receivers.prepareExternalDiversityPair(1);
+        receivers.setExternalDiversityPair(-1, -1, 1);
+        receivers.setExternalDiversityPair(0, 1, 1);
+        QVERIFY(!receivers.isExternalDiversityActive(0));
+        QVERIFY(!receivers.isExternalDiversityActive(1));
+        receivers.prepareExternalDiversityPair(2);
+        receivers.setExternalDiversityPair(0, 1, 1);
+        QVERIFY(!receivers.isExternalDiversityActive(0));
+        receivers.setExternalDiversityPair(2, 3, 2);
+        QVERIFY(receivers.isExternalDiversityActive(2));
+        QVERIFY(receivers.isExternalDiversityActive(3));
+    }
+
     // 2026-11-30: RadioModel sets the fork's flags where it starts the
     // route and clears them where it stops it.
     void radio_model_route_turns_the_diversity_fork_on_and_off()
@@ -876,9 +893,19 @@ private slots:
         };
         QCOMPARE(activeDdcs(), QVector<int>());
 
+        connect(receivers, &ReceiverManager::hardwareIqDataStamped, &worker,
+                &RxDspWorker::processStampedExternalDiversityIqBatch, Qt::DirectConnection);
         target->setDiversityEnabled(true);
-        QVERIFY(model.waitForReceiveLaneForTest());
+        // The owner has not processed a single posted reply yet. A live
+        // worker already suppresses raw audio and must have both legs.
+        QVERIFY(model.receiveLane());
+        QVERIFY(model.receiveLane()->waitIdleForTest(10000));
         QCOMPARE(activeDdcs(), QVector<int>({0, 1}));
+        receivers->beginIqBatch();
+        receivers->feedIqData(0, QVector<float>(2 * 64, 0.25f));
+        receivers->feedIqData(1, QVector<float>(2 * 64, 0.125f));
+        receivers->endIqBatch();
+        QCOMPARE(record.processCalls, 1);
 
         target->setDiversityEnabled(false);
         QVERIFY(model.waitForReceiveLaneForTest());
@@ -1024,6 +1051,14 @@ private slots:
             QStringLiteral("run1"),
         }));
         QCOMPARE(target->ddcIndex(), 0);
+
+        // Live edits may update rotation only. Rewriting the count races
+        // xdivEXT and the output selection belongs to stopped setup.
+        record.lifecycle.clear();
+        target->setDiversityPhaseDeg(90.0);
+        target->setDiversityGainDb(-6.0);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QCOMPARE(record.lifecycle, QStringList({QStringLiteral("rotate"), QStringLiteral("rotate")}));
 
         QVector<float> primary(2 * 64, 1.0f);
         QVector<float> secondary(2 * 64, 2.0f);

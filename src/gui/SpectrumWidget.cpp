@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Retire pending local rows on a diversity switch.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-06 - Band plan edges: cyan dashed lines at the selected plan's
 //                outer edges, with their own View switch (off by default),
 //                saved as "True"/"False" like the band edge switch.
@@ -7564,6 +7566,29 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
     flushDeferredWaterfallTicks();
 }
 
+void SpectrumWidget::resetLocalSpectrumInput()
+{
+    if (m_remoteSpectrum) { return; }
+    ++m_localReductionGeneration;
+    m_localReductionQueue.clear();
+    m_localFramesDrawn = m_localFramesSubmitted;
+    m_wfDeferredTicks.clear();
+    m_pendingWfPixelsDbm.clear();
+    m_pendingWfRowMiddle = {};
+    m_pendingWfPixelsDbmDirty = false;
+    m_pendingWfImdAcceptedOrdinal = 0;
+    // Clear live measurement pixels (including Max Bin) and the pending
+    // row only. The ticker resumes on a fresh frame. A replan with no
+    // previous trace clears both averages and any old crossfade on the
+    // pipeline's thread, after the job already there.
+    m_renderedPixels.clear();
+    m_undentedPixels.clear();
+    m_wfRenderedPixels.clear();
+    m_lastFullBinsDbm.clear();
+    m_noiseFloorMeasurementFresh = false;
+    m_pendingReplan = true;
+}
+
 void SpectrumWidget::submitSpectrumLinear(int receiverId,
                                           const QVector<float>& binsLinear,
                                           double windowEnb,
@@ -7624,9 +7649,9 @@ void SpectrumWidget::reduceNextQueuedFrame()
             pipeline->processQueued(std::move(inputs)));
         QMetaObject::invokeMethod(this, [this, jobs, frames, generation]() {
             for (std::size_t i = 0; i < jobs->size(); ++i) {
-                // The frames after the first were still queued when they
-                // left, and a pan that went remote since dropped its queue.
-                if (i > 0 && generation != m_localReductionGeneration) { break; }
+                // A remote pan or a different local input supersedes
+                // every row in flight, including the first.
+                if (generation != m_localReductionGeneration) { break; }
                 // Frames still to draw count as queued: a frame arriving
                 // from a slot of this one joins the queue behind them.
                 m_localReductionInFlight = (i + 1 < jobs->size());

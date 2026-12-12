@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Keep AUTO and leveler measurements on the raw
+//                primary during diversity. J.J. Boyd (KG4VCF), AI-assisted
+//                via OpenAI Codex.
 //   2026-11-02 — #720: AUTO acquisition epochs hold pre-TX estimates and
 //                 reject stale/mixed TX frames without changing display DSP.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -368,6 +371,43 @@ void FFTEngine::feedIQForAutoAgc(const QVector<float>& interleavedIQ, quint64 ep
     feedIQWithAutoAgcEpoch(interleavedIQ, epoch);
 }
 
+void FFTEngine::feedDiversityPrimary(const QVector<float>& raw, quint64 epoch)
+{
+    // Only the affected desktop stream needs a second transform. It runs
+    // on the same spectrum thread and publishes no display frames to the
+    // pool. Use the usual acquisition gate, FFT geometry and calibration.
+    if (!m_diversityMeasurement) {
+        m_diversityMeasurement = std::make_unique<FFTEngine>(m_receiverId);
+        m_diversityMeasurement->setFftSize(fftSize());
+        m_diversityMeasurement->setFrameGapClockForTest(m_frameGapClockForTest);
+        connect(m_diversityMeasurement.get(), &FFTEngine::autoAgcFrameReady,
+                this, &FFTEngine::autoAgcFrameReady);
+    }
+    FFTEngine& measurement = *m_diversityMeasurement;
+    const int size = fftSize();
+    if (measurement.fftSize() != size) { measurement.setFftSize(size); }
+    const WindowFunction window = windowFunction();
+    if (measurement.windowFunction() != window) { measurement.setWindowFunction(window); }
+    const double pi = kaiserPi();
+    if (measurement.kaiserPi() != pi) { measurement.setKaiserPi(pi); }
+    measurement.setOutputFps(outputFps());
+    measurement.setSampleRate(sampleRate());
+    measurement.setFftSizeOffsetDb(fftSizeOffsetDb());
+    measurement.feedIQForAutoAgc(raw, epoch);
+}
+
+void FFTEngine::requestRadioWindowReset()
+{
+    // The raw hold flushes before this call. While it feeds the
+    // measurement engine, the MIXED gap comes later, between its own
+    // blocks. An early reset here would put it before a whole DSP drain.
+    if (m_diversityMeasurement) {
+        m_diversityMeasurement->requestWindowReset();
+    } else {
+        requestWindowReset();
+    }
+}
+
 void FFTEngine::feedIQWithAutoAgcEpoch(const QVector<float>& interleavedIQ, quint64 epoch)
 {
     if (m_autoAgcInputEpoch != epoch) {
@@ -559,6 +599,7 @@ void FFTEngine::noteMinimumGapSkip(int droppedPairs)
 
 void FFTEngine::resetInputHistory()
 {
+    m_diversityMeasurement.reset();
     // This method runs on the engine's worker thread.  m_iqWritePos gates
     // every read of m_iqRaw, so resetting it makes prior partial input and
     // the overlap tail unreachable without an unnecessary memset of the

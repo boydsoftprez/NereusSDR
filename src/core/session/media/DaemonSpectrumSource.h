@@ -7,6 +7,8 @@
 // transport policy.
 //
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Select combined I/Q only for the affected display.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-05: Issue #813: decimation is documented as the display's
 //               pixel decimation; the engine no longer drops I/Q for it.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -148,7 +150,11 @@ struct DaemonSpectrumFrame {
 class NEREUS_CORE_EXPORT DaemonSpectrumSource final : public QObject {
     Q_OBJECT
 public:
-    explicit DaemonSpectrumSource(QObject* parent = nullptr);
+    // Measurements such as Zero Beat and level calibration always read
+    // raw input. Only a display follows its stream's diversity selection.
+    enum class RadioInput { Display, Raw };
+    explicit DaemonSpectrumSource(QObject* parent = nullptr,
+                                  RadioInput input = RadioInput::Display);
     ~DaemonSpectrumSource() override;
 
     /// The RadioModel remains externally owned.  Supplying it wires its
@@ -351,7 +357,7 @@ private:
                                   const DaemonSpectrumSourceConfig& config);
     static void enqueueIq(FFTEngine* engine,
                           const QSharedPointer<FrameState>& state,
-                          const QVector<float>& interleavedIq);
+                          const QVector<float>& interleavedIq, bool mixed = false);
 
     static void drainInput(FFTEngine* engine,
                            const QSharedPointer<FrameState>& state);
@@ -376,6 +382,7 @@ private:
     /// says there is none. Engine threads and the owner's.
     bool callFrameWake();
 
+    const RadioInput m_input;
     QPointer<RadioModel> m_radioModel;
     // Display send thread: setFrameWake()'s wake. The mutex is held while
     // the wake is called, so replacing it waits for a call under way.
