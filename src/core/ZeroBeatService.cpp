@@ -49,6 +49,8 @@
 //                restarts the average. The timeout covers every frame;
 //                when it expires after at least one, the frames so far
 //                are searched.
+//   2026-12-12 - JJ Boyd with OpenAI Codex. Discard a measurement when
+//                control of its slice changes before the final frame.
 // =================================================================
 
 // --- From console.cs ---
@@ -111,6 +113,7 @@
 #include "core/AppSettings.h"
 #include "core/ControlRanges.h"
 #include "core/CwTypes.h"
+#include "core/SliceOwnership.h"
 #include "core/ZeroBeat.h"
 #include "core/session/media/DaemonSpectrumSource.h"
 #include "core/spectrum/FftEnginePool.h"
@@ -325,6 +328,9 @@ QString ZeroBeatService::request(int sliceId)
     m_powerSum.clear();
     m_frames = 0;
     const quint64 generation = ++m_generation;
+    // The requesting device may lose control and get it back between
+    // frames. Only the original period of control can use this average.
+    const quint64 revision = m_model->sliceOwnership()->controlRevision(m_sliceId);
     m_receiverChanged = false;
     const auto invalidate = [this]() { m_receiverChanged = true; };
     m_watch = {
@@ -336,8 +342,8 @@ QString ZeroBeatService::request(int sliceId)
         connect(slice, &SliceModel::streamIndexChanged, this, invalidate)
     };
     if (!host()->beginCapture(stream, fftSize, fps,
-                              [this, generation](const ZeroBeatFrame& frame) {
-                                  if (generation == m_generation) { onFrame(frame); }
+                              [this, generation, revision](const ZeroBeatFrame& frame) {
+                                  if (generation == m_generation) { onFrame(frame, revision); }
                               })) {
         for (const auto& watch : m_watch) { disconnect(watch); }
         m_watch.clear();
@@ -356,13 +362,15 @@ QString ZeroBeatService::request(int sliceId)
 
 // Each frame of the capture: its power is added to the sum until
 // kAverageFrames frames are in, then the mean is searched.
-void ZeroBeatService::onFrame(const ZeroBeatFrame& frame)
+void ZeroBeatService::onFrame(const ZeroBeatFrame& frame, quint64 controlRevision)
 {
     if (!m_busy) {
         return;
     }
-    if (m_receiverChanged || !host()->radioLive() || m_slice.isNull() || m_model->sliceById(m_sliceId) != m_slice) {
-        finish(false, 0);  // the slice closed while waiting
+    if (m_receiverChanged || !host()->radioLive() || m_slice.isNull()
+        || m_model->sliceById(m_sliceId) != m_slice
+        || m_model->sliceOwnership()->controlRevision(m_sliceId) != controlRevision) {
+        finish(false, 0);  // the slice closed while waiting, changed or passed to another controller
         return;
     }
     if (frame.binsLinear.isEmpty() || !(frame.sampleRateHz > 0.0)) {
