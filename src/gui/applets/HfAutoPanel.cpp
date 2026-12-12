@@ -58,7 +58,7 @@ QString statusText(const HfAutoMonitor& monitor)
     } else if (age >= HfAutoStream::kFreshMs) {
         text += Q::tr(" · stale");
     } else {
-        text += Q::tr(" · %1 ms ago").arg(age);
+        text += Q::tr(" · report age %1 ms").arg(age);
     }
     if (monitor.rejected()) {
         text += Q::tr(" · bad checksums %1").arg(monitor.rejected());
@@ -205,8 +205,8 @@ QWidget* hfAutoPanel(HfAutoMonitor* monitor, bool controls, QWidget* parent)
     auto* timer = new QTimer(panel);
     if (controls) {
         addControls(layout, input, timer);
-        auto* help = new QLabel(Q::tr("Check readings against the tuner display. This meter omits power above "
-                                     "255 W and unverified SWR fields. Stop releases the selected input."), panel);
+        auto* help = new QLabel(Q::tr("The tuner can hold its last peak power and SWR. Check the tuner display. "
+                                     "Power above 255 W and uncertain readings stay blank. Stop releases the input."), panel);
         help->setWordWrap(true);
         layout->addWidget(help);
     }
