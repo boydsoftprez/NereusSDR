@@ -4,6 +4,11 @@ This chapter covers the audio paths and network controls used by digital-mode pr
 
 Desktop VAX channels and TCI audio preferences belong to **This computer**, even when the desktop window is connected to a remote Core. The desktop TCI server control can coordinate the Core server, which retains its own on/off state. iPhone/iPad **Tools > VAX Audio** and **Tools > TCI Server** pages operate the Core computer directly. A missing or gray phone tool can mean the Core build or radio does not offer it.
 
+For desktop audio and meter checks, start with [Audio Chain](#trace-audio-levels-on-the-desktop),
+[receive EQ](#compare-receive-eq-on-one-slice), [TX Audio Check](#read-the-eq-spectrum-and-check-the-microphone-off-the-air),
+[temporary trims](#use-temporary-transmit-audio-trims), [WaveNode](#compare-radio-and-wavenode-readings)
+or [HF-Auto](#try-the-hf-auto-meter-on-the-desktop).
+
 ## Route receive audio through VAX
 
 ### Desktop setup
@@ -146,6 +151,205 @@ The page's **DSP** sample-rate/block-size group and advanced IQ/TX-monitor/mute 
 The **TCI Clients** applet is in the default meter/container panel when WebSocket support is built. Show it from **Containers > Applets** if hidden. Its top line reports the local desktop TCI server bind address and port or **Server not running**. The local client list shows each app's peer address, reported name, connection duration, subscribed IQ/audio slice numbers, sensor subscriptions, active TX audio badge, last command and age, and dropped-frame count when nonzero. **Auto-refresh** updates once per second while the applet is visible; turn it off to freeze periodic refresh, or show the applet for an immediate refresh. Client connect/disconnect events also refresh the list.
 
 For a local desktop client, its **Disconnect** button closes that client's WebSocket immediately. For an app attached to a remote Core, inspect the separate **The Core's TCI server** rows. They report app name/address, TX badge, subscriptions and last command. Their **Disconnect** requests removal from the Core and is disabled while that Core is on air; the tooltip directs you to try again when transmission stops. An empty client list means no apps are connected to that server. A server unavailable reason means the Core lacks that TCI capability. A listed connection and subscriptions do not confirm successful audio reception or permission to transmit.
+
+## Trace audio levels on the desktop
+
+Select a slice and open **Tools > Audio Chain…**. The RX heading identifies
+the slice you had selected when you opened the window. To compare two
+receivers, select the other slice and open a second window.
+
+The rows show peaks in dBFS. Follow the signal from **Demodulated** through
+**EQ**, **AGC** and **After NR** to **Output**. If **EQ · after NR** appears,
+the EQ reading comes after noise reduction even though its row stays near
+the top. The transmit rows show the microphone, EQ, CFC, compressor, leveler
+and ALC. The inspector only measures. It leaves the receive gain, EQ curve
+and microphone profile alone.
+
+| What you see | What to check |
+|---|---|
+| **OVER** | The peak reached or exceeded 0 dBFS. Find the first stage where it appeared. If that stage has a bypass, compare with it off before changing the next stage. |
+| **Bypassed** | The stage is off or the mode bypasses it. |
+| **Idle** on TX | Normal while receiving. Use the local audio check below to inspect a microphone off the air. |
+| **Slice control required** | Select a slice you control. A listener can hear a slice without being able to inspect or edit it. |
+| **Waiting**, **Unavailable** or **No fresh data** | Confirm the receiver is running and check the connection. A missing reading tells you nothing about the level. |
+
+For a remote desktop, pair with a compatible Core. The Core supplies the
+measurements. RX needs control of that slice. TX readings need the device
+that holds transmit control. If the rows stay blank, check the versions on
+both computers and the control indicators first.
+
+## Compare receive EQ on one slice
+
+Receive EQ starts off. For a listening comparison, choose a steady voice
+signal, keep the speaker volume modest and make one small change at a time.
+
+1. Choose **Tools > RX Equalizer…**. Check the slice number and **Shared
+   default** or **Override** in the title. A change to the shared default
+   affects every slice on the Core that follows it.
+2. Select **Edit slice override** to work on this receiver alone. The first
+   override starts with the shared curve. If you have used an override
+   before, check the existing curve when the editor reopens.
+3. Choose **Graphic · Legacy** for ten frequency bands or **Parametric** to
+   adjust the frequency, gain and width of individual points. Select
+   **Enable RX EQ** and make the change. **Undo** and **Redo** belong to this
+   editor. Your transmit EQ and microphone profiles keep their own settings.
+4. Toggle **Bypass this slice** to hear the same signal without EQ.
+   Clear bypass to hear the EQ again. To move the EQ from before AGC to
+   after both AGC and noise reduction, select **After AGC and NR**.
+5. Clear **Edit slice override** to follow the shared default again.
+   The slice's bypass switch still applies.
+
+A newly added slice follows the same shared default or gets an independent
+copy of the source slice's override. It also inherits the bypass choice.
+Receive EQ operates in LSB, USB, DSB, AM, SAM, FM, CWL and CWU. A switch to a
+digital mode bypasses it without erasing the curve.
+
+## Read the EQ spectrum and check the microphone off the air
+
+In **Tools > RX Equalizer…** or **Tools > TX Equalizer...**, choose
+**Parametric** and turn on **Spectrum**. The trace starts off. Check its
+label for the measurement point, **RX after NR** or **TX after ALC /
+modulation**. The trace shows the signal at that point. The editable curve
+shows the gain you asked the equalizer to apply.
+
+- **Live** means readings are arriving. **Waiting** means none has arrived
+  yet. **Held** means the displayed trace is old.
+- **Peak hold** keeps the highest level at each frequency. Choose a decay
+  in dB/s or use zero to retain the peaks until you clear the hold.
+- **Floor** sets the bottom of the display. The floor beside **live** is
+  measured from the quieter part of the current spectrum. Moving the display
+  floor leaves audio gain unchanged.
+
+On a desktop connected directly to the radio, return to receive, leave
+**TUNE** off and turn off **VOX**. In the TX parametric editor, select
+**TX Audio Check**. Speak normally and look for a **live** trace. You can
+open **Audio Chain…** alongside it. The check runs the transmit audio
+processing and blocks transmission while active. Clear **TX Audio Check**
+when finished. Closing the editor also stops the check.
+
+This check needs an available transmit audio path on the local computer.
+It tests audio up to the indicated processing point. It cannot establish
+RF output, antenna match or on-air audio quality. See
+[Set TX equalization](14-voice-profiles.md#set-tx-equalization) for profile
+and curve editing.
+
+## Use temporary transmit audio trims
+
+Open **Tools > TX Audio Guards…** while receiving. **Microphone drive**,
+**TX EQ**, **CFC** and **Compressor** are independent switches on the Core.
+All four start off. Enabling a guard leaves the corresponding processor's
+on/off setting alone.
+
+A guard reduces its stage in small steps after repeated high peaks. A
+negative dB value shows the temporary reduction. When there is enough
+headroom again, the reduction eases back toward zero. The saved gains
+stay unchanged. Guards apply to voice modes during transmit or a local
+**TX Audio Check**. They stay out of tuning and two-tone tests.
+
+Trims clear at the end of a transmission or audio check. **Reset temporary
+trims** clears the current reductions and leaves the switches as you set
+them. Persistent high peaks can bring the reductions back. Check the
+earliest high stage in **Audio Chain…** before adding gain elsewhere.
+
+On a paired remote desktop, change the switches while receiving with
+transmit control and fresh Core readings. **No fresh data** leaves the
+controls unavailable. A reset also needs current transmit control. If
+**Reset unconfirmed** appears, check the holder and wait for a fresh
+reading before deciding whether to retry. Resetting trims neither takes
+control nor keys the radio.
+
+## Compare radio and WaveNode readings
+
+**RF Power** sets relative drive. Output in watts varies with the signal,
+especially on sideband. Hover over **Power** or **SWR** in the TX applet
+to check the source. When an operating Power Genius or RF-Kit amplifier supplies the
+main reading, **DRIVE** shows the radio's measured output. The time since
+the last power change tells you how long the value has stayed the same.
+The gauges clear on return to receive.
+
+**Tools > WaveNode…** reads a compatible external meter data source (MMIO).
+A provider must supply the measurements. Connecting a USB meter alone
+does not create a feed.
+
+### Add a local meter data source
+
+On a desktop using its built-in Core, open **Tools > Meter Data Sources
+(MMIO)…**. The following example uses a program on the same computer
+that publishes sensor readings as JSON. You can check the display with
+simulated readings while the radio stays in receive.
+
+1. Click **+ Add**. This immediately creates a source named **New data
+   source** and starts a receive-only UDP listener on the loopback address
+   `127.0.0.1`, port `9000`. Pick a different unused port if needed.
+2. Give the source a recognizable **Name**. Set **Connection type** to
+   **UDP listener**, **Format** to **JSON** and **Direction** to
+   **In (receive)**. Keep **Host** at `127.0.0.1` for this test. Match the
+   **Port** to the destination your provider uses.
+3. Click **Apply changes** to restart the source. Select it again and check
+   **Values received**. For example, the provider could send this simulated
+   sensor 1 report once a second, one JSON object per UDP datagram.
+
+```json
+{"fwdpwr1":25.0,"refpwr1":1.0,"swr1":1.5}
+```
+
+Expect 25 W forward, 1 W reflected and SWR 1.50. The names must match
+exactly. A nested object produces different names. If the list is empty,
+check that the sender and listener agree on the address, port and format.
+To verify the feed, vary the simulated values and check the live panel
+below. Stop the sender after the test. Select the test source and click
+**Remove** if you do not want it to start again.
+
+For an existing provider, match its actual connection type and format.
+The editor also offers **TCP listener**, **TCP client** and **Serial**.
+For a serial feed, match **Serial device** and **Baud rate**. Serial input
+requires a build with Qt Serial Port. Keep meter inputs on **In (receive)**.
+
+### Use a provider on a headless Core
+
+The Core owner can set `NEREUS_WAVENODE_MMIO=1` in the `nereusd` service
+environment. This starts **all** MMIO sources already configured in that
+Core profile. Review the saved connections and directions first. Restart
+the service only while the station is idle. To stop loading those sources,
+remove the variable and restart at the next idle interval.
+
+A paired desktop can read the station's WaveNode data. The remote window
+cannot create endpoints on the Core. Setting the variable alone leaves
+the list empty if the Core has no configured providers.
+
+### Show the readings on a panel or meter
+
+1. Open **Tools > WaveNode…**. Choose the provider and a sensor from
+   **Sensor 1** through **Sensor 4**. Look for **MMIO · live** and compare the
+   forward and reflected watts with the provider. Select **Round** to switch
+   away from the crossed needles. Check the scale as the values change.
+2. Keep the panel visible and hover over **Power** or **SWR** in the TX
+   applet. The WaveNode report appears alongside the main source. The main
+   gauge keeps its radio or amplifier reading.
+3. For a permanent panel, choose **Containers > New Container...** or
+   **Containers > Edit Container**, select **WaveNode** under **Available**,
+   click **Add →**, then **Apply**. Check the live panel after applying.
+4. To reuse a reading, right-click the provider in the live WaveNode panel
+   and select **Copy MMIO source UUID**. Use this full identifier for a
+   remote source. In the container editor select a meter with **Advanced
+   bindings** and paste the ID into **MMIO source UUID**.
+   For sensor 1, enter **fwdpwr1**, **refpwr1** or **swr1** in **MMIO
+   variable**. Change the final digit for another sensor. Apply and check
+   the source and units. See [container setup](10-customize.md#create-and-configure-a-source-associated-container)
+   for layout and display options.
+
+The panel needs both power readings to draw the needles. A dash for SWR
+means no valid ratio is available. Measurements expire after two seconds
+and can disappear sooner if the remote link stops updating. Check the
+provider, sensor and variable names if **No fresh measurements** persists.
+A missing value is different from a measured zero.
+
+For a bench check, compare a known feed with the panel and a bound meter.
+Pause that test feed and verify that the readings clear, then resume it.
+For a discrepancy, record the desktop and Core builds, provider, sensor,
+units and simultaneous values. A simulated feed checks the display and
+data path. A physical sensor still needs a comparison with a reference
+meter before you rely on its accuracy.
 
 ## Try the HF-Auto meter on the desktop
 
