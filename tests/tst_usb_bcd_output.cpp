@@ -1,5 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// no-port-check: NereusSDR-original fake FTDI transport and paired Core tests.
+// =================================================================
+// tests/tst_usb_bcd_output.cpp  (NereusSDR)
+// Ported from Thetis source:
+//   Project Files/Source/Console/CAT/UsbBCDCable.cs, original licence below
+// =================================================================
+// Modification history (NereusSDR):
+//   2026-12-08 — Sigi (DH1KLM), band table regression cases (#860).
+//   2026-12-12 — J.J. Boyd (KG4VCF), assisted by OpenAI Codex. Adapted
+//                 for local and paired Core use on Windows, macOS and
+//                 Linux. Restored the source notice and provenance.
+// =================================================================
+//=================================================================
+// UsbBCDCable.cs
+//=================================================================
+// Thetis is a C# implementation of a Software Defined Radio.
+// Copyright (C) 2010-2023  Doug Wigley
+//
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation; either version 2
+// of the License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program; if not, write to the Free Software
+// Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+//
+// You may contact us via email at: sales@flex-radio.com.
+// Paper mail may be sent to: 
+//    FlexRadio Systems
+//    8900 Marybank Dr.
+//    Austin, TX 78750
+//    USA
+//
+
 #include "MultiDeviceHarness.h"
 #include "core/OcMatrix.h"
 #include "core/accessories/UsbBcdOutput.h"
@@ -70,6 +108,7 @@ private slots:
     void init() { AppSettings::instance().clear(); }
     void cleanup() { AppSettings::instance().clear(); }
 
+    // From Thetis UsbBCDCable.cs:381-462 [v2.10.3.15]
     void thetisBandTable()
     {
         const QList<Band> bands{Band::Band160m, Band::Band80m, Band::Band40m, Band::Band30m,
