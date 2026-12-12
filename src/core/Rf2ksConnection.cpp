@@ -223,18 +223,8 @@ void Rf2ksConnection::connectToAmp(const QString& host, quint16 port)
     // boundary, including A -> B without an intervening disconnect().
     m_pollTimer.stop();
     m_reconnectTimer.stop();
-    ++m_generation;
-
     // Abort and detach every old-target request before issuing B's /info.
-    // Generation checking in onReplyFinished remains the second line of
-    // defence if an abort races a queued finished delivery.
-    const auto priorReplies = m_inFlight;
-    m_inFlight.clear();
-    for (QNetworkReply* reply : priorReplies) {
-        if (reply) {
-            reply->abort();
-        }
-    }
+    retireRequests();
 
     if (m_connected) {
         m_connected = false;
@@ -266,16 +256,9 @@ void Rf2ksConnection::connectToAmp(const QString& host, quint16 port)
 void Rf2ksConnection::disconnect()
 {
     m_operatorDisconnected = true;
-    ++m_generation;
     m_pollTimer.stop();
     m_reconnectTimer.stop();
-    const auto replies = m_inFlight;
-    for (QNetworkReply* reply : replies) {
-        if (reply) {
-            reply->abort();
-        }
-    }
-    m_inFlight.clear();
+    retireRequests();
     if (m_connected) {
         m_connected = false;
         m_connectedSinceMs = 0;
@@ -363,6 +346,20 @@ void Rf2ksConnection::issueGet(const QString& path)
     reply->setProperty("rfkitPath", path);
     reply->setProperty("startedMs", QDateTime::currentMSecsSinceEpoch());
     trackReply(reply);
+}
+
+void Rf2ksConnection::retireRequests()
+{
+    // Invalidate the tag first. An abort may deliver finished synchronously,
+    // and cannot cancel a completion already queued for the previous session.
+    ++m_generation;
+    const auto replies = m_inFlight;
+    m_inFlight.clear();
+    for (QNetworkReply* reply : replies) {
+        if (reply) {
+            reply->abort();
+        }
+    }
 }
 
 void Rf2ksConnection::trackReply(QNetworkReply* reply)
@@ -517,6 +514,10 @@ void Rf2ksConnection::markPollFailure()
         // retry schedule stretched to 60 s while the poller carried on
         // hammering every few hundred ms.  Codex review, PR #291.
         m_pollTimer.stop();
+        m_connectedSinceMs = 0;
+        // A delayed power or identity reply must not refresh the meters
+        // or bring back a failed session during the reconnect backoff.
+        retireRequests();
         QPointer<Rf2ksConnection> self(this);
         emit disconnected();
         if (!self) {
@@ -553,16 +554,9 @@ void Rf2ksConnection::refuseIdentity(const QString& device)
     // Retire this session exactly as disconnect() does: nothing in flight
     // may revive it, and no retry is scheduled.
     m_operatorDisconnected = true;
-    ++m_generation;
     m_pollTimer.stop();
     m_reconnectTimer.stop();
-    const auto replies = m_inFlight;
-    m_inFlight.clear();
-    for (QNetworkReply* reply : replies) {
-        if (reply) {
-            reply->abort();
-        }
-    }
+    retireRequests();
     const QString reason = device.isEmpty()
         ? QStringLiteral("The device at this address did not say it is an RF-Kit RF2K-S amplifier.")
         : QStringLiteral("The device at this address is not an RF-Kit RF2K-S amplifier. "

@@ -53,6 +53,9 @@ public:
                 }
                 const QString path = parsePath(req);
                 ++m_requestCount;
+                if (path == QStringLiteral("/power")) {
+                    emit powerRequested();
+                }
                 if (m_delayMs > 0) {
                     QTimer::singleShot(m_delayMs, sock, [this, sock, path] {
                         respond(sock, path);
@@ -69,6 +72,9 @@ public:
     void setAnswering(bool on) { m_answering = on; }
     int  requestCount() const { return m_requestCount; }
     void resetRequestCount() { m_requestCount = 0; }
+
+signals:
+    void powerRequested();
 
 private:
     void respond(QTcpSocket* sock, const QString& path) {
@@ -101,6 +107,9 @@ private:
         if (path == "/info") {
             return infoBody;
         }
+        if (path == QStringLiteral("/power")) {
+            return R"({"forward":{"value":25},"swr":{"value":1.5}})";
+        }
         if (path == "/operate-mode") { return R"({"operate_mode":"OPERATE"})"; }
         return "{}";
     }
@@ -116,6 +125,7 @@ private slots:
     void lateReplyAfterDisconnectDoesNotRevive();
     void lateReplyFromPreviousHostDoesNotApply();
     void pollingStopsWhenTheLinkIsDeclaredDown();
+    void pendingPowerCannotRefreshADroppedLink();
     // R-R3-47: identity admission (the Core's), and the local default.
     void identityAdmissionAdmitsAnRf2ks();
     void identityAdmissionRefusesAnotherDevice();
@@ -209,6 +219,39 @@ void Rf2ksConnectionLifecycleTest::pollingStopsWhenTheLinkIsDeclaredDown()
              "poll timer still running after the link was declared down; "
              "the poller keeps hammering a dead amp for the whole backoff "
              "window");
+}
+
+void Rf2ksConnectionLifecycleTest::pendingPowerCannotRefreshADroppedLink()
+{
+    ControllableAmpServer server;
+    Rf2ksConnection conn;
+    conn.setAutoReconnect(false);
+    conn.setPollIntervalMs(250);
+    QSignalSpy readings(&conn, &Rf2ksConnection::powerUpdated);
+    QSignalSpy dropped(&conn, &Rf2ksConnection::disconnected);
+    // The GET reached the amp but the reply is still outstanding when
+    // the other requests fail. A late answer must not revive its meters.
+    const auto dropBeforeReply = connect(&server, &ControllableAmpServer::powerRequested,
+                                        &conn, [&conn] {
+        conn.testMarkPollFailure();
+        conn.testMarkPollFailure();
+        conn.testMarkPollFailure();
+    });
+    conn.connectToAmp(QStringLiteral("127.0.0.1"), server.port());
+    QTRY_COMPARE_WITH_TIMEOUT(dropped.count(), 1, 3000);
+    QTRY_COMPARE_WITH_TIMEOUT(conn.testInFlightReplyCount(), 0, 3000);
+    QVERIFY(!conn.isConnected());
+    QCOMPARE(conn.connectedSinceMs(), 0);
+    QCOMPARE(readings.count(), 0);
+    QVERIFY(!conn.lastPower().forwardValid);
+
+    // A new session must still accept the very same report.
+    QObject::disconnect(dropBeforeReply);
+    conn.connectToAmp(QStringLiteral("127.0.0.1"), server.port());
+    QTRY_VERIFY_WITH_TIMEOUT(!readings.isEmpty(), 3000);
+    QVERIFY(conn.isConnected());
+    QVERIFY(conn.lastPower().forwardValid);
+    QCOMPARE(conn.lastPower().forwardW, 25);
 }
 
 void Rf2ksConnectionLifecycleTest::identityAdmissionAdmitsAnRf2ks()
