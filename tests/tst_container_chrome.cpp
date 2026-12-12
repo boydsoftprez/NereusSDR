@@ -37,6 +37,7 @@
 #include "gui/containers/ContainerManager.h"
 #include "gui/containers/ContainerWidget.h"
 #include "gui/containers/WorkspaceHeader.h"
+#include "gui/containers/WorkspaceSwitchCover.h"
 #include "gui/containers/FloatingContainer.h"
 #include "gui/containers/ContainerWorkspaceStore.h"
 #include "gui/containers/ContainerDocumentCodec.h"
@@ -85,6 +86,39 @@ class TstContainerChrome : public QObject
         QVERIFY(pixels.save(dir + "/" + name + ".png"));
     }
   private slots:
+    void rapidWorkspaceSwitchesReleaseSnapshotsEvenWhenAFloatingPanelCloses()
+    {
+        QWidget window;
+        QPushButton control(QStringLiteral("Test"), &window);
+        window.resize(320, 160);
+        window.show();
+        auto tool = std::make_unique<QWidget>(&window, Qt::Tool);
+        tool->resize(200, 100);
+        tool->show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(QTest::qWaitForWindowExposed(tool.get()));
+
+        const QString platform = QGuiApplication::platformName();
+        const bool covers = !qEnvironmentVariableIntValue("NEREUS_NO_SWITCH_COVER")
+            && platform != QLatin1String("offscreen") && platform != QLatin1String("minimal");
+        QSignalSpy clicks(&control, &QPushButton::clicked);
+        for (int i = 0; i < 3; ++i) {
+            WorkspaceSwitchCover::begin();
+            WorkspaceSwitchCover::switchFinished();
+            QCOMPARE(WorkspaceSwitchCover::active(), covers);
+            if (i == 0) {
+                tool.reset();
+            }
+            WorkspaceSwitchCover::noteGpuActivity();
+            QTest::mouseClick(&control, Qt::LeftButton);
+            QCOMPARE(clicks.count(), i + 1);
+        }
+        QTRY_VERIFY(!WorkspaceSwitchCover::active());
+        QVERIFY(window.isVisible());
+        QTest::mouseClick(&control, Qt::LeftButton);
+        QCOMPARE(clicks.count(), 4);
+    }
+
     // In the workspace look a container follows focusChanged. Destroying one
     // clears the focus after its layout has gone, whether the focus is on the
     // container or on something inside it.
