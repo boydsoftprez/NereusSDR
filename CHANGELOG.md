@@ -51,6 +51,11 @@
 
 ### Receive
 
+- **Keep the last FFT size adjustment.** In **Display > FFT & Engine**,
+  closing Settings immediately after a key press or a click in the slider
+  track saves the last **Fixed** size. Clicking the selected sizing mode
+  again keeps it highlighted. Disconnecting cancels any pending change.
+  ([#296](https://github.com/boydsoftprez/NereusSDR/issues/296))
 - **Choose how a new slice opens.** Under **File > Settings… > General >
   New Slice**, set the band, mode, filter, AGC, AGC-T, offset, noise
   controls, squelch, tuning step and volume for **+RX**, **Ctrl+R** and

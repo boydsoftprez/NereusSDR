@@ -8,6 +8,8 @@
 // behaviour rules consulted while implementing visibility wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//                 Issue #296, finish a pending FFT size edit on Setup close.
 //   2026-11-17 - Diagnostics > Export / Import's Open TX Profile... selects
 //                the TX Profile page. Brian Sutton (W4KZO), AI-assisted via
 //                xAI Grok.
@@ -916,7 +918,11 @@ void SetupDialog::ensureDisplaySourceSet(QWidget* hostParent)
     m_displaySourceHost = new QWidget(hostParent ? hostParent : this);
     m_displaySourceHost->setObjectName(QStringLiteral("displayBoundSourceOwners"));
     m_displaySourceHost->hide();
-    m_displaySourcePages.insert(QStringLiteral("spectrum"), new SpectrumDefaultsPage(m_model, m_displaySourceHost));
+    auto* spectrum = new SpectrumDefaultsPage(m_model, m_displaySourceHost);
+    m_displaySourcePages.insert(QStringLiteral("spectrum"), spectrum);
+    // Finish on normal close while the page and its window handlers are live.
+    // Parent destruction during session teardown must not invoke the handlers.
+    connect(this, &QDialog::finished, spectrum, &SpectrumDefaultsPage::finishFftSizeEdit);
     m_displaySourcePages.insert(QStringLiteral("waterfall"), new WaterfallDefaultsPage(m_model, m_displaySourceHost));
     m_displaySourcePages.insert(QStringLiteral("grid"), new GridScalesPage(m_model, m_displaySourceHost));
     m_displaySourcePages.insert(QStringLiteral("view"), new Display3DSetupPage(m_model ? m_model->spectrumWidget() : nullptr, m_displaySourceHost));
