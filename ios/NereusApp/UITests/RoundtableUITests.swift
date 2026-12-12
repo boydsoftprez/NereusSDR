@@ -25,6 +25,8 @@
 // 2026-12-12: Launch the band fixture fresh, check LIVE and SAVE as a pair,
 // and verify Back both at each room's minimum and above both minima.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-12: Check the last small lift and hide both controls before LIVE reaches the scale.
+// J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
 import XCTest
 
@@ -385,7 +387,7 @@ final class RoundtableUITests: XCTestCase {
         XCTAssertEqual(holdLog(app), "none")
     }
 
-    /// The recorder buttons lift together. Tags, the talker card and the flag hide
+    /// The recorder buttons lift and hide together. Tags, the talker card and the flag hide
     /// whole when the edge would cut them. Everything returns at the smallest height.
     @MainActor
     func testWhatTheSheetEdgeWouldCutIsHiddenWhole() throws {
@@ -405,24 +407,40 @@ final class RoundtableUITests: XCTestCase {
         let tagFrame = tag.frame
         let liveFrame = liveButton.frame
         let saveFrame = saveButton.frame
+        let strip = app.descendants(matching: .any)["dsr.strip"]
+        XCTAssertTrue(strip.exists)
+        let waterfallTop = strip.frame.minY
+        XCTAssertGreaterThanOrEqual(liveFrame.minY, waterfallTop)
         let flag = app.descendants(matching: .any)["flagA"]
         XCTAssertTrue(flag.exists)
         let flagFrame = flag.frame
+        let tuned = flag.label
+        print("Waterfall top \(waterfallTop), initial LIVE \(liveFrame), SAVE \(saveFrame)")
+        try save("roundtable-ui-edge-initial")
         let sheet = try openSheet(app)
         let handle = app.buttons["roundtableHandle"]
         XCTAssertTrue(handle.waitForExistence(timeout: 10))
-        // With room above the edge both controls move by the same amount (D22).
-        moveEdge(of: sheet, handle: handle, to: saveFrame.midY)
+        // At SAVE's foot there is room to lift both controls slightly (D22).
+        moveEdge(of: sheet, handle: handle, to: saveFrame.maxY)
         waitUntil("LIVE and SAVE did not lift clear of the sheet") {
             liveButton.exists && saveButton.exists && saveButton.frame.maxY <= sheet.frame.minY
         }
         let liftedLive = liveButton.frame
         let liftedSave = saveButton.frame
+        XCTAssertGreaterThanOrEqual(liftedLive.minY, waterfallTop, "LIVE covers the frequency scale")
         XCTAssertLessThan(liftedLive.maxY, liftedSave.minY)
         XCTAssertLessThan(liftedSave.minY, saveFrame.minY)
         XCTAssertEqual(liftedSave.minY - liftedLive.minY, saveFrame.minY - liveFrame.minY, accuracy: 1)
         XCTAssertEqual(liftedLive.height, liveFrame.height, accuracy: 1)
         XCTAssertEqual(liftedSave.height, saveFrame.height, accuracy: 1)
+        print("Lifted at sheet top \(sheet.frame.minY), LIVE \(liftedLive), SAVE \(liftedSave)")
+        try save("roundtable-ui-edge-lift")
+        // Through SAVE's middle, lifting the pair would put LIVE on the frequency scale.
+        moveEdge(of: sheet, handle: handle, to: saveFrame.midY)
+        waitUntil("both buttons must hide when they cannot fit inside the waterfall") {
+            !liveButton.exists && !saveButton.exists
+        }
+        print("Both hidden at sheet top \(sheet.frame.minY)")
         try save("roundtable-ui-edge-save")
         // Through the tag row: the tag is hidden.
         moveEdge(of: sheet, handle: handle, to: tagFrame.midY)
@@ -447,6 +465,7 @@ final class RoundtableUITests: XCTestCase {
                 && abs(saveButton.frame.minY - saveFrame.minY) <= 1
         }
         waitUntil("the flag did not come back at the smallest height") { flag.exists }
+        XCTAssertEqual(flag.label, tuned, "moving the sheet tuned the slice")
         XCTAssertLessThanOrEqual(card.frame.maxY, sheet.frame.minY, "the card is above the sheet")
         try save("roundtable-ui-edge-smallest")
         XCTAssertEqual(holdLog(app), "none")

@@ -35,6 +35,8 @@
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-11-18: A hidden flag takes no drag. J.J. Boyd (KG4VCF), AI-assisted via
 // Anthropic Claude Code.
+// 2026-12-12: Exercise the waterfall boundary for LIVE and SAVE as a pair.
+// J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
 import Foundation
 import NereusBand
@@ -549,15 +551,36 @@ struct RoundtableSheetTests {
         #expect(model.roundtableSheetDragged == nil)
     }
 
-    @Test("the recorder buttons stay above the Roundtable edge when there is room")
+    @Test("LIVE and SAVE stay inside the waterfall and move together above the sheet")
     func liftedRecorderControls() throws {
         let place = DsrStripPlace(waterfall: CGRect(x: 0, y: 200, width: 350, height: 400), trailingInset: 0)
-        let edge = RoundtablePanelEdge(top: place.save.midY)
-        let live = try #require(place.recorderControl(place.live, edge: edge))
-        let save = try #require(place.recorderControl(place.save, edge: edge))
-        #expect(live.maxY < save.minY && save.maxY < edge.top)
-        #expect(place.recorderControl(place.live, edge: nil) == place.live)
-        #expect(place.recorderControl(place.save, edge: .init(top: 0)) == nil)
+        // Two 22-point buttons, 4 points apart, with 3 clear above the sheet.
+        // A lift of 5 points leaves LIVE exactly at the waterfall's top.
+        for lift: CGFloat in [0, 3, 5] {
+            let edge = RoundtablePanelEdge(top: place.save.maxY + 3 - lift)
+            let live = try #require(place.recorderControl(place.live, edge: edge))
+            let save = try #require(place.recorderControl(place.save, edge: edge))
+            #expect(live == place.live.offsetBy(dx: 0, dy: -lift))
+            #expect(save == place.save.offsetBy(dx: 0, dy: -lift))
+            #expect(live.minY >= place.waterfall.minY)
+            #expect(live.maxY < save.minY && save.maxY + 3 == edge.top)
+        }
+    }
+
+    @Test("both recorder buttons hide before LIVE crosses the frequency scale and both return")
+    func recorderControlsNeedRoomForBoth() {
+        let place = DsrStripPlace(waterfall: CGRect(x: 0, y: 200, width: 350, height: 400), trailingInset: 0)
+        let beside = RoundtablePanelEdge(top: place.save.midY, minX: 0, maxX: place.live.minX)
+        for button in [place.live, place.save] {
+            #expect(place.recorderControl(button, edge: nil) == button)
+            #expect(place.recorderControl(button, edge: beside) == button)
+            // Just short of the required 51 points, the old overlap at SAVE's
+            // midpoint, then a sheet covering the waterfall and the entire band.
+            for top in [place.waterfall.minY + 50.75, place.save.midY, place.waterfall.minY, 0] {
+                #expect(place.recorderControl(button, edge: .init(top: top)) == nil)
+            }
+            #expect(place.recorderControl(button, edge: .init(top: place.save.maxY + 60)) == button)
+        }
     }
 
     @Test("the earlier turns show at full height only, on your own frequency")
@@ -628,7 +651,7 @@ struct RoundtableSheetTests {
         #expect(!edge(.full).cuts(card), "full covers it, as before")
     }
 
-    @Test("LIVE, SAVE and the clock: the one the edge runs through is hidden, the rest stay")
+    @Test("which original recorder frames the sheet cuts before LIVE and SAVE are placed together")
     func panelEdgeRecorderButtons() {
         // The waterfall from 300 to 600 on a 390-point band: LIVE 305 to 327, SAVE 331 to 353, the clock at the foot.
         let place = DsrStripPlace(waterfall: CGRect(x: 0, y: 300, width: 390, height: 300), trailingInset: 0)
@@ -636,7 +659,7 @@ struct RoundtableSheetTests {
         #expect(place.save == CGRect(x: 390 - 44 + 3, y: 331, width: 38, height: 22))
         let throughSave = RoundtablePanelEdge(top: 342, minX: 0, maxX: 390)
         #expect(throughSave.cuts(place.save))
-        #expect(!throughSave.cuts(place.live), "LIVE above the edge stays")
+        #expect(!throughSave.cuts(place.live), "the original LIVE frame is above the edge")
         #expect(!throughSave.cuts(place.clock), "the clock under the sheet is covered, not hidden")
         let throughLive = RoundtablePanelEdge(top: 316, minX: 0, maxX: 390)
         #expect(throughLive.cuts(place.live) && !throughLive.cuts(place.save))
