@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/AppSettings.h"
+#include "core/ConnectionState.h"
+#include "core/hotkeys/HotKeyBindings.h"
+#include "gui/MainWindow.h"
 #include "gui/hotkeys/devices/AndromedaPanel.h"
+#include "models/RadioModel.h"
+#include "models/SliceModel.h"
 #include <QAbstractButton>
 #include <QComboBox>
 #include <QCheckBox>
@@ -287,6 +292,78 @@ private slots:
     }
 
 
+    void defaultEncoderTurnsRespectSliceControlLimits()
+    {
+        AppSettings& settings = AppSettings::instance();
+        settings.setValue(QStringLiteral("Controller/Andromeda/Enabled"), QStringLiteral("False"));
+        settings.setValue(QStringLiteral("Controller/Andromeda/Transport"), QStringLiteral("USB"));
+        MainWindow window{RemoteStationOptions{}, nullptr, MainWindow::ConnectionStartup::Deferred};
+        AndromedaPanel* const panel = window.findChild<AndromedaPanel*>();
+        QVERIFY(panel != nullptr);
+
+        RadioModel* const radio = window.radioModel();
+        radio->setBoardForTest(HPSDRHW::Saturn);
+        radio->configureStreamPool(5, 5, 192000);
+        radio->setConnectionStateForTest(ConnectionState::Connected);
+        SliceModel* const sliceA = radio->sliceById(radio->addSlice(QStringLiteral("pan-0")));
+        SliceModel* const sliceB = radio->sliceById(radio->addSlice(QStringLiteral("pan-0")));
+        QVERIFY(sliceA != nullptr);
+        QVERIFY(sliceB != nullptr);
+        radio->setActiveSlice(1);
+        QCOMPARE(radio->activeSlice(), sliceB);
+
+        struct Encoder {
+            int number;
+            SliceModel* slice;
+            void (SliceModel::*set)(int);
+            int (SliceModel::*get)() const;
+            int interior;
+            int min;
+            int max;
+            int step;
+        };
+        const std::array encoders{
+            Encoder{2, sliceA, &SliceModel::setAgcThreshold, &SliceModel::agcThreshold, -150, -160, 2, 1},
+            Encoder{4, sliceB, &SliceModel::setAgcThreshold, &SliceModel::agcThreshold, -150, -160, 2, 1},
+            Encoder{9, sliceB, &SliceModel::setRitHz, &SliceModel::ritHz, 0, -10'000, 10'000, 10},
+            Encoder{10, sliceB, &SliceModel::setXitHz, &SliceModel::xitHz, 0, -10'000, 10'000, 10},
+        };
+
+        HotKeyBindings* const bindings = window.hotKeyBindings();
+        bindings->setEnabled(true);
+        // Inject signed encoder events where the panel hands them to MainWindow.
+        for (const auto& [number, slice, set, get, interior, min, max, step] : encoders) {
+            (slice->*set)(interior);
+            panel->control(1, number, -1);
+            QCOMPARE((slice->*get)(), interior - step);
+            panel->control(1, number, 2);
+            QCOMPARE((slice->*get)(), interior + step);
+
+            (slice->*set)(min + step);
+            panel->control(1, number, -3);
+            QCOMPARE((slice->*get)(), min);
+            panel->control(1, number, -1);
+            QCOMPARE((slice->*get)(), min);
+            panel->control(1, number, 2);
+            QCOMPARE((slice->*get)(), min + 2 * step);
+
+            (slice->*set)(max - step);
+            panel->control(1, number, 3);
+            QCOMPARE((slice->*get)(), max);
+            panel->control(1, number, 1);
+            QCOMPARE((slice->*get)(), max);
+            panel->control(1, number, -2);
+            QCOMPARE((slice->*get)(), max - 2 * step);
+        }
+
+        bindings->setEnabled(false);
+        for (const auto& [number, slice, set, get, interior, min, max, step] : encoders) {
+            (slice->*set)(interior);
+            panel->control(1, number, 1);
+            QCOMPARE((slice->*get)(), interior);
+        }
+    }
+
     void usbDoesNotRequireAnAnanModelOrRadioAssignment()
     {
         auto& settings = AppSettings::instance();
@@ -308,8 +385,19 @@ private slots:
 #endif
     }
 
+    void tcpRegistrationIdentityAndDisconnect_data()
+    {
+        QTest::addColumn<bool>("sharedPort");
+        QTest::newRow("panel") << false;
+        QTest::newRow("panel and Ganymede") << true;
+    }
+
     void tcpRegistrationIdentityAndDisconnect()
     {
+        QFETCH(bool, sharedPort);
+        // Saturn sw_projects/P2_app/GanymedePAControl.c:66,83-90,168-178
+        // [@4b0b76f]. The PA controller reports on the same TCP connection.
+        const QByteArray otherDevice("ZZZS0301001;ZZGAc6e1f9a4-53b2-47d8-8c0e-2a7b5d14f963;");
         QTcpServer portProbe;
         QVERIFY(portProbe.listen(QHostAddress::LocalHost));
         const quint16 port = portProbe.serverPort();
@@ -332,10 +420,15 @@ private slots:
         QTcpSocket peer;
         peer.connectToHost(QHostAddress::LocalHost, port);
         QTRY_COMPARE(peer.state(), QAbstractSocket::ConnectedState);
+        if (sharedPort) {
+            peer.write(otherDevice);
+        }
         peer.write("ZZZU012;");
         peer.flush();
         QTest::qWait(20);
         QCOMPARE(controls.size(), 0);
+        QCOMPARE(connected.size(), 0);
+        QCOMPARE(peer.state(), QAbstractSocket::ConnectedState);
         peer.write("ZZZS0501001;ZZGA9f2b6c5a-4d7e-4c3b-9a21-3f8d0e6b12c4;ZZZE");
         peer.flush();
         QTRY_VERIFY(peer.bytesAvailable() > 0);
@@ -348,7 +441,11 @@ private slots:
         QCOMPARE(connected.size(), 1);
         QVERIFY(connected.at(0).at(0).toBool());
         QVERIFY(response.contains("ZZGA9f2b6c5a-4d7e-4c3b-9a21-3f8d0e6b12c4;"));
-        peer.write("513;ZZZP451;ZZZP450;");
+        peer.write("513;");
+        if (sharedPort) {
+            peer.write(otherDevice);
+        }
+        peer.write("ZZZP451;ZZZP450;");
         peer.flush();
         QTRY_COMPARE(controls.size(), 3);
         QCOMPARE(controls.at(0), (QList<QVariant>{1, 1, -3}));

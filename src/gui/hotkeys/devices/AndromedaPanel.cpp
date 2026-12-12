@@ -35,6 +35,7 @@ namespace NereusSDR {
 namespace {
 
 constexpr auto kPrefix = "Controller/Andromeda/";
+// Saturn sw_projects/P2_app/g2v2panel.c:48,178-184 [@4b0b76f].
 constexpr auto kRegistration = "9f2b6c5a-4d7e-4c3b-9a21-3f8d0e6b12c4";
 constexpr int kBufferLimit = 4096;
 constexpr int kFrameLimit = 128;
@@ -609,6 +610,8 @@ void AndromedaPanel::refresh()
     if (port.isEmpty()) { setStatus(tr("Select the panel serial port")); return; }
     auto serial = std::make_unique<QSerialPort>();
     serial->setPortName(port);
+    // Andromeda 9600 8N1, no flow control. deskHPSDR src/rigctl_menu.c:206-209
+    // and src/rigctl.c:5379-5395 [@f3d857c].
     serial->setBaudRate(9600);
     serial->setDataBits(QSerialPort::Data8);
     serial->setParity(QSerialPort::NoParity);
@@ -681,8 +684,19 @@ void AndromedaPanel::receive(QIODevice* device)
         for (const char ch : data) { digits = digits && ch >= '0' && ch <= '9'; }
         if (!digits) { continue; }
         const int value = data.toInt();
+        // Saturn sw_projects/P2_app/catmessages.c:109-120,234-244 [@4b0b76f]
+        // defines the version fields and widths. Panel identities follow
+        // g2v2panel.c:335-351 [@4b0b76f] and deskHPSDR src/rigctl.c:3710-3726
+        // [@f3d857c] for the original USB console.
         if (op == "ZZZS" && data.size() == 7) {
             const int product = value / 100000;
+            // Saturn sw_projects/P2_app/GanymedePAControl.c:83-89,168-178
+            // [@4b0b76f]. This accessory announces itself on the same socket.
+            // Its version cannot register, replace or disconnect the panel.
+            constexpr int kGanymedeProduct = 3;
+            if (m_peer && product == kGanymedeProduct) {
+                continue;
+            }
             const bool valid = m_peer ? product == 5 || product == 4 : product == 1;
             if (!valid) {
                 setStatus(tr("Panel identity does not match the selected transport"));
@@ -690,12 +704,14 @@ void AndromedaPanel::receive(QIODevice* device)
                 return;
             }
             if (m_peer && !m_registered) {
+                // Saturn sw_projects/P2_app/g2v2panel.c:183-184 [@4b0b76f].
                 // p2app sends the version before the registration frame.
                 m_pendingTcpIdentity = value;
             } else {
                 identify(value);
             }
         } else if (m_identified) {
+            // Saturn sw_projects/P2_app/andromedacatmessages.c:45-91 [@4b0b76f].
             if ((op == "ZZZU" || op == "ZZZD") && data.size() <= 3) {
                 emit control(0, 0, op == "ZZZU" ? value : -value);
             } else if (op == "ZZZE" && data.size() == 3) {

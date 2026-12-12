@@ -4728,11 +4728,13 @@ void MainWindow::requestDesktopKey(DesktopStationController::Key key, bool on)
 {
     if (!desktopHosting()) { return; }
     const QPointer<MainWindow> self(this);
+    using Key = DesktopStationController::Key;
+    if (key == Key::PanelTune && m_desktopTakeDialog) { return; }
     if (m_desktopTakeDialog) { m_desktopTakeDialog->close(); }
     if (!self || !desktopHosting()) { return; }
     const QPointer<DesktopStationController> controller(m_desktopStationController);
-    using Key = DesktopStationController::Key;
-    const auto result = key == Key::Tune      ? controller->requestTune(on)
+    const auto result = key == Key::PanelTune ? controller->requestPanelTune()
+                      : key == Key::Tune      ? controller->requestTune(on)
                       : key == Key::TwoTone   ? controller->requestTwoTone(on)
                                               : controller->requestMox(on);
     if (!self || !controller || controller != m_desktopStationController) { return; }
@@ -4760,7 +4762,8 @@ void MainWindow::handleDesktopTakeResult(
     holder.onAir = question.holderKeyed;
     auto* dialog = new TakeTransmitDialog(holder, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
-    if (question.key == DesktopStationController::Key::Tune) {
+    if (question.key == DesktopStationController::Key::Tune
+        || question.key == DesktopStationController::Key::PanelTune) {
         dialog->detailLabel()->setText(question.holderKeyed
             ? tr("The other device is on the air. Taking over unkeys it before tuning.")
             : tr("The other device holds transmit. Take it to begin tuning."));
@@ -4773,7 +4776,8 @@ void MainWindow::handleDesktopTakeResult(
     }
     m_desktopTakeDialog = dialog;
     const QPointer<DesktopStationController> controller = m_desktopStationController;
-    connect(dialog, &QDialog::accepted, this, [this, controller, question] {
+    connect(dialog, &QDialog::accepted, this, [this, controller, question, dialog] {
+        if (m_desktopTakeDialog != dialog) { return; }
         m_desktopTakeDialog = nullptr;
         if (controller && controller == m_desktopStationController && desktopHosting()) {
             const QPointer<MainWindow> self(this);
@@ -4789,8 +4793,12 @@ void MainWindow::handleDesktopTakeResult(
         if (m_txApplet) { m_txApplet->syncDesktopKeyState(); }
         refreshContainerControls();
     });
-    connect(dialog, &QDialog::rejected, this, [this, question] {
+    connect(dialog, &QDialog::rejected, this, [this, controller, question, dialog] {
+        if (m_desktopTakeDialog != dialog) { return; }
         m_desktopTakeDialog = nullptr;
+        if (controller && question.key == DesktopStationController::Key::PanelTune) {
+            controller->rejectPanelTune(question.questionId);
+        }
         // TX badge take: cancelled, nothing changes.
         if (question.key == DesktopStationController::Key::Take
             && m_txBadgeTakeStage == TxBadgeStage::Transmit) {
@@ -12094,7 +12102,19 @@ void MainWindow::buildUI()
             return desktopOwnsTransmit() && m_radioModel->transmitModel().isTune();
         };
         hooks.requestDesktopMox = [this](bool on) { requestDesktopTransmit(false, on); };
-        hooks.requestDesktopTune = [this](bool on) { requestDesktopTransmit(true, on); };
+        hooks.requestDesktopTune = [this](bool on) {
+            // Consume the source before the request can emit synchronous
+            // signals. A nested applet or container press is its own intent.
+            if (std::exchange(m_dispatchingPanelTune, false)) {
+                if (on) {
+                    requestDesktopKey(DesktopStationController::Key::PanelTune, true);
+                } else if (m_desktopStationController) {
+                    m_desktopStationController->releasePanelTune();
+                }
+                return;
+            }
+            requestDesktopTransmit(true, on);
+        };
         // Fix wave (hosting 2-TONE parity): 2TONE asks as MOX does.
         hooks.requestDesktopTwoTone = [this](bool on) {
             requestDesktopKey(DesktopStationController::Key::TwoTone, on);

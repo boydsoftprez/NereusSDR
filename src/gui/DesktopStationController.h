@@ -21,7 +21,7 @@ class DesktopStationController final : public QObject {
 public:
     // TX badge take (JJ, 2026-09-30): Take takes transmit and keys nothing.
     // Fix wave (hosting 2-TONE parity): TwoTone starts the 2-tone test.
-    enum class Key { Mox, Tune, Take, TwoTone };
+    enum class Key { Mox, Tune, Take, TwoTone, PanelTune };
     enum class RequestState { Refused, NoChange, Pending, Ask };
 
     struct TakeQuestion {
@@ -72,6 +72,12 @@ signals:
 public:
     RequestResult requestMox(bool on);
     RequestResult requestTune(bool on);
+    // A panel can disappear while consent or a take is pending. Its release
+    // must leave every other source's question, pending key and live key alone.
+    RequestResult requestPanelTune();
+    bool panelTunePending() const;
+    void releasePanelTune();
+    void rejectPanelTune(quint64 questionId);
     /// Fix wave (hosting 2-TONE parity): the 2-tone test asks to take
     /// transmit as MOX and TUNE do. Off always stops the test, as the
     /// button did before.
@@ -115,7 +121,9 @@ private:
     QPointer<StepAttenuatorController> m_savingStepAtt;
     std::optional<TakeQuestion> m_question;
     quint64 m_intentGeneration{0};
-    bool m_keyTakeWaiting{false};  // a take that is to key, its callback still due
+    std::optional<Key> m_keyTakeWaiting;  // a take that is to key, its callback still due
+    quint64 m_panelTuneTag{0};
+    quint64 m_panelTuneGeneration{0};
     quint64 m_nextQuestionId{0};
     quint64 m_takeInFlight{0};
     quint64 m_nextTakeId{0};
