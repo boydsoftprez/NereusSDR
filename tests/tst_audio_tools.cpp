@@ -25,6 +25,37 @@ class AudioToolsTest : public QObject {
     Q_OBJECT
 private slots:
 #ifdef HAVE_WDSP
+    void rxMeterDistinguishesSilenceFromInvalidSamples()
+    {
+        constexpr int kChannel = 12;
+        constexpr int kSize = 1024;
+        constexpr int kRate = 48000;
+        OpenChannel(kChannel, kSize, kSize, kRate, kRate, kRate,
+                    0, 1, 0.010, 0.025, 0.000, 0.010, 1);
+        const auto closeChannel = qScopeGuard([] { CloseChannel(kChannel); });
+        std::array<float, kSize> inI{}, inQ{}, left{}, right{};
+        double peaks[5]{};
+        // The on-demand read returns the last block and requests the next.
+        // Check the pre-EQ probe, before any downstream gain processing.
+        unsigned stamp = NereusRequestRxPeaks(kChannel, peaks);
+        for (bool invalid : {false, true}) {
+            if (invalid) { inQ[kSize / 2] = std::numeric_limits<float>::quiet_NaN(); }
+            const unsigned start = stamp;
+            for (int block = 0; block < 16; ++block) {
+                int error = 0;
+                fexchange2(kChannel, inI.data(), inQ.data(), left.data(), right.data(), &error);
+                QCOMPARE(error, 0);
+                stamp = NereusRequestRxPeaks(kChannel, peaks);
+            }
+            QVERIFY(stamp != start);
+            if (invalid) {
+                QVERIFY(!std::isfinite(peaks[0]));
+            } else {
+                QCOMPARE(peaks[0], 0.0);
+            }
+        }
+    }
+
     void rxEqMeterPlacementDoesNotChangeAudio()
     {
         // As in tst_wdsp_nnr, use a channel outside WdspEngine's reserved

@@ -668,7 +668,11 @@ void AudioTools::poll(int id, bool samples, bool meters, bool guard)
         } else if (meters) {
             levels.resize(5);
             peaks = NereusRequestRxPeaks(channel, levels.data());
-            for (double& level : levels) { level = 20.0 * std::log10(std::max(level, 1e-12)); }
+            for (double& level : levels) {
+                if (std::isfinite(level)) {
+                    level = 20.0 * std::log10(std::max(level, 1e-12));
+                }
+            }
         }
         QMetaObject::invokeMethod(context, [this, self, guard, tx, rx, out, id, seq, peaks, epoch, start, rate, buffer, levels] {
             if (!self || epoch != m_epoch || m_time.elapsed() - start > kMaxAgeMs || !seq) { return; }
