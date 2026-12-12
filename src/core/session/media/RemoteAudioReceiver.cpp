@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original remote audio lifecycle and worker wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-12: Keep the receive worker's 2 ms timed wake on Windows.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Check native packet rescue against the current callback
 //               size. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Timestamp native playout with the queue at the time of
@@ -53,6 +55,10 @@
 #include <mutex>
 #include <numeric>
 #include <thread>
+#ifdef Q_OS_WIN
+#include "core/LogCategories.h"
+#include <windows.h>
+#endif
 
 namespace NereusSDR {
 namespace {
@@ -125,6 +131,93 @@ AudioHeader inspectAudioRtp(const QByteArray& packet, quint32 ssrc, RemoteAudioP
 }
 }
 namespace {
+// At most one empty-queue loss is released per wake. A coarse Windows
+// timeout can cost several 4 ms lossless intervals. As in the display
+// sender, wait on a precise timer and an event for arrivals and stop.
+class ReceiverWake final {
+public:
+    ReceiverWake()
+    {
+#ifdef Q_OS_WIN
+#ifdef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+        m_timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                         TIMER_ALL_ACCESS);
+        if (m_timer) {
+            m_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        }
+        if (!m_event) {
+            useFallback(GetLastError());
+        }
+#else
+        useFallback(ERROR_NOT_SUPPORTED);
+#endif
+#endif
+    }
+    ~ReceiverWake()
+    {
+#ifdef Q_OS_WIN
+        if (m_timer) { CloseHandle(m_timer); }
+        if (m_event) { CloseHandle(m_event); }
+#endif
+    }
+
+    void notify()
+    {
+#ifdef Q_OS_WIN
+        // Immutable until after the worker joins, even on timer failure.
+        if (m_event) { SetEvent(m_event); }
+#endif
+        m_condition.notify_one();
+    }
+
+    template <typename Ready>
+    void wait(std::unique_lock<std::mutex>& lock, Ready ready)
+    {
+        constexpr auto kInterval = std::chrono::milliseconds(2);
+#ifdef Q_OS_WIN
+        if (m_timer && !ready()) {
+            LARGE_INTEGER due;
+            due.QuadPart = -kInterval.count() * 10'000; // relative, in 100 ns units
+            if (SetWaitableTimer(m_timer, &due, 0, nullptr, nullptr, FALSE)) {
+                const HANDLE handles[] = {m_event, m_timer};
+                // An event for an already drained packet can be pending.
+                // Recheck under the mutex without extending the deadline.
+                while (!ready()) {
+                    lock.unlock();
+                    const DWORD wake = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
+                    const DWORD error = wake == WAIT_FAILED ? GetLastError() : 0;
+                    lock.lock();
+                    if (wake == WAIT_OBJECT_0 + 1) { return; }
+                    if (wake == WAIT_FAILED) {
+                        useFallback(error);
+                        break;
+                    }
+                }
+                if (ready()) { return; }
+            } else {
+                useFallback(GetLastError());
+            }
+        }
+#endif
+        m_condition.wait_for(lock, kInterval, ready);
+    }
+
+private:
+    std::condition_variable m_condition;
+#ifdef Q_OS_WIN
+    // Only the worker uses the timer. The event stays valid for submit()
+    // and stop() throughout the receiver's lifetime.
+    HANDLE m_timer = nullptr;
+    HANDLE m_event = nullptr;
+    void useFallback(DWORD error)
+    {
+        if (m_timer) { CloseHandle(m_timer); }
+        m_timer = nullptr;
+        qCWarning(lcAudio) << "Remote audio using coarse Windows waits, error" << error;
+    }
+#endif
+};
+
 // One packet as submit() queued it for the worker.
 struct ReceivedAudioPacket { QByteArray bytes; quint32 timestamp; qint64 arrival; quint16 sequence; };
 }
@@ -288,7 +381,7 @@ struct RemoteAudioReceiver::Private {
     // the passes through runWorkerPassForTest().
     bool stepMode = false;
     std::mutex mutex;
-    std::condition_variable wake;
+    ReceiverWake wake;
     std::deque<Packet> incoming;
     std::atomic<bool> running{false};
     std::atomic<quint64> decoded{0};
@@ -542,7 +635,7 @@ void RemoteAudioReceiver::stop()
     ++d->generation;
     if (d->worker.joinable()) {
         d->stopWorker.store(true);
-        d->wake.notify_one();
+        d->wake.notify();
         d->worker.join();
     }
     // Step mode: the state ends here, on the owner thread that ran it (the
@@ -950,7 +1043,7 @@ bool RemoteAudioReceiver::WorkerState::pass(bool waitForWork)
     {
         std::unique_lock<std::mutex> lock(d->mutex);
         if (waitForWork && (!stageRun || !stageRun->hasRunnableWork())) {
-            d->wake.wait_for(lock, std::chrono::milliseconds(2), [this] {
+            d->wake.wait(lock, [this] {
                 return d->stopWorker.load() || !d->incoming.empty() || d->overflow;
             });
         }
@@ -1601,6 +1694,6 @@ void RemoteAudioReceiver::submit(const QByteArray& packet)
             d->incoming.push_back({packet, header.timestamp, d->now(), header.sequence});
         }
     }
-    d->wake.notify_one();
+    d->wake.notify();
 }
 } // namespace NereusSDR

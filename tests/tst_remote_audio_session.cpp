@@ -6,6 +6,8 @@
 // LibDataChannel transport and carry actual RTP/Opus over their local link.
 //
 // Modification history (NereusSDR):
+//   2026-12-12: Run both simulated device clocks throughout the lossless
+//               trial. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Match the encrypted two-tone output with receiver and
 //               device counters. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26: losslessPlaysOverTheRealEncryptedSession measures its two
@@ -43,6 +45,7 @@
 #include "models/TransmitModel.h"
 
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QPointer>
 #include <QScopeGuard>
@@ -932,7 +935,13 @@ private slots:
         const RemoteAudioReceiverTelemetry before = remoteMedia.audioTelemetry();
         QElapsedTimer measured;
         measured.start();
-        QTest::qWait(int(RemoteAudioLinkTrial::kWindowMs) + 1500);
+        // Let the two 5 ms timers run continuously over the same observation
+        // window. A polling wait can batch several 10 ms audio blocks.
+        constexpr int kObservationMs = int(RemoteAudioLinkTrial::kWindowMs) + 1500;
+        QEventLoop observation;
+        QTimer::singleShot(kObservationMs, Qt::PreciseTimer, &observation, &QEventLoop::quit);
+        observation.exec();
+        QVERIFY(measured.elapsed() >= kObservationMs);
         const RemoteAudioReceiverTelemetry after = remoteMedia.audioTelemetry();
         const double seconds = measured.elapsed() / 1000.0;
         QCOMPARE(after.generation, before.generation); // no restart

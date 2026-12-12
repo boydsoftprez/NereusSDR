@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original remote audio receiver integration tests.
 // Modification history (NereusSDR):
+//   2026-12-12: Pace the fake speaker and packet arrivals with precise
+//               Windows waits. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Check native playback across live callback size changes.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Verify native playout timestamps against the live queue.
@@ -7,6 +9,7 @@
 //   2026-12-12: Check callback audio through Opus receipt gaps.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include <QtTest>
+#include "HighResolutionWait.h"
 #include "RealtimeTestLoad.h"
 #include "TestFunctionGroups.h"
 #include <QTimer>
@@ -723,9 +726,11 @@ private slots:
         // into normal-rate consumption. Drive the fake device independently,
         // just as the actual device callback is independent of the GUI loop.
         DeviceThread device([bus](const DeviceThread::StopFlag& stop) {
+            // A 15.6 ms scheduler tick would drain less than 48 kHz.
+            Test::HighResolutionWait deviceWait;
             while (!stop.stopRequested()) {
                 bus->render(480);
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                deviceWait.until(std::chrono::steady_clock::now() + std::chrono::milliseconds(1));
             }
         });
         QTRY_VERIFY_WITH_TIMEOUT(receiver.rateMatcherUnderflows() > 0 && !restarts.isEmpty(), 1500);
@@ -1728,10 +1733,11 @@ private slots:
         QSignalSpy restarts(&receiver, &RemoteAudioReceiver::restartRequested);
         QVERIFY(receiver.start(kSsrc, 0, RemoteAudioProfile::Lossless));
         using Clock = std::chrono::steady_clock;
+        Test::HighResolutionWait sourceWait;
         const auto sendRun = [&](int first, int count) {
             const auto started = Clock::now();
             for (int i = 0; i < count; ++i) {
-                std::this_thread::sleep_until(started + std::chrono::milliseconds(4 * i));
+                sourceWait.until(started + std::chrono::milliseconds(4 * i));
                 receiver.submit(losslessLevelPacket(first + i, kSsrc, 0.25f));
             }
         };
@@ -3253,15 +3259,18 @@ private slots:
 
         // On virtual time the speaker plays on the same counter, a callback
         // at a time (PacedAudioBus's play clock), rendered each step.
+        std::optional<Test::HighResolutionWait> sourceWait;
         std::optional<DeviceThread> device;
         if (virtualTime) {
             bus->setPlayClockForTesting(elapsedNs);
         } else {
+            sourceWait.emplace();
             device.emplace([bus](const DeviceThread::StopFlag& stop) {
+                Test::HighResolutionWait deviceWait;
                 const auto begun = Clock::now();
                 quint64 callback = 1;
                 while (!stop.stopRequested()) {
-                    std::this_thread::sleep_until(begun + std::chrono::nanoseconds(
+                    deviceWait.until(begun + std::chrono::nanoseconds(
                         callback * quint64(kCallbackFrames) * 1'000'000'000ull / 48'000ull));
                     if (stop.stopRequested()) { break; }
                     bus->render(kCallbackFrames);
@@ -3330,7 +3339,7 @@ private slots:
             while (Clock::now() < due) {
                 QCoreApplication::processEvents();
                 sample();
-                std::this_thread::sleep_until(std::min(due, Clock::now() + std::chrono::milliseconds(2)));
+                sourceWait->until(std::min(due, Clock::now() + std::chrono::milliseconds(2)));
             }
             receiver.submit(packets.at(next));
         }
@@ -3346,7 +3355,7 @@ private slots:
             if (virtualTime) {
                 virtualStep(false);
             } else {
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                sourceWait->until(Clock::now() + std::chrono::milliseconds(2));
             }
         }
         const std::optional<double> holdAtEnd = telemetry.jitterHoldMs;
