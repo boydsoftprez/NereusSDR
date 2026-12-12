@@ -1272,6 +1272,7 @@ public:
     void   setFmsqThresh(double dB);
 
     int    agcThreshold()    const { return m_agcThreshold; }
+    bool   hasAgcThreshold() const { return m_hasAgcThreshold; }
     void   setAgcThreshold(int dBu);
 
     int    agcHang()         const { return m_agcHang; }
@@ -2152,6 +2153,9 @@ private:
     double m_amsqThresh{-150.0};      // From Thetis radio.cs:1164-1165 — rx_squelch_threshold = -150.0f (AM reuses same field)
     bool   m_fmsqEnabled{false};      // Neutral default — feature off at start
     double m_fmsqThresh{0.0};         // From Thetis console.cs:171 [v2.10.3.15] (rx1_fm_squelch_threshold_scroll = 0) and console.Designer.cs:7578 (ptbSquelch.Value = 0): -160..0 squelch slider position; RxChannel::fmsqThresholdForWdsp maps it to WDSP's linear threshold as console.cs:47295-47304 does, so 0 sends 0.01.
+    // The placeholder shown before the channel opens is not a gain request.
+    // An explicit -20 from settings or a control is a real threshold.
+    bool   m_hasAgcThreshold{false};
     int    m_agcThreshold{-20};       // Thetis default — citation pending Stage 2 gate (no explicit default found in radio.cs AGCThreshold)
     int    m_agcHang{250};            // From Thetis radio.cs:1056-1057 — rx_agc_hang = 250 ms
     int    m_agcSlope{0};             // From Thetis radio.cs:1107-1108 — rx_agc_slope = 0 dB

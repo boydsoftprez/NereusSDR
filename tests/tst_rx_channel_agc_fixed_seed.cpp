@@ -33,6 +33,7 @@
 #include <QtTest/QtTest>
 
 #include "core/AppSettings.h"
+#include "fakes/QuietRadioConnection.h"
 #include "core/DspControlThread.h"
 #include "core/RxChannel.h"
 #include "core/SampleRateCatalog.h"
@@ -154,6 +155,92 @@ private slots:
         QCOMPARE(qRound(appliedMaxGainDb(kChannelId)), 70);
 
         engine.destroyRxChannel(kChannelId);
+#endif
+    }
+
+    // #873: a fresh slider must describe WDSP, including on the first
+    // manual change. Saving before channel open must not turn the display
+    // placeholder into a preference. An operator can still choose -20.
+    void freshThresholdAndFirstMove()
+    {
+#ifndef HAVE_WDSP
+        QSKIP("needs WDSP");
+#else
+        constexpr int kRateHz = 48000;
+        AppSettings::instance().clear();
+        Test::QuietRadioConnection radio;
+        RadioModel model;
+        model.injectConnectionForTest(&radio);
+        const auto detach = qScopeGuard([&model] { model.injectConnectionForTest(nullptr); });
+        WdspEngine* engine = model.wdspEngine();
+        engine->m_initialized = true;
+        model.configureStreamPool(2, 2, kRateHz);
+        const int a = model.addSlice();
+        SliceModel* slice = model.sliceById(a);
+        QVERIFY(slice);
+        model.loadSliceStateForTest(slice);
+        QVERIFY(!slice->hasAgcThreshold());
+        slice->saveToSettings(Band::Band20m);
+        QVERIFY(!slice->storedAgcThreshold(Band::Band20m));
+        const int gain = slice->rfGain();
+        model.openRxChannelPool(2, bufferSizeForRate(kRateHz), kRateHz);
+        const auto settled = [&model] {
+            return !model.receiveLane() || model.receiveLane()->waitIdleForTest(10000);
+        };
+        QVERIFY(settled());
+        RxChannel* channel = engine->rxChannel(a);
+        QVERIFY(channel);
+        QTRY_VERIFY(slice->hasAgcThreshold());
+        QCOMPARE(qRound(appliedMaxGainDb(a)), gain);
+        const int initial = slice->agcThreshold();
+        QCOMPARE(initial, qRound(channel->readBackAgcThresh()));
+        QCOMPARE(channel->agcThreshold(), initial);
+        slice->setAgcThreshold(initial - 4);
+        QVERIFY(settled());
+        QCOMPARE(qRound(channel->readBackAgcThresh()), initial - 4);
+        QVERIFY(std::abs(appliedMaxGainDb(a) - gain) < 5.0);
+        slice->setAgcThreshold(-20);
+        QVERIFY(settled());
+        QCOMPARE(qRound(channel->readBackAgcThresh()), -20);
+#endif
+    }
+
+    void explicitlySavedThresholdOverridesGain_data()
+    {
+        QTest::addColumn<int>("saved");
+        QTest::newRow("same-as-placeholder") << -20;
+        QTest::newRow("manual") << -118;
+    }
+
+    void explicitlySavedThresholdOverridesGain()
+    {
+#ifndef HAVE_WDSP
+        QSKIP("needs WDSP");
+#else
+        QFETCH(int, saved);
+        constexpr int kRateHz = 48000;
+        AppSettings::instance().clear();
+        {
+            SliceModel writer;
+            writer.setSliceIndex(0);
+            writer.setAgcThreshold(saved);
+            writer.saveToSettings(Band::Band20m);
+        }
+        RadioModel model;
+        WdspEngine* engine = model.wdspEngine();
+        engine->m_initialized = true;
+        model.configureStreamPool(1, 1, kRateHz);
+        const int a = model.addSlice();
+        SliceModel* slice = model.sliceById(a);
+        QVERIFY(slice);
+        model.loadSliceStateForTest(slice);
+        QVERIFY(slice->hasAgcThreshold());
+        model.openRxChannelPool(1, bufferSizeForRate(kRateHz), kRateHz);
+        QVERIFY(!model.receiveLane() || model.receiveLane()->waitIdleForTest(10000));
+        RxChannel* channel = engine->rxChannel(a);
+        QVERIFY(channel);
+        QCOMPARE(qRound(channel->readBackAgcThresh()), saved);
+        QCOMPARE(slice->agcThreshold(), saved);
 #endif
     }
 

@@ -1959,6 +1959,7 @@ void SliceModel::setFmsqThresh(double dB)
 void SliceModel::setAgcThreshold(int dBu)
 {
     if (holdsListenerWrite(agcThreshold(), dBu)) { return; }
+    m_hasAgcThreshold = true;
     if (m_agcThreshold != dBu) {
         m_agcThreshold = dBu;
         emit agcThresholdChanged(dBu);
@@ -2538,7 +2539,9 @@ void SliceModel::copyReceiverSettingsFrom(const SliceModel& source)
     }
     setFilter(source.filterLow(), source.filterHigh());
     // Same order as restoreFromSettings: the threshold before AGC-T AUTO.
-    setAgcThreshold(source.agcThreshold());
+    if (source.hasAgcThreshold()) {
+        setAgcThreshold(source.agcThreshold());
+    }
     setAgcHang(source.agcHang());
     setAgcSlope(source.agcSlope());
     setAgcAttack(source.agcAttack());
@@ -3810,7 +3813,9 @@ QList<QPair<QString, QVariant>> SliceModel::captureBandSettings(Band band) const
 
     // ── Per-band DSP state ────────────────────────────────────────────────────
     values.append({bp + QStringLiteral("Frequency"),    m_frequency});
-    values.append({bp + QStringLiteral("AgcThreshold"), m_agcThreshold});
+    if (m_hasAgcThreshold) {
+        values.append({bp + QStringLiteral("AgcThreshold"), m_agcThreshold});
+    }
     values.append({bp + QStringLiteral("AgcHang"),      m_agcHang});
     values.append({bp + QStringLiteral("AgcSlope"),     m_agcSlope});
     values.append({bp + QStringLiteral("AgcAttack"),    m_agcAttack});

@@ -13256,7 +13256,12 @@ bool RadioModel::pushSliceStateToChannel(SliceModel* slice, RxChannel* rxCh, boo
     rxCh->setAgcHangThreshold(slice->agcHangThreshold());
     rxCh->setAgcFixedGain(slice->agcFixedGain());
     rxCh->setAgcMaxGain(slice->agcMaxGain());
-    rxCh->setAgcThreshold(slice->agcThreshold(), /*force=*/true);
+    // SetRXAAGCThresh and SetRXAAGCTop both write max_gain
+    // (third_party/wdsp/src/wcpAGC.c:504-532). Only a real threshold
+    // overrides the gain above. On first open read the slider from WDSP.
+    if (slice->hasAgcThreshold()) {
+        rxCh->setAgcThreshold(slice->agcThreshold(), /*force=*/true);
+    }
     syncRfGainFromAgcTop(slice, rxCh, false);
     // NB mode is per-band, and so is the detailed tuning beside
     // it. The tuning pass-through was removed 2026-04-22 in favour
@@ -19533,10 +19538,17 @@ void RadioModel::runOnDspWorkerFromLane(RxDspWorker* worker, const std::function
 void RadioModel::syncRfGainFromAgcTop(SliceModel* slice, RxChannel* channel, bool scheduleSave)
 {
     const quint64 serial = ++m_agcReadbackSerial[slice];
-    channel->requestAgcReadBack(slice, [this, slice, serial, scheduleSave](double top, double) {
+    const QPointer<RxChannel> source(channel);
+    channel->requestAgcReadBack(slice, [this, slice, source, serial, scheduleSave](double top, double threshold) {
         // A newer AGC set on this slice has its own readback.
-        if (m_agcReadbackSerial.value(slice) != serial) {
+        if (!source || m_agcReadbackSerial.value(slice) != serial) {
             return;
+        }
+        if (!slice->hasAgcThreshold()) {
+            const QScopedValueRollback<bool> syncing(m_syncingAgc, true);
+            const int slider = qRound(threshold);
+            source->cacheAgcThresholdReadback(slider);
+            slice->setAgcThreshold(slider);
         }
         const int rfGain = static_cast<int>(std::round(top));
         if (slice->rfGain() != rfGain) {
@@ -21534,16 +21546,19 @@ bool RadioModel::restoreBandMemory(SliceModel* slice, Band band,
                                    const std::function<bool()>& restore)
 {
     const int id = slice->sliceIndex();
-    const int threshold = slice->storedAgcThreshold(band).value_or(slice->agcThreshold());
+    std::optional<int> threshold = slice->storedAgcThreshold(band);
+    if (!threshold && slice->hasAgcThreshold()) {
+        threshold = slice->agcThreshold();
+    }
     const bool maySave = m_role != Role::Remote && !sliceKeysAreHeld(id);
     {
         const QScopedValueRollback<int> restoring(m_restoringBandSettingsSliceId, id);
         if (!restore()) { return false; }
-        if (maySave) {
+        if (maySave && threshold) {
             const QScopedValueRollback<bool> syncing(m_syncingAgc, true);
-            slice->setAgcThreshold(threshold);
+            slice->setAgcThreshold(*threshold);
             if (RxChannel* channel = m_wdspEngine->rxChannel(id)) {
-                channel->setAgcThreshold(threshold, /*force=*/true);
+                channel->setAgcThreshold(*threshold, /*force=*/true);
                 // Invalidate readbacks queued by the RF gain during the restore.
                 syncRfGainFromAgcTop(slice, channel, false);
             }
