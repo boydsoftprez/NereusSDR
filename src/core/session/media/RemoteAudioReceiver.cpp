@@ -1,6 +1,9 @@
 // no-port-check: NereusSDR-original remote audio lifecycle and worker wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-12: Rescue the next queued packet if a device matcher cannot
+//               supply its next callback after a receipt gap. J.J. Boyd
+//               (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-16: remote audio rides out short network stalls (JJ approved
 //               2026-10-16, revising R-R3-21's 500 ms): a playing stream
 //               asks for a fresh context only after kNoPacketsRestartNs
@@ -139,7 +142,7 @@ struct RemoteAudioReceiver::WorkerState {
     // R-AUD-15: the rest of a wake when the output's bus has its own clock
     // matcher (intoMatcher): released by the jitter hold once the matcher
     // has room for the packet, written as 48 kHz stereo.
-    bool passIntoMatcher(qint64 now);
+    bool passIntoMatcher(qint64 now, bool shortOfCallback);
     // R-AUD-15: whether the bus's matcher has room for one more packet.
     bool matcherTakesPacket() const;
 
@@ -1172,10 +1175,16 @@ bool RemoteAudioReceiver::WorkerState::pass(bool waitForWork)
     // R-R3-21: the rate matcher's fill above its working level
     // (half its ring, where WDSP rmatch starts and steers) is delay
     // too; shedding as the hold eases counts it.
+    bool shortOfCallback = false;
     if (intoMatcher) {
         // R-AUD-15: the bus matcher's fill above its target (half its
         // automatic size, where it starts and steers), at the device rate.
         if (const auto bus = d->engine->remotePlaybackMatcherStats(d->output)) {
+            // fillFrames becomes a control average once the clock locks.
+            // Only the live queue tells us if the next callback fits.
+            shortOfCallback = playing && speakerStartedAt && initialPacing
+                && bus->packetFrames == packetFrames
+                && bus->queuedFrames < initialPacing->callbackFrames;
             jitter.setDownstreamExcessNs(qint64(
                 (bus->fillFrames - double(bus->rsizeFrames) / 2.0) * 1e9 / double(deviceRate)));
         }
@@ -1199,7 +1208,7 @@ bool RemoteAudioReceiver::WorkerState::pass(bool waitForWork)
         else { decoder->decodeRtp(shed, ssrc); }
     }
     if (intoMatcher) {
-        return passIntoMatcher(now);
+        return passIntoMatcher(now, shortOfCallback);
     }
     // At most the bounded jitter window per wake, never an
     // unbounded catch-up burst.
@@ -1387,7 +1396,7 @@ bool RemoteAudioReceiver::WorkerState::matcherTakesPacket() const
     return bus->queuedFrames + bus->packetOutFrames <= bus->packetHighWaterFrames;
 }
 
-bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now)
+bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, bool shortOfCallback)
 {
     // R-AUD-15, settled call 30 as amended 2026-10-10: released by the
     // jitter hold (the Core's RTP clock paces the release, the bus's
@@ -1403,9 +1412,16 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now)
     bool behindWaited = false;
     for (int i = 0; i < jitter.maxPackets(); ++i) {
         // tick() ran this wake (pass()), so the queue's answer is current.
-        if (!jitter.hasReady(now)) { break; }
+        const bool due = jitter.hasReady(now);
+        // A late batch can already be here yet still be held until its
+        // arrival plus the whole hold. If the live queue is about to run
+        // dry, use at most its exact next packet, once per pass. A lone
+        // packet (including a lone rewind) keeps its existing deadline.
+        if (!due && (i != 0 || !shortOfCallback || jitter.queuedPackets() < 2)) {
+            break;
+        }
         if (!matcherTakesPacket()) {
-            matcherRefused = true;
+            matcherRefused = due;
             break;
         }
         // Read before the release: how long this interval stood ready
@@ -1413,7 +1429,7 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now)
         // waited).
         const qint64 waitedNs = matcherRefused || behindWaited
             ? std::max<qint64>(1, jitter.readyForNs(now)) : 0;
-        const auto frame = jitter.takeReady(now);
+        const auto frame = due ? jitter.takeReady(now) : jitter.takeExpectedPresentEarly(now);
         if (!frame) { break; }
         matcherRefused = false;
         behindWaited = waitedNs > 0;
