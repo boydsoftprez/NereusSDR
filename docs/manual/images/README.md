@@ -156,6 +156,40 @@ file paths and byte hashes so contributors can trace and verify the chosen
 assets. Original images contain no pairing code, credential or private network
 address. Simulated station identities in fixtures are identified as such.
 
+## Desktop dialogs, 12 December 2026
+
+The screenshots below show the desktop windows offscreen on macOS with
+a disposable profile. The visual preview used the `mac-1512x869@2` profile
+at `a896bbba8258483be31461f5045bb1437edbfbec`. No physical devices,
+radio or remote Core took part. Each image matches the original PNG
+and the SHA-256 recorded by `tests/visual/capture.py`.
+
+| Original | Preview scene | State |
+| --- | --- | --- |
+| [desktop-new-slice-original.png](desktop-new-slice-original.png) | `look-dialog-setup-new-slice` | General > New Slice with AGC-T inherited. The disabled numeric field is inactive. |
+| [desktop-container-editor-original.png](desktop-container-editor-original.png) | `look-dialog-container-settings` | Main Panel in a vertical stack with an inactive preview. No edits applied. |
+| [desktop-hf-auto-demo-original.png](desktop-hf-auto-demo-original.png) | `look-dialog-release-hf-auto` | Tools > HF-Auto > Demo. Built-in synthetic report at 14.180 MHz, ANT 1, 42 W and SWR 1.26. No serial port opened. |
+| [desktop-rx-eq-spectrum-original.png](desktop-rx-eq-spectrum-original.png) | `look-dialog-release-rx-eq` | Tools > RX Equalizer > Parametric with Spectrum selected, receive EQ off and no incoming trace. |
+| [desktop-audio-guards-original.png](desktop-audio-guards-original.png) | `look-dialog-release-guards` | Tools > TX Audio Guards, all four switches off. No transmit audio, trim or reset applied. |
+| [desktop-wavenode-waiting-original.png](desktop-wavenode-waiting-original.png) | `look-dialog-release-wavenode` | Tools > WaveNode, no provider attached. The panel reports no fresh measurements. |
+| [desktop-usb-bcd-original.png](desktop-usb-bcd-original.png) | `look-dialog-setup-hardware-config--oc-outputs--wide` | OC Outputs > HF on a simulated Saturn (ANAN-G2) with a test adapter driver. Enable BCD off, no adapter selected. |
+
+The `look-dialog-release-*` scenes used a separate build of the preview
+harness. Its added scene definitions opened the named **Tools** menu
+items, checked that the device layer and radio connection were absent
+and used the preview's normal dialog capture. The desktop code was
+unchanged. The [capture records](capture-provenance.json) include the
+digest of that scene extension. To repeat the HF-Auto example, open
+**Tools > HF-Auto…** and click **Demo**. The first report precedes the
+deliberately damaged one. The RX EQ capture used **Parametric** with
+**Spectrum** checked.
+
+The OC Outputs scene used a separate test driver. The harness passed it
+to `UsbBcdOutput` before opening Hardware Config with the stock Saturn
+fixture. The driver reported support, with no connected adapter. The run
+would fail on scanning, opening or writing an adapter. Physical device
+access stayed disabled.
+
 ## Remaining screenshot work
 
 These figures improve the draft but do not finish the release screenshot plan.
@@ -167,7 +201,7 @@ Capture the selected release build and record a complete connected state for:
 | Slices and sharing | Desktop chooser with listener/controller roles; actual supported receiver and TX takeover confirmations. |
 | Voice | TX Input and Speech Processor with receive-side mic test; working stage/readback state. |
 | DSP and digital | Neural model/readiness page; active VAX RX and separate TX endpoints; TCI client list; RADE sync/profile. |
-| Display | Spectrum/history/LIVE controls and container editing/clipboard actions. |
+| Display | Spectrum/history/LIVE controls and applying a container draft and using the clipboard. |
 | Hardware/accessories | Antenna/HL2/PA, diversity, PGXL/TGXL/RF-Kit, tuner memory and completion. |
 | Mobile daily operation | Live portrait/landscape receive, iPad two-slice portrait columns, Modes, interruption and reconnect. |
 | Diagnostics | Desktop and phone performance pages with attributable observed state. |

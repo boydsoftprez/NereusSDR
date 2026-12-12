@@ -35,6 +35,10 @@ mode and filter inherited and change only the noise reduction setting. Add
 the slice, check both flags and listen to each receiver in turn. Return that
 setting to **Inherited** before the next addition if it was a one-time test.
 
+[![New Slice settings with AGC, automatic threshold, AGC-T and noise reduction following the selected slice](images/desktop-new-slice-original.png)](images/desktop-new-slice-original.png)
+
+*AGC-T follows the selected receiver here. The gray −20 dB field has no effect while that choice is active.*
+
 ## Listen to and control an existing Core slice
 
 Click the bottom status area's **RX [letter] [state] ▾** picker to open

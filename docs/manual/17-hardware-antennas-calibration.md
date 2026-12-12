@@ -52,6 +52,10 @@ On the desktop, open **File > Settings... > Hardware > Hardware Config > OC Outp
 
 The adapter must support FTDI synchronous bit-bang output on D0 through D7 and have a unique serial number. This setting is off by default. **Selecting an adapter can immediately drive its pins.** Leave amplifiers, relays and other station equipment disconnected from the adapter during the first test. Use an isolated indicator or a compatible logic analyzer to verify the lines. Physical adapter operation still needs field verification.
 
+[![Hardware Config, OC Outputs, HF with USB BCD output disabled and Receiver 1 as the band source](images/desktop-usb-bcd-original.png)](images/desktop-usb-bcd-original.png)
+
+*Find USB BCD output below the band tables. Receiver 1 is the band source in this example. A local desktop has no location selector. This simulated setup uses no physical adapter.*
+
 ### Choose the adapter location
 
 A directly connected desktop shows one set of controls for its own adapter. In a paired remote window, the location menu lets you edit two independent outputs.

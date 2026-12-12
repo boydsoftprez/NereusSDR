@@ -88,9 +88,12 @@ A container can hold meters, existing applets and individual controls. Its
 layout arranges those views; it does not create a receiver or grant transmit
 rights. **View > Pan Layout** separately arranges panadapter windows.
 
-The container editor is a draft editor with a preview and **Apply**, **OK**
-and **Cancel**. Follow the procedure below; the historical figures do not show
-this Canvas UI.
+The container editor holds your changes in a draft. Check the preview
+before choosing **Apply**, **OK** or **Cancel**.
+
+[![Main Panel editor with Available, Contents and Properties columns, a scrollable preview and Apply, Cancel and OK buttons](images/desktop-container-editor-original.png)](images/desktop-container-editor-original.png)
+
+*Select an item under Contents to see its properties. This example shows a vertical stack. The preview has its own scrollbar and its controls are inactive.*
 
 ### Create and configure a source-associated container
 
