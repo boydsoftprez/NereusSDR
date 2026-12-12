@@ -2775,6 +2775,8 @@ private:
     /// is parented to its pan's SpectrumWidget and dies with it when a layout
     /// switch retires the pan.
     QHash<QString, QPointer<class SpectrumOverlayPanel>> m_overlayPanels;
+    // Each B preset lends its tuning limit to one controlled slice at a time.
+    QHash<QString, QPointer<SliceModel>> m_bandViewTargets;
 
 
 
