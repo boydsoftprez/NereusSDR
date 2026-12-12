@@ -38,7 +38,8 @@ public:
     void resetGuards();
     bool canRequestGuardReset() const;
     void requestGuardReset();
-    bool applyGuardReset(const QString& token);
+    bool applyGuardReset(const QString& token, quint64 session, quint64 holderEpoch);
+    void finishGuardReset(bool accepted);
     bool setCheck(bool on);
     bool checking() const { return !m_checkBlock.isNull(); }
     bool guardReportFresh() const;
@@ -50,7 +51,7 @@ public:
     static double waveNodeValue(const MmioEndpoint& source, const QString& variable,
                                 qint64* ageMs = nullptr);
     QJsonObject waveNode(int sensor, bool request = true);
-    QString snapshot(int channel, int flags);
+    QString snapshot(int channel, int flags, quint64 session = 0, quint64 holderEpoch = 0);
     bool beginRead(quint32 request, int channel, int flags);
     void acceptRead(quint32 request, const QString& data);
     void clearRemote();
@@ -94,7 +95,14 @@ private:
     QHash<int, QString> m_applied;
     // Each TX meter reply offers one short-lived reset for the current
     // transmission. Keep overlapping requests bounded, including on slow links.
-    struct GuardOffer { QString token; qint64 issued; };
+    friend class GuardSnapshotFixture;
+    struct GuardOffer {
+        QString token;
+        qint64 issued = 0;
+        quint64 session = 0;
+        quint64 holderEpoch = 0;
+    };
+    bool m_guardResetPending = false;
     QList<GuardOffer> m_guardOffers;
     GuardOffer m_remoteOffer{};
     quint64 m_epoch = 0;

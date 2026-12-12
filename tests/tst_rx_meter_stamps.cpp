@@ -34,6 +34,7 @@
 
 #include "MeterPumpSnapshot.h"
 #include "models/AudioTools.h"
+#include "core/safety/TransmitHolder.h"
 #include "MultiDeviceHarness.h"
 #include "CapabilityOrder.h"
 
@@ -103,6 +104,14 @@ struct Window {
 
 } // namespace
 
+namespace NereusSDR {
+// Simulate a fresh guard sample without a transmitter or any device I/O.
+class GuardSnapshotFixture {
+public:
+    static void sample(AudioTools* tools) { tools->m_lastFrame = tools->m_time.elapsed(); }
+};
+}
+
 class TstRxMeterStamps : public QObject {
     Q_OBJECT
 
@@ -149,14 +158,22 @@ private slots:
         auto* tools = core.model->findChild<AudioTools*>();
         QVERIFY(tools);
         QSignalSpy resets(tools, &AudioTools::guardChanged);
-        const auto issue = [tools] {
-            return QJsonDocument::fromJson(tools->snapshot(-1, 2).toUtf8())
+        const auto issue = [&core, holder] {
+            const QJsonObject result = core.invoke(holder, "audioTools.read", {
+                {0, "channel", MirrorWireKind::Int64, qlonglong(-1)},
+                {0, "flags", MirrorWireKind::Int64, qlonglong(2)}});
+            SessionMessage decoded;
+            if (!SessionMessages::decode(QJsonDocument(result).toJson(QJsonDocument::Compact), &decoded)
+                || !decoded.accepted || decoded.updates.size() != 1) { return QString(); }
+            return QJsonDocument::fromJson(decoded.updates.first().value.toString().toUtf8())
                 .object().value("resetToken").toString();
         };
         const auto reset = [&core](LoopbackTransport* app, const QString& token) {
             return core.invoke(app, "audioTools.resetGuards",
                 {{0, "token", MirrorWireKind::Utf8, token}}).value("accepted").toBool();
         };
+        QVERIFY(issue().isEmpty());
+        GuardSnapshotFixture::sample(tools);
         const QString first = issue();
         QVERIFY(!first.isEmpty());
         QVERIFY(!reset(other, first));
@@ -166,10 +183,20 @@ private slots:
         QVERIFY(reset(holder, first));
         QCOMPARE(resets.count(), 1);
         QVERIFY(!reset(holder, first));
+        GuardSnapshotFixture::sample(tools);
+        const QString beforeTransfer = issue();
+        QVERIFY(!beforeTransfer.isEmpty());
+        core.server->transmitHolder()->release(a.key.fingerprint(), QStringLiteral("test"));
+        QVERIFY(core.invoke(holder, "tx.take").value("accepted").toBool());
+        QVERIFY(!reset(holder, beforeTransfer));
+        GuardSnapshotFixture::sample(tools);
         const QString old = issue();
+        QVERIFY(!old.isEmpty());
         tools->resetGuards();
         QVERIFY(!reset(holder, old));
+        GuardSnapshotFixture::sample(tools);
         const QString stale = issue();
+        QVERIFY(!stale.isEmpty());
         QTest::qWait(350);
         QVERIFY(!reset(holder, stale));
         QCOMPARE(resets.count(), 2);
@@ -194,6 +221,12 @@ private slots:
         QCOMPARE(requests.size(), 1);
         QVERIFY(tools->beginRead(3, -1, 2));
         tools->acceptRead(3, frame);
+        QVERIFY(!tools->canRequestGuardReset());
+        tools->finishGuardReset(true);
+        QVERIFY(!tools->canRequestGuardReset());
+        QVERIFY(tools->beginRead(5, -1, 2));
+        tools->acceptRead(5, frame);
+        QVERIFY(tools->canRequestGuardReset());
         QTest::qWait(350);
         QVERIFY(!tools->canRequestGuardReset());
         tools->requestGuardReset();

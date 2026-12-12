@@ -6689,7 +6689,8 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                 && args.size() == 1 && args.first().ordinal == 0 && args.first().name == "token"
                 && args.first().kind == MirrorWireKind::Utf8;
             auto* tools = allowed ? m_radioModel->findChild<AudioTools*>() : nullptr;
-            const bool ok = tools && tools->applyGuardReset(args.first().value.toString());
+            const bool ok = tools && tools->applyGuardReset(args.first().value.toString(),
+                it->sessionId, m_transmitHolder->epoch());
             send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId, ok,
                 ok ? QString() : QStringLiteral("Reset needs current transmit control and a fresh guard reading."), {}));
             break;
@@ -6717,7 +6718,8 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
             auto* tools = allow ? m_radioModel->findChild<AudioTools*>() : nullptr;
             QList<MirrorUpdate> values;
             if (tools) {
-                values.append({0, "snapshot", MirrorWireKind::Utf8, tools->snapshot(int(channel), int(flags))});
+                values.append({0, "snapshot", MirrorWireKind::Utf8, tools->snapshot(int(channel), int(flags),
+                    it->sessionId, m_transmitHolder ? m_transmitHolder->epoch() : 0)});
             }
             send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
                 tools != nullptr, tools ? QString() : QStringLiteral("Audio measurements unavailable."), {}, values));
