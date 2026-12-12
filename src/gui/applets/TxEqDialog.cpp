@@ -480,11 +480,14 @@ TxEqDialog::~TxEqDialog()
 
 TxEqDialog* TxEqDialog::instance(RadioModel* radio, QWidget* parent)
 {
+    // The Tools menu passes its window and the EQ button passes its applet.
+    // They edit one TX profile. Keep other windows, radios and RX independent.
+    auto* owner = parent ? parent->window() : nullptr;
     for (auto* w : QApplication::topLevelWidgets()) {
         auto* dlg = qobject_cast<TxEqDialog*>(w);
-        if (dlg && !dlg->m_receive && dlg->m_radio == radio && dlg->parentWidget() == parent) { return dlg; }
+        if (dlg && !dlg->m_receive && dlg->m_radio == radio && dlg->parentWidget() == owner) { return dlg; }
     }
-    return new TxEqDialog(radio, parent);
+    return new TxEqDialog(radio, owner);
 }
 
 // ─────────────────────────────────────────────────────────────────────
