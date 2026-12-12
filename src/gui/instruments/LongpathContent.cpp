@@ -604,11 +604,21 @@ void editPassband(BandwidthFilterPane* pane, SliceModel* slice, RadioModel* radi
     auto* centre = field(QObject::tr("Centre"), -kLimit, kLimit);
     const auto refresh = [=]() {
         const QSignalBlocker a(low), b(width), c(high), d(centre);
-        low->setValue(slice->filterLow());
-        high->setValue(slice->filterHigh());
-        width->setValue(high->value() - low->value());
-        centre->setValue(low->value() + width->value() / 2);
-        presets->setCurrentIndex(presets->findData(QPoint(low->value(), high->value())));
+        const int left = slice->filterLow();
+        const int right = slice->filterHigh();
+        const int span = right - left;
+        const int middle = left + span / 2;
+        // FM is exempt from the normal shift and width caps. A displayed
+        // edge must never be clipped and then reused as a narrower filter.
+        low->setRange(qMin(-kLimit, left), qMax(kLimit, left));
+        high->setRange(qMin(-kLimit, right), qMax(kLimit, right));
+        width->setMaximum(qMax(2 * kLimit, span));
+        centre->setRange(qMin(-kLimit, middle), qMax(kLimit, middle));
+        low->setValue(left);
+        high->setValue(right);
+        width->setValue(span);
+        centre->setValue(middle);
+        presets->setCurrentIndex(presets->findData(QPoint(left, right)));
     };
     refresh();
     QObject::connect(presets, &QComboBox::activated, slice, [=](int index) {
@@ -641,8 +651,9 @@ void editPassband(BandwidthFilterPane* pane, SliceModel* slice, RadioModel* radi
         refresh();
     });
     QObject::connect(centre, &QSpinBox::valueChanged, slice, [=](int value) {
-        const int left = value - width->value() / 2;
-        slice->shiftFilter(left, left + width->value());
+        const int span = slice->filterHigh() - slice->filterLow();
+        const int left = value - span / 2;
+        slice->shiftFilter(left, left + span);
         refresh();
     });
     popup->move(pane->mapToGlobal(pane->rect().center()) - QPoint(popup->sizeHint().width() / 2, 0));

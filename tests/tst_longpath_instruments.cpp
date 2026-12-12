@@ -633,6 +633,14 @@ private slots:
         emit pane->editRequested();
         const auto fm = pane->findChildren<QSpinBox*>();
         QCOMPARE(fm.size(), 4);
+        for (int centre : {5000, -5000, 0}) {
+            fm[3]->setValue(centre);
+            QCOMPARE(slice->filterLow(), centre - 8000);
+            QCOMPARE(slice->filterHigh(), centre + 8000);
+            QCOMPARE(fm[0]->value(), centre - 8000);
+            QCOMPARE(fm[1]->value(), 16000);
+            QCOMPARE(fm[2]->value(), centre + 8000);
+        }
         fm[0]->setValue(9000);
         QCOMPARE(slice->filterLow(), 8000 - SliceModel::kMinFilterWidthHz);
         QCOMPARE(slice->filterHigh(), 8000);
