@@ -5,12 +5,72 @@
 #include <QJsonDocument>
 #include "models/TransmitModel.h"
 #include "core/AppSettings.h"
+#include "core/wdsp_api.h"
+#include <QScopeGuard>
 #include <QtTest>
+#include <array>
+#include <cmath>
+#include <numbers>
 
 using namespace NereusSDR;
 class AudioToolsTest : public QObject {
     Q_OBJECT
 private slots:
+#ifdef HAVE_WDSP
+    void rxEqMeterPlacementDoesNotChangeAudio()
+    {
+        // As in tst_wdsp_nnr, use a channel outside WdspEngine's reserved
+        // IDs. Exercise the short output buffer (RXA.c, xrxa) too.
+        constexpr int kChannel = 12;
+        constexpr int kSize = 1024;
+        constexpr int kRate = 48000;
+        constexpr int kOutput = kSize / 2;
+        std::array<float, kSize> inI{}, inQ{};
+        for (int i = 0; i < kSize; ++i) {
+            const double phase = 2.0 * std::numbers::pi * 32.0 * i / kSize;
+            inI[i] = float(0.01 * std::cos(phase));
+            inQ[i] = float(0.01 * std::sin(phase));
+        }
+        for (bool late : {false, true}) {
+            std::array<float, kOutput> expectedLeft{}, expectedRight{};
+            for (bool demand : {false, true}) {
+                // Blocking output, as defined in wdsp/src/iobuffs.c:fexchange2.
+                OpenChannel(kChannel, kSize, kSize, kRate, kRate, kRate / 2,
+                            0, 1, 0.010, 0.025, 0.000, 0.010, 1);
+                const auto closeChannel = qScopeGuard([] { CloseChannel(kChannel); });
+                double frequencies[]{0, 50, 100, 200, 300, 500, 900, 1400, 1800, 2400, 3000};
+                double gains[11]{-6.0}; // preamp only (wdsp/src/eq.c:NereusRxEqProfile)
+                NereusRxEqProfile(kChannel, 10, frequencies, gains, nullptr);
+                NereusSetRxEqPosition(kChannel, late);
+                SetRXAEQRun(kChannel, 1);
+                std::array<float, kOutput> left{}, right{};
+                double peaks[5]{};
+                for (int block = 0; block < 128; ++block) {
+                    if (demand) { NereusRequestRxPeaks(kChannel, peaks); }
+                    int error = 0;
+                    fexchange2(kChannel, inI.data(), inQ.data(), left.data(), right.data(), &error);
+                    QCOMPARE(error, 0);
+                }
+                if (!demand) {
+                    expectedLeft = left;
+                    expectedRight = right;
+                    continue;
+                }
+                for (int i = 0; i < kOutput; ++i) {
+                    QVERIFY(std::abs(left[i] - expectedLeft[i]) < 1e-5f);
+                    QVERIFY(std::abs(right[i] - expectedRight[i]) < 1e-5f);
+                }
+                // RXA.c:xrxa reports input, EQ, AGC, NR and output. With
+                // NR off its tap must still precede the optional late EQ.
+                const double beforeEq = late ? peaks[3] : peaks[0];
+                QVERIFY(beforeEq > 0.0);
+                QVERIFY(peaks[1] > 0.3 * beforeEq && peaks[1] < 0.7 * beforeEq);
+                QVERIFY(std::abs(peaks[3] - peaks[2]) < 1e-5);
+                QVERIFY(peaks[4] > 0.0);
+            }
+        }
+    }
+#endif
     void remoteFramesAreBoundAndNotReplayed()
     {
         RadioModel model(RadioModel::Role::Remote);
