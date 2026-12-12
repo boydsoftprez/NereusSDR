@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original USB band output.
+// Independently implemented from the Thetis interface. This Qt driver
+// abstraction and paired Core API contain no upstream settings or band table.
+// The derived settings and band codes are in UsbBcdOutput.cpp.
 #pragma once
 
 #include "core/NereusCoreExport.h"

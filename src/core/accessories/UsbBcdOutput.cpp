@@ -1,5 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// no-port-check: NereusSDR-original D2XX transport and Thetis-compatible band data.
+// =================================================================
+// src/core/accessories/UsbBcdOutput.cpp  (NereusSDR)
+// Ported from Thetis source:
+//   Project Files/Source/Console/CAT/UsbBCDCable.cs, original licence below
+// =================================================================
+// Modification history (NereusSDR):
+//   2026-12-08 — Sigi (DH1KLM), band table and FTDI setup (#860).
+//   2026-12-12 — J.J. Boyd (KG4VCF), assisted by OpenAI Codex. Adapted
+//                 for local and paired Core use on Windows, macOS and
+//                 Linux. Restored the source notice and provenance.
+// =================================================================
+//=================================================================
+// UsbBCDCable.cs
+//=================================================================
+// Thetis is a C# implementation of a Software Defined Radio.
+// Copyright (C) 2010-2023  Doug Wigley
+//
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation; either version 2
+// of the License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program; if not, write to the Free Software
+// Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+//
+// You may contact us via email at: sales@flex-radio.com.
+// Paper mail may be sent to: 
+//    FlexRadio Systems
+//    8900 Marybank Dr.
+//    Austin, TX 78750
+//    USA
+//
+
 #include "UsbBcdOutput.h"
 
 #include "core/AppSettings.h"
@@ -23,10 +61,12 @@ namespace NereusSDR {
 namespace {
 
 #if defined(Q_OS_WIN) || defined(NEREUS_HAVE_LIBFTDI)
-// Device settings from Thetis CAT/UsbBCDCable.cs:99-101,140-157
-// [v2.10.3.15]. The two transports drive the same eight lines.
+// From Thetis UsbBCDCable.cs:99-101 [v2.10.3.15]
 constexpr int kBaudRate = 921600;
-constexpr quint8 kOutputMask = 0xff;
+constexpr quint8 kOutputMask = 0xff; // 8-bit mask
+// From Thetis UsbBCDCable.cs:153-158 [v2.10.3.15]
+constexpr quint8 kAllRelaysClear = 0x00;
+// NereusSDR bounds both transport calls independently of the baud rate.
 constexpr int kIoTimeoutMs = 100;
 #ifdef Q_OS_WIN
 // libftdi1 1.5, src/ftdi.h:72 (BITMODE_SYNCBB).
@@ -143,14 +183,25 @@ public:
 
     bool open(const QString& serial) override
     {
+        // From Thetis UsbBCDCable.cs:130-158 [v2.10.3.15]
+        // Open the relay device by serial number
+        //  The serial number is always uniques, so the safest
+        // NereusSDR also rejects duplicate serials before opening either driver.
         if (serial.isEmpty() || devices().count(serial) != 1) { return false; }
 #ifdef Q_OS_WIN
         auto name = serial.toLatin1();
         if (!available() || m_open(name.data(), 1, &m_handle) != 0) { return false; }
-        if (m_timeouts(m_handle, kIoTimeoutMs, kIoTimeoutMs) == 0 && m_baud(m_handle, kBaudRate) == 0
+        if (m_timeouts(m_handle, kIoTimeoutMs, kIoTimeoutMs) == 0
+            // Set the baud rate
+            && m_baud(m_handle, kBaudRate) == 0
+            // Set the bit mode
             && m_mode(m_handle, kOutputMask, kSyncBitBang) == 0) {
             m_bitBang = true;
-            if (write(0x00)) { return true; }
+            // Clear all the relays
+            // Note: From the Data Sheet, when in Sync Mode you can
+            //  only read the interface pins when writing.  So start
+            //  start out with all the values cleared.
+            if (write(kAllRelaysClear)) { return true; }
         }
         close();
 #elif defined(NEREUS_HAVE_LIBFTDI)
@@ -173,10 +224,17 @@ public:
         }
         ftdi_list_free(&devices);
         // Match the D2XX transport in this file. libftdi 1.5 ftdi.h:72 defines synchronous mode.
+        // From Thetis UsbBCDCable.cs:139-158 [v2.10.3.15]
+        // Set the baud rate
         if (m_opened && ftdi_set_baudrate(ctx, kBaudRate) == 0
+            // Set the bit mode
             && ftdi_set_bitmode(ctx, kOutputMask, BITMODE_SYNCBB) == 0) {
             m_bitBang = true;
-            if (write(0x00)) { return true; }
+            // Clear all the relays
+            // Note: From the Data Sheet, when in Sync Mode you can
+            //  only read the interface pins when writing.  So start
+            //  start out with all the values cleared.
+            if (write(kAllRelaysClear)) { return true; }
         }
         close();
 #else
@@ -185,16 +243,18 @@ public:
         return false;
     }
 
+    // From Thetis UsbBCDCable.cs:242-246 [v2.10.3.15]
+    // NereusSDR also clears outputs before closing a configured adapter.
     void close() override
     {
 #ifdef Q_OS_WIN
         if (m_handle) {
-            if (std::exchange(m_bitBang, false)) { write(0x00); }
+            if (std::exchange(m_bitBang, false)) { write(kAllRelaysClear); }
             m_close(std::exchange(m_handle, nullptr));
         }
 #elif defined(NEREUS_HAVE_LIBFTDI)
         if (m_opened) {
-            if (std::exchange(m_bitBang, false)) { write(0x00); }
+            if (std::exchange(m_bitBang, false)) { write(kAllRelaysClear); }
             ftdi_usb_close(m_context.get());
             m_opened = false;
         }
@@ -217,6 +277,12 @@ public:
 
     bool write(quint8 code) override
     {
+        // From Thetis UsbBCDCable.cs:110-111,226-239 [v2.10.3.15]
+        // FTD2 driver requires byte arrays, only a byte is needed for device
+        // Set the write buffer with the values
+        // Both native APIs take the address of the value directly.
+        // Write the value
+        // Console.WriteLine( String.Format("SetRelays(0x{0:x2})", _values));
 #ifdef Q_OS_WIN
         DWORD written{};
         return m_handle && m_write(m_handle, &code, 1, &written) == 0 && written == 1;
@@ -282,7 +348,8 @@ UsbBcdOutput::~UsbBcdOutput()
 
 quint8 UsbBcdOutput::bandCode(Band band)
 {
-    // Thetis CAT/UsbBCDCable.cs:381-461 [v2.10.3.15], 160 m = 1 through 6 m = 10,
+    // From Thetis UsbBCDCable.cs:381-462 [v2.10.3.15]
+    // 160 m = 1 through 6 m = 10,
     // with 60 m and bands outside that table yielding zero.
     const int index = static_cast<int>(band);
     int code = 0;

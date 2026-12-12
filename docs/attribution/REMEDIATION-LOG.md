@@ -1255,4 +1255,23 @@ blank line are retained as source evidence rather than reformatted.
 
 ---
 
+## 2026-12-12 — USB band output and expected band codes (#860)
+
+**Discovered by:** NereusSDR integrated release review with OpenAI Codex
+**Reported via:** Internal review of PR #876
+**Affected files:** `src/core/accessories/UsbBcdOutput.cpp` and
+`tests/tst_usb_bcd_output.cpp`
+**Gap:** Missing Doug Wigley notice and GPL terms, source comments, citations
+and provenance for the USB cable settings, output sequence and band codes.
+**Root cause:** The original transport and test harness had independent code,
+but the classification missed the constants and band table from Thetis.
+**Fix:** On `codex/expanded-20261211`, copy the header from
+`CAT/UsbBCDCable.cs` at Thetis v2.10.3.15, retain its comments and record
+both paths in the provenance table. The header includes the space on the
+postal address line. The native transports still clear the outputs on close.
+**Process improvement:** Include expected tables in test fixtures when
+reviewing constants and sequence diagrams against the upstream source.
+
+---
+
 *(Subsequent entries will be appended as omissions are discovered and cured.)*
