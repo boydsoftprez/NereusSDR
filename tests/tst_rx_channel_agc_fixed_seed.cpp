@@ -19,6 +19,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Cover band recall before the opening AGC-T reply.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Exercise competing gain writes and early saves.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Cover direct, queued and early Max Gain saves.
@@ -269,6 +271,65 @@ private slots:
         channel->setAgcThreshold(initial);
         QCOMPARE(qRound(channel->readBackAgcThresh()), initial);
         engine.destroyRxChannel(kChannelId);
+#endif
+    }
+
+    void recallBeforeOpeningThresholdReply()
+    {
+#ifndef HAVE_WDSP
+        QSKIP("needs WDSP");
+#else
+        constexpr int kRateHz = 48000;
+        AppSettings::instance().clear();
+        Test::QuietRadioConnection radio;
+        RadioModel model;
+        model.injectConnectionForTest(&radio);
+        const auto detach = qScopeGuard([&model] { model.injectConnectionForTest(nullptr); });
+        WdspEngine* engine = model.wdspEngine();
+        engine->m_initialized = true;
+        model.configureStreamPool(2, 2, kRateHz);
+        const int a = model.addSlice();
+        SliceModel* slice = model.sliceById(a);
+        QVERIFY(slice);
+        model.loadSliceStateForTest(slice);
+        SliceModel other;
+        other.setSliceIndex(a);
+        other.setFrequency(7100000.0);
+        other.setFilter(300, 900);
+        other.saveToSettings(Band::Band40m);
+        QCOMPARE(other.agcMaxGain(), slice->agcMaxGain());
+        QCOMPARE(other.rfGain(), slice->rfGain());
+        QVERIFY(!other.storedAgcThreshold(Band::Band40m));
+
+        model.openRxChannelPool(2, bufferSizeForRate(kRateHz), kRateHz);
+        QVERIFY(model.receiveLane());
+        QVERIFY(model.receiveLane()->waitIdleForTest(10000));
+        RxChannel* channel = engine->rxChannel(a);
+        QVERIFY(channel);
+        QVERIFY(!slice->hasAgcThreshold());
+        const int initial = qRound(channel->readBackAgcThresh());
+        const double top = appliedMaxGainDb(a);
+        QSignalSpy slider(slice, &SliceModel::agcThresholdChanged);
+        QSignalSpy gain(slice, &SliceModel::rfGainChanged);
+        model.onBandButtonClicked(slice, Band::Band40m);
+        QVERIFY(model.waitForReceiveLaneForTest(10000));
+        QCOMPARE(slice->filterHigh(), other.filterHigh());
+        const int destination = qRound(channel->readBackAgcThresh());
+        QVERIFY(destination != initial);
+        QCOMPARE(slice->agcThreshold(), destination);
+        QCOMPARE(channel->agcThreshold(), destination);
+        QVERIFY(model.waitForReceiveLaneForTest(10000));
+        QCOMPARE(slider.count(), 1);
+        QCOMPARE(gain.count(), 0);
+        QCOMPARE(appliedMaxGainDb(a), top);
+        model.flushPendingSettingsSave();
+        QVERIFY(!slice->storedAgcThreshold(Band::Band20m));
+        // The ordinary band-click save must capture only the new reading.
+        QCOMPARE(slice->storedAgcThreshold(Band::Band40m), std::optional<int>(destination));
+        AppSettings disk(AppSettings::instance().filePath());
+        disk.load();
+        const QString key = QStringLiteral("Slice%1/Band40m/AgcThreshold").arg(a);
+        QCOMPARE(disk.value(key).toInt(), destination);
 #endif
     }
 

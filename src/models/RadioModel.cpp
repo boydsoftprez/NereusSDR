@@ -22,6 +22,8 @@
 // Modification history (NereusSDR):
 //   2026-12-12 - Guard tagged TUNE cancellation during acceptance over MOX.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Refresh filter-dependent AGC-T on early band recall.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Guard gain replies across edits and band recall.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Check band-button placement before saving or restoring.
@@ -21616,9 +21618,10 @@ bool RadioModel::restoreBandMemory(SliceModel* slice, Band band,
                 // Invalidate readbacks queued by the RF gain during the restore.
                 syncRfGainFromAgcTop(slice, channel, false);
             }
-        } else if (maySave && slice->m_pendingGain != SliceModel::PendingGain::None) {
-            // Neither band supplied a threshold. Supersede the old band's
-            // reply and sample the destination after all restore writes.
+        } else if (maySave) {
+            // GetRXAAGCThresh depends on filter width (wcpAGC.c:492-499).
+            // Even with no gain edit, supersede the opening band's queued
+            // reply after the destination filter is in place.
             if (RxChannel* channel = m_wdspEngine->rxChannel(id)) {
                 syncRfGainFromAgcTop(slice, channel, false);
             }
