@@ -275,10 +275,12 @@ TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent, SliceModel* rx)
     , m_radio(radio)
 {
     m_receive = rx != nullptr;
+    m_receiveSlice = rx;
     m_eq = rx ? new TransmitModel(this) : (radio ? &radio->transmitModel() : nullptr);
     if (rx) {
         AudioTools::decode(*m_eq, AppSettings::instance().value(AudioTools::selectedProfile(rx->sliceIndex())).toString());
         connect(rx, &QObject::destroyed, this, &QWidget::close);
+        connect(rx, &SliceModel::readOnlyListenerChanged, this, &TxEqDialog::applySettingsPermitted);
     }
     setWindowTitle(rx ? tr("RX Equalizer · Slice %1").arg(rx->sliceIndex() + 1) : tr("TX Equalizer"));
     setObjectName(QStringLiteral("TxEqDialog"));
@@ -339,7 +341,8 @@ void TxEqDialog::setupAudioTools(SliceModel* rx)
             auto* box = new QCheckBox(text, this);
             box->setChecked(AppSettings::instance().value(key).toString() == QStringLiteral("True"));
             settings->addWidget(box);
-            connect(box, &QCheckBox::toggled, this, [key](bool on) {
+            connect(box, &QCheckBox::toggled, this, [this, key](bool on) {
+                if (!m_receiveSlice || m_receiveSlice->isReadOnlyListener()) { return; }
                 AppSettings::instance().setValue(key, on ? QStringLiteral("True") : QStringLiteral("False"));
             });
             return box;
@@ -354,6 +357,7 @@ void TxEqDialog::setupAudioTools(SliceModel* rx)
         setWindowTitle(tr("RX Equalizer · Slice %1 · %2").arg(id + 1)
             .arg(scope->isChecked() ? tr("Override") : tr("Shared default")));
         connect(scope, &QCheckBox::toggled, this, [this, own, rx](bool on) {
+            if (!m_receiveSlice || m_receiveSlice->isReadOnlyListener()) { return; }
             auto& store = AppSettings::instance();
             if (on && store.value(own).toString().isEmpty()) {
                 store.setValue(own, AudioTools::encode(*m_eq));
@@ -367,6 +371,8 @@ void TxEqDialog::setupAudioTools(SliceModel* rx)
             next->show();
         });
         const auto save = [this, key] {
+            // Ignore a focused edit finishing after slice control moved.
+            if (!m_receiveSlice || m_receiveSlice->isReadOnlyListener()) { return; }
             const QString data = AudioTools::encode(*m_eq);
             auto& store = AppSettings::instance();
             if (store.value(key).toString() != data) { store.setValue(key, data); }
@@ -474,11 +480,14 @@ TxEqDialog::~TxEqDialog()
 
 TxEqDialog* TxEqDialog::instance(RadioModel* radio, QWidget* parent)
 {
+    // The Tools menu passes its window and the EQ button passes its applet.
+    // They edit one TX profile. Keep other windows, radios and RX independent.
+    auto* owner = parent ? parent->window() : nullptr;
     for (auto* w : QApplication::topLevelWidgets()) {
         auto* dlg = qobject_cast<TxEqDialog*>(w);
-        if (dlg && !dlg->m_receive && dlg->m_radio == radio && dlg->parentWidget() == parent) { return dlg; }
+        if (dlg && !dlg->m_receive && dlg->m_radio == radio && dlg->parentWidget() == owner) { return dlg; }
     }
-    return new TxEqDialog(radio, parent);
+    return new TxEqDialog(radio, owner);
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -1456,14 +1465,19 @@ void TxEqDialog::applySettingsPermitted()
     // A local window's dialog is never closed: the gate is a remote
     // window's (its model does not own local DSP).
     const bool local = m_radio && m_radio->ownsLocalDsp();
-    const bool open = local || s_settingsPermitted;
+    // The Core gates RX measurements and edits by slice ownership. They
+    // must work without asking a receiver-only operator to take transmit.
+    const bool open = m_receive ? m_receiveSlice && !m_receiveSlice->isReadOnlyListener()
+                                : local || s_settingsPermitted;
+    const QString reason = m_receive && m_receiveSlice
+        ? m_receiveSlice->readOnlyListenerReason() : s_settingsReason;
     for (QWidget* child : findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
         if (child == m_settingsReasonLabel) { continue; }
         child->setEnabled(open);
     }
     if (m_settingsReasonLabel) {
-        m_settingsReasonLabel->setText(open ? QString() : s_settingsReason);
-        m_settingsReasonLabel->setVisible(!open && !s_settingsReason.isEmpty());
+        m_settingsReasonLabel->setText(open ? QString() : reason);
+        m_settingsReasonLabel->setVisible(!open && !reason.isEmpty());
     }
 }
 

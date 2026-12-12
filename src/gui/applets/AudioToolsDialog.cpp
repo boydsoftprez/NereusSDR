@@ -4,11 +4,14 @@
 #include "AudioToolsDialog.h"
 #include "TxEqDialog.h"
 #include "models/AudioTools.h"
+#include "models/MainPowerMeter.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 #include "core/AppSettings.h"
 #include "gui/containers/ContainerContentRegistry.h"
+#include <QApplication>
+#include <QClipboard>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -18,6 +21,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QSignalBlocker>
 #include <QVBoxLayout>
 #include <cmath>
 
@@ -34,10 +38,10 @@ QDialog* window(QWidget* owner, const QString& title)
 }
 void inspector(QWidget* parent, RadioModel* model, AudioTools* tools)
 {
-    auto* rx = model->activeSlice();
+    const QPointer<SliceModel> rx = model->activeSlice();
     const int id = rx ? rx->sliceIndex() : -2;
     auto* dlg = window(parent, Q::tr("Audio Chain · Peak levels"));
-    if (rx) { Q::connect(rx, &QObject::destroyed, dlg, &QWidget::close); }
+    if (rx) { Q::connect(rx.data(), &QObject::destroyed, dlg, &QWidget::close); }
     auto* layout = new QVBoxLayout(dlg);
     auto* timer = new QTimer(dlg);
     for (int channel : {id, -1}) {
@@ -56,22 +60,36 @@ void inspector(QWidget* parent, RadioModel* model, AudioTools* tools)
             form->addRow(name, value);
             rows.append(value);
         }
+        auto* eqLabel = qobject_cast<QLabel*>(form->labelForField(rows.at(1)));
         const auto stamp = std::make_shared<QElapsedTimer>();
         Q::connect(tools, &AudioTools::audioFrame, dlg,
             [=](int bound, const QVector<float>&, int, const QVector<double>& data) {
-                if (bound != channel || data.size() != rows.size() || !dlg->isVisible()) { return; }
+                if (bound != channel || data.size() != rows.size() || !dlg->isVisible() || (!tx && !rx)) { return; }
                 stamp->start();
                 const auto& state = model->transmitModel();
+                if (!tx && eqLabel) {
+                    const auto key = AudioTools::selectedProfile(channel) + QStringLiteral("/Late");
+                    const bool late = AppSettings::instance().value(key).toString() == QStringLiteral("True");
+                    eqLabel->setText(late ? Q::tr("EQ · after NR") : Q::tr("EQ"));
+                }
                 for (int i = 0; i < rows.size(); ++i) {
-                    const bool off = tx && ((i == 1 && !state.txEqEnabled()) || (i == 2 && !state.cfcEnabled())
-                        || (i == 3 && !state.cpdrOn()));
+                    const bool off = tx
+                        ? ((i == 1 && !state.txEqEnabled()) || (i == 2 && !state.cfcEnabled())
+                            || (i == 3 && !state.cpdrOn()) || (i == 4 && !state.txLevelerOn()))
+                        : ((i == 1 && !AudioTools::receiveEqActive(*rx))
+                            || (i == 2 && rx->agcMode() == AGCMode::Off)
+                            || (i == 3 && rx->activeNr() == NrSlot::Off));
                     const double db = data.at(i);
                     rows[i]->setText(off ? Q::tr("Bypassed") : !std::isfinite(db) ? Q::tr("Unavailable") :
                         Q::tr("%1 dBFS%2").arg(db, 0, 'f', 1).arg(db >= 0 ? Q::tr("  OVER") : QString()));
                 }
             });
         Q::connect(timer, &QTimer::timeout, tools, [=] {
-            if (!dlg->isVisible()) { return; }
+            if (!dlg->isVisible() || (!tx && !rx)) { return; }
+            if (!tx && rx->isReadOnlyListener()) {
+                for (auto* row : rows) { row->setText(Q::tr("Slice control required")); }
+                return;
+            }
             if (!stamp->isValid() || stamp->elapsed() > 400) {
                 for (auto* row : rows) { row->setText(tx && !model->isTransmitting() ? Q::tr("Idle") : Q::tr("No fresh data")); }
             }
@@ -87,36 +105,60 @@ void guards(QWidget* parent, RadioModel* model, AudioTools* tools)
     auto* layout = new QFormLayout(dlg);
     layout->addRow(new QLabel(Q::tr("Temporary audio trims · saved gains stay unchanged"), dlg));
     const QStringList names{Q::tr("Microphone drive"), Q::tr("TX EQ"), Q::tr("CFC"), Q::tr("Compressor")};
+    auto* status = new QTimer(dlg);
+    status->start(200);
+    const auto canEdit = [model, tools] {
+        return model->ownsLocalDsp() || (model->isConnected() && !model->isTransmitting()
+            && tools->guardReportFresh() && TxEqDialog::settingsPermitted());
+    };
     for (int i = 0; i < names.size(); ++i) {
         auto* box = new QCheckBox(names[i], dlg);
         const QString key = AudioTools::guardKey(i);
         box->setChecked(AppSettings::instance().value(key).toString() == QStringLiteral("True"));
         auto* value = new QLabel(dlg);
         const auto update = [=] {
-            const bool allowed = model->ownsLocalDsp() || TxEqDialog::settingsPermitted();
-            box->setEnabled(allowed);
-            value->setText(Q::tr("%1 dB").arg(tools->trim(i), 0, 'f', 1));
+            const QSignalBlocker blocker(box);
+            box->setChecked(AppSettings::instance().value(key).toString() == QStringLiteral("True"));
+            box->setEnabled(canEdit());
+            value->setText(tools->guardReportFresh() ? Q::tr("%1 dB").arg(tools->trim(i), 0, 'f', 1)
+                                                      : Q::tr("No fresh data"));
         };
         update();
         Q::connect(tools, &AudioTools::guardChanged, dlg, update);
+        Q::connect(status, &QTimer::timeout, dlg, [dlg, update] { if (dlg->isVisible()) { update(); } });
         Q::connect(box, &QCheckBox::toggled, dlg, [=](bool checked) {
-            if (model->ownsLocalDsp() || TxEqDialog::settingsPermitted()) {
+            if (canEdit()) {
                 AppSettings::instance().setValue(key, checked ? QStringLiteral("True") : QStringLiteral("False"));
             }
         });
         layout->addRow(box, value);
     }
     auto* reset = new QPushButton(Q::tr("Reset temporary trims"), dlg);
-    if (!model->ownsLocalDsp()) {
-        auto* watch = new QTimer(dlg);
-        Q::connect(watch, &QTimer::timeout, tools, [dlg, tools] {
-            if (dlg->isVisible()) { tools->requestFrame(-1, false, true); }
-        });
-        watch->start(200);
-    }
-    reset->setEnabled(model->ownsLocalDsp());
-    Q::connect(reset, &QPushButton::clicked, tools, &AudioTools::resetGuards);
     layout->addRow(reset);
+    if (!model->ownsLocalDsp()) {
+        auto* feedback = new QLabel(dlg);
+        feedback->setWordWrap(true);
+        layout->addRow(feedback);
+        reset->setToolTip(Q::tr("Requires current transmit control and fresh readings from a compatible Core."));
+        const auto refresh = [=] { reset->setEnabled(tools->canRequestGuardReset()); };
+        refresh();
+        Q::connect(status, &QTimer::timeout, dlg, [=] {
+            if (!dlg->isVisible()) { return; }
+            if (!tools->guardReportFresh()) { feedback->clear(); }
+            refresh();
+            tools->requestFrame(-1, false, true);
+        });
+        Q::connect(tools, &AudioTools::guardChanged, dlg, refresh);
+        auto* clear = new QTimer(feedback);
+        clear->setSingleShot(true);
+        Q::connect(clear, &QTimer::timeout, feedback, &QLabel::clear);
+        Q::connect(tools, &AudioTools::guardResetFinished, dlg, [feedback, clear](bool ok) {
+            clear->start(2000);
+            feedback->setText(ok ? Q::tr("Temporary trims reset.")
+                                 : Q::tr("Reset unconfirmed. Check transmit control and the Core connection."));
+        });
+    }
+    Q::connect(reset, &QPushButton::clicked, tools, &AudioTools::requestGuardReset);
     dlg->show();
 }
 
@@ -181,6 +223,25 @@ QWidget* bridge(QWidget* owner, RadioModel* model, bool live)
     reading->setWordWrap(true);
     layout->addWidget(reading);
     if (!live) { return panel; }
+    // The meter editor accepts the station UUID even when the provider
+    // is attached to another computer and has no local four-character ID.
+    devices->setContextMenuPolicy(Qt::ActionsContextMenu);
+    auto* copy = devices->addAction(Q::tr("Copy MMIO source UUID"));
+    copy->setEnabled(false);
+    Q::connect(copy, &QAction::triggered, devices, [devices] {
+        const QUuid id(devices->currentData().toString());
+        if (!id.isNull()) { QApplication::clipboard()->setText(id.toString(QUuid::WithoutBraces)); }
+    });
+    const auto describe = [devices, copy, sensor] {
+        const QUuid id(devices->currentData().toString());
+        copy->setEnabled(!id.isNull());
+        devices->setToolTip(id.isNull() ? Q::tr("Waiting for a WaveNode provider")
+            : Q::tr("Right-click to copy the MMIO source UUID. Use fwdpwr%1, refpwr%1 or swr%1 in a container meter.")
+                .arg(sensor->value()));
+    };
+    Q::connect(devices, &QComboBox::currentIndexChanged, devices, describe);
+    Q::connect(sensor, &QSpinBox::valueChanged, devices, describe);
+    describe();
     auto* timer = new QTimer(panel);
     Q::connect(timer, &QTimer::timeout, panel, [=] {
         if (!panel->isVisible()) { return; }
@@ -188,9 +249,12 @@ QWidget* bridge(QWidget* owner, RadioModel* model, bool live)
         if (!tools) { return; }
         const auto sources = tools->waveNode(sensor->value());
         for (const auto& guid : sources.keys()) {
-            if (devices->findData(guid) < 0) {
-                devices->addItem(sources.value(guid).toObject().value("name").toString(), guid);
-            }
+            if (QUuid(guid).isNull()) { continue; }
+            const int index = devices->findData(guid);
+            const auto name = sources.value(guid).toObject().value("name").toString();
+            const QString label = name.isEmpty() ? guid : name;
+            if (index < 0) { devices->addItem(label, guid); }
+            else if (devices->itemText(index) != label) { devices->setItemText(index, label); }
         }
         const auto source = sources.value(devices->currentData().toString()).toObject();
         const double f = source.value("fwdpwr").toDouble(-1);
@@ -204,6 +268,12 @@ QWidget* bridge(QWidget* owner, RadioModel* model, bool live)
             f < 0 || r < 0 ? Q::tr("MMIO · missing or stale forward / reflected power") :
             Q::tr("MMIO · live   FWD %1 W   REF %2 W   SWR %3").arg(f, 0, 'f', 1).arg(r, 0, 'f', 1)
                 .arg(s >= 1 ? QString::number(s, 'f', 2) : QStringLiteral("—")));
+        if (auto* meter = model->mainPowerMeter()) {
+            const auto report = devices->currentIndex() < 0 ? QString()
+                : Q::tr("WaveNode · %1 · %2 · %3")
+                    .arg(devices->currentText(), sensor->text(), reading->text());
+            meter->setWaveNodeReport(panel, report);
+        }
     });
     timer->start(200);
     return panel;

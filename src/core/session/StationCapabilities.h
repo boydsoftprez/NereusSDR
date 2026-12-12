@@ -679,6 +679,8 @@ struct StationCapabilities {
     /// decodes). Sent after rxFilterLowPassVersion and before coreBuildInfo,
     /// only to a peer whose hello declared `radeReason` 1; 0 otherwise.
     int radeReasonVersion = 0;
+    /// Opt-in HF-Auto serial input. Only offered to a declaring peer.
+    int hfAutoVersion = 0;
     /// RX meter stamps: 1 means every slice carries `meterReadingNs`, when
     /// the Core measured its RX meter readings on its producer clock, so a
     /// window can hold them until their audio plays. Sent after
@@ -980,6 +982,8 @@ struct StationCapabilities {
     int nnrVersion = 0;
     // Optional minor-11 feature: separate measured input-pressure warning.
     int nnrLoadWarningVersion = 0;
+    /// Paired peers may inspect and configure the Core's USB band adapter.
+    int usbBcdVersion = 0;
     /// Band stack plan Task 4: 1 means the Core mirrors its band stack document
     /// as the read-only `bandStack` object and takes the bandStack.* verbs. Sent
     /// after nnrLoadWarningVersion and before coreBuildInfo, only to a peer at

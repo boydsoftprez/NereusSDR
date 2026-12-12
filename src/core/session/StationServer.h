@@ -2214,6 +2214,7 @@ private:
     /// (RadioModel::coreSpeakerHost): radio's six Core speaker properties
     /// and coreSpeakerVersion reach `transport`, and its writes of the four
     /// settable ones are taken.
+    bool peerGetsHfAuto(SessionTransport* transport) const;
     bool peerGetsCoreSpeaker(SessionTransport* transport) const;
     /// The phone's direct addresses: devices' coreAddresses reach
     /// `transport` only when it declared coreAddresses 1 (as

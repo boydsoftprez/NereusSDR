@@ -14,7 +14,10 @@ MainPowerMeter::MainPowerMeter(AmplifierModel* amplifier, RfKitModel* rfKit,
 {
     connect(m_amplifier, &AmplifierModel::statusChanged, this, &MainPowerMeter::refresh);
     connect(m_rfKit, &RfKitModel::statusChanged, this, &MainPowerMeter::refresh);
-    connect(m_radio, &RadioStatus::powerChanged, this, &MainPowerMeter::refresh);
+    connect(m_radio, &RadioStatus::powerChanged, this, [this] {
+        m_radioChange.start();
+        refresh();
+    });
     refresh();
 }
 
@@ -25,6 +28,42 @@ void MainPowerMeter::setHardwareModel(HPSDRModel model)
     }
     m_hardwareModel = model;
     refresh();
+}
+
+QString MainPowerMeter::sourceDescription(bool transmitting, bool reverse) const
+{
+    const bool radio = reverse || m_source == Source::Radio;
+    const QString name = radio ? tr("Radio") :
+        m_source == Source::PowerGenius ? tr("Power Genius") : tr("RF-Kit");
+    if (!transmitting) { return tr("%1 · idle").arg(name); }
+    const auto& changed = radio ? m_radioChange : m_readingChange;
+    if (!changed.isValid()) { return tr("%1 · waiting for power readings").arg(name); }
+    return tr("%1 · last power change %2 s ago").arg(name).arg(changed.elapsed() / 1000);
+}
+
+void MainPowerMeter::setWaveNodeReport(QObject* panel, const QString& report)
+{
+    if (!panel) { return; }
+    if (!m_waveReports.contains(panel)) {
+        connect(panel, &QObject::destroyed, this, [this, panel] { m_waveReports.remove(panel); });
+    }
+    auto& entry = m_waveReports[panel];
+    entry.text = report;
+    entry.stamp.start();
+}
+
+QString MainPowerMeter::waveNodeReport() const
+{
+    // No timer or station read here. A hidden panel stops publishing, so
+    // drop its last report after two of the panel's 200 ms refresh periods.
+    constexpr int kExpiryMs = 400;
+    QStringList lines;
+    for (const auto& entry : m_waveReports) {
+        if (entry.stamp.elapsed() < kExpiryMs && !entry.text.isEmpty() && !lines.contains(entry.text)) {
+            lines.append(entry.text);
+        }
+    }
+    return lines.join(QLatin1Char('\n'));
 }
 
 void MainPowerMeter::refresh()
@@ -62,6 +101,7 @@ void MainPowerMeter::refresh()
     m_driveW = drive;
     m_visualLimitW = limit;
     m_scaleTopW = top;
+    if (sourceDiffers || readingDiffers) { m_readingChange.start(); }
     if (sourceDiffers) {
         emit sourceChanged();
     }

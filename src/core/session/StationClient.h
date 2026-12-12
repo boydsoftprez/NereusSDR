@@ -2309,6 +2309,7 @@ private:
     int m_pingsAwaitingPong = 0;
 
     quint32 m_nextCommandId = 1;
+    quint32 m_guardResetId = 0;
     struct SettingsBackupExportPending {
         quint32 operationId = 0;
         quint32 expectedCommandId = 0;

@@ -2392,7 +2392,10 @@ void ParametricEqWidget::setSpectrumSamples(const std::vector<float>& samples,
 
 void ParametricEqWidget::setSpectrumBins(const QVector<float>& values, double sampleRateHz)
 {
-    if (!m_spectrumVisible || values.size() != 512 || sampleRateHz <= 0) { return; }
+    if (!m_spectrumVisible || values.size() != 512 || !std::isfinite(sampleRateHz) || sampleRateHz <= 0
+        || !std::all_of(values.cbegin(), values.cend(), [](float db) { return std::isfinite(db); })) {
+        return;
+    }
     if (m_spectrumRate != sampleRateHz) { m_spectrumHoldDb.clear(); }
     m_spectrumRate = sampleRateHz;
     m_spectrumDb = values;
@@ -2412,9 +2415,9 @@ void ParametricEqWidget::setSpectrumBins(const QVector<float>& values, double sa
             m_spectrumHoldDb.fill(-400.0f);
         }
         const double fall = double(m_spectrumHoldDecayDbPerSec) * dtSec;
-        for (std::size_t i = 0; i < bins; ++i) {
-            const float held = m_spectrumHoldDb[int(i)] - float(fall);
-            m_spectrumHoldDb[int(i)] = std::max(m_spectrumDb[int(i)], held);
+        for (int i = 0; i < bins; ++i) {
+            const float held = m_spectrumHoldDb[i] - float(fall);
+            m_spectrumHoldDb[i] = std::max(m_spectrumDb[i], held);
         }
     } else if (!m_spectrumHoldDb.isEmpty()) {
         m_spectrumHoldDb.clear();
@@ -2445,6 +2448,9 @@ void ParametricEqWidget::drawSpectrum(QPainter& g, const QRect& plot)
     const int bins = m_spectrumDb.size();
     if (bins < 2) { return; }
     const double nyquist = m_spectrumRate * 0.5;
+    // AudioTools::spectrum returns bins 0..511 of a 1024-point FFT.
+    // Nyquist itself (bin 512) is excluded from both traces.
+    const double binWidthHz = nyquist / bins;
     const double fMax = std::min(nyquist, m_frequencyMaxHz);
     if (fMax <= m_frequencyMinHz) { return; }
 
@@ -2456,7 +2462,7 @@ void ParametricEqWidget::drawSpectrum(QPainter& g, const QRect& plot)
     const double spanDb = 0.0 - floorDb;
     bool any = false;
     for (int i = 1; i < bins; ++i) {
-        const double f = nyquist * static_cast<double>(i) / static_cast<double>(bins - 1);
+        const double f = binWidthHz * i;
         if (f < m_frequencyMinHz) { continue; }
         if (f > fMax) { break; }
         const double dbfs = static_cast<double>(m_spectrumDb[i]);
@@ -2480,7 +2486,7 @@ void ParametricEqWidget::drawSpectrum(QPainter& g, const QRect& plot)
         QPainterPath holdPath;
         bool started = false;
         for (int i = 1; i < bins; ++i) {
-            const double f = nyquist * static_cast<double>(i) / static_cast<double>(bins - 1);
+            const double f = binWidthHz * i;
             if (f < m_frequencyMinHz) { continue; }
             if (f > fMax) { break; }
             const double dbfs = static_cast<double>(m_spectrumHoldDb[i]);

@@ -2053,6 +2053,7 @@ mw0lge@grange-lane.co.uk
 #include "core/cat/CatService.h"
 #include "core/cat/CatSettings.h"
 #include "RadioModel.h"
+#include "core/accessories/HfAutoMonitor.h"
 #include "AudioTools.h"
 #include "NewSliceDefaults.h"
 #include "core/ClarityController.h"
@@ -2843,6 +2844,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // standalone).
     m_audioEngine->setRadioModel(this);
     new AudioTools(this);
+    new HfAutoMonitor(this);
 
     // The per-board codec arriving makes a previously unanswerable DDC
     // assignment answerable, so ask again.
@@ -18300,12 +18302,17 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
         if (savedLetterBand) {
             slice->forgetSavedRitXit();
         }
+        const int eqSeed = hasSeed ? seedFrom->sliceIndex() : -1;
         if (hasSeed) {
             slice->copyFilterMemoryFrom(*seedFrom, bandFromFrequency(slice->frequency()));
             scheduleSettingsSave(slice);
         } else if (savedLetterBand) {
             scheduleSettingsSave();
         }
+        // As for the filter memory, only a successful fresh receiver
+        // inherits the selected slice's RX EQ. Restore keeps its own.
+        AudioTools::inheritReceiveEq(index, eqSeed);
+        if (!currentAdded()) { return -1; }
     }
 
     // Retuning re-runs the allocator: the slice may stay on its stream

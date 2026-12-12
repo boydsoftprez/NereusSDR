@@ -1316,6 +1316,7 @@
 #include "core/session/StateMirror.h"
 #include "core/session/StationCatalog.h"
 #include "core/session/BandStackFacade.h"
+#include "core/accessories/UsbBcdOutput.h"
 #include "core/recordings/OnAirSource.h"
 #include "core/recordings/RecordingService.h"
 #include "core/session/RecordingsFacade.h"
@@ -1342,6 +1343,7 @@
 #include "models/BandPlanManager.h"
 #include "core/AudioEngine.h"
 #include "models/RadioModel.h"
+#include "core/accessories/HfAutoMonitor.h"
 #include "models/AudioTools.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
@@ -6659,6 +6661,41 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                 false, QStringLiteral("The Core could not read this request."), {}));
             break;
         }
+        if (message.commandVerb == "hfAuto.read") {
+            // A paired peer can read one current report, never select a port,
+            // start a capture, read arbitrary serial traffic or write a byte.
+            const bool negotiated = it->snapshotComplete && message.arguments.isEmpty()
+                && message.commandId != 0 && peerGetsHfAuto(transport);
+            auto* input = negotiated ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr;
+            const bool offered = input && input->serving();
+            QList<MirrorUpdate> values;
+            if (offered) {
+                values.append({0, "frame", MirrorWireKind::Utf8, input->snapshot()});
+            }
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
+                offered, offered ? QString() : QStringLiteral("HF-Auto input unavailable."), {}, values));
+            break;
+        }
+        if (message.commandVerb == "audioTools.resetGuards") {
+            // Never acquires transmit control, keys the radio or edits a profile.
+            // A reset invalidates every outstanding offer, as does unkeying.
+            const auto& args = message.arguments;
+            const auto device = it->sessionDeviceId;
+            const bool allowed = it->snapshotComplete && !it->dropping && message.commandId != 0
+                && !it->signedInWithToken && !device.isEmpty() && device == it->deviceId
+                && m_devices->find(device).has_value()
+                && peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools"))
+                && peerHoldsSessions(transport) && txDecisionFor(transport).permitted
+                && m_transmitHolder && m_transmitHolder->isHeldBy(device)
+                && args.size() == 1 && args.first().ordinal == 0 && args.first().name == "token"
+                && args.first().kind == MirrorWireKind::Utf8;
+            auto* tools = allowed ? m_radioModel->findChild<AudioTools*>() : nullptr;
+            const bool ok = tools && tools->applyGuardReset(args.first().value.toString(),
+                it->sessionId, m_transmitHolder->epoch());
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId, ok,
+                ok ? QString() : QStringLiteral("Reset needs current transmit control and a fresh guard reading."), {}));
+            break;
+        }
         if (message.commandVerb == "audioTools.read") {
             // One bounded on-demand read. No stream survives a hidden dialog.
             // RX requires control of the slice. TX requires the transmit holder.
@@ -6668,7 +6705,9 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
             const qlonglong channel = shape ? args[0].value.toLongLong() : -3;
             const qlonglong flags = shape ? args[1].value.toLongLong() : 0;
             const auto device = it->sessionDeviceId;
-            const bool negotiated = it->snapshotComplete && !device.isEmpty()
+            const bool negotiated = it->snapshotComplete && !it->dropping && message.commandId != 0
+                && !it->signedInWithToken && !device.isEmpty() && device == it->deviceId
+                && m_devices->find(device).has_value()
                 && peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools"));
             const bool allow = negotiated && (
                 (channel == -2 && flags >= 1 && flags <= 4) ||
@@ -6680,7 +6719,8 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
             auto* tools = allow ? m_radioModel->findChild<AudioTools*>() : nullptr;
             QList<MirrorUpdate> values;
             if (tools) {
-                values.append({0, "snapshot", MirrorWireKind::Utf8, tools->snapshot(int(channel), int(flags))});
+                values.append({0, "snapshot", MirrorWireKind::Utf8, tools->snapshot(int(channel), int(flags),
+                    it->sessionId, m_transmitHolder ? m_transmitHolder->epoch() : 0)});
             }
             send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
                 tools != nullptr, tools ? QString() : QStringLiteral("Audio measurements unavailable."), {}, values));
@@ -6688,6 +6728,22 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
         }
         if (message.commandVerb.startsWith("station.settingsExport.")) {
             handleSettingsExport(transport, message, wire);
+            break;
+        }
+        if (message.commandVerb == "usbBcd.adapter") {
+            // Like a radio-wide hardware change, even an adapter scan is
+            // for a paired device. Older or token-only peers see no serials.
+            const auto& args = message.arguments;
+            const bool permitted = it->snapshotComplete && peerSeesPairingCode(transport)
+                && peerGetsFeatureProperties(transport, QByteArrayLiteral("usbBcd"))
+                && args.size() == 1 && args.front().name == "request" && args.front().ordinal == 0
+                && args.front().kind == MirrorWireKind::Utf8;
+            auto* output = permitted ? m_radioModel->findChild<UsbBcdOutput*>() : nullptr;
+            const QString reply = output ? output->answer(args.front().value.toString()) : QString();
+            const bool ok = !reply.isEmpty();
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
+                ok, ok ? QString() : QStringLiteral("USB band output unavailable. Refresh and try again."), {},
+                {{0, "adapter", MirrorWireKind::Utf8, reply}}));
             break;
         }
         if (message.commandVerb == "tx.watchRelay") {
@@ -11220,6 +11276,15 @@ bool StationServer::peerGetsFeatureProperties(SessionTransport* transport,
     return peer != m_peers.cend() && !m_radioModel.isNull()
         && peer->agreedMinor >= kRadioIdentitySessionProtocolMinor
         && peerDeclares(transport, feature, 1);
+}
+
+bool StationServer::peerGetsHfAuto(SessionTransport* transport) const
+{
+    const auto it = m_peers.constFind(transport);
+    return it != m_peers.cend() && it->authenticated && !it->dropping
+        && !it->signedInWithToken && !it->deviceId.isEmpty() && it->sessionDeviceId == it->deviceId
+        && m_devices->find(it->deviceId).has_value()
+        && peerGetsFeatureProperties(transport, QByteArrayLiteral("hfAuto"));
 }
 
 bool StationServer::peerGetsCoreSpeaker(SessionTransport* transport) const
@@ -15785,10 +15850,16 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             // declared rxMeterStamps 1 (after waveformVersion and before
             // coreBuildInfo on the wire), the same test that sends it the
             // property (fitPeerOnlyProperties).
+            if (peerGetsHfAuto(transport)) {
+                const auto* input = m_radioModel->findChild<HfAutoMonitor*>();
+                caps.hfAutoVersion = input && input->serving() ? 1 : 0;
+            }
             caps.audioToolsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools")) ? 1 : 0;
             caps.rxMeterStampsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("rxMeterStamps")) ? 1 : 0;
+            caps.usbBcdVersion = peerGetsFeatureProperties(transport, QByteArrayLiteral("usbBcd"))
+                && peerSeesPairingCode(transport) && m_radioModel->findChild<UsbBcdOutput*>() ? 1 : 0;
             caps.nnrLoadWarningVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("nnrLoadWarning")) ? 1 : 0;
             // Display codec v2 (NSDC v2): for a minor-11 peer that declared
