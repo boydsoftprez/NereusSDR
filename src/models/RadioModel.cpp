@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Guard gain replies across edits and band recall.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Check band-button placement before saving or restoring.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Read back Setup Max Gain before persisting AGC-T.
@@ -13271,6 +13273,9 @@ bool RadioModel::pushSliceStateToChannel(SliceModel* slice, RxChannel* rxCh, boo
     // overrides the gain above. On first open read the slider from WDSP.
     if (slice->hasAgcThreshold()) {
         rxCh->setAgcThreshold(slice->agcThreshold(), /*force=*/true);
+    } else if (slice->m_pendingGain == SliceModel::PendingGain::Rf) {
+        // A save before readback can have an RF edit newer than Setup.
+        rxCh->setAgcTop(slice->rfGain());
     }
     syncRfGainFromAgcTop(slice, rxCh, false);
     // NB mode is per-band, and so is the detailed tuning beside
@@ -19553,7 +19558,7 @@ void RadioModel::runOnDspWorkerFromLane(RxDspWorker* worker, const std::function
 // handler neither turns auto AGC off nor calls WDSP again, as before.
 void RadioModel::syncRfGainFromAgcTop(SliceModel* slice, RxChannel* channel, bool scheduleSave)
 {
-    slice->m_agcThresholdStale = slice->m_maxGainAwaitingThreshold;
+    slice->m_agcThresholdStale = slice->m_pendingGain != SliceModel::PendingGain::None;
     const quint64 serial = ++m_agcReadbackSerial[slice];
     const QPointer<RxChannel> source(channel);
     channel->requestAgcReadBack(slice, [this, slice, source, serial, scheduleSave](double top, double threshold) {
@@ -19561,7 +19566,7 @@ void RadioModel::syncRfGainFromAgcTop(SliceModel* slice, RxChannel* channel, boo
         if (!source || m_agcReadbackSerial.value(slice) != serial) {
             return;
         }
-        const bool resolvingMaxGain = slice->m_maxGainAwaitingThreshold;
+        const bool resolvingGain = slice->m_pendingGain != SliceModel::PendingGain::None;
         if (!slice->hasAgcThreshold()) {
             const QScopedValueRollback<bool> syncing(m_syncingAgc, true);
             const int slider = qRound(threshold);
@@ -19578,7 +19583,7 @@ void RadioModel::syncRfGainFromAgcTop(SliceModel* slice, RxChannel* channel, boo
         }
         // Replace the pending gain even when the top rounded to the same
         // value. AUTO ticks still request no save.
-        if (resolvingMaxGain || (gainChanged && scheduleSave)) {
+        if (resolvingGain || (gainChanged && scheduleSave)) {
             scheduleSettingsSave(slice);
         }
     });
@@ -21597,7 +21602,7 @@ bool RadioModel::restoreBandMemory(SliceModel* slice, Band band,
             // Max Gain control already displayed this value on both bands.
             if (RxChannel* channel = m_wdspEngine->rxChannel(id)) {
                 slice->m_hasAgcThreshold = false;
-                slice->m_maxGainAwaitingThreshold = true;
+                slice->m_pendingGain = SliceModel::PendingGain::Rf;
                 channel->setAgcTop(*gain);
                 syncRfGainFromAgcTop(slice, channel, false);
             }
@@ -21607,6 +21612,12 @@ bool RadioModel::restoreBandMemory(SliceModel* slice, Band band,
             if (RxChannel* channel = m_wdspEngine->rxChannel(id)) {
                 channel->setAgcThreshold(*threshold, /*force=*/true);
                 // Invalidate readbacks queued by the RF gain during the restore.
+                syncRfGainFromAgcTop(slice, channel, false);
+            }
+        } else if (maySave && slice->m_pendingGain != SliceModel::PendingGain::None) {
+            // Neither band supplied a threshold. Supersede the old band's
+            // reply and sample the destination after all restore writes.
+            if (RxChannel* channel = m_wdspEngine->rxChannel(id)) {
                 syncRfGainFromAgcTop(slice, channel, false);
             }
         }
@@ -27641,9 +27652,9 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
         RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex());
         if (rxCh && rxCh->agcMaxGain() != dB) {
             rxCh->setAgcMaxGain(dB);
+            slice->m_hasAgcThreshold = false;
+            slice->m_pendingGain = SliceModel::PendingGain::Setup;
             if (m_restoringBandSettingsSliceId != slice->sliceIndex()) {
-                slice->m_hasAgcThreshold = false;
-                slice->m_maxGainAwaitingThreshold = true;
                 syncRfGainFromAgcTop(slice, rxCh, true);
             }
         }
@@ -28257,32 +28268,9 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
             m_syncingAgc = true;
             rxCh->setAgcTop(static_cast<double>(gain));
             m_syncingAgc = false;
-            // Read back resulting threshold and sync AGC-T display.
-            // R-R3-39: read on the receive lane after the set; at once
-            // without a lane.
-            const quint64 serial = ++m_agcReadbackSerial[slice];
-            slice->m_agcThresholdStale = true;
-            const QPointer<RxChannel> source(rxCh);
-            rxCh->requestAgcReadBack(slice, [this, slice, source, serial](double, double thresh) {
-                // A newer AGC set on this slice has its own readback.
-                if (!source || m_agcReadbackSerial.value(slice) != serial) {
-                    return;
-                }
-                const int threshInt = static_cast<int>(std::round(thresh));
-                source->cacheAgcThresholdReadback(threshInt);
-                slice->m_agcThresholdStale = false;
-                if (!slice->hasAgcThreshold() || slice->agcThreshold() != threshInt) {
-                    const bool wasSyncing = m_syncingAgc;
-                    m_syncingAgc = true;
-                    slice->setAgcThreshold(threshInt);
-                    m_syncingAgc = wasSyncing;
-                    // The band keeps the threshold the new top gives, so the
-                    // band's AGC comes back as the user or TCI's agc_gain
-                    // left it. The save scheduled below captured the band's
-                    // values before this lane readback landed.
-                    scheduleSettingsSave(slice);
-                }
-            });
+            slice->m_hasAgcThreshold = false;
+            slice->m_pendingGain = SliceModel::PendingGain::Rf;
+            syncRfGainFromAgcTop(slice, rxCh, true);
         }
         scheduleSettingsSave(slice);
     });

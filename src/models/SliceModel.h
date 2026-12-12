@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Track the pending WDSP gain source.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Track a Max Gain edit awaiting its threshold.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Honor a repeated AGC-T request after a gain write.
@@ -2167,7 +2169,10 @@ private:
     bool   m_hasAgcThreshold{false};
     // The old slider value is still an actionable request after a gain write.
     bool   m_agcThresholdStale{false};
-    bool   m_maxGainAwaitingThreshold{false};
+    // Both controls write WDSP max_gain. Until the lane replies, save
+    // whichever control last wrote it, keeping the Setup value separate.
+    enum class PendingGain : unsigned char { None, Setup, Rf };
+    PendingGain m_pendingGain{PendingGain::None};
     int    m_agcThreshold{-20};       // Thetis default — citation pending Stage 2 gate (no explicit default found in radio.cs AGCThreshold)
     int    m_agcHang{250};            // From Thetis radio.cs:1056-1057 — rx_agc_hang = 250 ms
     int    m_agcSlope{0};             // From Thetis radio.cs:1107-1108 — rx_agc_slope = 0 dB
