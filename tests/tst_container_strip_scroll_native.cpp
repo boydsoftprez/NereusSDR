@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original native strip scroll characterization.
 // Modification history (NereusSDR):
+//   2026-12-11 - Check native clipping and movement of a bottom meter
+//                 stack with the Mac application's sibling isolation.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-09 - A docked stack (an applet over GPU meters) scrolled part
 //                 way shows no black band over its meters on the composited
 //                 window by J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -348,6 +351,72 @@ qsizetype changedPixels(const QImage& a, const QImage& b, const QRect& pixels)
 class TstContainerStripScrollNative : public QObject {
     Q_OBJECT
 private slots:
+#if defined(Q_OS_MAC) && defined(NEREUS_METER_GPU)
+    void bottomMetersStayInViewport()
+    {
+        if (QGuiApplication::platformName() != QStringLiteral("cocoa")) {
+            QSKIP("Needs native macOS windows.");
+        }
+        const bool oldLook = WorkspacePreview::enabled();
+        const bool oldIsolation = QCoreApplication::testAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+        const auto restore = qScopeGuard([oldLook, oldIsolation] {
+            WorkspacePreview::setEnabledForTest(oldLook);
+            QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, oldIsolation);
+        });
+        WorkspacePreview::setEnabledForTest(true);
+        QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+        ContainerContentRegistry registry;
+        SentinelWindow root;
+        root.resize(440, 340);
+        ContainerContentHost host(registry, &root);
+        host.setGeometry(25, 100, 340, 160);
+        ContainerDocument stack;
+        stack.id = QStringLiteral("bottom-meters");
+        stack.layout = ContentLayout::VerticalStack;
+        for (const QString& type : {QStringLiteral("meter.levelerGain"), QStringLiteral("meter.mic"),
+                                    QStringLiteral("meter.cfc"), QStringLiteral("meter.alc")}) {
+            stack.contents.append(registry.makeEntry(type));
+        }
+        host.reconcile(stack);
+        root.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&root));
+        auto* scroll = host.findChild<QScrollArea*>();
+        QVERIFY(scroll);
+        auto* bar = scroll->verticalScrollBar();
+        const std::optional<int> maximum = settledScrollRange(bar);
+        QVERIFY(maximum && *maximum > 1);
+        auto* viewport = scroll->viewport();
+        const auto meters = viewport->findChildren<MeterWidget*>();
+        QVERIFY(!meters.isEmpty());
+        for (const int offset : {*maximum / 2, *maximum, 0}) {
+            bar->setValue(offset);
+            QCoreApplication::processEvents();
+            QCOMPARE(bar->value(), offset);
+            QTest::qWait(kCompositeSettleMs);
+            const QString directory = qEnvironmentVariable("STRIP_SCROLL_NATIVE_CAPTURE_DIR");
+            if (!directory.isEmpty()) {
+                QVERIFY(QDir().mkpath(directory));
+                const WindowCapture capture = ownWindowCapture(root);
+                QVERIFY2(!capture.image.isNull(), qPrintable(capture.unavailable));
+                QVERIFY(capture.image.save(directory + QStringLiteral("/stack-%1.png").arg(offset)));
+            }
+            for (MeterWidget* meter : meters) {
+                // Inspect existing handles. Calling winId() would promote
+                // the viewport and conceal the missing clip under test.
+                QVERIFY(meter->windowHandle());
+                QVERIFY(viewport->windowHandle());
+                QWindow* native = meter->windowHandle();
+                while (native && native != viewport->windowHandle()) {
+                    native = native->parent();
+                }
+                QCOMPARE(native, viewport->windowHandle());
+                QCOMPARE(meter->windowHandle()->mapToGlobal(QPoint()),
+                         viewport->mapToGlobal(meter->mapTo(viewport, QPoint())));
+            }
+        }
+    }
+#endif
+
     void scrolledStripShowsNoBlackBand_data()
     {
         QTest::addColumn<bool>("look");
@@ -358,6 +427,13 @@ private slots:
     void scrolledStripShowsNoBlackBand()
     {
         QFETCH(bool, look);
+#if defined(Q_OS_MAC) && defined(NEREUS_METER_GPU)
+        const bool oldIsolation = QCoreApplication::testAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+        const auto restoreIsolation = qScopeGuard([oldIsolation] {
+            QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, oldIsolation);
+        });
+        QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+#endif
         if (QGuiApplication::platformName() == QStringLiteral("minimal")) {
             QSKIP("Needs NATIVE_WINDOW registration and a capture of its own window.");
         }
@@ -394,7 +470,10 @@ private slots:
         applet->setStyleSheet(QStringLiteral("QFrame#stripScrollApplet { background: %1; }").arg(colorName(kAppletFill)));
         auto* appletLayout = new QVBoxLayout(applet);
         for (int i = 0; i < 8; ++i) {
-            appletLayout->addWidget(new QLabel(QStringLiteral("Applet row %1").arg(i + 1), applet));
+            // Keep appletFault's sample columns clear even when the
+            // workspace theme gives each label an opaque background.
+            appletLayout->addWidget(new QLabel(QStringLiteral("Applet row %1").arg(i + 1), applet),
+                                    0, Qt::AlignLeft);
         }
         registry.attachSingleton(QStringLiteral("applet:rx"), applet);
 
