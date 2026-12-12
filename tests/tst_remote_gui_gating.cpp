@@ -49,6 +49,8 @@
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12: Supply published Linux VAX inputs to both window roles.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-16: Recording plan Task 26: Setup > Cores > Digital Spectrum
 //               Recorder is a Core page, before Recordings. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code.
@@ -320,6 +322,7 @@
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 #include "fakes/FakeAudioBus.h"
+#include "fakes/FakeAudioEngineBackend.h"
 #include "fakes/MainWindowTestSettings.h"
 #include "fakes/UpgradedCoreToken.h"
 
@@ -5482,6 +5485,26 @@ private slots:
         // it (R-R3-21). audio/FirstRunComplete stays unset, so the VAX
         // first-run check this case is about still runs.
         Test::suppressLinuxAudioFirstRun();
+#ifdef Q_OS_LINUX
+        // The sandbox has no system catalogue. On Linux the check must
+        // see all four recording sources before it can report success.
+        // tst_vax_first_run_check covers missing and partially listed inputs.
+        const auto publishVax = [](AudioEngine* engine) {
+            QVERIFY(engine);
+            auto backend = std::make_shared<FakeAudioEngineBackend>(AudioBackendId::PipeWire);
+            for (int slot = 1; slot <= 4; ++slot) {
+                AudioDeviceInfo input;
+                input.backend = AudioBackendId::PipeWire;
+                input.direction = AudioDeviceDirection::Input;
+                input.state = AudioDeviceState::Present;
+                input.id = QStringLiteral("nereussdr.vax-%1").arg(slot);
+                input.name = QStringLiteral("NereusSDR VAX %1").arg(slot);
+                input.channelCount = 2;
+                backend->addDevice(input);
+            }
+            engine->setAudioBackendsForTest({backend});
+        };
+#endif
         {
             SettingsProxy proxy;
             AppSettings::instance().setRemoteBackend(&proxy);
@@ -5492,10 +5515,17 @@ private slots:
                               MainWindow::ConnectionStartup::Deferred);
             QVERIFY(!remote.radioModel()->ownsLocalDsp());
             QVERIFY(!AppSettings::instance().contains(QStringLiteral("audio/LastDetectedCables")));
+#ifdef Q_OS_LINUX
+            publishVax(remote.radioModel()->localAudioDevices());
+#endif
             QCoreApplication::processEvents();
             // It records this computer's cable fingerprint (never through
             // the Core's settings) and, first-run not done, asks.
-            QVERIFY(AppSettings::instance().contains(QStringLiteral("audio/LastDetectedCables")));
+            QTRY_VERIFY(AppSettings::instance().contains(QStringLiteral("audio/LastDetectedCables")));
+#ifdef Q_OS_LINUX
+            QCOMPARE(AppSettings::instance().value(QStringLiteral("audio/LastDetectedCables"))
+                         .toString().split(QLatin1Char(','), Qt::SkipEmptyParts).size(), 4);
+#endif
             QVERIFY(!proxy.handlesKey(QStringLiteral("audio/LastDetectedCables")));
             QVERIFY(!proxy.handlesKey(QStringLiteral("audio/FirstRunComplete")));
             QVERIFY(remote.findChild<VaxFirstRunDialog*>() != nullptr);
@@ -5507,8 +5537,11 @@ private slots:
         AppSettings::instance().remove(QStringLiteral("audio/LastDetectedCables"));
         MainWindow local({}, nullptr, MainWindow::ConnectionStartup::Deferred);
         QVERIFY(local.radioModel()->ownsLocalDsp());
+#ifdef Q_OS_LINUX
+        publishVax(local.radioModel()->localAudioDevices());
+#endif
         QCoreApplication::processEvents();
-        QVERIFY(AppSettings::instance().contains(QStringLiteral("audio/LastDetectedCables")));
+        QTRY_VERIFY(AppSettings::instance().contains(QStringLiteral("audio/LastDetectedCables")));
         QVERIFY(local.findChild<VaxFirstRunDialog*>() != nullptr);
     }
 };

@@ -1027,6 +1027,10 @@ private slots:
             QWidget* builtOrder = registry.createWidget(ordered, &host);
             QVERIFY2(builtOrder, type);
 
+            // A hidden spin box can still have a pending resize for its
+            // editor. Show all three rows offscreen before measuring them.
+            host.setAttribute(Qt::WA_DontShowOnScreen);
+            host.show();
             const QStringList expected = laidOut(before);
             QCOMPARE(laidOut(after), expected);
             QCOMPARE(laidOut(builtOrder), expected);
