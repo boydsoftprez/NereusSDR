@@ -48,6 +48,9 @@ private slots:
         QCOMPARE(power->reading()->threshold.value(), 1500.0);
         QCOMPARE(power->compactNoteLabel(), QStringLiteral("DRIVE"));
         QCOMPARE(power->compactNoteNumber(), QStringLiteral("42 W"));
+        QVERIFY(power->toolTip().contains(QStringLiteral("Power Genius")));
+        QVERIFY(power->toolTip().contains(QStringLiteral("measured radio output")));
+        QVERIFY(swr->accessibleDescription().contains(QStringLiteral("Power Genius")));
         QCOMPARE(swr->value(), 1.12);
         // Drive keeps changing while the amplifier supplies the display.
         radio.radioStatus().setPowerReadings(98.0, 0.0, 1.3);
@@ -55,16 +58,39 @@ private slots:
         QVERIFY(power->compactNoteLabel().isEmpty());
         QCOMPARE(power->reading()->max, 120.0);
         QCOMPARE(power->value(), 98.0);
+        QVERIFY(power->toolTip().startsWith(QStringLiteral("Radio")));
+        QVERIFY(power->toolTip().contains(QStringLiteral("last power change")));
         radio.radioStatus().setPowerReadings(50.0, 0.0, 1.3);
         QCOMPARE(power->value(), 98.0);
         QTRY_COMPARE(power->value(), 83.6);
         QVERIFY(radio.applyMirroredValue("transmitting", false).isEmpty());
         QVERIFY(!power->hasValue());
         QVERIFY(!swr->hasValue());
+        QVERIFY(power->accessibleDescription().contains(QStringLiteral("idle")));
         QVERIFY(power->compactNoteLabel().isEmpty());
         // A late power update after unkey cannot resurrect either reading.
         radio.radioStatus().setPowerReadings(10.0, 0.0, 1.4);
         QVERIFY(!power->hasValue());
+    }
+    void visibleWaveNodeSupplementsTheGaugeWithoutChangingItsSource()
+    {
+        RadioModel radio(RadioModel::Role::Remote);
+        TxApplet applet(&radio);
+        auto* power = row(applet, QStringLiteral("Forward power gauge"));
+        QVERIFY(power);
+        QVERIFY(radio.applyMirroredValue("transmitting", true).isEmpty());
+        radio.radioStatus().setPowerReadings(23.0, 0.0, 1.2);
+        {
+            QObject panel;
+            radio.mainPowerMeter()->setWaveNodeReport(&panel, QStringLiteral("WaveNode · FWD 42.0 W"));
+            QTRY_VERIFY(power->toolTip().contains("WaveNode · FWD 42.0 W"));
+            QVERIFY(power->accessibleDescription().startsWith("Radio"));
+            QCOMPARE(radio.mainPowerMeter()->forwardW(), 23.0);
+            QTRY_VERIFY(!power->toolTip().contains("WaveNode"));
+            radio.mainPowerMeter()->setWaveNodeReport(&panel, QStringLiteral("WaveNode · stale"));
+            QTRY_VERIFY(power->toolTip().contains("WaveNode · stale"));
+        }
+        QVERIFY(radio.mainPowerMeter()->waveNodeReport().isEmpty());
     }
     void qrpUsesOneDecimal()
     {

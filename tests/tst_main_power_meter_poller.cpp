@@ -32,9 +32,18 @@ private slots:
         amp.applyStationValue("operate", true);
         QCOMPARE(poller.cachedReading({}, MeterBinding::TxPower).value(), 1236.0);
         QCOMPARE(poller.cachedReading({}, MeterBinding::TxSwr).value(), 1.12);
+        TextItem forward;
+        forward.setBindingId(MeterBinding::TxPower);
+        TextItem reverse;
+        reverse.setBindingId(MeterBinding::TxReversePower);
+        QVERIFY(poller.measurementDescription(&forward).contains("Power Genius"));
+        QVERIFY(poller.measurementDescription(&forward).contains("idle"));
+        QVERIFY(poller.measurementDescription(&reverse).contains("Radio"));
         QCOMPARE(first.powerScale(), 1500);
         QCOMPARE(first.powerScaleTop(), 2000.0);
         poller.setInTx(true);
+        QVERIFY(poller.measurementDescription(&forward).contains("last power change"));
+        QVERIFY(poller.measurementDescription(&reverse).contains("Radio"));
         QCOMPARE(poller.cachedReading({}, MeterBinding::TxPower).value(), 1236.0);
         QCOMPARE(poller.cachedReading({}, MeterBinding::TxSwr).value(), 1.12);
         radio.setPowerReadings(98.0, 4.0, 1.4);

@@ -27,6 +27,12 @@ constexpr int kTx = -1;
 constexpr int kSamples = 1024; // WD5Y ParametricEqWidget.cpp:2411 @5b8117fb2
 constexpr int kPollMs = 100;
 constexpr int kMaxAgeMs = 3 * kPollMs;
+// Match the existing WaveNode station panel's source expiry and refresh.
+constexpr qint64 kWaveMaxAgeMs = 2000;
+constexpr int kWavePollMs = 200;
+constexpr int kWaveCacheMs = 4 * kWavePollMs;
+// WD5Y WaveNodeApplet.cpp @5b8117fb2, four indexed MMIO sensors.
+const QStringList kWaveVariables{QStringLiteral("fwdpwr"), QStringLiteral("refpwr"), QStringLiteral("swr")};
 bool checked(const QString& key)
 {
     return AppSettings::instance().value(key, QStringLiteral("False")).toString() == QStringLiteral("True");
@@ -100,27 +106,75 @@ QVector<float> AudioTools::spectrum(const std::vector<float>& samples)
 
 // Core and desktop share WD5Y's analyser. Only bin magnitudes cross a
 // session. No time-domain speech, DSP channel handles or provider addresses.
-QJsonObject AudioTools::waveNode(int sensor)
+int AudioTools::waveNodeSensor(const QString& variable)
 {
+    if (variable.isEmpty() || variable.back() < u'1' || variable.back() > u'4'
+        || !kWaveVariables.contains(variable.chopped(1))) {
+        return 0;
+    }
+    return variable.back().digitValue();
+}
+
+double AudioTools::waveNodeValue(const MmioEndpoint& source, const QString& variable, qint64* ageMs)
+{
+    const auto stamp = source.lastUpdate(variable);
+    const qint64 age = stamp.isValid() ? stamp.msecsTo(QDateTime::currentDateTimeUtc()) : -1;
+    if (ageMs) { *ageMs = age; }
+    if (age < 0 || age > kWaveMaxAgeMs) { return -1.0; }
+    bool ok = false;
+    const double value = source.valueForName(variable).toDouble(&ok);
+    const double minimum = variable.startsWith(QStringLiteral("swr")) ? 1.0 : 0.0;
+    return ok && std::isfinite(value) && value >= minimum ? value : -1.0;
+}
+
+QJsonObject AudioTools::waveNode(int sensor, bool request)
+{
+    if (sensor < 1 || sensor > 4) { return {}; }
     if (!m_model->ownsLocalDsp()) {
-        emit remoteRead(-2, sensor);
-        return m_time.elapsed() - m_waveTimes.value(sensor, -1000) <= 800
-            ? m_wave.value(sensor) : QJsonObject{};
+        const qint64 now = m_time.elapsed();
+        // Several meters with the same sensor share one station read.
+        if (request && now - m_waveRequests.value(sensor, -kWavePollMs) >= kWavePollMs) {
+            m_waveRequests[sensor] = now;
+            emit remoteRead(-2, sensor);
+        }
+        if (!m_waveTimes.contains(sensor)) { return {}; }
+        const qint64 elapsed = now - m_waveTimes.value(sensor);
+        if (elapsed > kWaveCacheMs) { return {}; }
+        auto providers = m_wave.value(sensor);
+        for (const auto& guid : providers.keys()) {
+            auto entry = providers.value(guid).toObject();
+            const auto ages = entry.value("ageMs").toObject();
+            for (const auto& key : kWaveVariables) {
+                if (!entry.contains(key)) { continue; }
+                // Older Core versions send only the validated readings. If
+                // present, age is measured at the Core. Add transit and cache
+                // time conservatively without relying on synchronized clocks.
+                const qint64 age = ages.value(key).toInteger(entry.contains("ageMs") ? -1 : 0);
+                const double value = entry.value(key).toDouble(-1.0);
+                const double minimum = key == QStringLiteral("swr") ? 1.0 : 0.0;
+                if (age < 0 || age > kWaveMaxAgeMs - elapsed || !std::isfinite(value) || value < minimum) {
+                    entry.insert(key, -1.0);
+                }
+            }
+            providers.insert(guid, entry);
+        }
+        return providers;
     }
     QJsonObject providers;
     for (auto* source : ExternalVariableEngine::instance().endpoints()) {
+        if (!source || source->guid().isNull()) { continue; }
         QJsonObject data;
-        // WD5Y WaveNodeApplet.cpp @5b8117fb2, raw MMIO variable names.
-        for (const auto& prefix : {QStringLiteral("fwdpwr"), QStringLiteral("refpwr"), QStringLiteral("swr")}) {
+        QJsonObject ages;
+        for (const auto& prefix : kWaveVariables) {
             const QString variable = prefix + QString::number(sensor);
-            const auto stamp = source->lastUpdate(variable);
-            if (!stamp.isValid()) { continue; }
-            const qint64 age = stamp.msecsTo(QDateTime::currentDateTimeUtc());
-            bool ok = false;
-            const double v = source->valueForName(variable).toDouble(&ok);
-            data.insert(prefix, age >= 0 && age <= 2000 && ok && std::isfinite(v) && v >= 0 ? v : -1.0);
+            qint64 age = -1;
+            const double value = waveNodeValue(*source, variable, &age);
+            if (age < 0) { continue; }
+            data.insert(prefix, value);
+            ages.insert(prefix, age);
         }
         if (!data.isEmpty()) {
+            data.insert("ageMs", ages);
             data.insert("name", source->name());
             providers.insert(source->guid().toString(), data);
         }
@@ -173,6 +227,7 @@ void AudioTools::clearRemote()
     m_cache.clear();
     m_wave.clear();
     m_waveTimes.clear();
+    m_waveRequests.clear();
     resetGuards();
 }
 void AudioTools::acceptRead(quint32 request, const QString& data)
@@ -184,7 +239,7 @@ void AudioTools::acceptRead(quint32 request, const QString& data)
     const int id = pending.channel;
     if (id == -2) {
         m_wave.insert(pending.flags, obj);
-        m_waveTimes.insert(pending.flags, m_time.elapsed());
+        m_waveTimes.insert(pending.flags, pending.time);
         return;
     }
     const int rate = obj.value("rate").toInt();

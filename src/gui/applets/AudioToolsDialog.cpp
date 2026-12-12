@@ -4,11 +4,14 @@
 #include "AudioToolsDialog.h"
 #include "TxEqDialog.h"
 #include "models/AudioTools.h"
+#include "models/MainPowerMeter.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 #include "core/AppSettings.h"
 #include "gui/containers/ContainerContentRegistry.h"
+#include <QApplication>
+#include <QClipboard>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -181,6 +184,25 @@ QWidget* bridge(QWidget* owner, RadioModel* model, bool live)
     reading->setWordWrap(true);
     layout->addWidget(reading);
     if (!live) { return panel; }
+    // The meter editor accepts the station UUID even when the provider
+    // is attached to another computer and has no local four-character ID.
+    devices->setContextMenuPolicy(Qt::ActionsContextMenu);
+    auto* copy = devices->addAction(Q::tr("Copy MMIO source UUID"));
+    copy->setEnabled(false);
+    Q::connect(copy, &QAction::triggered, devices, [devices] {
+        const QUuid id(devices->currentData().toString());
+        if (!id.isNull()) { QApplication::clipboard()->setText(id.toString(QUuid::WithoutBraces)); }
+    });
+    const auto describe = [devices, copy, sensor] {
+        const QUuid id(devices->currentData().toString());
+        copy->setEnabled(!id.isNull());
+        devices->setToolTip(id.isNull() ? Q::tr("Waiting for a WaveNode provider")
+            : Q::tr("Right-click to copy the MMIO source UUID. Use fwdpwr%1, refpwr%1 or swr%1 in a container meter.")
+                .arg(sensor->value()));
+    };
+    Q::connect(devices, &QComboBox::currentIndexChanged, devices, describe);
+    Q::connect(sensor, &QSpinBox::valueChanged, devices, describe);
+    describe();
     auto* timer = new QTimer(panel);
     Q::connect(timer, &QTimer::timeout, panel, [=] {
         if (!panel->isVisible()) { return; }
@@ -188,9 +210,12 @@ QWidget* bridge(QWidget* owner, RadioModel* model, bool live)
         if (!tools) { return; }
         const auto sources = tools->waveNode(sensor->value());
         for (const auto& guid : sources.keys()) {
-            if (devices->findData(guid) < 0) {
-                devices->addItem(sources.value(guid).toObject().value("name").toString(), guid);
-            }
+            if (QUuid(guid).isNull()) { continue; }
+            const int index = devices->findData(guid);
+            const auto name = sources.value(guid).toObject().value("name").toString();
+            const QString label = name.isEmpty() ? guid : name;
+            if (index < 0) { devices->addItem(label, guid); }
+            else if (devices->itemText(index) != label) { devices->setItemText(index, label); }
         }
         const auto source = sources.value(devices->currentData().toString()).toObject();
         const double f = source.value("fwdpwr").toDouble(-1);
@@ -204,6 +229,12 @@ QWidget* bridge(QWidget* owner, RadioModel* model, bool live)
             f < 0 || r < 0 ? Q::tr("MMIO · missing or stale forward / reflected power") :
             Q::tr("MMIO · live   FWD %1 W   REF %2 W   SWR %3").arg(f, 0, 'f', 1).arg(r, 0, 'f', 1)
                 .arg(s >= 1 ? QString::number(s, 'f', 2) : QStringLiteral("—")));
+        if (auto* meter = model->mainPowerMeter()) {
+            const auto report = devices->currentIndex() < 0 ? QString()
+                : Q::tr("WaveNode · %1 · %2 · %3")
+                    .arg(devices->currentText(), sensor->text(), reading->text());
+            meter->setWaveNodeReport(panel, report);
+        }
     });
     timer->start(200);
     return panel;

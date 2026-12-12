@@ -175,6 +175,10 @@ mw0lge@grange-lane.co.uk
 
 #include "core/ControlRanges.h"
 #include "models/MainPowerMeter.h"
+#include "models/AudioTools.h"
+#include <QHelpEvent>
+#include <QToolTip>
+#include <QTextDocument>
 #include "MeterPoller.h"
 #include "WaveformMeterItem.h"
 #include <QEvent>
@@ -645,7 +649,7 @@ void MeterPoller::addTarget(MeterWidget* widget)
             [this] { m_waveformTimer.start(); });
     m_waveformTimer.start();
     connect(widget, &MeterWidget::itemAdded, this, [this, widget](MeterItem* item) {
-        if (item && item->hasAnyMmioBinding()) { replayMmioReading(widget, item); }
+        if (item && item->hasAnyMmioBinding()) { replayMmioReading(widget, item, m_targetContexts.value(widget)); }
         if (qobject_cast<WaveformMeterItem*>(item)) {
             m_waveformTimer.start();
         }
@@ -841,12 +845,32 @@ void MeterPoller::rescalePowerMeters(int watts)
     m_powerScale = watts;
     applyMainPowerScale();
 }
-MeterPoller::MmioReading MeterPoller::mmioReading(const MeterItem* item) const
-{
-    return mmioReading(item->mmioGuid(), item->mmioVariable());
-}
 MeterPoller::MmioReading MeterPoller::mmioReading(const QUuid& guid, const QString& variable) const
 {
+    const int sensor = AudioTools::waveNodeSensor(variable);
+    const auto bridgeReading = [&](const QString& name, double value) {
+        const QString source = tr("WaveNode · %1 · %2").arg(
+            name.isEmpty() ? guid.toString(QUuid::WithoutBraces) : name, variable);
+        if (!std::isfinite(value) || value < 0) {
+            return MmioReading{kNoMeterReadingDbm, tr("WaveNode reading is missing or stale."),
+                               MeterItem::BindingSupport::Supported, source};
+        }
+        return MmioReading{value, {}, MeterItem::BindingSupport::Supported, source};
+    };
+    if (sensor && m_remoteRole) {
+        // A matching local GUID is not evidence for a station reading.
+        // Replay and hover use only the cached, age-checked station reply.
+        const bool ready = m_remoteModel && m_remoteModel->isConnected()
+            && m_remoteSnapshotReady && m_remoteSnapshotReady();
+        auto* tools = ready ? m_remoteModel->findChild<AudioTools*>() : nullptr;
+        const auto source = tools ? tools->waveNode(sensor, false).value(guid.toString()).toObject()
+                                  : QJsonObject{};
+        if (source.isEmpty()) {
+            return {kNoMeterReadingDbm, tr("Station WaveNode provider is unavailable."),
+                    MeterItem::BindingSupport::Unknown};
+        }
+        return bridgeReading(source.value("name").toString(), source.value(variable.chopped(1)).toDouble(-1));
+    }
     MmioEndpoint* endpoint = nullptr;
 #ifdef NEREUS_BUILD_TESTS
     if (m_mmioEndpointLookup) { endpoint = m_mmioEndpointLookup(guid); }
@@ -854,23 +878,56 @@ MeterPoller::MmioReading MeterPoller::mmioReading(const QUuid& guid, const QStri
 #endif
     { endpoint = ExternalVariableEngine::instance().endpoint(guid); }
     if (!endpoint) { return {kNoMeterReadingDbm, tr("External meter source is unavailable."),MeterItem::BindingSupport::Unknown}; }
+    if (sensor) {
+        return bridgeReading(endpoint->name(), AudioTools::waveNodeValue(*endpoint, variable));
+    }
     bool ok = false;
     const double value = endpoint->valueForName(variable).toDouble(&ok);
     if (!ok || !std::isfinite(value)) { return {kNoMeterReadingDbm, tr("External meter variable has no numeric reading."),MeterItem::BindingSupport::Supported}; }
     return {value, {},MeterItem::BindingSupport::Supported};
 }
-void MeterPoller::replayMmioReading(MeterWidget* widget, MeterItem* item) const
+QString MeterPoller::measurementDescription(const MeterItem* item) const
+{
+    if (!item) { return {}; }
+    QStringList sources;
+    for (int index = 0; index < MeterItem::kMaxMmioVariables; ++index) {
+        if (!item->hasMmioBinding(index) || !AudioTools::waveNodeSensor(item->mmioVariable(index))) {
+            continue;
+        }
+        const auto reading = mmioReading(item->mmioGuid(index), item->mmioVariable(index));
+        if (reading.reason.isEmpty()) {
+            sources.append(tr("%1 · live").arg(reading.source));
+        } else {
+            sources.append(reading.source.isEmpty() ? reading.reason
+                                                   : reading.source + QStringLiteral(" · ") + reading.reason);
+        }
+    }
+    if (m_mainPowerMeter) {
+        const auto bindings = item->hasMmioBinding() ? item->readingBindingsBesideMmio() : item->readingBindings();
+        if (bindings.contains(MeterBinding::TxPower) || bindings.contains(MeterBinding::TxSwr)) {
+            sources.append(m_mainPowerMeter->sourceDescription(m_inTx));
+        }
+        if (bindings.contains(MeterBinding::TxReversePower)) {
+            sources.append(tr("Reflected · %1").arg(m_mainPowerMeter->sourceDescription(m_inTx, true)));
+        }
+    }
+    return sources.join(QLatin1Char('\n'));
+}
+
+void MeterPoller::replayMmioReading(MeterWidget* widget, MeterItem* item, const QJsonObject& context) const
 {
     // Existing endpoint cache only: no endpoint factory, transport or timer.
     // Validate at reconstruction so removal/new non-numeric data between
     // shared ticks cannot revive a stale same-identity sample.
-    if (item->hasMmioBinding()) {
-        const MmioReading reading = mmioReading(item);
-        widget->updateMmioValue(item, reading.value, reading.reason,reading.support);
-    }
-    for (int index = 1; index < MeterItem::kMaxMmioVariables; ++index) {
+    for (int index = 0; index < MeterItem::kMaxMmioVariables; ++index) {
         if (!item->hasMmioBinding(index)) { continue; }
-        const MmioReading reading = mmioReading(item->mmioGuid(index), item->mmioVariable(index));
+        const QString variable = item->mmioVariable(index);
+        if (AudioTools::waveNodeSensor(variable) && !acceptsGlobalReading(context)) {
+            widget->updateMmioValue(item, index, kNoMeterReadingDbm,
+                tr("This meter belongs to another radio session."), MeterItem::BindingSupport::Unknown);
+            continue;
+        }
+        const MmioReading reading = mmioReading(item->mmioGuid(index), variable);
         widget->updateMmioValue(item, index, reading.value, reading.reason, reading.support);
     }
 }
@@ -912,7 +969,7 @@ void MeterPoller::copyCachedReadings(MeterWidget* widget, const QJsonObject& con
         widget->setBindingUnavailable(b,globalAvailability(context,b));
         if (!m_globalReadings.contains(b)) { widget->updateMeterValue(b, kNoMeterReadingDbm); }
     }
-    for (MeterItem* item : widget->items()) { if (item->hasAnyMmioBinding()) { replayMmioReading(widget, item); } }
+    for (MeterItem* item : widget->items()) { if (item->hasAnyMmioBinding()) { replayMmioReading(widget, item, context); } }
 }
 void MeterPoller::publishContextReading(const QJsonObject& context, int binding, double value)
 {
@@ -1156,6 +1213,9 @@ void MeterPoller::poll()
     // walk its items and push the latest value from the bound
     // endpoint's variable cache into each item with an MMIO
     // binding.
+    QSet<int> requestedSensors;
+    const bool stationReady = m_remoteRole && m_remoteModel && m_remoteModel->isConnected()
+        && m_remoteSnapshotReady && m_remoteSnapshotReady();
     QSet<QString> sampled;
     for (const auto& guarded : m_targets) {
         MeterWidget* target = guarded.data();
@@ -1166,6 +1226,20 @@ void MeterPoller::poll()
             // is the item's main reading.
             for (int index = 0; index < MeterItem::kMaxMmioVariables; ++index) {
                 if (!item->hasMmioBinding(index)) { continue; }
+                const int sensor = AudioTools::waveNodeSensor(item->mmioVariable(index));
+                if (sensor && !acceptsGlobalReading(m_targetContexts.value(target))) {
+                    target->updateMmioValue(item, index, kNoMeterReadingDbm,
+                        tr("This meter belongs to another radio session."), MeterItem::BindingSupport::Unknown);
+                    continue;
+                }
+                if (sensor && stationReady && target->isVisible() && target->shouldRender(item)) {
+                    if (!requestedSensors.contains(sensor)) {
+                        requestedSensors.insert(sensor);
+                        if (auto* tools = m_remoteModel->findChild<AudioTools*>()) {
+                            tools->waveNode(sensor);
+                        }
+                    }
+                }
                 const QString key = item->mmioSourceKey(index);
                 if (!sampled.contains(key)) {
                     sampled.insert(key);
@@ -1738,6 +1812,26 @@ QByteArray MeterPoller::waveformKey(const QJsonObject& context, WaveformKind kin
 }
 bool MeterPoller::eventFilter(QObject* watched, QEvent* event)
 {
+    if (event->type() == QEvent::ToolTip) {
+        auto* widget = qobject_cast<MeterWidget*>(watched);
+        auto* help = static_cast<QHelpEvent*>(event);
+        // Preserve the component's existing unavailable/unsupported reasons.
+        if (widget && acceptsGlobalReading(m_targetContexts.value(widget))
+            && widget->unavailableReasonAt(help->pos()).isEmpty()) {
+            const auto items = widget->items();
+            for (auto it = items.crbegin(); it != items.crend(); ++it) {
+                const auto* item = *it;
+                if (!widget->shouldRender(item) || !item->hitTest(help->pos(), widget->width(), widget->height())) {
+                    continue;
+                }
+                const QString source = measurementDescription(item);
+                if (!source.isEmpty()) {
+                    QToolTip::showText(help->globalPos(), Qt::convertFromPlainText(source), widget);
+                    return true;
+                }
+            }
+        }
+    }
     if (event->type() == QEvent::Show || event->type() == QEvent::Hide) {
         m_waveformTimer.start();
     }
