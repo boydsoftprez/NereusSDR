@@ -35,6 +35,9 @@ public:
     void reload();
     void requestFrame(int id, bool samples, bool meters);
     void resetGuards();
+    bool canRequestGuardReset() const;
+    void requestGuardReset();
+    bool applyGuardReset(const QString& token);
     bool setCheck(bool on);
     bool checking() const { return !m_checkBlock.isNull(); }
     double trim(int stage) const { return m_guards.at(stage).trimDb(); }
@@ -51,6 +54,8 @@ public:
     void clearRemote();
 signals:
     void remoteRead(int channel, int flags);
+    void remoteGuardReset(const QString& token);
+    void guardResetFinished(bool accepted);
     void audioFrame(int id, const QVector<float>& samples, int rate, const QVector<double>& meters);
     void guardChanged();
 private:
@@ -83,6 +88,11 @@ private:
     QHash<int, unsigned> m_peaks;
     QHash<int, QPointer<RxChannel>> m_channels;
     QHash<int, QString> m_applied;
+    // Each TX meter reply offers one short-lived reset for the current
+    // transmission. Keep overlapping requests bounded, including on slow links.
+    struct GuardOffer { QString token; qint64 issued; };
+    QList<GuardOffer> m_guardOffers;
+    GuardOffer m_remoteOffer{};
     quint64 m_epoch = 0;
     qint64 m_lastFrame = -1;
 };

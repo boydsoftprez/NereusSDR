@@ -6675,6 +6675,25 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                 offered, offered ? QString() : QStringLiteral("HF-Auto input unavailable."), {}, values));
             break;
         }
+        if (message.commandVerb == "audioTools.resetGuards") {
+            // Never acquires transmit control, keys the radio or edits a profile.
+            // A reset invalidates every outstanding offer, as does unkeying.
+            const auto& args = message.arguments;
+            const auto device = it->sessionDeviceId;
+            const bool allowed = it->snapshotComplete && !it->dropping && message.commandId != 0
+                && !it->signedInWithToken && !device.isEmpty() && device == it->deviceId
+                && m_devices->find(device).has_value()
+                && peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools"))
+                && peerHoldsSessions(transport) && txDecisionFor(transport).permitted
+                && m_transmitHolder && m_transmitHolder->isHeldBy(device)
+                && args.size() == 1 && args.first().ordinal == 0 && args.first().name == "token"
+                && args.first().kind == MirrorWireKind::Utf8;
+            auto* tools = allowed ? m_radioModel->findChild<AudioTools*>() : nullptr;
+            const bool ok = tools && tools->applyGuardReset(args.first().value.toString());
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId, ok,
+                ok ? QString() : QStringLiteral("Reset needs current transmit control and a fresh guard reading."), {}));
+            break;
+        }
         if (message.commandVerb == "audioTools.read") {
             // One bounded on-demand read. No stream survives a hidden dialog.
             // RX requires control of the slice. TX requires the transmit holder.
@@ -6684,7 +6703,9 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
             const qlonglong channel = shape ? args[0].value.toLongLong() : -3;
             const qlonglong flags = shape ? args[1].value.toLongLong() : 0;
             const auto device = it->sessionDeviceId;
-            const bool negotiated = it->snapshotComplete && !device.isEmpty()
+            const bool negotiated = it->snapshotComplete && !it->dropping && message.commandId != 0
+                && !it->signedInWithToken && !device.isEmpty() && device == it->deviceId
+                && m_devices->find(device).has_value()
                 && peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools"));
             const bool allow = negotiated && (
                 (channel == -2 && flags >= 1 && flags <= 4) ||

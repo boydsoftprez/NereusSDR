@@ -33,6 +33,7 @@
 // =================================================================
 
 #include "MeterPumpSnapshot.h"
+#include "models/AudioTools.h"
 #include "MultiDeviceHarness.h"
 #include "CapabilityOrder.h"
 
@@ -128,6 +129,79 @@ private slots:
         auto duplicate = sent.toUpdates();
         duplicate.append({0, "audioToolsVersion", MirrorWireKind::Int64, qlonglong(1)});
         QCOMPARE(StationCapabilities::fromUpdates(duplicate).audioToolsVersion, 0);
+    }
+
+    void guardResetRequiresFreshTxSnapshotAndCurrentHolder()
+    {
+        Core core(true);
+        Device a;
+        Device b(QStringLiteral("Other"), QStringLiteral("tablet"));
+        core.pair(a);
+        core.pair(b);
+        allowTransmit(core);
+        auto features = kTransmitter;
+        features.insert("audioTools", 1);
+        auto* holder = core.signIn(a, features);
+        auto* other = core.signIn(b, features);
+        QVERIFY(admitted(holder) && admitted(other));
+        QVERIFY(core.invoke(holder, "tx.take").value("accepted").toBool());
+
+        auto* tools = core.model->findChild<AudioTools*>();
+        QVERIFY(tools);
+        QSignalSpy resets(tools, &AudioTools::guardChanged);
+        const auto issue = [tools] {
+            return QJsonDocument::fromJson(tools->snapshot(-1, 2).toUtf8())
+                .object().value("resetToken").toString();
+        };
+        const auto reset = [&core](LoopbackTransport* app, const QString& token) {
+            return core.invoke(app, "audioTools.resetGuards",
+                {{0, "token", MirrorWireKind::Utf8, token}}).value("accepted").toBool();
+        };
+        const QString first = issue();
+        QVERIFY(!first.isEmpty());
+        QVERIFY(!reset(other, first));
+        QVERIFY(!reset(holder, QStringLiteral("invalid")));
+        QVERIFY(!core.invoke(holder, "audioTools.resetGuards").value("accepted").toBool());
+        QCOMPARE(resets.count(), 0);
+        QVERIFY(reset(holder, first));
+        QCOMPARE(resets.count(), 1);
+        QVERIFY(!reset(holder, first));
+        const QString old = issue();
+        tools->resetGuards();
+        QVERIFY(!reset(holder, old));
+        const QString stale = issue();
+        QTest::qWait(350);
+        QVERIFY(!reset(holder, stale));
+        QCOMPARE(resets.count(), 2);
+    }
+
+    void oldCoresAndStaleReadingsCannotOfferGuardReset()
+    {
+        RadioModel remote(RadioModel::Role::Remote);
+        auto* tools = remote.findChild<AudioTools*>();
+        QVERIFY(tools);
+        QSignalSpy requests(tools, &AudioTools::remoteGuardReset);
+        QVERIFY(tools->beginRead(1, -1, 2));
+        tools->acceptRead(1, QStringLiteral(R"({"trims":[0,0,0,0]})"));
+        QVERIFY(!tools->canRequestGuardReset());
+        const QString frame = QStringLiteral(
+            R"({"trims":[0,0,0,0],"resetToken":"de29f866-e986-410d-98a4-810959a67bd2"})");
+        QVERIFY(tools->beginRead(2, -1, 2));
+        tools->acceptRead(2, frame);
+        QVERIFY(tools->canRequestGuardReset());
+        tools->requestGuardReset();
+        tools->requestGuardReset();
+        QCOMPARE(requests.size(), 1);
+        QVERIFY(tools->beginRead(3, -1, 2));
+        tools->acceptRead(3, frame);
+        QTest::qWait(350);
+        QVERIFY(!tools->canRequestGuardReset());
+        tools->requestGuardReset();
+        QCOMPARE(requests.size(), 1);
+        QVERIFY(tools->beginRead(4, -1, 2));
+        tools->acceptRead(4, frame);
+        tools->clearRemote();
+        QVERIFY(!tools->canRequestGuardReset());
     }
 
     void version_onlyToADeclaringPeer()
