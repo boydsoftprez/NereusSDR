@@ -87,6 +87,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Slice trace, optional computed response and precise width.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-07 - Ported in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-08 - Native cursors: open hand over the body and closed
@@ -126,6 +128,7 @@
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include "gui/styles/WorkspacePreview.h"
+#include "core/RxChannel.h"
 #include "gui/widgets/BandwidthFilterPane.h"
 
 #include "gui/instruments/InstrumentStyle.h"
@@ -229,7 +232,8 @@ QString widthLabel(int hz)
     // minus sign either.
     const int mag = std::abs(hz);
     if (mag < 1000) { return QStringLiteral("%1 Hz").arg(mag); }
-    return QStringLiteral("%1 kHz").arg(mag / 1000.0, 0, 'f', 1);
+    const int decimals = mag % 100 == 0 ? 1 : mag % 10 == 0 ? 2 : 3;
+    return QStringLiteral("%1 kHz").arg(mag / 1000.0, 0, 'f', decimals);
 }
 
 } // namespace
@@ -385,6 +389,7 @@ void BandwidthFilterPane::setVfoFrequency(double hz)
 {
     if (qFuzzyCompare(m_vfoHz, hz)) { return; }
     m_vfoHz = hz;
+    if (m_hasMiniTrace) { setMiniTrace({}, 0, 0); }
     update();
 }
 
@@ -473,13 +478,68 @@ void BandwidthFilterPane::setSpan(int hz)
     const int clamped = std::clamp(hz, 2000, 40000);
     if (m_spanHz == clamped) { return; }
     m_spanHz = clamped;
+    if (m_hasMiniTrace) { setMiniTrace({}, 0, 0); }
     update();
+}
+
+// Keep the slice analyzer's native resolution independent of the main pan's
+// zoom. Each input bin covers spanHz / count Hz. Use the bins whose centres
+// lie in the pane and let the existing trace renderer join their peaks.
+void BandwidthFilterPane::setMiniTrace(const QVector<float>& bins, double centreHz, double spanHz)
+{
+    const double offset = m_vfoHz - centreHz;
+    if (bins.size() < 2 || !std::isfinite(offset) || !std::isfinite(spanHz)
+        || spanHz < m_spanHz + 2 * std::abs(offset)) {
+        m_hasMiniTrace = false;
+        m_avgLine.clear();
+        setTrace({});
+        setResponse({}, 0, 0);
+        return;
+    }
+    const double binsPerHz = bins.size() / spanHz;
+    const int count = qRound(m_spanHz * binsPerHz);
+    const int first = qBound(0, qRound((bins.size() - count) * .5 + offset * binsPerHz),
+                             int(bins.size()) - count);
+    m_hasMiniTrace = count >= 2;
+    setTrace(m_hasMiniTrace ? bins.mid(first, count) : QVector<float>{});
+}
+
+void BandwidthFilterPane::setSourceSlice(int id)
+{
+    if (m_sourceSlice == id) { return; }
+    m_sourceSlice = id;
+    setMiniTrace({}, 0, 0);
+    emit sourceSliceChanged();
+}
+
+void BandwidthFilterPane::setResponse(const QVector<double>& db, double startHz, double stepHz)
+{
+    if (m_responseStep == stepHz && m_responseStart == startHz && m_response == db) { return; }
+    m_response = db;
+    m_responseStart = startHz;
+    m_responseStep = stepHz;
+#ifdef NEREUS_METER_GPU
+    m_overlayLayerKey.reset();
+#endif
+    update();
+}
+
+void BandwidthFilterPane::mouseDoubleClickEvent(QMouseEvent* ev)
+{
+    if (ev->button() == Qt::LeftButton && m_hasFrequency) {
+        m_drag = Zone::None;
+        emit editRequested();
+        ev->accept();
+        return;
+    }
+    QWidget::mouseDoubleClickEvent(ev);
 }
 
 // From Longpath src/gui/widgets/BandwidthFilterPane.cpp:185 [@551576e3]
 void BandwidthFilterPane::setFilter(int low, int high)
 {
     if (m_low == low && m_high == high) { return; }
+    setResponse({}, 0, 0);
     m_low  = low;
     m_high = high;
     update();
@@ -1031,6 +1091,88 @@ void BandwidthFilterPane::paintTrace(QPainter& p)
     p.setRenderHint(QPainter::Antialiasing, false);
 }
 
+// The signal trace is in dBm. This curve uses a separate, relative dB
+// scale. Keep it on the same frequency coordinates as the drag handles.
+void BandwidthFilterPane::paintResponse(QPainter& p, const QRect& r)
+{
+    if (m_response.size()<2 || m_responseStep<=0 || r.width()<2 || m_frame.bot<=m_frame.top) { return; }
+    const QColor mint("#51ffba");
+    const QColor shadow(2,16,20,215);
+    const auto drawResponse = [&](const QRectF& box, double center, double span) {
+        constexpr double kFloorDb = -120.;
+        const int steps=qMax(1,qCeil(box.width()*p.device()->devicePixelRatioF()*2));
+        QPolygonF curve;
+        curve.reserve(steps+1);
+        for (int i=0; i<=steps; ++i) {
+            const double u=double(i)/steps;
+            const double offset=center+(u-.5)*span;
+            const double hz=RxChannel::filterResponseOffset(offset,m_low,m_high);
+            const double index=(hz-m_responseStart)/m_responseStep;
+            if (!(index>=0 && index<=m_response.size()-1)) { continue; }
+            const int left=qMin(int(index),int(m_response.size())-2);
+            const double db=std::lerp(m_response[left],m_response[left+1],index-left);
+            curve.append({box.left()+u*box.width(),box.top()+std::clamp(db/kFloorDb,0.,1.)*box.height()});
+        }
+        if (curve.size()<2) { return; }
+        p.setPen(QPen(shadow,4,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        p.drawPolyline(curve);
+        p.setPen(QPen(mint,2,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        p.drawPolyline(curve);
+    };
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing);
+    drawResponse(QRectF(r.left(),m_frame.top,r.width(),m_frame.bot-m_frame.top),0,m_spanHz);
+    const Zone edge=m_drag==Zone::None ? m_hover : m_drag;
+    const bool atEdge=edge==Zone::LowEdge || edge==Zone::HighEdge;
+    const int roomLeft=m_frame.xl-r.left(), roomRight=r.right()-m_frame.xh;
+    const bool right=roomRight>=roomLeft;
+    const int room=qMax(roomLeft,roomRight);
+    p.setFont(m_valueFont);
+    const QFontMetrics fm(m_valueFont);
+    const QString legend=QStringLiteral("WDSP");
+    const int badge=fm.horizontalAdvance(legend)+38;
+    if (room>=badge+6 && (right || room>=badge+80)) {
+        const int x=right ? r.right()-badge : r.left()+74;
+        p.setPen(QPen(mint,2));
+        p.drawLine(x+6,14,x+23,14);
+        p.setPen(mint);
+        p.drawText(QRect(x+29,2,badge-29,24),Qt::AlignVCenter|Qt::AlignLeft,legend);
+    }
+    // A steep transition may be only two pixels at the full RF span.
+    // On hover, show the same samples at a finer scale clear of the handle.
+    if (atEdge && r.width()>=330 && m_frame.bot-m_frame.top>=76) {
+        const int cutoff=edge==Zone::LowEdge ? m_low : m_high;
+        const bool placeRight=hzToX(cutoff)<r.center().x();
+        const int width=qMin(212,r.width()/2-15);
+        const QRectF panel(placeRight ? r.right()-width-3 : r.left()+3,m_frame.top-3,
+                           width,m_frame.bot-m_frame.top+2);
+        p.setBrush(QColor(7,19,26,246));
+        p.setPen(QColor("#39525c"));
+        p.drawRoundedRect(panel,6,6);
+        const QRectF graph=panel.adjusted(38,24,-11,-20);
+        p.setFont(m_smallFont);
+        p.setPen(mint);
+        p.drawText(panel.adjusted(9,3,-6,0),Qt::AlignTop|Qt::AlignLeft,
+                   tr("WDSP   %1 Hz").arg(cutoff));
+        for (int i=0; i<=2; ++i) {
+            const double y=graph.top()+graph.height()*i/2;
+            p.setPen(QColor("#33424a"));
+            p.drawLine(QPointF(graph.left(),y),QPointF(graph.right(),y));
+            p.setPen(QColor("#c6d7dc"));
+            p.drawText(QRectF(panel.left(),y-8,32,16),Qt::AlignRight|Qt::AlignVCenter,
+                       i==0 ? QStringLiteral("0 dB") : QString::number(-60*i));
+        }
+        p.setPen(QPen(QColor("#819fae"),1,Qt::DashLine));
+        p.drawLine(QPointF(graph.center().x(),graph.top()),QPointF(graph.center().x(),graph.bottom()));
+        constexpr int kHalfSpanHz=100;
+        p.setPen(QColor("#c6d7dc"));
+        p.drawText(graph.adjusted(0,graph.height()+2,0,17),Qt::AlignLeft|Qt::AlignVCenter,tr("−100 Hz"));
+        p.drawText(graph.adjusted(0,graph.height()+2,0,17),Qt::AlignRight|Qt::AlignVCenter,tr("+100 Hz"));
+        drawResponse(graph,cutoff,2*kHalfSpanHz);
+    }
+    p.restore();
+}
+
 // From Longpath src/gui/widgets/BandwidthFilterPane.cpp:510 [@551576e3]
 // NereusSDR: everything over the curve: edges, handles, the numbers and
 // words at the top, the receiver's label and the axis.
@@ -1052,6 +1194,7 @@ void BandwidthFilterPane::paintOver(QPainter& p)
     p.setPen(c.edgePen);
     p.drawLine(xl, 0, xl, height());
     p.drawLine(xh, 0, xh, height());
+    paintResponse(p,r);
 
     // ── Griffe: erhabene Pillen in halber Hoehe ─────────────────────
     //
@@ -1714,7 +1857,7 @@ void BandwidthFilterPane::mouseMoveEvent(QMouseEvent* ev)
         // Die Breite bleibt. Deshalb die MITTE melden und nicht zwei
         // Kanten: nur so kann das Modell mit filterShift begrenzen und
         // die Breite am Rand erhalten.
-        const int centre = (m_dragStartLow + m_dragStartHigh) / 2 + deltaHz;
+        const int centre = m_dragStartLow + (m_dragStartHigh - m_dragStartLow) / 2 + deltaHz;
         emit filterCentreChanged(centre);
         return;
     }

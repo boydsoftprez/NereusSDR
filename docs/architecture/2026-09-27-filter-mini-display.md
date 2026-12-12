@@ -13,7 +13,7 @@ own transmitting receiver. The seven waterfall palette cases are in
 whereas a paint only reads that history.
 
 One `MainWindow::MiniProducer` is keyed by stable slice ID, with a list of
-visible `FilterDisplayItem` consumers. Two containers selecting A share its
+visible `FilterDisplayItem` and `BandwidthFilterPane` consumers. Two containers selecting A share its
 single producer; A and B on one DDC still have separate reducers, contexts,
 and histories. Reconciliation removes a producer and clears its items when
 the last visible consumer leaves, including a hidden floating parent, a
@@ -22,6 +22,32 @@ a slice rebinding. Local frames crop
 the owning stream's full FFT through `SpectrumReducer`; their linear-power
 input is calibrated to dBm by the reducer before painting. Pan zoom and the
 active pan do not set the mini's crop.
+
+The LongPath pane crops the RX spectrum to its configured span. The default
+10 kHz view uses 512 of the 1,024 samples in the 20 kHz window. Actual RF
+resolution still depends on the source FFT. Longpath
+`BandwidthFilterApplet.cpp:779-837` at `1c3028dc3` samples a rendered pan at
+20 Hz. We keep that path as a fallback when no slice frame is available.
+The optional curve uses the same computed FIR data as FilterDisplay and
+shares its per-slice response subscription. A local pane alone skips
+waterfall reduction and never requests the TX analyzer.
+
+The displayed design is the unnotched WDSP nbp0 passband. See vendored
+`RXA.c:145-161,1195-1200`, `nbp.c:217-240` and `fir.c:273-305`. Use the
+receive DSP rate, complex impulse, window and configured tap count. A
+change in tap count invalidates the local curve even with unchanged edges.
+Zero-padding to at least 16,384 samples gives the cutoff detail view a
+spacing of about 2.93 Hz at 48 kHz. This interpolates the FIR response and
+leaves the signal FFT and receiver untouched. The plot uses magnitude
+before phase conversion, at increasing absolute
+offsets on the selected sideband. The other half-axis reflects about the
+actual filter centre, so a shifted AM passband has two distinct cutoffs.
+The plot integrates the ideal signed band at each tap and applies the
+four-term Blackman-Harris window. This avoids accessing the shared WDSP
+impulse LRU during a receive-lane change (`impulse_cache.c:127-183`).
+The existing Thetis rendering keeps the upstream greyscale mask. Nereus
+batches contiguous strokes by colour and moves waterfall rows together.
+The remote Core computes its own bins, so its version determines the design.
 
 A remote mini uses the same endpoint namespace and budget as pans. It has a
 distinct `displayRole=mini` only after `miniDisplayVersion` negotiation, its

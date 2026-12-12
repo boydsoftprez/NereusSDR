@@ -34,6 +34,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Passband properties and signed frequency editor.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - Final review fix wave (I9): a new frequency instrument
 //                 stores "tx" (the transmit slice); a record saved before
 //                 the pick existed loads as "first", the first other slice
@@ -120,6 +122,13 @@
 #include "models/MainPowerMeter.h"
 #include "gui/instruments/PowerReadingDescriptor.h"
 #include "gui/instruments/LongpathContent.h"
+
+#include "models/FilterPresetStore.h"
+#include <QComboBox>
+#include <QDialog>
+#include <QFormLayout>
+#include <QSpinBox>
+#include <QSignalBlocker>
 
 #include "core/ControlRanges.h"
 #include "core/SliceOwnership.h"
@@ -546,7 +555,98 @@ QVector<ContentProperty> filterProperties()
     label.label = QObject::tr("Label");
     label.kind = ContentProperty::Kind::Text;
     label.placeholder = QObject::tr("The source slice, for example RX A");
-    return QVector<ContentProperty>{label} + ContentFade::properties();
+    ContentProperty response;
+    response.key = QStringLiteral("showFilterShape");
+    response.label = QObject::tr("Show WDSP filter shape (0 to −120 dB)");
+    response.kind = ContentProperty::Kind::Toggle;
+    response.defaultValue = false;
+    ContentProperty span;
+    span.key = QStringLiteral("spanHz");
+    span.label = QObject::tr("Display span (Hz)");
+    span.kind = ContentProperty::Kind::Integer;
+    span.minimum = 2000;
+    span.maximum = 20000;
+    span.defaultValue = 10000;
+    return QVector<ContentProperty>{label, response, span} + ContentFade::properties();
+}
+
+// Longpath BandwidthFilterApplet.cpp:368-410 anchors SSB width at the last
+// edited cutoff. Use signed RF offsets and the slice's own mode limits here.
+void editPassband(BandwidthFilterPane* pane, SliceModel* slice, RadioModel* radio)
+{
+    auto* popup = new QDialog(pane, Qt::Popup);
+    popup->setAttribute(Qt::WA_DeleteOnClose);
+    auto* form = new QFormLayout(popup);
+    auto* presets = new QComboBox(popup);
+    presets->setPlaceholderText(QObject::tr("Custom"));
+    if (radio && radio->filterPresetStore()) {
+        const auto choices = radio->filterPresetStore()->presetsForMode(slice->dspMode());
+        for (const auto& preset : choices) {
+            if (preset.name.isEmpty() || preset.high <= preset.low) { continue; }
+            presets->addItem(QObject::tr("%1 · %2 Hz").arg(preset.name).arg(preset.high - preset.low),
+                             QPoint(preset.low, preset.high));
+        }
+    }
+    form->addRow(QObject::tr("Preset"), presets);
+    presets->setEnabled(presets->count() > 0);
+    const auto field = [popup, form](const QString& name, int minimum, int maximum) {
+        auto* box = new QSpinBox(popup);
+        box->setRange(minimum, maximum);
+        box->setKeyboardTracking(false);
+        box->setSuffix(QObject::tr(" Hz"));
+        form->addRow(name, box);
+        return box;
+    };
+    constexpr int kLimit = SliceModel::kMaxFilterWidthHz;
+    auto* low = field(QObject::tr("Low"), -kLimit, kLimit);
+    auto* width = field(QObject::tr("Width"), SliceModel::kMinFilterWidthHz, 2 * kLimit);
+    auto* high = field(QObject::tr("High"), -kLimit, kLimit);
+    auto* centre = field(QObject::tr("Centre"), -kLimit, kLimit);
+    const auto refresh = [=]() {
+        const QSignalBlocker a(low), b(width), c(high), d(centre);
+        low->setValue(slice->filterLow());
+        high->setValue(slice->filterHigh());
+        width->setValue(high->value() - low->value());
+        centre->setValue(low->value() + width->value() / 2);
+        presets->setCurrentIndex(presets->findData(QPoint(low->value(), high->value())));
+    };
+    refresh();
+    QObject::connect(presets, &QComboBox::activated, slice, [=](int index) {
+        const QPoint edges = presets->itemData(index).toPoint();
+        slice->setFilter(edges.x(), edges.y());
+        refresh();
+    });
+    QObject::connect(slice, &SliceModel::dspModeChanged, popup, &QDialog::close);
+    QObject::connect(slice, &QObject::destroyed, popup, &QDialog::close);
+    QObject::connect(pane, &BandwidthFilterPane::sourceSliceChanged, popup, &QDialog::close);
+    QObject::connect(slice, &SliceModel::filterChanged, popup, refresh);
+    const auto anchorLow = std::make_shared<bool>(slice->dspMode() != DSPMode::LSB);
+    QObject::connect(low, &QSpinBox::valueChanged, slice, [=](int value) {
+        *anchorLow = true;
+        slice->setFilter(qMin(value, high->value() - SliceModel::kMinFilterWidthHz), high->value());
+        refresh();
+    });
+    QObject::connect(high, &QSpinBox::valueChanged, slice, [=](int value) {
+        *anchorLow = false;
+        slice->setFilter(low->value(), qMax(value, low->value() + SliceModel::kMinFilterWidthHz));
+        refresh();
+    });
+    QObject::connect(width, &QSpinBox::valueChanged, slice, [=](int value) {
+        const DSPMode mode = slice->dspMode();
+        int left = centre->value() - value / 2;
+        if (mode == DSPMode::LSB || mode == DSPMode::USB) {
+            left = *anchorLow ? low->value() : high->value() - value;
+        }
+        slice->shiftFilter(left, left + value);
+        refresh();
+    });
+    QObject::connect(centre, &QSpinBox::valueChanged, slice, [=](int value) {
+        const int left = value - width->value() / 2;
+        slice->shiftFilter(left, left + width->value());
+        refresh();
+    });
+    popup->move(pane->mapToGlobal(pane->rect().center()) - QPoint(popup->sizeHint().width() / 2, 0));
+    popup->show();
 }
 
 } // namespace
@@ -737,14 +837,18 @@ void registerAll(ContainerContentRegistry& registry, const Sources& sources)
         {QLatin1String(kFilterType), QStringLiteral("Filter passband"), false, true, {}},
         [sources](const ContentEntry& entry, QWidget* parent, ContentRenderMode mode) -> QWidget* {
             auto* pane = new BandwidthFilterPane(parent);
+            pane->setSpan(entry.config.value(QStringLiteral("spanHz")).toInt(10000));
+            pane->setShowResponse(entry.config.value(QStringLiteral("showFilterShape")).toBool());
+            pane->setToolTip(QObject::tr("Drag the edges or passband. Double-click to edit low, width, high and centre in Hz."));
             QPointer<BandwidthFilterPane> guard(pane);
             auto slicePtr = std::make_shared<QPointer<SliceModel>>();
             const bool preview = mode == ContentRenderMode::Preview;
             SliceFollower* follower = preview ? nullptr : new SliceFollower(pane, sources, entry.context);
             const QString label = entry.config.value(QLatin1String(kLabelKey)).toString();
-            auto bind = [guard, follower, slicePtr, label](SliceModel* slice) {
+            auto bind = [guard, follower, slicePtr, label, radio = sources.radio](SliceModel* slice) {
                 if (!guard) { return; }
                 *slicePtr = slice;
+                guard->setSourceSlice(slice && follower ? slice->sliceIndex() : -1);
                 guard->setLabel(label.isEmpty() ? sliceLabel(slice) : label);
                 guard->setHasFrequency(slice != nullptr);
                 guard->setTrace({});
@@ -758,6 +862,9 @@ void registerAll(ContainerContentRegistry& registry, const Sources& sources)
                 }));
                 follower->track(QObject::connect(slice, &SliceModel::filterChanged, guard, [guard](int low, int high) {
                     if (guard) { guard->setFilter(low, high); }
+                }));
+                follower->track(QObject::connect(guard, &BandwidthFilterPane::editRequested, slice, [guard, slice, radio]() {
+                    if (guard) { editPassband(guard, slice, radio); }
                 }));
                 // The operator's own drag: the slice's existing setter.
                 QPointer<SliceModel> target(slice);
@@ -787,7 +894,7 @@ void registerAll(ContainerContentRegistry& registry, const Sources& sources)
             auto* timer = new QTimer(pane);
             timer->setInterval(kTraceIntervalMs);
             QObject::connect(timer, &QTimer::timeout, pane, [guard, slicePtr, sources]() {
-                if (!guard || !guard->isVisible()) { return; }
+                if (!guard || !guard->isVisible() || guard->hasMiniTrace()) { return; }
                 SliceModel* s = slicePtr->data();
                 SpectrumWidget* pan = (s && sources.spectrumForSlice) ? sources.spectrumForSlice(s) : nullptr;
                 const double f = s ? s->frequency() : 0.0;

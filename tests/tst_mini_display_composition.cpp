@@ -20,6 +20,9 @@
 #include "core/MoxController.h"
 #include "fakes/RemoteWindowHarness.h"
 #include "gui/MainWindow.h"
+#include "gui/widgets/BandwidthFilterPane.h"
+#include "gui/styles/WorkspacePreview.h"
+#include "gui/instruments/LongpathContent.h"
 #include "gui/UnbuiltFeatures.h"
 #include "gui/applets/AppletPanelWidget.h"
 #include "gui/containers/ContainerManager.h"
@@ -179,6 +182,58 @@ private slots:
         manager->destroyContainer(bContainer->id());
         manager->destroyContainer(headerContainer->id());
         QTRY_COMPARE(window.miniProducerCountForTest(), 0);
+    }
+
+    void longpathUsesSliceAnalyzerWithoutMeter()
+    {
+        WorkspacePreview::setEnabledForTest(true);
+        const auto restore = qScopeGuard([] { WorkspacePreview::setEnabledForTest(false); });
+        QVERIFY(RemoteWindowHarness::clearIsolatedProfile());
+        RadioDiscovery::clearHoldOffForTest();
+        {
+            RadioDiscovery discovery;
+            discovery.holdOffScans(std::chrono::minutes{5});
+        }
+        const auto releaseHoldOff = qScopeGuard([] { RadioDiscovery::clearHoldOffForTest(); });
+        MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+        RadioModel* model = window.radioModel();
+        model->setBoardForTest(HPSDRHW::Saturn);
+        model->configureStreamPool(5, 5, 192000);
+        window.resize(1280, 800);
+        window.show();
+        model->setConnectionStateForTest(ConnectionState::Connected);
+        if (model->slices().isEmpty()) { QVERIFY(model->addSlice() >= 0); }
+        auto* manager = window.findChild<ContainerManager*>();
+        QVERIFY(manager);
+        SliceModel* slice = model->sliceById(0);
+        QVERIFY(slice);
+        const int stream = slice->streamIndex();
+        QVERIFY(stream >= 0);
+        const QVector<float> bins(4096, 1.0e-9f);
+        const auto feed = [&] { window.fftEnginePoolForTest()->fftFrameReady(stream, bins, 1.0, 0.0); };
+        // LongPath alone must request a real slice crop, even without a
+        // Thetis meter and when the main pan is zoomed out.
+        auto* dock = manager->createContainer(1, DockMode::Floating);
+        auto document = manager->workspaceStore()->snapshot();
+        for (auto& container : document.containers) {
+            if (container.id == dock->id()) {
+                auto entry = manager->contentRegistry()->makeEntry(QString::fromLatin1(LongpathContent::kFilterType));
+                entry.config["showFilterShape"] = true;
+                entry.config["spanHz"] = 5000;
+                container.contents = {entry};
+            }
+        }
+        QCOMPARE(manager->commitWorkspace(document, document.revision).status, CommitStatus::Saved);
+        auto* pane = dock->findChild<BandwidthFilterPane*>();
+        QVERIFY(pane);
+        QVERIFY(pane->showResponse());
+        QTRY_COMPARE(window.miniProducerCountForTest(), 1);
+        QTRY_VERIFY([&] { feed(); return pane->hasMiniTrace(); }());
+        QCOMPARE(pane->traceForTest().size(), 256);
+        manager->setContainerVisible(dock->id(), false);
+        QTRY_COMPARE(window.miniProducerCountForTest(), 0);
+        QVERIFY(!pane->hasMiniTrace());
+        manager->destroyContainer(dock->id());
     }
     // C2: MOX reaches a filter display only on the transmit slice (Thetis
     // m.MOX = rx == m.RX && newMox, MeterManager.cs:5264). Slice B is the

@@ -386,6 +386,12 @@ or the optional second-axis selector does not provide missing telemetry.
 
 **Microphone waveform** and **Decoded speech waveform** are meters for RADE digital voice. In **Containers > Edit Container**, set the container's **Slice** to a slice that is in a RADE mode, select the meter in **Available**, press **Add →**, and set its **Time span**, **Face Height** and **Trace Color** under **Appearance and waveform**. The microphone meter also has **Microphone stage**. They watch audio that is already running and change nothing. A meter on a slice that is not in a RADE mode reads "Select a RADE slice for this waveform". The full procedure, and what each waiting message means, is in [chapter 15](15-rade-freedv.md#watch-the-rade-audio-in-a-container).
 
+### Adjust the LongPath Filter passband
+
+Add **Filter passband** to a container and select the receiver slice. Drag either edge to change the cutoffs or drag the band to shift it. Double-click the plot to choose a mode preset or enter **Low**, **Width**, **High** and **Centre** in Hz. The edges are signed offsets from the VFO. For example, −3,000 to −100 Hz gives a 2,900 Hz lower-sideband filter. In USB and LSB, editing the width holds the last cutoff you edited in the popup, within the receiver’s limits. Changes apply as you confirm each field.
+
+Select **Filter passband** in **Contents** to set **Display span (Hz)** from 2,000 to 20,000 Hz. This changes the view only. **Show WDSP filter shape** draws a bright green line over the passband. Hover over either blue edge handle in a sufficiently large pane to inspect the response within 100 Hz of the cutoff. The dashed line marks the selected cutoff. It shows the main WDSP receive filter design before notch edits and phase conversion, with its peak at the top and −120 dB at the bottom. The signal trace uses the separate dBm scale. If the Core cannot provide the slice spectrum, the pane falls back to the panadapter trace and omits the response.
+
 ### Add and tune a Filter Display
 
 **Filter Display** is implemented and can be added from **Available > FilterDisplay** in the catalog (older editors group it under **Special**). It is a compact receiver display that draws a panadapter, waterfall, or both, with the current receive/transmit filter edges and notch markers. It needs live analyzer frames to show signal detail; without a feed it can still appear as a blank configured item. The display follows its effective source: the container's **Slice** unless **Advanced bindings > Source** overrides it. Check both before tuning its item.
