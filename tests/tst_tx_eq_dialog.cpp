@@ -1064,6 +1064,22 @@ private slots:
     }
 
     // ── 9. Singleton — instance() returns same pointer ──────────────
+    void equalizerSharesAnOwnerAcrossEntryPointsOnlyWithinTheWindow()
+    {
+        RadioModel first;
+        RadioModel second;
+        QWidget window;
+        QWidget anotherWindow;
+        QWidget applet(&window);
+        SliceModel slice(0);
+        TxEqDialog rx(&first, &window, &slice);
+        auto* appletDialog = TxEqDialog::instance(&first, &applet);
+        QVERIFY(appletDialog != &rx);
+        QCOMPARE(appletDialog, TxEqDialog::instance(&first, &window));
+        QVERIFY(appletDialog != TxEqDialog::instance(&second, &applet));
+        QVERIFY(appletDialog != TxEqDialog::instance(&first, &anotherWindow));
+    }
+
     void singleton_returnsSameInstance()
     {
         RadioModel rm;
