@@ -365,6 +365,8 @@ private slots:
             eqButton->customContextMenuRequested(QPoint());
             eqDialog = applet.findChild<TxEqDialog*>();
             QVERIFY(eqDialog);
+            QCOMPARE(eqDialog->parentWidget(), &applet);
+            QVERIFY(eqDialog->isVisible());
             const int originalNc = rm.transmitModel().txEqNc();
             auto* nc = eqDialog->findChild<QSpinBox*>("TxEqNcSpin");
             QVERIFY(nc);
@@ -382,8 +384,10 @@ private slots:
             QCOMPARE(registry.singletonView("applet:TX"), &applet);
             QCOMPARE(applet.cfcDialog(), dialog.data());
             QVERIFY(eqDialog);
+            eqDialog->hide();
             eqButton->customContextMenuRequested(QPoint());
             QCOMPARE(applet.findChild<TxEqDialog*>(), eqDialog.data());
+            QVERIFY(eqDialog->isVisible());
             auto* eqUndo = eqDialog->findChild<QPushButton*>("TxEqUndoBtn");
             QVERIFY(eqUndo && eqUndo->isEnabled());
             eqUndo->click();

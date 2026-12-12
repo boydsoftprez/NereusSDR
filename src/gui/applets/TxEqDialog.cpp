@@ -43,6 +43,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 — Retain TX edits when a floating panel returns or closes.
+//                 J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-12-12 — Keep RX editors in step with the selected profile and
 //                 Core replies. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-11-03 — Native frequency editor sizing by J.J. Boyd (KG4VCF),
@@ -164,6 +166,7 @@
 //============================================================================================//
 
 #include "TxEqDialog.h"
+#include "TxApplet.h"
 #include "gui/styles/WorkspacePreview.h"
 
 #include "core/AppSettings.h"
@@ -551,9 +554,13 @@ TxEqDialog::~TxEqDialog()
 
 TxEqDialog* TxEqDialog::instance(RadioModel* radio, QWidget* parent)
 {
-    // The Tools menu passes its window and the EQ button passes its applet.
-    // They edit one TX profile. Keep other windows, radios and RX independent.
-    auto* owner = parent ? parent->window() : nullptr;
+    // Tools and the EQ button share the TX applet. Its floating window is
+    // destroyed on return, while the applet and its edit history survive.
+    // Other entry points (including Setup) keep their own window scope.
+    QWidget* owner = parent;
+    if (parent && !qobject_cast<TxApplet*>(parent)) {
+        owner = parent->window();
+    }
     for (auto* w : QApplication::topLevelWidgets()) {
         auto* dlg = qobject_cast<TxEqDialog*>(w);
         if (dlg && !dlg->m_receive && dlg->m_radio == radio && dlg->parentWidget() == owner) { return dlg; }
