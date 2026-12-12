@@ -24,12 +24,12 @@ warren@pratt.one
 
 */
 
+// 'siphon' collects samples in a buffer.  These samples can then be PULLED from the buffer
+//	in either raw or FFT'd form.
+
 // NereusSDR modifications (2026-12-12, J.J. Boyd KG4VCF with OpenAI Codex):
 // track the live block sequence and one on-demand analyzer-mode snapshot.
 // Access to all four fields uses the existing update critical section.
-
-// 'siphon' collects samples in a buffer.  These samples can then be PULLED from the buffer
-//	in either raw or FFT'd form.
 
 #ifndef _siphon_h
 #define _siphon_h
