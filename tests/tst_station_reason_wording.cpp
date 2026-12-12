@@ -2170,6 +2170,9 @@ const QList<ReasonSource>& reasonSources()
           // refusals, constants of this file checked in
           // notchConstantsArePlain below.
           QStringLiteral("text"), QStringLiteral("result.reason"),
+          // onBandButtonClicked forwards the shared-stream refusal. The
+          // retuneRefusalFor entry above checks its text and allocator reason.
+          QStringLiteral("retuneRefusalFor(slice, targetHz)"),
           // R-R3-49 / R-IOS-18: paProfileActionForStation's name check, its
           // literals in that function.
           QStringLiteral("nameRefusal(name)"),
