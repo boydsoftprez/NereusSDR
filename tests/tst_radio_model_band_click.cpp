@@ -15,6 +15,8 @@
 // AI-assisted via Anthropic Claude Code): a band grid click through the
 // band groups reaches its own slice through ContainerButtonDispatcher.
 // Fix round 1: the SWL bands tune with their Thetis seeds.
+// 2026-12-12 - SWL and GEN receiver memory round trips.
+//              J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
 #include <QSignalSpy>
 #include <QtTest/QtTest>
@@ -51,11 +53,15 @@ private:
             for (const QString& field : {
                      QStringLiteral("Frequency"),  QStringLiteral("DspMode"),
                      QStringLiteral("FilterLow"),  QStringLiteral("FilterHigh"),
-                     QStringLiteral("AgcMode"),    QStringLiteral("StepHz") }) {
+                     QStringLiteral("AgcMode"),    QStringLiteral("StepHz"),
+                     QStringLiteral("AgcThreshold"),
+                     QStringLiteral("ModeSAM/FilterLow"), QStringLiteral("ModeSAM/FilterHigh"),
+                     QStringLiteral("ModeUSB/FilterLow"), QStringLiteral("ModeUSB/FilterHigh") }) {
                 s.remove(bp + field);
             }
         }
         s.remove(QStringLiteral("Slice0/StepHz"));
+        s.remove(QStringLiteral("Slice0/LastBand"));
     }
 
 private slots:
@@ -385,6 +391,135 @@ private slots:
         QCOMPARE(a->frequency(), 9500000.0);
         QCOMPARE(b->frequency(), 3700000.0);
         QVERIFY(!radio.mox());
+    }
+
+    void gen_and_22m_are_distinct_even_inside_the_same_grid_range() {
+        RadioModel radio;
+        radio.addSlice();
+        radio.setActiveSlice(0);
+        SliceModel* slice = radio.sliceById(0);
+        QVERIFY(slice);
+        radio.onBandButtonClicked(slice, Band::GEN);
+        QCOMPARE(slice->frequency(), 13845000.0);
+        QCOMPARE(BandDefaults::bandGridBandFromFrequency(slice->frequency()), Band::Band22m);
+        QSignalSpy hardwareBandChanges(slice, &SliceModel::bandChanged);
+        slice->setAgcThreshold(-20);
+        slice->setFrequency(13840000.0);
+        radio.requestSettingsSave();
+        radio.flushPendingSettingsSave();
+
+        radio.onBandButtonClicked(slice, Band::Band22m);
+        QCOMPARE(slice->frequency(), 13600000.0);
+        slice->setFrequency(13658000.0);
+        slice->setAgcThreshold(-76);
+        radio.requestSettingsSave();
+        radio.flushPendingSettingsSave();
+        QCOMPARE(SliceModel::loadLastBandFromSettings(0).value_or(Band::Count), Band::Band22m);
+        radio.onBandButtonClicked(slice, Band::GEN);
+        QCOMPARE(slice->frequency(), 13840000.0);
+        QCOMPARE(slice->agcThreshold(), -20);
+        radio.onBandButtonClicked(slice, Band::Band22m);
+        QCOMPARE(slice->frequency(), 13658000.0);
+        QCOMPARE(slice->agcThreshold(), -76);
+        QCOMPARE(slice->band(), Band::GEN);
+        QCOMPARE(hardwareBandChanges.count(), 0);
+        QVERIFY(!radio.mox());
+    }
+
+    void layout_restore_uses_the_chosen_memory_at_identical_frequencies() {
+        RadioModel radio;
+        radio.addSlice();
+        radio.setActiveSlice(0);
+        SliceModel* slice = radio.sliceById(0);
+        QVERIFY(slice);
+        radio.onBandButtonClicked(slice, Band::Band22m);
+        slice->setFrequency(13845000.0);
+        slice->setAgcThreshold(-72);
+        slice->setFilter(-3200, 3200);
+        radio.requestSettingsSave();
+        radio.flushPendingSettingsSave();
+        radio.onBandButtonClicked(slice, Band::GEN);
+        slice->setAgcThreshold(-60);
+        slice->setFilter(-2700, 2700);
+        radio.requestSettingsSave();
+        radio.flushPendingSettingsSave();
+
+        // The layout carries the VFO and mode only. LastBand identifies
+        // which of the two sets of controls to restore.
+        RadioModel restored;
+        restored.addSlice();
+        restored.setActiveSlice(0);
+        SliceModel* loaded = restored.sliceById(0);
+        QVERIFY(loaded);
+        QVERIFY(loaded->restoreReceiveState(13845000.0, DSPMode::SAM));
+        QCOMPARE(loaded->band(), Band::GEN);
+        QCOMPARE(loaded->agcThreshold(), -60);
+        QCOMPARE(loaded->filterHigh(), 2700);
+        QSignalSpy retunes(loaded, &SliceModel::frequencyChanged);
+        restored.onBandButtonClicked(loaded, Band::Band22m);
+        QCOMPARE(loaded->agcThreshold(), -72);
+        QCOMPARE(loaded->filterHigh(), 3200);
+        loaded->setDspMode(DSPMode::USB);
+        loaded->setDspMode(DSPMode::SAM);
+        QCOMPARE(loaded->filterHigh(), 3200);
+        restored.onBandButtonClicked(loaded, Band::GEN);
+        QCOMPARE(loaded->agcThreshold(), -60);
+        QCOMPARE(loaded->filterHigh(), 2700);
+        QCOMPARE(retunes.count(), 0);
+        QVERIFY(!restored.mox());
+    }
+
+    void legacy_layout_can_still_find_gen_without_a_last_band_key() {
+        auto& settings = AppSettings::instance();
+        settings.setValue(QStringLiteral("Slice0/BandGEN/Frequency"), 9500000.0);
+        settings.setValue(QStringLiteral("Slice0/BandGEN/AgcThreshold"), -73);
+        RadioModel restored;
+        restored.addSlice();
+        SliceModel* slice = restored.sliceById(0);
+        QVERIFY(slice);
+        QVERIFY(slice->restoreReceiveState(9500000.0, DSPMode::SAM));
+        QCOMPARE(slice->agcThreshold(), -73);
+        QCOMPARE(slice->band(), Band::GEN);
+    }
+
+    void swl_manual_tuning_keeps_grid_memories_across_save_and_restart() {
+        {
+            RadioModel radio;
+            radio.addSlice();
+            radio.setActiveSlice(0);
+            SliceModel* slice = radio.sliceById(0);
+            QVERIFY(slice);
+            radio.onBandButtonClicked(slice, Band::Band31m);
+            QSignalSpy hardwareBandChanges(slice, &SliceModel::bandChanged);
+            // Manual tuning across SWL ranges must not recall a preset. Both
+            // edits happen before the one delayed save.
+            slice->setFrequency(13652000.0);
+            slice->setAgcThreshold(-77);
+            radio.requestSettingsSave();
+            slice->setFrequency(9500000.0);
+            slice->setAgcThreshold(-65);
+            radio.requestSettingsSave();
+            radio.flushPendingSettingsSave();
+            QCOMPARE(hardwareBandChanges.count(), 0);
+            const auto& settings = AppSettings::instance();
+            QCOMPARE(settings.value(QStringLiteral("Slice0/Band22m/Frequency")).toDouble(),
+                     13652000.0);
+            QCOMPARE(settings.value(QStringLiteral("Slice0/Band31m/Frequency")).toDouble(),
+                     9500000.0);
+            QVERIFY(!settings.contains(QStringLiteral("Slice0/BandGEN/Frequency")));
+            QCOMPARE(SliceModel::loadLastBandFromSettings(0).value_or(Band::Count), Band::Band31m);
+        }
+        RadioModel restored;
+        restored.addSlice(QString(), /*restoreSavedState=*/true);
+        SliceModel* slice = restored.sliceById(0);
+        QVERIFY(slice);
+        QCOMPARE(slice->frequency(), 9500000.0);
+        QCOMPARE(slice->agcThreshold(), -65);
+        QCOMPARE(slice->band(), Band::GEN);
+        restored.onBandButtonClicked(slice, Band::Band22m);
+        QCOMPARE(slice->frequency(), 13652000.0);
+        QCOMPARE(slice->agcThreshold(), -77);
+        QVERIFY(!restored.mox());
     }
 };
 
