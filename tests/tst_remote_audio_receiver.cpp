@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original remote audio receiver integration tests.
 // Modification history (NereusSDR):
+//   2026-12-12: Check native playback across live callback size changes.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Verify native playout timestamps against the live queue.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Check callback audio through Opus receipt gaps.
@@ -152,10 +154,10 @@ double blockRms(const QVector<float>& block)
 // R-AUD-15: remote playback into a speakers bus's own clock matcher, on
 // virtual time, one millisecond a tick. No device, no network and no wall
 // clock: the receiver runs in step mode on the rig's clock, the fake bus
-// holds a real DeviceRateMatcher, and the fake device reads 128 frames as
-// each 128 frames of time pass. Packet k is sent at k packet times; the
-// link delivers whole batches (a batch arrives when its last packet was
-// sent), or nothing while it is held back.
+// holds a real DeviceRateMatcher, and the fake device reads a callback as
+// each quantum of time passes (128 frames by default). Packet k is sent
+// at k packet times. The link delivers whole batches (a batch arrives
+// when its last packet was sent), or nothing while it is held back.
 class MatcherPlaybackRig {
 public:
     static constexpr quint32 kSsrc = 0x4e520a10;
@@ -222,9 +224,10 @@ public:
         bool alive = true;
         if (workerRuns) { alive = m_receiver.runWorkerPassForTest(); }
         m_owedFrames += 48;
-        while (m_owedFrames >= kCallbackFrames) {
-            device->pumpForTest(kCallbackFrames);
-            m_owedFrames -= kCallbackFrames;
+        const int callbackFrames = device->callbackFramesForTest();
+        while (m_owedFrames >= callbackFrames) {
+            device->pumpForTest(callbackFrames);
+            m_owedFrames -= callbackFrames;
         }
         return alive;
     }
@@ -2224,6 +2227,80 @@ private slots:
         QVERIFY(rig.tick(false));
         QCOMPARE(rig.concealedPackets(), quint64(1));
         QCOMPARE(rig.decodedPackets(), decoded);
+    }
+
+    void matcherRescueUsesLiveCallbackSize_data()
+    {
+        QTest::addColumn<int>("initialFrames");
+        QTest::addColumn<int>("currentFrames");
+        QTest::newRow("larger callback needs the next packet") << 128 << 1024;
+        QTest::newRow("smaller callback can still wait") << 512 << 128;
+    }
+
+    void matcherRescueUsesLiveCallbackSize()
+    {
+        QFETCH(int, initialFrames);
+        QFETCH(int, currentFrames);
+        MatcherPlaybackRig rig(RemoteAudioProfile::Opus);
+        rig.device->setCallbackFramesForTest(initialFrames);
+        QVERIFY(rig.start());
+        QVERIFY2(rig.run(4'000), qPrintable(rig.faults()));
+        QCOMPARE(rig.device->pumpedFrames(), 4'000 * 48);
+        QCOMPARE(rig.underflows(), 0);
+        const auto before = rig.telemetry();
+        QVERIFY(before.playout);
+        QCOMPARE(before.playout->callbackFrames, initialFrames);
+
+        // Change at a callback boundary. Hold back two packets, then
+        // deliver both together while the matcher still has audio. Neither
+        // is due until 80 ms after this batch arrives.
+        rig.device->setCallbackFramesForTest(currentFrames);
+        QVERIFY(rig.run(96, false));
+        QCOMPARE(rig.heldPackets(), 2);
+        rig.deliverHeld(2);
+        const quint64 decoded = rig.decodedPackets();
+        bool betweenSizes = false;
+        bool needsPacket = false;
+        for (int ms = 0; ms < 80; ++ms) {
+            const auto stats = rig.device->matcherStats();
+            QVERIFY(stats);
+            const int queued = stats->queuedFrames;
+            const bool shortOfCallback = queued < currentFrames;
+            if (!betweenSizes && shortOfCallback != (queued < initialFrames)) {
+                betweenSizes = true;
+                qInfo() << "callback frames" << initialFrames << "to" << currentFrames
+                        << "live queue" << queued << "ms since receipt" << ms;
+            }
+            QVERIFY(rig.workerPass());
+            if (shortOfCallback) {
+                needsPacket = true;
+                break;
+            }
+            QCOMPARE(rig.decodedPackets(), decoded);
+            QVERIFY(rig.tick(false, false));
+        }
+        QVERIFY(betweenSizes);
+        QVERIFY(needsPacket);
+        // Inspect the next real matcher read. It must supply the entire
+        // new callback, with the tone intact and no dry run.
+        const qint64 pumped = rig.device->pumpedFrames();
+        for (int ms = 0; ms * 48 < currentFrames && rig.device->pumpedFrames() == pumped; ++ms) {
+            QVERIFY(rig.tick(false));
+        }
+        QCOMPARE(rig.device->pumpedFrames() - pumped, currentFrames);
+        QCOMPARE(rig.device->lastReadFrames(), currentFrames);
+        const float* samples = rig.device->lastRead();
+        const QVector<float> heard(samples, samples + 2 * currentFrames);
+        QVERIFY(heardToneAmplitude(heard, 2, 0, 997, 48'000, 0, currentFrames) > 0.05);
+        QVERIFY(rig.workerPass());
+        const auto after = rig.telemetry();
+        QCOMPARE(after.generation, before.generation);
+        QCOMPARE(after.underflows, 0);
+        QCOMPARE(after.overflows, 0);
+        QCOMPARE(after.concealedPackets, quint64(0));
+        QCOMPARE(after.decodedPackets, decoded + 1);
+        QVERIFY(after.playout);
+        QCOMPARE(after.playout->callbackFrames, currentFrames);
     }
 
     // Keep the 128-frame device and receive worker running while Opus RTP
