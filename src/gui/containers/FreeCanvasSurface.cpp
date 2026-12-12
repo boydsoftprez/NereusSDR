@@ -1,10 +1,18 @@
 // no-port-check: NereusSDR-original native QWidget placement and geometry gestures.
 // Modification history (NereusSDR):
+//   2026-12-10 - setScale: Scale to Window shows the objects scaled; their
+//                 rects stay in the layout's own units and a drag is
+//                 converted back to them. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-07 - Each object's header and resize corner ask for a native
 //                 window on macOS with native siblings off, so they stay
 //                 above the object's native meter view
 //                 (stackAboveNativeViews, PR 844). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-04 - Text overlays and spacers are moved by their body on a free
+//                 canvas; buttons and meters keep the header/grip, and the
+//                 body cursor follows the container Lock. Joe Torrey (WD5Y),
+//                 AI-assisted via OpenCode.
 //   2026-10-08 - Workspace preview only: the header's hide button hides the
 //                 entry or container (Containers > Hidden brings it back).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -130,6 +138,12 @@ void FreeCanvasSurface::project(const ContainerDocument& document,const QHash<QS
             leaf.corner->setProperty("canvasResize",true);m_leaves.insert(entry.id,leaf);
         }
         auto& leaf=m_leaves[entry.id];leaf.view=view;leaf.order=entry.paintOrder;view->setProperty("freeCanvasEntryId",entry.id);
+        // Text overlays and spacers have no interactive mouse behaviour of
+        // their own, so the whole body can be the move handle. Buttons and
+        // meters keep their own presses and use the header/grip instead.
+        view->setProperty("canvasBodyDrag",
+            entry.typeId == QStringLiteral("TEXTOVERLAY")
+            || entry.typeId == QStringLiteral("SPACER"));
         if(auto* header=qobject_cast<WorkspaceEntryHeader*>(leaf.grip.data())) {
             header->setTitle(entry.name.isEmpty()?entry.id:entry.name);
             // The host projects locked when there is no arrange controller, as the entry menu is then empty.
@@ -149,7 +163,7 @@ void FreeCanvasSurface::placeViews() {
     for(const auto& leaf:std::as_const(m_leaves)) {bounds=bounds.united(leaf.rect);}
     if(m_active.isEmpty()) {m_origin=QPointF(kMargin-qMin(0.,bounds.left()),kMargin-qMin(0.,bounds.top()));}
     m_logicalExtent=QSizeF(qMax(40.,bounds.right()+m_origin.x()+kMargin),qMax(40.,bounds.bottom()+m_origin.y()+kMargin));
-    m_extent=m_logicalExtent;
+    m_extent=m_logicalExtent*m_scale;
     setMinimumSize(pixels(m_extent.width()),pixels(m_extent.height()));
     auto ids=m_leaves.keys();
     std::sort(ids.begin(),ids.end(),[this](const QString& a,const QString& b){
@@ -157,7 +171,7 @@ void FreeCanvasSurface::placeViews() {
     });
     for(const QString& id:ids) {
         auto& leaf=m_leaves[id];if(!leaf.view) {continue;}
-        const QRect rect(pixels(leaf.rect.x()+m_origin.x()),pixels(leaf.rect.y()+m_origin.y()),qMax(0,pixels(leaf.rect.width())),qMax(0,pixels(leaf.rect.height())));
+        const QRect rect(pixels((leaf.rect.x()+m_origin.x())*m_scale),pixels((leaf.rect.y()+m_origin.y())*m_scale),qMax(0,pixels(leaf.rect.width()*m_scale)),qMax(0,pixels(leaf.rect.height()*m_scale)));
         leaf.view->setGeometry(rect);
         leaf.placed=leaf.view->geometry();leaf.putBacks=0;
     }
@@ -181,7 +195,7 @@ void FreeCanvasSurface::syncPresentation() {
     // From the laid-out extent, not the last sync's: a boundary that was
     // larger earlier (a native window before its geometry settles) must not
     // keep the canvas larger once the view is back where it belongs.
-    QSize extent(pixels(m_logicalExtent.width()),pixels(m_logicalExtent.height()));
+    QSize extent(pixels(m_logicalExtent.width()*m_scale),pixels(m_logicalExtent.height()*m_scale));
     auto ids=m_leaves.keys();
     std::sort(ids.begin(),ids.end(),[this](const QString& a,const QString& b){return m_leaves[a].order==m_leaves[b].order?a<b:m_leaves[a].order<m_leaves[b].order;});
     for(const QString& id:ids) {
@@ -198,7 +212,8 @@ void FreeCanvasSurface::syncPresentation() {
         // synchronously here: the native window's can still be settling, so
         // reading it made the minimum depend on timing.
         const QRect placed=leaf.view->geometry();
-        extent=extent.expandedTo(QSize(placed.x()+placed.width()+kMargin,placed.y()+placed.height()+kMargin));
+        const int margin=pixels(kMargin*m_scale);
+        extent=extent.expandedTo(QSize(placed.x()+placed.width()+margin,placed.y()+placed.height()+margin));
         const bool visible=leaf.view->isVisibleTo(this) && leaf.rect.width()>0 && leaf.rect.height()>0;
         if(WorkspacePreview::enabled()) {
             // Workspace preview: header and corner inside the bounds, shown
@@ -213,12 +228,21 @@ void FreeCanvasSurface::syncPresentation() {
         }
         leaf.grip->setCursor(m_document.locked?Qt::ArrowCursor:Qt::OpenHandCursor);
         leaf.corner->setCursor(m_document.locked?Qt::ArrowCursor:Qt::SizeFDiagCursor);
+        // A text overlay or spacer is moved by its body, so its own cursor
+        // has to follow the same lock state as the grip and corner.
+        if(leaf.view && leaf.view->property("canvasBodyDrag").toBool()) {
+            leaf.view->setCursor(m_document.locked?Qt::ArrowCursor:Qt::OpenHandCursor);
+        }
         leaf.grip->raise();leaf.corner->raise();
     }
     m_extent=QSizeF(extent);setMinimumSize(extent);
 }
 QRectF FreeCanvasSurface::logicalRect(const QString& id) const {return m_leaves.value(id).rect;}
 QRect FreeCanvasSurface::entryBoundary(const QString& id) const {const auto leaf=m_leaves.value(id);return leaf.view?projectedBoundary(leaf.view):QRect();}
+void FreeCanvasSurface::setScale(double scale) {
+    if(!(scale>0.) || std::abs(scale-m_scale)<1e-6) {return;}
+    m_scale=scale;placeViews();
+}
 int FreeCanvasSurface::contentHeight() const {return pixels(m_extent.height());}
 void FreeCanvasSurface::selectEntry(const QString& id) {m_selected=id;updateReveal();}
 void FreeCanvasSurface::updateReveal(const QString& hover) {
@@ -272,9 +296,19 @@ void FreeCanvasSurface::finishGesture(bool cancel) {
 }
 bool FreeCanvasSurface::eventFilter(QObject* watched,QEvent* event) {
     auto* handle=qobject_cast<QWidget*>(watched);if(!handle) {return false;}
-    const QString id=handle->property("canvasEntryId").toString();
+    QString id=handle->property("canvasEntryId").toString();
+    const QString leafId=handle->property("freeCanvasEntryId").toString();
+    // A text overlay or spacer has no mouse action of its own: its body is
+    // the move handle. Buttons and meters keep the grip/header so their own
+    // clicks still work.
+    if(id.isEmpty() && !leafId.isEmpty() && handle->property("canvasBodyDrag").toBool()
+        && (event->type()==QEvent::MouseButtonPress
+            || event->type()==QEvent::MouseMove
+            || event->type()==QEvent::MouseButtonRelease
+            || event->type()==QEvent::KeyPress)) {
+        id=leafId;
+    }
     if(id.isEmpty()) {
-        const QString leafId=handle->property("freeCanvasEntryId").toString();
         if(!leafId.isEmpty() && (event->type()==QEvent::Enter || event->type()==QEvent::FocusIn)) {updateReveal(leafId);}
         if(event->type()==QEvent::Leave) {
             // Workspace preview: moving onto the object's own header is not
@@ -322,7 +356,8 @@ bool FreeCanvasSurface::eventFilter(QObject* watched,QEvent* event) {
         }
     }
     if(event->type()==QEvent::MouseMove && m_active==id) {
-        auto* mouse=static_cast<QMouseEvent*>(event);const QPointF delta=mouse->globalPosition()-m_press;QRectF rect=m_original;
+        // Scale to Window: the pointer moves in shown pixels; the rect is logical.
+        auto* mouse=static_cast<QMouseEvent*>(event);const QPointF delta=(mouse->globalPosition()-m_press)/m_scale;QRectF rect=m_original;
         if(m_resizing) {
             const QSizeF minimum=m_leaves[id].view->property("freeCanvasMinimum").toSizeF().expandedTo(QSizeF(24,24));
             rect.setSize(QSizeF(qMax(minimum.width(),rect.width()+delta.x()),qMax(minimum.height(),rect.height()+delta.y())));

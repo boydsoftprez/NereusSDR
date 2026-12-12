@@ -40,7 +40,24 @@
 
 namespace NereusSDR {
 
-PaintedTextureWidget::PaintedTextureWidget(QWidget* parent) : PaintedTextureBaseClass(parent)
+// On GPU builds the parent is set in the body, not passed to the base.
+// QRhiWidget turns on its RHI config only after QWidget's constructor has
+// run, so a QRhiWidget constructed with a parent in a window that already
+// exists slips past Qt's reparent check (QWidget::setParent, Qt 6.12
+// qwidget.cpp:10880-10910) and the window keeps its raster surface. Its
+// backing store then flushes with QRhi and fails ("QMetalSwapChain only
+// supports MetalSurface windows"), and the failed swapchain stays in the
+// QRhi's list with no semaphores (qrhimetal.mm createOrResize registers it
+// before the surface check), so the next beginOffscreenFrame() crashes.
+// Crash of 2026-12-07: a bar added to the Edit Container preview while the
+// dialog was open, then the dialog resized. setParent() here goes through
+// that check, which recreates the host window with a Metal/D3D surface.
+PaintedTextureWidget::PaintedTextureWidget(QWidget* parent)
+#ifdef NEREUS_METER_GPU
+    : PaintedTextureBaseClass(nullptr)
+#else
+    : PaintedTextureBaseClass(parent)
+#endif
 {
 #ifdef NEREUS_METER_GPU
     // The API MeterWidget and the spectrum use, so every GPU widget of a
@@ -52,6 +69,9 @@ PaintedTextureWidget::PaintedTextureWidget(QWidget* parent) : PaintedTextureBase
 #elif defined(Q_OS_WIN)
     setApi(QRhiWidget::Api::Direct3D11);
 #endif
+    if (parent != nullptr) {
+        setParent(parent);
+    }
 #endif
 }
 

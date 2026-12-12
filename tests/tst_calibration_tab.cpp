@@ -15,9 +15,15 @@
 //  - Changing a UI spinbox updates the controller (UI -> controller write)
 //  - Level Cal 2: the hosting desktop's Start names a slice it may change,
 //    or is disabled with the ownership words when it has none
+//  - DIY voltage and current calibration (2026-12-06, PR 840 reworked):
+//    group 6, enabled for a radio with no PA sensing of its own, disabled
+//    with its reason elsewhere (never hidden, remote windows included), and
+//    it enables the Volts/Amps Sensitivity and Offset it uses
 
 #include "gui/setup/hardware/CalibrationTab.h"
 #include "core/AppSettings.h"
+#include "core/ConnectionState.h"
+#include "core/RadioDiscovery.h"
 #include "core/CalibrationController.h"
 #include "core/LevelCalibrationService.h"
 #include "core/SliceOwnership.h"
@@ -34,6 +40,8 @@
 #include <QList>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QScopeGuard>
+#include <QCheckBox>
 
 using namespace NereusSDR::LevelCalTest;
 
@@ -103,7 +111,7 @@ class TstCalibrationTab : public QObject {
 
 private slots:
     void construction_doesNotCrash();
-    void groupBoxCount_isFive();
+    void groupBoxCount_isSix();
     void controllerToUi_freqFactor();
     void uiToController_rx1LnaOffset();
     void sixMeterLnaSpinsTakeThetisRangeAndRx2IsDisabled();
@@ -122,6 +130,10 @@ private slots:
     void levelCalHostOwnSliceRuns();
     void levelCalHostUsesItsOwnSliceWhenAnotherDeviceIsActive();
     void levelCalHostWithNoSliceOfItsOwnIsDisabled();
+
+    // DIY voltage and current calibration.
+    void diySensorsEnabledForARadioWithoutItsOwnSensing();
+    void diySensorsDisabledWithTheReasonElsewhere();
 };
 
 void TstCalibrationTab::construction_doesNotCrash()
@@ -132,7 +144,7 @@ void TstCalibrationTab::construction_doesNotCrash()
     QVERIFY(tab.isWidgetType());
 }
 
-void TstCalibrationTab::groupBoxCount_isFive()
+void TstCalibrationTab::groupBoxCount_isSix()
 {
     NereusSDR::RadioModel model;
     NereusSDR::CalibrationTab tab(&model);
@@ -143,7 +155,8 @@ void TstCalibrationTab::groupBoxCount_isFive()
     // see tst_pa_watt_meter_page for that integration coverage.
     // Group 5 was previously titled "PA Current (A) calculation"; renamed
     // to "Volts/Amps Calibration" 2026-05-02 (Setup IA reshape Phase 3B).
-    QCOMPARE(tab.groupBoxCountForTest(), 5);
+    // Group 6: DIY voltage and current calibration (2026-12-06).
+    QCOMPARE(tab.groupBoxCountForTest(), 6);
 }
 
 void TstCalibrationTab::controllerToUi_freqFactor()
@@ -511,6 +524,148 @@ void TstCalibrationTab::levelCalHostWithNoSliceOfItsOwnIsDisabled()
     QVERIFY(!model.levelCalRunning());
     QCOMPARE(fake.meterReads, 0);
     NereusSDR::AppSettings::instance().clear();
+}
+
+namespace {
+
+const QString kDiyMac = QStringLiteral("00:1C:C0:A2:D1:41");
+
+struct DiyControls {
+    QGroupBox* group = nullptr;
+    QCheckBox* check = nullptr;
+    QLabel* hint = nullptr;
+    QDoubleSpinBox* reference = nullptr;
+    QDoubleSpinBox* divider = nullptr;
+
+    explicit DiyControls(NereusSDR::CalibrationTab& tab)
+        : group(tab.findChild<QGroupBox*>(QStringLiteral("diySensorsGroup")))
+        , check(tab.findChild<QCheckBox*>(QStringLiteral("diySensorsCheck")))
+        , hint(tab.findChild<QLabel*>(QStringLiteral("diySensorsHint")))
+        , reference(tab.findChild<QDoubleSpinBox*>(QStringLiteral("diyAdcReferenceSpin")))
+        , divider(tab.findChild<QDoubleSpinBox*>(QStringLiteral("diyVoltageDividerSpin")))
+    {
+    }
+    bool found() const { return group && check && hint && reference && divider; }
+};
+
+void connectAs(NereusSDR::RadioModel& model, NereusSDR::HPSDRHW board)
+{
+    model.setBoardForTest(board);
+    NereusSDR::RadioInfo info;
+    info.macAddress = kDiyMac;
+    info.boardType = board;
+    model.setLastRadioInfoForTest(info);
+    model.setConnectionStateForTest(NereusSDR::ConnectionState::Connected);
+    model.calibrationControllerMutable().setMacAddress(kDiyMac);
+}
+
+// Volts/Amps Calibration's Sensitivity box (the first 0.001..5000 spin).
+QDoubleSpinBox* ampSensitivity(NereusSDR::CalibrationTab& tab)
+{
+    for (QDoubleSpinBox* spin : tab.findChildren<QDoubleSpinBox*>()) {
+        if (spin->minimum() == 0.001 && spin->maximum() == 5000.0) {
+            return spin;
+        }
+    }
+    return nullptr;
+}
+
+} // namespace
+
+// A Hermes has no PA sensing of its own: the box is live, the reference
+// and divider follow it, a change is saved under the radio's hardware
+// keys, and Volts/Amps' Sensitivity and Offset come alive for the current.
+void TstCalibrationTab::diySensorsEnabledForARadioWithoutItsOwnSensing()
+{
+    NereusSDR::AppSettings::instance().clearHardwareValues(kDiyMac);
+    const auto clean = qScopeGuard(
+        [] { NereusSDR::AppSettings::instance().clearHardwareValues(kDiyMac); });
+    NereusSDR::RadioModel model;
+    connectAs(model, NereusSDR::HPSDRHW::Hermes);
+    NereusSDR::CalibrationTab tab(&model);
+    tab.populate(model.currentRadioInfo(), model.boardCapabilities());
+    DiyControls c(tab);
+    QVERIFY(c.found());
+    QVERIFY(c.check->isEnabled());
+    QVERIFY(!c.check->isChecked());
+    QVERIFY(!c.reference->isEnabled());
+    QVERIFY(!c.divider->isEnabled());
+    QVERIFY(c.hint->text().contains(QStringLiteral("Sensitivity and Offset")));
+    QDoubleSpinBox* sens = ampSensitivity(tab);
+    QVERIFY(sens != nullptr);
+    QVERIFY(!sens->isEnabled());
+    QVERIFY(sens->toolTip().contains(QStringLiteral("Turn on DIY")));
+
+    c.check->setChecked(true);
+    QVERIFY(model.calibrationController().diySensorsEnabled());
+    QVERIFY(model.diySensorsActive());
+    QVERIFY(c.reference->isEnabled());
+    QVERIFY(c.divider->isEnabled());
+    QVERIFY(sens->isEnabled());
+    c.reference->setValue(3.3);
+    QCOMPARE(model.calibrationController().diyAdcReferenceVolts(), 3.3);
+    QVERIFY(c.check->isChecked());
+    const QString base = QStringLiteral("hardware/%1/cal/").arg(kDiyMac);
+    QCOMPARE(NereusSDR::AppSettings::instance().value(base + QStringLiteral("DiySensors")).toString(),
+             QStringLiteral("True"));
+    QCOMPARE(NereusSDR::AppSettings::instance()
+                 .value(base + QStringLiteral("DiyAdcReference")).toString(),
+             QStringLiteral("3.3"));
+
+    // Off again: the pair goes back to disabled with its reason.
+    c.check->setChecked(false);
+    QVERIFY(!sens->isEnabled());
+    QCOMPARE(NereusSDR::AppSettings::instance().value(base + QStringLiteral("DiySensors")).toString(),
+             QStringLiteral("False"));
+}
+
+// Disabled, never hidden: the HL2, a radio with its own PA sensing, no
+// radio, and a remote window with no Core radio each show the reason.
+void TstCalibrationTab::diySensorsDisabledWithTheReasonElsewhere()
+{
+    struct Case {
+        NereusSDR::HPSDRHW board;
+        QString reason;
+    };
+    const QList<Case> cases{
+        {NereusSDR::HPSDRHW::HermesLite,
+         QStringLiteral("The Hermes Lite 2 already uses its first sensor input for its own "
+                        "PA current.")},
+        {NereusSDR::HPSDRHW::OrionMKII,
+         QStringLiteral("This radio measures its own PA voltage and current.")},
+        {NereusSDR::HPSDRHW::Saturn,
+         QStringLiteral("This radio measures its own PA voltage and current.")},
+    };
+    for (const Case& k : cases) {
+        NereusSDR::RadioModel model;
+        connectAs(model, k.board);
+        NereusSDR::CalibrationTab tab(&model);
+        DiyControls c(tab);
+        QVERIFY(c.found());
+        QVERIFY(!c.group->isHidden());
+        QVERIFY(!c.check->isEnabled());
+        QVERIFY(!c.reference->isEnabled());
+        QCOMPARE(c.hint->text(), k.reason);
+    }
+    const QString noRadio =
+        QStringLiteral("Connect a radio to use home-built voltage and current sensors.");
+    for (const auto role : {NereusSDR::RadioModel::Role::Local,
+                            NereusSDR::RadioModel::Role::Remote}) {
+        NereusSDR::RadioModel model(role);
+        NereusSDR::CalibrationTab tab(&model);
+        DiyControls c(tab);
+        QVERIFY(c.found());
+        QVERIFY(!c.group->isHidden());
+        QVERIFY(!c.check->isEnabled());
+        QCOMPARE(c.hint->text(), noRadio);
+    }
+    // A local radio connecting after the page was built: the hint follows.
+    NereusSDR::RadioModel later;
+    NereusSDR::CalibrationTab tab(&later);
+    DiyControls c(tab);
+    connectAs(later, NereusSDR::HPSDRHW::Hermes);
+    QVERIFY(c.check->isEnabled());
+    QVERIFY(c.hint->text().contains(QStringLiteral("Sensitivity and Offset")));
 }
 
 QTEST_MAIN(TstCalibrationTab)

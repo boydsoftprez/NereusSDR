@@ -226,6 +226,30 @@ private slots:
     void initTestCase() { AppSettings::instance().clear(); }
     void cleanup()      { AppSettings::instance().clear(); }
 
+    void initialSliceTracksGainUntilRebound()
+    {
+        SliceModel first(0);
+        SliceModel second(1);
+        RxApplet applet(&first, nullptr);
+        QSlider* gain = nullptr;
+        for (QSlider* slider : applet.findChildren<QSlider*>()) {
+            if (slider->toolTip().startsWith(QStringLiteral("AGC Max Gain"))) {
+                gain = slider;
+                break;
+            }
+        }
+        QVERIFY(gain);
+        first.setAgcThreshold(-108);
+        QCOMPARE(gain->value(), -108);
+        second.setAgcThreshold(-103);
+        applet.setSlice(&second);
+        QCOMPARE(gain->value(), -103);
+        first.setAgcThreshold(-110);
+        QCOMPARE(gain->value(), -103);
+        second.setAgcThreshold(-20);
+        QCOMPARE(gain->value(), -20);
+    }
+
     void workspaceAgcLabelsAndLateAutoUpdatesFit()
     {
         WorkspacePreview::setEnabledForTest(true);
@@ -738,7 +762,9 @@ private slots:
         // The controlling device changes the mode; the applet rebuilds its
         // preset buttons for the new mode.
         slice.setDspMode(slice.dspMode() == DSPMode::AM ? DSPMode::USB : DSPMode::AM);
-        QCoreApplication::processEvents();  // the old buttons are deleted later
+        // processEvents alone does not deliver DeferredDelete in this test.
+        // Check the new preset controls after the old grid has been retired.
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 
         const QList<QWidget*> controls = sliceControls(applet);
         for (QWidget* control : controls) {

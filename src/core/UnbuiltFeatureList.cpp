@@ -114,7 +114,7 @@ const QList<Entry>& all()
         {F::AntennaConflict, QStringLiteral("ant-conflict"),
          QStringLiteral("Setup > Hardware > Antenna conflict policy")},
         {F::OcExtras, QStringLiteral("oc-extras"),
-         QStringLiteral("Setup > Hardware > OC Outputs hot switching, USB BCD, external PA")},
+         QStringLiteral("Setup > Hardware > OC Outputs hot switching and external PA")},
         {F::MultimeterHolds, QStringLiteral("multimeter"),
          QStringLiteral("Setup > Multimeter peak hold, text hold, digital delay, history")},
         {F::WsjtxFilters, QStringLiteral("wsjtx-filters"),

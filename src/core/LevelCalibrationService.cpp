@@ -5,6 +5,8 @@
 // calibration procedure itself is the port in LevelCalibrationRun.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Keep the level measurement on raw input.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-09-29 - Written for NereusSDR by J.J. Boyd (KG4VCF), with
 //                AI-assisted implementation via Anthropic Claude Code.
 //   2026-09-29 - Reads and writes the connected model's own meter and
@@ -45,7 +47,8 @@ class LevelCalibrationService::ModelHost final : public LevelCalibrationHost {
 public:
     explicit ModelHost(RadioModel* model)
         : m_model(model)
-        , m_source(std::make_unique<DaemonSpectrumSource>())
+        , m_source(std::make_unique<DaemonSpectrumSource>(
+              nullptr, DaemonSpectrumSource::RadioInput::Raw))
     {
         m_source->setRadioModel(model);
     }

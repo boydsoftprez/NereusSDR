@@ -1,6 +1,8 @@
 # Amplifiers and tuners
 
-The desktop and iPhone/iPad can show and control supported station accessories through the Core. The Core owns the device connections and telemetry. A remote desktop or phone sends a supported command to the Core, then follows the Core's reported state; a click by itself is not confirmation. Read the device state and any refusal beside the control before transmitting.
+For a Palstar HF-Auto, open **Tools > HF-Auto…** on the desktop. This meter reads status from a local serial port or a paired Core. See [HF-Auto setup and recording](09-tools.md#try-the-hf-auto-meter-on-the-desktop) for the demo, input selection, capture, replay and reading limits. For external power and SWR reports, see [WaveNode](09-tools.md#compare-radio-and-wavenode-readings).
+
+The desktop and iPhone/iPad can show and control the following station accessories through the Core. The Core owns the device connections and telemetry. A remote desktop or phone sends a supported command to the Core, then follows the Core's reported state; a click by itself is not confirmation. Read the device state and any refusal beside the control before transmitting.
 
 Desktop setup pages live at **File > Settings... > CAT & Network**. 4O3A devices are under **4O3A**. RF2K-S is under **RF-Kit**. The desktop's right-side applets show live operation: **Amp**, **Tuner**, **RF-Kit** and **Rotor**. The phone uses **Radio > Power Genius XL**, **Tuner Genius**, or **RF2K-S**. The phone pages show the Core's device records and use the same shared controls where its Core connection and capability catalog support them.
 

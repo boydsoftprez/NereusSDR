@@ -1,5 +1,13 @@
 // no-port-check: NereusSDR-original content catalog and lossless meter adapter.
 // Modification history (NereusSDR):
+//   2026-12-05 - Button colours for container items (ButtonColours): TX
+//                 Keying, VOX and Chain and Roundtable controls take the RX
+//                 Filter item's five colour choices. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Container zoom: a Place Free container's applets zoom
+//                 with it (WidgetZoom), set by the Arrange corner grip and
+//                 saved per container (config "zoom"). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-30 - The QRZ lookup applet (applet:qrz), hidden until a lookup
 //                 or the panels list asks for it. Brian Sutton (W4KZO),
 //                 AI-assisted via xAI Grok.
@@ -124,6 +132,8 @@
 //                 AI-assisted via xAI Grok.
 //   2026-11-05 - Corrections for review findings. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+#include "gui/containers/ButtonColours.h"
+#include "gui/containers/WidgetZoom.h"
 #include "ContainerContentRegistry.h"
 #include "ContentFade.h"
 #include "gui/instruments/LongpathContent.h"
@@ -375,11 +385,16 @@ void ContainerContentRegistry::restoreNativeConstraints(QWidget* widget) {
 }
 void ContainerContentRegistry::returnBorrowedView(QWidget* widget)
 {
+    // Back at its own size and colours: a container's zoom and button
+    // colours are that container's.
+    if (widget) { WidgetZoom::apply(widget, 1.0); ButtonColours::apply(widget, {}); }
     if (widget && m_originalParents.contains(widget)) { restoreNativeConstraints(widget); widget->hide(); widget->setParent(m_originalParents.value(widget)); }
 }
 void ContainerContentRegistry::parkSingleton(QWidget* widget)
 {
     if (widget) {
+        WidgetZoom::apply(widget, 1.0);
+        ButtonColours::apply(widget, {});
         restoreNativeConstraints(widget);
         if (!m_parking) { m_parking = new QWidget(); m_parking->hide(); }
         widget->hide(); widget->setParent(m_parking);
@@ -755,7 +770,16 @@ bool ContainerContentRegistry::hasWidgetFactory(const QString& typeId) const { r
 QVector<ContentProperty> ContainerContentRegistry::declaredProperties(const QString& typeId) const
 {
     const auto it = m_widgetFactories.constFind(typeId);
-    return it == m_widgetFactories.constEnd() ? QVector<ContentProperty>{} : it->properties;
+    if (it != m_widgetFactories.constEnd() && !it->properties.isEmpty()) { return it->properties; }
+    return m_declaredProperties.value(typeId);
+}
+void ContainerContentRegistry::declareProperties(const QString& typeId, const QVector<ContentProperty>& properties)
+{
+    m_declaredProperties.insert(typeId, properties);
+}
+void ContainerContentRegistry::setButtonColoured(const QString& typeId)
+{
+    m_buttonColoured.insert(typeId);
 }
 void ContainerContentRegistry::setNewEntryCanvasSize(const QString& typeId, std::function<QSize(const ContentEntry&)> size)
 {

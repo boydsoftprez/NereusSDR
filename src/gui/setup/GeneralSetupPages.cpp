@@ -192,7 +192,14 @@ NavigationPage::NavigationPage(RadioModel* model, QWidget* parent)
     addSection(QStringLiteral("Tuning"));
 
     auto* snapTune = addLabeledToggle(QStringLiteral("Snap click-tune to step"));
-    snapTune->setEnabled(false);
+    snapTune->setChecked(AppSettings::instance()
+        .value(QStringLiteral("SnapClickTuneToStep"), true).toBool());
+    connect(snapTune, &QPushButton::toggled, this, [](bool on) {
+        auto& settings = AppSettings::instance();
+        settings.setValue(QStringLiteral("SnapClickTuneToStep"),
+                          on ? QStringLiteral("True") : QStringLiteral("False"));
+        settings.save();
+    });
 
     auto* wheelOutside = addLabeledToggle(QStringLiteral("Wheel tunes outside spectral display"));
     wheelOutside->setEnabled(false);

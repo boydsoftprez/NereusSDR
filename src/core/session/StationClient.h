@@ -208,6 +208,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07: Zero beat: declares zeroBeat; zeroBeatAvailable and
+//               requestZeroBeat (verb zeroBeat, zeroBeatVersion 1). Simo
+//               (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-17: requestTxProfileImport. Brian Sutton (W4KZO), AI-assisted
 //               via xAI Grok.
 //   2026-11-16: Recording plan Task 11 fix round 2: m_voiceKeyerSelfWireId
@@ -1635,6 +1638,10 @@ public:
     CommandOutcome requestStartLevelCalibration(float levelDbm, double frequencyHz,
                                                 int sliceId) override;
     CommandOutcome requestCancelLevelCalibration() override;
+    /// Zero beat: the Core offers the zeroBeat verb (zeroBeatVersion 1, sent
+    /// only to a window that declared zeroBeat).
+    bool zeroBeatAvailable() const override;
+    CommandOutcome requestZeroBeat(int sliceId) override;
     /// Level Cal: the Core's stepAtt carries rx2PreampMode
     /// (radioHardwareVersion 12).
     bool rx2PreampModeAvailable() const override;
@@ -2302,6 +2309,7 @@ private:
     int m_pingsAwaitingPong = 0;
 
     quint32 m_nextCommandId = 1;
+    quint32 m_guardResetId = 0;
     struct SettingsBackupExportPending {
         quint32 operationId = 0;
         quint32 expectedCommandId = 0;

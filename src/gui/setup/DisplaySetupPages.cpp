@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//                 Issue #296, finish a pending FFT size edit on Setup close.
 //   2026-12-05 - Issue #813: the bin-width cell is rate / FFT size; display
 //                 decimation (pixel decimation, as in Thetis) no longer
 //                 divides it. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -331,8 +333,9 @@ void SpectrumDefaultsPage::refreshFftSizingControls()
     }
 
     // One gate per control, from both reasons; the station's wins.
+    const bool canChooseSize = m_stationAvailable && fixed;
     gateStationControls({m_fftSizingCombo}, m_stationAvailable, m_stationReason);
-    gateStationControls({m_fftSizeSlider}, m_stationAvailable && fixed,
+    gateStationControls({m_fftSizeSlider}, canChooseSize,
                         m_stationAvailable ? displayFftSizeHeldTip(sizing.mode)
                                            : m_stationReason);
     gateStationControls({m_hzPerBinTargetSpin}, m_stationAvailable && hzPerBin,
@@ -340,10 +343,12 @@ void SpectrumDefaultsPage::refreshFftSizingControls()
 
     // The slider: the stored size in Fixed, where it sets the size;
     // otherwise the size running now. A size still being chosen stays.
-    const bool sizeBeingChosen = fixed
+    // Losing the station's settings cancels the pending edit. A returning
+    // station must seed the slider from its own current value.
+    const bool sizeBeingChosen = canChooseSize
         && (m_fftSizeSlider->isSliderDown()
             || (m_fftSizeKeyTimer && m_fftSizeKeyTimer->isActive()));
-    if (!fixed) {
+    if (!canChooseSize) {
         if (m_fftSizeKeyTimer) { m_fftSizeKeyTimer->stop(); }
         m_fftSizeReleasePending = false;
     }
@@ -431,13 +436,27 @@ void SpectrumDefaultsPage::showChosenFftSize(int position)
     }
 }
 
+void SpectrumDefaultsPage::finishFftSizeEdit()
+{
+    // Issue #296. A keyboard or groove step can still be waiting when Setup
+    // closes. A drag release or an elapsed timer has already applied its size.
+    if (!m_fftSizeKeyTimer->isActive()) { return; }
+    m_fftSizeKeyTimer->stop();
+    if (QCoreApplication::closingDown() || !m_stationAvailable
+        || !m_fftSizeSlider->isEnabled() || m_fftSizeSlider->isSliderDown()) {
+        return;
+    }
+    // Rechecks Fixed and uses the same station handler as the timer.
+    applyChosenFftSize();
+}
+
 void SpectrumDefaultsPage::applyChosenFftSize()
 {
     if (!m_fftSizeSlider) { return; }
     // The slider sets the size in the Fixed sizing mode only (design D38).
     // In the other modes it is grayed and shows the running size, which is
     // never a size to store.
-    if (readDisplayFftSizingMode(AppSettings::instance())
+    if (!m_stationAvailable || readDisplayFftSizingMode(AppSettings::instance())
         != ControlRanges::DisplayFftSizingMode::Fixed) {
         refreshFftSizingControls();
         return;
@@ -4982,6 +5001,9 @@ void DisplayAssemblyPage::addFftSizingChooser(QWidget* source)
     for (int index = 0; index < original->count(); ++index) {
         auto* button = new QPushButton(original->itemText(index), holder);
         button->setCheckable(true);
+        // A second click on the current mode leaves the combo unchanged,
+        // so it emits no index change to restore an unchecked button.
+        button->setAutoExclusive(true);
         button->setStyleSheet(Style::buttonBaseStyle() + Style::blueCheckedStyle());
         line->addWidget(button);
         buttons.append(button);

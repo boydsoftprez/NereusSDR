@@ -91,6 +91,9 @@ public:
 
     // One source per device, so an unplug drops only that device's holds.
     static HotKeySource deviceSource(DeviceId id);
+    bool deviceEnabled(DeviceId id) const { return !m_disabledDevices.contains(id); }
+    void setDeviceEnabled(DeviceId id, bool enabled);
+
     bool deviceConnected(DeviceId id) const { return m_deviceStates.value(id).connected; }
     QString deviceReason(DeviceId id) const { return m_deviceStates.value(id).reason; }
 
@@ -131,6 +134,7 @@ public slots:
 
 signals:
     void midiBindingRefused(QString controlKey, QString reason);
+    void deviceEnabledChanged(NereusSDR::DeviceId id, bool enabled);
     void deviceStateChanged(NereusSDR::DeviceId id, bool connected, QString reason);
 
 private:
@@ -139,6 +143,7 @@ private:
     void routeAbsolute(const MidiBinding& binding, int delta);
     void routeTurn(const MidiBinding& binding, int steps);
 
+    void updateDeviceInput(DeviceId id, bool enabled);
     void deviceButtonDown(DeviceId id, const DeviceEvent& event);
     void deviceButtonUp(DeviceId id, const DeviceEvent& event);
     bool usesGestureEngine(DeviceId id, const QString& control) const;
@@ -209,6 +214,7 @@ private:
     FlexControlInput* m_flex;   // the same
     UlanziDialInput* m_ulanzi;  // the same, except on macOS: a Qt child on this thread
     std::unique_ptr<HotKeyDeviceBindings> m_deviceBindings;
+    QSet<DeviceId> m_disabledDevices;
     QHash<DeviceId, DeviceState> m_deviceStates;
     QHash<DeviceId, GestureEngine> m_gestures;
     QHash<DeviceControl, QString> m_deviceHolds;    // control, and the Hold action its press ran

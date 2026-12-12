@@ -21,6 +21,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Retire stale frames on a diversity input switch.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-08-02  J.J. Boyd / KG4VCF  Remote daemon R1, extraction 4 of 9.
 //                                    AI-assisted transformation via
 //                                    Anthropic Claude Code.
@@ -255,6 +257,9 @@ public:
     /// frame computed before it carries an older one however late it is
     /// delivered.
     void resetInputHistoryAll();
+    /// A raw/mixed source switch discards only this stream's overlap
+    /// and any frames from it still on their way to the display.
+    void resetStreamInput(int streamIndex);
     /// The generation of the last resetInputHistoryAll(); 0 before the
     /// first. An engine made afterwards starts with it.
     quint64 inputGeneration() const { return m_inputGeneration; }
@@ -301,8 +306,8 @@ signals:
     /// Re-emission of every pooled engine's fftReadyLinear, with the
     /// emitting engine's own stream index as the first argument. That
     /// index is always the engine's receiverId -- every engine is
-    /// constructed with receiverId == streamIndex -- so this is a plain
-    /// signal-to-signal forward, not a per-engine lambda.
+    /// constructed with receiverId == streamIndex. Drops frames that
+    /// precede the most recent diversity switch for that stream.
     /// inputGeneration is the engine's: the generation of the last purge
     /// before this frame's samples.
     void fftFrameReady(int streamIndex, const QVector<float>& binsLinear,
@@ -316,6 +321,8 @@ private:
     FftPoolConfig          m_config;
     bool                   m_forwardFrameReady{true};
     quint64                m_inputGeneration{0};
+    quint64                m_nextInputGeneration{0};
+    QMap<int, quint64>     m_streamPurge;
     std::optional<int>     m_decimation;
     std::optional<QThread::Priority> m_threadPriority;
     // Whether setThreadPriority() has chosen a priority, shared with each

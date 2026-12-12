@@ -405,6 +405,10 @@ const QStringList kCoreExemptPrefixes = {
 
 const QSet<QString> kCoreExemptExact = {
     QStringLiteral("tx/OwnerSlot"),
+    // Each window applies its own band boundaries to local tuning gestures.
+    // Station-driven frequency snapshots bypass those limits.
+    QStringLiteral("DisplayShowBandPlanEdges"),
+    QStringLiteral("LimitTuningToBandPlanEdges"),
     QStringLiteral("DisplayGridStep"),
     QStringLiteral("DisplayProfileApplied"),
     QStringLiteral("ClarityEnabled"),
@@ -845,6 +849,8 @@ private slots:
             << int(SettingsScope::OperatorLocal);
         QTest::newRow("FreeDvReporter/FrequencyAsKhz is OperatorLocal (a display unit)")
             << QStringLiteral("FreeDvReporter/FrequencyAsKhz") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("NewSlice/Mode is Station (the Core's new-slice choices)")
+            << QStringLiteral("NewSlice/Mode") << int(SettingsScope::Station);
     }
 
     void knownExamples()

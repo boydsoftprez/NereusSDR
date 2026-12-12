@@ -97,7 +97,7 @@ enum class UnbuiltFeature {
     IqToVax,          // Setup > Audio > Advanced Send IQ to VAX, TX Monitor to VAX
     MuteVaxDuringTx,  // Setup > Audio > Advanced Mute VAX during TX on other slice (built after R4)
     AntennaConflict,  // Setup > Hardware > Antenna Control conflict policy
-    OcExtras,         // Setup > Hardware > OC Outputs hot switching, USB BCD, external PA;
+    OcExtras,         // Setup > Hardware > OC Outputs hot switching and external PA;
                       // the container xPA button
     MultimeterHolds,  // Setup > Display > Multimeter peak hold, text hold, digital delay, history (built after R4)
     WsjtxFilters,     // Spot Hub WSJT-X filters (three) (built after R4)

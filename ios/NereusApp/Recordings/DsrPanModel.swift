@@ -350,6 +350,17 @@ final class DsrPanModel {
     /// on the band does not draw it 60 times a second (the phone's heat).
     var stripRunsEveryFrame: Bool { inPast || followsSound }
 
+    /// How often the time strip redraws, in seconds: every display frame in
+    /// the past, and live once a waterfall point (the pan's Update period),
+    /// so its times move as the waterfall's lines do at a fraction of the
+    /// display's rate (the phone's heat). Live it used to redraw only when
+    /// another of its values changed, which left the times standing still
+    /// for seconds while the waterfall moved (JJ's build 10347 recording,
+    /// 2026-12-02).
+    var stripRedrawSeconds: Double {
+        stripRunsEveryFrame ? Self.defaultFrameSeconds : max(secondsPerPoint, Self.defaultFrameSeconds)
+    }
+
     /// LIVE is red: the picture or the active slice's sound is in the past,
     /// another slice this device rewound still plays the past, or a key took one live.
     var liveLit: Bool { inPast || rewound != nil || (sameSession && (!mine.isEmpty || !owed.isEmpty)) }

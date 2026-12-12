@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Invalidate the AGC-T cache when gain replaces the threshold.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -766,6 +768,8 @@ void RxChannel::setAgcMode(AGCMode mode)
 void RxChannel::setAgcTop(double topdB)
 {
 #ifdef HAVE_WDSP
+    // Both setters write max_gain (third_party/wdsp/src/wcpAGC.c:504-532).
+    m_agcThresholdCurrent.store(false);
     runKeyed(laneParameter("setAgcTop"), 0, [=, this]() {
         SetRXAAGCTop(m_channelId, topdB);
     });
@@ -848,18 +852,18 @@ void RxChannel::requestAgcReadBack(QObject* context,
         });
 }
 
-void RxChannel::setAgcThreshold(int dBu)
+void RxChannel::setAgcThreshold(int dBu, bool force)
 {
-    if (dBu == m_agcThreshold.load()) {
+    if (!force && m_agcThresholdCurrent.load() && dBu == m_agcThreshold.load()) {
         return;
     }
 
-    m_agcThreshold.store(dBu);
+    cacheAgcThresholdReadback(dBu);
 
 #ifdef HAVE_WDSP
     // The rate is read here, on the owner's thread, where it changes.
     const int sampleRate = m_sampleRate;
-    runKeyed(laneParameter("setAgcThreshold"), 0, [=, this]() {
+    auto apply = [=, this]() {
         // From Thetis Project Files/Source/Console/console.cs:45976-45977
         //   size = (double)specRX.GetSpecRX(0).FFTSize;  // 4096
         //   WDSP.SetRXAAGCThresh(WDSP.id(0, 0), agc_thresh_point, size, sample_rate_rx1);
@@ -873,7 +877,13 @@ void RxChannel::setAgcThreshold(int dBu)
         SetRXAAGCThresh(m_channelId, static_cast<double>(dBu),
                         kDspSize,
                         static_cast<double>(sampleRate));
-    });
+    };
+    if (force) {
+        // A restore must follow the filter and all other AGC writes already posted.
+        runOrdered(std::move(apply));
+    } else {
+        runKeyed(laneParameter("setAgcThreshold"), 0, std::move(apply));
+    }
 #else
     Q_UNUSED(dBu);
 #endif
@@ -1008,6 +1018,7 @@ void RxChannel::setAgcMaxGain(int dB)
     m_agcMaxGain.store(dB);
 
 #ifdef HAVE_WDSP
+    m_agcThresholdCurrent.store(false);
     runKeyed(laneParameter("setAgcMaxGain"), 0, [=, this]() {
         // From Thetis v2.10.3.13 setup.cs:9011
         //   WDSP.SetRXAAGCTop(WDSP.id(0, 0), (double)value)
@@ -3103,7 +3114,8 @@ void RxChannel::finishPendingStop()
 
 void RxChannel::processIq(float* inI, float* inQ,
                           float* outI, float* outQ,
-                          int sampleCount, int outSampleCount)
+                          int sampleCount, int outSampleCount,
+                          [[maybe_unused]] float* wdspInputPeak)
 {
     // fexchange2 writes outSampleCount samples (WDSP's decimated output
     // rate) which may be smaller than sampleCount (input rate). Post-WDSP
@@ -3206,6 +3218,15 @@ void RxChannel::processIq(float* inI, float* inQ,
             case NereusSDR::NbMode::NB2: xnobEXTF(m_channelId, inI, inQ); break;
             case NereusSDR::NbMode::Off: /* no-op */                      break;
         }
+    }
+
+    if (wdspInputPeak) {
+        float peak = 0.0f;
+        for (int i = 0; i < sampleCount; ++i) {
+            const float magnitude = inI[i] * inI[i] + inQ[i] * inQ[i];
+            if (std::isfinite(magnitude)) { peak = std::max(peak, magnitude); }
+        }
+        *wdspInputPeak = std::sqrt(peak);
     }
 
     // Main WDSP processing: demod, AGC, NR, ANF, filter, EQ, audio panel.

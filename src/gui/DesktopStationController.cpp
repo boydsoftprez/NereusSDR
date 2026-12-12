@@ -87,6 +87,7 @@ void DesktopStationController::stop()
     m_question.reset();
     m_moxRequested = false;
     m_tuneRequested = false;
+    m_panelTuneTag = 0;
     if (m_stopping) { return; }
     m_stopping = true;
     const QPointer<DesktopStationController> self(this);
@@ -154,6 +155,62 @@ DesktopStationController::RequestResult DesktopStationController::requestTune(bo
     return request(Key::Tune, on);
 }
 
+DesktopStationController::RequestResult DesktopStationController::requestPanelTune()
+{
+    // MainWindow already excludes an open question. A cancelled badge
+    // question can still have a take ID, but no transfer to wait for.
+    if (m_keyTakeWaiting || (m_takeInFlight && !m_question)
+        || !m_model || m_model->transmitModel().isTune()) {
+        return {RequestState::NoChange, {}, {}};
+    }
+    return request(Key::PanelTune, true);
+}
+
+bool DesktopStationController::panelTunePending() const
+{
+    return (m_question && m_question->key == Key::PanelTune)
+        || m_keyTakeWaiting == Key::PanelTune;
+}
+
+void DesktopStationController::rejectPanelTune(quint64 questionId)
+{
+    if (m_question && m_question->key == Key::PanelTune && m_question->questionId == questionId) {
+        m_question.reset();
+    }
+}
+
+void DesktopStationController::releasePanelTune()
+{
+    if (panelTunePending()) {
+        ++m_intentGeneration; // a transfer already accepted can finish, but cannot key
+        m_question.reset();
+        supersedeKeyTake();
+        return;
+    }
+    const quint64 tag = std::exchange(m_panelTuneTag, 0);
+    if (!tag || !m_model || !stationHoldsTransmit()) { return; }
+    const QPointer<DesktopStationController> self(this);
+    const quint64 intent = m_intentGeneration;
+    if (!m_panelTuneGeneration) {
+        // Reentrant loss inside setTune. Cancel only the matching admission
+        // or start, before it can progress to MOX. Like CatTxCoordinator::retire,
+        // an idle typed off covers requestAccepted before the cycle is latched.
+        MoxController* const mox = m_model->moxController();
+        mox->cancelPendingAdmissionIfRequest(tag);
+        if (!m_model->endTuneIfRequest(tag, mox->acceptedRequestGeneration()) && !mox->isMox()) {
+            KeyerIdentity requester = KeyerIdentity::station(PttMode::Manual);
+            requester.requestTag = tag;
+            mox->setMox(false, requester);
+        }
+        return;
+    }
+    if (m_model->transmitModel().isTune()
+        && m_model->endTuneIfRequest(tag, m_panelTuneGeneration)
+        && self && self->m_intentGeneration == intent) {
+        self->m_tuneRequested = false;
+    }
+}
+
 DesktopStationController::RequestResult DesktopStationController::requestTwoTone(bool on)
 {
     return request(Key::TwoTone, on);
@@ -181,7 +238,7 @@ DesktopStationController::RequestResult DesktopStationController::requestTakeTra
 
 void DesktopStationController::supersedeKeyTake()
 {
-    if (std::exchange(m_keyTakeWaiting, false)) {
+    if (std::exchange(m_keyTakeWaiting, std::nullopt)) {
         emit keyTakeNotGranted(true);
     }
 }
@@ -284,7 +341,7 @@ DesktopStationController::RequestResult DesktopStationController::takeAndKey(
     const QPointer<StationServer> serverRef(stationServer);
     const QPointer<RadioModel> modelRef(m_model);
     const quint64 intent = m_intentGeneration;
-    m_keyTakeWaiting = key != Key::Take;
+    if (key != Key::Take) { m_keyTakeWaiting = key; }
     const TransmitHolder::TakeVerdict verdict = stationServer->takeTransmitForStation(
         shownEpoch, shownKeyed, [self, serverRef, modelRef, intent, key](bool assigned) {
             // TX badge take: the take ends here, held or not.
@@ -299,7 +356,7 @@ DesktopStationController::RequestResult DesktopStationController::takeAndKey(
                 return;
             }
             if (self && self->m_intentGeneration == intent) {
-                self->m_keyTakeWaiting = false;
+                self->m_keyTakeWaiting.reset();
             }
             if (!self || !serverRef || !modelRef || !assigned
                 || self->m_intentGeneration != intent || self->server() != serverRef
@@ -319,7 +376,7 @@ DesktopStationController::RequestResult DesktopStationController::takeAndKey(
     }
     // Only AtOnce leaves its callback still to come.
     if (verdict != TransmitHolder::TakeVerdict::AtOnce) {
-        self->m_keyTakeWaiting = false;
+        self->m_keyTakeWaiting.reset();
     }
     switch (verdict) {
     case TransmitHolder::TakeVerdict::AtOnce:
@@ -379,8 +436,25 @@ void DesktopStationController::keyNow(Key key)
         }
         MoxController* const mox = model->moxController();
         self->m_moxRequested = mox && mox->isManualKey();
+    } else if (key == Key::PanelTune) {
+        // Keep the ordinary station identity and admission gate. The tag
+        // lets RadioModel distinguish even a new TUNE without an off edge.
+        if (model->transmitModel().isTune()) { return; }
+        constexpr quint64 kPanelTagBase = 0x4150000000000000ULL; // "AP", separate from CAT and voice
+        KeyerIdentity requester = KeyerIdentity::station(PttMode::Manual);
+        const quint64 tag = kPanelTagBase + intent;
+        requester.requestTag = tag;
+        m_panelTuneTag = tag;
+        m_panelTuneGeneration = 0;
+        model->setTune(true, requester);
+        if (!self || !model || self->m_model != model || self->m_panelTuneTag != tag) { return; }
+        self->m_panelTuneGeneration = model->moxController()->acceptedRequestGeneration();
+        const bool on = model->transmitModel().isTune();
+        if (!on) { self->m_panelTuneTag = 0; }
+        if (self->m_intentGeneration == intent) { self->m_tuneRequested = on; }
     } else {
-        model->setTune(true);
+        // A reentrant desktop request must not inherit a panel start's tag.
+        model->setTune(true, KeyerIdentity::station(PttMode::Manual));
         if (!self || !model || self->m_model != model || self->m_intentGeneration != intent) {
             return;
         }

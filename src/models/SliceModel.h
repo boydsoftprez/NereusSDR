@@ -13,6 +13,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Track the pending WDSP gain source.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Track a Max Gain edit awaiting its threshold.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Honor a repeated AGC-T request after a gain write.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Keep the receiver memory distinct from the hardware band.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-11-14 - Receive leveler: RX Leveler settings per receiver (Brian
 //              Sutton, W4KZO, AI-assisted via xAI Grok); pause hold
 //              replaced by maximum cut, Auto preset defaults, and the live
@@ -1209,6 +1217,11 @@ public:
     int  streamIndex() const { return m_streamIndex; }
     void setStreamIndex(int idx);
     bool streamCtunPinned() const { return m_streamCtunPinned; }
+    void setBandViewTuning(bool active, bool follows = false)
+    {
+        m_bandViewActive = active;
+        m_bandViewFollowsTuning = follows;
+    }
     void setStreamCtunPinned(bool pinned);
     quint64 streamEpoch() const { return m_streamEpoch; }
     void setStreamEpoch(quint64 epoch);
@@ -1267,6 +1280,7 @@ public:
     void   setFmsqThresh(double dB);
 
     int    agcThreshold()    const { return m_agcThreshold; }
+    bool   hasAgcThreshold() const { return m_hasAgcThreshold; }
     void   setAgcThreshold(int dBu);
 
     int    agcHang()         const { return m_agcHang; }
@@ -1725,6 +1739,7 @@ public:
     // RadioModel retains these until its existing coalesced save runs.
     QList<QPair<QString, QVariant>> captureBandSettings(Band band) const;
     void saveToSettings(NereusSDR::Band band);
+    std::optional<int> storedAgcThreshold(NereusSDR::Band band) const;
     // Fresh creation that is not a new receiver passes false after its
     // creator/station VFO seed (a new receiver does not come here at all):
     // frequency, DSP mode, filter and sample rate stay with that seed and
@@ -2034,7 +2049,13 @@ signals:
     void lastRadeRxCallsignChanged(const QString& callsign);
 
 private:
-    void applyFrequency(double freq);
+    friend class RadioModel;
+    friend class BandStackController;
+    friend class NewSliceDefaults;
+    std::optional<int> pendingMaxGain(Band band) const;
+    void setFrequencyIgnoringBandPlan(double freq, std::optional<Band> memory = std::nullopt);
+    void applyFrequency(double freq, std::optional<Band> memory = std::nullopt);
+    Band memoryForRestore(double frequencyHz) const;
     // Phase 3R Task J3 - resolves the RadeChannel model-path argument
     // used when setDspMode transitions into DSPMode::RADE_U or
     // DSPMode::RADE_L.  Lookup
@@ -2049,6 +2070,7 @@ private:
 
     double  m_frequency{14225000.0};     // Default: 14.225 MHz (20m USB)
     Band    m_currentBand{Band::Band20m}; // Phase 3P-II Task 64: tracks last emitted band
+    Band    m_receiverBand{Band::Band20m}; // Slice settings, including separate SWL memories
     // Remote Daemon R2 Task 12: per-slice S-meter reading, dBm. -140.0
     // matches MeterPoller.cpp's smeterDbm / TciServer.cpp's rx1Dbm "no WDSP
     // data yet" fallback.
@@ -2080,6 +2102,8 @@ private:
     bool    m_stationAutoAgcNoiseFloorValid{false};
     quint64 m_stationAutoAgcNoiseFloorGeneration{0};
     bool    m_streamCtunPinned{false};
+    bool    m_bandViewActive{false};
+    bool    m_bandViewFollowsTuning{false};
     quint64 m_streamEpoch{0};
     quint64 m_modeRevision{0};
     quint64 m_modeFilterRevision{0};
@@ -2140,6 +2164,15 @@ private:
     double m_amsqThresh{-150.0};      // From Thetis radio.cs:1164-1165 — rx_squelch_threshold = -150.0f (AM reuses same field)
     bool   m_fmsqEnabled{false};      // Neutral default — feature off at start
     double m_fmsqThresh{0.0};         // From Thetis console.cs:171 [v2.10.3.15] (rx1_fm_squelch_threshold_scroll = 0) and console.Designer.cs:7578 (ptbSquelch.Value = 0): -160..0 squelch slider position; RxChannel::fmsqThresholdForWdsp maps it to WDSP's linear threshold as console.cs:47295-47304 does, so 0 sends 0.01.
+    // The placeholder shown before the channel opens is not a gain request.
+    // An explicit -20 from settings or a control is a real threshold.
+    bool   m_hasAgcThreshold{false};
+    // The old slider value is still an actionable request after a gain write.
+    bool   m_agcThresholdStale{false};
+    // Both controls write WDSP max_gain. Until the lane replies, save
+    // whichever control last wrote it, keeping the Setup value separate.
+    enum class PendingGain : unsigned char { None, Setup, Rf };
+    PendingGain m_pendingGain{PendingGain::None};
     int    m_agcThreshold{-20};       // Thetis default — citation pending Stage 2 gate (no explicit default found in radio.cs AGCThreshold)
     int    m_agcHang{250};            // From Thetis radio.cs:1056-1057 — rx_agc_hang = 250 ms
     int    m_agcSlope{0};             // From Thetis radio.cs:1107-1108 — rx_agc_slope = 0 dB

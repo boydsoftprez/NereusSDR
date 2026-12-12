@@ -6,6 +6,8 @@
 // production reaches the source exclusively through RadioModel's tagged tap.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12: #864: a blocked display peer spans a diversity switch.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-06: Wideband demand counts only for the device controlling the
 //               slice, and follows a change of control. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
@@ -105,6 +107,7 @@
 #include "core/ClarityController.h"
 #include "core/MoxController.h"
 #include "core/SliceOwnership.h"
+#include "core/spectrum/SpectrumFeedHold.h"
 #include "core/session/SliceAccessController.h"
 #include "core/FFTEngine.h"
 #include "core/P2RadioConnection.h"
@@ -987,6 +990,8 @@ private slots:
     void rawIqSubmitBusyStopsAtDeadline();
     void synchronousIqClosureRetiresPeerBeforeNextSend();
     void rawIqControlRejectsMalformedAndUnownedRequests();
+    void blockedPeerDropsPreviousDiversitySource_data();
+    void blockedPeerDropsPreviousDiversitySource();
 };
 
 // iPhone app Task 76 (ruling 9.1): a controller bound to a media session
@@ -9581,5 +9586,103 @@ void TstDaemonMediaController::rawIqControlRejectsMalformedAndUnownedRequests()
     QVERIFY(!refused.value(QStringLiteral("enabled")).toBool());
     QCOMPARE(refused.value(QStringLiteral("sampleRateHz")).toInt(), 0);
     QVERIFY(!refused.value(QStringLiteral("reason")).toString().isEmpty());
+    h.finish();
+}
+
+void TstDaemonMediaController::blockedPeerDropsPreviousDiversitySource_data()
+{
+    QTest::addColumn<bool>("startMixed");
+    QTest::addColumn<bool>("extras");
+    QTest::newRow("raw to mixed") << false << false;
+    QTest::newRow("mixed to raw") << true << false;
+    QTest::newRow("raw to mixed with extras") << false << true;
+    QTest::newRow("mixed to raw with extras") << true << true;
+}
+
+void TstDaemonMediaController::blockedPeerDropsPreviousDiversitySource()
+{
+    QFETCH(bool, startMixed);
+    QFETCH(bool, extras);
+    Harness h;
+    h.useManualDisplayTicks();
+    const int otherId = h.radio.addSlice(QStringLiteral("pan-1"));
+    QVERIFY(h.radio.sliceById(otherId));
+    const int otherStream = h.radio.sliceById(otherId)->streamIndex();
+    QVERIFY(otherStream >= 0 && otherStream != h.streamIndex);
+    h.establishSession();
+    h.startReadyPeer();
+    QJsonObject request = subscription(1, 1, h.sliceId, h.radio.streamCentreHz(h.streamIndex));
+    if (extras) {
+        request.insert(QStringLiteral("peakBlobs"),
+                       QJsonObject{{QStringLiteral("count"), 3}, {QStringLiteral("holdMs"), 500},
+                                   {QStringLiteral("fallDbPerSec"), 6.0},
+                                   {QStringLiteral("insideOnly"), false}});
+    }
+    QVERIFY(h.client.sendMediaControl(request, h.client.sessionEpoch()));
+    QVERIFY(h.client.sendMediaControl(
+        subscription(2, 1, otherId, h.radio.streamCentreHz(otherStream)), h.client.sessionEpoch()));
+    QTRY_COMPARE(h.controller.activeEndpointCount(), 2);
+    DaemonSpectrumSource& source = h.controller.sharedSpectrum()->source();
+    const MediaSourceKey target{h.streamIndex, FftTier::Wide};
+    const MediaSourceKey other{otherStream, FftTier::Wide};
+    QTRY_VERIFY(source.isActive(target) && source.isActive(other));
+    SpectrumFeedHold* const hold = h.radio.spectrumFeedHold();
+    if (startMixed) {
+        QVERIFY(hold->startDiversity(h.streamIndex, 1, 64));
+    }
+    const quint64 before = source.currentGeneration(target);
+    const quint64 unchanged = source.currentGeneration(other);
+
+    // The transport already owns one frame. The next frame and any extras
+    // of the first are still the controller's when the source changes.
+    h.nowNs = 1'000'000'000;
+    h.mediaTransport->sctpWindowBytes = 1;
+    QVERIFY(source.publishFrameForTest(target, h.nowNs));
+    h.sendDisplayTick();
+    QVERIFY(h.mediaTransport->displayBusy());
+    h.nowNs += 20'000'000;
+    QVERIFY(source.publishFrameForTest(target, h.nowNs));
+    QVERIFY(source.publishFrameForTest(other, h.nowNs));
+    h.sendDisplayTick();
+    QVERIFY(h.mediaTransport->displays.isEmpty());
+    if (startMixed) {
+        hold->stopDiversity();
+    } else {
+        QVERIFY(hold->startDiversity(h.streamIndex, 1, 64));
+    }
+    QVERIFY(source.currentGeneration(target) != before);
+    QCOMPARE(source.currentGeneration(other), unchanged);
+
+    // Unblock before the first new FFT. Only the already accepted message
+    // and the independent receiver's frame may leave, even on later turns.
+    h.mediaTransport->sctpWindowBytes = 65536;
+    h.mediaTransport->acknowledgeDisplayWindow();
+    h.sendDisplayTick();
+    h.sendDisplayTick();
+    const auto& sent = h.mediaTransport->displays;
+    QCOMPARE(sent.size(), 2);
+    DisplayCodecDecoder decoder;
+    const auto first = decoder.decode(sent.at(0));
+    QCOMPARE(first.disposition, DisplayCodecDisposition::Accepted);
+    QCOMPARE(first.frame.context.endpointId, quint32{1});
+    DisplayCodecDecoder otherDecoder;
+    const auto independent = otherDecoder.decode(sent.at(1));
+    QCOMPARE(independent.disposition, DisplayCodecDisposition::Accepted);
+    QCOMPARE(independent.frame.context.endpointId, quint32{2});
+
+    h.nowNs += 20'000'000;
+    QVERIFY(source.publishFrameForTest(target, h.nowNs));
+    h.sendDisplayTick();
+    QCOMPARE(sent.size(), 3);
+    const auto fresh = decoder.decode(sent.last());
+    QCOMPARE(fresh.disposition, DisplayCodecDisposition::Accepted);
+    QCOMPARE(fresh.frame.context.endpointId, quint32{1});
+    QVERIFY(fresh.frame.context.contextGeneration != first.frame.context.contextGeneration);
+    if (extras) {
+        h.sendDisplayTick();
+        QCOMPARE(sent.size(), 4);
+        QVERIFY(sent.last().startsWith("NSDX"));
+    }
+    hold->stopDiversity();
     h.finish();
 }

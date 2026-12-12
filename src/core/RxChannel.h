@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Invalidate the AGC-T cache when gain replaces the threshold.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -347,6 +349,7 @@ QString dspOptionsModeGroup(DSPMode mode);
 //
 // Ported from Thetis cmaster.c create_rcvr / wdsp-integration.md section 4.
 class NEREUS_CORE_EXPORT RxChannel : public QObject {
+    friend class AudioTools;
     Q_OBJECT
 
     Q_PROPERTY(NereusSDR::DSPMode mode READ mode WRITE setMode NOTIFY modeChanged)
@@ -480,7 +483,13 @@ public:
     // From Thetis Project Files/Source/Console/radio.cs:1037-1124
     // From Thetis Project Files/Source/Console/console.cs:45977
     int agcThreshold() const { return m_agcThreshold.load(); }
-    void setAgcThreshold(int dBu);
+    // Update only the setter cache after reading WDSP's threshold for a gain.
+    void cacheAgcThresholdReadback(int dBu)
+    {
+        m_agcThreshold.store(dBu);
+        m_agcThresholdCurrent.store(true);
+    }
+    void setAgcThreshold(int dBu, bool force = false);
 
     int agcHang() const { return m_agcHang.load(); }
     void setAgcHang(int ms);
@@ -1004,6 +1013,8 @@ public:
 
     // --- Squelch carry (single unified squelch for state round-trip) ---
     // Carry-only; per-mode squelch (SSQL/AMSQ/FMSQ) is still the primary API.
+    bool squelchEnabled() const { return m_squelchEnabled; }
+    int squelchThresholdDb() const { return m_squelchThresholdDb; }
     void setSquelchEnabled(bool enabled);
     void setSquelchThreshold(int thresholdDb);
 
@@ -1179,7 +1190,8 @@ public:
     //                zero-padded tail.
     void processIq(float* inI, float* inQ,
                    float* outI, float* outQ,
-                   int sampleCount, int outSampleCount = -1);
+                   int sampleCount, int outSampleCount = -1,
+                   float* wdspInputPeak = nullptr);
 
     // --- Metering ---
 
@@ -1538,6 +1550,9 @@ private:
     // WDSP holds when this wrapper's first job runs. Written on the lane.
     std::atomic<int> m_panelBinauralSent{0};
     std::atomic<bool> m_active{false};
+    // A gain write replaces WDSP's threshold without changing the last
+    // slider value. Do not suppress a return to that value until readback.
+    std::atomic<bool> m_agcThresholdCurrent{true};
     // Task 8: nonzero while a no-drain stop is waiting for WDSP to report it
     // done. processIq keeps exchanging on the channel meanwhile and clears it
     // (compare-and-swap, so a newer stop's token survives); applyActive and

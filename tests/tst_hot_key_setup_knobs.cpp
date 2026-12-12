@@ -723,6 +723,27 @@ private slots:
         QVERIFY2(text.contains(QStringLiteral("remote window")), qPrintable(text));
     }
 
+    void enableSwitchAppliesToTheSelectedController()
+    {
+        open();
+        auto* const enabled = named<QCheckBox>(QStringLiteral("knobsDeviceEnabled"));
+        QVERIFY(enabled != nullptr);
+        for (DeviceId id : HotKeyDeviceBindings::devices()) {
+            deviceRow(id)->click();
+            QVERIFY(enabled->isEnabled());
+            QVERIFY(enabled->isChecked());
+            enabled->click();
+            QVERIFY(!m_host->deviceEnabled(id));
+            QCOMPARE(stateLine(id), QStringLiteral("Disabled. Untested."));
+            QVERIFY(!list()->isEnabled());
+        }
+        deviceRow(DeviceId::Rc28)->click();
+        QVERIFY(!enabled->isChecked());
+        enabled->click();
+        QVERIFY(m_host->deviceEnabled(DeviceId::Rc28));
+        QVERIFY(!m_host->deviceEnabled(DeviceId::PowerMate));
+    }
+
     void useShortcutsOffDisablesWithTheReason()
     {
         open();

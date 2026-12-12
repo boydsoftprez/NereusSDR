@@ -526,6 +526,7 @@ public slots:
     // byte 23). When in Connected state, triggers a CmdGeneral send so
     // the radio learns the new mask promptly. No-op when adcIndex is out
     // of range (0..7) or when the resulting mask is unchanged.
+    void setFrontPanelCatPort(quint16 port);
     void setWidebandEnabled(int adcIndex, bool on);
 
     // Stable lifetime token for asynchronous wideband consumers. The shared
@@ -1048,6 +1049,7 @@ private:
     double m_radioAudioLead{0.0};             // radio's buffer, estimated; send thread
     qint64 m_radioAudioLastNs{-1};            // send thread
     std::atomic<bool> m_radioAudioSwap{false};  // prn->lr_audio_swap, set at sender start
+    quint16 m_frontPanelCatPort{0};
     quint16 m_radioAudioDestPort{0};
     std::atomic<quint64> m_radioAudioPacketsSent{0};
     std::atomic<quint64> m_radioAudioSendErrors{0};

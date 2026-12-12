@@ -27,6 +27,10 @@ warren@pratt.one
 // 'siphon' collects samples in a buffer.  These samples can then be PULLED from the buffer
 //	in either raw or FFT'd form.
 
+// NereusSDR modifications (2026-12-12, J.J. Boyd KG4VCF with OpenAI Codex):
+// track the live block sequence and one on-demand analyzer-mode snapshot.
+// Access to all four fields uses the existing update critical section.
+
 #ifndef _siphon_h
 #define _siphon_h
 
@@ -38,6 +42,7 @@ typedef struct _siphon
 	int disp;
 	int insize;
 	double* in;
+	unsigned int sampleSequence; // NereusSDR, updated under update in xsiphon
 	int sipsize;	// NOTE:  sipsize MUST BE A POWER OF TWO!!
 	double* sipbuff;
 	int outsize;
@@ -52,6 +57,9 @@ typedef struct _siphon
 	int n_alloc_disps;			// number of additional allocated displays for this channel
 	int* alloc_run;				// vector of corresponding 'run' variables for the additional allocated disps
 	int* alloc_disp;			// vector of 'disp' identifiers for the additional allocated disps
+	unsigned int captureSequence;
+	int captureSize;
+	int captureRemaining;
 } siphon, *SIPHON;
 
 extern SIPHON create_siphon (int run, int position, int mode, int disp, int insize, double* in, int sipsize, 

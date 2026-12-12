@@ -1,5 +1,8 @@
 // NereusSDR for iOS: the settings proxy's cache, write-through, echoes, rejects and scope
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// Modification history (NereusSDR):
+// 2026-12-12: Test zero beat settings and the Core's code-owned keys.
+//   J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
 import Foundation
 import LinkSessionTestSupport
@@ -358,7 +361,7 @@ import Testing
     @Test func newlyStationOwnedSettingsAreProxiedWhileReporterDisplayChoicesStayLocal() async {
         let clock = ManualLinkClock()
         let proxy = connected([:], clock: clock)
-        for key in ["FreeDvReporter/Hidden", "ModMon/FbStream"] {
+        for key in ["FreeDvReporter/Hidden", "ModMon/FbStream", "ZeroBeatRIT"] {
             let write = await startWrite(proxy, key, "True")
             #expect(sent.messages.last == .settingsWrite(LinkMessage.SettingsWrite(
                 key: key, origin: Self.origin,
@@ -526,6 +529,33 @@ import Testing
         #expect(SettingsScope.ownedByCoreCode("hardware/aa/slices/0/agc") == false)
     }
 
+    @Test func integratedSettingsUseTheCoresExactKeysAndPrefixes() {
+        for key in ["ZeroBeatRIT", "ZeroBeatRIT_2", "AudioTools/RxEq/Default", "NewSlice/AgcT"] {
+            #expect(SettingsScope.of(key) == .station, "\(key)")
+        }
+        for key in ["ZeroBeatRITExtra", "zerobeatrit", "AudioToolsWindow", "NewSliceWindow"] {
+            #expect(SettingsScope.of(key) == .operatorLocal, "\(key)")
+        }
+        // The Core checks decimal digits one UTF-16 unit at a time (QChar::isDigit).
+        #expect(SettingsScope.of("CWPitch_٣") == .station)
+        #expect(SettingsScope.of("CWPitch_²") == .operatorLocal)
+        #expect(SettingsScope.of("CWPitch_𝟚") == .operatorLocal)
+    }
+
+    @Test func identityRoundtableAndSliceRateAreOwnedByCoreCode() {
+        for key in ["StationLabel", "StationKeyBackupAcknowledged", "Roundtable/FirstRunAnswer",
+                    "Roundtable/Hidden", "Roundtable/MuteList", "Roundtable/MentionsSeenMs",
+                    "hardware/AA:BB/slices/2/SampleRate"] {
+            #expect(SettingsScope.ownedByCoreCode(key), "\(key)")
+            #expect(SettingsScope.of(key.uppercased()) == .station, "\(key)")
+        }
+        for key in ["StationLabelOld", "Roundtable/FirstRunSeen", "Roundtable/Hidden_2",
+                    "hardware/AA:BB/slices/2/SampleRateOld", "hardware/AA:BB/slices/2/SampleRate/extra"] {
+            #expect(!SettingsScope.ownedByCoreCode(key), "\(key)")
+        }
+        #expect(SettingsScope.of("Roundtable/FirstRunSeen") == .operatorLocal)
+    }
+
     /// The app's tables are the link's: every rule of `surface.json`'s
     /// `settingsScope`, in its tier, with its scope.
     @Test func theScopeTablesMatchTheLinksSurface() throws {
@@ -551,5 +581,17 @@ import Testing
         #expect(mine(SettingsScope.exceptions) == surfaceExceptions)
         #expect(mine(SettingsScope.prefixes) == surfacePrefixes)
         #expect(mine(SettingsScope.wholeKeys) == surfaceKeys)
+
+        // Verify the classifier as well as the tables. Exceptions such as
+        // Roundtable/FirstRunSeen must still beat the station prefix.
+        for (key, scope) in surfaceExceptions {
+            #expect(SettingsScope.of(key) == scope, "\(key)")
+        }
+        for (prefix, scope) in surfacePrefixes {
+            #expect(SettingsScope.of(prefix + "Example") == scope, "\(prefix)")
+        }
+        for (key, scope) in surfaceKeys {
+            #expect(SettingsScope.of(key) == scope, "\(key)")
+        }
     }
 }

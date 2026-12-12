@@ -53,6 +53,19 @@ void UlanziDialInput::setClaimedElsewhere(bool claimed)
     if (claimed) {
         stop();     // lets go of the device, and of any key it had down
         notify(false, claimedReason());
+    } else if (m_enabled) {
+        start();
+    }
+}
+
+void UlanziDialInput::setDeviceEnabled(bool enabled)
+{
+    m_enabled = enabled;
+    if (!enabled) {
+        stop();
+    } else if (m_claimedElsewhere) {
+        forgetState();
+        notify(false, claimedReason());
     } else {
         start();
     }

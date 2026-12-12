@@ -5080,13 +5080,34 @@ void SpectrumOverlayPanel::buildZoomButtons()
     m_zoomOutBtn  = makeZBtn(QStringLiteral("-"));
     m_zoomInBtn   = makeZBtn(QStringLiteral("+"));
 
+    const QString selected = WorkspacePreview::enabled()
+        ? QStringLiteral("QPushButton:checked { background: %1; border: 1px solid %2; color: %3; }")
+            .arg(wsGrad("selected-top", "#2f5f92", "selected-bottom", "#1e3d5f", 230),
+                 Workspace::role("selected-border", "#3d78b0"),
+                 Workspace::role("selected-text", "#dbe9f8"))
+        : QStringLiteral("QPushButton:checked { background: #12668a; border: 1px solid #58cbe8; color: white; }");
+    for (QPushButton* btn : {m_zoomSegBtn, m_zoomBandBtn}) {
+        btn->setCheckable(true);
+        btn->setStyleSheet(zoomStyle + selected);
+    }
+    connect(m_zoomSegBtn,  &QPushButton::clicked, this, &SpectrumOverlayPanel::zoomSegment);
+    connect(m_zoomBandBtn, &QPushButton::clicked, this, &SpectrumOverlayPanel::zoomBand);
+    if (auto* spectrum = qobject_cast<SpectrumWidget*>(parentWidget())) {
+        const auto refreshZoomPreset = [this, spectrum] {
+            m_zoomSegBtn->setChecked(spectrum->zoomPreset() == SpectrumWidget::ZoomPreset::Segment);
+            m_zoomBandBtn->setChecked(spectrum->zoomPreset() == SpectrumWidget::ZoomPreset::Band);
+        };
+        connect(spectrum, &SpectrumWidget::zoomPresetChanged, this, refreshZoomPreset);
+        connect(m_zoomSegBtn, &QPushButton::clicked, this, refreshZoomPreset);
+        connect(m_zoomBandBtn, &QPushButton::clicked, this, refreshZoomPreset);
+        refreshZoomPreset();
+    }
+
     m_zoomSegBtn->setToolTip(QStringLiteral("Segment zoom: fit the band plan segment the slice is in"));
-    m_zoomBandBtn->setToolTip(QStringLiteral("Band zoom: fit the whole amateur band"));
+    m_zoomBandBtn->setToolTip(QStringLiteral("Band zoom and tuning limit. Click again to release."));
     m_zoomOutBtn->setToolTip(QStringLiteral("Zoom out: show more bandwidth"));
     m_zoomInBtn->setToolTip(QStringLiteral("Zoom in: show less bandwidth"));
 
-    connect(m_zoomSegBtn,  &QPushButton::clicked, this, &SpectrumOverlayPanel::zoomSegment);
-    connect(m_zoomBandBtn, &QPushButton::clicked, this, &SpectrumOverlayPanel::zoomBand);
     connect(m_zoomOutBtn,  &QPushButton::clicked, this, &SpectrumOverlayPanel::zoomOut);
     connect(m_zoomInBtn,   &QPushButton::clicked, this, &SpectrumOverlayPanel::zoomIn);
 

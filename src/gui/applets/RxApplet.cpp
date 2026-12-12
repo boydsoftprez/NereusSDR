@@ -460,6 +460,8 @@ RxApplet::RxApplet(SliceModel* slice, RadioModel* model, QWidget* parent)
         });
     }
 
+    // A slice supplied at construction also needs late updates from the Core.
+    connectSlice(m_slice);
     syncFromModel();
 
     // R-R3-49 (parity Task 1): a remote-station model starts with the

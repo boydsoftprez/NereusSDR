@@ -59,6 +59,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07: Zero beat: zeroBeatVersion, for a peer that declared zeroBeat.
+//               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-15: Recording plan Task 5: recordingsVersion, for a peer that declared recordings.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-05: Band stack plan Task 4: bandStackVersion, for a peer that declared bandStack.
@@ -677,11 +679,14 @@ struct StationCapabilities {
     /// decodes). Sent after rxFilterLowPassVersion and before coreBuildInfo,
     /// only to a peer whose hello declared `radeReason` 1; 0 otherwise.
     int radeReasonVersion = 0;
+    /// Opt-in HF-Auto serial input. Only offered to a declaring peer.
+    int hfAutoVersion = 0;
     /// RX meter stamps: 1 means every slice carries `meterReadingNs`, when
     /// the Core measured its RX meter readings on its producer clock, so a
     /// window can hold them until their audio plays. Sent after
     /// waveformVersion and before coreBuildInfo, only to a peer whose hello
     /// declared `rxMeterStamps` 1; 0 otherwise.
+    int audioToolsVersion = 0;
     int rxMeterStampsVersion = 0;
     /// Display codec v2 (NSDC v2): 2 means the Core can send this peer
     /// version 2 display frames, and the peer's media `start` may carry
@@ -977,6 +982,8 @@ struct StationCapabilities {
     int nnrVersion = 0;
     // Optional minor-11 feature: separate measured input-pressure warning.
     int nnrLoadWarningVersion = 0;
+    /// Paired peers may inspect and configure the Core's USB band adapter.
+    int usbBcdVersion = 0;
     /// Band stack plan Task 4: 1 means the Core mirrors its band stack document
     /// as the read-only `bandStack` object and takes the bandStack.* verbs. Sent
     /// after nnrLoadWarningVersion and before coreBuildInfo, only to a peer at
@@ -990,6 +997,13 @@ struct StationCapabilities {
     /// peer at minor 11 whose hello declared `recordings` 1, on a Core that
     /// runs its own radio. 0 (absent): the recording controls are disabled.
     int recordingsVersion = 0;
+    /// Zero beat: 1 means the Core takes the zeroBeat verb and runs Thetis's
+    /// zero beat (ZeroBeatService) on the named slice; the dial or RIT move
+    /// reaches the window as the slice's own properties. Sent after
+    /// txSsbModMonitorVersion and before coreBuildInfo, only to a peer at
+    /// minor 11 whose hello declared `zeroBeat` 1, on a Core that runs its
+    /// own radio. 0 (absent): a window's zero beat is unavailable.
+    int zeroBeatVersion = 0;
     int psAlgorithmVersion = 0;
     int propertyResultVersion = 0;
     int dspAssetVersion = 0;

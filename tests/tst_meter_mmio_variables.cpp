@@ -17,9 +17,14 @@
 #include <QtTest>
 #include <QJsonArray>
 #include <QLineEdit>
+#include <QMenu>
+#include "gui/applets/AudioToolsDialog.h"
+#include "gui/containers/MmioEndpointsDialog.h"
 #include <QSignalSpy>
 
 #include "core/mmio/MmioEndpoint.h"
+#include "models/AudioTools.h"
+#include "models/RadioModel.h"
 #include "gui/containers/ContainerContentRegistry.h"
 #include "gui/containers/ContainerDocumentCodec.h"
 #include "gui/containers/ContentPropertyEditor.h"
@@ -29,6 +34,7 @@
 #include "gui/meters/presets/BarPresetItem.h"
 
 #include <cmath>
+#include <limits>
 #include <memory>
 
 using namespace NereusSDR;
@@ -55,6 +61,34 @@ void settle(BarPresetItem& bar, qint64& now)
 class TstMeterMmioVariables : public QObject {
     Q_OBJECT
 private slots:
+    void dataSourcesOpenOnceForTheLocalCoreOnly()
+    {
+        for (const auto role : {RadioModel::Role::Remote, RadioModel::Role::Local}) {
+            RadioModel model(role);
+            QWidget owner;
+            QMenu menu;
+            registerAudioTools(&menu, &model, &owner);
+            QAction* sources = nullptr;
+            for (auto* action : menu.actions()) {
+                if (action->text().contains(QStringLiteral("Meter Data Sources"))) {
+                    sources = action;
+                }
+            }
+            if (role == RadioModel::Role::Remote) {
+                QVERIFY(!sources);
+                continue;
+            }
+            QVERIFY(sources && sources->isEnabled());
+            sources->trigger();
+            sources->trigger();
+            const auto dialogs = owner.findChildren<MmioEndpointsDialog*>();
+            QCOMPARE(dialogs.size(), 1);
+            QVERIFY(dialogs.first()->isVisible());
+            dialogs.first()->close();
+            QTRY_VERIFY(owner.findChildren<MmioEndpointsDialog*>().isEmpty());
+        }
+    }
+
     void variableCountFollowsThetisMeterVariables()
     {
         // From Thetis MeterManager.cs:22684-22738 [v2.10.3.15].
@@ -166,6 +200,112 @@ private slots:
         settle(*copy, now);
         QVERIFY(copy->hasAverageReading());
         QVERIFY2(std::abs(copy->averageValue() - -55.0) < 0.5, qPrintable(QString::number(copy->averageValue())));
+    }
+
+    void localWaveNodeRequiresValidNamedSource()
+    {
+        MeterPoller poller;
+        MmioEndpoint source;
+        source.setGuid(QUuid::createUuid());
+        source.setName(QStringLiteral("Local bridge"));
+        const auto guid = source.guid();
+        const auto variable = QStringLiteral("refpwr4");
+        const auto key = guid.toString(QUuid::WithoutBraces) + QLatin1Char('.') + variable;
+        poller.setMmioEndpointSourceForTest([&](const QUuid& id) {
+            return id == guid ? &source : nullptr;
+        });
+        MeterWidget widget;
+        auto* power = new TextItem(&widget);
+        widget.addItem(power);
+        poller.addTarget(&widget);
+        const auto tick = [&] {
+            QMetaObject::invokeMethod(&poller, "poll", Qt::DirectConnection);
+        };
+        QVERIFY(poller.measurementDescription(power).isEmpty());
+        power->setMmioBinding(guid, variable);
+        tick();
+        QVERIFY(power->value() < 0);
+        source.mergeBatch({{key, 0.0}});
+        tick();
+        QCOMPARE(power->value(), 0.0);
+        QVERIFY(poller.measurementDescription(power).contains(QStringLiteral("Local bridge")));
+        source.mergeBatch({{key, std::numeric_limits<double>::quiet_NaN()}});
+        tick();
+        QVERIFY(power->value() < 0);
+        source.mergeBatch({{key, 1.5}});
+        tick();
+        QCOMPARE(power->value(), 1.5);
+        power->setMmioBinding(QUuid::createUuid(), variable);
+        tick();
+        QVERIFY(power->value() < 0);
+    }
+
+    void remoteWaveNodeUsesBoundStationSensorAndExpires()
+    {
+        RadioModel model(RadioModel::Role::Remote);
+        model.setStationConnectionState(ConnectionState::Connected);
+        auto* tools = model.findChild<AudioTools*>();
+        QVERIFY(tools);
+        const QUuid guid = QUuid::createUuid();
+        const QString name = QStringLiteral("fwdpwr2");
+        const QString prefix = guid.toString(QUuid::WithoutBraces) + QLatin1Char('.');
+        MmioEndpoint local;
+        local.setGuid(guid);
+        local.mergeBatch({{prefix + name, 77.0}, {prefix + "generic", 99.0}});
+        MeterPoller poller;
+        poller.setRemoteRadioModel(&model, [] { return true; });
+        poller.setMmioEndpointSourceForTest([&](const QUuid&) { return &local; });
+        MeterWidget widget;
+        auto* power = new TextItem(&widget);
+        power->setMmioBinding(guid, name);
+        widget.addItem(power);
+        auto* generic = new TextItem(&widget);
+        generic->setMmioBinding(guid, QStringLiteral("generic"));
+        widget.addItem(generic);
+        QSignalSpy requests(tools, &AudioTools::remoteRead);
+        poller.addTarget(&widget);
+        const auto tick = [&] {
+            QMetaObject::invokeMethod(&poller, "poll", Qt::DirectConnection);
+        };
+        tick();
+        QCOMPARE(requests.size(), 0); // hidden target
+        QCOMPARE(generic->value(), 99.0);
+        QVERIFY(power->value() < 0); // never substitute the local adapter
+        const auto feed = [&](int request, int sensor, double watts, int age) {
+            QVERIFY(tools->beginRead(request, -2, sensor));
+            const QJsonObject entry{{"name", "Test bridge"}, {"fwdpwr", watts},
+                                    {"ageMs", QJsonObject{{"fwdpwr", age}}}};
+            const QJsonObject provider{{guid.toString(), entry}};
+            tools->acceptRead(request, QString::fromUtf8(QJsonDocument(provider).toJson()));
+            tick();
+        };
+        feed(1, 1, 14.0, 0);
+        QVERIFY(power->value() < 0);
+        feed(2, 2, 25.0, 500);
+        QCOMPARE(power->value(), 25.0);
+        QVERIFY(poller.measurementDescription(power).contains(QStringLiteral("Test bridge")));
+        QVERIFY(poller.measurementDescription(power).contains(QStringLiteral("live")));
+        feed(3, 2, 24.0, 2001);
+        QVERIFY(power->value() < 0);
+        QVERIFY(power->bindingUnavailableReason(power->bindingId()).contains("stale"));
+        QVERIFY(poller.measurementDescription(power).contains(QStringLiteral("stale")));
+        feed(4, 2, 23.0, 0);
+        QCOMPARE(power->value(), 23.0);
+        poller.setTargetContext(&widget, {{"sessionId", "another-station"}});
+        QVERIFY(power->value() < 0);
+        tick();
+        QVERIFY(power->value() < 0);
+        QCOMPARE(generic->value(), 99.0);
+        poller.setTargetContext(&widget, {});
+        QCOMPARE(power->value(), 23.0);
+        widget.show();
+        tick();
+        QCOMPARE(requests.size(), 1);
+        QCOMPARE(requests.first().at(1).toInt(), 2);
+        model.setStationConnectionState(ConnectionState::Disconnected);
+        tick();
+        QVERIFY(power->value() < 0);
+        QCOMPARE(generic->value(), 99.0);
     }
 
     void entryWithoutTheKeyBehavesAsToday()

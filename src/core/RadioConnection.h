@@ -7,6 +7,8 @@
 // reproduced in this header.
 //
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Snapshot diversity once per EP6 frame without
+//                delaying any slot. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-10-26: "Gnd BPF2 on Tx" (setBpf2GndOnTx, bpf2GndOnTx). J.J. Boyd
 //               (KG4VCF), AI-assisted: Claude Code.
 //   2026-10-26: The Anvelina DX open collector byte (setOcExtrasByte,
@@ -1212,8 +1214,9 @@ signals:
     // drain. RadioModel connects them DirectConnection to ReceiverManager's
     // beginIqBatch / endIqBatch, which posts the drain's I/Q to the DSP
     // worker once per stream. A connection that never emits them keeps one
-    // post per packet.
-    void iqBatchStarted();
+    // post per packet. Protocol 1 passes false to snapshot the fork
+    // for one EP6 frame while keeping its per-slot delivery immediate.
+    void iqBatchStarted(bool holdSamples = true);
     void iqBatchFinished();
 
     // Phase 3M-4 bench-fix 2026-05-23 (J.J. Boyd KG4VCF): per-packet paired

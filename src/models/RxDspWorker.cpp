@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Hand mixed blocks to the display before blanking.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -182,6 +184,7 @@ warren@wpratt.com
 #include "core/ReceiverManager.h"
 #include "core/RxChannel.h"
 #include "core/WdspEngine.h"
+#include "core/spectrum/SpectrumFeedHold.h"
 #include "core/Resampler.h"
 #include "core/RadeRxWorker.h"
 #include "core/audio/RealtimeAudioPriority.h"
@@ -304,6 +307,10 @@ void RxDspWorker::prepareExternalDiversityBuffers(int chunkSize)
     m_externalDiversityMaxQueuedSamples =
         chunkSize + kMaxSaneSamplesPerBatch;
 
+    // At most one gap per pair buffered here or held in the current
+    // socket drain, including a marker immediately after the last pair.
+    m_diversityDisplayGaps.reserve(
+        m_externalDiversityMaxQueuedSamples + ReceiverManager::kIqBatchMaxSamples + 1);
     m_externalDiversityPrimary.i.reserve(
         m_externalDiversityMaxQueuedSamples);
     m_externalDiversityPrimary.q.reserve(
@@ -374,6 +381,8 @@ void RxDspWorker::clearExternalDiversityRoute()
     m_externalDiversityRoute = {};
     m_externalDiversityChunkSize = 0;
     m_externalDiversityMaxQueuedSamples = 0;
+    m_diversitySpectrum.reset();
+    m_diversityDisplayGaps.clear();
     publishInputSourceContext();
     // A new route starts aligned; an episode in progress ends with the
     // route (its log line is not written: nothing resumed).
@@ -420,6 +429,9 @@ void RxDspWorker::appendExternalDiversitySamples(
         const int drop = qMin(overflow, destination.i.size());
         destination.i.remove(0, drop);
         destination.q.remove(0, drop);
+        if (&destination == &m_externalDiversityPrimary) {
+            advanceDiversityDisplayGaps(drop);
+        }
     }
 
     for (int sample = first; sample < batchSamples; ++sample) {
@@ -466,10 +478,34 @@ void RxDspWorker::countDiversityPrimaryLoss(qint64 drainSize, qint64 samples)
     state.droppedUs.fetch_add(afterUs - beforeUs, std::memory_order_relaxed);
 }
 
-void RxDspWorker::processStampedExternalDiversityIqBatch(
-    int sourceStream, const QVector<float>& interleavedIQ, qint64 enqueuedNs)
+void RxDspWorker::noteExternalDiversityGap(int sourceStream, int heldPairs, quint32 generation)
 {
-    if (!m_externalDiversityRoute.active()) {
+    // A synchronized loss is announced for both legs. Mark only the
+    // primary, or P1's whole-frame loss. Audio keeps its normal chunks.
+    if (!m_diversitySpectrum || generation != m_diversitySpectrum->generation()
+        || (sourceStream >= 0 && sourceStream != m_externalDiversityRoute.primaryStream)
+        || heldPairs < 0 || heldPairs > ReceiverManager::kIqBatchMaxSamples
+        || m_externalDiversityInputDelay.skipping) {
+        return;
+    }
+    const int at = int(m_externalDiversityPrimary.i.size()) + heldPairs;
+    if (m_diversityDisplayGaps.empty() || m_diversityDisplayGaps.back() < at) {
+        m_diversityDisplayGaps.push_back(at);
+    }
+}
+
+void RxDspWorker::advanceDiversityDisplayGaps(int pairs)
+{
+    std::erase_if(m_diversityDisplayGaps, [pairs](int at) { return at < pairs; });
+    for (int& at : m_diversityDisplayGaps) { at -= pairs; }
+}
+
+void RxDspWorker::processStampedExternalDiversityIqBatch(
+    int sourceStream, const QVector<float>& interleavedIQ, qint64 enqueuedNs,
+    quint32 generation)
+{
+    if (!m_externalDiversityRoute.active()
+        || (m_diversitySpectrum && generation != m_diversitySpectrum->generation())) {
         return;
     }
     int leg = -1;
@@ -499,6 +535,8 @@ void RxDspWorker::processStampedExternalDiversityIqBatch(
         m_externalDiversityEpisodeAdvance[1] = secondary.i.size();
         m_externalDiversityDropPending[0] = m_externalDiversityDropPending[1] = 0;
         countDiversityPrimaryLoss(drainSize, primary.i.size());
+        m_diversityDisplayGaps.clear();
+        if (m_diversitySpectrum) { m_diversityDisplayGaps.push_back(0); }
         primary.i.clear();
         primary.q.clear();
         secondary.i.clear();
@@ -541,6 +579,24 @@ void RxDspWorker::processStampedExternalDiversityIqBatch(
 
 void RxDspWorker::feedExternalDiversityTarget(int samples)
 {
+    // #864. Use the same mixed receiver as the demodulators. Capture
+    // before processIq can modify the buffer in place for its blanker.
+    // Thetis ChannelMaster/sync.c:49-51, cmaster.c:348-366 [v2.10.3.15].
+    if (m_diversitySpectrum) {
+        const double* iq = m_externalDiversityOutputInterleaved.constData();
+        int from = 0;
+        bool gap = false;
+        for (int at : m_diversityDisplayGaps) {
+            if (at >= samples) { break; }
+            if (at > from) {
+                m_diversitySpectrum->push(iq + 2 * from, at - from, gap);
+            }
+            from = at;
+            gap = true;
+        }
+        m_diversitySpectrum->push(iq + 2 * from, samples - from, gap);
+        if (!m_diversityDisplayGaps.empty()) { advanceDiversityDisplayGaps(samples); }
+    }
     for (int sample = 0; sample < samples; ++sample) {
         m_externalDiversityOutputI[sample] =
             static_cast<float>(
@@ -581,11 +637,14 @@ void RxDspWorker::feedExternalDiversityTarget(int samples)
         // The target is excluded from normal source-stream fan-out. It owns
         // the single blanker pass on the already-combined stream instead.
         target->setNoiseBlankerBypassed(false);
+        const bool measureInput = m_audioEngine && m_audioEngine->rxDiagnosticsEnabled();
+        float wdspInputPeak = -1.0f;
         target->processIq(
             m_externalDiversityOutputI.data(),
             m_externalDiversityOutputQ.data(),
             m_sliceOutI.data(), m_sliceOutQ.data(),
-            samples, outSize);
+            samples, outSize, measureInput ? &wdspInputPeak : nullptr);
+        if (measureInput) { m_audioEngine->recordWdspInputPeak(m_externalDiversityRoute.targetSliceId, wdspInputPeak); }
 
         QVector<float>& scratch =
             (m_externalDiversityRoute.targetSliceId == 0)
@@ -654,6 +713,7 @@ void RxDspWorker::drainExternalDiversity()
         // deliberately forbidden here: RadioModel republishes the route from
         // its control thread after changing the target channel's rate, which
         // is where prepareExternalDiversityBuffers may allocate.
+        m_diversityDisplayGaps.clear();
         m_externalDiversityPrimary.i.clear();
         m_externalDiversityPrimary.q.clear();
         m_externalDiversitySecondary.i.clear();
@@ -690,6 +750,7 @@ void RxDspWorker::drainExternalDiversity()
         if (!processed) {
             // A stop racing queued input must not leave stale paired samples
             // to replay if the same route is enabled later.
+            m_diversityDisplayGaps.clear();
             m_externalDiversityPrimary.i.clear();
             m_externalDiversityPrimary.q.clear();
             m_externalDiversitySecondary.i.clear();
@@ -1472,8 +1533,11 @@ bool RxDspWorker::processSliceChunk(int sliceIdx, float* inI, float* inQ,
     m_sliceOutQ.fill(0.0f);
     QVector<float>& outI = m_sliceOutI;
     QVector<float>& outQ = m_sliceOutQ;
+    const bool measureInput = m_audioEngine && m_audioEngine->rxDiagnosticsEnabled();
+    float wdspInputPeak = -1.0f;
     rxCh->processIq(inI, inQ,
-                    outI.data(), outQ.data(), inSize, outSize);
+                    outI.data(), outQ.data(), inSize, outSize, measureInput ? &wdspInputPeak : nullptr);
+    if (measureInput) { m_audioEngine->recordWdspInputPeak(sliceIdx, wdspInputPeak); }
 
     // ── Phase 3R K-bench (source-first reframe): RADE RX fork
     //

@@ -1,5 +1,13 @@
 // no-port-check: NereusSDR-original. Desktop host presentation over a borrowed local model.
 // Modification history (NereusSDR):
+//   2026-12-12 - Verify per-window RX Audio Chain and EQ control.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Exercise TX Audio Guards in a hosting window during handoff.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Verify panel loss during a second TUNE preserves the first off.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Guard tagged TUNE cancellation during acceptance over MOX.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-02  J.J. Boyd / KG4VCF. Real window/fake Core TX-letter Take
 //                regressions: cancellation, current refusal, unchanged RX
 //                history, and target lifetime. AI-assisted via OpenAI Codex.
@@ -42,6 +50,7 @@
 #include "UnusedLoopbackPort.h"
 #include "gui/HostingSliceActions.h"
 #include "gui/MainWindow.h"
+#include "gui/hotkeys/devices/AndromedaPanel.h"
 
 #include "core/FFTRouter.h"
 #include "core/ReceiverManager.h"
@@ -78,6 +87,9 @@
 #include "gui/PanFloatingWindow.h"
 #include "gui/SetupDialog.h"
 #include "gui/setup/DspSetupPages.h"
+#include "gui/applets/TxEqDialog.h"
+#include "gui/widgets/ParametricEqWidget.h"
+#include "models/AudioTools.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
@@ -86,6 +98,9 @@
 #include <cmath>
 #include <QImage>
 #include <QLabel>
+#include <QButtonGroup>
+#include <QCheckBox>
+#include <QDialog>
 #include <QMenu>
 #include <QPointer>
 #include <QPainter>
@@ -1248,6 +1263,119 @@ private slots:
         controller.stop();
     }
 
+    void hostAudioToolsFollowReceiverControl()
+    {
+        if (!QSslSocket::supportsSsl()) { QSKIP("Qt reports no working TLS backend."); }
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("station.settings")));
+        MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+        RadioModel* model = window.radioModel();
+        model->setBoardForTest(HPSDRHW::Saturn);
+        model->configureStreamPool(5, 5, 192000);
+        model->setConnectionStateForTest(ConnectionState::Connected);
+        const int aId = model->addSlice(QStringLiteral("pan-0"));
+        const int bId = model->addSlice(QStringLiteral("pan-0"));
+        DesktopStationController controller(model, optionsFor(settings, directory.path()));
+        window.setDesktopStationController(&controller);
+        QVERIFY(controller.start(true));
+        SliceOwnership* ownership = model->sliceOwnership();
+        const QByteArray station = SliceOwnership::stationDevice();
+        const QByteArray phone = QByteArrayLiteral("token:phone");
+        ownership->setOwner(bId, phone);
+        QVERIFY(model->setActiveSliceByIdFor(phone, bId));
+        model->setTransmitHolder(phone);
+        QCOMPARE(model->activeSlice(), model->sliceById(bId));
+        QCOMPARE(ownership->activeRxFor(station), aId);
+
+        QMenu* menu = menuNamed(window, QStringLiteral("Tools"));
+        QAction* equalizer = actionNamed(menu, QStringLiteral("RX Equalizer…"));
+        QAction* inspector = actionNamed(menu, QStringLiteral("Audio Chain…"));
+        auto* tools = model->findChild<AudioTools*>();
+        QVERIFY(equalizer && inspector && tools);
+        equalizer->trigger();
+        inspector->trigger();
+        const auto editor = [&window](int id) {
+            return window.findChild<TxEqDialog*>(QStringLiteral("RxEqDialog%1").arg(id));
+        };
+        TxEqDialog* eq = editor(aId);
+        QVERIFY(eq && !editor(bId));
+        auto* enable = eq->findChild<QCheckBox*>("TxEqEnableChk");
+        auto* bypass = eq->findChild<QCheckBox*>("RxEqBypass");
+        auto* spectrum = eq->findChild<QCheckBox*>("EqShowSpectrum");
+        QVERIFY(enable && bypass && spectrum);
+        QVERIFY(enable->isEnabled());
+        auto& store = AppSettings::instance();
+        const QString shared = AudioTools::profileKey(-1);
+        const QString bypassKey = AudioTools::profileKey(aId) + QStringLiteral("/Bypass");
+        const QVariant before = store.value(shared);
+        enable->click();
+        QVERIFY(store.value(shared) != before);
+        eq->modeSelector()->button(1)->click();
+        spectrum->click();
+        const auto frame = [tools](int id, float level) {
+            emit tools->audioFrame(id, QVector<float>(512, level), 48000,
+                                   {level, -20.0, -21.0, -22.0, -23.0});
+        };
+        frame(bId, -37.0f);
+        QCOMPARE(eq->parametricWidget()->spectrumPeakDb(), -400.0);
+        frame(aId, -15.0f);
+        QCOMPARE(eq->parametricWidget()->spectrumPeakDb(), -15.0);
+        QLabel* peak = nullptr;
+        for (auto* label : window.findChildren<QLabel*>()) {
+            if (label->text() == QStringLiteral("-15.0 dBFS")) { peak = label; break; }
+        }
+        QVERIFY(peak);
+
+        // The RX tab can select a listened slice. It gets a read-only
+        // editor while the already open editor for A remains usable.
+        QVERIFY(model->setActiveRxFor(station, bId));
+        equalizer->trigger();
+        QVERIFY(editor(bId));
+        auto* other = editor(bId)->findChild<QCheckBox*>("RxEqOverride");
+        QVERIFY(other && !other->isEnabled());
+        QVERIFY(enable->isEnabled());
+
+        // The host's local SliceModel has no remote listener flag. Even a
+        // late frame or a pending edit must check the window's control.
+        const QVariant saved = store.value(shared);
+        const QVariant bypassed = store.value(bypassKey);
+        ownership->setOwner(aId, phone);
+        QVERIFY(!model->sliceById(aId)->isReadOnlyListener());
+        QVERIFY(!enable->isEnabled() && !bypass->isEnabled() && !spectrum->isEnabled());
+        QVERIFY(!eq->settingsReasonLabel()->text().isEmpty());
+        QCOMPARE(peak->text(), QStringLiteral("Slice control required"));
+        QCOMPARE(eq->parametricWidget()->spectrumPeakDb(), -400.0);
+        enable->setChecked(!enable->isChecked());
+        bypass->setChecked(!bypass->isChecked());
+        spectrum->setChecked(true);
+        frame(aId, -3.0f);
+        QCOMPARE(store.value(shared), saved);
+        QCOMPARE(store.value(bypassKey), bypassed);
+        QCOMPARE(peak->text(), QStringLiteral("Slice control required"));
+        QCOMPARE(eq->parametricWidget()->spectrumPeakDb(), -400.0);
+
+        ownership->setOwner(aId, station);
+        QVERIFY(enable->isEnabled() && bypass->isEnabled());
+        bypass->click();
+        QCOMPARE(store.value(bypassKey).toString(), QStringLiteral("True"));
+        frame(aId, -9.0f);
+        QCOMPARE(peak->text(), QStringLiteral("-9.0 dBFS"));
+
+        // Removal is deferred, but the same numeric ID is already free.
+        // Use the old editor before the deferred deletes are delivered.
+        const QPointer<TxEqDialog> oldEditor(eq);
+        model->removeSlice(aId);
+        QCOMPARE(model->addSlice(QStringLiteral("pan-0")), aId);
+        ownership->setOwner(aId, station);
+        QVERIFY(model->setActiveRxFor(station, aId));
+        const QVariant replacement = store.value(bypassKey);
+        if (oldEditor) { bypass->setChecked(!bypass->isChecked()); }
+        QCOMPARE(store.value(bypassKey), replacement);
+        equalizer->trigger();
+        QVERIFY(editor(aId) && editor(aId) != oldEditor.data());
+    }
+
     // Slice control plan Task 14a: a slice the hosting window listens to
     // keeps its flag, says who controls it, never writes the slice, and its
     // Stop listening leaves the slice.
@@ -1820,6 +1948,239 @@ private slots:
         controller.stop();
     }
 
+    void hostPanelLostAtTuneAcceptance_data()
+    {
+        QTest::addColumn<bool>("manualMox");
+        QTest::addColumn<bool>("waitForRx");
+        QTest::addColumn<bool>("losePanel");
+        QTest::newRow("existing manual MOX") << true << false << true;
+        QTest::newRow("during return to RX") << false << false << true;
+        QTest::newRow("during RX settle") << false << true << true;
+        QTest::newRow("successful restart during RX settle") << false << true << false;
+    }
+
+    // Issue #859. Loss during the first synchronous acceptance cancels
+    // only this press. Manual MOX stays up and a previous off must finish.
+    void hostPanelLostAtTuneAcceptance()
+    {
+        QFETCH(bool, manualMox);
+        QFETCH(bool, losePanel);
+        QFETCH(bool, waitForRx);
+        if (!QSslSocket::supportsSsl()) { QSKIP("Qt reports no working TLS backend."); }
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("station.settings")));
+        MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+        RadioModel* model = window.radioModel();
+        model->setBoardForTest(HPSDRHW::Saturn);
+        model->configureStreamPool(5, 5, 192000);
+        model->setConnectionStateForTest(ConnectionState::Connected);
+        // As in tst_hot_key_transmit's hosting fixture, the simulated board
+        // supplies the microphone. This test has no PC capture device.
+        model->transmitModel().setMicSourceLocked(false);
+        model->transmitModel().setMicSource(MicSource::Radio);
+        SliceModel* const slice = model->sliceById(model->addSlice(QStringLiteral("pan-0")));
+        QVERIFY(slice);
+        slice->setDspMode(DSPMode::USB);
+        slice->setFrequency(14'200'000.0);
+        DesktopStationController controller(model, optionsFor(settings, directory.path()));
+        window.setDesktopStationController(&controller);
+        QVERIFY(controller.start(true));
+        auto* panel = window.findChild<AndromedaPanel*>();
+        MoxController* const mox = model->moxController();
+        QVERIFY(panel && mox);
+        TransmitModel& tx = model->transmitModel();
+        model->setTuneOffSettleMsForTest(250);
+        QSignalSpy ready(mox, &MoxController::rxReady);
+        if (manualMox) {
+            controller.requestMox(true);
+            QTRY_VERIFY(mox->isMox() && mox->isManualKey());
+        } else {
+            tx.setTuneDrivePowerSource(DrivePowerSource::Fixed);
+            tx.setTunePower(10);
+            tx.setPower(40);
+            controller.requestPanelTune();
+            QTRY_VERIFY(tx.isTune() && mox->isMox());
+            QVERIFY(!tx.powerSliderLimitEnabled());
+            controller.releasePanelTune();
+            if (waitForRx) {
+                QTRY_VERIFY(!ready.isEmpty());
+            } else {
+                QVERIFY(ready.isEmpty());
+            }
+            QVERIFY(model->isTune() && !tx.isTune());
+        }
+        const KeyerIdentity owner = mox->currentKeyer();
+        if (manualMox) { QVERIFY(owner.isStation()); }
+        QSignalSpy transitions(mox, &MoxController::moxChanging);
+        QSignalSpy tunes(&model->transmitModel(), &TransmitModel::tuneChanged);
+        bool lost = false;
+        const auto acceptance = connect(mox, &MoxController::requestAccepted, panel,
+            [&](const KeyerIdentity& requester, quint64, bool on) {
+                if (losePanel && on && requester.requestTag && !lost) {
+                    lost = true;
+                    panel->panelLost();
+                }
+            });
+        if (manualMox) {
+            panel->control(2, 48, 1);
+            panel->control(2, 48, 0);
+        } else {
+            controller.requestPanelTune();
+        }
+        disconnect(acceptance);
+        if (!losePanel) {
+            QTRY_VERIFY(tx.isTune() && mox->isMox());
+            // Allow the original off timer to expire while the new cycle
+            // owns the simulated station. It must leave that cycle alone.
+            QTest::qWait(350);
+            QVERIFY(tx.isTune() && model->isTune() && mox->isMox());
+            controller.releasePanelTune();
+            QTRY_VERIFY(!model->isTune());
+            QVERIFY(!mox->isMox() && !mox->isManualKey());
+            QVERIFY(tx.powerSliderLimitEnabled());
+            QCOMPARE(tx.power(), 40);
+            return;
+        }
+        QVERIFY(lost);
+        QCOMPARE(tunes.count(), 0);
+        if (!manualMox) {
+            QTRY_VERIFY_WITH_TIMEOUT(!model->isTune(), 1500);
+            QVERIFY(!mox->isMox() && !mox->isManualKey());
+            QVERIFY(!tx.isTune());
+            QVERIFY(tx.powerSliderLimitEnabled());
+            QCOMPARE(tx.power(), 40);
+            return;
+        }
+        QVERIFY(!model->isTune());
+        QCOMPARE(transitions.count(), 0);
+        QVERIFY(mox->isMox() && mox->isManualKey());
+        QVERIFY(mox->currentKeyer() == owner);
+        QCOMPARE(mox->currentKeyer().requestTag, owner.requestTag);
+        controller.requestMox(false);
+        QTRY_VERIFY(!mox->isMox());
+    }
+
+    void hostPanelTuneConsent_data()
+    {
+        QTest::addColumn<QString>("action");
+        for (const char* action : {"secondPress", "lostAfter", "lostBefore", "disconnected",
+                                   "lostDuringTake", "lostDuringStart", "rejected", "superseded",
+                                   "otherTune"}) {
+            QTest::newRow(action) << QString::fromLatin1(action);
+        }
+    }
+
+    // Issue #859. The simulated panel's TUNE returns before consent. Only
+    // that intent may be cancelled, including from a synchronous callback.
+    void hostPanelTuneConsent()
+    {
+        QFETCH(QString, action);
+        if (!QSslSocket::supportsSsl()) { QSKIP("Qt reports no working TLS backend."); }
+        bool lost = false;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("station.settings")));
+        MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+        RadioModel* model = window.radioModel();
+        model->setBoardForTest(HPSDRHW::Saturn);
+        model->configureStreamPool(5, 5, 192000);
+        model->setConnectionStateForTest(ConnectionState::Connected);
+        QVERIFY(model->addSlice(QStringLiteral("pan-0")) >= 0);
+        DesktopStationController controller(model, optionsFor(settings, directory.path()));
+        window.setDesktopStationController(&controller);
+        QVERIFY(controller.start(true));
+        auto* panel = window.findChild<AndromedaPanel*>();
+        auto* tx = window.findChild<TxApplet*>();
+        QVERIFY(panel && tx && tx->tuneButton());
+        const auto pressTune = [panel] {
+            panel->control(2, 48, 1);
+            panel->control(2, 48, 0);
+        };
+        QObject session;
+        const auto phone = admitPhone(*controller.server(), session,
+                                      QByteArrayLiteral("phone-device-id-for-panel-tune-1"));
+        QVERIFY(!phone.deviceId.isEmpty());
+        TransmitHolder* holder = controller.server()->transmitHolder();
+        TransmitHolder::KeyRequest key;
+        key.deviceId = phone.deviceId;
+        QCOMPARE(holder->askKey(key).verdict, KeyingVerdict::Admit);
+        auto& transmit = model->transmitModel();
+        QSignalSpy changes(&transmit, &TransmitModel::tuneChanged);
+        QSignalSpy keys(model->moxController(), &MoxController::txAboutToBegin);
+        pressTune();
+        QPointer<TakeTransmitDialog> question = window.findChild<TakeTransmitDialog*>();
+        QVERIFY(question && question->isVisible());
+        QVERIFY(holder->isHeldBy(phone.deviceId));
+        QCOMPARE(changes.count(), 0);
+
+        if (action == "lostBefore" || action == "disconnected") {
+            if (action == "lostBefore") {
+                panel->panelLost();
+            } else {
+                model->setConnectionStateForTest(ConnectionState::Disconnected);
+            }
+            QVERIFY(!question || !question->isVisible());
+            if (question) { question->accept(); } // a stale answer cannot take
+            QTRY_VERIFY(!question);
+            QCOMPARE(changes.count(), 0);
+            QVERIFY(holder->isHeldBy(phone.deviceId));
+            return;
+        }
+
+        if (action == "rejected" || action == "superseded") {
+            if (action == "rejected") { question->cancelButton()->click(); }
+            tx->tuneButton()->click();
+            QTRY_VERIFY(!question);
+            question = window.findChild<TakeTransmitDialog*>();
+            QVERIFY(question && question->isVisible());
+            panel->panelLost();
+            QVERIFY(question && question->isVisible());
+        }
+        if (action == "lostDuringTake") {
+            connect(holder, &TransmitHolder::changed, panel, [&] {
+                if (!lost && holder->isHeldBy(SliceOwnership::stationDevice())) {
+                    lost = true;
+                    panel->panelLost();
+                }
+            });
+        } else if (action == "lostDuringStart") {
+            connect(&transmit, &TransmitModel::tuneChanged, panel, [&](bool on) {
+                if (on && !lost) {
+                    lost = true;
+                    panel->panelLost();
+                }
+            });
+        }
+        question->takeButton()->click();
+        QTRY_VERIFY(!question);
+        QTRY_VERIFY(holder->isHeldBy(SliceOwnership::stationDevice()));
+        if (action == "lostDuringTake" || action == "lostDuringStart") {
+            QVERIFY(lost);
+            QCOMPARE(keys.count(), 0);
+            if (action == "lostDuringTake") { QCOMPARE(changes.count(), 0); }
+        } else {
+            QTRY_VERIFY(transmit.isTune());
+            if (action == "otherTune") {
+                // A later start can replace the cycle without an intervening off.
+                controller.requestTune(true);
+            }
+            if (action == "secondPress") {
+                pressTune();
+            } else {
+                panel->panelLost();
+            }
+            if (action == "rejected" || action == "superseded" || action == "otherTune") {
+                QVERIFY(transmit.isTune());
+                pressTune();
+                QVERIFY(transmit.isTune());
+                tx->tuneButton()->click();
+            }
+        }
+        QTRY_VERIFY(!model->isTune());
+        QVERIFY(!model->mox());
+    }
+
     // Fix wave (hosting 2-TONE parity): while another device holds
     // transmit, the hosting window's 2-TONE asks to take it, as its MOX and
     // TUNE do, from the TX applet and from a container. Nothing keys until
@@ -1940,6 +2301,23 @@ private slots:
         QCOMPARE(holder->state(), TransmitHolder::State::Unheld);
         QVERIFY(vox->isEnabled());
 
+        auto* tools = model->findChild<AudioTools*>();
+        QVERIFY(tools);
+        QAction* guards = actionNamed(menuNamed(window, QStringLiteral("Tools")),
+                                      QStringLiteral("TX Audio Guards…"));
+        QVERIFY(guards);
+        guards->trigger();
+        QDialog* panel = nullptr;
+        for (auto* dialog : window.findChildren<QDialog*>()) {
+            if (dialog->windowTitle() == QStringLiteral("TX Audio Guards")) { panel = dialog; }
+        }
+        QVERIFY(panel);
+        const auto switches = panel->findChildren<QCheckBox*>();
+        QCOMPARE(switches.size(), 4);
+        auto* reset = panel->findChild<QPushButton*>();
+        QVERIFY(reset && reset->isEnabled());
+        for (auto* box : switches) { QVERIFY(box->isEnabled()); }
+
         // VOX armed here, then a phone takes transmit: VOX is dropped.
         vox->click();
         QVERIFY(transmit.voxEnabled());
@@ -1967,17 +2345,86 @@ private slots:
         QCOMPARE(vox->accessibleDescription(), reason);
         vox->click();
         QVERIFY(!transmit.voxEnabled());
+        QVERIFY(!tools->canRequestGuardReset());
+        QVERIFY(!reset->isEnabled());
+        for (auto* box : switches) { QVERIFY(!box->isEnabled()); }
+        QSignalSpy changes(tools, &AudioTools::guardChanged);
+        tools->requestGuardReset();
+        QCOMPARE(changes.count(), 0);
 
         // The phone lets go: VOX is live here again.
         holder->release(peer.deviceId, QStringLiteral("test hand-back"));
         QTRY_VERIFY(holder->state() == TransmitHolder::State::Unheld);
         QTRY_VERIFY(vox->isEnabled());
         QVERIFY(vox->toolTip() != reason);
+        QVERIFY(tools->canRequestGuardReset());
+        QVERIFY(reset->isEnabled());
+        for (auto* box : switches) { QVERIFY(box->isEnabled()); }
+        panel->close();
         vox->click();
         QVERIFY(transmit.voxEnabled());
         vox->click();
         QVERIFY(!transmit.voxEnabled());
         controller.stop();
+    }
+
+    // JJ, 2026-12-06: a program (the WS app over TCI) asked to transmit while
+    // nobody held transmit, and nothing told him why it did not go out. The
+    // refusal is one notice that stays while the program keeps asking, with
+    // a Take transmit button that takes transmit here at once. Nothing keys.
+    void hostProgramKeyRefusedOffersTakeTransmit()
+    {
+#ifndef HAVE_WEBSOCKETS
+        QSKIP("TCI is not built.");
+#else
+        if (!QSslSocket::supportsSsl()) { QSKIP("Qt reports no working TLS backend."); }
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("station.settings")));
+        MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+        RadioModel* model = window.radioModel();
+        model->setBoardForTest(HPSDRHW::Saturn);
+        model->configureStreamPool(5, 5, 192000);
+        model->setConnectionStateForTest(ConnectionState::Connected);
+        QVERIFY(model->addSlice(QStringLiteral("pan-0")) >= 0);
+        DesktopStationController controller(model, optionsFor(settings, directory.path()));
+        window.setDesktopStationController(&controller);
+        QVERIFY(controller.start(true));
+        TransmitHolder* holder = controller.server()->transmitHolder();
+        QCOMPARE(holder->state(), TransmitHolder::State::Unheld);
+        auto* tci = window.findChild<TciServer*>();
+        QVERIFY(tci != nullptr);
+
+        const QString refused = QStringLiteral(
+            "A program asked to transmit, but nothing is going out because this window "
+            "does not have transmit.");
+        emit tci->operatorNotice(QStringLiteral("127.0.0.1:50000"),
+                                 TxRefusals::programNeedsTransmit().text, true);
+        QTRY_COMPARE(toastsSaying(window, refused), 1);
+        // A repeat the TCI server does not toast keeps the one notice up.
+        emit tci->operatorNotice(QStringLiteral("127.0.0.1:50000"),
+                                 TxRefusals::programNeedsTransmit().text, false);
+        QCOMPARE(toastsSaying(window, refused), 1);
+
+        QPushButton* take = nullptr;
+        for (StatusToast* toast : window.findChildren<StatusToast*>()) {
+            if (toast->message() == refused) {
+                take = toast->findChild<QPushButton*>(QStringLiteral("statusToastAction"));
+            }
+        }
+        QVERIFY(take != nullptr);
+        QCOMPARE(take->text(), QStringLiteral("Take transmit"));
+        take->click();
+        QTRY_VERIFY(holder->isHeldBy(SliceOwnership::stationDevice()));
+        QTRY_COMPARE(toastsSaying(window, refused), 0);
+        QVERIFY(!model->mox());
+
+        // Held here: a later refusal for another reason is not this notice.
+        emit tci->operatorNotice(QStringLiteral("127.0.0.1:50000"),
+                                 TxRefusals::notReady().text, true);
+        QCOMPARE(toastsSaying(window, refused), 0);
+        controller.stop();
+#endif
     }
 
     // Desktop listening lane (JJ, 2026-09-30; it replaces Task 16's
@@ -3781,12 +4228,15 @@ int main(int argc, char** argv)
            QStringLiteral("closingTheHostCardForgetsItsTakeBack")}},
          {QStringLiteral("listen"),
           {QStringLiteral("hostListensToAnotherDevicesSlice"),
+           QStringLiteral("hostAudioToolsFollowReceiverControl"),
            QStringLiteral("hostRxAppletFollowsAListenedTab"),
            QStringLiteral("hostContainerOnAListenedSliceRefusesMute"),
            QStringLiteral("hostTabFallbackReachesAListenedSlice")}},
          {QStringLiteral("keying"),
           {QStringLiteral("appletAndContainerAskWithoutOptimisticKey"),
            QStringLiteral("hostTuneReleasePressClearsTheButton"),
+           QStringLiteral("hostPanelTuneConsent"),
+           QStringLiteral("hostPanelLostAtTuneAcceptance"),
            QStringLiteral("hostTwoToneAsksTheTakeQuestion"),
            QStringLiteral("hostVoxFollowsTheTransmitHolder")}},
          {QStringLiteral("layout"),

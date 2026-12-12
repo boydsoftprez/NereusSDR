@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Keep AUTO and leveler measurements on the raw
+//                primary during diversity. J.J. Boyd (KG4VCF), AI-assisted
+//                via OpenAI Codex.
 //   2026-11-02 — #720: AUTO acquisition epochs hold pre-TX estimates and
 //                 reject stale/mixed TX frames without changing display DSP.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -127,6 +130,7 @@
 #include <QElapsedTimer>
 
 #include <atomic>
+#include <memory>
 #include <functional>
 #include <limits>
 
@@ -296,6 +300,11 @@ public slots:
     // AUTO-only input metadata, captured before queued FFT processing.
     // Samples, display history and display inputGeneration are unchanged.
     void feedIQForAutoAgc(const QVector<float>& interleavedIQ, quint64 epoch);
+    // Worker thread only. A mixed display and raw measurements need
+    // separate windows. A radio gap arrives immediately for the raw
+    // window and through the display ring for a mixed window.
+    void feedDiversityPrimary(const QVector<float>& raw, quint64 epoch);
+    void requestRadioWindowReset();
 
     // From Longpath src/core/FFTEngine.h:196-211 [@383f058] (PR 62).
     /// Das angefangene Fenster verwerfen — nach einem Loch im Datenstrom.
@@ -476,6 +485,7 @@ signals:
 
 private:
     void feedIQWithAutoAgcEpoch(const QVector<float>& interleavedIQ, quint64 epoch);
+    std::unique_ptr<FFTEngine> m_diversityMeasurement;
     quint64 m_autoAgcInputEpoch{1};
     int m_autoAgcCleanSamples{0};
     void replanFft();

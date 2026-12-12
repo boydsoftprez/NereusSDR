@@ -88,9 +88,12 @@ A container can hold meters, existing applets and individual controls. Its
 layout arranges those views; it does not create a receiver or grant transmit
 rights. **View > Pan Layout** separately arranges panadapter windows.
 
-The container editor is a draft editor with a preview and **Apply**, **OK**
-and **Cancel**. Follow the procedure below; the historical figures do not show
-this Canvas UI.
+The container editor holds your changes in a draft. Check the preview
+before choosing **Apply**, **OK** or **Cancel**.
+
+[![Main Panel editor with Available, Contents and Properties columns, a scrollable preview and Apply, Cancel and OK buttons](images/desktop-container-editor-original.png)](images/desktop-container-editor-original.png)
+
+*Select an item under Contents to see its properties. This example shows a vertical stack. The preview has its own scrollbar and its controls are inactive.*
 
 ### Create and configure a source-associated container
 
@@ -300,6 +303,36 @@ The workspace look is how the main window opens. Its container headers, Arrange 
 
 **Recordings and Voice keyer.** **Containers > Applets** also shows or hides the **Recordings** panel and the **Voice keyer** panel. Both start hidden. See [Recordings](21-recordings.md).
 
+### Build a workspace on a blank canvas
+
+1. Choose **Containers > Manage Workspace Profiles… > New > Blank Canvas**.
+   Give it a distinct name so you can switch back to your usual layout.
+   An empty window here is expected. Even the main pan area starts hidden.
+2. Choose **Containers > New Container…**. Add **Panadapter** from
+   **Available** for a spectrum and waterfall. Add another for a second
+   view. You can also include **PureSignal Bench** or a separate meter.
+3. Drag the edges to resize a panel. New panels look for room on the canvas.
+   As you add instruments, check that their labels and controls fit at your
+   usual window size. In a Blank Canvas workspace you can drag the
+   Roundtable inspector away from the pan to keep the waterfall clear.
+4. To rearrange visible free panels in one step, choose **Containers >
+   Tidy Canvas**. Docked panels and separate windows stay where they are.
+   If the panels cannot fit, the layout stays unchanged. Make more room or
+   finish arranging and try again.
+5. To preserve proportions as you resize the window, turn on **Containers >
+   Scale Canvas to Window**. This setting starts off and is saved per
+   workspace. Scaling stops at half size. Make the window larger if a
+   control is still out of reach.
+
+### Copy a whole container to another workspace
+
+Open the container’s options menu or right-click it and choose **Copy to
+Workspace**. Select the destination profile. The original stays in place.
+Switch to the destination and look at the same coordinates. If a panel
+already occupies that spot, move the copy to expose the one underneath.
+Applets that the destination already has are skipped. If all items are
+duplicates, no empty frame is created.
+
 ### Copy a container item layout between containers
 
 Use **Save… / Load…** for the selected container's portable file, including
@@ -368,7 +401,11 @@ This item is a visual aid; it does not edit filter edges or notch frequencies. M
 
 A **Rotator** item can render azimuth, elevation, or both. It shows the rotor of the window it sits in, which is set up under **File > Settings... > CAT & Network > Rotor** (see [chapter 8](08-shared-core.md#play-the-core-speaker) for how that rotor is shared). Drag the pointer to a new heading and let go to turn the rotor; the turn is sent on release, not while you drag. Set its display mode to **Azimuth**, **Elevation**, or **Both**. If no rotor is set up, the item stays a visual object with no live value.
 
-The item can also show an externally supplied meter value. It keeps existing MMIO bindings and exposes the object's **MMIO source UUID** and **MMIO variable** under **Advanced bindings**, but **Meter Data Sources (MMIO)…** is disabled in its draft editor, so this chapter cannot give a supported route for a new endpoint there. Existing verified feeds can still supply indication: use the retained source UUID and exact variable name in **Advanced bindings**; entering text alone does not establish a feed. In older builds where the endpoint editor is available, add or select a source, give it a name, choose its connection type (**UDP listener**, **TCP listener**, **TCP client**, or **Serial**), choose **JSON**, **XML**, or **RAW (key:value)**, enter the host/port or serial device/baud rate, click **Apply changes**, and inspect **Values received** for the variable and changing value before binding it. If no external value appears, check endpoint status, transport, format, host/port/device, and incoming variable name.
+The item can also show an externally supplied meter value. With a local
+Core, use **Tools > Meter Data Sources (MMIO)…** to [add a source and check
+its readings](09-tools.md#add-a-local-meter-data-source). The draft editor
+keeps live source settings separate. Enter the source UUID and exact variable
+name in **Advanced bindings**. Existing bindings are preserved. If no external value appears, check endpoint status, transport, format, host/port/device, and incoming variable name.
 
 The MMIO endpoint editor configures a data connection and exposes received variable values. It does not certify that a sender is connected or that arbitrary external devices are compatible. Start with a non-critical test value and confirm the value readback before relying on it at the operating position.
 
@@ -412,7 +449,7 @@ On a Mac, Ctrl in this list is the Command key.
 | Comma / period (hold) | CW dot and dash, in CW mode. |
 | Slash (hold) | CW straight key, in CW mode. |
 
-On a Mac, CW message 5 has no key until you give it one, because Command+F5 turns VoiceOver on or off. A key you set yourself is kept. **VOX on or off** has no key until you give it one. It turns on the same VOX as the TX panel's **VOX** button. **Escape** stops a voice message only when nothing else wants it: in a text field or an open popup it keeps its usual meaning. A voice message imported from a file goes out at a fixed level, whatever the mic gain, and a message recorded on the mic goes out like your live voice.
+On a Mac, CW message 5 has no key until you give it one, because Command+F5 turns VoiceOver on or off. A key you set yourself is kept. **VOX on or off** has no key until you give it one. It turns on the same VOX as the TX panel's **VOX** button. **Zero beat** has no key until you give it one either. It listens for about 1 s and moves the slice onto the signal that stays strongest in its filter; with **Zero Beat -  RIT** ticked in **File > Settings... > General > Options**, it moves RIT instead and the transmit frequency stays. **Escape** stops a voice message only when nothing else wants it: in a text field or an open popup it keeps its usual meaning. A voice message imported from a file goes out at a fixed level, whatever the mic gain, and a message recorded on the mic goes out like your live voice.
 
 ### Where keys work
 

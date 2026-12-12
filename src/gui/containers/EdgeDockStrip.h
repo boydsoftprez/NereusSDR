@@ -99,6 +99,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-05 - Blank Canvas: no edge docking at all (JJ: remove it
+//                 entirely). No Move to Edge in the container menu, and no
+//                 edge or strip takes a drop while arranging. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-04 - EdgeDockArea::setEdgeTargetable: an edge with no strip can
+//                 be taken out of the drop targets (no hot zone, no band).
+//                 The Top edge on a Blank Canvas. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-08 - The right strip has no padding and a 3 px handle on its
 //                 spectrum side, so it and its handle take exactly today's
 //                 Main Panel and splitter handle width (JJ's choice).
@@ -291,6 +299,12 @@ public:
     // Area coordinates.
     QRect dropPreviewRect() const;
     QRect targetBandRect(DockEdge edge) const;
+    /// Whether an edge takes drops: its hot zone, its band while arranging,
+    /// and a strip shown on it. All edges are targetable until told
+    /// otherwise; the manager clears all four while the main pan area is
+    /// off (Blank Canvas), where every drop places a container free.
+    void setEdgeTargetable(DockEdge edge, bool targetable);
+    bool edgeTargetable(DockEdge edge) const;
 
 signals:
     void thicknessChanged();
@@ -316,6 +330,7 @@ private:
     bool m_explicit[4]{};
     bool m_collapsed[4]{};
     bool m_shown[4]{};
+    bool m_targetable[4]{true, true, true, true};
     bool m_applying{false};
     EdgeDropOverlay* m_overlay{nullptr};
 };

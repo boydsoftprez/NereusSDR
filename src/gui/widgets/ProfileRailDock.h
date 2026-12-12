@@ -22,14 +22,15 @@
 // Right-clicking any badge, collapsed or fanned out, gives the rail's
 // context menu.
 //
-// The badge is not in the title bar's layout: it is placed against the
-// title label, so a change in the network readout's text width never
-// moves it and the bar's layout is the same as without it.
+// The badge floats against the title label. When the bar shows the local
+// disconnected prompt, the title bar keeps badge space in its left stretch.
 //
 // Workspace preview only.
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12: Reserve room for the disconnected prompt and profile badge.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-08 - Written for the workspace visual review by J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-08 - Keep-open decided from the cursor position while open

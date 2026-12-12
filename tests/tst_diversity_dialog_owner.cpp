@@ -19,6 +19,8 @@
 #include <QSlider>
 
 #include "gui/DiversityDialog.h"
+#include "core/ReceiverManager.h"
+#include "core/codec/P2CodecHermes.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 
@@ -56,6 +58,25 @@ class TestDiversityDialogOwner : public QObject {
     Q_OBJECT
 
 private slots:
+    void refused_enable_does_not_claim_the_pair_is_engaged()
+    {
+        P2CodecHermes codec;
+        RadioModel model;
+        model.setBoardForTest(HPSDRHW::Hermes);
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        model.configureStreamPool(4, 4, 48000);
+        model.receiverManager()->setP2Codec(&codec);
+        QCOMPARE(model.addSlice(), 0);
+        DiversityDialog dialog(&model);
+        auto* enable = dialog.findChild<QCheckBox*>();
+        QLabel* status = statusLabel(dialog);
+        QVERIFY(enable && status);
+        enable->click();
+        QVERIFY(!model.sliceById(0)->diversityEnabled());
+        QVERIFY(!enable->isChecked());
+        QCOMPARE(status->text(), QStringLiteral("Status: idle"));
+    }
+
     void edits_slice_a_by_id_not_the_first_slice()
     {
         RadioModel model;

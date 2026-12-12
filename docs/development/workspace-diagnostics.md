@@ -18,6 +18,18 @@ after each switch. The same rule also logs every workspace rebuild
 (`reconcile: ... total N ms`), which shows whether a drag or resize is
 rebuilding the workspace while it happens.
 
+## Profile switch cover: `NEREUS_NO_SWITCH_COVER=1`
+
+A profile switch lays a snapshot of each workspace window (the main window and
+floating containers) over it while the new layout settles underneath, then
+cross-fades to it. The snapshot is held until the switch has returned and the
+window has been quiet for about 120 ms (no meter starting up or drawing its
+first frame, no busy event-loop turn), and never more than 1.5 s.
+
+`NEREUS_NO_SWITCH_COVER=1` turns the cover off, to see the switch as it
+paints. With the timing rule above on, the log shows `switch cover:` lines:
+how long the snapshots took and when, and why, the reveal started.
+
 ## Native windows on macOS: `NEREUS_NATIVE_SIBLINGS=1`
 
 On macOS NereusSDR gives a native window only to the widgets that need one:

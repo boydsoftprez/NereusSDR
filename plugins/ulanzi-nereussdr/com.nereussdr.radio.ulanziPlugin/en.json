@@ -35,6 +35,10 @@
       "Tooltip": "Go to frequency"
     },
     {
+      "Name": "Zero beat",
+      "Tooltip": "Zero beat"
+    },
+    {
       "Name": "Next slice",
       "Tooltip": "Next slice"
     },

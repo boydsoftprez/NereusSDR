@@ -11,6 +11,8 @@
 //                messages, Escape stops one, and F1 to F8 send the message
 //                the transmit slice's mode calls for (msg.1 to msg.8).
 //                AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-07 - Simo (IU3QEZ), zero beat step 4: tune.zerobeat, no default key.
+//                AI-assisted implementation via Anthropic Claude Code.
 // no-port-check: NereusSDR-original.
 #include "core/hotkeys/HotKeyActionList.h"
 
@@ -56,6 +58,12 @@ QList<HotKeyAction> buildActions()
     add(QStringLiteral("step.smaller"), QStringLiteral("Tune step smaller"), tuning, G::Press, false, S::Slice, {QStringLiteral("[")});
     add(QStringLiteral("slice.lock"), QStringLiteral("Lock"), tuning, G::Press, false, S::Slice, {QStringLiteral("L")});
     add(QStringLiteral("tune.goto"), QStringLiteral("Go to frequency"), tuning, G::Press, false, S::Slice, {QStringLiteral("G")});
+    // Zero beat: the container's 0 Beat button on the target slice. Thetis's
+    // key is Alt+Z (console.cs:26578 `else if (e.Alt && !e.Control)`, :26702
+    // `case Keys.Z` [v2.10.3.15]), but the Keyboard page's map has no Alt
+    // layer, so it has no default key (IU3QEZ, 2026-12-07; for maintainer review),
+    // as VOX.
+    add(QStringLiteral("tune.zerobeat"), QStringLiteral("Zero beat"), tuning, G::Press, false, S::Slice, {});
     add(QStringLiteral("slice.next"), QStringLiteral("Next slice"), tuning, G::Press, false, S::Window, {QStringLiteral("`")});
 
     add(QStringLiteral("filter.next"), QStringLiteral("Filter next"), filter, G::Press, false, S::Slice, {QStringLiteral("B")});

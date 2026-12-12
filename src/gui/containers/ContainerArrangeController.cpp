@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original atomic layout transactions; no radio/model access.
 // Modification history (NereusSDR):
+//   2026-12-05 - On a Blank Canvas, items returned to a hidden container
+//                 leave it hidden. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-26 - Final review fix wave (I5): a duplicated LED or web image
 //                 gets its own guid. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -411,7 +414,14 @@ ArrangeResult ContainerArrangeController::returnBatch(WorkspaceDocument& d, int 
     for (auto it = batches.cbegin(); it != batches.cend(); ++it) {
         auto& destination = d.containers[it.key()];
         destination.contents = mergeReturns(destination.contents, it.value(), destination.id);
-        destination.visible = true;
+        // Shown so the operator sees where the items went -- except on a
+        // Blank Canvas (main pan area off), where a hidden home stays
+        // hidden: deleting a container popped out of the hidden Main Panel
+        // brought the whole Main Panel back over the canvas (bench report
+        // 2026-12-05). The items are back in place either way.
+        if (!d.arrangement.panAreaHidden) {
+            destination.visible = true;
+        }
     }
     return {true, {}};
 }

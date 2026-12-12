@@ -1,12 +1,19 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-07: Zero beat: zeroBeatVersion 1 and the zeroBeat gate
+//               (peerGetsZeroBeat). Simo (IU3QEZ), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-11-26: PR 809 review: an accepted txProfile.import answers after
 //               the values it loaded, so the asking window's TX Profile
 //               page clears its unsaved mark once they are in. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-17: transmitSettingsVersion 17 (txProfile.import). Brian
 //               Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-26: PR 816 final review: a device whose added slice could not
+//               open on Setup > General > New Slice's band is told why
+//               (notice newSliceBand), as the Core's own window says it.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-16: Recording plan Task 22: the dsr.* verbs (rewind sound)
 //               behind the recordings gate.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1309,6 +1316,7 @@
 #include "core/session/StateMirror.h"
 #include "core/session/StationCatalog.h"
 #include "core/session/BandStackFacade.h"
+#include "core/accessories/UsbBcdOutput.h"
 #include "core/recordings/OnAirSource.h"
 #include "core/recordings/RecordingService.h"
 #include "core/session/RecordingsFacade.h"
@@ -1335,6 +1343,8 @@
 #include "models/BandPlanManager.h"
 #include "core/AudioEngine.h"
 #include "models/RadioModel.h"
+#include "core/accessories/HfAutoMonitor.h"
+#include "models/AudioTools.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 #include "models/AmplifierModel.h"
@@ -5051,6 +5061,30 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
         // be proceeded (its id may soon be another device's).
         connect(radioModel, &RadioModel::sliceRemoved, this,
                 [this](int sliceId) { dropQuestionsNaming(sliceId); });
+        // PR 816 final review: New Slice's band had no free receiver, so
+        // the slice a device added opened on the band it was copied from.
+        // That device is told why, as the Core's own window shows it
+        // (about its own request: no `by` keys, no Take it back). A slice
+        // of the Core's own position is its window's toast alone.
+        connect(radioModel, &RadioModel::newSliceBandNotUsed, this,
+                [this](int sliceId, const QString& reason) {
+                    // Its owner, or while the add still runs, the device
+                    // it is being made for (SliceOwnership::CreatorScope).
+                    const SliceOwnership* ownership = m_radioModel->sliceOwnership();
+                    QByteArray device = ownership->mark(sliceId).subject();
+                    if (device.isEmpty()) {
+                        device = ownership->creator();
+                    }
+                    if (device.isEmpty() || device == SliceOwnership::stationDevice()) {
+                        return;
+                    }
+                    ConfirmStep::Notice notice;
+                    notice.device = device;
+                    notice.reason = reason;
+                    notice.prompt.kind = QStringLiteral("newSliceBand");
+                    notice.prompt.slices = receiverPlanner().noticeSlicesJson({sliceId});
+                    tellDevice(notice, QByteArray());
+                });
     }
 
     m_heartbeatTimer = new QTimer(this);
@@ -6627,8 +6661,89 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                 false, QStringLiteral("The Core could not read this request."), {}));
             break;
         }
+        if (message.commandVerb == "hfAuto.read") {
+            // A paired peer can read one current report, never select a port,
+            // start a capture, read arbitrary serial traffic or write a byte.
+            const bool negotiated = it->snapshotComplete && message.arguments.isEmpty()
+                && message.commandId != 0 && peerGetsHfAuto(transport);
+            auto* input = negotiated ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr;
+            const bool offered = input && input->serving();
+            QList<MirrorUpdate> values;
+            if (offered) {
+                values.append({0, "frame", MirrorWireKind::Utf8, input->snapshot()});
+            }
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
+                offered, offered ? QString() : QStringLiteral("HF-Auto input unavailable."), {}, values));
+            break;
+        }
+        if (message.commandVerb == "audioTools.resetGuards") {
+            // Never acquires transmit control, keys the radio or edits a profile.
+            // A reset invalidates every outstanding offer, as does unkeying.
+            const auto& args = message.arguments;
+            const auto device = it->sessionDeviceId;
+            const bool allowed = it->snapshotComplete && !it->dropping && message.commandId != 0
+                && !it->signedInWithToken && !device.isEmpty() && device == it->deviceId
+                && m_devices->find(device).has_value()
+                && peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools"))
+                && peerHoldsSessions(transport) && txDecisionFor(transport).permitted
+                && m_transmitHolder && m_transmitHolder->isHeldBy(device)
+                && args.size() == 1 && args.first().ordinal == 0 && args.first().name == "token"
+                && args.first().kind == MirrorWireKind::Utf8;
+            auto* tools = allowed ? m_radioModel->findChild<AudioTools*>() : nullptr;
+            const bool ok = tools && tools->applyGuardReset(args.first().value.toString(),
+                it->sessionId, m_transmitHolder->epoch());
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId, ok,
+                ok ? QString() : QStringLiteral("Reset needs current transmit control and a fresh guard reading."), {}));
+            break;
+        }
+        if (message.commandVerb == "audioTools.read") {
+            // One bounded on-demand read. No stream survives a hidden dialog.
+            // RX requires control of the slice. TX requires the transmit holder.
+            const auto args = message.arguments;
+            const bool shape = args.size() == 2 && args[0].name == "channel" && args[1].name == "flags"
+                && args[0].kind == MirrorWireKind::Int64 && args[1].kind == MirrorWireKind::Int64;
+            const qlonglong channel = shape ? args[0].value.toLongLong() : -3;
+            const qlonglong flags = shape ? args[1].value.toLongLong() : 0;
+            const auto device = it->sessionDeviceId;
+            const bool negotiated = it->snapshotComplete && !it->dropping && message.commandId != 0
+                && !it->signedInWithToken && !device.isEmpty() && device == it->deviceId
+                && m_devices->find(device).has_value()
+                && peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools"));
+            const bool allow = negotiated && (
+                (channel == -2 && flags >= 1 && flags <= 4) ||
+                (channel == -1 && flags >= 1 && flags <= 3 && txDecisionFor(transport).permitted
+                    && m_transmitHolder && m_transmitHolder->isHeldBy(device)) ||
+                (channel >= 0 && channel <= 65535 && flags >= 1 && flags <= 3
+                    && m_radioModel->sliceById(int(channel))
+                    && changeRefusal(device, int(channel)).isEmpty()));
+            auto* tools = allow ? m_radioModel->findChild<AudioTools*>() : nullptr;
+            QList<MirrorUpdate> values;
+            if (tools) {
+                values.append({0, "snapshot", MirrorWireKind::Utf8, tools->snapshot(int(channel), int(flags),
+                    it->sessionId, m_transmitHolder ? m_transmitHolder->epoch() : 0)});
+            }
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
+                tools != nullptr, tools ? QString() : QStringLiteral("Audio measurements unavailable."), {}, values));
+            break;
+        }
         if (message.commandVerb.startsWith("station.settingsExport.")) {
             handleSettingsExport(transport, message, wire);
+            break;
+        }
+        if (message.commandVerb == "usbBcd.adapter") {
+            // Like a radio-wide hardware change, even an adapter scan is
+            // for a paired device. Older or token-only peers see no serials.
+            const auto& args = message.arguments;
+            const bool permitted = it->snapshotComplete && peerSeesPairingCode(transport)
+                && peerGetsFeatureProperties(transport, QByteArrayLiteral("usbBcd"))
+                && args.size() == 1 && args.front().name == "request" && args.front().ordinal == 0
+                && args.front().kind == MirrorWireKind::Utf8;
+            auto* output = permitted ? m_radioModel->findChild<UsbBcdOutput*>() : nullptr;
+            const QString reply = output ? output->answer(args.front().value.toString()) : QString();
+            const bool ok = !reply.isEmpty();
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
+                ok, ok ? QString() : QStringLiteral("USB band output unavailable. Refresh and try again."), {},
+                {{0, "adapter", MirrorWireKind::Utf8, reply}}));
             break;
         }
         if (message.commandVerb == "tx.watchRelay") {
@@ -7123,6 +7238,16 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                 !m_radioModel.isNull() && m_radioModel->role() == RadioModel::Role::Remote
                     ? QStringLiteral("This Core cannot share recordings with this app.")
                     : QStringLiteral("Update this app to use recordings on this Core."), {}));
+            break;
+        }
+        // Zero beat (zeroBeatVersion 1): to a peer that declared zeroBeat on
+        // a Core that runs its own radio.
+        if (message.commandVerb == "zeroBeat" && !peerGetsZeroBeat(transport)) {
+            send(transport, SessionMessages::commandResult(
+                message.commandVerb, message.commandId, false,
+                !m_radioModel.isNull() && m_radioModel->role() == RadioModel::Role::Remote
+                    ? QStringLiteral("This Core cannot zero beat for this app.")
+                    : QStringLiteral("Update this app to zero beat on this Core."), {}));
             break;
         }
         if (message.commandVerb.startsWith("bandStack.") && !peerGetsBandStack(transport)) {
@@ -9751,12 +9876,42 @@ void StationServer::applyBandPlanSetting(const QString& key)
 
 QString StationServer::sliceSettingsRefusal(SessionTransport* transport, const QString& key) const
 {
+    if (key.startsWith(QStringLiteral("AudioTools/"))) {
+        // An EQ profile and the processing position are station settings.
+        // Apply the same pairing and negotiation checks as audioTools.read
+        // to both settings writes and removals, even for a shared default.
+        const auto peer = peerFor(transport);
+        const auto& device = peer.sessionDeviceId;
+        if (!peer.snapshotComplete || peer.dropping || peer.signedInWithToken
+            || device.isEmpty() || device != peer.deviceId || !m_devices
+            || !m_devices->find(device).has_value() || !m_radioModel
+            || !peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools"))) {
+            return QStringLiteral("Pair this device with the Core to change audio tools.");
+        }
+        const auto shared = AudioTools::profileKey(-1);
+        if (key == shared || key == shared + QStringLiteral("/Late")) {
+            const auto* ownership = m_radioModel->sliceOwnership();
+            if (!ownership || ownership->ownedBy(device).isEmpty()) {
+                return QStringLiteral("Take control of a receiver to change the shared RX equalizer.");
+            }
+            return {};
+        }
+    }
+    if (key.startsWith(QStringLiteral("AudioTools/Guard/"))) {
+        const auto device = peerFor(transport).sessionDeviceId;
+        if (!txDecisionFor(transport).permitted || device.isEmpty() || !m_transmitHolder
+            || !m_transmitHolder->isHeldBy(device) || !m_radioModel || m_radioModel->isTransmitting()) {
+            return QStringLiteral("Change audio guards while receiving with transmit control.");
+        }
+    }
     // Slice<N>/... is SliceModel's per-slice, per-band state (Station
     // scope). A slice's NNR keys, hardware/<mac>/slices/<N>/nnr/..., and its
     // saved rate, hardware/<mac>/slices/<N>/SampleRate, are model-owned and
     // refused to every writer already.
     static const QRegularExpression kSliceKey(QStringLiteral("^Slice(\\d+)/"));
-    const QRegularExpressionMatch match = kSliceKey.match(key);
+    const QString prefix = QStringLiteral("AudioTools/RxEq/");
+    const QRegularExpressionMatch match = kSliceKey.match(key.startsWith(prefix)
+        ? key.mid(prefix.size()) + QStringLiteral("/") : key);
     if (!match.hasMatch() || m_radioModel.isNull()) {
         return {};
     }
@@ -10785,6 +10940,16 @@ bool StationServer::peerGetsRecordings(SessionTransport* transport) const
         && peerDeclares(transport, QByteArrayLiteral("recordings"), 1);
 }
 
+bool StationServer::peerGetsZeroBeat(SessionTransport* transport) const
+{
+    // peerPtr, not m_peers: the station device's own peer is not in m_peers.
+    const Peer* peer = peerPtr(transport);
+    return peer != nullptr && !m_radioModel.isNull()
+        && m_radioModel->role() != RadioModel::Role::Remote
+        && peer->agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && peerDeclares(transport, QByteArrayLiteral("zeroBeat"), 1);
+}
+
 QList<SessionTransport*> StationServer::recordingsListenerSessions(const QString& who) const
 {
     // A session's listener is its device, as DaemonMediaController names the
@@ -11132,6 +11297,15 @@ bool StationServer::peerGetsFeatureProperties(SessionTransport* transport,
     return peer != m_peers.cend() && !m_radioModel.isNull()
         && peer->agreedMinor >= kRadioIdentitySessionProtocolMinor
         && peerDeclares(transport, feature, 1);
+}
+
+bool StationServer::peerGetsHfAuto(SessionTransport* transport) const
+{
+    const auto it = m_peers.constFind(transport);
+    return it != m_peers.cend() && it->authenticated && !it->dropping
+        && !it->signedInWithToken && !it->deviceId.isEmpty() && it->sessionDeviceId == it->deviceId
+        && m_devices->find(it->deviceId).has_value()
+        && peerGetsFeatureProperties(transport, QByteArrayLiteral("hfAuto"));
 }
 
 bool StationServer::peerGetsCoreSpeaker(SessionTransport* transport) const
@@ -15547,6 +15721,9 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             // Recording plan Task 5: the Core's recordings, to a peer that
             // declared recordings 1 (after bandStackVersion on the wire).
             caps.recordingsVersion = peerGetsRecordings(transport) ? RecordingsFacade::kVersion : 0;
+            // Zero beat: the zeroBeat verb, to a peer that declared zeroBeat 1
+            // (after txSsbModMonitorVersion on the wire).
+            caps.zeroBeatVersion = peerGetsZeroBeat(transport) ? 1 : 0;
             // R-R3-47 / R-R3-22: the Tuner Genius's own settings.
             caps.remoteTgxlControlVersion = tgxlControlVersion();
             // iPhone app Task 12 (R-IOS-08): device sign-in by key, last.
@@ -15694,8 +15871,16 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             // declared rxMeterStamps 1 (after waveformVersion and before
             // coreBuildInfo on the wire), the same test that sends it the
             // property (fitPeerOnlyProperties).
+            if (peerGetsHfAuto(transport)) {
+                const auto* input = m_radioModel->findChild<HfAutoMonitor*>();
+                caps.hfAutoVersion = input && input->serving() ? 1 : 0;
+            }
+            caps.audioToolsVersion =
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools")) ? 1 : 0;
             caps.rxMeterStampsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("rxMeterStamps")) ? 1 : 0;
+            caps.usbBcdVersion = peerGetsFeatureProperties(transport, QByteArrayLiteral("usbBcd"))
+                && peerSeesPairingCode(transport) && m_radioModel->findChild<UsbBcdOutput*>() ? 1 : 0;
             caps.nnrLoadWarningVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("nnrLoadWarning")) ? 1 : 0;
             // Display codec v2 (NSDC v2): for a minor-11 peer that declared

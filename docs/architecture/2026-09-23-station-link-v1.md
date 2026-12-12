@@ -1325,6 +1325,10 @@ table.
 | `bandStackVersion` | 1 |
 | `recordingsVersion` | 4 |
 | `txSsbModMonitorVersion` | 1 |
+| `zeroBeatVersion` | 1 |
+| `hfAutoVersion` | 1 |
+| `audioToolsVersion` | 1 |
+| `usbBcdVersion` | 1 |
 
 <!-- /surface -->
 
@@ -2306,6 +2310,14 @@ When a feature is off, its version is 0:
   window shows the panel disabled with "This Core does not send the SSB
   modulation monitor. Updating the Core may help.".
 
+- `zeroBeatVersion`: optional, sent at 1 only at agreed minor 11 to a peer
+  whose hello declared `zeroBeat` 1, on a Core that runs its own radio,
+  after `txSsbModMonitorVersion` (or after the last entry before it when that
+  is absent) and immediately before `coreBuildInfo`. At 1 the Core takes the
+  `zeroBeat` verb (section 9). The session protocol minor did not change. A
+  window on a Core that sends no entry refuses its own zero beat with "This
+  Core cannot zero beat for this app. Updating the Core may help.".
+
 - `mediaTunnelVersion` (Task 29 step 2b): 1 when media is on, after every
   previously emitted minor-11 entry (including conditional transmit
   readings). This unpublished field was ordered here at trunk integration
@@ -2828,7 +2840,11 @@ older window sees only the values it was built for.
 | 120 | `bandStackVersion` | `i64` |
 | 121 | `recordingsVersion` | `i64` |
 | 122 | `txSsbModMonitorVersion` | `i64` |
-| 123 | `coreBuildInfo` | `utf8` |
+| 123 | `zeroBeatVersion` | `i64` |
+| 124 | `hfAutoVersion` | `i64` |
+| 125 | `audioToolsVersion` | `i64` |
+| 126 | `usbBcdVersion` | `i64` |
+| 127 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -5710,8 +5726,16 @@ the take, so `slices` is `[{sliceId, letter, frequencyHz, mode, band,
 incarnation, controlRevision}]`; a peer below 2 is sent `takeBack` false
 and the entry without `incarnation` and `controlRevision`, exactly as
 before),
-`graceEnded`, `slicesNotRestored`, `antennaKept` and `tuneEnded` (about
-the device's own state: no `by` keys, no Take it back). `tuneEnded`
+`graceEnded`, `slicesNotRestored`, `antennaKept`, `tuneEnded` and
+`newSliceBand` (about the device's own state: no `by` keys, no Take it
+back). `newSliceBand` (PR 816) tells a device that a slice it added
+(`addSlice`, `addSliceOnPan`) opened on the band of the slice it was
+copied from, because Setup > General > New Slice names a band no receiver
+could be given to; its words are the Core window's own ("The new slice
+opened on the band you are on. No receiver is free for 20m."), and its
+`slices` is the new slice. A slice the Core's own window added tells no
+device. A window or phone that does not know the kind shows it as any
+other notice; a Core without it says nothing, as before. `tuneEnded`
 (iPhone app plan Task 77 fix round 4) tells a device that its accepted
 `tx.tunerTune` ended without keying because the Power Genius did not go
 to standby for it (it never reported standby within 1.5 s, or was put
@@ -6277,6 +6301,8 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
 | 2. prefix | `Snb` | station |
 | 2. prefix | `Rade` | station |
 | 2. prefix | `filters/` | station |
+| 2. prefix | `NewSlice/` | station |
+| 2. prefix | `AudioTools/` | station |
 | 2. prefix | `DisplayGridMax_` | station |
 | 2. prefix | `DisplayGridMin_` | station |
 | 2. prefix | `Tci` | operatorLocal |
@@ -6328,6 +6354,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
 | 3. whole key | `MultimeterDelayMs` | station |
 | 3. whole key | `NetworkWatchdogEnabled` | station |
 | 3. whole key | `LimitFiltersToSidebands` | station |
+| 3. whole key | `ZeroBeatRIT` | station |
 | 3. whole key | `MoxTimeOutEnabled` | station |
 | 3. whole key | `MoxTimeOutSeconds` | station |
 | 3. whole key | `PingTimeOutEnabled` | station |
@@ -6781,6 +6808,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `resetLevelCalibration` | none | `radioHardwareVersion` | 12 | 11 |
 | `startLevelCalibration` | `levelDbm` f64, `frequencyHz` f64, `sliceId` i64 | `radioHardwareVersion` | 12 | 11 |
 | `cancelLevelCalibration` | none | `radioHardwareVersion` | 12 | 11 |
+| `zeroBeat` | `sliceId` i64 | `zeroBeatVersion` | 1 | 11 |
 | `dsp.filterResponse` | `sliceId` i64, `highResolution` bool | `dspInfoVersion` | 1 | 11 |
 | `records.subscribe` | `stream` utf8, `backlog` i64 | `recordStreamVersion` | 1 | 11 |
 | `records.unsubscribe` | `stream` utf8 | `recordStreamVersion` | 1 | 11 |
@@ -6847,6 +6875,10 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `station.settingsExport.begin` | none | `settingsBackupVersion` | 1 | 11 |
 | `station.settingsExport.read` | `transferId` utf8, `offset` i64 | `settingsBackupVersion` | 1 | 11 |
 | `station.settingsExport.cancel` | `transferId` utf8 | `settingsBackupVersion` | 1 | 11 |
+| `hfAuto.read` | none | `hfAutoVersion` | 1 | 11 |
+| `audioTools.read` | `channel` i64, `flags` i64 | `audioToolsVersion` | 1 | 11 |
+| `audioTools.resetGuards` | `token` utf8 | `audioToolsVersion` | 1 | 11 |
+| `usbBcd.adapter` | `request` utf8 | `usbBcdVersion` | 1 | 11 |
 
 <!-- /surface -->
 
@@ -7411,6 +7443,26 @@ These command groups need a sentence beyond the table:
   and puts the receiver back; it is taken from any window and is accepted
   when nothing runs. "The Core could not read this request." answers
   arguments either verb does not take.
+- **Zero beat** (`zeroBeatVersion` 1). `zeroBeat` (`sliceId` i64, the slice,
+  -1 for the Core's active slice) runs Thetis's `btnZeroBeat_Click`
+  (console.cs:36095-36182 [v2.10.3.15]) on the Core: it takes one spectrum
+  frame of the slice's receiver, finds the strongest signal in the slice's
+  passband and moves the dial so that signal sits at the mode's target (the
+  CW pitch in CW and SSB, 1500 Hz in DIGU, 2210 Hz in DIGL, the carrier in
+  AM, SAM and FM, the passband centre when the target is outside the
+  passband), or moves RIT and turns it on when the Core's `ZeroBeatRIT` is
+  `True`. A locked slice's dial does not move. A device names only a slice
+  it may change (ruling 5.9), and -1 only when it may change the Core's
+  active slice. `accepted` means the search started; the move, when a
+  signal is found, arrives as the slice's own properties, and a search that
+  finds nothing changes nothing, as in Thetis. The refusals are "The radio
+  is not on, so zero beat did nothing.", "A zero beat is already running.",
+  "Open a slice before zero beat.", "The slice to zero beat is not open.",
+  "The slice has no receiver stream, so zero beat did nothing." and "The
+  slice's spectrum could not be opened, so zero beat did nothing.". A peer
+  that did not declare `zeroBeat` is answered "Update this app to zero beat
+  on this Core.". "The Core could not read this request." answers
+  arguments the verb does not take.
 - **The amp's and tuner's own settings.** `setPgxlName`,
   `setPgxlHardware`, `setPgxlNetwork`, `savePgxlSettings` and
   `readPgxlSettings`, and `setTgxlName`, `setTgxlNetwork`,

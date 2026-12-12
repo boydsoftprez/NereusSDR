@@ -38,6 +38,7 @@ class PstRotatorListener;
 class HotKeyBindings;
 class KeyboardPage;
 class KnobsSetupPage;
+class AndromedaPanel;
 class MidiSetupPage;
 class RadioModel;
 class SliceModel;
@@ -111,6 +112,7 @@ public:
     // Hot keys plan Task 11: what the MIDI page drives. With none, it says so and
     // stays disabled.
     void setControllerHost(ControllerHost* host);
+    void setAndromedaPanel(AndromedaPanel* panel);
     // Hot keys plan Task 21: what the Deck Plugins page switches. With none, it says so
     // and its switch stays disabled.
     void setDeckLink(DeckLink* link);
@@ -485,6 +487,7 @@ private:
     ControllerHost* m_controllerHost{nullptr};
     QPointer<MidiSetupPage> m_midiPage;
     QPointer<KnobsSetupPage> m_knobsPage;
+    AndromedaPanel* m_andromedaPanel{};
     DeckLink* m_deckLink{nullptr};
     QPointer<PstRotatorListener> m_pstRotatorListener;
     int m_displayPanIndex{-1};

@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Round the replan fade contributions separately.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-26 - Spectrum reduction moved off the screen thread
 //                (screen-thread plan Task 15). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -262,8 +264,10 @@ PanReducedFrame PanSpectrumPipeline::process(PanReductionInput input)
                       / static_cast<float>(kReplanFadeFrames);
         const float oneMinusT = 1.0f - t;
         for (int i = 0; i < out.renderedPixels.size(); ++i) {
-            out.renderedPixels[i] = t * out.renderedPixels[i]
-                                  + oneMinusT * m_postReplanFrozenDb[i];
+            // Round both contributions before adding, as in the recorded trace.
+            const float incoming = t * out.renderedPixels[i];
+            const float frozen = oneMinusT * m_postReplanFrozenDb[i];
+            out.renderedPixels[i] = incoming + frozen;
         }
         ++m_postReplanFrameCount;
         if (m_postReplanFrameCount >= kReplanFadeFrames) {

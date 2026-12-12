@@ -16,10 +16,16 @@
 //   2026-09-30: take-over fix wave: a disabled button draws in the style
 //               guide's disabled colors. J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
+//   2026-12-10: the card asks for a native window over a native view
+//               (stackAboveNativeViews). On macOS, native siblings off,
+//               it sat under the pan's spectrum view, so a click on Close
+//               went to the waterfall. Brian Sutton (W4KZO), AI-assisted
+//               via Claude Code / Opus 5.5.
 // =================================================================
 
 #include "gui/multidevice/NoticeCard.h"
 
+#include "gui/NativeOverlay.h"
 #include "gui/StyleConstants.h"
 
 #include <QHBoxLayout>
@@ -45,6 +51,10 @@ NoticeCard::NoticeCard(const RemotePrompt& notice, QWidget* parent,
     , m_id(notice.prompt.id)
 {
     setObjectName(QStringLiteral("NoticeCard"));
+    // Shown over the pan's native spectrum view (MainWindow::showHostingNotice);
+    // on macOS with native siblings off it needs its own native window to
+    // stay above that view and take its clicks.
+    stackAboveNativeViews(this);
     setAttribute(Qt::WA_StyledBackground, true);
     setStyleSheet(QStringLiteral(
         "QFrame#NoticeCard { background: rgba(16, 24, 36, 230); border: 1px solid #406080;"

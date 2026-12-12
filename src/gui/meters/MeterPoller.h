@@ -403,6 +403,7 @@ public:
     void setUnitMode(MeterItem::MeterUnit unit);
     void rescalePowerMeters(int watts);
     void setMainPowerMeter(MainPowerMeter* meter);
+    QString measurementDescription(const MeterItem* item) const;
     static const QList<int>& remoteTxPeakBindingsNotSent();
 
     // ── Polling interval (Task 3.1, MultimeterPage wire-up) ──────────────────
@@ -560,11 +561,15 @@ private:
     // From Thetis udDisplayMeterAvg (display.cs) [v2.10.3.13].
     int    m_avgWindow{1};
 
-    struct MmioReading { double value; QString reason; MeterItem::BindingSupport support; };
+    struct MmioReading {
+        double value;
+        QString reason;
+        MeterItem::BindingSupport support;
+        QString source{};
+    };
     QHash<QString, MmioReading> m_mmioReadings;
-    MmioReading mmioReading(const MeterItem* item) const;
     MmioReading mmioReading(const QUuid& guid, const QString& variable) const;
-    void replayMmioReading(MeterWidget* widget, MeterItem* item) const;
+    void replayMmioReading(MeterWidget* widget, MeterItem* item, const QJsonObject& context) const;
 #ifdef NEREUS_BUILD_TESTS
     std::function<MmioEndpoint*(const QUuid&)> m_mmioEndpointLookup;
 #endif

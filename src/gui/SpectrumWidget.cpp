@@ -8,6 +8,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Round the visual notch depth before subtraction.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - #864. Retire pending local rows on a diversity switch.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-06 - Band plan edges: cyan dashed lines at the selected plan's
 //                outer edges, with their own View switch (off by default),
 //                saved as "True"/"False" like the band edge switch.
@@ -4062,6 +4066,9 @@ void SpectrumWidget::syncDisplaySettingsFromWidget()
 void SpectrumWidget::setFrequencyRange(double centerHz, double bandwidthHz)
 {
     const bool bwChanged = !qFuzzyCompare(m_bandwidthHz, bandwidthHz);
+    if (bwChanged && m_zoomPreset != ZoomPreset::Band) {
+        setZoomPreset(ZoomPreset::None);
+    }
 
     // ── Sub-epic E: detect large shifts (band jumps) for history-clear ─
     // From AetherSDR SpectrumWidget.cpp:1042-1062 [@0cd4559]
@@ -7170,6 +7177,7 @@ void SpectrumWidget::setBandPlanManager(NereusSDR::BandPlanManager* mgr)
     if (mgr) {
         connect(mgr, &NereusSDR::BandPlanManager::planChanged,
                 this, [this]() {
+                    setZoomPreset(ZoomPreset::None);
                     markOverlayDirty();
                     update();
                 });
@@ -7381,7 +7389,7 @@ void SpectrumWidget::setShowBandEdges(bool on)
 
 bool SpectrumWidget::showBandPlanEdges()
 {
-    return AppSettings::instance().value(QStringLiteral("DisplayShowBandPlanEdges"), QStringLiteral("False")).toString() == QStringLiteral("True");
+    return BandPlanManager::showEdges();
 }
 
 void SpectrumWidget::setShowBandPlanEdges(bool on)
@@ -7560,6 +7568,29 @@ void SpectrumWidget::updateSpectrumLinear(int receiverId,
     flushDeferredWaterfallTicks();
 }
 
+void SpectrumWidget::resetLocalSpectrumInput()
+{
+    if (m_remoteSpectrum) { return; }
+    ++m_localReductionGeneration;
+    m_localReductionQueue.clear();
+    m_localFramesDrawn = m_localFramesSubmitted;
+    m_wfDeferredTicks.clear();
+    m_pendingWfPixelsDbm.clear();
+    m_pendingWfRowMiddle = {};
+    m_pendingWfPixelsDbmDirty = false;
+    m_pendingWfImdAcceptedOrdinal = 0;
+    // Clear live measurement pixels (including Max Bin) and the pending
+    // row only. The ticker resumes on a fresh frame. A replan with no
+    // previous trace clears both averages and any old crossfade on the
+    // pipeline's thread, after the job already there.
+    m_renderedPixels.clear();
+    m_undentedPixels.clear();
+    m_wfRenderedPixels.clear();
+    m_lastFullBinsDbm.clear();
+    m_noiseFloorMeasurementFresh = false;
+    m_pendingReplan = true;
+}
+
 void SpectrumWidget::submitSpectrumLinear(int receiverId,
                                           const QVector<float>& binsLinear,
                                           double windowEnb,
@@ -7620,9 +7651,9 @@ void SpectrumWidget::reduceNextQueuedFrame()
             pipeline->processQueued(std::move(inputs)));
         QMetaObject::invokeMethod(this, [this, jobs, frames, generation]() {
             for (std::size_t i = 0; i < jobs->size(); ++i) {
-                // The frames after the first were still queued when they
-                // left, and a pan that went remote since dropped its queue.
-                if (i > 0 && generation != m_localReductionGeneration) { break; }
+                // A remote pan or a different local input supersedes
+                // every row in flight, including the first.
+                if (generation != m_localReductionGeneration) { break; }
                 // Frames still to draw count as queued: a frame arriving
                 // from a slot of this one joins the queue behind them.
                 m_localReductionInFlight = (i + 1 < jobs->size());
@@ -8106,6 +8137,7 @@ void SpectrumWidget::applyVisualNotchDent(QVector<float>& pixels,
     const int n = pixels.size();
     if (n <= 0 || windowSpanHz <= 0.0) { return; }
 
+    // Round the depth before subtracting on both sides of the notch.
     const float fAttenuation = kNotchDentAttenuationDb;
 
     // A rect the width of the array, so hzToX maps onto the same columns the
@@ -8142,7 +8174,8 @@ void SpectrumWidget::applyVisualNotchDent(QVector<float>& pixels,
             const float fTmp = 1.0f / static_cast<float>(std::pow(
                 static_cast<double>(wL) / static_cast<double>(wL - x),
                 1.5)); // pow2 quite sharp
-            pixels[i] -= (fAttenuation * fTmp);
+            const float dentDb = fAttenuation * fTmp;
+            pixels[i] -= dentDb;
         }
         // do right
         int wR = rightX - cX;
@@ -8153,7 +8186,8 @@ void SpectrumWidget::applyVisualNotchDent(QVector<float>& pixels,
             const float fTmp = 1.0f / static_cast<float>(std::pow(
                 static_cast<double>(wR) / static_cast<double>(wR - x),
                 1.5)); // pow2 quite sharp
-            pixels[i] -= (fAttenuation * fTmp);
+            const float dentDb = fAttenuation * fTmp;
+            pixels[i] -= dentDb;
         }
     }
 }
@@ -8672,18 +8706,9 @@ void SpectrumWidget::drawGrid(QPainter& p, const QRect& specRect)
         p.restore();
     }
 
-    if (m_bandPlanMgr && showBandPlanEdges()) {
+    if (m_bandPlanMgr && (m_zoomPreset == ZoomPreset::Band || showBandPlanEdges())) {
         const double minHz = m_centerHz - m_bandwidthHz / 2.0;
         const double maxHz = m_centerHz + m_bandwidthHz / 2.0;
-        QVector<std::pair<double, double>> ranges;
-        for (const BandSegment& segment : m_bandPlanMgr->segments()) {
-            const double low = segment.lowMhz * 1.0e6;
-            const double high = segment.highMhz * 1.0e6;
-            if (low < high && high >= minHz && low <= maxHz) {
-                ranges.append({low, high});
-            }
-        }
-        std::sort(ranges.begin(), ranges.end());
         p.save();
         p.setClipRect(specRect, Qt::IntersectClip);
         p.setPen(QPen(QColor(80, 220, 240), 1, Qt::DashLine));
@@ -8693,15 +8718,17 @@ void SpectrumWidget::drawGrid(QPainter& p, const QRect& specRect)
                 p.drawLine(x, specRect.top(), x, specRect.bottom());
             }
         };
-        // Contiguous mode and licence segments share one pair of outer edges.
-        for (qsizetype i = 0; i < ranges.size();) {
-            const auto [low, firstHigh] = ranges[i++];
-            double high = firstHigh;
-            while (i < ranges.size() && ranges[i].first <= high) {
-                high = std::max(high, ranges[i++].second);
+        const auto bandEdges = m_zoomPreset == ZoomPreset::Band
+            ? m_bandPlanMgr->bandViewEdgesHz(m_vfoHz) : std::nullopt;
+        if (bandEdges) {
+            drawEdge(bandEdges->first);
+            drawEdge(bandEdges->second);
+        } else {
+            for (const auto& [low, high] : m_bandPlanMgr->outerEdgesHz()) {
+                if (low > maxHz) { break; }
+                drawEdge(low);
+                drawEdge(high);
             }
-            drawEdge(low);
-            drawEdge(high);
         }
         p.restore();
     }
@@ -11723,12 +11750,12 @@ void SpectrumWidget::applyViewWindowForExtendedClamp(double bandwidthHz)
     emit bandwidthChangeRequested(bandwidthHz);
 }
 
-void SpectrumWidget::applyOperatorZoom(double centreHz, double bandwidthHz)
+void SpectrumWidget::applyOperatorZoom(double centreHz, double bandwidthHz, bool requestCentre)
 {
     // The Ctrl+wheel branch of wheelEvent(), for a zoom button.
     const double newBw = std::clamp(bandwidthHz, 1000.0, maxZoomOutBandwidthHz());
     applyViewWindow(centreHz, newBw);
-    emit centerChanged(m_centerHz);
+    if (requestCentre) { emit centerChanged(m_centerHz); }
     emit bandwidthChangeRequested(newBw);
     updateVfoPositions();
     recomputeExtendedMode();
@@ -11741,8 +11768,22 @@ void SpectrumWidget::applyOperatorZoom(double centreHz, double bandwidthHz)
 void SpectrumWidget::zoomBy(double factor)
 {
     if (!(factor > 0.0) || m_bandwidthHz <= 0.0) { return; }
+    // Only an explicit zoom out with B already off changes the receive rate.
+    if (factor > 1.0 && m_zoomPreset != ZoomPreset::Band) {
+        emit manualZoomOutRequested();
+    }
     // Recentre on the VFO, as the Ctrl+wheel zoom does.
+    setZoomPreset(ZoomPreset::None);
     applyOperatorZoom(m_vfoHz, m_bandwidthHz * factor);
+}
+
+void SpectrumWidget::setZoomPreset(ZoomPreset preset)
+{
+    if (m_zoomPreset == preset) { return; }
+    m_zoomPreset = preset;
+    markOverlayDirty();
+    update();
+    emit zoomPresetChanged();
 }
 
 void SpectrumWidget::zoomToSegment()
@@ -11753,6 +11794,7 @@ void SpectrumWidget::zoomToSegment()
         if (vfoMhz >= seg.lowMhz && vfoMhz <= seg.highMhz && seg.highMhz > seg.lowMhz) {
             applyOperatorZoom((seg.lowMhz + seg.highMhz) * 0.5e6,
                               (seg.highMhz - seg.lowMhz) * 1.0e6);
+            setZoomPreset(ZoomPreset::Segment);
             return;
         }
     }
@@ -11760,24 +11802,32 @@ void SpectrumWidget::zoomToSegment()
 
 void SpectrumWidget::zoomToBand()
 {
-    if (!m_bandPlanMgr) { return; }
-    const Band band = bandFromFrequency(m_vfoHz);
-    double lowMhz = 0.0;
-    double highMhz = 0.0;
-    for (const BandSegment& seg : m_bandPlanMgr->segments()) {
-        const double mid = (seg.lowMhz + seg.highMhz) * 0.5e6;
-        if (bandFromFrequency(mid) != band) { continue; }
-        if (highMhz <= lowMhz) {
-            lowMhz = seg.lowMhz;
-            highMhz = seg.highMhz;
-        } else {
-            lowMhz = std::min(lowMhz, seg.lowMhz);
-            highMhz = std::max(highMhz, seg.highMhz);
-        }
+    if (m_zoomPreset == ZoomPreset::Band) {
+        setZoomPreset(ZoomPreset::None);
+        return;
     }
-    const double vfoMhz = m_vfoHz / 1.0e6;
-    if (highMhz <= lowMhz || vfoMhz < lowMhz || vfoMhz > highMhz) { return; }
-    applyOperatorZoom((lowMhz + highMhz) * 0.5e6, (highMhz - lowMhz) * 1.0e6);
+    fitBand(m_vfoHz, true);
+}
+
+void SpectrumWidget::restoreBandZoom(double vfoHz)
+{
+    fitBand(vfoHz, false);
+    if (m_zoomPreset == ZoomPreset::Band) {
+        // Place the marker after the preset suppresses non-CTUN auto-scroll.
+        setVfoFrequency(vfoHz);
+    }
+}
+
+void SpectrumWidget::fitBand(double vfoHz, bool requestCentre)
+{
+    if (!m_bandPlanMgr) { return; }
+    const auto edges = m_bandPlanMgr->bandViewEdgesHz(vfoHz);
+    if (!edges) { return; }
+    const auto [low, high] = *edges;
+    const auto view = m_bandPlanMgr->bandView(vfoHz, static_cast<int>(m_sampleRateHz));
+    applyOperatorZoom(view ? view->centerHz : (low + high) / 2.0,
+                      view ? view->spanHz : high - low, requestCentre);
+    setZoomPreset(ZoomPreset::Band);
 }
 
 void SpectrumWidget::recomputeExtendedMode()
@@ -17628,6 +17678,10 @@ void SpectrumWidget::mouseMoveEvent(QMouseEvent* event)
 
 void SpectrumWidget::applyViewWindow(double centreHz, double bandwidthHz)
 {
+    if (m_zoomPreset != ZoomPreset::Band
+        && (!qFuzzyCompare(centreHz, m_centerHz) || !qFuzzyCompare(bandwidthHz, m_bandwidthHz))) {
+        setZoomPreset(ZoomPreset::None);
+    }
     const bool moved   = !qFuzzyCompare(m_centerHz, centreHz);
     const bool resized = !qFuzzyCompare(m_bandwidthHz, bandwidthHz);
     if (!moved && !resized) { return; }
@@ -17925,7 +17979,10 @@ void SpectrumWidget::mouseReleaseEvent(QMouseEvent* event)
                 tunedInPast = !m_wfLive;
                 const QRect specRect = spectrumLayout().spectrum;
                 double hz = xToHz(static_cast<int>(event->position().x()), specRect);
-                hz = std::round(hz / m_stepHz) * m_stepHz;
+                if (m_stepHz > 0 && AppSettings::instance()
+                        .value(QStringLiteral("SnapClickTuneToStep"), true).toBool()) {
+                    hz = std::round(hz / m_stepHz) * m_stepHz;
+                }
 
                 // Phase 3F Sub-Epic F Task 12: click-in-wing vs click-in-island
                 // disambiguation. Only engages when extended-mode is on
@@ -18132,6 +18189,10 @@ void SpectrumWidget::wheelEvent(QWheelEvent* event)
     const int delta = steps;
 
     if (event->modifiers() & Qt::MetaModifier || event->modifiers() & Qt::ControlModifier) {
+        if (delta < 0 && m_zoomPreset != ZoomPreset::Band) {
+            emit manualZoomOutRequested();
+        }
+        setZoomPreset(ZoomPreset::None);
         // Cmd+scroll (macOS) or Ctrl+scroll: zoom bandwidth in/out
         double factor = (delta > 0) ? 0.8 : 1.25;
         double newBw = m_bandwidthHz * factor;
@@ -20507,7 +20568,7 @@ void SpectrumWidget::setVfoFrequency(double hz)
 {
     m_vfoHz = hz;
 
-    if (!m_ctunEnabled) {
+    if (!m_ctunEnabled && m_zoomPreset != ZoomPreset::Band) {
         // Traditional mode: auto-scroll pan center to keep VFO visible
         // From Thetis console.cs:31371-31385
         // Upstream inline attribution preserved verbatim (console.cs:31381):

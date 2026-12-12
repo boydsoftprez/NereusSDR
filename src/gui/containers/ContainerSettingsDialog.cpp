@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06 - Border is off unless chosen, and has a colour button.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-06 - Adding an entry on a free canvas takes the height its type
 //                 asks for, if it asks (newEntryCanvasSize). J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -487,10 +489,21 @@ ContainerSettingsDialog::ContainerSettingsDialog(ContainerWidget* container,
         // commits to the store, as it always has.
         ContainerEditSession::Commit commit;
         if (WorkspacePreview::enabled()) {
-            commit = [manager = m_manager](const WorkspaceDocument& document, quint64 expectedRevision) {
-                return manager ? manager->commitWorkspace(document, expectedRevision)
-                               : CommitResult{CommitStatus::Invalid, expectedRevision,
-                                              QStringLiteral("No container manager")};
+            commit = [this](const WorkspaceDocument& document, quint64 expectedRevision) {
+                if (!m_manager) {
+                    return CommitResult{CommitStatus::Invalid, expectedRevision,
+                                        QStringLiteral("No container manager")};
+                }
+                if (m_newCanvasPanelId.isEmpty()) {
+                    return m_manager->commitWorkspace(document, expectedRevision);
+                }
+                WorkspaceDocument draft = document;
+                m_manager->fitNewCanvasPanel(draft, m_newCanvasPanelId);
+                const CommitResult result = m_manager->commitWorkspace(draft, expectedRevision);
+                if (result.status == CommitStatus::Saved) {
+                    m_newCanvasPanelId.clear();
+                }
+                return result;
             };
         }
         m_editSession=std::make_unique<ContainerEditSession>(*m_manager->workspaceStore(), std::move(commit));
@@ -597,7 +610,7 @@ void ContainerSettingsDialog::buildLayout()
     if (m_editSession) {
         m_btnPreset->hide();updateCopyPasteButtonState();
         m_highlightCheck->setEnabled(false);m_highlightCheck->setToolTip(tr("Highlight is a live arrangement aid; drafts use the preview."));
-        m_btnMmio->setEnabled(false); m_btnMmio->setToolTip(tr("Edit meter data sources in application settings."));
+        m_btnMmio->setEnabled(false); m_btnMmio->setToolTip(tr("With a local Core, open Tools > Meter Data Sources (MMIO). For remote readings, configure the source on the Core."));
         for (auto* edit : findChildren<QLineEdit*>()) { connect(edit,&QLineEdit::textChanged,this,[this]{ updatePreview(); }); }
         for (auto* check : findChildren<QCheckBox*>()) { connect(check,&QCheckBox::toggled,this,[this]{ updatePreview(); }); }
         connect(m_rxSourceCombo,qOverload<int>(&QComboBox::currentIndexChanged),this,[this]{ updatePreview(); });
@@ -1175,6 +1188,25 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
     borderLabel->setStyleSheet(kLabelStyle);
     m_borderCheck = new QCheckBox(bar);
     m_borderCheck->setStyleSheet("QCheckBox { color: #c8d8e8; }");
+    // The border's colour (JJ, 2026-12-06). Choosing one turns Border on.
+    m_borderColorBtn = new QPushButton(QStringLiteral("  "), bar);
+    m_borderColorBtn->setObjectName("containerBorderColor");
+    m_borderColorBtn->setAutoDefault(false);
+    m_borderColorBtn->setDefault(false);
+    m_borderColorBtn->setToolTip(QStringLiteral("Choose border color"));
+    showBorderColour(QString());
+    connect(m_borderColorBtn, &QPushButton::clicked, this, [this]() {
+        QColor initial(m_borderColorBtn->property("draftColor").toString());
+        if (!initial.isValid()) { initial = QColor(QString::fromLatin1(ContainerWidget::kBorderColour)); }
+        // Qt's dialog: the macOS panel shifts the colour it returns.
+        const QColor chosen = QColorDialog::getColor(initial, this, QStringLiteral("Border Color"),
+                                                     QColorDialog::DontUseNativeDialog);
+        if (chosen.isValid()) {
+            showBorderColour(chosen.name(QColor::HexRgb));
+            m_borderCheck->setChecked(true);
+            updatePreview();
+        }
+    });
 
     // R-R3-21: the slice the container's controls act on, slices A to D.
     // Saved as 1..4 (Thetis's RX field), so a layout saved as RX1 / RX2
@@ -1216,6 +1248,7 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
     barLayout->addWidget(m_bgColorBtn);
     barLayout->addWidget(borderLabel);
     barLayout->addWidget(m_borderCheck);
+    barLayout->addWidget(m_borderColorBtn);
     barLayout->addWidget(rxLabel);
     barLayout->addWidget(m_rxSourceCombo);
     barLayout->addWidget(showRxLabel);
@@ -1228,6 +1261,8 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
     if (m_container) {
         m_titleEdit->setText(m_container->notes());
         m_borderCheck->setChecked(m_container->hasBorder());
+        showBorderColour(m_container->borderColor().isValid() ? m_container->borderColor().name(QColor::HexRgb)
+                                                              : QString());
         const int rxSrc = m_container->rxSource();
         const int idx = m_rxSourceCombo->findData(rxSrc);
         if (idx >= 0) {
@@ -2216,6 +2251,10 @@ void ContainerSettingsDialog::onContainerDropdownChanged(int index)
     // come from m_container.
     if (m_titleEdit) { m_titleEdit->setText(m_container->notes()); }
     if (m_borderCheck) { m_borderCheck->setChecked(m_container->hasBorder()); }
+    if (m_borderColorBtn) {
+        showBorderColour(m_container->borderColor().isValid() ? m_container->borderColor().name(QColor::HexRgb)
+                                                              : QString());
+    }
     if (m_rxSourceCombo) {
         const int idx = m_rxSourceCombo->findData(m_container->rxSource());
         if (idx >= 0) { m_rxSourceCombo->setCurrentIndex(idx); }
@@ -2799,7 +2838,8 @@ void ContainerSettingsDialog::loadCurrentDraft()
         if (c.id!=m_selectedId) { continue; }
         m_bgColorBtn->setProperty("draftColor",c.config.value("backgroundColor").toString("#0f0f1a"));
         m_bgColorBtn->setStyleSheet(QStringLiteral("background:%1; min-width:32px;").arg(m_bgColorBtn->property("draftColor").toString()));
-        m_titleEdit->setText(c.name); m_borderCheck->setChecked(c.config.value("border").toBool(true));
+        m_titleEdit->setText(c.name); m_borderCheck->setChecked(c.config.value(QLatin1String(ContainerWidget::kBorderConfigKey)).toBool(false));
+        showBorderColour(c.config.value("borderColor").toString());
         const bool follows=c.config.value("rxSourceMode").toString()==QStringLiteral("followSelectedRx");
         m_rxSourceCombo->setCurrentIndex(m_rxSourceCombo->findData(follows ? ContainerWidget::kActiveSliceSource
             : c.config.contains("sliceId") ? c.config.value("sliceId").toInt()+1 : c.config.value("rxSource").toInt(1)));
@@ -2893,7 +2933,10 @@ void ContainerSettingsDialog::saveCurrentDraft()
             if(m_meterFaceCombo && d.config.value("meterFace").toString("Classic")!=m_meterFaceCombo->currentData().toString()) {d.config["meterFace"]=m_meterFaceCombo->currentData().toString();}
             const QString background=m_bgColorBtn->property("draftColor").toString();
             if(!background.isEmpty() && background!=d.config.value("backgroundColor").toString("#0f0f1a")) {d.config["backgroundColor"]=background;}
-            d.name=m_titleEdit->text(); setBool("border",m_borderCheck->isChecked(),true);
+            d.name=m_titleEdit->text(); setBool(QLatin1String(ContainerWidget::kBorderConfigKey),m_borderCheck->isChecked(),false);
+            const QString borderColour=m_borderColorBtn->property("draftColor").toString();
+            if(borderColour.isEmpty()) { d.config.remove(QStringLiteral("borderColor")); }
+            else if(borderColour!=d.config.value("borderColor").toString()) { d.config["borderColor"]=borderColour; }
             const bool follows=d.config.value("rxSourceMode").toString()==QStringLiteral("followSelectedRx");
             const int source=d.config.contains("sliceId") ? d.config.value("sliceId").toInt()+1 : d.config.value("rxSource").toInt(1);
             const int chosen=m_rxSourceCombo->currentData().toInt();
@@ -2935,6 +2978,17 @@ void ContainerSettingsDialog::saveCurrentDraft()
         m_editSession->setDraft(document);
     }
 }
+void ContainerSettingsDialog::showBorderColour(const QString& name)
+{
+    // `name` empty is the default light border; the swatch shows it.
+    m_borderColorBtn->setProperty("draftColor", name);
+    m_borderColorBtn->setStyleSheet(
+        QStringLiteral("QPushButton { background: %1; border: 1px solid #205070;"
+                       "  border-radius: 3px; min-width: 32px; min-height: 18px; }"
+                       "QPushButton:hover { border-color: #00b4d8; }")
+            .arg(name.isEmpty() ? QString::fromLatin1(ContainerWidget::kBorderColour) : name));
+}
+
 void ContainerSettingsDialog::applyToContainer()
 {
     if (m_editSession) { applyDraft(); return; }
@@ -2943,6 +2997,7 @@ void ContainerSettingsDialog::applyToContainer()
     // Apply container-level properties
     m_container->setNotes(m_titleEdit->text());
     m_container->setBorder(m_borderCheck->isChecked());
+    m_container->setBorderColor(QColor(m_borderColorBtn->property("draftColor").toString()));
     m_container->setBackgroundColor(QColor(m_bgColorBtn->property("draftColor").toString()));
 
     const int rxData = m_rxSourceCombo->currentData().toInt();

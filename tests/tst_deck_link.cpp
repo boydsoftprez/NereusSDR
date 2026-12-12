@@ -973,6 +973,27 @@ private slots:
 
     // ---- the Stream Deck+ goes to Elgato's plugin ----
 
+    void aDisabledPluginDisconnectsAndCannotReconnect()
+    {
+        QVERIFY(m_link->setEnabled(true));
+        Client elgato(m_link->socketPath());
+        Client ulanzi(m_link->socketPath());
+        QVERIFY(elgato.hello("elgato"));
+        QVERIFY(ulanzi.hello("ulanzi"));
+
+        const QString plugin = QStringLiteral("elgato");
+        m_link->setPluginAllowed(plugin, false);
+        QCOMPARE(m_link->connectedPlugins(), QList<QString>{QStringLiteral("ulanzi")});
+        Client rejected(m_link->socketPath());
+        rejected.send("{\"type\":\"hello\",\"plugin\":\"elgato\"}\n");
+        QVERIFY(rejected.waitForDrop());
+
+        m_link->setPluginAllowed(plugin, true);
+        Client allowed(m_link->socketPath());
+        QVERIFY(allowed.hello("elgato"));
+        QCOMPARE(m_link->connectedPlugins(), (QList<QString>{plugin, QStringLiteral("ulanzi")}));
+    }
+
     void anElgatoHelloIsReportedUntilTheLastGoes()
     {
         QVERIFY(m_link->setEnabled(true));

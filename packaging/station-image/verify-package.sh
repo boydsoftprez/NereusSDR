@@ -15,6 +15,10 @@ case "$deps" in
     *libc6*libqt6*|*libqt6*libc6*) ;;
     *) echo 'Package lacks expected libc6/Qt6 dependencies' >&2; exit 1 ;;
 esac
+case "$deps" in
+    *libftdi1-2*) ;;
+    *) echo 'Package lacks the libftdi1-2 dependency (USB BCD output)' >&2; exit 1 ;;
+esac
 # MP3 recordings: the Core links LAME (build-trixie-deb.sh checks the define).
 case "$deps" in
     *libmp3lame0*) ;;

@@ -44,6 +44,9 @@
 //   2026-10-08 - Rotor control plan Task 8: m_chkTurnBeamOnTune ("Turn the
 //                 beam when I tune to a spot"). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-07 - Zero beat step 4: m_chkZeroBeatRIT and
+//                 syncZeroBeatRitFromSetting. Simo (IU3QEZ), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -182,6 +185,7 @@ private:
     void refreshPreventDifferentBandAvailability();
     bool preventDifferentBandEditAvailable();
     void syncPreventDifferentBandFromSetting();
+    void syncZeroBeatRitFromSetting();
     // The shared gate of the Core's transmit-gate settings: usable where the
     // Core takes the change (this computer's own radio off the air with
     // nobody else holding transmit, or a Core at `version` that permits
@@ -243,6 +247,7 @@ private:
     // Options group
     // From Thetis setup.designer.cs:9050-9059 [v2.10.3.13] (grpGeneralOptions)
     QCheckBox* m_chkPreventTXonDifferentBandToRX{nullptr};
+    QCheckBox* m_chkZeroBeatRIT{nullptr};
     QSpinBox*  m_cpuMeterRateHz{nullptr};
 
     // Phase 3M-4 Task 11: PureSignal Info Bar checkboxes.

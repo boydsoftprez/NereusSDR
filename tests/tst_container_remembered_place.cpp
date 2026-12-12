@@ -1,5 +1,10 @@
 // no-port-check: NereusSDR-original offscreen regressions for the place the operator gave a container.
 // Modification history (NereusSDR):
+//   2026-12-10 - Scale to Window: the layout is shown scaled to the pane,
+//                 proportions kept, centred, no smaller than half; nothing is
+//                 saved for it, and a drag on the scaled layout is saved at
+//                 the layout's own size. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-27 - Reloading a blocked store restores the saved placement
 //                 even without a manager error. J.J. Boyd (KG4VCF),
 //                 AI-assisted via OpenAI Codex.
@@ -67,7 +72,7 @@ ContainerDocument freeContainer(const QString& id, const QRect& geometry, AxisLo
     d.config = {{QStringLiteral("enabled"), true},
                 {QStringLiteral("showOnRx"), true},
                 {QStringLiteral("showOnTx"), true},
-                {QStringLiteral("border"), true},
+                {QStringLiteral("showBorder"), false},
                 {QStringLiteral("pinOnTop"), false}};
     return d;
 }
@@ -173,6 +178,116 @@ private slots:
     void initTestCase() { QLoggingCategory::setFilterRules(QStringLiteral("*.debug=false")); }
     void init() { WorkspacePreview::setEnabledForTest(false); }
     void cleanup() { WorkspacePreview::setEnabledForTest(false); }
+
+    void firstCanvasFitIsExplicitAndTidyPreservesLockedPanels_data()
+    {
+        QTest::addColumn<bool>("preview");
+        QTest::newRow("current-workspace") << true;
+        QTest::newRow("classic-with-locks") << false;
+    }
+
+    void firstCanvasFitIsExplicitAndTidyPreservesLockedPanels()
+    {
+        QFETCH(bool, preview);
+        WorkspacePreview::setEnabledForTest(preview);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("tidy.settings")));
+        ContainerWorkspaceStore store(settings);
+        Rig rig(store, QSize(1700, 1000));
+        QVERIFY(rig.show());
+        const QString panId = QStringLiteral("pan");
+        const QString meterId = QStringLiteral("meter");
+        const QString fixedId = QStringLiteral("fixed");
+        ContainerDocument pan = freeContainer(panId, kFirstRect);
+        ContainerDocument meter = freeContainer(meterId, kSecondRect);
+        ContainerDocument fixed = freeContainer(fixedId, QRect(0, 0, 300, 190));
+        fixed.locked = true;
+        pan.layout = ContentLayout::VerticalStack;
+        meter.layout = ContentLayout::VerticalStack;
+        ContentEntry view;
+        view.id = QStringLiteral("panItem");
+        view.typeId = QStringLiteral("view:panadapter");
+        pan.contents.append(view);
+        ContentEntry bar;
+        bar.id = QStringLiteral("meterItem");
+        bar.typeId = QStringLiteral("meter.sMeter");
+        meter.contents.append(bar);
+        QCOMPARE(rig.manager->commitWorkspace(workspace({pan, meter, fixed}), 0).status, CommitStatus::Saved);
+        QCOMPARE(storedGeometry(store, panId), kFirstRect);
+        QCOMPARE(storedGeometry(store, meterId), kSecondRect);
+        WorkspaceDocument draft = store.snapshot();
+        rig.manager->fitNewCanvasPanel(draft, panId);
+        QCOMPARE(draft.containers.first().geometry.size(), QSize(820, 400));
+        QVERIFY(!draft.containers.first().geometry.intersects(rig.shown(meterId)));
+        QCOMPARE(storedGeometry(store, panId), kFirstRect);
+        QVERIFY(rig.manager->tidyCanvas());
+        const QRect newPan = storedGeometry(store, panId);
+        const QRect newMeter = storedGeometry(store, meterId);
+        const QRect placed = storedGeometry(store, fixedId);
+        if (!preview) {
+            QCOMPARE(placed, fixed.geometry);
+        }
+        QCOMPARE(newMeter.width(), 600);
+        QCOMPARE(newPan.size(), QSize(820, 400));
+        QVERIFY(!newMeter.intersects(newPan));
+        QVERIFY(!placed.intersects(newPan));
+        QVERIFY(!placed.intersects(newMeter));
+        QVERIFY(rig.pane->rect().contains(newPan));
+        QVERIFY(rig.pane->rect().contains(newMeter));
+    }
+
+    void tidyFitsFourPanelsOnLaptop()
+    {
+        WorkspacePreview::setEnabledForTest(true);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("laptop.settings")));
+        ContainerWorkspaceStore store(settings);
+        Rig rig(store, QSize(1510, 785));
+        QVERIFY(rig.show());
+        ContainerDocument pan = freeContainer(QStringLiteral("pan"), QRect(0, 0, 720, 542));
+        ContentEntry view;
+        view.id = QStringLiteral("panItem");
+        view.typeId = QStringLiteral("view:panadapter");
+        pan.contents.append(view);
+        const ContainerDocument meter = freeContainer(QStringLiteral("meter"), QRect(726, 0, 600, 306));
+        const ContainerDocument wave = freeContainer(QStringLiteral("wave"), QRect(726, 312, 360, 300));
+        const ContainerDocument bench = freeContainer(QStringLiteral("bench"), QRect(1092, 312, 360, 300));
+        QCOMPARE(rig.manager->commitWorkspace(workspace({pan, meter, wave, bench}), 0).status,
+                 CommitStatus::Saved);
+        QCOMPARE(storedGeometry(store, pan.id), pan.geometry);
+        QVERIFY(rig.manager->tidyCanvas());
+        QCOMPARE(storedGeometry(store, pan.id).size(), QSize(820, 400));
+        QVector<QRect> occupied;
+        const WorkspaceDocument tidied = store.snapshot();
+        for (const ContainerDocument& panel : tidied.containers) {
+            QVERIFY(rig.pane->rect().contains(panel.geometry));
+            for (const QRect& other : occupied) {
+                QVERIFY(!other.intersects(panel.geometry));
+            }
+            occupied.append(panel.geometry);
+        }
+    }
+
+    void noRoomToTidyLeavesDocumentUntouched()
+    {
+        WorkspacePreview::setEnabledForTest(true);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("full.settings")));
+        ContainerWorkspaceStore store(settings);
+        Rig rig(store, kSmallPaneSize);
+        QVERIFY(rig.show());
+        const QRect full(QPoint(), kSmallPaneSize);
+        QCOMPARE(rig.manager->commitWorkspace(workspace({freeContainer(QStringLiteral("a"), full),
+                                                        freeContainer(QStringLiteral("b"), full)}), 0).status,
+                 CommitStatus::Saved);
+        const QByteArray before = ContainerDocumentCodec::encode(store.snapshot());
+        QVERIFY(!rig.manager->tidyCanvas());
+        QCOMPARE(ContainerDocumentCodec::encode(store.snapshot()), before);
+    }
+
 
     // Spec "The stacking bug", cause 1: restore runs before the pane has
     // its size.
@@ -424,6 +539,100 @@ private slots:
                                   kSaveTimeoutMs);
         // The pane it was placed in is saved with it.
         QCOMPARE(storedPane(store, QStringLiteral("a")), std::optional<QSize>(kPaneSize));
+    }
+
+    // Scale to Window: the layout follows the pane, proportions kept, and
+    // the content zooms with it. Nothing is saved for it.
+    void scaleToWindowScalesTheLayoutAndSavesNothing()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("scale.settings")));
+        ContainerWorkspaceStore store(settings);
+        Rig rig(store);
+        QVERIFY(rig.show());
+        const QRect wide(100, 80, 600, 250);
+        ContainerDocument a = freeContainer(QStringLiteral("a"), wide);
+        a.geometryPane = kPaneSize;
+        WorkspaceDocument document = workspace({a});
+        document.arrangement.scaleToWindow = true;
+        QCOMPARE(rig.manager->commitWorkspace(document, 0).status, CommitStatus::Saved);
+        QVERIFY(rig.settleCapture());
+        QVERIFY(rig.manager->canvasScaleToWindow());
+        QCOMPARE(rig.shown(QStringLiteral("a")), wide);
+        const QByteArray before = ContainerDocumentCodec::encode(store.snapshot());
+
+        // 0.8 of the layout's pane, both ways: everything at 0.8.
+        QVERIFY(rig.resizePane(QSize(800, 560)));
+        rig.manager->updateDockedPositions(rig.pane->width(), rig.pane->height());
+        QCOMPARE(rig.shown(QStringLiteral("a")), QRect(80, 64, 480, 200));
+        ContainerWidget* c = rig.manager->container(QStringLiteral("a"));
+        QCOMPARE(c->windowScale(), 0.8);
+        QCOMPARE(c->contentZoom(), 1.0);
+
+        // Wider than the layout's shape: the height sets the scale (0.5)
+        // and the layout is centred across.
+        QVERIFY(rig.resizePane(QSize(900, 350)));
+        rig.manager->updateDockedPositions(rig.pane->width(), rig.pane->height());
+        QCOMPARE(rig.shown(QStringLiteral("a")), QRect(50 + 200, 40, 300, 125));
+
+        // Never below half size: held inside the pane instead.
+        QVERIFY(rig.resizePane(QSize(300, 200)));
+        rig.manager->updateDockedPositions(rig.pane->width(), rig.pane->height());
+        // QCOMPARE binds by reference. Materialize the constexpr locally
+        // so MinGW never needs to import a data symbol from the GUI DLL.
+        constexpr double kExpectedFloor = ContainerManager::kMinWindowScale;
+        QCOMPARE(c->windowScale(), kExpectedFloor);
+        QCOMPARE(rig.shown(QStringLiteral("a")).width(), 300);
+        QVERIFY2(rig.pane->rect().contains(rig.shown(QStringLiteral("a"))), "a is wholly inside the pane");
+
+        QVERIFY(rig.resizePane(kPaneSize));
+        rig.manager->updateDockedPositions(rig.pane->width(), rig.pane->height());
+        QCOMPARE(rig.shown(QStringLiteral("a")), wide);
+        QVERIFY(rig.settleCapture());
+        QCOMPARE(ContainerDocumentCodec::encode(store.snapshot()), before);
+
+        // Off again: shown at its place as without it, at zoom 1.
+        rig.manager->setCanvasScaleToWindow(false);
+        QVERIFY(!rig.manager->canvasScaleToWindow());
+        QVERIFY(rig.resizePane(QSize(800, 560)));
+        rig.manager->updateDockedPositions(rig.pane->width(), rig.pane->height());
+        QCOMPARE(c->windowScale(), 1.0);
+        QCOMPARE(rig.shown(QStringLiteral("a")).size(), wide.size());
+    }
+
+    // Scale to Window: a drag on the scaled layout is saved at the layout's
+    // own size, with the layout's pane, so the rest of it stays put.
+    void dragOnAScaledLayoutIsSavedAtTheLayoutsSize()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("scaledrag.settings")));
+        ContainerWorkspaceStore store(settings);
+        Rig rig(store);
+        QVERIFY(rig.show());
+        const QRect wide(100, 80, 600, 250);
+        ContainerDocument a = freeContainer(QStringLiteral("a"), wide);
+        a.geometryPane = kPaneSize;
+        WorkspaceDocument document = workspace({a});
+        document.arrangement.scaleToWindow = true;
+        QCOMPARE(rig.manager->commitWorkspace(document, 0).status, CommitStatus::Saved);
+        QVERIFY(rig.settleCapture());
+        QVERIFY(rig.resizePane(QSize(800, 560)));
+        rig.manager->updateDockedPositions(rig.pane->width(), rig.pane->height());
+        QCOMPARE(rig.shown(QStringLiteral("a")), QRect(80, 64, 480, 200));
+
+        auto* bar = rig.manager->container(QStringLiteral("a"))->findChild<QWidget*>(QStringLiteral("containerTitleBar"));
+        QVERIFY(bar);
+        dragBy(bar, QPoint(40, 32));
+        QCOMPARE(rig.shown(QStringLiteral("a")), QRect(120, 96, 480, 200));
+        QVERIFY(rig.settleCapture());
+        QTRY_COMPARE_WITH_TIMEOUT(storedGeometry(store, QStringLiteral("a")), wide.translated(50, 40),
+                                  kSaveTimeoutMs);
+        QCOMPARE(storedPane(store, QStringLiteral("a")), std::optional<QSize>(kPaneSize));
+        // Still shown where it was dropped.
+        rig.manager->updateDockedPositions(rig.pane->width(), rig.pane->height());
+        QCOMPARE(rig.shown(QStringLiteral("a")), QRect(120, 96, 480, 200));
     }
 
     // A press and release with no move re-bases nothing, even while the

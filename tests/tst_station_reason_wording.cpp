@@ -81,6 +81,10 @@
 // 2026-11-16: A recording's name refused as a Windows reserved name
 // inserts the name typed (stem). J.J. Boyd (KG4VCF), AI-assisted via
 // Anthropic Claude Code.
+// 2026-12-07: DIY voltage and current calibration (PR 840): RadioModel's
+// diySensorsUnavailableReason is placed on the app side, the window's own
+// reason its Calibration tab's DIY group is disabled. J.J. Boyd (KG4VCF),
+// AI-assisted via Anthropic Claude Code.
 //
 // 2026-11-16: Recording plan Task 21: the recorder's size refusal in
 // RecordingsFacade::applySettingsChange.
@@ -135,6 +139,10 @@
 //                                    AI-assisted via Anthropic Claude Code.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07  Simo / IU3QEZ       Zero beat: the service's refusals
+//                                    scanned, the zeroBeat forward named,
+//                                    and the window's reason for an older
+//                                    Core. AI-assisted via Anthropic Claude Code.
 //   2026-11-22  J.J. Boyd / KG4VCF  txProfile.import's
 //                                    importTxProfileForStation (CI fix);
 //                                    then TxProfileFile.cpp, and
@@ -1423,6 +1431,9 @@ const QList<ReasonSource>& reasonSources()
           // (both scanned below) or RadioModel.cpp's on-air words.
           QStringLiteral("m_radioModel->requestStartLevelCalibration( "
                          "static_cast<float>(levelDbm), frequencyHz, sliceId)"),
+          // Zero beat: RadioModel::requestZeroBeat's refusal, worded in
+          // ZeroBeatService.cpp (scanned below).
+          QStringLiteral("m_radioModel->requestZeroBeat(sliceId)"),
           // iPhone app Task 73: StationServer::changeRefusal (slice control plan
           // Task 2; was sliceRefusal), scanned there.
           QStringLiteral("m_sliceAccess(m_requester, sliceId)"),
@@ -1477,6 +1488,11 @@ const QList<ReasonSource>& reasonSources()
           "RX1_", "DspOptionsBufferSizePhoneRx"},
          2, {},
          {QStringLiteral("m_run->start(levelDbm, frequencyHz)"), QStringLiteral("refused")}},
+        // Zero beat: the service's refusals, sent as zeroBeat's result.
+        {"src/core/ZeroBeatService.cpp", {},
+         {// ZeroBeatRIT's stored values, never shown.
+          "True", "False"},
+         6},
         {"src/core/safety/TxRefusal.cpp", {}, {}, 15,
          {QStringLiteral("holderName"), QStringLiteral("holderShortName")},
          {QStringLiteral("reason"), QStringLiteral("std::move(text)"),
@@ -2154,6 +2170,9 @@ const QList<ReasonSource>& reasonSources()
           // refusals, constants of this file checked in
           // notchConstantsArePlain below.
           QStringLiteral("text"), QStringLiteral("result.reason"),
+          // onBandButtonClicked forwards the shared-stream refusal. The
+          // retuneRefusalFor entry above checks its text and allocator reason.
+          QStringLiteral("retuneRefusalFor(slice, targetHz)"),
           // R-R3-49 / R-IOS-18: paProfileActionForStation's name check, its
           // literals in that function.
           QStringLiteral("nameRefusal(name)"),
@@ -2402,6 +2421,11 @@ const QList<AppSideReason>& appSideReasons()
         // radio without the switch, the window's own words.
         {"src/models/RadioModel.cpp", "hfPaSwitchUnavailableReason",
          "a window's own reason Disable HF PA is disabled on this radio"},
+        // DIY voltage and current calibration (PR 840): why the DIY group
+        // on this window's own Calibration tab is disabled; no verb sends
+        // it.
+        {"src/models/RadioModel.cpp", "diySensorsUnavailableReason",
+         "a window's own reason its DIY voltage and current sensors are disabled"},
         {"src/core/session/IStationLink.h", "stationCatUnavailableReason",
          "a remote window's own reason when its Core cannot take the request"},
         {"src/core/cat/CatControl.cpp", "unavailableReason",
@@ -2486,6 +2510,9 @@ const QList<AppSideReason>& appSideReasons()
         // Level Cal fix wave: a slice on the other ADC's preamp choice on a
         // Core without stepAtt's rx2PreampMode.
         {"src/core/session/IStationLink.h", "rx2PreampModeUnavailableReason",
+         "a remote window's own reason when its Core cannot take the request"},
+        // Zero beat: a remote window's zero beat on a Core without zeroBeat.
+        {"src/core/session/IStationLink.h", "zeroBeatUnavailableReason",
          "a remote window's own reason when its Core cannot take the request"},
         // R-SPK-06 / R-SPK-14: the radio speaker (RADIO and the amplifier
         // choice) on a Core without radioSpeakerVersion 1.

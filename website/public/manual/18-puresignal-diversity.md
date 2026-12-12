@@ -88,6 +88,27 @@ The desktop caption explains memory behavior: **Memory (left-click recall, right
 
 On phone/iPad, open **Tools > Diversity**. Its **Diversity** switch controls Slice A, and **Phase** and **Gain** sliders expose the same ranges and values. **Sensitivity pattern** is the Core-provided response display. The mobile page has a **Store** switch: turn it on to make the next memory tap store the current phase/gain; with Store off, a tap recalls. It offers **M1** through **M8**. Phone memories are saved on that phone per band; desktop memories persist on that computer per band. Check the switch and displayed values before tapping a slot. If the Core pauses diversity or refuses a change, read its reason and confirm the desktop/Core status before continuing. The phone does not create a separate diversity receiver or calculate an independent radar response.
 
+### Check what the antenna mix is doing
+
+Choose a steady signal that both antennas receive. Note the current phase
+and gain so you can put them back. While diversity is engaged, the pan for
+that receiver, new waterfall rows and the **Max Bin** meter show the
+combined signal. A second pan on an independent receiver keeps its own
+input. If you use a remote window, update the Core too.
+
+The **Sensitivity pattern** shows how the two inputs combine at the
+selected phase and gain. Use the trace and **Max Bin** to check the
+signal you are receiving. The desktop still uses the primary antenna
+for the spectrum measurements that guide **AGC-T AUTO** and **RXL**.
+Their readings can stay steady while the signal fades on the pan.
+
+Vary phase slowly and listen while watching the signal. It may grow or
+fade as the two signals add or cancel. A deep minimum is easier to see
+when the two inputs have similar levels. If nothing changes, check the
+status line, the slice and the signal at each antenna. Record the radio
+model, firmware, Core and desktop versions, meter mode and the changes
+you heard and saw when reporting a problem.
+
 ## Troubleshoot without bypassing a gate
 
 If PureSignal is missing, check the connected radio identity and Core catalog. If an action is held, read its explicit reason, confirm the TX owner and off-air/readiness conditions, and use [Set up and transmit](05-transmit.md) to restore a safe state. If feedback is poor, unkey and inspect the station's feedback wiring, sample level and compatible hardware procedure. If correction does not appear, read the action status and calibrate only after the physical path is known. If the asset manager rejects a correction, verify identity and compatibility; do not bypass the catalog.

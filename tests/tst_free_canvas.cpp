@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original free Canvas native interaction and transaction tests.
 // Modification history (NereusSDR):
+//   2026-12-10 - Container zoom scales a free canvas's objects, the
+//                 logical rects kept. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-26 — Skip the GPU frame cases where QRhi is unavailable by
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include <QtTest>
@@ -53,6 +56,24 @@ ContentEntry signal(ContainerContentRegistry& registry,int source) {
 class TstFreeCanvas final : public QObject {
     Q_OBJECT
 private slots:
+    // Container zoom (the corner grip, and Scale to Window) shows a free
+    // canvas's objects scaled; their logical rects, what is saved, stay.
+    void containerZoomScalesFreeCanvasObjects() {
+        ContainerContentRegistry registry;ContainerDocument c;c.id="zoomed";c.layout=ContentLayout::FreeCanvas;
+        auto e=signal(registry,0);e.setFreeCanvasRect(QRectF(0,0,400,100));c.contents={e};
+        ContainerContentHost host(registry);host.reconcile(c);host.resize(900,400);host.show();QCoreApplication::processEvents();
+        auto* scene=host.findChild<FreeCanvasSurface*>();QVERIFY(scene);
+        QWidget* view=nullptr;for(auto* w:scene->findChildren<QWidget*>()) {if(w->property("freeCanvasEntryId").toString()==e.id) {view=w;break;}}
+        QVERIFY(view);
+        QCOMPARE(scene->scale(),1.0);QCOMPARE(view->size(),QSize(400,100));
+        host.setContentZoom(1.5);QCoreApplication::processEvents();
+        QCOMPARE(scene->scale(),1.5);QCOMPARE(view->size(),QSize(600,150));
+        QCOMPARE(scene->logicalRect(e.id),QRectF(0,0,400,100));
+        host.reconcile(c);QCoreApplication::processEvents();
+        QCOMPARE(scene->scale(),1.5);QCOMPARE(view->size(),QSize(600,150));
+        host.setContentZoom(1.0);QCoreApplication::processEvents();
+        QCOMPARE(view->size(),QSize(400,100));
+    }
     void nativeProjectionPresentationSurvivesReconcile_data() {
         QTest::addColumn<bool>("checkMargin");QTest::newRow("physical-boundary")<<false;QTest::newRow("full-scroll-margin")<<true;
     }

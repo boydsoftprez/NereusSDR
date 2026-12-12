@@ -9,6 +9,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Persist the latest gain until AGC-T arrives.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Preserve a Max Gain edit across an early band save.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Honor a repeated AGC-T request after a gain write.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Keep SWL and GEN memories separate across tuning and restore.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-14 - Receive leveler settings: RX Leveler by Brian Sutton
 //                (W4KZO), AI-assisted via xAI Grok; maximum cut in place
 //                of pause hold and the live gain reading.
@@ -390,6 +398,7 @@
 #include "SliceModel.h"
 
 #include "Band.h"
+#include "BandDefaults.h"
 #include "core/AppSettings.h"
 #include "core/ControlRanges.h"
 #include "core/CwTypes.h"
@@ -486,11 +495,27 @@ SliceModel::~SliceModel() = default;
 
 void SliceModel::setFrequency(double freq)
 {
+    const auto* radio = qobject_cast<const RadioModel*>(parent());
+    if (radio && !(m_stationApplyProbe && m_stationApplyProbe())
+        && (m_bandViewActive || (BandPlanManager::limitTuning() && BandPlanManager::showEdges()))) {
+        const auto& manager = radio->bandPlanManager();
+        const auto edges = m_bandViewActive ? manager.bandViewEdgesHz(frequency()) : std::nullopt;
+        freq = edges ? std::clamp(freq, edges->first, edges->second)
+                     : manager.limitTuningHz(frequency(), freq);
+        if (!m_bandViewFollowsTuning) {
+            freq = radio->limitCtunTuningHz(streamIndex(), freq);
+        }
+    }
+    setFrequencyIgnoringBandPlan(freq);
+}
+
+void SliceModel::setFrequencyIgnoringBandPlan(double freq, std::optional<Band> memory)
+{
     if (holdsListenerWrite(frequency(), freq)) { return; }
     // 3G-10 S2.9: client-side lock guard. When locked, setFrequency is a
     // no-op — prevents accidental tuning. The hardware VFO is not changed.
     if (m_locked) { return; }
-    applyFrequency(freq);
+    applyFrequency(freq, memory);
 }
 
 bool SliceModel::applyStationFrequency(double freq)
@@ -527,8 +552,21 @@ bool SliceModel::holdForListener()
     return true;
 }
 
-void SliceModel::applyFrequency(double freq)
+void SliceModel::applyFrequency(double freq, std::optional<Band> memory)
 {
+    // Select the receiver memory before frequencyChanged can queue a save.
+    // GEN can be recalled inside a shortwave range (its seed is in 22m).
+    // Keep an explicit choice within that range, even at the very same
+    // frequency. Ordinary tuning into a new range follows the grid.
+    if (memory) {
+        m_receiverBand = *memory;
+    } else {
+        const Band grid = BandDefaults::bandGridBandFromFrequency(freq);
+        if (m_receiverBand != Band::GEN
+            || grid != BandDefaults::bandGridBandFromFrequency(m_frequency)) {
+            m_receiverBand = grid;
+        }
+    }
     if (!qFuzzyCompare(m_frequency, freq)) {
         const QPointer<SliceModel> self(this);
         m_frequency = freq;
@@ -778,12 +816,8 @@ void SliceModel::setDspMode(DSPMode mode)
     // F1, NereusSDR's own default).  Mirrors
     // Thetis preset[m].LastFilter (console.cs:14653-14671 [v2.10.3.13]).
     //
-    // Band is computed from the slice's current frequency rather than read
-    // off PanadapterModel, so SliceModel stays decoupled from the
-    // panadapter (no signal subscription needed).  bandFromFrequency
-    // returns the same Band PanadapterModel uses, so the keyspace is
-    // shared between the panadapter band-crossing save path (RadioModel
-    // signal handler) and this mode-change save path.
+    // Use the same receiver memory as RadioModel's delayed save. The
+    // hardware band alone would store every SWL mode filter under GEN.
     // bandModePrefix() lives in the anonymous namespace later in this
     // file; reach it via a forward-declared helper to keep the source
     // order stable.  Same with AppSettings::save -- we don't call it
@@ -797,7 +831,7 @@ void SliceModel::setDspMode(DSPMode mode)
         low  = pair.first;
         high = pair.second;
     } else if (modeChanged) {
-        const Band currentBand = bandFromFrequency(m_frequency);
+        const Band currentBand = m_receiverBand;
         // 1. Save current filter under (currentBand, OLD mode)
         const QString oldPrefix =
             QStringLiteral("Slice%1/Band%2/Mode%3/")
@@ -1302,7 +1336,8 @@ void SliceModel::setRfGain(int gain)
     constexpr int kAgcTopMinDb = -20;
     constexpr int kAgcTopMaxDb = 120;
     gain = std::clamp(gain, kAgcTopMinDb, kAgcTopMaxDb);
-    if (m_rfGain != gain) {
+    // While Setup's reply is queued the displayed RF value can be stale.
+    if (m_rfGain != gain || (m_pendingGain == PendingGain::Setup && gain != m_agcMaxGain)) {
         m_rfGain = gain;
         emit rfGainChanged(gain);
     }
@@ -1943,7 +1978,10 @@ void SliceModel::setFmsqThresh(double dB)
 void SliceModel::setAgcThreshold(int dBu)
 {
     if (holdsListenerWrite(agcThreshold(), dBu)) { return; }
-    if (m_agcThreshold != dBu) {
+    m_pendingGain = PendingGain::None;
+    m_hasAgcThreshold = true;
+    if (m_agcThreshold != dBu || m_agcThresholdStale) {
+        m_agcThresholdStale = false;
         m_agcThreshold = dBu;
         emit agcThresholdChanged(dBu);
     }
@@ -2522,7 +2560,9 @@ void SliceModel::copyReceiverSettingsFrom(const SliceModel& source)
     }
     setFilter(source.filterLow(), source.filterHigh());
     // Same order as restoreFromSettings: the threshold before AGC-T AUTO.
-    setAgcThreshold(source.agcThreshold());
+    if (source.hasAgcThreshold()) {
+        setAgcThreshold(source.agcThreshold());
+    }
     setAgcHang(source.agcHang());
     setAgcSlope(source.agcSlope());
     setAgcAttack(source.agcAttack());
@@ -3586,6 +3626,21 @@ QString boolStr(bool v) { return v ? QStringLiteral("True") : QStringLiteral("Fa
 
 } // namespace
 
+Band SliceModel::memoryForRestore(double frequencyHz) const
+{
+    const Band grid = BandDefaults::bandGridBandFromFrequency(frequencyHz);
+    // A layout holds the VFO, not the grid button. Preserve a saved GEN
+    // choice at this frequency, including profiles predating SWL memories.
+    if (!hasPerBandState(grid)
+        && (!hasSettingsFor(grid) || loadLastBandFromSettings(m_sliceIndex) == Band::GEN)) {
+        const QString key = bandPrefix(m_sliceIndex, Band::GEN) + QStringLiteral("Frequency");
+        if (qFuzzyCompare(AppSettings::instance().value(key).toDouble(), frequencyHz)) {
+            return Band::GEN;
+        }
+    }
+    return grid;
+}
+
 bool SliceModel::restoreReceiveState(double frequencyHz, DSPMode mode)
 {
     // ReceiveLayoutStore validates descriptors before they reach this seam,
@@ -3619,7 +3674,7 @@ bool SliceModel::restoreReceiveState(double frequencyHz, DSPMode mode)
         }
     }
 
-    const Band manifestBand = bandFromFrequency(frequencyHz);
+    const Band manifestBand = memoryForRestore(frequencyHz);
     auto& settings = AppSettings::instance();
     const QString legacyPrefix = bandPrefix(m_sliceIndex, manifestBand);
     bool legacyModeMatchesManifest = false;
@@ -3648,7 +3703,8 @@ bool SliceModel::restoreReceiveState(double frequencyHz, DSPMode mode)
     // setters: a saved Locked flag must not veto the seed, and setDspMode()
     // can create a RADE channel.
     m_frequency = frequencyHz;
-    m_currentBand = manifestBand;
+    m_currentBand = bandFromFrequency(frequencyHz);
+    m_receiverBand = manifestBand;
     m_dspMode = mode;
     if (isRade2DspMode(mode) && !radio->radeV2Enabled()) {
         radio->beginRadeStart(m_sliceIndex);
@@ -3757,6 +3813,27 @@ int SliceModel::savedSampleRateHz() const
     return ok && rate > 0 ? rate : 0;
 }
 
+std::optional<int> SliceModel::storedAgcThreshold(Band band) const
+{
+    const auto& settings = AppSettings::instance();
+    const auto key = bandPrefix(m_sliceIndex, band) + QStringLiteral("AgcThreshold");
+    if (!settings.contains(key)) { return std::nullopt; }
+    return settings.value(key).toInt();
+}
+
+std::optional<int> SliceModel::pendingMaxGain(Band band) const
+{
+    // A save can precede the lane reply. Distinguish that case from a
+    // pristine receiver, which also has Max Gain but no threshold yet.
+    const auto key = bandPrefix(m_sliceIndex, band) + QStringLiteral("AgcPendingMaxGain");
+    bool ok = false;
+    const int gain = AppSettings::instance().value(key).toInt(&ok);
+    if (!ok || gain < -20 || gain > 120 || storedAgcThreshold(band)) {
+        return std::nullopt;
+    }
+    return gain;
+}
+
 void SliceModel::restoreFromSettingsForBandChange(Band band)
 {
     const QScopedValueRollback<bool> keepStep(m_keepStepOnRestore, true);
@@ -3786,7 +3863,15 @@ QList<QPair<QString, QVariant>> SliceModel::captureBandSettings(Band band) const
 
     // ── Per-band DSP state ────────────────────────────────────────────────────
     values.append({bp + QStringLiteral("Frequency"),    m_frequency});
-    values.append({bp + QStringLiteral("AgcThreshold"), m_agcThreshold});
+    // An invalid value removes the superseded key in both save paths.
+    if (m_pendingGain != PendingGain::None) {
+        const int top = m_pendingGain == PendingGain::Setup ? m_agcMaxGain : m_rfGain;
+        values.append({bp + QStringLiteral("AgcThreshold"), QVariant()});
+        values.append({bp + QStringLiteral("AgcPendingMaxGain"), top});
+    } else if (m_hasAgcThreshold) {
+        values.append({bp + QStringLiteral("AgcThreshold"), m_agcThreshold});
+        values.append({bp + QStringLiteral("AgcPendingMaxGain"), QVariant()});
+    }
     values.append({bp + QStringLiteral("AgcHang"),      m_agcHang});
     values.append({bp + QStringLiteral("AgcSlope"),     m_agcSlope});
     values.append({bp + QStringLiteral("AgcAttack"),    m_agcAttack});
@@ -3849,7 +3934,11 @@ void SliceModel::saveToSettings(Band band)
     auto& s = AppSettings::instance();
     const QString sp = slicePrefix(m_sliceIndex);
     for (const QPair<QString, QVariant>& value : captureBandSettings(band)) {
-        s.setValue(value.first, value.second);
+        if (value.second.isValid()) {
+            s.setValue(value.first, value.second);
+        } else if (s.contains(value.first)) {
+            s.remove(value.first);
+        }
     }
 
     // ── Session state (band-agnostic) ─────────────────────────────────────────
@@ -4063,11 +4152,11 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
         // locked slice never reaches here: RadioModel refuses it first.
         const double savedFrequency = s.value(bp + QStringLiteral("Frequency")).toDouble();
         if (!holdsListenerWrite(frequency(), savedFrequency)) {
-            applyFrequency(savedFrequency);
+            applyFrequency(savedFrequency, band);
         }
     }
-    if (s.contains(bp + QStringLiteral("AgcThreshold"))) {
-        setAgcThreshold(s.value(bp + QStringLiteral("AgcThreshold")).toInt());
+    if (const auto threshold = storedAgcThreshold(band)) {
+        setAgcThreshold(*threshold);
     }
     if (s.contains(bp + QStringLiteral("AgcHang"))) {
         setAgcHang(s.value(bp + QStringLiteral("AgcHang")).toInt());
@@ -4459,8 +4548,14 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
     if (s.contains(sp + QStringLiteral("AfGain"))) {
         setAfGain(s.value(sp + QStringLiteral("AfGain")).toInt());
     }
-    if (s.contains(sp + QStringLiteral("RfGain"))) {
-        setRfGain(s.value(sp + QStringLiteral("RfGain")).toInt());
+    if (const auto gain = pendingMaxGain(band)) {
+        m_pendingGain = PendingGain::Rf;
+        m_hasAgcThreshold = false;
+        setRfGain(*gain);
+    } else if (s.contains(sp + QStringLiteral("RfGain"))) {
+        // Replaying an unchanged session value is not an operator edit.
+        const int saved = s.value(sp + QStringLiteral("RfGain")).toInt();
+        if (saved != m_rfGain) { setRfGain(saved); }
     }
     // The antennas are not restored here. The old Slice<N>/RxAntenna and
     // TxAntenna keys held one label for the whole slice, so restoring a band
@@ -4666,6 +4761,12 @@ std::optional<Band> SliceModel::loadLastBandFromSettings(int sliceIndex)
     // against that so a corrupted key doesn't silently land on GEN.
     const Band parsed = bandFromName(name);
     if (parsed == Band::GEN && name != QLatin1String("GEN")) {
+        // bandFromName is for hardware bands. LastBand also records the
+        // canonical shortwave keys written by saveToSettings.
+        for (int i = static_cast<int>(Band::SwlFirst); i <= static_cast<int>(Band::SwlLast); ++i) {
+            const Band swl = static_cast<Band>(i);
+            if (name == bandKeyName(swl)) { return swl; }
+        }
         return std::nullopt;
     }
     return parsed;

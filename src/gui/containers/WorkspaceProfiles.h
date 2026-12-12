@@ -30,6 +30,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-10 - copyContainerTo: a container, whole, into another profile at
+//                 the same place. Brian Sutton (W4KZO), AI-assisted via
+//                 Claude Code / Opus 5.5.
+//   2026-12-04 - Pan container plan phase 4: createBlank, an Empty profile
+//                 with the main pan area off (a blank canvas), and the summary
+//                 says when a profile has no main pan area. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-08 - Review fixes: settled suppression lift, checked
 //                 restores, Stale reload, validated import; the lift runs on
 //                 the manager. J.J. Boyd (KG4VCF),
@@ -89,6 +96,9 @@ public:
         Status status = Status::Ok;
         QString error;
         QString id;   // the profile created or acted on
+        // copyContainerTo: one-of-a-kind views the target already shows,
+        // left out of the copy (their titles).
+        QStringList skipped;
         bool ok() const { return status == Status::Ok; }
     };
 
@@ -124,8 +134,17 @@ public:
     // the live arrangement and becomes active; the old one keeps what it
     // last saved.
     Result createEmpty(const QString& name);
+    // Pan container plan phase 4: Empty with the main pan area off -- one
+    // window with nothing placed and no panadapters of its own. Pans come
+    // back only as Panadapter items in containers the operator adds.
+    Result createBlank(const QString& name);
     Result createFromCurrent(const QString& name);
     Result duplicate(const QString& id, const QString& name);
+    // Copies a container of the live workspace, whole (its frame, place,
+    // look and contents), into another profile without switching to it.
+    // The copy gets new ids and keeps the original's place. A one-of-a-kind
+    // applet the target already shows is left out; Result::skipped names it.
+    Result copyContainerTo(const QString& containerId, const QString& targetId);
     Result rename(const QString& id, const QString& name);
     // The last profile cannot be removed. Removing the active profile
     // switches to its neighbour first.
@@ -162,6 +181,7 @@ private:
     // to do so is logged.
     void restoreLive(const WorkspaceProfile& previous);
     WorkspaceDocument emptyFrom(const WorkspaceDocument& current) const;
+    Result createWithout(const QString& name, bool panAreaHidden);
     QString newId() const;
     QDateTime now() const;
     int indexOf(const QString& id) const;

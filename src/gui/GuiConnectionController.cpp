@@ -10,6 +10,8 @@
 // token sign-in and is saved with its identity from then on.
 // 2026-10-01: Authenticated Core address inventory and reconnect learning.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex. NereusSDR-original.
+// 2026-12-06: the model the radio is treated as, for "Connected as".
+// DH1KLM, AI-assisted via OpenAI Codex.
 // 2026-10-16: The Core's explicit empty address list clears its saved Core
 // addresses, and the reached ones it no longer names, but for the one in
 // use. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -22,6 +24,7 @@
 #include "core/security/StationLabel.h"
 
 #include "core/AppSettings.h"
+#include "core/HardwareProfile.h"
 #include "core/security/ClientDeviceIdentity.h"
 #include "core/security/StationIdentity.h"
 #include "core/session/StationClient.h"
@@ -458,10 +461,15 @@ void GuiConnectionController::refresh()
                  == ConnectionPanel::StatePill::Online) {
             state = radio.inUse ? tr("In use") : tr("Available");
         }
+        auto configuredModel = AppSettings::instance().modelOverride(radio.macAddress);
+        if (configuredModel == HPSDRModel::FIRST) { configuredModel = radio.modelOverride; }
+        if (configuredModel == HPSDRModel::FIRST) { configuredModel = defaultModelForBoard(radio.boardType); }
+        const auto effectiveModel = connected ? model->hardwareProfile().model : configuredModel;
         rows.append({QStringLiteral("radio:") + it.key(), ConnectionTargetKind::LocalRadio,
             radio.name.isEmpty() ? radio.displayName() : radio.name, tr("This computer's Core"),
             radio.address.toString(), state, !connected, true,
-            AppSettings::instance().savedRadio(it.key()).has_value()});
+            AppSettings::instance().savedRadio(it.key()).has_value(), false,
+            QString::fromLatin1(displayName(effectiveModel))});
     }
     for (const SavedCoreTarget& target : m_store.targets()) {
         const bool selected = current.savedId == target.id;
@@ -1021,9 +1029,10 @@ void GuiConnectionController::editRadio(const QString& mac)
     AddCustomRadioDialog& editor = *editorOwner.get();
     const auto saved = AppSettings::instance().savedRadio(mac);
     if (!mac.isEmpty()) {
-        const RadioInfo info = m_radios.contains(mac) ? m_radios.value(mac)
+        RadioInfo info = m_radios.contains(mac) ? m_radios.value(mac)
             : saved ? saved->info : RadioInfo{};
         if (info.macAddress.isEmpty()) { return; }
+        if (saved) { info.modelOverride = saved->info.modelOverride; }
         editor.setEditTarget(info, saved ? saved->pinToMac : false, saved ? saved->autoConnect : false);
     }
     if (editor.exec() != QDialog::Accepted) { return; }
@@ -1031,6 +1040,7 @@ void GuiConnectionController::editRadio(const QString& mac)
     AppSettings& settings = AppSettings::instance();
     if (!mac.isEmpty() && radio.macAddress != mac) { settings.forgetRadio(mac); m_radios.remove(mac); }
     settings.saveRadio(radio, editor.pinToMac(), editor.autoConnect());
+    settings.setModelOverride(radio.macAddress, radio.modelOverride);
     if (!settings.save()) { m_selector->setNotice(tr("The local radio could not be saved.")); }
     m_radios.insert(radio.macAddress, radio);
     refresh();

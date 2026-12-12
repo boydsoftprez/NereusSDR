@@ -773,6 +773,29 @@ private slots:
 #endif
     }
 
+    void diversitySwitchRetiresOnlyItsOwnQueuedFrames()
+    {
+        FftEnginePool pool;
+        FFTEngine* first = pool.engineForStream(0);
+        FFTEngine* other = pool.engineForStream(1);
+        QSignalSpy frames(&pool, &FftEnginePool::fftFrameReady);
+        for (int stream : {0, 1}) {
+            FFTEngine* engine = pool.engineForStream(stream);
+            QMetaObject::invokeMethod(engine, [engine, stream]() {
+                emit engine->fftReadyLinear(stream, {1.0f}, 1.0, 0.0,
+                                            engine->inputGeneration());
+            }, Qt::BlockingQueuedConnection);
+        }
+        pool.resetStreamInput(0);
+        QTRY_COMPARE(first->inputGeneration(), quint64(1));
+        QTRY_COMPARE(frames.count(), 1);
+        QCOMPARE(frames.at(0).at(0).toInt(), 1);
+        QCOMPARE(other->inputGeneration(), quint64(0));
+        pool.resetInputHistoryAll();
+        QTRY_COMPARE(first->inputGeneration(), quint64(2));
+        QTRY_COMPARE(other->inputGeneration(), quint64(2));
+    }
+
     void destroysSafelyWithPendingWorkQueued()
     {
         auto* pool = new FftEnginePool;

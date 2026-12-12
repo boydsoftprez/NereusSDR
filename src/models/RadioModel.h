@@ -12,6 +12,22 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Publish the display route with its diversity pair.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Guard tagged TUNE cancellation during acceptance over MOX.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-06 - Home-built (DIY) voltage and current sensors (rework of PR
+//                 840 by DH1KLM): diySensorsUnavailableReason,
+//                 diySensorsActive and paRowAmps; paReadings converts the
+//                 user ADC readings with the operator's calibration from
+//                 CalibrationController (convertToVolts / convertToAmps);
+//                 a window's change applies on the Core at once (the "diy"
+//                 hardware reload). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-07 - Zero beat: zeroBeatAvailable, requestZeroBeat (the Core's
+//                ZeroBeatService locally, the zeroBeat verb in a remote
+//                window) and zeroBeatRefused. Simo (IU3QEZ), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-11-30 - spectrumFeedHold: the desktop spectrum's I/Q held per
 //                stream into blocks of about 4 ms (I/Q handoff plan Task 3).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -27,6 +43,13 @@
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-17 - importTxProfileForStation (transmitSettingsVersion 17).
 //                Brian Sutton (W4KZO), AI-assisted via xAI Grok.
+//   2026-11-26 - newSliceBandNotUsed: New Slice's Band had no free
+//                receiver; a remote window hears it from the Core
+//                (reportStationNewSliceBandNotUsed). J.J. Boyd (KG4VCF),
+//                AI tooling Claude Code / Opus 5.5.
+//   2026-11-24 - A new receiver applies the Core's New Slice choices
+//                after the copy. NereusSDR-original. Brian Sutton (W4KZO),
+//                AI-assisted via xAI Grok.
 //   2026-11-05 - A newly added receiver starts with RIT and XIT off, on a
 //                letter used before too; a restored receiver keeps its own.
 //                NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
@@ -1108,6 +1131,7 @@ namespace NereusSDR { class VoltsAmpsLog; }
 // Receive leveler tests, friends below (global scope, as QtTest declares them).
 class TestDsrRewind;
 class TstAudioEngineRxLeveler;
+class TstRemoteFftProduction;
 
 namespace NereusSDR {
 
@@ -1660,6 +1684,10 @@ public:
     /// Band stack plan Task 6: the Core refused a bandStack.* verb. Routed to
     /// stationBandStackRefused, which RemoteBandStackAccess turns into refused().
     void reportStationBandStackRefused(const QString& reason);
+    /// PR 816 final review: the Core's newSliceBand notice, for a slice
+    /// this remote window added. Emits newSliceBandNotUsed, as a local
+    /// window's addSlice does; nothing in a window running its own radio.
+    void reportStationNewSliceBandNotUsed(int sliceId, const QString& reason);
 
     /// R-R3-47 / R-R3-22 / R-R3-48: the Core refused an accessory request,
     /// with its own reason. `device` says what it was about: "pgxl",
@@ -2186,6 +2214,19 @@ public:
         bool supply = false;   // true: supply volts ("PSU"), else PA volts ("PA")
     };
     PaRowVolts paRowVolts() const;
+    // Home-built (DIY) voltage and current sensors on the user analog
+    // inputs (CalibrationController's DIY calibration). Empty when this
+    // radio can use them; otherwise the plain reason it cannot: no radio,
+    // the Hermes Lite 2 (its first user reading is its own PA current), or
+    // a radio that senses its own PA current (HasAmps). In a remote window
+    // it is about the Core's radio.
+    QString diySensorsUnavailableReason() const;
+    // True when the radio can use them and they are turned on for it.
+    bool diySensorsActive() const;
+    // The PA row's amps, as the System tile shows them: the PA current only
+    // while DIY sensors are active (JJ, 2026-12-06: radios that report PA
+    // current natively keep their row as it was), absent otherwise.
+    std::optional<double> paRowAmps() const;
     // Remote window only: the Core's latest readings, or all absent when
     // its telemetry is out of date or the session ended.
     void applyCorePaReadings(const PaReadings& readings);
@@ -2952,6 +2993,7 @@ public:
     /// iPhone app Task 74: the placement policy's state, read to plan a pan
     /// move or a take on a copy before anything changes.
     const NereusSDR::SliceStreamAllocator& streamAllocator() const { return m_streamAllocator; }
+    double limitCtunTuningHz(int streamIndex, double requestedHz) const;
     /// iPhone app Task 74 (ruling 6.9): the slice cap every device shares.
     int sliceCapForDevices() const { return sliceChannelLimit(); }
 
@@ -3446,7 +3488,10 @@ public:
     // `newReceiver` is for a slice someone asked for (+RX, a device's
     // request). It is a copy of the slice the operator is on, with lock,
     // mute, RIT and XIT off, and reads nothing the letter saved; with no
-    // slice to copy it opens on defaults. The letter's saved RIT and XIT are
+    // slice to copy it opens on defaults. Setup > General > New Slice
+    // (the Core's NewSlice/ settings) replaces any of those choices the
+    // operator has set. Frequency and sample rate stay with the slice
+    // they were on and the receiver they join. The letter's saved RIT and XIT are
     // removed, unless a saved layout is held. Without it a letter's
     // preferences, RIT and XIT come back. The remote client only sends the verb; the Core mints
     // the slice and mirrors it back.
@@ -3613,6 +3658,8 @@ public:
     /// sliceKeysAreHeld for the slice, as the band click does.
     void saveBandMemory(SliceModel* slice, NereusSDR::Band band);
 
+    bool restoreBandMemory(SliceModel* slice, NereusSDR::Band band,
+                           const std::function<bool()>& restore);
     // Panadapter management (client-side)
     QList<PanadapterModel*> panadapters() const { return m_panadapters; }
     int addPanadapter();
@@ -5253,6 +5300,15 @@ public:
     void clearStationLevelCal();
     // The Core's run (created on first use). Null on a Remote model.
     class LevelCalibrationService* levelCalibrationServiceForTest();
+    // Zero beat, Thetis btnZeroBeat_Click (console.cs:36095-36182
+    // [v2.10.3.15]) on one slice (-1: the active slice). Available always
+    // locally, in a remote window when its Core offers zeroBeat. Empty when
+    // it started or was sent; otherwise the reason it was not. A refusal
+    // the Core sends later arrives as zeroBeatRefused.
+    bool zeroBeatAvailable() const;
+    QString requestZeroBeat(int sliceId);
+    // The Core's zero beat (created on first use). Null on a Remote model.
+    class ZeroBeatService* zeroBeatServiceForTest();
     // Recompute rxMeterOffsetDb() and emit rxMeterOffsetChanged if it moved.
     void refreshRxMeterOffset();
     // Level Cal: moves a one-value calibration of an earlier build to the
@@ -5298,6 +5354,8 @@ signals:
     void levelCalStateChanged();
     // Remote window: the Core refused a start this window sent.
     void levelCalibrationRefused(const QString& reason);
+    // Remote window: the Core refused a zero beat this window sent.
+    void zeroBeatRefused(const QString& reason);
     // Emitted when rxMeterOffsetDb() changes (model swap, preamp change,
     // step-att enable/disable, attenuator dB change, or AppSettings
     // RX1_MeterCalOffsetDb override).  MeterPoller connects this to
@@ -7013,6 +7071,10 @@ signals:
     // been reached; `reason` is sliceCapReason()'s words. MainWindow shows
     // it as a toast.
     void sliceAddRejected(QString reason);
+    /// A new slice opened where it was copied to, because Setup > General >
+    /// New Slice names a band no receiver could be given to. The slice was
+    /// added; `reason` is the operator's words. MainWindow shows it.
+    void newSliceBandNotUsed(int sliceId, const QString& reason);
     /// See reportStationBandStackRefused().
     void stationBandStackRefused(const QString& reason);
     /// R-R3-47 / R-R3-22: the Core refused a request for an accessory's own
@@ -8348,9 +8410,9 @@ public:
     /// so no queued raw-I/Q delivery can process against a torn-down slot.
     void stopExternalDiversityRoute();
     /// 2026-11-30: tells ReceiverManager which hardware DDCs the route reads
-    /// (setExternalDiversityActive), so the raw diversity fork is posted to
+    /// (setExternalDiversityPair), so the raw diversity fork is posted to
     /// the DSP worker only while the route runs. Set where the route starts,
-    /// cleared where it stops or its create is refused. -1 legs are skipped.
+    /// cleared where it stops or its create is refused.
     void setExternalDiversityFeed(int primaryDdc, int secondaryDdc, bool active);
 
     /// Streams the codec left without a DDC while slices are still bound to
@@ -8483,6 +8545,7 @@ private:
     };
     friend class ::TstAudioEngineRxLeveler;   // the leveler's RadioModel half
     friend class ::TestDsrRewind;             // no live bins while rewound
+    friend class ::TstRemoteFftProduction;    // raw leveler bins during diversity
     QHash<int, RxLevelerTrack> m_rxLevelerTracks;
     // Per slice id, RxLevelerParams::resetCount: bumped by resetRxStationGate
     // (a retune, a mode or filter change, a receiver made on the id) and
@@ -9362,6 +9425,7 @@ private:
     int m_settingsWriteObserverId = 0;
     bool m_materializingPendingBandSettings = false;
     // Phase 3P-I-a — dirty flag for AlexController persistence.
+    int m_restoringBandSettingsSliceId{-1};
     // AlexController::antennaChanged can fire 14× during load(); the
     // flag + scheduleSettingsSave() timer coalesces them into a single
     // write at flush time. Set from the antennaChanged/blockTxChanged
@@ -9418,6 +9482,11 @@ private:
     bool m_stationLevelCalSucceeded{false};
     // The start this window sent, whose refusal it reports.
     quint32 m_levelCalStartCommandId{0};
+    // Zero beat: the Core's service (local role), created on first use, and
+    // the request a remote window sent, whose refusal it reports.
+    class ZeroBeatService* zeroBeatService();
+    class ZeroBeatService* m_zeroBeatService{nullptr};
+    quint32 m_zeroBeatCommandId{0};
 
 #ifdef NEREUS_BUILD_TESTS
     std::optional<BoardCapabilities> m_testWidebandCaps;
@@ -9558,9 +9627,10 @@ private:
     quint64 m_tuneCycleSerial{0};
     quint64 m_tuneAcceptedGeneration{0};
     bool m_tuneCycleGuarded{false};
-    // True while setTune(true) reports its own start, which adopts a TUNE
-    // still turning off rather than leaving its off to finish.
-    bool m_tuneStartObserving{false};
+    // Engaged while setTune(true) reports its own start, which adopts a
+    // TUNE still turning off. Zero is an untagged start. A matching release
+    // can cancel a tagged start before it has a cycle to end.
+    std::optional<quint64> m_tuneStartObserving;
     // CAT review X5: the serial of a setTune(true) still setting up (0 when
     // none), so a newer request that cuts it short gets its off finished.
     quint64 m_tuneStartingSerial{0};
@@ -10462,6 +10532,8 @@ private:
     // SetI2CPollingPause).
     void updateIoBoardPollingPause();
     bool m_paCurrentReported{false};
+    quint16 m_diyVoltageRaw{0xffff};
+    quint16 m_diyCurrentRaw{0xffff};
     bool m_paTemperatureReported{false};
     // R-R3-46 (parity Task 6): the remote window's PA reload.
     QTimer* m_remotePaReloadTimer{nullptr};

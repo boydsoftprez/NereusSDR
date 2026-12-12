@@ -50,6 +50,9 @@
 //   2026-11-06 - STACK+ and STACK- are named and offered (band stack plan
 //                 Task 8). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-07 - Zero beat (step 4): ZeroBeat, Thetis ZERO_BEAT (group 2, bit
+//                 2, ucOtherButtonsOptionsGrid.cs:575 [v2.10.3.15]). Simo
+//                 (IU3QEZ), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 // --- From MeterManager.cs ---
@@ -174,7 +177,7 @@ public:
         Nr = 32, Nr1 = 33, Nr2 = 34, Nr3 = 35, Nr4 = 36,
         Anf = 37, Nb = 38, Nb1 = 39, Nb2 = 40, Snb = 41, Mnf = 42, MnfPlus = 43,
         Nf = 53,
-        Rit = 70, Rit0 = 71, Xit = 72, Xit0 = 73, LockA = 75,
+        ZeroBeat = 66, Rit = 70, Rit0 = 71, Xit = 72, Xit0 = 73, LockA = 75,
         TuneStepUp = 77, TuneStepDown = 78, StackUp = 79, StackDown = 80,
         Avg = 96, PeakHold = 97, Ctun = 98,
         Spectrum = 99, Panadapter = 100, Scope = 101, Scope2 = 102, Phase = 103,

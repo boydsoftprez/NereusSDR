@@ -1,4 +1,5 @@
 #pragma once
+#include "core/NereusCoreExport.h"
 
 // =================================================================
 // src/core/mmio/SerialEndpointWorker.h  (NereusSDR)
@@ -82,7 +83,7 @@ class MmioEndpoint;
 //
 // Runs entirely on ExternalVariableEngine::m_workerThread. All slots
 // execute on that thread; no cross-thread synchronisation is needed.
-class SerialEndpointWorker : public ITransportWorker {
+class NEREUS_CORE_EXPORT SerialEndpointWorker : public ITransportWorker {
     Q_OBJECT
 
 public:

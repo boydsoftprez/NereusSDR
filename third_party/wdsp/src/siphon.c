@@ -24,6 +24,11 @@ warren@pratt.one
 
 */
 
+// NereusSDR modifications (2026-12-12, J.J. Boyd KG4VCF with OpenAI Codex):
+// The receive and transmit overlays read snapshots under the existing
+// siphon lock. In analyzer mode, collect only a requested frame, alongside
+// the original Spectrum0 calls. WdspEngine::createTxChannel uses this mode.
+
 #include "comm.h"
 
 void build_window (SIPHON a)
@@ -90,12 +95,22 @@ void destroy_siphon (SIPHON a)
 	_aligned_free (a);
 }
 
+static void reset_capture (SIPHON a)
+{
+	a->captureSequence = 0;
+	a->captureSize = 0;
+	a->captureRemaining = 0;
+}
+
 void flush_siphon (SIPHON a)
 {
+	EnterCriticalSection (&a->update);
+	reset_capture (a);
 	memset (a->sipbuff, 0, a->sipsize * sizeof (complex));
 	memset (a->sipout , 0, a->sipsize * sizeof (complex));
 	memset (a->specout, 0, a->fftsize * sizeof (complex));
 	a->idx = 0;
+	LeaveCriticalSection (&a->update);
 }
 
 void xsiphon (SIPHON a, int pos)
@@ -104,6 +119,7 @@ void xsiphon (SIPHON a, int pos)
 	EnterCriticalSection(&a->update);
 	if (a->run && a->position == pos)
 	{
+		++a->sampleSequence;
 		switch (a->mode)
 		{
 		case 0:
@@ -127,6 +143,16 @@ void xsiphon (SIPHON a, int pos)
 			}
 			break;
 		case 1:
+			// Mode 1 normally bypasses the ring entirely. Copy a contiguous
+			// snapshot only when requested, even across short DSP blocks.
+			if (a->captureRemaining > 0) {
+				const int offset = a->captureSize - a->captureRemaining;
+				const int count = a->insize < a->captureRemaining ? a->insize : a->captureRemaining;
+				const int start = offset == 0 ? a->insize - count : 0;
+				memcpy (a->sipbuff + 2 * offset, a->in + 2 * start, count * sizeof (complex));
+				a->captureRemaining -= count;
+				if (a->captureRemaining == 0) { a->captureSequence = a->sampleSequence; }
+			}
 			Spectrum0 (1, a->disp, 0, 0, a->in);
 			for (i = 0; i < a->n_alloc_disps; i++)
 				Spectrum0 (a->alloc_run[i], a->alloc_disp[i], 0, 0, a->in);
@@ -186,6 +212,42 @@ void sip_spectrum (SIPHON a)
 *																										*
 ********************************************************************************************************/
 
+// NereusSDR 2026-12-11, J.J. Boyd (KG4VCF) with Codex. Copy under
+// update so concurrent display readers cannot overwrite the snapshot.
+PORT
+unsigned int NereusAudioFrame (int channel, int tx, float* samples, int size, int* rate)
+{
+    if (channel < 0 || channel >= MAX_CHANNELS || !rate || size < 0 || (size > 0 && !samples)) { return 0; }
+    SIPHON a = tx ? txa[channel].sip1.p : rxa[channel].sip1.p;
+    if (!a || size > a->sipsize) { return 0; }
+    EnterCriticalSection (&a->update);
+    unsigned int sequence = a->sampleSequence;
+    *rate = ch[channel].dsp_rate;
+    if (size > 0 && a->mode == 1) {
+        // A zero-size request (meter freshness only) never schedules a copy.
+        // A partially filled capture must not be published or restarted.
+        sequence = 0;
+        if (a->captureRemaining == 0 || a->captureSize != size) {
+            if (a->captureSize == size && a->captureSequence != 0) {
+                for (int i = 0; i < size; ++i) { samples[i] = (float)a->sipbuff[2 * i]; }
+                sequence = a->captureSequence;
+            }
+            a->captureSize = size;
+            a->captureRemaining = size;
+        }
+    } else if (size > 0) {
+        // Same ring origin as suck() above. Never write sipout here:
+        // the other public getters can still be copying it after unlock.
+        const int mask = a->sipsize - 1;
+        const int begin = (a->idx - size) & mask;
+        for (int i = 0; i < size; ++i) {
+            samples[i] = (float)a->sipbuff[2 * ((begin + i) & mask)];
+        }
+    }
+    LeaveCriticalSection (&a->update);
+    return sequence;
+}
+
 PORT
 void RXAGetaSipF (int channel, float* out, int size)
 {	// return raw samples as floats
@@ -237,6 +299,7 @@ void TXASetSipMode (int channel, int mode)
 {
 	SIPHON a = txa[channel].sip1.p;
 	EnterCriticalSection (&a->update);
+	if (a->mode != mode) { reset_capture (a); }
 	a->mode = mode;
 	LeaveCriticalSection (&a->update);
 }

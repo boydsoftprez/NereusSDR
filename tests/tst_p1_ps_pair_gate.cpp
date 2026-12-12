@@ -41,6 +41,7 @@
 #include "core/HpsdrModel.h"
 #include "core/P1RadioConnection.h"
 #include "core/RadioConnection.h"
+#include "core/ReceiverManager.h"
 #include "core/codec/CodecContext.h"
 #include "core/codec/P1CodecHl2.h"
 
@@ -94,6 +95,40 @@ private slots:
     {
         // QSignalSpy has to resolve every parameter type to record a call.
         qRegisterMetaType<QVector<float>>("QVector<float>");
+    }
+
+    // #864. Activate between slots of a real parsed EP6 frame. The first
+    // complete pair must begin on the next frame, still posted per slot.
+    void diversityActivationBetweenSlotsWaitsForTheNextFrame()
+    {
+        P1RadioConnection conn;
+        conn.init();
+        conn.setActiveReceiverCount(2);
+        ReceiverManager receivers;
+        QSignalSpy hardware(&receivers, &ReceiverManager::hardwareIqDataStamped);
+        connect(&conn, &RadioConnection::iqBatchStarted,
+                &receivers, &ReceiverManager::beginIqBatch, Qt::DirectConnection);
+        connect(&conn, &RadioConnection::iqBatchFinished,
+                &receivers, &ReceiverManager::endIqBatch, Qt::DirectConnection);
+        QVector<int> posted;
+        connect(&conn, &RadioConnection::iqDataReceived, &receivers,
+                [&](int slot, const QVector<float>& iq) {
+            receivers.feedIqData(slot, iq);
+            posted.append(int(hardware.size()));
+            if (posted.size() == 1) {
+                QCOMPARE(slot, 0);
+                receivers.prepareExternalDiversityPair(7);
+                receivers.setExternalDiversityPair(0, 1, 7);
+            }
+        }, Qt::DirectConnection);
+        conn.parseEp6FrameForTest(makeEp6Frame());
+        QCOMPARE(posted, QVector<int>({0, 0}));
+        conn.parseEp6FrameForTest(makeEp6Frame());
+        QCOMPARE(posted, QVector<int>({0, 0, 1, 2}));
+        QCOMPARE(hardware.at(0).at(0).toInt(), 0);
+        QCOMPARE(hardware.at(1).at(0).toInt(), 1);
+        QCOMPARE(hardware.at(0).at(3).toUInt(), quint32(7));
+        QCOMPARE(hardware.at(1).at(3).toUInt(), quint32(7));
     }
 
     // ── The headline defect ──────────────────────────────────────────────

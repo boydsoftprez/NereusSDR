@@ -8,12 +8,17 @@
 // behaviour rules consulted while implementing visibility wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//                 Issue #296, finish a pending FFT size edit on Setup close.
 //   2026-11-17 - Diagnostics > Export / Import's Open TX Profile... selects
 //                the TX Profile page. Brian Sutton (W4KZO), AI-assisted via
 //                xAI Grok.
 //   2026-11-17 - Cores > Recordings is Mixed scope: it also carries this
 //                computer's VOICE button switch. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-11-24 - General > New Slice (NewSliceDefaultsPage, Core scope):
+//                the operator's defaults for a slice they open.
+//                Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-16 - Cores > Digital Spectrum Recorder (DsrSetupPage, Core
 //                scope), before Recordings, recording plan Task 26.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -253,6 +258,7 @@
 #include "setup/GeneralSetupPages.h"
 #include "setup/GeneralOptionsPage.h"
 #include "setup/GeneralFiltersPage.h"
+#include "setup/NewSliceDefaultsPage.h"
 // Hardware
 #include "setup/HardwarePage.h"
 #include "setup/ThisCorePage.h"
@@ -590,6 +596,12 @@ void SetupDialog::refreshHotKeyAvailability()
     }
 }
 
+void SetupDialog::setAndromedaPanel(AndromedaPanel* panel)
+{
+    m_andromedaPanel = panel;
+    if (m_knobsPage) { m_knobsPage->setAndromedaPanel(panel); }
+}
+
 void SetupDialog::setControllerHost(ControllerHost* host)
 {
     m_controllerHost = host;
@@ -906,7 +918,11 @@ void SetupDialog::ensureDisplaySourceSet(QWidget* hostParent)
     m_displaySourceHost = new QWidget(hostParent ? hostParent : this);
     m_displaySourceHost->setObjectName(QStringLiteral("displayBoundSourceOwners"));
     m_displaySourceHost->hide();
-    m_displaySourcePages.insert(QStringLiteral("spectrum"), new SpectrumDefaultsPage(m_model, m_displaySourceHost));
+    auto* spectrum = new SpectrumDefaultsPage(m_model, m_displaySourceHost);
+    m_displaySourcePages.insert(QStringLiteral("spectrum"), spectrum);
+    // Finish on normal close while the page and its window handlers are live.
+    // Parent destruction during session teardown must not invoke the handlers.
+    connect(this, &QDialog::finished, spectrum, &SpectrumDefaultsPage::finishFftSizeEdit);
     m_displaySourcePages.insert(QStringLiteral("waterfall"), new WaterfallDefaultsPage(m_model, m_displaySourceHost));
     m_displaySourcePages.insert(QStringLiteral("grid"), new GridScalesPage(m_model, m_displaySourceHost));
     m_displaySourcePages.insert(QStringLiteral("view"), new Display3DSetupPage(m_model ? m_model->spectrumWidget() : nullptr, m_displaySourceHost));
@@ -1863,6 +1879,10 @@ void SetupDialog::buildTree()
     // the slice lives.
     registerPage(general, "Filters", SetupScope::Core,
                  [this] { return new GeneralFiltersPage(m_model); });
+    // The Core mints a slice someone asked for, so the choices live there
+    // and every window on the Core opens a new slice the same way.
+    registerPage(general, "New Slice", SetupScope::Core,
+                 [this] { return new NewSliceDefaultsPage(m_model); });
 
     // Parity Task 21 (R-IOS-18; the operator's "Option A"): a remote
     // window's Core, its radio first (Change radio). A window running its
@@ -2430,6 +2450,7 @@ void SetupDialog::buildTree()
     });
     registerPage(keysAndControllers, "Knobs", SetupScope::ThisComputer, [this]() -> QWidget* {
         auto* page = new KnobsSetupPage(m_controllerHost, m_hotKeyBindings);
+        page->setAndromedaPanel(m_andromedaPanel);
         page->setUnavailableReasonProvider(m_hotKeyUnavailableReason);
         m_knobsPage = page;
         return page;

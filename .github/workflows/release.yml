@@ -164,7 +164,7 @@ jobs:
             gstreamer1.0-pulseaudio gstreamer1.0-gl \
             libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 \
             libfuse2 file desktop-file-utils xvfb \
-            libfftw3-dev libmp3lame-dev imagemagick \
+            libftdi1-dev libusb-1.0-0-dev libfftw3-dev libmp3lame-dev imagemagick \
             libasound2-dev libudev-dev libjack-jackd2-dev \
             libpipewire-0.3-dev libpulse-dev \
             libssl-dev
@@ -254,7 +254,7 @@ jobs:
             -DCMAKE_INSTALL_LIBDIR=lib \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DNEREUS_REQUIRE_SERIALPORT=ON \
+            -DNEREUS_REQUIRE_SERIALPORT=ON -DNEREUS_REQUIRE_FTDI=ON \
             $CMAKE_EXTRA
 
       - name: Build
@@ -281,6 +281,14 @@ jobs:
 
       - name: Bundle models and license files into AppDir
         run: |
+          # AppImage's default excludelist contains libusb-1.0.so.0. Stage
+          # this dependency explicitly and assert both after extraction.
+          install -Dm755 "$(pkg-config --variable=libdir libusb-1.0)/libusb-1.0.so.0" \
+            AppDir/usr/lib/libusb-1.0.so.0
+          # Retain Ubuntu's library notices alongside the common licence.
+          for pkg in libftdi1-2 libusb-1.0-0; do
+            install -Dm644 "/usr/share/doc/$pkg/copyright" "AppDir/usr/share/doc/$pkg/copyright"
+          done
           # rnnoise models
           mkdir -p AppDir/usr/share/NereusSDR/models/rnnoise
           cp third_party/rnnoise/models/Default_large.bin  AppDir/usr/share/NereusSDR/models/rnnoise/
@@ -417,6 +425,10 @@ jobs:
           test -x squashfs-root/usr/bin/nereusd
           test -f squashfs-root/usr/lib/libNereusSDRLib.so
           test -f squashfs-root/usr/lib/libNereusCore.so
+          test -s squashfs-root/usr/lib/libftdi1.so.2
+          test -s squashfs-root/usr/lib/libusb-1.0.so.0
+          test -s squashfs-root/usr/share/doc/nereussdr/licenses/ftdi.txt
+          readelf -d squashfs-root/usr/lib/libNereusCore.so | grep -F 'libftdi1.so.2'
           cmp packaging/linux/AppRun squashfs-root/AppRun
           # Exercise the package through AppRun without SDK/build-tree paths.
           # linuxdeploy's Qt plugin bundles xcb by default, so use that real
@@ -472,7 +484,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build pkg-config qt6-base-dev \
             qt6-multimedia-dev qt6-base-private-dev qt6-shadertools-dev \
-            qt6-svg-dev qt6-websockets-dev qt6-serialport-dev libfftw3-dev libmp3lame-dev libssl-dev \
+            qt6-svg-dev qt6-websockets-dev qt6-serialport-dev libftdi1-dev libusb-1.0-0-dev libfftw3-dev libmp3lame-dev libssl-dev \
             libasound2-dev libudev-dev libjack-jackd2-dev libpipewire-0.3-dev libpulse-dev \
             libgl1-mesa-dev libxkbcommon-dev autoconf automake libtool wget
       # The pinned dependency downloads (see "Dependency downloads" above
@@ -497,7 +509,7 @@ jobs:
       - name: Configure and build headless station
         run: |
           cmake -B build-deb -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/usr -DNEREUS_GPU_SPECTRUM=OFF -DNEREUS_REQUIRE_SERIALPORT=ON
+            -DCMAKE_INSTALL_PREFIX=/usr -DNEREUS_GPU_SPECTRUM=OFF -DNEREUS_REQUIRE_SERIALPORT=ON -DNEREUS_REQUIRE_FTDI=ON
           cmake --build build-deb --target nereusd -j$(nproc)
           test -x build-deb/nereusd
       - name: Build and inspect Debian package
@@ -530,6 +542,7 @@ jobs:
             -e"$GITHUB_WORKSPACE/$RADE_LIB" \
             | sed -n 's/^shlibs:Depends=//p')
           test -n "$DEPS"
+          grep -F 'libftdi1-2' <<< "$DEPS"
           cd ..
           LD_LIBRARY_PATH="$PWD/$LIBDIR" ldd debroot/usr/bin/nereusd > package-ldd.txt
           ! grep -q 'not found' package-ldd.txt
@@ -760,14 +773,17 @@ jobs:
         # declaring the dependency this build actually has, the same way
         # fftw already is declared.
         # lame: the MP3 encoder for recordings (docs/attribution/LAME-PROVENANCE.md).
-        run: brew install ninja create-dmg fftw openssl@3 ccache autoconf automake libtool wget lame
+        run: brew install ninja pkgconf create-dmg fftw openssl@3 ccache autoconf automake libtool wget lame
 
       - name: Install non-Qt brew packages (x86_64 cross-compile)
         if: matrix.arch == 'x86_64'
         # autoconf/automake/libtool/wget required by third_party/rade
         # vendored Opus (autotools + wget DRED model download). Not in
         # default macOS runner image.
-        run: brew install ninja create-dmg ccache autoconf automake libtool wget
+        run: brew install ninja pkgconf create-dmg ccache autoconf automake libtool wget
+
+      - name: Build the USB band adapter libraries for the target Mac
+        run: scripts/ci/macos-ftdi.sh "${{ matrix.arch }}" "${{ matrix.deployment_target }}" "$RUNNER_TEMP/nereus-ftdi"
 
       - name: Install pinned Qt 6.8.3 for macOS via aqtinstall
         uses: jurplel/install-qt-action@v4
@@ -1000,6 +1016,7 @@ jobs:
           # names; the reason is in scripts/ci/macos-openssl.sh. The unlink
           # runs here, after the job's last brew install.
           scripts/ci/macos-openssl.sh unlink
+          export PKG_CONFIG_PATH="$RUNNER_TEMP/nereus-ftdi/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
           if [ "${{ matrix.arch }}" = "x86_64" ]; then
             # Cross-compile path: FFTW comes from our source build at
             # ${{ github.workspace }}/fftw-x86_64. PKG_CONFIG_PATH lets
@@ -1043,8 +1060,10 @@ jobs:
             -DCMAKE_PREFIX_PATH="$CMAKE_PREFIX_PATH_VAL" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DNEREUS_REQUIRE_SERIALPORT=ON \
+            -DNEREUS_REQUIRE_SERIALPORT=ON -DNEREUS_REQUIRE_FTDI=ON \
             $EXTRA_CMAKE_ARGS
+          grep -F "pkgcfg_lib_FTDI_ftdi1:FILEPATH=$RUNNER_TEMP/nereus-ftdi/lib/" build/CMakeCache.txt
+          grep -F "pkgcfg_lib_FTDI_usb-1.0:FILEPATH=$RUNNER_TEMP/nereus-ftdi/lib/" build/CMakeCache.txt
           # Both rows record MP3: the Intel row must link the LAME it built,
           # never a missing one or the arm64 Homebrew copy.
           if [ "${{ matrix.arch }}" = "x86_64" ]; then
@@ -1144,6 +1163,14 @@ jobs:
           # build machine's copy.
           scripts/ci/macos-openssl.sh check-bundle build/NereusSDR.app
 
+          # Check the deployed Core's dependency chain, also used by the nested station.
+          frameworks=build/NereusSDR.app/Contents/Frameworks
+          for name in libftdi1.2.dylib libusb-1.0.0.dylib; do
+            lipo "$frameworks/$name" -verify_arch "${{ matrix.arch }}"
+          done
+          otool -L "$frameworks/libNereusCore.dylib" | grep -E '@(rpath|loader_path)/.*libftdi1\.2\.dylib'
+          otool -L "$frameworks/libftdi1.2.dylib" | grep -E '@(rpath|loader_path)/.*libusb-1\.0\.0\.dylib'
+
           # LAME: libmp3lame must be in Contents/Frameworks, and no bundled
           # binary may still point at the build machine's copy.
           if ! ls build/NereusSDR.app/Contents/Frameworks/libmp3lame*.dylib >/dev/null 2>&1; then
@@ -1162,6 +1189,11 @@ jobs:
         run: |
           mkdir -p build/NereusSDR.app/Contents/Resources/licenses
           cp -r packaging/third-party-licenses/. build/NereusSDR.app/Contents/Resources/licenses/
+          for lib in libftdi1-1.5 libusb-1.0.30; do
+            target="build/NereusSDR.app/Contents/Resources/licenses/$lib"
+            mkdir -p "$target"
+            cp "$RUNNER_TEMP/nereus-ftdi/src/$lib"/{AUTHORS,COPYING*} "$target/"
+          done
           cp LICENSE LICENSE-DUAL-LICENSING build/NereusSDR.app/Contents/Resources/licenses/
           # DFNR (Apache-2.0 + MIT) and rnnoise (BSD) license files
           mkdir -p build/NereusSDR.app/Contents/Resources/licenses/deepfilter
@@ -1624,7 +1656,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             -DNEREUS_GPU_SPECTRUM=ON \
-            -DNEREUS_REQUIRE_SERIALPORT=ON \
+            -DNEREUS_REQUIRE_SERIALPORT=ON -DNEREUS_REQUIRE_FTDI=ON \
             -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" \
             -DVCPKG_TARGET_TRIPLET=x64-windows-static-md \
             -DOPENSSL_ROOT_DIR="$(pwd)/build/vcpkg_installed/x64-windows-static-md" \

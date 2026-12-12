@@ -102,7 +102,11 @@ this branch, and fixes the defects its review found.
 * **D21. Clicking or tapping a tag views that frequency in the inspector (D34). It never tunes.**
   This supersedes the earlier rule that a tag tunes. Clicking the band itself still tunes, as always. Legacy servers
   that cannot read another frequency keep today's behaviour.
-* **D22. What the view shows.** Head with state, clock and frequency. The Viewing line (D35). "On frequency · N": each station with its glyph, "keyed" when keyed, and its
+* **D22. What the view shows.** On iPhone and iPad the panel omits the Tune row and its explanation
+  when the slice is already there. The keyed restriction still applies on other frequencies. The
+  adjustable panel remembers its last dragged height on the device. LIVE and SAVE move above its edge
+  when space allows. The greyed Tune behavior below continues to apply on desktop.
+   Head with state, clock and frequency. The Viewing line (D35). "On frequency · N": each station with its glyph, "keyed" when keyed, and its
   offset from the viewed frequency (`member.hz − viewed hz`), or "on freq" at zero. Then the
   readings as D11, adding distance and bearing unless D2 blanks them. A "Your pan" row is first when
   someone is on the air. Then **Tune slice A here**, disabled while you are keyed and when already

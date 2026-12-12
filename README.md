@@ -19,6 +19,7 @@ you: a local desktop, another computer, or your phone or tablet.
 | What you want to do | Where to go |
 | --- | --- |
 | Install the desktop console and connect your radio | [Downloads](https://github.com/boydsoftprez/NereusSDR/releases) and [desktop setup](https://nereussdr.com/manual/01-desktop-connect.html) |
+| Upgrade from 2026.12.0 | [2026.12.1 upgrade checklist](docs/guides/upgrading-to-2026.12.1.md). Check your listening level and update the Core and desktop together. |
 | Upgrade from 2026.11.0 | [Release notes](CHANGELOG.md). Update the Core and desktop together. |
 | Upgrade from 2026.10.1 | [2026.11.0 upgrade note](https://nereussdr.com/guides/upgrading-to-2026.11.0.html), [release notes](CHANGELOG.md) and [bench checklist](docs/guides/bench-2026.11.0.md) |
 | Upgrade from 2026.10.0 | [2026.10.1 upgrade note](https://nereussdr.com/guides/upgrading-to-2026.10.1.html) and [release notes](CHANGELOG.md) |
@@ -26,6 +27,7 @@ you: a local desktop, another computer, or your phone or tablet.
 | Run the Core on a Raspberry Pi or another SBC | [Fresh Raspberry Pi OS Lite / Armbian install](https://nereussdr.com/guides/install-core-sbc.html) |
 | Connect an iPhone or iPad | [Mobile setup](https://nereussdr.com/manual/06-iphone-connect.html) and [mobile operation](https://nereussdr.com/manual/07-iphone-operate.html) |
 | Arrange receivers, displays, applets and meters | [Receivers and panadapters](https://nereussdr.com/manual/04-slices.html) and [workspace and meters](https://nereussdr.com/manual/10-customize.html) |
+| Check audio and station meters | [Audio Chain and RX EQ](docs/manual/09-tools.md#trace-audio-levels-on-the-desktop), [WaveNode](docs/manual/09-tools.md#compare-radio-and-wavenode-readings) and [HF-Auto](docs/manual/09-tools.md#try-the-hf-auto-meter-on-the-desktop) |
 | Set up transmit audio | [Transmit setup](https://nereussdr.com/manual/05-transmit.html) and [EQ/CFC editing](https://nereussdr.com/guides/tx-eq-cfc.html) |
 | Get help or share your station | [Discord](https://discord.gg/m35ERjwRe), [troubleshooting](https://nereussdr.com/manual/11-troubleshooting.html) and [GitHub Issues](https://github.com/boydsoftprez/NereusSDR/issues) |
 
@@ -369,6 +371,13 @@ See [shared Core operation](https://nereussdr.com/manual/08-shared-core.html) fo
 station from several devices, and [RV installation](https://nereussdr.com/guides/remote-access.html)
 if you want to host the remote-access service yourself.
 
+The panadapter **B** button toggles band zoom and the band-plan tuning limit.
+The local receiver selects a sample rate to cover the band and follows tuning
+when the band exceeds the widest available rate. B mode is remembered per band and restored on restart.
+With B off, manual zoom-out selects the highest supported receive sample rate.
+With **Limit Tuning to Band Plan Edges** enabled, CTUN also keeps VFO
+tuning inside the current receiver window. See [the receive guide](docs/manual/03-receive.md).
+
 ## Make the console your own
 
 - **Independent receivers and displays.** Tune, filter and listen to each
@@ -444,6 +453,10 @@ Choose your package from [GitHub Releases](https://github.com/boydsoftprez/Nereu
 | Linux x86_64 or ARM64 | AppImage |
 | Headless Linux Core | Ubuntu `.deb`, or Debian 13/Trixie ARM64 `.deb` for compatible SBCs |
 
+The Linux desktop AppImage uses the system OpenGL library. On a minimal
+Debian or Ubuntu desktop, install `libopengl0` if the loader reports that
+`libOpenGL.so.0` is missing.
+
 Release downloads include detached GPG signatures and a signed checksum list.
 Verify the list and the file you downloaded before installing:
 
@@ -505,11 +518,16 @@ Radio-specific and on-air checks are recorded in the
 
 ### Dependencies
 
+These commands include the optional libraries for serial devices, USB band
+output and MP3 recording. The default GPU display needs Qt 6.7 or later,
+Shader Tools and the matching Qt private headers. For a CPU-only build
+add `-DNEREUS_GPU_SPECTRUM=OFF` to the CMake configure command.
+
 ```bash
 # Ubuntu 24.04+ / Debian
 sudo apt install qt6-base-dev qt6-base-private-dev \
   qt6-multimedia-dev qt6-shadertools-dev qt6-svg-dev qt6-websockets-dev \
-  qt6-serialport-dev \
+  qt6-serialport-dev libftdi1-dev libusb-1.0-0-dev libmp3lame-dev \
   cmake ninja-build pkg-config \
   libfftw3-dev libgl1-mesa-dev \
   libasound2-dev libjack-jackd2-dev \
@@ -517,12 +535,28 @@ sudo apt install qt6-base-dev qt6-base-private-dev \
 
 # Arch / CachyOS / Manjaro
 sudo pacman -S qt6-base qt6-multimedia qt6-svg qt6-websockets qt6-serialport \
+  qt6-shadertools libftdi libusb lame \
   cmake ninja pkgconf fftw \
   alsa-lib jack2 pipewire libpulse openssl
 
 # macOS (Homebrew)
-brew install qt@6 ninja cmake pkgconf fftw openssl@3
+brew install qt@6 ninja cmake pkgconf fftw openssl@3 libftdi libusb lame
 ```
+
+**Developer builds and release packages**
+
+- Qt Serial Port provides serial CAT, PTT, CW and live HF-Auto serial input.
+  A developer build can omit it. The HF-Auto demo and file replay still work.
+- On macOS and Linux, USB BCD output uses libftdi 1.5 or later and libusb 1.0.
+  Check detection with `pkg-config --modversion libftdi1 libusb-1.0`.
+  Windows uses the system FTDI D2XX driver at runtime. See
+  [adapter setup and host permissions](docs/manual/17-hardware-antennas-calibration.md#send-band-data-to-a-usb-adapter).
+- The [release workflow](.github/workflows/release.yml) sets
+  `-DNEREUS_REQUIRE_SERIALPORT=ON` and `-DNEREUS_REQUIRE_FTDI=ON`.
+  Use both at configure time to catch missing serial and USB support on
+  macOS or Linux. A release build type alone leaves these checks off.
+- The release workflow includes LAME for MP3 recording. A source build
+  without LAME, or with `-DNEREUS_WITH_LAME=OFF`, records WAV only.
 
 Each system plays and records through its own sound system: Core Audio on
 macOS; Windows audio (shared or exclusive) and ASIO on Windows; PipeWire or

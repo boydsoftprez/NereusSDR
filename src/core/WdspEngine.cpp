@@ -20,6 +20,8 @@
 //                AI-assisted via Anthropic Claude Code.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Change only the rotation of a running diversity slot.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-23 - A live rate change records the input block it gave WDSP
 //                 (RxChannel::setWdspInputSize), so processIq keeps a
 //                 shorter chunk out of fexchange2. J.J. Boyd (KG4VCF), with
@@ -945,6 +947,18 @@ void WdspEngine::configureExternalDiversity(int id, int output,
     ExternalDiversitySlot& slot =
         m_externalDiversity[static_cast<size_t>(id)];
     if (!slot.created.load(std::memory_order_acquire)) {
+        return;
+    }
+
+    // Live phase/gain edits change only the rotation. Rewriting nr,
+    // even with the same value, races xdivEXT's unlocked input loop
+    // (div.c:126-133). Keep the stopped geometry immutable until stop.
+    // Thetis DiversityForm.cs:221,1834-1886,2562-2571 [v2.10.3.15].
+    if (slot.running.load(std::memory_order_acquire)) {
+        if (inputs == slot.inputs) {
+            m_extDivSetRotate(id, inputs, const_cast<double*>(iRotate),
+                              const_cast<double*>(qRotate));
+        }
         return;
     }
 

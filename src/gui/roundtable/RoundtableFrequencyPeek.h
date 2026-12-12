@@ -14,7 +14,10 @@
 // what still does not fit scrolls by the wheel between the head and the buttons,
 // which stay put.
 //
-// A child of the pan, so it follows the pan. It is not a SpectrumOverlayPanel, so
+// A child of the pan, so it follows the pan. On a Blank Canvas it is a child of
+// the canvas instead, anchored to its pan: it opens under the pan's strip and
+// follows the pan's container, but a drag can take it anywhere on the canvas.
+// It is not a SpectrumOverlayPanel, so
 // it never becomes a tag keep-out, and it never takes the keyboard: the band's
 // shortcuts keep working. Values update in place (D14); it changes size only when
 // what it lists changes.
@@ -27,6 +30,16 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-09: A drag follows the mouse in screen coordinates (m_pressGlobal,
+//               m_pressTopLeft, dragTo). On Windows, on a canvas, a picture of
+//               the view in a window of its own moves while the head is
+//               dragged (m_ghost). Brian Sutton (W4KZO), AI-assisted via
+//               Claude Code / Opus 5.5.
+//   2026-12-08: On a Blank Canvas the inspector can be dragged off its pan,
+//               anywhere on the canvas: the two-argument constructor parents it
+//               to the canvas and anchors it to the pan (anchor(), hostChanged,
+//               Roundtable/InspectorCanvasPos). Brian Sutton (W4KZO),
+//               AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-01: The head drags the inspector anywhere on the pan, and it opens
 //               where it was left until a double-click on the head puts it back
 //               under the strip (m_dragTopLeft). Brian Sutton (W4KZO),
@@ -53,6 +66,7 @@
 #include "gui/roundtable/RoundtableTagLayout.h"
 
 #include <QPoint>
+#include <QPointer>
 #include <QRect>
 #include <QString>
 #include <QVector>
@@ -73,6 +87,11 @@ public:
     static constexpr int kWidth = kRoundtableInspectorWidth;
 
     explicit RoundtableFrequencyPeek(QWidget* parent = nullptr);
+    /// Anchored to `anchor` (its pan) but a child of `surface`, an ancestor of
+    /// the pan in the same window, so a drag can take it off the pan and anywhere
+    /// on the surface (a Blank Canvas). A null `surface`, or the anchor itself, is
+    /// the one-argument form.
+    RoundtableFrequencyPeek(QWidget* anchor, QWidget* surface);
     ~RoundtableFrequencyPeek() override;
 
     /// Opens on another frequency, under the strip (strip design 5). While open it
@@ -87,7 +106,7 @@ public:
     /// The list's rows in place, no reopen.
     void setFoldRows(const QVector<RoundtableFoldRow>& rows);
     /// Where it may stand: see placeRoundtableDetails. `below` and `above` are in
-    /// the parent's coordinates. Moves it only when something here changed.
+    /// the anchor's coordinates. Moves it only when something here changed.
     /// `upwardAnchorLeft` is the left edge when they open upward; none means
     /// `anchorLeft` there too.
     void setInspectorSpot(const QRect& below, const QRect& above, int anchorLeft,
@@ -109,8 +128,16 @@ public:
     /// Open on a fold's list.
     bool showsFold() const { return m_open && m_listing; }
     const QVector<RoundtableFoldRow>& foldRowsForTest() const { return m_rows; }
-    /// Where it is in the parent's coordinates; null while closed.
-    QRect inspectorRect() const { return m_open ? geometry() : QRect(); }
+    /// Where it is in the anchor's coordinates; null while closed. Off its pan on
+    /// a canvas, it can lie partly or wholly outside the pan's rect.
+    QRect inspectorRect() const;
+    /// The pan it belongs to. The parent too, unless it lives on a canvas.
+    QWidget* anchor() const { return m_anchor; }
+    /// Living on a canvas, free to leave its pan.
+    bool isFree() const { return m_anchor != nullptr && parentWidget() != m_anchor; }
+    /// Raises it if something has been raised over it since (a pan's mouse
+    /// overlay, a container clicked on the canvas). Only while it is showing.
+    void keepOnTop();
     quint64 hz() const { return m_view.card.hz; }
     QString family() const { return m_view.family; }
     /// What the view is drawing now.
@@ -124,7 +151,7 @@ public:
     int bodyHeightForTest() const { return m_bodyHeight; }
     /// Standing on the divider over the spectrum, not hanging under the strip.
     bool upwardForTest() const { return m_upward; }
-    /// Where the user dragged it, in the parent's coordinates; none while it
+    /// Where the user dragged it, in the anchor's coordinates; none while it
     /// follows the strip.
     std::optional<QPoint> dragTopLeftForTest() const { return m_dragTopLeft; }
     /// Forgets the dragged spot: it goes back under the strip.
@@ -142,6 +169,10 @@ signals:
     void foldRowClicked(QString roomId);
     /// The user dragged it somewhere else, or put it back under the strip.
     void moved();
+    /// On a canvas only: its pan, or a widget between the pan and the canvas,
+    /// was moved to another parent. Whoever placed it decides if it still lives
+    /// where it does.
+    void hostChanged();
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -163,6 +194,12 @@ private:
     void setHoverRow(int row);
     int headHeight() const;
     QRect dragged(const QRect& wanted) const;
+    void refit();
+    // The anchor's top left in the parent's coordinates: none unless free.
+    QPoint anchorOffset() const;
+    // Free: every widget from the anchor up to the canvas, for its moves.
+    void watchAnchorChain();
+    QString positionKey() const;
 
     RoundtableViewModel m_view;
     RoundtablePeakTracker m_panPeak;
@@ -189,8 +226,26 @@ private:
     int m_hoverRow{-1};
     // Dragging by the head: where the user left it outlives a close and reopen.
     std::optional<QPoint> m_dragTopLeft;
+    QPointer<QWidget> m_anchor;
+    QVector<QPointer<QWidget>> m_watched;
     std::optional<QPoint> m_pressOffset;
+    // The press in screen coordinates and where the view stood then: a drag
+    // follows the mouse from these, not from positions relative to a view
+    // that moves under it.
+    QPoint m_pressGlobal;
+    QPoint m_pressTopLeft;
     bool m_dragging{false};
+    // Windows, on a canvas: while the head is dragged, a picture of the view
+    // in a window of its own moves instead of the view (startDragGhost).
+    QPointer<QWidget> m_ghost;
+
+    // The drag's step to the mouse at `global`, from the view or its picture.
+    void dragTo(const QPoint& global);
+    // The release, from the view or its picture.
+    void endDrag();
+    void startDragGhost();
+    // The picture goes; the view shows where it was left, if it is still open.
+    void endDragGhost();
 };
 
 } // namespace NereusSDR

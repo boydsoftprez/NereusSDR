@@ -37,6 +37,10 @@
 //                 QRhi when the QRhi goes before the widget draws again
 //                 (watchOutgoingRhi). J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-08 - Constructed with a parent in a window that already exists,
+//                 the widget joins it through setParent() so Qt gives the
+//                 window a GPU surface (crash resizing Edit Container).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 #pragma once
 

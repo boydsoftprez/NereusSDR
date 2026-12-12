@@ -601,6 +601,19 @@ include(cmake/NereusDependencyArchives.cmake)
 # FFTW3 (for client-side FFT — spectrum and waterfall)
 # --------------------------------------------------------------------------
 find_package(PkgConfig QUIET)
+# The USB band adapter uses the system D2XX driver at runtime on Windows.
+# Unix developer builds may omit it, but never silently ship without it.
+option(NEREUS_REQUIRE_FTDI "Require USB BCD output support" OFF)
+if(UNIX AND PkgConfig_FOUND)
+    pkg_check_modules(FTDI QUIET IMPORTED_TARGET libftdi1>=1.5 libusb-1.0)
+endif()
+if(WIN32)
+    message(STATUS "USB BCD output uses system D2XX")
+elseif(TARGET PkgConfig::FTDI)
+    message(STATUS "USB BCD output uses ${FTDI_LINK_LIBRARIES}")
+elseif(NEREUS_REQUIRE_FTDI)
+    message(FATAL_ERROR "USB BCD output requires pkg-config, libftdi1 >= 1.5 and libusb-1.0")
+endif()
 if(WIN32)
     set(FFTW3_ROOT "${CMAKE_SOURCE_DIR}/third_party/fftw3")
 
@@ -1139,6 +1152,17 @@ set(CORE_SOURCES
     src/core/FftwPlanner.cpp
     src/core/WdspThreadCheck.cpp
     src/core/DspControlThread.cpp
+    src/core/StageGuard.cpp
+    src/models/AudioTools.cpp
+    src/core/mmio/ITransportWorker.cpp
+    src/core/mmio/MmioEndpoint.cpp
+    src/core/mmio/ExternalVariableEngine.cpp
+    src/core/mmio/FourChar.cpp
+    src/core/mmio/FormatParser.cpp
+    src/core/mmio/UdpEndpointWorker.cpp
+    src/core/mmio/TcpListenerEndpointWorker.cpp
+    src/core/mmio/TcpClientEndpointWorker.cpp
+    src/core/mmio/SerialEndpointWorker.cpp
     src/core/RxChannel.cpp
     src/core/dsp/RxLeveler.cpp
     src/core/dsp/RxPassbandVoice.cpp
@@ -1247,6 +1271,8 @@ set(CORE_SOURCES
     src/core/StepAttenuatorFacade.cpp
     src/core/LevelCalibrationRun.cpp
     src/core/LevelCalibrationService.cpp
+    src/core/ZeroBeat.cpp
+    src/core/ZeroBeatService.cpp
     src/core/CalibrationController.cpp
     src/core/PaCalProfile.cpp
     src/core/PaGainProfile.cpp
@@ -1266,8 +1292,10 @@ set(CORE_SOURCES
     src/core/accessories/AlexController.cpp
     src/core/accessories/AlexAntennaFacade.cpp
     src/core/accessories/ApolloController.cpp
+    src/core/accessories/HfAutoMonitor.cpp
     src/core/accessories/N2adrPreset.cpp
     src/core/accessories/PennyLaneController.cpp
+    src/core/accessories/UsbBcdOutput.cpp
     src/core/audio/MasterMixer.cpp
     src/core/audio/VaxChannelMixer.cpp
     src/core/audio/SpeakerFormatConverter.cpp
@@ -1854,6 +1882,11 @@ if(WIN32)
     set_source_files_properties(${NEREUS_WASAPI_SOURCES} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 endif()
 
+if(MSVC)
+    set_property(SOURCE src/models/RadioModel.cpp src/gui/MainWindow.cpp
+        APPEND PROPERTY COMPILE_OPTIONS /bigobj)
+endif()
+
 set(MODEL_SOURCES
     src/models/RadioModel.cpp
     src/models/CwKeyerController.cpp
@@ -1876,6 +1909,7 @@ set(MODEL_SOURCES
     src/models/PureSignalSettings.cpp
     src/models/PureSignalSettings.h
     src/models/SliceModel.cpp
+    src/models/NewSliceDefaults.cpp
     src/models/PanadapterModel.cpp
     src/models/MeterModel.cpp
     src/models/TransmitModel.cpp
@@ -2040,6 +2074,8 @@ set(GUI_SOURCES
     src/gui/hotkeys/KeyboardRouter.cpp
     src/gui/hotkeys/MainWindowHotKeyTargets.cpp
     src/gui/hotkeys/ControllerHost.cpp
+    src/gui/hotkeys/devices/AndromedaPanel.cpp
+    src/gui/MainWindow_Andromeda.cpp
     src/gui/hotkeys/DeckLink.cpp
     src/gui/hotkeys/midi/MidiInput.cpp
     src/gui/hotkeys/midi/MidiProfile.cpp
@@ -2209,6 +2245,14 @@ set(GUI_SOURCES
     src/gui/containers/ContentEntryMigration.cpp
     src/gui/containers/ContainerContentRegistry.h
     src/gui/containers/ContainerContentRegistry.cpp
+    src/gui/containers/PanadapterContent.cpp
+    src/gui/containers/PanadapterContent.h
+    src/gui/containers/PureSignalBenchContent.cpp
+    src/gui/containers/PureSignalBenchContent.h
+    src/gui/containers/WidgetZoom.cpp
+    src/gui/containers/WidgetZoom.h
+    src/gui/containers/ButtonColours.cpp
+    src/gui/containers/ButtonColours.h
     src/gui/containers/ContentFade.h
     src/gui/containers/ContentFade.cpp
     src/gui/containers/ContainerArrangeController.h
@@ -2238,6 +2282,8 @@ set(GUI_SOURCES
     src/gui/containers/WorkspaceProfiles.cpp
     src/gui/containers/WorkspaceProfilesDialog.h
     src/gui/containers/WorkspaceProfilesDialog.cpp
+    src/gui/containers/WorkspaceSwitchCover.h
+    src/gui/containers/WorkspaceSwitchCover.cpp
     src/gui/containers/ScreenSource.h
     src/gui/containers/ScreenSource.cpp
     src/gui/containers/FloatingContainer.cpp
@@ -2247,16 +2293,7 @@ set(GUI_SOURCES
     src/gui/containers/ContentPropertyEditor.cpp
     src/gui/containers/MmioEndpointsDialog.cpp
     src/gui/containers/MmioVariablePickerPopup.cpp
-    src/core/mmio/ITransportWorker.cpp
-    src/core/mmio/MmioEndpoint.cpp
-    src/core/mmio/ExternalVariableEngine.cpp
     src/core/LedConditionExpression.cpp
-    src/core/mmio/FourChar.cpp
-    src/core/mmio/FormatParser.cpp
-    src/core/mmio/UdpEndpointWorker.cpp
-    src/core/mmio/TcpListenerEndpointWorker.cpp
-    src/core/mmio/TcpClientEndpointWorker.cpp
-    src/core/mmio/SerialEndpointWorker.cpp
     src/gui/containers/meter_property_editors/BaseItemEditor.cpp
     src/gui/containers/meter_property_editors/BarItemEditor.cpp
     src/gui/containers/meter_property_editors/SolidColourItemEditor.cpp
@@ -2362,6 +2399,7 @@ set(GUI_SOURCES
     src/gui/setup/GeneralSetupPages.cpp
     src/gui/setup/GeneralOptionsPage.cpp
     src/gui/setup/GeneralFiltersPage.cpp
+    src/gui/setup/NewSliceDefaultsPage.cpp
     src/gui/setup/HardwarePage.cpp
     src/gui/setup/HardwareDdcRoutingPage.cpp
     src/gui/setup/PaSetupPages.cpp
@@ -2451,6 +2489,7 @@ set(GUI_SOURCES
     src/gui/applets/TxPowerSection.cpp
     src/gui/applets/TxVoxSection.cpp
     src/gui/applets/TxEqDialog.cpp
+    src/gui/applets/AudioToolsDialog.cpp
     src/gui/applets/TxCfcDialog.cpp
     src/gui/applets/PhoneCwApplet.cpp
     src/gui/applets/PhoneCwSectionContent.cpp
@@ -2474,6 +2513,7 @@ set(GUI_SOURCES
     src/gui/applets/QrzApplet.cpp
     src/gui/applets/AccessoryReadouts.cpp
     src/gui/applets/TunerApplet.cpp
+    src/gui/applets/HfAutoPanel.cpp
     src/gui/applets/RotorApplet.cpp
     src/gui/applets/RoundtableApplet.cpp
     src/gui/applets/RoundtableControlsApplet.cpp
@@ -2498,6 +2538,10 @@ if(APPLE)
     # Launch splash: order the tool window on screen without the Qt loop.
     list(APPEND GUI_SOURCES src/gui/StartupSplashMac.mm)
     set_source_files_properties(src/gui/StartupSplashMac.mm
+        PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    # Workspace switch cover: order the snapshot on screen without the Qt loop.
+    list(APPEND GUI_SOURCES src/gui/containers/WorkspaceSwitchCoverMac.mm)
+    set_source_files_properties(src/gui/containers/WorkspaceSwitchCoverMac.mm
         PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     # The Intel present path talks to AppKit. The rest of the file is C++.
     set_source_files_properties(src/gui/SpectrumIntelPresent.cpp
@@ -2538,6 +2582,20 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set(NEREUS_HIDAPI_PLATFORM linux)
     else()
         message(STATUS "libudev not found: this build has no USB device support")
+    endif()
+endif()
+# Launch splash on X11: put the painted splash on screen without the Qt loop
+# (StartupSplashX11.cpp). Without libxcb's headers the splash shows only once
+# the event loop runs, which on Linux is after it has gone.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    if(PkgConfig_FOUND)
+        pkg_check_modules(XCB QUIET IMPORTED_TARGET xcb)
+    endif()
+    if(XCB_FOUND)
+        set(NEREUS_XCB_SPLASH_AVAILABLE TRUE)
+        list(APPEND GUI_SOURCES src/gui/StartupSplashX11.cpp src/gui/StartupSplashX11.h)
+    else()
+        message(STATUS "libxcb headers not found: the launch splash will not show on X11")
     endif()
 endif()
 if(NEREUS_HIDAPI_AVAILABLE)
@@ -2962,6 +3020,11 @@ function(nereus_apply_core_deps target)
         target_compile_definitions(${target} PUBLIC HAVE_FFTW3)
     endif()
 
+    if(TARGET PkgConfig::FTDI)
+        target_compile_definitions(${target} PUBLIC NEREUS_HAVE_LIBFTDI)
+        target_link_libraries(${target} PRIVATE PkgConfig::FTDI)
+    endif()
+
     # Recordings: LAME encodes MP3 when found (NEREUS_HAVE_LAME); minimp3,
     # header only, decodes it. Their headers reach only the two files that
     # include them (set below the function), so a Homebrew or MSYS2 include
@@ -3167,6 +3230,10 @@ function(nereus_apply_gui_deps target)
         else()
             target_link_libraries(${target} PUBLIC PkgConfig::LIBUDEV)
         endif()
+    endif()
+    if(NEREUS_XCB_SPLASH_AVAILABLE)
+        target_compile_definitions(${target} PRIVATE NEREUS_HAVE_XCB_SPLASH)
+        target_link_libraries(${target} PRIVATE PkgConfig::XCB)
     endif()
 
     nereus_apply_warnings(${target})

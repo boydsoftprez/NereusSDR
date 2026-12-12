@@ -25,10 +25,13 @@
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/SpectrumWidget.h"
 #include "core/AppSettings.h"
+#include "core/LogCategories.h"
+#include <QLayout>
 #include <QVBoxLayout>
 #include <QSplitter>
 #include <QSplitterHandle>
 #include <QPainter>
+#include <QCoreApplication>
 #include <QEvent>
 #include <QTimer>
 #include <QWindow>
@@ -212,6 +215,11 @@ PanadapterStack::PanadapterStack(QWidget* parent) : QWidget(parent)
     m_rootSplitter = makeSplitter(Qt::Vertical, this);
     layout->addWidget(m_rootSplitter);
 
+    m_hiddenGrace = new QTimer(this);
+    m_hiddenGrace->setSingleShot(true);
+    m_hiddenGrace->setInterval(kHiddenGraceMs);
+    connect(m_hiddenGrace, &QTimer::timeout, this, &PanadapterStack::publishHidden);
+
     addPanadapter(QStringLiteral("pan-0"));
 }
 
@@ -227,11 +235,30 @@ PanadapterApplet* PanadapterStack::addPanadapter(const QString& panId)
     }
     auto* applet = new PanadapterApplet(panId, this);
     m_pans[panId] = applet;
+    // Phase 3: shown until proven hidden, so a pan made before the console
+    // is on screen does not release its feed.
+    m_shown.insert(panId, true);
+    applet->installEventFilter(this);
+    // A borrower that dies without reclaimPanadapter takes the applet with it
+    // as a child. Forget it then, so nothing here dereferences a dead pan
+    // (prepareShutdown would delete it a second time). A PanadapterSlot
+    // reclaims in its destructor, so this is the guard, not the path.
+    connect(applet, &QObject::destroyed, this, [this, panId, applet] {
+        if (m_pans.value(panId) == applet) {
+            m_pans.remove(panId);
+            m_lent.remove(panId);
+            m_shown.remove(panId);
+            m_pendingRealize.remove(panId);
+            if (m_activePanId == panId) { m_activePanId.clear(); }
+        }
+    });
     if (m_activePanId.isEmpty()) { setActivePan(panId); }
     if (m_pans.size() == 1) {
         m_rootSplitter->addWidget(applet);
     }
     emit countChanged(m_pans.size());
+    // A container slot restored before the radio made this pan is waiting.
+    emit lendingChanged();
     return applet;
 }
 
@@ -239,6 +266,12 @@ void PanadapterStack::removePanadapter(const QString& panId)
 {
     auto* applet = m_pans.take(panId);
     if (!applet) { return; }
+    // The borrower's layout drops the applet when it is deleted below; the
+    // host learns through lendingChanged and shows its placeholder.
+    m_lent.remove(panId);
+    m_shown.remove(panId);
+    m_pendingRealize.remove(panId);
+    applet->removeEventFilter(this);
     // From AetherSDR src/gui/PanadapterStack.cpp:241-249 [@0dea0dd7].
     // Close floating window if this pan is floating
     if (auto* fw = m_floating.take(panId)) {
@@ -285,6 +318,7 @@ void PanadapterStack::removePanadapter(const QString& panId)
     }
 
     emit countChanged(m_pans.size());
+    emit lendingChanged();
 }
 
 void PanadapterStack::removeAll() { /* TODO Task 5 */ }
@@ -301,6 +335,8 @@ void PanadapterStack::applyLayout(const QString& layoutId, const QStringList& pa
     for (const QPointer<PanadapterApplet>& applet : returnedFromFloat) {
         if (applet) { rememberPanFloating(applet->panId(), false); }
     }
+    // Detach before retiring orphans, as before; rebuildSplitters clears
+    // again, which costs one empty splitter.
     clearSplitters();
 
     // Retire orphan pans not referenced by the new layout. Without this,
@@ -316,123 +352,7 @@ void PanadapterStack::applyLayout(const QString& layoutId, const QStringList& pa
         }
     }
 
-    m_currentLayoutId = layoutId;
-
-    if (layoutId == QStringLiteral("1") && !panIds.isEmpty()) {
-        auto* applet = addPanadapter(panIds[0]);
-        m_rootSplitter->setOrientation(Qt::Vertical);
-        m_rootSplitter->addWidget(applet);
-        applet->show();
-    }
-    else if (layoutId == QStringLiteral("2v") && panIds.size() >= 2) {
-        m_rootSplitter->setOrientation(Qt::Vertical);
-        auto* a = addPanadapter(panIds[0]);
-        auto* b = addPanadapter(panIds[1]);
-        m_rootSplitter->addWidget(a);
-        m_rootSplitter->addWidget(b);
-        a->show();
-        b->show();
-    }
-    else if (layoutId == QStringLiteral("2h") && panIds.size() >= 2) {
-        m_rootSplitter->setOrientation(Qt::Horizontal);
-        auto* a = addPanadapter(panIds[0]);
-        auto* b = addPanadapter(panIds[1]);
-        m_rootSplitter->addWidget(a);
-        m_rootSplitter->addWidget(b);
-        a->show();
-        b->show();
-    }
-    else if (layoutId == QStringLiteral("12h") && panIds.size() >= 3) {
-        m_rootSplitter->setOrientation(Qt::Vertical);
-        auto* top = addPanadapter(panIds[0]);
-        m_rootSplitter->addWidget(top);
-        top->show();
-
-        auto* bottomSplitter = makeSplitter(Qt::Horizontal, m_rootSplitter);
-        auto* bl = addPanadapter(panIds[1]);
-        auto* br = addPanadapter(panIds[2]);
-        bottomSplitter->addWidget(bl);
-        bottomSplitter->addWidget(br);
-        bl->show();
-        br->show();
-        m_rootSplitter->addWidget(bottomSplitter);
-
-        m_rootSplitter->setStretchFactor(0, 2);  // wide top gets 2x weight
-        m_rootSplitter->setStretchFactor(1, 1);
-    }
-    else if (layoutId == QStringLiteral("2x2") && panIds.size() >= 4) {
-        m_rootSplitter->setOrientation(Qt::Vertical);
-
-        auto* topRow = makeSplitter(Qt::Horizontal, m_rootSplitter);
-        auto* tl = addPanadapter(panIds[0]);
-        auto* tr = addPanadapter(panIds[1]);
-        topRow->addWidget(tl);
-        topRow->addWidget(tr);
-        tl->show();
-        tr->show();
-
-        auto* bottomRow = makeSplitter(Qt::Horizontal, m_rootSplitter);
-        auto* bl = addPanadapter(panIds[2]);
-        auto* br = addPanadapter(panIds[3]);
-        bottomRow->addWidget(bl);
-        bottomRow->addWidget(br);
-        bl->show();
-        br->show();
-
-        m_rootSplitter->addWidget(topRow);
-        m_rootSplitter->addWidget(bottomRow);
-    }
-    else if (layoutId == QStringLiteral("2h1") && panIds.size() >= 3) {
-        m_rootSplitter->setOrientation(Qt::Vertical);
-
-        auto* topRow = makeSplitter(Qt::Horizontal, m_rootSplitter);
-        auto* tl = addPanadapter(panIds[0]);
-        auto* tr = addPanadapter(panIds[1]);
-        topRow->addWidget(tl);
-        topRow->addWidget(tr);
-        tl->show();
-        tr->show();
-        m_rootSplitter->addWidget(topRow);
-
-        auto* bottom = addPanadapter(panIds[2]);
-        m_rootSplitter->addWidget(bottom);
-        bottom->show();
-    }
-    else if (layoutId == QStringLiteral("3v") && panIds.size() >= 3) {
-        m_rootSplitter->setOrientation(Qt::Vertical);
-        for (int i = 0; i < 3; ++i) {
-            auto* p = addPanadapter(panIds[i]);
-            m_rootSplitter->addWidget(p);
-            p->show();
-        }
-    }
-    else if (layoutId == QStringLiteral("4v") && panIds.size() >= 4) {
-        m_rootSplitter->setOrientation(Qt::Vertical);
-        for (int i = 0; i < 4; ++i) {
-            auto* p = addPanadapter(panIds[i]);
-            m_rootSplitter->addWidget(p);
-            p->show();
-        }
-    }
-    else if (layoutId == QStringLiteral("3h2") && panIds.size() >= 5) {
-        m_rootSplitter->setOrientation(Qt::Vertical);
-
-        auto* topRow = makeSplitter(Qt::Horizontal, m_rootSplitter);
-        for (int i = 0; i < 3; ++i) {
-            auto* p = addPanadapter(panIds[i]);
-            topRow->addWidget(p);
-            p->show();
-        }
-        m_rootSplitter->addWidget(topRow);
-
-        auto* bottomRow = makeSplitter(Qt::Horizontal, m_rootSplitter);
-        for (int i = 3; i < 5; ++i) {
-            auto* p = addPanadapter(panIds[i]);
-            bottomRow->addWidget(p);
-            p->show();
-        }
-        m_rootSplitter->addWidget(bottomRow);
-    }
+    rebuildSplitters(layoutId, panIds);
 
     // Deferred a tick so the rebuilt splitter tree is laid out and mapped
     // before the render context is re-created against it.
@@ -503,16 +423,18 @@ void PanadapterStack::moveSliceToPan(int sliceId, const QString& destPanId)
 void PanadapterStack::floatPanadapter(const QString& panId)
 {
     auto* applet = m_pans.value(panId, nullptr);
-    if (!applet || m_floating.contains(panId)) { return; }
+    // A lent pan lives in its container; it has one place at a time (plan D2).
+    if (!applet || m_floating.contains(panId) || m_lent.contains(panId)) { return; }
 
     // Release the GPU resources BEFORE the reparent, while the widget still
     // belongs to the window that owns them.
     SpectrumWidget* sw = applet->spectrumWidget();
-    if (sw) {
+    if (sw && !m_pendingRealize.contains(panId)) {
         sw->hide();
         sw->prepareForTopLevelChange();
         sw->resetGpuResources();
     }
+    m_pendingRealize.insert(panId);
 
     // Parented to the main window: Qt::Window still makes this top-level (so
     // it can go to a second monitor), and the parent only buys z-order above
@@ -542,14 +464,8 @@ void PanadapterStack::floatPanadapter(const QString& panId)
     // rest -- so touching them is what used to kill them.
     const QPointer<PanadapterApplet> pendingApplet(applet);
     const QPointer<PanFloatingWindow> pendingWindow(floater);
-    QTimer::singleShot(0, this, [this, panId, pendingApplet, pendingWindow]() {
-        if (!pendingApplet || !pendingWindow
-            || m_pans.value(panId) != pendingApplet
-            || m_floating.value(panId) != pendingWindow) { return; }
-        pendingApplet->retargetDetachedSpectrum(pendingWindow);
-        refreshAfterTopLevelChange(pendingApplet->spectrumWidget(), /*wantVisible=*/true);
-        pendingApplet->retargetDetachedSpectrum(pendingWindow);
-    });
+    Q_UNUSED(pendingWindow);
+    QTimer::singleShot(0, this, [this, pendingApplet]() { realizePending(pendingApplet); });
 }
 
 // Bring a floated pan back into the splitter tree.
@@ -566,12 +482,15 @@ void PanadapterStack::dockPanadapter(const QString& panId)
 
     PanadapterApplet* applet = floater->applet();
     SpectrumWidget* sw = applet ? applet->spectrumWidget() : nullptr;
-    if (sw) {
+    if (sw && !m_pendingRealize.contains(panId)) {
         sw->hide();
         sw->prepareForTopLevelChange();
         sw->resetGpuResources();
     }
-    if (applet) { applet->setFloatingState(false); }
+    if (applet) {
+        m_pendingRealize.insert(panId);
+        applet->setFloatingState(false);
+    }
 
     // Drop our connections before the teardown so a close-driven dock cannot
     // re-enter this slot while it is running.
@@ -620,16 +539,245 @@ bool PanadapterStack::raiseFloatingPan(const QString& panId)
 void PanadapterStack::refreshReturnedFromFloat(const QList<QPointer<PanadapterApplet>>& applets)
 {
     for (const QPointer<PanadapterApplet>& applet : applets) {
-        if (!applet || m_pans.value(applet->panId()) != applet
-            || m_floating.contains(applet->panId())) { continue; }
-        applet->retargetDetachedSpectrum(applet->window());
-        refreshAfterTopLevelChange(applet->spectrumWidget(),
-                                   /*wantVisible=*/true);
-        applet->retargetDetachedSpectrum(applet->window());
+        realizePending(applet);
     }
 }
 
-void PanadapterStack::rebuildSplitters(const QString&, const QStringList&) {}
+// Re-realize a pan whose render context was released for a move, in whatever
+// window it is in NOW. Pan container plan, bench report 2026-12-04: a pan
+// coming back from a popped-out container was released and hidden, and
+// within the same tick lent again to a container in the console. The
+// refresh queued for its return then skipped it (it was lent), and the lend
+// -- a move inside one window -- queued none, so the spectrum stayed hidden
+// with no render context: a black panadapter. m_pendingRealize records the
+// release itself, so whichever deferred refresh runs first rebuilds it once,
+// wherever the pan landed, and every later one finds nothing to do.
+void PanadapterStack::realizePending(const QPointer<PanadapterApplet>& applet)
+{
+    if (!applet || m_shutdownPrepared || m_pans.value(applet->panId()) != applet) { return; }
+    if (!m_pendingRealize.remove(applet->panId())) { return; }
+    QWidget* host = applet->window();
+    applet->retargetDetachedSpectrum(host);
+    refreshAfterTopLevelChange(applet->spectrumWidget(), /*wantVisible=*/true);
+    applet->retargetDetachedSpectrum(host);
+}
+
+// Build the splitter tree for `layoutId` from the pans in m_pans.
+//
+// Split out of applyLayout (pan container plan phase 1) so that lending and
+// reclaiming a pan can re-flow the docked pans WITHOUT applyLayout's
+// dockAllFloatingPans: taking one pan into a container must not pull every
+// other floating pan back into the console.
+//
+// A pan that is lent or floating has no place in the tree. Templates keep
+// their shape with whatever pans are left; a row splitter that would be left
+// with no pans is not added, so it cannot hold empty space.
+void PanadapterStack::rebuildSplitters(const QString& layoutId, const QStringList& panIds)
+{
+    clearSplitters();
+    m_currentLayoutId = layoutId;
+
+    // addPanadapter for every id, placed or not: it is what creates a pan the
+    // layout names for the first time, and a lent pan must still exist.
+    auto put = [this](QSplitter* splitter, const QString& id) {
+        PanadapterApplet* applet = addPanadapter(id);
+        if (m_lent.contains(id) || m_floating.contains(id)) { return; }
+        splitter->addWidget(applet);
+        applet->show();
+    };
+    auto addRow = [this](QSplitter* row) {
+        if (row->count() > 0) {
+            m_rootSplitter->addWidget(row);
+        } else {
+            // Now, not deleteLater: it is a child of the root, and QSplitter
+            // takes child widgets in as items, so a deferred delete would
+            // hold empty space until the next event loop pass. It has no
+            // children and no pending work.
+            delete row;
+        }
+    };
+
+    if (layoutId == QStringLiteral("1") && !panIds.isEmpty()) {
+        m_rootSplitter->setOrientation(Qt::Vertical);
+        put(m_rootSplitter, panIds[0]);
+    }
+    else if (layoutId == QStringLiteral("2v") && panIds.size() >= 2) {
+        m_rootSplitter->setOrientation(Qt::Vertical);
+        put(m_rootSplitter, panIds[0]);
+        put(m_rootSplitter, panIds[1]);
+    }
+    else if (layoutId == QStringLiteral("2h") && panIds.size() >= 2) {
+        m_rootSplitter->setOrientation(Qt::Horizontal);
+        put(m_rootSplitter, panIds[0]);
+        put(m_rootSplitter, panIds[1]);
+    }
+    else if (layoutId == QStringLiteral("12h") && panIds.size() >= 3) {
+        m_rootSplitter->setOrientation(Qt::Vertical);
+        put(m_rootSplitter, panIds[0]);
+        const bool topPlaced = m_rootSplitter->count() > 0;
+
+        auto* bottomSplitter = makeSplitter(Qt::Horizontal, m_rootSplitter);
+        put(bottomSplitter, panIds[1]);
+        put(bottomSplitter, panIds[2]);
+        addRow(bottomSplitter);
+
+        // wide top gets 2x weight -- only while both rows are there.
+        if (topPlaced && m_rootSplitter->count() == 2) {
+            m_rootSplitter->setStretchFactor(0, 2);
+            m_rootSplitter->setStretchFactor(1, 1);
+        }
+    }
+    else if (layoutId == QStringLiteral("2x2") && panIds.size() >= 4) {
+        m_rootSplitter->setOrientation(Qt::Vertical);
+
+        auto* topRow = makeSplitter(Qt::Horizontal, m_rootSplitter);
+        put(topRow, panIds[0]);
+        put(topRow, panIds[1]);
+
+        auto* bottomRow = makeSplitter(Qt::Horizontal, m_rootSplitter);
+        put(bottomRow, panIds[2]);
+        put(bottomRow, panIds[3]);
+
+        addRow(topRow);
+        addRow(bottomRow);
+    }
+    else if (layoutId == QStringLiteral("2h1") && panIds.size() >= 3) {
+        m_rootSplitter->setOrientation(Qt::Vertical);
+
+        auto* topRow = makeSplitter(Qt::Horizontal, m_rootSplitter);
+        put(topRow, panIds[0]);
+        put(topRow, panIds[1]);
+        addRow(topRow);
+
+        put(m_rootSplitter, panIds[2]);
+    }
+    else if (layoutId == QStringLiteral("3v") && panIds.size() >= 3) {
+        m_rootSplitter->setOrientation(Qt::Vertical);
+        for (int i = 0; i < 3; ++i) {
+            put(m_rootSplitter, panIds[i]);
+        }
+    }
+    else if (layoutId == QStringLiteral("4v") && panIds.size() >= 4) {
+        m_rootSplitter->setOrientation(Qt::Vertical);
+        for (int i = 0; i < 4; ++i) {
+            put(m_rootSplitter, panIds[i]);
+        }
+    }
+    else if (layoutId == QStringLiteral("3h2") && panIds.size() >= 5) {
+        m_rootSplitter->setOrientation(Qt::Vertical);
+
+        auto* topRow = makeSplitter(Qt::Horizontal, m_rootSplitter);
+        for (int i = 0; i < 3; ++i) {
+            put(topRow, panIds[i]);
+        }
+        addRow(topRow);
+
+        auto* bottomRow = makeSplitter(Qt::Horizontal, m_rootSplitter);
+        for (int i = 3; i < 5; ++i) {
+            put(bottomRow, panIds[i]);
+        }
+        addRow(bottomRow);
+    }
+}
+
+bool PanadapterStack::lendPanadapter(const QString& panId, QWidget* host)
+{
+    PanadapterApplet* applet = m_pans.value(panId, nullptr);
+    if (m_shutdownPrepared || m_closing || !applet || !host || !host->layout()
+        || m_lent.contains(panId)) {
+        return false;
+    }
+    // One place at a time (plan D2): a floating pan comes home first, through
+    // the tested dock path, and is then lent from the console like any other.
+    if (m_floating.contains(panId)) {
+        dockPanadapter(panId);
+    }
+
+    // Same order as floatPanadapter: release the GPU while the widget still
+    // belongs to the window that owns it. Only when the window changes -- a
+    // native child moved inside one window needs nothing, and the splitter
+    // rebuilds already rely on that.
+    // A pan whose context is already released (a return or dock a moment ago
+    // whose refresh has not run) is not released again -- a second
+    // WindowAboutToChangeInternal is the crash PanadapterApplet notes -- but
+    // it is rebuilt here, wherever it lands.
+    const bool windowChanges = host->window() != applet->window();
+    SpectrumWidget* sw = applet->spectrumWidget();
+    if (windowChanges && sw && !m_pendingRealize.contains(panId)) {
+        sw->hide();
+        sw->prepareForTopLevelChange();
+        sw->resetGpuResources();
+    }
+    if (windowChanges) { m_pendingRealize.insert(panId); }
+    applet->setFloatingState(false);
+    m_lent.insert(panId, host);
+    qCInfo(lcSpectrum).noquote() << "Pan" << panId << "moves into a container"
+                                 << (windowChanges ? "in another window" : "in the console");
+
+    // Straight from the splitter into the host's layout, never through
+    // nullptr (see PanFloatingWindow::adoptApplet for why).
+    host->layout()->addWidget(applet);
+    applet->show();
+
+    rebuildSplitters(m_currentLayoutId, m_pans.keys());
+
+    if (m_pendingRealize.contains(panId)) {
+        const QPointer<PanadapterApplet> pendingApplet(applet);
+        QTimer::singleShot(0, this, [this, pendingApplet]() { realizePending(pendingApplet); });
+    }
+    emit lendingChanged();
+    return true;
+}
+
+void PanadapterStack::reclaimPanadapter(const QString& panId, QWidget* host)
+{
+    if (!host || !m_lent.contains(panId) || m_lent.value(panId) != host) { return; }
+    m_lent.remove(panId);
+
+    PanadapterApplet* applet = m_pans.value(panId, nullptr);
+    if (!applet || m_shutdownPrepared) {
+        emit lendingChanged();
+        return;
+    }
+    if (m_closing) {
+        // Retire in place, the way prepareShutdown retires every pan: the
+        // render context goes while the borrower's window still owns it.
+        m_pans.remove(panId);
+        m_shown.remove(panId);
+        m_pendingRealize.remove(panId);
+        if (m_activePanId == panId) { m_activePanId.clear(); }
+        if (SpectrumWidget* sw = applet->spectrumWidget()) {
+            sw->prepareForShutdown();
+        }
+        delete applet;
+        return;
+    }
+
+    const bool windowChanges = applet->window() != window();
+    SpectrumWidget* sw = applet->spectrumWidget();
+    if (windowChanges && sw && !m_pendingRealize.contains(panId)) {
+        sw->hide();
+        sw->prepareForTopLevelChange();
+        sw->resetGpuResources();
+    }
+    if (windowChanges) { m_pendingRealize.insert(panId); }
+    qCInfo(lcSpectrum).noquote() << "Pan" << panId << "returns to the main pan area"
+                                 << (windowChanges ? "from another window" : "");
+    if (QLayout* hostLayout = host->layout()) {
+        hostLayout->removeWidget(applet);
+    }
+    // Straight onto the stack, never through nullptr.
+    applet->setParent(this);
+    applet->hide();
+
+    rebuildSplitters(m_currentLayoutId, m_pans.keys());
+
+    if (m_pendingRealize.contains(panId)) {
+        const QPointer<PanadapterApplet> pendingApplet(applet);
+        QTimer::singleShot(0, this, [this, pendingApplet]() { realizePending(pendingApplet); });
+    }
+    emit lendingChanged();
+}
 
 void PanadapterStack::saveFloatingGeometry()
 {
@@ -689,6 +837,10 @@ void PanadapterStack::prepareShutdown()
     m_retiringPans.clear();
     for (PanadapterApplet* applet : m_pans) { panes.append(applet); }
     m_pans.clear();
+    m_lent.clear();
+    m_shown.clear();
+    m_pendingRealize.clear();
+    if (m_hiddenGrace) { m_hiddenGrace->stop(); }
     m_activePanId.clear();
     // Explicitly delete docked applets so ~QRhiWidget() runs (and calls
     // removeCleanupCallback) while MainWindow's QRhi is still alive.
@@ -743,11 +895,13 @@ QList<QPointer<PanadapterApplet>> PanadapterStack::dockAllFloatingPans()
             // path also runs from the destructor, where the applets are about
             // to die anyway, but releasing the GPU resources while the widget
             // still has its owning window is what keeps that orderly.
-            if (SpectrumWidget* sw = applet->spectrumWidget()) {
+            SpectrumWidget* sw = applet->spectrumWidget();
+            if (sw && !m_pendingRealize.contains(applet->panId())) {
                 sw->hide();
                 sw->prepareForTopLevelChange();
                 sw->resetGpuResources();
             }
+            m_pendingRealize.insert(applet->panId());
             applet->setFloatingState(false);
             floater->takeApplet(this);
             applet->hide();
@@ -762,9 +916,11 @@ void PanadapterStack::clearSplitters()
 {
     // Detach all applets from the current splitter tree but do not delete them
     // (they live in m_pans and may be re-attached by the new layout).
-    for (auto* applet : m_pans.values()) {
-        applet->setParent(this);
-        applet->hide();
+    // A lent or floating pan lives in another widget; leave it there.
+    for (auto it = m_pans.cbegin(); it != m_pans.cend(); ++it) {
+        if (m_lent.contains(it.key()) || m_floating.contains(it.key())) { continue; }
+        it.value()->setParent(this);
+        it.value()->hide();
     }
     // Tear down the splitter tree and rebuild from scratch.
     if (m_rootSplitter) {
@@ -900,6 +1056,89 @@ void PanadapterStack::rootSplitterSetSizesForTest(const QList<int>& sizes)
     if (m_rootSplitter) {
         m_rootSplitter->setSizes(sizes);
     }
+}
+
+// ── Phase 3: is each pan on screen anywhere (decision D4) ────────────────
+
+void PanadapterStack::beginShutdown()
+{
+    m_closing = true;
+    if (m_hiddenGrace) { m_hiddenGrace->stop(); }
+}
+
+bool PanadapterStack::isPanShown(const QString& panId) const
+{
+    return m_shown.value(panId, false);
+}
+
+bool PanadapterStack::eventFilter(QObject* watched, QEvent* event)
+{
+    switch (event->type()) {
+    case QEvent::Show:
+    case QEvent::Hide:
+    case QEvent::ParentChange:
+        if (!m_shutdownPrepared && qobject_cast<PanadapterApplet*>(watched)) {
+            // Queued: a hide arrives in the middle of a reparent, before the
+            // applet has reached the place it is going.
+            QMetaObject::invokeMethod(this, &PanadapterStack::evaluateShown,
+                                      Qt::QueuedConnection);
+        }
+        break;
+    default:
+        break;
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void PanadapterStack::evaluateShown()
+{
+    if (m_shutdownPrepared || m_closing) { return; }
+    // Startup builds pans before the console is on screen; they are not
+    // hidden, just not shown yet. Nothing is judged until it has been.
+    if (!m_consoleEverShown) {
+        if (!window()->isVisible()) { return; }
+        m_consoleEverShown = true;
+    }
+    bool anyPendingHide = false;
+    for (auto it = m_pans.cbegin(); it != m_pans.cend(); ++it) {
+        const bool visible = it.value() && it.value()->isVisible();
+        if (visible && !m_shown.value(it.key(), false)) {
+            m_shown.insert(it.key(), true);
+            qCInfo(lcSpectrum).noquote() << "Pan" << it.key() << "is shown again; its display resumes";
+            emit panShownChanged(it.key(), true);
+        } else if (!visible && m_shown.value(it.key(), false)) {
+            anyPendingHide = true;
+        }
+    }
+    // Restarted, not kept: the grace counts from the LAST change, so a pan
+    // that flickers during a move is judged once things settle.
+    if (anyPendingHide) {
+        m_hiddenGrace->start();
+    } else {
+        m_hiddenGrace->stop();
+    }
+}
+
+void PanadapterStack::publishHidden()
+{
+    if (m_shutdownPrepared || m_closing || !m_consoleEverShown) { return; }
+    for (auto it = m_pans.cbegin(); it != m_pans.cend(); ++it) {
+        const bool visible = it.value() && it.value()->isVisible();
+        if (!visible && m_shown.value(it.key(), false)) {
+            m_shown.insert(it.key(), false);
+            qCInfo(lcSpectrum).noquote() << "Pan" << it.key() << "is shown nowhere; its display rests"
+                                         << (m_lent.contains(it.key()) ? "(in a container)" : "(in the main pan area)");
+            emit panShownChanged(it.key(), false);
+        }
+    }
+}
+
+void PanadapterStack::flushShownStateForTest()
+{
+    QCoreApplication::sendPostedEvents(this, QEvent::MetaCall);
+    evaluateShown();
+    m_hiddenGrace->stop();
+    publishHidden();
 }
 
 } // namespace NereusSDR

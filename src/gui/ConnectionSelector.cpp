@@ -5,6 +5,9 @@
 // no-port-check: NereusSDR-original. R3 Core session presentation and actions.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-06: "Connected as" shows the radio model NereusSDR treats the
+//               radio as (Connections, Radio Info, status line). DH1KLM,
+//               AI-assisted via OpenAI Codex.
 //   2026-10-22: every column Interactive (dragged by the operator), fitted
 //               to its contents until one is dragged, the list scrolling
 //               sideways when they do not fit, and a tooltip with each
@@ -77,8 +80,9 @@ ConnectionSelector::ConnectionSelector(QWidget* parent)
 
     m_targetTree = new QTreeWidget(this);
     m_targetTree->setObjectName(QStringLiteral("connectionSelectorTargets"));
-    m_targetTree->setColumnCount(4);
-    m_targetTree->setHeaderLabels({tr("Name"), tr("Radio"), tr("Address"), tr("Status")});
+    m_targetTree->setColumnCount(5);
+    m_targetTree->setHeaderLabels({tr("Name"), tr("Radio"), tr("Address"), tr("Status"),
+                                   tr("Connected as")});
     m_targetTree->setSelectionMode(QAbstractItemView::SingleSelection);
     m_targetTree->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_targetTree->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -435,7 +439,8 @@ void ConnectionSelector::addGroup(const QString& title, ConnectionTargetKind kin
             }
         }
 
-        const QStringList text{target.name, target.radioText, target.address, target.state};
+        const QStringList text{target.name, target.radioText, target.address, target.state,
+                               target.connectedAs};
         for (int column = 0; column < text.size(); ++column) {
             if (row->text(column) != text.at(column)) {
                 row->setText(column, text.at(column));

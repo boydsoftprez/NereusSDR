@@ -1,4 +1,5 @@
 #pragma once
+#include "core/NereusCoreExport.h"
 
 // =================================================================
 // src/core/mmio/MmioEndpoint.h  (NereusSDR)
@@ -91,7 +92,7 @@ constexpr int kSendBatch = 20;
 // a QHash + QReadWriteLock instead of Thetis's ConcurrentDictionary.
 // Reads are read-locked (MeterPoller hot path); writes are
 // write-locked (called from the worker thread on every parsed batch).
-class MmioEndpoint : public QObject {
+class NEREUS_CORE_EXPORT MmioEndpoint : public QObject {
     Q_OBJECT
 
 public:

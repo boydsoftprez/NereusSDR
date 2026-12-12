@@ -1,6 +1,8 @@
 // NereusSDR for iOS: the link's control fixtures, decoded and written again by the app's codec
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // Modification history (NereusSDR):
+// 2026-12-12: Pin the five negotiated Core commands for zero beat, HF-Auto,
+//   audio tools and USB BCD. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-30: Guarded version2 frequency verbs retain typed metadata. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-24: Roundtable's thirteen verbs pinned. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-26: CW transmit, the four remote CW verbs pinned.
@@ -131,7 +133,9 @@ import Testing
         // voiceKeyer.* verbs (3), and eight dsr.* verbs with
         // recordings.saveSoundOnly and recordings.openStretch (4).
         // Import of one TX profile adds txProfile.import (transmitSettingsVersion 17).
-        #expect(commands.count == 239)
+        // Zero beat adds one slice command. StationServer handles HF-Auto, the two
+        // audio tools commands and USB BCD before generic command dispatch.
+        #expect(commands.count == 244)
         #expect(Set(commands.compactMap { $0["verb"] as? String }).count == commands.count)
         let expected: [(verb: String, capability: String, version: Int, names: [String], kinds: [String])] = [
             ("diversity.setTarget", "diversityControlVersion", 1,
@@ -170,6 +174,11 @@ import Testing
             ("cw.key", "remoteCwVersion", 1, ["down"], ["bool"]),
             ("cw.paddle", "remoteCwVersion", 3, ["dot", "dash"], ["bool", "bool"]),
             ("txProfile.import", "transmitSettingsVersion", 17, ["name", "keysJson"], ["utf8", "utf8"]),
+            ("zeroBeat", "zeroBeatVersion", 1, ["sliceId"], ["i64"]),
+            ("hfAuto.read", "hfAutoVersion", 1, [], []),
+            ("audioTools.read", "audioToolsVersion", 1, ["channel", "flags"], ["i64", "i64"]),
+            ("audioTools.resetGuards", "audioToolsVersion", 1, ["token"], ["utf8"]),
+            ("usbBcd.adapter", "usbBcdVersion", 1, ["request"], ["utf8"]),
         ]
         for entry in expected {
             let command = try #require(commands.first { $0["verb"] as? String == entry.verb })
@@ -185,6 +194,24 @@ import Testing
                 #expect(Set(argument.keys) == Set(["name", "kind", "optional"]))
                 #expect(argument["optional"] as? Bool == false)
             }
+        }
+    }
+
+    /// The desktop sends these shapes (StationClient.cpp). Exercising the
+    /// generic codec here neither declares the features nor invokes a Core.
+    @Test func negotiatedDesktopCommandsPreserveTheirArguments() throws {
+        let commands: [LinkMessage.CommandInvoke] = [
+            .init(verb: "zeroBeat", id: 1, args: [.init(name: "sliceId", value: .i64(2))]),
+            .init(verb: "hfAuto.read", id: 2, args: []),
+            .init(verb: "audioTools.read", id: 3, args: [
+                .init(name: "channel", value: .i64(-1)), .init(name: "flags", value: .i64(2)),
+            ]),
+            .init(verb: "audioTools.resetGuards", id: 4, args: [.init(name: "token", value: .utf8("fixture-token"))]),
+            .init(verb: "usbBcd.adapter", id: 5, args: [.init(name: "request", value: .utf8(#"{"action":"read"}"#))]),
+        ]
+        for command in commands {
+            let message = LinkMessage.commandInvoke(command)
+            #expect(try LinkCodec.decode(LinkCodec.encode(message)) == message, "\(command.verb)")
         }
     }
 
