@@ -38,6 +38,10 @@ warren@wpratt.com
 // stages that ran in it (rxa_nr_stages) and an NNR limit the worker applied
 // inside it (rxa_nr_limit_bits). The stages, their order and their
 // parameters are unchanged.
+//
+// 2026-12-12 (J.J. Boyd KG4VCF, AI-assisted via OpenAI Codex): inspect
+// the output of NR before applying optional late EQ. Measure the EQ output
+// separately so the two taps describe distinct stages of the receive path.
 
 #include "comm.h"
 
@@ -795,10 +799,14 @@ void xrxa (int channel)
 	}
 	xbandpass (rxa[channel].bp1.p, 1);
 	xmeter (rxa[channel].agcmeter.p);
-    if (rxView[channel].lateEq) { xeqp (rxa[channel].eqp.p); }
     if (rxView[channel].requested) {
         rxView[channel].peaks[3] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
-        if (rxView[channel].lateEq) { rxView[channel].peaks[1] = rxView[channel].peaks[3]; }
+    }
+    if (rxView[channel].lateEq) {
+        xeqp (rxa[channel].eqp.p);
+        if (rxView[channel].requested) {
+            rxView[channel].peaks[1] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
+        }
     }
 	xsiphon (rxa[channel].sip1.p, 0);
 	xcbl (rxa[channel].cbl.p);
