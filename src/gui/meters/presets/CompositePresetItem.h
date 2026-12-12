@@ -1,5 +1,7 @@
 // Ported from Thetis MeterManager.cs [v2.10.3.15].
 // Modification history (NereusSDR):
+//   2026-12-12 - Classic dial drawing and paired radio samples.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - PR 677 review fix wave (I5): a Signal history face saves
 //                 trace 2 under trace2Channel and keeps "channels" at one
 //                 entry (savedConfiguration), so v2026.10.1 still loads it;
@@ -186,6 +188,9 @@ public:
     int preferredFaceHeight() const;
     int minimumConfiguredFaceHeight() const;
     QSize minimumFaceSize() const;
+    void resetCrossPowerSource();
+    void confirmRadioPowerPair(double forward, double reflected);
+    bool crossGuidesAvailable() const;
     double channelValue(int) const;
     double channelPeak(int) const;
     bool channelHasReading(int) const;
@@ -234,6 +239,8 @@ private:
     void layoutChildren(int,int);
     void paintBar(QPainter&,const QRectF&,int);
     void paintNeedles(QPainter&,const QRectF&,bool);
+    double crossFullScale(int i) const;
+    void paintClassicDial(QPainter&, const QRectF&, bool background);
     void paintAnan(QPainter&,const QRectF&,bool);
     bool ananChannelIncluded(int) const;
     int ananReadoutCount() const;
@@ -244,6 +251,9 @@ private:
     QString m_kind;
     QJsonObject m_config;
     bool m_tx=false,m_aboveS9=false,m_inert=false,m_presentationDirty=true,m_staticPresentationDirty=true;
+    QPointF m_crossInput{-1,-1};
+    bool m_radioPairConfirmed=false;
+    bool m_lastCrossGuides=false;
     int m_powerScale=100;
     // Runtime display values only; never serialized or sent to hardware.
     double m_displayPowerTop=0.0;

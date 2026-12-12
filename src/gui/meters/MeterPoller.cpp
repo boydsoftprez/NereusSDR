@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Confirm a radio pair only on the same powerChanged delivery.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - Every data source (MMIO) variable an item reads is polled
 //                 and replayed; index 1 and up reach the item's secondary
 //                 values. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -183,6 +185,7 @@ mw0lge@grange-lane.co.uk
 #include "WaveformMeterItem.h"
 #include <QEvent>
 #include "MeterWidget.h"
+#include "presets/CompositePresetItem.h"
 
 #include <algorithm>  // std::clamp (Task 3.1 setIntervalMs / setAverageWindow)
 #include "MeterItem.h"
@@ -1725,8 +1728,20 @@ double MeterPoller::compressionReading(double rawTxaCompAv)
 void MeterPoller::setMainPowerMeter(MainPowerMeter* meter)
 {
     if (m_mainPowerMeter) { disconnect(m_mainPowerMeter, nullptr, this, nullptr); }
+    const auto resetCrossPower = [this] {
+        for (const auto& target : m_targets) {
+            if (!target) { continue; }
+            for (MeterItem* item : target->items()) {
+                if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
+                    face->resetCrossPowerSource();
+                }
+            }
+        }
+    };
+    resetCrossPower();
     m_mainPowerMeter = meter;
     if (meter) {
+        connect(meter, &MainPowerMeter::sourceChanged, this, resetCrossPower);
         const auto publish = [this, meter] {
             publishGlobalReading(MeterBinding::TxPower, meter->forwardW());
             publishGlobalReading(MeterBinding::TxSwr, meter->swr());
@@ -1790,6 +1805,17 @@ void MeterPoller::setRadioStatus(RadioStatus* status)
                 if (!m_mainPowerMeter) { publishGlobalReading(MeterBinding::TxPower, fwd); }
                 publishGlobalReading(MeterBinding::TxReversePower, rev);
                 if (!m_mainPowerMeter) { publishGlobalReading(MeterBinding::TxSwr, swr); }
+                // The reverse binding always follows RadioStatus. Cached
+                // values or amplifier forward power do not establish a pair.
+                if (!m_inTx || (m_mainPowerMeter && !m_mainPowerMeter->usesRadio(m_radioStatus))) { return; }
+                for (const auto& target : m_targets) {
+                    if (!target || !acceptsGlobalReading(m_targetContexts.value(target))) { continue; }
+                    for (MeterItem* item : target->items()) {
+                        if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
+                            face->confirmRadioPowerPair(fwd, rev);
+                        }
+                    }
+                }
             });
     }
     // Refreshing binding support may invalidate the cache. Reseed the
