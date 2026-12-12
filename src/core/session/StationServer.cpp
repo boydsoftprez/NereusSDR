@@ -1316,6 +1316,7 @@
 #include "core/session/StateMirror.h"
 #include "core/session/StationCatalog.h"
 #include "core/session/BandStackFacade.h"
+#include "core/accessories/UsbBcdOutput.h"
 #include "core/recordings/OnAirSource.h"
 #include "core/recordings/RecordingService.h"
 #include "core/session/RecordingsFacade.h"
@@ -6727,6 +6728,22 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
         }
         if (message.commandVerb.startsWith("station.settingsExport.")) {
             handleSettingsExport(transport, message, wire);
+            break;
+        }
+        if (message.commandVerb == "usbBcd.adapter") {
+            // Like a radio-wide hardware change, even an adapter scan is
+            // for a paired device. Older or token-only peers see no serials.
+            const auto& args = message.arguments;
+            const bool permitted = it->snapshotComplete && peerSeesPairingCode(transport)
+                && peerGetsFeatureProperties(transport, QByteArrayLiteral("usbBcd"))
+                && args.size() == 1 && args.front().name == "request" && args.front().ordinal == 0
+                && args.front().kind == MirrorWireKind::Utf8;
+            auto* output = permitted ? m_radioModel->findChild<UsbBcdOutput*>() : nullptr;
+            const QString reply = output ? output->answer(args.front().value.toString()) : QString();
+            const bool ok = !reply.isEmpty();
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
+                ok, ok ? QString() : QStringLiteral("USB band output unavailable. Refresh and try again."), {},
+                {{0, "adapter", MirrorWireKind::Utf8, reply}}));
             break;
         }
         if (message.commandVerb == "tx.watchRelay") {
@@ -15841,6 +15858,8 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools")) ? 1 : 0;
             caps.rxMeterStampsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("rxMeterStamps")) ? 1 : 0;
+            caps.usbBcdVersion = peerGetsFeatureProperties(transport, QByteArrayLiteral("usbBcd"))
+                && peerSeesPairingCode(transport) && m_radioModel->findChild<UsbBcdOutput*>() ? 1 : 0;
             caps.nnrLoadWarningVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("nnrLoadWarning")) ? 1 : 0;
             // Display codec v2 (NSDC v2): for a minor-11 peer that declared

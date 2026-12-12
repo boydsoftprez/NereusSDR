@@ -982,6 +982,8 @@ struct StationCapabilities {
     int nnrVersion = 0;
     // Optional minor-11 feature: separate measured input-pressure warning.
     int nnrLoadWarningVersion = 0;
+    /// Paired peers may inspect and configure the Core's USB band adapter.
+    int usbBcdVersion = 0;
     /// Band stack plan Task 4: 1 means the Core mirrors its band stack document
     /// as the read-only `bandStack` object and takes the bandStack.* verbs. Sent
     /// after nnrLoadWarningVersion and before coreBuildInfo, only to a peer at

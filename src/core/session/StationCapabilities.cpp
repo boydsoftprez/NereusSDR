@@ -667,6 +667,9 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     if (stationRoundtableVersion > 0) {
         updates.append(intEntry("stationRoundtableVersion", stationRoundtableVersion));
     }
+    if (usbBcdVersion > 0) {
+        updates.append(intEntry("usbBcdVersion", usbBcdVersion));
+    }
     if (nnrLoadWarningVersion > 0) {
         updates.append(intEntry("nnrLoadWarningVersion", nnrLoadWarningVersion));
     }
@@ -723,6 +726,7 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
     int audioToolsEntries = 0;
     int rxMeterStampsEntries = 0;
     int nnrLoadWarningEntries = 0;
+    int usbBcdEntries = 0;
     int displayCodecEntries = 0;
     int stationRoundtableEntries = 0;
     int bandStackEntries = 0;
@@ -773,6 +777,10 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
                 caps.radeReasonVersion = version > 0 && version <= 65535
                     ? static_cast<int>(version) : 0;
             }
+        } else if (u.name == "usbBcdVersion") {
+            caps.usbBcdVersion = ++usbBcdEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong
+                && u.value.toLongLong() == 1 ? 1 : 0;
         } else if (u.name == "nnrLoadWarningVersion") {
             if (++nnrLoadWarningEntries == 1 && u.ordinal == 0
                 && u.kind == MirrorWireKind::Int64
