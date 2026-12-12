@@ -231,6 +231,9 @@ Update the desktop and Core together for remote readings and controls.
 
 ### Startup and saved layouts
 
+- The title bar reserves room for the profile badge beside **Disconnected.
+  Click to connect.** The volume controls can stack sooner to make space.
+  Very narrow windows can still clip the prompt.
 - The macOS installer skips a matching VAX driver by default, avoiding an
   unnecessary restart of Mac audio. It still offers to repair a driver
   with an outdated registration. You can change the selection in Customize.

@@ -33,19 +33,37 @@
 
 #include <QtTest/QtTest>
 #include <QColor>
+#include <QFontMetrics>
 #include <QPixmap>
 #include <QLabel>
 #include <QMenuBar>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QTranslator>
 
 #include "core/AudioEngine.h"
 #include "gui/TitleBar.h"
+#include "gui/styles/WorkspacePreview.h"
 #include "core/session/NetworkPathSnapshot.h"
 
 using namespace NereusSDR;
 
 namespace {
+class LongConnectionPrompt : public QTranslator {
+public:
+    bool isEmpty() const override { return false; }
+
+    QString translate(const char* context, const char* sourceText, const char*, int) const override
+    {
+        if (qstrcmp(context, "NereusSDR::ConnectionSegment") == 0
+            && qstrcmp(sourceText, "Disconnected. Click to connect.") == 0) {
+            return QStringLiteral("The radio is currently disconnected. "
+                                  "Click this message to connect to your local radio.");
+        }
+        return {};
+    }
+};
+
 // Counts the paints a widget gets and the update requests it is posted.
 class RepaintCount : public QObject {
 public:
@@ -87,6 +105,26 @@ private slots:
         ConnectionSegment seg;
         seg.setState(ConnectionState::Disconnected);
         QCOMPARE(seg.state(), ConnectionState::Disconnected);
+    }
+
+    void disconnectedHintFitsThePaintedPrompt() {
+        LongConnectionPrompt translation;
+        QVERIFY(QCoreApplication::installTranslator(&translation));
+        ConnectionSegment seg;
+        seg.setState(ConnectionState::Connected);
+        const int connectedWidth = seg.sizeHint().width();
+        seg.setState(ConnectionState::Disconnected);
+        const QString prompt = ConnectionSegment::tr("Disconnected. Click to connect.");
+        const QFont font = WorkspacePreview::readableFont(
+            QFont(QStringLiteral("SF Mono"), 10, QFont::DemiBold), &seg);
+        const QFontMetrics metrics(font, &seg);
+        QVERIFY(metrics.horizontalAdvance(prompt) > connectedWidth);
+        // The text starts at x=25 in the segment, after the dot and its gap.
+        constexpr int kTextLeft = 25;
+        QVERIFY(seg.sizeHint().width() >= kTextLeft + metrics.horizontalAdvance(prompt));
+        QVERIFY(seg.sizeHint().width() > kTextLeft + metrics.boundingRect(prompt).right());
+        seg.setState(ConnectionState::Connected);
+        QCOMPARE(seg.sizeHint().width(), connectedWidth);
     }
 
     void connectedShowsRateAndRtt() {
