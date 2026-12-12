@@ -10,6 +10,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Check refused band buttons against both saved memories.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Verify the receiver memory when changing via both controls.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-05 - New test for NereusSDR by J.J. Boyd (KG4VCF), with
@@ -33,6 +35,7 @@
 #include "core/AppSettings.h"
 #include "core/MoxController.h"
 #include "core/RadioDiscovery.h"
+#include "core/SettingsFileWriter.h"
 #include "core/WdspTypes.h"
 #include "core/safety/BandPlanGuard.h"
 #include "core/session/BandStackFacade.h"
@@ -448,6 +451,70 @@ private slots:
         sliceB->setFrequency(7155000.0);
         QVERIFY(bench.controller->performRecall(press(b, Band::Band20m), nullptr));
         QCOMPARE(bench.controller->store().entry(id)->frequencyHz, qint64(7155000));
+    }
+
+    void refusedBandButtonPreservesBothMemories_data()
+    {
+        QTest::addColumn<bool>("saved");
+        QTest::newRow("saved") << true;
+        QTest::newRow("first-visit") << false;
+    }
+
+    void refusedBandButtonPreservesBothMemories()
+    {
+        QFETCH(bool, saved);
+        RadioModel radio;
+        radio.configureStreamPool(1, 5, 192000);
+        const int a = radio.addSlice();
+        radio.setActiveSlice(a);
+        radio.sliceById(a)->setFrequency(14200000.0);
+        const int b = radio.addSlice();
+        SliceModel* slice = radio.sliceById(b);
+        QVERIFY(slice);
+        slice->setFrequency(14210000.0);
+        slice->setDspMode(DSPMode::USB);
+        slice->setAgcMode(AGCMode::Fast);
+        slice->setAgcThreshold(-108);
+        QCOMPARE(slice->streamIndex(), radio.sliceById(a)->streamIndex());
+        QVERIFY(!radio.retuneRefusalFor(slice, 7150000.0).isEmpty());
+        if (saved) {
+            SliceModel other;
+            other.setSliceIndex(b);
+            other.setFrequency(7150000.0);
+            other.setDspMode(DSPMode::LSB);
+            other.setAgcMode(AGCMode::Slow);
+            other.setAgcThreshold(-20);
+            other.saveToSettings(Band::Band40m);
+        }
+        radio.saveBandMemory(slice, Band::Band20m);
+        radio.flushPendingSettingsSave();
+        auto& settings = AppSettings::instance();
+        const QString prefix = QStringLiteral("Slice%1/Band").arg(b);
+        const auto before = settings.snapshot({prefix});
+        QVERIFY(!before.isEmpty());
+        QSignalSpy ignored(&radio, &RadioModel::bandClickIgnored);
+        QSignalSpy retuned(slice, &SliceModel::frequencyChanged);
+        QSignalSpy agc(slice, &SliceModel::agcThresholdChanged);
+        QSignalSpy finished(settings.backgroundSaveNotifier(), &SettingsFileWriter::finished);
+        radio.onBandButtonClicked(slice, Band::Band40m);
+        const auto afterClick = settings.snapshot({prefix});
+        radio.requestSettingsSave();
+        QTRY_VERIFY_WITH_TIMEOUT(!finished.isEmpty(), 10000);
+        QVERIFY(finished.last().at(1).toBool());
+        AppSettings reopened(settings.filePath());
+        reopened.load();
+        QCOMPARE(reopened.snapshot({prefix}), before);
+        QCOMPARE(afterClick, before);
+        QCOMPARE(settings.snapshot({prefix}), before);
+        QCOMPARE(ignored.count(), 1);
+        QCOMPARE(ignored.first().at(0).value<Band>(), Band::Band40m);
+        QVERIFY(ignored.first().at(1).toString().contains(QStringLiteral("Slice B")));
+        QCOMPARE(retuned.count(), 0);
+        QCOMPARE(agc.count(), 0);
+        QCOMPARE(slice->frequency(), 14210000.0);
+        QCOMPARE(slice->dspMode(), DSPMode::USB);
+        QCOMPARE(slice->agcMode(), AGCMode::Fast);
+        QCOMPARE(slice->agcThreshold(), -108);
     }
 
     void refusedRetune_changesNothing()

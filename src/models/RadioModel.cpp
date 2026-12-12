@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Check band-button placement before saving or restoring.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Read back Setup Max Gain before persisting AGC-T.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Synchronize the AGC-T cache on guarded RF gain readback.
@@ -21483,6 +21485,28 @@ void RadioModel::onBandButtonClicked(SliceModel* slice, Band band)
         return;
     }
 
+    // As in BandStackController::performRecall, refuse before changing
+    // either memory. A frequency rollback alone cannot undo a DSP restore.
+    // Look through the coalesced saves without writing them on refusal.
+    const int id = slice->sliceIndex();
+    const auto pending = sliceKeysAreHeld(id) ? QMap<QString, QVariant>{}
+                                             : m_pendingBandSettings.value(id);
+    const QString prefix = QStringLiteral("Slice%1/Band%2/").arg(id).arg(bandKeyName(band));
+    const bool saved = pending.contains(prefix + QStringLiteral("DspMode"))
+        || slice->hasSettingsFor(band);
+    const BandSeed seed = BandDefaults::seedFor(band);
+    if (saved || seed.valid) {
+        const QString key = prefix + QStringLiteral("Frequency");
+        const double targetHz = saved
+            ? pending.value(key, AppSettings::instance().value(key, slice->frequency())).toDouble()
+            : seed.frequencyHz;
+        const QString refusal = retuneRefusalFor(slice, targetHz);
+        if (!refusal.isEmpty()) {
+            emit bandClickIgnored(band, refusal);
+            return;
+        }
+    }
+
     // Snapshot outgoing band's full per-band DSP + session state (freq,
     // mode, filter, AGC tuple, NB, step, antennas, etc.) before we
     // overwrite the slice. See SliceModel::saveToSettings for the exact
@@ -21504,7 +21528,6 @@ void RadioModel::onBandButtonClicked(SliceModel* slice, Band band)
 
     // First visit: apply the seed if one exists, otherwise no-op with
     // user-visible feedback.
-    BandSeed seed = BandDefaults::seedFor(band);
     if (!seed.valid) {
         // XVTR today. Becomes meaningful once the XVTR epic ships. Only
         // XVTR has no seed; any other band says so in plain words.
