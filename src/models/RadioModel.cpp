@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Guard tagged TUNE cancellation during acceptance over MOX.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Guard gain replies across edits and band recall.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Check band-button placement before saving or restoring.
@@ -33526,6 +33528,13 @@ void RadioModel::finishCutShortTuneStart(quint64 tag)
 
 bool RadioModel::endTuneIfRequest(quint64 tag, quint64 expectedAcceptedGeneration)
 {
+    // requestAccepted runs before setTune latches the cycle. Cancel only
+    // this start, leaving any MOX already held by the station untouched.
+    if (tag != 0 && m_tuneStartObserving == tag
+        && m_moxController->acceptedRequestGeneration() == expectedAcceptedGeneration) {
+        m_tuneStartObserving.reset();
+        return true;
+    }
     if (tag == 0 || m_tuneCycleKeyer.requestTag != tag
         || !tuneCycleCurrent(m_tuneCycleSerial)
         || m_tuneAcceptedGeneration != expectedAcceptedGeneration) { return false; }
@@ -33656,11 +33665,11 @@ void RadioModel::setTune(bool on)
         // Read before the start is reported: a guarded cycle's handler clears
         // the off for any other requester, this start included.
         const bool pendingOff = m_pendingTuneOff;
-        m_tuneStartObserving = true;
+        const auto previous = std::exchange(m_tuneStartObserving, requester.requestTag);
         const quint64 generation = m_moxController->observeAcceptedRequest(requester, true);
         if (!lifetime) { return; }
-        m_tuneStartObserving = false;
-        if (generation != m_moxController->acceptedRequestGeneration()) { return; }
+        const bool cancelled = !std::exchange(m_tuneStartObserving, previous);
+        if (cancelled || generation != m_moxController->acceptedRequestGeneration()) { return; }
         const bool repeat = m_isTuning;
         m_tuneCycleKeyer = requester;
         m_tuneCycleGuarded = requester.requestTag != 0;
