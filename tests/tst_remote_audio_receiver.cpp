@@ -1,4 +1,7 @@
 // no-port-check: NereusSDR-original remote audio receiver integration tests.
+// Modification history (NereusSDR):
+//   2026-12-12: Check callback audio through Opus receipt gaps.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include <QtTest>
 #include "RealtimeTestLoad.h"
 #include "TestFunctionGroups.h"
@@ -2166,6 +2169,136 @@ private slots:
                  RemoteAudioReceiver::Fault::SpeakerStalled);
         receiver.stop();
         QCOMPARE(device->restartCount(), restartsAtStart + 1);
+    }
+
+    // The normal startup hold and the deadline of a genuinely missing
+    // interval still apply when the speaker has little or nothing queued.
+    void matcherWaitsForStartupAndNeverPlaysPastAHole()
+    {
+        MatcherPlaybackRig rig(RemoteAudioProfile::Opus);
+        QVERIFY(rig.start());
+        // Packet zero arrives on the first 1 ms tick.
+        QVERIFY(rig.run(80));
+        QCOMPARE(rig.decodedPackets(), quint64(0));
+        QVERIFY(rig.tick());
+        QCOMPARE(rig.decodedPackets(), quint64(1));
+        QVERIFY(rig.run(4'000 - 81));
+
+        // Lose the packet due to arrive at +40 ms. Deliver the next at
+        // +108 ms. The missing packet's deadline is now +108 + 80 - 40.
+        QVERIFY(rig.run(45, false));
+        rig.dropUndelivered();
+        QVERIFY(rig.run(63, false));
+        rig.deliverHeld(1);
+        QVERIFY(rig.workerPass());
+        const quint64 decoded = rig.decodedPackets();
+        QVERIFY(rig.run(39, false));
+        QCOMPARE(rig.decodedPackets(), decoded);
+        QCOMPARE(rig.concealedPackets(), quint64(0));
+        QVERIFY(rig.tick(false));
+        QCOMPARE(rig.concealedPackets(), quint64(1));
+        QCOMPARE(rig.decodedPackets(), decoded);
+    }
+
+    // Keep the 128-frame device and receive worker running while Opus RTP
+    // receipts pause, then deliver every delayed packet in order. A packet
+    // counter alone cannot prove the known tone reached the callback.
+    void matcherPlaysToneAcrossReceiptGap_data()
+    {
+        QTest::addColumn<int>("receiptGapMs");
+        QTest::newRow("steady") << 40;
+        QTest::newRow("100 ms") << 100;
+        QTest::newRow("163 ms") << 163;
+        QTest::newRow("262 ms") << 262;
+    }
+
+    void matcherPlaysToneAcrossReceiptGap()
+    {
+        QFETCH(int, receiptGapMs);
+        MatcherPlaybackRig rig(RemoteAudioProfile::Opus);
+        QVERIFY(rig.start());
+        QVERIFY2(rig.run(3'000), qPrintable(rig.faults()));
+        const RemoteAudioReceiverTelemetry before = rig.telemetry();
+        const qint64 startFrame = rig.device->pumpedFrames();
+        constexpr int kRate = 48'000;
+        constexpr int kChannels = 2;
+        constexpr int kGapStartMs = 1'000;
+        constexpr int kDurationMs = 4'000;
+        QVector<float> heard;
+        heard.reserve(kChannels * kDurationMs * (kRate / 1000));
+        int dryWithBacklog = 0;
+        const auto startStats = rig.device->matcherStats();
+        QVERIFY(startStats);
+        quint64 lastDryRuns = startStats->dryRuns;
+        for (int ms = 1; ms <= kDurationMs; ++ms) {
+            const bool deliver = ms <= kGapStartMs || ms >= kGapStartMs + receiptGapMs;
+            QVERIFY2(rig.tick(deliver), qPrintable(rig.faults()));
+            // At most one callback per 1 ms tick. Copy exactly what the
+            // DeviceRateMatcher reader supplied, including any dry audio.
+            const qint64 advanced = rig.device->pumpedFrames() - startFrame - heard.size() / kChannels;
+            if (advanced > 0) {
+                QCOMPARE(advanced, MatcherPlaybackRig::kCallbackFrames);
+                const auto device = rig.device->matcherStats();
+                QVERIFY(device);
+                if (device->dryRuns > lastDryRuns && rig.telemetry().reorderQueuedMs.value_or(0) > 0) {
+                    ++dryWithBacklog;
+                }
+                lastDryRuns = device->dryRuns;
+                const float* samples = rig.device->lastRead();
+                for (int i = 0; i < kChannels * advanced; ++i) {
+                    heard.append(samples[i]);
+                }
+            }
+        }
+        QCOMPARE(heard.size(), kChannels * kDurationMs * (kRate / 1000));
+        const RemoteAudioReceiverTelemetry after = rig.telemetry();
+        // Match the QA audio walk's 10 ms stereo blocks below -90 dBFS.
+        constexpr int kWindowSamples = kChannels * (kRate / 100);
+        int quietMs = 0;
+        int longestQuietMs = 0;
+        for (int start = 0; start < heard.size(); start += kWindowSamples) {
+            double power = 0.0;
+            for (int i = start; i < start + kWindowSamples; ++i) {
+                power += double(heard.at(i)) * heard.at(i);
+            }
+            quietMs = power / kWindowSamples < 1e-9 ? quietMs + 10 : 0;
+            longestQuietMs = std::max(longestQuietMs, quietMs);
+        }
+        const auto levelAt = [&heard](int firstFrame) {
+            return heardToneAmplitude(heard, kChannels, 0, 997, kRate, firstFrame, kRate / 10);
+        };
+        const double startLevel = levelAt(0);
+        const double endLevel = levelAt(heard.size() / kChannels - kRate / 10);
+        qInfo() << "Opus receipt gap ms" << receiptGapMs
+                << "callbacks" << heard.size() / kChannels / MatcherPlaybackRig::kCallbackFrames
+                << "997 Hz before/after" << startLevel << endLevel
+                << "longest quiet ms" << longestQuietMs
+                << "missing/late/concealed" << after.missingPackets
+                << after.latePackets << after.concealedPackets
+                << "underflows" << after.underflows << "skipped ms" << after.skippedAudioMs
+                << "hold ms before/after" << before.jitterHoldMs.value_or(-1)
+                << after.jitterHoldMs.value_or(-1)
+                << "worker gap ms" << after.maxWorkerWakeGapMs
+                << "dry callbacks with queued packets" << dryWithBacklog
+                << "standing delay ms" << rig.standingDelayMs()
+                << "ratio" << after.driftRatio.value_or(-1);
+        QVERIFY(after.running);
+        QCOMPARE(after.generation, before.generation);
+        QCOMPARE(after.missingPackets, quint64(0));
+        QCOMPARE(after.burstDroppedPackets, quint64(0));
+        QVERIFY(startLevel > 0.05);
+        QVERIFY(endLevel > 0.05);
+        // The 100 ms gap fits the 80 ms hold plus a packet. Longer
+        // gaps can require Opus concealment, but a backed-up queue of
+        // playable packets must not keep the callback silent.
+        QCOMPARE(dryWithBacklog, 0);
+        QCOMPARE(after.underflows, 0);
+        QCOMPARE(after.overflows, 0);
+        if (receiptGapMs <= 100) {
+            QCOMPARE(after.concealedPackets, quint64(0));
+            QCOMPARE(longestQuietMs, 0);
+        }
+        QVERIFY(longestQuietMs <= int(after.concealedPackets) * rig.packetMs());
     }
 
     // R-AUD-15, bench regression 2026-10-10: the bus's matcher takes whole
