@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-11 - Clip native Metal meters to the scrolling viewport.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-10 - Container zoom (the corner grip, and Scale to Window)
 //                 scales a free canvas's objects too. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -183,6 +185,25 @@ Q_LOGGING_CATEGORY(lcFreeCanvas,"nereus.container.canvas")
 #include <utility>
 namespace NereusSDR {
 namespace {
+// With native siblings isolated a Metal meter otherwise belongs to the
+// top-level window. Give it a native clip at the fixed viewport before
+// parenting it, without promoting the whole workspace or ordinary applets.
+void prepareMeterViewport(QScrollArea* scroll)
+{
+#if defined(Q_OS_MAC) && defined(NEREUS_METER_GPU)
+    if (QCoreApplication::testAttribute(Qt::AA_DontCreateNativeWidgetSiblings)) {
+        // The viewport clips. The body moves. With only a native viewport
+        // Qt scrolls the raster rows but leaves the meter at its old offset.
+        for (QWidget* widget : {scroll->viewport(), scroll->widget()}) {
+            widget->setAttribute(Qt::WA_DontCreateNativeAncestors);
+            widget->setAttribute(Qt::WA_NativeWindow);
+        }
+    }
+#else
+    Q_UNUSED(scroll);
+#endif
+}
+
 // Puts a singleton applet under `parent`. One that already has a native
 // window (on Windows a widget becomes native when it sits beside one, as
 // next to the QRhi meters) gets its new parent made native first, so its
@@ -723,6 +744,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
             // A native sibling can promote children inside QWidget's base
             // constructor, before QRhiWidget selects its API. Configure the
             // leaf fully, then attach it to its final host before any paint.
+            prepareMeterViewport(m_scroll);
             run = new MeterWidget(); run->setParent(m_body); runContext = row.context;
             // The host sizes meter runs itself; container zoom leaves them.
             run->setProperty("zoomExempt", true);
@@ -871,6 +893,7 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
                     // Exact imports may be smaller than edit minima, including zero.
                     meter->setMinimumSize(0,0);meter->setMaximumSize(QWIDGETSIZE_MAX,QWIDGETSIZE_MAX);
                     meter->setProperty("freeCanvasMinimum",QSizeF(minimum));meter->setProperty("containerSourceContext",row.context);
+                    prepareMeterViewport(m_scroll);
                     meter->addItem(item);meter->setParent(m_canvas);row.widget=meter.get();row.item=item;
                     emit meterSurfaceReady(meter.release(),row.context);
                 }
