@@ -160,6 +160,65 @@ groups the Core does not belong to, so each needs a small systemd drop-in.
   `cat /sys/fs/cgroup/cgroup.subtree_control`. Check how heavily the board is
   loaded if audio breaks up.
 
+### Optional USB BCD adapter access
+
+Use these steps only if the FTDI band adapter is plugged into this Core.
+An adapter connected to the desktop needs access on that desktop instead.
+The USB output starts disabled. Keep the adapter disconnected from amplifiers
+and relays throughout setup. The procedure below describes configuration
+and still needs verification with a physical adapter.
+
+The Core uses libftdi and libusb. Even listing adapter serial numbers can
+require read/write access to the matching device under `/dev/bus/usb`.
+The serial `dialout` grant above does not provide that access. Use a dedicated
+group and a rule matching **one adapter**. Keep all other USB permissions
+unchanged.
+
+1. Identify the adapter's bus and device numbers with `lsusb`. For example,
+   for bus 001, device 004, run
+   `udevadm info --attribute-walk --name=/dev/bus/usb/001/004`.
+   Read `idVendor`, `idProduct` and `serial` from the same USB device.
+   Confirm the serial is unique. If it is missing or duplicated, stop here.
+2. Create a dedicated system group with `sudo groupadd --system nereus-bcd`
+   if it does not already exist. In
+   `/etc/udev/rules.d/70-nereusd-bcd.rules`, put the following rule on one
+   line. Replace all three uppercase placeholders with the exact device
+   values. Keep the quotes and use no wildcards.
+
+   ```text
+   SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="VENDOR", ATTR{idProduct}=="PRODUCT", ATTR{serial}=="SERIAL", GROUP="nereus-bcd", MODE="0660"
+   ```
+
+3. For the packaged Core service, create
+   `/etc/systemd/system/nereusd.service.d/bcd.conf` with these two lines.
+   The group must exist before the service starts.
+
+   ```ini
+   [Service]
+   SupplementaryGroups=nereus-bcd
+   ```
+
+4. Run `sudo udevadm control --reload-rules`, then unplug and reconnect
+   just the adapter. Check its new bus and device numbers. Use `ls -l` on
+   the corresponding USB node to confirm the group has read/write access.
+   When the station is idle and clients can disconnect, run
+   `sudo systemctl daemon-reload` and `sudo systemctl restart nereusd`.
+5. In the paired desktop window, choose **Core** under **USB BCD output**,
+   check **Enable BCD** and click **Refresh**. Confirm the intended serial
+   number appears before selecting it. See the
+   [hardware chapter](https://nereussdr.com/manual/17-hardware-antennas-calibration.html)
+   for the receive-only check and expected output codes.
+
+For a Linux desktop running NereusSDR locally, apply the same device rule
+on that computer and grant membership in the dedicated group only to the
+operator account. Sign out and back in for membership to take effect.
+The desktop application needs no systemd drop-in.
+
+To undo the Core setup, uncheck **Enable BCD** for **Core** while receiving
+and verify the pins clear. Remove just the rule and service drop-in created
+above, reload the rules and reconnect the adapter. Reload systemd and
+restart the Core again while idle.
+
 ## 5. Pair a console
 
 Open NereusSDR on the desktop or the native iPhone/iPad app and choose the
