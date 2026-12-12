@@ -43,7 +43,9 @@ the frequency display. Use explicit units when moving between MHz and kHz to
 avoid an unintended interpretation.
 
 For an unknown signal, click its position in the spectrum or waterfall.
-A short click tunes the active slice to the nearest selected tuning step.
+By default a short click tunes the active slice to the nearest selected step.
+To tune directly to the clicked frequency, clear **Snap click-tune to step**
+in **File > Settings… > General > Navigation**. The wheel still uses your step.
 Dragging empty space pans the view; dragging inside a receiver's passband,
 or near its center line, selects that receiver and slides it. Dragging a VFO
 flag sideways tunes its slice. The gesture table in [the window chapter](02-desktop-window.md)
@@ -53,8 +55,8 @@ For small corrections, use the wheel over the VFO frequency field or over an
 empty area of the band. The RX applet's **STEP** arrows move through the
 available step choices and wrap at the ends. The step button in the flag's
 **X/RIT** page cycles choices too. Choose a small step for fine alignment and
-a larger step for band exploration. The step controls the increment and
-click rounding; it does not change the receive filter width. Each slice keeps
+a larger step for band exploration. The step controls the increment and, when enabled,
+click rounding. Filter width stays the same. Each slice keeps
 one step on every band.
 
 If a change is refused, check the lock icon and ownership text. Unlock a slice
@@ -81,6 +83,21 @@ for the current band again.
 When **CTUN** is also enabled, tuning stops at the edge of the current
 receiver window if it comes first. Move the pan deliberately to reach
 frequencies beyond that window.
+
+### Center on a signal with Zero Beat
+
+Add **0 Beat** from the container buttons or assign **Zero Beat** a shortcut.
+It has no key assigned initially. Select a slice you control and put the
+signal in its passband before pressing the button. The Core uses four
+spectrum frames to locate the strongest signal. A stronger nearby signal
+can pull the correction away from the one you want.
+
+By default the correction moves the VFO. To leave the transmit frequency
+alone, enable **Zero Beat - RIT** in **File > Settings… > General > Options**.
+Check the RIT indicator and offset after the correction. A stored offset
+with RIT off does not shift the result. If you change the receiver while
+the measurement runs, wait for the new view to settle and try again.
+Remote operation requires a Core with Zero Beat support.
 
 ## Change bands and inspect the recalled state
 
@@ -242,6 +259,12 @@ click for receive-only filter selection.
 | **RXL** | On the flag's **DSP** tab. Evens out station loudness on a voice net. Right-click for its mode and levels. See [Even out station loudness with RXL](13-receiver-dsp.md#even-out-station-loudness-with-rxl). |
 | **AUTO** | Derive AGC-T adjustment from the measured noise floor. In the RX applet, right-click **AUTO** to open **File > Settings... > DSP > AGC/ALC**; a left-click still turns it on and off. |
 | **SQL** and threshold | Switch the SSB-style squelch and set its threshold on a 0 to 100 scale. Check this when spectrum is active but audio is absent. |
+
+A receiver with no chosen threshold starts at its configured gain. The
+slider shows the corresponding threshold. If you save a manual threshold,
+including −20, that choice is recalled for the band. If the receiver sounds
+quiet after a band change, check the slice mute button, AF, AUTO and the
+recalled threshold before changing gain.
 
 AF and AGC-T solve different problems. If audio is simply too loud, adjust
 AF or output volume. If background noise is being raised between signals,
