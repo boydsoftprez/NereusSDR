@@ -3134,6 +3134,7 @@ bool MainWindow::updateBandZoom(SpectrumWidget* host, SliceModel* slice, bool se
 {
     if (!host || !slice || !m_radioModel->ownsLocalDsp()
         || host->zoomPreset() != SpectrumWidget::ZoomPreset::Band
+        || m_bandViewTargets.value(panIdOfSpectrum(host)) != slice
         || m_radioModel->isTransmitting()) {
         return false;
     }
@@ -7326,13 +7327,17 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
         // frequency for the device that controls it.
         const bool foreignHost = hostIsNotSlicesOwnPan(slice);
         const bool crossedBand = bandFromFrequency(host->vfoFrequency()) != bandFromFrequency(hz);
-        if (!foreignHost && crossedBand) {
+        if (!foreignHost && crossedBand && sliceForPan(panIdOfSpectrum(host)) == slice
+            && windowControlsSlice(slice->sliceIndex())) {
             const bool wanted = AppSettings::instance()
                 .value(bandZoomSettingsKey(panIdOfSpectrum(host), hz), false).toBool();
             const bool active = host->zoomPreset() == SpectrumWidget::ZoomPreset::Band;
             if (wanted != active) {
-                if (wanted) { host->setVfoFrequency(hz); }
-                host->zoomToBand();
+                if (wanted) {
+                    host->restoreBandZoom(hz);
+                } else {
+                    host->zoomToBand();
+                }
                 if (host->zoomPreset() == SpectrumWidget::ZoomPreset::Band) { return; }
             }
         }
@@ -8113,8 +8118,7 @@ void MainWindow::applyStreamWindowToPan(const QString& panId, int streamIndex)
                     || !panShowsStream(panId, streamIndex)
                     || !m_radioModel->bandPlanManager().bandViewEdgesHz(slice->frequency())
                     || !restoredBandZoom(panId, slice->frequency())) { return; }
-                sw->setVfoFrequency(slice->frequency());
-                sw->zoomToBand();
+                sw->restoreBandZoom(slice->frequency());
             });
         }
     }
@@ -10213,6 +10217,9 @@ void MainWindow::ensureOverlayPanels()
     // Drop entries whose pan (and therefore whose parent widget) is gone.
     for (auto it = m_overlayPanels.begin(); it != m_overlayPanels.end(); ) {
         if (it.value().isNull() || !m_panStack->panadapter(it.key())) {
+            if (auto target = m_bandViewTargets.take(it.key())) {
+                target->setBandViewTuning(false);
+            }
             it = m_overlayPanels.erase(it);
         } else {
             ++it;
@@ -10395,8 +10402,37 @@ void MainWindow::ensureOverlayPanels()
         });
         connect(panel, &SpectrumOverlayPanel::zoomSegment, sw, &SpectrumWidget::zoomToSegment);
         connect(panel, &SpectrumOverlayPanel::zoomBand, sw, &SpectrumWidget::zoomToBand);
+
+        // B belongs to the pan. Transfer its temporary limit on selection or
+        // handoff without retuning either slice. A remote window limits its
+        // own edits on the mirror, whose applyStationFrequency bypasses this
+        // limit. Only updateBandZoom can change the local rate or DDC.
+        const auto syncBandLimit = [this, panId, sw, applet] {
+            if (m_shuttingDown || m_panStack->spectrum(panId) != sw) { return; }
+            if (auto previous = m_bandViewTargets.take(panId)) {
+                previous->setBandViewTuning(false);
+            }
+            if (sw->zoomPreset() != SpectrumWidget::ZoomPreset::Band) { return; }
+            const int id = applet->activeSliceIndex();
+            SliceModel* slice = m_radioModel->sliceById(id);
+            if (!slice || !windowControlsSlice(id) || markerOnlyPlacement(id)) { return; }
+            const auto& manager = m_radioModel->bandPlanManager();
+            if (!manager.bandViewEdgesHz(slice->frequency())) { return; }
+            const int rate = m_radioModel->ownsLocalDsp()
+                ? m_radioModel->streamSampleRateHz(slice->streamIndex())
+                : static_cast<int>(sw->sampleRate());
+            const auto view = manager.bandView(slice->frequency(), rate);
+            slice->setBandViewTuning(true, view && !view->wholeBand);
+            m_bandViewTargets.insert(panId, slice);
+        };
+        connect(applet, &PanadapterApplet::activeSliceChanged, panel, syncBandLimit);
+        connect(this, &MainWindow::sliceAccessChanged, panel, syncBandLimit);
+        connect(this, &MainWindow::desktopHostingChanged, panel, syncBandLimit);
+        if (auto* ownership = m_radioModel->sliceOwnership()) {
+            connect(ownership, &SliceOwnership::markChanged, panel, syncBandLimit);
+        }
         connect(sw, &SpectrumWidget::zoomPresetChanged, panel,
-                [this, panId, sw]() {
+                [this, panId, sw, syncBandLimit]() {
             if (m_shuttingDown) { return; }
             auto* slice = sliceForPan(panId);
             const bool active = sw->zoomPreset() == SpectrumWidget::ZoomPreset::Band;
@@ -10405,11 +10441,8 @@ void MainWindow::ensureOverlayPanels()
                 settings.setValue(bandZoomSettingsKey(panId, slice->frequency()), active);
                 settings.save();
             }
-            if (active) {
-                updateBandZoom(sw, slice, true);
-            } else {
-                if (slice) { slice->setBandViewTuning(false); }
-            }
+            syncBandLimit();
+            if (active) { updateBandZoom(sw, slice, true); }
         });
 
         // Band clicks act on this pan's active slice rather than the globally

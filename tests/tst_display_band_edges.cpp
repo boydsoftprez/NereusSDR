@@ -143,6 +143,33 @@ private slots:
         QCOMPARE(requests.size(), 1);
     }
 
+    void bandRestorePublishesTheViewWithoutRequestingATune() {
+        BandPlanManager manager;
+        manager.loadPlans();
+        SpectrumWidget pan;
+        pan.setBandPlanManager(&manager);
+        pan.setCtunEnabled(false);
+        pan.setFrequencyRange(7'150'000, 100'000);
+        QSignalSpy centres(&pan, &SpectrumWidget::centerChanged);
+        QSignalSpy display(&pan, &SpectrumWidget::centerFrequencyChanged);
+        QSignalSpy presets(&pan, &SpectrumWidget::zoomPresetChanged);
+        QSignalSpy requests(&pan, &SpectrumWidget::bandwidthChangeRequested);
+        pan.restoreBandZoom(14'030'000);
+        QCOMPARE(pan.vfoFrequency(), 14'030'000.0);
+        QCOMPARE(pan.zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        QCOMPARE(centres.size(), 0);
+        QCOMPARE(display.size(), 1);
+        QCOMPARE(presets.size(), 1);
+        QCOMPARE(requests.size(), 1);
+
+        pan.zoomToBand();
+        QCOMPARE(pan.zoomPreset(), SpectrumWidget::ZoomPreset::None);
+        pan.zoomToBand();
+        QCOMPARE(centres.size(), 1);
+        QCOMPARE(presets.size(), 3);
+        QCOMPARE(requests.size(), 2);
+    }
+
     void bandZoomPreservesGlobalPreferences() {
         BandPlanManager manager;
         manager.loadPlans();

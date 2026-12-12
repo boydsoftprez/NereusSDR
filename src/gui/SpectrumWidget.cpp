@@ -11720,12 +11720,12 @@ void SpectrumWidget::applyViewWindowForExtendedClamp(double bandwidthHz)
     emit bandwidthChangeRequested(bandwidthHz);
 }
 
-void SpectrumWidget::applyOperatorZoom(double centreHz, double bandwidthHz)
+void SpectrumWidget::applyOperatorZoom(double centreHz, double bandwidthHz, bool requestCentre)
 {
     // The Ctrl+wheel branch of wheelEvent(), for a zoom button.
     const double newBw = std::clamp(bandwidthHz, 1000.0, maxZoomOutBandwidthHz());
     applyViewWindow(centreHz, newBw);
-    emit centerChanged(m_centerHz);
+    if (requestCentre) { emit centerChanged(m_centerHz); }
     emit bandwidthChangeRequested(newBw);
     updateVfoPositions();
     recomputeExtendedMode();
@@ -11776,13 +11776,27 @@ void SpectrumWidget::zoomToBand()
         setZoomPreset(ZoomPreset::None);
         return;
     }
+    fitBand(m_vfoHz, true);
+}
+
+void SpectrumWidget::restoreBandZoom(double vfoHz)
+{
+    fitBand(vfoHz, false);
+    if (m_zoomPreset == ZoomPreset::Band) {
+        // Place the marker after the preset suppresses non-CTUN auto-scroll.
+        setVfoFrequency(vfoHz);
+    }
+}
+
+void SpectrumWidget::fitBand(double vfoHz, bool requestCentre)
+{
     if (!m_bandPlanMgr) { return; }
-    const auto edges = m_bandPlanMgr->bandViewEdgesHz(m_vfoHz);
+    const auto edges = m_bandPlanMgr->bandViewEdgesHz(vfoHz);
     if (!edges) { return; }
     const auto [low, high] = *edges;
-    const auto view = m_bandPlanMgr->bandView(m_vfoHz, static_cast<int>(m_sampleRateHz));
+    const auto view = m_bandPlanMgr->bandView(vfoHz, static_cast<int>(m_sampleRateHz));
     applyOperatorZoom(view ? view->centerHz : (low + high) / 2.0,
-                      view ? view->spanHz : high - low);
+                      view ? view->spanHz : high - low, requestCentre);
     setZoomPreset(ZoomPreset::Band);
 }
 

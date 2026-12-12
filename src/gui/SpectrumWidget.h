@@ -849,6 +849,8 @@ public:
     ZoomPreset zoomPreset() const { return m_zoomPreset; }
     void zoomToSegment();
     void zoomToBand();
+    /// Restore the saved fit for an incoming VFO without sending a pan gesture.
+    void restoreBandZoom(double vfoHz);
 
     /// Re-aim the display window WITHOUT touching waterfall history.
     ///
@@ -3868,7 +3870,8 @@ private:
     void applyViewWindowForExtendedClamp(double bandwidthHz);
     /// The Ctrl+wheel zoom's steps for an operator zoom to `bandwidthHz`
     /// around `centreHz` (clamped to 1 kHz .. maxZoomOutBandwidthHz()).
-    void applyOperatorZoom(double centreHz, double bandwidthHz);
+    void applyOperatorZoom(double centreHz, double bandwidthHz, bool requestCentre = true);
+    void fitBand(double vfoHz, bool requestCentre);
 
     /// Overwrite the wing pixels (everything outside the listenable island)
     /// with wideband ADC data, in the linear-power domain the avenger

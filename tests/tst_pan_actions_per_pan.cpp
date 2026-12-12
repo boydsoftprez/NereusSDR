@@ -95,6 +95,7 @@
 #include "gui/containers/ContainerContentRegistry.h"
 #include "gui/containers/ContainerManager.h"
 #include "models/Band.h"
+#include "models/BandPlanManager.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/SpotModeResolver.h"
@@ -1272,6 +1273,92 @@ private slots:
     {
         QVERIFY(OperatorWording::isPlain(PanadapterApplet::noSliceHintText()));
         QVERIFY(!PanadapterApplet::noSliceHintText().contains(QChar(0x2014)));
+    }
+
+    void bandLimitFollowsThisPansSelectionAndReleasesBothSlices()
+    {
+        auto window = openLocalWindow(QStringLiteral("2v"));
+        RadioModel* model = window->radioModel();
+        model->bandPlanManagerMutable().setActivePlan(QStringLiteral("IARU Region 1"));
+        const QString firstId = QStringLiteral("pan-0");
+        const QString otherId = QStringLiteral("pan-1");
+        QTRY_VERIFY(sliceOnPan(window.get(), firstId) && sliceOnPan(window.get(), otherId));
+        SliceModel* first = sliceOnPan(window.get(), firstId);
+        SliceModel* other = sliceOnPan(window.get(), otherId);
+        auto* pan = appletFor(window.get(), firstId);
+        first->setFrequency(14'175'000);
+        other->setFrequency(7'100'000);
+        SliceModel* next = model->sliceById(model->addSlice(firstId));
+        QVERIFY(next && next != first && next != other);
+        next->setFrequency(14'180'000);
+        for (SliceModel* slice : {first, next, other}) {
+            QVERIFY(model->bindSliceToStream(slice, slice->frequency()));
+        }
+        pan->setActiveSliceIndex(first->sliceIndex());
+        SpectrumWidget* sw = pan->spectrumWidget();
+        SpectrumWidget* otherSw = appletFor(window.get(), otherId)->spectrumWidget();
+        sw->setVfoFrequency(first->frequency());
+        otherSw->setVfoFrequency(other->frequency());
+        sw->zoomToBand();
+        otherSw->zoomToBand();
+        QCOMPARE(sw->zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        QCOMPARE(otherSw->zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        first->setFrequency(14'351'000);
+        QCOMPARE(first->frequency(), 14'350'000.0);
+
+        pan->setActiveSliceIndex(next->sliceIndex());
+        QCOMPARE(next->frequency(), 14'180'000.0);
+        next->setFrequency(14'351'000);
+        QCOMPARE(next->frequency(), 14'350'000.0);
+        sw->zoomToBand();
+        QCOMPARE(sw->zoomPreset(), SpectrumWidget::ZoomPreset::None);
+        next->setFrequency(14'351'000);
+        QCOMPARE(next->frequency(), 14'351'000.0);
+        pan->setActiveSliceIndex(first->sliceIndex());
+        first->setFrequency(14'351'000);
+        QCOMPARE(first->frequency(), 14'351'000.0);
+        other->setFrequency(7'201'000);
+        QCOMPARE(other->frequency(), 7'200'000.0);
+        QCOMPARE(otherSw->zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+    }
+
+    void remoteBandLimitClampsOperatorTuningOnly()
+    {
+        RemoteWindowHarness h;
+        QVERIFY(h.start());
+        SliceModel* core = h.station().sliceById(0);
+        QVERIFY(core);
+        core->setFrequency(14'175'000);
+        h.startStartupConnection();
+        QTRY_VERIFY(h.client()->stationLinkReady());
+        const QString id = QStringLiteral("pan-0");
+        QTRY_VERIFY(sliceOnPan(h.window(), id));
+        SliceModel* mirror = sliceOnPan(h.window(), id);
+        QTRY_COMPARE(mirror->frequency(), core->frequency());
+        SpectrumWidget* sw = h.panSpectrum(id);
+        QVERIFY(sw);
+        const int rate = h.station().streamSampleRateHz(core->streamIndex());
+        sw->setVfoFrequency(mirror->frequency());
+        sw->zoomToBand();
+        QCOMPARE(sw->zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        emit sw->frequencyClicked(14'351'000);
+        QCOMPARE(mirror->frequency(), 14'350'000.0);
+        QTRY_COMPARE(core->frequency(), 14'350'000.0);
+        QCOMPARE(h.station().streamSampleRateHz(core->streamIndex()), rate);
+
+        // Core updates bypass the temporary limit. Returning to the saved
+        // band must not send the fitted view's centre back as a VFO edit.
+        core->setFrequency(7'100'000);
+        QTRY_COMPARE(mirror->frequency(), 7'100'000.0);
+        QCOMPARE(sw->zoomPreset(), SpectrumWidget::ZoomPreset::None);
+        QSignalSpy centres(sw, &SpectrumWidget::centerChanged);
+        core->setFrequency(14'030'000);
+        QTRY_COMPARE(mirror->frequency(), 14'030'000.0);
+        QCOMPARE(sw->zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        QCOMPARE(centres.count(), 0);
+        sw->zoomToBand();
+        emit sw->frequencyClicked(14'351'000);
+        QTRY_COMPARE(core->frequency(), 14'351'000.0);
     }
 };
 
