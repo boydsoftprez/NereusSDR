@@ -36,8 +36,6 @@
 //     radParaEQ_5/10/18 at eqform.cs:241-275 + 402-600 [v2.10.3.13])
 //
 // Out-of-scope permanently (handled elsewhere):
-//   - RX EQ controls — Thetis EQForm hosts both; NereusSDR splits them.
-//     The RX EQ widget lives in EqApplet.
 //   - Profile management — Thetis hosts the same profile bank on EQForm;
 //     NereusSDR exposes it on the TxApplet's TX-Profile combo and the
 //     Console / Setup → Audio → TX Profile editor.  Re-introducing a
@@ -45,6 +43,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 — Keep RX editors in step with the selected profile and
+//                 Core replies. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-11-03 — Native frequency editor sizing by J.J. Boyd (KG4VCF),
 //                 assisted by OpenAI Codex.
 //   2026-10-02 — Native dual-mode editor and exact session history by
@@ -167,6 +167,7 @@
 #include "gui/styles/WorkspacePreview.h"
 
 #include "core/AppSettings.h"
+#include "core/settings/SettingsProxy.h"
 #include "core/ParaEqCurve.h"
 #include "core/ParaEqEnvelope.h"
 #include "core/MicProfileManager.h"
@@ -188,6 +189,7 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QScopedValueRollback>
+#include <QThread>
 #include <QTimer>
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -278,9 +280,14 @@ TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent, SliceModel* rx)
     m_receiveSlice = rx;
     m_eq = rx ? new TransmitModel(this) : (radio ? &radio->transmitModel() : nullptr);
     if (rx) {
-        AudioTools::decode(*m_eq, AppSettings::instance().value(AudioTools::selectedProfile(rx->sliceIndex())).toString());
+        m_receiveKey = AudioTools::selectedProfile(rx->sliceIndex());
+        m_receiveData = AppSettings::instance().value(m_receiveKey).toString();
+        AudioTools::decode(*m_eq, m_receiveData);
         connect(rx, &QObject::destroyed, this, &QWidget::close);
-        connect(rx, &SliceModel::readOnlyListenerChanged, this, &TxEqDialog::applySettingsPermitted);
+        connect(rx, &SliceModel::readOnlyListenerChanged, this, [this] {
+            syncReceiveSettings(true);
+            applySettingsPermitted();
+        });
     }
     setWindowTitle(rx ? tr("RX Equalizer · Slice %1").arg(rx->sliceIndex() + 1) : tr("TX Equalizer"));
     setObjectName(QStringLiteral("TxEqDialog"));
@@ -325,6 +332,53 @@ TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent, SliceModel* rx)
     WorkspacePreview::themeOnShow(this);
 }
 
+// A shared default has several editors, each with its own undo history.
+// Never replay another editor's old state after a Core update or rejection.
+void TxEqDialog::syncReceiveSettings(bool force)
+{
+    if (!m_receiveSlice || !m_receiveOverride) { return; }
+    auto& store = AppSettings::instance();
+    const int id = m_receiveSlice->sliceIndex();
+    const QString own = AudioTools::profileKey(id);
+    const QString key = AudioTools::selectedProfile(id);
+    const QString data = store.value(key).toString();
+    const QSignalBlocker scope(m_receiveOverride), bypass(m_receiveBypass), late(m_receiveLate);
+    m_receiveOverride->setChecked(key == own);
+    m_receiveBypass->setChecked(store.value(own + QStringLiteral("/Bypass")).toString() == QStringLiteral("True"));
+    m_receiveLate->setChecked(store.value(key + QStringLiteral("/Late")).toString() == QStringLiteral("True"));
+    setWindowTitle(tr("RX Equalizer · Slice %1 · %2").arg(id + 1)
+        .arg(key == own ? tr("Override") : tr("Shared default")));
+    if (!force && key == m_receiveKey && data == m_receiveData) { return; }
+    if (m_updatingFromModel) {
+        QTimer::singleShot(0, this, [this] { syncReceiveSettings(true); });
+        return;
+    }
+    m_receiveKey = key;
+    m_receiveData = data;
+    const QSignalBlocker loading(m_eq);
+    // An absent profile must restore every default, including dormant bands.
+    if (data.isEmpty()) {
+        const TransmitModel defaults;
+        AudioTools::decode(*m_eq, AudioTools::encode(defaults));
+    } else {
+        AudioTools::decode(*m_eq, data);
+    }
+    syncFromModel();
+}
+
+bool TxEqDialog::canSaveReceiveSettings()
+{
+    // Check the cache again before the write. A focused edit can finish
+    // before the change notification, or after control of the slice moved.
+    if (!m_receiveSlice || m_receiveSlice->isReadOnlyListener()
+        || AudioTools::selectedProfile(m_receiveSlice->sliceIndex()) != m_receiveKey
+        || AppSettings::instance().value(m_receiveKey).toString() != m_receiveData) {
+        QTimer::singleShot(0, this, [this] { syncReceiveSettings(true); });
+        return false;
+    }
+    return true;
+}
+
 // Shared editor with separate RX history. Only the independent EQ value
 // object is edited here. The Core applies its snapshot to the bound slice.
 void TxEqDialog::setupAudioTools(SliceModel* rx)
@@ -337,45 +391,61 @@ void TxEqDialog::setupAudioTools(SliceModel* rx)
     if (!outer) { return; }
     if (rx) {
         auto* settings = new QHBoxLayout();
-        const auto flag = [this, settings](const QString& text, const QString& key) {
-            auto* box = new QCheckBox(text, this);
-            box->setChecked(AppSettings::instance().value(key).toString() == QStringLiteral("True"));
-            settings->addWidget(box);
-            connect(box, &QCheckBox::toggled, this, [this, key](bool on) {
-                if (!m_receiveSlice || m_receiveSlice->isReadOnlyListener()) { return; }
-                AppSettings::instance().setValue(key, on ? QStringLiteral("True") : QStringLiteral("False"));
-            });
-            return box;
-        };
         const QString own = AudioTools::profileKey(id);
-        const QString key = AudioTools::selectedProfile(id);
-        auto* scope = flag(tr("Edit slice override"), own + QStringLiteral("/Override"));
-        flag(tr("Bypass this slice"), own + QStringLiteral("/Bypass"));
-        flag(tr("After AGC and NR"), key + QStringLiteral("/Late"));
+        m_receiveOverride = new QCheckBox(tr("Edit slice override"), this);
+        m_receiveBypass = new QCheckBox(tr("Bypass this slice"), this);
+        m_receiveLate = new QCheckBox(tr("After AGC and NR"), this);
+        m_receiveOverride->setObjectName(QStringLiteral("RxEqOverride"));
+        m_receiveBypass->setObjectName(QStringLiteral("RxEqBypass"));
+        m_receiveLate->setObjectName(QStringLiteral("RxEqLate"));
+        settings->addWidget(m_receiveOverride);
+        settings->addWidget(m_receiveBypass);
+        settings->addWidget(m_receiveLate);
         settings->addStretch();
         outer->insertLayout(1, settings);
-        setWindowTitle(tr("RX Equalizer · Slice %1 · %2").arg(id + 1)
-            .arg(scope->isChecked() ? tr("Override") : tr("Shared default")));
-        connect(scope, &QCheckBox::toggled, this, [this, own, rx](bool on) {
-            if (!m_receiveSlice || m_receiveSlice->isReadOnlyListener()) { return; }
+        syncReceiveSettings();
+
+        // Local AppSettings observers don't fire for delegated writes.
+        // Follow the proxy's optimistic update and the Core's answer too.
+        const auto follow = [this](const QString& key) {
+            if (key.isEmpty() || key.startsWith(QStringLiteral("AudioTools/RxEq/"))) { syncReceiveSettings(); }
+        };
+        auto& store = AppSettings::instance();
+        m_receiveObserver = store.addWriteObserver([this, follow](const QString& key) {
+            if (QThread::currentThread() == thread()) { follow(key); }
+        });
+        connect(m_radio, &RadioModel::stationSettingChanged, this, follow);
+        if (auto* proxy = dynamic_cast<SettingsProxy*>(store.remoteBackend())) {
+            connect(proxy, &SettingsProxy::outboundWriteRequested, this, follow);
+            connect(proxy, &SettingsProxy::valueRejected, this, follow);
+        }
+
+        connect(m_receiveOverride, &QCheckBox::toggled, this, [this, own](bool on) {
+            if (!canSaveReceiveSettings()) { return; }
             auto& store = AppSettings::instance();
             if (on && store.value(own).toString().isEmpty()) {
                 store.setValue(own, AudioTools::encode(*m_eq));
                 store.setValue(own + QStringLiteral("/Late"),
                     store.value(AudioTools::profileKey(-1) + QStringLiteral("/Late"), QStringLiteral("False")));
             }
-            auto* next = new TxEqDialog(m_radio, parentWidget(), rx);
-            next->setObjectName(objectName());
-            next->setGeometry(geometry());
-            close();
-            next->show();
+            store.setValue(own + QStringLiteral("/Override"), on ? QStringLiteral("True") : QStringLiteral("False"));
         });
-        const auto save = [this, key] {
-            // Ignore a focused edit finishing after slice control moved.
-            if (!m_receiveSlice || m_receiveSlice->isReadOnlyListener()) { return; }
+        connect(m_receiveBypass, &QCheckBox::toggled, this, [this, own](bool on) {
+            if (!canSaveReceiveSettings()) { return; }
+            AppSettings::instance().setValue(own + QStringLiteral("/Bypass"),
+                                             on ? QStringLiteral("True") : QStringLiteral("False"));
+        });
+        connect(m_receiveLate, &QCheckBox::toggled, this, [this](bool on) {
+            if (!canSaveReceiveSettings()) { return; }
+            AppSettings::instance().setValue(m_receiveKey + QStringLiteral("/Late"),
+                                             on ? QStringLiteral("True") : QStringLiteral("False"));
+        });
+        const auto save = [this] {
+            if (!canSaveReceiveSettings()) { return; }
             const QString data = AudioTools::encode(*m_eq);
-            auto& store = AppSettings::instance();
-            if (store.value(key).toString() != data) { store.setValue(key, data); }
+            if (m_receiveData == data) { return; }
+            m_receiveData = data;
+            AppSettings::instance().setValue(m_receiveKey, data);
         };
         connect(m_eq, &TransmitModel::txEqEnabledChanged, this, save);
         connect(m_eq, &TransmitModel::txEqUseLegacyChanged, this, save);
@@ -468,6 +538,7 @@ void TxEqDialog::setupAudioTools(SliceModel* rx)
 
 TxEqDialog::~TxEqDialog()
 {
+    if (m_receiveObserver) { AppSettings::instance().removeWriteObserver(m_receiveObserver); }
     if (m_radio) {
         if (auto* check = findChild<QCheckBox*>(QStringLiteral("LocalTxAudioCheck"))) {
             check->setChecked(false);
@@ -1404,8 +1475,8 @@ void TxEqDialog::onWintypeChanged(int /*wintype*/)
 // RadioModel puts the curve it picks on the TX channel (Thetis's handler
 // calls setTXEQProfile or the para-EQ path), locally or on the Core. The
 // panel follows the model (syncLegacyFromModel), so a profile load or the
-// Core's value moves it too. NereusSDR's RX EQ has no parametric path, so
-// Thetis's GetDSPRX(..).LegacyEQ lines (cs:2887-2889) have nothing to set.
+// Core's value moves it too. RX uses its own profile in place of Thetis's
+// GetDSPRX(..).LegacyEQ lines (cs:2887-2889).
 // ─────────────────────────────────────────────────────────────────────
 
 void TxEqDialog::onLegacyToggled(bool legacy)

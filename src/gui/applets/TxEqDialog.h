@@ -9,9 +9,8 @@
 //   Thetis source is included below.
 //
 //   Layout reference: eqform.cs lines 1021-1561 (grpTXEQ control
-//   list, slider/spinbox geometry).  TX-only — Thetis EQForm hosts
-//   both RX and TX EQ in one dialog; NereusSDR splits them and this
-//   file covers TX only.  RX EQ lives in the EqApplet widget.
+//   list, slider/spinbox geometry). Thetis EQForm hosts RX and TX EQ.
+//   A separate editor instance binds the same controls to an RX profile.
 //
 //   Parametric panel reference: eqform.cs:235-2862 (control set in
 //   the InitializeComponent block) + cs:2862-2911 (chkLegacyEQ
@@ -28,6 +27,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 — Follow RX profile and scope changes across editors and
+//                 Core replies. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-10-02 — Native dual-mode editor and exact session history by
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-04-29 — Phase 3M-3a-i Batch 3 (Task A.1): created by
@@ -275,9 +276,17 @@ private:
     void applySettingsPermitted();
 
     void setupAudioTools(SliceModel* rx);
+    void syncReceiveSettings(bool force = false);
+    bool canSaveReceiveSettings();
     TransmitModel* m_eq = nullptr;
     bool m_receive = false;
     QPointer<SliceModel> m_receiveSlice;
+    QString m_receiveKey;
+    QString m_receiveData;
+    int m_receiveObserver = 0;
+    QCheckBox* m_receiveOverride = nullptr;
+    QCheckBox* m_receiveBypass = nullptr;
+    QCheckBox* m_receiveLate = nullptr;
     QPointer<RadioModel> m_radio;          // non-owning
     QLabel* m_settingsReasonLabel = nullptr;  // R-R3-49 (parity Task 4)
     bool m_updatingFromModel = false;
