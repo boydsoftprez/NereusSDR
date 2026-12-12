@@ -136,9 +136,9 @@ Update the desktop and Core together for remote readings and controls.
 - When a receiver starts or resumes, it applies the latest EQ settings,
   including changes made while reception was paused. Returning a floating
   TX panel to the workspace keeps its EQ editor and undo history.
-- Remote playback now checks how many samples the output device currently
-  requests before releasing a queued packet early. This accounts for
-  changes in the device's buffer size during playback.
+- Remote playback now checks how much audio the device can request before
+  the next playback update. This helps prevent short gaps on devices that
+  request small blocks or change their buffer size during playback.
 - On Windows, remote playback uses a high-resolution timer when available
   to keep audio moving through brief gaps in packet delivery.
 - **Check microphone audio off the air.** On a directly connected desktop

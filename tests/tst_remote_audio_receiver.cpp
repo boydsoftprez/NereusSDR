@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original remote audio receiver integration tests.
 // Modification history (NereusSDR):
+//   2026-12-12: Exercise two small device reads between worker passes.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Pace the fake speaker and packet arrivals with precise
 //               Windows waits. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Check native playback across live callback size changes.
@@ -167,7 +169,7 @@ public:
     static constexpr int kCallbackFrames = 128;
 
     explicit MatcherPlaybackRig(RemoteAudioProfile profile, int batch = 1, int deviceDelayMs = 0,
-                                qint64 firstPacket = 0)
+                                qint64 firstPacket = 0, int callbackFrames = kCallbackFrames)
         : m_profile(profile), m_batch(batch),
           m_receiver(&m_engine, nullptr, [this] { return m_now; }),
           errors(&m_receiver, &RemoteAudioReceiver::errorOccurred),
@@ -179,7 +181,7 @@ public:
         AudioStreamRequest request;
         request.sampleRate = 48000;
         request.delayMs = deviceDelayMs;
-        auto bus = std::make_unique<FakeMatcherAudioBus>(request, true, kCallbackFrames);
+        auto bus = std::make_unique<FakeMatcherAudioBus>(request, true, callbackFrames);
         AudioFormat format;
         format.sampleRate = 48000;
         format.channels = 2;
@@ -2233,6 +2235,53 @@ private slots:
         QVERIFY(rig.tick(false));
         QCOMPARE(rig.concealedPackets(), quint64(1));
         QCOMPARE(rig.decodedPackets(), decoded);
+    }
+
+    void matcherRescueCoversTwoSmallCallbacks_data()
+    {
+        QTest::addColumn<int>("frames");
+        QTest::newRow("second read inside worker wait") << 64;
+        QTest::newRow("second read races worker wake") << 96;
+    }
+
+    void matcherRescueCoversTwoSmallCallbacks()
+    {
+        QFETCH(int, frames);
+        MatcherPlaybackRig rig(RemoteAudioProfile::Opus, 1, 0, 0, frames);
+        QVERIFY(rig.start());
+        QVERIFY2(rig.run(4'000), qPrintable(rig.faults()));
+        QVERIFY(rig.run(96, false));
+        QCOMPARE(rig.heldPackets(), 2);
+        rig.deliverHeld(2);
+        const quint64 decoded = rig.decodedPackets();
+        // Both packets are present but held for reordering. Wait until
+        // there is enough audio for one read but not the following one.
+        for (int ms = 0; ms < 80; ++ms) {
+            const auto stats = rig.device->matcherStats();
+            QVERIFY(stats);
+            // The fake device also reads before the first packet starts.
+            QCOMPARE(rig.underflows(), 0);
+            QVERIFY(stats->queuedFrames >= frames);
+            QVERIFY(rig.workerPass());
+            if (stats->queuedFrames < 2 * frames) {
+                // The next callback may be imminent and the one after
+                // that 1.33 or 2 ms away at 48 kHz. Let the device go first.
+                QCOMPARE(rig.device->pumpForTest(2 * frames), 2 * frames);
+                const auto after = rig.device->matcherStats();
+                QVERIFY(after);
+                QCOMPARE(after->dryRuns, stats->dryRuns);
+                QCOMPARE(after->overruns, stats->overruns);
+                QCOMPARE(rig.decodedPackets(), decoded + 1);
+                QCOMPARE(rig.concealedPackets(), quint64(0));
+                const float* samples = rig.device->lastRead();
+                const QVector<float> heard(samples, samples + 2 * frames);
+                QVERIFY(heardToneAmplitude(heard, 2, 0, 997, 48'000, 0, frames) > 0.05);
+                return;
+            }
+            QCOMPARE(rig.decodedPackets(), decoded);
+            QVERIFY(rig.tick(false, false));
+        }
+        QFAIL("Did not exercise the last two callbacks before the packet deadline");
     }
 
     void matcherRescueUsesLiveCallbackSize_data()
