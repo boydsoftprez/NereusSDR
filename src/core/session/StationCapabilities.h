@@ -679,6 +679,8 @@ struct StationCapabilities {
     /// decodes). Sent after rxFilterLowPassVersion and before coreBuildInfo,
     /// only to a peer whose hello declared `radeReason` 1; 0 otherwise.
     int radeReasonVersion = 0;
+    /// Opt-in HF-Auto serial input. Only offered to a declaring peer.
+    int hfAutoVersion = 0;
     /// RX meter stamps: 1 means every slice carries `meterReadingNs`, when
     /// the Core measured its RX meter readings on its producer clock, so a
     /// window can hold them until their audio plays. Sent after

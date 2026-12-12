@@ -1342,6 +1342,7 @@
 #include "models/BandPlanManager.h"
 #include "core/AudioEngine.h"
 #include "models/RadioModel.h"
+#include "core/accessories/HfAutoMonitor.h"
 #include "models/AudioTools.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
@@ -6659,6 +6660,21 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                 false, QStringLiteral("The Core could not read this request."), {}));
             break;
         }
+        if (message.commandVerb == "hfAuto.read") {
+            // A paired peer can read one current report, never select a port,
+            // start a capture, read arbitrary serial traffic or write a byte.
+            const bool negotiated = it->snapshotComplete && message.arguments.isEmpty()
+                && message.commandId != 0 && peerGetsHfAuto(transport);
+            auto* input = negotiated ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr;
+            const bool offered = input && input->serving();
+            QList<MirrorUpdate> values;
+            if (offered) {
+                values.append({0, "frame", MirrorWireKind::Utf8, input->snapshot()});
+            }
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
+                offered, offered ? QString() : QStringLiteral("HF-Auto input unavailable."), {}, values));
+            break;
+        }
         if (message.commandVerb == "audioTools.read") {
             // One bounded on-demand read. No stream survives a hidden dialog.
             // RX requires control of the slice. TX requires the transmit holder.
@@ -11220,6 +11236,15 @@ bool StationServer::peerGetsFeatureProperties(SessionTransport* transport,
     return peer != m_peers.cend() && !m_radioModel.isNull()
         && peer->agreedMinor >= kRadioIdentitySessionProtocolMinor
         && peerDeclares(transport, feature, 1);
+}
+
+bool StationServer::peerGetsHfAuto(SessionTransport* transport) const
+{
+    const auto it = m_peers.constFind(transport);
+    return it != m_peers.cend() && it->authenticated && !it->dropping
+        && !it->signedInWithToken && !it->deviceId.isEmpty() && it->sessionDeviceId == it->deviceId
+        && m_devices->find(it->deviceId).has_value()
+        && peerGetsFeatureProperties(transport, QByteArrayLiteral("hfAuto"));
 }
 
 bool StationServer::peerGetsCoreSpeaker(SessionTransport* transport) const
@@ -15785,6 +15810,10 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             // declared rxMeterStamps 1 (after waveformVersion and before
             // coreBuildInfo on the wire), the same test that sends it the
             // property (fitPeerOnlyProperties).
+            if (peerGetsHfAuto(transport)) {
+                const auto* input = m_radioModel->findChild<HfAutoMonitor*>();
+                caps.hfAutoVersion = input && input->serving() ? 1 : 0;
+            }
             caps.audioToolsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools")) ? 1 : 0;
             caps.rxMeterStampsVersion =

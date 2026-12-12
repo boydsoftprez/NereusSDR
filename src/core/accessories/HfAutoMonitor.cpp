@@ -5,6 +5,7 @@
 
 #include <QFile>
 #include <QSaveFile>
+#include <QTimer>
 #include <utility>
 #ifdef HAVE_SERIALPORT
 #include <QSerialPort>
@@ -123,7 +124,7 @@ QStringList HfAutoMonitor::ports()
     return names;
 }
 
-bool HfAutoMonitor::openSerial(const QString& name)
+bool HfAutoMonitor::openSerial(const QString& name, bool serveStation)
 {
     stop();
 #ifdef HAVE_SERIALPORT
@@ -131,9 +132,12 @@ bool HfAutoMonitor::openSerial(const QString& name)
         m_error = tr("Serial port unavailable. Refresh the list and check the adapter.");
         return false;
     }
-    return attachSerial(name);
+    if (!attachSerial(name)) { return false; }
+    m_serveStation = serveStation;
+    return true;
 #else
     Q_UNUSED(name)
+    Q_UNUSED(serveStation)
     m_error = tr("This build has no serial port support.");
     return false;
 #endif
@@ -183,6 +187,7 @@ void HfAutoMonitor::stop()
     }
 #endif
     m_port.clear();
+    m_serveStation = false;
     m_replay.clear();
     m_next = 0;
     m_request = 0;
@@ -205,6 +210,9 @@ bool HfAutoMonitor::startCapture(const QString& path)
     }
     m_capture = std::move(file);
     m_captureStart = m_clock.elapsed();
+    // End a silent recording too. Finishing or cancelling destroys the
+    // context, so an old timeout cannot affect a later capture.
+    QTimer::singleShot(kMaxDurationMs, Qt::PreciseTimer, m_capture.get(), [this] { finishAtLimit(); });
     return true;
 }
 
@@ -223,6 +231,13 @@ bool HfAutoMonitor::finishCapture()
     return true;
 }
 
+void HfAutoMonitor::finishAtLimit()
+{
+    if (finishCapture()) {
+        m_error = tr("Capture saved at the time or file size limit.");
+    }
+}
+
 void HfAutoMonitor::receive(const QByteArray& data)
 {
     const qint64 now = m_clock.elapsed();
@@ -233,9 +248,7 @@ void HfAutoMonitor::receive(const QByteArray& data)
     const qint64 elapsed = now - m_captureStart;
     const QByteArray line = QByteArray::number(elapsed) + ' ' + data.toHex() + '\n';
     if (elapsed > kMaxDurationMs || m_capture->pos() + line.size() > kMaxFile) {
-        if (finishCapture()) {
-            m_error = tr("Capture saved at the time or file size limit.");
-        }
+        finishAtLimit();
     } else if (m_capture->write(line) != line.size()) {
         m_error = tr("Could not write capture. %1").arg(m_capture->errorString());
         m_capture.reset();
@@ -323,7 +336,7 @@ void HfAutoMonitor::poll()
 QString HfAutoMonitor::snapshot() const
 {
     const qint64 stamp = age();
-    if (m_source != Source::Desktop || stamp < 0 || stamp >= HfAutoStream::kFreshMs) {
+    if (!serving() || m_source != Source::Desktop || stamp < 0 || stamp >= HfAutoStream::kFreshMs) {
         return {};
     }
     return QString::number(stamp) + QLatin1Char(' ') + QString::fromLatin1(m_stream.frame().toHex());
@@ -358,13 +371,18 @@ bool HfAutoMonitor::beginRequest(quint32 id)
     return true;
 }
 
-void HfAutoMonitor::acceptReply(quint32 id, const QString& data)
+void HfAutoMonitor::acceptReply(quint32 id, const QString& data, bool accepted)
 {
     if (!id || id != m_request || m_source != Source::Core) {
         return;
     }
+    if (!accepted) {
+        offerCore(false);
+        return;
+    }
     m_request = 0;
     m_stream = {};
+    m_error = tr("Core has no fresh HF-Auto report.");
     if (data.size() > 5 + 2 * kFrameSize) {
         return;
     }
@@ -379,5 +397,8 @@ void HfAutoMonitor::acceptReply(quint32 id, const QString& data)
     }
     // Charge the full round trip against freshness. No shared clock required.
     m_stream.feed(QByteArray::fromHex(hex), m_sent - ageMs);
+    if (m_stream.report(now)) {
+        m_error.clear();
+    }
 }
 } // namespace NereusSDR

@@ -2053,6 +2053,7 @@ mw0lge@grange-lane.co.uk
 #include "core/cat/CatService.h"
 #include "core/cat/CatSettings.h"
 #include "RadioModel.h"
+#include "core/accessories/HfAutoMonitor.h"
 #include "AudioTools.h"
 #include "NewSliceDefaults.h"
 #include "core/ClarityController.h"
@@ -2843,6 +2844,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // standalone).
     m_audioEngine->setRadioModel(this);
     new AudioTools(this);
+    new HfAutoMonitor(this);
 
     // The per-board codec arriving makes a previously unanswerable DDC
     // assignment answerable, so ask again.
