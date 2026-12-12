@@ -10,6 +10,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Verify the receiver memory when changing via both controls.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-05 - New test for NereusSDR by J.J. Boyd (KG4VCF), with
 //                 AI-assisted implementation via Anthropic Claude Code.
 //   2026-11-07 - A recall during the restore's hold writes no saved keys.
@@ -408,6 +410,21 @@ private slots:
         const QString second = bench.controller->store().place(QChar(u'A'), Band::GEN);
         QVERIFY(!second.isEmpty());
         QVERIFY(first != second);
+    }
+
+    void stackRecall_preservesGenAnd22mAfterButtonTuning()
+    {
+        Bench bench;
+        bench.radio.onBandButtonClicked(bench.a, Band::Band22m);
+        bench.a->setFrequency(13651000.0);
+        bench.radio.onBandButtonClicked(bench.a, Band::GEN);
+        bench.a->setFrequency(13841000.0);
+        QVERIFY(bench.controller->performRecall(press(0, Band::Band40m), nullptr));
+        bench.radio.flushPendingSettingsSave();
+        const auto& settings = AppSettings::instance();
+        QCOMPARE(settings.value(QStringLiteral("Slice0/Band22m/Frequency")).toDouble(), 13651000.0);
+        QCOMPARE(settings.value(QStringLiteral("Slice0/BandGEN/Frequency")).toDouble(), 13841000.0);
+        QVERIFY(!bench.radio.mox());
     }
 
     void leave_doesNotSaveOverASpotAnotherSliceIsOn()

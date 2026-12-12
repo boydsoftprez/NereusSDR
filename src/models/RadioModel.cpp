@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Save the chosen slice memory across delayed SWL band saves.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-06 - Home-built (DIY) voltage and current sensors (rework of PR
 //                 840 by DH1KLM): diySensorsUnavailableReason,
 //                 diySensorsActive and paRowAmps; paReadings converts the
@@ -17917,9 +17919,10 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
         // connect: the band's stored state from the slice's own keys (its
         // settings copy was written there), then the saved frequency and
         // mode through the ordinary setters, as a new slice's seed is.
-        slice->restoreFromSettings(bandFromFrequency(restoreSeed->frequencyHz));
+        const Band memory = slice->memoryForRestore(restoreSeed->frequencyHz);
+        slice->restoreFromSettings(memory);
         if (!self || !added) { return -1; }
-        slice->setFrequencyIgnoringBandPlan(restoreSeed->frequencyHz);
+        slice->setFrequencyIgnoringBandPlan(restoreSeed->frequencyHz, memory);
         if (!self || !added) { return -1; }
         slice->setDspMode(restoreSeed->dspMode);
         if (!self || !added) { return -1; }
@@ -18064,7 +18067,7 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
         if (hasSeed) {
             const double seedFrequency = seedFrom->frequency();
             const DSPMode seedMode = seedFrom->dspMode();
-            slice->setFrequencyIgnoringBandPlan(seedFrequency);
+            slice->setFrequencyIgnoringBandPlan(seedFrequency, seedFrom->m_receiverBand);
             if (!currentAdded()) { return -1; }
             if (newReceiver) {
                 slice->setDspModeForNewReceiver(seedMode);
@@ -18304,7 +18307,7 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
         }
         const int eqSeed = hasSeed ? seedFrom->sliceIndex() : -1;
         if (hasSeed) {
-            slice->copyFilterMemoryFrom(*seedFrom, bandFromFrequency(slice->frequency()));
+            slice->copyFilterMemoryFrom(*seedFrom, slice->m_receiverBand);
             scheduleSettingsSave(slice);
         } else if (savedLetterBand) {
             scheduleSettingsSave();
@@ -21449,10 +21452,9 @@ void RadioModel::onBandButtonClicked(SliceModel* slice, Band band)
 
     // Use slice frequency (not PanadapterModel::band()) so that in CTUN
     // mode with an off-center panadapter, the "current band" follows the
-    // VFO's actual band, not the DDC tuner's. Outside the ham bands it is
-    // the SWL band whose range holds the frequency, so a slice on 31m saves
-    // its state as 31m, not into GEN.
-    const Band current = BandDefaults::bandGridBandFromFrequency(slice->frequency());
+    // VFO's actual band, not the DDC tuner's. The receiver remembers an
+    // explicit GEN recall even inside a shortwave grid range.
+    const Band current = slice->m_receiverBand;
     if (band == current) {
         // Same-band click — design decision Q1(a). Keeps UX predictable;
         // avoids yanking the VFO when the user is already in the band.
@@ -21518,7 +21520,7 @@ void RadioModel::onBandButtonClicked(SliceModel* slice, Band band)
     // produce the same end state, but the freq-first order exposes the
     // Alex switch earlier in the signal chain.
     restoreBandMemory(slice, band, [&] {
-        slice->setFrequencyIgnoringBandPlan(seed.frequencyHz);
+        slice->setFrequencyIgnoringBandPlan(seed.frequencyHz, band);
         slice->setDspMode(seed.mode);
         return true;
     });
@@ -28360,7 +28362,7 @@ void RadioModel::loadSliceState(SliceModel* slice)
     } else {
         currentBand = bandFromFrequency(slice->frequency());
     }
-    m_lastBand = currentBand;
+    m_lastBand = hasPerBandState(currentBand) ? currentBand : Band::GEN;
 
     slice->restoreFromSettings(currentBand);
 
@@ -31070,11 +31072,10 @@ void RadioModel::scheduleSettingsSave(SliceModel* slice)
         const int id = slice->sliceIndex();
         m_dirtySettingsSliceIds.insert(id);
         QMap<QString, QVariant>& pending = m_pendingBandSettings[id];
-        // frequencyChanged runs before SliceModel updates its cached band.
-        // Capture the destination from the already-updated VFO, never pair
-        // that new VFO with the outgoing band's key.
+        // The receiver memory is updated before frequencyChanged, while
+        // the hardware band is updated afterwards and groups SWL under GEN.
         for (const QPair<QString, QVariant>& value :
-             slice->captureBandSettings(bandFromFrequency(slice->frequency()))) {
+             slice->captureBandSettings(slice->m_receiverBand)) {
             pending.insert(value.first, value.second);
         }
     }
@@ -31354,7 +31355,7 @@ void RadioModel::saveSliceState(SliceModel* slice)
     }
     if (slice && !m_receiveLayoutKeptSliceIds.contains(slice->sliceIndex())) {
         materializePendingBandSettings(slice->sliceIndex());
-        slice->saveToSettings(bandFromFrequency(slice->frequency()));
+        slice->saveToSettings(slice->m_receiverBand);
     }
 
     // Flush AlexController if any per-band antenna or block-TX toggle

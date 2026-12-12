@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Keep SWL and GEN memories separate across tuning and restore.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-14 - Receive leveler settings: RX Leveler by Brian Sutton
 //                (W4KZO), AI-assisted via xAI Grok; maximum cut in place
 //                of pause hold and the live gain reading.
@@ -390,6 +392,7 @@
 #include "SliceModel.h"
 
 #include "Band.h"
+#include "BandDefaults.h"
 #include "core/AppSettings.h"
 #include "core/ControlRanges.h"
 #include "core/CwTypes.h"
@@ -500,13 +503,13 @@ void SliceModel::setFrequency(double freq)
     setFrequencyIgnoringBandPlan(freq);
 }
 
-void SliceModel::setFrequencyIgnoringBandPlan(double freq)
+void SliceModel::setFrequencyIgnoringBandPlan(double freq, std::optional<Band> memory)
 {
     if (holdsListenerWrite(frequency(), freq)) { return; }
     // 3G-10 S2.9: client-side lock guard. When locked, setFrequency is a
     // no-op — prevents accidental tuning. The hardware VFO is not changed.
     if (m_locked) { return; }
-    applyFrequency(freq);
+    applyFrequency(freq, memory);
 }
 
 bool SliceModel::applyStationFrequency(double freq)
@@ -543,8 +546,21 @@ bool SliceModel::holdForListener()
     return true;
 }
 
-void SliceModel::applyFrequency(double freq)
+void SliceModel::applyFrequency(double freq, std::optional<Band> memory)
 {
+    // Select the receiver memory before frequencyChanged can queue a save.
+    // GEN can be recalled inside a shortwave range (its seed is in 22m).
+    // Keep an explicit choice within that range, even at the very same
+    // frequency. Ordinary tuning into a new range follows the grid.
+    if (memory) {
+        m_receiverBand = *memory;
+    } else {
+        const Band grid = BandDefaults::bandGridBandFromFrequency(freq);
+        if (m_receiverBand != Band::GEN
+            || grid != BandDefaults::bandGridBandFromFrequency(m_frequency)) {
+            m_receiverBand = grid;
+        }
+    }
     if (!qFuzzyCompare(m_frequency, freq)) {
         const QPointer<SliceModel> self(this);
         m_frequency = freq;
@@ -794,12 +810,8 @@ void SliceModel::setDspMode(DSPMode mode)
     // F1, NereusSDR's own default).  Mirrors
     // Thetis preset[m].LastFilter (console.cs:14653-14671 [v2.10.3.13]).
     //
-    // Band is computed from the slice's current frequency rather than read
-    // off PanadapterModel, so SliceModel stays decoupled from the
-    // panadapter (no signal subscription needed).  bandFromFrequency
-    // returns the same Band PanadapterModel uses, so the keyspace is
-    // shared between the panadapter band-crossing save path (RadioModel
-    // signal handler) and this mode-change save path.
+    // Use the same receiver memory as RadioModel's delayed save. The
+    // hardware band alone would store every SWL mode filter under GEN.
     // bandModePrefix() lives in the anonymous namespace later in this
     // file; reach it via a forward-declared helper to keep the source
     // order stable.  Same with AppSettings::save -- we don't call it
@@ -813,7 +825,7 @@ void SliceModel::setDspMode(DSPMode mode)
         low  = pair.first;
         high = pair.second;
     } else if (modeChanged) {
-        const Band currentBand = bandFromFrequency(m_frequency);
+        const Band currentBand = m_receiverBand;
         // 1. Save current filter under (currentBand, OLD mode)
         const QString oldPrefix =
             QStringLiteral("Slice%1/Band%2/Mode%3/")
@@ -3605,6 +3617,21 @@ QString boolStr(bool v) { return v ? QStringLiteral("True") : QStringLiteral("Fa
 
 } // namespace
 
+Band SliceModel::memoryForRestore(double frequencyHz) const
+{
+    const Band grid = BandDefaults::bandGridBandFromFrequency(frequencyHz);
+    // A layout holds the VFO, not the grid button. Preserve a saved GEN
+    // choice at this frequency, including profiles predating SWL memories.
+    if (!hasPerBandState(grid)
+        && (!hasSettingsFor(grid) || loadLastBandFromSettings(m_sliceIndex) == Band::GEN)) {
+        const QString key = bandPrefix(m_sliceIndex, Band::GEN) + QStringLiteral("Frequency");
+        if (qFuzzyCompare(AppSettings::instance().value(key).toDouble(), frequencyHz)) {
+            return Band::GEN;
+        }
+    }
+    return grid;
+}
+
 bool SliceModel::restoreReceiveState(double frequencyHz, DSPMode mode)
 {
     // ReceiveLayoutStore validates descriptors before they reach this seam,
@@ -3638,7 +3665,7 @@ bool SliceModel::restoreReceiveState(double frequencyHz, DSPMode mode)
         }
     }
 
-    const Band manifestBand = bandFromFrequency(frequencyHz);
+    const Band manifestBand = memoryForRestore(frequencyHz);
     auto& settings = AppSettings::instance();
     const QString legacyPrefix = bandPrefix(m_sliceIndex, manifestBand);
     bool legacyModeMatchesManifest = false;
@@ -3667,7 +3694,8 @@ bool SliceModel::restoreReceiveState(double frequencyHz, DSPMode mode)
     // setters: a saved Locked flag must not veto the seed, and setDspMode()
     // can create a RADE channel.
     m_frequency = frequencyHz;
-    m_currentBand = manifestBand;
+    m_currentBand = bandFromFrequency(frequencyHz);
+    m_receiverBand = manifestBand;
     m_dspMode = mode;
     if (isRade2DspMode(mode) && !radio->radeV2Enabled()) {
         radio->beginRadeStart(m_sliceIndex);
@@ -4092,7 +4120,7 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
         // locked slice never reaches here: RadioModel refuses it first.
         const double savedFrequency = s.value(bp + QStringLiteral("Frequency")).toDouble();
         if (!holdsListenerWrite(frequency(), savedFrequency)) {
-            applyFrequency(savedFrequency);
+            applyFrequency(savedFrequency, band);
         }
     }
     if (const auto threshold = storedAgcThreshold(band)) {
@@ -4695,6 +4723,12 @@ std::optional<Band> SliceModel::loadLastBandFromSettings(int sliceIndex)
     // against that so a corrupted key doesn't silently land on GEN.
     const Band parsed = bandFromName(name);
     if (parsed == Band::GEN && name != QLatin1String("GEN")) {
+        // bandFromName is for hardware bands. LastBand also records the
+        // canonical shortwave keys written by saveToSettings.
+        for (int i = static_cast<int>(Band::SwlFirst); i <= static_cast<int>(Band::SwlLast); ++i) {
+            const Band swl = static_cast<Band>(i);
+            if (name == bandKeyName(swl)) { return swl; }
+        }
         return std::nullopt;
     }
     return parsed;

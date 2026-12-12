@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Keep the receiver memory distinct from the hardware band.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-11-14 - Receive leveler: RX Leveler settings per receiver (Brian
 //              Sutton, W4KZO, AI-assisted via xAI Grok); pause hold
 //              replaced by maximum cut, Auto preset defaults, and the live
@@ -2044,8 +2046,9 @@ private:
     friend class RadioModel;
     friend class BandStackController;
     friend class NewSliceDefaults;
-    void setFrequencyIgnoringBandPlan(double freq);
-    void applyFrequency(double freq);
+    void setFrequencyIgnoringBandPlan(double freq, std::optional<Band> memory = std::nullopt);
+    void applyFrequency(double freq, std::optional<Band> memory = std::nullopt);
+    Band memoryForRestore(double frequencyHz) const;
     // Phase 3R Task J3 - resolves the RadeChannel model-path argument
     // used when setDspMode transitions into DSPMode::RADE_U or
     // DSPMode::RADE_L.  Lookup
@@ -2060,6 +2063,7 @@ private:
 
     double  m_frequency{14225000.0};     // Default: 14.225 MHz (20m USB)
     Band    m_currentBand{Band::Band20m}; // Phase 3P-II Task 64: tracks last emitted band
+    Band    m_receiverBand{Band::Band20m}; // Slice settings, including separate SWL memories
     // Remote Daemon R2 Task 12: per-slice S-meter reading, dBm. -140.0
     // matches MeterPoller.cpp's smeterDbm / TciServer.cpp's rx1Dbm "no WDSP
     // data yet" fallback.
