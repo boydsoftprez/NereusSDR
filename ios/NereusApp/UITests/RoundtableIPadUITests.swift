@@ -9,6 +9,8 @@
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-11-18: Your own frequency has no Tune and no note. J.J. Boyd (KG4VCF),
 // AI-assisted via Anthropic Claude Code.
+// 2026-12-12: Start each applet exercise on the band with the column visible.
+// J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
 import XCTest
 
@@ -317,7 +319,15 @@ final class RoundtableIPadUITests: XCTestCase {
             .deletingLastPathComponent()
         app.launchEnvironment["NEREUS_UITEST_CATALOGUE"] = root
             .appendingPathComponent("tests/data/link/v1/sessions/catalog-anan-g2.json").path
-        app.launch()
+        app.launchFresh()
+        // The iPad remembers a hidden column across launches. Start each
+        // exercise with the column visible, even after a first-run sheet.
+        let toggle = app.buttons["appletColumnButton"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 30))
+        if toggle.value as? String == "Hidden" {
+            toggle.tap()
+        }
+        XCTAssertTrue(app.descendants(matching: .any)["appletColumn"].waitForExistence(timeout: 10))
         return app
     }
 }

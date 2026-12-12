@@ -22,6 +22,9 @@
 // and a long drag down closes it. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-11-18: SAVE, a tag, the card and the flag the sheet's top edge would cut are hidden whole,
 // and back at the smallest height. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-12: Launch the band fixture fresh, check LIVE and SAVE as a pair,
+// and verify Back both at each room's minimum and above both minima.
+// J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
 import XCTest
 
@@ -77,6 +80,12 @@ final class RoundtableUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["roundtableBox"].waitForExistence(timeout: 10), "your own keeps its box")
         XCTAssertFalse(app.descendants(matching: .any)["roundtableViewTune"].exists, "your own has no Tune")
         XCTAssertFalse(app.descendants(matching: .any)["roundtableViewTuneReason"].exists, "your own has no Tune note")
+        let handle = app.buttons["roundtableHandle"]
+        XCTAssertTrue(handle.waitForExistence(timeout: 10))
+        // The dragged height survives launch. Exercise the minimum even on
+        // a clean phone or after a different test left the sheet taller.
+        moveToSmallestHeight(of: sheet, handle: handle)
+        let own = sheet.frame
         try save("roundtable-ui-one-sheet-own")
         line.tap()
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 10), "the same line did not close the sheet")
@@ -86,16 +95,46 @@ final class RoundtableUITests: XCTestCase {
         XCTAssertTrue(sheet.waitForExistence(timeout: 10))
         let back = app.descendants(matching: .any)["roundtableBackToSlice"]
         XCTAssertTrue(back.waitForExistence(timeout: 10))
-        let half = sheet.frame
+        // RoundtableSheet.smallest includes Back and the Tune bar on a
+        // viewed frequency. A saved low position
+        // therefore stops at different minimum heights in the two rooms.
+        let tune = app.descendants(matching: .any)["roundtableViewTune"]
+        XCTAssertTrue(tune.waitForExistence(timeout: 10))
+        let person = app.descendants(matching: .any)["roundtableViewPerson"].firstMatch
+        XCTAssertTrue(person.waitForExistence(timeout: 10))
+        XCTAssertLessThanOrEqual(person.frame.maxY, tune.frame.minY, "Tune covers the first station")
+        let viewed = sheet.frame
+        XCTAssertEqual(viewed.maxY, own.maxY, accuracy: 2)
+        XCTAssertLessThanOrEqual(viewed.minY, own.minY + 2)
         try save("roundtable-ui-one-sheet-viewed")
         back.tap()
         XCTAssertTrue(back.waitForNonExistence(timeout: 10), "Back did not return to your own")
         XCTAssertTrue(sheet.exists, "Back closed the sheet")
-        XCTAssertEqual(sheet.frame.minY, half.minY, accuracy: 2, "Back moved the sheet")
+        XCTAssertEqual(sheet.frame.minY, own.minY, accuracy: 2, "Back did not restore your own height")
+        XCTAssertFalse(tune.exists)
         tag.tap()
         XCTAssertTrue(back.waitForExistence(timeout: 10))
+        XCTAssertTrue(tune.waitForExistence(timeout: 10))
+        XCTAssertTrue(person.waitForExistence(timeout: 10))
+        try save("roundtable-ui-one-sheet-revisited")
+        XCTAssertLessThanOrEqual(person.frame.maxY, tune.frame.minY, "Tune covers the first station on return")
+        XCTAssertEqual(sheet.frame.minY, viewed.minY, accuracy: 2, "the tag did not restore the viewed height")
         tag.tap()
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 10), "the same tag did not close the sheet")
+
+        // Drag above both minimum heights. Back must keep the actual top
+        // edge fixed here, even when the two rooms need different controls.
+        tag.tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        moveEdge(of: sheet, handle: handle, to: min(own.minY, viewed.minY) - 60)
+        let dragged = sheet.frame
+        try save("roundtable-ui-one-sheet-dragged-viewed")
+        back.tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: 10), "Back did not return to your own")
+        XCTAssertTrue(sheet.exists, "Back closed the sheet")
+        XCTAssertEqual(sheet.frame.minY, dragged.minY, accuracy: 2, "Back moved the sheet")
+        XCTAssertEqual(sheet.frame.height, dragged.height, accuracy: 2, "Back resized the sheet")
+        try save("roundtable-ui-one-sheet-dragged-own")
         XCTAssertEqual(flag.label, before, "a tap moved the slice")
         XCTAssertEqual(holdLog(app), "none")
     }
@@ -323,16 +362,7 @@ final class RoundtableUITests: XCTestCase {
         sheet = try openSheet(app)
         waitUntil("the sheet did not open at the dragged height") { abs(sheet.frame.minY - middle) < 2 }
         // Down in short drags until it stops: its smallest height, still open.
-        var top = sheet.frame.minY
-        for _ in 0..<20 {
-            drag(handle, by: 40)
-            Thread.sleep(forTimeInterval: 0.5)
-            if abs(sheet.frame.minY - top) < 1 {
-                break
-            }
-            top = sheet.frame.minY
-        }
-        XCTAssertTrue(sheet.exists, "short drags closed the sheet")
+        moveToSmallestHeight(of: sheet, handle: handle)
         let person = app.descendants(matching: .any)["roundtableViewPerson"].firstMatch
         let box = app.descendants(matching: .any)["roundtableBox"]
         XCTAssertTrue(person.exists && box.exists)
@@ -355,8 +385,8 @@ final class RoundtableUITests: XCTestCase {
         XCTAssertEqual(holdLog(app), "none")
     }
 
-    /// What the sheet's top edge would cut on the band (SAVE, a tag, the talker card, the flag)
-    /// is hidden whole while the edge runs through it, and is back at the smallest height.
+    /// The recorder buttons lift together. Tags, the talker card and the flag hide
+    /// whole when the edge would cut them. Everything returns at the smallest height.
     @MainActor
     func testWhatTheSheetEdgeWouldCutIsHiddenWhole() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "An iPad shows the applet or the panel")
@@ -364,13 +394,16 @@ final class RoundtableUITests: XCTestCase {
         // The card on your own frequency carries its room's tag identifier.
         let card = app.descendants(matching: .any)["roundtableTag.\(Self.ownRoom)"]
         let tag = app.descendants(matching: .any)["roundtableTag.lsb-7225000"]
+        let liveButton = app.descendants(matching: .any)["dsr.live"]
         let saveButton = app.descendants(matching: .any)["dsr.save"]
         XCTAssertTrue(card.waitForExistence(timeout: 30))
+        XCTAssertTrue(liveButton.waitForExistence(timeout: 10))
         XCTAssertTrue(tag.waitForExistence(timeout: 10))
         XCTAssertTrue(saveButton.waitForExistence(timeout: 10))
         // Where they stand on the band, before the sheet opens.
         let cardFrame = card.frame
         let tagFrame = tag.frame
+        let liveFrame = liveButton.frame
         let saveFrame = saveButton.frame
         let flag = app.descendants(matching: .any)["flagA"]
         XCTAssertTrue(flag.exists)
@@ -378,9 +411,18 @@ final class RoundtableUITests: XCTestCase {
         let sheet = try openSheet(app)
         let handle = app.buttons["roundtableHandle"]
         XCTAssertTrue(handle.waitForExistence(timeout: 10))
-        // The edge through SAVE: SAVE is hidden.
+        // With room above the edge both controls move by the same amount (D22).
         moveEdge(of: sheet, handle: handle, to: saveFrame.midY)
-        waitUntil("SAVE cut by the sheet's edge is still on the band") { !saveButton.exists }
+        waitUntil("LIVE and SAVE did not lift clear of the sheet") {
+            liveButton.exists && saveButton.exists && saveButton.frame.maxY <= sheet.frame.minY
+        }
+        let liftedLive = liveButton.frame
+        let liftedSave = saveButton.frame
+        XCTAssertLessThan(liftedLive.maxY, liftedSave.minY)
+        XCTAssertLessThan(liftedSave.minY, saveFrame.minY)
+        XCTAssertEqual(liftedSave.minY - liftedLive.minY, saveFrame.minY - liveFrame.minY, accuracy: 1)
+        XCTAssertEqual(liftedLive.height, liveFrame.height, accuracy: 1)
+        XCTAssertEqual(liftedSave.height, saveFrame.height, accuracy: 1)
         try save("roundtable-ui-edge-save")
         // Through the tag row: the tag is hidden.
         moveEdge(of: sheet, handle: handle, to: tagFrame.midY)
@@ -396,6 +438,25 @@ final class RoundtableUITests: XCTestCase {
         waitUntil("the flag cut by the sheet's edge is still on the band") { !flag.exists }
         try save("roundtable-ui-edge-flag")
         // Down in short drags to the smallest height: all three are whole again.
+        moveToSmallestHeight(of: sheet, handle: handle)
+        waitUntil("the card did not come back at the smallest height") { card.exists }
+        waitUntil("the tag did not come back at the smallest height") { tag.exists }
+        waitUntil("LIVE and SAVE did not return to the strip at the smallest height") {
+            liveButton.exists && saveButton.exists
+                && abs(liveButton.frame.minY - liveFrame.minY) <= 1
+                && abs(saveButton.frame.minY - saveFrame.minY) <= 1
+        }
+        waitUntil("the flag did not come back at the smallest height") { flag.exists }
+        XCTAssertLessThanOrEqual(card.frame.maxY, sheet.frame.minY, "the card is above the sheet")
+        try save("roundtable-ui-edge-smallest")
+        XCTAssertEqual(holdLog(app), "none")
+    }
+
+    // MARK: Helpers
+
+    /// Drag down short of dismissal until the first station holds the sheet open.
+    @MainActor
+    private func moveToSmallestHeight(of sheet: XCUIElement, handle: XCUIElement) {
         var top = sheet.frame.minY
         for _ in 0..<20 {
             drag(handle, by: 40)
@@ -406,16 +467,7 @@ final class RoundtableUITests: XCTestCase {
             top = sheet.frame.minY
         }
         XCTAssertTrue(sheet.exists, "short drags closed the sheet")
-        waitUntil("the card did not come back at the smallest height") { card.exists }
-        waitUntil("the tag did not come back at the smallest height") { tag.exists }
-        waitUntil("SAVE did not come back at the smallest height") { saveButton.exists }
-        waitUntil("the flag did not come back at the smallest height") { flag.exists }
-        XCTAssertLessThanOrEqual(card.frame.maxY, sheet.frame.minY, "the card is above the sheet")
-        try save("roundtable-ui-edge-smallest")
-        XCTAssertEqual(holdLog(app), "none")
     }
-
-    // MARK: Helpers
 
     /// The sheet's top moved to `y` on the screen by a drag on its handle; a
     /// move too short for the drag to start goes up first and comes back.
@@ -521,7 +573,7 @@ final class RoundtableUITests: XCTestCase {
             .deletingLastPathComponent()
         app.launchEnvironment["NEREUS_UITEST_CATALOGUE"] = root
             .appendingPathComponent("tests/data/link/v1/sessions/catalog-anan-g2.json").path
-        app.launch()
+        app.launchFresh()
         return app
     }
 }
