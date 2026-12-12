@@ -52,6 +52,7 @@
 #include "models/Band.h"
 #include "models/BandDefaults.h"
 #include "models/NewSliceDefaults.h"
+#include "models/AudioTools.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "core/SliceOwnership.h"
@@ -1185,6 +1186,63 @@ private slots:
         QCOMPARE(slice->ritHz(), 0);
         QVERIFY(!slice->xitEnabled());
         QCOMPARE(slice->xitHz(), 0);
+    }
+
+    void newReceiverFollowsTheSharedEqInsteadOfRevivingAnOldLetter()
+    {
+        auto& settings = AppSettings::instance();
+        const auto old = AudioTools::profileKey(1);
+        const auto shared = AudioTools::profileKey(-1);
+        settings.setValue(old, QStringLiteral("dormant"));
+        settings.setValue(old + QStringLiteral("/Override"), QStringLiteral("True"));
+        settings.setValue(old + QStringLiteral("/Bypass"), QStringLiteral("True"));
+        RadioModel radio;
+        QCOMPARE(radio.addSlice(), 0);
+        QCOMPARE(radio.addSlice(QString(), false, /*newReceiver=*/true), 1);
+        QCOMPARE(AudioTools::selectedProfile(1), shared);
+        QCOMPARE(settings.value(old + QStringLiteral("/Bypass")).toString(), QStringLiteral("False"));
+        QCOMPARE(settings.value(old).toString(), QStringLiteral("dormant"));
+        TransmitModel eq;
+        eq.setTxEqEnabled(true);
+        settings.setValue(shared, AudioTools::encode(eq));
+        QVERIFY(AudioTools::receiveEqActive(*radio.sliceById(1)));
+    }
+
+    void newReceiverCopiesExplicitEqAndBypassWhileRestoreKeepsItsOwn()
+    {
+        auto& settings = AppSettings::instance();
+        const auto source = AudioTools::profileKey(0);
+        const auto copy = AudioTools::profileKey(1);
+        TransmitModel eq;
+        eq.setTxEqEnabled(true);
+        eq.setTxEqPreamp(-4);
+        const auto original = AudioTools::encode(eq);
+        settings.setValue(source, original);
+        for (const auto* flag : {"/Override", "/Bypass", "/Late"}) {
+            settings.setValue(source + QLatin1String(flag), QStringLiteral("True"));
+        }
+        {
+            RadioModel radio;
+            QCOMPARE(radio.addSlice(), 0);
+            QCOMPARE(radio.addSlice(QString(), false, /*newReceiver=*/true), 1);
+            QCOMPARE(AudioTools::selectedProfile(1), copy);
+            QCOMPARE(settings.value(copy).toString(), original);
+            QCOMPARE(settings.value(copy + QStringLiteral("/Late")).toString(), QStringLiteral("True"));
+            QCOMPARE(settings.value(copy + QStringLiteral("/Bypass")).toString(), QStringLiteral("True"));
+            QVERIFY(!AudioTools::receiveEqActive(*radio.sliceById(1)));
+            radio.flushPendingSettingsSave();
+        }
+        settings.setValue(source + QStringLiteral("/Override"), QStringLiteral("False"));
+        settings.setValue(source + QStringLiteral("/Bypass"), QStringLiteral("False"));
+        RadioModel restarted;
+        QCOMPARE(restarted.addSlice(QString(), /*restoreSavedState=*/true), 0);
+        QCOMPARE(restarted.addSlice(QString(), /*restoreSavedState=*/true), 1);
+        QCOMPARE(AudioTools::selectedProfile(1), copy);
+        QCOMPARE(settings.value(copy).toString(), original);
+        QCOMPARE(settings.value(copy + QStringLiteral("/Bypass")).toString(), QStringLiteral("True"));
+        RadioModel remote(RadioModel::Role::Remote);
+        QVERIFY(remote.addSliceWithStationId(1) >= 0);
+        QCOMPARE(AudioTools::selectedProfile(1), copy);
     }
 
     void aReusedLetterBringsNoneOfItsOwnSettings()

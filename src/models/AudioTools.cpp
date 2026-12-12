@@ -327,6 +327,33 @@ bool AudioTools::receiveEqActive(const SliceModel& slice)
     const auto data = AppSettings::instance().value(key).toString().toUtf8();
     return QJsonDocument::fromJson(data).object().value("Enabled").toBool();
 }
+void AudioTools::inheritReceiveEq(int target, int seed)
+{
+    if (target < 0 || target == seed) { return; }
+    auto& settings = AppSettings::instance();
+    const QString source = profileKey(seed);
+    const QString destination = profileKey(target);
+    const bool independent = overridden(seed);
+    const auto copyFlag = [&](const QString& name, bool enabled) {
+        const QString key = destination + name;
+        if (checked(key) != enabled) {
+            settings.setValue(key, enabled ? QStringLiteral("True") : QStringLiteral("False"));
+        }
+    };
+    // Follow the shared default by reference. Copy an explicit override by
+    // value, so editing the source later does not also edit its new sibling.
+    // Leave dormant profiles intact when turning their override off.
+    const bool bypass = seed >= 0 && checked(source + QStringLiteral("/Bypass"));
+    if (independent) {
+        const auto data = settings.value(source).toString();
+        const bool late = checked(source + QStringLiteral("/Late"));
+        if (settings.value(destination).toString() != data) { settings.setValue(destination, data); }
+        copyFlag(QStringLiteral("/Late"), late);
+    }
+    copyFlag(QStringLiteral("/Override"), independent);
+    copyFlag(QStringLiteral("/Bypass"), bypass);
+}
+
 QString AudioTools::encode(const TransmitModel& eq)
 {
     const QJsonObject obj{{"Enabled", eq.txEqEnabled()}, {"Graphic", eq.txEqUseLegacy()},

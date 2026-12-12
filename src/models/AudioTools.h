@@ -33,6 +33,7 @@ public:
     static QString selectedProfile(int id);
     static bool overridden(int id);
     static bool receiveEqActive(const SliceModel& slice);
+    static void inheritReceiveEq(int target, int seed);
     void reload();
     void requestFrame(int id, bool samples, bool meters);
     void resetGuards();
