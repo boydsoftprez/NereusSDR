@@ -37,8 +37,8 @@ QString description(const HfAutoReport& report)
     }
     const QString mode = report.mode == Mode::Auto ? Q::tr("Auto") : Q::tr("Manual");
     const QString frequency = report.frequencyKhz > 0
-        ? Q::tr("%1 MHz").arg(report.frequencyKhz / 1000.0, 0, 'f', 3) : QStringLiteral("—");
-    const QString antenna = report.antenna > 0 ? Q::tr("ANT %1").arg(report.antenna) : QStringLiteral("—");
+        ? Q::tr("%1 MHz").arg(report.frequencyKhz / 1000.0, 0, 'f', 3) : QStringLiteral("–");
+    const QString antenna = report.antenna > 0 ? Q::tr("ANT %1").arg(report.antenna) : QStringLiteral("–");
     return Q::tr("%1 · %2 · %3").arg(mode, frequency, antenna);
 }
 
@@ -215,7 +215,7 @@ QWidget* hfAutoPanel(HfAutoMonitor* monitor, bool controls, QWidget* parent)
         input->poll();
         const auto report = input->report();
         state->setText(statusText(*input));
-        data->setText(report ? description(*report) : QStringLiteral("—"));
+        data->setText(report ? description(*report) : QStringLiteral("–"));
         if (report && report->watts) {
             power->setValue(*report->watts);
         } else {

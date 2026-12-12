@@ -398,7 +398,11 @@ This item is a visual aid; it does not edit filter edges or notch frequencies. M
 
 A **Rotator** item can render azimuth, elevation, or both. It shows the rotor of the window it sits in, which is set up under **File > Settings... > CAT & Network > Rotor** (see [chapter 8](08-shared-core.md#play-the-core-speaker) for how that rotor is shared). Drag the pointer to a new heading and let go to turn the rotor; the turn is sent on release, not while you drag. Set its display mode to **Azimuth**, **Elevation**, or **Both**. If no rotor is set up, the item stays a visual object with no live value.
 
-The item can also show an externally supplied meter value. It keeps existing MMIO bindings and exposes the object's **MMIO source UUID** and **MMIO variable** under **Advanced bindings**, but **Meter Data Sources (MMIO)…** is disabled in its draft editor, so this chapter cannot give a supported route for a new endpoint there. Existing verified feeds can still supply indication: use the retained source UUID and exact variable name in **Advanced bindings**; entering text alone does not establish a feed. In older builds where the endpoint editor is available, add or select a source, give it a name, choose its connection type (**UDP listener**, **TCP listener**, **TCP client**, or **Serial**), choose **JSON**, **XML**, or **RAW (key:value)**, enter the host/port or serial device/baud rate, click **Apply changes**, and inspect **Values received** for the variable and changing value before binding it. If no external value appears, check endpoint status, transport, format, host/port/device, and incoming variable name.
+The item can also show an externally supplied meter value. With a local
+Core, use **Tools > Meter Data Sources (MMIO)…** to [add a source and check
+its readings](09-tools.md#add-a-local-meter-data-source). The draft editor
+keeps live source settings separate. Enter the source UUID and exact variable
+name in **Advanced bindings**. Existing bindings are preserved. If no external value appears, check endpoint status, transport, format, host/port/device, and incoming variable name.
 
 The MMIO endpoint editor configures a data connection and exposes received variable values. It does not certify that a sender is connected or that arbitrary external devices are compatible. Start with a non-critical test value and confirm the value readback before relying on it at the operating position.
 

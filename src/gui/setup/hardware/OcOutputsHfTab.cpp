@@ -347,7 +347,7 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
                 location->addItem(tr("This computer"), false);
                 location->addItem(tr("Core"), true);
                 location->setToolTip(tr("Choose which adapter to configure. Each has its own enable switch. "
-                                        "A Core adapter follows the station even after this window closes."));
+                                        "An adapter on the Core keeps working after this window closes."));
                 location->setVisible(output->remoteWindow());
                 bcdLayout->insertWidget(0, location);
                 enabled->setObjectName(QStringLiteral("usbBcdEnabled"));
