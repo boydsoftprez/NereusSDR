@@ -453,6 +453,10 @@ Choose your package from [GitHub Releases](https://github.com/boydsoftprez/Nereu
 | Linux x86_64 or ARM64 | AppImage |
 | Headless Linux Core | Ubuntu `.deb`, or Debian 13/Trixie ARM64 `.deb` for compatible SBCs |
 
+The Linux desktop AppImage uses the system OpenGL library. On a minimal
+Debian or Ubuntu desktop, install `libopengl0` if the loader reports that
+`libOpenGL.so.0` is missing.
+
 Release downloads include detached GPG signatures and a signed checksum list.
 Verify the list and the file you downloaded before installing:
 

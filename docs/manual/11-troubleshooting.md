@@ -2,6 +2,13 @@
 
 Start with the indicator or message that changed. Check whether the problem is on this device, the shared Core, or the radio link before changing settings. For shared receiver and transmit access, use the ownership steps in [chapter 8](08-shared-core.md); another device's slice can be visible while remaining read-only.
 
+## The Linux AppImage stops before the splash screen
+
+Launch the AppImage from a terminal to see the error. If it reports a missing
+`libOpenGL.so.0` on Debian or Ubuntu, run `sudo apt install libopengl0` and
+start the AppImage again. This library belongs on the computer running the
+desktop. A headless Core does not need it.
+
 ## The desktop cannot connect to the radio
 
 1. Open **Radio > Connections…** (or **Manage Radios…** in a radio-panel window) and follow the [connection flow for this window](01-desktop-connect.md). In **Connections**, scan for and select the radio, then click its **Connect** button. A dedicated remote window using **Manage Radios…** can open **This Core** instead; inspect that Core's radio and link state.
