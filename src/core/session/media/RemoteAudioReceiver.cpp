@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original remote audio lifecycle and worker wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-12: Check native packet rescue against the current callback
+//               size. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Timestamp native playout with the queue at the time of
 //               the read. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Rescue the next queued packet if a device matcher cannot
@@ -144,7 +146,7 @@ struct RemoteAudioReceiver::WorkerState {
     // R-AUD-15: the rest of a wake when the output's bus has its own clock
     // matcher (intoMatcher): released by the jitter hold once the matcher
     // has room for the packet, written as 48 kHz stereo.
-    bool passIntoMatcher(qint64 now, bool shortOfCallback);
+    bool passIntoMatcher(qint64 now, std::optional<int> queuedFrames);
     // R-AUD-15: whether the bus's matcher has room for one more packet.
     bool matcherTakesPacket() const;
 
@@ -230,7 +232,6 @@ struct RemoteAudioReceiver::WorkerState {
     qint64 maxWakeGap = 0;
     quint64 accepted = 0, late = 0, invalid = 0, duplicate = 0;
     quint64 publishedUnderflows = 0, publishedOverflows = 0;
-    std::optional<IAudioBus::OutputPacing> initialPacing;
     bool playing = false;
     // Connect-time start: nothing has been released for playback yet.
     // The receiver has no starting-fill constant of its own (the jitter
@@ -876,7 +877,7 @@ bool RemoteAudioReceiver::WorkerState::setup()
     lastAdmitted = startedAt;
     previousWake = startedAt;
     // R-R3-43: a PCM sink has no speaker to pace it and no rate matcher.
-    initialPacing = sinkMode ? std::optional<IAudioBus::OutputPacing>{}
+    const auto initialPacing = sinkMode ? std::optional<IAudioBus::OutputPacing>{}
                                         : d->engine->remotePlaybackPacing(d->output);
     if (sinkMode) {
         if (decoder && !decoder->isReady()) {
@@ -1181,16 +1182,16 @@ bool RemoteAudioReceiver::WorkerState::pass(bool waitForWork)
     // R-R3-21: the rate matcher's fill above its working level
     // (half its ring, where WDSP rmatch starts and steers) is delay
     // too; shedding as the hold eases counts it.
-    bool shortOfCallback = false;
+    std::optional<int> queuedFrames;
     if (intoMatcher) {
         // R-AUD-15: the bus matcher's fill above its target (half its
         // automatic size, where it starts and steers), at the device rate.
         if (const auto bus = d->engine->remotePlaybackMatcherStats(d->output)) {
             // fillFrames becomes a control average once the clock locks.
             // Only the live queue tells us if the next callback fits.
-            shortOfCallback = playing && speakerStartedAt && initialPacing
-                && bus->packetFrames == packetFrames
-                && bus->queuedFrames < initialPacing->callbackFrames;
+            if (playing && speakerStartedAt && bus->packetFrames == packetFrames) {
+                queuedFrames = bus->queuedFrames;
+            }
             jitter.setDownstreamExcessNs(qint64(
                 (bus->fillFrames - double(bus->rsizeFrames) / 2.0) * 1e9 / double(deviceRate)));
         }
@@ -1214,7 +1215,7 @@ bool RemoteAudioReceiver::WorkerState::pass(bool waitForWork)
         else { decoder->decodeRtp(shed, ssrc); }
     }
     if (intoMatcher) {
-        return passIntoMatcher(now, shortOfCallback);
+        return passIntoMatcher(now, queuedFrames);
     }
     // At most the bounded jitter window per wake, never an
     // unbounded catch-up burst.
@@ -1402,8 +1403,12 @@ bool RemoteAudioReceiver::WorkerState::matcherTakesPacket() const
     return bus->queuedFrames + bus->packetOutFrames <= bus->packetHighWaterFrames;
 }
 
-bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, bool shortOfCallback)
+bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, std::optional<int> queuedFrames)
 {
+    // A running device can change its callback size. Read this pass's
+    // pacing before release and reuse it for the progress check below.
+    const auto pacing = d->engine->remotePlaybackPacing(d->output);
+    const bool shortOfCallback = queuedFrames && pacing && *queuedFrames < pacing->callbackFrames;
     // R-AUD-15, settled call 30 as amended 2026-10-10: released by the
     // jitter hold (the Core's RTP clock paces the release, the bus's
     // matcher the device), at most the window per wake, each release
@@ -1482,10 +1487,9 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, bool shortOfC
     }
     d->reorderQueuedPackets.store(jitter.queuedPackets());
     if (!playing) {
-        publishSpeakerQueue(d->engine->remotePlaybackPacing(d->output));
+        publishSpeakerQueue(pacing);
         return true;
     }
-    const auto pacing = d->engine->remotePlaybackPacing(d->output);
     if (!pacing) {
         notify(QStringLiteral("Speaker device timing became unavailable"),
                Fault::SpeakerTimingUnavailable, true);
