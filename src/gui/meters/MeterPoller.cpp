@@ -904,11 +904,15 @@ QString MeterPoller::measurementDescription(const MeterItem* item) const
     }
     if (m_mainPowerMeter) {
         const auto bindings = item->hasMmioBinding() ? item->readingBindingsBesideMmio() : item->readingBindings();
-        if (bindings.contains(MeterBinding::TxPower) || bindings.contains(MeterBinding::TxSwr)) {
+        using Reading = MainPowerMeter::Reading;
+        if (bindings.contains(MeterBinding::TxPower)) {
             sources.append(m_mainPowerMeter->sourceDescription(m_inTx));
         }
+        if (bindings.contains(MeterBinding::TxSwr)) {
+            sources.append(tr("SWR · %1").arg(m_mainPowerMeter->sourceDescription(m_inTx, Reading::Swr)));
+        }
         if (bindings.contains(MeterBinding::TxReversePower)) {
-            sources.append(tr("Reflected · %1").arg(m_mainPowerMeter->sourceDescription(m_inTx, true)));
+            sources.append(tr("Reflected · %1").arg(m_mainPowerMeter->sourceDescription(m_inTx, Reading::Reflected)));
         }
     }
     return sources.join(QLatin1Char('\n'));

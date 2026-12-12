@@ -50,6 +50,13 @@ private slots:
         QCOMPARE(power->compactNoteNumber(), QStringLiteral("42 W"));
         QVERIFY(power->toolTip().contains(QStringLiteral("Power Genius")));
         QVERIFY(power->toolTip().contains(QStringLiteral("measured radio output")));
+        QVERIFY(power->toolTip().contains("relative drive"));
+        QVERIFY(power->toolTip().contains("measured watts"));
+        QVERIFY(power->toolTip().contains("Power Genius · sample age unknown"));
+        QVERIFY(power->toolTip().contains("Radio · sample age unknown"));
+        QCOMPARE(power->accessibleDescription(), power->toolTip());
+        QVERIFY(swr->toolTip().contains("sample age unknown"));
+        QVERIFY(!swr->toolTip().contains("last power change"));
         QVERIFY(swr->accessibleDescription().contains(QStringLiteral("Power Genius")));
         QCOMPARE(swr->value(), 1.12);
         // Drive keeps changing while the amplifier supplies the display.
@@ -60,6 +67,8 @@ private slots:
         QCOMPARE(power->value(), 98.0);
         QVERIFY(power->toolTip().startsWith(QStringLiteral("Radio")));
         QVERIFY(power->toolTip().contains(QStringLiteral("last power change")));
+        QVERIFY(power->toolTip().contains("Radio · sample age unknown"));
+        QVERIFY(power->toolTip().contains("relative drive"));
         radio.radioStatus().setPowerReadings(50.0, 0.0, 1.3);
         QCOMPARE(power->value(), 98.0);
         QTRY_COMPARE(power->value(), 83.6);

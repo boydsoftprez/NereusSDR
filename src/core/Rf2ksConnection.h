@@ -39,6 +39,10 @@ struct RfKitPowerSnapshot {
     float temperatureC   = 0.0f;
     float voltageV       = 0.0f;
     float currentA       = 0.0f;
+    // Local metadata only. A missing or malformed field also decodes as
+    // zero, so the displayed value alone cannot establish sample arrival.
+    bool forwardValid = false;
+    bool swrValid = false;
 };
 
 struct RfKitTunerSnapshot {

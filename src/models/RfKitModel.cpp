@@ -38,6 +38,8 @@ void RfKitModel::bindConnection(Rf2ksConnection* connection)
     if (m_conn) {
         disconnect(m_conn, nullptr, this, nullptr);
     }
+    m_forwardSample.invalidate();
+    m_swrSample.invalidate();
     m_conn = connection;
     if (!connection) {
         return;
@@ -260,6 +262,8 @@ void RfKitModel::setStationConnectionState(const StationConnectionState& state)
     // Readings are only live on a connection: off it, present says the
     // values are the last ones read. The values themselves stay.
     if (next.phase != ConnectionPhase::Connected && m_present) {
+        m_forwardSample.invalidate();
+        m_swrSample.invalidate();
         m_present = false;
         emit statusChanged();
     }
@@ -284,6 +288,12 @@ void RfKitModel::publishConnection(const StationConnectionState& next)
 
 void RfKitModel::applyPower(const RfKitPowerSnapshot& snapshot)
 {
+    // A complete /power reply can repeat the previous numbers. Invalid
+    // fields replace the displayed values too, but carry no sample age.
+    if (snapshot.forwardValid) { m_forwardSample.start(); }
+    else { m_forwardSample.invalidate(); }
+    if (snapshot.swrValid) { m_swrSample.start(); }
+    else { m_swrSample.invalidate(); }
     const double forward = snapshot.forwardW;
     const double reflected = snapshot.reflectedW;
     const double swr = static_cast<double>(snapshot.swr);
@@ -412,6 +422,9 @@ bool RfKitModel::applyStationValue(const QByteArray& propertyName, const QVarian
         else if (propertyName == "voltageV") { number = &m_voltageV; }
         else if (propertyName == "currentA") { number = &m_currentA; }
         else { return false; }
+        // The mirrored properties carry no sample timestamps.
+        m_forwardSample.invalidate();
+        m_swrSample.invalidate();
         bool changed = false;
         if (flag) {
             changed = *flag != value.toBool();

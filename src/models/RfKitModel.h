@@ -40,6 +40,7 @@
 
 #include <QByteArray>
 #include <QList>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -123,6 +124,8 @@ public:
 
     bool present() const { return m_present; }
     bool operate() const { return m_operate; }
+    const QElapsedTimer& forwardSample() const { return m_forwardSample; }
+    const QElapsedTimer& swrSample() const { return m_swrSample; }
     double forwardPowerW() const { return m_forwardPowerW; }
     double reflectedPowerW() const { return m_reflectedPowerW; }
     double swr() const { return m_swr; }
@@ -222,6 +225,8 @@ private:
     BandFollow m_bandFollow{BandFollow::Off};
     QString m_bandFollowAddress;
     int m_bandFollowPort{0};
+    QElapsedTimer m_forwardSample;
+    QElapsedTimer m_swrSample;
     bool m_present{false};
     bool m_operate{false};
     double m_forwardPowerW{0.0};

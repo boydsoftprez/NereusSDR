@@ -37,9 +37,10 @@ public:
     double forwardW() const { return m_forwardW; }
     double swr() const { return m_swr; }
     double driveW() const { return m_driveW; }
-    // Changes are observable in local and mirrored models. An unchanged
-    // value does not prove whether another hardware sample arrived.
-    QString sourceDescription(bool transmitting, bool reverse = false) const;
+    // Reflected power and measured amplifier drive always come from the
+    // radio. Forward power and SWR follow the selected source.
+    enum class Reading { Forward, Swr, Reflected, Drive };
+    QString sourceDescription(bool transmitting, Reading reading = Reading::Forward) const;
     // Supplemental snapshots from visible WaveNode panels only. They
     // never enter the selected display source or the station controls.
     void setWaveNodeReport(QObject* panel, const QString& report);
@@ -65,8 +66,21 @@ private:
         QString text;
     };
     QHash<QObject*, WaveNodeReport> m_waveReports;
-    QElapsedTimer m_readingChange;
-    QElapsedTimer m_radioChange;
+    // Track observed changes per source, including an unselected amp.
+    // Selecting an already populated source is not itself a power change.
+    struct ForwardChange {
+        double watts{0.0};
+        QElapsedTimer stamp;
+        void update(double value) {
+            if (watts != value) {
+                watts = value;
+                stamp.start();
+            }
+        }
+    };
+    ForwardChange m_radioChange;
+    ForwardChange m_pgxlChange;
+    ForwardChange m_rfKitChange;
     double m_forwardW{0.0};
     double m_swr{1.0};
     double m_driveW{0.0};

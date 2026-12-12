@@ -27,6 +27,8 @@
 #include <QPointer>
 #include <QUrl>
 #include <QtGlobal>
+#include <cmath>
+#include <limits>
 
 namespace NereusSDR {
 
@@ -111,16 +113,19 @@ void Rf2ksConnection::parsePower(const QByteArray& body)
 {
     const QJsonObject o = QJsonDocument::fromJson(body).object();
     RfKitPowerSnapshot snap;
-    snap.forwardW      = o.value(QStringLiteral("forward")).toObject()
-                          .value(QStringLiteral("value")).toInt();
+    const QJsonValue forward = o.value(QStringLiteral("forward")).toObject().value(QStringLiteral("value"));
+    snap.forwardW = forward.toInt();
+    snap.forwardValid = forward.isDouble() && forward.toDouble() == snap.forwardW;
     snap.forwardMaxW   = o.value(QStringLiteral("forward")).toObject()
                           .value(QStringLiteral("max_value")).toInt();
     snap.reflectedW    = o.value(QStringLiteral("reflected")).toObject()
                           .value(QStringLiteral("value")).toInt();
     snap.reflectedMaxW = o.value(QStringLiteral("reflected")).toObject()
                           .value(QStringLiteral("max_value")).toInt();
-    snap.swr           = static_cast<float>(o.value(QStringLiteral("swr"))
-                          .toObject().value(QStringLiteral("value")).toDouble());
+    const QJsonValue swr = o.value(QStringLiteral("swr")).toObject().value(QStringLiteral("value"));
+    snap.swr = static_cast<float>(swr.toDouble());
+    snap.swrValid = swr.isDouble() && std::abs(swr.toDouble()) <= std::numeric_limits<float>::max()
+        && (swr.toDouble() == 0.0 || snap.swr != 0.0f);
     snap.swrMax        = static_cast<float>(o.value(QStringLiteral("swr"))
                           .toObject().value(QStringLiteral("max_value")).toDouble());
     snap.temperatureC  = static_cast<float>(o.value(QStringLiteral("temperature"))

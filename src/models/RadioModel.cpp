@@ -5702,6 +5702,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
         connect(m_moxController, &MoxController::moxStateChanged, this,
                 [this](bool active) {
             if (active) { return; }   // rising-edge: telemetry pump takes over
+            m_radioStatus.setPowerSampleObserved(false);
             m_radioStatus.setForwardPower(0.0);
             m_radioStatus.setReflectedPower(0.0);
             m_radioStatus.setExciterPowerMw(0);
@@ -25135,6 +25136,10 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     const bool inTx = m_forceTxForTest
                        || (m_moxController
                             && m_moxController->state() == MoxState::Tx);
+    // P2RadioConnection::processHighPriorityStatus delivers both readings per
+    // packet. P1RadioConnection::serviceStatusTick can publish latched
+    // power on a supply-only update, so its sample age is unknown.
+    m_radioStatus.setPowerSampleObserved(inTx && m_lastRadioInfo.protocol == ProtocolVersion::Protocol2);
     m_radioStatus.setForwardPower(inTx ? fwdWCal : 0.0);
     m_radioStatus.setReflectedPower(inTx ? revW : 0.0);
     // HL2 reuses the exciter_power C&C bytes for the FPGA temperature
@@ -31533,6 +31538,7 @@ void RadioModel::updatePcCaptureDemand()
 
 void RadioModel::teardownConnection()
 {
+    m_radioStatus.setPowerSampleObserved(false);
     m_nnrLoadWarnings.clear();
     for (SliceModel* slice : std::as_const(m_slices)) {
         if (slice) {
