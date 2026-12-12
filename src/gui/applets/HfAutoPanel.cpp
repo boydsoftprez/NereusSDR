@@ -170,7 +170,7 @@ QWidget* hfAutoPanel(HfAutoMonitor* monitor, bool controls, QWidget* parent)
 {
     auto* panel = new QWidget(parent);
     auto* layout = new QVBoxLayout(panel);
-    auto* heading = new QLabel(Q::tr("HF-Auto · experimental · read only"), panel);
+    auto* heading = new QLabel(Q::tr("HF-Auto · read only"), panel);
     heading->setWordWrap(true);
     layout->addWidget(heading);
     auto* state = new QLabel(panel);
@@ -183,7 +183,7 @@ QWidget* hfAutoPanel(HfAutoMonitor* monitor, bool controls, QWidget* parent)
     data->setWordWrap(true);
     layout->addWidget(data);
 
-    // Preview shows only the unambiguous low byte. This 0–256 scale is a
+    // The meter shows only the unambiguous low byte. This 0–256 scale is a
     // display choice and has no safety limit or radio drive binding.
     auto powerScale = AccessoryReadouts::forwardPower(256, 256);
     powerScale.threshold.reset();
@@ -205,7 +205,7 @@ QWidget* hfAutoPanel(HfAutoMonitor* monitor, bool controls, QWidget* parent)
     auto* timer = new QTimer(panel);
     if (controls) {
         addControls(layout, input, timer);
-        auto* help = new QLabel(Q::tr("Use the tuner display to verify readings. The preview omits power above "
+        auto* help = new QLabel(Q::tr("Check readings against the tuner display. This meter omits power above "
                                      "255 W and unverified SWR fields. Stop releases the selected input."), panel);
         help->setWordWrap(true);
         layout->addWidget(help);

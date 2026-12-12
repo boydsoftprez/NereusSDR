@@ -91,7 +91,7 @@ and **Core** control independent outputs. The Core can keep driving its adapter
 after the desktop closes. Choose the location, check **Enable BCD**, click
 **Refresh** and select the band source before choosing the serial number.
 
-**Tools > HF-Auto…** is an experimental read-only meter. Try **Demo** without
+**Tools > HF-Auto…** shows read-only status from a local tuner or a paired Core. Try **Demo** without
 hardware. **Capture…** records a local serial stream for **Replay…**. Keep
 captures private. Readings still need comparison against the tuner's display.
 The [HF-Auto walkthrough](../manual/09-tools.md#try-the-hf-auto-meter-on-the-desktop)

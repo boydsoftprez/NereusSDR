@@ -353,7 +353,7 @@ meter before you rely on its accuracy.
 
 ## Try the HF-Auto meter on the desktop
 
-Open **Tools > HF-Auto…**. This experimental meter reads Palstar HF-Auto status reports. It never sends commands, selects an antenna or changes radio power. Hardware accuracy still needs verification against the tuner's front panel.
+Open **Tools > HF-Auto…**. This read-only meter displays Palstar HF-Auto status reports. It never sends commands, selects an antenna or changes radio power. Hardware accuracy still needs verification against the tuner's front panel.
 
 To keep the meter on screen, open **Containers > Edit Container** or **Containers > New Container...**. Select **HF-Auto** under **Available**, click **Add →**, then **Apply**. The editor preview stays inactive. The live meter follows the input selected under **Tools > HF-Auto…** in that window, independently of the container's slice.
 
