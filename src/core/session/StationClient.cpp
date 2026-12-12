@@ -1141,6 +1141,24 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     }
     m_declaredFeatures.insert(QByteArrayLiteral("audioTools"), 1);
     if (auto* tools = radioModel ? radioModel->findChild<AudioTools*>() : nullptr) {
+        connect(tools, &AudioTools::remoteGuardReset, this, [this, tools](const QString& token) {
+            if (!m_handshakeComplete || m_capabilities.audioToolsVersion != 1 || m_guardResetId) {
+                emit tools->guardResetFinished(false);
+                return;
+            }
+            m_guardResetId = invokeCommand("audioTools.resetGuards",
+                {{0, "token", MirrorWireKind::Utf8, token}});
+            if (!m_guardResetId) {
+                emit tools->guardResetFinished(false);
+                return;
+            }
+            QTimer::singleShot(1500, this, [this, id = m_guardResetId, target = QPointer<AudioTools>(tools)] {
+                if (m_guardResetId == id) {
+                    m_guardResetId = 0;
+                    if (target) { emit target->guardResetFinished(false); }
+                }
+            });
+        });
         connect(tools, &AudioTools::remoteRead, this, [this, tools](int channel, int flags) {
             if (!m_handshakeComplete || m_capabilities.audioToolsVersion != 1) { return; }
             const quint32 id = m_nextCommandId++;
@@ -2589,6 +2607,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     });
     m_sessionActive = false;
     if (auto* tools = m_radioModel ? m_radioModel->findChild<AudioTools*>() : nullptr) {
+        m_guardResetId = 0;
         tools->clearRemote();
     }
     if (auto* input = m_radioModel ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr) {
@@ -3172,6 +3191,15 @@ void StationClient::onTransportText(const QByteArray& wire)
                 input->acceptReply(message.commandId,
                                    valid ? message.updates.first().value.toString() : QString(),
                                    message.accepted);
+            }
+        }
+        return;
+    }
+    if (message.kind == SessionMessageKind::CommandResult && message.commandVerb == "audioTools.resetGuards") {
+        if (m_handshakeComplete && m_guardResetId && message.commandId == m_guardResetId && m_radioModel) {
+            m_guardResetId = 0;
+            if (auto* tools = m_radioModel->findChild<AudioTools*>()) {
+                emit tools->guardResetFinished(message.accepted);
             }
         }
         return;

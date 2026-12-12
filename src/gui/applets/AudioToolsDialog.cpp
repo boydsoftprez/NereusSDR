@@ -117,9 +117,24 @@ void guards(QWidget* parent, RadioModel* model, AudioTools* tools)
         });
         watch->start(200);
     }
-    reset->setEnabled(model->ownsLocalDsp());
-    Q::connect(reset, &QPushButton::clicked, tools, &AudioTools::resetGuards);
     layout->addRow(reset);
+    if (!model->ownsLocalDsp()) {
+        auto* feedback = new QLabel(dlg);
+        feedback->setWordWrap(true);
+        layout->addRow(feedback);
+        reset->setToolTip(Q::tr("Requires current transmit control and fresh readings from a compatible Core."));
+        const auto refresh = [=] { reset->setEnabled(tools->canRequestGuardReset()); };
+        refresh();
+        auto* expiry = new QTimer(dlg);
+        Q::connect(expiry, &QTimer::timeout, dlg, refresh);
+        expiry->start(100);
+        Q::connect(tools, &AudioTools::guardChanged, dlg, refresh);
+        Q::connect(tools, &AudioTools::guardResetFinished, dlg, [feedback](bool ok) {
+            feedback->setText(ok ? Q::tr("Temporary trims reset.")
+                                 : Q::tr("Reset unconfirmed. Check transmit control and the Core connection."));
+        });
+    }
+    Q::connect(reset, &QPushButton::clicked, tools, &AudioTools::requestGuardReset);
     dlg->show();
 }
 
