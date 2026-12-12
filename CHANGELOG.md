@@ -25,6 +25,11 @@
   If every item is a duplicate, no empty frame appears. Thanks to Brian
   Sutton (W4KZO).
   ([#868](https://github.com/boydsoftprez/NereusSDR/pull/868))
+- **Return to a saved canvas without moving the panels.** Switching
+  through a workspace with side strips now preserves the original panel
+  positions, including panels that extend beyond the canvas. Thanks to
+  Brian Sutton (W4KZO).
+  ([#878](https://github.com/boydsoftprez/NereusSDR/pull/878))
 - **Arrange instruments with fewer pauses.** Moving panels and zooming
   them now take fewer redraws. Windows and macOS show a temporary snapshot
   while the new workspace loads. Panel-style band buttons match the RX
