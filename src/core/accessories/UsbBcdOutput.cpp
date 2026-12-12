@@ -22,6 +22,7 @@
 namespace NereusSDR {
 namespace {
 
+#if defined(Q_OS_WIN) || defined(NEREUS_HAVE_LIBFTDI)
 // Device settings from Thetis CAT/UsbBCDCable.cs:99-101,140-157
 // [v2.10.3.15]. The two transports drive the same eight lines.
 constexpr int kBaudRate = 921600;
@@ -30,6 +31,7 @@ constexpr int kIoTimeoutMs = 100;
 #ifdef Q_OS_WIN
 // libftdi1 1.5, src/ftdi.h:72 (BITMODE_SYNCBB).
 constexpr quint8 kSyncBitBang = 0x04;
+#endif
 #endif
 
 QString accessHint()
@@ -323,10 +325,15 @@ void UsbBcdOutput::load(const QString& prefix)
     // proxy, and ordinary key writes cannot activate the station driver.
     m_prefix = prefix;
     const auto& settings = AppSettings::instance();
-    const bool enabled = settings.value(m_prefix + "Enabled").toBool();
-    const QString serial = enabled ? settings.value(m_prefix + "Serial").toString() : QString();
-    const int source = settings.value(m_prefix + "Source", 0).toInt();
-    m_local.selection = {enabled, validSerial(serial) ? serial : QString(), source};
+    // QVariant::toBool() treats nearly any nonempty string as true. Only
+    // restore an explicit opt-in with a valid source and serial field.
+    const QString serial = settings.value(m_prefix + "Serial").toString();
+    bool parsed = false;
+    const int source = settings.value(m_prefix + "Source").toInt(&parsed);
+    const bool validSource = parsed && source >= -1;
+    const bool enabled = settings.value(m_prefix + "Enabled").toString() == QStringLiteral("True")
+        && validSource && validSerial(serial);
+    m_local.selection = {enabled, enabled ? serial : QString(), validSource ? source : 0};
     m_local.revision = QUuid::createUuid().toString(QUuid::WithoutBraces);
     if (enabled) { m_timer.start(); }
     refresh();

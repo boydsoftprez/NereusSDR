@@ -199,6 +199,31 @@ private slots:
         QCOMPARE(p.closes, 3);
     }
 
+    void malformedSavedSelectionNeverOpensAdapter()
+    {
+        RadioModel radio(RadioModel::Role::Remote);
+        QVERIFY(radio.addSliceWithStationId(0) >= 0);
+        radio.setStationConnectionState(ConnectionState::Connected);
+        auto& settings = AppSettings::instance();
+        const QString key = QStringLiteral("UsbBcd/Desktop/%1/").arg(QString::fromLatin1(kFirstStation.toHex()));
+        const auto check = [&](const QString& enabled, const QString& serial, const QString& source) {
+            settings.setValue(key + "Enabled", enabled);
+            settings.setValue(key + "Serial", serial);
+            settings.setValue(key + "Source", source);
+            Probe p;
+            UsbBcdOutput output(&radio, std::make_unique<FakeFtdi>(p));
+            output.setSession(kFirstStation, true);
+            QVERIFY(!output.view(false).selection.enabled);
+            QVERIFY(output.view(false).selection.serial.isEmpty());
+            QCOMPARE(p.scans, 0);
+            QCOMPARE(p.attempts, 0);
+        };
+        check("invalid", "A1", "0");
+        check("True", "A1", "not a slice");
+        check("True", "A1", "-2");
+        check("True", "  ", "0");
+    }
+
     void accessFailuresDoNotSelectAnotherAdapter()
     {
         RadioModel radio(RadioModel::Role::Remote);
