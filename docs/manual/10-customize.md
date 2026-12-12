@@ -300,6 +300,36 @@ The workspace look is how the main window opens. Its container headers, Arrange 
 
 **Recordings and Voice keyer.** **Containers > Applets** also shows or hides the **Recordings** panel and the **Voice keyer** panel. Both start hidden. See [Recordings](21-recordings.md).
 
+### Build a workspace on a blank canvas
+
+1. Choose **Containers > Manage Workspace Profiles… > New > Blank Canvas**.
+   Give it a distinct name so you can switch back to your usual layout.
+   An empty window here is expected. Even the main pan area starts hidden.
+2. Choose **Containers > New Container…**. Add **Panadapter** from
+   **Available** for a spectrum and waterfall. Add another for a second
+   view. You can also include **PureSignal Bench** or a separate meter.
+3. Drag the edges to resize a panel. New panels look for room on the canvas.
+   As you add instruments, check that their labels and controls fit at your
+   usual window size. In a Blank Canvas workspace you can drag the
+   Roundtable inspector away from the pan to keep the waterfall clear.
+4. To rearrange visible free panels in one step, choose **Containers >
+   Tidy Canvas**. Docked panels and separate windows stay where they are.
+   If the panels cannot fit, the layout stays unchanged. Make more room or
+   finish arranging and try again.
+5. To preserve proportions as you resize the window, turn on **Containers >
+   Scale Canvas to Window**. This setting starts off and is saved per
+   workspace. Scaling stops at half size. Make the window larger if a
+   control is still out of reach.
+
+### Copy a whole container to another workspace
+
+Open the container’s options menu or right-click it and choose **Copy to
+Workspace**. Select the destination profile. The original stays in place.
+Switch to the destination and look at the same coordinates. If a panel
+already occupies that spot, move the copy to expose the one underneath.
+Applets that the destination already has are skipped. If all items are
+duplicates, no empty frame is created.
+
 ### Copy a container item layout between containers
 
 Use **Save… / Load…** for the selected container's portable file, including
