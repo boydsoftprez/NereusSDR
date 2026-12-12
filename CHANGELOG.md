@@ -66,7 +66,9 @@
 - **Keep the right gain at startup and when changing bands.** A fresh
   receiver now starts with its configured gain and shows the corresponding
   **AGC-T** value. A saved threshold, including −20, still takes precedence.
-  The receiver remembers AGC-T by band. Thanks to Sigi (DH1KLM).
+  The receiver remembers AGC-T by band. After an RF gain adjustment,
+  returning AGC-T to its previous value now reapplies that threshold.
+  Thanks to Sigi (DH1KLM).
   ([#874](https://github.com/boydsoftprez/NereusSDR/pull/874))
 - **Fit the band to a panadapter.** Press **B** to fit the current band,
   show its edges from the selected band plan and limit tuning to them.
@@ -118,6 +120,12 @@ Update the desktop and Core together for remote readings and controls.
   it on one slice, or place it **After AGC and NR**. Digital modes bypass
   the curve. The optional **Spectrum** in both parametric editors shows
   the measurement point, peak hold, decay, floor and whether data is live.
+- When a receiver starts or resumes, it applies the latest EQ settings,
+  including changes made while reception was paused. Returning a floating
+  TX panel to the workspace keeps its EQ editor and undo history.
+- Remote playback now checks how many samples the output device currently
+  requests before releasing a queued packet early. This accounts for
+  changes in the device's buffer size during playback.
 - **Check microphone audio off the air.** On a directly connected desktop
   with VOX off, **TX Audio Check** in the TX parametric editor runs the
   audio processing and blocks transmission during the check.
@@ -189,6 +197,9 @@ Update the desktop and Core together for remote readings and controls.
 
 ### Startup and saved layouts
 
+- The macOS installer skips a matching VAX driver by default, avoiding an
+  unnecessary restart of Mac audio. It still offers to repair a driver
+  with an outdated registration. You can change the selection in Customize.
 - **Follow startup progress.** A circular progress ring shows the current
   step, including on Linux X11. Thanks to Sigi (DH1KLM) for the new
   display and Brian Sutton (W4KZO) for the X11 fix.

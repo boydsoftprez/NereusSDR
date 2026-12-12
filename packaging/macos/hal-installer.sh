@@ -10,6 +10,8 @@ set -euo pipefail
 # Ported from AetherSDR's packaging/macos/build-installer.sh.
 # 2026-10-12: J.J. Boyd / OpenAI Codex: reject stale VAX factory metadata
 # in source, reused bundles, staging and the extracted component payload.
+# 2026-12-12: J.J. Boyd / OpenAI Codex: use the staged driver identity for
+# the initial VAX install choice.
 
 BUILD_DIR="${1:-build}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -82,7 +84,29 @@ else
     exit 1
 fi
 
-python3 "$VAX_VALIDATOR" --plist "${PKG_DIR}/hal/NereusSDRVAX.driver/Contents/Info.plist"
+VAX_PLIST="${PKG_DIR}/hal/NereusSDRVAX.driver/Contents/Info.plist"
+python3 "$VAX_VALIDATOR" --plist "$VAX_PLIST"
+
+# The validator has checked that there is exactly one factory and type.
+# Export the validated bundle identity as a JavaScript object literal.
+VAX_DRIVER_IDENTITY="$(python3 - "$VAX_PLIST" <<'PY'
+import json
+import plistlib
+import sys
+
+with open(sys.argv[1], "rb") as plist:
+    metadata = plistlib.load(plist)
+factory_uuid, factory_function = next(iter(metadata["CFPlugInFactories"].items()))
+print(json.dumps({
+    "version": metadata["CFBundleShortVersionString"],
+    "build": metadata["CFBundleVersion"],
+    "bundleIdentifier": metadata["CFBundleIdentifier"],
+    "factoryUUID": factory_uuid,
+    "factoryFunction": factory_function,
+    "typeUUID": next(iter(metadata["CFPlugInTypes"])),
+}))
+PY
+)"
 
 # 3. Install postinstall script (standalone file; see hal-postinstall.sh)
 cp "${SCRIPT_DIR}/hal-postinstall.sh" "${PKG_DIR}/scripts/postinstall"
@@ -114,22 +138,45 @@ cat > "${PKG_DIR}/Distribution.xml" << DISTXML
 <installer-gui-script minSpecVersion="2">
     <title>NereusSDR ${VERSION}</title>
     <welcome file="welcome.html"/>
-    <options customize="allow" require-scripts="false"/>
+    <options customize="allow" require-scripts="true"/>
 
-    <script>
+    <script><![CDATA[
     function vaxDriverInstalled() {
         return system.files.fileExistsAtPath('/Library/Audio/Plug-Ins/HAL/NereusSDRVAX.driver');
     }
-    function vaxDriverNeedsUpdate() {
-        // Always offer update if installed version differs
-        var plist = system.files.plistAtPath('/Library/Audio/Plug-Ins/HAL/NereusSDRVAX.driver/Contents/Info.plist');
-        if (plist) {
-            var installed = plist['CFBundleShortVersionString'] || '0';
-            return (installed !== '${VERSION}');
+    function hasOnlyKey(dictionary, expectedKey) {
+        if (!dictionary || typeof dictionary !== 'object' || typeof dictionary[expectedKey] === 'undefined') {
+            return false;
+        }
+        // Installer's plist dictionaries also expose inherited properties.
+        for (var key in dictionary) {
+            if (key !== expectedKey && Object.prototype.hasOwnProperty.call(dictionary, key)) {
+                return false;
+            }
         }
         return true;
     }
-    </script>
+    function vaxDriverNeedsUpdate() {
+        var bundled = ${VAX_DRIVER_IDENTITY};
+        var plist = system.files.plistAtPath('/Library/Audio/Plug-Ins/HAL/NereusSDRVAX.driver/Contents/Info.plist');
+        if (!plist || plist['CFBundleShortVersionString'] !== bundled.version ||
+            plist['CFBundleVersion'] !== bundled.build || plist['CFBundleIdentifier'] !== bundled.bundleIdentifier) {
+            return true;
+        }
+
+        // The historical factory UUID also shipped as driver 0.1.0 build 1.
+        var factories = plist['CFPlugInFactories'];
+        var types = plist['CFPlugInTypes'];
+        if (!hasOnlyKey(factories, bundled.factoryUUID) ||
+            factories[bundled.factoryUUID] !== bundled.factoryFunction ||
+            !hasOnlyKey(types, bundled.typeUUID)) {
+            return true;
+        }
+        var registeredFactories = types[bundled.typeUUID];
+        return Object.prototype.toString.call(registeredFactories) !== '[object Array]' ||
+            registeredFactories.length !== 1 || registeredFactories[0] !== bundled.factoryUUID;
+    }
+    ]]></script>
 
     <choices-outline>
         <line choice="app"/>
@@ -142,9 +189,8 @@ cat > "${PKG_DIR}/Distribution.xml" << DISTXML
     </choice>
 
     <choice id="vax" title="VAX Virtual Audio Driver"
-            description="Virtual audio devices for digital mode apps (WSJT-X, fldigi, etc.). Uncheck if already installed."
-            selected="!vaxDriverInstalled() || vaxDriverNeedsUpdate()"
-            tooltip="Currently installed: will skip unless a newer version is available">
+            description="Virtual audio devices for digital mode apps (WSJT-X, fldigi, etc.). The installer skips a matching driver by default."
+            start_selected="!vaxDriverInstalled() || vaxDriverNeedsUpdate()">
         <pkg-ref id="com.nereussdr.vax"/>
     </choice>
 
@@ -164,7 +210,7 @@ cat > "${PKG_DIR}/resources/welcome.html" << 'WELCOME'
 <li><b>NereusSDR.app</b> &mdash; the main application</li>
 <li><b>VAX Virtual Audio Driver</b> &mdash; creates virtual audio devices for digital mode apps (WSJT-X, fldigi, VARA, etc.)</li>
 </ul>
-<p>After installation, the CoreAudio daemon will restart automatically to register the new audio devices.</p>
+<p>Installing or updating the VAX driver restarts CoreAudio to register the virtual audio devices.</p>
 </body></html>
 WELCOME
 
