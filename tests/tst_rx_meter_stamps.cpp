@@ -140,6 +140,51 @@ private slots:
         QCOMPARE(StationCapabilities::fromUpdates(duplicate).audioToolsVersion, 0);
     }
 
+    void sharedReceiverEqRequiresAControllerForWritesAndRemovals()
+    {
+        Core core;
+        Device a;
+        Device b(QStringLiteral("Listener"), QStringLiteral("tablet"));
+        core.pair(a);
+        core.pair(b);
+        auto features = kHolder;
+        features.insert("audioTools", 1);
+        auto* controller = core.signIn(a, features);
+        auto* listener = core.signIn(b, features);
+        QVERIFY(admitted(controller) && admitted(listener));
+        auto* ownership = core.model->sliceOwnership();
+        QCOMPARE(ownership->mark(0).owner, a.key.fingerprint());
+        // The second sign-in may have been assigned its own receiver.
+        // Make it a listener only, without disconnecting the device.
+        ownership->removeClaims(b.key.fingerprint());
+        QVERIFY(ownership->ownedBy(b.key.fingerprint()).isEmpty());
+        QVERIFY(ownership->join(b.key.fingerprint(), 0));
+
+        const auto rejects = [listener](const QString& key) {
+            int count = 0;
+            for (const auto& o : ofType(listener->received(), QStringLiteral("settings.reject"))) {
+                if (o.value(QStringLiteral("key")).toString() == key) { ++count; }
+            }
+            return count;
+        };
+        const auto shared = AudioTools::profileKey(-1);
+        const auto local = AudioTools::profileKey(0);
+        for (const auto& key : {shared, shared + QStringLiteral("/Late"), local + QStringLiteral("/Bypass")}) {
+            const bool profile = key == shared;
+            const auto initial = profile ? AudioTools::encode(core.model->transmitModel()) : QStringLiteral("True");
+            controller->sendText(SessionMessages::encode(
+                SessionMessages::settingsWrite(key, initial, QStringLiteral("set"))));
+            QTRY_COMPARE(core.settings->value(key).toString(), initial);
+            listener->sendText(SessionMessages::encode(
+                SessionMessages::settingsWrite(key, QStringLiteral("False"), QStringLiteral("listen"))));
+            listener->sendText(SessionMessages::encode(SessionMessages::settingsRemove(key)));
+            QTRY_COMPARE(rejects(key), 2);
+            QCOMPARE(core.settings->value(key).toString(), initial);
+            controller->sendText(SessionMessages::encode(SessionMessages::settingsRemove(key)));
+            QTRY_VERIFY(!core.settings->contains(key));
+        }
+    }
+
     void guardResetRequiresFreshTxSnapshotAndCurrentHolder()
     {
         Core core(true);
