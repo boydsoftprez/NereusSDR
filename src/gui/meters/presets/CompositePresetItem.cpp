@@ -1,5 +1,7 @@
 // Ported from Thetis MeterManager.cs [v2.10.3.15].
 // Modification history (NereusSDR):
+//   2026-12-12 - Exclude secondary MMIO needles from radio sample ages.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-29 - The clock face accepts a face height of one pixel. The
 //                 stack uses that as its preferred height and can be
 //                 shorter. J.J. Boyd (KG4VCF), AI-assisted via xAI Grok.
@@ -186,6 +188,8 @@ mw0lge@grange-lane.co.uk
 
 
 // Modification history (NereusSDR):
+//   2026-12-12 - Exclude secondary MMIO needles from radio sample ages.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-12 - Apply the approved workspace-only 11 px text minimum.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-12 - Separate workspace power tick ink without changing fitted fonts.
@@ -452,7 +456,22 @@ void CompositePresetItem::configureDynamics() {
     m_samples.clear(); m_lastFrame=-1; m_lastHistorySample=-1;
     m_samples2.clear(); m_lastHistorySample2=-1;
 }
-QSet<int> CompositePresetItem::readingBindings() const { QSet<int> result; for(int i=0;i<m_channels.size();++i) { if(readsOwnSource(i)) { continue; } const int id=i==0 ? bindingId() : m_channels[i].binding; if(id>=0) { result.insert(id); } } return result; }
+QSet<int> CompositePresetItem::readingBindings() const
+{
+    QSet<int> result;
+    for (int i = 0; i < m_channels.size(); ++i) {
+        // Match pushBindingValue. A secondary MMIO needle does not read
+        // this radio binding, but another needle may still need it.
+        if (channelFromMmio(i) || readsOwnSource(i)) {
+            continue;
+        }
+        const int id = i == 0 ? bindingId() : m_channels[i].binding;
+        if (id >= 0) {
+            result.insert(id);
+        }
+    }
+    return result;
+}
 void CompositePresetItem::pushBindingValue(int binding,double reading) {
     const bool available=bindingSupport(binding)!=BindingSupport::Unsupported && bindingUnavailableReason(binding).isEmpty() && std::isfinite(reading) && (hasMmioBinding() || !isNoMeterReading(reading));
     for(int i=0;i<m_channels.size();++i) {
