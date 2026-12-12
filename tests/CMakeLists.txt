@@ -3420,6 +3420,7 @@ nereus_add_test(tst_button_colours)
 # signal emission (idempotent no-fire), and per-MAC AppSettings persistence round-trip.
 # Ports setup.cs:15566-15590 + console.cs:19060-19105 [@501e3f5].
 nereus_add_test(tst_apollo_controller)
+nereus_add_test(tst_hf_auto)
 
 # ── Phase 3P-F Task 5b: PennyLaneController model ────────────────────────────
 # Smoke test: default extCtrlEnabled = true (matches Thetis penny_ext_ctrl_enabled=true),
