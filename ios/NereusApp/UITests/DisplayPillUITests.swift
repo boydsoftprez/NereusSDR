@@ -319,6 +319,7 @@ final class DisplayPillUITests: XCTestCase {
         panButton.tap()
         let add = app.buttons["panSheet.addPan"]
         XCTAssertTrue(add.waitForExistence(timeout: 10), "The Pan sheet has no Add a pan")
+        XCTAssertTrue(add.isEnabled, "The fixture must start with both slices on Pan 1")
         add.tap()
         let pans = [app.descendants(matching: .any)["pan.1"], app.descendants(matching: .any)["pan.2"]]
         XCTAssertTrue(pans[1].waitForExistence(timeout: 10), "Add a pan opened no Pan 2")
