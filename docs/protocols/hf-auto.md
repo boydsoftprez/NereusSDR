@@ -2,6 +2,22 @@
 
 This is an experimental meter for comparing captured reports with the physical display. The current evidence is synthetic. Keep the hardware display as the reference. The reader never sends a command, tunes the radio, chooses an antenna or adjusts drive.
 
+## Try the preview
+
+Open **Tools → HF-Auto**. **Demo** plays a synthetic stream in under ten seconds without opening a serial port. **Replay…** opens a local `.hfa` recording. Add **HF-Auto** to a container to show the same input alongside the other meters. The container preview stays inactive.
+
+For hardware connected to this computer, use **Refresh**, choose **This computer** and the exact HF-Auto port, then **Start**. No port opens by default. Selecting the wrong device could record unrelated traffic. Only choose a dedicated serial port that is free of other applications. **Capture…** records that local input and **Finish capture** saves it. Closing the dialog finishes an active recording but leaves the input selected for meters. **Stop** releases the port and clears the readings. Restart the input manually after disconnecting. The selection does not survive application exit.
+
+A desktop can monitor a directly attached tuner even while using a remote radio. A **Core** source is a separate option. To share the tuner's display with paired devices, the Core owner sets `NEREUS_HF_AUTO_PORT` in the `nereusd` service environment to the exact Qt port name, such as `ttyUSB0` on Linux, without `/dev/`. This takes effect at daemon startup. Use the service account's normal serial access. Remove the variable and restart the daemon to disable sharing. Plan any restart while the station is idle. A failed open leaves the input unavailable and logs a warning. After a disconnect, correct the port and restart the daemon before reconnecting the desktop.
+
+Only a paired client declaring `hfAuto` version 1 can request a Core report. A visible meter requests one frame at a time. The Core returns only the last checksum-valid frame and its age, or an empty result if stale. The desktop includes the round-trip delay in its freshness check. An older Core, a token session, or a Core without a configured serial input offers no reading. A client cannot choose the Core's port or record on the Core. Demo data, replay files and local desktop serial traffic are never served to other clients.
+
+### Device validation
+
+1. Record the platform, NereusSDR build, tuner firmware and the physical serial connection. Compare the preview and a short capture against the tuner display with timestamps. No transmission, tuning or mode change is needed for this initial check.
+2. Confirm the source and frame age. Record whether frequency, antenna and operating mode match the device. Note any retained values or checksum warnings. A blank power or SWR field means the reader cannot confidently interpret it.
+3. Finish and stop. Replay the recording locally, compare the same timestamps, and check that the display clears after the last report. Keep the capture private and review it before sharing. Positive power, SWR and firmware-dependent behavior still need matched hardware observations before relying on this preview.
+
 ## Evidence and limits
 
 - The [hexnoctal serial observations](https://github.com/hexnoctal/hf-auto-tuner/blob/cdbca199d51b4e9ac0a2caf1894c042e5d29421a/rs232.py#L13-L46) and [WB0Z format notes](https://github.com/gauthig/wb0z-ShackControl/blob/bce682936302d53508a8ae36fc2105f498df1955/server/services/tuner.js#L5-L25) agree on 4800 baud, eight data bits, no parity, two stop bits and continuous 12-byte status frames. Byte 0 is 0x77. The sum including the checksum must be zero modulo 256. After damage, the NereusSDR reader checks subsequent header candidates, including a header inside the discarded candidate. A fresh frame must arrive within two seconds or the readings clear.

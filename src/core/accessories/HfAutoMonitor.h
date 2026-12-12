@@ -56,7 +56,8 @@ public:
     ~HfAutoMonitor() override;
 
     static QStringList ports();
-    bool openSerial(const QString& name);
+    bool openSerial(const QString& name, bool serveStation = false);
+    bool serving() const { return m_serveStation; }
     void stop();
     Source source() const { return m_source; }
     QString port() const { return m_port; }
@@ -79,13 +80,14 @@ public:
     bool coreOffered() const { return m_coreOffered; }
     void chooseCore();
     bool beginRequest(quint32 id);
-    void acceptReply(quint32 id, const QString& data);
+    void acceptReply(quint32 id, const QString& data, bool accepted = true);
 
 signals:
     void readCore();
 
 private:
     friend class HfAutoTest;
+    friend class HfAutoStationTest;
     struct Chunk { qint64 atMs; QByteArray data; };
 #ifdef HAVE_SERIALPORT
     bool attachSerial(const QString& name);
@@ -93,6 +95,7 @@ private:
     bool replay(const QByteArray& file, Source source);
     void advance(qint64 now);
     void receive(const QByteArray& data);
+    void finishAtLimit();
 
     QElapsedTimer m_clock;
     Source m_source = Source::Idle;
@@ -105,6 +108,7 @@ private:
     QVector<Chunk> m_replay;
     qsizetype m_next = 0;
     bool m_coreOffered = false;
+    bool m_serveStation = false;
     quint32 m_request = 0;
     qint64 m_sent = -1;
 };

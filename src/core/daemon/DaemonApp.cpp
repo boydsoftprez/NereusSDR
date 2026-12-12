@@ -221,6 +221,7 @@
 #include "core/session/media/DaemonMediaController.h"
 #include "core/recordings/RecordingService.h"
 #include "models/RadioModel.h"
+#include "core/accessories/HfAutoMonitor.h"
 #include "core/mmio/ExternalVariableEngine.h"
 #include "models/SliceModel.h"
 
@@ -322,6 +323,15 @@ bool DaemonApp::start(const DaemonConfig& cfg)
     NereusSDR::CoreInit::initialize();
 
     m_radioModel = std::make_unique<RadioModel>();
+    // The Core owner chooses a local serial port. Never open a device for a
+    // peer-supplied name, a test process or a desktop preference.
+    const QString hfAutoPort = qEnvironmentVariable("NEREUS_HF_AUTO_PORT").trimmed();
+    if (!hfAutoPort.isEmpty() && !qEnvironmentVariableIsSet("NEREUS_TEST_HOME")) {
+        auto* input = m_radioModel->findChild<HfAutoMonitor*>();
+        if (input && !input->openSerial(hfAutoPort, true)) {
+            qCWarning(lcApp) << "HF-Auto input unavailable" << input->error();
+        }
+    }
     // A headless host only starts its configured providers by explicit opt-in.
     if (qEnvironmentVariableIntValue("NEREUS_WAVENODE_MMIO") == 1) {
         ExternalVariableEngine::instance().init();

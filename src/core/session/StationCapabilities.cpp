@@ -643,6 +643,9 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     // (when sent) and before coreBuildInfo (which stays last), only for a
     // peer that declared rxMeterStamps; any other peer is sent no entry, so
     // its capabilities are today's.
+    if (hfAutoVersion > 0) {
+        updates.append(intEntry("hfAutoVersion", hfAutoVersion));
+    }
     if (audioToolsVersion > 0) {
         updates.append(intEntry("audioToolsVersion", audioToolsVersion));
     }
@@ -716,6 +719,7 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
     int radioMicEntries = 0;
     int rxFilterLowPassEntries = 0;
     int radeReasonEntries = 0;
+    int hfAutoEntries = 0;
     int audioToolsEntries = 0;
     int rxMeterStampsEntries = 0;
     int nnrLoadWarningEntries = 0;
@@ -804,6 +808,10 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
                 caps.zeroBeatVersion = version > 0 && version <= 65535
                     ? static_cast<int>(version) : 0;
             }
+        } else if (u.name == "hfAutoVersion") {
+            caps.hfAutoVersion = ++hfAutoEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong
+                && u.value.toLongLong() == 1 ? 1 : 0;
         } else if (u.name == "audioToolsVersion") {
             caps.audioToolsVersion = ++audioToolsEntries == 1 && u.ordinal == 0
                 && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong

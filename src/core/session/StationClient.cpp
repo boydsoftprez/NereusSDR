@@ -733,6 +733,7 @@
 #include "core/IoBoardHl2Facade.h"
 #include "core/SpotSourceHost.h"
 #include "models/RadioModel.h"
+#include "core/accessories/HfAutoMonitor.h"
 #include "models/AudioTools.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
@@ -1127,6 +1128,17 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // RX meter stamps: the window holds each slice's RX meter readings until
     // their audio plays, on the spectrum's map (rxMeterStampsVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("rxMeterStamps"), 1);
+    m_declaredFeatures.insert(QByteArrayLiteral("hfAuto"), 1);
+    if (auto* input = radioModel ? radioModel->findChild<HfAutoMonitor*>() : nullptr) {
+        connect(input, &HfAutoMonitor::readCore, this, [this, input] {
+            if (!m_handshakeComplete || m_capabilities.hfAutoVersion != 1) { return; }
+            const quint32 id = m_nextCommandId++;
+            if (!m_nextCommandId) { ++m_nextCommandId; }
+            if (input->beginRequest(id)) {
+                send(SessionMessages::commandInvoke("hfAuto.read", id, {}));
+            }
+        });
+    }
     m_declaredFeatures.insert(QByteArrayLiteral("audioTools"), 1);
     if (auto* tools = radioModel ? radioModel->findChild<AudioTools*>() : nullptr) {
         connect(tools, &AudioTools::remoteRead, this, [this, tools](int channel, int flags) {
@@ -2579,6 +2591,9 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     if (auto* tools = m_radioModel ? m_radioModel->findChild<AudioTools*>() : nullptr) {
         tools->clearRemote();
     }
+    if (auto* input = m_radioModel ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr) {
+        input->offerCore(false);
+    }
     m_handshakeComplete = false;
     m_authenticated = false;
     m_cancelledSettingsBackupBegin.reset();
@@ -3148,6 +3163,19 @@ void StationClient::onTransportText(const QByteArray& wire)
         qCWarning(lcStationClient) << "Undecodable message from station; ignoring";
         return;
     }
+    if (message.kind == SessionMessageKind::CommandResult && message.commandVerb == "hfAuto.read") {
+        if (m_handshakeComplete && m_capabilities.hfAutoVersion == 1 && m_radioModel) {
+            if (auto* input = m_radioModel->findChild<HfAutoMonitor*>()) {
+                const bool valid = message.accepted && message.updates.size() == 1
+                    && message.updates.first().name == "frame" && message.updates.first().ordinal == 0
+                    && message.updates.first().kind == MirrorWireKind::Utf8;
+                input->acceptReply(message.commandId,
+                                   valid ? message.updates.first().value.toString() : QString(),
+                                   message.accepted);
+            }
+        }
+        return;
+    }
     if (message.kind == SessionMessageKind::CommandResult && message.commandVerb == "audioTools.read") {
         if (m_handshakeComplete && m_capabilities.audioToolsVersion == 1 && m_radioModel
             && message.accepted && message.updates.size() == 1 && message.updates.front().name == "snapshot"
@@ -3249,6 +3277,9 @@ void StationClient::onTransportText(const QByteArray& wire)
         // reconcileSlicesAgainstStation().
         reconcileSlicesAgainstStation();
         m_handshakeComplete = true;
+        if (auto* input = m_radioModel ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr) {
+            input->offerCore(m_capabilitiesThisSession && m_capabilities.hfAutoVersion == 1);
+        }
         // R-R3-16/17: the connect sequence finished inside its deadline.
         m_handshakeDeadlineTimer->stop();
         // The heartbeat counts missed pongs from here (onHeartbeatTick);
@@ -4008,6 +4039,9 @@ void StationClient::handleCapabilities(const SessionMessage& message)
     }
     m_capabilities = incoming;
     m_capabilitiesThisSession = true;
+    if (auto* input = m_radioModel ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr) {
+        input->offerCore(m_handshakeComplete && m_capabilities.hfAutoVersion == 1);
+    }
     if (m_settingsBackupExport && m_capabilities.settingsBackupVersion < 1) {
         finishSettingsBackupExport(false, QStringLiteral("The Core stopped offering settings export."),
                                    {}, true);

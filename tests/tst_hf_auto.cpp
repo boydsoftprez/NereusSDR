@@ -6,6 +6,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #if defined(HAVE_SERIALPORT) && (defined(Q_OS_MAC) || defined(Q_OS_LINUX))
+#include <QScopeGuard>
 #include <QSerialPort>
 #include <fcntl.h>
 #include <unistd.h>
@@ -119,6 +120,31 @@ private slots:
         QCOMPARE(input.m_stream.frame(), m_auto);
     }
 
+    void captureLimits()
+    {
+        QTemporaryDir home;
+        QVERIFY(home.isValid());
+        const QString path = home.filePath(QStringLiteral("capture.hfa"));
+        HfAutoMonitor input;
+        input.m_source = HfAutoMonitor::Source::Desktop;
+        for (bool hitSizeLimit : {false, true}) {
+            QVERIFY(input.startCapture(path));
+            input.receive(m_auto);
+            if (hitSizeLimit) {
+                input.receive(QByteArray(524288, 'a'));
+            } else {
+                input.m_captureStart -= 600001;
+                input.receive(m_manual);
+            }
+            QVERIFY(!input.capturing());
+            QVERIFY(input.error().contains(QStringLiteral("limit")));
+            HfAutoMonitor playback;
+            QVERIFY(playback.replayFile(path));
+            playback.advance(1000);
+            QCOMPARE(playback.m_stream.frame(), m_auto);
+        }
+    }
+
     void captureValidation()
     {
         HfAutoMonitor input;
@@ -189,6 +215,8 @@ private slots:
         HfAutoMonitor station;
         station.m_source = HfAutoMonitor::Source::Desktop;
         station.receive(m_manual);
+        QVERIFY(station.snapshot().isEmpty());
+        station.m_serveStation = true;
         const QString frame = station.snapshot();
         QVERIFY(!frame.isEmpty());
         HfAutoMonitor client;
@@ -211,8 +239,15 @@ private slots:
         QVERIFY(!client.report());
         client.acceptReply(3, frame);
         QVERIFY(!client.report());
+        QVERIFY(!client.error().isEmpty());
         QVERIFY(client.beginRequest(4));
-        client.offerCore(false);
+        client.acceptReply(3, QString(), false);
+        QVERIFY(client.coreOffered());
+        client.acceptReply(4, frame);
+        QVERIFY(client.error().isEmpty());
+        QVERIFY(client.beginRequest(5));
+        client.acceptReply(5, QString(), false);
+        QVERIFY(!client.coreOffered());
         client.acceptReply(4, frame);
         QVERIFY(!client.report());
         QCOMPARE(client.source(), HfAutoMonitor::Source::Idle);
