@@ -201,7 +201,7 @@ QJsonObject AudioTools::waveNode(int sensor, bool request)
     }
     return providers;
 }
-QString AudioTools::snapshot(int channel, int flags)
+QString AudioTools::snapshot(int channel, int flags, quint64 session, quint64 holderEpoch)
 {
     QJsonObject reply;
     if (!m_model->ownsLocalDsp()) { return {}; }
@@ -227,11 +227,14 @@ QString AudioTools::snapshot(int channel, int flags)
             reply.insert("trims", trims);
             // Optional v1 extension. Earlier Cores omit it and earlier clients
             // ignore it. Only the transmit holder can request a TX snapshot.
-            constexpr int kMaxOffers = 4;
-            if (m_guardOffers.size() >= kMaxOffers) { m_guardOffers.removeFirst(); }
-            const QString token = QUuid::createUuid().toString(QUuid::WithoutBraces);
-            m_guardOffers.append(GuardOffer{token, m_time.elapsed()});
-            reply.insert("resetToken", token);
+            const auto now = m_time.elapsed();
+            if (session && m_lastFrame >= 0 && now - m_lastFrame <= kMaxAgeMs) {
+                constexpr int kMaxOffers = 4;
+                if (m_guardOffers.size() >= kMaxOffers) { m_guardOffers.removeFirst(); }
+                const QString token = QUuid::createUuid().toString(QUuid::WithoutBraces);
+                m_guardOffers.append(GuardOffer{token, now, session, holderEpoch});
+                reply.insert("resetToken", token);
+            }
         }
     }
     return QString::fromUtf8(QJsonDocument(reply).toJson(QJsonDocument::Compact));
@@ -250,6 +253,7 @@ bool AudioTools::beginRead(quint32 request, int channel, int flags)
 }
 void AudioTools::clearRemote()
 {
+    finishGuardReset(false);
     m_pending.clear();
     m_cache.clear();
     m_wave.clear();
@@ -493,7 +497,7 @@ bool AudioTools::setCheck(bool on)
 }
 bool AudioTools::canRequestGuardReset() const
 {
-    return m_model->ownsLocalDsp() || (!m_remoteOffer.token.isEmpty()
+    return m_model->ownsLocalDsp() || (!m_guardResetPending && !m_remoteOffer.token.isEmpty()
         && m_time.elapsed() - m_remoteOffer.issued <= kMaxAgeMs);
 }
 
@@ -506,16 +510,29 @@ void AudioTools::requestGuardReset()
     if (!canRequestGuardReset()) { return; }
     const QString token = m_remoteOffer.token;
     m_remoteOffer = {};
+    m_guardResetPending = true;
+    emit guardChanged();
     emit remoteGuardReset(token);
 }
 
-bool AudioTools::applyGuardReset(const QString& token)
+void AudioTools::finishGuardReset(bool accepted)
+{
+    if (!m_guardResetPending) { return; }
+    m_guardResetPending = false;
+    m_remoteOffer = {};
+    emit guardResetFinished(accepted);
+    emit guardChanged();
+}
+
+bool AudioTools::applyGuardReset(const QString& token, quint64 session, quint64 holderEpoch)
 {
     if (!m_model->ownsLocalDsp() || token.isEmpty()) { return false; }
     const auto now = m_time.elapsed();
+    if (!session || m_lastFrame < 0 || now - m_lastFrame > kMaxAgeMs) { return false; }
     const bool offered = std::any_of(m_guardOffers.cbegin(), m_guardOffers.cend(),
         [&](const GuardOffer& offer) {
-            return offer.token == token && now - offer.issued <= kMaxAgeMs;
+            return offer.session == session && offer.holderEpoch == holderEpoch
+                && offer.token == token && now - offer.issued <= kMaxAgeMs;
         });
     if (!offered) { return false; }
     resetGuards();

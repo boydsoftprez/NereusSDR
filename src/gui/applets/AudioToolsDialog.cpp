@@ -134,13 +134,6 @@ void guards(QWidget* parent, RadioModel* model, AudioTools* tools)
         layout->addRow(box, value);
     }
     auto* reset = new QPushButton(Q::tr("Reset temporary trims"), dlg);
-    if (!model->ownsLocalDsp()) {
-        auto* watch = new QTimer(dlg);
-        Q::connect(watch, &QTimer::timeout, tools, [dlg, tools] {
-            if (dlg->isVisible()) { tools->requestFrame(-1, false, true); }
-        });
-        watch->start(200);
-    }
     layout->addRow(reset);
     if (!model->ownsLocalDsp()) {
         auto* feedback = new QLabel(dlg);
@@ -149,11 +142,18 @@ void guards(QWidget* parent, RadioModel* model, AudioTools* tools)
         reset->setToolTip(Q::tr("Requires current transmit control and fresh readings from a compatible Core."));
         const auto refresh = [=] { reset->setEnabled(tools->canRequestGuardReset()); };
         refresh();
-        auto* expiry = new QTimer(dlg);
-        Q::connect(expiry, &QTimer::timeout, dlg, refresh);
-        expiry->start(100);
+        Q::connect(status, &QTimer::timeout, dlg, [=] {
+            if (!dlg->isVisible()) { return; }
+            if (!tools->guardReportFresh()) { feedback->clear(); }
+            refresh();
+            tools->requestFrame(-1, false, true);
+        });
         Q::connect(tools, &AudioTools::guardChanged, dlg, refresh);
-        Q::connect(tools, &AudioTools::guardResetFinished, dlg, [feedback](bool ok) {
+        auto* clear = new QTimer(feedback);
+        clear->setSingleShot(true);
+        Q::connect(clear, &QTimer::timeout, feedback, &QLabel::clear);
+        Q::connect(tools, &AudioTools::guardResetFinished, dlg, [feedback, clear](bool ok) {
+            clear->start(2000);
             feedback->setText(ok ? Q::tr("Temporary trims reset.")
                                  : Q::tr("Reset unconfirmed. Check transmit control and the Core connection."));
         });
