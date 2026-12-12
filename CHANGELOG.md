@@ -172,10 +172,13 @@ Update the desktop and Core together for remote readings and controls.
   the saved gains. Receive gain and EQ stay under your control.
 - **Compare radio and WaveNode readings.** **RF Power** remains a relative
   drive setting. The app shows measured watts separately and never adjusts
-  drive to maintain a wattage target. **Tools > WaveNode…** reads a
-  compatible meter provider on this computer or a paired Core. Choose a
-  sensor and a crossed-needle or round face, add the panel to a workspace
-  or use the readings in existing meters. Stale readings clear.
+  drive to maintain a wattage target. Hover over **Power** or **SWR** to
+  see the source and when a sample arrived, or whether its age is unknown.
+  **Tools > WaveNode…** reads a compatible meter provider on this computer
+  or a paired Core. Choose the classic crossed needles or a round face,
+  add the panel to a workspace or use the readings in existing meters.
+  Both crossed scales share the multiplier shown below the needles.
+  Stale WaveNode readings clear.
 
 ### Station equipment
 

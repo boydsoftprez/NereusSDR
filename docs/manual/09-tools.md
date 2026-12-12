@@ -291,9 +291,15 @@ change the guard switches or reset that operator's trims.
 **RF Power** sets relative drive. Output in watts varies with the signal,
 especially on sideband. Hover over **Power** or **SWR** in the TX applet
 to check the source. When an operating Power Genius or RF-Kit amplifier supplies the
-main reading, **DRIVE** shows the radio's measured output. The time since
-the last power change tells you how long the value has stayed the same.
-The gauges clear on return to receive.
+main reading, **DRIVE** shows the radio's measured output. The gauges
+clear on return to receive.
+
+**Sample received** tells you when the desktop last received the reading,
+even if the value stayed steady. **Sample age unknown** appears when the
+desktop cannot tell how recently the source measured it. This includes
+a reading mirrored from a paired Core. **Last power change** only tells
+you when the number changed. A steady value alone cannot confirm that
+the feed is still live.
 
 **Tools > WaveNode…** reads a compatible external meter data source (MMIO).
 A provider must supply the measurements. Connecting a USB meter alone
@@ -350,8 +356,13 @@ the list empty if the Core has no configured providers.
 
 1. Open **Tools > WaveNode…**. Choose the provider and a sensor from
    **Sensor 1** through **Sensor 4**. Look for **MMIO · live** and compare the
-   forward and reflected watts with the provider. Select **Round** to switch
-   away from the crossed needles. Check the scale as the values change.
+   forward and reflected watts with the provider. On the crossed-needle
+   face, multiply both scales by the factor at the bottom. At **×10**,
+   a forward reading of 5 means 50 W. The factor changes automatically
+   to fit both needles. The numbers below the face already show watts.
+   Select **Round** for a single scale. Both needles start at zero on
+   the left. The longer teal needle shows forward power and the shorter
+   orange needle shows reflected power.
 2. Keep the panel visible and hover over **Power** or **SWR** in the TX
    applet. The WaveNode report appears alongside the main source. The main
    gauge keeps its radio or amplifier reading.
