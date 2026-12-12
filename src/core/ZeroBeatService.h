@@ -49,6 +49,8 @@
 //                restarts the average. The timeout covers every frame;
 //                when it expires after at least one, the frames so far
 //                are searched.
+//   2026-12-12 - JJ Boyd with OpenAI Codex. Discard a measurement when
+//                control of its slice changes before the final frame.
 // =================================================================
 
 // --- From console.cs ---
@@ -209,7 +211,7 @@ private:
     class ModelHost;
 
     ZeroBeatHost* host() const;
-    void onFrame(const ZeroBeatFrame& frame);
+    void onFrame(const ZeroBeatFrame& frame, quint64 controlRevision);
     // Searches the mean of the frames so far and moves the slice.
     void searchAverage();
     void finish(bool found, int deltaHz);

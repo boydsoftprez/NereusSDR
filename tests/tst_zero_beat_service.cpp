@@ -16,6 +16,7 @@
 
 #include "FakeZeroBeatHost.h"
 #include "core/AppSettings.h"
+#include "core/SliceOwnership.h"
 #include "core/ZeroBeatService.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -250,6 +251,72 @@ private slots:
         QCOMPARE(done.count(), 1);
         QVERIFY(!done.first().at(1).toBool());
         QCOMPARE(s->frequency(), dial + 200);
+    }
+
+    void captureBelongsToOriginalController_data()
+    {
+        QTest::addColumn<bool>("useRit");
+        QTest::addColumn<bool>("returnControl");
+        QTest::addColumn<bool>("otherSlice");
+        QTest::newRow("dial transferred") << false << false << false;
+        QTest::newRow("dial transferred and returned") << false << true << false;
+        QTest::newRow("RIT transferred") << true << false << false;
+        QTest::newRow("RIT transferred and returned") << true << true << false;
+        QTest::newRow("unrelated transfer") << false << false << true;
+    }
+
+    void captureBelongsToOriginalController()
+    {
+        QFETCH(bool, useRit);
+        QFETCH(bool, returnControl);
+        QFETCH(bool, otherSlice);
+        AppSettings::instance().setValue(QLatin1String(ZeroBeatService::kZeroBeatRitKey),
+                                         useRit ? QStringLiteral("True") : QStringLiteral("False"));
+        RadioModel model;
+        FakeHost fake;
+        ZeroBeatService service(&model);
+        service.setHostForTest(&fake);
+        constexpr double kDial = 7100000.0;
+        SliceModel* slice = openSlice(model, kDial, DSPMode::AM, -5000, 5000);
+        QVERIFY(slice);
+        const int target = slice->sliceIndex();
+        const int transferred = otherSlice ? model.addSlice(QStringLiteral("pan-0")) : target;
+        SliceOwnership* ownership = model.sliceOwnership();
+        QVERIFY(ownership->isLive(transferred));
+        ownership->setOwner(target, QByteArrayLiteral("A"));
+        if (otherSlice) {
+            QVERIFY(transferred != target);
+            ownership->setOwner(transferred, QByteArrayLiteral("A"));
+        }
+        const quint64 revision = ownership->controlRevision(transferred);
+        const int ritHz = slice->ritHz();
+        QSignalSpy done(&service, &ZeroBeatService::finished);
+        QCOMPARE(service.request(target), QString());
+        const ZeroBeatFrame frame = frameWithCarrier(kDial - kCentreBelowDialHz, kDial + 300.0);
+        for (int i = 1; i < ZeroBeatService::kAverageFrames; ++i) {
+            fake.sendOne(frame);
+        }
+        QCOMPARE(done.count(), 0);
+        ownership->setOwner(transferred, QByteArrayLiteral("B"));
+        if (returnControl) {
+            ownership->setOwner(transferred, QByteArrayLiteral("A"));
+        }
+        QCOMPARE(ownership->controlRevision(transferred), revision + (returnControl ? 2 : 1));
+        fake.sendOne(frame);
+        QCOMPARE(done.count(), 1);
+        QCOMPARE(done.first().at(0).toInt(), target);
+        QCOMPARE(done.first().at(1).toBool(), otherSlice);
+        const int delta = done.first().at(2).toInt();
+        if (otherSlice) {
+            QVERIFY(std::abs(delta - 300) <= kToleranceHz);
+        } else {
+            QCOMPARE(delta, 0);
+        }
+        QCOMPARE(slice->frequency(), kDial + delta);
+        QVERIFY(!slice->ritEnabled());
+        QCOMPARE(slice->ritHz(), ritHz);
+        QCOMPARE(fake.ends, 1);
+        QVERIFY(!service.busy());
     }
 
     // VFOAFreq's setter returns on a locked VFO A (console.cs:18333);
