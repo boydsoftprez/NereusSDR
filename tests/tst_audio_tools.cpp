@@ -6,6 +6,9 @@
 #include <QJsonDocument>
 #include "models/TransmitModel.h"
 #include "core/AppSettings.h"
+#include "core/MoxController.h"
+#include "core/TxChannel.h"
+#include "fakes/ConnectableRadioModel.h"
 #include "core/wdsp_api.h"
 #include <QScopeGuard>
 #include <QtTest>
@@ -71,6 +74,82 @@ private slots:
                 QVERIFY(peaks[4] > 0.0);
             }
         }
+    }
+
+    void audioCheckStaysInReceiveAndYieldsToVox()
+    {
+        // Loopback P1 radio, fake speakers and capture, no physical device.
+        auto& settings = AppSettings::instance();
+        settings.clear();
+        const auto clear = qScopeGuard([&] { settings.clear(); });
+        auto harness = Test::ConnectableRadioModel::create();
+        QVERIFY(harness);
+        auto& model = harness->model();
+        auto* tools = model.findChild<AudioTools*>();
+        QVERIFY(tools);
+        QTRY_VERIFY_WITH_TIMEOUT(model.txChannel() && model.txChannel()->isWdspReady(), 10000);
+        auto* tx = model.txChannel();
+        auto* mox = model.moxController();
+        QVERIFY(mox);
+        auto& profile = model.transmitModel();
+        profile.setTxAlcMaxGain(120);
+        const auto saved = AudioTools::encode(profile);
+        tools->reload();
+        for (int stage = 0; stage < 4; ++stage) {
+            QVERIFY(settings.value(AudioTools::guardKey(stage)).toString() != QStringLiteral("True"));
+            QCOMPARE(tools->trim(stage), 0.0);
+        }
+        QVERIFY(!profile.voxEnabled());
+        QVERIFY(!mox->isMox());
+        QVERIFY(tools->setCheck(true));
+        QVERIFY(tools->checking());
+        QVERIFY(mox->transmitBlockReason().contains("Audio Check"));
+        QTRY_VERIFY(tx->voxListeningForTest());
+        QVERIFY(!tx->isRunning());
+        QVERIFY(!model.isTransmitting());
+        // Wait for real WDSP RX frames, with the TX check active. Check
+        // the station request path as well as the local display signal.
+        auto* rx = model.activeSlice();
+        QVERIFY(rx);
+        const int id = rx->sliceIndex();
+        QSignalSpy frames(tools, &AudioTools::audioFrame);
+        const auto frameReady = [&] {
+            const auto data = tools->snapshot(id, 3);
+            const auto report = QJsonDocument::fromJson(data.toUtf8()).object();
+            return report.value("peaks").toArray().size() == 5 && report.value("bins").toArray().size() == 512;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(frameReady(), 5000);
+        QVERIFY(!frames.isEmpty());
+        QVERIFY(!mox->isMox());
+        QVERIFY(!tx->isRunning());
+        profile.setVoxEnabled(true);
+        QVERIFY(!tools->checking());
+        QVERIFY(!tools->setCheck(true));
+        profile.setVoxEnabled(false);
+        QTRY_VERIFY(!tx->voxListeningForTest());
+        QVERIFY(tools->setCheck(true));
+        QVERIFY(tools->setCheck(false));
+        QTRY_VERIFY(!tx->voxListeningForTest());
+        QVERIFY(!tx->isRunning());
+        QVERIFY(!model.isTransmitting());
+        QVERIFY(!mox->transmitBlockReason().contains("Audio Check"));
+        QCOMPARE(profile.txAlcMaxGain(), 120);
+        QCOMPARE(tx->lastTxAlcMaxGainDbForTest(), 120.0);
+        QCOMPARE(AudioTools::encode(profile), saved);
+        // P1FakeRadio.h:85-89 stores both C0..C4 sets as ten bytes.
+        // C0 bit 0 is MOX, per dsopenhpsdr1.v:297 and tst_p1_mox_wire.
+        constexpr int kMoxMask = 0x01;
+        const auto sent = harness->fake().ep2CcReceived();
+        QVERIFY(!sent.isEmpty());
+        for (const auto& frame : sent) {
+            QCOMPARE(frame.size(), 10);
+            QVERIFY(!(frame[0] & kMoxMask));
+            QVERIFY(!(frame[5] & kMoxMask));
+        }
+        QVERIFY(tools->setCheck(true));
+        model.disconnectFromRadio();
+        QVERIFY(!tools->checking());
+        QVERIFY(!tools->setCheck(true));
     }
 #endif
     void remoteFramesAreBoundAndNotReplayed()
