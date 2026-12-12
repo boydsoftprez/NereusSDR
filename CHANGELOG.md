@@ -145,6 +145,11 @@ Update the desktop and Core together for remote readings and controls.
   up or down to change its gain. Moving it sideways still changes the
   frequency shared with Pre-Comp.
   ([#173](https://github.com/boydsoftprez/NereusSDR/issues/173))
+- **Linux VAX keeps the correct pitch.** PipeWire could open a 16-bit
+  stream for 32-bit audio, making speech sound an octave too low. VAX now
+  requests the correct format even when a device name contains spaces.
+  The TX input also opens on PulseAudio servers that rejected a pipe option.
+  ([#170](https://github.com/boydsoftprez/NereusSDR/issues/170))
 - Remote playback now checks how much audio the device can request before
   the next playback update. This helps prevent short gaps on devices that
   request small blocks or change their buffer size during playback.
