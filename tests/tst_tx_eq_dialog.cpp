@@ -99,6 +99,8 @@ void CloseChannel(int);
 #include "gui/applets/TxEqDialog.h"
 #include "gui/widgets/ParametricEqWidget.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
+#include "models/AudioTools.h"
 #include "models/TransmitModel.h"
 
 using namespace NereusSDR;
@@ -183,6 +185,38 @@ private slots:
 #ifdef HAVE_WDSP
         OpenChannel(1, 64, 1024, 48000, 96000, 48000, 1, 0, 0, 0.010, 0, 0.010, 1);
 #endif
+    }
+
+    void receiveEditorFollowsSliceControlIndependentlyOfTransmit()
+    {
+        const auto restoreGate = qScopeGuard([] { TxEqDialog::setSettingsPermitted(true, {}); });
+        RadioModel radio(RadioModel::Role::Remote);
+        SliceModel slice(2);
+        TxEqDialog::setSettingsPermitted(false, QStringLiteral("No transmit control"));
+        TxEqDialog tx(&radio);
+        TxEqDialog rx(&radio, nullptr, &slice);
+        auto* receive = rx.findChild<QCheckBox*>(QStringLiteral("TxEqEnableChk"));
+        auto* transmit = tx.findChild<QCheckBox*>(QStringLiteral("TxEqEnableChk"));
+        QVERIFY(receive && transmit);
+        QVERIFY(receive->isEnabled());
+        QVERIFY(!transmit->isEnabled());
+        QVERIFY(!receive->isChecked());
+        receive->click();
+        const QString key = AudioTools::profileKey(-1);
+        const QString saved = AppSettings::instance().value(key).toString();
+        QVERIFY(QJsonDocument::fromJson(saved.toUtf8()).object().value("Enabled").toBool());
+        QVERIFY(!radio.transmitModel().txEqEnabled());
+        slice.setReadOnlyListener(true, QStringLiteral("Another operator controls this slice"));
+        TxEqDialog::setSettingsPermitted(true, {});
+        QVERIFY(!receive->isEnabled());
+        QVERIFY(transmit->isEnabled());
+        receive->click();
+        QCOMPARE(AppSettings::instance().value(key).toString(), saved);
+        slice.setReadOnlyListener(false, {});
+        QVERIFY(receive->isEnabled());
+        receive->click();
+        QVERIFY(!QJsonDocument::fromJson(AppSettings::instance().value(key).toString().toUtf8())
+                    .object().value("Enabled").toBool());
     }
 
     void spectrumToneAmplitude()
