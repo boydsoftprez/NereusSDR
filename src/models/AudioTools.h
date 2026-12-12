@@ -32,6 +32,7 @@ public:
     static void decode(TransmitModel& eq, const QString& value);
     static QString selectedProfile(int id);
     static bool overridden(int id);
+    static bool receiveEqActive(const SliceModel& slice);
     void reload();
     void requestFrame(int id, bool samples, bool meters);
     void resetGuards();
@@ -40,6 +41,7 @@ public:
     bool applyGuardReset(const QString& token);
     bool setCheck(bool on);
     bool checking() const { return !m_checkBlock.isNull(); }
+    bool guardReportFresh() const;
     double trim(int stage) const { return m_guards.at(stage).trimDb(); }
     static QVector<float> spectrum(const std::vector<float>& samples);
     // The station panel and independently bound container meters share
@@ -63,6 +65,8 @@ private:
         int rate = 0;
         qint64 spectrumTime = -1;
         qint64 meterTime = -1;
+        qint64 lastMeterRequest = -1;
+        qint64 lastSpectrumRequest = -1;
         QJsonArray bins;
         QJsonArray peaks;
     };
@@ -95,5 +99,6 @@ private:
     GuardOffer m_remoteOffer{};
     quint64 m_epoch = 0;
     qint64 m_lastFrame = -1;
+    qint64 m_guardReportTime = -1;
 };
 }

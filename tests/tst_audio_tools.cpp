@@ -2,6 +2,7 @@
 // no-port-check: NereusSDR-original.
 #include "models/AudioTools.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
 #include <QJsonDocument>
 #include "models/TransmitModel.h"
 #include "core/AppSettings.h"
@@ -11,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <limits>
 
 using namespace NereusSDR;
 class AudioToolsTest : public QObject {
@@ -94,6 +96,94 @@ private slots:
         QVERIFY(tools->beginRead(4, 3, 2));
         tools->acceptRead(4, data);
         QCOMPARE(frames.size(), 2);
+    }
+
+    void remoteBadDataDoesNotAdvanceTheClockOrProduceTrims()
+    {
+        RadioModel model(RadioModel::Role::Remote);
+        auto* tools = model.findChild<AudioTools*>();
+        QVERIFY(tools);
+        QSignalSpy frames(tools, &AudioTools::audioFrame);
+        QVERIFY(!tools->guardReportFresh());
+        QVERIFY(tools->beginRead(10, -1, 2));
+        tools->acceptRead(10, QStringLiteral(R"({"m":3,"peaks":[-9,-8,null,-6,-5,-4],"trims":[null,-2,0,0]})"));
+        QCOMPARE(frames.size(), 0);
+        QVERIFY(!tools->guardReportFresh());
+        QCOMPARE(tools->trim(1), 0.0);
+        QVERIFY(tools->beginRead(11, -1, 2));
+        tools->acceptRead(11, QStringLiteral(R"({"m":3,"peaks":[-9,-8,-7,-6,-5,-4],"trims":[0,-2,0,0]})"));
+        QCOMPARE(frames.size(), 1);
+        QVERIFY(tools->guardReportFresh());
+        QCOMPARE(tools->trim(1), -2.0);
+        QTRY_VERIFY(!tools->guardReportFresh());
+        QVERIFY(tools->beginRead(12, -1, 1));
+        tools->acceptRead(12, QStringLiteral(R"({"trims":[0,-4,0,0]})"));
+        QVERIFY(!tools->guardReportFresh());
+        QCOMPARE(tools->trim(1), -2.0);
+        QVERIFY(tools->beginRead(13, -1, 2));
+        tools->clearRemote();
+        tools->acceptRead(13, QStringLiteral(R"({"trims":[0,-6,0,0]})"));
+        QCOMPARE(tools->trim(1), 0.0);
+        QVERIFY(!tools->guardReportFresh());
+    }
+
+    void spectrumRejectsBadSamplesAndUnsolicitedBins()
+    {
+        std::vector<float> samples(1024, 0.1f);
+        QVERIFY(!AudioTools::spectrum(samples).isEmpty());
+        samples.back() = std::numeric_limits<float>::quiet_NaN();
+        QVERIFY(AudioTools::spectrum(samples).isEmpty());
+        RadioModel model(RadioModel::Role::Remote);
+        auto* tools = model.findChild<AudioTools*>();
+        QSignalSpy frames(tools, &AudioTools::audioFrame);
+        QJsonArray bins;
+        for (int i = 0; i < 512; ++i) { bins.append(-60.0); }
+        const auto payload = [&] {
+            const QJsonObject packet{{"bins", bins}, {"s", 100}, {"rate", 48000}};
+            return QString::fromUtf8(QJsonDocument(packet).toJson(QJsonDocument::Compact));
+        };
+        QVERIFY(tools->beginRead(20, 1, 2));
+        tools->acceptRead(20, payload());
+        QCOMPARE(frames.size(), 0);
+        bins[42] = QJsonValue::Null;
+        QVERIFY(tools->beginRead(21, 1, 1));
+        tools->acceptRead(21, payload());
+        QCOMPARE(frames.size(), 0);
+        bins[42] = -6.0;
+        QVERIFY(tools->beginRead(22, 1, 1));
+        tools->acceptRead(22, payload());
+        QCOMPARE(frames.size(), 1);
+        QCOMPARE(frames.at(0).at(1).value<QVector<float>>().at(42), -6.0f);
+        QCOMPARE(frames.at(0).at(2).toInt(), 48000);
+    }
+
+    void receiveEqBypassTracksModeAndSlice()
+    {
+        auto& settings = AppSettings::instance();
+        settings.clear();
+        const auto clear = qScopeGuard([&] { settings.clear(); });
+        SliceModel slice(2);
+        slice.setDspMode(DSPMode::USB);
+        QVERIFY(!AudioTools::receiveEqActive(slice));
+        TransmitModel eq;
+        eq.setTxEqEnabled(true);
+        settings.setValue(AudioTools::profileKey(-1), AudioTools::encode(eq));
+        QVERIFY(AudioTools::receiveEqActive(slice));
+        for (auto mode : {DSPMode::DIGU, DSPMode::DIGL, DSPMode::DRM, DSPMode::SPEC}) {
+            slice.setDspMode(mode);
+            QVERIFY(!AudioTools::receiveEqActive(slice));
+        }
+        slice.setDspMode(DSPMode::CWL);
+        QVERIFY(AudioTools::receiveEqActive(slice));
+        settings.setValue(AudioTools::profileKey(2) + QStringLiteral("/Bypass"), QStringLiteral("True"));
+        QVERIFY(!AudioTools::receiveEqActive(slice));
+        SliceModel sibling(3);
+        sibling.setDspMode(DSPMode::USB);
+        QVERIFY(AudioTools::receiveEqActive(sibling));
+        settings.setValue(AudioTools::profileKey(3) + QStringLiteral("/Override"), QStringLiteral("True"));
+        QVERIFY(!AudioTools::receiveEqActive(sibling));
+        settings.setValue(AudioTools::profileKey(3), AudioTools::encode(eq));
+        QVERIFY(AudioTools::receiveEqActive(sibling));
     }
 
     void remoteProviderIsScopedBySensor()

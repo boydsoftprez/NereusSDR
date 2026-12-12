@@ -21,6 +21,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QSignalBlocker>
 #include <QVBoxLayout>
 #include <cmath>
 
@@ -37,10 +38,10 @@ QDialog* window(QWidget* owner, const QString& title)
 }
 void inspector(QWidget* parent, RadioModel* model, AudioTools* tools)
 {
-    auto* rx = model->activeSlice();
+    const QPointer<SliceModel> rx = model->activeSlice();
     const int id = rx ? rx->sliceIndex() : -2;
     auto* dlg = window(parent, Q::tr("Audio Chain · Peak levels"));
-    if (rx) { Q::connect(rx, &QObject::destroyed, dlg, &QWidget::close); }
+    if (rx) { Q::connect(rx.data(), &QObject::destroyed, dlg, &QWidget::close); }
     auto* layout = new QVBoxLayout(dlg);
     auto* timer = new QTimer(dlg);
     for (int channel : {id, -1}) {
@@ -59,22 +60,36 @@ void inspector(QWidget* parent, RadioModel* model, AudioTools* tools)
             form->addRow(name, value);
             rows.append(value);
         }
+        auto* eqLabel = qobject_cast<QLabel*>(form->labelForField(rows.at(1)));
         const auto stamp = std::make_shared<QElapsedTimer>();
         Q::connect(tools, &AudioTools::audioFrame, dlg,
             [=](int bound, const QVector<float>&, int, const QVector<double>& data) {
-                if (bound != channel || data.size() != rows.size() || !dlg->isVisible()) { return; }
+                if (bound != channel || data.size() != rows.size() || !dlg->isVisible() || (!tx && !rx)) { return; }
                 stamp->start();
                 const auto& state = model->transmitModel();
+                if (!tx && eqLabel) {
+                    const auto key = AudioTools::selectedProfile(channel) + QStringLiteral("/Late");
+                    const bool late = AppSettings::instance().value(key).toString() == QStringLiteral("True");
+                    eqLabel->setText(late ? Q::tr("EQ · after NR") : Q::tr("EQ"));
+                }
                 for (int i = 0; i < rows.size(); ++i) {
-                    const bool off = tx && ((i == 1 && !state.txEqEnabled()) || (i == 2 && !state.cfcEnabled())
-                        || (i == 3 && !state.cpdrOn()));
+                    const bool off = tx
+                        ? ((i == 1 && !state.txEqEnabled()) || (i == 2 && !state.cfcEnabled())
+                            || (i == 3 && !state.cpdrOn()) || (i == 4 && !state.txLevelerOn()))
+                        : ((i == 1 && !AudioTools::receiveEqActive(*rx))
+                            || (i == 2 && rx->agcMode() == AGCMode::Off)
+                            || (i == 3 && rx->activeNr() == NrSlot::Off));
                     const double db = data.at(i);
                     rows[i]->setText(off ? Q::tr("Bypassed") : !std::isfinite(db) ? Q::tr("Unavailable") :
                         Q::tr("%1 dBFS%2").arg(db, 0, 'f', 1).arg(db >= 0 ? Q::tr("  OVER") : QString()));
                 }
             });
         Q::connect(timer, &QTimer::timeout, tools, [=] {
-            if (!dlg->isVisible()) { return; }
+            if (!dlg->isVisible() || (!tx && !rx)) { return; }
+            if (!tx && rx->isReadOnlyListener()) {
+                for (auto* row : rows) { row->setText(Q::tr("Slice control required")); }
+                return;
+            }
             if (!stamp->isValid() || stamp->elapsed() > 400) {
                 for (auto* row : rows) { row->setText(tx && !model->isTransmitting() ? Q::tr("Idle") : Q::tr("No fresh data")); }
             }
@@ -90,20 +105,29 @@ void guards(QWidget* parent, RadioModel* model, AudioTools* tools)
     auto* layout = new QFormLayout(dlg);
     layout->addRow(new QLabel(Q::tr("Temporary audio trims · saved gains stay unchanged"), dlg));
     const QStringList names{Q::tr("Microphone drive"), Q::tr("TX EQ"), Q::tr("CFC"), Q::tr("Compressor")};
+    auto* status = new QTimer(dlg);
+    status->start(200);
+    const auto canEdit = [model, tools] {
+        return model->ownsLocalDsp() || (model->isConnected() && !model->isTransmitting()
+            && tools->guardReportFresh() && TxEqDialog::settingsPermitted());
+    };
     for (int i = 0; i < names.size(); ++i) {
         auto* box = new QCheckBox(names[i], dlg);
         const QString key = AudioTools::guardKey(i);
         box->setChecked(AppSettings::instance().value(key).toString() == QStringLiteral("True"));
         auto* value = new QLabel(dlg);
         const auto update = [=] {
-            const bool allowed = model->ownsLocalDsp() || TxEqDialog::settingsPermitted();
-            box->setEnabled(allowed);
-            value->setText(Q::tr("%1 dB").arg(tools->trim(i), 0, 'f', 1));
+            const QSignalBlocker blocker(box);
+            box->setChecked(AppSettings::instance().value(key).toString() == QStringLiteral("True"));
+            box->setEnabled(canEdit());
+            value->setText(tools->guardReportFresh() ? Q::tr("%1 dB").arg(tools->trim(i), 0, 'f', 1)
+                                                      : Q::tr("No fresh data"));
         };
         update();
         Q::connect(tools, &AudioTools::guardChanged, dlg, update);
+        Q::connect(status, &QTimer::timeout, dlg, [dlg, update] { if (dlg->isVisible()) { update(); } });
         Q::connect(box, &QCheckBox::toggled, dlg, [=](bool checked) {
-            if (model->ownsLocalDsp() || TxEqDialog::settingsPermitted()) {
+            if (canEdit()) {
                 AppSettings::instance().setValue(key, checked ? QStringLiteral("True") : QStringLiteral("False"));
             }
         });

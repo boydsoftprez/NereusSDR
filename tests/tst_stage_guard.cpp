@@ -4,6 +4,7 @@
 //                 range and one-stage-only behaviour. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
 #include <QtTest>
+#include <limits>
 
 #include "core/StageGuard.h"
 
@@ -92,6 +93,32 @@ private slots:
         QVERIFY(!guard.step(-1.0, 200));    // first hot poll after adopt
         QVERIFY(guard.step(-1.0, 300));     // confirmed, another 1 dB
         QCOMPARE(guard.trimDb(), -5.0);
+    }
+
+    void invalidDataClearsTheTrimAndConfirmationState()
+    {
+        StageGuard guard;
+        guard.setPolicy(fastPolicy());
+        QVERIFY(!guard.step(-1.0, 0));
+        QVERIFY(!guard.step(std::numeric_limits<double>::infinity(), 100));
+        QVERIFY(!guard.step(-1.0, 200));
+        QVERIFY(guard.step(-1.0, 300));
+        QVERIFY(guard.step(std::numeric_limits<double>::quiet_NaN(), 400));
+        QCOMPARE(guard.trimDb(), 0.0);
+        QVERIFY(!guard.hot());
+        guard.adoptTrimDb(std::numeric_limits<double>::quiet_NaN(), 500);
+        QCOMPARE(guard.trimDb(), 0.0);
+    }
+
+    void releaseCanStartAtClockOrigin()
+    {
+        StageGuard guard;
+        guard.setPolicy(fastPolicy());
+        guard.adoptTrimDb(-1.0, 0);
+        QVERIFY(!guard.step(-12.0, 0));
+        QVERIFY(!guard.step(-12.0, 499));
+        QVERIFY(guard.step(-12.0, 500));
+        QCOMPARE(guard.trimDb(), 0.0);
     }
 
     void onlyTheHotStageMoves()
