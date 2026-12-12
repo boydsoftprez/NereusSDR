@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Guard tagged TUNE cancellation during acceptance over MOX.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-06 - Home-built (DIY) voltage and current sensors (rework of PR
 //                 840 by DH1KLM): diySensorsUnavailableReason,
 //                 diySensorsActive and paRowAmps; paReadings converts the
@@ -9621,9 +9623,10 @@ private:
     quint64 m_tuneCycleSerial{0};
     quint64 m_tuneAcceptedGeneration{0};
     bool m_tuneCycleGuarded{false};
-    // True while setTune(true) reports its own start, which adopts a TUNE
-    // still turning off rather than leaving its off to finish.
-    bool m_tuneStartObserving{false};
+    // Engaged while setTune(true) reports its own start, which adopts a
+    // TUNE still turning off. Zero is an untagged start. A matching release
+    // can cancel a tagged start before it has a cycle to end.
+    std::optional<quint64> m_tuneStartObserving;
     // CAT review X5: the serial of a setTune(true) still setting up (0 when
     // none), so a newer request that cuts it short gets its off finished.
     quint64 m_tuneStartingSerial{0};

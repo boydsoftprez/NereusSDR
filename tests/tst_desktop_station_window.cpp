@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original. Desktop host presentation over a borrowed local model.
 // Modification history (NereusSDR):
+//   2026-12-12 - Guard tagged TUNE cancellation during acceptance over MOX.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-02  J.J. Boyd / KG4VCF. Real window/fake Core TX-letter Take
 //                regressions: cancellation, current refusal, unchanged RX
 //                history, and target lifetime. AI-assisted via OpenAI Codex.
@@ -1819,6 +1821,61 @@ private slots:
         QCOMPARE(tx->tuneButton()->text(), QStringLiteral("TUNE"));
         QVERIFY(!buttons->buttonState(Id::Tun));
         controller.stop();
+    }
+
+    // Issue #859. The first acceptance is synchronous, before the model
+    // records a TUNE cycle. Losing the panel here must leave manual MOX alone.
+    void hostPanelLostAtTuneAcceptancePreservesMox()
+    {
+        if (!QSslSocket::supportsSsl()) { QSKIP("Qt reports no working TLS backend."); }
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("station.settings")));
+        MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+        RadioModel* model = window.radioModel();
+        model->setBoardForTest(HPSDRHW::Saturn);
+        model->configureStreamPool(5, 5, 192000);
+        model->setConnectionStateForTest(ConnectionState::Connected);
+        // As in tst_hot_key_transmit's hosting fixture, the simulated board
+        // supplies the microphone. This test has no PC capture device.
+        model->transmitModel().setMicSourceLocked(false);
+        model->transmitModel().setMicSource(MicSource::Radio);
+        SliceModel* const slice = model->sliceById(model->addSlice(QStringLiteral("pan-0")));
+        QVERIFY(slice);
+        slice->setDspMode(DSPMode::USB);
+        slice->setFrequency(14'200'000.0);
+        DesktopStationController controller(model, optionsFor(settings, directory.path()));
+        window.setDesktopStationController(&controller);
+        QVERIFY(controller.start(true));
+        auto* panel = window.findChild<AndromedaPanel*>();
+        MoxController* const mox = model->moxController();
+        QVERIFY(panel && mox);
+        controller.requestMox(true);
+        QTRY_VERIFY(mox->isMox() && mox->isManualKey());
+        const KeyerIdentity owner = mox->currentKeyer();
+        QVERIFY(owner.isStation());
+        QSignalSpy transitions(mox, &MoxController::moxChanging);
+        QSignalSpy tunes(&model->transmitModel(), &TransmitModel::tuneChanged);
+        bool lost = false;
+        const auto acceptance = connect(mox, &MoxController::requestAccepted, panel,
+            [&](const KeyerIdentity& requester, quint64, bool on) {
+                if (on && requester.requestTag && !lost) {
+                    lost = true;
+                    panel->panelLost();
+                }
+            });
+        panel->control(2, 48, 1);
+        panel->control(2, 48, 0);
+        disconnect(acceptance);
+        QVERIFY(lost);
+        QCOMPARE(tunes.count(), 0);
+        QVERIFY(!model->isTune());
+        QCOMPARE(transitions.count(), 0);
+        QVERIFY(mox->isMox() && mox->isManualKey());
+        QVERIFY(mox->currentKeyer() == owner);
+        QCOMPARE(mox->currentKeyer().requestTag, owner.requestTag);
+        controller.requestMox(false);
+        QTRY_VERIFY(!mox->isMox());
     }
 
     void hostPanelTuneConsent_data()
@@ -3968,6 +4025,7 @@ int main(int argc, char** argv)
           {QStringLiteral("appletAndContainerAskWithoutOptimisticKey"),
            QStringLiteral("hostTuneReleasePressClearsTheButton"),
            QStringLiteral("hostPanelTuneConsent"),
+           QStringLiteral("hostPanelLostAtTuneAcceptancePreservesMox"),
            QStringLiteral("hostTwoToneAsksTheTakeQuestion"),
            QStringLiteral("hostVoxFollowsTheTransmitHolder")}},
          {QStringLiteral("layout"),
