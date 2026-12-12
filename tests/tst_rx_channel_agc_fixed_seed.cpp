@@ -19,6 +19,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Exercise competing gain writes and early saves.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Cover direct, queued and early Max Gain saves.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Check AGC-T returns before and after RF gain readback.
@@ -66,6 +68,8 @@ using namespace NereusSDR;
 namespace {
 
 constexpr int kChannelId = 0;
+
+enum class Edits { Setup, SetupThenRf, RfThenSetup, ThresholdThenRf, ReselectRf, NoDestinationThreshold };
 
 enum class GainChange { None, RfBeforeReply, RfAfterReply, MaxGain };
 
@@ -272,9 +276,15 @@ private slots:
     {
         QTest::addColumn<bool>("direct");
         QTest::addColumn<bool>("immediate");
-        QTest::newRow("direct") << true << false;
-        QTest::newRow("lane-settled") << false << false;
-        QTest::newRow("lane-save-before-reply") << false << true;
+        QTest::addColumn<Edits>("edits");
+        QTest::newRow("direct") << true << false << Edits::Setup;
+        QTest::newRow("lane-settled") << false << false << Edits::Setup;
+        QTest::newRow("lane-save-before-reply") << false << true << Edits::Setup;
+        QTest::newRow("setup-then-rf") << false << true << Edits::SetupThenRf;
+        QTest::newRow("rf-then-setup") << false << true << Edits::RfThenSetup;
+        QTest::newRow("saved-threshold-then-rf") << false << true << Edits::ThresholdThenRf;
+        QTest::newRow("reselect-rf") << false << true << Edits::ReselectRf;
+        QTest::newRow("no-destination-threshold") << false << true << Edits::NoDestinationThreshold;
     }
 
     void setupMaxGainSurvivesBandRecall()
@@ -284,6 +294,7 @@ private slots:
 #else
         QFETCH(bool, direct);
         QFETCH(bool, immediate);
+        QFETCH(Edits, edits);
         constexpr int kRateHz = 48000;
         AppSettings::instance().clear();
         Test::QuietRadioConnection radio;
@@ -312,19 +323,40 @@ private slots:
         SliceModel other;
         other.setSliceIndex(a);
         other.setFrequency(7100000.0);
-        other.setAgcThreshold(-20);
+        if (edits != Edits::NoDestinationThreshold) {
+            other.setAgcThreshold(-20);
+        }
         other.saveToSettings(Band::Band40m);
 
-        // Same setter as Setup, with no subsequent slider movement.
-        const int gain = slice->rfGain() - 10;
-        slice->setAgcMaxGain(gain);
+        const int original = slice->rfGain();
+        const int setupGain = original - 10;
+        const int rfGain = original - 20;
+        int gain = setupGain;
+        // Post both edits before draining the lane or delivering any replies.
+        if (edits == Edits::ThresholdThenRf) {
+            slice->setAgcThreshold(-20);
+            model.flushPendingSettingsSave();
+            QCOMPARE(slice->storedAgcThreshold(Band::Band20m), std::optional<int>(-20));
+            gain = rfGain;
+            model.setAgcGain(a, gain);
+        } else {
+            if (edits == Edits::RfThenSetup) {
+                model.setAgcGain(a, rfGain);
+            }
+            slice->setAgcMaxGain(setupGain);
+            if (edits == Edits::SetupThenRf || edits == Edits::ReselectRf) {
+                gain = edits == Edits::ReselectRf ? original : rfGain;
+                model.setAgcGain(a, gain);
+            }
+        }
+        const int savedSetup = slice->agcMaxGain();
         if (immediate) {
             QVERIFY(model.receiveLane()->waitIdleForTest(10000));
         } else {
             QVERIFY(model.waitForReceiveLaneForTest(10000));
         }
         const int changed = qRound(channel->readBackAgcThresh());
-        QVERIFY(changed != initial);
+        QCOMPARE(changed == initial, edits == Edits::ReselectRf);
         QCOMPARE(qRound(appliedMaxGainDb(a)), gain);
         model.flushPendingSettingsSave();
         AppSettings disk(AppSettings::instance().filePath());
@@ -347,18 +379,64 @@ private slots:
         }
         model.onBandButtonClicked(slice, Band::Band40m);
         QVERIFY(model.waitForReceiveLaneForTest(10000));
-        QCOMPARE(slice->agcThreshold(), -20);
-        QCOMPARE(qRound(channel->readBackAgcThresh()), -20);
+        const int destination = qRound(channel->readBackAgcThresh());
+        if (edits == Edits::NoDestinationThreshold) {
+            QCOMPARE(qRound(appliedMaxGainDb(a)), other.agcMaxGain());
+            QCOMPARE(slice->rfGain(), other.agcMaxGain());
+        } else {
+            QCOMPARE(destination, -20);
+        }
+        QCOMPARE(slice->agcThreshold(), destination);
+        QCOMPARE(channel->agcThreshold(), destination);
+        model.flushPendingSettingsSave();
+        QCOMPARE(slice->storedAgcThreshold(Band::Band40m), std::optional<int>(destination));
         model.onBandButtonClicked(slice, Band::Band20m);
         QVERIFY(model.waitForReceiveLaneForTest(10000));
         QCOMPARE(qRound(channel->readBackAgcThresh()), changed);
         QCOMPARE(slice->agcThreshold(), changed);
         QCOMPARE(channel->agcThreshold(), changed);
-        QCOMPARE(slice->agcMaxGain(), gain);
+        QCOMPARE(slice->agcMaxGain(), savedSetup);
+        QCOMPARE(qRound(appliedMaxGainDb(a)), gain);
         model.flushPendingSettingsSave();
         QCOMPARE(slice->storedAgcThreshold(Band::Band20m), std::optional<int>(changed));
-        QCOMPARE(slice->storedAgcThreshold(Band::Band40m), std::optional<int>(-20));
+        QCOMPARE(slice->storedAgcThreshold(Band::Band40m), std::optional<int>(destination));
+        AppSettings settled(AppSettings::instance().filePath());
+        settled.load();
+        const QString otherPrefix = QStringLiteral("Slice%1/Band40m/").arg(a);
+        QCOMPARE(settled.value(otherPrefix + QStringLiteral("AgcThreshold")).toInt(), destination);
+        QVERIFY(!settled.contains(otherPrefix + QStringLiteral("AgcPendingMaxGain")));
+        QCOMPARE(settled.value(thresholdKey).toInt(), changed);
+        QVERIFY(!settled.contains(pendingKey));
         QVERIFY(!AppSettings::instance().contains(pendingKey));
+#endif
+    }
+
+    void pendingRfGainOverridesSetupOnOpen()
+    {
+#ifndef HAVE_WDSP
+        QSKIP("needs WDSP");
+#else
+        constexpr int kRateHz = 48000;
+        AppSettings::instance().clear();
+        SliceModel writer;
+        writer.setSliceIndex(0);
+        writer.setAgcMaxGain(70);
+        writer.saveToSettings(Band::Band20m);
+        AppSettings::instance().setValue(QStringLiteral("Slice0/Band20m/AgcPendingMaxGain"), 60);
+        RadioModel model;
+        WdspEngine* engine = model.wdspEngine();
+        engine->m_initialized = true;
+        model.configureStreamPool(1, 1, kRateHz);
+        const int a = model.addSlice();
+        SliceModel* slice = model.sliceById(a);
+        QVERIFY(slice);
+        model.loadSliceStateForTest(slice);
+        QCOMPARE(slice->rfGain(), 60);
+        QCOMPARE(slice->agcMaxGain(), 70);
+        model.openRxChannelPool(1, bufferSizeForRate(kRateHz), kRateHz);
+        QVERIFY(model.waitForReceiveLaneForTest(10000));
+        QCOMPARE(qRound(appliedMaxGainDb(a)), 60);
+        QCOMPARE(slice->agcThreshold(), qRound(engine->rxChannel(a)->readBackAgcThresh()));
 #endif
     }
 
