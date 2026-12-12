@@ -37,6 +37,8 @@
 // 2026-11-18: RoundtablePanelEdge: a thing on the band the sheet's top edge would cut
 // in two is hidden whole until the edge leaves it. J.J. Boyd (KG4VCF), AI-assisted via
 // Anthropic Claude Code.
+// 2026-12-12: Keep each room layout's measured first row visible at its minimum.
+// J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
 import SwiftUI
 
@@ -162,7 +164,7 @@ struct RoundtableSheet: View {
     /// room (handle, note, title row), the bottom of the room's first station
     /// row in its scroll, the Tune bar, and the box with PTT.
     @State private var roomTop: CGFloat = 0
-    @State private var firstStationBottom: CGFloat = RoundtableSheet.lastFirstStationBottom
+    @State private var firstStationBottoms = RoundtableSheet.lastFirstStationBottoms
     @State private var tuneBarHeight: CGFloat = 0
     @State private var composerHeight: CGFloat = 0
     /// The sheet's top, in points down the band, when the handle's drag began.
@@ -180,7 +182,10 @@ struct RoundtableSheet: View {
     /// The first station row's bottom as a sheet last measured it, while the app
     /// runs: a sheet opened at its smallest height has no room to lay that row
     /// out and measure it, so it starts from this.
-    @MainActor static var lastFirstStationBottom: CGFloat = 0
+    /// A viewed frequency adds the offset line above the row. Reusing the
+    /// own-frequency measurement can leave that row outside the lazy scroll
+    /// viewport, so it never reports the height needed to reveal it.
+    @MainActor private static var lastFirstStationBottoms: [Bool: CGFloat] = [:]
     /// The coordinate space of the sheet, for the room's place in it.
     nonisolated static let space = "roundtableSheetSpace"
 
@@ -334,12 +339,6 @@ struct RoundtableSheet: View {
             }
         }
         .coordinateSpace(.named(Self.space))
-        .onPreferenceChange(RoundtableFirstStationKey.self) { bottom in
-            if let bottom {
-                firstStationBottom = bottom
-                Self.lastFirstStationBottom = bottom
-            }
-        }
         .onChange(of: smallest, initial: true) { _, height in smallestChanged?(height) }
         .onGeometryChange(for: Bool.self) { geometry in
             Self.isCompact(width: geometry.size.width, fullHeight: fullHeight)
@@ -367,6 +366,7 @@ struct RoundtableSheet: View {
     /// first station row was never measured holds half height until it is.
     private var smallest: CGFloat {
         let stationsShow = roundtable.coreReason == nil && roundtable.frequencyAvailable && room != nil && !asking
+        let firstStationBottom = firstStationBottoms[viewing] ?? 0
         if stationsShow && firstStationBottom <= 0 {
             return max(0, fullHeight - (bandHeight * Detent.half.top).rounded())
         }
@@ -513,6 +513,7 @@ struct RoundtableSheet: View {
         if let reason = roundtable.coreReason {
             message(reason, detail: nil)
         } else if roundtable.frequencyAvailable, let room {
+            let viewing = self.viewing
             // One sheet on every frequency (D38). Your own keeps its earlier turns at full height, where they can be named.
             RoundtableRoomView(roundtable: roundtable, room: room, full: true, keyed: keyed,
                                keyedSince: nil, keyedForSeconds: 0, tunedHere: tunedHere,
@@ -534,6 +535,14 @@ struct RoundtableSheet: View {
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tuneBarHeight = $0 }) : nil,
                                showsEarlier: Self.showsEarlier(detent, bandHeight: bandHeight, viewing: viewing),
                                viewing: viewing)
+                // Measure with this room's identity, even if the model has
+                // switched rooms by the time the preference arrives.
+                .onPreferenceChange(RoundtableFirstStationKey.self) { bottom in
+                    if let bottom, bottom > 0 {
+                        firstStationBottoms[viewing] = bottom
+                        Self.lastFirstStationBottoms[viewing] = bottom
+                    }
+                }
                 // Your own frequency's id changes with every tune step, and its received
                 // messages do not: the view keeps its scroll, seen state and typed name.
                 .id(viewing ? room.id : RoundtableFrequencyView.ownViewId)
