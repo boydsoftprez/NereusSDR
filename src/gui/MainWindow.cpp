@@ -24455,6 +24455,13 @@ void MainWindow::checkVaxFirstRun()
 void MainWindow::showVaxFirstRunDialog(AudioEngine* vaxEngine, FirstRunScenario scenario,
                                        const QVector<DetectedCable>& payload)
 {
+#if defined(Q_OS_LINUX)
+    if (scenario == FirstRunScenario::LinuxNative
+        && (!VaxFirstRunDialog::linuxOutputsOpen(vaxEngine)
+            || vaxEngine->linuxBackend() == LinuxAudioBackend::None)) {
+        return;
+    }
+#endif
     auto* dlg = new VaxFirstRunDialog(scenario, payload, this);
     dlg->setAttribute(Qt::WA_DeleteOnClose);
     // R-AUD-03 / R-AUD-06: the lists follow the catalogue while it is open,
