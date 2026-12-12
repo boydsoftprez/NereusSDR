@@ -8,6 +8,9 @@
 #include "core/AppSettings.h"
 #include "core/MoxController.h"
 #include "core/TxChannel.h"
+#include "core/TxAnalyzer.h"
+#include "core/WdspEngine.h"
+#include <algorithm>
 #include "fakes/ConnectableRadioModel.h"
 #include "core/wdsp_api.h"
 #include <QScopeGuard>
@@ -74,6 +77,73 @@ private slots:
                 QVERIFY(peaks[4] > 0.0);
             }
         }
+    }
+
+    void transmitSpectrumReadsTheAnalyzerTap()
+    {
+        // Match WdspEngine::createTxChannel and tst_tx_analyzer_skirt.
+        // This isolated channel has no connection, worker or radio output.
+        constexpr int kChannel = WdspEngine::kTxChannelId;
+        constexpr int kSize = WdspEngine::kTxDspBufferSize;
+        constexpr int kRate = WdspEngine::kTxDspSampleRate;
+        constexpr int kFrame = 1024;
+        constexpr int kToneBin = 16; // 1500 Hz at 96 kHz
+        TxAnalyzer analyzer(TxAnalyzer::kTxDispId);
+        analyzer.applyStationRates();
+        analyzer.setBlockSize(kSize);
+        analyzer.setSpectrumWindow(-4000, 4000);
+        analyzer.setNumPixels(1200);
+        analyzer.start();
+        analyzer.stop();
+        OpenChannel(kChannel, kSize, kSize, kRate, kRate, kRate,
+                    1, 1, 0.010, 0.025, 0.000, 0.010, 1);
+        const auto closeChannel = qScopeGuard([] { CloseChannel(kChannel); });
+        TXASetSipMode(kChannel, 1);
+        TXASetSipDisplay(kChannel, TxAnalyzer::kTxDispId);
+        std::array<float, kSize> input{}, zero{}, left{}, right{};
+        for (int i = 0; i < kSize; ++i) {
+            input[i] = float(0.1 * std::cos(2.0 * std::numbers::pi * kToneBin * i / kFrame));
+        }
+        const auto feed = [&] {
+            int error = 0;
+            fexchange2(kChannel, input.data(), zero.data(), left.data(), right.data(), &error);
+            QCOMPARE(error, 0);
+        };
+        for (int i = 0; i < 80; ++i) { feed(); }
+        int rate = 0;
+        std::vector<float> view(kFrame);
+        // The meter-only path reports the running analyzer without arming
+        // a copy. The first actual sample request starts a fresh capture.
+        QCOMPARE(NereusAudioFrame(kChannel, 1, nullptr, kFrame, &rate), 0u);
+        QCOMPARE(NereusAudioFrame(kChannel, 1, view.data(), kFrame, nullptr), 0u);
+        QCOMPARE(NereusAudioFrame(kChannel, 1, view.data(), -1, &rate), 0u);
+        QVERIFY(NereusAudioFrame(kChannel, 1, nullptr, 0, &rate));
+        feed();
+        QCOMPARE(NereusAudioFrame(kChannel, 1, view.data(), kFrame, &rate), 0u);
+        for (int i = 0; i < 4; ++i) { feed(); }
+        const auto sequence = NereusAudioFrame(kChannel, 1, view.data(), kFrame, &rate);
+        QVERIFY(sequence);
+        QCOMPARE(rate, kRate);
+        const auto bins = AudioTools::spectrum(view);
+        QCOMPARE(bins.size(), kFrame / 2);
+        const auto peak = std::max_element(bins.cbegin(), bins.cend());
+        QCOMPARE(int(peak - bins.cbegin()), kToneBin);
+        // Cross-check the calibrated graph against the measured sine RMS.
+        double sumSquares = 0;
+        for (const double sample : view) { sumSquares += sample * sample; }
+        const double peakDb = 10.0 * std::log10(2.0 * sumSquares / kFrame);
+        QVERIFY(std::abs(*peak - peakDb) < 0.1);
+        // Requests spanning several DSP blocks must not publish a partial
+        // frame, even when a second reader polls between the blocks.
+        constexpr int kLongFrame = 3 * kSize;
+        std::vector<float> longer(kLongFrame);
+        QCOMPARE(NereusAudioFrame(kChannel, 1, longer.data(), kLongFrame, &rate), 0u);
+        feed();
+        QCOMPARE(NereusAudioFrame(kChannel, 1, longer.data(), kLongFrame, &rate), 0u);
+        for (int i = 0; i < 4; ++i) { feed(); }
+        QVERIFY(NereusAudioFrame(kChannel, 1, longer.data(), kLongFrame, &rate) > sequence);
+        const auto longBins = AudioTools::spectrum(longer);
+        QCOMPARE(int(std::max_element(longBins.cbegin(), longBins.cend()) - longBins.cbegin()), kToneBin);
     }
 
     void audioCheckStaysInReceiveAndYieldsToVox()
