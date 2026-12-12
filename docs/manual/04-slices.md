@@ -94,10 +94,16 @@ After choosing a rate, verify the checkmark in the flag's context menu and the w
 Click **S** on the pan to fit the band-plan segment containing your slice.
 Click **B** to fit the band and limit tuning to its edges. The highlighted
 button shows the active view. Click **B** again to release the temporary
-limit. Each pan remembers band zoom separately for each band.
+limit. Each pan remembers band zoom separately for each band. If you
+select a different slice on the same pan, the limit follows your selection.
+Other pans keep their own settings.
 
-Fitting a band can change the receiver rate. Check the brief rate notice at
-the bottom of the window. For ordinary zooming with **B** off, the current
+On a directly connected desktop, fitting a band can change the receiver
+rate. Check the brief rate notice at the bottom of the window. In a remote
+window, **B** limits your tuning without changing the Core's sample rate.
+Restoring the view follows the frequency sent by the Core.
+
+For ordinary zooming with **B** off, the current
 rate stays in use unless you turn on **View > Use highest sample rate on
 manual zoom out**. This option starts off. On a shared receiver, check who
 else is listening before changing the rate.

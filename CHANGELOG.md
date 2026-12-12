@@ -68,13 +68,16 @@
   **AGC-T** value. A saved threshold, including −20, still takes precedence.
   The receiver remembers AGC-T by band. After an RF gain adjustment,
   returning AGC-T to its previous value now reapplies that threshold.
+  If a shared receiver cannot move to the band you selected, both bands
+  keep their saved frequencies and receive settings.
   Thanks to Sigi (DH1KLM).
   ([#874](https://github.com/boydsoftprez/NereusSDR/pull/874))
 - **Fit the band to a panadapter.** Press **B** to fit the current band,
   show its edges from the selected band plan and limit tuning to them.
   Press it again to release the limit and keep the view. Each pan remembers
-  the choice by band. **S** fits a segment of the band. The active button
-  lights up.
+  the choice by band. The limit follows the selected slice on that pan.
+  Restoring a remote view leaves the Core's frequency and sample rate
+  alone. **S** fits a segment of the band. The active button lights up.
   On a local receiver, **B** selects a suitable sample rate. Protocol 1
   radios share that rate. Zooming out by hand keeps the rate unless you
   enable **View > Use highest sample rate on manual zoom out**. **View >
