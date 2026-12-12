@@ -47,6 +47,11 @@
 // Read the applied fixed gain off the WDSP receiver itself.
 extern "C" {
 #include "../third_party/wdsp/src/comm.h"
+#ifdef Q_OS_WIN
+// As in tst_wdsp_engine_dexp_init, the executable also links static WDSP.
+// Inspect the table WdspEngine populated in the Core DLL (RXA.h:211).
+extern __declspec(dllimport) struct _rxa rxa[];
+#endif
 }
 #undef min
 #undef max
