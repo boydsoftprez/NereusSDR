@@ -34,12 +34,15 @@ their settings.
   start off by default. Check their individual selections if a new slice
   inherits an offset or opens muted.
 
-Press **B** on the panadapter to fit the band and select a suitable sample
-rate. The panadapter remembers the rate by band. **View > Use highest sample
-rate on manual zoom out** starts off. Clear **View > Snap click-tune to step**
-to tune between steps. For a nearby carrier, add **0 Beat** from the **VFOs**
-group in **Other buttons**. It uses four readings from the Core to find the
-strongest nearby signal.
+Press **B** to fit the band. Each panadapter remembers this choice by band.
+The tuning limit follows the slice you select on that pan. Press **B** again
+to release the limit. A directly connected desktop can change the receiver's
+sample rate to fit the band. A remote window leaves the Core's rate alone.
+
+**View > Use highest sample rate on manual zoom out** starts off. Clear
+**View > Snap click-tune to step** to tune between steps. For a nearby
+carrier, add **0 Beat** from the **VFOs** group in **Other buttons**. It uses
+four readings from the Core to find the strongest nearby signal.
 
 ## Try a layout without moving your saved panels
 

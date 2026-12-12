@@ -20,8 +20,8 @@
     },
     {
       "output": "manual/04-slices.md",
-      "output_sha256": "b748e612f3c5ebf9c921529f31af90e084c06112978edc5e3d89ab33e945b22e",
-      "sha256": "b748e612f3c5ebf9c921529f31af90e084c06112978edc5e3d89ab33e945b22e",
+      "output_sha256": "17462661c3b1cb4d42fc7a9f8c0ce4f8c902088916a67cf854d8c03853419e78",
+      "sha256": "17462661c3b1cb4d42fc7a9f8c0ce4f8c902088916a67cf854d8c03853419e78",
       "source": "docs/manual/04-slices.md"
     },
     {
@@ -528,8 +528,8 @@
     },
     {
       "output": "manual/04-slices.html",
-      "output_sha256": "d9df8199acace369c06711e36bcde4e890e83d0b5e80b124ef11efae4308f00f",
-      "sha256": "b748e612f3c5ebf9c921529f31af90e084c06112978edc5e3d89ab33e945b22e",
+      "output_sha256": "3093119d20961ed6cbe5000d7d72d57e8577dbca2637363239baaf9b1524e40e",
+      "sha256": "17462661c3b1cb4d42fc7a9f8c0ce4f8c902088916a67cf854d8c03853419e78",
       "source": "docs/manual/04-slices.md"
     },
     {
@@ -684,8 +684,8 @@
     },
     {
       "output": "guides/upgrading-to-2026.12.1.html",
-      "output_sha256": "51f7da02c61f3f7c5187cc40194d136270abd8a09fcc6ba10a9d499e2c756cf4",
-      "sha256": "511ee51b67937acd9128943014ffd93902da2310efe434d8fa3fd3ab51be59f2",
+      "output_sha256": "84565db1287c592c64cf314e977ac49089890210b2a547811b224b4b0d4520ce",
+      "sha256": "65b27798d1f587949f36049dda9a0e3454df05469635620fcc65a6579f550f61",
       "source": "docs/guides/upgrading-to-2026.12.1.md"
     },
     {
