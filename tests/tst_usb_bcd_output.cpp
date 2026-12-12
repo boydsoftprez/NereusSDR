@@ -82,6 +82,28 @@ private slots:
         }
     }
 
+    void controlsRequireExactlyOneProvider()
+    {
+        RadioModel radio;
+        OcMatrix matrix;
+        {
+            OcOutputsHfTab tab(&radio, &matrix);
+            auto* group = tab.findChild<QWidget*>("ocUsbBcdGroup");
+            QVERIFY(group && group->isHidden());
+            QVERIFY(radio.findChildren<UsbBcdOutput*>().isEmpty());
+        }
+        Probe probe;
+        UsbBcdOutput output(&radio, std::make_unique<FakeFtdi>(probe));
+        OcOutputsHfTab tab(&radio, &matrix);
+        auto* group = tab.findChild<QWidget*>("ocUsbBcdGroup");
+        auto* location = tab.findChild<QComboBox*>("usbBcdLocation");
+        QVERIFY(group && !group->isHidden());
+        QVERIFY(location && location->isHidden());
+        QCOMPARE(radio.findChildren<UsbBcdOutput*>().size(), 1);
+        QCOMPARE(probe.scans, 0);
+        QCOMPARE(probe.attempts, 0);
+    }
+
     void receiverSelectionAndOnAirHold()
     {
         RadioModel radio(RadioModel::Role::Remote);
@@ -304,7 +326,7 @@ private slots:
         device.id = key->fingerprint();
         device.publicKeySpki = key->publicKeySpki();
         device.name = "Bench";
-        device.kind = "desktop";
+        device.kind = "computer";
         QVERIFY(core.server->deviceStore()->add(device));
 
         RadioModel remote(RadioModel::Role::Remote);
