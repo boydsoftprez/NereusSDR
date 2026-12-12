@@ -2,6 +2,9 @@
 // no-port-check: NereusSDR-original. J.J. Boyd (KG4VCF) with Codex, 2026-12-11.
 // Stage order and measurement points follow the vendored RXA.c and TXA.c.
 // Guard policy from Joe WD5Y's 5b8117fb2. Operator gains are never rewritten.
+// Modification history (NereusSDR):
+// 2026-12-12: Apply the selected RX EQ when a receiver starts or resumes.
+// J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include "AudioTools.h"
 #include "RadioModel.h"
 #include "SliceModel.h"
@@ -9,6 +12,7 @@
 #include "core/AppSettings.h"
 #include "core/ParaEqCurve.h"
 #include "core/RxChannel.h"
+#include "core/WdspEngine.h"
 #include "core/TxChannel.h"
 #include "core/MoxController.h"
 #include <QCoreApplication>
@@ -377,6 +381,16 @@ AudioTools::AudioTools(RadioModel* model) : QObject(model), m_model(model)
 {
     m_time.start();
     if (!model->ownsLocalDsp()) { return; }
+    // MOX pauses only its bound receiver. Settings and mode changes can
+    // arrive while it is stopped. Recheck that slice when the channel
+    // resumes, without reloading the transmit guards or other receivers.
+    connect(model->wdspEngine(), &WdspEngine::rxChannelCreated, this, [this](int id) {
+        if (auto* rx = m_model->rxChannelForSlice(id)) {
+            connect(rx, &RxChannel::activeChanged, this, [this, id, rx](bool active) {
+                if (active && m_model->rxChannelForSlice(id) == rx) { apply(m_model->sliceById(id)); }
+            });
+        }
+    });
     m_guardTimer.setInterval(kPollMs);
     connect(&m_guardTimer, &QTimer::timeout, this, [this] {
         if (!m_model->isTransmitting() && !checking()) { return; }
@@ -449,7 +463,10 @@ void AudioTools::apply(SliceModel* slice)
     if (!slice || !m_model->isConnected() || !m_model->ownsLocalDsp()) { return; }
     const int id = slice->sliceIndex();
     auto* ch = m_model->rxChannelForSlice(id);
-    if (!ch || !ch->isWdspReady() || !ch->isActive()) { return; }
+    // WdspEngine::createRxChannel posts the OpenChannel barrier before
+    // emitting rxChannelCreated. runOrdered below follows that barrier and
+    // checks readiness on the lane. An early return here loses a saved EQ.
+    if (!ch || !ch->isActive() || (!ch->controlLane() && !ch->isWdspReady())) { return; }
     const QString key = selectedProfile(id);
     const QString data = AppSettings::instance().value(key).toString();
     const bool late = checked(key + QStringLiteral("/Late"));

@@ -5168,6 +5168,11 @@ nereus_add_test(tst_radio_model_dexp_routing)
 # all-steps-fire, slot connectable via QObject::connect.
 nereus_add_test(tst_radio_model_mox_hardware_flip)
 target_compile_definitions(tst_radio_model_mox_hardware_flip PRIVATE NEREUS_BUILD_TESTS)
+if(FFTW3_FOUND AND WDSP_FOUND)
+    # Read the EQ actually running on the receiver that MOX stopped.
+    target_include_directories(tst_radio_model_mox_hardware_flip PRIVATE ${FFTW3_INCLUDE_DIRS})
+    target_compile_definitions(tst_radio_model_mox_hardware_flip PRIVATE WDSP_STATIC_BUILD)
+endif()
 
 # Task 33 (R-IOS-03): RadioModel::stopAllTx, ported from Thetis console.cs
 # StopAllTx. MOX, TUNE and two-tone each end with all four keying states
