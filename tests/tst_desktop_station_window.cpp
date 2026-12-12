@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original. Desktop host presentation over a borrowed local model.
 // Modification history (NereusSDR):
+//   2026-12-12 - Verify panel loss during a second TUNE preserves the first off.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Guard tagged TUNE cancellation during acceptance over MOX.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-02  J.J. Boyd / KG4VCF. Real window/fake Core TX-letter Take
@@ -1823,10 +1825,24 @@ private slots:
         controller.stop();
     }
 
-    // Issue #859. The first acceptance is synchronous, before the model
-    // records a TUNE cycle. Losing the panel here must leave manual MOX alone.
-    void hostPanelLostAtTuneAcceptancePreservesMox()
+    void hostPanelLostAtTuneAcceptance_data()
     {
+        QTest::addColumn<bool>("manualMox");
+        QTest::addColumn<bool>("waitForRx");
+        QTest::addColumn<bool>("losePanel");
+        QTest::newRow("existing manual MOX") << true << false << true;
+        QTest::newRow("during return to RX") << false << false << true;
+        QTest::newRow("during RX settle") << false << true << true;
+        QTest::newRow("successful restart during RX settle") << false << true << false;
+    }
+
+    // Issue #859. Loss during the first synchronous acceptance cancels
+    // only this press. Manual MOX stays up and a previous off must finish.
+    void hostPanelLostAtTuneAcceptance()
+    {
+        QFETCH(bool, manualMox);
+        QFETCH(bool, losePanel);
+        QFETCH(bool, waitForRx);
         if (!QSslSocket::supportsSsl()) { QSKIP("Qt reports no working TLS backend."); }
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
@@ -1850,25 +1866,69 @@ private slots:
         auto* panel = window.findChild<AndromedaPanel*>();
         MoxController* const mox = model->moxController();
         QVERIFY(panel && mox);
-        controller.requestMox(true);
-        QTRY_VERIFY(mox->isMox() && mox->isManualKey());
+        TransmitModel& tx = model->transmitModel();
+        model->setTuneOffSettleMsForTest(250);
+        QSignalSpy ready(mox, &MoxController::rxReady);
+        if (manualMox) {
+            controller.requestMox(true);
+            QTRY_VERIFY(mox->isMox() && mox->isManualKey());
+        } else {
+            tx.setTuneDrivePowerSource(DrivePowerSource::Fixed);
+            tx.setTunePower(10);
+            tx.setPower(40);
+            controller.requestPanelTune();
+            QTRY_VERIFY(tx.isTune() && mox->isMox());
+            QVERIFY(!tx.powerSliderLimitEnabled());
+            controller.releasePanelTune();
+            if (waitForRx) {
+                QTRY_VERIFY(!ready.isEmpty());
+            } else {
+                QVERIFY(ready.isEmpty());
+            }
+            QVERIFY(model->isTune() && !tx.isTune());
+        }
         const KeyerIdentity owner = mox->currentKeyer();
-        QVERIFY(owner.isStation());
+        if (manualMox) { QVERIFY(owner.isStation()); }
         QSignalSpy transitions(mox, &MoxController::moxChanging);
         QSignalSpy tunes(&model->transmitModel(), &TransmitModel::tuneChanged);
         bool lost = false;
         const auto acceptance = connect(mox, &MoxController::requestAccepted, panel,
             [&](const KeyerIdentity& requester, quint64, bool on) {
-                if (on && requester.requestTag && !lost) {
+                if (losePanel && on && requester.requestTag && !lost) {
                     lost = true;
                     panel->panelLost();
                 }
             });
-        panel->control(2, 48, 1);
-        panel->control(2, 48, 0);
+        if (manualMox) {
+            panel->control(2, 48, 1);
+            panel->control(2, 48, 0);
+        } else {
+            controller.requestPanelTune();
+        }
         disconnect(acceptance);
+        if (!losePanel) {
+            QTRY_VERIFY(tx.isTune() && mox->isMox());
+            // Allow the original off timer to expire while the new cycle
+            // owns the simulated station. It must leave that cycle alone.
+            QTest::qWait(350);
+            QVERIFY(tx.isTune() && model->isTune() && mox->isMox());
+            controller.releasePanelTune();
+            QTRY_VERIFY(!model->isTune());
+            QVERIFY(!mox->isMox() && !mox->isManualKey());
+            QVERIFY(tx.powerSliderLimitEnabled());
+            QCOMPARE(tx.power(), 40);
+            return;
+        }
         QVERIFY(lost);
         QCOMPARE(tunes.count(), 0);
+        if (!manualMox) {
+            QTRY_VERIFY_WITH_TIMEOUT(!model->isTune(), 1500);
+            QVERIFY(!mox->isMox() && !mox->isManualKey());
+            QVERIFY(!tx.isTune());
+            QVERIFY(tx.powerSliderLimitEnabled());
+            QCOMPARE(tx.power(), 40);
+            return;
+        }
         QVERIFY(!model->isTune());
         QCOMPARE(transitions.count(), 0);
         QVERIFY(mox->isMox() && mox->isManualKey());
@@ -4025,7 +4085,7 @@ int main(int argc, char** argv)
           {QStringLiteral("appletAndContainerAskWithoutOptimisticKey"),
            QStringLiteral("hostTuneReleasePressClearsTheButton"),
            QStringLiteral("hostPanelTuneConsent"),
-           QStringLiteral("hostPanelLostAtTuneAcceptancePreservesMox"),
+           QStringLiteral("hostPanelLostAtTuneAcceptance"),
            QStringLiteral("hostTwoToneAsksTheTakeQuestion"),
            QStringLiteral("hostVoxFollowsTheTransmitHolder")}},
          {QStringLiteral("layout"),
