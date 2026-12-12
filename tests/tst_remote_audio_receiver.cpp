@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original remote audio receiver integration tests.
 // Modification history (NereusSDR):
+//   2026-12-12: Verify native playout timestamps against the live queue.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Check callback audio through Opus receipt gaps.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include <QtTest>
@@ -2169,6 +2171,30 @@ private slots:
                  RemoteAudioReceiver::Fault::SpeakerStalled);
         receiver.stop();
         QCOMPARE(device->restartCount(), restartsAtStart + 1);
+    }
+
+    // The display needs the instant the newest packet will play. An
+    // average fill applied to that packet's end timestamp adds a sawtooth
+    // of up to a packet, which a fixed frame rate can sample repeatedly.
+    void matcherPlayoutMapsTheLiveQueue()
+    {
+        MatcherPlaybackRig rig(RemoteAudioProfile::Opus);
+        QVERIFY(rig.start());
+        QVERIFY(rig.run(4'000));
+        const auto initial = rig.device->matcherStats();
+        QVERIFY(initial && initial->controlActive);
+        for (int ms = 1; ms <= 200; ++ms) {
+            const qint64 consumed = rig.device->pumpedFrames();
+            QVERIFY(rig.tick());
+            const auto device = rig.device->matcherStats();
+            const auto playback = rig.telemetry();
+            QVERIFY(device && playback.playout);
+            QCOMPARE(playback.underflows, 0);
+            // A tick samples the queue, then runs any device callback.
+            const qint64 readAfterSample = rig.device->pumpedFrames() - consumed;
+            QCOMPARE(playback.playout->matcherFillFrames, device->queuedFrames + readAfterSample);
+            QCOMPARE(playback.playout->speakerQueuedFrames, 0);
+        }
     }
 
     // The normal startup hold and the deadline of a genuinely missing
