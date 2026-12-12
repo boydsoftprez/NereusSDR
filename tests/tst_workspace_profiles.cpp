@@ -815,6 +815,64 @@ private slots:
         QVERIFY(profiles.switchTo(twin.id).ok());
     }
 
+    void copyToWorkspaceSkipsAllDuplicateAppletsWithoutCreatingAnEmptyFrame()
+    {
+        ProfilesFixture f;
+        ContainerDocument radio = f.container(QStringLiteral("radio"), DockEdge::Left, HeaderMode::Shown);
+        ContentEntry rx = f.registry.makeEntry(QStringLiteral("applet:rx"));
+        rx.id = QStringLiteral("radio-rx");
+        radio.contents = {rx};
+        QVERIFY(f.commit({f.container(QStringLiteral("main"), DockEdge::Right, HeaderMode::Hidden), radio}));
+        WorkspaceProfiles profiles(f.settings, f.manager.get());
+        QVERIFY(profiles.load().ok());
+        const QString source = profiles.activeId();
+        const auto target = profiles.createFromCurrent(QStringLiteral("Other"));
+        QVERIFY(target.ok());
+        QVERIFY(profiles.switchTo(source).ok());
+        settle();
+        const auto before = profiles.profile(target.id)->workspace.containers;
+        QSignalSpy errors(&profiles, &WorkspaceProfiles::profileError);
+        QSignalSpy changes(&profiles, &WorkspaceProfiles::profilesChanged);
+        const auto copied = profiles.copyContainerTo(radio.id, target.id);
+        QCOMPARE(profiles.profile(target.id)->workspace.containers, before);
+        QCOMPARE(profiles.activeId(), source);
+        QCOMPARE(changes.count(), 0);
+        QCOMPARE(errors.count(), 1);
+        QCOMPARE(copied.status, WorkspaceProfiles::Status::Invalid);
+        QVERIFY(copied.error.contains(QStringLiteral("RX")));
+    }
+
+    void copyToOccupiedPlaceKeepsTheOriginalPositionAndBothIdentities()
+    {
+        ProfilesFixture f;
+        ContainerDocument panel = f.container(QStringLiteral("panel"), DockEdge::Right, HeaderMode::Shown);
+        panel.dockMode = DockMode::OverlayDocked;
+        panel.geometry = QRect(24, 24, 320, 210);
+        panel.geometryPane = QSize(1200, 800);
+        QVERIFY(f.commit({f.container(QStringLiteral("main"), DockEdge::Right, HeaderMode::Hidden), panel}));
+        WorkspaceProfiles profiles(f.settings, f.manager.get());
+        QVERIFY(profiles.load().ok());
+        const QString source = profiles.activeId();
+        const auto target = profiles.createFromCurrent(QStringLiteral("Twin"));
+        QVERIFY(target.ok());
+        QVERIFY(profiles.switchTo(source).ok());
+        settle();
+        const auto before = profiles.profile(target.id)->workspace.containers;
+        const auto result = profiles.copyContainerTo(panel.id, target.id);
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        const auto& after = profiles.profile(target.id)->workspace.containers;
+        QCOMPARE(after.size(), before.size() + 1);
+        QCOMPARE(after.first(before.size()), before);
+        const auto& copy = after.last();
+        QCOMPARE(copy.geometry, before.last().geometry);
+        QVERIFY(copy.id != before.last().id);
+        QVERIFY(copy.contents.first().id != before.last().contents.first().id);
+        QCOMPARE(profiles.activeId(), source);
+        QVERIFY(profiles.switchTo(target.id).ok());
+        settle();
+        QCOMPARE(f.store.snapshot().containers.size(), before.size() + 1);
+    }
+
     // The options menu's choice reaches the manager with the container's id.
     void copyToWorkspaceMenuSignalReachesTheManager()
     {
