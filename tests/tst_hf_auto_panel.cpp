@@ -43,6 +43,7 @@ private slots:
         QCOMPARE(power->value(), 42.0);
         QCOMPARE(swr->value(), 1.26);
         QTRY_VERIFY(status->text().contains(QStringLiteral("synthetic")));
+        QVERIFY(status->text().contains(QStringLiteral("report age")));
         QVERIFY(mode->text().contains(QStringLiteral("14.180")));
         QVERIFY(draft->text().contains(QStringLiteral("Preview")));
         QVERIFY(input.snapshot().isEmpty());
