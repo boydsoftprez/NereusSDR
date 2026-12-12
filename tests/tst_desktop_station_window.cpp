@@ -42,6 +42,7 @@
 #include "UnusedLoopbackPort.h"
 #include "gui/HostingSliceActions.h"
 #include "gui/MainWindow.h"
+#include "gui/hotkeys/devices/AndromedaPanel.h"
 
 #include "core/FFTRouter.h"
 #include "core/ReceiverManager.h"
@@ -1818,6 +1819,126 @@ private slots:
         QCOMPARE(tx->tuneButton()->text(), QStringLiteral("TUNE"));
         QVERIFY(!buttons->buttonState(Id::Tun));
         controller.stop();
+    }
+
+    void hostPanelTuneConsent_data()
+    {
+        QTest::addColumn<QString>("action");
+        for (const char* action : {"secondPress", "lostAfter", "lostBefore", "disconnected",
+                                   "lostDuringTake", "lostDuringStart", "rejected", "superseded",
+                                   "otherTune"}) {
+            QTest::newRow(action) << QString::fromLatin1(action);
+        }
+    }
+
+    // Issue #859. The simulated panel's TUNE returns before consent. Only
+    // that intent may be cancelled, including from a synchronous callback.
+    void hostPanelTuneConsent()
+    {
+        QFETCH(QString, action);
+        if (!QSslSocket::supportsSsl()) { QSKIP("Qt reports no working TLS backend."); }
+        bool lost = false;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("station.settings")));
+        MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+        RadioModel* model = window.radioModel();
+        model->setBoardForTest(HPSDRHW::Saturn);
+        model->configureStreamPool(5, 5, 192000);
+        model->setConnectionStateForTest(ConnectionState::Connected);
+        QVERIFY(model->addSlice(QStringLiteral("pan-0")) >= 0);
+        DesktopStationController controller(model, optionsFor(settings, directory.path()));
+        window.setDesktopStationController(&controller);
+        QVERIFY(controller.start(true));
+        auto* panel = window.findChild<AndromedaPanel*>();
+        auto* tx = window.findChild<TxApplet*>();
+        QVERIFY(panel && tx && tx->tuneButton());
+        const auto pressTune = [panel] {
+            panel->control(2, 48, 1);
+            panel->control(2, 48, 0);
+        };
+        QObject session;
+        const auto phone = admitPhone(*controller.server(), session,
+                                      QByteArrayLiteral("phone-device-id-for-panel-tune-1"));
+        QVERIFY(!phone.deviceId.isEmpty());
+        TransmitHolder* holder = controller.server()->transmitHolder();
+        TransmitHolder::KeyRequest key;
+        key.deviceId = phone.deviceId;
+        QCOMPARE(holder->askKey(key).verdict, KeyingVerdict::Admit);
+        auto& transmit = model->transmitModel();
+        QSignalSpy changes(&transmit, &TransmitModel::tuneChanged);
+        QSignalSpy keys(model->moxController(), &MoxController::txAboutToBegin);
+        pressTune();
+        QPointer<TakeTransmitDialog> question = window.findChild<TakeTransmitDialog*>();
+        QVERIFY(question && question->isVisible());
+        QVERIFY(holder->isHeldBy(phone.deviceId));
+        QCOMPARE(changes.count(), 0);
+
+        if (action == "lostBefore" || action == "disconnected") {
+            if (action == "lostBefore") {
+                panel->panelLost();
+            } else {
+                model->setConnectionStateForTest(ConnectionState::Disconnected);
+            }
+            QVERIFY(!question || !question->isVisible());
+            if (question) { question->accept(); } // a stale answer cannot take
+            QTRY_VERIFY(!question);
+            QCOMPARE(changes.count(), 0);
+            QVERIFY(holder->isHeldBy(phone.deviceId));
+            return;
+        }
+
+        if (action == "rejected" || action == "superseded") {
+            if (action == "rejected") { question->cancelButton()->click(); }
+            tx->tuneButton()->click();
+            QTRY_VERIFY(!question);
+            question = window.findChild<TakeTransmitDialog*>();
+            QVERIFY(question && question->isVisible());
+            panel->panelLost();
+            QVERIFY(question && question->isVisible());
+        }
+        if (action == "lostDuringTake") {
+            connect(holder, &TransmitHolder::changed, panel, [&] {
+                if (!lost && holder->isHeldBy(SliceOwnership::stationDevice())) {
+                    lost = true;
+                    panel->panelLost();
+                }
+            });
+        } else if (action == "lostDuringStart") {
+            connect(&transmit, &TransmitModel::tuneChanged, panel, [&](bool on) {
+                if (on && !lost) {
+                    lost = true;
+                    panel->panelLost();
+                }
+            });
+        }
+        question->takeButton()->click();
+        QTRY_VERIFY(!question);
+        QTRY_VERIFY(holder->isHeldBy(SliceOwnership::stationDevice()));
+        if (action == "lostDuringTake" || action == "lostDuringStart") {
+            QVERIFY(lost);
+            QCOMPARE(keys.count(), 0);
+            if (action == "lostDuringTake") { QCOMPARE(changes.count(), 0); }
+        } else {
+            QTRY_VERIFY(transmit.isTune());
+            if (action == "otherTune") {
+                // A later start can replace the cycle without an intervening off.
+                controller.requestTune(true);
+            }
+            if (action == "secondPress") {
+                pressTune();
+            } else {
+                panel->panelLost();
+            }
+            if (action == "rejected" || action == "superseded" || action == "otherTune") {
+                QVERIFY(transmit.isTune());
+                pressTune();
+                QVERIFY(transmit.isTune());
+                tx->tuneButton()->click();
+            }
+        }
+        QTRY_VERIFY(!model->isTune());
+        QVERIFY(!model->mox());
     }
 
     // Fix wave (hosting 2-TONE parity): while another device holds
@@ -3846,6 +3967,7 @@ int main(int argc, char** argv)
          {QStringLiteral("keying"),
           {QStringLiteral("appletAndContainerAskWithoutOptimisticKey"),
            QStringLiteral("hostTuneReleasePressClearsTheButton"),
+           QStringLiteral("hostPanelTuneConsent"),
            QStringLiteral("hostTwoToneAsksTheTakeQuestion"),
            QStringLiteral("hostVoxFollowsTheTransmitHolder")}},
          {QStringLiteral("layout"),

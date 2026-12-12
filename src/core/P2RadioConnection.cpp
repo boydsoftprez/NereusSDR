@@ -5094,7 +5094,7 @@ QByteArray P2RadioConnection::buildCmdHighPriorityPacket()
     const auto board = m_radioInfo.boardType == HPSDRHW::Unknown
         ? m_hardwareProfile.effectiveBoard : m_radioInfo.boardType;
     if (board == HPSDRHW::Saturn || board == HPSDRHW::SaturnMKII) {
-        // Saturn p2app InHighPriority.c reads the CAT listener port at bytes 1398–1399.
+        // Saturn sw_projects/P2_app/InHighPriority.c:145 [@4b0b76f] reads the CAT listener port at bytes 1398–1399.
         buf[1398] = static_cast<char>(m_frontPanelCatPort >> 8);
         buf[1399] = static_cast<char>(m_frontPanelCatPort & 0xff);
     }

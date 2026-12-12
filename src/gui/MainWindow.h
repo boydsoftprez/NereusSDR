@@ -1995,6 +1995,7 @@ private:
     std::unique_ptr<ControllerHost> m_controllerHost;
     std::unique_ptr<AndromedaPanel> m_andromedaPanel;
     void setupAndromedaPanel();
+    bool m_dispatchingPanelTune{false};
     std::unique_ptr<HotKeyStateFeed> m_hotKeyStateFeed;
     // After what it calls and reads, and reset first of them in ~MainWindow: a plugin's hold
     // has to go while the radio model can still hear it.

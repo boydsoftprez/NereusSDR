@@ -4,9 +4,11 @@
 #include "gui/hotkeys/HotKeyDispatcher.h"
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
 #include "gui/hotkeys/devices/AndromedaPanel.h"
+#include "core/ControlRanges.h"
 #include "core/hotkeys/HotKeyActionList.h"
 #include "core/P2RadioConnection.h"
 #include "gui/widgets/StatusToast.h"
+#include "gui/multidevice/TakeTransmitDialog.h"
 #include "models/FilterPresetStore.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -21,6 +23,16 @@
 namespace NereusSDR {
 namespace {
 const HotKeySource kAndromedaSource{HotKeySourceKind::Knob, QStringLiteral("Andromeda")};
+
+// Match the offset limits in RxApplet's RIT and XIT controls.
+constexpr int kRitXitLimitHz = 10'000;
+constexpr int kRitXitStepHz = 10;
+
+int adjustedRitXitHz(int hz, int steps)
+{
+    const qint64 proposedHz = qint64(hz) + qint64(steps) * kRitXitStepHz;
+    return static_cast<int>(std::clamp<qint64>(proposedHz, -kRitXitLimitHz, kRitXitLimitHz));
+}
 
 struct PanelState {
     bool shift{};
@@ -67,12 +79,24 @@ void MainWindow::setupAndromedaPanel()
     connect(m_radioModel, &RadioModel::connectionStateChanged, panel, followRadio);
     connect(m_radioModel, &RadioModel::currentRadioChanged, panel, followRadio);
     followRadio();
-    const auto releasePanel = [this, state] {
+    const auto releaseHostedTune = [this] {
+        const QPointer<DesktopStationController> controller(m_desktopStationController);
+        if (!controller) { return; }
+        QPointer<TakeTransmitDialog> question;
+        if (controller->panelTunePending()) { question = m_desktopTakeDialog; }
+        controller->releasePanelTune();
+        if (question) { question->close(); }
+    };
+    const auto releasePanel = [this, state, releaseHostedTune] {
+        const QPointer<MainWindow> self(this);
+        const bool localTune = state->tuneOwned;
+        *state = PanelState{};
+        releaseHostedTune();
+        if (!self) { return; }
         m_hotKeyDispatcher->releaseAll(kAndromedaSource);
-        if (state->tuneOwned && m_radioModel->transmitModel().isTune()) {
+        if (self && localTune && m_radioModel->transmitModel().isTune()) {
             m_radioModel->setTune(false);
         }
-        *state = PanelState{};
     };
     connect(panel, &AndromedaPanel::panelLost, this, releasePanel);
     connect(m_radioModel, &RadioModel::connectionStateChanged, panel, [this, releasePanel] {
@@ -111,8 +135,20 @@ void MainWindow::setupAndromedaPanel()
             press(QStringLiteral("tx.hold"));
         }
     };
-    const auto tune = [this, state, press] {
+    const auto tune = [this, state, press, releaseHostedTune] {
         const bool wasOn = m_radioModel->transmitModel().isTune();
+        if (desktopHosting()) {
+            if (m_desktopStationController->panelTunePending()) {
+                releaseHostedTune();
+                return;
+            }
+            if (wasOn && !desktopOwnsTransmit()) { return; }
+            const QPointer<MainWindow> self(this);
+            m_dispatchingPanelTune = true;
+            press(QStringLiteral("tx.tune"));
+            if (self) { m_dispatchingPanelTune = false; }
+            return;
+        }
         if (wasOn && !state->tuneOwned) { return; }
         press(QStringLiteral("tx.tune"));
         state->tuneOwned = !wasOn && m_radioModel->transmitModel().isTune();
@@ -178,16 +214,19 @@ void MainWindow::setupAndromedaPanel()
             } else if (number == 2 || number == 4) {
                 auto* target = m_radioModel->sliceById(number == 2 ? 0 : 1);
                 if (target && m_hotKeyTargets->sliceRefusal(target).isEmpty()) {
-                    target->setAgcThreshold(std::clamp(target->agcThreshold() + value, -140, 120));
+                    const qint64 deltaDb = qint64(value) * ControlRanges::kAgcThresholdStepDb;
+                    target->setAgcThreshold(static_cast<int>(std::clamp<qint64>(
+                        target->agcThreshold() + deltaDb, ControlRanges::kAgcThresholdMinDb,
+                        ControlRanges::kAgcThresholdMaxDb)));
                 }
             } else if (mayChangeSlice && number == 5) {
                 slice->setFilter(slice->filterLow(), slice->filterHigh() + value * 50);
             } else if (mayChangeSlice && number == 6) {
                 slice->setFilter(slice->filterLow() + value * 50, slice->filterHigh());
             } else if (mayChangeSlice && number == 9) {
-                slice->setRitHz(slice->ritHz() + value * 10);
+                slice->setRitHz(adjustedRitXitHz(slice->ritHz(), value));
             } else if (mayChangeSlice && number == 10) {
-                slice->setXitHz(slice->xitHz() + value * 10);
+                slice->setXitHz(adjustedRitXitHz(slice->xitHz(), value));
             } else if (number == 11) {
                 if (state->multifunction == 0) {
                     turn(QStringLiteral("volume.up"), QStringLiteral("volume.down"), value);
