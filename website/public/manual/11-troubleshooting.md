@@ -2,6 +2,13 @@
 
 Start with the indicator or message that changed. Check whether the problem is on this device, the shared Core, or the radio link before changing settings. For shared receiver and transmit access, use the ownership steps in [chapter 8](08-shared-core.md); another device's slice can be visible while remaining read-only.
 
+## The Linux AppImage stops before the splash screen
+
+Launch the AppImage from a terminal to see the error. If it reports a missing
+`libOpenGL.so.0` on Debian or Ubuntu, run `sudo apt install libopengl0` and
+start the AppImage again. This library belongs on the computer running the
+desktop. A headless Core does not need it.
+
 ## The desktop cannot connect to the radio
 
 1. Open **Radio > Connections…** (or **Manage Radios…** in a radio-panel window) and follow the [connection flow for this window](01-desktop-connect.md). In **Connections**, scan for and select the radio, then click its **Connect** button. A dedicated remote window using **Manage Radios…** can open **This Core** instead; inspect that Core's radio and link state.
@@ -12,6 +19,14 @@ Start with the indicator or message that changed. Check whether the problem is o
 
 Do not infer that a radio is connected merely because the application opened. The spectrum and radio status indicators should update after connection.
 
+## The desktop could not take ownership of this Core profile
+
+If you see **No Core answered** with a local `nereusd-control` path at launch, check for another copy of NereusSDR on this computer. The desktop checks local profile ownership even when your radio uses a remote Core. The remote station may still be connected in the first window.
+
+- To keep using the first window, choose **Quit** in the new copy.
+- To switch builds, wait until the station is idle. Quit the first copy normally, let it finish saving and choose **Retry** in the new copy.
+- If you run a separate local Core, check which account, configuration and profile it uses. Leave its files in place. If the error persists, save the message and the build versions for a support report.
+
 ## NereusSDR says the profile is in use on another computer
 
 A profile folder that came from another computer, after a crash there or from a backup, can still be marked as in use on that computer.
@@ -20,6 +35,12 @@ A profile folder that came from another computer, after a crash there or from a 
 - If the folder is on a network drive, or on a kind of disk NereusSDR does not recognize, the window names the other computer and offers **Take Over** or **Quit**. **Quit** is the default. If NereusSDR is running on the other computer, quit it there first. Choose **Take Over** only when it is not running there.
 - A Core does not ask. It stops, and its log names the other computer and the profile's lock file. Stop NereusSDR on the other computer, or, if it is not running there, move that file aside and start the Core again.
 - If NereusSDR could not remove the mark, or could not read which computer set it, the message names the file. Quit NereusSDR wherever it is running, then try again. If it is not running anywhere, move that file aside and start NereusSDR again.
+
+## An external meter is blank or the adapter is missing
+
+- For [HF-Auto](09-tools.md#try-the-hf-auto-meter-on-the-desktop), run **Demo** to check the display. A demo does not check the serial cable. Stop playback and select the tuner input. For a local tuner, close any other application holding its port. For a Core tuner, confirm the station owner configured the port and your connection is paired. A missing power or SWR value can mean the report was too old or ambiguous.
+- For [WaveNode](09-tools.md#compare-radio-and-wavenode-readings), match the provider and sensor number. On a local Core, check **Tools > Meter Data Sources (MMIO)… > Values received**. For a remote provider, check the source on the station computer. A missing or stale reading is different from zero watts.
+- For [USB band output](17-hardware-antennas-calibration.md#send-band-data-to-a-usb-adapter), check the board, adapter location, USB permissions and driver on the computer where the adapter is plugged in. **This computer** and **Core** keep separate selections. Leave external equipment disconnected while checking the output.
 
 ## The iPhone cannot reach its Core
 

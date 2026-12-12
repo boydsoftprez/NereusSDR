@@ -43,7 +43,8 @@ the frequency display. Use explicit units when moving between MHz and kHz to
 avoid an unintended interpretation.
 
 For an unknown signal, click its position in the spectrum or waterfall.
-A short click tunes the active slice to the nearest selected tuning step.
+By default a short click tunes the active slice to the nearest selected step.
+To tune directly to the clicked frequency, clear **View > Snap click-tune to step**. The wheel still uses your step.
 Dragging empty space pans the view; dragging inside a receiver's passband,
 or near its center line, selects that receiver and slides it. Dragging a VFO
 flag sideways tunes its slice. The gesture table in [the window chapter](02-desktop-window.md)
@@ -53,8 +54,8 @@ For small corrections, use the wheel over the VFO frequency field or over an
 empty area of the band. The RX applet's **STEP** arrows move through the
 available step choices and wrap at the ends. The step button in the flag's
 **X/RIT** page cycles choices too. Choose a small step for fine alignment and
-a larger step for band exploration. The step controls the increment and
-click rounding; it does not change the receive filter width. Each slice keeps
+a larger step for band exploration. The step controls the increment and, when enabled,
+click rounding. Filter width stays the same. Each slice keeps
 one step on every band.
 
 If a change is refused, check the lock icon and ownership text. Unlock a slice
@@ -62,6 +63,40 @@ you control, or request **Take control** for one you only hear. Check the
 Core's message when the requested frequency requires moving a shared receive
 window. Changing a local display is not proof that the Core accepted a radio
 retune: use the final frequency and received audio as confirmation.
+
+With **View → Show Band Plan Edges** and **Limit Tuning to Band Plan Edges**
+enabled, tuning stops at the outer edges of the current band-plan range.
+The panadapter **B** button fits the band, shows its edges and enables the
+tuning limit. Click it again to release the limit while keeping the current
+view. On a local receiver, B selects the smallest supported sample rate that
+covers the band within 92% of the receive sample rate. If the widest supported rate only covers part
+of the band, the view follows the VFO as it approaches an edge. The band
+buttons and band-stack recalls can still select a different band. Nereus
+remembers B mode separately for each band and panadapter. It restores the
+saved mode when you return to a band or when the receiver is ready after restart. The
+footer shows the confirmed sample rate for three seconds when B is
+activated or the receive rate changes. With B off, manual zoom-out keeps the current rate unless you enable
+**View → Use highest sample rate on manual zoom out**. Protocol 1
+changes the shared rate for the radio. Turning B back on selects the rate
+for the current band again.
+When **CTUN** is also enabled, tuning stops at the edge of the current
+receiver window if it comes first. Move the pan deliberately to reach
+frequencies beyond that window.
+
+### Center on a signal with Zero Beat
+
+Add **0 Beat** from the container buttons or assign **Zero Beat** a shortcut.
+It has no key assigned initially. Select a slice you control and put the
+signal in its passband before pressing the button. The Core uses four
+spectrum frames to locate the strongest signal. A stronger nearby signal
+can pull the correction away from the one you want.
+
+By default the correction moves the VFO. To leave the transmit frequency
+alone, enable **Zero Beat - RIT** in **File > Settings… > General > Options**.
+Check the RIT indicator and offset after the correction. A stored offset
+with RIT off does not shift the result. If you change the receiver while
+the measurement runs, wait for the new view to settle and try again.
+Remote operation requires a Core with Zero Beat support.
 
 ## Change bands and inspect the recalled state
 
@@ -129,6 +164,24 @@ Use **View > Band Plan** to select a shown plan and its label size, from Off
 through Huge. Check the highlighted segment and frequency scale. A band-plan
 label is operating context; it does not choose your receive mode or grant TX
 permission. Keep it legible without obscuring the passband.
+
+## Use an ANAN front panel
+
+In a local radio window, open **Settings > Keys and Controllers > Knobs**
+and select **Andromeda / G2-V2**. Choose **USB Andromeda** and its serial
+port for any radio model. For a network panel or emulator, choose
+**G2-V2 TCP** and set its listener address, panel IP address and port. The
+default TCP port is 31001. The listener also works without a connected radio.
+A physical Saturn radio receives the listener port through Protocol 2.
+Turn on **Enable controller**. Changes take effect directly. Input starts
+after the panel identifies itself. The panel follows the keyboard shortcuts
+master switch.
+
+Turn the main VFO to tune. The standard controls include receiver volume,
+AGC-T, filter edges, RIT/XIT offsets, band and mode selection, VFO copy,
+receiver selection, lock and CTUN. The first softkey advances the menu.
+The multifunction button cycles the encoder between volume, tuning and
+zoom. Select a switch, encoder ring, or push switch on the diagram to open its assignments in the panel display. The first choice shows the default action. USB and TCP assignments are saved separately.
 
 ## Select the mode before the filter
 
@@ -205,6 +258,12 @@ click for receive-only filter selection.
 | **RXL** | On the flag's **DSP** tab. Evens out station loudness on a voice net. Right-click for its mode and levels. See [Even out station loudness with RXL](13-receiver-dsp.md#even-out-station-loudness-with-rxl). |
 | **AUTO** | Derive AGC-T adjustment from the measured noise floor. In the RX applet, right-click **AUTO** to open **File > Settings... > DSP > AGC/ALC**; a left-click still turns it on and off. |
 | **SQL** and threshold | Switch the SSB-style squelch and set its threshold on a 0 to 100 scale. Check this when spectrum is active but audio is absent. |
+
+A receiver with no chosen threshold starts at its configured gain. The
+slider shows the corresponding threshold. If you save a manual threshold,
+including −20, that choice is recalled for the band. If the receiver sounds
+quiet after a band change, check the slice mute button, AF, AUTO and the
+recalled threshold before changing gain.
 
 AF and AGC-T solve different problems. If audio is simply too loud, adjust
 AF or output volume. If background noise is being raised between signals,

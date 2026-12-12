@@ -1,0 +1,99 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Upgrading to NereusSDR 2026.12.1 | NereusSDR</title><link rel="canonical" href="https://nereussdr.com/guides/upgrading-to-2026.12.1.html"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="stylesheet" href="/assets/css/site.css"><link rel="stylesheet" href="/manual/manual.css"></head><body><a class="skip-link" href="#content">Skip to chapter</a><div class="manual-shell"><nav class="manual-nav" aria-label="Manual chapters"><a class="manual-brand" href="/">NereusSDR</a><a href="/">Home</a><p class="manual-draft">User manual<br>NereusSDR 2026.12.1</p><details open><summary>Browse all chapters</summary><a href="/manual/index.html">NereusSDR User Manual</a><a href="/manual/01-desktop-connect.html">Install, connect, and check desktop audio</a><a href="/manual/02-desktop-window.html">Get to know the desktop window</a><a href="/manual/03-receive.html">Tune and receive</a><a href="/manual/04-slices.html">Slices, receiver windows, and panadapters</a><a href="/manual/05-transmit.html">Set up and transmit</a><a href="/manual/06-iphone-connect.html">Connect an iPhone to a Core</a><a href="/manual/07-iphone-operate.html">Operate from an iPhone</a><a href="/manual/08-shared-core.html">Share a Core with other devices</a><a href="/manual/09-tools.html">Digital audio and external applications</a><a href="/manual/10-customize.html">Display, meters, and desktop layout</a><a href="/manual/11-troubleshooting.html">Troubleshoot operation</a><a href="/manual/12-reference.html">Control reference</a><a href="/manual/13-receiver-dsp.html">Receiver DSP and filter setup</a><a href="/manual/14-voice-profiles.html">Voice processing and profiles</a><a href="/manual/15-rade-freedv.html">RADE and FreeDV Reporter</a><a href="/manual/16-spots-reporters.html">Spots and reporters</a><a href="/manual/17-hardware-antennas-calibration.html">Radio hardware, antennas, and calibration</a><a href="/manual/18-puresignal-diversity.html">PureSignal and diversity</a><a href="/manual/19-amplifiers-tuners.html">Amplifiers and tuners</a><a href="/manual/20-phone-preferences.html">Phone preferences and session care</a><a href="/manual/21-recordings.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a></details><details open><summary>How-to guides</summary><a href="/guides/install-core-sbc.html">Fresh Raspberry Pi or Armbian Core install</a><a href="/guides/tx-eq-cfc.html">Transmitter EQ and CFC</a><a href="/guides/recordings-and-spectrum-recorder.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a><a href="/guides/upgrading-to-2026.10.0.html">Upgrading to NereusSDR 2026.10.0</a><a href="/guides/upgrading-to-2026.10.1.html">Upgrading to NereusSDR 2026.10.1</a><a href="/guides/upgrading-to-2026.10.2.html">Upgrade note for the earlier 2026.10.2 candidate</a><a href="/guides/upgrading-to-2026.11.0.html">Upgrading to NereusSDR 2026.11.0</a><a href="/guides/upgrading-to-2026.12.0.html">Upgrading to NereusSDR 2026.12.0</a><a href="/guides/upgrading-to-2026.12.1.html" aria-current=page>Upgrading to NereusSDR 2026.12.1</a><a href="/guides/contributing-with-ai.html">Contribute to NereusSDR with AI</a><a href="/guides/remote-access.html">NereusSDR rendezvous</a></details></nav><main id="content"><h1 id="upgrading-to-nereussdr-2026121">Upgrading to NereusSDR 2026.12.1</h1><details class="page-contents" open><summary>On this page</summary><ol><li><a href="#update-the-station-while-it-is-idle">Update the station while it is idle</a></li><li><a href="#decide-how-the-next-slice-opens">Decide how the next slice opens</a></li><li><a href="#try-a-layout-without-moving-your-saved-panels">Try a layout without moving your saved panels</a></li><li><a href="#check-audio-without-changing-your-microphone-profile">Check audio without changing your microphone profile</a></li><li><a href="#connect-optional-equipment">Connect optional equipment</a></li><li><a href="#check-roundtable-on-iphone-or-ipad">Check Roundtable on iPhone or iPad</a></li></ol></details>
+<p>Use this checklist when moving a station from 2026.12.0. Coming from an
+earlier version? Read the <a href="/guides/upgrading-to-2026.12.0.html">previous upgrade guide</a>
+first, especially the disk requirements for the Digital Spectrum Recorder.</p>
+<h2 id="update-the-station-while-it-is-idle">Update the station while it is idle</h2>
+<ol>
+<li>Close the console normally to save your changes. Back up your settings
+and microphone profiles, including the settings on a separate Core.</li>
+<li>Update the Core and desktop together. Reconnect to your usual Core and
+check both versions. An older Core can leave controls unavailable or
+readings blank. The iPhone and iPad app updates separately.</li>
+<li>Start on a familiar signal with the speaker level low. Check the active
+slice, mute, audio output and <strong>AGC-T</strong> before raising the volume.
+A receiver with no chosen threshold keeps its configured gain and the
+slider reflects it. This can sound louder on a fresh profile. A saved
+threshold, including −20, still counts. Return to a band you use often
+and check that its setting comes back.</li>
+</ol>
+<h2 id="decide-how-the-next-slice-opens">Decide how the next slice opens</h2>
+<p>Open <strong>File &gt; Settings... &gt; General &gt; New Slice</strong>. These choices belong to
+the Core and affect new slices in every window on it. Existing slices keep
+their settings.</p>
+<ul>
+<li>Leave <strong>Band</strong> alone to open on the current frequency. Picking a band uses
+its usual frequency and mode unless you choose a mode. A change of mode
+selects its usual filter. The slice keeps its receiver's sample rate.</li>
+<li>Leave noise reduction settings inherited to follow the source slice. Use
+<strong>Restore inherited value</strong> to undo one override or <strong>Reset to default
+settings</strong> for the whole page.</li>
+<li>Click <strong>+RX</strong> to check your choices. Lock, mute, RIT and XIT
+start off by default. Check their individual selections if a new slice
+inherits an offset or opens muted.</li>
+</ul>
+<p>Press <strong>B</strong> on the panadapter to fit the band and select a suitable sample
+rate. The panadapter remembers the rate by band. <strong>View &gt; Use highest sample
+rate on manual zoom out</strong> starts off. Clear <strong>View &gt; Snap click-tune to step</strong>
+to tune between steps. For a nearby carrier, add <strong>0 Beat</strong> from the <strong>VFOs</strong>
+group in <strong>Other buttons</strong>. It uses four readings from the Core to find the
+strongest nearby signal.</p>
+<h2 id="try-a-layout-without-moving-your-saved-panels">Try a layout without moving your saved panels</h2>
+<ol>
+<li>Choose <strong>Containers &gt; Manage Workspace Profiles… &gt; New &gt; Blank Canvas</strong>.
+This workspace starts without a built-in panadapter.</li>
+<li>Open <strong>Containers &gt; New Container...</strong>, select <strong>Panadapter</strong> under
+<strong>Available</strong>, click <strong>Add →</strong>, then <strong>Apply</strong>. Try adding a meter or
+<strong>PureSignal Bench</strong> beside it. New panels look for open space. Shorten
+a panel and scroll to reach the last control.</li>
+<li>Right-click a container and choose <strong>Copy to Workspace</strong> to reuse it.
+<strong>Containers &gt; Tidy Canvas</strong> fits visible free panels where possible.
+Docked panels and separate windows stay put. Turn on <strong>Scale Canvas to
+Window</strong> if you want the layout to follow window size.</li>
+</ol>
+<h2 id="check-audio-without-changing-your-microphone-profile">Check audio without changing your microphone profile</h2>
+<ul>
+<li><strong>Tools &gt; Audio Chain…</strong> shows peak levels through the receive and transmit
+stages. The display makes no automatic adjustments to receive gain or EQ.</li>
+<li><strong>Tools &gt; RX Equalizer…</strong> starts off. Choose graphic or parametric EQ.
+<strong>Edit slice override</strong> keeps changes local to that slice. <strong>Bypass this
+slice</strong> lets you compare. Turn on <strong>Spectrum</strong> for a live trace in the
+parametric editor. On a directly connected desktop, <strong>TX Audio Check</strong> in
+the TX editor displays the microphone spectrum while receiving. It requires
+VOX off and blocks transmit while active.</li>
+<li><strong>Tools &gt; TX Audio Guards…</strong> offers separate switches for microphone drive,
+TX EQ, CFC and compressor. Each starts off. The trims are temporary. On a
+remote station, <strong>Reset temporary trims</strong> requires current transmit control
+and fresh Core readings.</li>
+<li><strong>RF Power</strong> is a relative drive setting. Read measured power on a meter.
+In <strong>Tools &gt; WaveNode…</strong>, select a compatible station MMIO source and
+sensor. Check the status for missing or stale readings.</li>
+</ul>
+<p>If a TCI program requests transmit from a window without transmit control,
+a notice explains the refusal. <strong>Take transmit</strong> uses the normal consent
+process. Taking control later does not replay that request.</p>
+<h2 id="connect-optional-equipment">Connect optional equipment</h2>
+<p>On a directly connected desktop, open <strong>File &gt; Settings... &gt; Keys and
+controllers &gt; Knobs &gt; Andromeda / G2-V2</strong>. Choose <strong>USB Andromeda</strong> or
+<strong>G2-V2 TCP</strong> to match your panel. Check the connection while receiving.</p>
+<p>For <strong>USB BCD output</strong>, follow the <a href="/manual/17-hardware-antennas-calibration.html#send-band-data-to-a-usb-adapter">adapter setup</a>.
+Windows uses the FTDI D2XX driver. macOS and Linux need direct USB access.
+The <a href="/guides/install-core-sbc.html">SBC guide</a> covers Linux permissions. Physical
+adapter operation still needs field verification.</p>
+<p><strong>Selecting an adapter can drive its pins immediately.</strong> Disconnect amplifiers,
+relays and other station equipment first. On a paired desktop, <strong>This computer</strong>
+and <strong>Core</strong> control independent outputs. The Core can keep driving its adapter
+after the desktop closes. Choose the location, check <strong>Enable BCD</strong>, click
+<strong>Refresh</strong> and select the band source before choosing the serial number.</p>
+<p><strong>Tools &gt; HF-Auto…</strong> shows read-only status from a local tuner or a paired Core. Try <strong>Demo</strong> without
+hardware. <strong>Capture…</strong> records a local serial stream for <strong>Replay…</strong>. Keep
+captures private. Readings still need comparison against the tuner's display.
+The <a href="/manual/09-tools.html#try-the-hf-auto-meter-on-the-desktop">HF-Auto walkthrough</a>
+covers paired Core input, missing readings and how to report a comparison.</p>
+<h2 id="check-roundtable-on-iphone-or-ipad">Check Roundtable on iPhone or iPad</h2>
+<p>On iPhone, drag the Roundtable sheet up. <strong>LIVE</strong> and <strong>SAVE</strong> move up
+together in the waterfall. When both no longer fit, they disappear so
+you can still read the frequency scale. Lower the sheet to bring them
+back. Close and reopen it to check the saved height.</p>
+<p>On iPhone and iPad, the tune row disappears on your current frequency.
+Watch the time labels scroll with the live waterfall.</p>
+<div class="page-next"></div></main></div></body></html>

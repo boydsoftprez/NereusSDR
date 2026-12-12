@@ -101,7 +101,10 @@ covers paired Core input, missing readings and how to report a comparison.
 
 ## Check Roundtable on iPhone or iPad
 
-With the matching app, resize the Roundtable sheet and reopen it to check
-the saved height. The tune row disappears on your current frequency. Look
-for **LIVE** and **SAVE** above the sheet and watch the time labels scroll
-with the live waterfall.
+On iPhone, drag the Roundtable sheet up. **LIVE** and **SAVE** move up
+together in the waterfall. When both no longer fit, they disappear so
+you can still read the frequency scale. Lower the sheet to bring them
+back. Close and reopen it to check the saved height.
+
+On iPhone and iPad, the tune row disappears on your current frequency.
+Watch the time labels scroll with the live waterfall.

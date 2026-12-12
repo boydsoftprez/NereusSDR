@@ -216,7 +216,9 @@ does not update the mobile app.
 - **Set the iPhone panel height.** Drag the grab bar and the panel
   remembers that height across launches. Tap to switch between your
   height and full height, or drag well below the smallest height to
-  close it. **LIVE** and **SAVE** move above the panel when space allows.
+  close it. **LIVE** and **SAVE** move up together within the waterfall.
+  When space runs out, both hide to keep the frequency scale readable.
+  Lower the panel to bring them back.
   A flag, tag, talker card or dBm arrow that would be cut in half hides
   completely, so a drag in that space moves the band. The talker card
   stays in place as reports arrive or expire.
