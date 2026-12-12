@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Preserve the pending TUNE off until a new cycle adopts it.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Guard tagged TUNE cancellation during acceptance over MOX.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Refresh filter-dependent AGC-T on early band recall.
@@ -3683,9 +3685,14 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     connect(m_moxController, &MoxController::requestAccepted, this,
             [this](const KeyerIdentity& requester, quint64 generation, bool requestedOn) {
         if (!m_isTuning && !m_pendingTuneOff) { return; }
-        if (requester.requestTag == m_tuneCycleKeyer.requestTag) {
+        // A second TUNE can be cancelled synchronously at acceptance.
+        // Keep the original off and its settle timer valid until setTune
+        // actually adopts the cycle. A successful start advances its serial.
+        const bool adoptingOff = m_tuneCycleGuarded && m_pendingTuneOff
+            && requestedOn && m_tuneStartObserving == requester.requestTag;
+        if (requester.requestTag == m_tuneCycleKeyer.requestTag || adoptingOff) {
             m_tuneAcceptedGeneration = generation;
-        } else if (m_tuneCycleGuarded && m_pendingTuneOff && !m_tuneStartObserving) {
+        } else if (m_tuneCycleGuarded && m_pendingTuneOff) {
             // A CAT TUNE already turning off is finished, not dropped: the
             // newer intent is not a TUNE, so nothing else would turn the
             // tone off, put the mode and power back or release the manual
@@ -33665,8 +33672,8 @@ void RadioModel::setTune(bool on)
             if (!lifetime) { return; }
             if (!refusal.isEmpty()) { emit tuneRefused(refusal.text); return; }
         }
-        // Read before the start is reported: a guarded cycle's handler clears
-        // the off for any other requester, this start included.
+        // A successful restart during the prior off must key again even
+        // when receipt of the new request interrupts the return to RX.
         const bool pendingOff = m_pendingTuneOff;
         const auto previous = std::exchange(m_tuneStartObserving, requester.requestTag);
         const quint64 generation = m_moxController->observeAcceptedRequest(requester, true);
