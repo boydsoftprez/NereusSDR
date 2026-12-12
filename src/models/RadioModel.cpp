@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Read back Setup Max Gain before persisting AGC-T.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Synchronize the AGC-T cache on guarded RF gain readback.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Save the chosen slice memory across delayed SWL band saves.
@@ -19549,7 +19551,7 @@ void RadioModel::runOnDspWorkerFromLane(RxDspWorker* worker, const std::function
 // handler neither turns auto AGC off nor calls WDSP again, as before.
 void RadioModel::syncRfGainFromAgcTop(SliceModel* slice, RxChannel* channel, bool scheduleSave)
 {
-    slice->m_agcThresholdStale = false;
+    slice->m_agcThresholdStale = slice->m_maxGainAwaitingThreshold;
     const quint64 serial = ++m_agcReadbackSerial[slice];
     const QPointer<RxChannel> source(channel);
     channel->requestAgcReadBack(slice, [this, slice, source, serial, scheduleSave](double top, double threshold) {
@@ -19557,6 +19559,7 @@ void RadioModel::syncRfGainFromAgcTop(SliceModel* slice, RxChannel* channel, boo
         if (!source || m_agcReadbackSerial.value(slice) != serial) {
             return;
         }
+        const bool resolvingMaxGain = slice->m_maxGainAwaitingThreshold;
         if (!slice->hasAgcThreshold()) {
             const QScopedValueRollback<bool> syncing(m_syncingAgc, true);
             const int slider = qRound(threshold);
@@ -19564,18 +19567,17 @@ void RadioModel::syncRfGainFromAgcTop(SliceModel* slice, RxChannel* channel, boo
             slice->setAgcThreshold(slider);
         }
         const int rfGain = static_cast<int>(std::round(top));
-        if (slice->rfGain() != rfGain) {
+        const bool gainChanged = slice->rfGain() != rfGain;
+        if (gainChanged) {
             const bool wasSyncing = m_syncingAgc;
             m_syncingAgc = true;
             slice->setRfGain(rfGain);
             m_syncingAgc = wasSyncing;
-            // The slice keeps the RF gain the new threshold gives, so it comes
-            // back as the user left it. The save the caller scheduled captured
-            // the slice's values before this lane readback landed. The AUTO
-            // tick passes false: its writes schedule no save.
-            if (scheduleSave) {
-                scheduleSettingsSave(slice);
-            }
+        }
+        // Replace the pending gain even when the top rounded to the same
+        // value. AUTO ticks still request no save.
+        if (resolvingMaxGain || (gainChanged && scheduleSave)) {
+            scheduleSettingsSave(slice);
         }
     });
 }
@@ -21559,14 +21561,24 @@ bool RadioModel::restoreBandMemory(SliceModel* slice, Band band,
 {
     const int id = slice->sliceIndex();
     std::optional<int> threshold = slice->storedAgcThreshold(band);
-    if (!threshold && slice->hasAgcThreshold()) {
+    const auto gain = slice->pendingMaxGain(band);
+    if (!threshold && !gain && slice->hasAgcThreshold()) {
         threshold = slice->agcThreshold();
     }
     const bool maySave = m_role != Role::Remote && !sliceKeysAreHeld(id);
     {
         const QScopedValueRollback<int> restoring(m_restoringBandSettingsSliceId, id);
         if (!restore()) { return false; }
-        if (maySave && threshold) {
+        if (maySave && gain) {
+            // Reapply after the filter and session RF gain, even if the
+            // Max Gain control already displayed this value on both bands.
+            if (RxChannel* channel = m_wdspEngine->rxChannel(id)) {
+                slice->m_hasAgcThreshold = false;
+                slice->m_maxGainAwaitingThreshold = true;
+                channel->setAgcTop(*gain);
+                syncRfGainFromAgcTop(slice, channel, false);
+            }
+        } else if (maySave && threshold) {
             const QScopedValueRollback<bool> syncing(m_syncingAgc, true);
             slice->setAgcThreshold(*threshold);
             if (RxChannel* channel = m_wdspEngine->rxChannel(id)) {
@@ -27600,14 +27612,17 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
         scheduleSettingsSave(slice);
     });
 
-    // From Thetis v2.10.3.13 setup.cs:9011 — max gain
+    // Thetis setup.cs:9042-9050 and radio.cs:1022-1033 [v2.10.3.15].
+    // Max Gain changes the same WDSP top as RF gain (wcpAGC.c:504-532).
     connect(slice, &SliceModel::agcMaxGainChanged, this, [this, slice](int dB) {
         RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex());
         if (rxCh && rxCh->agcMaxGain() != dB) {
-            // A pending RF gain reply describes the previous max_gain.
-            ++m_agcReadbackSerial[slice];
-            slice->m_agcThresholdStale = true;
             rxCh->setAgcMaxGain(dB);
+            if (m_restoringBandSettingsSliceId != slice->sliceIndex()) {
+                slice->m_hasAgcThreshold = false;
+                slice->m_maxGainAwaitingThreshold = true;
+                syncRfGainFromAgcTop(slice, rxCh, true);
+            }
         }
         scheduleSettingsSave(slice);
     });
@@ -28233,7 +28248,7 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
                 const int threshInt = static_cast<int>(std::round(thresh));
                 source->cacheAgcThresholdReadback(threshInt);
                 slice->m_agcThresholdStale = false;
-                if (slice->agcThreshold() != threshInt) {
+                if (!slice->hasAgcThreshold() || slice->agcThreshold() != threshInt) {
                     const bool wasSyncing = m_syncingAgc;
                     m_syncingAgc = true;
                     slice->setAgcThreshold(threshInt);
@@ -31330,7 +31345,11 @@ void RadioModel::materializePendingBandSettings(int sliceId)
     m_materializingPendingBandSettings = true;
     const auto clearMaterializing = qScopeGuard([this] { m_materializingPendingBandSettings = false; });
     for (auto it = pending.cbegin(); it != pending.cend(); ++it) {
-        settings.setValue(it.key(), it.value());
+        if (it.value().isValid()) {
+            settings.setValue(it.key(), it.value());
+        } else if (settings.contains(it.key())) {
+            settings.remove(it.key());
+        }
     }
 }
 
