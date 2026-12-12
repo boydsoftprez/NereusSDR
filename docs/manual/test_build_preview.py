@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -69,7 +70,32 @@ class RendererTest(unittest.TestCase):
                 'install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'upgrading-to-2026.12.1', 'contributing-with-ai', 'remote-access')} | {'roundtable/api.html'}
             self.assertEqual(set(pages), expected)
             self.assertEqual(len(pages), 34)
+            site = ROOT / 'website/public'
+            sitemap = ET.parse(site / 'sitemap.xml')
+            listed = [el.text for el in sitemap.iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]
+            self.assertCountEqual(
+                [url for url in listed if urlsplit(url).path.startswith(('/manual/', '/guides/', '/roundtable/'))],
+                ['https://nereussdr.com/' + ('manual/' if name == 'manual/index.html' else name)
+                 for name in pages])
+            version = '2026.12.1'
+            current = f'/guides/upgrading-to-{version}.html'
+            index = (output / 'manual/index.html').read_text()
+            self.assertIn(f'This manual covers NereusSDR {version}.', index)
+            self.assertIn(f'<a href="{current}">{version} upgrade guide</a>', index)
+            # Validate the currently visible and pending operator links,
+            # including section links which change when a heading changes.
+            home = Page((site / 'index.html').read_text().replace('{{VERSION}}', version))
+            self.assertIn(current, home.links)
+            for link in home.links:
+                parsed = urlsplit(link)
+                if parsed.netloc or not parsed.path.startswith(('/manual/', '/guides/')):
+                    continue
+                route = parsed.path.lstrip('/') + ('index.html' if parsed.path.endswith('/') else '')
+                self.assertIn(route, pages, link)
+                if parsed.fragment:
+                    self.assertIn(unquote(parsed.fragment), pages[route].ids, link)
             for route, page in pages.items():
+                self.assertIn(f'User manual<br>NereusSDR {version}', (output / route).read_text(), route)
                 self.assertEqual(page.canonical, ['https://nereussdr.com/' + route])
                 self.assertEqual(page.styles, ['/assets/css/site.css', '/manual/manual.css'])
                 self.assertIn('/favicon.ico', page.icons)
@@ -244,7 +270,7 @@ class RendererTest(unittest.TestCase):
             result = render(RENDERER, Path(directory))
             self.assertEqual(result.returncode, 0, result.stderr)
             index = Path(directory) / 'index.html'
-            self.assertIn('User manual<br>NereusSDR 2026.12.0', index.read_text())
+            self.assertIn('User manual<br>NereusSDR 2026.12.1', index.read_text())
             self.assertEqual(Page(index.read_text()).styles, ['site.css', 'manual.css'])
             check = subprocess.run([sys.executable, str(ROOT / 'docs/manual/check_manual.py'),
                                     '--preview', directory], capture_output=True, text=True)
