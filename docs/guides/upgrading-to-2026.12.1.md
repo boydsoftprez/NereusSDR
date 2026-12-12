@@ -30,7 +30,9 @@ their settings.
 - Leave noise reduction settings inherited to follow the source slice. Use
   **Restore inherited value** to undo one override or **Reset to default
   settings** for the whole page.
-- Click **+RX** to check your choices. Lock, mute, RIT and XIT start off.
+- Click **+RX** to check your choices. Lock, mute, RIT and XIT
+  start off by default. Check their individual selections if a new slice
+  inherits an offset or opens muted.
 
 Press **B** on the panadapter to fit the band and select a suitable sample
 rate. The panadapter remembers the rate by band. **View > Use highest sample

@@ -1326,6 +1326,9 @@ table.
 | `recordingsVersion` | 4 |
 | `txSsbModMonitorVersion` | 1 |
 | `zeroBeatVersion` | 1 |
+| `hfAutoVersion` | 1 |
+| `audioToolsVersion` | 1 |
+| `usbBcdVersion` | 1 |
 
 <!-- /surface -->
 
@@ -2838,7 +2841,10 @@ older window sees only the values it was built for.
 | 121 | `recordingsVersion` | `i64` |
 | 122 | `txSsbModMonitorVersion` | `i64` |
 | 123 | `zeroBeatVersion` | `i64` |
-| 124 | `coreBuildInfo` | `utf8` |
+| 124 | `hfAutoVersion` | `i64` |
+| 125 | `audioToolsVersion` | `i64` |
+| 126 | `usbBcdVersion` | `i64` |
+| 127 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -6296,6 +6302,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
 | 2. prefix | `Rade` | station |
 | 2. prefix | `filters/` | station |
 | 2. prefix | `NewSlice/` | station |
+| 2. prefix | `AudioTools/` | station |
 | 2. prefix | `DisplayGridMax_` | station |
 | 2. prefix | `DisplayGridMin_` | station |
 | 2. prefix | `Tci` | operatorLocal |
@@ -6868,6 +6875,10 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `station.settingsExport.begin` | none | `settingsBackupVersion` | 1 | 11 |
 | `station.settingsExport.read` | `transferId` utf8, `offset` i64 | `settingsBackupVersion` | 1 | 11 |
 | `station.settingsExport.cancel` | `transferId` utf8 | `settingsBackupVersion` | 1 | 11 |
+| `hfAuto.read` | none | `hfAutoVersion` | 1 | 11 |
+| `audioTools.read` | `channel` i64, `flags` i64 | `audioToolsVersion` | 1 | 11 |
+| `audioTools.resetGuards` | `token` utf8 | `audioToolsVersion` | 1 | 11 |
+| `usbBcd.adapter` | `request` utf8 | `usbBcdVersion` | 1 | 11 |
 
 <!-- /surface -->
 
