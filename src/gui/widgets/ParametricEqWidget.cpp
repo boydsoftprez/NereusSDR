@@ -10,6 +10,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 — Preserve the press frequency during vertical point drags
+//                 (#173). J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-02 — Native editor presentation, width gestures and exact runtime
 //                 snapshots by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-04-30 — Reimplemented in C++20/Qt6 for NereusSDR by
@@ -1877,6 +1879,8 @@ void ParametricEqWidget::mousePressEvent(QMouseEvent* event) {
             m_draggingPoint      = true;
             m_draggingGlobalGain = false;
             m_dragIndex          = idx;
+            m_dragPressPosition = event->pos();
+            m_dragPressHz = m_points.at(idx).frequencyHz;
             m_dragDirtyPoint         = false;
             m_dragDirtyGlobalGain    = false;
             m_dragDirtySelectedIndex = false;
@@ -1890,9 +1894,9 @@ void ParametricEqWidget::mousePressEvent(QMouseEvent* event) {
         m_widthDragSide = side;
         m_widthDragBandId = m_points.at(m_selectedIndex).bandId;
         m_dragIndex = m_selectedIndex;
-        m_widthPressPosition = event->pos();
+        m_dragPressPosition = event->pos();
         m_widthPressQ = m_points.at(m_selectedIndex).q;
-        m_widthPressHz = freqFromX(plot, event->pos().x());
+        m_dragPressHz = freqFromX(plot, event->pos().x());
         const double span = m_frequencyMaxHz - m_frequencyMinHz;
         m_widthPressHalfWidth = std::max(span / (3.0 * clamp(m_widthPressQ, m_qMin, m_qMax)), span / 6000.0) / 2.0;
         m_dragDirtyPoint = false;
@@ -1923,9 +1927,9 @@ void ParametricEqWidget::mouseMoveEvent(QMouseEvent* event) {
         EqPoint& point = m_points[index];
         // Apply pointer motion to the virtual (unclipped) Gaussian width.
         // Drawing a clipped handle must not make the first pixel jump Q.
-        const double distance = m_widthPressHalfWidth + m_widthDragSide * (freqFromX(plot, pt.x()) - m_widthPressHz);
+        const double distance = m_widthPressHalfWidth + m_widthDragSide * (freqFromX(plot, pt.x()) - m_dragPressHz);
         const double span = m_frequencyMaxHz - m_frequencyMinHz;
-        const double q = pt.x() == m_widthPressPosition.x() ? m_widthPressQ
+        const double q = pt.x() == m_dragPressPosition.x() ? m_widthPressQ
             : (distance > 0.0 ? clamp(span / (6.0 * distance), m_qMin, m_qMax) : m_qMax);
         if (qAbs(q - point.q) > 0.000001) {
             beginEditGesture();
@@ -1958,7 +1962,14 @@ void ParametricEqWidget::mouseMoveEvent(QMouseEvent* event) {
 
         gain = clamp(gain, m_dbMin, m_dbMax);
 
-        if (!isFrequencyLockedIndex(m_dragIndex)) {
+        // From Thetis ucParametricEq.cs:1707-1710 [v2.10.3.15] — map horizontal movement to Hz.
+        // NereusSDR #173: the press pixel may be rounded or off center. At that
+        // X keep the exact starting frequency shared by both CFC curves.
+        const bool atPressX = pt.x() == m_dragPressPosition.x();
+        const bool locked = isFrequencyLockedIndex(m_dragIndex);
+        if (atPressX && !locked) {
+            freq = m_dragPressHz;
+        } else if (!locked) {
             freq = freqFromX(plot, pt.x());
             freq = clamp(freq, m_frequencyMinHz, m_frequencyMaxHz);
 
@@ -1984,7 +1995,7 @@ void ParametricEqWidget::mouseMoveEvent(QMouseEvent* event) {
 
         bool changed = false;
 
-        if (qAbs(p.frequencyHz - freq) > 0.000001) {
+        if (atPressX ? p.frequencyHz != freq : qAbs(p.frequencyHz - freq) > 0.000001) {
             beginEditGesture();
             p.frequencyHz = freq;
             changed = true;
@@ -1997,7 +2008,12 @@ void ParametricEqWidget::mouseMoveEvent(QMouseEvent* event) {
         }
 
         if (changed) {
-            if (m_allowPointReorder && !isFrequencyLockedIndex(m_dragIndex)) {
+            if (atPressX) {
+                // Undo a crossing without imposing drag spacing on a saved pair.
+                if (m_allowPointReorder && oldF != freq) {
+                    enforceOrdering(false);
+                }
+            } else if (m_allowPointReorder && !locked) {
                 enforceOrdering(false);
 
                 int idx = m_dragIndex;

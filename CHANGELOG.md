@@ -136,6 +136,10 @@ Update the desktop and Core together for remote readings and controls.
 - When a receiver starts or resumes, it applies the latest EQ settings,
   including changes made while reception was paused. Returning a floating
   TX panel to the workspace keeps its EQ editor and undo history.
+- **Adjust Post EQ without shifting the CFC bands.** Drag a point straight
+  up or down to change its gain. Moving it sideways still changes the
+  frequency shared with Pre-Comp.
+  ([#173](https://github.com/boydsoftprez/NereusSDR/issues/173))
 - Remote playback now checks how much audio the device can request before
   the next playback update. This helps prevent short gaps on devices that
   request small blocks or change their buffer size during playback.

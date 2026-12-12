@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 — Preserve the press frequency during vertical point drags
+//                 (#173). J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-02 — Native editor presentation, width gestures and exact runtime
 //                 snapshots by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-04-30 — Reimplemented in C++20/Qt6 for NereusSDR by
@@ -374,9 +376,9 @@ private:
     int m_minimumPlotRight = 0;
     int m_widthDragSide = 0;
     int m_widthDragBandId = -1;
-    QPoint m_widthPressPosition;
+    QPoint m_dragPressPosition;
     double m_widthPressQ = 4.0;
-    double m_widthPressHz = 0.0;
+    double m_dragPressHz = 0.0;  // Exact band center for a point, pointer Hz for a width handle.
     double m_widthPressHalfWidth = 0.0;
     bool m_editGestureStarted = false;
 
