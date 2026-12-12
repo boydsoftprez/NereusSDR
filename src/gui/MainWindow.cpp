@@ -16401,6 +16401,9 @@ void MainWindow::buildMenuBar()
             // Owned by ScopedChildWidget: freed once even if the parent dies in exec().
             ScopedChildWidget<ContainerSettingsDialog> dialogOwner(c, this, m_containerManager);
             ContainerSettingsDialog& dialog = *dialogOwner.get();
+            if (c->isOverlayDocked()) {
+                dialog.fitOnFirstApply(c->id());
+            }
             const int result = dialog.exec();
             // The parent may have died in exec() and taken the dialog with it.
             if (!dialogOwner) { return; }
@@ -16452,6 +16455,15 @@ void MainWindow::buildMenuBar()
         connect(m_containerManager, &ContainerManager::arrangeModeChanged, arrangeAction, [arrangeAction](bool on) {
             QSignalBlocker block(arrangeAction);
             arrangeAction->setChecked(on);
+        });
+        QAction* tidyAction = containersMenu->addAction(tr("Tidy Canvas"));
+        tidyAction->setObjectName(QStringLiteral("containersTidyCanvas"));
+        tidyAction->setToolTip(tr("Fit visible free panels on this canvas. Docked panels and separate windows stay in place."));
+        connect(tidyAction, &QAction::triggered, this, [this]() {
+            if (!m_containerManager->tidyCanvas()) {
+                showToast(tr("Canvas unchanged. Make more room or finish arranging panels and try again."),
+                          ToastSeverity::Warning, 5000);
+            }
         });
         // Optional 8 px alignment for free and floating containers.
         QAction* gridAction = containersMenu->addAction(QStringLiteral("Align to 8 px &Grid"));

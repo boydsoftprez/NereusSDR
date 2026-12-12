@@ -390,6 +390,7 @@ mw0lge@grange-lane.co.uk
 
 #include "ContainerManager.h"
 #include "ProfileSwitchTrace.h"
+#include "PanadapterContent.h"
 #include "gui/ScopedChildWidget.h"
 #include "gui/meters/MeterPoller.h"
 #include "ContainerArrangeController.h"
@@ -541,6 +542,70 @@ QRect cascaded(const QRect& wanted, const QRect& bounds, const QVector<QPoint>& 
         }
     }
     return start;
+}
+
+// Shared by Return, first placement and the explicit Tidy Canvas command.
+std::optional<QRect> clearCanvasRect(const QRect& start, const QRect& pane,
+                                     const QVector<QRect>& others, const QPoint& preferred)
+{
+    // The least move ends with each coordinate either where it was wanted
+    // (held inside the pane) or flush against a side of the pane or of
+    // another container, so those are the only places to try.
+    QVector<int> lefts{start.x(), pane.left(), pane.right() + 1 - start.width()};
+    QVector<int> tops{start.y(), pane.top(), pane.bottom() + 1 - start.height()};
+    for (const QRect& other : others) {
+        lefts.append(other.left() - start.width());
+        lefts.append(other.right() + 1);
+        tops.append(other.top() - start.height());
+        tops.append(other.bottom() + 1);
+    }
+    std::optional<QRect> best;
+    qint64 bestMoved = 0;
+    for (const int left : lefts) {
+        for (const int top : tops) {
+            const QRect at(QPoint(left, top), start.size());
+            if (!pane.contains(at)) {
+                continue;
+            }
+            const bool covers = std::any_of(others.cbegin(), others.cend(),
+                [&at](const QRect& other) { return other.intersects(at); });
+            if (covers) {
+                continue;
+            }
+            const QPoint moved = at.topLeft() - preferred;
+            const qint64 distance = qint64(moved.x()) * moved.x() + qint64(moved.y()) * moved.y();
+            if (!best || distance < bestMoved) {
+                best = at;
+                bestMoved = distance;
+            }
+        }
+    }
+    return best;
+}
+
+// Starter dimensions in logical pixels, based on the Mac blank-canvas
+// walk. The pan needs room for the full flag beside its left toolbar.
+// Give the S-meter its own width for the signed dBm scale. These are
+// opening sizes only, never constraints on a manual resize or restore.
+QSize canvasPanelSize(const ContainerDocument& panel, QSize size)
+{
+    constexpr QSize kPanStart(720, 400);
+    constexpr int kMeterWidth = 600;
+    if (panel.layout != ContentLayout::VerticalStack) {
+        return size;
+    }
+    for (const ContentEntry& entry : panel.contents) {
+        if (!entry.visible) {
+            continue;
+        }
+        if (entry.typeId == QLatin1String(PanadapterContent::kTypeId)) {
+            size = size.expandedTo(kPanStart);
+        } else if (entry.typeId == QLatin1String("meter.sMeter")
+                   || entry.typeId == QLatin1String("SMeterPreset")) {
+            size.setWidth(qMax(size.width(), kMeterWidth));
+        }
+    }
+    return size;
 }
 } // namespace
 
@@ -3395,6 +3460,84 @@ QRect ContainerManager::defaultFreeRect(const QRect& wanted, const QString& exce
     return cascaded(wanted, pane, taken, kCascadeOffsetPx);
 }
 
+void ContainerManager::fitNewCanvasPanel(WorkspaceDocument& draft, const QString& id) const
+{
+    if (!m_dockParent || !dockParentLaidOut()) {
+        return;
+    }
+    const QSize pane = m_dockParent->size();
+    for (ContainerDocument& panel : draft.containers) {
+        if (panel.id != id || panel.dockMode != DockMode::OverlayDocked || panel.locked) {
+            continue;
+        }
+        const QSize size = canvasPanelSize(panel, panel.geometry.size()).boundedTo(pane);
+        QRect wanted(QPoint(), size);
+        wanted.moveCenter(panel.geometry.center());
+        panel.geometry = nearestClearFreeRect(wanted, id);
+        panel.geometryPane = pane;
+        return;
+    }
+}
+
+bool ContainerManager::tidyCanvas()
+{
+    if (!m_store || m_reconciling || !m_dockParent || !dockParentLaidOut()) {
+        return false;
+    }
+    WorkspaceDocument draft = m_store->snapshot();
+    const QRect pane(QPoint(), m_dockParent->size());
+    QVector<QRect> fixed;
+    QVector<ContainerDocument*> movable;
+    for (ContainerDocument& panel : draft.containers) {
+        const ContainerWidget* widget = container(panel.id);
+        if (panel.dockMode != DockMode::OverlayDocked || !panel.visible || !widget
+            || widget->isHidden() || widget->parentWidget() != m_dockParent) {
+            continue;
+        }
+        if (widget->geometryInteractionActive()) {
+            return false;
+        }
+        if (panel.locked) {
+            fixed.append(widget->geometry());
+            continue;
+        }
+        panel.geometry.setSize(canvasPanelSize(panel, widget->size()).boundedTo(pane.size()));
+        movable.append(&panel);
+    }
+    if (movable.isEmpty()) {
+        return true;
+    }
+    // Pack large surfaces first, preserving document order for equal sizes.
+    // Retry without gutters before refusing the whole operation.
+    std::stable_sort(movable.begin(), movable.end(), [](const ContainerDocument* a, const ContainerDocument* b) {
+        return qint64(a->geometry.width()) * a->geometry.height()
+             > qint64(b->geometry.width()) * b->geometry.height();
+    });
+    for (const int gap : {EdgeDockStrip::kGapPx, 0}) {
+        const QMargins margin(gap, gap, gap, gap);
+        QVector<QRect> occupied;
+        for (const QRect& rect : fixed) {
+            occupied.append(rect.marginsAdded(margin));
+        }
+        bool fits = true;
+        for (ContainerDocument* panel : movable) {
+            const QRect wanted(QPoint(), panel->geometry.size());
+            const std::optional<QRect> place = clearCanvasRect(wanted, pane, occupied, QPoint());
+            if (!place) {
+                fits = false;
+                break;
+            }
+            panel->geometry = *place;
+            panel->geometryPane = pane.size();
+            occupied.append(place->marginsAdded(margin));
+        }
+        if (fits) {
+            return commitWorkspace(draft, draft.revision).status == CommitStatus::Saved;
+        }
+    }
+    return false;
+}
+
 QRect ContainerManager::nearestClearFreeRect(const QRect& wanted, const QString& exceptId) const
 {
     if (!dockParentLaidOut()) {
@@ -3410,38 +3553,7 @@ QRect ContainerManager::nearestClearFreeRect(const QRect& wanted, const QString&
             others.append(c->geometry());
         }
     }
-    // The least move ends with each coordinate either where it was wanted
-    // (held inside the pane) or flush against a side of the pane or of
-    // another container, so those are the only places to try.
-    QVector<int> lefts{start.x(), pane.left(), pane.right() + 1 - start.width()};
-    QVector<int> tops{start.y(), pane.top(), pane.bottom() + 1 - start.height()};
-    for (const QRect& other : others) {
-        lefts.append(other.left() - start.width());
-        lefts.append(other.right() + 1);
-        tops.append(other.top() - start.height());
-        tops.append(other.bottom() + 1);
-    }
-    std::optional<QRect> best;
-    qint64 bestMoved = 0;
-    for (const int left : lefts) {
-        for (const int top : tops) {
-            const QRect at(QPoint(left, top), start.size());
-            if (!pane.contains(at)) {
-                continue;
-            }
-            const bool covers = std::any_of(others.cbegin(), others.cend(),
-                [&at](const QRect& other) { return other.intersects(at); });
-            if (covers) {
-                continue;
-            }
-            const QPoint moved = at.topLeft() - wanted.topLeft();
-            const qint64 distance = qint64(moved.x()) * moved.x() + qint64(moved.y()) * moved.y();
-            if (!best || distance < bestMoved) {
-                best = at;
-                bestMoved = distance;
-            }
-        }
-    }
+    const std::optional<QRect> best = clearCanvasRect(start, pane, others, wanted.topLeft());
     // Nowhere in the pane is clear: off the others' top-lefts, as any
     // default placement is.
     return best ? *best : defaultFreeRect(wanted, exceptId);
