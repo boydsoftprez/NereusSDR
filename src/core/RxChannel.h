@@ -481,6 +481,8 @@ public:
     // From Thetis Project Files/Source/Console/radio.cs:1037-1124
     // From Thetis Project Files/Source/Console/console.cs:45977
     int agcThreshold() const { return m_agcThreshold.load(); }
+    // Update only the setter cache after reading WDSP's threshold for a gain.
+    void cacheAgcThresholdReadback(int dBu) { m_agcThreshold.store(dBu); }
     void setAgcThreshold(int dBu, bool force = false);
 
     int agcHang() const { return m_agcHang.load(); }
