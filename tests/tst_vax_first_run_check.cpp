@@ -514,17 +514,71 @@ private slots:
         QCOMPARE(saved(kKnownKey), fingerprintOf(ownVaxNames()));
     }
 
+    // Linux can list the sound system before the local or remote window
+    // publishes its VAX sources. A partial list, a disconnected node or
+    // somebody else's identically labelled device must not report success.
+    void firstRunOnLinux_data()
+    {
+        QTest::addColumn<bool>("pipeWire");
+        QTest::newRow("PipeWire") << true;
+        QTest::newRow("pactl") << false;
+    }
+
     void firstRunOnLinux()
     {
-        HeldCatalog catalog(AudioBackendId::PipeWire);
+        QFETCH(bool, pipeWire);
+        const AudioBackendId backend = pipeWire ? AudioBackendId::PipeWire
+                                                : AudioBackendId::PulseAudio;
+        HeldCatalog catalog(backend);
         VaxFirstRunCheck check(&catalog);
         check.setSystemForTest(System::Linux);
         Asked asked;
         watch(check, asked);
         check.run();
+        QCOMPARE(asked.dialogs, 0);
+        QVERIFY(saved(kFirstRunKey).isEmpty());
+
+        QList<AudioDeviceInfo> sources = ownVaxDevices(backend);
+        for (int i = 0; i < sources.size(); ++i) {
+            sources[i].id = (pipeWire ? QStringLiteral("nereussdr.vax-%1")
+                                      : QStringLiteral("nereussdr-vax-%1")).arg(i + 1);
+        }
+        sources[0].name = QStringLiteral("Digital modes");
+        sources[3].direction = AudioDeviceDirection::Output;
+        catalog.list(sources);
+        QCOMPARE(asked.dialogs, 0);
+        sources[3].direction = AudioDeviceDirection::Input;
+        sources[3].state = AudioDeviceState::NotConnected;
+        catalog.list(sources);
+        QCOMPARE(asked.dialogs, 0);
+        sources[3].state = AudioDeviceState::Present;
+        const QString fourthId = sources[3].id;
+        sources[3].id = QStringLiteral("unrelated");
+        catalog.list(sources);
+        QCOMPARE(asked.dialogs, 0);
+        sources[3].id = fourthId;
+        catalog.list(sources);
         QCOMPARE(asked.dialogs, 1);
         QCOMPARE(asked.scenario, FirstRunScenario::LinuxNative);
-        QVERIFY(asked.cables.isEmpty());
+        QCOMPARE(asked.cables, (QStringList{QStringLiteral("Digital modes"), vaxName(2),
+                                           vaxName(3), vaxName(4)}));
+        QCOMPARE(asked.finished, 1);
+        catalog.list(sources);
+        QCOMPARE(asked.dialogs, 1);
+        QVERIFY(saved(kFirstRunKey).isEmpty());
+    }
+
+    void linuxWithoutACatalogCannotConfirmPublication()
+    {
+        VaxFirstRunCheck check(nullptr);
+        check.setSystemForTest(System::Linux);
+        check.setScanForTest([]() { return QVector<DetectedCable>{}; });
+        Asked asked;
+        watch(check, asked);
+        check.run();
+        QCOMPARE(asked.dialogs, 0);
+        QCOMPARE(asked.finished, 1);
+        QVERIFY(saved(kFirstRunKey).isEmpty());
     }
 
     void cablesForEachSystem()

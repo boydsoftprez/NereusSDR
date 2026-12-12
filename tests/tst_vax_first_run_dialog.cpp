@@ -45,6 +45,7 @@
 #include "core/audio/VirtualCableDetector.h"
 #include "gui/VaxFirstRunDialog.h"
 
+#include "fakes/FakeAudioBus.h"
 #include "fakes/FakeAudioEngineBackend.h"
 
 #include <memory>
@@ -335,19 +336,56 @@ private slots:
     }
 
     // ── 7b. Got-it (Scenario D) — no payload, Accepted ──────────────────
+    void gotItAcceptsWithoutSignal_scenarioD_data()
+    {
+        QTest::addColumn<QString>("lost");
+        QTest::newRow("published") << QString();
+        QTest::newRow("source removed") << QStringLiteral("source");
+        QTest::newRow("local bus closed") << QStringLiteral("bus");
+        QTest::newRow("engine gone") << QStringLiteral("engine");
+    }
+
     void gotItAcceptsWithoutSignal_scenarioD()
     {
+        QFETCH(QString, lost);
+        EngineRig rig;
+        rig.native = std::make_shared<FakeAudioEngineBackend>(AudioBackendId::PipeWire);
+        for (int slot = 1; slot <= 4; ++slot) {
+            auto device = playback(AudioBackendId::PipeWire, QStringLiteral("nereussdr.vax-%1").arg(slot),
+                                   QStringLiteral("NereusSDR VAX %1").arg(slot));
+            device.direction = AudioDeviceDirection::Input;
+            rig.native->addDevice(device);
+        }
+        rig.start();
+        rig.engine->setVaxOutputsAllowed(true);
+        for (int slot = 1; slot <= 4; ++slot) {
+            auto bus = std::make_unique<FakeAudioBus>();
+            QVERIFY(bus->open(AudioFormat{}));
+            rig.engine->setVaxBusForTest(slot, std::move(bus));
+        }
+
         VaxFirstRunDialog dlg(FirstRunScenario::LinuxNative, {});
-
+        dlg.setAudioEngine(rig.engine.get());
+        QCOMPARE(dlg.detectedForTest().size(), 4);
         QSignalSpy applySpy(&dlg, &VaxFirstRunDialog::applySuggested);
-
-        auto* gotItBtn = dlg.findChild<QPushButton*>(
-            QStringLiteral("btnGotIt"));
+        QSignalSpy rejected(&dlg, &QDialog::rejected);
+        QSignalSpy accepted(&dlg, &QDialog::accepted);
+        auto* gotItBtn = dlg.findChild<QPushButton*>(QStringLiteral("btnGotIt"));
         QVERIFY(gotItBtn);
-        QTest::mouseClick(gotItBtn, Qt::LeftButton);
-
+        if (lost == QStringLiteral("source")) {
+            rig.native->removeDevice(QStringLiteral("nereussdr.vax-2"), AudioDeviceDirection::Input);
+            rig.native->postNotice(AudioNotice::DevicesChanged);
+            QTRY_COMPARE_WITH_TIMEOUT(rejected.count(), 1, 2000);
+        } else if (lost == QStringLiteral("bus")) {
+            // No catalogue notice yet. Recheck the live output on click.
+            rig.engine->setVaxBusForTest(4, nullptr);
+        } else if (lost == QStringLiteral("engine")) {
+            rig.engine.reset();
+        }
+        gotItBtn->click();
         QCOMPARE(applySpy.count(), 0);
-        QCOMPARE(dlg.result(), static_cast<int>(QDialog::Accepted));
+        QCOMPARE(accepted.count(), lost.isEmpty() ? 1 : 0);
+        QCOMPARE(dlg.result(), static_cast<int>(lost.isEmpty() ? QDialog::Accepted : QDialog::Rejected));
     }
 
     // ── 8. Rescan (Scenario E) apply emits suggested bindings ──────────
