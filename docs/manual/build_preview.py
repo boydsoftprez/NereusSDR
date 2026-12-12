@@ -6,6 +6,7 @@ import argparse, hashlib, html, json, re, shutil
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 root = Path(__file__).resolve().parents[2]
 source = Path(__file__).resolve().parent
+manual_version = '2026.12.1'
 parser = argparse.ArgumentParser(description='Render the manual Markdown as static review pages.')
 parser.add_argument('--output', type=Path, help='Preview directory, or site root with --website.')
 parser.add_argument('--website', action='store_true', help='Render the manual and how-tos into the static site.')
@@ -63,6 +64,11 @@ downloads = {p.resolve(): 'manual/'+p.relative_to(source).as_posix() for p in so
 def website_target(page, target, image=False):
     """Route a local URL by its resolved manuscript source, retaining its suffix."""
     parsed = urlsplit(target)
+    # A local manual preview uses published guide URLs. The site bundles
+    # those guides, so its links should stay on the host being reviewed.
+    if (parsed.scheme == 'https' and parsed.netloc == 'nereussdr.com'
+            and parsed.path.lstrip('/') in routes.values()):
+        return urlunsplit(('', '', parsed.path, parsed.query, parsed.fragment))
     if parsed.scheme or parsed.netloc or not parsed.path:
         return target
     destination = (root / unquote(parsed.path.lstrip('/')) if parsed.path.startswith('/')
@@ -157,7 +163,7 @@ for index,p in enumerate(files):
     styles = '<link rel="stylesheet" href="/assets/css/site.css"><link rel="stylesheet" href="/manual/manual.css">' if args.website else '<link rel="stylesheet" href="site.css"><link rel="stylesheet" href="manual.css">'
     metadata = f'<link rel="canonical" href="https://nereussdr.com{page_link(p)}"><link rel="icon" href="/favicon.ico" sizes="any">' if args.website else ''
     brand = '<a class="manual-brand" href="/">NereusSDR</a><a href="/">Home</a>' if args.website else '<p class="manual-brand">NereusSDR</p>'
-    page=f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(titles[p.resolve()])} | NereusSDR</title>{metadata}{styles}</head><body><a class="skip-link" href="#content">Skip to chapter</a><div class="manual-shell"><nav class="manual-nav" aria-label="Manual chapters">{brand}<p class="manual-draft">User manual<br>NereusSDR 2026.12.0</p>{navigation}</nav><main id="content">{body}<div class="page-next">{prev}{nxt}</div></main></div></body></html>'
+    page=f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(titles[p.resolve()])} | NereusSDR</title>{metadata}{styles}</head><body><a class="skip-link" href="#content">Skip to chapter</a><div class="manual-shell"><nav class="manual-nav" aria-label="Manual chapters">{brand}<p class="manual-draft">User manual<br>NereusSDR {manual_version}</p>{navigation}</nav><main id="content">{body}<div class="page-next">{prev}{nxt}</div></main></div></body></html>'
     destination = site_out/routes[p.resolve()] if args.website else out/('index.html' if p.name=='README.md' else p.stem+'.html')
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(page)

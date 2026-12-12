@@ -73,6 +73,9 @@
     <loc>https://nereussdr.com/manual/20-phone-preferences.html</loc>
   </url>
   <url>
+    <loc>https://nereussdr.com/manual/21-recordings.html</loc>
+  </url>
+  <url>
     <loc>https://nereussdr.com/guides/install-core-sbc.html</loc>
   </url>
   <url>
@@ -88,15 +91,24 @@
     <loc>https://nereussdr.com/guides/upgrading-to-2026.10.1.html</loc>
   </url>
   <url>
-    <loc>https://nereussdr.com/guides/upgrading-to-2026.12.0.html</loc>
+    <loc>https://nereussdr.com/guides/upgrading-to-2026.10.2.html</loc>
   </url>
   <url>
     <loc>https://nereussdr.com/guides/upgrading-to-2026.11.0.html</loc>
+  </url>
+  <url>
+    <loc>https://nereussdr.com/guides/upgrading-to-2026.12.0.html</loc>
+  </url>
+  <url>
+    <loc>https://nereussdr.com/guides/upgrading-to-2026.12.1.html</loc>
   </url>
   <url>
     <loc>https://nereussdr.com/guides/remote-access.html</loc>
   </url>
   <url>
     <loc>https://nereussdr.com/guides/contributing-with-ai.html</loc>
+  </url>
+  <url>
+    <loc>https://nereussdr.com/roundtable/api.html</loc>
   </url>
 </urlset>

@@ -492,7 +492,7 @@
             <div class="applet__body">
               <h4>A panadapter drawn on your GPU.</h4>
               <p>Give each receiver its own frequency, mode, filter and DSP settings. Arrange its panadapter around the way you operate. The 3D stacked spectrum shows signals over time, with depth, angle, gain and speed controls; Clarity keeps the waterfall anchored to the noise floor.</p>
-              <template data-pending="cut"><template data-pending="875"><p>Press B to fit the band on screen. Each panadapter remembers the sample rate you used on that band. Choose whether a click snaps to your tuning step.</p></template></template>
+              <template data-pending="cut"><template data-pending="875"><p>Press <strong>B</strong> to fit the band on screen. Each panadapter remembers its sample rate for that band. Use <strong>View &gt; Snap click-tune to step</strong> to choose whether clicks follow the tuning step.</p></template></template>
               <ul class="chips">
                 <li>Metal</li><li>Vulkan</li><li>D3D12</li><li class="is-blue">CTUN</li><li>Zoom</li><li class="is-green">Clarity</li><li>Multiple pans</li><li>3D spectrum</li>
               </ul>
@@ -525,7 +525,7 @@
             <div class="applet__body">
               <h4>A listening place for every slice.</h4>
               <p>Give each receiver its own gain, mute and listening position, and route slices to speakers or headphones. Each system plays and records through its own audio engine: Core Audio on the Mac, Windows audio and ASIO, PipeWire or PulseAudio on a Linux desktop, and ALSA direct on a headless Core. Device lists update by themselves, and the header has separate PC and RADIO volumes.</p>
-              <template data-pending="cut"><template data-pending="816"><p>Choose how each new slice sounds. Let it follow the receiver you are on, or set a different mode, filter, AGC or noise reduction for new slices on this Core.</p></template></template>
+              <template data-pending="cut"><template data-pending="816"><p>Choose how a <a href="/manual/04-slices.html#choose-how-a-new-receiver-starts">new slice</a> sounds. Follow your current receiver or set a different mode, filter, AGC or noise reduction. These defaults apply to new slices in every window on this Core.</p></template></template>
               <ul class="chips"><li class="is-blue">Per-slice gain</li><li>Pan</li><li class="is-green">Native engines</li><li>Core Audio</li><li>WASAPI</li><li>ASIO</li><li>PipeWire</li><li>ALSA</li><li>PC / RADIO</li></ul>
             </div>
           </article>
@@ -555,7 +555,7 @@
             <div class="applet__body">
               <h4>Plays well with your other software.</h4>
               <p>Logging, contest and digital-mode programs control the radio over CAT: up to four channels, each bound to its own slices, on TCP, a serial port or a virtual serial port, with a Hamlib rigctld port beside each. Connect digital programs through TCI and VAX audio, and bring DX cluster, RBN, POTA and reporter spots onto your panadapter. Control Power Genius XL, Tuner Genius XL and RF-Kit RF2K-S from the console and from every device signed in to the station.</p>
-              <template data-pending="cut"><template data-pending="860"><p>Send band data through a compatible FTDI USB adapter on Windows, macOS or Linux. Check the output with station equipment disconnected. Physical adapter verification is still pending.</p></template></template>
+              <template data-pending="cut"><template data-pending="860"><p>Send band data through a compatible <a href="/manual/17-hardware-antennas-calibration.html#send-band-data-to-a-usb-adapter">FTDI USB adapter</a> on Windows, macOS or Linux. You can use an adapter on the desktop, on the Core or on both. Disconnect station equipment before selecting the adapter. Physical adapter verification is still pending.</p></template></template>
               <ul class="chips">
                 <li class="is-blue">CAT</li><li>rigctld</li><li class="is-blue">TCI</li><li>VAX audio</li><li>DX cluster</li><li>RBN</li><li>POTA</li><li>PSK Reporter</li><li>FreeDV Reporter</li>
               </ul>
@@ -634,7 +634,7 @@
             <div class="applet__body">
               <h4>Shape the sound you send.</h4>
               <p>Use graphic or parametric EQ, adjust band frequency, gain and width, and tune CFC's compression and post-EQ curves. Desktop editors offer 5, 10 and 18 bands, exact entries and undo. Native mobile EQ and CFC controls put voice shaping within reach of your phone.</p>
-              <template data-pending="cut"><template data-pending="826"><p>Check peak levels in Audio Chain. Switch on temporary trims separately for microphone drive, TX EQ, CFC and compressor. Your saved microphone profile stays intact.</p></template></template>
+              <template data-pending="cut"><template data-pending="826"><p>Check peak levels in <a href="/manual/09-tools.html#trace-audio-levels-on-the-desktop">Audio Chain</a>. Switch on temporary trims separately for microphone drive, TX EQ, CFC and compressor. Your saved microphone profile stays intact.</p></template></template>
               <ul class="chips"><li class="is-blue">Graphic / parametric</li><li>Q factors</li><li>CFC</li><li>Post-EQ</li><li>TX profiles</li><li>Profile export / import</li></ul>
             </div>
           </article>
@@ -678,7 +678,7 @@
           <p class="eyebrow">Status</p>
           <h2 id="status-title">A new chapter <strong>for your station.</strong></h2>
 <!-- cut:retire -->                    <p>2026.12.0 adds the receive leveler (RXL), which evens out how loud each station sounds on a net. The Core can now record your contacts, both sides, as WAV or MP3. A voice keyer sends up to eight recorded messages. The Digital Spectrum Recorder keeps hours of the band on the Core's disk, so you can rewind and hear any signal again. On the desktop, Roundtable moves into a thin strip under the spectrum, and the frequency row gets slimmer. Look up a call on QRZ and turn your beam to it, launch faster behind a splash, and watch a smoother waterfall on Windows. Brian Sutton (W4KZO) brings new meter options and a run of fixes. The iPhone and iPad app continues in its separate TestFlight preview.</p><!-- /cut:retire -->
-          <template data-pending="cut"><p>Start with the layout you know. In {{VERSION}}, new panels look for room without moving your saved panels. Choose Tidy Canvas when you want to rearrange the free panels together.</p></template>
+          <template data-pending="cut"><p>In {{VERSION}}, new panels look for open space and leave your saved layout in place. To rearrange the free panels together, choose <strong>Containers &gt; Tidy Canvas</strong>.</p></template>
         </header>
 
         <div class="status">
@@ -768,10 +768,11 @@
                 <li><b>Keep your layout</b><span>New panels look for open space. Scroll inside a short panel to reach the last control. Tidy Canvas leaves docks and separate windows in place.</span></li>
                 <template data-pending="850"><li><b>Build a Blank Canvas</b><span>Brian Sutton (W4KZO) brings the panadapter into a container. Place it beside your meters and resize it to fit your desk.<template data-pending="865"> Turn on Scale Canvas to Window to resize the layout with the window.</template></span></li></template>
                 <template data-pending="816"><li><b>Open the next slice your way</b><span>Use General &gt; New Slice to pick a starting band or inherit the current frequency. Override just the noise reduction controls you want to change.</span></li></template>
-                <template data-pending="874"><li><b>Check your listening level</b><span>A receiver with no saved AGC threshold keeps its configured gain. Start with the volume low on a fresh profile. Your chosen AGC-T still follows the band.</span></li></template>
+                <template data-pending="874"><li><b>Check your listening level</b><span>A receiver with no saved AGC threshold keeps its configured gain. Start with the volume low on a fresh profile. Your chosen <a href="/manual/03-receive.html#set-receive-volume-and-agc-deliberately">AGC-T</a> still follows the band.</span></li></template>
                 <template data-pending="858"><li><b>Center a signal</b><span>With 0 Beat from Simo (IU3QEZ), the Core checks four spectrum frames for the strongest nearby signal. Add the button to a panel or assign a shortcut.</span></li></template>
-                <template data-pending="826"><li><b>Listen and compare</b><span>Try the graphic or parametric RX equalizer on one slice. Bypass it to hear the difference. The Audio Chain view shows levels at each stage. The RF Power control stays relative.</span></li></template>
-                <template data-pending="17g"><li><b>Try the HF-Auto meter</b><span>Run the demo without a tuner, or capture a local serial stream and replay it. This experimental meter only reads reports. Readings still need comparison with a physical tuner.</span></li></template>
+                <template data-pending="826"><li><b>Listen and compare</b><span>Try <a href="/manual/09-tools.html#compare-receive-eq-on-one-slice">graphic or parametric RX EQ</a> on one slice. Bypass it to hear the difference, or turn on Spectrum in the parametric editor to see the signal.</span></li></template>
+                <template data-pending="826"><li><b>Compare power readings</b><span>The RF Power control sets relative drive. Select a <a href="/manual/09-tools.html#compare-radio-and-wavenode-readings">WaveNode source and sensor</a> to see measured forward power, reflected power and SWR.</span></li></template>
+                <template data-pending="17g"><li><b>Read your HF-Auto meter</b><span>Open <a href="/manual/09-tools.html#try-the-hf-auto-meter-on-the-desktop">Tools &gt; HF-Auto</a> to see tuner reports from this computer or a paired Core. The meter is read-only. Run Demo without a tuner, or capture a local serial stream for replay.</span></li></template>
                 <template data-pending="810"><li><b>Keep Roundtable in reach</b><span>The matching iPhone and iPad app leaves LIVE and SAVE above the sheet and hides the tune row on your current frequency.<template data-pending="832"> Time labels scroll with the live waterfall.</template></span></li></template>
               </ol></div>
             </div>
@@ -1052,6 +1053,7 @@ cmake --build build
           <ul>
             <li><a href="#guides">Operator guides</a></li>
             <li><a href="/manual/">User guide</a></li>
+            <li><a href="/guides/upgrading-to-2026.12.0.html">Upgrade to 2026.12.0</a></li>
             <li><a href="/guides/upgrading-to-2026.11.0.html">Upgrade to 2026.11.0</a></li>
             <li><a href="/guides/upgrading-to-2026.10.1.html">Upgrade to 2026.10.1</a></li>
             <li><a href="/guides/upgrading-to-2026.10.0.html">Upgrade to 2026.10.0</a></li>
