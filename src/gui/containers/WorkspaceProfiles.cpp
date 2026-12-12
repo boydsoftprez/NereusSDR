@@ -760,6 +760,13 @@ WorkspaceProfiles::Result WorkspaceProfiles::copyContainerTo(const QString& cont
         fresh.returnLocation.reset();
         contents.append(fresh);
     }
+    if (contents.isEmpty() && !skipped.isEmpty()) {
+        // Preserve intentionally empty frames, but do not create one by
+        // dropping every single-instance applet from a populated frame.
+        return fail(Status::Invalid,
+                    tr("Nothing copied. %1 already shows %2.")
+                        .arg(destination.name, skipped.join(QStringLiteral(", "))));
+    }
     copy.contents = contents;
     destination.workspace.containers.append(copy);
     // A docked container keeps its share of the strip.
