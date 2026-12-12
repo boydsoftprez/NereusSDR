@@ -104,6 +104,7 @@ void xsiphon (SIPHON a, int pos)
 	EnterCriticalSection(&a->update);
 	if (a->run && a->position == pos)
 	{
+		++a->sampleSequence;
 		switch (a->mode)
 		{
 		case 0:
@@ -185,6 +186,25 @@ void sip_spectrum (SIPHON a)
 *											RXA Properties												*
 *																										*
 ********************************************************************************************************/
+
+// NereusSDR 2026-12-11, J.J. Boyd (KG4VCF) with Codex. Copy under
+// update so concurrent display readers cannot overwrite the snapshot.
+PORT
+unsigned int NereusAudioFrame (int channel, int tx, float* samples, int size, int* rate)
+{
+    SIPHON a = tx ? txa[channel].sip1.p : rxa[channel].sip1.p;
+    if (!a || size < 0 || size > a->sipsize) { return 0; }
+    EnterCriticalSection (&a->update);
+    const unsigned int sequence = a->sampleSequence;
+    *rate = ch[channel].dsp_rate;
+    if (size > 0) {
+        a->outsize = size;
+        suck (a);
+        for (int i = 0; i < size; ++i) { samples[i] = (float)a->sipout[2 * i]; }
+    }
+    LeaveCriticalSection (&a->update);
+    return sequence;
+}
 
 PORT
 void RXAGetaSipF (int channel, float* out, int size)

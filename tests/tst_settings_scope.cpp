@@ -405,6 +405,10 @@ const QStringList kCoreExemptPrefixes = {
 
 const QSet<QString> kCoreExemptExact = {
     QStringLiteral("tx/OwnerSlot"),
+    // Each window applies its own band boundaries to local tuning gestures.
+    // Station-driven frequency snapshots bypass those limits.
+    QStringLiteral("DisplayShowBandPlanEdges"),
+    QStringLiteral("LimitTuningToBandPlanEdges"),
     QStringLiteral("DisplayGridStep"),
     QStringLiteral("DisplayProfileApplied"),
     QStringLiteral("ClarityEnabled"),

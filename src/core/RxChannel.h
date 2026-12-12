@@ -347,6 +347,7 @@ QString dspOptionsModeGroup(DSPMode mode);
 //
 // Ported from Thetis cmaster.c create_rcvr / wdsp-integration.md section 4.
 class NEREUS_CORE_EXPORT RxChannel : public QObject {
+    friend class AudioTools;
     Q_OBJECT
 
     Q_PROPERTY(NereusSDR::DSPMode mode READ mode WRITE setMode NOTIFY modeChanged)

@@ -115,6 +115,8 @@ public:
     explicit Rev5fFaceplate(QWidget* parent) : QWidget(parent)
     {
         setObjectName(QStringLiteral("andromedaRev5f"));
+        // The outer scroll area can allocate more height than heightForWidth
+        // asks for on macOS. Cap the artwork at its current aspect ratio.
         QSizePolicy sizing(QSizePolicy::Expanding, QSizePolicy::Preferred);
         sizing.setHeightForWidth(true);
         setSizePolicy(sizing);
@@ -135,6 +137,9 @@ public:
 protected:
     void resizeEvent(QResizeEvent*) override
     {
+        if (width() > 0 && maximumHeight() != heightForWidth(width())) {
+            setMaximumHeight(heightForWidth(width()));
+        }
         for (const auto& item : std::as_const(m_items)) {
             item.first->setGeometry(mapped(item.second).toAlignedRect());
             if (auto* label = qobject_cast<QLabel*>(item.first)) {

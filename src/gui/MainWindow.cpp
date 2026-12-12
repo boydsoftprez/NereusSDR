@@ -1775,6 +1775,7 @@ warren@wpratt.com
 #include "applets/RxSectionContent.h"
 #include "applets/PhoneCwSectionContent.h"
 #include "applets/TxEqDialog.h"
+#include "applets/AudioToolsDialog.h"
 // Phase 3J-2 H1: Tools menu modeless singletons (Spot Hub + FreeDV Reporter).
 #include "SpotHubDialog.h"
 #include "gui/roundtable/RoundtableFirstRunDialog.h"
@@ -15225,6 +15226,7 @@ void MainWindow::populateDefaultMeter()
         // container can hold the monitor controls (or any other row) on
         // their own.  The applet's own panel is unchanged.
         registerTxSectionContent(*registry, m_txApplet);
+        registerWaveNode(*registry, m_radioModel);
         // The RX applet's jobs as independent container content. The
         // applet's own panel is unchanged.
         registerRxSectionContent(*registry, m_rxApplet);
@@ -16658,6 +16660,7 @@ void MainWindow::buildMenuBar()
 
     toolsMenu->addSeparator();
 
+    registerAudioTools(toolsMenu, m_radioModel, this);
     // TX Equalizer: modeless singleton dialog (Phase 3M-3a-i Batch 3 A.1).
     {
         QAction* txEqAction = toolsMenu->addAction(QStringLiteral("TX &Equalizer..."));

@@ -100,6 +100,7 @@ public enum SettingsScope: Sendable, Equatable {
         // Setup > General > New Slice: the Core's choices for a slice an
         // operator opens.
         Rule(text: "NewSlice/", scope: .station),
+        Rule(text: "AudioTools/", scope: .station),
         // Setup > Display > Grid & Scales' dB Max and dB Min per band: the
         // Core's per-band values win (link 8.2, parity ruling C12).
         Rule(text: "DisplayGridMax_", scope: .station),

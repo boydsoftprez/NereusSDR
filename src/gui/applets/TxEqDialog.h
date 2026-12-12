@@ -149,6 +149,7 @@ namespace NereusSDR {
 class EqEditHistory;
 class ParametricEqWidget;
 class RadioModel;
+class SliceModel;
 class TransmitModel;
 
 // Modeless native Graphic / Parametric editor. Both modes preserve independent
@@ -159,7 +160,7 @@ class TxEqDialog : public QDialog {
     Q_OBJECT
 
 public:
-    explicit TxEqDialog(RadioModel* radio, QWidget* parent = nullptr);
+    explicit TxEqDialog(RadioModel* radio, QWidget* parent = nullptr, SliceModel* rx = nullptr);
     ~TxEqDialog() override;
 
     // Modeless-singleton accessor.  First call constructs; subsequent
@@ -272,6 +273,9 @@ private:
     // Grey or free the controls from the settings gate.
     void applySettingsPermitted();
 
+    void setupAudioTools(SliceModel* rx);
+    TransmitModel* m_eq = nullptr;
+    bool m_receive = false;
     QPointer<RadioModel> m_radio;          // non-owning
     QLabel* m_settingsReasonLabel = nullptr;  // R-R3-49 (parity Task 4)
     bool m_updatingFromModel = false;

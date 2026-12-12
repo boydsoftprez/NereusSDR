@@ -43,8 +43,48 @@ warren@wpratt.com
 
 struct _rxa rxa[MAX_CHANNELS];
 
+// NereusSDR 2026-12-11, J.J. Boyd (KG4VCF) with Codex. The worker owns
+// csDSP for the block (main.c:49-62). Only inspect a block on demand.
+// Each stage uses the length of its own buffer, including the resampler.
+static struct {
+    int lateEq;
+    int requested;
+    unsigned int sequence;
+    double peaks[5];
+} rxView[MAX_CHANNELS];
+
+static double viewPeak (const double* data, int count)
+{
+    double peak = 0.0;
+    for (int i = 0; i < count * 2; ++i) {
+        double value = fabs (data[i]);
+        if (value > peak) { peak = value; }
+    }
+    return peak;
+}
+
+PORT
+void NereusSetRxEqPosition (int channel, int late)
+{
+    EnterCriticalSection (&ch[channel].csDSP);
+    rxView[channel].lateEq = late;
+    LeaveCriticalSection (&ch[channel].csDSP);
+}
+
+PORT
+unsigned int NereusRequestRxPeaks (int channel, double* peaks)
+{
+    EnterCriticalSection (&ch[channel].csDSP);
+    memcpy (peaks, rxView[channel].peaks, sizeof rxView[channel].peaks);
+    unsigned int sequence = rxView[channel].sequence;
+    rxView[channel].requested = 1;
+    LeaveCriticalSection (&ch[channel].csDSP);
+    return sequence;
+}
+
 void create_rxa (int channel)
 {
+    memset (&rxView[channel], 0, sizeof rxView[channel]);
 	rxa[channel].mode = RXA_LSB;
 	rxa[channel].inbuff  = (double *) malloc0 (1 * ch[channel].dsp_insize  * sizeof (complex));
 	rxa[channel].outbuff = (double *) malloc0 (1 * ch[channel].dsp_outsize * sizeof (complex));
@@ -715,7 +755,13 @@ void xrxa (int channel)
 	xbpsnbain (rxa[channel].bpsnba.p, 1);
 	xbpsnbaout (rxa[channel].bpsnba.p, 1);
 	xsnba (rxa[channel].snba.p);
-	xeqp (rxa[channel].eqp.p);
+    if (rxView[channel].requested) {
+        rxView[channel].peaks[0] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
+    }
+    if (!rxView[channel].lateEq) { xeqp (rxa[channel].eqp.p); }
+    if (rxView[channel].requested && !rxView[channel].lateEq) {
+        rxView[channel].peaks[1] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
+    }
 	xanf (rxa[channel].anf.p, 0);
 	{
 		const long long nr_start = WdspNrCallStart ();
@@ -731,6 +777,9 @@ void xrxa (int channel)
 	}
 	xbandpass (rxa[channel].bp1.p, 0);
 	xwcpagc (rxa[channel].agc.p);
+    if (rxView[channel].requested) {
+        rxView[channel].peaks[2] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
+    }
 	xanf (rxa[channel].anf.p, 1);
 	{
 		const long long nr_start = WdspNrCallStart ();
@@ -746,6 +795,11 @@ void xrxa (int channel)
 	}
 	xbandpass (rxa[channel].bp1.p, 1);
 	xmeter (rxa[channel].agcmeter.p);
+    if (rxView[channel].lateEq) { xeqp (rxa[channel].eqp.p); }
+    if (rxView[channel].requested) {
+        rxView[channel].peaks[3] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
+        if (rxView[channel].lateEq) { rxView[channel].peaks[1] = rxView[channel].peaks[3]; }
+    }
 	xsiphon (rxa[channel].sip1.p, 0);
 	xcbl (rxa[channel].cbl.p);
 	xdoublepole (rxa[channel].doublepole.p, 0);
@@ -757,6 +811,11 @@ void xrxa (int channel)
 	xpanel (rxa[channel].panel.p);
 	xamsq (rxa[channel].amsq.p);
 	xresample (rxa[channel].rsmpout.p);
+    if (rxView[channel].requested) {
+        rxView[channel].peaks[4] = viewPeak (rxa[channel].outbuff, ch[channel].dsp_outsize);
+        ++rxView[channel].sequence;
+        rxView[channel].requested = 0;
+    }
 }
 
 void setInputSamplerate_rxa (int channel)

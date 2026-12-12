@@ -1142,6 +1142,8 @@ set(CORE_SOURCES
     src/core/FftwPlanner.cpp
     src/core/WdspThreadCheck.cpp
     src/core/DspControlThread.cpp
+    src/core/StageGuard.cpp
+    src/models/AudioTools.cpp
     src/core/RxChannel.cpp
     src/core/dsp/RxLeveler.cpp
     src/core/dsp/RxPassbandVoice.cpp
@@ -2476,6 +2478,7 @@ set(GUI_SOURCES
     src/gui/applets/TxPowerSection.cpp
     src/gui/applets/TxVoxSection.cpp
     src/gui/applets/TxEqDialog.cpp
+    src/gui/applets/AudioToolsDialog.cpp
     src/gui/applets/TxCfcDialog.cpp
     src/gui/applets/PhoneCwApplet.cpp
     src/gui/applets/PhoneCwSectionContent.cpp

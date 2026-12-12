@@ -185,6 +185,22 @@ private slots:
 #endif
     }
 
+    void spectrumToneAmplitude()
+    {
+        ParametricEqWidget graph;
+        std::vector<float> samples(1024);
+        for (int i = 0; i < 1024; ++i) {
+            samples[i] = float(0.5 * std::sin(2.0 * std::acos(-1.0) * 32.0 * i / 1024));
+        }
+        graph.setSpectrumSamples(samples, 48000);
+        QCOMPARE(graph.spectrumPeakDb(), -400.0);
+        graph.setSpectrumVisible(true);
+        graph.setSpectrumSamples(samples, 48000);
+        QVERIFY(std::abs(graph.spectrumPeakDb() + 6.0206) < 0.01);
+        graph.setSpectrumVisible(false);
+        QCOMPARE(graph.spectrumPeakDb(), -400.0);
+    }
+
     void cleanupTestCase()
     {
 #ifdef HAVE_WDSP
