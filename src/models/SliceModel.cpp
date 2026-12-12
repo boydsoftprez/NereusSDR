@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Preserve a Max Gain edit across an early band save.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Honor a repeated AGC-T request after a gain write.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Keep SWL and GEN memories separate across tuning and restore.
@@ -1973,6 +1975,7 @@ void SliceModel::setFmsqThresh(double dB)
 void SliceModel::setAgcThreshold(int dBu)
 {
     if (holdsListenerWrite(agcThreshold(), dBu)) { return; }
+    m_maxGainAwaitingThreshold = false;
     m_hasAgcThreshold = true;
     if (m_agcThreshold != dBu || m_agcThresholdStale) {
         m_agcThresholdStale = false;
@@ -3815,6 +3818,19 @@ std::optional<int> SliceModel::storedAgcThreshold(Band band) const
     return settings.value(key).toInt();
 }
 
+std::optional<int> SliceModel::pendingMaxGain(Band band) const
+{
+    // A save can precede the lane reply. Distinguish that case from a
+    // pristine receiver, which also has Max Gain but no threshold yet.
+    const auto key = bandPrefix(m_sliceIndex, band) + QStringLiteral("AgcPendingMaxGain");
+    bool ok = false;
+    const int gain = AppSettings::instance().value(key).toInt(&ok);
+    if (!ok || gain < -20 || gain > 120 || storedAgcThreshold(band)) {
+        return std::nullopt;
+    }
+    return gain;
+}
+
 void SliceModel::restoreFromSettingsForBandChange(Band band)
 {
     const QScopedValueRollback<bool> keepStep(m_keepStepOnRestore, true);
@@ -3844,8 +3860,13 @@ QList<QPair<QString, QVariant>> SliceModel::captureBandSettings(Band band) const
 
     // ── Per-band DSP state ────────────────────────────────────────────────────
     values.append({bp + QStringLiteral("Frequency"),    m_frequency});
-    if (m_hasAgcThreshold) {
+    // An invalid value removes the superseded key in both save paths.
+    if (m_maxGainAwaitingThreshold) {
+        values.append({bp + QStringLiteral("AgcThreshold"), QVariant()});
+        values.append({bp + QStringLiteral("AgcPendingMaxGain"), m_agcMaxGain});
+    } else if (m_hasAgcThreshold) {
         values.append({bp + QStringLiteral("AgcThreshold"), m_agcThreshold});
+        values.append({bp + QStringLiteral("AgcPendingMaxGain"), QVariant()});
     }
     values.append({bp + QStringLiteral("AgcHang"),      m_agcHang});
     values.append({bp + QStringLiteral("AgcSlope"),     m_agcSlope});
@@ -3909,7 +3930,11 @@ void SliceModel::saveToSettings(Band band)
     auto& s = AppSettings::instance();
     const QString sp = slicePrefix(m_sliceIndex);
     for (const QPair<QString, QVariant>& value : captureBandSettings(band)) {
-        s.setValue(value.first, value.second);
+        if (value.second.isValid()) {
+            s.setValue(value.first, value.second);
+        } else if (s.contains(value.first)) {
+            s.remove(value.first);
+        }
     }
 
     // ── Session state (band-agnostic) ─────────────────────────────────────────
@@ -4519,7 +4544,11 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
     if (s.contains(sp + QStringLiteral("AfGain"))) {
         setAfGain(s.value(sp + QStringLiteral("AfGain")).toInt());
     }
-    if (s.contains(sp + QStringLiteral("RfGain"))) {
+    if (const auto gain = pendingMaxGain(band)) {
+        m_maxGainAwaitingThreshold = true;
+        m_hasAgcThreshold = false;
+        setRfGain(*gain);
+    } else if (s.contains(sp + QStringLiteral("RfGain"))) {
         setRfGain(s.value(sp + QStringLiteral("RfGain")).toInt());
     }
     // The antennas are not restored here. The old Slice<N>/RxAntenna and

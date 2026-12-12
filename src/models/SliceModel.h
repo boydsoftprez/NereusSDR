@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Track a Max Gain edit awaiting its threshold.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Honor a repeated AGC-T request after a gain write.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Keep the receiver memory distinct from the hardware band.
@@ -2048,6 +2050,7 @@ private:
     friend class RadioModel;
     friend class BandStackController;
     friend class NewSliceDefaults;
+    std::optional<int> pendingMaxGain(Band band) const;
     void setFrequencyIgnoringBandPlan(double freq, std::optional<Band> memory = std::nullopt);
     void applyFrequency(double freq, std::optional<Band> memory = std::nullopt);
     Band memoryForRestore(double frequencyHz) const;
@@ -2164,6 +2167,7 @@ private:
     bool   m_hasAgcThreshold{false};
     // The old slider value is still an actionable request after a gain write.
     bool   m_agcThresholdStale{false};
+    bool   m_maxGainAwaitingThreshold{false};
     int    m_agcThreshold{-20};       // Thetis default — citation pending Stage 2 gate (no explicit default found in radio.cs AGCThreshold)
     int    m_agcHang{250};            // From Thetis radio.cs:1056-1057 — rx_agc_hang = 250 ms
     int    m_agcSlope{0};             // From Thetis radio.cs:1107-1108 — rx_agc_slope = 0 dB
