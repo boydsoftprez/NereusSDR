@@ -7,7 +7,13 @@ captures and live operating checks. Passing one does not establish the others.
 
 ## Current availability
 
-Availability updated for 2026.10.1: published desktop and Core packages are on the [NereusSDR releases page](https://github.com/boydsoftprez/NereusSDR/releases), and 2026.10.1 is the release this manual describes. The native iPhone/iPad app is available through the [public TestFlight preview](https://testflight.apple.com/join/61K3p3xn). The user manual is served at [nereussdr.com/manual/](https://nereussdr.com/manual/). This availability update does not change the source/capture identities or claim additional live station acceptance below.
+The 2026.12.1 manual covers the desktop and Core changes in the [upgrade checklist](https://nereussdr.com/guides/upgrading-to-2026.12.1.html). Check the [NereusSDR releases page](https://github.com/boydsoftprez/NereusSDR/releases) for published packages. The iPhone and iPad app updates separately through [TestFlight](https://testflight.apple.com/join/61K3p3xn). The public manual is at [nereussdr.com/manual/](https://nereussdr.com/manual/).
+
+### December 2026 checks
+
+The 12 December pass compared the instructions with the combined desktop and Core source through `a896bbba8`. During integration a Mac connected to a Raspberry Pi 5 Core and G2e over the local network for receive-only checks. Separate workspace checks covered panel placement, the Roundtable inspector and scrolling with native meters.
+
+The Mac and Windows HF-Auto demonstrations used simulated reports. The serial capture and replay tests used a simulated input. They establish how the software handles damaged reports, gaps and recovery. Comparing readings with a physical tuner and checking USB band output on a physical adapter still require device evidence. No on-air testing or calibration was performed for these checks.
 
 ## Documented build
 

@@ -4,7 +4,7 @@ A slice is a tuned receiver. A panadapter is the visible spectrum and waterfall 
 
 ## Create, select, and remove receivers
 
-Start with a connected radio and a visible panadapter. Click the panadapter where the new receiver should appear so that it becomes active, then use **View > Add slice on active pan** (shortcut **Ctrl+R**). A new flag should appear on that pan. By default the new slice copies the current receiver’s filter, AGC, noise blanker, noise reduction, squelch, step, volume and mode. RIT, XIT, lock and mute start off. When the desktop connects, it brings back every slice it had, on its pan, with the transmit and active slice; a slice the radio has no room for stays saved, and the window says so. Click its flag to make it the selected slice before adjusting mode, filter, volume, or DSP. The selected flag identifies which slice follows the desktop RX controls; selecting a flag does not retune it.
+Start with a connected radio and a visible panadapter. Click the panadapter where the new receiver should appear so that it becomes active, then use **View > Add slice on active pan** (shortcut **Ctrl+R**). A new flag should appear on that pan. By default the new slice copies the current receiver’s filter, AGC, noise blanker, noise reduction, squelch, step, volume and mode. RIT, XIT, lock and mute start off unless you change the new receiver defaults. When the desktop connects, it brings back every slice it had, on its pan, with the transmit and active slice; a slice the radio has no room for stays saved, and the window says so. Click its flag to make it the selected slice before adjusting mode, filter, volume, or DSP. The selected flag identifies which slice follows the desktop RX controls; selecting a flag does not retune it.
 
 If the command is disabled or no flag appears, read the toast/status reason. The radio's reported receiver capacity, active receiver use, hardware capabilities, Core permissions, and available audio/media resources can limit additions. There is no single operator-selected DDC map or universal slice count to override that allocation. Close an unneeded receiver or release a receiver you own before retrying. If an unavailable receiver belongs to another operator, do not remove it; ask the owner to release it or use the shared-slice actions described in [Core sharing](08-shared-core.md).
 
@@ -26,6 +26,9 @@ existing receivers with their own saved settings.
 - Choosing a particular **AGC** mode turns automatic threshold tracking off
   unless you also choose to enable **AUTO AGC**. Leave the threshold
   inherited to follow the original receiver.
+- **Lock** and **Mute** can start **Off**, start **On** or follow the
+  current slice. **RIT** and **XIT** can start **Off** or follow the
+  current slice, including its offset.
 
 For example, to compare noise reduction on the same signal, leave the band,
 mode and filter inherited and change only the noise reduction setting. Add
