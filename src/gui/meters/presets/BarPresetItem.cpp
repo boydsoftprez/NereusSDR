@@ -486,7 +486,7 @@ void BarPresetItem::paintForLayer(QPainter& p,int width,int height,Layer layer) 
                 // mW below 1 W, the top one with "+".
                 const double milli=effectivePowerLimit()<=1.0 ? 1000.0 : 1.0;
                 const QString label=isPowerFlavor() ? tidyPower(value*milli)+(index+1==major.size() ? QStringLiteral("+") : QString()) : QString::number(value,'g',4);
-                if(instrument) {
+                if(instrument || m_flavor==QLatin1String("SignalAvg")) {
                     QFont tickFont=font;
                     tickFont.setPixelSize(WorkspacePreview::readableTextPixelSize(qMax(1,qRound(11*g.scale))));
                     const QFontMetricsF metrics(tickFont,scale.device());
@@ -495,7 +495,7 @@ void BarPresetItem::paintForLayer(QPainter& p,int width,int height,Layer layer) 
                     // captions that collide at the current readable font size.
                     const QString lastLabel=isPowerFlavor() ? tidyPower(major.back()*milli)+QStringLiteral("+") : QString::number(major.back(),'g',4);
                     const double lastLeft=g.left+g.width-metrics.horizontalAdvance(lastLabel)-1;
-                    text=QRectF(x-textWidth/2,g.baseline+8*g.scale,textWidth,18*g.scale);
+                    text=QRectF(x-textWidth/2,text.top(),textWidth,text.height());
                     if(text.left()<g.left) { text.moveLeft(g.left); }
                     if(text.right()>g.left+g.width) { text.moveRight(g.left+g.width); }
                     if(text.width()>g.width || text.left()<previousLabelRight+4 || (index>0 && index+1<major.size() && text.right()>lastLeft-4)) { continue; }

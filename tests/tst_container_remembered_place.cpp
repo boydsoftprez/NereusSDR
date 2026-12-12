@@ -194,7 +194,7 @@ private slots:
         QVERIFY(directory.isValid());
         AppSettings settings(directory.filePath(QStringLiteral("tidy.settings")));
         ContainerWorkspaceStore store(settings);
-        Rig rig(store, QSize(1600, 900));
+        Rig rig(store, QSize(1700, 1000));
         QVERIFY(rig.show());
         const QString panId = QStringLiteral("pan");
         const QString meterId = QStringLiteral("meter");
@@ -218,7 +218,7 @@ private slots:
         QCOMPARE(storedGeometry(store, meterId), kSecondRect);
         WorkspaceDocument draft = store.snapshot();
         rig.manager->fitNewCanvasPanel(draft, panId);
-        QCOMPARE(draft.containers.first().geometry.size(), QSize(720, 400));
+        QCOMPARE(draft.containers.first().geometry.size(), QSize(820, 400));
         QVERIFY(!draft.containers.first().geometry.intersects(rig.shown(meterId)));
         QCOMPARE(storedGeometry(store, panId), kFirstRect);
         QVERIFY(rig.manager->tidyCanvas());
@@ -229,12 +229,45 @@ private slots:
             QCOMPARE(placed, fixed.geometry);
         }
         QCOMPARE(newMeter.width(), 600);
-        QCOMPARE(newPan.size(), QSize(720, 400));
+        QCOMPARE(newPan.size(), QSize(820, 400));
         QVERIFY(!newMeter.intersects(newPan));
         QVERIFY(!placed.intersects(newPan));
         QVERIFY(!placed.intersects(newMeter));
         QVERIFY(rig.pane->rect().contains(newPan));
         QVERIFY(rig.pane->rect().contains(newMeter));
+    }
+
+    void tidyFitsFourPanelsOnLaptop()
+    {
+        WorkspacePreview::setEnabledForTest(true);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("laptop.settings")));
+        ContainerWorkspaceStore store(settings);
+        Rig rig(store, QSize(1510, 785));
+        QVERIFY(rig.show());
+        ContainerDocument pan = freeContainer(QStringLiteral("pan"), QRect(0, 0, 720, 542));
+        ContentEntry view;
+        view.id = QStringLiteral("panItem");
+        view.typeId = QStringLiteral("view:panadapter");
+        pan.contents.append(view);
+        const ContainerDocument meter = freeContainer(QStringLiteral("meter"), QRect(726, 0, 600, 306));
+        const ContainerDocument wave = freeContainer(QStringLiteral("wave"), QRect(726, 312, 360, 300));
+        const ContainerDocument bench = freeContainer(QStringLiteral("bench"), QRect(1092, 312, 360, 300));
+        QCOMPARE(rig.manager->commitWorkspace(workspace({pan, meter, wave, bench}), 0).status,
+                 CommitStatus::Saved);
+        QCOMPARE(storedGeometry(store, pan.id), pan.geometry);
+        QVERIFY(rig.manager->tidyCanvas());
+        QCOMPARE(storedGeometry(store, pan.id).size(), QSize(820, 400));
+        QVector<QRect> occupied;
+        const WorkspaceDocument tidied = store.snapshot();
+        for (const ContainerDocument& panel : tidied.containers) {
+            QVERIFY(rig.pane->rect().contains(panel.geometry));
+            for (const QRect& other : occupied) {
+                QVERIFY(!other.intersects(panel.geometry));
+            }
+            occupied.append(panel.geometry);
+        }
     }
 
     void noRoomToTidyLeavesDocumentUntouched()
@@ -546,7 +579,10 @@ private slots:
         // Never below half size: held inside the pane instead.
         QVERIFY(rig.resizePane(QSize(300, 200)));
         rig.manager->updateDockedPositions(rig.pane->width(), rig.pane->height());
-        QCOMPARE(c->windowScale(), ContainerManager::kMinWindowScale);
+        // QCOMPARE binds by reference. Materialize the constexpr locally
+        // so MinGW never needs to import a data symbol from the GUI DLL.
+        constexpr double kExpectedFloor = ContainerManager::kMinWindowScale;
+        QCOMPARE(c->windowScale(), kExpectedFloor);
         QCOMPARE(rig.shown(QStringLiteral("a")).width(), 300);
         QVERIFY2(rig.pane->rect().contains(rig.shown(QStringLiteral("a"))), "a is wholly inside the pane");
 

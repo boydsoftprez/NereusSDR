@@ -589,7 +589,7 @@ std::optional<QRect> clearCanvasRect(const QRect& start, const QRect& pane,
 // opening sizes only, never constraints on a manual resize or restore.
 QSize canvasPanelSize(const ContainerDocument& panel, QSize size)
 {
-    constexpr QSize kPanStart(720, 400);
+    constexpr QSize kPanStart(820, 400);
     constexpr int kMeterWidth = 600;
     if (panel.layout != ContentLayout::VerticalStack) {
         return size;
@@ -3507,35 +3507,56 @@ bool ContainerManager::tidyCanvas()
     if (movable.isEmpty()) {
         return true;
     }
-    // Pack large surfaces first, preserving document order for equal sizes.
-    // Retry without gutters before refusing the whole operation.
-    std::stable_sort(movable.begin(), movable.end(), [](const ContainerDocument* a, const ContainerDocument* b) {
-        return qint64(a->geometry.width()) * a->geometry.height()
-             > qint64(b->geometry.width()) * b->geometry.height();
-    });
-    for (const int gap : {EdgeDockStrip::kGapPx, 0}) {
-        const QMargins margin(gap, gap, gap, gap);
-        QVector<QRect> occupied;
-        for (const QRect& rect : fixed) {
-            occupied.append(rect.marginsAdded(margin));
-        }
-        bool fits = true;
-        for (ContainerDocument* panel : movable) {
-            const QRect wanted(QPoint(), panel->geometry.size());
-            const std::optional<QRect> place = clearCanvasRect(wanted, pane, occupied, QPoint());
-            if (!place) {
-                fits = false;
-                break;
+    const auto pack = [&]() {
+        // Pack large surfaces first, preserving document order for equal sizes.
+        // Retry without gutters before refusing the whole operation.
+        std::stable_sort(movable.begin(), movable.end(), [](const ContainerDocument* a, const ContainerDocument* b) {
+            return qint64(a->geometry.width()) * a->geometry.height()
+                 > qint64(b->geometry.width()) * b->geometry.height();
+        });
+        for (const int gap : {EdgeDockStrip::kGapPx, 0}) {
+            const QMargins margin(gap, gap, gap, gap);
+            QVector<QRect> occupied;
+            for (const QRect& rect : fixed) {
+                occupied.append(rect.marginsAdded(margin));
             }
-            panel->geometry = *place;
-            panel->geometryPane = pane.size();
-            occupied.append(place->marginsAdded(margin));
+            bool fits = true;
+            for (ContainerDocument* panel : movable) {
+                const QRect wanted(QPoint(), panel->geometry.size());
+                const std::optional<QRect> place = clearCanvasRect(wanted, pane, occupied, QPoint());
+                if (!place) {
+                    fits = false;
+                    break;
+                }
+                panel->geometry = *place;
+                panel->geometryPane = pane.size();
+                occupied.append(place->marginsAdded(margin));
+            }
+            if (fits) {
+                return true;
+            }
         }
-        if (fits) {
-            return commitWorkspace(draft, draft.revision).status == CommitStatus::Saved;
+        return false;
+    };
+    if (!pack()) {
+        // On a laptop a tall, single-pan panel can leave too little room
+        // for a second row. Only explicit Tidy may reclaim that extra height.
+        bool shortened = false;
+        for (ContainerDocument* panel : movable) {
+            if (panel->contents.size() != 1) {
+                continue;
+            }
+            const int startHeight = canvasPanelSize(*panel, QSize(0, 0)).height();
+            if (startHeight > 0 && panel->geometry.height() > startHeight) {
+                panel->geometry.setHeight(startHeight);
+                shortened = true;
+            }
+        }
+        if (!shortened || !pack()) {
+            return false;
         }
     }
-    return false;
+    return commitWorkspace(draft, draft.revision).status == CommitStatus::Saved;
 }
 
 QRect ContainerManager::nearestClearFreeRect(const QRect& wanted, const QString& exceptId) const
