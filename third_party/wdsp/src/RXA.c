@@ -42,6 +42,7 @@ warren@wpratt.com
 // 2026-12-12 (J.J. Boyd KG4VCF, AI-assisted via OpenAI Codex): inspect
 // the output of NR before applying optional late EQ. Measure the EQ output
 // separately so the two taps describe distinct stages of the receive path.
+// Preserve invalid readings so Audio Chain can reject the measurement.
 
 #include "comm.h"
 
@@ -62,6 +63,9 @@ static double viewPeak (const double* data, int count)
     double peak = 0.0;
     for (int i = 0; i < count * 2; ++i) {
         double value = fabs (data[i]);
+        // A NaN loses every peak comparison, even against digital silence.
+        // AudioTools::poll requires a finite reading from every stage.
+        if (!isfinite (value)) { return value; }
         if (value > peak) { peak = value; }
     }
     return peak;
