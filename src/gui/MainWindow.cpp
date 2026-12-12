@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12: Share the TX applet's EQ editor across pop-outs and returns.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-06: The System tile shows PA amps for a radio with home-built
 //               (DIY) voltage and current sensors turned on
 //               (RadioModel::paRowAmps), from PR 840 by DH1KLM, reworked.
@@ -16702,7 +16704,11 @@ void MainWindow::buildMenuBar()
             // R-R3-49 (parity Task 4): opens in a remote window too; the
             // dialog greys itself with the reason while the Core cannot
             // take a change (TxEqDialog::setSettingsPermitted).
-            TxEqDialog* dlg = TxEqDialog::instance(m_radioModel, this);
+            QWidget* owner = m_txApplet;
+            if (!owner) {
+                owner = this;
+            }
+            TxEqDialog* dlg = TxEqDialog::instance(m_radioModel, owner);
             dlg->show();
             dlg->raise();
             dlg->activateWindow();
