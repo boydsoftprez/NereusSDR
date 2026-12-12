@@ -488,6 +488,71 @@
       "build": "nereus_visual_preview, a896bbba8258483be31461f5045bb1437edbfbec, mac-1512x869@2, clean git status with the disconnected UsbBcdOutput::Driver test fixture (SHA256 d8fd489184235fd65e48fa7a926c846faaeaf24286d8549365cb67cba9edb030)",
       "kind": "offscreen-visual-preview-workspace-look",
       "state": "OC Outputs > HF on a simulated Saturn (ANAN-G2) with a test adapter driver. Enable BCD off, no adapter selected."
+    },
+    {
+      "file": "iphone-roundtable-own-original.png",
+      "capture_date": "2026-12-12",
+      "source": "RoundtableUITests.testWhatTheSheetEdgeWouldCutIsHiddenWhole / roundtable-ui-edge-lift.png",
+      "sha256": "791915c66899edf402bd1571c522e2e8049353f7ce483c139b80c2d2245fb894",
+      "dimensions": [
+        1170,
+        2532
+      ],
+      "build": "iOS base cb81fe1597d33cc6d891ec076d06896374da04f0 plus the waterfall edge patch (SHA256 b6eed6b7c6bd048280f952dad36528fc9061b3aa62e7d873cd11862e7621e7b6), iPhone 17e, iOS 27.2, portrait simulator, 12 December 2026",
+      "kind": "full-app-XCUIApplication",
+      "state": "Roundtable on the active slice. LIVE and SAVE sit above the sheet, with the tune row hidden. Simulated stations, no Core. Waterfall empty by design."
+    },
+    {
+      "file": "iphone-roundtable-viewed-original.png",
+      "capture_date": "2026-12-12",
+      "source": "RoundtableUITests.testOneSheetTogglesAndBackStaysOnYourOwn / roundtable-ui-one-sheet-viewed.png",
+      "sha256": "7c147594df612949de70d671db5baa1d598b57c3900482b6bba280b85d8ea51a",
+      "dimensions": [
+        1170,
+        2532
+      ],
+      "build": "iOS base cb81fe1597d33cc6d891ec076d06896374da04f0 plus the waterfall edge patch (SHA256 b6eed6b7c6bd048280f952dad36528fc9061b3aa62e7d873cd11862e7621e7b6), iPhone 17e, iOS 27.2, portrait simulator, 12 December 2026",
+      "kind": "full-app-XCUIApplication",
+      "state": "Roundtable viewing 7.225 MHz while slice A remains on 7.2364 MHz. Simulated stations, no Core. Waterfall empty by design."
+    },
+    {
+      "file": "iphone-roundtable-initial-original.png",
+      "capture_date": "2026-12-12",
+      "source": "RoundtableUITests.testWhatTheSheetEdgeWouldCutIsHiddenWhole / roundtable-ui-edge-initial.png",
+      "sha256": "92012714609ab11e739a792e6ce0c0f23848589255271af963ac43b5674e4bcb",
+      "dimensions": [
+        1170,
+        2532
+      ],
+      "build": "iOS base cb81fe1597d33cc6d891ec076d06896374da04f0 plus the waterfall edge patch (SHA256 b6eed6b7c6bd048280f952dad36528fc9061b3aa62e7d873cd11862e7621e7b6), iPhone 17e, iOS 27.2, portrait simulator, 12 December 2026",
+      "kind": "full-app-XCUIApplication",
+      "state": "Roundtable on the slice flag. LIVE and SAVE at the top of the waterfall before opening the sheet. Simulated stations, no Core. Waterfall empty by design."
+    },
+    {
+      "file": "iphone-roundtable-raised-original.png",
+      "capture_date": "2026-12-12",
+      "source": "RoundtableUITests.testWhatTheSheetEdgeWouldCutIsHiddenWhole / roundtable-ui-edge-save.png",
+      "sha256": "448fdc86cf485d6b597a68cef3a43862f781c1dc0e565e9154c6a8421047ad40",
+      "dimensions": [
+        1170,
+        2532
+      ],
+      "build": "iOS base cb81fe1597d33cc6d891ec076d06896374da04f0 plus the waterfall edge patch (SHA256 b6eed6b7c6bd048280f952dad36528fc9061b3aa62e7d873cd11862e7621e7b6), iPhone 17e, iOS 27.2, portrait simulator, 12 December 2026",
+      "kind": "full-app-XCUIApplication",
+      "state": "With too little room between the sheet and frequency scale both LIVE and SAVE are hidden. Simulated stations, no Core. Waterfall empty by design."
+    },
+    {
+      "file": "ipad-roundtable-panel-original.png",
+      "capture_date": "2026-12-12",
+      "source": "RoundtableIPadUITests.testWithTheColumnHiddenTheLineOpensThePanel / roundtable-ipad-ui-panel-viewed.png",
+      "sha256": "9a14e473e51be17be2736d0389fb40fbce04f2cf8daf670602911bdd42e0a338",
+      "dimensions": [
+        1668,
+        2420
+      ],
+      "build": "iOS base cb81fe1597d33cc6d891ec076d06896374da04f0, iPad Pro 11-inch (M5), iOS 27.2, landscape simulator, 12 December 2026",
+      "kind": "full-app-XCUIApplication",
+      "state": "Hidden applet column. The panel shows 7.225 MHz while slice A stays on 7.2364 MHz. Simulated stations, no Core. Waterfall empty by design. Orientation 8 displays at 2420 × 1668."
     }
   ]
 }
