@@ -362,7 +362,9 @@ final class BandStackUITests: XCTestCase {
         let clear = app.buttons["Clear"]
         XCTAssertTrue(clear.waitForExistence(timeout: 5), "Clear unlocked asks nothing")
         save("band-stack-ipad-clear")
-        element(app, "analogSMeter").tap()
+        // The popover can cover the S-meter on a larger iPad. Tap the
+        // background above the front panel, away from the first column.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.15)).tap()
         XCTAssertTrue(clear.waitForNonExistence(timeout: 5), "A tap outside did not close the question")
         settle()
         XCTAssertFalse(note.exists, "Saying no sent a command")
