@@ -158,6 +158,11 @@ Select a slice and open **Tools > Audio Chain…**. The RX heading identifies
 the slice you had selected when you opened the window. To compare two
 receivers, select the other slice and open a second window.
 
+On a desktop hosting a shared station, **Audio Chain…** and **RX Equalizer…**
+use the receiver selected in your window, even when a phone holds transmit
+on another slice. If you lose control of your slice, its readings clear
+and the EQ editor becomes read-only. Regaining control lets you edit again.
+
 The rows show peaks in dBFS. Follow the signal from **Demodulated** through
 **EQ**, **AGC** and **After NR** to **Output**. If **EQ · after NR** appears,
 the EQ reading comes after noise reduction even though its row stays near
@@ -231,6 +236,11 @@ open **Audio Chain…** alongside it. The check runs the transmit audio
 processing and blocks transmission while active. Clear **TX Audio Check**
 when finished. Closing the editor also stops the check.
 
+If another device takes transmit control, the hosting desktop ends the
+check, clears the microphone readings and releases the transmit block.
+The handoff leaves the station in receive. To run another check, wait
+until the other device releases transmit control and select the check again.
+
 This check needs an available transmit audio path on the local computer.
 It tests audio up to the indicated processing point. It cannot establish
 RF output, antenna match or on-air audio quality. See
@@ -261,6 +271,9 @@ controls unavailable. A reset also needs current transmit control. If
 **Reset unconfirmed** appears, check the holder and wait for a fresh
 reading before deciding whether to retry. Resetting trims neither takes
 control nor keys the radio.
+
+While another device holds transmit control, the hosting desktop cannot
+change the guard switches or reset that operator's trims.
 
 [![TX Audio Guards with four unchecked switches, all temporary trims at 0.0 dB and the Reset temporary trims button](images/desktop-audio-guards-original.png)](images/desktop-audio-guards-original.png)
 

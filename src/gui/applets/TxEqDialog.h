@@ -29,6 +29,8 @@
 // Modification history (NereusSDR):
 //   2026-12-12 — Follow RX profile and scope changes across editors and
 //                 Core replies. J.J. Boyd (KG4VCF) with OpenAI Codex.
+//   2026-12-12 — Recheck RX control on edits and spectrum updates.
+//                 J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-10-02 — Native dual-mode editor and exact session history by
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-04-29 — Phase 3M-3a-i Batch 3 (Task A.1): created by
@@ -122,6 +124,8 @@
 
 #pragma once
 
+#include "AudioToolsDialog.h"
+
 #include <QDialog>
 #include <QPointer>
 #include <QHash>
@@ -161,7 +165,8 @@ class TxEqDialog : public QDialog {
     Q_OBJECT
 
 public:
-    explicit TxEqDialog(RadioModel* radio, QWidget* parent = nullptr, SliceModel* rx = nullptr);
+    explicit TxEqDialog(RadioModel* radio, QWidget* parent = nullptr, SliceModel* rx = nullptr,
+                        const AudioToolReceivers& receivers = {});
     ~TxEqDialog() override;
 
     // Modeless-singleton accessor.  First call constructs; subsequent
@@ -281,6 +286,8 @@ private:
     TransmitModel* m_eq = nullptr;
     bool m_receive = false;
     QPointer<SliceModel> m_receiveSlice;
+    AudioToolReceivers m_receivers;
+    bool m_receivePermitted = false;
     QString m_receiveKey;
     QString m_receiveData;
     int m_receiveObserver = 0;

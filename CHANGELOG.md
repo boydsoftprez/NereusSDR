@@ -124,6 +124,9 @@ Update the desktop and Core together for remote readings and controls.
   receive and transmit peaks and marks overloads. The inspector is
   read-only. On a paired Core, control the slice to see its receive levels
   or hold transmit control to see transmit levels.
+- On shared stations, **Audio Chain…** and **RX Equalizer…** open on the
+  receiver selected in your window. Losing control clears its readings
+  and makes the editor read-only.
 - **Equalize one receiver or all of them.** **Tools > RX Equalizer…** uses
   the graphic and parametric editors with independent receive settings and
   undo history. RX EQ starts off. Edit the shared curve, override or bypass
@@ -141,6 +144,9 @@ Update the desktop and Core together for remote readings and controls.
 - **Check microphone audio off the air.** On a directly connected desktop
   with VOX off, **TX Audio Check** in the TX parametric editor runs the
   audio processing and blocks transmission during the check.
+  If another device takes transmit control, the check ends, its readings
+  clear and the transmit block lifts. The host cannot change that
+  operator's guard switches or reset their trims.
 - **Limit repeated high peaks.** **Tools > TX Audio Guards…** offers
   independent temporary trims for microphone drive, TX EQ, CFC and
   compressor. All four start off. You can reset the trims without changing

@@ -341,6 +341,29 @@ private slots:
         QVERIFY(!late->isChecked());
     }
 
+    void hostTransferClearsLocalAudioCheckDisplay()
+    {
+        RadioModel radio;
+        TxEqDialog dlg(&radio);
+        auto* check = dlg.findChild<QCheckBox*>("LocalTxAudioCheck");
+        auto* show = dlg.findChild<QCheckBox*>("EqShowSpectrum");
+        auto* graph = dlg.findChild<ParametricEqWidget*>();
+        QVERIFY(check && show && graph);
+        QVERIFY(check->isEnabled());
+        show->setChecked(true);
+        graph->setSpectrumBins(QVector<float>(512, -16.0f), 48000);
+        QCOMPARE(graph->spectrumPeakDb(), -16.0);
+        radio.setOtherDeviceHoldsRefusal([] { return QStringLiteral("Phone holds transmit"); });
+        radio.reportTransmitHolderChanged();
+        QVERIFY(!check->isEnabled());
+        QCOMPARE(graph->spectrumPeakDb(), -400.0);
+        radio.setOtherDeviceHoldsRefusal({});
+        radio.reportTransmitHolderChanged();
+        QVERIFY(check->isEnabled());
+        QVERIFY(!check->isChecked());
+        QCOMPARE(graph->spectrumPeakDb(), -400.0);
+    }
+
     void spectrumToneAmplitude()
     {
         ParametricEqWidget graph;
