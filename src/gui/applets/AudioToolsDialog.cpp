@@ -10,6 +10,7 @@
 #include "models/TransmitModel.h"
 #include "core/AppSettings.h"
 #include "gui/containers/ContainerContentRegistry.h"
+#include "gui/containers/MmioEndpointsDialog.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QCheckBox>
@@ -264,10 +265,10 @@ QWidget* bridge(QWidget* owner, RadioModel* model, bool live)
         face->forward = r < 0 ? -1 : f;
         face->reflected = f < 0 ? -1 : r;
         face->update();
-        reading->setText(source.isEmpty() ? Q::tr("Waiting for a compatible station MMIO provider") :
+        reading->setText(source.isEmpty() ? Q::tr("Waiting for a compatible MMIO source on the Core") :
             f < 0 || r < 0 ? Q::tr("MMIO · missing or stale forward / reflected power") :
             Q::tr("MMIO · live   FWD %1 W   REF %2 W   SWR %3").arg(f, 0, 'f', 1).arg(r, 0, 'f', 1)
-                .arg(s >= 1 ? QString::number(s, 'f', 2) : QStringLiteral("—")));
+                .arg(s >= 1 ? QString::number(s, 'f', 2) : Q::tr("unavailable")));
         if (auto* meter = model->mainPowerMeter()) {
             const auto report = devices->currentIndex() < 0 ? QString()
                 : Q::tr("WaveNode · %1 · %2 · %3")
@@ -303,6 +304,20 @@ void registerAudioTools(QMenu* menu, RadioModel* radio, QWidget* parent)
     });
     menu->addAction(Q::tr("Audio Chain…"), parent, [=] { inspector(parent, radio, tools); });
     menu->addAction(Q::tr("TX Audio Guards…"), parent, [=] { guards(parent, radio, tools); });
+    // Draft previews never edit a live source. This dialog changes only
+    // the desktop's own providers and cannot configure a remote Core.
+    if (radio->ownsLocalDsp()) {
+        menu->addAction(Q::tr("Meter Data Sources (MMIO)…"), parent, [parent] {
+            auto* dialog = parent->findChild<MmioEndpointsDialog*>(QString(), Qt::FindDirectChildrenOnly);
+            if (!dialog) {
+                dialog = new MmioEndpointsDialog(parent);
+                dialog->setAttribute(Qt::WA_DeleteOnClose);
+            }
+            dialog->show();
+            dialog->raise();
+            dialog->activateWindow();
+        });
+    }
     menu->addAction(Q::tr("WaveNode…"), parent, [=] {
         auto* dlg = window(parent, Q::tr("WaveNode"));
         auto* layout = new QVBoxLayout(dlg);

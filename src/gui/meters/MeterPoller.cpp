@@ -866,7 +866,7 @@ MeterPoller::MmioReading MeterPoller::mmioReading(const QUuid& guid, const QStri
         const auto source = tools ? tools->waveNode(sensor, false).value(guid.toString()).toObject()
                                   : QJsonObject{};
         if (source.isEmpty()) {
-            return {kNoMeterReadingDbm, tr("Station WaveNode provider is unavailable."),
+            return {kNoMeterReadingDbm, tr("The WaveNode source on the Core is unavailable."),
                     MeterItem::BindingSupport::Unknown};
         }
         return bridgeReading(source.value("name").toString(), source.value(variable.chopped(1)).toDouble(-1));

@@ -17,6 +17,9 @@
 #include <QtTest>
 #include <QJsonArray>
 #include <QLineEdit>
+#include <QMenu>
+#include "gui/applets/AudioToolsDialog.h"
+#include "gui/containers/MmioEndpointsDialog.h"
 #include <QSignalSpy>
 
 #include "core/mmio/MmioEndpoint.h"
@@ -58,6 +61,34 @@ void settle(BarPresetItem& bar, qint64& now)
 class TstMeterMmioVariables : public QObject {
     Q_OBJECT
 private slots:
+    void dataSourcesOpenOnceForTheLocalCoreOnly()
+    {
+        for (const auto role : {RadioModel::Role::Remote, RadioModel::Role::Local}) {
+            RadioModel model(role);
+            QWidget owner;
+            QMenu menu;
+            registerAudioTools(&menu, &model, &owner);
+            QAction* sources = nullptr;
+            for (auto* action : menu.actions()) {
+                if (action->text().contains(QStringLiteral("Meter Data Sources"))) {
+                    sources = action;
+                }
+            }
+            if (role == RadioModel::Role::Remote) {
+                QVERIFY(!sources);
+                continue;
+            }
+            QVERIFY(sources && sources->isEnabled());
+            sources->trigger();
+            sources->trigger();
+            const auto dialogs = owner.findChildren<MmioEndpointsDialog*>();
+            QCOMPARE(dialogs.size(), 1);
+            QVERIFY(dialogs.first()->isVisible());
+            dialogs.first()->close();
+            QTRY_VERIFY(owner.findChildren<MmioEndpointsDialog*>().isEmpty());
+        }
+    }
+
     void variableCountFollowsThetisMeterVariables()
     {
         // From Thetis MeterManager.cs:22684-22738 [v2.10.3.15].

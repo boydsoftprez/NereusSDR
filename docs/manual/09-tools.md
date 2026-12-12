@@ -338,7 +338,7 @@ the list empty if the Core has no configured providers.
    the source and units. See [container setup](10-customize.md#create-and-configure-a-source-associated-container)
    for layout and display options.
 
-The panel needs both power readings to draw the needles. A dash for SWR
+The panel needs both power readings to draw the needles. The word **unavailable** for SWR
 means no valid ratio is available. Measurements expire after two seconds
 and can disappear sooner if the remote link stops updating. Check the
 provider, sensor and variable names if **No fresh measurements** persists.
