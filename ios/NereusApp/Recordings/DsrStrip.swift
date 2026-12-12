@@ -49,6 +49,8 @@
 // 2026-11-18: LIVE, SAVE, the clock and SAVE's handles hide whole while the
 //   Roundtable sheet's top edge would cut them (RoundtablePanelEdge).
 //   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-12: Keep LIVE and SAVE together inside the waterfall as the sheet rises.
+//   J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
 import CoreGraphics
 import NereusBand
@@ -100,12 +102,13 @@ struct DsrStripPlace: Equatable {
     }
 
     /// Lift both buttons together when the Roundtable panel covers SAVE.
-    /// Keep the original spacing and leave the recorder timeline in place.
+    /// Hide both before LIVE reaches the frequency scale above the waterfall.
     func recorderControl(_ rect: CGRect, edge: RoundtablePanelEdge?) -> CGRect? {
         guard let edge, edge.minX < rect.maxX, edge.maxX > rect.minX,
               edge.top < save.maxY + 3 else { return rect }
-        let lifted = rect.offsetBy(dx: 0, dy: edge.top - save.maxY - 3)
-        return lifted.minY >= 0 ? lifted : nil
+        let dy = edge.top - save.maxY - 3
+        guard live.minY + dy >= waterfall.minY else { return nil }
+        return rect.offsetBy(dx: 0, dy: dy)
     }
 
     var clock: CGRect {
