@@ -9876,6 +9876,27 @@ void StationServer::applyBandPlanSetting(const QString& key)
 
 QString StationServer::sliceSettingsRefusal(SessionTransport* transport, const QString& key) const
 {
+    if (key.startsWith(QStringLiteral("AudioTools/"))) {
+        // An EQ profile and the processing position are station settings.
+        // Apply the same pairing and negotiation checks as audioTools.read
+        // to both settings writes and removals, even for a shared default.
+        const auto peer = peerFor(transport);
+        const auto& device = peer.sessionDeviceId;
+        if (!peer.snapshotComplete || peer.dropping || peer.signedInWithToken
+            || device.isEmpty() || device != peer.deviceId || !m_devices
+            || !m_devices->find(device).has_value() || !m_radioModel
+            || !peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools"))) {
+            return QStringLiteral("Pair this device with the Core to change audio tools.");
+        }
+        const auto shared = AudioTools::profileKey(-1);
+        if (key == shared || key == shared + QStringLiteral("/Late")) {
+            const auto* ownership = m_radioModel->sliceOwnership();
+            if (!ownership || ownership->ownedBy(device).isEmpty()) {
+                return QStringLiteral("Take control of a receiver to change the shared RX equalizer.");
+            }
+            return {};
+        }
+    }
     if (key.startsWith(QStringLiteral("AudioTools/Guard/"))) {
         const auto device = peerFor(transport).sessionDeviceId;
         if (!txDecisionFor(transport).permitted || device.isEmpty() || !m_transmitHolder
