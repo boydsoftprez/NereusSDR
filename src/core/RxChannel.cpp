@@ -13,6 +13,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Display-only complex response of the RX passband, isolated
+//                from WDSP's shared impulse cache. J.J. Boyd (KG4VCF),
+//                AI-assisted via OpenAI Codex.
 //   2026-12-12 - Invalidate the AGC-T cache when gain replaces the threshold.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
@@ -370,12 +373,8 @@ warren@wpratt.com
 #include "MacNRFilter.h"
 #endif
 
-// filterResponseMagnitudes() uses fir_bandpass() from WDSP and fftw_* from FFTW3.
-// Both are guarded below with #if defined(HAVE_WDSP) && defined(HAVE_FFTW3).
 #if defined(HAVE_WDSP) && defined(HAVE_FFTW3)
-extern "C" {
-#include "fir.h"         // fir_bandpass() — third_party/wdsp/src/fir.h (C linkage)
-}
+#include <numbers>
 #include <fftw3.h>       // fftw_plan_dft_1d, fftw_execute, fftw_alloc_complex, etc.
 #endif
 
@@ -4075,14 +4074,11 @@ qint64 RxChannel::onModeChanged(DSPMode newMode)
 // Filter frequency response (Task 1.5)
 // ---------------------------------------------------------------------------
 //
-// NereusSDR-original — no Thetis source ported; algorithm is generic FFT-of-
-// filter-taps.  Uses WDSP fir_bandpass() because it is the exact function
-// that WDSP's CalcBandpassFilter() calls internally, so the synthesized taps
-// match the filter WDSP is actually running.  The taps are zero-padded into a
-// double-precision FFTW3 FFT of size fftSize, then the positive half-spectrum
-// magnitude is decimated to nPoints output samples.
-//
-// Approach: Option B (synthesized via fir_bandpass).
+// NereusSDR display design. Integrate the signed rectangular passband at
+// each tap time, then apply the standard four-term Blackman-Harris window.
+// Do not call fir_bandpass here. Its impulse LRU also serves the RX lane,
+// and the settings lock does not guard list edits (third_party/wdsp/src/
+// fir.c:239-241,310-312 and impulse_cache.c:127-183).
 // Fallback:  returns empty QVector when HAVE_WDSP or HAVE_FFTW3 absent.
 
 QVector<float> RxChannel::filterResponseMagnitudes(int nPoints) const
@@ -4101,57 +4097,56 @@ QVector<double> RxChannel::filterResponseBins(double* stepHz) const
         *stepHz = 0.0;
     }
 #if defined(HAVE_WDSP) && defined(HAVE_FFTW3)
-    // Number of FIR taps.  The default WDSP BANDPASS uses nc = 1025 taps
-    // (a power-of-two-plus-one) with wintype=1 (7-term Blackman-Harris) and
-    // rtype=0 (real output) at gain=1.  We replicate those choices here.
-    // WDSP fir_bandpass() normalises frequencies in [0, 0.5) relative to
-    // samplerate (it computes ft = (f_high - f_low) / (2.0 * samplerate)).
-    static constexpr int kTapCount = 1025;  // nc default for BANDPASS struct
-
-    // f_low and f_high in Hz (signed; can be negative for LSB).
-    const double fLow  = m_filterLow;
-    const double fHigh = m_filterHigh;
-    const double sr    = static_cast<double>(m_sampleRate.load());
-
-    // Synthesise filter taps using the exact WDSP function.
-    // rtype=0 → real coefficients (N doubles), not complex pairs.
-    // scale=1.0 (no gain correction needed here; we normalise the response).
-    // The return pointer is owned by WDSP's impulse cache — do NOT free it.
-    const double* taps = fir_bandpass(kTapCount, fLow, fHigh, sr,
-                                      /*wintype=*/ 1,
-                                      /*rtype=*/   0,
-                                      /*scale=*/   1.0);
-    if (!taps) {
-        return {};
-    }
-
-    // Zero-pad taps into a double-precision FFTW3 buffer.
-    // FFT size must be >= kTapCount; use next power-of-two >= 4096 to ensure
-    // sufficient frequency resolution for the display (≥ 4 Hz/bin at 48 kHz).
-    // A 4096-point FFT gives 48000 / 4096 ≈ 11.7 Hz/bin.
-    constexpr int kFftSize = kFilterResponseFftSize;
-    static_assert(kFftSize >= kTapCount, "FFT size must exceed tap count");
-
-    // Allocate aligned FFTW3 buffers.
-    fftw_complex* in  = fftw_alloc_complex(kFftSize);
-    fftw_complex* out = fftw_alloc_complex(kFftSize);
+    // WDSP nbp0 uses the DSP rate, configured coefficient count and
+    // window type 0. See third_party/wdsp/src/RXA.c:148-163,1199-1204,
+    // nbp.c:217-240 and fir.c:273-281. Relative dB cancels scalar gain.
+    constexpr double kDspHz = WdspEngine::kRxDspSampleRate;
+    const int tapsCount = m_filterSize;
+    if (tapsCount < 2 || m_filterHigh <= m_filterLow) { return {}; }
+    const int fftSize = std::max(kFilterResponseFftSize, tapsCount);
+    fftw_complex* in  = fftw_alloc_complex(fftSize);
+    fftw_complex* out = fftw_alloc_complex(fftSize);
     if (!in || !out) {
         if (in)  { fftw_free(in);  }
         if (out) { fftw_free(out); }
         return {};
     }
 
-    // Zero-fill, then copy real taps into the real part of the input buffer.
-    for (int i = 0; i < kFftSize; ++i) {
+    // Evaluate the Fourier integral at each signed delay. Expressing the
+    // standard BH4 cosine series about the midpoint makes all terms positive
+    // at the centre. Coefficients as in FFTEngine.cpp:724-733, equivalent
+    // to the cosine polynomial in third_party/wdsp/src/fir.c:275-280.
+    constexpr double kTau = 2.0 * std::numbers::pi;
+    constexpr double kWindowDc = 0.35875;
+    constexpr double kWindowFirst = 0.48829;
+    constexpr double kWindowSecond = 0.14128;
+    constexpr double kWindowThird = 0.01168;
+    const double middle = (tapsCount - 1) * 0.5;
+    for (int i = 0; i < tapsCount; ++i) {
+        const double delay = i - middle;
+        if (delay == 0.0) {
+            in[i][0] = (m_filterHigh - m_filterLow) / kDspHz;
+            in[i][1] = 0.0;
+            continue;
+        }
+        const double phase = kTau * delay / (tapsCount - 1);
+        const double weight = (kWindowDc + kWindowFirst * std::cos(phase)
+                               + kWindowSecond * std::cos(2 * phase)
+                               + kWindowThird * std::cos(3 * phase)) / (kTau * delay);
+        const double low = kTau * delay * m_filterLow / kDspHz;
+        const double high = kTau * delay * m_filterHigh / kDspHz;
+        in[i][0] = weight * (std::sin(high) - std::sin(low));
+        in[i][1] = weight * (std::cos(high) - std::cos(low));
+    }
+    for (int i = tapsCount; i < fftSize; ++i) {
         in[i][0] = 0.0;
         in[i][1] = 0.0;
     }
-    for (int i = 0; i < kTapCount; ++i) {
-        in[i][0] = taps[i];
-    }
 
-    // Use FFTW_ESTIMATE to avoid touching the global FFTW wisdom/mutex.
-    fftw_plan plan = fftw_plan_dft_1d(kFftSize, in, out, FFTW_FORWARD, FFTW_ESTIMATE);
+    // WDSP modulates with negative sine (fir.c:300-305). Sample the
+    // selected sideband in increasing absolute offset for graph clients.
+    const int direction = m_filterLow + m_filterHigh < 0 ? FFTW_FORWARD : FFTW_BACKWARD;
+    fftw_plan plan = fftw_plan_dft_1d(fftSize, in, out, direction, FFTW_ESTIMATE);
     if (!plan) {
         fftw_free(in);
         fftw_free(out);
@@ -4161,9 +4156,9 @@ QVector<double> RxChannel::filterResponseBins(double* stepHz) const
     fftw_execute(plan);
     fftw_destroy_plan(plan);
 
-    // Magnitude for the positive half-spectrum [0, sampleRate/2].
-    // out[0..kFftSize/2] covers DC to Nyquist — kFftSize/2 + 1 unique bins.
-    const int halfSize = kFftSize / 2 + 1;  // DC + positive frequencies
+    // Magnitude from DC to DSP Nyquist.
+    // out[0..fftSize/2] covers DC to Nyquist — fftSize/2 + 1 unique bins.
+    const int halfSize = fftSize / 2 + 1;  // DC + positive frequencies
     QVector<double> bins(halfSize);
     for (int j = 0; j < halfSize; ++j) {
         const double re = out[j][0];
@@ -4175,7 +4170,7 @@ QVector<double> RxChannel::filterResponseBins(double* stepHz) const
     fftw_free(out);
 
     if (stepHz) {
-        *stepHz = sr / static_cast<double>(kFftSize);
+        *stepHz = kDspHz / static_cast<double>(fftSize);
     }
     return bins;
 

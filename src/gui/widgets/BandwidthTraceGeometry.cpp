@@ -1,6 +1,8 @@
 // src/gui/widgets/BandwidthTraceGeometry.cpp
 // no-port-check: NereusSDR-original.
 // Modification history (NereusSDR):
+//   2026-12-12 - Allocate the vertices of each primitive together.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-26 - Written: the filter pane's curve, its fills, halo and
 //                 average line as GPU triangles (see the header). J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -76,27 +78,42 @@ public:
     {
     }
 
-    void vertex(const QPointF& p, const Rgba& c)
+    BandwidthTraceVertex vertex(const QPointF& p, const Rgba& c) const
     {
-        m_out.emplace_back(BandwidthTraceVertex{static_cast<float>(p.x() * m_sx - 1.0),
-                                                static_cast<float>(1.0 - p.y() * m_sy),
-                                                c.r, c.g, c.b, c.a});
+        return {static_cast<float>(p.x() * m_sx - 1.0),
+                static_cast<float>(1.0 - p.y() * m_sy),
+                c.r, c.g, c.b, c.a};
+    }
+
+    // Grow the pre-reserved list once per primitive. A quad shares two
+    // corners, so it only needs four coordinate transforms.
+    BandwidthTraceVertex* allocate(qsizetype count)
+    {
+        const qsizetype first = m_out.size();
+        m_out.resize(first + count);
+        return m_out.data() + first;
     }
 
     void triangle(const QPointF& p0, const Rgba& c0, const QPointF& p1, const Rgba& c1,
                   const QPointF& p2, const Rgba& c2)
     {
-        vertex(p0, c0);
-        vertex(p1, c1);
-        vertex(p2, c2);
+        auto* v = allocate(3);
+        v[0] = vertex(p0, c0);
+        v[1] = vertex(p1, c1);
+        v[2] = vertex(p2, c2);
     }
 
     // a, b, c, d in order around the quad.
     void quad(const QPointF& a, const Rgba& ca, const QPointF& b, const Rgba& cb,
               const QPointF& c, const Rgba& cc, const QPointF& d, const Rgba& cd)
     {
-        triangle(a, ca, b, cb, c, cc);
-        triangle(a, ca, c, cc, d, cd);
+        auto* v = allocate(6);
+        v[0] = vertex(a, ca);
+        v[1] = vertex(b, cb);
+        v[2] = vertex(c, cc);
+        v[3] = v[0];
+        v[4] = v[2];
+        v[5] = vertex(d, cd);
     }
 
 private:

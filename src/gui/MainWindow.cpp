@@ -17,6 +17,8 @@
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Share the TX applet's EQ editor across pop-outs and returns.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Share slice analyzer frames and filter curves with LongPath.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-06: The System tile shows PA amps for a radio with home-built
 //               (DIY) voltage and current sensors turned on
 //               (RadioModel::paRowAmps), from PR 840 by DH1KLM, reworked.
@@ -1761,6 +1763,7 @@ warren@wpratt.com
 #include "containers/ArrangeHoldFilter.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/instruments/LongpathContent.h"
+#include "gui/widgets/BandwidthFilterPane.h"
 #include "gui/instruments/SMeterDialContent.h"
 #include "gui/widgets/FilterPresetEditDialog.h"
 #include "core/SkuUiProfile.h"
@@ -2065,6 +2068,14 @@ QString appletUnavailableReason(const QString& id)
 struct MainWindow::MiniProducer {
     QPointer<SliceModel> slice;
     QList<QPointer<FilterDisplayItem>> items;
+    QList<QPointer<BandwidthFilterPane>> panes;
+
+    bool needsPaneResponse() const
+    {
+        return std::any_of(panes.cbegin(), panes.cend(), [](const auto& pane) {
+            return pane && pane->showResponse();
+        });
+    }
     SpectrumReducer trace;
     SpectrumReducer waterfall;
     ReducerConfig geometry;
@@ -2074,6 +2085,7 @@ struct MainWindow::MiniProducer {
     int binCount{0};
     QElapsedTimer cadence;
     RadioModel::FilterResponse filterResponse;
+    int responseTaps{0};
     int filterLow{0};
     int filterHigh{0};
     int sampleRate{0};
@@ -11148,8 +11160,10 @@ void MainWindow::dispatchFftFrameToPans(int streamIndex,
             QVector<float> trace;
             QVector<float> waterfall;
             producer->trace.reduce(binsLinear, windowEnb, dbmOffset, trace);
-            producer->waterfall.reduce(binsLinear, windowEnb, dbmOffset, waterfall);
-            if (trace.size() != kMiniPixels || waterfall.size() != kMiniPixels) {
+            if (!producer->items.isEmpty()) {
+                producer->waterfall.reduce(binsLinear, windowEnb, dbmOffset, waterfall);
+            }
+            if (trace.size() != kMiniPixels || (!producer->items.isEmpty() && waterfall.size() != kMiniPixels)) {
                 clearMiniSlice(sliceId);
                 continue;
             }
@@ -18594,6 +18608,7 @@ void MainWindow::reconcileMiniDisplays()
 {
     if (m_shuttingDown || !m_containerManager || !m_radioModel) { return; }
     std::map<int, QList<QPointer<FilterDisplayItem>>> wanted;
+    std::map<int, QList<QPointer<BandwidthFilterPane>>> panes;
     // A live filter display asks for filter, notch and TNF changes; only
     // here (live containers) is it armed and heard. Preview copies never
     // pass through, so they stay inert.
@@ -18649,6 +18664,19 @@ void MainWindow::reconcileMiniDisplays()
         // A floating form can hide its owner without setting the child's
         // explicit hidden flag. isVisible() includes that ancestor state.
         if (!container || !container->isVisible()) { continue; }
+        // Share one slice analyzer and one remote subscription with the
+        // Thetis filter. Never reduce the main pan a second time for detail.
+        for (auto* pane : container->findChildren<BandwidthFilterPane*>()) {
+            connect(pane, &BandwidthFilterPane::sourceSliceChanged, this,
+                    &MainWindow::reconcileMiniDisplays, Qt::UniqueConnection);
+            const int id = pane->sourceSlice();
+            if (!pane->isVisible() || id < 0) { continue; }
+            SliceModel* source = m_radioModel->sliceById(id);
+            if (!source || source->streamIndex() < 0) { continue; }
+            if (m_radioModel->isTransmitting() && source == m_radioModel->txBoundSlice()) { continue; }
+            panes[id].append(pane);
+            wanted.try_emplace(id);
+        }
         for (MeterWidget* meter : contentMeters(container->content())) {
             const QVariant routed = meter->property("containerSourceContext");
             if (!meter->isVisible()) { continue; }
@@ -18673,6 +18701,9 @@ void MainWindow::reconcileMiniDisplays()
             for (const QPointer<FilterDisplayItem>& item : it->second->items) {
                 if (item) { item->clearFrame(); }
             }
+            for (const auto& pane : it->second->panes) {
+                if (pane && pane->sourceSlice() == it->first) { pane->setMiniTrace({}, 0, 0); }
+            }
             it = m_miniProducers.erase(it);
         } else {
             ++it;
@@ -18696,11 +18727,17 @@ void MainWindow::reconcileMiniDisplays()
             if (former && !items.contains(former)) { former->clearFrame(); }
         }
         producer->items = items;
+        for (const auto& former : producer->panes) {
+            if (former && former->sourceSlice() == sliceId && !panes[sliceId].contains(former)) {
+                former->setMiniTrace({}, 0, 0);
+            }
+        }
+        producer->panes = panes[sliceId];
     }
     if (m_remoteMedia) {
         QSet<int> slices;
         for (const auto& [sliceId, producer] : m_miniProducers) {
-            if (!producer->items.isEmpty()) { slices.insert(sliceId); }
+            if (!producer->items.isEmpty() || !producer->panes.isEmpty()) { slices.insert(sliceId); }
         }
         m_remoteMedia->setMiniDisplaySlices(slices);
         const bool highResolution = AppSettings::instance().value(
@@ -18708,8 +18745,11 @@ void MainWindow::reconcileMiniDisplays()
             QStringLiteral("False")).toString() == QLatin1String("True");
         // A Thetis-look item showing its characteristic needs the response
         // too (FilterDisplayItem::paintThetisCharacteristic).
-        QSet<int> responseSlices = highResolution ? slices : QSet<int>{};
+        QSet<int> responseSlices;
         for (const auto& [sliceId, producer] : m_miniProducers) {
+            if (producer->needsPaneResponse() || (highResolution && !producer->items.isEmpty())) {
+                responseSlices.insert(sliceId);
+            }
             for (const auto& item : producer->items) {
                 if (item && item->thetisLook() && item->showCharacteristic()) {
                     responseSlices.insert(sliceId);
@@ -18719,7 +18759,9 @@ void MainWindow::reconcileMiniDisplays()
         m_radioModel->setMiniFilterResponseSlices(responseSlices);
     } else if (TxDisplayFeed* feed = m_radioModel->txDisplayFeed()) {
         const SliceModel* tx = m_radioModel->txBoundSlice();
-        feed->setLocalMiniDemand(tx && wanted.count(tx->sliceIndex()) != 0);
+        // The LongPath pane is RX only. Its presence must never start the TX analyzer.
+        const auto txItems = tx ? wanted.find(tx->sliceIndex()) : wanted.end();
+        feed->setLocalMiniDemand(txItems != wanted.end() && !txItems->second.isEmpty());
     }
 }
 
@@ -18729,6 +18771,9 @@ void MainWindow::clearMiniSlice(int sliceId)
     if (found == m_miniProducers.end()) { return; }
     found->second->txTrace.clear();
     found->second->txWaterfall.clear();
+    for (const auto& pane : found->second->panes) {
+        if (pane) { pane->setMiniTrace({}, 0, 0); }
+    }
     for (const auto& item : found->second->items) {
         if (item) { item->clearFrame(); }
     }
@@ -18743,6 +18788,52 @@ void MainWindow::presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
     if (found == m_miniProducers.end() || !m_radioModel) { return; }
     SliceModel* slice = m_radioModel->sliceById(sliceId);
     if (!slice || found->second->slice != slice) { clearMiniSlice(sliceId); return; }
+    MiniProducer& producer = *found->second;
+    bool highResolution = !producer.items.isEmpty() && AppSettings::instance().value(
+        QStringLiteral("DspOptionsHighResFilterCharacteristics"),
+        QStringLiteral("False")).toString() == QLatin1String("True");
+    highResolution = highResolution || producer.needsPaneResponse();
+    // A Thetis-look item showing its characteristic plots the same response.
+    for (const auto& item : found->second->items) {
+        if (item && item->thetisLook() && item->showCharacteristic()) {
+            highResolution = true;
+        }
+    }
+    if (highResolution && m_radioModel->role() != RadioModel::Role::Remote) {
+        const int taps = m_radioModel->filterResponseTapCount(sliceId);
+        if (!producer.filterCached || producer.responseTaps != taps || producer.filterLow != slice->filterLow()
+            || producer.filterHigh != slice->filterHigh()
+            || producer.sampleRate != slice->sampleRateHz()
+            || producer.dspMode != slice->dspMode()) {
+            producer.filterResponse = {};
+            m_radioModel->filterResponseForStation(sliceId, true,
+                                                  &producer.filterResponse, nullptr);
+            producer.filterLow = slice->filterLow();
+            producer.filterHigh = slice->filterHigh();
+            producer.sampleRate = slice->sampleRateHz();
+            producer.dspMode = slice->dspMode();
+            producer.responseTaps = taps;
+            producer.filterCached = true;
+        }
+    } else if (highResolution) {
+        producer.filterResponse = m_radioModel->miniFilterResponse(sliceId);
+    } else {
+        producer.filterResponse = {};
+        producer.filterCached = false;
+    }
+    for (const auto& pane : producer.panes) {
+        if (!pane || pane->sourceSlice() != sliceId || !pane->isVisible()) { continue; }
+        if (transmit) {
+            pane->setMiniTrace({}, 0, 0);
+            continue;
+        }
+        pane->setMiniTrace(traceDbm, centreHz, spanHz);
+        if (pane->showResponse() && pane->hasMiniTrace()) {
+            const auto& curve = producer.filterResponse;
+            pane->setResponse(curve.magnitudesDb, curve.startHz, curve.stepHz);
+        }
+    }
+    if (producer.items.isEmpty()) { return; }
     const double rxCentre = slice->frequency();
     const double txCentre = transmit ? double(m_radioModel->txFrequencyForSlice(slice)) : rxCentre;
     const auto& tx = m_radioModel->transmitModel();
@@ -18755,7 +18846,6 @@ void MainWindow::presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
             }
         }
     }
-    MiniProducer& producer = *found->second;
     SpectrumWidget* settingsWidget = nullptr;
     if (m_panStack) {
         for (PanadapterApplet* applet : m_panStack->allApplets()) {
@@ -18785,15 +18875,6 @@ void MainWindow::presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
         producer.customGradient = picker.colorTable(101);
         producer.gradientKey = gradientKey;
         producer.gradientTx = transmit;
-    }
-    bool highResolution = AppSettings::instance().value(
-        QStringLiteral("DspOptionsHighResFilterCharacteristics"),
-        QStringLiteral("False")).toString() == QLatin1String("True");
-    // A Thetis-look item showing its characteristic plots the same response.
-    for (const auto& item : found->second->items) {
-        if (item && item->thetisLook() && item->showCharacteristic()) {
-            highResolution = true;
-        }
     }
     // What the filter display shows and acts on: the slice's filter, mode
     // and notches, and TransmitModel's TX filter (Thetis's owning meter
@@ -18842,25 +18923,6 @@ void MainWindow::presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
     }
     if (MicProfileManager* profiles = m_radioModel->micProfileManager()) {
         state.txProfileName = profiles->activeProfileName();
-    }
-    if (highResolution && m_radioModel->role() != RadioModel::Role::Remote) {
-        if (!producer.filterCached || producer.filterLow != slice->filterLow()
-            || producer.filterHigh != slice->filterHigh()
-            || producer.sampleRate != slice->sampleRateHz()
-            || producer.dspMode != slice->dspMode()) {
-            producer.filterResponse = {};
-            m_radioModel->filterResponseForStation(sliceId, true,
-                                                  &producer.filterResponse, nullptr);
-            producer.filterLow = slice->filterLow();
-            producer.filterHigh = slice->filterHigh();
-            producer.sampleRate = slice->sampleRateHz();
-            producer.dspMode = slice->dspMode();
-            producer.filterCached = true;
-        }
-    } else if (highResolution) {
-        producer.filterResponse = m_radioModel->miniFilterResponse(sliceId);
-    } else {
-        producer.filterResponse = {};
     }
     for (const auto& item : found->second->items) {
         if (!item) { continue; }
