@@ -3423,7 +3423,7 @@ nereus_add_test(tst_button_colours)
 nereus_add_test(tst_apollo_controller)
 nereus_add_test(tst_hf_auto)
 nereus_add_test(tst_hf_auto_panel)
-nereus_add_test(tst_hf_auto_station)
+nereus_add_test(tst_hf_auto_station fakes/LoopbackTransport.cpp EXTRA_LABELS session)
 
 # ── Phase 3P-F Task 5b: PennyLaneController model ────────────────────────────
 # Smoke test: default extCtrlEnabled = true (matches Thetis penny_ext_ctrl_enabled=true),
