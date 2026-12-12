@@ -44,6 +44,15 @@ sample rate to fit the band. A remote window leaves the Core's rate alone.
 carrier, add **0 Beat** from the **VFOs** group in **Other buttons**. It uses
 four readings from the Core to find the strongest nearby signal.
 
+## Check diversity on a two-antenna station
+
+If you use diversity, update the Core as well as the desktop. On a steady
+signal received by both antennas, enable **DSP > Diversity…** on Slice A.
+Adjust phase and watch the signal on the pan and in the new waterfall
+rows. The **Max Bin** meter now follows the same combined signal. An
+independent receiver should keep its own view. Return phase and gain to
+your usual settings after checking. See [diversity on Slice A](../manual/18-puresignal-diversity.md#enable-diversity-on-slice-a).
+
 ## Try a layout without moving your saved panels
 
 1. Choose **Containers > Manage Workspace Profiles… > New > Blank Canvas**.

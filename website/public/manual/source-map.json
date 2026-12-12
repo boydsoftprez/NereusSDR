@@ -104,8 +104,8 @@
     },
     {
       "output": "manual/18-puresignal-diversity.md",
-      "output_sha256": "91299d816a9ce4488403651f01292b70f76296037e5c14da2c473f021dfb6812",
-      "sha256": "91299d816a9ce4488403651f01292b70f76296037e5c14da2c473f021dfb6812",
+      "output_sha256": "4efce1569bf52112bfe1407fa3cf19a690f9b36235fe159d170155dcebaefb18",
+      "sha256": "4efce1569bf52112bfe1407fa3cf19a690f9b36235fe159d170155dcebaefb18",
       "source": "docs/manual/18-puresignal-diversity.md"
     },
     {
@@ -612,8 +612,8 @@
     },
     {
       "output": "manual/18-puresignal-diversity.html",
-      "output_sha256": "b7ced99a1decb54ae2f6dd0da763a8ed538593c4ac268616eb4dd2461c99aa02",
-      "sha256": "91299d816a9ce4488403651f01292b70f76296037e5c14da2c473f021dfb6812",
+      "output_sha256": "470a7995c24a108de74a38e57f307afbb399456e9cd2c1e2d0869d2b050a210a",
+      "sha256": "4efce1569bf52112bfe1407fa3cf19a690f9b36235fe159d170155dcebaefb18",
       "source": "docs/manual/18-puresignal-diversity.md"
     },
     {
@@ -684,8 +684,8 @@
     },
     {
       "output": "guides/upgrading-to-2026.12.1.html",
-      "output_sha256": "84565db1287c592c64cf314e977ac49089890210b2a547811b224b4b0d4520ce",
-      "sha256": "65b27798d1f587949f36049dda9a0e3454df05469635620fcc65a6579f550f61",
+      "output_sha256": "8cdf0a896028e1aaf927f58d8248469db760792ae363aa3cd624f71616b30b18",
+      "sha256": "d64aa0b9a455eb3aee53591923d26216acbed73fba80cd708f726f9121e783a9",
       "source": "docs/guides/upgrading-to-2026.12.1.md"
     },
     {

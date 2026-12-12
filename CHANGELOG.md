@@ -68,6 +68,8 @@
   **AGC-T** value. A saved threshold, including −20, still takes precedence.
   The receiver remembers AGC-T by band. After an RF gain adjustment,
   returning AGC-T to its previous value now reapplies that threshold.
+  If you change bands just after opening a receiver, the slider reflects
+  the new band's filter.
   If a shared receiver cannot move to the band you selected, both bands
   keep their saved frequencies and receive settings.
   Thanks to Sigi (DH1KLM).
@@ -89,6 +91,11 @@
   spectrum, waterfall and Hz/bin readout agree at higher decimation
   settings.
   ([#848](https://github.com/boydsoftprez/NereusSDR/pull/848))
+- **See the result of diversity adjustments.** When diversity is active,
+  the affected receiver's panadapter, waterfall and **Max Bin** meter
+  follow the combined antenna signal. Other receivers keep their own
+  inputs. If the radio refuses diversity, the dialog shows it is idle.
+  ([#864](https://github.com/boydsoftprez/NereusSDR/issues/864))
 
 ### Zero beat
 
@@ -172,7 +179,9 @@ Update the desktop and Core together for remote readings and controls.
 - **Choose which controllers to use.** Under **Settings > Keys and
   controllers > Knobs**, enable individual controllers such as FlexControl
   or RC-28. A local radio window can also use USB Andromeda or the Saturn
-  G2-V2 network front panel. Thanks to Sigi (DH1KLM).
+  G2-V2 network front panel. If a panel disconnects during a TUNE
+  request, the station cancels that request and leaves any separate
+  manual MOX command alone. Thanks to Sigi (DH1KLM).
   ([#859](https://github.com/boydsoftprez/NereusSDR/pull/859))
 - **Check your radio model and supply readings.** Connections shows the
   detected board and the effective radio model. DIY operators can adjust
