@@ -5080,10 +5080,15 @@ void SpectrumOverlayPanel::buildZoomButtons()
     m_zoomOutBtn  = makeZBtn(QStringLiteral("-"));
     m_zoomInBtn   = makeZBtn(QStringLiteral("+"));
 
+    const QString selected = WorkspacePreview::enabled()
+        ? QStringLiteral("QPushButton:checked { background: %1; border: 1px solid %2; color: %3; }")
+            .arg(wsGrad("selected-top", "#2f5f92", "selected-bottom", "#1e3d5f", 230),
+                 Workspace::role("selected-border", "#3d78b0"),
+                 Workspace::role("selected-text", "#dbe9f8"))
+        : QStringLiteral("QPushButton:checked { background: #12668a; border: 1px solid #58cbe8; color: white; }");
     for (QPushButton* btn : {m_zoomSegBtn, m_zoomBandBtn}) {
         btn->setCheckable(true);
-        btn->setStyleSheet(zoomStyle + QStringLiteral(
-            "QPushButton:checked { background: #12668a; border: 1px solid #58cbe8; color: white; }"));
+        btn->setStyleSheet(zoomStyle + selected);
     }
     connect(m_zoomSegBtn,  &QPushButton::clicked, this, &SpectrumOverlayPanel::zoomSegment);
     connect(m_zoomBandBtn, &QPushButton::clicked, this, &SpectrumOverlayPanel::zoomBand);
