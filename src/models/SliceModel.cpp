@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Honor a repeated AGC-T request after a gain write.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Keep SWL and GEN memories separate across tuning and restore.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-14 - Receive leveler settings: RX Leveler by Brian Sutton
@@ -1972,7 +1974,8 @@ void SliceModel::setAgcThreshold(int dBu)
 {
     if (holdsListenerWrite(agcThreshold(), dBu)) { return; }
     m_hasAgcThreshold = true;
-    if (m_agcThreshold != dBu) {
+    if (m_agcThreshold != dBu || m_agcThresholdStale) {
+        m_agcThresholdStale = false;
         m_agcThreshold = dBu;
         emit agcThresholdChanged(dBu);
     }

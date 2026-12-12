@@ -19,6 +19,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Check AGC-T returns before and after RF gain readback.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-14 - New test file: AGC Fixed Gain seed at RX channel open.
 //                 J.J. Boyd (KG4VCF), with AI-assisted implementation via
 //                 Anthropic Claude Code.
@@ -62,6 +64,8 @@ using namespace NereusSDR;
 namespace {
 
 constexpr int kChannelId = 0;
+
+enum class GainChange { None, RfBeforeReply, RfAfterReply, MaxGain };
 
 #ifdef HAVE_WDSP
 // The fixed gain WDSP applies, in dB (SetRXAAGCFixed stores
@@ -163,6 +167,15 @@ private slots:
 #endif
     }
 
+    void freshThresholdAndFirstMove_data()
+    {
+        QTest::addColumn<GainChange>("change");
+        QTest::newRow("direct") << GainChange::None;
+        QTest::newRow("after-readback") << GainChange::RfAfterReply;
+        QTest::newRow("before-readback") << GainChange::RfBeforeReply;
+        QTest::newRow("max-gain") << GainChange::MaxGain;
+    }
+
     // #873: a fresh slider must describe WDSP, including on the first
     // manual change. Saving before channel open must not turn the display
     // placeholder into a preference. An operator can still choose -20.
@@ -200,6 +213,30 @@ private slots:
         const int initial = slice->agcThreshold();
         QCOMPARE(initial, qRound(channel->readBackAgcThresh()));
         QCOMPARE(channel->agcThreshold(), initial);
+        QFETCH(GainChange, change);
+        if (change != GainChange::None) {
+            if (change == GainChange::MaxGain) {
+                slice->setAgcMaxGain(gain - 10);
+            } else {
+                model.setAgcGain(a, gain - 10);
+            }
+            QVERIFY(settled());
+            const int changed = qRound(channel->readBackAgcThresh());
+            QVERIFY(changed != initial);
+            if (change == GainChange::RfAfterReply) {
+                QTRY_COMPARE(slice->agcThreshold(), changed);
+                QCOMPARE(channel->agcThreshold(), changed);
+            } else {
+                // waitIdleForTest drains WDSP without delivering the queued Qt reply.
+                QCOMPARE(slice->agcThreshold(), initial);
+            }
+            slice->setAgcThreshold(initial);
+            QVERIFY(settled());
+            QCOMPARE(qRound(channel->readBackAgcThresh()), initial);
+            QVERIFY(model.waitForReceiveLaneForTest(10000));
+            QCOMPARE(slice->agcThreshold(), initial);
+            QCOMPARE(channel->agcThreshold(), initial);
+        }
         slice->setAgcThreshold(initial - 4);
         QVERIFY(settled());
         QCOMPARE(qRound(channel->readBackAgcThresh()), initial - 4);
@@ -207,6 +244,25 @@ private slots:
         slice->setAgcThreshold(-20);
         QVERIFY(settled());
         QCOMPARE(qRound(channel->readBackAgcThresh()), -20);
+#endif
+    }
+
+    void gainWriteInvalidatesThresholdCache()
+    {
+#ifndef HAVE_WDSP
+        QSKIP("needs WDSP");
+#else
+        WdspEngine engine;
+        engine.m_initialized = true;
+        RxChannel* channel = engine.createRxChannel(kChannelId);
+        QVERIFY(channel);
+        const int initial = qRound(channel->readBackAgcThresh());
+        channel->cacheAgcThresholdReadback(initial);
+        channel->setAgcMaxGain(channel->agcMaxGain() - 10);
+        QVERIFY(qRound(channel->readBackAgcThresh()) != initial);
+        channel->setAgcThreshold(initial);
+        QCOMPARE(qRound(channel->readBackAgcThresh()), initial);
+        engine.destroyRxChannel(kChannelId);
 #endif
     }
 

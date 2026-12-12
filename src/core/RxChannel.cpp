@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Invalidate the AGC-T cache when gain replaces the threshold.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -766,6 +768,8 @@ void RxChannel::setAgcMode(AGCMode mode)
 void RxChannel::setAgcTop(double topdB)
 {
 #ifdef HAVE_WDSP
+    // Both setters write max_gain (third_party/wdsp/src/wcpAGC.c:504-532).
+    m_agcThresholdCurrent.store(false);
     runKeyed(laneParameter("setAgcTop"), 0, [=, this]() {
         SetRXAAGCTop(m_channelId, topdB);
     });
@@ -850,11 +854,11 @@ void RxChannel::requestAgcReadBack(QObject* context,
 
 void RxChannel::setAgcThreshold(int dBu, bool force)
 {
-    if (!force && dBu == m_agcThreshold.load()) {
+    if (!force && m_agcThresholdCurrent.load() && dBu == m_agcThreshold.load()) {
         return;
     }
 
-    m_agcThreshold.store(dBu);
+    cacheAgcThresholdReadback(dBu);
 
 #ifdef HAVE_WDSP
     // The rate is read here, on the owner's thread, where it changes.
@@ -1014,6 +1018,7 @@ void RxChannel::setAgcMaxGain(int dB)
     m_agcMaxGain.store(dB);
 
 #ifdef HAVE_WDSP
+    m_agcThresholdCurrent.store(false);
     runKeyed(laneParameter("setAgcMaxGain"), 0, [=, this]() {
         // From Thetis v2.10.3.13 setup.cs:9011
         //   WDSP.SetRXAAGCTop(WDSP.id(0, 0), (double)value)
