@@ -1,4 +1,5 @@
 #pragma once
+#include "core/NereusCoreExport.h"
 
 // =================================================================
 // src/core/mmio/ExternalVariableEngine.h  (NereusSDR)
@@ -84,7 +85,7 @@ class ITransportWorker;
 //   main thread via read-locked value() / variableNames() calls.
 // - Persistence (load/save) happens on the main thread against
 //   AppSettings and is cheap enough to block briefly.
-class ExternalVariableEngine : public QObject {
+class NEREUS_CORE_EXPORT ExternalVariableEngine : public QObject {
     Q_OBJECT
 
 public:

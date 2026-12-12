@@ -1,4 +1,5 @@
 #pragma once
+#include "core/NereusCoreExport.h"
 
 #include <QObject>
 #include <QString>
@@ -16,7 +17,7 @@ namespace NereusSDR {
 // Workers are moved onto ExternalVariableEngine::m_workerThread via
 // QObject::moveToThread before start() is called. Never run on the
 // main thread.
-class ITransportWorker : public QObject {
+class NEREUS_CORE_EXPORT ITransportWorker : public QObject {
     Q_OBJECT
 
 public:

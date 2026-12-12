@@ -886,6 +886,9 @@ public slots:
     // keeps the TX inhibit input's own refusal (TxRefusals::txInhibited).
     // HL2 port part 2: the HL2 I/O board fault passes mi0bot's
     // "I/O Board: Fault Code N" (console.cs:25876-25885 [@c26a8a4]).
+    // Independent from the radio's inhibit input. A check never clears
+    // another transmit block or starts while a transmit transition is live.
+    bool setAudioCheckBlocked(bool on);
     void setTxInhibited(bool on, const QString& reason = QString());
     const QString& txInhibitReason() const noexcept { return m_txInhibitReason; }
 
@@ -1826,6 +1829,7 @@ private:
     bool     m_manualKey{false};
     // m_txInhibited / m_paTripped: Thetis _tx_inhibit and
     // _ganymede_pa_issue (console.cs:25470 [v2.10.3.15]).
+    bool     m_audioCheckBlocked{false};
     bool     m_txInhibited{false};
     QString  m_txInhibitReason;   // setTxInhibited's reason; empty for the input's own
     bool     m_paTripped{false};
@@ -1838,7 +1842,7 @@ private:
     // PollPTT gates and the lost radio link.
     bool     transmitBlocked() const noexcept
     {
-        return m_txInhibited || m_paTripped || m_rxOnly || m_radioLinkDown;
+        return m_txInhibited || m_paTripped || m_rxOnly || m_radioLinkDown || m_audioCheckBlocked;
     }
     // Emits transmitBlockChanged when transmitBlockReason() differs from
     // `before` (a gate setter's value on entry).

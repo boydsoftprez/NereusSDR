@@ -1342,6 +1342,7 @@
 #include "models/BandPlanManager.h"
 #include "core/AudioEngine.h"
 #include "models/RadioModel.h"
+#include "models/AudioTools.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 #include "models/AmplifierModel.h"
@@ -6658,6 +6659,33 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                 false, QStringLiteral("The Core could not read this request."), {}));
             break;
         }
+        if (message.commandVerb == "audioTools.read") {
+            // One bounded on-demand read. No stream survives a hidden dialog.
+            // RX requires control of the slice. TX requires the transmit holder.
+            const auto args = message.arguments;
+            const bool shape = args.size() == 2 && args[0].name == "channel" && args[1].name == "flags"
+                && args[0].kind == MirrorWireKind::Int64 && args[1].kind == MirrorWireKind::Int64;
+            const qlonglong channel = shape ? args[0].value.toLongLong() : -3;
+            const qlonglong flags = shape ? args[1].value.toLongLong() : 0;
+            const auto device = it->sessionDeviceId;
+            const bool negotiated = it->snapshotComplete && !device.isEmpty()
+                && peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools"));
+            const bool allow = negotiated && (
+                (channel == -2 && flags >= 1 && flags <= 4) ||
+                (channel == -1 && flags >= 1 && flags <= 3 && txDecisionFor(transport).permitted
+                    && m_transmitHolder && m_transmitHolder->isHeldBy(device)) ||
+                (channel >= 0 && channel <= 65535 && flags >= 1 && flags <= 3
+                    && m_radioModel->sliceById(int(channel))
+                    && changeRefusal(device, int(channel)).isEmpty()));
+            auto* tools = allow ? m_radioModel->findChild<AudioTools*>() : nullptr;
+            QList<MirrorUpdate> values;
+            if (tools) {
+                values.append({0, "snapshot", MirrorWireKind::Utf8, tools->snapshot(int(channel), int(flags))});
+            }
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
+                tools != nullptr, tools ? QString() : QStringLiteral("Audio measurements unavailable."), {}, values));
+            break;
+        }
         if (message.commandVerb.startsWith("station.settingsExport.")) {
             handleSettingsExport(transport, message, wire);
             break;
@@ -9792,12 +9820,21 @@ void StationServer::applyBandPlanSetting(const QString& key)
 
 QString StationServer::sliceSettingsRefusal(SessionTransport* transport, const QString& key) const
 {
+    if (key.startsWith(QStringLiteral("AudioTools/Guard/"))) {
+        const auto device = peerFor(transport).sessionDeviceId;
+        if (!txDecisionFor(transport).permitted || device.isEmpty() || !m_transmitHolder
+            || !m_transmitHolder->isHeldBy(device) || !m_radioModel || m_radioModel->isTransmitting()) {
+            return QStringLiteral("Change audio guards while receiving with transmit control.");
+        }
+    }
     // Slice<N>/... is SliceModel's per-slice, per-band state (Station
     // scope). A slice's NNR keys, hardware/<mac>/slices/<N>/nnr/..., and its
     // saved rate, hardware/<mac>/slices/<N>/SampleRate, are model-owned and
     // refused to every writer already.
     static const QRegularExpression kSliceKey(QStringLiteral("^Slice(\\d+)/"));
-    const QRegularExpressionMatch match = kSliceKey.match(key);
+    const QString prefix = QStringLiteral("AudioTools/RxEq/");
+    const QRegularExpressionMatch match = kSliceKey.match(key.startsWith(prefix)
+        ? key.mid(prefix.size()) + QStringLiteral("/") : key);
     if (!match.hasMatch() || m_radioModel.isNull()) {
         return {};
     }
@@ -15748,6 +15785,8 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             // declared rxMeterStamps 1 (after waveformVersion and before
             // coreBuildInfo on the wire), the same test that sends it the
             // property (fitPeerOnlyProperties).
+            caps.audioToolsVersion =
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools")) ? 1 : 0;
             caps.rxMeterStampsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("rxMeterStamps")) ? 1 : 0;
             caps.nnrLoadWarningVersion =

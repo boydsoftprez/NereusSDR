@@ -1,4 +1,5 @@
 #pragma once
+#include "core/NereusCoreExport.h"
 
 // =================================================================
 // src/core/mmio/TcpListenerEndpointWorker.h  (NereusSDR)
@@ -67,7 +68,7 @@ namespace NereusSDR {
 
 class MmioEndpoint;
 
-class TcpListenerEndpointWorker : public ITransportWorker {
+class NEREUS_CORE_EXPORT TcpListenerEndpointWorker : public ITransportWorker {
     Q_OBJECT
 
 public:

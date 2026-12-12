@@ -684,6 +684,7 @@ struct StationCapabilities {
     /// window can hold them until their audio plays. Sent after
     /// waveformVersion and before coreBuildInfo, only to a peer whose hello
     /// declared `rxMeterStamps` 1; 0 otherwise.
+    int audioToolsVersion = 0;
     int rxMeterStampsVersion = 0;
     /// Display codec v2 (NSDC v2): 2 means the Core can send this peer
     /// version 2 display frames, and the peer's media `start` may carry

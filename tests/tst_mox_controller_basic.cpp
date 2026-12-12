@@ -72,6 +72,19 @@ private slots:
         QVERIFY(!ctrl.isMox());
     }
 
+    void audioCheckAndInputInhibitAreIndependent()
+    {
+        MoxController ctrl;
+        QVERIFY(ctrl.setAudioCheckBlocked(true));
+        ctrl.setMox(true);
+        QVERIFY(!ctrl.isMox());
+        QVERIFY(!ctrl.transmitBlockReason().isEmpty());
+        ctrl.setTxInhibited(true);
+        QVERIFY(ctrl.setAudioCheckBlocked(false));
+        QVERIFY(ctrl.isTxInhibited());
+        QVERIFY(!ctrl.transmitBlockReason().isEmpty());
+    }
+
     void defaultState_isRx()
     {
         MoxController ctrl;

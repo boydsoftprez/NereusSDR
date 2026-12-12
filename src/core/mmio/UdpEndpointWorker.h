@@ -1,4 +1,5 @@
 #pragma once
+#include "core/NereusCoreExport.h"
 
 // =================================================================
 // src/core/mmio/UdpEndpointWorker.h  (NereusSDR)
@@ -74,7 +75,7 @@ class MmioEndpoint;
 // Modelled after Thetis MeterManager.cs UdpListener inner class
 // (lines 40403-40588) but uses Qt signal/slot (readyRead) instead of
 // a polling loop.
-class UdpEndpointWorker : public ITransportWorker {
+class NEREUS_CORE_EXPORT UdpEndpointWorker : public ITransportWorker {
     Q_OBJECT
 
 public:

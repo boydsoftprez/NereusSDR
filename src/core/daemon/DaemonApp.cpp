@@ -221,6 +221,7 @@
 #include "core/session/media/DaemonMediaController.h"
 #include "core/recordings/RecordingService.h"
 #include "models/RadioModel.h"
+#include "core/mmio/ExternalVariableEngine.h"
 #include "models/SliceModel.h"
 
 #include <QEventLoop>
@@ -321,6 +322,11 @@ bool DaemonApp::start(const DaemonConfig& cfg)
     NereusSDR::CoreInit::initialize();
 
     m_radioModel = std::make_unique<RadioModel>();
+    // A headless host only starts its configured providers by explicit opt-in.
+    if (qEnvironmentVariableIntValue("NEREUS_WAVENODE_MMIO") == 1) {
+        ExternalVariableEngine::instance().init();
+        connect(m_radioModel.get(), &QObject::destroyed, [] { ExternalVariableEngine::instance().shutdown(); });
+    }
     // R-R3-36: nereusd never opens a microphone. Set before anything below
     // can connect the model, so no local-session capture demand is ever
     // taken and the capture helper is never started.
