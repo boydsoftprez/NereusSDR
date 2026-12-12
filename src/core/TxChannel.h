@@ -480,6 +480,7 @@ class WdspEngine;  // forward declaration for rebuild()
 // Ported from Thetis wdsp/TXA.c:31-479 [v2.10.3.13] — create_txa() signal
 // flow order determines the Stage enum ordinal values.
 class NEREUS_CORE_EXPORT TxChannel : public QObject {
+    friend class AudioTools;
     Q_OBJECT
 
 public:
@@ -3444,6 +3445,9 @@ private:
     // From Thetis console.cs:28805-28817 [v2.10.3.13] — setAudioMicGain:
     //   Audio.MicPreamp = 0.0  (mute=true)
     //   Audio.MicPreamp = Math.Pow(10.0, gain_db / 20.0)  (mute=false)
+    // Control-thread offsets, passed by value to the transmit lane.
+    std::array<double, 4> m_guardTrim{};
+    void setGuardTrim(int stage, double db);
     double m_micPreampLast = std::numeric_limits<double>::quiet_NaN();
 
     // ── TX fixed-gain last-set value (issue #167 Phase 1 Agent 1C) ───────────

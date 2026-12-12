@@ -38,6 +38,7 @@ typedef struct _siphon
 	int disp;
 	int insize;
 	double* in;
+	unsigned int sampleSequence; // NereusSDR, updated under update in xsiphon
 	int sipsize;	// NOTE:  sipsize MUST BE A POWER OF TWO!!
 	double* sipbuff;
 	int outsize;

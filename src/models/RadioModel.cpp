@@ -2053,6 +2053,7 @@ mw0lge@grange-lane.co.uk
 #include "core/cat/CatService.h"
 #include "core/cat/CatSettings.h"
 #include "RadioModel.h"
+#include "AudioTools.h"
 #include "NewSliceDefaults.h"
 #include "core/ClarityController.h"
 #include "core/session/RemoteDevicesState.h"
@@ -2841,6 +2842,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // treats a null as a safe no-op (tests that build AudioEngine
     // standalone).
     m_audioEngine->setRadioModel(this);
+    new AudioTools(this);
 
     // The per-board codec arriving makes a previously unanswerable DDC
     // assignment answerable, so ask again.
@@ -13511,6 +13513,7 @@ void RadioModel::activateSliceChannel(SliceModel* slice)
 
     ch->setActive(true);
     if (!current()) { return; }
+    if (auto* tools = findChild<AudioTools*>()) { tools->reload(); }
 }
 
 // NereusSDR-original acceptance boundary for the WDSP 2.10 controls.
@@ -31305,6 +31308,11 @@ void RadioModel::onSettingsKeyWritten(const QString& key)
     // thread is left alone rather than racing the hold.
     if (QThread::currentThread() != thread()) {
         return;
+    }
+    if (key.startsWith(QStringLiteral("AudioTools/"))) {
+        if (auto* tools = findChild<AudioTools*>()) {
+            QMetaObject::invokeMethod(tools, &AudioTools::reload, Qt::QueuedConnection);
+        }
     }
     if (m_materializingPendingBandSettings || m_pendingBandSettings.isEmpty()) {
         return;

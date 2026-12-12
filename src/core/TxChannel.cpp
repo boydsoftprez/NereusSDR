@@ -4043,6 +4043,26 @@ void TxChannel::setMicPreamp(double linearGain)
 // From Thetis console.cs:28805-28817 [v2.10.3.13] — setAudioMicGain.
 // From Thetis wdsp/patchpanel.c:209-216 [v2.10.3.13] — SetTXAPanelGain1.
 // ---------------------------------------------------------------------------
+void TxChannel::setGuardTrim(int stage, double db)
+{
+    if (stage < 0 || stage >= int(m_guardTrim.size()) || !std::isfinite(db)) { return; }
+    auto& trim = m_guardTrim[static_cast<size_t>(stage)];
+    if (trim == db) { return; }
+    trim = db;
+    switch (stage) {
+    case 0:
+        if (std::isfinite(m_micPreampLast)) { recomputeTxAPanelGain1(); }
+        break;
+    case 1:
+        if (!m_txEqProfileFLast.empty()) {
+            setTxEqProfile(m_txEqProfileFLast, m_txEqProfileGLast, m_txEqProfileQLast);
+        }
+        break;
+    case 2: setTxCfcPrecompDb(m_cfcPrecompDb); break;
+    case 3: setTxCpdrGainDb(m_cpdrLevelDb); break;
+    }
+}
+
 void TxChannel::recomputeTxAPanelGain1()
 {
 #ifdef HAVE_WDSP
@@ -4050,7 +4070,7 @@ void TxChannel::recomputeTxAPanelGain1()
         return;
     }
     // R-R3-39: the lane gets the value, not the member.
-    runKeyed(laneParameter("setMicPreamp"), [this, gain = m_micPreampLast]() {
+    runKeyed(laneParameter("setMicPreamp"), [this, gain = m_micPreampLast * std::pow(10.0, m_guardTrim[0] / 20.0)]() {
         // From Thetis wdsp/patchpanel.c:209-216 [v2.10.3.13]
         if (!txaOpenLive()) return;
         SetTXAPanelGain1(m_channelId, gain);
@@ -4751,6 +4771,7 @@ void TxChannel::setTxEqProfile(const std::vector<double>& F, const std::vector<d
     std::vector<double> f = F;
     std::vector<double> g = G;
     std::vector<double> q = Q;
+    g.front() += m_guardTrim[1];
     runKeyed(laneParameter("setTxEqProfile"), [this, f, g, q]() mutable {
         if (!txaOpenLive()) return;
         // From Thetis eqform.cs:3067-3071 [v2.10.3.15]:
@@ -5080,7 +5101,7 @@ void TxChannel::setTxCfcPrecompDb(double dB)
     if (!txaOpenAtOnce()) {
         return;
     }
-    runKeyed(laneParameter("setTxCfcPrecompDb"), [=, this]() {
+    runKeyed(laneParameter("setTxCfcPrecompDb"), [this, dB = dB + m_guardTrim[2]]() {
         if (!txaOpenLive()) return;
         // From Thetis wdsp/cfcomp.c:700-715 [v2.10.3.13] — SetTXACFCOMPPrecomp(channel, precomp).
         // csDSP-protected.  WDSP stores precomplin = pow(10, 0.05 * dB) and
@@ -5161,7 +5182,7 @@ void TxChannel::setTxCpdrGainDb(double dB)
     if (!txaOpenAtOnce()) {
         return;
     }
-    runKeyed(laneParameter("setTxCpdrGainDb"), [=, this]() {
+    runKeyed(laneParameter("setTxCpdrGainDb"), [this, dB = dB + m_guardTrim[3]]() {
         if (!txaOpenLive()) return;
         // From Thetis wdsp/compress.c:111-117 [v2.10.3.13] — SetTXACompressorGain(channel, gain).
         // csDSP-protected.  WDSP stores pow(10, dB / 20.0) internally.

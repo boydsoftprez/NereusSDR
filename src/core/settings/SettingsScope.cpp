@@ -528,6 +528,7 @@ const Rule kPrefixes[] = {
     // slice someone asked for, so a remote window edits the same choices
     // the radio opens on.
     { "NewSlice/", SettingsScope::Station },
+    { "AudioTools/", SettingsScope::Station },
 
     // Parity ruling C12 (remote-window parity plan, 2026-09-24): Setup >
     // Display > Grid & Scales' per-band dB max and min

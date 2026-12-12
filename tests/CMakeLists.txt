@@ -4333,6 +4333,8 @@ nereus_add_test(tst_phone_applet_vax_toggle)
 # default values from TransmitModel, bidirectional binding (UI → model
 # and model → UI), the m_updatingFromModel echo guard, and the
 # instance() singleton pattern.
+nereus_add_test(tst_stage_guard)
+nereus_add_test(tst_audio_tools)
 nereus_add_test(tst_tx_eq_dialog)
 
 # R-R3-49 (parity Task 4, group A fix wave): the TX EQ arrays the TX

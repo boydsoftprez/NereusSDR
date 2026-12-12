@@ -703,7 +703,7 @@ void SetRXAEQMP (int channel, int mp)
 }
 
 PORT
-void SetRXAEQProfile (int channel, int nfreqs, double* F, double* G)
+void NereusRxEqProfile (int channel, int nfreqs, double* F, double* G, double* Q)
 {
 	EQP a = rxa[channel].eqp.p;
 	NURBS b = a->peqimp->pnurbs;
@@ -711,13 +711,22 @@ void SetRXAEQProfile (int channel, int nfreqs, double* F, double* G)
 	a->nfreqs = nfreqs;
 	memcpy (a->F, F, (nfreqs + 1) * sizeof (double));
 	memcpy (a->G, G, (nfreqs + 1) * sizeof (double));
-	if (!checkSplineInputs (a->nfreqs, b->p, b->r, b->umethod, b->W))
+	setQ_eqimp (a->peqimp, nfreqs, Q);
+	if (a->peqimp->useQ || !checkSplineInputs (a->nfreqs, b->p, b->r, b->umethod, b->W))
 	{
 		eq_impulse(a->peqimp, a->nc, a->nfreqs, a->F, a->G, a->samplerate,
 			1.0 / (2.0 * a->size), a->ctfmode, a->wintype, a->deg, a->impulse);
 		setImpulse_fircore (a->p, a->impulse, 1);
 	}
 	LeaveCriticalSection (&a->csEQ);
+}
+
+// NereusSDR 2026-12-11, J.J. Boyd (KG4VCF) with Codex. Same optional
+// per-point Q as this file's SetTXAEQProfile. Preserve the original ABI.
+PORT
+void SetRXAEQProfile (int channel, int nfreqs, double* F, double* G)
+{
+    NereusRxEqProfile (channel, nfreqs, F, G, 0);
 }
 
 PORT

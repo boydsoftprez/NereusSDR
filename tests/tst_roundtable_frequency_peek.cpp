@@ -1399,8 +1399,7 @@ private slots:
         view.card = longTalker();
         QImage image(300, 700, QImage::Format_ARGB32_Premultiplied);
         const RoundtableViewLayout layout = roundtableViewLayout(view, 300, false, &image);
-        const int body = 120;
-        const QRect band(1, layout.head + body - 8, 298, 8);
+        int body = 120;
         const auto draw = [&](int scrollY, int bodyHeight) {
             QImage out(300, 700, QImage::Format_ARGB32_Premultiplied);
             out.fill(Qt::black);
@@ -1409,8 +1408,16 @@ private slots:
             return out;
         };
         // The same words at the same place, with and without the fade over them.
+        // Font metrics differ across platforms. Put the cut through text,
+        // not the blank leading between lines. Pick it on the unfaded image.
+        const QImage reference = draw(0, -1);
+        int whole = 0;
+        for (int h = 100; h <= 140 && h < layout.body(); ++h) {
+            const int total = brightness(reference, QRect(1, layout.head + h - 8, 298, 8));
+            if (total > whole) { whole = total; body = h; }
+        }
+        const QRect band(1, layout.head + body - 8, 298, 8);
         const int faded = brightness(draw(0, body), band);
-        const int whole = brightness(draw(0, -1), band);
         QVERIFY2(faded < whole, qPrintable(QStringLiteral("%1 against %2").arg(faded).arg(whole)));
         // At the end nothing lies below: the last pixels are the words, undimmed.
         const int end = layout.body() - body;
