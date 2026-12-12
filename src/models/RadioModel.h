@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Expose the active response tap count to the mini graph.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Publish the display route with its diversity pair.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Guard tagged TUNE cancellation during acceptance over MOX.
@@ -2334,6 +2336,7 @@ public:
     // Core: the curve for `sliceId`'s receiver (dsp.filterResponse). With
     // `highResolution` false no curve is wanted and an empty one is taken.
     // False with `reason` when there is no such slice or receiver.
+    int filterResponseTapCount(int sliceId) const;
     bool filterResponseForStation(int sliceId, bool highResolution, FilterResponse* out,
                                   QString* reason) const;
     // The JSON text of `magnitudesDb` (rounded to 0.001 dB) and back.

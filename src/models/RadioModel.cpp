@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Expose the active response tap count to the mini graph.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Publish the display route with its diversity pair.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Preserve the pending TUNE off until a new cycle adopts it.
@@ -11562,6 +11564,13 @@ void RadioModel::setStationDspAssetVersion(int version)
 qint64 RadioModel::dspOptionsLastApplyMs() const
 {
     return m_dspOptionsLastApplyMs;
+}
+
+int RadioModel::filterResponseTapCount(int sliceId) const
+{
+    const SliceModel* slice = sliceById(sliceId);
+    const RxChannel* channel = slice ? rxChannelForSlice(slice->sliceIndex()) : nullptr;
+    return channel ? channel->filterSizeSamples() : 0;
 }
 
 bool RadioModel::filterResponseForStation(int sliceId, bool highResolution,
