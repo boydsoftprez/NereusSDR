@@ -16,6 +16,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Keep frequency acquisition on raw input.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-07 - Reimplemented in C++20/Qt6 for NereusSDR by Simo
 //                (IU3QEZ), with AI-assisted transformation via Anthropic
 //                Claude Code. The Core's zero beat: it captures one
@@ -132,7 +134,8 @@ class ZeroBeatService::ModelHost final : public ZeroBeatHost {
 public:
     explicit ModelHost(RadioModel* model)
         : m_model(model)
-        , m_source(std::make_unique<DaemonSpectrumSource>())
+        , m_source(std::make_unique<DaemonSpectrumSource>(
+              nullptr, DaemonSpectrumSource::RadioInput::Raw))
     {
         m_source->setRadioModel(model);
         QObject::connect(m_source.get(), &DaemonSpectrumSource::frameAvailable, m_source.get(),

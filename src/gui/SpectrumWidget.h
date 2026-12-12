@@ -1,4 +1,6 @@
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Retire pending local rows on a diversity switch.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-02 - overlayDynamicUploadsForTest() and
 //                overlayDynamicUploadCopiesForTest(): the dynamic overlay's
 //                uploads, and those that copied the image. J.J. Boyd
@@ -2844,6 +2846,9 @@ public slots:
     void submitSpectrumLinear(int receiverId, const QVector<float>& binsLinear,
                               double windowEnb, double dbmOffset,
                               bool computedAfterInputPurge = true);
+    // A raw/mixed switch retires unfinished rows without changing tuning
+    // or removing any of the waterfall already drawn.
+    void resetLocalSpectrumInput();
     // Test seam: no frame is queued for or being reduced on the thread.
     bool localReductionIdleForTest() const
     {
@@ -4385,9 +4390,7 @@ private:
     // them go to the thread in the next job (reduceNextQueuedFrame).
     std::deque<LocalReductionJob> m_localReductionQueue;
     bool m_localReductionInFlight{false};
-    // Moved when the queue is dropped (the pan went remote): the frames of
-    // a job in flight after its first are not drawn, as they would have
-    // been dropped from the queue.
+    // A source switch retires the whole job in flight with the queue.
     quint64 m_localReductionGeneration{0};
     // Jobs posted to the reduction thread (a test seam counts them).
     int m_localReductionRoundTrips{0};

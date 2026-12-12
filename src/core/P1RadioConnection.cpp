@@ -17,6 +17,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Snapshot diversity once per EP6 frame without
+//                delaying any slot. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-11-19 - The Hermes codec learns the discovery firmware version
 //                so an early ANAN-10/100 opens on two receivers.
 //                Bench-tested on Apple silicon. Brian Sutton (W4KZO),
@@ -6658,6 +6660,12 @@ void P1RadioConnection::parseEp6Frame(const QByteArray& pkt)
                                     m_psTxMonDdc, perRxVecs[m_psTxMonDdc]);
     }
 
+    // Thetis networkproto1.c:377-388 [v2.10.3.15] pairs slots 0/1.
+    // P1CodecStandard.cpp:1612-1623 reserves that pair for diversity.
+    // Sample its route once so a concurrent start cannot admit only the
+    // second slot. False leaves all slot emissions at their usual time.
+    const bool multiSlot = perRxVecs.size() > 1;
+    if (multiSlot) { emit iqBatchStarted(false); }
     // Emit iqDataReceived for each receiver
     // Contract: hwReceiverIndex (0-based), interleaved float I/Q pairs, [-1, 1]
     // Declared by our own RadioConnection.h (iqDataReceived signal). Was
@@ -6674,6 +6682,7 @@ void P1RadioConnection::parseEp6Frame(const QByteArray& pkt)
             emit iqDataReceived(r, perRxVecs[static_cast<size_t>(r)]);
         }
     }
+    if (multiSlot) { emit iqBatchFinished(); }
 
     // Phase 3M-1c TX pump v3: dispatch the extracted mic16 samples to
     // TxMicSource as the cadence source for TxWorkerThread.

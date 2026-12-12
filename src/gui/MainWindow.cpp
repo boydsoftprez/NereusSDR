@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Reset only the affected diversity display input.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Share the TX applet's EQ editor across pop-outs and returns.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-06: The System tile shows PA amps for a radio with home-built
@@ -8011,6 +8013,13 @@ FFTEngine* MainWindow::ensureStreamWired(int streamIndex)
                 [engine](const QVector<float>& samples, quint64 epoch) {
             engine->feedIQForAutoAgc(samples, epoch);
         }, Qt::QueuedConnection);
+        connect(feed, &SpectrumFeedStream::rawMeasurementBlock, engine,
+                &FFTEngine::feedDiversityPrimary, Qt::QueuedConnection);
+        // A lost display block leaves raw measurement taps intact.
+        connect(m_radioModel->spectrumFeedHold(), &SpectrumFeedHold::mixedIqGap,
+                engine, [engine, streamIndex](int stream) {
+            if (stream == streamIndex) { engine->requestWindowReset(); }
+        }, Qt::QueuedConnection);
     }
 
     // A lost I/Q packet on this stream (or on every stream, -1): on a
@@ -8029,7 +8038,7 @@ FFTEngine* MainWindow::ensureStreamWired(int streamIndex)
     connect(m_radioModel, &RadioModel::iqSequenceGapForStream, engine,
             [engine, streamIndex](int idx) {
         if (idx >= 0 && idx != streamIndex) { return; }
-        engine->requestWindowReset();
+        engine->requestRadioWindowReset();
     });
 
     // One NoiseFloorTracker per stream, fed by that stream's own FFT.
@@ -12971,6 +12980,24 @@ void MainWindow::buildUI()
     // connect, and the rest are built on demand as the allocator claims
     // their DDCs (see the streamCentreChanged handler below).
     m_fftEnginePool = new FftEnginePool(this);
+    if (m_radioModel) {
+        connect(m_radioModel->spectrumFeedHold(), &SpectrumFeedHold::diversitySourceChanged,
+                m_fftEnginePool, &FftEnginePool::resetStreamInput);
+        connect(m_radioModel->spectrumFeedHold(), &SpectrumFeedHold::diversitySourceChanged,
+                this, [this](int stream) {
+            // A frame already handed to a pan is past the pool's purge.
+            if (!m_radioModel || !m_panStack || !m_radioModel->fftRouter()) { return; }
+            for (const QString& panId : m_radioModel->fftRouter()->pansForReceiver(stream)) {
+                if (!panShowsStream(panId, stream)
+                    || (m_moxDisplay && panId == m_moxDisplay->transmitPanId())) {
+                    continue;
+                }
+                if (SpectrumWidget* sw = m_panStack->spectrum(panId)) {
+                    sw->resetLocalSpectrumInput();
+                }
+            }
+        });
+    }
     ensureStreamWired(0);
     traceUi("after wiring initial stream");
 

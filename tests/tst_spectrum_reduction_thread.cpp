@@ -745,6 +745,62 @@ private slots:
         }
     }
 
+    void diversitySwitchRetiresQueuedRowsAndPreservesCommittedHistory()
+    {
+        PanCase c;
+        c.specAvg = SpectrumAveraging::TimeWindow;
+        c.wfAvg = SpectrumAveraging::TimeWindow;
+        qint64 clock = 1'000'000;
+        SpectrumWidget w;
+        configure(w, c, &clock);
+        w.resize(800, 400);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.setWaterfallTickerPausedForTest(true);
+        w.setCtunEnabled(true);
+        const bool ctun = w.ctunEnabled();
+        w.submitSpectrumLinear(0, framesBins(c, 0), kWindowEnb, kDbmOffset);
+        QVERIFY(waitIdle(w));
+        w.tickWaterfallForTest();
+        const int row = w.liveWaterfallWriteRowForTest();
+        quint64 history = kFnvOffset;
+        hashNewestWaterfallRow(history, w);
+        QVERIFY(history != kFnvOffset);
+        const double lo = c.centreHz - 2000.0;
+        const double hi = c.centreHz + 2000.0;
+        const double previous = w.peakDbmInPassband(lo, hi);
+        QVERIFY(previous > -400.0);
+
+        int rendered = 0;
+        connect(&w, &SpectrumWidget::spectrumFrameRendered, &w, [&] { ++rendered; });
+        // No event loop turn. One job is in flight, another queued, and
+        // the ticker is waiting on them both.
+        w.submitSpectrumLinear(0, framesBins(c, 1), kWindowEnb, kDbmOffset);
+        w.submitSpectrumLinear(0, framesBins(c, 2), kWindowEnb, kDbmOffset);
+        w.tickWaterfallForTest();
+        w.resetLocalSpectrumInput();
+        QVERIFY(waitIdle(w));
+        w.tickWaterfallForTest();
+        QCOMPARE(rendered, 0);
+        QCOMPARE(w.peakDbmInPassband(lo, hi), -400.0);
+        QCOMPARE(w.ctunEnabled(), ctun);
+        QCOMPARE(w.liveWaterfallWriteRowForTest(), row);
+        quint64 kept = kFnvOffset;
+        hashNewestWaterfallRow(kept, w);
+        QCOMPARE(kept, history);
+
+        // A clean first frame at one hundredth the power reads 20 dB
+        // lower immediately, with no contribution from the old average.
+        auto bins = framesBins(c, 0);
+        for (float& bin : bins) { bin *= 0.01f; }
+        w.submitSpectrumLinear(0, bins, kWindowEnb, kDbmOffset);
+        QVERIFY(waitIdle(w));
+        QCOMPARE(rendered, 1);
+        QVERIFY(std::abs(w.peakDbmInPassband(lo, hi) - previous + 20.0) < 0.01);
+        w.tickWaterfallForTest();
+        QVERIFY(w.liveWaterfallWriteRowForTest() != row);
+    }
+
     // A frame that arrived before a key edge and comes back from the thread
     // after it is from before the edge: the waterfall goes on holding, as
     // it did when that frame was drawn before the edge.

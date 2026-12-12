@@ -2,6 +2,10 @@
 // tests/tst_remote_fft_production.cpp  (NereusSDR)
 // =================================================================
 // no-port-check: NereusSDR-original. Headless source/pool production tests.
+// Modification history (NereusSDR):
+//   2026-12-12 - #864. Follow the two-leg sweep through the desktop pan,
+//                Max Bin source, waterfall and Core display. J.J. Boyd
+//                (KG4VCF), AI-assisted via OpenAI Codex.
 // =================================================================
 
 #include <QtTest>
@@ -15,6 +19,13 @@
 #include "core/FFTEngine.h"
 #include "core/NoiseFloorTracker.h"
 #include "models/RadioModel.h"
+#include "models/RxDspWorker.h"
+#include "models/SliceModel.h"
+#include "core/ReceiverManager.h"
+#include "core/codec/P2CodecOrionMkII.h"
+#include "core/spectrum/SpectrumFeedHold.h"
+#include "gui/SpectrumWidget.h"
+#include "gui/meters/MeterPoller.h"
 
 #include <QElapsedTimer>
 #include <QScopeGuard>
@@ -29,6 +40,7 @@
 #include <random>
 #include <memory>
 #include <numbers>
+#include <utility>
 
 using namespace NereusSDR;
 
@@ -196,6 +208,397 @@ private slots:
         config.fft.hzPerBinTarget = std::numeric_limits<double>::quiet_NaN();
         QVERIFY(!source.activate({0, FftTier::Wide}, config));
         QVERIFY(source.activeSources().isEmpty());
+    }
+
+    void diversityBufferDropsWholeBlocksAndRetiresWithItsRoute()
+    {
+        SpectrumFeedHold hold;
+        QSignalSpy local(hold.feedForStream(2), &SpectrumFeedStream::iqBlock);
+        QSignalSpy core(&hold, &SpectrumFeedHold::mixedIqBlock);
+        QSignalSpy gap(&hold, &SpectrumFeedHold::mixedIqGap);
+        const QVector<float> raw{99.0f, -99.0f};
+        const auto old = hold.startDiversity(2, 7, 1);
+        QVERIFY(old);
+        hold.append(2, raw, 6);
+        QCOMPARE(local.size(), 0);  // Late secondary cannot leak the primary.
+        for (int i = 0; i < 33; ++i) {
+            const double sample[]{double(i), -double(i)};
+            old->push(sample, 1);
+        }
+        hold.append(2, raw, 6);
+        QCOMPARE(local.size(), 32);
+        QCOMPARE(core.size(), 32);
+        QCOMPARE(gap.size(), 0);
+        for (int i = 0; i < 32; ++i) {
+            const QVector<float> expected{float(i), -float(i)};
+            QCOMPARE(local.at(i).at(0).value<QVector<float>>(), expected);
+            QCOMPARE(core.at(i).at(1).value<QVector<float>>(), expected);
+            QCOMPARE(local.at(i).at(1).toULongLong(), quint64(1));
+        }
+        const double resumed[]{33.0, -33.0};
+        old->push(resumed, 1);
+        hold.append(2, raw, 8);
+        QCOMPARE(gap.size(), 1);
+        QCOMPARE(gap.first().at(0).toInt(), 2);
+        QCOMPARE(local.size(), 33);
+        QCOMPARE(local.last().at(1).toULongLong(), quint64(1));
+
+        old->push(resumed, 1);
+        hold.stopDiversity();
+        QVERIFY(hold.startDiversity(2, 9, 1));
+        old->push(resumed, 1);  // A late producer still owns the retired ring.
+        hold.append(2, raw, 8);
+        hold.flushAll();
+        QCOMPARE(local.size(), 33);
+        QCOMPARE(core.size(), 33);
+        hold.stopDiversity();
+        hold.append(2, raw, 8);
+        QCOMPARE(local.size(), 34);
+        QCOMPARE(local.last().at(0).value<QVector<float>>(), raw);
+        QCOMPARE(core.size(), 33);
+    }
+
+    void smallDisplayQueueUsesTheNewestMixAndMeasurementsStayRaw()
+    {
+        RadioModel model;
+        DaemonSpectrumSource display;
+        DaemonSpectrumSource measurement(nullptr, DaemonSpectrumSource::RadioInput::Raw);
+        const MediaSourceKey key{0, FftTier::Wide};
+        constexpr int kRate = 1536000;
+        constexpr int kFft = 1024;
+        auto config = sourceConfig(kFft, 7100000.0, kRate);
+        config.maxPendingIqFloats = 4 * kFft;
+        for (auto* source : {&display, &measurement}) {
+            source->setRadioModel(&model);
+            QVERIFY(source->activate(key, config));
+            QTRY_VERIFY(source->isActive(key));
+            QVERIFY(source->setEngineFrameGapClockForTest(key, frameGapAlwaysPassedClock()));
+        }
+        const auto generation = measurement.currentGeneration(key);
+        SpectrumFeedHold* hold = model.spectrumFeedHold();
+        hold->setStreamRate(0, kRate);
+        // At this rate a 4 ms hold spans three 2048-pair blocks, while
+        // the source budget holds just one. Only the last has a tone.
+        const auto buffer = hold->startDiversity(0, 7, 2 * kFft);
+        QVERIFY(buffer);
+        const QVector<float> raw(4 * kFft, 0.0f);
+        const QVector<double> quiet(4 * kFft, 0.0);
+        const auto tone = syntheticIq(2 * kFft, 0.125);
+        const QVector<double> mixed(tone.begin(), tone.end());
+        buffer->push(quiet.constData(), 2 * kFft);
+        buffer->push(quiet.constData(), 2 * kFft);
+        buffer->push(mixed.constData(), 2 * kFft);
+        model.forkIqToTapsForTest(0, raw);
+        QTRY_VERIFY(display.publishedFrames(key) > 0);
+        QTRY_VERIFY(measurement.publishedFrames(key) > 0);
+        const auto frame = display.takeLatest(key);
+        const auto measured = measurement.takeLatest(key);
+        QVERIFY(frame && measured);
+        const int peak = dominantBin(frame->binsLinear);
+        QVERIFY(peak >= 0);
+        QVERIFY(frame->binsLinear.at(peak) > 0.0f);
+        QCOMPARE(measured->binsLinear.at(peak), 0.0f);
+        QCOMPARE(display.inputQueueOverflows(key), quint64(1));
+        QCOMPARE(display.inputQueueDiagnostics(key).maxPendingIqFloats, 4 * kFft);
+        QCOMPARE(measurement.inputQueueOverflows(key), quint64(0));
+        QCOMPARE(measurement.currentGeneration(key), generation);
+        hold->stopDiversity();
+        QVERIFY(display.currentGeneration(key) != frame->generation);
+        QVERIFY(!display.takeLatest(key));
+    }
+
+    // #864. Use the real WDSP external slot without opening an audio
+    // channel. Two distinct coherent legs distinguish the phase sign,
+    // gain scaling, raw input leakage and a fake that always adds.
+    void diversityFeedsTheLocalAndCoreDisplaysOnce()
+    {
+#ifndef HAVE_WDSP
+        QSKIP("External diversity needs WDSP");
+#else
+        constexpr int kRate = 48000;
+        constexpr int kChunk = 64;
+        constexpr int kBlocks = 48;
+        RxDspWorker worker;
+        P2CodecOrionMkII codec;
+        NoiseFloorTracker tracker;
+        RadioModel model;
+        model.setBoardForTest(HPSDRHW::OrionMKII);
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        model.configureStreamPool(5, 5, kRate);
+        ReceiverManager* receivers = model.receiverManager();
+        receivers->setMaxReceivers(5);
+        receivers->setP2Codec(&codec);
+        QCOMPARE(model.addSlice("pan-0"), 0);
+        SliceModel* target = model.sliceById(0);
+        QVERIFY(target);
+        QCOMPARE(target->streamIndex(), 0);
+        target->setDspMode(DSPMode::USB);
+        target->setFilter(100, 2900);
+        target->setRxLevelerMode(RxLevelerMode::Auto);
+        target->setFrequency(model.streamCentreHz(0));
+        model.updateRxLevelers();
+        QVERIFY(model.m_rxLevelerTracks.contains(0));
+        QVERIFY(!model.autoAgcAcquisitionInhibited());
+        model.setStreamNoiseFloorTracker(0, &tracker);
+        worker.setEngines(model.wdspEngine(), nullptr);
+        worker.setBufferSizes(kChunk, kChunk);
+        model.attachDspWorkerForTest(&worker);
+        connect(receivers, &ReceiverManager::hardwareIqDataStamped, &worker,
+                &RxDspWorker::processStampedExternalDiversityIqBatch, Qt::DirectConnection);
+        connect(receivers, &ReceiverManager::hardwareIqGapStamped, &worker,
+                &RxDspWorker::noteExternalDiversityGap, Qt::DirectConnection);
+        const auto stop = qScopeGuard([&]() {
+            target->setDiversityEnabled(false);
+            model.waitForReceiveLaneForTest();
+        });
+        SpectrumFeedHold* hold = model.spectrumFeedHold();
+        hold->setStreamRate(0, kRate);
+        hold->setStreamRate(1, kRate);
+        QSignalSpy local(hold->feedForStream(0), &SpectrumFeedStream::iqBlock);
+        QSignalSpy independent(hold->feedForStream(1), &SpectrumFeedStream::iqBlock);
+        QSignalSpy raw(&model, &RadioModel::rawIqDataForStream);
+        // The same two feeds and the same attached tracker and station
+        // check as MainWindow::ensureStreamWired. Use a non-default size
+        // and window to catch a measurement engine using its defaults.
+        NereusSDR::FFTEngine desktop(0);
+        desktop.setFftSize(1024);
+        desktop.setWindowFunction(WindowFunction::Hann);
+        desktop.setOutputFps(60);
+        desktop.setSampleRate(kRate);
+        desktop.setFrameGapClockForTest(frameGapAlwaysPassedClock());
+        connect(hold, &SpectrumFeedHold::diversitySourceChanged, &desktop,
+                [&desktop](int, bool) { desktop.resetInputHistory(); });
+        connect(hold->feedForStream(0), &SpectrumFeedStream::iqBlock,
+                &desktop, &NereusSDR::FFTEngine::feedIQForAutoAgc);
+        connect(hold->feedForStream(0), &SpectrumFeedStream::rawMeasurementBlock,
+                &desktop, &NereusSDR::FFTEngine::feedDiversityPrimary);
+        connect(&model, &RadioModel::iqSequenceGapForStream, &desktop,
+                &NereusSDR::FFTEngine::requestRadioWindowReset);
+        connect(hold, &SpectrumFeedHold::mixedIqGap, &desktop,
+                &NereusSDR::FFTEngine::requestWindowReset);
+        QSignalSpy desktopFrames(&desktop, &NereusSDR::FFTEngine::fftReadyLinear);
+        QVector<QVector<float>> measurements;
+        connect(&desktop, &NereusSDR::FFTEngine::autoAgcFrameReady, &model,
+                [&](int stream, const QVector<float>& bins, quint64 epoch) {
+            tracker.feedForEpoch(bins, 33.0f, epoch);
+            model.feedRxLevelerSpectrum(stream, bins);
+            measurements.append(bins);
+        });
+        QVector<float> referenceBins;
+        DaemonSpectrumSource source;
+        source.setRadioModel(&model);
+        const MediaSourceKey key{0, FftTier::Wide};
+        QVERIFY(source.activate(key, sourceConfig(1024, 7100000.0, kRate)));
+        QTRY_VERIFY(source.isActive(key));
+        QVERIFY(source.setEngineFrameGapClockForTest(key, frameGapAlwaysPassedClock()));
+
+        // As in tst_notch_visual_does_not_perturb_noise_floor_or_maxbin,
+        // use the actual pan reducers offscreen with both averages off.
+        NereusSDR::SpectrumWidget pan;
+        pan.resize(800, 400);
+        pan.setFrequencyRange(target->frequency(), kRate);
+        pan.setDdcCenterFrequency(target->frequency());
+        pan.setSampleRate(kRate);
+        pan.setVfoFrequency(target->frequency());
+        pan.setFilterOffset(target->filterLow(), target->filterHigh());
+        pan.setSpectrumDetector(SpectrumDetector::Peak);
+        pan.setSpectrumAveraging(SpectrumAveraging::None);
+        pan.setWaterfallDetector(SpectrumDetector::Peak);
+        pan.setWaterfallAveraging(SpectrumAveraging::None);
+        const auto meter = MeterPoller::panMaxBinSourceForSlice(
+            [&pan, target](const SliceModel* slice) { return slice == target ? &pan : nullptr; });
+        // FFTEngine swaps I/Q before the transform. Negative input phase
+        // advance puts the displayed tone at +750 Hz, in the USB passband.
+        QVector<float> primary = syntheticIq(kChunk, -1.0 / kChunk);
+        for (float& value : primary) { value *= 0.125f; }
+        QVector<float> secondary(primary.size());
+        for (int i = 0; i < primary.size(); i += 2) {
+            secondary[i] = -0.5f * primary[i + 1];
+            secondary[i + 1] = 0.5f * primary[i];
+        }
+        double referencePower = 0.0;
+        double referenceMaxBin = 0.0;
+        double referenceWaterfall = 0.0;
+        const auto check = [&](double scale) {
+            local.clear();
+            independent.clear();
+            raw.clear();
+            measurements.clear();
+            desktopFrames.clear();
+            const quint64 frames = source.publishedFrames(key);
+            for (int block = 0; block < kBlocks; ++block) {
+                receivers->beginIqBatch();
+                receivers->feedIqData(0, primary);
+                receivers->feedIqData(1, secondary);
+                receivers->endIqBatch();
+                // Same logical tap as wireConnectionSignals. This model
+                // has no radio connection to install that connection.
+                model.forkIqToTapsForTest(0, primary);
+                model.forkIqToTapsForTest(1, secondary);
+            }
+            hold->flushAll();
+            QCOMPARE(raw.size(), 2 * kBlocks);
+            QCOMPARE(raw.first().at(1).value<QVector<float>>(), primary);
+            QVERIFY(!measurements.isEmpty());
+            QCOMPARE(measurements.size(), desktopFrames.size());
+            QVERIFY(tracker.acquisitionCurrent());
+            QVERIFY(model.m_rxLevelerTracks[0].voice.take() >= 0.0);
+            if (referenceBins.isEmpty()) {
+                referenceBins = measurements.first();
+                QCOMPARE(referenceBins.size(), 1024);
+                QVERIFY(referenceBins.at(dominantBin(referenceBins)) > -100.0f);
+            }
+            // In particular the cancelling pair still measures the full
+            // primary. No intervening mixed frame may reach either sink.
+            const int carrier = dominantBin(referenceBins);
+            for (const auto& bins : std::as_const(measurements)) {
+                QCOMPARE(bins.size(), referenceBins.size());
+                QCOMPARE(dominantBin(bins), carrier);
+                QVERIFY(std::abs(bins.at(carrier) - referenceBins.at(carrier)) < 0.001f);
+            }
+            const auto joined = [](const QSignalSpy& blocks) {
+                QVector<float> samples;
+                for (const auto& block : blocks) { samples += block.at(0).value<QVector<float>>(); }
+                return samples;
+            };
+            const QVector<float> display = joined(local);
+            const QVector<float> other = joined(independent);
+            QCOMPARE(display.size(), primary.size() * kBlocks);
+            QCOMPARE(other.size(), secondary.size() * kBlocks);
+            for (int i = 0; i < display.size(); ++i) {
+                QVERIFY(std::abs(display[i] - scale * primary[i % primary.size()]) < 1e-6);
+                QCOMPARE(other[i], secondary[i % secondary.size()]);
+            }
+
+            // Use the last complete desktop FFT so overlap carried over
+            // from the previous rotation cannot dilute the measurement.
+            const auto& last = desktopFrames.last();
+            const auto bins = last.at(1).value<QVector<float>>();
+            QCOMPARE(bins.size(), 1024);
+            if (scale > 0.0) {
+                QCOMPARE(dominantBin(bins), int(bins.size() / 2 + bins.size() / kChunk));
+            }
+            pan.updateSpectrumLinear(last.at(0).toInt(), bins,
+                                     last.at(2).toDouble(), last.at(3).toDouble());
+            QVERIFY(!pan.renderedPixels().isEmpty());
+            const double maxBin = pan.peakDbmInSlicePassband();
+            QCOMPARE(meter(target), maxBin);
+            const auto& row = pan.wfRenderedPixels();
+            const int peakPixel = dominantBin(row);
+            QVERIFY(peakPixel >= 0);
+            const double waterfall = row.at(peakPixel);
+            if (referencePower == 0.0) {
+                QVERIFY(maxBin > -100.0);
+                QVERIFY(waterfall > -100.0);
+                referenceMaxBin = maxBin;
+                referenceWaterfall = waterfall;
+            }
+            if (scale > 0.0) {
+                const double deltaDb = 20.0 * std::log10(scale);
+                QVERIFY(std::abs(maxBin - referenceMaxBin - deltaDb) < 0.01);
+                QVERIFY(std::abs(waterfall - referenceWaterfall - deltaDb) < 0.01);
+            } else {
+                QVERIFY(maxBin < referenceMaxBin - 90.0);
+                QVERIFY(waterfall < referenceWaterfall - 90.0);
+            }
+
+            // Flush the engine's queued handoff, including overlap from
+            // the preceding step, before comparing the last complete FFT.
+            NereusSDR::FFTEngine* engine = source.m_pool->m_engines.values().first();
+            QVERIFY(QMetaObject::invokeMethod(engine, [] {}, Qt::BlockingQueuedConnection));
+            QVERIFY(source.publishedFrames(key) > frames);
+            const auto frame = source.takeLatest(key);
+            QVERIFY(frame.has_value());
+            const int peak = dominantBin(frame->binsLinear);
+            QVERIFY(peak >= 0);
+            const double power = frame->binsLinear.at(peak);
+            if (referencePower == 0.0) {
+                QVERIFY(power > 0.0);
+                referencePower = power;
+            }
+            QVERIFY(std::abs(power / referencePower - scale * scale) < 1e-4);
+        };
+        check(1.0);
+        target->setDiversityGainDb(0.0);
+        target->setDiversityPhaseDeg(90.0);
+        target->setDiversityEnabled(true);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QVERIFY(target->diversityEnabled());
+        QVERIFY(receivers->isExternalDiversityActive(0));
+        QVERIFY(receivers->isExternalDiversityActive(1));
+        check(0.5);
+
+        // P2RadioConnection.cpp:5400-5406. Both sides of one loss may
+        // arrive in the same drain. Put it inside a single WDSP chunk.
+        {
+            constexpr int kBefore = 37;
+            QVector<int> sequence;
+            QObject watch;
+            connect(hold->feedForStream(0), &SpectrumFeedStream::iqBlock, &watch,
+                    [&](const QVector<float>& iq) { sequence.append(int(iq.size() / 2)); });
+            connect(hold, &SpectrumFeedHold::mixedIqGap, &watch,
+                    [&](int) { sequence.append(-1); });
+            QSignalSpy posts(receivers, &ReceiverManager::hardwareIqDataStamped);
+            receivers->beginIqBatch();
+            receivers->feedIqData(0, primary.first(2 * kBefore));
+            receivers->feedIqData(1, secondary.first(2 * kBefore));
+            model.forkIqToTapsForTest(0, primary.first(2 * kBefore));
+            receivers->noteIqSequenceGap(0);
+            hold->flushBeforeGap(0);
+            emit model.iqSequenceGapForStream(0);
+            // The raw measurement had a gap, the mixed data is pending.
+            QVERIFY(!desktop.applyPendingWindowReset());
+            receivers->feedIqData(0, primary.mid(2 * kBefore));
+            model.forkIqToTapsForTest(0, primary.mid(2 * kBefore));
+            receivers->noteIqSequenceGap(1);
+            receivers->feedIqData(1, secondary.mid(2 * kBefore));
+            QCOMPARE(posts.size(), 0);
+            receivers->endIqBatch();
+            hold->flushAll();
+            QCOMPARE(posts.size(), 2);
+            QCOMPARE(posts.first().at(1).value<QVector<float>>(), primary);
+            QCOMPARE(posts.last().at(1).value<QVector<float>>(), secondary);
+            QCOMPARE(sequence, QVector<int>({kBefore, -1, kChunk - kBefore}));
+            QCOMPARE(desktop.windowResets(), quint64(1));
+            QCOMPARE(desktop.windowResetsSkipped(), quint64(0));
+            QTRY_COMPARE(source.engineWindowResets(key), quint64(1));
+            QCOMPARE(source.engineWindowResetsSkipped(key), quint64(0));
+        }
+        target->setDiversityPhaseDeg(270.0);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        check(1.5);
+        target->setDiversityPhaseDeg(90.0);
+        target->setDiversityGainDb(20.0 * std::log10(2.0));
+        QVERIFY(model.waitForReceiveLaneForTest());
+        check(0.0);
+
+        // Begin a radio drain before the switch and finish after restart.
+        // Both legs carry the retired generation even if the DDCs match.
+        QSignalSpy fork(receivers, &ReceiverManager::hardwareIqDataStamped);
+        receivers->beginIqBatch();
+        receivers->feedIqData(0, primary);
+        target->setDiversityEnabled(false);
+        target->setDiversityEnabled(true);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        QVERIFY(receivers->isExternalDiversityActive(0));
+        QVERIFY(receivers->isExternalDiversityActive(1));
+        receivers->feedIqData(1, secondary);
+        receivers->endIqBatch();
+        QCOMPARE(fork.size(), 2);
+        QCOMPARE(fork.at(0).at(3), fork.at(1).at(3));
+        local.clear();
+        hold->flushAll();
+        QCOMPARE(local.size(), 0);
+        check(0.0);
+
+        // Leave a partial mixed block queued across the switch.
+        receivers->feedIqData(0, primary);
+        receivers->feedIqData(1, secondary);
+        model.forkIqToTapsForTest(0, primary);
+        target->setDiversityEnabled(false);
+        QVERIFY(model.waitForReceiveLaneForTest());
+        check(1.0);
+#endif
     }
 
     void twoStreamsAndTiersProduceIndependentFrames()

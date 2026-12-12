@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Publish the display route with its diversity pair.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Guard tagged TUNE cancellation during acceptance over MOX.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-06 - Home-built (DIY) voltage and current sensors (rework of PR
@@ -1129,6 +1131,7 @@ namespace NereusSDR { class VoltsAmpsLog; }
 // Receive leveler tests, friends below (global scope, as QtTest declares them).
 class TestDsrRewind;
 class TstAudioEngineRxLeveler;
+class TstRemoteFftProduction;
 
 namespace NereusSDR {
 
@@ -8407,9 +8410,9 @@ public:
     /// so no queued raw-I/Q delivery can process against a torn-down slot.
     void stopExternalDiversityRoute();
     /// 2026-11-30: tells ReceiverManager which hardware DDCs the route reads
-    /// (setExternalDiversityActive), so the raw diversity fork is posted to
+    /// (setExternalDiversityPair), so the raw diversity fork is posted to
     /// the DSP worker only while the route runs. Set where the route starts,
-    /// cleared where it stops or its create is refused. -1 legs are skipped.
+    /// cleared where it stops or its create is refused.
     void setExternalDiversityFeed(int primaryDdc, int secondaryDdc, bool active);
 
     /// Streams the codec left without a DDC while slices are still bound to
@@ -8542,6 +8545,7 @@ private:
     };
     friend class ::TstAudioEngineRxLeveler;   // the leveler's RadioModel half
     friend class ::TestDsrRewind;             // no live bins while rewound
+    friend class ::TstRemoteFftProduction;    // raw leveler bins during diversity
     QHash<int, RxLevelerTrack> m_rxLevelerTracks;
     // Per slice id, RxLevelerParams::resetCount: bumped by resetRxStationGate
     // (a retune, a mode or filter change, a receiver made on the id) and

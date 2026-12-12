@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Snapshot both diversity legs and their route per drain.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -491,8 +493,9 @@ void ReceiverManager::feedIqData(int hwReceiverIndex, const QVector<float>& samp
     // R-R3-40: the external-diversity fork needs every hardware leg,
     // mapped or not; emitting outside the routing lock keeps it short.
     QVector<HeldIqBatch> full;
-    const bool held =
+    const bool batched =
         m_iqBatchThread.load(std::memory_order_acquire) == QThread::currentThreadId();
+    const bool held = batched && m_iqBatchHold;
     const auto hold = [&](bool hardware, int index) {
         // Joins this packet to the stream's held batch, in arrival order.
         QMutexLocker batchLock(&m_iqBatchMutex);
@@ -516,18 +519,15 @@ void ReceiverManager::feedIqData(int hwReceiverIndex, const QVector<float>& samp
     // 2026-11-30: only a DDC external diversity reads is forked; with
     // diversity off nothing is posted. A held drain uses the flags as
     // beginIqBatch read them, so both legs of one drain go or neither does.
-    bool diversityFork = false;
-    if (held) {
-        diversityFork = hwReceiverIndex >= 0 && hwReceiverIndex < kMaxExternalDiversityDdcs
-            && (m_iqBatchDiversityMask & (quint32{1} << hwReceiverIndex)) != 0;
-    } else {
-        diversityFork = isExternalDiversityActive(hwReceiverIndex);
-    }
-    if (diversityFork) {
+    const quint64 route = batched ? m_iqBatchDiversityRoute
+                                  : m_externalDiversityRoute.load(std::memory_order_acquire);
+    if (hwReceiverIndex >= 0 && hwReceiverIndex < kMaxExternalDiversityDdcs
+        && (route & (quint64{1} << hwReceiverIndex)) != 0) {
         if (held) {
             hold(true, hwReceiverIndex);
         } else {
-            emit hardwareIqDataStamped(hwReceiverIndex, samples, enqueueClockNs());
+            emit hardwareIqDataStamped(hwReceiverIndex, samples, enqueueClockNs(),
+                                       quint32(route >> 32));
         }
     }
 
@@ -592,6 +592,28 @@ void ReceiverManager::feedIqData(int hwReceiverIndex, const QVector<float>& samp
 
 void ReceiverManager::noteIqSequenceGap(int hwReceiverIndex)
 {
+    // P2RadioConnection.cpp:5400-5406 reports a synchronized packet loss
+    // before each leg. This drain's pre-gap pairs have not necessarily
+    // left yet. Mark their position without flushing or splitting audio.
+    const bool batched =
+        m_iqBatchThread.load(std::memory_order_acquire) == QThread::currentThreadId();
+    const quint64 route = batched ? m_iqBatchDiversityRoute
+                                  : m_externalDiversityRoute.load(std::memory_order_acquire);
+    const bool all = hwReceiverIndex < 0;  // P1 EP6
+    if (quint32(route) != 0 && (all || (hwReceiverIndex < kMaxExternalDiversityDdcs
+        && (route & (quint64{1} << hwReceiverIndex)) != 0))) {
+        int heldPairs = 0;
+        if (batched && m_iqBatchHold) {
+            QMutexLocker lock(&m_iqBatchMutex);
+            for (const HeldIqBatch& batch : std::as_const(m_heldIq)) {
+                if (batch.hardware && batch.index == hwReceiverIndex) {
+                    heldPairs = int(batch.samples.size() / 2);
+                    break;
+                }
+            }
+        }
+        emit hardwareIqGapStamped(hwReceiverIndex, heldPairs, quint32(route >> 32));
+    }
     // NereusSDR, 2026-10-22, after Longpath PR 62 and its 2026-10-08
     // follow-up (7eccc204): the gap goes through the map the samples take,
     // or it could reach another stream's engine than the samples it broke.
@@ -670,6 +692,23 @@ QStringList ReceiverManager::describeIqLevels(const IqLevelMonitor::Report& repo
     return lines;
 }
 
+void ReceiverManager::prepareExternalDiversityPair(quint32 generation)
+{
+    m_externalDiversityRoute.store(quint64(generation) << 32, std::memory_order_release);
+}
+
+void ReceiverManager::setExternalDiversityPair(int primary, int secondary, quint32 generation)
+{
+    if (primary < 0 || primary >= kMaxExternalDiversityDdcs
+        || secondary < 0 || secondary >= kMaxExternalDiversityDdcs || primary == secondary) {
+        m_externalDiversityRoute.store(0, std::memory_order_release);
+        return;
+    }
+    quint64 pending = quint64(generation) << 32;
+    const quint64 active = pending | (quint64{1} << primary) | (quint64{1} << secondary);
+    m_externalDiversityRoute.compare_exchange_strong(pending, active, std::memory_order_release);
+}
+
 void ReceiverManager::setExternalDiversityActive(int hwReceiverIndex, bool active)
 {
     if (hwReceiverIndex < 0 || hwReceiverIndex >= kMaxExternalDiversityDdcs) {
@@ -677,7 +716,12 @@ void ReceiverManager::setExternalDiversityActive(int hwReceiverIndex, bool activ
                               << hwReceiverIndex << "is out of range";
         return;
     }
-    m_externalDiversityActive[size_t(hwReceiverIndex)].store(active, std::memory_order_release);
+    const quint64 bit = quint64{1} << hwReceiverIndex;
+    if (active) {
+        m_externalDiversityRoute.fetch_or(bit, std::memory_order_release);
+    } else {
+        m_externalDiversityRoute.fetch_and(~bit, std::memory_order_release);
+    }
 }
 
 bool ReceiverManager::isExternalDiversityActive(int hwReceiverIndex) const
@@ -685,26 +729,27 @@ bool ReceiverManager::isExternalDiversityActive(int hwReceiverIndex) const
     if (hwReceiverIndex < 0 || hwReceiverIndex >= kMaxExternalDiversityDdcs) {
         return false;
     }
-    return m_externalDiversityActive[size_t(hwReceiverIndex)].load(std::memory_order_acquire);
+    return (m_externalDiversityRoute.load(std::memory_order_acquire)
+            & (quint64{1} << hwReceiverIndex)) != 0;
 }
 
-void ReceiverManager::beginIqBatch()
+void ReceiverManager::beginIqBatch(bool holdSamples)
 {
     // A batch this thread left open (it cannot, but be safe) goes out first.
-    endIqBatch();
+    if (m_iqBatchThread.load(std::memory_order_acquire)) { endIqBatch(); }
+    m_iqBatchHold = holdSamples;
     // The diversity fork is decided once per drain (feedIqData).
-    quint32 diversityMask = 0;
-    for (int ddc = 0; ddc < kMaxExternalDiversityDdcs; ++ddc) {
-        if (isExternalDiversityActive(ddc)) {
-            diversityMask |= quint32{1} << ddc;
-        }
-    }
-    m_iqBatchDiversityMask = diversityMask;
+    m_iqBatchDiversityRoute = m_externalDiversityRoute.load(std::memory_order_acquire);
     m_iqBatchThread.store(QThread::currentThreadId(), std::memory_order_release);
 }
 
 void ReceiverManager::endIqBatch()
 {
+    if (m_iqBatchThread.load(std::memory_order_acquire) == QThread::currentThreadId()
+        && !m_iqBatchHold) {
+        m_iqBatchThread.store(nullptr, std::memory_order_release);
+        return;
+    }
     QVector<HeldIqBatch> batches;
     {
         QMutexLocker batchLock(&m_iqBatchMutex);
@@ -721,7 +766,8 @@ void ReceiverManager::flushHeldIq(QVector<HeldIqBatch>& batches)
             continue;
         }
         if (batch.hardware) {
-            emit hardwareIqDataStamped(batch.index, batch.samples, enqueueClockNs());
+            emit hardwareIqDataStamped(batch.index, batch.samples, enqueueClockNs(),
+                                       quint32(m_iqBatchDiversityRoute >> 32));
         } else {
             emit iqDataForReceiverStamped(batch.index, batch.samples, enqueueClockNs());
         }

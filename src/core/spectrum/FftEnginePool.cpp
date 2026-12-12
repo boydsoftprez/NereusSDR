@@ -23,6 +23,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Retire stale frames on a diversity input switch.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-08-02  J.J. Boyd / KG4VCF  Remote daemon R1, extraction 4 of 9.
 //                                    AI-assisted transformation via
 //                                    Anthropic Claude Code.
@@ -255,9 +257,24 @@ void FftEnginePool::resetInputHistoryAll()
     // The engine takes the new generation in the same queued call that
     // drops its input, on its own thread, so the stamp on a frame says
     // which side of the purge its samples are from.
-    const quint64 generation = ++m_inputGeneration;
+    const quint64 generation = ++m_nextInputGeneration;
+    m_inputGeneration = generation;
     for (FFTEngine* engine : std::as_const(m_engines)) {
         if (engine) {
+            QMetaObject::invokeMethod(engine, [engine, generation]() {
+                engine->purgeInputForGeneration(generation);
+            }, Qt::QueuedConnection);
+        }
+    }
+}
+
+void FftEnginePool::resetStreamInput(int streamIndex)
+{
+    const quint64 generation = ++m_nextInputGeneration;
+    m_streamPurge.insert(streamIndex, generation);
+    for (auto it = m_engines.cbegin(); it != m_engines.cend(); ++it) {
+        FFTEngine* engine = it.value();
+        if (it.key().streamIndex == streamIndex && engine) {
             QMetaObject::invokeMethod(engine, [engine, generation]() {
                 engine->purgeInputForGeneration(generation);
             }, Qt::QueuedConnection);
@@ -300,7 +317,7 @@ FFTEngine* FftEnginePool::createEngine(const FftSourceKey& key,
         engine->setDecimation(*m_decimation);
     }
     // An engine made after a purge holds nothing from before it.
-    engine->setInputGeneration(m_inputGeneration);
+    engine->setInputGeneration(qMax(m_inputGeneration, m_streamPurge.value(key.streamIndex)));
 
     const int threadCount = qMax(1, m_config.threadCount);
     const int bucket = key.streamIndex % threadCount;
@@ -368,9 +385,15 @@ FFTEngine* FftEnginePool::createEngine(const FftSourceKey& key,
         // Re-emit with the stream index attached, matching the shape
         // MainWindow::dispatchFftFrameToPans expects. fftReadyLinear and
         // fftFrameReady share the same parameter list (both carry the
-        // engine's receiverId first), so this is a plain signal-to-signal
-        // forward, no lambda needed.
-        connect(engine, &FFTEngine::fftReadyLinear, this, &FftEnginePool::fftFrameReady);
+        // engine's receiverId first). Filter frames already on their way
+        // from an input that was replaced while the GUI was busy.
+        connect(engine, &FFTEngine::fftReadyLinear, this,
+                [this](int stream, const QVector<float>& bins, double enb,
+                       double offset, quint64 generation) {
+            if (generation >= m_streamPurge.value(stream)) {
+                emit fftFrameReady(stream, bins, enb, offset, generation);
+            }
+        });
     }
 
     m_engines.insert(key, engine);
