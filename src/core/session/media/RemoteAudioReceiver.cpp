@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original remote audio lifecycle and worker wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-12: Cover small device reads between receive worker wakes.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Keep the receive worker's 2 ms timed wake on Windows.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Check native packet rescue against the current callback
@@ -131,6 +133,8 @@ AudioHeader inspectAudioRtp(const QByteArray& packet, quint32 ssrc, RemoteAudioP
 }
 }
 namespace {
+constexpr auto kReceiverWait = std::chrono::milliseconds(2);
+
 // At most one empty-queue loss is released per wake. A coarse Windows
 // timeout can cost several 4 ms lossless intervals. As in the display
 // sender, wait on a precise timer and an event for arrivals and stop.
@@ -173,11 +177,10 @@ public:
     template <typename Ready>
     void wait(std::unique_lock<std::mutex>& lock, Ready ready)
     {
-        constexpr auto kInterval = std::chrono::milliseconds(2);
 #ifdef Q_OS_WIN
         if (m_timer && !ready()) {
             LARGE_INTEGER due;
-            due.QuadPart = -kInterval.count() * 10'000; // relative, in 100 ns units
+            due.QuadPart = -kReceiverWait.count() * 10'000; // relative, in 100 ns units
             if (SetWaitableTimer(m_timer, &due, 0, nullptr, nullptr, FALSE)) {
                 const HANDLE handles[] = {m_event, m_timer};
                 // An event for an already drained packet can be pending.
@@ -199,7 +202,7 @@ public:
             }
         }
 #endif
-        m_condition.wait_for(lock, kInterval, ready);
+        m_condition.wait_for(lock, kReceiverWait, ready);
     }
 
 private:
@@ -1501,7 +1504,15 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, std::optional
     // A running device can change its callback size. Read this pass's
     // pacing before release and reuse it for the progress check below.
     const auto pacing = d->engine->remotePlaybackPacing(d->output);
-    const bool shortOfCallback = queuedFrames && pacing && *queuedFrames < pacing->callbackFrames;
+    // The first read can be imminent. Count only complete reads and cover
+    // a read racing the next timed wake. At 48 kHz a 64-frame device can
+    // read twice in 2 ms, even with 96 frames (2 ms of audio) queued.
+    bool shortBeforeWake = false;
+    if (queuedFrames && pacing && pacing->callbackFrames > 0) {
+        const int quantum = pacing->callbackFrames;
+        const qint64 usableFrames = *queuedFrames - *queuedFrames % quantum;
+        shortBeforeWake = usableFrames * 1'000 <= qint64(deviceRate) * kReceiverWait.count();
+    }
     // R-AUD-15, settled call 30 as amended 2026-10-10: released by the
     // jitter hold (the Core's RTP clock paces the release, the bus's
     // matcher the device), at most the window per wake, each release
@@ -1521,7 +1532,7 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, std::optional
         // arrival plus the whole hold. If the live queue is about to run
         // dry, use at most its exact next packet, once per pass. A lone
         // packet (including a lone rewind) keeps its existing deadline.
-        if (!due && (i != 0 || !shortOfCallback || jitter.queuedPackets() < 2)) {
+        if (!due && (i != 0 || !shortBeforeWake || jitter.queuedPackets() < 2)) {
             break;
         }
         if (!matcherTakesPacket()) {
