@@ -1154,7 +1154,9 @@ QWidget* TxEqDialog::buildParametricPanel()
     m_widthSlider->setStyleSheet(Style::sliderHStyle());
     widthRow->addWidget(m_widthSlider, 1); widthRow->addWidget(new QLabel(tr("Narrower"), panel));
     details->addLayout(widthRow);
-    auto* limitation = new QLabel(tr("TX Width (Q) shapes audio for all 5, 10 and 18 bands when Use Q Factors is enabled."), panel);
+    auto* limitation = new QLabel(m_receive
+        ? tr("RX Width (Q) shapes audio for all 5, 10 and 18 bands when Use Q Factors is enabled.")
+        : tr("TX Width (Q) shapes audio for all 5, 10 and 18 bands when Use Q Factors is enabled."), panel);
     limitation->setObjectName(QStringLiteral("TxEqWidthLimitation")); limitation->setWordWrap(true);
     details->addWidget(limitation); m_paraQSpin->setToolTip(limitation->text()); m_widthSlider->setToolTip(limitation->text());
     m_countNotice = new QWidget(panel); auto* noticeRow = new QHBoxLayout(m_countNotice);
