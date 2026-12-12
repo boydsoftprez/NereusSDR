@@ -7,6 +7,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - A free place already saved against a pane is kept when a
+//                 workspace profile is applied, even if the card hangs past
+//                 that pane. Switching from a canvas workspace to a normal
+//                 one and back was reading those cards as new and centring
+//                 them in the other profile's smaller pane.
 //   2026-12-10 - Scale to Window, per workspace: free containers are shown
 //                 scaled to fit the pane, proportions kept and centred, no
 //                 smaller than half size; their content zooms with them.
@@ -774,10 +779,16 @@ void ContainerManager::placeNewlyFree(WorkspaceDocument& saved) const
         const auto was = std::find_if(before.containers.cbegin(), before.containers.cend(),
                                       [&d](const ContainerDocument& b) { return b.id == d.id; });
         const bool becameFree = was == before.containers.cend() || was->dockMode != DockMode::OverlayDocked;
-        // A place made for the pane as it will be (a strip drop: the strip
-        // closes behind the container) is judged against that pane.
-        const QRect placedFor = d.geometryPane ? QRect(QPoint(), *d.geometryPane) : pane;
-        if (!becameFree || (d.geometry.isValid() && placedFor.contains(d.geometry))) {
+        // A place already saved against a pane (a profile's free cards, a
+        // strip drop) is that pane's place, including a card that hangs
+        // past the edge. The pane on screen here is still the previous
+        // profile's, strips and all: judging a canvas card against it, or
+        // against its own pane when the card hangs past that pane, centred
+        // it. A window's screen place has no pane size, and is centred when
+        // it does not lie in the pane.
+        const bool savedAgainstAPane = d.geometry.isValid() && d.geometryPane
+            && d.geometryPane->width() > 0 && d.geometryPane->height() > 0;
+        if (!becameFree || savedAgainstAPane || (d.geometry.isValid() && pane.contains(d.geometry))) {
             continue;
         }
         // As Place Free puts one: its size where known, in the middle, off

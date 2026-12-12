@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original workspace preview four-edge strip regressions.
 // Modification history (NereusSDR):
+//   2026-12-12 - A canvas profile applied over a normal one keeps free
+//                 places that hang past the pane they were saved against.
 //   2026-12-07 - A transmit-only container alone on an edge opens its strip
 //                 at full width on key-down; a receive-only one leaves no
 //                 band while transmitting (PR 844). J.J. Boyd (KG4VCF),
@@ -1324,6 +1326,81 @@ private slots:
         settle();
         QVERIFY(!left->isHidden());
         QCOMPARE(left->width(), receiveWidth);
+    }
+
+    // Switching a canvas workspace off and back runs placeNewlyFree while the
+    // centre is still the normal workspace's, shrunk by its strips. Cards
+    // saved against the canvas pane — including ones that hang past it, as a
+    // scaled layout does — keep that place. They are not centred in the
+    // smaller pane.
+    void canvasPlacesSurviveTheOtherProfilesPane()
+    {
+        EdgeFixture f;
+        f.show();
+        ContainerDocument left = f.container(QStringLiteral("left"), DockEdge::Left);
+        ContainerDocument right = f.container(QStringLiteral("right"), DockEdge::Right);
+        WorkspaceDocument normal = f.store.snapshot();
+        normal.containers = {right, left};
+        normal.mainContainerId = right.id;
+        normal.arrangement.strips[DockEdge::Left].thickness = 280;
+        normal.arrangement.strips[DockEdge::Right].thickness = 280;
+        QCOMPARE(f.manager->commitWorkspace(normal, normal.revision).status, CommitStatus::Saved);
+        settle();
+        const QSize smaller = f.center->size();
+        QVERIFY2(smaller.width() < 900, qPrintable(QString::number(smaller.width())));
+
+        const QSize design(1600, 1100);
+        const auto freeAt = [&f, design](const char* id, const QRect& geometry) {
+            ContainerDocument c = f.container(QString::fromLatin1(id), DockEdge::Right);
+            c.dockMode = DockMode::OverlayDocked;
+            c.geometry = geometry;
+            c.geometryPane = design;
+            return c;
+        };
+        // Hangs above the design pane, and past its bottom. A third sits
+        // inside the design pane but outside the smaller centre still showing.
+        const QRect band(20, -70, 1500, 40);
+        const QRect pan(400, 200, 900, 1000);
+        const QRect corner(1400, 40, 180, 120);
+        const QRect kept(40, 40, 300, 200);
+        QVERIFY(QRect(QPoint(), design).contains(corner));
+        QVERIFY(QRect(QPoint(), design).contains(kept));
+        QVERIFY(!QRect(QPoint(), design).contains(band));
+        QVERIFY(!QRect(QPoint(), design).contains(pan));
+        QVERIFY(!QRect(QPoint(), smaller).contains(corner));
+
+        WorkspaceDocument canvas = f.store.snapshot();
+        canvas.containers = {f.container(QStringLiteral("main"), DockEdge::Right),
+                             freeAt("band", band), freeAt("pan", pan),
+                             freeAt("corner", corner), freeAt("kept", kept)};
+        canvas.mainContainerId = QStringLiteral("main");
+        canvas.arrangement = {};
+        canvas.arrangement.panAreaHidden = true;
+        canvas.arrangement.scaleToWindow = true;
+        QCOMPARE(f.manager->commitWorkspace(canvas, canvas.revision).status, CommitStatus::Saved);
+        settle();
+
+        const WorkspaceDocument applied = f.store.snapshot();
+        const auto stored = [&applied](const char* id) -> const ContainerDocument* {
+            for (const auto& d : applied.containers) {
+                if (d.id == QString::fromLatin1(id)) {
+                    return &d;
+                }
+            }
+            return nullptr;
+        };
+        const std::pair<const char*, QRect> places[] = {
+            { "band", band }, { "pan", pan }, { "corner", corner }, { "kept", kept },
+        };
+        for (const auto& [id, geometry] : places) {
+            const ContainerDocument* d = stored(id);
+            QVERIFY(d);
+            QCOMPARE(d->geometry, geometry);
+            QCOMPARE(d->geometryPane, std::optional<QSize>(design));
+            QCOMPARE(d->dockMode, DockMode::OverlayDocked);
+        }
+        QVERIFY(f.manager->canvasScaleToWindow());
+        QVERIFY(!f.manager->panAreaShown());
     }
 
     void switchOffKeepsTheSplitter()
