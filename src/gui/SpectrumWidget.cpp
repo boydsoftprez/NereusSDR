@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Round the visual notch depth before subtraction.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Retire pending local rows on a diversity switch.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-06 - Band plan edges: cyan dashed lines at the selected plan's
@@ -8135,6 +8137,7 @@ void SpectrumWidget::applyVisualNotchDent(QVector<float>& pixels,
     const int n = pixels.size();
     if (n <= 0 || windowSpanHz <= 0.0) { return; }
 
+    // Round the depth before subtracting on both sides of the notch.
     const float fAttenuation = kNotchDentAttenuationDb;
 
     // A rect the width of the array, so hzToX maps onto the same columns the
@@ -8171,7 +8174,8 @@ void SpectrumWidget::applyVisualNotchDent(QVector<float>& pixels,
             const float fTmp = 1.0f / static_cast<float>(std::pow(
                 static_cast<double>(wL) / static_cast<double>(wL - x),
                 1.5)); // pow2 quite sharp
-            pixels[i] -= (fAttenuation * fTmp);
+            const float dentDb = fAttenuation * fTmp;
+            pixels[i] -= dentDb;
         }
         // do right
         int wR = rightX - cX;
@@ -8182,7 +8186,8 @@ void SpectrumWidget::applyVisualNotchDent(QVector<float>& pixels,
             const float fTmp = 1.0f / static_cast<float>(std::pow(
                 static_cast<double>(wR) / static_cast<double>(wR - x),
                 1.5)); // pow2 quite sharp
-            pixels[i] -= (fAttenuation * fTmp);
+            const float dentDb = fAttenuation * fTmp;
+            pixels[i] -= dentDb;
         }
     }
 }
