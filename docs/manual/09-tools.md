@@ -220,6 +220,10 @@ shows the gain you asked the equalizer to apply.
   measured from the quieter part of the current spectrum. Moving the display
   floor leaves audio gain unchanged.
 
+[![Parametric receive equalizer with a flat ten-band curve, Spectrum on and the status RX after NR · waiting](images/desktop-rx-eq-spectrum-original.png)](images/desktop-rx-eq-spectrum-original.png)
+
+*The cyan line joins the ten EQ points. Check the status beside Floor. In this disconnected example the spectrum is still waiting for samples.*
+
 On a desktop connected directly to the radio, return to receive, leave
 **TUNE** off and turn off **VOX**. In the TX parametric editor, select
 **TX Audio Check**. Speak normally and look for a **live** trace. You can
@@ -258,6 +262,10 @@ controls unavailable. A reset also needs current transmit control. If
 reading before deciding whether to retry. Resetting trims neither takes
 control nor keys the radio.
 
+[![TX Audio Guards with four unchecked switches, all temporary trims at 0.0 dB and the Reset temporary trims button](images/desktop-audio-guards-original.png)](images/desktop-audio-guards-original.png)
+
+*All four guards are off here. A trim of 0.0 dB means that stage has no temporary reduction.*
+
 ## Compare radio and WaveNode readings
 
 **RF Power** sets relative drive. Output in watts varies with the signal,
@@ -269,7 +277,8 @@ The gauges clear on return to receive.
 
 **Tools > WaveNode…** reads a compatible external meter data source (MMIO).
 A provider must supply the measurements. Connecting a USB meter alone
-does not create a feed.
+does not create a feed. An empty selector and [No fresh measurements](images/desktop-wavenode-waiting-original.png)
+mean you should check the provider before interpreting the meter.
 
 ### Add a local meter data source
 
@@ -360,6 +369,10 @@ To keep the meter on screen, open **Containers > Edit Container** or **Container
 ### Run the demo without hardware
 
 Click **Demo**. Check for **Demo · synthetic data**, 14.180 MHz, ANT 1, 42 W and SWR 1.26. A deliberately damaged report increments the bad checksum count. Both bars clear at about three seconds. At 4.5 seconds the display recovers with 7.050 MHz, ANT 2, 90 W and SWR 1.60. Bypass clears both readings. The last report shows 0 W with no SWR, then playback ends. No serial port opens.
+
+[![Read-only HF-Auto demo showing a synthetic report 71 ms old with 14.180 MHz, antenna 1, 42 W and SWR 1.26](images/desktop-hf-auto-demo-original.png)](images/desktop-hf-auto-demo-original.png)
+
+*Check the source above the frequency. This is the first simulated report. The report age shows when the meter last received data. A tuner can hold an earlier peak and SWR.*
 
 ### Compare a local tuner and save a sample
 
