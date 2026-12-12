@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Synchronize the AGC-T cache on guarded RF gain readback.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Save the chosen slice memory across delayed SWL band saves.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-06 - Home-built (DIY) voltage and current sensors (rework of PR
@@ -19547,6 +19549,7 @@ void RadioModel::runOnDspWorkerFromLane(RxDspWorker* worker, const std::function
 // handler neither turns auto AGC off nor calls WDSP again, as before.
 void RadioModel::syncRfGainFromAgcTop(SliceModel* slice, RxChannel* channel, bool scheduleSave)
 {
+    slice->m_agcThresholdStale = false;
     const quint64 serial = ++m_agcReadbackSerial[slice];
     const QPointer<RxChannel> source(channel);
     channel->requestAgcReadBack(slice, [this, slice, source, serial, scheduleSave](double top, double threshold) {
@@ -27600,7 +27603,10 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
     // From Thetis v2.10.3.13 setup.cs:9011 — max gain
     connect(slice, &SliceModel::agcMaxGainChanged, this, [this, slice](int dB) {
         RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex());
-        if (rxCh) {
+        if (rxCh && rxCh->agcMaxGain() != dB) {
+            // A pending RF gain reply describes the previous max_gain.
+            ++m_agcReadbackSerial[slice];
+            slice->m_agcThresholdStale = true;
             rxCh->setAgcMaxGain(dB);
         }
         scheduleSettingsSave(slice);
@@ -28217,12 +28223,16 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
             // R-R3-39: read on the receive lane after the set; at once
             // without a lane.
             const quint64 serial = ++m_agcReadbackSerial[slice];
-            rxCh->requestAgcReadBack(slice, [this, slice, serial](double, double thresh) {
+            slice->m_agcThresholdStale = true;
+            const QPointer<RxChannel> source(rxCh);
+            rxCh->requestAgcReadBack(slice, [this, slice, source, serial](double, double thresh) {
                 // A newer AGC set on this slice has its own readback.
-                if (m_agcReadbackSerial.value(slice) != serial) {
+                if (!source || m_agcReadbackSerial.value(slice) != serial) {
                     return;
                 }
                 const int threshInt = static_cast<int>(std::round(thresh));
+                source->cacheAgcThresholdReadback(threshInt);
+                slice->m_agcThresholdStale = false;
                 if (slice->agcThreshold() != threshInt) {
                     const bool wasSyncing = m_syncingAgc;
                     m_syncingAgc = true;
