@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// no-port-check: NereusSDR-original USB band output.
 #pragma once
 
-#include "gui/NereusGuiExport.h"
+#include "core/NereusCoreExport.h"
 
 #include <QElapsedTimer>
 #include <QObject>
@@ -14,7 +15,7 @@ namespace NereusSDR {
 enum class Band : int;
 class RadioModel;
 
-class NEREUS_GUI_EXPORT UsbBcdOutput final : public QObject {
+class NEREUS_CORE_EXPORT UsbBcdOutput final : public QObject {
     Q_OBJECT
 
 public:

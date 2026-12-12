@@ -1723,7 +1723,7 @@ warren@wpratt.com
 #include "gui/hotkeys/devices/AndromedaPanel.h"
 #include "gui/hotkeys/DeckLink.h"
 #include "gui/hotkeys/devices/DeviceInput.h"
-#include "gui/setup/hardware/UsbBcdOutput.h"
+#include "core/accessories/UsbBcdOutput.h"
 #include "gui/hotkeys/HotKeyStateFeed.h"
 #include "gui/hotkeys/HotKeyDispatcher.h"
 #include "gui/hotkeys/KeyboardRouter.h"

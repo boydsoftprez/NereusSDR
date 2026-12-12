@@ -601,8 +601,18 @@ include(cmake/NereusDependencyArchives.cmake)
 # FFTW3 (for client-side FFT — spectrum and waterfall)
 # --------------------------------------------------------------------------
 find_package(PkgConfig QUIET)
+# The USB band adapter uses the system D2XX driver at runtime on Windows.
+# Unix developer builds may omit it, but never silently ship without it.
+option(NEREUS_REQUIRE_FTDI "Require USB BCD output support" OFF)
 if(UNIX AND PkgConfig_FOUND)
-    pkg_check_modules(FTDI QUIET IMPORTED_TARGET libftdi1)
+    pkg_check_modules(FTDI QUIET IMPORTED_TARGET libftdi1>=1.5 libusb-1.0)
+endif()
+if(WIN32)
+    message(STATUS "USB BCD output uses system D2XX")
+elseif(TARGET PkgConfig::FTDI)
+    message(STATUS "USB BCD output uses ${FTDI_LINK_LIBRARIES}")
+elseif(NEREUS_REQUIRE_FTDI)
+    message(FATAL_ERROR "USB BCD output requires pkg-config, libftdi1 >= 1.5 and libusb-1.0")
 endif()
 if(WIN32)
     set(FFTW3_ROOT "${CMAKE_SOURCE_DIR}/third_party/fftw3")
@@ -1284,6 +1294,7 @@ set(CORE_SOURCES
     src/core/accessories/ApolloController.cpp
     src/core/accessories/N2adrPreset.cpp
     src/core/accessories/PennyLaneController.cpp
+    src/core/accessories/UsbBcdOutput.cpp
     src/core/audio/MasterMixer.cpp
     src/core/audio/VaxChannelMixer.cpp
     src/core/audio/SpeakerFormatConverter.cpp
@@ -2398,7 +2409,6 @@ set(GUI_SOURCES
     src/gui/setup/hardware/AntennaAlexAlex2Tab.cpp
     src/gui/setup/hardware/OcOutputsTab.cpp
     src/gui/setup/hardware/OcOutputsHfTab.cpp
-    src/gui/setup/hardware/UsbBcdOutput.cpp
     src/gui/setup/hardware/OcOutputsSwlTab.cpp
     src/gui/setup/hardware/XvtrTab.cpp
     src/gui/setup/hardware/CalibrationTab.cpp
@@ -3008,6 +3018,11 @@ function(nereus_apply_core_deps target)
         target_compile_definitions(${target} PUBLIC HAVE_FFTW3)
     endif()
 
+    if(TARGET PkgConfig::FTDI)
+        target_compile_definitions(${target} PUBLIC NEREUS_HAVE_LIBFTDI)
+        target_link_libraries(${target} PRIVATE PkgConfig::FTDI)
+    endif()
+
     # Recordings: LAME encodes MP3 when found (NEREUS_HAVE_LAME); minimp3,
     # header only, decodes it. Their headers reach only the two files that
     # include them (set below the function), so a Homebrew or MSYS2 include
@@ -3213,10 +3228,6 @@ function(nereus_apply_gui_deps target)
         else()
             target_link_libraries(${target} PUBLIC PkgConfig::LIBUDEV)
         endif()
-    endif()
-    if(TARGET PkgConfig::FTDI)
-        target_compile_definitions(${target} PRIVATE NEREUS_HAVE_LIBFTDI)
-        target_link_libraries(${target} PRIVATE PkgConfig::FTDI)
     endif()
     if(NEREUS_XCB_SPLASH_AVAILABLE)
         target_compile_definitions(${target} PRIVATE NEREUS_HAVE_XCB_SPLASH)

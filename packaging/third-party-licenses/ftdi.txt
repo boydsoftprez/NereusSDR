@@ -1,0 +1,25 @@
+USB BCD band output on macOS and Linux
+
+libftdi1 C library
+Copyright (C) 2003-2020 by Intra2net AG and the libftdi developers
+License LGPL-2.1-only (libftdi1 1.5, src/ftdi.c and src/ftdi.h)
+https://www.intra2net.com/en/developer/libftdi/download/libftdi1-1.5.tar.bz2
+
+libusb
+Copyright © 2012-2023 Nathan Hjelm
+Copyright © 2007-2008 Daniel Drake
+Copyright © 2001 Johannes Erdfelt and the libusb contributors
+License LGPL-2.1-or-later (libusb/core.c)
+https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.tar.bz2
+
+The libraries are distributed without any warranty. See LGPLv2.1.txt
+for the full license and SOURCE-OFFER.txt for source availability.
+These are separate dynamically linked libraries. Users may replace
+them with modified versions with the same interfaces.
+
+macOS builds use the unmodified sources above. See scripts/ci/macos-ftdi.sh
+for the checksums, target architectures and build options. Linux AppImages
+include the Ubuntu shared libraries and their package copyright files in
+usr/share/doc. Debian packages depend on the system libraries.
+
+Windows uses the system FTDI D2XX driver. No FTDI driver DLL is shipped.
