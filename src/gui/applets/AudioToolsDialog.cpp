@@ -8,8 +8,6 @@
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 #include "core/AppSettings.h"
-#include "core/mmio/ExternalVariableEngine.h"
-#include "core/mmio/MmioEndpoint.h"
 #include "gui/containers/ContainerContentRegistry.h"
 #include <QCheckBox>
 #include <QComboBox>
@@ -109,6 +107,13 @@ void guards(QWidget* parent, RadioModel* model, AudioTools* tools)
         layout->addRow(box, value);
     }
     auto* reset = new QPushButton(Q::tr("Reset temporary trims"), dlg);
+    if (!model->ownsLocalDsp()) {
+        auto* watch = new QTimer(dlg);
+        Q::connect(watch, &QTimer::timeout, tools, [dlg, tools] {
+            if (dlg->isVisible()) { tools->requestFrame(-1, false, true); }
+        });
+        watch->start(200);
+    }
     reset->setEnabled(model->ownsLocalDsp());
     Q::connect(reset, &QPushButton::clicked, tools, &AudioTools::resetGuards);
     layout->addRow(reset);
@@ -179,31 +184,23 @@ QWidget* bridge(QWidget* owner, RadioModel* model, bool live)
     auto* timer = new QTimer(panel);
     Q::connect(timer, &QTimer::timeout, panel, [=] {
         if (!panel->isVisible()) { return; }
-        if (!model->ownsLocalDsp()) { reading->setText(Q::tr("No Core provider available")); return; }
-        auto& engine = ExternalVariableEngine::instance();
-        const auto endpoints = engine.endpoints();
-        for (auto* endpoint : endpoints) {
-            if (devices->findData(endpoint->guid()) < 0) { devices->addItem(endpoint->name(), endpoint->guid()); }
+        auto* tools = model->findChild<AudioTools*>();
+        if (!tools) { return; }
+        const auto sources = tools->waveNode(sensor->value());
+        for (const auto& guid : sources.keys()) {
+            if (devices->findData(guid) < 0) {
+                devices->addItem(sources.value(guid).toObject().value("name").toString(), guid);
+            }
         }
-        auto* source = engine.endpoint(devices->currentData().toUuid());
-        const auto measurement = [=](const QString& key) {
-            if (!source) { return -1.0; }
-            const QString variable = key + QString::number(sensor->value());
-            const auto updated = source->lastUpdate(variable);
-            bool ok = false;
-            const double v = source->valueForName(variable).toDouble(&ok);
-            const auto age = updated.msecsTo(QDateTime::currentDateTimeUtc());
-            return updated.isValid() && age >= 0 && age <= 2000 && ok && std::isfinite(v) && v >= 0 ? v : -1.0;
-        };
-        // Provider identifiers from WD5Y WaveNodeApplet.cpp @5b8117fb2.
-        const double f = measurement(QStringLiteral("fwdpwr"));
-        const double r = measurement(QStringLiteral("refpwr"));
-        const double s = measurement(QStringLiteral("swr"));
+        const auto source = sources.value(devices->currentData().toString()).toObject();
+        const double f = source.value("fwdpwr").toDouble(-1);
+        const double r = source.value("refpwr").toDouble(-1);
+        const double s = source.value("swr").toDouble(-1);
         face->round = round->isChecked();
         face->forward = r < 0 ? -1 : f;
         face->reflected = f < 0 ? -1 : r;
         face->update();
-        reading->setText(!source ? Q::tr("Configure an external MMIO provider") :
+        reading->setText(source.isEmpty() ? Q::tr("Waiting for a compatible station MMIO provider") :
             f < 0 || r < 0 ? Q::tr("MMIO · missing or stale forward / reflected power") :
             Q::tr("MMIO · live   FWD %1 W   REF %2 W   SWR %3").arg(f, 0, 'f', 1).arg(r, 0, 'f', 1)
                 .arg(s >= 1 ? QString::number(s, 'f', 2) : QStringLiteral("—")));

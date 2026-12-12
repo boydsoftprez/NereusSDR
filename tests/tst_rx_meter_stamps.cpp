@@ -108,6 +108,28 @@ class TstRxMeterStamps : public QObject {
 private slots:
     void init() { AppSettings::instance().clear(); }
 
+    void audioMeasurementsRequireNegotiation()
+    {
+        Core core;
+        Device a;
+        Device b(QStringLiteral("iPad"), QStringLiteral("tablet"));
+        core.pair(a);
+        core.pair(b);
+        QHash<QByteArray, int> asks = kHolder;
+        asks.insert(QByteArrayLiteral("audioTools"), 1);
+        auto* declared = core.signIn(a, asks);
+        auto* legacy = core.signIn(b);
+        QVERIFY(admitted(declared) && admitted(legacy));
+        QCOMPARE(capability(declared->received(), QStringLiteral("audioToolsVersion")), 1);
+        QVERIFY(!capability(legacy->received(), QStringLiteral("audioToolsVersion")).has_value());
+        StationCapabilities sent;
+        sent.audioToolsVersion = 1;
+        QCOMPARE(StationCapabilities::fromUpdates(sent.toUpdates()).audioToolsVersion, 1);
+        auto duplicate = sent.toUpdates();
+        duplicate.append({0, "audioToolsVersion", MirrorWireKind::Int64, qlonglong(1)});
+        QCOMPARE(StationCapabilities::fromUpdates(duplicate).audioToolsVersion, 0);
+    }
+
     void version_onlyToADeclaringPeer()
     {
         // coreBuildInfo is sent only when the Core knows its version.

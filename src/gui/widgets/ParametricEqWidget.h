@@ -192,6 +192,7 @@ public:
     // addition; the samples come from the channel's read-only audio tap.
     void setSpectrumVisible(bool on);
     bool spectrumVisible() const { return m_spectrumVisible; }
+    void setSpectrumBins(const QVector<float>& values, double sampleRateHz);
     void setSpectrumSamples(const std::vector<float>& samples, double sampleRateHz);
     /// Peak-hold trace over the live overlay: each bin keeps its highest
     /// reading and falls at this rate (dB/s). Off clears the held trace.

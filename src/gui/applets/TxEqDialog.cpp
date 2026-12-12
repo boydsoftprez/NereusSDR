@@ -361,6 +361,7 @@ void TxEqDialog::setupAudioTools(SliceModel* rx)
                     store.value(AudioTools::profileKey(-1) + QStringLiteral("/Late"), QStringLiteral("False")));
             }
             auto* next = new TxEqDialog(m_radio, parentWidget(), rx);
+            next->setObjectName(objectName());
             next->setGeometry(geometry());
             close();
             next->show();
@@ -392,6 +393,35 @@ void TxEqDialog::setupAudioTools(SliceModel* rx)
     floor->setSuffix(tr(" dBFS"));
     auto* status = new QLabel(panel);
     row->addWidget(show);
+    if (!rx && m_radio->ownsLocalDsp()) {
+        auto* check = new QCheckBox(tr("TX Audio Check"), panel);
+        check->setObjectName(QStringLiteral("LocalTxAudioCheck"));
+        check->setToolTip(tr("Run TX DSP for the spectrum while receiving. Requires VOX off. Blocks transmit while active."));
+        row->addWidget(check);
+        connect(check, &QCheckBox::toggled, tools, [tools, check, show, status](bool enabled) {
+            if (enabled && tools->checking()) {
+                QSignalBlocker blocker(check);
+                check->setChecked(false);
+                status->setText(tr("Check already active"));
+                return;
+            }
+            if (!tools->setCheck(enabled)) {
+                QSignalBlocker blocker(check);
+                check->setChecked(false);
+                status->setText(tr("Connect, return to RX and turn VOX off"));
+            } else if (enabled) {
+                show->setChecked(true);
+            }
+        });
+        connect(show, &QCheckBox::toggled, check, [check](bool on) {
+            if (!on) { check->setChecked(false); }
+        });
+        connect(this, &QDialog::finished, check, [check] { check->setChecked(false); });
+        connect(m_panelStack, &QStackedWidget::currentChanged, check, [check](int) { check->setChecked(false); });
+        connect(tools, &AudioTools::guardChanged, check, [tools, check] {
+            if (!tools->checking()) { QSignalBlocker blocker(check); check->setChecked(false); }
+        });
+    }
     row->addWidget(hold);
     row->addWidget(decay);
     row->addWidget(floor);
@@ -425,13 +455,18 @@ void TxEqDialog::setupAudioTools(SliceModel* rx)
         [this, id, panel, show, source, stamp, status](int channel, const QVector<float>& data, int rate, const QVector<double>&) {
             if (channel != id || !panel->isVisible() || !show->isChecked() || data.isEmpty() || rate <= 0) { return; }
             stamp->start();
-            m_parametricWidget->setSpectrumSamples(std::vector<float>(data.begin(), data.end()), rate);
+            m_parametricWidget->setSpectrumBins(data, rate);
             status->setText(source + tr(" · live · floor %1 dBFS").arg(qRound(m_parametricWidget->spectrumFloorMeasuredDb())));
         });
 }
 
 TxEqDialog::~TxEqDialog()
 {
+    if (m_radio) {
+        if (auto* check = findChild<QCheckBox*>(QStringLiteral("LocalTxAudioCheck"))) {
+            check->setChecked(false);
+        }
+    }
     // Finish focused numeric edits while selection/history members are alive;
     // QDialog's base destructor otherwise hides after those members are gone.
     hide();
@@ -2088,8 +2123,17 @@ void TxEqDialog::keyPressEvent(QKeyEvent* event)
     QDialog::keyPressEvent(event);
 }
 
+void TxEqDialog::hideEvent(QHideEvent* event)
+{
+    if (auto* check = findChild<QCheckBox*>(QStringLiteral("LocalTxAudioCheck"))) {
+        check->setChecked(false);
+    }
+    QDialog::hideEvent(event);
+}
+
 void TxEqDialog::closeEvent(QCloseEvent* event)
 {
+    if (m_receive) { event->accept(); return; }
     event->ignore();
     hide();
 }

@@ -2297,8 +2297,27 @@ void MoxController::clearPttSources()
 // checks it before it sends anything to the amplifier or the tuner, and the
 // Tuner applet's TUNE shows it (transmitBlockChanged).
 // ---------------------------------------------------------------------------
+bool MoxController::setAudioCheckBlocked(bool on)
+{
+    if (on && (m_mox || m_state != MoxState::Rx)) { return false; }
+    const QString before = transmitBlockReason();
+    m_audioCheckBlocked = on;
+    if (on) {
+        dropAppLevelsUnderBlock();
+        abortEndOfOverTail();
+        abortSendRingWait();
+    }
+    emitTransmitBlockIfChanged(before);
+    return true;
+}
+
 TxRefusal MoxController::transmitBlockRefusal() const
 {
+    if (m_audioCheckBlocked) {
+        TxRefusal refusal = TxRefusals::txInhibited();
+        refusal.text = tr("Stop TX Audio Check to transmit.");
+        return refusal;
+    }
     // iPhone app plan Task 34: transmitBlockReason's gate as a TxRefusal,
     // in the same order.
     if (m_radioLinkDown) {
@@ -2324,6 +2343,7 @@ TxRefusal MoxController::transmitBlockRefusal() const
 
 QString MoxController::transmitBlockReason() const
 {
+    if (m_audioCheckBlocked) { return tr("Stop TX Audio Check to transmit."); }
     if (m_radioLinkDown) {
         return TxRefusals::radioLinkDown().text;
     }

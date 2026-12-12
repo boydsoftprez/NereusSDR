@@ -1144,6 +1144,15 @@ set(CORE_SOURCES
     src/core/DspControlThread.cpp
     src/core/StageGuard.cpp
     src/models/AudioTools.cpp
+    src/core/mmio/ITransportWorker.cpp
+    src/core/mmio/MmioEndpoint.cpp
+    src/core/mmio/ExternalVariableEngine.cpp
+    src/core/mmio/FourChar.cpp
+    src/core/mmio/FormatParser.cpp
+    src/core/mmio/UdpEndpointWorker.cpp
+    src/core/mmio/TcpListenerEndpointWorker.cpp
+    src/core/mmio/TcpClientEndpointWorker.cpp
+    src/core/mmio/SerialEndpointWorker.cpp
     src/core/RxChannel.cpp
     src/core/dsp/RxLeveler.cpp
     src/core/dsp/RxPassbandVoice.cpp
@@ -2272,16 +2281,7 @@ set(GUI_SOURCES
     src/gui/containers/ContentPropertyEditor.cpp
     src/gui/containers/MmioEndpointsDialog.cpp
     src/gui/containers/MmioVariablePickerPopup.cpp
-    src/core/mmio/ITransportWorker.cpp
-    src/core/mmio/MmioEndpoint.cpp
-    src/core/mmio/ExternalVariableEngine.cpp
     src/core/LedConditionExpression.cpp
-    src/core/mmio/FourChar.cpp
-    src/core/mmio/FormatParser.cpp
-    src/core/mmio/UdpEndpointWorker.cpp
-    src/core/mmio/TcpListenerEndpointWorker.cpp
-    src/core/mmio/TcpClientEndpointWorker.cpp
-    src/core/mmio/SerialEndpointWorker.cpp
     src/gui/containers/meter_property_editors/BaseItemEditor.cpp
     src/gui/containers/meter_property_editors/BarItemEditor.cpp
     src/gui/containers/meter_property_editors/SolidColourItemEditor.cpp

@@ -733,6 +733,7 @@
 #include "core/IoBoardHl2Facade.h"
 #include "core/SpotSourceHost.h"
 #include "models/RadioModel.h"
+#include "models/AudioTools.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 #include "models/TunerModel.h"
@@ -1126,6 +1127,18 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // RX meter stamps: the window holds each slice's RX meter readings until
     // their audio plays, on the spectrum's map (rxMeterStampsVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("rxMeterStamps"), 1);
+    m_declaredFeatures.insert(QByteArrayLiteral("audioTools"), 1);
+    if (auto* tools = radioModel ? radioModel->findChild<AudioTools*>() : nullptr) {
+        connect(tools, &AudioTools::remoteRead, this, [this, tools](int channel, int flags) {
+            if (!m_handshakeComplete || m_capabilities.audioToolsVersion != 1) { return; }
+            const quint32 id = m_nextCommandId++;
+            if (!m_nextCommandId) { ++m_nextCommandId; }
+            if (!tools->beginRead(id, channel, flags)) { return; }
+            send(SessionMessages::commandInvoke("audioTools.read", id, {
+                {0, "channel", MirrorWireKind::Int64, qlonglong(channel)},
+                {0, "flags", MirrorWireKind::Int64, qlonglong(flags)}}));
+        });
+    }
     m_declaredFeatures.insert(QByteArrayLiteral("nnrLoadWarning"), 1);
     // HL2 port part 2: this window shows why the Core's transmit is held
     // off (radio's txInhibitReason; txInhibitReasonVersion 1).
@@ -2563,6 +2576,9 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
         }
     });
     m_sessionActive = false;
+    if (auto* tools = m_radioModel ? m_radioModel->findChild<AudioTools*>() : nullptr) {
+        tools->clearRemote();
+    }
     m_handshakeComplete = false;
     m_authenticated = false;
     m_cancelledSettingsBackupBegin.reset();
@@ -3130,6 +3146,16 @@ void StationClient::onTransportText(const QByteArray& wire)
             }
         }
         qCWarning(lcStationClient) << "Undecodable message from station; ignoring";
+        return;
+    }
+    if (message.kind == SessionMessageKind::CommandResult && message.commandVerb == "audioTools.read") {
+        if (m_handshakeComplete && m_capabilities.audioToolsVersion == 1 && m_radioModel
+            && message.accepted && message.updates.size() == 1 && message.updates.front().name == "snapshot"
+            && message.updates.front().kind == MirrorWireKind::Utf8) {
+            if (auto* tools = m_radioModel->findChild<AudioTools*>()) {
+                tools->acceptRead(message.commandId, message.updates.front().value.toString());
+            }
+        }
         return;
     }
     if (message.kind == SessionMessageKind::CommandResult

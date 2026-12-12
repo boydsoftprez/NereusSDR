@@ -10,11 +10,16 @@
 #include "core/ParaEqCurve.h"
 #include "core/RxChannel.h"
 #include "core/TxChannel.h"
+#include "core/MoxController.h"
+#include <QCoreApplication>
 #include "core/TwoToneController.h"
 #include "core/wdsp_api.h"
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <cmath>
+#include <complex>
+#include "core/mmio/ExternalVariableEngine.h"
+#include "core/mmio/MmioEndpoint.h"
 
 namespace NereusSDR {
 namespace {
@@ -32,6 +37,180 @@ bool voice(DSPMode mode)
         || mode == DSPMode::AM || mode == DSPMode::SAM || mode == DSPMode::FM;
 }
 }
+// Live audio overlay (NereusSDR addition): dBFS per bin, 0..Nyquist, from the
+// channel's read-only audio tap. The spectrum is drawn behind the curve so the
+// operator sees the actual highs and lows while adjusting.
+namespace {
+constexpr double kSpectrumPi = 3.14159265358979323846;
+
+void fftRadix2(std::vector<std::complex<double>>& a)
+{
+    const std::size_t n = a.size();
+    if (n < 2) { return; }
+    for (std::size_t i = 1, j = 0; i < n; ++i) {
+        std::size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1) { j ^= bit; }
+        j ^= bit;
+        if (i < j) { std::swap(a[i], a[j]); }
+    }
+    for (std::size_t len = 2; len <= n; len <<= 1) {
+        const double ang = -2.0 * kSpectrumPi / static_cast<double>(len);
+        const std::complex<double> wlen(std::cos(ang), std::sin(ang));
+        for (std::size_t i = 0; i < n; i += len) {
+            std::complex<double> w(1.0, 0.0);
+            for (std::size_t k = 0; k < len / 2; ++k) {
+                const std::complex<double> u = a[i + k];
+                const std::complex<double> v = a[i + k + len / 2] * w;
+                a[i + k] = u + v;
+                a[i + k + len / 2] = u - v;
+                w *= wlen;
+            }
+        }
+    }
+}
+} // namespace
+
+QVector<float> AudioTools::spectrum(const std::vector<float>& samples)
+{
+    if (samples.size() < 64) { return {}; }
+    constexpr std::size_t kN = kSamples;
+    QVector<float> result;
+    std::vector<std::complex<double>> buf(kN);
+    const std::size_t take = std::min(kN, samples.size());
+    const std::size_t offset = samples.size() - take;
+    double weight = 0.0;
+    for (std::size_t i = 0; i < kN; ++i) {
+        const double sample = i < take ? static_cast<double>(samples[offset + i]) : 0.0;
+        const double window = 0.5 - 0.5 * std::cos(2.0 * kSpectrumPi * static_cast<double>(i) /
+                                                    static_cast<double>(kN - 1));
+        if (i < take) { weight += window; }
+        buf[i] = std::complex<double>(sample * window, 0.0);
+    }
+    fftRadix2(buf);
+    const std::size_t bins = kN / 2;
+    result.resize(static_cast<int>(bins));
+    for (std::size_t i = 0; i < bins; ++i) {
+        const double mag = std::abs(buf[i]) * (i == 0 ? 1.0 : 2.0) / weight;
+        result[static_cast<int>(i)] =
+            static_cast<float>(20.0 * std::log10(mag + 1e-9));
+    }
+
+    return result;
+}
+
+// Core and desktop share WD5Y's analyser. Only bin magnitudes cross a
+// session. No time-domain speech, DSP channel handles or provider addresses.
+QJsonObject AudioTools::waveNode(int sensor)
+{
+    if (!m_model->ownsLocalDsp()) {
+        emit remoteRead(-2, sensor);
+        return m_time.elapsed() - m_waveTimes.value(sensor, -1000) <= 800
+            ? m_wave.value(sensor) : QJsonObject{};
+    }
+    QJsonObject providers;
+    for (auto* source : ExternalVariableEngine::instance().endpoints()) {
+        QJsonObject data;
+        // WD5Y WaveNodeApplet.cpp @5b8117fb2, raw MMIO variable names.
+        for (const auto& prefix : {QStringLiteral("fwdpwr"), QStringLiteral("refpwr"), QStringLiteral("swr")}) {
+            const QString variable = prefix + QString::number(sensor);
+            const auto stamp = source->lastUpdate(variable);
+            if (!stamp.isValid()) { continue; }
+            const qint64 age = stamp.msecsTo(QDateTime::currentDateTimeUtc());
+            bool ok = false;
+            const double v = source->valueForName(variable).toDouble(&ok);
+            data.insert(prefix, age >= 0 && age <= 2000 && ok && std::isfinite(v) && v >= 0 ? v : -1.0);
+        }
+        if (!data.isEmpty()) {
+            data.insert("name", source->name());
+            providers.insert(source->guid().toString(), data);
+        }
+    }
+    return providers;
+}
+QString AudioTools::snapshot(int channel, int flags)
+{
+    QJsonObject reply;
+    if (!m_model->ownsLocalDsp()) { return {}; }
+    if (channel == -2) {
+        reply = waveNode(flags);
+    } else {
+        const bool spectrum = flags & 1;
+        const bool meters = flags & 2;
+        requestFrame(channel, spectrum, meters);
+        const auto& entry = m_cache[channel];
+        if (spectrum && m_time.elapsed() - entry.spectrumTime < kMaxAgeMs && !entry.bins.isEmpty()) {
+            reply.insert("bins", entry.bins);
+            reply.insert("rate", entry.rate);
+            reply.insert("s", entry.spectrumTime);
+        }
+        if (meters && m_time.elapsed() - entry.meterTime < kMaxAgeMs && !entry.peaks.isEmpty()) {
+            reply.insert("peaks", entry.peaks);
+            reply.insert("m", entry.meterTime);
+        }
+        if (channel == kTx && meters) {
+            QJsonArray trims;
+            for (auto& guard : m_guards) { trims.append(guard.trimDb()); }
+            reply.insert("trims", trims);
+        }
+    }
+    return QString::fromUtf8(QJsonDocument(reply).toJson(QJsonDocument::Compact));
+}
+bool AudioTools::beginRead(quint32 request, int channel, int flags)
+{
+    const qint64 now = m_time.elapsed();
+    for (auto it = m_pending.begin(); it != m_pending.end();) {
+        if (now - it->time > kMaxAgeMs) { it = m_pending.erase(it); continue; }
+        if (it->channel == channel && it->flags == flags) { return false; }
+        ++it;
+    }
+    if (m_pending.size() >= 16) { return false; }
+    m_pending.insert(request, Pending{channel, flags, now});
+    return true;
+}
+void AudioTools::clearRemote()
+{
+    m_pending.clear();
+    m_cache.clear();
+    m_wave.clear();
+    m_waveTimes.clear();
+    resetGuards();
+}
+void AudioTools::acceptRead(quint32 request, const QString& data)
+{
+    if (!m_pending.contains(request) || m_model->ownsLocalDsp()) { return; }
+    const auto pending = m_pending.take(request);
+    if (data.size() > 32768 || m_time.elapsed() - pending.time > kMaxAgeMs) { return; }
+    const auto obj = QJsonDocument::fromJson(data.toUtf8()).object();
+    const int id = pending.channel;
+    if (id == -2) {
+        m_wave.insert(pending.flags, obj);
+        m_waveTimes.insert(pending.flags, m_time.elapsed());
+        return;
+    }
+    const int rate = obj.value("rate").toInt();
+    auto& previous = m_cache[id];
+    QVector<float> bins;
+    QVector<double> meters;
+    const auto db = obj.value("bins").toArray();
+    const auto peaks = obj.value("peaks").toArray();
+    const auto trims = obj.value("trims").toArray();
+    if (id == kTx && trims.size() == 4) {
+        for (int i = 0; i < 4; ++i) { m_guards[i].adoptTrimDb(trims[i].toDouble(), m_time.elapsed()); }
+        emit guardChanged();
+    }
+    const auto stamp = obj.value("s").toInteger(-1);
+    if ((pending.flags & 1) && db.size() == kSamples / 2 && rate > 0 && stamp > previous.spectrumTime) {
+        for (const auto& val : db) { bins.append(float(val.toDouble(-180.0))); }
+        previous.spectrumTime = stamp;
+    }
+    const auto measured = obj.value("m").toInteger(-1);
+    if ((pending.flags & 2) && peaks.size() == (id == kTx ? 6 : 5) && measured > previous.meterTime) {
+        for (const auto& val : peaks) { meters.append(val.toDouble(-240.0)); }
+        previous.meterTime = measured;
+    }
+    if (!bins.isEmpty() || !meters.isEmpty()) { emit audioFrame(id, bins, rate, meters); }
+}
+
 QString AudioTools::profileKey(int id)
 {
     return id < 0 ? QStringLiteral("AudioTools/RxEq/Default") : QStringLiteral("AudioTools/RxEq/Slice%1").arg(id);
@@ -74,18 +253,24 @@ AudioTools::AudioTools(RadioModel* model) : QObject(model), m_model(model)
     if (!model->ownsLocalDsp()) { return; }
     m_guardTimer.setInterval(kPollMs);
     connect(&m_guardTimer, &QTimer::timeout, this, [this] {
-        if (!m_model->isTransmitting()) { return; }
+        if (!m_model->isTransmitting() && !checking()) { return; }
         if (m_lastFrame >= 0 && m_time.elapsed() - m_lastFrame > kMaxAgeMs) { resetGuards(); }
         poll(kTx, false, true, true);
     });
     connect(model, &RadioModel::transmittingChanged, this, [this](bool on) {
         resetGuards();
-        if (on) { reload(); }
+        if (on) { reload(); } else { m_guardTimer.stop(); }
+    });
+    connect(&model->transmitModel(), &TransmitModel::voxEnabledChanged, this, [this](bool enabled) {
+        if (enabled && checking()) { setCheck(false); }
     });
     connect(model, &RadioModel::connectionStateChanged, this, [this] {
+        m_guardTimer.stop();
+        if (checking()) { setCheck(false); }
         resetGuards();
         m_applied.clear();
         m_channels.clear();
+        m_cache.clear();
         m_seen.clear();
         m_spectra.clear();
         m_peaks.clear();
@@ -101,6 +286,7 @@ AudioTools::AudioTools(RadioModel* model) : QObject(model), m_model(model)
         m_seen.remove(id);
         m_spectra.remove(id);
         m_channels.remove(id);
+        m_cache.remove(id);
         m_peaks.remove(id);
         m_applied.remove(id);
     });
@@ -118,7 +304,7 @@ void AudioTools::reload()
             if (m_tx) { m_tx->setGuardTrim(i, 0); }
         }
     }
-    if (any && m_model->isTransmitting()) { m_guardTimer.start(); }
+    if (any && (m_model->isTransmitting() || checking())) { m_guardTimer.start(); }
     else { m_guardTimer.stop(); resetGuards(); }
 }
 void AudioTools::apply(SliceModel* slice)
@@ -169,12 +355,47 @@ void AudioTools::apply(SliceModel* slice)
     Q_UNUSED(slice);
 #endif
 }
+// Local spectrum check only, based on WD5Y 5b8117fb2. Require VOX off.
+// TxChannel.cpp:3904-3919 returns before any radio write for listen-only
+// blocks. The independent MOX gate spans the whole check.
+bool AudioTools::setCheck(bool on)
+{
+    if (!m_model->ownsLocalDsp()) { return false; }
+    if (on == checking()) { return true; }
+    if (on) {
+        auto* channel = m_model->txChannel();
+        auto* block = m_model->moxController();
+        if (!channel || !block || !m_model->isConnected() || m_model->isTransmitting()
+            || m_model->isTune() || m_model->transmitModel().voxEnabled()
+            || channel->isRunning() || !channel->isWdspReady() || !channel->txaOpenAtOnce()
+            || !block->setAudioCheckBlocked(true)) { return false; }
+        m_checkBlock = block;
+        m_checkChannel = channel;
+    }
+    if (m_checkChannel && !m_checkChannel->isRetired()) {
+        QMetaObject::invokeMethod(m_checkChannel,
+            [ch = m_checkChannel, listen = on || m_model->transmitModel().voxEnabled()] {
+                if (ch) { ch->setVoxListening(listen); }
+            }, Qt::AutoConnection);
+    }
+    if (!on) {
+        m_checkChannel.clear();
+        m_checkBlock->setAudioCheckBlocked(false);
+        m_checkBlock.clear();
+    }
+    resetGuards();
+    if (on) { reload(); }
+    else { m_guardTimer.stop(); }
+    return true;
+}
 void AudioTools::resetGuards()
 {
     ++m_epoch;
     m_lastFrame = -1;
     m_seen.remove(kTx);
     m_peaks.remove(kTx);
+    m_cache.remove(kTx);
+    m_spectra.remove(kTx);
     for (int i = 0; i < 4; ++i) {
         m_guards[i].reset();
         if (m_tx && !m_tx->isRetired()) { m_tx->setGuardTrim(i, 0); }
@@ -183,7 +404,7 @@ void AudioTools::resetGuards()
 }
 void AudioTools::drive(const QVector<double>& levels)
 {
-    if (!m_guardTimer.isActive() || !m_tx || !m_model->isTransmitting() || levels.size() < 4) { return; }
+    if (!m_guardTimer.isActive() || !m_tx || (!m_model->isTransmitting() && !checking()) || levels.size() < 4) { return; }
     const auto* slice = m_model->txBoundSlice();
     const auto* twoTone = m_model->twoToneController();
     const bool allowed = slice && voice(slice->dspMode()) && !m_model->isTune()
@@ -204,6 +425,10 @@ void AudioTools::drive(const QVector<double>& levels)
 }
 void AudioTools::requestFrame(int id, bool samples, bool meters)
 {
+    if (!m_model->ownsLocalDsp()) {
+        emit remoteRead(id, int(samples) + 2 * int(meters));
+        return;
+    }
     poll(id, samples, meters, false);
 }
 void AudioTools::poll(int id, bool samples, bool meters, bool guard)
@@ -216,10 +441,11 @@ void AudioTools::poll(int id, bool samples, bool meters, bool guard)
     if (tx) {
         if (!out || !out->isWdspReady() || !out->txaOpenAtOnce()) { return; }
         if (m_tx != out) { resetGuards(); m_tx = out; }
+        if (!m_model->isTransmitting() && !checking()) { return; }
     } else if (!rx || !rx->isActive() || !rx->isWdspReady()) { return; }
     const auto epoch = m_epoch;
     const auto start = m_time.elapsed();
-    QObject* context = tx ? static_cast<QObject*>(out) : static_cast<QObject*>(rx);
+    QObject* context = QCoreApplication::instance();
     const auto job = [this, self = QPointer<AudioTools>(this), context, guard, tx, rx, out, id, samples, meters, epoch, start] {
         if (tx ? !out->txaOpenLive() : !rx->isWdspReady()) { return; }
         const int channel = tx ? out->channelId() : rx->channelId();
@@ -246,12 +472,28 @@ void AudioTools::poll(int id, bool samples, bool meters, bool guard)
                 m_seen[id] = seq;
             }
             const unsigned stamp = tx ? seq : peaks;
-            const bool freshMeters = !levels.isEmpty() && stamp && m_peaks.value(id) != stamp;
-            const bool freshAudio = !buffer.isEmpty() && m_spectra.value(id) != seq;
-            if (freshMeters) { m_peaks[id] = stamp; }
-            if (freshAudio) { m_spectra[id] = seq; }
+            // A previously keyed block must never light the live display.
+            const bool freshMeters = !levels.isEmpty() && stamp && m_peaks.value(id) != stamp
+                && (!tx || m_peaks.contains(id));
+            const bool freshAudio = !buffer.isEmpty() && m_spectra.contains(id) && m_spectra.value(id) != seq;
+            if (!levels.isEmpty() && stamp) { m_peaks[id] = stamp; }
+            if (!buffer.isEmpty()) { m_spectra[id] = seq; }
             if (freshAudio || freshMeters) {
-                emit audioFrame(id, freshAudio ? buffer : QVector<float>{}, rate,
+                QVector<float> bins;
+                auto& cache = m_cache[id];
+                if (freshAudio) {
+                    bins = spectrum(std::vector<float>(buffer.begin(), buffer.end()));
+                    cache.bins = QJsonArray{};
+                    for (float value : bins) { cache.bins.append(qRound(value * 10.0) / 10.0); }
+                    cache.spectrumTime = m_time.elapsed();
+                    cache.rate = rate;
+                }
+                if (freshMeters) {
+                    cache.peaks = QJsonArray{};
+                    for (double value : levels) { cache.peaks.append(value); }
+                    cache.meterTime = m_time.elapsed();
+                }
+                emit audioFrame(id, bins, rate,
                                 freshMeters ? levels : QVector<double>{});
             }
         }, Qt::QueuedConnection);

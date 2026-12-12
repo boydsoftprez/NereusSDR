@@ -87,6 +87,7 @@ mw0lge@grange-lane.co.uk
 //============================================================================================//
 
 #include "ParametricEqWidget.h"
+#include "models/AudioTools.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/StyleConstants.h"
 #include <QDataStream>
@@ -2342,39 +2343,6 @@ void ParametricEqWidget::setLogScale(bool on) {
     update();
 }
 
-// Live audio overlay (NereusSDR addition): dBFS per bin, 0..Nyquist, from the
-// channel's read-only audio tap. The spectrum is drawn behind the curve so the
-// operator sees the actual highs and lows while adjusting.
-namespace {
-constexpr double kSpectrumPi = 3.14159265358979323846;
-
-void fftRadix2(std::vector<std::complex<double>>& a)
-{
-    const std::size_t n = a.size();
-    if (n < 2) { return; }
-    for (std::size_t i = 1, j = 0; i < n; ++i) {
-        std::size_t bit = n >> 1;
-        for (; j & bit; bit >>= 1) { j ^= bit; }
-        j ^= bit;
-        if (i < j) { std::swap(a[i], a[j]); }
-    }
-    for (std::size_t len = 2; len <= n; len <<= 1) {
-        const double ang = -2.0 * kSpectrumPi / static_cast<double>(len);
-        const std::complex<double> wlen(std::cos(ang), std::sin(ang));
-        for (std::size_t i = 0; i < n; i += len) {
-            std::complex<double> w(1.0, 0.0);
-            for (std::size_t k = 0; k < len / 2; ++k) {
-                const std::complex<double> u = a[i + k];
-                const std::complex<double> v = a[i + k + len / 2] * w;
-                a[i + k] = u + v;
-                a[i + k + len / 2] = u - v;
-                w *= wlen;
-            }
-        }
-    }
-}
-} // namespace
-
 void ParametricEqWidget::setSpectrumVisible(bool on)
 {
     if (on == m_spectrumVisible) { return; }
@@ -2412,32 +2380,23 @@ void ParametricEqWidget::setSpectrumHoldDecayDbPerSec(int dbPerSec)
 void ParametricEqWidget::setSpectrumSamples(const std::vector<float>& samples,
                                             double sampleRateHz)
 {
-    constexpr std::size_t kN = 1024;
+
     if (!m_spectrumVisible || samples.size() < 64) { return; }
     if (!std::isfinite(sampleRateHz) || sampleRateHz <= 0.0) { return; }
     // Safety net for a future engine/mode rate: clamp rather than mis-scale.
     sampleRateHz = std::clamp(sampleRateHz, 8000.0, 192000.0);
     if (m_spectrumRate != sampleRateHz) { m_spectrumHoldDb.clear(); }
     m_spectrumRate = sampleRateHz;
-    std::vector<std::complex<double>> buf(kN);
-    const std::size_t take = std::min(kN, samples.size());
-    const std::size_t offset = samples.size() - take;
-    double weight = 0.0;
-    for (std::size_t i = 0; i < kN; ++i) {
-        const double sample = i < take ? static_cast<double>(samples[offset + i]) : 0.0;
-        const double window = 0.5 - 0.5 * std::cos(2.0 * kSpectrumPi * static_cast<double>(i) /
-                                                    static_cast<double>(kN - 1));
-        if (i < take) { weight += window; }
-        buf[i] = std::complex<double>(sample * window, 0.0);
-    }
-    fftRadix2(buf);
-    const std::size_t bins = kN / 2;
-    m_spectrumDb.resize(static_cast<int>(bins));
-    for (std::size_t i = 0; i < bins; ++i) {
-        const double mag = std::abs(buf[i]) * (i == 0 ? 1.0 : 2.0) / weight;
-        m_spectrumDb[static_cast<int>(i)] =
-            static_cast<float>(20.0 * std::log10(mag + 1e-9));
-    }
+    setSpectrumBins(AudioTools::spectrum(samples), sampleRateHz);
+}
+
+void ParametricEqWidget::setSpectrumBins(const QVector<float>& values, double sampleRateHz)
+{
+    if (!m_spectrumVisible || values.size() != 512 || sampleRateHz <= 0) { return; }
+    if (m_spectrumRate != sampleRateHz) { m_spectrumHoldDb.clear(); }
+    m_spectrumRate = sampleRateHz;
+    m_spectrumDb = values;
+    const int bins = int(values.size());
 
     // Peak hold: each bin keeps its highest reading and falls at the
     // operator's decay rate (dB/s); 0 keeps it indefinitely. This is what

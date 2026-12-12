@@ -198,9 +198,13 @@ unsigned int NereusAudioFrame (int channel, int tx, float* samples, int size, in
     const unsigned int sequence = a->sampleSequence;
     *rate = ch[channel].dsp_rate;
     if (size > 0) {
-        a->outsize = size;
-        suck (a);
-        for (int i = 0; i < size; ++i) { samples[i] = (float)a->sipout[2 * i]; }
+        // Same ring origin as suck() above. Never write sipout here:
+        // the other public getters can still be copying it after unlock.
+        const int mask = a->sipsize - 1;
+        const int begin = (a->idx - size) & mask;
+        for (int i = 0; i < size; ++i) {
+            samples[i] = (float)a->sipbuff[2 * ((begin + i) & mask)];
+        }
     }
     LeaveCriticalSection (&a->update);
     return sequence;
