@@ -6,6 +6,8 @@
 //            J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #pragma once
 #include <QObject>
+#include <QElapsedTimer>
+#include <QHash>
 #include "core/HpsdrModel.h"
 #include "core/NereusCoreExport.h"
 
@@ -35,6 +37,13 @@ public:
     double forwardW() const { return m_forwardW; }
     double swr() const { return m_swr; }
     double driveW() const { return m_driveW; }
+    // Changes are observable in local and mirrored models. An unchanged
+    // value does not prove whether another hardware sample arrived.
+    QString sourceDescription(bool transmitting, bool reverse = false) const;
+    // Supplemental snapshots from visible WaveNode panels only. They
+    // never enter the selected display source or the station controls.
+    void setWaveNodeReport(QObject* panel, const QString& report);
+    QString waveNodeReport() const;
     // The visual warning threshold; never a drive, PTT or control limit.
     int visualLimitW() const { return m_visualLimitW; }
     int scaleTopW() const { return m_scaleTopW; }
@@ -51,6 +60,13 @@ private:
     RadioStatus* m_radio;
     HPSDRModel m_hardwareModel{HPSDRModel::HPSDR};
     Source m_source{Source::Radio};
+    struct WaveNodeReport {
+        QElapsedTimer stamp;
+        QString text;
+    };
+    QHash<QObject*, WaveNodeReport> m_waveReports;
+    QElapsedTimer m_readingChange;
+    QElapsedTimer m_radioChange;
     double m_forwardW{0.0};
     double m_swr{1.0};
     double m_driveW{0.0};

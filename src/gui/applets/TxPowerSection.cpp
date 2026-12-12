@@ -258,6 +258,18 @@ void TxPowerSection::refreshPowerReadouts(const MainPowerMeter* meter,
                                             HPSDRModel hardwareModel)
 {
     if (!meter || !m_fwdPowerGauge || !m_swrGauge) { return; }
+    QString source = meter->sourceDescription(transmitting);
+    const QString bridge = meter->waveNodeReport();
+    if (!bridge.isEmpty()) { source += QLatin1Char('\n') + bridge; }
+    const QString power = meter->onAmplifier() && transmitting
+        ? source + tr("\nDRIVE shows measured radio output, independent of the RF power setting.")
+        : source;
+    if (m_fwdPowerGauge->toolTip() != power) {
+        m_fwdPowerGauge->setToolTip(power);
+        m_fwdPowerGauge->setAccessibleDescription(power);
+        m_swrGauge->setToolTip(source);
+        m_swrGauge->setAccessibleDescription(source);
+    }
     if (!transmitting) {
         m_fwdPowerSmoothedW = 0.0;
         m_fwdPowerGauge->clearValue();

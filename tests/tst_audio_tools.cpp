@@ -109,6 +109,37 @@ private slots:
         QVERIFY(tools->waveNode(2).isEmpty());
     }
 
+    void waveNodeLimitsAgeAndSharesReads()
+    {
+        RadioModel model(RadioModel::Role::Remote);
+        auto* tools = model.findChild<AudioTools*>();
+        QVERIFY(tools);
+        QSignalSpy requests(tools, &AudioTools::remoteRead);
+        tools->waveNode(0);
+        tools->waveNode(5);
+        tools->waveNode(1, false);
+        QCOMPARE(requests.size(), 0);
+        tools->waveNode(1);
+        tools->waveNode(1);
+        QCOMPARE(requests.size(), 1);
+        QCOMPARE(requests.at(0).at(0).toInt(), -2);
+        QCOMPARE(requests.at(0).at(1).toInt(), 1);
+        QCOMPARE(AudioTools::waveNodeSensor(QStringLiteral("swr1")), 1);
+        QCOMPARE(AudioTools::waveNodeSensor(QStringLiteral("refpwr4")), 4);
+        QCOMPARE(AudioTools::waveNodeSensor(QStringLiteral("fwdpwr12")), 0);
+        QCOMPARE(AudioTools::waveNodeSensor(QStringLiteral("swr0")), 0);
+        QCOMPARE(AudioTools::waveNodeSensor(QStringLiteral("myfwdpwr1")), 0);
+        QVERIFY(tools->beginRead(20, -2, 1));
+        tools->acceptRead(20, QStringLiteral(R"({"bridge":{"name":"Bridge","fwdpwr":0,"refpwr":3.6,"swr":0.5,"ageMs":{"fwdpwr":0,"refpwr":3000,"swr":0}}})"));
+        const auto data = tools->waveNode(1, false).value("bridge").toObject();
+        QCOMPARE(data.value("fwdpwr").toDouble(-1), 0.0);
+        QCOMPARE(data.value("refpwr").toDouble(), -1.0);
+        QCOMPARE(data.value("swr").toDouble(), -1.0);
+        tools->clearRemote();
+        QVERIFY(tools->waveNode(1).isEmpty());
+        QCOMPARE(requests.size(), 2);
+    }
+
     void independentProfiles()
     {
         TransmitModel tx;
