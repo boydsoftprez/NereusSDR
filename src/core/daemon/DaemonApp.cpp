@@ -192,6 +192,7 @@
 
 #include "core/AppSettings.h"
 #include "core/AudioEngine.h"
+#include "core/accessories/UsbBcdOutput.h"
 #if defined(NEREUS_HAVE_ALSA_DIRECT)
 #include "core/audio/AlsaDirectSystem.h"
 #include "core/audio/AudioTestBarrier.h"
@@ -337,6 +338,13 @@ bool DaemonApp::start(const DaemonConfig& cfg)
         ExternalVariableEngine::instance().init();
         connect(m_radioModel.get(), &QObject::destroyed, [] { ExternalVariableEngine::instance().shutdown(); });
     }
+#if defined(Q_OS_WIN) || defined(NEREUS_HAVE_LIBFTDI)
+    // A saved, explicit selection belongs to this Core and continues to
+    // follow its radio after a window leaves. Test processes supply fakes.
+    if (qEnvironmentVariableIsEmpty("NEREUS_TEST_HOME")) {
+        new UsbBcdOutput(m_radioModel.get());
+    }
+#endif
     // R-R3-36: nereusd never opens a microphone. Set before anything below
     // can connect the model, so no local-session capture demand is ever
     // taken and the capture helper is never started.

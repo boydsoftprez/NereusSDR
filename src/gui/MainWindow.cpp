@@ -2253,7 +2253,7 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     traceStartup("before building UI");
     buildUI();
 #if defined(Q_OS_WIN) || defined(NEREUS_HAVE_LIBFTDI)
-    if (m_radioModel->ownsLocalDsp() && DeviceInput::realDevicesAllowed()) {
+    if (DeviceInput::realDevicesAllowed()) {
         new UsbBcdOutput(m_radioModel);
     }
 #endif

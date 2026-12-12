@@ -169,6 +169,19 @@ UMask=0077
 # component does not ship it and it is not set here, because the group's
 # name differs between distros (dialout on Debian and Fedora, uucp on
 # Arch), and a group that does not exist stops the unit from starting.
+#
+# Optional USB BCD adapter: libftdi opens /dev/bus/usb directly, even to
+# read serial numbers. dialout alone does not grant access. If used, give
+# an existing, dedicated group access only to the selected USB device.
+# Example /etc/udev/rules.d/70-nereusd-bcd.rules, replacing all three
+# placeholders with the exact values from the adapter's USB attributes:
+# SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="VENDOR", ATTR{idProduct}=="PRODUCT", ATTR{serial}=="SERIAL", GROUP="nereus-bcd", MODE="0660"
+# Example /etc/systemd/system/nereusd.service.d/bcd.conf after provisioning
+# that group:
+# [Service]
+# SupplementaryGroups=nereus-bcd
+# Reload rules and reconnect the adapter. Reload the service manager and
+# restart this service when the station is idle to apply group changes.
 LimitRTPRIO=99
 
 # --- Signal processing priority (R-R3-41) --------------------------------

@@ -716,6 +716,7 @@
 #include "models/RoundtableModel.h"
 #include "core/roundtable/RoundtableState.h"
 #include "core/session/BandStackFacade.h"
+#include "core/accessories/UsbBcdOutput.h"
 #include "core/session/RecordingsFacade.h"
 #include "models/recordings/RemoteRecordingsAccess.h"
 #include "core/session/RecordStream.h"
@@ -1167,6 +1168,17 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
             send(SessionMessages::commandInvoke("audioTools.read", id, {
                 {0, "channel", MirrorWireKind::Int64, qlonglong(channel)},
                 {0, "flags", MirrorWireKind::Int64, qlonglong(flags)}}));
+        });
+    }
+    if (auto* output = radioModel ? radioModel->findChild<UsbBcdOutput*>() : nullptr) {
+        m_declaredFeatures.insert(QByteArrayLiteral("usbBcd"), 1);
+        connect(output, &UsbBcdOutput::requestCore, this, [this, output](const QString& request, bool editing) {
+            if (!m_handshakeComplete || m_capabilities.usbBcdVersion != 1) { return; }
+            const quint32 id = m_nextCommandId++;
+            if (!m_nextCommandId) { ++m_nextCommandId; }
+            if (!output->beginRequest(id, editing)) { return; }
+            send(SessionMessages::commandInvoke("usbBcd.adapter", id,
+                {{0, "request", MirrorWireKind::Utf8, request}}));
         });
     }
     m_declaredFeatures.insert(QByteArrayLiteral("nnrLoadWarning"), 1);
@@ -2614,6 +2626,9 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
         input->offerCore(false);
     }
     m_handshakeComplete = false;
+    if (auto* output = m_radioModel ? m_radioModel->findChild<UsbBcdOutput*>() : nullptr) {
+        output->setSession({}, false);
+    }
     m_authenticated = false;
     m_cancelledSettingsBackupBegin.reset();
     const QPointer<StationClient> watchSelf(this);
@@ -3214,6 +3229,17 @@ void StationClient::onTransportText(const QByteArray& wire)
         }
         return;
     }
+    if (message.kind == SessionMessageKind::CommandResult && message.commandVerb == "usbBcd.adapter") {
+        if (m_handshakeComplete && m_capabilities.usbBcdVersion == 1 && m_radioModel) {
+            const auto& values = message.updates;
+            const bool ok = message.accepted && values.size() == 1 && values.front().name == "adapter"
+                && values.front().kind == MirrorWireKind::Utf8 && values.front().ordinal == 0;
+            if (auto* output = m_radioModel->findChild<UsbBcdOutput*>()) {
+                output->acceptReply(message.commandId, ok ? values.front().value.toString() : QString());
+            }
+        }
+        return;
+    }
     if (message.kind == SessionMessageKind::CommandResult
         && ((m_settingsBackupExport
              && message.commandId == m_settingsBackupExport->expectedCommandId)
@@ -3324,6 +3350,13 @@ void StationClient::onTransportText(const QByteArray& wire)
             m_radioModel->dspAssets()->setRemoteNr3ModelsSupported(remoteNr3ModelsAvailable());
         }
         if (m_radioModel) {
+            if (firstSnapshot) {
+                if (auto* output = m_radioModel->findChild<UsbBcdOutput*>()) {
+                    // The complete snapshot includes the Core's on-air state.
+                    output->setSession(m_signedInWithDeviceKey && transmitSettingsAvailable(1)
+                        ? stationIdentityFingerprint() : QByteArray{}, m_capabilities.usbBcdVersion == 1);
+                }
+            }
             m_radioModel->setStationFilterSnapshotReady();
             m_radioModel->reportStationLinkStateChanged();
         }
@@ -4069,6 +4102,14 @@ void StationClient::handleCapabilities(const SessionMessage& message)
     m_capabilitiesThisSession = true;
     if (auto* input = m_radioModel ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr) {
         input->offerCore(m_handshakeComplete && m_capabilities.hfAutoVersion == 1);
+        if (!self || m_sessionEpoch != epoch) { return; }
+    }
+    if (m_handshakeComplete && m_radioModel) {
+        if (auto* output = m_radioModel->findChild<UsbBcdOutput*>()) {
+            output->setSession(m_signedInWithDeviceKey && transmitSettingsAvailable(1)
+                ? stationIdentityFingerprint() : QByteArray{}, m_capabilities.usbBcdVersion == 1);
+            if (!self || m_sessionEpoch != epoch) { return; }
+        }
     }
     if (m_settingsBackupExport && m_capabilities.settingsBackupVersion < 1) {
         finishSettingsBackupExport(false, QStringLiteral("The Core stopped offering settings export."),
