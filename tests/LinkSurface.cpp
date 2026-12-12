@@ -342,6 +342,8 @@
 #include "models/PanadapterModel.h"
 #include "models/PureSignalSettings.h"
 #include "models/RadioModel.h"
+#include "core/accessories/HfAutoMonitor.h"
+#include "core/accessories/UsbBcdOutput.h"
 #include "models/RfKitModel.h"
 #include "models/SliceModel.h"
 #include "models/StationCatModel.h"
@@ -355,6 +357,22 @@
 #include "fakes/UpgradedCoreToken.h"
 
 namespace NereusSDR::Test {
+
+// Exercise the real conditional offers without enumerating a serial or USB
+// device. An empty, available driver can represent a Core with no cable.
+class LinkAccessoryFixture final : public UsbBcdOutput::Driver {
+public:
+    static void offerTuner(RadioModel& model)
+    {
+        if (auto* tuner = model.findChild<HfAutoMonitor*>()) { tuner->m_serveStation = true; }
+    }
+    bool available() override { return true; }
+    QStringList devices() override { return {}; }
+    bool open(const QString&) override { return false; }
+    void close() override {}
+    bool connected() override { return false; }
+    bool write(quint8) override { return false; }
+};
 
 namespace {
 
@@ -642,6 +660,8 @@ std::optional<QList<QByteArray>> liveSessionWire(
     auto model = std::make_unique<RadioModel>();
     const auto unbind = qScopeGuard([&model] { model->setStepAttController(nullptr); });
     model->enableStationAccessoryIdentity();
+    LinkAccessoryFixture::offerTuner(*model);
+    UsbBcdOutput adapter(model.get(), std::make_unique<LinkAccessoryFixture>());
     model->enableStationTci(QStringLiteral("127.0.0.1"));
     model->setStepAttController(stepAtt.get());
     model->setBoardForTest(alexBoard ? HPSDRHW::Hermes : HPSDRHW::HermesLite);
@@ -816,6 +836,7 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // RX meter stamps: rxMeterStampsVersion
                                   // and each slice's meterReadingNs.
                                   {"rxMeterStamps", 1},
+                                  {"hfAuto", 1}, {"audioTools", 1}, {"usbBcd", 1},
                                   {"nnrLoadWarning", 1},
                                   // NSDC v2: displayCodecVersion and the
                                   // start's declaration.
@@ -940,6 +961,11 @@ QJsonArray captureCapabilities()
     caps.firmwareBetaEntry = true;
     // RX meter stamps: sent to a peer that declared rxMeterStamps.
     caps.rxMeterStampsVersion = 1;
+    // Capture the maximum negotiated surface. An individual Core can
+    // omit the optional providers in its StationServer capabilities.
+    caps.hfAutoVersion = 1;
+    caps.audioToolsVersion = 1;
+    caps.usbBcdVersion = 1;
     caps.nnrLoadWarningVersion = 1;
     // NSDC v2: sent to a peer that declared displayCodec 2.
     caps.displayCodecVersion = 2;
@@ -1162,6 +1188,25 @@ QJsonArray captureCommands()
                    arg(QStringLiteral("offset"), QStringLiteral("i64"))});
     exportCommand(QStringLiteral("station.settingsExport.cancel"),
                   {arg(QStringLiteral("transferId"), QStringLiteral("utf8"))});
+    // These verbs run inside StationServer before generic dispatch.
+    // Their feature checks use peerGetsFeatureProperties. Session and
+    // equipment permissions are checked separately on every request.
+    const auto featureCommand = [&commands](const QString& verb, const QString& capability,
+                                             const QJsonArray& arguments) {
+        commands.append(QJsonObject{{QStringLiteral("verb"), verb},
+                                    {QStringLiteral("arguments"), arguments},
+                                    {QStringLiteral("capability"), capability},
+                                    {QStringLiteral("capabilityVersion"), 1},
+                                    {QStringLiteral("minMinor"), int(kRadioIdentitySessionProtocolMinor)}});
+    };
+    featureCommand(QStringLiteral("hfAuto.read"), QStringLiteral("hfAutoVersion"), {});
+    featureCommand(QStringLiteral("audioTools.read"), QStringLiteral("audioToolsVersion"),
+                   {arg(QStringLiteral("channel"), QStringLiteral("i64")),
+                    arg(QStringLiteral("flags"), QStringLiteral("i64"))});
+    featureCommand(QStringLiteral("audioTools.resetGuards"), QStringLiteral("audioToolsVersion"),
+                   {arg(QStringLiteral("token"), QStringLiteral("utf8"))});
+    featureCommand(QStringLiteral("usbBcd.adapter"), QStringLiteral("usbBcdVersion"),
+                   {arg(QStringLiteral("request"), QStringLiteral("utf8"))});
     return commands;
 }
 

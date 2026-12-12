@@ -17,6 +17,7 @@ class QSaveFile;
 class QSerialPort;
 
 namespace NereusSDR {
+namespace Test { class LinkAccessoryFixture; }
 
 // An HF-AUTO report can be fresh while a field is unavailable or held.
 struct HfAutoReport {
@@ -88,6 +89,7 @@ signals:
 private:
     friend class HfAutoTest;
     friend class HfAutoStationTest;
+    friend class Test::LinkAccessoryFixture;
     struct Chunk { qint64 atMs; QByteArray data; };
 #ifdef HAVE_SERIALPORT
     bool attachSerial(const QString& name);

@@ -615,6 +615,21 @@
             "value": 1
         },
         {
+            "kind": "i64",
+            "name": "hfAutoVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "audioToolsVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "usbBcdVersion",
+            "value": 1
+        },
+        {
             "kind": "utf8",
             "name": "coreBuildInfo",
             "value": "{\"productVersion\":\"0.5.2\",\"sourceTag\":\"link-surface@fixture\"}"
@@ -4485,6 +4500,58 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "station.settingsExport.cancel"
+        },
+        {
+            "arguments": [
+            ],
+            "capability": "hfAutoVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "hfAuto.read"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "channel",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "flags",
+                    "optional": false
+                }
+            ],
+            "capability": "audioToolsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "audioTools.read"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "token",
+                    "optional": false
+                }
+            ],
+            "capability": "audioToolsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "audioTools.resetGuards"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "request",
+                    "optional": false
+                }
+            ],
+            "capability": "usbBcdVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "usbBcd.adapter"
         }
     ],
     "limits": {
@@ -11050,6 +11117,7 @@
             "Rade",
             "filters/",
             "NewSlice/",
+            "AudioTools/",
             "DisplayGridMax_",
             "DisplayGridMin_"
         ]

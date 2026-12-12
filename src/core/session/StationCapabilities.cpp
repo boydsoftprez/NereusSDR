@@ -643,12 +643,6 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     // (when sent) and before coreBuildInfo (which stays last), only for a
     // peer that declared rxMeterStamps; any other peer is sent no entry, so
     // its capabilities are today's.
-    if (hfAutoVersion > 0) {
-        updates.append(intEntry("hfAutoVersion", hfAutoVersion));
-    }
-    if (audioToolsVersion > 0) {
-        updates.append(intEntry("audioToolsVersion", audioToolsVersion));
-    }
     if (rxMeterStampsVersion > 0) {
         updates.append(intEntry("rxMeterStampsVersion", rxMeterStampsVersion));
     }
@@ -666,9 +660,6 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     // today's.
     if (stationRoundtableVersion > 0) {
         updates.append(intEntry("stationRoundtableVersion", stationRoundtableVersion));
-    }
-    if (usbBcdVersion > 0) {
-        updates.append(intEntry("usbBcdVersion", usbBcdVersion));
     }
     if (nnrLoadWarningVersion > 0) {
         updates.append(intEntry("nnrLoadWarningVersion", nnrLoadWarningVersion));
@@ -698,6 +689,17 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     // today's.
     if (zeroBeatVersion > 0) {
         updates.append(intEntry("zeroBeatVersion", zeroBeatVersion));
+    }
+    // Append optional offers after the capabilities pinned by existing
+    // clients. Build identity is read by name and always comes last.
+    if (hfAutoVersion > 0) {
+        updates.append(intEntry("hfAutoVersion", hfAutoVersion));
+    }
+    if (audioToolsVersion > 0) {
+        updates.append(intEntry("audioToolsVersion", audioToolsVersion));
+    }
+    if (usbBcdVersion > 0) {
+        updates.append(intEntry("usbBcdVersion", usbBcdVersion));
     }
     if (coreBuildInfo) {
         const QByteArray json = coreBuildInfo->toJson();
