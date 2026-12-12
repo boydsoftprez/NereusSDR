@@ -18,13 +18,16 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 
+#include <QtGui/QGuiApplication>
 #include <QtGui/qwindowdefs.h>
 
 namespace NereusSDR {
 
 void flushSplashWindow(WId wid, bool orderFront)
 {
-    if (wid == 0) {
+    // Only the Cocoa plugin supplies an NSView. Offscreen window IDs
+    // are integers and cannot receive Objective-C messages.
+    if (wid == 0 || QGuiApplication::platformName() != QStringLiteral("cocoa")) {
         return;
     }
     NSView* view = reinterpret_cast<NSView*>(wid);
