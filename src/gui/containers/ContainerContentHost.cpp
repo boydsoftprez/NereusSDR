@@ -1,5 +1,6 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-13 - Group the live TX sections into dock tabs. J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Per-meter ANAN menu and focused settings.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Fit a lone dial to a compact stack without resizing its saved face.
@@ -201,6 +202,16 @@ Q_LOGGING_CATEGORY(lcFreeCanvas,"nereus.container.canvas")
 #include <utility>
 namespace NereusSDR {
 namespace {
+void setTxPage(QWidget* widget, TxApplet::DockPage page)
+{
+    if (auto* tx = qobject_cast<TxApplet*>(widget)) {
+        // Compact height is cached per visible set of sections.
+        if (tx->dockPage() == page) { return; }
+        setDockAppletFit(tx, QStringLiteral("applet:TX"), false);
+        tx->setDockPage(page);
+    }
+}
+
 bool fitsDock(const ContainerDocument& document)
 {
     return WorkspacePreview::enabled() && document.layout == ContentLayout::VerticalStack
@@ -381,7 +392,17 @@ ContainerContentHost::ContainerContentHost(ContainerContentRegistry& registry, Q
     m_tabs->setElideMode(Qt::ElideRight);
     m_tabs->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     m_tabs->hide();
-    root->addWidget(m_tabs);
+    auto* tabRow = new QHBoxLayout;
+    tabRow->setSpacing(0);
+    tabRow->addWidget(m_tabs, 1);
+    m_tabMenu = new QPushButton(QStringLiteral("☰"), this);
+    m_tabMenu->setObjectName("containerTabMenu");
+    m_tabMenu->setAccessibleName(tr("Applets"));
+    m_tabMenu->setToolTip(tr("Applets"));
+    m_tabMenu->setFixedSize(26, 22);
+    m_tabMenu->hide();
+    tabRow->addWidget(m_tabMenu);
+    root->addLayout(tabRow);
     connect(m_tabs, &QTabBar::currentChanged, this, [this] {
         refreshAppletTabs();
         m_scroll->verticalScrollBar()->setValue(0);
@@ -435,14 +456,25 @@ ContainerContentHost::ContainerContentHost(ContainerContentRegistry& registry, Q
                            QStringLiteral("width: %1px; margin: 0;").arg(barPx));
         scrollBars.replace(QLatin1String("height: 10px; margin: 0;"),
                            QStringLiteral("height: %1px; margin: 0;").arg(barPx));
+        // Use one compact strip for navigation and the applets menu.
+        // Leave enough space for the mic warning and the remote holder row.
+        m_tabs->setStyleSheet(QStringLiteral(
+            "QTabBar::tab { background: %1; color: %2; padding: 3px 5px; min-height: 15px;"
+            " border: 1px solid %3; border-radius: 3px; }"
+            "QTabBar::tab:hover { background: %4; }"
+            "QTabBar::tab:selected { background: %5; color: %6; border-color: %7; }")
+            .arg(Workspace::role("raised-bottom", "#141417"), Workspace::role("text-secondary", "#a6a6ac"),
+                 Workspace::role("border", "#2c2c31"), Workspace::role("button-hover", "#26262b"),
+                 Workspace::role("selected-bottom", "#1e3d5f"), Workspace::role("selected-text", "#dbe9f8"),
+                 Workspace::role("accent", "#00b4d8")));
         setStyleSheet(scrollBars
             + QStringLiteral(
-                  "QPushButton#containerAppletsMenu {"
+                  "QPushButton#containerTabMenu, QPushButton#containerAppletsMenu {"
                   " background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 %1, stop:1 %2);"
                   " border: 1px solid %3; border-top-color: %7; border-bottom-color: %8;"
                   " border-radius: 4px; color: %4; }"
-                  "QPushButton#containerAppletsMenu:hover { background: %5; color: %6; }"
-                  "QPushButton#containerAppletsMenu::menu-indicator { image: none; width: 0; }")
+                  "QPushButton#containerTabMenu:hover, QPushButton#containerAppletsMenu:hover { background: %5; color: %6; }"
+                  "QPushButton#containerTabMenu::menu-indicator, QPushButton#containerAppletsMenu::menu-indicator { image: none; width: 0; }")
                   .arg(Workspace::role("raised-top", "#222227"),
                        Workspace::role("raised-bottom", "#141417"),
                        Workspace::role("border", "#2c2c31"),
@@ -489,10 +521,12 @@ void ContainerContentHost::releaseViews()
     m_lastPreferredHeight = -1;
     m_materialized = false;
     m_tabs->hide();
+    m_tabMenu->hide();
     m_body->setMinimumHeight(0);
     for (const auto& row : std::as_const(m_rows)) {
         if (row.widget && !row.item && !row.widget->property("singletonTypeId").toString().isEmpty()) {
             setDockAppletFit(row.widget, row.widget->property("singletonTypeId").toString(), false);
+            setTxPage(row.widget, TxApplet::DockPage::All);
             if (m_registry.singletonView(row.widget->property("singletonTypeId").toString()) == row.widget) { m_registry.parkSingleton(row.widget); }
             else { m_registry.returnBorrowedView(row.widget); }
         }
@@ -521,12 +555,22 @@ void ContainerContentHost::setBannerMenu(QMenu* menu)
 {
     if (m_bannerMenu == menu) { return; }
     m_bannerMenu = menu;
+    m_tabMenu->setMenu(menu);
     if (auto* existing=m_body->findChild<QPushButton*>(QStringLiteral("containerAppletsMenu"),Qt::FindDirectChildrenOnly)) { delete existing; }
     if (menu) {
         auto* button=new QPushButton(QStringLiteral("☰"),m_body); button->setObjectName(QStringLiteral("containerAppletsMenu"));
         button->setMenu(menu); button->setFixedHeight(22); m_layout->insertWidget(0,button);
     }
+    updateBannerPlacement();
     scheduleStackProjection();
+}
+void ContainerContentHost::updateBannerPlacement()
+{
+    const bool inlineMenu = m_bannerMenu && !m_tabs->isHidden();
+    m_tabMenu->setVisible(inlineMenu);
+    if (auto* banner = m_body->findChild<QPushButton*>("containerAppletsMenu", Qt::FindDirectChildrenOnly)) {
+        banner->setVisible(!inlineMenu);
+    }
 }
 bool ContainerContentHost::needsReconcile(const ContainerDocument& document) const
 {
@@ -652,6 +696,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
                     m_layout->removeWidget(row.widget);
                     if (!row.widget->property("singletonTypeId").toString().isEmpty()) {
                         setDockAppletFit(row.widget, entry.typeId, false);
+                        setTxPage(row.widget, TxApplet::DockPage::All);
                         m_registry.returnBorrowedView(row.widget);
                     }
                     else { delete row.widget.data(); }
@@ -666,6 +711,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
                 if (row.widget) {
                     m_layout->removeWidget(row.widget);
                     setDockAppletFit(row.widget, entry.typeId, false);
+                    setTxPage(row.widget, TxApplet::DockPage::All);
                     m_registry.returnBorrowedView(row.widget);
                 }
                 auto* label=new QLabel(m_body); label->setWordWrap(true);
@@ -1312,7 +1358,7 @@ void ContainerContentHost::projectStackRows()
     bool restoreClock = false;
     double clockBaseHeight = 0;
     double responsiveBaseHeight = 0;
-    double fixedHeight = margins.top() + margins.bottom() + (m_bannerMenu ? 22 : 0);
+    double fixedHeight = margins.top() + margins.bottom() + (m_bannerMenu && m_tabs->isHidden() ? 22 : 0);
     const int headerGap = entryHeaderReserve();
     const EntryRow* only = nullptr;
     int shown = 0;
@@ -1551,7 +1597,7 @@ int ContainerContentHost::preferredContentHeight() const
             height += row.baseHeight - row.height;
         }
     }
-    return qMax(24, height + (m_bannerMenu ? 22 : 0) + (m_tabs->isHidden() ? 0 : m_tabs->sizeHint().height()));
+    return qMax(24, height + (m_bannerMenu && m_tabs->isHidden() ? 22 : 0) + (m_tabs->isHidden() ? 0 : m_tabs->sizeHint().height()));
 }
 QRect ContainerContentHost::gripGeometry(const QString &id) const
 {
@@ -1574,28 +1620,72 @@ void ContainerContentHost::refreshAppletTabs()
     if (!m_materialized || m_document.layout == ContentLayout::FreeCanvas) { return; }
     const bool enabled = WorkspacePreview::enabled() && m_document.layout == ContentLayout::VerticalStack
         && m_document.extensions.value("tabbedApplets").toBool();
-    const QStringList names = enabled ? DockPresentation::groups(m_document) : QStringList{};
-    QStringList previous;
-    for (int i = 0; i < m_tabs->count(); ++i) { previous.append(m_tabs->tabData(i).toString()); }
-    if (names != previous) {
-        const QSignalBlocker guard(m_tabs);
-        const QString selected = m_tabs->tabData(m_tabs->currentIndex()).toString();
-        while (m_tabs->count()) { m_tabs->removeTab(0); }
-        for (const auto& name : names) {
-            const int index = m_tabs->addTab(QString(name).replace("&", "&&"));
-            m_tabs->setTabData(index, name);
-            m_tabs->setTabToolTip(index, name);
-            if (name == selected) { m_tabs->setCurrentIndex(index); }
+    const QStringList groups = enabled ? DockPresentation::groups(m_document) : QStringList{};
+    using Page = TxApplet::DockPage;
+    struct Tab {
+        QString group;
+        QString title;
+        Page page = Page::All;
+    };
+    // The three pages share the original group ID. Reveal TX will select
+    // its first page, while a named group can still own a whole TX panel.
+    bool splitTx = false;
+    if (groups.contains("TX")) {
+        for (int i = 0; i < m_rows.size(); ++i) {
+            const auto& entry = m_document.contents.at(i);
+            if (!entry.visible || !entry.typeId.startsWith("applet:") || DockPresentation::group(entry) != "TX") {
+                continue;
+            }
+            if (splitTx || !entry.extensions.value("tabGroup").toString().trimmed().isEmpty()
+                || !qobject_cast<TxApplet*>(m_rows[i].widget.data())) {
+                splitTx = false; // a shared group, custom name or placeholder
+                break;
+            }
+            splitTx = true;
         }
     }
-    const bool grouped = names.size() > 1 && !m_arrangeActive;
+    QList<Tab> tabs;
+    for (const auto& group : groups) {
+        if (splitTx && group == "TX") {
+            const auto title = [&](const QString& label) {
+                return groups.contains(label) ? tr("TX %1").arg(label) : label;
+            };
+            tabs.append({group, title(tr("Power")), Page::Power});
+            tabs.append({group, title(tr("Audio")), Page::Audio});
+            tabs.append({group, title(tr("Processing")), Page::Processing});
+        } else {
+            tabs.append({group, group});
+        }
+    }
+    bool rebuild = tabs.size() != m_tabs->count();
+    for (int i = 0; !rebuild && i < tabs.size(); ++i) {
+        rebuild = tabs.at(i).group != m_tabs->tabData(i).toString() || tabs.at(i).title != m_tabs->tabToolTip(i);
+    }
+    if (rebuild) {
+        const QSignalBlocker guard(m_tabs);
+        const int oldIndex = m_tabs->currentIndex();
+        const QString selected = m_tabs->tabData(oldIndex).toString();
+        const QString title = m_tabs->tabToolTip(oldIndex);
+        while (m_tabs->count()) { m_tabs->removeTab(0); }
+        for (const auto& tab : std::as_const(tabs)) {
+            const int index = m_tabs->addTab(QString(tab.title).replace("&", "&&"));
+            m_tabs->setTabData(index, tab.group);
+            m_tabs->setTabToolTip(index, tab.title);
+            if (tab.group == selected && tab.title == title) { m_tabs->setCurrentIndex(index); }
+        }
+    }
+    const bool grouped = tabs.size() > 1 && !m_arrangeActive;
     m_tabs->setVisible(grouped);
-    const QString current = m_tabs->tabData(m_tabs->currentIndex()).toString();
+    updateBannerPlacement();
+    const Tab current = grouped ? tabs.value(m_tabs->currentIndex()) : Tab{};
     for (int i = 0; i < m_rows.size(); ++i) {
         const auto& entry = m_document.contents.at(i);
         if (!entry.typeId.startsWith("applet:")) { continue; }
         auto& row = m_rows[i];
-        row.presentationVisible = entry.visible && (!grouped || DockPresentation::group(entry) == current);
+        row.presentationVisible = entry.visible && (!grouped || DockPresentation::group(entry) == current.group);
+        if (entry.typeId == "applet:TX") {
+            setTxPage(row.widget, row.presentationVisible ? current.page : Page::All);
+        }
         if (row.widget && row.widget->isHidden() == row.presentationVisible) {
             row.widget->setVisible(row.presentationVisible);
         }

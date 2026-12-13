@@ -12,6 +12,7 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Group the live TX sections into dock tabs. J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-16 - VOICE in each keying row (recording plan Task 12): a
 //                 VoiceButton per row on the model's recordings access,
@@ -569,6 +570,26 @@ TxApplet::TxApplet(RadioModel* model, QWidget* parent)
         setTxProfilePermitted(false);
         setTxProcessingPermitted(false);
     }
+}
+
+void TxApplet::setDockPage(DockPage page)
+{
+    if (m_dockPage == page) { return; }
+    m_dockPage = page;
+    // Project whole sections only. Child visibility, permissions and all
+    // model connections remain under their existing owners.
+    const bool power = page == DockPage::All || page == DockPage::Power;
+    const bool audio = page == DockPage::All || page == DockPage::Audio;
+    const bool processing = page == DockPage::All || page == DockPage::Processing;
+    m_powerSection->setVisible(power);
+    m_keyingSection->setVisible(power);
+    m_micSourceBadge->setVisible(power || audio);
+    m_voxSection->setVisible(audio);
+    m_monitorSection->setVisible(audio);
+    m_chainSection->setVisible(processing);
+    m_filterSection->setVisible(processing);
+    m_processingSection->setVisible(processing);
+    updateGeometry();
 }
 
 void TxApplet::setCompactDock(bool compact)

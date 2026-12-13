@@ -1,5 +1,6 @@
 // no-port-check: NereusSDR-original mixed host integration invariants.
 // Modification history (NereusSDR):
+//   2026-12-13 - Remote TX dock pages. J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-30 - PR 822 review fix round: a batch of registry changes sends
 //                 one runtimeChanged at the end of the outermost batch, and
 //                 none when nothing changed. J.J. Boyd (KG4VCF), AI-assisted
@@ -56,6 +57,7 @@
 #include "gui/applets/PureSignalApplet.h"
 #include <QScrollBar>
 #include <QTabBar>
+#include <QMenu>
 #include <QScopeGuard>
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/applets/TxApplet.h"
@@ -473,6 +475,99 @@ private slots:
         d.extensions["autoFit"] = false;
         host.reconcile(d);
         QTRY_COMPARE(host.entryRows().front().height, host.entryRows().front().baseHeight);
+    }
+    void groupedTxPagesFitRemoteDock()
+    {
+        const bool before = WorkspacePreview::enabled();
+        WorkspacePreview::setEnabledForTest(true);
+        const auto restore = qScopeGuard([before] { WorkspacePreview::setEnabledForTest(before); });
+        RadioModel model(RadioModel::Role::Remote);
+        model.addSliceWithStationId(0);
+        model.addSliceWithStationId(1);
+        QWidget parent;
+        TxApplet tx(&model, &parent);
+        tx.refreshTransmitSliceChoices();
+        tx.setTransmitHolderText("No device has transmit. MOX and TUNE take it here. A program needs Take transmit first.");
+        tx.setTakeTransmitOffered(true, false);
+        ContainerContentRegistry registry;
+        registry.attachSingleton("applet:TX", &tx);
+        ContainerDocument d;
+        d.id = "remote";
+        d.layout = ContentLayout::VerticalStack;
+        d.extensions["tabbedApplets"] = true;
+        d.contents = {registry.makeEntry("applet:TX")};
+        for (const auto* type : {"applet:RADE", "applet:roundtable", "applet:roundtable_controls"}) {
+            registry.attachSingleton(type, new ProbeApplet(&parent));
+            d.contents.append(registry.makeEntry(type));
+        }
+        QMenu menu;
+        ContainerContentHost host(registry);
+        host.setBannerMenu(&menu);
+        host.setContainerHeaderMode(HeaderMode::Hidden);
+        host.resize(368, 246);
+        host.reconcile(d);
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        auto* tabs = host.findChild<QTabBar*>("containerAppletTabs");
+        auto* area = host.findChild<QScrollArea*>();
+        QVERIFY(tabs && area);
+        const QStringList names{"Power", "Audio", "Processing", "Roundtable", "More"};
+        QCOMPARE(tabs->count(), names.size());
+        auto* menuButton = host.findChild<QPushButton*>("containerTabMenu");
+        QVERIFY(menuButton && menuButton->isVisible() && menuButton->menu() == &menu);
+        QSignalSpy key(tx.moxButton(), &QPushButton::toggled);
+        QSignalSpy tune(tx.tuneButton(), &QPushButton::toggled);
+        for (int i = 0; i < names.size(); ++i) {
+            QCOMPARE(tabs->tabText(i), names.at(i));
+            QTest::mouseClick(tabs, Qt::LeftButton, {}, tabs->tabRect(i).center());
+            QCOMPARE(tabs->currentIndex(), i);
+            QCOMPARE(tx.isVisible(), i < 3);
+            QCOMPARE(tx.moxButton()->isVisible(), i == 0);
+            QCOMPARE(tx.takeTransmitButton()->isVisible(), i == 0);
+            QCOMPARE(tx.voxButton()->isVisible(), i == 1);
+            QCOMPARE(tx.profileCombo()->isVisible(), i == 2);
+            QCOMPARE(tx.twoToneButton()->isVisible(), i == 2);
+            // A plain applet stack intentionally has a zero body minimum.
+            // Check the projected view, including its bottom row, instead.
+            QCoreApplication::processEvents();
+            if (i < 3) {
+                const auto fits = [&] {
+                    const QRect visible(tx.mapTo(area->viewport(), QPoint()), tx.size());
+                    return tx.height() >= tx.minimumSizeHint().height()
+                        && area->viewport()->rect().contains(visible);
+                };
+                QTRY_VERIFY(fits());
+            }
+            QTRY_COMPARE(area->verticalScrollBar()->maximum(), 0);
+        }
+        host.revealApplet("applet:TX");
+        QCOMPARE(tabs->currentIndex(), 0);
+        tabs->setCurrentIndex(1);
+        host.reconcile(d);
+        QCOMPARE(tabs->currentIndex(), 1);
+        QVERIFY(tx.voxButton()->isVisible());
+        host.setArrangeActive(true);
+        QVERIFY(menuButton->isHidden());
+        QVERIFY(host.findChild<QPushButton*>("containerAppletsMenu")->isVisible());
+        QVERIFY(tx.moxButton()->isVisible() && tx.voxButton()->isVisible() && tx.profileCombo()->isVisible());
+        host.setArrangeActive(false);
+        QVERIFY(!tx.moxButton()->isVisible() && tx.voxButton()->isVisible());
+        d.contents[1].extensions["tabGroup"] = "Audio";
+        host.reconcile(d);
+        host.revealApplet("applet:RADE");
+        QVERIFY(tx.isHidden() && host.entryRows().at(1).widget->isVisible());
+        d.contents[1].extensions.remove("tabGroup");
+        d.contents.first().extensions["tabGroup"] = "Custom";
+        host.reconcile(d);
+        host.revealApplet("applet:TX");
+        QCOMPARE(tabs->tabText(tabs->currentIndex()), "Custom");
+        QVERIFY(tx.moxButton()->isVisible() && tx.voxButton()->isVisible() && tx.profileCombo()->isVisible());
+        d.contents.first().extensions.remove("tabGroup");
+        host.reconcile(d);
+        tabs->setCurrentIndex(2);
+        host.releaseViews();
+        QVERIFY(tx.moxButton()->isVisibleTo(&tx) && tx.voxButton()->isVisibleTo(&tx));
+        QVERIFY(key.isEmpty() && tune.isEmpty());
     }
     void namedAppletTabsPreserveStackAndSelection()
     {
