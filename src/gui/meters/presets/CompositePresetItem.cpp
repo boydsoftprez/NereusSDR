@@ -1425,7 +1425,7 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
             p.setPen(i==0 ? red : blue);
             drawObjectText(p,box,(name+"  "+ch.units).trimmed(),.035*w);
         }
-        if (!crossGuidesAvailable()) { label(at(.26,.72),tr("SWR —"),ink,.031); }
+        if (!crossGuidesAvailable()) { label(at(.26,.72),tr("SWR --"),ink,.031); }
     }
     const QStringList legends{"S","V","A","W","SWR","COMP","ALC"};
     for (int i=0; i<m_channels.size(); ++i) {
@@ -1538,7 +1538,7 @@ void CompositePresetItem::paintNeedles(QPainter& p,const QRectF& outer,bool back
                 const int precision=ch.config["normalisePower"].toBool()
                     ? qBound(1,2-int(std::floor(std::log10(crossFullScale(i)))),6) : 1;
                 QString reading=ch.name+"  "+(ch.dynamics.hasReading()
-                    ? QString::number(ch.dynamics.value(),'f',precision) : QStringLiteral("—"))+" "+ch.units;
+                    ? QString::number(ch.dynamics.value(),'f',precision) : QStringLiteral("--"))+" "+ch.units;
                 if(ch.dynamics.hasReading() && m_config["showPeakValue"].toBool()) {
                     reading+=tr("  Peak %1").arg(ch.dynamics.maxHistory(),0,'f',precision);
                 }
@@ -1679,7 +1679,7 @@ void CompositePresetItem::paintNeedles(QPainter& p,const QRectF& outer,bool back
         for (int i = 0; i < m_channels.size(); ++i) {
             if (!channelVisible(i)) { continue; }
             const Channel& channel = m_channels[i];
-            QString value = QStringLiteral("—");
+            QString value = QStringLiteral("--");
             if (channel.dynamics.hasReading()) {
                 value = QString::number(channel.dynamics.value(), 'f', 1);
                 if (m_config["showPeakValue"].toBool()) {

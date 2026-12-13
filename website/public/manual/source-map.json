@@ -56,8 +56,8 @@
     },
     {
       "output": "manual/10-customize.md",
-      "output_sha256": "3d71c9a4db9021782fe2aec65fe7f8263b7f42057dec86b495eef69621db6897",
-      "sha256": "3d71c9a4db9021782fe2aec65fe7f8263b7f42057dec86b495eef69621db6897",
+      "output_sha256": "e547834833238693b014e6d2ae8be5e8a2bb6f88122e662651bec79035545a12",
+      "sha256": "e547834833238693b014e6d2ae8be5e8a2bb6f88122e662651bec79035545a12",
       "source": "docs/manual/10-customize.md"
     },
     {
@@ -564,8 +564,8 @@
     },
     {
       "output": "manual/10-customize.html",
-      "output_sha256": "d56a38f40e0db553adc079501f393dca62d7faaa97b7f991bfab4aa53b9615cd",
-      "sha256": "3d71c9a4db9021782fe2aec65fe7f8263b7f42057dec86b495eef69621db6897",
+      "output_sha256": "951e7916c3b245dbf3e18411f51dcfb52727e40763d723c1304a3f4831ad7352",
+      "sha256": "e547834833238693b014e6d2ae8be5e8a2bb6f88122e662651bec79035545a12",
       "source": "docs/manual/10-customize.md"
     },
     {

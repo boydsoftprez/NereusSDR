@@ -396,11 +396,11 @@ Select **Filter passband** in **Contents** to set **Display span (Hz)** from 2,0
 
 New **ANAN multi meter** and **Cross needle** items use a cream **Classic dial**. Select **Dark mode** for a brushed charcoal finish. For an existing layout, enable **Classic dial** in the meter’s **Contents** properties to switch faces. Clear it to restore the previous face.
 
-The **ANAN multi meter** shows the selected group’s pointers on a common pivot. With the standard bindings, receive shows signal strength and voltage. During transmit, click the group name to cycle through power and SWR, compression, ALC, current and all transmit readings. A parked pointer with a dash in the readout has no measurement yet.
+The **ANAN multi meter** shows the selected group’s pointers on a common pivot. With the standard bindings, receive shows signal strength and voltage. During transmit, click the group name to cycle through power and SWR, compression, ALC, current and all transmit readings. A parked pointer with two dashes in the readout has no measurement yet.
 
 With the standard **Cross needle** bindings, the red pointer reads forward watts and blue reads reflected watts. The coloured SWR guides require an in-range pair from the same radio during transmission. Wait for the pointers to settle before estimating SWR from their intersection. The two pointers are smoothed independently. The radio’s reported SWR may use different averaging.
 
-A dash beside **SWR** means the intersection cannot be used. The guides are available with a direct Protocol 2 radio connection. Protocol 1 and remote Core updates can repeat an older value for either pointer. Both readings still appear, with the guides off. Examples include amplifier forward power paired with radio reflected power, a custom sensor, an unavailable or over-range reading, or waiting for a new radio power update after a source or transmit change. A pointer stops at the end of its scale even when the digital value exceeds it.
+The **SWR --** label means the intersection cannot be used. The guides are available with a direct Protocol 2 radio connection. Protocol 1 and remote Core updates can repeat an older value for either pointer. Both readings still appear, with the guides off. Examples include amplifier forward power paired with radio reflected power, a custom sensor, an unavailable or over-range reading, or waiting for a new radio power update after a source or transmit change. A pointer stops at the end of its scale even when the digital value exceeds it.
 
 ### Add and tune a Filter Display
 
