@@ -86,8 +86,12 @@ your usual settings after checking. See [diversity on Slice A](../manual/18-pure
   and fresh Core readings. The host cannot change the guards or reset
   trims while another device holds transmit control.
 - **RF Power** is a relative drive setting. Read measured power on a meter.
+  Hover over **Power** or **SWR** to see the source. If sample age is
+  unknown, a steady number alone cannot confirm the feed is live.
   In **Tools > WaveNode…**, select a compatible station MMIO source and
-  sensor. Check the status for missing or stale readings.
+  sensor. Check the status for missing or stale readings. The multiplier
+  on the crossed-needle face applies to both scales. The numbers below
+  the face already show watts.
 
 If a TCI program requests transmit from a window without transmit control,
 a notice explains the refusal. **Take transmit** uses the normal consent

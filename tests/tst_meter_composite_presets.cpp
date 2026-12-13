@@ -909,6 +909,10 @@ private slots:
         AnanMultiMeterItem plain; QCOMPARE(plain.configuration()["powerScaleColor"].toString("x"),QString());
     }
     void mmioVariablesDriveTheirNeedles() {
+        RadioModel model(RadioModel::Role::Remote);
+        MeterPoller poller;
+        poller.setMainPowerMeter(model.mainPowerMeter());
+        poller.setInTx(true);
         MeterWidget widget;
         auto* cross=new CrossNeedleItem(&widget); QVERIFY(cross->applyConfiguration({{"channels",settledChannels(*cross,false)}}));
         cross->setMmioBinding(1,QUuid::createUuid(),QStringLiteral("reflected"));
@@ -918,13 +922,24 @@ private slots:
         QVERIFY(cross->channelHasReading(1)); QCOMPARE(cross->channelValue(1),7.0);
         // Forward still follows the radio.
         QCOMPARE(cross->channelValue(0),40.0);
+        QCOMPARE(cross->readingBindings(), QSet<int>{MeterBinding::TxPower});
+        const QString radioPower = QStringLiteral("Radio · sample age unknown");
+        QCOMPARE(poller.measurementDescription(cross), radioPower);
         widget.updateMmioValue(cross,1,-400.0,QStringLiteral("External meter source is unavailable."));
         cross->advanceMeter(100); QVERIFY(!cross->channelHasReading(1));
+        QCOMPARE(poller.measurementDescription(cross), radioPower);
+        cross->setMmioBinding(1, {}, {});
+        QVERIFY(poller.measurementDescription(cross).contains(QStringLiteral("Reflected · Radio")));
         auto* anan=new AnanMultiMeterItem(&widget); QVERIFY(anan->applyConfiguration({{"channels",settledChannels(*anan,false)}}));
         anan->setMmioBinding(4,QUuid::createUuid(),QStringLiteral("swr"));
         widget.addItem(anan);
         widget.updateMmioValue(anan,4,2.5); widget.updateMeterValue(MeterBinding::TxSwr,1.2);
         anan->advanceMeter(0); QCOMPARE(anan->channelValue(4),2.5);
+        QCOMPARE(poller.measurementDescription(anan), radioPower);
+        anan->setMmioBinding(3,QUuid::createUuid(),QStringLiteral("power"));
+        QVERIFY(poller.measurementDescription(anan).isEmpty());
+        anan->setMmioBinding(4, {}, {});
+        QCOMPARE(poller.measurementDescription(anan), QStringLiteral("SWR · Radio · sample age unknown"));
         // Power/SWR reads one variable: index 1 is not a needle.
         PowerSwrPresetItem power; power.setSecondaryValue(1,3.0); power.advanceMeter(0); QVERIFY(!power.channelHasReading(1));
     }

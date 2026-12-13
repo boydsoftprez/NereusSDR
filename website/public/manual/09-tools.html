@@ -242,9 +242,14 @@ change the guard switches or reset that operator's trims.</p>
 <p><strong>RF Power</strong> sets relative drive. Output in watts varies with the signal,
 especially on sideband. Hover over <strong>Power</strong> or <strong>SWR</strong> in the TX applet
 to check the source. When an operating Power Genius or RF-Kit amplifier supplies the
-main reading, <strong>DRIVE</strong> shows the radio's measured output. The time since
-the last power change tells you how long the value has stayed the same.
-The gauges clear on return to receive.</p>
+main reading, <strong>DRIVE</strong> shows the radio's measured output. The gauges
+clear on return to receive.</p>
+<p><strong>Sample received</strong> tells you when the desktop last received the reading,
+even if the value stayed steady. <strong>Sample age unknown</strong> appears when the
+desktop cannot tell how recently the source measured it. This includes
+a reading mirrored from a paired Core. <strong>Last power change</strong> only tells
+you when the number changed. A steady value alone cannot confirm that
+the feed is still live.</p>
 <p><strong>Tools &gt; WaveNode…</strong> reads a compatible external meter data source (MMIO).
 A provider must supply the measurements. Connecting a USB meter alone
 does not create a feed. An empty selector and <a href="/manual/images/desktop-wavenode-waiting-original.png">No fresh measurements</a>
@@ -291,8 +296,13 @@ the list empty if the Core has no configured providers.</p>
 <ol>
 <li>Open <strong>Tools &gt; WaveNode…</strong>. Choose the provider and a sensor from
 <strong>Sensor 1</strong> through <strong>Sensor 4</strong>. Look for <strong>MMIO · live</strong> and compare the
-forward and reflected watts with the provider. Select <strong>Round</strong> to switch
-away from the crossed needles. Check the scale as the values change.</li>
+forward and reflected watts with the provider. On the crossed-needle
+face, multiply both scales by the factor at the bottom. At <strong>×10</strong>,
+a forward reading of 5 means 50 W. The factor changes automatically
+to fit both needles. The numbers below the face already show watts.
+Select <strong>Round</strong> for a single scale. Both needles start at zero on
+the left. The longer teal needle shows forward power and the shorter
+orange needle shows reflected power.</li>
 <li>Keep the panel visible and hover over <strong>Power</strong> or <strong>SWR</strong> in the TX
 applet. The WaveNode report appears alongside the main source. The main
 gauge keeps its radio or amplifier reading.</li>

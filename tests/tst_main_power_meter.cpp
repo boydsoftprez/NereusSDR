@@ -22,6 +22,73 @@ private slots:
         QVERIFY(QMetaMethod::fromSignal(&MainPowerMeter::driveChanged).isValid());
     }
 
+    void radioSampleTracksCompleteObservationsOnly()
+    {
+        RadioModel radio;
+        radio.setBoardForTest(HPSDRHW::Saturn);
+        RadioInfo info;
+        info.protocol = ProtocolVersion::Protocol2;
+        radio.setLastRadioInfoForTest(info);
+        const auto* meter = radio.mainPowerMeter();
+        auto& status = radio.radioStatus();
+        QVERIFY(meter->sourceDescription(true).contains("sample age unknown"));
+
+        radio.handlePaTelemetryForTest(1000, 0, 0, 0, 0, 0);
+        const QElapsedTimer first = status.powerSample();
+        QVERIFY(first.isValid());
+        QSignalSpy changes(&status, &RadioStatus::powerChanged);
+        QVERIFY(meter->sourceDescription(true).contains("sample received"));
+        QVERIFY(meter->sourceDescription(true, MainPowerMeter::Reading::Reflected).contains("sample received"));
+        QVERIFY(meter->sourceDescription(false).contains("idle"));
+        QVERIFY(status.powerSample() == first);
+        QTRY_VERIFY(first.elapsed() > 0);
+        radio.handlePaTelemetryForTest(1000, 0, 0, 0, 0, 0);
+        QVERIFY(status.powerSample().isValid());
+        QVERIFY(status.powerSample() != first);
+        QCOMPARE(changes.count(), 0);
+
+        radio.handlePaTelemetryAsReceivedForTest(1000, 0);
+        QVERIFY(!status.powerSample().isValid());
+        radio.handlePaTelemetryForTest(1000, 0, 0, 0, 0, 0);
+        QVERIFY(status.powerSample().isValid());
+        info.protocol = ProtocolVersion::Protocol1;
+        radio.setLastRadioInfoForTest(info);
+        radio.handlePaTelemetryForTest(1000, 0, 0, 0, 0, 0);
+        QVERIFY(meter->sourceDescription(true).contains("sample age unknown"));
+    }
+
+    void rfKitSamplesDoNotRequireChangedValues()
+    {
+        AmplifierModel pgxl;
+        RfKitModel rfkit;
+        RadioStatus radio;
+        MainPowerMeter meter(&pgxl, &rfkit, &radio);
+        rfkit.applyOperateMode(QStringLiteral("OPERATE"));
+        RfKitPowerSnapshot snap;
+        snap.forwardValid = true;
+        snap.swrValid = true;
+        rfkit.applyPower(snap);
+        const QElapsedTimer first = rfkit.forwardSample();
+        QVERIFY(first.isValid());
+        QVERIFY(meter.sourceDescription(true).contains("RF-Kit · sample received"));
+        QSignalSpy updates(&rfkit, &RfKitModel::statusChanged);
+        QTRY_VERIFY(first.elapsed() > 0);
+        rfkit.applyPower(snap);
+        QVERIFY(rfkit.forwardSample().isValid());
+        QVERIFY(rfkit.forwardSample() != first);
+        QCOMPARE(updates.count(), 0);
+        snap.forwardValid = false;
+        rfkit.applyPower(snap);
+        QVERIFY(meter.sourceDescription(true).contains("sample age unknown"));
+        QVERIFY(meter.sourceDescription(true, MainPowerMeter::Reading::Swr).contains("sample received"));
+        QCOMPARE(updates.count(), 0);
+        rfkit.setStationConnectionState({});
+        QVERIFY(!rfkit.swrSample().isValid());
+        rfkit.applyStationValue("present", true);
+        rfkit.applyStationValue("forwardPowerW", 800.0);
+        QVERIFY(meter.sourceDescription(true).contains("RF-Kit · sample age unknown"));
+    }
+
     void sourcePriorityAndDisconnectKeepRadioDrive()
     {
         AmplifierModel pgxl;
@@ -113,6 +180,23 @@ private slots:
         pgxl.applyStationValue("operate", false);
         QCOMPARE(meter.visualLimitW(), 200);
         QCOMPARE(meter.scaleTopW(), 240);
+    }
+
+    void cachedAndUnrelatedValuesDoNotDatePowerChanges()
+    {
+        AmplifierModel pgxl;
+        RfKitModel rfkit;
+        RadioStatus radio;
+        radio.setPowerReadings(42.0, 0.0, 1.1);
+        pgxl.applyStationValue("forwardPowerW", 700.0);
+        MainPowerMeter meter(&pgxl, &rfkit, &radio);
+        radio.setPowerReadings(42.0, 3.0, 1.4);
+        QVERIFY(!meter.sourceDescription(true).contains("last power change"));
+        pgxl.applyStationValue("present", true);
+        pgxl.applyStationValue("operate", true);
+        pgxl.applyStationValue("swr", 1.2);
+        QVERIFY(meter.sourceDescription(true).contains("Power Genius · sample age unknown"));
+        QVERIFY(!meter.sourceDescription(true).contains("last power change"));
     }
 
     void remoteRadioOwnsTheSameRule()

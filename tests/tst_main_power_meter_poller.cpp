@@ -13,6 +13,51 @@ using namespace NereusSDR;
 class TstMainPowerMeterPoller : public QObject {
     Q_OBJECT
 private slots:
+    void powerGeniusSamplesAreIndependentDuringTransmit()
+    {
+        AmplifierModel amp;
+        RfKitModel rf;
+        RadioStatus radio;
+        MainPowerMeter meter(&amp, &rf, &radio);
+        MeterPoller poller;
+        poller.setMainPowerMeter(&meter);
+        poller.setInTx(true);
+        TextItem forward;
+        forward.setBindingId(MeterBinding::TxPower);
+        TextItem swr;
+        swr.setBindingId(MeterBinding::TxSwr);
+        amp.applyStatusFrame({{"state", "TRANSMIT_A"}, {"peakfwd", "60"}});
+        QVERIFY(poller.measurementDescription(&forward).contains("Power Genius · sample received"));
+        QVERIFY(poller.measurementDescription(&swr).contains("sample age unknown"));
+        const QElapsedTimer first = amp.forwardSample();
+        amp.applyStatusFrame({{"temp", "26"}, {"swr", "-24.5"}});
+        QVERIFY(poller.measurementDescription(&swr).contains("sample received"));
+        const QElapsedTimer swrSample = amp.swrSample();
+        QVERIFY(amp.forwardSample() == first);
+        QSignalSpy updates(&amp, &AmplifierModel::statusChanged);
+        QTRY_VERIFY(first.elapsed() > 0);
+        amp.applyStatusFrame({{"peakfwd", "60"}});
+        QVERIFY(amp.forwardSample().isValid());
+        QVERIFY(amp.forwardSample() != first);
+        QVERIFY(amp.swrSample() == swrSample);
+        QCOMPARE(updates.count(), 0);
+        amp.applyStatusFrame({{"peakfwd", "invalid"}});
+        QVERIFY(poller.measurementDescription(&forward).contains("sample age unknown"));
+        QVERIFY(amp.swrSample() == swrSample);
+        amp.applyStatusFrame({{"state", "IDLE"}, {"peakfwd", "60"}, {"swr", "-24.5"}});
+        QVERIFY(!amp.forwardSample().isValid());
+        QVERIFY(!amp.swrSample().isValid());
+        amp.applyStatusFrame({{"state", "TRANSMIT_B"}, {"peakfwd", "60"}});
+        QVERIFY(amp.forwardSample().isValid());
+        amp.setStationConnectionState({});
+        QVERIFY(!amp.forwardSample().isValid());
+        amp.applyStatusFrame({{"temp", "26"}});
+        amp.applyStatusFrame({{"peakfwd", "60"}});
+        QVERIFY(!amp.forwardSample().isValid());
+        amp.applyStatusFrame({{"state", "TRANSMIT_B"}, {"peakfwd", "60"}});
+        QVERIFY(amp.forwardSample().isValid());
+    }
+
     void amplifierReadingsAndScaleSurviveRadioUpdatesAndReplay()
     {
         AmplifierModel amp;
@@ -43,6 +88,9 @@ private slots:
         QCOMPARE(first.powerScaleTop(), 2000.0);
         poller.setInTx(true);
         QVERIFY(poller.measurementDescription(&forward).contains("last power change"));
+        QVERIFY(poller.measurementDescription(&forward).contains("sample age unknown"));
+        QVERIFY(poller.measurementDescription(&reverse).contains("sample age unknown"));
+        QVERIFY(!poller.measurementDescription(&reverse).contains("last power change"));
         QVERIFY(poller.measurementDescription(&reverse).contains("Radio"));
         QCOMPARE(poller.cachedReading({}, MeterBinding::TxPower).value(), 1236.0);
         QCOMPARE(poller.cachedReading({}, MeterBinding::TxSwr).value(), 1.12);

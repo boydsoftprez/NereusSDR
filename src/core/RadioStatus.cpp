@@ -109,6 +109,15 @@ QVector<RadioStatus::PttEvent> RadioStatus::recentPttEvents() const
 
 // ── Setters ────────────────────────────────────────────────────────────────
 
+void RadioStatus::setPowerSampleObserved(bool observed)
+{
+    if (observed) {
+        m_powerSample.start();
+    } else {
+        m_powerSample.invalidate();
+    }
+}
+
 void RadioStatus::setForwardPower(double watts)
 {
     if (qFuzzyCompare(m_forward, watts)) { return; }
@@ -127,6 +136,9 @@ void RadioStatus::setReflectedPower(double watts)
 
 void RadioStatus::setPowerReadings(double forwardWatts, double reflectedWatts, double swr)
 {
+    // TransmitState::setMeters coalesces equal values. A remote window
+    // can also replay its cached state when a gauge attaches.
+    m_powerSample.invalidate();
     if (qFuzzyCompare(1.0 + m_forward, 1.0 + forwardWatts)
         && qFuzzyCompare(1.0 + m_reflected, 1.0 + reflectedWatts)
         && qFuzzyCompare(1.0 + m_swr, 1.0 + swr)) {

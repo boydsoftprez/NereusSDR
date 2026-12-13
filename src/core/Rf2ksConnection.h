@@ -39,6 +39,10 @@ struct RfKitPowerSnapshot {
     float temperatureC   = 0.0f;
     float voltageV       = 0.0f;
     float currentA       = 0.0f;
+    // Local metadata only. A missing or malformed field also decodes as
+    // zero, so the displayed value alone cannot establish sample arrival.
+    bool forwardValid = false;
+    bool swrValid = false;
 };
 
 struct RfKitTunerSnapshot {
@@ -189,6 +193,7 @@ private:
     void   issueGet(const QString& path);
     void   issuePut(const QString& path, const QByteArray& body);
     void   issuePost(const QString& path);
+    void   retireRequests();
     void   trackReply(QNetworkReply* reply);
     void   markPollSuccess(int rttMs);
     void   markPollFailure();
@@ -244,7 +249,7 @@ private:
     int    m_reconnectAttempts   = 0;
     int    m_consecutiveFailures = 0;
 
-    // Session counter, bumped by connectToAmp() and disconnect().  Every
+    // Session counter, bumped on retarget, disconnect, refusal or loss. Every
     // reply carries the generation it was issued under; onReplyFinished()
     // drops any whose generation has moved on.
     //

@@ -11,6 +11,8 @@
 #include "core/AppSettings.h"
 #include "gui/containers/ContainerContentRegistry.h"
 #include "gui/containers/MmioEndpointsDialog.h"
+#include "gui/meters/ResponsiveText.h"
+#include "gui/meters/presets/CrossNeedleItem.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QCheckBox>
@@ -20,6 +22,8 @@
 #include <QLabel>
 #include <QMenu>
 #include <QPainter>
+#include <QPixmap>
+#include <QPointer>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QSignalBlocker>
@@ -198,48 +202,136 @@ void guards(QWidget* parent, RadioModel* model, AudioTools* tools)
     dlg->show();
 }
 
-// Crossed pointers show relative fractions of the labelled scale. Numeric
-// watts and SWR always come from the named external source, never RF drive.
+// Both native views use the same external measurement pair. This preset
+// supplies geometry only: no radio binding, smoothing or history.
 class BridgeFace final : public QWidget {
 public:
-    explicit BridgeFace(QWidget* parent) : QWidget(parent) { setMinimumSize(200, 100); }
-    double forward = -1;
-    double reflected = -1;
-    bool round = false;
+    explicit BridgeFace(QWidget* parent) : QWidget(parent)
+    {
+        setObjectName(QStringLiteral("waveNodeFace"));
+        // The scale can shrink when the numeric reading wraps to two lines.
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        m_cross.setPowerScale(kForwardW);
+        setMeasurement(-1, -1);
+    }
+
+    QSize sizeHint() const override { return {200, 100}; }
+
+    void setRound(bool round)
+    {
+        m_round = round;
+        setMeasurement(m_forward, m_reflected);
+    }
+
+    void setMeasurement(double forward, double reflected)
+    {
+        m_forward = forward;
+        m_reflected = reflected;
+        if (forward < 0 || reflected < 0) {
+            setAccessibleName(tr("No fresh measurements"));
+        } else if (m_round) {
+            const double peak = std::max(forward, reflected);
+            m_scale = std::pow(10.0, std::ceil(std::log10(std::max(1.0, peak))));
+            setAccessibleName(tr("0 – %1 W").arg(m_scale));
+        } else {
+            // Keep the printed ratio and the intersection of the two
+            // needles intact. Only the dial uses the shared multiplier.
+            m_scale = 1;
+            while (forward / m_scale > kForwardW || reflected / m_scale > kReflectedW) {
+                m_scale *= 10;
+            }
+            setAccessibleName(tr("Watts ×%1").arg(m_scale));
+        }
+        update();
+    }
+
+    void setOnHidden(std::function<void()> callback) { m_onHidden = std::move(callback); }
+
+private:
+    // Printed endpoints and lower edge of the glass in the original
+    // 1104 x 928 resources/meters/cross-needle.png (resources.qrc).
+    static constexpr int kForwardW = 30;
+    static constexpr int kReflectedW = 6;
+    static constexpr int kGlassBottom = 736;
+    const QPixmap m_art{QStringLiteral(":/meters/cross-needle.png")};
+    CrossNeedleItem m_cross;
+    double m_forward = -1;
+    double m_reflected = -1;
+    double m_scale = 1;
+    bool m_round = false;
+    std::function<void()> m_onHidden;
+
+    void hideEvent(QHideEvent* event) override
+    {
+        if (m_onHidden) { m_onHidden(); }
+        QWidget::hideEvent(event);
+    }
+
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
+        if (m_forward < 0 || m_reflected < 0) {
+            p.drawText(rect(), Qt::AlignCenter, accessibleName());
+            return;
+        }
+        if (!m_round) {
+            if (m_art.isNull()) {
+                p.drawText(rect(), Qt::AlignCenter, tr("Meter artwork unavailable"));
+                return;
+            }
+            QRectF face(QPointF(), QSizeF(m_art.size()).scaled(size(), Qt::KeepAspectRatio));
+            face.moveCenter(QRectF(rect()).center());
+            p.setRenderHint(QPainter::SmoothPixmapTransform);
+            p.drawPixmap(face, m_art, m_art.rect());
+            QRectF glass = face;
+            glass.setHeight(face.height() * kGlassBottom / m_art.height());
+            p.save();
+            p.setClipRect(glass);
+            const auto needle = [&](int channel, double watts, QColor colour) {
+                const auto pivot = m_cross.needlePivot(channel, face);
+                const auto tip = m_cross.needleTip(channel, watts / m_scale, face);
+                p.setPen(QPen(colour, 2.4));
+                p.drawLine(pivot, tip);
+            };
+            needle(0, m_forward, QColor("#27c7b7"));
+            needle(1, m_reflected, QColor("#eb954a"));
+            p.restore();
+            const QRectF band(face.left(), glass.bottom(), face.width(), face.height() - glass.height());
+            p.setPen(Qt::white);
+            drawObjectText(p, band, accessibleName(), band.height() * 0.5);
+            return;
+        }
         const double w = width();
         const double h = height();
-        const double peak = std::max(forward, reflected);
-        if (peak < 0) { p.drawText(rect(), Qt::AlignCenter, tr("No fresh measurements")); return; }
-        const double limit = std::max(1.0, std::pow(10.0, std::ceil(std::log10(std::max(1.0, peak)))));
         const double r = std::min(h * 0.68, w * 0.40);
-        const auto draw = [&](bool reverse, double watts, QColor colour) {
+        // Round has a single left-to-right scale for both readings.
+        constexpr double kSpan = 130;
+        p.save();
+        p.translate(w * 0.50, h * 0.83);
+        p.rotate(-kSpan / 2);
+        p.setPen(QPen(palette().text().color(), 1));
+        for (int t = 0; t <= 10; ++t) {
             p.save();
-            p.translate(w * (round ? 0.50 : reverse ? 0.78 : 0.22), h * 0.83);
-            if (reverse) { p.scale(-1, 1); }
-            p.rotate(round ? -65 : -8);
-            const double span = round ? 130 : 82;
-            p.setPen(QPen(palette().text().color(), 1));
-            for (int t = 0; t <= 10; ++t) {
-                p.save();
-                p.rotate(t * span / 10);
-                p.drawLine(QPointF(0, -r), QPointF(0, -r + (t % 5 == 0 ? 10 : 5)));
-                p.restore();
-            }
-            p.rotate(span * watts / limit);
+            p.rotate(t * kSpan / 10);
+            p.drawLine(QPointF(0, -r), QPointF(0, -r + (t % 5 == 0 ? 10 : 5)));
+            p.restore();
+        }
+        const auto draw = [&](double watts, QColor colour, double length) {
+            p.save();
+            p.rotate(kSpan * watts / m_scale);
             p.setPen(QPen(colour, 2.4));
-            p.drawLine(QPointF(), QPointF(0, -r));
+            p.drawLine(QPointF(), QPointF(0, -length));
             p.restore();
         };
-        draw(false, forward, QColor("#27c7b7"));
-        draw(true, reflected, QColor("#eb954a"));
-        p.drawText(rect(), Qt::AlignHCenter | Qt::AlignBottom, tr("0 – %1 W").arg(limit));
+        draw(m_forward, QColor("#27c7b7"), r);
+        // Leave the forward tip visible when both powers are equal.
+        draw(m_reflected, QColor("#eb954a"), r * 0.9);
+        p.restore();
+        p.drawText(rect(), Qt::AlignHCenter | Qt::AlignBottom, accessibleName());
     }
 };
-QWidget* bridge(QWidget* owner, RadioModel* model, bool live)
+QWidget* bridge(QWidget* owner, QPointer<RadioModel> model, bool live)
 {
     auto* panel = new QWidget(owner);
     auto* layout = new QVBoxLayout(panel);
@@ -258,7 +350,8 @@ QWidget* bridge(QWidget* owner, RadioModel* model, bool live)
     auto* reading = new QLabel(Q::tr("Select a WaveNode MMIO source"), panel);
     reading->setWordWrap(true);
     layout->addWidget(reading);
-    if (!live) { return panel; }
+    if (!live || !model) { return panel; }
+    Q::connect(round, &QCheckBox::toggled, face, &BridgeFace::setRound);
     // The meter editor accepts the station UUID even when the provider
     // is attached to another computer and has no local four-character ID.
     devices->setContextMenuPolicy(Qt::ActionsContextMenu);
@@ -268,6 +361,16 @@ QWidget* bridge(QWidget* owner, RadioModel* model, bool live)
         const QUuid id(devices->currentData().toString());
         if (!id.isNull()) { QApplication::clipboard()->setText(id.toString(QUuid::WithoutBraces)); }
     });
+    // A selection change or re-show must never display the previous
+    // station / sensor under the new label, even for one refresh period.
+    const auto clear = [=] {
+        face->setMeasurement(-1, -1);
+        reading->setText(Q::tr("Waiting for a compatible MMIO source on the Core"));
+        if (model && model->mainPowerMeter()) { model->mainPowerMeter()->setWaveNodeReport(panel, {}); }
+    };
+    face->setOnHidden(clear);
+    Q::connect(devices, &QComboBox::currentIndexChanged, face, clear);
+    Q::connect(sensor, &QSpinBox::valueChanged, face, clear);
     const auto describe = [devices, copy, sensor] {
         const QUuid id(devices->currentData().toString());
         copy->setEnabled(!id.isNull());
@@ -281,8 +384,8 @@ QWidget* bridge(QWidget* owner, RadioModel* model, bool live)
     auto* timer = new QTimer(panel);
     Q::connect(timer, &QTimer::timeout, panel, [=] {
         if (!panel->isVisible()) { return; }
-        auto* tools = model->findChild<AudioTools*>();
-        if (!tools) { return; }
+        auto* tools = model ? model->findChild<AudioTools*>() : nullptr;
+        if (!tools) { clear(); return; }
         const auto sources = tools->waveNode(sensor->value());
         for (const auto& guid : sources.keys()) {
             if (QUuid(guid).isNull()) { continue; }
@@ -296,10 +399,7 @@ QWidget* bridge(QWidget* owner, RadioModel* model, bool live)
         const double f = source.value("fwdpwr").toDouble(-1);
         const double r = source.value("refpwr").toDouble(-1);
         const double s = source.value("swr").toDouble(-1);
-        face->round = round->isChecked();
-        face->forward = r < 0 ? -1 : f;
-        face->reflected = f < 0 ? -1 : r;
-        face->update();
+        face->setMeasurement(f, r);
         reading->setText(source.isEmpty() ? Q::tr("Waiting for a compatible MMIO source on the Core") :
             f < 0 || r < 0 ? Q::tr("MMIO · missing or stale forward / reflected power") :
             Q::tr("MMIO · live   FWD %1 W   REF %2 W   SWR %3").arg(f, 0, 'f', 1).arg(r, 0, 'f', 1)

@@ -41,6 +41,7 @@
 #include "models/TunerModel.h"
 
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -119,6 +120,8 @@ public:
     QString deviceState() const { return m_gauges.deviceState; }
     bool operate() const { return m_operate; }
     bool transmitting() const { return m_gauges.transmitting; }
+    const QElapsedTimer& forwardSample() const { return m_forwardSample; }
+    const QElapsedTimer& swrSample() const { return m_swrSample; }
     double forwardPowerW() const { return m_gauges.forwardPowerW; }
     double swr() const { return m_gauges.swr; }
     double temperatureC() const { return m_gauges.temperatureC; }
@@ -172,6 +175,9 @@ private:
     StationConnectionState m_connection;
     bool m_enabled{true};
     bool m_controllerOwnsConnection{false};
+    bool m_transmitStateKnown{false};
+    QElapsedTimer m_forwardSample;
+    QElapsedTimer m_swrSample;
     bool m_present{false};
     State m_state{State::Unknown};
     bool m_operate{false};
