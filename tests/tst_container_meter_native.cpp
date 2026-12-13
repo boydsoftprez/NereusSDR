@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original native palette, reconstruction and workload evidence.
 // Modification history (NereusSDR):
+//   2026-12-12 - Cover both orders of applet and floating window teardown.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 — Skip the GPU frame cases where QRhi is unavailable by
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-02 — J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -111,8 +113,14 @@ private slots:
         int alpha=0;for(int y=0;y<24;++y){for(int x=540;x<640;++x){alpha+=qAlpha(overlay.pixel(x,y));}}
         QCOMPARE(alpha,0); // Static selector must not be duplicated in the dynamic layer.
     }
+    void realTxAppletMovesNeverRequestTransmit_data() {
+        QTest::addColumn<bool>("closeWindowsFirst");
+        QTest::newRow("applet-first") << false;
+        QTest::newRow("floating-windows-first") << true;
+    }
     void realTxAppletMovesNeverRequestTransmit() {
         NEREUS_SKIP_WITHOUT_QRHI();
+        QFETCH(bool, closeWindowsFirst);
         QTemporaryDir dir;AppSettings settings(dir.filePath("settings"));ContainerWorkspaceStore store(settings);
         RadioModel model(RadioModel::Role::Remote);QWidget original;TxApplet tx(&model,&original);QPointer<TxApplet> identity=&tx;
         int mox=0,tune=0,twoTone=0;tx.setDesktopKeyHandlers([&](bool){++mox;},[&](bool){++tune;},[]{return false;},[]{return false;});tx.setDesktopTwoToneHandler([&](bool){++twoTone;});
@@ -129,6 +137,13 @@ private slots:
         auto* arrange=manager.arrangeController();QVERIFY(arrange);
         for(int repeat=0;repeat<3;++repeat) {QVERIFY(arrange->move(view.id,"other",0).ok);QVERIFY(arrange->move(view.id,"main",1).ok);QVERIFY(arrange->popOut(view.id).ok);const QString shell=store.snapshot().containers.last().id;QVERIFY(arrange->closeContainer(shell).ok);QCOMPARE(registry.singletonView("applet:TX"),identity.data());}
         manager.floatContainer("main");manager.panelDockContainer("main");
+        // The closed shells use deleteLater(). Exercise their backing stores
+        // both while the two TX bars still live and after the applet dies.
+        if (closeWindowsFirst) {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QVERIFY(identity);
+            QCOMPARE(registry.singletonView("applet:TX"), identity.data());
+        }
         QCOMPARE(mox,0);QCOMPARE(tune,0);QCOMPARE(twoTone,0);QCOMPARE(power.count(),0);QCOMPARE(gain.count(),0);QCOMPARE(filter.count(),0);QCOMPARE(moxState.count(),0);QCOMPARE(tuneState.count(),0);
         QVERIFY(!model.transmitModel().isMox());QVERIFY(!model.transmitModel().isTune());QVERIFY(identity);
     }
