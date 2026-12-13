@@ -1,5 +1,7 @@
 // Ported from Thetis MeterManager.cs [v2.10.3.15].
 // Modification history (NereusSDR):
+//   2026-12-13 - Export the ANAN motion signal across the Windows GUI DLL boundary.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Animate ANAN needles between measured readings.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Classic dial drawing and paired radio samples.
@@ -96,6 +98,7 @@ mw0lge@grange-lane.co.uk
 //============================================================================================//
 
 #pragma once
+#include "gui/NereusGuiExport.h"
 #include "gui/meters/MeterItem.h"
 #include "gui/meters/MeterDynamics.h"
 #include "gui/meters/VfoDisplayItem.h"
@@ -107,7 +110,7 @@ mw0lge@grange-lane.co.uk
 namespace NereusSDR {
 class BandButtonItem; class ModeButtonItem; class VfoDisplayItem; class ClockItem;
 // GUI presentation only. Channels are supplied by the existing shared poller.
-class CompositePresetItem : public MeterItem {
+class NEREUS_GUI_EXPORT CompositePresetItem : public MeterItem {
     Q_OBJECT
 public:
     enum class Face { PowerSwr, Anan, Cross, Eye, SignalText, History, Vfo, Clock, Contest };

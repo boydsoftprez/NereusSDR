@@ -647,9 +647,10 @@ private slots:
         const double first = face->channelValue(0);
         QCOMPARE(face->displayedNeedleValue(0), first);
         QVector<double> positions;
-        connect(face, &CompositePresetItem::needleMoved, &meter, [&] {
+        const auto observer = connect(face, &CompositePresetItem::needleMoved, &meter, [&] {
             positions.append(face->displayedNeedleValue(0));
         });
+        QVERIFY(observer);
         face->pushBindingValue(face->bindingId(), -50);
         face->advanceMeter(120);
         const double target = face->channelValue(0);
