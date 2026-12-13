@@ -8136,11 +8136,8 @@ nereus_add_test(tst_rade_channel_model_wiring)
 #   wdspPathStillReachesSendTxIq      With TxPath::Wdsp the worker still
 #                                     drives the WDSP TXA chain.  RADE
 #                                     branch must be opt-in.
-#   txModemReadyRoutesToSendTxIq      RadioModel::wireRadeChannel's
-#                                     txModemReady lambda routes the
-#                                     RADE baseband through 24 ->
-#                                     txSampleRate upsample into
-#                                     RadioConnection::sendTxIq.
+#   txModemReadyQueuesForWdsp         RadioModel upsamples 24 to 48 kHz
+#                                     for the worker to feed WDSP TXA.
 nereus_add_test(tst_rade_tx_pump)
 target_compile_definitions(tst_rade_tx_pump PRIVATE NEREUS_BUILD_TESTS)
 
