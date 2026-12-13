@@ -8866,7 +8866,8 @@ void MainWindow::updateRoundtableInspectorSpot()
         = pan->roundtableInspectorSpot(active ? active->sliceIndex() : -1, m_roundtablePeekAnchorHz,
                                        m_roundtablePeek->inspectorWidth());
     // Under the strip over the waterfall, lined up with your line (strip design 5).
-    m_roundtablePeek->setInspectorSpot(spot.below, spot.above, spot.anchorLeft, spot.upwardAnchorLeft);
+    m_roundtablePeek->setInspectorSpot(spot.below, spot.above, spot.anchorLeft, spot.upwardAnchorLeft,
+                                       spot.pinRight, spot.upwardPinRight);
     pan->setRoundtableInspectorRect(m_roundtablePeek->inspectorRect());
 }
 

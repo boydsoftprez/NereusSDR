@@ -15291,12 +15291,14 @@ SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(
     } else if (spot.flagFlipped) {
         const int width = std::min(inspectorWidth, std::max(0, below.width()));
         spot.anchorLeft = spot.dialX - kRoundtableDetailsDialGap - width;
+        spot.pinRight = true;
     } else {
         spot.anchorLeft = spot.dialX + kRoundtableDetailsDialGap;
     }
     // Upward, over the spectrum, the flag stands there: past its outer edge,
     // else on the dial's other side, when the details fit; else as below.
     spot.upwardAnchorLeft = spot.anchorLeft;
+    spot.upwardPinRight = spot.pinRight;
     const int upWidth = std::min(inspectorWidth, std::max(0, spot.above.width()));
     const int upLow = spot.above.left();
     const int upHigh = spot.above.left() + spot.above.width() - upWidth;
@@ -15313,8 +15315,10 @@ SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(
                                            : spot.dialX - kRoundtableDetailsDialGap - upWidth;
     if (pastFlag.has_value() && fitsUp(*pastFlag)) {
         spot.upwardAnchorLeft = *pastFlag;
+        spot.upwardPinRight = spot.flagFlipped;
     } else if (fitsUp(otherSide)) {
         spot.upwardAnchorLeft = otherSide;
+        spot.upwardPinRight = !spot.flagFlipped;
     }
     return spot;
 }
