@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- **Container Settings** keeps scrolling meters inside the live preview on
+  Apple silicon Macs. The Classic ANAN and Cross needle dials now show watt
+  markings such as 1333 and 2000 in plain numbers.
 - **Resize the Roundtable inspector** with its bottom corner grip. Double-click
   the grip to reset it. Each desktop remembers the size per workspace. A small
   panadapter temporarily reduces the size so you can still reach the controls.

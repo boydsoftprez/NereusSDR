@@ -1087,6 +1087,73 @@ private slots:
         face.setBindingId(MeterBinding::SignalAvg);
         QVERIFY(face.calibratedPoint(0,-90)!=baseline);
     }
+    void classicWattTicksUsePlainNumbersAtAmplifierScale()
+    {
+        AnanMultiMeterItem anan;
+        CrossNeedleItem cross;
+        for (auto* face : QList<CompositePresetItem*>{&anan, &cross}) {
+            face->applyNewItemDefaults();
+            face->setRect(0, 0, 1, 1);
+            face->setPowerScale(100);
+            face->setPowerScale(1500, 2000.0);
+            const QString capture = qEnvironmentVariable("NEREUS_METER_CAPTURE_DIR");
+            if (!capture.isEmpty()) {
+                QVERIFY(QDir().mkpath(capture));
+                const QString name = face == &anan ? QStringLiteral("/anan.png") : QStringLiteral("/cross.png");
+                QVERIFY(rendered(*face, {720, 580}).save(capture + name));
+            }
+            TextPaintDevice device({720, 580}, 1);
+            paintBoth(*face, device, {720, 580});
+            QStringList labels;
+            for (const auto& run : device.texts()) {
+                labels.append(run.value);
+                QVERIFY2(!run.value.contains(QStringLiteral("e+"), Qt::CaseInsensitive), qPrintable(run.value));
+            }
+            QVERIFY2(labels.contains(QStringLiteral("2000")), qPrintable(labels.join(" ")));
+            if (face == &anan) {
+                QVERIFY(labels.contains(QStringLiteral("1333")));
+            } else {
+                QVERIFY(labels.contains(QStringLiteral("20")));
+                QVERIFY(!face->crossGuidesAvailable());
+            }
+        }
+    }
+
+    void classicCrossGuidesRequireConfirmationForTheDisplayedPair()
+    {
+        CrossNeedleItem cross;
+        cross.applyNewItemDefaults();
+        cross.setRect(0, 0, 1, 1);
+        cross.setPowerScale(100);
+        QVERIFY(cross.applyConfiguration({{"channels", settledChannels(cross, false)}}));
+        cross.resetForTxTransition(true);
+        cross.setValue(60);
+        cross.pushBindingValue(MeterBinding::TxReversePower, 2.4);
+        cross.advanceMeter(200);
+        const QString capture = qEnvironmentVariable("NEREUS_METER_CAPTURE_DIR");
+        for (bool paired : {false, true}) {
+            if (paired) {
+                cross.confirmRadioPowerPair(60, 2.4);
+                cross.advanceMeter(400);
+            }
+            QCOMPARE(cross.crossGuidesAvailable(), paired);
+            const QSize size(720, 580);
+            TextPaintDevice device(size, 1);
+            paintBoth(cross, device, size);
+            QStringList text;
+            for (const auto& run : device.texts()) {
+                text.append(run.value);
+            }
+            QCOMPARE(text.contains(QStringLiteral("SWR --")), !paired);
+            QCOMPARE(text.contains(QStringLiteral("1.5")), paired);
+            if (!capture.isEmpty()) {
+                QVERIFY(QDir().mkpath(capture));
+                const QString file = paired ? QStringLiteral("/paired.png") : QStringLiteral("/unpaired.png");
+                QVERIFY(rendered(cross, size).save(capture + file));
+            }
+        }
+    }
+
     void classicMilliwattScalesAndCustomUnits() {
         CrossNeedleItem face;
         face.applyNewItemDefaults();

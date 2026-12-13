@@ -236,6 +236,7 @@ mw0lge@grange-lane.co.uk
 #include "ContainerContentRegistry.h"
 #include "ContainerManager.h"
 #include "ContainerContentHost.h"
+#include "MeterViewport.h"
 #include "ContainerSourceAdapter.h"
 #include "ContainerWorkspaceStore.h"
 #include "MmioEndpointsDialog.h"
@@ -593,7 +594,11 @@ void ContainerSettingsDialog::buildLayout()
             for(const auto& c:m_editSession->draft().containers) {if(c.id==m_selectedId) {for(int i=0;i<c.contents.size();++i) {if(c.contents[i].id==id) {m_itemList->setCurrentRow(i);return;}}}}
         });
         connect(m_preview,&ContainerPreviewWidget::presentationRequested,m_manager,&ContainerManager::previewPresentationRequested);
-        scroll->setWidget(m_preview); root->addWidget(scroll,1);
+        scroll->setWidget(m_preview);
+        // The preview can gain a Metal meter while the dialog is already
+        // open. Establish the clip before its first native child appears.
+        prepareMeterViewport(scroll);
+        root->addWidget(scroll, 1);
     }
     if (m_editSession) {
         m_draftStatus=new QLabel(this);m_draftStatus->setObjectName("containerDraftStatus");root->addWidget(m_draftStatus);

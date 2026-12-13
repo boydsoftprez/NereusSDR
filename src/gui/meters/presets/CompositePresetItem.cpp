@@ -1,5 +1,7 @@
 // Ported from Thetis MeterManager.cs [v2.10.3.15].
 // Modification history (NereusSDR):
+//   2026-12-13 - Label classic watt scales in plain decimal notation.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Exclude secondary MMIO needles from radio sample ages.
 //   2026-12-12 - Original procedural dials, grouped ANAN pointers and matched SWR guides.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -1280,6 +1282,26 @@ static QBrush meterGlass(const QRectF& window)
     return QBrush(light);
 }
 
+// Keep the dial in watts. Three significant figures are enough for
+// fractional ticks, but amplifier ticks need all their whole digits.
+static QString wattTick(double watts)
+{
+    if (watts == 0.0) {
+        return QStringLiteral("0");
+    }
+    const int decimals = std::clamp(2 - int(std::floor(std::log10(std::abs(watts)))), 0, 10);
+    QString number = QString::number(watts, 'f', decimals);
+    if (decimals > 0) {
+        while (number.endsWith(QLatin1Char('0'))) {
+            number.chop(1);
+        }
+        if (number.endsWith(QLatin1Char('.'))) {
+            number.chop(1);
+        }
+    }
+    return number;
+}
+
 // Original vector artwork. All positions are derived from the active needle
 // calibration, including the intersections on the reflected-power chart.
 void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool background) {
@@ -1493,7 +1515,7 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
             }
             p.setPen(QPen(pen,w*.003));
             p.drawLine(tip,tip-unit*w*(cross?.025:.015));
-            QString value=QString::number(watts?raw(key):key,'g',3);
+            QString value = watts ? wattTick(raw(key)) : QString::number(key, 'g', 3);
             if (signal) { value=key<=-73 ? QString::number((key+127)/6) : "+"+QString::number(key+73); }
             if (signal && (key<=-73 ? int((key+127)/6)%2==0 : int(key+73)%20!=0)) { continue; }
             if (cross) {

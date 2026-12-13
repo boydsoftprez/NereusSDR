@@ -140,6 +140,7 @@
 //   2026-11-04 - SSB Mod Monitor added. Brian Sutton (W4KZO),
 //                 AI-assisted via xAI Grok.
 #include "ContainerContentHost.h"
+#include "MeterViewport.h"
 #include "gui/ScopedChildWidget.h"
 #include "gui/NativeOverlay.h"
 #include "ContainerControlCatalog.h"
@@ -188,29 +189,6 @@ Q_LOGGING_CATEGORY(lcFreeCanvas,"nereus.container.canvas")
 #include <utility>
 namespace NereusSDR {
 namespace {
-// With native siblings isolated a Metal meter otherwise belongs to the
-// top-level window. Give it a native clip at the fixed viewport before
-// its first frame, without promoting the whole workspace or ordinary applets.
-// Assemble the rows before making the body native. A TX applet's texture
-// bars otherwise force a raster body to be recreated for Metal, stranding
-// the mic meter on the old surface. A hidden stack can change more than
-// once before first show, so prepare that stack in its Show event.
-void prepareMeterViewport(QScrollArea* scroll)
-{
-#if defined(Q_OS_MAC) && defined(NEREUS_METER_GPU)
-    if (QCoreApplication::testAttribute(Qt::AA_DontCreateNativeWidgetSiblings)) {
-        // The viewport clips. The body moves. With only a native viewport
-        // Qt scrolls the raster rows but leaves the meter at its old offset.
-        for (QWidget* widget : {scroll->viewport(), scroll->widget()}) {
-            widget->setAttribute(Qt::WA_DontCreateNativeAncestors);
-            widget->setAttribute(Qt::WA_NativeWindow);
-        }
-    }
-#else
-    Q_UNUSED(scroll);
-#endif
-}
-
 // Puts a singleton applet under `parent`. One that already has a native
 // window (on Windows a widget becomes native when it sits beside one, as
 // next to the QRhi meters) gets its new parent made native first, so its
