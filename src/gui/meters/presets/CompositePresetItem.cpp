@@ -481,6 +481,9 @@ QSet<int> CompositePresetItem::readingBindings() const
     return result;
 }
 void CompositePresetItem::pushBindingValue(int binding,double reading) {
+    if (binding == MeterBinding::TxReversePower && m_displayPowerTop > 0.0 && followsPowerOutput()) {
+        return;
+    }
     const bool available=bindingSupport(binding)!=BindingSupport::Unsupported && bindingUnavailableReason(binding).isEmpty() && std::isfinite(reading) && (hasMmioBinding() || !isNoMeterReading(reading));
     for(int i=0;i<m_channels.size();++i) {
         if(channelFromMmio(i) || readsOwnSource(i)) { continue; }
@@ -748,6 +751,7 @@ void CompositePresetItem::applyNewItemDefaults() {
 void CompositePresetItem::setPowerScale(int watts) {
     if(watts>0 && (watts!=m_powerScale || m_displayPowerTop>0.0)) {
         m_radioPairConfirmed=false;
+        if (m_displayPowerTop > 0.0) { resetCrossPowerSource(); }
         m_powerScale=watts; m_displayPowerTop=0.0; m_legalMarkerW=0.0;
         markPresentationDirty(true);
     }
@@ -756,6 +760,7 @@ void CompositePresetItem::setPowerScale(int visualLimitWatts,double topWatts) {
     if(visualLimitWatts<=0 || topWatts<=0.0) { return; }
     if(m_displayPowerTop!=topWatts || m_legalMarkerW!=visualLimitWatts) {
         m_radioPairConfirmed=false;
+        if (m_displayPowerTop <= 0.0) { resetCrossPowerSource(); }
         m_displayPowerTop=topWatts; m_legalMarkerW=visualLimitWatts;
         markPresentationDirty(true);
     }
@@ -772,6 +777,12 @@ double CompositePresetItem::powerBasisForChannel(int i) const {
     // From Thetis MeterManager.cs:27960,27985,28292 [v2.10.3.15]
     const double limit=m_config.value(QStringLiteral("powerLimitW")).toDouble(0.0);
     if(limit>0.0 && channel.config["normalisePower"].toBool()) { return limit; }
+    if (m_displayPowerTop > 0.0 && i == 1 && followsPowerOutput()
+        && channel.config["normalisePower"].toBool() && m_channels[0].calibration.lastKey() > 0.0) {
+        // Use the forward channel's basis for both calibrated scales, as
+        // on the radio. The default 100 and 20 endpoints stay in proportion.
+        return m_displayPowerTop * 100.0 / m_channels[0].calibration.lastKey();
+    }
     if(m_displayPowerTop>0.0 && (i==0?bindingId():channel.binding)==MeterBinding::TxPower
         && channel.calibration.lastKey()>0.0) {
         // Preserve every relative curve point; its existing endpoint maps
@@ -855,10 +866,28 @@ static std::pair<QPainterPath,QPainterPath> classicGlass(const QRectF& r, bool c
     return {window,foot};
 }
 
+bool CompositePresetItem::followsPowerOutput() const
+{
+    return m_face == Face::Cross && !hasAnyMmioBinding() && bindingId() == MeterBinding::TxPower
+        && m_channels[1].binding == MeterBinding::TxReversePower;
+}
+
+void CompositePresetItem::updateOutputReflected(double watts)
+{
+    if (!followsPowerOutput() || m_displayPowerTop <= 0.0) {
+        return;
+    }
+    // This is an accessory reading, independent of the radio's reverse
+    // power binding. Mirrored values alone never confirm a common sample.
+    m_radioPairConfirmed = false;
+    const bool valid = std::isfinite(watts) && watts >= 0.0 && !isNoMeterReading(watts);
+    m_crossInput.setY(valid ? watts : -1.0);
+    m_channels[1].dynamics.push(valid ? watts : 0.0, valid);
+}
+
 void CompositePresetItem::resetCrossPowerSource()
 {
-    if (m_face!=Face::Cross || !m_config["classicDial"].toBool() || hasAnyMmioBinding() ||
-        bindingId()!=MeterBinding::TxPower || m_channels[1].binding!=MeterBinding::TxReversePower) { return; }
+    if (!followsPowerOutput()) { return; }
     // A gain/decay tail or held peak from the amplifier is not a radio sample.
     configureDynamics();
     markPresentationDirty(true);

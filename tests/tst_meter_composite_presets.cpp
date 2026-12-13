@@ -1113,7 +1113,7 @@ private slots:
             if (face == &anan) {
                 QVERIFY(labels.contains(QStringLiteral("1333")));
             } else {
-                QVERIFY(labels.contains(QStringLiteral("20")));
+                QVERIFY(labels.contains(QStringLiteral("400")));
                 QVERIFY(!face->crossGuidesAvailable());
             }
         }

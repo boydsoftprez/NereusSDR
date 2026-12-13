@@ -188,6 +188,8 @@ public:
     int preferredFaceHeight() const;
     int minimumConfiguredFaceHeight() const;
     QSize minimumFaceSize() const;
+    bool followsPowerOutput() const;
+    void updateOutputReflected(double watts);
     void resetCrossPowerSource();
     void invalidateRadioPowerPair() { m_radioPairConfirmed = false; }
     void confirmRadioPowerPair(double forward, double reflected);

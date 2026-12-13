@@ -916,7 +916,13 @@ QString MeterPoller::measurementDescription(const MeterItem* item) const
             sources.append(tr("SWR · %1").arg(m_mainPowerMeter->sourceDescription(m_inTx, Reading::Swr)));
         }
         if (bindings.contains(MeterBinding::TxReversePower)) {
-            sources.append(tr("Reflected · %1").arg(m_mainPowerMeter->sourceDescription(m_inTx, Reading::Reflected)));
+            const auto* face = qobject_cast<const CompositePresetItem*>(item);
+            if (face && face->followsPowerOutput() && m_mainPowerMeter->onAmplifier()) {
+                sources.append(m_mainPowerMeter->source() == MainPowerMeter::Source::RfKit
+                    ? tr("Reflected · RF-Kit") : tr("Reflected · unavailable on Power Genius"));
+            } else {
+                sources.append(tr("Reflected · %1").arg(m_mainPowerMeter->sourceDescription(m_inTx, Reading::Reflected)));
+            }
         }
     }
     return sources.join(QLatin1Char('\n'));
@@ -948,6 +954,29 @@ void MeterPoller::replayReadings(MeterWidget* widget, const QJsonObject& context
     applyMainPowerScale(widget);
     copyCachedReadings(widget, context);
 }
+// Forward watts already follow MainPowerMeter. Keep the stock cross
+// dial's return at that same measurement point without changing the
+// radio's standalone reverse binding or any custom sensor.
+static void refreshCrossOutput(CompositePresetItem* face, const MainPowerMeter* output,
+                               bool inTx, bool ready, const QHash<int, double>& readings)
+{
+    if (!output || !face || !face->followsPowerOutput()) {
+        return;
+    }
+    const bool live = inTx && ready;
+    const double forward = live ? readings.value(MeterBinding::TxPower, kNoMeterReadingDbm)
+                                : kNoMeterReadingDbm;
+    face->pushBindingValue(MeterBinding::TxPower, forward);
+    if (output->onAmplifier()) {
+        const auto reflected = live && forward > 0.0 ? output->outputReflectedW() : std::nullopt;
+        face->updateOutputReflected(reflected.value_or(kNoMeterReadingDbm));
+    } else {
+        face->pushBindingValue(MeterBinding::TxReversePower,
+                               live ? readings.value(MeterBinding::TxReversePower, kNoMeterReadingDbm)
+                                    : kNoMeterReadingDbm);
+    }
+}
+
 void MeterPoller::copyCachedReadings(MeterWidget* widget, const QJsonObject& context) const
 {
     if (!widget) { return; }
@@ -977,7 +1006,15 @@ void MeterPoller::copyCachedReadings(MeterWidget* widget, const QJsonObject& con
         widget->setBindingUnavailable(b,globalAvailability(context,b));
         if (!m_globalReadings.contains(b)) { widget->updateMeterValue(b, kNoMeterReadingDbm); }
     }
-    for (MeterItem* item : widget->items()) { if (item->hasAnyMmioBinding()) { replayMmioReading(widget, item, context); } }
+    for (MeterItem* item : widget->items()) {
+        if (item->hasAnyMmioBinding()) {
+            replayMmioReading(widget, item, context);
+        } else if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
+            refreshCrossOutput(face, m_mainPowerMeter, m_inTx,
+                               remoteReady && sameCachedSession && acceptsGlobalReading(context),
+                               m_globalReadings);
+        }
+    }
 }
 void MeterPoller::publishContextReading(const QJsonObject& context, int binding, double value)
 {
@@ -1241,10 +1278,14 @@ void MeterPoller::poll()
     for (const auto& guarded : m_targets) {
         MeterWidget* target = guarded.data();
         if (!target) { continue; }
-        const bool paired = newPair && acceptsGlobalReading(m_targetContexts.value(target));
+        const bool localSession = acceptsGlobalReading(m_targetContexts.value(target));
+        const bool paired = newPair && localSession;
         for (MeterItem* item : target->items()) {
-            if (pairChanged) {
-                if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
+            if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
+                refreshCrossOutput(face, m_mainPowerMeter, m_inTx,
+                                   localSession && (!m_remoteRole || stationReady),
+                                   m_globalReadings);
+                if (pairChanged) {
                     if (paired) {
                         face->confirmRadioPowerPair(m_radioStatus->forwardPowerWatts(),
                                                     m_radioStatus->reflectedPowerWatts());

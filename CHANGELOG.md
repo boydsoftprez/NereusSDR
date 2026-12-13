@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **Cross needle** now takes both readings from the RF2K-S in Operate
+  and returns to the radio in Standby. Custom bindings stay unchanged.
 - **Container Settings** keeps scrolling meters inside the live preview on
   Apple silicon Macs. The Classic ANAN and Cross needle dials now show watt
   markings such as 1333 and 2000 in plain numbers.
