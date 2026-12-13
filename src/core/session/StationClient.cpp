@@ -7649,6 +7649,18 @@ StationClient::CommandOutcome StationClient::requestRfKitAddress(const QString& 
                        QStringLiteral("the RF-Kit amplifier address"));
 }
 
+void StationClient::notifyStationSpotClick(int sliceId, int index, const QString& call, qint64 hz)
+{
+    if (!stationTciServerAvailable() || m_capabilities.stationTciVersion < 3
+        || !m_radioModel || !m_radioModel->stationTciModel()->listening()) {
+        return;
+    }
+    sendCommand("notifyStationSpotClick", sliceId,
+                {intArgument("sliceId", sliceId), intArgument("spotIndex", index),
+                 stringArgument("call", call), doubleArgument("hz", static_cast<double>(hz))},
+                QStringLiteral("the spot click"));
+}
+
 // R-R3-48 (stationTciVersion 1): the one TCI switch and port.
 StationClient::CommandOutcome StationClient::requestStationTci(bool enabled, quint16 port)
 {
@@ -9269,7 +9281,10 @@ void StationClient::handleCommandResult(const SessionMessage& message)
         m_radioModel.isNull() ? nullptr : m_radioModel->micProfileManager();
     const bool txProfilePageRequest = pending.verb.startsWith("txProfile.") && pageProfiles
         && pageProfiles->stationRequestClaimed(message.commandId);
+    // A stale click is an optional logger event. Its rejection must not
+    // appear as a failed radio adjustment or roll back the tune.
     if (!message.accepted && !m_radioModel.isNull() && !ioBoardRequest
+        && pending.verb != "notifyStationSpotClick"
         && !filterResponseRequest && !spotRequest && !recordRequest && !radioRequest
         && !supportRequest && !txProfilePageRequest
         && !message.commandVerb.startsWith("ps3.") && !message.commandVerb.startsWith("dspAssets.")

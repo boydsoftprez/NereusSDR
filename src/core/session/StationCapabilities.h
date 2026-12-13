@@ -525,6 +525,7 @@ struct StationCapabilities {
     /// parity Task 23, with recordStreamVersion 1) adds the `tciClients`
     /// record stream (the apps on that server), disconnectStationTciClient
     /// and setStationTciOptions, and the object's four option properties.
+    /// Version 3 adds notifyStationSpotClick for spots shared by this Core.
     int stationTciVersion = 0;
     /// R-R3-47 / R-R3-22: 1 means the Core mirrors its accessory records
     /// and settings as the read-only `accessoryData` object (fault

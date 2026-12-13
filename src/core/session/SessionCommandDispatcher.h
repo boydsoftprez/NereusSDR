@@ -647,6 +647,7 @@ private:
     void handleResetRfKitError(const NereusSDR::SessionMessage& invoke);
     // R-R3-48 (stationTciVersion 1): the station's TCI switch and port.
     void handleSetStationTci(const NereusSDR::SessionMessage& invoke);
+    void handleStationSpotClick(const NereusSDR::SessionMessage& invoke);
     // Parity Task 23 (stationTciVersion 2): setStationTciOptions and
     // disconnectStationTciClient.
     void handleStationTciServer(const NereusSDR::SessionMessage& invoke);

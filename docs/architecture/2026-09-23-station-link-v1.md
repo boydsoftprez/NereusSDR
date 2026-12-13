@@ -1253,7 +1253,7 @@ table.
 | `radioHardwareVersion` | 14 |
 | `remotePgxlControlVersion` | 4 |
 | `remoteRfKitControlVersion` | 4 |
-| `stationTciVersion` | 2 |
+| `stationTciVersion` | 3 |
 | `accessoryDataVersion` | 3 |
 | `remoteTgxlControlVersion` | 4 |
 | `stationIdentityVersion` | 1 |
@@ -1759,7 +1759,11 @@ When a feature is off, its version is 0:
   runs a station TCI server. Version 2 adds its four read-only option
   properties, the `tciClients` record stream, `setStationTciOptions`, and
   `disconnectStationTciClient`. The Core keeps the options; a window does
-  not write `stationTci` properties.
+  not write `stationTci` properties. Version 3 adds `notifyStationSpotClick`.
+  A controlling desktop supplies the Core's spot index, the slice ID,
+  callsign and spot frequency in whole hertz. The Core matches them to
+  its current spot before notifying its own TCI clients. The command
+  never tunes the receiver. Older Cores receive no click command.
 - `stationCatVersion`: optional, sent only at agreed minor 11 to a peer
   whose hello declared `stationCat` 1, on a Core that runs CAT (the Local
   role: `nereusd`, or a desktop running its own radio) and keeps record
@@ -6745,6 +6749,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `rfkit.operate` | none | `accessoryTxVersion` | 1 | 11 |
 | `rfkit.standby` | none | `accessoryTxVersion` | 1 | 11 |
 | `rfkit.antenna` | `port` i64 | `accessoryTxVersion` | 1 | 11 |
+| `notifyStationSpotClick` | `sliceId` i64, `spotIndex` i64, `call` utf8, `hz` f64 | `stationTciVersion` | 3 | 11 |
 | `setStationTci` | `enabled` bool, `port` i64 | `stationTciVersion` | 1 | 11 |
 | `setStationTciOptions` | `emulateExpertSdr3` bool, `emulateSunSdr2Pro` bool, `cwluBecomesCw` bool, `sendInitialState` bool | `stationTciVersion` | 2 | 11 |
 | `disconnectStationTciClient` | `id` utf8 | `stationTciVersion` | 2 | 11 |

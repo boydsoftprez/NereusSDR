@@ -10067,9 +10067,16 @@ void MainWindow::wireSpectrumSliceControls(SpectrumWidget* sw,
     // this pan's slice to it (frequencyClicked above); then the slice takes
     // the spot's mode, as AetherSDR does.
     // From AetherSDR src/gui/MainWindow_Wiring.cpp:4382-4437 [@1e0718ad].
-    // Its Memory branch (NereusSDR has no memory spots yet), its TCI spot
-    // notice (NereusSDR's TCI keeps no spots) and its FlexRadio
-    // "spot trigger" command have no counterpart here.
+    // Its Memory branch and FlexRadio "spot trigger" command have no
+    // counterpart here. TCI clients receive the spot through SpotModel.
+    // #889. The tuning signal also covers the cluster menu and is suppressed
+    // while keyed. It is independent of the optional automatic mode change.
+    connect(sw, &SpectrumWidget::spotTuned, this,
+            [this, panId](const QString& call, double, int index, double hz) {
+        if (SliceModel* slice = sliceForPan(panId); slice && !slice->locked()) {
+            m_radioModel->spotModel()->reportClick(slice->sliceIndex(), index, call, hz);
+        }
+    });
     connect(sw, &SpectrumWidget::spotTriggered, this,
             [this, panId](int spotIndex) {
         applySpotModeToSlice(m_radioModel, sliceForPan(panId), spotIndex);

@@ -151,7 +151,11 @@ public:
     // the parameter overload is the test seam.
     void expireOlderThan(qint64 nowMs);
 
+    // Only a matching live marker can produce a logger event.
+    bool reportClick(int sliceId, int index, const QString& call, double hz);
+
 signals:
+    void spotClicked(int sliceId, int index, const QString& call, qint64 hz);
     void spotAdded(const SpotData& spot);
     void spotUpdated(const SpotData& spot);
     void spotRemoved(int index);

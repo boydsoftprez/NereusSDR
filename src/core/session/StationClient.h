@@ -1488,6 +1488,7 @@ public:
     CommandOutcome requestResetRfKitError() override;
     CommandOutcome requestRfKitEnabled(bool enabled) override;
     CommandOutcome requestStationTci(bool enabled, quint16 port) override;
+    void notifyStationSpotClick(int sliceId, int index, const QString& call, qint64 hz) override;
     // Parity Task 23 (stationTciVersion 2).
     bool stationTciServerAvailable() const override;
     CommandOutcome requestStationTciOptions(bool emulateExpertSdr3, bool emulateSunSdr2Pro,

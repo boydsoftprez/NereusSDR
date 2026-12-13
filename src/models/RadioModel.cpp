@@ -5110,6 +5110,18 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     auto& s = AppSettings::instance();
 
     m_spotModel           = std::make_unique<SpotModel>(this);
+    if (m_role == Role::Remote) {
+        connect(m_spotModel.get(), &SpotModel::spotClicked, this,
+                [this](int sliceId, int index, const QString& call, qint64 hz) {
+            // Record IDs are the Core's spot indices. A desktop-only spot
+            // has no such ID and must stay local, even if its index collides.
+            bool ok = false;
+            const int coreIndex = m_stationSpotIndex.key(index).toInt(&ok);
+            if (m_station && ok) {
+                m_station->notifyStationSpotClick(sliceId, coreIndex, call, hz);
+            }
+        });
+    }
     // 2026-05-12 bench fix: SpotTableModel ownership moved from
     // SpotHubDialog so it stays populated from app start.  Prior
     // behaviour: the table only existed once the user opened
