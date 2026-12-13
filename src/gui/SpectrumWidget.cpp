@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - roundtableInspectorSpot lines the inspector up by the width
+//                it is drawn at. Brian Sutton (W4KZO), AI-assisted via Claude
+//                Code / Opus 5.5.
 //   2026-12-12 - Keep the clicked fold's rooms through inspector relayout.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Round the visual notch depth before subtraction.
@@ -15252,7 +15255,8 @@ std::optional<double> SpectrumWidget::roundtablePanLevel(quint64 hz, const QStri
     return peak + static_cast<double>(fftTraceShiftDb());
 }
 
-SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(int sliceId, qint64 fallbackHz) const
+SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(int sliceId, qint64 fallbackHz,
+                                                                                int inspectorWidth) const
 {
     const SpectrumLayout layout = spectrumLayout();
     const QRect spec = layout.spectrum;
@@ -15285,7 +15289,7 @@ SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(
     if (!line.isNull()) {
         spot.anchorLeft = line.left();
     } else if (spot.flagFlipped) {
-        const int width = std::min(kRoundtableInspectorWidth, std::max(0, below.width()));
+        const int width = std::min(inspectorWidth, std::max(0, below.width()));
         spot.anchorLeft = spot.dialX - kRoundtableDetailsDialGap - width;
     } else {
         spot.anchorLeft = spot.dialX + kRoundtableDetailsDialGap;
@@ -15293,7 +15297,7 @@ SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(
     // Upward, over the spectrum, the flag stands there: past its outer edge,
     // else on the dial's other side, when the details fit; else as below.
     spot.upwardAnchorLeft = spot.anchorLeft;
-    const int upWidth = std::min(kRoundtableInspectorWidth, std::max(0, spot.above.width()));
+    const int upWidth = std::min(inspectorWidth, std::max(0, spot.above.width()));
     const int upLow = spot.above.left();
     const int upHigh = spot.above.left() + spot.above.width() - upWidth;
     const auto fitsUp = [upLow, upHigh](int left) { return left >= upLow && left <= upHigh; };
