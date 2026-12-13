@@ -4275,33 +4275,35 @@ private slots:
     void aClickOnTheOldTagSpotDuringMoxFallsThrough()
     {
         Pan pan;
+        // Pan suppresses updates for image comparisons. The software
+        // renderer rebuilds its hit list in paintEvent, so let this pan
+        // repaint on both span changes.
+        pan.widget.setUpdatesEnabled(true);
         RoundtableTag tag = tagAt(QStringLiteral("frequency:lsb-7185123"), 7185123);
         tag.stations = {QJsonObject{{"callsign", "K4ABC"}}};
         pan.widget.setRoundtableTags({tag}, RoundtableTagDisplay::Live);
-        pan.draw();
-        const auto* hit = hitFor(pan.widget, tag.roomId);
-        QVERIFY(hit);
-        const QPoint click = hit->rect.center();
+        QTRY_VERIFY(hitFor(pan.widget, tag.roomId));
+        const QPoint click = hitFor(pan.widget, tag.roomId)->rect.center();
+        const auto tagAtClick = [&]() {
+            const auto* hit = hitFor(pan.widget, tag.roomId);
+            return hit && hit->rect.contains(click);
+        };
         QSignalSpy read(&pan.widget, &SpectrumWidget::roundtableReadRequested);
         QSignalSpy tuned(&pan.widget, &SpectrumWidget::roundtableRoomClicked);
         QSignalSpy folds(&pan.widget, &SpectrumWidget::roundtableFoldClicked);
         pan.widget.setMoxOverlay(true);
         // No draw of the test's own: the widget's layout pass and its
         // repaint decide what is under the pointer.
-        QCoreApplication::processEvents();
-        const auto* keyedHit = hitFor(pan.widget, tag.roomId);
-        QVERIFY2(keyedHit == nullptr || !keyedHit->rect.contains(click),
-                 "the tag is still under the old spot on the transmit span");
+        QTRY_VERIFY2(!tagAtClick(),
+                     "the tag is still under the old spot on the transmit span");
         QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, click);
         QCOMPARE(read.size(), 0);
         QCOMPARE(tuned.size(), 0);
         QCOMPARE(folds.size(), 0);
         // After the key the tag is back under its spot and takes the click.
         pan.widget.setMoxOverlay(false);
-        pan.draw();
-        const auto* back = hitFor(pan.widget, tag.roomId);
-        QVERIFY(back != nullptr);
-        QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, back->rect.center());
+        QTRY_VERIFY(tagAtClick());
+        QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, click);
         QCOMPARE(read.size(), 1);
     }
 
@@ -4572,9 +4574,15 @@ private slots:
             widget.m_roundtableTagLayer->hide();
             widget.m_roundtableTagLayer = nullptr;
         }
+        // Count widget updates without unrelated window exposure paints.
+        // This fixture overrides paintEvent and needs no on-screen pixels.
+        widget.setAttribute(Qt::WA_DontShowOnScreen);
         widget.resize(1200, 760);
         widget.show();
         QTRY_VERIFY(widget.paints > 0);
+        // Drain the initial show before attributing a paint to a tag change.
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
+        QCoreApplication::processEvents();
         const auto expectPaint = [&widget](auto change) {
             const int before = widget.paints;
             change();
