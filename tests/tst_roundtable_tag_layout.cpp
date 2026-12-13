@@ -4574,9 +4574,15 @@ private slots:
             widget.m_roundtableTagLayer->hide();
             widget.m_roundtableTagLayer = nullptr;
         }
+        // Count widget updates without unrelated window exposure paints.
+        // This fixture overrides paintEvent and needs no on-screen pixels.
+        widget.setAttribute(Qt::WA_DontShowOnScreen);
         widget.resize(1200, 760);
         widget.show();
         QTRY_VERIFY(widget.paints > 0);
+        // Drain the initial show before attributing a paint to a tag change.
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
+        QCoreApplication::processEvents();
         const auto expectPaint = [&widget](auto change) {
             const int before = widget.paints;
             change();
