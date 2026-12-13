@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original checks for the ported Longpath
 // instruments and their container-content registration (workspace preview).
 // Modification history (NereusSDR):
+//   2026-12-13 - Pace detailed filter display updates independently of delivery.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-26 - footerSetsItsValueSheetOnlyWhenTheColourChanges. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - Final review fix wave (I9): a saved frequency instrument
@@ -560,6 +562,44 @@ private slots:
         pane.setMiniTrace(bins, 14200000, 20000);
         QCOMPARE(pane.traceForTest().size(), 205);
         QCOMPARE(*std::max_element(pane.traceForTest().cbegin(), pane.traceForTest().cend()), -50.0f);
+    }
+
+    void detailedTraceMovesWithoutResamplingOrReplaying()
+    {
+        BandwidthFilterPane pane;
+        pane.setVfoFrequency(7180000);
+        pane.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&pane));
+        QVector<float> bins(1024, -110);
+        pane.setMiniTrace(bins, 7180000, 20000);
+        QCOMPARE(pane.displayedTraceForTest(), pane.traceForTest());
+        bins[512] = -50;
+        pane.setMiniTrace(bins, 7180000, 20000);
+        const QVector<float> target = pane.traceForTest();
+        const QVector<float> average = pane.averageForTest();
+        QVERIFY(pane.movingForTest());
+        QVERIFY(pane.displayedTraceForTest().at(256) < target.at(256));
+        QTRY_VERIFY(!pane.movingForTest());
+        QCOMPARE(pane.displayedTraceForTest(), target);
+        QCOMPARE(pane.traceForTest(), target);
+        QCOMPARE(pane.averageForTest(), average);
+
+        bins[512] = -100;
+        pane.setMiniTrace(bins, 7180000, 20000);
+        pane.setMiniTrace(bins, 7180000, 40000, true);
+        QCOMPARE(pane.displayedTraceForTest(), pane.traceForTest());
+        QCOMPARE(pane.displayedTraceForTest().size(), 256);
+        QVERIFY(!pane.movingForTest());
+        pane.setMiniTrace(bins, 7180000, 40000, true);
+        pane.setVfoFrequency(7190000);
+        QVERIFY(!pane.movingForTest());
+        QVERIFY(pane.displayedTraceForTest().isEmpty());
+        pane.setMiniTrace(bins, 7190000, 20000);
+        pane.setMiniTrace(bins, 7190000, 20000);
+        pane.hide();
+        QTRY_VERIFY(!pane.movingForTest());
+        pane.setMiniTrace({}, 0, 0);
+        QVERIFY(pane.displayedTraceForTest().isEmpty());
     }
 
     void bandwidthFilterPaneSizes()

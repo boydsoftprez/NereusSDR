@@ -87,6 +87,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Pace detailed filter display updates independently of delivery.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Slice trace, optional computed response and precise width.
@@ -260,6 +262,10 @@ BandwidthFilterPane::BandwidthFilterPane(QWidget* parent)
     setMinimumHeight(84);
     setMinimumWidth(180);
     setMouseTracking(true);
+    constexpr int kPaintIntervalMs = 16;
+    m_frameTimer.setTimerType(Qt::PreciseTimer);
+    m_frameTimer.setInterval(kPaintIntervalMs);
+    connect(&m_frameTimer, &QTimer::timeout, this, &BandwidthFilterPane::advanceDisplay);
     // NereusSDR: paintEvent fills the whole rect with the opaque inset
     // ground before anything else, in every state, so nothing behind the
     // pane needs repainting first. Set where the color is resolved.
@@ -428,6 +434,10 @@ void BandwidthFilterPane::setTrace(const QVector<float>& dbm)
     // Zeitliches Gleiten allein genuegt: Rauschen ist von Bild zu Bild
     // zufaellig und mittelt sich damit ohnehin weg, ein Traeger steht
     // still und bleibt stehen.
+    if (dbm.isEmpty() || !m_hasMiniTrace) {
+        m_frameTimer.stop();
+        m_displayTrace.clear();
+    }
     if (dbm.isEmpty()) {
         if (!m_trace.isEmpty()) { m_trace.clear(); update(); }
         return;
@@ -460,9 +470,64 @@ void BandwidthFilterPane::setTrace(const QVector<float>& dbm)
             m_trace[i] = m_trace[i] * (1.0f - a) + in[i] * a;
         }
     }
+    if (m_hasMiniTrace) {
+        advanceAverage();
+        if (m_displayTrace.size() == m_trace.size() && isVisible()) {
+            // Never restart a running timer on input. A batch of new frames
+            // replaces the target without postponing the next screen update.
+            m_lastTrace.start();
+            if (!m_frameTimer.isActive()) {
+                m_stepClock.start();
+                m_frameTimer.start();
+            }
+            return;
+        }
+        m_displayTrace = m_trace;
+    }
+    requestTracePaint();
+}
+
+void BandwidthFilterPane::advanceAverage()
+{
+    // NereusSDR: the average line's step, which Longpath takes where it
+    // draws the line (paintTrace); nothing drawn before it reads it.
+    if (m_avgLine.size() != m_trace.size()) {
+        m_avgLine = m_trace;
+    } else {
+        // From Longpath src/gui/widgets/BandwidthFilterPane.cpp:488 [@551576e3]
+        constexpr float aa = 0.02f;
+        for (int i = 0; i < m_trace.size(); ++i) {
+            m_avgLine[i] = m_avgLine[i] * (1.0f - aa) + m_trace[i] * aa;
+        }
+    }
+}
+
+void BandwidthFilterPane::advanceDisplay()
+{
+    // Time-based motion toward the latest real bins, with a hard stop.
+    // A paused feed cannot keep animating or replay an old queue.
+    constexpr int kSettleMs = 100;
+    constexpr double kResponseMs = 26.0;
+    const qint64 elapsed = m_stepClock.restart();
+    if (!isVisible() || m_lastTrace.elapsed() >= kSettleMs
+        || elapsed >= kSettleMs || m_displayTrace.size() != m_trace.size()) {
+        m_frameTimer.stop();
+        m_displayTrace = m_trace;
+    } else {
+        const float fraction = static_cast<float>(-std::expm1(-double(elapsed) / kResponseMs));
+        for (qsizetype i = 0; i < m_trace.size(); ++i) {
+            m_displayTrace[i] += (m_trace.at(i) - m_displayTrace.at(i)) * fraction;
+        }
+    }
+    if (isVisible()) {
+        requestTracePaint();
+    }
+}
+
+void BandwidthFilterPane::requestTracePaint()
+{
     // NereusSDR: only the rows the curve can reach, where Longpath repaints
-    // the whole pane (update()). Still one paint per trace, so the average
-    // line, which moves a step on every paint, keeps its speed.
+    // the whole pane (update()). The fallback still paints once per trace.
     // NereusSDR: on the GPU, a frame of the surface alone; nothing of the
     // window is painted with QPainter for a new trace.
     if (m_gpu) {
@@ -509,6 +574,8 @@ void BandwidthFilterPane::setMiniTrace(const QVector<float>& bins, double centre
     if (m_miniTransmit != transmit) {
         // Never average the previous receiver into the new transmitter or vice versa.
         m_miniTransmit = transmit;
+        m_frameTimer.stop();
+        m_displayTrace.clear();
         m_trace.clear();
         m_avgLine.clear();
         if (transmit) { setResponse({}, 0, 0); }
@@ -883,7 +950,8 @@ void BandwidthFilterPane::prepareFrame()
     // Those two are found here without ordering the rest, in a list
     // kept between paints; they are the same two values.
     QVector<float>& sorted = m_sortScratch;
-    sorted = m_trace;
+    const QVector<float>& shown = m_hasMiniTrace ? m_displayTrace : m_trace;
+    sorted = shown;
     const auto tenth = sorted.begin() + sorted.size() / 10;
     std::nth_element(sorted.begin(), tenth, sorted.end());
     const float lo = *tenth;
@@ -901,21 +969,13 @@ void BandwidthFilterPane::prepareFrame()
     for (int i = 0; i < m_trace.size(); ++i) {
         const double x = r.left()
             + (r.width() - 1.0) * i / (m_trace.size() - 1.0);
-        const double y = bot - (m_trace[i] - lo) * yScale;
+        const double y = bot - (shown.at(i) - lo) * yScale;
         poly << QPointF(x, qBound<double>(top, y, bot));
     }
     poly << QPointF(r.right(), bot);
 
-    // NereusSDR: the average line's step, which Longpath takes where it
-    // draws the line (paintTrace); nothing drawn before it reads it.
-    if (m_avgLine.size() != m_trace.size()) {
-        m_avgLine = m_trace;
-    } else {
-        // From Longpath src/gui/widgets/BandwidthFilterPane.cpp:488 [@551576e3]
-        constexpr float aa = 0.02f;
-        for (int i = 0; i < m_trace.size(); ++i) {
-            m_avgLine[i] = m_avgLine[i] * (1.0f - aa) + m_trace[i] * aa;
-        }
+    if (!m_hasMiniTrace) {
+        advanceAverage();
     }
     // NereusSDR: the point list is a member, emptied and filled again.
     QPolygonF& ap = m_avgPoly;

@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original. Remote daemon R3 receive display wiring.
 // Modification history (NereusSDR):
+//   2026-12-13 - Optional mini display cadence diagnostics.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-04: Pan container plan phase 3 (decision D4): a pan shown
@@ -1363,6 +1365,40 @@ struct RemoteMediaController::Private {
         // so its contexts ask for no keyframe. Kept for the binding's life.
         bool decodedV2 = false;
         QVector<float> lastMiniTrace;
+        // Only for the desktop bench. Compare source spacing with delivery
+        // spacing without recording bin contents or per-frame log traffic.
+        struct MiniTiming {
+            qint64 start = -1;
+            qint64 last = 0;
+            qint64 producer = 0;
+            qint64 maxGap = 0;
+            qint64 maxSourceGap = 0;
+            int frames = 0;
+            int bursts = 0;
+            void record(int sliceId, int fps, qint64 now, qint64 source)
+            {
+                constexpr qint64 kNsPerMs = 1'000'000;
+                constexpr qint64 kWindowNs = 5'000 * kNsPerMs;
+                if (start < 0) {
+                    start = now;
+                } else {
+                    maxGap = qMax(maxGap, now - last);
+                    maxSourceGap = qMax(maxSourceGap, source - producer);
+                    if (now == last) { ++bursts; }
+                    ++frames;
+                }
+                if (now - start >= kWindowNs) {
+                    qCInfo(lcRemoteMedia) << "Mini display slice" << sliceId << "target fps" << fps
+                        << "fresh frames" << frames << "in ms" << (now - start) / kNsPerMs
+                        << "coalesced" << bursts << "source max ms" << maxSourceGap / kNsPerMs
+                        << "delivery max ms" << maxGap / kNsPerMs;
+                    *this = {};
+                    start = now;
+                }
+                last = now;
+                producer = source;
+            }
+        } miniTiming;
         // R-DISP-RETUNE: the picture the Core says this binding's accepted
         // receive context continues (its pictureGeneration). The next
         // context carries on exactly when it states the same one. None from
@@ -9391,6 +9427,10 @@ void RemoteMediaController::presentDueDisplay()
                     mini.lastMiniTrace = item.frame.traceDbm;
                 }
                 if (mini.lastMiniTrace.isEmpty()) { continue; }
+                static const bool traceMini = qEnvironmentVariableIntValue("NEREUS_TRACE_MINI") == 1;
+                if (traceMini && wholeFrame && item.measurementCurrent) {
+                    mini.miniTiming.record(mini.miniSliceId, given.targetFps, now, item.producerNs);
+                }
                 emit miniDisplayFrame(mini.miniSliceId, mini.lastMiniTrace,
                     item.frame.waterfallDbm, given.exactCentreHz,
                     given.exactSpanHz, mini.transmit,

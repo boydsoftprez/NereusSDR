@@ -70,6 +70,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Pace detailed filter display updates independently of delivery.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Slice analyzer and passband editor interfaces.
@@ -107,6 +109,8 @@
 #include "gui/widgets/BandwidthTraceGeometry.h"
 
 #include <QColor>
+#include <QElapsedTimer>
+#include <QTimer>
 #include <QFont>
 #include <QFontMetrics>
 #include <QImage>
@@ -152,6 +156,9 @@ public:
     void setSpan(int hz);
     void setMiniTrace(const QVector<float>& bins, double centreHz, double spanHz, bool transmit = false);
     void setResponse(const QVector<double>& db, double startHz, double stepHz);
+    const QVector<float>& displayedTraceForTest() const { return m_displayTrace; }
+    const QVector<float>& averageForTest() const { return m_avgLine; }
+    bool movingForTest() const { return m_frameTimer.isActive(); }
     bool hasMiniTrace() const { return m_hasMiniTrace; }
     bool showResponse() const { return m_showResponse; }
     void setShowResponse(bool on) { m_showResponse = on; }
@@ -269,6 +276,15 @@ private:
     double m_responseStart{0};
     double m_responseStep{0};
     QVector<float> m_trace;
+    // A presentation copy only. No interpolated bin feeds the analyzer,
+    // the asymmetric attack/release filter, or the reference line.
+    QVector<float> m_displayTrace;
+    QTimer m_frameTimer;
+    QElapsedTimer m_stepClock;
+    QElapsedTimer m_lastTrace;
+    void advanceDisplay();
+    void requestTracePaint();
+    void advanceAverage();
     /// Traeger Mittelwert — die blasse Bezugslinie, siehe paintEvent.
     QVector<float> m_avgLine;
     int     m_spanHz{10000};
