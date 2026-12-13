@@ -1,5 +1,6 @@
 // Ported from Thetis MeterManager.cs [v2.10.3.15].
 // Modification history (NereusSDR):
+//   2026-12-13 - Black alloy cross dial. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Label classic watt scales in plain decimal notation.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Exclude secondary MMIO needles from radio sample ages.
@@ -202,6 +203,7 @@ mw0lge@grange-lane.co.uk
 #include "CompositePresetItem.h"
 #include "gui/meters/ItemColourLook.h"
 #include "AnanFaceRenderer.h"
+#include "CrossDialAlloy.h"
 #include "../ResponsiveText.h"
 #include "gui/meters/MeterPoller.h"
 #include "core/LogCategories.h"
@@ -1349,7 +1351,10 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
     const auto [window,foot]=classicGlass(r,cross);
-    if (background) {
+    const bool alloy = cross && dark;
+    if (background && alloy) {
+        CrossDialAlloy::drawHousing(p, r, window, foot);
+    } else if (background) {
         QLinearGradient rim(r.topLeft(),r.bottomLeft());
         rim.setColorAt(0,QColor("#797d7e"));
         rim.setColorAt(.09,QColor("#25292c"));
@@ -1384,6 +1389,9 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
         }
     }
     p.setClipPath(window.subtracted(foot),Qt::IntersectClip);
+    if (alloy) {
+        p.setClipPath(window.subtracted(foot.translated(0, -.005*w)), Qt::IntersectClip);
+    }
     if (!background) {
         for (int i=m_channels.size()-1; i>=0; --i) {
             const Channel& ch=m_channels[i];
@@ -1418,6 +1426,11 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
             if (pointer==Qt::black) { pointer=cross ? (i==0 ? red : blue) : ink; }
             p.setPen(QPen(pointer,width,Qt::SolidLine,Qt::RoundCap));
             p.drawLine(pivot,end);
+            if (alloy) {
+                const QPointF offset(0, -.24 * width);
+                p.setPen(QPen(QColor(255, 255, 255, 128), .22 * width));
+                p.drawLine(pivot + offset, end + offset);
+            }
         }
         p.restore();
         return;
@@ -1430,7 +1443,31 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
         p.setPen(color);
         p.drawText(QRectF(pos.x()-.12*w,pos.y()-.04*w,.24*w,.08*w),Qt::AlignCenter,text);
     };
-    if (cross && crossGuidesAvailable()) {
+    const bool paired = cross && crossGuidesAvailable();
+    const bool referenceGrid = alloy && !paired && followsPowerOutput() &&
+        m_channels[0].units == "W" && m_channels[1].units == "W" &&
+        m_channels[0].config["normalisePower"].toBool() &&
+        m_channels[1].config["normalisePower"].toBool();
+    if (alloy) {
+        p.save();
+        QFont badge = p.font();
+        badge.setLetterSpacing(QFont::AbsoluteSpacing, w * .005);
+        p.setFont(badge);
+        label(at(.5, .276), QStringLiteral("NEREUS"), ink, .032);
+        p.setPen(QPen(blue, w * .002));
+        p.drawLine(at(.417, .31), at(.583, .31));
+        p.restore();
+    }
+    if (paired || referenceGrid) {
+        struct Guide {
+            QPainterPath line;
+            double swr;
+            QColor color;
+            QPointF center;
+        };
+        QList<Guide> guides;
+        QPainterPath mask;
+        mask.addRect(r);
         // Invert RadioStatus.cpp:216-243 to plot reflected watts for each SWR.
         for (double swr : {1.1,1.2,1.5,2.,3.,5.,8.}) {
             const double ratio=std::pow((swr-1)/(swr+1),2);
@@ -1448,35 +1485,56 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
                 if (forward.intersects(reverse,&point)!=QLineF::BoundedIntersection) { continue; }
                 if (curve.elementCount()==0) { curve.moveTo(point); } else { curve.lineTo(point); }
             }
-            p.setPen(QPen(band,w*.004));
-            p.setBrush(Qt::NoBrush);
-            if (!curve.isEmpty()) {
-                // Stagger numbers. Keep the lines continuous down to zero for low power.
-                const double position=swr==1.1 ? .85 : swr==1.2 ? .55 : swr==8 ? .74 : .61;
-                const QPointF center=curve.pointAtPercent(position);
-                QPainterPath visible;
-                visible.addRect(r);
-                visible.addEllipse(center,.024*w,.024*w);
-                p.save();
-                p.setClipPath(visible,Qt::IntersectClip);
-                p.drawPath(curve);
-                p.restore();
-                label(center,QString::number(swr),band==gold ? ink : band,.032);
+            if (curve.isEmpty()) { continue; }
+            if (referenceGrid) {
+                p.strokePath(curve, QPen(QColor(205, 215, 224, 88), w * .0022));
+                continue;
             }
+            // Cut every guide behind the numerals, including its neighbours.
+            // The three low-SWR lines are particularly close together.
+            double position = swr == 1.1 ? .85 : swr == 1.2 ? .55 : swr == 8 ? .74 : .61;
+            if (alloy) {
+                position = swr == 1.1 ? .9 : swr == 1.2 ? .55 : swr == 5 ? .52 : .84;
+            }
+            const QPointF center = curve.pointAtPercent(position);
+            guides.append(Guide{curve, swr, band, center});
+            const double halfWidth = swr < 2 ? .027*w : .017*w;
+            QPainterPath gap;
+            gap.addRect(center.x() - halfWidth, center.y() - .017*w, halfWidth*2, .034*w);
+            mask = mask.subtracted(gap);
         }
-        label(at(.26,.72),tr("SWR"),red,.04);
+        p.save();
+        p.setClipPath(mask, Qt::IntersectClip);
+        for (const auto& guide : guides) {
+            p.strokePath(guide.line, QPen(guide.color, w * .004));
+        }
+        p.restore();
+        for (const auto& guide : guides) {
+            label(guide.center, QString::number(guide.swr), guide.color == gold ? ink : guide.color,
+                  alloy ? .027 : .032);
+        }
+        if (paired) { label(at(.26,.72),tr("SWR"),red,.04); }
     }
     if (cross) {
         for (int i=0;i<2;++i) {
             const Channel& ch=m_channels[i];
             QString name=ch.name;
+            if (alloy && ch.units == "W" && name == (i == 0 ? "Forward" : "Reflected")) {
+                p.save();
+                p.translate(at(i == 0 ? .172 : .828, .16));
+                p.rotate(i == 0 ? -28 : 28);
+                label({}, i == 0 ? tr("FORWARD") : tr("REFLECTED"), ink, .033);
+                label({0, w * .039}, tr("WATTS"), blue, .023);
+                p.restore();
+                continue;
+            }
             if (i==0 && name=="Forward") { name=tr("FWD"); }
             if (i==1 && name=="Reflected") { name=tr("REF"); }
             const QRectF box(at(i==0?.025:.705,.058),QSizeF(.27*w,.075*w));
             p.setPen(i==0 ? red : blue);
             drawObjectText(p,box,(name+"  "+ch.units).trimmed(),.035*w);
         }
-        if (!crossGuidesAvailable()) { label(at(.26,.72),tr("SWR --"),ink,.031); }
+        if (!paired) { label(at(.26,.72),tr("SWR --"),ink,.031); }
     }
     const QStringList legends{"S","V","A","W","SWR","COMP","ALC"};
     for (int i=0; i<m_channels.size(); ++i) {
@@ -1492,7 +1550,7 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
         const auto mark=[&](double key) { return needleTip(i,raw(key),r); };
         const auto& cal=ch.calibration;
         const QColor powerInk=optionalColor("powerScaleColor",QColor("#808080"));
-        const QColor base=!watts ? ink : powerInk!=QColor("#808080") ? powerInk : cross && i==0 ? red : blue;
+        const QColor base=!watts ? ink : powerInk!=QColor("#808080") ? powerInk : alloy ? ink : cross && i==0 ? red : blue;
         if (!cross) {
             const double gap=i==5?.078:(i==4 || i==6)?.063:i==3?.05:.038;
             const QPointF origin=mark(cal.firstKey());
@@ -1548,17 +1606,23 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
             if (signal) { value=key<=-73 ? QString::number((key+127)/6) : "+"+QString::number(key+73); }
             if (signal && (key<=-73 ? int((key+127)/6)%2==0 : int(key+73)%20!=0)) { continue; }
             if (cross) {
+                if (alloy && (key == (i == 0 ? 80 : 16))) {
+                    label(tip + unit * w * .044, value, pen, .029);
+                    continue;
+                }
                 if (i==0 && key>10 && (int(key)%10!=0 || (key>=50 && key!=60 && key!=100))) { continue; }
                 if (i==1 && ((key<1 && key!=0) || (key>2 && int(key)%2!=0) || (key>8 && key!=12 && key!=20))) { continue; }
             } else if ((i==3 && (key==30 || key==40 || key==60)) || (i==6 && key==-30)) {
                 continue;
             }
-            const double shift=cross ? .035 : .023;
-            const QPointF pos=cross && key==0 ? tip+QPointF(i==0?.04*w:-.04*w,-.016*w) : tip+unit*w*shift;
+            const double shift = alloy && value.size() >= 3 ? .045 : cross ? .035 : .023;
+            const double zeroInset = alloy ? .058 : .04;
+            const QPointF pos = cross && key == 0
+                ? tip + QPointF((i == 0 ? zeroInset : -zeroInset)*w, -.016*w) : tip + unit*w*shift;
             if (cross && key==cal.lastKey()) {
                 label(at(i==0?.44:.56,.09),value,pen,.032);
             } else {
-                label(pos,value,pen,cross?.034:.026);
+                label(pos,value,pen,alloy ? .029 : cross ? .034 : .026);
             }
         }
         if (hasLegalMarker(i)) {

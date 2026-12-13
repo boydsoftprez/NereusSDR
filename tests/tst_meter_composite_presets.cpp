@@ -1,5 +1,6 @@
 // no-port-check: Independent numeric oracles and real native rendering fixtures.
 // Modification history (NereusSDR):
+//   2026-12-13 - Check the black alloy cross dial. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - A new clock face's time is its largest text (Thetis's
 //                 renderClock proportions). J.J. Boyd (KG4VCF), AI-assisted
 //                 via Anthropic Claude Code.
@@ -1116,6 +1117,70 @@ private slots:
                 QVERIFY(labels.contains(QStringLiteral("400")));
                 QVERIFY(!face->crossGuidesAvailable());
             }
+        }
+    }
+
+    void classicDarkCrossAlloy()
+    {
+        CrossNeedleItem cross;
+        cross.applyNewItemDefaults();
+        cross.setRect(0, 0, 1, 1);
+        cross.setPowerScale(100);
+        QVERIFY(cross.applyConfiguration({{"channels", settledChannels(cross, false)}}));
+        const QRectF dial(0, 0, 1000, 782);
+        const QPointF tip = cross.needleTip(0, 60, dial);
+        const QString dir = qEnvironmentVariable("NEREUS_METER_CAPTURE_DIR");
+        if (!dir.isEmpty()) { QVERIFY(QDir().mkpath(dir)); }
+        QVERIFY(cross.applyConfiguration({{"darkMode", true}}));
+        QCOMPARE(cross.needleTip(0, 60, dial), tip);
+        cross.resetForTxTransition(true);
+        cross.setValue(60);
+        cross.pushBindingValue(MeterBinding::TxReversePower, 2.4);
+        cross.advanceMeter(200);
+        for (bool paired : {false, true}) {
+            if (paired) {
+                cross.confirmRadioPowerPair(60, 2.4);
+                cross.advanceMeter(400);
+            }
+            QCOMPARE(cross.crossGuidesAvailable(), paired);
+            for (const QSize size : {QSize(360, 260), QSize(960, 800)}) {
+                TextPaintDevice device(size, 1);
+                paintBoth(cross, device, size);
+                QStringList labels;
+                for (const auto& run : device.texts()) { labels.append(run.value); }
+                QVERIFY(labels.contains("NEREUS"));
+                QCOMPARE(labels.contains("SWR --"), !paired);
+                QCOMPARE(labels.contains("1.5"), paired);
+                const QImage face = rendered(cross, size);
+                // The countersinks, bright crowns and slots must survive at
+                // container size. Sample both lower corners away from the rim.
+                for (double x : {.09, .91}) {
+                    const double w = (size.height() - 2 * size.width() * .065) / .782;
+                    const QPointF centre(size.width() * .5 + w * (x - .5),
+                                         size.height() * .5 + w * .782 * .383);
+                    const int radius = qRound(.034 * w);
+                    int bright = 0;
+                    int dark = 0;
+                    for (int dy = -radius; dy <= radius; ++dy) {
+                        for (int dx = -radius; dx <= radius; ++dx) {
+                            const int level = qGray(face.pixel(centre.toPoint() + QPoint(dx, dy)));
+                            if (level > 165) { ++bright; }
+                            if (level < 35) { ++dark; }
+                        }
+                    }
+                    QVERIFY(bright > radius && dark > radius);
+                }
+                if (!dir.isEmpty()) {
+                    const QString name = paired ? "/alloy-pair-" : "/alloy-single-";
+                    QVERIFY(face.save(dir + name + QString::number(size.width()) + ".png"));
+                }
+            }
+        }
+        cross.resetForTxTransition(false);
+        cross.setPowerScale(1500, 2000.0);
+        QVERIFY(!cross.crossGuidesAvailable());
+        if (!dir.isEmpty()) {
+            QVERIFY(rendered(cross, {720, 580}).save(dir + "/alloy-amp.png"));
         }
     }
 

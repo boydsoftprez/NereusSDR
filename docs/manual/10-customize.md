@@ -394,7 +394,7 @@ Select **Filter passband** in **Contents** to set **Display span (Hz)** from 2,0
 
 ### Read the needle meters
 
-New **ANAN multi meter** and **Cross needle** items use a cream **Classic dial**. Select **Dark mode** for a brushed charcoal finish. For an existing layout, enable **Classic dial** in the meter’s **Contents** properties to switch faces. Clear it to restore the previous face.
+New **ANAN multi meter** and **Cross needle** items use a cream **Classic dial**. Select **Dark mode** for brushed charcoal on the ANAN or black brushed alloy with a polished lower edge on the Cross needle. For an existing layout, enable **Classic dial** in the meter’s **Contents** properties to switch faces. Clear it to restore the previous face.
 
 The **ANAN multi meter** shows the selected group’s pointers on a common pivot. With the standard bindings, receive shows signal strength and voltage. During transmit, click the group name to cycle through power and SWR, compression, ALC, current and all transmit readings. A parked pointer with two dashes in the readout has no measurement yet.
 
@@ -402,7 +402,7 @@ With the standard **Cross needle** bindings, red reads forward watts and blue re
 
 The default RF2K-S scales are 2000 W forward and 400 W reflected. The radio uses its own scales. A custom power limit still takes precedence. The coloured SWR guides require an in-range pair from the same radio during transmission. Wait for the pointers to settle before estimating SWR from their intersection. The two pointers are smoothed independently. The radio’s reported SWR may use different averaging.
 
-The **SWR --** label means the intersection cannot be used. The guides are available with a direct Protocol 2 radio connection. Protocol 1 and remote Core updates can repeat an older value for either pointer. Both readings still appear, with the guides off. Amplifier readings also leave the guides off, as do custom sensors, missing or over-range readings, and the wait for a fresh pair after a source or transmit change. A pointer stops at the end of its scale even when the digital value exceeds it.
+The **SWR --** label means the intersection cannot be used. On the black alloy face, faint unnumbered lines remain as a reference pattern. Only the coloured, numbered guides indicate a usable pair. The guides are available with a direct Protocol 2 radio connection. Protocol 1 and remote Core updates can repeat an older value for either pointer. Both readings still appear, with the numbered guides off. Amplifier readings also leave the numbered guides off, as do custom sensors, missing or over-range readings, and the wait for a fresh pair after a source or transmit change. A pointer stops at the end of its scale even when the digital value exceeds it.
 
 ### Add and tune a Filter Display
 

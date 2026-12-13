@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- **Cross needle** has a black brushed alloy finish under **Classic dial → Dark mode**.
+  The SWR grid stays faint and unnumbered until the radio supplies a valid pair.
 - **Cross needle** now takes both readings from the RF2K-S in Operate
   and returns to the radio in Standby. Custom bindings stay unchanged.
 - **Container Settings** keeps scrolling meters inside the live preview on
