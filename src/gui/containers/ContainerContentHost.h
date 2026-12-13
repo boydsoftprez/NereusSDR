@@ -70,7 +70,6 @@
 class QVBoxLayout;
 class QScrollArea;
 class QTabBar;
-class QPushButton;
 class QMenu;
 namespace NereusSDR {
 class ContainerArrangeController;
@@ -178,7 +177,6 @@ private:
     void scheduleStackProjection();
     void projectStackRows();
     void refreshAppletTabs();
-    void updateBannerPlacement();
     void addEntryActions(QMenu& menu, const QString& entryId);
     void addAnanActions(QMenu& menu, const EntryRow& row);
     void popOutEntry(const QString& entryId);
@@ -205,7 +203,6 @@ private:
     QVBoxLayout* m_layout = nullptr;
     QWidget* m_body = nullptr;
     QTabBar* m_tabs = nullptr;
-    QPushButton* m_tabMenu = nullptr;
     QScrollArea* m_scroll = nullptr;
     bool m_freeSizing = false;
     double m_zoom = 1.0;

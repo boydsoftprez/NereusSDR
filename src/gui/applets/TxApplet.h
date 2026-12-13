@@ -14,7 +14,6 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-12-13 - Group the live TX sections into dock tabs. J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-16 - VOICE in each keying row (recording plan Task 12): a
 //                VoiceButton per row, gated as TUNE and MOX are, and
@@ -338,9 +337,6 @@ public:
     QString appletId() const override { return QStringLiteral("TX"); }
     QString appletTitle() const override { return QStringLiteral("TX"); }
     void setCompactDock(bool compact);
-    enum class DockPage { All, Power, Audio, Processing };
-    DockPage dockPage() const { return m_dockPage; }
-    void setDockPage(DockPage page);
     void syncFromModel() override;
 
     // Called by MainWindow when band changes so the Tune Power slider
@@ -703,7 +699,6 @@ private:
     TwoToneController* m_twoToneCtrl{nullptr};
 
     // 0. Mic-source badge (J.3 Phase 3M-1b) — read-only label above the gauges.
-    DockPage m_dockPage = DockPage::All;
     QLabel*  m_micSourceBadge = nullptr;
     bool     m_micSourceBadgeAmber = false;   // native audio plan Task 20
     // 1. Forward Power gauge
