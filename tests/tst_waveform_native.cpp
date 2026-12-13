@@ -29,7 +29,7 @@ class TestWaveformNative : public QObject
         WaveformMeterItem* trace = face.get();
         meter.addItem(face.release());
         meter.show();
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         QSignalSpy submitted(&meter, &QRhiWidget::frameSubmitted);
         NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(meter, submitted, 5000));
         const QImage before = meter.grabFramebuffer();
@@ -44,7 +44,7 @@ class TestWaveformNative : public QObject
         QVERIFY(trace->setSnapshot(negative));
         QVERIFY(!trace->takeStaticPresentationChange());
         meter.invalidatePresentation(trace);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(meter, submitted, 5000));
         const QImage after = meter.grabFramebuffer();
 #else

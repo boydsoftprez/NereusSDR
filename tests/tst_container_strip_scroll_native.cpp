@@ -588,7 +588,7 @@ private slots:
                 }
                 QSKIP(qPrintable(message));
             }
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
             for (MeterWidget* meter : meters) {
                 QSignalSpy frames(meter, &QRhiWidget::frameSubmitted);
                 meter->update();

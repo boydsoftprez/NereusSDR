@@ -610,7 +610,7 @@ private slots:
     auto* preview=dialog.findChild<ContainerPreviewWidget*>();QVERIFY(preview);auto* meter=preview->findChild<MeterWidget*>();QVERIFY(meter);auto* mic=qobject_cast<BarPresetItem*>(meter->items()[0]);QVERIFY(mic && mic->hasPrimaryReading());
     for(int timestamp=0;timestamp<=500;timestamp+=100) {poller.frameAdvanced(timestamp);}
     QVERIFY(mic->primaryValue()>-10);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
     QSignalSpy frames(meter,&QRhiWidget::frameSubmitted);NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*meter,frames,3000));QVERIFY(!meter->grabFramebuffer().isNull());
 #else
     QCoreApplication::processEvents();

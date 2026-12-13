@@ -95,7 +95,7 @@ QJsonObject widgetTopology(QWidget* widget, QWidget* dialog, QWidget* viewport)
         result["windowSurfaceType"] = int(window->surfaceType());
         result["windowDpr"] = window->devicePixelRatio();
     }
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
     if (MeterWidget* meter = qobject_cast<MeterWidget*>(widget)) {
         result["requestedRhiApi"] = int(meter->api());
     }
@@ -127,7 +127,7 @@ bool saveTopology(const QString& directory, const QString& stage, QWidget& dialo
         {"viewportRect", rectJson(dialogRect(scroll.viewport(), &dialog))},
         {"capturePrecedesFreshGrab", true}, {"widgets", widgets}, {"meterRows", rows}
     };
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
     record["renderBuild"] = "QRhiWidget";
 #else
     record["renderBuild"] = "CPU QWidget (cannot establish Metal acceptance)";
@@ -276,7 +276,7 @@ private slots:
             sentinel->setAttribute(Qt::WA_TransparentForMouseEvents);
             sentinel->setStyleSheet("background:" + sentinel->property("sentinelColor").toString() + ";");
         }
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         QList<std::shared_ptr<QSignalSpy>> initialFrames;
         for (MeterWidget* meter : meters) {
             initialFrames.append(std::make_shared<QSignalSpy>(meter, &QRhiWidget::frameSubmitted));
@@ -285,7 +285,7 @@ private slots:
         dialog.show();
         QVERIFY(QTest::qWaitForWindowExposed(&dialog));
         QTRY_VERIFY_WITH_TIMEOUT(scroll->verticalScrollBar()->maximum() > 0, kFrameTimeoutMs);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         for (qsizetype i = 0; i < meters.size(); ++i) {
             if (dialogRect(meters[i], scroll->viewport()).intersects(scroll->viewport()->rect())) {
                 NEREUS_VERIFY_FRAME(NativeWindowFrames::waitForFrames(*meters[i], *initialFrames[i], 1, kFrameTimeoutMs));
@@ -349,7 +349,7 @@ private slots:
             QCOMPARE(poller.targetCountForTest(), 0);
         }
 
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         // Defer all forced rendering until every primary scroll capture is
         // saved, so a diagnostic redraw cannot repair accumulating corruption
         // between offsets. A clean fresh frame cannot erase native failures.
@@ -372,7 +372,7 @@ private slots:
         // above always precedes QWidget::grab or QRhiWidget::grabFramebuffer.
         QVERIFY(saveTopology(captureDirectory, "final-before-fresh-widget-grab", dialog, *scroll, meters));
         QVERIFY(dialog.grab().save(captureDirectory + "/final-fresh-widget.png"));
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         for (qsizetype i = 0; i < meters.size(); ++i) {
             if (!dialogRect(meters[i], scroll->viewport()).intersects(scroll->viewport()->rect())) {
                 continue;
