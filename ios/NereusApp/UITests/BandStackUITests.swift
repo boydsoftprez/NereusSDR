@@ -322,7 +322,8 @@ final class BandStackUITests: XCTestCase {
         let panel = element(app, "frontPanel")
         let meter = element(app, "analogSMeter")
         XCTAssertEqual(applet.frame.minX, panel.frame.minX, accuracy: 1, "The applet is not in the first column")
-        XCTAssertEqual(applet.frame.width, 278, accuracy: 1, "The applet is not the column's width")
+        let columnWidth = (panel.frame.width / 3).rounded(.down)
+        XCTAssertEqual(applet.frame.width, columnWidth, accuracy: 1, "The applet is not the column's width")
         XCTAssertGreaterThanOrEqual(applet.frame.minY, meter.frame.maxY - 1, "The applet is not under the S-meter")
         XCTAssertEqual(applet.frame.maxY, panel.frame.maxY, accuracy: 1, "The applet does not reach the panel's foot")
         XCTAssertTrue(applet.staticTexts["Band Stack"].exists)
@@ -361,7 +362,9 @@ final class BandStackUITests: XCTestCase {
         let clear = app.buttons["Clear"]
         XCTAssertTrue(clear.waitForExistence(timeout: 5), "Clear unlocked asks nothing")
         save("band-stack-ipad-clear")
-        element(app, "analogSMeter").tap()
+        // The popover can cover the S-meter on a larger iPad. Tap the
+        // background above the front panel, away from the first column.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.15)).tap()
         XCTAssertTrue(clear.waitForNonExistence(timeout: 5), "A tap outside did not close the question")
         settle()
         XCTAssertFalse(note.exists, "Saying no sent a command")

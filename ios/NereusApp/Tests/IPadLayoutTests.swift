@@ -82,6 +82,7 @@ import Testing
         #expect(Self.upright.height - Toolbar.height - height > height)
         #expect(FrontPanelColumns.Column.allCases == [.sMeter, .rx, .tx])
         #expect(FrontPanelColumns.columnWidth(panelWidth: 834) == 278)
+        #expect(FrontPanelColumns.columnWidth(panelWidth: 1032) == 344)
     }
 
     // MARK: The flags
