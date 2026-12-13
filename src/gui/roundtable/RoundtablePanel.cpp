@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Fit the Roundtable history to a dedicated dock.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-02: A band list update rebuilds only when the rooms or their
 //               counts change; a report coming or going is coalesced like
 //               any reading; earlier turns no longer rebuild on readings;
@@ -1159,6 +1161,17 @@ RoundtablePanel::RoundtablePanel(RoundtableModel* model, QWidget* parent)
 RoundtablePanel::~RoundtablePanel() = default;
 
 // ---------------------------------------------------------------- following
+
+void RoundtablePanel::setCompactHistory(bool compact)
+{
+    // The wrapping footer gives the layout a height for width. An outer
+    // QScrollArea treats that height as a floor, so budget only the minimum
+    // history viewport here. Its stretch still takes all remaining space.
+    QSizePolicy policy = m_scroll->sizePolicy();
+    policy.setVerticalPolicy(compact ? QSizePolicy::Ignored : QSizePolicy::Expanding);
+    m_scroll->setMinimumHeight(compact ? m_scroll->minimumSizeHint().height() : 0);
+    m_scroll->setSizePolicy(policy);
+}
 
 void RoundtablePanel::followSlice(int sliceId)
 {

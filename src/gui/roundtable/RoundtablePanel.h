@@ -31,6 +31,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Fit the Roundtable history to a dedicated dock.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-02: Earlier turns and messages keep their unchanged rows; the
 //               band list's signature. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
@@ -105,6 +107,7 @@ public:
     /// `model` is not owned.
     explicit RoundtablePanel(RoundtableModel* model, QWidget* parent = nullptr);
     ~RoundtablePanel() override;
+    void setCompactHistory(bool compact);
 
     /// Shows the room this slice is in (or the empty state) and stops
     /// reading any other room.

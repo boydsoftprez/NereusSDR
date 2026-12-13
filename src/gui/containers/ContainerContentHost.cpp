@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-13 - Fit the Roundtable history to a dedicated dock.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Per-meter ANAN menu and focused settings.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Fit a lone dial to a compact stack without resizing its saved face.
@@ -1316,11 +1318,18 @@ void ContainerContentHost::projectStackRows()
     const int headerGap = entryHeaderReserve();
     const EntryRow* only = nullptr;
     int shown = 0;
+    // A dedicated room (including its optional controls) has its own
+    // scrolling history. In mixed stacks retain the normal reading height.
+    bool roomOnly = fit && !m_arrangeActive && !m_document.autoHeight;
     double naturalHeight = fixedHeight;
     for (const auto& row : std::as_const(m_rows)) {
         if (row.widget && row.presentationVisible) {
             ++shown;
             only = &row;
+            if (roomOnly) {
+                const QString type = row.widget->property("singletonTypeId").toString();
+                roomOnly = type == "applet:roundtable" || type == "applet:roundtable_controls";
+            }
             if (fit) {
                 // Budget the group at its normal size, including a compact
                 // applet's original hint. Using its smaller hint here would
@@ -1336,8 +1345,18 @@ void ContainerContentHost::projectStackRows()
     QSet<QWidget*> fixedWidgets;
     for (const auto& row : std::as_const(m_rows)) {
         if (row.widget && !row.item) {
-            const bool compact = fit && row.presentationVisible && naturalHeight > m_scroll->viewport()->height();
-            setDockAppletFit(row.widget, row.widget->property("singletonTypeId").toString(), compact);
+            const QString type = row.widget->property("singletonTypeId").toString();
+            const bool room = type == "applet:roundtable";
+            const bool compact = row.presentationVisible
+                && (room ? roomOnly : fit && naturalHeight > m_scroll->viewport()->height());
+            setDockAppletFit(row.widget, type, compact);
+            if (room) {
+                const int index = m_layout->indexOf(row.widget);
+                const int stretch = compact ? 1 : 0;
+                if (index >= 0 && m_layout->stretch(index) != stretch) {
+                    m_layout->setStretch(index, stretch);
+                }
+            }
         }
         if (!row.widget || !row.presentationVisible) { continue; }
         fixedHeight += headerGap;
