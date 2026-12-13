@@ -4280,7 +4280,8 @@ void RemoteMediaController::refreshAudioStatus()
     status.chosenQuality = d->audioQualityChoice;
     status.saveDataUnavailableReason = audioQualityUnavailableReason(RemoteAudioQualityChoice::SaveData);
     status.losslessUnavailableReason = audioQualityUnavailableReason(RemoteAudioQualityChoice::Lossless);
-    const auto* transmit = d->client->remoteTransmit();
+    // stop() also runs from StationClient::destroyed, after Qt clears the pointer.
+    const auto* transmit = d->client ? d->client->remoteTransmit() : nullptr;
     if (transmit && transmit->acceptedMicSource() == RemoteMicSource::RadioMic) {
         status.microphoneFormat = QStringLiteral("Radio microphone at the Core (no microphone stream from this computer)");
     } else if (micLineOpen()) {

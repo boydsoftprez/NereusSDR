@@ -1484,6 +1484,19 @@ private slots:
         QFile::remove(path + QStringLiteral(".bak"));
     }
 
+    void clientDestroyedBeforeMediaController()
+    {
+        RadioModel remote(RadioModel::Role::Remote);
+        SettingsProxy proxy;
+        auto client = std::make_unique<StationClient>(&remote, &proxy);
+        RemoteMediaController media(client.get(), &remote, nullptr);
+
+        // QObject clears the client QPointer before destroyed() calls stop().
+        client.reset();
+        QVERIFY(!media.audioStatus().detailNegotiated);
+        QCOMPARE(media.audioStatus().microphoneFormat, RemoteAudioStatus{}.microphoneFormat);
+    }
+
     void crossDllSignalsResolveToTheirDeclaredMetadata()
     {
         const QMetaMethod ctun = QMetaMethod::fromSignal(&SpectrumWidget::ctunEnabledChanged);

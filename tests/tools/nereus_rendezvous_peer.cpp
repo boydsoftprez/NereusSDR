@@ -1153,7 +1153,7 @@ int runSession(const QStringList& args)
     }
     const auto finish = [window, &clock, done, handshakes, rankBefore, moved, media, bus,
                          follower, followIds, followRecovery, displayPresented, tuneWindow,
-                         requireKeyedAudio](
+                         requireWatch, requireKeyedAudio](
                             bool connected, const QString& reason) {
         if (*done) {
             return;
@@ -1240,7 +1240,7 @@ int runSession(const QStringList& args)
                 tuneWindow->watchReadyAtMs));
             result.insert(QStringLiteral("tuneKeyedMs"),
                           unkeyed ? static_cast<double>(tuneWindow->offAtMs - tuneWindow->onAtMs) : -1.0);
-            if (requireKeyedAudio) {
+            if (requireWatch || requireKeyedAudio) {
                 result.insert(QStringLiteral("tuneCoreObservedOnAtMs"),
                               static_cast<double>(tuneWindow->coreObservedOnAtMs));
                 result.insert(QStringLiteral("tuneHeldAfterCoreObservedMs"),
@@ -1396,7 +1396,7 @@ int runSession(const QStringList& args)
                                {QStringLiteral("displayPresented"), display},
                                {QStringLiteral("watchReady"), tuneWindow->watchReady}});
                     tuneWindow->onAtMs = clock.elapsed();
-                    if (bus != nullptr && !requireKeyedAudio) {
+                    if (bus != nullptr && !requireWatch && !requireKeyedAudio) {
                         tuneWindow->keyedStartSample = bus->heard.size();
                     }
                     printLine({{QStringLiteral("event"), QStringLiteral("tune")},
@@ -1444,7 +1444,7 @@ int runSession(const QStringList& args)
                                                       : QStringLiteral("Post-unkey media did not recover."));
                         });
                     };
-                    if (requireKeyedAudio) {
+                    if (requireWatch || requireKeyedAudio) {
                         // txState is the authenticated Core-owned state mirror.
                         // A command answer can precede its actual keyed state;
                         // begin the hold only after both keyed and tuning rise.
