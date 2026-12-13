@@ -275,7 +275,7 @@ private slots:
         const auto meters=preview->findChildren<MeterWidget*>();QCOMPARE(meters.size(),3);
         const QString capture=qEnvironmentVariable("CANVAS_CAPTURE_DIR");if(!capture.isEmpty()) {QVERIFY(QDir().mkpath(capture));}
         for(auto* meter:meters) {
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
             QSignalSpy frames(meter,&QRhiWidget::frameSubmitted);NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*meter,frames,3000));const QImage image=meter->grabFramebuffer();
 #else
             meter->update();QCoreApplication::processEvents();const QImage image=meter->grab().toImage();

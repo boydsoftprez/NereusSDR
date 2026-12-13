@@ -329,7 +329,7 @@ private slots:
         NEREUS_SKIP_WITHOUT_QRHI();
 #ifndef NEREUS_METER_GPU
         QSKIP("this build draws the pane with QPainter");
-#endif
+#else
         if (!frameMatches(QStringLiteral("before the traces"))) {
             return;
         }
@@ -358,6 +358,7 @@ private slots:
                                                     .arg(raster.paints).arg(raster.who.join(QLatin1Char(' ')))));
         frameMatches(QStringLiteral("after the traces"));
         QCOMPARE(m_pane->textureUploadsForTest(), uploads);
+#endif
     }
 
     void everyOtherChangeRebuildsTheLayers()
@@ -452,7 +453,7 @@ private slots:
         NEREUS_SKIP_WITHOUT_QRHI();
 #ifndef NEREUS_METER_GPU
         QSKIP("this build draws the pane with QPainter");
-#endif
+#else
         QRhiWidget* surface = m_pane->gpuSurfaceForTest();
         QVERIFY(surface != nullptr);
         QVERIFY(!surface->testAttribute(Qt::WA_NativeWindow));
@@ -467,6 +468,7 @@ private slots:
         const QPoint body((xFor(*m_pane, kSceneLowHz) + xFor(*m_pane, kSceneHighHz)) / 2, 60);
         sendMouse(m_pane, QEvent::MouseMove, body);
         QCOMPARE(m_pane->cursor().shape(), Qt::OpenHandCursor);
+#endif
     }
 
     // A faded container row: the fade cover (a plain widget raised over the

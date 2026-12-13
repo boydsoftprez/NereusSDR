@@ -44,7 +44,7 @@ class TstContainerContentHostNative : public QObject {
     void capture(MeterWidget* meter, const QString& name)
     {
         QVERIFY(meter && meter->isVisible());
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         QSignalSpy frames(meter,&QRhiWidget::frameSubmitted);
         NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*meter,frames,3000));
         const QImage image=meter->grabFramebuffer();
@@ -84,7 +84,7 @@ private slots:
         QTest::mouseClick(monMeter,Qt::LeftButton,Qt::NoModifier,QPoint(55,20));
         QCOMPARE(changed.count(),1);QCOMPARE(model->transmitModel().monEnabled(),!before);QVERIFY(mon->buttonState(OtherButtonItem::ButtonId::Mon));
         const auto buttonPixel=[&] {
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
             const QImage frame=monMeter->grabFramebuffer();
 #else
             const QImage frame=monMeter->grab().toImage();
@@ -151,7 +151,7 @@ private slots:
         qInfo()<<"TASK6 phase: offline frames";
         auto* clockMeter=host->meterSurfaces()[0];
         QSignalSpy cadence(poller,&MeterPoller::frameAdvanced);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         QSignalSpy clockFrames(clockMeter,&QRhiWidget::frameSubmitted);
         NEREUS_VERIFY_FRAME(NativeWindowFrames::waitForFrames(*clockMeter,clockFrames,3,2000)); // driven by Main's shared poller offline
 #endif

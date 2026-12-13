@@ -287,7 +287,7 @@ private slots:
         QCOMPARE(captured.config["future"],entry.config["future"]); QCOMPARE(captured.extensions,entry.extensions);
         if (!capture.isEmpty()) {
             const QString path=capture+"/"+QString::fromLatin1(QTest::currentDataTag()); QVERIFY(QDir().mkpath(path));
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
             QSignalSpy previewFrames(previewMeter,&QRhiWidget::frameSubmitted),liveFrames(liveMeter,&QRhiWidget::frameSubmitted);
             NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*previewMeter,previewFrames,3000));
             NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*liveMeter,liveFrames,3000));
@@ -314,7 +314,7 @@ private slots:
         first->setGeometry(20,20,560,280); second->setGeometry(260,160,320,160);
         auto* native=new QLabel("Borrowed native QWidget fixture",&root);native->setStyleSheet("background:#203040;color:white;");native->setGeometry(480,300,280,100);
         second->raise();native->raise();root.show();
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         QSignalSpy framesA(first,&QRhiWidget::frameSubmitted),framesB(second,&QRhiWidget::frameSubmitted);
         NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*first,framesA,4000));
         NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*second,framesB,4000));
@@ -532,7 +532,7 @@ private slots:
         if(!capture.isEmpty()) { QVERIFY(viewport.grab().save(capture+"/short-bottom.png")); }
         viewport.resize(width,preview->minimumHeight()+2); viewport.verticalScrollBar()->setValue(0); QTest::qWait(150);
         for(int i=0;i<meters.size();++i) {
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
             QSignalSpy frames(meters[i],&QRhiWidget::frameSubmitted); NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*meters[i],frames,3000));
             const QImage image=meters[i]->grabFramebuffer();
 #else
@@ -551,7 +551,7 @@ private slots:
             }
             if(!capture.isEmpty()) { QVERIFY(image.save(capture+QString("/preview-row-%1.png").arg(i))); }
         }
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         auto* surface=live.meterSurfaces().first(); QSignalSpy frames(surface,&QRhiWidget::frameSubmitted); NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*surface,frames,3000));
         const QImage liveImage=surface->grabFramebuffer();
 #else
@@ -577,7 +577,7 @@ private slots:
         value=-400; poller.frameAdvanced(400); QVERIFY(!bar->hasPrimaryReading());
         d.contents[0].context["sliceId"]=99; preview.setDocument(d); bar=qobject_cast<BarPresetItem*>(preview.findChild<MeterWidget*>()->items()[0]); QVERIFY(!bar->hasPrimaryReading());
         d.contents[0].context["sliceId"]=1; value=-60; preview.setDocument(d); auto* meter=preview.findChild<MeterWidget*>(); bar=qobject_cast<BarPresetItem*>(meter->items()[0]); QVERIFY(bar->hasPrimaryReading()); QCOMPARE(bar->value(),-60.0);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         QSignalSpy frames(meter,&QRhiWidget::frameSubmitted); NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*meter,frames,3000)); const QImage image=meter->grabFramebuffer();
 #else
         const QImage image=meter->grab().toImage();
@@ -692,7 +692,7 @@ private slots:
         QSignalSpy handoff(model,&RadioModel::txSliceSelected);
         composite->vfoDisplay()->frequencyChangeRequested(1,100); composite->vfoDisplay()->txRequested(1); composite->modeButtons()->modeClicked(0); QCOMPARE(frequency.count(),0); QCOMPARE(mode.count(),0); QCOMPARE(handoff.count(),0);
         dialog.resize(1200,850); dialog.show();
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         QSignalSpy frames(meter,&QRhiWidget::frameSubmitted); NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*meter,frames,3000)); QVERIFY(!meter->grabFramebuffer().isNull());
 #endif
         const auto capture=qEnvironmentVariable("TASK8_CAPTURE_DIR"); if(!capture.isEmpty()) { QVERIFY(QDir().mkpath(capture)); QVERIFY(dialog.grab().save(capture+"/main-slice-b-preview.png")); }

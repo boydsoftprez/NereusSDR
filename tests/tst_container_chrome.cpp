@@ -57,7 +57,7 @@ class TstContainerChrome : public QObject
             if (!meter->isVisible()) {
                 continue;
             }
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
 #ifdef Q_OS_LINUX
             // Embedded OpenGL QRhi widgets render into textures composited by
             // their top-level window; they need not have a native child window.

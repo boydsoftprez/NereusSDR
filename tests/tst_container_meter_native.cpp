@@ -36,7 +36,7 @@ class TstContainerMeterNative : public QObject {
     Q_OBJECT
     QJsonArray m_captures;
     QImage frame(MeterWidget& meter) {
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         QSignalSpy submitted(&meter,&QRhiWidget::frameSubmitted);
         const auto wait=NativeWindowFrames::requestFrame(meter,submitted,3000);
         if(wait!=NativeWindowFrames::FrameWait::Submitted) {
@@ -52,7 +52,7 @@ class TstContainerMeterNative : public QObject {
         const QString dir=qEnvironmentVariable("TASK10_CAPTURE_DIR");
         if(!dir.isEmpty()) {QVERIFY(QDir().mkpath(dir));QVERIFY(image.save(dir+"/"+name+".png"));}
         QJsonObject capture{{"name",name},{"platform",QGuiApplication::platformName()},{"dpr",meter.devicePixelRatioF()},{"width",meter.width()},{"height",meter.height()},{"pixelWidth",image.width()},{"pixelHeight",image.height()},{"nativeWindow",bool(meter.windowHandle())}};
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         capture["backend"]=int(meter.api());
 #endif
         m_captures.append(capture);
@@ -150,7 +150,7 @@ private slots:
         QCOMPARE(surfaces.size(),3);QCOMPARE(poller.targetCountForTest(),3);host.show();poller.setIntervalMs(100);poller.start();
         QSignalSpy advances(&poller,&MeterPoller::frameAdvanced);
         QJsonArray submitted;
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         QVector<QMetaObject::Connection> observers;
         QElapsedTimer clock;clock.start();
         for(int i=0;i<surfaces.size();++i){observers.append(connect(surfaces[i],&QRhiWidget::frameSubmitted,this,[&,i]{submitted.append(QJsonObject{{"surface",i},{"ns",double(clock.nsecsElapsed())}});}));}
@@ -159,7 +159,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(advances.count()>=warmup,5000);
         bool ok=false;int measured=qEnvironmentVariableIntValue("TASK10_MIXED_SAMPLES",&ok);if(!ok){measured=3;}
         const int initial=advances.count(),initialLookups=lookups;quint64 invalidationsBefore=0;for(auto* meter:surfaces){invalidationsBefore+=meter->readingInvalidationsForTest();}submitted={};
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         clock.restart();
 #endif
         QElapsedTimer interval;interval.start();const std::clock_t cpuStart=std::clock();

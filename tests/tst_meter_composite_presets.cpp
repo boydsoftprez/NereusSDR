@@ -310,13 +310,13 @@ private slots:
             for(int i=0;i<7;++i) { auto c=channels[i].toObject(); c["attack"]=1; c["decay"]=1; channels[i]=c; }
             QVERIFY(face->applyConfiguration({{"channels",channels}}));
             AnanMultiMeterItem* item=face.get(); widget.addItem(face.release()); widget.resize(size);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
             QSignalSpy submitted(&widget,&QRhiWidget::frameSubmitted);
 #endif
             widget.show();
             const auto capture=[&](const QString& state) {
                 QImage native;
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                 NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(widget,submitted,2000)); native=widget.grabFramebuffer();
 #else
                 widget.update(); QCoreApplication::processEvents(); native=widget.grab().toImage();
@@ -764,7 +764,15 @@ private slots:
                 for(int binding:f->readingBindings()) { f->pushBindingValue(binding,binding==MeterBinding::SignalAvg?-90:binding==MeterBinding::TxSwr?1.5:10); }
                 f->advanceMeter(100);
             }
-            QCOMPARE(rendered(restored,QSize(720,420)),rendered(face,QSize(720,420)));
+            const QSize size(720,420);
+            if (type == Face::Anan) {
+                // On Linux arm64 with Qt 6.8.2 the first ANAN draw differs
+                // by one colour step at three pixels, whichever copy draws
+                // first. Compare the settled frames without pixel tolerance.
+                rendered(face,size);
+                rendered(restored,size);
+            }
+            QCOMPARE(rendered(restored,size),rendered(face,size));
             // Blank peak hold color keeps the high color marker.
             if(type!=Face::Anan) { QVERIFY(paintsColour(restored,QSize(720,420),QColor("#ffff4444"),MeterItem::Layer::OverlayDynamic)); }
         }
@@ -1335,13 +1343,13 @@ private slots:
     void primitiveClockSharesCadence() {
         NEREUS_SKIP_WITHOUT_QRHI();
         ContainerContentRegistry registry; MeterWidget widget; widget.resize(360,120); auto* item=registry.createMeterItem(registry.makeEntry("CLOCK"),&widget); QVERIFY(item); widget.addItem(item); widget.show();
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         QSignalSpy submitted(&widget,&QRhiWidget::frameSubmitted); widget.advanceMeters(0); NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(widget,submitted,2000)); const QImage first=widget.grabFramebuffer();
 #else
         widget.advanceMeters(0); QTest::qWait(50); const QImage first=widget.grab().toImage();
 #endif
         QVERIFY(!item->advanceMeter(100)); QTest::qWait(1100); widget.advanceMeters(1100);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(widget,submitted,2000)); const QImage last=widget.grabFramebuffer();
 #else
         widget.update(); QTest::qWait(30); const QImage last=widget.grab().toImage();
@@ -1356,14 +1364,14 @@ private slots:
                 MeterWidget widget; ContentEntry entry=registry.makeEntry(type); auto* item=registry.createMeterItem(entry,&widget); QVERIFY(item);
                 auto* face=qobject_cast<CompositePresetItem*>(item); if(face) { QVERIFY(face->applyConfiguration({{"channels",configuredChannels(*face)}})); if(type=="meter.ananMulti") { face->resetForTxTransition(true); } face->setFrequency(14200123); face->setModeLabel("USB"); face->setBandLabel("20m"); }
                 widget.resize(width,face?face->preferredFaceHeight():72); widget.addItem(item); if(type=="meter.ananMulti") { widget.resetForTxTransition(true); for(int binding:item->readingBindings()) { widget.setBindingSupport(binding,MeterItem::BindingSupport::Supported); } } widget.show(); QTest::qWait(100);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                 QSignalSpy submitted(&widget,&QRhiWidget::frameSubmitted);
 #endif
                 QImage first,last;
                 for(int frame=0;frame<12;++frame) {
                     for(int binding:item->readingBindings()) { const double value=binding==1 ? -110+frame*4 : binding==200 ? 13.8 : binding==201 ? 6 : binding==102 ? 1+frame*.15 : binding>=100 && binding<=101 ? frame*9 : binding==110 ? -30+frame*3 : -25+frame*3; widget.updateMeterValue(binding,value); }
                     widget.advanceMeters(frame*100);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                     NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(widget,submitted,2000)); const QImage image=widget.grabFramebuffer();
 #else
                     widget.update(); QTest::qWait(10); const QImage image=widget.grab().toImage();
@@ -1393,7 +1401,7 @@ private slots:
                 if(!item->readingBindings().isEmpty()) { QVERIFY(first!=last); }
                 if(face && face->vfoDisplay()) {
                     face->setFrequency(7150123); widget.advanceMeters(1300);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                     NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(widget,submitted,2000)); const QImage changed=widget.grabFramebuffer();
 #else
                     widget.update(); QTest::qWait(15); const QImage changed=widget.grab().toImage();
@@ -1401,7 +1409,7 @@ private slots:
                     QVERIFY(changed!=last);
                 }
                 if(face) { QJsonObject changes; if(face->editableFields().contains("backdropColor")) { changes["backdropColor"]="#ff102030"; } if(face->editableFields().contains("titleColor")) { changes["titleColor"]="#ffff0000"; } QVERIFY(face->applyConfiguration(changes)); widget.advanceMeters(1500);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                     NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(widget,submitted,2000)); const QImage customized=widget.grabFramebuffer();
 #else
                     widget.update(); QTest::qWait(15); const QImage customized=widget.grab().toImage();
@@ -1413,13 +1421,13 @@ private slots:
                 for(int check=0;check<staticChecks;++check) {
                     if(type=="meter.ananMulti" && check==1) {
                         widget.resetForTxTransition(false); widget.updateMeterValue(MeterBinding::SignalAvg,-85); widget.advanceMeters(1650);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                         NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(widget,submitted,2000));
 #else
                         widget.update(); QTest::qWait(15);
 #endif
                     }
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                     const QImage previous=widget.grabFramebuffer();
 #else
                     const QImage previous=widget.grab().toImage();
@@ -1429,7 +1437,7 @@ private slots:
                     else if(type=="meter.ananMulti") { face->setAboveS9Frequency(true); }
                     else { QVERIFY(qobject_cast<BarPresetItem*>(item)->applyConfiguration({{"titleColor","#ffff0000"}})); }
                     widget.advanceMeters(1600+check*100);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                     NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(widget,submitted,2000)); const QImage changed=widget.grabFramebuffer();
 #else
                     widget.update(); QTest::qWait(15); const QImage changed=widget.grab().toImage();
@@ -1437,7 +1445,7 @@ private slots:
                     QVERIFY2(changed!=previous,qPrintable(type+" static check "+QString::number(check))); QVERIFY(!item->takeStaticPresentationChange());
                 }
                 qInfo()<<"Native"<<QGuiApplication::platformName()<<type<<width<<"DPR"<<widget.devicePixelRatioF();
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                 qInfo()<<"QRhi API"<<int(widget.api())<<"frames"<<submitted.count();
 #endif
             }
