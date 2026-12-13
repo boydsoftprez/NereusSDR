@@ -87,6 +87,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Slice trace, optional computed response and precise width.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-07 - Ported in C++20/Qt6 for NereusSDR by J.J. Boyd
@@ -485,11 +487,15 @@ void BandwidthFilterPane::setSpan(int hz)
 // Keep the slice analyzer's native resolution independent of the main pan's
 // zoom. Each input bin covers spanHz / count Hz. Use the bins whose centres
 // lie in the pane and let the existing trace renderer join their peaks.
-void BandwidthFilterPane::setMiniTrace(const QVector<float>& bins, double centreHz, double spanHz)
+void BandwidthFilterPane::setMiniTrace(const QVector<float>& bins, double centreHz, double spanHz, bool transmit)
 {
     const double offset = m_vfoHz - centreHz;
     if (bins.size() < 2 || !std::isfinite(offset) || !std::isfinite(spanHz)
         || spanHz < m_spanHz + 2 * std::abs(offset)) {
+        if (m_miniTransmit) {
+            m_miniTransmit = false;
+            update();
+        }
         m_hasMiniTrace = false;
         m_avgLine.clear();
         setTrace({});
@@ -500,8 +506,23 @@ void BandwidthFilterPane::setMiniTrace(const QVector<float>& bins, double centre
     const int count = qRound(m_spanHz * binsPerHz);
     const int first = qBound(0, qRound((bins.size() - count) * .5 + offset * binsPerHz),
                              int(bins.size()) - count);
+    if (m_miniTransmit != transmit) {
+        // Never average the previous receiver into the new transmitter or vice versa.
+        m_miniTransmit = transmit;
+        m_trace.clear();
+        m_avgLine.clear();
+        if (transmit) { setResponse({}, 0, 0); }
+        update();
+    }
     m_hasMiniTrace = count >= 2;
     setTrace(m_hasMiniTrace ? bins.mid(first, count) : QVector<float>{});
+}
+
+QString BandwidthFilterPane::traceLabel() const
+{
+    if (!m_miniTransmit) { return m_label; }
+    const QString letter(QChar(QLatin1Char('A').unicode() + m_sourceSlice));
+    return QStringLiteral("TX ") + (m_label == QStringLiteral("RX ") + letter ? letter : m_label);
 }
 
 void BandwidthFilterPane::setSourceSlice(int id)
@@ -1296,13 +1317,14 @@ void BandwidthFilterPane::paintOver(QPainter& p)
     {
         const QFont& cap = m_capsFont;
         const QFontMetrics& fm = *m_capsMetrics;
-        const int tw = fm.horizontalAdvance(m_label) + 14;
+        const QString caption = traceLabel();
+        const int tw = fm.horizontalAdvance(caption) + 14;
         const int labelHeight = WorkspacePreview::enabled() ? qMax(14, fm.height() + 2) : 14;
         const QRect box(4, 4, tw, labelHeight);
         paintGlassChip(p, box, 7);
         p.setFont(cap);
         p.setPen(c.labelText);
-        p.drawText(box, Qt::AlignCenter, m_label);
+        p.drawText(box, Qt::AlignCenter, caption);
     }
 
     // ── Die Achse ───────────────────────────────────────────────────
@@ -1646,7 +1668,7 @@ void BandwidthFilterPane::gpuRender(QRhiCommandBuffer* cb)
     }
 
     OverlayLayerKey overlayKey{px, dpr, m_colorsGeneration, m_vfoHz, m_spanHz, m_low, m_high,
-                               int(m_hover), int(m_drag), m_label, m_accent.rgba(), m_hasFrequency,
+                               int(m_hover), int(m_drag), traceLabel(), m_accent.rgba(), m_hasFrequency,
                                m_fontBase, m_readableFonts, isEnabled(), m_frame.valid,
                                m_frame.top, m_frame.bot, {0, 0, 0}};
     if (m_frame.valid) {

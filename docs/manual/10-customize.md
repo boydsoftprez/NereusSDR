@@ -392,11 +392,13 @@ Add **Filter passband** to a container and select the receiver slice. Drag eithe
 
 Select **Filter passband** in **Contents** to set **Display span (Hz)** from 2,000 to 20,000 Hz. This changes the view only. **Show WDSP filter shape** draws a bright green line over the passband. Hover over either blue edge handle in a sufficiently large pane to inspect the response within 100 Hz of the cutoff. The dashed line marks the selected cutoff. It shows the main WDSP receive filter design before notch edits and phase conversion, with its peak at the top and −120 dB at the bottom. The signal trace uses the separate dBm scale. If the Core cannot provide the slice spectrum, the pane falls back to the panadapter trace and omits the response.
 
+When the selected slice transmits, the pane shows its TX spectrum and hides the receive filter response. The handles still adjust the receive filter. Other slices keep their receive traces. The receive response returns after transmission if enabled.
+
 ### Read the needle meters
 
 New **ANAN multi meter** and **Cross needle** items use a cream **Classic dial**. Select **Dark mode** for brushed charcoal on the ANAN or black brushed alloy with a polished lower edge on the Cross needle. For an existing layout, enable **Classic dial** in the meter’s **Contents** properties to switch faces. Clear it to restore the previous face.
 
-The **ANAN multi meter** shows the selected group’s pointers on a common pivot. With the standard bindings, receive shows signal strength and voltage. During transmit, click the group name to cycle through power and SWR, compression, ALC, current and all transmit readings. A parked pointer with two dashes in the readout has no measurement yet.
+The **ANAN multi meter** shows the selected group’s pointers on a common pivot. With the standard bindings, receive shows signal strength and voltage. During transmit, click the group name to cycle through power and SWR, compression, ALC, current and all transmit readings. A parked pointer with two dashes in the readout has no measurement yet. The pointers move between readings without changing the measured peaks. For a compact dial, put it alone in a vertical stack, turn off Auto height and hide the title and readout.
 
 With the standard **Cross needle** bindings, red reads forward watts and blue reads reflected watts. Both follow the active output. With an RF2K-S connected and in Operate, both readings come from the amplifier. With the amplifier in Standby or disconnected, both come from the radio. Power Genius takes priority in Operate and shows forward watts only because it supplies no measured reverse watts here. The separate **Reverse Power** binding continues to show radio power.
 

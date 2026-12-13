@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original. Remote daemon R3 receive display wiring.
 // Modification history (NereusSDR):
+//   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-04: Pan container plan phase 3 (decision D4): a pan shown
 //               nowhere (PanadapterStack::isPanShown) is left out of the
 //               wanted displays, so its subscription is released and the
@@ -9381,7 +9383,8 @@ void RemoteMediaController::presentDueDisplay()
                     || item.frame.waterfallDbm.size() != given.codec.waterfallSamples) {
                     continue;
                 }
-                if (item.kind == RemoteDisplayPresenter::Kind::Frame) {
+                const bool wholeFrame = item.kind == RemoteDisplayPresenter::Kind::Frame;
+                if (wholeFrame) {
                     if (item.frame.traceDbm.size() != given.codec.traceSamples) {
                         continue;
                     }
@@ -9391,8 +9394,8 @@ void RemoteMediaController::presentDueDisplay()
                 emit miniDisplayFrame(mini.miniSliceId, mini.lastMiniTrace,
                     item.frame.waterfallDbm, given.exactCentreHz,
                     given.exactSpanHz, mini.transmit,
-                    item.kind == RemoteDisplayPresenter::Kind::Frame
-                        ? item.frame.waterfallAdvance : true);
+                    wholeFrame ? item.frame.waterfallAdvance : true,
+                    wholeFrame && item.measurementCurrent);
                 if (!self || d->connectionId != connectionId) { return; }
                 ++d->frames;
                 emit displayFrameReceived(id);

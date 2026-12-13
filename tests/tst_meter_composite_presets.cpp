@@ -1,5 +1,7 @@
 // no-port-check: Independent numeric oracles and real native rendering fixtures.
 // Modification history (NereusSDR):
+//   2026-12-13 - Check intermediate dial positions and preserve sampled readings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Check the black alloy cross dial. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - A new clock face's time is its largest text (Thetis's
 //                 renderClock proportions). J.J. Boyd (KG4VCF), AI-assisted
@@ -633,6 +635,41 @@ private slots:
             }
         }
         QCOMPARE(face.serialize(),saved);
+    }
+    void ananPointerMovesBetweenSamples()
+    {
+        MeterWidget meter;
+        auto* face = new AnanMultiMeterItem(&meter);
+        meter.addItem(face);
+        const QString saved = face->serialize();
+        face->pushBindingValue(face->bindingId(), -110);
+        face->advanceMeter(0);
+        const double first = face->channelValue(0);
+        QCOMPARE(face->displayedNeedleValue(0), first);
+        QVector<double> positions;
+        connect(face, &CompositePresetItem::needleMoved, &meter, [&] {
+            positions.append(face->displayedNeedleValue(0));
+        });
+        face->pushBindingValue(face->bindingId(), -50);
+        face->advanceMeter(120);
+        const double target = face->channelValue(0);
+        const double peak = face->channelPeak(0);
+        QVERIFY(first < target);
+        QCOMPARE(face->displayedNeedleValue(0), first);
+        QTRY_COMPARE(face->displayedNeedleValue(0), target);
+        QVERIFY(positions.size() >= 2);
+        QVERIFY(positions.first() > first && positions.first() < target);
+        QVERIFY(std::is_sorted(positions.cbegin(), positions.cend()));
+        QCOMPARE(face->channelValue(0), target);
+        QCOMPARE(face->channelPeak(0), peak);
+        face->pushBindingValue(face->bindingId(), -115);
+        face->advanceMeter(240);
+        QVERIFY(face->channelValue(0) < target);
+        face->resetForTxTransition(true);
+        QVERIFY(!face->channelHasReading(0));
+        QCOMPARE(face->displayedNeedleValue(0), face->channelValue(0));
+        face->resetForTxTransition(false);
+        QCOMPARE(face->serialize(), saved);
     }
     void ananReadoutGeometryReservesOnlyPaintedRows() {
         AnanMultiMeterItem face;

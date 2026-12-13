@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - The Roundtable inspector's grip zooms it: a resize lines it
 //                up again by its new width (updateRoundtableInspectorSpot),
 //                and each workspace profile keeps its own size
@@ -2089,6 +2091,7 @@ struct MainWindow::MiniProducer {
     quint64 streamEpoch{0};
     int binCount{0};
     QElapsedTimer cadence;
+    qint64 nextTraceNs{0};
     RadioModel::FilterResponse filterResponse;
     int responseTaps{0};
     int filterLow{0};
@@ -11095,7 +11098,8 @@ void MainWindow::dispatchFftFrameToPans(int streamIndex,
         // RF window at twice MaxFilterWidth (console.cs:13221 = 10000 Hz).
         constexpr double kMiniRxSpanHz = 20'000.0;
         constexpr int kMiniPixels = FilterDisplayItem::kSpectrumPixels;
-        constexpr int kMiniFramePeriodMs = 1000 / 30;
+        constexpr qint64 kMiniFrameNs = 1'000'000'000LL / 30;
+        constexpr qint64 kJitterNs = kMiniFrameNs / 20;
         for (auto& [sliceId, producer] : m_miniProducers) {
             SliceModel* slice = producer->slice;
             if (!slice || slice->streamIndex() != streamIndex
@@ -11165,8 +11169,14 @@ void MainWindow::dispatchFftFrameToPans(int streamIndex,
                 producer->streamEpoch = slice->streamEpoch();
                 producer->binCount = binsLinear.size();
             }
-            if (producer->cadence.isValid()
-                && producer->cadence.elapsed() < kMiniFramePeriodMs) { continue; }
+            // Keep a 30 Hz schedule across slightly early callbacks. Restarting a
+            // stopwatch every frame can turn a 32 ms / 35 ms pair into 15 Hz.
+            if (!producer->cadence.isValid()) {
+                producer->cadence.start();
+                producer->nextTraceNs = 0;
+            }
+            const qint64 nowNs = producer->cadence.nsecsElapsed();
+            if (nowNs + kJitterNs < producer->nextTraceNs) { continue; }
             const auto [firstBin, lastBin] = SpectrumReducer::visibleBinRange(
                 binsLinear.size(), config);
             if (lastBin < firstBin) {
@@ -11185,7 +11195,8 @@ void MainWindow::dispatchFftFrameToPans(int streamIndex,
                 clearMiniSlice(sliceId);
                 continue;
             }
-            producer->cadence.restart();
+            producer->nextTraceNs = (nowNs >= producer->nextTraceNs + kMiniFrameNs
+                ? nowNs : producer->nextTraceNs) + kMiniFrameNs;
             presentMiniFrame(sliceId, trace, waterfall, centreHz,
                              kMiniRxSpanHz, false, true);
         }
@@ -12328,10 +12339,14 @@ void MainWindow::buildUI()
             [this](int) { watchSlicesForContainers(); });
     connect(m_radioModel, &RadioModel::transmittingChanged, this,
             [this](bool) {
-        for (const auto& [sliceId, producer] : m_miniProducers) {
-            producer->txTrace.clear();
-            producer->txWaterfall.clear();
-            clearMiniSlice(sliceId);
+        // RemoteMediaController invalidates only the slice whose context changes.
+        if (!m_remoteMedia) {
+            for (const auto& [sliceId, producer] : m_miniProducers) {
+                if (producer->slice == m_radioModel->txBoundSlice() || !producer->txTrace.isEmpty()
+                    || !producer->txWaterfall.isEmpty()) {
+                    clearMiniSlice(sliceId);
+                }
+            }
         }
         reconcileMiniDisplays();
     });
@@ -13191,13 +13206,14 @@ void MainWindow::buildUI()
                 if (it == m_miniProducers.end() || it->second->slice != slice) { return; }
                 MiniProducer& producer = *it->second;
                 (waterfall ? producer.txWaterfall : producer.txTrace) = dbm;
-                if (producer.txTrace.size() != 1024 || producer.txWaterfall.size() != 1024) {
+                if (producer.txTrace.size() != FilterDisplayItem::kSpectrumPixels
+                    || (waterfall && producer.txWaterfall.size() != FilterDisplayItem::kSpectrumPixels)) {
                     return;
                 }
                 const TxDisplayView view = feed->miniView();
                 presentMiniFrame(slice->sliceIndex(), producer.txTrace,
                                  producer.txWaterfall, view.centreHz(),
-                                 view.spanHz(), true, waterfall);
+                                 view.spanHz(), true, waterfall, !waterfall);
             };
             connect(feed, &TxDisplayFeed::miniTraceReady, this,
                     [showMiniTx](const QVector<float>& dbm) { showMiniTx(dbm, false); });
@@ -18695,7 +18711,6 @@ void MainWindow::reconcileMiniDisplays()
             if (!pane->isVisible() || id < 0) { continue; }
             SliceModel* source = m_radioModel->sliceById(id);
             if (!source || source->streamIndex() < 0) { continue; }
-            if (m_radioModel->isTransmitting() && source == m_radioModel->txBoundSlice()) { continue; }
             panes[id].append(pane);
             wanted.try_emplace(id);
         }
@@ -18781,9 +18796,8 @@ void MainWindow::reconcileMiniDisplays()
         m_radioModel->setMiniFilterResponseSlices(responseSlices);
     } else if (TxDisplayFeed* feed = m_radioModel->txDisplayFeed()) {
         const SliceModel* tx = m_radioModel->txBoundSlice();
-        // The LongPath pane is RX only. Its presence must never start the TX analyzer.
-        const auto txItems = tx ? wanted.find(tx->sliceIndex()) : wanted.end();
-        feed->setLocalMiniDemand(txItems != wanted.end() && !txItems->second.isEmpty());
+        // The same TX analyzer serves visible filter panes and meter items.
+        feed->setLocalMiniDemand(tx && wanted.contains(tx->sliceIndex()));
     }
 }
 
@@ -18804,7 +18818,7 @@ void MainWindow::clearMiniSlice(int sliceId)
 void MainWindow::presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
                                   const QVector<float>& waterfallDbm,
                                   double centreHz, double spanHz,
-                                  bool transmit, bool advance)
+                                  bool transmit, bool advance, bool freshTrace)
 {
     auto found = m_miniProducers.find(sliceId);
     if (found == m_miniProducers.end() || !m_radioModel) { return; }
@@ -18814,7 +18828,7 @@ void MainWindow::presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
     bool highResolution = !producer.items.isEmpty() && AppSettings::instance().value(
         QStringLiteral("DspOptionsHighResFilterCharacteristics"),
         QStringLiteral("False")).toString() == QLatin1String("True");
-    highResolution = highResolution || producer.needsPaneResponse();
+    highResolution = highResolution || (!transmit && producer.needsPaneResponse());
     // A Thetis-look item showing its characteristic plots the same response.
     for (const auto& item : found->second->items) {
         if (item && item->thetisLook() && item->showCharacteristic()) {
@@ -18845,17 +18859,16 @@ void MainWindow::presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
     }
     for (const auto& pane : producer.panes) {
         if (!pane || pane->sourceSlice() != sliceId || !pane->isVisible()) { continue; }
-        if (transmit) {
-            pane->setMiniTrace({}, 0, 0);
-            continue;
-        }
-        pane->setMiniTrace(traceDbm, centreHz, spanHz);
-        if (pane->showResponse() && pane->hasMiniTrace()) {
+        // A waterfall-only update carries the last trace for a composite meter.
+        // Passing it through again would advance the pane's smoothing twice.
+        if (!freshTrace) { continue; }
+        pane->setMiniTrace(traceDbm, centreHz, spanHz, transmit);
+        if (!transmit && pane->showResponse() && pane->hasMiniTrace()) {
             const auto& curve = producer.filterResponse;
             pane->setResponse(curve.magnitudesDb, curve.startHz, curve.stepHz);
         }
     }
-    if (producer.items.isEmpty()) { return; }
+    if (producer.items.isEmpty() || waterfallDbm.size() != FilterDisplayItem::kSpectrumPixels) { return; }
     const double rxCentre = slice->frequency();
     const double txCentre = transmit ? double(m_radioModel->txFrequencyForSlice(slice)) : rxCentre;
     const auto& tx = m_radioModel->transmitModel();

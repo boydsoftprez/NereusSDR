@@ -1,5 +1,7 @@
 // Ported from Thetis MeterManager.cs [v2.10.3.15].
 // Modification history (NereusSDR):
+//   2026-12-13 - Animate ANAN needles between measured readings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Black alloy cross dial. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Label classic watt scales in plain decimal notation.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -460,6 +462,10 @@ QString CompositePresetItem::typeId() const {
     static const QStringList ids{"meter.powerSwr","meter.ananMulti","meter.crossNeedle","meter.magicEye","meter.signalText","meter.historyGraph","meter.vfoDisplay","meter.clock","meter.contest"}; return ids[int(m_face)];
 }
 void CompositePresetItem::configureDynamics() {
+    if (m_face == Face::Anan) {
+        if (m_motionTimer) { m_motionTimer->stop(); }
+        m_motion.fill(NeedleMotion{}, m_channels.size());
+    }
     m_radioPairConfirmed=false;
     m_crossInput={-1,-1};
     for(Channel& channel:m_channels) { const QJsonObject& c=channel.config; channel.dynamics.configure(c["attack"].toDouble(),c["decay"].toDouble(),c["updateIntervalMs"].toInt(),c["historyMs"].toInt(),c["ignoreHistoryMs"].toInt()); channel.dynamics.reset(channel.calibration.firstKey()-(m_aboveS9 && isReceiveSignalBinding(channel.binding)?20:0)); }
@@ -497,6 +503,7 @@ void CompositePresetItem::pushBindingValue(int binding,double reading) {
                 raw=available ? reading : -1;
             }
             m_channels[i].dynamics.push(reading,available);
+            if (!available && m_face == Face::Anan) { m_motion[i] = {}; }
             if(m_face==Face::Anan && bindingSupport(binding)==BindingSupport::Unknown && hadReading!=m_channels[i].dynamics.hasReading()) { markPresentationDirty(true); }
             if(i==0) { m_value=reading; }
         }
@@ -511,6 +518,7 @@ void CompositePresetItem::setBindingUnavailable(int binding,const QString& reaso
             if(binding==(i==0?bindingId():m_channels[i].binding)) {
                 const bool hadReading=m_channels[i].dynamics.hasReading();
                 m_channels[i].dynamics.push(0,false);
+                if (m_face == Face::Anan) { m_motion[i] = {}; }
                 if(m_face==Face::Anan && bindingSupport(binding)==BindingSupport::Unknown && hadReading) { markPresentationDirty(true); }
             }
         }
@@ -522,10 +530,45 @@ void CompositePresetItem::setBindingSupport(int binding,BindingSupport support) 
     if (m_face==Face::Cross && readingBindings().contains(binding)) { m_radioPairConfirmed=false; }
     for(int i=0;i<m_channels.size();++i) {
         if(readsOwnSource(i)) { continue; }
-        if(binding==(i==0?bindingId():m_channels[i].binding)) { m_channels[i].dynamics.push(0,false); }
+        if (binding == (i == 0 ? bindingId() : m_channels[i].binding)) {
+            m_channels[i].dynamics.push(0,false);
+            if (m_face == Face::Anan) { m_motion[i] = {}; }
+        }
     }
     markPresentationDirty(true);
 }
+double CompositePresetItem::displayedNeedleValue(int index) const
+{
+    if (index < 0 || index >= m_channels.size()) { return 0.0; }
+    const auto& dynamics = m_channels[index].dynamics;
+    if (index >= m_motion.size() || !m_motion[index].ready || !dynamics.hasReading()) {
+        return dynamics.value();
+    }
+    return m_motion[index].shown;
+}
+
+void CompositePresetItem::animateNeedles()
+{
+    bool moving = false;
+    bool changed = false;
+    for (int i = 0; i < m_motion.size(); ++i) {
+        auto& motion = m_motion[i];
+        if (!motion.elapsed.isValid()) { continue; }
+        const auto& dynamics = m_channels[i].dynamics;
+        if (!dynamics.hasReading() || !channelVisible(i)) {
+            motion = {};
+            continue;
+        }
+        const double fraction = qMin(1.0, double(motion.elapsed.elapsed()) / motion.durationMs);
+        motion.shown = std::lerp(motion.start, dynamics.value(), fraction);
+        changed = true;
+        if (fraction >= 1.0) { motion.elapsed.invalidate(); }
+        else { moving = true; }
+    }
+    if (!moving) { m_motionTimer->stop(); }
+    if (changed) { emit needleMoved(); }
+}
+
 bool CompositePresetItem::advanceMeter(qint64 now) {
     bool changed=false;
     // A restarted presentation clock cannot retain samples from its future.
@@ -536,7 +579,38 @@ bool CompositePresetItem::advanceMeter(qint64 now) {
     }
     const auto oldSize=m_samples.size(); m_samples.removeIf([&](const Sample& sample) { return now-sample.time>=m_config["historyMs"].toInt(); }); changed=(m_samples.size()!=oldSize) || changed;
     const auto oldSize2=m_samples2.size(); m_samples2.removeIf([&](const Sample& sample) { return now-sample.time>=m_config["historyMs"].toInt(); }); changed=(m_samples2.size()!=oldSize2) || changed;
-    for(Channel& channel:m_channels) { changed=channel.dynamics.advance(now) || changed; }
+    for (int i = 0; i < m_channels.size(); ++i) {
+        Channel& channel = m_channels[i];
+        const double before = channel.dynamics.value();
+        changed = channel.dynamics.advance(now) || changed;
+        if (m_face != Face::Anan) { continue; }
+        auto& motion = m_motion[i];
+        if (!channelVisible(i) || !channel.dynamics.hasReading()) {
+            motion = {};
+            continue;
+        }
+        // Only the pointer interpolates. Readouts, peaks and the history fan
+        // keep their sampled values. Start a new source at its first reading.
+        const double target = channel.dynamics.value();
+        constexpr int kFrameMs = 33; // SMeterWidget::kNeedleAnimationIntervalMs
+        const int interval = channel.config["updateIntervalMs"].toInt();
+        if (!motion.ready || interval <= kFrameMs || !receivers(SIGNAL(needleMoved()))) {
+            motion.elapsed.invalidate();
+            motion.shown = target;
+            motion.ready = true;
+        } else if (before != target) {
+            motion.start = motion.shown;
+            motion.durationMs = qMin(interval, 3 * kFrameMs);
+            motion.elapsed.start();
+            if (!m_motionTimer) {
+                m_motionTimer = new QTimer(this);
+                m_motionTimer->setTimerType(Qt::PreciseTimer);
+                m_motionTimer->setInterval(kFrameMs);
+                connect(m_motionTimer, &QTimer::timeout, this, &CompositePresetItem::animateNeedles);
+            }
+            if (!m_motionTimer->isActive()) { m_motionTimer->start(); }
+        }
+    }
     if (m_face==Face::Cross) {
         const bool guides=crossGuidesAvailable();
         if (m_lastCrossGuides!=guides) {
@@ -565,6 +639,7 @@ void CompositePresetItem::resetRxSource()
         if (binding < MeterBinding::SignalPeak || binding > MeterBinding::PbSnr) { continue; }
         if (channelFromMmio(i) || readsOwnSource(i)) { continue; }
         Channel& channel = m_channels[i];
+        if (m_face == Face::Anan) { m_motion[i] = {}; }
         channel.dynamics.reset(channel.calibration.firstKey() - (m_aboveS9 && isReceiveSignalBinding(binding) ? 20 : 0));
         if (i == 0) {
             m_value = kNoMeterReadingDbm;
@@ -596,6 +671,7 @@ void CompositePresetItem::setSecondaryValue(int index,double value) {
     const int binding=m_channels[i].binding;
     const bool hadReading=m_channels[i].dynamics.hasReading();
     m_channels[i].dynamics.push(value,std::isfinite(value));
+    if (m_face == Face::Anan && !std::isfinite(value)) { m_motion[i] = {}; }
     if(m_face==Face::Anan && bindingSupport(binding)!=BindingSupport::Supported && hadReading!=m_channels[i].dynamics.hasReading()) { markPresentationDirty(true); }
 }
 bool CompositePresetItem::trace2Shown() const {
@@ -1416,7 +1492,7 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
             const double minimum=ch.calibration.firstKey();
             const double parked=c["normalisePower"].toBool() ? minimum*powerBasisForChannel(i)/100. :
                 minimum-(m_aboveS9 && isReceiveSignalBinding(i==0 ? bindingId() : ch.binding) ? 20 : 0);
-            const QPointF end=tip(live ? ch.dynamics.value() : parked);
+            const QPointF end=tip(live ? displayedNeedleValue(i) : parked);
             if (faceShadow() && c["shadow"].toBool()) {
                 const QPointF shift(.005*w,.005*w);
                 p.setPen(QPen(QColor(0,0,0,55),width*1.5));
@@ -2122,7 +2198,7 @@ void CompositePresetItem::paintAnan(QPainter& p,const QRectF& outer,bool backgro
                 p.drawLine(pivot,tip-direction*12*scale);
             };
             if(live && config["peakHold"].toBool()) { draw(channel.dynamics.maxHistory(),true); }
-            draw(live?channel.dynamics.value():raw(i,channel.calibration.firstKey()),false);
+            draw(live?displayedNeedleValue(i):raw(i,channel.calibration.firstKey()),false);
             p.restore();
         }
         // Foreground circles follow every channel's edited origin. Coincident

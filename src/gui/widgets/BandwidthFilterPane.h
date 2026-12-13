@@ -70,6 +70,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Slice analyzer and passband editor interfaces.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-07 - Ported in C++20/Qt6 for NereusSDR by J.J. Boyd
@@ -131,7 +133,7 @@ public:
 
     // Beschriftung links oben, „RX1" / „RX2".
     void setLabel(const QString& text);
-    QString label() const { return m_label; }
+    QString label() const { return traceLabel(); }
 
     // Die Farbe dieses Empfaengers. In der Vorlage ist RX1 blau und
     // RX2 gruen — man vergleicht sie, ohne die Beschriftung zu lesen.
@@ -148,7 +150,7 @@ public:
 
     // Wie viel Band die Flaeche zeigt. Die Vorlage zeigt rund 10 kHz.
     void setSpan(int hz);
-    void setMiniTrace(const QVector<float>& bins, double centreHz, double spanHz);
+    void setMiniTrace(const QVector<float>& bins, double centreHz, double spanHz, bool transmit = false);
     void setResponse(const QVector<double>& db, double startHz, double stepHz);
     bool hasMiniTrace() const { return m_hasMiniTrace; }
     bool showResponse() const { return m_showResponse; }
@@ -259,6 +261,8 @@ private:
     QColor  m_accent;
     double  m_vfoHz{0.0};
     bool m_hasMiniTrace{false};
+    bool m_miniTransmit{false};
+    QString traceLabel() const;
     bool m_showResponse{false};
     int m_sourceSlice{-1};
     QVector<double> m_response;

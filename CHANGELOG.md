@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **LongPath Filter passband** follows the detailed transmit spectrum on the
+  transmitting slice. Other slices stay on receive. Waterfall updates no longer
+  move the trace a second time, and local frames tolerate small timing variations.
+- **ANAN multi meter** fits a compact single-meter stack when its title and
+  readouts are hidden. Needles move smoothly between samples while the readings,
+  peaks and calibration keep their existing behavior.
 - **Cross needle** has a black brushed alloy finish under **Classic dial → Dark mode**.
   The SWR grid stays faint and unnumbered until the radio supplies a valid pair.
 - **Cross needle** now takes both readings from the RF2K-S in Operate

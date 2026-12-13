@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-13 - Fit a lone dial to a compact stack without resizing its saved face.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Keep a mixed Metal stack visible when an applet joins it.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-11 - Clip native Metal meters to the scrolling viewport.
@@ -234,6 +236,13 @@ void insertContentWidget(QVBoxLayout* layout, int position, QWidget* widget)
     if (stackFills(widget)) {
         layout->setStretch(layout->indexOf(widget), 1);
     }
+}
+bool isDialOnlyAnan(const MeterItem* item)
+{
+    const auto* face = qobject_cast<const CompositePresetItem*>(item);
+    if (!face || face->typeId() != QLatin1String("meter.ananMulti")) { return false; }
+    const QJsonObject config = face->configuration();
+    return !config.value("showTitle").toBool(true) && !config.value("showReadout").toBool(true);
 }
 bool isClockFace(const MeterItem* item)
 {
@@ -1278,23 +1287,33 @@ void ContainerContentHost::projectStackRows()
     // the grid's rows fit the view (containerStackGridHeight), so its last
     // shown row is never cut in half. Auto height keeps the preferred rows,
     // the height it grows to.
-    int fittedGridHeight = -1;
+    int fittedHeight = -1;
+    const EntryRow* fittedRow = nullptr;
     if (!m_document.autoHeight) {
         const EntryRow* only = nullptr;
         int shown = 0;
         for (const auto& row : std::as_const(m_rows)) {
             if (row.widget && row.presentationVisible) { ++shown; only = &row; }
         }
-        if (shown == 1 && only->item && only->item->property("containerStackGrid").toBool()) {
-            const int rows = containerStackButtonRows(qobject_cast<const ButtonBoxItem*>(only->item.data()));
+        if (shown == 1 && only->item) {
             const int available = m_scroll->viewport()->height() - margins.top() - margins.bottom()
                 - (m_bannerMenu ? 22 : 0) - headerGap;
-            fittedGridHeight = containerStackGridHeight(rows, available);
-            fixedHeight += fittedGridHeight - only->baseHeight;
+            if (only->item->property("containerStackGrid").toBool()) {
+                const int rows = containerStackButtonRows(qobject_cast<const ButtonBoxItem*>(only->item.data()));
+                fittedHeight = containerStackGridHeight(rows, available);
+            } else if (isDialOnlyAnan(only->item)) {
+                // The face fits its aspect ratio inside the row, including the TX
+                // selector. Centering in a taller, scrolling row crops the dial.
+                fittedHeight = qBound(1, available, only->baseHeight);
+            }
+            if (fittedHeight > 0) {
+                fittedRow = only;
+                fixedHeight += fittedHeight - only->baseHeight;
+            }
         }
     }
     // Workspace preview: header slots still need placing without bar rows.
-    if (responsiveBaseHeight <= 0 && headerGap == 0 && fittedGridHeight < 0) { return; }
+    if (responsiveBaseHeight <= 0 && headerGap == 0 && !fittedRow) { return; }
     double scale = 1.0;
     if (responsiveBaseHeight > 0) {
         // Workspace preview, auto height: the bars scale by the width the
@@ -1328,9 +1347,7 @@ void ContainerContentHost::projectStackRows()
         for (auto& row : m_rows) {
             if (row.widget != meter || !row.item) { continue; }
             int height = row.baseHeight;
-            if (fittedGridHeight > 0 && row.item->property("containerStackGrid").toBool()) {
-                height = fittedGridHeight;
-            }
+            if (&row == fittedRow) { height = fittedHeight; }
             if (qobject_cast<BarPresetItem*>(row.item.data())) {
                 responsiveOffset += row.baseHeight * scale;
                 const int bottom = qRound(responsiveOffset);
@@ -1429,11 +1446,10 @@ int ContainerContentHost::preferredContentHeight() const
         height += m_document.layout == ContentLayout::VerticalStack ? preferredWidgetHeight(row.widget, usableWidth)
             : qBound(row.widget->minimumHeight(), row.widget->sizeHint().height(), row.widget->maximumHeight());
     }
-    // A grid fitted to the view (projectStackRows) still prefers its full
-    // rows: the strip and auto height size the container from this.
+    // Preserve the preferred size of fitted grids and dials for auto height.
     for (const auto& row : m_rows) {
         if (m_document.layout == ContentLayout::VerticalStack && row.widget && row.presentationVisible && row.item
-            && row.item->property("containerStackGrid").toBool()) {
+            && (row.item->property("containerStackGrid").toBool() || isDialOnlyAnan(row.item))) {
             height += row.baseHeight - row.height;
         }
     }

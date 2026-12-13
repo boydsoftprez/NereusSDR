@@ -28,6 +28,7 @@
 #include <QScrollArea>
 #include <limits>
 #include "gui/meters/MeterItem.h"
+#include "gui/meters/presets/CompositePresetItem.h"
 #include "core/AppSettings.h"
 #include "gui/containers/ContainerContentHost.h"
 #include "gui/containers/ContainerControlCatalog.h"
@@ -356,6 +357,42 @@ private slots:
         QVERIFY(host.entryRows()[1].item->property("containerUnsupportedSource").toBool());
         QCOMPARE(host.captureDocument().contents[0].canvasRect,d.contents[0].canvasRect); QCOMPARE(host.captureDocument().contents[1].canvasRect,d.contents[1].canvasRect);
         host.meterSurfaces().first()->updateMeterValue(MeterBinding::TxMic,-20); QVERIFY(!qobject_cast<BarPresetItem*>(host.entryRows()[1].item.data())->hasPrimaryReading());
+    }
+    void dialOnlyAnanFitsCompactStack()
+    {
+        ContainerContentRegistry registry;
+        ContainerContentHost host(registry);
+        ContainerDocument d;
+        d.id = QStringLiteral("dial");
+        d.layout = ContentLayout::VerticalStack;
+        d.autoHeight = false;
+        auto entry = registry.makeEntry(QStringLiteral("meter.ananMulti"));
+        entry.config["properties"] = QJsonObject{{"showTitle", false}, {"showReadout", false},
+                                                  {"faceHeight", 300}, {"classicDial", true}};
+        d.contents = {entry};
+        host.reconcile(d);
+        QCOMPARE(host.meterSurfaces().size(), 1);
+        auto* meter = host.meterSurfaces().first();
+        auto* face = qobject_cast<CompositePresetItem*>(host.entryRows().first().item.data());
+        QVERIFY(face);
+        auto* area = host.findChild<QScrollArea*>();
+        QVERIFY(area);
+        host.resize(374, 184);
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        QTRY_VERIFY(meter->height() <= area->viewport()->height());
+        for (bool tx : {false, true}) {
+            face->resetForTxTransition(tx);
+            const QRectF dial = face->ananNeedleRect(meter->width(), meter->height());
+            QVERIFY(dial.top() < 25);
+            QVERIFY(dial.height() > 140);
+            QVERIFY(dial.bottom() <= area->viewport()->height());
+            QVERIFY(face->ananGroupControlRect(meter->width(), meter->height()).bottom() <= dial.top() + .01);
+        }
+        QCOMPARE(face->preferredFaceHeight(), 300);
+        QCOMPARE(host.preferredContentHeight(), 300);
+        host.resize(374, 420);
+        QTRY_COMPARE(meter->height(), 300);
     }
     // A stack holding one button grid shows whole rows at any height: its
     // rows fit the view when they can, and a view too short for every row

@@ -11996,6 +11996,8 @@ private slots:
         const QList<QVariant>& rowShown = miniFrames.at(rowAt);
         QCOMPARE(rowShown.at(0).toInt(), sliceId);
         QVERIFY(rowShown.at(6).toBool()); // the waterfall advances
+        QVERIFY(!rowShown.at(7).toBool()); // no new trace to smooth
+        QVERIFY(miniFrames.at(wholeAt).at(7).toBool());
         const QVector<float> carried = rowShown.at(1).value<QVector<float>>();
         QCOMPARE(carried.size(), int(context.traceSamples));
         if (agreed) {
