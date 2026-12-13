@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original. Approved common power meter rule.
 // Modification history (NereusSDR):
+//   2026-12-12 - Identify a paired radio source for the cross dial.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-12 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-12 Use the existing shared Core export/import declaration for
 //            the new model and its typed Qt signals across Windows DLLs.
@@ -34,6 +36,7 @@ public:
                    RadioStatus* radio, QObject* parent = nullptr);
     Source source() const { return m_source; }
     bool onAmplifier() const { return m_source != Source::Radio; }
+    bool usesRadio(const RadioStatus* radio) const { return !onAmplifier() && radio && radio == m_radio; }
     double forwardW() const { return m_forwardW; }
     double swr() const { return m_swr; }
     double driveW() const { return m_driveW; }

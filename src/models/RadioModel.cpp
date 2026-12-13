@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Expose the active response tap count to the mini graph.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Publish the display route with its diversity pair.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Preserve the pending TUNE off until a new cycle adopts it.
@@ -11563,6 +11565,13 @@ void RadioModel::setStationDspAssetVersion(int version)
 qint64 RadioModel::dspOptionsLastApplyMs() const
 {
     return m_dspOptionsLastApplyMs;
+}
+
+int RadioModel::filterResponseTapCount(int sliceId) const
+{
+    const SliceModel* slice = sliceById(sliceId);
+    const RxChannel* channel = slice ? rxChannelForSlice(slice->sliceIndex()) : nullptr;
+    return channel ? channel->filterSizeSamples() : 0;
 }
 
 bool RadioModel::filterResponseForStation(int sliceId, bool highResolution,
@@ -25136,12 +25145,12 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     const bool inTx = m_forceTxForTest
                        || (m_moxController
                             && m_moxController->state() == MoxState::Tx);
+    m_radioStatus.setForwardPower(inTx ? fwdWCal : 0.0);
+    m_radioStatus.setReflectedPower(inTx ? revW : 0.0);
     // P2RadioConnection::processHighPriorityStatus delivers both readings per
     // packet. P1RadioConnection::serviceStatusTick can publish latched
     // power on a supply-only update, so its sample age is unknown.
     m_radioStatus.setPowerSampleObserved(inTx && m_lastRadioInfo.protocol == ProtocolVersion::Protocol2);
-    m_radioStatus.setForwardPower(inTx ? fwdWCal : 0.0);
-    m_radioStatus.setReflectedPower(inTx ? revW : 0.0);
     // HL2 reuses the exciter_power C&C bytes for the FPGA temperature
     // ADC, so the same wire bytes mean different things across the
     // family.  Suppress setExciterPowerMw on HL2 so PaValuesPage /

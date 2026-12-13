@@ -381,6 +381,8 @@ private slots:
             {"vfo", [pane] { pane->setVfoFrequency(7192500.0); }},
             {"span", [pane] { pane->setSpan(6000); }},
             {"filter", [pane] { pane->setFilter(-2850, -150); }},
+            {"filter response", [pane] { pane->setResponse({-120, 0, 0, -120}, 0, 1000); }},
+            {"response cleared", [pane] { pane->setResponse({}, 0, 0); }},
             {"hover", [pane] { sendMouse(pane, QEvent::MouseMove, QPoint(xFor(*pane, -150), 60)); }},
             {"drag state", [pane] { sendMouse(pane, QEvent::MouseButtonPress, QPoint(xFor(*pane, -150), 60)); }},
             {"drag end", [pane] { sendMouse(pane, QEvent::MouseButtonRelease, QPoint(xFor(*pane, -150), 60)); }},

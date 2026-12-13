@@ -30,6 +30,20 @@ the font credit does not propagate to this derivative work.
 | `cross-needle.png` | Original NereusSDR artwork designed by J.J. Boyd (KG4VCF) using AI image-generation tooling. 1104×928 PNG. Prior to the compliance remediation this file was a byte-identical placeholder copy of `ananMM.png` (commit `84f77e8`, 2026-04-11); the placeholder was never shipped in a release and has been replaced with this original artwork. No Thetis / OE3IDE skin image was used as input or reference. | J.J. Boyd (KG4VCF) | GPL-2.0-or-later | 2026-04-17 |
 | `cross-needle-bg.png` | Original NereusSDR artwork designed by J.J. Boyd (KG4VCF) using AI image-generation tooling. 1104×928 PNG, same source as `cross-needle.png`; the two files exist so the rendering code's two-layer image path continues to function. | J.J. Boyd (KG4VCF) | GPL-2.0-or-later | 2026-04-17 |
 
+### Procedural Classic dial option (2026-12-12)
+
+The Classic ANAN and Cross Needle faces are original Qt drawing code in
+`src/gui/meters/presets/CompositePresetItem.cpp` by J.J. Boyd (KG4VCF),
+assisted by OpenAI Codex. Thetis meter skins were viewed for visual
+inspiration only. The faces use generated gradients, grain, lettering,
+ticks and paths. They add no bitmaps or extracted artwork. The legacy
+image files in the table above are separate from this drawing code.
+
+Existing Thetis channel settings and calibration tables remain attributed
+in [the port inventory](THETIS-PROVENANCE.md). The alternative Cross Needle
+projection and intersecting SWR guides are NereusSDR geometry derived from
+the power ratio documented in `src/core/RadioStatus.cpp`.
+
 ### Source artwork files
 
 The JPG masters from which the shipping PNGs were exported are

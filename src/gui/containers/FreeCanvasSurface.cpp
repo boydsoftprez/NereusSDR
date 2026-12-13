@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original native QWidget placement and geometry gestures.
 // Modification history (NereusSDR):
+//   2026-12-12 - Keep empty native children hidden until resized.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-10 - setScale: Scale to Window shows the objects scaled; their
 //                 rects stay in the layout's own units and a drag is
 //                 converted back to them. J.J. Boyd (KG4VCF), AI-assisted via
@@ -154,7 +156,9 @@ void FreeCanvasSurface::project(const ContainerDocument& document,const QHash<QS
         const QSize hint=(view->property("freeCanvasHint").isValid()?view->property("freeCanvasHint").toSize():view->sizeHint()).expandedTo(QSize(320,80));
         if(m_active!=entry.id) {leaf.rect=entry.freeCanvasRect().value_or(QRectF(0,fallbackY,hint.width(),hint.height()));}
         fallbackY=leaf.rect.bottom()+kMargin;
-        view->setVisible(entry.visible && (!view->property("freeCanvasEffectiveVisible").isValid() || view->property("freeCanvasEffectiveVisible").toBool()));
+        // Keep the requested visibility separate from suppression of empty native views.
+        const QVariant effective=view->property("freeCanvasEffectiveVisible");
+        leaf.requestedVisible=entry.visible && (!effective.isValid() || effective.toBool());
     }
     placeViews();updateReveal();
 }
@@ -172,12 +176,18 @@ void FreeCanvasSurface::placeViews() {
     for(const QString& id:ids) {
         auto& leaf=m_leaves[id];if(!leaf.view) {continue;}
         const QRect rect(pixels((leaf.rect.x()+m_origin.x())*m_scale),pixels((leaf.rect.y()+m_origin.y())*m_scale),qMax(0,pixels(leaf.rect.width()*m_scale)),qMax(0,pixels(leaf.rect.height()*m_scale)));
+        // Windows may give even a hidden native child a nonempty fallback
+        // size. Keep its empty projection for the bounds and resize corner.
+        if(rect.isEmpty()) {leaf.view->hide();}
         leaf.view->setGeometry(rect);
-        leaf.placed=leaf.view->geometry();leaf.putBacks=0;
+        if(!rect.isEmpty()) {leaf.view->setVisible(leaf.requestedVisible);}
+        leaf.placed=rect.isEmpty()?rect:leaf.view->geometry();leaf.putBacks=0;
     }
     syncPresentation();queuePresentationSync();
 }
-QRect FreeCanvasSurface::projectedBoundary(QWidget* view) const {
+QRect FreeCanvasSurface::projectedBoundary(const Leaf& leaf) const {
+    if(leaf.placed.isEmpty()) {return leaf.placed;}
+    QWidget* view=leaf.view.data();
     if(view->isVisibleTo(this)) {
         QWindow* window=view->windowHandle();QWidget* nativeParent=view->nativeParentWidget();
         if(window && window->isVisible() && nativeParent) {
@@ -207,11 +217,11 @@ void FreeCanvasSurface::syncPresentation() {
         if(!leaf.placed.isNull() && leaf.view->pos()!=leaf.placed.topLeft() && leaf.putBacks<kMaxPutBacks) {
             ++leaf.putBacks;leaf.view->move(leaf.placed.topLeft());
         }
-        const QRect rect=projectedBoundary(leaf.view);leaf.view->raise();
+        const QRect rect=projectedBoundary(leaf);leaf.view->raise();
         // The extent grows by the widget's own geometry, which is set
         // synchronously here: the native window's can still be settling, so
         // reading it made the minimum depend on timing.
-        const QRect placed=leaf.view->geometry();
+        const QRect placed=leaf.placed.isEmpty()?leaf.placed:leaf.view->geometry();
         const int margin=pixels(kMargin*m_scale);
         extent=extent.expandedTo(QSize(placed.x()+placed.width()+margin,placed.y()+placed.height()+margin));
         const bool visible=leaf.view->isVisibleTo(this) && leaf.rect.width()>0 && leaf.rect.height()>0;
@@ -238,7 +248,7 @@ void FreeCanvasSurface::syncPresentation() {
     m_extent=QSizeF(extent);setMinimumSize(extent);
 }
 QRectF FreeCanvasSurface::logicalRect(const QString& id) const {return m_leaves.value(id).rect;}
-QRect FreeCanvasSurface::entryBoundary(const QString& id) const {const auto leaf=m_leaves.value(id);return leaf.view?projectedBoundary(leaf.view):QRect();}
+QRect FreeCanvasSurface::entryBoundary(const QString& id) const {const auto leaf=m_leaves.value(id);return leaf.view?projectedBoundary(leaf):QRect();}
 void FreeCanvasSurface::setScale(double scale) {
     if(!(scale>0.) || std::abs(scale-m_scale)<1e-6) {return;}
     m_scale=scale;placeViews();
@@ -274,7 +284,7 @@ QString FreeCanvasSurface::hoverAt(const QPoint& position) const {
     const int left=WorkspacePreview::enabled()?0:-kGripWidth;
     const int extra=WorkspacePreview::enabled()?0:kCornerSize;
     auto ids=m_leaves.keys();std::sort(ids.begin(),ids.end(),[this](const QString& a,const QString& b){return m_leaves[a].order==m_leaves[b].order?a>b:m_leaves[a].order>m_leaves[b].order;});
-    for(const QString& id:ids) {const auto& leaf=m_leaves[id];if(leaf.view && leaf.view->isVisibleTo(this) && projectedBoundary(leaf.view).adjusted(left,0,extra,extra).contains(position)) {return id;}}
+    for(const QString& id:ids) {const auto& leaf=m_leaves[id];if(leaf.view && leaf.view->isVisibleTo(this) && projectedBoundary(leaf).adjusted(left,0,extra,extra).contains(position)) {return id;}}
     return {};
 }
 void FreeCanvasSurface::mouseMoveEvent(QMouseEvent* event) {

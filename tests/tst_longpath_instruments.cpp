@@ -76,6 +76,7 @@
 #include <optional>
 #include <QAbstractButton>
 #include <QApplication>
+#include <QMouseEvent>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
@@ -523,6 +524,44 @@ private slots:
         QCOMPARE(AmateurBands::containing(14225000.0).name, QStringLiteral("20 m"));
     }
 
+    void miniTraceAndResponseFollowSpan()
+    {
+        BandwidthFilterPane pane;
+        pane.resize(460, 180);
+        pane.setVfoFrequency(14200000);
+        pane.setHasFrequency(true);
+        pane.setFilter(100, 2800);
+        QVector<float> bins(1024, -115);
+        bins[600] = -50;
+        pane.setMiniTrace(bins, 14200000, 20000);
+        QCOMPARE(pane.traceForTest().size(), 512);
+        QCOMPARE(pane.traceForTest().at(344), -50.0f);
+        const QImage plain = pane.grab().toImage();
+        pane.setResponse({-100, 0, 0, -100}, 0, 1000);
+        const QImage overlay = pane.grab().toImage();
+        QVERIFY(plain != overlay);
+        const auto moveTo = [&](int x) {
+            const QPointF pos(x,90);
+            QMouseEvent hover(QEvent::MouseMove,pos,pos,Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(&pane,&hover);
+        };
+        // At 10 kHz span the 100 Hz edge is just right of centre. Its
+        // magnified WDSP response should appear on the opposite side.
+        moveTo(234);
+        const QImage detail = pane.grab().toImage();
+        const QRect inset(20,50,130,75);
+        QVERIFY(detail.copy(inset) != overlay.copy(inset));
+        moveTo(12);
+        QCOMPARE(pane.grab().toImage(),overlay);
+        pane.setResponse({}, 0, 0);
+        QCOMPARE(plain, pane.grab().toImage());
+        pane.setSpan(4000);
+        QVERIFY(pane.traceForTest().isEmpty());
+        pane.setMiniTrace(bins, 14200000, 20000);
+        QCOMPARE(pane.traceForTest().size(), 205);
+        QCOMPARE(*std::max_element(pane.traceForTest().cbegin(), pane.traceForTest().cend()), -50.0f);
+    }
+
     void bandwidthFilterPaneSizes()
     {
         BandwidthFilterPane pane;
@@ -554,6 +593,63 @@ private slots:
         auto* pane = qobject_cast<BandwidthFilterPane*>(widget.get());
         QVERIFY(pane);
 
+        emit pane->editRequested();
+        const auto controls = pane->findChildren<QSpinBox*>();
+        QCOMPARE(controls.size(), 4);
+        controls[1]->setValue(2751);
+        QCOMPARE(slice->filterLow(), 100);
+        QCOMPARE(slice->filterHigh(), 2851);
+        controls[2]->setValue(2900);
+        controls[1]->setValue(2500);
+        QCOMPARE(slice->filterLow(), 400);
+        QCOMPARE(slice->filterHigh(), 2900);
+        slice->setLimitFiltersToSidebands(false);
+        controls[0]->setValue(-200);
+        controls[1]->setValue(3000);
+        QCOMPARE(slice->filterLow(), -200);
+        QCOMPARE(slice->filterHigh(), 2800);
+        slice->setLimitFiltersToSidebands(true);
+        controls[1]->setValue(3001);
+        QCOMPARE(slice->filterLow(), 0);
+        QCOMPARE(slice->filterHigh(), 3001);
+        slice->setLimitFiltersToSidebands(false);
+        slice->setDspMode(DSPMode::LSB);
+        slice->setFilter(-3000, -100);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        emit pane->editRequested();
+        const auto lowerControls = pane->findChildren<QSpinBox*>();
+        QCOMPARE(lowerControls.size(), 4);
+        lowerControls[1]->setValue(2401);
+        QCOMPARE(slice->filterLow(), -2501);
+        QCOMPARE(slice->filterHigh(), -100);
+        QCOMPARE(lowerControls[3]->value(), -1301);
+        lowerControls[2]->setValue(200);
+        lowerControls[1]->setValue(3000);
+        QCOMPARE(slice->filterLow(), -2800);
+        QCOMPARE(slice->filterHigh(), 200);
+        slice->setDspMode(DSPMode::FM);
+        slice->setFilter(-8000, 8000);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        emit pane->editRequested();
+        const auto fm = pane->findChildren<QSpinBox*>();
+        QCOMPARE(fm.size(), 4);
+        for (int centre : {5000, -5000, 0}) {
+            fm[3]->setValue(centre);
+            QCOMPARE(slice->filterLow(), centre - 8000);
+            QCOMPARE(slice->filterHigh(), centre + 8000);
+            QCOMPARE(fm[0]->value(), centre - 8000);
+            QCOMPARE(fm[1]->value(), 16000);
+            QCOMPARE(fm[2]->value(), centre + 8000);
+        }
+        fm[0]->setValue(9000);
+        QCOMPARE(slice->filterLow(), 8000 - SliceModel::kMinFilterWidthHz);
+        QCOMPARE(slice->filterHigh(), 8000);
+        slice->setFilter(-8000, 8000);
+        fm[2]->setValue(-9000);
+        QCOMPARE(slice->filterLow(), -8000);
+        QCOMPARE(slice->filterHigh(), -8000 + SliceModel::kMinFilterWidthHz);
+        slice->setDspMode(DSPMode::USB);
+        slice->setFilter(100, 3100);
         // Centre 9500 for a 3000 Hz passband asks for 8000..11000.
         emit pane->filterCentreChanged(9500);
         QCOMPARE(slice->filterLow(), 7000);

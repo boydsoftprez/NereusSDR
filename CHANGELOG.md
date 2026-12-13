@@ -48,11 +48,31 @@
   (W4KZO).
   ([#866](https://github.com/boydsoftprez/NereusSDR/pull/866),
   [#867](https://github.com/boydsoftprez/NereusSDR/pull/867))
+- **Move the TX panel between containers.** Fixed a crash when a floating
+  window closed after its meters. On Mac, a mic meter and TX controls
+  now stay visible together when you reopen their panel. On Windows,
+  an empty meter in a saved canvas stays hidden until you give it space.
+  ([#881](https://github.com/boydsoftprez/NereusSDR/pull/881))
 - **Add and resize instruments in an open editor.** Fixed a crash when the
   new instrument first draws. The IMD display test now checks a known
   reading after a late resize. Thanks to Brian Sutton (W4KZO).
   ([#855](https://github.com/boydsoftprez/NereusSDR/pull/855),
   [#863](https://github.com/boydsoftprez/NereusSDR/pull/863))
+- **Inspect a filter without zooming the whole band.** The LongPath
+  **Filter passband** can use the receiver’s own spectrum. Choose
+  **Show WDSP filter shape** for the calculated response. Hover over a
+  cutoff in a large panel to inspect the transition. Double-click the
+  plot to pick a preset or edit the edges, width or centre. Changing the
+  display span leaves the receiver bandwidth alone. The Thetis filter
+  also draws its spectrum and waterfall with fewer painting operations.
+- **Read the ANAN and Cross Needle meters.** Choose a cream
+  or charcoal dial. Saved layouts keep their existing faces. Click the
+  group name on the ANAN meter to cycle through transmit readings.
+  The Cross Needle shows forward and reflected watts separately. Wait for
+  the needles to settle and use their crossing to estimate SWR only when
+  the coloured guides are visible. The guides require a direct Protocol 2
+  radio connection so the meter can verify both readings came together.
+
 
 ### Receive
 

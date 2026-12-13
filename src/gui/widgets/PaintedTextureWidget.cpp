@@ -16,6 +16,9 @@
 //                 its outgoing QRhi pointer if that QRhi is destroyed before
 //                 the widget draws again; its destructor crashed on it.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-12 - Retire the old window's callback when the applet moves
+//                 without a window change event. J.J. Boyd (KG4VCF),
+//                 AI-assisted via OpenAI Codex.
 // =================================================================
 #include "gui/widgets/PaintedTextureWidget.h"
 #include "gui/widgets/WidgetDevicePainter.h"
@@ -78,6 +81,7 @@ PaintedTextureWidget::PaintedTextureWidget(QWidget* parent)
 PaintedTextureWidget::~PaintedTextureWidget()
 {
 #ifdef NEREUS_METER_GPU
+    trackCleanupOwner(nullptr);
     unwatchOutgoingRhi();
 #endif
 }
@@ -226,6 +230,7 @@ void PaintedTextureWidget::bindTexture()
 void PaintedTextureWidget::initialize(QRhiCommandBuffer* cb)
 {
     QRhi* r = rhi();
+    trackCleanupOwner(r);
     // QRhiWidget calls this on a resize too, and with another QRhi when the
     // widget has moved into another window (or the device was lost and
     // made again). Resources made for an old QRhi are never drawn with a
@@ -327,6 +332,29 @@ void PaintedTextureWidget::render(QRhiCommandBuffer* cb)
     cb->setVertexInput(0, 1, &vbuf);
     cb->draw(4);
     cb->endPass();
+}
+
+void PaintedTextureWidget::trackCleanupOwner(QRhi* current)
+{
+    // Qt 6.11.0 qwidget.cpp:10834-10838 can omit WindowAboutToChangeInternal
+    // when an ancestor moves. QRhiWidgetPrivate::ensureRhi registers the
+    // widget on the new backing store without removing it from the old one
+    // (qrhiwidget.cpp:501-534, also Qt 6.8.3:487-520). If the applet dies
+    // first, a deferred floating window close then calls a destroyed bar.
+    // Track the owner independently of pipeline creation and device loss.
+    if (m_cleanupOwner == current) {
+        return;
+    }
+    if (m_cleanupOwner) {
+        m_cleanupOwner->removeCleanupCallback(static_cast<QRhiWidget*>(this));
+        m_cleanupOwner->removeCleanupCallback(&m_cleanupOwner);
+    }
+    m_cleanupOwner = current;
+    if (current) {
+        current->addCleanupCallback(&m_cleanupOwner, [this](QRhi*) {
+            m_cleanupOwner = nullptr;
+        });
+    }
 }
 
 void PaintedTextureWidget::watchOutgoingRhi(QRhi* outgoing)

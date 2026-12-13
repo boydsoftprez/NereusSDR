@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Keep click coordinates across a tag layer rebuild.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-30: yourLinesFontAloneRepaintsTheTagChild: a change of your
 //               line's font alone repaints the tag child. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -2329,8 +2331,10 @@ private slots:
         // Frozen: grey, and the stripes stop.
         pan.widget.setRoundtableTags({tag}, RoundtableTagDisplay::Frozen);
         const QImage frozen = pan.draw();
-        QVERIFY(!hasColorOrBlend(frozen, hit->rect, QColor(0xe0, 0x6c, 0x6e)));
-        QVERIFY(!hasColorOrBlend(frozen, hit->rect, QColor(0x3a, 0x1a, 0x1b)));
+        const auto* frozenHit = hitFor(pan.widget, tag.roomId);
+        QVERIFY(frozenHit);
+        QVERIFY(!hasColorOrBlend(frozen, frozenHit->rect, QColor(0xe0, 0x6c, 0x6e)));
+        QVERIFY(!hasColorOrBlend(frozen, frozenHit->rect, QColor(0x3a, 0x1a, 0x1b)));
     }
 
     void eachTagIsSizedToItsOwnText()
@@ -4260,12 +4264,31 @@ private slots:
         pan.draw();
         const auto* fold = hitFor(pan.widget, tag.roomId);
         QVERIFY(fold != nullptr && fold->folded);
+        // The overlay refresh rebuilds the hit list. Keep the point the
+        // operator clicked, then check that DUP kept the fold under it.
+        const QPoint foldClick = fold->rect.center();
         pan.widget.setMoxOverlay(true);
+        const auto* keyedFold = hitFor(pan.widget, tag.roomId);
+        QVERIFY(keyedFold && keyedFold->folded);
+        QCOMPARE(keyedFold->rect.center(), foldClick);
+        const QStringList expectedRooms = keyedFold->roomIds;
+        connect(&pan.widget, &SpectrumWidget::roundtableFoldClicked, &pan.widget,
+                [&](const QStringList& rooms) {
+            // A direct slot may reposition the inspector before reading
+            // the rooms again. Detect a borrowed reference before relayout.
+            const auto* current = hitFor(pan.widget, tag.roomId);
+            QVERIFY(current);
+            QVERIFY(&rooms != &current->roomIds);
+            pan.widget.setRoundtableInspectorRect(QRect(900, 200, 280, 200));
+            QCOMPARE(rooms, expectedRooms);
+        });
         QSignalSpy folds(&pan.widget, &SpectrumWidget::roundtableFoldClicked);
-        QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, fold->rect.center());
+        QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, foldClick);
         QCOMPARE(folds.size(), 1);
+        QCOMPARE(folds.first().first().toStringList(), expectedRooms);
         QCOMPARE(read.size(), 2);
         QCOMPARE(tuned.size(), 0);
+        QCOMPARE(plainTune.size(), 0);
         QVERIFY(pan.widget.findChild<QMenu*>(QStringLiteral("roundtableFoldMenu")) == nullptr);
     }
 

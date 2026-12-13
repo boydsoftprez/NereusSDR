@@ -8,11 +8,175 @@
 #include "core/RadioStatus.h"
 #include "gui/meters/MeterPoller.h"
 #include "gui/meters/MeterWidget.h"
+#include "gui/meters/presets/CrossNeedleItem.h"
 #include "gui/meters/MeterItem.h"
 using namespace NereusSDR;
 class TstMainPowerMeterPoller : public QObject {
     Q_OBJECT
 private slots:
+    void crossGuidesRequireTheSameRadioAndFreshPower()
+    {
+        AmplifierModel amp;
+        RfKitModel rf;
+        RadioStatus radio;
+        MainPowerMeter meter(&amp, &rf, &radio);
+        MeterPoller poller;
+        MeterWidget widget;
+        auto* cross = new CrossNeedleItem(&widget);
+        cross->applyNewItemDefaults();
+        widget.addItem(cross);
+        poller.setRadioStatus(&radio);
+        poller.setMainPowerMeter(&meter);
+        poller.rescalePowerMeters(100);
+        poller.addTarget(&widget);
+        poller.setInTx(true);
+        QVERIFY(!cross->crossGuidesAvailable());
+        radio.setForwardPower(65);
+        radio.setReflectedPower(3.5);
+        radio.setPowerSampleObserved(true);
+        qint64 clock = 0;
+        poller.setMonotonicSourceForTest([&clock] { return clock; });
+        QVERIFY(QMetaObject::invokeMethod(&poller, "poll", Qt::DirectConnection));
+        QVERIFY(cross->crossGuidesAvailable());
+        amp.applyStationValue("forwardPowerW", 100.);
+        amp.applyStationValue("present", true);
+        amp.applyStationValue("operate", true);
+        radio.setForwardPower(10.);
+        radio.setReflectedPower(2.);
+        radio.setPowerSampleObserved(true);
+        for (int tick=1;tick<=60;++tick) { cross->advanceMeter(tick*200); }
+        QVERIFY(cross->channelValue(0)>99.);
+        QVERIFY(!cross->crossGuidesAvailable());
+        amp.applyStationValue("operate", false);
+        cross->advanceMeter(12200);
+        QVERIFY(!cross->crossGuidesAvailable());
+        radio.setPowerSampleObserved(true);
+        clock = 12400;
+        QVERIFY(QMetaObject::invokeMethod(&poller, "poll", Qt::DirectConnection));
+        QVERIFY(cross->channelValue(0)<=10.);
+        QVERIFY(cross->channelPeak(0)<=10.);
+        QVERIFY(cross->crossGuidesAvailable());
+        poller.setRadioStatus(nullptr);
+        QVERIFY(!cross->crossGuidesAvailable());
+    }
+
+    void steadyRadioPairAfterAmplifierAndRebuild()
+    {
+        AmplifierModel amp;
+        RfKitModel rf;
+        RadioStatus radio;
+        MainPowerMeter meter(&amp, &rf, &radio);
+        MeterPoller poller;
+        MeterWidget widget;
+        auto* cross = new CrossNeedleItem(&widget);
+        cross->applyNewItemDefaults();
+        widget.addItem(cross);
+        poller.setRadioStatus(&radio);
+        poller.setMainPowerMeter(&meter);
+        poller.rescalePowerMeters(100);
+        poller.addTarget(&widget);
+        poller.setInTx(true);
+        qint64 clock = 0;
+        poller.setMonotonicSourceForTest([&clock] { return clock; });
+        const auto frame = [&poller, &clock] {
+            clock += 200;
+            QVERIFY(QMetaObject::invokeMethod(&poller, "poll", Qt::DirectConnection));
+        };
+        radio.setForwardPower(65);
+        radio.setReflectedPower(3.5);
+        radio.setPowerSampleObserved(true);
+        frame();
+        QVERIFY(cross->crossGuidesAvailable());
+        amp.applyStationValue("forwardPowerW", 100.);
+        amp.applyStationValue("present", true);
+        amp.applyStationValue("operate", true);
+        frame();
+        QVERIFY(!cross->crossGuidesAvailable());
+        amp.applyStationValue("operate", false);
+        frame();
+        QVERIFY(!cross->crossGuidesAvailable());
+
+        // Protocol 2 repeats both watts unchanged. There is no powerChanged
+        // signal, but the next observed packet is a complete radio pair.
+        QSignalSpy changes(&radio, &RadioStatus::powerChanged);
+        const auto repeat = [&] {
+            radio.setForwardPower(65);
+            radio.setReflectedPower(3.5);
+            radio.setPowerSampleObserved(true);
+            frame();
+            QCOMPARE(changes.count(), 0);
+        };
+        repeat();
+        QVERIFY(cross->crossGuidesAvailable());
+
+        auto* added = new CrossNeedleItem(&widget);
+        added->applyNewItemDefaults();
+        widget.addItem(added);
+        frame();
+        QVERIFY(!added->crossGuidesAvailable());
+        repeat();
+        QVERIFY(added->crossGuidesAvailable());
+        poller.setInTx(false);
+        frame();
+        QVERIFY(!cross->crossGuidesAvailable());
+        QVERIFY(!added->crossGuidesAvailable());
+    }
+
+    void crossGuidesRejectUnpairedUpdates_data()
+    {
+        QTest::addColumn<QString>("scenario");
+        QTest::newRow("invalidated") << QStringLiteral("invalidated");
+        QTest::newRow("pending on session change") << QStringLiteral("session");
+        QTest::newRow("remote SWR only") << QStringLiteral("remote");
+    }
+
+    void crossGuidesRejectUnpairedUpdates()
+    {
+        QFETCH(QString, scenario);
+        RadioStatus radio;
+        MeterPoller poller;
+        MeterWidget widget;
+        auto* cross = new CrossNeedleItem(&widget);
+        cross->applyNewItemDefaults();
+        widget.addItem(cross);
+        QString session = QStringLiteral("first");
+        poller.setSessionIdSource([&session] { return session; });
+        poller.setRadioStatus(&radio);
+        poller.rescalePowerMeters(100);
+        poller.addTarget(&widget);
+        poller.setInTx(true);
+        qint64 clock = 0;
+        poller.setMonotonicSourceForTest([&clock] { return clock; });
+        const auto frame = [&poller, &clock] {
+            clock += 200;
+            QVERIFY(QMetaObject::invokeMethod(&poller, "poll", Qt::DirectConnection));
+        };
+        radio.setForwardPower(65);
+        radio.setReflectedPower(3.5);
+        radio.setPowerSampleObserved(true);
+        frame();
+        QVERIFY(cross->crossGuidesAvailable());
+
+        if (scenario == QStringLiteral("session")) {
+            radio.setPowerSampleObserved(true);
+            session = QStringLiteral("second");
+        } else if (scenario == QStringLiteral("remote")) {
+            // The Core can send one changed property with two stored values.
+            radio.setPowerReadings(65, 3.5, 1.7);
+        } else {
+            radio.setPowerSampleObserved(false);
+        }
+        frame();
+        QVERIFY(!cross->crossGuidesAvailable());
+        if (scenario == QStringLiteral("session")) {
+            QVERIFY(!cross->channelHasReading(0));
+            QVERIFY(!cross->channelHasReading(1));
+        }
+        radio.setPowerSampleObserved(true);
+        frame();
+        QVERIFY(cross->crossGuidesAvailable());
+    }
+
     void powerGeniusSamplesAreIndependentDuringTransmit()
     {
         AmplifierModel amp;
