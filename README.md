@@ -56,8 +56,9 @@ for bug reports and feature requests that need tracking.
 **Current desktop and Core release is 2026.12.1.** Get the packages from
 [GitHub Releases](https://github.com/boydsoftprez/NereusSDR/releases).
 Update both ends together. Start at low volume because a new receiver can
-sound louder. See the [release notes](CHANGELOG.md) for test limits and
-the changes coming in the separate iPhone and iPad update.
+sound louder. See the [release notes](CHANGELOG.md) for test limits.
+For iPhone and iPad, get build 10837 or later through
+[TestFlight](https://testflight.apple.com/join/61K3p3xn).
 
 ## What's new in 2026.12.0
 
@@ -141,8 +142,8 @@ the changes coming in the separate iPhone and iPad update.
 [its release page](https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.11.0).
 The earlier signed 2026.10.2-rc1 tag is preserved. Read the
 [upgrade note](https://nereussdr.com/guides/upgrading-to-2026.11.0.html)
-before updating a station. Update the Core and desktop together. The separate
-phone app, version 2026.10.1 build 9645, is in TestFlight testing. The new
+before updating a station. Update the Core and desktop together. The accompanying
+TestFlight build was 2026.10.1 (9645). The new
 remote display format needs an updated Core and client; audio-aligned RX
 meters need the updated Core and desktop; remote CW start needs an updated
 Core and client. Older peers can still connect. Record checks on the
@@ -340,8 +341,8 @@ receiver setup to the phone. It follows the same pairing, receiver ownership
 and transmit-holder rules as the desktop.
 The Core continues processing the radio while you operate from the phone.
 
-The mobile app is delivered separately through its own TestFlight/App Store
-process. Desktop/Core packages do not install it. See [mobile setup](https://nereussdr.com/manual/06-iphone-connect.html)
+Install the mobile app separately through [TestFlight](https://testflight.apple.com/join/61K3p3xn).
+See [mobile setup](https://nereussdr.com/manual/06-iphone-connect.html)
 and [mobile operation](https://nereussdr.com/manual/07-iphone-operate.html) for the console workflow.
 
 ### Reach your station from another network
