@@ -36,6 +36,29 @@ together, from the first connection to shared stations, digital modes and
 accessories. Join Discord for questions and discussion; use GitHub Issues
 for bug reports and feature requests that need tracking.
 
+## What's new in 2026.12.1
+
+- **Arrange your workspace.** Start with a Blank Canvas, add a panadapter
+  inside a container or drag Roundtable off the pan. New panels look for
+  room. Use **Tidy Canvas** when you want to rearrange existing panels.
+- **Hear and see the same diversity mix.** The affected pan, waterfall and
+  Max Bin meter follow the combined signal. You can also set defaults for
+  new slices, save AGC-T per band and use Zero Beat on a steady tone.
+- **Trace your audio.** Open **Tools > Audio Chain…** to check levels.
+  Use the local **TX Audio Check** to inspect a microphone off the air.
+  The optional audio guards leave your saved gains alone.
+- **Connect station equipment.** Choose individual controllers and send
+  USB band data from this computer or a paired Core. The native HF-Auto
+  meter reads the tuner on Windows, macOS and Linux. The
+  [equipment checks](docs/guides/upgrading-to-2026.12.1.md) explain how
+  to compare readings and outputs on real hardware.
+
+**Current desktop and Core release is 2026.12.1.** Get the packages from
+[GitHub Releases](https://github.com/boydsoftprez/NereusSDR/releases).
+Update both ends together. Start at low volume because a new receiver can
+sound louder. See the [release notes](CHANGELOG.md) for test limits and
+the changes coming in the separate iPhone and iPad update.
+
 ## What's new in 2026.12.0
 
 - **Recordings, a voice keyer and the Digital Spectrum Recorder.** Record a
@@ -55,14 +78,6 @@ for bug reports and feature requests that need tracking.
 - **Smoother waterfall on Windows**, TX profile export and import, PureSignal
   on two-receiver ANAN-10E and ANAN-100B radios, and more. The
   [release notes](CHANGELOG.md) list every change, including the phone app.
-
-**Current release: 2026.12.0.** Download the desktop and Core packages from
-[the release page](https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.12.0).
-Update the Core and desktop together; recordings and the Digital Spectrum
-Recorder need the 2026.12.0 Core. The phone app is delivered separately, and its
-changes in the release notes reach phones and iPads with its next build. Read the
-[2026.12.0 upgrade note](https://nereussdr.com/guides/upgrading-to-2026.12.0.html)
-first.
 
 ## What's new in 2026.11.1
 

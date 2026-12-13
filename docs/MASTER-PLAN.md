@@ -6,7 +6,17 @@ NereusSDR is an independent cross-platform SDR client deeply informed by the wor
 
 ---
 
-## Latest stable release: 2026.12.0
+## Latest stable release: 2026.12.1
+
+2026.12.1 adds panadapters in containers, workspace placement and scaling,
+new slice defaults, per-band AGC-T, a combined diversity display, Zero Beat,
+audio inspection, independent controllers, USB band output and the read-only
+HF-Auto meter. Update the Core and desktop together. See the
+[upgrade checklist](guides/upgrading-to-2026.12.1.md) for receive level
+changes and hardware checks. The iPhone and iPad changes in the
+[release notes](../CHANGELOG.md) ship with a separate app update.
+
+### 2026.12.0
 
 2026.12.0 follows 2026.11.1 with recordings, a voice keyer and the Digital
 Spectrum Recorder on the Core, QRZ lookup with Turn beam, the Roundtable strip

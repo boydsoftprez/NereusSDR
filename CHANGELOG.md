@@ -1,6 +1,24 @@
 # Changelog
 
-## [Unreleased]
+## [2026.12.1] - 2026-12-12
+
+Update the Core and desktop together. Start with the speaker volume low.
+A receiver with no saved AGC-T threshold now keeps its configured gain,
+which can make it louder. Explicit settings, including −20, still apply.
+The iPhone and iPad changes arrive separately with the next mobile build.
+
+**Hardware checks still open.** We tested HF-Auto with simulated reports
+and replay, USB band output with a simulated adapter and diversity with
+two generated signals. We still need checks against a physical tuner,
+the adapter pins and a two-antenna 7000DLE. Follow the equipment checks
+below before relying on readings or connecting external equipment.
+
+**Known limits.** DeepFilterNet noise reduction remains unavailable in
+the Intel Mac package. At 1200 px on Linux the disconnected message can
+still be clipped. Use **Click to connect** in the bottom bar to open
+Connections.
+
+[Upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.1/docs/guides/upgrading-to-2026.12.1.md) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
 
 ### Workspaces and instruments
 
@@ -12,6 +30,10 @@
   ([#850](https://github.com/boydsoftprez/NereusSDR/pull/850),
   [#862](https://github.com/boydsoftprez/NereusSDR/pull/862),
   [#853](https://github.com/boydsoftprez/NereusSDR/pull/853))
+- **Keep the selected Roundtable group.** When several groups share a
+  marker, opening the inspector keeps the group you clicked even if
+  the display redraws immediately.
+  ([#881](https://github.com/boydsoftprez/NereusSDR/pull/881))
 - **Fit panels to your screen.** New panels look for open space and leave
   room for the pan controls and S-meter labels. Opening a saved workspace
   leaves its arrangement alone. **Containers > Tidy Canvas** rearranges
@@ -251,6 +273,11 @@ Update the desktop and Core together for remote readings and controls.
 
 ### Rotor
 
+- **Type a serial port path directly.** On Linux you can use a stable
+  symlink for a rotor controller. Refresh keeps what you typed and the
+  port list scrolls when it is longer than the screen.
+  ([#836](https://github.com/boydsoftprez/NereusSDR/issues/836))
+
 - **Other programs can turn the rotor.** Tick **Let other programs on this
   computer turn the rotor** in **File > Settings... > CAT & Network > Rotor**
   and GridTracker, N1MM Logger+, Log4OM and other programs that aim a beam
@@ -258,6 +285,14 @@ Update the desktop and Core together for remote readings and controls.
   you choose another).
 
 ### Startup and saved layouts
+
+- On Cinnamon with X11, source builds use the desktop portal by default
+  so an invisible file dialog cannot block the main window. A selected
+  theme takes precedence. AppImages keep the Qt file chooser.
+  ([#700](https://github.com/boydsoftprez/NereusSDR/issues/700))
+- Adding the first meter keeps the container editor's window in place.
+  A retest on the affected Linux setup is still welcome.
+  ([#743](https://github.com/boydsoftprez/NereusSDR/issues/743))
 
 - The title bar reserves room for the profile badge beside **Disconnected.
   Click to connect.** The volume controls can stack sooner to make space.
@@ -277,6 +312,12 @@ Update the desktop and Core together for remote readings and controls.
   ([#842](https://github.com/boydsoftprez/NereusSDR/pull/842),
   [#844](https://github.com/boydsoftprez/NereusSDR/pull/844),
   [#837](https://github.com/boydsoftprez/NereusSDR/pull/837))
+
+### PSK Reporter
+
+- Automated tests no longer send simulated spots to the live service.
+  The app still uses the configured reporting service.
+  ([#829](https://github.com/boydsoftprez/NereusSDR/issues/829))
 
 ### iPhone and iPad app
 
