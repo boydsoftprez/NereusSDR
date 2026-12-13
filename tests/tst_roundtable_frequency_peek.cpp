@@ -15,7 +15,8 @@
 // Modification history (NereusSDR):
 //   2026-12-13: The corner grip zooms it as a whole, on a pan and on a canvas:
 //               words, buttons and hit areas grow with its width, the size is
-//               saved, and a double-click on the grip puts it back to 1x.
+//               saved for each workspace, and a double-click on the grip puts
+//               it back to 1x.
 //               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-09: On macOS, with only the widgets that ask made native (as
 //               main.cpp sets it), the view on a canvas is a native window of
@@ -376,6 +377,42 @@ private slots:
         AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorPos"));
         AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorCanvasPos"));
         AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale"));
+        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale/ws-pan"));
+        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale/ws-canvas"));
+    }
+
+    // Each workspace keeps its own size: zoomed in one, the other is untouched,
+    // and switching back shows each its own, open or not.
+    void eachWorkspaceKeepsItsOwnSize()
+    {
+        Pan pan;
+        pan.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 100);
+        pan.peek->setScaleWorkspace(QStringLiteral("ws-pan"));
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        QSignalSpy resized(pan.peek, &RoundtableFrequencyPeek::resized);
+        pan.peek->setScale(1.5);
+        QCOMPARE(pan.peek->width(), 450);
+
+        // The canvas workspace never was resized: 1x, and resizing it leaves the pan's.
+        pan.peek->setScaleWorkspace(QStringLiteral("ws-canvas"));
+        QVERIFY(std::abs(pan.peek->scale() - 1.0) < 1e-6);
+        QCOMPARE(pan.peek->width(), 300);
+        pan.peek->setScale(0.8);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorScale/ws-pan")).toString(),
+                 QStringLiteral("1.500"));
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorScale/ws-canvas")).toString(),
+                 QStringLiteral("0.800"));
+        QVERIFY(!AppSettings::instance().value(QStringLiteral("Roundtable/InspectorScale")).isValid());
+
+        // Back to the pan's workspace, and a new view there, show 1.5x again.
+        pan.peek->setScaleWorkspace(QStringLiteral("ws-pan"));
+        QVERIFY(std::abs(pan.peek->scale() - 1.5) < 1e-6);
+        QCOMPARE(pan.peek->width(), 450);
+        QCOMPARE(resized.size(), 4);
+        Canvas canvas;
+        canvas.peek->setScaleWorkspace(QStringLiteral("ws-canvas"));
+        QVERIFY(std::abs(canvas.peek->scale() - 0.8) < 1e-6);
     }
 
     // The grip in the corner zooms the whole view: it is the same view at 1.5x,

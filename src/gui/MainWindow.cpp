@@ -12,8 +12,10 @@
 // =================================================================
 // Modification history (NereusSDR):
 //   2026-12-13 - The Roundtable inspector's grip zooms it: a resize lines it
-//                up again by its new width (updateRoundtableInspectorSpot).
-//                Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+//                up again by its new width (updateRoundtableInspectorSpot),
+//                and each workspace profile keeps its own size
+//                (setScaleWorkspace). Brian Sutton (W4KZO), AI-assisted via
+//                Claude Code / Opus 5.5.
 //   2026-12-12 - Bind the audio tools to this window's RX and slice control.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Reset only the affected diversity display input.
@@ -8741,6 +8743,8 @@ void MainWindow::adoptRoundtablePeek(SpectrumWidget* pan)
     if (m_roundtablePeek) { return; }
     auto* peek = new RoundtableFrequencyPeek(pan, host);
     m_roundtablePeek = peek;
+    // Each workspace profile keeps its own size for it.
+    if (m_workspaceProfiles) { peek->setScaleWorkspace(m_workspaceProfiles->activeId()); }
     // On a canvas the view outlives a pan that is deleted or moved; guard the pan.
     const QPointer<SpectrumWidget> guarded(pan);
     connect(peek, &RoundtableFrequencyPeek::hostChanged, this, &MainWindow::rehomeRoundtablePeek, Qt::QueuedConnection);
@@ -15395,6 +15399,10 @@ void MainWindow::setupWorkspaceProfiles()
     }
     connect(m_workspaceProfiles, &WorkspaceProfiles::profileError, this, [this](const QString& error) {
         showToast(tr("Workspace profile: %1").arg(error), ToastSeverity::Warning, 6000);
+    });
+    // The Roundtable inspector shows the size the new workspace keeps.
+    connect(m_workspaceProfiles, &WorkspaceProfiles::activeChanged, this, [this](const QString& id) {
+        if (m_roundtablePeek) { m_roundtablePeek->setScaleWorkspace(id); }
     });
     // Copy to Workspace: every profile but the one on screen.
     m_containerManager->setCopyTargets([profiles = QPointer<WorkspaceProfiles>(m_workspaceProfiles)] {

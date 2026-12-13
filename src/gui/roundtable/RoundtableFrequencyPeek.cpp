@@ -10,8 +10,10 @@
 //   2026-12-13: The grip in the corner zooms it (setScale): it is laid out at
 //               1x and drawn through the painter's scale, its buttons sized and
 //               worded at the scale, and placed, hit and scrolled in 1x units.
-//               Saved in Roundtable/InspectorScale. Brian Sutton (W4KZO),
-//               AI-assisted via Claude Code / Opus 5.5.
+//               Saved in Roundtable/InspectorScale, under the workspace's
+//               id when there is one (setScaleWorkspace), so each workspace
+//               keeps its own size. Brian Sutton (W4KZO), AI-assisted via
+//               Claude Code / Opus 5.5.
 //   2026-12-09: On a canvas it asks for a native window on macOS
 //               (stackAboveNativeViews): with AA_DontCreateNativeWidgetSiblings
 //               (PR 844) it was drawn under the pan's native spectrum view,
@@ -102,7 +104,8 @@ const QColor kRuleColor(0x2a, 0x2a, 0x2e);
 const QString kPositionKey = QStringLiteral("Roundtable/InspectorPos");
 // On a canvas, relative to the pan's top left: it may be left of or above it.
 const QString kCanvasPositionKey = QStringLiteral("Roundtable/InspectorCanvasPos");
-// How big it is drawn, pan and canvas alike: "1.25".
+// How big it is drawn, pan and canvas alike: "1.25". With workspaces, one
+// for each: Roundtable/InspectorScale/<workspace id>.
 const QString kScaleKey = QStringLiteral("Roundtable/InspectorScale");
 constexpr int kGripSize = 14;        // the corner grip, at 1x
 const QColor kGripColor(0x6c, 0x6c, 0x72);
@@ -374,12 +377,46 @@ RoundtableFrequencyPeek::RoundtableFrequencyPeek(QWidget* anchor, QWidget* surfa
             m_dragTopLeft = QPoint(x, y);
         }
     }
-    bool scaleOk = false;
-    const double savedScale = AppSettings::instance().value(kScaleKey).toString().toDouble(&scaleOk);
-    if (scaleOk && std::isfinite(savedScale)) {
-        m_scale = std::clamp(savedScale, kMinScale, kMaxScale);
-    }
+    m_scale = savedScale();
     applyScaleToChildren();
+}
+
+QString RoundtableFrequencyPeek::scaleKey() const
+{
+    return m_scaleWorkspace.isEmpty() ? kScaleKey : kScaleKey + QLatin1Char('/') + m_scaleWorkspace;
+}
+
+double RoundtableFrequencyPeek::savedScale() const
+{
+    bool ok = false;
+    const double saved = AppSettings::instance().value(scaleKey()).toString().toDouble(&ok);
+    return ok && std::isfinite(saved) ? std::clamp(saved, kMinScale, kMaxScale) : 1.0;
+}
+
+void RoundtableFrequencyPeek::setScaleWorkspace(const QString& workspaceId)
+{
+    if (workspaceId == m_scaleWorkspace) {
+        return;
+    }
+    // A resize under way belongs to the workspace it began in.
+    m_gripPressGlobal.reset();
+    m_scaleWorkspace = workspaceId;
+    showScale(savedScale());
+}
+
+void RoundtableFrequencyPeek::showScale(double scale)
+{
+    if (std::abs(scale - m_scale) <= 1e-6) {
+        return;
+    }
+    m_scale = scale;
+    applyScaleToChildren();
+    if (m_open) {
+        refit();
+        update();
+    }
+    emit resized();
+    emit moved();
 }
 
 int RoundtableFrequencyPeek::scaled(int logical) const
@@ -439,19 +476,8 @@ void RoundtableFrequencyPeek::placeGrip()
 void RoundtableFrequencyPeek::setScale(double scale)
 {
     const double clamped = std::clamp(std::isfinite(scale) ? scale : 1.0, kMinScale, kMaxScale);
-    const bool changed = std::abs(clamped - m_scale) > 1e-6;
-    m_scale = clamped;
-    AppSettings::instance().setValue(kScaleKey, QString::number(m_scale, 'f', 3));
-    if (!changed) {
-        return;
-    }
-    applyScaleToChildren();
-    if (m_open) {
-        refit();
-        update();
-    }
-    emit resized();
-    emit moved();
+    AppSettings::instance().setValue(scaleKey(), QString::number(clamped, 'f', 3));
+    showScale(clamped);
 }
 
 void RoundtableFrequencyPeek::gripPressed(const QPoint& global)
@@ -497,7 +523,7 @@ void RoundtableFrequencyPeek::gripReleased()
     }
     m_gripPressGlobal.reset();
     if (std::abs(m_scale - m_gripPressScale) > 1e-6) {
-        AppSettings::instance().setValue(kScaleKey, QString::number(m_scale, 'f', 3));
+        AppSettings::instance().setValue(scaleKey(), QString::number(m_scale, 'f', 3));
         emit moved();
     }
 }
