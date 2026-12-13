@@ -400,7 +400,7 @@ The **ANAN multi meter** shows the selected group’s pointers on a common pivot
 
 With the standard **Cross needle** bindings, the red pointer reads forward watts and blue reads reflected watts. The coloured SWR guides require an in-range pair from the same radio during transmission. Wait for the pointers to settle before estimating SWR from their intersection. The two pointers are smoothed independently. The radio’s reported SWR may use different averaging.
 
-**SWR —** means the intersection cannot be used. Examples include amplifier forward power paired with radio reflected power, a custom sensor, an unavailable or over-range reading, or waiting for a new radio power update after a source or transmit change. A pointer stops at the end of its scale even when the digital value exceeds it.
+A dash beside **SWR** means the intersection cannot be used. The guides are available with a direct Protocol 2 radio connection. Protocol 1 and remote Core updates can repeat an older value for either pointer. Both readings still appear, with the guides off. Examples include amplifier forward power paired with radio reflected power, a custom sensor, an unavailable or over-range reading, or waiting for a new radio power update after a source or transmit change. A pointer stops at the end of its scale even when the digital value exceeds it.
 
 ### Add and tune a Filter Display
 

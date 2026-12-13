@@ -65,6 +65,12 @@ your usual settings after checking. See [diversity on Slice A](../manual/18-pure
    **Containers > Tidy Canvas** fits visible free panels where possible.
    Docked panels and separate windows stay put. Turn on **Scale Canvas to
    Window** if you want the layout to follow window size.
+4. Add **Filter passband** and choose the receiver. In **Contents**,
+   select **Show WDSP filter shape**. The green curve shows the calculated
+   receive filter before notch edits. The other trace shows signals.
+   **Display span (Hz)** changes how much of the band you see. Double-click
+   the plot to edit the receiver’s actual filter.
+
 
 ## Check audio without changing your microphone profile
 
