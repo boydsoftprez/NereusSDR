@@ -9,6 +9,7 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-26 - updateAgcAutoVisuals sets the AUTO badge's style sheet only
 //                 when it changes, so the auto-AGC timer no longer redraws it.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -767,6 +768,13 @@ void RxApplet::ensureRx1PreampToggle()
     holdForListening(m_rx1PreampToggle);
 }
 
+void RxApplet::setCompactDock(bool compact)
+{
+    // Share the antenna row with the mode selector when extra slices
+    // and preamp controls need the height of another row.
+    m_tuningRows->setDirection(compact ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+}
+
 void RxApplet::buildUi()
 {
     // Outer layout: zero margins, zero spacing (title bar flush).
@@ -806,6 +814,9 @@ void RxApplet::buildUi()
             }
         });
     }
+
+    m_tuningRows = new QVBoxLayout;
+    root->addLayout(m_tuningRows);
 
     // ── Row 1: badge | lock | RX ant | TX ant | stretch | filter label ────
     // From AetherSDR RxApplet.cpp lines 243-336
@@ -911,7 +922,7 @@ void RxApplet::buildUi()
 
         row->addStretch(1);
 
-        root->addLayout(row);
+        m_tuningRows->addLayout(row);
     }
 
     // ── Control 6: Mode combo ─────────────────────────────────────────────
@@ -948,7 +959,7 @@ void RxApplet::buildUi()
             const QString name = m_modeCombo->currentText();
             m_slice->setDspMode(SliceModel::modeFromName(name));
         });
-        root->addWidget(m_modeCombo);
+        m_tuningRows->addWidget(m_modeCombo);
     }
 
     // ── Two-column area ───────────────────────────────────────────────────
@@ -3174,8 +3185,10 @@ void RxApplet::syncCopy(RxAntennasSection* section)
     section->rxButton()->setText(m_rxAntBtn->text());
     section->txButton()->setText(m_txAntBtn->text());
     // Through the parts: a copy that hides a button keeps it hidden.
-    section->parts().setDynamicVisible(section->rxButton(), m_rxAntBtn->isVisible());
-    section->parts().setDynamicVisible(section->txButton(), m_txAntBtn->isVisible());
+    // A different applet tab may hide the source. Independent copies
+    // follow capability visibility inside RX, regardless of its ancestors.
+    section->parts().setDynamicVisible(section->rxButton(), m_rxAntBtn->isVisibleTo(this));
+    section->parts().setDynamicVisible(section->txButton(), m_txAntBtn->isVisibleTo(this));
 }
 
 void RxApplet::syncCopy(RxModeSection* section)
@@ -3233,7 +3246,7 @@ void RxApplet::syncCopy(RxAttenuatorSection* section)
         section->stepSpin()->setValue(m_stepAttSpin->value());
     }
     if (section->rx1Preamp()) {
-        const bool show = m_rx1PreampToggle && m_rx1PreampToggle->isVisible();
+        const bool show = m_rx1PreampToggle && m_rx1PreampToggle->isVisibleTo(this);
         section->parts().setDynamicVisible(section->rx1Preamp(), show);
         if (m_rx1PreampToggle) {
             QSignalBlocker block(section->rx1Preamp());
@@ -3258,7 +3271,7 @@ void RxApplet::syncCopy(RxAgcSection* section)
     }
     if (m_agcInfoLabel && section->infoLabel()) {
         section->infoLabel()->setText(m_agcInfoLabel->text());
-        section->parts().setDynamicVisible(section->infoLabel(), m_agcInfoLabel->isVisible());
+        section->parts().setDynamicVisible(section->infoLabel(), m_agcInfoLabel->isVisibleTo(this));
     }
 }
 

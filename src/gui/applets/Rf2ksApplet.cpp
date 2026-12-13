@@ -1,6 +1,7 @@
 // =================================================================
 // src/gui/applets/Rf2ksApplet.cpp  (NereusSDR-native)
 // =================================================================
+//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-05-24  J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude.
 //   Layout patterns from src/gui/applets/AmpApplet.{h,cpp} (which is
 //   an AetherSDR port). The RF-Kit-specific content is original.
@@ -72,6 +73,36 @@
 
 namespace NereusSDR {
 
+void Rf2ksApplet::setCompactDock(bool compact)
+{
+    // Two pairs of the existing slim readouts keep all four live values.
+    // Leave room for the name and value on each face, even if this means
+    // the host must scroll in an unusually narrow dock.
+    for (QBoxLayout* rows : {m_powerRows, m_statusRows}) {
+        rows->setDirection(compact ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    }
+    if (compact) {
+        m_forwardHeight = m_fwdBar->minimumHeight();
+    }
+    m_fwdBar->setCompact(compact);
+    m_fwdBar->setCompactValuePx(compact ? AccessoryReadouts::kSlimValuePx : 0);
+    m_fwdBar->setFixedHeight(compact ? AccessoryReadouts::kSlimRowHeight : m_forwardHeight);
+    for (BarInstrument* bar : {m_fwdBar, m_refBar, m_swrBar, m_tempBar}) {
+        bar->setMinimumWidth(compact ? 138 : 0);
+    }
+    for (QWidget* section : {m_deviceLabel->parentWidget(), m_fwdBar->parentWidget(),
+                             m_tunerStatusLabel->parentWidget()}) {
+        section->layout()->setContentsMargins(compact ? QMargins(4, 0, 4, 0)
+                                                      : QMargins(8, 6, 8, 6));
+        section->layout()->setSpacing(compact ? 1 : -1);
+    }
+    // Leave the full connection and band messages visible and wrapping.
+    for (QLabel* line : {m_bandFollowLabel, m_staleLabel, m_connectionLabel}) {
+        const int bottom = line == m_bandFollowLabel ? 4 : 6;
+        line->setContentsMargins(compact ? QMargins(4, 0, 4, 1) : QMargins(8, 0, 8, bottom));
+    }
+}
+
 Rf2ksApplet::Rf2ksApplet(RadioModel* model, QWidget* parent)
     : AppletWidget(model, parent)
 {
@@ -141,23 +172,27 @@ Rf2ksApplet::Rf2ksApplet(RadioModel* model, QWidget* parent)
     m_fwdBar = AccessoryReadouts::makeLargeBar(
         AccessoryReadouts::forwardPower(), AccessoryReadouts::forwardName(), gaugesWrap);
     m_fwdBar->setAccessibleName(QStringLiteral("Forward power"));
-    gaugesLay->addWidget(m_fwdBar);
+    m_powerRows = new QVBoxLayout;
+    m_powerRows->addWidget(m_fwdBar);
 
     // The RF2K-S reports reflected power itself.
     m_refBar = AccessoryReadouts::makeSlimBar(
         AccessoryReadouts::reflectedPower(), AccessoryReadouts::reflectedName(), gaugesWrap);
     m_refBar->setAccessibleName(QStringLiteral("Reflected power"));
-    gaugesLay->addWidget(m_refBar);
+    m_powerRows->addWidget(m_refBar);
+    gaugesLay->addLayout(m_powerRows);
 
     m_swrBar = AccessoryReadouts::makeSlimBar(
         AccessoryReadouts::swr(), AccessoryReadouts::swrName(), gaugesWrap);
     m_swrBar->setAccessibleName(QStringLiteral("SWR"));
-    gaugesLay->addWidget(m_swrBar);
+    m_statusRows = new QVBoxLayout;
+    m_statusRows->addWidget(m_swrBar);
 
     m_tempBar = AccessoryReadouts::makeSlimBar(
         AccessoryReadouts::temperature(), AccessoryReadouts::temperatureName(), gaugesWrap);
     m_tempBar->setAccessibleName(QStringLiteral("Temperature"));
-    gaugesLay->addWidget(m_tempBar);
+    m_statusRows->addWidget(m_tempBar);
+    gaugesLay->addLayout(m_statusRows);
 
     m_telemetryLabel = new QLabel(gaugesWrap);
     m_telemetryLabel->setStyleSheet(QStringLiteral("color:#9aa5b1; font-size:10px;"));

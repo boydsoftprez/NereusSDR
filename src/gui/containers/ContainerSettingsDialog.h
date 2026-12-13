@@ -340,6 +340,8 @@ private:
     QCheckBox*   m_lockCheck{nullptr};
     QCheckBox*   m_hideTitleCheck{nullptr};   // inverse of titleBarVisible
     QCheckBox*   m_minimisesCheck{nullptr};
+    QCheckBox* m_fitDock = nullptr;
+    QCheckBox* m_tabbedApplets = nullptr;
     QCheckBox*   m_autoHeightCheck{nullptr};
     QCheckBox*   m_clearFloatingCheck{nullptr};
     QCheckBox*   m_hidesWhenRxNotUsedCheck{nullptr};

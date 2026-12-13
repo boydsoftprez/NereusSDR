@@ -41,6 +41,7 @@ class ContainerArrangeController : public QObject
     // Workspace preview: an entry's config, as its widget's own controls
     // changed it (ContentConfigNotifier). A setting, not the arrangement:
     // a locked container accepts it.
+    ArrangeResult setStackOption(const QString& id, const QString& key, bool enabled);
     ArrangeResult setEntryConfig(const QString& entryId, const QJsonObject& config);
     ArrangeResult setAnanOption(const QString& entryId, const QString& key, const QJsonValue& value);
     ArrangeResult removeContainer(const QString& containerId);

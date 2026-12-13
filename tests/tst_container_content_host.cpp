@@ -50,6 +50,15 @@
 #include "gui/containers/ContentPropertyEditor.h"
 #include <QComboBox>
 #include "gui/SMeterWidget.h"
+#include "gui/applets/RxApplet.h"
+#include "gui/applets/Rf2ksApplet.h"
+#include "gui/applets/PhoneCwApplet.h"
+#include "gui/applets/PureSignalApplet.h"
+#include <QScrollBar>
+#include <QTabBar>
+#include <QScopeGuard>
+#include "gui/styles/WorkspacePreview.h"
+#include "gui/applets/TxApplet.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 using namespace NereusSDR;
@@ -357,6 +366,176 @@ private slots:
         QVERIFY(host.entryRows()[1].item->property("containerUnsupportedSource").toBool());
         QCOMPARE(host.captureDocument().contents[0].canvasRect,d.contents[0].canvasRect); QCOMPARE(host.captureDocument().contents[1].canvasRect,d.contents[1].canvasRect);
         host.meterSurfaces().first()->updateMeterValue(MeterBinding::TxMic,-20); QVERIFY(!qobject_cast<BarPresetItem*>(host.entryRows()[1].item.data())->hasPrimaryReading());
+    }
+    void dockControlsCompactAndRestore()
+    {
+        const bool before = WorkspacePreview::enabled();
+        WorkspacePreview::setEnabledForTest(true);
+        const auto restore = qScopeGuard([before] { WorkspacePreview::setEnabledForTest(before); });
+        RadioModel model(RadioModel::Role::Remote);
+        SliceModel slice(0);
+        QWidget parent;
+        RxApplet rx(&slice, &model, &parent);
+        PhoneCwApplet phone(&model, &parent);
+        Rf2ksApplet kit(&model, &parent);
+        PureSignalApplet ps(&model, &parent);
+        TxApplet tx(&model, &parent);
+        const auto check = [&](QWidget* view, QString type, QSize size) {
+            ContainerContentRegistry registry;
+            registry.attachSingleton(type, view);
+            ContainerContentHost host(registry);
+            ContainerDocument d;
+            d.layout = ContentLayout::VerticalStack;
+            d.id = "controls";
+            d.autoHeight = true;
+            d.contents = {registry.makeEntry(type)};
+            host.setContainerHeaderMode(HeaderMode::Hidden);
+            host.reconcile(d);
+            host.resize(size);
+            host.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&host));
+            auto* area = host.findChild<QScrollArea*>();
+            QVERIFY(area);
+            // TX needs more than this dock even at minimum spacing.
+            if (type != "applet:TX") { QTRY_COMPARE(area->verticalScrollBar()->maximum(), 0); }
+            if (type == "applet:RfKit" || type == "applet:pure_signal" || type == "applet:TX") {
+                QTRY_VERIFY(view->property("_nereusDockNaturalHeight").isValid());
+                const int nativeHeight = view->property("_nereusDockNaturalHeight").toInt();
+                // Section layouts invalidate their parents on the next Qt
+                // layout request. TX scrolls in both states, so wait for size.
+                QTRY_VERIFY(view->sizeHint().height() < nativeHeight);
+                const int compactHeight = view->sizeHint().height();
+                d.extensions["autoFit"] = false;
+                host.reconcile(d);
+                QTRY_VERIFY(!view->property("_nereusDockNaturalHeight").isValid());
+                QTRY_VERIFY(area->verticalScrollBar()->maximum() > 0);
+                QTRY_VERIFY(view->sizeHint().height() > compactHeight);
+                d.extensions.remove("autoFit");
+                host.reconcile(d);
+                QTRY_VERIFY(view->property("_nereusDockNaturalHeight").isValid());
+            }
+            host.releaseViews();
+            QVERIFY(!view->property("_nereusDockNaturalHeight").isValid());
+        };
+        check(&rx, "applet:rx", {336,231});
+        check(&phone, "applet:PHCW", {336,296});
+        check(&kit, "applet:RfKit", {304,210});
+        check(&ps, "applet:pure_signal", {288,210});
+        check(&tx, "applet:TX", {368,226});
+    }
+    void dockBarsAndClockFitUntilReadableFloor()
+    {
+        const bool before = WorkspacePreview::enabled();
+        WorkspacePreview::setEnabledForTest(true);
+        const auto restore = qScopeGuard([before] { WorkspacePreview::setEnabledForTest(before); });
+        ContainerContentRegistry registry;
+        ContainerContentHost host(registry);
+        host.setContainerHeaderMode(HeaderMode::Hidden);
+        ContainerDocument d;
+        d.id = "meters";
+        d.layout = ContentLayout::VerticalStack;
+        d.autoHeight = true;
+        for (const auto* type : {"meter.levelerGain", "meter.mic", "meter.cfc", "meter.alc"}) {
+            auto row = registry.makeEntry(type);
+            row.config["properties"] = QJsonObject{{"rowHeight", 72}};
+            d.contents.append(row);
+        }
+        host.resize(264, 210);
+        host.reconcile(d);
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        auto* area = host.findChild<QScrollArea*>();
+        QVERIFY(area);
+        QTRY_VERIFY(host.entryRows().front().height < 72);
+        QTRY_COMPARE(area->verticalScrollBar()->maximum(), 0);
+        for (const auto& row : host.entryRows()) {
+            QVERIFY(row.height >= 50);
+            QCOMPARE(row.baseHeight, 72);
+        }
+        host.resize(264, 124);
+        QTRY_VERIFY(area->verticalScrollBar()->maximum() > 0);
+        QVERIFY(host.entryRows().front().height >= 50);
+        d.contents = {registry.makeEntry("meter.clock"), registry.makeEntry("meter.signalMaxBin"),
+                      registry.makeEntry("meter.swr")};
+        d.autoHeight = false;
+        host.resize(351, 210);
+        host.reconcile(d);
+        QTRY_VERIFY(host.entryRows().front().height < host.entryRows().front().baseHeight);
+        QTRY_COMPARE(area->verticalScrollBar()->maximum(), 0);
+        d.extensions["autoFit"] = false;
+        host.reconcile(d);
+        QTRY_VERIFY(area->verticalScrollBar()->maximum() > 0);
+        // Switching off must also restore a mixed run with no bar rows.
+        d.extensions.remove("autoFit");
+        d.contents = {registry.makeEntry("meter.clock"), registry.makeEntry("meter.ananMulti")};
+        host.reconcile(d);
+        QTRY_VERIFY(host.entryRows().front().height < host.entryRows().front().baseHeight);
+        d.extensions["autoFit"] = false;
+        host.reconcile(d);
+        QTRY_COMPARE(host.entryRows().front().height, host.entryRows().front().baseHeight);
+    }
+    void namedAppletTabsPreserveStackAndSelection()
+    {
+        const bool before = WorkspacePreview::enabled();
+        WorkspacePreview::setEnabledForTest(true);
+        const auto restore = qScopeGuard([before] { WorkspacePreview::setEnabledForTest(before); });
+        QWidget parent;
+        ContainerContentRegistry registry;
+        ContainerDocument d;
+        d.id = "panels";
+        d.layout = ContentLayout::VerticalStack;
+        for (const auto* type : {"applet:TX", "applet:RADE", "applet:roundtable", "applet:roundtable_controls",
+                                  "applet:qrz", "applet:rx"}) {
+            registry.attachSingleton(type, new ProbeApplet(&parent));
+            d.contents.append(registry.makeEntry(type));
+        }
+        d.contents.last().visible = false;
+        ContainerContentHost host(registry);
+        host.setContainerHeaderMode(HeaderMode::Hidden);
+        host.resize(330, 300);
+        host.reconcile(d);
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        auto* tabs = host.findChild<QTabBar*>("containerAppletTabs");
+        QVERIFY(tabs && tabs->isHidden());
+        auto* tx = host.entryRows().at(0).widget.data();
+        QVERIFY(tx && tx->isVisible());
+        d.extensions["tabbedApplets"] = true;
+        host.reconcile(d);
+        QVERIFY(tabs->isVisible());
+        QCOMPARE(tabs->count(), 3);
+        QCOMPARE(tabs->tabText(0), "TX");
+        QCOMPARE(tabs->tabText(1), "Roundtable");
+        QCOMPARE(tabs->tabText(2), "More");
+        QTest::mouseClick(tabs, Qt::LeftButton, {}, tabs->tabRect(1).center());
+        QVERIFY(tx->isHidden());
+        QVERIFY(host.entryRows().at(2).widget->isVisible());
+        QVERIFY(host.entryRows().at(3).widget->isVisible());
+        QVERIFY(host.entryRows().at(5).widget->isHidden());
+        QVERIFY(host.captureDocument().contents.at(0).visible);
+        host.revealApplet("applet:qrz");
+        QCOMPARE(tabs->currentIndex(), 2);
+        QVERIFY(host.entryRows().at(4).widget->isVisible());
+        host.revealApplet("applet:roundtable_controls");
+        QCOMPARE(tabs->currentIndex(), 1);
+        d.contents[1].extensions["tabGroup"] = "Digital";
+        host.reconcile(d);
+        QCOMPARE(tabs->tabText(tabs->currentIndex()), "Roundtable");
+        QCOMPARE(tabs->count(), 4);
+        host.setArrangeActive(true);
+        QVERIFY(tx->isVisible() && tabs->isHidden());
+        host.setArrangeActive(false);
+        QVERIFY(tx->isHidden() && tabs->isVisible());
+        d.contents[2].visible = false;
+        d.contents[3].visible = false;
+        host.reconcile(d);
+        QVERIFY(tx->isVisible());
+        d.extensions.remove("tabbedApplets");
+        host.reconcile(d);
+        QVERIFY(tabs->isHidden());
+        QCOMPARE(host.entryRows().at(0).widget.data(), tx);
+        QVERIFY(host.entryRows().at(1).widget->isVisible());
+        QVERIFY(host.entryRows().at(2).widget->isHidden());
     }
     void dialOnlyAnanFitsCompactStack()
     {

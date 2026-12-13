@@ -98,6 +98,8 @@
 //   2026-10-20 - Integer and Color controls for declared content properties.
 //                 Brian Sutton, AI-assisted via xAI Grok.
 #include "ContentPropertyEditor.h"
+#include "DockPresentation.h"
+#include "gui/styles/WorkspacePreview.h"
 #include "ContainerSettingsDialog.h"
 #include "meter_property_editors/BaseItemEditor.h"
 #include "meter_property_editors/SignalTextItemEditor.h"
@@ -684,6 +686,25 @@ void ContentPropertyEditor::setEntry(const ContentEntry& entry)
     connect(name,&QLineEdit::textEdited,this,[this](const QString& value){m_entry.name=value;publish();});
     auto* visible=new QCheckBox(common); visible->setObjectName("contentVisible"); visible->setChecked(entry.visible); form->addRow(tr("Visible"),visible);
     connect(visible,&QCheckBox::toggled,this,[this](bool value){m_entry.visible=value;publish();});
+    if (WorkspacePreview::enabled() && m_policy == ContentLayout::VerticalStack && entry.typeId.startsWith("applet:")) {
+        auto* group = new QComboBox(common);
+        group->setObjectName("appletTabGroup");
+        group->setEditable(true);
+        group->setInsertPolicy(QComboBox::NoInsert);
+        group->addItems(m_tabGroups);
+        group->setCurrentIndex(-1);
+        group->lineEdit()->setPlaceholderText(DockPresentation::defaultGroup(entry));
+        group->setEditText(entry.extensions.value("tabGroup").toString());
+        group->setToolTip(tr("Choose a group or type a new name. Clear to restore the default. Enable Group applets into tabs to show the tabs."));
+        group->setEnabled(!m_geometryLocked);
+        form->addRow(tr("Tab group"), group);
+        connect(group, &QComboBox::editTextChanged, this, [this](const QString& text) {
+            if (m_geometryLocked || m_loading) { return; }
+            if (text.trimmed().isEmpty()) { m_entry.extensions.remove("tabGroup"); }
+            else { m_entry.extensions.insert("tabGroup", text.trimmed()); }
+            publish();
+        });
+    }
     m_item.reset(m_registry.createMeterItem(entry,nullptr,ContentRenderMode::Preview));
     if(auto* bar=qobject_cast<BarPresetItem*>(m_item.get())) {bar->setContainerFace(m_defaults.value("meterFace").toString("Classic"));}
     if(m_item) {m_hydrated=m_registry.captureMeterItem(*m_item,entry);}

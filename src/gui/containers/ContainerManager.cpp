@@ -3702,6 +3702,7 @@ void ContainerManager::bringAppletOnScreen(const QString& typeId)
         if (!holds) {
             continue;
         }
+        if (auto* host = contentHost(d.id)) { host->revealApplet(typeId); }
         FloatingContainer* form = m_floatingForms.value(d.id);
         if (const ContainerWidget* c = container(d.id); c && c->isFloating() && form && form->isVisible()) {
             keepWindowReachable(d.id);

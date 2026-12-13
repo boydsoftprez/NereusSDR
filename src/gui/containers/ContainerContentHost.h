@@ -69,6 +69,7 @@
 #include <functional>
 class QVBoxLayout;
 class QScrollArea;
+class QTabBar;
 class QMenu;
 namespace NereusSDR {
 class ContainerArrangeController;
@@ -121,6 +122,7 @@ public:
     // Workspace preview: Arrange shows every entry header; the container's
     // header mode decides whether they show outside Arrange (Always only).
     void setArrangeActive(bool active);
+    void revealApplet(const QString& typeId);
     bool arrangeActive() const { return m_arrangeActive; }
     void setContainerHeaderMode(HeaderMode mode);
     // Workspace preview: the height, from the host's top, that the
@@ -174,6 +176,7 @@ private:
     void updateGrips();
     void scheduleStackProjection();
     void projectStackRows();
+    void refreshAppletTabs();
     void addEntryActions(QMenu& menu, const QString& entryId);
     void addAnanActions(QMenu& menu, const EntryRow& row);
     void popOutEntry(const QString& entryId);
@@ -199,6 +202,7 @@ private:
     QVector<QPointer<MeterWidget>> m_meters;
     QVBoxLayout* m_layout = nullptr;
     QWidget* m_body = nullptr;
+    QTabBar* m_tabs = nullptr;
     QScrollArea* m_scroll = nullptr;
     bool m_freeSizing = false;
     double m_zoom = 1.0;

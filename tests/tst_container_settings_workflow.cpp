@@ -38,6 +38,11 @@
 #include <QComboBox>
 #include <QPushButton>
 #include <QCheckBox>
+#include <QScopeGuard>
+#include <QTabBar>
+#include <QMenu>
+#include "gui/styles/WorkspacePreview.h"
+#include "gui/containers/ContainerContentHost.h"
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -452,6 +457,64 @@ private slots:
     }
     QCOMPARE(store.snapshot(),saved);QCOMPARE(poller.targetCountForTest(),0);dialog.reject();
  }
+    void dockAndTabChoicesApplyAndReload()
+    {
+        const bool before = WorkspacePreview::enabled();
+        WorkspacePreview::setEnabledForTest(true);
+        const auto restore = qScopeGuard([before] { WorkspacePreview::setEnabledForTest(before); });
+        QTemporaryDir dir;
+        AppSettings settings(dir.filePath("settings"));
+        ContainerWorkspaceStore store(settings);
+        ContainerContentRegistry registry;
+        QWidget root;
+        QSplitter splitter(&root);
+        ContainerManager manager(&root, &splitter);
+        manager.setWorkspaceAdapter(&store, &registry);
+        WorkspaceDocument workspace;
+        workspace.mainContainerId = "panels";
+        ContainerDocument panel;
+        panel.id = workspace.mainContainerId;
+        panel.layout = ContentLayout::VerticalStack;
+        panel.contents = {registry.makeEntry("applet:TX"), registry.makeEntry("applet:qrz")};
+        workspace.containers = {panel};
+        QCOMPARE(manager.commitWorkspace(workspace, 0).status, CommitStatus::Saved);
+        {
+            ContainerSettingsDialog dialog(manager.container(panel.id), nullptr, &manager);
+            auto* fit = dialog.findChild<QCheckBox*>("fitToDock");
+            auto* tabs = dialog.findChild<QCheckBox*>("tabbedApplets");
+            QVERIFY(fit && fit->isChecked());
+            QVERIFY(tabs && !tabs->isChecked());
+            tabs->click();
+            fit->click();
+            dialog.findChild<QListWidget*>("containerDraftContents")->setCurrentRow(1);
+            auto* group = dialog.findChild<QComboBox*>("appletTabGroup");
+            QVERIFY(group);
+            group->setEditText("Lookup");
+            QVERIFY(store.snapshot().containers.first().extensions.isEmpty());
+            QCOMPARE(dialog.applyDraft().status, CommitStatus::Saved);
+        }
+        ContainerWorkspaceStore reloaded(settings);
+        const auto result = reloaded.load();
+        QVERIFY(result.ok);
+        const auto saved = result.document.containers.first();
+        QVERIFY(!saved.extensions.value("autoFit").toBool(true));
+        QVERIFY(saved.extensions.value("tabbedApplets").toBool());
+        QCOMPARE(saved.contents.last().extensions.value("tabGroup").toString(), "Lookup");
+        auto* host = manager.container(panel.id)->findChild<ContainerContentHost*>();
+        QVERIFY(host);
+        auto* strip = host->findChild<QTabBar*>("containerAppletTabs");
+        QVERIFY(strip && !strip->isHidden());
+        QCOMPARE(strip->tabText(1), "Lookup");
+        QMenu menu;
+        host->addContentsMenu(menu);
+        for (auto* action : menu.actions()) {
+            if (action->text() == "Group applets into tabs") { action->trigger(); }
+        }
+        QTRY_VERIFY(strip->isHidden());
+        const auto updated = store.snapshot().containers.first();
+        QVERIFY(!updated.extensions.contains("tabbedApplets"));
+        QCOMPARE(updated.contents, saved.contents);
+    }
  void completeRowsPropertiesApplyReloadCancelAndInvalidImport() {
     QTemporaryDir dir;AppSettings settings(dir.filePath("settings"));ContainerWorkspaceStore store(settings);ContainerContentRegistry registry;MeterPoller poller;
     QWidget root;QSplitter splitter(&root);ContainerManager manager(&root,&splitter);manager.setWorkspaceAdapter(&store,&registry);manager.setPreviewPoller(&poller);

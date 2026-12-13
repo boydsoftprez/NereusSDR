@@ -477,6 +477,23 @@ ArrangeResult ContainerArrangeController::setEntryVisible(const QString& id, boo
     }
     return commit(d);
 }
+ArrangeResult ContainerArrangeController::setStackOption(const QString& id, const QString& key, bool enabled)
+{
+    auto document = m_store.snapshot();
+    for (auto& container : document.containers) {
+        if (container.id != id) { continue; }
+        const bool fit = key == "autoFit";
+        if (container.locked || container.layout != ContentLayout::VerticalStack
+            || (fit ? container.dockMode != DockMode::PanelDocked : key != "tabbedApplets")) {
+            return failure(tr("This layout option is unavailable"));
+        }
+        if (enabled == fit) { container.extensions.remove(key); }
+        else { container.extensions.insert(key, enabled); }
+        return commit(document);
+    }
+    return failure(tr("Container is unavailable"));
+}
+
 ArrangeResult ContainerArrangeController::setEntryConfig(const QString& id, const QJsonObject& config)
 {
     auto d = m_store.snapshot();

@@ -7,6 +7,7 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-13 — Compact sourced feedback/correction instruments, preserving
 //                 facade actions; J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-04 - Include the coordinator type for Qt 6.4 typed connections;
@@ -153,6 +154,13 @@ void PureSignalApplet::setPureSignal(PureSignal* coordinator)
         m_facade->setCoordinator(coordinator);
     }
     refreshFromFacade();
+}
+
+void PureSignalApplet::setCompactDock(bool compact)
+{
+    layout()->setContentsMargins(compact ? QMargins(4, 2, 4, 2) : QMargins(12, 12, 12, 10));
+    layout()->setSpacing(compact ? 2 : 10);
+    m_instruments->setCompactDock(compact);
 }
 
 void PureSignalApplet::buildUI()
