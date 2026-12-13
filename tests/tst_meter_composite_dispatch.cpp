@@ -113,7 +113,7 @@ private slots:
     }
     void compositeUpdatesPreserveStaticLayers() {
         MeterWidget w; auto* face=new TwoChannel(&w); w.addItem(face);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         w.clearReadingLayerDirtyFlagsForTest();
         w.updateMeterValue(MeterBinding::SignalPeak,-42);
         QVERIFY(!w.backgroundDirtyForTest()); QVERIFY(!w.overlayStaticDirtyForTest()); QVERIFY(w.overlayDynamicDirtyForTest());
