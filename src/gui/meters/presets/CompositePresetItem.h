@@ -189,6 +189,7 @@ public:
     int minimumConfiguredFaceHeight() const;
     QSize minimumFaceSize() const;
     void resetCrossPowerSource();
+    void invalidateRadioPowerPair() { m_radioPairConfirmed = false; }
     void confirmRadioPowerPair(double forward, double reflected);
     bool crossGuidesAvailable() const;
     double channelValue(int) const;

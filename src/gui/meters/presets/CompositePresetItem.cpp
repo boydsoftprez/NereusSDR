@@ -864,8 +864,20 @@ void CompositePresetItem::resetCrossPowerSource()
 
 void CompositePresetItem::confirmRadioPowerPair(double forward, double reflected)
 {
-    if (m_face!=Face::Cross) { return; }
-    m_radioPairConfirmed=m_tx && m_crossInput.x()==forward && m_crossInput.y()==reflected;
+    if (m_face != Face::Cross || !m_tx || !m_config["classicDial"].toBool()
+        || hasAnyMmioBinding() || bindingId() != MeterBinding::TxPower
+        || m_channels[1].binding != MeterBinding::TxReversePower) {
+        return;
+    }
+    // Reset and newly created faces can have missed one or both identical
+    // readings. Seed only missing needles, leaving the dynamics intact.
+    if (m_crossInput.x() < 0) {
+        pushBindingValue(MeterBinding::TxPower, forward);
+    }
+    if (m_crossInput.y() < 0) {
+        pushBindingValue(MeterBinding::TxReversePower, reflected);
+    }
+    m_radioPairConfirmed = m_crossInput.x() == forward && m_crossInput.y() == reflected;
 }
 
 bool CompositePresetItem::crossGuidesAvailable() const

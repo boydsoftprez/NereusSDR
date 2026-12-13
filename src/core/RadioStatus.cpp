@@ -112,6 +112,7 @@ QVector<RadioStatus::PttEvent> RadioStatus::recentPttEvents() const
 void RadioStatus::setPowerSampleObserved(bool observed)
 {
     if (observed) {
+        ++m_powerPairRevision;
         m_powerSample.start();
     } else {
         m_powerSample.invalidate();
@@ -121,6 +122,7 @@ void RadioStatus::setPowerSampleObserved(bool observed)
 void RadioStatus::setForwardPower(double watts)
 {
     if (qFuzzyCompare(m_forward, watts)) { return; }
+    m_powerSample.invalidate();
     m_forward = watts;
     m_swr = computeSwr(m_forward, m_reflected);
     emit powerChanged(m_forward, m_reflected, m_swr);
@@ -129,6 +131,7 @@ void RadioStatus::setForwardPower(double watts)
 void RadioStatus::setReflectedPower(double watts)
 {
     if (qFuzzyCompare(m_reflected, watts)) { return; }
+    m_powerSample.invalidate();
     m_reflected = watts;
     m_swr = computeSwr(m_forward, m_reflected);
     emit powerChanged(m_forward, m_reflected, m_swr);

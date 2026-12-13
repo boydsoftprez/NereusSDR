@@ -613,6 +613,7 @@ void MeterPoller::setInTx(bool isTx)
         return;  // idempotent
     }
     m_inTx = isTx;
+    m_lastPowerPairRevision = m_radioStatus ? m_radioStatus->powerPairRevision() : 0;
     qCDebug(lcMeter) << "MeterPoller: TX mode" << (isTx ? "on" : "off");
 
     for (const auto& guarded : m_targets) {
@@ -1082,7 +1083,13 @@ void MeterPoller::invalidateReadings(bool rx, bool tx, bool hardware)
             for (int b = MeterBinding::SignalPeak; b <= MeterBinding::PbSnr; ++b) { emit readingUpdated(context, b, kNoMeterReadingDbm); }
         }
     }
-    if (tx) { for (int b = MeterBinding::TxPower; b <= MeterBinding::TxCfcPeak; ++b) { publishGlobalReading(b, kNoMeterReadingDbm); } }
+    if (tx) {
+        // Discard any unconsumed pair from the previous station.
+        m_lastPowerPairRevision = m_radioStatus ? m_radioStatus->powerPairRevision() : 0;
+        for (int b = MeterBinding::TxPower; b <= MeterBinding::TxCfcPeak; ++b) {
+            publishGlobalReading(b, kNoMeterReadingDbm);
+        }
+    }
     if (hardware) { for (int b = MeterBinding::HwVolts; b <= MeterBinding::HwTemperature; ++b) { publishGlobalReading(b, kNoMeterReadingDbm); } }
 }
 void MeterPoller::invalidateTxAudioReadings()
@@ -1223,11 +1230,29 @@ void MeterPoller::poll()
     QSet<int> requestedSensors;
     const bool stationReady = m_remoteRole && m_remoteModel && m_remoteModel->isConnected()
         && m_remoteSnapshotReady && m_remoteSnapshotReady();
+    // Both power setters have completed by this frame. A repeat packet
+    // can restore the dial after a source change without powerChanged.
+    const quint64 pair = m_radioStatus ? m_radioStatus->powerPairRevision() : 0;
+    const bool pairChanged = m_inTx && pair != m_lastPowerPairRevision;
+    const bool newPair = pairChanged && pair != 0 && !m_remoteRole
+        && (!m_mainPowerMeter || m_mainPowerMeter->usesRadio(m_radioStatus));
+    m_lastPowerPairRevision = pair;
     QSet<QString> sampled;
     for (const auto& guarded : m_targets) {
         MeterWidget* target = guarded.data();
         if (!target) { continue; }
+        const bool paired = newPair && acceptsGlobalReading(m_targetContexts.value(target));
         for (MeterItem* item : target->items()) {
+            if (pairChanged) {
+                if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
+                    if (paired) {
+                        face->confirmRadioPowerPair(m_radioStatus->forwardPowerWatts(),
+                                                    m_radioStatus->reflectedPowerWatts());
+                    } else {
+                        face->invalidateRadioPowerPair();
+                    }
+                }
+            }
             if (!item || !item->hasAnyMmioBinding()) { continue; }
             // Each variable the item reads (Thetis MeterVariables); index 0
             // is the item's main reading.
@@ -1733,6 +1758,7 @@ void MeterPoller::setMainPowerMeter(MainPowerMeter* meter)
 {
     if (m_mainPowerMeter) { disconnect(m_mainPowerMeter, nullptr, this, nullptr); }
     const auto resetCrossPower = [this] {
+        m_lastPowerPairRevision = m_radioStatus ? m_radioStatus->powerPairRevision() : 0;
         for (const auto& target : m_targets) {
             if (!target) { continue; }
             for (MeterItem* item : target->items()) {
@@ -1792,6 +1818,7 @@ void MeterPoller::setRadioStatus(RadioStatus* status)
     disconnect(m_statusDestroyed);
     for (int binding = MeterBinding::TxPower; binding <= MeterBinding::TxSwr; ++binding) { if (!m_mainPowerMeter || binding == MeterBinding::TxReversePower) { publishGlobalReading(binding, kNoMeterReadingDbm); } }
     m_radioStatus = status;
+    m_lastPowerPairRevision = status ? status->powerPairRevision() : 0;
     refreshBindingSupport();
     if (m_radioStatus) {
         m_statusDestroyed = connect(status, &QObject::destroyed, this, [this] { for (int binding = MeterBinding::TxPower; binding <= MeterBinding::TxSwr; ++binding) { if (!m_mainPowerMeter || binding == MeterBinding::TxReversePower) { publishGlobalReading(binding, kNoMeterReadingDbm); } } });
@@ -1809,17 +1836,6 @@ void MeterPoller::setRadioStatus(RadioStatus* status)
                 if (!m_mainPowerMeter) { publishGlobalReading(MeterBinding::TxPower, fwd); }
                 publishGlobalReading(MeterBinding::TxReversePower, rev);
                 if (!m_mainPowerMeter) { publishGlobalReading(MeterBinding::TxSwr, swr); }
-                // The reverse binding always follows RadioStatus. Cached
-                // values or amplifier forward power do not establish a pair.
-                if (!m_inTx || (m_mainPowerMeter && !m_mainPowerMeter->usesRadio(m_radioStatus))) { return; }
-                for (const auto& target : m_targets) {
-                    if (!target || !acceptsGlobalReading(m_targetContexts.value(target))) { continue; }
-                    for (MeterItem* item : target->items()) {
-                        if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
-                            face->confirmRadioPowerPair(fwd, rev);
-                        }
-                    }
-                }
             });
     }
     // Refreshing binding support may invalidate the cache. Reseed the

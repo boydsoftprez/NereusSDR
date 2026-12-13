@@ -641,6 +641,7 @@ private:
     // disconnected on re-set or when status is nullptr.
     QPointer<RadioStatus>   m_radioStatus;
     QMetaObject::Connection m_powerConn;
+    quint64 m_lastPowerPairRevision{0};
 
     // SMeterWidget + WdspEngine (Task 41, Phase 3P-II).
     // Both are non-owning raw pointers.  QPointer for SMeterWidget matches

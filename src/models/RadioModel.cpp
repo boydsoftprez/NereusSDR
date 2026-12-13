@@ -25145,12 +25145,12 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     const bool inTx = m_forceTxForTest
                        || (m_moxController
                             && m_moxController->state() == MoxState::Tx);
+    m_radioStatus.setForwardPower(inTx ? fwdWCal : 0.0);
+    m_radioStatus.setReflectedPower(inTx ? revW : 0.0);
     // P2RadioConnection::processHighPriorityStatus delivers both readings per
     // packet. P1RadioConnection::serviceStatusTick can publish latched
     // power on a supply-only update, so its sample age is unknown.
     m_radioStatus.setPowerSampleObserved(inTx && m_lastRadioInfo.protocol == ProtocolVersion::Protocol2);
-    m_radioStatus.setForwardPower(inTx ? fwdWCal : 0.0);
-    m_radioStatus.setReflectedPower(inTx ? revW : 0.0);
     // HL2 reuses the exciter_power C&C bytes for the FPGA temperature
     // ADC, so the same wire bytes mean different things across the
     // family.  Suppress setExciterPowerMw on HL2 so PaValuesPage /
