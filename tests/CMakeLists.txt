@@ -8036,6 +8036,18 @@ nereus_add_test(tst_spot_auto_start)
 # follows freedv-gui src/pipeline/RADE{Receive,Transmit}Step.{h,cpp}
 # [@77e793a]. I1 ships skeleton bodies only; no DSP yet.
 nereus_add_test(tst_rade_channel)
+
+# Upstream in-memory modem tests. The standalone tools are built on Unix.
+foreach(modem_test IN ITEMS rade_v1_text_test rade_v2_text_test)
+    if(TEST tst_rade_channel AND TARGET ${modem_test})
+        add_dependencies(tst_rade_channel ${modem_test})
+        add_test(NAME ${modem_test} COMMAND ${modem_test})
+        set(_modem_home "${CMAKE_CURRENT_BINARY_DIR}/test-home/${modem_test}")
+        file(MAKE_DIRECTORY "${_modem_home}")
+        set_tests_properties(${modem_test} PROPERTIES LABELS core TIMEOUT 60
+            ENVIRONMENT "HOME=${_modem_home};CFFIXED_USER_HOME=${_modem_home};NEREUS_TEST_HOME=${_modem_home}")
+    endif()
+endforeach()
 if(TEST tst_rade_channel)
     set_property(TEST tst_rade_channel APPEND PROPERTY ENVIRONMENT "NEREUS_ENABLE_RADE_V2=1")
 endif()

@@ -45,11 +45,15 @@
 #include <QtTest/QtTest>
 #include <QTemporaryFile>
 #include <QSignalSpy>
+#include <QScopeGuard>
 #include <QByteArray>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
+#include <memory>
 #include <random>
+#include <vector>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -58,6 +62,10 @@
 
 #include "core/RadeChannel.h"
 
+extern "C" {
+#include "rade_api.h"
+}
+
 using namespace NereusSDR;
 
 class TestRadeChannel : public QObject {
@@ -65,6 +73,7 @@ class TestRadeChannel : public QObject {
 
 private slots:
     void initTestCase();
+    void v2RecoversAfterInvalidInput();
     void observerPreservesActualDecoderOutput_data();
     void observerPreservesActualDecoderOutput();
     void initialState();
@@ -540,6 +549,59 @@ void TestRadeChannel::initTestCase()
     // RadeV2Feature; set it before any case asks, so a direct run of the
     // binary matches ctest (tests/CMakeLists.txt sets it there too).
     qputenv("NEREUS_ENABLE_RADE_V2", "1");
+}
+
+// Exercise the codec boundary before the Core resamplers. One damaged
+// block must not poison V2 acquisition for the rest of the session.
+void TestRadeChannel::v2RecoversAfterInvalidInput()
+{
+    rade_initialize();
+    const auto cleanup = qScopeGuard([] { rade_finalize(); });
+    char model[] = "dummy";
+    std::unique_ptr<struct rade, decltype(&rade_close)> handle(
+        rade_open(model, RADE_MODE_V2 | RADE_VERBOSE_0), rade_close);
+    auto* modem = handle.get();
+    QVERIFY(modem);
+    QCOMPARE(rade_n_eoo_bits(modem), 0);
+
+    std::vector<float> features(rade_n_features_in_out(modem));
+    std::vector<RADE_COMP> block(rade_nin_max(modem));
+    for (float bad : {std::numeric_limits<float>::quiet_NaN(),
+                      std::numeric_limits<float>::infinity(), 1e30f}) {
+        block[0].real = bad;
+        QCOMPARE(rade_rx(modem, features.data(), nullptr, nullptr, block.data()), 0);
+    }
+
+    const int frames = 100;
+    std::vector<RADE_COMP> air(frames * rade_n_tx_out(modem) +
+                               rade_n_tx_eoo_out(modem) + RADE_MODEM_SAMPLE_RATE);
+    int offset = 0;
+    for (int i = 0; i < frames; ++i)
+        offset += rade_tx(modem, air.data() + offset, features.data());
+    rade_tx_eoo(modem, air.data() + offset);
+
+    bool decoded = false;
+    bool ended = false;
+    for (size_t pos = 0; pos < air.size();) {
+        const int count = rade_nin(modem);
+        QVERIFY(count > 0 && count <= rade_nin_max(modem));
+        if (pos + count > air.size())
+            break;
+        int eoo = 0;
+        const int n = rade_rx(modem, features.data(), &eoo, nullptr, air.data() + pos);
+        if (n > 0) {
+            QCOMPARE(n, int(features.size()));
+            QVERIFY(std::all_of(features.begin(), features.end(),
+                                [](float value) { return std::isfinite(value); }));
+            decoded = true;
+        }
+        ended |= eoo != 0;
+        pos += count;
+    }
+    QVERIFY(decoded);
+    QVERIFY(ended);
+    QVERIFY(std::isfinite(rade_clock_offset_ppm(modem)));
+    QCOMPARE(rade_mistune(modem), 0);
 }
 
 void TestRadeChannel::observerPreservesActualDecoderOutput_data()
