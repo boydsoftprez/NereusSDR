@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Fit a lone dial to a compact stack without resizing its saved face.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Keep a mixed Metal stack visible when an applet joins it.
@@ -167,15 +169,19 @@ Q_LOGGING_CATEGORY(lcFreeCanvas,"nereus.container.canvas")
 #include "core/LogCategories.h"
 #include "gui/meters/MeterWidget.h"
 #include "gui/meters/MeterItem.h"
+#include "gui/meters/MeterPoller.h"
+#include <QActionGroup>
 #include "gui/meters/presets/BarPresetItem.h"
 #include "gui/meters/presets/CompositePresetItem.h"
 #include "gui/meters/WaveformMeterItem.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/styles/WorkspaceStyle.h"
+#include "gui/styles/PopupMenuStyle.h"
 #include <QVBoxLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QMenu>
+#include <QWidgetAction>
 #include "gui/containers/OwnedMenu.h"
 #include <QStyle>
 #include <QJsonArray>
@@ -690,6 +696,13 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
             m_layout->addWidget(run);
         }
         run->setProperty("containerSourceContext", runContext);
+        for (int index : std::as_const(runRows)) {
+            const auto* face = qobject_cast<const CompositePresetItem*>(m_rows.at(index).item.data());
+            if (face && face->typeId() == "meter.ananMulti") {
+                run->installEventFilter(this);
+                break;
+            }
+        }
         emit meterSurfaceReady(run, runContext);
         run = nullptr; runRows.clear(); runHeight = 0;
     };
@@ -1637,6 +1650,132 @@ int ContainerContentHost::insertionIndex(const QPoint &position) const
     }
     return m_rows.size();
 }
+void ContainerContentHost::addSingleMeterActions(QMenu& menu)
+{
+    if (m_rows.size() == 1) { addAnanActions(menu, m_rows.first()); }
+}
+
+void ContainerContentHost::addAnanActions(QMenu& menu, const EntryRow& row)
+{
+    const auto* face = qobject_cast<const CompositePresetItem*>(row.item.data());
+    if (!m_arrange || !face || face->typeId() != "meter.ananMulti") { return; }
+    const QString id = row.entryId;
+    const QJsonObject config = face->configuration();
+    const auto channels = config.value("channels").toArray();
+    const int slice = row.context.value("sliceId").toInt(-1);
+    const QString source = slice >= 0 && slice < 26 ? tr("Slice %1").arg(QChar('A' + slice))
+        : row.context.value("rxSourceMode").toString() == "followSelectedRx" ? tr("Selected slice")
+        : tr("Container source");
+    menu.setStyleSheet(QString::fromLatin1(kPopupMenu));
+    // Some native styles render QMenu sections as bare separators.
+    const auto heading = [](QMenu& parent, const QString& text) {
+        auto* action = new QWidgetAction(&parent);
+        auto* label = new QLabel(text, &parent);
+        label->setTextFormat(Qt::PlainText);
+        label->setStyleSheet(QStringLiteral("QLabel { padding: 6px 12px; color: #91cbed; font-weight: 600; }"));
+        action->setDefaultWidget(label);
+        action->setText(text);
+        action->setEnabled(false);
+        parent.addAction(action);
+    };
+    heading(menu, tr("ANAN multi meter  ·  %1").arg(source));
+
+    // Committing can rebuild the meter surface. Wait for its context event to return.
+    const auto change = [this, id](const QString& key, const QJsonValue& value) {
+        QTimer::singleShot(0, this, [this, id, key, value] {
+            if (!m_arrange) { return; }
+            const auto result = m_arrange->setAnanOption(id, key, value);
+            if (!result.ok) { qCWarning(lcContainer) << "ANAN meter" << id << result.error; }
+        });
+    };
+    const auto settings = [this, id](QMenu& parent) {
+        parent.addAction(tr("Meter settings…"), this, [this, id] { emit meterSettingsRequested(id); });
+    };
+    const auto choice = [this, change](QActionGroup* group, const QString& label,
+                                        const QString& key, const QJsonValue& value, bool selected) {
+        auto* parent = static_cast<QMenu*>(group->parent());
+        auto* action = parent->addAction(label, this, [change, key, value] { change(key, value); });
+        group->addAction(action);
+        action->setCheckable(true);
+        action->setChecked(selected);
+    };
+    const auto reading = [face, &channels](int i) {
+        if (face->hasMmioBinding(i)) { return tr("MMIO · %1").arg(face->mmioVariable(i)); }
+        const int binding = i == 0 ? face->bindingId() : channels.at(i).toObject()["bindingId"].toInt(-1);
+        switch (binding) {
+        case MeterBinding::SignalMaxBin: return tr("Max Bin");
+        case MeterBinding::SignalAvg: return tr("Signal average");
+        case MeterBinding::SignalPeak: return tr("Signal peak");
+        case MeterBinding::HwVolts: return tr("Supply voltage");
+        case MeterBinding::HwAmps: return tr("Supply current");
+        case MeterBinding::TxPower: return tr("Forward power");
+        case MeterBinding::TxSwr: return tr("Radio SWR");
+        default: {
+            const QString name = readingName(binding);
+            return name.isEmpty() ? tr("Stored reading %1").arg(binding) : name;
+        }
+        }
+    };
+    const auto addSignal = [&](QMenu& parent, const QString& label) {
+        auto* signal = parent.addMenu(tr("%1  ·  %2").arg(label, reading(0)));
+        if (face->hasMmioBinding()) {
+            signal->addAction(tr("Custom MMIO source"))->setEnabled(false);
+            settings(*signal);
+            return;
+        }
+        auto* group = new QActionGroup(signal);
+        const auto add = [&](const QString& title, int binding) {
+            choice(group, title, "bindingId", binding, binding == face->bindingId());
+        };
+        add(tr("Max Bin"), MeterBinding::SignalMaxBin);
+        add(tr("Signal average"), MeterBinding::SignalAvg);
+        add(tr("Signal peak"), MeterBinding::SignalPeak);
+    };
+    addSignal(menu, tr("Signal source"));
+    const bool smooth = config.value("smoothNeedles").toBool(true);
+    auto* motion = menu.addMenu(tr("Needle motion  ·  %1").arg(smooth ? tr("Smooth") : tr("Direct")));
+    auto* modes = new QActionGroup(motion);
+    choice(modes, tr("Smooth"), "smoothNeedles", true, smooth);
+    choice(modes, tr("Direct"), "smoothNeedles", false, !smooth);
+
+    // Indices match the group selector in CompositePresetItem::paintAnan.
+    const QStringList groups{tr("All transmit meters"), tr("Power / SWR"), tr("Compression"),
+                             tr("ALC group"), tr("Amps")};
+    const int active = config.value("displayGroup").toInt();
+    auto* tx = menu.addMenu(tr("TX group  ·  %1").arg(groups.value(active, tr("Custom"))));
+    auto* txChoices = new QActionGroup(tx);
+    for (int i : {1, 2, 3, 4, 0}) {
+        choice(txChoices, groups.at(i), "displayGroup", i, i == active);
+    }
+    menu.addSeparator();
+    auto* mapped = menu.addMenu(tr("Mapped readings"));
+    mapped->setStyleSheet(QString::fromLatin1(kPopupMenu)
+                          + QStringLiteral("QMenu::item:disabled { color: #c5d6e1; }"));
+    for (bool transmit : {false, true}) {
+        heading(*mapped, transmit ? tr("Transmit") : tr("Receive  ·  %1").arg(source));
+        for (int i = 0; i < channels.size(); ++i) {
+            const auto channel = channels.at(i).toObject();
+            if (channel.value(transmit ? "onlyWhenRx" : "onlyWhenTx").toBool()) { continue; }
+            const QString name = channel.value("name").toString();
+            if (i == 0) {
+                addSignal(*mapped, name);
+            } else {
+                mapped->addAction(tr("%1  ·  %2").arg(name, reading(i)))->setEnabled(false);
+            }
+        }
+    }
+    mapped->addSeparator();
+    settings(*mapped);
+    auto* readouts = menu.addAction(tr("Show readouts"), this, [change](bool checked) {
+        change("showReadout", checked);
+    });
+    readouts->setCheckable(true);
+    readouts->setChecked(config.value("showReadout").toBool());
+    menu.addSeparator();
+    settings(menu);
+    menu.addSeparator();
+}
+
 void ContainerContentHost::addEntryActions(QMenu &menu, const QString &id)
 {
     if (!m_arrange) {
@@ -1657,6 +1796,9 @@ void ContainerContentHost::addEntryActions(QMenu &menu, const QString &id)
             qWarning() << result.error;
         }
     };
+    for (const auto& row : std::as_const(m_rows)) {
+        if (row.entryId == id) { addAnanActions(menu, row); break; }
+    }
     auto *up = menu.addAction(tr("Move Up"), this, [this, id, index, invoke] {
         invoke(m_arrange->move(id, m_document.id, index - 1));
     });
@@ -1731,6 +1873,28 @@ bool ContainerContentHost::eventFilter(QObject *watched, QEvent *event)
     auto *widget = qobject_cast<QWidget *>(watched);
     if (!widget) {
         return false;
+    }
+    if (event->type() == QEvent::ContextMenu) {
+        auto* meter = qobject_cast<MeterWidget*>(widget);
+        auto* context = static_cast<QContextMenuEvent*>(event);
+        if (meter) {
+            // A vertical stack can share a single surface across several dials.
+            const auto& items = meter->items();
+            for (auto it = items.crbegin(); it != items.crend(); ++it) {
+                if (!meter->shouldRender(*it)
+                    || !(*it)->hitTest(context->pos(), meter->width(), meter->height())) { continue; }
+                const auto* face = qobject_cast<const CompositePresetItem*>(*it);
+                if (!face || face->typeId() != "meter.ananMulti") { break; }
+                const auto row = std::find_if(m_rows.cbegin(), m_rows.cend(),
+                                              [face](const EntryRow& r) { return r.item == face; });
+                if (row == m_rows.cend()) { break; }
+                OwnedMenu owned(this);
+                QMenu& menu = owned.menu();
+                addAnanActions(menu, *row);
+                menu.exec(context->globalPos());
+                return true;
+            }
+        }
     }
     const QString id = widget->property("entryGripId").toString();
     if (!id.isEmpty()) {

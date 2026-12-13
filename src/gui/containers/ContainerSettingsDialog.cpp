@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-06 - Border is off unless chosen, and has a colour button.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-06 - Adding an entry on a free canvas takes the height its type
@@ -1647,6 +1649,21 @@ void ContainerSettingsDialog::onItemSelectionChanged()
 // From Thetis setup.cs:33240-33260 [v2.10.3.15] (btnWebImage_goto_next_Click):
 // the web image the 4-char ID names, in the current container first, then
 // in any other, switching the dialog to that container.
+bool ContainerSettingsDialog::selectDraftEntry(const QString& entryId)
+{
+    if (!m_editSession || !m_itemList || entryId.isEmpty()) { return false; }
+    for (const auto& container : m_editSession->draft().containers) {
+        if (container.id != m_selectedId) { continue; }
+        for (int i = 0; i < container.contents.size(); ++i) {
+            if (container.contents[i].id == entryId) {
+                m_itemList->setCurrentRow(i);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool ContainerSettingsDialog::selectDraftWebImage(const QString& fourChar)
 {
     if (!m_editSession || fourChar.isEmpty()) { return false; }

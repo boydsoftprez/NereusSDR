@@ -1,6 +1,8 @@
 #pragma once
 // no-port-check: NereusSDR-original committed mixed-content projection.
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-10 - Container zoom (the corner grip, and Scale to Window)
 //                 scales a free canvas's objects too. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -112,6 +114,7 @@ public:
     void setBannerMenu(QMenu* menu);
     void setArrangeController(ContainerArrangeController* controller);
     void addContentsMenu(QMenu& menu);
+    void addSingleMeterActions(QMenu& menu);
     int insertionIndex(const QPoint& position) const;
     int preferredContentHeight() const;
     QRect gripGeometry(const QString& entryId) const;
@@ -151,6 +154,7 @@ public:
     static constexpr int kBodyRightMarginPx = 8;
 signals:
     void meterSurfaceReady(MeterWidget* meter, const QJsonObject& context);
+    void meterSettingsRequested(const QString& entryId);
     void reconciled();
     void preferredContentHeightChanged();
     // The content's minimum width changed (contentMinimumWidth()).
@@ -171,6 +175,7 @@ private:
     void scheduleStackProjection();
     void projectStackRows();
     void addEntryActions(QMenu& menu, const QString& entryId);
+    void addAnanActions(QMenu& menu, const EntryRow& row);
     void popOutEntry(const QString& entryId);
     void hideEntry(const QString& entryId);
     void updateEntryHeaders();

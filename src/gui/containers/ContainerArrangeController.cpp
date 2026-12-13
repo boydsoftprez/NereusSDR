@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original atomic layout transactions; no radio/model access.
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-05 - On a Blank Canvas, items returned to a hidden container
 //                 leave it hidden. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -25,6 +27,8 @@
 #include "ContainerDocumentCodec.h"
 #include "ContainerContentRegistry.h"
 #include "gui/meters/MeterItem.h"
+#include "gui/meters/MeterPoller.h"
+#include <QJsonArray>
 #include <memory>
 #include <cmath>
 #include <QUuid>
@@ -486,6 +490,47 @@ ArrangeResult ContainerArrangeController::setEntryConfig(const QString& id, cons
     d.containers[source].contents[index].config = config;
     return commit(d);
 }
+// Patch the current document by ID. The on-screen item has projected geometry
+// and can disappear in the middle of a menu, so never serialize it back here.
+ArrangeResult ContainerArrangeController::setAnanOption(const QString& id, const QString& key,
+                                                        const QJsonValue& value)
+{
+    auto document = m_store.snapshot();
+    const auto [source, index] = locate(document, id);
+    if (source < 0) { return failure(tr("Meter is unavailable")); }
+    auto& entry = document.containers[source].contents[index];
+    if (entry.typeId != "meter.ananMulti") { return failure(tr("Meter changed")); }
+    auto properties = entry.config.value("properties").toObject();
+    if (key == "bindingId") {
+        const int binding = value.toInt(-1);
+        if (binding != MeterBinding::SignalAvg && binding != MeterBinding::SignalPeak
+            && binding != MeterBinding::SignalMaxBin) {
+            return failure(tr("Unknown signal source"));
+        }
+        // Context takes precedence over the channel on imported meters.
+        const auto variable = entry.context.value("mmioVariable").toString();
+        if (!QUuid(entry.context.value("mmioGuid").toString()).isNull()
+            && !variable.isEmpty() && variable != "--DEFAULT--") {
+            return failure(tr("Change the MMIO source in Meter settings"));
+        }
+        if (entry.context.contains(key)) { entry.context[key] = value; }
+        auto channels = properties.value("channels").toArray();
+        if (!channels.isEmpty()) {
+            auto signal = channels.first().toObject();
+            signal[key] = value;
+            channels[0] = signal;
+            properties["channels"] = channels;
+        }
+    } else if (key == "displayGroup") {
+        if (value.toInt(-1) < 0 || value.toInt() > 4) { return failure(tr("Unknown TX group")); }
+    } else if ((key != "smoothNeedles" && key != "showReadout") || !value.isBool()) {
+        return failure(tr("Unknown meter option"));
+    }
+    properties[key] = value;
+    entry.config["properties"] = properties;
+    return commit(document);
+}
+
 ArrangeResult ContainerArrangeController::closeContainer(const QString& id)
 {
     auto d = m_store.snapshot();

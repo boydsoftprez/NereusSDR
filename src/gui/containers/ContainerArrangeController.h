@@ -1,6 +1,8 @@
 #pragma once
 // no-port-check: NereusSDR-original atomic presentation arrangement.
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-02 — J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-08 - Workspace preview only: the header's hide button hides the
 //                 entry or container (Containers > Hidden brings it back).
@@ -40,6 +42,7 @@ class ContainerArrangeController : public QObject
     // changed it (ContentConfigNotifier). A setting, not the arrangement:
     // a locked container accepts it.
     ArrangeResult setEntryConfig(const QString& entryId, const QJsonObject& config);
+    ArrangeResult setAnanOption(const QString& entryId, const QString& key, const QJsonValue& value);
     ArrangeResult removeContainer(const QString& containerId);
     ArrangeResult duplicateEntry(const QString& entryId, const QString& destinationId,
                                  int insertionIndex);

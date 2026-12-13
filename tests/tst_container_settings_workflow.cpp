@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original complete-entry draft workflow regressions.
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Use a full caption for the selected text contrast check.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 — Skip the GPU frame cases where QRhi is unavailable by
@@ -29,6 +31,10 @@
 #include <QSpinBox>
 #include "gui/containers/ContainerWorkspaceStore.h"
 #include <QListWidget>
+#include <QMenu>
+#include <QContextMenuEvent>
+#include <QTimer>
+#include "gui/containers/ContainerContentHost.h"
 #include <QComboBox>
 #include <QPushButton>
 #include <QCheckBox>
@@ -64,6 +70,109 @@ using namespace NereusSDR;
 class TstContainerSettingsWorkflow:public QObject {
  Q_OBJECT
 private slots:
+ void ananMenuTargetsClickedMeter()
+ {
+    QTemporaryDir dir;
+    AppSettings settings(dir.filePath("settings"));
+    ContainerWorkspaceStore store(settings);
+    ContainerContentRegistry registry;
+    QWidget root;
+    QSplitter splitter(&root);
+    ContainerManager manager(&root, &splitter);
+    manager.setWorkspaceAdapter(&store, &registry);
+    WorkspaceDocument document;
+    document.mainContainerId = "A";
+    ContainerDocument container;
+    container.id = "A";
+    container.layout = ContentLayout::VerticalStack;
+    auto first = registry.makeEntry("meter.ananMulti");
+    first.context["sliceId"] = 1;
+    auto second = registry.makeEntry("meter.ananMulti");
+    second.context["bindingId"] = MeterBinding::SignalMaxBin;
+    second.context["sliceId"] = 1;
+    second.extensions["opaque"] = 37;
+    container.contents = {first, second};
+    document.containers = {container};
+    QCOMPARE(manager.commitWorkspace(document, 0).status, CommitStatus::Saved);
+    auto* host = manager.contentHost("A");
+    QVERIFY(host);
+    QCOMPARE(host->meterSurfaces().size(), 1);
+    host->window()->resize(440, 760);
+    host->window()->show();
+    QVERIFY(QTest::qWaitForWindowExposed(host->window()));
+    const auto initial = store.snapshot().containers.first().contents;
+    const auto choose = [&](const QString& submenu, const QString& label) {
+        const auto row = host->entryRows().at(1);
+        auto* meter = qobject_cast<MeterWidget*>(row.widget.data());
+        if (!meter || !row.item) { return false; }
+        const QPoint point(meter->width() / 2, row.offset + row.height / 2);
+        QContextMenuEvent event(QContextMenuEvent::Mouse, point, meter->mapToGlobal(point));
+        bool found = false;
+        QTimer timer;
+        timer.setSingleShot(true);
+        connect(&timer, &QTimer::timeout, &timer, [&] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (!menu) { return; }
+            const auto capture = qEnvironmentVariable("TASK_EDITOR_CAPTURE_DIR");
+            if (!capture.isEmpty()) { menu->grab().save(capture + "/anan-menu.png"); }
+            QMenu* target = submenu.isEmpty() ? menu : nullptr;
+            for (auto* action : menu->actions()) {
+                if (action->menu() && action->text().startsWith(submenu) && !submenu.isEmpty()) {
+                    target = action->menu();
+                }
+            }
+            if (target) {
+                for (auto* action : target->actions()) {
+                    if (action->text() == label) {
+                        found = true;
+                        if (action->isEnabled()) { action->trigger(); }
+                        break;
+                    }
+                }
+            }
+            menu->close();
+        });
+        timer.start(60);
+        QApplication::sendEvent(meter, &event);
+        return found;
+    };
+    const auto current = [&] { return store.snapshot().containers.first().contents.at(1); };
+    QVERIFY(choose("Mapped readings", "Compression  ·  ALC Gain"));
+    QVERIFY(choose("Signal source  ·  Max Bin", "Signal peak"));
+    QTRY_COMPARE(current().context["bindingId"].toInt(-1), MeterBinding::SignalPeak);
+    QCOMPARE(current().config["properties"].toObject()["channels"].toArray().first().toObject()["bindingId"].toInt(-1),
+             MeterBinding::SignalPeak);
+    QVERIFY(choose("Needle motion  ·  Smooth", "Direct"));
+    QTRY_COMPARE(current().config["properties"].toObject()["smoothNeedles"], QJsonValue(false));
+    QVERIFY(choose("TX group", "Amps"));
+    QTRY_COMPARE(current().config["properties"].toObject()["displayGroup"].toInt(), 4);
+    const bool before = current().config["properties"].toObject()["showReadout"].toBool();
+    QVERIFY(choose({}, "Show readouts"));
+    QTRY_COMPARE(current().config["properties"].toObject()["showReadout"].toBool(), !before);
+    QCOMPARE(store.snapshot().containers.first().contents.first(), initial.first());
+    QCOMPARE(current().extensions, initial.last().extensions);
+    QCOMPARE(current().canvasRect, initial.last().canvasRect);
+    QCOMPARE(current().context["sliceId"].toInt(), 1);
+    std::unique_ptr<MeterItem> restored(registry.createMeterItem(current(), nullptr, ContentRenderMode::Validation));
+    auto* face = qobject_cast<CompositePresetItem*>(restored.get());
+    QVERIFY(face);
+    QCOMPARE(face->bindingId(), MeterBinding::SignalPeak);
+    QCOMPARE(face->configuration()["smoothNeedles"], QJsonValue(false));
+
+    int selected = -1;
+    QTimer closer;
+    connect(&closer, &QTimer::timeout, &closer, [&] {
+        auto* dialog = qobject_cast<ContainerSettingsDialog*>(QApplication::activeModalWidget());
+        if (!dialog) { return; }
+        auto* contents = dialog->findChild<QListWidget*>("containerDraftContents");
+        if (contents) { selected = contents->currentRow(); }
+        dialog->reject();
+    });
+    QVERIFY(choose({}, "Meter settings…"));
+    closer.start(250);
+    QTRY_COMPARE(selected, 1);
+ }
+
  void objectActionsHaveRoomInNativeEditor_data() {
     QTest::addColumn<QSize>("dialogSize");
     QTest::newRow("regular")<<QSize(1200,900);

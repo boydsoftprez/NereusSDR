@@ -1,5 +1,7 @@
 // no-port-check: Independent numeric oracles and real native rendering fixtures.
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Check intermediate dial positions and preserve sampled readings.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Check the black alloy cross dial. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -636,6 +638,21 @@ private slots:
         }
         QCOMPARE(face.serialize(),saved);
     }
+    void directAnanNeedlesTrackSample()
+    {
+        MeterWidget meter;
+        auto* face = new AnanMultiMeterItem(&meter);
+        meter.addItem(face);
+        QVERIFY(face->applyConfiguration({{"smoothNeedles", false}}));
+        face->pushBindingValue(face->bindingId(), -110);
+        face->advanceMeter(0);
+        const double start = face->channelValue(0);
+        face->pushBindingValue(face->bindingId(), -50);
+        face->advanceMeter(120);
+        QVERIFY(start < face->channelValue(0));
+        QCOMPARE(face->displayedNeedleValue(0), face->channelValue(0));
+        QVERIFY(!face->applyConfiguration({{"smoothNeedles", "invalid"}}));
+    }
     void ananPointerMovesBetweenSamples()
     {
         MeterWidget meter;
@@ -731,6 +748,10 @@ private slots:
             const QRectF box=face.ananGroupControlRect(size.width(),size.height()); QVERIFY(QRectF(QPointF(),size).contains(box));
             QMouseEvent outside(QEvent::MouseButtonPress,box.topLeft()-QPointF(1,1),box.topLeft()-QPointF(1,1),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
             QVERIFY(!face.handleMousePress(&outside,size.width(),size.height())); QCOMPARE(face.configuration()["displayGroup"].toInt(),1);
+            QMouseEvent right(QEvent::MouseButtonPress, box.center(), box.center(), Qt::RightButton,
+                              Qt::RightButton, Qt::NoModifier);
+            QVERIFY(!face.handleMousePress(&right, size.width(), size.height()));
+            QCOMPARE(face.configuration()["displayGroup"].toInt(), 1);
             QMouseEvent inside(QEvent::MouseButtonPress,box.topLeft()+QPointF(1,1),box.topLeft()+QPointF(1,1),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
             QVERIFY(face.handleMousePress(&inside,size.width(),size.height())); QCOMPARE(face.configuration()["displayGroup"].toInt(),2);
             face.setPreviewInert(true); QVERIFY(!face.handleMousePress(&inside,size.width(),size.height())); QCOMPARE(face.configuration()["displayGroup"].toInt(),2);

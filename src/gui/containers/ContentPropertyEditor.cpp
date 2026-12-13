@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original contextual draft property editor.
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Classic dial finish availability.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-05 - Colour properties open Qt's colour dialog, not the macOS
@@ -331,6 +333,7 @@ QString fieldLabel(QString key)
     if(key=="peakValueColor") {return QObject::tr("Peak value color");}
     if(key=="subNeedleColor") {return QObject::tr("Other needles color");}
     if(key=="classicDial") {return QObject::tr("Classic dial");}
+    if (key == "smoothNeedles") { return QObject::tr("Smooth needles"); }
     if(key=="darkMode") {return QObject::tr("Dark mode");}
     if(key=="eyeScale") {return QObject::tr("Eye size");}
     if(key=="bezelScale") {return QObject::tr("Bezel size");}

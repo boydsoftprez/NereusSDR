@@ -398,6 +398,10 @@ When the selected slice transmits, the pane shows its TX spectrum and hides the 
 
 New **ANAN multi meter** and **Cross needle** items use a cream **Classic dial**. Select **Dark mode** for brushed charcoal on the ANAN or black brushed alloy with a polished lower edge on the Cross needle. For an existing layout, enable **Classic dial** in the meter’s **Contents** properties to switch faces. Clear it to restore the previous face.
 
+Right-click an **ANAN multi meter** or open its header’s **…** menu. **Signal source** switches that meter between Max Bin, Signal average and Signal peak. **Needle motion** lets you choose Smooth for movement between readings or Direct for immediate movement at each sample. **TX group** selects the needles to display during transmit. **Show readouts** toggles the numbers below the dial. These choices save immediately for that meter.
+
+**Mapped readings** lists the actual receive and transmit assignments. **Meter settings…** opens Container Settings with that meter selected. If the signal uses a custom MMIO variable, change it there before selecting a radio signal source.
+
 The **ANAN multi meter** shows the selected group’s pointers on a common pivot. With the standard bindings, receive shows signal strength and voltage. During transmit, click the group name to cycle through power and SWR, compression, ALC, current and all transmit readings. A parked pointer with two dashes in the readout has no measurement yet. The pointers move between readings without changing the measured peaks. For a compact dial, put it alone in a vertical stack, turn off Auto height and hide the title and readout.
 
 With the standard **Cross needle** bindings, red reads forward watts and blue reads reflected watts. Both follow the active output. With an RF2K-S connected and in Operate, both readings come from the amplifier. With the amplifier in Standby or disconnected, both come from the radio. Power Genius takes priority in Operate and shows forward watts only because it supplies no measured reverse watts here. The separate **Reverse Power** binding continues to show radio power.

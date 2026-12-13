@@ -1,5 +1,7 @@
 // Ported from Thetis MeterManager.cs [v2.10.3.15].
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Animate ANAN needles between measured readings.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Black alloy cross dial. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -421,6 +423,7 @@ void CompositePresetItem::initialise() {
             QJsonObject n=channelConfig(attack,decay,history,show,c,QColor(c.red(),c.green(),c.blue(),64),offset,radius,length);
             n["displayGroup"]=group; n["onlyWhenRx"]=rx; n["onlyWhenTx"]=tx; return n;
         };
+        m_config["smoothNeedles"] = true;
         add("Signal",MeterBinding::SignalAvg,"dBm",kSignal,needle(.8,.2,4000,true,{233,51,50},1.65,0,true,false));
         add("Volts",MeterBinding::HwVolts,"V",kVolts,needle(.2,.2,500,false,Qt::black,.75,0,false,false));
         add("Amps",MeterBinding::HwAmps,"A",kAmps,needle(.2,.2,500,false,Qt::black,1.15,4,false,true));
@@ -594,7 +597,7 @@ bool CompositePresetItem::advanceMeter(qint64 now) {
         const double target = channel.dynamics.value();
         constexpr int kFrameMs = 33; // SMeterWidget::kNeedleAnimationIntervalMs
         const int interval = channel.config["updateIntervalMs"].toInt();
-        if (!motion.ready || interval <= kFrameMs || !receivers(SIGNAL(needleMoved()))) {
+        if (!motion.ready || !m_config["smoothNeedles"].toBool(true) || interval <= kFrameMs || !receivers(SIGNAL(needleMoved()))) {
             motion.elapsed.invalidate();
             motion.shown = target;
             motion.ready = true;
@@ -1138,7 +1141,7 @@ QStringList CompositePresetItem::editableFields() const {
     if(m_face==Face::SignalText) { fields.append({"showType","typeColor","showSubMarker","subMarkerColor","peakValueColor"}); }
     if(m_face==Face::PowerSwr || m_face==Face::Anan || m_face==Face::Cross || m_face==Face::SignalText) { fields.append("showPeakValue"); }
     if(m_face==Face::PowerSwr || m_face==Face::Anan || m_face==Face::Cross) { fields.append("highColor"); }
-    if(m_face==Face::Anan) { fields.append("displayGroup"); }
+    if (m_face == Face::Anan) { fields.append({"displayGroup", "smoothNeedles"}); }
     if(m_face==Face::PowerSwr || m_face==Face::Anan || m_face==Face::Cross) { fields.append({"powerLimitW","peakHoldColor"}); }
     if(m_face==Face::PowerSwr || m_face==Face::Anan) { fields.append("peakValueColor"); }
     if(m_face==Face::Anan || m_face==Face::Cross) { fields.append({"powerScaleColor","subNeedleColor","shadow"}); }
@@ -1198,6 +1201,7 @@ bool CompositePresetItem::applyConfiguration(const QJsonObject& requested) {
     if(edit.contains("channels") && !edit.contains("bindingId") && !edit["channels"].toArray().isEmpty()) { next["bindingId"]=edit["channels"].toArray().first().toObject()["bindingId"]; }
     const QStringList editable=editableFields();
     for(auto i=edit.begin();i!=edit.end();++i) { if(m_config.contains(i.key()) && !editable.contains(i.key()) && i.key()!="schema" && i.key()!="kind" && i.value()!=m_config[i.key()]) { return false; } }
+    if (m_face == Face::Anan && !next["smoothNeedles"].isBool()) { return false; }
     if(next["schema"]!=1 || next["kind"]!=m_kind) { return false; }
     for(const QString& key:{QStringLiteral("x"),QStringLiteral("y"),QStringLiteral("w"),QStringLiteral("h"),QStringLiteral("minValue"),QStringLiteral("maxValue")}) { if(!next[key].isDouble() || !std::isfinite(next[key].toDouble()) || qAbs(next[key].toDouble())>std::numeric_limits<float>::max()) { return false; } }
     if(next["w"].toDouble()<=0 || next["h"].toDouble()<=0 || next["maxValue"].toDouble()<=next["minValue"].toDouble()) { return false; }
@@ -2423,7 +2427,7 @@ void CompositePresetItem::paintForLayer(QPainter& p,int width,int height,Layer l
 }
 bool CompositePresetItem::handleMousePress(QMouseEvent* event,int w,int h) {
     if(m_inert) { return false; } const TransientChildLayout childLayout(internalItems(),m_bands,m_modes); layoutChildren(w,h);
-    if(m_face==Face::Anan && m_tx && ananGroupControlRect(w,h).contains(event->position())) { m_config["displayGroup"]=(m_config["displayGroup"].toInt()+1)%5; markPresentationDirty(true); return true; }
+    if(m_face==Face::Anan && m_tx && event->button()==Qt::LeftButton && ananGroupControlRect(w,h).contains(event->position())) { m_config["displayGroup"]=(m_config["displayGroup"].toInt()+1)%5; markPresentationDirty(true); return true; }
     for(MeterItem* child:internalItems()) { if(child->hitTest(event->position(),w,h) && child->handleMousePress(event,w,h)) { return true; } } return false;
 }
 bool CompositePresetItem::handleMouseRelease(QMouseEvent* e,int w,int h) { if(m_inert) { return false; } const TransientChildLayout childLayout(internalItems(),m_bands,m_modes); layoutChildren(w,h); bool result=false; for(MeterItem* child:internalItems()) { result=child->handleMouseRelease(e,w,h)||result; } return result; }

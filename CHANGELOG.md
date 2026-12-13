@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- **ANAN multi meter** now has a right-click menu for signal source, needle
+  motion, transmit group, readouts and the actual channel assignments.
+  **Meter settings…** selects the clicked meter in Container Settings.
 - **LongPath Filter passband** follows the detailed transmit spectrum on the
   transmitting slice. Other slices stay on receive. Waterfall updates no longer
   move the trace a second time, and local frames tolerate small timing variations.

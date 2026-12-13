@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - A free place already saved against a pane is kept when a
 //                 workspace profile is applied, even if the card hangs past
 //                 that pane. Switching from a canvas workspace to a normal
@@ -1625,6 +1627,8 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
                 emit meterContextReady(meter, context);
                 emit meterReadyForPolling(meter);
             });
+            connect(host, &ContainerContentHost::meterSettingsRequested, this,
+                    [this, c](const QString& entryId) { openContainerSettings(c, entryId); });
             connect(host, &ContainerContentHost::reconciled, this, &ContainerManager::workspaceReconciled);
             // The container is never narrower than its content (JJ,
             // 2026-10-08). Queued: a split set while the window is built
@@ -2841,6 +2845,37 @@ void ContainerManager::followContentHeight(const QString& id)
     }
 }
 
+void ContainerManager::openContainerSettings(ContainerWidget* container, const QString& entryId)
+{
+    // The dialog opens once the menu that asked for it has returned,
+    // and belongs to the main window, never to the container's shell:
+    // Remove and Apply delete the container and its shell while the
+    // dialog is still open, and a dialog on the stack owned by the
+    // shell was freed with it (JJ 2026-10-09, "pointer being freed
+    // was not allocated").
+    QMetaObject::invokeMethod(this, [this, entryId, view = QPointer<ContainerWidget>(container)] {
+        if (!view || this->container(view->id()) != view.data()) {
+            return;
+        }
+        QWidget* shell = view->window();
+        QWidget* owner = m_dockParent ? m_dockParent->window() : nullptr;
+        // Owned by ScopedChildWidget: freed once even if the parent dies in exec().
+        ScopedChildWidget<ContainerSettingsDialog> dialogOwner(view.data(), owner, this);
+        ContainerSettingsDialog& dialog = *dialogOwner.get();
+        if (!entryId.isEmpty() && !dialog.selectDraftEntry(entryId)) { return; }
+        if (shell && shell != owner) {
+            // Over the shell, where it opened when the shell owned it.
+            if (shell->windowFlags().testFlag(Qt::WindowStaysOnTopHint)) {
+                dialog.setWindowFlag(Qt::WindowStaysOnTopHint);
+            }
+            QRect frame(QPoint(), dialog.size());
+            frame.moveCenter(shell->geometry().center());
+            dialog.move(frame.topLeft());
+        }
+        dialog.exec();
+    }, Qt::QueuedConnection);
+}
+
 void ContainerManager::wireContainer(ContainerWidget* container)
 {
     connect(container, &ContainerWidget::geometryInteractionStarted, this, [this, container] {
@@ -2903,34 +2938,7 @@ void ContainerManager::wireContainer(ContainerWidget* container)
         dockContainer(container->id());
     });
     connect(container, &ContainerWidget::settingsRequested, this,
-            [this, container]() {
-        // The dialog opens once the menu that asked for it has returned,
-        // and belongs to the main window, never to the container's shell:
-        // Remove and Apply delete the container and its shell while the
-        // dialog is still open, and a dialog on the stack owned by the
-        // shell was freed with it (JJ 2026-10-09, "pointer being freed
-        // was not allocated").
-        QMetaObject::invokeMethod(this, [this, view = QPointer<ContainerWidget>(container)] {
-            if (!view || this->container(view->id()) != view.data()) {
-                return;
-            }
-            QWidget* shell = view->window();
-            QWidget* owner = m_dockParent ? m_dockParent->window() : nullptr;
-            // Owned by ScopedChildWidget: freed once even if the parent dies in exec().
-            ScopedChildWidget<ContainerSettingsDialog> dialogOwner(view.data(), owner, this);
-            ContainerSettingsDialog& dialog = *dialogOwner.get();
-            if (shell && shell != owner) {
-                // Over the shell, where it opened when the shell owned it.
-                if (shell->windowFlags().testFlag(Qt::WindowStaysOnTopHint)) {
-                    dialog.setWindowFlag(Qt::WindowStaysOnTopHint);
-                }
-                QRect frame(QPoint(), dialog.size());
-                frame.moveCenter(shell->geometry().center());
-                dialog.move(frame.topLeft());
-            }
-            dialog.exec();
-        }, Qt::QueuedConnection);
-    });
+            [this, container] { openContainerSettings(container); });
     connect(container, &ContainerWidget::notesChanged, this,
             [this, container](const QString& notes) {
         emit containerTitleChanged(container->id(), notes);
