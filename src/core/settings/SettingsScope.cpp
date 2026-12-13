@@ -334,6 +334,7 @@ const Rule kExceptions[] = {
     // Roundtable plan Task 13 (design 11.2): where this computer's
     // Roundtable window sits and how big it is.
     { "Roundtable/WindowGeometry", SettingsScope::OperatorLocal },
+    { "Roundtable/InspectorScale", SettingsScope::OperatorLocal },
 };
 
 // ---- 2. Prefixes ---------------------------------------------------------
@@ -477,6 +478,8 @@ const Rule kPrefixes[] = {
     // HighlightMentions, Callsign, GridSquare, FirstRunAnswer, Hidden,
     // MuteList, MentionsSeenMs), so every device on the station sees the
     // same (U5, U6).
+    // Zoom belongs to this desktop, including the per-workspace keys.
+    { "Roundtable/InspectorScale/", SettingsScope::OperatorLocal },
     { "Roundtable", SettingsScope::Station },
     // Parity Task 19 (R-IOS-25; remote design section 6.4): WSJT-X and
     // SpotCollector listen for programs on the computer they run on, so

@@ -3254,6 +3254,9 @@ public:
         /// flag's outer edge, else the dial's other side, when 300 px fits
         /// there; else anchorLeft.
         int upwardAnchorLeft = 0;
+        // Keep the edge beside the dial fixed when a fitted view changes width.
+        bool pinRight = false;
+        bool upwardPinRight = false;
         int dialX = 0;
         bool flagFlipped = false;
     };

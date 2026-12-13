@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+- **Resize the Roundtable inspector** with its bottom corner grip. Double-click
+  the grip to reset it. Each desktop remembers the size per workspace. A small
+  panadapter temporarily reduces the size so you can still reach the controls.
+  Thanks to Brian Sutton, W4KZO ([#887](https://github.com/boydsoftprez/NereusSDR/pull/887)).
+
 ## [2026.12.1] - 2026-12-12
 
 Update the Core and desktop together. Start with the speaker volume low.

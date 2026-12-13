@@ -174,6 +174,8 @@ signals:
     void profileError(const QString& error);
 
 private:
+    Result commitWithScale(WorkspaceProfilesState next, quint64 expectedRevision,
+                           const QString& workspaceId, const QString& scale);
     Result fail(Status status, const QString& error);
     bool captureLive(WorkspaceDocument& workspace, QJsonObject& screens, QString* error) const;
     Result applyLive(const WorkspaceProfile& target);

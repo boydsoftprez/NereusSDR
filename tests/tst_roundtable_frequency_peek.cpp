@@ -63,6 +63,7 @@
 #include <QWheelEvent>
 
 #include "core/AppSettings.h"
+#include "core/settings/SettingsProxy.h"
 #include "core/ConnectionState.h"
 #include "core/session/media/SpectrumEndpoint.h"
 #include "gui/SpectrumWidget.h"
@@ -379,6 +380,126 @@ private slots:
         AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale"));
         AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale/ws-pan"));
         AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale/ws-canvas"));
+    }
+
+    void zoomStaysOnThisDesktopWithARemoteCore()
+    {
+        Pan pan;
+        SettingsProxy proxy;
+        proxy.applySnapshot({});
+        proxy.setReady(true);
+        AppSettings::instance().setRemoteBackend(&proxy);
+        const auto restore = qScopeGuard([] { AppSettings::instance().setRemoteBackend(nullptr); });
+        QSignalSpy writes(&proxy, &SettingsProxy::outboundWriteRequested);
+        pan.peek->setScaleWorkspace(QStringLiteral("ws-pan"));
+        pan.peek->setScale(1.5);
+        pan.peek->setScaleWorkspace({});
+        pan.peek->setScale(1.1);
+        QCOMPARE(writes.count(), 0);
+        AppSettings::instance().setRemoteBackend(nullptr);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorScale/ws-pan")).toString(),
+                 QStringLiteral("1.500"));
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorScale")).toString(),
+                 QStringLiteral("1.100"));
+    }
+
+    void stationaryPointerKeepsTheSameZoom()
+    {
+        Pan pan;
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), -71.0, false);
+        QWidget* grip = pan.peek->gripForTest();
+        const QPoint at = grip->rect().center();
+        const QPoint target = grip->mapToGlobal(at) + QPoint(0, 95);
+        sendMouse(grip, QEvent::MouseButtonPress, at, Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseMove, grip->mapFromGlobal(target), Qt::LeftButton);
+        const QSize first = pan.peek->size();
+        QVERIFY(first.width() > 300);
+        for (int i = 0; i < 3; ++i) {
+            sendMouse(grip, QEvent::MouseMove, grip->mapFromGlobal(target), Qt::LeftButton);
+            QCOMPARE(pan.peek->size(), first);
+        }
+        sendMouse(grip, QEvent::MouseButtonRelease, grip->mapFromGlobal(target), Qt::NoButton);
+    }
+
+    void gripFollowsTheFreeEdgeAndLeavesBothActionsClickable()
+    {
+        Pan pan;
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), -71.0, false);
+        QWidget* grip = pan.peek->gripForTest();
+        for (bool pinRight : {false, true}) {
+            pan.peek->setScale(1.0);
+            pan.peek->setInspectorSpot(QRect(0, 0, 1100, 600), {}, 500, {}, pinRight);
+            for (double zoom : {0.75, 1.0, 1.5, 2.0}) {
+                pan.peek->setScale(zoom);
+                QCOMPARE(grip->x(), pinRight ? 0 : pan.peek->width() - grip->width());
+                QVERIFY(!grip->geometry().intersects(pan.tune()->geometry()));
+                QVERIFY(!grip->geometry().intersects(pan.messages()->geometry()));
+                QCOMPARE(pan.peek->childAt(pan.messages()->geometry().bottomRight()), pan.messages());
+                if (pinRight) {
+                    QCOMPARE(pan.peek->geometry().right(), 799);
+                }
+            }
+        }
+        pan.peek->setScale(1.0);
+        const QPoint at = grip->rect().center();
+        sendMouse(grip, QEvent::MouseButtonPress, at, Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseMove, at - QPoint(150, 0), Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseButtonRelease, at, Qt::NoButton);
+        QCOMPARE(pan.peek->width(), 450);
+        QCOMPARE(pan.peek->geometry().right(), 799);
+    }
+
+    void switchingSidesWhileResizingRefitsBothActionsOnRelease()
+    {
+        Pan pan;
+        pan.peek->setInspectorSpot(QRect(0, 400, 1100, 180), QRect(0, 0, 1100, 380), 200, 500, false, true);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), -71.0, false);
+        QWidget* grip = pan.peek->gripForTest();
+        QVERIFY(!pan.peek->upwardForTest());
+        const QPoint at = grip->rect().center();
+        sendMouse(grip, QEvent::MouseButtonPress, at, Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseMove, at + QPoint(150, 0), Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseButtonRelease, at, Qt::NoButton);
+        QVERIFY(pan.peek->upwardForTest());
+        QCOMPARE(grip->x(), 0);
+        QVERIFY(!grip->geometry().intersects(pan.tune()->geometry()));
+        dragHead(pan.peek, QPoint(20, 30));
+        QCOMPARE(grip->geometry().right(), pan.peek->rect().right());
+        QVERIFY(!grip->geometry().intersects(pan.messages()->geometry()));
+    }
+
+    void aNarrowPanFitsThenRestoresTheChosenZoom()
+    {
+        Pan pan;
+        pan.peek->setScale(2.0);
+        pan.peek->setInspectorSpot(QRect(0, 0, 320, 440), {}, 0);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), -71.0, false);
+        QCOMPARE(pan.peek->width(), 320);
+        QVERIFY(pan.tune()->fontMetrics().horizontalAdvance(pan.tune()->text()) < pan.tune()->width());
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorScale")).toString(),
+                 QStringLiteral("2.000"));
+        pan.peek->setInspectorSpot(QRect(0, 440, 1100, 200), QRect(0, 0, 1100, 410), 50);
+        QVERIFY(pan.peek->upwardForTest());
+        QCOMPARE(pan.peek->width(), 600);
+        pan.peek->setInspectorSpot(QRect(0, 0, 1100, 600), {}, 50);
+        QVERIFY(!pan.peek->upwardForTest());
+        QCOMPARE(pan.peek->width(), 600);
+    }
+
+    void foldedListFitsItsPanEvenOnALargeCanvas()
+    {
+        Canvas canvas;
+        canvas.peek->setScale(2.0);
+        canvas.peek->setInspectorSpot(QRect(0, 20, 320, 440), {}, 0);
+        canvas.peek->showFold(QVector<RoundtableFoldRow>(24));
+        QCOMPARE(canvas.peek->width(), 320);
+        QVERIFY(canvas.peek->maxScrollForTest() > 0);
+        canvas.peek->setInspectorSpot(QRect(0, 20, 1100, 600), {}, 0);
+        QCOMPARE(canvas.peek->width(), 600);
     }
 
     // Each workspace keeps its own size: zoomed in one, the other is untouched,
@@ -1401,7 +1522,10 @@ private slots:
         // Less above than below: it stays below, cut.
         pan.peek->setInspectorSpot(QRect(0, 330, 1100, 130), QRect(0, 0, 1200, 100), 608);
         QVERIFY(!pan.peek->upwardForTest());
-        QCOMPARE(pan.peek->geometry(), QRect(608, 334, 300, 122));
+        QCOMPARE(pan.peek->geometry().topLeft(), QPoint(608, 334));
+        QCOMPARE(pan.peek->height(), 122);
+        QVERIFY(pan.peek->width() < 300);
+        QVERIFY(pan.peek->bodyHeightForTest() > 0);
     }
 
     // D19: a short pan folds everyone not keyed before anything else gives way.
@@ -1544,11 +1668,14 @@ private slots:
     {
         Pan pan;
         const QRect spot(4, 30, 1192, 120);
+        pan.peek->setScale(2.0);
         pan.peek->setInspectorSpot(spot.adjusted(0, -4, 0, 4), QRect(4, 0, 1192, 20), 600);
         pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
         pan.peek->refresh(longTalker(), -71.0, false);
         QCOMPARE(pan.peek->height(), 120);
-        QVERIFY(pan.peek->bodyHeightForTest() >= 0);
+        QVERIFY(pan.peek->bodyHeightForTest() >= 35);
+        QVERIFY(pan.back()->geometry().bottom() < pan.messages()->geometry().top());
+        QVERIFY(pan.peek->maxScrollForTest() > 0);
         QVERIFY(pan.peek->rect().contains(pan.tune()->geometry()));
         QVERIFY(pan.peek->rect().contains(pan.messages()->geometry()));
         QVERIFY(pan.back()->geometry().bottom() < pan.tune()->geometry().top());

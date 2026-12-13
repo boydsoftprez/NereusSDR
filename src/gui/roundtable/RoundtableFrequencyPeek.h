@@ -22,8 +22,8 @@
 // shortcuts keep working. Values update in place (D14); it changes size only when
 // what it lists changes, or when the user resizes it.
 //
-// The grip in its bottom-right corner resizes it as a whole: everything in it,
-// words, rows, buttons and frame, zooms with its width (scale(), 0.75x to 2x),
+// The grip on its free edge resizes it as a whole: everything in it,
+// words, rows, buttons and frame, zooms with the preferred width (0.75x to 2x),
 // so it is the same view, bigger or smaller. The size is kept in
 // Roundtable/InspectorScale, on a pan and on a canvas alike, one for each
 // workspace (setScaleWorkspace); a double-click on the grip puts it back to 1x.
@@ -74,6 +74,7 @@
 // =================================================================
 
 #include "gui/NereusGuiExport.h"
+#include "gui/roundtable/RoundtableInspectorScale.h"
 #include "gui/roundtable/RoundtableTagLayout.h"
 
 #include <QPoint>
@@ -97,8 +98,8 @@ public:
     /// Board width (overlay.js peekEl, D24), at 1x.
     static constexpr int kWidth = kRoundtableInspectorWidth;
     /// How far the grip zooms it, down and up.
-    static constexpr double kMinScale = 0.75;
-    static constexpr double kMaxScale = 2.0;
+    static constexpr double kMinScale = RoundtableInspectorScale::kMinimum;
+    static constexpr double kMaxScale = RoundtableInspectorScale::kMaximum;
 
     explicit RoundtableFrequencyPeek(QWidget* parent = nullptr);
     /// Anchored to `anchor` (its pan) but a child of `surface`, an ancestor of
@@ -124,7 +125,8 @@ public:
     /// `upwardAnchorLeft` is the left edge when they open upward; none means
     /// `anchorLeft` there too.
     void setInspectorSpot(const QRect& below, const QRect& above, int anchorLeft,
-                          std::optional<int> upwardAnchorLeft = std::nullopt);
+                          std::optional<int> upwardAnchorLeft = std::nullopt,
+                          bool pinRight = false, bool upwardPinRight = false);
     /// The active slice, for the offset line and for "already there".
     void setSlice(quint64 hz, const QString& family, const QString& name);
     /// The station's distance and bearing preferences.
@@ -148,7 +150,7 @@ public:
     /// Its full width at this scale, where the host has room: what the pan
     /// lines it up by.
     int inspectorWidth() const;
-    /// The resize grip in its bottom-right corner.
+    /// The resize grip on its free edge.
     QWidget* gripForTest() const { return m_grip; }
 
     bool isOpen() const { return m_open; }
@@ -220,7 +222,7 @@ private:
     void updateTuneButton();
     void fitToContents();
     void fitList();
-    RoundtableDetailsPlacement placeFor(int height) const;
+    RoundtableDetailsPlacement placeFor(int logicalHeight, int minimumHeight);
     // The head's buttons for a view `logicalWidth` wide at 1x.
     void placeHeadButtons(int logicalWidth);
     QRect toPixels(const QRect& logical) const;
@@ -263,6 +265,8 @@ private:
     int m_spotAnchorLeft{0};
     std::optional<int> m_spotUpwardAnchorLeft;
     bool m_upward{false};
+    bool m_pinRight{false};
+    bool m_upwardPinRight{false};
     RoundtableViewLayout m_layout;
     bool m_fold{false};
     int m_scroll{0};
@@ -287,6 +291,8 @@ private:
     // Windows, on a canvas: while the head is dragged, a picture of the view
     // in a window of its own moves instead of the view (startDragGhost).
     QPointer<QWidget> m_ghost;
+    // Refitting changes only m_scale. The user's choice returns as room permits.
+    double m_preferredScale{1.0};
     double m_scale{1.0};
     QString m_scaleWorkspace;
     QWidget* m_grip{nullptr};
@@ -294,6 +300,9 @@ private:
     std::optional<QPoint> m_gripPressGlobal;
     double m_gripPressScale{1.0};
     int m_gripPressWidth{0};
+    int m_gripPressHeight{0};
+    bool m_gripPressLeft{false};
+    double m_gripOriginalScale{1.0};
 
     // The drag's step to the mouse at `global`, from the view or its picture.
     void dragTo(const QPoint& global);

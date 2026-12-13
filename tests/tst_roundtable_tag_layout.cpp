@@ -1829,12 +1829,14 @@ private slots:
         const SpectrumWidget::RoundtableInspectorSpot right = pan.widget.roundtableInspectorSpot(0, 0);
         QVERIFY(right.dialX > quiet.dialX);
         QVERIFY(right.flagFlipped);
+        QVERIFY(right.pinRight);
         QCOMPARE(right.anchorLeft, right.dialX - 8 - 300);
         pan.flag->setFrequency(7110000);
         pan.widget.updateVfoPositions();
         const SpectrumWidget::RoundtableInspectorSpot left = pan.widget.roundtableInspectorSpot(0, 0);
         QVERIFY(left.dialX < quiet.dialX);
         QVERIFY(!left.flagFlipped);
+        QVERIFY(!left.pinRight);
         QCOMPARE(left.anchorLeft, left.dialX + 8);
 
         // A resize says so, and so does the divider.
@@ -1939,7 +1941,8 @@ private slots:
         const SpectrumWidget::RoundtableInspectorSpot spot = pan.widget.roundtableInspectorSpot(0, 0);
         auto* peek = new RoundtableFrequencyPeek(&pan.widget);
         peek->setSlice(7200000, QStringLiteral("lsb"), QStringLiteral("A"));
-        peek->setInspectorSpot(spot.below, spot.above, spot.anchorLeft, spot.upwardAnchorLeft);
+        peek->setInspectorSpot(spot.below, spot.above, spot.anchorLeft, spot.upwardAnchorLeft,
+                               spot.pinRight, spot.upwardPinRight);
         peek->showFor(7188600, QStringLiteral("lsb"));
         RoundtableCardModel card = talkingCard(3);
         card.hz = 7188600;
