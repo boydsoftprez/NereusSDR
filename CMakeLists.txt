@@ -3256,7 +3256,7 @@ endif()
 
 # --------------------------------------------------------------------------
 # RADE neural codec for FreeDV digital voice (Phase 3R)
-# License: BSD 2-Clause (rade_c at c8a3dc156045cae2cd251e1a4be0c304c9ddf2f9)
+# License: BSD 2-Clause (rade_c at 79e3374f1cebd8bbccf037243c7f6d83b1ebac14)
 # See docs/architecture/phase3j2-3r-spots-and-rade-design.md Section 5
 #
 # radae_nopy's CMakeLists.txt fetches and builds Opus from xiph at first

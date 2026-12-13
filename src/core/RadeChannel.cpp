@@ -177,6 +177,8 @@
 //                 the bridge's silentSlots, playedSlots, lateDrops,
 //                 inputDrops and outputDrops. NereusSDR-original. AI
 //                 tooling: Anthropic Claude Code.
+//   2026-12-13  J.J. Boyd / KG4VCF with OpenAI Codex.
+//                 Keep V2 IIR timing with rade_c API 2.4.
 // =================================================================
 
 #include "core/RadeChannel.h"
@@ -355,7 +357,7 @@ bool RadeChannel::start(const QString& modelPath)
     rade_initialize();
 
     const QByteArray modelPathUtf8 = modelPath.toUtf8();
-    // From rade_c src/rade_api.h:97-102 [@c8a3dc1]: V1 is the default;
+    // From rade_c src/rade_api.h:107-115 [@79e3374]: V1 is the default;
     // RADE_MODE_V2 selects the V2 waveform and dynamic frame dimensions.
     const int flags = RADE_USE_C_ENCODER | RADE_USE_C_DECODER | RADE_VERBOSE_0
         | (m_version == Version::V2 ? RADE_MODE_V2 : 0);
@@ -364,6 +366,13 @@ bool RadeChannel::start(const QString& modelPath)
         qCWarning(lcRade) << "RadeChannel: rade_open() failed for" << modelPath;
         rade_finalize();
         return false;
+    }
+
+    // Keep the existing V2 IIR timing loop. The bundled 2.4 codec now
+    // defaults to PI. Only touch the exposed state for this exact layout
+    // (rade_c src/rade_rx_v2.h:112-115 [@79e3374]).
+    if (m_version == Version::V2 && rade_version() == 2 && rade_version_minor() == 4) {
+        m_rade->rx_v2.timing_pi = 0;
     }
 
     // TX: LPCNet feature extractor (speech -> features). Constructed
@@ -773,8 +782,8 @@ QByteArray RadeChannel::decodeRxBlock(const QByteArray& iqSamples)
         std::vector<float> eoo_out(n_eoo_bits);
 
         auto* rx_in = reinterpret_cast<RADE_COMP*>(m_rxAccum.data());
-        // From rade_c src/rade_api.c:216-229 [@c8a3dc1]: has_eoo must
-        // remain nonnull in V2; rade_n_eoo_bits returns zero for that mode.
+        // From rade_c src/rade_api.c:216-229 [@79e3374]: both modes
+        // report EOO, but only V1 accepts a text buffer.
         const int n_out = rade_rx(m_rade, features_out.data(), &has_eoo,
                                   n_eoo_bits > 0 ? eoo_out.data() : nullptr, rx_in);
         ++m_radeRxCallCount;
@@ -787,7 +796,7 @@ QByteArray RadeChannel::decodeRxBlock(const QByteArray& iqSamples)
         // goes to the text channel (rade_text_rx there, RadeText here).
         if (has_eoo) {
             // Handle RX of bits from EOO.  [original inline comment from RADEReceiveStep.cpp:238]
-            // From rade_c src/rade_api.h:145-181 [@c8a3dc1]: V2 EOO
+            // From rade_c src/rade_api.h:149-174 [@79e3374]: V2 EOO
             // has no V1 callsign bits; streaming text is not integrated.
             if (m_version == Version::V1 && n_eoo_bits > 0) {
                 m_textChannel->processRxEooBits(eoo_out.data(), n_eoo_bits);
@@ -1235,7 +1244,7 @@ RadeChannel::EndOfOverRun RadeChannel::runPendingEndOfOver()
         // FreeDV leaves it in its FIFO.
         encodeSpeechLocked(modemOut);
 
-        // From rade_c src/rade_api.h:145-161 [@c8a3dc1]: only V1 has
+        // From rade_c src/rade_api.h:149-163 [@79e3374]: only V1 has
         // EOO text bits. V2 still sends rade_tx_eoo below.
         if (m_version == Version::V1 && rade_n_eoo_bits(m_rade) > 0) {
             m_textChannel->setOurCallsign(callsign);

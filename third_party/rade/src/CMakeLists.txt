@@ -82,13 +82,17 @@ target_link_libraries(rade_ber_test rade m)
 # Callsign round-trip test: set callsign → EOO TX → OFDM demod → decode
 # NereusSDR vendored patch: rade_callsign_test is not built. It calls
 # rade_tx_set_eoo_callsign / rade_rx_get_eoo_callsign, which radae_nopy had
-# and rade_c c8a3dc1 does not, so it no longer compiles against rade_api.h.
+# and rade_c 79e3374 does not, so it no longer compiles against rade_api.h.
 # The source file stays in place; rade_v1_text_test below is upstream's
 # current V1 text check.
 # add_executable(rade_callsign_test rade_callsign_test.c)
 # target_link_libraries(rade_callsign_test rade m)
 
-# Current upstream V1/V2 tools; keep the previous V1 tool names available.
+# Current upstream V1/V2 IQ tools and WAV/text tools; keep the previous V1 tool names available.
+add_executable(rade_tx_iq rade_tx_iq.c)
+target_link_libraries(rade_tx_iq rade opus ${RADE_LIBM})
+add_executable(rade_rx_iq rade_rx_iq.c)
+target_link_libraries(rade_rx_iq rade opus ${RADE_LIBM})
 add_executable(rade_tx_wav rade_tx_wav.c)
 target_link_libraries(rade_tx_wav rade opus ${RADE_LIBM})
 add_executable(rade_rx_wav rade_rx_wav.c)
