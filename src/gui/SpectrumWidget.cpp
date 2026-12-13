@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Keep the clicked fold's rooms through inspector relayout.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Round the visual notch depth before subtraction.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Retire pending local rows on a diversity switch.
@@ -15509,7 +15511,10 @@ bool SpectrumWidget::roundtableTagClick(const QPoint& pos, const QPoint& globalP
         // Your own card, your compact tag or another's tag toggles the one inspector
         // on that frequency (overlay design D21, D25, D34); a fold lists in it (D37).
         if (frequency && hit.folded) {
-            emit roundtableFoldClicked(hit.roomIds);
+            // Opening the inspector can synchronously rebuild the hit list
+            // while a direct receiver is still using the signal argument.
+            const QStringList rooms = hit.roomIds;
+            emit roundtableFoldClicked(rooms);
         } else if (frequency) {
             emit roundtableReadRequested(hit.roomIds.first());
         } else if (hit.folded) {
