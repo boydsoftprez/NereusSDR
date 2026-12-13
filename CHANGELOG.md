@@ -5,7 +5,7 @@
 Update the Core and desktop together. Start with the speaker volume low.
 A receiver with no saved AGC-T threshold now keeps its configured gain,
 which can make it louder. Explicit settings, including −20, still apply.
-The iPhone and iPad changes arrive separately with the next mobile build.
+The iPhone and iPad update is available separately through [TestFlight](https://testflight.apple.com/join/61K3p3xn).
 
 **Hardware checks still open.** We tested HF-Auto with simulated reports
 and replay, USB band output with a simulated adapter and diversity with
@@ -321,8 +321,8 @@ Update the desktop and Core together for remote readings and controls.
 
 ### iPhone and iPad app
 
-These changes arrive with the next mobile app build. The desktop download
-does not update the mobile app.
+In TestFlight, look for **2026.11.1 (10837)** or later. The mobile app
+has its own version number and updates separately from the desktop and Core.
 
 - **Read the age of a live waterfall trace.** The time labels scroll
   with the waterfall as new rows arrive.
