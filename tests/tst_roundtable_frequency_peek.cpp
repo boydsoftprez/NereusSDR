@@ -13,6 +13,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13: The corner grip zooms it as a whole, on a pan and on a canvas:
+//               words, buttons and hit areas grow with its width, the size is
+//               saved for each workspace, and a double-click on the grip puts
+//               it back to 1x.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-09: On macOS, with only the widgets that ask made native (as
 //               main.cpp sets it), the view on a canvas is a native window of
 //               its own and the view on a pan is left as it was. Brian Sutton
@@ -371,6 +376,176 @@ private slots:
     {
         AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorPos"));
         AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorCanvasPos"));
+        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale"));
+        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale/ws-pan"));
+        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale/ws-canvas"));
+    }
+
+    // Each workspace keeps its own size: zoomed in one, the other is untouched,
+    // and switching back shows each its own, open or not.
+    void eachWorkspaceKeepsItsOwnSize()
+    {
+        Pan pan;
+        pan.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 100);
+        pan.peek->setScaleWorkspace(QStringLiteral("ws-pan"));
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        QSignalSpy resized(pan.peek, &RoundtableFrequencyPeek::resized);
+        pan.peek->setScale(1.5);
+        QCOMPARE(pan.peek->width(), 450);
+
+        // The canvas workspace never was resized: 1x, and resizing it leaves the pan's.
+        pan.peek->setScaleWorkspace(QStringLiteral("ws-canvas"));
+        QVERIFY(std::abs(pan.peek->scale() - 1.0) < 1e-6);
+        QCOMPARE(pan.peek->width(), 300);
+        pan.peek->setScale(0.8);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorScale/ws-pan")).toString(),
+                 QStringLiteral("1.500"));
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorScale/ws-canvas")).toString(),
+                 QStringLiteral("0.800"));
+        QVERIFY(!AppSettings::instance().value(QStringLiteral("Roundtable/InspectorScale")).isValid());
+
+        // Back to the pan's workspace, and a new view there, show 1.5x again.
+        pan.peek->setScaleWorkspace(QStringLiteral("ws-pan"));
+        QVERIFY(std::abs(pan.peek->scale() - 1.5) < 1e-6);
+        QCOMPARE(pan.peek->width(), 450);
+        QCOMPARE(resized.size(), 4);
+        Canvas canvas;
+        canvas.peek->setScaleWorkspace(QStringLiteral("ws-canvas"));
+        QVERIFY(std::abs(canvas.peek->scale() - 0.8) < 1e-6);
+    }
+
+    // The grip in the corner zooms the whole view: it is the same view at 1.5x,
+    // its buttons and head in proportion, hanging from the same spot.
+    void theGripZoomsTheWholeViewInProportion()
+    {
+        Pan pan;
+        const QRect below(0, 330, 1100, 300);
+        const QRect above(0, 0, 1200, 300);
+        pan.peek->setInspectorSpot(below, above, 100);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        const QRect home = pan.peek->geometry();
+        const QRect tuneAt1 = pan.tune()->geometry();
+        QCOMPARE(home.width(), 300);
+        QWidget* grip = pan.peek->gripForTest();
+        QVERIFY(grip != nullptr);
+        QVERIFY(grip->isVisibleTo(pan.peek));
+        QCOMPARE(grip->geometry().bottomRight(), pan.peek->rect().bottomRight());
+
+        QSignalSpy resized(pan.peek, &RoundtableFrequencyPeek::resized);
+        QSignalSpy moved(pan.peek, &RoundtableFrequencyPeek::moved);
+        // Dragged 150 px out from a 300 px view: 1.5x.
+        const QPoint at = grip->rect().center();
+        sendMouse(grip, QEvent::MouseButtonPress, at, Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseMove, at + QPoint(150, 0), Qt::LeftButton);
+        QVERIFY(resized.size() >= 1);
+        QCOMPARE(moved.size(), 0);
+        sendMouse(grip, QEvent::MouseButtonRelease, at + QPoint(150, 0), Qt::NoButton);
+        QCOMPARE(moved.size(), 1);
+        QVERIFY(std::abs(pan.peek->scale() - 1.5) < 1e-6);
+        QCOMPARE(pan.peek->inspectorWidth(), 450);
+        QCOMPARE(pan.peek->width(), 450);
+        // Same spot; the room under the strip still holds it.
+        QCOMPARE(pan.peek->geometry().topLeft(), home.topLeft());
+        QVERIFY(below.contains(pan.peek->geometry()));
+        // Tune is the same button, zoomed.
+        const QRect tune = pan.tune()->geometry();
+        QVERIFY(std::abs(tune.left() - tuneAt1.left() * 1.5) <= 1);
+        QVERIFY(std::abs(tune.width() - tuneAt1.width() * 1.5) <= 1);
+        QVERIFY(std::abs(tune.height() - tuneAt1.height() * 1.5) <= 1);
+        QCOMPARE(grip->geometry().bottomRight(), pan.peek->rect().bottomRight());
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorScale")).toString(),
+                 QStringLiteral("1.500"));
+
+        // A new view opens at the saved size.
+        Pan other;
+        QVERIFY(std::abs(other.peek->scale() - 1.5) < 1e-6);
+
+        // A double-click on the grip puts it back to 1x.
+        QTest::mouseDClick(grip, Qt::LeftButton, Qt::NoModifier, grip->rect().center());
+        QVERIFY(std::abs(pan.peek->scale() - 1.0) < 1e-6);
+        QCOMPARE(pan.peek->geometry(), home);
+        QCOMPARE(pan.tune()->geometry(), tuneAt1);
+    }
+
+    // It zooms between 0.75x and 2x, never wider than the pan.
+    void theZoomIsBounded()
+    {
+        Pan pan;
+        pan.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 0);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        pan.peek->setScale(0.1);
+        QVERIFY(std::abs(pan.peek->scale() - RoundtableFrequencyPeek::kMinScale) < 1e-6);
+        pan.peek->setScale(9.0);
+        QVERIFY(std::abs(pan.peek->scale() - RoundtableFrequencyPeek::kMaxScale) < 1e-6);
+        pan.peek->setScale(1.0);
+
+        QWidget* grip = pan.peek->gripForTest();
+        const QPoint at = grip->rect().center();
+        sendMouse(grip, QEvent::MouseButtonPress, at, Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseMove, at + QPoint(-5000, 0), Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseButtonRelease, at + QPoint(-5000, 0), Qt::NoButton);
+        QVERIFY(std::abs(pan.peek->scale() - RoundtableFrequencyPeek::kMinScale) < 1e-6);
+
+        // A narrow pan holds it to its own width.
+        pan.widget.resize(450, 640);
+        pan.peek->setScale(1.0);
+        sendMouse(grip, QEvent::MouseButtonPress, at, Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseMove, at + QPoint(5000, 0), Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseButtonRelease, at + QPoint(5000, 0), Qt::NoButton);
+        QVERIFY(std::abs(pan.peek->scale() - 1.5) < 1e-6);
+    }
+
+    // Zoomed, the head still drags and a row still answers where it is drawn.
+    void zoomedTheHeadAndTheRowsAnswerWhereTheyAreDrawn()
+    {
+        Pan pan;
+        pan.peek->setScale(2.0);
+        QVector<RoundtableFoldRow> rows;
+        for (int i = 0; i < 3; ++i) {
+            RoundtableFoldRow row;
+            row.roomId = QStringLiteral("frequency:lsb-%1").arg(7185000 + i * 50);
+            row.hz = 7185000 + i * 50;
+            row.state = static_cast<int>(RoundtableGlyph::Quiet);
+            row.who = QStringLiteral("W%1ABC").arg(i);
+            rows.append(row);
+        }
+        QSignalSpy asked(pan.peek, &RoundtableFrequencyPeek::foldRowClicked);
+        pan.peek->showFold(rows);
+        QCOMPARE(pan.peek->height(), 2 * roundtableFoldListHeight(3));
+        const int rowStep = 30;
+        QTest::mouseClick(pan.peek, Qt::LeftButton, Qt::NoModifier,
+                          QPoint(80, 2 * (roundtableFoldListBodyTop() + rowStep + 14)));
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(asked.first().first().toString(), rows.at(1).roomId);
+
+        // Below the 1x head but inside the 2x one: still the head.
+        const QRect home = pan.peek->geometry();
+        const QPoint grab(20, 2 * roundtableFoldListBodyTop() - 4);
+        sendMouse(pan.peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
+        sendMouse(pan.peek, QEvent::MouseMove, grab + QPoint(40, 30), Qt::LeftButton);
+        sendMouse(pan.peek, QEvent::MouseButtonRelease, grab + QPoint(40, 30), Qt::NoButton);
+        QCOMPARE(pan.peek->geometry().topLeft(), home.topLeft() + QPoint(40, 30));
+    }
+
+    // On a canvas the grip zooms it just the same.
+    void onACanvasTheGripZoomsItToo()
+    {
+        Canvas canvas;
+        canvas.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 100);
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        canvas.peek->refresh(talker(), std::nullopt, false);
+        const QPoint home = canvas.peek->geometry().topLeft();
+        QWidget* grip = canvas.peek->gripForTest();
+        const QPoint at = grip->rect().center();
+        sendMouse(grip, QEvent::MouseButtonPress, at, Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseMove, at + QPoint(0, 400), Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseButtonRelease, at + QPoint(0, 400), Qt::NoButton);
+        QVERIFY(canvas.peek->scale() > 1.0);
+        QCOMPARE(canvas.peek->width(), canvas.peek->inspectorWidth());
+        QCOMPARE(canvas.peek->geometry().topLeft(), home);
     }
 
     // Given a canvas that does not hold the pan, or the pan itself, it is the
