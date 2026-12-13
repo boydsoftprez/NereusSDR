@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original test helper.
 // Modification history (NereusSDR):
+//   2026-12-12 — Count frames submitted while waiting for window exposure.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 — Skip GPU frame cases where QRhi is unavailable by
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //
@@ -60,11 +62,10 @@ enum class FrameWait { Submitted, Hidden, Stalled };
 inline constexpr int kMaxRaises = 3;
 inline constexpr int kReexposeTimeoutMs = 5000;
 inline constexpr char kHiddenFailure[] =
-    "macOS kept the test window hidden (occluded) after raising it, and it "
-    "draws nothing while hidden, so no GPU frame could be checked; not a "
-    "product stall. Rerun with the window unobstructed.";
+    "The test window remained hidden after raising it and the requested "
+    "GPU frame count was not reached. Rerun with the window unobstructed.";
 inline constexpr char kStalledFailure[] =
-    "no GPU frame arrived while the test window was exposed";
+    "The requested GPU frame count was not reached while the test window was exposed.";
 
 /// True when the top-level native window holding `widget` is not exposed.
 /// Occlusion reaches only the top-level window, so a child's own handle can
@@ -112,7 +113,15 @@ inline FrameWait waitForFrames(QWidget& widget, const QSignalSpy& frames,
         ++raised;
         QWidget* top = widget.window();
         top->raise();
-        if (!QTest::qWaitForWindowExposed(top, kReexposeTimeoutMs)) {
+        // A native child on Windows can submit frames while its top-level
+        // window still reports no exposure. Require the full count here too.
+        const bool ready = QTest::qWaitFor([&] {
+            return frames.count() >= count || !isHidden(widget);
+        }, kReexposeTimeoutMs);
+        if (frames.count() >= count) {
+            return finish(FrameWait::Submitted);
+        }
+        if (!ready) {
             return finish(FrameWait::Hidden);
         }
         widget.update();

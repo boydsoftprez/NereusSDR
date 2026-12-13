@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original complete-entry draft workflow regressions.
 // Modification history (NereusSDR):
+//   2026-12-12 - Use a full caption for the selected text contrast check.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 — Skip the GPU frame cases where QRhi is unavailable by
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - Fix wave I3: Show next in the live editor finds the named
@@ -287,7 +289,11 @@ private slots:
     else {qApp->setPalette(qApp->style()->standardPalette());qApp->setStyleSheet({});}
     QTemporaryDir dir;AppSettings settings(dir.filePath("settings"));ContainerWorkspaceStore store(settings);ContainerContentRegistry registry;MeterPoller poller;
     QWidget root;QSplitter splitter(&root);ContainerManager manager(&root,&splitter);manager.setWorkspaceAdapter(&store,&registry);manager.setPreviewPoller(&poller);
-    WorkspaceDocument document;document.mainContainerId="A";ContainerDocument container;container.id="A";container.contents={registry.makeEntry("TEXT"),registry.makeEntry("BAR")};ContainerDocument second;second.id="B";second.name="Other container";document.containers={container,second};
+    WorkspaceDocument document;document.mainContainerId="A";ContainerDocument container;container.id="A";
+    // Use a caption for the text contrast sample. At 9 pt and 1x on
+    // Windows the fallback ID "A" has only four solid dark glyph pixels.
+    container.name = QStringLiteral("Main container");
+    container.contents={registry.makeEntry("TEXT"),registry.makeEntry("BAR")};ContainerDocument second;second.id="B";second.name="Other container";document.containers={container,second};
     QCOMPARE(manager.commitWorkspace(document,0).status,CommitStatus::Saved);
     const auto saved=store.snapshot();
     ContainerSettingsDialog dialog(manager.container("A"),nullptr,&manager);dialog.show();dialog.activateWindow();

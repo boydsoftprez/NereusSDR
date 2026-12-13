@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-12 - Keep a mixed Metal stack visible when an applet joins it.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-11 - Clip native Metal meters to the scrolling viewport.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-10 - Container zoom (the corner grip, and Scale to Window)
@@ -175,6 +177,7 @@ Q_LOGGING_CATEGORY(lcFreeCanvas,"nereus.container.canvas")
 #include <QStyle>
 #include <QJsonArray>
 #include <QScrollArea>
+#include <QScopeGuard>
 #include <QScrollBar>
 #include "gui/containers/ButtonColours.h"
 #include "gui/containers/WidgetZoom.h"
@@ -187,7 +190,11 @@ namespace NereusSDR {
 namespace {
 // With native siblings isolated a Metal meter otherwise belongs to the
 // top-level window. Give it a native clip at the fixed viewport before
-// parenting it, without promoting the whole workspace or ordinary applets.
+// its first frame, without promoting the whole workspace or ordinary applets.
+// Assemble the rows before making the body native. A TX applet's texture
+// bars otherwise force a raster body to be recreated for Metal, stranding
+// the mic meter on the old surface. A hidden stack can change more than
+// once before first show, so prepare that stack in its Show event.
 void prepareMeterViewport(QScrollArea* scroll)
 {
 #if defined(Q_OS_MAC) && defined(NEREUS_METER_GPU)
@@ -584,6 +591,18 @@ void ContainerContentHost::applyHorizontalScrollPolicy()
 }
 void ContainerContentHost::reconcile(const ContainerDocument& document)
 {
+#if defined(Q_OS_MAC) && defined(NEREUS_METER_GPU)
+    // A previously shown stack may already have a native body. Qt 6.11.0
+    // qwidget.cpp:10960-10979 restores isVisible() after recreating the
+    // surface. When only an ancestor was hidden, that explicitly hides
+    // the body too. Preserve the body's own visibility in that case.
+    const QPointer<QWidget> shownBody = m_body->isHidden() ? nullptr : m_body;
+    const auto restoreBody = qScopeGuard([shownBody] {
+        if (shownBody && shownBody->isHidden()) {
+            shownBody->show();
+        }
+    });
+#endif
     m_scroll->setHorizontalScrollBarPolicy(document.layout==ContentLayout::FreeCanvas || m_freeSizing
                                                ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
     if(document.layout==ContentLayout::FreeCanvas) {reconcileFreeCanvas(document);return;}
@@ -744,7 +763,6 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
             // A native sibling can promote children inside QWidget's base
             // constructor, before QRhiWidget selects its API. Configure the
             // leaf fully, then attach it to its final host before any paint.
-            prepareMeterViewport(m_scroll);
             run = new MeterWidget(); run->setParent(m_body); runContext = row.context;
             // The host sizes meter runs itself; container zoom leaves them.
             run->setProperty("zoomExempt", true);
@@ -803,6 +821,9 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
         run->addItem(item);
     }
     finalRun = true; finishRun(); m_layout->addStretch();
+    if (!m_meters.isEmpty() && m_body->isVisible()) {
+        prepareMeterViewport(m_scroll);
+    }
     m_generation = m_registry.generation(); m_materialized = true;
     int minimumWidth=0; for (auto* meter : meterSurfaces()) { minimumWidth=qMax(minimumWidth,meter->minimumWidth()); }
     // Workspace preview: no left gutter, so Arrange adds no width.
@@ -893,7 +914,6 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
                     // Exact imports may be smaller than edit minima, including zero.
                     meter->setMinimumSize(0,0);meter->setMaximumSize(QWIDGETSIZE_MAX,QWIDGETSIZE_MAX);
                     meter->setProperty("freeCanvasMinimum",QSizeF(minimum));meter->setProperty("containerSourceContext",row.context);
-                    prepareMeterViewport(m_scroll);
                     meter->addItem(item);meter->setParent(m_canvas);row.widget=meter.get();row.item=item;
                     emit meterSurfaceReady(meter.release(),row.context);
                 }
@@ -921,6 +941,9 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
         else {delete row.widget.data();}
     }
     auto sceneDocument=document;sceneDocument.locked=document.locked || !m_arrange;
+    if (!m_meters.isEmpty() && m_body->isVisible()) {
+        prepareMeterViewport(m_scroll);
+    }
     m_canvas->project(sceneDocument,views);m_generation=m_registry.generation();m_materialized=true;
     updateContentMinimumWidth();
     applyButtonColours();
@@ -1685,6 +1708,9 @@ void ContainerContentHost::addContentsMenu(QMenu &menu)
 }
 bool ContainerContentHost::eventFilter(QObject *watched, QEvent *event)
 {
+    if (watched == m_body && event->type() == QEvent::Show && !m_meters.isEmpty()) {
+        prepareMeterViewport(m_scroll);
+    }
     if (watched == m_scroll->verticalScrollBar()) {
         // Workspace preview: the bar showing or hiding moves the body's
         // right margin.

@@ -48,6 +48,11 @@
   (W4KZO).
   ([#866](https://github.com/boydsoftprez/NereusSDR/pull/866),
   [#867](https://github.com/boydsoftprez/NereusSDR/pull/867))
+- **Move the TX panel between containers.** Fixed a crash when a floating
+  window closed after its meters. On Mac, a mic meter and TX controls
+  now stay visible together when you reopen their panel. On Windows,
+  an empty meter in a saved canvas stays hidden until you give it space.
+  ([#881](https://github.com/boydsoftprez/NereusSDR/pull/881))
 - **Add and resize instruments in an open editor.** Fixed a crash when the
   new instrument first draws. The IMD display test now checks a known
   reading after a late resize. Thanks to Brian Sutton (W4KZO).

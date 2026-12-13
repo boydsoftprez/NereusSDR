@@ -1,6 +1,8 @@
 #pragma once
 // no-port-check: NereusSDR-original native free-placement presentation.
 // Modification history (NereusSDR):
+//   2026-12-12 - Keep requested visibility while an empty view is hidden.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-10 - setScale: Scale to Window shows the objects scaled; their
 //                 rects stay in the layout's own units and a drag is
 //                 converted back to them. J.J. Boyd (KG4VCF), AI-assisted via
@@ -55,9 +57,9 @@ protected:
 private:
     // placed: the geometry placeViews set; putBacks: how often a sync has
     // moved the view back to it since.
-    struct Leaf { QPointer<QWidget> view, grip, corner; QRectF rect; int order=0; QRect placed; int putBacks=0; };
+    struct Leaf { QPointer<QWidget> view, grip, corner; QRectF rect; int order=0; QRect placed; int putBacks=0; bool requestedVisible=false; };
     void placeViews();
-    QRect projectedBoundary(QWidget*) const;
+    QRect projectedBoundary(const Leaf&) const;
     void syncPresentation();
     void queuePresentationSync();
     void updateReveal(const QString& hover={});

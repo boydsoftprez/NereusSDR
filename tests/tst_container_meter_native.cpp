@@ -16,6 +16,7 @@
 #include <QTemporaryDir>
 #include <QSplitter>
 #include <QPushButton>
+#include <QScopeGuard>
 #include "core/AppSettings.h"
 #include "models/RadioModel.h"
 #include "models/TransmitModel.h"
@@ -115,12 +116,27 @@ private slots:
     }
     void realTxAppletMovesNeverRequestTransmit_data() {
         QTest::addColumn<bool>("closeWindowsFirst");
-        QTest::newRow("applet-first") << false;
-        QTest::newRow("floating-windows-first") << true;
+        QTest::addColumn<bool>("isolateSiblings");
+        QTest::addColumn<bool>("rebuildWhileHidden");
+        QTest::newRow("applet-first") << false << false << false;
+        QTest::newRow("floating-windows-first") << true << false << false;
+#if defined(Q_OS_MAC) && defined(NEREUS_METER_GPU)
+        QTest::newRow("mac-native-scroll-body") << false << true << false;
+        QTest::newRow("mac-hidden-scroll-body") << false << true << true;
+#endif
     }
     void realTxAppletMovesNeverRequestTransmit() {
         NEREUS_SKIP_WITHOUT_QRHI();
         QFETCH(bool, closeWindowsFirst);
+        QFETCH(bool, isolateSiblings);
+        QFETCH(bool, rebuildWhileHidden);
+        const bool oldIsolation = QCoreApplication::testAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+        const auto restore = qScopeGuard([oldIsolation] {
+            QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, oldIsolation);
+        });
+        if (isolateSiblings) {
+            QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+        }
         QTemporaryDir dir;AppSettings settings(dir.filePath("settings"));ContainerWorkspaceStore store(settings);
         RadioModel model(RadioModel::Role::Remote);QWidget original;TxApplet tx(&model,&original);QPointer<TxApplet> identity=&tx;
         int mox=0,tune=0,twoTone=0;tx.setDesktopKeyHandlers([&](bool){++mox;},[&](bool){++tune;},[]{return false;},[]{return false;});tx.setDesktopTwoToneHandler([&](bool){++twoTone;});
@@ -128,8 +144,24 @@ private slots:
         ContainerContentRegistry registry;registry.attachSingleton("applet:TX",&tx);QWidget root;root.setAttribute(Qt::WA_ShowWithoutActivating);root.resize(950,900);QSplitter splitter(&root);splitter.resize(930,880);
         ContainerManager manager(&root,&splitter);manager.setWorkspaceAdapter(&store,&registry);
         WorkspaceDocument d;d.mainContainerId="main";ContainerDocument main,other;main.id="main";other.id="other";main.name="Transmit and microphone";main.autoHeight=true;main.layout=other.layout=ContentLayout::VerticalStack;
-        auto mic=registry.makeEntry("meter.mic"),view=registry.makeEntry("applet:TX");main.contents={mic,view};d.containers={main,other};QCOMPARE(manager.commitWorkspace(d,0).status,CommitStatus::Saved);root.show();
-        auto* content=manager.contentHost("main");QVERIFY(content);auto* meter=content->meterSurfaces()[0];meter->resetForTxTransition(true);meter->updateMeterValue(MeterBinding::TxMicPeak,-4);meter->updateMeterValue(MeterBinding::TxMic,-8);meter->advanceMeters(0);QVERIFY(!frame(*meter).isNull());
+        auto mic=registry.makeEntry("meter.mic"),view=registry.makeEntry("applet:TX");
+        d.containers={main,other};
+        if (rebuildWhileHidden) {
+            d.containers[0].contents = {mic};
+            QCOMPARE(manager.commitWorkspace(d, 0).status, CommitStatus::Saved);
+            root.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&root));
+            root.hide();
+        }
+        d.containers[0].contents = {mic, view};
+        QCOMPARE(manager.commitWorkspace(d, store.snapshot().revision).status, CommitStatus::Saved);
+        root.show();
+        auto* content=manager.contentHost("main");QVERIFY(content);auto* meter=content->meterSurfaces()[0];
+        if (isolateSiblings) {
+            QVERIFY(meter->isVisible());
+            QVERIFY(tx.isVisible());
+        }
+        meter->resetForTxTransition(true);meter->updateMeterValue(MeterBinding::TxMicPeak,-4);meter->updateMeterValue(MeterBinding::TxMic,-8);meter->advanceMeters(0);QVERIFY(!frame(*meter).isNull());
         auto* grip=content->findChild<QWidget*>("entryGrip_"+view.id);QVERIFY(grip);QTRY_VERIFY_WITH_TIMEOUT(grip->isVisible(),1000);QCoreApplication::processEvents();QVERIFY(!content->gripGeometry(view.id).isEmpty());
         QVERIFY(!content->gripGeometry(view.id).intersects(QRect(tx.mapTo(content,QPoint(0,0)),tx.size())));
         content->setFixedHeight(content->preferredContentHeight());QCoreApplication::processEvents();
