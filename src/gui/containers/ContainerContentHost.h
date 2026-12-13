@@ -1,6 +1,8 @@
 #pragma once
 // no-port-check: NereusSDR-original committed mixed-content projection.
 // Modification history (NereusSDR):
+//   2026-12-13 - Isolate the docked filter pane on Metal.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Per-meter ANAN menu and focused settings.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-10 - Container zoom (the corner grip, and Scale to Window)
@@ -175,6 +177,7 @@ private:
     bool rowTransmitting(const QJsonObject& context) const;
     void updateGrips();
     void scheduleStackProjection();
+    bool needsMeterViewport() const;
     void projectStackRows();
     void refreshAppletTabs();
     void addEntryActions(QMenu& menu, const QString& entryId);

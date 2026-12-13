@@ -255,6 +255,28 @@ BandwidthFilterPane::BandwidthFilterPane(QWidget* parent)
     if (m_gpu) {
         m_surface = new GpuSurface(this);
         m_surface->setGeometry(rect());
+        if (qEnvironmentVariableIntValue("NEREUS_TRACE_MINI") == 1) {
+            connect(m_surface, &QRhiWidget::frameSubmitted, this,
+                    [this, clock = QElapsedTimer{}, last = qint64{0}, worst = qint64{0}, count = 0]() mutable {
+                constexpr int kWindowMs = 5000;
+                if (!clock.isValid()) {
+                    clock.start();
+                    return;
+                }
+                const qint64 now = clock.elapsed();
+                worst = qMax(worst, now - last);
+                last = now;
+                ++count;
+                if (now >= kWindowMs) {
+                    qCInfo(lcMeter) << "Filter pane slice" << m_sourceSlice << "submitted" << count
+                                    << "in ms" << now << "max gap ms" << worst << "detail" << m_hasMiniTrace;
+                    clock.restart();
+                    last = 0;
+                    worst = 0;
+                    count = 0;
+                }
+            });
+        }
     }
 #endif
     // Klein genug fuer den Platz im RxApplet (dort rund 92 px), gross

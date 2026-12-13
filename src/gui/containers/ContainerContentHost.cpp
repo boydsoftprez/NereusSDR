@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-13 - Isolate the docked filter pane on Metal.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Fit the Roundtable history to a dedicated dock.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Per-meter ANAN menu and focused settings.
@@ -151,6 +153,7 @@
 #include <QTabBar>
 #include <QSignalBlocker>
 #include "MeterViewport.h"
+#include "gui/widgets/BandwidthFilterPane.h"
 #include "gui/ScopedChildWidget.h"
 #include "gui/NativeOverlay.h"
 #include "ContainerControlCatalog.h"
@@ -794,6 +797,14 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
                 widget->setProperty("containerSourceContext", row.context);
                 widget->setProperty(WorkspacePreview::kSkipProperty, true);
                 connectConfigNotifier(widget, entry.id);
+#if defined(Q_OS_MAC) && defined(NEREUS_METER_GPU)
+                // An alien QRhiWidget in the busy desktop shares the window's
+                // composition schedule. Isolate its input-owning parent so
+                // the transparent child and fade still stack within the pane.
+                if (qobject_cast<BandwidthFilterPane*>(widget)) {
+                    stackAboveNativeViews(widget);
+                }
+#endif
                 attachFade(widget, effective, row.context);
                 row.widget = widget; addContentWidget(m_layout, widget);
                 widget->setVisible(row.effectiveVisible);
@@ -863,7 +874,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
         run->addItem(item);
     }
     finalRun = true; finishRun(); m_layout->addStretch();
-    if (!m_meters.isEmpty() && m_body->isVisible()) {
+    if (m_body->isVisible() && needsMeterViewport()) {
         prepareMeterViewport(m_scroll);
     }
     m_generation = m_registry.generation(); m_materialized = true;
@@ -2027,9 +2038,21 @@ void ContainerContentHost::addContentsMenu(QMenu &menu)
         addEntryActions(*entry, e.id);
     }
 }
+bool ContainerContentHost::needsMeterViewport() const
+{
+    if (!m_meters.isEmpty()) { return true; }
+#if defined(Q_OS_MAC) && defined(NEREUS_METER_GPU)
+    for (const auto& row : m_rows) {
+        if (qobject_cast<BandwidthFilterPane*>(row.widget.data())
+            && row.widget->testAttribute(Qt::WA_NativeWindow)) { return true; }
+    }
+#endif
+    return false;
+}
+
 bool ContainerContentHost::eventFilter(QObject *watched, QEvent *event)
 {
-    if (watched == m_body && event->type() == QEvent::Show && !m_meters.isEmpty()) {
+    if (watched == m_body && event->type() == QEvent::Show && needsMeterViewport()) {
         prepareMeterViewport(m_scroll);
     }
     if (watched == m_scroll->verticalScrollBar()) {
