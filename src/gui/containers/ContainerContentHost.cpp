@@ -1381,6 +1381,14 @@ void ContainerContentHost::projectStackRows()
                 // The face fits its aspect ratio inside the row, including the TX
                 // selector. Centering in a taller, scrolling row crops the dial.
                 fittedHeight = qBound(1, available, only->baseHeight);
+            } else if (auto* face = qobject_cast<CompositePresetItem*>(only->item.data());
+                       face && face->typeId() == QLatin1String("meter.ananMulti")) {
+                // With readouts the dial may give up a little of its padding
+                // to absorb the dock frame. Keep the space needed for the TX
+                // readouts on short docks and restore the saved height on opt-out.
+                constexpr double kReadoutHeightFloor = 0.90;
+                const int floor = qCeil(only->baseHeight * kReadoutHeightFloor);
+                fittedHeight = fit ? qBound(floor, available, only->baseHeight) : only->baseHeight;
             }
             if (fittedHeight > 0) {
                 fittedRow = only;

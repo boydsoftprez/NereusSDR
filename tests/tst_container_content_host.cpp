@@ -537,6 +537,47 @@ private slots:
         QVERIFY(host.entryRows().at(1).widget->isVisible());
         QVERIFY(host.entryRows().at(2).widget->isHidden());
     }
+    void ananReadoutsAbsorbDockFrameAndRestore()
+    {
+        const bool before = WorkspacePreview::enabled();
+        WorkspacePreview::setEnabledForTest(true);
+        const auto restore = qScopeGuard([before] { WorkspacePreview::setEnabledForTest(before); });
+        ContainerContentRegistry registry;
+        ContainerContentHost host(registry);
+        host.setContainerHeaderMode(HeaderMode::Hidden);
+        ContainerDocument d;
+        d.id = "readouts";
+        d.layout = ContentLayout::VerticalStack;
+        d.autoHeight = false;
+        auto entry = registry.makeEntry("meter.ananMulti");
+        entry.config["properties"] = QJsonObject{{"showTitle", false}, {"showReadout", true},
+                                                  {"faceHeight", 300}, {"showPeakValue", true}};
+        d.contents = {entry};
+        host.resize(368, 294);
+        host.reconcile(d);
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        auto* area = host.findChild<QScrollArea*>();
+        QVERIFY(area);
+        auto* face = qobject_cast<CompositePresetItem*>(host.entryRows().first().item.data());
+        QVERIFY(face);
+        QTRY_COMPARE(host.entryRows().first().height, area->viewport()->height());
+        QTRY_COMPARE(area->verticalScrollBar()->maximum(), 0);
+        QCOMPARE(face->preferredFaceHeight(), 300);
+        auto* meter = host.meterSurfaces().first();
+        for (bool tx : {false, true}) {
+            face->resetForTxTransition(tx);
+            QVERIFY(meter->rect().contains(face->ananNeedleRect(meter->width(), meter->height()).toAlignedRect()));
+        }
+        host.resize(368, 160);
+        QTRY_VERIFY(area->verticalScrollBar()->maximum() > 0);
+        host.resize(368, 294);
+        QTRY_COMPARE(area->verticalScrollBar()->maximum(), 0);
+        d.extensions["autoFit"] = false;
+        host.reconcile(d);
+        QTRY_COMPARE(host.entryRows().first().height, 300);
+        QTRY_VERIFY(area->verticalScrollBar()->maximum() > 0);
+    }
     void dialOnlyAnanFitsCompactStack()
     {
         ContainerContentRegistry registry;
