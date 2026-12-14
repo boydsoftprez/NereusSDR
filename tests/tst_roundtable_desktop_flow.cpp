@@ -126,6 +126,7 @@
 #include "gui/SpectrumWidget.h"
 #include "gui/applets/AppletVisibilityController.h"
 #include "gui/applets/RoundtableApplet.h"
+#include "gui/roundtable/RoundtableChatWindow.h"
 #include "gui/roundtable/RoundtableFirstRunDialog.h"
 #include "gui/roundtable/RoundtableFrequencyPeek.h"
 #include "gui/roundtable/RoundtablePanel.h"
@@ -1649,33 +1650,41 @@ private slots:
         slice->setFrequency(14200000);
         settle();
 
-        // ── Messages: the applet reads this frequency, read only ──
+        // ── Messages: a chat window for this frequency, read only. The inspector stays. ──
         QVERIFY(clickHit(viewed));
         button("roundtablePeekMessages")->click();
         settle();
-        QVERIFY(applet->isVisible());
+        QVERIFY(!applet->isVisible());
         QVERIFY(open());
         QCOMPARE(panel->roomId(), viewed);
+        QVERIFY(panel->isChatOnly());
+        auto* chat = p.window()->findChild<RoundtableChatWindow*>();
+        QVERIFY(chat != nullptr && chat->isVisible());
+        QVERIFY(chat->windowFlags().testFlag(Qt::WindowMinimizeButtonHint));
+        QVERIFY(chat->windowFlags().testFlag(Qt::WindowMaximizeButtonHint));
+        QVERIFY(button("roundtablePeekMessages")->isChecked());
+        QVERIFY(visibleChild<QWidget>(panel, QStringLiteral("roundtableHeader")) == nullptr);
+        QVERIFY(visibleChild<QWidget>(panel, QStringLiteral("roundtableReadings")) == nullptr);
+        QVERIFY(visibleChild<QWidget>(panel, QStringLiteral("roundtableEarlier")) == nullptr);
+        QVERIFY(visibleChild<QWidget>(panel, QStringLiteral("roundtableTalker")) == nullptr);
+        QVERIFY(visibleChild<QWidget>(panel, QStringLiteral("roundtableReadBar")) == nullptr);
         auto* box = visibleChild<QPlainTextEdit>(panel, QStringLiteral("roundtableBox"));
         QVERIFY(box != nullptr);
         QVERIFY(!box->isEnabled());
+        QVERIFY(visibleChild<QWidget>(panel, QStringLiteral("roundtableMessages")) != nullptr);
         QCOMPARE(std::llround(slice->frequency()), 14200000LL);
-        // Closing the view leaves the applet reading, until Back to my slice.
-        button("roundtablePeekClose")->click();
-        QVERIFY(!open());
-        QCOMPARE(panel->roomId(), viewed);
-        auto* back = visibleChild<QPushButton>(panel, QStringLiteral("roundtableBackBtn"));
-        QVERIFY(back != nullptr);
-        back->click();
-        QVERIFY(!panel->isReading());
-        // Back to my slice with the view still open ends the view too.
-        QVERIFY(clickHit(viewed));
+        // The same button closes the chat. The inspector stays, and still reads.
         button("roundtablePeekMessages")->click();
         settle();
-        back = visibleChild<QPushButton>(panel, QStringLiteral("roundtableBackBtn"));
-        QVERIFY(back != nullptr);
-        back->click();
+        QVERIFY(open());
+        QVERIFY(!chat->isVisible());
+        QVERIFY(!panel->isChatOnly());
+        QVERIFY(!button("roundtablePeekMessages")->isChecked());
+        QCOMPARE(panel->roomId(), viewed);
+        // Closing the inspector ends that read.
+        button("roundtablePeekClose")->click();
         QVERIFY(!open());
+        QVERIFY(!panel->isReading());
         hideApplet();
 
         // ── A refused read: no view, a message, the slice alone ──
@@ -1807,12 +1816,18 @@ private slots:
         QCOMPARE(swapped.size(), 0);
         QVERIFY(!applet->isVisible());
         QVERIFY(!panel->isReading());
-        // Messages is what opens your own room.
+        // Messages opens your own room's chat, and does not open the container.
         button("roundtablePeekMessages")->click();
         settle();
-        QVERIFY(applet->isVisible());
+        QVERIFY(!applet->isVisible());
+        auto* ownChat = p.window()->findChild<RoundtableChatWindow*>();
+        QVERIFY(ownChat != nullptr && ownChat->isVisible());
+        QVERIFY(panel->isChatOnly());
         QCOMPARE(panel->roomId(), mine);
         QVERIFY(!panel->isReading());
+        button("roundtablePeekMessages")->click();
+        QVERIFY(!ownChat->isVisible());
+        QVERIFY(!panel->isChatOnly());
         hideApplet();
         ownFlag->roundtableLineButtonForTest()->click();
         QVERIFY(!open());
@@ -2307,7 +2322,7 @@ private slots:
         QVERIFY(nothingMoved());
         button("roundtablePeekClose")->click();
 
-        // ── Messages from a tag's menu reads it in the panel and opens no inspector ──
+        // ── Messages from a tag's menu opens the chat and no inspector ──
         QVERIFY(click(viewed, Qt::RightButton));
         menu = shortMenu();
         QVERIFY(menu != nullptr);
@@ -2315,8 +2330,20 @@ private slots:
         closeMenu(menu);
         settle();
         QVERIFY(!open());
+        auto* menuChat = window->findChild<RoundtableChatWindow*>();
+        QVERIFY(menuChat != nullptr && menuChat->isVisible());
+        QVERIFY(panel->isChatOnly());
         QCOMPARE(panel->roomId(), viewed);
-        panel->backToSlice();
+        // The same row again closes the chat and ends the read.
+        QVERIFY(click(viewed, Qt::RightButton));
+        menu = shortMenu();
+        QVERIFY(menu != nullptr);
+        menu->findChild<QAction*>(QStringLiteral("roundtableMenuMessages"))->trigger();
+        closeMenu(menu);
+        settle();
+        QVERIFY(!menuChat->isVisible());
+        QVERIFY(!panel->isReading());
+        QVERIFY(!panel->isChatOnly());
         QVERIFY(nothingMoved());
 
         // ── A fold lists in the inspector; a row opens that frequency; again closes ──

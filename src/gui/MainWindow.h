@@ -1021,6 +1021,8 @@ private slots:
     void openRoundtableMenu(SpectrumWidget* pan, const QString& context, const QPoint& at, bool fromInspector);
     void openRoundtableMenuForSlice(int sliceId, const QPoint& at);
     void openRoundtableMessages(const QString& context);
+    // The inspector's Messages button stays down while that frequency's chat is open.
+    void syncRoundtableMessagesButton();
     void openRoundtableReports();
     void tuneRoundtableRoom(const QString& context);
     SpectrumWidget* panHoldingRoundtableSlice(int sliceId) const;

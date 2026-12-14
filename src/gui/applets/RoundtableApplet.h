@@ -47,11 +47,13 @@
 #include <functional>
 #include <utility>
 
+class QLabel;
 class QVBoxLayout;
 
 namespace NereusSDR {
 
 class AppletPanelWidget;
+class RoundtableChatWindow;
 class RoundtablePanel;
 class SliceModel;
 
@@ -76,6 +78,15 @@ public:
     /// The pop-out window once made (it lives as long as the applet).
     RoundtableWindow* floatingWindow() const { return m_window; }
     bool isPoppedOut() const;
+
+    /// The chat window is open (minimized still counts: Messages put it there).
+    bool isChatOpen() const;
+    bool isChatMinimized() const;
+    /// Shows the panel's messages in their own window. A minimized window is restored.
+    void openChat();
+    /// Puts the panel back in the applet. `keepReadingInPanel` leaves a room it
+    /// was reading on screen in the container; otherwise the owner may end it.
+    void closeChat(bool keepReadingInPanel);
     RoundtableModel* roundtable() const { return m_roundtable; }
 
     /// Tunes the active slice to room `roomId` from the band list, as Tune
@@ -99,6 +110,9 @@ public:
 signals:
     /// The panel's Settings: open Roundtable's settings.
     void settingsRequested();
+    /// The chat window closed, or Messages turned it off. `keepReadingInPanel`
+    /// is the container taking the room back.
+    void chatClosed(bool keepReadingInPanel);
 
 private:
     void build();
@@ -114,6 +128,7 @@ private:
     void openArchive();
     void popOut();
     void putBack();
+    void showAwayNote(const QString& text);
     AppletPanelWidget* host() const;
 
     QPointer<RoundtableModel> m_roundtable;
@@ -121,6 +136,8 @@ private:
     QVBoxLayout* m_layout = nullptr;
     QWidget* m_poppedNote = nullptr;
     QPointer<RoundtableWindow> m_window;
+    QPointer<RoundtableChatWindow> m_chat;
+    QLabel* m_awayText = nullptr;
     QPointer<SliceModel> m_slice;
     std::function<SliceModel*()> m_sliceSource;
     int m_boundSliceId = -2;  // the slice last bound; -1 for none, -2 before the first bind

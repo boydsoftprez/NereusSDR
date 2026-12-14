@@ -1263,7 +1263,7 @@ void RoundtablePanel::readRoom(const QString& roomId)
 void RoundtablePanel::setPausedForPast(bool paused)
 {
     m_pausedForPast = paused;
-    m_pausedNote->setVisible(paused);
+    m_pausedNote->setVisible(paused && !m_chatOnly);
 }
 
 void RoundtablePanel::setTuneAllowed(bool allowed)
@@ -1328,6 +1328,34 @@ void RoundtablePanel::setSplit(bool split)
     m_split = split;
     placeMessages();
     rebuildImmediately();
+}
+
+void RoundtablePanel::setChatOnly(bool chatOnly)
+{
+    if (chatOnly == m_chatOnly) {
+        return;
+    }
+    m_chatOnly = chatOnly;
+    rebuildImmediately();
+    if (m_chatOnly && !roomId().isEmpty()) {
+        scrollMessagesToEnd();
+    }
+}
+
+void RoundtablePanel::applyChatOnly()
+{
+    if (!m_chatOnly) {
+        return;
+    }
+    const QList<QWidget*> sections{m_readBar, m_head, m_connection, m_pausedNote, m_txLine, m_talker,
+                                   m_readings, m_earlier, m_empty};
+    for (QWidget* section : sections) {
+        section->hide();
+    }
+    if (!roomId().isEmpty()) {
+        m_messages->show();
+        m_footer->show();
+    }
 }
 
 void RoundtablePanel::setPopped(bool popped)
@@ -1632,6 +1660,7 @@ void RoundtablePanel::rebuild()
         updateConnectionLine({});
         m_connection->show();
         updateFooter();
+        applyChatOnly();
         return;
     }
     m_empty->hide();
@@ -1674,7 +1703,7 @@ void RoundtablePanel::rebuild()
                                     .value(QStringLiteral("Roundtable/PanelOpensOn"),
                                            QStringLiteral("Readings"))
                                     .toString();
-        if (opensOn == QLatin1String("Messages") || m_split) {
+        if (opensOn == QLatin1String("Messages") || m_split || m_chatOnly) {
             scrollMessagesToEnd();
         } else {
             setProperty("roundtableStick", false);
@@ -1682,6 +1711,7 @@ void RoundtablePanel::rebuild()
         }
     }
     checkOnScreen();
+    applyChatOnly();
 }
 
 void RoundtablePanel::rebuildHead(const QJsonObject& room)
