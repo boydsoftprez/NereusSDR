@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
-project(NereusSDR VERSION 2026.12.11 LANGUAGES C CXX)
+project(NereusSDR VERSION 2026.12.13 LANGUAGES C CXX)
 
-# Numeric project version stays 2026.12.11 for CMake/MSI; the product name and
+# Numeric project version stays 2026.12.13 for CMake/MSI; the product name and
 # every user-facing surface carry the WD5Y fork suffix.
-set(NEREUSSDR_DISPLAY_VERSION "2026.12.11-wd5y")
+set(NEREUSSDR_DISPLAY_VERSION "2026.12.13-wd5y")
 
 option(NEREUS_AUTO_EXPORT "Automatic DLL exports (disable for Debug object-limit workaround)" ON)
 

@@ -1,0 +1,179 @@
+# WD5Y Nereus overlay inventory — day one to 2026.12.13
+
+This is the human-readable inventory of every WD5Y addition carried by the
+2026.12.13 WD5Y Nereus overlay. The code is unchanged from the final
+2026.12.11 tree; this document adds the map that was missing.
+
+## Eras and dates
+
+| Era | Dates | What it covers |
+|---|---|---|
+| Thetis additions | 2023-01-14 → 2026-11-22 | Meter faces, cross-needle and round dials, stage badges, VFO ideas, EQ/CFC displays, container/panel model, helper handoffs |
+| HF-Auto / WaveNode handoff | 2026-11-09/10 | HF-Auto MMIO frontend, controller supervision, WaveNode USB reader and MMIO variable set |
+| Nereus working trees | 2026-10-08 → 2026-11-19 | Early Nereus experiments, preserved trees and snapshots |
+| Nereus releases | 2026-11-21 → 2026-12-11 | 12.3, 12.4, 12.5, 12.6, 12.7, 12.8, 12.11-wd5y |
+
+The commits remain the authoritative record; `WD5Y-README.md` has the long-form
+history. This inventory is the feature map used by the overlay.
+
+## Release timeline
+
+- **2026.12.11-wd5y** — merged upstream `9cf603d51`; keeps every 12.8 change;
+  final native WaveNode/HF-Auto panels, helper runtime, Output Spectrum,
+  AmpView, stage badges, VFO work, CPU/GPU usage, and the 12.11 MSI/docs.
+- **2026.12.8-wd5y** — upstream `0ce18110d`; QRZ collapsed-card persistence,
+  custom-bar scale-label size (1.12.8.1).
+- **2026.12.7-wd5y** — upstream `00f118e2c`; PstRotator UDP aiming, editable
+  serial path, main-panel pallets, Minimum Set/Reset, AmpView persistence,
+  compact PureSignal, Output Spectrum toggle, locked dividers, VFO lock.
+- **2026.12.6-wd5y** — upstream `0184c3fa6`; horizontal/vertical panel fill,
+  orientation-aware container minimums, AmpView attachment, compact PureSignal,
+  session VFO lock and memory recall.
+- **2026.12.4** — waterfall colour-map row cache (display CPU cost).
+- **2026.12.3** — upstream 2026.12.0 merge; WDSP 2.11, TX/RX EQ and CFC
+  display, WaveNode helper safety, Output Spectrum, Anvelina PureSignal/Rx
+  Bypass, Audio Chain, stage guards, Power hold, Thetis container model.
+- **2026.12.5** — release note present in the tree (`RELEASE-2026.12.5.md`).
+
+## Complete feature inventory
+
+### VFO and slice flag
+
+| Item | Where | Notes |
+|---|---|---|
+| Per-digit frequency toggle | `src/gui/widgets/VfoWidget.cpp/.h` (`FrequencyDigitsLabel`, `followWheelDigit`) | Click/wheel a digit to change its place value; the flag follows the resulting frequency |
+| VFO mute fix and audio icon | `VfoWidget.cpp/.h` (`muteChanged`, `pc-on` / `pc-muted`), `MainWindow.cpp` | Flag mute reaches the slice; the audio-tab icon follows mute; listened flag uses the device mute |
+| Flag audio seed | `MainWindow.cpp` (`setMuted`, `setAudioPan`, `setSsqlEnabled`, `setBinauralEnabled`, `setLocked`) | A slice that starts muted shows muted, so the first click unmutes |
+| VFO lock banner | `MainWindow.cpp`, `VfoWidget.*` | Session-only lock, red banner, memory recall releases it |
+| Hover / wheel behaviour | `VfoWidget.cpp` | Pointer follow and wheel-digit handling |
+
+### CPU, GPU and system
+
+| Item | Where | Notes |
+|---|---|---|
+| CPU usage tile | `src/gui/widgets/SystemTile.*`, `MainWindow::readProcessCpuPercent/readSystemCpuPercent` | Process or system CPU, smoothed |
+| GPU usage | `src/gui/widgets/SystemTile.*` (`setGpuPercent`, `gpuRowText`), `MainWindow::readGpuPercent` | Windows GPU Engine counters, busiest engine for this process, hidden without data |
+| Process CPU/GPU window | `src/gui/SystemUsageDialog.*` | Per-process list; Setup > General > Options button |
+| Intel P-cores only | `src/core/platform/HybridCpu.*`, `GeneralOptionsPage.*` | Keeps Nereus and audio threads on P-cores |
+| CPU row cycler | `MainWindow`, `SystemTile` | CPU/Core row source and warning colour |
+
+### Audio, EQ/CFC and TX behaviour
+
+| Item | Where | Notes |
+|---|---|---|
+| RX EQ / STG buttons | `src/gui/applets/RxApplet.*`, `AudioToolsDialog.*` | Open the RX equalizer and audio-chain inspector for the applet's slice |
+| TX stage badges | `TxApplet.*`, `TxChainSection.*` | LEV/EQ/CFC/COMP/ALC live pills and STG button |
+| TX audio check | `TxApplet.*`, `RadioModel.*`, `TxKeyingSection.*` | TX/N button, banner, RX mute and restore |
+| Power Hold | `src/core/PowerServo.*`, `RadioModel.*`, `TxApplet.*`, `AudioToolsDialog.*` | Slow post-chain trim holding RF Power; radio/WaveNode sensor choice |
+| Audio guards | `AudioToolsDialog.*`, `AudioTools.*` | Temporary trims, reset, per-stage guard readings |
+| EQ waveform overlay | `TxEqDialog.*`, `ParametricEqWidget.*` | Live time-domain display, floor, hold, saved display settings |
+| CFC waveform and follow | `TxCfcDialog.*` | Time-domain strip, spectrum, follow edges, `cfc/*` settings |
+| Limit slider | `src/gui/widgets/LimitSlider.*`, `TxPowerSection.*` | Right-drag RF/tune power limit |
+| Pulsed tune (P-TU) | `TxKeyingSection.*`, `TxApplet.*`, `RadioModel.*` | Protection-aware pulsed tune |
+| 2-Tone / IMD3 | `TxApplet.*`, `PureSignalApplet.*` | IMD3 button and measurement overlay |
+| Anvelina PureSignal / Rx Bypass | `RadioModel.*`, `src/core/AnvelinaDxOutputs.*` | BYPS feedback and Rx bypass on TX auto |
+
+### WaveNode
+
+| Item | Where | Notes |
+|---|---|---|
+| Native panel | `src/gui/applets/WaveNodeApplet.*` | Cross-needle Amp-In/Amp-Out, SWR/protect, Amp band, temps, buttons |
+| Round meter item | `src/gui/meters/WaveNodeRoundMeterItem.*` | Native cross-needle dial item |
+| Readout item | `src/gui/meters/WaveNodeReadoutItem.*` | Movable FWD/REF/SWR numeric block |
+| Output Spectrum | `src/gui/instruments/HelperContent.*` (`helper.wavenode_spectrum`) | WNFS fast-sample spectrum, `9390`, Shdr/IMD3 |
+| USB reader | `src/wavenode/*` (`WaveNodeUsb.*`, `main.cpp`) | Direct WN-2 USB, status packets, fast frames, own panel |
+| MMIO bridge | `HelperApps.*`, `Zjjg` endpoint | `fwdpwr1..4`, `refpwr1..4`, `swr1..4`, `tempC/F1..2` |
+| Faces and layout | `Helpers/WaveNodeFace`, `Helpers/WaveNodePanel`, `Container Files/WaveNode-*.dat` | Classic/Modern face, saved item layout |
+| Controls | `WaveNodeApplet.*`, `HfAutoControls`-style strip | Output Spectrum, Hold, PK/AVG, SWR Protect, Reset, amp buttons |
+
+### HF-Auto
+
+| Item | Where | Notes |
+|---|---|---|
+| Native panel | `src/gui/applets/HfAutoApplet.*` | Palstar face, AUTO/ANT/F, C/L/IMP, status |
+| Control strip | `src/gui/containers/HfAutoControls.*` | Auto/Man/Byp, A1–A3/DL, TF, Fine, C/L, +/−, Store, Hold |
+| MMIO bridge | `src/gui/HfAutoMmio.*` | UDP JSON command port 12052; `QxG4` readings |
+| Frequency follow | `HfAutoApplet.*`, `MainWindow.*` | TX frequency and Tuner Follow, startup seed, Manual holds TF off |
+| Helper | `HelperApps.*`, `HF-Auto MMIO`, `HF-Auto Controller` | Frontend supervises the controller; CAT 13013 owned by helper |
+| Face and persistence | `Helpers/HfAutoFace`, `Container Files/Palstar_HF-Auto.dat` | Saved face and follow setting |
+
+### Containers, layout and chrome
+
+| Item | Where | Notes |
+|---|---|---|
+| Edge-strip workspace | `src/gui/containers/EdgeDockStrip.*` | Top/middle/bottom/left/right strips, divider handles |
+| Divider lock | `EdgeDockStrip.*`, `ContainerManager.*` | Lock strip dividers |
+| Container locks | `ContainerManager.*`, `ContainerWidget.*`, `MainWindow.*` | Lock all containers, all items, or both |
+| Minimum Set/Reset | `ContainerSettingsDialog.*`, `ContainerManager.*` | Orientation-aware guarded minimum, persisted |
+| Main-panel pallets | `ContainerManager.*`, `HelperContent.*` | Pallet arrangement, stable helper pane sizes |
+| Group fill / child widths | `ContainerManager.*` | Horizontal/vertical fill and persisted extents |
+| Memories | `FrequencyMemoryStore.*`, `MainWindow.*` | Frequency memories menu and store |
+| Station 24-bit badge | `StationBlock.*`, `MainWindow.*`, `RadioModel.*` | Anvelina PRO3 HwRev bit, saved/discovered fallback |
+| Splash and notices | `StartupSplash.*`, `AboutDialog.*`, packaging notices | Faster splash, licence/third-party notices |
+| DSP/NNR tags | `RxDashboard.*` | DSP load readback and NNR premium tag |
+
+### Startup, radio and helpers
+
+| Item | Where | Notes |
+|---|---|---|
+| Anvelina wire facts | `RadioModel.*` | P2 hardware revision, MAC, saved/discovered adoption |
+| Startup quiet | `GuiConnectionController.*` | Connections hidden during startup retries |
+| Auto-connect retry | `MainWindow.*` | 3 s × 60 s retry for a booting radio |
+| Start/exit scripts | `ScriptRunner.*`, `StationHelperOptions.*`, `main.cpp` | Denkovi relay start/stop, power-on delay, bundled JRE/scripts |
+| Helper supervision | `HelperApps.*` | Seed/install, MMIO endpoint wiring, start/stop, fault reporting |
+| SDR Scripts | `packaging`/deploy `SDR Scripts` | `nereus-start.bat`, `nereus-stop.bat`, Denkovi jar + JRE |
+| thetis-dat-bridge | deploy root | Thetis `.dat` envelope decoding |
+
+### Other carried WD5Y items
+
+- TX/RX EQ follow-filter snapshots and live floor.
+- CFC compression scale and live waveform; manual range persistence.
+- PureSignal compact panel, settings button and IMD overlay.
+- Rotor PstRotator UDP aiming and editable serial path.
+- Waterfall colour-map row cache.
+- Custom-bar scale label size and QRZ collapsed-card persistence.
+- Thetis container import/export and the native helper face model.
+- MSI/deploy tree, desktop/Start-menu shortcuts, firewall rule, docs staging.
+
+## Overlay map
+
+Every item above is carried by one of the groups in `GROUPS.md`:
+
+- `0001` version, packaging, docs, licences
+- `0002` containers, strips, workspace, locks, minimums
+- `0003` WaveNode
+- `0004` HF-Auto
+- `0005` helpers, scripts, station options
+- `0006` RX/TX applets and stage badges
+- `0007` audio, EQ/CFC, Power Hold, guards, DSP
+- `0008` main window, VFO, station/status chrome
+- `0009` models, radio, core
+- `0010` meters, presets, WaveNode items
+- `0011` setup pages and dialogs
+- `0012` tests
+- `0013` third-party payloads
+- `0014` architecture/handoff docs
+- `0015` remaining GUI and root assets
+
+## Protected WD5Y markers
+
+Do not remove or reword these while syncing upstream:
+
+- Comments containing `WD5Y`, `WD5Y overlay`, or `2026.12.x-wd5y`.
+- `Helpers/*` settings keys and helper endpoint GUIDs.
+- `Zjjg` (WaveNode) and `QxG4` (HF-Auto) four-character MMIO endpoints.
+- `Helpers/WaveNodeFace`, `Helpers/HfAutoFace`, `Helpers/WaveNodePanel`,
+  `Helpers/HfAutoFollow`.
+- `Container Files/*.dat`, `SDR Scripts`, `WaveNodeUsb`, `HF-Auto MMIO`,
+  `HF-Auto Controller`, `thetis-dat-bridge.exe`.
+- The MSI docs staging in `packaging/windows/build-msi.ps1`.
+
+## Updating from J.J. Boyd
+
+1. Create a copy/worktree of this tree (never merge into the frozen base).
+2. Merge the new upstream, keeping every marker above.
+3. Build and verify the panels, audio, helpers and Anvelina connection.
+4. Re-export the overlay against the new upstream anchor with
+   `overlay/export.ps1`.
+5. Apply the new series to a clean upstream checkout to prove it reconstructs
+   the WD5Y tree.

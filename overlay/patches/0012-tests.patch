@@ -1,0 +1,2951 @@
+diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
+index ba37a9d30..2dc5dbbaf 100644
+--- a/tests/CMakeLists.txt
++++ b/tests/CMakeLists.txt
+@@ -917,6 +917,9 @@ nereus_add_test(tst_painted_texture_widget_cpu DEPENDENCY_ISOLATED
+ if(TARGET tst_painted_texture_widget_cpu)
+     target_include_directories(tst_painted_texture_widget_cpu PRIVATE ${CMAKE_SOURCE_DIR}/src)
+     target_link_libraries(tst_painted_texture_widget_cpu PRIVATE Qt6::Widgets Qt6::Test)
++    # The module is compiled into this test, not linked from NereusSDRLib:
++    # its GUI export macro must define the meta-object here, not import it.
++    target_compile_definitions(tst_painted_texture_widget_cpu PRIVATE NEREUS_GUI_STATIC)
+ endif()
+ nereus_add_test(tst_workspace_spectrum_font_minimum)
+ 
+@@ -1723,14 +1726,6 @@ nereus_add_test(tst_vfo_level_bar_gpu NATIVE_WINDOW)
+ nereus_add_test(tst_scrollable_label)
+ nereus_add_test(tst_vfo_mode_containers)
+ nereus_add_test(tst_vfo_tooltip_coverage)
+-# Recording plan Task 6: Record and Play on the slice flag.
+-nereus_add_test(tst_flag_record_play)
+-# Recording plan Task 7: the Recordings panel and the Recordings window.
+-nereus_add_test(tst_recordings_panel_window)
+-# Recording plan Task 12: the Voice keyer panel, VOICE and the clip recorder.
+-nereus_add_test(tst_voice_keyer_desktop)
+-# Recording plan Task 8: Setup > Cores > Recordings.
+-nereus_add_test(tst_recordings_setup_page)
+ 
+ # Regression test for issue #73 — VfoWidget frequency-entry parser
+ nereus_add_test(tst_vfo_frequency_parser)
+@@ -3288,6 +3283,10 @@ nereus_add_test(tst_fft_router_topology)
+ # console.cs:31913-31925 [v2.10.3.15]; promoting to a free DDC instead of
+ # disabling Multi-RX is a documented divergence (design doc §3).
+ nereus_add_test(tst_slice_stream_allocator)
++# 2026.11.29: per-stage guard attack, release, range, one-stage-only.
++nereus_add_test(tst_stage_guard CORE_ONLY)
++# 2026.11.29: forward-power hold deadband, steps, limits and reset.
++nereus_add_test(tst_power_servo CORE_ONLY)
+ 
+ # ── Phase 3F Sub-Epic I Tasks 5-6: DDC stream pool + slice binding ─────────
+ # RadioModel-level coverage of the pool the allocator sizes: pool sizing per
+@@ -3593,8 +3592,10 @@ target_compile_definitions(tst_pa_gain_by_band_page_editor PRIVATE NEREUS_BUILD_
+ # user cancel halts cleanly (no partial writes), completion writes profile
+ # via PaProfileManager, settle timer dispatches readings, cancel during
+ # initialization, HF-only sweep skips VHF/GEN/WWV/XVTR.
+-nereus_add_test(tst_pa_gain_by_band_page_auto_cal)
+-target_compile_definitions(tst_pa_gain_by_band_page_auto_cal PRIVATE NEREUS_BUILD_TESTS)
++# Removed 2026-11-17: tst_pa_gain_by_band_page_auto_cal tested the old passive
++# all-band sweep. The page now runs a per-band base-Gain calibration; that test
++# file is obsolete and unregistered. (The editor/visibility tests still cover
++# the widget.)
+ 
+ # ── Phase 3P-H Task 5a: Alex-2 Filters live LED selection ────────────────────
+ # Verifies AntennaAlexAlex2Tab::updateActiveLeds() follows Thetis
+@@ -6402,6 +6403,8 @@ nereus_add_test(tst_system_tile)
+ # reading in the warning colour, and shows this computer only (with the
+ # reason) when the Core's reading is unavailable.
+ nereus_add_test(tst_cpu_row_cycler)
++# The System usage window lists processes with CPU and GPU shares.
++nereus_add_test(tst_system_usage_dialog)
+ 
+ # ── Shell-Chrome Redesign sub-PR-1: StationBlock widget ───────────────────
+ # 5 tests: default/setRadioName/empty-name appearance switching, click +
+@@ -10415,12 +10418,6 @@ nereus_add_test(tst_roundtable_panel_rebuild)
+ # own window stays on its own arrow), the container snaps, and a rooms
+ # refresh leaves the saved workspace alone (offscreen).
+ nereus_add_test(tst_roundtable_containers fakes/RemoteWindowHarness.cpp)
+-# Each case builds a MainWindow (about 9 s of every case); the eight windows
+-# took 85 s to past the 120 s limit on the hosted Linux runner. Three entries
+-# of two or three windows each (the limit is not raised; groups in the
+-# test's main()).
+-nereus_split_test(tst_roundtable_containers ENV NEREUS_ROUNDTABLE_CONTAINERS_GROUP
+-    GROUPS settings popout)
+ # Roundtable plan Task 14: the Roundtable tags on a panadapter: where they
+ # go, which fold into +N (your room and rooms that name you never do, a
+ # lone neighbor moves aside, folds widen only when the tags don't fit),
+@@ -10793,18 +10790,6 @@ nereus_add_test(tst_bandstack_link
+ target_compile_definitions(tst_bandstack_link PRIVATE
+     NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+ 
+-# Recording plan Task 5: recordings through a loopback link: the facade, the
+-# feature gate and every recordings.* verb, then RecordingsAccess, local and
+-# remote. No RF, no audio device.
+-nereus_add_test(tst_recordings_link
+-    fakes/LoopbackTransport.cpp
+-    EXTRA_LABELS session)
+-target_compile_definitions(tst_recordings_link PRIVATE
+-    NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+-nereus_add_test(tst_recordings_access
+-    fakes/LoopbackTransport.cpp
+-    EXTRA_LABELS session)
+-
+ # Band stack plan Task 7: the panel shell and its place beside the pans, both
+ # looks, real MainWindow offscreen.
+ nereus_add_test(tst_bandstack_panel
+@@ -11386,31 +11371,8 @@ endif()
+ # the audio functions as _audio and _audio2, every other function as the
+ # rest, _part2 and _part3 (the test's main() places them; the limit is not
+ # raised).
+-#
+-# Hosted Linux CI, 2026-11-15: _audio ran past the 300 s limit beside three
+-# CPU-bound simulations (100 to 107 s in other runs), and QtTest's message
+-# cap had hidden every FAIL and warning after the first 2000 (main() now
+-# passes -maxwarnings 0). One wait on the media connection may legitimately
+-# last 125.5 s (RemoteAudioSessionHarness::kMediaConnectionWaitMs), so the
+-# audio functions now run as four entries, _audio to _audio4, each short
+-# enough that such a wait still ends in a FAIL inside the limit, and each
+-# takes two processors (PROCESSORS 2, as tst_remote_audio_clock), since its
+-# DTLS/SRTP link and paced audio run on threads of their own. The function
+-# watchdog is 160 s for every entry, past that one wait plus its case's
+-# setup and below the 300 s limit, so a case stuck without a bounded wait
+-# ends with QtTest's stacks instead of a silent ctest kill (the Linux CI job
+-# exports 240 s, which ctest's kill would beat).
+-if(TEST tst_remote_media_controller)
+-    set_property(TEST tst_remote_media_controller APPEND PROPERTY ENVIRONMENT
+-        "QTEST_FUNCTION_TIMEOUT=160000")
+-endif()
+ nereus_split_test(tst_remote_media_controller ENV NEREUS_REMOTE_MEDIA_GROUP
+-    GROUPS audio audio2 audio3 audio4 part2 part3)
+-foreach(_rmc_group audio audio2 audio3 audio4)
+-    if(TEST tst_remote_media_controller_${_rmc_group})
+-        set_tests_properties(tst_remote_media_controller_${_rmc_group} PROPERTIES PROCESSORS 2)
+-    endif()
+-endforeach()
++    GROUPS audio audio2 part2 part3)
+ 
+ # iPhone app plan, desktop remote transmit (R-IOS-13, R-R3-42): the window's
+ # side of the transmit verbs (copies, epochs, releases) on its own.
+@@ -12140,13 +12102,6 @@ if(Qt6WebSockets_FOUND)
+         fakes/RemoteWindowHarness.cpp fakes/LoopbackTransport.cpp fakes/FakeCaptureChild.cpp)
+     target_compile_definitions(tst_hot_key_transmit PRIVATE NEREUS_BUILD_TESTS)
+     target_link_libraries(tst_hot_key_transmit PRIVATE Qt6::WebSockets)
+-    # Hosted Linux CI, 2026-11-15: every case builds its own MainWindow, and
+-    # the run took 84 to 96 s of the 120 s limit on a 4-core runner and timed
+-    # out once. Four entries, each case its own window as before: the test's
+-    # main() deals the functions in turn to the rest, _part2, _part3 and
+-    # _part4 (the limit is not raised).
+-    nereus_split_test(tst_hot_key_transmit ENV NEREUS_HOT_KEY_TRANSMIT_GROUP
+-        GROUPS part2 part3 part4)
+ endif()
+ nereus_add_test(tst_cw_soft_paddle)
+ nereus_add_test(tst_hot_key_router fakes/RemoteWindowHarness.cpp)
+@@ -12162,13 +12117,6 @@ if(Qt6WebSockets_FOUND)
+         fakes/RemoteWindowHarness.cpp fakes/LoopbackTransport.cpp fakes/FakeCaptureChild.cpp)
+     target_compile_definitions(tst_hot_key_cw PRIVATE NEREUS_BUILD_TESTS)
+     target_link_libraries(tst_hot_key_cw PRIVATE Qt6::WebSockets)
+-    # Hosted Linux CI, 2026-11-15: every case builds its own MainWindow, and
+-    # the run took 92 to 102 s of the 120 s limit on a 4-core runner and
+-    # timed out in four PR runs. Four entries, each case its own window as
+-    # before: the test's main() deals the functions in turn to the rest,
+-    # _part2, _part3 and _part4 (the limit is not raised).
+-    nereus_split_test(tst_hot_key_cw ENV NEREUS_HOT_KEY_CW_GROUP
+-        GROUPS part2 part3 part4)
+ endif()
+ nereus_add_test(tst_cat_settings CORE_ONLY)
+ nereus_add_test(tst_cat_headless CORE_ONLY)
+@@ -12219,101 +12167,6 @@ nereus_add_test(tst_cat_rigctld CORE_ONLY)
+ nereus_add_test(tst_remote_rigctld)
+ target_compile_definitions(tst_remote_rigctld PRIVATE NEREUS_BUILD_TESTS)
+ 
+-# Recordings on the Core: WAV and MP3 files written and read back
+-# (src/core/recordings/AudioFileWriter.cpp, AudioFileReader.cpp).
+-nereus_add_test(tst_recording_audio_files CORE_ONLY)
+-# The writer compiled without NEREUS_HAVE_LAME, as a build without LAME has
+-# it: MP3 is refused with a reason and WAV still opens.
+-nereus_add_test(tst_recording_audio_files_no_lame DEPENDENCY_ISOLATED
+-    ../src/core/recordings/AudioFileWriter.cpp EXTRA_LABELS core)
+-if(TARGET tst_recording_audio_files_no_lame)
+-    target_include_directories(tst_recording_audio_files_no_lame PRIVATE
+-        ${CMAKE_SOURCE_DIR}/src)
+-    target_compile_definitions(tst_recording_audio_files_no_lame PRIVATE NEREUS_CORE_STATIC)
+-    target_link_libraries(tst_recording_audio_files_no_lame PRIVATE Qt6::Test)
+-endif()
+-# The recording store: names, the recordings.json index, rename and delete,
+-# the disk list's SD card rule and the Core's recording settings
+-# (src/core/recordings/RecordingNames.cpp, RecordingStore.cpp,
+-# RecordingDisks.cpp, RecordingSettings.cpp).
+-nereus_add_test(tst_recording_store CORE_ONLY)
+-# The quiet rule for "stop by itself when it goes quiet" (spec V4;
+-# src/core/recordings/QuietRule.h).
+-nereus_add_test(tst_recording_quiet_rule CORE_ONLY)
+-# The contact recorder and the recording service: 24 kHz files, your voice
+-# together or apart, start and stop from any device, start and stop by
+-# themselves, a full disk, MP3 without an encoder, the taps' copy-only
+-# contract and the call from Roundtable (src/core/recordings/
+-# ContactRecorder.cpp, RecordingService.cpp).
+-nereus_add_test(tst_recording_contact CORE_ONLY)
+-# The recording player: the mixer's playback slot reaches only its owner's
+-# speakers, 48 kHz from any file rate, seek, the end and a whole-pan refusal
+-# (src/core/recordings/RecordingPlayer.cpp, RecordingService.cpp,
+-# src/core/audio/MasterMixer.cpp).
+-nereus_add_test(tst_recording_player CORE_ONLY)
+-# A recording on the air: keying while it plays sends it from where it is,
+-# another device's key sends its own microphone, the end hands over to the
+-# microphone within one block, and the five processing switches act on the
+-# TX channel and come back from TransmitModel (src/core/recordings/
+-# OnAirSource.cpp, RecordingService.cpp, src/core/TxWorkerThread.cpp).
+-nereus_add_test(tst_recording_on_air CORE_ONLY)
+-target_compile_definitions(tst_recording_on_air PRIVATE NEREUS_BUILD_TESTS)
+-
+-# Recording plan Task 11: the voice keyer on the Core. Only a send keys;
+-# every way a message stops unkeys; another station holding transmit
+-# refuses a send; 48 kHz mono messages, Repeat and its wait
+-# (src/core/recordings/VoiceKeyer.cpp).
+-nereus_add_test(tst_voice_keyer CORE_ONLY)
+-target_compile_definitions(tst_voice_keyer PRIVATE NEREUS_BUILD_TESTS)
+-# Recording plan Task 21: the Digital Spectrum Recorder's ring file:
+-# one-second 16-bit I/Q blocks, the size limit, reading back, transmit
+-# marks and a restart (src/core/recordings/dsr/DsrRingFile.cpp).
+-nereus_add_test(tst_dsr_ring CORE_ONLY)
+-# Recording plan Task 21: the Digital Spectrum Recorder on the Core: the
+-# lock-free I/Q tap (no allocation, no disk, counted overflow), one-second
+-# blocks, your transmit marked, on by default, never on an SD card, and a
+-# missing disk that stops only the recorder
+-# (src/core/recordings/dsr/DsrRecorder.cpp, RecordingService.cpp).
+-nereus_add_test(tst_dsr_recorder CORE_ONLY)
+-# Recording plan Task 22: rewind sound, the one switch on the receive path.
+-# A rewound slice's demodulator is fed from the ring file through
+-# RxDspWorker's switch, in real time, while the other slices keep the radio's
+-# I/Q; LIVE, seek, PTT while rewound, the newest second playing on into live,
+-# a moment no longer kept refused, and a past carrier demodulated by a real
+-# WDSP channel (src/core/recordings/dsr/DsrReplay.cpp, RecordingService.cpp,
+-# src/models/RxDspWorker.cpp).
+-nereus_add_test(tst_dsr_rewind CORE_ONLY)
+-# Recording plan Task 23: the past picture. Past rows and a past spectrum
+-# frame drawn from the ring file with the pan's own FFT settings put a kept
+-# carrier in the live spectrum's bin; rows newest first, only what is kept,
+-# in chunks; the hours map over a three-hour ring; drawn on the recordings
+-# worker; bad requests refused in plain words
+-# (src/core/recordings/dsr/DsrReplay.cpp, RecordingService.cpp).
+-nereus_add_test(tst_dsr_past_rows CORE_ONLY)
+-# Recording plan Task 24: rewind on the desktop waterfall. A strip drag past
+-# the window's own minutes asks the Core for rows and dims with "Drawing"; a
+-# click on a past signal rewinds Slice A there and the picture moves with the
+-# sound; the past spectrum replaces the trace; LIVE and PTT while rewound;
+-# your transmit rows marked; the hours map and a typed time jump; an older
+-# Core or the recorder off keeps the strip as it was, the new parts disabled
+-# with the reason (src/gui/SpectrumWidget.cpp, src/gui/recordings/).
+-nereus_add_test(tst_dsr_desktop_rewind)
+-# Recording plan Task 25: saving a stretch. A whole-pan save is a WholePan
+-# recording of the bracket's length and the ring's bytes, kept outside the
+-# ring; a stretch partly gone saves what is kept and says so; sound only is
+-# slice A's sound in the Files format; Save sound only from a whole pan; a
+-# saved stretch opened on the waterfall replays like rewind with the
+-# recorder off. SAVE's yellow bracket and box against a fake access, SAVE
+-# disabled with the reason, and the Recordings window's whole-pan rows
+-# (src/core/recordings/, src/gui/recordings/DsrSaveBox.cpp, DsrHoursMap.cpp).
+-nereus_add_test(tst_dsr_save)
+-# Recording plan Task 26: Setup > Cores > Digital Spectrum Recorder against a
+-# fake access. On and its status, the hours at the receivers and rates now,
+-# the in-use bar's moving head and red zone, each control sending its field,
+-# the erase asking first, an SD card only Core with the switch off and the
+-# red warning, an older Core dimmed (src/gui/setup/DsrSetupPage.cpp).
+-nereus_add_test(tst_dsr_setup_page)
+-
+ # --------------------------------------------------------------------------
+ # Aggregate "all_tests" target  (2026-05-26 KG4VCF dev-loop fix, from PR #291)
+ # --------------------------------------------------------------------------
+diff --git a/tests/TestFftwWisdomCache.cpp b/tests/TestFftwWisdomCache.cpp
+index f1b4609ce..65547c9d6 100644
+--- a/tests/TestFftwWisdomCache.cpp
++++ b/tests/TestFftwWisdomCache.cpp
+@@ -100,17 +100,24 @@ std::string exportedWisdom()
+         return {};
+     }
+     std::string out(wisdom);
+-    // FFTW 3 requires C free for fftw_export_wisdom_to_string().
+-    // https://www.fftw.org/fftw3_doc/Wisdom-Export.html
+-    std::free(wisdom);
++    // Do not free `wisdom` here. FFTW is a DLL with its own CRT, and on
++    // Windows the exported string crosses heaps: both the executable's free
++    // and FFTW's own free have produced a cross-heap free (Application
++    // Verifier stop 0x6). This is short-lived test support, so leak the small
++    // string rather than risk the exit crash. The app never links this file.
++    (void)wisdom;
+     return out;
+ }
+ 
+ // What this process started from; written back only if it grew.
+ std::string& importedAtStart()
+ {
+-    static std::string imported;
+-    return imported;
++    // Intentionally never destroyed. This support is linked into several test
++    // executables with different CRT linkage; an atexit destruction of this
++    // static string is a cross-heap free on Windows (Application Verifier
++    // stop 0x6). The one small process-lifetime leak is deliberate.
++    static std::string* imported = new std::string();
++    return *imported;
+ }
+ 
+ // An exclusive lock file ("wx" creates it only if it is not there), taken
+diff --git a/tests/data/link/v1/sessions/log-category-list.json b/tests/data/link/v1/sessions/log-category-list.json
+index 183866754..3a751b4a7 100644
+--- a/tests/data/link/v1/sessions/log-category-list.json
++++ b/tests/data/link/v1/sessions/log-category-list.json
+@@ -18,7 +18,7 @@
+         {"from": "station", "message": {"class": "StationCatalog", "fields": "$any", "type": "schema"}},
+         {"from": "station", "message": {"class": "SpotSourceHost", "fields": "$any", "type": "schema"}},
+         {"from": "station", "message": {"class": "SliceModel", "fields": "$any", "type": "schema"}},
+-        {"from": "station", "message": {"class": "RadioModel", "key": "radio", "properties": [{"kind": "utf8", "name": "settingsSaveError", "ordinal": 0, "value": ""}, {"kind": "utf8", "name": "receiveLayoutRestoreState", "ordinal": 1, "value": ""}, {"kind": "utf8", "name": "receiveLayoutRestoreMessage", "ordinal": 2, "value": ""}, {"kind": "utf8", "name": "name", "ordinal": 3, "value": ""}, {"kind": "utf8", "name": "model", "ordinal": 4, "value": ""}, {"kind": "utf8", "name": "version", "ordinal": 5, "value": ""}, {"kind": "bool", "name": "connected", "ordinal": 6, "value": true}, {"kind": "bool", "name": "rfKitEnabled", "ordinal": 7, "value": false}, {"kind": "bool", "name": "fourO3AEnabled", "ordinal": 8, "value": false}, {"kind": "bool", "name": "fourO3AListening", "ordinal": 9, "value": false}, {"kind": "utf8", "name": "fourO3AListenerError", "ordinal": 10, "value": ""}, {"kind": "i64", "name": "rxFilter0Mode", "ordinal": 11, "value": 0}, {"kind": "i64", "name": "rxFilter0Effective", "ordinal": 12, "value": 0}, {"kind": "i64", "name": "rxFilter0Band", "ordinal": 13, "value": 5}, {"kind": "utf8", "name": "rxFilter0Reason", "ordinal": 14, "value": ""}, {"kind": "i64", "name": "rxFilter1Mode", "ordinal": 15, "value": 0}, {"kind": "i64", "name": "rxFilter1Effective", "ordinal": 16, "value": 0}, {"kind": "i64", "name": "rxFilter1Band", "ordinal": 17, "value": 5}, {"kind": "utf8", "name": "rxFilter1Reason", "ordinal": 18, "value": ""}, {"kind": "bool", "name": "transmitting", "ordinal": 19, "value": false}, {"kind": "bool", "name": "txInhibited", "ordinal": 20, "value": false}, {"kind": "i64", "name": "bandOutputsByte", "ordinal": 21, "value": 0}, {"kind": "i64", "name": "bandOutputsBand", "ordinal": 22, "value": -1}, {"kind": "bool", "name": "bandOutputsKeyed", "ordinal": 23, "value": false}, {"kind": "i64", "name": "dspOptionsLastApplyMs", "ordinal": 24, "value": "$int"}, {"kind": "utf8", "name": "stationRadioWaiting", "ordinal": 25, "value": ""}, {"kind": "utf8", "name": "logCategories", "ordinal": 26, "value": "$string"}, {"kind": "utf8", "name": "logCategoryList", "ordinal": 27, "value": "{\"categories\":[{\"id\":\"nereus.discovery\",\"label\":\"Discovery\"},{\"id\":\"nereus.connection\",\"label\":\"Connection\"},{\"id\":\"nereus.protocol\",\"label\":\"Protocol\"},{\"id\":\"nereus.receiver\",\"label\":\"Receiver\"},{\"id\":\"nereus.audio\",\"label\":\"Audio\"},{\"id\":\"nereus.dsp\",\"label\":\"DSP\"},{\"id\":\"nereus.spectrum\",\"label\":\"Spectrum\"},{\"id\":\"nereus.container\",\"label\":\"Container\"},{\"id\":\"nereus.meter\",\"label\":\"Meter\"},{\"id\":\"nereus.mmio\",\"label\":\"MMIO\"},{\"id\":\"nereus.tci\",\"label\":\"TCI\"},{\"id\":\"nereus.spots\",\"label\":\"Spots\"},{\"id\":\"nereus.cat\",\"label\":\"CAT\"},{\"id\":\"nereus.recordings\",\"label\":\"Recordings\"}]}"}], "type": "object.create"}},
++        {"from": "station", "message": {"class": "RadioModel", "key": "radio", "properties": [{"kind": "utf8", "name": "settingsSaveError", "ordinal": 0, "value": ""}, {"kind": "utf8", "name": "receiveLayoutRestoreState", "ordinal": 1, "value": ""}, {"kind": "utf8", "name": "receiveLayoutRestoreMessage", "ordinal": 2, "value": ""}, {"kind": "utf8", "name": "name", "ordinal": 3, "value": ""}, {"kind": "utf8", "name": "model", "ordinal": 4, "value": ""}, {"kind": "utf8", "name": "version", "ordinal": 5, "value": ""}, {"kind": "bool", "name": "connected", "ordinal": 6, "value": true}, {"kind": "bool", "name": "rfKitEnabled", "ordinal": 7, "value": false}, {"kind": "bool", "name": "fourO3AEnabled", "ordinal": 8, "value": false}, {"kind": "bool", "name": "fourO3AListening", "ordinal": 9, "value": false}, {"kind": "utf8", "name": "fourO3AListenerError", "ordinal": 10, "value": ""}, {"kind": "i64", "name": "rxFilter0Mode", "ordinal": 11, "value": 0}, {"kind": "i64", "name": "rxFilter0Effective", "ordinal": 12, "value": 0}, {"kind": "i64", "name": "rxFilter0Band", "ordinal": 13, "value": 5}, {"kind": "utf8", "name": "rxFilter0Reason", "ordinal": 14, "value": ""}, {"kind": "i64", "name": "rxFilter1Mode", "ordinal": 15, "value": 0}, {"kind": "i64", "name": "rxFilter1Effective", "ordinal": 16, "value": 0}, {"kind": "i64", "name": "rxFilter1Band", "ordinal": 17, "value": 5}, {"kind": "utf8", "name": "rxFilter1Reason", "ordinal": 18, "value": ""}, {"kind": "bool", "name": "transmitting", "ordinal": 19, "value": false}, {"kind": "bool", "name": "txInhibited", "ordinal": 20, "value": false}, {"kind": "i64", "name": "bandOutputsByte", "ordinal": 21, "value": 0}, {"kind": "i64", "name": "bandOutputsBand", "ordinal": 22, "value": -1}, {"kind": "bool", "name": "bandOutputsKeyed", "ordinal": 23, "value": false}, {"kind": "i64", "name": "dspOptionsLastApplyMs", "ordinal": 24, "value": "$int"}, {"kind": "utf8", "name": "stationRadioWaiting", "ordinal": 25, "value": ""}, {"kind": "utf8", "name": "logCategories", "ordinal": 26, "value": "$string"}, {"kind": "utf8", "name": "logCategoryList", "ordinal": 27, "value": "{\"categories\":[{\"id\":\"nereus.discovery\",\"label\":\"Discovery\"},{\"id\":\"nereus.connection\",\"label\":\"Connection\"},{\"id\":\"nereus.protocol\",\"label\":\"Protocol\"},{\"id\":\"nereus.receiver\",\"label\":\"Receiver\"},{\"id\":\"nereus.audio\",\"label\":\"Audio\"},{\"id\":\"nereus.dsp\",\"label\":\"DSP\"},{\"id\":\"nereus.spectrum\",\"label\":\"Spectrum\"},{\"id\":\"nereus.container\",\"label\":\"Container\"},{\"id\":\"nereus.meter\",\"label\":\"Meter\"},{\"id\":\"nereus.mmio\",\"label\":\"MMIO\"},{\"id\":\"nereus.tci\",\"label\":\"TCI\"},{\"id\":\"nereus.spots\",\"label\":\"Spots\"},{\"id\":\"nereus.cat\",\"label\":\"CAT\"}]}"}], "type": "object.create"}},
+         {"from": "station", "message": {"class": "PureSignalSettings", "key": "pureSignalSettings", "properties": "$any", "type": "object.create"}},
+         {"from": "station", "message": {"class": "DspAssetService", "key": "dspAssets", "properties": "$any", "type": "object.create"}},
+         {"from": "station", "message": {"class": "NotchModel", "key": "notches", "properties": "$any", "type": "object.create"}},
+@@ -30,7 +30,7 @@
+         {"from": "station", "message": {"class": "SliceModel", "key": "slice:0", "properties": "$any", "type": "object.create"}},
+         {"from": "station", "message": {"type": "snapshot.complete"}},
+         {"from": "client", "role": "scripted", "message": {"type": "property.write", "key": "radio", "writeId": 1401, "properties": [{"ordinal": 27, "name": "logCategoryList", "kind": "utf8", "value": "{}"}]}},
+-        {"from": "station", "message": {"key": "radio", "results": [{"accepted": false, "hasValue": true, "property": "logCategoryList", "reason": "The Core sets this itself; it cannot be changed from here.", "value": {"kind": "utf8", "name": "logCategoryList", "ordinal": 27, "value": "{\"categories\":[{\"id\":\"nereus.discovery\",\"label\":\"Discovery\"},{\"id\":\"nereus.connection\",\"label\":\"Connection\"},{\"id\":\"nereus.protocol\",\"label\":\"Protocol\"},{\"id\":\"nereus.receiver\",\"label\":\"Receiver\"},{\"id\":\"nereus.audio\",\"label\":\"Audio\"},{\"id\":\"nereus.dsp\",\"label\":\"DSP\"},{\"id\":\"nereus.spectrum\",\"label\":\"Spectrum\"},{\"id\":\"nereus.container\",\"label\":\"Container\"},{\"id\":\"nereus.meter\",\"label\":\"Meter\"},{\"id\":\"nereus.mmio\",\"label\":\"MMIO\"},{\"id\":\"nereus.tci\",\"label\":\"TCI\"},{\"id\":\"nereus.spots\",\"label\":\"Spots\"},{\"id\":\"nereus.cat\",\"label\":\"CAT\"},{\"id\":\"nereus.recordings\",\"label\":\"Recordings\"}]}"}}], "type": "property.result", "writeId": 1401}},
++        {"from": "station", "message": {"key": "radio", "results": [{"accepted": false, "hasValue": true, "property": "logCategoryList", "reason": "The Core sets this itself; it cannot be changed from here.", "value": {"kind": "utf8", "name": "logCategoryList", "ordinal": 27, "value": "{\"categories\":[{\"id\":\"nereus.discovery\",\"label\":\"Discovery\"},{\"id\":\"nereus.connection\",\"label\":\"Connection\"},{\"id\":\"nereus.protocol\",\"label\":\"Protocol\"},{\"id\":\"nereus.receiver\",\"label\":\"Receiver\"},{\"id\":\"nereus.audio\",\"label\":\"Audio\"},{\"id\":\"nereus.dsp\",\"label\":\"DSP\"},{\"id\":\"nereus.spectrum\",\"label\":\"Spectrum\"},{\"id\":\"nereus.container\",\"label\":\"Container\"},{\"id\":\"nereus.meter\",\"label\":\"Meter\"},{\"id\":\"nereus.mmio\",\"label\":\"MMIO\"},{\"id\":\"nereus.tci\",\"label\":\"TCI\"},{\"id\":\"nereus.spots\",\"label\":\"Spots\"},{\"id\":\"nereus.cat\",\"label\":\"CAT\"}]}"}}], "type": "property.result", "writeId": 1401}},
+         {"advanceMs": 100}
+     ]
+ }
+diff --git a/tests/fakes/RemoteAudioSessionHarness.h b/tests/fakes/RemoteAudioSessionHarness.h
+index 31cb425d7..082010dde 100644
+--- a/tests/fakes/RemoteAudioSessionHarness.h
++++ b/tests/fakes/RemoteAudioSessionHarness.h
+@@ -45,16 +45,6 @@
+ // Core is transmitting.
+ //
+ // Modification history (NereusSDR):
+-//   2026-11-15: a forge that returns an empty object holds that real
+-//               context back and stays armed for the next one, so a test
+-//               can wait for the Core's first enabled answer before forging
+-//               (hosted Linux CI: under load the Core may first answer
+-//               MediaNotReady itself). J.J. Boyd (KG4VCF), AI-assisted via
+-//               Anthropic Claude Code.
+-//   2026-11-15: mediaStage() also names how many real audio contexts the
+-//               forge held back and how many it forged, so a failed wait
+-//               shows whether the hold-back fired. J.J. Boyd (KG4VCF),
+-//               AI-assisted via Anthropic Claude Code.
+ //   2026-10-27: Expose the client link for synchronous outbound test
+ //               observation. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+ //   2026-10-27: forgeReplacesFirstContext: the forged first audio context
+@@ -140,9 +130,7 @@ namespace NereusSDR::Test {
+ // production test hook. With a hello minor set on both ends, a current Core
+ // and a current GUI each believe the other speaks that minor. A one-shot
+ // forge puts a forged copy of the next audio context on the wire just
+-// ahead of the real one. A forge that returns an empty object passes on that
+-// context: the real one is held back, nothing goes on the wire, and the forge
+-// waits for the next audio context.
++// ahead of the real one.
+ class RewritingTransport final : public LoopbackTransport {
+ public:
+     using Forge = std::function<QJsonObject(const QJsonObject& real)>;
+@@ -209,15 +197,9 @@ public:
+             if (forgeNextAudioContext && message.kind == SessionMessageKind::MediaControl
+                 && message.mediaPayload.value(QStringLiteral("op"))
+                     == QLatin1String("audio-context")) {
+-                Forge forge = std::exchange(forgeNextAudioContext, {});
+                 SessionMessage forged = message;
+-                forged.mediaPayload = forge(message.mediaPayload);
+-                if (forged.mediaPayload.isEmpty()) {
+-                    // Not this one: held back, and the forge waits for the next.
+-                    forgeNextAudioContext = std::move(forge);
+-                    ++heldBackContexts;
+-                    return;
+-                }
++                forged.mediaPayload = std::exchange(forgeNextAudioContext, {})(
++                    message.mediaPayload);
+                 ++forgedContexts;
+                 LoopbackTransport::sendText(SessionMessages::encode(forged));
+                 // The forged copy stands for the real one, which is not sent.
+@@ -229,8 +211,6 @@ public:
+ 
+     int rewrittenHellos = 0;
+     int forgedContexts = 0;
+-    // Real audio contexts a forge passed on and held back (an empty forge).
+-    int heldBackContexts = 0;
+     int hiddenAudioProfiles = 0;
+     Forge forgeNextAudioContext;
+     // The forged copy goes on the wire in place of the real context.
+@@ -460,8 +440,7 @@ struct RemoteAudioSessionHarness {
+     // How far the media connection got, for the message of a wait on it
+     // that ran out: control handshake, the Core's media, the window's media
+     // peer (started once the Core's description arrived), bytes over it,
+-    // the audio status and the last accepted audio context, then how many
+-    // real audio contexts the forge held back and how many it forged.
++    // the audio status and the last accepted audio context.
+     QByteArray mediaStage(const RemoteMediaController& media) const
+     {
+         const auto yesNo = [](bool value) {
+@@ -484,15 +463,12 @@ struct RemoteAudioSessionHarness {
+         return QStringLiteral(
+                    "media connection stage: handshake complete %1; Core media %2; "
+                    "window media %3; media peer started %4; RTP bytes received %5, "
+-                   "sent %6; audio status %7; accepted audio context %8; "
+-                   "audio contexts held back %9, forged %10")
++                   "sent %6; audio status %7; accepted audio context %8")
+             .arg(yesNo(client.isHandshakeComplete()), yesNo(server.mediaAvailable()),
+                  yesNo(client.mediaAvailable()), yesNo(traffic.has_value()))
+             .arg(traffic ? traffic->traffic.receivedRtpBytes : 0)
+             .arg(traffic ? traffic->traffic.submittedRtpBytes : 0)
+             .arg(QString::fromLatin1(state.get()), context)
+-            .arg(stationLink ? stationLink->heldBackContexts : 0)
+-            .arg(stationLink ? stationLink->forgedContexts : 0)
+             .toUtf8();
+     }
+ 
+diff --git a/tests/tst_container_content_host_native.cpp b/tests/tst_container_content_host_native.cpp
+index 350eba1ab..2e4f9b5ee 100644
+--- a/tests/tst_container_content_host_native.cpp
++++ b/tests/tst_container_content_host_native.cpp
+@@ -89,8 +89,7 @@ private slots:
+ #else
+             const QImage frame=monMeter->grab().toImage();
+ #endif
+-            const double scale=monMeter->width()>0 ? double(frame.width())/monMeter->width() : 1.0;
+-            return frame.pixelColor(QPoint(qRound(10*scale),qRound(20*scale)));
++            return frame.pixelColor(QPoint(10,20)*monMeter->devicePixelRatioF());
+         };
+         QTRY_COMPARE_WITH_TIMEOUT(buttonPixel(),mon->button(mon->indexOf(OtherButtonItem::ButtonId::Mon)).onColour,500);
+         capture(monMeter,"single-monitor-on");capture(qobject_cast<MeterWidget*>(host->entryRows()[0].widget.data()),"single-mox-unavailable");capture(qobject_cast<MeterWidget*>(host->entryRows()[3].widget.data()),"legacy-other-buttons");
+diff --git a/tests/tst_container_preview.cpp b/tests/tst_container_preview.cpp
+index 9f7a13fc8..86df26f4f 100644
+--- a/tests/tst_container_preview.cpp
++++ b/tests/tst_container_preview.cpp
+@@ -378,7 +378,7 @@ private slots:
+         QCOMPARE(rect[0],moved.contents[0].extensions["freeCanvasRect"].toArray()[0]);
+         QCOMPARE(rect[2].toDouble(),exact[2].toDouble()+43);QCOMPARE(rect[3].toDouble(),exact[3].toDouble()+29);
+         const auto resized=preview.document();drag(grip,{-300,12},true);QCOMPARE(preview.document(),resized);
+-        auto locked=resized;locked.locked=true;preview.setDocument(locked);drag(grip,{20,20});drag(corner,{20,20});QCOMPARE(preview.document(),locked);
++        auto locked=resized;locked.lockItemPositions=true;preview.setDocument(locked);drag(grip,{20,20});drag(corner,{20,20});QCOMPARE(preview.document(),locked);
+         QCOMPARE(poller.targetCountForTest(),0);
+     }
+     void largeSignalFontFitsTitleReadingAndPeak() {
+diff --git a/tests/tst_display_codec_v2_link.cpp b/tests/tst_display_codec_v2_link.cpp
+index 1470ea8b3..ca824aeaf 100644
+--- a/tests/tst_display_codec_v2_link.cpp
++++ b/tests/tst_display_codec_v2_link.cpp
+@@ -28,10 +28,6 @@
+ // NeedKeyframe asks once and recovers, as before.
+ //
+ // Modification history (NereusSDR):
+-//   2026-11-15  J.J. Boyd / KG4VCF  Recording plan Task 5: a window's
+-//                                    recordingsVersion follows
+-//                                    bandStackVersion. AI-assisted via Claude
+-//                                    Code.
+ //   2026-11-05  J.J. Boyd / KG4VCF  Band stack plan Task 4: a window's
+ //                                    bandStackVersion may come last before
+ //                                    coreBuildInfo. AI-assisted via Claude
+@@ -399,15 +395,14 @@ QStringList capabilityNamesOn(const Test::LoopbackTransport* link)
+     return names;
+ }
+ 
+-// What follows displayCodecVersion on `names`: the Roundtable, NNR warning,
+-// band stack and recordings entries, when this Core sends them, then what every peer gets.
++// What follows displayCodecVersion on `names`: the Roundtable, NNR warning
++// and band stack entries, when this Core sends them, then what every peer gets.
+ QStringList expectedAfterCodecField(const QStringList& names)
+ {
+     QStringList expected;
+     for (const QString& optional : {QStringLiteral("stationRoundtableVersion"),
+                                     QStringLiteral("nnrLoadWarningVersion"),
+-                                    QStringLiteral("bandStackVersion"),
+-                                    QStringLiteral("recordingsVersion")}) {
++                                    QStringLiteral("bandStackVersion")}) {
+         if (names.contains(optional)) {
+             expected.append(optional);
+         }
+diff --git a/tests/tst_free_canvas.cpp b/tests/tst_free_canvas.cpp
+index 77c2434bb..f8bf05466 100644
+--- a/tests/tst_free_canvas.cpp
++++ b/tests/tst_free_canvas.cpp
+@@ -160,13 +160,13 @@ private slots:
+         // Disabled, never hidden (2026-10-16): unavailable, it is grayed in place.
+         registry.setAvailable("applet:rx",false);QVERIFY(!native->isHidden());QVERIFY(!native->isEnabled());QCOMPARE(registry.singletonView("applet:rx"),borrowed.data());
+         registry.setAvailable("applet:rx",true);QVERIFY(!native->isHidden());QVERIFY(native->isEnabled());QCOMPARE(poller.targetCountForTest(),2);
+-        auto locked=store.snapshot();locked.containers[0].locked=true;QCOMPARE(manager.commitWorkspace(locked,locked.revision).status,CommitStatus::Saved);
++        auto locked=store.snapshot();locked.containers[0].lockItemPositions=true;QCOMPARE(manager.commitWorkspace(locked,locked.revision).status,CommitStatus::Saved);
+         const auto lockedSaved=store.snapshot();gesture(grip,{20,20});QCOMPARE(store.snapshot(),lockedSaved);
+         QCOMPARE(host->captureDocument().contents[0].freeCanvasRect(),lockedSaved.containers[0].contents[0].freeCanvasRect());
+         QCOMPARE(host->captureDocument().contents[0].canvasRect,a.canvasRect);
+         const QString capture=qEnvironmentVariable("CANVAS_CAPTURE_DIR");
+         if(!capture.isEmpty()) {QVERIFY(QDir().mkpath(capture));QVERIFY(root.grab().save(capture+"/committed-mixed-native.png"));}
+-        auto unlocked=store.snapshot();unlocked.containers[0].locked=false;QCOMPARE(manager.commitWorkspace(unlocked,unlocked.revision).status,CommitStatus::Saved);
++        auto unlocked=store.snapshot();unlocked.containers[0].lockItemPositions=false;QCOMPARE(manager.commitWorkspace(unlocked,unlocked.revision).status,CommitStatus::Saved);
+         const auto appletRect=store.snapshot().containers[0].contents[2].freeCanvasRect();ContainerArrangeController arrange(store,&manager);
+         QVERIFY(arrange.popOut(applet.id).ok);QCOMPARE(registry.singletonView("applet:rx"),borrowed.data());QCOMPARE(poller.targetCountForTest(),2);
+         QVERIFY(arrange.returnEntry(applet.id).ok);QCOMPARE(registry.singletonView("applet:rx"),borrowed.data());QCOMPARE(poller.targetCountForTest(),2);
+@@ -224,10 +224,11 @@ private slots:
+         add("meter.clock");add("applet:rx");const auto draft=dialog.editSession()->draft();QCOMPARE(draft.containers[0].layout,ContentLayout::FreeCanvas);QCOMPARE(draft.containers[0].contents[0],a);QCOMPARE(draft.containers[0].contents[1],opaque);
+         QCOMPARE(draft.containers[0].contents.size(),4);QVERIFY(draft.containers[0].contents[2].freeCanvasRect());QVERIFY(draft.containers[0].contents[3].freeCanvasRect());
+         auto* contents=dialog.findChild<QListWidget*>("containerDraftContents");contents->setCurrentRow(0);
+-        QCheckBox* lock=nullptr;for(auto* box:dialog.findChildren<QCheckBox*>()) {if(box->text()=="Lock") {lock=box;break;}}QVERIFY(lock);lock->setChecked(true);
++        QCheckBox* lock=nullptr;QCheckBox* lockItems=nullptr;for(auto* box:dialog.findChildren<QCheckBox*>()) {if(box->text()=="Lock") {lock=box;}if(box->text()=="Lock items") {lockItems=box;}}QVERIFY(lock);QVERIFY(lockItems);lock->setChecked(true);
+         auto locked=dialog.editSession()->draft();auto* seed=dialog.findChild<QPushButton*>("seedFreeCanvas");QVERIFY(!seed->isEnabled());seed->click();
++        lockItems->setChecked(true);
+         auto* numeric=dialog.findChild<QDoubleSpinBox*>("canvasX");QVERIFY(numeric && !numeric->isEnabled());numeric->setValue(400);QCOMPARE(dialog.editSession()->draft(),locked);
+-        lock->setChecked(false);QVERIFY(seed->isEnabled());seed->click();const auto seeded=dialog.editSession()->draft();QCOMPARE(seeded.containers[0].layout,ContentLayout::FreeCanvas);QCOMPARE(seeded.containers[0].contents[1],opaque);
++        lock->setChecked(false);lockItems->setChecked(false);QVERIFY(seed->isEnabled());seed->click();const auto seeded=dialog.editSession()->draft();QCOMPARE(seeded.containers[0].layout,ContentLayout::FreeCanvas);QCOMPARE(seeded.containers[0].contents[1],opaque);
+         QVERIFY(seeded.containers[0].contents[0].freeCanvasRect()->x()>=0);QCOMPARE(seeded.containers[0].contents[0].canvasRect,a.canvasRect);
+         QCOMPARE(dialog.applyDraft().status,CommitStatus::Saved);ContainerWorkspaceStore reloaded(settings);QVERIFY(reloaded.load().ok);QCOMPARE(reloaded.snapshot(),store.snapshot());QCOMPARE(reloaded.snapshot().containers[0].contents[1],opaque);dialog.reject();
+     }
+diff --git a/tests/tst_hot_key_bindings.cpp b/tests/tst_hot_key_bindings.cpp
+index abb705af2..83a6eb3c7 100644
+--- a/tests/tst_hot_key_bindings.cpp
++++ b/tests/tst_hot_key_bindings.cpp
+@@ -7,9 +7,6 @@
+ //   2026-11-08 - J.J. Boyd (KG4VCF), hot keys: on a Mac CW message 5 has no
+ //                default key.
+ //                AI-assisted implementation via Anthropic Claude Code.
+-//   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 13: eight voice
+-//                messages, Escape, and F1 to F8 (msg.N).
+-//                AI-assisted implementation via Anthropic Claude Code.
+ // no-port-check: NereusSDR-original test.
+ //
+ // The action list, chord text and bindings, against the plan's Action ids table
+@@ -98,20 +95,7 @@ QList<ExpectedAction> expectedActions()
+         {"voice.msg2", "Voice", G::Press, true, {"Ctrl+Shift+F2"}},
+         {"voice.msg3", "Voice", G::Press, true, {"Ctrl+Shift+F3"}},
+         {"voice.msg4", "Voice", G::Press, true, {"Ctrl+Shift+F4"}},
+-        // Recording plan Task 13 (design V8 and 6.6): M1 to M8, and Escape stops.
+-        {"voice.msg5", "Voice", G::Press, true, {"Ctrl+Shift+F5"}},
+-        {"voice.msg6", "Voice", G::Press, true, {"Ctrl+Shift+F6"}},
+-        {"voice.msg7", "Voice", G::Press, true, {"Ctrl+Shift+F7"}},
+-        {"voice.msg8", "Voice", G::Press, true, {"Ctrl+Shift+F8"}},
+-        {"voice.stop", "Voice", G::Press, false, {"Ctrl+Shift+F10", "Esc"}},
+-        {"msg.1", "Messages", G::Press, true, {"F1"}},
+-        {"msg.2", "Messages", G::Press, true, {"F2"}},
+-        {"msg.3", "Messages", G::Press, true, {"F3"}},
+-        {"msg.4", "Messages", G::Press, true, {"F4"}},
+-        {"msg.5", "Messages", G::Press, true, {"F5"}},
+-        {"msg.6", "Messages", G::Press, true, {"F6"}},
+-        {"msg.7", "Messages", G::Press, true, {"F7"}},
+-        {"msg.8", "Messages", G::Press, true, {"F8"}},
++        {"voice.stop", "Voice", G::Press, false, {"Ctrl+Shift+F10"}},
+     };
+     return e;
+ }
+@@ -142,7 +126,7 @@ private slots:
+     {
+         const QList<ExpectedAction> expected = expectedActions();
+         const QList<HotKeyAction>& actual = HotKeyActionList::all();
+-        QCOMPARE(actual.size(), 63);
++        QCOMPARE(actual.size(), 51);
+         QCOMPARE(actual.size(), expected.size());
+         for (int i = 0; i < expected.size(); ++i) {
+             const ExpectedAction& e = expected.at(i);
+@@ -169,8 +153,6 @@ private slots:
+         QCOMPARE(scopeOf("tx.hold"), HotKeyScope::TransmitSlice);
+         QCOMPARE(scopeOf("cw.stop"), HotKeyScope::TransmitSlice);
+         QCOMPARE(scopeOf("voice.msg1"), HotKeyScope::TransmitSlice);
+-        QCOMPARE(scopeOf("voice.stop"), HotKeyScope::TransmitSlice);
+-        QCOMPARE(scopeOf("msg.1"), HotKeyScope::TransmitSlice);
+         QCOMPARE(scopeOf("zoom.in"), HotKeyScope::Pan);
+         QCOMPARE(scopeOf("zoom.out"), HotKeyScope::Pan);
+         QCOMPARE(scopeOf("slice.next"), HotKeyScope::Window);
+@@ -226,15 +208,6 @@ private slots:
+         QCOMPARE(b.actionForChord("Ctrl+T"), QStringLiteral("tx.tune"));
+         QCOMPARE(b.actionForChord("Ctrl+F8"), QStringLiteral("cw.msg8"));
+         QCOMPARE(b.actionForChord("/"), QStringLiteral("cw.straight"));
+-        QCOMPARE(b.actionForChord("F3"), QStringLiteral("msg.3"));
+-        QCOMPARE(b.actionForChord("Ctrl+Shift+F7"), QStringLiteral("voice.msg7"));
+-        QCOMPARE(b.actionForChord("Ctrl+F3"), QStringLiteral("cw.msg3"));
+-        QCOMPARE(b.actionForChord("Escape"), QStringLiteral("voice.stop"));
+-        QCOMPARE(b.actionForChord("Esc"), QStringLiteral("voice.stop"));
+-        QCOMPARE(b.actionForChord("Ctrl+Shift+F10"), QStringLiteral("voice.stop"));
+-        // Plain F5 and Ctrl+Shift+F5 are not VoiceOver's Cmd+F5: a Mac keeps them.
+-        QCOMPARE(b.actionForChord("F5"), QStringLiteral("msg.5"));
+-        QCOMPARE(b.actionForChord("Ctrl+Shift+F5"), QStringLiteral("voice.msg5"));
+         QCOMPARE(b.actionForChord("Ctrl+Y"), QString());
+         QCOMPARE(b.actionForChord("not a key"), QString());
+         QVERIFY(b.enabled());
+@@ -257,8 +230,6 @@ private slots:
+         QTest::newRow("Qt order") << "Ctrl+Alt+Shift+X" << "Ctrl+Shift+Alt+X";
+         QTest::newRow("case") << "ctrl+t" << "Ctrl+T";
+         QTest::newRow("named key case") << "shift+PGUP" << "Shift+PgUp";
+-        QTest::newRow("escape's full name") << "Escape" << "Esc";
+-        QTest::newRow("escape's full name, any case") << "ctrl+ESCAPE" << "Ctrl+Esc";
+         QTest::newRow("keypad plus") << "Num++" << "Num++";
+         QTest::newRow("keypad minus") << "Num+-" << "Num+-";
+         QTest::newRow("keypad star") << "Num+*" << "Num+*";
+@@ -343,7 +314,6 @@ private slots:
+         QTest::newRow("voice letter") << "voice.msg1" << "Q";
+         QTest::newRow("cw stop is in the CW group") << "cw.stop" << "S";
+         QTest::newRow("voice stop is in the Voice group") << "voice.stop" << "S";
+-        QTest::newRow("message letter") << "msg.3" << "Q";
+         QTest::newRow("keypad number is still a plain number") << "tx.mox" << "Num+5";
+     }
+ 
+@@ -646,15 +616,13 @@ private slots:
+         HotKeyBindings b;
+         b.setPin("tune.up", QLatin1Char('D'));
+         const QStringList lines = b.exportText().split('\n', Qt::SkipEmptyParts);
+-        QCOMPARE(lines.size(), 64);
++        QCOMPARE(lines.size(), 52);
+         QCOMPARE(lines.at(0), QStringLiteral("# NereusSDR shortcuts 1"));
+         QCOMPARE(lines.at(1), QStringLiteral("tune.up\tRight\tD"));
+         QVERIFY(lines.contains(QStringLiteral("volume.up\tUp Num++\t")));
+         QVERIFY(lines.contains(QStringLiteral("cw.dot\t,\t")));
+         QVERIFY(lines.contains(QStringLiteral("tx.hold\tSpace\t")));
+         QVERIFY(lines.contains(QStringLiteral("vox.toggle\t\t")));
+-        QVERIFY(lines.contains(QStringLiteral("voice.stop\tCtrl+Shift+F10 Esc\t")));
+-        QVERIFY(lines.contains(QStringLiteral("msg.3\tF3\t")));
+     }
+ 
+     void importRestoresAnExport()
+diff --git a/tests/tst_hot_key_cw.cpp b/tests/tst_hot_key_cw.cpp
+index db00d8a71..03fea7d74 100644
+--- a/tests/tst_hot_key_cw.cpp
++++ b/tests/tst_hot_key_cw.cpp
+@@ -2,17 +2,11 @@
+ // Modification history (NereusSDR):
+ //   2026-11-05 - J.J. Boyd (KG4VCF), hot keys plan Task 5.
+ //                AI-assisted implementation via Anthropic Claude Code.
+-//   2026-11-15 - J.J. Boyd (KG4VCF), hosted Linux CI: the test runs as four
+-//                ctest entries (main() deals the functions), each case still
+-//                on its own window. AI-assisted via Anthropic Claude Code.
+-//   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 13: F3 (msg.3) in CW
+-//                is CW message 3. AI-assisted via Anthropic Claude Code.
+ // no-port-check: NereusSDR-original test.
+ // CW messages and the comma, period and slash keys on real local, hosting and
+ // remote windows. A fake connection's key line stands in for the radio.
+ #include <QtTest/QtTest>
+ 
+-#include <QApplication>
+ #include <QLoggingCategory>
+ #include <QScopeGuard>
+ #include <QSignalSpy>
+@@ -20,7 +14,6 @@
+ #include <QTemporaryDir>
+ 
+ #include <memory>
+-#include <optional>
+ 
+ #include "UnusedLoopbackPort.h"
+ #include "core/AppSettings.h"
+@@ -38,7 +31,6 @@
+ #include "core/session/StationClient.h"
+ #include "core/session/StationServer.h"
+ #include "core/SliceOwnership.h"
+-#include "TestFunctionGroups.h"
+ #include "fakes/RemoteWindowHarness.h"
+ #include "gui/DesktopStationController.h"
+ #include "gui/MainWindow.h"
+@@ -637,23 +629,6 @@ private slots:
+         QVERIFY(!w.model->cwxSender()->isSending());
+     }
+ 
+-    // Recording plan Task 13 (design V8): in CW, F3 is CW message 3.
+-    void inCwTheMessageKeySendsTheCwMessage()
+-    {
+-        LocalWindow w;
+-        w.press(QStringLiteral("msg.3"));
+-        QVERIFY(toastShown(w.window, QString::fromLatin1(kCwxMemoryEmptyText).arg(3)));
+-        QVERIFY(!w.model->cwxSender()->isSending());
+-
+-        w.model->transmitModel().setCwxMemory3(QStringLiteral("CQ TEST"));
+-        pump();
+-        CwxSender* const sender = w.model->cwxSender();
+-        w.press(QStringLiteral("msg.3"));
+-        QTRY_VERIFY(sender->isSending());
+-        w.press(kStop);
+-        QTRY_VERIFY(!sender->isSending());
+-    }
+-
+     void onlyAKeysOwnRefusalIsToasted()
+     {
+         LocalWindow w;
+@@ -1052,31 +1027,5 @@ private slots:
+     }
+ };
+ 
+-int main(int argc, char** argv)
+-{
+-    QApplication app(argc, argv);
+-    app.setAttribute(Qt::AA_Use96Dpi, true);
+-    TestHotKeyCw test;
+-    QTEST_SET_MAIN_SOURCE_PATH
+-    // Hosted Linux CI, 2026-11-15: every case builds its own window, and the
+-    // whole run took 92 to 102 s of ctest's 120 s on a 4-core runner. The
+-    // functions go in turn, in declaration order, to tst_hot_key_cw (the rest),
+-    // _part2, _part3 and _part4 (tests/CMakeLists.txt), so a new function
+-    // lands in one with no list to edit. Each case still builds its own
+-    // window.
+-    constexpr int kEntries = 4;
+-    QList<NereusSDR::TestFunctionGroups::Group> groups{
+-        {QStringLiteral("part2"), {}}, {QStringLiteral("part3"), {}}, {QStringLiteral("part4"), {}}};
+-    int index = 0;
+-    for (const QString& name : NereusSDR::TestFunctionGroups::testFunctions(test.metaObject())) {
+-        // Every fourth stays in the rest, so the rest is never empty.
+-        const int slot = index++ % kEntries;
+-        if (slot > 0) {
+-            groups[slot - 1].entries.append(name);
+-        }
+-    }
+-    const std::optional<QStringList> arguments = NereusSDR::TestFunctionGroups::arguments(
+-        test.metaObject(), app.arguments(), "NEREUS_HOT_KEY_CW_GROUP", groups);
+-    return arguments ? QTest::qExec(&test, *arguments) : 1;
+-}
++QTEST_MAIN(TestHotKeyCw)
+ #include "tst_hot_key_cw.moc"
+diff --git a/tests/tst_hot_key_dispatcher.cpp b/tests/tst_hot_key_dispatcher.cpp
+index b46900d6b..2e8cdc0eb 100644
+--- a/tests/tst_hot_key_dispatcher.cpp
++++ b/tests/tst_hot_key_dispatcher.cpp
+@@ -4,8 +4,6 @@
+ //                AI-assisted implementation via Anthropic Claude Code.
+ //   2026-11-07 - J.J. Boyd (KG4VCF), hot keys: VOX on or off (vox.toggle).
+ //                AI-assisted implementation via Anthropic Claude Code.
+-//   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 13: voice.* and msg.*
+-//                reach runVoiceMessage. AI-assisted via Anthropic Claude Code.
+ // no-port-check: NereusSDR-original test.
+ //
+ // The one dispatcher, against a fake HotKeyTargets with an injected clock: the
+@@ -66,7 +64,6 @@ public:
+     QStringList windowActions;
+     QStringList transmitActions;
+     QStringList cwMessages;
+-    QStringList voiceMessages;
+     QList<bool> keyHolds;
+     QList<QPair<QString, bool>> cwKeys;
+     QStringList toasts;
+@@ -115,7 +112,6 @@ public:
+     }
+     void runTransmitAction(const QString& id) override { ++anyCall; transmitActions.append(id); }
+     void runCwMessage(const QString& id) override { ++anyCall; cwMessages.append(id); }
+-    void runVoiceMessage(const QString& id) override { ++anyCall; voiceMessages.append(id); }
+     void setCwKeyDown(const QString& id, bool down) override { ++anyCall; cwKeys.append({id, down}); }
+     void toast(const QString& text) override { ++anyCall; toasts.append(text); }
+     qint64 nowMs() const override { return clock; }
+@@ -123,7 +119,7 @@ public:
+     int anythingRan() const
+     {
+         return int(tunes.size() + sliceActions.size() + windowActions.size() + transmitActions.size()
+-                   + cwMessages.size() + voiceMessages.size() + keyHolds.size() + cwKeys.size());
++                   + cwMessages.size() + keyHolds.size() + cwKeys.size());
+     }
+ };
+ 
+@@ -972,18 +968,6 @@ private slots:
+         QCOMPARE(t().cwMessages, (QStringList{QStringLiteral("cw.msg3"), QStringLiteral("cw.stop")}));
+     }
+ 
+-    // Recording plan Task 13: the voice keys and F1 to F8 have their own entry point.
+-    void voice_messagesAndTheMessageKeysGoToTheVoiceEntry()
+-    {
+-        for (const char* id : {"voice.msg7", "voice.stop", "msg.3"}) {
+-            d().press(QString::fromLatin1(id), kSpace);
+-        }
+-        QCOMPARE(t().voiceMessages, (QStringList{QStringLiteral("voice.msg7"), QStringLiteral("voice.stop"),
+-                                                 QStringLiteral("msg.3")}));
+-        QVERIFY(t().windowActions.isEmpty());
+-        QVERIFY(t().cwMessages.isEmpty());
+-    }
+-
+     // ---- Levels ----
+ 
+     void levels_turnSumsUnderTheLimit()
+diff --git a/tests/tst_hot_key_router.cpp b/tests/tst_hot_key_router.cpp
+index c47181311..af5bec17f 100644
+--- a/tests/tst_hot_key_router.cpp
++++ b/tests/tst_hot_key_router.cpp
+@@ -2,21 +2,6 @@
+ // Modification history (NereusSDR):
+ //   2026-11-05 - J.J. Boyd (KG4VCF), hot keys plan Task 7.
+ //                AI-assisted implementation via Anthropic Claude Code.
+-//   2026-11-15 - J.J. Boyd (KG4VCF), hosted Linux CI: the per-case profile
+-//                clear keeps the shared window's saved layout, so the
+-//                window's next layout save is not refused mid-case with a
+-//                read-only notice that, offscreen, becomes the active
+-//                window; ready() fails at once if the layout is read-only.
+-//                AI-assisted via Anthropic Claude Code.
+-//   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 13: the fake records
+-//                runVoiceMessage. AI-assisted via Anthropic Claude Code.
+-//   2026-11-16 - J.J. Boyd (KG4VCF), Task 13 fix round: a key the focused
+-//                widget or a drag claims is its own; F2 on the spectrum is
+-//                Message 2. AI-assisted via Anthropic Claude Code.
+-//   2026-11-16 - J.J. Boyd (KG4VCF), init() keeps the shared window's saved
+-//                layout across the profile clear, so its store does not refuse
+-//                a save and toast over the case's windows. AI-assisted via
+-//                Anthropic Claude Code.
+ // no-port-check: NereusSDR-original test.
+ // The keyboard router on a real offscreen window: which keys act where
+ // (design section 6), repeats, releases, failsafes and the off switch.
+@@ -79,9 +64,6 @@
+ #include "gui/applets/CwxApplet.h"
+ #include "gui/containers/ArrangeHoldFilter.h"
+ #include "gui/containers/ContainerManager.h"
+-#include "gui/containers/ContainerWidget.h"
+-#include "gui/containers/ContainerWorkspaceStore.h"
+-#include "gui/containers/WorkspaceHeader.h"
+ #include "gui/containers/FloatingContainer.h"
+ #include "gui/containers/FreeCanvasSurface.h"
+ #include "gui/hotkeys/HotKeyDispatcher.h"
+@@ -145,45 +127,6 @@ QWidget* keyTarget()
+ using NereusSDR::Test::activateAndWait;
+ using NereusSDR::Test::waitActive;
+ 
+-// A focused widget that claims one key, as a panel with keys of its own does.
+-class ClaimsKey : public QWidget {
+-public:
+-    ClaimsKey(int key, QWidget* parent) : QWidget(parent), m_key(key)
+-    {
+-        setFocusPolicy(Qt::StrongFocus);
+-        resize(40, 20);
+-    }
+-
+-protected:
+-    bool event(QEvent* event) override
+-    {
+-        if (event->type() == QEvent::ShortcutOverride && static_cast<QKeyEvent*>(event)->key() == m_key) {
+-            event->accept();
+-            return true;
+-        }
+-        return QWidget::event(event);
+-    }
+-
+-private:
+-    int m_key;
+-};
+-
+-void mouse(QWidget* target, QEvent::Type type, const QPoint& global)
+-{
+-    const Qt::MouseButton button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+-    const Qt::MouseButtons held = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
+-    QMouseEvent event(type, target->mapFromGlobal(global), global, button, held, Qt::NoModifier);
+-    QApplication::sendEvent(target, &event);
+-}
+-
+-void settleLayout()
+-{
+-    for (int pass = 0; pass < 6; ++pass) {
+-        QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+-        QCoreApplication::processEvents(QEventLoop::AllEvents);
+-    }
+-}
+-
+ // Counts the key presses a widget actually receives, after the application filters.
+ class KeySeen : public QObject {
+ public:
+@@ -248,7 +191,6 @@ public:
+     }
+     void runTransmitAction(const QString& id) override { ran.append(id); }
+     void runCwMessage(const QString& id) override { ran.append(id); }
+-    void runVoiceMessage(const QString& id) override { ran.append(id); }
+     void setCwKeyDown(const QString& id, bool isDown) override
+     {
+         cwKeys.append({id, isDown});
+@@ -318,14 +260,6 @@ struct Bench {
+         }
+         qDeleteAll(std::as_const(addedByCase));
+         addedByCase.clear();
+-        // A refused layout save leaves a notice up until the layout can be
+-        // saved again, and offscreen every shown window takes activation, so
+-        // a case would lose the keyboard to it partway through. Say so here.
+-        if (const ContainerWorkspaceStore* const store = window.containerManager()->workspaceStore();
+-            store != nullptr && !store->blockedReason().isEmpty()) {
+-            notReady = QStringLiteral("the layout is read-only: ") + store->blockedReason();
+-            return false;
+-        }
+         qDeleteAll(window.findChildren<StatusToast*>());
+         window.containerManager()->setArrangeHeld(false);
+         window.containerManager()->setArrangeMode(false);
+@@ -450,7 +384,7 @@ private slots:
+ 
+     void init()
+     {
+-        QVERIFY(clearProfileKeepingTheLayout());
++        QVERIFY(RemoteWindowHarness::clearIsolatedProfile());
+         // The first-run dialog would take the keyboard from the window under test.
+         // On the Mac it waits for the device list, so it opens after the window is
+         // active. On Linux it opens at once and the window never gets the keyboard.
+@@ -562,77 +496,6 @@ private slots:
+ 
+     // ---- Who wins inside the window ----
+ 
+-    // F1 to F8 are window-wide: with the spectrum focused, F2 is Message 2.
+-    void f2WithTheSpectrumFocusedSendsMessage2()
+-    {
+-        Bench& w = sharedBench();
+-        QVERIFY2(w.ready(), qPrintable(w.notReady));
+-        Rig rig(&w.window);
+-        auto* const spectrum = w.window.findChild<SpectrumWidget*>();
+-        QVERIFY(spectrum != nullptr);
+-        spectrum->setFocusPolicy(Qt::ClickFocus);
+-        spectrum->setFocus(Qt::MouseFocusReason);
+-        QCOMPARE(QApplication::focusWidget(), spectrum);
+-        tap(spectrum, Qt::Key_F2);
+-        QCOMPARE(rig.targets.ran, QStringList{QStringLiteral("msg.2")});
+-    }
+-
+-    // A focused widget that claims a key (it accepts ShortcutOverride, Qt's
+-    // way of keeping a key from the window's shortcuts) keeps it.
+-    void aKeyTheFocusedWidgetClaimsIsItsOwn()
+-    {
+-        Bench& w = sharedBench();
+-        QVERIFY2(w.ready(), qPrintable(w.notReady));
+-        Rig rig(&w.window);
+-        auto* const claimer = w.added(new ClaimsKey(Qt::Key_F2, &w.window));
+-        claimer->show();
+-        claimer->setFocus(Qt::MouseFocusReason);
+-        KeySeen seen(claimer);
+-        tap(claimer, Qt::Key_F2);
+-        QVERIFY(rig.targets.ran.isEmpty());
+-        QCOMPARE(seen.presses, 1);
+-        // A key it does not claim is still the window's.
+-        tap(claimer, Qt::Key_F3);
+-        QCOMPARE(rig.targets.ran, QStringList{QStringLiteral("msg.3")});
+-        QCOMPARE(seen.presses, 1);
+-    }
+-
+-    // A container drag claims Escape: it cancels the drag and stops nothing.
+-    void escapeDuringAContainerDragCancelsTheDrag()
+-    {
+-        WorkspacePreview::setEnabledForTest(true);
+-        const auto restore = qScopeGuard([] { WorkspacePreview::setEnabledForTest(false); });
+-        m_bench.reset();  // one MainWindow at a time
+-        Bench w;
+-        QVERIFY2(w.ready(), qPrintable(w.notReady));
+-        ContainerManager* const manager = w.window.containerManager();
+-        QVERIFY(manager != nullptr);
+-        manager->setArrangeMode(true);
+-        settleLayout();
+-        ContainerWidget* source = nullptr;
+-        for (ContainerWidget* const c : manager->allContainers()) {
+-            if (c->workspaceHeader() != nullptr && c->workspaceHeader()->isVisible()) {
+-                source = c;
+-                break;
+-            }
+-        }
+-        QVERIFY(source != nullptr);
+-        QWidget* const header = source->workspaceHeader();
+-        const QPoint grab = header->mapToGlobal(QPoint(header->width() / 2, header->height() / 2));
+-        mouse(header, QEvent::MouseButtonPress, grab);
+-        mouse(header, QEvent::MouseMove, grab + QPoint(0, 30));
+-        mouse(header, QEvent::MouseMove, grab + QPoint(0, 80));
+-        QVERIFY(manager->containerDragActive());
+-
+-        Rig rig(&w.window);
+-        tap(&w.window, Qt::Key_Escape);
+-        settleLayout();
+-        QVERIFY(!manager->containerDragActive());
+-        QVERIFY(rig.targets.ran.isEmpty());
+-        mouse(header, QEvent::MouseButtonRelease, grab);
+-        manager->setArrangeMode(false);
+-    }
+-
+     void textWidgetsKeepEveryKey_data()
+     {
+         QTest::addColumn<int>("kind");
+@@ -2014,31 +1877,6 @@ private slots:
+     }
+ 
+ private:
+-    // Each case starts on an empty profile, but the shared window's layout
+-    // store still holds the layout it last read or saved. With that gone from
+-    // the settings, the window's next layout save (debounced, so it can land
+-    // in the middle of the next case) is refused as "Workspace changed;
+-    // reload before editing", and the read-only notice it raises stays up
+-    // and, offscreen, takes the active window (hosted Linux CI, 2026-11-15).
+-    // So the layout goes back in with the clear, and the store and the
+-    // settings still agree.
+-    bool clearProfileKeepingTheLayout()
+-    {
+-        const ContainerWorkspaceStore* const store =
+-            m_bench ? m_bench->window.containerManager()->workspaceStore() : nullptr;
+-        const QString key = store != nullptr ? store->workspaceKey() : QString();
+-        const bool keep = !key.isEmpty() && AppSettings::instance().contains(key);
+-        const QVariant layout = keep ? AppSettings::instance().value(key) : QVariant();
+-        if (!RemoteWindowHarness::clearIsolatedProfile()) {
+-            return false;
+-        }
+-        if (keep) {
+-            AppSettings::instance().setValue(key, layout);
+-            AppSettings::instance().save();
+-        }
+-        return true;
+-    }
+-
+     Bench& sharedBench()
+     {
+         if (!m_bench) {
+diff --git a/tests/tst_hot_key_setup_keyboard.cpp b/tests/tst_hot_key_setup_keyboard.cpp
+index 8bf5dfe73..74d0dc468 100644
+--- a/tests/tst_hot_key_setup_keyboard.cpp
++++ b/tests/tst_hot_key_setup_keyboard.cpp
+@@ -7,9 +7,6 @@
+ //   2026-11-08 - J.J. Boyd (KG4VCF), hot keys: band stack rows can be set now
+ //                that the window has band stacking.
+ //                AI-assisted implementation via Anthropic Claude Code.
+-//   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 13: F1 to F8 and
+-//                Escape have defaults now, so the free keys here are F9 and F12.
+-//                AI-assisted implementation via Anthropic Claude Code.
+ // no-port-check: NereusSDR-original test.
+ // Setup > Keys and controllers > Keyboard: the map, the list, Set and its
+ // refusals, Acts on, disabled rows with their reasons, import and export, and
+@@ -395,8 +392,6 @@ private slots:
+         WorkspacePreview::setEnabledForTest(workspaceLook);
+         const auto restore = qScopeGuard([] { WorkspacePreview::setEnabledForTest(false); });
+         HotKeyBindings bindings;
+-        // Escape stops a voice message by default; with that gone it holds nothing.
+-        bindings.clear(QStringLiteral("voice.stop"));
+         KeyboardMapWidget map(&bindings);
+         QAbstractButton* const cap = map.findChild<QAbstractButton*>(QStringLiteral("Esc"));
+         QVERIFY(cap != nullptr);
+@@ -591,8 +586,8 @@ private slots:
+         QCOMPARE(named<QLineEdit>(&b.page, QStringLiteral("hotKeySearch"))->text(), QString());
+         QVERIFY(!b.table->isRowHidden(rowOf(QStringLiteral("slice.lock"))));
+         QCOMPARE(keyText(&b.page, QStringLiteral("slice.lock")), QStringLiteral("Press a key"));
+-        tap(&b.page, Qt::Key_F9);
+-        QCOMPARE(b.bindings.keysFor(QStringLiteral("slice.lock")), QStringList{QStringLiteral("F9")});
++        tap(&b.page, Qt::Key_F5);
++        QCOMPARE(b.bindings.keysFor(QStringLiteral("slice.lock")), QStringList{QStringLiteral("F5")});
+     }
+ 
+     // ---- Set ----
+@@ -607,9 +602,9 @@ private slots:
+         // A modifier alone waits for its key.
+         tap(&b.page, Qt::Key_Shift, Qt::ShiftModifier);
+         QCOMPARE(keyText(&b.page, id), QStringLiteral("Press a key"));
+-        down(&b.page, Qt::Key_F12);
+-        QCOMPARE(b.bindings.keysFor(id), QStringList{QStringLiteral("F12")});
+-        QCOMPARE(keyText(&b.page, id), QStringLiteral("F12"));
++        down(&b.page, Qt::Key_F2);
++        QCOMPARE(b.bindings.keysFor(id), QStringList{QStringLiteral("F2")});
++        QCOMPARE(keyText(&b.page, id), QStringLiteral("F2"));
+         QVERIFY(messageOf(&b.page, id).isEmpty());
+     }
+ 
+@@ -623,7 +618,7 @@ private slots:
+         QCOMPARE(keyText(&b.page, id), QStringLiteral("Right"));
+         QCOMPARE(b.bindings.exportText(), before);
+         // No longer listening: the next key binds nothing.
+-        tap(&b.page, Qt::Key_F12);
++        tap(&b.page, Qt::Key_F2);
+         QCOMPARE(b.bindings.exportText(), before);
+     }
+ 
+@@ -635,7 +630,7 @@ private slots:
+         b.beginSet(QStringLiteral("tune.up"));
+         QTest::mouseClick(b.table->viewport(), Qt::LeftButton);
+         QCOMPARE(keyText(&b.page, QStringLiteral("tune.up")), QStringLiteral("Right"));
+-        tap(&b.page, Qt::Key_F12);
++        tap(&b.page, Qt::Key_F2);
+         QCOMPARE(b.bindings.exportText(), before);
+     }
+ 
+@@ -734,7 +729,7 @@ private slots:
+             }
+             return ids;
+         };
+-        QCOMPARE(shown().size(), 63);
++        QCOMPARE(shown().size(), 51);
+ 
+         auto* const search = named<QLineEdit>(&b.page, QStringLiteral("hotKeySearch"));
+         search->setText(QStringLiteral("ZOOM"));
+@@ -917,14 +912,14 @@ private slots:
+         QFile file(path);
+         QVERIFY(file.open(QIODevice::WriteOnly));
+         file.write("# NereusSDR shortcuts 1\n"
+-                   "tune.up\tF9\t\n"
++                   "tune.up\tF5\t\n"
+                    "no.such.action\tF6\t\n"
+                    "cw.stop\tQ\t\n");
+         file.close();
+ 
+         QVERIFY(b.page.importFromFile(path));
+-        QCOMPARE(b.bindings.keysFor(QStringLiteral("tune.up")), QStringList{QStringLiteral("F9")});
+-        QCOMPARE(keyText(&b.page, QStringLiteral("tune.up")), QStringLiteral("F9"));
++        QCOMPARE(b.bindings.keysFor(QStringLiteral("tune.up")), QStringList{QStringLiteral("F5")});
++        QCOMPARE(keyText(&b.page, QStringLiteral("tune.up")), QStringLiteral("F5"));
+         QCOMPARE(b.bindings.keysFor(QStringLiteral("cw.stop")), QStringList{QStringLiteral("Ctrl+F10")});
+ 
+         auto* const skipped = named<QPlainTextEdit>(&b.page, QStringLiteral("hotKeySkippedLines"));
+@@ -969,7 +964,7 @@ private slots:
+         PageBench b;
+         QTemporaryDir directory;
+         const QString path = directory.filePath(QStringLiteral("shortcuts.txt"));
+-        b.bindings.bind(QStringLiteral("tune.up"), QStringLiteral("F9"), false);
++        b.bindings.bind(QStringLiteral("tune.up"), QStringLiteral("F5"), false);
+         b.bindings.setPin(QStringLiteral("tune.up"), QLatin1Char('B'));
+         QVERIFY(b.page.exportToFile(path));
+         QVERIFY(named<QLabel>(&b.page, QStringLiteral("hotKeyStatus"))->text().startsWith(QStringLiteral("Shortcuts saved")));
+@@ -981,7 +976,7 @@ private slots:
+         HotKeyBindings other;
+         KeyboardPage page(&other);
+         QVERIFY(page.importFromFile(path));
+-        QCOMPARE(other.keysFor(QStringLiteral("tune.up")), QStringList{QStringLiteral("F9")});
++        QCOMPARE(other.keysFor(QStringLiteral("tune.up")), QStringList{QStringLiteral("F5")});
+         QCOMPARE(other.pinFor(QStringLiteral("tune.up")), QLatin1Char('B'));
+ 
+         QVERIFY(!b.page.exportToFile(directory.filePath(QStringLiteral("no/such/folder/out.txt"))));
+@@ -1125,8 +1120,8 @@ private slots:
+         QVERIFY(w.openPage());
+         const QString id = QStringLiteral("tune.up");
+         button(w.page, QStringLiteral("hotKeySet:"), id)->click();
+-        down(w.dialog, Qt::Key_F9);
+-        QCOMPARE(AppSettings::instance().value(QStringLiteral("HotKeys/Binding/tune.up")).toString(), QStringLiteral("F9"));
++        down(w.dialog, Qt::Key_F5);
++        QCOMPARE(AppSettings::instance().value(QStringLiteral("HotKeys/Binding/tune.up")).toString(), QStringLiteral("F5"));
+         auto* const combo = named<QComboBox>(w.page, QStringLiteral("hotKeyActsOn:") + id);
+         combo->setCurrentIndex(2);
+         emit combo->activated(2);
+@@ -1134,7 +1129,7 @@ private slots:
+ 
+         HotKeyBindings next;
+         next.load();
+-        QCOMPARE(next.keysFor(id), QStringList{QStringLiteral("F9")});
++        QCOMPARE(next.keysFor(id), QStringList{QStringLiteral("F5")});
+         QCOMPARE(next.pinFor(id), QLatin1Char('B'));
+     }
+ 
+@@ -1177,17 +1172,19 @@ private slots:
+         QVERIFY2(w.ready(), qPrintable(NereusSDR::Test::activationState(&w.window)));
+         QVERIFY(w.openPage());
+         MainWindowHotKeyTargets targets(&w.window);
+-        // The voice keys follow the window's recordings: this local window's
+-        // radio is connected, so they can be set, and so can F1 to F8.
+-        for (const char* id : {"voice.msg1", "voice.msg8", "voice.stop", "msg.1"}) {
+-            QCOMPARE(targets.setupUnavailableReason(QLatin1String(id)), QString());
++        // Voice is not built.
++        for (const char* id : {"voice.msg1", "voice.stop"}) {
++            const QString reason = targets.unavailableReason(QLatin1String(id));
++            QVERIFY2(!reason.isEmpty(), id);
++            auto* const set = button(w.page, QStringLiteral("hotKeySet:"), QLatin1String(id));
++            QVERIFY2(!set->isEnabled(), id);
++            QCOMPARE(set->toolTip(), reason);
+             auto* const table = w.page->findChild<QTableWidget*>(QStringLiteral("hotKeyList"));
+             QVERIFY2(!table->isRowHidden(rowOf(QLatin1String(id))), id);
+         }
+         // On a local window, dot and dash are fine. The window has band stacking,
+         // so its keys can be set.
+-        for (const char* id : {"cw.dot", "cw.dash", "tune.up", "tx.hold", "bandstack.next", "bandstack.panel",
+-                               "voice.msg1", "voice.stop", "msg.1"}) {
++        for (const char* id : {"cw.dot", "cw.dash", "tune.up", "tx.hold", "bandstack.next", "bandstack.panel"}) {
+             QVERIFY2(button(w.page, QStringLiteral("hotKeySet:"), QLatin1String(id))->isEnabled(), id);
+         }
+     }
+@@ -1214,8 +1211,8 @@ private slots:
+ 
+         // Local to this computer: a key binds and nothing goes to the Core.
+         button(page, QStringLiteral("hotKeySet:"), QStringLiteral("tune.up"))->click();
+-        down(dialog, Qt::Key_F9);
+-        QCOMPARE(h.window()->hotKeyBindings()->keysFor(QStringLiteral("tune.up")), QStringList{QStringLiteral("F9")});
++        down(dialog, Qt::Key_F5);
++        QCOMPARE(h.window()->hotKeyBindings()->keysFor(QStringLiteral("tune.up")), QStringList{QStringLiteral("F5")});
+         QVERIFY(!h.stationSettings().contains(QStringLiteral("HotKeys/Binding/tune.up")));
+ 
+         auto* const dot = button(page, QStringLiteral("hotKeySet:"), QStringLiteral("cw.dot"));
+diff --git a/tests/tst_hot_key_transmit.cpp b/tests/tst_hot_key_transmit.cpp
+index 197797916..9fd0bd9d9 100644
+--- a/tests/tst_hot_key_transmit.cpp
++++ b/tests/tst_hot_key_transmit.cpp
+@@ -4,9 +4,6 @@
+ //                AI-assisted implementation via Anthropic Claude Code.
+ //   2026-11-07 - J.J. Boyd (KG4VCF), hot keys: VOX on or off (vox.toggle).
+ //                AI-assisted implementation via Anthropic Claude Code.
+-//   2026-11-15 - J.J. Boyd (KG4VCF), hosted Linux CI: the test runs as four
+-//                ctest entries (main() deals the functions), each case still
+-//                on its own window. AI-assisted via Anthropic Claude Code.
+ // no-port-check: NereusSDR-original test.
+ // What keys the radio from a hot key: hold to talk, MOX, TUNE and two-tone on
+ // real local, hosting and remote windows. Nothing here keys a real radio.
+@@ -25,9 +22,7 @@
+ #include <QTemporaryDir>
+ 
+ #include <memory>
+-#include <optional>
+ 
+-#include "TestFunctionGroups.h"
+ #include "UnusedLoopbackPort.h"
+ #include "core/AppSettings.h"
+ #include "core/MoxController.h"
+@@ -1180,31 +1175,5 @@ private slots:
+     }
+ };
+ 
+-int main(int argc, char** argv)
+-{
+-    QApplication app(argc, argv);
+-    app.setAttribute(Qt::AA_Use96Dpi, true);
+-    TestHotKeyTransmit test;
+-    QTEST_SET_MAIN_SOURCE_PATH
+-    // Hosted Linux CI, 2026-11-15: every case builds its own window, and the
+-    // whole run took 84 to 96 s of ctest's 120 s on a 4-core runner. The
+-    // functions go in turn, in declaration order, to tst_hot_key_transmit (the rest),
+-    // _part2, _part3 and _part4 (tests/CMakeLists.txt), so a new function
+-    // lands in one with no list to edit. Each case still builds its own
+-    // window.
+-    constexpr int kEntries = 4;
+-    QList<NereusSDR::TestFunctionGroups::Group> groups{
+-        {QStringLiteral("part2"), {}}, {QStringLiteral("part3"), {}}, {QStringLiteral("part4"), {}}};
+-    int index = 0;
+-    for (const QString& name : NereusSDR::TestFunctionGroups::testFunctions(test.metaObject())) {
+-        // Every fourth stays in the rest, so the rest is never empty.
+-        const int slot = index++ % kEntries;
+-        if (slot > 0) {
+-            groups[slot - 1].entries.append(name);
+-        }
+-    }
+-    const std::optional<QStringList> arguments = NereusSDR::TestFunctionGroups::arguments(
+-        test.metaObject(), app.arguments(), "NEREUS_HOT_KEY_TRANSMIT_GROUP", groups);
+-    return arguments ? QTest::qExec(&test, *arguments) : 1;
+-}
++QTEST_MAIN(TestHotKeyTransmit)
+ #include "tst_hot_key_transmit.moc"
+diff --git a/tests/tst_hot_key_window_actions.cpp b/tests/tst_hot_key_window_actions.cpp
+index 7fe09fa38..643175c2c 100644
+--- a/tests/tst_hot_key_window_actions.cpp
++++ b/tests/tst_hot_key_window_actions.cpp
+@@ -5,9 +5,6 @@
+ //   2026-11-08 - J.J. Boyd (KG4VCF), hot keys: with band stacking in main, a real
+ //                window's band stack keys find its functions.
+ //                AI-assisted implementation via Anthropic Claude Code.
+-//   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 13: the voice keys,
+-//                F1 to F8 by the transmit slice's mode, and Escape.
+-//                AI-assisted implementation via Anthropic Claude Code.
+ // no-port-check: NereusSDR-original test.
+ // Each non-transmit hot key on a real offscreen local window: fire the action
+ // through the window's dispatcher, then read the model.
+@@ -22,15 +19,14 @@
+ #include <memory>
+ 
+ #include "UnusedLoopbackPort.h"
+-#include "core/CwxSender.h"
+ #include "core/AppSettings.h"
+ #include "core/NbFamily.h"
+ #include "core/SliceOwnership.h"
++#include "core/UnbuiltFeatureList.h"
+ #include "core/hotkeys/HotKeyBindings.h"
+ #include "core/session/DeviceSessionRegistry.h"
+ #include "core/session/SliceAccessController.h"
+ #include "core/session/StationServer.h"
+-#include "fakes/FakeRecordingsAccess.h"
+ #include "gui/MainWindow.h"
+ #include "gui/PanFloatingWindow.h"
+ #include "gui/PanadapterStack.h"
+@@ -44,7 +40,6 @@
+ #include "models/FilterPresetStore.h"
+ #include "models/RadioModel.h"
+ #include "models/SliceModel.h"
+-#include "models/recordings/RecordingsAccess.h"
+ 
+ using namespace NereusSDR;
+ 
+@@ -52,8 +47,7 @@ namespace {
+ 
+ const HotKeySource kKeyboard{HotKeySourceKind::Keyboard, QString()};
+ 
+-const QString kOlderCore = QStringLiteral("This Core needs an update for recordings.");
+-const QString kHeld = QStringLiteral("iPhone has the transmitter. Take it to transmit from here.");
++const QString kVoiceReason = QStringLiteral("Voice messages aren't built.");
+ const QString kBandStackReason = QStringLiteral("Band stacking is not ready.");
+ 
+ bool applyLayout(MainWindow& window, const QString& layoutId)
+@@ -81,51 +75,6 @@ bool toastShown(MainWindow& window, const QString& message)
+     return false;
+ }
+ 
+-int toastCount(MainWindow& window)
+-{
+-    return int(window.findChildren<StatusToast*>().size());
+-}
+-
+-// The recordings document with M1 to M8 (`filled` hold a message) and what
+-// goes out, as the Core publishes it.
+-QJsonObject voiceDocument(const QList<int>& filled, const QJsonValue& sending = QJsonValue::Null)
+-{
+-    QJsonArray slotList;
+-    for (int n = 1; n <= RecordingsAccess::kVoiceKeyerSlots; ++n) {
+-        const bool has = filled.contains(n);
+-        slotList.append(QJsonObject{{QStringLiteral("n"), n},
+-                                    {QStringLiteral("name"), QString()},
+-                                    {QStringLiteral("lengthMs"), has ? 6000 : 0},
+-                                    {QStringLiteral("empty"), !has}});
+-    }
+-    QJsonObject doc = FakeRecordingsAccess::document({}, 1);
+-    doc.insert(QStringLiteral("voiceKeyer"), QJsonObject{{QStringLiteral("slots"), slotList},
+-                                                          {QStringLiteral("repeat"), false},
+-                                                          {QStringLiteral("repeatDelaySec"), 5},
+-                                                          {QStringLiteral("sending"), sending}});
+-    return doc;
+-}
+-
+-QJsonObject sendingFrom(int n, const QString& deviceId)
+-{
+-    return QJsonObject{{QStringLiteral("n"), n},
+-                       {QStringLiteral("positionMs"), 1000},
+-                       {QStringLiteral("lengthMs"), 6000},
+-                       {QStringLiteral("waitingMs"), 0},
+-                       {QStringLiteral("by"), QStringLiteral("iPhone")},
+-                       {QStringLiteral("deviceId"), deviceId}};
+-}
+-
+-QStringList voiceCalls(const FakeRecordingsAccess& access)
+-{
+-    QStringList out;
+-    for (const FakeRecordingsAccess::Call& call : access.calls) {
+-        out.append(call.verb == QLatin1String("sendVoice") ? QStringLiteral("sendVoice %1").arg(call.sliceId)
+-                                                           : call.verb);
+-    }
+-    return out;
+-}
+-
+ Band gridBand(const SliceModel* slice)
+ {
+     return BandDefaults::bandGridBandFromFrequency(slice->frequency());
+@@ -167,26 +116,6 @@ struct LocalWindow {
+     }
+ };
+ 
+-// A local window whose voice keys talk to a fake recordings access, run
+-// through a dispatcher of their own, as the window's runs them.
+-struct VoiceBench {
+-    LocalWindow w;
+-    FakeRecordingsAccess access;
+-    MainWindowHotKeyTargets targets{&w.window};
+-    HotKeyBindings bindings;
+-    HotKeyDispatcher keys{&bindings, &targets};
+-
+-    VoiceBench()
+-    {
+-        w.openA();
+-        access.version = RecordingsAccess::kVoiceKeyerVersion;
+-        access.setDocument(voiceDocument({1, 2, 3, 4, 5, 6, 7, 8}));
+-        targets.setRecordingsForTest(&access);
+-    }
+-
+-    void press(const char* id) { keys.press(QString::fromLatin1(id), kKeyboard); }
+-};
+-
+ // The four slots band stack will add to MainWindow.
+ class WindowWithBandStack : public QObject {
+     Q_OBJECT
+@@ -528,6 +457,7 @@ private slots:
+ 
+     void disabledKeysShowTheirReasonAndChangeNothing()
+     {
++        QVERIFY(!UnbuiltFeatures::isBuilt(UnbuiltFeature::Voice));
+         LocalWindow w;
+         w.openA();
+         if (QTest::currentTestFailed()) {
+@@ -539,127 +469,20 @@ private slots:
+         QSignalSpy mode(w.a, &SliceModel::dspModeChanged);
+ 
+         MainWindowHotKeyTargets targets(&w.window);
+-        // The voice keys go by the window's own recordings.
+-        const QString voiceReason = w.model->recordings()->unavailableReason(RecordingsAccess::kVoiceKeyerVersion);
+-        QCOMPARE(targets.unavailableReason(QStringLiteral("voice.msg1")), voiceReason);
+-        QCOMPARE(targets.setupUnavailableReason(QStringLiteral("voice.stop")), voiceReason);
++        QCOMPARE(targets.unavailableReason(QStringLiteral("voice.msg1")), kVoiceReason);
++        QCOMPARE(targets.unavailableReason(QStringLiteral("voice.stop")), kVoiceReason);
+         // The window has band stacking now, and its own functions say why when
+         // the stack can't be used, so the hot key holds no reason of its own.
+         QCOMPARE(targets.unavailableReason(QStringLiteral("bandstack.panel")), QString());
+         QCOMPARE(targets.unavailableReason(QStringLiteral("tune.up")), QString());
+ 
++        w.press("voice.msg1");
++        QVERIFY(toastShown(w.window, kVoiceReason));
++
+         QCOMPARE(frequency.count(), 0);
+         QCOMPARE(mode.count(), 0);
+     }
+ 
+-    // ---- Voice messages and F1 to F8 (recording plan Task 13) ----
+-
+-    void inAVoiceModeTheMessageKeysSendTheVoiceMessage()
+-    {
+-        VoiceBench b;
+-        if (QTest::currentTestFailed()) {
+-            return;
+-        }
+-        b.w.a->setDspMode(DSPMode::USB);
+-        QCOMPARE(b.targets.unavailableReason(QStringLiteral("msg.3")), QString());
+-        b.press("msg.3");
+-        b.press("voice.msg7");
+-        QCOMPARE(voiceCalls(b.access), (QStringList{QStringLiteral("sendVoice 3"), QStringLiteral("sendVoice 7")}));
+-    }
+-
+-    void inCwTheMessageKeysSendTheCwMessage()
+-    {
+-        VoiceBench b;
+-        if (QTest::currentTestFailed()) {
+-            return;
+-        }
+-        b.w.a->setDspMode(DSPMode::CWU);
+-        CwxSender* const sender = b.w.model->cwxSender();
+-        QVERIFY(sender != nullptr);
+-        QSignalSpy cw(sender, &CwxSender::refused);
+-        // Nothing in CW message 3 here: the CW path answers, in its own words
+-        // (tst_hot_key_cw has the message going out).
+-        b.press("msg.3");
+-        QCOMPARE(cw.count(), 1);
+-        QVERIFY(toastShown(b.w.window, cw.first().first().toString()));
+-        QVERIFY(b.access.calls.isEmpty());
+-    }
+-
+-    void anOlderCoreRefusesTheVoiceKeysAndLeavesCw()
+-    {
+-        VoiceBench b;
+-        if (QTest::currentTestFailed()) {
+-            return;
+-        }
+-        b.access.version = 2;
+-        b.w.a->setDspMode(DSPMode::USB);
+-        for (const char* id : {"voice.msg1", "voice.msg8", "msg.1"}) {
+-            QCOMPARE(b.targets.unavailableReason(QLatin1String(id)), kOlderCore);
+-            QCOMPARE(b.targets.setupUnavailableReason(QLatin1String(id)),
+-                     QLatin1String(id).startsWith(QLatin1String("msg.")) ? QString() : kOlderCore);
+-        }
+-        // The Keyboard page shows Stop disabled with the reason; the key itself
+-        // has nothing to stop, so it says nothing.
+-        QCOMPARE(b.targets.setupUnavailableReason(QStringLiteral("voice.stop")), kOlderCore);
+-        QCOMPARE(b.targets.unavailableReason(QStringLiteral("voice.stop")), QString());
+-        b.press("msg.1");
+-        QVERIFY(toastShown(b.w.window, kOlderCore));
+-        const int toasts = toastCount(b.w.window);
+-        b.press("voice.stop");
+-        QCOMPARE(toastCount(b.w.window), toasts);
+-        QVERIFY(b.access.calls.isEmpty());
+-
+-        b.w.a->setDspMode(DSPMode::CWU);
+-        QCOMPARE(b.targets.unavailableReason(QStringLiteral("msg.1")), QString());
+-        QSignalSpy cw(b.w.model->cwxSender(), &CwxSender::refused);
+-        b.press("msg.1");
+-        QCOMPARE(cw.count(), 1);
+-        QVERIFY(b.access.calls.isEmpty());
+-    }
+-
+-    void escapeStopsOnlyAMessageGoingOut()
+-    {
+-        VoiceBench b;
+-        if (QTest::currentTestFailed()) {
+-            return;
+-        }
+-        QCOMPARE(b.bindings.actionForChord(QStringLiteral("Escape")), QStringLiteral("voice.stop"));
+-        const int toasts = toastCount(b.w.window);
+-        // Nothing going out: Escape does nothing and says nothing.
+-        b.press("voice.stop");
+-        QVERIFY(b.access.calls.isEmpty());
+-        QCOMPARE(toastCount(b.w.window), toasts);
+-
+-        // Another device's message: the Core refuses this window's stop with
+-        // the holder's words (ruling 8.5), once.
+-        b.access.setDocument(voiceDocument({1, 2, 3}, sendingFrom(2, QStringLiteral("token:phone"))));
+-        b.press("voice.stop");
+-        QCOMPARE(voiceCalls(b.access), QStringList{QStringLiteral("stopVoice")});
+-        emit b.access.refused(kHeld);
+-        QVERIFY(toastShown(b.w.window, kHeld));
+-        emit b.access.refused(QStringLiteral("The panel's answer."));
+-        QVERIFY(!toastShown(b.w.window, QStringLiteral("The panel's answer.")));
+-    }
+-
+-    void onlyTheKeysOwnRefusalReachesTheToast()
+-    {
+-        VoiceBench b;
+-        if (QTest::currentTestFailed()) {
+-            return;
+-        }
+-        b.w.a->setDspMode(DSPMode::USB);
+-        const QString empty = QStringLiteral("M6 is empty.");
+-        b.press("voice.msg6");
+-        emit b.access.refused(empty);
+-        QVERIFY(toastShown(b.w.window, empty));
+-
+-        // The message went out: a later refusal is another control's answer.
+-        b.press("voice.msg1");
+-        b.access.setDocument(voiceDocument({1}, sendingFrom(1, QStringLiteral("station"))));
+-        emit b.access.refused(QStringLiteral("Something else."));
+-        QVERIFY(!toastShown(b.w.window, QStringLiteral("Something else.")));
+-    }
+-
+     void aPinnedKeyActsOnItsSliceAndAClosedLetterSaysSo()
+     {
+         LocalWindow w;
+diff --git a/tests/tst_imd_waterfall_annotations.cpp b/tests/tst_imd_waterfall_annotations.cpp
+index 3a7b14c51..0bb7615ff 100644
+--- a/tests/tst_imd_waterfall_annotations.cpp
++++ b/tests/tst_imd_waterfall_annotations.cpp
+@@ -484,11 +484,7 @@ private slots:
+             NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(widget, submitted, 2000));
+             const QImage frame = widget.grabFramebuffer();
+             QVERIFY(!frame.isNull());
+-            const QSize fixed = widget.fixedColorBufferSize();
+-            const int expectedWidth = fixed.isEmpty()
+-                ? qRound(widget.width() * widget.devicePixelRatioF())
+-                : fixed.width();
+-            QCOMPARE(frame.width(), expectedWidth);
++            QCOMPARE(frame.width(), qRound(widget.width() * widget.devicePixelRatioF()));
+             if (stem == QStringLiteral("glide0") || stem == QStringLiteral("glidehalf")
+                 || stem == QStringLiteral("guidesoff")) {
+                 QVERIFY(readableTagPixels(frame, widget) > 8);
+diff --git a/tests/tst_log_category_list.cpp b/tests/tst_log_category_list.cpp
+index 7639ef450..565666dcf 100644
+--- a/tests/tst_log_category_list.cpp
++++ b/tests/tst_log_category_list.cpp
+@@ -17,8 +17,6 @@
+ //                 Anthropic Claude Code.
+ //   2026-10-11 - CAT is the list's last row. J.J. Boyd (KG4VCF), AI-assisted
+ //                 via Anthropic Claude Code.
+-//   2026-11-15 - Recordings is appended after CAT. J.J. Boyd (KG4VCF),
+-//                 AI-assisted via Anthropic Claude Code.
+ // =================================================================
+ 
+ #include <QtTest/QtTest>
+@@ -61,17 +59,10 @@ private slots:
+         QCOMPARE(list.at(1).toObject().value(QStringLiteral("label")).toString(),
+                  QStringLiteral("Connection"));
+         // CAT has a row, so its port and PTT input lines can be turned up.
+-        const QJsonObject cat = list.at(list.size() - 2).toObject();
+-        QCOMPARE(cat.value(QStringLiteral("id")).toString(), QStringLiteral("nereus.cat"));
+-        QCOMPARE(cat.value(QStringLiteral("label")).toString(), QStringLiteral("CAT"));
+-        // Recordings (lcRecordings) is the last row: the Core's recording
+-        // files, voice keyer messages and spectrum recorder.
+         QCOMPARE(list.last().toObject().value(QStringLiteral("id")).toString(),
+-                 QStringLiteral("nereus.recordings"));
++                 QStringLiteral("nereus.cat"));
+         QCOMPARE(list.last().toObject().value(QStringLiteral("label")).toString(),
+-                 QStringLiteral("Recordings"));
+-        QCOMPARE(QString::fromLatin1(lcRecordings().categoryName()),
+-                 QStringLiteral("nereus.recordings"));
++                 QStringLiteral("CAT"));
+     }
+ 
+     void radioCarriesItConstant()
+diff --git a/tests/tst_media_replace.cpp b/tests/tst_media_replace.cpp
+index c9f0a597f..16dc36e9c 100644
+--- a/tests/tst_media_replace.cpp
++++ b/tests/tst_media_replace.cpp
+@@ -31,14 +31,6 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
+-//   2026-11-15: the playback tap's sink holds the tap weakly, so the tap
+-//               and its sink no longer keep each other alive. J.J. Boyd
+-//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+-//   2026-11-15: a late packet from the old connection is handed over on the
+-//               playback sink as well as rtpReceived(), and the new
+-//               connection's packets are read where the speaker gets them
+-//               (ReadinessGateTransport's playback tap). J.J. Boyd (KG4VCF),
+-//               AI-assisted via Anthropic Claude Code.
+ //   2026-11-05: the silence rules around a speaker fault and an unmute;
+ //               giveTheWindowASpeaker; DisplayedSessionHarness. J.J. Boyd
+ //               (KG4VCF), AI-assisted via Anthropic Claude Code.
+@@ -132,7 +124,6 @@
+ #include <functional>
+ #include <map>
+ #include <memory>
+-#include <mutex>
+ 
+ #include "fakes/RecordingRtpSink.h"
+ #include "core/AppSettings.h"
+@@ -370,63 +361,6 @@ public:
+     {
+         return m_inner->setMicPacketSink(std::move(sink));
+     }
+-    bool setPlaybackPacketSink(PlaybackPacketSink sink) override
+-    {
+-        // 2026-11-15: the speaker's packets reach the window on the
+-        // transport's playback thread and never on rtpReceived(); the tap
+-        // records each one there and can hand the window a packet as if
+-        // this connection had just received it.
+-        if (!sink) {
+-            {
+-                const std::lock_guard<std::mutex> lock(m_tap->mutex);
+-                m_tap->sink = {};
+-            }
+-            return m_inner->setPlaybackPacketSink({});
+-        }
+-        // The tap holds this sink, so the sink holds the tap only weakly.
+-        const std::weak_ptr<PlaybackTap> weakTap = m_tap;
+-        PlaybackPacketSink tapped = [weakTap, sink](const QByteArray& packet, qint64 heldUs) {
+-            if (const std::shared_ptr<PlaybackTap> tap = weakTap.lock()) {
+-                const std::lock_guard<std::mutex> lock(tap->mutex);
+-                if (tap->packets.size() >= PlaybackTap::kMaxPackets) {
+-                    tap->packets.removeFirst();
+-                }
+-                tap->packets.append(packet);
+-            }
+-            sink(packet, heldUs);
+-        };
+-        {
+-            const std::lock_guard<std::mutex> lock(m_tap->mutex);
+-            m_tap->sink = tapped;
+-        }
+-        return m_inner->setPlaybackPacketSink(std::move(tapped));
+-    }
+-    // The packets the playback sink was given since the last clear.
+-    QList<QByteArray> playbackPackets() const
+-    {
+-        const std::lock_guard<std::mutex> lock(m_tap->mutex);
+-        return m_tap->packets;
+-    }
+-    void clearPlaybackPackets()
+-    {
+-        const std::lock_guard<std::mutex> lock(m_tap->mutex);
+-        m_tap->packets.clear();
+-    }
+-    // Gives `packet` to the installed playback sink on the caller's thread,
+-    // as the playback thread would. False with no sink installed.
+-    bool injectPlayback(const QByteArray& packet)
+-    {
+-        PlaybackPacketSink sink;
+-        {
+-            const std::lock_guard<std::mutex> lock(m_tap->mutex);
+-            sink = m_tap->sink;
+-        }
+-        if (!sink) {
+-            return false;
+-        }
+-        sink(packet, 0);
+-        return true;
+-    }
+     bool setTxReceiptHook(TxReceiptHook hook) override
+     {
+         return m_inner->setTxReceiptHook(std::move(hook));
+@@ -449,14 +383,7 @@ public:
+     bool notReady = false;
+ 
+ private:
+-    struct PlaybackTap {
+-        static constexpr qsizetype kMaxPackets = 256;
+-        std::mutex mutex;
+-        QList<QByteArray> packets;
+-        PlaybackPacketSink sink;
+-    };
+     LibDataChannelMediaTransport* m_inner;
+-    std::shared_ptr<PlaybackTap> m_tap = std::make_shared<PlaybackTap>();
+ };
+ 
+ // How long a test waits after the request it expects, so that a late one
+@@ -2788,15 +2715,7 @@ private slots:
+     void lateOldRtpAfterPromotionNeverReachesTheJitterQueue()
+     {
+         Test::RemoteAudioSessionHarness h;
+-        // 2026-11-15: the speaker's packets arrive on each transport's
+-        // playback sink, not rtpReceived(), so the links tap that path.
+-        QList<QPointer<ReadinessGateTransport>> links;
+-        RemoteMediaController media(&h.client, &h.remote, nullptr, nullptr,
+-            [&links](QObject* parent) -> IMediaTransport* {
+-                auto* link = new ReadinessGateTransport(parent);
+-                links.append(link);
+-                return link;
+-            });
++        RemoteMediaController media(&h.client, &h.remote, nullptr);
+         DaemonMediaController daemon(&h.server, &h.station);
+         QTimer source;
+         source.setInterval(10);
+@@ -2811,8 +2730,6 @@ private slots:
+                                       == RemoteAudioStatus::State::Playing,
+                                   h.mediaStage(media).constData(),
+                                   h.kMediaConnectionWaitMs);
+-        QCOMPARE(links.size(), 1);
+-        const QPointer<ReadinessGateTransport> oldLink = links.constFirst();
+         MediaPeer* const old = media.findChild<MediaPeer*>();
+         QVERIFY(old);
+         QPointer<MediaPeer> retired(old);
+@@ -2823,14 +2740,14 @@ private slots:
+             if (peer != old) { next = peer; break; }
+         }
+         QVERIFY(next);
++        QSignalSpy nextRtp(next, &MediaPeer::rtpReceived);
+         QTRY_VERIFY_WITH_TIMEOUT(!media.replacingConnection(), 20000);
+-        QCOMPARE(links.size(), 2);
+-        const QPointer<ReadinessGateTransport> nextLink = links.constLast();
+-        QVERIFY(oldLink && nextLink);
+-        nextLink->clearPlaybackPackets();
++        nextRtp.clear();
++        QTRY_VERIFY_WITH_TIMEOUT(!nextRtp.isEmpty(), 5000);
+         QByteArray late;
+         QTRY_VERIFY_WITH_TIMEOUT([&] {
+-            for (const QByteArray& packet : nextLink->playbackPackets()) {
++            for (const auto& call : nextRtp) {
++                const QByteArray packet = call.at(0).toByteArray();
+                 if (packet.size() >= 12 && ssrcOf(packet) == next->audioSsrc()) {
+                     late = packet;
+                     return true;
+@@ -2841,17 +2758,10 @@ private slots:
+         QTest::qWait(120); // any held new-path packet has entered the filter
+         QVERIFY(late.size() >= 12);
+         qToBigEndian<quint32>(oldSsrc, late.data() + 8);
+-        // On the old connection's playback sink, as its playback thread
+-        // would hand it over: held for the window, then filtered there.
+         const quint64 filteredBefore = media.duplicateAudioDropped();
+         const quint64 jitterBefore = media.audioTelemetry().duplicatePackets;
+-        QVERIFY(oldLink->injectPlayback(late));
+-        QTRY_COMPARE_WITH_TIMEOUT(media.duplicateAudioDropped(), filteredBefore + 1, 1000);
+-        QTest::qWait(80);
+-        QCOMPARE(media.audioTelemetry().duplicatePackets, jitterBefore);
+-        // And on the owner's path (rtpReceived), filtered at once.
+         emit old->rtpReceived(late);
+-        QCOMPARE(media.duplicateAudioDropped(), filteredBefore + 2);
++        QCOMPARE(media.duplicateAudioDropped(), filteredBefore + 1);
+         QTest::qWait(80);
+         QCOMPARE(media.audioTelemetry().duplicatePackets, jitterBefore);
+         QTRY_VERIFY_WITH_TIMEOUT(retired.isNull(),
+diff --git a/tests/tst_meter_composite_presets.cpp b/tests/tst_meter_composite_presets.cpp
+index e15a8d04e..2d16559a1 100644
+--- a/tests/tst_meter_composite_presets.cpp
++++ b/tests/tst_meter_composite_presets.cpp
+@@ -1355,13 +1355,10 @@ private slots:
+ #endif
+                     QVERIFY(!image.isNull());
+                     if(type=="meter.ananMulti" && frame==11) {
+-                        // The reference is painted at the framebuffer's own scale. Intel
+-                        // macOS fixes that buffer to logical pixels; other targets
+-                        // follow the widget's device pixels.
+-                        const double dpr=width>0 ? double(image.width())/width : 1.0;
+-                        QImage reference(image.size(),QImage::Format_RGBA8888); reference.setDevicePixelRatio(dpr); reference.fill(QColor(15,15,26));
++                        // A native DPR reference catches logical-resolution background upscaling.
++                        QImage reference(image.size(),QImage::Format_RGBA8888); reference.setDevicePixelRatio(widget.devicePixelRatioF()); reference.fill(QColor(15,15,26));
+                         { QPainter painter(&reference); face->paintForLayer(painter,width,widget.height(),MeterItem::Layer::Background); }
+-                        int mismatches=0,total=0;
++                        int mismatches=0,total=0; const double dpr=widget.devicePixelRatioF();
+                         for(int y=0;y<qRound(22*dpr);++y) { for(int x=qRound(35*dpr);x<qRound((width-110)*dpr);++x) { const QColor actual=image.pixelColor(x,y),expected=reference.pixelColor(x,y); ++total; if(qAbs(actual.red()-expected.red())>2 || qAbs(actual.green()-expected.green())>2 || qAbs(actual.blue()-expected.blue())>2) { ++mismatches; } } }
+                         QVERIFY2(mismatches<total/100,qPrintable(QString("Static title DPR mismatches %1/%2").arg(mismatches).arg(total)));
+                     }
+diff --git a/tests/tst_midi_profile.cpp b/tests/tst_midi_profile.cpp
+index 3281c12d8..5a120b08d 100644
+--- a/tests/tst_midi_profile.cpp
++++ b/tests/tst_midi_profile.cpp
+@@ -2,10 +2,6 @@
+ // Modification history (NereusSDR):
+ //   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 10.
+ //                AI-assisted implementation via Anthropic Claude Code.
+-//   2026-11-16 - J.J. Boyd (KG4VCF), the worker cases record the worker's
+-//                connection reports on this thread, so a report sent before
+-//                the wait starts still counts on a loaded runner.
+-//                AI-assisted via Anthropic Claude Code.
+ // no-port-check: NereusSDR-original test.
+ //
+ // MIDI profiles, routing into the dispatcher, the unplug failsafe and the worker
+@@ -145,7 +141,6 @@ private:
+     std::unique_ptr<SliceModel> m_slice;
+     std::unique_ptr<FakeMidiDeviceLayer> m_layer;
+     std::unique_ptr<ControllerHost> m_host;
+-    QList<bool> m_connectionReports;
+ 
+     FakeTargets& t() { return *m_targets; }
+     ControllerHost& host() { return *m_host; }
+@@ -158,17 +153,6 @@ private:
+         connect(&input, &MidiInput::connectionChanged, m_host.get(), &ControllerHost::onMidiConnectionChanged);
+     }
+ 
+-    // The worker's connectionChanged reports, as they reach this thread. Queued
+-    // here, so one the worker sends before the test starts waiting still lands in
+-    // the list; QSignalSpy::wait() counts only reports that come after it starts.
+-    const QList<bool>& connectionReports(MidiInput* midi)
+-    {
+-        m_connectionReports.clear();
+-        connect(midi, &MidiInput::connectionChanged, this,
+-                [this](bool connected, const QString&) { m_connectionReports.append(connected); });
+-        return m_connectionReports;
+-    }
+-
+     // Moves the clock past the burst limit, so every turn is seen at once.
+     void sendAndFlush(const QString& control, int value, int delta)
+     {
+@@ -974,9 +958,10 @@ private slots:
+         QCOMPARE(midi->thread()->objectName(), QStringLiteral("NereusMidi"));
+ 
+         host().setMidiProfile(profileWith({button(kNote60, QStringLiteral("tx.hold"))}));
+-        const QList<bool>& connection = connectionReports(midi);
++        QSignalSpy connection(midi, &MidiInput::connectionChanged);
+         host().setMidiDevice(kPad);
+-        QTRY_COMPARE_WITH_TIMEOUT(connection, QList<bool>{true}, 60000);
++        QVERIFY(connection.wait(60000));
++        QCOMPARE(connection.at(0).at(0).toBool(), true);
+ 
+         m_layer->ports->send(0x90, 60, 64);
+         QTRY_COMPARE_WITH_TIMEOUT(t().keyHolds, QList<bool>{true}, 60000);
+@@ -991,9 +976,9 @@ private slots:
+         m_layer->ports->setNames({kPad});
+         QPointer<MidiInput> midi(host().midi());
+         QVERIFY(m_layer->ports->alive() >= 1);
+-        const QList<bool>& connection = connectionReports(midi.data());
++        QSignalSpy connection(midi.data(), &MidiInput::connectionChanged);
+         host().setMidiDevice(kPad);
+-        QTRY_COMPARE_WITH_TIMEOUT(connection, QList<bool>{true}, 60000);
++        QVERIFY(connection.wait(60000));
+         QCOMPARE(m_layer->ports->opened(), kPad);
+ 
+         m_host.reset();
+diff --git a/tests/tst_oc_matrix.cpp b/tests/tst_oc_matrix.cpp
+index 53dc96464..d46bf453f 100644
+--- a/tests/tst_oc_matrix.cpp
++++ b/tests/tst_oc_matrix.cpp
+@@ -153,6 +153,44 @@ private slots:
+         QCOMPARE(m2.pinAction(5), OcMatrix::TXPinAction::TuneTwoTone);
+     }
+ 
++    // xPA: a pin whose TX PA / RX PA box is ticked only closes while the
++    // console xPA button is on (Thetis Penny.cs:277-282 and 319-324).
++    void xpa_gates_pa_flagged_pins() {
++        const QString mac = QStringLiteral("55:66:77:88:99:AA");
++        OcMatrix m;
++        m.setMacAddress(mac);
++        m.setPin(Band::Band20m, 1, /*tx=*/true, true);   // pin 2
++        m.setTxPinPa(1, true);
++        QCOMPARE(m.maskFor(Band::Band20m, /*tx=*/true), quint8(0x00));  // xPA off
++        m.setExtPaEnabled(true);
++        QCOMPARE(m.maskFor(Band::Band20m, /*tx=*/true), quint8(0x02));
++        m.setExtPaEnabled(false);
++        QCOMPARE(m.maskFor(Band::Band20m, /*tx=*/true), quint8(0x00));
++
++        // A pin without the flag is unaffected by xPA.
++        m.setPin(Band::Band20m, 2, /*tx=*/true, true);   // pin 3
++        QCOMPARE(m.maskFor(Band::Band20m, /*tx=*/true), quint8(0x04));
++        m.setExtPaEnabled(true);
++        QCOMPARE(m.maskFor(Band::Band20m, /*tx=*/true), quint8(0x06));
++        m.setExtPaEnabled(false);
++
++        // Receive arm: RX PA hides the pin while xPA is off.
++        m.setPin(Band::Band20m, 4, /*tx=*/false, true);  // pin 5
++        m.setRxPinPa(4, true);
++        QCOMPARE(m.maskFor(Band::Band20m, /*tx=*/false), quint8(0x00));
++        m.setExtPaEnabled(true);
++        QCOMPARE(m.maskFor(Band::Band20m, /*tx=*/false), quint8(0x10));
++        QVERIFY(m.anyPinPa());
++
++        // The per-pin flags and the button state are saved per radio.
++        OcMatrix reread;
++        reread.setMacAddress(mac);
++        reread.load();
++        QVERIFY(reread.txPinPa(1));
++        QVERIFY(reread.rxPinPa(4));
++        QVERIFY(reread.extPaEnabled());
++    }
++
+     // Issue #191 regression: resetDefaults must persist immediately so
+     // that the user-visible "Reset OC defaults" button survives restart.
+     // Establish a non-default baseline via an explicit save() first, so
+diff --git a/tests/tst_pan_flag_positions.cpp b/tests/tst_pan_flag_positions.cpp
+index 042c29576..a1b77d8b8 100644
+--- a/tests/tst_pan_flag_positions.cpp
++++ b/tests/tst_pan_flag_positions.cpp
+@@ -46,8 +46,6 @@
+ // marker decision.
+ //
+ // Modification history (NereusSDR):
+-//   2026-11-15: Recording plan Task 6: the more button sits under Record
+-//               and Play. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+ //   2026-10-26: CW transmit, a CW flag's passband is drawn from its dial
+ //               plus the CW receive shift; its centre stays on the dial
+ //               (R-CW-24, R-CW-45). J.J. Boyd (KG4VCF), AI-assisted via
+@@ -951,10 +949,9 @@ private slots:
+                  "sit behind flag B");
+     }
+ 
+-    // Overlay design D39: the ⋯ button stands in the lock's column, the same
+-    // size, on whichever side the flag's buttons are, and it is part of the
+-    // flag's region, so tags keep clear of it. Recording plan Task 6: it sits
+-    // at the bottom, under Record and Play (lock, Record, Play, ⋯).
++    // Overlay design D39: the ⋯ button stands directly under the lock, the
++    // same size, on whichever side the flag's buttons are, and it is part of
++    // the flag's region, so tags keep clear of it.
+     void the_more_button_stands_under_the_lock_and_follows_the_flag()
+     {
+         SpectrumWidget w;
+@@ -974,7 +971,7 @@ private slots:
+ 
+         const auto underTheLock = [&]() {
+             QCOMPARE(more->x(), lock->x());
+-            QCOMPARE(more->y(), lock->y() + 3 * 22);
++            QCOMPARE(more->y(), lock->y() + 22);
+             QVERIFY(flag->occupiedRegion().contains(more->geometry()));
+         };
+         const int vfoX = w.width() / 2;
+@@ -1065,8 +1062,7 @@ private slots:
+         QTRY_VERIFY(onBar.paints > 0);
+     }
+ 
+-    // Slice A has no close button: the lock takes the top, then Record and
+-    // Play, and ⋯ at the bottom (recording plan Task 6).
++    // Slice A has no close button: the lock takes the top and ⋯ stays under it.
+     void the_more_button_stays_under_the_lock_on_slice_a()
+     {
+         SpectrumWidget w;
+@@ -1075,9 +1071,7 @@ private slots:
+         flag->setFrequency(kSliceAHz);
+         w.updateVfoPositions();
+         QCOMPARE(flag->lockButtonForTest()->y(), flag->y());
+-        QCOMPARE(flag->recordButton()->y(), flag->y() + 22);
+-        QCOMPARE(flag->playButton()->y(), flag->y() + 2 * 22);
+-        QCOMPARE(flag->moreButtonForTest()->y(), flag->y() + 3 * 22);
++        QCOMPARE(flag->moreButtonForTest()->y(), flag->y() + 22);
+     }
+ 
+     // A single-slice pan has no neighbour to be buried under or to bury.
+diff --git a/tests/tst_power_servo.cpp b/tests/tst_power_servo.cpp
+new file mode 100644
+index 000000000..563b69988
+--- /dev/null
++++ b/tests/tst_power_servo.cpp
+@@ -0,0 +1,142 @@
++// no-port-check: NereusSDR-original. Unit tests for the slow power servo.
++// Modification history (NereusSDR):
++//   2026-11-29 - Written for 2026.11.29: deadband, steps, limits, target
++//                 change, sensor loss and unkey reset. J.J. Boyd (KG4VCF),
++//                 AI-assisted via Anthropic Claude Code.
++#include <QtTest>
++
++#include "core/PowerServo.h"
++
++using namespace NereusSDR;
++
++namespace {
++
++PowerServo::Config fastConfig()
++{
++    PowerServo::Config config;
++    config.deadbandWatts = 0.2;
++    config.stepDb = 0.3;
++    config.stepMs = 100;
++    config.confirmPolls = 2;
++    config.maxTrimDb = 6.0;
++    config.smoothing = 1.0;
++    return config;
++}
++
++// Prime the filter, then confirm one side and make a step.
++void primeAndConfirm(PowerServo& servo, double measured, double target)
++{
++    QVERIFY(!servo.step(measured, target, true, true, 0));    // prime
++    QVERIFY(!servo.step(measured, target, true, true, 100)); // first confirm
++}
++
++} // namespace
++
++class TstPowerServo : public QObject {
++    Q_OBJECT
++
++private slots:
++    void stepsUpWhenLow()
++    {
++        PowerServo servo;
++        servo.setConfig(fastConfig());
++        primeAndConfirm(servo, 3.0, 5.0);
++        QVERIFY(servo.step(3.0, 5.0, true, true, 200));
++        QCOMPARE(servo.trimDb(), 0.3);
++        QCOMPARE(servo.state(), PowerServo::State::Correcting);
++    }
++
++    void stepsDownWhenHigh()
++    {
++        PowerServo servo;
++        servo.setConfig(fastConfig());
++        primeAndConfirm(servo, 7.0, 5.0);
++        QVERIFY(servo.step(7.0, 5.0, true, true, 200));
++        QCOMPARE(servo.trimDb(), -0.3);
++    }
++
++    void deadbandHolds()
++    {
++        PowerServo servo;
++        servo.setConfig(fastConfig());
++        QVERIFY(!servo.step(5.1, 5.0, true, true, 0));   // prime
++        QVERIFY(!servo.step(5.1, 5.0, true, true, 100));
++        QCOMPARE(servo.trimDb(), 0.0);
++        QCOMPARE(servo.state(), PowerServo::State::Holding);
++    }
++
++    void stopsAtMaxTrim()
++    {
++        PowerServo servo;
++        auto config = fastConfig();
++        config.maxTrimDb = 0.6;
++        servo.setConfig(config);
++        QVERIFY(!servo.step(3.0, 5.0, true, true, 0));
++        qint64 now = 100;
++        for (int i = 0; i < 20; ++i) {
++            servo.step(3.0, 5.0, true, true, now);
++            now += 100;
++        }
++        QCOMPARE(servo.trimDb(), 0.6);
++        QCOMPARE(servo.state(), PowerServo::State::AtLimit);
++    }
++
++    void unkeyResetsTrim()
++    {
++        PowerServo servo;
++        servo.setConfig(fastConfig());
++        primeAndConfirm(servo, 3.0, 5.0);
++        QVERIFY(servo.step(3.0, 5.0, true, true, 200));
++        QVERIFY(servo.step(0.0, 5.0, false, true, 300));
++        QCOMPARE(servo.trimDb(), 0.0);
++        QCOMPARE(servo.state(), PowerServo::State::Idle);
++    }
++
++    void targetChangeResetsTrim()
++    {
++        PowerServo servo;
++        servo.setConfig(fastConfig());
++        primeAndConfirm(servo, 3.0, 5.0);
++        QVERIFY(servo.step(3.0, 5.0, true, true, 200));
++        QCOMPARE(servo.trimDb(), 0.3);
++        QVERIFY(!servo.step(3.0, 10.0, true, true, 300)); // new target: re-prime
++        QCOMPARE(servo.trimDb(), 0.0);
++    }
++
++    void staleSensorHoldsTrim()
++    {
++        PowerServo servo;
++        servo.setConfig(fastConfig());
++        primeAndConfirm(servo, 3.0, 5.0);
++        QVERIFY(servo.step(3.0, 5.0, true, true, 200));
++        QCOMPARE(servo.trimDb(), 0.3);
++        QVERIFY(!servo.step(3.0, 5.0, true, false, 300));
++        QCOMPARE(servo.trimDb(), 0.3);
++        QCOMPARE(servo.state(), PowerServo::State::NoSensor);
++    }
++
++    void zeroReadingWaits()
++    {
++        PowerServo servo;
++        servo.setConfig(fastConfig());
++        QVERIFY(!servo.step(0.0, 5.0, true, true, 0));
++        QCOMPARE(servo.trimDb(), 0.0);
++        QCOMPARE(servo.state(), PowerServo::State::NoSensor);
++    }
++
++    void throttleBetweenSteps()
++    {
++        PowerServo servo;
++        servo.setConfig(fastConfig());
++        primeAndConfirm(servo, 3.0, 5.0);
++        QVERIFY(servo.step(3.0, 5.0, true, true, 200));
++        QCOMPARE(servo.trimDb(), 0.3);
++        // Two more hot polls before the 100 ms step interval: no movement.
++        QVERIFY(!servo.step(3.0, 5.0, true, true, 250));
++        QVERIFY(!servo.step(3.0, 5.0, true, true, 280));
++        QCOMPARE(servo.trimDb(), 0.3);
++    }
++};
++
++QTEST_MAIN(TstPowerServo)
++#include "tst_power_servo.moc"
+diff --git a/tests/tst_radio_discovery_parse.cpp b/tests/tst_radio_discovery_parse.cpp
+index 8c1c73620..2a7904350 100644
+--- a/tests/tst_radio_discovery_parse.cpp
++++ b/tests/tst_radio_discovery_parse.cpp
+@@ -205,6 +205,22 @@ private slots:
+     }
+ 
+     // --- in-use flag: byte[2] == 0x03 → info.inUse == true ---
++    void p2HardwareRevision24Bit()
++    {
++        QByteArray bytes = p2Reply(static_cast<int>(HPSDRHW::OrionMKII), 22, 14);
++        bytes[22] = char(0x10);
++        RadioInfo info;
++        QVERIFY(RadioDiscovery::parseP2Reply(
++            bytes, QHostAddress(QStringLiteral("192.168.1.77")), info));
++        QCOMPARE(info.hardwareRevision, quint8(0x10));
++        QVERIFY(info.supports24BitAudio());
++
++        bytes[22] = char(0x00);
++        QVERIFY(RadioDiscovery::parseP2Reply(
++            bytes, QHostAddress(QStringLiteral("192.168.1.77")), info));
++        QVERIFY(!info.supports24BitAudio());
++    }
++
+     void inUseFlagParsed()
+     {
+         QByteArray bytes = loadFixture("p1_hermeslite_reply.hex");
+diff --git a/tests/tst_relay_session.cpp b/tests/tst_relay_session.cpp
+index 25a4b84c2..d5e076d3a 100644
+--- a/tests/tst_relay_session.cpp
++++ b/tests/tst_relay_session.cpp
+@@ -64,12 +64,6 @@
+ //               display codec v2 at its start, and the display frames it
+ //               delivers are version 2 (DisplayVersionTap). J.J. Boyd
+ //               (KG4VCF), AI-assisted via Anthropic Claude Code.
+-//   2026-11-16: aClosedSessionEndsTheWaitWithItsReason holds the Core's
+-//               end shut, so its handshake cannot finish before the 1 ms
+-//               deadline. On a loaded runner Qt's event loop held that
+-//               timer back while other events kept arriving, and the whole
+-//               sign-in finished first. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+-//               Claude Code.
+ // =================================================================
+ 
+ #include <QtTest>
+@@ -863,12 +857,7 @@ private slots:
+         SettingsProxy proxy;
+         StationClient window(&remote, &proxy);
+         window.setDeviceIdentity(key, QStringLiteral("Shack MacBook"));
+-        // Forces the close: the Core's end never reports open within the
+-        // test, so it never sends its hello and no sign-in can finish. A
+-        // 1 ms deadline alone did not force it: Qt's event loop can hold a
+-        // timer back while other events keep arriving, and on a loaded
+-        // runner the whole sign-in finished before the timer ran.
+-        DataChannelTransport::setAnswererOpenDelayForTest(600000);
++        // Forces the close: no sign-in finishes in a millisecond.
+         window.setHandshakeDeadlineMs(1);
+         QString why;
+         qint64 elapsedMs = -1;
+diff --git a/tests/tst_remote_gui_gating.cpp b/tests/tst_remote_gui_gating.cpp
+index cf69392ff..1c9f9b694 100644
+--- a/tests/tst_remote_gui_gating.cpp
++++ b/tests/tst_remote_gui_gating.cpp
+@@ -49,9 +49,6 @@
+ //               (KG4VCF), AI-assisted via Anthropic Claude Code.
+ // =================================================================
+ // Modification history (NereusSDR):
+-//   2026-11-16: Recording plan Task 26: Setup > Cores > Digital Spectrum
+-//               Recorder is a Core page, before Recordings. J.J. Boyd
+-//               (KG4VCF), AI-assisted via Claude Code.
+ //   2026-10-26: CW transmit, remote CW (R-CW-49): a receive-only session's
+ //               CWX Send, Stop, Key and memories are disabled with the
+ //               Core's reason, never hidden, and its CWX settings stay
+@@ -831,11 +828,6 @@ private slots:
+         // (RemoteCatControl), so they are Core pages, as Rotor and RF-Kit are.
+         QCOMPARE(scopeOf(QStringLiteral("Rotor")), SetupScope::Core);
+         QCOMPARE(scopeOf(QStringLiteral("RF-Kit")), SetupScope::Core);
+-        // Recording plan Task 26: the Digital Spectrum Recorder is the
+-        // Core's, under Cores before Recordings.
+-        QCOMPARE(scopeOf(QStringLiteral("Digital Spectrum Recorder")), SetupScope::Core);
+-        QCOMPARE(labels.indexOf(QStringLiteral("Digital Spectrum Recorder")) + 1,
+-                 labels.indexOf(QStringLiteral("Recordings")));
+         for (const char* cat : {"Serial Ports", "TCP/IP CAT", "CAT Options", "CAT PTT"}) {
+             QVERIFY2(labels.contains(QLatin1String(cat)), cat);
+             QVERIFY2(scopeOf(QLatin1String(cat)) == SetupScope::Core, cat);
+@@ -3119,7 +3111,7 @@ private slots:
+             }
+             return nullptr;
+         };
+-        for (const QString& title : {QStringLiteral("External PA control")}) {
++        for (const QString& title : {QStringLiteral("External PA (xPA)")}) {
+             QGroupBox* box = group(title);
+             QVERIFY2(box != nullptr, qPrintable(title));
+             QVERIFY2(!box->isEnabled(), qPrintable(title));
+@@ -3297,7 +3289,6 @@ private slots:
+             {"Hardware Config", "antenna conflict policy", named("antennaConflictPolicyGroup")},
+             {"Hardware Config", "OC hot switching", named("ocAllowHotSwitching")},
+             {"Hardware Config", "OC USB BCD", named("ocUsbBcdGroup")},
+-            {"Hardware Config", "OC external PA", named("ocExternalPaGroup")},
+             {"Hardware Config", "OC VHF tab", tab("VHF")},
+         };
+         if (!hl2) {
+diff --git a/tests/tst_remote_media_controller.cpp b/tests/tst_remote_media_controller.cpp
+index bd7477a28..57f54aebb 100644
+--- a/tests/tst_remote_media_controller.cpp
++++ b/tests/tst_remote_media_controller.cpp
+@@ -366,28 +366,6 @@
+ //                                    slice forgets the old binding's rows
+ //                                    not yet due. AI-assisted via Claude
+ //                                    Code.
+-//   2026-11-15  J.J. Boyd (KG4VCF)  Hosted Linux CI: the audio functions
+-//                                    run as four entries, not two, and
+-//                                    every entry passes -maxwarnings 0 so
+-//                                    QtTest's message cap cannot hide a
+-//                                    FAIL. AI-assisted via Anthropic
+-//                                    Claude Code.
+-//   2026-11-15  J.J. Boyd (KG4VCF)  The two MediaNotReady supersession
+-//                                    cases forge the Core's first enabled
+-//                                    answer, holding back one the Core
+-//                                    sent off itself under load.
+-//                                    AI-assisted via Anthropic Claude Code.
+-//   2026-11-15  J.J. Boyd (KG4VCF)  The repeated-refusal and other-reason
+-//                                    cases hold back an off answer the
+-//                                    Core sent itself the same way, and the
+-//                                    cases that hold back name the count in
+-//                                    their first wait's failure message.
+-//                                    AI-assisted via Anthropic Claude Code.
+-//   2026-11-16  J.J. Boyd (KG4VCF)  aMediaNotReadyAnswerIsAskedForAgain and
+-//                                    aMuteEndsAMediaNotReadyRetry hold back
+-//                                    an off answer the Core sent itself too;
+-//                                    seen on the self-hosted Linux runner.
+-//                                    AI-assisted via Anthropic Claude Code.
+ #include <QTest>
+ #include <QApplication>
+ #include <QMetaMethod>
+@@ -1332,19 +1310,6 @@ QJsonObject mediaNotReadyContext(const QJsonObject& real)
+     return off;
+ }
+ 
+-// Hosted Linux CI, 2026-11-15: forge the Core's next enabled answer off for
+-// media-not-ready. An answer the Core already sent off itself (MediaNotReady
+-// while its own media peer is not yet ready, as under load) is held back, and
+-// the forge waits for the Core's enabled one, so a genuine refusal is never
+-// the one forged.
+-QJsonObject mediaNotReadyFromEnabled(const QJsonObject& real)
+-{
+-    if (!real.value(QStringLiteral("enabled")).toBool()) {
+-        return QJsonObject();
+-    }
+-    return mediaNotReadyContext(real);
+-}
+-
+ // Passive evidence must identify canceled scheduling decisions as well as
+ // delivered requests, especially when a held-step assertion fails while keyed.
+ QByteArray audioRestartEvidence(const RemoteMediaController& remoteMedia)
+@@ -12902,7 +12867,7 @@ private slots:
+         PacedRemoteAudio audio(h);
+         remoteMedia.holdAudioRestartForTest(true);
+         h.forgeReplacesFirstContext = true;
+-        h.connectSession(std::nullopt, mediaNotReadyFromEnabled);
++        h.connectSession(std::nullopt, mediaNotReadyContext);
+         QTRY_VERIFY2_WITH_TIMEOUT(acceptedOff(remoteMedia, 0, RemoteAudioOffReason::MediaNotReady),
+                                   h.mediaStage(remoteMedia).constData(),
+                                   h.kMediaConnectionWaitMs);
+@@ -12939,7 +12904,7 @@ private slots:
+                 && control.value(QStringLiteral("enabled")).toBool()) {
+                 revisions.append(control.value(QStringLiteral("revision")).toInteger());
+                 if (revisions.size() == 2) {
+-                    h.stationLink->forgeNextAudioContext = mediaNotReadyFromEnabled;
++                    h.stationLink->forgeNextAudioContext = mediaNotReadyContext;
+                 }
+             }
+         });
+@@ -12948,10 +12913,9 @@ private slots:
+         PacedRemoteAudio audio(h);
+         remoteMedia.holdAudioRestartForTest(true);
+         h.forgeReplacesFirstContext = true;
+-        h.connectSession(std::nullopt, mediaNotReadyFromEnabled);
+-        QTRY_VERIFY2_WITH_TIMEOUT(acceptedOff(remoteMedia, 0, RemoteAudioOffReason::MediaNotReady),
+-                                  h.mediaStage(remoteMedia).constData(),
+-                                  h.kMediaConnectionWaitMs);
++        h.connectSession(std::nullopt, mediaNotReadyContext);
++        QTRY_VERIFY_WITH_TIMEOUT(acceptedOff(remoteMedia, 0, RemoteAudioOffReason::MediaNotReady),
++                                 h.kMediaConnectionWaitMs);
+         const QString connectionId = remoteMedia.mediaConnectionId();
+         QVERIFY(!connectionId.isEmpty());
+         QCOMPARE(revisions.size(), 1);
+@@ -12961,9 +12925,8 @@ private slots:
+         QCOMPARE(revisions.size(), 1);
+         remoteMedia.holdAudioRestartForTest(false);
+         remoteMedia.holdAudioRestartForTest(true);
+-        QTRY_VERIFY2_WITH_TIMEOUT(acceptedOff(remoteMedia, firstGeneration,
+-                                              RemoteAudioOffReason::MediaNotReady),
+-                                  h.mediaStage(remoteMedia).constData(), 5000);
++        QTRY_VERIFY_WITH_TIMEOUT(acceptedOff(remoteMedia, firstGeneration,
++                                             RemoteAudioOffReason::MediaNotReady), 5000);
+         QCOMPARE(revisions.size(), 2);
+         QVERIFY(revisions.at(1) > revisions.at(0));
+         QVERIFY(remoteMedia.audioRestartPendingForTest());
+@@ -13002,22 +12965,16 @@ private slots:
+         PacedRemoteAudio audio(h);
+         remoteMedia.holdAudioRestartForTest(true);
+         h.forgeReplacesFirstContext = true;
+-        // The Core's first enabled answer is the one forged off; an answer it
+-        // sends off itself (MediaNotReady while its own media peer is not yet
+-        // ready, as under load) is held back until it sends the enabled one.
+         h.connectSession(std::nullopt, [&](const QJsonObject& real) {
+-            if (!real.value(QStringLiteral("enabled")).toBool()) { return QJsonObject(); }
+             enabledContext = real;
+             return mediaNotReadyContext(real);
+         });
+         const auto outboundRequests = observeEnabledAudioRequests(h.clientLink, this);
+-        QTRY_VERIFY2_WITH_TIMEOUT(acceptedOff(remoteMedia, 0, RemoteAudioOffReason::MediaNotReady),
+-                                  h.mediaStage(remoteMedia).constData(),
+-                                  h.kMediaConnectionWaitMs);
++        QTRY_VERIFY_WITH_TIMEOUT(acceptedOff(remoteMedia, 0, RemoteAudioOffReason::MediaNotReady),
++                                 h.kMediaConnectionWaitMs);
+         QVERIFY(remoteMedia.audioRestartPendingForTest());
+         QCOMPARE(requests, 1);
+         QVERIFY(!enabledContext.isEmpty());
+-        QVERIFY(enabledContext.value(QStringLiteral("enabled")).toBool());
+         const QString connectionId = remoteMedia.mediaConnectionId();
+         const qint64 revision = enabledContext.value(QStringLiteral("revision")).toInteger();
+         const qint64 generation = enabledContext.value(QStringLiteral("generation")).toInteger() + 1;
+@@ -13069,20 +13026,12 @@ private slots:
+         });
+         PacedRemoteAudio audio(h);
+         h.forgeReplacesFirstContext = true;
+-        // Hosted Linux CI, 2026-11-15: under load the Core can answer the
+-        // first request MediaNotReady itself (its own media peer not yet
+-        // ready), and replaying that answer is no enabled context. Such an
+-        // answer is held back until the Core sends its first enabled one,
+-        // which is the one forged off and replayed.
+         h.connectSession(std::nullopt, [&](const QJsonObject& real) {
+-            if (!real.value(QStringLiteral("enabled")).toBool()) { return QJsonObject(); }
+             enabledContext = real;
+             return mediaNotReadyContext(real);
+         });
+         const auto outboundRequests = observeEnabledAudioRequests(h.clientLink, this);
+-        QTRY_VERIFY2_WITH_TIMEOUT(superseded, h.mediaStage(remoteMedia).constData(),
+-                                  h.kMediaConnectionWaitMs);
+-        QVERIFY(enabledContext.value(QStringLiteral("enabled")).toBool());
++        QTRY_VERIFY_WITH_TIMEOUT(superseded, h.kMediaConnectionWaitMs);
+         QVERIFY(remoteMedia.acceptedAudioContext()->enabled);
+         QCOMPARE(remoteMedia.acceptedAudioContext()->revision,
+                  quint32(enabledContext.value(QStringLiteral("revision")).toInteger()));
+@@ -13148,13 +13097,12 @@ private slots:
+             remoteMedia.holdAudioRestartForTest(true);
+             h.forgeReplacesFirstContext = true;
+             h.connectSession(std::nullopt, [&](const QJsonObject& real) {
+-                offContext = mediaNotReadyFromEnabled(real);
++                offContext = mediaNotReadyContext(real);
+                 return offContext;
+             });
+             const auto outboundRequests = observeEnabledAudioRequests(h.clientLink, this);
+-            QTRY_VERIFY2_WITH_TIMEOUT(acceptedOff(remoteMedia, 0, RemoteAudioOffReason::MediaNotReady),
+-                                      h.mediaStage(remoteMedia).constData(),
+-                                      h.kMediaConnectionWaitMs);
++            QTRY_VERIFY_WITH_TIMEOUT(acceptedOff(remoteMedia, 0, RemoteAudioOffReason::MediaNotReady),
++                                     h.kMediaConnectionWaitMs);
+             QVERIFY(remoteMedia.audioRestartPendingForTest());
+             QCOMPARE(requests, 1);
+             const quint32 generation = remoteMedia.acceptedAudioContext()->generation;
+@@ -13194,7 +13142,7 @@ private slots:
+         PacedRemoteAudio audio(h);
+         remoteMedia.holdAudioRestartForTest(true);
+         h.forgeReplacesFirstContext = true;
+-        h.connectSession(std::nullopt, mediaNotReadyFromEnabled);
++        h.connectSession(std::nullopt, mediaNotReadyContext);
+         const auto outboundRequests = observeEnabledAudioRequests(h.clientLink, this);
+         QTRY_VERIFY2_WITH_TIMEOUT(acceptedOff(remoteMedia, 0, RemoteAudioOffReason::MediaNotReady),
+                                   h.mediaStage(remoteMedia).constData(),
+@@ -17403,7 +17351,7 @@ namespace {
+ 
+ // The audio functions: the speakers, headphones, lossless trial and the
+ // microphone uplink (each starts real audio and a real DTLS/SRTP link, and
+-// together they take about half the run). They run as four ctest entries,
++// together they take about half the run). They run as two ctest entries,
+ // every other function as three (main()); unset, NEREUS_REMOTE_MEDIA_GROUP
+ // runs everything. A name here that is not a test function stops the run,
+ // so a rename cannot quietly drop a test from every entry.
+@@ -17496,22 +17444,15 @@ int main(int argc, char** argv)
+     // hosted Linux shard running four tests at once, and the audio
+     // functions took 171 to 204 s. So five entries, each function in one by
+     // its place in the list, so a new function lands in one with no list to
+-    // edit: the audio functions alternate among the audio entries
+-    // (tst_remote_media_controller_audio and _audio2 then; four since the
+-    // note below), and every other
++    // edit: the audio functions alternate between
++    // tst_remote_media_controller_audio and _audio2, and every other
+     // function, in declaration order, goes in turn to
+     // tst_remote_media_controller (the rest), _part2 and _part3
+     // (tests/CMakeLists.txt).
+-    // Hosted Linux CI, 2026-11-15: _audio passed the 300 s limit beside
+-    // three CPU-bound simulations, where one wait on the media connection
+-    // may last 125.5 s, so the audio functions alternate among four
+-    // entries, _audio to _audio4, each short enough for such a wait to end
+-    // in a FAIL inside the limit.
+-    constexpr int kAudioEntries = 4;
++    constexpr int kAudioEntries = 2;
+     constexpr int kOtherEntries = 3;
+     QList<NereusSDR::TestFunctionGroups::Group> groups{
+         {QStringLiteral("audio"), {}}, {QStringLiteral("audio2"), {}},
+-        {QStringLiteral("audio3"), {}}, {QStringLiteral("audio4"), {}},
+         {QStringLiteral("part2"), {}}, {QStringLiteral("part3"), {}}};
+     for (int i = 0; i < kAudioFunctions.size(); ++i) {
+         groups[i % kAudioEntries].entries.append(kAudioFunctions.at(i));
+@@ -17527,18 +17468,9 @@ int main(int argc, char** argv)
+             groups[kAudioEntries + slot - 1].entries.append(name);
+         }
+     }
+-    std::optional<QStringList> arguments = NereusSDR::TestFunctionGroups::arguments(
++    const std::optional<QStringList> arguments = NereusSDR::TestFunctionGroups::arguments(
+         test.metaObject(), app.arguments(), "NEREUS_REMOTE_MEDIA_GROUP", groups);
+-    if (!arguments) {
+-        return 1;
+-    }
+-    // The real sessions log thousands of lines, and past QtTest's default
+-    // cap of 2000 it drops the rest, a FAIL's message among them (hosted
+-    // Linux CI, 2026-11-15). Added here, not on the ctest command line,
+-    // where any option would make the run ignore its group.
+-    arguments->insert(1, QStringLiteral("0"));
+-    arguments->insert(1, QStringLiteral("-maxwarnings"));
+-    return QTest::qExec(&test, *arguments);
++    return arguments ? QTest::qExec(&test, *arguments) : 1;
+ }
+ 
+ #include "tst_remote_media_controller.moc"
+diff --git a/tests/tst_remote_receive_indicators.cpp b/tests/tst_remote_receive_indicators.cpp
+index c3705e513..fb3c91538 100644
+--- a/tests/tst_remote_receive_indicators.cpp
++++ b/tests/tst_remote_receive_indicators.cpp
+@@ -34,19 +34,19 @@ private slots:
+         RadioModel radio(RadioModel::Role::Remote);
+         RxApplet applet(nullptr, &radio);
+         VfoWidget flag;
+-        applet.updateAgcAutoVisuals(true, -104.0f, 10.0, true);
+-        flag.updateAgcAutoVisuals(true, -104.0f, 10.0, true);
++        applet.updateAgcAutoVisuals(true, -104.0f, 7.0, 10.0, true);
++        flag.updateAgcAutoVisuals(true, -104.0f, 7.0, 10.0, true);
+         QLabel* appletFloor = floorLabel(applet);
+         QLabel* flagFloor = floorLabel(flag);
+         QVERIFY(appletFloor && flagFloor);
+         QVERIFY(appletFloor->text().contains(QStringLiteral("-104")));
+         QCOMPARE(flagFloor->text(), appletFloor->text());
+-        applet.updateAgcAutoVisuals(true, -104.0f, 10.0, false);
+-        flag.updateAgcAutoVisuals(true, -104.0f, 10.0, false);
++        applet.updateAgcAutoVisuals(true, -104.0f, 7.0, 10.0, false);
++        flag.updateAgcAutoVisuals(true, -104.0f, 7.0, 10.0, false);
+         QCOMPARE(appletFloor->text(), QStringLiteral("NF awaiting measurement"));
+         QCOMPARE(flagFloor->text(), appletFloor->text());
+-        applet.updateAgcAutoVisuals(false, -104.0f, 10.0, false);
+-        flag.updateAgcAutoVisuals(false, -104.0f, 10.0, false);
++        applet.updateAgcAutoVisuals(false, -104.0f, 7.0, 10.0, false);
++        flag.updateAgcAutoVisuals(false, -104.0f, 7.0, 10.0, false);
+         QVERIFY(appletFloor->isHidden());
+         QVERIFY(flagFloor->isHidden());
+     }
+diff --git a/tests/tst_roundtable_containers.cpp b/tests/tst_roundtable_containers.cpp
+index 4645346c0..b4b5c9d52 100644
+--- a/tests/tst_roundtable_containers.cpp
++++ b/tests/tst_roundtable_containers.cpp
+@@ -20,10 +20,6 @@
+ //   2026-10-26: the container's Pop Out and Return while Roundtable's own
+ //               window is open. J.J. Boyd (KG4VCF), AI-assisted via
+ //               Anthropic Claude Code.
+-//   2026-11-16: run as three ctest entries (TestFunctionGroups): every
+-//               case builds a MainWindow, about 9 s of each case, and the
+-//               whole binary took 85 to 120 s on the hosted Linux runner.
+-//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+ // =================================================================
+ 
+ #include <QtTest/QtTest>
+@@ -46,7 +42,6 @@
+ #include "core/RadioDiscovery.h"
+ #include "core/roundtable/RoundtableState.h"
+ #include "core/session/IStationLink.h"
+-#include "TestFunctionGroups.h"
+ #include "fakes/RemoteWindowHarness.h"
+ #include "gui/MainWindow.h"
+ #include "gui/applets/RoundtableApplet.h"
+@@ -607,26 +602,5 @@ private slots:
+     }
+ };
+ 
+-int main(int argc, char** argv)
+-{
+-    QApplication app(argc, argv);
+-    app.setAttribute(Qt::AA_Use96Dpi, true);
+-    TstRoundtableContainers test;
+-    QTEST_SET_MAIN_SOURCE_PATH
+-    // Each case builds a fresh MainWindow, about 9 s of every case on a Mac
+-    // (the window's constructor); the rooms-refresh waits are 1 to 1.5 s a
+-    // case. All eight windows took 112 s here and 85 s to past the 120 s limit on
+-    // the hosted 4-core Linux runner. The limit is not raised: the two
+-    // groups below run as tst_roundtable_containers_<group>
+-    // (tests/CMakeLists.txt) and the rest as tst_roundtable_containers,
+-    // two or three windows to an entry.
+-    const std::optional<QStringList> arguments = NereusSDR::TestFunctionGroups::arguments(
+-        test.metaObject(), app.arguments(), "NEREUS_ROUNDTABLE_CONTAINERS_GROUP",
+-        {{QStringLiteral("settings"), {QStringLiteral("containerSettingsMovesItToANewContainer")}},
+-         {QStringLiteral("popout"),
+-          {QStringLiteral("popOutIsTheContainerPopOut"),
+-           QStringLiteral("theContainerPopOutWithTheOwnWindowOpen"),
+-           QStringLiteral("aPoppedOutRoundtableSnapsToAnEdge")}}});
+-    return arguments ? QTest::qExec(&test, *arguments) : 1;
+-}
++QTEST_MAIN(TstRoundtableContainers)
+ #include "tst_roundtable_containers.moc"
+diff --git a/tests/tst_rx_applet_slice_access.cpp b/tests/tst_rx_applet_slice_access.cpp
+index dfe5243c6..8cddc4e4a 100644
+--- a/tests/tst_rx_applet_slice_access.cpp
++++ b/tests/tst_rx_applet_slice_access.cpp
+@@ -257,7 +257,7 @@ private slots:
+                      qPrintable(option.currentText));
+         }
+         for (bool active : {true, false, true}) {
+-            applet.updateAgcAutoVisuals(active, -98.0f, 20.0, true);
++            applet.updateAgcAutoVisuals(active, -98.0f, 7.0, 20.0, true);
+             WorkspacePreview::themeSubtree(&applet);
+             QCoreApplication::processEvents();
+             const QFontMetrics metrics(badge->font(), badge);
+@@ -270,7 +270,7 @@ private slots:
+         // Verify the observer's classic Show path, then a fresh classic RX.
+         agc->hide();
+         agc->show();
+-        applet.updateAgcAutoVisuals(false, -98.0f, 20.0, true);
++        applet.updateAgcAutoVisuals(false, -98.0f, 7.0, 20.0, true);
+         QCoreApplication::processEvents();
+         QCOMPARE(agc->width(), 52);
+         QCOMPARE(badge->font().pixelSize(), 7);
+diff --git a/tests/tst_sku_ui_profile.cpp b/tests/tst_sku_ui_profile.cpp
+index 72f0777fb..53aca741f 100644
+--- a/tests/tst_sku_ui_profile.cpp
++++ b/tests/tst_sku_ui_profile.cpp
+@@ -216,8 +216,12 @@ private slots:
+ 
+     void anvelina_ext2Label_isRxBypass() {
+         const auto profile = skuUiProfileFor(HPSDRModel::ANVELINAPRO3);
+-        QCOMPARE(profile.ext2OutOnTxLabel, QStringLiteral("RX BYPASS on TX"));
+-        QCOMPARE(profile.ext2OutOnTxTooltip, QStringLiteral("Enable RX Bypass during transmit."));
++        QCOMPARE(profile.ext2OutOnTxLabel, QStringLiteral("RX Bypass on TX (amp feedback)"));
++        QCOMPARE(profile.ext2OutOnTxTooltip,
++                 QStringLiteral("During transmit, route the receive/PS-feedback path to Ext 2 - "
++                                "the amplifier-output feedback tap. PureSignal and the console "
++                                "IMD3 need this to measure the amp output rather than the RX "
++                                "antenna."));
+         QCOMPARE(skuUiProfileFor(HPSDRModel::ANAN7000D).ext2OutOnTxLabel,
+                  QStringLiteral("Ext 2 on Tx"));
+     }
+diff --git a/tests/tst_stage_guard.cpp b/tests/tst_stage_guard.cpp
+new file mode 100644
+index 000000000..0f54405f0
+--- /dev/null
++++ b/tests/tst_stage_guard.cpp
+@@ -0,0 +1,116 @@
++// no-port-check: NereusSDR-original. Unit tests for the per-stage guard.
++// Modification history (NereusSDR):
++//   2026-11-29 - Written for 2026.11.29: attack confirm/step, release hold,
++//                 range and one-stage-only behaviour. J.J. Boyd (KG4VCF),
++//                 AI-assisted via Anthropic Claude Code.
++#include <QtTest>
++
++#include "core/StageGuard.h"
++
++using namespace NereusSDR;
++
++namespace {
++
++StageGuard::Policy fastPolicy()
++{
++    StageGuard::Policy policy;
++    policy.ceilingDb = -3.0;
++    policy.attackStepDb = 1.0;
++    policy.releaseStepDb = 1.0;
++    policy.attackConfirmPolls = 2;
++    policy.attackStepMs = 100;
++    policy.releaseStepMs = 100;
++    policy.releaseHoldMs = 500;
++    policy.maxTrimDb = -12.0;
++    policy.releaseHysteresisDb = 3.0;
++    return policy;
++}
++
++} // namespace
++
++class TstStageGuard : public QObject {
++    Q_OBJECT
++
++private slots:
++    void attacksOnlyAfterConfirmation()
++    {
++        StageGuard guard;
++        guard.setPolicy(fastPolicy());
++
++        QVERIFY(!guard.step(-1.0, 0));      // one poll, not confirmed
++        QVERIFY(guard.step(-1.0, 100));     // second poll: first 1 dB step
++        QCOMPARE(guard.trimDb(), -1.0);
++        QVERIFY(guard.hot());
++
++        QVERIFY(!guard.step(-1.0, 200));    // not confirmed again yet
++        QVERIFY(guard.step(-1.0, 300));     // second poll: second 1 dB step
++        QCOMPARE(guard.trimDb(), -2.0);
++    }
++
++    void releaseNeedsHoldAndHysteresis()
++    {
++        StageGuard guard;
++        guard.setPolicy(fastPolicy());
++
++        QVERIFY(!guard.step(-1.0, 0));
++        QVERIFY(guard.step(-1.0, 100));
++        QVERIFY(!guard.step(-1.0, 200));
++        QVERIFY(guard.step(-1.0, 300));
++        QCOMPARE(guard.trimDb(), -2.0);
++
++        // At the ceiling, no release and the hold is reset.
++        QVERIFY(!guard.step(-3.0, 500));
++        // Well below it: the hold starts, then the first release step.
++        QVERIFY(!guard.step(-10.0, 600));
++        QVERIFY(!guard.step(-10.0, 1000));
++        QVERIFY(guard.step(-10.0, 1200));
++        QCOMPARE(guard.trimDb(), -1.0);
++        QVERIFY(guard.step(-10.0, 1400));
++        QCOMPARE(guard.trimDb(), 0.0);
++    }
++
++    void trimsStopAtTheRange()
++    {
++        StageGuard guard;
++        guard.setPolicy(fastPolicy());
++        qint64 now = 0;
++        for (int i = 0; i < 80; ++i) {
++            guard.step(-1.0, now);
++            now += 100;
++        }
++        QCOMPARE(guard.trimDb(), -12.0);
++    }
++
++    void adoptsAnExternalTrim()
++    {
++        StageGuard guard;
++        guard.setPolicy(fastPolicy());
++        guard.adoptTrimDb(-4.0, 100);
++        QCOMPARE(guard.trimDb(), -4.0);
++        QVERIFY(!guard.hot());
++
++        QVERIFY(!guard.step(-1.0, 200));    // first hot poll after adopt
++        QVERIFY(guard.step(-1.0, 300));     // confirmed, another 1 dB
++        QCOMPARE(guard.trimDb(), -5.0);
++    }
++
++    void onlyTheHotStageMoves()
++    {
++        StageGuard a;
++        StageGuard b;
++        a.setPolicy(fastPolicy());
++        b.setPolicy(fastPolicy());
++
++        QVERIFY(!b.step(-20.0, 0));
++        QVERIFY(!b.step(-20.0, 100));
++        QCOMPARE(b.trimDb(), 0.0);
++
++        QVERIFY(!a.step(-1.0, 0));
++        QVERIFY(a.step(-1.0, 100));
++        QCOMPARE(a.trimDb(), -1.0);
++        QCOMPARE(b.trimDb(), 0.0);
++    }
++};
++
++QTEST_MAIN(TstStageGuard)
++#include "tst_stage_guard.moc"
+diff --git a/tests/tst_station_session.cpp b/tests/tst_station_session.cpp
+index 01797fdc5..734e86433 100644
+--- a/tests/tst_station_session.cpp
++++ b/tests/tst_station_session.cpp
+@@ -7086,16 +7086,8 @@ void TstStationSession::receiveOnlyCoreRefusesTransmitHardwareKeys()
+     // were, and nothing is reloaded.
+     AppSettings& settings = AppSettings::instance();
+     settings.clearHardwareValues(kHardwareMac);
+-    const QStringList globalKeys{QStringLiteral("hardware/oc/extPa/model"),
+-                                 QStringLiteral("hardware/oc/extPa/biasDelayMs")};
+-    for (const QString& key : globalKeys) {
+-        settings.remove(key);
+-    }
+-    const auto cleanSettings = qScopeGuard([&settings, globalKeys] {
++    const auto cleanSettings = qScopeGuard([&settings] {
+         settings.clearHardwareValues(kHardwareMac);
+-        for (const QString& key : globalKeys) {
+-            settings.remove(key);
+-        }
+     });
+     HardwareSession s;
+     joinHardwareWindow(s, settings, this, m_securityDir.path());
+@@ -7140,9 +7132,8 @@ void TstStationSession::receiveOnlyCoreRefusesTransmitHardwareKeys()
+         {hw(QStringLiteral("tx/UserDigOut")), QStringLiteral("15")},
+         {hw(QStringLiteral("powerByBand/40m")), QStringLiteral("100")},
+         {hw(QStringLiteral("tunePowerByBand/40m")), QStringLiteral("100")},
+-        {hw(QStringLiteral("ocOutputs/hardware/oc/extPa/model")), QStringLiteral("2")},
+-        {QStringLiteral("hardware/oc/extPa/model"), QStringLiteral("2")},
+-        {QStringLiteral("hardware/oc/extPa/biasDelayMs"), QStringLiteral("50")},
++        {hw(QStringLiteral("oc/extPa/txPin1")), QStringLiteral("True")},
++        {hw(QStringLiteral("oc/extPa/rxPin1")), QStringLiteral("True")},
+         // Follow-up item 4. The three transmit high-pass switches are taken
+         // from a window at radioHardwareVersion 7 since parity Task 14, and
+         // the Alex-1 low-pass rows at version 10 (tst_remote_hl2_io,
+@@ -7174,6 +7165,9 @@ void TstStationSession::receiveOnlyCoreRefusesTransmitHardwareKeys()
+     QVERIFY2(reloads.isEmpty(), qPrintable(reloads.join(QLatin1Char(','))));
+     QVERIFY(!oc.pinEnabled(Band::Band40m, 2, /*tx=*/true));
+     QCOMPARE(oc.pinAction(0), action1);
++    QVERIFY(!oc.extPaEnabled());
++    QVERIFY(!oc.txPinPa(0));
++    QVERIFY(!oc.rxPinPa(0));
+     QCOMPARE(cal.txDisplayOffsetDb(), txDisplay);
+     QCOMPARE(cal.paCurrentSensitivity(), paSens);
+     QCOMPARE(cal.paCurrentOffset(), paOffset);
+diff --git a/tests/tst_station_tools.cpp b/tests/tst_station_tools.cpp
+index 15893dca1..1ae905573 100644
+--- a/tests/tst_station_tools.cpp
++++ b/tests/tst_station_tools.cpp
+@@ -4,9 +4,6 @@
+ // RadioModel; no radio, no socket listens, no audio device is opened.
+ // =================================================================
+ // Modification history (NereusSDR):
+-//   2026-11-16: The Voice Keyer and Recordings tools counted and checked
+-//               (recording plan Tasks 17 and 18). J.J. Boyd (KG4VCF),
+-//               AI-assisted via Claude Code.
+ //   2026-10-26: CW transmit, CWX is built and offered (R-CW-46). J.J. Boyd
+ //               (KG4VCF), AI-assisted via Claude Code.
+ //   2026-09-28  J.J. Boyd / KG4VCF  Created (iPhone app plan Task 25, D41).
+@@ -85,14 +82,7 @@ private slots:
+         const QJsonObject catalog = StationCatalog::build(
+             inputsFor(HPSDRModel::ANAN_G2, /*stationTci=*/true, /*vax=*/true));
+         const QHash<QString, bool> tools = offeredById(catalog, QStringLiteral("tools"));
+-        // 2026-11-16: 15 with the Voice Keyer and Recordings tools (recording
+-        // plan Tasks 17 and 18), listed on every Core and offered only where
+-        // the Core runs the recordings service; these inputs run none.
+-        QCOMPARE(tools.size(), 15);
+-        for (const char* recordingTool : {"voiceKeyer", "recordings"}) {
+-            QVERIFY2(tools.contains(QString::fromLatin1(recordingTool)), recordingTool);
+-            QVERIFY2(!tools.value(QString::fromLatin1(recordingTool)), recordingTool);
+-        }
++        QCOMPARE(tools.size(), 13);
+         // No rotor is set up: listed, not offered.
+         QVERIFY(tools.contains(QStringLiteral("rotor")));
+         QCOMPARE(tools.value(QStringLiteral("rotor")), false);
+diff --git a/tests/tst_system_usage_dialog.cpp b/tests/tst_system_usage_dialog.cpp
+new file mode 100644
+index 000000000..235aa2cca
+--- /dev/null
++++ b/tests/tst_system_usage_dialog.cpp
+@@ -0,0 +1,49 @@
++// no-port-check: NereusSDR-original. The System usage window lists processes.
++// Modification history (NereusSDR):
++//   2026-11-29 - Written: the process table fills and includes this test
++//                 process. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
++//                 Claude Code.
++#include <QtTest>
++#include <QApplication>
++#include <QTableWidget>
++
++#include "gui/SystemUsageDialog.h"
++
++using namespace NereusSDR;
++
++class TstSystemUsageDialog : public QObject {
++    Q_OBJECT
++
++private slots:
++    void listsThisProcessWithCpuAndGpuColumns()
++    {
++#ifdef Q_OS_WIN
++        SystemUsageDialog dialog;
++        dialog.resize(560, 440);
++        dialog.show();
++        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
++
++        auto* table = dialog.findChild<QTableWidget*>();
++        QVERIFY(table != nullptr);
++        QCOMPARE(table->columnCount(), 4);
++        QCOMPARE(table->horizontalHeaderItem(2)->text(), QStringLiteral("CPU %"));
++        QCOMPARE(table->horizontalHeaderItem(3)->text(), QStringLiteral("GPU %"));
++
++        const QString selfPid = QString::number(QCoreApplication::applicationPid());
++        auto selfListed = [&]() {
++            for (int row = 0; row < table->rowCount(); ++row) {
++                if (table->item(row, 1) && table->item(row, 1)->text() == selfPid) {
++                    return true;
++                }
++            }
++            return false;
++        };
++        QTRY_VERIFY_WITH_TIMEOUT(selfListed(), 6000);
++#else
++        QSKIP("Windows GPU Engine counters");
++#endif
++    }
++};
++
++QTEST_MAIN(TstSystemUsageDialog)
++#include "tst_system_usage_dialog.moc"
+diff --git a/tests/tst_transmit_model_compute_audio_volume.cpp b/tests/tst_transmit_model_compute_audio_volume.cpp
+index dd69f1528..6586ebf6a 100644
+--- a/tests/tst_transmit_model_compute_audio_volume.cpp
++++ b/tests/tst_transmit_model_compute_audio_volume.cpp
+@@ -479,6 +479,51 @@ private slots:
+                  qPrintable(QStringLiteral("expected 0.19764 got %1")
+                                 .arg(withAdjust, 0, 'f', 6)));
+     }
++
++    // =========================================================================
++    // §Use Max (2026-11-16): the drive slider is a percentage of the band's
++    // Max W, so 80% of a 50 W band must compute as 40 W.  The nine trim cells
++    // stay indexed by the percentage (the 80% cell is the one at slider 80).
++    // =========================================================================
++    void useMax_scales_drive_percent_to_band_watts() {
++        TransmitModel t;
++        PaProfile capped(QStringLiteral("Default - ANVELINAPRO3"),
++                         HPSDRModel::ANVELINAPRO3, true);
++        capped.setGainForBand(Band::Band80m, 50.3f);
++        capped.setMaxPower(Band::Band80m, 50.0f);
++        capped.setMaxPowerUse(Band::Band80m, true);
++
++        PaProfile plain = capped;
++        plain.setMaxPowerUse(Band::Band80m, false);
++
++        const double at80Pct = t.computeAudioVolume(capped, Band::Band80m, 80);
++        const double at40W   = t.computeAudioVolume(plain,  Band::Band80m, 40);
++        QVERIFY2(std::abs(at80Pct - at40W) < 1e-9,
++                 qPrintable(QStringLiteral("80%% of 50 W must equal 40 W: "
++                                           "%1 vs %2")
++                                .arg(at80Pct, 0, 'f', 9)
++                                .arg(at40W, 0, 'f', 9)));
++
++        // The 80% cell trims slider 80; the 10% cell must not move it.
++        capped.setAdjust(Band::Band80m, 7, 1.0f);
++        const double trimmed = t.computeAudioVolume(capped, Band::Band80m, 80);
++        QVERIFY2(trimmed > at80Pct,
++                 qPrintable(QStringLiteral("80%% cell did not raise the drive: "
++                                           "%1 vs %2")
++                                .arg(trimmed, 0, 'f', 9)
++                                .arg(at80Pct, 0, 'f', 9)));
++
++        capped.setAdjust(Band::Band80m, 7, 0.0f);
++        capped.setAdjust(Band::Band80m, 0, 1.0f);
++        const double other = t.computeAudioVolume(capped, Band::Band80m, 80);
++        QVERIFY(std::abs(other - at80Pct) < 1e-9);
++
++        // Use Max with no usable ceiling falls back to the 0..100 scale.
++        PaProfile zeroMax = capped;
++        zeroMax.setMaxPower(Band::Band80m, 0.0f);
++        zeroMax.setAdjust(Band::Band80m, 0, 0.0f);
++        QCOMPARE(t.computeAudioVolume(zeroMax, Band::Band80m, 40), at40W);
++    }
+ };
+ 
+ QTEST_MAIN(TstTransmitModelComputeAudioVolume)
+diff --git a/tests/tst_tx_cfc_dialog.cpp b/tests/tst_tx_cfc_dialog.cpp
+index 58496fb5e..b7f91790c 100644
+--- a/tests/tst_tx_cfc_dialog.cpp
++++ b/tests/tst_tx_cfc_dialog.cpp
+@@ -149,6 +149,37 @@ private slots:
+     }
+ 
+ 
++    void manualRangeSurvivesStartupProfileLoad()
++    {
++        RadioModel rm;
++        CfcEditProfile profile = pairedProfile(10);
++        profile.compression.frequencyMinHz = profile.postEq.frequencyMinHz = 150;
++        profile.compression.frequencyMaxHz = profile.postEq.frequencyMaxHz = 2950;
++        for (int i = 0; i < 10; ++i) {
++            const double f = 150.0 + i * (2950.0 - 150.0) / 9.0;
++            profile.compression.frequenciesHz[i] = f;
++            profile.postEq.frequenciesHz[i] = f;
++        }
++        QVERIFY(rm.transmitModel().setCfcProfile(profile));
++
++        AppSettings::instance().setValue(QStringLiteral("cfc/followTxFilter"), false);
++        AppSettings::instance().setValue(QStringLiteral("cfc/rangeLowHz"), 200);
++        AppSettings::instance().setValue(QStringLiteral("cfc/rangeHighHz"), 8000);
++
++        TxCfcDialog dlg(&rm.transmitModel(), nullptr);
++
++        // The profile's axis is the filter range; the saved manual Range must
++        // not be sampled back from it during construction.
++        QCOMPARE(dlg.lowSpin()->value(), 200);
++        QCOMPARE(dlg.highSpin()->value(), 8000);
++        QCOMPARE(AppSettings::instance().value(QStringLiteral("cfc/rangeLowHz")).toInt(), 200);
++        QCOMPARE(AppSettings::instance().value(QStringLiteral("cfc/rangeHighHz")).toInt(), 8000);
++
++        // And the curve is rescaled onto that manual Range.
++        QCOMPARE(qRound(dlg.compWidget()->points().front().frequencyHz), 200);
++        QCOMPARE(qRound(dlg.compWidget()->points().back().frequencyHz), 8000);
++    }
++
+     void focusedNativeWheelEventsHaveIndependentHistory_data()
+     {
+         QTest::addColumn<QString>("field");
+diff --git a/tests/tst_tx_section_content.cpp b/tests/tst_tx_section_content.cpp
+index 6635966ae..b696251fd 100644
+--- a/tests/tst_tx_section_content.cpp
++++ b/tests/tst_tx_section_content.cpp
+@@ -34,8 +34,6 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
+-//   2026-11-16 - The keying row has a VOICE part (recording plan Task 12).
+-//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+ //   2026-10-25 - A row's parts show, hide and order from the entry config.
+ //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+ //   2026-10-25 - The property editor does not call a row unsupported.
+@@ -923,9 +921,9 @@ private slots:
+         registerTxSectionContent(registry, &applet);
+ 
+         const QVector<ContentProperty> properties = registry.declaredProperties(QStringLiteral("tx.keying"));
+-        // The slice indicators keep their key and their place; TUNE, MOX,
+-        // VOICE (recording plan Task 12) and the order follow.
+-        QCOMPARE(properties.size(), 5);
++        // The slice indicators keep their key and their place; TUNE and MOX
++        // and the order follow.
++        QCOMPARE(properties.size(), 4);
+         QCOMPARE(properties.at(0).key, QStringLiteral("hideSliceIndicators"));
+         QCOMPARE(properties.at(0).label, QStringLiteral("Hide slice indicators"));
+ 
+@@ -1307,18 +1305,18 @@ private slots:
+         down->click();
+         QCOMPARE(edited.count(), 1);
+         QCOMPARE(qvariant_cast<ContentEntry>(edited.last().at(0)).config.value(QStringLiteral("order")),
+-                 QJsonValue(QJsonArray{"mox", "tune", "voice", "sliceIndicators"}));
++                 QJsonValue(QJsonArray{"mox", "tune", "sliceIndicators"}));
+         QCOMPARE(list->item(0)->text(), QStringLiteral("MOX button"));
+         QCOMPARE(list->currentRow(), 1);
+ 
+         // The slice indicators move above the whole line.
+-        list->setCurrentRow(3);
++        list->setCurrentRow(2);
+         up->click();
+         QCOMPARE(qvariant_cast<ContentEntry>(edited.last().at(0)).config.value(QStringLiteral("order")),
+-                 QJsonValue(QJsonArray{"sliceIndicators", "mox", "tune", "voice"}));
++                 QJsonValue(QJsonArray{"sliceIndicators", "mox", "tune"}));
+         down->click();
+         QCOMPARE(qvariant_cast<ContentEntry>(edited.last().at(0)).config.value(QStringLiteral("order")),
+-                 QJsonValue(QJsonArray{"mox", "tune", "voice", "sliceIndicators"}));
++                 QJsonValue(QJsonArray{"mox", "tune", "sliceIndicators"}));
+         list->setCurrentRow(0);
+         down->click();
+         QVERIFY(!qvariant_cast<ContentEntry>(edited.last().at(0)).config.contains(QStringLiteral("order")));
+diff --git a/tests/tst_unbuilt_features.cpp b/tests/tst_unbuilt_features.cpp
+index be55f6838..0a805d9ab 100644
+--- a/tests/tst_unbuilt_features.cpp
++++ b/tests/tst_unbuilt_features.cpp
+@@ -43,9 +43,6 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
+-//   2026-11-15  Recording plan Task 6: the slice flag's Record and Play
+-//               are built and leave the Voice entry. J.J. Boyd (KG4VCF),
+-//               AI-assisted via Claude Code.
+ //   2026-10-26  CW transmit, CWX built: its surfaces show in both windows
+ //               and Tools > CWX is usable (R-CW-46). J.J. Boyd (KG4VCF),
+ //               AI-assisted via Claude Code.
+@@ -689,9 +686,14 @@ QMap<F, QList<Surface>> surfaces()
+         functionButton(QStringLiteral("PLAY"), B::Play),
+         functionButton(QStringLiteral("REC"), B::Rec),
+         status(QStringLiteral("statusDvkLabel")),
+-        // Recording plan Task 6: the slice flag's Record and Play are built
+-        // (FlagRecordPlay); they show on every flag, disabled with a reason
+-        // when they cannot be used, so they are no surface of this list.
++        Surface{QStringLiteral("slice flag record"), Host::Flag, [](Hosts& h) {
++                    QPushButton* b = h.flag()->recordButtonForTest();
++                    return b != nullptr && !b->isHidden();
++                }},
++        Surface{QStringLiteral("slice flag play"), Host::Flag, [](Hosts& h) {
++                    QPushButton* b = h.flag()->playButtonForTest();
++                    return b != nullptr && !b->isHidden();
++                }},
+         Surface{QStringLiteral("container Add > Voice Rec/Play"), Host::Container, [](Hosts& h) {
+                     return actionShown(h.containerDialog(), QStringLiteral("Voice Rec/Play"));
+                 }},
+@@ -746,8 +748,7 @@ QMap<F, QList<Surface>> surfaces()
+     map[F::OcExtras] = {
+         functionButton(QStringLiteral("XPA"), B::Xpa),
+         onPage(QStringLiteral("Hardware Config"), QStringLiteral("hot switching"), named(QStringLiteral("ocAllowHotSwitching"))),
+-        onPage(QStringLiteral("Hardware Config"), QStringLiteral("USB BCD"), named(QStringLiteral("ocUsbBcdGroup"))),
+-        onPage(QStringLiteral("Hardware Config"), QStringLiteral("external PA"), named(QStringLiteral("ocExternalPaGroup")))};
++        onPage(QStringLiteral("Hardware Config"), QStringLiteral("USB BCD"), named(QStringLiteral("ocUsbBcdGroup")))};
+     map[F::MultimeterHolds] = {
+         onPage(QStringLiteral("Multimeter"), QStringLiteral("peak hold"), text(QStringLiteral("Peak hold time:"))),
+         onPage(QStringLiteral("Multimeter"), QStringLiteral("text hold"), text(QStringLiteral("Text hold time:"))),
+diff --git a/tests/tst_vfo_widget_workspace_look.cpp b/tests/tst_vfo_widget_workspace_look.cpp
+index 94a0ec3b2..1850e09db 100644
+--- a/tests/tst_vfo_widget_workspace_look.cpp
++++ b/tests/tst_vfo_widget_workspace_look.cpp
+@@ -288,7 +288,7 @@ private slots:
+         }
+         QVERIFY(badge);
+         for (bool active : {true, false, true}) {
+-            f.flag->updateAgcAutoVisuals(active, -98.0f, 20.0, true);
++            f.flag->updateAgcAutoVisuals(active, -98.0f, 7.0, 20.0, true);
+             WorkspacePreview::themeSubtree(f.flag);
+             QCoreApplication::processEvents();
+             const QFontMetrics metrics(badge->font(), badge);
+@@ -301,7 +301,7 @@ private slots:
+         WorkspacePreview::setEnabledForTest(false);
+         // Changing the test switch does not repaint or rewrite a live sheet.
+         // Exercise the real late state update with the classic look active.
+-        f.flag->updateAgcAutoVisuals(false, -98.0f, 20.0, true);
++        f.flag->updateAgcAutoVisuals(false, -98.0f, 7.0, 20.0, true);
+         QCoreApplication::processEvents();
+         QCOMPARE(badge->font().pixelSize(), 7);
+         QCOMPARE(badge->size(), QSize(30, 14));
+diff --git a/tests/visual/CMakeLists.txt b/tests/visual/CMakeLists.txt
+index 2541c16ee..9aec414ce 100644
+--- a/tests/visual/CMakeLists.txt
++++ b/tests/visual/CMakeLists.txt
+@@ -12,5 +12,5 @@ add_executable(nereus_visual_preview EXCLUDE_FROM_ALL
+ target_include_directories(nereus_visual_preview PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+ target_link_libraries(nereus_visual_preview PRIVATE NereusSDRLib Qt6::Test)
+ target_include_directories(nereus_visual_preview PRIVATE ${CMAKE_BINARY_DIR}/generated)
+-target_compile_definitions(nereus_visual_preview PRIVATE NEREUSSDR_VERSION="${PROJECT_VERSION}")
++target_compile_definitions(nereus_visual_preview PRIVATE NEREUSSDR_VERSION="${NEREUSSDR_DISPLAY_VERSION}")
+ add_dependencies(nereus_visual_preview nereus_build_tag)

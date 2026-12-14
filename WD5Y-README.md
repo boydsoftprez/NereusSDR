@@ -20,6 +20,19 @@ The Thetis work is older still, starting 2023-01-14.
 
 ---
 
+## 2026.12.13-wd5y (WD5Y Nereus overlay)
+
+- Re-versioned the final 2026.12.11 feature set to `2026.12.13-wd5y`.
+- Organised the complete WD5Y delta as the **WD5Y Nereus overlay**: 15 ordered
+  patch groups against upstream `9cf603d51`, with `overlay/README.md`,
+  `GROUPS.md`, `INVENTORY.md`, `export.ps1` and `apply.ps1`.
+- No WD5Y feature was removed or changed; the patches reconstruct the 12.11
+  tree exactly (tree-hash verified).
+- MSI/deploy tree now ships the README, WD5Y notes, this release note,
+  changelog and licences in `docs`.
+
+---
+
 ## 2026.12.11-wd5y (upstream 2026.12.11 merge)
 
 - Merged `boydsoftprez/NereusSDR` `main` at `9cf603d51` (2026-12-11):

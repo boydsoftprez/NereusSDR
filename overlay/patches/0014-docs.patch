@@ -1,0 +1,457 @@
+diff --git a/docs/QTBUG-2026.11.28-AMD-QRhiWidget-crash.md b/docs/QTBUG-2026.11.28-AMD-QRhiWidget-crash.md
+new file mode 100644
+index 000000000..1812817e0
+--- /dev/null
++++ b/docs/QTBUG-2026.11.28-AMD-QRhiWidget-crash.md
+@@ -0,0 +1,120 @@
++# QTBUG draft — QRhiWidget D3D11 crash in amdxx64 during first frame
++
++Status: ready to submit to https://bugreports.qt.io (project QTBUG, component
++"Gui: RHI" / "Widgets: QRhiWidget"). Not yet filed.
++
++## Title
++
++QRhiWidget D3D11: first offscreen frame faults in amdxx64.dll inside
++UpdateSubresource (AMD RX 9060 XT, Adrenalin 26.11.2)
++
++## Environment
++
++- Qt 6.12.0, MSVC 2022 64-bit, release build (`C:\Qt\6.12.0\msvc2022_64`).
++- Windows 11, x64.
++- AMD Radeon RX 9060 XT (RDNA 4, device 0x7590), driver 32.0.32029.2010
++  (Adrenalin 26.11.2 WHQL, 2026-11-18, the latest available at the time).
++  Hybrid system; the Intel UHD 770 iGPU is also present.
++- The application also uses `Qt6::GuiPrivate` and QRhiWidget for its spectrum
++  and meter surfaces.
++
++## Summary
++
++Starting the application with several QRhiWidgets in the main window crashes
++inside the AMD D3D11 driver during the first offscreen frame. The faulting
++call is `d3d11!CContext::TID3D11DeviceContext_UpdateSubresource_<1>` from
++`QRhiD3D11::executeCommandBuffer`, reached from `QRhi::endOffscreenFrame` in
++`QRhiWidget::paintEvent`.
++
++The crash is timing-sensitive: it does not reproduce when the process runs
++under cdb, with the D3D11 debug/validation layer (not installed), or with
++added per-frame logging; at full speed it is deterministic (4/4 launches).
++
++## Stack (from a full WER dump; symbols: Qt 6.12.0 PDBs + application PDBs)
++
++```
++amdxx64!boost::serialization::singleton<...>+0x675a4
++amdxx64!boost::serialization::singleton<...>+0x6803
++d3d11!CContext::TID3D11DeviceContext_UpdateSubresource_<1>+0x47b
++Qt6Gui!QRhiD3D11::executeCommandBuffer+0xaad
++Qt6Gui!QRhiD3D11::endOffscreenFrame+0xf4
++Qt6Gui!QRhi::endOffscreenFrame+0x5b
++Qt6Widgets!QRhiWidget::paintEvent+0xf9
++NereusSDRLib!NereusSDR::SpectrumWidget::paintEvent+0x67
++Qt6Widgets!QWidget::event+0x60f
++Qt6Widgets!QApplicationPrivate::notify_helper+0x156
++Qt6Widgets!QApplication::notify+0x161e
++Qt6Core!QCoreApplication::notifyInternal2+0x101
++Qt6Widgets!QWidgetPrivate::sendPaintEvent+0x2a
++Qt6Widgets!QRhiWidget::event+0xca
++...
++Qt6Widgets!QWidgetPrivate::show_helper+0x2fd
++Qt6Widgets!QWidgetPrivate::setVisible+0x61d
++Qt6Widgets!QWidgetPrivate::showChildren+0x3fb
++...
++NereusSDRLib!NereusSDR::GuiSessionCoordinator::replace+0x4c6
++NereusSDRLib!NereusSDR::GuiConnectionController::start+0x304
++NereusSDR!main+...
++```
++
++Exception: `0xC0000005`, faulting module `amdxx64.dll`, offset `0x113954`.
++
++## What the application does at that point
++
++- The main window is shown during a GUI session replace. The spectrum widget
++  is a QRhiWidget; its `initialize()` creates the D3D11 resources, queues a
++  few `uploadStaticBuffer()` calls for a quad VBO and one
++  `uploadTexture()` for the initial waterfall image, then `render()` draws.
++- The crash occurs in `endOffscreenFrame()` of that first frame, in the
++  UpdateSubresource issued by the resource update batch.
++- The upload sizes were logged and were within their destinations:
++  quad VBO 64 bytes into a 64-byte buffer; waterfall image at most the
++  texture's pixel size. `QRhiBuffer::create()` / `QRhiTexture::create()`
++  returned true.
++
++## Reproduction notes
++
++- The application is NereusSDR 2026.11.28 with the GPU path enabled
++  (`NEREUS_GPU_SPECTRUM=ON`, `NEREUS_GPU_METERS=ON`).
++- The same application with the GPU spectrum/instruments disabled (plain
++  QWidget/QPainter path) runs indefinitely on this machine.
++- A previous release (2026.11.27) using a single QRhiWidget spectrum and
++  QRhiWidget meters runs on the same driver, so the trigger involves the newer
++  widget mix/first-frame timing rather than "any QRhiWidget".
++- Standalone tests that create one QRhiWidget and exercise GPU frames pass
++  (`tst_painted_texture_widget`, `tst_bandwidth_filter_pane_gpu`,
++  `tst_vfo_level_bar_gpu`, 18/18 GPU cases at the time).
++- Switching `QT_WIDGETS_RHI_BACKEND` to `d3d12` or `opengl` did not help at
++  full speed. `QT_D3D_NO_FLIP`, `QT_D3D_MAX_FRAME_LATENCY=1`,
++  `QT_D3D_NO_VBLANK_THREAD`, `QT_D3D_NO_SUBALLOC` and
++  `QT_D3D_STABLE_POWER_STATE` did not help.
++- Deferring the first GPU paint until the top-level window is exposed, calling
++  `rhi()->finish()` at the start of `initialize()` and in
++  `releaseResources()`, and reducing the GPU instruments to spectrum-only did
++  not help.
++
++## Expected
++
++The first offscreen frame completes and the widget presents, as it does on
++the Intel UHD 770 iGPU on the same system.
++
++## Actual
++
++Access violation in the AMD D3D11 user-mode driver during the
++UpdateSubresource for the first frame; the application exits with
++`0xC0000005`.
++
++## Attachments to provide
++
++- The WER full dump (regenerate with
++  `HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\NereusSDR.exe`,
++  DumpType=2; the original 1.6 GB dump was removed after analysis).
++- The release installer used (stable CPU build for comparison; GPU test build
++  for the crash).
++- The Qt 6.12.0 and Adrenalin 26.11.2 versions above.
++
++## Workaround
++
++Build and run with the GPU spectrum and GPU instruments disabled
++(`NEREUS_GPU_SPECTRUM=OFF` on Windows); the application then renders the
++spectrum/waterfall with QPainter and is stable.
+diff --git a/docs/architecture/2026-11-29-stage-guards.md b/docs/architecture/2026-11-29-stage-guards.md
+new file mode 100644
+index 000000000..0bda77a23
+--- /dev/null
++++ b/docs/architecture/2026-11-29-stage-guards.md
+@@ -0,0 +1,110 @@
++# Stage guards — per-stage level protection (2026.11.29)
++
++## Current state (11.28)
++
++- The RX guard is one trim: it ratchets the graphic-EQ **preamp** down
++  (`RxChannel::setEqPreampTrimDb`) from the post-EQ audio peak. Other RX stages
++  are untouched.
++- The TX guard is a slow input ALC on the **mic/panel drive**
++  (`TxChannel::setAutoDriveTrimDb`) plus the output safety. It does not correct
++  EQ, CFC, COMP, ALC or the leveler individually.
++- Both use attack/release presets and a Test/Reset control, and never change
++  the saved settings.
++
++## Goal
++
++A guard **between each controllable stage**, using one uniform policy, so only
++the stages that are actually overdriving are trimmed. The operator's saved
++settings stay untouched; the guard applies temporary trims that are removed
++when the stage is no longer hot or the guard is off.
++
++## Stages
++
++### TX (WDSP TXA chain)
++
++| Stage | Meter | Temporary control |
++| --- | --- | --- |
++| Input/mic panel | `TXA_MIC_PK` | `setAutoDriveTrimDb` (existing drive trim) |
++| EQ | `TXA_EQ_PK` | EQ preamp (`setTxEqGraph10` preamp + trim) |
++| CFC | `TXA_CFC_PK` | `setTxCfcPrecompDb` (pre-comp gain) |
++| COMP | `TXA_COMP_PK` | `setTxCpdrGainDb` (compressor gain) |
++| ALC | `TXA_ALC_PK` | `setTxAlcMaxGainDb` (ALC top) |
++| Leveler | `TXA_LVLR_PK` | `setTxLevelerTopDb` (leveler top) |
++| Output safety | existing TX output safety | not a stage guard |
++
++The stage order is the WDSP order; a guard on an earlier stage is not undone by
++a later stage's ALC because each guard targets that stage's own meter and has
++its own hysteresis.
++
++### RX
++
++| Stage | Meter | Temporary control |
++| --- | --- | --- |
++| EQ | post-EQ audio peak (existing `m_rxEqLevelHoldDb`) | `setEqPreampTrimDb` (existing) |
++| Panel/output | post-panel peak (existing peak) | AF/panel gain trim (new, temporary) |
++| AGC | existing signal/AGC level | AGC max/fixed gain (optional, off by default) |
++
++The RX chain has fewer independent gain stages than TX; the EQ and panel stages
++are the meaningful guard points. AGC is listed but disabled by default so the
++guard never fights the operator's AGC.
++
++## Uniform policy
++
++- **Ceiling**: -3 dBFS per stage by default (configurable per stage).
++- **Attack**: 1 dB step, confirm 2–3 polls, step interval from the existing
++  attack presets.
++- **Release**: after a 3 s hold, 1 dB/s from the existing release presets.
++- **Range**: 0 to -12 dB per stage (input drive may go to -24 dB, as today).
++- **Only hot stages move**; a stage below its ceiling holds its trim until the
++  release timer expires.
++- **Ordering**: stages are evaluated in chain order; a guard never raises a
++  stage, only trims it, so the chain cannot pump.
++- **Test/Reset**: applies a temporary trim to every enabled stage for the test
++  window, then releases; Reset clears all trims at once.
++
++## Implementation
++
++1. `core/StageGuard.{h,cpp}` — pure logic: ceiling, attack/release, hot
++   confirmation, `step(peakDb, nowMs)` returning the new trim, plus
++   `adoptTrimDb` for a Test/Reset value applied outside the guard. Unit-tested
++   without WDSP.
++2. TX: `TxChannel` owns one `StageGuard` per stage, the stage's own meter read
++   (`TXA_EQ_PK`, `TXA_CFC_PK`, `TXA_COMP_PK`, `TXA_ALC_PK`, `TXA_LVLR_PK`) and
++   a temporary trim applied on top of the saved value. The input/mic stage
++   keeps the existing drive guard. `pollStageGuards` runs from the TX applet's
++   meter tick.
++3. RX: `RxApplet` owns the EQ and panel/output guards. The EQ guard trims the
++   graphic-EQ preamp. The panel guard writes a temporary output gain through
++   `RadioModel`/`AudioEngine`; the mixer applies it without changing the saved
++   AF/slice level. The two meters are independent: post-EQ peak for EQ, and the
++   post-gain peak for the panel.
++4. UI: the Audio Chain dialog gains a **Stage guards** grid for TX and RX:
++   per-stage enable, ceiling, live meter, trim, state and (TX) Test. The applets
++   keep their compact pills: a stage shows `/trim` only while it is guarding,
++   and one `GUARD` pill shows the deepest active trim. The same red correcting /
++   green holding outline is used on RX and TX.
++5. Tests:
++   - `tst_stage_guard`: attack/release, ceiling, hysteresis, only-hot-stage,
++     external-trim adoption.
++   - Existing TX channel setter tests confirm saved values are unchanged when
++     the guard trim is zero.
++   - Existing RX/TX applet and chain tests confirm the added badges/grid do not
++     disturb the layout or the guard controls.
++
++## Risks and guardrails
++
++- Do not raise a stage; guards only trim.
++- Never write the saved settings; every change is a temporary trim layered on
++  top.
++- A stage whose meter is unavailable is skipped, never guessed.
++- ALC and the leveler are always-on in WDSP; their guards adjust their top/max
++  gain, not their run flags.
++- The output safety stays the final authority and is unchanged.
++
++## 11.29 acceptance
++
++- 11.28 remains untouched and installed until 11.29 is verified.
++- Per-stage TX guards act independently on synthetic and live overdrive.
++- RX keeps the EQ guard and gains the panel guard.
++- All existing tests plus the new guard tests pass.
++- The masked tuning fade and the AMD-safe GPU path from 11.28 remain.
+diff --git a/docs/development/upstream-pr-backlog.md b/docs/development/upstream-pr-backlog.md
+new file mode 100644
+index 000000000..13ad07922
+--- /dev/null
++++ b/docs/development/upstream-pr-backlog.md
+@@ -0,0 +1,23 @@
++# Pending upstream (jjboyd) PRs
++
++WD5Y work that is **not** in `boydsoftprez/NereusSDR` yet. Keep each item
++separate, based on current `main`; do not send the WD5Y release branch. See
++`docs/upstream-sync.md` for the sync rule.
++
++| Item | State | Depends on | Notes |
++|---|---|---|---|
++| **RX EQ** (model + dialog) | WD5Y-only; **no PR yet** | — | `RxEqModel`, `RxEqDialog` and `AudioEngine::sliceRxPeak` do not exist upstream. Needs its own PR before the Audio Chain inspector can show RX EQ placement/meter (that row currently reads "RX EQ is not exposed here"). |
++| **Audio Chain inspector** | Branch `wd5y/pr-audio-chain-ui` ready (2 signed commits) | — | Read-only RX/TX stage meters and the STG buttons. Builds on current `main`; RX EQ row is neutral until the RX EQ PR. |
++| **Audio Chain badges + guard controls** | Not started | #826 (merged or stacked) | Stage pills (LEV/EQ/CFC/ALC) and the per-stage guard on/off/trim UI. |
++| **Power hold UI** | Not started | #826 | Sensor, limits, step and trace controls in the Audio Chain dialog. |
++| **Container item editing + Lock items** | Branch `wd5y/pr-container-edit` ready (2 signed commits) | — | Menu-hang fix and text/spacer body drag. The meter item drag and Lock items feature are the larger follow-up. |
++| **IMD3 / WaveNode Output Spectrum** | WD5Y-only; **not planned upstream** | — | The WaveNode fast feed is the transmitter envelope, so RF IMD3 now lives on the RF spectrum. The WaveNode panel offers Shoulder/Off; the console and PureSignal applets carry an IMD3 button for the RF overlay. |
++
++## Notes
++
++- **#826 (TX stage guards and Power hold core)** is rebased on current
++  `main`, signed, pushed, and its two tests pass (`tst_stage_guard`,
++  `tst_power_servo`). It remains a draft until marked ready.
++- New PRs must be GPG-signed; the repository's `main` requires it.
++- Attribution/licence headers and modification-history entries must be
++  present before a PR is opened.
+diff --git a/docs/upstream-sync.md b/docs/upstream-sync.md
+new file mode 100644
+index 000000000..332442600
+--- /dev/null
++++ b/docs/upstream-sync.md
+@@ -0,0 +1,106 @@
++# Keeping the WD5Y tree current with upstream
++
++The WD5Y Nereus tree is a release branch with its own additions on top of
++jjboyd's tree. Upstream does not always merge every feature into `main` before
++it is shown on GitHub; new work can sit on a `claude/*` or `fix/*` side branch
++for days. Tracking only `upstream/main` therefore misses the newest code.
++
++The rule is simple: **never merge or rebase upstream directly into a WD5Y
++release branch.** Bring changes in on a separate sync branch, review them,
++build and test, and only then promote that branch.
++
++## What the branches mean
++
++- `upstream/main` is the integration branch. It is the safest base, but it can
++  lag the side branches.
++- `upstream/claude/*`, `upstream/fix/*`, `upstream/docs/*` and
++  `upstream/website/*` are separate PR branches. One branch does **not**
++  contain the others. The newest date only means its tip was touched last.
++- A WD5Y release branch contains the 2026.11.28 performance snapshot as one
++  squashed commit. A later upstream branch may contain the same work as many
++  commits, so compare **content**, not commit counts:
++  `git diff <snapshot-or-HEAD>..<upstream-branch>`.
++
++## Safe routine
++
++1. Keep a known-good tag:
++   ```powershell
++   git tag -a wd5y-2026.11.29 -m "Verified 2026.11.29 build"
++   git push origin wd5y-2026.11.29
++   ```
++
++2. Run the read-only check:
++   ```powershell
++   powershell -NoProfile -ExecutionPolicy Bypass `
++     -File scripts\windows\sync-upstream.ps1
++   ```
++   It fetches upstream and writes a report under
++   `%LOCALAPPDATA%\NereusSDR\upstream-sync`. It never merges or checks out.
++
++3. Make a sync branch from the release, not from upstream:
++   ```powershell
++   git switch -c wd5y/sync-2026-11-30 wd5y/2026.11.29
++   ```
++
++4. Bring in **one** upstream branch at a time.
++
++   For a small delta on top of a snapshot you already have:
++   ```powershell
++   git diff <snapshot>..<upstream-branch> -- <paths> | git apply --3way
++   ```
++
++   For a larger feature:
++   ```powershell
++   git merge --no-commit --no-ff upstream/claude/<branch>
++   git diff --cached --stat
++   git diff --cached
++   # Resolve only the conflicts that touch WD5Y-owned files, then
++   git commit
++   ```
++
++   If it goes wrong:
++   ```powershell
++   git merge --abort
++   git switch wd5y/2026.11.29
++   git branch -D wd5y/sync-2026-11-30
++   ```
++
++5. Build and test the sync branch before promoting it:
++   ```powershell
++   cmake --build C:\NereusSDR_2026-11-29\build --config Release --target NereusSDR
++   ```
++   Run the relevant tests, then install the MSI only after the sync branch is
++   verified.
++
++## WD5Y-owned areas to review first
++
++Any upstream change that touches these is a merge risk and needs a manual
++read:
++
++- `src/core/TxChannel.*` - stage guards, drive guard
++- `src/core/PowerServo.*` - Power hold loop
++- `src/models/RadioModel.*` - Power hold, Anvelina/WaveNode wiring
++- `src/gui/applets/TxApplet.*`, `TxPowerSection.*`,
++  `AudioChainDialog.*`, `RxApplet.*` - badges, guards, Power hold UI
++- WaveNode and Anvelina-specific code and settings keys
++
++The report from `sync-upstream.ps1` lists these files under
++**WD5Y-overlap files**.
++
++## Optional daily check
++
++Register a Windows task that only runs the read-only report:
++
++```powershell
++schtasks /Create /SC DAILY /TN "NereusSDR upstream check" `
++  /TR "powershell -NoProfile -ExecutionPolicy Bypass -File C:\NereusSDR-pr-2026-11-29\scripts\windows\sync-upstream.ps1" `
++  /ST 09:00
++```
++
++Remove it with:
++
++```powershell
++schtasks /Delete /TN "NereusSDR upstream check" /F
++```
++
++The task fetches and writes a report. It does not change the working tree.
+diff --git a/docs/wd5y-upstream-workflow.md b/docs/wd5y-upstream-workflow.md
+new file mode 100644
+index 000000000..df8ae4c81
+--- /dev/null
++++ b/docs/wd5y-upstream-workflow.md
+@@ -0,0 +1,68 @@
++# WD5Y upstream update workflow
++
++The 12.11 tree (`wd5y/2026.12.11`) is the protected WD5Y base. Upstream
++Nereus changes are brought into a **copy** of that base, never merged straight
++into it. The installed 12.11 remains the rollback.
++
++## Rule
++
++- `C:\NereusSDR-wd5y-2026.12.11` + `wd5y/2026.12.11` = frozen WD5Y base.
++- Every upstream sync happens in a separate worktree/copy.
++- WD5Y files and markers are preserved; upstream changes win only where they
++  do not remove or replace a WD5Y feature.
++
++## Sync steps
++
++1. **Freeze the base**
++   ```powershell
++   cd C:\NereusSDR-wd5y-2026.12.11
++   git status --short        # only ignored build/bin may show
++   ```
++
++2. **Make the update copy**
++   ```powershell
++   git worktree add C:\NereusSDR-sync-YYYYMMDD -b wd5y/upstream-YYYYMMDD wd5y/2026.12.11
++   cd C:\NereusSDR-sync-YYYYMMDD
++   ```
++
++3. **Fetch and merge upstream** (J.J. Boyd)
++   ```powershell
++   git fetch upstream --prune --tags
++   git merge upstream/main          # or the named upstream branch
++   ```
++   Resolve conflicts in the copy only.
++
++4. **Protect the WD5Y overlay**
++   - Keep the `WD5Y` / `WD5Y overlay` comments and every file they guard.
++   - WD5Y-owned areas include: helper panels and faces, HF-Auto/WaveNode
++     applets and MMIO bridges, `HelperApps`, `HfAutoMmio`, `HfAutoControls`,
++     the Windows helper folders, SDR scripts, `Container Files`, the MSI/docs
++     staging, `ScriptRunner`/start-exit scripts, container locks/minimums,
++     VFO additions, and the Anvelina wire facts.
++   - If upstream has a newer implementation of the same area, port the WD5Y
++     behaviour onto it rather than deleting the feature.
++
++5. **Build and verify in the copy**
++   ```powershell
++   cmake --build build --config Release --target NereusSDR
++   ```
++   Check on the running app:
++   - HF-Auto and WaveNode panels render and receive MMIO.
++   - Output Spectrum, AmpView, Phone/CW, PureSignal present.
++   - Anvelina Pro connects; audio opens on the saved ASIO device.
++   - Helpers (WaveNode USB, HF-Auto MMIO/Controller, SDR Scripts,
++     thetis-dat-bridge) start from the Helpers menu.
++
++6. **Promote only after verification**
++   - Package with `packaging\windows\build-msi.ps1` and install the MSI.
++   - Keep the previous 12.11 installer as the rollback.
++   - Tag the new release only from the verified copy.
++   - Do not update the frozen base tree in place; either fast-forward it to
++     the verified sync commit or leave it and use the copy as the new base.
++
++## Notes
++
++- `upstream` is `https://github.com/boydsoftprez/NereusSDR.git`; `origin` is
++  the WD5Y fork.
++- Never force-push or rewrite the frozen base while a sync is in progress.
++- Keep one sync worktree per upstream drop; delete it after promotion.

@@ -1,0 +1,3088 @@
+diff --git a/docs/architecture/2026-12-11-native-wavenode-hfauto-panels.md b/docs/architecture/2026-12-11-native-wavenode-hfauto-panels.md
+new file mode 100644
+index 000000000..ce27f42a7
+--- /dev/null
++++ b/docs/architecture/2026-12-11-native-wavenode-hfauto-panels.md
+@@ -0,0 +1,63 @@
++# Native WaveNode and HF-Auto panels (2026.12.11)
++
++The WaveNode and HF-Auto faces used to be imported Thetis `.dat` canvases
++inside helper containers. Rebuilding a container reflowed those canvases, so
++switching meters or resizing a pane could move the readouts and overlap the
++buttons. The 2026.12.11 panels keep the same faces but move them into native
++Nereus applets:
++
++- `WaveNodeApplet` (`applet:wavenode`)
++- `HfAutoApplet` (`applet:hfauto`)
++
++Each helper container holds one applet entry. The face is captured once from
++the shipped `.dat` and stored on the applet entry, so a restart rebuilds the
++same layout without re-importing and without the legacy canvas reflow.
++
++## Meter faces
++
++- **Classic cross-needle** and **Modern round dial** are the two meter faces.
++  Switching faces swaps only the two meter items; every other item keeps its
++  position, size and z-order.
++- The switch is presentation-only. It does not commit or re-show the container
++  and does not change the pane/window size.
++- Both faces use a separate numeric `RF / SWR / REF` item per side
++  (`WaveNodeReadoutItem`) and separate `Amp-In` / `Amp-Out` text items at the
++  bottom of each meter. The caption text and font are editable.
++
++## Temperature
++
++Celsius and Fahrenheit use the same rectangle per module. The selected unit is
++shown; the other unit's bar and label stay hidden. Switching units changes the
++value in place.
++
++## Arranging
++
++Right-click the WaveNode or HF-Auto face:
++
++- **Arrange items** / **Finish arranging** toggles item editing.
++- **Select item** lists the items under the face (Meter Left/Right, Numeric
++  Left/Right, Amp-In/Amp-Out caption, temperature items, and so on). Selecting
++  one makes it the item a click will grab, even when it lies inside a dial.
++- In arrange mode every movable item draws a dashed outline and a lower-right
++  grip. Drag the body to move, drag the grip to resize. The topmost item wins a
++  click; the selected item wins over all others.
++
++The container menu also offers **Arrange items** for these helper containers.
++Geometry changes are written back to the captured face and persist.
++
++## HF-Auto helper
++
++`HFAuto_MMIO.exe` remains the MMIO/tuner bridge: it talks to the tuner, publishes
++`QxG4.*`, and accepts the native panel's commands. It and the Palstar controller
++run minimized/background; the native panel is the only visible HF-Auto UI. The
++native panel starts the helper on first show.
++
++## Build and imports
++
++The Thetis `.dat` bridge is compiled as a post-build step next to
++`NereusSDR.exe`. A `.dat` is imported only for a container with no items; an
++existing face is never overwritten at startup.
++
++The legacy `helper.wavenode_modern` and `meter.wavenodeModern` content is no
++longer registered. Old workspaces that still contain the modern helper container
++are cleaned up when the WaveNode style is selected.
+diff --git a/src/gui/applets/WaveNodeApplet.cpp b/src/gui/applets/WaveNodeApplet.cpp
+new file mode 100644
+index 000000000..c15502131
+--- /dev/null
++++ b/src/gui/applets/WaveNodeApplet.cpp
+@@ -0,0 +1,555 @@
++// NereusSDR-original: the native WaveNode panel.
++// See WaveNodeApplet.h for why this replaced the imported Thetis canvas.
++
++#include "WaveNodeApplet.h"
++
++#include "core/AppSettings.h"
++#include "core/mmio/ExternalVariableEngine.h"
++#include "core/mmio/MmioEndpoint.h"
++#include "gui/containers/ContainerContentRegistry.h"
++#include "gui/containers/ThetisContainerFile.h"
++#include "gui/meters/MeterItem.h"
++#include "gui/meters/MeterWidget.h"
++
++#include <QContextMenuEvent>
++#include <QCoreApplication>
++#include <QEvent>
++#include <QFile>
++#include <QInputDialog>
++#include <QLineEdit>
++#include <QMouseEvent>
++#include <QHash>
++#include <QJsonArray>
++#include <QJsonDocument>
++#include <QJsonObject>
++#include <QMenu>
++#include <QUuid>
++#include <QVBoxLayout>
++
++#include <algorithm>
++
++namespace NereusSDR {
++namespace {
++
++QString normalizedStyle(const QString& value)
++{
++    return value.compare(QLatin1String("modern"), Qt::CaseInsensitive) == 0
++        ? QStringLiteral("modern") : QStringLiteral("classic");
++}
++
++QString normalizedUnit(const QString& value)
++{
++    return value.compare(QLatin1String("F"), Qt::CaseInsensitive) == 0
++        ? QStringLiteral("F") : QStringLiteral("C");
++}
++
++// Classic cross-needle -> Modern round dial, keeping the exact canvas rect.
++// The complete cross record is parked in the entry so Classic restores the
++// same face, calibration and bindings.
++void applyRoundFace(ContentEntry& entry, const QString& guid)
++{
++    entry.config[QStringLiteral("waveNodeCrossRecord")] =
++        entry.config.value(QStringLiteral("legacyRecord"));
++    entry.config[QStringLiteral("waveNodeCrossContext")] = entry.context;
++    entry.config[QStringLiteral("waveNodeCrossExtensions")] = entry.extensions;
++
++    const int sensor = entry.canvasRect.center().x() < 0.5 ? 0 : 1;
++    const int n = sensor + 1;
++    entry.typeId = QStringLiteral("WAVENODEROUND");
++    entry.config[QStringLiteral("legacyRecord")] =
++        QStringLiteral("WAVENODEROUND|%1|%2|%3|%4|%5|%6|%7")
++            .arg(entry.canvasRect.x()).arg(entry.canvasRect.y())
++            .arg(entry.canvasRect.width()).arg(entry.canvasRect.height())
++            .arg(-1).arg(entry.paintOrder).arg(sensor);
++    entry.context = QJsonObject{
++        {QStringLiteral("mmioGuid"), guid},
++        {QStringLiteral("mmioVariable"), QStringLiteral("fwdpwr%1").arg(n)}};
++    if (!guid.isEmpty()) {
++        entry.context[QStringLiteral("mmioVariables")] = QJsonArray{
++            QJsonObject{{QStringLiteral("guid"), guid},
++                        {QStringLiteral("variable"), QStringLiteral("refpwr%1").arg(n)}},
++            QJsonObject{{QStringLiteral("guid"), guid},
++                        {QStringLiteral("variable"), QStringLiteral("swr%1").arg(n)}}};
++    }
++    entry.extensions = QJsonObject{};
++}
++
++void restoreCrossFace(ContentEntry& entry)
++{
++    if (!entry.config.contains(QStringLiteral("waveNodeCrossRecord"))) { return; }
++    entry.typeId = QStringLiteral("meter.crossNeedle");
++    entry.config[QStringLiteral("legacyRecord")] =
++        entry.config.value(QStringLiteral("waveNodeCrossRecord"));
++    entry.config.remove(QStringLiteral("waveNodeCrossRecord"));
++    entry.context = entry.config.value(QStringLiteral("waveNodeCrossContext")).toObject();
++    entry.config.remove(QStringLiteral("waveNodeCrossContext"));
++    entry.extensions = entry.config.value(QStringLiteral("waveNodeCrossExtensions")).toObject();
++    entry.config.remove(QStringLiteral("waveNodeCrossExtensions"));
++}
++
++// Fallback for a face that was never captured (fresh install, or a workspace
++// migrated before the face was stored). The bridge is shipped, so the shipped
++// Thetis face can be decoded once and normalized to the same naming the
++// Classic/Modern and Celsius/Fahrenheit logic uses.
++QVector<ContentEntry> loadShippedFace()
++{
++    QVector<ContentEntry> entries;
++    QFile file(QCoreApplication::applicationDirPath()
++               + QStringLiteral("/Container Files/WaveNode-good.dat"));
++    if (!file.open(QIODevice::ReadOnly)) { return entries; }
++    const DocumentResult decoded = ThetisContainerFile::decode(file.readAll());
++    if (!decoded.ok || decoded.document.containers.size() != 1) { return entries; }
++    entries = decoded.document.containers.first().contents;
++
++    // The two oversized imported Amp-In/Amp-Out captions are anonymous text
++    // overlays in the .dat; the native meter draws its own caption.
++    for (ContentEntry& entry : entries) {
++        if (entry.typeId == QLatin1String("TEXTOVERLAY")
++            && entry.canvasRect.width() > 0.28 && entry.canvasRect.height() > 0.20) {
++            entry.visible = false;
++        }
++    }
++
++    // The four temperature labels are anonymous too. Sort them by x and name
++    // them C1, F1, C2, F2.
++    QVector<int> labels;
++    for (int i = 0; i < entries.size(); ++i) {
++        const ContentEntry& entry = entries.at(i);
++        if (entry.typeId == QLatin1String("TEXTOVERLAY")
++            && entry.canvasRect.y() > 0.68 && entry.canvasRect.y() < 0.78
++            && entry.canvasRect.height() > 0.10 && entry.canvasRect.width() < 0.15) {
++            labels.append(i);
++        }
++    }
++    std::sort(labels.begin(), labels.end(), [&entries](int a, int b) {
++        return entries.at(a).canvasRect.x() < entries.at(b).canvasRect.x();
++    });
++    static const char* const names[4] = {
++        "Overlay Temp 1 C", "Overlay Temp 1 F",
++        "Overlay Temp 2 C", "Overlay Temp 2 F"};
++    for (int i = 0; i < labels.size() && i < 4; ++i) {
++        entries[labels.at(i)].name = QString::fromLatin1(names[i]);
++    }
++
++    // Celsius and Fahrenheit share one rectangle.
++    QHash<QString, QRectF> rects;
++    for (const ContentEntry& entry : entries) {
++        if (entry.name.endsWith(QLatin1String(" C"))) { rects.insert(entry.name, entry.canvasRect); }
++    }
++    for (ContentEntry& entry : entries) {
++        if (entry.name == QLatin1String("Temp 1 F")) {
++            entry.canvasRect = rects.value(QStringLiteral("Temp 1 C"), entry.canvasRect);
++        } else if (entry.name == QLatin1String("Temp 2 F")) {
++            entry.canvasRect = rects.value(QStringLiteral("Temp 2 C"), entry.canvasRect);
++        } else if (entry.name == QLatin1String("Overlay Temp 1 F")) {
++            entry.canvasRect = rects.value(QStringLiteral("Overlay Temp 1 C"), entry.canvasRect);
++        } else if (entry.name == QLatin1String("Overlay Temp 2 F")) {
++            entry.canvasRect = rects.value(QStringLiteral("Overlay Temp 2 C"), entry.canvasRect);
++        }
++    }
++    return entries;
++}
++
++} // namespace
++
++WaveNodeApplet::WaveNodeApplet(RadioModel* model, QWidget* parent)
++    : AppletWidget(model, parent)
++    , m_registry(new ContainerContentRegistry(this))
++{
++    m_style = normalizedStyle(AppSettings::instance()
++                                  .value(QStringLiteral("Helpers/WaveNodePanel"),
++                                         QStringLiteral("classic"))
++                                  .toString());
++    m_unit = normalizedUnit(AppSettings::instance()
++                                .value(QStringLiteral("Helpers/WaveNodeTempUnit"),
++                                       QStringLiteral("C"))
++                                .toString());
++
++    m_layout = new QVBoxLayout(this);
++    m_layout->setContentsMargins(0, 0, 0, 0);
++    m_layout->setSpacing(0);
++    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
++    rebuild();
++}
++
++void WaveNodeApplet::setFace(const QVector<ContentEntry>& contents)
++{
++    m_face = contents;
++    rebuild();
++}
++
++void WaveNodeApplet::setPanelStyle(const QString& style)
++{
++    const QString wanted = normalizedStyle(style);
++    if (wanted == m_style && m_canvas) { return; }
++    m_style = wanted;
++    AppSettings::instance().setValue(QStringLiteral("Helpers/WaveNodePanel"), m_style);
++    rebuild();
++}
++
++void WaveNodeApplet::setItemEditEnabled(bool enabled)
++{
++    m_editing = enabled;
++    if (m_canvas) { m_canvas->setLegacyEditEnabled(enabled); }
++}
++
++void WaveNodeApplet::setTempUnit(const QString& unit)
++{
++    const QString wanted = normalizedUnit(unit);
++    if (wanted == m_unit && m_canvas) { return; }
++    m_unit = wanted;
++    AppSettings::instance().setValue(QStringLiteral("Helpers/WaveNodeTempUnit"), m_unit);
++    rebuild();
++}
++
++void WaveNodeApplet::ensureReadoutItems()
++{
++    auto has = [this](const QString& name) {
++        return std::any_of(m_face.cbegin(), m_face.cend(),
++                           [&name](const ContentEntry& entry) { return entry.name == name; });
++    };
++    QString guid;
++    if (MmioEndpoint* endpoint = ExternalVariableEngine::instance()
++                                     .endpointByFourChar(QStringLiteral("Zjjg"))) {
++        guid = endpoint->guid().toString(QUuid::WithoutBraces);
++    }
++    bool changed = false;
++    const auto add = [&](const QString& name, bool left) {
++        if (has(name)) { return; }
++        ContentEntry entry;
++        entry.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
++        entry.typeId = QStringLiteral("WAVENODEREADOUT");
++        entry.name = name;
++        entry.canvasRect = left ? QRectF(0.043, 0.455, 0.298, 0.100)
++                                : QRectF(0.656, 0.455, 0.298, 0.100);
++        entry.paintOrder = 250;
++        entry.visible = true;
++        const int n = left ? 1 : 2;
++        entry.context = QJsonObject{
++            {QStringLiteral("mmioGuid"), guid},
++            {QStringLiteral("mmioVariable"), QStringLiteral("fwdpwr%1").arg(n)}};
++        if (!guid.isEmpty()) {
++            entry.context[QStringLiteral("mmioVariables")] = QJsonArray{
++                QJsonObject{{QStringLiteral("guid"), guid},
++                            {QStringLiteral("variable"), QStringLiteral("refpwr%1").arg(n)}},
++                QJsonObject{{QStringLiteral("guid"), guid},
++                            {QStringLiteral("variable"), QStringLiteral("swr%1").arg(n)}}};
++        }
++        entry.config = QJsonObject{{
++            QStringLiteral("legacyRecord"),
++            QStringLiteral("WAVENODEREADOUT|%1|%2|%3|%4|%5|%6|%7")
++                .arg(entry.canvasRect.x()).arg(entry.canvasRect.y())
++                .arg(entry.canvasRect.width()).arg(entry.canvasRect.height())
++                .arg(-1).arg(entry.paintOrder).arg(left ? 0 : 1)}};
++        entry.config[QStringLiteral("waveNodeReadoutItem")] = true;
++        m_face.append(entry);
++        changed = true;
++    };
++    add(QStringLiteral("Readout Left"), true);
++    add(QStringLiteral("Readout Right"), false);
++    if (changed) { emit faceChanged(m_face); }
++}
++
++void WaveNodeApplet::rebuild()
++{
++    if (m_face.isEmpty()) { m_face = loadShippedFace(); }
++    ensureReadoutItems();
++    // Repair cross meters whose JSON face was overwritten by an older
++    // geometry save. The shipped .dat supplies the full face again; the
++    // operator's position stays in canvasRect.
++    const QVector<ContentEntry> defaults = loadShippedFace();
++    for (ContentEntry& entry : m_face) {
++        if (entry.typeId != QLatin1String("meter.crossNeedle")) { continue; }
++        if (QJsonDocument::fromJson(
++                entry.config.value(QStringLiteral("legacyRecord")).toString().toUtf8()).isObject()) {
++            continue;
++        }
++        const bool left = entry.canvasRect.center().x() < 0.5;
++        for (const ContentEntry& source : defaults) {
++            if (source.typeId != QLatin1String("meter.crossNeedle")) { continue; }
++            if ((source.canvasRect.center().x() < 0.5) != left) { continue; }
++            entry.config[QStringLiteral("legacyRecord")] =
++                source.config.value(QStringLiteral("legacyRecord"));
++            break;
++        }
++    }
++    // Amp-In / Amp-Out are real text items, so they can be moved, resized and
++    // edited independently, but they sit at the bottom of the meter and are
++    // linked to it so moving the meter carries the caption.
++    bool captionChanged = false;
++    for (ContentEntry& entry : m_face) {
++        if (entry.name != QLatin1String("Overlay 14,60")
++            && entry.name != QLatin1String("Overlay 68,60")) {
++            continue;
++        }
++        entry.visible = true;
++        const bool left = entry.name == QLatin1String("Overlay 14,60");
++        const int wantedZ = left ? 300 : 301;
++        if (entry.paintOrder != wantedZ) {
++            entry.paintOrder = wantedZ;
++            captionChanged = true;
++        }
++        if (entry.config.value(QStringLiteral("waveNodeCaptionBoxV4")).toBool()) { continue; }
++        // Below the RF/SWR/REF strip: the cross face reserves its bottom
++        // 12 px, and the round readout ends above this box.
++        entry.canvasRect = left
++            ? QRectF(0.043, 0.568, 0.298, 0.045)
++            : QRectF(0.656, 0.568, 0.298, 0.045);
++        QStringList parts = entry.config.value(QStringLiteral("legacyRecord")).toString()
++                                .split(QLatin1Char('|'));
++        if (parts.size() >= 24) {
++            parts[7] = QStringLiteral("#ffd6f0d8");
++            parts[8] = QStringLiteral("#ffd6f0d8");
++            parts[9] = QStringLiteral("#00000000");
++            parts[10] = QStringLiteral("#00000000");
++            parts[12] = QStringLiteral("Segoe UI");
++            parts[13] = QStringLiteral("9");
++            parts[15] = QStringLiteral("Segoe UI");
++            parts[16] = QStringLiteral("9");
++            entry.config[QStringLiteral("legacyRecord")] = parts.join(QLatin1Char('|'));
++        }
++        entry.config[QStringLiteral("waveNodeCaptionBoxV4")] = true;
++        captionChanged = true;
++    }
++    if (captionChanged) { emit faceChanged(m_face); }
++
++    if (m_canvas) {
++        m_layout->removeWidget(m_canvas);
++        delete m_canvas;
++        m_canvas = nullptr;
++    }
++    m_canvas = new MeterWidget(this);
++    m_canvas->setObjectName(QStringLiteral("waveNodeNativeCanvas"));
++    // The face's own items handle their context menus; on empty face space
++    // the applet offers the meter/unit menu instead of losing the click.
++    m_canvas->installEventFilter(this);
++    m_canvas->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
++    m_canvas->setMinimumHeight(220);
++    m_canvas->setLegacyEditEnabled(m_editing);
++    connect(m_canvas, &MeterWidget::legacyGeometryEdited, this,
++            [this](const QString& id, const QRectF& rect, const QString& record) {
++        for (ContentEntry& entry : m_face) {
++            if (entry.id != id) { continue; }
++            entry.canvasRect = rect;
++            // A composite face (the cross meter) stores its whole face as a
++            // JSON record. A move must not replace that with the short pipe
++            // geometry record; canvasRect carries the new position instead.
++            const QString existing =
++                entry.config.value(QStringLiteral("legacyRecord")).toString();
++            if (!QJsonDocument::fromJson(existing.toUtf8()).isObject()) {
++                entry.config[QStringLiteral("legacyRecord")] = record;
++            }
++            emit faceChanged(m_face);
++            break;
++        }
++    });
++    m_layout->addWidget(m_canvas);
++
++    // Celsius and Fahrenheit are one temperature in one place: the selected
++    // unit is drawn where the other would be, never beside it.
++    QHash<QString, QRectF> unitRects;
++    for (const ContentEntry& entry : m_face) {
++        if (entry.name == QLatin1String("Temp 1 C")
++            || entry.name == QLatin1String("Temp 2 C")
++            || entry.name == QLatin1String("Overlay Temp 1 C")
++            || entry.name == QLatin1String("Overlay Temp 2 C")) {
++            unitRects.insert(entry.name, entry.canvasRect);
++        }
++    }
++
++    const bool modern = m_style == QLatin1String("modern");
++    const bool celsius = m_unit != QLatin1String("F");
++    QString guid;
++    if (MmioEndpoint* endpoint = ExternalVariableEngine::instance()
++                                     .endpointByFourChar(QStringLiteral("Zjjg"))) {
++        guid = endpoint->guid().toString(QUuid::WithoutBraces);
++    }
++
++    for (ContentEntry entry : m_face) {
++        if (entry.name == QLatin1String("Temp 1 F")) {
++            entry.canvasRect = unitRects.value(QStringLiteral("Temp 1 C"), entry.canvasRect);
++        } else if (entry.name == QLatin1String("Temp 2 F")) {
++            entry.canvasRect = unitRects.value(QStringLiteral("Temp 2 C"), entry.canvasRect);
++        } else if (entry.name == QLatin1String("Overlay Temp 1 F")) {
++            entry.canvasRect = unitRects.value(QStringLiteral("Overlay Temp 1 C"), entry.canvasRect);
++        } else if (entry.name == QLatin1String("Overlay Temp 2 F")) {
++            entry.canvasRect = unitRects.value(QStringLiteral("Overlay Temp 2 C"), entry.canvasRect);
++        }
++
++        if (modern && entry.typeId == QLatin1String("meter.crossNeedle")) {
++            applyRoundFace(entry, guid);
++        } else if (!modern && entry.typeId == QLatin1String("WAVENODEROUND")) {
++            restoreCrossFace(entry);
++        }
++
++        if (entry.name == QLatin1String("Temp 1 C")
++            || entry.name == QLatin1String("Temp 2 C")
++            || entry.name == QLatin1String("Overlay Temp 1 C")
++            || entry.name == QLatin1String("Overlay Temp 2 C")) {
++            entry.visible = celsius;
++        } else if (entry.name == QLatin1String("Temp 1 F")
++                   || entry.name == QLatin1String("Temp 2 F")
++                   || entry.name == QLatin1String("Overlay Temp 1 F")
++                   || entry.name == QLatin1String("Overlay Temp 2 F")) {
++            entry.visible = !celsius;
++        }
++        if (!entry.visible) { continue; }
++
++        if (MeterItem* item = m_registry->createMeterItem(entry, m_canvas)) {
++            // The legacy canvas uses this property to identify the item whose
++            // geometry the operator drags; without it an item cannot be moved.
++            item->setProperty("containerEntryId", entry.id);
++            if (entry.typeId == QLatin1String("meter.crossNeedle")) {
++                item->setProperty("waveNodeReadoutSeparate", true);
++                const bool left = entry.canvasRect.center().x() < 0.5;
++                QString captionId;
++                for (const ContentEntry& caption : m_face) {
++                    if (caption.name == (left ? QLatin1String("Overlay 14,60")
++                                              : QLatin1String("Overlay 68,60"))) {
++                        captionId = caption.id;
++                        break;
++                    }
++                }
++                if (!captionId.isEmpty()) {
++                    // Moving the meter carries its caption; the caption itself
++                    // can still be dragged independently.
++                    item->setProperty("legacyMovePartner", captionId);
++                }
++            }
++            m_canvas->addItem(item);
++        }
++    }
++
++    // The face was designed for a wide, shallow strip. Keep a sensible floor
++    // so the native container does not squeeze the readouts into each other.
++    setMinimumSize(560, 240);
++    m_canvas->show();
++    emit canvasChanged(m_canvas);
++}
++
++bool WaveNodeApplet::eventFilter(QObject* watched, QEvent* event)
++{
++    if (watched == m_canvas && event->type() == QEvent::ContextMenu) {
++        showContextMenu(static_cast<QContextMenuEvent*>(event));
++        return true;
++    }
++    if (watched == m_canvas && event->type() == QEvent::MouseButtonDblClick && m_editing) {
++        auto* mouse = static_cast<QMouseEvent*>(event);
++        if (MeterItem* item = m_canvas->itemAt(mouse->position().toPoint())) {
++            const QString id = item->property("containerEntryId").toString();
++            for (ContentEntry& entry : m_face) {
++                if (entry.id == id && entry.typeId == QLatin1String("TEXTOVERLAY")) {
++                    editTextEntry(entry);
++                    return true;
++                }
++            }
++        }
++    }
++    return AppletWidget::eventFilter(watched, event);
++}
++
++void WaveNodeApplet::editTextEntry(ContentEntry& entry)
++{
++    QStringList parts = entry.config.value(QStringLiteral("legacyRecord")).toString()
++                            .split(QLatin1Char('|'));
++    if (parts.size() < 22) { return; }
++    const QString oldText = QString::fromUtf8(
++        QByteArray::fromBase64(parts.at(20).toLatin1()));
++    bool ok = false;
++    const QString text = QInputDialog::getText(
++        this, tr("Edit text"), tr("Text:"), QLineEdit::Normal, oldText, &ok);
++    if (!ok) { return; }
++    const int oldSize = parts.at(13).toInt();
++    const int size = QInputDialog::getInt(
++        this, tr("Edit text"), tr("Font size:"),
++        oldSize > 0 ? oldSize : 18, 6, 96, 1, &ok);
++    if (!ok) { return; }
++    const QString encoded = QString::fromLatin1(text.toUtf8().toBase64());
++    parts[20] = encoded;
++    parts[21] = encoded;
++    parts[13] = QString::number(size);
++    parts[16] = QString::number(size);
++    entry.config[QStringLiteral("legacyRecord")] = parts.join(QLatin1Char('|'));
++    QJsonObject overrides = entry.config.value(QStringLiteral("overrides")).toObject();
++    for (const QString& key : {QStringLiteral("13"), QStringLiteral("16"),
++                               QStringLiteral("20"), QStringLiteral("21")}) {
++        overrides.remove(key);
++    }
++    if (overrides.isEmpty()) {
++        entry.config.remove(QStringLiteral("overrides"));
++    } else {
++        entry.config[QStringLiteral("overrides")] = overrides;
++    }
++    emit faceChanged(m_face);
++    rebuild();
++}
++
++void WaveNodeApplet::contextMenuEvent(QContextMenuEvent* event)
++{
++    showContextMenu(event);
++    event->accept();
++}
++
++void WaveNodeApplet::showContextMenu(QContextMenuEvent* event)
++{
++    // The applet's flag is the source of truth; reconcile the canvas before
++    // showing the switch so a stale canvas cannot keep dragging enabled.
++    if (m_canvas) { m_canvas->setLegacyEditEnabled(m_editing); }
++    QMenu menu(this);
++    auto* meters = menu.addMenu(tr("WaveNode meters"));
++    const auto addStyle = [&](const QString& text, const QString& value) {
++        QAction* action = meters->addAction(text);
++        action->setCheckable(true);
++        action->setChecked(m_style == value);
++        connect(action, &QAction::triggered, this, [this, value] { setPanelStyle(value); });
++    };
++    addStyle(tr("Classic cross-needle"), QStringLiteral("classic"));
++    addStyle(tr("Modern round dial"), QStringLiteral("modern"));
++
++    auto* units = menu.addMenu(tr("Temperature units"));
++    const auto addUnit = [&](const QString& text, const QString& value) {
++        QAction* action = units->addAction(text);
++        action->setCheckable(true);
++        action->setChecked(m_unit == value);
++        connect(action, &QAction::triggered, this, [this, value] { setTempUnit(value); });
++    };
++    addUnit(tr("Celsius"), QStringLiteral("C"));
++    addUnit(tr("Fahrenheit"), QStringLiteral("F"));
++
++    menu.addSeparator();
++    // One clear switch. Use the applet's own state, never the action's
++    // checked argument: a stale checked flag must not leave arrange mode on.
++    QAction* arrange = menu.addAction(m_editing ? tr("Finish arranging")
++                                                : tr("Arrange items"));
++    connect(arrange, &QAction::triggered, this,
++            [this] { setItemEditEnabled(!m_editing); });
++
++    if (m_editing && m_canvas) {
++        auto* select = menu.addMenu(tr("Select item"));
++        for (MeterItem* item : m_canvas->items()) {
++            const QString id = item->property("containerEntryId").toString();
++            if (id.isEmpty()) { continue; }
++            QString name = id;
++            for (const ContentEntry& entry : m_face) {
++                if (entry.id == id) { name = entry.name; break; }
++            }
++            if (name == QLatin1String("Overlay 14,60")) { name = tr("Amp-In caption"); }
++            else if (name == QLatin1String("Overlay 68,60")) { name = tr("Amp-Out caption"); }
++            else if (name == QLatin1String("Readout Left")) { name = tr("Numeric Left"); }
++            else if (name == QLatin1String("Readout Right")) { name = tr("Numeric Right"); }
++            else if (name == QLatin1String("RF Left")) { name = tr("Meter Left"); }
++            else if (name == QLatin1String("RF Right")) { name = tr("Meter Right"); }
++            QAction* action = select->addAction(name);
++            action->setCheckable(true);
++            action->setChecked(m_canvas->selectedEntry() == id);
++            connect(action, &QAction::triggered, this, [this, id] {
++                if (m_canvas) { m_canvas->setSelectedEntry(id); }
++            });
++        }
++    }
++
++    menu.exec(event->globalPos());
++    event->accept();
++}
++
++} // namespace NereusSDR
+diff --git a/src/gui/applets/WaveNodeApplet.h b/src/gui/applets/WaveNodeApplet.h
+new file mode 100644
+index 000000000..8db63d588
+--- /dev/null
++++ b/src/gui/applets/WaveNodeApplet.h
+@@ -0,0 +1,85 @@
++// NereusSDR-original: the native WaveNode panel.
++//
++// The WaveNode face used to be an imported Thetis .dat canvas inside a helper
++// container. That canvas reflowed its items whenever the container was
++// rebuilt, which moved the meters and overlapped the readouts. This applet
++// owns the same face in one native MeterWidget: the item rects are fixed and
++// only the two meter items change between the Classic cross-needle face and
++// the Modern round dial. The surrounding container is an ordinary Nereus
++// container, so docking, resizing, right-click menus and settings behave like
++// every other pallet.
++
++#pragma once
++
++#include "AppletWidget.h"
++#include "gui/containers/ContainerDocument.h"
++
++#include <QVector>
++
++class QContextMenuEvent;
++class QEvent;
++class QVBoxLayout;
++
++namespace NereusSDR {
++
++class ContainerContentRegistry;
++class MeterWidget;
++
++class WaveNodeApplet : public AppletWidget {
++    Q_OBJECT
++public:
++    explicit WaveNodeApplet(RadioModel* model, QWidget* parent = nullptr);
++    ~WaveNodeApplet() override = default;
++
++    QString appletId() const override { return QStringLiteral("wavenode"); }
++    QString appletTitle() const override { return QStringLiteral("WaveNode"); }
++    void syncFromModel() override {}
++
++    // The face layout captured from the helper container (positions, faces,
++    // bindings). Rebuilding starts from this copy, so style/unit changes
++    // never accumulate or move an item.
++    void setFace(const QVector<ContentEntry>& contents);
++
++    void setPanelStyle(const QString& style);
++    void setTempUnit(const QString& unit);
++    // Mirrors the container's "Lock items" switch: off lets the face items be
++    // dragged, exactly like a legacy container's canvas.
++    void setItemEditEnabled(bool enabled);
++    QString panelStyle() const { return m_style; }
++    QString tempUnit() const { return m_unit; }
++
++    // Both faces use the same presentation size, so switching meters never
++    // changes the container/window size.
++    QSize sizeHint() const override { return QSize(900, 320); }
++    QSize minimumSizeHint() const override { return QSize(560, 240); }
++
++    MeterWidget* canvas() const { return m_canvas; }
++
++signals:
++    // A rebuilt canvas needs the meter poller, exactly like a container's
++    // legacy canvas does.
++    void canvasChanged(MeterWidget* canvas);
++    // An arranged item changed its saved geometry; the container stores the
++    // new face so a restart keeps the operator's placement.
++    void faceChanged(const QVector<ContentEntry>& face);
++
++protected:
++    void contextMenuEvent(QContextMenuEvent* event) override;
++    bool eventFilter(QObject* watched, QEvent* event) override;
++
++private:
++    void rebuild();
++    void ensureReadoutItems();
++    void showContextMenu(QContextMenuEvent* event);
++    void editTextEntry(ContentEntry& entry);
++
++    QVBoxLayout* m_layout{nullptr};
++    MeterWidget* m_canvas{nullptr};
++    ContainerContentRegistry* m_registry{nullptr};
++    QVector<ContentEntry> m_face;
++    QString m_style;
++    QString m_unit;
++    bool m_editing{false};
++};
++
++} // namespace NereusSDR
+diff --git a/src/gui/meters/WaveNodeReadoutItem.cpp b/src/gui/meters/WaveNodeReadoutItem.cpp
+new file mode 100644
+index 000000000..e3b1918f4
+--- /dev/null
++++ b/src/gui/meters/WaveNodeReadoutItem.cpp
+@@ -0,0 +1,61 @@
++#include "WaveNodeReadoutItem.h"
++
++#include <QFont>
++#include <QPainter>
++
++#include <algorithm>
++
++namespace NereusSDR {
++
++WaveNodeReadoutItem::WaveNodeReadoutItem(QObject* parent) : MeterItem(parent) {}
++
++void WaveNodeReadoutItem::setSecondaryValue(int index, double value)
++{
++    if (index == 1) { m_ref = value; }
++    else if (index == 2) { m_swr = std::max(1.0, value); }
++}
++
++QString WaveNodeReadoutItem::serialize() const
++{
++    return QStringLiteral("WAVENODEREADOUT|%1|%2")
++        .arg(MeterItem::serialize()).arg(m_sensor);
++}
++
++bool WaveNodeReadoutItem::deserialize(const QString& data)
++{
++    const QStringList parts = data.split(QLatin1Char('|'));
++    if (parts.size() < 8 || parts[0] != QLatin1String("WAVENODEREADOUT")) { return false; }
++    if (!MeterItem::deserialize(parts.mid(1, 6).join(QLatin1Char('|')))) { return false; }
++    bool ok = false;
++    const int sensor = parts[7].toInt(&ok);
++    if (ok) { m_sensor = sensor == 1 ? 1 : 0; }
++    return true;
++}
++
++void WaveNodeReadoutItem::paint(QPainter& p, int widgetW, int widgetH)
++{
++    const QRect rect = pixelRect(widgetW, widgetH);
++    if (rect.width() < 24 || rect.height() < 12) { return; }
++    const double fwd = std::max(0.0, value());
++    const double ref = std::max(0.0, m_ref);
++    const double swr = std::max(1.0, m_swr);
++    const double lineHeight = rect.height() / 3.0;
++    QFont font(QStringLiteral("Segoe UI"));
++    font.setPixelSize(qMax(7, qRound(lineHeight * 0.62)));
++    p.save();
++    p.setFont(font);
++    p.setPen(QColor(0xc0, 0xd8, 0xc4));
++    const auto line = [&](int index, const QString& text) {
++        p.drawText(QRectF(rect.left(), rect.top() + index * lineHeight,
++                          rect.width(), lineHeight),
++                   Qt::AlignCenter, text);
++    };
++    line(0, QStringLiteral("RF %1W")
++                .arg(QString::number(fwd, 'f', fwd >= 100.0 ? 0 : 2)));
++    line(1, QStringLiteral("SWR %1").arg(QString::number(swr, 'f', 2)));
++    line(2, QStringLiteral("REF %1W")
++                .arg(QString::number(ref, 'f', ref >= 100.0 ? 0 : 2)));
++    p.restore();
++}
++
++} // namespace NereusSDR
+diff --git a/src/gui/meters/WaveNodeReadoutItem.h b/src/gui/meters/WaveNodeReadoutItem.h
+new file mode 100644
+index 000000000..ced5434a4
+--- /dev/null
++++ b/src/gui/meters/WaveNodeReadoutItem.h
+@@ -0,0 +1,30 @@
++#pragma once
++// WaveNode numeric readout as a movable MeterItem.
++//
++// The cross and round meter faces used to draw their RF/SWR/REF block inside
++// the dial. This item owns that block instead, so it can be moved and resized
++// independently of the dial and the Amp-In/Amp-Out caption.
++#include "MeterItem.h"
++
++namespace NereusSDR {
++
++class WaveNodeReadoutItem : public MeterItem {
++public:
++    explicit WaveNodeReadoutItem(QObject* parent = nullptr);
++
++    void paint(QPainter& p, int widgetW, int widgetH) override;
++    Layer renderLayer() const override { return Layer::OverlayDynamic; }
++    QString serialize() const override;
++    bool deserialize(const QString& data) override;
++    void setSecondaryValue(int index, double value) override;
++
++    void setSensor(int sensor) { m_sensor = sensor == 1 ? 1 : 0; }
++    int sensor() const { return m_sensor; }
++
++private:
++    int m_sensor = 0;
++    double m_ref = 0.0;
++    double m_swr = 1.0;
++};
++
++} // namespace NereusSDR
+diff --git a/src/gui/meters/WaveNodeRoundMeterItem.cpp b/src/gui/meters/WaveNodeRoundMeterItem.cpp
+new file mode 100644
+index 000000000..962d76a49
+--- /dev/null
++++ b/src/gui/meters/WaveNodeRoundMeterItem.cpp
+@@ -0,0 +1,127 @@
++#include "WaveNodeRoundMeterItem.h"
++
++#include <QFont>
++#include <QPainter>
++#include <QtMath>
++#include <algorithm>
++
++namespace NereusSDR {
++
++WaveNodeRoundMeterItem::WaveNodeRoundMeterItem(QObject* parent)
++    : MeterItem(parent)
++{
++}
++
++void WaveNodeRoundMeterItem::setSecondaryValue(int index, double value)
++{
++    // MMIO variable 2 (reflected power) and 3 (SWR).
++    if (index == 1) { m_ref = value; }
++    else if (index == 2) { m_swr = std::max(1.0, value); }
++}
++
++QString WaveNodeRoundMeterItem::serialize() const
++{
++    return QStringLiteral("WAVENODEROUND|%1|%2").arg(MeterItem::serialize()).arg(m_sensor);
++}
++
++bool WaveNodeRoundMeterItem::deserialize(const QString& data)
++{
++    const QStringList parts = data.split(QLatin1Char('|'));
++    if (parts.size() < 8 || parts[0] != QLatin1String("WAVENODEROUND")) {
++        return false;
++    }
++    if (!MeterItem::deserialize(parts.mid(1, 6).join(QLatin1Char('|')))) {
++        return false;
++    }
++    bool ok = false;
++    const int sensor = parts[7].toInt(&ok);
++    if (ok) { m_sensor = sensor == 1 ? 1 : 0; }
++    return true;
++}
++
++void WaveNodeRoundMeterItem::paint(QPainter& p, int widgetW, int widgetH)
++{
++    const QRect rect = pixelRect(widgetW, widgetH);
++    if (rect.width() < 20 || rect.height() < 20) { return; }
++
++    const double maxWatts = m_sensor == 0 ? 50.0 : 1500.0;
++    const double fwd = std::max(0.0, value());
++    const double ref = std::max(0.0, m_ref);
++    const double swr = std::max(1.0, m_swr);
++    const QPointF c(rect.center().x(), rect.top() + rect.height() * 0.46);
++    const double radius = std::min(rect.width() * 0.44, rect.height() * 0.40);
++    const double s = std::max(0.1, radius / 98.0);
++    const QRectF arc(c.x() - radius + 8, c.y() - radius + 8,
++                     (radius - 8) * 2, (radius - 8) * 2);
++    const auto angleFor = [](double v) {
++        const double t = std::clamp((v - 1.0) / 1.5, 0.0, 1.0);
++        return 225.0 - 270.0 * t;
++    };
++
++    p.save();
++    p.setRenderHint(QPainter::Antialiasing, true);
++    p.setPen(QPen(QColor(0x3a, 0x4a, 0x40), 1.5));
++    p.setBrush(QColor(0x0b, 0x14, 0x10));
++    p.drawEllipse(c, radius, radius);
++    p.setPen(QPen(QColor(0x28, 0x8a, 0x3a), 2.4));
++    p.drawArc(arc, int(angleFor(1.0) * 16), int(-(angleFor(1.0) - angleFor(1.5)) * 16));
++    p.setPen(QPen(QColor(0xd0, 0x40, 0x40), 2.4));
++    p.drawArc(arc, int(angleFor(1.5) * 16), int(-(angleFor(1.5) - angleFor(2.5)) * 16));
++
++    p.setFont(QFont(QStringLiteral("Segoe UI"), qMax(4, qRound(8.0 * s))));
++    for (double t = 1.0; t <= 2.5001; t += 0.1) {
++        const double a = qDegreesToRadians(angleFor(t));
++        const QPointF outer(c.x() + std::cos(a) * (radius - 10),
++                            c.y() - std::sin(a) * (radius - 10));
++        const QPointF inner(c.x() + std::cos(a) * (radius - 16),
++                            c.y() - std::sin(a) * (radius - 16));
++        p.setPen(QColor(0x8a, 0x9a, 0x8e));
++        p.drawLine(inner, outer);
++        if (std::abs(t - std::round(t * 2) / 2.0) < 0.001) {
++            const QPointF label(c.x() + std::cos(a) * (radius - 38.0 * s),
++                                c.y() - std::sin(a) * (radius - 38.0 * s));
++            p.setPen(QColor(0x9a, 0xaa, 0x9e));
++            p.drawText(QRectF(label.x() - 14.0 * s, label.y() - 7.0 * s,
++                              28.0 * s, 14.0 * s),
++                       Qt::AlignCenter, QString::number(t, 'f', 1));
++        }
++    }
++
++    const auto needle = [&](double angle, const QColor& colour, double length) {
++        const double a = qDegreesToRadians(angle);
++        p.setPen(QPen(colour, 2.0));
++        p.drawLine(c, QPointF(c.x() + std::cos(a) * length,
++                              c.y() - std::sin(a) * length));
++    };
++    needle(angleFor(swr), QColor(0x3a, 0xd0, 0x5a), radius - 26.0 * s);
++    const double powerT = maxWatts > 0.0 ? std::clamp(fwd / maxWatts, 0.0, 1.0) : 0.0;
++    needle(225.0 - 270.0 * (0.25 + 0.5 * powerT), QColor(0xe0, 0x50, 0x40),
++           radius - 32.0 * s);
++
++    p.setFont(QFont(QStringLiteral("Segoe UI"), qMax(4, qRound(7.0 * s)), QFont::DemiBold));
++    for (int step = 0; step <= 4; ++step) {
++        const double t = step / 4.0;
++        const double a = qDegreesToRadians(157.5 - 135.0 * t);
++        const QPointF outer(c.x() + std::cos(a) * (radius + 3),
++                            c.y() - std::sin(a) * (radius + 3));
++        const QPointF inner(c.x() + std::cos(a) * (radius - 3),
++                            c.y() - std::sin(a) * (radius - 3));
++        p.setPen(QPen(QColor(0xe0, 0x50, 0x40), 1.4));
++        p.drawLine(inner, outer);
++        const QPointF label(c.x() + std::cos(a) * (radius + 20.0 * s),
++                            c.y() - std::sin(a) * (radius + 20.0 * s));
++        p.setPen(QColor(0xf0, 0x90, 0x80));
++        p.drawText(QRectF(label.x() - 20.0 * s, label.y() - 6.0 * s,
++                          40.0 * s, 12.0 * s),
++                   Qt::AlignCenter,
++                   QString::number(step * maxWatts / 4.0, 'f', maxWatts < 100.0 ? 1 : 0));
++    }
++
++    p.setBrush(QColor(0x20, 0x24, 0x22));
++    p.setPen(QPen(QColor(0x6a, 0x7a, 0x6e), 1));
++    p.drawEllipse(c, 7.0 * s, 7.0 * s);
++    // The numeric RF/SWR/REF block is a separate movable item now.
++    p.restore();
++}
++
++} // namespace NereusSDR
+diff --git a/src/gui/meters/WaveNodeRoundMeterItem.h b/src/gui/meters/WaveNodeRoundMeterItem.h
+new file mode 100644
+index 000000000..5dacc2c24
+--- /dev/null
++++ b/src/gui/meters/WaveNodeRoundMeterItem.h
+@@ -0,0 +1,28 @@
++#pragma once
++// WaveNode round-dial meter item for the imported Thetis WaveNode canvas.
++// A native MeterItem (not a child widget), so it shares the legacy canvas
++// with the text overlays, temperature bars and buttons.
++#include "MeterItem.h"
++
++namespace NereusSDR {
++
++class WaveNodeRoundMeterItem : public MeterItem {
++public:
++    explicit WaveNodeRoundMeterItem(QObject* parent = nullptr);
++
++    void paint(QPainter& p, int widgetW, int widgetH) override;
++    Layer renderLayer() const override { return Layer::OverlayDynamic; }
++    QString serialize() const override;
++    bool deserialize(const QString& data) override;
++    void setSecondaryValue(int index, double value) override;
++
++    void setSensor(int sensor) { m_sensor = sensor == 1 ? 1 : 0; }
++    int sensor() const { return m_sensor; }
++
++private:
++    int m_sensor = 0;
++    double m_ref = 0.0;
++    double m_swr = 1.0;
++};
++
++} // namespace NereusSDR
+diff --git a/src/wavenode/README.md b/src/wavenode/README.md
+new file mode 100644
+index 000000000..fff3cc3cc
+--- /dev/null
++++ b/src/wavenode/README.md
+@@ -0,0 +1,35 @@
++﻿# WaveNode 2026.12.11 (WD5Y)
++
++Independent WaveNode WN-2 monitor. Own executable, settings and installer;
++it does not link, launch or require NereusSDR.
++
++- Direct WN-2 USB via FTDI D2XX (COM fallback), 64-byte status packets,
++  14-byte control packets and 1050-byte fast frames.
++- Container-style panel: cross-needle power/SWR meters, four temperature
++  readouts, DC/band/status, amp buttons and Output Spectrum.
++- Two faces, chosen from the header: **Modern** (the WaveNode 2026.12.11
++  arrangement) and **Classic** (the Nereus container arrangement). Each keeps
++  its own saved item layout.
++- Both faces carry the same buttons: the four amp switches (Amp, Stby/Rdy,
++  Lo/Hi Pwr, Pwr), Hold, Peak/Avg, SWR Protect and SWR Reset, plus the
++  Output Spectrum toggle.
++- Output Spectrum reports **Shdr** (worst out-of-band shoulder, dBc) for
++  voice/CW/AM and **IMD3** when a proper two-tone pair is present.
++- Edit mode: move/resize items (saved); right-click a gauge for sensor, title,
++  auto/fixed full scale.
++- Settings: HKCU\Software\WD5Y\WaveNode
++
++## Build (Windows, Qt 6.12)
++
++    cmake -S . -B build -G "Visual Studio 18 2026" -A x64 ^
++      -DCMAKE_PREFIX_PATH=C:/Qt/6.12.0/msvc2022_64
++    cmake --build build --config Release --target WaveNode
++
++Deploy Qt beside the exe:
++
++    C:/Qt/6.12.0/msvc2022_64/bin/windeployqt.exe --release --no-translations ^
++      build/Release/WaveNode.exe
++
++The same source remains in the wd5y tree under src/wavenode as an optional
++target (`-DNEREUS_BUILD_WAVENODE=ON`), but it is off by default and is not part
++of the Nereus build or installer.
+diff --git a/src/wavenode/WaveNodeUsb.cpp b/src/wavenode/WaveNodeUsb.cpp
+new file mode 100644
+index 000000000..671a4897d
+--- /dev/null
++++ b/src/wavenode/WaveNodeUsb.cpp
+@@ -0,0 +1,550 @@
++#include "WaveNodeUsb.h"
++
++#include <QSerialPortInfo>
++#include <QtMath>
++#include <algorithm>
++
++#ifdef Q_OS_WIN
++// FTDI D2XX entry points, loaded at run time so the app still runs (on the
++// COM fallback) when the D2XX driver is absent. Only D2XX carries the WN-2
++// fast-sample stream used by the Output Spectrum.
++namespace {
++using FT_HANDLE = void*;
++using FT_STATUS = unsigned long;
++using FT_OpenFn = FT_STATUS(WINAPI*)(int, FT_HANDLE*);
++using FT_OpenExFn = FT_STATUS(WINAPI*)(void*, unsigned long, FT_HANDLE*);
++using FT_CloseFn = FT_STATUS(WINAPI*)(FT_HANDLE);
++using FT_ReadFn = FT_STATUS(WINAPI*)(FT_HANDLE, void*, unsigned long, unsigned long*);
++using FT_WriteFn = FT_STATUS(WINAPI*)(FT_HANDLE, void*, unsigned long, unsigned long*);
++using FT_SetBaudFn = FT_STATUS(WINAPI*)(FT_HANDLE, unsigned long);
++using FT_SetDataFn = FT_STATUS(WINAPI*)(FT_HANDLE, unsigned char, unsigned char, unsigned char);
++using FT_SetTimeoutsFn = FT_STATUS(WINAPI*)(FT_HANDLE, unsigned long, unsigned long);
++using FT_PurgeFn = FT_STATUS(WINAPI*)(FT_HANDLE, unsigned long);
++using FT_GetQueueFn = FT_STATUS(WINAPI*)(FT_HANDLE, unsigned long*);
++
++FT_OpenFn gFtOpen = nullptr;
++FT_OpenExFn gFtOpenEx = nullptr;
++FT_CloseFn gFtClose = nullptr;
++FT_ReadFn gFtRead = nullptr;
++FT_WriteFn gFtWrite = nullptr;
++FT_SetBaudFn gFtSetBaud = nullptr;
++FT_SetDataFn gFtSetData = nullptr;
++FT_SetTimeoutsFn gFtSetTimeouts = nullptr;
++FT_PurgeFn gFtPurge = nullptr;
++FT_GetQueueFn gFtGetQueue = nullptr;
++
++constexpr unsigned long kFtOpenBySerial = 0x00000001;
++constexpr unsigned long kFtPurgeRxTx = 0x00000003;
++} // namespace
++#endif
++
++namespace {
++// POWER_CAL_3 defaults; the detector A/D reference and DC scaling from the
++// vendor direct-COM reader.
++constexpr double kAdcRefVolts = 3.68;
++constexpr double kDcVoltsFullScale = 17.48;
++constexpr double kDcAmpsFullScale = 25.0;
++constexpr double kSwrMinWatts = 1.0;
++constexpr double kTempCPerVolt = 17.0;
++constexpr double kTempOffsetC = 0.0;
++
++QString bandNameForCode(int code)
++{
++    static const char* names[16] = {
++        "OFF", "160m", "80m", "60m", "40m", "30m", "20m", "17m",
++        "15m", "12m", "10m", "6m", "2m", "1.25m", "70cm", "33cm"
++    };
++    return QString::fromLatin1(names[std::clamp(code, 0, 15)]);
++}
++} // namespace
++
++WaveNodeUsb::WaveNodeUsb(QObject* parent)
++    : QObject(parent)
++{
++    m_txTimer.setInterval(200);
++    connect(&m_txTimer, &QTimer::timeout, this, &WaveNodeUsb::sendHostPacket);
++    m_retryTimer.setInterval(2000);
++    connect(&m_retryTimer, &QTimer::timeout, this, &WaveNodeUsb::retryOpen);
++    connect(&m_port, &QSerialPort::readyRead, this, &WaveNodeUsb::onReadyRead);
++#ifdef Q_OS_WIN
++    m_pollTimer.setInterval(20);
++    connect(&m_pollTimer, &QTimer::timeout, this, &WaveNodeUsb::pollD2xx);
++#endif
++    connect(&m_port, &QSerialPort::errorOccurred, this, [this](QSerialPort::SerialPortError error) {
++        if (error == QSerialPort::ResourceError || error == QSerialPort::DeviceNotFoundError) {
++            setStatus(tr("WaveNode disconnected - retrying"));
++            m_port.close();
++            m_txTimer.stop();
++            m_retryTimer.start();
++        }
++    });
++}
++
++QString WaveNodeUsb::findWaveNodePort()
++{
++    for (const QSerialPortInfo& info : QSerialPortInfo::availablePorts()) {
++        if (info.vendorIdentifier() == 0x0403 && info.productIdentifier() == 0xB028) {
++            return info.portName();
++        }
++    }
++    // FTDI serial numbers for the WN-2 start WN0; some drivers omit the PID.
++    for (const QSerialPortInfo& info : QSerialPortInfo::availablePorts()) {
++        if (info.serialNumber().startsWith(QLatin1String("WN"), Qt::CaseInsensitive)) {
++            return info.portName();
++        }
++    }
++    return QString();
++}
++
++void WaveNodeUsb::start(const QString& portName)
++{
++#ifdef Q_OS_WIN
++    if (openD2xx(QString())) {
++        return;
++    }
++#endif
++    const QString target = portName.isEmpty() ? findWaveNodePort() : portName;
++    if (target.isEmpty()) {
++        setStatus(tr("WaveNode not found - retrying"));
++        m_retryTimer.start();
++        return;
++    }
++    if (openPort(target)) {
++        return;
++    }
++    m_retryTimer.start();
++}
++
++void WaveNodeUsb::stop()
++{
++    m_retryTimer.stop();
++    m_txTimer.stop();
++#ifdef Q_OS_WIN
++    closeD2xx();
++#endif
++    if (m_port.isOpen()) {
++        m_port.close();
++    }
++    setStatus(tr("Stopped"));
++}
++
++bool WaveNodeUsb::isOpen() const
++{
++#ifdef Q_OS_WIN
++    if (m_ftHandle != nullptr) {
++        return true;
++    }
++#endif
++    return m_port.isOpen();
++}
++
++QString WaveNodeUsb::portName() const
++{
++#ifdef Q_OS_WIN
++    if (m_ftHandle != nullptr && !m_serial.isEmpty()) {
++        return m_serial;
++    }
++#endif
++    return m_port.portName();
++}
++
++bool WaveNodeUsb::openPort(const QString& name)
++{
++#ifdef Q_OS_WIN
++    closeD2xx();
++#endif
++    if (m_port.isOpen()) {
++        if (m_port.portName() == name) {
++            return true;
++        }
++        m_port.close();
++    }
++    m_port.setPortName(name);
++    m_port.setBaudRate(115200);
++    m_port.setDataBits(QSerialPort::Data8);
++    m_port.setParity(QSerialPort::NoParity);
++    m_port.setStopBits(QSerialPort::OneStop);
++    m_port.setFlowControl(QSerialPort::NoFlowControl);
++    if (!m_port.open(QIODevice::ReadWrite)) {
++        setStatus(tr("Cannot open %1: %2").arg(name, m_port.errorString()));
++        return false;
++    }
++    m_buffer.clear();
++    m_haveFrame = false;
++    m_retryTimer.stop();
++    setStatus(tr("%1: connected").arg(name));
++    m_txTimer.start();
++    return true;
++}
++
++void WaveNodeUsb::retryOpen()
++{
++#ifdef Q_OS_WIN
++    if (openD2xx(QString())) {
++        return;
++    }
++#endif
++    const QString target = m_port.portName().isEmpty() ? findWaveNodePort() : m_port.portName();
++    if (!target.isEmpty()) {
++        openPort(target);
++    }
++}
++
++void WaveNodeUsb::setStatus(const QString& text)
++{
++    if (m_status == text) {
++        return;
++    }
++    m_status = text;
++    emit statusChanged(m_status);
++}
++
++void WaveNodeUsb::onReadyRead()
++{
++    m_buffer.append(m_port.readAll());
++    processBuffer();
++}
++
++unsigned int WaveNodeUsb::read12(const unsigned char* p)
++{
++    return (unsigned int)p[0] | (((unsigned int)p[1] & 0x0F) << 8);
++}
++
++double WaveNodeUsb::rawToWatts(unsigned int raw, int sensor, unsigned char sensorTypes)
++{
++    const int type = (sensorTypes >> (sensor * 2)) & 0x03;
++    double coef = 200.0; // HF-1 / UHF-1 / other
++    if (type == 1) {
++        coef = 800.0; // 8 KW
++    } else if (type == 2) {
++        coef = 5.0; // LP-1
++    }
++    const double v = double(raw) * kAdcRefVolts / 4095.0;
++    return coef * v * v;
++}
++
++double WaveNodeUsb::computeSwr(unsigned int rawFwd, unsigned int rawRef, double fwdWatts)
++{
++    // Below the 1 W validity threshold SWR is not meaningful; show a matched
++    // line (1.00) and let swrValid mark the low-power case. Above it, a
++    // reflected sample at or over the forward sample reads 99.9.
++    if (fwdWatts < kSwrMinWatts) {
++        return 1.0;
++    }
++    if (rawFwd == 0 || rawRef >= rawFwd) {
++        return 99.9;
++    }
++    const double ratio = double(rawRef) / double(rawFwd);
++    double swr = (1.0 + ratio) / (1.0 - ratio);
++    return std::clamp(swr, 1.0, 99.9);
++}
++
++void WaveNodeUsb::processBuffer()
++{
++    while (m_buffer.size() >= 64) {
++        const auto* data = reinterpret_cast<const unsigned char*>(m_buffer.constData());
++        const int n = m_buffer.size();
++        int statusStart = -1;
++        int fastStart = -1;
++        for (int i = 0; i <= n - 64; ++i) {
++            if (data[i] == 0x01 && data[i + 61] == 0xFF && data[i + 62] == 0xF0) {
++                statusStart = i;
++                break;
++            }
++        }
++        for (int i = 0; i <= n - 1050; ++i) {
++            if (data[i] == 0xAA && data[i + 1] == 0xFF && data[i + 2] == 0x55
++                && data[i + 1049] == 0x77) {
++                fastStart = i;
++                break;
++            }
++        }
++        int start = -1;
++        bool fast = false;
++        if (fastStart >= 0 && (statusStart < 0 || fastStart < statusStart)) {
++            start = fastStart;
++            fast = true;
++        } else if (statusStart >= 0) {
++            start = statusStart;
++        }
++        if (start < 0) {
++            // Keep enough bytes for a fast frame straddling this read.
++            const int keep = qMin(1049, n);
++            m_buffer = m_buffer.right(keep);
++            return;
++        }
++        if (start > 0) {
++            m_buffer.remove(0, start);
++        }
++        if (fast) {
++            if (m_buffer.size() < 1050) {
++                return;
++            }
++            parseFastFrame(reinterpret_cast<const unsigned char*>(m_buffer.constData()));
++            m_buffer.remove(0, 1050);
++        } else {
++            if (m_buffer.size() < 64) {
++                return;
++            }
++            parseFrame(reinterpret_cast<const unsigned char*>(m_buffer.constData()));
++            m_buffer.remove(0, 64);
++        }
++    }
++}
++
++void WaveNodeUsb::parseFastFrame(const unsigned char* frame)
++{
++    // AA FF 55, one unused byte, 1045 samples, 77 end.
++    ++m_fastFrames;
++    if (!m_scope) {
++        return;
++    }
++    QVector<quint8> samples(1045);
++    for (int i = 0; i < 1045; ++i) {
++        samples[i] = frame[4 + i];
++    }
++    emit fastSamples(samples, m_scopeChannel);
++}
++
++void WaveNodeUsb::parseFrame(const unsigned char* frame)
++{
++    memcpy(m_lastFrame, frame, sizeof(m_lastFrame));
++    m_haveFrame = true;
++    ++m_statusFrames;
++
++    WaveNodeReadings r;
++    const unsigned char sensorTypes = frame[52];
++    for (int n = 0; n < 4; ++n) {
++        const unsigned char* avg = frame + 1 + (n * 4);
++        const unsigned char* peak = frame + 17 + (n * 4);
++        const unsigned int fwdAvg = read12(avg);
++        const unsigned int refAvg = read12(avg + 2);
++        const unsigned int fwdPeak = read12(peak);
++        const unsigned int refPeak = read12(peak + 2);
++        r.fwdAvgW[n] = rawToWatts(fwdAvg, n, sensorTypes);
++        r.fwdPeakW[n] = rawToWatts(fwdPeak, n, sensorTypes);
++        r.refAvgW[n] = rawToWatts(refAvg, n, sensorTypes);
++        r.refPeakW[n] = rawToWatts(refPeak, n, sensorTypes);
++        r.swr[n] = computeSwr(fwdAvg, refAvg, r.fwdAvgW[n]);
++        r.swrValid[n] = r.fwdAvgW[n] >= kSwrMinWatts;
++    }
++
++    r.dcVolts = double(read12(frame + 33)) * kDcVoltsFullScale / 4095.0;
++    r.dcAmps = double(read12(frame + 35)) * kDcAmpsFullScale / 4095.0;
++    for (int i = 0; i < 4; ++i) {
++        r.auxVolts[i] = double(read12(frame + 37 + (i * 2))) * kAdcRefVolts / 4095.0;
++    }
++    // Aux 1 and 2 carry the two temperature sensors on this station.
++    for (int i = 0; i < 2; ++i) {
++        r.tempC[i] = r.auxVolts[i] * kTempCPerVolt + kTempOffsetC;
++        r.tempF[i] = r.tempC[i] * 9.0 / 5.0 + 32.0;
++    }
++
++    r.logicIn = frame[50] & 0x0F;
++    r.swrProtect = (frame[51] & 0x0F) != 0;
++    r.sensorTypes = sensorTypes;
++    r.firmware = frame[53];
++    r.swrTrip = (frame[54] & 0x01) != 0;
++    r.valid = true;
++
++    m_last = r;
++    emit readingsChanged(r);
++}
++
++void WaveNodeUsb::sendHostPacket()
++{
++    if (!isOpen() || !m_haveFrame) {
++        return;
++    }
++    unsigned char pkt[14]{};
++    pkt[0] = 0x01;
++    pkt[1] = (unsigned char)((m_outputs & 0x0F) << 4);
++    pkt[2] = m_lastFrame[52];
++    pkt[3] = (unsigned char)(2000 & 0xFF);
++    pkt[4] = (unsigned char)((2000 >> 8) & 0xFF);
++    pkt[5] = (unsigned char)((m_scope ? (m_scopeChannel & 0x01) : 0x00)
++                             | (m_swrProtect ? 0x02 : 0x00));
++    pkt[6] = (unsigned char)(m_scope ? qBound(0, m_scopeRange, 2) : 0x00);
++    pkt[7] = m_lastFrame[51];
++    pkt[8] = (unsigned char)(m_counter++);
++    pkt[9] = 0x00;
++    pkt[10] = m_scope ? 0x01 : 0x00;
++    pkt[11] = m_resetPulse ? 0x01 : 0x00;
++    m_resetPulse = false;
++    pkt[12] = m_doubleRate ? 0x01 : 0x00;
++    pkt[13] = 0x0A;
++    writeBytes(reinterpret_cast<const char*>(pkt), sizeof(pkt));
++#ifdef Q_OS_WIN
++    if (m_ftHandle != nullptr) {
++        setStatus(tr("%1 (USB D2XX): status %2, fast %3")
++                      .arg(m_serial)
++                      .arg(m_statusFrames)
++                      .arg(m_fastFrames));
++    }
++#endif
++}
++
++bool WaveNodeUsb::writeBytes(const char* data, int size)
++{
++#ifdef Q_OS_WIN
++    if (m_ftHandle != nullptr) {
++        unsigned long written = 0;
++        return gFtWrite && gFtWrite(m_ftHandle, const_cast<char*>(data), unsigned long(size), &written) == 0
++            && written == unsigned long(size);
++    }
++#endif
++    return m_port.write(data, size) == size;
++}
++
++void WaveNodeUsb::setOutputs(int mask)
++{
++    m_outputs = mask & 0x0F;
++}
++
++void WaveNodeUsb::resetSwr()
++{
++    m_resetPulse = true;
++}
++
++void WaveNodeUsb::setSwrProtect(bool on)
++{
++    m_swrProtect = on;
++}
++
++void WaveNodeUsb::setDoubleUpdateRate(bool on)
++{
++    m_doubleRate = on;
++}
++
++void WaveNodeUsb::setScopeEnabled(bool on)
++{
++    m_scope = on;
++}
++
++void WaveNodeUsb::setScopeChannel(int channel)
++{
++    m_scopeChannel = channel & 0x01;
++}
++
++void WaveNodeUsb::setScopeRange(int range)
++{
++    m_scopeRange = qBound(0, range, 2);
++}
++
++#ifdef Q_OS_WIN
++bool WaveNodeUsb::loadD2xx()
++{
++    if (m_ftdiModule != nullptr) {
++        return gFtOpenEx != nullptr;
++    }
++    m_ftdiModule = LoadLibraryW(L"ftd2xx.dll");
++    if (m_ftdiModule == nullptr) {
++        return false;
++    }
++    const auto sym = [this](const char* name) { return GetProcAddress(m_ftdiModule, name); };
++    gFtOpen = reinterpret_cast<FT_OpenFn>(sym("FT_Open"));
++    gFtOpenEx = reinterpret_cast<FT_OpenExFn>(sym("FT_OpenEx"));
++    gFtClose = reinterpret_cast<FT_CloseFn>(sym("FT_Close"));
++    gFtRead = reinterpret_cast<FT_ReadFn>(sym("FT_Read"));
++    gFtWrite = reinterpret_cast<FT_WriteFn>(sym("FT_Write"));
++    gFtSetBaud = reinterpret_cast<FT_SetBaudFn>(sym("FT_SetBaudRate"));
++    gFtSetData = reinterpret_cast<FT_SetDataFn>(sym("FT_SetDataCharacteristics"));
++    gFtSetTimeouts = reinterpret_cast<FT_SetTimeoutsFn>(sym("FT_SetTimeouts"));
++    gFtPurge = reinterpret_cast<FT_PurgeFn>(sym("FT_Purge"));
++    gFtGetQueue = reinterpret_cast<FT_GetQueueFn>(sym("FT_GetQueueStatus"));
++    if ((!gFtOpen && !gFtOpenEx) || !gFtClose || !gFtRead || !gFtWrite || !gFtSetBaud
++        || !gFtSetData || !gFtSetTimeouts || !gFtPurge || !gFtGetQueue) {
++        FreeLibrary(m_ftdiModule);
++        m_ftdiModule = nullptr;
++        return false;
++    }
++    return true;
++}
++
++bool WaveNodeUsb::openD2xx(const QString& serial)
++{
++    if (!loadD2xx()) {
++        return false;
++    }
++    if (m_ftHandle != nullptr) {
++        return true;
++    }
++
++    // The WaveNode's FTDI serial is on its COM port; use it so the other
++    // FTDI adapter on this PC is not opened. If the serial is not known,
++    // try each D2XX index.
++    QString target = serial;
++    if (target.isEmpty()) {
++        for (const QSerialPortInfo& info : QSerialPortInfo::availablePorts()) {
++            if (info.vendorIdentifier() == 0x0403 && info.productIdentifier() == 0xB028) {
++                target = info.serialNumber();
++                break;
++            }
++        }
++    }
++
++    FT_HANDLE handle = nullptr;
++    if (!target.isEmpty() && gFtOpenEx != nullptr) {
++        const QByteArray name = target.toLatin1();
++        const FT_STATUS status = gFtOpenEx(const_cast<char*>(name.constData()),
++                                           kFtOpenBySerial, &handle);
++        if (status != 0) {
++            handle = nullptr;
++        }
++    }
++    if (handle == nullptr && gFtOpen != nullptr) {
++        for (int index = 0; index < 4 && handle == nullptr; ++index) {
++            if (gFtOpen(index, &handle) != 0) {
++                handle = nullptr;
++            }
++        }
++    }
++    if (handle == nullptr) {
++        return false;
++    }
++
++    gFtSetBaud(handle, 115200);
++    gFtSetData(handle, 8, 0, 0);
++    gFtSetTimeouts(handle, 100, 100);
++    gFtPurge(handle, kFtPurgeRxTx);
++    m_ftHandle = handle;
++    m_serial = target.isEmpty() ? QStringLiteral("WN-2") : target;
++    m_buffer.clear();
++    m_haveFrame = false;
++    m_retryTimer.stop();
++    setStatus(tr("%1 (USB D2XX): connected").arg(m_serial));
++    m_pollTimer.start();
++    m_txTimer.start();
++    return true;
++}
++
++void WaveNodeUsb::closeD2xx()
++{
++    if (m_ftHandle == nullptr) {
++        return;
++    }
++    m_pollTimer.stop();
++    if (gFtClose != nullptr) {
++        gFtClose(m_ftHandle);
++    }
++    m_ftHandle = nullptr;
++}
++
++void WaveNodeUsb::pollD2xx()
++{
++    if (m_ftHandle == nullptr || gFtGetQueue == nullptr) {
++        return;
++    }
++    unsigned long available = 0;
++    if (gFtGetQueue(m_ftHandle, &available) != 0 || available == 0) {
++        return;
++    }
++    QByteArray chunk(int(std::min<unsigned long>(available, 65536)), 0);
++    unsigned long got = 0;
++    if (gFtRead(m_ftHandle, chunk.data(), unsigned long(chunk.size()), &got) != 0 || got == 0) {
++        return;
++    }
++    m_buffer.append(chunk.constData(), int(got));
++    processBuffer();
++}
++#endif
+diff --git a/src/wavenode/WaveNodeUsb.h b/src/wavenode/WaveNodeUsb.h
+new file mode 100644
+index 000000000..e7432528e
+--- /dev/null
++++ b/src/wavenode/WaveNodeUsb.h
+@@ -0,0 +1,115 @@
++#pragma once
++// WaveNode 2026.12.11 (WD5Y) - direct USB reader for the WaveNode WN-2.
++//
++// Reads the 64-byte status packets from the WN-2's FTDI interface (virtual
++// COM port) and writes the 14-byte control packet, per
++// "Description of WaveNode USB Data Format Rev.3" and POWER_CAL_3.
++// Ported from the vendor WN_Demo direct-COM reader; no WN2 program and no
++// Windows messages are used.
++#include <QByteArray>
++#include <QObject>
++#include <QSerialPort>
++#include <QString>
++#include <QTimer>
++#include <QVector>
++
++#ifdef Q_OS_WIN
++#include <windows.h>
++#endif
++
++struct WaveNodeReadings {
++    double fwdPeakW[4]{};
++    double fwdAvgW[4]{};
++    double refPeakW[4]{};
++    double refAvgW[4]{};
++    double swr[4]{};
++    bool swrValid[4]{};
++    double dcVolts = 0.0;
++    double dcAmps = 0.0;
++    double auxVolts[4]{};
++    double tempC[2]{};
++    double tempF[2]{};
++    int logicIn = 0;
++    int bandCode = 0;
++    QString bandName;
++    bool swrTrip = false;
++    bool swrProtect = true;
++    int sensorTypes = 0;
++    int firmware = 0;
++    bool valid = false;
++};
++
++class WaveNodeUsb : public QObject {
++    Q_OBJECT
++public:
++    explicit WaveNodeUsb(QObject* parent = nullptr);
++
++    // Opens the port (VID 0403 / PID B028 when name is empty) and starts
++    // reading. Safe to call while the hardware is off: it retries.
++    void start(const QString& portName = QString());
++    void stop();
++    bool isOpen() const;
++    QString portName() const;
++    QString status() const { return m_status; }
++
++    void setOutputs(int mask);
++    void resetSwr();
++    void setSwrProtect(bool on);
++    void setDoubleUpdateRate(bool on);
++    // Output-spectrum fast sampling (1050-byte AA FF 55 frames).
++    void setScopeEnabled(bool on);
++    void setScopeChannel(int channel); // 0 = sensor #1, 1 = sensor #2
++    void setScopeRange(int range);     // 0 low, 1 middle, 2 high byte
++
++signals:
++    void readingsChanged(const WaveNodeReadings& readings);
++    void statusChanged(const QString& status);
++    void fastSamples(const QVector<quint8>& samples, int channel);
++
++private slots:
++    void onReadyRead();
++    void retryOpen();
++    void sendHostPacket();
++
++private:
++    static QString findWaveNodePort();
++    bool openPort(const QString& name);
++    bool loadD2xx();
++    bool openD2xx(const QString& serial);
++    void closeD2xx();
++    void pollD2xx();
++    bool writeBytes(const char* data, int size);
++    void setStatus(const QString& text);
++    void processBuffer();
++    void parseFrame(const unsigned char* frame);
++    void parseFastFrame(const unsigned char* frame);
++    static unsigned int read12(const unsigned char* p);
++    static double rawToWatts(unsigned int raw, int sensor, unsigned char sensorTypes);
++    static double computeSwr(unsigned int rawFwd, unsigned int rawRef, double fwdWatts);
++
++    QSerialPort m_port;
++    QTimer m_txTimer;
++    QTimer m_retryTimer;
++    QByteArray m_buffer;
++    unsigned char m_lastFrame[64]{};
++    bool m_haveFrame = false;
++    QString m_status;
++    WaveNodeReadings m_last;
++    int m_counter = 0;
++    int m_outputs = 0;
++    bool m_resetPulse = false;
++    bool m_swrProtect = true;
++    bool m_doubleRate = true;
++    bool m_scope = false;
++    int m_scopeChannel = 1;
++    int m_scopeRange = 0;
++    int m_statusFrames = 0;
++    int m_fastFrames = 0;
++
++#ifdef Q_OS_WIN
++    HMODULE m_ftdiModule = nullptr;
++    void* m_ftHandle = nullptr;
++    QString m_serial;
++    QTimer m_pollTimer;
++#endif
++};
+diff --git a/src/wavenode/main.cpp b/src/wavenode/main.cpp
+new file mode 100644
+index 000000000..ca1f45ee1
+--- /dev/null
++++ b/src/wavenode/main.cpp
+@@ -0,0 +1,1373 @@
++// WaveNode 2026.12.11 (WD5Y) - independent WaveNode WN-2 monitor.
++//
++// Own executable, settings and installer; no Nereus runtime, DLLs or helper
++// process. Reads the WN-2 directly over FTDI D2XX (COM fallback) and shows the
++// same panel layout as the Nereus WaveNode container. Items can be moved and
++// resized in Edit mode; the layout is saved with the app.
++#include "WaveNodeUsb.h"
++
++#include <QApplication>
++#include <QCheckBox>
++#include <QComboBox>
++#include <QDialog>
++#include <QDialogButtonBox>
++#include <QDoubleSpinBox>
++#include <QFormLayout>
++#include <QFont>
++#include <QLabel>
++#include <QLineEdit>
++#include <QMainWindow>
++#include <QMouseEvent>
++#include <QPainter>
++#include <QPainterPath>
++#include <QPushButton>
++#include <QSettings>
++#include <QTimer>
++#include <QVBoxLayout>
++#include <QtMath>
++#include <algorithm>
++
++namespace {
++
++constexpr int kPanelW = 1120;
++constexpr int kPanelH = 400;
++constexpr int kHeaderH = 26;
++
++QString watts(double value)
++{
++    if (value >= 100.0) {
++        return QString::number(value, 'f', 0);
++    }
++    if (value >= 10.0) {
++        return QString::number(value, 'f', 1);
++    }
++    return QString::number(value, 'f', 2);
++}
++
++QString tempText(double c, bool fahrenheit)
++{
++    return fahrenheit ? QString::number(c * 9.0 / 5.0 + 32.0, 'f', 1)
++                      : QString::number(c, 'f', 1);
++}
++
++void fftInPlace(QVector<double>& re, QVector<double>& im)
++{
++    const int n = re.size();
++    for (int i = 1, j = 0; i < n; ++i) {
++        int bit = n >> 1;
++        for (; j & bit; bit >>= 1) {
++            j ^= bit;
++        }
++        j ^= bit;
++        if (i < j) {
++            std::swap(re[i], re[j]);
++            std::swap(im[i], im[j]);
++        }
++    }
++    for (int len = 2; len <= n; len <<= 1) {
++        const double angle = -2.0 * M_PI / double(len);
++        const double wlenRe = std::cos(angle);
++        const double wlenIm = std::sin(angle);
++        for (int i = 0; i < n; i += len) {
++            double wRe = 1.0;
++            double wIm = 0.0;
++            for (int k = 0; k < len / 2; ++k) {
++                const int u = i + k;
++                const int v = i + k + len / 2;
++                const double vRe = re[v] * wRe - im[v] * wIm;
++                const double vIm = re[v] * wIm + im[v] * wRe;
++                re[v] = re[u] - vRe;
++                im[v] = im[u] - vIm;
++                re[u] += vRe;
++                im[u] += vIm;
++                const double nextRe = wRe * wlenRe - wIm * wlenIm;
++                wIm = wRe * wlenIm + wIm * wlenRe;
++                wRe = nextRe;
++            }
++        }
++    }
++}
++
++} // namespace
++
++// Output cleanliness for voice/CW/AM: the worst component outside the
++// transmit passband, relative to the strongest in-band component. Unlike
++// IMD3 this needs no two-tone test, so it works on speech.
++struct SpectrumQuality {
++    bool valid = false;
++    double shoulderDb = 0.0;
++    double worstHz = 0.0;
++    double inLowHz = 150.0;
++    double inHighHz = 2850.0;
++};
++
++// Two-tone third-order products, dBc relative to the stronger tone.
++struct SpectrumImd3 {
++    bool valid = false;
++    double worstDb = 0.0;
++    double lowHz = 0.0;
++    double highHz = 0.0;
++    bool lowVisible = false;
++    bool highVisible = false;
++};
++
++class WaveNodeFace : public QWidget {
++    Q_OBJECT
++public:
++    enum Kind {
++        GaugeIn, GaugeOut,
++        Temp1C, Temp1F, Temp2C, Temp2F,
++        TextSwr, TextPwr, TextBand, TextInfo,
++        ButtonAmp, ButtonStby, ButtonLo, ButtonPwr,
++        ButtonHold, ButtonPeakAvg, ButtonProtect, ButtonReset,
++        SpectrumButton, SpectrumPanel
++    };
++    struct Item {
++        QString id;
++        Kind kind;
++        QRectF def;
++        QRectF rect;
++        bool visible = true;
++        int sensor = -1;          // gauges: 0..3, -1 = kind default
++        bool autoScale = true;    // gauge max follows the WN-2 sensor type
++        double maxWatts = 2000.0; // fixed scale when autoScale is off
++        QString title;
++    };
++
++    explicit WaveNodeFace(QWidget* parent = nullptr)
++        : QWidget(parent)
++    {
++        setMinimumSize(700, 300);
++        setAutoFillBackground(false);
++        setFocusPolicy(Qt::StrongFocus);
++        setMouseTracking(true);
++
++        m_status = new QLabel(this);
++        m_status->setStyleSheet(QStringLiteral("color:#7fe07f;font:600 10px 'Segoe UI';"));
++        m_status->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
++        m_status->setText(tr("WaveNode not found"));
++
++        {
++            QSettings settings(QStringLiteral("WD5Y"), QStringLiteral("WaveNode"));
++            m_classic = settings.value(QStringLiteral("panel/style"),
++                                       QStringLiteral("modern"))
++                            .toString().compare(QLatin1String("classic"),
++                                                Qt::CaseInsensitive) == 0;
++            m_meterClassic = settings.value(QStringLiteral("panel/meters"),
++                                            m_classic ? QStringLiteral("classic")
++                                                      : QStringLiteral("modern"))
++                                 .toString().compare(QLatin1String("classic"),
++                                                     Qt::CaseInsensitive) == 0;
++            // The balanced Classic/Modern geometry replaced the earlier
++            // single-layout positions. Drop those once so every installed
++            // copy opens with the current geometry.
++            constexpr int kLayoutVersion = 2;
++            if (settings.value(QStringLiteral("panel/layoutVersion"), 1).toInt()
++                < kLayoutVersion) {
++                settings.remove(QStringLiteral("layout"));
++                settings.setValue(QStringLiteral("panel/layoutVersion"), kLayoutVersion);
++            }
++        }
++        buildItems();
++        loadLayout();
++        if (m_classic) {
++            m_status->setStyleSheet(QStringLiteral("color:#ffd24a;font:600 10px 'Segoe UI';"));
++        }
++
++        const QString toolStyle = QStringLiteral(
++            "QPushButton{background:#1d2733;border:1px solid #4a5a68;color:#cfe0d6;"
++            "font:600 10px 'Segoe UI';padding:2px 8px;border-radius:2px;}"
++            "QPushButton:hover{background:#26343f;}"
++            "QPushButton:checked{background:#1d5a2a;border-color:#3fbf5a;color:#fff;}");
++        m_editButton = new QPushButton(tr("Edit"), this);
++        m_editButton->setCheckable(true);
++        m_editButton->setStyleSheet(toolStyle);
++        m_editButton->setToolTip(tr("Move and resize the items; right-click is not needed"));
++        connect(m_editButton, &QPushButton::toggled, this, [this](bool on) {
++            m_edit = on;
++            setCursor(on ? Qt::PointingHandCursor : Qt::ArrowCursor);
++            update();
++        });
++        m_resetButton = new QPushButton(tr("Reset"), this);
++        m_resetButton->setStyleSheet(toolStyle);
++        m_resetButton->setToolTip(tr("Reset item positions and sizes"));
++        connect(m_resetButton, &QPushButton::clicked, this, [this] {
++            for (Item& item : m_items) {
++                item.rect = item.def;
++            }
++            saveLayout();
++            update();
++        });
++
++        m_styleBox = new QComboBox(this);
++        m_styleBox->addItem(tr("Modern"), QStringLiteral("modern"));
++        m_styleBox->addItem(tr("Classic"), QStringLiteral("classic"));
++        m_styleBox->setCurrentIndex(m_classic ? 1 : 0);
++        m_styleBox->setStyleSheet(QStringLiteral(
++            "QComboBox{background:#1d2733;border:1px solid #4a5a68;color:#cfe0d6;"
++            "font:600 10px 'Segoe UI';padding:1px 6px;border-radius:2px;}"
++            "QComboBox QAbstractItemView{background:#1d2733;color:#cfe0d6;"
++            "selection-background-color:#1d5a2a;}"));
++        m_styleBox->setToolTip(tr("Modern is the WaveNode 2026.12.11 face; "
++                                  "Classic is the Nereus container face. "
++                                  "Each keeps its own item layout."));
++        connect(m_styleBox, &QComboBox::currentIndexChanged, this, [this](int index) {
++            const QString style = index == 1 ? QStringLiteral("classic")
++                                             : QStringLiteral("modern");
++            QSettings settings(QStringLiteral("WD5Y"), QStringLiteral("WaveNode"));
++            settings.setValue(QStringLiteral("panel/style"), style);
++            m_classic = index == 1;
++            m_status->setStyleSheet(m_classic
++                ? QStringLiteral("color:#ffd24a;font:600 10px 'Segoe UI';")
++                : QStringLiteral("color:#7fe07f;font:600 10px 'Segoe UI';"));
++            buildItems();
++            loadLayout();
++            update();
++        });
++
++        m_meterBox = new QComboBox(this);
++        m_meterBox->addItem(tr("Round meters"), QStringLiteral("modern"));
++        m_meterBox->addItem(tr("Cross meters"), QStringLiteral("classic"));
++        m_meterBox->setCurrentIndex(m_meterClassic ? 1 : 0);
++        m_meterBox->setStyleSheet(QStringLiteral(
++            "QComboBox{background:#1d2733;border:1px solid #4a5a68;color:#cfe0d6;"
++            "font:600 10px 'Segoe UI';padding:1px 6px;border-radius:2px;}"
++            "QComboBox QAbstractItemView{background:#1d2733;color:#cfe0d6;"
++            "selection-background-color:#1d5a2a;}"));
++        m_meterBox->setToolTip(tr("Change only the meter faces. The panel layout, "
++                                  "temperature bars, text and buttons stay put."));
++        connect(m_meterBox, &QComboBox::currentIndexChanged, this, [this](int index) {
++            const QString meters = index == 1 ? QStringLiteral("classic")
++                                              : QStringLiteral("modern");
++            QSettings settings(QStringLiteral("WD5Y"), QStringLiteral("WaveNode"));
++            settings.setValue(QStringLiteral("panel/meters"), meters);
++            m_meterClassic = index == 1;
++            update();
++        });
++    }
++
++    void setReadings(const WaveNodeReadings& r)
++    {
++        m_live = r;
++        if (!m_hold) { m_r = r; }
++        if (!m_protectInit) {
++            m_protect = r.swrProtect;
++            m_protectInit = true;
++        }
++        update();
++    }
++    void setStatusText(const QString& text) { m_status->setText(text); }
++
++    void setFastSamples(const QVector<quint8>& samples, int channel)
++    {
++        Q_UNUSED(channel);
++        if (samples.size() < 512) {
++            return;
++        }
++        constexpr int fftSize = 2048;
++        const int count = qMin(1024, samples.size());
++        double mean = 0.0;
++        for (int i = 0; i < count; ++i) {
++            mean += samples[i];
++        }
++        mean /= double(count);
++
++        QVector<double> re(fftSize, 0.0);
++        QVector<double> im(fftSize, 0.0);
++        for (int i = 0; i < count; ++i) {
++            const double window = 0.5 * (1.0 - std::cos(2.0 * M_PI * i / double(count - 1)));
++            re[i] = (double(samples[i]) - mean) * window;
++        }
++        fftInPlace(re, im);
++
++        QVector<double> mags(fftSize / 2);
++        double peakMag = 0.0;
++        int peakBin = 0;
++        for (int i = 0; i < mags.size(); ++i) {
++            mags[i] = std::hypot(re[i], im[i]);
++            if (i > 0 && mags[i] > peakMag) {
++                peakMag = mags[i];
++                peakBin = i;
++            }
++        }
++        if (peakMag <= 0.0) {
++            m_spectrumDb.fill(m_floorDb, mags.size());
++            m_accumDb = m_spectrumDb;
++            m_accumCount = 1;
++            m_peakHz = 0.0;
++            m_quality = SpectrumQuality{};
++            m_imd3 = SpectrumImd3{};
++            m_haveSpectrum = true;
++            update();
++            return;
++        }
++        QVector<double> db(mags.size());
++        for (int i = 0; i < mags.size(); ++i) {
++            db[i] = std::max(m_floorDb, 20.0 * std::log10(std::max(1e-12, mags[i] / peakMag)));
++        }
++        if (m_accumDb.size() != db.size() || m_accumCount == 0) {
++            m_accumDb = db;
++            m_accumCount = 1;
++            m_spectrumDb = db;
++        } else {
++            for (int i = 0; i < db.size(); ++i) {
++                m_accumDb[i] += db[i];
++            }
++            ++m_accumCount;
++            if (m_accumCount >= m_averageFrames) {
++                for (int i = 0; i < db.size(); ++i) {
++                    m_spectrumDb[i] = m_accumDb[i] / double(m_accumCount);
++                }
++                m_accumDb = m_spectrumDb;
++                m_accumCount = 1;
++            }
++        }
++        const double binHz = m_sampleRate / double(fftSize);
++        m_peakHz = peakBin <= fftSize / 2 ? peakBin * binHz : (peakBin - fftSize) * binHz;
++        analyzeSpectrum();
++        m_haveSpectrum = true;
++        update();
++    }
++
++    void resizeEvent(QResizeEvent*) override { layoutTools(); }
++    void showEvent(QShowEvent*) override { layoutTools(); }
++
++signals:
++    void outputsChanged(int mask);
++    void protectChanged(bool on);
++    void swrResetRequested();
++    void spectrumToggled(bool on);
++
++protected:
++    void paintEvent(QPaintEvent*) override
++    {
++        QPainter p(this);
++        p.setRenderHint(QPainter::Antialiasing);
++        p.fillRect(rect(), m_classic ? QColor(0x11, 0x11, 0x11)
++                                     : QColor(0x06, 0x0a, 0x08));
++
++        m_scale = std::min(width() / double(kPanelW), height() / double(kPanelH));
++        m_origin = QPointF((width() - kPanelW * m_scale) / 2.0,
++                           (height() - kPanelH * m_scale) / 2.0);
++        p.translate(m_origin);
++        p.scale(m_scale, m_scale);
++
++        p.fillRect(QRectF(0, 0, kPanelW, kPanelH),
++                   m_classic ? QColor(0x1b, 0x1b, 0x1b)
++                             : QColor(0x06, 0x0a, 0x08));
++        p.setPen(QPen(m_classic ? QColor(0x40, 0x40, 0x40)
++                                : QColor(0x2f, 0x3f, 0x35), 1));
++        p.drawRect(QRectF(0, 0, kPanelW, kPanelH).adjusted(0, 0, -1, -1));
++
++        p.fillRect(QRectF(0, 0, kPanelW, kHeaderH),
++                   m_classic ? QColor(0x10, 0x10, 0x10)
++                             : QColor(0x10, 0x18, 0x14));
++        p.setPen(m_classic ? QColor(0xff, 0xd2, 0x4a)
++                           : QColor(0x9f, 0xd0, 0xaf));
++        p.setFont(QFont(QStringLiteral("Segoe UI"), 9, QFont::DemiBold));
++        p.drawText(QRectF(10, 0, 400, kHeaderH), Qt::AlignLeft | Qt::AlignVCenter,
++                   m_classic ? QStringLiteral("WAVENODE  CLASSIC")
++                             : QStringLiteral("WAVENODE  2026.12.11"));
++
++        const bool have = m_r.valid;
++        for (const Item& item : m_items) {
++            if (!item.visible) {
++                continue;
++            }
++            if (item.kind == SpectrumPanel && !m_spectrumOn) {
++                continue;
++            }
++            p.save();
++            applyTransform(p, item);
++            drawItem(p, item, have);
++            p.restore();
++        }
++
++        if (m_edit) {
++            p.setBrush(Qt::NoBrush);
++            for (const Item& item : m_items) {
++                if (!item.visible) {
++                    continue;
++                }
++                p.setPen(QPen(item.id == m_selected
++                                  ? QColor(0xff, 0xd0, 0x40) : QColor(0x50, 0x8a, 0x6a),
++                              item.id == m_selected ? 1.6 : 1.0,
++                              Qt::DashLine));
++                p.drawRect(item.rect);
++                p.fillRect(QRectF(item.rect.right() - 9, item.rect.bottom() - 9, 9, 9),
++                           QColor(0xff, 0xd0, 0x40));
++            }
++        }
++    }
++
++    void mousePressEvent(QMouseEvent* event) override
++    {
++        const QPointF pos = logicalPos(event->position());
++        if (event->button() == Qt::RightButton) {
++            for (int i = m_items.size() - 1; i >= 0; --i) {
++                Item& item = m_items[i];
++                if (!item.visible || !item.rect.contains(pos)) {
++                    continue;
++                }
++                if (item.kind == GaugeIn || item.kind == GaugeOut) {
++                    editGauge(item);
++                }
++                return;
++            }
++            return;
++        }
++        if (event->button() != Qt::LeftButton) {
++            return;
++        }
++        if (m_edit) {
++            for (int i = m_items.size() - 1; i >= 0; --i) {
++                Item& item = m_items[i];
++                if (!item.visible || !item.rect.contains(pos)) {
++                    continue;
++                }
++                m_selected = item.id;
++                m_dragIndex = i;
++                m_dragStart = pos;
++                m_dragRect = item.rect;
++                const QPointF corner(item.rect.right(), item.rect.bottom());
++                m_resizing = (pos - corner).manhattanLength() < 18.0;
++                update();
++                return;
++            }
++            m_selected.clear();
++            update();
++            return;
++        }
++
++        for (int i = m_items.size() - 1; i >= 0; --i) {
++            const Item& item = m_items[i];
++            if (!item.visible || item.kind == SpectrumPanel || !item.rect.contains(pos)) {
++                continue;
++            }
++            switch (item.kind) {
++            case ButtonAmp: case ButtonStby: case ButtonLo: case ButtonPwr: {
++                const int bit = int(item.kind) - int(ButtonAmp);
++                m_outputMask ^= (1 << bit);
++                emit outputsChanged(m_outputMask);
++                update();
++                return;
++            }
++            case ButtonHold:
++                m_hold = !m_hold;
++                if (!m_hold) { m_r = m_live; }
++                update();
++                return;
++            case ButtonPeakAvg:
++                m_peakAvg = !m_peakAvg;
++                update();
++                return;
++            case ButtonProtect:
++                m_protect = !m_protect;
++                emit protectChanged(m_protect);
++                update();
++                return;
++            case ButtonReset:
++                emit swrResetRequested();
++                update();
++                return;
++            case SpectrumButton:
++                m_spectrumOn = !m_spectrumOn;
++                emit spectrumToggled(m_spectrumOn);
++                update();
++                return;
++            default:
++                break;
++            }
++        }
++    }
++
++    void mouseMoveEvent(QMouseEvent* event) override
++    {
++        if (!m_edit || m_dragIndex < 0) {
++            return;
++        }
++        const QPointF pos = logicalPos(event->position());
++        const QPointF delta = pos - m_dragStart;
++        Item& item = m_items[m_dragIndex];
++        if (m_resizing) {
++            item.rect.setWidth(std::max(40.0, m_dragRect.width() + delta.x()));
++            item.rect.setHeight(std::max(20.0, m_dragRect.height() + delta.y()));
++        } else {
++            item.rect.moveTopLeft(m_dragRect.topLeft() + delta);
++        }
++        update();
++    }
++
++    void mouseReleaseEvent(QMouseEvent*) override
++    {
++        if (m_dragIndex >= 0) {
++            saveLayout();
++            m_dragIndex = -1;
++            m_resizing = false;
++        }
++    }
++
++private:
++    static void applyTransform(QPainter& p, const Item& item)
++    {
++        if (item.def.width() <= 0.0 || item.def.height() <= 0.0) {
++            return;
++        }
++        p.translate(item.rect.x(), item.rect.y());
++        p.scale(item.rect.width() / item.def.width(),
++                item.rect.height() / item.def.height());
++        p.translate(-item.def.x(), -item.def.y());
++    }
++
++    QPointF logicalPos(const QPointF& widgetPos) const
++    {
++        if (m_scale <= 0.0) {
++            return widgetPos;
++        }
++        return (widgetPos - m_origin) / m_scale;
++    }
++
++    void layoutTools()
++    {
++        const double scale = std::min(width() / double(kPanelW), height() / double(kPanelH));
++        const double ox = (width() - kPanelW * scale) / 2.0;
++        const double oy = (height() - kPanelH * scale) / 2.0;
++        const auto place = [&](QWidget* w, const QRectF& logical) {
++            w->setGeometry(int(ox + logical.x() * scale), int(oy + logical.y() * scale),
++                           int(logical.width() * scale), int(logical.height() * scale));
++        };
++        place(m_editButton, QRectF(kPanelW - 132, 2, 60, 20));
++        place(m_resetButton, QRectF(kPanelW - 68, 2, 60, 20));
++        place(m_styleBox, QRectF(kPanelW - 300, 2, 150, 20));
++        place(m_meterBox, QRectF(kPanelW - 440, 2, 132, 20));
++        m_status->setGeometry(int(ox + 430 * scale), int(oy + 6 * scale),
++                              int((kPanelW - 880) * scale), int(16 * scale));
++    }
++
++    void buildItems()
++    {
++        const QRectF gaugeIn = m_classic ? QRectF(40, 30, 270, 270)
++                                         : QRectF(107, 107, 196, 196);
++        const QRectF gaugeOut = m_classic ? QRectF(810, 30, 270, 270)
++                                          : QRectF(817, 107, 196, 196);
++        // The housekeeping buttons are the same set on both faces; only the
++        // row moves (top centre in Classic, under the amp row in Modern).
++        const QRectF hold = m_classic ? QRectF(365, 36, 90, 24)
++                                      : QRectF(364, 40, 92, 24);
++        const QRectF peakAvg = m_classic ? QRectF(463, 36, 90, 24)
++                                         : QRectF(464, 40, 92, 24);
++        const QRectF protect = m_classic ? QRectF(561, 36, 100, 24)
++                                         : QRectF(564, 40, 92, 24);
++        const QRectF reset = m_classic ? QRectF(669, 36, 86, 24)
++                                       : QRectF(664, 40, 92, 24);
++        m_items = {
++            {QStringLiteral("gaugeIn"),  GaugeIn,  gaugeIn, QRectF(), true},
++            {QStringLiteral("gaugeOut"), GaugeOut, gaugeOut, QRectF(), true},
++            {QStringLiteral("temp1c"),   Temp1C,   QRectF(60, 316, 112, 58),   QRectF(), true},
++            {QStringLiteral("temp1f"),   Temp1F,   QRectF(180, 316, 112, 58),  QRectF(), true},
++            {QStringLiteral("temp2c"),   Temp2C,   QRectF(828, 316, 112, 58),  QRectF(), true},
++            {QStringLiteral("temp2f"),   Temp2F,   QRectF(948, 316, 112, 58),  QRectF(), true},
++            {QStringLiteral("textSwr"),  TextSwr,  QRectF(310, 120, 500, 26),  QRectF(), true},
++            {QStringLiteral("textPwr"),  TextPwr,  QRectF(310, 148, 500, 20),  QRectF(), true},
++            {QStringLiteral("textBand"), TextBand, QRectF(310, 174, 500, 20),  QRectF(), true},
++            {QStringLiteral("textInfo"), TextInfo, QRectF(310, 212, 500, 16),  QRectF(), true},
++            {QStringLiteral("amp"),      ButtonAmp,  QRectF(364, 300, 92, 24), QRectF(), true},
++            {QStringLiteral("stby"),     ButtonStby, QRectF(464, 300, 92, 24), QRectF(), true},
++            {QStringLiteral("lo"),       ButtonLo,   QRectF(564, 300, 92, 24), QRectF(), true},
++            {QStringLiteral("pwr"),      ButtonPwr,  QRectF(664, 300, 92, 24), QRectF(), true},
++            {QStringLiteral("hold"),     ButtonHold, hold, QRectF(), true},
++            {QStringLiteral("peakAvg"),  ButtonPeakAvg, peakAvg, QRectF(), true},
++            {QStringLiteral("protect"),  ButtonProtect, protect, QRectF(), true},
++            {QStringLiteral("swrReset"), ButtonReset, reset, QRectF(), true},
++            {QStringLiteral("spectrumButton"), SpectrumButton, QRectF(310, 88, 500, 24), QRectF(), true},
++            {QStringLiteral("spectrumPanel"),  SpectrumPanel,  QRectF(310, 118, 500, 150), QRectF(), true},
++        };
++        for (Item& item : m_items) {
++            item.rect = item.def;
++            if (item.kind == GaugeIn) {
++                item.sensor = 0;
++                item.title = QStringLiteral("Amp-In");
++                item.autoScale = !m_classic;
++                item.maxWatts = 50.0;
++            } else if (item.kind == GaugeOut) {
++                item.sensor = 1;
++                item.title = QStringLiteral("Amp-Out");
++                item.autoScale = !m_classic;
++                item.maxWatts = 1500.0;
++            }
++        }
++    }
++
++    QString styleKey() const { return m_classic ? QStringLiteral("classic")
++                                               : QStringLiteral("modern"); }
++
++    double autoMaxWatts(int sensor) const
++    {
++        // POWER_CAL_3: P = coef * V^2 at the 3.68 V detector reference.
++        const int type = (m_r.sensorTypes >> (sensor * 2)) & 0x03;
++        const double coef = type == 1 ? 800.0 : (type == 2 ? 5.0 : 200.0);
++        const double max = coef * 3.68 * 3.68;
++        return max < 100.0 ? std::round(max) : std::round(max / 100.0) * 100.0;
++    }
++
++    void editGauge(Item& item)
++    {
++        QDialog dialog(this);
++        dialog.setWindowTitle(tr("Meter scale"));
++        auto* form = new QFormLayout(&dialog);
++        auto* sensor = new QComboBox(&dialog);
++        for (int i = 0; i < 4; ++i) {
++            sensor->addItem(tr("Sensor %1").arg(i + 1), i);
++        }
++        sensor->setCurrentIndex(std::clamp(item.sensor < 0 ? 0 : item.sensor, 0, 3));
++        auto* title = new QLineEdit(item.title, &dialog);
++        auto* autoScale = new QCheckBox(tr("Follow the sensor type (auto full scale)"), &dialog);
++        autoScale->setChecked(item.autoScale);
++        auto* maxWatts = new QDoubleSpinBox(&dialog);
++        maxWatts->setRange(1.0, 20000.0);
++        maxWatts->setDecimals(0);
++        maxWatts->setValue(item.maxWatts);
++        maxWatts->setSuffix(tr(" W"));
++        maxWatts->setEnabled(!item.autoScale);
++        connect(autoScale, &QCheckBox::toggled, maxWatts, [maxWatts](bool on) {
++            maxWatts->setEnabled(!on);
++        });
++        form->addRow(tr("Input"), sensor);
++        form->addRow(tr("Title"), title);
++        form->addRow(QString(), autoScale);
++        form->addRow(tr("Full scale"), maxWatts);
++        auto* hint = new QLabel(tr("Auto: HF-1/UHF-1 ~2700 W, 8 KW ~10800 W, LP-1 ~68 W "
++                                   "from the WN-2 sensor type."), &dialog);
++        hint->setWordWrap(true);
++        form->addRow(hint);
++        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
++        form->addRow(buttons);
++        connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
++        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
++        if (dialog.exec() != QDialog::Accepted) {
++            return;
++        }
++        item.sensor = sensor->currentData().toInt();
++        item.title = title->text();
++        item.autoScale = autoScale->isChecked();
++        item.maxWatts = maxWatts->value();
++        saveLayout();
++        update();
++    }
++
++    void loadLayout()
++    {
++        QSettings settings(QStringLiteral("WD5Y"), QStringLiteral("WaveNode"));
++        for (Item& item : m_items) {
++            QString value = settings.value(QStringLiteral("layout/") + styleKey()
++                                           + QLatin1Char('/') + item.id).toString();
++            if (value.isEmpty() && !m_classic) {
++                // Layouts saved before the style switch keep working in Modern.
++                value = settings.value(QStringLiteral("layout/") + item.id).toString();
++            }
++            const QStringList parts = value.split(QLatin1Char(','));
++            if (parts.size() >= 4) {
++                item.rect = QRectF(parts.at(0).toDouble(), parts.at(1).toDouble(),
++                                   std::max(40.0, parts.at(2).toDouble()),
++                                   std::max(20.0, parts.at(3).toDouble()));
++            }
++            if (parts.size() >= 7) {
++                item.sensor = parts.at(4).toInt();
++                item.autoScale = parts.at(5).toInt() != 0;
++                item.maxWatts = std::max(1.0, parts.at(6).toDouble());
++            }
++            const QString title = settings.value(QStringLiteral("title/") + item.id).toString();
++            if (!title.isEmpty()) {
++                item.title = title;
++            }
++        }
++    }
++
++    void saveLayout()
++    {
++        QSettings settings(QStringLiteral("WD5Y"), QStringLiteral("WaveNode"));
++        for (const Item& item : m_items) {
++            settings.setValue(QStringLiteral("layout/") + styleKey() + QLatin1Char('/') + item.id,
++                              QStringLiteral("%1,%2,%3,%4,%5,%6,%7")
++                                  .arg(item.rect.x()).arg(item.rect.y())
++                                  .arg(item.rect.width()).arg(item.rect.height())
++                                  .arg(item.sensor)
++                                  .arg(item.autoScale ? 1 : 0)
++                                  .arg(item.maxWatts));
++            if (!item.title.isEmpty()) {
++                settings.setValue(QStringLiteral("title/") + item.id, item.title);
++            }
++        }
++    }
++
++    void drawItem(QPainter& p, const Item& item, bool have)
++    {
++        int sensor = item.sensor;
++        if (item.kind == GaugeIn || item.kind == GaugeOut) {
++            if (sensor < 0) {
++                sensor = item.kind == GaugeOut ? 1 : 0;
++            }
++            sensor = std::clamp(sensor, 0, 3);
++        } else {
++            sensor = 0;
++        }
++        const double fwd = have ? (m_peakAvg ? m_r.fwdAvgW[sensor]
++                                             : m_r.fwdPeakW[sensor]) : 0.0;
++        const double ref = have ? (m_peakAvg ? m_r.refAvgW[sensor]
++                                             : m_r.refPeakW[sensor]) : 0.0;
++        double swr = have ? m_r.swr[sensor] : 0.0;
++        if (have && m_peakAvg && fwd > 1.0 && ref > 0.0) {
++            const double rho = std::min(1.0, std::sqrt(ref / fwd));
++            swr = (1.0 + rho) / std::max(1e-6, 1.0 - rho);
++        }
++
++        switch (item.kind) {
++        case GaugeIn:
++        case GaugeOut: {
++            const double maxWatts = item.autoScale ? autoMaxWatts(sensor) : item.maxWatts;
++            const QString title = item.title.isEmpty()
++                ? (item.kind == GaugeOut ? QStringLiteral("Amp-Out") : QStringLiteral("Amp-In"))
++                : item.title;
++            if (m_meterClassic) {
++                drawCrossGauge(p, item.def, fwd, swr, ref, have, maxWatts, title);
++            } else {
++                drawGauge(p, item.def.center(), item.def.width() / 2, fwd, swr, ref, have,
++                          maxWatts, title);
++            }
++            break;
++        }
++        case Temp1C: drawTemp(p, item, 0, false, 100, QStringLiteral("Temp 1 C")); break;
++        case Temp1F: drawTemp(p, item, 0, true, 200, QStringLiteral("Temp 1 F")); break;
++        case Temp2C: drawTemp(p, item, 1, false, 100, QStringLiteral("Temp 2 C")); break;
++        case Temp2F: drawTemp(p, item, 1, true, 200, QStringLiteral("Temp 2 F")); break;
++        case TextSwr:
++            p.setFont(QFont(QStringLiteral("Segoe UI"), 15, QFont::Bold));
++            p.setPen(have && m_protect ? QColor(0xff, 0x8a, 0x20) : QColor(0xff, 0xa0, 0x30));
++            p.drawText(item.def, Qt::AlignCenter,
++                       have ? QStringLiteral("SWR OK %1").arg(QString::number(std::max(1.0, swr), 'f', 2))
++                            : QStringLiteral("SWR --"));
++            break;
++        case TextPwr:
++            p.setFont(QFont(QStringLiteral("Segoe UI"), 11, QFont::Bold));
++            p.setPen(QColor(0xff, 0xd0, 0x40));
++            p.drawText(item.def, Qt::AlignCenter,
++                       QStringLiteral("WN2 %1: %2")
++                           .arg(m_peakAvg ? QStringLiteral("Avg Pwr") : QStringLiteral("Pk Pwr"),
++                                watts(fwd)));
++            break;
++        case TextBand:
++            p.setFont(QFont(QStringLiteral("Segoe UI"), 11, QFont::Bold));
++            p.setPen(QColor(0xc8, 0xd8, 0x44));
++            p.drawText(item.def, Qt::AlignCenter,
++                       QStringLiteral("Amp Band  %1")
++                           .arg(have && !m_r.bandName.isEmpty() ? m_r.bandName
++                                                                : QStringLiteral("OFF")));
++            break;
++        case TextInfo: {
++            p.setFont(QFont(QStringLiteral("Segoe UI"), 8));
++            p.setPen(QColor(0x8a, 0x9a, 0x8e));
++            const QString text = have
++                ? QStringLiteral("DC %1 V   %2 A     Temp 1 %3 C / %4 F     Temp 2 %5 C / %6 F")
++                      .arg(m_r.dcVolts, 0, 'f', 1)
++                      .arg(m_r.dcAmps, 0, 'f', 1)
++                      .arg(tempText(m_r.tempC[0], false), tempText(m_r.tempC[0], true),
++                           tempText(m_r.tempC[1], false), tempText(m_r.tempC[1], true))
++                : QStringLiteral("Waiting for WaveNode USB data");
++            p.drawText(item.def, Qt::AlignCenter, text);
++            break;
++        }
++        case ButtonAmp: case ButtonStby: case ButtonLo: case ButtonPwr: {
++            const int bit = int(item.kind) - int(ButtonAmp);
++            const bool on = (m_outputMask & (1 << bit)) != 0;
++            const char* off[] = {"Amp-Off", "Stby", "Lo-Pwr", "Pwr-Off"};
++            const char* onText[] = {"Amp-On", "Rdy", "Hi-Pwr", "Pwr-On"};
++            drawButton(p, item.def, QString::fromLatin1(on ? onText[bit] : off[bit]), on);
++            break;
++        }
++        case ButtonHold:
++            drawButton(p, item.def, m_hold ? QStringLiteral("Hold On")
++                                           : QStringLiteral("Hold Off"), m_hold);
++            break;
++        case ButtonPeakAvg:
++            drawButton(p, item.def, m_peakAvg ? QStringLiteral("AVG")
++                                              : QStringLiteral("PK"), m_peakAvg);
++            break;
++        case ButtonProtect:
++            drawButton(p, item.def, m_protect ? QStringLiteral("Protect On")
++                                              : QStringLiteral("Protect Off"), m_protect);
++            break;
++        case ButtonReset:
++            drawButton(p, item.def, QStringLiteral("SWR Reset"), false);
++            break;
++        case SpectrumButton:
++            drawButton(p, item.def, QStringLiteral("Output Spectrum"), m_spectrumOn);
++            break;
++        case SpectrumPanel:
++            drawSpectrum(p, item.def);
++            break;
++        }
++    }
++
++    void drawCrossGauge(QPainter& p, const QRectF& face, double fwd, double swr,
++                        double ref, bool have, double maxWatts, const QString& title)
++    {
++        // Nereus cross-needle geometry: one pivot at the bottom centre, the
++        // forward-power arc sweeping up from the lower left and the SWR arc
++        // from the lower right; both meet at 12 o'clock.
++        p.fillRect(face, m_classic ? QColor(0x1e, 0x1e, 0x1e)
++                                   : QColor(0x0b, 0x14, 0x10));
++        const QPointF pivot(face.center().x(), face.top() + face.height() * 0.62);
++        const double radius = std::min(face.width() * 0.40, face.height() * 0.36);
++        const double powerStart = 200.0;
++        const double powerEnd = 90.0;
++        const double swrStart = -20.0;
++        const double swrEnd = 90.0;
++        const auto at = [&](double angle, double r) {
++            const double a = qDegreesToRadians(angle);
++            return QPointF(pivot.x() + std::cos(a) * r,
++                           pivot.y() - std::sin(a) * r);
++        };
++        const auto arc = [&](QPainter& painter, double from, double to, double r,
++                             const QColor& colour, double width) {
++            QPainterPath path;
++            constexpr int steps = 48;
++            for (int i = 0; i <= steps; ++i) {
++                const double angle = from + (to - from) * double(i) / steps;
++                const QPointF point = at(angle, r);
++                if (i == 0) { path.moveTo(point); } else { path.lineTo(point); }
++            }
++            painter.setPen(QPen(colour, width));
++            painter.drawPath(path);
++        };
++
++        const double swrRadius = radius - 12.0;
++        arc(p, powerStart, powerEnd, radius, QColor(0xd0, 0x40, 0x40), 2.6);
++        arc(p, swrStart, swrEnd, swrRadius, QColor(0x28, 0xa0, 0x3a), 2.6);
++
++        p.setFont(QFont(QStringLiteral("Segoe UI"), 7, QFont::DemiBold));
++        const auto powerT = [&](double t) { return powerStart + (powerEnd - powerStart) * t; };
++        const auto swrT = [&](double t) { return swrStart + (swrEnd - swrStart) * t; };
++        // Nereus inks a tick at every calibration point and labels only the
++        // sparse set (0/quarter/full, 1.0/1.5/2.0/2.5). Do the same.
++        for (int i = 0; i <= 40; ++i) {
++            const double t = double(i) / 40.0;
++            const double angle = powerT(t);
++            const bool major = (i % 10) == 0;
++            const QPointF outer = at(angle, radius + 2);
++            const QPointF inner = at(angle, radius - (major ? 7.0 : 3.0));
++            p.setPen(QPen(QColor(0xe0, 0x50, 0x40), major ? 1.6 : 1.0));
++            p.drawLine(inner, outer);
++            if (major) {
++                const QPointF label = at(angle, radius + 14);
++                p.setPen(QColor(0xf0, 0x90, 0x80));
++                p.drawText(QRectF(label.x() - 18, label.y() - 6, 36, 12),
++                           Qt::AlignCenter,
++                           QString::number(t * maxWatts, 'f', maxWatts < 100.0 ? 1 : 0));
++            }
++        }
++        for (int i = 0; i <= 30; ++i) {
++            const double value = 1.0 + i * 0.05;
++            const double t = double(i) / 30.0;
++            const double angle = swrT(t);
++            const bool major = (i % 10) == 0;
++            const QPointF outer = at(angle, swrRadius + 2);
++            const QPointF inner = at(angle, swrRadius - (major ? 7.0 : 3.0));
++            p.setPen(QPen(QColor(0x3a, 0xd0, 0x5a), major ? 1.6 : 1.0));
++            p.drawLine(inner, outer);
++            if (major) {
++                // Offset the label off the needle line so the SWR 1.0 reading
++                // does not sit under the needle at rest, and clear the face
++                // behind it so the value stays readable.
++                const QPointF label = at(angle + 7.0, swrRadius - 16);
++                const QRectF box(label.x() - 16, label.y() - 6, 32, 12);
++                p.fillRect(box, QColor(0x1e, 0x1e, 0x1e));
++                p.setPen(QColor(0x7f, 0xe0, 0x7f));
++                p.drawText(box, Qt::AlignCenter, QString::number(value, 'f', 1));
++            }
++        }
++
++        const double powerTValue = have && maxWatts > 0.0
++            ? std::clamp(fwd / maxWatts, 0.0, 1.0) : 0.0;
++        const double swrValue = have ? std::clamp((std::max(1.0, swr) - 1.0) / 1.5, 0.0, 1.0)
++                                     : 0.0;
++        p.setPen(QPen(QColor(0xe0, 0x50, 0x40), 2.4));
++        p.drawLine(pivot, at(powerT(powerTValue), radius - 4));
++        p.setPen(QPen(QColor(0x3a, 0xd0, 0x5a), 2.4));
++        p.drawLine(pivot, at(swrT(swrValue), swrRadius - 4));
++
++        p.setBrush(QColor(0x20, 0x24, 0x22));
++        p.setPen(QPen(QColor(0x6a, 0x7a, 0x6e), 1));
++        p.drawEllipse(pivot, 6, 6);
++
++        p.setFont(QFont(QStringLiteral("Segoe UI"), 7));
++        p.setPen(QColor(0xc8, 0xc8, 0xc8));
++        p.drawText(QRectF(face.left() + 6, face.bottom() - 58, face.width() - 12, 12),
++                   Qt::AlignCenter,
++                   QStringLiteral("RF %1W    REF %2W").arg(watts(fwd), watts(ref)));
++        p.setPen(QColor(0x9f, 0xe0, 0x9f));
++        p.drawText(QRectF(face.left() + 6, face.bottom() - 45, face.width() - 12, 12),
++                   Qt::AlignCenter,
++                   QStringLiteral("SWR %1")
++                       .arg(have && swr > 0.0 ? QString::number(swr, 'f', 2)
++                                              : QStringLiteral("--")));
++        p.setPen(QColor(0xf0, 0xf0, 0xf0));
++        p.setFont(QFont(QStringLiteral("Segoe UI"), 15, QFont::DemiBold));
++        p.drawText(QRectF(face.left() + 6, face.bottom() - 28, face.width() - 12, 22),
++                   Qt::AlignCenter, title);
++    }
++
++    void drawGauge(QPainter& p, const QPointF& c, double radius, double fwd,
++                   double swr, double ref, bool have, double maxWatts,
++                   const QString& title)
++    {
++        p.setPen(QPen(m_classic ? QColor(0x40, 0x40, 0x40) : QColor(0x3a, 0x4a, 0x40), 2));
++        p.setBrush(m_classic ? QColor(0x12, 0x12, 0x12) : QColor(0x0b, 0x14, 0x10));
++        p.drawEllipse(c, radius, radius);
++
++        const QRectF arcRect(c.x() - radius + 12, c.y() - radius + 12,
++                             (radius - 12) * 2, (radius - 12) * 2);
++        const auto angleFor = [](double value) {
++            const double t = std::clamp((value - 1.0) / 1.5, 0.0, 1.0);
++            return 225.0 - 270.0 * t;
++        };
++        p.setPen(QPen(QColor(0x28, 0x8a, 0x3a), 3));
++        p.drawArc(arcRect, int(angleFor(1.0) * 16), int(-(angleFor(1.0) - angleFor(1.5)) * 16));
++        p.setPen(QPen(QColor(0xd0, 0x40, 0x40), 3));
++        p.drawArc(arcRect, int(angleFor(1.5) * 16), int(-(angleFor(1.5) - angleFor(2.5)) * 16));
++
++        p.setFont(QFont(QStringLiteral("Segoe UI"), 8));
++        for (double t = 1.0; t <= 2.5001; t += 0.1) {
++            const double a = qDegreesToRadians(angleFor(t));
++            const QPointF outer(c.x() + std::cos(a) * (radius - 14),
++                                c.y() - std::sin(a) * (radius - 14));
++            const QPointF inner(c.x() + std::cos(a) * (radius - 22),
++                                c.y() - std::sin(a) * (radius - 22));
++            p.setPen(QColor(0x8a, 0x9a, 0x8e));
++            p.drawLine(inner, outer);
++            if (std::abs(t - std::round(t * 2) / 2.0) < 0.001) {
++                const QPointF label(c.x() + std::cos(a) * (radius - 38),
++                                    c.y() - std::sin(a) * (radius - 38));
++                p.setPen(QColor(0x9a, 0xaa, 0x9e));
++                p.drawText(QRectF(label.x() - 14, label.y() - 7, 28, 14),
++                           Qt::AlignCenter, QString::number(t, 'f', 1));
++            }
++        }
++
++        const double swrAngle = have ? angleFor(std::max(1.0, swr)) : angleFor(1.0);
++        const auto needle = [&](double angle, const QColor& color, double length) {
++            const double a = qDegreesToRadians(angle);
++            p.setPen(QPen(color, 2.4));
++            p.drawLine(c, QPointF(c.x() + std::cos(a) * length,
++                                  c.y() - std::sin(a) * length));
++        };
++        needle(swrAngle, QColor(0x3a, 0xd0, 0x5a), radius - 26);
++        const double powerT = have && maxWatts > 0.0
++            ? std::clamp(fwd / maxWatts, 0.0, 1.0) : 0.0;
++        needle(225.0 - 270.0 * (0.25 + 0.5 * powerT), QColor(0xe0, 0x50, 0x40), radius - 32);
++
++        p.setFont(QFont(QStringLiteral("Segoe UI"), 7, QFont::DemiBold));
++        for (int step = 0; step <= 4; ++step) {
++            const double t = step / 4.0;
++            const double a = qDegreesToRadians(157.5 - 135.0 * t);
++            const QPointF outer(c.x() + std::cos(a) * (radius + 5),
++                                c.y() - std::sin(a) * (radius + 5));
++            const QPointF inner(c.x() + std::cos(a) * (radius - 4),
++                                c.y() - std::sin(a) * (radius - 4));
++            p.setPen(QPen(QColor(0xe0, 0x50, 0x40), 2));
++            p.drawLine(inner, outer);
++            const QPointF label(c.x() + std::cos(a) * (radius + 20),
++                                c.y() - std::sin(a) * (radius + 20));
++            p.setPen(QColor(0xf0, 0x90, 0x80));
++            p.drawText(QRectF(label.x() - 20, label.y() - 6, 40, 12),
++                       Qt::AlignCenter,
++                       QString::number(step * maxWatts / 4.0, 'f', maxWatts < 100.0 ? 1 : 0));
++        }
++        p.setPen(QColor(0x3a, 0xd0, 0x5a));
++        p.drawText(QRectF(c.x() - 74, c.y() + 34, 40, 12), Qt::AlignLeft,
++                   QStringLiteral("SWR"));
++
++        p.setBrush(QColor(0x20, 0x24, 0x22));
++        p.setPen(QPen(QColor(0x6a, 0x7a, 0x6e), 1));
++        p.drawEllipse(c, 7, 7);
++
++        p.setPen(QColor(m_classic ? 0xff : 0xd6, m_classic ? 0xd2 : 0xf0,
++                        m_classic ? 0x4a : 0xd8));
++        p.setFont(QFont(QStringLiteral("Segoe UI"), 11, QFont::DemiBold));
++        p.drawText(QRectF(c.x() - 90, c.y() + 58, 180, 18), Qt::AlignCenter, title);
++        p.setFont(QFont(QStringLiteral("Segoe UI"), 8));
++        p.setPen(QColor(m_classic ? 0xe0 : 0xc0, m_classic ? 0xe0 : 0xd8,
++                        m_classic ? 0xe0 : 0xc4));
++        p.drawText(QRectF(c.x() - 92, c.y() + 76, 184, 14), Qt::AlignCenter,
++                   QStringLiteral("RF %1W   SWR %2   REF %3W")
++                       .arg(watts(fwd))
++                       .arg(have && swr > 0.0 ? QString::number(swr, 'f', 2) : QStringLiteral("--"))
++                       .arg(watts(ref)));
++    }
++
++    void drawTemp(QPainter& p, const Item& item, int aux, bool fahrenheit,
++                  double rangeMax, const QString& label)
++    {
++        const QRectF box = item.def;
++        p.setPen(m_classic ? QColor(0xff, 0xd2, 0x4a) : QColor(0x4f, 0xbf, 0x5a));
++        p.setFont(QFont(QStringLiteral("Segoe UI"), 7));
++        p.drawText(QRectF(box.left(), box.top() - 2, box.width(), 12),
++                   Qt::AlignLeft | Qt::AlignVCenter, label);
++        const double value = m_r.valid
++            ? (fahrenheit ? m_r.tempF[aux] : m_r.tempC[aux]) : 0.0;
++        p.setPen(m_classic ? QColor(0xff, 0x90, 0x90) : QColor(0xf0, 0x80, 0xb0));
++        p.setFont(QFont(QStringLiteral("Segoe UI"), 8, QFont::DemiBold));
++        p.drawText(QRectF(box.left(), box.top() + 12, box.width(), 14),
++                   Qt::AlignLeft | Qt::AlignVCenter,
++                   m_r.valid ? QStringLiteral("%1 %2").arg(value, 0, 'f', 1)
++                                   .arg(fahrenheit ? QStringLiteral("F") : QStringLiteral("C"))
++                             : QStringLiteral("--"));
++        const QRectF bar(box.left(), box.top() + 34, box.width() - 4, 6);
++        p.fillRect(bar, m_classic ? QColor(0x20, 0x20, 0x20) : QColor(0x18, 0x20, 0x1c));
++        const double frac = rangeMax > 0 ? std::clamp(value / rangeMax, 0.0, 1.0) : 0.0;
++        p.fillRect(QRectF(bar.left(), bar.top(), bar.width() * frac, bar.height()),
++                   m_classic ? (aux == 0 ? QColor(0xff, 0x40, 0x40)
++                                         : QColor(0xff, 0x99, 0xcc))
++                             : QColor(0x40, 0xbf, 0x5a));
++        p.setFont(QFont(QStringLiteral("Segoe UI"), 7));
++        p.setPen(QColor(0xb0, 0xb0, 0xb0));
++        p.drawText(QRectF(bar.left() - 2, bar.bottom() + 2, 20, 12), Qt::AlignLeft,
++                   QStringLiteral("0"));
++        p.drawText(QRectF(bar.center().x() - 14, bar.bottom() + 2, 28, 12),
++                   Qt::AlignCenter, QString::number(rangeMax / 2));
++        p.drawText(QRectF(bar.right() - 26, bar.bottom() + 2, 28, 12),
++                   Qt::AlignRight, QString::number(rangeMax));
++    }
++
++    void drawButton(QPainter& p, const QRectF& box, const QString& text, bool checked)
++    {
++        p.setPen(QPen(checked ? (m_classic ? QColor(0xff, 0xd2, 0x4a)
++                                          : QColor(0x3f, 0xbf, 0x5a))
++                               : QColor(0x55, 0x55, 0x55), 1));
++        p.setBrush(checked ? (m_classic ? QColor(0x5a, 0x4a, 0x1d)
++                                        : QColor(0x1d, 0x5a, 0x2a))
++                           : QColor(0x2a, 0x2a, 0x2a));
++        p.drawRoundedRect(box, 2, 2);
++        p.setPen(checked ? QColor(0xff, 0xff, 0xff) : QColor(0xdd, 0xdd, 0xdd));
++        p.setFont(QFont(QStringLiteral("Segoe UI"), 9, QFont::DemiBold));
++        p.drawText(box, Qt::AlignCenter, text);
++    }
++
++    double levelNear(const QVector<double>& db, double hz, double binHz) const
++    {
++        const int bins = db.size();
++        int bin = int(std::lround(std::abs(hz) / binHz));
++        bin = std::clamp(bin, 1, bins - 1);
++        double best = db[bin];
++        for (int k = -2; k <= 2; ++k) {
++            const int j = bin + k;
++            if (j >= 1 && j < bins) {
++                best = std::max(best, db[j]);
++            }
++        }
++        return best;
++    }
++
++    void analyzeSpectrum()
++    {
++        m_quality = SpectrumQuality{};
++        m_imd3 = SpectrumImd3{};
++        if (m_spectrumDb.size() < 16) {
++            return;
++        }
++        constexpr int fftSize = 2048;
++        const double binHz = m_sampleRate / double(fftSize);
++        if (!(binHz > 0.0)) {
++            return;
++        }
++        const QVector<double>& db = m_spectrumDb;
++        const int bins = db.size();
++        const double edge = std::max(1000.0, m_spanHz * 0.5);
++
++        // Voice/CW/AM shoulder: strongest in-band component, then the worst
++        // component outside the passband (with a guard either side).
++        double low = 150.0;
++        double high = 2850.0;
++        if (edge > high + 400.0) {
++            const int first = std::clamp(int(std::ceil(low / binHz)), 1, bins - 1);
++            const int last = std::clamp(int(std::floor(high / binHz)), first, bins - 1);
++            double reference = db[first];
++            for (int i = first + 1; i <= last; ++i) {
++                reference = std::max(reference, db[i]);
++            }
++            if (reference > m_floorDb + 3.0) {
++                const double guard = 200.0;
++                double worst = m_floorDb;
++                int worstBin = -1;
++                const auto scan = [&](double from, double to) {
++                    const int a = std::clamp(int(std::ceil(from / binHz)), 1, bins - 1);
++                    const int b = std::clamp(int(std::floor(to / binHz)), 1, bins - 1);
++                    for (int i = a; i <= b; ++i) {
++                        if (db[i] > worst) {
++                            worst = db[i];
++                            worstBin = i;
++                        }
++                    }
++                };
++                if (low - guard > 60.0) {
++                    scan(60.0, low - guard);
++                }
++                if (high + guard < edge) {
++                    scan(high + guard, edge);
++                }
++                if (worstBin >= 0) {
++                    m_quality.valid = true;
++                    m_quality.shoulderDb = worst - reference;
++                    m_quality.worstHz = worstBin * binHz;
++                    m_quality.inLowHz = low;
++                    m_quality.inHighHz = high;
++                }
++            }
++        }
++
++        // Two-tone IMD3: only when the frame contains a comparable pair well
++        // above the floor. Voice normally fails this and falls back to the
++        // shoulder reading above.
++        struct Peak { int bin; double db; };
++        QVector<Peak> peaks;
++        const int firstBin = std::clamp(int(std::lround(150.0 / binHz)), 3, bins - 1);
++        const int lastBin = std::clamp(int(std::floor(edge / binHz)), firstBin, bins - 1);
++        for (int i = firstBin; i < lastBin; ++i) {
++            if (db[i] >= db[i - 1] && db[i] > db[i + 1]
++                && db[i] > m_floorDb + 6.0) {
++                peaks.append({i, db[i]});
++            }
++        }
++        if (peaks.size() < 2) {
++            return;
++        }
++        std::sort(peaks.begin(), peaks.end(),
++                  [](const Peak& a, const Peak& b) { return a.db > b.db; });
++        const Peak& strongest = peaks.front();
++        const int minSep = std::max(3, int(std::lround(200.0 / binHz)));
++        const Peak* second = nullptr;
++        for (const Peak& candidate : peaks) {
++            if (std::abs(candidate.bin - strongest.bin) >= minSep) {
++                second = &candidate;
++                break;
++            }
++        }
++        if (!second || second->db < strongest.db - 6.0) {
++            return;
++        }
++        const int loud = int(std::count_if(peaks.begin(), peaks.end(), [&](const Peak& p) {
++            return p.db >= strongest.db - 10.0;
++        }));
++        if (loud > 4) {
++            return;
++        }
++        double a = strongest.bin * binHz;
++        double b = second->bin * binHz;
++        if (a > b) {
++            std::swap(a, b);
++        }
++        if (b - a < 80.0 || std::abs(b - 2.0 * a) < 2.0 * binHz) {
++            return;
++        }
++        const double reference = std::max(strongest.db, second->db);
++        const auto product = [&](double hz, bool& visible) {
++            visible = std::abs(hz) <= edge + binHz;
++            return levelNear(db, hz, binHz) - reference;
++        };
++        SpectrumImd3 out;
++        out.lowHz = std::abs(2.0 * a - b);
++        out.highHz = std::abs(2.0 * b - a);
++        out.lowVisible = out.lowHz <= edge + binHz;
++        out.highVisible = out.highHz <= edge + binHz;
++        const double guard = binHz;
++        out.worstDb = std::max(product(out.lowHz, out.lowVisible),
++                               product(out.highHz, out.highVisible));
++        out.valid = out.lowHz > 60.0 && out.highHz > 60.0
++            && std::abs(out.lowHz - a) > guard && std::abs(out.lowHz - b) > guard
++            && std::abs(out.highHz - a) > guard && std::abs(out.highHz - b) > guard
++            && out.worstDb < -6.0;
++        if (out.valid) {
++            m_imd3 = out;
++        }
++    }
++
++    void drawSpectrum(QPainter& p, const QRectF& r)
++    {        p.fillRect(r, m_classic ? QColor(0x10, 0x10, 0x10)
++                                : QColor(0x08, 0x12, 0x0d));
++        p.setPen(QPen(m_classic ? QColor(0x40, 0x40, 0x40)
++                                : QColor(0x2a, 0x4a, 0x38), 1));
++        p.drawRect(r);
++
++        const QRectF plot = r.adjusted(28, 18, -8, -16);
++        p.setFont(QFont(QStringLiteral("Segoe UI"), 7));
++        p.setPen(QColor(0x8a, 0xc0, 0x9a));
++        p.drawText(QRectF(r.left() + 6, r.top() + 2, r.width() - 12, 14),
++                   Qt::AlignLeft | Qt::AlignVCenter,
++                   m_haveSpectrum
++                       ? QStringLiteral("Output Spectrum  Peak %1 kHz  Span %2 kHz")
++                             .arg(m_peakHz / 1000.0, 0, 'f', 1)
++                             .arg(m_spanHz / 1000.0, 0, 'f', 0)
++                       : QStringLiteral("Output Spectrum  waiting for fast samples"));
++
++        // Voice/CW/AM cleanliness (shoulder) works on speech; IMD3 appears
++        // only when a comparable two-tone pair is present.
++        QString measure;
++        if (m_imd3.valid) {
++            measure += QStringLiteral("IMD3 %1 dBc").arg(m_imd3.worstDb, 0, 'f', 1);
++        }
++        if (m_quality.valid) {
++            if (!measure.isEmpty()) { measure += QStringLiteral("   "); }
++            measure += QStringLiteral("Shdr %1 dBc").arg(m_quality.shoulderDb, 0, 'f', 1);
++        }
++        if (!measure.isEmpty()) {
++            p.setPen(QColor(0xff, 0xd2, 0x4a));
++            p.drawText(QRectF(r.left() + 6, r.top() + 2, r.width() - 12, 14),
++                       Qt::AlignRight | Qt::AlignVCenter, measure);
++        }
++
++        p.setPen(QColor(0x1f, 0x33, 0x28));
++        for (int i = 0; i <= 4; ++i) {
++            const double y = plot.top() + plot.height() * i / 4.0;
++            p.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
++            p.setPen(QColor(0x6a, 0x8a, 0x76));
++            p.drawText(QRectF(r.left() + 1, y - 6, 26, 12), Qt::AlignRight | Qt::AlignVCenter,
++                       QString::number(int(m_floorDb * (1.0 - i / 4.0))));
++            p.setPen(QColor(0x1f, 0x33, 0x28));
++        }
++        for (int i = 0; i <= 4; ++i) {
++            const double x = plot.left() + plot.width() * i / 4.0;
++            p.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
++            const double hz = -m_spanHz / 2.0 + m_spanHz * i / 4.0;
++            p.setPen(QColor(0x6a, 0x8a, 0x76));
++            p.drawText(QRectF(x - 30, plot.bottom() + 1, 60, 12), Qt::AlignCenter,
++                       QString::number(hz / 1000.0, 'f', 1) + QStringLiteral("k"));
++            p.setPen(QColor(0x1f, 0x33, 0x28));
++        }
++        if (!m_haveSpectrum || m_spectrumDb.isEmpty()) {
++            return;
++        }
++        QPainterPath trace;
++        const int bins = m_spectrumDb.size();
++        for (int x = 0; x <= int(plot.width()); ++x) {
++            const double hz = -m_spanHz / 2.0 + m_spanHz * x / std::max(1.0, plot.width());
++            const int bin = int(std::abs(hz) / (m_sampleRate / 2.0) * (bins - 1));
++            const double db = m_spectrumDb[std::clamp(bin, 0, bins - 1)];
++            const double t = std::clamp((db - m_floorDb) / -m_floorDb, 0.0, 1.0);
++            const double y = plot.bottom() - t * plot.height();
++            if (x == 0) {
++                trace.moveTo(plot.left(), y);
++            } else {
++                trace.lineTo(plot.left() + x, y);
++            }
++        }
++        p.setPen(QPen(QColor(0x40, 0xe0, 0x80), 1.2));
++        p.drawPath(trace);
++    }
++
++    WaveNodeReadings m_r;
++    WaveNodeReadings m_live;
++    bool m_hold = false;
++    bool m_peakAvg = false;
++    bool m_protect = true;
++    bool m_protectInit = false;
++    QVector<double> m_spectrumDb;
++    QVector<double> m_accumDb;
++    SpectrumQuality m_quality;
++    SpectrumImd3 m_imd3;
++    int m_accumCount = 0;
++    int m_averageFrames = 4;
++    double m_floorDb = -100.0;
++    double m_sampleRate = 40000.0;
++    double m_spanHz = 40000.0;
++    double m_peakHz = 0.0;
++    bool m_haveSpectrum = false;
++    bool m_spectrumOn = false;
++
++    QLabel* m_status = nullptr;
++    QPushButton* m_editButton = nullptr;
++    QPushButton* m_resetButton = nullptr;
++    QComboBox* m_styleBox = nullptr;
++    QComboBox* m_meterBox = nullptr;
++    QVector<Item> m_items;
++    QString m_selected;
++    bool m_classic = false;
++    bool m_meterClassic = false;
++    int m_dragIndex = -1;
++    bool m_resizing = false;
++    bool m_edit = false;
++    QPointF m_dragStart;
++    QRectF m_dragRect;
++    int m_outputMask = 0;
++    double m_scale = 1.0;
++    QPointF m_origin;
++};
++
++class WaveNodeWindow : public QMainWindow {
++    Q_OBJECT
++public:
++    explicit WaveNodeWindow(QWidget* parent = nullptr)
++        : QMainWindow(parent)
++    {
++        setWindowTitle(QStringLiteral("WaveNode 2026.12.11"));
++        m_face = new WaveNodeFace(this);
++        setCentralWidget(m_face);
++        resize(kPanelW, kPanelH);
++
++        connect(&m_usb, &WaveNodeUsb::readingsChanged,
++                m_face, &WaveNodeFace::setReadings);
++        connect(&m_usb, &WaveNodeUsb::statusChanged, this,
++                [this](const QString& s) { m_face->setStatusText(s); });
++        connect(m_face, &WaveNodeFace::outputsChanged,
++                &m_usb, &WaveNodeUsb::setOutputs);
++        connect(m_face, &WaveNodeFace::protectChanged,
++                &m_usb, &WaveNodeUsb::setSwrProtect);
++        connect(m_face, &WaveNodeFace::swrResetRequested,
++                &m_usb, &WaveNodeUsb::resetSwr);
++        connect(m_face, &WaveNodeFace::spectrumToggled,
++                &m_usb, &WaveNodeUsb::setScopeEnabled);
++        connect(&m_usb, &WaveNodeUsb::fastSamples,
++                m_face, &WaveNodeFace::setFastSamples);
++        m_usb.setScopeChannel(1);
++        m_usb.setScopeRange(0);
++
++        QSettings settings(QStringLiteral("WD5Y"), QStringLiteral("WaveNode"));
++        restoreGeometry(settings.value(QStringLiteral("geometry")).toByteArray());
++        const QString port = settings.value(QStringLiteral("port")).toString();
++        m_usb.start(port);
++    }
++
++    ~WaveNodeWindow() override
++    {
++        QSettings settings(QStringLiteral("WD5Y"), QStringLiteral("WaveNode"));
++        settings.setValue(QStringLiteral("geometry"), saveGeometry());
++        settings.setValue(QStringLiteral("port"), m_usb.portName());
++        m_usb.stop();
++    }
++
++private:
++    WaveNodeUsb m_usb;
++    WaveNodeFace* m_face = nullptr;
++};
++
++int main(int argc, char* argv[])
++{
++    QApplication app(argc, argv);
++    QCoreApplication::setOrganizationName(QStringLiteral("WD5Y"));
++    QCoreApplication::setApplicationName(QStringLiteral("WaveNode"));
++    QCoreApplication::setApplicationVersion(QStringLiteral("2026.12.11"));
++
++    app.setStyle(QStringLiteral("Fusion"));
++    QPalette pal;
++    pal.setColor(QPalette::Window, QColor(0x06, 0x0a, 0x08));
++    pal.setColor(QPalette::WindowText, QColor(0xd0, 0xe8, 0xd4));
++    pal.setColor(QPalette::Base, QColor(0x0b, 0x12, 0x0e));
++    pal.setColor(QPalette::Text, QColor(0xd0, 0xe8, 0xd4));
++    pal.setColor(QPalette::Button, QColor(0x2a, 0x2a, 0x2a));
++    pal.setColor(QPalette::ButtonText, QColor(0xdd, 0xdd, 0xdd));
++    app.setPalette(pal);
++
++    WaveNodeWindow window;
++    window.show();
++    return app.exec();
++}
++
++#include "main.moc"

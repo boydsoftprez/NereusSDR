@@ -1,0 +1,34 @@
+# WD5Y Nereus overlay groups (2026.12.13)
+
+Base anchor: upstream `9cf603d51` (2026-12-11).
+WD5Y source: final 2026.12.11 tree (`c64ac896b`) plus the 12.13 version and
+documentation commit.
+Every changed file belongs to exactly one group; the series applies in order.
+
+| Group | Feature | Patch | Files | Original era / release |
+|---|---|---|---:|---|
+| 0001 | Version, packaging, scripts, licences, release docs | `0001-version-and-packaging.patch` | 31 | 2026-11-21 → 2026-12-13 |
+| 0002 | Containers, edge strips, workspace, locks, minimums | `0002-containers-and-workspace.patch` | 34 | 2026-11-21 → 2026-12-11 |
+| 0003 | WaveNode panel, faces, readouts, USB reader, Output Spectrum | `0003-wavenode.patch` | 11 | 2026-11-23 → 2026-12-11 |
+| 0004 | HF-Auto panel, controls, MMIO bridge, follow | `0004-hf-auto.patch` | 4 | 2026-11-09/10 handoff → 2026-12-11 |
+| 0005 | Helper runtime, start/exit scripts, station options | `0005-helpers-and-scripts.patch` | 8 | 2026-11-21 → 2026-12-11 |
+| 0006 | RX/TX applets, stage badges, chain sections | `0006-rx-tx-applets.patch` | 13 | 2026-11-21 → 2026-12-11 |
+| 0007 | Audio tools, EQ/CFC, Power Hold, guards, DSP | `0007-audio-and-dsp.patch` | 20 | 2026-11-21 → 2026-12-11 |
+| 0008 | Main window, VFO flag, station/status chrome | `0008-chrome-and-status.patch` | 8 | 2026-11-21 → 2026-12-11 |
+| 0009 | Models, radio, core (Anvelina, TX/RX, audio engine) | `0009-models-and-core.patch` | 82 | 2026-11-21 → 2026-12-11 |
+| 0010 | Meters, presets, legacy items, WaveNode items | `0010-meters-and-presets.patch` | 16 | 2026-11-21 → 2026-12-11 |
+| 0011 | Setup pages and dialogs | `0011-setup-and-dialogs.patch` | 18 | 2026-11-21 → 2026-12-11 |
+| 0012 | Tests | `0012-tests.patch` | 41 | 2026-11-21 → 2026-12-11 |
+| 0013 | Third-party WDSP/FFTW/helper payloads | `0013-third-party.patch` | 44 | 2026-11-21 → 2026-12-11 |
+| 0014 | Architecture and handoff documentation | `0014-docs.patch` | 5 | 2026-11-09 → 2026-12-11 |
+| 0015 | Remaining GUI files and root assets | `0015-misc-gui-and-root.patch` | 61 | 2026-11-21 → 2026-12-11 |
+
+## Notes
+
+- 0001 also carries the MSI documentation staging (`build-msi.ps1`), the
+  release notes and the version bump to 2026.12.13.
+- 0003 and 0004 are the two native helper panels; they can be applied alone to
+  add just those pallets.
+- 0009 is large because `RadioModel`, `AudioEngine` and `TxChannel` carry many
+  WD5Y behaviours; the inventory maps them item by item.
+- No file is split across groups, so patches never conflict with each other.

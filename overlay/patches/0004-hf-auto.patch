@@ -1,0 +1,333 @@
+diff --git a/src/gui/HfAutoMmio.cpp b/src/gui/HfAutoMmio.cpp
+new file mode 100644
+index 000000000..4ccb45a9f
+--- /dev/null
++++ b/src/gui/HfAutoMmio.cpp
+@@ -0,0 +1,69 @@
++// NereusSDR-original: HF-Auto MMIO helper command client.
++#include "HfAutoMmio.h"
++#include <QCoreApplication>
++#include <QHostAddress>
++#include <QJsonDocument>
++#include <QJsonObject>
++#include <QUdpSocket>
++
++namespace NereusSDR {
++namespace {
++constexpr quint16 kHfAutoCommandPort = 12052;
++}
++
++HfAutoMmio& HfAutoMmio::instance()
++{
++    static HfAutoMmio* client = new HfAutoMmio(QCoreApplication::instance());
++    return *client;
++}
++
++HfAutoMmio::HfAutoMmio(QObject* parent) : QObject(parent)
++{
++    m_socket = new QUdpSocket(this);
++}
++
++void HfAutoMmio::sendCommand(const QString& command)
++{
++    QJsonObject object;
++    object.insert(QStringLiteral("command"), command);
++    sendPayload(QJsonDocument(object).toJson(QJsonDocument::Compact));
++}
++
++void HfAutoMmio::sendCommand(const QString& command, int value)
++{
++    QJsonObject object;
++    object.insert(QStringLiteral("command"), command);
++    object.insert(QStringLiteral("value"), value);
++    sendPayload(QJsonDocument(object).toJson(QJsonDocument::Compact));
++}
++
++void HfAutoMmio::setFollow(bool on)
++{
++    sendCommand(QStringLiteral("tf"), on ? 1 : 0);
++}
++
++void HfAutoMmio::setFrequency(qint64 hz)
++{
++    if (hz <= 0) { return; }
++    // Send the frequency as an integer literal: CommanderServer reads the
++    // value with GetInt32(), and 54 MHz is well inside its range.
++    const QByteArray payload =
++        QStringLiteral("{\"command\":\"frequency\",\"value\":%1}").arg(hz).toUtf8();
++    sendPayload(payload);
++}
++
++void HfAutoMmio::sendStartupFrequency(qint64 hz)
++{
++    if (hz <= 0) { return; }
++    const QByteArray payload =
++        QStringLiteral("{\"command\":\"startup\",\"value\":%1}").arg(hz).toUtf8();
++    sendPayload(payload);
++}
++
++void HfAutoMmio::sendPayload(const QByteArray& payload)
++{
++    if (!m_socket) { return; }
++    m_socket->writeDatagram(payload, QHostAddress::LocalHost, kHfAutoCommandPort);
++}
++
++} // namespace NereusSDR
+diff --git a/src/gui/HfAutoMmio.h b/src/gui/HfAutoMmio.h
+new file mode 100644
+index 000000000..6030c9696
+--- /dev/null
++++ b/src/gui/HfAutoMmio.h
+@@ -0,0 +1,33 @@
++#pragma once
++// NereusSDR-original: UDP JSON command client for the HF-Auto MMIO helper.
++//
++// The MMIO helper owns the tuner and its CAT server. Nereus sends Tuner Follow,
++// the TX frequency, and the HF-Auto container's button commands here
++// (127.0.0.1:12052). The helper translates them to the controller's own UI.
++#include <QByteArray>
++#include <QObject>
++#include <QString>
++
++class QUdpSocket;
++
++namespace NereusSDR {
++
++class HfAutoMmio : public QObject {
++    Q_OBJECT
++public:
++    static HfAutoMmio& instance();
++
++    void sendCommand(const QString& command);
++    void sendCommand(const QString& command, int value);
++    void setFollow(bool on);
++    void setFrequency(qint64 hz);
++    void sendStartupFrequency(qint64 hz);
++
++private:
++    explicit HfAutoMmio(QObject* parent = nullptr);
++    void sendPayload(const QByteArray& payload);
++
++    QUdpSocket* m_socket{nullptr};
++};
++
++} // namespace NereusSDR
+diff --git a/src/gui/applets/HfAutoApplet.cpp b/src/gui/applets/HfAutoApplet.cpp
+new file mode 100644
+index 000000000..0bab2aa2d
+--- /dev/null
++++ b/src/gui/applets/HfAutoApplet.cpp
+@@ -0,0 +1,142 @@
++// NereusSDR-original: the native HF-Auto panel.
++// See HfAutoApplet.h.
++
++#include "HfAutoApplet.h"
++
++#include "gui/HelperApps.h"
++#include "gui/containers/ContainerContentRegistry.h"
++#include "gui/meters/MeterItem.h"
++#include "gui/meters/MeterWidget.h"
++
++#include <QContextMenuEvent>
++#include <QEvent>
++#include <QMenu>
++#include <QShowEvent>
++#include <QVBoxLayout>
++
++namespace NereusSDR {
++
++HfAutoApplet::HfAutoApplet(RadioModel* model, QWidget* parent)
++    : AppletWidget(model, parent)
++    , m_registry(new ContainerContentRegistry(this))
++{
++    m_layout = new QVBoxLayout(this);
++    m_layout->setContentsMargins(0, 0, 0, 0);
++    m_layout->setSpacing(0);
++
++    // The container already places the HfAutoControls strip for this helper.
++    // The applet owns only the readout face below it.
++    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
++    rebuild();
++}
++
++void HfAutoApplet::setFace(const QVector<ContentEntry>& contents)
++{
++    m_face = contents;
++    rebuild();
++}
++
++void HfAutoApplet::rebuild()
++{
++    if (m_canvas) {
++        m_layout->removeWidget(m_canvas);
++        delete m_canvas;
++        m_canvas = nullptr;
++    }
++    m_canvas = new MeterWidget(this);
++    m_canvas->setObjectName(QStringLiteral("hfAutoNativeCanvas"));
++    m_canvas->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
++    m_canvas->setMinimumHeight(160);
++    m_canvas->installEventFilter(this);
++    // The helper face keeps its original panel colour; only the legacy
++    // container reflow was removed.
++    m_canvas->setBackgroundTransparent(true);
++    if (!m_backgroundColour.isEmpty()) {
++        m_canvas->setAutoFillBackground(true);
++        m_canvas->setStyleSheet(
++            QStringLiteral("background-color: %1;").arg(m_backgroundColour));
++    }
++    m_canvas->setLegacyEditEnabled(m_editing);
++    connect(m_canvas, &MeterWidget::legacyGeometryEdited, this,
++            [this](const QString& id, const QRectF& rect, const QString& record) {
++        for (ContentEntry& entry : m_face) {
++            if (entry.id != id) { continue; }
++            entry.canvasRect = rect;
++            entry.config[QStringLiteral("legacyRecord")] = record;
++            emit faceChanged(m_face);
++            break;
++        }
++    });
++    m_layout->addWidget(m_canvas);
++
++    for (const ContentEntry& entry : m_face) {
++        if (!entry.visible) { continue; }
++        if (MeterItem* item = m_registry->createMeterItem(entry, m_canvas)) {
++            item->setProperty("containerEntryId", entry.id);
++            m_canvas->addItem(item);
++        }
++    }
++
++    setMinimumSize(380, 180);
++    m_canvas->show();
++    emit canvasChanged(m_canvas);
++}
++
++void HfAutoApplet::setBackgroundColor(const QString& colour)
++{
++    m_backgroundColour = colour;
++    if (!m_canvas) { return; }
++    if (colour.isEmpty()) {
++        m_canvas->setStyleSheet(QString());
++        m_canvas->setAutoFillBackground(false);
++    } else {
++        m_canvas->setAutoFillBackground(true);
++        m_canvas->setStyleSheet(QStringLiteral("background-color: %1;").arg(colour));
++    }
++}
++
++void HfAutoApplet::setItemEditEnabled(bool enabled)
++{
++    m_editing = enabled;
++    if (m_canvas) { m_canvas->setLegacyEditEnabled(enabled); }
++}
++
++bool HfAutoApplet::eventFilter(QObject* watched, QEvent* event)
++{
++    if (watched == m_canvas && event->type() == QEvent::ContextMenu) {
++        showContextMenu(static_cast<QContextMenuEvent*>(event));
++        return true;
++    }
++    return AppletWidget::eventFilter(watched, event);
++}
++
++void HfAutoApplet::contextMenuEvent(QContextMenuEvent* event)
++{
++    showContextMenu(event);
++    event->accept();
++}
++
++void HfAutoApplet::showEvent(QShowEvent* event)
++{
++    AppletWidget::showEvent(event);
++    if (m_helperStarted) { return; }
++    m_helperStarted = true;
++    // The MMIO helper still supplies QxG4.* and drives the tuner; its own
++    // window is redundant. It starts minimized (its config/--minimized).
++    QString error;
++    HelperApps::instance().start(HelperApps::Helper::HfAuto, &error);
++}
++
++void HfAutoApplet::showContextMenu(QContextMenuEvent* event)
++{
++    if (m_canvas) { m_canvas->setLegacyEditEnabled(m_editing); }
++    QMenu menu(this);
++    QAction* arrange = menu.addAction(m_editing ? tr("Finish arranging")
++                                                : tr("Arrange items"));
++    connect(arrange, &QAction::triggered, this,
++            [this] { setItemEditEnabled(!m_editing); });
++    menu.exec(event->globalPos());
++    event->accept();
++}
++
++} // namespace NereusSDR
+diff --git a/src/gui/applets/HfAutoApplet.h b/src/gui/applets/HfAutoApplet.h
+new file mode 100644
+index 000000000..a033f3a7c
+--- /dev/null
++++ b/src/gui/applets/HfAutoApplet.h
+@@ -0,0 +1,65 @@
++// NereusSDR-original: the native HF-Auto panel.
++//
++// Same contract as WaveNodeApplet: the imported Thetis .dat face is owned by
++// this applet's own MeterWidget, with the native HF-Auto control strip above
++// it. The enclosing container is an ordinary Nereus container.
++
++#pragma once
++
++#include "AppletWidget.h"
++#include "gui/containers/ContainerDocument.h"
++
++#include <QVector>
++
++class QContextMenuEvent;
++class QEvent;
++class QShowEvent;
++class QVBoxLayout;
++
++namespace NereusSDR {
++
++class ContainerContentRegistry;
++class MeterWidget;
++
++class HfAutoApplet : public AppletWidget {
++    Q_OBJECT
++public:
++    explicit HfAutoApplet(RadioModel* model, QWidget* parent = nullptr);
++    ~HfAutoApplet() override = default;
++
++    QString appletId() const override { return QStringLiteral("hfauto"); }
++    QString appletTitle() const override { return QStringLiteral("HF-Auto"); }
++    void syncFromModel() override {}
++
++    void setFace(const QVector<ContentEntry>& contents);
++    // Keep the helper's own panel colour behind the readout face.
++    void setBackgroundColor(const QString& colour);
++    // Same arrange mode as the WaveNode panel.
++    void setItemEditEnabled(bool enabled);
++    QSize sizeHint() const override { return QSize(620, 240); }
++    QSize minimumSizeHint() const override { return QSize(380, 180); }
++    MeterWidget* canvas() const { return m_canvas; }
++
++signals:
++    void canvasChanged(MeterWidget* canvas);
++    void faceChanged(const QVector<ContentEntry>& face);
++
++protected:
++    void contextMenuEvent(QContextMenuEvent* event) override;
++    bool eventFilter(QObject* watched, QEvent* event) override;
++    void showEvent(QShowEvent* event) override;
++
++private:
++    void rebuild();
++    void showContextMenu(QContextMenuEvent* event);
++
++    QVBoxLayout* m_layout{nullptr};
++    MeterWidget* m_canvas{nullptr};
++    ContainerContentRegistry* m_registry{nullptr};
++    QVector<ContentEntry> m_face;
++    QString m_backgroundColour;
++    bool m_editing{false};
++    bool m_helperStarted{false};
++};
++
++} // namespace NereusSDR
