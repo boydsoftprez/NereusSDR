@@ -385,10 +385,10 @@ index cf4d1c9ff..bd1932a69 100644
            if (Test-Path $coreDll) {
              Copy-Item $coreDll deploy\
 diff --git a/.gitignore b/.gitignore
-index 8fa1336e8..0f0f3878e 100644
+index 8fa1336e8..2288ecdc3 100644
 --- a/.gitignore
 +++ b/.gitignore
-@@ -1,26 +1,32 @@
+@@ -1,26 +1,31 @@
 -build/
 -build-*/
 -.cache/
@@ -445,7 +445,6 @@ index 8fa1336e8..0f0f3878e 100644
 +# generated deploy tree/installers. They are staged locally for the MSI build
 +# and are not source.
 +/bin/
-+/container-files/
 +/third_party/helpers/
 diff --git a/CHANGELOG.md b/CHANGELOG.md
 index b7aa3c3aa..edfc7d088 100644
@@ -13720,10 +13719,10 @@ index 000000000..8691e8af0
 +`/bigobj` is enabled for C++ so the large generated moc units build in Debug.
 diff --git a/packaging/windows/build-msi.ps1 b/packaging/windows/build-msi.ps1
 new file mode 100644
-index 000000000..821e944ff
+index 000000000..eb40018d4
 --- /dev/null
 +++ b/packaging/windows/build-msi.ps1
-@@ -0,0 +1,419 @@
+@@ -0,0 +1,420 @@
 +# Build the NereusSDR Windows deploy tree and an MSI installer from a
 +# Visual Studio Release or Debug build.
 +#
@@ -13874,7 +13873,8 @@ index 000000000..821e944ff
 +    } | Remove-Item -Force
 +}
 +# Thetis .dat envelope bridge (built by the thetis-dat-bridge target).
-+$datBridge = Join-Path $BuildDir "thetis-dat-bridge.exe"
++$datBridge = Join-Path $configDir "thetis-dat-bridge.exe"
++if (-not (Test-Path $datBridge)) { $datBridge = Join-Path $BuildDir "thetis-dat-bridge.exe" }
 +if (Test-Path $datBridge) {
 +    Copy-Item $datBridge (Join-Path $DeployDir "thetis-dat-bridge.exe") -Force
 +}
@@ -14143,6 +14143,44 @@ index 000000000..821e944ff
 +Write-Host ""
 +Write-Host "Deploy: $DeployDir"
 +Write-Host "MSI:    $OutFile"
+diff --git a/packaging/windows/build-portable.ps1 b/packaging/windows/build-portable.ps1
+new file mode 100644
+index 000000000..dddf88159
+--- /dev/null
++++ b/packaging/windows/build-portable.ps1
+@@ -0,0 +1,32 @@
++# Build a portable ZIP of the staged NereusSDR release tree.
++#
++#   powershell -ExecutionPolicy Bypass -File packaging\windows\build-portable.ps1
++#
++# The deploy tree (bin\Release) must already be staged, for example by
++#   build-msi.ps1 -SkipMsi
++# The ZIP is self-contained: app, Qt, helpers, SDR Scripts/JRE, bridge,
++# container files and docs.
++[CmdletBinding()]
++param(
++    [string]$DeployDir = "",
++    [string]$OutFile = "",
++    [string]$Version = "2026.12.13"
++)
++
++$ErrorActionPreference = "Stop"
++$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
++if (-not $DeployDir) { $DeployDir = Join-Path $root "bin\Release" }
++if (-not $OutFile) {
++    $OutFile = Join-Path $root "bin\Installers\NereusSDR-$Version-wd5y-portable.zip"
++}
++if (-not (Test-Path (Join-Path $DeployDir "NereusSDR.exe"))) {
++    throw "Deploy tree not staged: $DeployDir"
++}
++$outDir = Split-Path -Parent $OutFile
++New-Item -ItemType Directory -Force -Path $outDir | Out-Null
++if (Test-Path $OutFile) { Remove-Item $OutFile -Force }
++
++Write-Host "Compressing $DeployDir to $OutFile"
++Compress-Archive -Path (Join-Path $DeployDir "*") -DestinationPath $OutFile -CompressionLevel Optimal
++$size = (Get-Item $OutFile).Length / 1MB
++Write-Host ("Portable ZIP: {0} ({1:N1} MB)" -f $OutFile, $size) -ForegroundColor Green
 diff --git a/packaging/windows/exports/NereusCore.MinSizeRel.def b/packaging/windows/exports/NereusCore.MinSizeRel.def
 new file mode 100644
 index 000000000..b91c02328
