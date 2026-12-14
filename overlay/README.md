@@ -20,7 +20,7 @@ split into feature groups so it can be replayed onto a future upstream pull.
 | WD5Y source | `c64ac896b` (final 2026.12.11-wd5y tree) |
 | Re-versioned tree | `wd5y/2026.12.13` |
 | Patch series | `overlay/patches/0001…0015` |
-| Verification | all patches apply to `9cf603d51`; resulting tree hash equals the WD5Y tree |
+| Verification | all patches apply to `9cf603d51`; the resulting code tree matches the WD5Y tree (the `overlay/` documentation folder is the series itself and is not part of the delta) |
 
 No WD5Y feature is removed or rewritten by this organisation. The patches are
 a byte-for-byte split of the existing delta; applying all of them reconstructs

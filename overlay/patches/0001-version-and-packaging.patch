@@ -11463,17 +11463,17 @@ index b7aa3c3aa..edfc7d088 100644
 +Initial alpha — RX-only, Protocol 2 (ANAN-G2), spectrum + waterfall,
 +container meter system, 12 applets, 47-page setup dialog.
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index f6b31db34..be2df1074 100644
+index f6b31db34..dc8e56f3e 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -1,5 +1,17 @@
  cmake_minimum_required(VERSION 3.20)
 -project(NereusSDR VERSION 2026.12.0 LANGUAGES C CXX)
-+project(NereusSDR VERSION 2026.12.11 LANGUAGES C CXX)
++project(NereusSDR VERSION 2026.12.13 LANGUAGES C CXX)
 +
-+# Numeric project version stays 2026.12.11 for CMake/MSI; the product name and
++# Numeric project version stays 2026.12.13 for CMake/MSI; the product name and
 +# every user-facing surface carry the WD5Y fork suffix.
-+set(NEREUSSDR_DISPLAY_VERSION "2026.12.11-wd5y")
++set(NEREUSSDR_DISPLAY_VERSION "2026.12.13-wd5y")
 +
 +option(NEREUS_AUTO_EXPORT "Automatic DLL exports (disable for Debug object-limit workaround)" ON)
 +
@@ -11800,6 +11800,80 @@ index 000000000..36099245a
 +  unmerged.
 +- The 2026.12.8 test suite is unchanged.
 +
+diff --git a/RELEASE-2026.12.13-wd5y.md b/RELEASE-2026.12.13-wd5y.md
+new file mode 100644
+index 000000000..f88cf9305
+--- /dev/null
++++ b/RELEASE-2026.12.13-wd5y.md
+@@ -0,0 +1,68 @@
++# NereusSDR 2026.12.13 — WD5Y Nereus overlay
++
++This release is the complete WD5Y Nereus overlay: the final 2026.12.11 WD5Y
++feature set, re-versioned to 2026.12.13 and organised as an ordered patch
++series over upstream NereusSDR.
++
++## What changed from 2026.12.11
++
++- Version, product name, MSI defaults and docs move to `2026.12.13-wd5y`.
++- The complete WD5Y delta is exported as 15 overlay groups against upstream
++  `9cf603d51` (2026-12-11).
++- New `overlay/` documentation: `README.md`, `GROUPS.md`, `INVENTORY.md`,
++  `export.ps1`, `apply.ps1`, and `patches/`.
++
++No WD5Y feature was removed, rewritten or reorganised in code. The overlay is
++a byte-for-byte split of the existing 12.11 delta.
++
++## Overlay
++
++- Base anchor: `9cf603d51` (boydsoftprez/NereusSDR).
++- WD5Y tree: final 2026.12.11 (`c64ac896b`).
++- Series: `overlay/patches/0001…0015`.
++- Verification: applying all patches to a clean `9cf603d51` checkout
++  reconstructs the WD5Y tree exactly (tree hash match).
++
++Apply:
++
++```powershell
++git worktree add C:\NereusSDR-upstream 9cf603d51
++powershell -ExecutionPolicy Bypass -File overlay\apply.ps1 -Repo C:\NereusSDR-upstream
++```
++
++Individual groups can be applied on their own (for example `0003-wavenode.patch`
++and `0004-hf-auto.patch`) so upstream can take only the items it wants.
++
++## Inventory
++
++`overlay/INVENTORY.md` lists every WD5Y item from day one, including:
++
++- VFO per-digit frequency toggle and VFO mute/audio-icon fix.
++- CPU and GPU usage, the process CPU/GPU window and Intel P-cores.
++- WaveNode and HF-Auto native panels, faces, helpers and MMIO.
++- Output Spectrum, AmpView, stage badges, EQ/CFC waveform, Power Hold,
++  guards, TX audio check, Limit slider and P-TU.
++- Containers, locks, minimums, memories, 24-bit badge, startup/Anvelina,
++  scripts, helpers, packaging and docs.
++
++## Build and install
++
++```powershell
++cmake --build build --config Release --target NereusSDR
++powershell -ExecutionPolicy Bypass -File packaging\windows\build-msi.ps1
++```
++
++The MSI carries the app, helpers, container files, scripts, licences and the
++`docs` folder (README, WD5Y notes, this release note, changelog and licences).
++
++## Future upstream pulls
++
++Merge the new upstream into a copy of the WD5Y tree, keep every WD5Y marker,
++then re-export the overlay against the new anchor:
++
++```powershell
++powershell -ExecutionPolicy Bypass -File overlay\export.ps1 -BaseRef <new-upstream-sha> -WipRef HEAD
++```
++
++The export assigns every changed file to exactly one group, so the series
++never overlaps and applies in order.
 diff --git a/RELEASE-2026.12.5.md b/RELEASE-2026.12.5.md
 new file mode 100644
 index 000000000..f98094306
@@ -12391,10 +12465,10 @@ index 000000000..daa598885
 +projects named above. The names are recorded for attribution only.
 diff --git a/WD5Y-README.md b/WD5Y-README.md
 new file mode 100644
-index 000000000..e509c1ba7
+index 000000000..41c76452b
 --- /dev/null
 +++ b/WD5Y-README.md
-@@ -0,0 +1,831 @@
+@@ -0,0 +1,844 @@
 +﻿# WD5Y Additions - Thetis and Nereus
 +
 +This file collects the WD5Y work from its start so it can be reviewed in one
@@ -12414,6 +12488,19 @@ index 000000000..e509c1ba7
 +2026-11-09/10. The private Nereus git history begins with the 2026-11-21 base
 +edition; the earlier work survives as those trees and the hand-off package.
 +The Thetis work is older still, starting 2023-01-14.
++
++---
++
++## 2026.12.13-wd5y (WD5Y Nereus overlay)
++
++- Re-versioned the final 2026.12.11 feature set to `2026.12.13-wd5y`.
++- Organised the complete WD5Y delta as the **WD5Y Nereus overlay**: 15 ordered
++  patch groups against upstream `9cf603d51`, with `overlay/README.md`,
++  `GROUPS.md`, `INVENTORY.md`, `export.ps1` and `apply.ps1`.
++- No WD5Y feature was removed or changed; the patches reconstruct the 12.11
++  tree exactly (tree-hash verified).
++- MSI/deploy tree now ships the README, WD5Y notes, this release note,
++  changelog and licences in `docs`.
 +
 +---
 +
@@ -13633,7 +13720,7 @@ index 000000000..8691e8af0
 +`/bigobj` is enabled for C++ so the large generated moc units build in Debug.
 diff --git a/packaging/windows/build-msi.ps1 b/packaging/windows/build-msi.ps1
 new file mode 100644
-index 000000000..d8b217bb7
+index 000000000..821e944ff
 --- /dev/null
 +++ b/packaging/windows/build-msi.ps1
 @@ -0,0 +1,419 @@
@@ -13654,10 +13741,10 @@ index 000000000..d8b217bb7
 +param(
 +    [string]$BuildDir = "",
 +    [string]$Config = "Release",
-+    [string]$Version = "2026.11.19",
++    [string]$Version = "2026.12.13",
 +    # MSI ProductVersion must have major/minor < 256; the year-based release
 +    # version is shown through the DisplayVersion property instead.
-+    [string]$MsiVersion = "1.11.2",
++    [string]$MsiVersion = "1.12.13.0",
 +    [string]$DeployDir = "",
 +    [string]$OutFile = "",
 +    # The name the desktop/Start-menu shortcuts carry (the revision date).
@@ -13803,7 +13890,7 @@ index 000000000..d8b217bb7
 +# and licence texts ship in a docs folder beside the app.
 +$docsDest = Join-Path $DeployDir "docs"
 +New-Item -ItemType Directory -Path $docsDest -Force | Out-Null
-+foreach ($doc in @("README.md", "WD5Y-README.md", "RELEASE-2026.12.11-wd5y.md",
++foreach ($doc in @("README.md", "WD5Y-README.md", "RELEASE-2026.12.13-wd5y.md", "RELEASE-2026.12.11-wd5y.md",
 +                   "CHANGELOG.md", "Third_Party_Notices.md", "LICENSE",
 +                   "LICENSE-NOTICE", "LICENSE-DUAL-LICENSING")) {
 +    $source = Join-Path $root $doc

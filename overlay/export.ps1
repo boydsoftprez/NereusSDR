@@ -42,8 +42,9 @@ try {
             'RxApplet', 'TxApplet', 'TxChainSection', 'TxPowerSection', 'TxKeyingSection',
             'PhoneCw', 'SectionContent', 'RxDashboard') },
         @{ Id = "0007"; Name = "audio-and-dsp"; Patterns = @(
-            'AudioTools', 'TxEqDialog', 'TxCfcDialog', 'ParametricEq', 'PowerServo',
-            'StageGuard', 'AudioEngine', 'TxChannel', '^src/core/audio/') },
+            'AudioTools', 'AudioChain', 'RxEqDialog', 'TxEqDialog', 'TxCfcDialog',
+            'ParametricEq', 'PowerServo', 'StageGuard', 'AudioEngine', 'TxChannel',
+            '^src/core/audio/') },
         @{ Id = "0008"; Name = "chrome-and-status"; Patterns = @(
             'MainWindow', 'VfoWidget', 'StationBlock', 'SystemTile', 'StartupSplash',
             'AboutDialog', 'Chrome', 'ProfileRail') },
@@ -57,7 +58,7 @@ try {
         @{ Id = "0015"; Name = "misc-gui-and-root"; Patterns = @('.') }
     )
 
-    $files = @(git diff --name-only $BaseRef $WipRef)
+    $files = @(git diff --name-only $BaseRef $WipRef | Where-Object { $_ -notmatch "^overlay/" -and $_ -notmatch "^build/" -and $_ -notmatch "^bin/" })
     if ($LASTEXITCODE -ne 0) { throw "git diff failed" }
 
     $assigned = @{}
