@@ -4,6 +4,9 @@
 //
 // no-port-check: NereusSDR-original. Remote-daemon R3 Task 1.
 //
+// 2026-12-14: Exercise the Mac display queue without timer delivery.
+// J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//
 // 2026-09-24: labelled `realtime` (fast-test-loop rules): each case does a
 // real encrypted loopback handshake inside a fixed 10 s wait, which misses at
 // load 20-30; a failed case prints the load average. J.J. Boyd (KG4VCF),
@@ -1419,6 +1422,13 @@ void TestMediaTransport::queuedDisplayOverflowDropsOldestAndCountsIt()
     QCOMPARE(answerer.telemetry()->receivedDisplayPayloadBytes, sentBytes);
     QCOMPARE(answerer.telemetry()->displayMessagesDropped, quint64(1));
 
+#if defined(Q_OS_MAC) && !defined(Q_OS_IOS)
+    // Simulate a busy Mac event loop that services posted work while the
+    // poll timer is starved. No display signal may run on the library thread.
+    QCOMPARE(displayReceived.count(), 0);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::MetaCall);
+    QCOMPARE(displayReceived.count(), 32);
+#endif
     // One drain hands over the newest 32; the 32-message rule dropped
     // exactly one, and received bytes still count all 33 arrivals.
     QTRY_COMPARE_WITH_TIMEOUT(displayReceived.count(), 32, 5000);

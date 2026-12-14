@@ -6,6 +6,8 @@
 // See LibDataChannelMediaTransport.h for the boundary contract.
 //
 // Modification history (NereusSDR):
+//   2026-12-14: Wake the existing Mac display drain once for pending work.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-14: Measure display callback and owner queue gaps in bench
 //               traces. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-27: Add approved remote CW hold/activity integration for
@@ -125,6 +127,7 @@
 #include <QPointer>
 #include <QThread>
 #include <QTimer>
+#include <QScopedValueRollback>
 
 #include <rtc/rtc.hpp>
 
@@ -133,6 +136,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <limits>
 #include <mutex>
 #include <string>
@@ -315,6 +319,13 @@ struct DisplayTiming {
 
 struct CallbackBridge {
     DisplayTiming displayTiming;
+#if defined(Q_OS_MAC) && !defined(Q_OS_IOS)
+    // Protected by mutex alongside cancelled and displayMessages. The
+    // callback only posts work. The timer remains the fallback for all lanes.
+    std::function<void()> postDisplayWake;
+    bool displayWakePosted = false;
+    bool draining = false; // owner only
+#endif
     std::mutex mutex;
     std::condition_variable displayReceiveGate;
     bool displayReceiveStalledForTest = false;
@@ -454,6 +465,12 @@ void queueDisplay(const std::weak_ptr<CallbackBridge>& weak, rtc::binary data)
     }
     bridge->displayBytes += data.size();
     bridge->displayMessages.push_back(std::move(data));
+#if defined(Q_OS_MAC) && !defined(Q_OS_IOS)
+    if (!bridge->displayWakePosted && bridge->postDisplayWake) {
+        bridge->displayWakePosted = true;
+        bridge->postDisplayWake();
+    }
+#endif
 }
 
 void queueRtp(const std::weak_ptr<CallbackBridge>& weak, rtc::binary data, bool mic)
@@ -1363,6 +1380,27 @@ bool LibDataChannelMediaTransport::start(const StartOptions& options)
         d->playbackThread->start();
     }
     const std::weak_ptr<CallbackBridge> weak = d->bridge;
+#if defined(Q_OS_MAC) && !defined(Q_OS_IOS)
+    // On a busy Mac, window updates can continue while the 2 ms poll waits
+    // for a timer turn. Post a single wake for the batch, never a frame.
+    // stopInternal cancels under the same lock before deleting the timer.
+    d->bridge->postDisplayWake = [this, timer = d->drainTimer, weak] {
+        QMetaObject::invokeMethod(timer, [this, weak] {
+            const auto bridge = weak.lock();
+            if (!bridge || d->bridge != bridge) { return; }
+            {
+                std::lock_guard lock(bridge->mutex);
+                bridge->displayWakePosted = false;
+                if (bridge->cancelled || bridge->displayMessages.empty()) { return; }
+            }
+            // Let the normal poll finish negotiation and respect a paused
+            // drain. Only accelerate an already running display.
+            if (d->ready && d->drainTimer->isActive()) {
+                drainCallbacks();
+            }
+        }, Qt::QueuedConnection);
+    };
+#endif
 
     try {
         rtc::Configuration config;
@@ -2430,6 +2468,12 @@ void LibDataChannelMediaTransport::drainCallbacks()
         return self && self->d->started && self->d->bridge == bridge;
     };
 
+#if defined(Q_OS_MAC) && !defined(Q_OS_IOS)
+    // Delivery can run a nested event loop. Keep the batch in order even
+    // when the posted wake and timer are both eligible during that loop.
+    if (bridge->draining) { return; }
+    QScopedValueRollback<bool> draining(bridge->draining, true);
+#endif
     DisplayTiming::Time firstDisplay{};
     DisplayTiming::Duration displayGap{};
     std::deque<CallbackEvent> events;
