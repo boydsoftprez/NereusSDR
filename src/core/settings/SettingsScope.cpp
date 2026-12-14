@@ -210,6 +210,9 @@
 //                opens. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-12-07 - Zero beat step 4: ZeroBeatRIT is Station scope. Simo
 //                 (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-12-14 - Roundtable/ChatWindowGeometry (the chat window's size and
+//                screen) stays each computer's. Brian Sutton (W4KZO),
+//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/settings/SettingsScope.h"
@@ -334,6 +337,8 @@ const Rule kExceptions[] = {
     // Roundtable plan Task 13 (design 11.2): where this computer's
     // Roundtable window sits and how big it is.
     { "Roundtable/WindowGeometry", SettingsScope::OperatorLocal },
+    // Likewise the chat window (RoundtableChatWindow).
+    { "Roundtable/ChatWindowGeometry", SettingsScope::OperatorLocal },
 };
 
 // ---- 2. Prefixes ---------------------------------------------------------

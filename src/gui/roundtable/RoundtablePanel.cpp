@@ -1337,6 +1337,8 @@ void RoundtablePanel::setChatOnly(bool chatOnly)
     }
     m_chatOnly = chatOnly;
     rebuildImmediately();
+    // rebuild() leaves the paused note alone: bring it back with the room.
+    m_pausedNote->setVisible(m_pausedForPast && !m_chatOnly);
     if (m_chatOnly && !roomId().isEmpty()) {
         scrollMessagesToEnd();
     }
