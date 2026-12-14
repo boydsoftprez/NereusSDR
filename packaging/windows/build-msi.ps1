@@ -148,7 +148,8 @@ if (Test-Path $waveUsb) {
     } | Remove-Item -Force
 }
 # Thetis .dat envelope bridge (built by the thetis-dat-bridge target).
-$datBridge = Join-Path $BuildDir "thetis-dat-bridge.exe"
+$datBridge = Join-Path $configDir "thetis-dat-bridge.exe"
+if (-not (Test-Path $datBridge)) { $datBridge = Join-Path $BuildDir "thetis-dat-bridge.exe" }
 if (Test-Path $datBridge) {
     Copy-Item $datBridge (Join-Path $DeployDir "thetis-dat-bridge.exe") -Force
 }

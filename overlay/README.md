@@ -50,6 +50,14 @@ git apply --3way overlay\patches\0004-hf-auto.patch
 J.J. Boyd can use the same series to pull specific WD5Y items into upstream
 without taking the whole overlay.
 
+## Release artifacts
+
+The packaged release is independent: `bin\Release` and the MSI include the
+app, Qt, all helper payloads (`WaveNodeUsb`, `HF-Auto MMIO/Controller`,
+`SDR Scripts` + JRE, `thetis-dat-bridge.exe`), `Container Files` and `docs`.
+Nothing has to be loaded or copied after installation. The patch series is
+source-only; see `HELPERS.md` for the payload list.
+
 ## Keep it current
 
 1. Merge the new upstream into a copy of the WD5Y tree.
@@ -71,3 +79,4 @@ never overlaps and always applies in order.
 - `INVENTORY.md` — the full WD5Y item inventory from day one.
 - `export.ps1` — regenerate the series from any WD5Y tree and upstream anchor.
 - `apply.ps1` — apply the series to a clean checkout.
+- `HELPERS.md` — the compiled helper payload list and the independent release.
