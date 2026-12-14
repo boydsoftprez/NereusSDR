@@ -176,7 +176,10 @@ private slots:
         QSignalSpy linear(&streaming, &NereusSDR::FFTEngine::fftReadyLinear);
         // The first frame uses the linear-only path. Connect an AGC-only
         // consumer after the engine starts and disconnect it mid-stream.
-        streaming.feedIQ(input.first(2 * (kSize + 1)));
+        // feedIQ uses an ineligible epoch. Use the same receiving epoch
+        // for the whole overlap, including before the listener connects.
+        constexpr quint64 kReceivingEpoch = 2;
+        streaming.feedIQForAutoAgc(input.first(2 * (kSize + 1)), kReceivingEpoch);
         QCOMPARE(linear.size(), 1);
         QVector<float> agc;
         const auto connection = connect(&streaming, &NereusSDR::FFTEngine::autoAgcFrameReady,
@@ -195,7 +198,8 @@ private slots:
             }
             agc.clear();
             if (i > 0) {
-                streaming.feedIQ(input.mid(2 * (kSize + 1 + (i - 1) * kHop), 2 * kHop));
+                streaming.feedIQForAutoAgc(
+                    input.mid(2 * (kSize + 1 + (i - 1) * kHop), 2 * kHop), kReceivingEpoch);
             }
             reference.resetInputHistory();
             reference.feedIQ(input.mid(2 * i * kHop, 2 * (kSize + 1)));
