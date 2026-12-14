@@ -119,6 +119,12 @@ Use **Reset** only when you intend to return receive level calibration and displ
 
 The HPSDR diagnostic includes **Correction factor**, **Using external 10 MHz ref**, and a separate **10 MHz factor** with their own **Reset** controls. These fields affect frequency correction; use only a correction factor established for this radio/reference. The 10 MHz field becomes available when the external-reference option is selected. **TX Display Cal > Offset** adjusts the TX display calibration in dB, not RF output power. **Volts/Amps Calibration** contains hardware-specific **Sensitivity**, **Offset**, **Default**, and **Log Volts/Amps to VALog.txt** controls. These affect PA voltage/current calculation or logging; restore **Default** only when you intend to return board defaults. Do not use these diagnostic values as a substitute for RF power measurement.
 
+### Calibrate DIY voltage and current sensors
+
+Open **Settings → Hardware Config → Calibration**. Enable **DIY voltage and current calibration** for Anvelina or a Red Pitaya override with external sensors. Red Pitaya uses E2 pin 15 (AI2) for voltage and E2 pin 16 (AI3) for current. With a Hermes through ANAN‑200D model override, the panel shows J16 pin 12 for voltage and J16 pin 11 for current.
+
+The DIY section is hidden for Hermes Lite 2, ANAN‑7000, ANAN‑8000, G2, G2 1K and G2E. The status bar shows reported PA voltage and current under **PA**. On a G2E with an inactive PA voltage input, **PSU** shows the separate supply voltage by itself.
+
 ## Configure PA drive interpretation and read telemetry
 
 Open **File > Settings... > PA > PA Gain** when a supported internal PA profile is available. The profile selector identifies the active profile. **New** creates an empty profile seeded from the connected radio's factory gain row; **Copy** duplicates the selected profile under a new name; **Delete** removes the selected profile but is disabled for the last remaining profile; **Reset Defaults** asks for confirmation and reseeds the active profile from factory values, clearing its drive-step adjustments and max-power columns. A warning appears when the active table differs from factory defaults. These profile lifecycle controls are disabled while the radio is transmitting.

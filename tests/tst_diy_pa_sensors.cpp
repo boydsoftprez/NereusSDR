@@ -98,9 +98,7 @@ private slots:
         QVERIFY(!model.paReadings().paCurrentAmps);
     }
 
-    // Radios that sense their own PA current (HasAmps) keep their readings
-    // and their System tile as before, even with DIY stored on.
-    void nativeCurrentBoardsAreUnchanged()
+    void nativeCurrentBoardsShowAmpsWithDiyDisabled()
     {
         for (const HPSDRHW board : {HPSDRHW::OrionMKII, HPSDRHW::Saturn}) {
             RadioModel model;
@@ -119,8 +117,7 @@ private slots:
             QCOMPARE(*r.paCurrentAmps, model.radioStatus().paCurrentAmps());
             QCOMPARE(*r.paCurrentAmps,
                      convertToAmps(model.hardwareProfile().model, 1241.0, 330.0, 100.0));
-            // No amps in the System tile, as on main.
-            QVERIFY(!model.paRowAmps());
+            QCOMPARE(model.paRowAmps(), r.paCurrentAmps);
         }
     }
 
