@@ -818,6 +818,9 @@ nereus_add_test(tst_widget_style_scoping)
 # The meter poller publishes nothing while MainWindow's RadioModel is destroyed (real MainWindow offscreen).
 nereus_add_test(tst_mainwindow_meter_teardown fakes/RemoteWindowHarness.cpp)
 nereus_add_test(tst_longpath_instruments)
+nereus_add_test(tst_longpath_trace)
+add_executable(nereus_longpath_replay EXCLUDE_FROM_ALL tools/nereus_longpath_replay.cpp)
+target_link_libraries(nereus_longpath_replay PRIVATE NereusSDRLib Qt6::Widgets)
 # Workspace preview: added copies of the SIGNAL STRENGTH dial (per-copy settings, own source).
 nereus_add_test(tst_smeter_dial_content)
 nereus_add_test(tst_container_document)

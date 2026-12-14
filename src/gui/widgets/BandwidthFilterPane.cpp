@@ -87,6 +87,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-14 - Optional RX pane input recording for offline replay.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-14 - Retain detail and smooth pan fallback frames in the dock.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14 - Recover the visible part of a filter when detail stops.
@@ -138,6 +140,7 @@
 #include "gui/styles/WorkspacePreview.h"
 #include "core/RxChannel.h"
 #include "gui/widgets/BandwidthFilterPane.h"
+#include "gui/widgets/LongPathTrace.h"
 
 #include "gui/instruments/InstrumentStyle.h"
 #include "core/LogCategories.h"
@@ -640,7 +643,13 @@ void BandwidthFilterPane::setMiniTrace(const QVector<float>& bins, double centre
         update();
     }
     m_hasMiniTrace = true;
-    setTrace(bins.mid(first, count));
+    const QVector<float> cropped = bins.mid(first, count);
+    static LongPathTrace::Recorder capture(qEnvironmentVariable("NEREUS_CAPTURE_LONGPATH"));
+    if (capture.active() && !transmit && m_sourceSlice == 0 && isVisible()
+        && !capture.append(m_spanHz, m_low, m_high, cropped)) {
+        qCWarning(lcMeter) << "Could not save LongPath replay capture";
+    }
+    setTrace(cropped);
 }
 
 QString BandwidthFilterPane::traceLabel() const
