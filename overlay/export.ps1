@@ -53,7 +53,7 @@ try {
         @{ Id = "0010"; Name = "meters-and-presets"; Patterns = @('^src/gui/meters/') },
         @{ Id = "0011"; Name = "setup-and-dialogs"; Patterns = @('^src/gui/setup/') },
         @{ Id = "0012"; Name = "tests"; Patterns = @('^tests/') },
-        @{ Id = "0013"; Name = "third-party"; Patterns = @('^third_party/') },
+        @{ Id = "0013"; Name = "third-party"; Patterns = @('^third_party/', '^container-files/') },
         @{ Id = "0014"; Name = "docs"; Patterns = @('^docs/') },
         @{ Id = "0015"; Name = "misc-gui-and-root"; Patterns = @('.') }
     )

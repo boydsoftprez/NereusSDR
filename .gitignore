@@ -28,5 +28,4 @@ tools/thetis-dat-bridge/*.exe
 # generated deploy tree/installers. They are staged locally for the MSI build
 # and are not source.
 /bin/
-/container-files/
 /third_party/helpers/
