@@ -853,6 +853,7 @@ public:
     void zoomToBand();
     /// Restore the saved fit for an incoming VFO without sending a pan gesture.
     void restoreBandZoom(double vfoHz);
+    void clearBandZoom();
 
     /// Re-aim the display window WITHOUT touching waterfall history.
     ///
@@ -3763,6 +3764,7 @@ signals:
     // span is loaded; that centre is the transmitter's, not the pan's.
     // PanModels follows it to know the pan's band.
     void zoomPresetChanged();
+    void bandZoomPreferenceChanged(bool enabled);
     void manualZoomOutRequested();
     void centerFrequencyChanged(double centreHz);
 
@@ -5754,7 +5756,7 @@ private:
     ///
     /// Menu actions go through it too. The hazard is the radio moving while
     /// keyed, which does not care whether the operator meant it.
-    void setZoomPreset(ZoomPreset preset);
+    void setZoomPreset(ZoomPreset preset, bool operatorChange = false);
     ZoomPreset m_zoomPreset{ZoomPreset::None};
     void requestTune(double hz);
 

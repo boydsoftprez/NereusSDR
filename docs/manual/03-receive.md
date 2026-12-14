@@ -73,7 +73,7 @@ covers the band within 92% of the receive sample rate. If the widest supported r
 of the band, the view follows the VFO as it approaches an edge. The band
 buttons and band-stack recalls can still select a different band. Nereus
 remembers B mode separately for each band and panadapter. It restores the
-saved mode when you return to a band or when the receiver is ready after restart. The
+saved mode when you return to a band or when the receiver is ready after reconnecting, including after a restart or model change. The
 footer shows the confirmed sample rate for three seconds when B is
 activated or the receive rate changes. With B off, manual zoom-out keeps the current rate unless you enable
 **View → Use highest sample rate on manual zoom out**. Protocol 1

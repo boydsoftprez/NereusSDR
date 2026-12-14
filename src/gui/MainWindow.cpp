@@ -7352,7 +7352,7 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
                 if (wanted) {
                     host->restoreBandZoom(hz);
                 } else {
-                    host->zoomToBand();
+                    host->clearBandZoom();
                 }
                 if (host->zoomPreset() == SpectrumWidget::ZoomPreset::Band) { return; }
             }
@@ -8129,22 +8129,24 @@ void MainWindow::applyStreamWindowToPan(const QString& panId, int streamIndex)
     // shared helper is what stops a fourth. Codex, PR #318.
     if (sw->zoomPreset() != SpectrumWidget::ZoomPreset::Band) {
         sw->setDisplayWindowClamped(it->centreHz, sw->bandwidth());
-        if (it->sampleRateHz > 0) {
-            // The pan and its flag may still be binding to this stream.
-            QTimer::singleShot(0, sw, [this, panId, streamIndex, sw] {
-                if (m_shuttingDown || !m_radioModel->isConnected()
-                    || sw->zoomPreset() != SpectrumWidget::ZoomPreset::None) {
-                    return;
-                }
-                auto* slice = sliceForPan(panId);
-                if (!slice || slice->streamIndex() != streamIndex
-                    || !panShowsStream(panId, streamIndex)
-                    || !m_radioModel->bandPlanManager().bandViewEdgesHz(slice->frequency())
-                    || !restoredBandZoom(panId, slice->frequency())) { return; }
-                sw->restoreBandZoom(slice->frequency());
-            });
-        }
+        scheduleBandZoomRestore(panId);
     }
+}
+
+void MainWindow::scheduleBandZoomRestore(const QString& panId)
+{
+    QTimer::singleShot(0, this, [this, panId] {
+        if (m_shuttingDown || !m_radioModel->isConnected() || !m_panStack) { return; }
+        auto* sw = m_panStack->spectrum(panId);
+        auto* slice = sliceForPan(panId);
+        if (!sw || !slice || sw->zoomPreset() != SpectrumWidget::ZoomPreset::None) { return; }
+        const int stream = slice->streamIndex();
+        if (stream < 0 || !panShowsStream(panId, stream)
+            || m_radioModel->streamSampleRateHz(stream) <= 0
+            || !m_radioModel->bandPlanManager().bandViewEdgesHz(slice->frequency())
+            || !restoredBandZoom(panId, slice->frequency())) { return; }
+        sw->restoreBandZoom(slice->frequency());
+    });
 }
 
 int MainWindow::streamShownOnPan(const QString& panId) const
@@ -10454,19 +10456,32 @@ void MainWindow::ensureOverlayPanels()
         if (auto* ownership = m_radioModel->sliceOwnership()) {
             connect(ownership, &SliceOwnership::markChanged, panel, syncBandLimit);
         }
-        connect(sw, &SpectrumWidget::zoomPresetChanged, panel,
-                [this, panId, sw, syncBandLimit]() {
+        connect(sw, &SpectrumWidget::bandZoomPreferenceChanged, panel,
+                [this, panId](bool active) {
             if (m_shuttingDown) { return; }
-            auto* slice = sliceForPan(panId);
-            const bool active = sw->zoomPreset() == SpectrumWidget::ZoomPreset::Band;
-            auto& settings = AppSettings::instance();
-            if (slice) {
+            if (const auto* slice = sliceForPan(panId)) {
+                auto& settings = AppSettings::instance();
                 settings.setValue(bandZoomSettingsKey(panId, slice->frequency()), active);
                 settings.save();
             }
-            syncBandLimit();
-            if (active) { updateBandZoom(sw, slice, true); }
         });
+        connect(sw, &SpectrumWidget::zoomPresetChanged, panel,
+                [this, panId, sw, syncBandLimit] {
+            if (m_shuttingDown) { return; }
+            syncBandLimit();
+            if (sw->zoomPreset() == SpectrumWidget::ZoomPreset::Band) {
+                updateBandZoom(sw, sliceForPan(panId), true);
+            }
+        });
+        connect(m_radioModel, &RadioModel::connectionStateChanged, panel, [this, panId, sw] {
+            if (m_radioModel->isConnected()) {
+                scheduleBandZoomRestore(panId);
+            } else {
+                sw->clearBandZoom();
+            }
+        });
+        connect(applet, &PanadapterApplet::activeSliceChanged, panel,
+                [this, panId] { scheduleBandZoomRestore(panId); });
 
         // Band clicks act on this pan's active slice rather than the globally
         // active one, for the same reason (#118 fixed the mode-vs-frequency
