@@ -69,7 +69,6 @@ class ContainerArrangeController : public QObject
     // by the same offset, keeping their own geometry. Stored in the entries'
     // extensions so it survives restarts. Entries keep their own bindings.
     ArrangeResult setMoveLink(const QString& entryId, const QString& withEntryId, bool linked);
-    ArrangeResult setStackOption(const QString& id, const QString& key, bool enabled);
     ArrangeResult setAnanOption(const QString& entryId, const QString& key, const QJsonValue& value);
     ArrangeResult removeContainer(const QString& containerId);
     ArrangeResult duplicateEntry(const QString& entryId, const QString& destinationId,

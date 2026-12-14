@@ -259,4 +259,3 @@ private:
     void notifyRuntimeChanged();
 };
 } // namespace NereusSDR
-Q_DECLARE_METATYPE(NereusSDR::ContentEntry)
