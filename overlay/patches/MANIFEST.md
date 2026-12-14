@@ -1,25 +1,25 @@
 # WD5Y overlay patch manifest
 
-Base: `9cf603d51`
+Base: `e58b5d6f8`
 WD5Y tree: `HEAD`
-Generated: 2026-12-13 20:01
+Generated: 2026-12-13 21:11
 
 Apply in filename order with `git apply --3way` (or `overlay/apply.ps1`).
 
 | # | Patch | Group | Files |
 |---|---|---|---:|
-| 1 | `0001-version-and-packaging.patch` | 0001 `version-and-packaging` | 33 |
+| 1 | `0001-version-and-packaging.patch` | 0001 `version-and-packaging` | 34 |
 | 2 | `0002-containers-and-workspace.patch` | 0002 `containers-and-workspace` | 34 |
 | 3 | `0003-wavenode.patch` | 0003 `wavenode` | 14 |
 | 4 | `0004-hf-auto.patch` | 0004 `hf-auto` | 5 |
 | 5 | `0005-helpers-and-scripts.patch` | 0005 `helpers-and-scripts` | 8 |
 | 6 | `0006-rx-tx-applets.patch` | 0006 `rx-tx-applets` | 13 |
-| 7 | `0007-audio-and-dsp.patch` | 0007 `audio-and-dsp` | 24 |
+| 7 | `0007-audio-and-dsp.patch` | 0007 `audio-and-dsp` | 22 |
 | 8 | `0008-chrome-and-status.patch` | 0008 `chrome-and-status` | 8 |
-| 9 | `0009-models-and-core.patch` | 0009 `models-and-core` | 82 |
+| 9 | `0009-models-and-core.patch` | 0009 `models-and-core` | 81 |
 | 10 | `0010-meters-and-presets.patch` | 0010 `meters-and-presets` | 16 |
 | 11 | `0011-setup-and-dialogs.patch` | 0011 `setup-and-dialogs` | 18 |
-| 12 | `0012-tests.patch` | 0012 `tests` | 41 |
+| 12 | `0012-tests.patch` | 0012 `tests` | 40 |
 | 13 | `0013-third-party.patch` | 0013 `third-party` | 46 |
 | 14 | `0014-docs.patch` | 0014 `docs` | 5 |
 | 15 | `0015-misc-gui-and-root.patch` | 0015 `misc-gui-and-root` | 57 |

@@ -12,7 +12,7 @@ index 23a6f2901..0a3e13699 100644
          libpipewire-0.3-dev libpulse-dev \
          libssl-dev openssl \
 diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
-index a763d660f..6c5eb252b 100644
+index eb0d356cd..56268ff5d 100644
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
 @@ -484,7 +484,7 @@ jobs:
@@ -24,26 +24,7 @@ index a763d660f..6c5eb252b 100644
              libpipewire-0.3-dev libpulse-dev libssl-dev \
              autoconf automake libtool wget \
              python3-websockets python3-cryptography \
-@@ -783,7 +783,7 @@ jobs:
-           sudo apt-get update
-           sudo apt-get install -y \
-             cmake ninja-build pkg-config g++ mold ccache \
--            libgl1-mesa-dev libfftw3-dev libmp3lame-dev \
-+            libgl1-mesa-dev libfftw3-dev \
-             libasound2-dev libudev-dev libjack-jackd2-dev \
-             libpipewire-0.3-dev libpulse-dev \
-             libssl-dev \
-@@ -829,8 +829,7 @@ jobs:
-           # declaring the dependency this build actually has, the same
-           # way fftw already is declared.
-           # ccache: see "Restore compiler cache" below.
--          # lame: the MP3 encoder for recordings (docs/attribution/LAME-PROVENANCE.md).
--          brew install qt@6 ninja fftw openssl@3 autoconf automake libtool wget ccache lame
-+          brew install qt@6 ninja fftw openssl@3 autoconf automake libtool wget ccache
- 
-       # ------------------------------------------------------------------
-       # Windows dependencies
-@@ -916,7 +915,7 @@ jobs:
+@@ -916,7 +916,7 @@ jobs:
          with:
            msystem: MINGW64
            update: true
@@ -52,9 +33,9 @@ index a763d660f..6c5eb252b 100644
  
        # Fix round 2 assertions kept exactly as they were (reviewer judged
        # them correct): a directory existing is not proof it is usable.
-@@ -1201,8 +1200,7 @@ jobs:
-             ${CCACHE_BIN:+-DNEREUS_USE_PCH=OFF} \
+@@ -1204,8 +1204,7 @@ jobs:
              -DNEREUS_BUILD_TESTS=ON \
+             -DNEREUS_REQUIRE_FTDI=ON \
              -DNEREUS_GPU_SPECTRUM=ON \
 -            -DOPENSSL_ROOT_DIR="$OPENSSL_ROOT_DIR" \
 -            -DLAME_ROOT="$OPENSSL_ROOT_DIR"
@@ -62,7 +43,7 @@ index a763d660f..6c5eb252b 100644
  
        # ------------------------------------------------------------------
        # Build
-@@ -1238,38 +1236,6 @@ jobs:
+@@ -1241,38 +1240,6 @@ jobs:
              Windows) cmake --build build -j"$NUMBER_OF_PROCESSORS" --target all tst_wasapi_notifier_lifetime tst_wasapi_policy tst_audio_device_catalog tst_station_foreign_lock tst_station_handover ;;
            esac
  
@@ -101,24 +82,6 @@ index a763d660f..6c5eb252b 100644
        # Every libcrypto or libssl the built binaries link must be openssl@3's
        # libcrypto.3 or libssl.3. release.yml runs the same check, but only
        # when a release is cut; this leg runs the same configure on every PR.
-@@ -1706,7 +1672,7 @@ jobs:
-           sudo apt-get update
-           sudo apt-get install -y \
-             cmake ninja-build pkg-config g++ mold ccache \
--            libgl1-mesa-dev libfftw3-dev libmp3lame-dev \
-+            libgl1-mesa-dev libfftw3-dev \
-             libasound2-dev libudev-dev libjack-jackd2-dev \
-             libpipewire-0.3-dev libpulse-dev \
-             libssl-dev \
-@@ -1926,7 +1892,7 @@ jobs:
-           sudo apt-get update
-           sudo apt-get install -y \
-             cmake ninja-build pkg-config g++ mold ccache \
--            libgl1-mesa-dev libfftw3-dev libmp3lame-dev \
-+            libgl1-mesa-dev libfftw3-dev \
-             libasound2-dev libudev-dev libjack-jackd2-dev \
-             libpipewire-0.3-dev libpulse-dev \
-             libssl-dev
 diff --git a/.github/workflows/codeql.yml b/.github/workflows/codeql.yml
 index 83b2cadef..d8a4da695 100644
 --- a/.github/workflows/codeql.yml
@@ -133,38 +96,10 @@ index 83b2cadef..d8a4da695 100644
              libpipewire-0.3-dev libpulse-dev \
              libssl-dev
 diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
-index cf4d1c9ff..bd1932a69 100644
+index 05dac9fa0..bb3f4a0d5 100644
 --- a/.github/workflows/release.yml
 +++ b/.github/workflows/release.yml
-@@ -164,7 +164,7 @@ jobs:
-             gstreamer1.0-pulseaudio gstreamer1.0-gl \
-             libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 \
-             libfuse2 file desktop-file-utils xvfb \
--            libfftw3-dev libmp3lame-dev imagemagick \
-+            libfftw3-dev imagemagick \
-             libasound2-dev libudev-dev libjack-jackd2-dev \
-             libpipewire-0.3-dev libpulse-dev \
-             libssl-dev
-@@ -472,7 +472,7 @@ jobs:
-           sudo apt-get update
-           sudo apt-get install -y cmake ninja-build pkg-config qt6-base-dev \
-             qt6-multimedia-dev qt6-base-private-dev qt6-shadertools-dev \
--            qt6-svg-dev qt6-websockets-dev qt6-serialport-dev libfftw3-dev libmp3lame-dev libssl-dev \
-+            qt6-svg-dev qt6-websockets-dev qt6-serialport-dev libfftw3-dev libssl-dev \
-             libasound2-dev libudev-dev libjack-jackd2-dev libpipewire-0.3-dev libpulse-dev \
-             libgl1-mesa-dev libxkbcommon-dev autoconf automake libtool wget
-       # The pinned dependency downloads (see "Dependency downloads" above
-@@ -759,8 +759,7 @@ jobs:
-         # or a dependency of something else in this list) rather than
-         # declaring the dependency this build actually has, the same way
-         # fftw already is declared.
--        # lame: the MP3 encoder for recordings (docs/attribution/LAME-PROVENANCE.md).
--        run: brew install ninja create-dmg fftw openssl@3 ccache autoconf automake libtool wget lame
-+        run: brew install ninja create-dmg fftw openssl@3 ccache autoconf automake libtool wget
- 
-       - name: Install non-Qt brew packages (x86_64 cross-compile)
-         if: matrix.arch == 'x86_64'
-@@ -876,41 +875,6 @@ jobs:
+@@ -892,41 +892,6 @@ jobs:
            test -f "$PREFIX/lib/libcrypto.3.dylib"  || { echo "::error::libcrypto.3.dylib not installed"; exit 1; }
            file "$PREFIX/lib/libcrypto.3.dylib" | grep -q x86_64 || { echo "::error::libcrypto.3.dylib was not built for x86_64 -- got: $(file "$PREFIX/lib/libcrypto.3.dylib")"; exit 1; }
  
@@ -206,7 +141,7 @@ index cf4d1c9ff..bd1932a69 100644
        - name: Install Rust toolchain
          uses: dtolnay/rust-toolchain@stable
          with:
-@@ -1022,10 +986,7 @@ jobs:
+@@ -1039,10 +1004,7 @@ jobs:
              # block can confirm the resolved copy is actually this one
              # (and not, say, a stale build/ cache from a previous
              # native-arm64 configure of the same working directory).
@@ -218,44 +153,7 @@ index cf4d1c9ff..bd1932a69 100644
            else
              # Native path: brew supplies FFTW under the brew prefix
              # (/opt/homebrew on Apple Silicon). No env-var dance
-@@ -1045,15 +1006,6 @@ jobs:
-             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-             -DNEREUS_REQUIRE_SERIALPORT=ON \
-             $EXTRA_CMAKE_ARGS
--          # Both rows record MP3: the Intel row must link the LAME it built,
--          # never a missing one or the arm64 Homebrew copy.
--          if [ "${{ matrix.arch }}" = "x86_64" ]; then
--            LAME_EXPECT="${{ github.workspace }}/lame-x86_64/lib/"
--          else
--            LAME_EXPECT="$(brew --prefix)/"
--          fi
--          grep -E "^LAME_LIBRARY:FILEPATH=${LAME_EXPECT}" build/CMakeCache.txt \
--            || { echo "::error::LAME is not the expected copy under ${LAME_EXPECT}; MP3 recordings would be off"; grep '^LAME_' build/CMakeCache.txt >&2 || true; exit 1; }
- 
-       - name: Build
-         run: cmake --build build -j$(sysctl -n hw.ncpu)
-@@ -1144,20 +1096,6 @@ jobs:
-           # build machine's copy.
-           scripts/ci/macos-openssl.sh check-bundle build/NereusSDR.app
- 
--          # LAME: libmp3lame must be in Contents/Frameworks, and no bundled
--          # binary may still point at the build machine's copy.
--          if ! ls build/NereusSDR.app/Contents/Frameworks/libmp3lame*.dylib >/dev/null 2>&1; then
--            echo "::error::libmp3lame is missing from Contents/Frameworks; MP3 recordings cannot work" >&2
--            exit 1
--          fi
--          for BIN in build/NereusSDR.app/Contents/MacOS/* build/NereusSDR.app/Contents/Frameworks/*.dylib; do
--            if otool -L "$BIN" | grep -qE '(/opt/homebrew|/usr/local|lame-x86_64)/.*libmp3lame'; then
--              echo "::error::$BIN still references a LAME library outside the bundle:" >&2
--              otool -L "$BIN" | grep -E '(/opt/homebrew|/usr/local|lame-x86_64)/.*libmp3lame' >&2
--              exit 1
--            fi
--          done
--
-       - name: Copy license notices into app bundle
-         run: |
-           mkdir -p build/NereusSDR.app/Contents/Resources/licenses
-@@ -1491,92 +1429,6 @@ jobs:
+@@ -1523,92 +1485,6 @@ jobs:
            cd ..
            Copy-Item fftw-tmp/fftw3.lib "$fftw_dir/lib/"
  
@@ -348,7 +246,7 @@ index cf4d1c9ff..bd1932a69 100644
        - name: Configure
          shell: bash
          run: |
-@@ -1586,8 +1438,6 @@ jobs:
+@@ -1618,8 +1494,6 @@ jobs:
            # without GPU spectrum because this flag was implicit; never
            # again.
            #
@@ -357,8 +255,8 @@ index cf4d1c9ff..bd1932a69 100644
            # vcpkg (Remote Daemon R2, Task 17 fix round 1, coordinator
            # decision): windows-latest ships vcpkg with
            # VCPKG_INSTALLATION_ROOT already set, so no separate install
-@@ -1627,8 +1477,7 @@ jobs:
-             -DNEREUS_REQUIRE_SERIALPORT=ON \
+@@ -1659,8 +1533,7 @@ jobs:
+             -DNEREUS_REQUIRE_SERIALPORT=ON -DNEREUS_REQUIRE_FTDI=ON \
              -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" \
              -DVCPKG_TARGET_TRIPLET=x64-windows-static-md \
 -            -DOPENSSL_ROOT_DIR="$(pwd)/build/vcpkg_installed/x64-windows-static-md" \
@@ -367,7 +265,7 @@ index cf4d1c9ff..bd1932a69 100644
  
        - name: Build
          id: windows_build
-@@ -1747,16 +1596,6 @@ jobs:
+@@ -1779,16 +1652,6 @@ jobs:
              Write-Error "NereusSDRLib.dll missing from build\ (Windows artifact would ship broken: NereusSDR.exe will fail to launch with 'NereusSDRLib.dll was not found')"
              exit 1
            }
@@ -447,21 +345,377 @@ index 8fa1336e8..2288ecdc3 100644
 +/bin/
 +/third_party/helpers/
 diff --git a/CHANGELOG.md b/CHANGELOG.md
-index b7aa3c3aa..edfc7d088 100644
+index ee2aa2578..748f3e48f 100644
 --- a/CHANGELOG.md
 +++ b/CHANGELOG.md
-@@ -1,5341 +1,5669 @@
+@@ -1,5697 +1,6035 @@
 -# Changelog
 -
 -## [Unreleased]
 -
+-- **ANAN multi meter** now has a right-click menu for signal source, needle
+-  motion, transmit group, readouts and the actual channel assignments.
+-  **Meter settings…** selects the clicked meter in Container Settings.
+-- **LongPath Filter passband** follows the detailed transmit spectrum on the
+-  transmitting slice. Other slices stay on receive. Waterfall updates no longer
+-  move the trace a second time, and local frames tolerate small timing variations.
+-- **ANAN multi meter** fits a compact single-meter stack when its title and
+-  readouts are hidden. Needles move smoothly between samples while the readings,
+-  peaks and calibration keep their existing behavior.
+-- **Cross needle** has a black brushed alloy finish under **Classic dial → Dark mode**.
+-  The SWR grid stays faint and unnumbered until the radio supplies a valid pair.
+-- **Cross needle** now takes both readings from the RF2K-S in Operate
+-  and returns to the radio in Standby. Custom bindings stay unchanged.
+-- **Container Settings** keeps scrolling meters inside the live preview on
+-  Apple silicon Macs. The Classic ANAN and Cross needle dials now show watt
+-  markings such as 1333 and 2000 in plain numbers.
+-- **Resize the Roundtable inspector** with its bottom corner grip. Double-click
+-  the grip to reset it. Each desktop remembers the size per workspace. A small
+-  panadapter temporarily reduces the size so you can still reach the controls.
+-  Thanks to Brian Sutton, W4KZO ([#887](https://github.com/boydsoftprez/NereusSDR/pull/887)).
+-
+-## [2026.12.1] - 2026-12-12
+-
+-Update the Core and desktop together. Start with the speaker volume low.
+-A receiver with no saved AGC-T threshold now keeps its configured gain,
+-which can make it louder. Explicit settings, including −20, still apply.
+-The iPhone and iPad update is available separately through [TestFlight](https://testflight.apple.com/join/61K3p3xn).
+-
+-**Hardware checks still open.** We tested HF-Auto with simulated reports
+-and replay, USB band output with a simulated adapter and diversity with
+-two generated signals. We still need checks against a physical tuner,
+-the adapter pins and a two-antenna 7000DLE. Follow the equipment checks
+-below before relying on readings or connecting external equipment.
+-
+-**Known limits.** DeepFilterNet noise reduction remains unavailable in
+-the Intel Mac package. At 1200 px on Linux the disconnected message can
+-still be clipped. Use **Click to connect** in the bottom bar to open
+-Connections.
+-
+-[Upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.1/docs/guides/upgrading-to-2026.12.1.md) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+-
+-### Workspaces and instruments
+-
+-- **Build a workspace from a blank canvas.** Choose **Containers > Manage
+-  Workspace Profiles… > New > Blank Canvas**. Add a panadapter with a waterfall
+-  to a container, put a second pan beside it or drag the Roundtable inspector
+-  off the pan to see more of the band. **PureSignal Bench** can live in a
+-  container alongside the meters. Thanks to Brian Sutton (W4KZO).
+-  ([#850](https://github.com/boydsoftprez/NereusSDR/pull/850),
+-  [#862](https://github.com/boydsoftprez/NereusSDR/pull/862),
+-  [#853](https://github.com/boydsoftprez/NereusSDR/pull/853))
+-- **Keep the selected Roundtable group.** When several groups share a
+-  marker, opening the inspector keeps the group you clicked even if
+-  the display redraws immediately.
+-  ([#881](https://github.com/boydsoftprez/NereusSDR/pull/881))
+-- **Fit panels to your screen.** New panels look for open space and leave
+-  room for the pan controls and S-meter labels. Opening a saved workspace
+-  leaves its arrangement alone. **Containers > Tidy Canvas** rearranges
+-  free panels only if they all fit. **Scale Canvas to Window** starts off
+-  in each workspace and stops shrinking the panels at half size.
+-  Thanks to Brian Sutton (W4KZO) for canvas scaling.
+-  ([#865](https://github.com/boydsoftprez/NereusSDR/pull/865))
+-- **Copy a container to another workspace.** Choose **Copy to Workspace**
+-  from its menu. The copy keeps the original position, even if another
+-  panel is there. Applets already present in the destination are skipped.
+-  If every item is a duplicate, no empty frame appears. Thanks to Brian
+-  Sutton (W4KZO).
+-  ([#868](https://github.com/boydsoftprez/NereusSDR/pull/868))
+-- **Return to a saved canvas without moving the panels.** Switching
+-  through a workspace with side strips now preserves the original panel
+-  positions, including panels that extend beyond the canvas. Thanks to
+-  Brian Sutton (W4KZO).
+-  ([#878](https://github.com/boydsoftprez/NereusSDR/pull/878))
+-- **Arrange instruments with fewer pauses.** Moving panels and zooming
+-  them now take fewer redraws. Windows and macOS show a temporary snapshot
+-  while the new workspace loads. Panel-style band buttons match the RX
+-  filter buttons. Thanks to Brian Sutton (W4KZO).
+-  ([#851](https://github.com/boydsoftprez/NereusSDR/pull/851),
+-  [#870](https://github.com/boydsoftprez/NereusSDR/pull/870),
+-  [#869](https://github.com/boydsoftprez/NereusSDR/pull/869),
+-  [#856](https://github.com/boydsoftprez/NereusSDR/pull/856))
+-- **Open container menus and move labels.** In Arrange you can drag text
+-  and spacers by their bodies. Thanks to Joe Torrey (WD5Y).
+-  ([#845](https://github.com/boydsoftprez/NereusSDR/pull/845))
+-- **Keep controls accessible over meters.** Headers and resize grips stay
+-  above the meters. On macOS, meters follow their panels as you move them.
+-  Scrolling keeps the meters inside the panel and the station status in
+-  view. Notices accept clicks over the display. Thanks to Brian Sutton
+-  (W4KZO).
+-  ([#866](https://github.com/boydsoftprez/NereusSDR/pull/866),
+-  [#867](https://github.com/boydsoftprez/NereusSDR/pull/867))
+-- **Move the TX panel between containers.** Fixed a crash when a floating
+-  window closed after its meters. On Mac, a mic meter and TX controls
+-  now stay visible together when you reopen their panel. On Windows,
+-  an empty meter in a saved canvas stays hidden until you give it space.
+-  ([#881](https://github.com/boydsoftprez/NereusSDR/pull/881))
+-- **Add and resize instruments in an open editor.** Fixed a crash when the
+-  new instrument first draws. The IMD display test now checks a known
+-  reading after a late resize. Thanks to Brian Sutton (W4KZO).
+-  ([#855](https://github.com/boydsoftprez/NereusSDR/pull/855),
+-  [#863](https://github.com/boydsoftprez/NereusSDR/pull/863))
+-- **Inspect a filter without zooming the whole band.** The LongPath
+-  **Filter passband** can use the receiver’s own spectrum. Choose
+-  **Show WDSP filter shape** for the calculated response. Hover over a
+-  cutoff in a large panel to inspect the transition. Double-click the
+-  plot to pick a preset or edit the edges, width or centre. Changing the
+-  display span leaves the receiver bandwidth alone. The Thetis filter
+-  also draws its spectrum and waterfall with fewer painting operations.
+-- **Read the ANAN and Cross Needle meters.** Choose a cream
+-  or charcoal dial. Saved layouts keep their existing faces. Click the
+-  group name on the ANAN meter to cycle through transmit readings.
+-  The Cross Needle shows forward and reflected watts separately. Wait for
+-  the needles to settle and use their crossing to estimate SWR only when
+-  the coloured guides are visible. The guides require a direct Protocol 2
+-  radio connection so the meter can verify both readings came together.
+-
+-
+-### Receive
+-
+-- **Keep the last FFT size adjustment.** In **Display > FFT & Engine**,
+-  closing Settings immediately after a key press or a click in the slider
+-  track saves the last **Fixed** size. Clicking the selected sizing mode
+-  again keeps it highlighted. Disconnecting cancels any pending change.
+-  ([#296](https://github.com/boydsoftprez/NereusSDR/issues/296))
+-- **Choose how a new slice opens.** Under **File > Settings… > General >
+-  New Slice**, set the band, mode, filter, AGC, AGC-T, offset, noise
+-  controls, squelch, tuning step and volume for **+RX**, **Ctrl+R** and
+-  **Add slice**. Inherit individual noise reduction settings or replace
+-  just the ones you want to change. With the defaults, lock, mute, RIT and
+-  XIT always start off. Other settings follow the slice you are on.
+-  The new slice keeps the sample rate of the receiver it joins.
+-  If you choose a band and no receiver is free for it, the slice opens on
+-  your current band and a note explains why. Every window on the Core
+-  shares these choices. Existing slices keep their saved settings when
+-  you reconnect. Contributed by Brian Sutton (W4KZO).
+-  ([#816](https://github.com/boydsoftprez/NereusSDR/pull/816))
+-- **Keep the right gain at startup and when changing bands.** A fresh
+-  receiver now starts with its configured gain and shows the corresponding
+-  **AGC-T** value. A saved threshold, including −20, still takes precedence.
+-  The receiver remembers AGC-T by band. After an RF gain adjustment,
+-  returning AGC-T to its previous value now reapplies that threshold.
+-  If you change bands just after opening a receiver, the slider reflects
+-  the new band's filter.
+-  If a shared receiver cannot move to the band you selected, both bands
+-  keep their saved frequencies and receive settings.
+-  Thanks to Sigi (DH1KLM).
+-  ([#874](https://github.com/boydsoftprez/NereusSDR/pull/874))
+-- **Fit the band to a panadapter.** Press **B** to fit the current band,
+-  show its edges from the selected band plan and limit tuning to them.
+-  Press it again to release the limit and keep the view. Each pan remembers
+-  the choice by band. The limit follows the selected slice on that pan.
+-  Restoring a remote view leaves the Core's frequency and sample rate
+-  alone. **S** fits a segment of the band. The active button lights up.
+-  On a local receiver, **B** selects a suitable sample rate. Protocol 1
+-  radios share that rate. Zooming out by hand keeps the rate unless you
+-  enable **View > Use highest sample rate on manual zoom out**. **View >
+-  Snap click-tune to step** controls click rounding. Thanks to Sigi (DH1KLM).
+-  ([#839](https://github.com/boydsoftprez/NereusSDR/pull/839),
+-  [#875](https://github.com/boydsoftprez/NereusSDR/pull/875))
+-- **Keep signals at the right frequency.** Display Decimation now groups
+-  pixels across the same span and keeps all receiver samples. The
+-  spectrum, waterfall and Hz/bin readout agree at higher decimation
+-  settings.
+-  ([#848](https://github.com/boydsoftprez/NereusSDR/pull/848))
+-- **See the result of diversity adjustments.** When diversity is active,
+-  the affected receiver's panadapter, waterfall and **Max Bin** meter
+-  follow the combined antenna signal. Other receivers keep their own
+-  inputs. If the radio refuses diversity, the dialog shows it is idle.
+-  ([#864](https://github.com/boydsoftprez/NereusSDR/issues/864))
+-
+-### Zero beat
+-
+-- **Zero beat onto a signal.** Press **0 Beat** in a container,
+-  bind **Zero beat** to a keyboard, MIDI or deck control, or send CAT
+-  **`ZZZB;`**. No key is assigned by default. The Core averages four
+-  spectrum frames to find the strongest signal in the filter. It uses
+-  your CW pitch in CW, USB and LSB, 1500 Hz in DIGU, 2210 Hz in DIGL,
+-  and the carrier in AM, SAM and FM. A pitch outside the filter
+-  falls back to the passband center. Display averaging can be on or off.
+-- **Keep the transmit frequency unchanged.** Select **Zero Beat - RIT**
+-  in **File > Settings… > General > Options** to apply the correction
+-  to RIT. An offset saved with RIT off is ignored. Retuning during the
+-  measurement cancels the correction. Remote windows need a Core with
+-  Zero Beat support. Contributed by Simo (IU3QEZ).
+-  ([#858](https://github.com/boydsoftprez/NereusSDR/pull/858))
+-
+-### Audio and meters
+-
+-The audio tools and WaveNode meters adapt selected work by Joe Torrey
+-(WD5Y) from [#826](https://github.com/boydsoftprez/NereusSDR/pull/826) and his
+-[subsequent work](https://github.com/WD5Y/NereusSDR/tree/5b8117fb2970fcabd46bc6ebbc3b6c4d8799990e).
+-Update the desktop and Core together for remote readings and controls.
+-
+-- **Find the first stage that overloads.** **Tools > Audio Chain…** shows
+-  receive and transmit peaks and marks overloads. The inspector is
+-  read-only. On a paired Core, control the slice to see its receive levels
+-  or hold transmit control to see transmit levels.
+-- On shared stations, **Audio Chain…** and **RX Equalizer…** open on the
+-  receiver selected in your window. Losing control clears its readings
+-  and makes the editor read-only.
+-- **Equalize one receiver or all of them.** **Tools > RX Equalizer…** uses
+-  the graphic and parametric editors with independent receive settings and
+-  undo history. RX EQ starts off. Edit the shared curve, override or bypass
+-  it on one slice, or place it **After AGC and NR**. Digital modes bypass
+-  the curve. The optional **Spectrum** in both parametric editors shows
+-  the measurement point, peak hold, decay, floor and whether data is live.
+-- When a receiver starts or resumes, it applies the latest EQ settings,
+-  including changes made while reception was paused. Returning a floating
+-  TX panel to the workspace keeps its EQ editor and undo history.
+-- **Adjust Post EQ without shifting the CFC bands.** Drag a point straight
+-  up or down to change its gain. Moving it sideways still changes the
+-  frequency shared with Pre-Comp.
+-  ([#173](https://github.com/boydsoftprez/NereusSDR/issues/173))
+-- **Linux VAX keeps the correct pitch.** PipeWire could open a 16-bit
+-  stream for 32-bit audio, making speech sound an octave too low. VAX now
+-  requests the correct format even when a device name contains spaces.
+-  The TX input also opens on PulseAudio servers that rejected a pipe option.
+-  ([#170](https://github.com/boydsoftprez/NereusSDR/issues/170))
+-- Remote playback now checks how much audio the device can request before
+-  the next playback update. This helps prevent short gaps on devices that
+-  request small blocks or change their buffer size during playback.
+-- On Windows, remote playback uses a high-resolution timer when available
+-  to keep audio moving through brief gaps in packet delivery.
+-- **Check microphone audio off the air.** On a directly connected desktop
+-  with VOX off, **TX Audio Check** in the TX parametric editor runs the
+-  audio processing and blocks transmission during the check.
+-  If another device takes transmit control, the check ends, its readings
+-  clear and the transmit block lifts. The host cannot change that
+-  operator's guard switches or reset their trims.
+-- **Limit repeated high peaks.** **Tools > TX Audio Guards…** offers
+-  independent temporary trims for microphone drive, TX EQ, CFC and
+-  compressor. All four start off. You can reset the trims without changing
+-  the saved gains. Receive gain and EQ stay under your control.
+-- **Compare radio and WaveNode readings.** **RF Power** remains a relative
+-  drive setting. The app shows measured watts separately and never adjusts
+-  drive to maintain a wattage target. Hover over **Power** or **SWR** to
+-  see the source and when a sample arrived, or whether its age is unknown.
+-  **Tools > WaveNode…** reads a compatible meter provider on this computer
+-  or a paired Core. Choose the classic crossed needles or a round face,
+-  add the panel to a workspace or use the readings in existing meters.
+-  Both crossed scales share the multiplier shown below the needles.
+-  Stale WaveNode readings clear.
+-
+-### Station equipment
+-
+-- **Read a Palstar HF-Auto.** In **Tools > HF-Auto…**, choose the input
+-  for the window and its container meters. On Windows, macOS or Linux,
+-  select a serial port on **This computer**, even in a remote window.
+-  For a tuner at the station, the Core owner can set
+-  `NEREUS_HF_AUTO_PORT` for `nereusd`. Select **Core · HF-Auto** in the
+-  paired window. Click **Start**. This read-only meter sends no commands
+-  to the tuner.
+-  Verify frequency, antenna, mode, power and SWR against the tuner display.
+-  The meter blanks stale or uncertain readings, power above 255 W and SWR
+-  at zero power. **Capture…** records a local serial input for **Replay…**.
+-  **Demo** runs without a tuner. Contributed by JJ Boyd (KG4VCF).
+-- **Send band data to an FTDI adapter.** On supported radios, use **USB
+-  BCD output** on the **HF** page of **OC Outputs** or **Hermes Lite
+-  Control**. Each output starts off. Keep station equipment disconnected
+-  while checking the pins. Check **Enable BCD**, refresh the list and
+-  choose **Receiver 1**, **Transmit slice** or a specific slice. Selecting
+-  the adapter's unique serial number can drive its pins at once.
+-  A paired window can configure **This computer** and **Core** separately.
+-  Both can operate at once. The Core output can stay active when the
+-  window closes. Windows uses the FTDI D2XX driver. macOS and Linux use
+-  libftdi and libusb. Thanks to Sigi (DH1KLM).
+-  ([#860](https://github.com/boydsoftprez/NereusSDR/pull/860))
+-- **Choose which controllers to use.** Under **Settings > Keys and
+-  controllers > Knobs**, enable individual controllers such as FlexControl
+-  or RC-28. A local radio window can also use USB Andromeda or the Saturn
+-  G2-V2 network front panel. If a panel disconnects during a TUNE
+-  request, the station cancels that request and leaves any separate
+-  manual MOX command alone. Thanks to Sigi (DH1KLM).
+-  ([#859](https://github.com/boydsoftprez/NereusSDR/pull/859))
+-- **Check your radio model and supply readings.** Connections shows the
+-  detected board and the effective radio model. DIY operators can adjust
+-  voltage and current calibration against a reference measurement.
+-  Thanks to Sigi (DH1KLM).
+-  ([#828](https://github.com/boydsoftprez/NereusSDR/pull/828),
+-  [#840](https://github.com/boydsoftprez/NereusSDR/pull/840))
+-
+-### Transmit
+-
+-- **See why a TCI program could not transmit.** If WSJT-X or another
+-  program asks to transmit from a window without transmit control, one
+-  notice explains why and the window requests attention. Each refusal
+-  refreshes the notice for 40 seconds. It clears when the window gets
+-  transmit control or the radio keys. **Take transmit** follows the usual
+-  consent process. It never keys the radio or replays the refused request.
+-  The program must ask again. Contributed by JJ Boyd (KG4VCF).
+-  ([#849](https://github.com/boydsoftprez/NereusSDR/pull/849))
+-
 -### Rotor
+-
+-- **Type a serial port path directly.** On Linux you can use a stable
+-  symlink for a rotor controller. Refresh keeps what you typed and the
+-  port list scrolls when it is longer than the screen.
+-  ([#836](https://github.com/boydsoftprez/NereusSDR/issues/836))
 -
 -- **Other programs can turn the rotor.** Tick **Let other programs on this
 -  computer turn the rotor** in **File > Settings... > CAT & Network > Rotor**
 -  and GridTracker, N1MM Logger+, Log4OM and other programs that aim a beam
 -  through PstRotator can aim it here (address 127.0.0.1, port 12000 unless
 -  you choose another).
+-
+-### Startup and saved layouts
+-
+-- On Cinnamon with X11, source builds use the desktop portal by default
+-  so an invisible file dialog cannot block the main window. A selected
+-  theme takes precedence. AppImages keep the Qt file chooser.
+-  ([#700](https://github.com/boydsoftprez/NereusSDR/issues/700))
+-- Adding the first meter keeps the container editor's window in place.
+-  A retest on the affected Linux setup is still welcome.
+-  ([#743](https://github.com/boydsoftprez/NereusSDR/issues/743))
+-
+-- The title bar reserves room for the profile badge beside **Disconnected.
+-  Click to connect.** The volume controls can stack sooner to make space.
+-  Very narrow windows can still clip the prompt.
+-- The macOS installer skips a matching VAX driver by default, avoiding an
+-  unnecessary restart of Mac audio. It still offers to repair a driver
+-  with an outdated registration. You can change the selection in Customize.
+-- **Follow startup progress.** A circular progress ring shows the current
+-  step, including on Linux X11. Thanks to Sigi (DH1KLM) for the new
+-  display and Brian Sutton (W4KZO) for the X11 fix.
+-  ([#841](https://github.com/boydsoftprez/NereusSDR/pull/841),
+-  [#872](https://github.com/boydsoftprez/NereusSDR/pull/872))
+-- Fixed a first-frame waterfall crash on some Windows graphics drivers.
+-  Workspace profiles load with fewer repeated layout changes and a
+-  collapsed QRZ lookup stays folded when the layout reopens.
+-  Thanks to Brian Sutton (W4KZO).
+-  ([#842](https://github.com/boydsoftprez/NereusSDR/pull/842),
+-  [#844](https://github.com/boydsoftprez/NereusSDR/pull/844),
+-  [#837](https://github.com/boydsoftprez/NereusSDR/pull/837))
+-
+-### PSK Reporter
+-
+-- Automated tests no longer send simulated spots to the live service.
+-  The app still uses the configured reporting service.
+-  ([#829](https://github.com/boydsoftprez/NereusSDR/issues/829))
+-
+-### iPhone and iPad app
+-
+-In TestFlight, look for **2026.11.1 (10837)** or later. The mobile app
+-has its own version number and updates separately from the desktop and Core.
+-
+-- **Read the age of a live waterfall trace.** The time labels scroll
+-  with the waterfall as new rows arrive.
+-  ([#832](https://github.com/boydsoftprez/NereusSDR/pull/832))
+-- **Keep more of the band visible in Roundtable.** When your slice is
+-  already on the selected frequency, the redundant Tune row disappears.
+-  On another frequency you still get **Tune slice A here**.
+-- **Set the iPhone panel height.** Drag the grab bar and the panel
+-  remembers that height across launches. Tap to switch between your
+-  height and full height, or drag well below the smallest height to
+-  close it. **LIVE** and **SAVE** move up together within the waterfall.
+-  When space runs out, both hide to keep the frequency scale readable.
+-  Lower the panel to bring them back.
+-  A flag, tag, talker card or dBm arrow that would be cut in half hides
+-  completely, so a drag in that space moves the band. The talker card
+-  stays in place as reports arrive or expire.
+-  ([#810](https://github.com/boydsoftprez/NereusSDR/pull/810))
+-
+-Mobile changes contributed by JJ Boyd (KG4VCF).
 -
 -## [2026.12.0] - 2026-12-03
 -
@@ -5793,6 +6047,372 @@ index b7aa3c3aa..edfc7d088 100644
 -Initial alpha — RX-only, Protocol 2 (ANAN-G2), spectrum + waterfall,
 -container meter system, 12 applets, 47-page setup dialog.
 +# Changelog
++
++## [Unreleased]
++
++- **ANAN multi meter** now has a right-click menu for signal source, needle
++  motion, transmit group, readouts and the actual channel assignments.
++  **Meter settings…** selects the clicked meter in Container Settings.
++- **LongPath Filter passband** follows the detailed transmit spectrum on the
++  transmitting slice. Other slices stay on receive. Waterfall updates no longer
++  move the trace a second time, and local frames tolerate small timing variations.
++- **ANAN multi meter** fits a compact single-meter stack when its title and
++  readouts are hidden. Needles move smoothly between samples while the readings,
++  peaks and calibration keep their existing behavior.
++- **Cross needle** has a black brushed alloy finish under **Classic dial → Dark mode**.
++  The SWR grid stays faint and unnumbered until the radio supplies a valid pair.
++- **Cross needle** now takes both readings from the RF2K-S in Operate
++  and returns to the radio in Standby. Custom bindings stay unchanged.
++- **Container Settings** keeps scrolling meters inside the live preview on
++  Apple silicon Macs. The Classic ANAN and Cross needle dials now show watt
++  markings such as 1333 and 2000 in plain numbers.
++- **Resize the Roundtable inspector** with its bottom corner grip. Double-click
++  the grip to reset it. Each desktop remembers the size per workspace. A small
++  panadapter temporarily reduces the size so you can still reach the controls.
++  Thanks to Brian Sutton, W4KZO ([#887](https://github.com/boydsoftprez/NereusSDR/pull/887)).
++
++## [2026.12.1] - 2026-12-12
++
++Update the Core and desktop together. Start with the speaker volume low.
++A receiver with no saved AGC-T threshold now keeps its configured gain,
++which can make it louder. Explicit settings, including −20, still apply.
++The iPhone and iPad update is available separately through [TestFlight](https://testflight.apple.com/join/61K3p3xn).
++
++**Hardware checks still open.** We tested HF-Auto with simulated reports
++and replay, USB band output with a simulated adapter and diversity with
++two generated signals. We still need checks against a physical tuner,
++the adapter pins and a two-antenna 7000DLE. Follow the equipment checks
++below before relying on readings or connecting external equipment.
++
++**Known limits.** DeepFilterNet noise reduction remains unavailable in
++the Intel Mac package. At 1200 px on Linux the disconnected message can
++still be clipped. Use **Click to connect** in the bottom bar to open
++Connections.
++
++[Upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.1/docs/guides/upgrading-to-2026.12.1.md) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
++
++### Workspaces and instruments
++
++- **Build a workspace from a blank canvas.** Choose **Containers > Manage
++  Workspace Profiles… > New > Blank Canvas**. Add a panadapter with a waterfall
++  to a container, put a second pan beside it or drag the Roundtable inspector
++  off the pan to see more of the band. **PureSignal Bench** can live in a
++  container alongside the meters. Thanks to Brian Sutton (W4KZO).
++  ([#850](https://github.com/boydsoftprez/NereusSDR/pull/850),
++  [#862](https://github.com/boydsoftprez/NereusSDR/pull/862),
++  [#853](https://github.com/boydsoftprez/NereusSDR/pull/853))
++- **Keep the selected Roundtable group.** When several groups share a
++  marker, opening the inspector keeps the group you clicked even if
++  the display redraws immediately.
++  ([#881](https://github.com/boydsoftprez/NereusSDR/pull/881))
++- **Fit panels to your screen.** New panels look for open space and leave
++  room for the pan controls and S-meter labels. Opening a saved workspace
++  leaves its arrangement alone. **Containers > Tidy Canvas** rearranges
++  free panels only if they all fit. **Scale Canvas to Window** starts off
++  in each workspace and stops shrinking the panels at half size.
++  Thanks to Brian Sutton (W4KZO) for canvas scaling.
++  ([#865](https://github.com/boydsoftprez/NereusSDR/pull/865))
++- **Copy a container to another workspace.** Choose **Copy to Workspace**
++  from its menu. The copy keeps the original position, even if another
++  panel is there. Applets already present in the destination are skipped.
++  If every item is a duplicate, no empty frame appears. Thanks to Brian
++  Sutton (W4KZO).
++  ([#868](https://github.com/boydsoftprez/NereusSDR/pull/868))
++- **Return to a saved canvas without moving the panels.** Switching
++  through a workspace with side strips now preserves the original panel
++  positions, including panels that extend beyond the canvas. Thanks to
++  Brian Sutton (W4KZO).
++  ([#878](https://github.com/boydsoftprez/NereusSDR/pull/878))
++- **Arrange instruments with fewer pauses.** Moving panels and zooming
++  them now take fewer redraws. Windows and macOS show a temporary snapshot
++  while the new workspace loads. Panel-style band buttons match the RX
++  filter buttons. Thanks to Brian Sutton (W4KZO).
++  ([#851](https://github.com/boydsoftprez/NereusSDR/pull/851),
++  [#870](https://github.com/boydsoftprez/NereusSDR/pull/870),
++  [#869](https://github.com/boydsoftprez/NereusSDR/pull/869),
++  [#856](https://github.com/boydsoftprez/NereusSDR/pull/856))
++- **Open container menus and move labels.** In Arrange you can drag text
++  and spacers by their bodies. Thanks to Joe Torrey (WD5Y).
++  ([#845](https://github.com/boydsoftprez/NereusSDR/pull/845))
++- **Keep controls accessible over meters.** Headers and resize grips stay
++  above the meters. On macOS, meters follow their panels as you move them.
++  Scrolling keeps the meters inside the panel and the station status in
++  view. Notices accept clicks over the display. Thanks to Brian Sutton
++  (W4KZO).
++  ([#866](https://github.com/boydsoftprez/NereusSDR/pull/866),
++  [#867](https://github.com/boydsoftprez/NereusSDR/pull/867))
++- **Move the TX panel between containers.** Fixed a crash when a floating
++  window closed after its meters. On Mac, a mic meter and TX controls
++  now stay visible together when you reopen their panel. On Windows,
++  an empty meter in a saved canvas stays hidden until you give it space.
++  ([#881](https://github.com/boydsoftprez/NereusSDR/pull/881))
++- **Add and resize instruments in an open editor.** Fixed a crash when the
++  new instrument first draws. The IMD display test now checks a known
++  reading after a late resize. Thanks to Brian Sutton (W4KZO).
++  ([#855](https://github.com/boydsoftprez/NereusSDR/pull/855),
++  [#863](https://github.com/boydsoftprez/NereusSDR/pull/863))
++- **Inspect a filter without zooming the whole band.** The LongPath
++  **Filter passband** can use the receiver’s own spectrum. Choose
++  **Show WDSP filter shape** for the calculated response. Hover over a
++  cutoff in a large panel to inspect the transition. Double-click the
++  plot to pick a preset or edit the edges, width or centre. Changing the
++  display span leaves the receiver bandwidth alone. The Thetis filter
++  also draws its spectrum and waterfall with fewer painting operations.
++- **Read the ANAN and Cross Needle meters.** Choose a cream
++  or charcoal dial. Saved layouts keep their existing faces. Click the
++  group name on the ANAN meter to cycle through transmit readings.
++  The Cross Needle shows forward and reflected watts separately. Wait for
++  the needles to settle and use their crossing to estimate SWR only when
++  the coloured guides are visible. The guides require a direct Protocol 2
++  radio connection so the meter can verify both readings came together.
++
++
++### Receive
++
++- **Keep the last FFT size adjustment.** In **Display > FFT & Engine**,
++  closing Settings immediately after a key press or a click in the slider
++  track saves the last **Fixed** size. Clicking the selected sizing mode
++  again keeps it highlighted. Disconnecting cancels any pending change.
++  ([#296](https://github.com/boydsoftprez/NereusSDR/issues/296))
++- **Choose how a new slice opens.** Under **File > Settings… > General >
++  New Slice**, set the band, mode, filter, AGC, AGC-T, offset, noise
++  controls, squelch, tuning step and volume for **+RX**, **Ctrl+R** and
++  **Add slice**. Inherit individual noise reduction settings or replace
++  just the ones you want to change. With the defaults, lock, mute, RIT and
++  XIT always start off. Other settings follow the slice you are on.
++  The new slice keeps the sample rate of the receiver it joins.
++  If you choose a band and no receiver is free for it, the slice opens on
++  your current band and a note explains why. Every window on the Core
++  shares these choices. Existing slices keep their saved settings when
++  you reconnect. Contributed by Brian Sutton (W4KZO).
++  ([#816](https://github.com/boydsoftprez/NereusSDR/pull/816))
++- **Keep the right gain at startup and when changing bands.** A fresh
++  receiver now starts with its configured gain and shows the corresponding
++  **AGC-T** value. A saved threshold, including −20, still takes precedence.
++  The receiver remembers AGC-T by band. After an RF gain adjustment,
++  returning AGC-T to its previous value now reapplies that threshold.
++  If you change bands just after opening a receiver, the slider reflects
++  the new band's filter.
++  If a shared receiver cannot move to the band you selected, both bands
++  keep their saved frequencies and receive settings.
++  Thanks to Sigi (DH1KLM).
++  ([#874](https://github.com/boydsoftprez/NereusSDR/pull/874))
++- **Fit the band to a panadapter.** Press **B** to fit the current band,
++  show its edges from the selected band plan and limit tuning to them.
++  Press it again to release the limit and keep the view. Each pan remembers
++  the choice by band. The limit follows the selected slice on that pan.
++  Restoring a remote view leaves the Core's frequency and sample rate
++  alone. **S** fits a segment of the band. The active button lights up.
++  On a local receiver, **B** selects a suitable sample rate. Protocol 1
++  radios share that rate. Zooming out by hand keeps the rate unless you
++  enable **View > Use highest sample rate on manual zoom out**. **View >
++  Snap click-tune to step** controls click rounding. Thanks to Sigi (DH1KLM).
++  ([#839](https://github.com/boydsoftprez/NereusSDR/pull/839),
++  [#875](https://github.com/boydsoftprez/NereusSDR/pull/875))
++- **Keep signals at the right frequency.** Display Decimation now groups
++  pixels across the same span and keeps all receiver samples. The
++  spectrum, waterfall and Hz/bin readout agree at higher decimation
++  settings.
++  ([#848](https://github.com/boydsoftprez/NereusSDR/pull/848))
++- **See the result of diversity adjustments.** When diversity is active,
++  the affected receiver's panadapter, waterfall and **Max Bin** meter
++  follow the combined antenna signal. Other receivers keep their own
++  inputs. If the radio refuses diversity, the dialog shows it is idle.
++  ([#864](https://github.com/boydsoftprez/NereusSDR/issues/864))
++
++### Zero beat
++
++- **Zero beat onto a signal.** Press **0 Beat** in a container,
++  bind **Zero beat** to a keyboard, MIDI or deck control, or send CAT
++  **`ZZZB;`**. No key is assigned by default. The Core averages four
++  spectrum frames to find the strongest signal in the filter. It uses
++  your CW pitch in CW, USB and LSB, 1500 Hz in DIGU, 2210 Hz in DIGL,
++  and the carrier in AM, SAM and FM. A pitch outside the filter
++  falls back to the passband center. Display averaging can be on or off.
++- **Keep the transmit frequency unchanged.** Select **Zero Beat - RIT**
++  in **File > Settings… > General > Options** to apply the correction
++  to RIT. An offset saved with RIT off is ignored. Retuning during the
++  measurement cancels the correction. Remote windows need a Core with
++  Zero Beat support. Contributed by Simo (IU3QEZ).
++  ([#858](https://github.com/boydsoftprez/NereusSDR/pull/858))
++
++### Audio and meters
++
++The audio tools and WaveNode meters adapt selected work by Joe Torrey
++(WD5Y) from [#826](https://github.com/boydsoftprez/NereusSDR/pull/826) and his
++[subsequent work](https://github.com/WD5Y/NereusSDR/tree/5b8117fb2970fcabd46bc6ebbc3b6c4d8799990e).
++Update the desktop and Core together for remote readings and controls.
++
++- **Find the first stage that overloads.** **Tools > Audio Chain…** shows
++  receive and transmit peaks and marks overloads. The inspector is
++  read-only. On a paired Core, control the slice to see its receive levels
++  or hold transmit control to see transmit levels.
++- On shared stations, **Audio Chain…** and **RX Equalizer…** open on the
++  receiver selected in your window. Losing control clears its readings
++  and makes the editor read-only.
++- **Equalize one receiver or all of them.** **Tools > RX Equalizer…** uses
++  the graphic and parametric editors with independent receive settings and
++  undo history. RX EQ starts off. Edit the shared curve, override or bypass
++  it on one slice, or place it **After AGC and NR**. Digital modes bypass
++  the curve. The optional **Spectrum** in both parametric editors shows
++  the measurement point, peak hold, decay, floor and whether data is live.
++- When a receiver starts or resumes, it applies the latest EQ settings,
++  including changes made while reception was paused. Returning a floating
++  TX panel to the workspace keeps its EQ editor and undo history.
++- **Adjust Post EQ without shifting the CFC bands.** Drag a point straight
++  up or down to change its gain. Moving it sideways still changes the
++  frequency shared with Pre-Comp.
++  ([#173](https://github.com/boydsoftprez/NereusSDR/issues/173))
++- **Linux VAX keeps the correct pitch.** PipeWire could open a 16-bit
++  stream for 32-bit audio, making speech sound an octave too low. VAX now
++  requests the correct format even when a device name contains spaces.
++  The TX input also opens on PulseAudio servers that rejected a pipe option.
++  ([#170](https://github.com/boydsoftprez/NereusSDR/issues/170))
++- Remote playback now checks how much audio the device can request before
++  the next playback update. This helps prevent short gaps on devices that
++  request small blocks or change their buffer size during playback.
++- On Windows, remote playback uses a high-resolution timer when available
++  to keep audio moving through brief gaps in packet delivery.
++- **Check microphone audio off the air.** On a directly connected desktop
++  with VOX off, **TX Audio Check** in the TX parametric editor runs the
++  audio processing and blocks transmission during the check.
++  If another device takes transmit control, the check ends, its readings
++  clear and the transmit block lifts. The host cannot change that
++  operator's guard switches or reset their trims.
++- **Limit repeated high peaks.** **Tools > TX Audio Guards…** offers
++  independent temporary trims for microphone drive, TX EQ, CFC and
++  compressor. All four start off. You can reset the trims without changing
++  the saved gains. Receive gain and EQ stay under your control.
++- **Compare radio and WaveNode readings.** **RF Power** remains a relative
++  drive setting. The app shows measured watts separately and never adjusts
++  drive to maintain a wattage target. Hover over **Power** or **SWR** to
++  see the source and when a sample arrived, or whether its age is unknown.
++  **Tools > WaveNode…** reads a compatible meter provider on this computer
++  or a paired Core. Choose the classic crossed needles or a round face,
++  add the panel to a workspace or use the readings in existing meters.
++  Both crossed scales share the multiplier shown below the needles.
++  Stale WaveNode readings clear.
++
++### Station equipment
++
++- **Read a Palstar HF-Auto.** In **Tools > HF-Auto…**, choose the input
++  for the window and its container meters. On Windows, macOS or Linux,
++  select a serial port on **This computer**, even in a remote window.
++  For a tuner at the station, the Core owner can set
++  `NEREUS_HF_AUTO_PORT` for `nereusd`. Select **Core · HF-Auto** in the
++  paired window. Click **Start**. This read-only meter sends no commands
++  to the tuner.
++  Verify frequency, antenna, mode, power and SWR against the tuner display.
++  The meter blanks stale or uncertain readings, power above 255 W and SWR
++  at zero power. **Capture…** records a local serial input for **Replay…**.
++  **Demo** runs without a tuner. Contributed by JJ Boyd (KG4VCF).
++- **Send band data to an FTDI adapter.** On supported radios, use **USB
++  BCD output** on the **HF** page of **OC Outputs** or **Hermes Lite
++  Control**. Each output starts off. Keep station equipment disconnected
++  while checking the pins. Check **Enable BCD**, refresh the list and
++  choose **Receiver 1**, **Transmit slice** or a specific slice. Selecting
++  the adapter's unique serial number can drive its pins at once.
++  A paired window can configure **This computer** and **Core** separately.
++  Both can operate at once. The Core output can stay active when the
++  window closes. Windows uses the FTDI D2XX driver. macOS and Linux use
++  libftdi and libusb. Thanks to Sigi (DH1KLM).
++  ([#860](https://github.com/boydsoftprez/NereusSDR/pull/860))
++- **Choose which controllers to use.** Under **Settings > Keys and
++  controllers > Knobs**, enable individual controllers such as FlexControl
++  or RC-28. A local radio window can also use USB Andromeda or the Saturn
++  G2-V2 network front panel. If a panel disconnects during a TUNE
++  request, the station cancels that request and leaves any separate
++  manual MOX command alone. Thanks to Sigi (DH1KLM).
++  ([#859](https://github.com/boydsoftprez/NereusSDR/pull/859))
++- **Check your radio model and supply readings.** Connections shows the
++  detected board and the effective radio model. DIY operators can adjust
++  voltage and current calibration against a reference measurement.
++  Thanks to Sigi (DH1KLM).
++  ([#828](https://github.com/boydsoftprez/NereusSDR/pull/828),
++  [#840](https://github.com/boydsoftprez/NereusSDR/pull/840))
++
++### Transmit
++
++- **See why a TCI program could not transmit.** If WSJT-X or another
++  program asks to transmit from a window without transmit control, one
++  notice explains why and the window requests attention. Each refusal
++  refreshes the notice for 40 seconds. It clears when the window gets
++  transmit control or the radio keys. **Take transmit** follows the usual
++  consent process. It never keys the radio or replays the refused request.
++  The program must ask again. Contributed by JJ Boyd (KG4VCF).
++  ([#849](https://github.com/boydsoftprez/NereusSDR/pull/849))
++
++### Rotor
++
++- **Type a serial port path directly.** On Linux you can use a stable
++  symlink for a rotor controller. Refresh keeps what you typed and the
++  port list scrolls when it is longer than the screen.
++  ([#836](https://github.com/boydsoftprez/NereusSDR/issues/836))
++
++- **Other programs can turn the rotor.** Tick **Let other programs on this
++  computer turn the rotor** in **File > Settings... > CAT & Network > Rotor**
++  and GridTracker, N1MM Logger+, Log4OM and other programs that aim a beam
++  through PstRotator can aim it here (address 127.0.0.1, port 12000 unless
++  you choose another).
++
++### Startup and saved layouts
++
++- On Cinnamon with X11, source builds use the desktop portal by default
++  so an invisible file dialog cannot block the main window. A selected
++  theme takes precedence. AppImages keep the Qt file chooser.
++  ([#700](https://github.com/boydsoftprez/NereusSDR/issues/700))
++- Adding the first meter keeps the container editor's window in place.
++  A retest on the affected Linux setup is still welcome.
++  ([#743](https://github.com/boydsoftprez/NereusSDR/issues/743))
++
++- The title bar reserves room for the profile badge beside **Disconnected.
++  Click to connect.** The volume controls can stack sooner to make space.
++  Very narrow windows can still clip the prompt.
++- The macOS installer skips a matching VAX driver by default, avoiding an
++  unnecessary restart of Mac audio. It still offers to repair a driver
++  with an outdated registration. You can change the selection in Customize.
++- **Follow startup progress.** A circular progress ring shows the current
++  step, including on Linux X11. Thanks to Sigi (DH1KLM) for the new
++  display and Brian Sutton (W4KZO) for the X11 fix.
++  ([#841](https://github.com/boydsoftprez/NereusSDR/pull/841),
++  [#872](https://github.com/boydsoftprez/NereusSDR/pull/872))
++- Fixed a first-frame waterfall crash on some Windows graphics drivers.
++  Workspace profiles load with fewer repeated layout changes and a
++  collapsed QRZ lookup stays folded when the layout reopens.
++  Thanks to Brian Sutton (W4KZO).
++  ([#842](https://github.com/boydsoftprez/NereusSDR/pull/842),
++  [#844](https://github.com/boydsoftprez/NereusSDR/pull/844),
++  [#837](https://github.com/boydsoftprez/NereusSDR/pull/837))
++
++### PSK Reporter
++
++- Automated tests no longer send simulated spots to the live service.
++  The app still uses the configured reporting service.
++  ([#829](https://github.com/boydsoftprez/NereusSDR/issues/829))
++
++### iPhone and iPad app
++
++In TestFlight, look for **2026.11.1 (10837)** or later. The mobile app
++has its own version number and updates separately from the desktop and Core.
++
++- **Read the age of a live waterfall trace.** The time labels scroll
++  with the waterfall as new rows arrive.
++  ([#832](https://github.com/boydsoftprez/NereusSDR/pull/832))
++- **Keep more of the band visible in Roundtable.** When your slice is
++  already on the selected frequency, the redundant Tune row disappears.
++  On another frequency you still get **Tune slice A here**.
++- **Set the iPhone panel height.** Drag the grab bar and the panel
++  remembers that height across launches. Tap to switch between your
++  height and full height, or drag well below the smallest height to
++  close it. **LIVE** and **SAVE** move up together within the waterfall.
++  When space runs out, both hide to keep the frequency scale readable.
++  Lower the panel to bring them back.
++  A flag, tag, talker card or dBm arrow that would be cut in half hides
++  completely, so a drag in that space moves the band. The talker card
++  stays in place as reports arrive or expire.
++  ([#810](https://github.com/boydsoftprez/NereusSDR/pull/810))
++
++Mobile changes contributed by JJ Boyd (KG4VCF).
 +
 +## [2026.12.11] - 2026-12-11
 +
@@ -11462,17 +12082,17 @@ index b7aa3c3aa..edfc7d088 100644
 +Initial alpha — RX-only, Protocol 2 (ANAN-G2), spectrum + waterfall,
 +container meter system, 12 applets, 47-page setup dialog.
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index f6b31db34..dc8e56f3e 100644
+index 1ac4d6cbb..5d9b1c346 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -1,5 +1,17 @@
  cmake_minimum_required(VERSION 3.20)
--project(NereusSDR VERSION 2026.12.0 LANGUAGES C CXX)
-+project(NereusSDR VERSION 2026.12.13 LANGUAGES C CXX)
+-project(NereusSDR VERSION 2026.12.1 LANGUAGES C CXX)
++project(NereusSDR VERSION 2026.12.14 LANGUAGES C CXX)
 +
 +# Numeric project version stays 2026.12.13 for CMake/MSI; the product name and
 +# every user-facing surface carry the WD5Y fork suffix.
-+set(NEREUSSDR_DISPLAY_VERSION "2026.12.13-wd5y")
++set(NEREUSSDR_DISPLAY_VERSION "2026.12.14-wd5y")
 +
 +option(NEREUS_AUTO_EXPORT "Automatic DLL exports (disable for Debug object-limit workaround)" ON)
 +
@@ -11484,7 +12104,7 @@ index f6b31db34..dc8e56f3e 100644
  
  if(APPLE)
      enable_language(OBJCXX)
-@@ -921,20 +933,53 @@ if(ENABLE_WDSP)
+@@ -934,20 +946,53 @@ if(ENABLE_WDSP)
      endif()
  endif()
  
@@ -11550,7 +12170,7 @@ index f6b31db34..dc8e56f3e 100644
      else()
          # Fallback: link directly against DLL (MinGW compatible)
          set(FFTW3_LIBRARIES "${FFTW3_ROOT}/bin/libfftw3-3.dll")
-@@ -971,6 +1016,19 @@ endif()
+@@ -984,6 +1029,19 @@ endif()
  # --------------------------------------------------------------------------
  option(NEREUS_GPU_SPECTRUM "Enable GPU-accelerated spectrum/waterfall via QRhi (requires Qt 6.7+ with ShaderTools and Gui private headers)" ON)
  
@@ -11570,7 +12190,7 @@ index f6b31db34..dc8e56f3e 100644
  # Remember whether the caller requested it before any auto-disable, so
  # we can produce a hard failure if we can't honor the request.
  set(_nereus_gpu_spectrum_requested ${NEREUS_GPU_SPECTRUM})
-@@ -2223,6 +2281,8 @@ set(GUI_SOURCES
+@@ -2267,6 +2325,8 @@ set(GUI_SOURCES
      src/gui/containers/ContainerPreviewWidget.cpp
      src/gui/containers/ContainerContentHost.h
      src/gui/containers/ContainerContentHost.cpp
@@ -11579,7 +12199,7 @@ index f6b31db34..dc8e56f3e 100644
      src/gui/containers/ContainerSourceAdapter.h
      src/gui/containers/ContainerSourceAdapter.cpp
      src/gui/containers/LegacyContainerImporter.h
-@@ -2290,6 +2350,10 @@ set(GUI_SOURCES
+@@ -2327,6 +2387,10 @@ set(GUI_SOURCES
      src/gui/containers/meter_property_editors/OtherButtonItemEditor.cpp
      src/gui/containers/meter_property_editors/VoiceRecordPlayItemEditor.cpp
      src/gui/meters/MeterWidget.cpp
@@ -11590,16 +12210,16 @@ index f6b31db34..dc8e56f3e 100644
      src/gui/meters/presets/BarPresetItem.cpp
      src/gui/meters/presets/BarPresetItem.h
      src/gui/meters/presets/CompositePresetItem.cpp
-@@ -2475,6 +2539,8 @@ set(GUI_SOURCES
-     src/gui/applets/AccessoryReadouts.cpp
+@@ -2515,6 +2579,8 @@ set(GUI_SOURCES
      src/gui/applets/TunerApplet.cpp
+     src/gui/applets/HfAutoPanel.cpp
      src/gui/applets/RotorApplet.cpp
 +    src/gui/applets/WaveNodeApplet.cpp
 +    src/gui/applets/HfAutoApplet.cpp
      src/gui/applets/RoundtableApplet.cpp
      src/gui/applets/RoundtableControlsApplet.cpp
      src/gui/applets/AmpApplet.cpp
-@@ -2667,7 +2733,7 @@ endif()
+@@ -2725,7 +2791,7 @@ endif()
  # the remaining functions and the application-private GUI DLL.
  foreach(_nereus_shared_target NereusCore NereusSDRLib)
      set_target_properties(${_nereus_shared_target} PROPERTIES
@@ -11608,7 +12228,7 @@ index f6b31db34..dc8e56f3e 100644
      # MSVC's command-line default emits unreferenced inline COMDATs, which
      # autoexport turns into import-library members (77,416 Core exports
      # exceeded LINK's 65,535-member limit in the Windows release build).
-@@ -2714,6 +2780,26 @@ else()
+@@ -2772,6 +2838,26 @@ else()
      target_link_libraries(NereusSDR PRIVATE NereusSDRLib)
  endif()
  
@@ -11635,7 +12255,7 @@ index f6b31db34..dc8e56f3e 100644
  if(APPLE)
      set_target_properties(NereusSDR PROPERTIES
          BUILD_RPATH   "@executable_path/../Frameworks"
-@@ -3111,13 +3197,20 @@ function(nereus_apply_core_deps target)
+@@ -3174,13 +3260,20 @@ function(nereus_apply_core_deps target)
      endif()
  
      target_compile_definitions(${target} PUBLIC
@@ -11657,8 +12277,8 @@ index f6b31db34..dc8e56f3e 100644
      if(APPLE)
          # QuartzCore commits the launch splash's layer without the Qt event loop.
          target_link_libraries(${target} PUBLIC "-framework Cocoa" "-framework QuartzCore")
-@@ -3169,6 +3262,12 @@ function(nereus_apply_gui_deps target)
-         endif()
+@@ -3236,6 +3329,12 @@ function(nereus_apply_gui_deps target)
+         target_link_libraries(${target} PRIVATE PkgConfig::XCB)
      endif()
  
 +    if(WIN32)
@@ -11670,7 +12290,7 @@ index f6b31db34..dc8e56f3e 100644
      nereus_apply_warnings(${target})
  endfunction()
  
-@@ -4166,3 +4265,65 @@ if(APPLE)
+@@ -4233,3 +4332,65 @@ if(APPLE)
          VERBATIM
      )
  endif()
@@ -11873,6 +12493,60 @@ index 000000000..f88cf9305
 +
 +The export assigns every changed file to exactly one group, so the series
 +never overlaps and applies in order.
+diff --git a/RELEASE-2026.12.14-wd5y.md b/RELEASE-2026.12.14-wd5y.md
+new file mode 100644
+index 000000000..bd8b4a0cb
+--- /dev/null
++++ b/RELEASE-2026.12.14-wd5y.md
+@@ -0,0 +1,48 @@
++# NereusSDR 2026.12.14 — WD5Y Nereus overlay
++
++This release starts from the complete WD5Y 2026.12.13 tree and merges J.J.
++Boyd's newest upstream branch, keeping every WD5Y addition.
++
++## Upstream
++
++- Branch: `codex/bench-20261213-spots-roundtable`
++- Commit: `e58b5d6f8` (21 commits ahead of `upstream/main` `218e409d9`, and it
++  contains all of main).
++- Scope: Roundtable Live desk/dock work, docked Mac filter presentation,
++  spectrum/display changes, TX panel split, container/dock updates, WDSP
++  changes, tests and docs.
++
++## Merge policy
++
++- **WD5Y wins on redundancy.** Where J.J.'s tree duplicates a feature WD5Y
++  already has, the WD5Y implementation is kept and the duplicate is dropped.
++- J.J.'s code is taken only where it is a strict superset/clear improvement
++  and does not remove WD5Y behaviour.
++- Complementary features are kept from both sides.
++- Every WD5Y marker, member, function, settings key and helper payload stays.
++
++## What stays from WD5Y
++
++- Native WaveNode and HF-Auto panels, faces, controls and MMIO helpers.
++- Output Spectrum, AmpView, helper runtime, SDR Scripts/Denkovi/JRE.
++- RX/TX EQ, CFC and their live waveforms; EQ guards for RX and TX.
++- Power Hold, StageGuard, TX audio check, LimitSlider, P-TU.
++- VFO per-digit frequency toggle and mute/audio-icon fix.
++- CPU/GPU usage, process usage window, Intel P-cores.
++- Containers: edge strips, divider lock, universal locks, minimums, memories.
++- Station 24-bit badge, startup quiet/retry, Anvelina wire facts.
++- Packaging: MSI + portable ZIP with helpers, container faces and docs.
++
++## Verification
++
++- Build: VS 18 2026, x64, Release.
++- Panels: HF-Auto and WaveNode render, helpers start, Output Spectrum live.
++- Radio: Anvelina Pro 3 connects; ASIO audio opens.
++- Overlay: re-exported against `e58b5d6f8`; apply test reconstructs the tree.
++- MSI and portable ZIP built from this tree.
++
++## Overlay
++
++The WD5Y delta is re-exported against the new upstream anchor
++`e58b5d6f8`. See `overlay/README.md`, `GROUPS.md`, `INVENTORY.md` and
++`HELPERS.md`.
 diff --git a/RELEASE-2026.12.5.md b/RELEASE-2026.12.5.md
 new file mode 100644
 index 000000000..f98094306
@@ -13313,18 +13987,9 @@ index 000000000..41c76452b
 +| `installer/` | `NereusSDR-2026.11.1-Windows-x64.msi` |
 +| `MANIFEST-SHA256.txt` | SHA-256 for the payload and key sources |
 diff --git a/packaging/station-image/build-trixie-deb.sh b/packaging/station-image/build-trixie-deb.sh
-index 72514b7d6..3500af4ad 100755
+index 49b8a5ea5..4f7208b96 100755
 --- a/packaging/station-image/build-trixie-deb.sh
 +++ b/packaging/station-image/build-trixie-deb.sh
-@@ -16,7 +16,7 @@ apt-get install -y --no-install-recommends \
-     ca-certificates cmake ninja-build pkg-config build-essential \
-     qt6-base-dev qt6-multimedia-dev qt6-base-private-dev \
-     qt6-shadertools-dev qt6-svg-dev qt6-websockets-dev qt6-serialport-dev \
--    libfftw3-dev libmp3lame-dev libssl-dev libasound2-dev libjack-jackd2-dev \
-+    libfftw3-dev libssl-dev libasound2-dev libjack-jackd2-dev \
-     libpipewire-0.3-dev libpulse-dev libgl1-mesa-dev libxkbcommon-dev \
-     autoconf automake libtool wget git python3
- 
 @@ -52,8 +52,6 @@ from pathlib import Path
  commands = json.loads(Path('/tmp/nereus-build/compile_commands.json').read_text())
  assert any('DeepFilterFilter.cpp' in item['file'] and '-DHAVE_DFNR' in item['command']
@@ -13335,28 +14000,10 @@ index 72514b7d6..3500af4ad 100755
  cmake --build /tmp/nereus-build --target nereusd -j2
  test -x /tmp/nereus-build/nereusd
 diff --git a/packaging/third-party-licenses/README.md b/packaging/third-party-licenses/README.md
-index 1bac384fe..3491fcf79 100644
+index 4c6a3f5e8..03a0411a1 100644
 --- a/packaging/third-party-licenses/README.md
 +++ b/packaging/third-party-licenses/README.md
-@@ -36,8 +36,6 @@ directory alongside NereusSDR's own `LICENSE`.
- | hidapi 0.15.0 | USB tuning knobs and controllers in the desktop app (not in the Core), under its BSD-style license choice | BSD-style | `hidapi.txt` | `hidapi.txt` |
- | libsodium 1.0.22 | the cryptography under the pairing code's key exchange (password hashing, the exchange's curve arithmetic, the confirmation boxes), in the desktop, the Core, and the iPhone and iPad app | ISC | `libsodium.txt`, `libsodium-notices.txt` | `libsodium.txt` |
- | SPAKE2+EE (spake2-ee fd3ea61f) | the pairing code's key exchange, in the desktop, the Core, and the iPhone and iPad app | BSD-2-Clause | `spake2-ee.txt` | `spake2-ee.txt` |
--| LAME (libmp3lame) | MP3 encoding of recordings on the Core, linked as a shared library | LGPL-2.0-or-later, used under LGPL-2.1 | `lame.txt` | `LGPLv2.1.txt` |
--| minimp3 a2ad968c | MP3 decoding of recordings and voice keyer messages on the Core | CC0-1.0 (public domain dedication) | `minimp3.txt` | `minimp3.txt` |
- 
- ## Libraries inside the deck plugins
- 
-@@ -98,8 +96,6 @@ directory, or when a text file here is named by no row.
- | libsrtp (iPhone and iPad app) | `ios/NereusKit/Sources/CSrtp`, written by `ios/scripts/vendor-sources.sh libsrtp` | 24b3bf8f19b6f5ab4cd2bcceb4f4064efca86fd5 | the iPhone and iPad app | `libsrtp.txt`, `libsrtp-notices.txt` |
- | usrsctp (iPhone and iPad app) | `ios/NereusKit/Sources/CUsrsctp`, written by `ios/scripts/vendor-sources.sh usrsctp` | fec583d54493f879d2ae44a743423bf8a04371ab | the iPhone and iPad app | `usrsctp.txt`, `usrsctp-notices.txt` |
- | plog (iPhone and iPad app) | `ios/NereusKit/Sources/CPlog`, written by `ios/scripts/vendor-sources.sh plog` | 94899e0b926ac1b0f4750bfbd495167b4a6ae9ef | the iPhone and iPad app | `plog.txt` |
--| LAME (libmp3lame) | system package on Linux (libmp3lame-dev; runtime libmp3lame0); Homebrew `lame` on macOS (the Intel macOS release builds LAME 3.100 from the SourceForge source tarball, unchanged but for Homebrew's one symbol-list fix); on Windows LAME 3.100 built by the release workflow from the same source tarball with the MSYS2 MinGW toolchain, without its decoder (code unchanged; the decoder's names and lame_init_old left out of the symbol list), staged in `third_party/lame` (header, `libmp3lame-0.dll` and an import library made from its exports) | the system or Homebrew package; 3.100 where built from source | desktop packages and the Core | `lame.txt` |
--| minimp3 | `third_party/minimp3`, `minimp3.h`, `minimp3_ex.h` and `LICENSE` unchanged (hashes in `third_party/minimp3/VERSION.txt`) | a2ad968c94819fb98589cca8026e0a57958c963c | desktop packages and the Core | `minimp3.txt` |
- | Mbed TLS (iPhone and iPad app) | `ios/NereusKit/Sources/CMbedTLS`, written by `ios/scripts/vendor-sources.sh mbedtls` | v3.6.7 | the iPhone and iPad app | `mbedtls.txt` |
- 
- ## Libraries a release step copies in
-@@ -115,7 +111,7 @@ above, with its text, if it ships.
+@@ -117,7 +117,7 @@ above, with its text, if it ships.
  | linuxdeploy with its Qt plugin (Linux AppImage) | Qt libraries and plugins, and every other shared library the programs need that is not on linuxdeploy's exclude list, for example FFTW, OpenSSL, the PipeWire client library and the ICU libraries of the Qt install | confirm on the next release build |
  | macdeployqt (macOS app) | Qt frameworks and plugins, and every other non-system library the app links, for example FFTW and OpenSSL, plus the libraries Homebrew's Qt depends on for the Apple Silicon build | confirm on the next release build |
  | windeployqt (Windows) | Qt libraries and plugins | confirm on the next release build |
@@ -13365,7 +14012,7 @@ index 1bac384fe..3491fcf79 100644
  
  ## Notices inside the compiled sources
  
-@@ -255,10 +251,6 @@ the §6(b) fallback.
+@@ -257,10 +257,6 @@ the §6(b) fallback.
  - libsodium (ISC) and SPAKE2+EE (BSD-2-Clause): permissive dependencies
    whose full notices are reproduced here; both are also licences the
    iPhone and iPad app may bundle.
@@ -13376,7 +14023,7 @@ index 1bac384fe..3491fcf79 100644
  
  ## File inventory
  
-@@ -316,8 +308,6 @@ the §6(b) fallback.
+@@ -318,8 +314,6 @@ the §6(b) fallback.
  - `libsrtp-notices.txt` notices in the libsrtp sources NereusSDR compiles
  - `deepfilternet-crates.txt` licences and notices of the Rust crates in the DeepFilterNet library
  - `libsodium-notices.txt` notices in the libsodium sources NereusSDR compiles, public-domain and CC0 dedications included
@@ -13719,7 +14366,7 @@ index 000000000..8691e8af0
 +`/bigobj` is enabled for C++ so the large generated moc units build in Debug.
 diff --git a/packaging/windows/build-msi.ps1 b/packaging/windows/build-msi.ps1
 new file mode 100644
-index 000000000..eb40018d4
+index 000000000..b35e95560
 --- /dev/null
 +++ b/packaging/windows/build-msi.ps1
 @@ -0,0 +1,420 @@
@@ -13740,10 +14387,10 @@ index 000000000..eb40018d4
 +param(
 +    [string]$BuildDir = "",
 +    [string]$Config = "Release",
-+    [string]$Version = "2026.12.13",
++[string]$Version = "2026.12.14",
 +    # MSI ProductVersion must have major/minor < 256; the year-based release
 +    # version is shown through the DisplayVersion property instead.
-+    [string]$MsiVersion = "1.12.13.0",
++[string]$MsiVersion = "1.12.14.0",
 +    [string]$DeployDir = "",
 +    [string]$OutFile = "",
 +    # The name the desktop/Start-menu shortcuts carry (the revision date).

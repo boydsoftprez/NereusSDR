@@ -51,10 +51,10 @@ index d8c860ac2..a68b41216 100644
      QComboBox*  m_rxLevelerMode{nullptr};
      QSpinBox*   m_rxLevelerTarget{nullptr};
 diff --git a/src/gui/setup/GeneralOptionsPage.cpp b/src/gui/setup/GeneralOptionsPage.cpp
-index a7c4dd57d..849cb4238 100644
+index 8b49b0b84..bd6401eeb 100644
 --- a/src/gui/setup/GeneralOptionsPage.cpp
 +++ b/src/gui/setup/GeneralOptionsPage.cpp
-@@ -147,11 +147,14 @@
+@@ -151,11 +151,14 @@
  //============================================================================================//
  
  #include "GeneralOptionsPage.h"
@@ -69,7 +69,7 @@ index a7c4dd57d..849cb4238 100644
  #include "core/PureSignal.h"
  #include "core/StepAttenuatorController.h"
  #include "core/StepAttenuatorFacade.h"
-@@ -338,6 +341,11 @@ GeneralOptionsPage::GeneralOptionsPage(RadioModel* model, QWidget* parent)
+@@ -349,6 +352,11 @@ GeneralOptionsPage::GeneralOptionsPage(RadioModel* model, QWidget* parent)
          syncFromFacade();
          applyRadioHardwareAvailability();
      }
@@ -81,7 +81,7 @@ index a7c4dd57d..849cb4238 100644
  }
  
  void GeneralOptionsPage::setStationSettingsAvailable(bool available, const QString& reason)
-@@ -901,6 +909,92 @@ void GeneralOptionsPage::buildOptionsGroup()
+@@ -922,6 +930,92 @@ void GeneralOptionsPage::buildOptionsGroup()
      });
      vbox->addWidget(m_chkPreventTXonDifferentBandToRX);
  
@@ -171,10 +171,10 @@ index a7c4dd57d..849cb4238 100644
 +    // TX/N does not touch MON: the monitor keeps whatever on/off position the
 +    // operator set, through the check and after it (Thetis behaviour).
 +
-     // ── Phase 3M-4 Task 11: PureSignal Info Bar checkboxes ─────────────────
-     //
-     // From Thetis setup.designer.cs:10567-10597 [v2.10.3.13] chkHideFeebackLevel:
-@@ -1018,6 +1112,23 @@ void GeneralOptionsPage::buildOptionsGroup()
+     // Zero beat step 4. From Thetis setup.designer.cs:9774-9777 [v2.10.3.15]
+     // (chkZeroBeatRIT, text "Zero Beat -  RIT" with two spaces, verbatim),
+     // unchecked by default (console.cs:12165 [v2.10.3.15], zero_beat_rit =
+@@ -1061,6 +1155,23 @@ void GeneralOptionsPage::buildOptionsGroup()
          rateRow->addWidget(m_cpuMeterRateHz);
          rateRow->addStretch();
          vbox->addLayout(rateRow);
@@ -199,10 +199,10 @@ index a7c4dd57d..849cb4238 100644
  
      addContent(group);
 diff --git a/src/gui/setup/GeneralOptionsPage.h b/src/gui/setup/GeneralOptionsPage.h
-index 9b94c4b8c..2f6aebabb 100644
+index 1984eb383..6d2967034 100644
 --- a/src/gui/setup/GeneralOptionsPage.h
 +++ b/src/gui/setup/GeneralOptionsPage.h
-@@ -243,6 +243,12 @@ private:
+@@ -247,6 +247,12 @@ private:
      // Options group
      // From Thetis setup.designer.cs:9050-9059 [v2.10.3.13] (grpGeneralOptions)
      QCheckBox* m_chkPreventTXonDifferentBandToRX{nullptr};
@@ -212,9 +212,9 @@ index 9b94c4b8c..2f6aebabb 100644
 +    // Thetis's TX audio check (TX/N): runs the TX chain with no RF; the
 +    // console button in the TX applet mirrors this option.
 +    QCheckBox* m_chkTxAudioCheck{nullptr};
+     QCheckBox* m_chkZeroBeatRIT{nullptr};
      QSpinBox*  m_cpuMeterRateHz{nullptr};
  
-     // Phase 3M-4 Task 11: PureSignal Info Bar checkboxes.
 diff --git a/src/gui/setup/HotKeySetupPages.cpp b/src/gui/setup/HotKeySetupPages.cpp
 index 6b6ecf98b..8a1d8f8a7 100644
 --- a/src/gui/setup/HotKeySetupPages.cpp
@@ -8233,10 +8233,10 @@ index dee237e79..0f9e46b1c 100644
  }
  
 diff --git a/src/gui/setup/hardware/OcOutputsHfTab.cpp b/src/gui/setup/hardware/OcOutputsHfTab.cpp
-index d6537d7de..99512e5da 100644
+index 5546433a2..24840e61c 100644
 --- a/src/gui/setup/hardware/OcOutputsHfTab.cpp
 +++ b/src/gui/setup/hardware/OcOutputsHfTab.cpp
-@@ -361,51 +361,57 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
+@@ -442,51 +442,57 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
              bottomRow->addWidget(bcdGroup, 1);
          }
  
@@ -8333,7 +8333,7 @@ index d6537d7de..99512e5da 100644
              bottomRow->addWidget(paGroup, 1);
              m_transmitWidgets.append(paGroup);
          }
-@@ -577,7 +583,10 @@ void OcOutputsHfTab::buildMatrixGrid(QGroupBox* group, bool tx)
+@@ -658,7 +664,10 @@ void OcOutputsHfTab::buildMatrixGrid(QGroupBox* group, bool tx)
              // Capture band/pin/tx for the lambda (by value)
              connect(cb, &QCheckBox::toggled, this,
                      [this, band, pin, tx](bool checked) {
@@ -8345,7 +8345,7 @@ index d6537d7de..99512e5da 100644
                          if (m_ocMatrix) {
                              m_ocMatrix->setPin(band, pin, tx, checked);
                          }
-@@ -629,6 +638,16 @@ void OcOutputsHfTab::syncFromMatrix()
+@@ -710,6 +719,16 @@ void OcOutputsHfTab::syncFromMatrix()
          }
      }
  
@@ -8363,12 +8363,12 @@ index d6537d7de..99512e5da 100644
  }
  
 diff --git a/src/gui/setup/hardware/OcOutputsHfTab.h b/src/gui/setup/hardware/OcOutputsHfTab.h
-index 8447efd5d..db9569411 100644
+index bfb1a4809..9072586c2 100644
 --- a/src/gui/setup/hardware/OcOutputsHfTab.h
 +++ b/src/gui/setup/hardware/OcOutputsHfTab.h
-@@ -219,9 +219,12 @@ private:
-     QComboBox* m_usbBcdFormat{nullptr};
-     QCheckBox* m_usbBcdInvert{nullptr};
+@@ -216,9 +216,12 @@ private:
+ 
+     // USB BCD
  
 -    // External PA
 -    QComboBox* m_extPaModel{nullptr};

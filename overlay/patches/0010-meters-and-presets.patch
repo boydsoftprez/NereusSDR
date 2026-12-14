@@ -102,22 +102,22 @@ index c8d7ec0ec..326b59e19 100644
      virtual void resetRxSource();
      virtual void setPowerScale(int watts);
 diff --git a/src/gui/meters/MeterPoller.cpp b/src/gui/meters/MeterPoller.cpp
-index 381afeee2..4c796f72f 100644
+index 07e790573..73083fe28 100644
 --- a/src/gui/meters/MeterPoller.cpp
 +++ b/src/gui/meters/MeterPoller.cpp
-@@ -178,6 +178,7 @@ mw0lge@grange-lane.co.uk
+@@ -184,6 +184,7 @@ mw0lge@grange-lane.co.uk
  #include "MeterPoller.h"
  #include "WaveformMeterItem.h"
  #include <QEvent>
 +#include <QElapsedTimer>
  #include "MeterWidget.h"
+ #include "presets/CompositePresetItem.h"
  
- #include <algorithm>  // std::clamp (Task 3.1 setIntervalMs / setAverageWindow)
 diff --git a/src/gui/meters/MeterWidget.cpp b/src/gui/meters/MeterWidget.cpp
-index 1543bc00b..256bfc1bd 100644
+index e7964481f..e6b9f65bc 100644
 --- a/src/gui/meters/MeterWidget.cpp
 +++ b/src/gui/meters/MeterWidget.cpp
-@@ -209,13 +209,14 @@ mw0lge@grange-lane.co.uk
+@@ -215,13 +215,14 @@ mw0lge@grange-lane.co.uk
  #include <QToolTip>
  #include <QResizeEvent>
  #include <algorithm>
@@ -133,7 +133,7 @@ index 1543bc00b..256bfc1bd 100644
  #include <QFile>
  #include <rhi/qshader.h>
  #endif
-@@ -295,7 +296,7 @@ MeterWidget::MeterWidget(QWidget* parent)
+@@ -301,7 +302,7 @@ MeterWidget::MeterWidget(QWidget* parent)
      // widget needs focus to get keys).
      setFocusPolicy(Qt::ClickFocus);
  
@@ -142,7 +142,7 @@ index 1543bc00b..256bfc1bd 100644
      // Platform-specific QRhi backend selection.
      // Order matters: setApi() first, then WA_NativeWindow.
      // Mirrors SpectrumWidget.cpp:97-110 exactly.
-@@ -330,6 +331,18 @@ MeterWidget::~MeterWidget()
+@@ -336,6 +337,18 @@ MeterWidget::~MeterWidget()
  // Item Management
  // ============================================================================
  
@@ -161,7 +161,7 @@ index 1543bc00b..256bfc1bd 100644
  void MeterWidget::addItem(MeterItem* item)
  {
      if (!item || m_items.contains(item)) { return; }
-@@ -408,7 +421,7 @@ void MeterWidget::addItem(MeterItem* item)
+@@ -420,7 +433,7 @@ void MeterWidget::addItem(MeterItem* item)
          const auto cached = m_lastBindingValue.constFind(binding);
          if (!item->property("containerUnsupportedSource").toBool() && radio && cached != m_lastBindingValue.constEnd()) { item->pushBindingValue(binding, cached.value()); }
      }
@@ -170,7 +170,7 @@ index 1543bc00b..256bfc1bd 100644
      markOverlayDirty();
      m_bgDirty = true;
  #endif
-@@ -434,7 +447,7 @@ void MeterWidget::removeItem(MeterItem* item)
+@@ -446,7 +459,7 @@ void MeterWidget::removeItem(MeterItem* item)
          if (auto* led = qobject_cast<LEDItem*>(item)) {
              led->clearPublishedResult();
          }
@@ -179,7 +179,7 @@ index 1543bc00b..256bfc1bd 100644
          markOverlayDirty();
          m_bgDirty = true;
  #endif
-@@ -472,7 +485,7 @@ void MeterWidget::clearItems()
+@@ -484,7 +497,7 @@ void MeterWidget::clearItems()
      m_items.clear();
      m_legacyRecords.clear();
      emit displayVisibilityChanged();
@@ -188,7 +188,7 @@ index 1543bc00b..256bfc1bd 100644
      markOverlayDirty();
      m_bgDirty = true;
  #endif
-@@ -481,6 +494,9 @@ void MeterWidget::clearItems()
+@@ -493,6 +506,9 @@ void MeterWidget::clearItems()
  
  void MeterWidget::updateMeterValue(int bindingId, double value)
  {
@@ -198,7 +198,7 @@ index 1543bc00b..256bfc1bd 100644
      const auto old = m_lastBindingValue.constFind(bindingId);
      const bool inputChanged = old == m_lastBindingValue.constEnd() || old.value() != value;
      m_lastBindingValue[bindingId] = value;
-@@ -526,15 +542,28 @@ void MeterWidget::updateMmioValue(MeterItem* item, double value, const QString&
+@@ -538,15 +554,28 @@ void MeterWidget::updateMmioValue(MeterItem* item, double value, const QString&
                                    MeterItem::BindingSupport support)
  {
      if (!item || !m_items.contains(item)) { return; }
@@ -230,7 +230,7 @@ index 1543bc00b..256bfc1bd 100644
      const bool inputChanged = item->value() != value;
      item->setValue(value);
      if (supportChanged) { invalidateReadingLayers(true); }
-@@ -550,9 +579,21 @@ void MeterWidget::updateMmioValue(MeterItem* item, int index, double value, cons
+@@ -562,9 +591,21 @@ void MeterWidget::updateMmioValue(MeterItem* item, int index, double value, cons
  {
      if (index == 0) { updateMmioValue(item, value, unavailableReason, support); return; }
      if (!item || !m_items.contains(item) || !item->hasMmioBinding(index)) { return; }
@@ -254,7 +254,7 @@ index 1543bc00b..256bfc1bd 100644
      invalidateItemLayers(item);
  }
  
-@@ -566,7 +607,7 @@ void MeterWidget::invalidatePresentation(const MeterItem* item)
+@@ -578,7 +619,7 @@ void MeterWidget::invalidatePresentation(const MeterItem* item)
  void MeterWidget::invalidateItemLayers(const MeterItem* item)
  {
      ++m_readingInvalidations;
@@ -263,7 +263,7 @@ index 1543bc00b..256bfc1bd 100644
      // Legacy Background-only dynamic items need their cached texture rebuilt.
      // A complete face keeps its backdrop static and paints moving parts in
      // OverlayDynamic/Geometry, so normal readings preserve its static caches.
-@@ -577,36 +618,18 @@ void MeterWidget::invalidateItemLayers(const MeterItem* item)
+@@ -589,36 +630,18 @@ void MeterWidget::invalidateItemLayers(const MeterItem* item)
      markDynamicDirty();
  #else
      Q_UNUSED(item);
@@ -302,7 +302,7 @@ index 1543bc00b..256bfc1bd 100644
  #endif
  }
  
-@@ -626,6 +649,18 @@ void MeterWidget::advanceMeters(qint64 monotonicMs)
+@@ -638,6 +661,18 @@ void MeterWidget::advanceMeters(qint64 monotonicMs)
      }
  }
  
@@ -321,7 +321,7 @@ index 1543bc00b..256bfc1bd 100644
  void MeterWidget::resetForTxTransition(bool inTx)
  {
      setMox(inTx);
-@@ -740,46 +775,17 @@ bool MeterWidget::deserializeItems(const QString& data)
+@@ -752,46 +787,17 @@ bool MeterWidget::deserializeItems(const QString& data)
  // Paint / Resize Events
  // ============================================================================
  
@@ -373,7 +373,7 @@ index 1543bc00b..256bfc1bd 100644
      drawItems(p);
  #endif
  }
-@@ -788,7 +794,7 @@ void MeterWidget::resizeEvent(QResizeEvent* event)
+@@ -800,7 +806,7 @@ void MeterWidget::resizeEvent(QResizeEvent* event)
  {
      MeterBaseClass::resizeEvent(event);
      reflowStackedItems();
@@ -382,7 +382,7 @@ index 1543bc00b..256bfc1bd 100644
      markOverlayDirty();
      m_bgDirty = true;
  #endif
-@@ -815,6 +821,7 @@ void MeterWidget::reflowStackedItems()
+@@ -827,6 +833,7 @@ void MeterWidget::reflowStackedItems()
      int maxSlot = -1;
      for (const MeterItem* item : m_items) {
          if (!item) { continue; }
@@ -390,7 +390,7 @@ index 1543bc00b..256bfc1bd 100644
          if (item->itemHeight() > 0.30f) {
              const float bottom = item->y() + item->itemHeight();
              if (bottom > bandTop) { bandTop = bottom; }
-@@ -834,6 +841,8 @@ void MeterWidget::reflowStackedItems()
+@@ -846,6 +853,8 @@ void MeterWidget::reflowStackedItems()
  
      for (MeterItem* item : m_items) {
          if (!item) { continue; }
@@ -399,7 +399,7 @@ index 1543bc00b..256bfc1bd 100644
          item->layoutInStackSlot(h, slotHeightPx, bandTop);
      }
  }
-@@ -875,6 +884,10 @@ void MeterWidget::inferStackFromGeometry()
+@@ -887,6 +896,10 @@ void MeterWidget::inferStackFromGeometry()
      QVector<Cluster> clusters;
      for (MeterItem* item : m_items) {
          if (!item) { continue; }
@@ -410,7 +410,7 @@ index 1543bc00b..256bfc1bd 100644
          const float h = item->itemHeight();
          if (h <= 0.0f || h >= 0.30f) { continue; }  // skip composites + backgrounds
          const float yMin = item->y();
-@@ -917,12 +930,195 @@ void MeterWidget::inferStackFromGeometry()
+@@ -929,12 +942,195 @@ void MeterWidget::inferStackFromGeometry()
      reflowStackedItems();
  }
  
@@ -607,7 +607,7 @@ index 1543bc00b..256bfc1bd 100644
      for (int i = m_items.size() - 1; i >= 0; --i) {
          MeterItem* item = m_items[i];
          if (itemFeatureBuilt(item) && item->hitTest(pos, w, h)) {
-@@ -941,6 +1137,44 @@ void MeterWidget::mouseReleaseEvent(QMouseEvent* event)
+@@ -953,6 +1149,44 @@ void MeterWidget::mouseReleaseEvent(QMouseEvent* event)
      const int h = height();
      const QPointF pos = event->position();
  
@@ -652,7 +652,7 @@ index 1543bc00b..256bfc1bd 100644
      for (int i = m_items.size() - 1; i >= 0; --i) {
          MeterItem* item = m_items[i];
          if (itemFeatureBuilt(item) && item->hitTest(pos, w, h)) {
-@@ -959,6 +1193,60 @@ void MeterWidget::mouseMoveEvent(QMouseEvent* event)
+@@ -971,6 +1205,60 @@ void MeterWidget::mouseMoveEvent(QMouseEvent* event)
      const int h = height();
      const QPointF pos = event->position();
  
@@ -713,7 +713,7 @@ index 1543bc00b..256bfc1bd 100644
      // The item now under the pointer; the one it left hears so.
      MeterItem* hovered = nullptr;
      for (int i = m_items.size() - 1; i >= 0; --i) {
-@@ -972,7 +1260,27 @@ void MeterWidget::mouseMoveEvent(QMouseEvent* event)
+@@ -984,7 +1272,27 @@ void MeterWidget::mouseMoveEvent(QMouseEvent* event)
              invalidatePresentation(m_hoverItem);
          }
      }
@@ -741,7 +741,7 @@ index 1543bc00b..256bfc1bd 100644
  
      for (int i = m_items.size() - 1; i >= 0; --i) {
          MeterItem* item = m_items[i];
-@@ -1028,6 +1336,41 @@ void MeterWidget::wheelEvent(QWheelEvent* event)
+@@ -1040,6 +1348,41 @@ void MeterWidget::wheelEvent(QWheelEvent* event)
      MeterBaseClass::wheelEvent(event);
  }
  
@@ -783,7 +783,7 @@ index 1543bc00b..256bfc1bd 100644
  void MeterWidget::drawItems(QPainter& p)
  {
      const int w = width();
-@@ -1036,6 +1379,7 @@ void MeterWidget::drawItems(QPainter& p)
+@@ -1048,6 +1391,7 @@ void MeterWidget::drawItems(QPainter& p)
          if (!shouldRender(item)) { continue; }
          item->paint(p, w, h);
      }
@@ -791,7 +791,7 @@ index 1543bc00b..256bfc1bd 100644
      drawUnavailableVeils(p);
      drawFadeVeils(p);
  }
-@@ -1101,7 +1445,7 @@ void MeterWidget::setBindingUnavailable(int bindingId, const QString& reason)
+@@ -1113,7 +1457,7 @@ void MeterWidget::setBindingUnavailable(int bindingId, const QString& reason)
      } else {
          m_unavailableBindings.insert(bindingId, reason);
      }
@@ -800,7 +800,7 @@ index 1543bc00b..256bfc1bd 100644
      markOverlayDirty();
  #else
      update();
-@@ -1151,7 +1495,7 @@ bool MeterWidget::event(QEvent* event)
+@@ -1163,7 +1507,7 @@ bool MeterWidget::event(QEvent* event)
      // another container.
      if ((event->type() == QEvent::StyleChange || event->type() == QEvent::ParentChange)
          && WorkspacePreview::enabled()) {
@@ -809,7 +809,7 @@ index 1543bc00b..256bfc1bd 100644
          m_bgDirty = true;
  #endif
          update();
-@@ -1206,7 +1550,7 @@ void MeterWidget::setMox(bool mox)
+@@ -1218,7 +1562,7 @@ void MeterWidget::setMox(bool mox)
  {
      if (m_mox == mox) { return; }
      m_mox = mox;
@@ -818,7 +818,7 @@ index 1543bc00b..256bfc1bd 100644
      markOverlayDirty();
      m_bgDirty = true;
  #endif
-@@ -1234,6 +1578,7 @@ void MeterWidget::setItemTxState(bool tx)
+@@ -1246,6 +1590,7 @@ void MeterWidget::setItemTxState(bool tx)
      if (transition) { clearItemHistory(); }
      bool any = false;
      for (MeterItem* item : m_items) {
@@ -826,7 +826,7 @@ index 1543bc00b..256bfc1bd 100644
          any = applyItemTxState(item, tx) || any;
      }
      if (any) {
-@@ -1257,7 +1602,7 @@ void MeterWidget::setDisplayGroup(int group)
+@@ -1269,7 +1614,7 @@ void MeterWidget::setDisplayGroup(int group)
      if (m_displayGroup == group) { return; }
      m_displayGroup = group;
      feedDisplayGroupText(m_items, m_displayGroup);
@@ -835,7 +835,7 @@ index 1543bc00b..256bfc1bd 100644
      markOverlayDirty();
      m_bgDirty = true;
  #endif
-@@ -1270,32 +1615,7 @@ void MeterWidget::setDisplayGroup(int group)
+@@ -1282,32 +1627,7 @@ void MeterWidget::setDisplayGroup(int group)
  // Mirrors SpectrumWidget.cpp:1257-1765 exactly.
  // ============================================================================
  
@@ -869,7 +869,7 @@ index 1543bc00b..256bfc1bd 100644
  
  // Fullscreen quad: position (x,y) + texcoord (u,v)
  // From AetherSDR SpectrumWidget.cpp:1779 / SpectrumWidget.cpp:1266
-@@ -1327,17 +1647,9 @@ void MeterWidget::initBackgroundPipeline()
+@@ -1339,17 +1659,9 @@ void MeterWidget::initBackgroundPipeline()
      m_bgVbo = r->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, sizeof(kMeterQuadData));
      m_bgVbo->create();
  
@@ -888,7 +888,7 @@ index 1543bc00b..256bfc1bd 100644
      m_bgGpuTex = r->newTexture(QRhiTexture::RGBA8, QSize(w, h));
      m_bgGpuTex->create();
  
-@@ -1431,14 +1743,9 @@ void MeterWidget::initOverlayPipeline()
+@@ -1443,14 +1755,9 @@ void MeterWidget::initOverlayPipeline()
      m_ovVbo = r->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, sizeof(kMeterQuadData));
      m_ovVbo->create();
  
@@ -904,7 +904,7 @@ index 1543bc00b..256bfc1bd 100644
      const int pw = static_cast<int>(w * dpr);
      const int ph = static_cast<int>(h * dpr);
      m_ovGpuTex = r->newTexture(QRhiTexture::RGBA8, QSize(pw, ph));
-@@ -1511,8 +1818,7 @@ void MeterWidget::initialize(QRhiCommandBuffer* cb)
+@@ -1524,8 +1831,7 @@ void MeterWidget::initialize(QRhiCommandBuffer* cb)
          qCWarning(lcMeter) << "MeterWidget: QRhi init failed — no GPU backend";
          return;
      }
@@ -914,7 +914,7 @@ index 1543bc00b..256bfc1bd 100644
  
      auto* batch = r->nextResourceUpdateBatch();
  
-@@ -1547,12 +1853,8 @@ void MeterWidget::renderGpuFrame(QRhiCommandBuffer* cb)
+@@ -1560,12 +1866,8 @@ void MeterWidget::renderGpuFrame(QRhiCommandBuffer* cb)
      // ---- Pipeline 1: Background ----
      // Repaint if dirty (size change or items changed)
      {
@@ -928,7 +928,7 @@ index 1543bc00b..256bfc1bd 100644
          if (m_bgImage.size() != bgSize || !qFuzzyCompare(m_bgImage.devicePixelRatio(), dpr)) {
              m_bgImage = QImage(bgSize, QImage::Format_RGBA8888);
              m_bgImage.setDevicePixelRatio(dpr);
-@@ -1604,7 +1906,7 @@ void MeterWidget::renderGpuFrame(QRhiCommandBuffer* cb)
+@@ -1617,7 +1919,7 @@ void MeterWidget::renderGpuFrame(QRhiCommandBuffer* cb)
  
      // ---- Pipeline 3: Overlay ----
      {
@@ -937,7 +937,7 @@ index 1543bc00b..256bfc1bd 100644
          const int pw = static_cast<int>(w * dpr);
          const int ph = static_cast<int>(h * dpr);
  
-@@ -1653,6 +1955,7 @@ void MeterWidget::renderGpuFrame(QRhiCommandBuffer* cb)
+@@ -1666,6 +1968,7 @@ void MeterWidget::renderGpuFrame(QRhiCommandBuffer* cb)
              // layer), so an unavailable item's bar is dimmed too.
              drawUnavailableVeils(p);
              drawFadeVeils(p);
@@ -945,7 +945,7 @@ index 1543bc00b..256bfc1bd 100644
              m_overlayDynamicDirty = false;
              m_overlayNeedsUpload = true;
          }
-@@ -1745,6 +2048,6 @@ void MeterWidget::releaseResources()
+@@ -1759,6 +2062,6 @@ void MeterWidget::releaseResources()
      m_rhiInitialized = false;
  }
  
@@ -1118,10 +1118,10 @@ index 2d825e905..f5440bfef 100644
      void initGeometryPipeline();
      void initOverlayPipeline();
 diff --git a/src/gui/meters/OtherButtonItem.cpp b/src/gui/meters/OtherButtonItem.cpp
-index d17a88d22..09a1cde47 100644
+index 7276580f9..2dc18f355 100644
 --- a/src/gui/meters/OtherButtonItem.cpp
 +++ b/src/gui/meters/OtherButtonItem.cpp
-@@ -198,11 +198,16 @@ mw0lge@grange-lane.co.uk
+@@ -200,11 +200,16 @@ mw0lge@grange-lane.co.uk
  //============================================================================================//
  
  #include "OtherButtonItem.h"
@@ -1138,7 +1138,7 @@ index d17a88d22..09a1cde47 100644
  #include <QJsonObject>
  
  #include <QMouseEvent>
-@@ -363,6 +368,10 @@ OtherButtonItem::OtherButtonItem(QObject* parent)
+@@ -366,6 +371,10 @@ OtherButtonItem::OtherButtonItem(QObject* parent)
      applyAllSlots();
  
      connect(this, &ButtonBoxItem::buttonClicked, this, &OtherButtonItem::onButtonClicked);
@@ -1149,7 +1149,7 @@ index d17a88d22..09a1cde47 100644
      m_configNotifier = new ContentConfigNotifier(this);
  }
  
-@@ -378,7 +387,15 @@ QString OtherButtonItem::labelFor(int id) const
+@@ -381,7 +390,15 @@ QString OtherButtonItem::labelFor(int id) const
      const int old = OtherButtonCatalog::buttonIdToLegacy(static_cast<ButtonId>(id));
      if (old >= 0 && old < kCoreLabelCount) { return QString::fromLatin1(kCoreLabels[old]); }
      if (isMacroId(id)) {
@@ -1166,7 +1166,7 @@ index d17a88d22..09a1cde47 100644
      }
      // Ruling D2: Thetis's "LockA" names VFO A; NereusSDR locks the
      // container's slice, so the button reads "Lock".
-@@ -642,6 +659,100 @@ OtherButtonItem::MacroSettings& OtherButtonItem::macroSettings(int macroIndex)
+@@ -645,6 +662,100 @@ OtherButtonItem::MacroSettings& OtherButtonItem::macroSettings(int macroIndex)
      return m_macroSettings[macroIndex];
  }
  
@@ -1267,7 +1267,7 @@ index d17a88d22..09a1cde47 100644
  void OtherButtonItem::onButtonClicked(int index, Qt::MouseButton btn)
  {
      if (btn != Qt::LeftButton) { return; }
-@@ -651,7 +762,9 @@ void OtherButtonItem::onButtonClicked(int index, Qt::MouseButton btn)
+@@ -654,7 +765,9 @@ void OtherButtonItem::onButtonClicked(int index, Qt::MouseButton btn)
      // From Thetis MeterManager.cs:9404-9407 [v2.10.3.15]
      if (!isValidId(mapped)) { return; }
      if (isMacroId(mapped)) {
@@ -1278,7 +1278,7 @@ index d17a88d22..09a1cde47 100644
      } else {
          emit otherButtonClicked(mapped);
      }
-@@ -796,6 +909,34 @@ QString OtherButtonItem::serialize() const
+@@ -799,6 +912,34 @@ QString OtherButtonItem::serialize() const
          for (const short id : m_map) { ids.append(QString::number(id)); }
          out += ids.join(QLatin1Char(','));
      }
@@ -1313,7 +1313,7 @@ index d17a88d22..09a1cde47 100644
      return out;
  }
  
-@@ -848,6 +989,39 @@ bool OtherButtonItem::deserialize(const QString& data)
+@@ -851,6 +992,39 @@ bool OtherButtonItem::deserialize(const QString& data)
          setVisibleBits(parts[8].toUInt() & ~power);
      }
      deserializeGridStyle(parts, 9);
@@ -1354,10 +1354,10 @@ index d17a88d22..09a1cde47 100644
  }
  
 diff --git a/src/gui/meters/OtherButtonItem.h b/src/gui/meters/OtherButtonItem.h
-index 08cf58239..9f165703d 100644
+index 2d58fcce5..0ffe8ceec 100644
 --- a/src/gui/meters/OtherButtonItem.h
 +++ b/src/gui/meters/OtherButtonItem.h
-@@ -142,6 +142,7 @@ mw0lge@grange-lane.co.uk
+@@ -145,6 +145,7 @@ mw0lge@grange-lane.co.uk
  #include "gui/UnbuiltFeatures.h"
  
  #include <QPointF>
@@ -1365,7 +1365,7 @@ index 08cf58239..9f165703d 100644
  #include <QVector>
  
  #include <optional>
-@@ -203,7 +204,7 @@ public:
+@@ -206,7 +207,7 @@ public:
      // From Thetis ucOtherButtonsOptionsGrid.cs:524 [v2.10.3.15] (MACRO_BUTTONS_PERGROUP)
      static constexpr int kMacroCount = 31;
  
@@ -1374,7 +1374,7 @@ index 08cf58239..9f165703d 100644
  
      struct MacroSettings {
          MacroType type{MacroType::Toggle};
-@@ -211,6 +212,17 @@ public:
+@@ -214,6 +215,17 @@ public:
          QString offText;
          QString catCommand;
          int containerVisibleId{-1};
@@ -1392,7 +1392,7 @@ index 08cf58239..9f165703d 100644
      };
  
      explicit OtherButtonItem(QObject* parent = nullptr);
-@@ -302,6 +314,13 @@ private:
+@@ -305,6 +317,13 @@ private:
      // field 8's mask from the current visibility.
      void updateLegacyBits();
      QString labelFor(int id) const;
@@ -1835,7 +1835,7 @@ index d3b784fd1..4e7526cd3 100644
      QString m_rxFourChar;
      QString m_txFourChar;
 diff --git a/src/gui/meters/presets/BarPresetItem.cpp b/src/gui/meters/presets/BarPresetItem.cpp
-index 67ba1caa5..71d0fd6ce 100644
+index 6905e3f7f..f2a68079b 100644
 --- a/src/gui/meters/presets/BarPresetItem.cpp
 +++ b/src/gui/meters/presets/BarPresetItem.cpp
 @@ -471,6 +471,28 @@ void BarPresetItem::paintForLayer(QPainter& p,int width,int height,Layer layer)
@@ -1870,7 +1870,7 @@ index 67ba1caa5..71d0fd6ce 100644
 @@ -487,9 +509,8 @@ void BarPresetItem::paintForLayer(QPainter& p,int width,int height,Layer layer)
                  const double milli=effectivePowerLimit()<=1.0 ? 1000.0 : 1.0;
                  const QString label=isPowerFlavor() ? tidyPower(value*milli)+(index+1==major.size() ? QStringLiteral("+") : QString()) : QString::number(value,'g',4);
-                 if(instrument) {
+                 if(instrument || m_flavor==QLatin1String("SignalAvg")) {
 -                    QFont tickFont=font;
 -                    tickFont.setPixelSize(WorkspacePreview::readableTextPixelSize(qMax(1,qRound(11*g.scale))));
 -                    const QFontMetricsF metrics(tickFont,scale.device());
@@ -1945,15 +1945,25 @@ index 4d3560050..65260f149 100644
      QJsonObject m_unknown;
      bool m_staticDirty = true;
 diff --git a/src/gui/meters/presets/CompositePresetItem.cpp b/src/gui/meters/presets/CompositePresetItem.cpp
-index 180f9db99..35fbf76d3 100644
+index be4fbe3ee..4d1df5e0a 100644
 --- a/src/gui/meters/presets/CompositePresetItem.cpp
 +++ b/src/gui/meters/presets/CompositePresetItem.cpp
-@@ -452,8 +452,86 @@ void CompositePresetItem::configureDynamics() {
-     m_samples.clear(); m_lastFrame=-1; m_lastHistorySample=-1;
-     m_samples2.clear(); m_lastHistorySample2=-1;
+@@ -484,6 +484,11 @@ QSet<int> CompositePresetItem::readingBindings() const
+         if (channelFromMmio(i) || readsOwnSource(i)) {
+             continue;
+         }
++        // A main needle fed by its own data source (MMIO) keeps that value;
++        // the radio binding is not read for it.
++        if (i == 0 && hasMmioBinding()) {
++            continue;
++        }
+         const int id = i == 0 ? bindingId() : m_channels[i].binding;
+         if (id >= 0) {
+             result.insert(id);
+@@ -491,10 +496,88 @@ QSet<int> CompositePresetItem::readingBindings() const
+     }
+     return result;
  }
--QSet<int> CompositePresetItem::readingBindings() const { QSet<int> result; for(int i=0;i<m_channels.size();++i) { if(readsOwnSource(i)) { continue; } const int id=i==0 ? bindingId() : m_channels[i].binding; if(id>=0) { result.insert(id); } } return result; }
-+QSet<int> CompositePresetItem::readingBindings() const { QSet<int> result; for(int i=0;i<m_channels.size();++i) { if(readsOwnSource(i)) { continue; } if(i==0 && hasMmioBinding()) { continue; } if(i>0 && channelFromMmio(i)) { continue; } const int id=i==0 ? bindingId() : m_channels[i].binding; if(id>=0) { result.insert(id); } } return result; }
 +void CompositePresetItem::applyHeldPowerValues()
 +{
 +    bool restored = false;
@@ -2006,6 +2016,9 @@ index 180f9db99..35fbf76d3 100644
 +}
 +
  void CompositePresetItem::pushBindingValue(int binding,double reading) {
+     if (binding == MeterBinding::TxReversePower && m_displayPowerTop > 0.0 && followsPowerOutput()) {
+         return;
+     }
 +    // Keep the last transmitted power/reflected/SWR even while Hold is off,
 +    // so switching Hold on after unkey can bring the needles back. Cache only
 +    // while transmitting: 0 W reflected and 1.0 SWR are valid TX readings and
@@ -2036,7 +2049,7 @@ index 180f9db99..35fbf76d3 100644
      const bool available=bindingSupport(binding)!=BindingSupport::Unsupported && bindingUnavailableReason(binding).isEmpty() && std::isfinite(reading) && (hasMmioBinding() || !isNoMeterReading(reading));
      for(int i=0;i<m_channels.size();++i) {
          if(channelFromMmio(i) || readsOwnSource(i)) { continue; }
-@@ -509,7 +587,7 @@ bool CompositePresetItem::advanceMeter(qint64 now) {
+@@ -632,7 +715,7 @@ bool CompositePresetItem::advanceMeter(qint64 now) {
      }
      const bool clock=m_clock && (m_lastFrame<0 || now/250!=m_lastFrame/250); m_lastFrame=now; const bool dirty=m_presentationDirty; m_presentationDirty=false; return changed || clock || dirty;
  }
@@ -2045,7 +2058,7 @@ index 180f9db99..35fbf76d3 100644
  void CompositePresetItem::resetRxSource()
  {
      if (hasMmioBinding()) { return; }
-@@ -549,6 +627,20 @@ void CompositePresetItem::setSecondaryValue(int index,double value) {
+@@ -673,6 +756,20 @@ void CompositePresetItem::setSecondaryValue(int index,double value) {
      if(i<1) { return; }
      const int binding=m_channels[i].binding;
      const bool hadReading=m_channels[i].dynamics.hasReading();
@@ -2064,9 +2077,9 @@ index 180f9db99..35fbf76d3 100644
 +        if (held != m_lastMmioPower.constEnd()) { value = *held; }
 +    }
      m_channels[i].dynamics.push(value,std::isfinite(value));
+     if (m_face == Face::Anan && !std::isfinite(value)) { m_motion[i] = {}; }
      if(m_face==Face::Anan && bindingSupport(binding)!=BindingSupport::Supported && hadReading!=m_channels[i].dynamics.hasReading()) { markPresentationDirty(true); }
- }
-@@ -870,6 +962,9 @@ QStringList CompositePresetItem::editableChannelFields(int channel) const {
+@@ -1131,6 +1228,9 @@ QStringList CompositePresetItem::editableChannelFields(int channel) const {
      if(m_face==Face::Eye) { fields.append({"historyMs","showHistory","historyColor"}); }
      if(m_face==Face::PowerSwr || m_face==Face::Anan || m_face==Face::Cross) { fields.append({"name","units","visible"}); }
      if(m_face==Face::Anan || m_face==Face::Cross) { fields.append({"shadow","offsetX","offsetY","radiusX","radiusY","lengthFactor","strokeWidth","onlyWhenRx","onlyWhenTx","displayGroup"}); }
@@ -2076,16 +2089,7 @@ index 180f9db99..35fbf76d3 100644
      return fields;
  }
  QStringList CompositePresetItem::editableFields() const {
-@@ -884,7 +979,7 @@ QStringList CompositePresetItem::editableFields() const {
-     if(m_face==Face::PowerSwr || m_face==Face::Anan || m_face==Face::Cross) { fields.append({"powerLimitW","peakHoldColor"}); }
-     if(m_face==Face::PowerSwr || m_face==Face::Anan) { fields.append("peakValueColor"); }
-     if(m_face==Face::Anan || m_face==Face::Cross) { fields.append({"powerScaleColor","subNeedleColor","shadow"}); }
--    if(m_face==Face::Anan) { fields.append("darkMode"); }
-+    if(m_face==Face::Anan || m_face==Face::Cross) { fields.append("darkMode"); }
-     if(m_face==Face::Eye) { fields.append({"eyeScale","bezelScale","bezelImage"}); }
-     if(m_face==Face::History) { fields.append({"historyCapacity","historyMs","minValue","maxValue","autoScale","units","trace2Context"}); }
-     if(m_clock) { fields.append({"clockMode","showDate","show24Hour","thetisFormat","clockTimeColor","clockDateColor","clockTitleColor"}); }
-@@ -987,7 +1082,17 @@ bool CompositePresetItem::applyConfiguration(const QJsonObject& requested) {
+@@ -1249,7 +1349,17 @@ bool CompositePresetItem::applyConfiguration(const QJsonObject& requested) {
          if(!follow && !source.contains("sliceId") && !source.contains("rxSource")) { return false; }
          if(source.contains("sessionId") && !source["sessionId"].isString()) { return false; }
      }
@@ -2104,7 +2108,7 @@ index 180f9db99..35fbf76d3 100644
      QVector<QJsonObject> checked;
      for(int i=0;i<channels.size();++i) {
          if(!channels[i].isObject()) { return false; } QJsonObject c=m_channels[i].config; const auto supplied=channels[i].toObject(); const QStringList editableChannel=editableChannelFields(i);
-@@ -1020,7 +1125,21 @@ bool CompositePresetItem::applyConfiguration(const QJsonObject& requested) {
+@@ -1282,7 +1392,21 @@ bool CompositePresetItem::applyConfiguration(const QJsonObject& requested) {
          for(int i=0;i<checked.size();++i) { if(!primaryNeedle(i)) { checked[i]["color"]=QColor(edit["subNeedleColor"].toString()).name(QColor::HexArgb); } }
      }
      m_config=next; setRect(next["x"].toDouble(),next["y"].toDouble(),next["w"].toDouble(),next["h"].toDouble()); setBindingId(next["bindingId"].toInt());
@@ -2127,7 +2131,7 @@ index 180f9db99..35fbf76d3 100644
      for(MeterItem* child:internalItems()) { const QString key=child==m_vfo?"vfo":child==m_bands?"bands":child==m_modes?"modes":"clock"; if(next.contains(key)) { child->deserialize(next[key].toString()); } }
  
      if(m_vfo) { m_vfo->setFrequencyColour(QColor(next["vfoFrequencyColor"].toString())); m_vfo->setModeColour(QColor(next["vfoModeColor"].toString())); m_vfo->setFilterColour(QColor(next["vfoFilterColor"].toString())); m_vfo->setBandColour(QColor(next["vfoBandColor"].toString())); }
-@@ -1133,6 +1252,7 @@ void CompositePresetItem::paintNeedles(QPainter& p,const QRectF& outer,bool back
+@@ -1778,6 +1902,7 @@ void CompositePresetItem::paintNeedles(QPainter& p,const QRectF& outer,bool back
      if(background) {
          for(int i=0;i<m_channels.size();++i) {
              if(!channelVisible(i)) {continue;}
@@ -2135,7 +2139,7 @@ index 180f9db99..35fbf76d3 100644
              const Channel& channel=m_channels[i];QPainterPath arc;bool first=true;
              const QPointF pivot=needlePivot(i,r);
              for(auto it=channel.calibration.cbegin();it!=channel.calibration.cend();++it) {
-@@ -1151,6 +1271,7 @@ void CompositePresetItem::paintNeedles(QPainter& p,const QRectF& outer,bool back
+@@ -1796,6 +1921,7 @@ void CompositePresetItem::paintNeedles(QPainter& p,const QRectF& outer,bool back
      const QRectF body(outer.left(),outer.top()+25*scale,outer.width(),outer.height()-69*scale);
      for(int i=0;i<m_channels.size();++i) {
          if(!channelVisible(i)) { continue; } const Channel& channel=m_channels[i]; const QJsonObject& c=channel.config;
@@ -2143,10 +2147,10 @@ index 180f9db99..35fbf76d3 100644
          const QPointF pivot=needlePivot(i,r); const double stroke=c["strokeWidth"].toDouble()*std::hypot(r.width(),r.height())/450;
          if(background) {
              if(hasLegalMarker(i)) {
-@@ -1161,6 +1282,10 @@ void CompositePresetItem::paintNeedles(QPainter& p,const QRectF& outer,bool back
-             }
-             // From Thetis MeterManager.cs:28016 [v2.10.3.15] — power scale ink.
-             const QColor scaleInk=c["normalisePower"].toBool()?optionalColor("powerScaleColor",lookColor(m_config,"lowColor")):lookColor(m_config,"lowColor");
+@@ -1808,6 +1934,10 @@ void CompositePresetItem::paintNeedles(QPainter& p,const QRectF& outer,bool back
+             const QColor selected = c["normalisePower"].toBool() ? optionalColor("powerScaleColor", ink) : ink;
+             const QColor scaleInk = dark && selected == QColor("#808080")
+                 ? QColor("#c8d2da") : dark ? onDarkGlass(selected) : selected;
 +            // A secondary scale (SWR on a cross meter) is inked with its own
 +            // needle colour so the two number sets are told apart.
 +            const QColor labelInk=c["normalisePower"].toBool()?scaleInk:lookColor(c,"color");
@@ -2154,7 +2158,7 @@ index 180f9db99..35fbf76d3 100644
              QPainterPath arc; int n=0;
              for(auto it=channel.calibration.begin();it!=channel.calibration.end();++it,++n) {
                  const double raw=c["normalisePower"].toBool()?it.key()*powerBasisForChannel(i)/100.0:it.key()-(m_aboveS9 && (channel.binding==MeterBinding::SignalPeak || channel.binding==MeterBinding::SignalAvg)?20:0);
-@@ -1168,10 +1293,10 @@ void CompositePresetItem::paintNeedles(QPainter& p,const QRectF& outer,bool back
+@@ -1815,10 +1945,10 @@ void CompositePresetItem::paintNeedles(QPainter& p,const QRectF& outer,bool back
                  const QPointF direction=(tip-pivot)/std::hypot(tip.x()-pivot.x(),tip.y()-pivot.y());
                  p.setPen(QPen(scaleInk,1.5)); p.drawLine(tip,tip-direction*(7*scale));
                  // Sparse labels keep all supported minimum sizes readable.
@@ -2168,7 +2172,7 @@ index 180f9db99..35fbf76d3 100644
                      const QFont finalFont=fitObjectText(p.font(),size,value,box,false,Qt::TextSingleLine,p.device());
                      const QFontMetricsF metrics(finalFont,p.device());
                      const QRectF ink=metrics.tightBoundingRect(value);
-@@ -1193,14 +1318,14 @@ void CompositePresetItem::paintNeedles(QPainter& p,const QRectF& outer,bool back
+@@ -1840,14 +1970,14 @@ void CompositePresetItem::paintNeedles(QPainter& p,const QRectF& outer,bool back
                          }
                      }
                      labelRegions.append(region(box));
@@ -2178,7 +2182,7 @@ index 180f9db99..35fbf76d3 100644
              }
 -            p.setPen(QPen(scaleInk,1.5)); p.drawPath(arc);
 +            p.setPen(QPen(labelInk,1.5)); p.drawPath(arc);
-             p.setPen(QPen(lookColor(m_config,"lowColor"),1.5));
+             p.setPen(QPen(ink,1.5));
              const double y=outer.bottom()-44*scale-(m_face==Face::Anan && i==1 ? 16*scale : 0)
                  + (WorkspacePreview::enabled() ? 2*scale : 0);
 -            if(m_config["showReadout"].toBool()) { drawObjectText(p,QRectF(outer.left()+outer.width()*i/m_channels.size()+4*scale,y,outer.width()/m_channels.size()-8*scale,18*scale),channel.name+" ("+channel.units+")",size); }
@@ -2186,8 +2190,8 @@ index 180f9db99..35fbf76d3 100644
              continue;
          }
          if(!channel.dynamics.hasReading()) { continue; }
-@@ -1221,13 +1346,46 @@ void CompositePresetItem::paintNeedles(QPainter& p,const QRectF& outer,bool back
-         if(c["peakHold"].toBool()) { draw(channel.dynamics.maxHistory(),optionalColor("peakHoldColor",lookColor(m_config,"highColor"))); } draw(channel.dynamics.value(),lookColor(c,"color"));
+@@ -1868,22 +1998,46 @@ void CompositePresetItem::paintNeedles(QPainter& p,const QRectF& outer,bool back
+         if(c["peakHold"].toBool()) { draw(channel.dynamics.maxHistory(),optionalColor("peakHoldColor",lookColor(m_config,"highColor"))); } draw(channel.dynamics.value(), pointerInk(i));
          p.restore();
      }
 -    if(!background && m_config["showReadout"].toBool()) {
@@ -2207,8 +2211,7 @@ index 180f9db99..35fbf76d3 100644
 +            if(withUnits&&!swr) { text+=mw?QStringLiteral("mW"):(QLatin1Char(' ')+c.units); }
 +            return text;
 +        };
-         QStringList readings;
--        for(int i=0;i<m_channels.size();++i) { if(channelVisible(i)) { const auto& c=m_channels[i]; readings.append(c.name+": "+(c.dynamics.hasReading()?QString::number(c.dynamics.value(),'f',1)+" "+c.units:QStringLiteral("--"))+(m_config["showPeakValue"].toBool()&&c.dynamics.hasReading()?QStringLiteral(" [%1]").arg(c.dynamics.maxHistory(),0,'f',1):QString())); } }
++        QStringList readings;
 +        for(int i=0;i<m_channels.size();++i) {
 +            if(!channelVisible(i)) { continue; }
 +            const auto& c=m_channels[i];
@@ -2221,7 +2224,20 @@ index 180f9db99..35fbf76d3 100644
 +            readings.append(text);
 +        }
          p.setFont(font);
--        p.fillRect(QRectF(outer.left(),outer.bottom()-26*scale,outer.width(),26*scale),lookColor(m_config,"backdropColor")); p.setPen(lookColor(m_config,"lowColor"));
+-        const double cell = outer.width() / m_channels.size();
+-        for (int i = 0; i < m_channels.size(); ++i) {
+-            if (!channelVisible(i)) { continue; }
+-            const Channel& channel = m_channels[i];
+-            QString value = QStringLiteral("--");
+-            if (channel.dynamics.hasReading()) {
+-                value = QString::number(channel.dynamics.value(), 'f', 1);
+-                if (m_config["showPeakValue"].toBool()) {
+-                    value += tr("   Peak %1").arg(channel.dynamics.maxHistory(), 0, 'f', 1);
+-                }
+-            }
+-            p.setPen(pointerInk(i));
+-            drawObjectText(p, QRectF(outer.left() + cell * i + 6 * scale, outer.bottom() - 28 * scale,
+-                                     cell - 12 * scale, 19 * scale), value, size * 14 / 18);
 +        // Stack the readings instead of splitting the width: the cross meter
 +        // cells are narrow, and "REF 6.1mW" needs the whole width.
 +        const int lines=qMax(1,readings.size());
@@ -2231,22 +2247,30 @@ index 180f9db99..35fbf76d3 100644
 +        // "Amp-In/Amp-Out" captions need that space.
 +        const double stripTop=outer.bottom()-strip-12*scale;
 +        p.fillRect(QRectF(outer.left(),stripTop,outer.width(),strip),lookColor(m_config,"backdropColor")); p.setPen(lookColor(m_config,"lowColor"));
-         for(int i=0;i<readings.size();++i) {
--            drawObjectText(p,QRectF(outer.left()+outer.width()*i/readings.size()+4*scale,outer.bottom()-26*scale,outer.width()/readings.size()-8*scale,24*scale),readings[i],size*14/18);
++        for(int i=0;i<readings.size();++i) {
 +            drawObjectText(p,QRectF(outer.left()+4*scale,stripTop+i*lineHeight,outer.width()-8*scale,lineHeight),readings[i],size*16/18);
          }
      }
-     if(background && m_face==Face::Anan && m_tx) { p.setPen(lookColor(m_config,"lowColor")); p.drawText(QRectF(outer.right()-100,outer.top()+2,96,22),Qt::AlignCenter,QStringList{"","Power/SWR","Compression","ALC group","Amps"}.value(m_config["displayGroup"].toInt())+" ▾"); }
-@@ -1539,7 +1697,7 @@ void CompositePresetItem::paintAnan(QPainter& p,const QRectF& outer,bool backgro
-         // Restore the approved lower metal lip after needle stems and hubs.
-         p.drawImage(QRectF(skin.left(),skin.top()+754*scale,skin.width(),(kHeight-754)*scale),art,QRectF(0,754,kWidth,kHeight-754));
+     if(background && m_face==Face::Anan && m_tx) { p.setPen(ink); p.drawText(QRectF(outer.right()-100,outer.top()+2,96,22),Qt::AlignCenter,QStringList{"","Power/SWR","Compression","ALC group","Amps"}.value(m_config["displayGroup"].toInt())+" ▾"); }
+@@ -1911,7 +2065,7 @@ void CompositePresetItem::paintAnan(QPainter& p,const QRectF& outer,bool backgro
+             text(geometry.selector,group+QStringLiteral(" ▾"),geometry.readoutFont,onDarkGlass(color(m_config,"lowColor")),Qt::AlignRight|Qt::AlignVCenter);
+         }
      }
 -    if(!background && m_config["showReadout"].toBool()) {
 +    if(!background && m_config["showReadout"].toBool() && !property("waveNodeReadoutSeparate").toBool()) {
          const int count=ananReadoutCount();
          const int columns=qMin(geometry.columns,qMax(1,count)),rows=qMax(1,(count+columns-1)/columns);
          const double width=geometry.readout.width()/columns,height=geometry.readout.height()/rows;
-@@ -1653,7 +1811,13 @@ void CompositePresetItem::paintForLayer(QPainter& p,int width,int height,Layer l
+@@ -2225,6 +2379,8 @@ void CompositePresetItem::paintAnan(QPainter& p,const QRectF& outer,bool backgro
+         // Restore the approved lower metal lip after needle stems and hubs.
+         p.drawImage(QRectF(skin.left(),skin.top()+754*scale,skin.width(),(kHeight-754)*scale),art,QRectF(0,754,kWidth,kHeight-754));
+     }
++    // The readout is painted above, before the classic dial and the face art,
++    // so the WaveNode separate-readout property is honoured there.
+ }
+ void CompositePresetItem::paintEye(QPainter& p,const QRectF& outer) {
+     const double scale=objectTextScale(outer,{260,180});
+@@ -2318,7 +2474,13 @@ void CompositePresetItem::paintForLayer(QPainter& p,int width,int height,Layer l
      const double signalPeakHeight=contentHeight*peakWeight/totalWeight;
      const double signalSubHeight=contentHeight*subWeight/totalWeight;
      if(layer==Layer::Background) {
@@ -2258,10 +2282,10 @@ index 180f9db99..35fbf76d3 100644
 +           && backdrop.lightnessF()>.5) {
 +            backdrop=QColor(27,27,27,backdrop.alpha());
 +        }
-         p.fillRect(r,m_face==Face::Anan && backdrop==QColor("#fff1eee2")?QColor(8,14,20):backdrop);
+         p.fillRect(r,(m_face==Face::Anan || m_face==Face::Cross) && backdrop==QColor("#fff1eee2")?QColor(8,14,20):backdrop);
          if(m_face==Face::Anan || m_face==Face::Cross) { paintNeedles(p,r,true); }
          else if(m_config["showTitle"].toBool() && !m_vfo && !m_clock && m_face!=Face::PowerSwr) {
-@@ -1665,6 +1829,7 @@ void CompositePresetItem::paintForLayer(QPainter& p,int width,int height,Layer l
+@@ -2330,6 +2492,7 @@ void CompositePresetItem::paintForLayer(QPainter& p,int width,int height,Layer l
      } else if(layer==Layer::OverlayDynamic) {
          if(m_face==Face::PowerSwr) { for(int i=0;i<2;++i) { paintBar(p,QRectF(r.left(),r.top()+r.height()*i/2,r.width(),r.height()/2),i); } }
          if(m_face==Face::Anan || m_face==Face::Cross) { paintNeedles(p,r,false); }
@@ -2269,17 +2293,17 @@ index 180f9db99..35fbf76d3 100644
          if(m_face==Face::Eye) { paintEye(p,r); }
          if(m_face==Face::History) { paintHistory(p,r); }
          if(m_face==Face::SignalText) {
-@@ -1768,4 +1933,4 @@ bool CompositePresetItem::handleMousePress(QMouseEvent* event,int w,int h) {
+@@ -2433,4 +2596,4 @@ bool CompositePresetItem::handleMousePress(QMouseEvent* event,int w,int h) {
  bool CompositePresetItem::handleMouseRelease(QMouseEvent* e,int w,int h) { if(m_inert) { return false; } const TransientChildLayout childLayout(internalItems(),m_bands,m_modes); layoutChildren(w,h); bool result=false; for(MeterItem* child:internalItems()) { result=child->handleMouseRelease(e,w,h)||result; } return result; }
  bool CompositePresetItem::handleMouseMove(QMouseEvent* e,int w,int h) { if(m_inert) { return false; } const TransientChildLayout childLayout(internalItems(),m_bands,m_modes); layoutChildren(w,h); bool result=false; for(MeterItem* child:internalItems()) { result=child->handleMouseMove(e,w,h)||result; } return result; }
  bool CompositePresetItem::handleWheel(QWheelEvent* e,int w,int h) { if(m_inert) { return false; } const TransientChildLayout childLayout(internalItems(),m_bands,m_modes); layoutChildren(w,h); for(MeterItem* child:internalItems()) { if(child->hitTest(e->position(),w,h) && child->handleWheel(e,w,h)) { return true; } } return false; }
 -} // namespace NereusSDR
 +} // namespace NereusSDR
 diff --git a/src/gui/meters/presets/CompositePresetItem.h b/src/gui/meters/presets/CompositePresetItem.h
-index 0d0bf3312..76b3815b4 100644
+index 4c387209d..b91bea40f 100644
 --- a/src/gui/meters/presets/CompositePresetItem.h
 +++ b/src/gui/meters/presets/CompositePresetItem.h
-@@ -122,6 +122,12 @@ public:
+@@ -131,6 +131,12 @@ public:
      QSet<int> readingBindings() const override;
      void pushBindingValue(int,double) override;
      void setValue(double v) override { pushBindingValue(bindingId(),v); }
@@ -2292,7 +2316,7 @@ index 0d0bf3312..76b3815b4 100644
      void setBindingUnavailable(int,const QString&) override;
      void setBindingSupport(int,BindingSupport) override;
      bool advanceMeter(qint64) override;
-@@ -244,6 +250,13 @@ private:
+@@ -274,6 +280,13 @@ private:
      QString m_kind;
      QJsonObject m_config;
      bool m_tx=false,m_aboveS9=false,m_inert=false,m_presentationDirty=true,m_staticPresentationDirty=true;
@@ -2303,6 +2327,6 @@ index 0d0bf3312..76b3815b4 100644
 +    // Per-channel last transmitted value for channels fed by the data source
 +    // (MMIO): forward, SWR and reflected, so Hold replays all three.
 +    QHash<int,double> m_lastMmioPower;
-     int m_powerScale=100;
-     // Runtime display values only; never serialized or sent to hardware.
-     double m_displayPowerTop=0.0;
+     QPointF m_crossInput{-1,-1};
+     bool m_radioPairConfirmed=false;
+     bool m_lastCrossGuides=false;

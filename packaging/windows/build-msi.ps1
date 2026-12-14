@@ -165,7 +165,7 @@ if (Test-Path $containerFiles) {
 # and licence texts ship in a docs folder beside the app.
 $docsDest = Join-Path $DeployDir "docs"
 New-Item -ItemType Directory -Path $docsDest -Force | Out-Null
-foreach ($doc in @("README.md", "WD5Y-README.md", "RELEASE-2026.12.13-wd5y.md", "RELEASE-2026.12.11-wd5y.md",
+foreach ($doc in @("README.md", "WD5Y-README.md", "RELEASE-2026.12.14-wd5y.md", "RELEASE-2026.12.13-wd5y.md", "RELEASE-2026.12.11-wd5y.md",
                    "CHANGELOG.md", "Third_Party_Notices.md", "LICENSE",
                    "LICENSE-NOTICE", "LICENSE-DUAL-LICENSING")) {
     $source = Join-Path $root $doc

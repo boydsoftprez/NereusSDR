@@ -1,5 +1,5 @@
 diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
-index ba37a9d30..2dc5dbbaf 100644
+index 7c771ca04..1585125ef 100644
 --- a/tests/CMakeLists.txt
 +++ b/tests/CMakeLists.txt
 @@ -917,6 +917,9 @@ nereus_add_test(tst_painted_texture_widget_cpu DEPENDENCY_ISOLATED
@@ -27,7 +27,7 @@ index ba37a9d30..2dc5dbbaf 100644
  
  # Regression test for issue #73 — VfoWidget frequency-entry parser
  nereus_add_test(tst_vfo_frequency_parser)
-@@ -3288,6 +3283,10 @@ nereus_add_test(tst_fft_router_topology)
+@@ -3290,6 +3285,10 @@ nereus_add_test(tst_fft_router_topology)
  # console.cs:31913-31925 [v2.10.3.15]; promoting to a free DDC instead of
  # disabling Multi-RX is a documented divergence (design doc §3).
  nereus_add_test(tst_slice_stream_allocator)
@@ -38,7 +38,7 @@ index ba37a9d30..2dc5dbbaf 100644
  
  # ── Phase 3F Sub-Epic I Tasks 5-6: DDC stream pool + slice binding ─────────
  # RadioModel-level coverage of the pool the allocator sizes: pool sizing per
-@@ -3593,8 +3592,10 @@ target_compile_definitions(tst_pa_gain_by_band_page_editor PRIVATE NEREUS_BUILD_
+@@ -3611,8 +3610,10 @@ target_compile_definitions(tst_pa_gain_by_band_page_editor PRIVATE NEREUS_BUILD_
  # user cancel halts cleanly (no partial writes), completion writes profile
  # via PaProfileManager, settle timer dispatches readings, cancel during
  # initialization, HF-only sweep skips VHF/GEN/WWV/XVTR.
@@ -51,7 +51,7 @@ index ba37a9d30..2dc5dbbaf 100644
  
  # ── Phase 3P-H Task 5a: Alex-2 Filters live LED selection ────────────────────
  # Verifies AntennaAlexAlex2Tab::updateActiveLeds() follows Thetis
-@@ -6402,6 +6403,8 @@ nereus_add_test(tst_system_tile)
+@@ -6453,6 +6454,8 @@ nereus_add_test(tst_system_tile)
  # reading in the warning colour, and shows this computer only (with the
  # reason) when the Core's reading is unavailable.
  nereus_add_test(tst_cpu_row_cycler)
@@ -60,7 +60,7 @@ index ba37a9d30..2dc5dbbaf 100644
  
  # ── Shell-Chrome Redesign sub-PR-1: StationBlock widget ───────────────────
  # 5 tests: default/setRadioName/empty-name appearance switching, click +
-@@ -10415,12 +10418,6 @@ nereus_add_test(tst_roundtable_panel_rebuild)
+@@ -10471,12 +10474,6 @@ nereus_add_test(tst_roundtable_panel_rebuild)
  # own window stays on its own arrow), the container snaps, and a rooms
  # refresh leaves the saved workspace alone (offscreen).
  nereus_add_test(tst_roundtable_containers fakes/RemoteWindowHarness.cpp)
@@ -73,7 +73,7 @@ index ba37a9d30..2dc5dbbaf 100644
  # Roundtable plan Task 14: the Roundtable tags on a panadapter: where they
  # go, which fold into +N (your room and rooms that name you never do, a
  # lone neighbor moves aside, folds widen only when the tags don't fit),
-@@ -10793,18 +10790,6 @@ nereus_add_test(tst_bandstack_link
+@@ -10849,18 +10846,6 @@ nereus_add_test(tst_bandstack_link
  target_compile_definitions(tst_bandstack_link PRIVATE
      NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
  
@@ -92,7 +92,7 @@ index ba37a9d30..2dc5dbbaf 100644
  # Band stack plan Task 7: the panel shell and its place beside the pans, both
  # looks, real MainWindow offscreen.
  nereus_add_test(tst_bandstack_panel
-@@ -11386,31 +11371,8 @@ endif()
+@@ -11442,31 +11427,8 @@ endif()
  # the audio functions as _audio and _audio2, every other function as the
  # rest, _part2 and _part3 (the test's main() places them; the limit is not
  # raised).
@@ -125,7 +125,7 @@ index ba37a9d30..2dc5dbbaf 100644
  
  # iPhone app plan, desktop remote transmit (R-IOS-13, R-R3-42): the window's
  # side of the transmit verbs (copies, epochs, releases) on its own.
-@@ -12140,13 +12102,6 @@ if(Qt6WebSockets_FOUND)
+@@ -12197,13 +12159,6 @@ if(Qt6WebSockets_FOUND)
          fakes/RemoteWindowHarness.cpp fakes/LoopbackTransport.cpp fakes/FakeCaptureChild.cpp)
      target_compile_definitions(tst_hot_key_transmit PRIVATE NEREUS_BUILD_TESTS)
      target_link_libraries(tst_hot_key_transmit PRIVATE Qt6::WebSockets)
@@ -139,7 +139,7 @@ index ba37a9d30..2dc5dbbaf 100644
  endif()
  nereus_add_test(tst_cw_soft_paddle)
  nereus_add_test(tst_hot_key_router fakes/RemoteWindowHarness.cpp)
-@@ -12162,13 +12117,6 @@ if(Qt6WebSockets_FOUND)
+@@ -12219,13 +12174,6 @@ if(Qt6WebSockets_FOUND)
          fakes/RemoteWindowHarness.cpp fakes/LoopbackTransport.cpp fakes/FakeCaptureChild.cpp)
      target_compile_definitions(tst_hot_key_cw PRIVATE NEREUS_BUILD_TESTS)
      target_link_libraries(tst_hot_key_cw PRIVATE Qt6::WebSockets)
@@ -153,7 +153,7 @@ index ba37a9d30..2dc5dbbaf 100644
  endif()
  nereus_add_test(tst_cat_settings CORE_ONLY)
  nereus_add_test(tst_cat_headless CORE_ONLY)
-@@ -12219,101 +12167,6 @@ nereus_add_test(tst_cat_rigctld CORE_ONLY)
+@@ -12276,101 +12224,6 @@ nereus_add_test(tst_cat_rigctld CORE_ONLY)
  nereus_add_test(tst_remote_rigctld)
  target_compile_definitions(tst_remote_rigctld PRIVATE NEREUS_BUILD_TESTS)
  
@@ -398,10 +398,10 @@ index 31cb425d7..082010dde 100644
      }
  
 diff --git a/tests/tst_container_content_host_native.cpp b/tests/tst_container_content_host_native.cpp
-index 350eba1ab..2e4f9b5ee 100644
+index 6f6dc038d..bcc283031 100644
 --- a/tests/tst_container_content_host_native.cpp
 +++ b/tests/tst_container_content_host_native.cpp
-@@ -89,8 +89,7 @@ private slots:
+@@ -137,8 +137,7 @@ private slots:
  #else
              const QImage frame=monMeter->grab().toImage();
  #endif
@@ -412,7 +412,7 @@ index 350eba1ab..2e4f9b5ee 100644
          QTRY_COMPARE_WITH_TIMEOUT(buttonPixel(),mon->button(mon->indexOf(OtherButtonItem::ButtonId::Mon)).onColour,500);
          capture(monMeter,"single-monitor-on");capture(qobject_cast<MeterWidget*>(host->entryRows()[0].widget.data()),"single-mox-unavailable");capture(qobject_cast<MeterWidget*>(host->entryRows()[3].widget.data()),"legacy-other-buttons");
 diff --git a/tests/tst_container_preview.cpp b/tests/tst_container_preview.cpp
-index 9f7a13fc8..86df26f4f 100644
+index ccf250483..759e0df6c 100644
 --- a/tests/tst_container_preview.cpp
 +++ b/tests/tst_container_preview.cpp
 @@ -378,7 +378,7 @@ private slots:
@@ -425,30 +425,10 @@ index 9f7a13fc8..86df26f4f 100644
      }
      void largeSignalFontFitsTitleReadingAndPeak() {
 diff --git a/tests/tst_display_codec_v2_link.cpp b/tests/tst_display_codec_v2_link.cpp
-index 1470ea8b3..ca824aeaf 100644
+index 16720f9fe..e6f7e3f57 100644
 --- a/tests/tst_display_codec_v2_link.cpp
 +++ b/tests/tst_display_codec_v2_link.cpp
-@@ -28,10 +28,6 @@
- // NeedKeyframe asks once and recovers, as before.
- //
- // Modification history (NereusSDR):
--//   2026-11-15  J.J. Boyd / KG4VCF  Recording plan Task 5: a window's
--//                                    recordingsVersion follows
--//                                    bandStackVersion. AI-assisted via Claude
--//                                    Code.
- //   2026-11-05  J.J. Boyd / KG4VCF  Band stack plan Task 4: a window's
- //                                    bandStackVersion may come last before
- //                                    coreBuildInfo. AI-assisted via Claude
-@@ -399,15 +395,14 @@ QStringList capabilityNamesOn(const Test::LoopbackTransport* link)
-     return names;
- }
- 
--// What follows displayCodecVersion on `names`: the Roundtable, NNR warning,
--// band stack and recordings entries, when this Core sends them, then what every peer gets.
-+// What follows displayCodecVersion on `names`: the Roundtable, NNR warning
-+// and band stack entries, when this Core sends them, then what every peer gets.
- QStringList expectedAfterCodecField(const QStringList& names)
- {
+@@ -415,8 +415,7 @@ QStringList expectedAfterCodecField(const QStringList& names)
      QStringList expected;
      for (const QString& optional : {QStringLiteral("stationRoundtableVersion"),
                                      QStringLiteral("nnrLoadWarningVersion"),
@@ -459,10 +439,10 @@ index 1470ea8b3..ca824aeaf 100644
              expected.append(optional);
          }
 diff --git a/tests/tst_free_canvas.cpp b/tests/tst_free_canvas.cpp
-index 77c2434bb..f8bf05466 100644
+index 96d688108..38c34bc45 100644
 --- a/tests/tst_free_canvas.cpp
 +++ b/tests/tst_free_canvas.cpp
-@@ -160,13 +160,13 @@ private slots:
+@@ -213,13 +213,13 @@ private slots:
          // Disabled, never hidden (2026-10-16): unavailable, it is grayed in place.
          registry.setAvailable("applet:rx",false);QVERIFY(!native->isHidden());QVERIFY(!native->isEnabled());QCOMPARE(registry.singletonView("applet:rx"),borrowed.data());
          registry.setAvailable("applet:rx",true);QVERIFY(!native->isHidden());QVERIFY(native->isEnabled());QCOMPARE(poller.targetCountForTest(),2);
@@ -478,7 +458,7 @@ index 77c2434bb..f8bf05466 100644
          const auto appletRect=store.snapshot().containers[0].contents[2].freeCanvasRect();ContainerArrangeController arrange(store,&manager);
          QVERIFY(arrange.popOut(applet.id).ok);QCOMPARE(registry.singletonView("applet:rx"),borrowed.data());QCOMPARE(poller.targetCountForTest(),2);
          QVERIFY(arrange.returnEntry(applet.id).ok);QCOMPARE(registry.singletonView("applet:rx"),borrowed.data());QCOMPARE(poller.targetCountForTest(),2);
-@@ -224,10 +224,11 @@ private slots:
+@@ -277,10 +277,11 @@ private slots:
          add("meter.clock");add("applet:rx");const auto draft=dialog.editSession()->draft();QCOMPARE(draft.containers[0].layout,ContentLayout::FreeCanvas);QCOMPARE(draft.containers[0].contents[0],a);QCOMPARE(draft.containers[0].contents[1],opaque);
          QCOMPARE(draft.containers[0].contents.size(),4);QVERIFY(draft.containers[0].contents[2].freeCanvasRect());QVERIFY(draft.containers[0].contents[3].freeCanvasRect());
          auto* contents=dialog.findChild<QListWidget*>("containerDraftContents");contents->setCurrentRow(0);
@@ -493,20 +473,10 @@ index 77c2434bb..f8bf05466 100644
          QCOMPARE(dialog.applyDraft().status,CommitStatus::Saved);ContainerWorkspaceStore reloaded(settings);QVERIFY(reloaded.load().ok);QCOMPARE(reloaded.snapshot(),store.snapshot());QCOMPARE(reloaded.snapshot().containers[0].contents[1],opaque);dialog.reject();
      }
 diff --git a/tests/tst_hot_key_bindings.cpp b/tests/tst_hot_key_bindings.cpp
-index abb705af2..83a6eb3c7 100644
+index db97624a5..c6a6ee8e0 100644
 --- a/tests/tst_hot_key_bindings.cpp
 +++ b/tests/tst_hot_key_bindings.cpp
-@@ -7,9 +7,6 @@
- //   2026-11-08 - J.J. Boyd (KG4VCF), hot keys: on a Mac CW message 5 has no
- //                default key.
- //                AI-assisted implementation via Anthropic Claude Code.
--//   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 13: eight voice
--//                messages, Escape, and F1 to F8 (msg.N).
--//                AI-assisted implementation via Anthropic Claude Code.
- // no-port-check: NereusSDR-original test.
- //
- // The action list, chord text and bindings, against the plan's Action ids table
-@@ -98,20 +95,7 @@ QList<ExpectedAction> expectedActions()
+@@ -101,20 +101,7 @@ QList<ExpectedAction> expectedActions()
          {"voice.msg2", "Voice", G::Press, true, {"Ctrl+Shift+F2"}},
          {"voice.msg3", "Voice", G::Press, true, {"Ctrl+Shift+F3"}},
          {"voice.msg4", "Voice", G::Press, true, {"Ctrl+Shift+F4"}},
@@ -528,16 +498,16 @@ index abb705af2..83a6eb3c7 100644
      };
      return e;
  }
-@@ -142,7 +126,7 @@ private slots:
+@@ -145,7 +132,7 @@ private slots:
      {
          const QList<ExpectedAction> expected = expectedActions();
          const QList<HotKeyAction>& actual = HotKeyActionList::all();
--        QCOMPARE(actual.size(), 63);
-+        QCOMPARE(actual.size(), 51);
+-        QCOMPARE(actual.size(), 64);
++        QCOMPARE(actual.size(), 52);
          QCOMPARE(actual.size(), expected.size());
          for (int i = 0; i < expected.size(); ++i) {
              const ExpectedAction& e = expected.at(i);
-@@ -169,8 +153,6 @@ private slots:
+@@ -172,8 +159,6 @@ private slots:
          QCOMPARE(scopeOf("tx.hold"), HotKeyScope::TransmitSlice);
          QCOMPARE(scopeOf("cw.stop"), HotKeyScope::TransmitSlice);
          QCOMPARE(scopeOf("voice.msg1"), HotKeyScope::TransmitSlice);
@@ -546,7 +516,7 @@ index abb705af2..83a6eb3c7 100644
          QCOMPARE(scopeOf("zoom.in"), HotKeyScope::Pan);
          QCOMPARE(scopeOf("zoom.out"), HotKeyScope::Pan);
          QCOMPARE(scopeOf("slice.next"), HotKeyScope::Window);
-@@ -226,15 +208,6 @@ private slots:
+@@ -229,15 +214,6 @@ private slots:
          QCOMPARE(b.actionForChord("Ctrl+T"), QStringLiteral("tx.tune"));
          QCOMPARE(b.actionForChord("Ctrl+F8"), QStringLiteral("cw.msg8"));
          QCOMPARE(b.actionForChord("/"), QStringLiteral("cw.straight"));
@@ -562,7 +532,7 @@ index abb705af2..83a6eb3c7 100644
          QCOMPARE(b.actionForChord("Ctrl+Y"), QString());
          QCOMPARE(b.actionForChord("not a key"), QString());
          QVERIFY(b.enabled());
-@@ -257,8 +230,6 @@ private slots:
+@@ -260,8 +236,6 @@ private slots:
          QTest::newRow("Qt order") << "Ctrl+Alt+Shift+X" << "Ctrl+Shift+Alt+X";
          QTest::newRow("case") << "ctrl+t" << "Ctrl+T";
          QTest::newRow("named key case") << "shift+PGUP" << "Shift+PgUp";
@@ -571,7 +541,7 @@ index abb705af2..83a6eb3c7 100644
          QTest::newRow("keypad plus") << "Num++" << "Num++";
          QTest::newRow("keypad minus") << "Num+-" << "Num+-";
          QTest::newRow("keypad star") << "Num+*" << "Num+*";
-@@ -343,7 +314,6 @@ private slots:
+@@ -346,7 +320,6 @@ private slots:
          QTest::newRow("voice letter") << "voice.msg1" << "Q";
          QTest::newRow("cw stop is in the CW group") << "cw.stop" << "S";
          QTest::newRow("voice stop is in the Voice group") << "voice.stop" << "S";
@@ -579,12 +549,12 @@ index abb705af2..83a6eb3c7 100644
          QTest::newRow("keypad number is still a plain number") << "tx.mox" << "Num+5";
      }
  
-@@ -646,15 +616,13 @@ private slots:
+@@ -649,15 +622,13 @@ private slots:
          HotKeyBindings b;
          b.setPin("tune.up", QLatin1Char('D'));
          const QStringList lines = b.exportText().split('\n', Qt::SkipEmptyParts);
--        QCOMPARE(lines.size(), 64);
-+        QCOMPARE(lines.size(), 52);
+-        QCOMPARE(lines.size(), 65);
++        QCOMPARE(lines.size(), 53);
          QCOMPARE(lines.at(0), QStringLiteral("# NereusSDR shortcuts 1"));
          QCOMPARE(lines.at(1), QStringLiteral("tune.up\tRight\tD"));
          QVERIFY(lines.contains(QStringLiteral("volume.up\tUp Num++\t")));
@@ -973,20 +943,10 @@ index c47181311..af5bec17f 100644
      {
          if (!m_bench) {
 diff --git a/tests/tst_hot_key_setup_keyboard.cpp b/tests/tst_hot_key_setup_keyboard.cpp
-index 8bf5dfe73..74d0dc468 100644
+index b97f2be0d..a5d720e84 100644
 --- a/tests/tst_hot_key_setup_keyboard.cpp
 +++ b/tests/tst_hot_key_setup_keyboard.cpp
-@@ -7,9 +7,6 @@
- //   2026-11-08 - J.J. Boyd (KG4VCF), hot keys: band stack rows can be set now
- //                that the window has band stacking.
- //                AI-assisted implementation via Anthropic Claude Code.
--//   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 13: F1 to F8 and
--//                Escape have defaults now, so the free keys here are F9 and F12.
--//                AI-assisted implementation via Anthropic Claude Code.
- // no-port-check: NereusSDR-original test.
- // Setup > Keys and controllers > Keyboard: the map, the list, Set and its
- // refusals, Acts on, disabled rows with their reasons, import and export, and
-@@ -395,8 +392,6 @@ private slots:
+@@ -397,8 +397,6 @@ private slots:
          WorkspacePreview::setEnabledForTest(workspaceLook);
          const auto restore = qScopeGuard([] { WorkspacePreview::setEnabledForTest(false); });
          HotKeyBindings bindings;
@@ -995,7 +955,7 @@ index 8bf5dfe73..74d0dc468 100644
          KeyboardMapWidget map(&bindings);
          QAbstractButton* const cap = map.findChild<QAbstractButton*>(QStringLiteral("Esc"));
          QVERIFY(cap != nullptr);
-@@ -591,8 +586,8 @@ private slots:
+@@ -593,8 +591,8 @@ private slots:
          QCOMPARE(named<QLineEdit>(&b.page, QStringLiteral("hotKeySearch"))->text(), QString());
          QVERIFY(!b.table->isRowHidden(rowOf(QStringLiteral("slice.lock"))));
          QCOMPARE(keyText(&b.page, QStringLiteral("slice.lock")), QStringLiteral("Press a key"));
@@ -1006,7 +966,7 @@ index 8bf5dfe73..74d0dc468 100644
      }
  
      // ---- Set ----
-@@ -607,9 +602,9 @@ private slots:
+@@ -609,9 +607,9 @@ private slots:
          // A modifier alone waits for its key.
          tap(&b.page, Qt::Key_Shift, Qt::ShiftModifier);
          QCOMPARE(keyText(&b.page, id), QStringLiteral("Press a key"));
@@ -1019,7 +979,7 @@ index 8bf5dfe73..74d0dc468 100644
          QVERIFY(messageOf(&b.page, id).isEmpty());
      }
  
-@@ -623,7 +618,7 @@ private slots:
+@@ -625,7 +623,7 @@ private slots:
          QCOMPARE(keyText(&b.page, id), QStringLiteral("Right"));
          QCOMPARE(b.bindings.exportText(), before);
          // No longer listening: the next key binds nothing.
@@ -1028,7 +988,7 @@ index 8bf5dfe73..74d0dc468 100644
          QCOMPARE(b.bindings.exportText(), before);
      }
  
-@@ -635,7 +630,7 @@ private slots:
+@@ -637,7 +635,7 @@ private slots:
          b.beginSet(QStringLiteral("tune.up"));
          QTest::mouseClick(b.table->viewport(), Qt::LeftButton);
          QCOMPARE(keyText(&b.page, QStringLiteral("tune.up")), QStringLiteral("Right"));
@@ -1037,16 +997,16 @@ index 8bf5dfe73..74d0dc468 100644
          QCOMPARE(b.bindings.exportText(), before);
      }
  
-@@ -734,7 +729,7 @@ private slots:
+@@ -736,7 +734,7 @@ private slots:
              }
              return ids;
          };
--        QCOMPARE(shown().size(), 63);
-+        QCOMPARE(shown().size(), 51);
+-        QCOMPARE(shown().size(), 64);
++        QCOMPARE(shown().size(), 52);
  
          auto* const search = named<QLineEdit>(&b.page, QStringLiteral("hotKeySearch"));
          search->setText(QStringLiteral("ZOOM"));
-@@ -917,14 +912,14 @@ private slots:
+@@ -919,14 +917,14 @@ private slots:
          QFile file(path);
          QVERIFY(file.open(QIODevice::WriteOnly));
          file.write("# NereusSDR shortcuts 1\n"
@@ -1064,7 +1024,7 @@ index 8bf5dfe73..74d0dc468 100644
          QCOMPARE(b.bindings.keysFor(QStringLiteral("cw.stop")), QStringList{QStringLiteral("Ctrl+F10")});
  
          auto* const skipped = named<QPlainTextEdit>(&b.page, QStringLiteral("hotKeySkippedLines"));
-@@ -969,7 +964,7 @@ private slots:
+@@ -971,7 +969,7 @@ private slots:
          PageBench b;
          QTemporaryDir directory;
          const QString path = directory.filePath(QStringLiteral("shortcuts.txt"));
@@ -1073,7 +1033,7 @@ index 8bf5dfe73..74d0dc468 100644
          b.bindings.setPin(QStringLiteral("tune.up"), QLatin1Char('B'));
          QVERIFY(b.page.exportToFile(path));
          QVERIFY(named<QLabel>(&b.page, QStringLiteral("hotKeyStatus"))->text().startsWith(QStringLiteral("Shortcuts saved")));
-@@ -981,7 +976,7 @@ private slots:
+@@ -983,7 +981,7 @@ private slots:
          HotKeyBindings other;
          KeyboardPage page(&other);
          QVERIFY(page.importFromFile(path));
@@ -1082,7 +1042,7 @@ index 8bf5dfe73..74d0dc468 100644
          QCOMPARE(other.pinFor(QStringLiteral("tune.up")), QLatin1Char('B'));
  
          QVERIFY(!b.page.exportToFile(directory.filePath(QStringLiteral("no/such/folder/out.txt"))));
-@@ -1125,8 +1120,8 @@ private slots:
+@@ -1127,8 +1125,8 @@ private slots:
          QVERIFY(w.openPage());
          const QString id = QStringLiteral("tune.up");
          button(w.page, QStringLiteral("hotKeySet:"), id)->click();
@@ -1093,7 +1053,7 @@ index 8bf5dfe73..74d0dc468 100644
          auto* const combo = named<QComboBox>(w.page, QStringLiteral("hotKeyActsOn:") + id);
          combo->setCurrentIndex(2);
          emit combo->activated(2);
-@@ -1134,7 +1129,7 @@ private slots:
+@@ -1136,7 +1134,7 @@ private slots:
  
          HotKeyBindings next;
          next.load();
@@ -1102,7 +1062,7 @@ index 8bf5dfe73..74d0dc468 100644
          QCOMPARE(next.pinFor(id), QLatin1Char('B'));
      }
  
-@@ -1177,17 +1172,19 @@ private slots:
+@@ -1179,17 +1177,19 @@ private slots:
          QVERIFY2(w.ready(), qPrintable(NereusSDR::Test::activationState(&w.window)));
          QVERIFY(w.openPage());
          MainWindowHotKeyTargets targets(&w.window);
@@ -1128,7 +1088,7 @@ index 8bf5dfe73..74d0dc468 100644
              QVERIFY2(button(w.page, QStringLiteral("hotKeySet:"), QLatin1String(id))->isEnabled(), id);
          }
      }
-@@ -1214,8 +1211,8 @@ private slots:
+@@ -1216,8 +1216,8 @@ private slots:
  
          // Local to this computer: a key binds and nothing goes to the Core.
          button(page, QStringLiteral("hotKeySet:"), QStringLiteral("tune.up"))->click();
@@ -1687,10 +1647,10 @@ index c9f0a597f..16dc36e9c 100644
          QCOMPARE(media.audioTelemetry().duplicatePackets, jitterBefore);
          QTRY_VERIFY_WITH_TIMEOUT(retired.isNull(),
 diff --git a/tests/tst_meter_composite_presets.cpp b/tests/tst_meter_composite_presets.cpp
-index e15a8d04e..2d16559a1 100644
+index ae7736f3c..fab2abd28 100644
 --- a/tests/tst_meter_composite_presets.cpp
 +++ b/tests/tst_meter_composite_presets.cpp
-@@ -1355,13 +1355,10 @@ private slots:
+@@ -1764,13 +1764,10 @@ private slots:
  #endif
                      QVERIFY(!image.isNull());
                      if(type=="meter.ananMulti" && frame==11) {
@@ -2086,20 +2046,10 @@ index 25a4b84c2..d5e076d3a 100644
          QString why;
          qint64 elapsedMs = -1;
 diff --git a/tests/tst_remote_gui_gating.cpp b/tests/tst_remote_gui_gating.cpp
-index cf69392ff..1c9f9b694 100644
+index f51fdbd15..b1fa9ce8f 100644
 --- a/tests/tst_remote_gui_gating.cpp
 +++ b/tests/tst_remote_gui_gating.cpp
-@@ -49,9 +49,6 @@
- //               (KG4VCF), AI-assisted via Anthropic Claude Code.
- // =================================================================
- // Modification history (NereusSDR):
--//   2026-11-16: Recording plan Task 26: Setup > Cores > Digital Spectrum
--//               Recorder is a Core page, before Recordings. J.J. Boyd
--//               (KG4VCF), AI-assisted via Claude Code.
- //   2026-10-26: CW transmit, remote CW (R-CW-49): a receive-only session's
- //               CWX Send, Stop, Key and memories are disabled with the
- //               Core's reason, never hidden, and its CWX settings stay
-@@ -831,11 +828,6 @@ private slots:
+@@ -836,11 +836,6 @@ private slots:
          // (RemoteCatControl), so they are Core pages, as Rotor and RF-Kit are.
          QCOMPARE(scopeOf(QStringLiteral("Rotor")), SetupScope::Core);
          QCOMPARE(scopeOf(QStringLiteral("RF-Kit")), SetupScope::Core);
@@ -2111,7 +2061,7 @@ index cf69392ff..1c9f9b694 100644
          for (const char* cat : {"Serial Ports", "TCP/IP CAT", "CAT Options", "CAT PTT"}) {
              QVERIFY2(labels.contains(QLatin1String(cat)), cat);
              QVERIFY2(scopeOf(QLatin1String(cat)) == SetupScope::Core, cat);
-@@ -3119,7 +3111,7 @@ private slots:
+@@ -3124,7 +3119,7 @@ private slots:
              }
              return nullptr;
          };
@@ -2120,16 +2070,8 @@ index cf69392ff..1c9f9b694 100644
              QGroupBox* box = group(title);
              QVERIFY2(box != nullptr, qPrintable(title));
              QVERIFY2(!box->isEnabled(), qPrintable(title));
-@@ -3297,7 +3289,6 @@ private slots:
-             {"Hardware Config", "antenna conflict policy", named("antennaConflictPolicyGroup")},
-             {"Hardware Config", "OC hot switching", named("ocAllowHotSwitching")},
-             {"Hardware Config", "OC USB BCD", named("ocUsbBcdGroup")},
--            {"Hardware Config", "OC external PA", named("ocExternalPaGroup")},
-             {"Hardware Config", "OC VHF tab", tab("VHF")},
-         };
-         if (!hl2) {
 diff --git a/tests/tst_remote_media_controller.cpp b/tests/tst_remote_media_controller.cpp
-index bd7477a28..57f54aebb 100644
+index f7623b44b..111acdc0b 100644
 --- a/tests/tst_remote_media_controller.cpp
 +++ b/tests/tst_remote_media_controller.cpp
 @@ -366,28 +366,6 @@
@@ -2181,7 +2123,7 @@ index bd7477a28..57f54aebb 100644
  // Passive evidence must identify canceled scheduling decisions as well as
  // delivered requests, especially when a held-step assertion fails while keyed.
  QByteArray audioRestartEvidence(const RemoteMediaController& remoteMedia)
-@@ -12902,7 +12867,7 @@ private slots:
+@@ -12917,7 +12882,7 @@ private slots:
          PacedRemoteAudio audio(h);
          remoteMedia.holdAudioRestartForTest(true);
          h.forgeReplacesFirstContext = true;
@@ -2190,7 +2132,7 @@ index bd7477a28..57f54aebb 100644
          QTRY_VERIFY2_WITH_TIMEOUT(acceptedOff(remoteMedia, 0, RemoteAudioOffReason::MediaNotReady),
                                    h.mediaStage(remoteMedia).constData(),
                                    h.kMediaConnectionWaitMs);
-@@ -12939,7 +12904,7 @@ private slots:
+@@ -12954,7 +12919,7 @@ private slots:
                  && control.value(QStringLiteral("enabled")).toBool()) {
                  revisions.append(control.value(QStringLiteral("revision")).toInteger());
                  if (revisions.size() == 2) {
@@ -2199,7 +2141,7 @@ index bd7477a28..57f54aebb 100644
                  }
              }
          });
-@@ -12948,10 +12913,9 @@ private slots:
+@@ -12963,10 +12928,9 @@ private slots:
          PacedRemoteAudio audio(h);
          remoteMedia.holdAudioRestartForTest(true);
          h.forgeReplacesFirstContext = true;
@@ -2213,7 +2155,7 @@ index bd7477a28..57f54aebb 100644
          const QString connectionId = remoteMedia.mediaConnectionId();
          QVERIFY(!connectionId.isEmpty());
          QCOMPARE(revisions.size(), 1);
-@@ -12961,9 +12925,8 @@ private slots:
+@@ -12976,9 +12940,8 @@ private slots:
          QCOMPARE(revisions.size(), 1);
          remoteMedia.holdAudioRestartForTest(false);
          remoteMedia.holdAudioRestartForTest(true);
@@ -2225,7 +2167,7 @@ index bd7477a28..57f54aebb 100644
          QCOMPARE(revisions.size(), 2);
          QVERIFY(revisions.at(1) > revisions.at(0));
          QVERIFY(remoteMedia.audioRestartPendingForTest());
-@@ -13002,22 +12965,16 @@ private slots:
+@@ -13017,22 +12980,16 @@ private slots:
          PacedRemoteAudio audio(h);
          remoteMedia.holdAudioRestartForTest(true);
          h.forgeReplacesFirstContext = true;
@@ -2250,7 +2192,7 @@ index bd7477a28..57f54aebb 100644
          const QString connectionId = remoteMedia.mediaConnectionId();
          const qint64 revision = enabledContext.value(QStringLiteral("revision")).toInteger();
          const qint64 generation = enabledContext.value(QStringLiteral("generation")).toInteger() + 1;
-@@ -13069,20 +13026,12 @@ private slots:
+@@ -13084,20 +13041,12 @@ private slots:
          });
          PacedRemoteAudio audio(h);
          h.forgeReplacesFirstContext = true;
@@ -2272,7 +2214,7 @@ index bd7477a28..57f54aebb 100644
          QVERIFY(remoteMedia.acceptedAudioContext()->enabled);
          QCOMPARE(remoteMedia.acceptedAudioContext()->revision,
                   quint32(enabledContext.value(QStringLiteral("revision")).toInteger()));
-@@ -13148,13 +13097,12 @@ private slots:
+@@ -13163,13 +13112,12 @@ private slots:
              remoteMedia.holdAudioRestartForTest(true);
              h.forgeReplacesFirstContext = true;
              h.connectSession(std::nullopt, [&](const QJsonObject& real) {
@@ -2289,7 +2231,7 @@ index bd7477a28..57f54aebb 100644
              QVERIFY(remoteMedia.audioRestartPendingForTest());
              QCOMPARE(requests, 1);
              const quint32 generation = remoteMedia.acceptedAudioContext()->generation;
-@@ -13194,7 +13142,7 @@ private slots:
+@@ -13209,7 +13157,7 @@ private slots:
          PacedRemoteAudio audio(h);
          remoteMedia.holdAudioRestartForTest(true);
          h.forgeReplacesFirstContext = true;
@@ -2298,7 +2240,7 @@ index bd7477a28..57f54aebb 100644
          const auto outboundRequests = observeEnabledAudioRequests(h.clientLink, this);
          QTRY_VERIFY2_WITH_TIMEOUT(acceptedOff(remoteMedia, 0, RemoteAudioOffReason::MediaNotReady),
                                    h.mediaStage(remoteMedia).constData(),
-@@ -17403,7 +17351,7 @@ namespace {
+@@ -17418,7 +17366,7 @@ namespace {
  
  // The audio functions: the speakers, headphones, lossless trial and the
  // microphone uplink (each starts real audio and a real DTLS/SRTP link, and
@@ -2307,7 +2249,7 @@ index bd7477a28..57f54aebb 100644
  // every other function as three (main()); unset, NEREUS_REMOTE_MEDIA_GROUP
  // runs everything. A name here that is not a test function stops the run,
  // so a rename cannot quietly drop a test from every entry.
-@@ -17496,22 +17444,15 @@ int main(int argc, char** argv)
+@@ -17511,22 +17459,15 @@ int main(int argc, char** argv)
      // hosted Linux shard running four tests at once, and the audio
      // functions took 171 to 204 s. So five entries, each function in one by
      // its place in the list, so a new function lands in one with no list to
@@ -2333,7 +2275,7 @@ index bd7477a28..57f54aebb 100644
          {QStringLiteral("part2"), {}}, {QStringLiteral("part3"), {}}};
      for (int i = 0; i < kAudioFunctions.size(); ++i) {
          groups[i % kAudioEntries].entries.append(kAudioFunctions.at(i));
-@@ -17527,18 +17468,9 @@ int main(int argc, char** argv)
+@@ -17542,18 +17483,9 @@ int main(int argc, char** argv)
              groups[kAudioEntries + slot - 1].entries.append(name);
          }
      }
@@ -2436,10 +2378,10 @@ index 4645346c0..b4b5c9d52 100644
 +QTEST_MAIN(TstRoundtableContainers)
  #include "tst_roundtable_containers.moc"
 diff --git a/tests/tst_rx_applet_slice_access.cpp b/tests/tst_rx_applet_slice_access.cpp
-index dfe5243c6..8cddc4e4a 100644
+index 0a5f24cda..044ae0228 100644
 --- a/tests/tst_rx_applet_slice_access.cpp
 +++ b/tests/tst_rx_applet_slice_access.cpp
-@@ -257,7 +257,7 @@ private slots:
+@@ -281,7 +281,7 @@ private slots:
                       qPrintable(option.currentText));
          }
          for (bool active : {true, false, true}) {
@@ -2448,7 +2390,7 @@ index dfe5243c6..8cddc4e4a 100644
              WorkspacePreview::themeSubtree(&applet);
              QCoreApplication::processEvents();
              const QFontMetrics metrics(badge->font(), badge);
-@@ -270,7 +270,7 @@ private slots:
+@@ -294,7 +294,7 @@ private slots:
          // Verify the observer's classic Show path, then a fresh classic RX.
          agc->hide();
          agc->show();
@@ -2476,128 +2418,6 @@ index 72f0777fb..53aca741f 100644
          QCOMPARE(skuUiProfileFor(HPSDRModel::ANAN7000D).ext2OutOnTxLabel,
                   QStringLiteral("Ext 2 on Tx"));
      }
-diff --git a/tests/tst_stage_guard.cpp b/tests/tst_stage_guard.cpp
-new file mode 100644
-index 000000000..0f54405f0
---- /dev/null
-+++ b/tests/tst_stage_guard.cpp
-@@ -0,0 +1,116 @@
-+// no-port-check: NereusSDR-original. Unit tests for the per-stage guard.
-+// Modification history (NereusSDR):
-+//   2026-11-29 - Written for 2026.11.29: attack confirm/step, release hold,
-+//                 range and one-stage-only behaviour. J.J. Boyd (KG4VCF),
-+//                 AI-assisted via Anthropic Claude Code.
-+#include <QtTest>
-+
-+#include "core/StageGuard.h"
-+
-+using namespace NereusSDR;
-+
-+namespace {
-+
-+StageGuard::Policy fastPolicy()
-+{
-+    StageGuard::Policy policy;
-+    policy.ceilingDb = -3.0;
-+    policy.attackStepDb = 1.0;
-+    policy.releaseStepDb = 1.0;
-+    policy.attackConfirmPolls = 2;
-+    policy.attackStepMs = 100;
-+    policy.releaseStepMs = 100;
-+    policy.releaseHoldMs = 500;
-+    policy.maxTrimDb = -12.0;
-+    policy.releaseHysteresisDb = 3.0;
-+    return policy;
-+}
-+
-+} // namespace
-+
-+class TstStageGuard : public QObject {
-+    Q_OBJECT
-+
-+private slots:
-+    void attacksOnlyAfterConfirmation()
-+    {
-+        StageGuard guard;
-+        guard.setPolicy(fastPolicy());
-+
-+        QVERIFY(!guard.step(-1.0, 0));      // one poll, not confirmed
-+        QVERIFY(guard.step(-1.0, 100));     // second poll: first 1 dB step
-+        QCOMPARE(guard.trimDb(), -1.0);
-+        QVERIFY(guard.hot());
-+
-+        QVERIFY(!guard.step(-1.0, 200));    // not confirmed again yet
-+        QVERIFY(guard.step(-1.0, 300));     // second poll: second 1 dB step
-+        QCOMPARE(guard.trimDb(), -2.0);
-+    }
-+
-+    void releaseNeedsHoldAndHysteresis()
-+    {
-+        StageGuard guard;
-+        guard.setPolicy(fastPolicy());
-+
-+        QVERIFY(!guard.step(-1.0, 0));
-+        QVERIFY(guard.step(-1.0, 100));
-+        QVERIFY(!guard.step(-1.0, 200));
-+        QVERIFY(guard.step(-1.0, 300));
-+        QCOMPARE(guard.trimDb(), -2.0);
-+
-+        // At the ceiling, no release and the hold is reset.
-+        QVERIFY(!guard.step(-3.0, 500));
-+        // Well below it: the hold starts, then the first release step.
-+        QVERIFY(!guard.step(-10.0, 600));
-+        QVERIFY(!guard.step(-10.0, 1000));
-+        QVERIFY(guard.step(-10.0, 1200));
-+        QCOMPARE(guard.trimDb(), -1.0);
-+        QVERIFY(guard.step(-10.0, 1400));
-+        QCOMPARE(guard.trimDb(), 0.0);
-+    }
-+
-+    void trimsStopAtTheRange()
-+    {
-+        StageGuard guard;
-+        guard.setPolicy(fastPolicy());
-+        qint64 now = 0;
-+        for (int i = 0; i < 80; ++i) {
-+            guard.step(-1.0, now);
-+            now += 100;
-+        }
-+        QCOMPARE(guard.trimDb(), -12.0);
-+    }
-+
-+    void adoptsAnExternalTrim()
-+    {
-+        StageGuard guard;
-+        guard.setPolicy(fastPolicy());
-+        guard.adoptTrimDb(-4.0, 100);
-+        QCOMPARE(guard.trimDb(), -4.0);
-+        QVERIFY(!guard.hot());
-+
-+        QVERIFY(!guard.step(-1.0, 200));    // first hot poll after adopt
-+        QVERIFY(guard.step(-1.0, 300));     // confirmed, another 1 dB
-+        QCOMPARE(guard.trimDb(), -5.0);
-+    }
-+
-+    void onlyTheHotStageMoves()
-+    {
-+        StageGuard a;
-+        StageGuard b;
-+        a.setPolicy(fastPolicy());
-+        b.setPolicy(fastPolicy());
-+
-+        QVERIFY(!b.step(-20.0, 0));
-+        QVERIFY(!b.step(-20.0, 100));
-+        QCOMPARE(b.trimDb(), 0.0);
-+
-+        QVERIFY(!a.step(-1.0, 0));
-+        QVERIFY(a.step(-1.0, 100));
-+        QCOMPARE(a.trimDb(), -1.0);
-+        QCOMPARE(b.trimDb(), 0.0);
-+    }
-+};
-+
-+QTEST_MAIN(TstStageGuard)
-+#include "tst_stage_guard.moc"
 diff --git a/tests/tst_station_session.cpp b/tests/tst_station_session.cpp
 index 01797fdc5..734e86433 100644
 --- a/tests/tst_station_session.cpp
@@ -2784,7 +2604,7 @@ index dd69f1528..6586ebf6a 100644
  
  QTEST_MAIN(TstTransmitModelComputeAudioVolume)
 diff --git a/tests/tst_tx_cfc_dialog.cpp b/tests/tst_tx_cfc_dialog.cpp
-index 58496fb5e..b7f91790c 100644
+index cf935ea24..63e36ffeb 100644
 --- a/tests/tst_tx_cfc_dialog.cpp
 +++ b/tests/tst_tx_cfc_dialog.cpp
 @@ -149,6 +149,37 @@ private slots:
@@ -2826,7 +2646,7 @@ index 58496fb5e..b7f91790c 100644
      {
          QTest::addColumn<QString>("field");
 diff --git a/tests/tst_tx_section_content.cpp b/tests/tst_tx_section_content.cpp
-index 6635966ae..b696251fd 100644
+index 481f1d660..a9ae341c0 100644
 --- a/tests/tst_tx_section_content.cpp
 +++ b/tests/tst_tx_section_content.cpp
 @@ -34,8 +34,6 @@
@@ -2838,20 +2658,7 @@ index 6635966ae..b696251fd 100644
  //   2026-10-25 - A row's parts show, hide and order from the entry config.
  //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
  //   2026-10-25 - The property editor does not call a row unsupported.
-@@ -923,9 +921,9 @@ private slots:
-         registerTxSectionContent(registry, &applet);
- 
-         const QVector<ContentProperty> properties = registry.declaredProperties(QStringLiteral("tx.keying"));
--        // The slice indicators keep their key and their place; TUNE, MOX,
--        // VOICE (recording plan Task 12) and the order follow.
--        QCOMPARE(properties.size(), 5);
-+        // The slice indicators keep their key and their place; TUNE and MOX
-+        // and the order follow.
-+        QCOMPARE(properties.size(), 4);
-         QCOMPARE(properties.at(0).key, QStringLiteral("hideSliceIndicators"));
-         QCOMPARE(properties.at(0).label, QStringLiteral("Hide slice indicators"));
- 
-@@ -1307,18 +1305,18 @@ private slots:
+@@ -1313,18 +1311,18 @@ private slots:
          down->click();
          QCOMPARE(edited.count(), 1);
          QCOMPARE(qvariant_cast<ContentEntry>(edited.last().at(0)).config.value(QStringLiteral("order")),
@@ -2875,7 +2682,7 @@ index 6635966ae..b696251fd 100644
          down->click();
          QVERIFY(!qvariant_cast<ContentEntry>(edited.last().at(0)).config.contains(QStringLiteral("order")));
 diff --git a/tests/tst_unbuilt_features.cpp b/tests/tst_unbuilt_features.cpp
-index be55f6838..0a805d9ab 100644
+index 10e3753e2..1675ff4f7 100644
 --- a/tests/tst_unbuilt_features.cpp
 +++ b/tests/tst_unbuilt_features.cpp
 @@ -43,9 +43,6 @@
@@ -2906,16 +2713,6 @@ index be55f6838..0a805d9ab 100644
          Surface{QStringLiteral("container Add > Voice Rec/Play"), Host::Container, [](Hosts& h) {
                      return actionShown(h.containerDialog(), QStringLiteral("Voice Rec/Play"));
                  }},
-@@ -746,8 +748,7 @@ QMap<F, QList<Surface>> surfaces()
-     map[F::OcExtras] = {
-         functionButton(QStringLiteral("XPA"), B::Xpa),
-         onPage(QStringLiteral("Hardware Config"), QStringLiteral("hot switching"), named(QStringLiteral("ocAllowHotSwitching"))),
--        onPage(QStringLiteral("Hardware Config"), QStringLiteral("USB BCD"), named(QStringLiteral("ocUsbBcdGroup"))),
--        onPage(QStringLiteral("Hardware Config"), QStringLiteral("external PA"), named(QStringLiteral("ocExternalPaGroup")))};
-+        onPage(QStringLiteral("Hardware Config"), QStringLiteral("USB BCD"), named(QStringLiteral("ocUsbBcdGroup")))};
-     map[F::MultimeterHolds] = {
-         onPage(QStringLiteral("Multimeter"), QStringLiteral("peak hold"), text(QStringLiteral("Peak hold time:"))),
-         onPage(QStringLiteral("Multimeter"), QStringLiteral("text hold"), text(QStringLiteral("Text hold time:"))),
 diff --git a/tests/tst_vfo_widget_workspace_look.cpp b/tests/tst_vfo_widget_workspace_look.cpp
 index 94a0ec3b2..1850e09db 100644
 --- a/tests/tst_vfo_widget_workspace_look.cpp

@@ -1,6 +1,6 @@
-# WD5Y Nereus overlay groups (2026.12.13)
+# WD5Y Nereus overlay groups (2026.12.14)
 
-Base anchor: upstream `9cf603d51` (2026-12-11).
+Base anchor: upstream `e58b5d6f8` (2026-12-11).
 WD5Y source: final 2026.12.11 tree (`c64ac896b`) plus the 12.13 version and
 documentation commit.
 Every changed file belongs to exactly one group; the series applies in order.
@@ -26,7 +26,7 @@ Every changed file belongs to exactly one group; the series applies in order.
 ## Notes
 
 - 0001 also carries the MSI documentation staging (`build-msi.ps1`), the
-  release notes and the version bump to 2026.12.13.
+  release notes and the version bump to 2026.12.14.
 - 0003 and 0004 are the two native helper panels; they can be applied alone to
   add just those pallets.
 - 0009 is large because `RadioModel`, `AudioEngine` and `TxChannel` carry many
