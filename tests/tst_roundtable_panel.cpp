@@ -24,6 +24,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-14 - Exercise the lone listener in Roundtable Live desk.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Exercise the Live desk at the bench dock size.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Fit the Roundtable history to a dedicated dock.
@@ -1015,6 +1017,50 @@ private slots:
         QCOMPARE(headerChanges.additions, 0);
         QCOMPARE(readingChanges.additions, 0);
         QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(button));
+    }
+
+    void deskIdentifiesLoneListenerReport()
+    {
+        Posed p;
+        p.link.frequency = true;
+        p.model.applyRooms({{"frequencyVersion", 1}, {"rooms", p.model.rooms()}});
+        QJsonObject reading{{"turn", 30}, {"dbm", -73}, {"t", g_now}, {"present", true}};
+        QJsonObject own = member("me", "KG4VCF", -1, reading, true);
+        QJsonObject view = roomOf(kRoom, {turn(30, "unknown", {}, g_now - 1000, QJsonValue::Null)},
+                                  {}, {}, {own});
+        view.insert("view", "frequency");
+        p.model.applyRoom(view);
+        RoundtablePanel panel(&p.model);
+        panel.followSlice(0);
+        panel.setSliceContext(7185000, QStringLiteral("lsb"));
+        panel.setCompactHistory(true);
+        panel.resize(416, 290);
+        panel.show();
+        settle();
+        const auto heading = [&panel] { return texts(&panel, QStringLiteral("roundtableReadingsTitle")); };
+        QCOMPARE(heading(), QStringList{QStringLiteral("HEARD BY YOU")});
+        QVERIFY(texts(&panel, QStringLiteral("roundtableNobodyElse")).isEmpty());
+        QCOMPARE(texts(&panel, QStringLiteral("roundtableReadingCall")), QStringList{QStringLiteral("KG4VCF")});
+        QCOMPARE(texts(&panel, QStringLiteral("roundtableReadingValue")), QStringList{QStringLiteral("-73")});
+        const auto update = [&](const QJsonObject& report) {
+            own["reading"] = report;
+            view["members"] = QJsonArray{own};
+            p.model.applyRoom(view);
+        };
+        reading["present"] = false;
+        update(reading);
+        QTRY_COMPARE(heading(), QStringList{QStringLiteral("RECEPTION")});
+        reading["present"] = true;
+        reading["turn"] = 29;
+        update(reading);
+        QTRY_VERIFY(texts(&panel, QStringLiteral("roundtableReadingCall")).isEmpty());
+        QCOMPARE(heading(), QStringList{QStringLiteral("RECEPTION")});
+        reading["turn"] = 30;
+        update(reading);
+        QTRY_COMPARE(heading(), QStringList{QStringLiteral("HEARD BY YOU")});
+        view["members"] = QJsonArray{own, member("other", "W4ABC", 128, reading)};
+        p.model.applyRoom(view);
+        QTRY_COMPARE(heading(), QStringList{QStringLiteral("HEARD BY · 2")});
     }
 
     void deskShowsOnlyTheCurrentReceiverAndTurn()

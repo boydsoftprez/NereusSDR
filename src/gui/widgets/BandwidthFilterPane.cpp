@@ -87,6 +87,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-14 - Recover the visible part of a filter when detail stops.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Pace detailed filter display updates independently of delivery.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
@@ -424,8 +426,15 @@ void BandwidthFilterPane::setVfoFrequency(double hz)
 }
 
 // From Longpath src/gui/widgets/BandwidthFilterPane.cpp:109 [@551576e3]
-void BandwidthFilterPane::setTrace(const QVector<float>& dbm)
+void BandwidthFilterPane::setTrace(const QVector<float>& dbm, double left, double right)
 {
+    if (!dbm.isEmpty() && (left != m_traceLeft || right != m_traceRight)) {
+        // Equal-length arrays can describe different frequency windows.
+        m_traceLeft = left;
+        m_traceRight = right;
+        m_trace.clear();
+        m_avgLine.clear();
+    }
     // ── Beruhigen, wie es OpenHPSDR zeigt ───────────────────────────
     //
     // Der Betreiber am 2026-08-23: "extrem unruhig, linie zu dick!
@@ -461,7 +470,17 @@ void BandwidthFilterPane::setTrace(const QVector<float>& dbm)
         m_displayTrace.clear();
     }
     if (dbm.isEmpty()) {
-        if (!m_trace.isEmpty()) { m_trace.clear(); update(); }
+        if (m_hasMiniTrace || m_miniTransmit) {
+            m_hasMiniTrace = false;
+            m_miniTransmit = false;
+            m_avgLine.clear();
+            setResponse({}, 0, 0);
+            update();
+        }
+        if (!m_trace.isEmpty()) {
+            m_trace.clear();
+            update();
+        }
         return;
     }
 
@@ -493,11 +512,11 @@ void BandwidthFilterPane::setTrace(const QVector<float>& dbm)
         }
     }
     if (m_hasMiniTrace) {
+        m_lastTrace.start();
         advanceAverage();
         if (m_displayTrace.size() == m_trace.size() && isVisible()) {
             // Never restart a running timer on input. A batch of new frames
             // replaces the target without postponing the next screen update.
-            m_lastTrace.start();
             if (!m_frameTimer.isActive()) {
                 m_stepClock.start();
                 m_frameTimer.start();
@@ -571,6 +590,15 @@ void BandwidthFilterPane::setSpan(int hz)
     update();
 }
 
+bool BandwidthFilterPane::hasFreshMiniTrace() const
+{
+    // The presentation timer stops once the curve settles. Only an incoming
+    // trace can refresh this deadline, even if the first frame was the last.
+    // Allow jitter even at the allocator's minimum of one frame per second.
+    constexpr int kDetailTimeoutMs = 1250;
+    return m_hasMiniTrace && m_lastTrace.isValid() && m_lastTrace.elapsed() < kDetailTimeoutMs;
+}
+
 // Keep the slice analyzer's native resolution independent of the main pan's
 // zoom. Each input bin covers spanHz / count Hz. Use the bins whose centres
 // lie in the pane and let the existing trace renderer join their peaks.
@@ -579,21 +607,21 @@ void BandwidthFilterPane::setMiniTrace(const QVector<float>& bins, double centre
     const double offset = m_vfoHz - centreHz;
     if (bins.size() < 2 || !std::isfinite(offset) || !std::isfinite(spanHz)
         || spanHz < m_spanHz + 2 * std::abs(offset)) {
-        if (m_miniTransmit) {
-            m_miniTransmit = false;
-            update();
-        }
-        m_hasMiniTrace = false;
-        m_avgLine.clear();
+        // The Core can repeat suspension notices while the pan keeps
+        // updating. Clearing a second time would erase that live fallback.
+        if (!m_hasMiniTrace && !m_miniTransmit) { return; }
         setTrace({});
-        setResponse({}, 0, 0);
         return;
     }
     const double binsPerHz = bins.size() / spanHz;
     const int count = qRound(m_spanHz * binsPerHz);
+    if (count < 2) {
+        if (m_hasMiniTrace) { setTrace({}); }
+        return;
+    }
     const int first = qBound(0, qRound((bins.size() - count) * .5 + offset * binsPerHz),
                              int(bins.size()) - count);
-    if (m_miniTransmit != transmit) {
+    if (!m_hasMiniTrace || m_miniTransmit != transmit) {
         // Never average the previous receiver into the new transmitter or vice versa.
         m_miniTransmit = transmit;
         m_frameTimer.stop();
@@ -603,8 +631,8 @@ void BandwidthFilterPane::setMiniTrace(const QVector<float>& bins, double centre
         if (transmit) { setResponse({}, 0, 0); }
         update();
     }
-    m_hasMiniTrace = count >= 2;
-    setTrace(m_hasMiniTrace ? bins.mid(first, count) : QVector<float>{});
+    m_hasMiniTrace = true;
+    setTrace(bins.mid(first, count));
 }
 
 QString BandwidthFilterPane::traceLabel() const
@@ -618,7 +646,7 @@ void BandwidthFilterPane::setSourceSlice(int id)
 {
     if (m_sourceSlice == id) { return; }
     m_sourceSlice = id;
-    setMiniTrace({}, 0, 0);
+    setTrace({});
     emit sourceSliceChanged();
 }
 
@@ -987,14 +1015,15 @@ void BandwidthFilterPane::prepareFrame()
     QPolygonF& poly = m_poly;
     poly.resize(0);
     poly.reserve(m_trace.size() + 2);
-    poly << QPointF(r.left(), bot);
+    const double startX = r.left() + (r.width() - 1.0) * m_traceLeft;
+    const double endX = r.left() + (r.width() - 1.0) * m_traceRight;
+    poly << QPointF(startX, bot);
     for (int i = 0; i < m_trace.size(); ++i) {
-        const double x = r.left()
-            + (r.width() - 1.0) * i / (m_trace.size() - 1.0);
+        const double x = startX + (endX - startX) * i / (m_trace.size() - 1.0);
         const double y = bot - (shown.at(i) - lo) * yScale;
         poly << QPointF(x, qBound<double>(top, y, bot));
     }
-    poly << QPointF(r.right(), bot);
+    poly << QPointF(endX, bot);
 
     if (!m_hasMiniTrace) {
         advanceAverage();
@@ -1004,8 +1033,7 @@ void BandwidthFilterPane::prepareFrame()
     ap.resize(0);
     ap.reserve(m_avgLine.size());
     for (int i = 0; i < m_avgLine.size(); ++i) {
-        const double x = r.left()
-            + (r.width() - 1.0) * i / (m_avgLine.size() - 1.0);
+        const double x = startX + (endX - startX) * i / (m_avgLine.size() - 1.0);
         const double y = bot - (m_avgLine[i] - lo) * yScale;
         ap << QPointF(x, qBound<double>(top, y, bot));
     }

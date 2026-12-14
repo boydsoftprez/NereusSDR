@@ -70,6 +70,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-14 - Recover the visible part of a filter when detail stops.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Pace detailed filter display updates independently of delivery.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
@@ -184,7 +186,9 @@ public:
     /// ob die Kante an der richtigen Stelle sitzt. AetherSDR hat das
     /// nicht — sein FilterPassbandWidget ist ein reiner Kanteneditor.
     /// Nachgesehen, bevor gebaut wurde.
-    void setTrace(const QVector<float>& dbm);
+    // A zoomed pan may cover only a fraction of the filter's frequency axis.
+    void setTrace(const QVector<float>& dbm, double left = 0.0, double right = 1.0);
+    bool hasFreshMiniTrace() const;
 
     /// Die Wunschhoehe. Ohne sie richtete sich ein frisch abgeloestes
     /// Fenster nur nach der Mindesthoehe (84) und der 160-Punkte-
@@ -275,6 +279,8 @@ private:
     QVector<double> m_response;
     double m_responseStart{0};
     double m_responseStep{0};
+    double m_traceLeft{0.0};
+    double m_traceRight{1.0};
     QVector<float> m_trace;
     // A presentation copy only. No interpolated bin feeds the analyzer,
     // the asymmetric attack/release filter, or the reference line.
