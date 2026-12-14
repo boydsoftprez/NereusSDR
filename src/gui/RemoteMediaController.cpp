@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original. Remote daemon R3 receive display wiring.
 // Modification history (NereusSDR):
+//   2026-12-14 - Keep pending display wakeups through packet bursts and
+//                measure mini presentation lateness. J.J. Boyd (KG4VCF),
+//                AI-assisted via OpenAI Codex.
 //   2026-12-13 - Optional mini display cadence diagnostics.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
@@ -1375,13 +1378,20 @@ struct RemoteMediaController::Private {
             qint64 maxSourceGap = 0;
             int frames = 0;
             int bursts = 0;
-            void record(int sliceId, int fps, qint64 now, qint64 source)
+            qint64 maxLateNs = 0;
+            int mapped = 0;
+            void record(int sliceId, int fps, qint64 now, qint64 source,
+                        std::optional<qint64> mapNs)
             {
                 constexpr qint64 kNsPerMs = 1'000'000;
                 constexpr qint64 kWindowNs = 5'000 * kNsPerMs;
                 if (start < 0) {
                     start = now;
                 } else {
+                    if (mapNs) {
+                        ++mapped;
+                        maxLateNs = qMax(maxLateNs, now - (source + *mapNs));
+                    }
                     maxGap = qMax(maxGap, now - last);
                     maxSourceGap = qMax(maxSourceGap, source - producer);
                     if (now == last) { ++bursts; }
@@ -1391,7 +1401,8 @@ struct RemoteMediaController::Private {
                     qCInfo(lcRemoteMedia) << "Mini display slice" << sliceId << "target fps" << fps
                         << "fresh frames" << frames << "in ms" << (now - start) / kNsPerMs
                         << "coalesced" << bursts << "source max ms" << maxSourceGap / kNsPerMs
-                        << "delivery max ms" << maxGap / kNsPerMs;
+                        << "delivery max ms" << maxGap / kNsPerMs
+                        << "mapped" << mapped << "present late max ms" << maxLateNs / kNsPerMs;
                     *this = {};
                     start = now;
                 }
@@ -1948,6 +1959,7 @@ struct RemoteMediaController::Private {
     DisplayDelayFollower displayDelay;
     std::optional<qint64> lastAudioDelayNs;
     QTimer* presentTimer = nullptr;
+    qint64 armedDisplayDueNs = 0; // meaningful only while presentTimer is active
     RemoteDisplayTelemetry displayCounters;
     // The pan's own entry in displayCounters.pans.
     RemoteDisplayPanTelemetry& displayPanCounters(const Binding& binding)
@@ -9373,7 +9385,6 @@ std::optional<qint64> RemoteMediaController::displayMapNs()
 
 void RemoteMediaController::presentDueDisplay()
 {
-    d->presentTimer->stop();
     const std::optional<qint64> map = displayMapNs();
     const qint64 now = d->audio->nowNs();
     const QPointer<RemoteMediaController> self(this);
@@ -9429,7 +9440,7 @@ void RemoteMediaController::presentDueDisplay()
                 if (mini.lastMiniTrace.isEmpty()) { continue; }
                 static const bool traceMini = qEnvironmentVariableIntValue("NEREUS_TRACE_MINI") == 1;
                 if (traceMini && wholeFrame && item.measurementCurrent) {
-                    mini.miniTiming.record(mini.miniSliceId, given.targetFps, now, item.producerNs);
+                    mini.miniTiming.record(mini.miniSliceId, given.targetFps, now, item.producerNs, map);
                 }
                 emit miniDisplayFrame(mini.miniSliceId, mini.lastMiniTrace,
                     item.frame.waterfallDbm, given.exactCentreHz,
@@ -9650,6 +9661,15 @@ void RemoteMediaController::scheduleDisplayPresentation(std::optional<qint64> ma
         d->presentTimer->stop();
         return;
     }
+    // Packet arrival also runs this pass. Keep a pending wake for the
+    // same or an earlier deadline instead of cancelling it on every frame.
+    // A single-shot wake recomputes the audio map and checks takeDue again,
+    // so an early wake after a clock correction never plays a frame early.
+    if (d->presentTimer->isActive() && d->armedDisplayDueNs > now
+        && d->armedDisplayDueNs <= *next) {
+        return;
+    }
+    d->armedDisplayDueNs = *next;
     const qint64 waitMs = std::clamp<qint64>((*next - now + 999'999) / 1'000'000, 0, 1'000);
     d->presentTimer->start(int(waitMs));
 }

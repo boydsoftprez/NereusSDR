@@ -6,6 +6,8 @@
 // See LibDataChannelMediaTransport.h for the boundary contract.
 //
 // Modification history (NereusSDR):
+//   2026-12-14: Measure display callback and owner queue gaps in bench
+//               traces. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-27: Add approved remote CW hold/activity integration for
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-09-25: iPhone app plan Task 36 (R-IOS-13): the microphone line, a
@@ -119,6 +121,7 @@
 #include "core/session/media/PcmAudioCodec.h"
 
 #include <QDebug>
+#include <QLoggingCategory>
 #include <QPointer>
 #include <QThread>
 #include <QTimer>
@@ -258,7 +261,60 @@ std::atomic<int> g_sctpSettingsApplications{0};
 std::atomic<quint64> g_peersCreated{0};
 std::atomic<quint64> g_peersCreatedBeforeSctpSettings{0};
 
+Q_LOGGING_CATEGORY(lcDisplayTiming, "nereus.media.display.timing")
+
+// With NEREUS_TRACE_MINI enabled, separate gaps before the display callback
+// from waits on the owner's event loop. This covers all display channels on
+// one connection. No message contents or per-packet logs.
+struct DisplayTiming {
+    using Clock = std::chrono::steady_clock;
+    using Time = Clock::time_point;
+    using Duration = Clock::duration;
+    const bool enabled = qEnvironmentVariableIntValue("NEREUS_TRACE_MINI") == 1;
+
+    // Callback writes and owner reads under CallbackBridge::mutex.
+    Time firstPending{};
+    Time previous{};
+    Duration callbackGap{};
+    void received(Time now)
+    {
+        if (firstPending == Time{}) { firstPending = now; }
+        if (previous != Time{}) { callbackGap = std::max(callbackGap, now - previous); }
+        previous = now;
+    }
+
+    // Owner only. The age includes time since the first arrival even if the
+    // queue overflowed and retired that message before we could drain it.
+    Time start{};
+    Duration maxCallbackGap{};
+    Duration maxWait{};
+    Duration maxDispatch{};
+    std::size_t maxBatch = 0;
+    void drained(Time first, Duration gap, Time beforeDispatch, std::size_t count)
+    {
+        if (start == Time{}) { start = first; }
+        const Time done = Clock::now();
+        maxCallbackGap = std::max(maxCallbackGap, gap);
+        maxWait = std::max(maxWait, beforeDispatch - first);
+        maxDispatch = std::max(maxDispatch, done - beforeDispatch);
+        maxBatch = std::max(maxBatch, count);
+        constexpr auto kReportInterval = std::chrono::seconds(5);
+        if (done - start < kReportInterval) { return; }
+        const auto ms = [](Duration d) {
+            return std::chrono::duration_cast<std::chrono::milliseconds>(d).count();
+        };
+        qCInfo(lcDisplayTiming) << "Display transport in ms" << ms(done - start)
+            << "callback gap max ms" << ms(maxCallbackGap)
+            << "owner wait max ms" << ms(maxWait)
+            << "dispatch max ms" << ms(maxDispatch) << "max batch" << maxBatch;
+        start = done;
+        maxCallbackGap = maxWait = maxDispatch = Duration{};
+        maxBatch = 0;
+    }
+};
+
 struct CallbackBridge {
+    DisplayTiming displayTiming;
     std::mutex mutex;
     std::condition_variable displayReceiveGate;
     bool displayReceiveStalledForTest = false;
@@ -392,6 +448,9 @@ void queueDisplay(const std::weak_ptr<CallbackBridge>& weak, rtc::binary data)
         bridge->displayBytes -= bridge->displayMessages.front().size();
         bridge->displayMessages.pop_front();
         bridge->displayMessagesDropped.fetch_add(1, std::memory_order_relaxed);
+    }
+    if (bridge->displayTiming.enabled) {
+        bridge->displayTiming.received(DisplayTiming::Clock::now());
     }
     bridge->displayBytes += data.size();
     bridge->displayMessages.push_back(std::move(data));
@@ -2371,6 +2430,8 @@ void LibDataChannelMediaTransport::drainCallbacks()
         return self && self->d->started && self->d->bridge == bridge;
     };
 
+    DisplayTiming::Time firstDisplay{};
+    DisplayTiming::Duration displayGap{};
     std::deque<CallbackEvent> events;
     std::deque<rtc::binary> displayMessages;
     std::deque<rtc::binary> iqMessages;
@@ -2393,6 +2454,10 @@ void LibDataChannelMediaTransport::drainCallbacks()
         }
         events.swap(bridge->events);
         displayMessages.swap(bridge->displayMessages);
+        if (!displayMessages.empty() && bridge->displayTiming.enabled) {
+            firstDisplay = std::exchange(bridge->displayTiming.firstPending, {});
+            displayGap = std::exchange(bridge->displayTiming.callbackGap, {});
+        }
         bridge->displayBytes = 0;
         waveformMessages.swap(bridge->waveformMessages);
         bridge->waveformBytes = 0;
@@ -2555,11 +2620,16 @@ void LibDataChannelMediaTransport::drainCallbacks()
         d->publishDisplaySend();
     }
 
+    const bool traceDisplay = firstDisplay != DisplayTiming::Time{};
+    const auto dispatchStart = traceDisplay ? DisplayTiming::Clock::now() : DisplayTiming::Time{};
     for (const rtc::binary& message : displayMessages) {
         emit displayReceived(toByteArray(message));
         if (!isCurrentGeneration()) {
             return;
         }
+    }
+    if (traceDisplay) {
+        bridge->displayTiming.drained(firstDisplay, displayGap, dispatchStart, displayMessages.size());
     }
     for (const rtc::binary& message : waveformMessages) {
         emit waveformReceived(toByteArray(message));
