@@ -256,6 +256,12 @@ int main(int argc, char** argv)
         fprintf(stderr, "Incomplete replay, status %d\n", status);
         return status ? status : 5;
     }
+    // An occluded Metal surface can stop submitting while the timer still
+    // drains every frame. A short prefix must never pass for a smooth run.
+    if (probe.paints.last() < delivered.last()) {
+        fprintf(stderr, "No draw after the last delivery. Keep the replay window visible.\n");
+        return 6;
+    }
     QJsonObject result{
         {"sha256", QString::fromLatin1(hash)}, {"frames", frames.size()}, {"panFrames", panFrames},
         {"dock", bool(dock)}, {"paced", bool(pacer)}, {"regular", parser.isSet("regular")}, {"stall", parser.isSet("stall")},
