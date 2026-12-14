@@ -160,6 +160,17 @@ if (Test-Path $containerFiles) {
     Copy-Item (Join-Path $containerFiles "*") $containerDest -Force
 }
 
+# User-facing documentation: the README, WD5Y notes, release notes, changelog
+# and licence texts ship in a docs folder beside the app.
+$docsDest = Join-Path $DeployDir "docs"
+New-Item -ItemType Directory -Path $docsDest -Force | Out-Null
+foreach ($doc in @("README.md", "WD5Y-README.md", "RELEASE-2026.12.11-wd5y.md",
+                   "CHANGELOG.md", "Third_Party_Notices.md", "LICENSE",
+                   "LICENSE-NOTICE", "LICENSE-DUAL-LICENSING")) {
+    $source = Join-Path $root $doc
+    if (Test-Path $source) { Copy-Item $source (Join-Path $docsDest $doc) -Force }
+}
+
 # Debug/RelWithDebInfo: keep the PDBs next to the binaries so the deploy tree
 # is actually debuggable. Release builds do not need them.
 if ($Config -ne "Release") {
