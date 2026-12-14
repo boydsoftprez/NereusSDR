@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Keep click coordinates across a tag layer rebuild.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-30: yourLinesFontAloneRepaintsTheTagChild: a change of your
 //               line's font alone repaints the tag child. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1827,12 +1829,14 @@ private slots:
         const SpectrumWidget::RoundtableInspectorSpot right = pan.widget.roundtableInspectorSpot(0, 0);
         QVERIFY(right.dialX > quiet.dialX);
         QVERIFY(right.flagFlipped);
+        QVERIFY(right.pinRight);
         QCOMPARE(right.anchorLeft, right.dialX - 8 - 300);
         pan.flag->setFrequency(7110000);
         pan.widget.updateVfoPositions();
         const SpectrumWidget::RoundtableInspectorSpot left = pan.widget.roundtableInspectorSpot(0, 0);
         QVERIFY(left.dialX < quiet.dialX);
         QVERIFY(!left.flagFlipped);
+        QVERIFY(!left.pinRight);
         QCOMPARE(left.anchorLeft, left.dialX + 8);
 
         // A resize says so, and so does the divider.
@@ -1937,7 +1941,8 @@ private slots:
         const SpectrumWidget::RoundtableInspectorSpot spot = pan.widget.roundtableInspectorSpot(0, 0);
         auto* peek = new RoundtableFrequencyPeek(&pan.widget);
         peek->setSlice(7200000, QStringLiteral("lsb"), QStringLiteral("A"));
-        peek->setInspectorSpot(spot.below, spot.above, spot.anchorLeft, spot.upwardAnchorLeft);
+        peek->setInspectorSpot(spot.below, spot.above, spot.anchorLeft, spot.upwardAnchorLeft,
+                               spot.pinRight, spot.upwardPinRight);
         peek->showFor(7188600, QStringLiteral("lsb"));
         RoundtableCardModel card = talkingCard(3);
         card.hz = 7188600;
@@ -2329,8 +2334,10 @@ private slots:
         // Frozen: grey, and the stripes stop.
         pan.widget.setRoundtableTags({tag}, RoundtableTagDisplay::Frozen);
         const QImage frozen = pan.draw();
-        QVERIFY(!hasColorOrBlend(frozen, hit->rect, QColor(0xe0, 0x6c, 0x6e)));
-        QVERIFY(!hasColorOrBlend(frozen, hit->rect, QColor(0x3a, 0x1a, 0x1b)));
+        const auto* frozenHit = hitFor(pan.widget, tag.roomId);
+        QVERIFY(frozenHit);
+        QVERIFY(!hasColorOrBlend(frozen, frozenHit->rect, QColor(0xe0, 0x6c, 0x6e)));
+        QVERIFY(!hasColorOrBlend(frozen, frozenHit->rect, QColor(0x3a, 0x1a, 0x1b)));
     }
 
     void eachTagIsSizedToItsOwnText()
@@ -4260,12 +4267,31 @@ private slots:
         pan.draw();
         const auto* fold = hitFor(pan.widget, tag.roomId);
         QVERIFY(fold != nullptr && fold->folded);
+        // The overlay refresh rebuilds the hit list. Keep the point the
+        // operator clicked, then check that DUP kept the fold under it.
+        const QPoint foldClick = fold->rect.center();
         pan.widget.setMoxOverlay(true);
+        const auto* keyedFold = hitFor(pan.widget, tag.roomId);
+        QVERIFY(keyedFold && keyedFold->folded);
+        QCOMPARE(keyedFold->rect.center(), foldClick);
+        const QStringList expectedRooms = keyedFold->roomIds;
+        connect(&pan.widget, &SpectrumWidget::roundtableFoldClicked, &pan.widget,
+                [&](const QStringList& rooms) {
+            // A direct slot may reposition the inspector before reading
+            // the rooms again. Detect a borrowed reference before relayout.
+            const auto* current = hitFor(pan.widget, tag.roomId);
+            QVERIFY(current);
+            QVERIFY(&rooms != &current->roomIds);
+            pan.widget.setRoundtableInspectorRect(QRect(900, 200, 280, 200));
+            QCOMPARE(rooms, expectedRooms);
+        });
         QSignalSpy folds(&pan.widget, &SpectrumWidget::roundtableFoldClicked);
-        QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, fold->rect.center());
+        QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, foldClick);
         QCOMPARE(folds.size(), 1);
+        QCOMPARE(folds.first().first().toStringList(), expectedRooms);
         QCOMPARE(read.size(), 2);
         QCOMPARE(tuned.size(), 0);
+        QCOMPARE(plainTune.size(), 0);
         QVERIFY(pan.widget.findChild<QMenu*>(QStringLiteral("roundtableFoldMenu")) == nullptr);
     }
 
@@ -4275,33 +4301,35 @@ private slots:
     void aClickOnTheOldTagSpotDuringMoxFallsThrough()
     {
         Pan pan;
+        // Pan suppresses updates for image comparisons. The software
+        // renderer rebuilds its hit list in paintEvent, so let this pan
+        // repaint on both span changes.
+        pan.widget.setUpdatesEnabled(true);
         RoundtableTag tag = tagAt(QStringLiteral("frequency:lsb-7185123"), 7185123);
         tag.stations = {QJsonObject{{"callsign", "K4ABC"}}};
         pan.widget.setRoundtableTags({tag}, RoundtableTagDisplay::Live);
-        pan.draw();
-        const auto* hit = hitFor(pan.widget, tag.roomId);
-        QVERIFY(hit);
-        const QPoint click = hit->rect.center();
+        QTRY_VERIFY(hitFor(pan.widget, tag.roomId));
+        const QPoint click = hitFor(pan.widget, tag.roomId)->rect.center();
+        const auto tagAtClick = [&]() {
+            const auto* hit = hitFor(pan.widget, tag.roomId);
+            return hit && hit->rect.contains(click);
+        };
         QSignalSpy read(&pan.widget, &SpectrumWidget::roundtableReadRequested);
         QSignalSpy tuned(&pan.widget, &SpectrumWidget::roundtableRoomClicked);
         QSignalSpy folds(&pan.widget, &SpectrumWidget::roundtableFoldClicked);
         pan.widget.setMoxOverlay(true);
         // No draw of the test's own: the widget's layout pass and its
         // repaint decide what is under the pointer.
-        QCoreApplication::processEvents();
-        const auto* keyedHit = hitFor(pan.widget, tag.roomId);
-        QVERIFY2(keyedHit == nullptr || !keyedHit->rect.contains(click),
-                 "the tag is still under the old spot on the transmit span");
+        QTRY_VERIFY2(!tagAtClick(),
+                     "the tag is still under the old spot on the transmit span");
         QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, click);
         QCOMPARE(read.size(), 0);
         QCOMPARE(tuned.size(), 0);
         QCOMPARE(folds.size(), 0);
         // After the key the tag is back under its spot and takes the click.
         pan.widget.setMoxOverlay(false);
-        pan.draw();
-        const auto* back = hitFor(pan.widget, tag.roomId);
-        QVERIFY(back != nullptr);
-        QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, back->rect.center());
+        QTRY_VERIFY(tagAtClick());
+        QTest::mouseClick(&pan.widget, Qt::LeftButton, Qt::NoModifier, click);
         QCOMPARE(read.size(), 1);
     }
 
@@ -4572,9 +4600,15 @@ private slots:
             widget.m_roundtableTagLayer->hide();
             widget.m_roundtableTagLayer = nullptr;
         }
+        // Count widget updates without unrelated window exposure paints.
+        // This fixture overrides paintEvent and needs no on-screen pixels.
+        widget.setAttribute(Qt::WA_DontShowOnScreen);
         widget.resize(1200, 760);
         widget.show();
         QTRY_VERIFY(widget.paints > 0);
+        // Drain the initial show before attributing a paint to a tag change.
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::UpdateRequest);
+        QCoreApplication::processEvents();
         const auto expectPaint = [&widget](auto change) {
             const int before = widget.paints;
             change();

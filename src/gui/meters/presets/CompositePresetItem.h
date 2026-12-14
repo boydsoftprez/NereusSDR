@@ -1,5 +1,11 @@
 // Ported from Thetis MeterManager.cs [v2.10.3.15].
 // Modification history (NereusSDR):
+//   2026-12-13 - Export the ANAN motion signal across the Windows GUI DLL boundary.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-13 - Animate ANAN needles between measured readings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Classic dial drawing and paired radio samples.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - PR 677 review fix wave (I5): a Signal history face saves
 //                 trace 2 under trace2Channel and keeps "channels" at one
 //                 entry (savedConfiguration), so v2026.10.1 still loads it;
@@ -92,16 +98,19 @@ mw0lge@grange-lane.co.uk
 //============================================================================================//
 
 #pragma once
+#include "gui/NereusGuiExport.h"
 #include "gui/meters/MeterItem.h"
 #include "gui/meters/MeterDynamics.h"
 #include "gui/meters/VfoDisplayItem.h"
 #include <QJsonObject>
 #include <QDateTime>
 #include <QImage>
+#include <QElapsedTimer>
+#include <QTimer>
 namespace NereusSDR {
 class BandButtonItem; class ModeButtonItem; class VfoDisplayItem; class ClockItem;
 // GUI presentation only. Channels are supplied by the existing shared poller.
-class CompositePresetItem : public MeterItem {
+class NEREUS_GUI_EXPORT CompositePresetItem : public MeterItem {
     Q_OBJECT
 public:
     enum class Face { PowerSwr, Anan, Cross, Eye, SignalText, History, Vfo, Clock, Contest };
@@ -192,6 +201,12 @@ public:
     int preferredFaceHeight() const;
     int minimumConfiguredFaceHeight() const;
     QSize minimumFaceSize() const;
+    bool followsPowerOutput() const;
+    void updateOutputReflected(double watts);
+    void resetCrossPowerSource();
+    void invalidateRadioPowerPair() { m_radioPairConfirmed = false; }
+    void confirmRadioPowerPair(double forward, double reflected);
+    bool crossGuidesAvailable() const;
     double channelValue(int) const;
     double channelPeak(int) const;
     bool channelHasReading(int) const;
@@ -216,10 +231,23 @@ public:
     bool handleMouseRelease(QMouseEvent*,int,int) override;
     bool handleMouseMove(QMouseEvent*,int,int) override;
     bool handleWheel(QWheelEvent*,int,int) override;
+    double displayedNeedleValue(int channel) const;
+signals:
+    void needleMoved();
 protected:
     struct Channel { QString name,units; int binding=-1; QMap<double,QPointF> calibration; MeterDynamics dynamics; QJsonObject config; };
     QVector<Channel> m_channels;
 private:
+    struct NeedleMotion {
+        QElapsedTimer elapsed;
+        double start = 0;
+        double shown = 0;
+        int durationMs = 0;
+        bool ready = false;
+    };
+    QVector<NeedleMotion> m_motion;
+    QTimer* m_motionTimer = nullptr;
+    void animateNeedles();
     void initialise();
     double powerBasisForChannel(int) const;
     // Channel fed by MMIO variable `index`, or -1.
@@ -240,6 +268,8 @@ private:
     void layoutChildren(int,int);
     void paintBar(QPainter&,const QRectF&,int);
     void paintNeedles(QPainter&,const QRectF&,bool);
+    double crossFullScale(int i) const;
+    void paintClassicDial(QPainter&, const QRectF&, bool background);
     void paintAnan(QPainter&,const QRectF&,bool);
     bool ananChannelIncluded(int) const;
     int ananReadoutCount() const;
@@ -257,6 +287,9 @@ private:
     // Per-channel last transmitted value for channels fed by the data source
     // (MMIO): forward, SWR and reflected, so Hold replays all three.
     QHash<int,double> m_lastMmioPower;
+    QPointF m_crossInput{-1,-1};
+    bool m_radioPairConfirmed=false;
+    bool m_lastCrossGuides=false;
     int m_powerScale=100;
     // Runtime display values only; never serialized or sent to hardware.
     double m_displayPowerTop=0.0;

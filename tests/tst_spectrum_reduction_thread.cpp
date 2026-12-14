@@ -18,6 +18,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Round the FFT fixture products before adding.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-26 - Spectrum reduction off the screen thread (screen-thread
 //                plan Task 15). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -91,8 +93,10 @@ QVector<float> makeBins(int n, int frame)
     QVector<float> bins(n, 1.0e-12f);
     for (int i = 0; i < n; ++i) {
         const double phase = static_cast<double>(i) * 0.017 + frame * 0.31;
-        bins[i] += static_cast<float>(std::abs(std::sin(phase))) * 1.0e-11f
-                 + static_cast<float>((i * 7 + frame * 13) % 17) * 1.0e-13f;
+        // Round each product before adding, as in the recorded FFT frames.
+        const float wave = static_cast<float>(std::abs(std::sin(phase))) * 1.0e-11f;
+        const float ripple = static_cast<float>((i * 7 + frame * 13) % 17) * 1.0e-13f;
+        bins[i] += wave + ripple;
     }
     bins[n / 2]           = 1.0e-3f * (1.0f + 0.1f * static_cast<float>(frame % 3));
     bins[n / 4 + 7]       = 3.0e-5f;
@@ -743,6 +747,62 @@ private slots:
             QVERIFY(std::memcmp(&a.rowDb, &b.rowDb, sizeof(float)) == 0);
             QVERIFY(std::memcmp(&a.baselineDb, &b.baselineDb, sizeof(float)) == 0);
         }
+    }
+
+    void diversitySwitchRetiresQueuedRowsAndPreservesCommittedHistory()
+    {
+        PanCase c;
+        c.specAvg = SpectrumAveraging::TimeWindow;
+        c.wfAvg = SpectrumAveraging::TimeWindow;
+        qint64 clock = 1'000'000;
+        SpectrumWidget w;
+        configure(w, c, &clock);
+        w.resize(800, 400);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.setWaterfallTickerPausedForTest(true);
+        w.setCtunEnabled(true);
+        const bool ctun = w.ctunEnabled();
+        w.submitSpectrumLinear(0, framesBins(c, 0), kWindowEnb, kDbmOffset);
+        QVERIFY(waitIdle(w));
+        w.tickWaterfallForTest();
+        const int row = w.liveWaterfallWriteRowForTest();
+        quint64 history = kFnvOffset;
+        hashNewestWaterfallRow(history, w);
+        QVERIFY(history != kFnvOffset);
+        const double lo = c.centreHz - 2000.0;
+        const double hi = c.centreHz + 2000.0;
+        const double previous = w.peakDbmInPassband(lo, hi);
+        QVERIFY(previous > -400.0);
+
+        int rendered = 0;
+        connect(&w, &SpectrumWidget::spectrumFrameRendered, &w, [&] { ++rendered; });
+        // No event loop turn. One job is in flight, another queued, and
+        // the ticker is waiting on them both.
+        w.submitSpectrumLinear(0, framesBins(c, 1), kWindowEnb, kDbmOffset);
+        w.submitSpectrumLinear(0, framesBins(c, 2), kWindowEnb, kDbmOffset);
+        w.tickWaterfallForTest();
+        w.resetLocalSpectrumInput();
+        QVERIFY(waitIdle(w));
+        w.tickWaterfallForTest();
+        QCOMPARE(rendered, 0);
+        QCOMPARE(w.peakDbmInPassband(lo, hi), -400.0);
+        QCOMPARE(w.ctunEnabled(), ctun);
+        QCOMPARE(w.liveWaterfallWriteRowForTest(), row);
+        quint64 kept = kFnvOffset;
+        hashNewestWaterfallRow(kept, w);
+        QCOMPARE(kept, history);
+
+        // A clean first frame at one hundredth the power reads 20 dB
+        // lower immediately, with no contribution from the old average.
+        auto bins = framesBins(c, 0);
+        for (float& bin : bins) { bin *= 0.01f; }
+        w.submitSpectrumLinear(0, bins, kWindowEnb, kDbmOffset);
+        QVERIFY(waitIdle(w));
+        QCOMPARE(rendered, 1);
+        QVERIFY(std::abs(w.peakDbmInPassband(lo, hi) - previous + 20.0) < 0.01);
+        w.tickWaterfallForTest();
+        QVERIFY(w.liveWaterfallWriteRowForTest() != row);
     }
 
     // A frame that arrived before a key edge and comes back from the thread

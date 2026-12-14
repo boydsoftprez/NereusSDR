@@ -10,6 +10,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 — Preserve the press frequency during vertical point drags
+//                 (#173). J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-02 — Native editor presentation, width gestures and exact runtime
 //                 snapshots by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-04-30 — Reimplemented in C++20/Qt6 for NereusSDR by
@@ -87,6 +89,7 @@ mw0lge@grange-lane.co.uk
 //============================================================================================//
 
 #include "ParametricEqWidget.h"
+#include "models/AudioTools.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/StyleConstants.h"
 #include <QDataStream>
@@ -1876,6 +1879,8 @@ void ParametricEqWidget::mousePressEvent(QMouseEvent* event) {
             m_draggingPoint      = true;
             m_draggingGlobalGain = false;
             m_dragIndex          = idx;
+            m_dragPressPosition = event->pos();
+            m_dragPressHz = m_points.at(idx).frequencyHz;
             m_dragDirtyPoint         = false;
             m_dragDirtyGlobalGain    = false;
             m_dragDirtySelectedIndex = false;
@@ -1889,9 +1894,9 @@ void ParametricEqWidget::mousePressEvent(QMouseEvent* event) {
         m_widthDragSide = side;
         m_widthDragBandId = m_points.at(m_selectedIndex).bandId;
         m_dragIndex = m_selectedIndex;
-        m_widthPressPosition = event->pos();
+        m_dragPressPosition = event->pos();
         m_widthPressQ = m_points.at(m_selectedIndex).q;
-        m_widthPressHz = freqFromX(plot, event->pos().x());
+        m_dragPressHz = freqFromX(plot, event->pos().x());
         const double span = m_frequencyMaxHz - m_frequencyMinHz;
         m_widthPressHalfWidth = std::max(span / (3.0 * clamp(m_widthPressQ, m_qMin, m_qMax)), span / 6000.0) / 2.0;
         m_dragDirtyPoint = false;
@@ -1922,9 +1927,9 @@ void ParametricEqWidget::mouseMoveEvent(QMouseEvent* event) {
         EqPoint& point = m_points[index];
         // Apply pointer motion to the virtual (unclipped) Gaussian width.
         // Drawing a clipped handle must not make the first pixel jump Q.
-        const double distance = m_widthPressHalfWidth + m_widthDragSide * (freqFromX(plot, pt.x()) - m_widthPressHz);
+        const double distance = m_widthPressHalfWidth + m_widthDragSide * (freqFromX(plot, pt.x()) - m_dragPressHz);
         const double span = m_frequencyMaxHz - m_frequencyMinHz;
-        const double q = pt.x() == m_widthPressPosition.x() ? m_widthPressQ
+        const double q = pt.x() == m_dragPressPosition.x() ? m_widthPressQ
             : (distance > 0.0 ? clamp(span / (6.0 * distance), m_qMin, m_qMax) : m_qMax);
         if (qAbs(q - point.q) > 0.000001) {
             beginEditGesture();
@@ -1957,7 +1962,14 @@ void ParametricEqWidget::mouseMoveEvent(QMouseEvent* event) {
 
         gain = clamp(gain, m_dbMin, m_dbMax);
 
-        if (!isFrequencyLockedIndex(m_dragIndex)) {
+        // From Thetis ucParametricEq.cs:1707-1710 [v2.10.3.15] — map horizontal movement to Hz.
+        // NereusSDR #173: the press pixel may be rounded or off center. At that
+        // X keep the exact starting frequency shared by both CFC curves.
+        const bool atPressX = pt.x() == m_dragPressPosition.x();
+        const bool locked = isFrequencyLockedIndex(m_dragIndex);
+        if (atPressX && !locked) {
+            freq = m_dragPressHz;
+        } else if (!locked) {
             freq = freqFromX(plot, pt.x());
             freq = clamp(freq, m_frequencyMinHz, m_frequencyMaxHz);
 
@@ -1983,7 +1995,7 @@ void ParametricEqWidget::mouseMoveEvent(QMouseEvent* event) {
 
         bool changed = false;
 
-        if (qAbs(p.frequencyHz - freq) > 0.000001) {
+        if (atPressX ? p.frequencyHz != freq : qAbs(p.frequencyHz - freq) > 0.000001) {
             beginEditGesture();
             p.frequencyHz = freq;
             changed = true;
@@ -1996,7 +2008,12 @@ void ParametricEqWidget::mouseMoveEvent(QMouseEvent* event) {
         }
 
         if (changed) {
-            if (m_allowPointReorder && !isFrequencyLockedIndex(m_dragIndex)) {
+            if (atPressX) {
+                // Undo a crossing without imposing drag spacing on a saved pair.
+                if (m_allowPointReorder && oldF != freq) {
+                    enforceOrdering(false);
+                }
+            } else if (m_allowPointReorder && !locked) {
                 enforceOrdering(false);
 
                 int idx = m_dragIndex;
@@ -2379,7 +2396,11 @@ void ParametricEqWidget::setSpectrumVisible(bool on)
 {
     if (on == m_spectrumVisible) { return; }
     m_spectrumVisible = on;
-    if (!on) { m_spectrumDb.clear(); }
+    if (!on) {
+        m_spectrumDb.clear();
+        m_spectrumHoldDb.clear();
+        m_spectrumLastMs = 0;
+    }
     update();
 }
 
@@ -2413,21 +2434,30 @@ void ParametricEqWidget::setSpectrumSamples(const std::vector<float>& samples,
     if (!std::isfinite(sampleRateHz) || sampleRateHz <= 0.0) { return; }
     // Safety net for a future engine/mode rate: clamp rather than mis-scale.
     sampleRateHz = std::clamp(sampleRateHz, 8000.0, 192000.0);
+    // A buffered frame may straddle a device change; a non-finite sample
+    // would poison every bin, so drop the frame instead.
+    if (!std::all_of(samples.cbegin(), samples.cend(), [](float v) { return std::isfinite(v); })) { return; }
+    if (m_spectrumRate != sampleRateHz) { m_spectrumHoldDb.clear(); }
     m_spectrumRate = sampleRateHz;
     std::vector<std::complex<double>> buf(kN);
     const std::size_t take = std::min(kN, samples.size());
     const std::size_t offset = samples.size() - take;
+    // Hann window with the coherent gain (the window sum) normalised out, so
+    // a bin's dBFS reads the tone's real amplitude rather than 6 dB low.
+    double windowSum = 0.0;
     for (std::size_t i = 0; i < kN; ++i) {
         const double sample = i < take ? static_cast<double>(samples[offset + i]) : 0.0;
         const double window = 0.5 - 0.5 * std::cos(2.0 * kSpectrumPi * static_cast<double>(i) /
                                                     static_cast<double>(kN - 1));
+        if (i < take) { windowSum += window; }
         buf[i] = std::complex<double>(sample * window, 0.0);
     }
     fftRadix2(buf);
     const std::size_t bins = kN / 2;
+    const double gain = windowSum > 0.0 ? windowSum : static_cast<double>(kN);
     m_spectrumDb.resize(static_cast<int>(bins));
     for (std::size_t i = 0; i < bins; ++i) {
-        const double mag = std::abs(buf[i]) * 2.0 / static_cast<double>(kN);
+        const double mag = std::abs(buf[i]) * (i == 0 ? 1.0 : 2.0) / gain;
         m_spectrumDb[static_cast<int>(i)] =
             static_cast<float>(20.0 * std::log10(mag + 1e-9));
     }
@@ -2456,6 +2486,48 @@ void ParametricEqWidget::setSpectrumSamples(const std::vector<float>& samples,
     update();
 }
 
+// Precomputed bins, for a spectrum measured away from this window (the Core
+// sends bin magnitudes across a session; the TX EQ dialog feeds them here).
+// Kept beside setSpectrumSamples so both entry points share the same hold and
+// floor behaviour.
+void ParametricEqWidget::setSpectrumBins(const QVector<float>& values, double sampleRateHz)
+{
+    if (!m_spectrumVisible || values.size() != 512 || !std::isfinite(sampleRateHz) || sampleRateHz <= 0
+        || !std::all_of(values.cbegin(), values.cend(), [](float db) { return std::isfinite(db); })) {
+        return;
+    }
+    if (m_spectrumRate != sampleRateHz) { m_spectrumHoldDb.clear(); }
+    m_spectrumRate = sampleRateHz;
+    m_spectrumDb = values;
+    const int bins = int(values.size());
+
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    const double dtSec = m_spectrumLastMs > 0
+        ? std::clamp(double(nowMs - m_spectrumLastMs) / 1000.0, 0.0, 0.5)
+        : 0.05;
+    m_spectrumLastMs = nowMs;
+    if (m_spectrumHoldEnabled) {
+        if (m_spectrumHoldDb.size() != bins) {
+            m_spectrumHoldDb.resize(bins);
+            m_spectrumHoldDb.fill(-400.0f);
+        }
+        const double fall = double(m_spectrumHoldDecayDbPerSec) * dtSec;
+        for (int i = 0; i < bins; ++i) {
+            const float held = m_spectrumHoldDb[i] - float(fall);
+            m_spectrumHoldDb[i] = std::max(m_spectrumDb[i], held);
+        }
+    } else if (!m_spectrumHoldDb.isEmpty()) {
+        m_spectrumHoldDb.clear();
+    }
+    update();
+}
+
+double ParametricEqWidget::spectrumPeakDb() const
+{
+    if (m_spectrumDb.isEmpty()) { return -400.0; }
+    return *std::max_element(m_spectrumDb.cbegin(), m_spectrumDb.cend());
+}
+
 double ParametricEqWidget::spectrumFloorMeasuredDb() const
 {
     if (m_spectrumDb.isEmpty()) {
@@ -2473,6 +2545,9 @@ void ParametricEqWidget::drawSpectrum(QPainter& g, const QRect& plot)
     const int bins = m_spectrumDb.size();
     if (bins < 2) { return; }
     const double nyquist = m_spectrumRate * 0.5;
+    // AudioTools::spectrum returns bins 0..511 of a 1024-point FFT.
+    // Nyquist itself (bin 512) is excluded from both traces.
+    const double binWidthHz = nyquist / bins;
     const double fMax = std::min(nyquist, m_frequencyMaxHz);
     if (fMax <= m_frequencyMinHz) { return; }
 
@@ -2484,7 +2559,7 @@ void ParametricEqWidget::drawSpectrum(QPainter& g, const QRect& plot)
     const double spanDb = 0.0 - floorDb;
     bool any = false;
     for (int i = 1; i < bins; ++i) {
-        const double f = nyquist * static_cast<double>(i) / static_cast<double>(bins - 1);
+        const double f = binWidthHz * i;
         if (f < m_frequencyMinHz) { continue; }
         if (f > fMax) { break; }
         const double dbfs = static_cast<double>(m_spectrumDb[i]);
@@ -2508,7 +2583,7 @@ void ParametricEqWidget::drawSpectrum(QPainter& g, const QRect& plot)
         QPainterPath holdPath;
         bool started = false;
         for (int i = 1; i < bins; ++i) {
-            const double f = nyquist * static_cast<double>(i) / static_cast<double>(bins - 1);
+            const double f = binWidthHz * i;
             if (f < m_frequencyMinHz) { continue; }
             if (f > fMax) { break; }
             const double dbfs = static_cast<double>(m_spectrumHoldDb[i]);

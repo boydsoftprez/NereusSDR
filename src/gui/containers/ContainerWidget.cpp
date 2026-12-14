@@ -110,13 +110,13 @@
 //                 source menu (slices A to D, Active slice) and emits
 //                 sourceRequested. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
-//   2026-10-02 — Effective contextual draft properties and portable settings by
+//   2026-10-02 â€” Effective contextual draft properties and portable settings by
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
-//   2026-10-02 — Atomic container arrangement and reserved chrome by J.J. Boyd
+//   2026-10-02 â€” Atomic container arrangement and reserved chrome by J.J. Boyd
 //                 (KG4VCF), AI-assisted via OpenAI Codex.
-//   2026-10-02 — Mixed container ownership, persistence and source routing by
+//   2026-10-02 â€” Mixed container ownership, persistence and source routing by
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
-//   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
+//   2026-04-17 â€” Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
 //   2026-09-24 - R-R3-21: the receiver source names slices A to D (saved
@@ -224,6 +224,7 @@ mw0lge@grange-lane.co.uk
 #include "ContainerWidget.h"
 #include "ContainerContentHost.h"
 #include "HfAutoControls.h"
+#include "WidgetZoom.h"
 #include "gui/widgets/AppIcon.h"
 #include "gui/widgets/DimCover.h"
 #include <QMenu>
@@ -268,7 +269,10 @@ mw0lge@grange-lane.co.uk
 #include <QScopedValueRollback>
 #include <QSignalBlocker>
 #include <QScreen>
+#include <QMoveEvent>
+#include <QWindow>
 #include <algorithm>
+#include <cmath>
 
 namespace NereusSDR {
 
@@ -351,6 +355,87 @@ protected:
 // Logical size of the pin-on-top icon inside its 22 x 22 title-bar button.
 constexpr int kPinIconPx = 16;
 
+namespace {
+// A native view inside a container that is not native itself (a meter's
+// Metal view on macOS with Qt::AA_DontCreateNativeWidgetSiblings, its
+// ancestors kept alien) has a window placed relative to its native parent.
+// When the container moves, Qt does not move that window, so the view
+// stays where the container was. Each one is put back over its widget.
+void followNativeViews(QWidget* root)
+{
+    if (root->internalWinId()) {
+        return; // Native itself: its children's windows move with it.
+    }
+    const auto descendants = root->findChildren<QWidget*>();
+    for (QWidget* w : descendants) {
+        if (w->isWindow() || !w->internalWinId()) {
+            continue;
+        }
+        QWindow* window = w->windowHandle();
+        QWidget* nativeParent = w->nativeParentWidget();
+        // Only a window still a child of its native parent's: one moved
+        // elsewhere (the Intel spectrum detach) is placed by its owner.
+        if (!window || !nativeParent || window->parent() != nativeParent->windowHandle()) {
+            continue;
+        }
+        const QRect wanted(w->mapTo(nativeParent, QPoint(0, 0)), w->size());
+        if (window->geometry() != wanted) {
+            window->setGeometry(wanted);
+        }
+    }
+}
+
+// Raising an alien widget reorders the widgets but not the native views
+// in it: each is a window under its native parent's, stacked on its own.
+// These raise, in paint order, the native views at `level` under `w`; a
+// native widget's own descendants move with its window.
+void raiseNativeViews(QWidget* w, QWindow* level)
+{
+    if (w->isWindow()) {
+        return;
+    }
+    if (w->internalWinId()) {
+        QWindow* window = w->windowHandle();
+        if (window && window->parent() == level) {
+            window->raise();
+        }
+        return;
+    }
+    for (QObject* child : w->children()) {
+        if (auto* childWidget = qobject_cast<QWidget*>(child)) {
+            raiseNativeViews(childWidget, level);
+        }
+    }
+}
+
+// After a stacking change of `root` (alien): its native views, then those
+// of everything painted after it, are raised in paint order, so the views
+// stack as the widgets do. What is painted before it is left alone.
+void restackNativeViews(QWidget* root)
+{
+    QWidget* nativeParent = root->internalWinId() ? nullptr : root->nativeParentWidget();
+    QWindow* level = nativeParent ? nativeParent->windowHandle() : nullptr;
+    if (!level) {
+        return;
+    }
+    raiseNativeViews(root, level);
+    for (QWidget* w = root; w != nativeParent; w = w->parentWidget()) {
+        QWidget* parent = w->parentWidget();
+        if (!parent) {
+            break;
+        }
+        bool after = false;
+        for (QObject* sibling : parent->children()) {
+            if (sibling == w) {
+                after = true;
+            } else if (auto* siblingWidget = qobject_cast<QWidget*>(sibling); after && siblingWidget) {
+                raiseNativeViews(siblingWidget, level);
+            }
+        }
+    }
+}
+} // namespace
+
 } // namespace
 
 ContainerWidget::ContainerWidget(QWidget* parent)
@@ -367,7 +452,7 @@ ContainerWidget::ContainerWidget(QWidget* parent)
     setupBorder();
     storeLocation();
 
-    // Default placeholder content — replaced by setContent() in later phases
+    // Default placeholder content â€” replaced by setContent() in later phases
     auto* placeholder = new QLabel(QStringLiteral("Container"), this);
     placeholder->setAlignment(Qt::AlignCenter);
     placeholder->setStyleSheet(QStringLiteral(
@@ -399,7 +484,7 @@ void ContainerWidget::buildUI()
     mainLayout->setContentsMargins(0, 0, 0, 0);
     mainLayout->setSpacing(0);
 
-    // Title bar — hidden by default, shown on hover (Thetis ucMeter.cs:156)
+    // Title bar â€” hidden by default, shown on hover (Thetis ucMeter.cs:156)
     m_titleBar = new QWidget(this);
     m_titleBar->setFixedHeight(22);
     m_titleBar->setVisible(false);
@@ -425,7 +510,7 @@ void ContainerWidget::buildUI()
     barLayout->setContentsMargins(4, 0, 0, 0);
     barLayout->setSpacing(2);
 
-    // Title label — "RX1" + notes (Thetis ucMeter.cs:625-639)
+    // Title label â€” "RX1" + notes (Thetis ucMeter.cs:625-639)
     m_titleLabel = new QLabel(QStringLiteral("RX1"), m_titleBar);
     m_titleLabel->setObjectName(QStringLiteral("containerTitleLabel"));
     m_chromeRules += workspaceLook
@@ -498,7 +583,7 @@ void ContainerWidget::buildUI()
     mainLayout->addWidget(m_headerSlot);
     mainLayout->addWidget(m_titleBar);
 
-    // Content holder — layout slot for setContent()
+    // Content holder â€” layout slot for setContent()
     m_contentHolder = new QWidget(this);
     m_contentHolder->setMouseTracking(true);
     m_contentHolder->setObjectName(QStringLiteral("containerContentHolder"));
@@ -876,7 +961,7 @@ void ContainerWidget::populateWorkspaceMenu(QMenu& menu)
     const QString floatText = isFloating()
         ? (m_popOutShell ? tr("Return All Objects") : tr("Return")) : tr("Pop Out");
     menu.addAction(floatText, this, [this] { m_btnFloat->click(); });
-    menu.addAction(tr("Container Settings…"), this, [this] { emit settingsRequested(); });
+    menu.addAction(tr("Container Settingsâ€¦"), this, [this] { emit settingsRequested(); });
     menu.addSeparator();
     // Docks in the strip for that edge; Place Free puts the container over
     // the spectrum, as a drop there does while arranging.
@@ -1031,7 +1116,7 @@ void ContainerWidget::contextMenuEvent(QContextMenuEvent *event)
         // pop-out shell has its own return item below.
         menu.addAction(isFloating() ? tr("Return") : tr("Pop Out"), this, [this] { m_btnFloat->click(); });
     }
-    menu.addAction(tr("Container Settings…"), this, [this] { emit settingsRequested(); });
+    menu.addAction(tr("Container Settingsâ€¦"), this, [this] { emit settingsRequested(); });
     if (m_helperKind == QLatin1String("helper.wavenode")) {
         auto* meters = menu.addMenu(tr("WaveNode meters"));
         const auto addStyle = [this, meters](const QString& text, const QString& style) {
@@ -1171,7 +1256,7 @@ void ContainerWidget::setContent(QWidget* widget)
 
 void ContainerWidget::updateTitleBar()
 {
-    // Thetis ucMeter.cs:605-624 — adapted for 3 dock modes
+    // Thetis ucMeter.cs:605-624 â€” adapted for 3 dock modes
     if (isFloating()) {
         m_btnFloat->setText(QStringLiteral("\u2199"));
         m_btnFloat->setToolTip(
@@ -1253,6 +1338,10 @@ void ContainerWidget::setupBorder()
 
 void ContainerWidget::applyStyleSheet()
 {
+    if (m_styleBatchDepth > 0) {
+        m_styleBatchPending = true;
+        return;
+    }
     // One sheet at the frame, not one per child, and set only when it
     // changes (screen thread, 2026-11-27): every commit reconciles every
     // container, and setting its border sheet again re-polished every
@@ -1321,7 +1410,7 @@ void ContainerWidget::setAxisLock(AxisLock lock)
 {
     m_axisLock = lock;
 
-    // Update axis button icon — from Thetis ucMeter.cs:936-968
+    // Update axis button icon â€” from Thetis ucMeter.cs:936-968
     static const QChar arrows[] = {
         QChar(0x2190),  // LEFT
         QChar(0x2196),  // TOPLEFT
@@ -2011,7 +2100,7 @@ bool ContainerWidget::eventFilter(QObject* watched, QEvent* event)
         }
     }
 
-    // Content area hover — detect mouse in title region when title bar is hidden
+    // Content area hover â€” detect mouse in title region when title bar is hidden
     // (hidden title bar collapses in layout, so content fills top area)
     bool isContentArea = (watched == m_contentHolder || watched == m_content);
     if (!isContentArea && m_content) {
@@ -2133,7 +2222,7 @@ void ContainerWidget::updateDrag(const QPoint& globalPos)
         }
         holdDragSize();
     } else {
-        // From Thetis ucMeter.cs:346-374 — overlay-docked, clamped
+        // From Thetis ucMeter.cs:346-374 â€” overlay-docked, clamped
         QPoint newPos = globalPos - m_dragStartPos;
         if (ctrlSteps) {
             newPos.setX(roundToNearestTen(newPos.x()));
@@ -2434,7 +2523,7 @@ void ContainerWidget::wireInteractiveItem(MeterItem* item)
     } else if (auto* ant = qobject_cast<AntennaButtonItem*>(item)) {
         connect(ant, &AntennaButtonItem::antennaSelected,
                 this, [this,forward](int value) { forward([&] { emit antennaSelected(value); }); });
-        // Phase 3P-I-a T17 — late-added antenna items inherit the
+        // Phase 3P-I-a T17 â€” late-added antenna items inherit the
         // container's current hasAlex state (set by MainWindow on
         // connect / currentRadioChanged via setBoardCapabilities).
         ant->setHasAlex(m_hasAlex);
@@ -2573,7 +2662,7 @@ bool ContainerWidget::deserialize(const QString& data)
     setDockedLocation(QPoint(x, y));
     setDockedSize(QSize(w, h));
 
-    // Field 6: Thetis floating bool — used as fallback if field 23 absent
+    // Field 6: Thetis floating bool â€” used as fallback if field 23 absent
     bool thetisFloating = (p[6].toLower() == QStringLiteral("true"));
 
     x = p[7].toInt(&ok); if (!ok) { return false; }
@@ -2631,7 +2720,7 @@ bool ContainerWidget::deserialize(const QString& data)
     return true;
 }
 
-// Phase 3P-I-a T17 — propagate hasAlex to every AntennaButtonItem
+// Phase 3P-I-a T17 â€” propagate hasAlex to every AntennaButtonItem
 // nested inside this container's content tree. Walks all MeterWidgets
 // reachable from m_content via findChildren (handles nested applet
 // panels that host a header MeterWidget as well as flat content).
@@ -2654,6 +2743,126 @@ void ContainerWidget::setBoardCapabilities(const BoardCapabilities& caps)
                 ant->setHasAlex(m_hasAlex);
             }
         }
+    }
+}
+
+// ---- from upstream: ContainerWidget::addCopyToWorkspaceMenu ----
+void ContainerWidget::addCopyToWorkspaceMenu(QMenu& menu)
+{
+    // The whole container, into another workspace at the same place.
+    const CopyTargets targets = m_copyTargets ? m_copyTargets() : CopyTargets{};
+    if (targets.isEmpty()) {
+        return;
+    }
+    auto* copy = menu.addMenu(tr("Copy to Workspace"));
+    copy->setObjectName(QStringLiteral("copyToWorkspaceMenu"));
+    for (const auto& [id, name] : targets) {
+        copy->addAction(name, this, [this, id] { emit copyToWorkspaceRequested(id); });
+    }
+}
+
+// ---- from upstream: ContainerWidget::beginStyleBatch ----
+void ContainerWidget::beginStyleBatch()
+{
+    ++m_styleBatchDepth;
+}
+
+// ---- from upstream: ContainerWidget::endStyleBatch ----
+void ContainerWidget::endStyleBatch()
+{
+    if (m_styleBatchDepth == 0) {
+        return;
+    }
+    --m_styleBatchDepth;
+    if (m_styleBatchDepth == 0 && m_styleBatchPending) {
+        m_styleBatchPending = false;
+        applyStyleSheet();
+    }
+}
+
+// ---- from upstream: ContainerWidget::event ----
+bool ContainerWidget::event(QEvent* event)
+{
+    const bool handled = QWidget::event(event);
+    if (event->type() == QEvent::ZOrderChange) {
+        restackNativeViews(this);
+    }
+    return handled;
+}
+
+// ---- from upstream: ContainerWidget::moveEvent ----
+void ContainerWidget::moveEvent(QMoveEvent* event)
+{
+    QWidget::moveEvent(event);
+    followNativeViews(this);
+}
+
+// ---- from upstream: ContainerWidget::setBorderColor ----
+void ContainerWidget::setBorderColor(const QColor& color)
+{
+    if (m_borderColor == color) { return; }
+    m_borderColor = color;
+    setupBorder();
+}
+
+// ---- from upstream: ContainerWidget::setContentZoom ----
+void ContainerWidget::setContentZoom(double zoom)
+{
+    zoom = std::clamp(zoom, WidgetZoom::kMinimum, WidgetZoom::kMaximum);
+    m_contentZoom = zoom;
+    if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
+        host->setContentZoom(zoom * m_windowScale);
+    }
+}
+
+// ---- from upstream: ContainerWidget::setFrameInset ----
+void ContainerWidget::setFrameInset(int width)
+{
+    if (QLayout* frameLayout = layout()) {
+        if (frameLayout->contentsMargins() != QMargins(width, width, width, width)) {
+            frameLayout->setContentsMargins(width, width, width, width);
+        }
+    }
+    if (m_frameInset != width) {
+        m_frameInset = width;
+        // The width the content needs now includes the edge.
+        setContentMinimumWidth(m_contentMinimumWidth);
+    }
+}
+
+// ---- from upstream: ContainerWidget::setFreeSizing ----
+void ContainerWidget::setFreeSizing(bool on)
+{
+    if (m_freeSizing == on) {
+        return;
+    }
+    m_freeSizing = on;
+    if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
+        host->setFreeSizing(on);
+    }
+    setContentMinimumWidth(m_contentMinimumWidth);
+    // The bottom edge and corner grip follow (heightIsSet).
+    updateWorkspaceChrome();
+}
+
+// ---- from upstream: ContainerWidget::setGroupSelected ----
+void ContainerWidget::setGroupSelected(bool selected)
+{
+    if (m_groupSelected == selected) { return; }
+    m_groupSelected = selected;
+    setupBorder();
+    update();
+}
+
+// ---- from upstream: ContainerWidget::setWindowScale ----
+void ContainerWidget::setWindowScale(double scale)
+{
+    if (!(scale > 0.0) || std::abs(scale - m_windowScale) < 1e-6) {
+        return;
+    }
+    m_windowScale = scale;
+    if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
+        host->setContentZoom(m_contentZoom * m_windowScale);
     }
 }
 

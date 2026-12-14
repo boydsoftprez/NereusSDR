@@ -70,6 +70,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Pace detailed filter display updates independently of delivery.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Slice analyzer and passband editor interfaces.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-07 - Ported in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-08 - hoverCursor(): native cursor shapes in place of
@@ -103,6 +109,8 @@
 #include "gui/widgets/BandwidthTraceGeometry.h"
 
 #include <QColor>
+#include <QElapsedTimer>
+#include <QTimer>
 #include <QFont>
 #include <QFontMetrics>
 #include <QImage>
@@ -129,7 +137,7 @@ public:
 
     // Beschriftung links oben, „RX1" / „RX2".
     void setLabel(const QString& text);
-    QString label() const { return m_label; }
+    QString label() const { return traceLabel(); }
 
     // Die Farbe dieses Empfaengers. In der Vorlage ist RX1 blau und
     // RX2 gruen — man vergleicht sie, ohne die Beschriftung zu lesen.
@@ -146,6 +154,17 @@ public:
 
     // Wie viel Band die Flaeche zeigt. Die Vorlage zeigt rund 10 kHz.
     void setSpan(int hz);
+    void setMiniTrace(const QVector<float>& bins, double centreHz, double spanHz, bool transmit = false);
+    void setResponse(const QVector<double>& db, double startHz, double stepHz);
+    const QVector<float>& displayedTraceForTest() const { return m_displayTrace; }
+    const QVector<float>& averageForTest() const { return m_avgLine; }
+    bool movingForTest() const { return m_frameTimer.isActive(); }
+    bool hasMiniTrace() const { return m_hasMiniTrace; }
+    bool showResponse() const { return m_showResponse; }
+    void setShowResponse(bool on) { m_showResponse = on; }
+    int sourceSlice() const { return m_sourceSlice; }
+    void setSourceSlice(int id);
+
     int  span() const { return m_spanHz; }
 
     void setFilter(int low, int high);
@@ -209,6 +228,8 @@ public:
 #endif
 
 signals:
+    void sourceSliceChanged();
+    void editRequested();
     // Beim Ziehen einer Kante. Die Breite darf sich aendern.
     void filterChanged(int low, int high);
 
@@ -222,6 +243,7 @@ protected:
 #ifdef NEREUS_METER_GPU
     void resizeEvent(QResizeEvent* ev) override;
 #endif
+    void mouseDoubleClickEvent(QMouseEvent* ev) override;
     void mousePressEvent(QMouseEvent* ev) override;
     void mouseMoveEvent(QMouseEvent* ev) override;
     void mouseReleaseEvent(QMouseEvent* ev) override;
@@ -245,7 +267,24 @@ private:
     QString m_label{QStringLiteral("RX1")};
     QColor  m_accent;
     double  m_vfoHz{0.0};
+    bool m_hasMiniTrace{false};
+    bool m_miniTransmit{false};
+    QString traceLabel() const;
+    bool m_showResponse{false};
+    int m_sourceSlice{-1};
+    QVector<double> m_response;
+    double m_responseStart{0};
+    double m_responseStep{0};
     QVector<float> m_trace;
+    // A presentation copy only. No interpolated bin feeds the analyzer,
+    // the asymmetric attack/release filter, or the reference line.
+    QVector<float> m_displayTrace;
+    QTimer m_frameTimer;
+    QElapsedTimer m_stepClock;
+    QElapsedTimer m_lastTrace;
+    void advanceDisplay();
+    void requestTracePaint();
+    void advanceAverage();
     /// Traeger Mittelwert — die blasse Bezugslinie, siehe paintEvent.
     QVector<float> m_avgLine;
     int     m_spanHz{10000};
@@ -352,6 +391,7 @@ private:
     void paintDbLabels(QPainter& p);
     void paintTrace(QPainter& p);
     void paintOver(QPainter& p);
+    void paintResponse(QPainter& p, const QRect& plot);
     bool dbLabelShown(int k, int textHeight) const;
     int  dbLabelValue(int k) const;
     Frame m_frame;

@@ -223,7 +223,7 @@
         {
             "kind": "i64",
             "name": "stationTciVersion",
-            "value": 2
+            "value": 3
         },
         {
             "kind": "i64",
@@ -607,6 +607,26 @@
         {
             "kind": "i64",
             "name": "txSsbModMonitorVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "zeroBeatVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "hfAutoVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "audioToolsVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "usbBcdVersion",
             "value": 1
         },
         {
@@ -2404,6 +2424,34 @@
         {
             "arguments": [
                 {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "spotIndex",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "call",
+                    "optional": false
+                },
+                {
+                    "kind": "f64",
+                    "name": "hz",
+                    "optional": false
+                }
+            ],
+            "capability": "stationTciVersion",
+            "capabilityVersion": 3,
+            "minMinor": 11,
+            "verb": "notifyStationSpotClick"
+        },
+        {
+            "arguments": [
+                {
                     "kind": "bool",
                     "name": "enabled",
                     "optional": false
@@ -3501,6 +3549,19 @@
                     "kind": "i64",
                     "name": "sliceId",
                     "optional": false
+                }
+            ],
+            "capability": "zeroBeatVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "zeroBeat"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
                 },
                 {
                     "kind": "bool",
@@ -4467,6 +4528,58 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "station.settingsExport.cancel"
+        },
+        {
+            "arguments": [
+            ],
+            "capability": "hfAutoVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "hfAuto.read"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "channel",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "flags",
+                    "optional": false
+                }
+            ],
+            "capability": "audioToolsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "audioTools.read"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "token",
+                    "optional": false
+                }
+            ],
+            "capability": "audioToolsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "audioTools.resetGuards"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "request",
+                    "optional": false
+                }
+            ],
+            "capability": "usbBcdVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "usbBcd.adapter"
         }
     ],
     "limits": {
@@ -10999,6 +11112,7 @@
             "MultimeterDelayMs",
             "NetworkWatchdogEnabled",
             "LimitFiltersToSidebands",
+            "ZeroBeatRIT",
             "MoxTimeOutEnabled",
             "MoxTimeOutSeconds",
             "PingTimeOutEnabled",
@@ -11030,6 +11144,8 @@
             "Snb",
             "Rade",
             "filters/",
+            "NewSlice/",
+            "AudioTools/",
             "DisplayGridMax_",
             "DisplayGridMin_"
         ]

@@ -1332,6 +1332,13 @@ void RXAGetaSipF(int channel, float* out, int size);
 void TXAGetaSipF(int channel, float* out, int size);
 
 void SetTXAEQRun(int channel, int run);
+// Local WDSP extensions in RXA.c, eq.c and siphon.c.
+void NereusSetRxEqPosition(int channel, int late);
+unsigned int NereusRequestRxPeaks(int channel, double* peaks);
+unsigned int NereusAudioFrame(int channel, int tx, float* samples, int size, int* rate);
+void NereusRxEqProfile(int channel, int nfreqs, double* f, double* g, double* q);
+// third_party/wdsp/src/eq.c:656
+void SetRXAEQRun(int channel, int run);
 
 // TX EQ DSP-tier setters — Phase 3M-3a-i Task B-1.
 // These reallocate the EQ impulse response and (eq.c:750-828 [v2.10.3.13])

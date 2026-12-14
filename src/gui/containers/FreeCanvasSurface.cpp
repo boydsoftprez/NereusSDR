@@ -1,10 +1,20 @@
 // no-port-check: NereusSDR-original native QWidget placement and geometry gestures.
 // Modification history (NereusSDR):
+//   2026-12-12 - Keep empty native children hidden until resized.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-10 - setScale: Scale to Window shows the objects scaled; their
+//                 rects stay in the layout's own units and a drag is
+//                 converted back to them. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-07 - Each object's header and resize corner ask for a native
 //                 window on macOS with native siblings off, so they stay
 //                 above the object's native meter view
 //                 (stackAboveNativeViews, PR 844). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-04 - Text overlays and spacers are moved by their body on a free
+//                 canvas; buttons and meters keep the header/grip, and the
+//                 body cursor follows the container Lock. Joe Torrey (WD5Y),
+//                 AI-assisted via OpenCode.
 //   2026-10-08 - Workspace preview only: the header's hide button hides the
 //                 entry or container (Containers > Hidden brings it back).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -152,7 +162,9 @@ void FreeCanvasSurface::project(const ContainerDocument& document,const QHash<QS
         const QSize hint=(view->property("freeCanvasHint").isValid()?view->property("freeCanvasHint").toSize():view->sizeHint()).expandedTo(QSize(320,80));
         if(m_active!=entry.id) {leaf.rect=entry.freeCanvasRect().value_or(QRectF(0,fallbackY,hint.width(),hint.height()));}
         fallbackY=leaf.rect.bottom()+kMargin;
-        view->setVisible(entry.visible && (!view->property("freeCanvasEffectiveVisible").isValid() || view->property("freeCanvasEffectiveVisible").toBool()));
+        // Keep the requested visibility separate from suppression of empty native views.
+        const QVariant effective=view->property("freeCanvasEffectiveVisible");
+        leaf.requestedVisible=entry.visible && (!effective.isValid() || effective.toBool());
     }
     placeViews();updateReveal();
 }
@@ -161,7 +173,7 @@ void FreeCanvasSurface::placeViews() {
     for(const auto& leaf:std::as_const(m_leaves)) {bounds=bounds.united(leaf.rect);}
     if(m_active.isEmpty()) {m_origin=QPointF(kMargin-qMin(0.,bounds.left()),kMargin-qMin(0.,bounds.top()));}
     m_logicalExtent=QSizeF(qMax(40.,bounds.right()+m_origin.x()+kMargin),qMax(40.,bounds.bottom()+m_origin.y()+kMargin));
-    m_extent=m_logicalExtent;
+    m_extent=m_logicalExtent*m_scale;
     setMinimumSize(pixels(m_extent.width()),pixels(m_extent.height()));
     auto ids=m_leaves.keys();
     std::sort(ids.begin(),ids.end(),[this](const QString& a,const QString& b){
@@ -169,13 +181,19 @@ void FreeCanvasSurface::placeViews() {
     });
     for(const QString& id:ids) {
         auto& leaf=m_leaves[id];if(!leaf.view) {continue;}
-        const QRect rect(pixels(leaf.rect.x()+m_origin.x()),pixels(leaf.rect.y()+m_origin.y()),qMax(0,pixels(leaf.rect.width())),qMax(0,pixels(leaf.rect.height())));
+        const QRect rect(pixels((leaf.rect.x()+m_origin.x())*m_scale),pixels((leaf.rect.y()+m_origin.y())*m_scale),qMax(0,pixels(leaf.rect.width()*m_scale)),qMax(0,pixels(leaf.rect.height()*m_scale)));
+        // Windows may give even a hidden native child a nonempty fallback
+        // size. Keep its empty projection for the bounds and resize corner.
+        if(rect.isEmpty()) {leaf.view->hide();}
         leaf.view->setGeometry(rect);
-        leaf.placed=leaf.view->geometry();leaf.putBacks=0;
+        if(!rect.isEmpty()) {leaf.view->setVisible(leaf.requestedVisible);}
+        leaf.placed=rect.isEmpty()?rect:leaf.view->geometry();leaf.putBacks=0;
     }
     syncPresentation();queuePresentationSync();
 }
-QRect FreeCanvasSurface::projectedBoundary(QWidget* view) const {
+QRect FreeCanvasSurface::projectedBoundary(const Leaf& leaf) const {
+    if(leaf.placed.isEmpty()) {return leaf.placed;}
+    QWidget* view=leaf.view.data();
     if(view->isVisibleTo(this)) {
         QWindow* window=view->windowHandle();QWidget* nativeParent=view->nativeParentWidget();
         if(window && window->isVisible() && nativeParent) {
@@ -193,7 +211,7 @@ void FreeCanvasSurface::syncPresentation() {
     // From the laid-out extent, not the last sync's: a boundary that was
     // larger earlier (a native window before its geometry settles) must not
     // keep the canvas larger once the view is back where it belongs.
-    QSize extent(pixels(m_logicalExtent.width()),pixels(m_logicalExtent.height()));
+    QSize extent(pixels(m_logicalExtent.width()*m_scale),pixels(m_logicalExtent.height()*m_scale));
     auto ids=m_leaves.keys();
     std::sort(ids.begin(),ids.end(),[this](const QString& a,const QString& b){return m_leaves[a].order==m_leaves[b].order?a<b:m_leaves[a].order<m_leaves[b].order;});
     for(const QString& id:ids) {
@@ -205,12 +223,13 @@ void FreeCanvasSurface::syncPresentation() {
         if(!leaf.placed.isNull() && leaf.view->pos()!=leaf.placed.topLeft() && leaf.putBacks<kMaxPutBacks) {
             ++leaf.putBacks;leaf.view->move(leaf.placed.topLeft());
         }
-        const QRect rect=projectedBoundary(leaf.view);leaf.view->raise();
+        const QRect rect=projectedBoundary(leaf);leaf.view->raise();
         // The extent grows by the widget's own geometry, which is set
         // synchronously here: the native window's can still be settling, so
         // reading it made the minimum depend on timing.
-        const QRect placed=leaf.view->geometry();
-        extent=extent.expandedTo(QSize(placed.x()+placed.width()+kMargin,placed.y()+placed.height()+kMargin));
+        const QRect placed=leaf.placed.isEmpty()?leaf.placed:leaf.view->geometry();
+        const int margin=pixels(kMargin*m_scale);
+        extent=extent.expandedTo(QSize(placed.x()+placed.width()+margin,placed.y()+placed.height()+margin));
         const bool visible=leaf.view->isVisibleTo(this) && leaf.rect.width()>0 && leaf.rect.height()>0;
         if(WorkspacePreview::enabled()) {
             // Workspace preview: header and corner inside the bounds, shown
@@ -225,6 +244,8 @@ void FreeCanvasSurface::syncPresentation() {
         }
         leaf.grip->setCursor(m_document.lockItemPositions?Qt::ArrowCursor:Qt::OpenHandCursor);
         leaf.corner->setCursor(m_document.lockItemPositions?Qt::ArrowCursor:Qt::SizeFDiagCursor);
+        // A text overlay or spacer is moved by its body, so its own cursor
+        // has to follow the same lock state as the grip and corner.
         if(leaf.view && leaf.view->property("canvasBodyDrag").toBool()) {
             leaf.view->setCursor(m_document.lockItemPositions?Qt::ArrowCursor:Qt::OpenHandCursor);
         }
@@ -233,7 +254,11 @@ void FreeCanvasSurface::syncPresentation() {
     m_extent=QSizeF(extent);setMinimumSize(extent);
 }
 QRectF FreeCanvasSurface::logicalRect(const QString& id) const {return m_leaves.value(id).rect;}
-QRect FreeCanvasSurface::entryBoundary(const QString& id) const {const auto leaf=m_leaves.value(id);return leaf.view?projectedBoundary(leaf.view):QRect();}
+QRect FreeCanvasSurface::entryBoundary(const QString& id) const {const auto leaf=m_leaves.value(id);return leaf.view?projectedBoundary(leaf):QRect();}
+void FreeCanvasSurface::setScale(double scale) {
+    if(!(scale>0.) || std::abs(scale-m_scale)<1e-6) {return;}
+    m_scale=scale;placeViews();
+}
 int FreeCanvasSurface::contentHeight() const {return pixels(m_extent.height());}
 void FreeCanvasSurface::selectEntry(const QString& id) {m_selected=id;updateReveal();}
 void FreeCanvasSurface::updateReveal(const QString& hover) {
@@ -265,7 +290,7 @@ QString FreeCanvasSurface::hoverAt(const QPoint& position) const {
     const int left=WorkspacePreview::enabled()?0:-kGripWidth;
     const int extra=WorkspacePreview::enabled()?0:kCornerSize;
     auto ids=m_leaves.keys();std::sort(ids.begin(),ids.end(),[this](const QString& a,const QString& b){return m_leaves[a].order==m_leaves[b].order?a>b:m_leaves[a].order>m_leaves[b].order;});
-    for(const QString& id:ids) {const auto& leaf=m_leaves[id];if(leaf.view && leaf.view->isVisibleTo(this) && projectedBoundary(leaf.view).adjusted(left,0,extra,extra).contains(position)) {return id;}}
+    for(const QString& id:ids) {const auto& leaf=m_leaves[id];if(leaf.view && leaf.view->isVisibleTo(this) && projectedBoundary(leaf).adjusted(left,0,extra,extra).contains(position)) {return id;}}
     return {};
 }
 void FreeCanvasSurface::mouseMoveEvent(QMouseEvent* event) {
@@ -385,7 +410,8 @@ bool FreeCanvasSurface::eventFilter(QObject* watched,QEvent* event) {
         }
     }
     if(event->type()==QEvent::MouseMove && m_active==id) {
-        auto* mouse=static_cast<QMouseEvent*>(event);const QPointF delta=mouse->globalPosition()-m_press;
+        // Scale to Window: the pointer moves in shown pixels; the rect is logical.
+        auto* mouse=static_cast<QMouseEvent*>(event);const QPointF delta=(mouse->globalPosition()-m_press)/m_scale;
         for(const QString& gid:(m_group.isEmpty()?QStringList{id}:m_group)) {
             const QRectF original=m_groupOriginal.value(gid,logicalRect(gid));QRectF rect=original;
             if(m_resizing && gid==id) {

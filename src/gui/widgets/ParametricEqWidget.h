@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 — Preserve the press frequency during vertical point drags
+//                 (#173). J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-02 — Native editor presentation, width gestures and exact runtime
 //                 snapshots by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-04-30 — Reimplemented in C++20/Qt6 for NereusSDR by
@@ -192,6 +194,7 @@ public:
     // addition; the samples come from the channel's read-only audio tap.
     void setSpectrumVisible(bool on);
     bool spectrumVisible() const { return m_spectrumVisible; }
+    void setSpectrumBins(const QVector<float>& values, double sampleRateHz);
     void setSpectrumSamples(const std::vector<float>& samples, double sampleRateHz);
     /// Peak-hold trace over the live overlay: each bin keeps its highest
     /// reading and falls at this rate (dB/s). Off clears the held trace.
@@ -202,6 +205,7 @@ public:
     /// Measured audio floor from the last live spectrum: the 10th percentile
     /// of its dBFS bins. -400 when no spectrum has been drawn.
     double spectrumFloorMeasuredDb() const;
+    double spectrumPeakDb() const;
     /// Bottom of the spectrum scale in dBFS (the top is always 0 dBFS).
     void setSpectrumFloorDb(int dbfs);
 
@@ -372,9 +376,9 @@ private:
     int m_minimumPlotRight = 0;
     int m_widthDragSide = 0;
     int m_widthDragBandId = -1;
-    QPoint m_widthPressPosition;
+    QPoint m_dragPressPosition;
     double m_widthPressQ = 4.0;
-    double m_widthPressHz = 0.0;
+    double m_dragPressHz = 0.0;  // Exact band center for a point, pointer Hz for a width handle.
     double m_widthPressHalfWidth = 0.0;
     bool m_editGestureStarted = false;
 

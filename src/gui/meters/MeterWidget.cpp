@@ -7,6 +7,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Animate ANAN needles between measured readings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-10 - QRhi initialize and first frame also restart the workspace
+//                 switch cover's quiet period (WorkspaceSwitchCover). Brian
+//                 Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-04 - QRhi initialize, release and first frame report to
 //                 ProfileSwitchTrace during a timed profile switch.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -166,6 +171,7 @@ mw0lge@grange-lane.co.uk
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/containers/ContainerContentRegistry.h"
 #include "gui/containers/ProfileSwitchTrace.h"
+#include "gui/containers/WorkspaceSwitchCover.h"
 #include "gui/containers/LegacyContainerImporter.h"
 #include "MeterItem.h"
 #include "core/LogCategories.h"
@@ -350,6 +356,12 @@ void MeterWidget::addItem(MeterItem* item)
         item->setParent(this);
     }
     m_items.append(item);
+    if (auto* face = qobject_cast<CompositePresetItem*>(item)) {
+        disconnect(face, &CompositePresetItem::needleMoved, this, nullptr);
+        connect(face, &CompositePresetItem::needleMoved, this, [this, face]() {
+            if (isVisible()) { invalidatePresentation(face); }
+        });
+    }
     // Rotor control plan Task 5: the rotor's heading arrives outside the
     // meter poller; the dial asks to be repainted.
     if (auto* rotator = qobject_cast<RotatorItem*>(item)) {
@@ -1810,6 +1822,7 @@ void MeterWidget::initialize(QRhiCommandBuffer* cb)
         if (m_rhiInitialized) {
             ProfileSwitchTrace::meterInitialized(initTimer.nsecsElapsed() / 1.0e6);
             m_traceFirstRenderPending = true;
+            WorkspaceSwitchCover::noteGpuActivity();
         }
     });
 
@@ -2021,6 +2034,7 @@ void MeterWidget::render(QRhiCommandBuffer* cb)
     if (m_traceFirstRenderPending) {
         m_traceFirstRenderPending = false;
         ProfileSwitchTrace::meterFirstRender();
+        WorkspaceSwitchCover::noteGpuActivity();
     }
 }
 

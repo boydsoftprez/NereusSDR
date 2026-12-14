@@ -42,6 +42,12 @@
 //                it runs (CI: SIGSEGV in tst_level_calibration_run on
 //                Linux). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
+//   2026-12-07 - zeroBeat() calls ZeroBeat::findPeakHz and ZeroBeat::deltaHz
+//                (src/core/ZeroBeat.cpp), the same search the zero beat
+//                action uses; behaviour unchanged. Simo (IU3QEZ),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-12 - Guard both spectrum measurements against unusable
+//                power. J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 // =================================================================
 
 // --- From console.cs ---
@@ -100,11 +106,13 @@
 // Migrated to VS2026 - 18/12/25 MW0LGE v2.10.3.12
 
 #include "core/LevelCalibrationRun.h"
+#include "core/ZeroBeat.h"
 
 #include <QTimer>
 
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace NereusSDR {
 
@@ -369,24 +377,18 @@ void LevelCalibrationRun::zeroBeat()
     }
     const int fft = int(s->binsLinear.size());
     const double hzPerBucket = s->sampleRateHz / double(fft);
-    const int zeroBucket = centreBin(*s);
-    const int loBucket = int(m_host->filterLowHz() / hzPerBucket) + zeroBucket;
-    const int hiBucket = int(m_host->filterHighHz() / hzPerBucket) + zeroBucket;
-    //MW0LGE_21d belts and braces
-    if (loBucket < 0 || hiBucket > fft - 1) {
+    // The search is ZeroBeat::findPeakHz, shared with the zero beat action;
+    // it returns nothing where the loop below used to return (the
+    // //MW0LGE_21d belts and braces bounds check).
+    const std::optional<int> peakHz = ZeroBeat::findPeakHz(
+        s->binsLinear, hzPerBucket, centreBin(*s), m_host->filterLowHz(), m_host->filterHighHz());
+    if (!peakHz) {
         return;
     }
-    double maxVal = std::numeric_limits<double>::lowest();
-    int maxBucket = 0;
-    for (int i = loBucket; i <= hiBucket; ++i) {
-        const double magSqr = s->binsLinear[i];
-        if (magSqr > maxVal) {
-            maxBucket = i;
-            maxVal = magSqr;
-        }
-    }
-    const int peakHz = int((maxBucket - zeroBucket) * hzPerBucket);
-    m_host->setFrequencyHz(m_host->frequencyHz() + peakHz);
+    // AM: delta_hz = peak_hz (console.cs:36167-36171).
+    m_host->setFrequencyHz(m_host->frequencyHz()
+                           + ZeroBeat::deltaHz(DSPMode::AM, *peakHz, 0,
+                                               m_host->filterLowHz(), m_host->filterHighHz()));
 }
 
 // One SnapSpectrum pass of console.cs 9953-9960 (logPower: sum of dB) or
@@ -473,7 +475,9 @@ void LevelCalibrationRun::buildSteps()
             }
         }
         avgmag /= m_searchOffset * 2.0;
-        if ((maxsumsq - avgmag) < kMinPeakOverNoiseDb) {
+        // Zero power in the log sum makes the average -infinity, so
+        // even silence can otherwise pass the signal-to-noise check.
+        if (!std::isfinite(avgmag) || (maxsumsq - avgmag) < kMinPeakOverNoiseDb) {
             m_failure = weakSignalMessage();
             return;
         }
@@ -538,6 +542,12 @@ void LevelCalibrationRun::buildSteps()
             if (m_sum[size_t(i)] > maxsumsq) {
                 maxsumsq = m_sum[size_t(i)];
             }
+        }
+        // The signal can disappear after the initial search. Never
+        // turn log10(0) into a saved infinite display correction.
+        if (!std::isfinite(maxsumsq) || maxsumsq <= 0.0) {
+            m_failure = weakSignalMessage();
+            return;
         }
         const float avg2 = 10.0f * float(std::log10(
             maxsumsq / kIterations / std::pow(double(m_fftSize), 2.0)));

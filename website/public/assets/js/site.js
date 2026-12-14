@@ -159,7 +159,7 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* Latest release from GitHub. The page ships with v2026.11.1 baked in and */
+  /* Latest release from GitHub. The page ships with a complete set and  */
   /* only switches when every download link can be matched.              */
   /* ------------------------------------------------------------------ */
 
@@ -169,18 +169,15 @@
   var DOWNLOAD_PATH = '/' + REPO + '/releases/download/';
   var DOWNLOAD_PREFIX = 'https://github.com' + DOWNLOAD_PATH;
 
-  // The URL must also be in the form the browser will use, so no ../,
-  // encoded dot or backslash can resolve it to another path.
-  function isReleaseDownload(u) {
-    if (typeof u !== 'string' || u.indexOf(DOWNLOAD_PREFIX) !== 0) {
-      return false;
+  function isOlderTag(tag, current) {
+    var candidate = tag.slice(1).split('.').map(Number);
+    var baked = current.slice(1).split('.').map(Number);
+    for (var i = 0; i < candidate.length; i++) {
+      if (candidate[i] !== baked[i]) {
+        return candidate[i] < baked[i];
+      }
     }
-    try {
-      var parsed = new URL(u);
-      return parsed.href === u && parsed.pathname.indexOf(DOWNLOAD_PATH) === 0;
-    } catch (e) {
-      return false;
-    }
+    return false;
   }
 
   function readCache() {
@@ -220,17 +217,29 @@
     if (!rel || !/^v\d+\.\d+\.\d+$/.test(rel.tag) || !Array.isArray(rel.assets)) {
       return;
     }
+    // A deployment can serve this script with older HTML whose Core
+    // downloads lack data-asset. Leave the complete static set intact.
+    if (document.querySelector('a[href^="' + DOWNLOAD_PREFIX + '"]:not([data-asset])')) {
+      return;
+    }
+    // A browser tab can retain the previous release during a deployment.
+    var current = document.querySelector('[data-release-version]');
+    if (current && isOlderTag(rel.tag, current.textContent.trim())) {
+      return;
+    }
+    var plain = rel.tag.slice(1);
     var links = document.querySelectorAll('[data-asset]');
     var matches = [];
     for (var i = 0; i < links.length; i++) {
       var suffix = links[i].getAttribute('data-asset');
+      // Match the entire canonical URL, including the tag. Dependency
+      // source archives also end in source.tar.gz.
+      var name = suffix.endsWith('.deb') ? 'nereusd_' + plain + '_' + suffix :
+        'NereusSDR-' + plain + '-' + suffix;
+      var expected = DOWNLOAD_PREFIX + rel.tag + '/' + name;
       var found = null;
       for (var j = 0; j < rel.assets.length; j++) {
-        var n = rel.assets[j].n;
-        // Match this product and version; dependency source archives share
-        // the source.tar.gz suffix. External URLs still count as not found.
-        if ((n === suffix || n === 'NereusSDR-' + rel.tag.slice(1) + '-' + suffix) &&
-            isReleaseDownload(rel.assets[j].u)) {
+        if (rel.assets[j].n === name && rel.assets[j].u === expected) {
           found = rel.assets[j];
           break;
         }
@@ -245,7 +254,6 @@
       matches.push([links[i], found]);
     }
 
-    var plain = rel.tag.slice(1);
     matches.forEach(function (m) {
       var a = m[0];
       var asset = m[1];

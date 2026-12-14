@@ -41,6 +41,9 @@
 //                 workspace look on Linux), so that row is required to
 //                 show, stacked or not.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-07 - The Calibration tab's DIY voltage and current group (PR
+//                 840) sits beside Volts/Amps at its own height.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include <algorithm>
 
@@ -1367,13 +1370,14 @@ private slots:
         QGroupBox* diagnostic = group(QStringLiteral("HPSDR Freq Cal Diagnostic"));
         QGroupBox* txDisplay = group(QStringLiteral("TX Display Cal"));
         QGroupBox* voltsAmps = group(QStringLiteral("Volts/Amps Calibration"));
-        QVERIFY(freqCal && levelCal && diagnostic && txDisplay && voltsAmps);
+        QGroupBox* diy = group(QStringLiteral("DIY voltage and current calibration"));
+        QVERIFY(freqCal && levelCal && diagnostic && txDisplay && voltsAmps && diy);
 
         // Each group is as tall as its content needs at its width.
         const auto need = [](const QGroupBox* g) {
             return g->hasHeightForWidth() ? g->heightForWidth(g->width()) : g->sizeHint().height();
         };
-        for (const QGroupBox* g : {freqCal, levelCal, diagnostic, txDisplay, voltsAmps}) {
+        for (const QGroupBox* g : {freqCal, levelCal, diagnostic, txDisplay, voltsAmps, diy}) {
             QVERIFY2(g->height() == need(g),
                      qPrintable(QStringLiteral("%1 is %2 px tall and needs %3")
                                     .arg(g->title()).arg(g->height()).arg(need(g))));
@@ -1391,8 +1395,12 @@ private slots:
         QCOMPARE(diagnostic->y(), freqCal->y());
         QCOMPARE(txDisplay->y() - (diagnostic->geometry().bottom() + 1),
                  levelCal->y() - (freqCal->geometry().bottom() + 1));
-        // What is left of the page is under Volts/Amps.
+        // The DIY group sits beside Volts/Amps, both at the top of their
+        // row; what is left of the page is under them.
+        QCOMPARE(diy->y(), voltsAmps->y());
+        QVERIFY(diy->x() > voltsAmps->geometry().right());
         QVERIFY(voltsAmps->geometry().bottom() < page->height());
+        QVERIFY(diy->geometry().bottom() < page->height());
 
         // Level Cal ends under its progress bar: no empty row for a
         // message it does not have.

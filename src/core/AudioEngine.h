@@ -1350,6 +1350,10 @@ public:
     // Task 9 moved that tap here from RxDspWorker, where it forked slice
     // A's demod output alone; see the note at the bottom of RxDspWorker's
     // drain loop.
+    void setRxDiagnosticContext(std::function<QString(int)> context);
+    void scheduleRxTuningDiagnostic();
+    bool rxDiagnosticsEnabled() const { return m_rxDiagnosticsEnabled; }
+    void recordWdspInputPeak(int sliceId, float peak);
     void rxBlockReady(int sliceId, const float* samples, int frames);
 
     /// The peak (linear, 0..1) of the slice's most recent receive block:
@@ -1946,6 +1950,19 @@ private:
     // Slice control plan Task 6: 64 bits, the AF level's float in the high
     // half.
     std::array<std::atomic<quint64>, kMaxSliceAudioViews> m_sliceAudioViews{};
+
+    // RX diagnostic snapshots: upper 32 bits count blocks, lower bits
+    // hold the largest absolute peak in millionths of full scale.
+    static void measureRxAudio(std::atomic<quint64>& snapshot, const float* samples, int count);
+    static void recordRxDiagnosticPeak(std::atomic<quint64>& snapshot, float peak);
+    void logRxAudioDiagnostics();
+    // Read once at construction, never look up the environment in a callback.
+    const bool m_rxDiagnosticsEnabled = qEnvironmentVariableIntValue("NEREUS_RX_DIAGNOSTICS") == 1;
+    QTimer* m_rxTuningDiagnosticTimer{nullptr};
+    std::function<QString(int)> m_rxDiagnosticContext;
+    std::array<std::atomic<quint64>, kMaxSliceAudioViews> m_wdspInputDiagnostics{};
+    std::array<std::atomic<quint64>, kMaxSliceAudioViews> m_wdspAudioDiagnostics{};
+    std::atomic<quint64> m_speakerMixDiagnostics{0};
     // Receive leveler: the packed RxLevelerParams per slice id (main thread
     // writes, audio thread reads) and the leveler itself, audio thread only
     // (its gain reading is atomic).

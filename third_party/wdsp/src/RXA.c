@@ -38,6 +38,11 @@ warren@pratt.one
 // stages that ran in it (rxa_nr_stages) and an NNR limit the worker applied
 // inside it (rxa_nr_limit_bits). The stages, their order and their
 // parameters are unchanged.
+//
+// 2026-12-12 (J.J. Boyd KG4VCF, AI-assisted via OpenAI Codex): inspect
+// the output of NR before applying optional late EQ. Measure the EQ output
+// separately so the two taps describe distinct stages of the receive path.
+// Preserve invalid readings so Audio Chain can reject the measurement.
 
 #include "comm.h"
 
@@ -87,9 +92,57 @@ static void rxa_probe (int channel, int index, const double* buf)
 	rxa_probe_peak[channel][index] = peak;
 }
 
+// NereusSDR 2026-12-11, J.J. Boyd (KG4VCF) with Codex. The worker owns
+// csDSP for the block (main.c:49-62). Only inspect a block on demand.
+// Each stage uses the length of its own buffer, including the resampler.
+static struct {
+    int lateEq;
+    int requested;
+    unsigned int sequence;
+    double peaks[5];
+} rxView[MAX_CHANNELS];
+
+static double viewPeak (const double* data, int count)
+{
+    double peak = 0.0;
+    for (int i = 0; i < count * 2; ++i) {
+        double value = fabs (data[i]);
+        // A NaN loses every peak comparison, even against digital silence.
+        // AudioTools::poll requires a finite reading from every stage.
+        if (!isfinite (value)) { return value; }
+        if (value > peak) { peak = value; }
+    }
+    return peak;
+}
+
+PORT
+void NereusSetRxEqPosition (int channel, int late)
+{
+    // WD5Y's receive EQ placement is rxa[].eq_position (SetRXAEQPosition in
+    // eq.c). The upstream Audio Chain control drives the same stage, so it
+    // sets that one field rather than a second placement flag.
+    if (channel < 0 || channel >= MAX_CHANNELS) return;
+    EnterCriticalSection (&ch[channel].csDSP);
+    rxView[channel].lateEq = late;
+    rxa[channel].eq_position = late ? 1 : 0;
+    LeaveCriticalSection (&ch[channel].csDSP);
+}
+
+PORT
+unsigned int NereusRequestRxPeaks (int channel, double* peaks)
+{
+    EnterCriticalSection (&ch[channel].csDSP);
+    memcpy (peaks, rxView[channel].peaks, sizeof rxView[channel].peaks);
+    unsigned int sequence = rxView[channel].sequence;
+    rxView[channel].requested = 1;
+    LeaveCriticalSection (&ch[channel].csDSP);
+    return sequence;
+}
+
 void create_rxa (int channel)
 {
 	int probe;
+    memset (&rxView[channel], 0, sizeof rxView[channel]);
 	rxa[channel].mode = RXA_LSB;
 	for (probe = 0; probe < RXA_PROBE_COUNT; probe++)
 		rxa_probe_peak[channel][probe] = 0.0f;
@@ -784,6 +837,12 @@ void xrxa (int channel)
 		xemnr     (rxa[channel].emnr.p,       0  );
 	}
 	xnnrbypout(rxa[channel].nnrbypass.p);
+	// NereusSDR: the pre-NR reading for Audio Chain's stage 0. WD5Y's probe 0
+	// above measures the same boundary when the bypass is off; this one also
+	// has a value when the receive chain is on the bypass path.
+	if (rxView[channel].requested) {
+		rxView[channel].peaks[0] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
+	}
 	{
 		const long long nr_start = WdspNrCallStart ();
 		const int nr_stages = rxa_nr_stages (channel, 0);
@@ -802,9 +861,15 @@ void xrxa (int channel)
 	{
 		xeqp      (rxa[channel].eqp.p            );
 		rxa_probe (channel, 6, rxa[channel].midbuff);
+		if (rxView[channel].requested) {
+			rxView[channel].peaks[1] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
+		}
 	}
 	xwcpagc       (rxa[channel].agc.p            );
 	rxa_probe     (channel, 3, rxa[channel].midbuff);
+	if (rxView[channel].requested) {
+		rxView[channel].peaks[2] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
+	}
 	xanf          (rxa[channel].anf.p,        1  );
 	xanr          (rxa[channel].anr.p,        1  );
 	xemnr         (rxa[channel].emnr.p,       1  );
@@ -822,6 +887,9 @@ void xrxa (int channel)
 	xbandpass     (rxa[channel].bp1.p,        1  );
 	rxa_probe     (channel, 5, rxa[channel].midbuff);
 	xmeter        (rxa[channel].agcmeter.p       );
+	if (rxView[channel].requested) {
+		rxView[channel].peaks[3] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
+	}
 	// Receive equalizer: Nereus's default is after NR and AGC, which keeps the
 	// NNR's noise estimate and AGC level off the operator's curve (that is what
 	// produced hiss when the EQ fed the NR stages and the AGC). Thetis's stock
@@ -831,6 +899,9 @@ void xrxa (int channel)
 	{
 		xeqp      (rxa[channel].eqp.p            );
 		rxa_probe (channel, 6, rxa[channel].midbuff);
+		if (rxView[channel].requested) {
+			rxView[channel].peaks[1] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
+		}
 	}
 	xsiphon       (rxa[channel].sip1.p,       0  );
 	xcbl          (rxa[channel].cbl.p            );
@@ -845,6 +916,11 @@ void xrxa (int channel)
 	xamsq         (rxa[channel].amsq.p           );
 	xresample     (rxa[channel].rsmpout.p        );
 	rxa_probe     (channel, 8, rxa[channel].outbuff);
+	if (rxView[channel].requested) {
+		rxView[channel].peaks[4] = viewPeak (rxa[channel].outbuff, ch[channel].dsp_outsize);
+		++rxView[channel].sequence;
+		rxView[channel].requested = 0;
+	}
 }
 
 void setInputSamplerate_rxa (int channel)

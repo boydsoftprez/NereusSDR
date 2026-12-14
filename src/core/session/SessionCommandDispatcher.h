@@ -86,6 +86,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07  Simo / IU3QEZ       Zero beat: the zeroBeat verb
+//                                    (zeroBeatVersion 1), a slice verb.
+//                                    AI-assisted via Anthropic Claude Code.
 //   2026-11-16: Recording plan Task 22: handleDsr, rewind sound's verbs.
 //   2026-11-16: Recording plan Task 23: handleDsrPast, the past picture's
 //               verbs. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
@@ -644,6 +647,7 @@ private:
     void handleResetRfKitError(const NereusSDR::SessionMessage& invoke);
     // R-R3-48 (stationTciVersion 1): the station's TCI switch and port.
     void handleSetStationTci(const NereusSDR::SessionMessage& invoke);
+    void handleStationSpotClick(const NereusSDR::SessionMessage& invoke);
     // Parity Task 23 (stationTciVersion 2): setStationTciOptions and
     // disconnectStationTciClient.
     void handleStationTciServer(const NereusSDR::SessionMessage& invoke);
@@ -760,6 +764,9 @@ private:
     // requestCancelLevelCalibration).
     void handleStartLevelCalibration(const NereusSDR::SessionMessage& invoke);
     void handleCancelLevelCalibration(const NereusSDR::SessionMessage& invoke);
+    // Zero beat (zeroBeatVersion 1): Thetis's zero beat on a slice
+    // (RadioModel::requestZeroBeat).
+    void handleZeroBeat(const NereusSDR::SessionMessage& invoke);
     // Parity Task 16 (dspInfoVersion 1): the filter graph's curve for a
     // slice's receiver (RadioModel::filterResponseForStation).
     void handleFilterResponse(const NereusSDR::SessionMessage& invoke);

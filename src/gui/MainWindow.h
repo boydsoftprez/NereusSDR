@@ -9,6 +9,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-08: roundtablePeekHostFor, rehomeRoundtablePeek: on a Blank
+//               Canvas the Roundtable inspector lives on the canvas. Brian
+//               Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-30: qrzPositionLookup(): the window's QRZ lookup for the Rotor
 //               panel and Turn beam on spots. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code (Opus 5.5).
@@ -417,6 +422,7 @@ class HotKeyStateFeed;
 class HotKeyDispatcher;
 class KeyboardRouter;
 class MainWindowHotKeyTargets;
+class AndromedaPanel;
 class ConnectionPanel;
 class SupportDialog;
 class WdspEngine;
@@ -1026,6 +1032,10 @@ private slots:
     SpectrumWidget* panHoldingRoundtableSlice(int sliceId) const;
     // Makes the one inspector this pan's, closing it on any other (a change of pan).
     void adoptRoundtablePeek(SpectrumWidget* pan);
+    // Where the inspector lives for this pan: the canvas on a Blank Canvas, else the pan.
+    QWidget* roundtablePeekHostFor(SpectrumWidget* pan) const;
+    // Closes an inspector whose home is no longer right (pan moved, canvas toggled).
+    void rehomeRoundtablePeek();
     // Ends the read of what the inspector was viewing, with no close.
     void releaseRoundtablePeekRead();
     void updateRoundtableInspectorSpot();
@@ -1428,7 +1438,7 @@ private slots:
     void reconcileMiniDisplays();
     void presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
                           const QVector<float>& waterfallDbm, double centreHz,
-                          double spanHz, bool transmit, bool advance);
+                          double spanHz, bool transmit, bool advance, bool freshTrace = true);
     void clearMiniSlice(int sliceId);
     void watchSlicesForContainers();
     SliceModel* containerSlice(const class ContainerWidget* container) const;
@@ -1472,6 +1482,7 @@ private slots:
     void pushSpectrumCalToPans();
 
 private:
+    friend class MiniDisplayTestAccess;
     friend class ImdPanelTestAccess;
     friend class MainWindowHotKeyTargets;
 #ifdef NEREUS_BUILD_TESTS
@@ -1679,6 +1690,7 @@ private:
     bool panShowsStream(const QString& panId, int streamIndex) const;
     /// The id of the pan a spectrum widget belongs to (empty for none).
     QString panIdOfSpectrum(const SpectrumWidget* sw) const;
+    bool updateBandZoom(SpectrumWidget* host, SliceModel* slice, bool selectRate);
     /// True for a slice this pan hosts on a stream it does not show. Such a
     /// slice is a flag and, off the span, its own edge marker there: it
     /// never moves the pan's view, VFO or DDC center.
@@ -1997,6 +2009,13 @@ private:
     // Lazy-constructed on first openPureSignalDialog() call; lives for the
     // lifetime of MainWindow.  Hidden on close, never destroyed.
     PsForm* m_psForm{nullptr};
+    // Container items holding an embedded PureSignal Bench
+    // (PureSignalBenchContent). Owned by their containers; a destroyed one
+    // reads null here.
+    QVector<QPointer<PsForm>> m_embeddedPsForms;
+    // The Tools > PureSignal window (when built) and every live embedded
+    // bench, for the IMD and two-tone display forwarding.
+    QVector<PsForm*> allPsForms();
     void refreshVfoLockBanner();
     QLabel* m_vfoLockBanner{nullptr};
     // R-R3-21: one Diversity dialog per window, kept across closes. It was
@@ -2019,6 +2038,9 @@ private:
     std::unique_ptr<KeyboardRouter> m_keyboardRouter;
     // Declared after the dispatcher, so its worker has stopped before that goes.
     std::unique_ptr<ControllerHost> m_controllerHost;
+    std::unique_ptr<AndromedaPanel> m_andromedaPanel;
+    void setupAndromedaPanel();
+    bool m_dispatchingPanelTune{false};
     std::unique_ptr<HotKeyStateFeed> m_hotKeyStateFeed;
     // After what it calls and reads, and reset first of them in ~MainWindow: a plugin's hold
     // has to go while the radio model can still hear it.
@@ -2835,6 +2857,17 @@ private:
     /// refused; see updateContainerWorkspaceNotice().
     QPointer<class StatusToast> m_containerWorkspaceNotice;
 
+    /// A program's key over TCI refused because this window does not have
+    /// transmit (JJ, 2026-12-06): one notice with a Take transmit button that
+    /// stays up while the program keeps asking, and goes when this window
+    /// takes transmit or the radio keys.
+    bool isProgramTransmitRefusal(const QString& reason) const;
+    void showProgramTransmitRefusal(const QString& reason, bool raiseToast);
+    void takeTransmitForProgram();
+    void closeProgramTransmitRefusal();
+    QPointer<class StatusToast> m_programTxRefusalToast;
+    QString m_programTxRefusalReason;
+
     /// Re-stack live toasts bottom-right, newest nearest the bar.
     /// Called on show, on close, and on move/resize.
     void restackToasts();
@@ -2851,6 +2884,8 @@ private:
     /// is parented to its pan's SpectrumWidget and dies with it when a layout
     /// switch retires the pan.
     QHash<QString, QPointer<class SpectrumOverlayPanel>> m_overlayPanels;
+    // Each B preset lends its tuning limit to one controlled slice at a time.
+    QHash<QString, QPointer<SliceModel>> m_bandViewTargets;
 
 
 

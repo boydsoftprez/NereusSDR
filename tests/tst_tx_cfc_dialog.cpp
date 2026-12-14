@@ -464,6 +464,49 @@ private slots:
         QCOMPARE(edited.postEq.q[1], 6.5);
     }
 
+    void verticalPostEqDragKeepsExactSharedFrequencies_data()
+    {
+        QTest::addColumn<bool>("crossAndReturn");
+        QTest::newRow("straight-up") << false;
+        QTest::newRow("back-to-press-x") << true;
+    }
+
+    void verticalPostEqDragKeepsExactSharedFrequencies()
+    {
+        QFETCH(bool, crossAndReturn);
+        TransmitModel tx;
+        CfcEditProfile original = pairedProfile(5);
+        // A saved pair can be closer than the spacing imposed on horizontal drags.
+        original.compression.frequenciesHz = {0, 4999.875, 5000.125, 7500, 10000};
+        original.postEq.frequenciesHz = original.compression.frequenciesHz;
+        original.postEq.gainsDb[1] = -18.0;
+        QVERIFY(tx.setCfcProfile(original));
+        TxCfcDialog dlg(&tx, nullptr);
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        dlg.liveUpdateChk()->setChecked(crossAndReturn);
+        ParametricEqWidget* post = dlg.postEqWidget();
+        constexpr int kIndex = 2;
+        const QPoint press = pointPosition(post, kIndex) + QPoint(3, 0);
+        const QPoint up = press - QPoint(0, 12);
+        QTest::mousePress(post, Qt::LeftButton, Qt::NoModifier, press);
+        QCOMPARE(post->selectedIndex(), kIndex);
+        if (crossAndReturn) {
+            QTest::mouseMove(post, QPoint(pointPosition(post, 3).x() + 12, up.y()));
+            QCOMPARE(post->selectedIndex(), 3);
+            const CfcEditProfile moved = tx.effectiveCfcProfile();
+            QCOMPARE(moved.compression.frequenciesHz, moved.postEq.frequenciesHz);
+            QVERIFY(moved.postEq.frequenciesHz[3] > 7500);
+        }
+        QTest::mouseMove(post, up);
+        QTest::mouseRelease(post, Qt::LeftButton, Qt::NoModifier, up);
+        QCOMPARE(post->selectedIndex(), kIndex);
+        const CfcEditProfile edited = tx.effectiveCfcProfile();
+        QVERIFY(edited.postEq.gainsDb[kIndex] > original.postEq.gainsDb[kIndex]);
+        QCOMPARE(edited.postEq.frequenciesHz, original.postEq.frequenciesHz);
+        QCOMPARE(edited.compression, original.compression);
+    }
+
     void resetsPreserveOtherGraphAndFrequencies()
     {
         RadioModel rm;

@@ -20,6 +20,8 @@
 //  Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Reflect a refused diversity request immediately.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-27 — Created for Phase 3F Sub-Epic G Task 4 (simplified,
 //                bench-minimum). NereusSDR-original code. J.J. Boyd
 //                (KG4VCF), with AI-assisted implementation via
@@ -275,9 +277,8 @@ void DiversityDialog::onEnableToggled(bool on)
 {
     if (auto* s = sliceA()) {
         s->setDiversityEnabled(on);
-        m_statusLabel->setText(on
-            ? QStringLiteral("Status: engaged (DDC0+DDC1 sync; BPF auto-bypass)")
-            : QStringLiteral("Status: idle"));
+        // Admission can synchronously roll this write back.
+        refreshFromSlice();
     }
 }
 

@@ -1449,6 +1449,19 @@ private slots:
         QFile::remove(path + QStringLiteral(".bak"));
     }
 
+    void clientDestroyedBeforeMediaController()
+    {
+        RadioModel remote(RadioModel::Role::Remote);
+        SettingsProxy proxy;
+        auto client = std::make_unique<StationClient>(&remote, &proxy);
+        RemoteMediaController media(client.get(), &remote, nullptr);
+
+        // QObject clears the client QPointer before destroyed() calls stop().
+        client.reset();
+        QVERIFY(!media.audioStatus().detailNegotiated);
+        QCOMPARE(media.audioStatus().microphoneFormat, RemoteAudioStatus{}.microphoneFormat);
+    }
+
     void crossDllSignalsResolveToTheirDeclaredMetadata()
     {
         const QMetaMethod ctun = QMetaMethod::fromSignal(&SpectrumWidget::ctunEnabledChanged);
@@ -11948,6 +11961,8 @@ private slots:
         const QList<QVariant>& rowShown = miniFrames.at(rowAt);
         QCOMPARE(rowShown.at(0).toInt(), sliceId);
         QVERIFY(rowShown.at(6).toBool()); // the waterfall advances
+        QVERIFY(!rowShown.at(7).toBool()); // no new trace to smooth
+        QVERIFY(miniFrames.at(wholeAt).at(7).toBool());
         const QVector<float> carried = rowShown.at(1).value<QVector<float>>();
         QCOMPARE(carried.size(), int(context.traceSamples));
         if (agreed) {

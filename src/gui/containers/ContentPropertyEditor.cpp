@@ -1,5 +1,12 @@
 // no-port-check: NereusSDR-original contextual draft property editor.
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - Classic dial finish availability.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-05 - Colour properties open Qt's colour dialog, not the macOS
+//                 panel, whose colour-space round trip lightened the colour.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-06 - Advanced bindings is disabled with its reason on a Phone/CW
 //                 panel copy (phcw.panel), which has no source of its own.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -91,6 +98,8 @@
 //   2026-10-20 - Integer and Color controls for declared content properties.
 //                 Brian Sutton, AI-assisted via xAI Grok.
 #include "ContentPropertyEditor.h"
+#include "DockPresentation.h"
+#include "gui/styles/WorkspacePreview.h"
 #include "ContainerSettingsDialog.h"
 #include "meter_property_editors/BaseItemEditor.h"
 #include "meter_property_editors/SignalTextItemEditor.h"
@@ -325,6 +334,8 @@ QString fieldLabel(QString key)
     if(key=="peakHoldColor") {return QObject::tr("Peak hold color");}
     if(key=="peakValueColor") {return QObject::tr("Peak value color");}
     if(key=="subNeedleColor") {return QObject::tr("Other needles color");}
+    if(key=="classicDial") {return QObject::tr("Classic dial");}
+    if (key == "smoothNeedles") { return QObject::tr("Smooth needles"); }
     if(key=="darkMode") {return QObject::tr("Dark mode");}
     if(key=="eyeScale") {return QObject::tr("Eye size");}
     if(key=="bezelScale") {return QObject::tr("Bezel size");}
@@ -507,7 +518,9 @@ QWidget* ContentPropertyEditor::declaredControl(const ContentProperty& p, QWidge
         hex=parsed.isValid()?parsed.name(QColor::HexRgb):QString::fromLatin1(Workspace::kAmberText);
         choose->setText(hex);
         connect(choose,&QPushButton::clicked,this,[this,choose,key=p.key,label=p.label]{
-            const QColor picked=QColorDialog::getColor(QColor(choose->text()),this,label);
+            // Qt's dialog: the macOS colour panel hands back a colour
+            // converted to the display's space (a lighter one) each time.
+            const QColor picked=QColorDialog::getColor(QColor(choose->text()),this,label,QColorDialog::DontUseNativeDialog);
             if(!picked.isValid()) {return;}
             const QString chosen=picked.name(QColor::HexRgb);
             choose->setText(chosen);
@@ -585,11 +598,18 @@ QWidget* ContentPropertyEditor::control(const QString& key,const QJsonValue& val
         connect(combo,&QComboBox::currentTextChanged,this,[this,key,channel](const QString& text){property(key,text,channel);});widget=combo;
     } else if(value.isBool()) {
         auto* check=new QCheckBox(this);check->setChecked(value.toBool());connect(check,&QCheckBox::toggled,this,[this,key,channel](bool v){property(key,v,channel);});widget=check;
-        // The ANAN face has no dark art: Dark mode stays visible, disabled,
-        // with the reason; a saved value is kept and shown.
         if(key=="darkMode") {
             const auto* face=qobject_cast<const CompositePresetItem*>(m_item.get());
-            if(face && !face->darkFaceArtAvailable()) {check->setEnabled(false);check->setToolTip(BaseItemEditor::noArtworkReason());}
+            if(face) {
+                const auto updateDark=[check](bool available) {
+                    check->setEnabled(available);
+                    check->setToolTip(available ? QString() : BaseItemEditor::noArtworkReason());
+                };
+                updateDark(face->darkFaceArtAvailable());
+                if(auto* classic=findChild<QCheckBox*>("classicDial")) {
+                    connect(classic,&QCheckBox::toggled,check,updateDark);
+                }
+            }
         }
     } else if(value.isDouble()) {
         const bool integral=key.endsWith("Ms") || QStringList{"rowHeight","faceHeight","fontSize","displayGroup","historyCapacity"}.contains(key);
@@ -666,6 +686,25 @@ void ContentPropertyEditor::setEntry(const ContentEntry& entry)
     connect(name,&QLineEdit::textEdited,this,[this](const QString& value){m_entry.name=value;publish();});
     auto* visible=new QCheckBox(common); visible->setObjectName("contentVisible"); visible->setChecked(entry.visible); form->addRow(tr("Visible"),visible);
     connect(visible,&QCheckBox::toggled,this,[this](bool value){m_entry.visible=value;publish();});
+    if (WorkspacePreview::enabled() && m_policy == ContentLayout::VerticalStack && entry.typeId.startsWith("applet:")) {
+        auto* group = new QComboBox(common);
+        group->setObjectName("appletTabGroup");
+        group->setEditable(true);
+        group->setInsertPolicy(QComboBox::NoInsert);
+        group->addItems(m_tabGroups);
+        group->setCurrentIndex(-1);
+        group->lineEdit()->setPlaceholderText(DockPresentation::defaultGroup(entry));
+        group->setEditText(entry.extensions.value("tabGroup").toString());
+        group->setToolTip(tr("Choose a group or type a new name. Clear to restore the default. Enable Group applets into tabs to show the tabs."));
+        group->setEnabled(!m_geometryLocked);
+        form->addRow(tr("Tab group"), group);
+        connect(group, &QComboBox::editTextChanged, this, [this](const QString& text) {
+            if (m_geometryLocked || m_loading) { return; }
+            if (text.trimmed().isEmpty()) { m_entry.extensions.remove("tabGroup"); }
+            else { m_entry.extensions.insert("tabGroup", text.trimmed()); }
+            publish();
+        });
+    }
     m_item.reset(m_registry.createMeterItem(entry,nullptr,ContentRenderMode::Preview));
     if(auto* bar=qobject_cast<BarPresetItem*>(m_item.get())) {bar->setContainerFace(m_defaults.value("meterFace").toString("Classic"));}
     if(m_item) {m_hydrated=m_registry.captureMeterItem(*m_item,entry);}

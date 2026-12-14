@@ -486,7 +486,8 @@ private slots:
         // At auto-height, content chooses natural height. Extra manually supplied
         // height must not feed back into ever-growing natural row/font sizes.
         const int natural = fixture.host()->preferredContentHeight();
-        QCOMPARE(fixture.shell()->height(), natural + ContainerWidget::kTitleBarHeight);
+        QCOMPARE(fixture.shell()->height(),
+                 natural + fixture.manager.container("responsive-stack")->chromeExtent());
         settleLayouts(fixture.shell());
         QCOMPARE(fixture.host()->preferredContentHeight(), natural);
         verifyHorizontalContainment(fixture);
@@ -526,7 +527,7 @@ private slots:
         fixture.shell()->resize(from, fixture.shell()->height());
         settleLayouts(fixture.shell());
         const int narrowPreferred = fixture.host()->preferredContentHeight();
-        QCOMPARE(fixture.shell()->height(), narrowPreferred + container->headerExtent());
+        QCOMPARE(fixture.shell()->height(), narrowPreferred + container->chromeExtent());
         // The style must take room for the bar, or there is nothing to prove.
         QVERIFY(scroll->verticalScrollBar()->sizeHint().width() > 0);
         QVERIFY(!scroll->verticalScrollBar()->style()->styleHint(QStyle::SH_ScrollBar_Transient, nullptr,
@@ -554,7 +555,7 @@ private slots:
         QVERIFY(!scroll->verticalScrollBar()->isVisible());
         QCOMPARE(scroll->verticalScrollBar()->maximum(), 0);
         QVERIFY(fixture.host()->preferredContentHeight() > narrowPreferred);
-        QCOMPARE(fixture.shell()->height(), fixture.host()->preferredContentHeight() + container->headerExtent());
+        QCOMPARE(fixture.shell()->height(), fixture.host()->preferredContentHeight() + container->chromeExtent());
     }
     void heightOnlyGrowthAndScrollbarTransition_data() {
         QTest::addColumn<int>("dpr");

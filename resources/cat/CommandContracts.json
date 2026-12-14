@@ -1457,7 +1457,7 @@
   },
   {
     "code": "ZZZB",
-    "outcome": "Unavailable",
+    "outcome": "Adapted",
     "family": "Zero beat",
     "suffixKind": "Numeric",
     "precedence": "SetFirst"

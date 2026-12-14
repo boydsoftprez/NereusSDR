@@ -13,6 +13,19 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13: The corner grip zooms it as a whole, on a pan and on a canvas:
+//               words, buttons and hit areas grow with its width, the size is
+//               saved for each workspace, and a double-click on the grip puts
+//               it back to 1x.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-09: On macOS, with only the widgets that ask made native (as
+//               main.cpp sets it), the view on a canvas is a native window of
+//               its own and the view on a pan is left as it was. Brian Sutton
+//               (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-08: On a Blank Canvas it lives on the canvas, anchored to its pan:
+//               it opens under the strip, drags off the pan, follows and hides
+//               with the pan's container, and keeps its own saved spot. Brian
+//               Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-02: Review fixes: a drag cut short by a close leaves no drag behind,
 //               the head's buttons show the arrow, and a shrunk pan keeps a
 //               dragged inspector on it. J.J. Boyd (KG4VCF), AI-assisted via
@@ -44,11 +57,13 @@
 #include <QDir>
 #include <QPainter>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QToolButton>
 #include <QWheelEvent>
 
 #include "core/AppSettings.h"
+#include "core/settings/SettingsProxy.h"
 #include "core/ConnectionState.h"
 #include "core/session/media/SpectrumEndpoint.h"
 #include "gui/SpectrumWidget.h"
@@ -135,6 +150,49 @@ struct Pan {
     QToolButton* more() const { return peek->findChild<QToolButton*>(QStringLiteral("roundtablePeekMore")); }
     QPushButton* back() const { return peek->findChild<QPushButton*>(QStringLiteral("roundtablePeekBack")); }
 };
+
+// A Blank Canvas: a pan in a container placed on the canvas, and the
+// inspector living on the canvas, anchored to the pan.
+struct Canvas {
+    QWidget canvas;
+    QWidget* container;
+    SpectrumWidget* pan;
+    RoundtableFrequencyPeek* peek;
+    static constexpr QPoint kContainerAt{300, 200};
+
+    Canvas()
+    {
+        canvas.resize(1800, 1100);
+        container = new QWidget(&canvas);
+        container->setGeometry(QRect(kContainerAt, QSize(1200, 640)));
+        pan = new SpectrumWidget(container);
+        pan->setUpdatesEnabled(false);
+        pan->setGeometry(0, 0, 1200, 640);
+        pan->setSampleRate(kPanSpanHz);
+        pan->setDdcCenterFrequency(kPanCenterHz);
+        pan->setFrequencyRange(kPanCenterHz, kPanSpanHz);
+        pan->setConnectionState(ConnectionState::Connected);
+        pan->setRoundtableStripShown(true);
+        peek = new RoundtableFrequencyPeek(pan, &canvas);
+        peek->setSlice(kSliceHz, QStringLiteral("lsb"), QStringLiteral("A"));
+        canvas.show();
+    }
+};
+
+void sendMouse(QWidget* to, QEvent::Type type, const QPoint& at, Qt::MouseButtons buttons)
+{
+    QMouseEvent event(type, QPointF(at), QPointF(to->mapToGlobal(at)),
+                      type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, buttons, Qt::NoModifier);
+    QApplication::sendEvent(to, &event);
+}
+
+void dragHead(QWidget* peek, const QPoint& by)
+{
+    const QPoint grab(20, 10);
+    sendMouse(peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
+    sendMouse(peek, QEvent::MouseMove, grab + by, Qt::LeftButton);
+    sendMouse(peek, QEvent::MouseButtonRelease, grab + by, Qt::NoButton);
+}
 
 // Whether any pixel of `rect` is `color`.
 bool hasColor(const QImage& image, const QRect& rect, const QColor& color)
@@ -229,7 +287,556 @@ class TestRoundtableFrequencyPeek : public QObject {
 
 private slots:
     // A dragged spot is saved; no test leaves one for the next.
-    void cleanup() { AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorPos")); }
+    // A move queued before the view last moved carries a position relative to
+    // where it was (a native window on Windows). The drag follows the mouse on
+    // screen, so such a move puts it where the mouse is, not back and forth.
+    void aDragFollowsTheMouseOnScreenNotTheMovingView()
+    {
+        Canvas canvas;
+        canvas.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 608);
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        canvas.peek->refresh(talker(), std::nullopt, false);
+        RoundtableFrequencyPeek* peek = canvas.peek;
+        const QPoint home = peek->geometry().topLeft();
+        const QPoint grab(20, 10);
+        const QPoint pressGlobal = peek->mapToGlobal(grab);
+        const auto moveTo = [peek](const QPoint& local, const QPoint& global) {
+            QMouseEvent event(QEvent::MouseMove, QPointF(local), QPointF(global), Qt::NoButton, Qt::LeftButton,
+                              Qt::NoModifier);
+            QApplication::sendEvent(peek, &event);
+        };
+        sendMouse(peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
+        moveTo(grab + QPoint(-100, -40), pressGlobal + QPoint(-100, -40));
+        QCOMPARE(peek->geometry().topLeft(), home + QPoint(-100, -40));
+        // Queued before that move: relative to the view at home, so 100 px to
+        // the right of where the view is now.
+        moveTo(grab + QPoint(-110, -45), pressGlobal + QPoint(-110, -45));
+        QCOMPARE(peek->geometry().topLeft(), home + QPoint(-110, -45));
+        sendMouse(peek, QEvent::MouseButtonRelease, grab, Qt::NoButton);
+    }
+
+    // On Windows, on a canvas, a picture of the view in a window of its own
+    // moves while the head is dragged; the view hides under it and shows again
+    // at the spot on the release. A close mid-drag takes the picture away too.
+    // Elsewhere the view itself moves.
+    void onACanvasAPictureMovesWhileTheHeadIsDragged()
+    {
+        Canvas canvas;
+        canvas.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 608);
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        canvas.peek->refresh(talker(), std::nullopt, false);
+        RoundtableFrequencyPeek* peek = canvas.peek;
+        const QPoint home = peek->geometry().topLeft();
+        const QPoint grab(20, 10);
+        const QPoint pressGlobal = peek->mapToGlobal(grab);
+        const auto ghost = [&canvas]() {
+            return canvas.canvas.findChild<QWidget*>(QStringLiteral("roundtablePeekDragGhost"));
+        };
+        const auto moveTo = [](QWidget* to, const QPoint& global) {
+            QMouseEvent event(QEvent::MouseMove, QPointF(to->mapFromGlobal(global)), QPointF(global), Qt::NoButton,
+                              Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(to, &event);
+        };
+#if defined(Q_OS_WIN)
+        const bool pictured = peek->internalWinId() != 0;
+#else
+        const bool pictured = false;
+#endif
+        sendMouse(peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
+        moveTo(peek, pressGlobal + QPoint(-200, -100));
+        QCOMPARE(peek->geometry().topLeft(), home + QPoint(-200, -100));
+        QCOMPARE(ghost() != nullptr, pictured);
+        if (pictured) {
+            QWidget* picture = ghost();
+            QVERIFY(picture->isVisible());
+            QVERIFY(!peek->isVisible());
+            QCOMPARE(picture->geometry().topLeft(), canvas.canvas.mapToGlobal(peek->geometry().topLeft()));
+            // The picture has the mouse now: its moves drive the drag.
+            moveTo(picture, pressGlobal + QPoint(-300, -150));
+            QCOMPARE(peek->geometry().topLeft(), home + QPoint(-300, -150));
+            QCOMPARE(picture->geometry().topLeft(), canvas.canvas.mapToGlobal(peek->geometry().topLeft()));
+            QMouseEvent release(QEvent::MouseButtonRelease, QPointF(grab), QPointF(pressGlobal + QPoint(-300, -150)),
+                                Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(picture, &release);
+        } else {
+            sendMouse(peek, QEvent::MouseButtonRelease, grab, Qt::NoButton);
+        }
+        QVERIFY(peek->isVisible());
+        QCOMPARE(peek->geometry().topLeft(), home + (pictured ? QPoint(-300, -150) : QPoint(-200, -100)));
+        QTRY_VERIFY(ghost() == nullptr);
+
+        // Closed mid-drag: no picture left behind, and it stays closed.
+        sendMouse(peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
+        moveTo(peek, peek->mapToGlobal(grab) + QPoint(40, 40));
+        peek->closePeek();
+        QVERIFY(!peek->isVisible());
+        QTRY_VERIFY(ghost() == nullptr);
+    }
+
+    void cleanup()
+    {
+        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorPos"));
+        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorCanvasPos"));
+        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale"));
+        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale/ws-pan"));
+        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale/ws-canvas"));
+    }
+
+    void zoomStaysOnThisDesktopWithARemoteCore()
+    {
+        Pan pan;
+        SettingsProxy proxy;
+        proxy.applySnapshot({});
+        proxy.setReady(true);
+        AppSettings::instance().setRemoteBackend(&proxy);
+        const auto restore = qScopeGuard([] { AppSettings::instance().setRemoteBackend(nullptr); });
+        QSignalSpy writes(&proxy, &SettingsProxy::outboundWriteRequested);
+        pan.peek->setScaleWorkspace(QStringLiteral("ws-pan"));
+        pan.peek->setScale(1.5);
+        pan.peek->setScaleWorkspace({});
+        pan.peek->setScale(1.1);
+        QCOMPARE(writes.count(), 0);
+        AppSettings::instance().setRemoteBackend(nullptr);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorScale/ws-pan")).toString(),
+                 QStringLiteral("1.500"));
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorScale")).toString(),
+                 QStringLiteral("1.100"));
+    }
+
+    void stationaryPointerKeepsTheSameZoom()
+    {
+        Pan pan;
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), -71.0, false);
+        QWidget* grip = pan.peek->gripForTest();
+        const QPoint at = grip->rect().center();
+        const QPoint target = grip->mapToGlobal(at) + QPoint(0, 95);
+        sendMouse(grip, QEvent::MouseButtonPress, at, Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseMove, grip->mapFromGlobal(target), Qt::LeftButton);
+        const QSize first = pan.peek->size();
+        QVERIFY(first.width() > 300);
+        for (int i = 0; i < 3; ++i) {
+            sendMouse(grip, QEvent::MouseMove, grip->mapFromGlobal(target), Qt::LeftButton);
+            QCOMPARE(pan.peek->size(), first);
+        }
+        sendMouse(grip, QEvent::MouseButtonRelease, grip->mapFromGlobal(target), Qt::NoButton);
+    }
+
+    void gripFollowsTheFreeEdgeAndLeavesBothActionsClickable()
+    {
+        Pan pan;
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), -71.0, false);
+        QWidget* grip = pan.peek->gripForTest();
+        for (bool pinRight : {false, true}) {
+            pan.peek->setScale(1.0);
+            pan.peek->setInspectorSpot(QRect(0, 0, 1100, 600), {}, 500, {}, pinRight);
+            for (double zoom : {0.75, 1.0, 1.5, 2.0}) {
+                pan.peek->setScale(zoom);
+                QCOMPARE(grip->x(), pinRight ? 0 : pan.peek->width() - grip->width());
+                QVERIFY(!grip->geometry().intersects(pan.tune()->geometry()));
+                QVERIFY(!grip->geometry().intersects(pan.messages()->geometry()));
+                QCOMPARE(pan.peek->childAt(pan.messages()->geometry().bottomRight()), pan.messages());
+                if (pinRight) {
+                    QCOMPARE(pan.peek->geometry().right(), 799);
+                }
+            }
+        }
+        pan.peek->setScale(1.0);
+        const QPoint at = grip->rect().center();
+        sendMouse(grip, QEvent::MouseButtonPress, at, Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseMove, at - QPoint(150, 0), Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseButtonRelease, at, Qt::NoButton);
+        QCOMPARE(pan.peek->width(), 450);
+        QCOMPARE(pan.peek->geometry().right(), 799);
+    }
+
+    void switchingSidesWhileResizingRefitsBothActionsOnRelease()
+    {
+        Pan pan;
+        pan.peek->setInspectorSpot(QRect(0, 400, 1100, 180), QRect(0, 0, 1100, 380), 200, 500, false, true);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), -71.0, false);
+        QWidget* grip = pan.peek->gripForTest();
+        QVERIFY(!pan.peek->upwardForTest());
+        const QPoint at = grip->rect().center();
+        sendMouse(grip, QEvent::MouseButtonPress, at, Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseMove, at + QPoint(150, 0), Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseButtonRelease, at, Qt::NoButton);
+        QVERIFY(pan.peek->upwardForTest());
+        QCOMPARE(grip->x(), 0);
+        QVERIFY(!grip->geometry().intersects(pan.tune()->geometry()));
+        dragHead(pan.peek, QPoint(20, 30));
+        QCOMPARE(grip->geometry().right(), pan.peek->rect().right());
+        QVERIFY(!grip->geometry().intersects(pan.messages()->geometry()));
+    }
+
+    void aNarrowPanFitsThenRestoresTheChosenZoom()
+    {
+        Pan pan;
+        pan.peek->setScale(2.0);
+        pan.peek->setInspectorSpot(QRect(0, 0, 320, 440), {}, 0);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), -71.0, false);
+        QCOMPARE(pan.peek->width(), 320);
+        QVERIFY(pan.tune()->fontMetrics().horizontalAdvance(pan.tune()->text()) < pan.tune()->width());
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorScale")).toString(),
+                 QStringLiteral("2.000"));
+        pan.peek->setInspectorSpot(QRect(0, 440, 1100, 200), QRect(0, 0, 1100, 410), 50);
+        QVERIFY(pan.peek->upwardForTest());
+        QCOMPARE(pan.peek->width(), 600);
+        pan.peek->setInspectorSpot(QRect(0, 0, 1100, 600), {}, 50);
+        QVERIFY(!pan.peek->upwardForTest());
+        QCOMPARE(pan.peek->width(), 600);
+    }
+
+    void foldedListFitsItsPanEvenOnALargeCanvas()
+    {
+        Canvas canvas;
+        canvas.peek->setScale(2.0);
+        canvas.peek->setInspectorSpot(QRect(0, 20, 320, 440), {}, 0);
+        canvas.peek->showFold(QVector<RoundtableFoldRow>(24));
+        QCOMPARE(canvas.peek->width(), 320);
+        QVERIFY(canvas.peek->maxScrollForTest() > 0);
+        canvas.peek->setInspectorSpot(QRect(0, 20, 1100, 600), {}, 0);
+        QCOMPARE(canvas.peek->width(), 600);
+    }
+
+    // Each workspace keeps its own size: zoomed in one, the other is untouched,
+    // and switching back shows each its own, open or not.
+    void eachWorkspaceKeepsItsOwnSize()
+    {
+        Pan pan;
+        pan.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 100);
+        pan.peek->setScaleWorkspace(QStringLiteral("ws-pan"));
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        QSignalSpy resized(pan.peek, &RoundtableFrequencyPeek::resized);
+        pan.peek->setScale(1.5);
+        QCOMPARE(pan.peek->width(), 450);
+
+        // The canvas workspace never was resized: 1x, and resizing it leaves the pan's.
+        pan.peek->setScaleWorkspace(QStringLiteral("ws-canvas"));
+        QVERIFY(std::abs(pan.peek->scale() - 1.0) < 1e-6);
+        QCOMPARE(pan.peek->width(), 300);
+        pan.peek->setScale(0.8);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorScale/ws-pan")).toString(),
+                 QStringLiteral("1.500"));
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorScale/ws-canvas")).toString(),
+                 QStringLiteral("0.800"));
+        QVERIFY(!AppSettings::instance().value(QStringLiteral("Roundtable/InspectorScale")).isValid());
+
+        // Back to the pan's workspace, and a new view there, show 1.5x again.
+        pan.peek->setScaleWorkspace(QStringLiteral("ws-pan"));
+        QVERIFY(std::abs(pan.peek->scale() - 1.5) < 1e-6);
+        QCOMPARE(pan.peek->width(), 450);
+        QCOMPARE(resized.size(), 4);
+        Canvas canvas;
+        canvas.peek->setScaleWorkspace(QStringLiteral("ws-canvas"));
+        QVERIFY(std::abs(canvas.peek->scale() - 0.8) < 1e-6);
+    }
+
+    // The grip in the corner zooms the whole view: it is the same view at 1.5x,
+    // its buttons and head in proportion, hanging from the same spot.
+    void theGripZoomsTheWholeViewInProportion()
+    {
+        Pan pan;
+        const QRect below(0, 330, 1100, 300);
+        const QRect above(0, 0, 1200, 300);
+        pan.peek->setInspectorSpot(below, above, 100);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        const QRect home = pan.peek->geometry();
+        const QRect tuneAt1 = pan.tune()->geometry();
+        QCOMPARE(home.width(), 300);
+        QWidget* grip = pan.peek->gripForTest();
+        QVERIFY(grip != nullptr);
+        QVERIFY(grip->isVisibleTo(pan.peek));
+        QCOMPARE(grip->geometry().bottomRight(), pan.peek->rect().bottomRight());
+
+        QSignalSpy resized(pan.peek, &RoundtableFrequencyPeek::resized);
+        QSignalSpy moved(pan.peek, &RoundtableFrequencyPeek::moved);
+        // Dragged 150 px out from a 300 px view: 1.5x.
+        const QPoint at = grip->rect().center();
+        sendMouse(grip, QEvent::MouseButtonPress, at, Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseMove, at + QPoint(150, 0), Qt::LeftButton);
+        QVERIFY(resized.size() >= 1);
+        QCOMPARE(moved.size(), 0);
+        sendMouse(grip, QEvent::MouseButtonRelease, at + QPoint(150, 0), Qt::NoButton);
+        QCOMPARE(moved.size(), 1);
+        QVERIFY(std::abs(pan.peek->scale() - 1.5) < 1e-6);
+        QCOMPARE(pan.peek->inspectorWidth(), 450);
+        QCOMPARE(pan.peek->width(), 450);
+        // Same spot; the room under the strip still holds it.
+        QCOMPARE(pan.peek->geometry().topLeft(), home.topLeft());
+        QVERIFY(below.contains(pan.peek->geometry()));
+        // Tune is the same button, zoomed.
+        const QRect tune = pan.tune()->geometry();
+        QVERIFY(std::abs(tune.left() - tuneAt1.left() * 1.5) <= 1);
+        QVERIFY(std::abs(tune.width() - tuneAt1.width() * 1.5) <= 1);
+        QVERIFY(std::abs(tune.height() - tuneAt1.height() * 1.5) <= 1);
+        QCOMPARE(grip->geometry().bottomRight(), pan.peek->rect().bottomRight());
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorScale")).toString(),
+                 QStringLiteral("1.500"));
+
+        // A new view opens at the saved size.
+        Pan other;
+        QVERIFY(std::abs(other.peek->scale() - 1.5) < 1e-6);
+
+        // A double-click on the grip puts it back to 1x.
+        QTest::mouseDClick(grip, Qt::LeftButton, Qt::NoModifier, grip->rect().center());
+        QVERIFY(std::abs(pan.peek->scale() - 1.0) < 1e-6);
+        QCOMPARE(pan.peek->geometry(), home);
+        QCOMPARE(pan.tune()->geometry(), tuneAt1);
+    }
+
+    // It zooms between 0.75x and 2x, never wider than the pan.
+    void theZoomIsBounded()
+    {
+        Pan pan;
+        pan.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 0);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        pan.peek->setScale(0.1);
+        QVERIFY(std::abs(pan.peek->scale() - RoundtableFrequencyPeek::kMinScale) < 1e-6);
+        pan.peek->setScale(9.0);
+        QVERIFY(std::abs(pan.peek->scale() - RoundtableFrequencyPeek::kMaxScale) < 1e-6);
+        pan.peek->setScale(1.0);
+
+        QWidget* grip = pan.peek->gripForTest();
+        const QPoint at = grip->rect().center();
+        sendMouse(grip, QEvent::MouseButtonPress, at, Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseMove, at + QPoint(-5000, 0), Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseButtonRelease, at + QPoint(-5000, 0), Qt::NoButton);
+        QVERIFY(std::abs(pan.peek->scale() - RoundtableFrequencyPeek::kMinScale) < 1e-6);
+
+        // A narrow pan holds it to its own width.
+        pan.widget.resize(450, 640);
+        pan.peek->setScale(1.0);
+        sendMouse(grip, QEvent::MouseButtonPress, at, Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseMove, at + QPoint(5000, 0), Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseButtonRelease, at + QPoint(5000, 0), Qt::NoButton);
+        QVERIFY(std::abs(pan.peek->scale() - 1.5) < 1e-6);
+    }
+
+    // Zoomed, the head still drags and a row still answers where it is drawn.
+    void zoomedTheHeadAndTheRowsAnswerWhereTheyAreDrawn()
+    {
+        Pan pan;
+        pan.peek->setScale(2.0);
+        QVector<RoundtableFoldRow> rows;
+        for (int i = 0; i < 3; ++i) {
+            RoundtableFoldRow row;
+            row.roomId = QStringLiteral("frequency:lsb-%1").arg(7185000 + i * 50);
+            row.hz = 7185000 + i * 50;
+            row.state = static_cast<int>(RoundtableGlyph::Quiet);
+            row.who = QStringLiteral("W%1ABC").arg(i);
+            rows.append(row);
+        }
+        QSignalSpy asked(pan.peek, &RoundtableFrequencyPeek::foldRowClicked);
+        pan.peek->showFold(rows);
+        QCOMPARE(pan.peek->height(), 2 * roundtableFoldListHeight(3));
+        const int rowStep = 30;
+        QTest::mouseClick(pan.peek, Qt::LeftButton, Qt::NoModifier,
+                          QPoint(80, 2 * (roundtableFoldListBodyTop() + rowStep + 14)));
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(asked.first().first().toString(), rows.at(1).roomId);
+
+        // Below the 1x head but inside the 2x one: still the head.
+        const QRect home = pan.peek->geometry();
+        const QPoint grab(20, 2 * roundtableFoldListBodyTop() - 4);
+        sendMouse(pan.peek, QEvent::MouseButtonPress, grab, Qt::LeftButton);
+        sendMouse(pan.peek, QEvent::MouseMove, grab + QPoint(40, 30), Qt::LeftButton);
+        sendMouse(pan.peek, QEvent::MouseButtonRelease, grab + QPoint(40, 30), Qt::NoButton);
+        QCOMPARE(pan.peek->geometry().topLeft(), home.topLeft() + QPoint(40, 30));
+    }
+
+    // On a canvas the grip zooms it just the same.
+    void onACanvasTheGripZoomsItToo()
+    {
+        Canvas canvas;
+        canvas.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 100);
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        canvas.peek->refresh(talker(), std::nullopt, false);
+        const QPoint home = canvas.peek->geometry().topLeft();
+        QWidget* grip = canvas.peek->gripForTest();
+        const QPoint at = grip->rect().center();
+        sendMouse(grip, QEvent::MouseButtonPress, at, Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseMove, at + QPoint(0, 400), Qt::LeftButton);
+        sendMouse(grip, QEvent::MouseButtonRelease, at + QPoint(0, 400), Qt::NoButton);
+        QVERIFY(canvas.peek->scale() > 1.0);
+        QCOMPARE(canvas.peek->width(), canvas.peek->inspectorWidth());
+        QCOMPARE(canvas.peek->geometry().topLeft(), home);
+    }
+
+    // Given a canvas that does not hold the pan, or the pan itself, it is the
+    // pan's child as ever.
+    void onlyACanvasHoldingThePanTakesIt()
+    {
+        Pan pan;
+        QVERIFY(!pan.peek->isFree());
+        QCOMPARE(pan.peek->anchor(), &pan.widget);
+        QWidget elsewhere;
+        auto* stray = new RoundtableFrequencyPeek(&pan.widget, &elsewhere);
+        QCOMPARE(stray->parentWidget(), &pan.widget);
+        QVERIFY(!stray->isFree());
+        auto* self = new RoundtableFrequencyPeek(&pan.widget, &pan.widget);
+        QCOMPARE(self->parentWidget(), &pan.widget);
+        QVERIFY(!self->isFree());
+    }
+
+    // On a canvas it opens where it would on the pan, moved by where the pan
+    // stands, and tells the pan where it is in the pan's own coordinates.
+    void onACanvasItOpensUnderItsPansStrip()
+    {
+        const QRect below(0, 330, 1100, 300);
+        const QRect above(0, 0, 1200, 300);
+        Pan alone;
+        alone.peek->setInspectorSpot(below, above, 608);
+        alone.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        alone.peek->refresh(talker(), std::nullopt, false);
+
+        Canvas canvas;
+        QVERIFY(canvas.peek->isFree());
+        QCOMPARE(canvas.peek->parentWidget(), &canvas.canvas);
+        QCOMPARE(canvas.peek->anchor(), canvas.pan);
+        canvas.peek->setInspectorSpot(below, above, 608);
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        canvas.peek->refresh(talker(), std::nullopt, false);
+        QVERIFY(canvas.peek->isVisible());
+        QCOMPARE(canvas.peek->geometry(), alone.peek->geometry().translated(Canvas::kContainerAt));
+        QCOMPARE(canvas.peek->inspectorRect(), alone.peek->geometry());
+    }
+
+    // On macOS main.cpp makes native only the widgets that ask. On a canvas the
+    // view is the pans' sibling, so it asks: otherwise it is drawn under the
+    // spectrum's native view, which takes its clicks, and it cannot be dragged.
+    // On a pan it is inside that view already and asks for nothing.
+    void onMacOSOnACanvasItIsANativeWindowOverThePan()
+    {
+#if !defined(Q_OS_MAC)
+        QSKIP("Only macOS turns off Qt's native siblings.");
+#else
+        const bool wasOn = QCoreApplication::testAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+        QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, true);
+        const auto restore = qScopeGuard([wasOn]() {
+            QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, wasOn);
+        });
+
+        Canvas canvas;
+        QVERIFY(canvas.peek->isFree());
+        QVERIFY(canvas.pan->testAttribute(Qt::WA_NativeWindow));
+        QVERIFY(canvas.peek->testAttribute(Qt::WA_NativeWindow));
+        // Its own window only: the canvas is not made native for it.
+        QVERIFY(!canvas.canvas.testAttribute(Qt::WA_NativeWindow));
+
+        Pan pan;
+        QVERIFY(!pan.peek->isFree());
+        QVERIFY(!pan.peek->testAttribute(Qt::WA_NativeWindow));
+#endif
+    }
+
+    // The head drags it off the pan, anywhere on the canvas and no further; the
+    // spot is kept relative to the pan, under its own key.
+    void onACanvasTheHeadDragsItOffThePan()
+    {
+        Canvas canvas;
+        QSignalSpy moved(canvas.peek, &RoundtableFrequencyPeek::moved);
+        canvas.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 608);
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        canvas.peek->refresh(talker(), std::nullopt, false);
+        const QRect home = canvas.peek->geometry();
+
+        dragHead(canvas.peek, QPoint(-800, -450));
+        QCOMPARE(moved.size(), 1);
+        const QPoint left = home.topLeft() + QPoint(-800, -450);
+        QCOMPARE(canvas.peek->geometry().topLeft(), left);
+        // Past the pan's left and top edges, where the pan would have clamped it.
+        QVERIFY(canvas.peek->geometry().left() < Canvas::kContainerAt.x());
+        QVERIFY(canvas.peek->geometry().top() < Canvas::kContainerAt.y());
+        const QPoint relative = left - Canvas::kContainerAt;
+        QCOMPARE(*canvas.peek->dragTopLeftForTest(), relative);
+        QCOMPARE(canvas.peek->inspectorRect().topLeft(), relative);
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Roundtable/InspectorCanvasPos")).toString(),
+                 QStringLiteral("%1,%2").arg(relative.x()).arg(relative.y()));
+        QVERIFY(!AppSettings::instance().value(QStringLiteral("Roundtable/InspectorPos")).isValid());
+
+        // The canvas's edge holds it.
+        dragHead(canvas.peek, QPoint(-5000, -5000));
+        QCOMPARE(canvas.peek->geometry().topLeft(), QPoint(0, 0));
+        dragHead(canvas.peek, QPoint(5000, 5000));
+        QCOMPARE(canvas.peek->geometry().bottomRight(),
+                 QPoint(canvas.canvas.width() - 1, canvas.canvas.height() - 1));
+
+        // A double-click on the head puts it back under the strip.
+        QTest::mouseDClick(canvas.peek, Qt::LeftButton, Qt::NoModifier, QPoint(20, 10));
+        QCOMPARE(canvas.peek->geometry(), home);
+        QVERIFY(!AppSettings::instance().value(QStringLiteral("Roundtable/InspectorCanvasPos")).isValid());
+    }
+
+    // The pan's container moved on the canvas takes the view with it, dragged
+    // or not; closed, the container takes the view out of sight with it.
+    void onACanvasItFollowsAndHidesWithThePansContainer()
+    {
+        Canvas canvas;
+        canvas.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 608);
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        canvas.peek->refresh(talker(), std::nullopt, false);
+        const QRect home = canvas.peek->geometry();
+        canvas.container->move(Canvas::kContainerAt + QPoint(100, 50));
+        QCOMPARE(canvas.peek->geometry(), home.translated(100, 50));
+
+        dragHead(canvas.peek, QPoint(-300, -200));
+        const QRect dragged = canvas.peek->geometry();
+        canvas.container->move(Canvas::kContainerAt);
+        QCOMPARE(canvas.peek->geometry(), dragged.translated(-100, -50));
+
+        canvas.container->hide();
+        QVERIFY(!canvas.peek->isVisible());
+        QVERIFY(canvas.peek->isOpen());
+        canvas.container->show();
+        QVERIFY(canvas.peek->isVisible());
+        QCOMPARE(canvas.peek->geometry(), dragged.translated(-100, -50));
+        // Opened while the pan is out of sight, it waits for the pan.
+        canvas.peek->closePeek();
+        canvas.container->hide();
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        QVERIFY(canvas.peek->isOpen());
+        QVERIFY(!canvas.peek->isVisible());
+    }
+
+    // A spot saved on a canvas is the canvas's: a pan's own inspector ignores it,
+    // and a canvas one opens there, even left of and above its pan.
+    void aCanvasSpotIsTheCanvassAlone()
+    {
+        AppSettings::instance().setValue(QStringLiteral("Roundtable/InspectorCanvasPos"), QStringLiteral("-120,-60"));
+        Pan pan;
+        QVERIFY(!pan.peek->dragTopLeftForTest());
+        Canvas canvas;
+        QCOMPARE(*canvas.peek->dragTopLeftForTest(), QPoint(-120, -60));
+        canvas.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        canvas.peek->refresh(talker(), std::nullopt, false);
+        QCOMPARE(canvas.peek->geometry().topLeft(), Canvas::kContainerAt + QPoint(-120, -60));
+    }
+
+    // Moved to another parent, the pan's container asks whoever placed the view;
+    // the pan deleted, the view goes with it.
+    void onACanvasAReparentAsksAndADeletedPanTakesTheView()
+    {
+        Canvas canvas;
+        QSignalSpy host(canvas.peek, &RoundtableFrequencyPeek::hostChanged);
+        QWidget other;
+        canvas.container->setParent(&other);
+        QVERIFY(host.size() >= 1);
+
+        Canvas second;
+        QPointer<RoundtableFrequencyPeek> peek = second.peek;
+        second.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        QSignalSpy closed(second.peek, &RoundtableFrequencyPeek::closed);
+        delete second.pan;
+        QCOMPARE(closed.size(), 1);
+        QTRY_VERIFY(peek.isNull());
+    }
 
     void theHeadDragsItAndAReopenKeepsTheSpot()
     {
@@ -915,7 +1522,10 @@ private slots:
         // Less above than below: it stays below, cut.
         pan.peek->setInspectorSpot(QRect(0, 330, 1100, 130), QRect(0, 0, 1200, 100), 608);
         QVERIFY(!pan.peek->upwardForTest());
-        QCOMPARE(pan.peek->geometry(), QRect(608, 334, 300, 122));
+        QCOMPARE(pan.peek->geometry().topLeft(), QPoint(608, 334));
+        QCOMPARE(pan.peek->height(), 122);
+        QVERIFY(pan.peek->width() < 300);
+        QVERIFY(pan.peek->bodyHeightForTest() > 0);
     }
 
     // D19: a short pan folds everyone not keyed before anything else gives way.
@@ -1058,11 +1668,14 @@ private slots:
     {
         Pan pan;
         const QRect spot(4, 30, 1192, 120);
+        pan.peek->setScale(2.0);
         pan.peek->setInspectorSpot(spot.adjusted(0, -4, 0, 4), QRect(4, 0, 1192, 20), 600);
         pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
         pan.peek->refresh(longTalker(), -71.0, false);
         QCOMPARE(pan.peek->height(), 120);
-        QVERIFY(pan.peek->bodyHeightForTest() >= 0);
+        QVERIFY(pan.peek->bodyHeightForTest() >= 35);
+        QVERIFY(pan.back()->geometry().bottom() < pan.messages()->geometry().top());
+        QVERIFY(pan.peek->maxScrollForTest() > 0);
         QVERIFY(pan.peek->rect().contains(pan.tune()->geometry()));
         QVERIFY(pan.peek->rect().contains(pan.messages()->geometry()));
         QVERIFY(pan.back()->geometry().bottom() < pan.tune()->geometry().top());
@@ -1088,8 +1701,7 @@ private slots:
         view.card = longTalker();
         QImage image(300, 700, QImage::Format_ARGB32_Premultiplied);
         const RoundtableViewLayout layout = roundtableViewLayout(view, 300, false, &image);
-        const int body = 120;
-        const QRect band(1, layout.head + body - 8, 298, 8);
+        int body = 120;
         const auto draw = [&](int scrollY, int bodyHeight) {
             QImage out(300, 700, QImage::Format_ARGB32_Premultiplied);
             out.fill(Qt::black);
@@ -1098,8 +1710,16 @@ private slots:
             return out;
         };
         // The same words at the same place, with and without the fade over them.
+        // Font metrics differ across platforms. Put the cut through text,
+        // not the blank leading between lines. Pick it on the unfaded image.
+        const QImage reference = draw(0, -1);
+        int whole = 0;
+        for (int h = 100; h <= 140 && h < layout.body(); ++h) {
+            const int total = brightness(reference, QRect(1, layout.head + h - 8, 298, 8));
+            if (total > whole) { whole = total; body = h; }
+        }
+        const QRect band(1, layout.head + body - 8, 298, 8);
         const int faded = brightness(draw(0, body), band);
-        const int whole = brightness(draw(0, -1), band);
         QVERIFY2(faded < whole, qPrintable(QStringLiteral("%1 against %2").arg(faded).arg(whole)));
         // At the end nothing lies below: the last pixels are the words, undimmed.
         const int end = layout.body() - body;

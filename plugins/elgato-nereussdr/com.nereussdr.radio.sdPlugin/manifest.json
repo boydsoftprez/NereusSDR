@@ -193,6 +193,23 @@
       ]
     },
     {
+      "UUID": "com.nereussdr.radio.tune.zerobeat",
+      "Name": "Zero beat",
+      "Category": "Tuning",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "Zero beat",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
       "UUID": "com.nereussdr.radio.slice.next",
       "Name": "Next slice",
       "Category": "Tuning",

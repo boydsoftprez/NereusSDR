@@ -4457,6 +4457,26 @@ void TxChannel::resetStageGuards()
 // From Thetis console.cs:28805-28817 [v2.10.3.13] — setAudioMicGain.
 // From Thetis wdsp/patchpanel.c:209-216 [v2.10.3.13] — SetTXAPanelGain1.
 // ---------------------------------------------------------------------------
+void TxChannel::setGuardTrim(int stage, double db)
+{
+    if (stage < 0 || stage >= int(m_guardTrim.size()) || !std::isfinite(db)) { return; }
+    auto& trim = m_guardTrim[static_cast<size_t>(stage)];
+    if (trim == db) { return; }
+    trim = db;
+    switch (stage) {
+    case 0:
+        if (std::isfinite(m_micPreampLast)) { recomputeTxAPanelGain1(); }
+        break;
+    case 1:
+        if (!m_txEqProfileFLast.empty()) {
+            setTxEqProfile(m_txEqProfileFLast, m_txEqProfileGLast, m_txEqProfileQLast);
+        }
+        break;
+    case 2: setTxCfcPrecompDb(m_cfcPrecompDb); break;
+    case 3: setTxCpdrGainDb(m_cpdrLevelDb); break;
+    }
+}
+
 void TxChannel::recomputeTxAPanelGain1()
 {
 #ifdef HAVE_WDSP
@@ -4464,6 +4484,9 @@ void TxChannel::recomputeTxAPanelGain1()
         return;
     }
     // R-R3-39: the lane gets the value, not the member.
+    // WD5Y drive guard (setAutoDriveTrimDb) owns this stage's trim; the
+    // upstream m_guardTrim[] layer is the duplicate implementation and is not
+    // applied here.
     if (std::isnan(m_micPreampBase)) { return; }
     const double gain = m_micPreampBase * std::pow(10.0, m_autoDriveTrimDb / 20.0);
     runKeyed(laneParameter("setMicPreamp"), [this, gain]() {

@@ -17,6 +17,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Fit the Roundtable history to a dedicated dock.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-16: the panel pauses while the slice plays the past
 //               (updatePastPause). J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
@@ -69,6 +71,7 @@ public:
     QString appletTitle() const override { return QStringLiteral("Roundtable"); }
     bool canFloat() const override { return true; }
     void syncFromModel() override;
+    void setCompactDock(bool compact);
     QWidget* createFloatingWindow() override;
     void dockFloatingWindow() override;
 
@@ -128,6 +131,7 @@ private:
     QMetaObject::Connection m_sliceMode;
     QMetaObject::Connection m_sliceMeter;
     std::function<void(const QUrl&)> m_urlOpener;
+    bool m_compactDock = false;
     bool m_webLinkPending = false;
     bool m_tuning = false;
     // The followed slice's live frequency while it plays the past; 0 when live.

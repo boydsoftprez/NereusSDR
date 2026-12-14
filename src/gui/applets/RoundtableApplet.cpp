@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Fit the Roundtable history to a dedicated dock.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-04: A tune leaves a read the open inspector holds. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
 //   2026-11-04: setSliceSource: a window gives the applet its own slice, so the
@@ -57,6 +59,8 @@
 namespace NereusSDR {
 
 namespace {
+
+constexpr int kPanelHeight = 360;
 
 // The room family a slice's mode is in (wire spec 6.3's families).
 QString familyOf(DSPMode mode)
@@ -119,7 +123,7 @@ void RoundtableApplet::build()
     m_layout->setContentsMargins(0, 0, 0, 0);
     m_layout->setSpacing(0);
     m_panel = new RoundtablePanel(m_roundtable, this);
-    m_panel->setMinimumHeight(360);
+    m_panel->setMinimumHeight(kPanelHeight);
     m_layout->addWidget(m_panel);
 
     // Where the panel was while it is in its own window (mockup
@@ -295,6 +299,17 @@ AppletPanelWidget* RoundtableApplet::host() const
         property(AppletPanelWidget::kPanelProperty).value<QPointer<QObject>>().data());
 }
 
+void RoundtableApplet::setCompactDock(bool compact)
+{
+    m_compactDock = compact;
+    if (!isPoppedOut()) {
+        // The history can shrink to its own minimum. The composer and
+        // station controls stay outside the scrolling conversation.
+        m_panel->setCompactHistory(compact);
+        m_panel->setMinimumHeight(compact ? 0 : kPanelHeight);
+    }
+}
+
 bool RoundtableApplet::isPoppedOut() const
 {
     return m_window != nullptr && m_window->panel() == m_panel;
@@ -330,6 +345,8 @@ QWidget* RoundtableApplet::createFloatingWindow()
     }
     if (!isPoppedOut()) {
         m_layout->removeWidget(m_panel);
+        m_panel->setCompactHistory(false);
+        m_panel->setMinimumHeight(kPanelHeight);
         m_window->takePanel(m_panel);
         m_poppedNote->show();
         m_window->showAtSavedGeometry();
@@ -346,6 +363,7 @@ void RoundtableApplet::dockFloatingWindow()
     m_window->hide();
     panel->setParent(this);
     m_layout->insertWidget(0, panel);
+    setCompactDock(m_compactDock);
     panel->show();
     m_poppedNote->hide();
     emit floatingWindowDocked();

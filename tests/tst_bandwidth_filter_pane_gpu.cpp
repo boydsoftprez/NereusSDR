@@ -329,7 +329,7 @@ private slots:
         NEREUS_SKIP_WITHOUT_QRHI();
 #ifndef NEREUS_METER_GPU
         QSKIP("this build draws the pane with QPainter");
-#endif
+#else
         if (!frameMatches(QStringLiteral("before the traces"))) {
             return;
         }
@@ -358,6 +358,7 @@ private slots:
                                                     .arg(raster.paints).arg(raster.who.join(QLatin1Char(' ')))));
         frameMatches(QStringLiteral("after the traces"));
         QCOMPARE(m_pane->textureUploadsForTest(), uploads);
+#endif
     }
 
     void everyOtherChangeRebuildsTheLayers()
@@ -380,6 +381,8 @@ private slots:
             {"vfo", [pane] { pane->setVfoFrequency(7192500.0); }},
             {"span", [pane] { pane->setSpan(6000); }},
             {"filter", [pane] { pane->setFilter(-2850, -150); }},
+            {"filter response", [pane] { pane->setResponse({-120, 0, 0, -120}, 0, 1000); }},
+            {"response cleared", [pane] { pane->setResponse({}, 0, 0); }},
             {"hover", [pane] { sendMouse(pane, QEvent::MouseMove, QPoint(xFor(*pane, -150), 60)); }},
             {"drag state", [pane] { sendMouse(pane, QEvent::MouseButtonPress, QPoint(xFor(*pane, -150), 60)); }},
             {"drag end", [pane] { sendMouse(pane, QEvent::MouseButtonRelease, QPoint(xFor(*pane, -150), 60)); }},
@@ -452,7 +455,7 @@ private slots:
         NEREUS_SKIP_WITHOUT_QRHI();
 #ifndef NEREUS_METER_GPU
         QSKIP("this build draws the pane with QPainter");
-#endif
+#else
         QRhiWidget* surface = m_pane->gpuSurfaceForTest();
         QVERIFY(surface != nullptr);
         QVERIFY(!surface->testAttribute(Qt::WA_NativeWindow));
@@ -467,6 +470,7 @@ private slots:
         const QPoint body((xFor(*m_pane, kSceneLowHz) + xFor(*m_pane, kSceneHighHz)) / 2, 60);
         sendMouse(m_pane, QEvent::MouseMove, body);
         QCOMPARE(m_pane->cursor().shape(), Qt::OpenHandCursor);
+#endif
     }
 
     // A faded container row: the fade cover (a plain widget raised over the

@@ -783,7 +783,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             cmake ninja-build pkg-config g++ mold ccache \
-            libgl1-mesa-dev libfftw3-dev \
+            libgl1-mesa-dev libfftw3-dev libmp3lame-dev libftdi1-dev libusb-1.0-0-dev \
             libasound2-dev libudev-dev libjack-jackd2-dev \
             libpipewire-0.3-dev libpulse-dev \
             libssl-dev \
@@ -829,7 +829,8 @@ jobs:
           # declaring the dependency this build actually has, the same
           # way fftw already is declared.
           # ccache: see "Restore compiler cache" below.
-          brew install qt@6 ninja fftw openssl@3 autoconf automake libtool wget ccache
+          # lame: the MP3 encoder for recordings (docs/attribution/LAME-PROVENANCE.md).
+          brew install qt@6 ninja fftw openssl@3 autoconf automake libtool wget ccache lame pkgconf libftdi libusb
 
       # ------------------------------------------------------------------
       # Windows dependencies
@@ -1136,6 +1137,7 @@ jobs:
             "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
             "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
             -DCMAKE_BUILD_RPATH_USE_ORIGIN=ON \
+            -DNEREUS_REQUIRE_FTDI=ON \
             -DNEREUS_TEST_PYTHON=/usr/bin/python3 \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
@@ -1158,6 +1160,7 @@ jobs:
             "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
             "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
             -DCMAKE_PREFIX_PATH="$(brew --prefix)" \
+            -DNEREUS_REQUIRE_FTDI=ON \
             -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
@@ -1199,6 +1202,7 @@ jobs:
             ${CCACHE_BIN:+"-DCMAKE_CXX_COMPILER_LAUNCHER=$CCACHE_BIN"} \
             ${CCACHE_BIN:+-DNEREUS_USE_PCH=OFF} \
             -DNEREUS_BUILD_TESTS=ON \
+            -DNEREUS_REQUIRE_FTDI=ON \
             -DNEREUS_GPU_SPECTRUM=ON \
             -DOPENSSL_ROOT_DIR="$OPENSSL_ROOT_DIR"
 
@@ -1449,6 +1453,7 @@ jobs:
             -DCMAKE_EXE_LINKER_FLAGS_INIT=-fuse-ld=mold \
             -DCMAKE_SHARED_LINKER_FLAGS_INIT=-fuse-ld=mold \
             -DCMAKE_MODULE_LINKER_FLAGS_INIT=-fuse-ld=mold \
+            -DNEREUS_REQUIRE_FTDI=ON \
             -DNEREUS_BUILD_TESTS=OFF
           status=0
           cmake --build build-notests -j"$(nproc)" --target NereusSDR nereusd || status=1
@@ -1672,7 +1677,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             cmake ninja-build pkg-config g++ mold ccache \
-            libgl1-mesa-dev libfftw3-dev \
+            libgl1-mesa-dev libfftw3-dev libmp3lame-dev libftdi1-dev libusb-1.0-0-dev \
             libasound2-dev libudev-dev libjack-jackd2-dev \
             libpipewire-0.3-dev libpulse-dev \
             libssl-dev \
@@ -1721,6 +1726,7 @@ jobs:
             "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
             "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
             -DCMAKE_BUILD_RPATH_USE_ORIGIN=ON \
+            -DNEREUS_REQUIRE_FTDI=ON \
             -DNEREUS_TEST_PYTHON=/usr/bin/python3 \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
@@ -1892,7 +1898,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             cmake ninja-build pkg-config g++ mold ccache \
-            libgl1-mesa-dev libfftw3-dev \
+            libgl1-mesa-dev libfftw3-dev libmp3lame-dev libftdi1-dev libusb-1.0-0-dev \
             libasound2-dev libudev-dev libjack-jackd2-dev \
             libpipewire-0.3-dev libpulse-dev \
             libssl-dev
@@ -1938,6 +1944,7 @@ jobs:
             -DCMAKE_EXE_LINKER_FLAGS_INIT=-fuse-ld=mold \
             -DCMAKE_SHARED_LINKER_FLAGS_INIT=-fuse-ld=mold \
             -DCMAKE_MODULE_LINKER_FLAGS_INIT=-fuse-ld=mold \
+            -DNEREUS_REQUIRE_FTDI=ON \
             -DNEREUS_BUILD_TESTS=OFF
           cmake --build build-notests -j"$(nproc)" --target NereusSDR nereusd
 

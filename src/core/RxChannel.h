@@ -13,6 +13,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Display-only complex response of the RX passband, isolated
+//                from WDSP's shared impulse cache. J.J. Boyd (KG4VCF),
+//                AI-assisted via OpenAI Codex.
+//   2026-12-12 - Invalidate the AGC-T cache when gain replaces the threshold.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -348,6 +353,7 @@ QString dspOptionsModeGroup(DSPMode mode);
 //
 // Ported from Thetis cmaster.c create_rcvr / wdsp-integration.md section 4.
 class NEREUS_CORE_EXPORT RxChannel : public QObject {
+    friend class AudioTools;
     Q_OBJECT
 
     Q_PROPERTY(NereusSDR::DSPMode mode READ mode WRITE setMode NOTIFY modeChanged)
@@ -481,7 +487,13 @@ public:
     // From Thetis Project Files/Source/Console/radio.cs:1037-1124
     // From Thetis Project Files/Source/Console/console.cs:45977
     int agcThreshold() const { return m_agcThreshold.load(); }
-    void setAgcThreshold(int dBu);
+    // Update only the setter cache after reading WDSP's threshold for a gain.
+    void cacheAgcThresholdReadback(int dBu)
+    {
+        m_agcThreshold.store(dBu);
+        m_agcThresholdCurrent.store(true);
+    }
+    void setAgcThreshold(int dBu, bool force = false);
     /// Re-apply the current threshold so WDSP refreshes max_gain/AGC top
     /// (Thetis re-applies every 500 ms while AUTO runs).
     void forceSetAgcThreshold(int dBu);
@@ -1037,6 +1049,8 @@ public:
 
     // --- Squelch carry (single unified squelch for state round-trip) ---
     // Carry-only; per-mode squelch (SSQL/AMSQ/FMSQ) is still the primary API.
+    bool squelchEnabled() const { return m_squelchEnabled; }
+    int squelchThresholdDb() const { return m_squelchThresholdDb; }
     void setSquelchEnabled(bool enabled);
     void setSquelchThreshold(int thresholdDb);
 
@@ -1057,16 +1071,9 @@ public:
 
     // --- Filter frequency response (Task 1.5) ---
 
-    /// Returns the FFT magnitude (in dB) of the current filter taps, sampled
-    /// at nPoints uniformly across [0, sampleRate/2].  For the high-resolution
-    /// filter graph (Section 4D, DspOptionsHighResFilterCharacteristics).
-    ///
-    /// Implementation:
-    ///   Option B (synthesized) — uses WDSP's fir_bandpass() with the same
-    ///   arguments that the internal BANDPASS struct uses, then computes the
-    ///   DFT magnitude via FFTW3 double-precision.  This matches the actual
-    ///   WDSP filter response because fir_bandpass() is the exact function
-    ///   that CalcBandpassFilter() calls internally.
+    /// WDSP nbp0 design magnitude across absolute offsets from DC to DSP
+    /// Nyquist. Includes the configured tap count, window and cutoffs.
+    /// This is the design before phase conversion and separate notch edits.
     ///
     ///   Requires HAVE_WDSP and HAVE_FFTW3.  Returns an empty vector when
     ///   either is absent or when nPoints <= 0.
@@ -1074,17 +1081,28 @@ public:
     /// NereusSDR-original — no Thetis source ported; algorithm is generic.
     QVector<float> filterResponseMagnitudes(int nPoints) const;
 
-    /// Remote-window parity Task 16 (R-R3-49): the FFT size the response
+    /// Remote-window parity Task 16 (R-R3-49): the minimum FFT size the response
     /// above is computed at, and its magnitude at every bin from DC to
-    /// Nyquist (kFilterResponseFftSize / 2 + 1 values, bin j at
-    /// j * sampleRate / kFilterResponseFftSize Hz), before any resampling.
+    /// Nyquist (fftSize / 2 + 1 values, bin j at
+    /// j * dspRate / fftSize Hz). Longer filters expand the FFT.
     /// `stepHz`, when given, receives that bin spacing. Empty, as above,
     /// without WDSP or FFTW3. filterResponseMagnitudes(n) is
     /// resampleFilterResponse(filterResponseBins(), n), so a Core can send
     /// the bins and a window draw them exactly as a local window draws its
     /// own channel's. NereusSDR-original.
-    static constexpr int kFilterResponseFftSize = 4096;
+    // Fourfold zero padding at the default tap count for the cutoff inset.
+    static constexpr int kFilterResponseFftSize = 16384;
     QVector<double> filterResponseBins(double* stepHz = nullptr) const;
+
+    // The bins cover the half-axis containing the filter centre. The
+    // design is symmetric about that centre, even when the cutoffs are
+    // asymmetric about DC. Reflect only the missing half of the axis.
+    static double filterResponseOffset(double offset, double low, double high)
+    {
+        const double centre = (low + high) * .5;
+        const double signedHz = centre < 0 ? -offset : offset;
+        return signedHz >= 0 ? signedHz : (centre < 0 ? -2 * centre : 2 * centre) - signedHz;
+    }
     /// The local filter graph's resampling: `nPoints` values in dB,
     /// normalised to the peak (0 dB), clamped at -120 dB, spread uniformly
     /// from the first bin to the last by linear interpolation of the
@@ -1126,6 +1144,7 @@ public:
     //
     // Idempotent: a no-op when the new value matches the cached current value.
     void setFilterSizeSamples(int nc);
+    int filterSizeSamples() const { return m_filterSize; }
     void setFilterTypeLinearPhase(bool linearPhase);
     bool filterTypeLinearPhase() const { return m_filterType == 1; }
 
@@ -1212,7 +1231,8 @@ public:
     //                zero-padded tail.
     void processIq(float* inI, float* inQ,
                    float* outI, float* outQ,
-                   int sampleCount, int outSampleCount = -1);
+                   int sampleCount, int outSampleCount = -1,
+                   float* wdspInputPeak = nullptr);
 
     // --- Metering ---
 
@@ -1572,6 +1592,9 @@ private:
     // WDSP holds when this wrapper's first job runs. Written on the lane.
     std::atomic<int> m_panelBinauralSent{0};
     std::atomic<bool> m_active{false};
+    // A gain write replaces WDSP's threshold without changing the last
+    // slider value. Do not suppress a return to that value until readback.
+    std::atomic<bool> m_agcThresholdCurrent{true};
     // Task 8: nonzero while a no-drain stop is waiting for WDSP to report it
     // done. processIq keeps exchanging on the channel meanwhile and clears it
     // (compare-and-swap, so a newer stop's token survives); applyActive and

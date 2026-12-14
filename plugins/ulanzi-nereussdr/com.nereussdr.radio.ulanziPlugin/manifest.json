@@ -158,6 +158,22 @@
       ]
     },
     {
+      "Name": "Zero beat",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "Zero beat",
+      "UUID": "com.nereussdr.radio.controller.tune.zerobeat",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
       "Name": "Next slice",
       "Icon": "assets/icons/action.png",
       "PropertyInspectorPath": "property-inspector/slice.html",

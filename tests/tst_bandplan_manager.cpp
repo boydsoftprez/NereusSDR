@@ -37,6 +37,8 @@ private slots:
     void setActivePlan_emitsPlanChanged();
     void setActivePlan_unknownNameDoesNothing();
     void setActivePlan_segmentsReflectActivePlan();
+    void tuningUsesTheRegionalOuterEdges();
+    void bandViewChoosesRateAndFitsOrFollows();
 
     // Default selection
     void loadPlans_defaultsToArrlUs();
@@ -120,6 +122,51 @@ void TestBandPlanManager::lowestLicenceClass_stripLabelsUnchanged()
     // The label the phone asked for, as the desktop draws it.
     QCOMPARE(stripLabel(QStringLiteral("PHONE"), NereusSDR::lowestLicenceClass(QStringLiteral("E,G"))),
              QStringLiteral("PHONE General"));
+}
+
+void TestBandPlanManager::bandViewChoosesRateAndFitsOrFollows()
+{
+    BandPlanManager mgr;
+    mgr.loadPlans();
+    mgr.setActivePlan(QStringLiteral("IARU Region 1"));
+    const QVector<int> rates{192000, 1536000, 384000, 768000};
+    QCOMPARE(mgr.bandViewRateHz(3'650'000, rates), 384000);
+    QCOMPARE(mgr.bandViewRateHz(14'200'000, rates), 384000);
+    const auto twentyMeters = mgr.bandView(14'200'000, 384000);
+    QVERIFY(twentyMeters && twentyMeters->wholeBand);
+    QCOMPARE(twentyMeters->centerHz - twentyMeters->spanHz / 2.0, 14'000'000.0);
+    QCOMPARE(twentyMeters->centerHz + twentyMeters->spanHz / 2.0, 14'350'000.0);
+    QCOMPARE(mgr.bandViewRateHz(21'200'000, rates), 768000);
+    QCOMPARE(mgr.bandViewRateHz(28'800'000, rates), 1536000);
+    const auto gap = mgr.bandViewEdgesHz(29'515'000);
+    QVERIFY(gap);
+    QCOMPARE(gap->first, 28'000'000.0);
+    QCOMPARE(gap->second, 29'700'000.0);
+    QCOMPARE(mgr.bandViewRateHz(21'200'000, {48000, 192000}), 192000);
+    const auto full = mgr.bandView(21'200'000, 768000);
+    QVERIFY(full && full->wholeBand);
+    QCOMPARE(full->centerHz, 21'225'000.0);
+    QCOMPARE(full->spanHz, 450000.0);
+    const auto low = mgr.bandView(21'000'000, 192000);
+    const auto high = mgr.bandView(21'450'000, 192000);
+    QVERIFY(low && high && !low->wholeBand && !high->wholeBand);
+    QCOMPARE(low->centerHz - low->spanHz / 2.0, 21'000'000.0);
+    QCOMPARE(high->centerHz + high->spanHz / 2.0, 21'450'000.0);
+}
+
+void TestBandPlanManager::tuningUsesTheRegionalOuterEdges()
+{
+    BandPlanManager mgr;
+    mgr.loadPlans();
+    mgr.setActivePlan(QStringLiteral("IARU Region 1"));
+    QCOMPARE(mgr.limitTuningHz(7174000.0, 6900000.0), 7000000.0);
+    QCOMPARE(mgr.limitTuningHz(7174000.0, 7250000.0), 7200000.0);
+    QCOMPARE(mgr.limitTuningHz(7020000.0, 7174000.0), 7174000.0);
+    QCOMPARE(mgr.limitTuningHz(7200000.0, 7200100.0), 7200000.0);
+    QCOMPARE(mgr.limitTuningHz(6900000.0, 6910000.0), 6910000.0);
+    mgr.setActivePlan(QStringLiteral("ARRL (US)"));
+    QCOMPARE(mgr.limitTuningHz(7174000.0, 7250000.0), 7250000.0);
+    QCOMPARE(mgr.limitTuningHz(7174000.0, 7350000.0), 7300000.0);
 }
 
 void TestBandPlanManager::loadPlans_findsAllFiveRegions()

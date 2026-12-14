@@ -33,6 +33,8 @@
 // =================================================================
 
 #include "MeterPumpSnapshot.h"
+#include "models/AudioTools.h"
+#include "core/safety/TransmitHolder.h"
 #include "MultiDeviceHarness.h"
 #include "CapabilityOrder.h"
 
@@ -102,11 +104,202 @@ struct Window {
 
 } // namespace
 
+namespace NereusSDR {
+// Simulate a fresh guard sample without a transmitter or any device I/O.
+class GuardSnapshotFixture {
+public:
+    static void sample(AudioTools* tools) { tools->m_lastFrame = tools->m_time.elapsed(); }
+};
+}
+
 class TstRxMeterStamps : public QObject {
     Q_OBJECT
 
 private slots:
     void init() { AppSettings::instance().clear(); }
+
+    void audioMeasurementsRequireNegotiation()
+    {
+        Core core;
+        Device a;
+        Device b(QStringLiteral("iPad"), QStringLiteral("tablet"));
+        core.pair(a);
+        core.pair(b);
+        QHash<QByteArray, int> asks = kHolder;
+        asks.insert(QByteArrayLiteral("audioTools"), 1);
+        auto* declared = core.signIn(a, asks);
+        auto* legacy = core.signIn(b);
+        QVERIFY(admitted(declared) && admitted(legacy));
+        QCOMPARE(capability(declared->received(), QStringLiteral("audioToolsVersion")), 1);
+        QVERIFY(!capability(legacy->received(), QStringLiteral("audioToolsVersion")).has_value());
+        StationCapabilities sent;
+        sent.audioToolsVersion = 1;
+        QCOMPARE(StationCapabilities::fromUpdates(sent.toUpdates()).audioToolsVersion, 1);
+        auto duplicate = sent.toUpdates();
+        duplicate.append({0, "audioToolsVersion", MirrorWireKind::Int64, qlonglong(1)});
+        QCOMPARE(StationCapabilities::fromUpdates(duplicate).audioToolsVersion, 0);
+    }
+
+    void sharedReceiverEqRequiresAControllerForWritesAndRemovals()
+    {
+        Core core;
+        Device a;
+        Device b(QStringLiteral("Listener"), QStringLiteral("tablet"));
+        core.pair(a);
+        core.pair(b);
+        auto features = kHolder;
+        features.insert("audioTools", 1);
+        auto* controller = core.signIn(a, features);
+        auto* listener = core.signIn(b, features);
+        QVERIFY(admitted(controller) && admitted(listener));
+        auto* ownership = core.model->sliceOwnership();
+        QCOMPARE(ownership->mark(0).owner, a.key.fingerprint());
+        // The second sign-in may have been assigned its own receiver.
+        // Make it a listener only, without disconnecting the device.
+        ownership->removeClaims(b.key.fingerprint());
+        QVERIFY(ownership->ownedBy(b.key.fingerprint()).isEmpty());
+        QVERIFY(ownership->join(b.key.fingerprint(), 0));
+
+        const auto rejects = [listener](const QString& key) {
+            int count = 0;
+            for (const auto& o : ofType(listener->received(), QStringLiteral("settings.reject"))) {
+                if (o.value(QStringLiteral("key")).toString() == key) { ++count; }
+            }
+            return count;
+        };
+        const auto shared = AudioTools::profileKey(-1);
+        const auto local = AudioTools::profileKey(0);
+        for (const auto& key : {shared, shared + QStringLiteral("/Late"), local + QStringLiteral("/Bypass")}) {
+            const bool profile = key == shared;
+            const auto initial = profile ? AudioTools::encode(core.model->transmitModel()) : QStringLiteral("True");
+            controller->sendText(SessionMessages::encode(
+                SessionMessages::settingsWrite(key, initial, QStringLiteral("set"))));
+            QTRY_COMPARE(core.settings->value(key).toString(), initial);
+            listener->sendText(SessionMessages::encode(
+                SessionMessages::settingsWrite(key, QStringLiteral("False"), QStringLiteral("listen"))));
+            listener->sendText(SessionMessages::encode(SessionMessages::settingsRemove(key)));
+            QTRY_COMPARE(rejects(key), 2);
+            QCOMPARE(core.settings->value(key).toString(), initial);
+            controller->sendText(SessionMessages::encode(SessionMessages::settingsRemove(key)));
+            QTRY_VERIFY(!core.settings->contains(key));
+        }
+    }
+
+    void guardResetRequiresFreshTxSnapshotAndCurrentHolder()
+    {
+        Core core(true);
+        Device a;
+        Device b(QStringLiteral("Other"), QStringLiteral("tablet"));
+        core.pair(a);
+        core.pair(b);
+        allowTransmit(core);
+        auto features = kTransmitter;
+        features.insert("audioTools", 1);
+        auto* holder = core.signIn(a, features);
+        auto* other = core.signIn(b, features);
+        QVERIFY(admitted(holder) && admitted(other));
+        QVERIFY(core.invoke(holder, "tx.take").value("accepted").toBool());
+
+        auto* tools = core.model->findChild<AudioTools*>();
+        QVERIFY(tools);
+        QSignalSpy resets(tools, &AudioTools::guardChanged);
+        const auto issue = [&core, holder] {
+            const QJsonObject result = core.invoke(holder, "audioTools.read", {
+                {0, "channel", MirrorWireKind::Int64, qlonglong(-1)},
+                {0, "flags", MirrorWireKind::Int64, qlonglong(2)}});
+            SessionMessage decoded;
+            if (!SessionMessages::decode(QJsonDocument(result).toJson(QJsonDocument::Compact), &decoded)
+                || !decoded.accepted || decoded.updates.size() != 1) { return QString(); }
+            return QJsonDocument::fromJson(decoded.updates.first().value.toString().toUtf8())
+                .object().value("resetToken").toString();
+        };
+        const auto reset = [&core](LoopbackTransport* app, const QString& token) {
+            return core.invoke(app, "audioTools.resetGuards",
+                {{0, "token", MirrorWireKind::Utf8, token}}).value("accepted").toBool();
+        };
+        QVERIFY(issue().isEmpty());
+        GuardSnapshotFixture::sample(tools);
+        const QString first = issue();
+        QVERIFY(!first.isEmpty());
+        QVERIFY(!reset(other, first));
+        QVERIFY(!reset(holder, QStringLiteral("invalid")));
+        QVERIFY(!core.invoke(holder, "audioTools.resetGuards").value("accepted").toBool());
+        QCOMPARE(resets.count(), 0);
+        QVERIFY(reset(holder, first));
+        QCOMPARE(resets.count(), 1);
+        QVERIFY(!reset(holder, first));
+        GuardSnapshotFixture::sample(tools);
+        const QString beforeTransfer = issue();
+        QVERIFY(!beforeTransfer.isEmpty());
+        core.server->transmitHolder()->release(a.key.fingerprint(), QStringLiteral("test"));
+        QVERIFY(core.invoke(holder, "tx.take").value("accepted").toBool());
+        QVERIFY(!reset(holder, beforeTransfer));
+        GuardSnapshotFixture::sample(tools);
+        const QString old = issue();
+        QVERIFY(!old.isEmpty());
+        tools->resetGuards();
+        QVERIFY(!reset(holder, old));
+        GuardSnapshotFixture::sample(tools);
+        const QString stale = issue();
+        QVERIFY(!stale.isEmpty());
+        QTest::qWait(350);
+        QVERIFY(!reset(holder, stale));
+        QCOMPARE(resets.count(), 2);
+    }
+
+    void oldCoresAndStaleReadingsCannotOfferGuardReset()
+    {
+        RadioModel remote(RadioModel::Role::Remote);
+        auto* tools = remote.findChild<AudioTools*>();
+        QVERIFY(tools);
+        QSignalSpy requests(tools, &AudioTools::remoteGuardReset);
+        QVERIFY(tools->beginRead(1, -1, 2));
+        tools->acceptRead(1, QStringLiteral(R"({"trims":[0,0,0,0]})"));
+        QVERIFY(!tools->canRequestGuardReset());
+        const QString frame = QStringLiteral(
+            R"({"trims":[0,0,0,0],"resetToken":"de29f866-e986-410d-98a4-810959a67bd2"})");
+        QVERIFY(tools->beginRead(2, -1, 2));
+        tools->acceptRead(2, frame);
+        QVERIFY(tools->canRequestGuardReset());
+        tools->requestGuardReset();
+        tools->requestGuardReset();
+        QCOMPARE(requests.size(), 1);
+        QVERIFY(tools->beginRead(3, -1, 2));
+        tools->acceptRead(3, frame);
+        QVERIFY(!tools->canRequestGuardReset());
+        tools->finishGuardReset(true);
+        QVERIFY(!tools->canRequestGuardReset());
+        QVERIFY(tools->beginRead(5, -1, 2));
+        tools->acceptRead(5, frame);
+        QVERIFY(tools->canRequestGuardReset());
+        QTest::qWait(350);
+        QVERIFY(!tools->canRequestGuardReset());
+        tools->requestGuardReset();
+        QCOMPARE(requests.size(), 1);
+        QVERIFY(tools->beginRead(4, -1, 2));
+        tools->acceptRead(4, frame);
+        QSignalSpy finished(tools, &AudioTools::guardResetFinished);
+        tools->requestGuardReset();
+        QCOMPARE(requests.size(), 2);
+        QVERIFY(tools->beginRead(6, -1, 2));
+        tools->clearRemote();
+        QCOMPARE(finished.size(), 1);
+        QVERIFY(!finished.first().first().toBool());
+        // Replies from the departed Core cannot confirm the reset or
+        // supply an offer for the next session.
+        tools->finishGuardReset(true);
+        tools->acceptRead(6, frame);
+        QCOMPARE(finished.size(), 1);
+        QVERIFY(!tools->canRequestGuardReset());
+        QVERIFY(tools->beginRead(7, -1, 2));
+        tools->acceptRead(7, frame);
+        QVERIFY(tools->canRequestGuardReset());
+        tools->requestGuardReset();
+        QCOMPARE(requests.size(), 3);
+        tools->finishGuardReset(true);
+        QCOMPARE(finished.size(), 2);
+        QVERIFY(finished.last().first().toBool());
+    }
 
     void version_onlyToADeclaringPeer()
     {

@@ -2817,6 +2817,8 @@ nereus_add_test(tst_preamp_mode)
 # (Thetis enums.cs:443 TXPinActions [@501e3f5]), and AppSettings round-trip
 # under hardware/<mac>/oc/{rx,tx}/<band>/pin<n> and .../actions/pin<n>/action.
 nereus_add_test(tst_oc_matrix)
+nereus_add_test(tst_usb_bcd_output fakes/LoopbackTransport.cpp)
+target_compile_definitions(tst_usb_bcd_output PRIVATE NEREUS_BUILD_TESTS)
 
 # ── Anvelina PRO3 DX open collector outputs (DX OUT 7..10) ───────────────────
 # Wire byte (bits 1-4, kDxWireMask 0x1E), per-MAC persistence under
@@ -3400,11 +3402,27 @@ nereus_add_test(tst_fft_topology)
 # [@0cd4559]; see docs/attribution/aethersdr-reconciliation.md Bucket A.
 nereus_add_test(tst_pan_floating_window)
 
+# ── Pan container plan phase 1: a pan lent to a container ───────────────────
+# PanadapterStack lend/reclaim and the PanadapterSlot container item
+# (docs/architecture/2026-12-04-pan-container-workspace-plan.md).
+nereus_add_test(tst_panadapter_stack_lending)
+
+# Container zoom: a widget tree zoomed in place (WidgetZoom), for applets in
+# a Place Free container (docs/architecture/2026-12-04-pan-container-workspace-plan.md).
+nereus_add_test(tst_widget_zoom)
+
+# Button colours for container items (ButtonColours): TX Keying, VOX, Chain
+# and Roundtable controls take the RX Filter item's colour choices.
+nereus_add_test(tst_button_colours)
+
 # ── Phase 3P-F Task 5a: ApolloController model ───────────────────────────────
 # Smoke test: defaults all-off (present/filter/tuner = false), individual setter
 # signal emission (idempotent no-fire), and per-MAC AppSettings persistence round-trip.
 # Ports setup.cs:15566-15590 + console.cs:19060-19105 [@501e3f5].
 nereus_add_test(tst_apollo_controller)
+nereus_add_test(tst_hf_auto)
+nereus_add_test(tst_hf_auto_panel)
+nereus_add_test(tst_hf_auto_station fakes/LoopbackTransport.cpp EXTRA_LABELS session)
 
 # ── Phase 3P-F Task 5b: PennyLaneController model ────────────────────────────
 # Smoke test: default extCtrlEnabled = true (matches Thetis penny_ext_ctrl_enabled=true),
@@ -4113,6 +4131,13 @@ nereus_add_test(tst_pa_scaling)
 nereus_add_test(tst_pa_telemetry_scaling)
 nereus_add_test(tst_pa_temp_unit)
 nereus_add_test(tst_radio_model_hl2_temp_routing)
+# PR 840 (DH1KLM), reworked 2026-12-06: home-built (DIY) voltage and
+# current sensors. The user ADC readings converted with the operator's
+# reference, divider, offset and sensitivity (Thetis convertToVolts /
+# convertToAmps); System tile amps only with DIY on; radios with their own
+# PA sensing and the HL2 unchanged with their reasons; a window's change
+# applied on the Core at once.
+nereus_add_test(tst_diy_pa_sensors)
 
 # ── Phase 3M-0 Task 8: SpectrumWidget "HIGH SWR" overlay state ───────────────
 # Verifies setHighSwrOverlay(active, foldback) stores state, foldback flag
@@ -4175,6 +4200,23 @@ endif()
 # Level calibration procedure (Thetis CalibrateLevel) against a fake meter
 # and a fake spectrum: offsets, refusals, cancel and full restore.
 nereus_add_test(tst_level_calibration_run)
+
+# Zero beat: the filter-origin bin, the peak search and the per-mode target
+# (Thetis btnZeroBeat_Click / FindPeakFreqInPassband) on synthetic frames.
+nereus_add_test(tst_zero_beat)
+
+# ZeroBeatService: btnZeroBeat_Click on a RadioModel slice with a fake
+# capture host: refusals, dial or RIT move per mode, lock, timeout.
+nereus_add_test(tst_zero_beat_service)
+# Zero beat over the session: the zeroBeat verb (zeroBeatVersion 1) from a
+# paired device and from a remote window, refusals and slice ownership.
+nereus_add_test(tst_zero_beat_station
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+# Zero beat step 4, the triggers other than the container button (that one
+# is in tst_other_button_actions): CAT ZZZB, the ZeroBeatRIT scope and the
+# Setup > General > Options box.
+nereus_add_test(tst_zero_beat_triggers)
 
 # ── Phase 3M-1a H.3: TxApplet wiring model-layer contracts ───────────────────
 # Verifies TransmitModel::setPower/tunePowerForBand round-trips, powerChanged
@@ -4296,6 +4338,10 @@ nereus_add_test(tst_phone_applet_vax_toggle)
 # default values from TransmitModel, bidirectional binding (UI → model
 # and model → UI), the m_updatingFromModel echo guard, and the
 # instance() singleton pattern.
+nereus_add_test(tst_stage_guard)
+nereus_add_test(tst_audio_tools
+    fakes/P1FakeRadio.cpp
+    fakes/ConnectableRadioModel.cpp)
 nereus_add_test(tst_tx_eq_dialog)
 
 # R-R3-49 (parity Task 4, group A fix wave): the TX EQ arrays the TX
@@ -5123,6 +5169,11 @@ nereus_add_test(tst_radio_model_dexp_routing)
 # all-steps-fire, slot connectable via QObject::connect.
 nereus_add_test(tst_radio_model_mox_hardware_flip)
 target_compile_definitions(tst_radio_model_mox_hardware_flip PRIVATE NEREUS_BUILD_TESTS)
+if(FFTW3_FOUND AND WDSP_FOUND)
+    # Read the EQ actually running on the receiver that MOX stopped.
+    target_include_directories(tst_radio_model_mox_hardware_flip PRIVATE ${FFTW3_INCLUDE_DIRS})
+    target_compile_definitions(tst_radio_model_mox_hardware_flip PRIVATE WDSP_STATIC_BUILD)
+endif()
 
 # Task 33 (R-IOS-03): RadioModel::stopAllTx, ported from Thetis console.cs
 # StopAllTx. MOX, TUNE and two-tone each end with all four keying states
@@ -10282,6 +10333,11 @@ nereus_add_test(tst_antenna_kept
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS session)
 target_compile_definitions(tst_antenna_kept PRIVATE NEREUS_BUILD_TESTS)
+# PR 816 final review: New Slice's band notice to the device that added it.
+nereus_add_test(tst_new_slice_band_notice
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+target_compile_definitions(tst_new_slice_band_notice PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_radio_bound_antenna_rows
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS session)
@@ -12025,6 +12081,7 @@ nereus_add_test(tst_display_popup_binding)
 nereus_add_test(tst_display_setup_binding)
 nereus_add_test(tst_display_setup_assembly)
 nereus_add_test(tst_display_band_edges)
+nereus_add_test(tst_andromeda_panel)
 
 # ── 3D stacked-trace spectrum plan, Task 22: DisplayApplet ───────────────
 # Pins the left-panel display-controls applet: RadioModel::

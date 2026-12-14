@@ -46,6 +46,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-07: Zero beat: zeroBeatAvailable and requestZeroBeat (zeroBeatVersion 1).
+//               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-17: requestTxProfileImport. Brian Sutton (W4KZO), AI-assisted
 //               via xAI Grok.
 //   2026-11-05: Band stack plan Task 6: sliceControlledHere.
@@ -505,6 +507,9 @@ public:
     /// of its own yet (1), not yet (0: this window's switch seeds it), or
     /// its settings have not arrived on this link (-1).
     virtual int coreStationTciStored() const { return -1; }
+    // Optional one-shot notification. Older Cores keep desktop logging local.
+    virtual void notifyStationSpotClick(int /*sliceId*/, int /*index*/, const QString& /*call*/,
+                                        qint64 /*hz*/) {}
     /// Parity Task 23 (stationTciVersion 2): the Core lists the apps on
     /// its station TCI server (the `tciClients` stream), closes one on
     /// request, and takes its four options from this window.
@@ -887,6 +892,16 @@ public:
     virtual bool rx2PreampModeAvailable() const { return false; }
     static QString rx2PreampModeUnavailableReason()
     { return QStringLiteral("This Core cannot change the preamp of this slice's receiver input for this app. Updating the Core may help."); }
+
+    // Zero beat, verb "zeroBeat" (zeroBeatVersion 1): Thetis's zero beat
+    // run by the Core on one of this window's slices
+    // (RadioModel::requestZeroBeat). The dial or RIT move comes back as the
+    // slice's own properties. The default refuses.
+    virtual bool zeroBeatAvailable() const { return false; }
+    static QString zeroBeatUnavailableReason()
+    { return QStringLiteral("This Core cannot zero beat for this app. Updating the Core may help."); }
+    virtual CommandOutcome requestZeroBeat(int /*sliceId*/)
+    { return { false, zeroBeatUnavailableReason() }; }
 
     // Radio speaker (R-SPK-06, R-SPK-14, radioSpeakerVersion 1): the Core
     // sends radio's RADIO level, mute, amplifier choice and the two reports

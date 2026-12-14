@@ -311,6 +311,29 @@ void TxPowerSection::refreshPowerReadouts(const MainPowerMeter* meter,
                                             HPSDRModel hardwareModel)
 {
     if (!meter || !m_fwdPowerGauge || !m_swrGauge) { return; }
+    using Reading = MainPowerMeter::Reading;
+    QString power = meter->sourceDescription(transmitting);
+    QString swr = meter->sourceDescription(transmitting, Reading::Swr);
+    if (transmitting) {
+        power += tr("\nThe gauge shows measured watts. RF Power sets relative drive.");
+        if (meter->onAmplifier()) {
+            power += tr("\nDRIVE shows measured radio output. %1")
+                .arg(meter->sourceDescription(true, Reading::Drive));
+        }
+    }
+    const QString bridge = meter->waveNodeReport();
+    if (!bridge.isEmpty()) {
+        power += QLatin1Char('\n') + bridge;
+        swr += QLatin1Char('\n') + bridge;
+    }
+    if (m_fwdPowerGauge->toolTip() != power) {
+        m_fwdPowerGauge->setToolTip(power);
+        m_fwdPowerGauge->setAccessibleDescription(power);
+    }
+    if (m_swrGauge->toolTip() != swr) {
+        m_swrGauge->setToolTip(swr);
+        m_swrGauge->setAccessibleDescription(swr);
+    }
     if (!transmitting) {
         m_fwdPowerSmoothedW = 0.0;
         m_fwdPowerGauge->clearValue();

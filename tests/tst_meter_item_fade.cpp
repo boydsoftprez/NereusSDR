@@ -349,7 +349,7 @@ private slots:
         QCOMPARE(veilImage(meter).pixelColor(5, 5).alpha(), 0);
     }
 
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
     // The GPU path draws the veil on the dynamic overlay: a moving fade
     // marks it dirty, a fade at rest does not.
     void movingFadeDirtiesTheGpuOverlay()
@@ -633,11 +633,11 @@ private slots:
         UpdateRequestCounter counter;
         window.installEventFilter(&counter);
         meter->installEventFilter(&counter);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         meter->clearReadingLayerDirtyFlagsForTest();
 #endif
         meter->setItemTxState(true);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         QVERIFY(meter->overlayDynamicDirtyForTest());
 #endif
         QTRY_VERIFY(counter.requests > 0);
@@ -651,7 +651,7 @@ private slots:
         auto* hosted = new MeterWidget();
         hosted->addItem(new VfoDisplayItem());
         container->setContent(hosted);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         hosted->clearReadingLayerDirtyFlagsForTest();
         manager.setTransmitting(true);
         QVERIFY(hosted->overlayDynamicDirtyForTest());

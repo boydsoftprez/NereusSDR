@@ -306,13 +306,11 @@ private slots:
         SliceModel saved;
         saved.setSliceIndex(0);
         saved.saveToSettings(Band::Band20m);
-        QString bandKey;
-        for (const QString& k : AppSettings::instance().allKeys()) {
-            if (k.startsWith(QStringLiteral("Slice0/Band")) && k.endsWith(QStringLiteral("/AgcThreshold"))) {
-                bandKey = k.left(k.lastIndexOf(QLatin1Char('/'))) + QStringLiteral("/AgcAutoOffset");
-            }
-        }
-        QVERIFY(!bandKey.isEmpty());
+        // Older profiles stored AUTO offset per band. A pristine slice
+        // deliberately omits AgcThreshold until the operator picks one.
+        const QString bandKey = QStringLiteral("Slice0/Band20m/AgcAutoOffset");
+        QVERIFY(AppSettings::instance().contains(QStringLiteral("Slice0/Band20m/Frequency")));
+        QVERIFY(!AppSettings::instance().contains(QStringLiteral("Slice0/Band20m/AgcThreshold")));
         AppSettings::instance().remove(QStringLiteral("Slice0/AgcAutoOffset"));
 
         const SliceModel pristine;

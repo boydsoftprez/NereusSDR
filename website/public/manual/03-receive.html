@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tune and receive | NereusSDR</title><link rel="canonical" href="https://nereussdr.com/manual/03-receive.html"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="stylesheet" href="/assets/css/site.css"><link rel="stylesheet" href="/manual/manual.css"></head><body><a class="skip-link" href="#content">Skip to chapter</a><div class="manual-shell"><nav class="manual-nav" aria-label="Manual chapters"><a class="manual-brand" href="/">NereusSDR</a><a href="/">Home</a><p class="manual-draft">User manual<br>NereusSDR 2026.12.0</p><details open><summary>Browse all chapters</summary><a href="/manual/index.html">NereusSDR User Manual</a><a href="/manual/01-desktop-connect.html">Install, connect, and check desktop audio</a><a href="/manual/02-desktop-window.html">Get to know the desktop window</a><a href="/manual/03-receive.html" aria-current=page>Tune and receive</a><a href="/manual/04-slices.html">Slices, receiver windows, and panadapters</a><a href="/manual/05-transmit.html">Set up and transmit</a><a href="/manual/06-iphone-connect.html">Connect an iPhone to a Core</a><a href="/manual/07-iphone-operate.html">Operate from an iPhone</a><a href="/manual/08-shared-core.html">Share a Core with other devices</a><a href="/manual/09-tools.html">Digital audio and external applications</a><a href="/manual/10-customize.html">Display, meters, and desktop layout</a><a href="/manual/11-troubleshooting.html">Troubleshoot operation</a><a href="/manual/12-reference.html">Control reference</a><a href="/manual/13-receiver-dsp.html">Receiver DSP and filter setup</a><a href="/manual/14-voice-profiles.html">Voice processing and profiles</a><a href="/manual/15-rade-freedv.html">RADE and FreeDV Reporter</a><a href="/manual/16-spots-reporters.html">Spots and reporters</a><a href="/manual/17-hardware-antennas-calibration.html">Radio hardware, antennas, and calibration</a><a href="/manual/18-puresignal-diversity.html">PureSignal and diversity</a><a href="/manual/19-amplifiers-tuners.html">Amplifiers and tuners</a><a href="/manual/20-phone-preferences.html">Phone preferences and session care</a><a href="/manual/21-recordings.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a></details><details open><summary>How-to guides</summary><a href="/guides/install-core-sbc.html">Fresh Raspberry Pi or Armbian Core install</a><a href="/guides/tx-eq-cfc.html">Transmitter EQ and CFC</a><a href="/guides/recordings-and-spectrum-recorder.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a><a href="/guides/upgrading-to-2026.10.0.html">Upgrading to NereusSDR 2026.10.0</a><a href="/guides/upgrading-to-2026.10.1.html">Upgrading to NereusSDR 2026.10.1</a><a href="/guides/upgrading-to-2026.10.2.html">Upgrade note for the earlier 2026.10.2 candidate</a><a href="/guides/upgrading-to-2026.11.0.html">Upgrading to NereusSDR 2026.11.0</a><a href="/guides/upgrading-to-2026.12.0.html">Upgrading to NereusSDR 2026.12.0</a><a href="/guides/contributing-with-ai.html">Contribute to NereusSDR with AI</a><a href="/guides/remote-access.html">NereusSDR rendezvous</a></details></nav><main id="content"><h1 id="tune-and-receive">Tune and receive</h1><details class="page-contents" open><summary>On this page</summary><ol><li><a href="#start-with-the-right-slice-and-route">Start with the right slice and route</a></li><li><a href="#tune-by-frequency-signal-position-or-step">Tune by frequency, signal position or step</a></li><li><a href="#change-bands-and-inspect-the-recalled-state">Change bands and inspect the recalled state</a></li><li><a href="#save-and-recall-spots-with-band-stacks">Save and recall spots with band stacks</a></li><li><a href="#select-the-mode-before-the-filter">Select the mode before the filter</a></li><li><a href="#choose-and-adjust-the-receive-passband">Choose and adjust the receive passband</a></li><li><a href="#set-receive-volume-and-agc-deliberately">Set receive volume and AGC deliberately</a></li><li><a href="#set-squelch-without-losing-weak-signals">Set squelch without losing weak signals</a></li><li><a href="#use-input-attenuation-and-preamp-controls">Use input attenuation and preamp controls</a></li><li><a href="#select-noise-treatment-by-the-problem">Select noise treatment by the problem</a></li><li><a href="#remove-a-persistent-tone-with-a-manual-notch">Remove a persistent tone with a manual notch</a></li><li><a href="#use-rit-xit-and-ctun-for-different-jobs">Use RIT, XIT and CTUN for different jobs</a></li><li><a href="#worked-example-improve-a-weak-voice-signal">Worked example: improve a weak voice signal</a></li></ol></details>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tune and receive | NereusSDR</title><link rel="canonical" href="https://nereussdr.com/manual/03-receive.html"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="stylesheet" href="/assets/css/site.css"><link rel="stylesheet" href="/manual/manual.css"></head><body><a class="skip-link" href="#content">Skip to chapter</a><div class="manual-shell"><nav class="manual-nav" aria-label="Manual chapters"><a class="manual-brand" href="/">NereusSDR</a><a href="/">Home</a><p class="manual-draft">User manual<br>NereusSDR 2026.12.1</p><details open><summary>Browse all chapters</summary><a href="/manual/index.html">NereusSDR User Manual</a><a href="/manual/01-desktop-connect.html">Install, connect, and check desktop audio</a><a href="/manual/02-desktop-window.html">Get to know the desktop window</a><a href="/manual/03-receive.html" aria-current=page>Tune and receive</a><a href="/manual/04-slices.html">Slices, receiver windows, and panadapters</a><a href="/manual/05-transmit.html">Set up and transmit</a><a href="/manual/06-iphone-connect.html">Connect an iPhone to a Core</a><a href="/manual/07-iphone-operate.html">Operate from an iPhone</a><a href="/manual/08-shared-core.html">Share a Core with other devices</a><a href="/manual/09-tools.html">Digital audio and external applications</a><a href="/manual/10-customize.html">Display, meters, and desktop layout</a><a href="/manual/11-troubleshooting.html">Troubleshoot operation</a><a href="/manual/12-reference.html">Control reference</a><a href="/manual/13-receiver-dsp.html">Receiver DSP and filter setup</a><a href="/manual/14-voice-profiles.html">Voice processing and profiles</a><a href="/manual/15-rade-freedv.html">RADE and FreeDV Reporter</a><a href="/manual/16-spots-reporters.html">Spots and reporters</a><a href="/manual/17-hardware-antennas-calibration.html">Radio hardware, antennas, and calibration</a><a href="/manual/18-puresignal-diversity.html">PureSignal and diversity</a><a href="/manual/19-amplifiers-tuners.html">Amplifiers and tuners</a><a href="/manual/20-phone-preferences.html">Phone preferences and session care</a><a href="/manual/21-recordings.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a></details><details open><summary>How-to guides</summary><a href="/guides/install-core-sbc.html">Fresh Raspberry Pi or Armbian Core install</a><a href="/guides/tx-eq-cfc.html">Transmitter EQ and CFC</a><a href="/guides/recordings-and-spectrum-recorder.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a><a href="/guides/upgrading-to-2026.10.0.html">Upgrading to NereusSDR 2026.10.0</a><a href="/guides/upgrading-to-2026.10.1.html">Upgrading to NereusSDR 2026.10.1</a><a href="/guides/upgrading-to-2026.10.2.html">Upgrade note for the earlier 2026.10.2 candidate</a><a href="/guides/upgrading-to-2026.11.0.html">Upgrading to NereusSDR 2026.11.0</a><a href="/guides/upgrading-to-2026.12.0.html">Upgrading to NereusSDR 2026.12.0</a><a href="/guides/upgrading-to-2026.12.1.html">Upgrading to NereusSDR 2026.12.1</a><a href="/guides/contributing-with-ai.html">Contribute to NereusSDR with AI</a><a href="/guides/remote-access.html">NereusSDR rendezvous</a></details></nav><main id="content"><h1 id="tune-and-receive">Tune and receive</h1><details class="page-contents" open><summary>On this page</summary><ol><li><a href="#start-with-the-right-slice-and-route">Start with the right slice and route</a></li><li><a href="#tune-by-frequency-signal-position-or-step">Tune by frequency, signal position or step</a></li><li><a href="#change-bands-and-inspect-the-recalled-state">Change bands and inspect the recalled state</a></li><li><a href="#save-and-recall-spots-with-band-stacks">Save and recall spots with band stacks</a></li><li><a href="#use-an-anan-front-panel">Use an ANAN front panel</a></li><li><a href="#select-the-mode-before-the-filter">Select the mode before the filter</a></li><li><a href="#choose-and-adjust-the-receive-passband">Choose and adjust the receive passband</a></li><li><a href="#set-receive-volume-and-agc-deliberately">Set receive volume and AGC deliberately</a></li><li><a href="#set-squelch-without-losing-weak-signals">Set squelch without losing weak signals</a></li><li><a href="#use-input-attenuation-and-preamp-controls">Use input attenuation and preamp controls</a></li><li><a href="#select-noise-treatment-by-the-problem">Select noise treatment by the problem</a></li><li><a href="#remove-a-persistent-tone-with-a-manual-notch">Remove a persistent tone with a manual notch</a></li><li><a href="#use-rit-xit-and-ctun-for-different-jobs">Use RIT, XIT and CTUN for different jobs</a></li><li><a href="#worked-example-improve-a-weak-voice-signal">Worked example: improve a weak voice signal</a></li></ol></details>
 <p>This chapter follows a receive session from selecting a slice to tuning,
 filtering and managing interference. Frequency, mode, filter and receive DSP
 changes apply to the slice you control. A slice you only listen to has restricted
@@ -35,7 +35,8 @@ the displayed readback. Leaving the entry without submitting it returns to
 the frequency display. Use explicit units when moving between MHz and kHz to
 avoid an unintended interpretation.</p>
 <p>For an unknown signal, click its position in the spectrum or waterfall.
-A short click tunes the active slice to the nearest selected tuning step.
+By default a short click tunes the active slice to the nearest selected step.
+To tune directly to the clicked frequency, clear <strong>View &gt; Snap click-tune to step</strong>. The wheel still uses your step.
 Dragging empty space pans the view; dragging inside a receiver's passband,
 or near its center line, selects that receiver and slides it. Dragging a VFO
 flag sideways tunes its slice. The gesture table in <a href="/manual/02-desktop-window.html">the window chapter</a>
@@ -44,14 +45,44 @@ shows which parts of the display change tuning, filters or presentation.</p>
 empty area of the band. The RX applet's <strong>STEP</strong> arrows move through the
 available step choices and wrap at the ends. The step button in the flag's
 <strong>X/RIT</strong> page cycles choices too. Choose a small step for fine alignment and
-a larger step for band exploration. The step controls the increment and
-click rounding; it does not change the receive filter width. Each slice keeps
+a larger step for band exploration. The step controls the increment and, when enabled,
+click rounding. Filter width stays the same. Each slice keeps
 one step on every band.</p>
 <p>If a change is refused, check the lock icon and ownership text. Unlock a slice
 you control, or request <strong>Take control</strong> for one you only hear. Check the
 Core's message when the requested frequency requires moving a shared receive
 window. Changing a local display is not proof that the Core accepted a radio
 retune: use the final frequency and received audio as confirmation.</p>
+<p>With <strong>View → Show Band Plan Edges</strong> and <strong>Limit Tuning to Band Plan Edges</strong>
+enabled, tuning stops at the outer edges of the current band-plan range.
+The panadapter <strong>B</strong> button fits the band, shows its edges and enables the
+tuning limit. Click it again to release the limit while keeping the current
+view. On a local receiver, B selects the smallest supported sample rate that
+covers the band within 92% of the receive sample rate. If the widest supported rate only covers part
+of the band, the view follows the VFO as it approaches an edge. The band
+buttons and band-stack recalls can still select a different band. Nereus
+remembers B mode separately for each band and panadapter. It restores the
+saved mode when you return to a band or when the receiver is ready after restart. The
+footer shows the confirmed sample rate for three seconds when B is
+activated or the receive rate changes. With B off, manual zoom-out keeps the current rate unless you enable
+<strong>View → Use highest sample rate on manual zoom out</strong>. Protocol 1
+changes the shared rate for the radio. Turning B back on selects the rate
+for the current band again.
+When <strong>CTUN</strong> is also enabled, tuning stops at the edge of the current
+receiver window if it comes first. Move the pan deliberately to reach
+frequencies beyond that window.</p>
+<h3 id="center-on-a-signal-with-zero-beat">Center on a signal with Zero Beat</h3>
+<p>Add <strong>0 Beat</strong> from the container buttons or assign <strong>Zero Beat</strong> a shortcut.
+It has no key assigned initially. Select a slice you control and put the
+signal in its passband before pressing the button. The Core uses four
+spectrum frames to locate the strongest signal. A stronger nearby signal
+can pull the correction away from the one you want.</p>
+<p>By default the correction moves the VFO. To leave the transmit frequency
+alone, enable <strong>Zero Beat - RIT</strong> in <strong>File &gt; Settings… &gt; General &gt; Options</strong>.
+Check the RIT indicator and offset after the correction. A stored offset
+with RIT off does not shift the result. If you change the receiver while
+the measurement runs, wait for the new view to settle and try again.
+Remote operation requires a Core with Zero Beat support.</p>
 <h2 id="change-bands-and-inspect-the-recalled-state">Change bands and inspect the recalled state</h2>
 <p>Use <strong>Band &gt; HF</strong> and choose the named band, or select <strong>GEN</strong> for general
 coverage or <strong>WWV</strong> from the Band menu. The BAND button on the pan and band
@@ -105,6 +136,21 @@ have no band stack.</p>
 through Huge. Check the highlighted segment and frequency scale. A band-plan
 label is operating context; it does not choose your receive mode or grant TX
 permission. Keep it legible without obscuring the passband.</p>
+<h2 id="use-an-anan-front-panel">Use an ANAN front panel</h2>
+<p>In a local radio window, open <strong>Settings &gt; Keys and Controllers &gt; Knobs</strong>
+and select <strong>Andromeda / G2-V2</strong>. Choose <strong>USB Andromeda</strong> and its serial
+port for any radio model. For a network panel or emulator, choose
+<strong>G2-V2 TCP</strong> and set its listener address, panel IP address and port. The
+default TCP port is 31001. The listener also works without a connected radio.
+A physical Saturn radio receives the listener port through Protocol 2.
+Turn on <strong>Enable controller</strong>. Changes take effect directly. Input starts
+after the panel identifies itself. The panel follows the keyboard shortcuts
+master switch.</p>
+<p>Turn the main VFO to tune. The standard controls include receiver volume,
+AGC-T, filter edges, RIT/XIT offsets, band and mode selection, VFO copy,
+receiver selection, lock and CTUN. The first softkey advances the menu.
+The multifunction button cycles the encoder between volume, tuning and
+zoom. Select a switch, encoder ring, or push switch on the diagram to open its assignments in the panel display. The first choice shows the default action. USB and TCP assignments are saved separately.</p>
 <h2 id="select-the-mode-before-the-filter">Select the mode before the filter</h2>
 <p>Choose the mode in the RX applet, open the flag's mode tab and select it
 there, or use the <strong>Mode</strong> menu. The current mode name is shown on the flag and
@@ -248,6 +294,11 @@ click for receive-only filter selection.</p>
 </tr>
 </tbody>
 </table>
+<p>A receiver with no chosen threshold starts at its configured gain. The
+slider shows the corresponding threshold. If you save a manual threshold,
+including −20, that choice is recalled for the band. If the receiver sounds
+quiet after a band change, check the slice mute button, AF, AUTO and the
+recalled threshold before changing gain.</p>
 <p>AF and AGC-T solve different problems. If audio is simply too loud, adjust
 AF or output volume. If background noise is being raised between signals,
 review AGC mode and AGC-T while holding AF steady. Changing AF alone cannot

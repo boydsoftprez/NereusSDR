@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Show the room status beside the pinned Live desk controls.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-25: Created. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-25: The panel is named Roundtable controls (simple). Brian Sutton
 //               (W4KZO), AI-assisted via xAI Grok.
@@ -37,6 +39,7 @@
 class QCheckBox;
 class QLabel;
 class QPushButton;
+class QSpacerItem;
 
 namespace NereusSDR {
 
@@ -55,6 +58,7 @@ public:
     QString appletId() const override { return QStringLiteral("roundtable_controls"); }
     QString appletTitle() const override { return QStringLiteral("Roundtable controls"); }
     void syncFromModel() override;
+    void setCompactDock(bool compact);
 
     QPushButton* startButton() const { return m_start; }
     QCheckBox* hideBox() const { return m_hide; }
@@ -86,6 +90,10 @@ private:
     QPointer<SpotSourceHost> m_host;
     QPushButton* m_start = nullptr;
     QCheckBox* m_hide = nullptr;
+    bool m_compactDock = false;
+    QSpacerItem* m_controlGap = nullptr;
+    QSpacerItem* m_trailingGap = nullptr;
+    QLabel* m_status = nullptr;
     QLabel* m_reason = nullptr;
     bool m_available = true;
     QString m_unavailableReason;

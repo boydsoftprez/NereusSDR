@@ -49,6 +49,13 @@
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12: Exercise the Linux VAX backend and output checks with fakes.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12: Supply published Linux VAX inputs to both window roles.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-11-16: Recording plan Task 26: Setup > Cores > Digital Spectrum
+//               Recorder is a Core page, before Recordings. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-26: CW transmit, remote CW (R-CW-49): a receive-only session's
 //               CWX Send, Stop, Key and memories are disabled with the
 //               Core's reason, never hidden, and its CWX settings stay
@@ -317,6 +324,7 @@
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 #include "fakes/FakeAudioBus.h"
+#include "fakes/FakeAudioEngineBackend.h"
 #include "fakes/MainWindowTestSettings.h"
 #include "fakes/UpgradedCoreToken.h"
 
@@ -3288,7 +3296,7 @@ private slots:
             {"FM", "FM transmit group", named("fmTxGroup")},
             {"Hardware Config", "antenna conflict policy", named("antennaConflictPolicyGroup")},
             {"Hardware Config", "OC hot switching", named("ocAllowHotSwitching")},
-            {"Hardware Config", "OC USB BCD", named("ocUsbBcdGroup")},
+            {"Hardware Config", "OC external PA", named("ocExternalPaGroup")},
             {"Hardware Config", "OC VHF tab", tab("VHF")},
         };
         if (!hl2) {
@@ -3336,6 +3344,12 @@ private slots:
                     wrong << QStringLiteral("%1: %2").arg(label, QString::fromLatin1(check.what));
                 }
             }
+            // This fixture supplies no USB driver. The finished USB BCD
+            // feature is independent of the unfinished OC controls.
+            QWidget* const hardware = dialog.realizedPageForTest(QStringLiteral("Hardware Config"));
+            QVERIFY(hardware);
+            QWidget* const bcd = hardware->findChild<QWidget*>(QStringLiteral("ocUsbBcdGroup"));
+            QVERIFY(bcd && bcd->isHidden());
             QVERIFY2(wrong.isEmpty(),
                      qPrintable((allBuilt ? QStringLiteral("built, not shown: ")
                                           : QStringLiteral("not built, shown: "))
@@ -5449,8 +5463,23 @@ private slots:
     // window reads them. The dialog applies nothing until the operator
     // picks, so no device opens here.
     // ====================================================================
+    void vaxFirstRunCheckRunsInRemoteAndLocalWindows_data()
+    {
+        QTest::addColumn<bool>("expectDialog");
+#ifdef Q_OS_LINUX
+        QTest::addColumn<QString>("backendPreference");
+        QTest::addColumn<bool>("openOutputs");
+        QTest::newRow("published and open") << true << QStringLiteral("pactl") << true;
+        QTest::newRow("no backend") << false << QStringLiteral("none") << true;
+        QTest::newRow("other instance's sources") << false << QStringLiteral("pactl") << false;
+#else
+        QTest::newRow("first run") << true;
+#endif
+    }
+
     void vaxFirstRunCheckRunsInRemoteAndLocalWindows()
     {
+        QFETCH(bool, expectDialog);
         RadioDiscovery::clearHoldOffForTest();
         {
             RadioDiscovery discovery;
@@ -5468,6 +5497,40 @@ private slots:
         // it (R-R3-21). audio/FirstRunComplete stays unset, so the VAX
         // first-run check this case is about still runs.
         Test::suppressLinuxAudioFirstRun();
+#ifdef Q_OS_LINUX
+        QFETCH(QString, backendPreference);
+        QFETCH(bool, openOutputs);
+        // AudioEngine caches its backend at construction, independently of
+        // the catalogue. Force Pactl or None so neither needs a sound server.
+        AppSettings::instance().setValue(QStringLiteral("Audio/LinuxBackendPreferred"),
+                                         backendPreference);
+        const auto publishVax = [backendPreference, openOutputs](AudioEngine* engine) {
+            QVERIFY(engine);
+            const LinuxAudioBackend expected = backendPreference == QStringLiteral("none")
+                ? LinuxAudioBackend::None : LinuxAudioBackend::Pactl;
+            QVERIFY(engine->linuxBackend() == expected);
+            auto backend = std::make_shared<FakeAudioEngineBackend>(AudioBackendId::PulseAudio);
+            for (int slot = 1; slot <= 4; ++slot) {
+                AudioDeviceInfo input;
+                input.backend = AudioBackendId::PulseAudio;
+                input.direction = AudioDeviceDirection::Input;
+                input.state = AudioDeviceState::Present;
+                input.id = QStringLiteral("nereussdr-vax-%1").arg(slot);
+                input.name = QStringLiteral("NereusSDR VAX %1").arg(slot);
+                input.channelCount = 2;
+                backend->addDevice(input);
+            }
+            engine->setAudioBackendsForTest({backend});
+            if (openOutputs) {
+                for (int slot = 1; slot <= 4; ++slot) {
+                    auto bus = std::make_unique<FakeAudioBus>();
+                    QVERIFY(bus->open(AudioFormat{}));
+                    engine->setVaxBusForTest(slot, std::move(bus));
+                }
+            }
+            QCOMPARE(VaxFirstRunDialog::linuxOutputsOpen(engine), openOutputs);
+        };
+#endif
         {
             SettingsProxy proxy;
             AppSettings::instance().setRemoteBackend(&proxy);
@@ -5478,24 +5541,35 @@ private slots:
                               MainWindow::ConnectionStartup::Deferred);
             QVERIFY(!remote.radioModel()->ownsLocalDsp());
             QVERIFY(!AppSettings::instance().contains(QStringLiteral("audio/LastDetectedCables")));
+#ifdef Q_OS_LINUX
+            publishVax(remote.radioModel()->localAudioDevices());
+#endif
             QCoreApplication::processEvents();
             // It records this computer's cable fingerprint (never through
-            // the Core's settings) and, first-run not done, asks.
-            QVERIFY(AppSettings::instance().contains(QStringLiteral("audio/LastDetectedCables")));
+            // the Core's settings) even when the dialog is suppressed.
+            QTRY_VERIFY(AppSettings::instance().contains(QStringLiteral("audio/LastDetectedCables")));
+#ifdef Q_OS_LINUX
+            QCOMPARE(AppSettings::instance().value(QStringLiteral("audio/LastDetectedCables"))
+                         .toString().split(QLatin1Char(','), Qt::SkipEmptyParts).size(), 4);
+#endif
             QVERIFY(!proxy.handlesKey(QStringLiteral("audio/LastDetectedCables")));
             QVERIFY(!proxy.handlesKey(QStringLiteral("audio/FirstRunComplete")));
-            QVERIFY(remote.findChild<VaxFirstRunDialog*>() != nullptr);
+            QCOMPARE(remote.findChild<VaxFirstRunDialog*>() != nullptr, expectDialog);
             // Nothing is marked complete until the operator answers.
             QVERIFY(!AppSettings::instance().contains(QStringLiteral("audio/FirstRunComplete")));
         }
 
-        // A local window with the same settings asks too (still not done).
+        // A local window with the same settings makes the same decision.
         AppSettings::instance().remove(QStringLiteral("audio/LastDetectedCables"));
         MainWindow local({}, nullptr, MainWindow::ConnectionStartup::Deferred);
         QVERIFY(local.radioModel()->ownsLocalDsp());
+#ifdef Q_OS_LINUX
+        publishVax(local.radioModel()->localAudioDevices());
+#endif
         QCoreApplication::processEvents();
-        QVERIFY(AppSettings::instance().contains(QStringLiteral("audio/LastDetectedCables")));
-        QVERIFY(local.findChild<VaxFirstRunDialog*>() != nullptr);
+        QTRY_VERIFY(AppSettings::instance().contains(QStringLiteral("audio/LastDetectedCables")));
+        QCOMPARE(local.findChild<VaxFirstRunDialog*>() != nullptr, expectDialog);
+        QVERIFY(!AppSettings::instance().contains(QStringLiteral("audio/FirstRunComplete")));
     }
 };
 

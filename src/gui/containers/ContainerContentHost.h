@@ -1,6 +1,25 @@
 #pragma once
 // no-port-check: NereusSDR-original committed mixed-content projection.
 // Modification history (NereusSDR):
+//   2026-12-13 - Isolate the docked filter pane on Metal.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-10 - Container zoom (the corner grip, and Scale to Window)
+//                 scales a free canvas's objects too. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Button colours for container items (ButtonColours): TX
+//                 Keying, VOX and Chain and Roundtable controls take the RX
+//                 Filter item's five colour choices. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Container zoom: a Place Free container's applets zoom
+//                 with it (WidgetZoom), set by the Arrange corner grip and
+//                 saved per container (config "zoom"). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Free sizing: a free container on a Blank Canvas (main pan
+//                 area off) resizes freely, narrower than its content, which
+//                 scrolls. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-01 - containsTypeId reports a reconciled entry's type without
 //                 walking meter items. Brian Sutton (W4KZO), AI-assisted
 //                 via xAI Grok.
@@ -52,6 +71,7 @@
 #include <functional>
 class QVBoxLayout;
 class QScrollArea;
+class QTabBar;
 class QMenu;
 class QLabel;
 namespace NereusSDR {
@@ -85,6 +105,15 @@ public:
     explicit ContainerContentHost(ContainerContentRegistry& registry, QWidget* parent = nullptr);
     ~ContainerContentHost() override;
     void reconcile(const ContainerDocument& document);
+    /// Free sizing (ContainerWidget::setFreeSizing): content wider than the
+    /// container scrolls sideways instead of setting its width.
+    void setFreeSizing(bool on);
+    /// Container zoom: the stacked rows (applets and widget items) zoomed by
+    /// `zoom` (WidgetZoom). Meter runs are left out; their heights are the
+    /// host's own. A free canvas is not zoomed; its objects are shown
+    /// scaled by `zoom` instead (FreeCanvasSurface::setScale).
+    void setContentZoom(double zoom);
+    double contentZoom() const { return m_zoom; }
     bool needsReconcile(const ContainerDocument& document) const;
     // Fill height: share the container's height across the stack's applet
     // rows (see ContainerDocument::fillHeight). Re-run when the container
@@ -108,12 +137,14 @@ public:
     void setBannerMenu(QMenu* menu);
     void setArrangeController(ContainerArrangeController* controller);
     void addContentsMenu(QMenu& menu);
+    void addSingleMeterActions(QMenu& menu);
     int insertionIndex(const QPoint& position) const;
     int preferredContentHeight() const;
     QRect gripGeometry(const QString& entryId) const;
     // Workspace preview: Arrange shows every entry header; the container's
     // header mode decides whether they show outside Arrange (Always only).
     void setArrangeActive(bool active);
+    void revealApplet(const QString& typeId);
     bool arrangeActive() const { return m_arrangeActive; }
     void setContainerHeaderMode(HeaderMode mode);
     // Workspace preview: the height, from the host's top, that the
@@ -147,6 +178,7 @@ public:
     static constexpr int kBodyRightMarginPx = 8;
 signals:
     void meterSurfaceReady(MeterWidget* meter, const QJsonObject& context);
+    void meterSettingsRequested(const QString& entryId);
     void reconciled();
     void preferredContentHeightChanged();
     // The content's minimum width changed (contentMinimumWidth()).
@@ -172,8 +204,11 @@ private:
     bool rowTransmitting(const QJsonObject& context) const;
     void updateGrips();
     void scheduleStackProjection();
+    bool needsMeterViewport() const;
     void projectStackRows();
+    void refreshAppletTabs();
     void addEntryActions(QMenu& menu, const QString& entryId);
+    void addAnanActions(QMenu& menu, const EntryRow& row);
     void popOutEntry(const QString& entryId);
     void hideEntry(const QString& entryId);
     void updateEntryHeaders();
@@ -203,7 +238,13 @@ private:
     bool m_legacyCommitScheduled = false;
     QVBoxLayout* m_layout = nullptr;
     QWidget* m_body = nullptr;
+    QTabBar* m_tabs = nullptr;
     QScrollArea* m_scroll = nullptr;
+    bool m_freeSizing = false;
+    double m_zoom = 1.0;
+    void applyContentZoom();
+    void applyButtonColours();
+    void applyHorizontalScrollPolicy();
     QLabel* m_overflowFlag = nullptr;
     bool m_overflowFlagEnabled = false;
     bool m_overflowFlagDismissed = false;

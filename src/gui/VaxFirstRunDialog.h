@@ -72,6 +72,9 @@ public:
     // was given and "Rescan now" scans once.
     void setAudioEngine(AudioEngine* engine);
 
+    // The catalogue can include another instance's VAX devices.
+    static bool linuxOutputsOpen(const AudioEngine* engine);
+
     // The header badge's word for a system: WINDOWS, MACOS or LINUX. The
     // "new cables" notice (RescanNewCables) opens on every system, so its
     // badge is this for the system it runs on; the other four scenarios

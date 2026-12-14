@@ -1,5 +1,10 @@
 // no-port-check: NereusSDR-original free Canvas native interaction and transaction tests.
 // Modification history (NereusSDR):
+//   2026-12-12 - Check empty native meter projection and resize recovery.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-10 - Container zoom scales a free canvas's objects, the
+//                 logical rects kept. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-26 — Skip the GPU frame cases where QRhi is unavailable by
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include <QtTest>
@@ -53,6 +58,24 @@ ContentEntry signal(ContainerContentRegistry& registry,int source) {
 class TstFreeCanvas final : public QObject {
     Q_OBJECT
 private slots:
+    // Container zoom (the corner grip, and Scale to Window) shows a free
+    // canvas's objects scaled; their logical rects, what is saved, stay.
+    void containerZoomScalesFreeCanvasObjects() {
+        ContainerContentRegistry registry;ContainerDocument c;c.id="zoomed";c.layout=ContentLayout::FreeCanvas;
+        auto e=signal(registry,0);e.setFreeCanvasRect(QRectF(0,0,400,100));c.contents={e};
+        ContainerContentHost host(registry);host.reconcile(c);host.resize(900,400);host.show();QCoreApplication::processEvents();
+        auto* scene=host.findChild<FreeCanvasSurface*>();QVERIFY(scene);
+        QWidget* view=nullptr;for(auto* w:scene->findChildren<QWidget*>()) {if(w->property("freeCanvasEntryId").toString()==e.id) {view=w;break;}}
+        QVERIFY(view);
+        QCOMPARE(scene->scale(),1.0);QCOMPARE(view->size(),QSize(400,100));
+        host.setContentZoom(1.5);QCoreApplication::processEvents();
+        QCOMPARE(scene->scale(),1.5);QCOMPARE(view->size(),QSize(600,150));
+        QCOMPARE(scene->logicalRect(e.id),QRectF(0,0,400,100));
+        host.reconcile(c);QCoreApplication::processEvents();
+        QCOMPARE(scene->scale(),1.5);QCOMPARE(view->size(),QSize(600,150));
+        host.setContentZoom(1.0);QCoreApplication::processEvents();
+        QCOMPARE(view->size(),QSize(400,100));
+    }
     void nativeProjectionPresentationSurvivesReconcile_data() {
         QTest::addColumn<bool>("checkMargin");QTest::newRow("physical-boundary")<<false;QTest::newRow("full-scroll-margin")<<true;
     }
@@ -83,18 +106,48 @@ private slots:
         ContainerContentHost host(registry);host.reconcile(c);ContainerPreviewWidget preview(registry,poller);preview.setDocument(c);
         QWidget referenceRoot;referenceRoot.resize(800,500);QHash<QString,QPointer<MeterWidget>> references;
         // Construct references before Show and retain them under a separate native root, independent from dynamic additions to the actual Canvas.
-        for(const auto& e:c.contents) {auto* reference=new MeterWidget(&referenceRoot);reference->setMinimumSize(0,0);reference->setMaximumSize(QWIDGETSIZE_MAX,QWIDGETSIZE_MAX);const QSize size(qRound(e.freeCanvasRect()->width()),qRound(e.freeCanvasRect()->height()));reference->setGeometry(QRect(QPoint(20,50),size));if(size.isEmpty()) {reference->hide();}references[e.id]=reference;}
+        for(const auto& e:c.contents) {
+            const QSize size(qRound(e.freeCanvasRect()->width()),qRound(e.freeCanvasRect()->height()));
+            if(size.isEmpty()) {continue;} // A native child can acquire a platform fallback size even when hidden.
+            auto* reference=new MeterWidget(&referenceRoot);
+            reference->setMinimumSize(0,0);reference->setMaximumSize(QWIDGETSIZE_MAX,QWIDGETSIZE_MAX);
+            reference->setGeometry(QRect(QPoint(20,50),size));references[e.id]=reference;
+        }
         host.show();preview.show();referenceRoot.show();QCoreApplication::processEvents();
+        QPointer<MeterWidget> emptyDraft;
         for(const auto& e:c.contents) {
             auto* live=host.findChild<FreeCanvasSurface*>();auto* draft=preview.findChild<FreeCanvasSurface*>();QVERIFY(live && draft);
-            auto* reference=references.value(e.id).data();QVERIFY(reference);
-            // Qt6.11 native integer QSize projection can round101 to102 at factor.5 (qhighdpiscaling_p.h:130,157).
-            // Compare an unconstrained native control; persisted logical doubles below remain exact.
-            const QSize size=reference->windowHandle() && reference->windowHandle()->isVisible()?reference->windowHandle()->size():reference->size();
-            QCOMPARE(live->entryBoundary(e.id).size(),size);QCOMPARE(draft->entryBoundary(e.id).size(),size);
+            if(e.freeCanvasRect()->isEmpty()) {
+                for(auto* scene:{live,draft}) {
+                    QCOMPARE(scene->logicalRect(e.id),*e.freeCanvasRect());
+                    QCOMPARE(scene->entryBoundary(e.id).size(),QSize(0,0));
+                    MeterWidget* meter=nullptr;
+                    for(auto* candidate:scene->findChildren<MeterWidget*>()) {
+                        if(candidate->property("freeCanvasEntryId").toString()==e.id) {meter=candidate;break;}
+                    }
+                    QVERIFY(meter);QVERIFY(meter->isHidden());
+                    if(scene==draft) {emptyDraft=meter;}
+                    QVERIFY(!meter->windowHandle() || !meter->windowHandle()->isVisible());
+                }
+            } else {
+                auto* reference=references.value(e.id).data();QVERIFY(reference);
+                // Qt6.11 native integer QSize projection can round101 to102 at factor.5 (qhighdpiscaling_p.h:130,157).
+                // Compare an unconstrained native control; persisted logical doubles below remain exact.
+                const QSize size=reference->windowHandle() && reference->windowHandle()->isVisible()?reference->windowHandle()->size():reference->size();
+                QCOMPARE(live->entryBoundary(e.id).size(),size);
+                QCOMPARE(draft->entryBoundary(e.id).size(),size);
+            }
             auto* corner=live->findChild<QWidget*>("freeCanvasResize_"+e.id);QVERIFY(corner);QCOMPARE(live->mapFromGlobal(corner->mapToGlobal(QPoint())),live->entryBoundary(e.id).bottomRight()+QPoint(1,1));
         }
         for(int i=0;i<c.contents.size();++i) {QCOMPARE(host.captureDocument().contents[i].freeCanvasRect(),c.contents[i].freeCanvasRect());QCOMPARE(host.captureDocument().contents[i].canvasRect,c.contents[i].canvasRect);}const auto parsed=ContainerDocumentCodec::decode(ContainerDocumentCodec::encode(WorkspaceDocument{1,0,c.id,{c},{}}));QVERIFY(parsed.ok);QCOMPARE(parsed.document.containers[0],c);
+        auto resized=c;
+        QRectF rect=*resized.contents[1].freeCanvasRect();
+        rect.setSize(QSizeF(300,100));
+        resized.contents[1].setFreeCanvasRect(rect);
+        preview.setDocument(resized);
+        QCoreApplication::processEvents();
+        QVERIFY(emptyDraft && emptyDraft->isVisible());
+        QVERIFY(!preview.entryBoundary(resized.contents[1].id).isEmpty());
         auto* resize=preview.findChild<QWidget*>("freeCanvasResize_"+c.contents[0].id);QTest::keyClick(resize,Qt::Key_Left);
         auto* face=qobject_cast<BarPresetItem*>(preview.findChildren<MeterWidget*>()[0]->items()[0]);QVERIFY(face);QVERIFY(preview.document().contents[0].freeCanvasRect()->width()>=face->minimumFaceSize().width());
     }
@@ -255,7 +308,7 @@ private slots:
         const auto meters=preview->findChildren<MeterWidget*>();QCOMPARE(meters.size(),3);
         const QString capture=qEnvironmentVariable("CANVAS_CAPTURE_DIR");if(!capture.isEmpty()) {QVERIFY(QDir().mkpath(capture));}
         for(auto* meter:meters) {
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
             QSignalSpy frames(meter,&QRhiWidget::frameSubmitted);NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(*meter,frames,3000));const QImage image=meter->grabFramebuffer();
 #else
             meter->update();QCoreApplication::processEvents();const QImage image=meter->grab().toImage();

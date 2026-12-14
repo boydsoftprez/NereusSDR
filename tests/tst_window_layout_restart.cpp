@@ -33,6 +33,7 @@
 #include "gui/PanadapterStack.h"
 #include "gui/SpectrumWidget.h"
 #include "gui/SpotHubDialog.h"
+#include "gui/containers/ContainerManager.h"
 #include "gui/containers/EdgeDockStrip.h"
 #include "gui/styles/WorkspacePreview.h"
 
@@ -167,6 +168,38 @@ private slots:
     // before the window goes: the offscreen platform's backing store crashes
     // tearing down a main window with a visible floating child
     // (QOffscreenBackingStore::clearHash), which is the test platform, not this.
+    // Bench report 2026-12-05: the Blank Canvas background colour did not
+    // come back when NereusSDR was reopened. The main pan area switch is
+    // checked beside it: both are workspace settings applied at startup.
+    void canvasColourAndPanAreaComeBackAfterARestart()
+    {
+        WorkspacePreview::setEnabledForTest(true);
+        {
+            MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+            place(window);
+            auto* manager = window.findChild<ContainerManager*>();
+            QVERIFY(manager);
+            manager->setCanvasColor(QColor(QStringLiteral("#1f1f1f")));
+            manager->setPanAreaShown(false);
+            settle();
+            window.close();
+            settle();
+        }
+        {
+            MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+            place(window);
+            auto* manager = window.findChild<ContainerManager*>();
+            auto* column = window.findChild<QWidget*>(QStringLiteral("panColumn"));
+            auto* stack = window.findChild<PanadapterStack*>();
+            QVERIFY(manager && column && stack);
+            QCOMPARE(manager->canvasColor(), QColor(QStringLiteral("#1f1f1f")));
+            // What the canvas draws, in its middle (empty: the pans are off).
+            QCOMPARE(column->grab().toImage().pixelColor(column->width() / 2, column->height() / 2),
+                     QColor(QStringLiteral("#1f1f1f")));
+            QVERIFY2(!stack->isVisible(), "the main pan area came back after a restart");
+        }
+    }
+
     void aPanLeftFloatingFloatsAgainWhenTheWindowOpens()
     {
         auto& s = AppSettings::instance();

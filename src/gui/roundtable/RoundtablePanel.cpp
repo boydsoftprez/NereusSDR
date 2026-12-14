@@ -7,6 +7,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Pin the active turn above the auto-fitted dock history.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Fit the Roundtable history to a dedicated dock.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-02: A band list update rebuilds only when the rooms or their
 //               counts change; a report coming or going is coalesced like
 //               any reading; earlier turns no longer rebuild on readings;
@@ -857,6 +861,8 @@ RoundtablePanel::RoundtablePanel(RoundtableModel* model, QWidget* parent)
     m_scroll->viewport()->installEventFilter(this);
     m_scroll->setStyleSheet(QStringLiteral("QScrollArea { background: %1; border: none; }")
                                 .arg(groundColor()));
+    buildDesk(main);
+    mainLayout->addWidget(m_desk);
     mainLayout->addWidget(m_scroll, 1);
 
     m_content = new QWidget();
@@ -941,6 +947,24 @@ RoundtablePanel::RoundtablePanel(RoundtableModel* model, QWidget* parent)
     m_readings = makeSection(m_content, QStringLiteral("roundtableReadings"));
     m_contentLayout->addWidget(m_readings);
     m_earlier = makeSection(m_content, QStringLiteral("roundtableEarlier"));
+    m_earlierToggle = new QToolButton(m_content);
+    m_earlierToggle->setObjectName(QStringLiteral("roundtableEarlierToggle"));
+    m_earlierToggle->setCheckable(true);
+    m_earlierToggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_earlierToggle->setArrowType(Qt::RightArrow);
+    m_earlierToggle->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_earlierToggle->setStyleSheet(QStringLiteral(
+        "QToolButton { color: %1; border: none; padding: 5px 8px; background: transparent; }"
+        "QToolButton:hover, QToolButton:focus { background: %2; }").arg(dimColor(), focusColor()));
+    m_earlierToggle->hide();
+    connect(m_earlierToggle, &QToolButton::toggled, this, [this](bool expanded) {
+        m_earlierToggle->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
+        m_earlier->setVisible(expanded);
+        if (expanded) {
+            setProperty("roundtableStick", false);
+        }
+    });
+    m_contentLayout->addWidget(m_earlierToggle);
     m_contentLayout->addWidget(m_earlier);
     m_messages = makeSection(m_content, QStringLiteral("roundtableMessages"));
     m_messages->setAttribute(Qt::WA_StyledBackground, true);
@@ -1160,8 +1184,44 @@ RoundtablePanel::~RoundtablePanel() = default;
 
 // ---------------------------------------------------------------- following
 
+void RoundtablePanel::setCompactHistory(bool compact)
+{
+    if (m_compactHistory == compact) {
+        return;
+    }
+    m_compactHistory = compact;
+    // Move the actual room bar and TX line so their actions and state stay
+    // shared with the pop-out. Leave the potentially long naming form in history.
+    auto* main = static_cast<QVBoxLayout*>(m_scroll->parentWidget()->layout());
+    if (compact) {
+        main->insertWidget(0, m_head);
+        main->insertWidget(1, m_txLine);
+    } else {
+        m_contentLayout->insertWidget(m_contentLayout->indexOf(m_readBar) + 1, m_head);
+        m_contentLayout->insertWidget(m_contentLayout->indexOf(m_talker), m_txLine);
+    }
+    constexpr int kSingleLineHeight = 30;
+    constexpr int kMinimumHistoryHeight = 24;
+    m_box->setFixedHeight(compact ? kSingleLineHeight : kBoxHeight);
+    // The wrapping footer gives the layout a height for width. An outer
+    // QScrollArea treats that height as a floor, so budget only the minimum
+    // history viewport here. Its stretch still takes all remaining space.
+    QSizePolicy policy = m_scroll->sizePolicy();
+    policy.setVerticalPolicy(compact ? QSizePolicy::Ignored : QSizePolicy::Expanding);
+    m_scroll->setMinimumHeight(compact ? kMinimumHistoryHeight : 0);
+    m_scroll->setSizePolicy(policy);
+    m_headSignature.clear();
+    m_readingsSignature.clear();
+    m_earlierSignature.clear();
+    setProperty("roundtableTalkerSig", QString());
+    rebuildImmediately();
+}
+
 void RoundtablePanel::followSlice(int sliceId)
 {
+    if (sliceId != m_sliceId) {
+        m_ownReadingMs = 0;
+    }
     m_sliceId = sliceId;
     if (!m_readId.isEmpty() && !m_holdRead) {
         m_readId.clear();
@@ -1182,6 +1242,7 @@ void RoundtablePanel::setSliceContext(qint64 hz, const QString& family)
     if (hz == m_sliceHz && family == m_sliceFamily) {
         return;
     }
+    m_ownReadingMs = 0;
     m_sliceHz = hz;
     m_sliceFamily = family;
     m_failedContext.clear();
@@ -1264,6 +1325,10 @@ void RoundtablePanel::setPausedForPast(bool paused)
 {
     m_pausedForPast = paused;
     m_pausedNote->setVisible(paused);
+    if (paused) {
+        m_ownReadingMs = 0;
+        m_deskSignal->setText(QStringLiteral("—"));
+    }
 }
 
 void RoundtablePanel::setTuneAllowed(bool allowed)
@@ -1596,6 +1661,7 @@ void RoundtablePanel::rebuild()
     const QString id = roomId();
     const QString key = draftKey();
     if (id != m_shownId || key != m_shownDraftKey) {
+        m_earlierToggle->setChecked(false);
         m_shownDraftKey = key;
         m_shownId = id;
         m_known.clear();
@@ -1623,7 +1689,8 @@ void RoundtablePanel::rebuild()
     fitReadBar();
 
     if (id.isEmpty()) {
-        for (QWidget* section : {m_head, m_txLine, m_talker, m_readings, m_earlier, m_messages}) {
+        m_earlierToggle->hide();
+        for (QWidget* section : {m_head, m_txLine, m_desk, m_talker, m_readings, m_earlier, m_messages}) {
             section->hide();
         }
         m_empty->show();
@@ -1642,17 +1709,20 @@ void RoundtablePanel::rebuild()
     const bool keyed = roundtableTurnIsYours(room, turn, true);
 
     m_head->setVisible(!keyed);
-    m_talker->setVisible(!keyed);
+    const QString kind = turn.value(QStringLiteral("kind")).toString();
+    m_desk->setVisible(m_compactHistory && !keyed);
+    m_talker->setVisible(!keyed && (!m_compactHistory || kind == QLatin1String("unknown")
+                                    || kind == QLatin1String("doubled")));
     m_txLine->setVisible(keyed);
     m_readings->show();
-    m_earlier->show();
+    m_earlier->setVisible(!m_compactHistory || m_earlierToggle->isChecked());
     m_messages->setVisible(!room.isEmpty());
 
     rebuildHead(room);
     updateConnectionLine(room);
     // While keyed the TX line stands in for the header; the connection
     // line stays only when Roundtable is not live.
-    m_connection->setVisible(!keyed || !live());
+    m_connection->setVisible(!live() || (!keyed && !m_compactHistory));
     rebuildTalker(room);
     rebuildReadings(room);
     rebuildEarlier(room);
@@ -1713,7 +1783,7 @@ void RoundtablePanel::rebuildHead(const QJsonObject& room)
     body->setAttribute(Qt::WA_StyledBackground, true);
     body->setStyleSheet(QStringLiteral("QWidget#roundtableHeaderBody { %1 }").arg(rule()));
     auto* stack = new QVBoxLayout(body);
-    stack->setContentsMargins(8, 6, 8, 4);
+    stack->setContentsMargins(8, m_compactHistory ? 3 : 6, 8, m_compactHistory ? 3 : 4);
     stack->setSpacing(4);
     auto* row = new QHBoxLayout();
     row->setContentsMargins(0, 0, 0, 0);
@@ -2058,11 +2128,97 @@ void RoundtablePanel::updateConnectionLine(const QJsonObject& room)
         text += QStringLiteral(" · Legacy room server");
     }
     m_connection->setText(text);
+    if (m_compactHistory) {
+        m_desk->setToolTip(text);
+    }
     // An unchanged style sheet still re-polishes and redraws the line on
     // every refresh tick; set it only when it changes.
     const QString style = labelStyle(color, kSmallPx, false, false)
                           + QStringLiteral(" %1").arg(rule());
     setStyleSheetIfChanged(m_connection, style);
+}
+
+void RoundtablePanel::buildDesk(QWidget* main)
+{
+    m_desk = new QWidget(main);
+    m_desk->setObjectName(QStringLiteral("roundtableDesk"));
+    m_desk->setAttribute(Qt::WA_StyledBackground, true);
+    m_desk->setStyleSheet(QStringLiteral("QWidget#roundtableDesk { background: %1; %2 }")
+                              .arg(role(Style::kButtonBg, "tile-active-bg"), rule()));
+    auto* row = new QHBoxLayout(m_desk);
+    row->setContentsMargins(8, 5, 8, 5);
+    row->setSpacing(8);
+    auto* who = new QVBoxLayout();
+    who->setSpacing(1);
+    m_deskStatus = makeElided(m_desk, {}, talkingColor(), kSmallPx, true, false);
+    who->addWidget(m_deskStatus);
+    auto* station = new QHBoxLayout();
+    m_deskSpeaker = makeElided(m_desk, {}, textColor(), 17, true, true);
+    station->setSpacing(7);
+    m_deskSpeaker->setTextFormat(Qt::PlainText);
+    m_deskSpeaker->setObjectName(QStringLiteral("roundtableDeskSpeaker"));
+    m_deskGrid = makeLabel(m_desk, {}, dimColor(), kSmallPx);
+    m_deskGrid->setTextFormat(Qt::PlainText);
+    station->addWidget(m_deskSpeaker);
+    station->addWidget(m_deskGrid);
+    station->addStretch(1);
+    who->addLayout(station);
+    row->addLayout(who, 1);
+    auto* report = new QVBoxLayout();
+    report->setSpacing(1);
+    report->addWidget(makeLabel(m_desk, QStringLiteral("On your radio"), dimColor(), kSmallPx),
+                      0, Qt::AlignRight);
+    m_deskSignal = makeElided(m_desk, {}, talkingColor(), 15, true, true, kTextKeep);
+    m_deskSignal->setObjectName(QStringLiteral("roundtableDeskSignal"));
+    report->addWidget(m_deskSignal, 0, Qt::AlignRight);
+    row->addLayout(report);
+    m_deskTime = makeLabel(m_desk, {}, dimColor(), kSmallPx, false, true);
+    row->addWidget(m_deskTime);
+    m_desk->hide();
+}
+
+void RoundtablePanel::updateDesk(const QJsonObject& room, const QJsonObject& turn)
+{
+    const qint64 now = RoundtableModel::nowMs();
+    const qint64 start = turn.value(QStringLiteral("start")).toInteger();
+    const QString kind = turn.value(QStringLiteral("kind")).toString();
+    const bool overlap = kind == QLatin1String("doubled");
+    const QJsonArray talkers = m_model && m_model->frequencyAvailable()
+        ? roundtableTurnParticipants(room, turn) : turn.value(QStringLiteral("talkers")).toArray();
+    const bool known = !talkers.isEmpty() && kind != QLatin1String("unknown");
+    const QJsonObject first = talkers.isEmpty() ? QJsonObject() : talkers.first().toObject();
+    const bool active = !turn.isEmpty();
+    const QString status = m_pausedForPast ? QStringLiteral("PAUSED")
+        : !live() ? m_connection->text().section(QChar(u'·'), 0, 0).trimmed()
+        : !active ? QStringLiteral("●  LIVE") : overlap ? QStringLiteral("DOUBLE · COMBINED RF")
+        : QStringLiteral("●  TALKING NOW");
+    m_deskStatus->setText(status);
+    setStyleSheetIfChanged(m_deskStatus, labelStyle(!live() ? unknownColor() : overlap ? doubledColor()
+                                                : talkingColor(), kSmallPx, true, false));
+    QStringList names;
+    for (const auto& value : talkers) {
+        names.append(withNth(value.toObject()));
+    }
+    m_deskSpeaker->setText(room.isEmpty() ? QStringLiteral("Opening…")
+        : !active ? QStringLiteral("Quiet") : known ? names.join(QStringLiteral(" + "))
+        : overlap ? QStringLiteral("Multiple stations") : QStringLiteral("Unknown"));
+    QString grid = first.value(QStringLiteral("grid")).toString();
+    if (known && !overlap && grid.isEmpty()) {
+        for (const auto& value : room.value(QStringLiteral("members")).toArray()) {
+            if (personKey(value.toObject()) == personKey(first)) {
+                grid = value.toObject().value(QStringLiteral("grid")).toString();
+                break;
+            }
+        }
+    }
+    m_deskGrid->setText(active && known && !overlap ? grid : QString());
+    constexpr int kGridMinimumWidth = 330;
+    m_deskGrid->setVisible(!m_deskGrid->text().isEmpty() && width() >= kGridMinimumWidth);
+    m_deskTime->setText(active ? clockText(now - start) : QString());
+    m_deskTime->setVisible(active);
+    if (!active) {
+        m_deskSignal->setText(QStringLiteral("—"));
+    }
 }
 
 void RoundtablePanel::rebuildTalker(const QJsonObject& room)
@@ -2081,6 +2237,9 @@ void RoundtablePanel::rebuildTalker(const QJsonObject& room)
             && reading.toObject().value(QStringLiteral("present")).toBool(true)) {
             ++hearing;
         }
+    }
+    if (m_compactHistory && !keyed) {
+        updateDesk(room, turn);
     }
     // Rebuilt only when what it shows changes, so a name being typed stays.
     const qint64 start = turn.value(QStringLiteral("start")).toInteger();
@@ -2181,6 +2340,9 @@ void RoundtablePanel::rebuildTalker(const QJsonObject& room)
     const QJsonArray talkers = frequency ? roundtableTurnParticipants(room, turn, &identitiesComplete)
                                         : turn.value(QStringLiteral("talkers")).toArray();
 
+    if (m_compactHistory && kind != QLatin1String("unknown") && kind != QLatin1String("doubled")) {
+        return;
+    }
     if (turn.isEmpty()) {
         col->addWidget(capLabel(body, QStringLiteral("QUIET")));
         QLabel* big = makeLabel(body, QStringLiteral("Nobody is talking"), dimColor(), 14, true, true);
@@ -2274,18 +2436,20 @@ void RoundtablePanel::rebuildTalker(const QJsonObject& room)
     }
 
     if (kind == QLatin1String("unknown")) {
-        col->addWidget(capLabel(body, QStringLiteral("TALKING NOW")));
-        QLabel* big = makeLabel(body, QStringLiteral("? Unknown"), unknownColor(), 17, true, true);
-        big->setObjectName(QStringLiteral("roundtableTalkerName"));
-        col->addWidget(big);
-        auto* sub = new QHBoxLayout();
-        sub->setSpacing(4);
-        sub->addWidget(makeLabel(body, QStringLiteral("not on NereusSDR \u00b7 on air"), dimColor(), kSmallPx));
-        QLabel* time = makeLabel(body, keyedText, dimColor(), kSmallPx, false, true);
-        time->setObjectName(QStringLiteral("roundtableKeyedTime"));
-        sub->addWidget(time);
-        sub->addStretch(1);
-        col->addLayout(sub);
+        if (!m_compactHistory) {
+            col->addWidget(capLabel(body, QStringLiteral("TALKING NOW")));
+            QLabel* big = makeLabel(body, QStringLiteral("? Unknown"), unknownColor(), 17, true, true);
+            big->setObjectName(QStringLiteral("roundtableTalkerName"));
+            col->addWidget(big);
+            auto* sub = new QHBoxLayout();
+            sub->setSpacing(4);
+            sub->addWidget(makeLabel(body, QStringLiteral("not on NereusSDR \u00b7 on air"), dimColor(), kSmallPx));
+            QLabel* time = makeLabel(body, keyedText, dimColor(), kSmallPx, false, true);
+            time->setObjectName(QStringLiteral("roundtableKeyedTime"));
+            sub->addWidget(time);
+            sub->addStretch(1);
+            col->addLayout(sub);
+        }
         QStringList given;
         for (const QJsonValue& value : turn.value(QStringLiteral("names")).toArray()) {
             const QJsonObject name = value.toObject();
@@ -2394,7 +2558,8 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
         return;
     }
     QJsonObject turn = openTurn(room);
-    if (turn.isEmpty()) {
+    const bool activeTurn = !turn.isEmpty();
+    if (!activeTurn) {
         const QJsonArray earlier = room.value(QStringLiteral("earlier")).toArray();
         if (!earlier.isEmpty()) { turn = earlier.first().toObject(); }
     }
@@ -2532,16 +2697,63 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
         const QString bc = b.member.value(QStringLiteral("callsign")).toString();
         return ac == bc ? personKey(a.member) < personKey(b.member) : ac < bc;
     });
+    if (m_compactHistory && !keyed && activeTurn) {
+        // Only the followed receiver can supply this value. Never substitute
+        // another listener's report or the last turn when the room is quiet.
+        const qint64 start = turn.value(QStringLiteral("start")).toInteger();
+        QString shown = QStringLiteral("—");
+        if (tunedHere() && !m_pausedForPast && (live() || unsent)) {
+            if (m_ownReadingMs > 0 && m_ownReadingMs >= start && now - m_ownReadingMs <= kStaleReadingMs) {
+                shown = formatValue(m_ownDbm);
+            } else {
+                for (const Row& entry : std::as_const(rows)) {
+                    const auto reading = entry.member.value(QStringLiteral("reading")).toObject();
+                    const qint64 taken = reading.value(QStringLiteral("t")).toInteger();
+                    if (entry.member.value(QStringLiteral("you")).toBool() && taken >= start
+                        && now - taken <= kStaleReadingMs && reading.value(QStringLiteral("present")).toBool(true)
+                        && reading.value(QStringLiteral("dbm")).isDouble()) {
+                        shown = formatValue(reading.value(QStringLiteral("dbm")).toDouble());
+                        break;
+                    }
+                }
+            }
+        }
+        if (shown == QLatin1String("none")) {
+            shown = QStringLiteral("—");
+        } else if (shown != QLatin1String("—") && format != QLatin1String("S-units")) {
+            shown.replace(QLatin1Char('\n'), QStringLiteral(" · "));
+            shown += QStringLiteral(" dBm");
+        }
+        m_deskSignal->setText(shown);
+    }
     const bool byDistance = !rows.isEmpty() && rows.first().hasKm;
+    const bool showBearingLine = bearing && identified && (!m_compactHistory
+        || std::any_of(rows.cbegin(), rows.cend(), [&pathText](const Row& entry) {
+            return pathText(entry.member).contains(QLatin1Char('\n'));
+        }));
 
     // Who is listed, and how the columns are arranged. A new dBm or age
     // does not change this, so the row widgets stay and only the sample
     // is rewritten. A stale edge is included: the colours change then.
+    QString heading = title;
+    if (m_compactHistory && !activeTurn && !turn.isEmpty()) {
+        // The most recent closed turn can still have useful reports. A quiet
+        // room must not present those as measurements of a current speaker.
+        const QString last = kind == QLatin1String("doubled") ? QStringLiteral("COMBINED RF")
+            : kind == QLatin1String("unknown") || talkerNames.isEmpty() ? QStringLiteral("UNKNOWN")
+            : talkerNames.first();
+        heading = QStringLiteral("LAST TURN · %1").arg(last);
+    } else if (m_compactHistory && activeTurn && !keyed && kind != QLatin1String("doubled")) {
+        heading = QStringLiteral("HEARD BY · %1").arg(rows.size());
+    } else if (frequency && !turn.isEmpty()) {
+        heading = kind == QLatin1String("doubled") ? QStringLiteral("COMBINED RF · HEARD BY")
+                                                  : QStringLiteral("HEARD BY");
+    }
     QStringList structure;
-    structure << roomId() << format << unit << kind << title
+    structure << roomId() << format << unit << kind << title << heading
               << QString::number(roomWidth())
               << (miles ? QStringLiteral("mi") : QStringLiteral("km"))
-              << (bearing ? QStringLiteral("brg") : QString())
+              << (showBearingLine ? QStringLiteral("brg") : QString())
               << (identified ? QStringLiteral("id") : QString())
               << (unsent ? QStringLiteral("unsent") : QString())
               << (keyed ? QStringLiteral("keyed") : QString())
@@ -2662,8 +2874,7 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
 
     auto* head = new QHBoxLayout();
     head->setContentsMargins(8, 6, 8, 3);
-    QLabel* titleLabel = capLabel(body, frequency && !turn.isEmpty()
-        ? (kind == QLatin1String("doubled") ? QStringLiteral("COMBINED RF · HEARD BY") : QStringLiteral("HEARD BY")) : title);
+    QLabel* titleLabel = capLabel(body, heading);
     titleLabel->setObjectName(QStringLiteral("roundtableReadingsTitle"));
     titleLabel->setWordWrap(true);
     titleLabel->setMinimumWidth(0);
@@ -2841,7 +3052,7 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
             label->setAlignment(align | Qt::AlignVCenter);
             return label;
         };
-        header->addWidget(cell(frequency ? QStringLiteral("Heard by") : QStringLiteral("Station"), callWidth, Qt::AlignLeft));
+        header->addWidget(cell(frequency && !m_compactHistory ? QStringLiteral("Heard by") : QStringLiteral("Station"), callWidth, Qt::AlignLeft));
         header->addWidget(cell(unit, kmWidth, Qt::AlignRight));
         header->addWidget(cell(QStringLiteral("Offset"), offsetWidth, Qt::AlignRight));
         auto* signalHeader = new QPushButton(format, body);
@@ -2874,7 +3085,8 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
         rowWidget->setProperty("callsign", member.value(QStringLiteral("callsign")).toString());
         rowWidget->setProperty("stale", stale);
         rowWidget->setProperty("away", away);
-        rowWidget->setFixedHeight((bearing && identified) || format == QLatin1String("Both") ? 32 : 20);
+        const bool twoLines = showBearingLine || format == QLatin1String("Both");
+        rowWidget->setFixedHeight(twoLines ? 32 : (m_compactHistory ? 26 : 20));
         if (isYou) {
             rowWidget->setStyleSheet(QStringLiteral("QFrame#roundtableReadingRow {"
                                                     " background: %1; }")
@@ -2980,7 +3192,7 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
         row->addWidget(ageLabel);
         col->addWidget(rowWidget);
     }
-    if (anyAway) {
+    if (anyAway && !m_compactHistory) {
         QLabel* note = makeLabel(body, QStringLiteral("AWAY: nobody at the radio. Its readings still "
                                                       "count, but it can't post or name turns."),
                                  dimColor(), kSmallPx);
@@ -3120,11 +3332,14 @@ void RoundtablePanel::rebuildEarlier(const QJsonObject& room)
                                     }),
                      m_navItems.end());
     // No turns: no head either, and the section takes no room.
-    m_earlierCap->setVisible(!earlier.isEmpty());
-    m_earlierRange->setVisible(!earlier.isEmpty());
+    m_earlierCap->setVisible(!m_compactHistory && !earlier.isEmpty());
+    m_earlierRange->setVisible(!m_compactHistory && !earlier.isEmpty());
     const int limit = earlier.isEmpty() ? 0
                     : shown == QLatin1String("All") ? static_cast<int>(earlier.size()) : shown.toInt();
 
+    const int count = qMin(limit, int(earlier.size()));
+    m_earlierToggle->setVisible(m_compactHistory && count > 0);
+    m_earlierToggle->setText(QStringLiteral("Earlier turns · %1     Last 30 min").arg(count));
     QHash<qint64, KeptRow> kept;
     QList<QPointer<QWidget>> turnItems;
     QWidget* focusTarget = nullptr;
@@ -3713,6 +3928,8 @@ void RoundtablePanel::updateFooter()
         }
     }
     m_hint->setText(hint);
+    m_hint->setVisible(!m_compactHistory || !tuned || away || !isLive);
+    m_box->setToolTip(m_compactHistory ? hint : QString());
 
     // The counter from 400 code points (design 11.1).
     if (points >= kCounterFrom || lines > kMessageLines) {

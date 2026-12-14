@@ -23,6 +23,10 @@
 //                 Claude Code.
 //   2026-10-22 - Points to ScopedChildWidget.h. J.J. Boyd (KG4VCF), with
 //                 AI-assisted transformation via Claude Code.
+//   2026-12-04 - Parent the menu to the owner's top-level window, so a native
+//                 child container is not its QWidgetWindow popup parent (the
+//                 "must be a top level window" warning and the menu hang).
+//                 Joe Torrey (WD5Y), AI-assisted via OpenCode.
 // =================================================================
 
 #pragma once

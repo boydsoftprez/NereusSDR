@@ -15,10 +15,10 @@
 param(
     [string]$BuildDir = "",
     [string]$Config = "Release",
-    [string]$Version = "2026.12.13",
+[string]$Version = "2026.12.14",
     # MSI ProductVersion must have major/minor < 256; the year-based release
     # version is shown through the DisplayVersion property instead.
-    [string]$MsiVersion = "1.12.13.0",
+[string]$MsiVersion = "1.12.14.0",
     [string]$DeployDir = "",
     [string]$OutFile = "",
     # The name the desktop/Start-menu shortcuts carry (the revision date).

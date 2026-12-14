@@ -215,9 +215,6 @@ private:
     std::array<std::array<QCheckBox*, kActionCount>, kPinCount> m_actionChecks{};
 
     // USB BCD
-    QCheckBox* m_usbBcdEnabled{nullptr};
-    QComboBox* m_usbBcdFormat{nullptr};
-    QCheckBox* m_usbBcdInvert{nullptr};
 
     // External PA (xPA): per-pin "consider PA" flags, as Thetis's
     // chkPin1TXPAHF ... chkPin7TXPAHF / chkPin1RXPAHF ... group (setup.cs:

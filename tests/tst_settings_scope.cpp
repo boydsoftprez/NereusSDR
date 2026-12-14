@@ -405,6 +405,10 @@ const QStringList kCoreExemptPrefixes = {
 
 const QSet<QString> kCoreExemptExact = {
     QStringLiteral("tx/OwnerSlot"),
+    // Each window applies its own band boundaries to local tuning gestures.
+    // Station-driven frequency snapshots bypass those limits.
+    QStringLiteral("DisplayShowBandPlanEdges"),
+    QStringLiteral("LimitTuningToBandPlanEdges"),
     QStringLiteral("DisplayGridStep"),
     QStringLiteral("DisplayProfileApplied"),
     QStringLiteral("ClarityEnabled"),
@@ -684,6 +688,12 @@ private slots:
             << QStringLiteral("Roundtable/FirstRunSeen") << int(SettingsScope::OperatorLocal);
         QTest::newRow("Roundtable/WindowGeometry is OperatorLocal (this computer's window)")
             << QStringLiteral("Roundtable/WindowGeometry") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("inspector zoom stays on the desktop")
+            << QStringLiteral("Roundtable/InspectorScale") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("workspace zoom stays on the desktop")
+            << QStringLiteral("Roundtable/InspectorScale/workspace-1") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("only the inspector scale subtree is local")
+            << QStringLiteral("Roundtable/InspectorScaleOther") << int(SettingsScope::Station);
 
         // The other three FftPoolConfig knobs (MainWindow.cpp:1512's "the
         // four display AppSettings-sourced knobs"). MainWindow.cpp is
@@ -845,6 +855,8 @@ private slots:
             << int(SettingsScope::OperatorLocal);
         QTest::newRow("FreeDvReporter/FrequencyAsKhz is OperatorLocal (a display unit)")
             << QStringLiteral("FreeDvReporter/FrequencyAsKhz") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("NewSlice/Mode is Station (the Core's new-slice choices)")
+            << QStringLiteral("NewSlice/Mode") << int(SettingsScope::Station);
     }
 
     void knownExamples()

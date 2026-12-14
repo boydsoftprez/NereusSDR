@@ -522,6 +522,21 @@ bool allRoles()
         const QJsonObject module = moduleAt(101 + static_cast<int>(i));
         ok = expect(module.value("arguments").toArray().contains(QString::fromUtf8(names[i])),
                     "independent role preserves its stable audio name") && ok;
+        // #170. pactl joins these arguments before the server parses them.
+        // Quote the entire property list as well as the name within it.
+        const QJsonArray args = module.value("arguments").toArray();
+        for (const QJsonValue& argument : args) {
+            ok = expect(!argument.toString().startsWith(QStringLiteral("pipe_size=")),
+                        "avoid unsupported pipe_size on PulseAudio") && ok;
+        }
+        const QString properties = roles[i] == LinuxPipeBus::Role::TxInput
+            ? QStringLiteral("sink_properties='device.description=\"NereusSDR TX\"'")
+            : QStringLiteral("source_properties='device.description=\"NereusSDR VAX %1\"'")
+                  .arg(static_cast<int>(roles[i]));
+        ok = expect(args.contains(properties), "module keeps a quoted description with spaces") && ok;
+        ok = expect(args.contains("format=float32le") && args.contains("rate=48000")
+                        && args.contains("channels=2"),
+                    "module requests the stereo float format carried by the FIFO") && ok;
         struct stat info {};
         ok = expect(::lstat(buses[i]->pipePath(), &info) == 0
                         && S_ISFIFO(info.st_mode) && (info.st_mode & 0777) == 0600,

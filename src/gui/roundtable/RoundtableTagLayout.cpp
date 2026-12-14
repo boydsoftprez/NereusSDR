@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13: placeRoundtableDetails takes the details' width, which the
+//               inspector's grip zooms. Brian Sutton (W4KZO), AI-assisted via
+//               Claude Code / Opus 5.5.
 //   2026-11-18: The line and the details hold still while reports come and
 //               go (JJ: "roundtable jumps around the screen"): one reading
 //               place per station on the frequency (stationPlaces), a dash for
@@ -2117,7 +2120,7 @@ bool roundtableCardSameStructure(const RoundtableCardModel& a, const RoundtableC
 }
 
 RoundtableDetailsPlacement placeRoundtableDetails(const QRect& below, const QRect& above, int anchorLeft, int height,
-                                                  std::optional<int> upwardAnchorLeft)
+                                                  std::optional<int> upwardAnchorLeft, int detailsWidth)
 {
     // Strip design 5 (V4, V5): hang from the strip over the waterfall, or stand on
     // the divider over the spectrum when the waterfall is too short.
@@ -2130,7 +2133,7 @@ RoundtableDetailsPlacement placeRoundtableDetails(const QRect& below, const QRec
         placed.upward = false;
         return placed;
     }
-    const int width = std::min(kRoundtableInspectorWidth, area.width());
+    const int width = std::min(detailsWidth, area.width());
     const int anchor = placed.upward && upwardAnchorLeft.has_value() ? *upwardAnchorLeft : anchorLeft;
     const int left = std::clamp(anchor, area.left(), area.left() + area.width() - width);
     const int tall = std::clamp(height, 0, std::max(0, placed.upward ? aboveRoom : belowRoom));

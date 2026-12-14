@@ -92,6 +92,7 @@ void CloseChannel(int);
 #include <QStackedWidget>
 
 #include "core/AppSettings.h"
+#include "core/settings/SettingsProxy.h"
 #include "core/MicProfileManager.h"
 #include "core/ParaEqCurve.h"
 #include "core/ParaEqEnvelope.h"
@@ -99,6 +100,8 @@ void CloseChannel(int);
 #include "gui/applets/TxEqDialog.h"
 #include "gui/widgets/ParametricEqWidget.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
+#include "models/AudioTools.h"
 #include "models/TransmitModel.h"
 
 using namespace NereusSDR;
@@ -183,6 +186,198 @@ private slots:
 #ifdef HAVE_WDSP
         OpenChannel(1, 64, 1024, 48000, 96000, 48000, 1, 0, 0, 0.010, 0, 0.010, 1);
 #endif
+    }
+
+    void receiveEditorFollowsSliceControlIndependentlyOfTransmit()
+    {
+        const auto restoreGate = qScopeGuard([] { TxEqDialog::setSettingsPermitted(true, {}); });
+        RadioModel radio(RadioModel::Role::Remote);
+        SliceModel slice(2);
+        TxEqDialog::setSettingsPermitted(false, QStringLiteral("No transmit control"));
+        TxEqDialog tx(&radio);
+        TxEqDialog rx(&radio, nullptr, &slice);
+        auto* receive = rx.findChild<QCheckBox*>(QStringLiteral("TxEqEnableChk"));
+        auto* transmit = tx.findChild<QCheckBox*>(QStringLiteral("TxEqEnableChk"));
+        QVERIFY(receive && transmit);
+        QVERIFY(receive->isEnabled());
+        QVERIFY(!transmit->isEnabled());
+        QVERIFY(!receive->isChecked());
+        receive->click();
+        const QString key = AudioTools::profileKey(-1);
+        const QString saved = AppSettings::instance().value(key).toString();
+        QVERIFY(QJsonDocument::fromJson(saved.toUtf8()).object().value("Enabled").toBool());
+        QVERIFY(!radio.transmitModel().txEqEnabled());
+        slice.setReadOnlyListener(true, QStringLiteral("Another operator controls this slice"));
+        TxEqDialog::setSettingsPermitted(true, {});
+        QVERIFY(!receive->isEnabled());
+        QVERIFY(transmit->isEnabled());
+        receive->click();
+        QCOMPARE(AppSettings::instance().value(key).toString(), saved);
+        slice.setReadOnlyListener(false, {});
+        QVERIFY(receive->isEnabled());
+        receive->click();
+        QVERIFY(!QJsonDocument::fromJson(AppSettings::instance().value(key).toString().toUtf8())
+                    .object().value("Enabled").toBool());
+    }
+
+    void receiveEditorsShareTheDefaultWithoutSharingUndoOrOverrides()
+    {
+        RadioModel radio;
+        SliceModel a(0), b(1), c(2);
+        auto& settings = AppSettings::instance();
+        const QString shared = AudioTools::profileKey(-1);
+        const QString own = AudioTools::profileKey(2);
+        TransmitModel independent;
+        independent.setTxEqPreamp(-4);
+        settings.setValue(own, AudioTools::encode(independent));
+        settings.setValue(own + "/Override", QStringLiteral("True"));
+        TxEqDialog first(&radio, nullptr, &a);
+        TxEqDialog second(&radio, nullptr, &b);
+        TxEqDialog overrideEditor(&radio, nullptr, &c);
+        auto* aPre = first.findChild<QSlider*>("TxEqPreampSlider");
+        auto* bPre = second.findChild<QSlider*>("TxEqPreampSlider");
+        auto* cPre = overrideEditor.findChild<QSlider*>("TxEqPreampSlider");
+        auto* bBand = second.findChild<QSlider*>("TxEqBandSlider0");
+        auto* aUndo = first.findChild<QPushButton*>("TxEqUndoBtn");
+        auto* bUndo = second.findChild<QPushButton*>("TxEqUndoBtn");
+        QVERIFY(aPre && bPre && cPre && bBand && aUndo && bUndo);
+        aPre->setValue(7);
+        QCOMPARE(bPre->value(), 7);
+        QVERIFY(aUndo->isEnabled());
+        QVERIFY(!bUndo->isEnabled());
+        bBand->setValue(3);
+        TransmitModel saved;
+        AudioTools::decode(saved, settings.value(shared).toString());
+        QCOMPARE(saved.txEqPreamp(), 7);
+        QCOMPARE(saved.txEqBand(0), 3);
+        QVERIFY(!aUndo->isEnabled());
+        QVERIFY(bUndo->isEnabled());
+        bUndo->click();
+        QCOMPARE(aPre->value(), 7);
+        QCOMPARE(cPre->value(), -4);
+        QCOMPARE(settings.value(own).toString(), AudioTools::encode(independent));
+        QCOMPARE(radio.transmitModel().txEqPreamp(), 0);
+    }
+
+    void receiveEditorRebasesOnRejectionAndRejectsStaleScope()
+    {
+        RadioModel radio(RadioModel::Role::Remote);
+        SliceModel slice(1);
+        auto& settings = AppSettings::instance();
+        SettingsProxy proxy;
+        const auto restore = qScopeGuard([&settings, old = settings.remoteBackend()] { settings.setRemoteBackend(old); });
+        settings.setRemoteBackend(&proxy);
+        const QString shared = AudioTools::profileKey(-1);
+        const QString own = AudioTools::profileKey(1);
+        TransmitModel original;
+        original.setTxEqPreamp(-4);
+        const QString saved = AudioTools::encode(original);
+        proxy.applySnapshot({{own, saved}});
+        proxy.setReady(true);
+        TxEqDialog dlg(&radio, nullptr, &slice);
+        auto* pre = dlg.findChild<QSlider*>("TxEqPreampSlider");
+        QVERIFY(pre);
+        QSignalSpy writes(&proxy, &SettingsProxy::outboundWriteRequested);
+        pre->setValue(7);
+        QCOMPARE(writes.count(), 1);
+        proxy.applyRejection(shared, {});
+        QTRY_COMPARE(pre->value(), 0);
+        QCOMPARE(writes.count(), 1);
+        // An inbound switch can precede the next UI refresh. A stale edit
+        // must not write to either profile, even for a single event turn.
+        proxy.applyRemoteValue(own + "/Override", QStringLiteral("True"), {});
+        pre->setValue(9);
+        QCOMPARE(writes.count(), 1);
+        QVERIFY(!settings.contains(shared));
+        QCOMPARE(settings.value(own).toString(), saved);
+        QTRY_COMPARE(pre->value(), -4);
+        pre->setValue(6);
+        QCOMPARE(writes.count(), 2);
+        QCOMPARE(writes.last().first().toString(), own);
+        auto* scope = dlg.findChild<QCheckBox*>("RxEqOverride");
+        auto* late = dlg.findChild<QCheckBox*>("RxEqLate");
+        auto* bypass = dlg.findChild<QCheckBox*>("RxEqBypass");
+        QVERIFY(scope && late && bypass);
+        QVERIFY(scope->isChecked());
+        proxy.applyRemoteValue(own + "/Late", QStringLiteral("True"), {});
+        proxy.applyRemoteValue(own + "/Bypass", QStringLiteral("True"), {});
+        proxy.applyRemoteValue(own, saved, {});
+        radio.reportStationSettingChanged({});
+        QCOMPARE(pre->value(), -4);
+        QVERIFY(late->isChecked());
+        QVERIFY(bypass->isChecked());
+        proxy.applyRejection(own + "/Override", {});
+        QVERIFY(!scope->isChecked());
+        QCOMPARE(pre->value(), 0);
+        QVERIFY(!late->isChecked());
+        QVERIFY(bypass->isChecked());
+        QCOMPARE(writes.count(), 2);
+    }
+
+    void receiveOverrideSeedsOnceAndFollowsTheSelectedProfile()
+    {
+        RadioModel radio;
+        SliceModel slice(0);
+        TxEqDialog dlg(&radio, nullptr, &slice);
+        auto* pre = dlg.findChild<QSlider*>("TxEqPreampSlider");
+        auto* scope = dlg.findChild<QCheckBox*>("RxEqOverride");
+        auto* late = dlg.findChild<QCheckBox*>("RxEqLate");
+        QVERIFY(pre && scope && late);
+        pre->setValue(5);
+        late->click();
+        scope->click();
+        QVERIFY(scope->isChecked());
+        QCOMPARE(pre->value(), 5);
+        QVERIFY(late->isChecked());
+        pre->setValue(-3);
+        late->click();
+        scope->click();
+        QVERIFY(!scope->isChecked());
+        QCOMPARE(pre->value(), 5);
+        QVERIFY(late->isChecked());
+        pre->setValue(1);
+        scope->click();
+        QCOMPARE(pre->value(), -3);
+        QVERIFY(!late->isChecked());
+    }
+
+    void hostTransferClearsLocalAudioCheckDisplay()
+    {
+        RadioModel radio;
+        TxEqDialog dlg(&radio);
+        auto* check = dlg.findChild<QCheckBox*>("LocalTxAudioCheck");
+        auto* show = dlg.findChild<QCheckBox*>("EqShowSpectrum");
+        auto* graph = dlg.findChild<ParametricEqWidget*>();
+        QVERIFY(check && show && graph);
+        QVERIFY(check->isEnabled());
+        show->setChecked(true);
+        graph->setSpectrumBins(QVector<float>(512, -16.0f), 48000);
+        QCOMPARE(graph->spectrumPeakDb(), -16.0);
+        radio.setOtherDeviceHoldsRefusal([] { return QStringLiteral("Phone holds transmit"); });
+        radio.reportTransmitHolderChanged();
+        QVERIFY(!check->isEnabled());
+        QCOMPARE(graph->spectrumPeakDb(), -400.0);
+        radio.setOtherDeviceHoldsRefusal({});
+        radio.reportTransmitHolderChanged();
+        QVERIFY(check->isEnabled());
+        QVERIFY(!check->isChecked());
+        QCOMPARE(graph->spectrumPeakDb(), -400.0);
+    }
+
+    void spectrumToneAmplitude()
+    {
+        ParametricEqWidget graph;
+        std::vector<float> samples(1024);
+        for (int i = 0; i < 1024; ++i) {
+            samples[i] = float(0.5 * std::sin(2.0 * std::acos(-1.0) * 32.0 * i / 1024));
+        }
+        graph.setSpectrumSamples(samples, 48000);
+        QCOMPARE(graph.spectrumPeakDb(), -400.0);
+        graph.setSpectrumVisible(true);
+        graph.setSpectrumSamples(samples, 48000);
+        QVERIFY(std::abs(graph.spectrumPeakDb() + 6.0206) < 0.01);
+        graph.setSpectrumVisible(false);
+        QCOMPARE(graph.spectrumPeakDb(), -400.0);
     }
 
     void cleanupTestCase()
@@ -1014,6 +1209,22 @@ private slots:
     }
 
     // ── 9. Singleton — instance() returns same pointer ──────────────
+    void equalizerSharesAnOwnerAcrossEntryPointsOnlyWithinTheWindow()
+    {
+        RadioModel first;
+        RadioModel second;
+        QWidget window;
+        QWidget anotherWindow;
+        QWidget applet(&window);
+        SliceModel slice(0);
+        TxEqDialog rx(&first, &window, &slice);
+        auto* appletDialog = TxEqDialog::instance(&first, &applet);
+        QVERIFY(appletDialog != &rx);
+        QCOMPARE(appletDialog, TxEqDialog::instance(&first, &window));
+        QVERIFY(appletDialog != TxEqDialog::instance(&second, &applet));
+        QVERIFY(appletDialog != TxEqDialog::instance(&first, &anotherWindow));
+    }
+
     void singleton_returnsSameInstance()
     {
         RadioModel rm;

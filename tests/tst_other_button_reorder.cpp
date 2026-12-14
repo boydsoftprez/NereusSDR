@@ -48,6 +48,8 @@
 //                                    survives the save and rebuild.
 //                                    AI-assisted via Anthropic Claude
 //                                    Code.
+//   2026-12-07 - Zero beat step 4: 0 Beat is offered, one more button. Simo
+//                 (IU3QEZ), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -645,8 +647,9 @@ private slots:
         }
         // The 33 buttons NereusSDR has had (Power excepted), Task 60's 31
         // receive buttons, Task 61's 20 transmit setting buttons, Task 62's
-        // 12 display and window buttons, STACK+ and STACK-, and 31 macros.
-        QCOMPARE(offered, 33 + 31 + 20 + 12 + 2 + OtherButtonItem::kMacroCount);
+        // 12 display and window buttons, STACK+ and STACK-, 0 Beat (zero
+        // beat step 4), and 31 macros.
+        QCOMPARE(offered, 33 + 31 + 20 + 12 + 2 + 1 + OtherButtonItem::kMacroCount);
 
         QStringList texts;
         for (const QLabel* label : editor.findChildren<QLabel*>()) {

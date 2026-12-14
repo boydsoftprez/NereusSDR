@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Batch spectrum strokes by active colour and scroll rows in one copy.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - Contrast round: with the workspace look the item's own
 //                 background follows the meter background at its default.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -116,6 +118,7 @@ mw0lge@grange-lane.co.uk
 #include <algorithm>
 #include <iterator>
 #include <cmath>
+#include <cstring>
 #include <limits>
 
 namespace NereusSDR {
@@ -307,11 +310,9 @@ void FilterDisplayItem::presentFrame(const QVector<float>& traceDbm,
     }
     // From Thetis MeterManager.cs:34289-34305,35690-35730 [v2.10.3.15]:
     // each new analyzer waterfall row is coloured from its own dB plane.
-    for (int row = m_waterfallImage.height() - 1; row > 0; --row) {
-        const uchar* source = m_waterfallImage.constScanLine(row - 1);
-        uchar* destination = m_waterfallImage.scanLine(row);
-        std::copy(source, source + m_waterfallImage.bytesPerLine(), destination);
-    }
+    uchar* pixels = m_waterfallImage.bits();
+    const auto stride = m_waterfallImage.bytesPerLine();
+    std::memmove(pixels + stride, pixels, m_waterfallImage.sizeInBytes() - stride);
     QRgb* top = reinterpret_cast<QRgb*>(m_waterfallImage.scanLine(0));
     if (m_waterfallPalette == WaterfallPalette::LinAuto) {
         const auto [low, high] = std::minmax_element(waterfallDbm.cbegin(),
@@ -602,7 +603,7 @@ void FilterDisplayItem::paintHighResolutionFilterCurve(QPainter& p, const QRect&
         for (int x = 0; x < nPoints; ++x) {
             const double rfHz = m_frameCentreHz - m_frameSpanHz / 2.0
                 + (double(x) + 0.5) / double(nPoints) * m_frameSpanHz;
-            const double offsetHz = std::abs(rfHz - m_rfFilterReferenceHz);
+            const double offsetHz = RxChannel::filterResponseOffset(rfHz - m_rfFilterReferenceHz, m_state.rxLowHz, m_state.rxHighHz);
             const double index = (offsetHz - m_rfFilterStartHz) / m_rfFilterStepHz;
             if (index < 0.0 || index >= m_rfFilterResponseDb.size() - 1) {
                 mag.append(-120.0f);
@@ -1519,28 +1520,39 @@ void FilterDisplayItem::paintThetisSpectrum(QPainter& p, const ThetisLayout& l)
     p.fillRect(clipRect, ItemColourLook::effective("FilterDisplay.meterBackColour", m_meterBackColour, this));
 
     const QVector<float> grey = greyscale(l);
-    const QColor greyLine = greyOf(ItemColourLook::effective("FilterDisplay.dataLineColour", m_dataLineColour, this));
-    const QColor greyFill = greyOf(ItemColourLook::effective("FilterDisplay.dataFillColour", m_dataFillColour, this));
+    // NereusSDR: resolve the workspace colours once per frame. Thetis's
+    // binary mask has at most three contiguous runs, even at full resolution.
+    const QColor line = ItemColourLook::effective("FilterDisplay.dataLineColour", m_dataLineColour, this);
+    const QColor fill = ItemColourLook::effective("FilterDisplay.dataFillColour", m_dataFillColour, this);
     const float dbmToPixel = l.spectrumHeight / specRange;
-    float py = (gridMax - m_spectrumData[0]) * dbmToPixel;
-    QPointF oldPos(l.extentL, l.topPos + py);
-    QPen linePen(ItemColourLook::effective("FilterDisplay.dataLineColour", m_dataLineColour, this), std::max(1.0f, xStep), Qt::SolidLine, Qt::RoundCap);
-    QPen fillPen(ItemColourLook::effective("FilterDisplay.dataFillColour", m_dataFillColour, this), std::max(1.0f, xStep), Qt::SolidLine, Qt::FlatCap);
-    for (int px = 1; px < totData; ++px) {
-        py = (gridMax - m_spectrumData[size_t(px)]) * dbmToPixel;
-        const QPointF newPos(l.extentL + (px * xStep), l.topPos + py);
-        const float attenuation = grey[px];
+    const auto point = [&](int bin) {
+        return QPointF(l.extentL + bin * xStep,
+                       l.topPos + (gridMax - m_spectrumData[size_t(bin)]) * dbmToPixel);
+    };
+    QVector<QLineF> strokes;
+    strokes.reserve(totData);
+    for (int first = 1; first < totData;) {
+        const float attenuation = grey[first];
+        int end = first + 1;
+        while (end < totData && grey[end] == attenuation) { ++end; }
         if (m_fillSpectrum) {
-            fillPen.setColor(m_greyWhenNotActive ? blend(ItemColourLook::effective("FilterDisplay.dataFillColour", m_dataFillColour, this), greyFill, attenuation)
-                                                 : ItemColourLook::effective("FilterDisplay.dataFillColour", m_dataFillColour, this));
-            p.setPen(fillPen);
-            p.drawLine(QPointF(newPos.x(), l.botPos), newPos);
+            strokes.clear();
+            for (int bin = first; bin < end; ++bin) {
+                const QPointF tip = point(bin);
+                strokes.append(QLineF(QPointF(tip.x(), l.botPos), tip));
+            }
+            p.setPen(QPen(blend(fill, greyOf(fill), attenuation), std::max(1.0f, xStep),
+                          Qt::SolidLine, Qt::FlatCap));
+            p.drawLines(strokes);
         }
-        linePen.setColor(m_greyWhenNotActive ? blend(ItemColourLook::effective("FilterDisplay.dataLineColour", m_dataLineColour, this), greyLine, attenuation)
-                                             : ItemColourLook::effective("FilterDisplay.dataLineColour", m_dataLineColour, this));
-        p.setPen(linePen);
-        p.drawLine(oldPos, newPos);
-        oldPos = newPos;
+        strokes.clear();
+        for (int bin = first; bin < end; ++bin) {
+            strokes.append(QLineF(point(bin - 1), point(bin)));
+        }
+        p.setPen(QPen(blend(line, greyOf(line), attenuation), std::max(1.0f, xStep),
+                      Qt::SolidLine, Qt::RoundCap));
+        p.drawLines(strokes);
+        first = end;
     }
     p.restore();
 }
@@ -1593,7 +1605,7 @@ void FilterDisplayItem::paintThetisCharacteristic(QPainter& p, const ThetisLayou
         const double offsetFromCentre = pixelsToHz(std::abs(float(px) - l.centre), l.pixelSpan, l.hzSpan)
             * (float(px) < l.centre ? -1.0 : 1.0);
         const double rfHz = m_state.vfoHz + offsetFromCentre;
-        const double index = (std::abs(rfHz - m_rfFilterReferenceHz) - m_rfFilterStartHz)
+        const double index = (RxChannel::filterResponseOffset(rfHz - m_rfFilterReferenceHz, m_state.rxLowHz, m_state.rxHighHz) - m_rfFilterStartHz)
             / m_rfFilterStepHz;
         float db = m_characteristicLow;
         if (index >= 0.0 && index < m_rfFilterResponseDb.size() - 1) {

@@ -37,6 +37,12 @@
 //                 QRhi when the QRhi goes before the widget draws again
 //                 (watchOutgoingRhi). J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-08 - Constructed with a parent in a window that already exists,
+//                 the widget joins it through setParent() so Qt gives the
+//                 window a GPU surface (crash resizing Edit Container).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-12 - Detach a moved applet's bars from earlier backing stores.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // =================================================================
 #pragma once
 
@@ -110,6 +116,7 @@ private:
     void rebuildImage(const QSize& px, qreal dpr);
     void bindTexture();
     void dropGpuResources();
+    void trackCleanupOwner(QRhi* current);
     // QRhiWidget keeps the outgoing window's QRhi after a window change
     // until it next draws; this clears it if that QRhi is destroyed first.
     void watchOutgoingRhi(QRhi* outgoing);
@@ -130,6 +137,7 @@ private:
     std::unique_ptr<QRhiShaderResourceBindings> m_srb;
     std::unique_ptr<QRhiGraphicsPipeline> m_pipeline;
     QRhi* m_rhiUsed{nullptr};
+    QRhi* m_cleanupOwner{nullptr};
     // The outgoing window's QRhi this widget watches (watchOutgoingRhi).
     QRhi* m_outgoingRhi{nullptr};
     QImage m_image;

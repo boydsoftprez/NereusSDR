@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12: Quote VAX property lists for pactl (#170).
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-04-19 — Ported/adapted in C++20 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code. Adapted to NereusSDR IAudioBus contract:
@@ -186,6 +188,11 @@ bool LinuxPipeBus::open(const AudioFormat& format) {
     fileValue.replace('\\', QStringLiteral("\\\\"));
     fileValue.replace('"', QStringLiteral("\\\""));
     const QString fileArgument = QStringLiteral("file=\"%1\"").arg(fileValue);
+    // pactl joins arguments with spaces. Quote each complete property list
+    // so the module parser sees the following format as its own argument.
+    // Without this, PipeWire-Pulse 1.0.5 opens a 16-bit stream for our float
+    // FIFO (#170). See AetherSDR PipeWireAudioBridge.cpp:256-261,313-315
+    // [@1e0718ad] for the same quoting. Keep our existing stereo float format.
     QStringList pactlArgs;
     if (isProducer()) {
         // Role::Vax1..4 — pipe-source: NereusSDR writes, apps (WSJT-X etc.) read.
@@ -197,13 +204,17 @@ bool LinuxPipeBus::open(const AudioFormat& format) {
             QStringLiteral("module-pipe-source"),
             fileArgument,
             QStringLiteral("source_name=%1").arg(sourceName),
-            QStringLiteral("source_properties=device.description=\"%1\"").arg(sourceDesc),
+            QStringLiteral("source_properties='device.description=\"%1\"'").arg(sourceDesc),
             QStringLiteral("format=float32le"),
             QStringLiteral("rate=48000"),
             QStringLiteral("channels=2"),
         };
     } else {
         // Role::TxInput — pipe-sink: apps write TX audio, NereusSDR reads.
+        // PulseAudio src/modules/module-pipe-sink.c:97-107 [v17.0] rejects
+        // pipe_size. PipeWire's Pulse server ignores it (module-pipe-sink.c:
+        // 126-182 [1.0.5, 1.6.2]). Leave sizing to the server on both.
+        // Original intent before #170 [original inline comment from LinuxPipeBus.cpp:207-208]:
         // Small pipe_size (~1024 bytes at 48 kHz stereo float32 ≈ 2.7ms)
         // keeps TX latency low for digital modes like FT8/FT4.
         pactlArgs = {
@@ -211,11 +222,10 @@ bool LinuxPipeBus::open(const AudioFormat& format) {
             QStringLiteral("module-pipe-sink"),
             fileArgument,
             QStringLiteral("sink_name=nereussdr-vax-tx"),
-            QStringLiteral("sink_properties=device.description=\"NereusSDR TX\""),
+            QStringLiteral("sink_properties='device.description=\"NereusSDR TX\"'"),
             QStringLiteral("format=float32le"),
             QStringLiteral("rate=48000"),
             QStringLiteral("channels=2"),
-            QStringLiteral("pipe_size=1024"),
         };
     }
 

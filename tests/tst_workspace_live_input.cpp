@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original workspace preview live-input regressions.
 // Modification history (NereusSDR):
+//   2026-12-12 - Retire returned pop-outs before destroying the test
+//                 window. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-08 - Real mouse input on the preview's Arrange headers, menus
 //                 and drags, routed the way AppKit routes it through native
 //                 child views, by J.J. Boyd (KG4VCF), AI-assisted via
@@ -156,6 +158,15 @@ void settle()
         QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
         QCoreApplication::processEvents(QEventLoop::AllEvents);
     }
+}
+
+void settleAfterEntryReturn()
+{
+    settle();
+    // The empty shell retires via deleteLater(). Let it go while the
+    // window painting its returned native child is still alive. Otherwise
+    // Qt's offscreen backing store can fault in clearHash() at teardown.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 }
 
 bool passesInput(const QWidget* widget)
@@ -1277,7 +1288,7 @@ private slots:
         // Put RX back before the window goes: the offscreen platform's
         // backing store keeps the moved native view and faults on teardown.
         QVERIFY(f.manager->arrangeController()->returnEntry(f.rxEntryId).ok);
-        settle();
+        settleAfterEntryReturn();
     }
 
     // What made it look locked: under the cursor the header's open hand never
@@ -1347,7 +1358,7 @@ private slots:
         QVERIFY(!shell.isEmpty());
         QCOMPARE(f.document(shell)->dockMode, DockMode::Floating);
         QVERIFY(f.manager->arrangeController()->returnEntry(f.rxEntryId).ok);
-        settle();
+        settleAfterEntryReturn();
     }
 
     // Disabled, never hidden, when the menu's Pop Out is disabled: no
@@ -1443,7 +1454,7 @@ private slots:
         QVERIFY(!shell.isEmpty());
         QCOMPARE(f.document(shell)->dockMode, DockMode::Floating);
         QVERIFY(f.manager->arrangeController()->returnEntry(leafId).ok);
-        settle();
+        settleAfterEntryReturn();
     }
 
     // JJ's bottom strip: one container "RX" holding Tuner and Amplifier,

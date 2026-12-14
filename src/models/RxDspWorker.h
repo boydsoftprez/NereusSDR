@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - #864. Hand mixed blocks to the display before blanking.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -119,6 +121,7 @@
 namespace NereusSDR {
 
 class WdspEngine;
+class DiversitySpectrumBuffer;
 class AudioEngine;
 class Resampler;
 class DsrReplay;
@@ -166,6 +169,11 @@ public:
     // worker — RadioModel guarantees this by tearing the worker down
     // before destroying the engines.
     void setEngines(WdspEngine* wdsp, AudioEngine* audio);
+    // Installed on the worker thread together with its paired route.
+    void setDiversitySpectrumBuffer(const std::shared_ptr<DiversitySpectrumBuffer>& buffer)
+    {
+        m_diversitySpectrum = buffer;
+    }
 
     // Configure the per-rate accumulator drain size. Must match the
     // in_size and out_size that RadioModel passed to
@@ -346,7 +354,8 @@ public slots:
     /// drops the difference, so the legs stay sample-aligned.
     void processStampedExternalDiversityIqBatch(
         int sourceStream, const QVector<float>& interleavedIQ,
-        qint64 enqueuedNs);
+        qint64 enqueuedNs, quint32 generation = 0);
+    void noteExternalDiversityGap(int sourceStream, int heldPairs, quint32 generation);
 
     /// Select the two raw source streams and the stable target slice for one
     /// WdspEngine external-diversity slot. Runs on the DSP thread through a
@@ -595,6 +604,10 @@ private:
         kMaxSaneExternalDiversityChunk;
 
     ExternalDiversityRoute m_externalDiversityRoute;
+    std::shared_ptr<DiversitySpectrumBuffer> m_diversitySpectrum;
+    // Gap positions in pairs from the next primary sample to mix.
+    std::vector<int> m_diversityDisplayGaps;
+    void advanceDiversityDisplayGaps(int pairs);
     StreamAccum m_externalDiversityPrimary;
     StreamAccum m_externalDiversitySecondary;
     int m_externalDiversityChunkSize{0};

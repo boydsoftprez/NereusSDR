@@ -63,6 +63,9 @@
 //                                    fixture has a panadapter for each
 //                                    slice and counts the windows opened.
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-12-07 - Zero beat step 4: the 0 Beat button (offered, moves the
+//                 container's slice, refusals, a Core without zeroBeat). Simo
+//                 (IU3QEZ), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -110,6 +113,9 @@
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
+#include "FakeZeroBeatHost.h"
+#include "core/ZeroBeatService.h"
+#include "core/session/IStationLink.h"
 
 #include <functional>
 #include <memory>
@@ -868,6 +874,78 @@ private slots:
         QCOMPARE(dispatcher.click(Id::MnfPlus, kSliceA),
                  ContainerButtonDispatcher::notchWhileTransmittingReason());
         QCOMPARE(remote.notchModel()->notches().size(), before);
+    }
+
+    // Zero beat step 4: 0 Beat is offered under Thetis's caption, with its
+    // editor row enabled.
+    void zeroBeatIsOffered()
+    {
+        checkOfferedWithEnabledEditorRows({Id::ZeroBeat}, {"0 Beat"});
+    }
+
+    // Zero beat step 4: 0 Beat runs the zero beat on the container's slice
+    // (A), not the active one (B), and is never lit. Thetis acts on VFO A
+    // (console.cs:51411 [v2.10.3.15]).
+    void zeroBeatMovesTheContainersSlice()
+    {
+        constexpr double kOffsetHz = 300.0;
+        Fixture f;
+        ZeroBeatTest::FakeHost fake;
+        f.model.zeroBeatServiceForTest()->setHostForTest(&fake);
+        for (SliceModel* s : {f.a, f.b}) {
+            s->setStreamIndex(0);
+            s->setDspMode(DSPMode::AM);
+            s->setFilter(-5000, 5000);
+        }
+        const double aHz = f.a->frequency();
+        const double bHz = f.b->frequency();
+        fake.frameOnBegin = ZeroBeatTest::frameWithCarrier(
+            aHz - ZeroBeatTest::kCentreBelowDialHz, aHz + kOffsetHz);
+
+        const auto before = f.dispatcher->stateOf(Id::ZeroBeat, kSliceA);
+        QVERIFY(before.available);
+        QVERIFY(!before.on);
+        QCOMPARE(f.dispatcher->click(Id::ZeroBeat, kSliceA), QString());
+        QCOMPARE(fake.begins, 1);
+        QVERIFY2(std::abs(f.a->frequency() - (aHz + kOffsetHz)) <= ZeroBeatTest::kToleranceHz,
+                 qPrintable(QString::number(f.a->frequency(), 'f', 1)));
+        QCOMPARE(f.b->frequency(), bHz);
+        QVERIFY(!f.dispatcher->stateOf(Id::ZeroBeat, kSliceA).on);
+    }
+
+    // Zero beat step 4: a slice that is not open, and the Core's refusal
+    // (radio off), come back as the click's reason.
+    void zeroBeatRefusalsComeBackAsTheReason()
+    {
+        Fixture f;
+        ZeroBeatTest::FakeHost fake;
+        f.model.zeroBeatServiceForTest()->setHostForTest(&fake);
+        const QString notOpen = ContainerButtonDispatcher::noSliceReason(kSliceC);
+        const auto st = f.dispatcher->stateOf(Id::ZeroBeat, kSliceC);
+        QVERIFY(!st.available);
+        QCOMPARE(st.reason, notOpen);
+        QCOMPARE(f.dispatcher->click(Id::ZeroBeat, kSliceC), notOpen);
+
+        f.a->setStreamIndex(0);
+        fake.live = false;
+        const double aHz = f.a->frequency();
+        QVERIFY(!f.dispatcher->click(Id::ZeroBeat, kSliceA).isEmpty());
+        QCOMPARE(fake.begins, 0);
+        QCOMPARE(f.a->frequency(), aHz);
+    }
+
+    // Zero beat step 4: a remote window whose Core does not offer
+    // zeroBeatVersion 1 shows 0 Beat unavailable, with the link's reason.
+    void zeroBeatNeedsACoreThatOffersIt()
+    {
+        RadioModel remote(RadioModel::Role::Remote);
+        QVERIFY(remote.addSliceWithStationId(0, QString()) >= 0);
+        ContainerButtonDispatcher dispatcher(&remote, ContainerButtonDispatcher::Hooks{});
+        QVERIFY(!remote.zeroBeatAvailable());
+        const auto st = dispatcher.stateOf(Id::ZeroBeat, kSliceA);
+        QVERIFY(!st.available);
+        QCOMPARE(st.reason, IStationLink::zeroBeatUnavailableReason());
+        QCOMPARE(dispatcher.click(Id::ZeroBeat, kSliceA), IStationLink::zeroBeatUnavailableReason());
     }
 
     // None keys: every receive button clicked, several times, leaves the

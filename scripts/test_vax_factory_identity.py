@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Offline VAX registration and package-gate regression tests.
+"""Offline VAX registration, package-gate and installer-choice regression tests.
 
 NereusSDR-original; no code ported.
 2026-10-12: J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 """
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -13,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+import xml.etree.ElementTree as ET
 
 import verify_vax_factory as validator
 
@@ -22,6 +24,8 @@ APPROVED = "42B0B248-3FF0-4993-AB3A-39210FC08B3C"
 # Longpath hal-plugin/Info.plist:26,33 [@551576e]; historical Nereus collision.
 LEGACY = "F58308D0-1ABD-4D44-845B-F308A64CDA16"
 PLUGIN_TYPE = "443ABAB8-E7B3-491A-B985-BEB9187030DB"
+APP_VERSION = "2026.12.0"
+NODE = shutil.which("node")
 
 
 def metadata(factory=APPROVED):
@@ -280,7 +284,7 @@ class InstallerGateTests(unittest.TestCase):
             for tool in ("cp", "cmake", "sysctl", "pkgbuild", "pkgutil", "productbuild"):
                 path = mock_bin / tool; path.write_text(MOCK_TOOL); path.chmod(0o755)
             events = root / "events.log"
-            env = dict(os.environ, VERSION="2026.10.0", PKG_SUFFIX="offline",
+            env = dict(os.environ, VERSION=APP_VERSION, PKG_SUFFIX="offline",
                        PATH=str(mock_bin) + os.pathsep + os.environ["PATH"], MOCK_EVENTS=str(events))
             # Ambient mock flags cannot accidentally steer another case.
             env.pop("MOCK_STALE_STAGE", None); env.pop("MOCK_STALE_PAYLOAD", None)
@@ -291,13 +295,15 @@ class InstallerGateTests(unittest.TestCase):
             result = subprocess.run(["bash", "packaging/macos/hal-installer.sh"], cwd=root,
                                     env=env, capture_output=True, text=True, timeout=20)
             actions = events.read_text().splitlines() if events.exists() else []
-            staged = (root / "build/pkg-staging").exists()
-            return result, actions, staged
+            staging = root / "build/pkg-staging"
+            distribution_file = staging / "Distribution.xml"
+            distribution = ET.parse(distribution_file).getroot() if distribution_file.exists() else None
+            return result, actions, staging.exists(), distribution
 
     def test_fresh_primary_and_fallback_bundles_reach_product_gate(self):
         for fallback in (False, True):
             with self.subTest(fallback=fallback):
-                result, actions, staged = self.run_installer(fallback=fallback)
+                result, actions, staged, distribution = self.run_installer(fallback=fallback)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertTrue(staged)
                 self.assertEqual(actions.count("pkgutil"), 2)
@@ -305,24 +311,96 @@ class InstallerGateTests(unittest.TestCase):
                 self.assertLess(actions.index("pkgutil"), actions.index("productbuild"))
                 self.assertEqual(actions[-1], "pkgutil")
                 self.assertNotIn("cmake", actions); self.assertNotIn("sysctl", actions)
+                options = distribution.find("options")
+                self.assertEqual(options.get("customize"), "allow")
+                self.assertEqual(options.get("require-scripts"), "true")
+                vax_choice = distribution.find("choice[@id='vax']")
+                self.assertIn("start_selected", vax_choice.attrib)
+                self.assertNotIn("selected", vax_choice.attrib)
+                self.assertEqual(distribution.find("pkg-ref[@id='com.nereussdr.vax']").get("version"),
+                                 APP_VERSION)
+
+    @unittest.skipUnless(NODE, "Node.js is required to execute the Installer JavaScript")
+    def test_initial_choice_compares_bundle_not_product_version(self):
+        result, _, _, distribution = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        cases = [
+            ("absent", False, None, True),
+            ("unreadable plist", True, None, True),
+            ("invalid plist", True, ["not a dictionary"], True),
+            ("missing build", True, {key: value for key, value in metadata().items()
+                                     if key != "CFBundleVersion"}, True),
+            ("stale version", True, dict(metadata(), CFBundleShortVersionString="0.0.9"), True),
+            ("stale build", True, dict(metadata(), CFBundleVersion="0"), True),
+            ("product version", True, dict(metadata(), CFBundleShortVersionString=APP_VERSION), True),
+            ("wrong identifier", True, dict(metadata(), CFBundleIdentifier="com.other.vax"), True),
+            ("legacy factory at the current version and build", True, metadata(LEGACY), True),
+            ("wrong factory symbol", True,
+             dict(metadata(), CFPlugInFactories={APPROVED: "LongpathVAX_Create"}), True),
+            ("extra factory alias", True,
+             dict(metadata(), CFPlugInFactories={APPROVED: "NereusSDRVAX_Create",
+                                                LEGACY: "NereusSDRVAX_Create"}), True),
+            ("wrong factory type reference", True,
+             dict(metadata(), CFPlugInTypes={PLUGIN_TYPE: [LEGACY]}), True),
+            ("invalid factory type reference", True,
+             dict(metadata(), CFPlugInTypes={PLUGIN_TYPE: {"0": APPROVED, "length": 1}}), True),
+            ("extra factory type reference", True,
+             dict(metadata(), CFPlugInTypes={PLUGIN_TYPE: [APPROVED, LEGACY]}), True),
+            ("extra plugin type", True,
+             dict(metadata(), CFPlugInTypes={PLUGIN_TYPE: [APPROVED], LEGACY: [APPROVED]}), True),
+            ("current", True, metadata(), False),
+        ]
+        payload = {
+            "script": distribution.findtext("script"),
+            "selection": distribution.find("choice[@id='vax']").get("start_selected"),
+            "cases": cases,
+        }
+        result = subprocess.run([NODE, "-e", """
+const assert = require('assert');
+const vm = require('vm');
+const { script, selection, cases } = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+const driver = '/Library/Audio/Plug-Ins/HAL/NereusSDRVAX.driver';
+for (const [name, present, plist, selected] of cases) {
+    for (const key of ['CFPlugInFactories', 'CFPlugInTypes']) {
+        if (plist && plist[key]) {
+            // The native plist bridge has inherited enumerable properties.
+            Object.setPrototypeOf(plist[key], { bridgeProperty: true });
+        }
+    }
+    const context = vm.createContext({ system: { files: {
+        fileExistsAtPath(path) {
+            assert.strictEqual(path, driver, name);
+            return present;
+        },
+        plistAtPath(path) {
+            assert.strictEqual(path, driver + '/Contents/Info.plist', name);
+            assert.ok(present, name);
+            return plist;
+        }
+    } } });
+    vm.runInContext(script, context);
+    assert.strictEqual(vm.runInContext(selection, context), selected, name);
+}
+"""], input=json.dumps(payload), capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_stale_reused_primary_and_fallback_fail_before_staging(self):
         for fallback in (False, True):
             with self.subTest(fallback=fallback):
-                result, actions, staged = self.run_installer(factory=LEGACY, fallback=fallback)
+                result, actions, staged, _ = self.run_installer(factory=LEGACY, fallback=fallback)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("approved Nereus factory", result.stderr)
                 self.assertFalse(staged)
                 self.assertEqual(actions, [])
 
     def test_staged_drift_fails_before_component_build(self):
-        result, actions, _ = self.run_installer(fault="MOCK_STALE_STAGE")
+        result, actions, _, _ = self.run_installer(fault="MOCK_STALE_STAGE")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("approved Nereus factory", result.stderr)
         self.assertNotIn("pkgbuild", actions); self.assertNotIn("productbuild", actions)
 
     def test_stale_final_product_payload_fails_before_success(self):
-        result, actions, _ = self.run_installer(fault="MOCK_STALE_PRODUCT")
+        result, actions, _, _ = self.run_installer(fault="MOCK_STALE_PRODUCT")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("approved Nereus factory", result.stderr)
         self.assertEqual(actions.count("pkgutil"), 2)
@@ -330,7 +408,7 @@ class InstallerGateTests(unittest.TestCase):
         self.assertNotIn("=== Installer created:", result.stdout)
 
     def test_stale_actual_component_payload_fails_before_productbuild(self):
-        result, actions, _ = self.run_installer(fault="MOCK_STALE_PAYLOAD")
+        result, actions, _, _ = self.run_installer(fault="MOCK_STALE_PAYLOAD")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("approved Nereus factory", result.stderr)
         self.assertEqual(actions.count("pkgutil"), 1)

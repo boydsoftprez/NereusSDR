@@ -16,6 +16,8 @@
 // 2026-11-18: PR 808, a Core with recordings, its document from the UI test,
 // for Setup > Recording settings at large text. J.J. Boyd (KG4VCF),
 // AI-assisted via Claude Code.
+// 2026-12-12: Isolate the two-pan UI fixture from saved pan layouts.
+// J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 
 #if DEBUG
 import Combine
@@ -174,6 +176,11 @@ enum UITestBand {
         let noRotor = arguments.contains(noRotorArgument)
         let bandMenu = arguments.contains(bandMenuArgument)
         let twoPans = arguments.contains(twoPansArgument)
+        if twoPans {
+            // Each launch seeds A and B on Pan 1. Restoring a previous test's
+            // empty Pan 2 would disable Add a pan before it can move B there.
+            app.main.panStack.keptPans = nil
+        }
         let keyed = arguments.contains(keyedArgument)
         let display = environment[displayEnvironment].flatMap { path in
             FileManager.default.contents(atPath: path).flatMap { String(data: $0, encoding: .utf8) }

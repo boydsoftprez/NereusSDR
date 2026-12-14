@@ -17,6 +17,8 @@
 
 #include "core/PgxlConnection.h"
 
+#include <cmath>
+
 namespace NereusSDR {
 
 QString AmplifierModel::readOnlyReason()
@@ -53,6 +55,9 @@ void AmplifierModel::bindConnection(PgxlConnection* connection)
     if (m_conn) {
         disconnect(m_conn, nullptr, this, nullptr);
     }
+    m_transmitStateKnown = false;
+    m_forwardSample.invalidate();
+    m_swrSample.invalidate();
     m_conn = connection;
     if (!connection) {
         return;
@@ -136,6 +141,9 @@ void AmplifierModel::setStationConnectionState(const StationConnectionState& sta
     // Readings are only live on a connection: off it, present says the
     // values are the last ones read. The values themselves stay.
     if (next.phase != ConnectionPhase::Connected && m_present) {
+        m_transmitStateKnown = false;
+        m_forwardSample.invalidate();
+        m_swrSample.invalidate();
         m_present = false;
         emit statusChanged();
     }
@@ -161,6 +169,30 @@ void AmplifierModel::publishConnection(const StationConnectionState& next)
 void AmplifierModel::applyStatusFrame(const QMap<QString, QString>& kvs)
 {
     const bool gaugesChanged = applyPgxlStatus(kvs, m_gauges);
+    // Disconnect preserves the last display state. Wait for confirmation
+    // on this connection before treating a peak as a TX measurement.
+    if (kvs.contains(QStringLiteral("state"))) {
+        m_transmitStateKnown = true;
+    }
+    // applyPgxlStatus ignores latched peaks outside TX. During TX each
+    // field can arrive on its own, even when no gauge value changes.
+    const auto observe = [&](const QString& key, double reading, QElapsedTimer& stamp) {
+        if (!m_transmitStateKnown || !m_gauges.transmitting) {
+            stamp.invalidate();
+            return;
+        }
+        const auto it = kvs.constFind(key);
+        if (it == kvs.cend()) { return; }
+        bool ok = false;
+        const float raw = it.value().toFloat(&ok);
+        if (ok && std::isfinite(raw) && std::isfinite(reading)) {
+            stamp.start();
+        } else {
+            stamp.invalidate();
+        }
+    };
+    observe(QStringLiteral("peakfwd"), m_gauges.forwardPowerW, m_forwardSample);
+    observe(QStringLiteral("swr"), m_gauges.swr, m_swrSample);
     const State nextState = stateFromWord(m_gauges.deviceState);
     const bool nextOperate = pgxlStateIsOperate(m_gauges.deviceState);
     const bool changed = gaugesChanged || !m_present || nextState != m_state
@@ -252,6 +284,10 @@ bool AmplifierModel::applyStationValue(const QByteArray& propertyName, const QVa
         } else {
             return false;
         }
+        // The mirrored properties carry no sample timestamps.
+        m_transmitStateKnown = false;
+        m_forwardSample.invalidate();
+        m_swrSample.invalidate();
         const bool changed = !(gauges == m_gauges) || present != m_present
             || state != m_state || operate != m_operate;
         m_gauges = gauges;

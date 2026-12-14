@@ -42,6 +42,15 @@
 //   dims the whole waterfall's width, so the past picture below the strip's
 //   foot (beside zoom) no longer shows brighter than the rest.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-02: Live, the time strip redraws once a waterfall point, so its
+//   times scroll with the waterfall instead of standing still between
+//   other changes (JJ's build 10347 recording).
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-18: LIVE, SAVE, the clock and SAVE's handles hide whole while the
+//   Roundtable sheet's top edge would cut them (RoundtablePanelEdge).
+//   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-12: Keep LIVE and SAVE together inside the waterfall as the sheet rises.
+//   J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
 import CoreGraphics
 import NereusBand
@@ -92,6 +101,16 @@ struct DsrStripPlace: Equatable {
         CGRect(origin: CGPoint(x: strip.minX + 3, y: strip.minY + 31), size: Self.buttonSize)
     }
 
+    /// Lift both buttons together when the Roundtable panel covers SAVE.
+    /// Hide both before LIVE reaches the frequency scale above the waterfall.
+    func recorderControl(_ rect: CGRect, edge: RoundtablePanelEdge?) -> CGRect? {
+        guard let edge, edge.minX < rect.maxX, edge.maxX > rect.minX,
+              edge.top < save.maxY + 3 else { return rect }
+        let dy = edge.top - save.maxY - 3
+        guard live.minY + dy >= waterfall.minY else { return nil }
+        return rect.offsetBy(dx: 0, dy: dy)
+    }
+
     var clock: CGRect {
         CGRect(x: strip.minX + 3, y: strip.maxY - Self.clockHeight - 4, width: Self.buttonSize.width,
                height: Self.clockHeight)
@@ -131,6 +150,10 @@ struct DsrStripLayer: View {
     var bandLooksBack = false
     /// Steps the picture with the sound every display frame while in the past.
     @State private var frameLink = DsrFrameLink()
+    /// The open Roundtable sheet's top edge in the band's points: LIVE, SAVE,
+    /// the clock and a handle it would cut are hidden whole, out of reach of
+    /// a tap and VoiceOver. The strip and the map are covered, as before.
+    var panelEdge: RoundtablePanelEdge?
     @State private var dragStart: Double?
     @State private var mapFinger: CGFloat?
     /// What the drag on the strip is: not yet known, time, or the edge's.
@@ -221,10 +244,10 @@ struct DsrStripLayer: View {
         // In the past, or while a rewind plays, the strip redraws every display
         // frame and moves as the picture's top does, which the display link
         // steps every frame while the sound plays and the finger moves while it
-        // drags. Live it redraws only as its values change, as before, to keep
-        // the phone cool (stripRunsEveryFrame).
-        TimelineView(.animation(minimumInterval: DsrPanModel.defaultFrameSeconds,
-                                paused: !model.stripRunsEveryFrame)) { _ in
+        // drags. Live it redraws once a waterfall point, so its times move
+        // with the waterfall's lines without drawing 60 times a second, to
+        // keep the phone cool (stripRedrawSeconds).
+        TimelineView(.animation(minimumInterval: model.stripRedrawSeconds)) { _ in
             let top = model.top
             Canvas { context, size in
                 Self.drawStrip(context, size: size, model: model, top: top)
@@ -353,42 +376,47 @@ struct DsrStripLayer: View {
 
     private func buttons(usable: Bool) -> some View {
         ZStack(alignment: .topLeading) {
-            Button {
-                Task { await model.goLive() }
-            } label: {
-                DsrButtonLabel(text: "LIVE", look: model.liveLit || bandLooksBack ? .red : .plain,
-                               size: DsrStripPlace.buttonSize)
+            if let live = place.recorderControl(place.live, edge: panelEdge) {
+                Button {
+                    Task { await model.goLive() }
+                } label: {
+                    DsrButtonLabel(text: "LIVE", look: model.liveLit || bandLooksBack ? .red : .plain, size: DsrStripPlace.buttonSize)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("dsr.live")
+                .accessibilityLabel("Live")
+                .accessibilityHint(model.liveLit || bandLooksBack ? "Back to live" : "Already live")
+                .offset(x: live.minX, y: live.minY)
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("dsr.live")
-            .accessibilityLabel("Live")
-            .accessibilityHint(model.liveLit || bandLooksBack ? "Back to live" : "Already live")
-            .offset(x: place.live.minX, y: place.live.minY)
-            Button {
-                model.toggleSave(stripPoints: Double(place.strip.height))
-            } label: {
-                DsrButtonLabel(text: "SAVE", look: model.saving ? .yellowOn : .yellow, size: DsrStripPlace.buttonSize)
-                    .opacity(usable ? 1 : 0.42)
+            if let save = place.recorderControl(place.save, edge: panelEdge) {
+                Button {
+                    model.toggleSave(stripPoints: Double(place.strip.height))
+                } label: {
+                    DsrButtonLabel(text: "SAVE", look: model.saving ? .yellowOn : .yellow, size: DsrStripPlace.buttonSize)
+                        .opacity(usable ? 1 : 0.42)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("dsr.save")
+                .accessibilityLabel("Save a stretch")
+                .accessibilityHint(model.reason ?? "Puts a bracket on the time strip")
+                .offset(x: save.minX, y: save.minY)
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("dsr.save")
-            .accessibilityLabel("Save a stretch")
-            .accessibilityHint(model.reason ?? "Puts a bracket on the time strip")
-            .offset(x: place.save.minX, y: place.save.minY)
-            Button {
-                model.openTimeSheet()
-            } label: {
-                DsrClockGlyph()
-                    .frame(width: DsrStripPlace.buttonSize.width, height: DsrStripPlace.clockHeight)
-                    .background(RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius).fill(Color(white: 0.165)))
-                    .overlay(RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius).stroke(Color(white: 0.33)))
-                    .opacity(usable ? 1 : 0.42)
+            if !RoundtablePanelEdge.hides(place.clock, under: panelEdge) {
+                Button {
+                    model.openTimeSheet()
+                } label: {
+                    DsrClockGlyph()
+                        .frame(width: DsrStripPlace.buttonSize.width, height: DsrStripPlace.clockHeight)
+                        .background(RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius).fill(Color(white: 0.165)))
+                        .overlay(RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius).stroke(Color(white: 0.33)))
+                        .opacity(usable ? 1 : 0.42)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("dsr.clock")
+                .accessibilityLabel("Go to a time")
+                .accessibilityHint(model.reason ?? "Type a time to go to")
+                .offset(x: place.clock.minX, y: place.clock.minY)
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("dsr.clock")
-            .accessibilityLabel("Go to a time")
-            .accessibilityHint(model.reason ?? "Type a time to go to")
-            .offset(x: place.clock.minX, y: place.clock.minY)
         }
     }
 
@@ -397,7 +425,7 @@ struct DsrStripLayer: View {
     private var handles: some View {
         ZStack(alignment: .topLeading) {
             ForEach(0..<2, id: \.self) { which in
-                if let y = handleY(which) {
+                if let y = handleY(which), !RoundtablePanelEdge.hides(handleRect(y), under: panelEdge) {
                     Circle()
                         .fill(DsrColours.yellow)
                         .overlay(Circle().stroke(Color(white: 0.07), lineWidth: 2))
@@ -428,6 +456,12 @@ struct DsrStripLayer: View {
     }
 
     static let space = "dsrStrip"
+
+    /// A handle's round face at `y` down the band, where the strip offsets it.
+    private func handleRect(_ y: CGFloat) -> CGRect {
+        CGRect(x: place.strip.minX + 8, y: y - DsrStripPlace.handleSize / 2,
+               width: DsrStripPlace.handleSize, height: DsrStripPlace.handleSize)
+    }
 
     private func handleMoment(_ which: Int) -> Double? {
         model.bracket.map { which == 0 ? $0.0 : $0.1 }

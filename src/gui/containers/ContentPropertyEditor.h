@@ -19,6 +19,7 @@ public:
     ~ContentPropertyEditor() override;
     void setEntry(const ContentEntry& entry);
     void setCanvasPresentation(const QRectF& rect,const QSizeF& minimum) {m_resolvedRect=rect;m_editMinimum=minimum;}
+    void setTabGroups(const QStringList& names) { m_tabGroups = names; }
     void setLayoutPolicy(ContentLayout policy) {m_policy=policy;}
     void setGeometryLocked(bool locked);
     void updateFreeCanvasRect(const QString& id,const QRectF& rect);
@@ -41,6 +42,7 @@ private:
     bool property(const QString& key, const QJsonValue& value, int channel=-1);
     ContainerContentRegistry& m_registry;
     ContentEntry m_entry;
+    QStringList m_tabGroups;
     QJsonObject m_defaults;
     QRectF m_resolvedRect=QRectF(0,0,320,80);
     QSizeF m_editMinimum=QSizeF(24,24);

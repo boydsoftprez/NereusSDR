@@ -86,6 +86,7 @@
 
 #include "core/NereusCoreExport.h"
 #include "PttSource.h"
+#include <QElapsedTimer>
 #include <QObject>
 #include <QVector>
 #include <cmath>
@@ -146,6 +147,13 @@ public:
     bool isTransmitting() const;
 
     // ── Setters (called by connection layer) ──────────────────────────────
+    // Only complete local TX observations have an arrival time. Keep
+    // their cadence independent of the change-only powerChanged signal.
+    const QElapsedTimer& powerSample() const { return m_powerSample; }
+    void setPowerSampleObserved(bool observed);
+    // Counts complete local pairs, including repeats with identical watts.
+    // Zero while invalid. A Core property update can replay cached values.
+    quint64 powerPairRevision() const { return m_powerSample.isValid() ? m_powerPairRevision : 0; }
     void setForwardPower(double watts);
     void setReflectedPower(double watts);   // also recomputes SWR
     // Parity Task 33 (R-R3-49, NereusSDR-original): a remote window's copy
@@ -174,6 +182,8 @@ signals:
     void pttChanged(PttSource source, bool transmitting);
 
 private:
+    QElapsedTimer m_powerSample;
+    quint64 m_powerPairRevision{0};
     double    m_forward{0.0};
     double    m_reflected{0.0};
     double    m_swr{1.0};

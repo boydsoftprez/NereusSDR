@@ -4,6 +4,8 @@
 // no-port-check: NereusSDR-original. See DaemonMediaController.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-12: #864: discard held spectrum frames and extras across a
+//               diversity switch. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-05: Issue #813: an endpoint's source context carries its
 //               engine's display decimation, drawn as pixel decimation.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -6739,6 +6741,12 @@ bool DaemonMediaController::trySendSpectrum(MediaPeer* peer, quint64 epoch, qint
             continue;
         }
         current.latestInput.reset();
+        // #864: while the peer was busy the display may have switched
+        // between raw and mixed I/Q. Until the next FFT the endpoint's
+        // context still agrees with the old frame, so check the source.
+        if (frame.generation != m_source.currentGeneration(frame.source)) {
+            continue;
+        }
         std::optional<WidebandSpectrumFrame> adcFrame;
         if (currentWideband->active) {
             const int adc = currentWideband->physicalAdcIndex;
@@ -6940,6 +6948,12 @@ bool DaemonMediaController::trySendDisplayExtras(MediaPeer* peer, quint64 epoch,
         }
         const QByteArray bytes = std::exchange(it->second.pendingExtras, {});
         const quint64 samples = std::exchange(it->second.pendingExtrasSamples, 0);
+        // Extras can outlive the source even after the frame left our slot.
+        const SpectrumEndpoint& endpoint = it->second.endpoint;
+        if (!endpoint.configured()
+            || endpoint.context().sourceGeneration != m_source.currentGeneration(endpoint.context().source)) {
+            continue;
+        }
         if (displayPacingRequired()
             && (!m_displayPacerInitialized
                 || !m_displayPacer.spendDisplayExtras(static_cast<quint64>(bytes.size()),
@@ -7027,6 +7041,7 @@ bool DaemonMediaController::heldFrameWouldBeSent(const EndpointEntry& entry) con
     return entry.latestInput.has_value() && entry.contextSent && !entry.txViewer
         && !entry.configurePending && entry.endpoint.configured()
         && entry.endpoint.context().sourceGeneration == entry.latestInput->generation
+        && entry.latestInput->generation == m_source.currentGeneration(entry.latestInput->source)
         && entry.endpoint.outputDeadlineNs(entry.latestInput->producedAtNs,
                                            entry.latestInput->sourceFrameGapNs).has_value();
 }

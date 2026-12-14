@@ -14,6 +14,8 @@
 // is.
 //
 // Modification history (NereusSDR):
+//   2026-12-12: Vary the callback between device reads without reopening.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-09: native audio plan Task 3 (R-AUD-03, R-AUD-32). J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-09: native audio plan Task 6 (R-AUD-15): flush() asks the
@@ -320,6 +322,18 @@ public:
         return m_lastArrivedAgoNs.load(std::memory_order_relaxed);
     }
     std::int64_t lastSourceFrame() const { return m_lastSourceFrame.load(std::memory_order_relaxed); }
+
+    // Single-threaded step tests only. Change the next device read and
+    // its reported size together, keeping the running matcher intact.
+    void setCallbackFramesForTest(int frames)
+    {
+        if (frames <= 0) { return; }
+        m_readBuffer.resize(std::size_t(frames) * 2);
+        m_callbackFrames = frames;
+        m_lastReadFrames = 0;
+    }
+
+    int callbackFramesForTest() const { return m_callbackFrames; }
 
     // Reads frames from the matcher as the device callback would, at most
     // the callback size per read.  Returns the frames read (zero when the

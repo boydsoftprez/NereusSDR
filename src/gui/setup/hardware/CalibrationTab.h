@@ -35,6 +35,12 @@
 //   2026-10-10 - Level Cal's message takes a row only while there is one
 //                 (setLevelCalStatusText). J.J. Boyd (KG4VCF), AI-assisted
 //                 via Anthropic Claude Code.
+//   2026-12-06 - DIY voltage and current calibration (PR 840 by DH1KLM,
+//                 reworked): its own group, stored per radio through
+//                 CalibrationController, shown in remote windows too and
+//                 disabled with its reason where it cannot apply; the
+//                 Volts/Amps offset and sensitivity serve it. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 // --- From setup.cs ---
@@ -275,6 +281,28 @@ private:
     // Note: the per-board PA forward-power cal spinbox group (PaCalibrationGroup)
     // was migrated to PA → Watt Meter (PaWattMeterPage) on 2026-05-02 as part of
     // Setup IA reshape Phase 3A.  See docs/architecture/2026-05-02-p1-full-parity-plan.md.
+
+    // -- Group 6: DIY voltage and current calibration (NereusSDR) -------------
+    // Home-built sensors on the user analog inputs, for a radio with no PA
+    // sensing of its own (CalibrationController's DIY calibration). The
+    // current reading uses Group 5's Sensitivity and Offset, which this
+    // enables; this group adds the on/off box, the ADC reference and the
+    // voltage divider. Disabled with the reason where it cannot apply
+    // (RadioModel::diySensorsUnavailableReason).
+    QWidget*        m_diyGroup{nullptr};
+    QCheckBox*      m_diyCheck{nullptr};
+    QLabel*         m_diyHint{nullptr};
+    QDoubleSpinBox* m_diyReferenceSpin{nullptr};
+    QDoubleSpinBox* m_diyDividerSpin{nullptr};
+    // Group 5's Sensitivity, Offset and Default: enabled where they change
+    // the PA current reading (the board's own sensor, or DIY sensors on).
+    void refreshVoltsAmpsControls();
+    // Set by populate(): until a radio's board is known the pair is left
+    // as built, as before the DIY group.
+    bool            m_voltsAmpsGateKnown{false};
+    // Group 6: enabled, checked and explained for the radio as it is now.
+    void refreshDiySensorControls();
+    void saveDiySensorControls();
 
     // Echo-loop guard: prevents model->UI update from triggering UI->model write
     bool m_updatingFromModel{false};

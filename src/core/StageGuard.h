@@ -64,7 +64,7 @@ private:
     int    m_hotPolls{0};
     bool   m_hot{false};
     qint64 m_lastChangeMs{0};
-    qint64 m_lowSinceMs{0};
+    qint64 m_lowSinceMs{-1};
 };
 
 } // namespace NereusSDR

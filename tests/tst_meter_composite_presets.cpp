@@ -1,5 +1,10 @@
 // no-port-check: Independent numeric oracles and real native rendering fixtures.
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-13 - Check intermediate dial positions and preserve sampled readings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-13 - Check the black alloy cross dial. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - A new clock face's time is its largest text (Thetis's
 //                 renderClock proportions). J.J. Boyd (KG4VCF), AI-assisted
 //                 via Anthropic Claude Code.
@@ -169,6 +174,14 @@ private:
         }
         return -1;
     }
+    static bool scaleNumber(const TextPaintEngine::PaintedPath& path, const QRectF& skin)
+    {
+        // The glass is a gradient too. Only the number glyphs are local
+        // to one mark. Keep the independent count and ink checks below.
+        return path.pen.style() == Qt::NoPen && path.path.boundingRect().width() < skin.width() / 2
+            && (path.brush.gradient() || path.brush.color() == QColor("#2bc2ff"));
+    }
+
 private slots:
     void ananIdleNeedlesRemainParkedWithoutMeasurements() {
         using Support=MeterItem::BindingSupport;
@@ -196,9 +209,13 @@ private slots:
                             for(const auto& path:device.paths()) {
                                 if(path.path.elementCount()==5 && path.brush.color()!=QColor(0,0,0,150)) { needles.append(path); }
                             }
-                            QCOMPARE(needles.size(),7);
-                            for(int n=0;n<7;++n) {
-                                const int channel=order[n]; const auto& path=needles[n];
+                            QVector<int> visible;
+                            for (int channel : order) {
+                                if (face.channelVisible(channel)) { visible.append(channel); }
+                            }
+                            QCOMPARE(needles.size(), visible.size());
+                            for (int n = 0; n < visible.size(); ++n) {
+                                const int channel=visible[n]; const auto& path=needles[n];
                                 const auto tip=path.path.elementAt(1),left=path.path.elementAt(0),right=path.path.elementAt(2);
                                 const QPointF expected=skin.topLeft()+QPointF(starts[channel].x()*skin.width(),starts[channel].y()*skin.height());
                                 const QPointF orb=channel==1?QPointF(1248,736):channel==6?QPointF(550,737):QPointF(919,740);
@@ -247,7 +264,7 @@ private slots:
                         const QPoint point=at+QPoint(x,y);
                         if(present.pixelColor(point).alpha()>absent.pixelColor(point).alpha()+10) { ++stemPixels; }
                     } }
-                    QVERIFY2(stemPixels>=2,qPrintable(QString("Absent parked stem channel%1 at%2px DPR%3").arg(channel).arg(size.width()).arg(dpr)));
+                    QVERIFY2(shown.channelVisible(channel) ? stemPixels >= 2 : stemPixels == 0,qPrintable(QString("Absent parked stem channel%1 at%2px DPR%3").arg(channel).arg(size.width()).arg(dpr)));
                 }
             }
         }
@@ -273,28 +290,28 @@ private slots:
             QCOMPARE(history,expectedLive);
         };
         face.pushBindingValue(MeterBinding::SignalAvg,-85); face.pushBindingValue(MeterBinding::HwVolts,13.8); face.advanceMeter(0);
-        check(2,7); QCOMPARE(face.channelValue(0),-85.0); QCOMPARE(face.channelPeak(0),-85.0);
-        face.resetForTxTransition(true); check(0,7);
+        check(2,2); QCOMPARE(face.channelValue(0),-85.0); QCOMPARE(face.channelPeak(0),-85.0);
+        face.resetForTxTransition(true); check(0,3);
         for(int i=0;i<7;++i) { QVERIFY(!face.channelHasReading(i)); }
         TextPaintDevice absent(QSize(520,300),1);
         { QPainter painter(&absent); face.paintForLayer(painter,520,300,MeterItem::Layer::OverlayDynamic); }
         for(const auto& text:absent.texts()) { QVERIFY(!text.value.contains("-85.0") && !text.value.contains("13.8")); }
-        face.pushBindingValue(MeterBinding::TxPower,70); face.pushBindingValue(MeterBinding::TxSwr,1.6); face.advanceMeter(100); check(2,7);
+        face.pushBindingValue(MeterBinding::TxPower,70); face.pushBindingValue(MeterBinding::TxSwr,1.6); face.advanceMeter(100); check(2,3);
         // A real sample outside the selected group does not become a live
         // pointer, fan or peak. This preserves the existing group policy.
-        face.pushBindingValue(MeterBinding::TxAlcGain,20); face.advanceMeter(200); QVERIFY(face.channelHasReading(5)); check(2,7);
-        QVERIFY(face.applyConfiguration({{"displayGroup",2}})); check(0,7);
-        face.pushBindingValue(MeterBinding::TxAlcGain,20); face.advanceMeter(300); check(1,7);
-        face.setBindingSupport(MeterBinding::TxAlcGain,Support::Unsupported); check(0,6);
-        face.setBindingSupport(MeterBinding::TxAlcGain,Support::Supported); check(0,7);
+        face.pushBindingValue(MeterBinding::TxAlcGain,20); face.advanceMeter(200); QVERIFY(face.channelHasReading(5)); check(2,3);
+        QVERIFY(face.applyConfiguration({{"displayGroup",2}})); check(0,2);
+        face.pushBindingValue(MeterBinding::TxAlcGain,20); face.advanceMeter(300); check(1,2);
+        face.setBindingSupport(MeterBinding::TxAlcGain,Support::Unsupported); check(0,1);
+        face.setBindingSupport(MeterBinding::TxAlcGain,Support::Supported); check(0,2);
         auto hidden=face.configuration()["channels"].toArray(); auto c=hidden[2].toObject(); c["visible"]=false; hidden[2]=c;
-        QVERIFY(face.applyConfiguration({{"channels",hidden}})); check(0,6);
-        face.resetForTxTransition(false); check(0,6);
+        QVERIFY(face.applyConfiguration({{"channels",hidden}})); check(0,2);
+        face.resetForTxTransition(false); check(0,2);
         c["visible"]=true; hidden[2]=c; QVERIFY(face.applyConfiguration({{"channels",hidden},{"displayGroup",1}}));
-        face.setBindingSupport(MeterBinding::SignalAvg,Support::Unknown); face.pushBindingValue(MeterBinding::SignalAvg,-91); face.advanceMeter(400); check(1,7);
+        face.setBindingSupport(MeterBinding::SignalAvg,Support::Unknown); face.pushBindingValue(MeterBinding::SignalAvg,-91); face.advanceMeter(400); check(1,2);
         QCOMPARE(face.channelValue(0),-91.0); QCOMPARE(face.channelPeak(0),-91.0);
-        face.setBindingUnavailable(MeterBinding::SignalAvg,"offline fixture unavailable"); check(0,7);
-        face.setBindingUnavailable(MeterBinding::SignalAvg,QString()); face.advanceMeter(500); check(0,7);
+        face.setBindingUnavailable(MeterBinding::SignalAvg,"offline fixture unavailable"); check(0,2);
+        face.setBindingUnavailable(MeterBinding::SignalAvg,QString()); face.advanceMeter(500); check(0,2);
         QCOMPARE(face.serialize(),saved);
     }
     void ananDefaultStateNativeFrames() {
@@ -310,13 +327,13 @@ private slots:
             for(int i=0;i<7;++i) { auto c=channels[i].toObject(); c["attack"]=1; c["decay"]=1; channels[i]=c; }
             QVERIFY(face->applyConfiguration({{"channels",channels}}));
             AnanMultiMeterItem* item=face.get(); widget.addItem(face.release()); widget.resize(size);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
             QSignalSpy submitted(&widget,&QRhiWidget::frameSubmitted);
 #endif
             widget.show();
             const auto capture=[&](const QString& state) {
                 QImage native;
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                 NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(widget,submitted,2000)); native=widget.grabFramebuffer();
 #else
                 widget.update(); QCoreApplication::processEvents(); native=widget.grab().toImage();
@@ -525,7 +542,7 @@ private slots:
                         else { numbers.append(glyph.ink); QPainterPath ink; ink.addRect(glyph.ink); numberInk.append(ink); }
                     }
                     for(const auto& path:device.paths()) {
-                        if(path.pen.style()==Qt::NoPen && (path.brush.gradient()!=nullptr || path.brush.color()==QColor("#2bc2ff"))) { numbers.append(path.path.boundingRect()); numberInk.append(path.path); }
+                        if(scaleNumber(path, skin)) { numbers.append(path.path.boundingRect()); numberInk.append(path.path); }
                     }
                     QCOMPARE(numbers.size(),37);
                     QVector<QRectF> occupied=identities;
@@ -546,7 +563,7 @@ private slots:
                     const QStringList numericLabels{"0","10","25","50","100","150","1","1.5","2","3","10","0","5","10","15","20","0","5","10","15","20","25","30","-30","0","25","10","12.5","15"};
                     int minimumPixels=std::numeric_limits<int>::max(),maximumPixels=0,fittedCount=0,pathIndex=0;
                     for(const auto& path:device.paths()) {
-                        if(path.pen.style()!=Qt::NoPen || (path.brush.gradient()==nullptr && path.brush.color()!=QColor("#2bc2ff"))) { continue; }
+                        if(!scaleNumber(path, skin)) { continue; }
                         int observedPixels=0;
                         for(int pixels=1;pixels<=qMax(1,qRound(42*scale));++pixels) {
                             QFont font(QStringLiteral("Arial")); font.setBold(true); font.setPixelSize(pixels);
@@ -582,7 +599,7 @@ private slots:
                 QVector<QRectF> labels;
                 for(int n=13;n<device.glyphs().size();++n) { labels.append(device.glyphs()[n].ink); }
                 for(const auto& path:device.paths()) {
-                    if(path.pen.style()==Qt::NoPen && (path.brush.gradient()!=nullptr || path.brush.color()==QColor("#2bc2ff"))) { labels.append(path.path.boundingRect()); }
+                    if(scaleNumber(path, skin)) { labels.append(path.path.boundingRect()); }
                 }
                 QCOMPARE(labels.size(),37); int index=0;
                 for(int channel:order) {
@@ -620,6 +637,57 @@ private slots:
             }
         }
         QCOMPARE(face.serialize(),saved);
+    }
+    void directAnanNeedlesTrackSample()
+    {
+        MeterWidget meter;
+        auto* face = new AnanMultiMeterItem(&meter);
+        meter.addItem(face);
+        QVERIFY(face->applyConfiguration({{"smoothNeedles", false}}));
+        face->pushBindingValue(face->bindingId(), -110);
+        face->advanceMeter(0);
+        const double start = face->channelValue(0);
+        face->pushBindingValue(face->bindingId(), -50);
+        face->advanceMeter(120);
+        QVERIFY(start < face->channelValue(0));
+        QCOMPARE(face->displayedNeedleValue(0), face->channelValue(0));
+        QVERIFY(!face->applyConfiguration({{"smoothNeedles", "invalid"}}));
+    }
+    void ananPointerMovesBetweenSamples()
+    {
+        MeterWidget meter;
+        auto* face = new AnanMultiMeterItem(&meter);
+        meter.addItem(face);
+        const QString saved = face->serialize();
+        face->pushBindingValue(face->bindingId(), -110);
+        face->advanceMeter(0);
+        const double first = face->channelValue(0);
+        QCOMPARE(face->displayedNeedleValue(0), first);
+        QVector<double> positions;
+        const auto observer = connect(face, &CompositePresetItem::needleMoved, &meter, [&] {
+            positions.append(face->displayedNeedleValue(0));
+        });
+        QVERIFY(observer);
+        face->pushBindingValue(face->bindingId(), -50);
+        face->advanceMeter(120);
+        const double target = face->channelValue(0);
+        const double peak = face->channelPeak(0);
+        QVERIFY(first < target);
+        QCOMPARE(face->displayedNeedleValue(0), first);
+        QTRY_COMPARE(face->displayedNeedleValue(0), target);
+        QVERIFY(positions.size() >= 2);
+        QVERIFY(positions.first() > first && positions.first() < target);
+        QVERIFY(std::is_sorted(positions.cbegin(), positions.cend()));
+        QCOMPARE(face->channelValue(0), target);
+        QCOMPARE(face->channelPeak(0), peak);
+        face->pushBindingValue(face->bindingId(), -115);
+        face->advanceMeter(240);
+        QVERIFY(face->channelValue(0) < target);
+        face->resetForTxTransition(true);
+        QVERIFY(!face->channelHasReading(0));
+        QCOMPARE(face->displayedNeedleValue(0), face->channelValue(0));
+        face->resetForTxTransition(false);
+        QCOMPARE(face->serialize(), saved);
     }
     void ananReadoutGeometryReservesOnlyPaintedRows() {
         AnanMultiMeterItem face;
@@ -680,6 +748,10 @@ private slots:
             const QRectF box=face.ananGroupControlRect(size.width(),size.height()); QVERIFY(QRectF(QPointF(),size).contains(box));
             QMouseEvent outside(QEvent::MouseButtonPress,box.topLeft()-QPointF(1,1),box.topLeft()-QPointF(1,1),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
             QVERIFY(!face.handleMousePress(&outside,size.width(),size.height())); QCOMPARE(face.configuration()["displayGroup"].toInt(),1);
+            QMouseEvent right(QEvent::MouseButtonPress, box.center(), box.center(), Qt::RightButton,
+                              Qt::RightButton, Qt::NoModifier);
+            QVERIFY(!face.handleMousePress(&right, size.width(), size.height()));
+            QCOMPARE(face.configuration()["displayGroup"].toInt(), 1);
             QMouseEvent inside(QEvent::MouseButtonPress,box.topLeft()+QPointF(1,1),box.topLeft()+QPointF(1,1),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
             QVERIFY(face.handleMousePress(&inside,size.width(),size.height())); QCOMPARE(face.configuration()["displayGroup"].toInt(),2);
             face.setPreviewInert(true); QVERIFY(!face.handleMousePress(&inside,size.width(),size.height())); QCOMPARE(face.configuration()["displayGroup"].toInt(),2);
@@ -738,7 +810,7 @@ private slots:
         QCOMPARE(loaded.configuration()["channels"].toArray()[6].toObject()["futureOrbMetadata"],alc["futureOrbMetadata"]);
     }
     void perItemOptionsAbsentKeepTheEarlierLook() {
-        const QStringList optionKeys{"powerLimitW","peakHoldColor","peakValueColor","powerScaleColor","subNeedleColor","shadow","darkMode"};
+        const QStringList optionKeys{"powerLimitW","peakHoldColor","peakValueColor","powerScaleColor","subNeedleColor","shadow","darkMode","classicDial"};
         using Face=CompositePresetItem::Face;
         for(Face type:{Face::PowerSwr,Face::Anan,Face::Cross}) {
             CompositePresetItem face(type);
@@ -749,7 +821,7 @@ private slots:
             QCOMPARE(config["peakHoldColor"].toString("x"),QString());
             if(type!=Face::Cross) { QCOMPARE(config["peakValueColor"].toString("x"),QString()); } else { QVERIFY(!config.contains("peakValueColor")); }
             if(type!=Face::PowerSwr) { QCOMPARE(config["powerScaleColor"].toString("x"),QString()); QCOMPARE(config["subNeedleColor"].toString("x"),QString()); QCOMPARE(config["shadow"].toBool(false),true); }
-            if(type==Face::Anan) { QCOMPARE(config["darkMode"].toBool(true),false); } else { QVERIFY(!config.contains("darkMode")); }
+            if(type!=Face::PowerSwr) { QCOMPARE(config["darkMode"].toBool(true),false); } else { QVERIFY(!config.contains("darkMode")); }
             QVERIFY(face.applyConfiguration({{"channels",settledChannels(face,true)}}));
             // A record saved before the options existed.
             QJsonObject old=QJsonDocument::fromJson(face.serialize().toUtf8()).object();
@@ -764,7 +836,15 @@ private slots:
                 for(int binding:f->readingBindings()) { f->pushBindingValue(binding,binding==MeterBinding::SignalAvg?-90:binding==MeterBinding::TxSwr?1.5:10); }
                 f->advanceMeter(100);
             }
-            QCOMPARE(rendered(restored,QSize(720,420)),rendered(face,QSize(720,420)));
+            const QSize size(720,420);
+            if (type == Face::Anan) {
+                // On Linux arm64 with Qt 6.8.2 the first ANAN draw differs
+                // by one colour step at three pixels, whichever copy draws
+                // first. Compare the settled frames without pixel tolerance.
+                rendered(face,size);
+                rendered(restored,size);
+            }
+            QCOMPARE(rendered(restored,size),rendered(face,size));
             // Blank peak hold color keeps the high color marker.
             if(type!=Face::Anan) { QVERIFY(paintsColour(restored,QSize(720,420),QColor("#ffff4444"),MeterItem::Layer::OverlayDynamic)); }
         }
@@ -881,7 +961,7 @@ private slots:
         QCOMPARE(face.faceArtPath(1000),base);
         QCOMPARE(rendered(face,size).pixelColor(corner),QColor(Qt::blue));
         AnanMultiMeterItem copy; QVERIFY(copy.deserialize(face.serialize())); QCOMPARE(copy.configuration()["darkMode"].toBool(),true);
-        CrossNeedleItem cross; QVERIFY(!cross.editableFields().contains("darkMode"));
+        CrossNeedleItem cross; QVERIFY(cross.editableFields().contains("darkMode"));
     }
     void newItemsTakeTheThetisDefaults() {
         ContainerContentRegistry registry;
@@ -909,6 +989,10 @@ private slots:
         AnanMultiMeterItem plain; QCOMPARE(plain.configuration()["powerScaleColor"].toString("x"),QString());
     }
     void mmioVariablesDriveTheirNeedles() {
+        RadioModel model(RadioModel::Role::Remote);
+        MeterPoller poller;
+        poller.setMainPowerMeter(model.mainPowerMeter());
+        poller.setInTx(true);
         MeterWidget widget;
         auto* cross=new CrossNeedleItem(&widget); QVERIFY(cross->applyConfiguration({{"channels",settledChannels(*cross,false)}}));
         cross->setMmioBinding(1,QUuid::createUuid(),QStringLiteral("reflected"));
@@ -918,13 +1002,24 @@ private slots:
         QVERIFY(cross->channelHasReading(1)); QCOMPARE(cross->channelValue(1),7.0);
         // Forward still follows the radio.
         QCOMPARE(cross->channelValue(0),40.0);
+        QCOMPARE(cross->readingBindings(), QSet<int>{MeterBinding::TxPower});
+        const QString radioPower = QStringLiteral("Radio · sample age unknown");
+        QCOMPARE(poller.measurementDescription(cross), radioPower);
         widget.updateMmioValue(cross,1,-400.0,QStringLiteral("External meter source is unavailable."));
         cross->advanceMeter(100); QVERIFY(!cross->channelHasReading(1));
+        QCOMPARE(poller.measurementDescription(cross), radioPower);
+        cross->setMmioBinding(1, {}, {});
+        QVERIFY(poller.measurementDescription(cross).contains(QStringLiteral("Reflected · Radio")));
         auto* anan=new AnanMultiMeterItem(&widget); QVERIFY(anan->applyConfiguration({{"channels",settledChannels(*anan,false)}}));
         anan->setMmioBinding(4,QUuid::createUuid(),QStringLiteral("swr"));
         widget.addItem(anan);
         widget.updateMmioValue(anan,4,2.5); widget.updateMeterValue(MeterBinding::TxSwr,1.2);
         anan->advanceMeter(0); QCOMPARE(anan->channelValue(4),2.5);
+        QCOMPARE(poller.measurementDescription(anan), radioPower);
+        anan->setMmioBinding(3,QUuid::createUuid(),QStringLiteral("power"));
+        QVERIFY(poller.measurementDescription(anan).isEmpty());
+        anan->setMmioBinding(4, {}, {});
+        QCOMPARE(poller.measurementDescription(anan), QStringLiteral("SWR · Radio · sample age unknown"));
         // Power/SWR reads one variable: index 1 is not a needle.
         PowerSwrPresetItem power; power.setSecondaryValue(1,3.0); power.advanceMeter(0); QVERIFY(!power.channelHasReading(1));
     }
@@ -940,20 +1035,334 @@ private slots:
         QVERIFY(editor.findChild<QDoubleSpinBox*>(QStringLiteral("powerLimitW"))); QVERIFY(editor.findChild<QWidget*>(QStringLiteral("peakValueColor")));
         QVERIFY(!editor.findChild<QWidget*>(QStringLiteral("subNeedleColor")));
     }
-    // Fix wave R1: the ANAN face has no dark art, so Dark mode is shown
-    // disabled with the reason; a saved Dark mode still loads and draws as
-    // before. The legacy image item's Dark mode does the same when its image
-    // has no -dark file.
-    void ananDarkModeIsShownDisabledWithItsReason() {
-        const QString reason=QStringLiteral("No artwork is available for this option");
+    void classicCrossNeedleIntersectionsStayOnStraightSwrLines() {
+        CrossNeedleItem face;
+        face.applyNewItemDefaults();
+        const QRectF dial(0,0,1000,782);
+        for (int scale : {10,100,500}) {
+            face.setPowerScale(scale);
+            for (double swr : {1.1,1.2,1.5,2.,3.,5.,8.}) {
+                const double ratio=std::pow((swr-1)/(swr+1),2);
+                const double maximum=scale*std::min(1.,.2/ratio);
+                const auto intersection=[&](double power) {
+                    const QLineF forward(face.needlePivot(0,dial),face.needleTip(0,power,dial));
+                    const QLineF reflected(face.needlePivot(1,dial),face.needleTip(1,power*ratio,dial));
+                    QPointF point;
+                    if (forward.intersects(reflected,&point)!=QLineF::BoundedIntersection) { return QPointF(); }
+                    return point;
+                };
+                const QLineF guide(intersection(0),intersection(maximum));
+                QVERIFY(!guide.p2().isNull());
+                QVERIFY(dial.contains(guide.p2()));
+                QVERIFY(guide.length()>100);
+                for (int i=1;i<20;++i) {
+                    const QPointF point=intersection(maximum*i/20.);
+                    QVERIFY(!point.isNull());
+                    QVERIFY(dial.contains(point));
+                    const QPointF delta=point-guide.p1();
+                    QVERIFY(std::abs(delta.x()*guide.dy()-delta.y()*guide.dx())/guide.length()<.01);
+                }
+            }
+        }
+    }
+    void classicDialIsAbsentFromBothOldRecords() {
+        ContainerContentRegistry registry;
+        for (const auto& type : {QStringLiteral("meter.ananMulti"),QStringLiteral("meter.crossNeedle")}) {
+            auto entry=registry.makeEntry(type);
+            auto props=entry.config["properties"].toObject();
+            auto old=QJsonDocument::fromJson(entry.config["legacyRecord"].toString().toUtf8()).object();
+            QVERIFY(props.take("classicDial").toBool());
+            QVERIFY(old.take("classicDial").toBool());
+            entry.config["properties"]=props;
+            entry.config["legacyRecord"]=QString::fromUtf8(QJsonDocument(old).toJson(QJsonDocument::Compact));
+            std::unique_ptr<MeterItem> item(registry.createMeterItem(entry,nullptr));
+            const auto* face=qobject_cast<CompositePresetItem*>(item.get());
+            QVERIFY(face);
+            QCOMPARE(face->configuration()["classicDial"],QJsonValue(false));
+        }
+    }
+    void classicPowerPairMustBeLiveMatchedAndInRange() {
+        CrossNeedleItem face;
+        face.applyNewItemDefaults();
+        face.resetForTxTransition(true);
+        int tick=0;
+        const auto pair=[&](double forward,double reverse) {
+            face.setValue(forward);
+            face.pushBindingValue(MeterBinding::TxReversePower,reverse);
+            face.confirmRadioPowerPair(forward,reverse);
+            face.advanceMeter(tick+=200);
+        };
+        pair(5,.2);
+        QVERIFY(face.crossGuidesAvailable());
+        pair(75,18.75);
+        QVERIFY(face.crossGuidesAvailable());
+        pair(100,100./9);
+        QVERIFY(face.crossGuidesAvailable());
+        pair(40,25);
+        QVERIFY(!face.crossGuidesAvailable());
+        pair(101,5);
+        QVERIFY(!face.crossGuidesAvailable());
+        pair(0,0);
+        QVERIFY(!face.crossGuidesAvailable());
+        pair(50,3);
+        face.setValue(51);
+        QVERIFY(!face.crossGuidesAvailable());
+        face.confirmRadioPowerPair(50,3);
+        QVERIFY(!face.crossGuidesAvailable());
+        pair(50,3);
+        face.setBindingUnavailable(MeterBinding::TxReversePower,"offline");
+        QVERIFY(!face.crossGuidesAvailable());
+        face.setBindingUnavailable(MeterBinding::TxReversePower,{});
+        pair(50,3);
+        face.resetForTxTransition(false);
+        face.resetForTxTransition(true);
+        QVERIFY(!face.crossGuidesAvailable());
+        pair(50,3);
+        face.setMmioBinding(1,QUuid::createUuid(),QStringLiteral("different sensor"));
+        QVERIFY(!face.crossGuidesAvailable());
+    }
+    void classicCrossRejectsReversedSmoothedReadings() {
+        CrossNeedleItem face;
+        face.applyNewItemDefaults();
+        auto channels=settledChannels(face,false);
+        auto fwd=channels[0].toObject();
+        fwd["attack"]=.01;
+        channels[0]=fwd;
+        QVERIFY(face.applyConfiguration({{"channels",channels}}));
+        face.resetForTxTransition(true);
+        face.setValue(50);
+        face.pushBindingValue(MeterBinding::TxReversePower,10);
+        face.confirmRadioPowerPair(50,10);
+        face.advanceMeter(0);
+        QVERIFY(face.channelValue(0)<face.channelValue(1));
+        QVERIFY(!face.crossGuidesAvailable());
+    }
+    void classicAnanUsesAssignedSignalBinding() {
+        AnanMultiMeterItem face;
+        face.applyNewItemDefaults();
+        face.setBindingId(MeterBinding::TxPower);
+        const auto baseline=face.calibratedPoint(0,-90);
+        face.setAboveS9Frequency(true);
+        QCOMPARE(face.calibratedPoint(0,-90),baseline);
+        face.setBindingId(MeterBinding::SignalAvg);
+        QVERIFY(face.calibratedPoint(0,-90)!=baseline);
+    }
+    void classicWattTicksUsePlainNumbersAtAmplifierScale()
+    {
+        AnanMultiMeterItem anan;
+        CrossNeedleItem cross;
+        for (auto* face : QList<CompositePresetItem*>{&anan, &cross}) {
+            face->applyNewItemDefaults();
+            face->setRect(0, 0, 1, 1);
+            face->setPowerScale(100);
+            face->setPowerScale(1500, 2000.0);
+            const QString capture = qEnvironmentVariable("NEREUS_METER_CAPTURE_DIR");
+            if (!capture.isEmpty()) {
+                QVERIFY(QDir().mkpath(capture));
+                const QString name = face == &anan ? QStringLiteral("/anan.png") : QStringLiteral("/cross.png");
+                QVERIFY(rendered(*face, {720, 580}).save(capture + name));
+            }
+            TextPaintDevice device({720, 580}, 1);
+            paintBoth(*face, device, {720, 580});
+            QStringList labels;
+            for (const auto& run : device.texts()) {
+                labels.append(run.value);
+                QVERIFY2(!run.value.contains(QStringLiteral("e+"), Qt::CaseInsensitive), qPrintable(run.value));
+            }
+            QVERIFY2(labels.contains(QStringLiteral("2000")), qPrintable(labels.join(" ")));
+            if (face == &anan) {
+                QVERIFY(labels.contains(QStringLiteral("1333")));
+            } else {
+                QVERIFY(labels.contains(QStringLiteral("400")));
+                QVERIFY(!face->crossGuidesAvailable());
+            }
+        }
+    }
+
+    void classicDarkCrossAlloy()
+    {
+        CrossNeedleItem cross;
+        cross.applyNewItemDefaults();
+        cross.setRect(0, 0, 1, 1);
+        cross.setPowerScale(100);
+        QVERIFY(cross.applyConfiguration({{"channels", settledChannels(cross, false)}}));
+        const QRectF dial(0, 0, 1000, 782);
+        const QPointF tip = cross.needleTip(0, 60, dial);
+        const QString dir = qEnvironmentVariable("NEREUS_METER_CAPTURE_DIR");
+        if (!dir.isEmpty()) { QVERIFY(QDir().mkpath(dir)); }
+        QVERIFY(cross.applyConfiguration({{"darkMode", true}}));
+        QCOMPARE(cross.needleTip(0, 60, dial), tip);
+        cross.resetForTxTransition(true);
+        cross.setValue(60);
+        cross.pushBindingValue(MeterBinding::TxReversePower, 2.4);
+        cross.advanceMeter(200);
+        for (bool paired : {false, true}) {
+            if (paired) {
+                cross.confirmRadioPowerPair(60, 2.4);
+                cross.advanceMeter(400);
+            }
+            QCOMPARE(cross.crossGuidesAvailable(), paired);
+            for (const QSize size : {QSize(360, 260), QSize(960, 800)}) {
+                TextPaintDevice device(size, 1);
+                paintBoth(cross, device, size);
+                QStringList labels;
+                for (const auto& run : device.texts()) { labels.append(run.value); }
+                QVERIFY(labels.contains("NEREUS"));
+                QCOMPARE(labels.contains("SWR --"), !paired);
+                QCOMPARE(labels.contains("1.5"), paired);
+                const QImage face = rendered(cross, size);
+                // The countersinks, bright crowns and slots must survive at
+                // container size. Sample both lower corners away from the rim.
+                for (double x : {.09, .91}) {
+                    const double w = (size.height() - 2 * size.width() * .065) / .782;
+                    const QPointF centre(size.width() * .5 + w * (x - .5),
+                                         size.height() * .5 + w * .782 * .383);
+                    const int radius = qRound(.034 * w);
+                    int bright = 0;
+                    int dark = 0;
+                    for (int dy = -radius; dy <= radius; ++dy) {
+                        for (int dx = -radius; dx <= radius; ++dx) {
+                            const int level = qGray(face.pixel(centre.toPoint() + QPoint(dx, dy)));
+                            if (level > 165) { ++bright; }
+                            if (level < 35) { ++dark; }
+                        }
+                    }
+                    QVERIFY(bright > radius && dark > radius);
+                }
+                if (!dir.isEmpty()) {
+                    const QString name = paired ? "/alloy-pair-" : "/alloy-single-";
+                    QVERIFY(face.save(dir + name + QString::number(size.width()) + ".png"));
+                }
+            }
+        }
+        cross.resetForTxTransition(false);
+        cross.setPowerScale(1500, 2000.0);
+        QVERIFY(!cross.crossGuidesAvailable());
+        if (!dir.isEmpty()) {
+            QVERIFY(rendered(cross, {720, 580}).save(dir + "/alloy-amp.png"));
+        }
+    }
+
+    void classicCrossGuidesRequireConfirmationForTheDisplayedPair()
+    {
+        CrossNeedleItem cross;
+        cross.applyNewItemDefaults();
+        cross.setRect(0, 0, 1, 1);
+        cross.setPowerScale(100);
+        QVERIFY(cross.applyConfiguration({{"channels", settledChannels(cross, false)}}));
+        cross.resetForTxTransition(true);
+        cross.setValue(60);
+        cross.pushBindingValue(MeterBinding::TxReversePower, 2.4);
+        cross.advanceMeter(200);
+        const QString capture = qEnvironmentVariable("NEREUS_METER_CAPTURE_DIR");
+        for (bool paired : {false, true}) {
+            if (paired) {
+                cross.confirmRadioPowerPair(60, 2.4);
+                cross.advanceMeter(400);
+            }
+            QCOMPARE(cross.crossGuidesAvailable(), paired);
+            const QSize size(720, 580);
+            TextPaintDevice device(size, 1);
+            paintBoth(cross, device, size);
+            QStringList text;
+            for (const auto& run : device.texts()) {
+                text.append(run.value);
+            }
+            QCOMPARE(text.contains(QStringLiteral("SWR --")), !paired);
+            QCOMPARE(text.contains(QStringLiteral("1.5")), paired);
+            if (!capture.isEmpty()) {
+                QVERIFY(QDir().mkpath(capture));
+                const QString file = paired ? QStringLiteral("/paired.png") : QStringLiteral("/unpaired.png");
+                QVERIFY(rendered(cross, size).save(capture + file));
+            }
+        }
+    }
+
+    void classicMilliwattScalesAndCustomUnits() {
+        CrossNeedleItem face;
+        face.applyNewItemDefaults();
+        face.setRect(0,0,1,1);
+        auto channels=settledChannels(face,false);
+        auto custom=channels[1].toObject();
+        custom["units"]="kW";
+        custom["name"]="Return";
+        channels[1]=custom;
+        QVERIFY(face.applyConfiguration({{"channels",channels},{"powerLimitW",.1}}));
+        face.resetForTxTransition(true);
+        const QRectF dial(0,0,1000,782);
+        QVERIFY(face.calibratedPoint(0,.005)!=face.calibratedPoint(0,.01));
+        QVERIFY(face.needleTip(0,.005,dial)!=face.needleTip(0,.01,dial));
+        face.setValue(.08);
+        face.pushBindingValue(MeterBinding::TxReversePower,.02);
+        face.confirmRadioPowerPair(.08,.02);
+        face.advanceMeter(0);
+        QVERIFY(!face.crossGuidesAvailable());
+        TextPaintDevice device({720,580},1);
+        paintBoth(face,device,{720,580});
+        QStringList text;
+        for (const auto& run:device.texts()) { text.append(run.value); }
+        QVERIFY(text.join(" ").contains("Return"));
+        QVERIFY(text.join(" ").contains("0.0200 kW"));
+    }
+    void classicScalesAndNeedlesShareGeometry() {
+        AnanMultiMeterItem anan;
+        CrossNeedleItem cross;
+        const QRectF dial(0,0,720,330);
+        for (CompositePresetItem* face : QList<CompositePresetItem*>{&anan,&cross}) {
+            face->applyNewItemDefaults();
+            face->setRect(0,0,1,1);
+            QVERIFY(face->configuration()["classicDial"].toBool());
+            QVERIFY(!face->applyConfiguration({{"classicDial","invalid"}}));
+            const QSize size=face==&anan ? QSize(480,285) : QSize(360,285);
+            const auto countPixels=[&](const QImage& image, auto matches) {
+                int count=0;
+                for (int y=0;y<image.height();++y) {
+                    for (int x=0;x<image.width();++x) {
+                        if (matches(image.pixelColor(x,y))) { ++count; }
+                    }
+                }
+                return count;
+            };
+            if (face==&cross) {
+                face->resetForTxTransition(true);
+                face->setValue(65);
+                face->pushBindingValue(MeterBinding::TxReversePower,3.5);
+                face->confirmRadioPowerPair(65,3.5);
+                face->advanceMeter(0);
+                QVERIFY(face->crossGuidesAvailable());
+            }
+            const QImage day=rendered(*face,size);
+            const auto paper=[](QColor c) { return c.red()>220 && c.green()>200 && c.blue()<235; };
+            QVERIFY(countPixels(day,paper)>size.width()*size.height()/4);
+            if (face==&cross) {
+                // Green contours between the watt scales must have a visible length.
+                QVERIFY(countPixels(day,[](QColor c) { return c.green()>c.red()+40 && c.green()>c.blue()+24; })>80);
+            }
+            QVERIFY(face->applyConfiguration({{"darkMode",true}}));
+            QVERIFY(countPixels(rendered(*face,size),paper)<size.width()*size.height()/10);
+        }
+        QCOMPARE(anan.needlePivot(0,dial),anan.needlePivot(3,dial));
+        QCOMPARE(anan.needlePivot(0,dial),anan.needlePivot(1,dial));
+        QVERIFY(anan.needlePivot(0,dial).y()>dial.bottom());
+        QVERIFY(cross.needlePivot(0,dial)!=cross.needlePivot(1,dial));
+    }
+
+    void classicDialsSupportBothFinishes() {
         ContainerContentRegistry registry; ContentPropertyEditor editor(registry);
         auto entry=registry.makeEntry(QStringLiteral("meter.ananMulti"));
         editor.setEntry(entry);
         auto* dark=editor.findChild<QCheckBox*>(QStringLiteral("darkMode")); QVERIFY(dark);
-        QVERIFY(!dark->isEnabled()); QCOMPARE(dark->toolTip(),reason);
+        auto* classic=editor.findChild<QCheckBox*>(QStringLiteral("classicDial")); QVERIFY(classic);
+        QVERIFY(classic->isChecked());
+        QVERIFY(dark->isEnabled());
+        classic->setChecked(false);
+        QVERIFY(!dark->isEnabled());
+        classic->setChecked(true);
+        QVERIFY(dark->isEnabled());
         std::unique_ptr<MeterItem> item(registry.createMeterItem(entry,nullptr));
         auto* face=qobject_cast<CompositePresetItem*>(item.get()); QVERIFY(face);
-        QVERIFY(!face->darkFaceArtAvailable());
+        QVERIFY(face->darkFaceArtAvailable());
+        const QString reason=QStringLiteral("No artwork is available for this option");
         auto config=face->configuration(); config["darkMode"]=true; QVERIFY(face->applyConfiguration(config));
         AnanMultiMeterItem copy; QVERIFY(copy.deserialize(face->serialize()));
         QVERIFY(copy.configuration()["darkMode"].toBool());
@@ -1320,13 +1729,13 @@ private slots:
     void primitiveClockSharesCadence() {
         NEREUS_SKIP_WITHOUT_QRHI();
         ContainerContentRegistry registry; MeterWidget widget; widget.resize(360,120); auto* item=registry.createMeterItem(registry.makeEntry("CLOCK"),&widget); QVERIFY(item); widget.addItem(item); widget.show();
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         QSignalSpy submitted(&widget,&QRhiWidget::frameSubmitted); widget.advanceMeters(0); NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(widget,submitted,2000)); const QImage first=widget.grabFramebuffer();
 #else
         widget.advanceMeters(0); QTest::qWait(50); const QImage first=widget.grab().toImage();
 #endif
         QVERIFY(!item->advanceMeter(100)); QTest::qWait(1100); widget.advanceMeters(1100);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
         NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(widget,submitted,2000)); const QImage last=widget.grabFramebuffer();
 #else
         widget.update(); QTest::qWait(30); const QImage last=widget.grab().toImage();
@@ -1341,14 +1750,14 @@ private slots:
                 MeterWidget widget; ContentEntry entry=registry.makeEntry(type); auto* item=registry.createMeterItem(entry,&widget); QVERIFY(item);
                 auto* face=qobject_cast<CompositePresetItem*>(item); if(face) { QVERIFY(face->applyConfiguration({{"channels",configuredChannels(*face)}})); if(type=="meter.ananMulti") { face->resetForTxTransition(true); } face->setFrequency(14200123); face->setModeLabel("USB"); face->setBandLabel("20m"); }
                 widget.resize(width,face?face->preferredFaceHeight():72); widget.addItem(item); if(type=="meter.ananMulti") { widget.resetForTxTransition(true); for(int binding:item->readingBindings()) { widget.setBindingSupport(binding,MeterItem::BindingSupport::Supported); } } widget.show(); QTest::qWait(100);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                 QSignalSpy submitted(&widget,&QRhiWidget::frameSubmitted);
 #endif
                 QImage first,last;
                 for(int frame=0;frame<12;++frame) {
                     for(int binding:item->readingBindings()) { const double value=binding==1 ? -110+frame*4 : binding==200 ? 13.8 : binding==201 ? 6 : binding==102 ? 1+frame*.15 : binding>=100 && binding<=101 ? frame*9 : binding==110 ? -30+frame*3 : -25+frame*3; widget.updateMeterValue(binding,value); }
                     widget.advanceMeters(frame*100);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                     NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(widget,submitted,2000)); const QImage image=widget.grabFramebuffer();
 #else
                     widget.update(); QTest::qWait(10); const QImage image=widget.grab().toImage();
@@ -1375,7 +1784,7 @@ private slots:
                 if(!item->readingBindings().isEmpty()) { QVERIFY(first!=last); }
                 if(face && face->vfoDisplay()) {
                     face->setFrequency(7150123); widget.advanceMeters(1300);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                     NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(widget,submitted,2000)); const QImage changed=widget.grabFramebuffer();
 #else
                     widget.update(); QTest::qWait(15); const QImage changed=widget.grab().toImage();
@@ -1383,7 +1792,7 @@ private slots:
                     QVERIFY(changed!=last);
                 }
                 if(face) { QJsonObject changes; if(face->editableFields().contains("backdropColor")) { changes["backdropColor"]="#ff102030"; } if(face->editableFields().contains("titleColor")) { changes["titleColor"]="#ffff0000"; } QVERIFY(face->applyConfiguration(changes)); widget.advanceMeters(1500);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                     NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(widget,submitted,2000)); const QImage customized=widget.grabFramebuffer();
 #else
                     widget.update(); QTest::qWait(15); const QImage customized=widget.grab().toImage();
@@ -1395,13 +1804,13 @@ private slots:
                 for(int check=0;check<staticChecks;++check) {
                     if(type=="meter.ananMulti" && check==1) {
                         widget.resetForTxTransition(false); widget.updateMeterValue(MeterBinding::SignalAvg,-85); widget.advanceMeters(1650);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                         NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(widget,submitted,2000));
 #else
                         widget.update(); QTest::qWait(15);
 #endif
                     }
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                     const QImage previous=widget.grabFramebuffer();
 #else
                     const QImage previous=widget.grab().toImage();
@@ -1411,7 +1820,7 @@ private slots:
                     else if(type=="meter.ananMulti") { face->setAboveS9Frequency(true); }
                     else { QVERIFY(qobject_cast<BarPresetItem*>(item)->applyConfiguration({{"titleColor","#ffff0000"}})); }
                     widget.advanceMeters(1600+check*100);
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                     NEREUS_VERIFY_FRAME(NativeWindowFrames::requestFrame(widget,submitted,2000)); const QImage changed=widget.grabFramebuffer();
 #else
                     widget.update(); QTest::qWait(15); const QImage changed=widget.grab().toImage();
@@ -1419,7 +1828,7 @@ private slots:
                     QVERIFY2(changed!=previous,qPrintable(type+" static check "+QString::number(check))); QVERIFY(!item->takeStaticPresentationChange());
                 }
                 qInfo()<<"Native"<<QGuiApplication::platformName()<<type<<width<<"DPR"<<widget.devicePixelRatioF();
-#ifdef NEREUS_GPU_SPECTRUM
+#ifdef NEREUS_METER_GPU
                 qInfo()<<"QRhi API"<<int(widget.api())<<"frames"<<submitted.count();
 #endif
             }

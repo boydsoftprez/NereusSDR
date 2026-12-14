@@ -1,4 +1,9 @@
 // Modification history (NereusSDR):
+//   2026-12-13 - roundtableInspectorSpot takes the inspector's width, which
+//                its grip zooms. Brian Sutton (W4KZO), AI-assisted via Claude
+//                Code / Opus 5.5.
+//   2026-12-12 - #864. Retire pending local rows on a diversity switch.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-02 - overlayDynamicUploadsForTest() and
 //                overlayDynamicUploadCopiesForTest(): the dynamic overlay's
 //                uploads, and those that copied the image. J.J. Boyd
@@ -845,8 +850,12 @@ public:
     /// FFT replans and the wideband view follows as it does there. The
     /// fits do nothing where the band plan has no segment under the VFO.
     void zoomBy(double factor);
+    enum class ZoomPreset { None, Segment, Band };
+    ZoomPreset zoomPreset() const { return m_zoomPreset; }
     void zoomToSegment();
     void zoomToBand();
+    /// Restore the saved fit for an incoming VFO without sending a pan gesture.
+    void restoreBandZoom(double vfoHz);
 
     /// Re-aim the display window WITHOUT touching waterfall history.
     ///
@@ -2840,6 +2849,9 @@ public slots:
     void submitSpectrumLinear(int receiverId, const QVector<float>& binsLinear,
                               double windowEnb, double dbmOffset,
                               bool computedAfterInputPurge = true);
+    // A raw/mixed switch retires unfinished rows without changing tuning
+    // or removing any of the waterfall already drawn.
+    void resetLocalSpectrumInput();
     // Test seam: no frame is queued for or being reduced on the thread.
     bool localReductionIdleForTest() const
     {
@@ -3230,7 +3242,11 @@ public:
     /// wide (overlay design D23): nullopt off the pan, before the first frame and
     /// while transmitting.
     std::optional<double> roundtablePanLevel(quint64 hz, const QString& family) const;
-    /// Where the inspector stands on this pan: see placeRoundtableInspector.
+    /// Where the details may stand on this pan: see placeRoundtableDetails.
+    /// `below` is the waterfall cut clear of its time scale, `above` the spectrum
+    /// to the divider's top edge, `anchorLeft` the left edge to line up
+    /// with: your line's when it is drawn here, else 8 px past the dial on the
+    /// flag's far side. `width` is the inspector's, 300 px at 1x.
     struct RoundtableInspectorSpot {
         QRect below;
         QRect above;
@@ -3239,13 +3255,17 @@ public:
         /// flag's outer edge, else the dial's other side, when 300 px fits
         /// there; else anchorLeft.
         int upwardAnchorLeft = 0;
+        // Keep the edge beside the dial fixed when a fitted view changes width.
+        bool pinRight = false;
+        bool upwardPinRight = false;
         int dialX = 0;
         bool flagFlipped = false;
     };
-    /// By `sliceId`'s flag when it is on this pan, else by this pan's own slice,
-    /// else by `fallbackHz`, the clicked tag (overlay design D37). It needs no card
-    /// or tag pass, so a quiet frequency has one too.
-    RoundtableInspectorSpot roundtableInspectorSpot(int sliceId, qint64 fallbackHz) const;
+    /// The dial is `sliceId`'s flag when it is on this pan, else this pan's own
+    /// slice, else `fallbackHz`, the clicked tag (overlay design D37). It needs no
+    /// card or tag pass, so a quiet frequency has one too.
+    RoundtableInspectorSpot roundtableInspectorSpot(int sliceId, qint64 fallbackHz,
+                                                    int inspectorWidth = kRoundtableInspectorWidth) const;
     /// Where the open inspector is, in this widget's coordinates; null while closed.
     /// The card is not drawn while it is set and tags keep clear of it (D34, D37). It
     /// touches only the tag child, never the static overlay.
@@ -3427,8 +3447,8 @@ public:
     // A left click on a spot label, without synthesising one.
     void clickSpotForTest(int markerIdx) {
         if (markerIdx >= 0 && markerIdx < m_spotMarkers.size()) {
-            const SpotMarker& sm = m_spotMarkers[markerIdx];
-            tuneToSpot(sm.freqMhz * 1.0e6, sm.callsign, sm.bearingDeg);
+            const SpotMarker sm = m_spotMarkers[markerIdx];
+            tuneToSpot(sm.freqMhz * 1.0e6, sm.callsign, sm.bearingDeg, sm.index);
             emit spotTriggered(sm.index);
         }
     }
@@ -3643,7 +3663,7 @@ signals:
     // its Core-served bearing (-1 when none). MainWindow hands it to
     // SpotBeamTurner::spotTuned, which turns the beam only with auto-turn
     // on.
-    void spotTuned(const QString& call, double bearingDeg);
+    void spotTuned(const QString& call, double bearingDeg, int spotIndex, double hz);
 
     // 2026-05-12 bench fix (Gap #3 from adversarial audit).  Emitted
     // from the right-click context menu's "Remove Spot" action so the
@@ -3748,6 +3768,8 @@ signals:
     // path through applyViewWindow()). Not emitted while the transmit view
     // span is loaded; that centre is the transmitter's, not the pan's.
     // PanModels follows it to know the pan's band.
+    void zoomPresetChanged();
+    void manualZoomOutRequested();
     void centerFrequencyChanged(double centreHz);
 
     // Plan 4 D9 test seam: fires from drawTxFilterOverlay() after pixel
@@ -3855,7 +3877,8 @@ private:
     void applyViewWindowForExtendedClamp(double bandwidthHz);
     /// The Ctrl+wheel zoom's steps for an operator zoom to `bandwidthHz`
     /// around `centreHz` (clamped to 1 kHz .. maxZoomOutBandwidthHz()).
-    void applyOperatorZoom(double centreHz, double bandwidthHz);
+    void applyOperatorZoom(double centreHz, double bandwidthHz, bool requestCentre = true);
+    void fitBand(double vfoHz, bool requestCentre);
 
     /// Overwrite the wing pixels (everything outside the listenable island)
     /// with wideband ADC data, in the linear-power domain the avenger
@@ -4156,7 +4179,7 @@ private:
     void      buildSpotContextMenu(int markerIdx, QMenu& menu);
     // Tune to a spot through requestTune and, when the tune went out, say
     // so on spotTuned.
-    void      tuneToSpot(double hz, const QString& call, double bearingDeg);
+    void      tuneToSpot(double hz, QString call, double bearingDeg, int spotIndex);
 
     // ---- Visual notch (design section 8.3) ----
     /// True when this frame's pixels are to be dented: the toggle is on, we
@@ -4384,9 +4407,7 @@ private:
     // them go to the thread in the next job (reduceNextQueuedFrame).
     std::deque<LocalReductionJob> m_localReductionQueue;
     bool m_localReductionInFlight{false};
-    // Moved when the queue is dropped (the pan went remote): the frames of
-    // a job in flight after its first are not drawn, as they would have
-    // been dropped from the queue.
+    // A source switch retires the whole job in flight with the queue.
     quint64 m_localReductionGeneration{0};
     // Jobs posted to the reduction thread (a test seam counts them).
     int m_localReductionRoundTrips{0};
@@ -5750,6 +5771,8 @@ private:
     ///
     /// Menu actions go through it too. The hazard is the radio moving while
     /// keyed, which does not care whether the operator meant it.
+    void setZoomPreset(ZoomPreset preset);
+    ZoomPreset m_zoomPreset{ZoomPreset::None};
     void requestTune(double hz);
 
     bool   m_draggingDbmRange{false};

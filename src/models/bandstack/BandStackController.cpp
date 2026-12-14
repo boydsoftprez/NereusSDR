@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-12 - Carry the recalled band into receiver memory.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-05 - New for NereusSDR by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
 // =================================================================
@@ -500,35 +502,44 @@ bool BandStackController::performRecall(const BandStackRecallRequest& request, Q
 
     // Design section 5.5 steps 2 to 4.
     const Band band = r.plan.band;
-    m_model->saveBandMemory(slice, r.leftBand);
-    if (band != r.leftBand) {
-        // J.J.'s ruling, 2026-11-05: one tune step per slice on every band, so
-        // a recall never restores one from per-band memory. Put back whatever
-        // the restore did. Harmless once the restore stops touching the step.
-        const int stepHz = slice->stepHz();
-        slice->restoreFromSettings(band, false);
-        slice->setStepHz(stepHz);
-    }
-
-    slice->setFrequency(targetHz);
-    if (!r.mode.isEmpty()) {
-        const std::optional<DSPMode> mode = knownMode(r.mode);
-        if (mode.has_value()) {
-            slice->setDspMode(*mode);
+    // Stack placement can name the grid range (22m) while the receiver
+    // holds a GEN button recall there. Keep the stack's cycling rules and
+    // use the receiver's own memory for its settings.
+    const Band leftMemory = slice->m_receiverBand;
+    m_model->saveBandMemory(slice, leftMemory);
+    if (!m_model->restoreBandMemory(slice, band, [&] {
+        if (band != leftMemory) {
+            // J.J.'s ruling, 2026-11-05: one tune step per slice on every band, so
+            // a recall never restores one from per-band memory. Put back whatever
+            // the restore did. Harmless once the restore stops touching the step.
+            const int stepHz = slice->stepHz();
+            slice->restoreFromSettings(band, false);
+            slice->setStepHz(stepHz);
         }
-    }
-    if (r.filterLow != 0 || r.filterHigh != 0) {
-        slice->setFilter(r.filterLow, r.filterHigh);
-    }
 
-    // The check above should have caught this; a rollback still saves nothing.
-    if (qRound64(slice->frequency()) != r.plan.frequencyHz) {
-        setRefusal(refusal, QStringLiteral("Slice %1 stayed on %2.")
-                                .arg(QString(slice->sliceLetter()),
-                                     BandStackStore::displayFrequency(qRound64(slice->frequency()))));
+        // A recall explicitly selects a stored frequency and may change bands.
+        slice->setFrequencyIgnoringBandPlan(targetHz, band);
+        if (!r.mode.isEmpty()) {
+            const std::optional<DSPMode> mode = knownMode(r.mode);
+            if (mode.has_value()) {
+                slice->setDspMode(*mode);
+            }
+        }
+        if (r.filterLow != 0 || r.filterHigh != 0) {
+            slice->setFilter(r.filterLow, r.filterHigh);
+        }
+
+        // The check above should have caught this; a rollback still saves nothing.
+        if (qRound64(slice->frequency()) != r.plan.frequencyHz) {
+            setRefusal(refusal, QStringLiteral("Slice %1 stayed on %2.")
+                                    .arg(QString(slice->sliceLetter()),
+                                         BandStackStore::displayFrequency(qRound64(slice->frequency()))));
+            return false;
+        }
+        return true;
+    })) {
         return false;
     }
-    m_model->saveBandMemory(slice, band);
 
     // Design section 5.5 step 6.
     const QChar letter = slice->sliceLetter();

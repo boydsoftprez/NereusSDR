@@ -6,6 +6,10 @@
 // LibDataChannel transport and carry actual RTP/Opus over their local link.
 //
 // Modification history (NereusSDR):
+//   2026-12-12: Run both simulated device clocks throughout the lossless
+//               trial. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12: Match the encrypted two-tone output with receiver and
+//               device counters. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26: losslessPlaysOverTheRealEncryptedSession measures its two
 //               tones in 100 ms Hann blocks at each block's measured
 //               frequency (blockTones), within WDSP rmatch's +-4% clamp, as
@@ -41,6 +45,7 @@
 #include "models/TransmitModel.h"
 
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QPointer>
 #include <QScopeGuard>
@@ -428,10 +433,11 @@ private slots:
         const int initialHeardFrame = h.remoteBus->heard.size() / 2;
         QTRY_VERIFY_WITH_TIMEOUT(h.remoteBus->heard.size()
                                      >= (initialHeardFrame + 48000) * 2
+                                 && remoteMedia.audioTelemetry().decodedPackets >= 32
                                  && channelEnergy(h.remoteBus->heard, 0, initialHeardFrame) > 2.0
                                  && channelEnergy(h.remoteBus->heard, 1, initialHeardFrame) > 2.0,
                                  15000);
-        const int audibleStartFrame = initialHeardFrame;
+        const int audibleStartFrame = int(h.remoteBus->heard.size() / 2) - 48'000;
         // The approved 24 kb/s stereo profile retains each panned program
         // with measured ~23 dB separation, not near-zero correlation. Check
         // the two known tones directly: each intended channel must retain at
@@ -442,6 +448,18 @@ private slots:
         const double right1579 = toneAmplitude(h.remoteBus->heard, 1, 1579.0, audibleStartFrame);
         qInfo() << "Encrypted audio spectral amplitudes L617/L1579/R617/R1579"
                 << left617 << left1579 << right617 << right1579;
+        const RemoteAudioReceiverTelemetry playback = remoteMedia.audioTelemetry();
+        qInfo() << "Encrypted playout: last 48000 frames, context" << playback.generation
+                << "callback frames" << h.remoteBus->callbackFrames
+                << "receiver device frames" << playback.deviceConsumedFrames
+                << "peak queued frames" << h.remoteBus->peakQueued.load()
+                << "reorder ms" << playback.reorderQueuedMs.value_or(-1)
+                << "admitted/decoded/missing/concealed" << playback.acceptedPackets
+                << playback.decodedPackets << playback.missingPackets << playback.concealedPackets
+                << "underflows" << playback.underflows << "skipped ms" << playback.skippedAudioMs;
+        QVERIFY(playback.running);
+        QVERIFY(playback.decodedPackets > 0);
+        QVERIFY(playback.deviceConsumedFrames > 0);
         QVERIFY(left617 > right617 * 8.0);
         QVERIFY(right1579 > left1579 * 8.0);
         QVERIFY(std::abs(correlation(h.remoteBus->heard, audibleStartFrame)) < 0.95);
@@ -917,7 +935,13 @@ private slots:
         const RemoteAudioReceiverTelemetry before = remoteMedia.audioTelemetry();
         QElapsedTimer measured;
         measured.start();
-        QTest::qWait(int(RemoteAudioLinkTrial::kWindowMs) + 1500);
+        // Let the two 5 ms timers run continuously over the same observation
+        // window. A polling wait can batch several 10 ms audio blocks.
+        constexpr int kObservationMs = int(RemoteAudioLinkTrial::kWindowMs) + 1500;
+        QEventLoop observation;
+        QTimer::singleShot(kObservationMs, Qt::PreciseTimer, &observation, &QEventLoop::quit);
+        observation.exec();
+        QVERIFY(measured.elapsed() >= kObservationMs);
         const RemoteAudioReceiverTelemetry after = remoteMedia.audioTelemetry();
         const double seconds = measured.elapsed() / 1000.0;
         QCOMPARE(after.generation, before.generation); // no restart

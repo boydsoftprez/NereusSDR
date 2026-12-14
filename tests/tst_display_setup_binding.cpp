@@ -1,4 +1,6 @@
 // Modification history (NereusSDR):
+//   2026-12-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//                 Issue #296, pending FFT size edits when Setup closes.
 //   2026-10-05 — J.J. Boyd (KG4VCF). Independent per-pan Clarity ownership.
 //                 AI-assisted via OpenAI Codex.
 //
@@ -218,6 +220,7 @@ struct WriteCounter {
 class TestDisplaySetupBinding : public QObject {
     Q_OBJECT
     QString m_isolatedSettingsPath;
+    enum class SizeEdit { Key, PageStep, Elapsed, Released, Auto, Unavailable, Reconnected, Teardown };
 
 private slots:
     // Display pill plan Task 20: these tests store station keys and build
@@ -743,6 +746,8 @@ private slots:
     // ---- Display pill plan Task 20: Spectrum Defaults' FFT controls ----
     void fftSizeDragAsksOnceOnRelease();
     void fftSizeKeysAskOnceAfterTheLast();
+    void closingSetupCommitsPendingFixedSizeOnce_data();
+    void closingSetupCommitsPendingFixedSizeOnce();
     void fftSizeSetsEveryEnginesBaselineAndNoRunningSize();
     void sizingModeSetsWhichControlIsLiveAndWhatTheGrayedOnesShow();
     void sizingModeInARemoteWindow();
@@ -1251,6 +1256,85 @@ void TestDisplaySetupBinding::fftSizeKeysAskOnceAfterTheLast()
     QVERIFY(timer->isActive());
     QTRY_VERIFY(!timer->isActive());
     QCOMPARE(asked.size(), 1);
+}
+
+// Issue #296. Setup owns the key timer and goes away on close. A final
+// keyboard or groove step must reach the same handler as a completed edit.
+// Destruction alone can be part of window teardown and must call nothing.
+void TestDisplaySetupBinding::closingSetupCommitsPendingFixedSizeOnce_data()
+{
+    QTest::addColumn<SizeEdit>("edit");
+    QTest::addColumn<int>("expectedCalls");
+    QTest::newRow("arrow") << SizeEdit::Key << 1;
+    QTest::newRow("groove") << SizeEdit::PageStep << 1;
+    QTest::newRow("already-applied") << SizeEdit::Elapsed << 1;
+    QTest::newRow("drag-released") << SizeEdit::Released << 1;
+    QTest::newRow("now-auto") << SizeEdit::Auto << 0;
+    QTest::newRow("station-unavailable") << SizeEdit::Unavailable << 0;
+    QTest::newRow("reconnected") << SizeEdit::Reconnected << 0;
+    QTest::newRow("parent-teardown") << SizeEdit::Teardown << 0;
+}
+
+void TestDisplaySetupBinding::closingSetupCommitsPendingFixedSizeOnce()
+{
+    QFETCH(SizeEdit, edit);
+    QFETCH(int, expectedCalls);
+    auto& settings = AppSettings::instance();
+    const QString modeKey = QLatin1String(ControlRanges::kDisplayFftSizingModeKey);
+    settings.setValue(modeKey, QStringLiteral("Fixed"));
+    settings.setValue(QLatin1String(ControlRanges::kDisplayFftSizeKey), QStringLiteral("65536"));
+    LocalPoolFixture f;
+    QList<int> requested;
+    {
+        SetupDialog dialog(&f.model);
+        dialog.setFftBaselineHandler([&requested](int size) { requested.append(size); });
+        dialog.selectPage(QStringLiteral("FFT & Engine"));
+        auto* page = dialog.findChild<SpectrumDefaultsPage*>();
+        QVERIFY(page);
+        QSlider* slider = page->m_fftSizeSlider;
+        QTimer* timer = page->m_fftSizeKeyTimer;
+        QVERIFY(slider && timer && slider->isEnabled());
+        QCOMPARE(slider->value(), 4);
+        if (edit == SizeEdit::Released) {
+            slider->setSliderDown(true);
+            slider->setSliderPosition(5);
+            slider->setSliderDown(false);
+            QCOMPARE(requested.size(), 1);
+        } else {
+            if (edit == SizeEdit::PageStep) {
+                slider->triggerAction(QAbstractSlider::SliderPageStepAdd);
+            } else {
+                keyStep(slider, Qt::Key_Right);
+            }
+            QCOMPARE(slider->value(), 5);
+            QVERIFY(timer->isActive());
+            QVERIFY(requested.isEmpty());
+            if (edit == SizeEdit::Elapsed) {
+                QTRY_COMPARE(requested.size(), 1);
+            } else if (edit == SizeEdit::Auto) {
+                settings.setValue(modeKey, QStringLiteral("Auto"));
+            } else if (edit == SizeEdit::Unavailable || edit == SizeEdit::Reconnected) {
+                page->setStationSettingsAvailable(false, QStringLiteral("Disconnected"));
+                QVERIFY(!slider->isEnabled());
+                if (edit == SizeEdit::Reconnected) {
+                    settings.setValue(QLatin1String(ControlRanges::kDisplayFftSizeKey),
+                                      QStringLiteral("32768"));
+                    page->setStationSettingsAvailable(true, {});
+                    QVERIFY(slider->isEnabled());
+                    QCOMPARE(slider->value(), 3);
+                    QCOMPARE(page->m_fftSizeReadout->text(), QStringLiteral("32768"));
+                }
+                QVERIFY(!timer->isActive());
+            }
+        }
+        if (edit != SizeEdit::Teardown) {
+            dialog.reject();
+            QCOMPARE(requested.size(), expectedCalls);
+            QVERIFY(!timer->isActive());
+        }
+    }
+    QCOMPARE(requested.size(), expectedCalls);
+    if (expectedCalls) { QCOMPARE(requested.first(), 131072); }
 }
 
 // A page with no window behind it, in the Fixed sizing mode, sets the

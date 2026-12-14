@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - PR 677 review fix wave (I1, I2, settings M7): paste keeps
 //                 what Thetis keeps and the target's reading and layer;
 //                 the clipboard carries picked colours, fade and update
@@ -131,10 +133,12 @@ public:
     ~ContainerSettingsDialog() override;
     ContainerEditSession* editSession() const { return m_editSession.get(); }
     CommitResult applyDraft();
+    void fitOnFirstApply(const QString& id) { m_newCanvasPanelId = id; }
     void selectDraftContainer(const QString& id);
     // Show next: selects the draft web image whose 4-char ID is fourChar,
     // in the current container first, then in any other. False if none.
     bool selectDraftWebImage(const QString& fourChar);
+    bool selectDraftEntry(const QString& entryId);
     void refreshDraftView();
     void reject() override;
     bool importPortableContainer(const QByteArray& bytes);
@@ -230,6 +234,7 @@ private:
 
     QPointer<ContainerWidget> m_container;
     QPointer<ContainerManager> m_manager;
+    QString m_newCanvasPanelId;
     std::unique_ptr<ContainerEditSession> m_editSession;
     ContainerPreviewWidget* m_preview=nullptr;
     QLabel* m_transactionStatus=nullptr;
@@ -337,6 +342,8 @@ private:
     QLineEdit* m_titleEdit{nullptr};
     QPushButton* m_bgColorBtn{nullptr};
     QCheckBox* m_borderCheck{nullptr};
+    QPushButton* m_borderColorBtn{nullptr};   // draftColor: "" is the default
+    void showBorderColour(const QString& name);
     QComboBox* m_rxSourceCombo{nullptr};
     QCheckBox* m_showOnRxCheck{nullptr};
     QCheckBox* m_showOnTxCheck{nullptr};
@@ -353,6 +360,8 @@ private:
     bool         m_minAxisHorizontal{true};
     QCheckBox*   m_hideTitleCheck{nullptr};   // inverse of titleBarVisible
     QCheckBox*   m_minimisesCheck{nullptr};
+    QCheckBox* m_fitDock = nullptr;
+    QCheckBox* m_tabbedApplets = nullptr;
     QCheckBox*   m_autoHeightCheck{nullptr};
     QCheckBox*   m_fillHeightCheck{nullptr};
     QCheckBox*   m_hidesWhenRxNotUsedCheck{nullptr};

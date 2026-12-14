@@ -1,5 +1,15 @@
 // no-port-check: NereusSDR-original. Remote daemon R3 receive display wiring.
 // Modification history (NereusSDR):
+//   2026-12-13 - Optional mini display cadence diagnostics.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-04: Pan container plan phase 3 (decision D4): a pan shown
+//               nowhere (PanadapterStack::isPanShown) is left out of the
+//               wanted displays, so its subscription is released and the
+//               Core stops its engine when nothing else uses it; shown
+//               again, it subscribes afresh. Its waterfall is kept. J.J.
+//               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-06: a display with no frame in its session moves nothing on a
 //               direct path during a speaker fault, so that path has no
 //               restart loop either. receiveDisplayForTest. J.J. Boyd
@@ -1242,6 +1252,40 @@ struct RemoteMediaController::Private {
         // so its contexts ask for no keyframe. Kept for the binding's life.
         bool decodedV2 = false;
         QVector<float> lastMiniTrace;
+        // Only for the desktop bench. Compare source spacing with delivery
+        // spacing without recording bin contents or per-frame log traffic.
+        struct MiniTiming {
+            qint64 start = -1;
+            qint64 last = 0;
+            qint64 producer = 0;
+            qint64 maxGap = 0;
+            qint64 maxSourceGap = 0;
+            int frames = 0;
+            int bursts = 0;
+            void record(int sliceId, int fps, qint64 now, qint64 source)
+            {
+                constexpr qint64 kNsPerMs = 1'000'000;
+                constexpr qint64 kWindowNs = 5'000 * kNsPerMs;
+                if (start < 0) {
+                    start = now;
+                } else {
+                    maxGap = qMax(maxGap, now - last);
+                    maxSourceGap = qMax(maxSourceGap, source - producer);
+                    if (now == last) { ++bursts; }
+                    ++frames;
+                }
+                if (now - start >= kWindowNs) {
+                    qCInfo(lcRemoteMedia) << "Mini display slice" << sliceId << "target fps" << fps
+                        << "fresh frames" << frames << "in ms" << (now - start) / kNsPerMs
+                        << "coalesced" << bursts << "source max ms" << maxSourceGap / kNsPerMs
+                        << "delivery max ms" << maxGap / kNsPerMs;
+                    *this = {};
+                    start = now;
+                }
+                last = now;
+                producer = source;
+            }
+        } miniTiming;
         // R-DISP-RETUNE: the picture the Core says this binding's accepted
         // receive context continues (its pictureGeneration). The next
         // context carries on exactly when it states the same one. None from
@@ -2700,6 +2744,15 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel* 
                 this, &RemoteMediaController::refreshSubscriptions);
         connect(stack, &PanadapterStack::activePanChanged,
                 this, &RemoteMediaController::refreshSubscriptions);
+        // Decision D4: a pan shown nowhere gives up its display; shown again
+        // it asks afresh.
+        connect(stack, &PanadapterStack::panShownChanged,
+                this, [this](const QString& panId, bool shown) {
+            qCInfo(lcRemoteMedia).noquote() << "Pan" << panId
+                << (shown ? "is shown again; asking the Core for its display"
+                          : "is shown nowhere; releasing its display");
+            refreshSubscriptions();
+        });
         connect(stack, &QObject::destroyed, this, [this] {
             d->stack = nullptr;
             QList<quint32> endpoints;
@@ -4137,7 +4190,8 @@ void RemoteMediaController::refreshAudioStatus()
     status.chosenQuality = d->audioQualityChoice;
     status.saveDataUnavailableReason = audioQualityUnavailableReason(RemoteAudioQualityChoice::SaveData);
     status.losslessUnavailableReason = audioQualityUnavailableReason(RemoteAudioQualityChoice::Lossless);
-    const auto* transmit = d->client->remoteTransmit();
+    // stop() also runs from StationClient::destroyed, after Qt clears the pointer.
+    const auto* transmit = d->client ? d->client->remoteTransmit() : nullptr;
     if (transmit && transmit->acceptedMicSource() == RemoteMicSource::RadioMic) {
         status.microphoneFormat = QStringLiteral("Radio microphone at the Core (no microphone stream from this computer)");
     } else if (micLineOpen()) {
@@ -5934,12 +5988,20 @@ void RemoteMediaController::refreshSubscriptions()
         QJsonObject request;
     };
     QList<Desired> desired;
+    // Pans shown nowhere (decision D4). Their releases keep what they drew.
+    QSet<SpectrumWidget*> hiddenPans;
     for (PanadapterApplet* applet : d->stack->allApplets()) {
         SpectrumWidget* widget = applet->spectrumWidget();
         SliceModel* slice = d->model->sliceById(applet->activeSliceIndex());
         // The stack's membership is pane intent. Float/dock and layout
-        // rebuilding temporarily hide the same renderer without disabling it.
+        // rebuilding temporarily hide the same renderer without disabling it;
+        // isPanShown only turns false after the stack's hidden grace, so
+        // those moves never release a subscription.
         if (!widget || !slice || slice->streamIndex() < 0) { continue; }
+        if (!d->stack->isPanShown(applet->panId())) {
+            hiddenPans.insert(widget);
+            continue;
+        }
         QJsonObject request = d->request(widget, slice);
         if (!request.isEmpty()) {
             desired.append({applet->panId(), widget, slice, std::move(request)});
@@ -5982,6 +6044,7 @@ void RemoteMediaController::refreshSubscriptions()
         }
         retiredEndpoints.append(it->first);
     }
+    keepHistory.unite(hiddenPans);
     if (!retireSubscriptions(retiredEndpoints, keepHistory) || !current()) { return; }
     for (const Desired& item : desired) {
         SpectrumWidget* widget = item.widget;
@@ -6342,11 +6405,18 @@ void RemoteMediaController::refreshBudgetSubscriptions()
         RemoteDisplayIntent intent;
     };
     QList<Desired> desired;
+    // Pans shown nowhere (decision D4): not wanted, and their releases keep
+    // what they drew.
+    QSet<SpectrumWidget*> hiddenPans;
     for (PanadapterApplet* applet : d->stack->allApplets()) {
         if (!applet) { continue; }
         SpectrumWidget* widget = applet->spectrumWidget();
         SliceModel* slice = d->model->sliceById(applet->activeSliceIndex());
         if (!widget || !slice || slice->streamIndex() < 0) { continue; }
+        if (!d->stack->isPanShown(applet->panId())) {
+            hiddenPans.insert(widget);
+            continue;
+        }
         QJsonObject original = d->request(widget, slice);
         if (original.isEmpty()) { continue; }
         RemoteDisplayIntent intent;
@@ -6415,6 +6485,7 @@ void RemoteMediaController::refreshBudgetSubscriptions()
         }
     }
     if (!obsolete.isEmpty()) {
+        keepHistory.unite(hiddenPans);
         retireSubscriptions(obsolete, keepHistory);
         return;
     }
@@ -9101,18 +9172,23 @@ void RemoteMediaController::presentDueDisplay()
                     || item.frame.waterfallDbm.size() != given.codec.waterfallSamples) {
                     continue;
                 }
-                if (item.kind == RemoteDisplayPresenter::Kind::Frame) {
+                const bool wholeFrame = item.kind == RemoteDisplayPresenter::Kind::Frame;
+                if (wholeFrame) {
                     if (item.frame.traceDbm.size() != given.codec.traceSamples) {
                         continue;
                     }
                     mini.lastMiniTrace = item.frame.traceDbm;
                 }
                 if (mini.lastMiniTrace.isEmpty()) { continue; }
+                static const bool traceMini = qEnvironmentVariableIntValue("NEREUS_TRACE_MINI") == 1;
+                if (traceMini && wholeFrame && item.measurementCurrent) {
+                    mini.miniTiming.record(mini.miniSliceId, given.targetFps, now, item.producerNs);
+                }
                 emit miniDisplayFrame(mini.miniSliceId, mini.lastMiniTrace,
                     item.frame.waterfallDbm, given.exactCentreHz,
                     given.exactSpanHz, mini.transmit,
-                    item.kind == RemoteDisplayPresenter::Kind::Frame
-                        ? item.frame.waterfallAdvance : true);
+                    wholeFrame ? item.frame.waterfallAdvance : true,
+                    wholeFrame && item.measurementCurrent);
                 if (!self || d->connectionId != connectionId) { return; }
                 ++d->frames;
                 emit displayFrameReceived(id);

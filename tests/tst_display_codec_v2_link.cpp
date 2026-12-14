@@ -5,7 +5,7 @@
 // Task 3: negotiation and the fallback setting.
 //
 // A peer whose hello declares displayCodec 2 is told displayCodecVersion 2,
-// last before coreBuildInfo, and its media start may then ask for version 2
+// after rxMeterStampsVersion, and its media start may then ask for version 2
 // display frames with displayCodecVersion 2. Any other start value is
 // refused. A peer that did not declare the feature is sent exactly today's
 // capabilities and may not ask. The Core's RemoteDisplayCodecV2 setting off
@@ -28,6 +28,16 @@
 // NeedKeyframe asks once and recovers, as before.
 //
 // Modification history (NereusSDR):
+//   2026-12-12  J.J. Boyd / KG4VCF  Check the desktop audio tools offer
+//                                    in wire order. Assisted by OpenAI Codex.
+//   2026-12-07  Simo / IU3QEZ       Zero beat: expectedAfterCodecField
+//                                    places zeroBeatVersion before
+//                                    coreBuildInfo. AI-assisted via
+//                                    Anthropic Claude Code.
+//   2026-11-15  J.J. Boyd / KG4VCF  Recording plan Task 5: a window's
+//                                    recordingsVersion follows
+//                                    bandStackVersion. AI-assisted via Claude
+//                                    Code.
 //   2026-11-05  J.J. Boyd / KG4VCF  Band stack plan Task 4: a window's
 //                                    bandStackVersion may come last before
 //                                    coreBuildInfo. AI-assisted via Claude
@@ -395,8 +405,11 @@ QStringList capabilityNamesOn(const Test::LoopbackTransport* link)
     return names;
 }
 
-// What follows displayCodecVersion on `names`: the Roundtable, NNR warning
-// and band stack entries, when this Core sends them, then what every peer gets.
+// What follows displayCodecVersion on `names`: the Roundtable, NNR warning,
+// band stack and recordings entries, when this Core sends them, then what every peer gets,
+// then zero beat when declared. Both token sessions declare audioTools.
+// StationCapabilities::toUpdates puts its offer immediately before build
+// info here because these sessions have no paired device for USB BCD.
 QStringList expectedAfterCodecField(const QStringList& names)
 {
     QStringList expected;
@@ -407,7 +420,12 @@ QStringList expectedAfterCodecField(const QStringList& names)
             expected.append(optional);
         }
     }
-    return expected + kCapabilitiesAfterPeerGatedWithBuildInfo;
+    QStringList tail = kCapabilitiesAfterPeerGatedWithBuildInfo;
+    if (names.contains(QStringLiteral("zeroBeatVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("zeroBeatVersion"));
+    }
+    tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("audioToolsVersion"));
+    return expected + tail;
 }
 
 } // namespace

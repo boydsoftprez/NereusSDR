@@ -1,8 +1,12 @@
 // NereusSDR for iOS: which setting keys the Core keeps and which each app keeps itself
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // Modification history (NereusSDR):
+// 2026-12-12: Mirror ZeroBeatRIT and the Core's identity, Roundtable and slice
+//   sample-rate ownership. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-25: the Roundtable/ prefix and its four device-own keys, as the Core's table.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-11-26: the NewSlice/ prefix (Setup > General > New Slice, Brian Sutton W4KZO's page),
+//   as the Core's table. J.J. Boyd (KG4VCF), AI tooling Claude Code / Opus 5.5.
 
 /// Whether a setting key is kept by the Core (station-scoped, proxied to
 /// the app) or by each app itself (operator-local, never sent), by the
@@ -95,6 +99,10 @@ public enum SettingsScope: Sendable, Equatable {
         // The Core's filter presets (`filters/<mode>/<slot>/...`), which its
         // catalogue carries.
         Rule(text: "filters/", scope: .station),
+        // Setup > General > New Slice: the Core's choices for a slice an
+        // operator opens.
+        Rule(text: "NewSlice/", scope: .station),
+        Rule(text: "AudioTools/", scope: .station),
         // Setup > Display > Grid & Scales' dB Max and dB Min per band: the
         // Core's per-band values win (link 8.2, parity ruling C12).
         Rule(text: "DisplayGridMax_", scope: .station),
@@ -145,6 +153,8 @@ public enum SettingsScope: Sendable, Equatable {
         // "Limit filter edges to sidebands" is the Core's: a slice's filter
         // is constrained where the slice lives.
         Rule(text: "LimitFiltersToSidebands", scope: .station),
+        // The Core uses this when zero beat chooses between RIT and the dial.
+        Rule(text: "ZeroBeatRIT", scope: .station),
         // Remote transmit's time-outs are the Core's: they end any device's
         // key, and the station's own.
         Rule(text: "MoxTimeOutEnabled", scope: .station),
@@ -182,6 +192,16 @@ public enum SettingsScope: Sendable, Equatable {
         if lower.hasPrefix("dspassets/") || lower == "nr3modelpath" {
             return true
         }
+        // Exact keys from isCoreOwnedIdentitySettingsKey and
+        // isCoreOwnedRoundtableSettingsKey in SettingsScope.cpp.
+        switch lower {
+        case "stationlabel", "stationkeybackupacknowledged",
+             "roundtable/firstrunanswer", "roundtable/hidden",
+             "roundtable/mutelist", "roundtable/mentionsseenms":
+            return true
+        default:
+            break
+        }
         if isNotchListKey(lower) {
             return true
         }
@@ -196,6 +216,9 @@ public enum SettingsScope: Sendable, Equatable {
             return true
         }
         if parts.count >= 4, parts[2] == "puresignal" {
+            return true
+        }
+        if parts.count == 5 && parts[2] == "slices" && parts[4] == "samplerate" {
             return true
         }
         return parts.count >= 6 && parts[2] == "slices" && parts[4] == "nnr"
@@ -227,7 +250,10 @@ public enum SettingsScope: Sendable, Equatable {
             return key
         }
         let suffix = key[key.index(after: underscore)...]
-        guard !suffix.isEmpty, suffix.allSatisfy({ $0.isWholeNumber }) else {
+        // Match stripPanSuffix in SettingsScope.cpp, which tests each QChar.
+        guard !suffix.isEmpty, suffix.utf16.allSatisfy({
+            Unicode.Scalar($0)?.properties.generalCategory == .decimalNumber
+        }) else {
             return key
         }
         return String(key[..<underscore])
