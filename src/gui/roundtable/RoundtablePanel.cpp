@@ -2735,8 +2735,22 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
     // Who is listed, and how the columns are arranged. A new dBm or age
     // does not change this, so the row widgets stay and only the sample
     // is rewritten. A stale edge is included: the colours change then.
+    QString heading = title;
+    if (m_compactHistory && !activeTurn && !turn.isEmpty()) {
+        // The most recent closed turn can still have useful reports. A quiet
+        // room must not present those as measurements of a current speaker.
+        const QString last = kind == QLatin1String("doubled") ? QStringLiteral("COMBINED RF")
+            : kind == QLatin1String("unknown") || talkerNames.isEmpty() ? QStringLiteral("UNKNOWN")
+            : talkerNames.first();
+        heading = QStringLiteral("LAST TURN · %1").arg(last);
+    } else if (m_compactHistory && activeTurn && !keyed && kind != QLatin1String("doubled")) {
+        heading = QStringLiteral("HEARD BY · %1").arg(rows.size());
+    } else if (frequency && !turn.isEmpty()) {
+        heading = kind == QLatin1String("doubled") ? QStringLiteral("COMBINED RF · HEARD BY")
+                                                  : QStringLiteral("HEARD BY");
+    }
     QStringList structure;
-    structure << roomId() << format << unit << kind << title
+    structure << roomId() << format << unit << kind << title << heading
               << QString::number(roomWidth())
               << (miles ? QStringLiteral("mi") : QStringLiteral("km"))
               << (showBearingLine ? QStringLiteral("brg") : QString())
@@ -2860,11 +2874,7 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
 
     auto* head = new QHBoxLayout();
     head->setContentsMargins(8, 6, 8, 3);
-    QLabel* titleLabel = capLabel(body, frequency && !turn.isEmpty()
-        ? (kind == QLatin1String("doubled") ? QStringLiteral("COMBINED RF · HEARD BY") : QStringLiteral("HEARD BY")) : title);
-    if (m_compactHistory && activeTurn && !keyed && kind != QLatin1String("doubled")) {
-        titleLabel->setText(QStringLiteral("HEARD BY · %1").arg(rows.size()));
-    }
+    QLabel* titleLabel = capLabel(body, heading);
     titleLabel->setObjectName(QStringLiteral("roundtableReadingsTitle"));
     titleLabel->setWordWrap(true);
     titleLabel->setMinimumWidth(0);

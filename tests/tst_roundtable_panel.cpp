@@ -1173,11 +1173,16 @@ private slots:
         QCOMPARE(box->toPlainText(), "draft");
         QVERIFY(desk->isVisible() && !earlier->isVisible());
         QJsonObject quiet = talkingRoom(messages);
+        QJsonObject previous = quiet["now"].toArray().first().toObject();
+        previous["end"] = g_now;
+        quiet["earlier"] = QJsonArray{previous};
         quiet["now"] = QJsonArray{};
         p.model.applyRoom(quiet);
         settle();
         QCOMPARE(signal->text(), QStringLiteral("—"));
         QVERIFY(!speaker->text().contains("W1TLK"));
+        QCOMPARE(texts(&room, QStringLiteral("roundtableReadingsTitle")),
+                 QStringList{QStringLiteral("LAST TURN · W1TLK")});
         QCOMPARE(outer->verticalScrollBar()->maximum(), 0);
         d.extensions["autoFit"] = false;
         host.reconcile(d);
