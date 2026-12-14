@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original application shutdown boundary.
 // Modification history (NereusSDR):
+//   2026-12-14 - Attribute long GUI events to CPU, nested work and waits.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-04 — J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-22 - J.J. Boyd (KG4VCF), AI-assisted via Claude Code: a
 //                 main-thread stall trace (slow event deliveries and a
@@ -28,6 +30,9 @@
 #include <QThread>
 #include <algorithm>
 #include <QTime>
+#ifdef Q_OS_MAC
+#include <time.h>
+#endif
 #include <QTimer>
 
 namespace NereusSDR {
@@ -80,6 +85,7 @@ GuiApplication::GuiApplication(int& argc, char** argv)
 
     // Read once: the main-thread stall trace (diagnostics only).
     m_traceMainStalls = qEnvironmentVariableIntValue("NEREUS_TRACE_MAIN_STALLS") == 1;
+    m_traceQueue = m_traceMainStalls && !qEnvironmentVariableIsEmpty("NEREUS_CAPTURE_QUEUE");
     if (m_traceMainStalls) {
         // Catches stalls that never pass through notify (macOS run-loop
         // observers, Core Animation commits): the timer fires late.
@@ -168,6 +174,14 @@ bool GuiApplication::notifyTraced(QObject* receiver, QEvent* event)
         m_paintNestedNs = 0;
     }
 
+    // Keep a running sum of directly nested deliveries. A slow outer
+    // UpdateRequest may include hundreds of fast child paints.
+    const qint64 outerNs = m_nestedDeliveryNs;
+    m_nestedDeliveryNs = 0;
+#ifdef Q_OS_MAC
+    const bool measureCpu = m_traceQueue && (m_stallDepth == 0 || type == QEvent::UpdateRequest);
+    const auto cpuStart = measureCpu ? clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) : 0;
+#endif
     int depth = 0;
     bool result = false;
     qint64 elapsedNs = 0;
@@ -180,6 +194,8 @@ bool GuiApplication::notifyTraced(QObject* receiver, QEvent* event)
         elapsedNs = clock.nsecsElapsed();
     }
 
+    const qint64 nestedNs = m_nestedDeliveryNs;
+    m_nestedDeliveryNs = depth > 1 ? outerNs + elapsedNs : 0;
     if (timePaint) {
         PaintRateTally& tally = m_paintTallies[className];
         ++tally.paints;
@@ -214,7 +230,8 @@ bool GuiApplication::notifyTraced(QObject* receiver, QEvent* event)
         }
     }
 
-    if (!m_traceMainStalls || elapsedNs < kMainStallLogNs) {
+    constexpr qint64 kQueueStallNs = 35'000'000;
+    if (!m_traceMainStalls || elapsedNs < (m_traceQueue ? kQueueStallNs : kMainStallLogNs)) {
         return result;
     }
 
@@ -238,6 +255,15 @@ bool GuiApplication::notifyTraced(QObject* receiver, QEvent* event)
     if (timerInterval >= 0) {
         line += QStringLiteral(" interval=%1").arg(timerInterval);
     }
+    if (m_traceQueue) {
+        line += QStringLiteral(" nestedMs=%1").arg(nestedNs / 1e6, 0, 'f', 1);
+    }
+#ifdef Q_OS_MAC
+    if (measureCpu) {
+        line += QStringLiteral(" cpuMs=%1")
+            .arg((clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpuStart) / 1e6, 0, 'f', 1);
+    }
+#endif
     logStallTraceLine(line);
     return result;
 }
@@ -247,7 +273,8 @@ void GuiApplication::onStallHeartbeat()
     const qint64 sinceLastNs = m_stallHeartbeatClock.nsecsElapsed();
     m_stallHeartbeatClock.restart();
     const qint64 lateNs = sinceLastNs - qint64(kStallHeartbeatMs) * 1'000'000;
-    if (lateNs >= kStallHeartbeatLateNs) {
+    constexpr qint64 kQueueLateNs = 40'000'000;
+    if (lateNs >= (m_traceQueue ? kQueueLateNs : kStallHeartbeatLateNs)) {
         logStallTraceLine(QStringLiteral("MAIN_LATE late=%1 wall=%2")
             .arg(lateNs / 1e6, 0, 'f', 1)
             .arg(stallWallTime()));

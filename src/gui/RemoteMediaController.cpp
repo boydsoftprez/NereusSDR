@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original. Remote daemon R3 receive display wiring.
 // Modification history (NereusSDR):
+//   2026-12-14 - Capture decoded RX display inputs before presentation.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14 - Hold the mini display's dBm range between subscription
 //                plans. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-14 - Keep pending display wakeups through packet bursts and
@@ -475,6 +477,8 @@
 #include "core/session/media/DisplayCodec.h"
 #include "core/session/media/AudioJitterBuffer.h"
 #include "gui/RemoteDisplayPresenter.h"
+#include "gui/widgets/LongPathTrace.h"
+#include "core/session/media/LibDataChannelMediaTransport.h"
 #include "core/session/media/DisplayBudget.h"
 #include "core/session/media/RemoteIqCodec.h"
 #include "core/session/media/WaveformCodec.h"
@@ -9244,6 +9248,27 @@ void RemoteMediaController::receiveDisplay(const QByteArray& packet)
             binding.drawing ? binding.drawing->capture : binding.capture;
         for (int k = 0; k < frameCount; ++k) {
             const DisplayCodecFrame& frame = k == 0 ? decoded.frame : decoded.secondFrame;
+            static LongPathTrace::Recorder recorder(qEnvironmentVariable("NEREUS_CAPTURE_QUEUE"));
+            if (recorder.active() && binding.isMini() && binding.miniSliceId == 0
+                && !binding.transmit && !frame.traceCarried && frame.traceDbm.size() >= 2) {
+                // Split frames use the arrival of the message that released them.
+                // Keep relative times and bins only, never the network payload.
+                if (const auto ingress = LibDataChannelMediaTransport::displayIngressForTrace()) {
+                    using namespace std::chrono;
+                    static const auto origin = *ingress;
+                    const qint64 input = duration_cast<microseconds>(*ingress - origin).count();
+                    const qint64 owner = duration_cast<microseconds>(steady_clock::now() - origin).count();
+                    const auto map = d->displayDelay.mapNs();
+                    RemoteDisplayPresenter::Item probe;
+                    probe.producerNs = qint64(frame.producerTimestamp);
+                    const qint64 due = binding.presenter.dueNs(probe, arrivalNs, map);
+                    if (!recorder.appendFrame({input, qRound(context.exactSpanHz),
+                            binding.slice->filterLow(), binding.slice->filterHigh(), frame.traceDbm,
+                            owner, owner + (due - arrivalNs) / 1000})) {
+                        qCWarning(lcRemoteMedia) << "Could not save display queue trace";
+                    }
+                }
+            }
             binding.presenter.push(frame, capture, !frame.traceCarried);
         }
         d->displayCounters.itemsDropped += binding.presenter.counters().itemsDropped - droppedBefore;

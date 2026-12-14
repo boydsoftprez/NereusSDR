@@ -3,6 +3,7 @@
 #include <QBuffer>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <limits>
 
 using namespace NereusSDR::LongPathTrace;
 
@@ -39,6 +40,26 @@ private slots:
             QCOMPARE(result[i].high, source[i].high);
             QCOMPARE(result[i].bins, source[i].bins);
         }
+    }
+
+    void queueStagesPreserveBatchesAndRejectImpossibleWaits()
+    {
+        const Frame first{0, 20027, -3000, -130, {-103.f, -80.f}, 50000, -5000};
+        Frame next{33000, 20027, -3000, -130, {-120.f, -74.f}, 50000, 120000};
+        const auto frames = decode(encode({first, next}));
+        QCOMPARE(frames.size(), 2);
+        QCOMPARE(frames.first().dueUs, first.dueUs);
+        QCOMPARE(frames.last().ownerUs, first.ownerUs);
+        QCOMPARE(frames.last().us, next.us);
+        QCOMPARE(frames.last().dueUs, next.dueUs);
+        next.ownerUs = 40000;
+        QVERIFY(decode(encode({first, next})).isEmpty());
+        next.us = 70000;
+        next.ownerUs = 60000;
+        QVERIFY(decode(encode({first, next})).isEmpty());
+        next.ownerUs = 70000;
+        next.dueUs = std::numeric_limits<qint64>::max();
+        QVERIFY(decode(encode({first, next})).isEmpty());
     }
 
     void invalidFiles()

@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original remote audio receiver integration tests.
 // Modification history (NereusSDR):
+//   2026-12-14: Check a second stall while the native device is playing
+//               on demand. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-14: Check playback when only one delayed packet has arrived.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Exercise two small device reads between worker passes.
@@ -2266,6 +2268,34 @@ private slots:
         const float* samples = rig.device->lastRead();
         const QVector<float> heard(samples, samples + 2 * frames);
         QVERIFY(heardToneAmplitude(heard, 2, 0, 997, 48'000, 0, frames) > 0.05);
+    }
+
+    void matcherConcealsEmptyQueueDuringSecondStall()
+    {
+        MatcherPlaybackRig rig(RemoteAudioProfile::Opus);
+        QVERIFY(rig.start());
+        QVERIFY(rig.run(4'000));
+        // A late batch rewinds one concealed packet, deepening the hold.
+        // Only two packets get through before delivery stalls again.
+        QVERIFY(rig.run(135, false));
+        rig.deliverHeld(2);
+        QVERIFY(rig.workerPass());
+        const auto before = rig.telemetry();
+        QVERIFY(before.rewoundIntervals > 0);
+        QVERIFY(before.jitterHoldMs.value_or(0) > 80.0);
+        QCOMPARE(before.underflows, 0);
+        QVERIFY(rig.run(145, false));
+        const auto stalled = rig.telemetry();
+        QCOMPARE(stalled.reorderQueuedMs.value_or(-1), 0.0);
+        QCOMPARE(stalled.underflows, 0);
+        QVERIFY(stalled.concealedPackets > before.concealedPackets);
+        QVERIFY(rig.run(1'000));
+        const auto after = rig.telemetry();
+        QCOMPARE(after.generation, before.generation);
+        QCOMPARE(after.missingPackets, quint64(0));
+        QCOMPARE(after.underflows, 0);
+        QCOMPARE(after.overflows, 0);
+        QVERIFY(after.decodedPackets > stalled.decodedPackets);
     }
 
     void matcherRescueCoversTwoSmallCallbacks_data()

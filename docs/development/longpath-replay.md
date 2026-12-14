@@ -80,3 +80,51 @@ pane. Pauses with steady input and late wakes point to local scheduling or
 event processing. Timely wakes with delayed submissions narrow the search
 to rendering. Compare live transport, audio and memory counters over the
 same interval before assigning cause.
+
+## Separate arrival, desktop dispatch and drawing
+
+For remote RX, capture the slice A mini spectrum before presentation with
+the following launch in place of the pane-only launch above. Use a fresh
+private directory for each run. The two recordings start independently.
+
+```sh
+run="$(mktemp -d)"
+open --env NEREUS_CAPTURE_QUEUE="$run/mini.lpt" \
+     --env NEREUS_CAPTURE_LONGPATH="$run/view.lpt" \
+     --env NEREUS_TRACE_MAIN_STALLS=1 "/path/to/NereusSDR.app"
+```
+
+The queue recording (LPT2) contains the wider mini spectrum and three
+relative times per frame. The transport callback marks arrival. For a
+split frame this is the message that completes it. The second timestamp
+marks handoff after decoding on the owner thread, so the difference
+includes decoding. The third is the presentation deadline derived from
+the audio clock mapping available at handoff. These files have the same
+capture limits and privacy considerations as the pane recording (LPT1).
+With both queue capture and stall logging enabled, compare long events
+in the app log with their nested event time and, on macOS, thread CPU
+time. CPU time may include nested work. Do not add the two. A long wall
+time with little CPU indicates waiting or descheduling, but does not
+identify the particular system call responsible.
+
+```sh
+tool=build/tests/nereus_longpath_replay
+for mode in queued ingress busy regular; do
+    set -- --pan --dock --paced --timeline --input "$run/mini.lpt"
+    if [ "$mode" != queued ]; then set -- "$@" "--$mode"; fi
+    "$tool" "$@" > "$run/$mode.json"
+done
+```
+
+* The default queue replay dispatches at the recorded handoff times while
+  the GUI remains free to animate. The display presenter uses the recorded
+  deadlines. Compare deliveryGaps, presentationGaps and motionGaps.
+* --ingress delivers at callback arrival with the same deadlines.
+* --busy also holds the replay GUI during recorded waits of at least
+  35 ms, merging overlapping intervals. This models a blocked GUI as an
+  experiment. Some of the wait can come from other work.
+* --regular gives the same data a uniform 30 fps schedule and immediate
+  deadlines. Use one mode at a time.
+
+The original pane recording is still useful to test the cropped input
+alone. Its timestamps already include dispatch and presentation delays.

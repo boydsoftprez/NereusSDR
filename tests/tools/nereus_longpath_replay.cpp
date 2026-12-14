@@ -4,6 +4,7 @@
 #include "gui/widgets/LongPathTrace.h"
 #include "gui/widgets/BandwidthFilterPane.h"
 #include "gui/WindowUpdatePacer.h"
+#include "gui/RemoteDisplayPresenter.h"
 #include "gui/NativeOverlay.h"
 #include "gui/containers/MeterViewport.h"
 #include <QScrollArea>
@@ -158,7 +159,9 @@ int main(int argc, char** argv)
     QApplication app(argc, argv);
     QCommandLineParser parser;
     parser.addHelpOption();
-    parser.addOption({"input", "LPT1 recording (default is a synthetic ten-second sweep)", "file"});
+    parser.addOption({"input", "LPT1 pane or LPT2 queue recording (default is a synthetic ten-second sweep)", "file"});
+    parser.addOption({"busy", "Also hold the replay GUI during recorded owner waits of at least 35 ms"});
+    parser.addOption({"ingress", "Bypass captured GUI waits, keeping arrival times and presentation deadlines"});
     parser.addOption({"regular", "Retime the same bins at 30 fps"});
     parser.addOption({"pan", "Also drive the main spectrum at 60 fps"});
     parser.addOption({"dock", "Use the desktop dock viewport and native pane policy"});
@@ -178,10 +181,32 @@ int main(int argc, char** argv)
     buffer.open(QIODevice::WriteOnly);
     LongPathTrace::write(buffer, frames);
     const QByteArray hash = QCryptographicHash::hash(buffer.data(), QCryptographicHash::Sha256).toHex();
-    QVector<qint64> scheduled, delivered, late;
-    for (const auto& f : frames) {
-        scheduled.append(parser.isSet("regular") ? scheduled.size() * kUsPerSecond / kFps : f.us);
+    const bool queue = frames.first().ownerUs >= 0;
+    const bool regular = parser.isSet("regular");
+    const bool ingress = parser.isSet("ingress");
+    const bool busy = parser.isSet("busy");
+    if (busy && (!queue || regular || ingress)) {
+        fprintf(stderr, "--busy requires the original queue schedule\n");
+        return 2;
     }
+    if (ingress && (!queue || regular)) {
+        fprintf(stderr, "--ingress needs a queue recording and its original timestamps\n");
+        return 2;
+    }
+    QVector<qint64> scheduled, delivered, late, arrivals, waits, deadlines, presented;
+    for (const auto& f : frames) {
+        const qint64 ideal = scheduled.size() * kUsPerSecond / kFps;
+        const qint64 arrival = regular ? ideal : f.us;
+        const qint64 dispatch = queue && !regular && !ingress ? f.ownerUs : arrival;
+        scheduled.append(dispatch);
+        arrivals.append(arrival);
+        waits.append(dispatch - arrival);
+        deadlines.append(queue && !regular ? f.dueUs : arrival);
+    }
+    RemoteDisplayPresenter presenter;
+    // Only relative due times are needed. Shift to positive producer
+    // timestamps, then undo this shift with a fixed synthetic clock map.
+    constexpr qint64 kMapNs = -LongPathTrace::kMaxTimeUs * 1000;
 
     QWidget window(nullptr, Qt::Window | Qt::WindowDoesNotAcceptFocus);
     window.setAttribute(Qt::WA_ShowWithoutActivating);
@@ -220,8 +245,27 @@ int main(int argc, char** argv)
     timer.setTimerType(Qt::PreciseTimer);
     bool inject = parser.isSet("stall");
     int panFrames = 0;
+    qsizetype block = 0;
+    // A delivery delay alone leaves the animation timer free to run. Model
+    // the alternative where the GUI is blocked for the observed wait.
+    // Overlapping waits share a single interval. Never add the waits.
+    constexpr qint64 kBlockThresholdUs = 35000;
+    const auto skipShortWaits = [&] {
+        while (block < frames.size() && waits[block] < kBlockThresholdUs) { ++block; }
+    };
+    if (busy) { skipShortWaits(); }
     QObject::connect(&timer, &QTimer::timeout, &app, [&] {
         // Absolute deadlines. A late wake drains all due inputs in order.
+        if (busy && block < frames.size() && arrivals[block] <= probe.now()) {
+            qint64 until = scheduled[block++];
+            skipShortWaits();
+            while (block < frames.size() && arrivals[block] <= until) {
+                until = std::max(until, scheduled[block++]);
+                skipShortWaits();
+            }
+            const auto remaining = until - probe.now();
+            if (remaining > 0) { QThread::usleep(static_cast<unsigned long>(remaining)); }
+        }
         const qint64 now = probe.now();
         if (inject && now >= kUsPerSecond) {
             inject = false;
@@ -236,40 +280,62 @@ int main(int argc, char** argv)
             const auto& frame = frames[i];
             delivered.append(probe.now());
             late.append(delivered.last() - scheduled[i]);
-            pane.setSpan(frame.span);
+            DisplayCodecFrame decoded;
+            decoded.encoderSequence = quint32(i);
+            decoded.producerTimestamp = quint64(deadlines[i] * 1000 - kMapNs);
+            decoded.traceDbm = frame.bins;
+            decoded.waterfallAdvance = false;
+            presenter.push(decoded, kCentreHz, frame.span);
+        }
+        const qint64 ready = probe.now() * 1000;
+        for (const auto& item : presenter.takeDue(ready, kMapNs)) {
+            const auto& frame = frames.at(item.frame.encoderSequence);
+            presented.append(probe.now());
+            // Match the 10 kHz RX dock view inside the 20 kHz mini feed.
+            constexpr int kDockSpanHz = 10000;
+            pane.setSpan(queue ? std::min(kDockSpanHz, int(frame.span)) : frame.span);
             pane.setFilter(frame.low, frame.high);
-            pane.setMiniTrace(frame.bins, kCentreHz, frame.span);
+            pane.setMiniTrace(item.frame.traceDbm, kCentreHz, frame.span);
             if (!pane.hasMiniTrace()) { app.exit(4); return; }
         }
-        if (delivered.size() == frames.size()) {
+        const auto due = presenter.nextDueNs(ready, kMapNs);
+        if (delivered.size() == frames.size() && !due) {
             QTimer::singleShot(160, &app, &QApplication::quit);
             return;
         }
-        qint64 next = scheduled[delivered.size()];
+        qint64 next = delivered.size() < frames.size() ? scheduled[delivered.size()] : *due / 1000;
+        if (due) { next = std::min(next, *due / 1000); }
+        if (busy && block < frames.size()) { next = std::min(next, arrivals[block]); }
         if (pan) { next = std::min(next, qint64(panFrames) * kUsPerSecond / 60); }
         timer.start(int(std::max<qint64>(0, next - probe.now() + 999) / 1000));
     });
     window.show();
     QTimer::singleShot(500, &app, [&] { probe.start(); timer.start(0); });
     const int status = app.exec();
-    if (status || delivered.size() != frames.size() || probe.paints.isEmpty()) {
+    if (status || delivered.size() != frames.size() || presented.size() != frames.size()
+        || probe.paints.isEmpty()) {
         fprintf(stderr, "Incomplete replay, status %d\n", status);
         return status ? status : 5;
     }
     // An occluded Metal surface can stop submitting while the timer still
     // drains every frame. A short prefix must never pass for a smooth run.
-    if (probe.paints.last() < delivered.last()) {
+    if (probe.paints.last() < presented.last()) {
         fprintf(stderr, "No draw after the last delivery. Keep the replay window visible.\n");
         return 6;
     }
     QJsonObject result{
         {"sha256", QString::fromLatin1(hash)}, {"frames", frames.size()}, {"panFrames", panFrames},
         {"dock", bool(dock)}, {"paced", bool(pacer)}, {"regular", parser.isSet("regular")}, {"stall", parser.isSet("stall")},
-        {"gpu", pane.drawsOnGpuForTest()}, {"inputGaps", gaps(scheduled)}, {"deliveryGaps", gaps(delivered)},
+        {"gpu", pane.drawsOnGpuForTest()}, {"inputGaps", gaps(arrivals)},
+        {"queue", queue}, {"busy", busy}, {"ingress", ingress}, {"ownerWait", distribution(waits)},
+        {"presentationGaps", gaps(presented)}, {"points", pane.traceForTest().size()}, {"deliveryGaps", gaps(delivered)},
         {"wakeLateness", distribution(late)}, {"drawGaps", gaps(probe.paints)},
         {"motionGaps", gaps(probe.changes)}, {"firstDrawMs", probe.paints.first() / 1000.}};
     if (parser.isSet("timeline")) {
-        result.insert("inputUs", timestamps(scheduled));
+        result.insert("inputUs", timestamps(arrivals));
+        result.insert("scheduledUs", timestamps(scheduled));
+        result.insert("dueUs", timestamps(deadlines));
+        result.insert("presentedUs", timestamps(presented));
         result.insert("deliveryUs", timestamps(delivered));
         result.insert("drawUs", timestamps(probe.paints));
         result.insert("motionUs", timestamps(probe.changes));

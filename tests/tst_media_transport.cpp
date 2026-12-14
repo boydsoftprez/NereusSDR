@@ -117,6 +117,7 @@
 #include "RealtimeTestLoad.h"
 
 #include "core/session/media/LibDataChannelMediaTransport.h"
+#include <QScopeGuard>
 #include "core/session/RelayLeg.h"
 #include "core/session/media/PcmAudioCodec.h"
 #include "core/session/media/OpusAudioCodec.h"
@@ -1399,12 +1400,24 @@ void TestMediaTransport::displaySinkReportsAClosedChannelOnce()
 
 void TestMediaTransport::queuedDisplayOverflowDropsOldestAndCountsIt()
 {
+    const QByteArray previousCapture = qgetenv("NEREUS_CAPTURE_QUEUE");
+    qputenv("NEREUS_CAPTURE_QUEUE", "timing-only");
+    const auto restoreCapture = qScopeGuard([previousCapture] {
+        if (previousCapture.isNull()) { qunsetenv("NEREUS_CAPTURE_QUEUE"); }
+        else { qputenv("NEREUS_CAPTURE_QUEUE", previousCapture); }
+    });
+    QVERIFY(!LibDataChannelMediaTransport::displayIngressForTrace());
+    QVector<std::chrono::steady_clock::time_point> arrivals;
     LibDataChannelMediaTransport offerer;
     LibDataChannelMediaTransport answerer;
     QSignalSpy displayReceived(&answerer, &IMediaTransport::displayReceived);
     startPair(offerer, answerer);
     if (QTest::currentTestFailed()) { return; }
 
+    connect(&answerer, &IMediaTransport::displayReceived, this, [&arrivals] {
+        const auto arrival = LibDataChannelMediaTransport::displayIngressForTrace();
+        if (arrival) { arrivals.append(*arrival); }
+    });
     QList<QByteArray> sent;
     quint64 sentBytes = 0;
     for (int i = 0; i < 33; ++i) {
@@ -1439,6 +1452,10 @@ void TestMediaTransport::queuedDisplayOverflowDropsOldestAndCountsIt()
         delivered.insert(arguments.at(0).toByteArray());
     }
     QCOMPARE(delivered.size(), 32);
+    QCOMPARE(arrivals.size(), 32);
+    QVERIFY(std::is_sorted(arrivals.cbegin(), arrivals.cend()));
+    QVERIFY(arrivals.first() != std::chrono::steady_clock::time_point{});
+    QVERIFY(!LibDataChannelMediaTransport::displayIngressForTrace());
     for (const QByteArray& message : delivered) {
         QVERIFY(sent.contains(message));
     }

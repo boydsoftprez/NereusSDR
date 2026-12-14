@@ -6,6 +6,8 @@
 // See LibDataChannelMediaTransport.h for the boundary contract.
 //
 // Modification history (NereusSDR):
+//   2026-12-14 - Timestamp incoming display messages for opt-in replay.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14: Wake the existing Mac display drain once for pending work.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-14: Measure display callback and owner queue gaps in bench
@@ -125,9 +127,9 @@
 #include <QDebug>
 #include <QLoggingCategory>
 #include <QPointer>
+#include <QScopedValueRollback>
 #include <QThread>
 #include <QTimer>
-#include <QScopedValueRollback>
 
 #include <rtc/rtc.hpp>
 
@@ -145,6 +147,14 @@
 #include <vector>
 
 namespace NereusSDR {
+
+static thread_local std::optional<std::chrono::steady_clock::time_point> s_displayIngress;
+
+std::optional<std::chrono::steady_clock::time_point>
+LibDataChannelMediaTransport::displayIngressForTrace()
+{
+    return s_displayIngress;
+}
 
 namespace {
 
@@ -317,7 +327,13 @@ struct DisplayTiming {
     }
 };
 
+struct PendingDisplay {
+    rtc::binary bytes;
+    DisplayTiming::Time arrival;
+};
+
 struct CallbackBridge {
+    const bool traceQueue = !qEnvironmentVariableIsEmpty("NEREUS_CAPTURE_QUEUE");
     DisplayTiming displayTiming;
 #if defined(Q_OS_MAC) && !defined(Q_OS_IOS)
     // Protected by mutex alongside cancelled and displayMessages. The
@@ -332,7 +348,7 @@ struct CallbackBridge {
     bool cancelled = false;
     bool overflowReported = false;
     std::deque<CallbackEvent> events;
-    std::deque<rtc::binary> displayMessages;
+    std::deque<PendingDisplay> displayMessages;
     std::size_t displayBytes = 0;
     std::deque<rtc::binary> iqMessages;
     std::deque<rtc::binary> waveformMessages;
@@ -456,15 +472,17 @@ void queueDisplay(const std::weak_ptr<CallbackBridge>& weak, rtc::binary data)
     while (!bridge->displayMessages.empty()
            && (bridge->displayMessages.size() >= kMaxPendingDisplayMessages
                || bridge->displayBytes + data.size() > kMaxPendingDisplayBytes)) {
-        bridge->displayBytes -= bridge->displayMessages.front().size();
+        bridge->displayBytes -= bridge->displayMessages.front().bytes.size();
         bridge->displayMessages.pop_front();
         bridge->displayMessagesDropped.fetch_add(1, std::memory_order_relaxed);
     }
+    const auto arrival = bridge->displayTiming.enabled || bridge->traceQueue
+        ? DisplayTiming::Clock::now() : DisplayTiming::Time{};
     if (bridge->displayTiming.enabled) {
-        bridge->displayTiming.received(DisplayTiming::Clock::now());
+        bridge->displayTiming.received(arrival);
     }
     bridge->displayBytes += data.size();
-    bridge->displayMessages.push_back(std::move(data));
+    bridge->displayMessages.push_back({std::move(data), arrival});
 #if defined(Q_OS_MAC) && !defined(Q_OS_IOS)
     if (!bridge->displayWakePosted && bridge->postDisplayWake) {
         bridge->displayWakePosted = true;
@@ -2477,7 +2495,7 @@ void LibDataChannelMediaTransport::drainCallbacks()
     DisplayTiming::Time firstDisplay{};
     DisplayTiming::Duration displayGap{};
     std::deque<CallbackEvent> events;
-    std::deque<rtc::binary> displayMessages;
+    std::deque<PendingDisplay> displayMessages;
     std::deque<rtc::binary> iqMessages;
     std::deque<rtc::binary> waveformMessages;
     quint64 waveformDrops = 0;
@@ -2666,8 +2684,13 @@ void LibDataChannelMediaTransport::drainCallbacks()
 
     const bool traceDisplay = firstDisplay != DisplayTiming::Time{};
     const auto dispatchStart = traceDisplay ? DisplayTiming::Clock::now() : DisplayTiming::Time{};
-    for (const rtc::binary& message : displayMessages) {
-        emit displayReceived(toByteArray(message));
+    for (const PendingDisplay& message : displayMessages) {
+        if (bridge->traceQueue) {
+            QScopedValueRollback stamp(s_displayIngress, std::optional{message.arrival});
+            emit displayReceived(toByteArray(message.bytes));
+        } else {
+            emit displayReceived(toByteArray(message.bytes));
+        }
         if (!isCurrentGeneration()) {
             return;
         }
