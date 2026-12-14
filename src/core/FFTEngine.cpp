@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-14 - Reduce display FFT work and pace overlapping display frames.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Keep AUTO and leveler measurements on the raw
 //                primary during diversity. J.J. Boyd (KG4VCF), AI-assisted
 //                via OpenAI Codex.
@@ -137,6 +139,7 @@
 #include "PerfMonitor.h"
 
 #include <QElapsedTimer>
+#include <QMetaMethod>
 
 #include <algorithm>
 #include <bit>
@@ -435,8 +438,8 @@ void FFTEngine::feedIQWithAutoAgcEpoch(const QVector<float>& interleavedIQ, quin
 
     // Append interleaved I/Q to RAW ring buffer (m_iqRaw).
     // processFrame() applies the window into m_fftIn just
-    // before fftwf_execute and then shifts the trailing overlap region
-    // back to the head -- mirrors the WDSP analyzer overlap pattern
+    // before fftwf_execute and advances the head over the consumed
+    // samples -- mirrors the WDSP analyzer overlap pattern
     // driven by Thetis specHPSDR.cs:155 [v2.10.3.13] overlap=30000.
     // Issue #813: every pair reaches the FFT whatever the display
     // decimation. Thetis's udDisplayDecimation is pixel decimation
@@ -467,7 +470,7 @@ void FFTEngine::feedIQWithAutoAgcEpoch(const QVector<float>& interleavedIQ, quin
             // NereusSDR-original (2026-10-21): where this frame's samples
             // end, in pairs fed (frameInputPosition).
             m_frameInputPosition = m_inputPairsFed + i;
-            // Buffer full -- process and shift overlap region back to head.
+            // Buffer full -- process and advance the head.
             processFrame();
             // If processFrame returned WITHOUT running the FFT (defensive
             // 5 ms cap fired), m_iqWritePos is still at fftSize.  Drop
@@ -498,8 +501,10 @@ void FFTEngine::feedIQWithAutoAgcEpoch(const QVector<float>& interleavedIQ, quin
         // normal I/Q order; display is inverted.  Window is applied later
         // in processFrame so we can reuse raw samples after the overlap
         // shift.
-        m_iqRaw[m_iqWritePos][0] = interleavedIQ[i * 2 + 1];  // Q -> I
-        m_iqRaw[m_iqWritePos][1] = interleavedIQ[i * 2];      // I -> Q
+        // setFftSize accepts powers of two only.
+        const int slot = (m_iqHead + m_iqWritePos) & (m_currentFftSize - 1);
+        m_iqRaw[slot][0] = interleavedIQ[i * 2 + 1];  // Q -> I
+        m_iqRaw[slot][1] = interleavedIQ[i * 2];      // I -> Q
         m_iqWritePos++;
         // Count at each append, not after the batch: a batch can contain
         // several transforms, including its first mixed-context window.
@@ -542,6 +547,7 @@ bool FFTEngine::applyPendingWindowReset()
     }
     // From Longpath src/core/FFTEngine.cpp:246-249 [@383f058] (PR 62).
     m_iqWritePos = 0;
+    m_iqHead = 0;
     m_autoAgcCleanSamples = 0;
     m_refillingAfterReset = true;
     m_windowResets.fetch_add(1);
@@ -606,6 +612,7 @@ void FFTEngine::resetInputHistory()
     // FFTW buffer.  Restarting the rate limiter also lets the first wholly
     // new-context frame through immediately.
     m_iqWritePos = 0;
+    m_iqHead = 0;
     m_autoAgcCleanSamples = 0;
     m_skipPending = 0;
     m_frameTimerStarted = false;
@@ -654,7 +661,14 @@ void FFTEngine::replanFft()
     // losing data to the per-frame window multiply.
     m_iqRaw  = fftwf_alloc_complex(size);
     m_fftIn  = fftwf_alloc_complex(size);
-    m_fftOut = fftwf_alloc_complex(size);
+    // The windowed input is disposable. On the Pi 5 the in-place FFTW
+    // plan for a large pan avoids cache-unfriendly strides and saves one
+    // full complex buffer. Keep independent ownership of each allocation.
+    constexpr int kInPlaceMinSize = 131072;
+    const bool inPlace = m_remoteDisplay && size >= kInPlaceMinSize;
+    if (!inPlace) {
+        m_fftOut = fftwf_alloc_complex(size);
+    }
 
     // 2026-05-26 KG4VCF: pin the FFT scratch buffers so heavy memory
     // pressure under build load can not compress them.  These get
@@ -663,14 +677,18 @@ void FFTEngine::replanFft()
     const std::size_t fftBytes = sizeof(fftwf_complex) * size;
     lockMemory(m_iqRaw,  fftBytes, "FFTEngine::m_iqRaw");
     lockMemory(m_fftIn,  fftBytes, "FFTEngine::m_fftIn");
-    lockMemory(m_fftOut, fftBytes, "FFTEngine::m_fftOut");
+    if (m_fftOut) {
+        lockMemory(m_fftOut, fftBytes, "FFTEngine::m_fftOut");
+    }
 
     // FFTW_ESTIMATE: fast plan without measurement (avoids global FFTW mutex
     // contention with WDSP audio thread). Startup wisdom covers common sizes.
-    m_plan = fftwf_plan_dft_1d(size, m_fftIn, m_fftOut, FFTW_FORWARD, FFTW_ESTIMATE);
+    m_plan = fftwf_plan_dft_1d(size, m_fftIn, inPlace ? m_fftIn : m_fftOut,
+                               FFTW_FORWARD, FFTW_ESTIMATE);
 
     m_currentFftSize = size;
     m_iqWritePos = 0;
+    m_iqHead = 0;
     m_autoAgcCleanSamples = 0;
 
     // Recompute window coefficients
@@ -845,8 +863,8 @@ void FFTEngine::processFrame()
     // Defensive emit-rate ceiling.  With the overlap design (advance =
     // sampleRate / targetFps, see overlap-shift block at the bottom of
     // this function) the natural FFT emit rate equals targetFps, which
-    // setOutputFps clamps to [1, 60].  In steady-state operation this
-    // cap is dead code.  It exists as a safety net for burst-processing
+    // setOutputFps clamps to [1, 60] for overlapping windows. Short
+    // windows may fill faster. The cap also protects against burst-processing
     // jitter where two buffer-full events arrive within microseconds
     // of each other.
     //
@@ -864,10 +882,15 @@ void FFTEngine::processFrame()
     // its remaining batch samples when processFrame returned without
     // running the FFT.  This preserves the overlap region across the
     // (rare) cap fire.
+    // The remote pan can spend most of a frame period in the transform.
+    // Bound starts for overlapping display windows so compute time counts
+    // towards the guard. Leave short windows and measurement cadence alone.
+    const bool paceStarts = m_remoteDisplay && frameIntervalPairs() < m_currentFftSize;
+    const qint64 startMs = paceStarts && m_frameGapClockForTest ? m_frameGapClockForTest() : 0;
     if (m_frameTimerStarted) {
         // The timer is read only once started (an invalid one is undefined).
         const qint64 sinceFrameMs = m_frameGapClockForTest
-            ? m_frameGapClockForTest() - m_frameGapTestStampMs
+            ? (paceStarts ? startMs : m_frameGapClockForTest()) - m_frameGapTestStampMs
             : m_frameTimer.elapsed();
         if (sinceFrameMs < 5) {
             m_minimumGapHeldFrame = true;  // NereusSDR-original: feedIQ counts it
@@ -893,10 +916,18 @@ void FFTEngine::processFrame()
     // holds the un-windowed sliding sample window; the multiply happens
     // here so the un-windowed tail can be overlapped into the next FFT
     // frame's head without needing to undo a window multiply.
-    for (int i = 0; i < m_currentFftSize; ++i) {
-        m_fftIn[i][0] = m_iqRaw[i][0] * m_window[i];
-        m_fftIn[i][1] = m_iqRaw[i][1] * m_window[i];
-    }
+    // Traverse each contiguous part once. Window coefficients always start
+    // at zero in logical time, including after the physical buffer wraps.
+    const float* window = m_window.constData();
+    const auto applyWindow = [this, window](int dst, int src, int count) {
+        for (int i = 0; i < count; ++i) {
+            m_fftIn[dst + i][0] = m_iqRaw[src + i][0] * window[dst + i];
+            m_fftIn[dst + i][1] = m_iqRaw[src + i][1] * window[dst + i];
+        }
+    };
+    const int first = m_currentFftSize - m_iqHead;
+    applyWindow(0, m_iqHead, first);
+    applyWindow(first, 0, m_iqHead);
 
     // Execute FFT
     fftwf_execute(m_plan);
@@ -905,9 +936,15 @@ void FFTEngine::processFrame()
     // Complex I/Q FFT: output all N bins with FFT-shift.
     // Raw FFT order: [DC..+fs/2, -fs/2..DC)
     // Shifted order:  [-fs/2..DC..+fs/2) — matches spectrum display left-to-right
-    int N = m_currentFftSize;
-    int half = N / 2;
-    QVector<float> binsDbm(N);
+    const int N = m_currentFftSize;
+    const int half = N / 2;
+    // The daemon consumes linear bins. Avoid a full-band log conversion
+    // unless a dBm consumer is connected, including an AGC-only listener.
+    static const QMetaMethod dbmSignal = QMetaMethod::fromSignal(&FFTEngine::fftReady);
+    static const QMetaMethod agcSignal = QMetaMethod::fromSignal(&FFTEngine::autoAgcFrameReady);
+    const bool cleanEpoch = (m_autoAgcInputEpoch & 1U) == 0 && m_autoAgcCleanSamples == N;
+    const bool needDbm = isSignalConnected(dbmSignal) || (cleanEpoch && isSignalConnected(agcSignal));
+    QVector<float> binsDbm;
     // Linear-power side-channel for the Thetis-faithful detector + avenger
     // pipeline (analyzer.c:283-554 [v2.10.3.13]).  Same FFT-shifted ordering
     // as binsDbm; values are |X[k]|² post-FFT, no log conversion, no dBm
@@ -917,28 +954,42 @@ void FFTEngine::processFrame()
     // Normalization: the FFT output magnitude needs to be divided by the
     // window's coherent gain (sum of window coefficients) to get correct
     // power. We apply this as a dB offset: m_dbmOffset = -20*log10(sum).
-    for (int i = 0; i < N; ++i) {
-        // FFT-shift: swap halves so negative freqs are on left.
-        // I/Q swap in feedIQ handles spectrum orientation (no mirror needed).
-        int srcIdx = (i + half) % N;
-        float re = m_fftOut[srcIdx][0];
-        float im = m_fftOut[srcIdx][1];
-        float powerSq = re * re + im * im;
-        binsLinear[i] = powerSq;
-
-        // Avoid log(0) — floor at -200 dBm
-        // From Thetis display.cs:2842 — initializes display data to -200
-        if (powerSq < 1e-20f) {
-            binsDbm[i] = -200.0f;
-        } else {
-            binsDbm[i] = 10.0f * std::log10(powerSq) + m_dbmOffset;
+    // FFT-shift: swap halves so negative freqs are on left.
+    // I/Q swap in feedIQ handles spectrum orientation (no mirror needed).
+    float* linear = binsLinear.data();
+    const fftwf_complex* output = m_fftOut ? m_fftOut : m_fftIn;
+    const auto power = [output, linear, half](int dst, int src) {
+        for (int i = 0; i < half; ++i) {
+            const float re = output[src + i][0];
+            const float im = output[src + i][1];
+            linear[dst + i] = re * re + im * im;
+        }
+    };
+    power(0, half);
+    power(half, 0);
+    if (needDbm) {
+        binsDbm.resize(N);
+        float* dbm = binsDbm.data();
+        for (int i = 0; i < N; ++i) {
+            const float powerSq = linear[i];
+            // Avoid log(0) — floor at -200 dBm
+            // From Thetis display.cs:2842 — initializes display data to -200
+            if (powerSq < 1e-20f) {
+                dbm[i] = -200.0f;
+            } else {
+                dbm[i] = 10.0f * std::log10(powerSq) + m_dbmOffset;
+            }
         }
     }
 
-    // Restart frame timer
-    m_frameTimer.restart();
-    if (m_frameGapClockForTest) {
-        m_frameGapTestStampMs = m_frameGapClockForTest();
+    if (paceStarts) {
+        m_frameTimer = perfTimer;
+        m_frameGapTestStampMs = startMs;
+    } else {
+        m_frameTimer.start();
+        if (m_frameGapClockForTest) {
+            m_frameGapTestStampMs = m_frameGapClockForTest();
+        }
     }
     m_frameTimerStarted = true;
     // NereusSDR-original (2026-10-23): the gap-reset stall bound counts
@@ -948,7 +999,7 @@ void FFTEngine::processFrame()
     // the refill, so the lossy-link rule applies again.
     m_refillingAfterReset = false;
 
-    // Emit both signals in lock-step.  fftReady serves chrome / AGC
+    // Publish requested outputs in lock-step. fftReady serves chrome / AGC
     // consumers that need full-band dBm (ClarityController, NoiseFloorTracker);
     // fftReadyLinear feeds the Thetis-faithful spectrum render pipeline
     // (detector + avenger) which operates on linear-domain bins.  The
@@ -957,16 +1008,18 @@ void FFTEngine::processFrame()
     // window coherent-gain compensation that binsDbm gets via the +offset
     // term at line 348 above.  Both ride the same signal — keeps slot
     // and bins in lock-step without a separate setter coordination dance.
-    emit fftReady(m_receiverId, binsDbm);
-    if ((m_autoAgcInputEpoch & 1U) == 0 && m_autoAgcCleanSamples == m_currentFftSize) {
-        emit autoAgcFrameReady(m_receiverId, binsDbm, m_autoAgcInputEpoch);
+    if (needDbm) {
+        emit fftReady(m_receiverId, binsDbm);
+        if (cleanEpoch) {
+            emit autoAgcFrameReady(m_receiverId, binsDbm, m_autoAgcInputEpoch);
+        }
     }
     emit fftReadyLinear(m_receiverId, binsLinear,
                         m_windowEnb, static_cast<double>(m_dbmOffset),
                         m_inputGeneration.load());
 
-    // Overlap shift: copy the trailing (fftSize - advance) samples of
-    // m_iqRaw back to the head, then resume writing at position 'overlap'.
+    // Retain the trailing (fftSize - advance) samples without copying.
+    // The next input fills the slots just vacated by the head.
     // 'advance' is the number of NEW samples consumed per FFT frame =
     // sampleRate / targetFps, clamped to the FFT size so very small
     // FFTs don't get pinned to a 1-sample advance.  This decouples FFT
@@ -992,9 +1045,7 @@ void FFTEngine::processFrame()
     const int overlap = m_currentFftSize - advance;
     m_lastOverlap = overlap;
     if (overlap > 0) {
-        std::memmove(m_iqRaw,
-                     m_iqRaw + advance,
-                     static_cast<size_t>(overlap) * sizeof(fftwf_complex));
+        m_iqHead = (m_iqHead + advance) & (m_currentFftSize - 1);
         m_iqWritePos = overlap;
         m_autoAgcCleanSamples = qMin(m_autoAgcCleanSamples, overlap);
     } else {
