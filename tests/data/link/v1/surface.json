@@ -11025,6 +11025,10 @@
             {
                 "key": "Roundtable/WindowGeometry",
                 "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/ChatWindowGeometry",
+                "scope": "operatorLocal"
             }
         ],
         "operatorLocalKeys": [
