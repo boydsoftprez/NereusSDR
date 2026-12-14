@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original. Remote daemon R3 receive display wiring.
 // Modification history (NereusSDR):
+//   2026-12-14 - Hold the mini display's dBm range between subscription
+//                plans. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-14 - Keep pending display wakeups through packet bursts and
 //                measure mini presentation lateness. J.J. Boyd (KG4VCF),
 //                AI-assisted via OpenAI Codex.
@@ -1674,9 +1676,9 @@ struct RemoteMediaController::Private {
     };
     QHash<const SpectrumWidget*, DbmWindowState> dbmWindows;
     // R-DISP-HOLD: the mini display's held window, by slice. It follows the
-    // same hold rule; it has no drag to wait out, so it is taken at once.
+    // same hold rule and takes a new range on the first planner tick.
     // Forgotten when the slice's mini display is no longer wanted.
-    mutable QHash<int, DbmWindow> miniDbmWindows;
+    QHash<int, DbmWindow> miniDbmWindows;
 
     // Resolve the operator's requested view before both FFT sizing and
     // normalized dBm settlement; a clipped answer is not a deeper zoom.
@@ -1782,7 +1784,7 @@ struct RemoteMediaController::Private {
         return client && client->capabilities().displayExtrasVersion >= 1;
     }
 
-    QJsonObject requestMini(SliceModel* slice) const
+    QJsonObject requestMini(SliceModel* slice, bool planRange = false)
     {
         if (!client || client->capabilities().miniDisplayVersion < 1 || !model
             || !slice || slice->streamIndex() < 0 || slice->sampleRateHz() <= 0) { return {}; }
@@ -1807,9 +1809,14 @@ struct RemoteMediaController::Private {
             QString::number(ControlRanges::kDisplayFftWindowDefault)).toString().toInt(),
             int(WindowFunction::Count) - 1);
         SpectrumWidget* source = miniSettingsWidget(stack, slice->sliceIndex());
-        const double binWidthHz = double(slice->sampleRateHz()) / size;
+        // Only the planner changes the requested range. A transient grid
+        // move between ticks must not invalidate packets or queued frames.
+        // All other inputs, including the receiver and detector, stay live.
         DbmWindow dbm{-140.0, -40.0};
-        if (source) {
+        if (!planRange) {
+            dbm = miniDbmWindows.value(slice->sliceIndex(), dbm);
+        } else if (source) {
+            const double binWidthHz = double(slice->sampleRateHz()) / size;
             const auto held = miniDbmWindows.constFind(slice->sliceIndex());
             dbm = heldDbmWindow(source, binWidthHz,
                                 held == miniDbmWindows.cend()
@@ -6443,7 +6450,7 @@ void RemoteMediaController::refreshLegacyMiniSubscriptions()
     std::sort(ids.begin(), ids.end());
     for (int sliceId : ids) {
         SliceModel* slice = d->model->sliceById(sliceId);
-        const QJsonObject desired = d->requestMini(slice);
+        const QJsonObject desired = d->requestMini(slice, /*planRange=*/true);
         if (desired.isEmpty()) { emit miniDisplayUnavailable(sliceId); continue; }
         auto found = std::find_if(d->bindings.begin(), d->bindings.end(),
             [sliceId](const auto& entry) {
@@ -6683,7 +6690,7 @@ void RemoteMediaController::refreshBudgetSubscriptions()
     std::sort(miniIds.begin(), miniIds.end());
     for (int sliceId : miniIds) {
         SliceModel* slice = d->model->sliceById(sliceId);
-        QJsonObject original = d->requestMini(slice);
+        QJsonObject original = d->requestMini(slice, /*planRange=*/true);
         if (original.isEmpty()) { emit miniDisplayUnavailable(sliceId); continue; }
         RemoteDisplayIntent intent;
         intent.panId = QStringLiteral("mini:%1").arg(sliceId);

@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-14 - Pace remote Metal window updates on the display link.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - The Roundtable inspector's grip zooms it: a resize lines it
@@ -1606,6 +1608,7 @@ warren@wpratt.com
 //============================================================================================//
 
 #include "MainWindow.h"
+#include "gui/WindowUpdatePacer.h"
 #include "StartupSplash.h"
 #include "TxHeldIndicator.h"
 #include "gui/ScopedChildWidget.h"
@@ -2832,6 +2835,11 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     // already had its say. It is a no-op in local direct mode.
     applyRemoteRoleGating();
 
+#if defined(Q_OS_MAC) && defined(NEREUS_GPU_SPECTRUM)
+    if (m_station.isRemote() && QGuiApplication::platformName() == QLatin1String("cocoa")) {
+        new WindowUpdatePacer(this);
+    }
+#endif
     ensureRemoteSession();
     traceStartup("after preparing session");
     if (startup == ConnectionStartup::Automatic) { startInitialConnection(); }

@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original remote audio lifecycle and worker wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-14: Let a single in-order packet prevent a dry device read.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Cover small device reads between receive worker wakes.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Keep the receive worker's 2 ms timed wake on Windows.
@@ -1528,11 +1530,11 @@ bool RemoteAudioReceiver::WorkerState::passIntoMatcher(qint64 now, std::optional
     for (int i = 0; i < jitter.maxPackets(); ++i) {
         // tick() ran this wake (pass()), so the queue's answer is current.
         const bool due = jitter.hasReady(now);
-        // A late batch can already be here yet still be held until its
-        // arrival plus the whole hold. If the live queue is about to run
-        // dry, use at most its exact next packet, once per pass. A lone
-        // packet (including a lone rewind) keeps its existing deadline.
-        if (!due && (i != 0 || !shortBeforeWake || jitter.queuedPackets() < 2)) {
+        // A delayed batch can arrive one packet at a time. If the device
+        // would run dry, take the exact next packet once per pass, even
+        // if it is the only one here. A lone rewind already played as
+        // concealment and keeps its existing deadline.
+        if (!due && (i != 0 || !shortBeforeWake || jitter.hasLoneRewind())) {
             break;
         }
         if (!matcherTakesPacket()) {

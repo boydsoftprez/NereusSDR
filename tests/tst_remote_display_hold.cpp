@@ -23,6 +23,8 @@
 // and the noise floor carry on; the peak hold and the blobs empty.
 //
 // Modification history (NereusSDR):
+//   2026-12-14  J.J. Boyd / KG4VCF  Cover a grid change between mini display
+//                                    plans. AI-assisted via OpenAI Codex.
 //   2026-10-12  J.J. Boyd / KG4VCF  Display-only fixtures withhold remoteTx
 //                                    so no PC microphone preview is opened.
 //                                    AI-assisted via OpenAI Codex.
@@ -735,6 +737,39 @@ private slots:
         QCOMPARE(f.lastAsk(true).maxDbm, -45.0);
         f.plan();
         QCOMPARE(f.miniAsks(), 2);
+        f.finish();
+    }
+
+    void aGridMoveBetweenPlansKeepsMiniFrames()
+    {
+        Fixture f(/*withCore=*/true);
+        QVERIFY(f.start());
+        QVERIFY(f.run([&] { return !f.coreMedia->sent.isEmpty(); }));
+        const quint32 panEndpoint = f.coreMedia->sent.last().endpoint;
+        QSignalSpy frames(f.window.get(), &RemoteMediaController::miniDisplayFrame);
+        f.window->setMiniDisplaySlices({f.sliceId});
+        QVERIFY(f.run([&] { f.plan(); return frames.size() >= 5; }));
+
+        // Hold a run of complete mini frames. Only these packets can reach
+        // the receiver while its grid temporarily exceeds the held range.
+        f.coreMedia->holding = true;
+        const qsizetype first = f.coreMedia->sent.size();
+        QVERIFY(f.run([&] {
+            const auto& sent = f.coreMedia->sent;
+            return std::count_if(sent.cbegin() + first, sent.cend(),
+                [panEndpoint](const DisplayTransport::Frame& frame) {
+                    return frame.endpoint != panEndpoint;
+                }) >= 12;
+        }));
+        const int asks = f.miniAsks();
+        frames.clear();
+        f.widget->setDbmRange(-155.0f, -55.0f);
+        f.coreMedia->mark();
+        f.coreMedia->releaseMarked();
+        f.widget->setDbmRange(-140.0f, -40.0f);
+        QTRY_VERIFY(!frames.isEmpty());
+        f.plan();
+        QCOMPARE(f.miniAsks(), asks);
         f.finish();
     }
 

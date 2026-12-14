@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original remote audio receiver integration tests.
 // Modification history (NereusSDR):
+//   2026-12-14: Check playback when only one delayed packet has arrived.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Exercise two small device reads between worker passes.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12: Pace the fake speaker and packet arrivals with precise
@@ -2235,6 +2237,35 @@ private slots:
         QVERIFY(rig.tick(false));
         QCOMPARE(rig.concealedPackets(), quint64(1));
         QCOMPARE(rig.decodedPackets(), decoded);
+    }
+
+    void matcherPlaysSingleDelayedPacketBeforeDryCallback()
+    {
+        MatcherPlaybackRig rig(RemoteAudioProfile::Opus);
+        QVERIFY(rig.start());
+        QVERIFY(rig.run(4'000));
+        QVERIFY(rig.run(96, false));
+        QCOMPARE(rig.heldPackets(), 2);
+        const auto before = rig.telemetry();
+        QCOMPARE(before.underflows, 0);
+
+        // Only the exact next packet makes it through. Its normal release
+        // at +176 ms would leave the running device dry in the meantime.
+        rig.deliverHeld(1);
+        QVERIFY(rig.workerPass());
+        QCOMPARE(rig.decodedPackets(), before.decodedPackets);
+        QVERIFY(rig.run(79, false));
+        const auto after = rig.telemetry();
+        QCOMPARE(after.underflows, 0);
+        QCOMPARE(after.overflows, 0);
+        QCOMPARE(after.decodedPackets, before.decodedPackets + 1);
+        QCOMPARE(after.concealedPackets, quint64(0));
+        QCOMPARE(after.rewoundIntervals, quint64(0));
+        const int frames = rig.device->lastReadFrames();
+        QCOMPARE(frames, MatcherPlaybackRig::kCallbackFrames);
+        const float* samples = rig.device->lastRead();
+        const QVector<float> heard(samples, samples + 2 * frames);
+        QVERIFY(heardToneAmplitude(heard, 2, 0, 997, 48'000, 0, frames) > 0.05);
     }
 
     void matcherRescueCoversTwoSmallCallbacks_data()
