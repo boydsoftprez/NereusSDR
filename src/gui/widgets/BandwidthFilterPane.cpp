@@ -87,6 +87,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-14 - Retain detail and smooth pan fallback frames in the dock.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14 - Recover the visible part of a filter when detail stops.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Pace detailed filter display updates independently of delivery.
@@ -271,7 +273,8 @@ BandwidthFilterPane::BandwidthFilterPane(QWidget* parent)
                 ++count;
                 if (now >= kWindowMs) {
                     qCInfo(lcMeter) << "Filter pane slice" << m_sourceSlice << "submitted" << count
-                                    << "in ms" << now << "max gap ms" << worst << "detail" << m_hasMiniTrace;
+                                    << "in ms" << now << "max gap ms" << worst << "detail" << m_hasMiniTrace
+                                    << "points" << m_trace.size();
                     clock.restart();
                     last = 0;
                     worst = 0;
@@ -432,6 +435,8 @@ void BandwidthFilterPane::setTrace(const QVector<float>& dbm, double left, doubl
         // Equal-length arrays can describe different frequency windows.
         m_traceLeft = left;
         m_traceRight = right;
+        m_frameTimer.stop();
+        m_displayTrace.clear();
         m_trace.clear();
         m_avgLine.clear();
     }
@@ -465,7 +470,10 @@ void BandwidthFilterPane::setTrace(const QVector<float>& dbm, double left, doubl
     // Zeitliches Gleiten allein genuegt: Rauschen ist von Bild zu Bild
     // zufaellig und mittelt sich damit ohnehin weg, ein Traeger steht
     // still und bleibt stehen.
-    if (dbm.isEmpty() || !m_hasMiniTrace) {
+    // A bound pane uses the same presentation clock for the pan fallback
+    // as for analyzer frames. Standalone traces retain direct painting.
+    const bool paced = m_sourceSlice >= 0 || m_hasMiniTrace;
+    if (dbm.isEmpty() || !paced) {
         m_frameTimer.stop();
         m_displayTrace.clear();
     }
@@ -511,7 +519,7 @@ void BandwidthFilterPane::setTrace(const QVector<float>& dbm, double left, doubl
             m_trace[i] = m_trace[i] * (1.0f - a) + in[i] * a;
         }
     }
-    if (m_hasMiniTrace) {
+    if (paced) {
         m_lastTrace.start();
         advanceAverage();
         if (m_displayTrace.size() == m_trace.size() && isVisible()) {
@@ -568,7 +576,7 @@ void BandwidthFilterPane::advanceDisplay()
 void BandwidthFilterPane::requestTracePaint()
 {
     // NereusSDR: only the rows the curve can reach, where Longpath repaints
-    // the whole pane (update()). The fallback still paints once per trace.
+    // the whole pane (update()).
     // NereusSDR: on the GPU, a frame of the surface alone; nothing of the
     // window is painted with QPainter for a new trace.
     if (m_gpu) {
@@ -1000,7 +1008,7 @@ void BandwidthFilterPane::prepareFrame()
     // Those two are found here without ordering the rest, in a list
     // kept between paints; they are the same two values.
     QVector<float>& sorted = m_sortScratch;
-    const QVector<float>& shown = m_hasMiniTrace ? m_displayTrace : m_trace;
+    const QVector<float>& shown = m_displayTrace.isEmpty() ? m_trace : m_displayTrace;
     sorted = shown;
     const auto tenth = sorted.begin() + sorted.size() / 10;
     std::nth_element(sorted.begin(), tenth, sorted.end());
@@ -1025,7 +1033,7 @@ void BandwidthFilterPane::prepareFrame()
     }
     poly << QPointF(endX, bot);
 
-    if (!m_hasMiniTrace) {
+    if (m_displayTrace.isEmpty()) {
         advanceAverage();
     }
     // NereusSDR: the point list is a member, emptied and filled again.

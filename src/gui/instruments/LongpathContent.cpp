@@ -34,6 +34,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-14 - Retain detail and smooth pan fallback frames in the dock.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14 - Recover the visible part of a filter when detail stops.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-12 - Passband properties and signed frequency editor.
@@ -971,8 +973,14 @@ void registerAll(ContainerContentRegistry& registry, const Sources& sources)
                 }
                 const double left = (low - (f - half)) / guard->spanHz();
                 const double right = (high - (f - half)) / guard->spanHz();
-                const int count = std::max(2, qRound(pts * (right - left)));
-                guard->setTrace(traceFromRendered(pan->renderedPixels(), centre, width, low, high, count),
+                // The original density was for a coarse overview. A zoomed
+                // pan has real detail available even in a small dock. Keep
+                // the peaks up to the existing trace geometry limit.
+                const QVector<float>& pixels = pan->renderedPixels();
+                const int available = qRound(pixels.size() * ((high - low) / width));
+                const int minimum = std::max(2, qRound(pts * (right - left)));
+                const int count = qBound(minimum, available, kTraceMaxPoints);
+                guard->setTrace(traceFromRendered(pixels, centre, width, low, high, count),
                                 left, right);
             });
             timer->start();

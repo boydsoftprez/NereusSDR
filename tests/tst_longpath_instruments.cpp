@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original checks for the ported Longpath
 // instruments and their container-content registration (workspace preview).
 // Modification history (NereusSDR):
+//   2026-12-14 - Retain detail and smooth pan fallback frames in the dock.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14 - Exercise the filter with a partial pan and interrupted detail.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Pace detailed filter display updates independently of delivery.
@@ -636,6 +638,10 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!pane->traceForTest().isEmpty(), 500);
         const auto& trace = pane->traceForTest();
         QCOMPARE(*std::max_element(trace.cbegin(), trace.cend()), -65.0f);
+        // The pan already contains 900 samples across the visible 9 kHz.
+        // Do not decimate this to the old 58-point fallback on a narrow dock.
+        QVERIFY(trace.size() >= 300);
+        QTRY_VERIFY(pane->movingForTest());
         const QVector<float> fallback = trace;
         pane->setMiniTrace({}, 0, 0);
         QCOMPARE(trace, fallback);
