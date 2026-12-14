@@ -1,6 +1,8 @@
 // src/gui/containers/DockAppletFit.h (NereusSDR)
 // no-port-check: Original Qt layout policy for borrowed dock panels.
 // Modification history (NereusSDR):
+//   2026-12-13 - Show the room status beside the pinned Live desk controls.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Fit the Roundtable history to a dedicated dock.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Automatic dock fitting by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
@@ -10,6 +12,7 @@
 #include "gui/applets/PureSignalApplet.h"
 #include "gui/applets/Rf2ksApplet.h"
 #include "gui/applets/RoundtableApplet.h"
+#include "gui/applets/RoundtableControlsApplet.h"
 #include "gui/applets/RxApplet.h"
 #include "gui/applets/TxApplet.h"
 
@@ -45,6 +48,8 @@ inline void setDockAppletFit(QWidget* applet, const QString& typeId, bool compac
         fit(qobject_cast<PureSignalApplet*>(applet));
     } else if (typeId == QLatin1String("applet:roundtable")) {
         fit(qobject_cast<RoundtableApplet*>(applet));
+    } else if (typeId == QLatin1String("applet:roundtable_controls")) {
+        fit(qobject_cast<RoundtableControlsApplet*>(applet));
     } else if (typeId == QLatin1String("applet:TX")) {
         fit(qobject_cast<TxApplet*>(applet));
     }

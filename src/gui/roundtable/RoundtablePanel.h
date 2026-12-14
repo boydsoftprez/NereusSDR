@@ -31,6 +31,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Pin the active turn above the auto-fitted dock history.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Fit the Roundtable history to a dedicated dock.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-02: Earlier turns and messages keep their unchanged rows; the
@@ -207,6 +209,8 @@ private:
     int roomWidth() const;
     void fitReadBar();
     void refitToWidth();
+    void buildDesk(QWidget* main);
+    void updateDesk(const QJsonObject& room, const QJsonObject& turn);
     void rebuildTalker(const QJsonObject& room);
     void rebuildReadings(const QJsonObject& room);
     void rebuildEarlier(const QJsonObject& room);
@@ -314,6 +318,14 @@ private:
     bool m_pausedForPast = false;
     QWidget* m_txLine = nullptr;
     QWidget* m_talker = nullptr;
+    bool m_compactHistory = false;
+    QWidget* m_desk = nullptr;
+    QLabel* m_deskStatus = nullptr;
+    QLabel* m_deskSpeaker = nullptr;
+    QLabel* m_deskGrid = nullptr;
+    QLabel* m_deskSignal = nullptr;
+    QLabel* m_deskTime = nullptr;
+    QToolButton* m_earlierToggle = nullptr;
     QWidget* m_readings = nullptr;
     QWidget* m_earlier = nullptr;
     QWidget* m_messages = nullptr;

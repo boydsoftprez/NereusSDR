@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-13 - Show the room status beside the pinned Live desk controls.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Isolate the docked filter pane on Metal.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Fit the Roundtable history to a dedicated dock.
@@ -1332,6 +1334,7 @@ void ContainerContentHost::projectStackRows()
     // A dedicated room (including its optional controls) has its own
     // scrolling history. In mixed stacks retain the normal reading height.
     bool roomOnly = fit && !m_arrangeActive && !m_document.autoHeight;
+    bool hasRoom = false;
     double naturalHeight = fixedHeight;
     for (const auto& row : std::as_const(m_rows)) {
         if (row.widget && row.presentationVisible) {
@@ -1339,6 +1342,7 @@ void ContainerContentHost::projectStackRows()
             only = &row;
             if (roomOnly) {
                 const QString type = row.widget->property("singletonTypeId").toString();
+                hasRoom |= type == "applet:roundtable";
                 roomOnly = type == "applet:roundtable" || type == "applet:roundtable_controls";
             }
             if (fit) {
@@ -1358,8 +1362,9 @@ void ContainerContentHost::projectStackRows()
         if (row.widget && !row.item) {
             const QString type = row.widget->property("singletonTypeId").toString();
             const bool room = type == "applet:roundtable";
+            const bool roomGroup = room || type == "applet:roundtable_controls";
             const bool compact = row.presentationVisible
-                && (room ? roomOnly : fit && naturalHeight > m_scroll->viewport()->height());
+                && (roomGroup ? roomOnly && hasRoom : fit && naturalHeight > m_scroll->viewport()->height());
             setDockAppletFit(row.widget, type, compact);
             if (room) {
                 const int index = m_layout->indexOf(row.widget);
