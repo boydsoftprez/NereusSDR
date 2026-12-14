@@ -173,7 +173,7 @@ int main(int argc, char** argv)
     if (parser.isSet("input")) {
         QFile file(parser.value("input"));
         if (file.open(QIODevice::ReadOnly)) { frames = LongPathTrace::read(file); }
-        if (frames.isEmpty()) { fprintf(stderr, "Invalid or unreadable LPT1 capture\n"); return 2; }
+        if (frames.isEmpty()) { fprintf(stderr, "Invalid or unreadable LongPath capture (expected LPT1 or LPT2)\n"); return 2; }
     } else {
         frames = synthetic();
     }
