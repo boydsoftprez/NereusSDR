@@ -11,6 +11,7 @@
 //   2026-11-30: JJ's splash decisions: launch only, sized to the screen,
 //               step names and a progress bar. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-14: A 32-bit window keeps clear corners transparent.
 // =================================================================
 #include <QtTest>
 #include <QDialog>
@@ -117,6 +118,11 @@ private slots:
     void circularArtworkLeavesItsCornersTransparent()
     {
         StartupSplash splash(QRect(0, 0, 1920, 1080), 2.0);
+#if !defined(Q_OS_WIN)
+        QVERIFY(splash.testAttribute(Qt::WA_TranslucentBackground));
+        QVERIFY(!splash.autoFillBackground());
+        QCOMPARE(splash.palette().color(QPalette::Window), QColor(Qt::transparent));
+#endif
         QImage snapshot(splash.size(), QImage::Format_ARGB32_Premultiplied);
         snapshot.fill(Qt::transparent);
         splash.render(&snapshot);
@@ -133,6 +139,25 @@ private slots:
         splash.render(&snapshot, QPoint(), QRegion(), QWidget::IgnoreMask);
         QVERIFY(snapshot.pixelColor(edge / 2, 7).green() > 200);
         QVERIFY(snapshot.pixelColor(7, edge / 2).green() < 150);
+    }
+
+    // Copying the splash into a 32-bit window must not turn a clear corner
+    // into opaque black. A shallower window has no alpha channel.
+    void windowPixelsKeepClearCornersTransparent()
+    {
+        QImage rendered(8, 8, QImage::Format_ARGB32_Premultiplied);
+        rendered.fill(Qt::transparent);
+        rendered.setPixelColor(3, 3, QColor("#7ef6ff"));
+
+        const QImage deep = StartupSplash::pixelsForWindowDepth(rendered, 32);
+        QCOMPARE(deep.format(), QImage::Format_ARGB32_Premultiplied);
+        QCOMPARE(deep.pixelColor(0, 0).alpha(), 0);
+        QCOMPARE(deep.pixelColor(3, 3).alpha(), 255);
+        QCOMPARE(deep.pixelColor(3, 3).red(), rendered.pixelColor(3, 3).red());
+
+        const QImage shallow = StartupSplash::pixelsForWindowDepth(rendered, 24);
+        QCOMPARE(shallow.format(), QImage::Format_RGB32);
+        QCOMPARE(shallow.pixelColor(3, 3).red(), rendered.pixelColor(3, 3).red());
     }
 
     // The splash belongs to launch: a later window (a Core switch) is told

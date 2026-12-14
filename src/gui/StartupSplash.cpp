@@ -38,6 +38,9 @@
 //   2026-12-06: A round splash with a progress ring that fills one step at a
 //               time as startup goes on. DH1KLM, AI-assisted via OpenAI
 //               Codex.
+//   2026-12-14: Corners outside the ring are cleared, and a window with no
+//               alpha channel is clipped to the ring so they are not a
+//               filled rectangle.
 // =================================================================
 
 #include "gui/StartupSplash.h"
@@ -49,6 +52,7 @@
 #include <QDialog>
 #include <QEvent>
 #include <QGuiApplication>
+#include <QImage>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
@@ -140,6 +144,21 @@ QSize StartupSplash::sizeFor(const QRect& available)
     return QSize(edge, edge);
 }
 
+QImage StartupSplash::pixelsForWindowDepth(const QImage& rendered, int depth)
+{
+    if (rendered.isNull()) {
+        return {};
+    }
+    // A 32-bit window stores alpha in the high byte. Format_RGB32 forces
+    // that byte to opaque, so a clear corner is drawn black.
+    if (depth == 32) {
+        return rendered.format() == QImage::Format_ARGB32_Premultiplied
+            ? rendered
+            : rendered.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    }
+    return rendered.convertToFormat(QImage::Format_RGB32);
+}
+
 StartupSplash::StartupSplash(QRect available, qreal dpr)
     // A tool window, not Qt::SplashScreen: QWidget::show() runs the whole
     // event loop for a Qt::SplashScreen shown before the loop starts, and
@@ -154,6 +173,12 @@ StartupSplash::StartupSplash(QRect available, qreal dpr)
     setAttribute(Qt::WA_QuitOnClose, false);
 #if !defined(Q_OS_WIN)
     setAttribute(Qt::WA_TranslucentBackground);
+    setAttribute(Qt::WA_NoSystemBackground);
+    setAutoFillBackground(false);
+    // Otherwise the dark application background fills the square corners.
+    QPalette clear = palette();
+    clear.setColor(QPalette::Window, Qt::transparent);
+    setPalette(clear);
 #endif
 
     if (available.isEmpty()) {
@@ -188,10 +213,8 @@ StartupSplash::StartupSplash(QRect available, qreal dpr)
     setFont(statusFont);
 #if defined(Q_OS_WIN)
     // The shaped window can repaint synchronously before the Qt event loop.
-    const qreal radius = ringWidth(width()) / 2.0;
-    QPainterPath outline;
-    outline.addEllipse(ringRect(width()).adjusted(-radius, -radius, radius, radius));
-    setMask(QRegion(outline.toFillPolygon().toPolygon()));
+    // Windows has no per-pixel alpha here, so the square corners are clipped.
+    clipToRing();
 #endif
     move(available.center() - QPoint(size.width() / 2, size.height() / 2));
 
@@ -257,6 +280,14 @@ int StartupSplash::progress() const
     return m_progress;
 }
 
+void StartupSplash::clipToRing()
+{
+    const qreal radius = ringWidth(width()) / 2.0;
+    QPainterPath outline;
+    outline.addEllipse(ringRect(width()).adjusted(-radius, -radius, radius, radius));
+    setMask(QRegion(outline.toFillPolygon().toPolygon()));
+}
+
 void StartupSplash::showProgress(const QString& text, int value)
 {
     m_status = text;
@@ -275,6 +306,11 @@ void StartupSplash::paintEvent(QPaintEvent*)
 {
     QPainter painter(this);
     painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+    // Replace whatever was in the buffer. Corners this does not draw over
+    // stay clear instead of the dark window color.
+    painter.setCompositionMode(QPainter::CompositionMode_Source);
+    painter.fillRect(rect(), Qt::transparent);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
 
     const qreal scale = width() / 600.0;
     const QRectF ring = ringRect(width());
