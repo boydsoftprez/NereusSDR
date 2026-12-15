@@ -11,6 +11,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-15 - The Roundtable inspector's Messages lights up when someone
+//                writes in its frequency's chat, and goes out when the chat
+//                window comes to the front (noteRoundtableMessageArrived).
+//                Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-12 - Bind the audio tools to this window's RX and slice control.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Reset only the affected diversity display input.
@@ -8916,6 +8920,15 @@ void MainWindow::syncRoundtableMessagesButton()
     m_roundtablePeek->setMessagesOpen(on);
 }
 
+void MainWindow::noteRoundtableMessageArrived(const QString& roomId)
+{
+    if (!m_roundtablePeek || !m_roundtablePeek->isOpen() || m_roundtablePeek->showsFold()) { return; }
+    if (roomId.isEmpty() || roomId != m_roundtablePeekContext) { return; }
+    // Read as it arrives: nothing waits.
+    if (m_roundtableApplet && m_roundtableApplet->isChatActive()) { return; }
+    m_roundtablePeek->setMessagesUnread(true);
+}
+
 void MainWindow::openRoundtableMessages(const QString& context)
 {
     RoundtablePanel* panel = m_roundtableApplet ? m_roundtableApplet->panel() : nullptr;
@@ -14723,6 +14736,16 @@ void MainWindow::populateDefaultMeter()
             readPanel->backToSlice();
         }
         syncRoundtableMessagesButton();
+    });
+    if (RoundtablePanel* rtPanel = m_roundtableApplet->panel()) {
+        connect(rtPanel, &RoundtablePanel::messageArrived, this, &MainWindow::noteRoundtableMessageArrived);
+    }
+    // The chat window in front: its frequency's waiting messages are seen.
+    connect(m_roundtableApplet, &RoundtableApplet::chatActivated, this, [this]() {
+        RoundtablePanel* rtPanel = m_roundtableApplet ? m_roundtableApplet->panel() : nullptr;
+        if (m_roundtablePeek && rtPanel && rtPanel->roomId() == m_roundtablePeekContext) {
+            m_roundtablePeek->setMessagesUnread(false);
+        }
     });
     // Start, Stop and Hide your status, without opening Spot Hub. Start and
     // Stop are the Spot Hub buttons; the checkbox writes setHidden.

@@ -32,6 +32,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-15: messageArrived: someone else's new message in the room shown.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-14: setChatOnly leaves the messages and the box.
 //   2026-12-02: Earlier turns and messages keep their unchanged rows; the
 //               band list's signature. J.J. Boyd (KG4VCF), AI-assisted via
@@ -182,6 +184,9 @@ signals:
     void widePresetRequested();
     /// The room shown changed (a room read, or back to the slice).
     void shownRoomChanged(const QString& roomId);
+    /// Someone else wrote in the room shown, after it first showed: not your
+    /// own message and not a muted station's. Shown or hidden, it is heard.
+    void messageArrived(const QString& roomId);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

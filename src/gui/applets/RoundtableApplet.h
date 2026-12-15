@@ -17,6 +17,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-15: isChatActive and chatActivated: the chat window in front.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-16: the panel pauses while the slice plays the past
 //               (updatePastPause). J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
@@ -82,6 +84,8 @@ public:
     /// The chat window is open (minimized still counts: Messages put it there).
     bool isChatOpen() const;
     bool isChatMinimized() const;
+    /// The chat window is open and the active window: its messages are being read.
+    bool isChatActive() const;
     /// Shows the panel's messages in their own window. A minimized window is restored.
     void openChat();
     /// Puts the panel back in the applet. `keepReadingInPanel` leaves a room it
@@ -113,6 +117,8 @@ signals:
     /// The chat window closed, or Messages turned it off. `keepReadingInPanel`
     /// is the container taking the room back.
     void chatClosed(bool keepReadingInPanel);
+    /// The chat window came to the front.
+    void chatActivated();
 
 private:
     void build();

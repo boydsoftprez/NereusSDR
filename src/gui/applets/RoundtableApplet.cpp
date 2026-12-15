@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-15: isChatActive and chatActivated: the chat window in front.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-16: While the slice plays the past the panel stays on the room
 //               where it was live, says it is paused, and shows no own
 //               reading. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -383,6 +385,11 @@ bool RoundtableApplet::isChatMinimized() const
     return isChatOpen() && m_chat->isMinimized();
 }
 
+bool RoundtableApplet::isChatActive() const
+{
+    return isChatOpen() && !m_chat->isMinimized() && m_chat->isActiveWindow();
+}
+
 void RoundtableApplet::showAwayNote(const QString& text)
 {
     if (text.isEmpty()) {
@@ -402,6 +409,7 @@ void RoundtableApplet::openChat()
     if (!m_chat) {
         m_chat = new RoundtableChatWindow(window());
         connect(m_chat, &RoundtableChatWindow::dockRequested, this, [this]() { closeChat(false); });
+        connect(m_chat, &RoundtableChatWindow::activated, this, &RoundtableApplet::chatActivated);
     }
     if (!isChatOpen()) {
         m_layout->removeWidget(m_panel);

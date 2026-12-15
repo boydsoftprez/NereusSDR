@@ -15,6 +15,7 @@
 #include "gui/styles/WorkspacePreview.h"
 
 #include <QCloseEvent>
+#include <QEvent>
 #include <QGuiApplication>
 #include <QScreen>
 #include <QVBoxLayout>
@@ -151,6 +152,14 @@ void RoundtableChatWindow::moveEvent(QMoveEvent* event)
 {
     QWidget::moveEvent(event);
     saveGeometryNow();
+}
+
+void RoundtableChatWindow::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::ActivationChange && isActiveWindow()) {
+        emit activated();
+    }
 }
 
 void RoundtableChatWindow::closeEvent(QCloseEvent* event)
