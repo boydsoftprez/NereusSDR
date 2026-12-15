@@ -1137,6 +1137,13 @@ RoundtablePanel::RoundtablePanel(RoundtableModel* model, QWidget* parent)
         });
     }
 
+    m_tuneQuietTimer.setSingleShot(true);
+    connect(&m_tuneQuietTimer, &QTimer::timeout, this, [this]() {
+        if (m_deferEarlier) {
+            m_deferEarlier = false;
+            rebuildImmediately();
+        }
+    });
     m_rebuildTimer.setSingleShot(true);
     connect(&m_rebuildTimer, &QTimer::timeout, this, [this]() {
         if (m_rebuildPending) {
@@ -1181,6 +1188,15 @@ void RoundtablePanel::setSliceContext(qint64 hz, const QString& family)
 {
     if (hz == m_sliceHz && family == m_sliceFamily) {
         return;
+    }
+    // Keep room subscriptions and drafts current. Only defer the expensive
+    // history rows during a burst, including synchronous readAt callbacks.
+    if (hz > 0 && m_sliceHz > 0 && family == m_sliceFamily && !m_holdRead) {
+        m_deferEarlier = m_tuneQuietTimer.isActive();
+        m_tuneQuietTimer.start(200);
+    } else {
+        m_tuneQuietTimer.stop();
+        m_deferEarlier = false;
     }
     m_sliceHz = hz;
     m_sliceFamily = family;
@@ -1645,7 +1661,7 @@ void RoundtablePanel::rebuild()
     m_talker->setVisible(!keyed);
     m_txLine->setVisible(keyed);
     m_readings->show();
-    m_earlier->show();
+    m_earlier->setVisible(!m_deferEarlier);
     m_messages->setVisible(!room.isEmpty());
 
     rebuildHead(room);
@@ -1655,7 +1671,9 @@ void RoundtablePanel::rebuild()
     m_connection->setVisible(!keyed || !live());
     rebuildTalker(room);
     rebuildReadings(room);
-    rebuildEarlier(room);
+    if (!m_deferEarlier) {
+        rebuildEarlier(room);
+    }
     rebuildMessages(room);
     showFreshBodies({m_head, m_txLine, m_talker, m_readings, m_earlier, m_messages});
     updateFooter();

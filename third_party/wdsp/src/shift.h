@@ -39,6 +39,7 @@ typedef struct _shift
 	double delta;
 	double cos_delta;
 	double sin_delta;
+	double previous_delta;
 } shift, *SHIFT;
 
 extern SHIFT create_shift (int run, int size, double* in, double* out, int rate, double fshift);
@@ -60,5 +61,6 @@ extern void setSize_shift (SHIFT a, int size);
 extern __declspec (dllexport) void SetRXAShiftRun (int channel, int run);
 
 extern __declspec (dllexport) void SetRXAShiftFreq (int channel, double fshift);
+extern __declspec (dllexport) void SetRXAShiftFreqSmooth (int channel, double fshift);
 
 #endif

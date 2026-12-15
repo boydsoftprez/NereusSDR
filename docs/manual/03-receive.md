@@ -36,6 +36,11 @@ offsets, RTTY mark and shift, and AGC-T AUTO.
 
 ## Tune by frequency, signal position or step
 
+On the desktop, the receiver smooths small frequency changes to reduce audible
+clicks. When you tune rapidly, the frequency readout follows each step while
+Roundtable briefly hides **Earlier Turns**. The list returns about 200 ms
+after the last step and shows the history for the selected frequency.
+
 For a known frequency, double-click the flag's frequency display, enter an
 explicit value such as `7.260 MHz` or `7260 kHz`, and press **Enter**. Confirm
 the displayed readback. Leaving the entry without submitting it returns to
