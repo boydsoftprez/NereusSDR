@@ -559,7 +559,7 @@ sudo pacman -S qt6-base qt6-multimedia qt6-svg qt6-websockets qt6-serialport \
 brew install qt@6 ninja cmake pkgconf fftw openssl@3 libftdi libusb lame
 ```
 
-The status bar shows reported PA voltage and current on supported ANAN models. On G2E, the separate supply voltage appears as PSU when the PA voltage input is inactive. Anvelina and Red Pitaya can use [DIY sensor calibration](docs/manual/17-hardware-antennas-calibration.md#calibrate-diy-voltage-and-current-sensors).
+The status bar shows reported PA voltage and current on supported ANAN models. On G2E, the separate supply voltage appears as PSU when the PA voltage input is inactive. Manually selected Hermes through ANAN-200D models, Anvelina, and Red Pitaya can use [DIY sensor calibration](docs/manual/17-hardware-antennas-calibration.md#calibrate-diy-voltage-and-current-sensors).
 
 **Developer builds and release packages**
 

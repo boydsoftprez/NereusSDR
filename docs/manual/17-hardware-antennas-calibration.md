@@ -123,7 +123,7 @@ The HPSDR diagnostic includes **Correction factor**, **Using external 10 MHz ref
 
 Open **Settings → Hardware Config → Calibration**. Enable **DIY voltage and current calibration** for Anvelina or a Red Pitaya override with external sensors. Red Pitaya uses E2 pin 15 (AI2) for voltage and E2 pin 16 (AI3) for current. With a Hermes through ANAN‑200D model override, the panel shows J16 pin 12 for voltage and J16 pin 11 for current.
 
-The DIY section is hidden for Hermes Lite 2, ANAN‑7000, ANAN‑8000, G2, G2 1K and G2E. The status bar shows reported PA voltage and current under **PA**. On a G2E with an inactive PA voltage input, **PSU** shows the separate supply voltage by itself.
+The DIY section appears after selecting Hermes through ANAN-200D, Red Pitaya or Anvelina in **Edit Radio**. With **Auto-detect**, the DIY section is hidden. The ANAN Multi Meter offers the voltage and current scales for these manual model selections. The status bar shows reported PA voltage and current under **PA**. On a G2E with an inactive PA voltage input, **PSU** shows the separate supply voltage by itself.
 
 ## Configure PA drive interpretation and read telemetry
 

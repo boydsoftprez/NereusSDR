@@ -10514,18 +10514,20 @@ RadioModel::PaRowVolts RadioModel::paRowVolts() const
 
 bool RadioModel::diySensorSectionVisible() const
 {
-    if (!isConnected()) { return true; }
-    switch (m_hardwareProfile.model) {
-        case HPSDRModel::HERMESLITE:
-        case HPSDRModel::ORIONMKII:
-        case HPSDRModel::ANAN7000D:
-        case HPSDRModel::ANAN8000D:
-        case HPSDRModel::ANAN_G2:
-        case HPSDRModel::ANAN_G2_1K:
-        case HPSDRModel::ANAN_G2E:
-            return false;
-        default:
+    if (!isConnected()) { return false; }
+    switch (currentRadioInfo().modelOverride) {
+        case HPSDRModel::HERMES:
+        case HPSDRModel::ANAN10:
+        case HPSDRModel::ANAN100:
+        case HPSDRModel::ANAN10E:
+        case HPSDRModel::ANAN100B:
+        case HPSDRModel::ANAN100D:
+        case HPSDRModel::ANAN200D:
+        case HPSDRModel::REDPITAYA:
+        case HPSDRModel::ANVELINAPRO3:
             return true;
+        default:
+            return false;
     }
 }
 
@@ -10541,22 +10543,16 @@ QString RadioModel::diySensorsUnavailableReason() const
         return tr("The Hermes Lite 2 already uses its first sensor input for its own "
                   "PA current.");
     }
-    // From Thetis clsHardwareSpecific.cs:255-264 [v2.10.3.15] HasAmps: these
-    // radios sense their own PA current (and volts), shown as before.
-    // [original inline comment from clsHardwareSpecific.cs:250,260]: //N1GP G2E added
-    if (m_hardwareProfile.model == HPSDRModel::REDPITAYA
-        || m_hardwareProfile.model == HPSDRModel::ANVELINAPRO3) {
-        return {};
-    }
-    if (!diySensorSectionVisible() || boardCapabilities().hasPaAmpsTelemetry) {
+    if (diySensorSectionVisible()) { return {}; }
+    if (boardCapabilities().hasPaAmpsTelemetry) {
         return tr("This radio measures its own PA voltage and current.");
     }
-    return {};
+    return tr("Select a supported model in Edit Radio to use home-built voltage and current sensors.");
 }
 
 bool RadioModel::diySensorsActive() const
 {
-    return m_calController.diySensorsEnabled() && diySensorsUnavailableReason().isEmpty();
+    return m_calController.diySensorsEnabled() && diySensorSectionVisible();
 }
 
 std::optional<double> RadioModel::paRowAmps() const

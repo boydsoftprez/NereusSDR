@@ -921,7 +921,7 @@ void CalibrationTab::refreshDiySensorControls()
         ? m_model->diySensorsUnavailableReason()
         : tr("Connect a radio to use home-built voltage and current sensors.");
     const bool available = reason.isEmpty();
-    m_diyGroup->setVisible(!m_model || m_model->diySensorSectionVisible());
+    m_diyGroup->setVisible(m_model && m_model->diySensorSectionVisible());
     m_diyCheck->setEnabled(available);
     const bool on = available && m_diyCheck->isChecked();
     m_diyReferenceSpin->setEnabled(on);

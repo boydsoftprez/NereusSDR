@@ -270,8 +270,7 @@ constexpr int paMaxWattsFor(HPSDRModel m) noexcept {
         case HPSDRModel::HPSDR:
         case HPSDRModel::HERMES:
         case HPSDRModel::ANAN10:
-        case HPSDRModel::ANAN10E:
-        case HPSDRModel::REDPITAYA:    return  10;
+        case HPSDRModel::ANAN10E:       return  10;
         case HPSDRModel::ANAN100:
         case HPSDRModel::ANAN100B:
         case HPSDRModel::ANAN_G2:
@@ -281,7 +280,8 @@ constexpr int paMaxWattsFor(HPSDRModel m) noexcept {
         case HPSDRModel::ORIONMKII:
         case HPSDRModel::ANAN7000D:
         case HPSDRModel::ANAN8000D:
-        case HPSDRModel::ANVELINAPRO3: return 200;
+        case HPSDRModel::ANVELINAPRO3:
+        case HPSDRModel::REDPITAYA:    return 200;
         case HPSDRModel::ANAN_G2_1K:   return 1000;
         case HPSDRModel::HERMESLITE:   return   5;
         case HPSDRModel::FIRST:

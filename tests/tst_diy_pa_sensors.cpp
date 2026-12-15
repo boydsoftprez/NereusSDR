@@ -28,12 +28,14 @@ namespace {
 
 const QString kMac = QStringLiteral("00:1C:C0:A2:D1:40");
 
-void connectAs(RadioModel& model, HPSDRHW board)
+void connectAs(RadioModel& model, HPSDRHW board,
+               HPSDRModel overrideModel = HPSDRModel::FIRST)
 {
     model.setBoardForTest(board);
     RadioInfo info;
     info.macAddress = kMac;
     info.boardType = board;
+    info.modelOverride = overrideModel;
     model.setLastRadioInfoForTest(info);
     model.setConnectionStateForTest(ConnectionState::Connected);
     model.calibrationControllerMutable().setMacAddress(kMac);
@@ -64,7 +66,7 @@ private slots:
     void hermesConvertsTheUserReadingsWithTheOperatorsCalibration()
     {
         RadioModel model;
-        connectAs(model, HPSDRHW::Hermes);
+        connectAs(model, HPSDRHW::Hermes, HPSDRModel::HERMES);
         QVERIFY(model.diySensorsUnavailableReason().isEmpty());
         CalibrationController& cal = model.calibrationControllerMutable();
         calibrate(cal);
@@ -95,6 +97,18 @@ private slots:
 
         cal.setDiySensorsEnabled(false);
         QVERIFY(!model.paRowAmps());
+        QVERIFY(!model.paReadings().paCurrentAmps);
+    }
+
+    void discoveredHermesIgnoresSavedDiyEnable()
+    {
+        RadioModel model;
+        connectAs(model, HPSDRHW::Hermes);
+        model.calibrationControllerMutable().setDiySensorsEnabled(true);
+        model.handlePaTelemetryForTest(0, 0, 0, 2048, 1241, 0);
+        QVERIFY(!model.diySensorSectionVisible());
+        QVERIFY(!model.diySensorsActive());
+        QVERIFY(!model.paReadings().paVolts);
         QVERIFY(!model.paReadings().paCurrentAmps);
     }
 
@@ -146,7 +160,7 @@ private slots:
     void theCoreAppliesAWindowsDiyChangeAtOnce()
     {
         RadioModel core;
-        connectAs(core, HPSDRHW::Hermes);
+        connectAs(core, HPSDRHW::Hermes, HPSDRModel::HERMES);
         QStringList reloads;
         core.setHardwareApplyObserverForTest([&reloads](const QString& name) { reloads << name; });
         const QString key = QStringLiteral("hardware/%1/cal/DiySensors").arg(kMac);
