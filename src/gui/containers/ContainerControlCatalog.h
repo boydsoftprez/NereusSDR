@@ -1,6 +1,10 @@
 #pragma once
 // no-port-check: NereusSDR-original creation metadata for existing native actions.
 // Modification history (NereusSDR):
+//   2026-12-16 - Frequency lock: the slice lock as a control of its own,
+//                 drawn as a large padlock. Its own sizes: square, it
+//                 fills a stack's height and narrows to about the padlock. Brian Sutton (W4KZO),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - containerStackGridHeight(): a grid alone in a short view
 //                 shows whole rows, never a half row. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -32,7 +36,8 @@ inline QVector<ContainerControlDescriptor> supportedContainerControls()
             {"control.peak", "Peak", Id::PeakHold}, {"control.ctun", "CTUN", Id::Ctun},
             {"control.vax1", "VAX 1", Id::Vac1}, {"control.vax2", "VAX 2", Id::Vac2},
             {"control.mute", "Mute", Id::Mute}, {"control.binaural", "Binaural", Id::Bin},
-            {"control.duplex", "Duplex", Id::Dup}};
+            {"control.duplex", "Duplex", Id::Dup},
+            {"control.lock", "Frequency lock", Id::LockA}};
 }
 inline bool isSingleContainerControl(const MeterItem* item)
 {
@@ -48,6 +53,24 @@ inline bool isSingleContainerControl(const MeterItem* item)
 }
 inline QSize singleContainerControlSize() { return {112, 44}; }
 inline QSize singleContainerControlMinimum() { return {64, 32}; }
+// The frequency lock control: one Lock button alone, drawn as a padlock
+// (OtherButtonItem::buttonIconName). It starts square, grows with the view
+// and narrows to about the padlock's own width.
+inline bool isFrequencyLockControl(const MeterItem* item)
+{
+    const auto* other = qobject_cast<const OtherButtonItem*>(item);
+    return isSingleContainerControl(item) && other->isButtonShown(OtherButtonItem::ButtonId::LockA);
+}
+inline QSize frequencyLockControlSize() { return {72, 72}; }
+inline QSize frequencyLockControlMinimum() { return {32, 32}; }
+inline QSize singleContainerControlSize(const MeterItem* item)
+{
+    return isFrequencyLockControl(item) ? frequencyLockControlSize() : singleContainerControlSize();
+}
+inline QSize singleContainerControlMinimum(const MeterItem* item)
+{
+    return isFrequencyLockControl(item) ? frequencyLockControlMinimum() : singleContainerControlMinimum();
+}
 // Stack presentation only; saved masks, columns and legacy aspect ratios survive.
 inline int containerStackButtonRows(const ButtonBoxItem* box)
 {
@@ -60,6 +83,7 @@ inline QSize containerStackButtonSize(const MeterItem* item)
     const auto* box=qobject_cast<const ButtonBoxItem*>(item);
     const int rows=containerStackButtonRows(box);
     if (!rows) { return {}; }
+    if (isFrequencyLockControl(item)) { return frequencyLockControlSize(); }
     const QSize cell=singleContainerControlSize();
     return {box->columns()*cell.width(),rows*cell.height()};
 }
@@ -82,6 +106,7 @@ inline QSize containerStackButtonMinimum(const MeterItem* item)
     const auto* box=qobject_cast<const ButtonBoxItem*>(item);
     const int rows=containerStackButtonRows(box);
     if (!rows) { return {}; }
+    if (isFrequencyLockControl(item)) { return frequencyLockControlMinimum(); }
     const QSize cell=singleContainerControlMinimum();
     return {box->columns()*cell.width(),rows*cell.height()};
 }
