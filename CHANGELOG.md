@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **Sigi (DH1KLM)** improved tuning audio and Roundtable responsiveness
+  ([#896](https://github.com/boydsoftprez/NereusSDR/pull/896)), restored band
+  zoom after reconnects and restarts
+  ([#891](https://github.com/boydsoftprez/NereusSDR/pull/891)), and corrected
+  voltage and current readings and the Red Pitaya meter scale
+  ([#893](https://github.com/boydsoftprez/NereusSDR/pull/893)).
 - **Resize the Roundtable inspector** with its bottom corner grip. Double-click
   the grip to reset it. Each desktop remembers the size per workspace. A small
   panadapter temporarily reduces the size so you can still reach the controls.

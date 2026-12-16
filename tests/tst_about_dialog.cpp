@@ -1,6 +1,7 @@
 // tests/tst_about_dialog.cpp
 #include <QtTest/QtTest>
 #include <QLabel>
+#include <QListWidget>
 #include <QPushButton>
 #include "gui/AboutDialog.h"
 
@@ -29,6 +30,30 @@ private slots:
             }
         }
         QVERIFY2(found, "Expected a QLabel containing 'JJ Boyd'");
+    }
+
+    void creditsSigiInBothProjects()
+    {
+        AboutDialog dlg;
+        const QListWidget* roster = dlg.findChild<QListWidget*>();
+        QVERIFY(roster);
+        bool inNereus = false;
+        bool upstream = false;
+        bool direct = false;
+        for (int row = 0; row < roster->count(); ++row) {
+            const QString entry = roster->item(row)->text().trimmed();
+            if (entry == QStringLiteral("NereusSDR:")) {
+                inNereus = true;
+            } else if (entry.startsWith(QStringLiteral("DH1KLM, Sigi "))) {
+                if (inNereus) {
+                    direct = true;
+                } else {
+                    upstream = true;
+                }
+            }
+        }
+        QVERIFY(upstream);
+        QVERIFY(direct);
     }
 
     void hasContributorLinks()
