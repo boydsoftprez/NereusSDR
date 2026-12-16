@@ -1,5 +1,7 @@
 // Ported from Thetis MeterManager.cs [v2.10.3.15].
 // Modification history (NereusSDR):
+//   2026-12-16 - Anchor the ANAN S reading while the over-S9 suffix changes.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-16 - ANAN insets, RX and TX modes, peak hold and face choices.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Per-meter ANAN menu and focused settings.
@@ -2133,17 +2135,19 @@ void CompositePresetItem::paintAnanInsets(QPainter& p, const QRectF& skin)
     QFont font = WorkspacePreview::readableFont(p.font(), p.device());
     font.setBold(true);
     font.setItalic(false);
-    const auto label = [&](const QRectF& area, const QString& line, double pixels, QColor color) {
+    const auto label = [&](const QRectF& area, const QString& line, double pixels, QColor color,
+                           const QString& fitText = {}, Qt::Alignment align = Qt::AlignCenter) {
         font.setPixelSize(qMax(1, qRound(pixels)));
         const QFontMetricsF metrics(font, p.device());
-        const double fit = qMin(1., qMin(area.width() / qMax(1., metrics.horizontalAdvance(line)),
+        const double advance = metrics.horizontalAdvance(fitText.isEmpty() ? line : fitText);
+        const double fit = qMin(1., qMin(area.width() / qMax(1., advance),
                                         area.height() / metrics.height()));
         const int size = qFloor(font.pixelSize() * fit);
         if (size < 7) { return; }
         font.setPixelSize(size);
         p.setFont(font);
         p.setPen(color);
-        p.drawText(area, Qt::AlignCenter, line);
+        p.drawText(area, align, line);
     };
     const QRectF left = vector ? box(.027, .753, .185, .169) : box(.050, .704, .127, .155);
     label(left.adjusted(0, 0, 0, -left.height() * .53), source, w*.028, sourceInk);
@@ -2151,11 +2155,21 @@ void CompositePresetItem::paintAnanInsets(QPainter& p, const QRectF& skin)
     const QRectF right = vector ? box(.768, .705, .195, .155) : box(.818, .70, .128, .155);
     const int plus = signal.indexOf(QLatin1Char('+'));
     const double pixels = right.width() * .238;
-    if (plus < 0 || pixels < 12) {
+    if (m_tx || signal == QStringLiteral("--")) {
         label(right, signal, pixels, m_tx ? accent : ink);
     } else {
-        label(right.adjusted(0, 0, -right.width() * .588, 0), signal.left(plus), pixels, ink);
-        label(right.adjusted(right.width() * .455, 0, 0, 0), signal.mid(plus), pixels, accent);
+        // Keep the S reading at the original center. Reserve the same space
+        // for every digit, then append the over-S9 value toward the bezel.
+        const double column = right.width();
+        const QRectF units = right.adjusted(.29 * column, 0, -.29 * column, 0);
+        const double suffixLeft = units.right() + .02 * column;
+        const double bezel = (vector ? .014 : .04) * w;
+        const QRectF excess(suffixLeft, right.top(), skin.right() - bezel - suffixLeft, right.height());
+        constexpr auto kAnchor = Qt::AlignLeft | Qt::AlignVCenter;
+        label(units, plus < 0 ? signal : signal.left(plus), pixels, ink, QStringLiteral("S8"), kAnchor);
+        if (plus >= 0) {
+            label(excess, signal.mid(plus), pixels, accent, QStringLiteral("+60"), kAnchor);
+        }
     }
     p.restore();
 }

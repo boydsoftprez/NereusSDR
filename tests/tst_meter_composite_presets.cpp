@@ -1,5 +1,7 @@
 // no-port-check: Independent numeric oracles and real native rendering fixtures.
 // Modification history (NereusSDR):
+//   2026-12-16 - Anchor the ANAN S reading while the over-S9 suffix changes.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-16 - ANAN insets, RX and TX modes, peak hold and face choices.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Per-meter ANAN menu and focused settings.
@@ -185,6 +187,51 @@ private:
     }
 
 private slots:
+    void ananSignalInsetStaysPutAcrossS9()
+    {
+        for (const bool classic : {true, false}) {
+            for (const QSize size : {QSize(360, 165), QSize(720, 330)}) {
+                QPointF anchor;
+                QPointF plusAnchor;
+                int pixels = 0;
+                for (const int level : {-127, -85, -73, -68, -53, -13, -73}) {
+                    AnanMultiMeterItem face;
+                    QVERIFY(face.applyConfiguration({{"classicDial", classic}, {"showReadout", false},
+                                                     {"showTitle", false}, {"bindingId", MeterBinding::SignalMaxBin},
+                                                     {"channels", settledChannels(face, false)}}));
+                    face.pushBindingValue(face.bindingId(), level);
+                    face.advanceMeter(0);
+                    TextPaintDevice device(size, 1);
+                    {
+                        QPainter painter(&device);
+                        face.paintForLayer(painter, size.width(), size.height(), MeterItem::Layer::OverlayDynamic);
+                    }
+                    const QString capture = qEnvironmentVariable("NEREUS_METER_CAPTURE_DIR");
+                    if (!capture.isEmpty() && size.width() == 720 && classic) {
+                        QVERIFY(rendered(face, size).save(capture + QString("/anan-level%1.png").arg(level)));
+                    }
+                    QString reading;
+                    for (const auto& text : device.texts()) {
+                        if (text.value.startsWith('S')) {
+                            if (!pixels) {
+                                anchor = text.bounds.topLeft();
+                                pixels = text.pixels;
+                            }
+                            QCOMPARE(text.bounds.topLeft(), anchor);
+                            QCOMPARE(text.pixels, pixels);
+                            reading += text.value;
+                        } else if (text.value.startsWith('+')) {
+                            if (plusAnchor.isNull()) { plusAnchor = text.bounds.topLeft(); }
+                            QCOMPARE(text.bounds.topLeft(), plusAnchor);
+                            reading += text.value;
+                        }
+                    }
+                    QCOMPARE(reading, CompositePresetItem::formatSignalReading(level, MeterItem::MeterUnit::S, false, false));
+                }
+            }
+        }
+    }
+
     void ananInsetThemesAndCompactSizes()
     {
         AnanMultiMeterItem face;
