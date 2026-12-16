@@ -80,3 +80,4 @@ never overlaps and always applies in order.
 - `export.ps1` — regenerate the series from any WD5Y tree and upstream anchor.
 - `apply.ps1` — apply the series to a clean checkout.
 - `HELPERS.md` — the compiled helper payload list and the independent release.
+- `verify.ps1` — guard that checks protected WD5Y markers (including PA Gain) in the tree and patch series.

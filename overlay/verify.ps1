@@ -1,0 +1,117 @@
+# Guard the WD5Y overlay against silent loss during upstream merges.
+#
+#   powershell -ExecutionPolicy Bypass -File overlay\verify.ps1
+#
+# Exits non-zero when a protected WD5Y item is missing from the tree or from
+# the exported overlay patches.
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+$failures = New-Object System.Collections.Generic.List[string]
+$checks = 0
+
+function Check-Contains([string]$path, [string]$needle, [string]$what) {
+    $script:checks++
+    $full = Join-Path $root $path
+    if (-not (Test-Path $full)) {
+        $script:failures.Add("$what`: missing file $path")
+        return
+    }
+    if (-not (Select-String -Path $full -SimpleMatch -Pattern $needle -Quiet)) {
+        $script:failures.Add("$what`: '$needle' not found in $path")
+    }
+}
+
+function Check-Exists([string]$path, [string]$what) {
+    $script:checks++
+    if (-not (Test-Path (Join-Path $root $path))) {
+        $script:failures.Add("$what`: missing $path")
+    }
+}
+
+# --- PA Gain settings (groups 0011 / 0009 / 0006 / 0015) -------------------
+Check-Contains "src/gui/setup/PaSetupPages.cpp" "Auto-Calibrate Sequence" "PA Gain Auto-Calibrate"
+Check-Contains "src/gui/setup/PaSetupPages.cpp" "m_autoCalPanel" "PA Gain Auto-Calibrate panel"
+Check-Contains "src/gui/setup/PaSetupPages.cpp" "m_autoCalTuneButton" "PA Gain TUNE keying"
+Check-Contains "src/gui/setup/PaSetupPages.cpp" "m_autoCalTargetWatts" "PA Gain target watts"
+Check-Contains "src/gui/setup/PaSetupPages.cpp" "onAutoCalWatchdog" "PA Gain watchdog"
+Check-Contains "src/gui/setup/PaSetupPages.cpp" "openLinearizationPopup" "PA Band Linearization popup"
+Check-Contains "src/gui/setup/PaSetupPages.cpp" "refreshAdjustTargets" "per-band watt targets"
+Check-Contains "src/gui/setup/PaSetupPages.cpp" "m_linearPointButtons" "wattage point buttons"
+Check-Contains "src/gui/setup/PaSetupPages.cpp" "selectLinearPoint" "wattage point selection"
+Check-Contains "src/gui/setup/PaSetupPages.cpp" "applyAutoCalGain" "Auto-Calibrate gain apply"
+Check-Contains "src/gui/setup/PaSetupPages.cpp" "PaAutoCal/PowerSource" "Auto-Calibrate power source"
+Check-Contains "src/gui/setup/PaSetupPages.cpp" "setTunePowerForBand" "RF/Tune Power drive during calibration"
+Check-Contains "src/core/CalibrationController.cpp" "m_loaded" "CalibrationController loaded guard"
+Check-Contains "src/gui/applets/TxPowerSection.cpp" "LimitSlider" "RF/Tune Power LimitSlider"
+Check-Exists "src/gui/widgets/LimitSlider.cpp" "LimitSlider widget"
+
+# --- WaveNode / HF-Auto -----------------------------------------------------
+Check-Exists "src/gui/applets/WaveNodeApplet.cpp" "WaveNode native applet"
+Check-Exists "src/gui/applets/HfAutoApplet.cpp" "HF-Auto native applet"
+Check-Exists "src/gui/HelperApps.cpp" "helper supervision"
+Check-Exists "src/gui/HfAutoMmio.cpp" "HF-Auto MMIO client"
+Check-Exists "src/gui/containers/HfAutoControls.cpp" "HF-Auto controls"
+Check-Contains "src/gui/instruments/HelperContent.cpp" "helper.wavenode_spectrum" "WaveNode Output Spectrum"
+Check-Contains "src/gui/MainWindow.cpp" "sendHfAutoStartupFrequency" "HF-Auto startup frequency"
+Check-Contains "src/gui/MainWindow.cpp" "Helpers/HfAutoFollow" "HF-Auto follow switch"
+
+# --- VFO / CPU / GPU --------------------------------------------------------
+Check-Contains "src/gui/widgets/VfoWidget.cpp" "FrequencyDigitsLabel" "VFO per-digit toggle"
+Check-Contains "src/gui/widgets/VfoWidget.cpp" "followWheelDigit" "VFO wheel-digit follow"
+Check-Contains "src/gui/widgets/VfoWidget.cpp" "muteChanged" "VFO mute/audio icon"
+Check-Contains "src/gui/MainWindow.cpp" "readGpuPercent" "GPU usage readout"
+Check-Contains "src/gui/widgets/SystemTile.cpp" "setGpuPercent" "GPU tile row"
+Check-Exists "src/gui/SystemUsageDialog.cpp" "process CPU/GPU usage window"
+Check-Exists "src/core/platform/HybridCpu.cpp" "Intel P-core support"
+
+# --- EQ / CFC / guards / Power Hold ----------------------------------------
+Check-Contains "src/gui/applets/RxEqDialog.cpp" "setSpectrumSamples" "RX EQ live waveform"
+Check-Contains "src/gui/applets/TxEqDialog.cpp" "setSpectrumSamples" "TX EQ live waveform"
+Check-Contains "src/gui/applets/TxEqDialog.cpp" "FollowSnapshot" "EQ follow snapshot"
+Check-Contains "src/gui/applets/TxCfcDialog.cpp" "TxWaveformStrip" "CFC waveform strip"
+Check-Contains "src/gui/applets/RxApplet.cpp" "pollRxEqMeters" "RX EQ guards/badges"
+Check-Contains "src/core/TxChannel.cpp" "stageGuardTrimDb" "TX stage guard"
+Check-Exists "src/core/StageGuard.cpp" "StageGuard core"
+Check-Exists "src/core/PowerServo.cpp" "Power Hold servo"
+
+# --- Containers / chrome / startup / scripts --------------------------------
+Check-Contains "src/gui/containers/EdgeDockStrip.cpp" "setStripResizeLocked" "strip divider lock"
+Check-Contains "src/gui/containers/ContainerManager.cpp" "setAllItemLocks" "universal item locks"
+Check-Contains "src/gui/containers/ContainerManager.cpp" "setStripResizeLocked" "strip resize lock"
+Check-Contains "src/gui/containers/ContainerSettingsDialog.cpp" "containerSetMin" "container minimum set"
+Check-Contains "src/gui/MainWindow.cpp" "Lock containers + items" "lock menu"
+Check-Contains "src/gui/MainWindow.cpp" "m_actHelperWaveNode" "Helpers menu"
+Check-Contains "src/gui/setup/StationHelperOptions.cpp" "Run at NereusSDR start" "start/exit script options"
+Check-Contains "src/gui/ScriptRunner.cpp" "runStartScript" "ScriptRunner start script"
+Check-Contains "src/models/RadioModel.cpp" "m_txAudioCheckMuteSaved" "TX/N RX mute model"
+Check-Contains "src/gui/MainWindow.cpp" "scheduleAutoConnectRetry" "auto-connect retry"
+Check-Contains "src/models/RadioModel.cpp" "withDiscoveredWireFacts" "Anvelina wire facts"
+
+# --- overlay patch series ---------------------------------------------------
+$patches = Get-ChildItem (Join-Path $root "overlay\patches") -Filter "*.patch" -ErrorAction SilentlyContinue
+if (-not $patches) {
+    $failures.Add("overlay patch series missing")
+} else {
+    $all = ($patches | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
+    foreach ($needle in @("Auto-Calibrate Sequence", "m_autoCalPanel", "onAutoCalWatchdog",
+                          "openLinearizationPopup", "refreshAdjustTargets", "m_linearPointButtons",
+                          "selectLinearPoint", "applyAutoCalGain", "PaAutoCal/PowerSource",
+                          "m_loaded")) {
+        $checks++
+        if (-not $all.Contains($needle)) {
+            $failures.Add("overlay patch series lacks '$needle'")
+        }
+    }
+    Check-Contains "overlay\patches\0011-setup-and-dialogs.patch" "PaSetupPages.cpp" "PA Gain in group 0011"
+}
+
+if ($failures.Count -eq 0) {
+    Write-Host "WD5Y overlay verification passed ($checks checks)." -ForegroundColor Green
+    exit 0
+}
+Write-Host "WD5Y overlay verification FAILED ($($failures.Count) of $checks checks):" -ForegroundColor Red
+foreach ($f in $failures) { Write-Host "  - $f" -ForegroundColor Red }
+exit 1
