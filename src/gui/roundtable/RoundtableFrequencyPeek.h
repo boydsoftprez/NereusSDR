@@ -135,6 +135,8 @@ public:
     /// (D23). `keyed` disables Tune at once and leaves the view open; so does no
     /// `connected` radio, with its own reason.
     void refresh(const RoundtableCardModel& model, std::optional<double> panDbm, bool keyed, bool connected = true);
+    /// Messages is showing this frequency's chat. The button stays down.
+    void setMessagesOpen(bool open);
     /// Closes, once: closed() follows only if it was open.
     void closePeek();
     /// How big it is drawn: 1 is the board's size. Everything zooms with it.
@@ -257,6 +259,7 @@ private:
     int m_fits = 0;
     QPushButton* m_tune{nullptr};
     QPushButton* m_messages{nullptr};
+    bool m_messagesOpen{false};
     QToolButton* m_close{nullptr};
     QToolButton* m_more{nullptr};
     QPushButton* m_back{nullptr};

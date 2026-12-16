@@ -8687,7 +8687,8 @@ bool MainWindow::viewRoundtableFrequency(SpectrumWidget* pan, const QString& con
         return true;
     }
 
-    m_roundtablePeekMessages = false;
+    // A chat already open keeps its read when this view later closes.
+    m_roundtablePeekMessages = m_roundtableApplet && m_roundtableApplet->isChatOpen();
     m_roundtablePeekAnchorHz = hz;
     updateRoundtableInspectorSpot();
     m_roundtablePeek->showFor(static_cast<quint64>(hz), family);
@@ -8919,10 +8920,29 @@ void MainWindow::openRoundtableMenuForSlice(int sliceId, const QPoint& at)
     menu->popup(at);
 }
 
+void MainWindow::syncRoundtableMessagesButton()
+{
+    if (!m_roundtablePeek) { return; }
+    RoundtablePanel* panel = m_roundtableApplet ? m_roundtableApplet->panel() : nullptr;
+    const bool on = m_roundtableApplet && m_roundtableApplet->isChatOpen() && panel
+        && panel->roomId() == m_roundtablePeekContext;
+    m_roundtablePeek->setMessagesOpen(on);
+}
+
 void MainWindow::openRoundtableMessages(const QString& context)
 {
     RoundtablePanel* panel = m_roundtableApplet ? m_roundtableApplet->panel() : nullptr;
-    if (!panel || context.isEmpty()) { return; }
+    if (!panel || !m_roundtableApplet || context.isEmpty()) { return; }
+    // The same frequency's Messages turns the chat off, or brings a minimized one back.
+    if (m_roundtableApplet->isChatOpen() && panel->roomId() == context) {
+        if (m_roundtableApplet->isChatMinimized()) {
+            m_roundtableApplet->openChat();
+            syncRoundtableMessagesButton();
+            return;
+        }
+        m_roundtableApplet->closeChat(false);
+        return;
+    }
     const bool open = m_roundtablePeek && m_roundtablePeek->isOpen();
     const bool viewing = open && !m_roundtablePeek->showsOwn() && !m_roundtablePeek->showsFold();
     auto* pan = open ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor()) : nullptr;
@@ -8942,11 +8962,15 @@ void MainWindow::openRoundtableMessages(const QString& context)
         m_roundtablePeekOpening = true;
         panel->readRoom(context);
         m_roundtablePeekOpening = false;
-        if (!panel->isReading()) { return; }
+        if (!panel->isReading()) {
+            syncRoundtableMessagesButton();
+            return;
+        }
     }
-    // The panel stays on this frequency, with Back to my slice.
+    // The chat keeps this read if the inspector then closes.
     m_roundtablePeekMessages = true;
-    showRoundtablePanel();
+    m_roundtableApplet->openChat();
+    syncRoundtableMessagesButton();
 }
 
 void MainWindow::openRoundtableReports()
@@ -8983,6 +9007,7 @@ void MainWindow::sampleRoundtablePeekPan()
 
 void MainWindow::refreshRoundtablePeek()
 {
+    syncRoundtableMessagesButton();
     if (!m_roundtablePeek) {
         // Its pan went away while it was open: end the view here.
         if (!m_roundtablePeekContext.isEmpty() || !m_roundtablePeekFold.isEmpty()) { onRoundtablePeekClosed(); }
@@ -9080,13 +9105,16 @@ void MainWindow::onRoundtablePeekClosed()
     m_roundtablePeekFold.clear();
     m_roundtablePeekSlicePan = nullptr;
     m_roundtablePeekAnchorHz = 0;
-    // After Messages the panel stays on this frequency until Back to my slice.
+    // While Messages has the chat open, this frequency stays read. Tune clears
+    // the flag first, so the panel follows the slice you just moved.
     RoundtablePanel* panel = m_roundtableApplet ? m_roundtableApplet->panel() : nullptr;
     if (panel) { panel->setHoldRead(false); }
     if (panel && !m_roundtablePeekMessages && panel->isReading() && panel->roomId() == context) {
         panel->backToSlice();
     }
-    m_roundtablePeekMessages = false;
+    if (!(m_roundtableApplet && m_roundtableApplet->isChatOpen())) {
+        m_roundtablePeekMessages = false;
+    }
     refreshRoundtableLineOpenStates();
 }
 
@@ -14712,6 +14740,16 @@ void MainWindow::populateDefaultMeter()
     // Roundtable tab.
     m_roundtableApplet = new RoundtableApplet(m_radioModel);
     panel->addApplet(m_roundtableApplet);
+    connect(m_roundtableApplet, &RoundtableApplet::chatClosed, this, [this](bool keepReading) {
+        if (m_shuttingDown || !m_roundtableApplet) { return; }
+        m_roundtablePeekMessages = keepReading;
+        RoundtablePanel* readPanel = m_roundtableApplet->panel();
+        const bool inspectorOpen = m_roundtablePeek && m_roundtablePeek->isOpen();
+        if (!keepReading && !inspectorOpen && readPanel && readPanel->isReading()) {
+            readPanel->backToSlice();
+        }
+        syncRoundtableMessagesButton();
+    });
     // Start, Stop and Hide your status, without opening Spot Hub. Start and
     // Stop are the Spot Hub buttons; the checkbox writes setHidden.
     m_roundtableControlsApplet = new RoundtableControlsApplet(m_radioModel);

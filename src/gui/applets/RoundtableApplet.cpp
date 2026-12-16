@@ -40,6 +40,7 @@
 #include "AppletPanelWidget.h"
 #include "core/WdspTypes.h"
 #include "gui/StyleConstants.h"
+#include "gui/roundtable/RoundtableChatWindow.h"
 #include "gui/roundtable/RoundtablePanel.h"
 #include "gui/roundtable/RoundtableWindow.h"
 #include "models/RadioModel.h"
@@ -142,10 +143,10 @@ void RoundtableApplet::build()
     auto* note = new QHBoxLayout(m_poppedNote);
     note->setContentsMargins(8, 8, 8, 8);
     note->setSpacing(4);
-    auto* text = new QLabel(QStringLiteral("Roundtable is in its own window."), m_poppedNote);
-    text->setStyleSheet(QStringLiteral("color: %1; font-size: 11px;")
-                            .arg(WorkspacePreview::roleColourName(Style::kTextSecondary, "text-secondary")));
-    note->addWidget(text);
+    m_awayText = new QLabel(QStringLiteral("Roundtable is in its own window."), m_poppedNote);
+    m_awayText->setStyleSheet(QStringLiteral("color: %1; font-size: 11px;")
+                                  .arg(WorkspacePreview::roleColourName(Style::kTextSecondary, "text-secondary")));
+    note->addWidget(m_awayText);
     auto* back = new QPushButton(QStringLiteral("Put it back here"), m_poppedNote);
     back->setObjectName(QStringLiteral("roundtablePutBackBtn"));
     back->setCursor(Qt::PointingHandCursor);
@@ -372,8 +373,69 @@ void RoundtableApplet::popOut()
     }
 }
 
+bool RoundtableApplet::isChatOpen() const
+{
+    return m_chat != nullptr && m_chat->isVisible() && m_chat->panel() == m_panel;
+}
+
+bool RoundtableApplet::isChatMinimized() const
+{
+    return isChatOpen() && m_chat->isMinimized();
+}
+
+void RoundtableApplet::showAwayNote(const QString& text)
+{
+    if (text.isEmpty()) {
+        m_poppedNote->hide();
+        return;
+    }
+    m_awayText->setText(text);
+    m_poppedNote->show();
+}
+
+void RoundtableApplet::openChat()
+{
+    // The room window and the chat window are the same panel. Dock first.
+    if (isPoppedOut()) {
+        dockFloatingWindow();
+    }
+    if (!m_chat) {
+        m_chat = new RoundtableChatWindow(window());
+        connect(m_chat, &RoundtableChatWindow::dockRequested, this, [this]() { closeChat(false); });
+    }
+    if (!isChatOpen()) {
+        m_layout->removeWidget(m_panel);
+        m_chat->takePanel(m_panel);
+        showAwayNote(QStringLiteral("Messages are in their own window."));
+        m_chat->showAtSavedGeometry();
+    }
+    if (m_chat->isMinimized()) {
+        m_chat->showNormal();
+    }
+    m_chat->raise();
+    m_chat->activateWindow();
+}
+
+void RoundtableApplet::closeChat(bool keepReadingInPanel)
+{
+    if (!m_chat || m_chat->panel() != m_panel) {
+        return;
+    }
+    m_chat->hide();
+    RoundtablePanel* panel = m_chat->releasePanel();
+    panel->setParent(this);
+    m_layout->insertWidget(0, panel);
+    panel->show();
+    showAwayNote(QString());
+    emit chatClosed(keepReadingInPanel);
+}
+
 void RoundtableApplet::putBack()
 {
+    if (isChatOpen()) {
+        closeChat(true);
+        return;
+    }
     if (AppletPanelWidget* panelHost = host(); panelHost != nullptr && panelHost->isAppletFloating(this)) {
         panelHost->dockApplet(this);
         return;
@@ -383,6 +445,9 @@ void RoundtableApplet::putBack()
 
 QWidget* RoundtableApplet::createFloatingWindow()
 {
+    if (isChatOpen()) {
+        closeChat(true);
+    }
     if (!m_window) {
         m_window = new RoundtableWindow(m_roundtable, window());
         // A close box docks the panel back.
@@ -391,7 +456,7 @@ QWidget* RoundtableApplet::createFloatingWindow()
     if (!isPoppedOut()) {
         m_layout->removeWidget(m_panel);
         m_window->takePanel(m_panel);
-        m_poppedNote->show();
+        showAwayNote(QStringLiteral("Roundtable is in its own window."));
         m_window->showAtSavedGeometry();
     }
     return m_window;
@@ -407,7 +472,7 @@ void RoundtableApplet::dockFloatingWindow()
     panel->setParent(this);
     m_layout->insertWidget(0, panel);
     panel->show();
-    m_poppedNote->hide();
+    showAwayNote(QString());
     emit floatingWindowDocked();
 }
 

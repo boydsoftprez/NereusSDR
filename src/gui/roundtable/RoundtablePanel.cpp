@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16: Keying no longer scrolls a chat-only panel to its top: there
+//               the top is the oldest message, not the readings of you.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-02: A band list update rebuilds only when the rooms or their
 //               counts change; a report coming or going is coalesced like
 //               any reading; earlier turns no longer rebuild on readings;
@@ -1279,7 +1282,7 @@ void RoundtablePanel::readRoom(const QString& roomId)
 void RoundtablePanel::setPausedForPast(bool paused)
 {
     m_pausedForPast = paused;
-    m_pausedNote->setVisible(paused);
+    m_pausedNote->setVisible(paused && !m_chatOnly);
 }
 
 void RoundtablePanel::setTuneAllowed(bool allowed)
@@ -1344,6 +1347,36 @@ void RoundtablePanel::setSplit(bool split)
     m_split = split;
     placeMessages();
     rebuildImmediately();
+}
+
+void RoundtablePanel::setChatOnly(bool chatOnly)
+{
+    if (chatOnly == m_chatOnly) {
+        return;
+    }
+    m_chatOnly = chatOnly;
+    rebuildImmediately();
+    // rebuild() leaves the paused note alone: bring it back with the room.
+    m_pausedNote->setVisible(m_pausedForPast && !m_chatOnly);
+    if (m_chatOnly && !roomId().isEmpty()) {
+        scrollMessagesToEnd();
+    }
+}
+
+void RoundtablePanel::applyChatOnly()
+{
+    if (!m_chatOnly) {
+        return;
+    }
+    const QList<QWidget*> sections{m_readBar, m_head, m_connection, m_pausedNote, m_txLine, m_talker,
+                                   m_readings, m_earlier, m_empty};
+    for (QWidget* section : sections) {
+        section->hide();
+    }
+    if (!roomId().isEmpty()) {
+        m_messages->show();
+        m_footer->show();
+    }
 }
 
 void RoundtablePanel::setPopped(bool popped)
@@ -1648,6 +1681,7 @@ void RoundtablePanel::rebuild()
         updateConnectionLine({});
         m_connection->show();
         updateFooter();
+        applyChatOnly();
         return;
     }
     m_empty->hide();
@@ -1680,7 +1714,9 @@ void RoundtablePanel::rebuild()
 
     const bool wasKeyed = property("roundtableKeyed").toBool();
     setProperty("roundtableKeyed", keyed);
-    if (keyed && !wasKeyed) {
+    // Chat only (the chat window), the room is hidden and the top of the
+    // scroll is the oldest message: the messages stay where they are.
+    if (keyed && !wasKeyed && !m_chatOnly) {
         // Readings of you take the room (U3).
         setProperty("roundtableStick", false);
         m_scroll->verticalScrollBar()->setValue(0);
@@ -1692,7 +1728,7 @@ void RoundtablePanel::rebuild()
                                     .value(QStringLiteral("Roundtable/PanelOpensOn"),
                                            QStringLiteral("Readings"))
                                     .toString();
-        if (opensOn == QLatin1String("Messages") || m_split) {
+        if (opensOn == QLatin1String("Messages") || m_split || m_chatOnly) {
             scrollMessagesToEnd();
         } else {
             setProperty("roundtableStick", false);
@@ -1700,6 +1736,7 @@ void RoundtablePanel::rebuild()
         }
     }
     checkOnScreen();
+    applyChatOnly();
 }
 
 void RoundtablePanel::rebuildHead(const QJsonObject& room)

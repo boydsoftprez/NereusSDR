@@ -109,6 +109,8 @@
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-24: Roundtable plan Task 13: Roundtable/WindowGeometry. J.J.
 //               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-14: Roundtable/ChatWindowGeometry. Brian Sutton (W4KZO),
+//               AI-assisted via Anthropic Claude Code.
 #include <QtTest>
 #include <QDir>
 #include <QDirIterator>
@@ -694,6 +696,8 @@ private slots:
             << QStringLiteral("Roundtable/InspectorScale/workspace-1") << int(SettingsScope::OperatorLocal);
         QTest::newRow("only the inspector scale subtree is local")
             << QStringLiteral("Roundtable/InspectorScaleOther") << int(SettingsScope::Station);
+        QTest::newRow("Roundtable/ChatWindowGeometry is OperatorLocal (this computer's window)")
+            << QStringLiteral("Roundtable/ChatWindowGeometry") << int(SettingsScope::OperatorLocal);
 
         // The other three FftPoolConfig knobs (MainWindow.cpp:1512's "the
         // four display AppSettings-sourced knobs"). MainWindow.cpp is

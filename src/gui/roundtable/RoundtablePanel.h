@@ -20,17 +20,19 @@
 // ("You · 9 hear you"), then every reading of you; earlier turns and
 // messages wait below.
 //
-// The same panel sits in the right-column applet (RoundtableApplet) and in
-// the pop-out window (RoundtableWindow). setSplit() moves the messages and
-// the box into a right-hand column for the window's widest shape;
-// setPopped() makes Escape step back through the window instead of
-// leaving the panel.
+// The same panel sits in the right-column applet (RoundtableApplet), in
+// the pop-out window (RoundtableWindow), and in the chat window
+// (RoundtableChatWindow). setSplit() moves the messages and the box into
+// a right-hand column for the window's widest shape; setChatOnly() leaves
+// only the messages and the box; setPopped() makes Escape step back
+// through the window instead of leaving the panel.
 //
 // Every time it reads comes from RoundtableModel::nowMs(), so a test's
 // clock drives the ages, the stale rows and the 2-second marks.
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-14: setChatOnly leaves the messages and the box.
 //   2026-12-02: Earlier turns and messages keep their unchanged rows; the
 //               band list's signature. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
@@ -144,6 +146,10 @@ public:
     /// shape), or under the room in the one scroll.
     void setSplit(bool split);
     bool isSplit() const { return m_split; }
+    /// The messages and the box only. The room around them stays built and
+    /// hidden, and comes back when this turns off.
+    void setChatOnly(bool chatOnly);
+    bool isChatOnly() const { return m_chatOnly; }
     /// In its own window: no pop-out arrow, and Escape asks the window to
     /// step back (stepBackRequested) instead of leaving the panel.
     void setPopped(bool popped);
@@ -215,6 +221,7 @@ private:
     void updatePills();
     void checkOnScreen();
     void placeMessages();
+    void applyChatOnly();
     void scrollMessagesToEnd();
     bool messagesAtEnd() const;
     QScrollArea* messagesScroll() const;
@@ -257,6 +264,7 @@ private:
     qint64 m_ownReadingMs = 0;
     QString m_shownId;
     bool m_split = false;
+    bool m_chatOnly = false;
     bool m_popped = false;
 
     // Per room: the message ids already in view when the room first
