@@ -2718,6 +2718,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     // unanswered commands would suppress completions for fresh requests
     // after reconnect (including the 4O3A master and C-Tune controls).
     m_pendingCommands.clear();
+    m_filterReadsAfterWrites.clear();
     if (!m_radioModel.isNull()) {
         // Fix wave GUI-I6: nothing of the retired session is on its way.
         m_radioModel->transmitModel().setTunePowerForTxBandWriteInFlight(false);
@@ -5993,6 +5994,10 @@ void StationClient::onWriteFlushTick()
     if (!m_forwardLocalChanges) {
         return;
     }
+    // Snapshot reads too. A request made while sending a write belongs
+    // with the next batch of edits, never ahead of them.
+    QList<SessionMessage> filterReads;
+    filterReads.swap(m_filterReadsAfterWrites);
     const QList<QPair<QByteArray, QList<MirrorUpdate>>> pending = m_outboundCoalescer.flush();
     for (const auto& batch : pending) {
         QObject* object = m_objects.value(batch.first).data();
@@ -6053,6 +6058,9 @@ void StationClient::onWriteFlushTick()
             send(SessionMessages::propertyWrite(batch.first, resolved, writeId));
         }
     }
+    for (const auto& read : filterReads) {
+        send(read);
+    }
 }
 
 // ── Commands and send ────────────────────────────────────────────────────
@@ -6069,7 +6077,15 @@ quint32 StationClient::invokeCommand(const QByteArray& verb,
     if (m_nextCommandId == 0) {
         ++m_nextCommandId;
     }
-    send(SessionMessages::commandInvoke(verb, id, arguments));
+    const auto message = SessionMessages::commandInvoke(verb, id, arguments);
+    // filterChanged also queues a mirrored property write. An immediate
+    // query can beat that write and leave LongPath and DSP Setup showing
+    // the previous filter indefinitely. Keep drag coalescing intact.
+    if (verb == QByteArrayLiteral("dsp.filterResponse") && m_forwardLocalChanges) {
+        m_filterReadsAfterWrites.append(message);
+    } else {
+        send(message);
+    }
     return id;
 }
 

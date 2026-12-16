@@ -11850,7 +11850,9 @@ void RadioModel::reportStationFilterResponse(quint32 commandId, bool accepted,
         it->command = 0;
         it->dirty = false;
         FilterResponse response;
-        if (accepted) {
+        // An edit arrived while the request was in flight. Never flash
+        // those old bins over the new handles while requesting the latest.
+        if (accepted && !again) {
             const auto values = filterResponseFromJson(json);
             if (values && std::isfinite(startHz) && std::isfinite(stepHz)
                 && stepHz > 0.0) {

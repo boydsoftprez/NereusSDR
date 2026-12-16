@@ -2297,6 +2297,8 @@ private:
 
     QTimer* m_heartbeatTimer = nullptr;
     QTimer* m_writeFlushTimer = nullptr;
+    /// Read the FIR after the same tick's mode and filter edits reach the wire.
+    QList<SessionMessage> m_filterReadsAfterWrites;
 
     /// R-R3-16/17. Owned single-shot, armed by attachTransport() and stopped
     /// by the snapshot-complete marker or endSession(). The heartbeat cannot
