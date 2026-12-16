@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-15 - Waterfall > Overlays gains an RX Passband checkbox
+//                (DisplayShowRxPassband). Brian Sutton (W4KZO),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //                 Issue #296, finish a pending FFT size edit on Setup close.
 //   2026-12-05 - Issue #813: the bin-width cell is rate / FFT size; display
@@ -2497,6 +2500,18 @@ void WaterfallDefaultsPage::buildUI()
     bindDefaultToggle(m_showTxFilterToggle, QStringLiteral("DisplayShowTxFilterOnRxWaterfall"),
                       [](SpectrumWidget* pan, bool on) { pan->setShowTxFilterOnRxWaterfall(on); });
     ovForm->addRow(QString(), m_showTxFilterToggle);
+
+    // NereusSDR-native: the slice passband shading and its filter edge lines
+    // on the panadapter and waterfall. Desktop only; the phone description
+    // does not carry it yet.
+    auto* showRxPassbandToggle = new QCheckBox(QStringLiteral("RX Passband"), ovGroup);
+    showRxPassbandToggle->setProperty("nereusSetupId", "display.waterfallDefaults.showRxPassband");
+    showRxPassbandToggle->setToolTip(QStringLiteral(
+        "Shade the RX filter passband and draw its edge lines on the panadapter and waterfall. "
+        "The VFO line stays when this is off."));
+    bindDefaultToggle(showRxPassbandToggle, QStringLiteral("DisplayShowRxPassband"),
+                      [](SpectrumWidget* pan, bool on) { pan->setShowRxPassband(on); });
+    ovForm->addRow(QString(), showRxPassbandToggle);
 
     m_showRxZeroLineToggle = new QCheckBox(QStringLiteral("RX Zero"), ovGroup);
     // Thetis: setup.designer.cs:3188 (chkShowRXZeroLineOnWaterfall) — rewritten
