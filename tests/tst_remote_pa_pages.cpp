@@ -8,6 +8,7 @@
 // tst_remote_transmit_setup_pages does. No audio device is opened.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16  J.J. Boyd (KG4VCF) with OpenAI Codex. Check remote DC voltage priority and fallback (#893).
 //   2026-09-27  J.J. Boyd / KG4VCF  Task 24: remote Settings Validation
 //                                    gate reasons. AI-assisted via Codex.
 //   2026-09-25  J.J. Boyd / KG4VCF  R-R3-46 / R-R3-49 / R-R3-32 (parity
@@ -678,7 +679,10 @@ void TstRemotePaPages::remotePaReadingsShowOnRadioStatusPaValuesAndMeters()
     QCOMPARE(voltage->toolTip(), QStringLiteral("From the Core"));
     QVERIFY(labelWithText(QStringLiteral("1.5 A")));
     QCOMPARE(values.paCurrentTextForTest(), QStringLiteral("1.50 A"));
-    QCOMPARE(values.supplyVoltsTextForTest(), QStringLiteral("12.1 V"));
+    // #893: DC Voltage follows the PA row when both sensors report.
+    // The underlying supply reading stays independent.
+    QCOMPARE(s.window.paReadings().supplyVolts, std::optional<double>(12.1));
+    QCOMPARE(values.supplyVoltsTextForTest(), QStringLiteral("13.8 V"));
     QVERIFY(values.paTempTextForTest().contains(QStringLiteral("38.0")));
     // Parity Task 33: the Core's transmit readings (txReadingsVersion 1),
     // its raw forward reading before any sample.
@@ -688,11 +692,23 @@ void TstRemotePaPages::remotePaReadingsShowOnRadioStatusPaValuesAndMeters()
     QCOMPARE(amps->value(), 1.5);
     QCOMPARE(temperature->value(), 38.0);
 
+    // DC Voltage can fall back to the supply without inheriting the
+    // previous drain extrema. A new PA sample takes precedence again.
+    auto supplyOnly = paSample(2);
+    supplyOnly.radio.paVolts.reset();
+    QVERIFY(s.server->sendTelemetry(supplyOnly, s.server->sessionEpoch()));
+    QTRY_VERIFY(!s.window.paReadings().paVolts);
+    QCOMPARE(values.supplyVoltsTextForTest(), QStringLiteral("12.1 V"));
+    QVERIFY(s.server->sendTelemetry(paSample(3), s.server->sessionEpoch()));
+    QTRY_COMPARE(s.window.paReadings().paVolts, std::optional<double>(13.8));
+    QCOMPARE(values.supplyVoltsTextForTest(), QStringLiteral("13.8 V"));
+
     // Stale: unavailable again.
     now += 4000;
     telemetry.sampleNow();
     QTRY_VERIFY(!s.window.paReadings().paVolts);
     QVERIFY(!labelWithText(QStringLiteral("13.8 V")));
+    QCOMPARE(values.supplyVoltsTextForTest(), QStringLiteral("Unavailable"));
     QCOMPARE(values.paCurrentTextForTest(), QStringLiteral("Unavailable"));
     tick();
     QVERIFY(isNoMeterReading(volts->value()));
