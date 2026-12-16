@@ -17712,8 +17712,8 @@ void MainWindow::buildStatusBar()
             AppSettings::instance().value(
                 QStringLiteral("HardwareAnan8000DleShowVoltsAmps"),
                 QStringLiteral("True")).toString() == QStringLiteral("True");
+        m_systemTile->setPaLabel(row.supply ? QStringLiteral("PSU") : QStringLiteral("PA"));
         if (row.volts && showVolts) {
-            m_systemTile->setPaLabel(row.supply ? QStringLiteral("PSU") : QStringLiteral("PA"));
             m_systemTile->setPaVolts(*row.volts);
         } else {
             m_systemTile->clearPaVolts();
@@ -17722,11 +17722,9 @@ void MainWindow::buildStatusBar()
         // branch). The label formatting respects
         // PaTempUnitNotifier::currentUnit().
         const RadioModel::PaReadings readings = m_radioModel->paReadings();
-        // PA amps only for a radio with home-built (DIY) sensors turned on
-        // (RadioModel::paRowAmps); a radio that reports its own PA current
-        // keeps its row as it was (JJ, 2026-12-06).
+        // Show the available native or calibrated DIY current alongside voltage.
         const std::optional<double> amps = m_radioModel->paRowAmps();
-        if (amps && showVolts) {
+        if (amps && showVolts && !row.supply) {
             m_systemTile->setPaCurrent(*amps);
         } else {
             m_systemTile->clearPaCurrent();

@@ -91,10 +91,13 @@ void TstPaValuesPage::page_constructs_with_metric_labels()
     RadioModel model;
     PaValuesPage page(&model);
 
-    const auto labels = page.findChildren<MetricLabel*>();
-    QVERIFY2(labels.size() >= 8,
+    int labelCount = 0;
+    for (const QWidget* child : page.findChildren<QWidget*>()) {
+        if (child->inherits("NereusSDR::MetricLabel")) { ++labelCount; }
+    }
+    QVERIFY2(labelCount >= 8,
              qPrintable(QStringLiteral("expected at least 8 MetricLabel children, got %1")
-                            .arg(labels.size())));
+                            .arg(labelCount)));
 }
 
 // ---------------------------------------------------------------------------

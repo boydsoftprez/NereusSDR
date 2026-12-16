@@ -2887,12 +2887,14 @@ void PaValuesPage::applyCapabilityVisibility(const BoardCapabilities& caps)
         if (m_paCurrentLabel) {
             // From Thetis clsHardwareSpecific.cs:255-264 [v2.10.3.15] HasAmps.
             // //N1GP G2E added (line 260)
-            m_paCurrentLabel->setVisible(caps.hasPaAmpsTelemetry);
+            m_paCurrentLabel->setVisible(caps.hasPaAmpsTelemetry
+                || (model() && model()->diySensorSectionVisible()) || m_paCurrentPresent);
         }
         if (m_supplyVoltsLabel) {
             // From Thetis clsHardwareSpecific.cs:245-254 [v2.10.3.15] HasVolts.
             // //N1GP G2E added (line 250)
-            m_supplyVoltsLabel->setVisible(caps.hasPaVoltsTelemetry);
+            m_supplyVoltsLabel->setVisible(caps.hasPaVoltsTelemetry
+                || (model() && model()->diySensorSectionVisible()) || m_supplyPresent);
         }
     }
 }
@@ -2945,7 +2947,8 @@ void PaValuesPage::refreshPaReadings()
     const QString unavailable = tr("Unavailable");
     m_paCurrentPresent = readings.paCurrentAmps.has_value();
     m_paTempPresent = readings.paTemperatureCelsius.has_value();
-    m_supplyPresent = readings.supplyVolts.has_value();
+    const auto dcVolts = readings.paVolts ? readings.paVolts : readings.supplyVolts;
+    m_supplyPresent = dcVolts.has_value();
     if (m_paCurrentPresent) {
         m_paCurrentCurrent = *readings.paCurrentAmps;
         m_paCurrentPeakMin.update(m_paCurrentCurrent);
@@ -2955,7 +2958,7 @@ void PaValuesPage::refreshPaReadings()
         m_paTempPeakMin.update(m_paTempCurrent);
     }
     if (m_supplyPresent) {
-        m_supplyCurrent = *readings.supplyVolts;
+        m_supplyCurrent = *dcVolts;
         m_supplyPeakMin.update(m_supplyCurrent);
     }
     if (m_paCurrentLabel) {
