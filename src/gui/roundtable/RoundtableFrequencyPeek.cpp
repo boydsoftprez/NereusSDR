@@ -7,10 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-12-15: Messages lights up in Roundtable/MessagesAlertColor while a
-//               message waits (setMessagesUnread, restyleMessages); a change
-//               of color in Setup shows on the next refresh. Brian Sutton
-//               (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13: Fit without overwriting preferred zoom, keep the resize
 //               grip clear of actions and anchor drag calculations at press.
 //               J.J. Boyd (KG4VCF), AI-assisted via Codex.
@@ -21,6 +19,10 @@
 //               id when there is one (setScaleWorkspace), so each workspace
 //               keeps its own size. Brian Sutton (W4KZO), AI-assisted via
 //               Claude Code / Opus 5.5.
+//   2026-12-15: Messages lights up in Roundtable/MessagesAlertColor while a
+//               message waits (setMessagesUnread, restyleMessages); a change
+//               of color in Setup shows on the next refresh. Brian Sutton
+//               (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-09: On a canvas it asks for a native window on macOS
 //               (stackAboveNativeViews): with AA_DontCreateNativeWidgetSiblings
 //               (PR 844) it was drawn under the pan's native spectrum view,
@@ -479,7 +481,7 @@ void RoundtableFrequencyPeek::applyScaleToChildren()
         w->setStyleSheet(base + extra);
     };
     restyle(m_tune, pushStyle(m_scale, 11, 8));
-    restyle(m_messages, pushStyle(m_scale, 11, 8));
+    restyleMessages();
     restyle(m_back, pushStyle(m_scale, 11, 7));
     const QString head = QStringLiteral("QToolButton { font-size: %1px; border-radius: %2px; }")
                              .arg(std::max(1, scaled(15)))
@@ -572,6 +574,15 @@ QColor RoundtableFrequencyPeek::messagesAlertColor()
     return saved.isValid() ? saved : QColor::fromString(QLatin1String(kDefaultMessagesAlertColor));
 }
 
+QString RoundtableFrequencyPeek::messagesAlertStyle(const QColor& color)
+{
+    // Dark words on a light color, white on a dark one.
+    const QString words = color.lightnessF() > 0.55 ? QStringLiteral("#111114") : QStringLiteral("#ffffff");
+    return QStringLiteral("QPushButton, QPushButton:checked { background: %1; border-color: %2; color: %3; }"
+                          "QPushButton:hover:enabled { background: %4; color: %3; }")
+        .arg(color.name(), color.lighter(130).name(), words, color.lighter(115).name());
+}
+
 void RoundtableFrequencyPeek::restyleMessages()
 {
     QString base = m_messages->property("roundtableBaseStyle").toString();
@@ -582,14 +593,9 @@ void RoundtableFrequencyPeek::restyleMessages()
     QString lit;
     if (m_messagesUnread) {
         m_alertColor = messagesAlertColor();
-        // Dark words on a light color, white on a dark one.
-        const QString words = m_alertColor.lightnessF() > 0.55 ? QStringLiteral("#111114") : QStringLiteral("#ffffff");
-        lit = QStringLiteral("QPushButton, QPushButton:checked { background: %1; border-color: %2; color: %3; }"
-                             "QPushButton:hover:enabled { background: %4; }")
-                  .arg(m_alertColor.name(), m_alertColor.lighter(130).name(), words,
-                       m_alertColor.lighter(115).name());
+        lit = messagesAlertStyle(m_alertColor);
     }
-    m_messages->setStyleSheet(base + lit);
+    m_messages->setStyleSheet(base + pushStyle(m_scale, 11, 8) + lit);
 }
 
 void RoundtableFrequencyPeek::setMessagesUnread(bool unread)

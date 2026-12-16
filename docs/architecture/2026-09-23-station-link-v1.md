@@ -1063,6 +1063,13 @@ it was built for: no capability entry, today's `start` and version 1 frames
 byte for byte. The station does not declare it; the desktop's remote window
 and the phone app do.
 
+**`manualRadioModel` 1** lets a desktop distinguish an explicit model from
+auto-detection when deciding whether to offer DIY sensor calibration. A Core
+sends the boolean `manualRadioModel` immediately after `hpsdrModel` only
+when the peer declares the feature and the connected radio explicitly
+selected the reported model. Absence means no confirmed override. Changing
+the saved model for the next connection does not change this flag.
+
 **`firmwareBeta` 1** (the radio's second firmware number): the client words
 the firmware release of the Core's radio in full, as a window running that
 radio does. A release is two numbers (22 and 14 read "22.14"), and
@@ -6281,8 +6288,10 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
 | 1. exact key (exception) | `Roundtable/SignalFormat` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/FirstRunSeen` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/WindowGeometry` | operatorLocal |
+| 1. exact key (exception) | `Roundtable/InspectorScale` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/ChatWindowGeometry` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/MessagesAlertColor` | operatorLocal |
+| 1. exact key (exception) | `Roundtable/ChatWindowTextScale` | operatorLocal |
 | 2. prefix | `hardware/` | station |
 | 2. prefix | `Slice` | station |
 | 2. prefix | `Vfo` | station |
@@ -6295,6 +6304,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
 | 2. prefix | `Pota` | station |
 | 2. prefix | `PskReporter` | station |
 | 2. prefix | `FreeDv` | station |
+| 2. prefix | `Roundtable/InspectorScale/` | operatorLocal |
 | 2. prefix | `Roundtable` | station |
 | 2. prefix | `User/` | station |
 | 2. prefix | `Notch` | station |

@@ -170,7 +170,7 @@ QJsonObject withoutRowsOf(const QJsonObject& category, int version)
                     controls.append(control);
                 }
             }
-            if (!controls.isEmpty()) {
+            if (!controls.isEmpty() || (section.contains("note") && section.value("controls").toArray().isEmpty())) {
                 section.insert("controls", controls);
                 sections.append(section);
             }
@@ -3999,14 +3999,14 @@ private slots:
             const QJsonObject display = QJsonDocument::fromJson(setupCategoryOnWire(
                 *core.app, "display", SessionMessageKind::ObjectCreate).toUtf8()).object();
             QCOMPARE(display.value("version"),
-                     QJsonValue(expected >= 29 ? 29 : expected >= 28 ? 28 : expected >= 26 ? 26 : expected >= 12 ? 12 : expected >= 11 ? 11 : expected >= 10 ? 10 : expected >= 9 ? 9 : expected >= 8 ? 8 : qMin(expected, 4)));
+                     QJsonValue(expected >= 31 ? 31 : expected >= 29 ? 29 : expected >= 28 ? 28 : expected >= 26 ? 26 : expected >= 12 ? 12 : expected >= 11 ? 11 : expected >= 10 ? 10 : expected >= 9 ? 9 : expected >= 8 ? 8 : qMin(expected, 4)));
             int displayControls = 0;
             for (const QJsonValue& page : display.value("pages").toArray()) {
                 for (const QJsonValue& section : page.toObject().value("sections").toArray()) {
                     displayControls += section.toObject().value("controls").toArray().size();
                 }
             }
-            QCOMPARE(displayControls, expected >= 29 ? 125 : expected >= 28 ? 101 : expected >= 12 ? 100 : expected >= 11 ? 48 : expected >= 10 ? 33 : expected >= 9 ? 29 : expected >= 8 ? 21 : expected >= 4 ? 14 : 11);
+            QCOMPARE(displayControls, expected >= 31 ? 126 : expected >= 29 ? 125 : expected >= 28 ? 101 : expected >= 12 ? 100 : expected >= 11 ? 48 : expected >= 10 ? 33 : expected >= 9 ? 29 : expected >= 8 ? 21 : expected >= 4 ? 14 : 11);
             QCOMPARE(display.value("pages").toArray().size(), expected >= 29 ? 8 : expected >= 12 ? 7 : expected >= 11 ? 5 : expected >= 8 ? 4 : 3);
             const QJsonObject appearance = QJsonDocument::fromJson(setupCategoryOnWire(
                 *core.app, "appearance", SessionMessageKind::ObjectCreate).toUtf8()).object();
@@ -4128,8 +4128,8 @@ private slots:
         // Tip-Ring; 25 is Audio's Outputs page and Microphone title; 26 is
         // Display's Waterfall Defaults level gates; 27 is Appearance's
         // Trace Color row; 28 is Display's FFT sizing rows; 29 is the
-        // accepted eight Display pages; 30 is General's Filters page, and
-        // the cap.
+        // accepted eight Display pages; 30 is General's Filters page;
+        // 31 adds the RX Passband overlay and is the cap.
         check(21, kSessionProtocolMinor, 21);
         check(22, kSessionProtocolMinor, 22);
         check(23, kSessionProtocolMinor, 23);
@@ -4140,7 +4140,8 @@ private slots:
         check(28, kSessionProtocolMinor, 28);
         check(29, kSessionProtocolMinor, 29);
         check(30, kSessionProtocolMinor, 30);
-        check(31, kSessionProtocolMinor, 30);
+        check(31, kSessionProtocolMinor, 31);
+        check(32, kSessionProtocolMinor, 31);
         check(2, quint16(kRadioIdentitySessionProtocolMinor - 1), 0);
         check(3, quint16(kRadioIdentitySessionProtocolMinor - 1), 0);
     }
@@ -4893,13 +4894,27 @@ private slots:
         QVERIFY(!SetupDescriptionService::validateDisplayPhoneBinding(mixed));
     }
 
+    void rxPassbandIsPanLocalAndRequiresV31()
+    {
+        SetupDescriptionService service;
+        const QString id = QStringLiteral("display.waterfallDefaults.showRxPassband");
+        const QJsonObject row = controlById(projectedCategory(service.display(), 31), id);
+        QCOMPARE(row.value("binding"), QJsonValue(QJsonObject{{"phone", "DisplayShowRxPassband"}}));
+        QCOMPARE(row.value("default"), QJsonValue(true));
+        QCOMPARE(row.value("owner"), QJsonValue("pan"));
+        QCOMPARE(row.value("requiresDescriptionVersion"), QJsonValue(31));
+        QVERIFY(SetupDescriptionService::validateDisplayPhoneBinding(row));
+        QVERIFY(!SetupDescriptionService::validateDisplaySettingBinding(row));
+        QVERIFY(controlById(projectedCategory(service.display(), 30), id).isEmpty());
+    }
+
     // Live V29 is a new exact contract. Older payload checks below remain
     // pinned independently, so regrouping cannot replace their fixtures.
     void displayV29PublishesTheApprovedPagesAndGroups()
     {
         SetupDescriptionService service;
         const QJsonObject display = service.category(QStringLiteral("display"));
-        QCOMPARE(display.value("version"), QJsonValue(29));
+        QCOMPARE(display.value("version"), QJsonValue(31));
         const QStringList titles{
             "Spectrum", "Levels", "Waterfall", "View", "Peaks & Markers",
             "FFT & Engine", "Transmit Display", "Multimeter"};
@@ -5086,7 +5101,7 @@ private slots:
     {
         SetupDescriptionService service;
         const QJsonObject display = service.category(QStringLiteral("display"));
-        QCOMPARE(display.value("version"), QJsonValue(29));
+        QCOMPARE(display.value("version"), QJsonValue(31));
         const QHash<QString, QStringList> expectedIds{
             {"Spectrum", {"display.navigation.peaks", "display.navigation.multimeter"}},
             {"Peaks & Markers", {"display.navigation.spectrumFromPeaks"}},
@@ -5132,7 +5147,7 @@ private slots:
         SetupDescriptionService service;
         for (const QString& category : {QStringLiteral("display"), QStringLiteral("appearance")}) {
             const QJsonObject root = service.category(category);
-            QCOMPARE(root.value("version"), QJsonValue(29));
+            QCOMPARE(root.value("version"), QJsonValue(category == QLatin1String("display") ? 31 : 29));
             for (const QJsonValue& page : root.value("pages").toArray()) {
                 for (const QJsonValue& section : page.toObject().value("sections").toArray()) {
                     for (const QJsonValue& value : section.toObject().value("controls").toArray()) {
@@ -5178,13 +5193,17 @@ private slots:
         for (const QString& category : {QStringLiteral("display"), QStringLiteral("appearance")}) {
             const QString source = category == QLatin1String("display") ? service.display() : service.appearance();
             const QJsonObject latest = service.category(category);
-            QCOMPARE(latest.value("version"), QJsonValue(29));
+            QCOMPARE(latest.value("version"), QJsonValue(category == QLatin1String("display") ? 31 : 29));
             for (int version = 1; version <= 28; ++version) {
                 const QByteArray text = SetupDescriptionService::fitCategoryForVersion(source, version).toUtf8();
                 QCOMPARE(QCryptographicHash::hash(text, QCryptographicHash::Sha256).toHex(),
                          legacyPayloadHash(category, version));
             }
-            QCOMPARE(projectedCategory(source, 29), latest);
+            QJsonObject previous = withoutRowsOf(latest, 31);
+            previous.insert("version", 29);
+            QCOMPARE(projectedCategory(source, 29), previous);
+            QCOMPARE(projectedCategory(source, 30), previous);
+            QCOMPARE(projectedCategory(source, 31), latest);
             QCOMPARE(projectedCategory(source, 99), latest);
         }
     }

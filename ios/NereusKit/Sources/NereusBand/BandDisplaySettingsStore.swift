@@ -70,7 +70,7 @@ public final class BandDisplaySettingsStore {
         "traceFill", "traceFillOpacity", "traceGradient", "frequencyLabelAlignment", "waterfallPaletteId",
         "spectrumAverageTimeMs", "waterfallAverageTimeMs", "spectrumDetector", "spectrumAveraging",
         "waterfallDetector", "waterfallAveraging", "normalize", "waterfallPeriodMs",
-        "waterfallOpacityPercent", "waterfallStopOnTx", "showRxFilterOnWaterfall",
+        "waterfallOpacityPercent", "waterfallStopOnTx", "showRxFilterOnWaterfall", "showRxPassband",
         "showTxFilterOnWaterfall", "showRxZeroLineOnWaterfall", "showTxZeroLineOnWaterfall", "timestampPosition",
         "timestampUtc", "waterfallLowColour", "gridFollowsNoiseFloor", "gridNoiseFloorOffsetDb", "gridKeepsRange",
         "showPeakValue", "peakValueCorner", "peakValueDelayMs", "peakValueColour", "showBinWidth", "showFps",

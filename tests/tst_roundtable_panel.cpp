@@ -24,7 +24,17 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-14 - Exercise the lone listener in Roundtable Live desk.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Exercise the Live desk at the bench dock size.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Fit the Roundtable history to a dedicated dock.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-16: keyingLeavesTheChatWindowWhereItIs. Brian Sutton (W4KZO),
+//               AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-16: theChatWindowZoomsItsMessages. Brian Sutton (W4KZO),
 //               AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-26: aHiddenPanelRebuildsNothingOnTheClock. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
@@ -100,6 +110,7 @@
 #include <QScopeGuard>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QWheelEvent>
 #include <QSet>
 #include <QSignalSpy>
 #include <QSplitter>
@@ -123,10 +134,13 @@
 #include "gui/applets/AppletPanelWidget.h"
 #include "gui/applets/ModMonitorApplet.h"
 #include "gui/applets/RoundtableApplet.h"
+#include "gui/applets/RoundtableControlsApplet.h"
+#include "gui/containers/ContainerContentHost.h"
 #include "gui/containers/ContainerArrangeController.h"
 #include "gui/containers/ContainerContentRegistry.h"
 #include "gui/containers/ContainerManager.h"
 #include "gui/containers/ContainerWorkspaceStore.h"
+#include "gui/roundtable/RoundtableChatWindow.h"
 #include "gui/roundtable/RoundtablePanel.h"
 #include "gui/roundtable/RoundtableWindow.h"
 #include "gui/StyleConstants.h"
@@ -587,6 +601,12 @@ private slots:
         auto* box = child<QPlainTextEdit>(&panel, QStringLiteral("roundtableBox"));
         QVERIFY(box);
         box->setPlainText(QStringLiteral("original context draft"));
+        const QStringList beforeChat = p.link.calls;
+        RoundtableChatWindow chat;
+        chat.takePanel(&panel);
+        chat.releasePanel();
+        QCOMPARE(p.link.calls, beforeChat);
+        QCOMPARE(box->toPlainText(), QStringLiteral("original context draft"));
         panel.setSliceContext(7185124, QStringLiteral("lsb"));
         QCOMPARE(box->toPlainText(), QString());
         panel.setSliceContext(7185123, QStringLiteral("lsb"));
@@ -641,6 +661,37 @@ private slots:
         QCOMPARE(p.link.calls.count(call), 1);
         panel.backToSlice();
         QCOMPARE(p.link.calls.count(call), 2);
+    }
+
+    void identicalMessageSurvivesNearbyFrequencySteps()
+    {
+        Posed p;
+        p.link.frequency = true;
+        p.model.applyRooms({{"frequencyVersion", 1}, {"rooms", p.model.rooms()}});
+        QJsonObject msg = message(92, "a", "W4ABC", "held while tuning");
+        msg.insert("hz", 7185100);
+        msg.insert("family", "lsb");
+        for (const int hz : {7185100, 7185200, 7185300}) {
+            QJsonObject room = roomOf(QStringLiteral("lsb-%1").arg(hz), {}, {}, {msg});
+            room.insert("view", "frequency");
+            room.insert("hz", hz);
+            room.insert("family", "lsb");
+            p.model.applyRoom(room);
+        }
+        RoundtablePanel panel(&p.model);
+        panel.followSlice(0);
+        panel.setSliceContext(7185100, QStringLiteral("lsb"));
+        panel.show();
+        settle();
+        const QPointer<QFrame> row = child<QFrame>(&panel, "roundtableMessageRow");
+        QVERIFY(row);
+        for (const int hz : {7185200, 7185300}) {
+            panel.setSliceContext(hz, QStringLiteral("lsb"));
+            settle();
+            QVERIFY(row);
+            QCOMPARE(child<QFrame>(&panel, "roundtableMessageRow"), row.data());
+            QVERIFY(!row->property("retained").toBool());
+        }
     }
 
     void retainedHistoryUpdatesAfterTuningAndRejectsLateRestoration()
@@ -1034,6 +1085,229 @@ private slots:
         QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(button));
     }
 
+    void deskIdentifiesLoneListenerReport()
+    {
+        Posed p;
+        p.link.frequency = true;
+        p.model.applyRooms({{"frequencyVersion", 1}, {"rooms", p.model.rooms()}});
+        QJsonObject reading{{"turn", 30}, {"dbm", -73}, {"t", g_now}, {"present", true}};
+        QJsonObject own = member("me", "KG4VCF", -1, reading, true);
+        QJsonObject view = roomOf(kRoom, {turn(30, "unknown", {}, g_now - 1000, QJsonValue::Null)},
+                                  {}, {}, {own});
+        view.insert("view", "frequency");
+        p.model.applyRoom(view);
+        RoundtablePanel panel(&p.model);
+        panel.followSlice(0);
+        panel.setSliceContext(7185000, QStringLiteral("lsb"));
+        panel.setCompactHistory(true);
+        panel.resize(416, 290);
+        panel.show();
+        settle();
+        const auto heading = [&panel] { return texts(&panel, QStringLiteral("roundtableReadingsTitle")); };
+        QCOMPARE(heading(), QStringList{QStringLiteral("HEARD BY YOU")});
+        QVERIFY(texts(&panel, QStringLiteral("roundtableNobodyElse")).isEmpty());
+        QCOMPARE(texts(&panel, QStringLiteral("roundtableReadingCall")), QStringList{QStringLiteral("KG4VCF")});
+        QCOMPARE(texts(&panel, QStringLiteral("roundtableReadingValue")), QStringList{QStringLiteral("-73")});
+        const auto update = [&](const QJsonObject& report) {
+            own["reading"] = report;
+            view["members"] = QJsonArray{own};
+            p.model.applyRoom(view);
+        };
+        reading["present"] = false;
+        update(reading);
+        QTRY_COMPARE(heading(), QStringList{QStringLiteral("RECEPTION")});
+        reading["present"] = true;
+        reading["turn"] = 29;
+        update(reading);
+        QTRY_VERIFY(texts(&panel, QStringLiteral("roundtableReadingCall")).isEmpty());
+        QCOMPARE(heading(), QStringList{QStringLiteral("RECEPTION")});
+        reading["turn"] = 30;
+        update(reading);
+        QTRY_COMPARE(heading(), QStringList{QStringLiteral("HEARD BY YOU")});
+        view["members"] = QJsonArray{own, member("other", "W4ABC", 128, reading)};
+        p.model.applyRoom(view);
+        QTRY_COMPARE(heading(), QStringList{QStringLiteral("HEARD BY · 2")});
+    }
+
+    void deskShowsOnlyTheCurrentReceiverAndTurn()
+    {
+        Posed p;
+        p.model.applyRoom(talkingRoom());
+        QJsonObject other = talkingRoom();
+        other["id"] = kOther;
+        p.model.applyRoom(other);
+        RoundtablePanel panel(&p.model);
+        panel.followSlice(0);
+        panel.setCompactHistory(true);
+        panel.resize(400, 270);
+        panel.show();
+        settle();
+        auto* desk = child<QWidget>(&panel, "roundtableDesk");
+        auto* signal = child<QLabel>(&panel, "roundtableDeskSignal");
+        QVERIFY(desk && signal && desk->isVisible());
+        QCOMPARE(signal->text(), QStringLiteral("—"));
+        panel.setOwnReading(-85, g_now);
+        panel.refreshNow();
+        QCOMPARE(signal->text(), QStringLiteral("S7"));
+        panel.readRoom(kOther);
+        QCOMPARE(signal->text(), QStringLiteral("—"));
+        panel.backToSlice();
+        QCOMPARE(signal->text(), QStringLiteral("S7"));
+        g_now += RoundtablePanel::kStaleReadingMs + 1;
+        panel.refreshNow();
+        QCOMPARE(signal->text(), QStringLiteral("—"));
+        panel.setOwnReading(-73, g_now);
+        panel.refreshNow();
+        QCOMPARE(signal->text(), QStringLiteral("S9"));
+        panel.setPausedForPast(true);
+        panel.refreshNow();
+        QCOMPARE(signal->text(), QStringLiteral("—"));
+        panel.setPausedForPast(false);
+        p.model.applyRoom(roomOf(kRoom, {turn(41, "unknown", {}, g_now, QJsonValue::Null)}, {}, {}));
+        settle();
+        auto* name = child<QLineEdit>(&panel, "roundtableTalkerNameInput");
+        QVERIFY(name && name->isVisible());
+        name->setText("W1NEW");
+        panel.refreshNow();
+        QCOMPARE(name->text(), QStringLiteral("W1NEW"));
+        p.model.applyRoom(roomOf(kRoom, {turn(42, "talking", {talker("me", "KG4VCF")},
+                                             g_now, QJsonValue::Null, true)}, {}, {}));
+        settle();
+        QVERIFY(!desk->isVisible());
+        auto* tx = child<QWidget>(&panel, "roundtableTxLine");
+        QVERIFY(tx && tx->isVisible());
+        QVERIFY(!child<QScrollArea>(&panel, "roundtableScroll")->isAncestorOf(tx));
+    }
+
+    void dockedRoomScrollsOnlyItsHistory()
+    {
+        const bool before = WorkspacePreview::enabled();
+        WorkspacePreview::setEnabledForTest(true);
+        const auto restore = qScopeGuard([before] { WorkspacePreview::setEnabledForTest(before); });
+        Posed p;
+        QJsonArray messages;
+        for (int i = 1; i <= 24; ++i) {
+            messages.append(message(i, "a", "W4ABC", QStringLiteral("Report %1").arg(i)));
+        }
+        p.model.applyRoom(talkingRoom(messages));
+        QWidget parent;
+        RoundtableApplet room(nullptr, &p.model, &parent);
+        RoundtableControlsApplet controls(nullptr, &p.model, &parent);
+        QWidget tx(&parent);
+        ContainerContentRegistry registry;
+        registry.attachSingleton("applet:TX", &tx);
+        registry.attachSingleton("applet:roundtable", &room);
+        registry.attachSingleton("applet:roundtable_controls", &controls);
+        ContainerDocument d;
+        d.id = "panels";
+        d.dockMode = DockMode::PanelDocked;
+        d.layout = ContentLayout::VerticalStack;
+        d.extensions["tabbedApplets"] = true;
+        d.contents = {registry.makeEntry("applet:TX"), registry.makeEntry("applet:roundtable"),
+                      registry.makeEntry("applet:roundtable_controls")};
+        QMenu menu;
+        ContainerContentHost host(registry);
+        host.setBannerMenu(&menu);
+        host.setContainerHeaderMode(HeaderMode::Hidden);
+        host.resize(416, 371);
+        host.reconcile(d);
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        host.revealApplet("applet:roundtable");
+        room.panel()->followSlice(0);
+        settle();
+        auto* outer = host.findChild<QScrollArea*>(QString(), Qt::FindDirectChildrenOnly);
+        auto* history = child<QScrollArea>(&room, "roundtableScroll");
+        auto* box = child<QPlainTextEdit>(&room, "roundtableBox");
+        QVERIFY(outer && history && box);
+        auto* desk = child<QWidget>(&room, "roundtableDesk");
+        auto* speaker = child<QLabel>(&room, "roundtableDeskSpeaker");
+        auto* signal = child<QLabel>(&room, "roundtableDeskSignal");
+        auto* toggle = child<QToolButton>(&room, "roundtableEarlierToggle");
+        auto* earlier = child<QWidget>(&room, "roundtableEarlier");
+        QVERIFY(desk && speaker && signal && toggle && earlier);
+        QVERIFY(desk->isVisible() && toggle->isVisible());
+        QCOMPARE(speaker->text(), QStringLiteral("W1TLK"));
+        QVERIFY(!history->isAncestorOf(desk));
+        QVERIFY(!earlier->isVisible());
+        room.panel()->setOwnReading(-73, g_now);
+        room.panel()->refreshNow();
+        settle();
+        QCOMPARE(signal->text(), QStringLiteral("S9"));
+        toggle->click();
+        settle();
+        QVERIFY(earlier->isVisible());
+        toggle->click();
+        settle();
+        QVERIFY(!earlier->isVisible());
+        box->setPlainText("draft");
+        // Allow for platforms with larger native scrollbars and controls.
+        const int shortHeight = qMax(246, host.height() - outer->viewport()->height()
+                                          + outer->widget()->minimumSizeHint().height());
+        for (const QSize size : {QSize(416, 371), QSize(368, shortHeight), QSize(288, 246), QSize(420, 590)}) {
+            host.resize(size);
+            settle();
+            QCOMPARE(outer->verticalScrollBar()->maximum(), 0);
+            QVERIFY(history->verticalScrollBar()->maximum() > 0);
+            QVERIFY(history->viewport()->height() > 0);
+            QVERIFY(box->isVisible() && controls.isVisible());
+            QCOMPARE(outer->horizontalScrollBar()->maximum(), 0);
+            const QPoint pinned = desk->mapTo(&host, QPoint());
+            QVERIFY(host.rect().contains(QRect(pinned, desk->size())));
+            const QPoint pos = box->mapTo(&host, QPoint());
+            auto* bar = history->verticalScrollBar();
+            bar->setValue(bar->value() == 0 ? bar->maximum() : 0);
+            settle();
+            QCOMPARE(box->mapTo(&host, QPoint()), pos);
+            QCOMPARE(desk->mapTo(&host, QPoint()), pinned);
+            QVERIFY(desk->isVisible());
+            QVERIFY(host.rect().contains(QRect(pos, box->size())));
+            QVERIFY(host.rect().contains(QRect(controls.mapTo(&host, QPoint()), controls.size())));
+        }
+        host.resize(416, 371);
+        settle();
+        room.createFloatingWindow();
+        settle();
+        QVERIFY(room.isPoppedOut());
+        QVERIFY(!desk->isVisible());
+        QVERIFY(!toggle->isVisible());
+        QVERIFY(earlier->isVisible());
+        QCOMPARE(room.panel()->minimumHeight(), 360);
+        room.dockFloatingWindow();
+        settle();
+        QVERIFY(!room.isPoppedOut());
+        QCOMPARE(outer->verticalScrollBar()->maximum(), 0);
+        host.revealApplet("applet:TX");
+        settle();
+        QVERIFY(room.isHidden());
+        host.revealApplet("applet:roundtable");
+        settle();
+        QCOMPARE(box->toPlainText(), "draft");
+        QVERIFY(desk->isVisible() && !earlier->isVisible());
+        QJsonObject quiet = talkingRoom(messages);
+        QJsonObject previous = quiet["now"].toArray().first().toObject();
+        previous["end"] = g_now;
+        quiet["earlier"] = QJsonArray{previous};
+        quiet["now"] = QJsonArray{};
+        p.model.applyRoom(quiet);
+        settle();
+        QCOMPARE(signal->text(), QStringLiteral("—"));
+        QVERIFY(!speaker->text().contains("W1TLK"));
+        QCOMPARE(texts(&room, QStringLiteral("roundtableReadingsTitle")),
+                 QStringList{QStringLiteral("LAST TURN · W1TLK")});
+        QCOMPARE(outer->verticalScrollBar()->maximum(), 0);
+        d.extensions["autoFit"] = false;
+        host.reconcile(d);
+        settle();
+        QCOMPARE(room.panel()->minimumHeight(), 360);
+        QVERIFY(outer->verticalScrollBar()->maximum() > 0);
+        d.extensions.remove("autoFit");
+        d.extensions.remove("tabbedApplets");
+        host.reconcile(d);
+        settle();
+        QCOMPARE(room.panel()->minimumHeight(), 360);
+    }
+
     void sectionsInOrder()
     {
         Posed p;
@@ -1394,6 +1668,70 @@ private slots:
         QVERIFY(child<QLabel>(&panel, QStringLiteral("roundtableConnectionLine"))->isVisible());
     }
 
+    void dockMessagesKeepTheLiveDeskAndComposer()
+    {
+        AppSettings::instance().setValue(QStringLiteral("Roundtable/MuteList"), QStringLiteral("N3XYZ"));
+        AppSettings::instance().remove(QStringLiteral("Roundtable/MessagesAlertColor"));
+        Posed p;
+        p.model.applyRoom(talkingRoom());
+        RoundtableApplet applet(nullptr, &p.model, nullptr);
+        applet.setCompactDock(true);
+        RoundtablePanel* panel = applet.panel();
+        panel->followSlice(0);
+        applet.resize(416, 371);
+        applet.show();
+        settle();
+        auto* desk = child<QWidget>(panel, "roundtableDesk");
+        auto* button = child<QPushButton>(panel, "roundtableDockMessages");
+        auto* box = child<QPlainTextEdit>(panel, "roundtableBox");
+        auto* signal = child<QLabel>(panel, "roundtableDeskSignal");
+        QVERIFY(desk && button && box && signal && button->isVisible());
+        const int compactHeight = box->height();
+        QSignalSpy arrived(panel, &RoundtablePanel::messageArrived);
+        QJsonArray messages{message(1, "me", "KG4VCF", "own"), message(2, "b", "N3XYZ", "muted")};
+        p.model.applyRoom(talkingRoom(messages));
+        settle();
+        QCOMPARE(arrived.size(), 0);
+        QVERIFY(!panel->messagesUnread());
+        messages.append(message(3, "a", "W4ABC", "hello"));
+        p.model.applyRoom(talkingRoom(messages));
+        QTRY_COMPARE(arrived.size(), 1);
+        QVERIFY(button->styleSheet().contains(QStringLiteral("#e8a33d")));
+
+        box->setPlainText(QStringLiteral("my draft"));
+        p.link.calls.clear();
+        button->click();
+        settle();
+        auto* chat = applet.findChild<RoundtableChatWindow*>();
+        QVERIFY(chat && chat->isVisible());
+        QVERIFY(!panel->messagesUnread());
+        QVERIFY(panel->isVisible() && desk->isVisible());
+        QVERIFY(!child<QWidget>(&applet, "roundtablePoppedNote")->isVisible());
+        QVERIFY(!child<QWidget>(chat, "roundtableDesk"));
+        QCOMPARE(child<QPlainTextEdit>(chat, "roundtableBox"), box);
+        QCOMPARE(box->toPlainText(), QStringLiteral("my draft"));
+        panel->setOwnReading(-73, g_now);
+        panel->refreshNow();
+        QCOMPARE(signal->text(), QStringLiteral("S9"));
+        messages.append(message(4, "a", "W4ABC", "again"));
+        p.model.applyRoom(talkingRoom(messages));
+        QTRY_VERIFY(panel->messagesUnread());
+        QTest::mouseClick(box->viewport(), Qt::LeftButton);
+        QVERIFY(!panel->messagesUnread());
+        button->click();
+        settle();
+        QCOMPARE(child<QPlainTextEdit>(panel, "roundtableBox"), box);
+        QCOMPARE(box->height(), compactHeight);
+        button->click();
+        settle();
+        QVERIFY(p.link.calls.isEmpty());
+        QTest::keyClick(box, Qt::Key_Return);
+        QCOMPARE(p.link.calls, QStringList{QStringLiteral("post %1 my draft").arg(kRoom)});
+        QVERIFY(box->toPlainText().isEmpty());
+        applet.closeChat(true);
+        QVERIFY(!applet.isChatOpen());
+    }
+
     // In the chat window (chat only) the top of the scroll is the oldest
     // message: keying leaves the messages where they were.
     void keyingLeavesTheChatWindowWhereItIs()
@@ -1410,13 +1748,15 @@ private slots:
         panel.followSlice(0);
         panel.show();
         settle();
-        panel.setChatOnly(true);
+        RoundtableChatWindow chat;
+        chat.takePanel(&panel);
+        chat.show();
         settle();
-        QScrollBar* bar = child<QScrollArea>(&panel, QStringLiteral("roundtableScroll"))->verticalScrollBar();
+        QScrollBar* bar = child<QScrollArea>(&chat, QStringLiteral("roundtableMessagesScroll"))->verticalScrollBar();
         QVERIFY(bar->maximum() > 0);
         QTRY_COMPARE(bar->value(), bar->maximum());
 
-        // You key: the room would show the readings of you, but it is hidden.
+        // Keying scrolls the room to its live readings, leaving chat alone.
         p.model.applyRoom(roomOf(kRoom,
                                  QJsonArray{turn(40, QStringLiteral("talking"),
                                                  QJsonArray{talker(QStringLiteral("me"), QStringLiteral("KG4VCF"))},
@@ -1426,6 +1766,76 @@ private slots:
         QVERIFY(panel.property("roundtableKeyed").toBool());
         QVERIFY(bar->value() > 0);
         QCOMPARE(bar->value(), bar->maximum());
+    }
+
+    // The chat window's zoom, as a browser's: the messages and the box grow
+    // and shrink in 10% steps between 70% and 200%, by its methods and by
+    // Ctrl with the wheel, the zoom is kept for the next window, and the
+    // panel goes back to its usual size in the container.
+    void theChatWindowZoomsItsMessages()
+    {
+        AppSettings::instance().remove(QLatin1String(RoundtableChatWindow::kTextScaleKey));
+        Posed p;
+        p.model.applyRoom(talkingRoom(QJsonArray{
+            message(1, QStringLiteral("a"), QStringLiteral("W4ABC"), QStringLiteral("one"))}));
+        RoundtablePanel panel(&p.model);
+        panel.followSlice(0);
+        RoundtableChatWindow chat;
+        chat.takePanel(&panel);
+        chat.show();
+        settle();
+        const auto textSize = [&chat]() {
+            return child<QLabel>(&chat, QStringLiteral("roundtableMessageText"))->styleSheet();
+        };
+        QVERIFY(textSize().contains(QStringLiteral("font-size: 12px")));
+        const int boxHeight = child<QPlainTextEdit>(&chat, QStringLiteral("roundtableBox"))->height();
+
+        chat.zoomIn();
+        chat.zoomIn();
+        settle();
+        QVERIFY(std::abs(chat.textScale() - 1.2) < 1e-6);
+        QVERIFY(std::abs(panel.textScale() - 1.2) < 1e-6);
+        QVERIFY(textSize().contains(QStringLiteral("font-size: 14px")));
+        QVERIFY(child<QPlainTextEdit>(&chat, QStringLiteral("roundtableBox"))->height() > boxHeight);
+        QCOMPARE(AppSettings::instance().value(QLatin1String(RoundtableChatWindow::kTextScaleKey)).toString(),
+                 QStringLiteral("1.2"));
+
+        // Ctrl with the wheel over the messages: a step for each notch, and
+        // half a notch twice is one.
+        QWidget* viewport = child<QScrollArea>(&chat, QStringLiteral("roundtableMessagesScroll"))->viewport();
+        const auto wheel = [viewport](int delta) {
+            QWheelEvent event(QPointF(10, 10), viewport->mapToGlobal(QPointF(10, 10)), QPoint(), QPoint(0, delta),
+                              Qt::NoButton, Qt::ControlModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(viewport, &event);
+        };
+        QSignalSpy seen(&chat, &RoundtableChatWindow::seen);
+        wheel(-120);
+        QCOMPARE(seen.size(), 1);
+        QVERIFY(std::abs(chat.textScale() - 1.1) < 1e-6);
+        wheel(60);
+        QVERIFY(std::abs(chat.textScale() - 1.1) < 1e-6);
+        wheel(60);
+        QVERIFY(std::abs(chat.textScale() - 1.2) < 1e-6);
+
+        // The ends hold.
+        for (int i = 0; i < 20; ++i) { chat.zoomIn(); }
+        QVERIFY(std::abs(chat.textScale() - RoundtableChatWindow::kMaxTextScale) < 1e-6);
+        for (int i = 0; i < 30; ++i) { chat.zoomOut(); }
+        QVERIFY(std::abs(chat.textScale() - RoundtableChatWindow::kMinTextScale) < 1e-6);
+        chat.resetZoom();
+        QVERIFY(std::abs(chat.textScale() - 1.0) < 1e-6);
+        settle();
+        QVERIFY(textSize().contains(QStringLiteral("font-size: 12px")));
+
+        // The next window opens at the zoom this one left.
+        chat.zoomIn();
+        RoundtableChatWindow next;
+        QVERIFY(std::abs(next.textScale() - 1.1) < 1e-6);
+
+        // Back in the container, the usual size.
+        QCOMPARE(chat.releasePanel(), &panel);
+        QVERIFY(std::abs(panel.textScale() - 1.0) < 1e-6);
+        AppSettings::instance().remove(QLatin1String(RoundtableChatWindow::kTextScaleKey));
     }
 
     void earlierTurnsAndName()

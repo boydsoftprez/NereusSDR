@@ -368,6 +368,9 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     // followed by the three, and one that did not sees today's descriptor.
     if (radioIdentityEntries) {
         updates.append(intEntry("hpsdrModel", static_cast<qint64>(hpsdrModel)));
+        if (manualRadioModel) {
+            updates.append(boolEntry("manualRadioModel", true));
+        }
         updates.append(intEntry("radioProtocol", radioProtocol));
         updates.append(stringEntry("radioAddress", radioAddress));
         updates.append(intEntry("radioHardwareVersion", radioHardwareVersion));
@@ -737,6 +740,7 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
     int stationCatEntries = 0;
     int radioSpeakerEntries = 0;
     int coreSpeakerEntries = 0;
+    int manualModelEntries = 0;
     int firmwareBetaEntries = 0;
     for (const MirrorUpdate& u : updates) {
         if (u.name == "firmwareBeta") {
@@ -1065,6 +1069,10 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
                         && raw < static_cast<qlonglong>(HPSDRModel::LAST)
                     ? static_cast<HPSDRModel>(raw) : HPSDRModel::FIRST;
             }
+        } else if (u.name == "manualRadioModel") {
+            caps.manualRadioModel = ++manualModelEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Bool && u.value.typeId() == QMetaType::Bool
+                && u.value.toBool();
         } else if (u.name == "radioProtocol") {
             caps.radioIdentityEntries = true;
             if (u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong) {

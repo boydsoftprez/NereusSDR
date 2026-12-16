@@ -32,6 +32,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-16: Someone's message lights the inspector's Messages with the
 //               chat window open and with it minimized; a click in the window
 //               puts the light out, and Messages brings a minimized window back
@@ -1662,21 +1664,21 @@ private slots:
         QVERIFY(!applet->isVisible());
         QVERIFY(open());
         QCOMPARE(panel->roomId(), viewed);
-        QVERIFY(panel->isChatOnly());
+        QVERIFY(panel->isChatDetached());
         auto* chat = p.window()->findChild<RoundtableChatWindow*>();
         QVERIFY(chat != nullptr && chat->isVisible());
         QVERIFY(chat->windowFlags().testFlag(Qt::WindowMinimizeButtonHint));
         QVERIFY(chat->windowFlags().testFlag(Qt::WindowMaximizeButtonHint));
         QVERIFY(button("roundtablePeekMessages")->isChecked());
-        QVERIFY(visibleChild<QWidget>(panel, QStringLiteral("roundtableHeader")) == nullptr);
-        QVERIFY(visibleChild<QWidget>(panel, QStringLiteral("roundtableReadings")) == nullptr);
-        QVERIFY(visibleChild<QWidget>(panel, QStringLiteral("roundtableEarlier")) == nullptr);
-        QVERIFY(visibleChild<QWidget>(panel, QStringLiteral("roundtableTalker")) == nullptr);
-        QVERIFY(visibleChild<QWidget>(panel, QStringLiteral("roundtableReadBar")) == nullptr);
-        auto* box = visibleChild<QPlainTextEdit>(panel, QStringLiteral("roundtableBox"));
+        QVERIFY(visibleChild<QWidget>(chat, QStringLiteral("roundtableHeader")) == nullptr);
+        QVERIFY(visibleChild<QWidget>(chat, QStringLiteral("roundtableReadings")) == nullptr);
+        QVERIFY(visibleChild<QWidget>(chat, QStringLiteral("roundtableEarlier")) == nullptr);
+        QVERIFY(visibleChild<QWidget>(chat, QStringLiteral("roundtableTalker")) == nullptr);
+        QVERIFY(visibleChild<QWidget>(chat, QStringLiteral("roundtableReadBar")) == nullptr);
+        auto* box = visibleChild<QPlainTextEdit>(chat, QStringLiteral("roundtableBox"));
         QVERIFY(box != nullptr);
         QVERIFY(!box->isEnabled());
-        QVERIFY(visibleChild<QWidget>(panel, QStringLiteral("roundtableMessages")) != nullptr);
+        QVERIFY(visibleChild<QWidget>(chat, QStringLiteral("roundtableMessages")) != nullptr);
         QCOMPARE(std::llround(slice->frequency()), 14200000LL);
         // Open on screen is not being read: someone's message lights Messages.
         const auto said = [&](int id) {
@@ -1689,7 +1691,7 @@ private slots:
         model->applyRoom(withMessages);
         QTRY_VERIFY_WITH_TIMEOUT(peek()->messagesUnread(), kWaitMs);
         // A click in the chat window: it has been read.
-        QTest::mouseClick(visibleChild<QWidget>(panel, QStringLiteral("roundtableMessages")), Qt::LeftButton);
+        QTest::mouseClick(visibleChild<QWidget>(chat, QStringLiteral("roundtableMessages")), Qt::LeftButton);
         QVERIFY(!peek()->messagesUnread());
         // Minimized, the same.
         chat->showMinimized();
@@ -1710,7 +1712,7 @@ private slots:
         settle();
         QVERIFY(open());
         QVERIFY(!chat->isVisible());
-        QVERIFY(!panel->isChatOnly());
+        QVERIFY(!panel->isChatDetached());
         QVERIFY(!button("roundtablePeekMessages")->isChecked());
         QCOMPARE(panel->roomId(), viewed);
         // Closing the inspector ends that read.
@@ -1854,12 +1856,12 @@ private slots:
         QVERIFY(!applet->isVisible());
         auto* ownChat = p.window()->findChild<RoundtableChatWindow*>();
         QVERIFY(ownChat != nullptr && ownChat->isVisible());
-        QVERIFY(panel->isChatOnly());
+        QVERIFY(panel->isChatDetached());
         QCOMPARE(panel->roomId(), mine);
         QVERIFY(!panel->isReading());
         button("roundtablePeekMessages")->click();
         QVERIFY(!ownChat->isVisible());
-        QVERIFY(!panel->isChatOnly());
+        QVERIFY(!panel->isChatDetached());
         hideApplet();
         ownFlag->roundtableLineButtonForTest()->click();
         QVERIFY(!open());
@@ -2364,7 +2366,7 @@ private slots:
         QVERIFY(!open());
         auto* menuChat = window->findChild<RoundtableChatWindow*>();
         QVERIFY(menuChat != nullptr && menuChat->isVisible());
-        QVERIFY(panel->isChatOnly());
+        QVERIFY(panel->isChatDetached());
         QCOMPARE(panel->roomId(), viewed);
         // The same row again closes the chat and ends the read.
         QVERIFY(click(viewed, Qt::RightButton));
@@ -2375,7 +2377,7 @@ private slots:
         settle();
         QVERIFY(!menuChat->isVisible());
         QVERIFY(!panel->isReading());
-        QVERIFY(!panel->isChatOnly());
+        QVERIFY(!panel->isChatDetached());
         QVERIFY(nothingMoved());
 
         // ── A fold lists in the inspector; a row opens that frequency; again closes ──

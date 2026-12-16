@@ -216,6 +216,9 @@
 //   2026-12-15 - Roundtable/MessagesAlertColor (the inspector's new-message
 //                color) stays each computer's. Brian Sutton (W4KZO),
 //                AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-16 - Roundtable/ChatWindowTextScale (the chat window's zoom)
+//                stays each computer's. Brian Sutton (W4KZO), AI-assisted via
+//                Claude Code / Opus 5.5.
 // =================================================================
 
 #include "core/settings/SettingsScope.h"
@@ -345,6 +348,8 @@ const Rule kExceptions[] = {
     { "Roundtable/ChatWindowGeometry", SettingsScope::OperatorLocal },
     // The color the inspector's Messages lights up in, an Appearance choice.
     { "Roundtable/MessagesAlertColor", SettingsScope::OperatorLocal },
+    // And how big it draws its messages (its zoom).
+    { "Roundtable/ChatWindowTextScale", SettingsScope::OperatorLocal },
 };
 
 // ---- 2. Prefixes ---------------------------------------------------------

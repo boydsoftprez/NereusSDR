@@ -20,20 +20,26 @@
 // ("You · 9 hear you"), then every reading of you; earlier turns and
 // messages wait below.
 //
-// The same panel sits in the right-column applet (RoundtableApplet), in
-// the pop-out window (RoundtableWindow), and in the chat window
-// (RoundtableChatWindow). setSplit() moves the messages and the box into
-// a right-hand column for the window's widest shape; setChatOnly() leaves
-// only the messages and the box; setPopped() makes Escape step back
-// through the window instead of leaving the panel.
+// The panel sits in the applet or the room window. Its one messages
+// column can sit beside the room (setSplit) or in a separate chat window
+// (setChatWindow). The room, subscription and draft stay with this panel.
 //
 // Every time it reads comes from RoundtableModel::nowMs(), so a test's
 // clock drives the ages, the stale rows and the 2-second marks.
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Pin the active turn above the auto-fitted dock history.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Fit the Roundtable history to a dedicated dock.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-15: messageArrived: someone else's new message in the room shown.
 //               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-16: setTextScale: the messages and the box drawn bigger or
+//               smaller (the chat window's zoom). Brian Sutton (W4KZO),
+//               AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-14: setChatOnly leaves the messages and the box.
 //   2026-12-02: Earlier turns and messages keep their unchanged rows; the
 //               band list's signature. J.J. Boyd (KG4VCF), AI-assisted via
@@ -109,6 +115,7 @@ public:
     /// `model` is not owned.
     explicit RoundtablePanel(RoundtableModel* model, QWidget* parent = nullptr);
     ~RoundtablePanel() override;
+    void setCompactHistory(bool compact);
 
     /// Shows the room this slice is in (or the empty state) and stops
     /// reading any other room.
@@ -148,14 +155,19 @@ public:
     /// shape), or under the room in the one scroll.
     void setSplit(bool split);
     bool isSplit() const { return m_split; }
-    /// The messages and the box only. The room around them stays built and
-    /// hidden, and comes back when this turns off.
-    void setChatOnly(bool chatOnly);
-    bool isChatOnly() const { return m_chatOnly; }
+    /// Lend the messages column to a window, or return it with nullptr.
+    void setChatWindow(QWidget* host);
+    bool isChatDetached() const { return m_chatDetached; }
+    void markMessagesSeen();
+    bool messagesUnread() const { return m_messagesUnread; }
     /// In its own window: no pop-out arrow, and Escape asks the window to
     /// step back (stepBackRequested) instead of leaving the panel.
     void setPopped(bool popped);
     bool isPopped() const { return m_popped; }
+    /// How big the messages and the box are drawn: 1 is their usual size.
+    /// The chat window zooms them; the room around them stays as it is.
+    void setTextScale(double scale);
+    double textScale() const { return m_textScale; }
 
     /// Moves the keyboard to the first earlier turn or message (Enter from
     /// the window's room list).
@@ -187,6 +199,8 @@ signals:
     /// Someone else wrote in the room shown, after it first showed: not your
     /// own message and not a muted station's. Shown or hidden, it is heard.
     void messageArrived(const QString& roomId);
+    void messagesRequested();
+    void messagesSeen();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -215,6 +229,8 @@ private:
     int roomWidth() const;
     void fitReadBar();
     void refitToWidth();
+    void buildDesk(QWidget* main);
+    void updateDesk(const QJsonObject& room, const QJsonObject& turn);
     void rebuildTalker(const QJsonObject& room);
     void rebuildReadings(const QJsonObject& room);
     void rebuildEarlier(const QJsonObject& room);
@@ -226,7 +242,8 @@ private:
     void updatePills();
     void checkOnScreen();
     void placeMessages();
-    void applyChatOnly();
+    void updateMessagesButton();
+    void updateBoxHeight();
     void scrollMessagesToEnd();
     bool messagesAtEnd() const;
     QScrollArea* messagesScroll() const;
@@ -269,8 +286,16 @@ private:
     qint64 m_ownReadingMs = 0;
     QString m_shownId;
     bool m_split = false;
-    bool m_chatOnly = false;
+    bool m_chatDetached = false;
+    bool m_messagesUnread = false;
+    QHBoxLayout* m_dockActions = nullptr;
+    QPushButton* m_messagesButton = nullptr;
     bool m_popped = false;
+    double m_textScale = 1.0;
+    // A size in px at textScale().
+    int textPx(int px) const;
+    // Buttons in a message row (Show, Unmute, ⋯) at textScale().
+    QString textFontRule() const;
 
     // Per room: the message ids already in view when the room first
     // showed, the ones that arrived since (blue edge, "new"), and when each
@@ -326,6 +351,14 @@ private:
     bool m_pausedForPast = false;
     QWidget* m_txLine = nullptr;
     QWidget* m_talker = nullptr;
+    bool m_compactHistory = false;
+    QWidget* m_desk = nullptr;
+    QLabel* m_deskStatus = nullptr;
+    QLabel* m_deskSpeaker = nullptr;
+    QLabel* m_deskGrid = nullptr;
+    QLabel* m_deskSignal = nullptr;
+    QLabel* m_deskTime = nullptr;
+    QToolButton* m_earlierToggle = nullptr;
     QWidget* m_readings = nullptr;
     QWidget* m_earlier = nullptr;
     QWidget* m_messages = nullptr;
@@ -358,6 +391,7 @@ private:
     QHash<qint64, KeptRow> m_turnRows;
     QPointer<QWidget> m_messagesBody;
     QPointer<QLabel> m_historyStatus;
+    QPointer<QLabel> m_messagesCap;
     QPointer<QLabel> m_messagesTally;
     QPointer<QLabel> m_noMessages;
     QHash<qint64, KeptRow> m_keptMessageRows;

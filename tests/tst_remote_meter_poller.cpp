@@ -1,5 +1,6 @@
 // no-port-check: NereusSDR-original remote meter wiring regressions.
 // Modification history (NereusSDR):
+//   2026-12-16: J.J. Boyd (KG4VCF) with OpenAI Codex. Separate dial and station power ranges.
 //   2026-09-25: iPhone app plan Task 39 (D14, R-IOS-13): a remote window's
 //               transmit meters from the Core's `txState`, and the ones it
 //               does not send shown disabled with the reason. J.J. Boyd
@@ -28,6 +29,7 @@
 #include "gui/SMeterWidget.h"
 #include "gui/meters/MeterPoller.h"
 #include "gui/meters/MeterWidget.h"
+#include "gui/meters/PowerMeterReference.h"
 #include "gui/meters/MeterItem.h"
 #include "core/StepAttenuatorController.h"
 #include "core/session/TransmitStateFacade.h"
@@ -44,6 +46,13 @@ using namespace NereusSDR;
 class TestRemoteMeterPoller : public QObject {
     Q_OBJECT
 private slots:
+    void redPitayaDialDoesNotChangeTheStationRating()
+    {
+        QCOMPARE(meterReferenceWattsFor(HPSDRModel::REDPITAYA), 200);
+        QCOMPARE(paMaxWattsFor(HPSDRModel::REDPITAYA), 10);
+        QCOMPARE(meterReferenceWattsFor(HPSDRModel::ANAN_G2E), paMaxWattsFor(HPSDRModel::ANAN_G2E));
+    }
+
     // A bar such as MIC shows the peak as its main value and the average
     // beside it. From a Core at txReadingsVersion 3 the peak is disabled
     // with the reason and the average reads; at 4 each reads its own value.

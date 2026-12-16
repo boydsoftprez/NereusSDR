@@ -1,10 +1,10 @@
 // Modification history (NereusSDR):
-//   2026-12-15 - setShowRxPassband(): hide the RX passband shading and its filter edge
-//                lines. Brian Sutton (W4KZO),
-//                AI-assisted via Anthropic Claude Code.
 //   2026-12-13 - roundtableInspectorSpot takes the inspector's width, which
 //                its grip zooms. Brian Sutton (W4KZO), AI-assisted via Claude
 //                Code / Opus 5.5.
+//   2026-12-15 - setShowRxPassband(): hide the RX passband shading and its filter edge
+//                lines. Brian Sutton (W4KZO),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-12 - #864. Retire pending local rows on a diversity switch.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-02 - overlayDynamicUploadsForTest() and

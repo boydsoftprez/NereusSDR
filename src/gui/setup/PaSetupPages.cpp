@@ -2947,7 +2947,15 @@ void PaValuesPage::refreshPaReadings()
     const QString unavailable = tr("Unavailable");
     m_paCurrentPresent = readings.paCurrentAmps.has_value();
     m_paTempPresent = readings.paTemperatureCelsius.has_value();
-    const auto dcVolts = readings.paVolts ? readings.paVolts : readings.supplyVolts;
+    const auto row = radio->paRowVolts();
+    const auto dcVolts = row.volts ? row.volts : readings.supplyVolts;
+    const bool isDrain = row.volts.has_value() && !row.supply;
+    // Supply and PA drain have independent ranges. Never compare them
+    // in the same peak/min history after a fallback or reconnection.
+    if (dcVolts && (!m_supplyPresent || m_voltageIsDrain != isDrain)) {
+        m_supplyPeakMin.reset(*dcVolts);
+    }
+    m_voltageIsDrain = isDrain;
     m_supplyPresent = dcVolts.has_value();
     if (m_paCurrentPresent) {
         m_paCurrentCurrent = *readings.paCurrentAmps;

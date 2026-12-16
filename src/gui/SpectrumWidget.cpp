@@ -8,12 +8,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-12-15 - DisplayShowRxPassband (default on) gates the RX passband fill and
-//                filter edge lines in drawSliceMarker(). Brian Sutton (W4KZO),
-//                AI-assisted via Anthropic Claude Code.
+//   2026-12-16: J.J. Boyd (KG4VCF) with OpenAI Codex. Honor hidden passband hit targets.
 //   2026-12-13 - roundtableInspectorSpot lines the inspector up by the width
 //                it is drawn at. Brian Sutton (W4KZO), AI-assisted via Claude
 //                Code / Opus 5.5.
+//   2026-12-15 - DisplayShowRxPassband (default on) gates the RX passband fill and
+//                filter edge lines in drawSliceMarker(). Brian Sutton (W4KZO),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-12 - Keep the clicked fold's rooms through inspector relayout.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Round the visual notch depth before subtraction.
@@ -12437,7 +12438,7 @@ static constexpr int kDssShadowSlices = 8;
 QVector<SpectrumWidget::DssShadowBand> SpectrumWidget::buildDssShadowBands() const
 {
     QVector<DssShadowBand> out;
-    if (!m_threeDSliceDepth || m_bandwidthHz <= 0.0) {
+    if (!m_showRxPassband || !m_threeDSliceDepth || m_bandwidthHz <= 0.0) {
         return out;
     }
 
@@ -13114,13 +13115,15 @@ void SpectrumWidget::drawForeignMarkers(QPainter& p, const QRect& specRect, cons
         const QColor colour = m.color.isValid() ? m.color : QColor(0x00, 0xd4, 0xff);
         p.setBrush(Qt::NoBrush);
 
-        // Passband edges: dashed grey, no fill.
-        QPen edges(edgeGrey, 1.0, Qt::DashLine);
-        p.setPen(edges);
-        p.drawLine(xLo, specRect.top(), xLo, specBottom);
-        p.drawLine(xLo, wfRect.top(), xLo, wfRect.bottom());
-        p.drawLine(xHi, specRect.top(), xHi, specBottom);
-        p.drawLine(xHi, wfRect.top(), xHi, wfRect.bottom());
+        if (m_showRxPassband) {
+            // Passband edges: dashed grey, no fill.
+            QPen edges(edgeGrey, 1.0, Qt::DashLine);
+            p.setPen(edges);
+            p.drawLine(xLo, specRect.top(), xLo, specBottom);
+            p.drawLine(xLo, wfRect.top(), xLo, wfRect.bottom());
+            p.drawLine(xHi, specRect.top(), xHi, specBottom);
+            p.drawLine(xHi, wfRect.top(), xHi, wfRect.bottom());
+        }
 
         if (x < specRect.left() || x > specRect.right()) {
             continue;
@@ -16463,6 +16466,8 @@ SpectrumWidget::receiverGrabAt(int mx, int my, const QRect& specRect) const
             && std::abs(mx - centerX) <= kReceiverCenterGrabPx) {
             return ReceiverGrab{ReceiverGrabPart::Tune, g};
         }
+        // With the overlay hidden, only the visible centre strip is a grab target.
+        if (!m_showRxPassband) { continue; }
         const int edge = receiverEdgeHitAtPixel(mx, loX, hiX, kReceiverEdgeGrabPx,
                                                 kReceiverMinBodyPx);
         if (edge != 0) {

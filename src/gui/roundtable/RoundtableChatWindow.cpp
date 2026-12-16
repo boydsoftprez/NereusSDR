@@ -6,6 +6,9 @@
 // See RoundtableChatWindow.h.
 //
 // =================================================================
+// Modification history (NereusSDR):
+//   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 
 #include "gui/roundtable/RoundtableChatWindow.h"
 
@@ -18,12 +21,21 @@
 #include <QCloseEvent>
 #include <QEvent>
 #include <QGuiApplication>
+#include <QKeySequence>
 #include <QScreen>
+#include <QShortcut>
+#include <QWheelEvent>
 #include <QVBoxLayout>
+
+#include <algorithm>
+#include <cmath>
 
 namespace NereusSDR {
 
 namespace {
+
+// One mouse-wheel notch (QWheelEvent::angleDelta).
+constexpr int kWheelNotch = 120;
 
 QString groundColor()
 {
@@ -66,32 +78,55 @@ RoundtableChatWindow::RoundtableChatWindow(QWidget* parent)
     setAttribute(Qt::WA_StyledBackground, true);
     setStyleSheet(QStringLiteral("QWidget#roundtableChatWindow { background: %1; }").arg(groundColor()));
     setMinimumSize(320, 360);
-    // Input to the panel's widgets does not reach this window: watch for it.
-    qApp->installEventFilter(this);
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     resize(kDefaultWidth, kDefaultHeight);
+
+    // The zoom this computer left it at.
+    bool ok = false;
+    const double saved = AppSettings::instance().value(QLatin1String(kTextScaleKey)).toString().toDouble(&ok);
+    if (ok && std::isfinite(saved)) {
+        m_textScale = std::clamp(saved, kMinTextScale, kMaxTextScale);
+    }
+    // As a browser's. Ctrl is Cmd on macOS. Each key once: a key two
+    // shortcuts share is ambiguous and neither fires.
+    const auto keysFor = [](QKeySequence::StandardKey standard, const QKeySequence& extra) {
+        QList<QKeySequence> keys = QKeySequence::keyBindings(standard);
+        if (!keys.contains(extra)) {
+            keys.append(extra);
+        }
+        return keys;
+    };
+    auto* bigger = new QShortcut(this);
+    bigger->setKeys(keysFor(QKeySequence::ZoomIn, QKeySequence(Qt::CTRL | Qt::Key_Equal)));
+    connect(bigger, &QShortcut::activated, this, &RoundtableChatWindow::zoomIn);
+    auto* smaller = new QShortcut(this);
+    smaller->setKeys(keysFor(QKeySequence::ZoomOut, QKeySequence(Qt::CTRL | Qt::Key_Minus)));
+    connect(smaller, &QShortcut::activated, this, &RoundtableChatWindow::zoomOut);
+    auto* usual = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_0), this);
+    connect(usual, &QShortcut::activated, this, &RoundtableChatWindow::resetZoom);
+    // Ctrl with the wheel over the messages reaches their scroll area, not
+    // this window: watch for it.
+    qApp->installEventFilter(this);
 }
 
-RoundtableChatWindow::~RoundtableChatWindow() = default;
+RoundtableChatWindow::~RoundtableChatWindow()
+{
+    releasePanel();
+}
 
 void RoundtableChatWindow::takePanel(RoundtablePanel* panel)
 {
-    if (panel == nullptr) {
+    if (!panel || panel == m_panel) {
         return;
     }
-    if (panel == m_panel) {
-        panel->setChatOnly(true);
-        retitle();
-        return;
-    }
+    releasePanel();
     m_panel = panel;
-    panel->setParent(this);
-    layout()->addWidget(panel);
-    panel->setChatOnly(true);
-    panel->show();
+    panel->setChatWindow(this);
+    panel->setTextScale(m_textScale);
+    connect(panel, &QObject::destroyed, this, &QWidget::hide);
     connect(panel, &RoundtablePanel::shownRoomChanged, this, &RoundtableChatWindow::retitle);
     retitle();
 }
@@ -103,9 +138,9 @@ RoundtablePanel* RoundtableChatWindow::releasePanel()
         return nullptr;
     }
     disconnect(panel, nullptr, this, nullptr);
-    layout()->removeWidget(panel);
-    panel->setChatOnly(false);
-    panel->setParent(nullptr);
+    panel->setTextScale(1.0);
+    panel->setChatWindow(nullptr);
+    m_wheelZoom = 0;
     m_panel = nullptr;
     setWindowTitle(QStringLiteral("Roundtable"));
     return panel;
@@ -134,6 +169,48 @@ void RoundtableChatWindow::showAtSavedGeometry()
     show();
     raise();
     activateWindow();
+}
+
+void RoundtableChatWindow::setTextScale(double scale)
+{
+    // On the 10% steps, so repeated steps land on 1.0 again.
+    const double stepped = std::round(std::clamp(scale, kMinTextScale, kMaxTextScale) / kTextScaleStep)
+                         * kTextScaleStep;
+    if (std::abs(stepped - m_textScale) < 1e-6) {
+        return;
+    }
+    m_textScale = stepped;
+    AppSettings::instance().setValue(QLatin1String(kTextScaleKey), QString::number(m_textScale, 'f', 1));
+    if (m_panel != nullptr) {
+        m_panel->setTextScale(m_textScale);
+    }
+}
+
+bool RoundtableChatWindow::eventFilter(QObject* watched, QEvent* event)
+{
+    const QEvent::Type type = event->type();
+    if ((type != QEvent::MouseButtonPress && type != QEvent::KeyPress && type != QEvent::Wheel)
+        || !watched->isWidgetType() || static_cast<QWidget*>(watched)->window() != this) {
+        return QWidget::eventFilter(watched, event);
+    }
+    emit seen();
+    if (type == QEvent::Wheel) {
+        auto* wheel = static_cast<QWheelEvent*>(event);
+        if (wheel->modifiers().testFlag(Qt::ControlModifier)) {
+            // A step for each notch: a trackpad sends many small deltas.
+            m_wheelZoom += wheel->angleDelta().y();
+            while (m_wheelZoom >= kWheelNotch) {
+                m_wheelZoom -= kWheelNotch;
+                zoomIn();
+            }
+            while (m_wheelZoom <= -kWheelNotch) {
+                m_wheelZoom += kWheelNotch;
+                zoomOut();
+            }
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void RoundtableChatWindow::saveGeometryNow()
@@ -165,29 +242,12 @@ void RoundtableChatWindow::changeEvent(QEvent* event)
     }
 }
 
-bool RoundtableChatWindow::eventFilter(QObject* watched, QEvent* event)
-{
-    switch (event->type()) {
-    case QEvent::MouseButtonPress:
-    case QEvent::Wheel:
-    case QEvent::KeyPress:
-        if (watched->isWidgetType() && static_cast<QWidget*>(watched)->window() == this) {
-            emit seen();
-        }
-        break;
-    default:
-        break;
-    }
-    return QWidget::eventFilter(watched, event);
-}
-
 void RoundtableChatWindow::closeEvent(QCloseEvent* event)
 {
     saveGeometryNow();
     event->accept();
-    // The application's quit sweep and close() from code are not
-    // spontaneous: the window only hides and keeps the panel. The close
-    // box puts it back.
+    // A programmatic close during the quit sweep only hides this window.
+    // The operator's close box returns the messages to the room.
     if (event->spontaneous()) {
         emit dockRequested();
     }

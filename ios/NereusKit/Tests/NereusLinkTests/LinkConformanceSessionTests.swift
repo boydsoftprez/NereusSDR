@@ -190,7 +190,7 @@ import Testing
             #expect(ids.contains(id), "\(id)")
         }
         #expect(LinkFeatures.app == ["deviceAuth": 1, "sessionHolder": 1, "remoteTx": 1,
-                                     "setupDescription": 30, "settingsHygiene": 2, "radioAntennaRows": 2, "vax": 1, "txEqCurve": 2,
+                                     "setupDescription": 31, "settingsHygiene": 2, "radioAntennaRows": 2, "vax": 1, "txEqCurve": 2,
                                   "diversityPattern": 1, "diversityControl": 1, "logCategoryList": 1, "radioModels": 1, "band2m": 1, "coreAddresses": 1,
                                   "radeStatus": 1, "stationTciSettings": 1, "txInhibitReason": 1, "alexLpf": 1, "mediaDirect": 1,
                                   "sliceAccess": 3, "cfcProfile": 1, "paProfiles": 1,

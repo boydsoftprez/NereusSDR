@@ -11,16 +11,19 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-12-15 - The Roundtable inspector's Messages lights up when someone
-//                writes in its frequency's chat, the chat window open or not,
-//                and goes out when the operator uses the chat window
-//                (noteRoundtableMessageArrived, chatSeen).
-//                Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-16 - Separate dial scale and PA rating. J.J. Boyd with OpenAI Codex.
+//   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - The Roundtable inspector's grip zooms it: a resize lines it
 //                up again by its new width (updateRoundtableInspectorSpot),
 //                and each workspace profile keeps its own size
 //                (setScaleWorkspace). Brian Sutton (W4KZO), AI-assisted via
 //                Claude Code / Opus 5.5.
+//   2026-12-15 - The Roundtable inspector's Messages lights up when someone
+//                writes in its frequency's chat, the chat window open or not,
+//                and goes out when the operator uses the chat window
+//                (noteRoundtableMessageArrived, chatSeen).
+//                Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-12 - Bind the audio tools to this window's RX and slice control.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Reset only the affected diversity display input.
@@ -1754,6 +1757,7 @@ warren@wpratt.com
 #include "meters/ItemGroup.h"
 #include "meters/LEDItem.h"
 #include "meters/MeterPoller.h"
+#include "meters/PowerMeterReference.h"
 #include "meters/VfoDisplayItem.h"  // 3M-1c L.3 — TX badge routing
 #include "meters/DialItem.h"
 #include "meters/TextOverlayItem.h"
@@ -8150,10 +8154,14 @@ void MainWindow::scheduleBandZoomRestore(const QString& panId)
         auto* sw = m_panStack->spectrum(panId);
         auto* slice = sliceForPan(panId);
         if (!sw || !slice || sw->zoomPreset() != SpectrumWidget::ZoomPreset::None) { return; }
-        const int stream = slice->streamIndex();
-        if (stream < 0 || !panShowsStream(panId, stream)
-            || m_radioModel->streamSampleRateHz(stream) <= 0
-            || !m_radioModel->bandPlanManager().bandViewEdgesHz(slice->frequency())
+        // A remote window has no local stream pool. Its pan takes the
+        // sample rate from the Core's spectrum context (#891).
+        if (m_radioModel->ownsLocalDsp()) {
+            const int stream = slice->streamIndex();
+            if (stream < 0 || !panShowsStream(panId, stream)
+                || m_radioModel->streamSampleRateHz(stream) <= 0) { return; }
+        }
+        if (!m_radioModel->bandPlanManager().bandViewEdgesHz(slice->frequency())
             || !restoredBandZoom(panId, slice->frequency())) { return; }
         sw->restoreBandZoom(slice->frequency());
     });
@@ -8932,6 +8940,10 @@ void MainWindow::syncRoundtableMessagesButton()
     const bool on = m_roundtableApplet && m_roundtableApplet->isChatOpen() && panel
         && panel->roomId() == m_roundtablePeekContext;
     m_roundtablePeek->setMessagesOpen(on);
+    if (m_roundtablePeek->isOpen() && !m_roundtablePeek->showsFold()) {
+        m_roundtablePeek->setMessagesUnread(panel && panel->roomId() == m_roundtablePeekContext
+                                            && panel->messagesUnread());
+    }
 }
 
 void MainWindow::noteRoundtableMessageArrived(const QString& roomId)
@@ -8947,6 +8959,9 @@ void MainWindow::openRoundtableMessages(const QString& context)
 {
     RoundtablePanel* panel = m_roundtableApplet ? m_roundtableApplet->panel() : nullptr;
     if (!panel || !m_roundtableApplet || context.isEmpty()) { return; }
+    if (panel->roomId() == context) {
+        panel->markMessagesSeen();
+    }
     // The same frequency's Messages turns the chat off, or brings a minimized one back.
     if (m_roundtableApplet->isChatOpen() && panel->roomId() == context) {
         if (m_roundtableApplet->isChatMinimized()) {
@@ -8972,7 +8987,7 @@ void MainWindow::openRoundtableMessages(const QString& context)
     } else if (viewing && context != m_roundtablePeekContext) {
         viewRoundtableFrequency(pan, context);
         if (!m_roundtablePeek || !m_roundtablePeek->isOpen()) { return; }
-    } else if (!viewing) {
+    } else if (!viewing && panel->roomId() != context) {
         m_roundtablePeekOpening = true;
         panel->readRoom(context);
         m_roundtablePeekOpening = false;
@@ -12111,12 +12126,11 @@ void MainWindow::buildUI()
     // top MeterPanel BarItem stack ships with a 0-120 W default that
     // makes HL2 (5 W) a sliver and ANAN-G2-1K (1000 W) saturate.  When
     // the active radio changes, ask every MeterWidget to rescale its
-    // PowerBar / PowerScale pair to the new SKU's PA ceiling.  Same
-    // paMaxWattsFor() helper TxApplet uses for its RF Pwr HGauge so
-    // both meter surfaces share a single source of truth.
+    // PowerBar / PowerScale pair to the model's dial range. The TX
+    // gauge and the station catalog retain the hardware PA rating.
     auto rescaleAllPowerMeters = [this]() {
         const HPSDRModel m = m_radioModel->hardwareProfile().model;
-        const int maxW     = paMaxWattsFor(m);
+        const int maxW     = meterReferenceWattsFor(m);
         if (m_meterPoller) { m_meterPoller->rescalePowerMeters(maxW); }
         for (ContainerWidget* c : m_containerManager->allContainers()) {
             for (MeterWidget* mw : c->findChildren<MeterWidget*>()) {
@@ -12546,7 +12560,7 @@ void MainWindow::buildUI()
         return ContainerSourceAdapter::reading(m_radioModel, context,
             windowRxSlice(!ContainerSourceAdapter::followsSelectedRx(context)), binding, ready, extended, cachedMaxBin, containerSessionId());
     });
-    m_meterPoller->rescalePowerMeters(paMaxWattsFor(m_radioModel->hardwareProfile().model));
+    m_meterPoller->rescalePowerMeters(meterReferenceWattsFor(m_radioModel->hardwareProfile().model));
     m_containerManager->setPreviewPoller(m_meterPoller);
     connect(m_containerManager,&ContainerManager::previewPresentationRequested,this,[this](MeterWidget* meter,const QJsonObject& context){
         for(auto* item:meter->items()) {
@@ -12574,7 +12588,7 @@ void MainWindow::buildUI()
     connect(m_containerManager, &ContainerManager::meterReadyForPolling, this, [this](MeterWidget* meter) {
         if (!meter || !m_meterPoller) { return; }
         if (!m_containerManager->workspaceStore()) { m_meterPoller->addTarget(meter); }
-        meter->rescalePowerMeters(paMaxWattsFor(m_radioModel->hardwareProfile().model));
+        meter->rescalePowerMeters(meterReferenceWattsFor(m_radioModel->hardwareProfile().model));
     });
     // Shared GUI cadence also advances clocks/MMIO and previews while offline;
     // cache readiness above keeps every disconnected radio reading unavailable.
@@ -14754,6 +14768,10 @@ void MainWindow::populateDefaultMeter()
     // Roundtable tab.
     m_roundtableApplet = new RoundtableApplet(m_radioModel);
     panel->addApplet(m_roundtableApplet);
+    connect(m_roundtableApplet, &RoundtableApplet::chatOpened, this, [this]() {
+        m_roundtablePeekMessages = true;
+        syncRoundtableMessagesButton();
+    });
     connect(m_roundtableApplet, &RoundtableApplet::chatClosed, this, [this](bool keepReading) {
         if (m_shuttingDown || !m_roundtableApplet) { return; }
         m_roundtablePeekMessages = keepReading;

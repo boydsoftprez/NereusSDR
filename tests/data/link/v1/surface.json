@@ -196,6 +196,11 @@
             "value": 14
         },
         {
+            "kind": "bool",
+            "name": "manualRadioModel",
+            "value": true
+        },
+        {
             "kind": "i64",
             "name": "radioProtocol",
             "value": 1
@@ -11027,11 +11032,19 @@
                 "scope": "operatorLocal"
             },
             {
+                "key": "Roundtable/InspectorScale",
+                "scope": "operatorLocal"
+            },
+            {
                 "key": "Roundtable/ChatWindowGeometry",
                 "scope": "operatorLocal"
             },
             {
                 "key": "Roundtable/MessagesAlertColor",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/ChatWindowTextScale",
                 "scope": "operatorLocal"
             }
         ],
@@ -11046,6 +11059,7 @@
             "ConnectionTargets/",
             "RemoteVax/",
             "RemoteRigctld/",
+            "Roundtable/InspectorScale/",
             "SpotCollector",
             "Wsjtx"
         ],

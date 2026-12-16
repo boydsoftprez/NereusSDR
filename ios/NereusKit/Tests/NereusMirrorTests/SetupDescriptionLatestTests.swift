@@ -52,9 +52,9 @@ import Testing
 
     // MARK: What the phone asks for
 
-    @Test func thePhoneAsksForThirtyAndReadsEachCategoryAtTheCoresVersion() {
-        #expect(SetupDescription.highestVersion == 30)
-        #expect(LinkFeatures.app["setupDescription"] == 30)
+    @Test func thePhoneAsksForThirtyOneAndReadsEachCategoryAtTheCoresVersion() {
+        #expect(SetupDescription.highestVersion == 31)
+        #expect(LinkFeatures.app["setupDescription"] == 31)
         #expect(LinkFeatures.app["radioSpeaker"] == 1)
         #expect(LinkFeatures.app["radioMic"] == 1)
         #expect(LinkFeatures.app["cfcProfile"] == 1)
@@ -72,8 +72,8 @@ import Testing
             "audio": [14: 3, 15: 15, 16: 15, 17: 15, 18: 15, 19: 15, 21: 15, 22: 15, 23: 15, 24: 24, 25: 25, 26: 25, 27: 25, 28: 25],
             "diagnostics": [15: 15, 16: 15, 17: 15, 18: 15, 19: 15, 21: 15, 22: 15, 24: 15, 25: 15, 26: 15, 27: 15, 28: 15],
             "appearance": [15: 12, 22: 12, 24: 12, 25: 12, 26: 12, 27: 27, 28: 27],
-            "display": [15: 12, 22: 12, 24: 12, 25: 12, 26: 26, 27: 26, 28: 28, 29: 29, 30: 29],
-            "general": [1: 1, 2: 2, 15: 3, 22: 3, 24: 3, 25: 3, 26: 3, 27: 3, 28: 3, 29: 3, 30: 30],
+            "display": [15: 12, 22: 12, 24: 12, 25: 12, 26: 26, 27: 26, 28: 28, 29: 29, 30: 29, 31: 31],
+            "general": [1: 1, 2: 2, 15: 3, 22: 3, 24: 3, 25: 3, 26: 3, 27: 3, 28: 3, 29: 3, 30: 30, 31: 30],
             "test": [29: 3, 30: 3],
         ]
         for (category, caps) in expected {
@@ -82,9 +82,9 @@ import Testing
                         "\(category) at \(cap)")
             }
         }
-        #expect(SetupDescriptionFeed.projectedVersion(maximum: 31, category: "pa") == nil)
-        #expect(SetupDescriptionFeed.projectedVersion(maximum: 31, category: "audio") == nil)
-        #expect(SetupDescriptionFeed.projectedVersion(maximum: 31, category: "general") == nil)
+        #expect(SetupDescriptionFeed.projectedVersion(maximum: 32, category: "pa") == nil)
+        #expect(SetupDescriptionFeed.projectedVersion(maximum: 32, category: "audio") == nil)
+        #expect(SetupDescriptionFeed.projectedVersion(maximum: 32, category: "general") == nil)
     }
 
     // MARK: Reading the rows

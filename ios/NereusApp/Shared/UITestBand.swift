@@ -231,7 +231,7 @@ enum UITestBand {
           + (bandSelect ? [.init(ordinal: 13, name: PanSheetModel.bandSelectCapability, value: .i64(1))] : [])
           + (bandStack == nil ? [] : [.init(ordinal: 14, name: BandStack.capability, value: .i64(1))])
           + (recordings == nil ? [] : [.init(ordinal: 16, name: RecordingsClient.capabilityName, value: .i64(3))])
-          + (general == nil ? [] : [.init(ordinal: 4, name: "setupDescriptionVersion", value: .i64(30)),
+          + (general == nil ? [] : [.init(ordinal: 4, name: "setupDescriptionVersion", value: .i64(31)),
                                     .init(ordinal: 15, name: "transmitSettingsVersion", value: .i64(9))]))))
         if let bandStack {
             mirror.apply(.objectCreate(LinkMessage.ObjectCreate(key: BandStack.objectKey, className: "BandStackFacade",
@@ -532,10 +532,10 @@ enum UITestBand {
         return "notch.add at \(centre), \(width), \(slice)"
     }
 
-    /// What a Core that describes Display at version 29 offers, as the
+    /// What a Core that describes Display at version 31 offers, as the
     /// Display pill's tests deliver it.
     private static let displayCapabilities: [LinkMessage.PropertyEntry] = [
-        .init(ordinal: 4, name: "setupDescriptionVersion", value: .i64(29)),
+        .init(ordinal: 4, name: "setupDescriptionVersion", value: .i64(31)),
         .init(ordinal: 5, name: "remoteMediaVersion", value: .i64(1)),
         .init(ordinal: 6, name: "remoteWidebandDisplayVersion", value: .i64(1)),
         .init(ordinal: 7, name: "displayExtrasVersion", value: .i64(4)),

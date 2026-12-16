@@ -9,7 +9,7 @@
 //   as the Core's table. J.J. Boyd (KG4VCF), AI tooling Claude Code / Opus 5.5.
 // 2026-12-14: Roundtable/ChatWindowGeometry (the desktop chat window's size) is
 //   each device's own, as the Core's table. Brian Sutton (W4KZO), AI-assisted via Claude Code.
-// 2026-12-15: Roundtable/MessagesAlertColor (the desktop inspector's new-message color) is
+// 2026-12-16: Roundtable/MessagesAlertColor and Roundtable/ChatWindowTextScale are
 //   each device's own, as the Core's table. Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 
 /// Whether a setting key is kept by the Core (station-scoped, proxied to
@@ -66,8 +66,10 @@ public enum SettingsScope: Sendable, Equatable {
         Rule(text: "Roundtable/PanelOpensOn", scope: .operatorLocal),
         Rule(text: "Roundtable/FirstRunSeen", scope: .operatorLocal),
         Rule(text: "Roundtable/WindowGeometry", scope: .operatorLocal),
+        Rule(text: "Roundtable/InspectorScale", scope: .operatorLocal),
         Rule(text: "Roundtable/ChatWindowGeometry", scope: .operatorLocal),
         Rule(text: "Roundtable/MessagesAlertColor", scope: .operatorLocal),
+        Rule(text: "Roundtable/ChatWindowTextScale", scope: .operatorLocal),
         Rule(text: "Roundtable/SignalFormat", scope: .operatorLocal),
     ]
 
@@ -91,6 +93,7 @@ public enum SettingsScope: Sendable, Equatable {
         Rule(text: "PskReporter", scope: .station),
         Rule(text: "FreeDv", scope: .station),
         // The Core runs Roundtable, so its answers are the Core's.
+        Rule(text: "Roundtable/InspectorScale/", scope: .operatorLocal),
         Rule(text: "Roundtable", scope: .station),
         // WSJT-X and SpotCollector listen on the computer they run on, so
         // each device keeps its own (link 8; parity Task 19).

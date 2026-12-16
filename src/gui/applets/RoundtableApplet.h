@@ -17,6 +17,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Fit the Roundtable history to a dedicated dock.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-15: chatSeen: the operator is reading the chat window.
 //               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-16: the panel pauses while the slice plays the past
@@ -73,6 +77,7 @@ public:
     QString appletTitle() const override { return QStringLiteral("Roundtable"); }
     bool canFloat() const override { return true; }
     void syncFromModel() override;
+    void setCompactDock(bool compact);
     QWidget* createFloatingWindow() override;
     void dockFloatingWindow() override;
 
@@ -86,7 +91,7 @@ public:
     bool isChatMinimized() const;
     /// Shows the panel's messages in their own window. A minimized window is restored.
     void openChat();
-    /// Puts the panel back in the applet. `keepReadingInPanel` leaves a room it
+    /// Returns the messages to the panel. `keepReadingInPanel` leaves a room it
     /// was reading on screen in the container; otherwise the owner may end it.
     void closeChat(bool keepReadingInPanel);
     RoundtableModel* roundtable() const { return m_roundtable; }
@@ -112,11 +117,11 @@ public:
 signals:
     /// The panel's Settings: open Roundtable's settings.
     void settingsRequested();
+    void chatOpened();
     /// The chat window closed, or Messages turned it off. `keepReadingInPanel`
     /// is the container taking the room back.
     void chatClosed(bool keepReadingInPanel);
-    /// The operator is reading the chat window: it came to the front, or was
-    /// clicked, scrolled or typed in.
+    /// The operator acknowledged an unread message in the dock or chat window.
     void chatSeen();
 
 private:
@@ -150,6 +155,7 @@ private:
     QMetaObject::Connection m_sliceMode;
     QMetaObject::Connection m_sliceMeter;
     std::function<void(const QUrl&)> m_urlOpener;
+    bool m_compactDock = false;
     bool m_webLinkPending = false;
     bool m_tuning = false;
     // The followed slice's live frequency while it plays the past; 0 when live.

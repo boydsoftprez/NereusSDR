@@ -106,7 +106,7 @@ import Testing
 
     @Test func malformedCategoryAndUnknownVersionAreRejected() {
         #expect(throws: SetupDescription.ParseError.self) { try SetupDescription.parse(json: "{") }
-        #expect(throws: SetupDescription.ParseError.self) { try SetupDescription.parse(json: document(control("sample.main.one"), version: 31)) }
+        #expect(throws: SetupDescription.ParseError.self) { try SetupDescription.parse(json: document(control("sample.main.one"), version: 32)) }
     }
 
     @Test func commandSourcesStayTypedAndUnknownSourcesDisable() throws {

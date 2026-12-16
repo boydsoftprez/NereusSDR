@@ -1744,13 +1744,14 @@ bool isDevicesSettingsKey(const QString& key)
 constexpr const char* kCatalogKey = "catalog";
 
 constexpr const char* kSetupDescriptionKey = "setup";
-// The highest Setup description version the Core sends (30: General's
+// The highest Setup description version the Core sends (31: Display's
+// RX Passband overlay; 30: General's
 // Filters page with Limit filter edges to sidebands; 29: the accepted
 // eight Display pages and scoped picture controls; 28: Display's FFT
 // sizing rows and the averaging times from 1 ms; 27: Appearance's Trace
 // Color row beside Fill Color; 26: Display's Waterfall Defaults level gates
 // and the allOf form of enabledWhen).
-constexpr int kSetupDescriptionCap = 30;
+constexpr int kSetupDescriptionCap = 31;
 
 bool isSetupDescriptionMessage(const SessionMessage& message)
 {
@@ -15973,6 +15974,11 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             const HardwareProfile& profile = m_radioModel->hardwareProfile();
             caps.hpsdrModel = profile.caps != nullptr ? profile.model : HPSDRModel::FIRST;
             const RadioInfo& radio = m_radioModel->currentRadioInfo();
+            // The saved choice can already be for the next connection.
+            caps.manualRadioModel = caps.radioConnected && !caps.macAddress.isEmpty()
+                && radio.macAddress == caps.macAddress && radio.modelOverride != HPSDRModel::FIRST
+                && radio.modelOverride == caps.hpsdrModel
+                && peerDeclares(transport, QByteArrayLiteral("manualRadioModel"), 1);
             if (!radio.macAddress.isEmpty()) {
                 caps.radioProtocol = static_cast<int>(radio.protocol);
                 caps.radioAddress = radio.address.isNull() ? QString()
