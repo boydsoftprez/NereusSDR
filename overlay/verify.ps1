@@ -91,6 +91,15 @@ Check-Contains "src/gui/meters/TextOverlayItem.cpp" "fitSwapFont" "TextOverlay f
 Check-Contains "src/gui/meters/TextOverlayItem.cpp" "m_fitTextToItem" "TextOverlay fit-to-item paint branch"
 Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "setFitTextToItem(true)" "WaveNode face per-item fit"
 
+# --- Container width anchor (WD5Y overlay) -----------------------------------
+Check-Contains "src/gui/containers/ContainerWidget.h" "setAnchorWidthPx" "container width anchor setter"
+Check-Contains "src/gui/containers/ContainerWidget.h" "m_anchorWidthPx" "container width anchor field"
+Check-Contains "src/gui/containers/ContainerWidget.cpp" "Anchor width (fixed)" "container menu width anchor"
+Check-Contains "src/gui/containers/ContainerWidget.cpp" "applyWidthSizing" "container width anchor sizing"
+Check-Contains "src/gui/containers/ContainerManager.cpp" "anchorWidthPx" "container width anchor persistence"
+Check-Contains "src/gui/containers/ContainerManager.cpp" "widthAnchorRequested" "container width anchor wiring"
+Check-Contains "src/gui/containers/ContainerSettingsDialog.cpp" "containerAnchorWidth" "Container Settings width anchor"
+
 # --- VFO / CPU / GPU --------------------------------------------------------
 Check-Contains "src/gui/widgets/VfoWidget.cpp" "FrequencyDigitsLabel" "VFO per-digit toggle"
 Check-Contains "src/gui/widgets/VfoWidget.cpp" "followWheelDigit" "VFO wheel-digit follow"
@@ -140,7 +149,9 @@ if (-not $patches) {
                           "Helpers/WaveNodeAnvelinaTuneBypass",
                           "updateWaveNodeExciterProtect", "waveNodeSwrProtectEngaged",
                           "setWaveNodeExciterBlocked", "m_waveNodeExciterBlocked",
-                          "setFitTextToItem", "fitSwapFont", "m_fitTextToItem")) {
+                          "setFitTextToItem", "fitSwapFont", "m_fitTextToItem",
+                          "setAnchorWidthPx", "applyWidthSizing", "anchorWidthPx",
+                          "containerAnchorWidth")) {
         $checks++
         if (-not $all.Contains($needle)) {
             $failures.Add("overlay patch series lacks '$needle'")
@@ -155,6 +166,8 @@ if (-not $patches) {
     Check-Contains "overlay\patches\0009-models-and-core.patch" "setWaveNodeExciterBlocked" "Anvelina exciter gate in group 0009"
     Check-Contains "overlay\patches\0003-wavenode.patch" "setFitTextToItem" "per-item fit enable in group 0003"
     Check-Contains "overlay\patches\0010-meters-and-presets.patch" "fitSwapFont" "per-item fit font in group 0010"
+    Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "containerAnchorWidth" "width anchor settings in group 0002"
+    Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "applyWidthSizing" "width anchor sizing in group 0002"
 }
 
 if ($failures.Count -eq 0) {

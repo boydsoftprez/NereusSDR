@@ -11,6 +11,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-15 - WD5Y overlay: width anchor for a panel-docked container in
+//                 a Top or Bottom strip. anchorWidthPx / setAnchorWidthPx /
+//                 setWidthAnchored hold a fixed width (min = max) along the
+//                 strip; the other pallets in the strip flex. Also the
+//                 independent WaveNode face text fit (TextOverlayItem) is
+//                 documented in overlay/INVENTORY.md. J.J. Boyd (KG4VCF),
+//                 AI-assisted via DeepSeek.
 //   2026-12-06 - beginStyleBatch / endStyleBatch: a reconcile sets each
 //                 container's style sheet once, not once per setter.
 //                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude
@@ -370,6 +377,18 @@ public:
     bool isPinOnTop() const { return m_pinOnTop; }
     void setPinOnTop(bool pin);
 
+    // --- Width anchor (docked strips) ---
+    // WD5Y: a fixed width for this pallet in its edge strip. Anchored, the
+    // strip's splitter keeps this container's width when a divider is dragged
+    // and the other pallets take up the change; unanchored containers flex to
+    // fill the strip. Horizontal strips (Top/Bottom) use it as the width along
+    // the strip. 0 disables. Saved as config "anchorWidthPx".
+    int anchorWidthPx() const { return m_anchorWidthPx; }
+    bool isWidthAnchored() const { return m_anchorWidthPx > 0; }
+    void setAnchorWidthPx(int px);
+    // Capture the current width (on) or clear the anchor (off).
+    void setWidthAnchored(bool on);
+
     // --- Container Properties ---
     QColor backgroundColor() const {return m_backgroundColor;}
     void setBackgroundColor(const QColor& color);
@@ -644,6 +663,9 @@ signals:
     void waveNodePanelStyleRequested(const QString& style);
     void waveNodeTempUnitRequested(const QString& unit);
     void helperArrangeRequested(bool enabled);
+    // WD5Y overlay: the width anchor was pinned or cleared from the
+    // container menu. The manager saves anchorWidthPx in the workspace.
+    void widthAnchorRequested(bool on);
     void dockedMoved();
     void dockModeChanged(DockMode mode);
     void titleBarVisibilityChanged(bool visible);
@@ -694,6 +716,9 @@ private:
     // the colour when the user chose one, an invalid colour for the default.
     void publishUserBackground();
     void updateChrome();
+    // WD5Y overlay: applies the width floor, or the fixed width when this
+    // container is anchored in a Top/Bottom strip.
+    void applyWidthSizing();
     void updateWorkspaceChrome();
     void buildWorkspaceHeader();
     void placeWorkspaceOverlays();
@@ -753,6 +778,7 @@ private:
     QString m_id;
     int m_rxSource{1};
     int m_contentMinimumWidth{0};
+    int m_anchorWidthPx{0};           // WD5Y overlay: fixed width in a strip
     int m_frameInset{0};              // border width the content is held inside
     bool m_freeSizing{false};
     bool m_edgeMovesOffered{true};

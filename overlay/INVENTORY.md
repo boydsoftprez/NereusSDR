@@ -122,6 +122,7 @@ history. This inventory is the feature map used by the overlay.
 | Divider lock | `EdgeDockStrip.*`, `ContainerManager.*` | Lock strip dividers |
 | Container locks | `ContainerManager.*`, `ContainerWidget.*`, `MainWindow.*` | Lock all containers, all items, or both |
 | Minimum Set/Reset | `ContainerSettingsDialog.*`, `ContainerManager.*` | Orientation-aware guarded minimum, persisted |
+| Width anchor (fixed) | `ContainerWidget.*`, `ContainerManager.*`, `ContainerSettingsDialog.*` | WD5Y: one Top/Bottom strip pallet keeps a fixed width while the other pallets flex. Set from the container menu's **Anchor width (fixed)** or the same checkbox in Container Settings; saved as config `anchorWidthPx`. Patch group `0002`. |
 | Main-panel pallets | `ContainerManager.*`, `HelperContent.*` | Pallet arrangement, stable helper pane sizes |
 | Group fill / child widths | `ContainerManager.*` | Horizontal/vertical fill and persisted extents |
 | Memories | `FrequencyMemoryStore.*`, `MainWindow.*` | Frequency memories menu and store |
@@ -228,6 +229,15 @@ Do not remove or reword these while syncing upstream:
   `legacyGeometryEdited`) must keep resizing buttons, text and background
   panels independently; widening the pallet must not enlarge text past its
   row. Do not remove the fit opt-in or the Arrange corner grip.
+- **Width anchor (group 0002):** `ContainerWidget::setAnchorWidthPx`,
+  `ContainerWidget::setWidthAnchored`, `ContainerWidget::applyWidthSizing`,
+  `m_anchorWidthPx`, the **Anchor width (fixed)** container-menu action,
+  `widthAnchorRequested`, the `anchorWidthPx` workspace config key, and
+  `m_anchorWidthCheck` / `containerAnchorWidth` in Container Settings. A
+  Top/Bottom strip pallet with an anchor keeps min = max so QSplitter holds
+  its width and the other pallets take up the change. Do not drop the anchor
+  on reconcile or replace it with a plain minimum width; other containers must
+  stay flexible.
 
 ## Updating from J.J. Boyd
 

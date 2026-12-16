@@ -9,6 +9,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-15 - WD5Y overlay: m_anchorWidthCheck, the width anchor for a
+//                 container in a Top or Bottom strip (the same switch as the
+//                 container menu). J.J. Boyd (KG4VCF), AI-assisted via
+//                 DeepSeek.
 //   2026-12-13 - Per-meter ANAN menu and focused settings.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - PR 677 review fix wave (I1, I2, settings M7): paste keeps
@@ -369,6 +373,8 @@ private:
     QCheckBox* m_tabbedApplets = nullptr;
     QCheckBox*   m_autoHeightCheck{nullptr};
     QCheckBox*   m_fillHeightCheck{nullptr};
+    // WD5Y overlay: the width anchor for a Top/Bottom strip pallet.
+    QCheckBox*   m_anchorWidthCheck{nullptr};
     QCheckBox*   m_hidesWhenRxNotUsedCheck{nullptr};
     QCheckBox*   m_noControlsCheck{nullptr};
     QCheckBox*   m_highlightCheck{nullptr};

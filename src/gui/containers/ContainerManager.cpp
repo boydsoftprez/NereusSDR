@@ -7,6 +7,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-15 - WD5Y overlay: a container's width anchor (config
+//                 "anchorWidthPx") is applied on reconcile, saved on commit
+//                 and written at once from the container menu. J.J. Boyd
+//                 (KG4VCF), AI-assisted via DeepSeek.
 //   2026-12-07 - setTransmitting lays the edge strips out again (content
 //                 hints and strip layout, under the reconcile guard): a
 //                 container shown only on transmit or only on receive opens
@@ -2305,6 +2309,31 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
                     }
                 }
             });
+            // WD5Y overlay: the container menu's width anchor. Saved at once
+            // as config "anchorWidthPx"; refused, the pallet returns to the
+            // width the workspace has.
+            connect(c, &ContainerWidget::widthAnchorRequested, this, [this, id = d.id](bool on) {
+                auto draft = m_store->snapshot();
+                int saved = 0;
+                int wanted = 0;
+                for (auto& value : draft.containers) {
+                    if (value.id != id) { continue; }
+                    saved = value.config.value(QStringLiteral("anchorWidthPx")).toInt(0);
+                    if (on) {
+                        if (ContainerWidget* view = container(id)) { wanted = view->anchorWidthPx(); }
+                        if (wanted > 0) { value.config[QStringLiteral("anchorWidthPx")] = wanted; }
+                        else { value.config.remove(QStringLiteral("anchorWidthPx")); }
+                    } else {
+                        value.config.remove(QStringLiteral("anchorWidthPx"));
+                    }
+                }
+                if (wanted != saved
+                    && commitWorkspace(draft, draft.revision).status != CommitStatus::Saved) {
+                    if (ContainerWidget* view = container(id)) {
+                        view->setAnchorWidthPx(saved);
+                    }
+                }
+            });
             connect(c, &ContainerWidget::headerModeRequested, this,
                     [this, id = d.id](HeaderMode mode) {
                         auto draft = m_store->snapshot();
@@ -2478,7 +2507,12 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
                 if (const auto* contentHost = this->contentHost(c->id())) {
                     wantedFloor = qMax(wantedFloor, contentHost->contentMinimumWidth());
                 }
-                if (c->minimumWidth() < wantedFloor) {
+                // WD5Y overlay: an anchored pallet sets min = max itself and
+                // already raises that fixed width to the content floor, so a
+                // plain minimum raise here would fight its maximum.
+                const bool anchoredHere = c->isWidthAnchored() && c->isPanelDocked()
+                    && (c->dockEdge() == DockEdge::Top || c->dockEdge() == DockEdge::Bottom);
+                if (!anchoredHere && c->minimumWidth() < wantedFloor) {
                     c->setMinimumWidth(wantedFloor);
                 }
                 c->setMinimumHeight(cfgMinH);
@@ -2519,6 +2553,9 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             c->setBorder(d.config.value(QLatin1String(ContainerWidget::kBorderConfigKey)).toBool(false));
             c->setBorderColor(QColor(d.config.value("borderColor").toString())); c->setNoControls(d.config.value("noControls").toBool(false));
             c->setPinOnTop(d.config.value("pinOnTop").toBool(false));
+            // WD5Y overlay: fixed width in a Top/Bottom strip (0 = flex).
+            // Applied after setDockEdge, because only those strips can anchor.
+            c->setAnchorWidthPx(d.config.value(QStringLiteral("anchorWidthPx")).toInt(0));
             c->endStyleBatch();
         }
         propertiesNs += part.nsecsElapsed();
@@ -6362,6 +6399,12 @@ void ContainerManager::saveState()
             d.config[QLatin1String(ContainerWidget::kBorderConfigKey)] = c->hasBorder();
             d.config.remove(QStringLiteral("border"));  // the old key, never drawn (kBorderConfigKey)
             d.config["pinOnTop"] = c->isPinOnTop();
+            // WD5Y overlay: the width anchor, kept while it is set.
+            if (c->isWidthAnchored()) {
+                d.config[QStringLiteral("anchorWidthPx")] = c->anchorWidthPx();
+            } else {
+                d.config.remove(QStringLiteral("anchorWidthPx"));
+            }
             if (c->borderColor().isValid()) {
                 d.config["borderColor"] = c->borderColor().name(QColor::HexRgb);
             } else {

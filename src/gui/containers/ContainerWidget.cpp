@@ -7,6 +7,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-15 - WD5Y overlay: width anchor for a panel-docked container in
+//                 a Top or Bottom strip. applyWidthSizing, setAnchorWidthPx
+//                 and setWidthAnchored pin min = max so the other pallets
+//                 flex; the container menu gains "Anchor width (fixed)".
+//                 J.J. Boyd (KG4VCF), AI-assisted via DeepSeek.
 //   2026-12-03 - The QRZ fold is remembered with the container. The saved
 //                 place stays the expanded card. Brian Sutton (W4KZO),
 //                 AI-assisted via xAI Grok.
@@ -1119,6 +1124,22 @@ void ContainerWidget::contextMenuEvent(QContextMenuEvent *event)
         menu.addAction(isFloating() ? tr("Return") : tr("Pop Out"), this, [this] { m_btnFloat->click(); });
     }
     menu.addAction(tr("Container Settingsâ€¦"), this, [this] { emit settingsRequested(); });
+    // WD5Y overlay: pin this pallet's width in a Top/Bottom strip. QSplitter
+    // keeps a child whose minimum and maximum are equal, so the other pallets
+    // take up a divider drag and this one holds its width. ContainerManager
+    // saves the width in the workspace as config "anchorWidthPx".
+    if (isPanelDocked()
+        && (m_dockEdge == DockEdge::Top || m_dockEdge == DockEdge::Bottom)) {
+        QAction* anchor = menu.addAction(tr("Anchor width (fixed)"));
+        anchor->setCheckable(true);
+        anchor->setChecked(isWidthAnchored());
+        anchor->setToolTip(
+            tr("Keep this pallet's width; the other pallets in the strip resize to fit."));
+        connect(anchor, &QAction::triggered, this, [this](bool on) {
+            setWidthAnchored(on);
+            emit widthAnchorRequested(isWidthAnchored());
+        });
+    }
     if (m_helperKind == QLatin1String("helper.wavenode")) {
         auto* meters = menu.addMenu(tr("WaveNode meters"));
         const auto addStyle = [this, meters](const QString& text, const QString& style) {
@@ -1226,11 +1247,70 @@ void ContainerWidget::setContentMinimumWidth(int width)
     // edge strip or floating window holding the container then keeps the
     // content whole, and the 260 px floor still applies.
     m_contentMinimumWidth = qMax(0, width);
-    const int minimum = qMax(kMinContainerWidth, m_contentMinimumWidth);
-    if (minimumWidth() != minimum) {
-        setMinimumWidth(minimum);
+    // WD5Y overlay: an anchored container keeps its fixed width, raised to
+    // the content floor when the content needs more room.
+    applyWidthSizing();
+}
+
+// --- WD5Y overlay: width anchor -------------------------------------------
+// A panel-docked container in a Top or Bottom strip can hold a fixed width.
+// QSplitter honours the child's minimum and maximum, so min = max keeps this
+// pallet at its width while a divider drag resizes the other pallets.
+// Left/Right strips are vertical (their width is the strip thickness), so the
+// anchor is offered only where width is the along-strip extent.
+void ContainerWidget::applyWidthSizing()
+{
+    const bool alongStrip = isPanelDocked()
+        && (m_dockEdge == DockEdge::Top || m_dockEdge == DockEdge::Bottom);
+    int floor = qMax(kMinContainerWidth, m_contentMinimumWidth);
+    floor = qMax(floor, property("userMinWidth").toInt());
+    if (alongStrip && m_anchorWidthPx > 0) {
+        if (m_anchorWidthPx < floor) {
+            m_anchorWidthPx = floor;
+        }
+        const int fixed = m_anchorWidthPx;
+        // Relax the maximum before moving the minimum, so the two never cross
+        // in the wrong order (Qt warns when min > max).
+        if (maximumWidth() != QWIDGETSIZE_MAX) {
+            setMaximumWidth(QWIDGETSIZE_MAX);
+        }
+        if (minimumWidth() != fixed) {
+            setMinimumWidth(fixed);
+        }
+        if (maximumWidth() != fixed) {
+            setMaximumWidth(fixed);
+        }
+        return;
+    }
+    if (maximumWidth() != QWIDGETSIZE_MAX) {
+        setMaximumWidth(QWIDGETSIZE_MAX);
+    }
+    if (minimumWidth() != floor) {
+        setMinimumWidth(floor);
     }
 }
+
+void ContainerWidget::setAnchorWidthPx(int px)
+{
+    const int wanted = qMax(0, px);
+    if (m_anchorWidthPx == wanted) {
+        applyWidthSizing();
+        return;
+    }
+    m_anchorWidthPx = wanted;
+    applyWidthSizing();
+}
+
+void ContainerWidget::setWidthAnchored(bool on)
+{
+    if (!on) {
+        setAnchorWidthPx(0);
+        return;
+    }
+    // Capture the width the operator sees now as the fixed width.
+    setAnchorWidthPx(qMax(kMinContainerWidth, width()));
+}
+// --- end WD5Y overlay: width anchor ---------------------------------------
 
 void ContainerWidget::setContent(QWidget* widget)
 {
@@ -1410,8 +1490,9 @@ void ContainerWidget::setDockMode(DockMode mode)
     m_dockMode = mode;
 
     // Enforce minimum width in all dock modes so the applets are always usable.
-    // Never below what the content needs either (JJ, 2026-10-08).
-    setMinimumWidth(qMax(kMinContainerWidth, m_contentMinimumWidth));
+    // Never below what the content needs either (JJ, 2026-10-08). WD5Y: an
+    // anchored Top/Bottom pallet keeps its fixed width instead.
+    applyWidthSizing();
 
     if (m_groupHeader) {
         // Workspace preview: a free or floating container covers whatever
