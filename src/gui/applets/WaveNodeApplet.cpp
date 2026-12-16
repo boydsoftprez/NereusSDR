@@ -11,6 +11,7 @@
 #include "gui/containers/ThetisContainerFile.h"
 #include "gui/meters/MeterItem.h"
 #include "gui/meters/MeterWidget.h"
+#include "gui/meters/TextOverlayItem.h"
 
 #include <QContextMenuEvent>
 #include <QCoreApplication>
@@ -630,6 +631,14 @@ void WaveNodeApplet::rebuild()
                     // Moving the meter carries its caption; the caption itself
                     // can still be dragged independently.
                     item->setProperty("legacyMovePartner", captionId);
+                }
+            }
+            // The face's text rows fit their own boxes: resizing a text item in
+            // Arrange mode resizes its text, and widening the pallet never
+            // grows text past the row. Other containers keep Thetis scaling.
+            if (entry.typeId == QLatin1String("TEXTOVERLAY")) {
+                if (auto* overlay = qobject_cast<TextOverlayItem*>(item)) {
+                    overlay->setFitTextToItem(true);
                 }
             }
             m_canvas->addItem(item);

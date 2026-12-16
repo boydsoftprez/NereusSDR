@@ -521,6 +521,31 @@ QFont TextOverlayItem::swapFont(bool tx, const QPaintDevice* device, int widgetW
     return device ? WorkspacePreview::readableFont(font, device) : WorkspacePreview::readableFont(font);
 }
 
+// NereusSDR: fit-to-item text, opted in per item by the WaveNode face. The
+// selected line is scaled to the item's own rectangle instead of the shared
+// canvas width, so resizing a text item changes its text size and a wider
+// pallet never grows the text past its row. The item's height is the ceiling
+// for one line; fitObjectText shrinks it further until it fits both the box
+// width and height, keeping the workspace's readable minimum.
+QFont TextOverlayItem::fitSwapFont(bool tx, QPaintDevice* device, const QRect& rect,
+                                   const QString& text) const
+{
+    QFont font(tx ? m_fontFamily2 : m_fontFamily1);
+    font.setBold(tx ? m_fontBold2 : m_fontBold1);
+    font.setItalic(tx ? m_fontItalic2 : m_fontItalic1);
+    font.setUnderline(tx ? m_fontUnderline2 : m_fontUnderline1);
+    font.setStrikeOut(tx ? m_fontStrikeout2 : m_fontStrikeout1);
+    // Keep the record's relative size as a weight around the face's nominal
+    // 10 pt: the item's own box sets the scale, a smaller stored size leaves
+    // margin (the temperature rows, 7-9), and a larger one simply fills the
+    // box. fitObjectText then shrinks the line until it fits the box.
+    const double fontSize = tx ? m_fontSize2 : m_fontSize1;
+    const double weight = std::clamp(fontSize / 10.0, 0.35, 1.0);
+    const double requested = std::max(1.0, static_cast<double>(rect.height()) * weight);
+    return fitObjectText(font, requested, text, QRectF(rect), false,
+                         Qt::TextSingleLine, device);
+}
+
 TextOverlayItem::SwapLine TextOverlayItem::swapLine(int widgetW, int widgetH) const
 {
     SwapLine line;
@@ -571,6 +596,31 @@ void TextOverlayItem::paintSwap(QPainter& p, int widgetW, int widgetH)
         measured = 0.0;
         return;
     }
+
+    // NereusSDR: fit-to-item rows (the WaveNode face) draw the selected line
+    // across the item's own rectangle, single line and centred. The font is
+    // sized from the item box, so resizing the text item resizes the text and
+    // a wider pallet no longer overflows the rows.
+    if (m_fitTextToItem) {
+        line.font = fitSwapFont(tx, p.device(), rect, line.text);
+        const QFontMetricsF fitted(line.font, p.device());
+        measured = fitted.horizontalAdvance(line.text);
+        p.save();
+        p.setClipRect(rect);
+        if (line.fillBack) {
+            p.fillRect(rect, line.backColour);
+        }
+        p.setFont(line.font);
+        p.setPen(line.colour);
+        const QRectF box(rect);
+        const QString shown = fitted.horizontalAdvance(line.text) <= box.width()
+            ? line.text
+            : fitted.elidedText(line.text, Qt::ElideRight, box.width());
+        p.drawText(box, Qt::AlignCenter | Qt::TextSingleLine | Qt::TextDontClip, shown);
+        p.restore();
+        return;
+    }
+
     line.font = swapFont(tx, p.device(), widgetW);
 
     // plotText: left and top aligned at the point, measured size
