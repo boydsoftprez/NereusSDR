@@ -599,6 +599,27 @@ private slots:
         QCOMPARE(box->toPlainText(), QStringLiteral("original context draft"));
     }
 
+    void rapidTuningDefersOnlyEarlierTurns()
+    {
+        Posed p;
+        p.link.frequency = true;
+        p.model.applyRooms({{QStringLiteral("frequencyVersion"), 1}, {QStringLiteral("rooms"), p.model.rooms()}});
+        RoundtablePanel panel(&p.model);
+        panel.followSlice(2);
+        panel.setSliceContext(14230000, QStringLiteral("usb"));
+        auto* earlier = child<QWidget>(&panel, QStringLiteral("roundtableEarlier"));
+        QVERIFY(earlier);
+        panel.setSliceContext(14230100, QStringLiteral("usb"));
+        QVERIFY(!earlier->isHidden());
+        for (int hz = 14230200; hz <= 14232000; hz += 100) {
+            panel.setSliceContext(hz, QStringLiteral("usb"));
+            QCOMPARE(panel.roomId(), QStringLiteral("frequency:usb-%1").arg(hz));
+            QVERIFY(earlier->isHidden());
+        }
+        QTRY_VERIFY(!earlier->isHidden());
+        QCOMPARE(panel.roomId(), QStringLiteral("frequency:usb-14232000"));
+    }
+
     void refusedAutomaticFrequencyReadWaitsForExplicitRetry()
     {
         Posed p;

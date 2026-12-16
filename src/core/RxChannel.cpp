@@ -2502,9 +2502,8 @@ void RxChannel::setShiftFrequency(double offsetHz)
 #ifdef HAVE_WDSP
     // From Thetis radio.cs:1419-1420 [v2.10.3.15]: both calls use the same
     // sign, and both fire on EVERY RXOsc change, including a change back to
-    // zero. Thetis has no run gate at all: SetRXAShiftRun appears nowhere in
-    // its Console tree, so the gate below is NereusSDR-original and now
-    // covers only the run flag.
+    // zero. Like Thetis, keep the oscillator running at zero offset so
+    // bypassing it cannot discard the accumulated phase.
     //
     // The two frequency pushes used to sit inside the else of an
     // if (std::abs(offsetHz) < 0.5) branch, so returning to zero skipped
@@ -2521,15 +2520,12 @@ void RxChannel::setShiftFrequency(double offsetHz)
     // in here, which equals frequencyHz - centreHz at
     // SliceStreamAllocator.cpp:70.
     runKeyed(laneParameter("setShiftFrequency"), 0, [this, offsetHz]() {
-        SetRXAShiftFreq(m_channelId, offsetHz);
+        SetRXAShiftFreqSmooth(m_channelId, offsetHz);
         RXANBPSetShiftFrequency(m_channelId, offsetHz);
         // Written here, next to the call it mirrors, and not up beside
         // m_shiftOffsetHz: notchShiftHz() exists to say whether the push above
         // really happened.
         m_notchShiftHz.store(offsetHz, std::memory_order_release);
-        // No offset: disable shift for efficiency. The run flag is the only
-        // thing the magnitude gate still controls.
-        SetRXAShiftRun(m_channelId, std::abs(offsetHz) < 0.5 ? 0 : 1);
     });
 #else
     m_notchShiftHz.store(offsetHz, std::memory_order_release);

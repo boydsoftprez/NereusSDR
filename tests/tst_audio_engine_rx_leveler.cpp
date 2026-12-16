@@ -381,6 +381,40 @@ private slots:
     // A retune starts the leveler over: the gain it had for the last
     // frequency lets go at the release rate. A meter tick with no retune
     // leaves it alone.
+    void smallRetunesPreserveContinuousAudio()
+    {
+        Rig rig;
+        rig.engine->masterMixForTest().setSlewUpFrames(480);
+        auto* slice = rig.radio->sliceById(rig.id);
+        slice->setRxLevelerMode(RxLevelerMode::Off);
+        const double base = slice->frequency();
+        std::vector<float> tone(kFrames * 2);
+        // Exactly 20 cycles per block, so every boundary is phase continuous.
+        for (int i = 0; i < kFrames; ++i) {
+            tone[2 * i] = tone[2 * i + 1] = float(0.1 * std::sin(40 * kPi * i / kFrames));
+        }
+        auto capture = [&] {
+            const auto before = rig.speakers->buffer().size();
+            rig.engine->rxBlockReady(rig.id, tone.data(), kFrames);
+            return rig.speakers->buffer().mid(before);
+        };
+        capture();
+        const auto reference = capture();
+        QCOMPARE(reference.size(), kFrames * 2 * sizeof(float));
+        QVERIFY(reference != QByteArray(reference.size(), char(0)));
+        for (int delta : {1, 10}) {
+            for (int step = 1; step <= 16; ++step) {
+                slice->setFrequency(base + step * delta);
+                QCOMPARE(slice->frequency(), base + step * delta);
+                // Mirror activateSliceChannel's notification without a live WDSP engine.
+                rig.engine->setSliceStreaming(rig.id, true);
+                QCOMPARE(capture(), reference);
+            }
+            slice->setFrequency(base);
+            QCOMPARE(capture(), reference);
+        }
+    }
+
     void aRetuneStartsTheLevelerOver()
     {
         const std::vector<float> input = quietVoice();

@@ -280,6 +280,8 @@ private:
     QString m_readingsSignature;
     bool m_rebuildPending = false;
     QTimer m_rebuildTimer;
+    QTimer m_tuneQuietTimer;
+    bool m_deferEarlier = false;
     QHash<qint64, QJsonObject> m_seenLiveMessages;
     QHash<qint64, QJsonObject> m_historyStates;
     QHash<qint64, quint64> m_messageVersions;

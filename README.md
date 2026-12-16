@@ -36,6 +36,12 @@ together, from the first connection to shared stations, digital modes and
 accessories. Join Discord for questions and discussion; use GitHub Issues
 for bug reports and feature requests that need tracking.
 
+## Unreleased
+
+- **Desktop tuning.** Small frequency changes now use a smooth audio transition
+  to reduce clicks. During rapid tuning, Roundtable refreshes **Earlier Turns**
+  once you stop turning the dial.
+
 ## What's new in 2026.12.1
 
 - **Arrange your workspace.** Start with a Blank Canvas, add a panadapter

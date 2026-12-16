@@ -162,8 +162,12 @@ const float* MasterMixer::upSlewWindow() {
 void MasterMixer::setSliceStreaming(int sliceId, bool streaming) {
     std::lock_guard<std::mutex> lk(m_sliceMapMutex);
     auto& st = m_slices[sliceId];
+    // Retuning republishes the active slice. Restarting the fade on that
+    // notification would cut the entire mix to silence on every VFO step.
+    const bool wasStreaming = st.streamingAnnounced && st.streaming.load(std::memory_order_relaxed);
+    st.streamingAnnounced = true;
     st.streaming.store(streaming, std::memory_order_release);
-    if (streaming && m_slewUpFrames > 0) {
+    if (streaming && !wasStreaming && m_slewUpFrames > 0) {
         // Arm the master up-slew, so whatever the mix produces next fades
         // in rather than snapping to full amplitude. From Thetis
         // open_mixer (aamix.c:494-496 [v2.10.3.15]), which sets the upslew
