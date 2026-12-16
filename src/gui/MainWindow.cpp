@@ -8165,10 +8165,14 @@ void MainWindow::scheduleBandZoomRestore(const QString& panId)
         auto* sw = m_panStack->spectrum(panId);
         auto* slice = sliceForPan(panId);
         if (!sw || !slice || sw->zoomPreset() != SpectrumWidget::ZoomPreset::None) { return; }
-        const int stream = slice->streamIndex();
-        if (stream < 0 || !panShowsStream(panId, stream)
-            || m_radioModel->streamSampleRateHz(stream) <= 0
-            || !m_radioModel->bandPlanManager().bandViewEdgesHz(slice->frequency())
+        // A remote window has no local stream pool. Its pan takes the
+        // sample rate from the Core's spectrum context (#891).
+        if (m_radioModel->ownsLocalDsp()) {
+            const int stream = slice->streamIndex();
+            if (stream < 0 || !panShowsStream(panId, stream)
+                || m_radioModel->streamSampleRateHz(stream) <= 0) { return; }
+        }
+        if (!m_radioModel->bandPlanManager().bandViewEdgesHz(slice->frequency())
             || !restoredBandZoom(panId, slice->frequency())) { return; }
         sw->restoreBandZoom(slice->frequency());
     });
