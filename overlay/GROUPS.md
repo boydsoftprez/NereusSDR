@@ -25,6 +25,12 @@ Every changed file belongs to exactly one group; the series applies in order.
 
 ## Notes
 
+- **PA Gain settings** (WD5Y): `src/gui/setup/PaSetupPages.cpp/.h` is in group
+  `0011`; `CalibrationController.*` is in group `0009`; the RF Power/Tune Power
+  LimitSlider rows are in groups `0006` and `0015`. The inventory lists the
+  Auto-Calibrate Sequence, the per-band watt targets, the nine wattage point
+  buttons, the RF/Tune Power trackbar drive and the on-air gating.
+
 - 0001 also carries the MSI documentation staging (`build-msi.ps1`), the
   release notes and the version bump to 2026.12.14.
 - 0003 and 0004 are the two native helper panels; they can be applied alone to

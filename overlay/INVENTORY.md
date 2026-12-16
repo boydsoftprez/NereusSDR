@@ -73,6 +73,20 @@ history. This inventory is the feature map used by the overlay.
 | 2-Tone / IMD3 | `TxApplet.*`, `PureSignalApplet.*` | IMD3 button and measurement overlay |
 | Anvelina PureSignal / Rx Bypass | `RadioModel.*`, `src/core/AnvelinaDxOutputs.*` | BYPS feedback and Rx bypass on TX auto |
 
+### PA Gain settings, Auto-Calibrate and power controls
+
+| Item | Where | Notes |
+|---|---|---|
+| PA Gain by band tab | `src/gui/setup/PaSetupPages.cpp/.h` (`PaGainByBandPage`) | Profile New/Copy/Delete/Reset, per-band PA gain dB table, Max W ceiling, Use Max watt targets; patch group `0011` |
+| Auto-Calibrate Sequence | `PaSetupPages.cpp` (`m_autoCalPanel`, `onAutoCalibrateToggled`, `startAutoCal`, `onAutoCalMeasureReady`, `onAutoCalWatchdog`, `applyAutoCalSuggestion`, `stopAutoCal`) | Dummy-load confirm, band, power source (`Anvelina FWD (radio)` or `WaveNode PWR1..4` over `Zjjg` `fwdpwr/refpwr`), key limit, tolerance, target watts, PA Gain dB, mode, key-time countdown, Measure/TUNE/Apply/Clear/PA Bnd Ln; watchdog unkeys at 100 W / target+10 W / key-limit timeout; patch group `0011` |
+| PA Band Linearization popup | `PaSetupPages.cpp` (`openLinearizationPopup`, `selectLinearPoint`, `refreshLinearPointButtons`, `applyAutoCalGain`) | Base Gain (Max W) plus nine trim-point buttons showing percent and wattage (`% (% W)` — the wattage pointers), per-point dB trim spins, TUNE/Measure/Apply/Clear; patch group `0011` |
+| RF Power and Tune Power during calibration | `PaSetupPages.cpp` (`selectLinearPoint`) → `TransmitModel::setPower`, `setTunePowerForBand`, `setTuneDrivePowerSource`, `setPowerLimit(100)`, `setTunePowerLimit(100)`, `refreshDrivePower` | Selecting a wattage point sets the RF Power or Tune Power trackbar/PTB to the point percentage, then restores the drive after measuring |
+| Per-band watt targets | `PaSetupPages.cpp` (`refreshAdjustTargets`) | Nine trim points as a percentage of Max W (or Use Max ceiling); Auto-Cal target capped at 100 W; patch group `0011` |
+| On-air gating | `PaSetupPages.cpp` (`applyOnAirState`, `refreshOnAirBand`, `applyCeilingEditOnAir`, `applyPaGates`) | PA profiles/bands follow the transmitting band and lock while keyed; watt-meter points kept available |
+| Calibration controller | `src/core/CalibrationController.cpp/.h` | Loaded guard and WD5Y calibration state; patch group `0009` |
+| RF Power / Tune Power rows | `src/gui/applets/TxPowerSection.cpp/.h`, `TxApplet.cpp/.h`, `src/gui/widgets/LimitSlider.cpp/.h` | WD5Y LimitSlider right-drag power limit on RF Power and Tune Power, power hold target in the row's units; patch groups `0006` and `0015` |
+| Watt Meter tab | `PaSetupPages.cpp` (`PaWattMeterPage`) | Show PA values, reset peak/min, PA readout table and calibrated watt points; patch group `0011` |
+
 ### WaveNode
 
 | Item | Where | Notes |
