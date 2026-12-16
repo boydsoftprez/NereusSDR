@@ -1247,6 +1247,7 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // second number, when the Core sends it (the model reads it from the
     // capabilities).
     m_declaredFeatures.insert(QByteArrayLiteral("firmwareBeta"), 1);
+    m_declaredFeatures.insert(QByteArrayLiteral("manualRadioModel"), 1);
     // Each transmit verb goes out as the same command three times (the
     // copies rule); the Core acts on the first and answers every copy.
     m_remoteTransmit = new RemoteTransmitClient(

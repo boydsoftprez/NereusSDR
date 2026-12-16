@@ -1017,7 +1017,12 @@ RoundtablePanel::RoundtablePanel(RoundtableModel* model, QWidget* parent)
     m_messagesButton->setObjectName(QStringLiteral("roundtableDockMessages"));
     m_messagesButton->setCheckable(true);
     m_messagesButton->hide();
-    mainLayout->addWidget(m_messagesButton);
+    // Share one pinned row with the composer so a short dock only
+    // scrolls history. When detached, Messages stays here by itself.
+    m_dockActions = new QHBoxLayout();
+    m_dockActions->setSpacing(0);
+    m_dockActions->addWidget(m_messagesButton);
+    mainLayout->addLayout(m_dockActions);
     connect(m_messagesButton, &QPushButton::clicked, this, [this]() {
         markMessagesSeen();
         emit messagesRequested();
@@ -1101,7 +1106,7 @@ RoundtablePanel::RoundtablePanel(RoundtableModel* model, QWidget* parent)
         hintRow->addWidget(m_counter, 0, Qt::AlignTop);
         foot->addLayout(hintRow);
     }
-    mainLayout->addWidget(m_footer);
+    m_dockActions->addWidget(m_footer, 1);
 
     for (QScrollArea* area : {m_scroll, m_msgScroll}) {
         connect(area->verticalScrollBar(), &QScrollBar::valueChanged, this, [this]() {
@@ -1511,13 +1516,12 @@ void RoundtablePanel::setPopped(bool popped)
 
 void RoundtablePanel::placeMessages()
 {
-    auto* mainLayout = static_cast<QVBoxLayout*>(m_scroll->parentWidget()->layout());
     auto* columnLayout = static_cast<QVBoxLayout*>(m_msgColumn->layout());
     if (m_split || m_chatDetached) {
         if (m_msgScroll->widget() != m_messages) {
             m_contentLayout->removeWidget(m_messages);
             m_msgScroll->setWidget(m_messages);
-            mainLayout->removeWidget(m_footer);
+            m_dockActions->removeWidget(m_footer);
             columnLayout->addWidget(m_footer);
         }
         m_messages->show();
@@ -1530,7 +1534,9 @@ void RoundtablePanel::placeMessages()
         m_contentLayout->insertWidget(m_contentLayout->indexOf(m_earlier) + 1, m_messages);
         m_messages->show();
         columnLayout->removeWidget(m_footer);
-        mainLayout->addWidget(m_footer);
+        if (m_dockActions->indexOf(m_footer) < 0) {
+            m_dockActions->addWidget(m_footer, 1);
+        }
         m_msgColumn->hide();
     }
     m_footer->show();

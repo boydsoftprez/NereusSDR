@@ -71,6 +71,13 @@ void xshift (SHIFT a)
 		double I1, Q1, t1, t2;
 		double cos_phase = cos (a->phase);
 		double sin_phase = sin (a->phase);
+		// Decide from the last rendered block, after any coalesced writes.
+		// A large jump must not sweep through intervening stations.
+		if (a->previous_delta != a->delta &&
+			fabs (a->delta - a->previous_delta) > TWOPI * 5000.0 / a->rate)
+		{
+			a->previous_delta = a->delta;
+		}
 		// During a small RX retune, ease the phase increment over one
 		// input block. A hard frequency corner spreads strong out-of-band
 		// carriers into the receive passband even with continuous phase.
@@ -164,11 +171,7 @@ void SetRXAShiftFreqSmooth (int channel, double fshift)
 	previous = a->previous_delta;
 	a->shift = fshift;
 	calc_shift (a);
-	// Rapid wheel events coalesce into multi-kHz steps. Include those
-	// in the ramp, but don't sweep through stations on a large jump.
-	if (fabs (a->delta - previous) <= TWOPI * 5000.0 / a->rate) {
-		a->previous_delta = previous;
-	}
+	a->previous_delta = previous;
 	a->run = 1;
 	LeaveCriticalSection (&ch[channel].csDSP);
 }

@@ -83,6 +83,7 @@ private slots:
     void entrySitsAfterThePictureVersionAndBeforeTheBuildInfo();
     void entryIsSentOnlyWithItsFlag();
     void badEntriesReadAsAbsent();
+    void remoteCalibrationFollowsOnlyTheActiveOverride();
     void coreSendsTheNumberOnlyToAnAppThatDeclaresIt();
     void coreSendsNoNumberForARecordOfAnotherRadio();
     void remoteWindowWordsTheCoresRadio();
@@ -189,6 +190,36 @@ void TstFirmwareBetaLink::badEntriesReadAsAbsent()
     const StationCapabilities twice = read({betaEntry(14LL), betaEntry(15LL)});
     QVERIFY(twice.firmwareBetaEntry);
     QCOMPARE(twice.firmwareBetaVersion, 14);
+}
+
+void TstFirmwareBetaLink::remoteCalibrationFollowsOnlyTheActiveOverride()
+{
+    Core core;
+    auto info = core.model->currentRadioInfo();
+    info.boardType = HPSDRHW::Hermes;
+    info.modelOverride = HPSDRModel::HERMES;
+    core.model->setLastRadioInfoForTest(info);
+    core.model->setHpsdrModelForTest(info.modelOverride);
+    Device device(QStringLiteral("Desktop"), QStringLiteral("computer"));
+    core.pair(device);
+    RadioModel remote(RadioModel::Role::Remote);
+    const QHash<QByteArray, int> features{{"deviceAuth", 1}, {"manualRadioModel", 1}};
+    const auto entries = lastCapabilityEntries(core.signIn(device, features));
+    QVERIFY(namesOf(entries).contains(QByteArrayLiteral("manualRadioModel")));
+    remote.applyStationCapabilities(StationCapabilities::fromUpdates(entries));
+    QVERIFY(remote.diySensorSectionVisible());
+    const auto legacy = lastCapabilityEntries(core.signIn(device, {{"deviceAuth", 1}}));
+    QVERIFY(!legacy.isEmpty());
+    QVERIFY(!namesOf(legacy).contains(QByteArrayLiteral("manualRadioModel")));
+    remote.applyStationCapabilities(StationCapabilities::fromUpdates(legacy));
+    QVERIFY(!remote.diySensorSectionVisible());
+    info.modelOverride = HPSDRModel::FIRST;
+    core.model->setLastRadioInfoForTest(info);
+    const auto automatic = lastCapabilityEntries(core.signIn(device, features));
+    QVERIFY(!automatic.isEmpty());
+    QVERIFY(!namesOf(automatic).contains(QByteArrayLiteral("manualRadioModel")));
+    remote.applyStationCapabilities(StationCapabilities::fromUpdates(automatic));
+    QVERIFY(!remote.diySensorSectionVisible());
 }
 
 void TstFirmwareBetaLink::coreSendsTheNumberOnlyToAnAppThatDeclaresIt()

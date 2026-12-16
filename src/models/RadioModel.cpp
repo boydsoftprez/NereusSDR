@@ -11283,6 +11283,7 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
                                m_lastRadioInfo.name, m_lastRadioInfo.firmwareVersion,
                                m_lastRadioInfo.firmwareBetaVersion,
                                m_lastRadioInfo.protocol, m_lastRadioInfo.address,
+                               m_lastRadioInfo.modelOverride,
                                m_hardwareProfile.model, m_hardwareProfile.effectiveBoard,
                                m_hardwareProfile.caps);
     };
@@ -11320,6 +11321,9 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
     // connect uses picks it; and a Core with no radio (Unknown board) gives
     // Unknown, never Hermes.
     m_hardwareProfile = ::NereusSDR::profileForStation(caps.board, caps.hpsdrModel);
+    m_lastRadioInfo.modelOverride = caps.manualRadioModel && caps.radioConnected
+            && m_hardwareProfile.model == caps.hpsdrModel
+        ? caps.hpsdrModel : HPSDRModel::FIRST;
     m_calController.setHardwareModel(m_hardwareProfile.model);
     // Task 16: a Core running the HL2 receive-only kit shows receive only.
     applyRxOnly();
@@ -25059,9 +25063,19 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     //   // MW0LGE [2.9.0.7] changed volts to 150
     //   //G8NJJ need similar code for Saturn here, but rates from Ssaturn will be different
     //   while (chkPower.Checked && HardwareSpecific.HasVolts && HardwareSpecific.HasAmps)
-    if (m_voltsAmpsLog && boardCapabilities().hasPaVoltsTelemetry
-        && boardCapabilities().hasPaAmpsTelemetry) {
-        m_voltsAmpsLog->sample(userAdc0Raw, userAdc1Raw, paV, paA);
+    if (m_voltsAmpsLog && m_voltsAmpsLog->enabled()) {
+        // Log the same calibrated pair as the display. Red Pitaya's
+        // shared board profile does not imply onboard PA sensors.
+        if (diySensorsActive()) {
+            const PaReadings calibrated = paReadings();
+            if (calibrated.paVolts && calibrated.paCurrentAmps) {
+                m_voltsAmpsLog->sample(userAdc0Raw, userAdc1Raw, *calibrated.paVolts,
+                                      *calibrated.paCurrentAmps);
+            }
+        } else if (model != HPSDRModel::REDPITAYA && boardCapabilities().hasPaVoltsTelemetry
+                   && boardCapabilities().hasPaAmpsTelemetry) {
+            m_voltsAmpsLog->sample(userAdc0Raw, userAdc1Raw, paV, paA);
+        }
     }
 
     // HL2 firmware overloads the C&C status frame's exciter_power AIN5

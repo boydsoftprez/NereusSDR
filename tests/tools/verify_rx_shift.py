@@ -39,15 +39,18 @@ int main(void)
     SHIFT s = create_shift(1, count, input, output, 192000, -317.0);
     rxa[0].shift.p = s;
     xshift(s);
-    const double offsets[] = {0, 1, -1, 100, 0, 5000, -37, -444, 20000, 0};
+    const double offsets[] = {0, 1, -1, 100, 0, 5000, -37, -444, 20000, 0, 7000, 0, 100};
     for (size_t n = 0; n < sizeof(offsets)/sizeof(*offsets); ++n) {
         double phase = s->phase;
         double old = s->shift;
+        // An intermediate request was never rendered. It cannot be
+        // the start of either a 0 -> 7000 jump or a 0 -> 100 ramp.
+        if (n >= 10 && old == 0) { SetRXAShiftFreqSmooth(0, 9000); }
         SetRXAShiftFreqSmooth(0, offsets[n]);
         assert(s->run && s->phase == phase && !ch[0].csDSP);
         double target = TWOPI * offsets[n] / s->rate;
         double start = fabs(offsets[n]-old) <= 5000 ? TWOPI * old / s->rate : target;
-        assert(fabs(s->previous_delta-start) < 1e-12);
+        assert(fabs(s->previous_delta-TWOPI*old/s->rate) < 1e-12);
         xshift(s);
         for (int i=0; i<count; ++i) {
             assert(fabs(hypot(output[i*2], output[i*2+1])-1) < 1e-10);
@@ -58,11 +61,13 @@ int main(void)
             double next = i+1 == count ? s->phase : atan2(output[2*i+3], output[2*i+2]);
             double step = remainder(next-atan2(output[2*i+1], output[2*i]), TWOPI);
             assert(step >= fmin(start,target)-1e-10 && step <= fmax(start,target)+1e-10);
+            if (i == 0 && start != target) { assert(fabs(step-start) < fabs(target-start)*0.01); }
             if (i == count-1) { assert(fabs(step-target) < 1e-10); }
             start = step;
         }
         assert(fabs(s->previous_delta-target) < 1e-12);
     }
+    SetRXAShiftFreq(0, 0);
     SetRXAShiftFreqSmooth(0, 500);
     SetRXAShiftFreqSmooth(0, 700);
     assert(s->previous_delta == 0);

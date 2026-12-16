@@ -833,6 +833,7 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // The radio's second firmware number:
                                   // the firmwareBeta entry.
                                   {"firmwareBeta", 1},
+                                  {"manualRadioModel", 1},
                                   // RX meter stamps: rxMeterStampsVersion
                                   // and each slice's meterReadingNs.
                                   {"rxMeterStamps", 1},
@@ -959,6 +960,7 @@ QJsonArray captureCapabilities()
     // The radio's second firmware number: sent to a peer that declared
     // firmwareBeta. The capture's radio reports none, so its value is 0.
     caps.firmwareBetaEntry = true;
+    caps.manualRadioModel = true;
     // RX meter stamps: sent to a peer that declared rxMeterStamps.
     caps.rxMeterStampsVersion = 1;
     // Capture the maximum negotiated surface. An individual Core can

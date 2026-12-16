@@ -288,6 +288,7 @@ private:
     bool m_split = false;
     bool m_chatDetached = false;
     bool m_messagesUnread = false;
+    QHBoxLayout* m_dockActions = nullptr;
     QPushButton* m_messagesButton = nullptr;
     bool m_popped = false;
     double m_textScale = 1.0;

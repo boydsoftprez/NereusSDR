@@ -15982,6 +15982,11 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             const HardwareProfile& profile = m_radioModel->hardwareProfile();
             caps.hpsdrModel = profile.caps != nullptr ? profile.model : HPSDRModel::FIRST;
             const RadioInfo& radio = m_radioModel->currentRadioInfo();
+            // The saved choice can already be for the next connection.
+            caps.manualRadioModel = caps.radioConnected && !caps.macAddress.isEmpty()
+                && radio.macAddress == caps.macAddress && radio.modelOverride != HPSDRModel::FIRST
+                && radio.modelOverride == caps.hpsdrModel
+                && peerDeclares(transport, QByteArrayLiteral("manualRadioModel"), 1);
             if (!radio.macAddress.isEmpty()) {
                 caps.radioProtocol = static_cast<int>(radio.protocol);
                 caps.radioAddress = radio.address.isNull() ? QString()
