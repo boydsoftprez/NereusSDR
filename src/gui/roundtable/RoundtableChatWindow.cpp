@@ -14,14 +14,24 @@
 #include "gui/roundtable/RoundtablePanel.h"
 #include "gui/styles/WorkspacePreview.h"
 
+#include <QApplication>
 #include <QCloseEvent>
 #include <QGuiApplication>
+#include <QKeySequence>
 #include <QScreen>
+#include <QShortcut>
+#include <QWheelEvent>
 #include <QVBoxLayout>
+
+#include <algorithm>
+#include <cmath>
 
 namespace NereusSDR {
 
 namespace {
+
+// One mouse-wheel notch (QWheelEvent::angleDelta).
+constexpr int kWheelNotch = 120;
 
 QString groundColor()
 {
@@ -69,6 +79,33 @@ RoundtableChatWindow::RoundtableChatWindow(QWidget* parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     resize(kDefaultWidth, kDefaultHeight);
+
+    // The zoom this computer left it at.
+    bool ok = false;
+    const double saved = AppSettings::instance().value(QLatin1String(kTextScaleKey)).toString().toDouble(&ok);
+    if (ok) {
+        m_textScale = std::clamp(saved, kMinTextScale, kMaxTextScale);
+    }
+    // As a browser's. Ctrl is Cmd on macOS. Each key once: a key two
+    // shortcuts share is ambiguous and neither fires.
+    const auto keysFor = [](QKeySequence::StandardKey standard, const QKeySequence& extra) {
+        QList<QKeySequence> keys = QKeySequence::keyBindings(standard);
+        if (!keys.contains(extra)) {
+            keys.append(extra);
+        }
+        return keys;
+    };
+    auto* bigger = new QShortcut(this);
+    bigger->setKeys(keysFor(QKeySequence::ZoomIn, QKeySequence(Qt::CTRL | Qt::Key_Equal)));
+    connect(bigger, &QShortcut::activated, this, &RoundtableChatWindow::zoomIn);
+    auto* smaller = new QShortcut(this);
+    smaller->setKeys(keysFor(QKeySequence::ZoomOut, QKeySequence(Qt::CTRL | Qt::Key_Minus)));
+    connect(smaller, &QShortcut::activated, this, &RoundtableChatWindow::zoomOut);
+    auto* usual = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_0), this);
+    connect(usual, &QShortcut::activated, this, &RoundtableChatWindow::resetZoom);
+    // Ctrl with the wheel over the messages reaches their scroll area, not
+    // this window: watch for it.
+    qApp->installEventFilter(this);
 }
 
 RoundtableChatWindow::~RoundtableChatWindow() = default;
@@ -80,6 +117,7 @@ void RoundtableChatWindow::takePanel(RoundtablePanel* panel)
     }
     if (panel == m_panel) {
         panel->setChatOnly(true);
+        panel->setTextScale(m_textScale);
         retitle();
         return;
     }
@@ -87,6 +125,7 @@ void RoundtableChatWindow::takePanel(RoundtablePanel* panel)
     panel->setParent(this);
     layout()->addWidget(panel);
     panel->setChatOnly(true);
+    panel->setTextScale(m_textScale);
     panel->show();
     connect(panel, &RoundtablePanel::shownRoomChanged, this, &RoundtableChatWindow::retitle);
     retitle();
@@ -101,6 +140,8 @@ RoundtablePanel* RoundtableChatWindow::releasePanel()
     disconnect(panel, nullptr, this, nullptr);
     layout()->removeWidget(panel);
     panel->setChatOnly(false);
+    // Back in the container, at its usual size.
+    panel->setTextScale(1.0);
     panel->setParent(nullptr);
     m_panel = nullptr;
     setWindowTitle(QStringLiteral("Roundtable"));
@@ -130,6 +171,43 @@ void RoundtableChatWindow::showAtSavedGeometry()
     show();
     raise();
     activateWindow();
+}
+
+void RoundtableChatWindow::setTextScale(double scale)
+{
+    // On the 10% steps, so repeated steps land on 1.0 again.
+    const double stepped = std::round(std::clamp(scale, kMinTextScale, kMaxTextScale) / kTextScaleStep)
+                         * kTextScaleStep;
+    if (std::abs(stepped - m_textScale) < 1e-6) {
+        return;
+    }
+    m_textScale = stepped;
+    AppSettings::instance().setValue(QLatin1String(kTextScaleKey), QString::number(m_textScale, 'f', 1));
+    if (m_panel != nullptr) {
+        m_panel->setTextScale(m_textScale);
+    }
+}
+
+bool RoundtableChatWindow::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::Wheel && watched->isWidgetType()
+        && static_cast<QWidget*>(watched)->window() == this) {
+        auto* wheel = static_cast<QWheelEvent*>(event);
+        if (wheel->modifiers().testFlag(Qt::ControlModifier)) {
+            // A step for each notch: a trackpad sends many small deltas.
+            m_wheelZoom += wheel->angleDelta().y();
+            while (m_wheelZoom >= kWheelNotch) {
+                m_wheelZoom -= kWheelNotch;
+                zoomIn();
+            }
+            while (m_wheelZoom <= -kWheelNotch) {
+                m_wheelZoom += kWheelNotch;
+                zoomOut();
+            }
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void RoundtableChatWindow::saveGeometryNow()

@@ -32,6 +32,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16: setTextScale: the messages and the box drawn bigger or
+//               smaller (the chat window's zoom). Brian Sutton (W4KZO),
+//               AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-14: setChatOnly leaves the messages and the box.
 //   2026-12-02: Earlier turns and messages keep their unchanged rows; the
 //               band list's signature. J.J. Boyd (KG4VCF), AI-assisted via
@@ -154,6 +157,10 @@ public:
     /// step back (stepBackRequested) instead of leaving the panel.
     void setPopped(bool popped);
     bool isPopped() const { return m_popped; }
+    /// How big the messages and the box are drawn: 1 is their usual size.
+    /// The chat window zooms them; the room around them stays as it is.
+    void setTextScale(double scale);
+    double textScale() const { return m_textScale; }
 
     /// Moves the keyboard to the first earlier turn or message (Enter from
     /// the window's room list).
@@ -266,6 +273,11 @@ private:
     bool m_split = false;
     bool m_chatOnly = false;
     bool m_popped = false;
+    double m_textScale = 1.0;
+    // A size in px at textScale().
+    int textPx(int px) const;
+    // Buttons in a message row (Show, Unmute, ⋯) at textScale().
+    QString textFontRule() const;
 
     // Per room: the message ids already in view when the room first
     // showed, the ones that arrived since (blue edge, "new"), and when each

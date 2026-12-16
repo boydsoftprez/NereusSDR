@@ -213,6 +213,9 @@
 //   2026-12-14 - Roundtable/ChatWindowGeometry (the chat window's size and
 //                screen) stays each computer's. Brian Sutton (W4KZO),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-16 - Roundtable/ChatWindowTextScale (the chat window's zoom)
+//                stays each computer's. Brian Sutton (W4KZO), AI-assisted via
+//                Claude Code / Opus 5.5.
 // =================================================================
 
 #include "core/settings/SettingsScope.h"
@@ -339,6 +342,8 @@ const Rule kExceptions[] = {
     { "Roundtable/WindowGeometry", SettingsScope::OperatorLocal },
     // Likewise the chat window (RoundtableChatWindow).
     { "Roundtable/ChatWindowGeometry", SettingsScope::OperatorLocal },
+    // And how big it draws its messages (its zoom).
+    { "Roundtable/ChatWindowTextScale", SettingsScope::OperatorLocal },
 };
 
 // ---- 2. Prefixes ---------------------------------------------------------

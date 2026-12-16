@@ -11029,6 +11029,10 @@
             {
                 "key": "Roundtable/ChatWindowGeometry",
                 "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/ChatWindowTextScale",
+                "scope": "operatorLocal"
             }
         ],
         "operatorLocalKeys": [

@@ -26,6 +26,8 @@
 // Modification history (NereusSDR):
 //   2026-12-16: keyingLeavesTheChatWindowWhereItIs. Brian Sutton (W4KZO),
 //               AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-16: theChatWindowZoomsItsMessages. Brian Sutton (W4KZO),
+//               AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-26: aHiddenPanelRebuildsNothingOnTheClock. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
 //   2026-10-30: Approved frequency-first Roundtable desktop surfaces.
@@ -100,6 +102,7 @@
 #include <QScopeGuard>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QWheelEvent>
 #include <QSet>
 #include <QSignalSpy>
 #include <QSplitter>
@@ -127,6 +130,7 @@
 #include "gui/containers/ContainerContentRegistry.h"
 #include "gui/containers/ContainerManager.h"
 #include "gui/containers/ContainerWorkspaceStore.h"
+#include "gui/roundtable/RoundtableChatWindow.h"
 #include "gui/roundtable/RoundtablePanel.h"
 #include "gui/roundtable/RoundtableWindow.h"
 #include "gui/StyleConstants.h"
@@ -1405,6 +1409,74 @@ private slots:
         QVERIFY(panel.property("roundtableKeyed").toBool());
         QVERIFY(bar->value() > 0);
         QCOMPARE(bar->value(), bar->maximum());
+    }
+
+    // The chat window's zoom, as a browser's: the messages and the box grow
+    // and shrink in 10% steps between 70% and 200%, by its methods and by
+    // Ctrl with the wheel, the zoom is kept for the next window, and the
+    // panel goes back to its usual size in the container.
+    void theChatWindowZoomsItsMessages()
+    {
+        AppSettings::instance().remove(QLatin1String(RoundtableChatWindow::kTextScaleKey));
+        Posed p;
+        p.model.applyRoom(talkingRoom(QJsonArray{
+            message(1, QStringLiteral("a"), QStringLiteral("W4ABC"), QStringLiteral("one"))}));
+        auto* panel = new RoundtablePanel(&p.model);
+        panel->followSlice(0);
+        RoundtableChatWindow chat;
+        chat.takePanel(panel);
+        chat.show();
+        settle();
+        const auto textSize = [panel]() {
+            return child<QLabel>(panel, QStringLiteral("roundtableMessageText"))->styleSheet();
+        };
+        QVERIFY(textSize().contains(QStringLiteral("font-size: 12px")));
+        const int boxHeight = child<QPlainTextEdit>(panel, QStringLiteral("roundtableBox"))->height();
+
+        chat.zoomIn();
+        chat.zoomIn();
+        settle();
+        QVERIFY(std::abs(chat.textScale() - 1.2) < 1e-6);
+        QVERIFY(std::abs(panel->textScale() - 1.2) < 1e-6);
+        QVERIFY(textSize().contains(QStringLiteral("font-size: 14px")));
+        QVERIFY(child<QPlainTextEdit>(panel, QStringLiteral("roundtableBox"))->height() > boxHeight);
+        QCOMPARE(AppSettings::instance().value(QLatin1String(RoundtableChatWindow::kTextScaleKey)).toString(),
+                 QStringLiteral("1.2"));
+
+        // Ctrl with the wheel over the messages: a step for each notch, and
+        // half a notch twice is one.
+        QWidget* viewport = child<QScrollArea>(panel, QStringLiteral("roundtableScroll"))->viewport();
+        const auto wheel = [viewport](int delta) {
+            QWheelEvent event(QPointF(10, 10), viewport->mapToGlobal(QPointF(10, 10)), QPoint(), QPoint(0, delta),
+                              Qt::NoButton, Qt::ControlModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(viewport, &event);
+        };
+        wheel(-120);
+        QVERIFY(std::abs(chat.textScale() - 1.1) < 1e-6);
+        wheel(60);
+        QVERIFY(std::abs(chat.textScale() - 1.1) < 1e-6);
+        wheel(60);
+        QVERIFY(std::abs(chat.textScale() - 1.2) < 1e-6);
+
+        // The ends hold.
+        for (int i = 0; i < 20; ++i) { chat.zoomIn(); }
+        QVERIFY(std::abs(chat.textScale() - RoundtableChatWindow::kMaxTextScale) < 1e-6);
+        for (int i = 0; i < 30; ++i) { chat.zoomOut(); }
+        QVERIFY(std::abs(chat.textScale() - RoundtableChatWindow::kMinTextScale) < 1e-6);
+        chat.resetZoom();
+        QVERIFY(std::abs(chat.textScale() - 1.0) < 1e-6);
+        settle();
+        QVERIFY(textSize().contains(QStringLiteral("font-size: 12px")));
+
+        // The next window opens at the zoom this one left.
+        chat.zoomIn();
+        RoundtableChatWindow next;
+        QVERIFY(std::abs(next.textScale() - 1.1) < 1e-6);
+
+        // Back in the container, the usual size.
+        const std::unique_ptr<RoundtablePanel> released(chat.releasePanel());
+        QVERIFY(std::abs(released->textScale() - 1.0) < 1e-6);
+        AppSettings::instance().remove(QLatin1String(RoundtableChatWindow::kTextScaleKey));
     }
 
     void earlierTurnsAndName()

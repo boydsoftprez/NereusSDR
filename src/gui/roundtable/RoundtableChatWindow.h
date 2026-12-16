@@ -10,6 +10,12 @@
 // Closing it with the close box puts the panel back (dockRequested). A
 // close that is not the operator's only hides it, as RoundtableWindow does.
 //
+// Like a browser's zoom, Ctrl/Cmd and + or = draws the messages and the box
+// bigger, Ctrl/Cmd and - smaller, and Ctrl/Cmd+0 back to their usual size;
+// so does Ctrl/Cmd with the mouse wheel. Only while this window is in front:
+// the main window's shortcuts are untouched. The zoom is kept under
+// Roundtable/ChatWindowTextScale (this computer's own).
+//
 // It remembers its size and screen under Roundtable/ChatWindowGeometry
 // (this computer's own).
 //
@@ -32,6 +38,12 @@ public:
     static constexpr const char* kGeometryKey = "Roundtable/ChatWindowGeometry";
     static constexpr int kDefaultWidth = 440;
     static constexpr int kDefaultHeight = 640;
+    /// This computer's own (SettingsScope OperatorLocal): "1.2".
+    static constexpr const char* kTextScaleKey = "Roundtable/ChatWindowTextScale";
+    /// The zoom's range and step, as a browser's: 70% to 200%, 10% a step.
+    static constexpr double kMinTextScale = 0.7;
+    static constexpr double kMaxTextScale = 2.0;
+    static constexpr double kTextScaleStep = 0.1;
 
     /// A top-level window over `parent`.
     explicit RoundtableChatWindow(QWidget* parent = nullptr);
@@ -45,6 +57,14 @@ public:
     /// Shows it at its saved size and screen, or at the default the first time.
     void showAtSavedGeometry();
 
+    /// The messages' zoom: clamped and rounded to a step, saved, and given to
+    /// the panel.
+    void setTextScale(double scale);
+    double textScale() const { return m_textScale; }
+    void zoomIn() { setTextScale(m_textScale + kTextScaleStep); }
+    void zoomOut() { setTextScale(m_textScale - kTextScaleStep); }
+    void resetZoom() { setTextScale(1.0); }
+
 signals:
     /// The operator closed the window: put the panel back.
     void dockRequested();
@@ -53,6 +73,8 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
     void moveEvent(QMoveEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
+    // Ctrl/Cmd with the wheel anywhere in this window zooms (the application's filter).
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void retitle();
@@ -60,6 +82,9 @@ private:
 
     QPointer<RoundtablePanel> m_panel;
     bool m_restoring = false;
+    double m_textScale = 1.0;
+    // Ctrl with the wheel: the delta not yet a whole notch.
+    int m_wheelZoom = 0;
 };
 
 } // namespace NereusSDR
