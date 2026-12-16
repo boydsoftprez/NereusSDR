@@ -13883,10 +13883,10 @@ index 81524995c..0bc49c8e7 100644
      ContainerDocument m_document;
      struct Surface { QPointer<MeterWidget> widget; QJsonObject context; };
 diff --git a/src/gui/containers/ContainerSettingsDialog.cpp b/src/gui/containers/ContainerSettingsDialog.cpp
-index f9070ba5e..06fb6f78e 100644
+index f9070ba5e..4c667762a 100644
 --- a/src/gui/containers/ContainerSettingsDialog.cpp
 +++ b/src/gui/containers/ContainerSettingsDialog.cpp
-@@ -1,3546 +1,3952 @@
+@@ -1,3546 +1,4000 @@
 -// =================================================================
 -// src/gui/containers/ContainerSettingsDialog.cpp  (NereusSDR)
 -// =================================================================
@@ -18838,6 +18838,54 @@ index f9070ba5e..06fb6f78e 100644
 +            refreshWaveNodeSwrTest();
 +        });
 +        refreshWaveNodeSwrTest();
++
++        // WD5Y overlay: Anvelina Exciter TX protect. These selections live
++        // in the WaveNode Container Settings window; they persist runtime
++        // settings for RadioModel's Zjjg SWR-protection interlock.
++        auto* exciterRow = new QHBoxLayout;
++        exciterRow->setContentsMargins(0, 0, 0, 0);
++        exciterRow->setSpacing(10);
++        m_waveNodeExciterTxProtect = new QCheckBox(
++            tr("Anvelina Exciter TX protect"), bar);
++        m_waveNodeExciterTxProtect->setObjectName(
++            "containerWaveNodeExciterTxProtect");
++        m_waveNodeExciterTxProtect->setChecked(
++            AppSettings::instance()
++                .value(QStringLiteral("Helpers/WaveNodeAnvelinaTxProtect"), false)
++                .toBool());
++        m_waveNodeExciterTxProtect->setToolTip(
++            tr("When WaveNode SWR protection is engaged (SWR TRIPPED), block the connected Anvelina Pro 3 exciter: no PTT, MOX or RF output. Clear the WaveNode SWR trip to transmit again."));
++        m_waveNodeExciterTuneBypass = new QCheckBox(
++            tr("Anvelina TUNE bypasses WaveNode SWR protect"), bar);
++        m_waveNodeExciterTuneBypass->setObjectName(
++            "containerWaveNodeExciterTuneBypass");
++        m_waveNodeExciterTuneBypass->setChecked(
++            AppSettings::instance()
++                .value(QStringLiteral("Helpers/WaveNodeAnvelinaTuneBypass"), true)
++                .toBool());
++        m_waveNodeExciterTuneBypass->setToolTip(
++            tr("In Anvelina TUNE mode the antenna tuner needs RF, so WaveNode SWR protection is bypassed and the exciter is not blocked."));
++        connect(m_waveNodeExciterTxProtect, &QCheckBox::toggled, this,
++                [](bool on) {
++            AppSettings::instance().setValue(
++                QStringLiteral("Helpers/WaveNodeAnvelinaTxProtect"), on);
++        });
++        connect(m_waveNodeExciterTuneBypass, &QCheckBox::toggled, this,
++                [](bool on) {
++            AppSettings::instance().setValue(
++                QStringLiteral("Helpers/WaveNodeAnvelinaTuneBypass"), on);
++        });
++        exciterRow->addWidget(m_waveNodeExciterTxProtect);
++        exciterRow->addWidget(m_waveNodeExciterTuneBypass);
++        exciterRow->addStretch();
++        outer->addLayout(exciterRow);
++        auto* exciterNote = new QLabel(
++            tr("When WaveNode SWR protection is engaged, Anvelina Exciter TX protect blocks PTT, MOX and RF output; Anvelina TUNE bypasses it so the antenna tuner gets RF."),
++            bar);
++        exciterNote->setObjectName("containerWaveNodeExciterNote");
++        exciterNote->setWordWrap(true);
++        exciterNote->setStyleSheet(QStringLiteral("color: #8090a0;"));
++        outer->addWidget(exciterNote);
 +    }
 +    if(m_editSession) {
 +        m_hideTitleCheck->hide();
@@ -21386,7 +21434,7 @@ index f9070ba5e..06fb6f78e 100644
 +
 +} // namespace NereusSDR
 diff --git a/src/gui/containers/ContainerSettingsDialog.h b/src/gui/containers/ContainerSettingsDialog.h
-index 007e7b856..2ed221e98 100644
+index 007e7b856..7697bb55a 100644
 --- a/src/gui/containers/ContainerSettingsDialog.h
 +++ b/src/gui/containers/ContainerSettingsDialog.h
 @@ -78,7 +78,8 @@ mw0lge@grange-lane.co.uk
@@ -21399,7 +21447,7 @@ index 007e7b856..2ed221e98 100644
  #include <QPair>
  #include <QUuid>
  #include <QVector>
-@@ -238,11 +239,25 @@ private:
+@@ -238,11 +239,27 @@ private:
      ContainerPreviewWidget* m_preview=nullptr;
      QLabel* m_transactionStatus=nullptr;
      QLabel* m_draftStatus=nullptr;
@@ -21414,6 +21462,8 @@ index 007e7b856..2ed221e98 100644
 +    QComboBox* m_waveNodeMeters=nullptr;
 +    QPushButton* m_waveNodeSwrTest=nullptr;
 +    QLabel* m_waveNodeSwrTestStatus=nullptr;
++    QCheckBox* m_waveNodeExciterTxProtect=nullptr;
++    QCheckBox* m_waveNodeExciterTuneBypass=nullptr;
 +    void refreshWaveNodeSwrTest();
 +    QComboBox *m_groupCombo=nullptr, *m_groupParentCombo=nullptr;
 +    QComboBox *m_edgeCombo=nullptr;
@@ -21425,7 +21475,7 @@ index 007e7b856..2ed221e98 100644
      bool insertImported(const DocumentResult& result, bool replaceContainer);
      bool m_loadingDraft=false;
      void saveCurrentDraft();
-@@ -338,12 +353,20 @@ private:
+@@ -338,12 +355,20 @@ private:
      // Phase 3G-6 block 3 commit 17: additional container-level
      // controls for full Thetis parity on the property bar.
      QCheckBox*   m_lockCheck{nullptr};
