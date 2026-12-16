@@ -663,6 +663,37 @@ private slots:
         QCOMPARE(p.link.calls.count(call), 2);
     }
 
+    void identicalMessageSurvivesNearbyFrequencySteps()
+    {
+        Posed p;
+        p.link.frequency = true;
+        p.model.applyRooms({{"frequencyVersion", 1}, {"rooms", p.model.rooms()}});
+        QJsonObject msg = message(92, "a", "W4ABC", "held while tuning");
+        msg.insert("hz", 7185100);
+        msg.insert("family", "lsb");
+        for (const int hz : {7185100, 7185200, 7185300}) {
+            QJsonObject room = roomOf(QStringLiteral("lsb-%1").arg(hz), {}, {}, {msg});
+            room.insert("view", "frequency");
+            room.insert("hz", hz);
+            room.insert("family", "lsb");
+            p.model.applyRoom(room);
+        }
+        RoundtablePanel panel(&p.model);
+        panel.followSlice(0);
+        panel.setSliceContext(7185100, QStringLiteral("lsb"));
+        panel.show();
+        settle();
+        const QPointer<QFrame> row = child<QFrame>(&panel, "roundtableMessageRow");
+        QVERIFY(row);
+        for (const int hz : {7185200, 7185300}) {
+            panel.setSliceContext(hz, QStringLiteral("lsb"));
+            settle();
+            QVERIFY(row);
+            QCOMPARE(child<QFrame>(&panel, "roundtableMessageRow"), row.data());
+            QVERIFY(!row->property("retained").toBool());
+        }
+    }
+
     void retainedHistoryUpdatesAfterTuningAndRejectsLateRestoration()
     {
         Posed p;

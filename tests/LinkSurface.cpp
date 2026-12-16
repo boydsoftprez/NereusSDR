@@ -669,6 +669,7 @@ std::optional<QList<QByteArray>> liveSessionWire(
     info.macAddress = QStringLiteral("AA:BB:CC:DD:EE:01");
     info.name = QStringLiteral("Link surface");
     info.boardType = alexBoard ? HPSDRHW::Hermes : HPSDRHW::HermesLite;
+    info.modelOverride = model->hardwareProfile().model;
     model->setLastRadioInfoForTest(info);
     model->setConnectionStateForTest(ConnectionState::Connected);
     model->addSlice(QStringLiteral("pan-0"));

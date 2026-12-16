@@ -522,7 +522,9 @@ int main(int argc, char** argv)
     if (retune) { retune->audio.finish(); }
     if (status || delivered.size() != frames.size() || presented.size() != frames.size()
         || probe.paints.isEmpty()) {
-        fprintf(stderr, "Incomplete replay, status %d\n", status);
+        fprintf(stderr, "Incomplete replay, status %d, frames %lld, delivered %lld, presented %lld, draws %lld\n",
+                status, static_cast<long long>(frames.size()), static_cast<long long>(delivered.size()),
+                static_cast<long long>(presented.size()), static_cast<long long>(probe.paints.size()));
         return status ? status : 5;
     }
     // An occluded Metal surface can stop submitting while the timer still

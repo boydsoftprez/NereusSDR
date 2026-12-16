@@ -3759,7 +3759,12 @@ void RoundtablePanel::rebuildMessages(const QJsonObject& room)
         const bool folded = !isMine && m_model && m_model->muted(callsign) && !m_showMuted.contains(id);
         // What the row is built from. Whether it is new or an unread
         // mention changes in place (as checkOnScreen() does).
-        const QString key = roomId() + QLatin1Char('|') + compact(message) + QLatin1Char('|')
+        // Frequency views share the retained message history. Reuse the
+        // themed row while its content, ownership and retention badge
+        // are unchanged. Named rooms still have separate identities.
+        const QString scope = RoundtableModel::isFrequencyContext(roomId())
+            ? QStringLiteral("frequency:") : roomId();
+        const QString key = scope + QLatin1Char('|') + compact(message) + QLatin1Char('|')
                           + QChar(isMine ? u'1' : u'0') + QChar(mention ? u'1' : u'0')
                           + QChar(folded ? u'1' : u'0') + QChar(retained ? u'1' : u'0')
                           + QLatin1Char('|') + QString::number(m_textScale, 'f', 2);
