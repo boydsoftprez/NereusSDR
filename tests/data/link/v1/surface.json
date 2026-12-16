@@ -196,11 +196,6 @@
             "value": 14
         },
         {
-            "kind": "bool",
-            "name": "manualRadioModel",
-            "value": true
-        },
-        {
             "kind": "i64",
             "name": "radioProtocol",
             "value": 1
@@ -633,6 +628,11 @@
             "kind": "i64",
             "name": "usbBcdVersion",
             "value": 1
+        },
+        {
+            "kind": "bool",
+            "name": "manualRadioModel",
+            "value": true
         },
         {
             "kind": "utf8",
