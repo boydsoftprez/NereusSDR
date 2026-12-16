@@ -553,6 +553,9 @@ private:
         // behaves as it always did: it joins on its first block. Only the
         // LEAVE needs the lifecycle's say-so.
         std::atomic<bool> streaming{true};
+        // streaming defaults to true for implicit users. Track the first
+        // explicit admission separately under m_sliceMapMutex.
+        bool streamingAnnounced{false};
         std::atomic<bool> producing{false};
 
         // Never a barrier member; mixed in when it happens to have

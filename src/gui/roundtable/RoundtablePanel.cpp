@@ -961,7 +961,7 @@ RoundtablePanel::RoundtablePanel(RoundtableModel* model, QWidget* parent)
     m_earlierToggle->hide();
     connect(m_earlierToggle, &QToolButton::toggled, this, [this](bool expanded) {
         m_earlierToggle->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
-        m_earlier->setVisible(expanded);
+        m_earlier->setVisible(expanded && !m_deferEarlier);
         if (expanded) {
             setProperty("roundtableStick", false);
         }
@@ -1163,6 +1163,13 @@ RoundtablePanel::RoundtablePanel(RoundtableModel* model, QWidget* parent)
         });
     }
 
+    m_tuneQuietTimer.setSingleShot(true);
+    connect(&m_tuneQuietTimer, &QTimer::timeout, this, [this]() {
+        if (m_deferEarlier) {
+            m_deferEarlier = false;
+            rebuildImmediately();
+        }
+    });
     m_rebuildTimer.setSingleShot(true);
     connect(&m_rebuildTimer, &QTimer::timeout, this, [this]() {
         if (m_rebuildPending) {
@@ -1245,6 +1252,15 @@ void RoundtablePanel::setSliceContext(qint64 hz, const QString& family)
         return;
     }
     m_ownReadingMs = 0;
+    // Keep room subscriptions and drafts current. Only defer the expensive
+    // history rows during a burst, including synchronous readAt callbacks.
+    if (hz > 0 && m_sliceHz > 0 && family == m_sliceFamily && !m_holdRead) {
+        m_deferEarlier = m_tuneQuietTimer.isActive();
+        m_tuneQuietTimer.start(200);
+    } else {
+        m_tuneQuietTimer.stop();
+        m_deferEarlier = false;
+    }
     m_sliceHz = hz;
     m_sliceFamily = family;
     m_failedContext.clear();
@@ -1717,7 +1733,7 @@ void RoundtablePanel::rebuild()
                                     || kind == QLatin1String("doubled")));
     m_txLine->setVisible(keyed);
     m_readings->show();
-    m_earlier->setVisible(!m_compactHistory || m_earlierToggle->isChecked());
+    m_earlier->setVisible(!m_deferEarlier && (!m_compactHistory || m_earlierToggle->isChecked()));
     m_messages->setVisible(!room.isEmpty());
 
     rebuildHead(room);
@@ -1727,7 +1743,9 @@ void RoundtablePanel::rebuild()
     m_connection->setVisible(!live() || (!keyed && !m_compactHistory));
     rebuildTalker(room);
     rebuildReadings(room);
-    rebuildEarlier(room);
+    if (!m_deferEarlier) {
+        rebuildEarlier(room);
+    }
     rebuildMessages(room);
     showFreshBodies({m_head, m_txLine, m_talker, m_readings, m_earlier, m_messages});
     updateFooter();
