@@ -114,9 +114,9 @@ private slots:
         {"peak",OtherButtonItem::ButtonId::PeakHold},{"ctun",OtherButtonItem::ButtonId::Ctun},
         {"vax1",OtherButtonItem::ButtonId::Vac1},{"vax2",OtherButtonItem::ButtonId::Vac2},
         {"mute",OtherButtonItem::ButtonId::Mute},{"binaural",OtherButtonItem::ButtonId::Bin},
-        {"duplex",OtherButtonItem::ButtonId::Dup}};
+        {"duplex",OtherButtonItem::ButtonId::Dup},{"lock",OtherButtonItem::ButtonId::LockA}};
     int shortcuts=0;for(const auto& descriptor:registry.descriptors()) {if(descriptor.typeId.startsWith("control.")) {++shortcuts;}}
-    QCOMPARE(shortcuts,15);
+    QCOMPARE(shortcuts,16);
     for(const auto& action:actions) {
         const auto entry=registry.makeEntry("control."+action.first);
         QCOMPARE(entry.typeId,QString("OTHERBTNS"));
@@ -124,7 +124,7 @@ private slots:
         std::unique_ptr<MeterItem> item(registry.createMeterItem(entry,nullptr));
         auto* other=qobject_cast<OtherButtonItem*>(item.get());QVERIFY(other);
         QVERIFY(other->isButtonShown(action.second));QCOMPARE(other->shownButtonCount(),1);
-        QCOMPARE(other->visibleBits(),uint32_t(1u<<OtherButtonCatalog::buttonIdToLegacy(action.second)));QCOMPARE(other->columns(),1);
+        const int legacy=OtherButtonCatalog::buttonIdToLegacy(action.second);QCOMPARE(other->visibleBits(),legacy>=0?uint32_t(1u<<legacy):0u);QCOMPARE(other->columns(),1);
         QSignalSpy command(other,&OtherButtonItem::otherButtonClicked);
         const auto captured=registry.captureMeterItem(*other);QCOMPARE(captured.id,entry.id);QCOMPARE(captured.typeId,QString("OTHERBTNS"));
         QCOMPARE(command.count(),0);QVERIFY(registry.validateEntry(captured).isEmpty());

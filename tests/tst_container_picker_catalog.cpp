@@ -148,6 +148,7 @@ const Expected kExpected[] = {
     {"control.mute", "Mute", kButtons},
     {"control.binaural", "Binaural", kButtons},
     {"control.duplex", "Duplex", kButtons},
+    {"control.lock", "Frequency lock", kButtons},
     {"VOICERECPLAY", "Voice record and play", kButtons},
     {"DISCORDBTNS", "Discord control (removed)", kButtons},
     {"applet:rx", "RX", kPanels},

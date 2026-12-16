@@ -1,6 +1,9 @@
 #pragma once
 // no-port-check: NereusSDR-original creation metadata for existing native actions.
 // Modification history (NereusSDR):
+//   2026-12-16 - Frequency lock: the slice lock as a control of its own,
+//                 drawn as a large padlock. Brian Sutton (W4KZO),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - containerStackGridHeight(): a grid alone in a short view
 //                 shows whole rows, never a half row. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -32,7 +35,8 @@ inline QVector<ContainerControlDescriptor> supportedContainerControls()
             {"control.peak", "Peak", Id::PeakHold}, {"control.ctun", "CTUN", Id::Ctun},
             {"control.vax1", "VAX 1", Id::Vac1}, {"control.vax2", "VAX 2", Id::Vac2},
             {"control.mute", "Mute", Id::Mute}, {"control.binaural", "Binaural", Id::Bin},
-            {"control.duplex", "Duplex", Id::Dup}};
+            {"control.duplex", "Duplex", Id::Dup},
+            {"control.lock", "Frequency lock", Id::LockA}};
 }
 inline bool isSingleContainerControl(const MeterItem* item)
 {

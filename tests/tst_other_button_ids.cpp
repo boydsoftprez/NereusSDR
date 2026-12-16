@@ -245,9 +245,29 @@ private slots:
             QCOMPARE(shownIds(*item), QList<int>{int(control.buttonId)});
             QVERIFY(isSingleContainerControl(item.get()));
             QCOMPARE(item->columns(), 1);
+            // A button newer than the old 32-bit record (Lock) has no bit there.
             const int old = OtherButtonCatalog::buttonIdToLegacy(control.buttonId);
-            QCOMPARE(item->visibleBits(), 1u << old);
+            QCOMPARE(item->visibleBits(), old >= 0 ? 1u << old : 0u);
         }
+    }
+
+    void frequencyLockControlIsThePadlock()
+    {
+        ContainerContentRegistry registry;
+        auto item = fromRegistry(registry, registry.makeEntry(QStringLiteral("control.lock")));
+        QVERIFY(item);
+        QVERIFY(isSingleContainerControl(item.get()));
+        const int index = int(item->buttonMap().indexOf(short(OtherButtonItem::ButtonId::LockA)));
+        QVERIFY(index >= 0);
+        // Unlocked: the open padlock on the normal fill.
+        item->button(index).on = false;
+        QCOMPARE(item->buttonIconName(index), QStringLiteral("unlock"));
+        // Locked: the closed padlock on the highlight.
+        item->button(index).on = true;
+        QCOMPARE(item->buttonIconName(index), QStringLiteral("lock"));
+        // In a grid of several buttons Lock keeps its caption.
+        item->setProperty("containerSingleControl", false);
+        QVERIFY(item->buttonIconName(index).isEmpty());
     }
 
     // ── Saving ──────────────────────────────────────────────────────────

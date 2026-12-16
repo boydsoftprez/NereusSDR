@@ -11,6 +11,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - A Lock button standing alone as a container control draws
+//                 the app's padlock (lock / unlock icons, as the VFO flag
+//                 does) in place of its caption. Brian Sutton (W4KZO),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - The PureSignal button reads "PS-A", Thetis's button text,
 //                 as the editor's list does. J.J. Boyd (KG4VCF), AI-assisted
 //                 via Anthropic Claude Code.
@@ -658,6 +662,19 @@ void OtherButtonItem::onButtonClicked(int index, Qt::MouseButton btn)
     } else {
         emit otherButtonClicked(mapped);
     }
+}
+
+QString OtherButtonItem::buttonIconName(int index) const
+{
+    // NereusSDR-original: the frequency lock control is the VFO flag's
+    // padlock (VfoWidget's lock / unlock icons). In a grid of many buttons
+    // Lock keeps its caption.
+    if (index < 0 || index >= m_map.size()
+        || static_cast<ButtonId>(m_map[index]) != ButtonId::LockA
+        || !property("containerSingleControl").toBool()) {
+        return {};
+    }
+    return button(index).on ? QStringLiteral("lock") : QStringLiteral("unlock");
 }
 
 void OtherButtonItem::paint(QPainter& p, int widgetW, int widgetH)
