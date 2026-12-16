@@ -181,6 +181,16 @@ Do not remove or reword these while syncing upstream:
 - `Container Files/*.dat`, `SDR Scripts`, `WaveNodeUsb`, `HF-Auto MMIO`,
   `HF-Auto Controller`, `thetis-dat-bridge.exe`.
 - The MSI docs staging in `packaging/windows/build-msi.ps1`.
+- **PA Gain settings (group 0011):** `PaGainByBandPage`, `m_autoCalPanel`,
+  `m_autoCalTuneButton`, `m_autoCalTargetWatts`, `onAutoCalWatchdog`,
+  `openLinearizationPopup`, `refreshAdjustTargets`, `m_linearPointButtons`,
+  `selectLinearPoint`, `applyAutoCalGain`, `PaAutoCal/PowerSource`,
+  `PaAutoCal/KeyLimitSec`, `PaAutoCal/Tolerance`, and the Watt Meter page's
+  PA values controls.
+- **Calibration controller (group 0009):** `CalibrationController` loaded
+  guard.
+- **Power rows (groups 0006/0015):** `LimitSlider` wiring on RF Power and Tune
+  Power, `setTunePowerForBand`, and the calibration drive switching.
 
 ## Updating from J.J. Boyd
 
