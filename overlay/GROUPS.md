@@ -31,6 +31,13 @@ Every changed file belongs to exactly one group; the series applies in order.
   Auto-Calibrate Sequence, the per-band watt targets, the nine wattage point
   buttons, the RF/Tune Power trackbar drive and the on-air gating.
 
+- **WaveNode SWR Protect test (WD5Y):** the test control is in the right-click
+  menus and Container Settings, never on the face. Its interface/state lives in
+  `WaveNodeSwrTest.h` and `WaveNodeApplet.cpp` (group `0003`), the settings and
+  container menu wiring in `ContainerSettingsDialog.*` and
+  `ContainerWidget.cpp` (group `0002`), and the local MMIO override support in
+  `MmioEndpoint.*` and `ExternalVariableEngine.*` (group `0009`).
+
 - 0001 also carries the MSI documentation staging (`build-msi.ps1`), the
   release notes and the version bump to 2026.12.14.
 - 0003 and 0004 are the two native helper panels; they can be applied alone to

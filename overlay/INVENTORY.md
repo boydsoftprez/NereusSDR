@@ -99,6 +99,7 @@ history. This inventory is the feature map used by the overlay.
 | MMIO bridge | `HelperApps.*`, `Zjjg` endpoint | `fwdpwr1..4`, `refpwr1..4`, `swr1..4`, `tempC/F1..2` |
 | Faces and layout | `Helpers/WaveNodeFace`, `Helpers/WaveNodePanel`, `Container Files/WaveNode-*.dat` | Classic/Modern face, saved item layout |
 | Controls | `WaveNodeApplet.*`, `HfAutoControls`-style strip | Output Spectrum, Hold, PK/AVG, SWR Protect, Reset, amp buttons |
+| SWR Protect test | `WaveNodeSwrTest.h`, `WaveNodeApplet.cpp`, `ContainerSettingsDialog.*`, `ContainerWidget.cpp`, `MmioEndpoint.*`, `ExternalVariableEngine.*` | **Test SWR Protect** / **Reset SWR Test** in the right-click menus and the right-click Container Settings window, never on the face. Forces SWR just above the reported limit and shows `SWR TRIPPED` only while SWR Protect is on; Reset restores live readings and pulses `SWRRESET` (the face SWR Reset also clears it). Patch groups `0002`/`0003`/`0009`. |
 
 ### HF-Auto
 
@@ -191,6 +192,19 @@ Do not remove or reword these while syncing upstream:
   guard.
 - **Power rows (groups 0006/0015):** `LimitSlider` wiring on RF Power and Tune
   Power, `setTunePowerForBand`, and the calibration drive switching.
+- **WaveNode SWR Protect test (groups 0002/0003/0009):**
+  `WaveNodeSwrTest` (`active`, `protectEnabled`, `statusText`, `start`,
+  `reset`), `WaveNodeSwrTest.h`, `containerWaveNodeSwrTest`,
+  `containerWaveNodeSwrTestStatus`, `m_waveNodeSwrTest`,
+  `refreshWaveNodeSwrTest`, the **Test SWR Protect** / **Reset SWR Test**
+  settings and right-click actions, `SWR TRIPPED` only while SWR Protect is
+  enabled, and the `SWRRESET` reset handling. The test must stay in the
+  right-click menus/settings window and never become a face item.
+  Support in `MmioEndpoint` (`setLocalOverride`, `clearLocalOverride`,
+  `clearLocalOverrides`, `hasLocalOverrides`, `m_localOverrides`) and
+  `ExternalVariableEngine` (`notifyDataReceived`, `outboundQueued`) is also
+  protected: the helper's live readings keep updating underneath and Reset
+  restores them without restarting the helper.
 
 ## Updating from J.J. Boyd
 

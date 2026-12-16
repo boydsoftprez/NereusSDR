@@ -227,6 +227,16 @@ public:
     // thread. Write-locked.
     void mergeBatch(const QHash<QString, QVariant>& batch);
 
+    // --- Local test overrides (WD5Y overlay) ---
+    // A local override is returned by value()/valueForName() in place of the
+    // live reading while the helper keeps updating the underlying cache, so
+    // clearing it restores the current hardware value at once. Used by the
+    // WaveNode SWR Protect test; nothing is sent to the device. Thread-safe.
+    void setLocalOverride(const QString& variableName, const QVariant& value);
+    void clearLocalOverride(const QString& variableName);
+    void clearLocalOverrides();
+    bool hasLocalOverrides() const;
+
 signals:
     // Fired when the variable set grows (new keys discovered). The
     // picker popup listens to this to refresh its tree.
@@ -265,6 +275,7 @@ private:
 
     mutable QReadWriteLock m_lock;
     QHash<QString, QVariant> m_values;
+    QHash<QString, QVariant> m_localOverrides;
     QHash<QString, QDateTime> m_lastUpdate;
 };
 

@@ -248,6 +248,9 @@ private:
     QComboBox* m_meterFaceCombo=nullptr;
     QComboBox *m_headerCombo=nullptr, *m_layoutCombo=nullptr, *m_placementCombo=nullptr, *m_anchorCombo=nullptr;
     QComboBox* m_waveNodeMeters=nullptr;
+    QPushButton* m_waveNodeSwrTest=nullptr;
+    QLabel* m_waveNodeSwrTestStatus=nullptr;
+    void refreshWaveNodeSwrTest();
     QComboBox *m_groupCombo=nullptr, *m_groupParentCombo=nullptr;
     QComboBox *m_edgeCombo=nullptr;
     QCheckBox *m_allowAmpViewCheck=nullptr;

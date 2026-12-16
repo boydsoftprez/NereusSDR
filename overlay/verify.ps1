@@ -58,6 +58,20 @@ Check-Contains "src/gui/instruments/HelperContent.cpp" "helper.wavenode_spectrum
 Check-Contains "src/gui/MainWindow.cpp" "sendHfAutoStartupFrequency" "HF-Auto startup frequency"
 Check-Contains "src/gui/MainWindow.cpp" "Helpers/HfAutoFollow" "HF-Auto follow switch"
 
+# --- WaveNode SWR Protect test (WD5Y overlay) -------------------------------
+Check-Exists "src/gui/applets/WaveNodeSwrTest.h" "WaveNode SWR test interface"
+Check-Contains "src/gui/applets/WaveNodeSwrTest.h" "WaveNodeSwrTest" "WaveNode SWR test namespace"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "setLocalOverride" "WaveNode SWR test local override"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "SWR TRIPPED" "WaveNode SWR test fault text"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "outboundQueued" "SWRRESET clears the test"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "Reset SWR Test" "WaveNode right-click SWR reset"
+Check-Contains "src/gui/containers/ContainerSettingsDialog.cpp" "containerWaveNodeSwrTest" "Container Settings SWR test button"
+Check-Contains "src/gui/containers/ContainerSettingsDialog.cpp" "containerWaveNodeSwrTestStatus" "Container Settings SWR test status"
+Check-Contains "src/gui/containers/ContainerSettingsDialog.cpp" "refreshWaveNodeSwrTest" "Container Settings SWR test refresh"
+Check-Contains "src/gui/containers/ContainerWidget.cpp" "WaveNodeSwrTest::start" "Container menu SWR test action"
+Check-Contains "src/core/mmio/MmioEndpoint.cpp" "setLocalOverride" "MMIO local override support"
+Check-Contains "src/core/mmio/ExternalVariableEngine.cpp" "outboundQueued" "MMIO outbound command notice"
+
 # --- VFO / CPU / GPU --------------------------------------------------------
 Check-Contains "src/gui/widgets/VfoWidget.cpp" "FrequencyDigitsLabel" "VFO per-digit toggle"
 Check-Contains "src/gui/widgets/VfoWidget.cpp" "followWheelDigit" "VFO wheel-digit follow"
@@ -99,13 +113,17 @@ if (-not $patches) {
     foreach ($needle in @("Auto-Calibrate Sequence", "m_autoCalPanel", "onAutoCalWatchdog",
                           "openLinearizationPopup", "refreshAdjustTargets", "m_linearPointButtons",
                           "selectLinearPoint", "applyAutoCalGain", "PaAutoCal/PowerSource",
-                          "m_loaded")) {
+                          "m_loaded", "WaveNodeSwrTest", "containerWaveNodeSwrTest",
+                          "setLocalOverride", "outboundQueued", "SWR TRIPPED")) {
         $checks++
         if (-not $all.Contains($needle)) {
             $failures.Add("overlay patch series lacks '$needle'")
         }
     }
     Check-Contains "overlay\patches\0011-setup-and-dialogs.patch" "PaSetupPages.cpp" "PA Gain in group 0011"
+    Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "containerWaveNodeSwrTest" "SWR test settings in group 0002"
+    Check-Contains "overlay\patches\0003-wavenode.patch" "WaveNodeSwrTest" "SWR test interface in group 0003"
+    Check-Contains "overlay\patches\0009-models-and-core.patch" "setLocalOverride" "SWR test MMIO override in group 0009"
 }
 
 if ($failures.Count -eq 0) {

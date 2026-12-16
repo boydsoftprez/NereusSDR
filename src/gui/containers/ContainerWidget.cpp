@@ -224,10 +224,12 @@ mw0lge@grange-lane.co.uk
 #include "ContainerWidget.h"
 #include "ContainerContentHost.h"
 #include "HfAutoControls.h"
+#include "../applets/WaveNodeSwrTest.h"
 #include "WidgetZoom.h"
 #include "gui/widgets/AppIcon.h"
 #include "gui/widgets/DimCover.h"
 #include <QMenu>
+#include <QMessageBox>
 #include "gui/containers/OwnedMenu.h"
 #include <QContextMenuEvent>
 #include <QTimer>
@@ -1143,6 +1145,29 @@ void ContainerWidget::contextMenuEvent(QContextMenuEvent *event)
         };
         addUnit(tr("Celsius"), QStringLiteral("C"));
         addUnit(tr("Fahrenheit"), QStringLiteral("F"));
+
+        // WD5Y overlay: test SWR Protect from the right-click menu, not from
+        // a control on the WaveNode container face.
+        menu.addSeparator();
+        QAction* swrTest = menu.addAction(WaveNodeSwrTest::active()
+                                              ? tr("Reset SWR Test")
+                                              : tr("Test SWR Protect"));
+        connect(swrTest, &QAction::triggered, this, [this] {
+            if (WaveNodeSwrTest::active()) {
+                WaveNodeSwrTest::reset();
+                return;
+            }
+            QString error;
+            if (!WaveNodeSwrTest::start(&error)) {
+                QMessageBox::information(this, tr("Test SWR Protect"), error);
+                return;
+            }
+            if (!WaveNodeSwrTest::protectEnabled()) {
+                QMessageBox::information(
+                    this, tr("Test SWR Protect"),
+                    tr("SWR Protect is off. SWR is forced above the limit, but SWR TRIPPED will not show until SWR Protect is enabled on the WaveNode face."));
+            }
+        });
     }
     if (m_helperKind == QLatin1String("helper.wavenode")
         || m_helperKind == QLatin1String("helper.hfauto")) {

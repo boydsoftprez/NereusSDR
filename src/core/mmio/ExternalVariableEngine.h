@@ -112,6 +112,11 @@ public:
     // From Thetis MeterManager.cs:43186-43193 [v2.10.3.15] — SendDataMMIO.
     void enqueueOutbound(const QUuid& guid, const QString& message);
 
+    // Local-change notice for a writer such as the WD5Y WaveNode SWR
+    // Protect test override: emits dataReceived once when the endpoint
+    // exists, without queueing a transport packet.
+    void notifyDataReceived(const QUuid& guid);
+
     // Add / update / remove an endpoint. The engine takes ownership
     // of the passed MmioEndpoint and persists the updated registry
     // immediately.
@@ -126,6 +131,10 @@ signals:
     // A parsed value batch reached its endpoint (used by helper health
     // checks and any live view that does not poll).
     void dataReceived(const QUuid& guid);
+    // A message was accepted into an endpoint's outbound queue. The WD5Y
+    // WaveNode SWR Protect test listens for SWRRESET so the face's own SWR
+    // Reset button clears the test exactly as it clears a real trip.
+    void outboundQueued(const QUuid& guid, const QString& message);
     // The endpoint's transport could not start (typically its port is
     // already in use) or reported a transport error.
     void endpointFault(const QUuid& guid, const QString& message);

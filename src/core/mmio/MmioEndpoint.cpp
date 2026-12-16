@@ -232,6 +232,10 @@ QByteArray MmioEndpoint::takeOutboundPayload()
 QVariant MmioEndpoint::value(const QString& key) const
 {
     QReadLocker locker(&m_lock);
+    const auto overridden = m_localOverrides.constFind(key);
+    if (overridden != m_localOverrides.constEnd()) {
+        return overridden.value();
+    }
     return m_values.value(key);
 }
 
@@ -281,6 +285,36 @@ void MmioEndpoint::mergeBatch(const QHash<QString, QVariant>& batch)
     if (discovered) {
         emit variablesDiscovered();
     }
+}
+
+void MmioEndpoint::setLocalOverride(const QString& variableName, const QVariant& value)
+{
+    const QString key = m_guid.toString(QUuid::WithoutBraces)
+                       + QLatin1Char('.') + variableName;
+    QWriteLocker locker(&m_lock);
+    m_localOverrides.insert(key, value);
+    // Keep the reading fresh for consumers that age-check WaveNode values.
+    m_lastUpdate.insert(key, QDateTime::currentDateTime());
+}
+
+void MmioEndpoint::clearLocalOverride(const QString& variableName)
+{
+    const QString key = m_guid.toString(QUuid::WithoutBraces)
+                       + QLatin1Char('.') + variableName;
+    QWriteLocker locker(&m_lock);
+    m_localOverrides.remove(key);
+}
+
+void MmioEndpoint::clearLocalOverrides()
+{
+    QWriteLocker locker(&m_lock);
+    m_localOverrides.clear();
+}
+
+bool MmioEndpoint::hasLocalOverrides() const
+{
+    QReadLocker locker(&m_lock);
+    return !m_localOverrides.isEmpty();
 }
 
 QString MmioEndpoint::stripGuidPrefix(const QString& key) const

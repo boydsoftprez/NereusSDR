@@ -241,14 +241,31 @@ MmioEndpoint* ExternalVariableEngine::endpointByFourChar(const QString& id) cons
 
 void ExternalVariableEngine::enqueueOutbound(const QUuid& guid, const QString& message)
 {
-    QReadLocker locker(&m_registryLock);
-    MmioEndpoint* ep = m_endpoints.value(guid, nullptr);
-    if (!ep || !ep->enqueueOutbound(message)) {
-        return;
+    ITransportWorker* worker = nullptr;
+    {
+        QReadLocker locker(&m_registryLock);
+        MmioEndpoint* ep = m_endpoints.value(guid, nullptr);
+        if (!ep || !ep->enqueueOutbound(message)) {
+            return;
+        }
+        worker = m_workers.value(guid, nullptr);
     }
-    ITransportWorker* worker = m_workers.value(guid, nullptr);
     if (worker) {
         QMetaObject::invokeMethod(worker, "flushOutbound", Qt::QueuedConnection);
+    }
+    emit outboundQueued(guid, message);
+}
+
+void ExternalVariableEngine::notifyDataReceived(const QUuid& guid)
+{
+    if (guid.isNull()) { return; }
+    bool exists = false;
+    {
+        QReadLocker locker(&m_registryLock);
+        exists = m_endpoints.contains(guid);
+    }
+    if (exists) {
+        emit dataReceived(guid);
     }
 }
 
