@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - G2e supply fallback for the stock ANAN voltage needle.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-26 - sessionId(): the window's session id from
 //                 setSessionIdSource, for the container rows that follow
 //                 only their own session's transmit state. J.J. Boyd
@@ -574,7 +576,8 @@ private:
     std::function<MmioEndpoint*(const QUuid&)> m_mmioEndpointLookup;
 #endif
     void publishContextReading(const QJsonObject& context, int binding, double value);
-    void publishGlobalReading(int binding, double value);
+    void publishGlobalReading(int binding, double value,
+                              std::optional<double> ananSupply = std::nullopt);
     void publishAvailability(int binding, const QString& reason);
     void publishSupport(int binding, MeterItem::BindingSupport support);
     void refreshBindingSupport();
@@ -601,6 +604,8 @@ private:
     QHash<QByteArray, QHash<int, double>> m_contextReadings;
     QHash<QByteArray, QJsonObject> m_knownContexts;
     QHash<int, double> m_globalReadings;
+    // Companion to the cached raw HwVolts sample, never a general PA reading.
+    std::optional<double> m_ananSupply;
     QHash<int, QString> m_availability;
     QHash<int, MeterItem::BindingSupport> m_bindingSupport;
     QString m_supportIdentity;

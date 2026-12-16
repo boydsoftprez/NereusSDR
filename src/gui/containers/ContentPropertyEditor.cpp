@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original contextual draft property editor.
 // Modification history (NereusSDR):
+//   2026-12-16 - ANAN insets, RX and TX modes, peak hold and face choices.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Per-meter ANAN menu and focused settings.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Classic dial finish availability.
@@ -335,6 +337,7 @@ QString fieldLabel(QString key)
     if(key=="peakValueColor") {return QObject::tr("Peak value color");}
     if(key=="subNeedleColor") {return QObject::tr("Other needles color");}
     if(key=="classicDial") {return QObject::tr("Classic dial");}
+    if (key == "showInsets") { return QObject::tr("Show insets"); }
     if (key == "smoothNeedles") { return QObject::tr("Smooth needles"); }
     if(key=="darkMode") {return QObject::tr("Dark mode");}
     if(key=="eyeScale") {return QObject::tr("Eye size");}
@@ -780,7 +783,12 @@ void ContentPropertyEditor::setEntry(const ContentEntry& entry)
             if(key=="bindingId" || QStringList{"x","y","w","h","channels","vfo","bands","modes","fadeRx","fadeTx"}.contains(key)) {return;}
             if(auto* widget=control(key,value,channel)) {target->addRow(fieldLabel(key),widget);}
         };
-        for(const auto& key:composite->editableFields()) { add(fields,key,props[key],-1); }
+        for (const auto& key : composite->editableFields()) {
+            // These are choices in the dial menu, never raw binding or theme numbers.
+            if (key == "txInset" || key == "peakDecay" || key == "dialTheme"
+                || key == "signalPeak" || key == "rxPeakHold") { continue; }
+            add(fields, key, props[key], -1);
+        }
         addFadeRows(fields);
         const auto channels=props["channels"].toArray();
         for(int i=0;i<channels.size();++i) {

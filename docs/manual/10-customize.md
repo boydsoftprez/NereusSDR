@@ -398,7 +398,13 @@ When the selected slice transmits, the pane shows its TX spectrum and hides the 
 
 New **ANAN multi meter** and **Cross needle** items use a cream **Classic dial**. Select **Dark mode** for brushed charcoal on the ANAN or black brushed alloy with a polished lower edge on the Cross needle. For an existing layout, enable **Classic dial** in the meter’s **Contents** properties to switch faces. Clear it to restore the previous face.
 
-Right-click an **ANAN multi meter** or open its header’s **…** menu. **Signal source** switches that meter between Max Bin, Signal average and Signal peak. **Needle motion** lets you choose Smooth for movement between readings or Direct for immediate movement at each sample. **TX group** selects the needles to display during transmit. **Show readouts** toggles the numbers below the dial. These choices save immediately for that meter.
+Right-click an **ANAN multi meter** or open its header’s **…** menu. Changes apply to the meter you clicked.
+
+* **RX Mode** selects Signal, Sig Avg, Signal Peak or Max Bin. Signal Peak follows a falling peak. Signal follows the current reading. Use **Meter settings…** to change a custom MMIO source.
+* **TX Mode** selects the transmit inset. Choose Power, SWR, Level, Compression, ALC Compression, ALC Group, Volts or Amps. **TX group** selects which analog needles appear during transmit.
+* **Show insets** puts the source and value at the lower left and the S reading (for example, **S9 +20**) or **TX** at the lower right. **Show readouts** controls the separate rows below the face.
+* **Peak Hold** adds a receive peak mark. After a second it falls at 20, 10 or 5 dB per second. **Reset** clears the current peak. **Needle motion** lets you choose Smooth for movement between readings or Direct for immediate movement at each sample.
+* **Meter Face** applies the standard meter’s colors to the ANAN scales. **ANAN original** returns to the artwork and dark mode selected in Meter settings.
 
 **Mapped readings** lists the actual receive and transmit assignments. **Meter settings…** opens Container Settings with that meter selected. If the signal uses a custom MMIO variable, change it there before selecting a radio signal source.
 

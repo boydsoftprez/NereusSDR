@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-16 - ANAN insets, RX and TX modes, peak hold and face choices.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-16: J.J. Boyd (KG4VCF) with OpenAI Codex. Fit the lock alongside existing grids and dials.
 //   2026-12-13 - Show the room status beside the pinned Live desk controls.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
@@ -185,6 +187,7 @@ Q_LOGGING_CATEGORY(lcFreeCanvas,"nereus.container.canvas")
 #include "gui/meters/MeterWidget.h"
 #include "gui/meters/MeterItem.h"
 #include "gui/meters/MeterPoller.h"
+#include "gui/meters/presets/AnanDialOptions.h"
 #include <QActionGroup>
 #include "gui/meters/presets/BarPresetItem.h"
 #include "gui/meters/presets/CompositePresetItem.h"
@@ -1885,13 +1888,13 @@ void ContainerContentHost::addAnanActions(QMenu& menu, const EntryRow& row)
         action->setCheckable(true);
         action->setChecked(selected);
     };
-    const auto reading = [face, &channels](int i) {
+    const auto reading = [face, &channels, &config](int i) {
         if (face->hasMmioBinding(i)) { return tr("MMIO · %1").arg(face->mmioVariable(i)); }
         const int binding = i == 0 ? face->bindingId() : channels.at(i).toObject()["bindingId"].toInt(-1);
         switch (binding) {
         case MeterBinding::SignalMaxBin: return tr("Max Bin");
         case MeterBinding::SignalAvg: return tr("Signal average");
-        case MeterBinding::SignalPeak: return tr("Signal peak");
+        case MeterBinding::SignalPeak: return config["signalPeak"].toBool() ? tr("Signal Peak") : tr("Signal");
         case MeterBinding::HwVolts: return tr("Supply voltage");
         case MeterBinding::HwAmps: return tr("Supply current");
         case MeterBinding::TxPower: return tr("Forward power");
@@ -1910,14 +1913,52 @@ void ContainerContentHost::addAnanActions(QMenu& menu, const EntryRow& row)
             return;
         }
         auto* group = new QActionGroup(signal);
-        const auto add = [&](const QString& title, int binding) {
-            choice(group, title, "bindingId", binding, binding == face->bindingId());
-        };
-        add(tr("Max Bin"), MeterBinding::SignalMaxBin);
-        add(tr("Signal average"), MeterBinding::SignalAvg);
-        add(tr("Signal peak"), MeterBinding::SignalPeak);
+        const int binding = face->bindingId();
+        const bool peak = config["signalPeak"].toBool();
+        choice(group, tr("Signal"), "bindingId", MeterBinding::SignalPeak,
+               binding == MeterBinding::SignalPeak && !peak);
+        choice(group, tr("Sig Avg"), "bindingId", MeterBinding::SignalAvg, binding == MeterBinding::SignalAvg);
+        choice(group, tr("Signal Peak"), "signalPeak", MeterBinding::SignalPeak,
+               binding == MeterBinding::SignalPeak && peak);
+        choice(group, tr("Max Bin"), "bindingId", MeterBinding::SignalMaxBin, binding == MeterBinding::SignalMaxBin);
     };
-    addSignal(menu, tr("Signal source"));
+    auto* txMode = menu.addMenu(tr("TX Mode"));
+    auto* txReadings = new QActionGroup(txMode);
+    for (const auto& entry : AnanDial::kTxChoices) {
+        if (entry.binding == MeterBinding::TxMic || entry.binding == MeterBinding::TxAlcGroup
+            || entry.binding == MeterBinding::HwVolts) { txMode->addSeparator(); }
+        choice(txReadings, QString::fromLatin1(entry.title), "txInset", entry.binding,
+               config["txInset"].toInt() == entry.binding);
+    }
+    addSignal(menu, tr("RX Mode"));
+    auto* hold = menu.addMenu(tr("Peak Hold"));
+    hold->setEnabled(!face->hasMmioBinding() && isReceiveSignalBinding(face->bindingId()));
+    auto* enabled = hold->addAction(tr("Enabled"), this, [change](bool on) { change("rxPeakHold", on); });
+    enabled->setCheckable(true);
+    enabled->setChecked(config["rxPeakHold"].toBool());
+    auto* rates = new QActionGroup(hold->addMenu(tr("Decay")));
+    const int rate = config["peakDecay"].toInt();
+    choice(rates, tr("Fast (20 dB/s)"), "peakDecay", 20, rate == 20);
+    choice(rates, tr("Medium (10 dB/s)"), "peakDecay", 10, rate == 10);
+    choice(rates, tr("Slow (5 dB/s)"), "peakDecay", 5, rate == 5);
+    hold->addSeparator();
+    hold->addAction(tr("Reset"), row.item.data(), [item = row.item] {
+        if (auto* meter = qobject_cast<CompositePresetItem*>(item.data())) { meter->resetAnanPeak(); }
+    });
+
+    auto* faces = menu.addMenu(tr("Meter Face"));
+    auto* themes = new QActionGroup(faces);
+    const int selected = config["dialTheme"].toInt(AnanDial::kOriginal);
+    for (int i = 0; i < VintageMeterFace::themeCount(); ++i) {
+        choice(themes, QString::fromLatin1(VintageMeterFace::theme(i).name), "dialTheme", i, selected == i);
+    }
+    faces->addSeparator();
+    choice(themes, tr("Classic (flat)"), "dialTheme", AnanDial::kFlat, selected == AnanDial::kFlat);
+    choice(themes, tr("ANAN original"), "dialTheme", AnanDial::kOriginal, selected == AnanDial::kOriginal);
+    auto* insets = menu.addAction(tr("Show insets"), this, [change](bool on) { change("showInsets", on); });
+    insets->setCheckable(true);
+    insets->setChecked(config["showInsets"].toBool());
+    menu.addSeparator();
     const bool smooth = config.value("smoothNeedles").toBool(true);
     auto* motion = menu.addMenu(tr("Needle motion  ·  %1").arg(smooth ? tr("Smooth") : tr("Direct")));
     auto* modes = new QActionGroup(motion);

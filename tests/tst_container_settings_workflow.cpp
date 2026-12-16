@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original complete-entry draft workflow regressions.
 // Modification history (NereusSDR):
+//   2026-12-16 - ANAN insets, RX and TX modes, peak hold and face choices.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Per-meter ANAN menu and focused settings.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Use a full caption for the selected text contrast check.
@@ -143,7 +145,28 @@ private slots:
     };
     const auto current = [&] { return store.snapshot().containers.first().contents.at(1); };
     QVERIFY(choose("Mapped readings", "Compression  ·  ALC Gain"));
-    QVERIFY(choose("Signal source  ·  Max Bin", "Signal peak"));
+    QVERIFY(choose("RX Mode  ·  Max Bin", "Signal Peak"));
+    const auto property = [&](const QString& key) { return current().config["properties"].toObject().value(key); };
+    QTRY_VERIFY(property("signalPeak").toBool());
+    QVERIFY(choose("RX Mode", "Signal"));
+    QTRY_COMPARE(property("signalPeak"), QJsonValue(false));
+    QVERIFY(choose("RX Mode", "Sig Avg"));
+    QTRY_COMPARE(current().context["bindingId"].toInt(-1), MeterBinding::SignalAvg);
+    QVERIFY(choose("RX Mode", "Signal Peak"));
+    QTRY_VERIFY(property("signalPeak").toBool());
+    QVERIFY(choose("TX Mode", "Level"));
+    QTRY_COMPARE(property("txInset").toInt(), MeterBinding::TxMic);
+    QVERIFY(choose("Peak Hold", "Enabled"));
+    QTRY_VERIFY(property("rxPeakHold").toBool());
+    QVERIFY(choose("Peak Hold", "Reset"));
+    QVERIFY(choose("Meter Face", "VU Amber"));
+    QTRY_COMPARE(property("dialTheme").toInt(), 1);
+    QVERIFY(choose("Meter Face", "Classic (flat)"));
+    QTRY_COMPARE(property("dialTheme").toInt(), -2);
+    QVERIFY(choose("Meter Face", "ANAN original"));
+    QTRY_COMPARE(property("dialTheme").toInt(), -1);
+    QVERIFY(choose({}, "Show insets"));
+    QTRY_COMPARE(property("showInsets"), QJsonValue(false));
     QTRY_COMPARE(current().context["bindingId"].toInt(-1), MeterBinding::SignalPeak);
     QCOMPARE(current().config["properties"].toObject()["channels"].toArray().first().toObject()["bindingId"].toInt(-1),
              MeterBinding::SignalPeak);

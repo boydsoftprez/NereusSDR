@@ -1,9 +1,13 @@
 // Ported from Thetis MeterManager.cs [v2.10.3.15].
 // Modification history (NereusSDR):
+//   2026-12-16 - ANAN insets, RX and TX modes, peak hold and face choices.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Export the ANAN motion signal across the Windows GUI DLL boundary.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Animate ANAN needles between measured readings.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-16 - G2e supply fallback for the stock ANAN voltage needle.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-12 - Classic dial drawing and paired radio samples.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - PR 677 review fix wave (I5): a Signal history face saves
@@ -107,6 +111,7 @@ mw0lge@grange-lane.co.uk
 #include <QImage>
 #include <QElapsedTimer>
 #include <QTimer>
+#include <optional>
 namespace NereusSDR {
 class BandButtonItem; class ModeButtonItem; class VfoDisplayItem; class ClockItem;
 // GUI presentation only. Channels are supplied by the existing shared poller.
@@ -130,6 +135,10 @@ public:
     bool deserialize(const QString&) override;
     QSet<int> readingBindings() const override;
     void pushBindingValue(int,double) override;
+    void pushHardwareVoltage(double pa, std::optional<double> supply);
+    QString channelDisplayName(int channel) const;
+    void resetAnanPeak();
+    std::optional<double> ananHeldPeak() const { return m_heldPeak; }
     void setValue(double v) override { pushBindingValue(bindingId(),v); }
     void setBindingUnavailable(int,const QString&) override;
     void setBindingSupport(int,BindingSupport) override;
@@ -242,6 +251,19 @@ private:
     QVector<NeedleMotion> m_motion;
     QTimer* m_motionTimer = nullptr;
     void animateNeedles();
+    void pushSample(int binding, double reading, std::optional<double> supply);
+    void setAnanSupplyActive(bool active);
+    bool m_ananSupplyActive = false;
+    std::optional<double> m_txInset;
+    std::optional<double> m_signalPeak;
+    std::optional<double> m_heldPeak;
+    qint64 m_peakStart = -1;
+    qint64 m_holdUntil = -1;
+    void clearAnanReading(int binding);
+    bool advanceAnanPeaks(qint64 now, double level);
+    bool showSignalPeak() const;
+    bool usesVectorDial() const;
+    void paintAnanInsets(QPainter& painter, const QRectF& skin);
     void initialise();
     double powerBasisForChannel(int) const;
     // Channel fed by MMIO variable `index`, or -1.
