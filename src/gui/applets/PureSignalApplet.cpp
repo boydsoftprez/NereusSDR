@@ -182,6 +182,9 @@ void PureSignalApplet::buildUI()
     actions->setSpacing(5);
     m_autoCalBtn = greenToggle(QStringLiteral("Auto"));
     m_calibrateBtn = styledButton(QStringLiteral("Calibrate"));
+    // Single calibration is a command. A local toggle would stay checked
+    // after the Core completes, refuses or cancels the request.
+    m_calibrateBtn->setCheckable(false);
     m_twoToneBtn = greenToggle(QStringLiteral("2-Tone"));
     m_autoCalBtn->setObjectName(QStringLiteral("PsAppletAutoCalBtn"));
     m_calibrateBtn->setObjectName(QStringLiteral("PsAppletCalibrateBtn"));
