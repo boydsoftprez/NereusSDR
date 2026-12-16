@@ -227,7 +227,9 @@ private slots:
     QTest::addColumn<QString>("legacyRecord");
     QTest::addColumn<QSize>("expectedMinimum");
     for(const auto& control:supportedContainerControls()) {
-        QTest::newRow(qPrintable(control.creationId))<<control.creationId<<QString()<<QSize(64,32);
+        // The frequency lock narrows to about its padlock.
+        const QSize minimum=control.creationId==QLatin1String("control.lock") ? QSize(32,32) : QSize(64,32);
+        QTest::newRow(qPrintable(control.creationId))<<control.creationId<<QString()<<minimum;
     }
     const uint32_t mox=1u<<int(OtherButtonItem::ButtonId::Mox);
     const uint32_t tune=1u<<int(OtherButtonItem::ButtonId::Tun);

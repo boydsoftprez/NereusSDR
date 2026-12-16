@@ -10,7 +10,7 @@
 // =================================================================
 // Modification history (NereusSDR):
 //   2026-12-16 - buttonIconName: a subclass may draw an app icon in place
-//                 of a button's caption. Brian Sutton (W4KZO), AI-assisted
+//                 of a button's caption, with a glow (buttonIconGlow). Brian Sutton (W4KZO), AI-assisted
 //                 via Anthropic Claude Code.
 //   2026-10-26 - Screenshot fix: placeholderReason, a button that only
 //                 keeps its place in a fixed layout is drawn dimmed and
@@ -260,6 +260,8 @@ protected:
     // An app icon (AppIcon name) drawn in place of button `index`'s caption,
     // scaled to the button; empty draws the caption. NereusSDR-original.
     virtual QString buttonIconName(int index) const;
+    // A halo of this colour glows behind that icon; invalid draws none.
+    virtual QColor buttonIconGlow(int index) const;
 
     // True while Fade on RX / TX covers the grid: a press does nothing
     // (MeterManager.cs:9324-9325 [v2.10.3.15]).
