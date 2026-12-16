@@ -11778,16 +11778,21 @@ void SpectrumWidget::zoomBy(double factor)
         emit manualZoomOutRequested();
     }
     // Recentre on the VFO, as the Ctrl+wheel zoom does.
-    setZoomPreset(ZoomPreset::None);
+    setZoomPreset(ZoomPreset::None, true);
     applyOperatorZoom(m_vfoHz, m_bandwidthHz * factor);
 }
 
-void SpectrumWidget::setZoomPreset(ZoomPreset preset)
+void SpectrumWidget::setZoomPreset(ZoomPreset preset, bool operatorChange)
 {
     if (m_zoomPreset == preset) { return; }
+    const bool wasBand = m_zoomPreset == ZoomPreset::Band;
     m_zoomPreset = preset;
     markOverlayDirty();
     update();
+    const bool isBand = preset == ZoomPreset::Band;
+    if (operatorChange && wasBand != isBand) {
+        emit bandZoomPreferenceChanged(isBand);
+    }
     emit zoomPresetChanged();
 }
 
@@ -11799,7 +11804,7 @@ void SpectrumWidget::zoomToSegment()
         if (vfoMhz >= seg.lowMhz && vfoMhz <= seg.highMhz && seg.highMhz > seg.lowMhz) {
             applyOperatorZoom((seg.lowMhz + seg.highMhz) * 0.5e6,
                               (seg.highMhz - seg.lowMhz) * 1.0e6);
-            setZoomPreset(ZoomPreset::Segment);
+            setZoomPreset(ZoomPreset::Segment, true);
             return;
         }
     }
@@ -11808,7 +11813,7 @@ void SpectrumWidget::zoomToSegment()
 void SpectrumWidget::zoomToBand()
 {
     if (m_zoomPreset == ZoomPreset::Band) {
-        setZoomPreset(ZoomPreset::None);
+        setZoomPreset(ZoomPreset::None, true);
         return;
     }
     fitBand(m_vfoHz, true);
@@ -11823,6 +11828,11 @@ void SpectrumWidget::restoreBandZoom(double vfoHz)
     }
 }
 
+void SpectrumWidget::clearBandZoom()
+{
+    if (m_zoomPreset == ZoomPreset::Band) { setZoomPreset(ZoomPreset::None); }
+}
+
 void SpectrumWidget::fitBand(double vfoHz, bool requestCentre)
 {
     if (!m_bandPlanMgr) { return; }
@@ -11832,7 +11842,7 @@ void SpectrumWidget::fitBand(double vfoHz, bool requestCentre)
     const auto view = m_bandPlanMgr->bandView(vfoHz, static_cast<int>(m_sampleRateHz));
     applyOperatorZoom(view ? view->centerHz : (low + high) / 2.0,
                       view ? view->spanHz : high - low, requestCentre);
-    setZoomPreset(ZoomPreset::Band);
+    setZoomPreset(ZoomPreset::Band, requestCentre);
 }
 
 void SpectrumWidget::recomputeExtendedMode()
@@ -18205,7 +18215,7 @@ void SpectrumWidget::wheelEvent(QWheelEvent* event)
         if (delta < 0 && m_zoomPreset != ZoomPreset::Band) {
             emit manualZoomOutRequested();
         }
-        setZoomPreset(ZoomPreset::None);
+        setZoomPreset(ZoomPreset::None, true);
         // Cmd+scroll (macOS) or Ctrl+scroll: zoom bandwidth in/out
         double factor = (delta > 0) ? 0.8 : 1.25;
         double newBw = m_bandwidthHz * factor;

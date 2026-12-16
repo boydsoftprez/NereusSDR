@@ -1666,6 +1666,7 @@ private:
     /// / pan change. Chosen over incremental edits because a pan can host
     /// several slices, so no single change maps onto one subscription.
     void rebuildFftRouting();
+    void scheduleBandZoomRestore(const QString& panId);
 
     /// Phase 3F: light the WIDE pill on every pan fed by a bypassed RX
     /// preselector chain, and clear it on the rest. One
