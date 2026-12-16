@@ -31,10 +31,14 @@
 //   2026-12-06: A round splash with a progress ring that fills one step at a
 //               time as startup goes on. DH1KLM, AI-assisted via OpenAI
 //               Codex.
+//   2026-12-14: The corners outside the ring stay transparent. A 32-bit
+//               window keeps the alpha channel; a shallower one is clipped
+//               to the ring.
 // =================================================================
 
 #include "NereusGuiExport.h"
 
+#include <QImage>
 #include <QRect>
 #include <QPixmap>
 #include <QWidget>
@@ -66,6 +70,10 @@ public:
     // The splash's size for a screen's available area: at most 60% of its
     // width and height.
     static QSize sizeFor(const QRect& available);
+    // Pixels copied into the native splash window. A 32-bit window keeps
+    // the alpha channel, so corners the paint left clear stay transparent.
+    // Any other depth has no alpha channel and is clipped to the ring.
+    static QImage pixelsForWindowDepth(const QImage& rendered, int depth);
 
     // available: the screen area to fit and center on; empty means the
     // primary screen's. dpr: that screen's pixel ratio; 0 means its own.
@@ -91,6 +99,11 @@ protected:
 
 private:
     void showProgress(const QString& text, int value);
+    // Square corners outside the ring are not part of the window. Used
+    // where there is no alpha channel, so those corners are not a filled
+    // rectangle.
+    void clipToRing();
+    friend void flushSplashWindowX11(QWidget* splash, bool waitForMap);
 
     QPixmap m_photo;
     QString m_status;

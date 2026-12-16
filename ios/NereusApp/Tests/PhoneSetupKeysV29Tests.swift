@@ -571,7 +571,7 @@ extension PhoneSetupKeysV29Tests {
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("resources/setup")
         let json = try String(contentsOf: folder.appendingPathComponent("display.json"), encoding: .utf8)
         rig.mirror.apply(.capabilities(.init(properties: [
-            .init(name: "setupDescriptionVersion", value: .i64(29)),
+            .init(name: "setupDescriptionVersion", value: .i64(31)),
             .init(name: "remoteMediaVersion", value: .i64(1)),
             .init(name: "remoteWidebandDisplayVersion", value: .i64(1)),
             .init(name: "displayExtrasVersion", value: .i64(2)),

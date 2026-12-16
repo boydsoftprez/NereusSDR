@@ -128,3 +128,46 @@ done
 
 The original pane recording is still useful to test the cropped input
 alone. Its timestamps already include dispatch and presentation delays.
+
+## Check rapid tuning and audio continuity
+
+Use the same input and window options for both runs. Omit `--input` to use
+the synthetic sweep. Either LPT format works. Add `--regular` for 30 steps
+per second even when the capture contains long gaps.
+
+```sh
+tool=build/tests/nereus_longpath_replay
+"$tool" --retune --dock --pan --paced --timeline > tune.json
+"$tool" --retune --dock --pan --paced --timeline --stall > tune-stall.json
+"$tool" --retune --dock --pan --paced --timeline --input "$capture" > tune-recorded.json
+```
+
+Each presented frame moves the RX A pane and the real Roundtable panel to
+the next of 20 LSB frequencies, spaced 100 Hz apart starting at 7.200 MHz.
+These frequencies are synthetic. The trace keeps its recorded relative bins,
+filter and timing. A local station stub supplies a model with 12 earlier
+turns and one message per frequency. The optional main pan stays fixed.
+
+Each step also republishes the active slice to MasterMixer. A separate
+thread feeds and drains 240 stereo frames every 5 ms at 48 kHz. The mixer
+gets a continuous 997 Hz test tone after a 10 ms startup fade. No sound
+device is opened. This isolates repeated streaming notifications and GUI
+load. It does not exercise network transport, WDSP or speaker playout.
+
+* `retune.stepCost` measures synchronous pane, mixer notification and panel
+  work. Compare with `wakeLateness`, `presentationGaps` and `drawGaps` to
+  see delays outside that call. `retune.steps` should equal `frames`.
+  `deferredSteps` counts steps with earlier turns hidden during a burst.
+  After a 350 ms settling interval, `finalTurns` should be 12 for `finalHz`.
+* `audio.gaps` measures time between completed drains. `missedDeadlines`
+  counts blocks finishing more than 5 ms after their scheduled start.
+  The worker catches up without skipping blocks. The injected GUI stall
+  should create a GUI gap while the audio worker continues independently.
+  Timing counts depend on the host and do not set the exit status.
+* `audio.badBlocks` counts short drains or blocks with any nonfinite sample
+  or absolute sample error above 0.00001 at unity gain. `shortBlocks` and
+  `badSamples` separate these failures. With `--timeline`, align `audioUs`
+  and `badAudioUs` completion times with `presentedUs`. `stepCostUs` gives
+  the duration of each corresponding retune.
+* Exit 7 preserves the JSON when the panel or model follows a wrong room,
+  final history is incomplete, no audio block ran, or any block failed.

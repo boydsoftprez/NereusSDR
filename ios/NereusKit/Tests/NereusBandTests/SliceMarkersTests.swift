@@ -113,6 +113,28 @@ import Testing
                 "B's triangle \(bTriangle)")
     }
 
+    @Test func hidingPassbandLeavesTheLineAndTriangleOnTheBand() throws {
+        var settings = BandRendererTests.plain()
+        #expect(settings.showRxPassband)
+        settings.showRxPassband = false
+        let geometry = BandRendererTests.geometry(settings)
+        let layout = BandRendererTests.layout(settings)
+        let slice = Self.slice(0, 7_195_000, colour: Self.cyan)
+        let image = try DisplayParityMoreTests.render(settings) {
+            $0.markers = SliceMarkers.markers(slices: [slice], activeSliceId: 0, placements: [],
+                                              spectrumHeightPoints: geometry.size.height)
+        }
+        let line = Int(geometry.x(forHz: slice.frequencyHz))
+        #expect(image.pixel(line + 2, 2).b > 245)
+        for y in [Int(geometry.size.height) - 30, Int(layout.waterfall.midY)] {
+            #expect(image.pixel(line, y).b > 210)
+            for hz in [slice.passbandHz.lowerBound, slice.frequencyHz - 2000, slice.passbandHz.upperBound] {
+                let x = Int(geometry.x(forHz: hz).rounded(.down))
+                #expect(image.pixel(x, y).b < 50)
+            }
+        }
+    }
+
     @Test func theSelectedMarkerIsDrawnOnTop() throws {
         let settings = BandRendererTests.plain()
         let geometry = BandRendererTests.geometry(settings)

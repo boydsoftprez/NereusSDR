@@ -921,17 +921,28 @@ void CalibrationTab::refreshDiySensorControls()
         ? m_model->diySensorsUnavailableReason()
         : tr("Connect a radio to use home-built voltage and current sensors.");
     const bool available = reason.isEmpty();
-    // Disabled, never hidden: the box and its values stay in view with the
-    // reason in the hint line.
+    m_diyGroup->setVisible(m_model && m_model->diySensorSectionVisible());
     m_diyCheck->setEnabled(available);
     const bool on = available && m_diyCheck->isChecked();
     m_diyReferenceSpin->setEnabled(on);
     m_diyDividerSpin->setEnabled(on);
-    m_diyHint->setText(available
-        ? tr("Voltage uses the radio's first user analog input and current the second. "
-             "Current uses Sensitivity and Offset under Volts/Amps Calibration. "
-             "Check your board's documentation for the header pins.")
-        : reason);
+    if (!available) {
+        m_diyHint->setText(reason);
+        return;
+    }
+    const auto model = m_model->hardwareProfile().model;
+    const auto overrideModel = m_model->currentRadioInfo().modelOverride;
+    if (model == HPSDRModel::REDPITAYA) {
+        m_diyHint->setText(tr("Voltage sensor: E2 header, pin 15 (AI2)\n"
+                              "Current sensor: E2 header, pin 16 (AI3)"));
+    } else if (overrideModel >= HPSDRModel::HERMES && overrideModel <= HPSDRModel::ANAN200D) {
+        m_diyHint->setText(tr("Voltage sensor: J16 header, pin 12\n"
+                              "Current sensor: J16 header, pin 11"));
+    } else {
+        m_diyHint->setText(tr("Voltage uses the radio's first user analog input and current the second. "
+                              "Current uses Sensitivity and Offset under Volts/Amps Calibration. "
+                              "Check your board's documentation for the header pins."));
+    }
 }
 
 void CalibrationTab::refreshVoltsAmpsControls()
@@ -945,7 +956,9 @@ void CalibrationTab::refreshVoltsAmpsControls()
     // (setTransmitCalibrationPermitted) disables the group around them on
     // its own.
     QString ampsReason;
-    const bool boardHasPaAmps = m_model && m_model->boardCapabilities().hasPaAmpsTelemetry;
+    const bool boardHasPaAmps = m_model
+        && m_model->hardwareProfile().model != HPSDRModel::REDPITAYA
+        && m_model->boardCapabilities().hasPaAmpsTelemetry;
     const bool diyOn = m_model && m_model->diySensorsActive();
     if (!boardHasPaAmps && !diyOn) {
         const bool diyAvailable = m_model && m_model->diySensorsUnavailableReason().isEmpty();

@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original. Offline LongPath GUI timing probe.
 // Modification history (NereusSDR):
+//   2026-12-16 - Exercise Roundtable tuning and mixer continuity offline.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include "gui/widgets/LongPathTrace.h"
 #include "gui/widgets/BandwidthFilterPane.h"
@@ -10,6 +12,11 @@
 #include <QScrollArea>
 #include "gui/SpectrumWidget.h"
 #include "core/session/media/SpectrumEndpoint.h"
+#include "core/audio/MasterMixer.h"
+#include "core/roundtable/RoundtableState.h"
+#include "core/session/IStationLink.h"
+#include "gui/roundtable/RoundtablePanel.h"
+#include "models/RoundtableModel.h"
 
 #include <QApplication>
 #include <QBuffer>
@@ -18,12 +25,16 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSet>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QThread>
 #ifdef NEREUS_METER_GPU
 #include <QRhiWidget>
 #endif
 #include <algorithm>
+#include <array>
+#include <numbers>
 #include <optional>
 
 using namespace NereusSDR;
@@ -112,7 +123,7 @@ public:
 #endif
         pane.installEventFilter(this);
     }
-    void start() { m_clock.start(); }
+    QElapsedTimer start() { m_clock.start(); return m_clock; }
     qint64 now() const { return m_clock.nsecsElapsed() / 1000; }
     QVector<qint64> paints;
     QVector<qint64> changes;
@@ -142,6 +153,182 @@ QJsonArray timestamps(const QVector<qint64>& times)
     for (qint64 t : times) { values.append(t); }
     return values;
 }
+
+// Use the same station seam as tst_roundtable_panel. Every read resolves
+// locally to a preloaded frequency view, even when the GUI falls behind.
+class OfflineLink final : public IStationLink {
+public:
+    CommandOutcome requestAddSlice(const QString&) override { return {}; }
+    CommandOutcome requestAddSliceOnPan(const QString&) override { return {}; }
+    CommandOutcome requestRemoveSlice(int) override { return {}; }
+    CommandOutcome requestActiveSlice(int) override { return {}; }
+    CommandOutcome requestSliceSampleRate(int, int) override { return {}; }
+    bool roundtableAvailable() const override { return true; }
+    bool roundtableFrequencyAvailable() const override { return true; }
+    CommandOutcome requestRoundtableReadAt(qint64, const QString&) override { return {true, {}}; }
+    CommandOutcome requestRoundtableUnreadAt(qint64, const QString&) override { return {true, {}}; }
+};
+
+// The GUI republishes an already streaming slice on every step. Keep the
+// mixer's initial fade intact, completing it before the first measured block.
+class ToneProbe final : public QThread {
+public:
+    ToneProbe()
+    {
+        m_mixer.setSliceGain(0, 1.f, 0.f);
+        announce();
+        // Cover the longest allowed capture plus time to settle.
+        constexpr int kCapacity = (LongPathTrace::kMaxTimeUs + 10 * kUsPerSecond) / kPeriodUs;
+        completions.reserve(kCapacity);
+        errors.reserve(kCapacity);
+        mix();
+        mix();
+    }
+    void announce() { m_mixer.setSliceStreaming(0, true); }
+    void begin(QElapsedTimer clock)
+    {
+        m_clock = clock;
+        start();
+    }
+    void finish()
+    {
+        requestInterruption();
+        wait();
+    }
+
+    // Read only after finish().
+    QVector<qint64> completions;
+    QVector<qint64> errors;
+    int missedDeadlines = 0;
+    int shortBlocks = 0;
+    int badSamples = 0;
+
+private:
+    static constexpr int kRate = 48000;
+    static constexpr int kFrames = 240;
+    static constexpr int kPeriodUs = kFrames * kUsPerSecond / kRate;
+    MasterMixer m_mixer;
+    QElapsedTimer m_clock;
+    std::array<float, 2 * kFrames> m_input{}, m_output{};
+    int m_phase = 0;
+
+    int mix()
+    {
+        // 997 Hz, continuous across blocks. Quadrature makes a fade
+        // visible in at least one channel even at a zero crossing.
+        for (int i = 0; i < kFrames; ++i) {
+            const double angle = 2 * std::numbers::pi * m_phase / kRate;
+            m_input[2 * i] = float(.25 * std::cos(angle));
+            m_input[2 * i + 1] = float(.25 * std::sin(angle));
+            m_phase = (m_phase + 997) % kRate;
+        }
+        m_mixer.accumulate(0, m_input.data(), kFrames);
+        return m_mixer.tryDrain(m_output.data(), kFrames);
+    }
+
+    void run() override
+    {
+        for (qint64 due = 0; !isInterruptionRequested(); due += kPeriodUs) {
+            const qint64 delay = due - m_clock.nsecsElapsed() / 1000;
+            if (delay > 0) { usleep(static_cast<unsigned long>(delay)); }
+            const int frames = mix();
+            completions.append(m_clock.nsecsElapsed() / 1000);
+            if (completions.last() > due + kPeriodUs) { ++missedDeadlines; }
+            if (frames != kFrames) {
+                ++shortBlocks;
+                errors.append(completions.last());
+                continue;
+            }
+            const int before = badSamples;
+            for (int i = 0; i < 2 * frames; ++i) {
+                if (!std::isfinite(m_output[i]) || std::abs(m_output[i] - m_input[i]) > 1.e-5f) {
+                    ++badSamples;
+                }
+            }
+            if (badSamples != before) { errors.append(completions.last()); }
+        }
+    }
+};
+
+class RetuneLoad {
+public:
+    explicit RetuneLoad(QWidget* parent) : m_panel(&m_model, parent)
+    {
+        m_model.attachStation(&m_link, &m_state);
+        m_state.applyStationValue("linkState", static_cast<int>(RoundtableModel::LinkState::Live));
+        m_model.applyRooms({{"frequencyVersion", 1}, {"rooms", QJsonArray{}}});
+        const qint64 now = RoundtableModel::nowMs();
+        const QJsonObject who{{"ref", "a"}, {"callsign", "W4ABC"}, {"nth", 1}};
+        for (int i = 0; i < kContexts; ++i) {
+            const qint64 hz = frequency(i);
+            QJsonArray earlier;
+            for (int j = 0; j < kTurns; ++j) {
+                const qint64 end = now - (j + 1) * 60000;
+                earlier.append(QJsonObject{{"id", hz + j}, {"kind", "talking"}, {"talkers", QJsonArray{who}},
+                                           {"start", end - 30000}, {"end", end}, {"names", QJsonArray{}}});
+            }
+            QJsonObject message = who;
+            message.insert("id", i + 1);
+            message.insert("t", now - 60000 + i);
+            message.insert("state", "shown");
+            message.insert("text", QStringLiteral("Good copy at %1 Hz").arg(hz));
+            m_model.applyRoom({{"type", "room"}, {"view", "frequency"}, {"family", "lsb"}, {"hz", hz},
+                               {"id", QStringLiteral("lsb-%1").arg(hz)}, {"members", QJsonArray{who}},
+                               {"earlier", earlier}, {"messages", QJsonArray{message}}});
+        }
+        m_panel.followSlice(0);
+        m_panel.setSliceContext(kCentreHz, QStringLiteral("lsb"));
+        m_earlier = m_panel.findChild<QWidget*>(QStringLiteral("roundtableEarlier"));
+    }
+
+    static qint64 frequency(qsizetype index) { return kCentreHz + (index % kContexts) * 100; }
+    void place(int x, int height) { m_panel.setGeometry(x, 0, 340, height); }
+    void step(qint64 hz)
+    {
+        m_hz = hz;
+        audio.announce();
+        m_panel.setSliceContext(hz, QStringLiteral("lsb"));
+        if (m_earlier && m_earlier->isHidden()) { ++m_deferred; }
+        if (m_panel.roomId() != RoundtableModel::frequencyContextId(hz, QStringLiteral("lsb"))
+            || m_model.readingRoomId() != m_panel.roomId()) { ++m_wrongRooms; }
+    }
+
+    bool report(QJsonObject& result, bool timeline) const
+    {
+        QSet<qint64> turns;
+        for (QFrame* row : m_panel.findChildren<QFrame*>(QStringLiteral("roundtableTurnRow"))) {
+            const qint64 id = row->property("turnId").toLongLong();
+            if (row->isVisibleTo(&m_panel) && id >= m_hz && id < m_hz + kTurns) { turns.insert(id); }
+        }
+        result.insert("retune", QJsonObject{{"steps", costs.size()}, {"stepCost", distribution(costs)},
+                                            {"wrongRooms", m_wrongRooms}, {"deferredSteps", m_deferred},
+                                            {"finalTurns", turns.size()}, {"finalHz", m_hz}});
+        result.insert("audio", QJsonObject{{"blocks", audio.completions.size()}, {"gaps", gaps(audio.completions)},
+                                           {"missedDeadlines", audio.missedDeadlines}, {"shortBlocks", audio.shortBlocks},
+                                           {"badSamples", audio.badSamples}, {"badBlocks", audio.errors.size()}});
+        if (timeline) {
+            result.insert("stepCostUs", timestamps(costs));
+            result.insert("audioUs", timestamps(audio.completions));
+            result.insert("badAudioUs", timestamps(audio.errors));
+        }
+        return m_wrongRooms == 0 && turns.size() == kTurns && !audio.completions.isEmpty()
+               && audio.errors.isEmpty();
+    }
+
+    ToneProbe audio;
+    QVector<qint64> costs;
+private:
+    static constexpr int kContexts = 20;
+    static constexpr int kTurns = 12;
+    OfflineLink m_link;
+    RoundtableState m_state;
+    RoundtableModel m_model;
+    RoundtablePanel m_panel;
+    QWidget* m_earlier = nullptr;
+    qint64 m_hz = 0;
+    int m_wrongRooms = 0;
+    int m_deferred = 0;
+};
 } // namespace
 
 int main(int argc, char** argv)
@@ -151,6 +338,8 @@ int main(int argc, char** argv)
     for (const char* key : {"NEREUS_TEST_HOME", "HOME", "CFFIXED_USER_HOME", "XDG_CONFIG_HOME"}) {
         qputenv(key, home.path().toUtf8());
     }
+    QStandardPaths::setTestModeEnabled(true);
+    qunsetenv("NEREUS_CAPTURE_QUEUE");
     qunsetenv("NEREUS_CAPTURE_LONGPATH");
 #ifdef Q_OS_MAC
     // Match main.cpp before creating any native Metal views.
@@ -166,6 +355,7 @@ int main(int argc, char** argv)
     parser.addOption({"pan", "Also drive the main spectrum at 60 fps"});
     parser.addOption({"dock", "Use the desktop dock viewport and native pane policy"});
     parser.addOption({"paced", "Enable the desktop window repaint pacer"});
+    parser.addOption({"retune", "Step RX A and Roundtable at each presentation and check a continuous mixer tone"});
     parser.addOption({"stall", "Inject a 150 ms GUI stall after one second"});
     parser.addOption({"timeline", "Include raw timestamps in microseconds"});
     parser.process(app);
@@ -235,6 +425,13 @@ int main(int argc, char** argv)
     QWidget* host = dock ? static_cast<QWidget*>(&*dock) : &pane;
     host->setGeometry(0, pan ? 580 : 0, pane.width(), pane.height());
     window.resize(pan ? 800 : pane.width(), host->geometry().bottom() + 1);
+    std::optional<RetuneLoad> retune;
+    if (parser.isSet("retune")) {
+        retune.emplace(&window);
+        const int height = std::max(window.height(), 580);
+        retune->place(window.width(), height);
+        window.resize(window.width() + 340, height);
+    }
     pane.setSourceSlice(0);
     pane.setLabel("RX A");
     pane.setVfoFrequency(kCentreHz);
@@ -285,22 +482,28 @@ int main(int argc, char** argv)
             decoded.producerTimestamp = quint64(deadlines[i] * 1000 - kMapNs);
             decoded.traceDbm = frame.bins;
             decoded.waterfallAdvance = false;
-            presenter.push(decoded, kCentreHz, frame.span);
+            presenter.push(decoded, retune ? RetuneLoad::frequency(i + 1) : kCentreHz, frame.span);
         }
         const qint64 ready = probe.now() * 1000;
         for (const auto& item : presenter.takeDue(ready, kMapNs)) {
             const auto& frame = frames.at(item.frame.encoderSequence);
             presented.append(probe.now());
+            if (retune) {
+                pane.setVfoFrequency(item.centreHz);
+                retune->step(qRound64(item.centreHz));
+                retune->costs.append(probe.now() - presented.last());
+            }
             // Match the 10 kHz RX dock view inside the 20 kHz mini feed.
             constexpr int kDockSpanHz = 10000;
             pane.setSpan(queue ? std::min(kDockSpanHz, int(frame.span)) : frame.span);
             pane.setFilter(frame.low, frame.high);
-            pane.setMiniTrace(item.frame.traceDbm, kCentreHz, frame.span);
+            pane.setMiniTrace(item.frame.traceDbm, item.centreHz, frame.span);
             if (!pane.hasMiniTrace()) { app.exit(4); return; }
         }
         const auto due = presenter.nextDueNs(ready, kMapNs);
         if (delivered.size() == frames.size() && !due) {
-            QTimer::singleShot(160, &app, &QApplication::quit);
+            // Allow the panel's 200 ms tuning quiet timer to restore history.
+            QTimer::singleShot(retune ? 350 : 160, &app, &QApplication::quit);
             return;
         }
         qint64 next = delivered.size() < frames.size() ? scheduled[delivered.size()] : *due / 1000;
@@ -310,8 +513,13 @@ int main(int argc, char** argv)
         timer.start(int(std::max<qint64>(0, next - probe.now() + 999) / 1000));
     });
     window.show();
-    QTimer::singleShot(500, &app, [&] { probe.start(); timer.start(0); });
+    QTimer::singleShot(500, &app, [&] {
+        const QElapsedTimer clock = probe.start();
+        if (retune) { retune->audio.begin(clock); }
+        timer.start(0);
+    });
     const int status = app.exec();
+    if (retune) { retune->audio.finish(); }
     if (status || delivered.size() != frames.size() || presented.size() != frames.size()
         || probe.paints.isEmpty()) {
         fprintf(stderr, "Incomplete replay, status %d\n", status);
@@ -340,6 +548,11 @@ int main(int argc, char** argv)
         result.insert("drawUs", timestamps(probe.paints));
         result.insert("motionUs", timestamps(probe.changes));
     }
+    const bool passed = !retune || retune->report(result, parser.isSet("timeline"));
     puts(QJsonDocument(result).toJson(QJsonDocument::Compact).constData());
+    if (!passed) {
+        fprintf(stderr, "Retune context, final history or mixer continuity check failed. See JSON counters.\n");
+        return 7;
+    }
     return 0;
 }

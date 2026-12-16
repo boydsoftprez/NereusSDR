@@ -7,6 +7,10 @@
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-26: the NewSlice/ prefix (Setup > General > New Slice, Brian Sutton W4KZO's page),
 //   as the Core's table. J.J. Boyd (KG4VCF), AI tooling Claude Code / Opus 5.5.
+// 2026-12-14: Roundtable/ChatWindowGeometry (the desktop chat window's size) is
+//   each device's own, as the Core's table. Brian Sutton (W4KZO), AI-assisted via Claude Code.
+// 2026-12-16: Roundtable/MessagesAlertColor and Roundtable/ChatWindowTextScale are
+//   each device's own, as the Core's table. Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 
 /// Whether a setting key is kept by the Core (station-scoped, proxied to
 /// the app) or by each app itself (operator-local, never sent), by the
@@ -62,6 +66,9 @@ public enum SettingsScope: Sendable, Equatable {
         Rule(text: "Roundtable/PanelOpensOn", scope: .operatorLocal),
         Rule(text: "Roundtable/FirstRunSeen", scope: .operatorLocal),
         Rule(text: "Roundtable/WindowGeometry", scope: .operatorLocal),
+        Rule(text: "Roundtable/ChatWindowGeometry", scope: .operatorLocal),
+        Rule(text: "Roundtable/MessagesAlertColor", scope: .operatorLocal),
+        Rule(text: "Roundtable/ChatWindowTextScale", scope: .operatorLocal),
         Rule(text: "Roundtable/SignalFormat", scope: .operatorLocal),
     ]
 

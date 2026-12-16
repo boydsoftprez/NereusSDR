@@ -1744,13 +1744,14 @@ bool isDevicesSettingsKey(const QString& key)
 constexpr const char* kCatalogKey = "catalog";
 
 constexpr const char* kSetupDescriptionKey = "setup";
-// The highest Setup description version the Core sends (30: General's
+// The highest Setup description version the Core sends (31: Display's
+// RX Passband overlay; 30: General's
 // Filters page with Limit filter edges to sidebands; 29: the accepted
 // eight Display pages and scoped picture controls; 28: Display's FFT
 // sizing rows and the averaging times from 1 ms; 27: Appearance's Trace
 // Color row beside Fill Color; 26: Display's Waterfall Defaults level gates
 // and the allOf form of enabledWhen).
-constexpr int kSetupDescriptionCap = 30;
+constexpr int kSetupDescriptionCap = 31;
 
 bool isSetupDescriptionMessage(const SessionMessage& message)
 {

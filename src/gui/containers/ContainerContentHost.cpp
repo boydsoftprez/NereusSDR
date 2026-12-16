@@ -1,5 +1,6 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-16: J.J. Boyd (KG4VCF) with OpenAI Codex. Fit the lock alongside existing grids and dials.
 //   2026-12-13 - Show the room status beside the pinned Live desk controls.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Isolate the docked filter pane on Metal.
@@ -10,6 +11,9 @@
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Fit a lone dial to a compact stack without resizing its saved face.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-16 - The frequency lock control alone in a stack fills the view
+//                 and narrows to its own minimum. Brian Sutton (W4KZO),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-12 - Keep a mixed Metal stack visible when an applet joins it.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-11 - Clip native Metal meters to the scrolling viewport.
@@ -841,7 +845,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
         item->setProperty("containerSourceContext", row.context);
         item->setProperty("containerEntryId", entry.id);
         connectItemConfigNotifier(item, entry.id);
-        int height = isSingleContainerControl(item) ? singleContainerControlSize().height() : 72;
+        int height = isSingleContainerControl(item) ? singleContainerControlSize(item).height() : 72;
         const QSize stackSize=document.layout==ContentLayout::VerticalStack ? containerStackButtonSize(item) : QSize();
         item->setProperty("containerStackGrid",!stackSize.isEmpty());
         if (!stackSize.isEmpty()) {
@@ -959,7 +963,7 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
                     item->clearStackMetadata();item->setRect(0,0,1,1);
                     item->setProperty("containerEntryId",entry.id);item->setProperty("containerSourceContext",row.context);
                     connectItemConfigNotifier(item,entry.id);
-                    QSize minimum = isSingleContainerControl(item) ? singleContainerControlMinimum() : QSize(24,24);
+                    QSize minimum = isSingleContainerControl(item) ? singleContainerControlMinimum(item) : QSize(24,24);
                     if(auto* face=qobject_cast<BarPresetItem*>(item)) {minimum=face->minimumFaceSize();}
                     if (auto* face = qobject_cast<WaveformMeterItem*>(item)) {
                         minimum = face->minimumFaceSize();
@@ -1411,7 +1415,9 @@ void ContainerContentHost::projectStackRows()
         if (shown == 1 && only->item) {
             if (only->item->property("containerStackGrid").toBool()) {
                 const int rows = containerStackButtonRows(qobject_cast<const ButtonBoxItem*>(only->item.data()));
-                fittedHeight = containerStackGridHeight(rows, available);
+                fittedHeight = isFrequencyLockControl(only->item.data())
+                    ? qMax(frequencyLockControlMinimum().height(), available)
+                    : containerStackGridHeight(rows, available);
             } else if (isDialOnlyAnan(only->item)) {
                 // The face fits its aspect ratio inside the row, including the TX
                 // selector. Centering in a taller, scrolling row crops the dial.

@@ -6285,6 +6285,9 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
 | 1. exact key (exception) | `Roundtable/SignalFormat` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/FirstRunSeen` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/WindowGeometry` | operatorLocal |
+| 1. exact key (exception) | `Roundtable/ChatWindowGeometry` | operatorLocal |
+| 1. exact key (exception) | `Roundtable/MessagesAlertColor` | operatorLocal |
+| 1. exact key (exception) | `Roundtable/ChatWindowTextScale` | operatorLocal |
 | 2. prefix | `hardware/` | station |
 | 2. prefix | `Slice` | station |
 | 2. prefix | `Vfo` | station |

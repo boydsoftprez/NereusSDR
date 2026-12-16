@@ -1080,8 +1080,15 @@ void MeterPoller::refreshBindingSupport()
         for(int binding:{MeterBinding::HwVolts,MeterBinding::HwAmps,MeterBinding::TxAlcGain,MeterBinding::TxAlcGroup}) { publishSupport(binding,Support::Unknown); }
         invalidateReadings(true,true,true);
     }
-    publishSupport(MeterBinding::HwAmps,known?(model->boardCapabilities().hasPaAmpsTelemetry?Support::Supported:Support::Unsupported):Support::Unknown);
-    publishSupport(MeterBinding::HwVolts,known?(model->boardCapabilities().hasPaVoltsTelemetry?Support::Supported:Support::Unsupported):Support::Unknown);
+    const auto readings = model ? model->paReadings() : RadioModel::PaReadings{};
+    const bool diyConfigured = model && model->diySensorSectionVisible();
+    const auto support = [known](bool available) {
+        return available ? Support::Supported : known ? Support::Unsupported : Support::Unknown;
+    };
+    publishSupport(MeterBinding::HwAmps, support(diyConfigured || readings.paCurrentAmps.has_value()
+        || (known && model->boardCapabilities().hasPaAmpsTelemetry)));
+    publishSupport(MeterBinding::HwVolts, support(diyConfigured || readings.paVolts.has_value()
+        || (known && model->boardCapabilities().hasPaVoltsTelemetry)));
     if(m_remoteRole) {
         const bool ready=known && model->isConnected() && m_remoteSnapshotReady && m_remoteSnapshotReady();
         if(ready) {
@@ -1456,15 +1463,14 @@ void MeterPoller::pollHardwareTelemetry()
     //   if (bNeedVolts) _RX1MeterValues[Reading.VOLTS] = _MKIIPAVolts;
     //   if (bNeedAmps) _RX1MeterValues[Reading.AMPS] = _MKIIPAAmps;
     // NereusSDR takes them from RadioModel::paReadings(), which the System
-    // tile's PA row reads too (the G2E's supply volts, as its row shows).
+    // tile's PA row normally reads too. The meter scales are specifically for PA readings.
     // HwTemperature (NereusSDR's own binding; Thetis has no temperature
     // reading) is the PA temperature. Absent: the no-reading sentinel.
     const RadioModel::PaReadings readings = model->paReadings();
-    const RadioModel::PaRowVolts row = model->paRowVolts();
     const auto valueOf = [](std::optional<double> v) {
         return v ? *v : kNoMeterReadingDbm;
     };
-    const double volts = valueOf(row.volts);
+    const double volts = valueOf(readings.paVolts);
     const double amps = valueOf(readings.paCurrentAmps);
     const double temperature = valueOf(readings.paTemperatureCelsius);
     publishGlobalReading(MeterBinding::HwVolts, volts);

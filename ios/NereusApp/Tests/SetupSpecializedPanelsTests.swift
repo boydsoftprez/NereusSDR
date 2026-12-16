@@ -83,7 +83,7 @@ struct SetupSpecializedPanelsTests {
         }.first
         let features = hello?.features ?? [:]
         #expect(features == LinkFeatures.app)
-        #expect(features["setupDescription"] == 30)
+        #expect(features["setupDescription"] == 31)
         #expect(features["settingsHygiene"] == 2 && features["radioAntennaRows"] == 2)
         #expect(features["band2m"] == 1)
         #expect(rig.app.mirror.capabilityVersion("setupDescriptionVersion") == 11)

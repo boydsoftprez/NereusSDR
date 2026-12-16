@@ -140,8 +140,8 @@ enum DisplayPillLayout {
         .slider(key: "DisplayWaterfallAverageTimeMs"),
         .caption("Overlays"),
         .chips([.setting("WaterfallStopOnTx"), .setting("DisplayShowRxFilterOnWaterfall"),
-                .setting("DisplayShowTxFilterOnRxWaterfall"), .setting("DisplayShowRxZeroLine"),
-                .setting("DisplayShowTxZeroLine")], columns: 3),
+                .setting("DisplayShowTxFilterOnRxWaterfall"), .setting("DisplayShowRxPassband"),
+                .setting("DisplayShowRxZeroLine"), .setting("DisplayShowTxZeroLine")], columns: 3),
         .caption("Time"),
         .segment(key: "DisplayWfTimestampPos", showsLabel: true),
         .menu(key: "DisplayWaterfallHistoryMs"),
@@ -922,7 +922,11 @@ struct DisplayPillChipsLine: View {
     }
 
     var body: some View {
-        let drawn = chips.map(chip)
+        // A V29 Display has the original five overlays.
+        let drawn = chips.filter {
+            if case .setting("DisplayShowRxPassband") = $0 { return source.control(for: "DisplayShowRxPassband") != nil }
+            return true
+        }.map(chip)
         VStack(alignment: .leading, spacing: 3) {
             SheetGrid(columns: columns) {
                 ForEach(drawn, id: \.id) { chip in

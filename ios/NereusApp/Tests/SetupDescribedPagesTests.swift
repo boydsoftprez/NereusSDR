@@ -179,7 +179,7 @@ struct SetupDescribedPagesTests {
                 // Display changed at 26 (Waterfall Defaults' level gates) and 28
                 // (Sizing), then V29 rebuilt the whole category: 12 to 25 see
                 // 12, 26 and 27 see 26, and 28 sees the frozen V28 document.
-                root["version"] = peer < 26 ? 12 : peer < 28 ? 26 : peer < 29 ? 28 : 29
+                root["version"] = peer < 26 ? 12 : peer < 28 ? 26 : peer < 29 ? 28 : peer < 31 ? 29 : 31
             } else if id == "appearance" {
                 // Appearance changed at 27 (Trace Color beside Fill Color),
                 // then V29 rebuilt the category: 12 to 26 see 12 and 27/28
@@ -553,10 +553,10 @@ struct SetupDescribedPagesTests {
 
     @Test("V30: the phone asks for 30 and draws every V12 row; a V11 Core stays V11 with 3D View greyed")
     func v12DrawsEveryRow() async throws {
-        #expect(LinkFeatures.app["setupDescription"] == 30)
+        #expect(LinkFeatures.app["setupDescription"] == 31)
         #expect(LinkFeatures.app["alexLpf"] == 1)
         #expect(LinkFeatures.app["cfcProfile"] == 1)
-        #expect(SetupDescription.highestVersion == 30)
+        #expect(SetupDescription.highestVersion == 31)
         #expect(SetupDescribedPages.notDrawnYet.isEmpty)
         let rig = try await Self.connected()
         defer { UserDefaults.standard.removePersistentDomain(forName: rig.suite) }

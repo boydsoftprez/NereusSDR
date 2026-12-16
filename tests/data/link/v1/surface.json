@@ -11053,6 +11053,18 @@
             {
                 "key": "Roundtable/WindowGeometry",
                 "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/ChatWindowGeometry",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/MessagesAlertColor",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/ChatWindowTextScale",
+                "scope": "operatorLocal"
             }
         ],
         "operatorLocalKeys": [

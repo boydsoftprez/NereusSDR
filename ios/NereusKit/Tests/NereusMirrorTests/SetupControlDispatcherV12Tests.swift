@@ -93,6 +93,10 @@ private final class V12PhoneKeys: SetupPhoneKeys {
             let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
                 .appendingPathComponent("../../../../resources/setup/\(resource).json").standardizedFileURL
             var display = try String(contentsOf: source, encoding: .utf8)
+            if version == 29 || version == 30 {
+                let previous = try #require(SetupDescription.v29Categories["display"])
+                display = String(decoding: try JSONSerialization.data(withJSONObject: previous), as: UTF8.self)
+            }
             if version < 28 {
                 let root = try #require(JSONSerialization.jsonObject(with: Data(display.utf8)) as? [String: Any])
                 let older = try JSONSerialization.data(withJSONObject: version < 26

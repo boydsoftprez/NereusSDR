@@ -269,7 +269,7 @@ public struct SetupDescription: Equatable, Sendable {
 
     /// The highest description version this parser reads. What the phone
     /// asks the Core for is separate: `LinkFeatures`' `setupDescription`.
-    public static let highestVersion = 30
+    public static let highestVersion = 31
 
     /// The desktop's band names, by the Core's band number, as a per-band
     /// row's label names them (`src/models/Band.h`).
@@ -353,7 +353,9 @@ public struct SetupDescription: Equatable, Sendable {
               (root["coverage"] == nil || root["coverage"] is String) else {
             throw ParseError("Unknown Setup category metadata.")
         }
-        if version == 29 && (categoryId == "display" || categoryId == "appearance"),
+        let closedDisplay = (version == 29 && (categoryId == "display" || categoryId == "appearance"))
+            || (version == 31 && categoryId == "display")
+        if closedDisplay,
            !validV29Envelope(root, category: categoryId) {
             throw ParseError("Invalid closed V29 Setup envelope.")
         }
@@ -374,15 +376,14 @@ public struct SetupDescription: Equatable, Sendable {
             }
             var sections: [Section] = []
             for rawSection in rawSections {
-                let closed29 = version == 29 && (categoryId == "display" || categoryId == "appearance")
                 guard let sectionTitle = rawSection["title"] as? String,
                       let rawControls = rawSection["controls"] as? [[String: Any]],
                       (!sectionTitle.isEmpty && !rawControls.isEmpty
-                       || closed29 && categoryId == "display" && specialV29Section(rawSection, page: pageId)) else {
+                       || closedDisplay && categoryId == "display" && specialV29Section(rawSection, page: pageId)) else {
                     throw ParseError("Setup section metadata is incomplete.")
                 }
                 let sectionOwner = (rawSection["owner"] as? String).flatMap(DisplayOwner.init(rawValue:))
-                if closed29 {
+                if closedDisplay {
                     guard Set(rawSection.keys).isSubset(of: ["title", "controls", "owner", "note"]),
                           rawSection["owner"] == nil || sectionOwner != nil,
                           rawSection["note"] == nil || rawSection["note"] is String else {
@@ -411,7 +412,8 @@ public struct SetupDescription: Equatable, Sendable {
         // Dispatch the whole closed V29 contract before any older ID lookup.
         // Unknown V29 rows are unavailable rather than entering the open parser.
         if (category == "display" || category == "appearance")
-            && (version == 29 || integer(raw["requiresDescriptionVersion"]) == 29
+            && (version == 29 || version == 31 || integer(raw["requiresDescriptionVersion"]) == 29
+                || id == rxPassbandID
                 || raw["owner"] != nil || raw["editor"] != nil || raw["readout"] != nil) {
             return parseV29Control(raw, id: id, label: label, category: category, version: version)
         }

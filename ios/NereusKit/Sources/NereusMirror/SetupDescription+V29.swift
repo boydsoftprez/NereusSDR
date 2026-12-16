@@ -50,12 +50,23 @@ extension SetupDescription {
         }
     }
 
+    // V31 extends the closed V29 Display contract by exactly one pan-local row.
+    static let rxPassbandID = "display.waterfallDefaults.showRxPassband"
+    nonisolated(unsafe) static let rxPassbandRow: [String: Any] = [
+        "id": rxPassbandID, "label": "RX Passband",
+        "tooltip": "Shade the RX filter passband and draw its edge lines on the panadapter and waterfall. The VFO line stays when this is off.",
+        "kind": "toggle", "binding": ["phone": "DisplayShowRxPassband"], "applies": "live",
+        "requiresDescriptionVersion": 31, "default": true, "owner": "pan",
+    ]
+
     // Page and section structure is closed separately from row metadata:
     // a corrupt envelope rejects the category, a corrupt row stays unavailable.
     static func validV29Envelope(_ raw: [String: Any], category: String) -> Bool {
         guard var expected = v29Categories[category],
               let pages = raw["pages"] as? [[String: Any]],
               let wanted = expected["pages"] as? [[String: Any]], pages.count == wanted.count else { return false }
+        let hasPassband = category == "display" && integer(raw["version"]) == 31
+        if hasPassband { expected["version"] = 31 }
         for (index, page) in pages.enumerated() {
             var page = page
             var want = wanted[index]
@@ -66,9 +77,13 @@ extension SetupDescription {
                 var section = section
                 var want = desired[index]
                 guard let rows = section.removeValue(forKey: "controls") as? [[String: Any]],
-                      let wantedRows = want.removeValue(forKey: "controls") as? [[String: Any]],
-                      sameV29JSON(section, want),
-                      rows.map({ $0["id"] as? String }) == wantedRows.map({ $0["id"] as? String }) else { return false }
+                      var wantedRows = want.removeValue(forKey: "controls") as? [[String: Any]],
+                      sameV29JSON(section, want) else { return false }
+                if hasPassband, page["id"] as? String == "display.waterfallDefaults",
+                   section["title"] as? String == "Overlays" {
+                    wantedRows.insert(rxPassbandRow, at: 3)
+                }
+                guard rows.map({ $0["id"] as? String }) == wantedRows.map({ $0["id"] as? String }) else { return false }
             }
         }
         var actual = raw
@@ -79,7 +94,9 @@ extension SetupDescription {
 
     static func parseV29Control(_ raw: [String: Any], id: String, label: String,
                                category: String, version: Int) -> Control {
-        let exact = version == 29 && v29Rows[category]?[id].map { sameV29JSON(raw, $0) } == true
+        let extended = version == 31 && category == "display"
+        let expected = extended && id == rxPassbandID ? rxPassbandRow : v29Rows[category]?[id]
+        let exact = (version == 29 || extended) && expected.map { sameV29JSON(raw, $0) } == true
         let issue = exact ? nil : "Invalid closed V29 Setup metadata."
         let kind = (raw["kind"] as? String).flatMap(Kind.init(rawValue:))
         let binding = parseBinding(raw["binding"], id: id, kind: kind, version: version,

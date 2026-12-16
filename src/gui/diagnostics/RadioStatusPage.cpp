@@ -828,14 +828,11 @@ void RadioStatusPage::refreshPaReadings()
         m_paCurrentBar->setValue(0);
         m_paCurrentBar->setStyleSheet(progressBarStyle(Style::kGaugeNormal));
     }
-    // PA Voltage: the PA row's volts as the System tile shows them (the
-    // supply volts on the ANAN-G2E, the PA drain volts elsewhere).
-    const RadioModel::PaRowVolts row = m_model->paRowVolts();
-    m_paVoltageLabel->setText(row.volts ? QStringLiteral("%1 V").arg(*row.volts, 0, 'f', 1)
-                                        : unavailable);
+    m_paVoltageLabel->setText(readings.paVolts ? QStringLiteral("%1 V").arg(*readings.paVolts, 0, 'f', 1)
+                                               : unavailable);
     m_paVoltageLabel->setStyleSheet(QStringLiteral(
         "font-size: 10px; font-weight: bold; color: %1; border: none;"
-    ).arg(QLatin1String(row.volts ? Style::kTextPrimary : Style::kTextInactive)));
+    ).arg(QLatin1String(readings.paVolts ? Style::kTextPrimary : Style::kTextInactive)));
     for (QLabel* label : {m_paTemperatureLabel, m_paCurrentLabel, m_paVoltageLabel}) {
         label->setToolTip(source);
     }

@@ -483,7 +483,7 @@ public final class SetupControlDispatcher: ObservableObject {
         // canonical29 Levels rows, even on a Core lacking their RX feature.
         // Strict metadata/session/current-row checks above still run first;
         // All has no local TX reason and keeps the original capability gate.
-        if category == "display", feed.description(for: category)?.version == 29,
+        if category == "display", (feed.description(for: category)?.version ?? 0) >= 29,
            control.requiresDescriptionVersion == 29,
            control.id == "display.gridScales.noiseFloorOffset" || control.id == "display.gridScales.maintainGridRange",
            case .phone(let key)? = control.binding,

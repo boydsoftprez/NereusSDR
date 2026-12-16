@@ -1023,6 +1023,11 @@ private slots:
     void openRoundtableMenu(SpectrumWidget* pan, const QString& context, const QPoint& at, bool fromInspector);
     void openRoundtableMenuForSlice(int sliceId, const QPoint& at);
     void openRoundtableMessages(const QString& context);
+    // The inspector's Messages button stays down while that frequency's chat is open.
+    void syncRoundtableMessagesButton();
+    // Someone wrote in the room the panel shows: the inspector's Messages lights
+    // up when that is its frequency, the chat window open or not.
+    void noteRoundtableMessageArrived(const QString& roomId);
     void openRoundtableReports();
     void tuneRoundtableRoom(const QString& context);
     SpectrumWidget* panHoldingRoundtableSlice(int sliceId) const;
@@ -1669,6 +1674,7 @@ private:
     /// / pan change. Chosen over incremental edits because a pan can host
     /// several slices, so no single change maps onto one subscription.
     void rebuildFftRouting();
+    void scheduleBandZoomRestore(const QString& panId);
 
     /// Phase 3F: light the WIDE pill on every pan fed by a bypassed RX
     /// preselector chain, and clear it on the rest. One

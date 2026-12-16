@@ -17,8 +17,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Fit the Roundtable history to a dedicated dock.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-15: chatSeen: the operator is reading the chat window.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-16: the panel pauses while the slice plays the past
 //               (updatePastPause). J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
@@ -49,11 +53,13 @@
 #include <functional>
 #include <utility>
 
+class QLabel;
 class QVBoxLayout;
 
 namespace NereusSDR {
 
 class AppletPanelWidget;
+class RoundtableChatWindow;
 class RoundtablePanel;
 class SliceModel;
 
@@ -79,6 +85,15 @@ public:
     /// The pop-out window once made (it lives as long as the applet).
     RoundtableWindow* floatingWindow() const { return m_window; }
     bool isPoppedOut() const;
+
+    /// The chat window is open (minimized still counts: Messages put it there).
+    bool isChatOpen() const;
+    bool isChatMinimized() const;
+    /// Shows the panel's messages in their own window. A minimized window is restored.
+    void openChat();
+    /// Returns the messages to the panel. `keepReadingInPanel` leaves a room it
+    /// was reading on screen in the container; otherwise the owner may end it.
+    void closeChat(bool keepReadingInPanel);
     RoundtableModel* roundtable() const { return m_roundtable; }
 
     /// Tunes the active slice to room `roomId` from the band list, as Tune
@@ -102,6 +117,12 @@ public:
 signals:
     /// The panel's Settings: open Roundtable's settings.
     void settingsRequested();
+    void chatOpened();
+    /// The chat window closed, or Messages turned it off. `keepReadingInPanel`
+    /// is the container taking the room back.
+    void chatClosed(bool keepReadingInPanel);
+    /// The operator acknowledged an unread message in the dock or chat window.
+    void chatSeen();
 
 private:
     void build();
@@ -117,6 +138,7 @@ private:
     void openArchive();
     void popOut();
     void putBack();
+    void showAwayNote(const QString& text);
     AppletPanelWidget* host() const;
 
     QPointer<RoundtableModel> m_roundtable;
@@ -124,6 +146,8 @@ private:
     QVBoxLayout* m_layout = nullptr;
     QWidget* m_poppedNote = nullptr;
     QPointer<RoundtableWindow> m_window;
+    QPointer<RoundtableChatWindow> m_chat;
+    QLabel* m_awayText = nullptr;
     QPointer<SliceModel> m_slice;
     std::function<SliceModel*()> m_sliceSource;
     int m_boundSliceId = -2;  // the slice last bound; -1 for none, -2 before the first bind

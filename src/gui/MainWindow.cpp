@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - Separate dial scale and PA rating. J.J. Boyd with OpenAI Codex.
+//   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14 - Pace remote Metal window updates on the display link.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
@@ -20,6 +23,11 @@
 //                and each workspace profile keeps its own size
 //                (setScaleWorkspace). Brian Sutton (W4KZO), AI-assisted via
 //                Claude Code / Opus 5.5.
+//   2026-12-15 - The Roundtable inspector's Messages lights up when someone
+//                writes in its frequency's chat, the chat window open or not,
+//                and goes out when the operator uses the chat window
+//                (noteRoundtableMessageArrived, chatSeen).
+//                Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-12 - Bind the audio tools to this window's RX and slice control.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Reset only the affected diversity display input.
@@ -1754,6 +1762,7 @@ warren@wpratt.com
 #include "meters/ItemGroup.h"
 #include "meters/LEDItem.h"
 #include "meters/MeterPoller.h"
+#include "meters/PowerMeterReference.h"
 #include "meters/VfoDisplayItem.h"  // 3M-1c L.3 — TX badge routing
 #include "meters/DialItem.h"
 #include "meters/TextOverlayItem.h"
@@ -7368,7 +7377,7 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
                 if (wanted) {
                     host->restoreBandZoom(hz);
                 } else {
-                    host->zoomToBand();
+                    host->clearBandZoom();
                 }
                 if (host->zoomPreset() == SpectrumWidget::ZoomPreset::Band) { return; }
             }
@@ -8145,22 +8154,24 @@ void MainWindow::applyStreamWindowToPan(const QString& panId, int streamIndex)
     // shared helper is what stops a fourth. Codex, PR #318.
     if (sw->zoomPreset() != SpectrumWidget::ZoomPreset::Band) {
         sw->setDisplayWindowClamped(it->centreHz, sw->bandwidth());
-        if (it->sampleRateHz > 0) {
-            // The pan and its flag may still be binding to this stream.
-            QTimer::singleShot(0, sw, [this, panId, streamIndex, sw] {
-                if (m_shuttingDown || !m_radioModel->isConnected()
-                    || sw->zoomPreset() != SpectrumWidget::ZoomPreset::None) {
-                    return;
-                }
-                auto* slice = sliceForPan(panId);
-                if (!slice || slice->streamIndex() != streamIndex
-                    || !panShowsStream(panId, streamIndex)
-                    || !m_radioModel->bandPlanManager().bandViewEdgesHz(slice->frequency())
-                    || !restoredBandZoom(panId, slice->frequency())) { return; }
-                sw->restoreBandZoom(slice->frequency());
-            });
-        }
+        scheduleBandZoomRestore(panId);
     }
+}
+
+void MainWindow::scheduleBandZoomRestore(const QString& panId)
+{
+    QTimer::singleShot(0, this, [this, panId] {
+        if (m_shuttingDown || !m_radioModel->isConnected() || !m_panStack) { return; }
+        auto* sw = m_panStack->spectrum(panId);
+        auto* slice = sliceForPan(panId);
+        if (!sw || !slice || sw->zoomPreset() != SpectrumWidget::ZoomPreset::None) { return; }
+        const int stream = slice->streamIndex();
+        if (stream < 0 || !panShowsStream(panId, stream)
+            || m_radioModel->streamSampleRateHz(stream) <= 0
+            || !m_radioModel->bandPlanManager().bandViewEdgesHz(slice->frequency())
+            || !restoredBandZoom(panId, slice->frequency())) { return; }
+        sw->restoreBandZoom(slice->frequency());
+    });
 }
 
 int MainWindow::streamShownOnPan(const QString& panId) const
@@ -8696,7 +8707,8 @@ bool MainWindow::viewRoundtableFrequency(SpectrumWidget* pan, const QString& con
         return true;
     }
 
-    m_roundtablePeekMessages = false;
+    // A chat already open keeps its read when this view later closes.
+    m_roundtablePeekMessages = m_roundtableApplet && m_roundtableApplet->isChatOpen();
     m_roundtablePeekAnchorHz = hz;
     updateRoundtableInspectorSpot();
     m_roundtablePeek->showFor(static_cast<quint64>(hz), family);
@@ -8928,10 +8940,45 @@ void MainWindow::openRoundtableMenuForSlice(int sliceId, const QPoint& at)
     menu->popup(at);
 }
 
+void MainWindow::syncRoundtableMessagesButton()
+{
+    if (!m_roundtablePeek) { return; }
+    RoundtablePanel* panel = m_roundtableApplet ? m_roundtableApplet->panel() : nullptr;
+    const bool on = m_roundtableApplet && m_roundtableApplet->isChatOpen() && panel
+        && panel->roomId() == m_roundtablePeekContext;
+    m_roundtablePeek->setMessagesOpen(on);
+    if (m_roundtablePeek->isOpen() && !m_roundtablePeek->showsFold()) {
+        m_roundtablePeek->setMessagesUnread(panel && panel->roomId() == m_roundtablePeekContext
+                                            && panel->messagesUnread());
+    }
+}
+
+void MainWindow::noteRoundtableMessageArrived(const QString& roomId)
+{
+    if (!m_roundtablePeek || !m_roundtablePeek->isOpen() || m_roundtablePeek->showsFold()) { return; }
+    if (roomId.isEmpty() || roomId != m_roundtablePeekContext) { return; }
+    // Open or not, in front or not: the chat window being on screen does not
+    // mean it is being read. Using it puts the light out (chatSeen).
+    m_roundtablePeek->setMessagesUnread(true);
+}
+
 void MainWindow::openRoundtableMessages(const QString& context)
 {
     RoundtablePanel* panel = m_roundtableApplet ? m_roundtableApplet->panel() : nullptr;
-    if (!panel || context.isEmpty()) { return; }
+    if (!panel || !m_roundtableApplet || context.isEmpty()) { return; }
+    if (panel->roomId() == context) {
+        panel->markMessagesSeen();
+    }
+    // The same frequency's Messages turns the chat off, or brings a minimized one back.
+    if (m_roundtableApplet->isChatOpen() && panel->roomId() == context) {
+        if (m_roundtableApplet->isChatMinimized()) {
+            m_roundtableApplet->openChat();
+            syncRoundtableMessagesButton();
+            return;
+        }
+        m_roundtableApplet->closeChat(false);
+        return;
+    }
     const bool open = m_roundtablePeek && m_roundtablePeek->isOpen();
     const bool viewing = open && !m_roundtablePeek->showsOwn() && !m_roundtablePeek->showsFold();
     auto* pan = open ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor()) : nullptr;
@@ -8947,15 +8994,19 @@ void MainWindow::openRoundtableMessages(const QString& context)
     } else if (viewing && context != m_roundtablePeekContext) {
         viewRoundtableFrequency(pan, context);
         if (!m_roundtablePeek || !m_roundtablePeek->isOpen()) { return; }
-    } else if (!viewing) {
+    } else if (!viewing && panel->roomId() != context) {
         m_roundtablePeekOpening = true;
         panel->readRoom(context);
         m_roundtablePeekOpening = false;
-        if (!panel->isReading()) { return; }
+        if (!panel->isReading()) {
+            syncRoundtableMessagesButton();
+            return;
+        }
     }
-    // The panel stays on this frequency, with Back to my slice.
+    // The chat keeps this read if the inspector then closes.
     m_roundtablePeekMessages = true;
-    showRoundtablePanel();
+    m_roundtableApplet->openChat();
+    syncRoundtableMessagesButton();
 }
 
 void MainWindow::openRoundtableReports()
@@ -8992,6 +9043,7 @@ void MainWindow::sampleRoundtablePeekPan()
 
 void MainWindow::refreshRoundtablePeek()
 {
+    syncRoundtableMessagesButton();
     if (!m_roundtablePeek) {
         // Its pan went away while it was open: end the view here.
         if (!m_roundtablePeekContext.isEmpty() || !m_roundtablePeekFold.isEmpty()) { onRoundtablePeekClosed(); }
@@ -9089,13 +9141,16 @@ void MainWindow::onRoundtablePeekClosed()
     m_roundtablePeekFold.clear();
     m_roundtablePeekSlicePan = nullptr;
     m_roundtablePeekAnchorHz = 0;
-    // After Messages the panel stays on this frequency until Back to my slice.
+    // While Messages has the chat open, this frequency stays read. Tune clears
+    // the flag first, so the panel follows the slice you just moved.
     RoundtablePanel* panel = m_roundtableApplet ? m_roundtableApplet->panel() : nullptr;
     if (panel) { panel->setHoldRead(false); }
     if (panel && !m_roundtablePeekMessages && panel->isReading() && panel->roomId() == context) {
         panel->backToSlice();
     }
-    m_roundtablePeekMessages = false;
+    if (!(m_roundtableApplet && m_roundtableApplet->isChatOpen())) {
+        m_roundtablePeekMessages = false;
+    }
     refreshRoundtableLineOpenStates();
 }
 
@@ -10483,19 +10538,32 @@ void MainWindow::ensureOverlayPanels()
         if (auto* ownership = m_radioModel->sliceOwnership()) {
             connect(ownership, &SliceOwnership::markChanged, panel, syncBandLimit);
         }
-        connect(sw, &SpectrumWidget::zoomPresetChanged, panel,
-                [this, panId, sw, syncBandLimit]() {
+        connect(sw, &SpectrumWidget::bandZoomPreferenceChanged, panel,
+                [this, panId](bool active) {
             if (m_shuttingDown) { return; }
-            auto* slice = sliceForPan(panId);
-            const bool active = sw->zoomPreset() == SpectrumWidget::ZoomPreset::Band;
-            auto& settings = AppSettings::instance();
-            if (slice) {
+            if (const auto* slice = sliceForPan(panId)) {
+                auto& settings = AppSettings::instance();
                 settings.setValue(bandZoomSettingsKey(panId, slice->frequency()), active);
                 settings.save();
             }
-            syncBandLimit();
-            if (active) { updateBandZoom(sw, slice, true); }
         });
+        connect(sw, &SpectrumWidget::zoomPresetChanged, panel,
+                [this, panId, sw, syncBandLimit] {
+            if (m_shuttingDown) { return; }
+            syncBandLimit();
+            if (sw->zoomPreset() == SpectrumWidget::ZoomPreset::Band) {
+                updateBandZoom(sw, sliceForPan(panId), true);
+            }
+        });
+        connect(m_radioModel, &RadioModel::connectionStateChanged, panel, [this, panId, sw] {
+            if (m_radioModel->isConnected()) {
+                scheduleBandZoomRestore(panId);
+            } else {
+                sw->clearBandZoom();
+            }
+        });
+        connect(applet, &PanadapterApplet::activeSliceChanged, panel,
+                [this, panId] { scheduleBandZoomRestore(panId); });
 
         // Band clicks act on this pan's active slice rather than the globally
         // active one, for the same reason (#118 fixed the mode-vs-frequency
@@ -12080,12 +12148,11 @@ void MainWindow::buildUI()
     // top MeterPanel BarItem stack ships with a 0-120 W default that
     // makes HL2 (5 W) a sliver and ANAN-G2-1K (1000 W) saturate.  When
     // the active radio changes, ask every MeterWidget to rescale its
-    // PowerBar / PowerScale pair to the new SKU's PA ceiling.  Same
-    // paMaxWattsFor() helper TxApplet uses for its RF Pwr HGauge so
-    // both meter surfaces share a single source of truth.
+    // PowerBar / PowerScale pair to the model's dial range. The TX
+    // gauge and the station catalog retain the hardware PA rating.
     auto rescaleAllPowerMeters = [this]() {
         const HPSDRModel m = m_radioModel->hardwareProfile().model;
-        const int maxW     = paMaxWattsFor(m);
+        const int maxW     = meterReferenceWattsFor(m);
         if (m_meterPoller) { m_meterPoller->rescalePowerMeters(maxW); }
         for (ContainerWidget* c : m_containerManager->allContainers()) {
             for (MeterWidget* mw : c->findChildren<MeterWidget*>()) {
@@ -12519,7 +12586,7 @@ void MainWindow::buildUI()
         return ContainerSourceAdapter::reading(m_radioModel, context,
             windowRxSlice(!ContainerSourceAdapter::followsSelectedRx(context)), binding, ready, extended, cachedMaxBin, containerSessionId());
     });
-    m_meterPoller->rescalePowerMeters(paMaxWattsFor(m_radioModel->hardwareProfile().model));
+    m_meterPoller->rescalePowerMeters(meterReferenceWattsFor(m_radioModel->hardwareProfile().model));
     m_containerManager->setPreviewPoller(m_meterPoller);
     connect(m_containerManager,&ContainerManager::previewPresentationRequested,this,[this](MeterWidget* meter,const QJsonObject& context){
         for(auto* item:meter->items()) {
@@ -12547,7 +12614,7 @@ void MainWindow::buildUI()
     connect(m_containerManager, &ContainerManager::meterReadyForPolling, this, [this](MeterWidget* meter) {
         if (!meter || !m_meterPoller) { return; }
         if (!m_containerManager->workspaceStore()) { m_meterPoller->addTarget(meter); }
-        meter->rescalePowerMeters(paMaxWattsFor(m_radioModel->hardwareProfile().model));
+        meter->rescalePowerMeters(meterReferenceWattsFor(m_radioModel->hardwareProfile().model));
     });
     // Shared GUI cadence also advances clocks/MMIO and previews while offline;
     // cache readiness above keeps every disconnected radio reading unavailable.
@@ -14728,6 +14795,30 @@ void MainWindow::populateDefaultMeter()
     // Roundtable tab.
     m_roundtableApplet = new RoundtableApplet(m_radioModel);
     panel->addApplet(m_roundtableApplet);
+    connect(m_roundtableApplet, &RoundtableApplet::chatOpened, this, [this]() {
+        m_roundtablePeekMessages = true;
+        syncRoundtableMessagesButton();
+    });
+    connect(m_roundtableApplet, &RoundtableApplet::chatClosed, this, [this](bool keepReading) {
+        if (m_shuttingDown || !m_roundtableApplet) { return; }
+        m_roundtablePeekMessages = keepReading;
+        RoundtablePanel* readPanel = m_roundtableApplet->panel();
+        const bool inspectorOpen = m_roundtablePeek && m_roundtablePeek->isOpen();
+        if (!keepReading && !inspectorOpen && readPanel && readPanel->isReading()) {
+            readPanel->backToSlice();
+        }
+        syncRoundtableMessagesButton();
+    });
+    if (RoundtablePanel* rtPanel = m_roundtableApplet->panel()) {
+        connect(rtPanel, &RoundtablePanel::messageArrived, this, &MainWindow::noteRoundtableMessageArrived);
+    }
+    // The chat window used: its frequency's waiting messages are seen.
+    connect(m_roundtableApplet, &RoundtableApplet::chatSeen, this, [this]() {
+        RoundtablePanel* rtPanel = m_roundtableApplet ? m_roundtableApplet->panel() : nullptr;
+        if (m_roundtablePeek && rtPanel && rtPanel->roomId() == m_roundtablePeekContext) {
+            m_roundtablePeek->setMessagesUnread(false);
+        }
+    });
     // Start, Stop and Hide your status, without opening Spot Hub. Start and
     // Stop are the Spot Hub buttons; the checkbox writes setHidden.
     m_roundtableControlsApplet = new RoundtableControlsApplet(m_radioModel);
@@ -17728,8 +17819,8 @@ void MainWindow::buildStatusBar()
             AppSettings::instance().value(
                 QStringLiteral("HardwareAnan8000DleShowVoltsAmps"),
                 QStringLiteral("True")).toString() == QStringLiteral("True");
+        m_systemTile->setPaLabel(row.supply ? QStringLiteral("PSU") : QStringLiteral("PA"));
         if (row.volts && showVolts) {
-            m_systemTile->setPaLabel(row.supply ? QStringLiteral("PSU") : QStringLiteral("PA"));
             m_systemTile->setPaVolts(*row.volts);
         } else {
             m_systemTile->clearPaVolts();
@@ -17738,11 +17829,9 @@ void MainWindow::buildStatusBar()
         // branch). The label formatting respects
         // PaTempUnitNotifier::currentUnit().
         const RadioModel::PaReadings readings = m_radioModel->paReadings();
-        // PA amps only for a radio with home-built (DIY) sensors turned on
-        // (RadioModel::paRowAmps); a radio that reports its own PA current
-        // keeps its row as it was (JJ, 2026-12-06).
+        // Show the available native or calibrated DIY current alongside voltage.
         const std::optional<double> amps = m_radioModel->paRowAmps();
-        if (amps && showVolts) {
+        if (amps && showVolts && !row.supply) {
             m_systemTile->setPaCurrent(*amps);
         } else {
             m_systemTile->clearPaCurrent();

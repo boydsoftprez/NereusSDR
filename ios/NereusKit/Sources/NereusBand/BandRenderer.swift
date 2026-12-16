@@ -868,7 +868,8 @@ public final class BandRenderer {
         let edgeWidth = Double(SliceMarkers.edgeWidthPoints * scale)
         for marker in markers {
             if marker.foreign {
-                addForeignMarker(marker, layout: layout, geometry: geometry, scale: scale, to: &vertices)
+                addForeignMarker(marker, layout: layout, geometry: geometry, scale: scale,
+                                 showEdges: settings.showRxPassband, to: &vertices)
                 continue
             }
             let centreX = geometry.x(forHz: marker.centerHz)
@@ -876,7 +877,7 @@ public final class BandRenderer {
             let highX = geometry.x(forHz: marker.passbandHz.upperBound)
             let fillLow = min(max(lowX, 0), width)
             let fillHigh = min(max(highX, 0), width)
-            if marker.showsPassband, let shade, fillHigh > fillLow {
+            if settings.showRxPassband, marker.showsPassband, let shade, fillHigh > fillLow {
                 if flatPassband {
                     Self.addRect(CGRect(x: fillLow, y: 0, width: fillHigh - fillLow, height: spectrumBottom), shade,
                                  to: &vertices)
@@ -884,7 +885,7 @@ public final class BandRenderer {
                 Self.addRect(CGRect(x: fillLow, y: Double(waterfall.minY), width: fillHigh - fillLow,
                                     height: Double(waterfall.height)), shade, to: &vertices)
             }
-            for edgeX in [lowX, highX] where edgeX >= 0 && edgeX <= width {
+            for edgeX in [lowX, highX] where settings.showRxPassband && edgeX >= 0 && edgeX <= width {
                 let x = edgeX.rounded(.down)
                 Self.addRect(CGRect(x: x, y: 0, width: edgeWidth, height: spectrumBottom), marker.style.edge,
                              to: &vertices)
@@ -913,14 +914,14 @@ public final class BandRenderer {
     /// dashed grey in the spectrum and the waterfall, no shading, its
     /// centre line dashed down the whole band, and its triangle hollow.
     private func addForeignMarker(_ marker: SliceMarkers.Marker, layout: BandLayout, geometry: BandGeometry,
-                                  scale: CGFloat, to vertices: inout [ColourVertex]) {
+                                  scale: CGFloat, showEdges: Bool, to vertices: inout [ColourVertex]) {
         let width = Double(geometry.size.width)
         let spectrumBottom = Double(layout.strip.minY)
         let waterfall = layout.waterfall
         let edgeWidth = Double(SliceMarkers.edgeWidthPoints * scale)
         let edgeDash = Double(ForeignSliceMarkers.edgeDashPoints * scale)
         let edgeGap = Double(ForeignSliceMarkers.edgeGapPoints * scale)
-        for hz in [marker.passbandHz.lowerBound, marker.passbandHz.upperBound] {
+        for hz in [marker.passbandHz.lowerBound, marker.passbandHz.upperBound] where showEdges {
             let edgeX = geometry.x(forHz: hz)
             guard edgeX >= 0, edgeX <= width else {
                 continue
@@ -1973,7 +1974,7 @@ public final class BandRenderer {
         var shadows = Array(repeating: SIMD4<Float>(0, 0, 0, 0), count: StackedUniforms.shadowSlots)
         var cues = shadows
         var passbands = 0
-        if settings.threeDSliceShadow {
+        if settings.showRxPassband, settings.threeDSliceShadow {
             for marker in markers where !marker.foreign && passbands < StackedUniforms.shadowSlots {
                 let low = (marker.passbandHz.lowerBound - view.lowHz) / view.spanHz
                 let high = (marker.passbandHz.upperBound - view.lowHz) / view.spanHz
