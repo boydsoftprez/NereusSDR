@@ -24,6 +24,10 @@ warren@wpratt.com
 
 */
 
+// Modification history (NereusSDR)
+// 2026-12-16: Sigi (DH1KLM), integrated by J.J. Boyd with OpenAI Codex.
+// Preserve oscillator phase and ramp small RX retunes over one block.
+
 #ifndef _shift_h
 #define _shift_h
 

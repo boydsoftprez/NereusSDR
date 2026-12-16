@@ -24,6 +24,10 @@ warren@wpratt.com
 
 */
 
+// Modification history (NereusSDR)
+// 2026-12-16: Sigi (DH1KLM), integrated by J.J. Boyd with OpenAI Codex.
+// Preserve oscillator phase and ramp small RX retunes over one block.
+
 #include "comm.h"
 
 void calc_shift (SHIFT a)
@@ -67,6 +71,13 @@ void xshift (SHIFT a)
 		double I1, Q1, t1, t2;
 		double cos_phase = cos (a->phase);
 		double sin_phase = sin (a->phase);
+		// Decide from the last rendered block, after any coalesced writes.
+		// A large jump must not sweep through intervening stations.
+		if (a->previous_delta != a->delta &&
+			fabs (a->delta - a->previous_delta) > TWOPI * 5000.0 / a->rate)
+		{
+			a->previous_delta = a->delta;
+		}
 		// During a small RX retune, ease the phase increment over one
 		// input block. A hard frequency corner spreads strong out-of-band
 		// carriers into the receive passband even with continuous phase.
@@ -81,8 +92,8 @@ void xshift (SHIFT a)
 				a->out[2 * i] = I1 * cos_phase - Q1 * sin_phase;
 				a->out[2 * i + 1] = I1 * sin_phase + Q1 * cos_phase;
 				a->phase += a->previous_delta + w * (a->delta - a->previous_delta);
-				if (a->phase >= TWOPI) a->phase -= TWOPI;
-				if (a->phase < 0.0) a->phase += TWOPI;
+				if (a->phase >= TWOPI) { a->phase -= TWOPI; }
+				if (a->phase < 0.0) { a->phase += TWOPI; }
 				cos_phase = cos (a->phase);
 				sin_phase = sin (a->phase);
 			}
@@ -160,10 +171,7 @@ void SetRXAShiftFreqSmooth (int channel, double fshift)
 	previous = a->previous_delta;
 	a->shift = fshift;
 	calc_shift (a);
-	// Rapid wheel events coalesce into multi-kHz steps. Include those
-	// in the ramp, but don't sweep through stations on a large jump.
-	if (fabs (a->delta - previous) <= TWOPI * 5000.0 / a->rate)
-		a->previous_delta = previous;
+	a->previous_delta = previous;
 	a->run = 1;
 	LeaveCriticalSection (&ch[channel].csDSP);
 }

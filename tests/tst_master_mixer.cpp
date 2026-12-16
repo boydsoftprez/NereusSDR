@@ -606,6 +606,21 @@ private slots:
         QCOMPARE(out[1], 0.4f);
     }
 
+    void reannouncingActiveSliceKeepsAdmittedAudio() {
+        MasterMixer mix;
+        mix.setRampFrames(1);
+        mix.setSlewUpFrames(0);
+        mix.setSliceGain(1, 1.0f, 0.0f);
+        mix.setSliceStreaming(1, true);
+        const std::array<float, 2> sample = {0.7f, 0.7f};
+        std::array<float, 2> out{};
+        mix.accumulate(1, sample.data(), 1);
+        mix.setDrainAdmissionHookForTest([&] { mix.setSliceStreaming(1, true); });
+        QCOMPARE(mix.tryDrain(out.data(), 1), 1);
+        QCOMPARE(out[0], sample[0]);
+        QCOMPARE(out[1], sample[1]);
+    }
+
     void withdrawalDuringAdmittedDrainInvalidatesTheResult() {
         MasterMixer mix;
         mix.setRampFrames(1);

@@ -165,9 +165,12 @@ void MasterMixer::setSliceStreaming(int sliceId, bool streaming) {
     // Retuning republishes the active slice. Restarting the fade on that
     // notification would cut the entire mix to silence on every VFO step.
     const bool wasStreaming = st.streamingAnnounced && st.streaming.load(std::memory_order_relaxed);
+    // A duplicate admission is not a membership boundary. Publishing a
+    // new epoch here would invalidate a drain already in progress.
+    if (streaming && wasStreaming) { return; }
     st.streamingAnnounced = true;
     st.streaming.store(streaming, std::memory_order_release);
-    if (streaming && !wasStreaming && m_slewUpFrames > 0) {
+    if (streaming && m_slewUpFrames > 0) {
         // Arm the master up-slew, so whatever the mix produces next fades
         // in rather than snapping to full amplitude. From Thetis
         // open_mixer (aamix.c:494-496 [v2.10.3.15]), which sets the upslew
