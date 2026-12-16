@@ -3897,10 +3897,10 @@ index e5ae1e4bf..ad40955cc 100644
          if (int(it.key()) < 0 || int(it.key()) > int(DockEdge::Bottom) || it.value().thickness < 0
              || collides(it.value().extensions, kStripFields)) {
 diff --git a/src/gui/containers/ContainerManager.cpp b/src/gui/containers/ContainerManager.cpp
-index fcfeffb88..fb2ff8958 100644
+index fcfeffb88..c52f97832 100644
 --- a/src/gui/containers/ContainerManager.cpp
 +++ b/src/gui/containers/ContainerManager.cpp
-@@ -1,3786 +1,6571 @@
+@@ -1,3786 +1,6614 @@
 -// =================================================================
 -// src/gui/containers/ContainerManager.cpp  (NereusSDR)
 -// =================================================================
@@ -7696,6 +7696,10 @@ index fcfeffb88..fb2ff8958 100644
 +//
 +// =================================================================
 +// Modification history (NereusSDR):
++//   2026-12-15 - WD5Y overlay: a container's width anchor (config
++//                 "anchorWidthPx") is applied on reconcile, saved on commit
++//                 and written at once from the container menu. J.J. Boyd
++//                 (KG4VCF), AI-assisted via DeepSeek.
 +//   2026-12-07 - setTransmitting lays the edge strips out again (content
 +//                 hints and strip layout, under the reconcile guard): a
 +//                 container shown only on transmit or only on receive opens
@@ -9994,6 +9998,31 @@ index fcfeffb88..fb2ff8958 100644
 +                    }
 +                }
 +            });
++            // WD5Y overlay: the container menu's width anchor. Saved at once
++            // as config "anchorWidthPx"; refused, the pallet returns to the
++            // width the workspace has.
++            connect(c, &ContainerWidget::widthAnchorRequested, this, [this, id = d.id](bool on) {
++                auto draft = m_store->snapshot();
++                int saved = 0;
++                int wanted = 0;
++                for (auto& value : draft.containers) {
++                    if (value.id != id) { continue; }
++                    saved = value.config.value(QStringLiteral("anchorWidthPx")).toInt(0);
++                    if (on) {
++                        if (ContainerWidget* view = container(id)) { wanted = view->anchorWidthPx(); }
++                        if (wanted > 0) { value.config[QStringLiteral("anchorWidthPx")] = wanted; }
++                        else { value.config.remove(QStringLiteral("anchorWidthPx")); }
++                    } else {
++                        value.config.remove(QStringLiteral("anchorWidthPx"));
++                    }
++                }
++                if (wanted != saved
++                    && commitWorkspace(draft, draft.revision).status != CommitStatus::Saved) {
++                    if (ContainerWidget* view = container(id)) {
++                        view->setAnchorWidthPx(saved);
++                    }
++                }
++            });
 +            connect(c, &ContainerWidget::headerModeRequested, this,
 +                    [this, id = d.id](HeaderMode mode) {
 +                        auto draft = m_store->snapshot();
@@ -10167,7 +10196,12 @@ index fcfeffb88..fb2ff8958 100644
 +                if (const auto* contentHost = this->contentHost(c->id())) {
 +                    wantedFloor = qMax(wantedFloor, contentHost->contentMinimumWidth());
 +                }
-+                if (c->minimumWidth() < wantedFloor) {
++                // WD5Y overlay: an anchored pallet sets min = max itself and
++                // already raises that fixed width to the content floor, so a
++                // plain minimum raise here would fight its maximum.
++                const bool anchoredHere = c->isWidthAnchored() && c->isPanelDocked()
++                    && (c->dockEdge() == DockEdge::Top || c->dockEdge() == DockEdge::Bottom);
++                if (!anchoredHere && c->minimumWidth() < wantedFloor) {
 +                    c->setMinimumWidth(wantedFloor);
 +                }
 +                c->setMinimumHeight(cfgMinH);
@@ -10208,6 +10242,9 @@ index fcfeffb88..fb2ff8958 100644
 +            c->setBorder(d.config.value(QLatin1String(ContainerWidget::kBorderConfigKey)).toBool(false));
 +            c->setBorderColor(QColor(d.config.value("borderColor").toString())); c->setNoControls(d.config.value("noControls").toBool(false));
 +            c->setPinOnTop(d.config.value("pinOnTop").toBool(false));
++            // WD5Y overlay: fixed width in a Top/Bottom strip (0 = flex).
++            // Applied after setDockEdge, because only those strips can anchor.
++            c->setAnchorWidthPx(d.config.value(QStringLiteral("anchorWidthPx")).toInt(0));
 +            c->endStyleBatch();
 +        }
 +        propertiesNs += part.nsecsElapsed();
@@ -14051,6 +14088,12 @@ index fcfeffb88..fb2ff8958 100644
 +            d.config[QLatin1String(ContainerWidget::kBorderConfigKey)] = c->hasBorder();
 +            d.config.remove(QStringLiteral("border"));  // the old key, never drawn (kBorderConfigKey)
 +            d.config["pinOnTop"] = c->isPinOnTop();
++            // WD5Y overlay: the width anchor, kept while it is set.
++            if (c->isWidthAnchored()) {
++                d.config[QStringLiteral("anchorWidthPx")] = c->anchorWidthPx();
++            } else {
++                d.config.remove(QStringLiteral("anchorWidthPx"));
++            }
 +            if (c->borderColor().isValid()) {
 +                d.config["borderColor"] = c->borderColor().name(QColor::HexRgb);
 +            } else {
@@ -14778,10 +14821,10 @@ index 81524995c..0bc49c8e7 100644
      ContainerDocument m_document;
      struct Surface { QPointer<MeterWidget> widget; QJsonObject context; };
 diff --git a/src/gui/containers/ContainerSettingsDialog.cpp b/src/gui/containers/ContainerSettingsDialog.cpp
-index e037639c5..4c667762a 100644
+index e037639c5..2317c8402 100644
 --- a/src/gui/containers/ContainerSettingsDialog.cpp
 +++ b/src/gui/containers/ContainerSettingsDialog.cpp
-@@ -1,3437 +1,4000 @@
+@@ -1,3437 +1,4049 @@
 -// =================================================================
 -// src/gui/containers/ContainerSettingsDialog.cpp  (NereusSDR)
 -// =================================================================
@@ -19548,6 +19591,15 @@ index e037639c5..4c667762a 100644
 +    m_fillHeightCheck        = makeCheck(QStringLiteral("Fill height"),
 +                                         m_container && m_container->fillHeight());
 +    m_fillHeightCheck->setToolTip(tr("Vertical stack: share the container's height across its applets so they grow and shrink with the console instead of scrolling. Untick to keep their natural heights and the scrollbar."));
++    // WD5Y overlay: fixed width in a Top or Bottom strip. The same switch as
++    // the container menu's "Anchor width (fixed)".
++    m_anchorWidthCheck       = makeCheck(tr("Anchor width (fixed)"),
++                                         m_container && m_container->isWidthAnchored());
++    m_anchorWidthCheck->setObjectName("containerAnchorWidth");
++    m_anchorWidthCheck->setToolTip(tr("Keep this pallet's width; the other pallets in the strip resize to fit. Offered in a Top or Bottom strip."));
++    m_anchorWidthCheck->setVisible(
++        m_container && m_container->isPanelDocked()
++        && (m_container->dockEdge() == DockEdge::Top || m_container->dockEdge() == DockEdge::Bottom));
 +    m_hidesWhenRxNotUsedCheck = makeCheck(tr("Hide when slice not open"),
 +                                         m_container && m_container->containerHidesWhenRxNotUsed());
 +    m_noControlsCheck        = makeCheck(tr("No controls"),
@@ -19845,6 +19897,7 @@ index e037639c5..4c667762a 100644
 +    row2->addWidget(m_minimisesCheck);
 +    row2->addWidget(m_autoHeightCheck);
 +    row2->addWidget(m_fillHeightCheck);
++    row2->addWidget(m_anchorWidthCheck);
 +    row2->addWidget(m_hidesWhenRxNotUsedCheck);
 +    row2->addWidget(m_noControlsCheck);
 +    row2->addWidget(m_highlightCheck);
@@ -21449,6 +21502,16 @@ index e037639c5..4c667762a 100644
 +        if(m_hidesWhenRxNotUsedCheck) { m_hidesWhenRxNotUsedCheck->setChecked(c.config.value("hidesWhenRxNotUsed").toBool()); }
 +        if(m_noControlsCheck) { m_noControlsCheck->setChecked(c.config.value("noControls").toBool()); }
 +        if(m_highlightCheck) { m_highlightCheck->setChecked(c.config.value("highlight").toBool()); }
++        // WD5Y overlay: the width anchor is offered only where a container's
++        // width runs along its strip (Top/Bottom).
++        if(m_anchorWidthCheck) {
++            const bool eligible = c.dockMode == DockMode::PanelDocked
++                && (c.edge == DockEdge::Top || c.edge == DockEdge::Bottom);
++            m_anchorWidthCheck->setVisible(eligible);
++            m_anchorWidthCheck->setEnabled(eligible && !c.locked);
++            m_anchorWidthCheck->setChecked(
++                c.config.value(QStringLiteral("anchorWidthPx")).toInt(0) > 0);
++        }
 +        if(m_headerCombo) {
 +            // Workspace preview: there is no Reveal item; it reads as Hidden.
 +            const int headerIndex=m_headerCombo->findData(int(c.header));
@@ -21610,6 +21673,29 @@ index e037639c5..4c667762a 100644
 +            if (m_minimisesCheck) { setBool("containerMinimises",m_minimisesCheck->isChecked()); }
 +            if (m_autoHeightCheck) { d.autoHeight=m_autoHeightCheck->isChecked(); }
 +            if (m_fillHeightCheck) { d.fillHeight=m_fillHeightCheck->isChecked(); }
++            // WD5Y overlay: the width anchor. Newly ticked, it takes the
++            // pallet's current width; already anchored, it keeps its width.
++            // A container not in a Top/Bottom strip keeps its saved anchor
++            // for when it returns there.
++            if (m_anchorWidthCheck) {
++                const bool eligible = d.dockMode == DockMode::PanelDocked
++                    && (d.edge == DockEdge::Top || d.edge == DockEdge::Bottom);
++                if (eligible) {
++                    const bool anchored = m_anchorWidthCheck->isChecked();
++                    int px = d.config.value(QStringLiteral("anchorWidthPx")).toInt(0);
++                    if (anchored) {
++                        if (m_container && m_container->isWidthAnchored()) {
++                            px = m_container->anchorWidthPx();
++                        } else if (px <= 0 && m_container) {
++                            px = m_container->width();
++                        }
++                    } else {
++                        px = 0;
++                    }
++                    if (px > 0) { d.config[QStringLiteral("anchorWidthPx")] = px; }
++                    else { d.config.remove(QStringLiteral("anchorWidthPx")); }
++                }
++            }
 +            if (m_hidesWhenRxNotUsedCheck) { setBool("hidesWhenRxNotUsed",m_hidesWhenRxNotUsedCheck->isChecked()); }
 +            if (m_noControlsCheck) { setBool("noControls",m_noControlsCheck->isChecked()); }
 +            if(m_headerCombo) {d.header=static_cast<HeaderMode>(m_headerCombo->currentData().toInt());}
@@ -21707,6 +21793,12 @@ index e037639c5..4c667762a 100644
 +    }
 +    if (m_fillHeightCheck) {
 +        m_container->setFillHeight(m_fillHeightCheck->isChecked());
++    }
++    // WD5Y overlay: the width anchor acts on the live pallet at once here.
++    if (m_anchorWidthCheck && m_container->isPanelDocked()
++        && (m_container->dockEdge() == DockEdge::Top
++            || m_container->dockEdge() == DockEdge::Bottom)) {
++        m_container->setWidthAnchored(m_anchorWidthCheck->isChecked());
 +    }
 +    if (m_hidesWhenRxNotUsedCheck) {
 +        m_container->setContainerHidesWhenRxNotUsed(
@@ -22220,19 +22312,23 @@ index e037639c5..4c667762a 100644
 +
 +} // namespace NereusSDR
 diff --git a/src/gui/containers/ContainerSettingsDialog.h b/src/gui/containers/ContainerSettingsDialog.h
-index cfbcaa220..7697bb55a 100644
+index cfbcaa220..42452d91a 100644
 --- a/src/gui/containers/ContainerSettingsDialog.h
 +++ b/src/gui/containers/ContainerSettingsDialog.h
-@@ -9,6 +9,8 @@
+@@ -9,6 +9,12 @@
  //
  // =================================================================
  // Modification history (NereusSDR):
++//   2026-12-15 - WD5Y overlay: m_anchorWidthCheck, the width anchor for a
++//                 container in a Top or Bottom strip (the same switch as the
++//                 container menu). J.J. Boyd (KG4VCF), AI-assisted via
++//                 DeepSeek.
 +//   2026-12-13 - Per-meter ANAN menu and focused settings.
 +//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
  //   2026-10-26 - PR 677 review fix wave (I1, I2, settings M7): paste keeps
  //                 what Thetis keeps and the target's reading and layer;
  //                 the clipboard carries picked colours, fade and update
-@@ -76,7 +78,8 @@ mw0lge@grange-lane.co.uk
+@@ -76,7 +82,8 @@ mw0lge@grange-lane.co.uk
  // Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
  //============================================================================================//
  
@@ -22242,7 +22338,7 @@ index cfbcaa220..7697bb55a 100644
  #include <QPair>
  #include <QUuid>
  #include <QVector>
-@@ -130,10 +133,12 @@ public:
+@@ -130,10 +137,12 @@ public:
      ~ContainerSettingsDialog() override;
      ContainerEditSession* editSession() const { return m_editSession.get(); }
      CommitResult applyDraft();
@@ -22255,7 +22351,7 @@ index cfbcaa220..7697bb55a 100644
      void refreshDraftView();
      void reject() override;
      bool importPortableContainer(const QByteArray& bytes);
-@@ -229,15 +234,32 @@ private:
+@@ -229,15 +238,32 @@ private:
  
      QPointer<ContainerWidget> m_container;
      QPointer<ContainerManager> m_manager;
@@ -22288,7 +22384,7 @@ index cfbcaa220..7697bb55a 100644
      bool insertImported(const DocumentResult& result, bool replaceContainer);
      bool m_loadingDraft=false;
      void saveCurrentDraft();
-@@ -325,16 +347,28 @@ private:
+@@ -325,16 +351,30 @@ private:
      QLineEdit* m_titleEdit{nullptr};
      QPushButton* m_bgColorBtn{nullptr};
      QCheckBox* m_borderCheck{nullptr};
@@ -22315,14 +22411,16 @@ index cfbcaa220..7697bb55a 100644
      QCheckBox*   m_autoHeightCheck{nullptr};
 -    QCheckBox*   m_clearFloatingCheck{nullptr};
 +    QCheckBox*   m_fillHeightCheck{nullptr};
++    // WD5Y overlay: the width anchor for a Top/Bottom strip pallet.
++    QCheckBox*   m_anchorWidthCheck{nullptr};
      QCheckBox*   m_hidesWhenRxNotUsedCheck{nullptr};
      QCheckBox*   m_noControlsCheck{nullptr};
      QCheckBox*   m_highlightCheck{nullptr};
 diff --git a/src/gui/containers/ContainerWidget.cpp b/src/gui/containers/ContainerWidget.cpp
-index 3cc35f4e5..3c61b9439 100644
+index 3cc35f4e5..88b730a6a 100644
 --- a/src/gui/containers/ContainerWidget.cpp
 +++ b/src/gui/containers/ContainerWidget.cpp
-@@ -1,2451 +1,2894 @@
+@@ -1,2451 +1,2975 @@
 -// =================================================================
 -// src/gui/containers/ContainerWidget.cpp  (NereusSDR)
 -// =================================================================
@@ -24783,6 +24881,11 @@ index 3cc35f4e5..3c61b9439 100644
 +//
 +// =================================================================
 +// Modification history (NereusSDR):
++//   2026-12-15 - WD5Y overlay: width anchor for a panel-docked container in
++//                 a Top or Bottom strip. applyWidthSizing, setAnchorWidthPx
++//                 and setWidthAnchored pin min = max so the other pallets
++//                 flex; the container menu gains "Anchor width (fixed)".
++//                 J.J. Boyd (KG4VCF), AI-assisted via DeepSeek.
 +//   2026-12-03 - The QRZ fold is remembered with the container. The saved
 +//                 place stays the expanded card. Brian Sutton (W4KZO),
 +//                 AI-assisted via xAI Grok.
@@ -25895,6 +25998,22 @@ index 3cc35f4e5..3c61b9439 100644
 +        menu.addAction(isFloating() ? tr("Return") : tr("Pop Out"), this, [this] { m_btnFloat->click(); });
 +    }
 +    menu.addAction(tr("Container Settingsâ€¦"), this, [this] { emit settingsRequested(); });
++    // WD5Y overlay: pin this pallet's width in a Top/Bottom strip. QSplitter
++    // keeps a child whose minimum and maximum are equal, so the other pallets
++    // take up a divider drag and this one holds its width. ContainerManager
++    // saves the width in the workspace as config "anchorWidthPx".
++    if (isPanelDocked()
++        && (m_dockEdge == DockEdge::Top || m_dockEdge == DockEdge::Bottom)) {
++        QAction* anchor = menu.addAction(tr("Anchor width (fixed)"));
++        anchor->setCheckable(true);
++        anchor->setChecked(isWidthAnchored());
++        anchor->setToolTip(
++            tr("Keep this pallet's width; the other pallets in the strip resize to fit."));
++        connect(anchor, &QAction::triggered, this, [this](bool on) {
++            setWidthAnchored(on);
++            emit widthAnchorRequested(isWidthAnchored());
++        });
++    }
 +    if (m_helperKind == QLatin1String("helper.wavenode")) {
 +        auto* meters = menu.addMenu(tr("WaveNode meters"));
 +        const auto addStyle = [this, meters](const QString& text, const QString& style) {
@@ -26002,11 +26121,70 @@ index 3cc35f4e5..3c61b9439 100644
 +    // edge strip or floating window holding the container then keeps the
 +    // content whole, and the 260 px floor still applies.
 +    m_contentMinimumWidth = qMax(0, width);
-+    const int minimum = qMax(kMinContainerWidth, m_contentMinimumWidth);
-+    if (minimumWidth() != minimum) {
-+        setMinimumWidth(minimum);
++    // WD5Y overlay: an anchored container keeps its fixed width, raised to
++    // the content floor when the content needs more room.
++    applyWidthSizing();
++}
++
++// --- WD5Y overlay: width anchor -------------------------------------------
++// A panel-docked container in a Top or Bottom strip can hold a fixed width.
++// QSplitter honours the child's minimum and maximum, so min = max keeps this
++// pallet at its width while a divider drag resizes the other pallets.
++// Left/Right strips are vertical (their width is the strip thickness), so the
++// anchor is offered only where width is the along-strip extent.
++void ContainerWidget::applyWidthSizing()
++{
++    const bool alongStrip = isPanelDocked()
++        && (m_dockEdge == DockEdge::Top || m_dockEdge == DockEdge::Bottom);
++    int floor = qMax(kMinContainerWidth, m_contentMinimumWidth);
++    floor = qMax(floor, property("userMinWidth").toInt());
++    if (alongStrip && m_anchorWidthPx > 0) {
++        if (m_anchorWidthPx < floor) {
++            m_anchorWidthPx = floor;
++        }
++        const int fixed = m_anchorWidthPx;
++        // Relax the maximum before moving the minimum, so the two never cross
++        // in the wrong order (Qt warns when min > max).
++        if (maximumWidth() != QWIDGETSIZE_MAX) {
++            setMaximumWidth(QWIDGETSIZE_MAX);
++        }
++        if (minimumWidth() != fixed) {
++            setMinimumWidth(fixed);
++        }
++        if (maximumWidth() != fixed) {
++            setMaximumWidth(fixed);
++        }
++        return;
++    }
++    if (maximumWidth() != QWIDGETSIZE_MAX) {
++        setMaximumWidth(QWIDGETSIZE_MAX);
++    }
++    if (minimumWidth() != floor) {
++        setMinimumWidth(floor);
 +    }
 +}
++
++void ContainerWidget::setAnchorWidthPx(int px)
++{
++    const int wanted = qMax(0, px);
++    if (m_anchorWidthPx == wanted) {
++        applyWidthSizing();
++        return;
++    }
++    m_anchorWidthPx = wanted;
++    applyWidthSizing();
++}
++
++void ContainerWidget::setWidthAnchored(bool on)
++{
++    if (!on) {
++        setAnchorWidthPx(0);
++        return;
++    }
++    // Capture the width the operator sees now as the fixed width.
++    setAnchorWidthPx(qMax(kMinContainerWidth, width()));
++}
++// --- end WD5Y overlay: width anchor ---------------------------------------
 +
 +void ContainerWidget::setContent(QWidget* widget)
 +{
@@ -26186,8 +26364,9 @@ index 3cc35f4e5..3c61b9439 100644
 +    m_dockMode = mode;
 +
 +    // Enforce minimum width in all dock modes so the applets are always usable.
-+    // Never below what the content needs either (JJ, 2026-10-08).
-+    setMinimumWidth(qMax(kMinContainerWidth, m_contentMinimumWidth));
++    // Never below what the content needs either (JJ, 2026-10-08). WD5Y: an
++    // anchored Top/Bottom pallet keeps its fixed width instead.
++    applyWidthSizing();
 +
 +    if (m_groupHeader) {
 +        // Workspace preview: a free or floating container covers whatever
@@ -27669,13 +27848,20 @@ index 3cc35f4e5..3c61b9439 100644
 +
 +} // namespace NereusSDR
 diff --git a/src/gui/containers/ContainerWidget.h b/src/gui/containers/ContainerWidget.h
-index d0953f583..2d098eb79 100644
+index d0953f583..6a4fa75d8 100644
 --- a/src/gui/containers/ContainerWidget.h
 +++ b/src/gui/containers/ContainerWidget.h
-@@ -11,6 +11,44 @@
+@@ -11,6 +11,51 @@
  //
  // =================================================================
  // Modification history (NereusSDR):
++//   2026-12-15 - WD5Y overlay: width anchor for a panel-docked container in
++//                 a Top or Bottom strip. anchorWidthPx / setAnchorWidthPx /
++//                 setWidthAnchored hold a fixed width (min = max) along the
++//                 strip; the other pallets in the strip flex. Also the
++//                 independent WaveNode face text fit (TextOverlayItem) is
++//                 documented in overlay/INVENTORY.md. J.J. Boyd (KG4VCF),
++//                 AI-assisted via DeepSeek.
 +//   2026-12-06 - beginStyleBatch / endStyleBatch: a reconcile sets each
 +//                 container's style sheet once, not once per setter.
 +//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude
@@ -27717,7 +27903,7 @@ index d0953f583..2d098eb79 100644
  //   2026-12-03 - The QRZ fold is remembered: the saved place stays the
  //                 expanded card, and the container document's qrzCollapsed
  //                 says to open folded. Brian Sutton (W4KZO), AI-assisted
-@@ -226,6 +264,8 @@ mw0lge@grange-lane.co.uk
+@@ -226,6 +271,8 @@ mw0lge@grange-lane.co.uk
  #include <QPoint>
  #include <QSize>
  #include <QColor>
@@ -27726,7 +27912,7 @@ index d0953f583..2d098eb79 100644
  #include <QString>
  #include <cstdint>
  #include <functional>
-@@ -241,6 +281,7 @@ class MeterItem;
+@@ -241,6 +288,7 @@ class MeterItem;
  
  class FloatingContainer;
  class WorkspaceGroupHeader;
@@ -27734,7 +27920,7 @@ index d0953f583..2d098eb79 100644
  
  class NEREUS_GUI_EXPORT ContainerWidget : public QWidget {
      Q_OBJECT
-@@ -279,6 +320,46 @@ public:
+@@ -279,6 +327,46 @@ public:
      // kMinContainerWidth, in every dock mode.
      void setContentMinimumWidth(int width);
      int contentMinimumWidth() const { return m_contentMinimumWidth; }
@@ -27781,7 +27967,22 @@ index d0953f583..2d098eb79 100644
  
      // --- Axis Lock ---
      AxisLock axisLock() const { return m_axisLock; }
-@@ -292,6 +373,10 @@ public:
+@@ -289,9 +377,25 @@ public:
+     bool isPinOnTop() const { return m_pinOnTop; }
+     void setPinOnTop(bool pin);
+ 
++    // --- Width anchor (docked strips) ---
++    // WD5Y: a fixed width for this pallet in its edge strip. Anchored, the
++    // strip's splitter keeps this container's width when a divider is dragged
++    // and the other pallets take up the change; unanchored containers flex to
++    // fill the strip. Horizontal strips (Top/Bottom) use it as the width along
++    // the strip. 0 disables. Saved as config "anchorWidthPx".
++    int anchorWidthPx() const { return m_anchorWidthPx; }
++    bool isWidthAnchored() const { return m_anchorWidthPx > 0; }
++    void setAnchorWidthPx(int px);
++    // Capture the current width (on) or clear the anchor (off).
++    void setWidthAnchored(bool on);
++
      // --- Container Properties ---
      QColor backgroundColor() const {return m_backgroundColor;}
      void setBackgroundColor(const QColor& color);
@@ -27792,7 +27993,7 @@ index d0953f583..2d098eb79 100644
      // When set, a popped-out or floating window leaves the area around the
      // meter clear. Docked containers keep their background. The meter still
      // paints itself.
-@@ -307,6 +392,12 @@ public:
+@@ -307,6 +411,12 @@ public:
      static QColor userBackground(const QColor& configured);
      bool hasBorder() const { return m_border; }
      void setBorder(bool border);
@@ -27805,7 +28006,7 @@ index d0953f583..2d098eb79 100644
      bool isLocked() const { return m_locked; }
      void setLocked(bool locked);
      bool isContainerEnabled() const { return m_enabled; }
-@@ -363,6 +454,11 @@ public:
+@@ -363,6 +473,11 @@ public:
      // while minimised) and 0 when it is hidden. A hidden header drawn
      // while arranging lies over the content and reserves nothing.
      int headerExtent() const;
@@ -27817,7 +28018,7 @@ index d0953f583..2d098eb79 100644
      // App-level Arrange (ContainerManager::setArrangeMode): every header
      // shows, the outline and the inside resize handles appear. Not saved.
      void setArrangeActive(bool active);
-@@ -392,6 +488,11 @@ public:
+@@ -392,6 +507,11 @@ public:
      static constexpr int kActiveSliceSource = 0;
      // Whether a slice id (0 for A) exists; unset, every slice counts.
      void setSliceAvailability(std::function<bool(int sliceId)> available);
@@ -27829,7 +28030,7 @@ index d0953f583..2d098eb79 100644
      // The saved choice the menu checks: Active slice, or rxSource().
      void setFollowsSelectedRx(bool follows) { m_followsSelectedRx = follows; }
      bool followsSelectedRx() const { return m_followsSelectedRx; }
-@@ -412,6 +513,27 @@ public:
+@@ -412,6 +532,27 @@ public:
      // (ContainerManager shows the destination preview): a panel-docked
      // container's, or any container's while arranging.
      bool edgeDragActive() const { return m_edgeDragging; }
@@ -27857,7 +28058,7 @@ index d0953f583..2d098eb79 100644
  
      // Minimised collapse state (runtime only; not persisted). Collapses
      // a floating container to just its title bar. From Thetis
-@@ -445,6 +567,10 @@ public:
+@@ -445,6 +586,10 @@ public:
      // (setup.cs:24443). Cleared on dialog close.
      bool isHighlighted() const { return m_highlighted; }
      void setHighlighted(bool highlighted);
@@ -27868,7 +28069,7 @@ index d0953f583..2d098eb79 100644
  
      // --- Docked Position (overlay mode only) ---
      QPoint dockedLocation() const { return m_dockedLocation; }
-@@ -497,13 +623,27 @@ signals:
+@@ -497,13 +642,30 @@ signals:
      // a valid destination commits; Escape or a lost mouse grab cancels.
      void moveToEdgeRequested(DockEdge edge);
      void placeFreeRequested();
@@ -27893,10 +28094,13 @@ index d0953f583..2d098eb79 100644
 +    void waveNodePanelStyleRequested(const QString& style);
 +    void waveNodeTempUnitRequested(const QString& unit);
 +    void helperArrangeRequested(bool enabled);
++    // WD5Y overlay: the width anchor was pinned or cleared from the
++    // container menu. The manager saves anchorWidthPx in the workspace.
++    void widthAnchorRequested(bool on);
      void dockedMoved();
      void dockModeChanged(DockMode mode);
      void titleBarVisibilityChanged(bool visible);
-@@ -545,6 +685,8 @@ protected:
+@@ -545,6 +707,8 @@ protected:
      void mouseMoveEvent(QMouseEvent* event) override;
      void leaveEvent(QEvent* event) override;
      void resizeEvent(QResizeEvent* event) override;
@@ -27905,7 +28109,15 @@ index d0953f583..2d098eb79 100644
      bool eventFilter(QObject* watched, QEvent* event) override;
  
  private:
-@@ -557,15 +699,21 @@ private:
+@@ -552,20 +716,29 @@ private:
+     // the colour when the user chose one, an invalid colour for the default.
+     void publishUserBackground();
+     void updateChrome();
++    // WD5Y overlay: applies the width floor, or the fixed width when this
++    // container is anchored in a Top/Bottom strip.
++    void applyWidthSizing();
+     void updateWorkspaceChrome();
+     void buildWorkspaceHeader();
      void placeWorkspaceOverlays();
      void showWorkspaceOptions();
      void showSourceMenu();
@@ -27927,10 +28139,11 @@ index d0953f583..2d098eb79 100644
      void applyContentBackground();
      // The container's one style sheet: m_frameRule, then the rules for the
      // title bar, its label and buttons, the content holder (m_holderRule),
-@@ -605,6 +753,13 @@ private:
+@@ -605,6 +778,14 @@ private:
      QString m_id;
      int m_rxSource{1};
      int m_contentMinimumWidth{0};
++    int m_anchorWidthPx{0};           // WD5Y overlay: fixed width in a strip
 +    int m_frameInset{0};              // border width the content is held inside
 +    bool m_freeSizing{false};
 +    bool m_edgeMovesOffered{true};
@@ -27941,7 +28154,7 @@ index d0953f583..2d098eb79 100644
  
      // --- State ---
      DockMode m_dockMode{DockMode::OverlayDocked};
-@@ -614,7 +769,7 @@ private:
+@@ -614,7 +795,7 @@ private:
      bool m_pinOnTop{false};
  
      // --- Properties (defaults from Thetis ucMeter.cs:95-103) ---
@@ -27950,7 +28163,7 @@ index d0953f583..2d098eb79 100644
      bool m_noControls{false};
      bool m_locked{false};
      bool m_enabled{true};
-@@ -634,7 +789,10 @@ private:
+@@ -634,7 +815,10 @@ private:
      // The content host's reconciled signal, dropped when the content changes.
      QMetaObject::Connection m_reconciledConnection;
      bool m_highlighted{false};        // runtime only, not persisted
@@ -27961,7 +28174,7 @@ index d0953f583..2d098eb79 100644
      bool m_clearFloatingBackground{false};
  
      // --- Drag/Resize state ---
-@@ -676,6 +834,9 @@ private:
+@@ -676,6 +860,9 @@ private:
      QString m_frameRule;
      QString m_chromeRules;
      QString m_holderRule;
@@ -27971,7 +28184,7 @@ index d0953f583..2d098eb79 100644
      QWidget* m_content{nullptr};
      QWidget* m_resizeGrip{nullptr};
      QLabel* m_titleLabel{nullptr};
-@@ -683,6 +844,19 @@ private:
+@@ -683,6 +870,19 @@ private:
      QPushButton* m_btnAxis{nullptr};
      QPushButton* m_btnPin{nullptr};
      QPushButton* m_btnSettings{nullptr};
@@ -27991,7 +28204,7 @@ index d0953f583..2d098eb79 100644
  
      // --- Workspace preview header ---
      WorkspaceGroupHeader* m_groupHeader{nullptr};
-@@ -699,6 +873,7 @@ private:
+@@ -699,6 +899,7 @@ private:
      bool m_followsSelectedRx{false};
      int m_sourceMenuRx{0};
      std::function<bool(int)> m_sliceAvailable;
