@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-15: chatSeen: the operator is reading the chat window.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-16: While the slice plays the past the panel stays on the room
 //               where it was live, says it is paused, and shows no own
 //               reading. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -402,6 +404,7 @@ void RoundtableApplet::openChat()
     if (!m_chat) {
         m_chat = new RoundtableChatWindow(window());
         connect(m_chat, &RoundtableChatWindow::dockRequested, this, [this]() { closeChat(false); });
+        connect(m_chat, &RoundtableChatWindow::seen, this, &RoundtableApplet::chatSeen);
     }
     if (!isChatOpen()) {
         m_layout->removeWidget(m_panel);

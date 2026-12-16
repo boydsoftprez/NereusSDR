@@ -698,6 +698,8 @@ private slots:
             << QStringLiteral("Roundtable/InspectorScaleOther") << int(SettingsScope::Station);
         QTest::newRow("Roundtable/ChatWindowGeometry is OperatorLocal (this computer's window)")
             << QStringLiteral("Roundtable/ChatWindowGeometry") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("Roundtable/MessagesAlertColor is OperatorLocal (an Appearance color)")
+            << QStringLiteral("Roundtable/MessagesAlertColor") << int(SettingsScope::OperatorLocal);
 
         // The other three FftPoolConfig knobs (MainWindow.cpp:1512's "the
         // four display AppSettings-sourced knobs"). MainWindow.cpp is

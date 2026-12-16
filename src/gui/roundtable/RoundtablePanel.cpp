@@ -10,6 +10,9 @@
 //   2026-12-16: Keying no longer scrolls a chat-only panel to its top: there
 //               the top is the oldest message, not the readings of you.
 //               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-15: rebuildMessages emits messageArrived for someone else's new
+//               message. Brian Sutton (W4KZO), AI-assisted via Claude Code /
+//               Opus 5.5.
 //   2026-12-02: A band list update rebuilds only when the rooms or their
 //               counts change; a report coming or going is coalesced like
 //               any reading; earlier turns no longer rebuild on readings;
@@ -3348,14 +3351,24 @@ void RoundtablePanel::rebuildMessages(const QJsonObject& room)
                                  : QString();
 
     // Arrivals since the room first showed are new (U11).
+    bool someoneWrote = false;
     for (const QJsonValue& value : messages) {
-        const qint64 id = value.toObject().value(QStringLiteral("id")).toInteger();
+        const QJsonObject message = value.toObject();
+        const qint64 id = message.value(QStringLiteral("id")).toInteger();
         if (!m_known.contains(id)) {
             m_known.insert(id);
             if (!m_firstShow) {
                 m_new.insert(id);
+                if (!mineMessage(room, message)
+                    && !(m_model && m_model->muted(message.value(QStringLiteral("callsign")).toString()))) {
+                    someoneWrote = true;
+                }
             }
         }
+    }
+    if (someoneWrote) {
+        // The inspector's Messages lights up (MainWindow).
+        emit messageArrived(roomId());
     }
     const QList<qint64> unread = unreadMentionIds(room);
     const QString mine = myCallsign(room);

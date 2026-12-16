@@ -13,11 +13,17 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13: The corner grip zooms it as a whole, on a pan and on a canvas:
 //               words, buttons and hit areas grow with its width, the size is
 //               saved for each workspace, and a double-click on the grip puts
 //               it back to 1x.
 //               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-15: Messages lights up in the chosen color while a message waits,
+//               follows a change of color, and goes out on a press, another
+//               frequency or a close. Brian Sutton (W4KZO), AI-assisted via
+//               Claude Code / Opus 5.5.
 //   2026-12-09: On macOS, with only the widgets that ask made native (as
 //               main.cpp sets it), the view on a canvas is a native window of
 //               its own and the view on a pan is left as it was. Brian Sutton
@@ -377,6 +383,7 @@ private slots:
     {
         AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorPos"));
         AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorCanvasPos"));
+        AppSettings::instance().remove(QStringLiteral("Roundtable/MessagesAlertColor"));
         AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale"));
         AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale/ws-pan"));
         AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale/ws-canvas"));
@@ -667,6 +674,59 @@ private slots:
         QVERIFY(canvas.peek->scale() > 1.0);
         QCOMPARE(canvas.peek->width(), canvas.peek->inspectorWidth());
         QCOMPARE(canvas.peek->geometry().topLeft(), home);
+    }
+
+    // A message waiting lights Messages up in the chosen color, chat open or
+    // not; a change of color shows on the next refresh; a press, another
+    // frequency and a close each put it out.
+    void messagesLightsUpWhileAMessageWaits()
+    {
+        Pan pan;
+        pan.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 100);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        QVERIFY(!pan.peek->messagesUnread());
+        QVERIFY(!pan.messages()->styleSheet().contains(QStringLiteral("#e8a33d")));
+
+        // The default color, and the chat window being open does not matter.
+        pan.peek->setMessagesOpen(true);
+        pan.peek->setMessagesUnread(true);
+        QVERIFY(pan.peek->messagesUnread());
+        QVERIFY(pan.messages()->styleSheet().contains(QStringLiteral("background: #e8a33d")));
+        QCOMPARE(pan.messages()->toolTip(), QStringLiteral("New messages"));
+
+        pan.peek->setScale(1.5);
+        QVERIFY(pan.messages()->styleSheet().contains(QStringLiteral("font-size: 17px")));
+        QVERIFY(pan.messages()->styleSheet().contains(QStringLiteral("background: #e8a33d")));
+
+        // A color chosen in Setup while lit shows on the next refresh.
+        AppSettings::instance().setValue(QStringLiteral("Roundtable/MessagesAlertColor"), QStringLiteral("#20c060"));
+        QCOMPARE(RoundtableFrequencyPeek::messagesAlertColor(), QColor(0x20, 0xc0, 0x60));
+        pan.peek->refresh(talker(), std::nullopt, false);
+        QVERIFY(pan.messages()->styleSheet().contains(QStringLiteral("background: #20c060")));
+
+        // Pressed: seen.
+        pan.messages()->click();
+        QVERIFY(!pan.peek->messagesUnread());
+        QVERIFY(!pan.messages()->styleSheet().contains(QStringLiteral("#20c060")));
+        QCOMPARE(pan.messages()->toolTip(), QStringLiteral("Close messages"));
+        QVERIFY(pan.messages()->styleSheet().contains(QStringLiteral("font-size: 17px")));
+
+        // The same frequency shown again keeps it; another frequency puts it out.
+        pan.peek->setMessagesUnread(true);
+        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
+        QVERIFY(pan.peek->messagesUnread());
+        pan.peek->showFor(kViewedHz + 3000, QStringLiteral("lsb"));
+        QVERIFY(!pan.peek->messagesUnread());
+
+        // A close puts it out.
+        pan.peek->setMessagesUnread(true);
+        pan.peek->closePeek();
+        QVERIFY(!pan.peek->messagesUnread());
+
+        // An unreadable color falls back to the default.
+        AppSettings::instance().setValue(QStringLiteral("Roundtable/MessagesAlertColor"), QStringLiteral("not a color"));
+        QCOMPARE(RoundtableFrequencyPeek::messagesAlertColor(), QColor(0xe8, 0xa3, 0x3d));
     }
 
     // Given a canvas that does not hold the pan, or the pan itself, it is the

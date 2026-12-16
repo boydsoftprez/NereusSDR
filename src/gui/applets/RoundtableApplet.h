@@ -17,6 +17,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-15: chatSeen: the operator is reading the chat window.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-16: the panel pauses while the slice plays the past
 //               (updatePastPause). J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
@@ -113,6 +115,9 @@ signals:
     /// The chat window closed, or Messages turned it off. `keepReadingInPanel`
     /// is the container taking the room back.
     void chatClosed(bool keepReadingInPanel);
+    /// The operator is reading the chat window: it came to the front, or was
+    /// clicked, scrolled or typed in.
+    void chatSeen();
 
 private:
     void build();
