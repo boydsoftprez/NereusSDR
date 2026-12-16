@@ -24,6 +24,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16: keyingLeavesTheChatWindowWhereItIs. Brian Sutton (W4KZO),
+//               AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-26: aHiddenPanelRebuildsNothingOnTheClock. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
 //   2026-10-30: Approved frequency-first Roundtable desktop surfaces.
@@ -1369,6 +1371,40 @@ private slots:
         // Not live while keyed: the connection line comes back.
         p.setLink(RoundtableModel::LinkState::Reconnecting, g_now);
         QVERIFY(child<QLabel>(&panel, QStringLiteral("roundtableConnectionLine"))->isVisible());
+    }
+
+    // In the chat window (chat only) the top of the scroll is the oldest
+    // message: keying leaves the messages where they were.
+    void keyingLeavesTheChatWindowWhereItIs()
+    {
+        Posed p;
+        QJsonArray many;
+        for (int i = 1; i <= 40; ++i) {
+            many.append(message(i, QStringLiteral("a"), QStringLiteral("W4ABC"),
+                                QStringLiteral("message number %1").arg(i)));
+        }
+        p.model.applyRoom(talkingRoom(many));
+        RoundtablePanel panel(&p.model);
+        panel.resize(340, 300);
+        panel.followSlice(0);
+        panel.show();
+        settle();
+        panel.setChatOnly(true);
+        settle();
+        QScrollBar* bar = child<QScrollArea>(&panel, QStringLiteral("roundtableScroll"))->verticalScrollBar();
+        QVERIFY(bar->maximum() > 0);
+        QTRY_COMPARE(bar->value(), bar->maximum());
+
+        // You key: the room would show the readings of you, but it is hidden.
+        p.model.applyRoom(roomOf(kRoom,
+                                 QJsonArray{turn(40, QStringLiteral("talking"),
+                                                 QJsonArray{talker(QStringLiteral("me"), QStringLiteral("KG4VCF"))},
+                                                 g_now - 5000, QJsonValue::Null, true)},
+                                 {}, many));
+        settle();
+        QVERIFY(panel.property("roundtableKeyed").toBool());
+        QVERIFY(bar->value() > 0);
+        QCOMPARE(bar->value(), bar->maximum());
     }
 
     void earlierTurnsAndName()

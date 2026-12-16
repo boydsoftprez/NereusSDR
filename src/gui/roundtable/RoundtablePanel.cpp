@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16: Keying no longer scrolls a chat-only panel to its top: there
+//               the top is the oldest message, not the readings of you.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-02: A band list update rebuilds only when the rooms or their
 //               counts change; a report coming or going is coalesced like
 //               any reading; earlier turns no longer rebuild on readings;
@@ -1693,7 +1696,9 @@ void RoundtablePanel::rebuild()
 
     const bool wasKeyed = property("roundtableKeyed").toBool();
     setProperty("roundtableKeyed", keyed);
-    if (keyed && !wasKeyed) {
+    // Chat only (the chat window), the room is hidden and the top of the
+    // scroll is the oldest message: the messages stay where they are.
+    if (keyed && !wasKeyed && !m_chatOnly) {
         // Readings of you take the room (U3).
         setProperty("roundtableStick", false);
         m_scroll->verticalScrollBar()->setValue(0);
