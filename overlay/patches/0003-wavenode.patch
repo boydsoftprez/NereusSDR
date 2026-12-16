@@ -93,14 +93,15 @@ index 000000000..ce27f42a7
 +are cleaned up when the WaveNode style is selected.
 diff --git a/src/gui/applets/WaveNodeApplet.cpp b/src/gui/applets/WaveNodeApplet.cpp
 new file mode 100644
-index 000000000..c15502131
+index 000000000..45fa165bb
 --- /dev/null
 +++ b/src/gui/applets/WaveNodeApplet.cpp
-@@ -0,0 +1,555 @@
+@@ -0,0 +1,797 @@
 +// NereusSDR-original: the native WaveNode panel.
 +// See WaveNodeApplet.h for why this replaced the imported Thetis canvas.
 +
 +#include "WaveNodeApplet.h"
++#include "WaveNodeSwrTest.h"
 +
 +#include "core/AppSettings.h"
 +#include "core/mmio/ExternalVariableEngine.h"
@@ -122,6 +123,7 @@ index 000000000..c15502131
 +#include <QJsonDocument>
 +#include <QJsonObject>
 +#include <QMenu>
++#include <QMessageBox>
 +#include <QUuid>
 +#include <QVBoxLayout>
 +
@@ -249,7 +251,221 @@ index 000000000..c15502131
 +    return entries;
 +}
 +
++// --- WaveNode SWR Protect test (WD5Y overlay) ------------------------------
++struct SwrProtectTestState {
++    bool active = false;
++    QUuid guid;
++    double limit = 3.0;
++    double forced = 0.0;
++    bool faultShown = false;
++};
++
++SwrProtectTestState& swrTestState()
++{
++    static SwrProtectTestState state;
++    return state;
++}
++
++MmioEndpoint* waveNodeEndpoint()
++{
++    return ExternalVariableEngine::instance()
++        .endpointByFourChar(QStringLiteral("Zjjg"));
++}
++
++const QStringList& swrValueNames()
++{
++    static const QStringList names{
++        QStringLiteral("swr"), QStringLiteral("swr1"), QStringLiteral("swr2"),
++        QStringLiteral("swr3"), QStringLiteral("swr4")};
++    return names;
++}
++
++bool readSwrProtectEnabled(MmioEndpoint* endpoint)
++{
++    if (!endpoint) { return false; }
++    const QVariant raw = endpoint->valueForName(QStringLiteral("swrprotect"));
++    if (raw.isValid()) {
++        const QString text = raw.toString().trimmed();
++        if (!text.isEmpty()) {
++            if (text.compare(QLatin1String("true"), Qt::CaseInsensitive) == 0
++                || text.compare(QLatin1String("on"), Qt::CaseInsensitive) == 0) {
++                return true;
++            }
++            if (text.compare(QLatin1String("false"), Qt::CaseInsensitive) == 0
++                || text.compare(QLatin1String("off"), Qt::CaseInsensitive) == 0) {
++                return false;
++            }
++            bool ok = false;
++            const double value = text.toDouble(&ok);
++            if (ok) { return value >= 0.5; }
++        }
++    }
++    const QVariant state = endpoint->valueForName(QStringLiteral("swrprotectstate"));
++    if (state.isValid()) {
++        const QString text = state.toString().trimmed();
++        if (text.contains(QLatin1String("OFF"), Qt::CaseInsensitive)) { return false; }
++        if (text.contains(QLatin1String("ON"), Qt::CaseInsensitive)) { return true; }
++    }
++    return false;
++}
++
++double readSwrLimit(MmioEndpoint* endpoint)
++{
++    if (endpoint) {
++        const QVariant raw = endpoint->valueForName(QStringLiteral("swrlimit"));
++        if (raw.isValid()) {
++            bool ok = false;
++            const double value = raw.toDouble(&ok);
++            if (ok && value >= 1.0) { return value; }
++        }
++    }
++    // The helper reports 0.0 when it follows the hardware setting and the
++    // limit is not known to the console. A 3.0 fallback keeps the test usable.
++    return 3.0;
++}
++
++void applySwrFaultOverrides(MmioEndpoint* endpoint, bool fault)
++{
++    if (!endpoint) { return; }
++    if (fault) {
++        endpoint->setLocalOverride(QStringLiteral("swrstate"),
++                                   QStringLiteral("SWR TRIPPED"));
++        endpoint->setLocalOverride(QStringLiteral("swrtrip"), 1);
++    } else {
++        endpoint->clearLocalOverride(QStringLiteral("swrstate"));
++        endpoint->clearLocalOverride(QStringLiteral("swrtrip"));
++    }
++}
++
++void clearSwrTest(bool sendResetPulse)
++{
++    SwrProtectTestState& state = swrTestState();
++    const bool wasActive = state.active;
++    const QUuid activeGuid = state.guid;
++    state = SwrProtectTestState{};
++    MmioEndpoint* endpoint = waveNodeEndpoint();
++    if (!endpoint) { return; }
++    for (const QString& name : swrValueNames()) {
++        endpoint->clearLocalOverride(name);
++    }
++    endpoint->clearLocalOverride(QStringLiteral("swrstate"));
++    endpoint->clearLocalOverride(QStringLiteral("swrtrip"));
++    if (sendResetPulse && wasActive && activeGuid == endpoint->guid()) {
++        ExternalVariableEngine::instance().enqueueOutbound(
++            endpoint->guid(), QStringLiteral("SWRRESET"));
++    }
++    ExternalVariableEngine::instance().notifyDataReceived(endpoint->guid());
++}
++
++void ensureSwrTestListener()
++{
++    static bool connected = false;
++    if (connected) { return; }
++    connected = true;
++    ExternalVariableEngine& engine = ExternalVariableEngine::instance();
++    QObject::connect(&engine, &ExternalVariableEngine::dataReceived, &engine,
++                     [](const QUuid& guid) {
++        SwrProtectTestState& state = swrTestState();
++        if (!state.active || guid.isNull() || guid != state.guid) { return; }
++        MmioEndpoint* endpoint = waveNodeEndpoint();
++        if (!endpoint || endpoint->guid() != state.guid) { return; }
++        const bool protect = readSwrProtectEnabled(endpoint);
++        if (protect != state.faultShown) {
++            applySwrFaultOverrides(endpoint, protect);
++            state.faultShown = protect;
++        }
++    });
++    // A face SWR Reset button sends SWRRESET through the endpoint queue.
++    // Clear the test on that command too, like a real trip reset, without
++    // sending a second pulse.
++    QObject::connect(&engine, &ExternalVariableEngine::outboundQueued, &engine,
++                     [](const QUuid& guid, const QString& message) {
++        SwrProtectTestState& state = swrTestState();
++        if (!state.active || guid.isNull() || guid != state.guid) { return; }
++        const QString command = message.trimmed();
++        if (command.compare(QLatin1String("SWRRESET"), Qt::CaseInsensitive) == 0
++            || command.compare(QLatin1String("SWR RESET"), Qt::CaseInsensitive) == 0) {
++            clearSwrTest(false);
++        }
++    });
++}
++
 +} // namespace
++
++namespace WaveNodeSwrTest {
++
++bool active()
++{
++    SwrProtectTestState& state = swrTestState();
++    if (!state.active) { return false; }
++    MmioEndpoint* endpoint = waveNodeEndpoint();
++    if (!endpoint || endpoint->guid() != state.guid
++        || !endpoint->hasLocalOverrides()) {
++        state = SwrProtectTestState{};
++        return false;
++    }
++    return true;
++}
++
++bool protectEnabled()
++{
++    return readSwrProtectEnabled(waveNodeEndpoint());
++}
++
++QString statusText()
++{
++    if (!active()) { return {}; }
++    const SwrProtectTestState& state = swrTestState();
++    const bool protect = protectEnabled();
++    const QString reading = QString::number(state.forced, 'f', 2);
++    const QString limit = QString::number(state.limit, 'f', 1);
++    if (protect) {
++        return QCoreApplication::translate(
++                   "WaveNodeSwrTest",
++                   "SWR test active: forced SWR %1 (limit %2); SWR TRIPPED shown.")
++            .arg(reading, limit);
++    }
++    return QCoreApplication::translate(
++               "WaveNodeSwrTest",
++               "SWR test active: forced SWR %1 (limit %2); SWR Protect is off, so no fault is shown.")
++        .arg(reading, limit);
++}
++
++bool start(QString* error)
++{
++    if (error) { error->clear(); }
++    ensureSwrTestListener();
++    MmioEndpoint* endpoint = waveNodeEndpoint();
++    if (!endpoint) {
++        if (error) {
++            *error = QCoreApplication::translate(
++                "WaveNodeSwrTest",
++                "WaveNode is not running: the Zjjg data source is unavailable.");
++        }
++        return false;
++    }
++    const double limit = readSwrLimit(endpoint);
++    const double forced = QString::number(limit + 0.1, 'f', 2).toDouble();
++    for (const QString& name : swrValueNames()) {
++        endpoint->setLocalOverride(name, forced);
++    }
++    SwrProtectTestState& state = swrTestState();
++    state.active = true;
++    state.guid = endpoint->guid();
++    state.limit = limit;
++    state.forced = forced;
++    state.faultShown = readSwrProtectEnabled(endpoint);
++    applySwrFaultOverrides(endpoint, state.faultShown);
++    ExternalVariableEngine::instance().notifyDataReceived(endpoint->guid());
++    return true;
++}
++
++void reset()
++{
++    clearSwrTest(true);
++}
++
++} // namespace WaveNodeSwrTest
 +
 +WaveNodeApplet::WaveNodeApplet(RadioModel* model, QWidget* parent)
 +    : AppletWidget(model, parent)
@@ -616,6 +832,32 @@ index 000000000..c15502131
 +    addUnit(tr("Fahrenheit"), QStringLiteral("F"));
 +
 +    menu.addSeparator();
++    // WD5Y overlay: the SWR Protect test lives in menus/settings, never as
++    // an item on the WaveNode face.
++    QAction* swrTest = menu.addAction(WaveNodeSwrTest::active()
++                                          ? tr("Reset SWR Test")
++                                          : tr("Test SWR Protect"));
++    swrTest->setToolTip(WaveNodeSwrTest::active()
++                            ? tr("Clear the test SWR reading and pulse SWRRESET.")
++                            : tr("Force SWR just above the SWR limit; SWR TRIPPED shows only while SWR Protect is on."));
++    connect(swrTest, &QAction::triggered, this, [this] {
++        if (WaveNodeSwrTest::active()) {
++            WaveNodeSwrTest::reset();
++            return;
++        }
++        QString error;
++        if (!WaveNodeSwrTest::start(&error)) {
++            QMessageBox::information(this, tr("Test SWR Protect"), error);
++            return;
++        }
++        if (!WaveNodeSwrTest::protectEnabled()) {
++            QMessageBox::information(
++                this, tr("Test SWR Protect"),
++                tr("SWR Protect is off. SWR is forced above the limit, but SWR TRIPPED will not show until SWR Protect is enabled on the WaveNode face."));
++        }
++    });
++
++    menu.addSeparator();
 +    // One clear switch. Use the applet's own state, never the action's
 +    // checked argument: a stale checked flag must not leave arrange mode on.
 +    QAction* arrange = menu.addAction(m_editing ? tr("Finish arranging")
@@ -743,6 +985,38 @@ index 000000000..8db63d588
 +};
 +
 +} // namespace NereusSDR
+diff --git a/src/gui/applets/WaveNodeSwrTest.h b/src/gui/applets/WaveNodeSwrTest.h
+new file mode 100644
+index 000000000..59916d6c8
+--- /dev/null
++++ b/src/gui/applets/WaveNodeSwrTest.h
+@@ -0,0 +1,26 @@
++#pragma once
++// NereusSDR WD5Y overlay: WaveNode SWR Protect test.
++//
++// The test is deliberately not a face item. The container's settings window
++// and the right-click menus offer it. It forces the WaveNode SWR readings
++// locally, just above the reported SWR limit, and shows SWR TRIPPED only
++// while SWR Protect is enabled. Reset restores the live readings and pulses
++// SWRRESET, exactly as the face's SWR Reset does. Nothing else is sent to
++// the WN-2, and the test is never persisted across application restarts.
++
++#include <QString>
++
++namespace NereusSDR::WaveNodeSwrTest {
++
++bool active();
++bool protectEnabled();
++QString statusText();
++
++// Starts (or refreshes) the test. Returns false when the Zjjg endpoint is
++// unavailable; error then holds the reason for the caller to show.
++bool start(QString* error = nullptr);
++
++// Clears every test override and pulses SWRRESET on the WaveNode endpoint.
++void reset();
++
++} // namespace NereusSDR::WaveNodeSwrTest
 diff --git a/src/gui/meters/WaveNodeReadoutItem.cpp b/src/gui/meters/WaveNodeReadoutItem.cpp
 new file mode 100644
 index 000000000..e3b1918f4

@@ -13883,10 +13883,10 @@ index 81524995c..0bc49c8e7 100644
      ContainerDocument m_document;
      struct Surface { QPointer<MeterWidget> widget; QJsonObject context; };
 diff --git a/src/gui/containers/ContainerSettingsDialog.cpp b/src/gui/containers/ContainerSettingsDialog.cpp
-index f9070ba5e..0abf1013f 100644
+index f9070ba5e..06fb6f78e 100644
 --- a/src/gui/containers/ContainerSettingsDialog.cpp
 +++ b/src/gui/containers/ContainerSettingsDialog.cpp
-@@ -1,3546 +1,3890 @@
+@@ -1,3546 +1,3952 @@
 -// =================================================================
 -// src/gui/containers/ContainerSettingsDialog.cpp  (NereusSDR)
 -// =================================================================
@@ -17672,6 +17672,7 @@ index f9070ba5e..0abf1013f 100644
 +#include "ContainerSourceAdapter.h"
 +#include "ContainerWorkspaceStore.h"
 +#include "MmioEndpointsDialog.h"
++#include "../applets/WaveNodeSwrTest.h"
 +
 +// Phase 3G-6 block 4 â€” per-item property editors
 +#include "meter_property_editors/BaseItemEditor.h"
@@ -18779,8 +18780,13 @@ index f9070ba5e..0abf1013f 100644
 +        row2->addWidget(m_lockItemsCheck);
 +    }
 +    if (m_container && m_container->helperKind() == QLatin1String("helper.wavenode")) {
-+        row2->addSpacing(12);
-+        row2->addWidget(new QLabel(tr("Meters:"), bar));
++        // WaveNode-only row: the meter face and SWR test act on the live
++        // Zjjg helper at once (not part of Apply); the test state is
++        // runtime-only and is never stored in the workspace draft.
++        auto* waveNodeRow = new QHBoxLayout;
++        waveNodeRow->setContentsMargins(0, 0, 0, 0);
++        waveNodeRow->setSpacing(10);
++        waveNodeRow->addWidget(new QLabel(tr("Meters:"), bar));
 +        m_waveNodeMeters = new QComboBox(bar);
 +        m_waveNodeMeters->setObjectName("containerWaveNodeMeters");
 +        m_waveNodeMeters->addItem(tr("Classic (cross-needle)"), QStringLiteral("classic"));
@@ -18794,13 +18800,44 @@ index f9070ba5e..0abf1013f 100644
 +                                                       Qt::CaseInsensitive) == 0
 +                                           ? QStringLiteral("modern")
 +                                           : QStringLiteral("classic")));
-+        row2->addWidget(m_waveNodeMeters);
++        waveNodeRow->addWidget(m_waveNodeMeters);
 +        connect(m_waveNodeMeters, qOverload<int>(&QComboBox::currentIndexChanged),
 +                this, [this](int) {
 +                    if (m_loadingDraft || !m_manager || !m_waveNodeMeters) { return; }
 +                    m_manager->setWaveNodePanelStyle(
 +                        m_waveNodeMeters->currentData().toString());
 +                });
++
++        // WD5Y overlay: SWR Protect test. Kept in Container Settings (the
++        // right-click settings window), never as an item on the meter face.
++        waveNodeRow->addSpacing(12);
++        m_waveNodeSwrTest = makeBtn(tr("Test SWR Protect"), bar);
++        m_waveNodeSwrTest->setObjectName("containerWaveNodeSwrTest");
++        waveNodeRow->addWidget(m_waveNodeSwrTest);
++        m_waveNodeSwrTestStatus = new QLabel(bar);
++        m_waveNodeSwrTestStatus->setObjectName("containerWaveNodeSwrTestStatus");
++        m_waveNodeSwrTestStatus->setStyleSheet(QStringLiteral("color: #ffb0b0;"));
++        waveNodeRow->addWidget(m_waveNodeSwrTestStatus);
++        waveNodeRow->addStretch();
++        outer->addLayout(waveNodeRow);
++        connect(m_waveNodeSwrTest, &QPushButton::clicked, this, [this] {
++            if (WaveNodeSwrTest::active()) {
++                WaveNodeSwrTest::reset();
++            } else {
++                QString error;
++                if (!WaveNodeSwrTest::start(&error)) {
++                    QMessageBox::information(this, tr("Test SWR Protect"), error);
++                    return;
++                }
++                if (!WaveNodeSwrTest::protectEnabled()) {
++                    QMessageBox::information(
++                        this, tr("Test SWR Protect"),
++                        tr("SWR Protect is off. SWR is forced above the limit, but SWR TRIPPED will not show until SWR Protect is enabled on the WaveNode face."));
++                }
++            }
++            refreshWaveNodeSwrTest();
++        });
++        refreshWaveNodeSwrTest();
 +    }
 +    if(m_editSession) {
 +        m_hideTitleCheck->hide();
@@ -20497,6 +20534,31 @@ index f9070ba5e..0abf1013f 100644
 +    m_container->update();
 +}
 +
++void ContainerSettingsDialog::refreshWaveNodeSwrTest()
++{
++    if (!m_waveNodeSwrTest) { return; }
++    const bool active = WaveNodeSwrTest::active();
++    m_waveNodeSwrTest->setText(active ? tr("Reset SWR Test")
++                                      : tr("Test SWR Protect"));
++    const QString status = active ? WaveNodeSwrTest::statusText() : QString();
++    if (m_waveNodeSwrTestStatus) {
++        m_waveNodeSwrTestStatus->setText(status);
++        m_waveNodeSwrTestStatus->setVisible(active);
++    }
++    if (active) {
++        m_waveNodeSwrTest->setToolTip(
++            status + QLatin1Char('\n')
++            + tr("Click to restore the live SWR readings and pulse SWRRESET."));
++        m_waveNodeSwrTest->setStyleSheet(
++            QString::fromLatin1(kBtnStyle)
++            + QStringLiteral("QPushButton { background: #4a2020; border-color: #a04040; color: #ffd0d0; }"));
++    } else {
++        m_waveNodeSwrTest->setToolTip(
++            tr("Force the WaveNode SWR reading just above the SWR limit to test SWR Protect. SWR TRIPPED shows only while SWR Protect is on. This control is not added to the meter face."));
++        m_waveNodeSwrTest->setStyleSheet(QString::fromLatin1(kBtnStyle));
++    }
++}
++
 +void ContainerSettingsDialog::reject()
 +{
 +    if (m_editSession) { m_editSession->cancel(); } else { revertFromSnapshot(); }
@@ -21324,7 +21386,7 @@ index f9070ba5e..0abf1013f 100644
 +
 +} // namespace NereusSDR
 diff --git a/src/gui/containers/ContainerSettingsDialog.h b/src/gui/containers/ContainerSettingsDialog.h
-index 007e7b856..f16b18ee7 100644
+index 007e7b856..2ed221e98 100644
 --- a/src/gui/containers/ContainerSettingsDialog.h
 +++ b/src/gui/containers/ContainerSettingsDialog.h
 @@ -78,7 +78,8 @@ mw0lge@grange-lane.co.uk
@@ -21337,7 +21399,7 @@ index 007e7b856..f16b18ee7 100644
  #include <QPair>
  #include <QUuid>
  #include <QVector>
-@@ -238,11 +239,22 @@ private:
+@@ -238,11 +239,25 @@ private:
      ContainerPreviewWidget* m_preview=nullptr;
      QLabel* m_transactionStatus=nullptr;
      QLabel* m_draftStatus=nullptr;
@@ -21350,6 +21412,9 @@ index 007e7b856..f16b18ee7 100644
      QComboBox* m_meterFaceCombo=nullptr;
      QComboBox *m_headerCombo=nullptr, *m_layoutCombo=nullptr, *m_placementCombo=nullptr, *m_anchorCombo=nullptr;
 +    QComboBox* m_waveNodeMeters=nullptr;
++    QPushButton* m_waveNodeSwrTest=nullptr;
++    QLabel* m_waveNodeSwrTestStatus=nullptr;
++    void refreshWaveNodeSwrTest();
 +    QComboBox *m_groupCombo=nullptr, *m_groupParentCombo=nullptr;
 +    QComboBox *m_edgeCombo=nullptr;
 +    QCheckBox *m_allowAmpViewCheck=nullptr;
@@ -21360,7 +21425,7 @@ index 007e7b856..f16b18ee7 100644
      bool insertImported(const DocumentResult& result, bool replaceContainer);
      bool m_loadingDraft=false;
      void saveCurrentDraft();
-@@ -338,12 +350,20 @@ private:
+@@ -338,12 +353,20 @@ private:
      // Phase 3G-6 block 3 commit 17: additional container-level
      // controls for full Thetis parity on the property bar.
      QCheckBox*   m_lockCheck{nullptr};
@@ -21383,10 +21448,10 @@ index 007e7b856..f16b18ee7 100644
      QCheckBox*   m_noControlsCheck{nullptr};
      QCheckBox*   m_highlightCheck{nullptr};
 diff --git a/src/gui/containers/ContainerWidget.cpp b/src/gui/containers/ContainerWidget.cpp
-index b3af9086d..98290823a 100644
+index b3af9086d..3c61b9439 100644
 --- a/src/gui/containers/ContainerWidget.cpp
 +++ b/src/gui/containers/ContainerWidget.cpp
-@@ -1,2805 +1,2869 @@
+@@ -1,2805 +1,2894 @@
 -// =================================================================
 -// src/gui/containers/ContainerWidget.cpp  (NereusSDR)
 -// =================================================================
@@ -24418,10 +24483,12 @@ index b3af9086d..98290823a 100644
 +#include "ContainerWidget.h"
 +#include "ContainerContentHost.h"
 +#include "HfAutoControls.h"
++#include "../applets/WaveNodeSwrTest.h"
 +#include "WidgetZoom.h"
 +#include "gui/widgets/AppIcon.h"
 +#include "gui/widgets/DimCover.h"
 +#include <QMenu>
++#include <QMessageBox>
 +#include "gui/containers/OwnedMenu.h"
 +#include <QContextMenuEvent>
 +#include <QTimer>
@@ -25337,6 +25404,29 @@ index b3af9086d..98290823a 100644
 +        };
 +        addUnit(tr("Celsius"), QStringLiteral("C"));
 +        addUnit(tr("Fahrenheit"), QStringLiteral("F"));
++
++        // WD5Y overlay: test SWR Protect from the right-click menu, not from
++        // a control on the WaveNode container face.
++        menu.addSeparator();
++        QAction* swrTest = menu.addAction(WaveNodeSwrTest::active()
++                                              ? tr("Reset SWR Test")
++                                              : tr("Test SWR Protect"));
++        connect(swrTest, &QAction::triggered, this, [this] {
++            if (WaveNodeSwrTest::active()) {
++                WaveNodeSwrTest::reset();
++                return;
++            }
++            QString error;
++            if (!WaveNodeSwrTest::start(&error)) {
++                QMessageBox::information(this, tr("Test SWR Protect"), error);
++                return;
++            }
++            if (!WaveNodeSwrTest::protectEnabled()) {
++                QMessageBox::information(
++                    this, tr("Test SWR Protect"),
++                    tr("SWR Protect is off. SWR is forced above the limit, but SWR TRIPPED will not show until SWR Protect is enabled on the WaveNode face."));
++            }
++        });
 +    }
 +    if (m_helperKind == QLatin1String("helper.wavenode")
 +        || m_helperKind == QLatin1String("helper.hfauto")) {

@@ -3074,10 +3074,48 @@ index 9c9f83c52..80fd0a03e 100644
          }
          return;
 diff --git a/src/core/mmio/ExternalVariableEngine.cpp b/src/core/mmio/ExternalVariableEngine.cpp
-index 915e65d6e..d7aafef61 100644
+index 915e65d6e..fe09fc128 100644
 --- a/src/core/mmio/ExternalVariableEngine.cpp
 +++ b/src/core/mmio/ExternalVariableEngine.cpp
-@@ -324,11 +324,18 @@ void ExternalVariableEngine::startWorker(MmioEndpoint* ep)
+@@ -241,15 +241,32 @@ MmioEndpoint* ExternalVariableEngine::endpointByFourChar(const QString& id) cons
+ 
+ void ExternalVariableEngine::enqueueOutbound(const QUuid& guid, const QString& message)
+ {
+-    QReadLocker locker(&m_registryLock);
+-    MmioEndpoint* ep = m_endpoints.value(guid, nullptr);
+-    if (!ep || !ep->enqueueOutbound(message)) {
+-        return;
++    ITransportWorker* worker = nullptr;
++    {
++        QReadLocker locker(&m_registryLock);
++        MmioEndpoint* ep = m_endpoints.value(guid, nullptr);
++        if (!ep || !ep->enqueueOutbound(message)) {
++            return;
++        }
++        worker = m_workers.value(guid, nullptr);
+     }
+-    ITransportWorker* worker = m_workers.value(guid, nullptr);
+     if (worker) {
+         QMetaObject::invokeMethod(worker, "flushOutbound", Qt::QueuedConnection);
+     }
++    emit outboundQueued(guid, message);
++}
++
++void ExternalVariableEngine::notifyDataReceived(const QUuid& guid)
++{
++    if (guid.isNull()) { return; }
++    bool exists = false;
++    {
++        QReadLocker locker(&m_registryLock);
++        exists = m_endpoints.contains(guid);
++    }
++    if (exists) {
++        emit dataReceived(guid);
++    }
+ }
+ 
+ void ExternalVariableEngine::addEndpoint(MmioEndpoint* ep)
+@@ -324,11 +341,18 @@ void ExternalVariableEngine::startWorker(MmioEndpoint* ep)
  {
      if (!ep) { return; }
      ITransportWorker* worker = makeWorker(ep);
@@ -3097,7 +3135,7 @@ index 915e65d6e..d7aafef61 100644
  
      {
          QWriteLocker locker(&m_registryLock);
-@@ -365,6 +372,7 @@ void ExternalVariableEngine::onValueBatchReceived(const QHash<QString, QVariant>
+@@ -365,6 +389,7 @@ void ExternalVariableEngine::onValueBatchReceived(const QHash<QString, QVariant>
      MmioEndpoint* ep = endpoint(guid);
      if (!ep) { return; }
      ep->mergeBatch(batch);
@@ -3106,16 +3144,32 @@ index 915e65d6e..d7aafef61 100644
  
  void ExternalVariableEngine::loadFromSettings()
 diff --git a/src/core/mmio/ExternalVariableEngine.h b/src/core/mmio/ExternalVariableEngine.h
-index a27b98bd9..2aaa4c48d 100644
+index a27b98bd9..b1a24a14e 100644
 --- a/src/core/mmio/ExternalVariableEngine.h
 +++ b/src/core/mmio/ExternalVariableEngine.h
-@@ -123,6 +123,12 @@ signals:
+@@ -112,6 +112,11 @@ public:
+     // From Thetis MeterManager.cs:43186-43193 [v2.10.3.15] — SendDataMMIO.
+     void enqueueOutbound(const QUuid& guid, const QString& message);
+ 
++    // Local-change notice for a writer such as the WD5Y WaveNode SWR
++    // Protect test override: emits dataReceived once when the endpoint
++    // exists, without queueing a transport packet.
++    void notifyDataReceived(const QUuid& guid);
++
+     // Add / update / remove an endpoint. The engine takes ownership
+     // of the passed MmioEndpoint and persists the updated registry
+     // immediately.
+@@ -123,6 +128,16 @@ signals:
      void endpointAdded(const QUuid& guid);
      void endpointRemoved(const QUuid& guid);
      void endpointChanged(const QUuid& guid);
 +    // A parsed value batch reached its endpoint (used by helper health
 +    // checks and any live view that does not poll).
 +    void dataReceived(const QUuid& guid);
++    // A message was accepted into an endpoint's outbound queue. The WD5Y
++    // WaveNode SWR Protect test listens for SWRRESET so the face's own SWR
++    // Reset button clears the test exactly as it clears a real trip.
++    void outboundQueued(const QUuid& guid, const QString& message);
 +    // The endpoint's transport could not start (typically its port is
 +    // already in use) or reported a transport error.
 +    void endpointFault(const QUuid& guid, const QString& message);
@@ -3170,7 +3224,7 @@ index bd8f12249..cd274be68 100644
          default:
              break;
 diff --git a/src/core/mmio/MmioEndpoint.cpp b/src/core/mmio/MmioEndpoint.cpp
-index fe7c24052..af3aaed13 100644
+index fe7c24052..a155efe8c 100644
 --- a/src/core/mmio/MmioEndpoint.cpp
 +++ b/src/core/mmio/MmioEndpoint.cpp
 @@ -63,6 +63,7 @@ mw0lge@grange-lane.co.uk
@@ -3180,6 +3234,83 @@ index fe7c24052..af3aaed13 100644
 +#include <QDateTime>
  
  namespace NereusSDR {
+ 
+@@ -231,6 +232,10 @@ QByteArray MmioEndpoint::takeOutboundPayload()
+ QVariant MmioEndpoint::value(const QString& key) const
+ {
+     QReadLocker locker(&m_lock);
++    const auto overridden = m_localOverrides.constFind(key);
++    if (overridden != m_localOverrides.constEnd()) {
++        return overridden.value();
++    }
+     return m_values.value(key);
+ }
+ 
+@@ -282,6 +287,36 @@ void MmioEndpoint::mergeBatch(const QHash<QString, QVariant>& batch)
+     }
+ }
+ 
++void MmioEndpoint::setLocalOverride(const QString& variableName, const QVariant& value)
++{
++    const QString key = m_guid.toString(QUuid::WithoutBraces)
++                       + QLatin1Char('.') + variableName;
++    QWriteLocker locker(&m_lock);
++    m_localOverrides.insert(key, value);
++    // Keep the reading fresh for consumers that age-check WaveNode values.
++    m_lastUpdate.insert(key, QDateTime::currentDateTime());
++}
++
++void MmioEndpoint::clearLocalOverride(const QString& variableName)
++{
++    const QString key = m_guid.toString(QUuid::WithoutBraces)
++                       + QLatin1Char('.') + variableName;
++    QWriteLocker locker(&m_lock);
++    m_localOverrides.remove(key);
++}
++
++void MmioEndpoint::clearLocalOverrides()
++{
++    QWriteLocker locker(&m_lock);
++    m_localOverrides.clear();
++}
++
++bool MmioEndpoint::hasLocalOverrides() const
++{
++    QReadLocker locker(&m_lock);
++    return !m_localOverrides.isEmpty();
++}
++
+ QString MmioEndpoint::stripGuidPrefix(const QString& key) const
+ {
+     const QString prefix = m_guid.toString(QUuid::WithoutBraces)
+diff --git a/src/core/mmio/MmioEndpoint.h b/src/core/mmio/MmioEndpoint.h
+index dd0e17994..4eb252cd3 100644
+--- a/src/core/mmio/MmioEndpoint.h
++++ b/src/core/mmio/MmioEndpoint.h
+@@ -227,6 +227,16 @@ public:
+     // thread. Write-locked.
+     void mergeBatch(const QHash<QString, QVariant>& batch);
+ 
++    // --- Local test overrides (WD5Y overlay) ---
++    // A local override is returned by value()/valueForName() in place of the
++    // live reading while the helper keeps updating the underlying cache, so
++    // clearing it restores the current hardware value at once. Used by the
++    // WaveNode SWR Protect test; nothing is sent to the device. Thread-safe.
++    void setLocalOverride(const QString& variableName, const QVariant& value);
++    void clearLocalOverride(const QString& variableName);
++    void clearLocalOverrides();
++    bool hasLocalOverrides() const;
++
+ signals:
+     // Fired when the variable set grows (new keys discovered). The
+     // picker popup listens to this to refresh its tree.
+@@ -265,6 +275,7 @@ private:
+ 
+     mutable QReadWriteLock m_lock;
+     QHash<QString, QVariant> m_values;
++    QHash<QString, QVariant> m_localOverrides;
+     QHash<QString, QDateTime> m_lastUpdate;
+ };
  
 diff --git a/src/core/mmio/TcpListenerEndpointWorker.cpp b/src/core/mmio/TcpListenerEndpointWorker.cpp
 index 208a27b68..f5ea85a0b 100644
