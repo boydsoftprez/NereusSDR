@@ -2341,6 +2341,13 @@ TxRefusal MoxController::transmitBlockRefusal() const
         }
         return refusal;
     }
+    if (m_waveNodeExciterBlocked) {
+        TxRefusal refusal = TxRefusals::txInhibited();
+        refusal.text = m_waveNodeExciterReason.isEmpty()
+            ? QStringLiteral("WaveNode SWR protection is engaged. Reset SWR on the WaveNode to transmit.")
+            : m_waveNodeExciterReason;
+        return refusal;
+    }
     return TxRefusal{};
 }
 
@@ -2364,6 +2371,11 @@ QString MoxController::transmitBlockReason() const
             return m_txInhibitReason;
         }
         return QStringLiteral("Transmit is inhibited.");
+    }
+    if (m_waveNodeExciterBlocked) {
+        return m_waveNodeExciterReason.isEmpty()
+            ? QStringLiteral("WaveNode SWR protection is engaged. Reset SWR on the WaveNode to transmit.")
+            : m_waveNodeExciterReason;
     }
     return QString();
 }
@@ -2390,6 +2402,28 @@ void MoxController::setTxInhibited(bool on, const QString& reason)
     }
     // RADE end-of-over callsigns: a block ends a running tail at once too.
     // G-05: and the send ring's wait.
+    if (on) {
+        abortEndOfOverTail();
+        abortSendRingWait();
+    }
+}
+
+void MoxController::setWaveNodeExciterBlocked(bool on, const QString& reason)
+{
+    const QString nextReason = on ? reason : QString();
+    if (m_waveNodeExciterBlocked == on && m_waveNodeExciterReason == nextReason) {
+        return;
+    }
+    const QString before = transmitBlockReason();
+    m_waveNodeExciterBlocked = on;
+    m_waveNodeExciterReason = nextReason;
+    emitTransmitBlockIfChanged(before);
+    if (on) {
+        dropAppLevelsUnderBlock();
+    }
+    if (on && m_mox) {
+        setMox(false);
+    }
     if (on) {
         abortEndOfOverTail();
         abortSendRingWait();

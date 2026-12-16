@@ -8020,6 +8020,16 @@ private:
     // (console.cs:25470, 29364-29371).
     void applyTxKeyBlock();
 
+    // WD5Y overlay: WaveNode SWR protect -> Anvelina Exciter TX block.
+    // Reads Helpers/WaveNodeAnvelinaTxProtect and
+    // Helpers/WaveNodeAnvelinaTuneBypass, watches the Zjjg swrtrip/swrstate
+    // reading and applies the separate MoxController exciter gate. TUNE
+    // bypasses the gate while the antenna tuner needs RF.
+    void updateWaveNodeExciterProtect();
+    bool waveNodeSwrProtectEngaged() const;
+    bool m_waveNodeTuneEntry{false};
+    bool m_waveNodeExciterBlockActive{false};
+
     // Task 16: recompute isRxOnly from the setting and the board, push it
     // to MoxController through applyTxKeyBlock, and emit rxOnlyChanged on
     // a change.

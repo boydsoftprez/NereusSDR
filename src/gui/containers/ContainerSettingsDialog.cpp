@@ -1403,6 +1403,54 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
             refreshWaveNodeSwrTest();
         });
         refreshWaveNodeSwrTest();
+
+        // WD5Y overlay: Anvelina Exciter TX protect. These selections live
+        // in the WaveNode Container Settings window; they persist runtime
+        // settings for RadioModel's Zjjg SWR-protection interlock.
+        auto* exciterRow = new QHBoxLayout;
+        exciterRow->setContentsMargins(0, 0, 0, 0);
+        exciterRow->setSpacing(10);
+        m_waveNodeExciterTxProtect = new QCheckBox(
+            tr("Anvelina Exciter TX protect"), bar);
+        m_waveNodeExciterTxProtect->setObjectName(
+            "containerWaveNodeExciterTxProtect");
+        m_waveNodeExciterTxProtect->setChecked(
+            AppSettings::instance()
+                .value(QStringLiteral("Helpers/WaveNodeAnvelinaTxProtect"), false)
+                .toBool());
+        m_waveNodeExciterTxProtect->setToolTip(
+            tr("When WaveNode SWR protection is engaged (SWR TRIPPED), block the connected Anvelina Pro 3 exciter: no PTT, MOX or RF output. Clear the WaveNode SWR trip to transmit again."));
+        m_waveNodeExciterTuneBypass = new QCheckBox(
+            tr("Anvelina TUNE bypasses WaveNode SWR protect"), bar);
+        m_waveNodeExciterTuneBypass->setObjectName(
+            "containerWaveNodeExciterTuneBypass");
+        m_waveNodeExciterTuneBypass->setChecked(
+            AppSettings::instance()
+                .value(QStringLiteral("Helpers/WaveNodeAnvelinaTuneBypass"), true)
+                .toBool());
+        m_waveNodeExciterTuneBypass->setToolTip(
+            tr("In Anvelina TUNE mode the antenna tuner needs RF, so WaveNode SWR protection is bypassed and the exciter is not blocked."));
+        connect(m_waveNodeExciterTxProtect, &QCheckBox::toggled, this,
+                [](bool on) {
+            AppSettings::instance().setValue(
+                QStringLiteral("Helpers/WaveNodeAnvelinaTxProtect"), on);
+        });
+        connect(m_waveNodeExciterTuneBypass, &QCheckBox::toggled, this,
+                [](bool on) {
+            AppSettings::instance().setValue(
+                QStringLiteral("Helpers/WaveNodeAnvelinaTuneBypass"), on);
+        });
+        exciterRow->addWidget(m_waveNodeExciterTxProtect);
+        exciterRow->addWidget(m_waveNodeExciterTuneBypass);
+        exciterRow->addStretch();
+        outer->addLayout(exciterRow);
+        auto* exciterNote = new QLabel(
+            tr("When WaveNode SWR protection is engaged, Anvelina Exciter TX protect blocks PTT, MOX and RF output; Anvelina TUNE bypasses it so the antenna tuner gets RF."),
+            bar);
+        exciterNote->setObjectName("containerWaveNodeExciterNote");
+        exciterNote->setWordWrap(true);
+        exciterNote->setStyleSheet(QStringLiteral("color: #8090a0;"));
+        outer->addWidget(exciterNote);
     }
     if(m_editSession) {
         m_hideTitleCheck->hide();

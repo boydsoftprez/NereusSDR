@@ -2170,6 +2170,8 @@ mw0lge@grange-lane.co.uk
 // for Role::Local.
 #include "core/meters/SliceMeterPump.h"
 #include "core/AppSettings.h"
+#include "core/mmio/ExternalVariableEngine.h"
+#include "core/mmio/MmioEndpoint.h"
 #include "core/SettingsFileWriter.h"
 #include <QHostAddress>
 #include <chrono>
@@ -3311,6 +3313,21 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     //udRX2StepAttData.Enabled = true; //[2.10.3.6]MW0LGE att_fixes  [console.cs:29648]
     // Display.TXAttenuatorOffset = 0; //[2.10.3.6]MW0LGE att_fixes  [console.cs:29659]
     m_moxController = new MoxController(this);
+
+    // WD5Y overlay: Anvelina Exciter TX protect from WaveNode SWR protection.
+    // The 100 ms poll also catches checkbox changes and TUNE transitions; the
+    // Zjjg data signal catches a SWR trip/test at once.
+    if (m_role != Role::Remote) {
+        auto* waveNodeExciterTimer = new QTimer(this);
+        waveNodeExciterTimer->setInterval(100);
+        connect(waveNodeExciterTimer, &QTimer::timeout,
+                this, &RadioModel::updateWaveNodeExciterProtect);
+        waveNodeExciterTimer->start();
+        connect(&ExternalVariableEngine::instance(),
+                &ExternalVariableEngine::dataReceived, this,
+                [this](const QUuid&) { updateWaveNodeExciterProtect(); });
+        updateWaveNodeExciterProtect();
+    }
 
     // Thetis tmrAutoAGC_Tick: while AUTO runs, re-apply the threshold and read
     // the AGC top back twice a second, so the RF/top readout follows the
@@ -32285,6 +32302,7 @@ void RadioModel::teardownConnection()
     // [v2.10.3.13]) at session end.
     m_pendingTuneOff = false;
     m_isTuning       = false;
+    updateWaveNodeExciterProtect();
     // Task 7: the manual key TUN set is cleared with the session's TUN state
     // (completeTuneOff will not run for it now).
     if (m_moxController) {
@@ -34251,6 +34269,19 @@ void RadioModel::setTune(bool on)
         }
         return;
     }
+    // WD5Y overlay: Anvelina Exciter TX protect is bypassed during TUNE so the
+    // antenna tuner gets RF. Lift the gate for the TUNE entry attempt; if the
+    // attempt does not enter tune, the guard re-applies it before returning.
+    const QPointer<RadioModel> waveNodeTuneLifetime(this);
+    const auto waveNodeTuneEntryGuard = qScopeGuard([this, waveNodeTuneLifetime, on]() {
+        if (!on || !waveNodeTuneLifetime) { return; }
+        m_waveNodeTuneEntry = false;
+        if (!m_isTuning) { updateWaveNodeExciterProtect(); }
+    });
+    if (on) {
+        m_waveNodeTuneEntry = true;
+        updateWaveNodeExciterProtect();
+    }
     // Porting from Thetis console.cs:29978-30157 [v2.10.3.13] â€” chkTUN_CheckedChanged.
     //
     // 3M-1a scope: all side-effects listed in pre-code review Â§3.2/Â§3.3 except:
@@ -35992,6 +36023,9 @@ void RadioModel::completeTuneOff()
     // [H.3 hook: restore meterModel().setTxDisplayMode(savedMode) here]
 
     m_isTuning = false;
+    // WD5Y overlay: TUNE ended, so the Anvelina Exciter SWR-protect gate is
+    // active again if WaveNode SWR protection is still engaged.
+    updateWaveNodeExciterProtect();
 
     // Put xPA back after a plain TUNE, once the transmitter is really
     // unkeyed: restoring while the carrier ramps down would key the amp.
@@ -36034,6 +36068,68 @@ void RadioModel::completeTuneOff()
 // tone, the mode and the power come back and no TUN or two-tone is left on
 // with MOX down.
 // ---------------------------------------------------------------------------
+bool RadioModel::waveNodeSwrProtectEngaged() const
+{
+    MmioEndpoint* endpoint = ExternalVariableEngine::instance()
+        .endpointByFourChar(QStringLiteral("Zjjg"));
+    if (!endpoint) { return false; }
+    const QVariant trip = endpoint->valueForName(QStringLiteral("swrtrip"));
+    if (trip.isValid()) {
+        const QString text = trip.toString().trimmed();
+        if (!text.isEmpty()) {
+            if (text.compare(QLatin1String("true"), Qt::CaseInsensitive) == 0
+                || text.compare(QLatin1String("on"), Qt::CaseInsensitive) == 0) {
+                return true;
+            }
+            if (text.compare(QLatin1String("false"), Qt::CaseInsensitive) == 0
+                || text.compare(QLatin1String("off"), Qt::CaseInsensitive) == 0) {
+                return false;
+            }
+            bool ok = false;
+            const double value = text.toDouble(&ok);
+            if (ok) { return value >= 0.5; }
+        }
+    }
+    const QVariant state = endpoint->valueForName(QStringLiteral("swrstate"));
+    return state.isValid()
+        && state.toString().contains(QStringLiteral("TRIPPED"), Qt::CaseInsensitive);
+}
+
+void RadioModel::updateWaveNodeExciterProtect()
+{
+    if (m_role == Role::Remote || !m_moxController) { return; }
+    AppSettings& settings = AppSettings::instance();
+    const bool protect = settings
+        .value(QStringLiteral("Helpers/WaveNodeAnvelinaTxProtect"), false)
+        .toBool();
+    const bool tuneBypass = settings
+        .value(QStringLiteral("Helpers/WaveNodeAnvelinaTuneBypass"), true)
+        .toBool();
+    const bool tripped = protect
+        && m_hardwareProfile.model == HPSDRModel::ANVELINAPRO3
+        && waveNodeSwrProtectEngaged();
+    const bool bypassed = tuneBypass && (m_isTuning || m_waveNodeTuneEntry);
+    const bool block = tripped && !bypassed;
+    if (block == m_waveNodeExciterBlockActive
+        && m_moxController->isWaveNodeExciterBlocked() == block) {
+        return;
+    }
+    m_waveNodeExciterBlockActive = block;
+    if (block) {
+        m_moxController->setWaveNodeExciterBlocked(
+            true,
+            tr("WaveNode SWR protection is engaged. Reset SWR on the WaveNode to transmit."));
+        if (m_isTuning && !m_pendingTuneOff) { setTune(false); }
+        if (m_twoToneController != nullptr
+            && (m_twoToneController->isActive()
+                || m_twoToneController->isActivationInFlight())) {
+            m_twoToneController->setActive(false);
+        }
+    } else {
+        m_moxController->setWaveNodeExciterBlocked(false);
+    }
+}
+
 void RadioModel::applyTxKeyBlock()
 {
     if (m_moxController == nullptr) {

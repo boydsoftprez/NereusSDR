@@ -72,6 +72,18 @@ Check-Contains "src/gui/containers/ContainerWidget.cpp" "WaveNodeSwrTest::start"
 Check-Contains "src/core/mmio/MmioEndpoint.cpp" "setLocalOverride" "MMIO local override support"
 Check-Contains "src/core/mmio/ExternalVariableEngine.cpp" "outboundQueued" "MMIO outbound command notice"
 
+# --- Anvelina Exciter TX protect (WD5Y overlay) ------------------------------
+Check-Contains "src/gui/containers/ContainerSettingsDialog.cpp" "containerWaveNodeExciterTxProtect" "Container Settings Anvelina protect checkbox"
+Check-Contains "src/gui/containers/ContainerSettingsDialog.cpp" "containerWaveNodeExciterTuneBypass" "Container Settings Anvelina TUNE bypass checkbox"
+Check-Contains "src/gui/containers/ContainerSettingsDialog.cpp" "Helpers/WaveNodeAnvelinaTxProtect" "Anvelina protect setting key"
+Check-Contains "src/gui/containers/ContainerSettingsDialog.cpp" "Helpers/WaveNodeAnvelinaTuneBypass" "Anvelina TUNE bypass setting key"
+Check-Contains "src/models/RadioModel.cpp" "updateWaveNodeExciterProtect" "RadioModel Anvelina protect interlock"
+Check-Contains "src/models/RadioModel.cpp" "waveNodeSwrProtectEngaged" "RadioModel Zjjg SWR trip reader"
+Check-Contains "src/models/RadioModel.cpp" "m_waveNodeTuneEntry" "RadioModel TUNE bypass entry"
+Check-Contains "src/models/RadioModel.cpp" "setWaveNodeExciterBlocked" "RadioModel exciter block apply"
+Check-Contains "src/core/MoxController.cpp" "setWaveNodeExciterBlocked" "MoxController exciter gate"
+Check-Contains "src/core/MoxController.h" "m_waveNodeExciterBlocked" "MoxController exciter block field"
+
 # --- VFO / CPU / GPU --------------------------------------------------------
 Check-Contains "src/gui/widgets/VfoWidget.cpp" "FrequencyDigitsLabel" "VFO per-digit toggle"
 Check-Contains "src/gui/widgets/VfoWidget.cpp" "followWheelDigit" "VFO wheel-digit follow"
@@ -114,7 +126,13 @@ if (-not $patches) {
                           "openLinearizationPopup", "refreshAdjustTargets", "m_linearPointButtons",
                           "selectLinearPoint", "applyAutoCalGain", "PaAutoCal/PowerSource",
                           "m_loaded", "WaveNodeSwrTest", "containerWaveNodeSwrTest",
-                          "setLocalOverride", "outboundQueued", "SWR TRIPPED")) {
+                          "setLocalOverride", "outboundQueued", "SWR TRIPPED",
+                          "containerWaveNodeExciterTxProtect",
+                          "containerWaveNodeExciterTuneBypass",
+                          "Helpers/WaveNodeAnvelinaTxProtect",
+                          "Helpers/WaveNodeAnvelinaTuneBypass",
+                          "updateWaveNodeExciterProtect", "waveNodeSwrProtectEngaged",
+                          "setWaveNodeExciterBlocked", "m_waveNodeExciterBlocked")) {
         $checks++
         if (-not $all.Contains($needle)) {
             $failures.Add("overlay patch series lacks '$needle'")
@@ -122,8 +140,11 @@ if (-not $patches) {
     }
     Check-Contains "overlay\patches\0011-setup-and-dialogs.patch" "PaSetupPages.cpp" "PA Gain in group 0011"
     Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "containerWaveNodeSwrTest" "SWR test settings in group 0002"
+    Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "containerWaveNodeExciterTxProtect" "Anvelina protect settings in group 0002"
     Check-Contains "overlay\patches\0003-wavenode.patch" "WaveNodeSwrTest" "SWR test interface in group 0003"
     Check-Contains "overlay\patches\0009-models-and-core.patch" "setLocalOverride" "SWR test MMIO override in group 0009"
+    Check-Contains "overlay\patches\0009-models-and-core.patch" "updateWaveNodeExciterProtect" "Anvelina protect interlock in group 0009"
+    Check-Contains "overlay\patches\0009-models-and-core.patch" "setWaveNodeExciterBlocked" "Anvelina exciter gate in group 0009"
 }
 
 if ($failures.Count -eq 0) {

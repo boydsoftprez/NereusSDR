@@ -38,6 +38,14 @@ Every changed file belongs to exactly one group; the series applies in order.
   `ContainerWidget.cpp` (group `0002`), and the local MMIO override support in
   `MmioEndpoint.*` and `ExternalVariableEngine.*` (group `0009`).
 
+- **Anvelina Exciter TX protect (WD5Y):** the two WaveNode Container Settings
+  checkboxes (protect toggle and TUNE bypass) live in
+  `ContainerSettingsDialog.*` (group `0002`); the `Zjjg` SWR-trip interlock and
+  TUNE bypass live in `RadioModel.*` and the separate `MoxController` exciter
+  gate in `MoxController.*` (group `0009`). While SWR protection is engaged the
+  Anvelina Pro 3 exciter has no PTT/MOX/RF; Anvelina TUNE bypasses the gate so
+  the antenna tuner gets RF.
+
 - 0001 also carries the MSI documentation staging (`build-msi.ps1`), the
   release notes and the version bump to 2026.12.14.
 - 0003 and 0004 are the two native helper panels; they can be applied alone to
