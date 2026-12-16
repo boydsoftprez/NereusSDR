@@ -84,6 +84,13 @@ Check-Contains "src/models/RadioModel.cpp" "setWaveNodeExciterBlocked" "RadioMod
 Check-Contains "src/core/MoxController.cpp" "setWaveNodeExciterBlocked" "MoxController exciter gate"
 Check-Contains "src/core/MoxController.h" "m_waveNodeExciterBlocked" "MoxController exciter block field"
 
+# --- WaveNode per-item fit / Arrange (WD5Y overlay) --------------------------
+Check-Contains "src/gui/meters/TextOverlayItem.h" "setFitTextToItem" "TextOverlay per-item fit setter"
+Check-Contains "src/gui/meters/TextOverlayItem.h" "m_fitTextToItem" "TextOverlay per-item fit field"
+Check-Contains "src/gui/meters/TextOverlayItem.cpp" "fitSwapFont" "TextOverlay fit-to-item font"
+Check-Contains "src/gui/meters/TextOverlayItem.cpp" "m_fitTextToItem" "TextOverlay fit-to-item paint branch"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "setFitTextToItem(true)" "WaveNode face per-item fit"
+
 # --- VFO / CPU / GPU --------------------------------------------------------
 Check-Contains "src/gui/widgets/VfoWidget.cpp" "FrequencyDigitsLabel" "VFO per-digit toggle"
 Check-Contains "src/gui/widgets/VfoWidget.cpp" "followWheelDigit" "VFO wheel-digit follow"
@@ -132,7 +139,8 @@ if (-not $patches) {
                           "Helpers/WaveNodeAnvelinaTxProtect",
                           "Helpers/WaveNodeAnvelinaTuneBypass",
                           "updateWaveNodeExciterProtect", "waveNodeSwrProtectEngaged",
-                          "setWaveNodeExciterBlocked", "m_waveNodeExciterBlocked")) {
+                          "setWaveNodeExciterBlocked", "m_waveNodeExciterBlocked",
+                          "setFitTextToItem", "fitSwapFont", "m_fitTextToItem")) {
         $checks++
         if (-not $all.Contains($needle)) {
             $failures.Add("overlay patch series lacks '$needle'")
@@ -145,6 +153,8 @@ if (-not $patches) {
     Check-Contains "overlay\patches\0009-models-and-core.patch" "setLocalOverride" "SWR test MMIO override in group 0009"
     Check-Contains "overlay\patches\0009-models-and-core.patch" "updateWaveNodeExciterProtect" "Anvelina protect interlock in group 0009"
     Check-Contains "overlay\patches\0009-models-and-core.patch" "setWaveNodeExciterBlocked" "Anvelina exciter gate in group 0009"
+    Check-Contains "overlay\patches\0003-wavenode.patch" "setFitTextToItem" "per-item fit enable in group 0003"
+    Check-Contains "overlay\patches\0010-meters-and-presets.patch" "fitSwapFont" "per-item fit font in group 0010"
 }
 
 if ($failures.Count -eq 0) {

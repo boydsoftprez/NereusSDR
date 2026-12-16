@@ -1,25 +1,25 @@
 # WD5Y overlay patch manifest
 
-Base: `e58b5d6f8`
+Base: `9cf603d51`
 WD5Y tree: `HEAD`
-Generated: 2026-12-15 20:44
+Generated: 2026-12-15 21:26
 
 Apply in filename order with `git apply --3way` (or `overlay/apply.ps1`).
 
 | # | Patch | Group | Files |
 |---|---|---|---:|
-| 1 | `0001-version-and-packaging.patch` | 0001 `version-and-packaging` | 34 |
-| 2 | `0002-containers-and-workspace.patch` | 0002 `containers-and-workspace` | 34 |
-| 3 | `0003-wavenode.patch` | 0003 `wavenode` | 15 |
-| 4 | `0004-hf-auto.patch` | 0004 `hf-auto` | 5 |
+| 1 | `0001-version-and-packaging.patch` | 0001 `version-and-packaging` | 50 |
+| 2 | `0002-containers-and-workspace.patch` | 0002 `containers-and-workspace` | 54 |
+| 3 | `0003-wavenode.patch` | 0003 `wavenode` | 17 |
+| 4 | `0004-hf-auto.patch` | 0004 `hf-auto` | 12 |
 | 5 | `0005-helpers-and-scripts.patch` | 0005 `helpers-and-scripts` | 8 |
-| 6 | `0006-rx-tx-applets.patch` | 0006 `rx-tx-applets` | 13 |
-| 7 | `0007-audio-and-dsp.patch` | 0007 `audio-and-dsp` | 22 |
-| 8 | `0008-chrome-and-status.patch` | 0008 `chrome-and-status` | 8 |
-| 9 | `0009-models-and-core.patch` | 0009 `models-and-core` | 82 |
-| 10 | `0010-meters-and-presets.patch` | 0010 `meters-and-presets` | 16 |
-| 11 | `0011-setup-and-dialogs.patch` | 0011 `setup-and-dialogs` | 18 |
-| 12 | `0012-tests.patch` | 0012 `tests` | 40 |
-| 13 | `0013-third-party.patch` | 0013 `third-party` | 46 |
-| 14 | `0014-docs.patch` | 0014 `docs` | 5 |
-| 15 | `0015-misc-gui-and-root.patch` | 0015 `misc-gui-and-root` | 57 |
+| 6 | `0006-rx-tx-applets.patch` | 0006 `rx-tx-applets` | 15 |
+| 7 | `0007-audio-and-dsp.patch` | 0007 `audio-and-dsp` | 29 |
+| 8 | `0008-chrome-and-status.patch` | 0008 `chrome-and-status` | 18 |
+| 9 | `0009-models-and-core.patch` | 0009 `models-and-core` | 142 |
+| 10 | `0010-meters-and-presets.patch` | 0010 `meters-and-presets` | 21 |
+| 11 | `0011-setup-and-dialogs.patch` | 0011 `setup-and-dialogs` | 29 |
+| 12 | `0012-tests.patch` | 0012 `tests` | 165 |
+| 13 | `0013-third-party.patch` | 0013 `third-party` | 47 |
+| 14 | `0014-docs.patch` | 0014 `docs` | 40 |
+| 15 | `0015-misc-gui-and-root.patch` | 0015 `misc-gui-and-root` | 204 |

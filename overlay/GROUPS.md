@@ -46,6 +46,15 @@ Every changed file belongs to exactly one group; the series applies in order.
   Anvelina Pro 3 exciter has no PTT/MOX/RF; Anvelina TUNE bypasses the gate so
   the antenna tuner gets RF.
 
+- **WaveNode per-item fit / Arrange (WD5Y):** `TextOverlayItem.*`
+  (`setFitTextToItem`, `m_fitTextToItem`, `fitSwapFont`, the `paintSwap` fit
+  branch) is in group `0010`; the WaveNode face enabling it on every
+  `TEXTOVERLAY` item is in `WaveNodeApplet.cpp` (group `0003`). In Arrange mode
+  a text item, button and background panel are moved and resized separately;
+  the text is scaled to its own item box (single line, centred) so widening the
+  pallet no longer grows it past its row. Every other container keeps Thetis's
+  canvas-width scaling.
+
 - 0001 also carries the MSI documentation staging (`build-msi.ps1`), the
   release notes and the version bump to 2026.12.14.
 - 0003 and 0004 are the two native helper panels; they can be applied alone to

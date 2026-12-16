@@ -11,8 +11,39 @@ index 23a6f2901..0a3e13699 100644
          libasound2-dev libudev-dev libjack-jackd2-dev \
          libpipewire-0.3-dev libpulse-dev \
          libssl-dev openssl \
+diff --git a/.github/release-notes-template.md b/.github/release-notes-template.md
+index 017174ace..c971659f9 100644
+--- a/.github/release-notes-template.md
++++ b/.github/release-notes-template.md
+@@ -4,8 +4,8 @@
+ 
+ Choose the package for your computer from this release's **Assets**. Start
+ with the [user guide](https://nereussdr.com/manual/)
+-for desktop and mobile operation, or the [2026.11.0 upgrade note](https://nereussdr.com/guides/upgrading-to-2026.11.0.html)
+-when updating an existing station. Update the Core and desktop together.
++for desktop and mobile operation. If you are updating an existing station,
++read the changes above and update the Core and desktop together.
+ 
+ ### Linux desktop
+ 
+@@ -54,11 +54,10 @@ on first launch; verify the download before choosing More info > Run anyway.
+ 
+ ### Native iPhone and iPad app
+ 
+-The mobile console has its own TestFlight/App Store delivery process.
+-It uses an independent version number; the desktop release number does not
+-identify a phone build. Desktop/Core assets do not install it. Follow
+-[mobile setup](https://nereussdr.com/manual/06-iphone-connect.html)
+-for connecting the app to a running Core; mobile availability is announced separately.
++The mobile app has its own version number. Install it separately through
++[TestFlight](https://testflight.apple.com/join/61K3p3xn). Follow the
++[mobile setup guide](https://nereussdr.com/manual/06-iphone-connect.html)
++to pair the app with your Core.
+ 
+ ## Verify your download
+ 
 diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
-index eb0d356cd..56268ff5d 100644
+index a763d660f..56268ff5d 100644
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
 @@ -484,7 +484,7 @@ jobs:
@@ -24,6 +55,24 @@ index eb0d356cd..56268ff5d 100644
              libpipewire-0.3-dev libpulse-dev libssl-dev \
              autoconf automake libtool wget \
              python3-websockets python3-cryptography \
+@@ -783,7 +783,7 @@ jobs:
+           sudo apt-get update
+           sudo apt-get install -y \
+             cmake ninja-build pkg-config g++ mold ccache \
+-            libgl1-mesa-dev libfftw3-dev libmp3lame-dev \
++            libgl1-mesa-dev libfftw3-dev libmp3lame-dev libftdi1-dev libusb-1.0-0-dev \
+             libasound2-dev libudev-dev libjack-jackd2-dev \
+             libpipewire-0.3-dev libpulse-dev \
+             libssl-dev \
+@@ -830,7 +830,7 @@ jobs:
+           # way fftw already is declared.
+           # ccache: see "Restore compiler cache" below.
+           # lame: the MP3 encoder for recordings (docs/attribution/LAME-PROVENANCE.md).
+-          brew install qt@6 ninja fftw openssl@3 autoconf automake libtool wget ccache lame
++          brew install qt@6 ninja fftw openssl@3 autoconf automake libtool wget ccache lame pkgconf libftdi libusb
+ 
+       # ------------------------------------------------------------------
+       # Windows dependencies
 @@ -916,7 +916,7 @@ jobs:
          with:
            msystem: MINGW64
@@ -33,9 +82,27 @@ index eb0d356cd..56268ff5d 100644
  
        # Fix round 2 assertions kept exactly as they were (reviewer judged
        # them correct): a directory existing is not proof it is usable.
-@@ -1204,8 +1204,7 @@ jobs:
+@@ -1137,6 +1137,7 @@ jobs:
+             "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
+             "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
+             -DCMAKE_BUILD_RPATH_USE_ORIGIN=ON \
++            -DNEREUS_REQUIRE_FTDI=ON \
+             -DNEREUS_TEST_PYTHON=/usr/bin/python3 \
+             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+@@ -1159,6 +1160,7 @@ jobs:
+             "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
+             "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
+             -DCMAKE_PREFIX_PATH="$(brew --prefix)" \
++            -DNEREUS_REQUIRE_FTDI=ON \
+             -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" \
+             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+@@ -1200,9 +1202,9 @@ jobs:
+             ${CCACHE_BIN:+"-DCMAKE_CXX_COMPILER_LAUNCHER=$CCACHE_BIN"} \
+             ${CCACHE_BIN:+-DNEREUS_USE_PCH=OFF} \
              -DNEREUS_BUILD_TESTS=ON \
-             -DNEREUS_REQUIRE_FTDI=ON \
++            -DNEREUS_REQUIRE_FTDI=ON \
              -DNEREUS_GPU_SPECTRUM=ON \
 -            -DOPENSSL_ROOT_DIR="$OPENSSL_ROOT_DIR" \
 -            -DLAME_ROOT="$OPENSSL_ROOT_DIR"
@@ -43,7 +110,7 @@ index eb0d356cd..56268ff5d 100644
  
        # ------------------------------------------------------------------
        # Build
-@@ -1241,38 +1240,6 @@ jobs:
+@@ -1238,38 +1240,6 @@ jobs:
              Windows) cmake --build build -j"$NUMBER_OF_PROCESSORS" --target all tst_wasapi_notifier_lifetime tst_wasapi_policy tst_audio_device_catalog tst_station_foreign_lock tst_station_handover ;;
            esac
  
@@ -82,6 +149,48 @@ index eb0d356cd..56268ff5d 100644
        # Every libcrypto or libssl the built binaries link must be openssl@3's
        # libcrypto.3 or libssl.3. release.yml runs the same check, but only
        # when a release is cut; this leg runs the same configure on every PR.
+@@ -1483,6 +1453,7 @@ jobs:
+             -DCMAKE_EXE_LINKER_FLAGS_INIT=-fuse-ld=mold \
+             -DCMAKE_SHARED_LINKER_FLAGS_INIT=-fuse-ld=mold \
+             -DCMAKE_MODULE_LINKER_FLAGS_INIT=-fuse-ld=mold \
++            -DNEREUS_REQUIRE_FTDI=ON \
+             -DNEREUS_BUILD_TESTS=OFF
+           status=0
+           cmake --build build-notests -j"$(nproc)" --target NereusSDR nereusd || status=1
+@@ -1706,7 +1677,7 @@ jobs:
+           sudo apt-get update
+           sudo apt-get install -y \
+             cmake ninja-build pkg-config g++ mold ccache \
+-            libgl1-mesa-dev libfftw3-dev libmp3lame-dev \
++            libgl1-mesa-dev libfftw3-dev libmp3lame-dev libftdi1-dev libusb-1.0-0-dev \
+             libasound2-dev libudev-dev libjack-jackd2-dev \
+             libpipewire-0.3-dev libpulse-dev \
+             libssl-dev \
+@@ -1755,6 +1726,7 @@ jobs:
+             "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
+             "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG" \
+             -DCMAKE_BUILD_RPATH_USE_ORIGIN=ON \
++            -DNEREUS_REQUIRE_FTDI=ON \
+             -DNEREUS_TEST_PYTHON=/usr/bin/python3 \
+             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+@@ -1926,7 +1898,7 @@ jobs:
+           sudo apt-get update
+           sudo apt-get install -y \
+             cmake ninja-build pkg-config g++ mold ccache \
+-            libgl1-mesa-dev libfftw3-dev libmp3lame-dev \
++            libgl1-mesa-dev libfftw3-dev libmp3lame-dev libftdi1-dev libusb-1.0-0-dev \
+             libasound2-dev libudev-dev libjack-jackd2-dev \
+             libpipewire-0.3-dev libpulse-dev \
+             libssl-dev
+@@ -1972,6 +1944,7 @@ jobs:
+             -DCMAKE_EXE_LINKER_FLAGS_INIT=-fuse-ld=mold \
+             -DCMAKE_SHARED_LINKER_FLAGS_INIT=-fuse-ld=mold \
+             -DCMAKE_MODULE_LINKER_FLAGS_INIT=-fuse-ld=mold \
++            -DNEREUS_REQUIRE_FTDI=ON \
+             -DNEREUS_BUILD_TESTS=OFF
+           cmake --build build-notests -j"$(nproc)" --target NereusSDR nereusd
+ 
 diff --git a/.github/workflows/codeql.yml b/.github/workflows/codeql.yml
 index 83b2cadef..d8a4da695 100644
 --- a/.github/workflows/codeql.yml
@@ -96,10 +205,100 @@ index 83b2cadef..d8a4da695 100644
              libpipewire-0.3-dev libpulse-dev \
              libssl-dev
 diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
-index 05dac9fa0..bb3f4a0d5 100644
+index cf4d1c9ff..bb3f4a0d5 100644
 --- a/.github/workflows/release.yml
 +++ b/.github/workflows/release.yml
-@@ -892,41 +892,6 @@ jobs:
+@@ -164,7 +164,7 @@ jobs:
+             gstreamer1.0-pulseaudio gstreamer1.0-gl \
+             libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 \
+             libfuse2 file desktop-file-utils xvfb \
+-            libfftw3-dev libmp3lame-dev imagemagick \
++            libftdi1-dev libusb-1.0-0-dev libfftw3-dev libmp3lame-dev imagemagick \
+             libasound2-dev libudev-dev libjack-jackd2-dev \
+             libpipewire-0.3-dev libpulse-dev \
+             libssl-dev
+@@ -254,7 +254,7 @@ jobs:
+             -DCMAKE_INSTALL_LIBDIR=lib \
+             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+-            -DNEREUS_REQUIRE_SERIALPORT=ON \
++            -DNEREUS_REQUIRE_SERIALPORT=ON -DNEREUS_REQUIRE_FTDI=ON \
+             $CMAKE_EXTRA
+ 
+       - name: Build
+@@ -281,6 +281,14 @@ jobs:
+ 
+       - name: Bundle models and license files into AppDir
+         run: |
++          # AppImage's default excludelist contains libusb-1.0.so.0. Stage
++          # this dependency explicitly and assert both after extraction.
++          install -Dm755 "$(pkg-config --variable=libdir libusb-1.0)/libusb-1.0.so.0" \
++            AppDir/usr/lib/libusb-1.0.so.0
++          # Retain Ubuntu's library notices alongside the common licence.
++          for pkg in libftdi1-2 libusb-1.0-0; do
++            install -Dm644 "/usr/share/doc/$pkg/copyright" "AppDir/usr/share/doc/$pkg/copyright"
++          done
+           # rnnoise models
+           mkdir -p AppDir/usr/share/NereusSDR/models/rnnoise
+           cp third_party/rnnoise/models/Default_large.bin  AppDir/usr/share/NereusSDR/models/rnnoise/
+@@ -417,6 +425,10 @@ jobs:
+           test -x squashfs-root/usr/bin/nereusd
+           test -f squashfs-root/usr/lib/libNereusSDRLib.so
+           test -f squashfs-root/usr/lib/libNereusCore.so
++          test -s squashfs-root/usr/lib/libftdi1.so.2
++          test -s squashfs-root/usr/lib/libusb-1.0.so.0
++          test -s squashfs-root/usr/share/doc/nereussdr/licenses/ftdi.txt
++          readelf -d squashfs-root/usr/lib/libNereusCore.so | grep -F 'libftdi1.so.2'
+           cmp packaging/linux/AppRun squashfs-root/AppRun
+           # Exercise the package through AppRun without SDK/build-tree paths.
+           # linuxdeploy's Qt plugin bundles xcb by default, so use that real
+@@ -472,7 +484,7 @@ jobs:
+           sudo apt-get update
+           sudo apt-get install -y cmake ninja-build pkg-config qt6-base-dev \
+             qt6-multimedia-dev qt6-base-private-dev qt6-shadertools-dev \
+-            qt6-svg-dev qt6-websockets-dev qt6-serialport-dev libfftw3-dev libmp3lame-dev libssl-dev \
++            qt6-svg-dev qt6-websockets-dev qt6-serialport-dev libftdi1-dev libusb-1.0-0-dev libfftw3-dev libmp3lame-dev libssl-dev \
+             libasound2-dev libudev-dev libjack-jackd2-dev libpipewire-0.3-dev libpulse-dev \
+             libgl1-mesa-dev libxkbcommon-dev autoconf automake libtool wget
+       # The pinned dependency downloads (see "Dependency downloads" above
+@@ -497,7 +509,7 @@ jobs:
+       - name: Configure and build headless station
+         run: |
+           cmake -B build-deb -G Ninja -DCMAKE_BUILD_TYPE=Release \
+-            -DCMAKE_INSTALL_PREFIX=/usr -DNEREUS_GPU_SPECTRUM=OFF -DNEREUS_REQUIRE_SERIALPORT=ON
++            -DCMAKE_INSTALL_PREFIX=/usr -DNEREUS_GPU_SPECTRUM=OFF -DNEREUS_REQUIRE_SERIALPORT=ON -DNEREUS_REQUIRE_FTDI=ON
+           cmake --build build-deb --target nereusd -j$(nproc)
+           test -x build-deb/nereusd
+       - name: Build and inspect Debian package
+@@ -530,6 +542,7 @@ jobs:
+             -e"$GITHUB_WORKSPACE/$RADE_LIB" \
+             | sed -n 's/^shlibs:Depends=//p')
+           test -n "$DEPS"
++          grep -F 'libftdi1-2' <<< "$DEPS"
+           cd ..
+           LD_LIBRARY_PATH="$PWD/$LIBDIR" ldd debroot/usr/bin/nereusd > package-ldd.txt
+           ! grep -q 'not found' package-ldd.txt
+@@ -760,14 +773,17 @@ jobs:
+         # declaring the dependency this build actually has, the same way
+         # fftw already is declared.
+         # lame: the MP3 encoder for recordings (docs/attribution/LAME-PROVENANCE.md).
+-        run: brew install ninja create-dmg fftw openssl@3 ccache autoconf automake libtool wget lame
++        run: brew install ninja pkgconf create-dmg fftw openssl@3 ccache autoconf automake libtool wget lame
+ 
+       - name: Install non-Qt brew packages (x86_64 cross-compile)
+         if: matrix.arch == 'x86_64'
+         # autoconf/automake/libtool/wget required by third_party/rade
+         # vendored Opus (autotools + wget DRED model download). Not in
+         # default macOS runner image.
+-        run: brew install ninja create-dmg ccache autoconf automake libtool wget
++        run: brew install ninja pkgconf create-dmg ccache autoconf automake libtool wget
++
++      - name: Build the USB band adapter libraries for the target Mac
++        run: scripts/ci/macos-ftdi.sh "${{ matrix.arch }}" "${{ matrix.deployment_target }}" "$RUNNER_TEMP/nereus-ftdi"
+ 
+       - name: Install pinned Qt 6.8.3 for macOS via aqtinstall
+         uses: jurplel/install-qt-action@v4
+@@ -876,41 +892,6 @@ jobs:
            test -f "$PREFIX/lib/libcrypto.3.dylib"  || { echo "::error::libcrypto.3.dylib not installed"; exit 1; }
            file "$PREFIX/lib/libcrypto.3.dylib" | grep -q x86_64 || { echo "::error::libcrypto.3.dylib was not built for x86_64 -- got: $(file "$PREFIX/lib/libcrypto.3.dylib")"; exit 1; }
  
@@ -141,7 +340,15 @@ index 05dac9fa0..bb3f4a0d5 100644
        - name: Install Rust toolchain
          uses: dtolnay/rust-toolchain@stable
          with:
-@@ -1039,10 +1004,7 @@ jobs:
+@@ -1000,6 +981,7 @@ jobs:
+           # names; the reason is in scripts/ci/macos-openssl.sh. The unlink
+           # runs here, after the job's last brew install.
+           scripts/ci/macos-openssl.sh unlink
++          export PKG_CONFIG_PATH="$RUNNER_TEMP/nereus-ftdi/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+           if [ "${{ matrix.arch }}" = "x86_64" ]; then
+             # Cross-compile path: FFTW comes from our source build at
+             # ${{ github.workspace }}/fftw-x86_64. PKG_CONFIG_PATH lets
+@@ -1022,10 +1004,7 @@ jobs:
              # block can confirm the resolved copy is actually this one
              # (and not, say, a stale build/ cache from a previous
              # native-arm64 configure of the same working directory).
@@ -153,7 +360,46 @@ index 05dac9fa0..bb3f4a0d5 100644
            else
              # Native path: brew supplies FFTW under the brew prefix
              # (/opt/homebrew on Apple Silicon). No env-var dance
-@@ -1523,92 +1485,6 @@ jobs:
+@@ -1043,8 +1022,10 @@ jobs:
+             -DCMAKE_PREFIX_PATH="$CMAKE_PREFIX_PATH_VAL" \
+             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+-            -DNEREUS_REQUIRE_SERIALPORT=ON \
++            -DNEREUS_REQUIRE_SERIALPORT=ON -DNEREUS_REQUIRE_FTDI=ON \
+             $EXTRA_CMAKE_ARGS
++          grep -F "pkgcfg_lib_FTDI_ftdi1:FILEPATH=$RUNNER_TEMP/nereus-ftdi/lib/" build/CMakeCache.txt
++          grep -F "pkgcfg_lib_FTDI_usb-1.0:FILEPATH=$RUNNER_TEMP/nereus-ftdi/lib/" build/CMakeCache.txt
+           # Both rows record MP3: the Intel row must link the LAME it built,
+           # never a missing one or the arm64 Homebrew copy.
+           if [ "${{ matrix.arch }}" = "x86_64" ]; then
+@@ -1144,6 +1125,14 @@ jobs:
+           # build machine's copy.
+           scripts/ci/macos-openssl.sh check-bundle build/NereusSDR.app
+ 
++          # Check the deployed Core's dependency chain, also used by the nested station.
++          frameworks=build/NereusSDR.app/Contents/Frameworks
++          for name in libftdi1.2.dylib libusb-1.0.0.dylib; do
++            lipo "$frameworks/$name" -verify_arch "${{ matrix.arch }}"
++          done
++          otool -L "$frameworks/libNereusCore.dylib" | grep -E '@(rpath|loader_path)/.*libftdi1\.2\.dylib'
++          otool -L "$frameworks/libftdi1.2.dylib" | grep -E '@(rpath|loader_path)/.*libusb-1\.0\.0\.dylib'
++
+           # LAME: libmp3lame must be in Contents/Frameworks, and no bundled
+           # binary may still point at the build machine's copy.
+           if ! ls build/NereusSDR.app/Contents/Frameworks/libmp3lame*.dylib >/dev/null 2>&1; then
+@@ -1162,6 +1151,11 @@ jobs:
+         run: |
+           mkdir -p build/NereusSDR.app/Contents/Resources/licenses
+           cp -r packaging/third-party-licenses/. build/NereusSDR.app/Contents/Resources/licenses/
++          for lib in libftdi1-1.5 libusb-1.0.30; do
++            target="build/NereusSDR.app/Contents/Resources/licenses/$lib"
++            mkdir -p "$target"
++            cp "$RUNNER_TEMP/nereus-ftdi/src/$lib"/{AUTHORS,COPYING*} "$target/"
++          done
+           cp LICENSE LICENSE-DUAL-LICENSING build/NereusSDR.app/Contents/Resources/licenses/
+           # DFNR (Apache-2.0 + MIT) and rnnoise (BSD) license files
+           mkdir -p build/NereusSDR.app/Contents/Resources/licenses/deepfilter
+@@ -1491,92 +1485,6 @@ jobs:
            cd ..
            Copy-Item fftw-tmp/fftw3.lib "$fftw_dir/lib/"
  
@@ -246,7 +492,7 @@ index 05dac9fa0..bb3f4a0d5 100644
        - name: Configure
          shell: bash
          run: |
-@@ -1618,8 +1494,6 @@ jobs:
+@@ -1586,8 +1494,6 @@ jobs:
            # without GPU spectrum because this flag was implicit; never
            # again.
            #
@@ -255,8 +501,12 @@ index 05dac9fa0..bb3f4a0d5 100644
            # vcpkg (Remote Daemon R2, Task 17 fix round 1, coordinator
            # decision): windows-latest ships vcpkg with
            # VCPKG_INSTALLATION_ROOT already set, so no separate install
-@@ -1659,8 +1533,7 @@ jobs:
-             -DNEREUS_REQUIRE_SERIALPORT=ON -DNEREUS_REQUIRE_FTDI=ON \
+@@ -1624,11 +1530,10 @@ jobs:
+             -DCMAKE_BUILD_TYPE=Release \
+             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+             -DNEREUS_GPU_SPECTRUM=ON \
+-            -DNEREUS_REQUIRE_SERIALPORT=ON \
++            -DNEREUS_REQUIRE_SERIALPORT=ON -DNEREUS_REQUIRE_FTDI=ON \
              -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" \
              -DVCPKG_TARGET_TRIPLET=x64-windows-static-md \
 -            -DOPENSSL_ROOT_DIR="$(pwd)/build/vcpkg_installed/x64-windows-static-md" \
@@ -265,7 +515,7 @@ index 05dac9fa0..bb3f4a0d5 100644
  
        - name: Build
          id: windows_build
-@@ -1779,16 +1652,6 @@ jobs:
+@@ -1747,16 +1652,6 @@ jobs:
              Write-Error "NereusSDRLib.dll missing from build\ (Windows artifact would ship broken: NereusSDR.exe will fail to launch with 'NereusSDRLib.dll was not found')"
              exit 1
            }
@@ -345,377 +595,21 @@ index 8fa1336e8..2288ecdc3 100644
 +/bin/
 +/third_party/helpers/
 diff --git a/CHANGELOG.md b/CHANGELOG.md
-index ee2aa2578..748f3e48f 100644
+index b7aa3c3aa..748f3e48f 100644
 --- a/CHANGELOG.md
 +++ b/CHANGELOG.md
-@@ -1,5697 +1,6035 @@
+@@ -1,5341 +1,6035 @@
 -# Changelog
 -
 -## [Unreleased]
 -
--- **ANAN multi meter** now has a right-click menu for signal source, needle
--  motion, transmit group, readouts and the actual channel assignments.
--  **Meter settings…** selects the clicked meter in Container Settings.
--- **LongPath Filter passband** follows the detailed transmit spectrum on the
--  transmitting slice. Other slices stay on receive. Waterfall updates no longer
--  move the trace a second time, and local frames tolerate small timing variations.
--- **ANAN multi meter** fits a compact single-meter stack when its title and
--  readouts are hidden. Needles move smoothly between samples while the readings,
--  peaks and calibration keep their existing behavior.
--- **Cross needle** has a black brushed alloy finish under **Classic dial → Dark mode**.
--  The SWR grid stays faint and unnumbered until the radio supplies a valid pair.
--- **Cross needle** now takes both readings from the RF2K-S in Operate
--  and returns to the radio in Standby. Custom bindings stay unchanged.
--- **Container Settings** keeps scrolling meters inside the live preview on
--  Apple silicon Macs. The Classic ANAN and Cross needle dials now show watt
--  markings such as 1333 and 2000 in plain numbers.
--- **Resize the Roundtable inspector** with its bottom corner grip. Double-click
--  the grip to reset it. Each desktop remembers the size per workspace. A small
--  panadapter temporarily reduces the size so you can still reach the controls.
--  Thanks to Brian Sutton, W4KZO ([#887](https://github.com/boydsoftprez/NereusSDR/pull/887)).
--
--## [2026.12.1] - 2026-12-12
--
--Update the Core and desktop together. Start with the speaker volume low.
--A receiver with no saved AGC-T threshold now keeps its configured gain,
--which can make it louder. Explicit settings, including −20, still apply.
--The iPhone and iPad update is available separately through [TestFlight](https://testflight.apple.com/join/61K3p3xn).
--
--**Hardware checks still open.** We tested HF-Auto with simulated reports
--and replay, USB band output with a simulated adapter and diversity with
--two generated signals. We still need checks against a physical tuner,
--the adapter pins and a two-antenna 7000DLE. Follow the equipment checks
--below before relying on readings or connecting external equipment.
--
--**Known limits.** DeepFilterNet noise reduction remains unavailable in
--the Intel Mac package. At 1200 px on Linux the disconnected message can
--still be clipped. Use **Click to connect** in the bottom bar to open
--Connections.
--
--[Upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.1/docs/guides/upgrading-to-2026.12.1.md) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
--
--### Workspaces and instruments
--
--- **Build a workspace from a blank canvas.** Choose **Containers > Manage
--  Workspace Profiles… > New > Blank Canvas**. Add a panadapter with a waterfall
--  to a container, put a second pan beside it or drag the Roundtable inspector
--  off the pan to see more of the band. **PureSignal Bench** can live in a
--  container alongside the meters. Thanks to Brian Sutton (W4KZO).
--  ([#850](https://github.com/boydsoftprez/NereusSDR/pull/850),
--  [#862](https://github.com/boydsoftprez/NereusSDR/pull/862),
--  [#853](https://github.com/boydsoftprez/NereusSDR/pull/853))
--- **Keep the selected Roundtable group.** When several groups share a
--  marker, opening the inspector keeps the group you clicked even if
--  the display redraws immediately.
--  ([#881](https://github.com/boydsoftprez/NereusSDR/pull/881))
--- **Fit panels to your screen.** New panels look for open space and leave
--  room for the pan controls and S-meter labels. Opening a saved workspace
--  leaves its arrangement alone. **Containers > Tidy Canvas** rearranges
--  free panels only if they all fit. **Scale Canvas to Window** starts off
--  in each workspace and stops shrinking the panels at half size.
--  Thanks to Brian Sutton (W4KZO) for canvas scaling.
--  ([#865](https://github.com/boydsoftprez/NereusSDR/pull/865))
--- **Copy a container to another workspace.** Choose **Copy to Workspace**
--  from its menu. The copy keeps the original position, even if another
--  panel is there. Applets already present in the destination are skipped.
--  If every item is a duplicate, no empty frame appears. Thanks to Brian
--  Sutton (W4KZO).
--  ([#868](https://github.com/boydsoftprez/NereusSDR/pull/868))
--- **Return to a saved canvas without moving the panels.** Switching
--  through a workspace with side strips now preserves the original panel
--  positions, including panels that extend beyond the canvas. Thanks to
--  Brian Sutton (W4KZO).
--  ([#878](https://github.com/boydsoftprez/NereusSDR/pull/878))
--- **Arrange instruments with fewer pauses.** Moving panels and zooming
--  them now take fewer redraws. Windows and macOS show a temporary snapshot
--  while the new workspace loads. Panel-style band buttons match the RX
--  filter buttons. Thanks to Brian Sutton (W4KZO).
--  ([#851](https://github.com/boydsoftprez/NereusSDR/pull/851),
--  [#870](https://github.com/boydsoftprez/NereusSDR/pull/870),
--  [#869](https://github.com/boydsoftprez/NereusSDR/pull/869),
--  [#856](https://github.com/boydsoftprez/NereusSDR/pull/856))
--- **Open container menus and move labels.** In Arrange you can drag text
--  and spacers by their bodies. Thanks to Joe Torrey (WD5Y).
--  ([#845](https://github.com/boydsoftprez/NereusSDR/pull/845))
--- **Keep controls accessible over meters.** Headers and resize grips stay
--  above the meters. On macOS, meters follow their panels as you move them.
--  Scrolling keeps the meters inside the panel and the station status in
--  view. Notices accept clicks over the display. Thanks to Brian Sutton
--  (W4KZO).
--  ([#866](https://github.com/boydsoftprez/NereusSDR/pull/866),
--  [#867](https://github.com/boydsoftprez/NereusSDR/pull/867))
--- **Move the TX panel between containers.** Fixed a crash when a floating
--  window closed after its meters. On Mac, a mic meter and TX controls
--  now stay visible together when you reopen their panel. On Windows,
--  an empty meter in a saved canvas stays hidden until you give it space.
--  ([#881](https://github.com/boydsoftprez/NereusSDR/pull/881))
--- **Add and resize instruments in an open editor.** Fixed a crash when the
--  new instrument first draws. The IMD display test now checks a known
--  reading after a late resize. Thanks to Brian Sutton (W4KZO).
--  ([#855](https://github.com/boydsoftprez/NereusSDR/pull/855),
--  [#863](https://github.com/boydsoftprez/NereusSDR/pull/863))
--- **Inspect a filter without zooming the whole band.** The LongPath
--  **Filter passband** can use the receiver’s own spectrum. Choose
--  **Show WDSP filter shape** for the calculated response. Hover over a
--  cutoff in a large panel to inspect the transition. Double-click the
--  plot to pick a preset or edit the edges, width or centre. Changing the
--  display span leaves the receiver bandwidth alone. The Thetis filter
--  also draws its spectrum and waterfall with fewer painting operations.
--- **Read the ANAN and Cross Needle meters.** Choose a cream
--  or charcoal dial. Saved layouts keep their existing faces. Click the
--  group name on the ANAN meter to cycle through transmit readings.
--  The Cross Needle shows forward and reflected watts separately. Wait for
--  the needles to settle and use their crossing to estimate SWR only when
--  the coloured guides are visible. The guides require a direct Protocol 2
--  radio connection so the meter can verify both readings came together.
--
--
--### Receive
--
--- **Keep the last FFT size adjustment.** In **Display > FFT & Engine**,
--  closing Settings immediately after a key press or a click in the slider
--  track saves the last **Fixed** size. Clicking the selected sizing mode
--  again keeps it highlighted. Disconnecting cancels any pending change.
--  ([#296](https://github.com/boydsoftprez/NereusSDR/issues/296))
--- **Choose how a new slice opens.** Under **File > Settings… > General >
--  New Slice**, set the band, mode, filter, AGC, AGC-T, offset, noise
--  controls, squelch, tuning step and volume for **+RX**, **Ctrl+R** and
--  **Add slice**. Inherit individual noise reduction settings or replace
--  just the ones you want to change. With the defaults, lock, mute, RIT and
--  XIT always start off. Other settings follow the slice you are on.
--  The new slice keeps the sample rate of the receiver it joins.
--  If you choose a band and no receiver is free for it, the slice opens on
--  your current band and a note explains why. Every window on the Core
--  shares these choices. Existing slices keep their saved settings when
--  you reconnect. Contributed by Brian Sutton (W4KZO).
--  ([#816](https://github.com/boydsoftprez/NereusSDR/pull/816))
--- **Keep the right gain at startup and when changing bands.** A fresh
--  receiver now starts with its configured gain and shows the corresponding
--  **AGC-T** value. A saved threshold, including −20, still takes precedence.
--  The receiver remembers AGC-T by band. After an RF gain adjustment,
--  returning AGC-T to its previous value now reapplies that threshold.
--  If you change bands just after opening a receiver, the slider reflects
--  the new band's filter.
--  If a shared receiver cannot move to the band you selected, both bands
--  keep their saved frequencies and receive settings.
--  Thanks to Sigi (DH1KLM).
--  ([#874](https://github.com/boydsoftprez/NereusSDR/pull/874))
--- **Fit the band to a panadapter.** Press **B** to fit the current band,
--  show its edges from the selected band plan and limit tuning to them.
--  Press it again to release the limit and keep the view. Each pan remembers
--  the choice by band. The limit follows the selected slice on that pan.
--  Restoring a remote view leaves the Core's frequency and sample rate
--  alone. **S** fits a segment of the band. The active button lights up.
--  On a local receiver, **B** selects a suitable sample rate. Protocol 1
--  radios share that rate. Zooming out by hand keeps the rate unless you
--  enable **View > Use highest sample rate on manual zoom out**. **View >
--  Snap click-tune to step** controls click rounding. Thanks to Sigi (DH1KLM).
--  ([#839](https://github.com/boydsoftprez/NereusSDR/pull/839),
--  [#875](https://github.com/boydsoftprez/NereusSDR/pull/875))
--- **Keep signals at the right frequency.** Display Decimation now groups
--  pixels across the same span and keeps all receiver samples. The
--  spectrum, waterfall and Hz/bin readout agree at higher decimation
--  settings.
--  ([#848](https://github.com/boydsoftprez/NereusSDR/pull/848))
--- **See the result of diversity adjustments.** When diversity is active,
--  the affected receiver's panadapter, waterfall and **Max Bin** meter
--  follow the combined antenna signal. Other receivers keep their own
--  inputs. If the radio refuses diversity, the dialog shows it is idle.
--  ([#864](https://github.com/boydsoftprez/NereusSDR/issues/864))
--
--### Zero beat
--
--- **Zero beat onto a signal.** Press **0 Beat** in a container,
--  bind **Zero beat** to a keyboard, MIDI or deck control, or send CAT
--  **`ZZZB;`**. No key is assigned by default. The Core averages four
--  spectrum frames to find the strongest signal in the filter. It uses
--  your CW pitch in CW, USB and LSB, 1500 Hz in DIGU, 2210 Hz in DIGL,
--  and the carrier in AM, SAM and FM. A pitch outside the filter
--  falls back to the passband center. Display averaging can be on or off.
--- **Keep the transmit frequency unchanged.** Select **Zero Beat - RIT**
--  in **File > Settings… > General > Options** to apply the correction
--  to RIT. An offset saved with RIT off is ignored. Retuning during the
--  measurement cancels the correction. Remote windows need a Core with
--  Zero Beat support. Contributed by Simo (IU3QEZ).
--  ([#858](https://github.com/boydsoftprez/NereusSDR/pull/858))
--
--### Audio and meters
--
--The audio tools and WaveNode meters adapt selected work by Joe Torrey
--(WD5Y) from [#826](https://github.com/boydsoftprez/NereusSDR/pull/826) and his
--[subsequent work](https://github.com/WD5Y/NereusSDR/tree/5b8117fb2970fcabd46bc6ebbc3b6c4d8799990e).
--Update the desktop and Core together for remote readings and controls.
--
--- **Find the first stage that overloads.** **Tools > Audio Chain…** shows
--  receive and transmit peaks and marks overloads. The inspector is
--  read-only. On a paired Core, control the slice to see its receive levels
--  or hold transmit control to see transmit levels.
--- On shared stations, **Audio Chain…** and **RX Equalizer…** open on the
--  receiver selected in your window. Losing control clears its readings
--  and makes the editor read-only.
--- **Equalize one receiver or all of them.** **Tools > RX Equalizer…** uses
--  the graphic and parametric editors with independent receive settings and
--  undo history. RX EQ starts off. Edit the shared curve, override or bypass
--  it on one slice, or place it **After AGC and NR**. Digital modes bypass
--  the curve. The optional **Spectrum** in both parametric editors shows
--  the measurement point, peak hold, decay, floor and whether data is live.
--- When a receiver starts or resumes, it applies the latest EQ settings,
--  including changes made while reception was paused. Returning a floating
--  TX panel to the workspace keeps its EQ editor and undo history.
--- **Adjust Post EQ without shifting the CFC bands.** Drag a point straight
--  up or down to change its gain. Moving it sideways still changes the
--  frequency shared with Pre-Comp.
--  ([#173](https://github.com/boydsoftprez/NereusSDR/issues/173))
--- **Linux VAX keeps the correct pitch.** PipeWire could open a 16-bit
--  stream for 32-bit audio, making speech sound an octave too low. VAX now
--  requests the correct format even when a device name contains spaces.
--  The TX input also opens on PulseAudio servers that rejected a pipe option.
--  ([#170](https://github.com/boydsoftprez/NereusSDR/issues/170))
--- Remote playback now checks how much audio the device can request before
--  the next playback update. This helps prevent short gaps on devices that
--  request small blocks or change their buffer size during playback.
--- On Windows, remote playback uses a high-resolution timer when available
--  to keep audio moving through brief gaps in packet delivery.
--- **Check microphone audio off the air.** On a directly connected desktop
--  with VOX off, **TX Audio Check** in the TX parametric editor runs the
--  audio processing and blocks transmission during the check.
--  If another device takes transmit control, the check ends, its readings
--  clear and the transmit block lifts. The host cannot change that
--  operator's guard switches or reset their trims.
--- **Limit repeated high peaks.** **Tools > TX Audio Guards…** offers
--  independent temporary trims for microphone drive, TX EQ, CFC and
--  compressor. All four start off. You can reset the trims without changing
--  the saved gains. Receive gain and EQ stay under your control.
--- **Compare radio and WaveNode readings.** **RF Power** remains a relative
--  drive setting. The app shows measured watts separately and never adjusts
--  drive to maintain a wattage target. Hover over **Power** or **SWR** to
--  see the source and when a sample arrived, or whether its age is unknown.
--  **Tools > WaveNode…** reads a compatible meter provider on this computer
--  or a paired Core. Choose the classic crossed needles or a round face,
--  add the panel to a workspace or use the readings in existing meters.
--  Both crossed scales share the multiplier shown below the needles.
--  Stale WaveNode readings clear.
--
--### Station equipment
--
--- **Read a Palstar HF-Auto.** In **Tools > HF-Auto…**, choose the input
--  for the window and its container meters. On Windows, macOS or Linux,
--  select a serial port on **This computer**, even in a remote window.
--  For a tuner at the station, the Core owner can set
--  `NEREUS_HF_AUTO_PORT` for `nereusd`. Select **Core · HF-Auto** in the
--  paired window. Click **Start**. This read-only meter sends no commands
--  to the tuner.
--  Verify frequency, antenna, mode, power and SWR against the tuner display.
--  The meter blanks stale or uncertain readings, power above 255 W and SWR
--  at zero power. **Capture…** records a local serial input for **Replay…**.
--  **Demo** runs without a tuner. Contributed by JJ Boyd (KG4VCF).
--- **Send band data to an FTDI adapter.** On supported radios, use **USB
--  BCD output** on the **HF** page of **OC Outputs** or **Hermes Lite
--  Control**. Each output starts off. Keep station equipment disconnected
--  while checking the pins. Check **Enable BCD**, refresh the list and
--  choose **Receiver 1**, **Transmit slice** or a specific slice. Selecting
--  the adapter's unique serial number can drive its pins at once.
--  A paired window can configure **This computer** and **Core** separately.
--  Both can operate at once. The Core output can stay active when the
--  window closes. Windows uses the FTDI D2XX driver. macOS and Linux use
--  libftdi and libusb. Thanks to Sigi (DH1KLM).
--  ([#860](https://github.com/boydsoftprez/NereusSDR/pull/860))
--- **Choose which controllers to use.** Under **Settings > Keys and
--  controllers > Knobs**, enable individual controllers such as FlexControl
--  or RC-28. A local radio window can also use USB Andromeda or the Saturn
--  G2-V2 network front panel. If a panel disconnects during a TUNE
--  request, the station cancels that request and leaves any separate
--  manual MOX command alone. Thanks to Sigi (DH1KLM).
--  ([#859](https://github.com/boydsoftprez/NereusSDR/pull/859))
--- **Check your radio model and supply readings.** Connections shows the
--  detected board and the effective radio model. DIY operators can adjust
--  voltage and current calibration against a reference measurement.
--  Thanks to Sigi (DH1KLM).
--  ([#828](https://github.com/boydsoftprez/NereusSDR/pull/828),
--  [#840](https://github.com/boydsoftprez/NereusSDR/pull/840))
--
--### Transmit
--
--- **See why a TCI program could not transmit.** If WSJT-X or another
--  program asks to transmit from a window without transmit control, one
--  notice explains why and the window requests attention. Each refusal
--  refreshes the notice for 40 seconds. It clears when the window gets
--  transmit control or the radio keys. **Take transmit** follows the usual
--  consent process. It never keys the radio or replays the refused request.
--  The program must ask again. Contributed by JJ Boyd (KG4VCF).
--  ([#849](https://github.com/boydsoftprez/NereusSDR/pull/849))
--
 -### Rotor
--
--- **Type a serial port path directly.** On Linux you can use a stable
--  symlink for a rotor controller. Refresh keeps what you typed and the
--  port list scrolls when it is longer than the screen.
--  ([#836](https://github.com/boydsoftprez/NereusSDR/issues/836))
 -
 -- **Other programs can turn the rotor.** Tick **Let other programs on this
 -  computer turn the rotor** in **File > Settings... > CAT & Network > Rotor**
 -  and GridTracker, N1MM Logger+, Log4OM and other programs that aim a beam
 -  through PstRotator can aim it here (address 127.0.0.1, port 12000 unless
 -  you choose another).
--
--### Startup and saved layouts
--
--- On Cinnamon with X11, source builds use the desktop portal by default
--  so an invisible file dialog cannot block the main window. A selected
--  theme takes precedence. AppImages keep the Qt file chooser.
--  ([#700](https://github.com/boydsoftprez/NereusSDR/issues/700))
--- Adding the first meter keeps the container editor's window in place.
--  A retest on the affected Linux setup is still welcome.
--  ([#743](https://github.com/boydsoftprez/NereusSDR/issues/743))
--
--- The title bar reserves room for the profile badge beside **Disconnected.
--  Click to connect.** The volume controls can stack sooner to make space.
--  Very narrow windows can still clip the prompt.
--- The macOS installer skips a matching VAX driver by default, avoiding an
--  unnecessary restart of Mac audio. It still offers to repair a driver
--  with an outdated registration. You can change the selection in Customize.
--- **Follow startup progress.** A circular progress ring shows the current
--  step, including on Linux X11. Thanks to Sigi (DH1KLM) for the new
--  display and Brian Sutton (W4KZO) for the X11 fix.
--  ([#841](https://github.com/boydsoftprez/NereusSDR/pull/841),
--  [#872](https://github.com/boydsoftprez/NereusSDR/pull/872))
--- Fixed a first-frame waterfall crash on some Windows graphics drivers.
--  Workspace profiles load with fewer repeated layout changes and a
--  collapsed QRZ lookup stays folded when the layout reopens.
--  Thanks to Brian Sutton (W4KZO).
--  ([#842](https://github.com/boydsoftprez/NereusSDR/pull/842),
--  [#844](https://github.com/boydsoftprez/NereusSDR/pull/844),
--  [#837](https://github.com/boydsoftprez/NereusSDR/pull/837))
--
--### PSK Reporter
--
--- Automated tests no longer send simulated spots to the live service.
--  The app still uses the configured reporting service.
--  ([#829](https://github.com/boydsoftprez/NereusSDR/issues/829))
--
--### iPhone and iPad app
--
--In TestFlight, look for **2026.11.1 (10837)** or later. The mobile app
--has its own version number and updates separately from the desktop and Core.
--
--- **Read the age of a live waterfall trace.** The time labels scroll
--  with the waterfall as new rows arrive.
--  ([#832](https://github.com/boydsoftprez/NereusSDR/pull/832))
--- **Keep more of the band visible in Roundtable.** When your slice is
--  already on the selected frequency, the redundant Tune row disappears.
--  On another frequency you still get **Tune slice A here**.
--- **Set the iPhone panel height.** Drag the grab bar and the panel
--  remembers that height across launches. Tap to switch between your
--  height and full height, or drag well below the smallest height to
--  close it. **LIVE** and **SAVE** move up together within the waterfall.
--  When space runs out, both hide to keep the frequency scale readable.
--  Lower the panel to bring them back.
--  A flag, tag, talker card or dBm arrow that would be cut in half hides
--  completely, so a drag in that space moves the band. The talker card
--  stays in place as reports arrive or expire.
--  ([#810](https://github.com/boydsoftprez/NereusSDR/pull/810))
--
--Mobile changes contributed by JJ Boyd (KG4VCF).
 -
 -## [2026.12.0] - 2026-12-03
 -
@@ -12082,12 +11976,12 @@ index ee2aa2578..748f3e48f 100644
 +Initial alpha — RX-only, Protocol 2 (ANAN-G2), spectrum + waterfall,
 +container meter system, 12 applets, 47-page setup dialog.
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 1ac4d6cbb..5d9b1c346 100644
+index f6b31db34..5d9b1c346 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -1,5 +1,17 @@
  cmake_minimum_required(VERSION 3.20)
--project(NereusSDR VERSION 2026.12.1 LANGUAGES C CXX)
+-project(NereusSDR VERSION 2026.12.0 LANGUAGES C CXX)
 +project(NereusSDR VERSION 2026.12.14 LANGUAGES C CXX)
 +
 +# Numeric project version stays 2026.12.13 for CMake/MSI; the product name and
@@ -12104,7 +11998,27 @@ index 1ac4d6cbb..5d9b1c346 100644
  
  if(APPLE)
      enable_language(OBJCXX)
-@@ -934,20 +946,53 @@ if(ENABLE_WDSP)
+@@ -601,6 +613,19 @@ include(cmake/NereusDependencyArchives.cmake)
+ # FFTW3 (for client-side FFT — spectrum and waterfall)
+ # --------------------------------------------------------------------------
+ find_package(PkgConfig QUIET)
++# The USB band adapter uses the system D2XX driver at runtime on Windows.
++# Unix developer builds may omit it, but never silently ship without it.
++option(NEREUS_REQUIRE_FTDI "Require USB BCD output support" OFF)
++if(UNIX AND PkgConfig_FOUND)
++    pkg_check_modules(FTDI QUIET IMPORTED_TARGET libftdi1>=1.5 libusb-1.0)
++endif()
++if(WIN32)
++    message(STATUS "USB BCD output uses system D2XX")
++elseif(TARGET PkgConfig::FTDI)
++    message(STATUS "USB BCD output uses ${FTDI_LINK_LIBRARIES}")
++elseif(NEREUS_REQUIRE_FTDI)
++    message(FATAL_ERROR "USB BCD output requires pkg-config, libftdi1 >= 1.5 and libusb-1.0")
++endif()
+ if(WIN32)
+     set(FFTW3_ROOT "${CMAKE_SOURCE_DIR}/third_party/fftw3")
+ 
+@@ -921,20 +946,53 @@ if(ENABLE_WDSP)
      endif()
  endif()
  
@@ -12170,7 +12084,7 @@ index 1ac4d6cbb..5d9b1c346 100644
      else()
          # Fallback: link directly against DLL (MinGW compatible)
          set(FFTW3_LIBRARIES "${FFTW3_ROOT}/bin/libfftw3-3.dll")
-@@ -984,6 +1029,19 @@ endif()
+@@ -971,6 +1029,19 @@ endif()
  # --------------------------------------------------------------------------
  option(NEREUS_GPU_SPECTRUM "Enable GPU-accelerated spectrum/waterfall via QRhi (requires Qt 6.7+ with ShaderTools and Gui private headers)" ON)
  
@@ -12190,7 +12104,89 @@ index 1ac4d6cbb..5d9b1c346 100644
  # Remember whether the caller requested it before any auto-disable, so
  # we can produce a hard failure if we can't honor the request.
  set(_nereus_gpu_spectrum_requested ${NEREUS_GPU_SPECTRUM})
-@@ -2267,6 +2325,8 @@ set(GUI_SOURCES
+@@ -1139,6 +1210,17 @@ set(CORE_SOURCES
+     src/core/FftwPlanner.cpp
+     src/core/WdspThreadCheck.cpp
+     src/core/DspControlThread.cpp
++    src/core/StageGuard.cpp
++    src/models/AudioTools.cpp
++    src/core/mmio/ITransportWorker.cpp
++    src/core/mmio/MmioEndpoint.cpp
++    src/core/mmio/ExternalVariableEngine.cpp
++    src/core/mmio/FourChar.cpp
++    src/core/mmio/FormatParser.cpp
++    src/core/mmio/UdpEndpointWorker.cpp
++    src/core/mmio/TcpListenerEndpointWorker.cpp
++    src/core/mmio/TcpClientEndpointWorker.cpp
++    src/core/mmio/SerialEndpointWorker.cpp
+     src/core/RxChannel.cpp
+     src/core/dsp/RxLeveler.cpp
+     src/core/dsp/RxPassbandVoice.cpp
+@@ -1247,6 +1329,8 @@ set(CORE_SOURCES
+     src/core/StepAttenuatorFacade.cpp
+     src/core/LevelCalibrationRun.cpp
+     src/core/LevelCalibrationService.cpp
++    src/core/ZeroBeat.cpp
++    src/core/ZeroBeatService.cpp
+     src/core/CalibrationController.cpp
+     src/core/PaCalProfile.cpp
+     src/core/PaGainProfile.cpp
+@@ -1266,8 +1350,10 @@ set(CORE_SOURCES
+     src/core/accessories/AlexController.cpp
+     src/core/accessories/AlexAntennaFacade.cpp
+     src/core/accessories/ApolloController.cpp
++    src/core/accessories/HfAutoMonitor.cpp
+     src/core/accessories/N2adrPreset.cpp
+     src/core/accessories/PennyLaneController.cpp
++    src/core/accessories/UsbBcdOutput.cpp
+     src/core/audio/MasterMixer.cpp
+     src/core/audio/VaxChannelMixer.cpp
+     src/core/audio/SpeakerFormatConverter.cpp
+@@ -1854,6 +1940,11 @@ if(WIN32)
+     set_source_files_properties(${NEREUS_WASAPI_SOURCES} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+ endif()
+ 
++if(MSVC)
++    set_property(SOURCE src/models/RadioModel.cpp src/gui/MainWindow.cpp
++        APPEND PROPERTY COMPILE_OPTIONS /bigobj)
++endif()
++
+ set(MODEL_SOURCES
+     src/models/RadioModel.cpp
+     src/models/CwKeyerController.cpp
+@@ -1876,6 +1967,7 @@ set(MODEL_SOURCES
+     src/models/PureSignalSettings.cpp
+     src/models/PureSignalSettings.h
+     src/models/SliceModel.cpp
++    src/models/NewSliceDefaults.cpp
+     src/models/PanadapterModel.cpp
+     src/models/MeterModel.cpp
+     src/models/TransmitModel.cpp
+@@ -2040,6 +2132,8 @@ set(GUI_SOURCES
+     src/gui/hotkeys/KeyboardRouter.cpp
+     src/gui/hotkeys/MainWindowHotKeyTargets.cpp
+     src/gui/hotkeys/ControllerHost.cpp
++    src/gui/hotkeys/devices/AndromedaPanel.cpp
++    src/gui/MainWindow_Andromeda.cpp
+     src/gui/hotkeys/DeckLink.cpp
+     src/gui/hotkeys/midi/MidiInput.cpp
+     src/gui/hotkeys/midi/MidiProfile.cpp
+@@ -2209,6 +2303,14 @@ set(GUI_SOURCES
+     src/gui/containers/ContentEntryMigration.cpp
+     src/gui/containers/ContainerContentRegistry.h
+     src/gui/containers/ContainerContentRegistry.cpp
++    src/gui/containers/PanadapterContent.cpp
++    src/gui/containers/PanadapterContent.h
++    src/gui/containers/PureSignalBenchContent.cpp
++    src/gui/containers/PureSignalBenchContent.h
++    src/gui/containers/WidgetZoom.cpp
++    src/gui/containers/WidgetZoom.h
++    src/gui/containers/ButtonColours.cpp
++    src/gui/containers/ButtonColours.h
+     src/gui/containers/ContentFade.h
+     src/gui/containers/ContentFade.cpp
+     src/gui/containers/ContainerArrangeController.h
+@@ -2223,6 +2325,8 @@ set(GUI_SOURCES
      src/gui/containers/ContainerPreviewWidget.cpp
      src/gui/containers/ContainerContentHost.h
      src/gui/containers/ContainerContentHost.cpp
@@ -12199,7 +12195,33 @@ index 1ac4d6cbb..5d9b1c346 100644
      src/gui/containers/ContainerSourceAdapter.h
      src/gui/containers/ContainerSourceAdapter.cpp
      src/gui/containers/LegacyContainerImporter.h
-@@ -2327,6 +2387,10 @@ set(GUI_SOURCES
+@@ -2238,6 +2342,8 @@ set(GUI_SOURCES
+     src/gui/containers/WorkspaceProfiles.cpp
+     src/gui/containers/WorkspaceProfilesDialog.h
+     src/gui/containers/WorkspaceProfilesDialog.cpp
++    src/gui/containers/WorkspaceSwitchCover.h
++    src/gui/containers/WorkspaceSwitchCover.cpp
+     src/gui/containers/ScreenSource.h
+     src/gui/containers/ScreenSource.cpp
+     src/gui/containers/FloatingContainer.cpp
+@@ -2247,16 +2353,7 @@ set(GUI_SOURCES
+     src/gui/containers/ContentPropertyEditor.cpp
+     src/gui/containers/MmioEndpointsDialog.cpp
+     src/gui/containers/MmioVariablePickerPopup.cpp
+-    src/core/mmio/ITransportWorker.cpp
+-    src/core/mmio/MmioEndpoint.cpp
+-    src/core/mmio/ExternalVariableEngine.cpp
+     src/core/LedConditionExpression.cpp
+-    src/core/mmio/FourChar.cpp
+-    src/core/mmio/FormatParser.cpp
+-    src/core/mmio/UdpEndpointWorker.cpp
+-    src/core/mmio/TcpListenerEndpointWorker.cpp
+-    src/core/mmio/TcpClientEndpointWorker.cpp
+-    src/core/mmio/SerialEndpointWorker.cpp
+     src/gui/containers/meter_property_editors/BaseItemEditor.cpp
+     src/gui/containers/meter_property_editors/BarItemEditor.cpp
+     src/gui/containers/meter_property_editors/SolidColourItemEditor.cpp
+@@ -2290,6 +2387,10 @@ set(GUI_SOURCES
      src/gui/containers/meter_property_editors/OtherButtonItemEditor.cpp
      src/gui/containers/meter_property_editors/VoiceRecordPlayItemEditor.cpp
      src/gui/meters/MeterWidget.cpp
@@ -12210,16 +12232,66 @@ index 1ac4d6cbb..5d9b1c346 100644
      src/gui/meters/presets/BarPresetItem.cpp
      src/gui/meters/presets/BarPresetItem.h
      src/gui/meters/presets/CompositePresetItem.cpp
-@@ -2515,6 +2579,8 @@ set(GUI_SOURCES
+@@ -2362,6 +2463,7 @@ set(GUI_SOURCES
+     src/gui/setup/GeneralSetupPages.cpp
+     src/gui/setup/GeneralOptionsPage.cpp
+     src/gui/setup/GeneralFiltersPage.cpp
++    src/gui/setup/NewSliceDefaultsPage.cpp
+     src/gui/setup/HardwarePage.cpp
+     src/gui/setup/HardwareDdcRoutingPage.cpp
+     src/gui/setup/PaSetupPages.cpp
+@@ -2451,6 +2553,7 @@ set(GUI_SOURCES
+     src/gui/applets/TxPowerSection.cpp
+     src/gui/applets/TxVoxSection.cpp
+     src/gui/applets/TxEqDialog.cpp
++    src/gui/applets/AudioToolsDialog.cpp
+     src/gui/applets/TxCfcDialog.cpp
+     src/gui/applets/PhoneCwApplet.cpp
+     src/gui/applets/PhoneCwSectionContent.cpp
+@@ -2474,7 +2577,10 @@ set(GUI_SOURCES
+     src/gui/applets/QrzApplet.cpp
+     src/gui/applets/AccessoryReadouts.cpp
      src/gui/applets/TunerApplet.cpp
-     src/gui/applets/HfAutoPanel.cpp
++    src/gui/applets/HfAutoPanel.cpp
      src/gui/applets/RotorApplet.cpp
 +    src/gui/applets/WaveNodeApplet.cpp
 +    src/gui/applets/HfAutoApplet.cpp
      src/gui/applets/RoundtableApplet.cpp
      src/gui/applets/RoundtableControlsApplet.cpp
      src/gui/applets/AmpApplet.cpp
-@@ -2725,7 +2791,7 @@ endif()
+@@ -2499,6 +2605,10 @@ if(APPLE)
+     list(APPEND GUI_SOURCES src/gui/StartupSplashMac.mm)
+     set_source_files_properties(src/gui/StartupSplashMac.mm
+         PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
++    # Workspace switch cover: order the snapshot on screen without the Qt loop.
++    list(APPEND GUI_SOURCES src/gui/containers/WorkspaceSwitchCoverMac.mm)
++    set_source_files_properties(src/gui/containers/WorkspaceSwitchCoverMac.mm
++        PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+     # The Intel present path talks to AppKit. The rest of the file is C++.
+     set_source_files_properties(src/gui/SpectrumIntelPresent.cpp
+         PROPERTIES LANGUAGE OBJCXX SKIP_PRECOMPILE_HEADERS ON)
+@@ -2540,6 +2650,20 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+         message(STATUS "libudev not found: this build has no USB device support")
+     endif()
+ endif()
++# Launch splash on X11: put the painted splash on screen without the Qt loop
++# (StartupSplashX11.cpp). Without libxcb's headers the splash shows only once
++# the event loop runs, which on Linux is after it has gone.
++if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
++    if(PkgConfig_FOUND)
++        pkg_check_modules(XCB QUIET IMPORTED_TARGET xcb)
++    endif()
++    if(XCB_FOUND)
++        set(NEREUS_XCB_SPLASH_AVAILABLE TRUE)
++        list(APPEND GUI_SOURCES src/gui/StartupSplashX11.cpp src/gui/StartupSplashX11.h)
++    else()
++        message(STATUS "libxcb headers not found: the launch splash will not show on X11")
++    endif()
++endif()
+ if(NEREUS_HIDAPI_AVAILABLE)
+     set(NEREUS_HIDAPI_SOURCE third_party/hidapi/${NEREUS_HIDAPI_PLATFORM}/hid.c)
+     list(APPEND GUI_SOURCES ${NEREUS_HIDAPI_SOURCE})
+@@ -2667,7 +2791,7 @@ endif()
  # the remaining functions and the application-private GUI DLL.
  foreach(_nereus_shared_target NereusCore NereusSDRLib)
      set_target_properties(${_nereus_shared_target} PROPERTIES
@@ -12228,7 +12300,7 @@ index 1ac4d6cbb..5d9b1c346 100644
      # MSVC's command-line default emits unreferenced inline COMDATs, which
      # autoexport turns into import-library members (77,416 Core exports
      # exceeded LINK's 65,535-member limit in the Windows release build).
-@@ -2772,6 +2838,26 @@ else()
+@@ -2714,6 +2838,26 @@ else()
      target_link_libraries(NereusSDR PRIVATE NereusSDRLib)
  endif()
  
@@ -12255,7 +12327,19 @@ index 1ac4d6cbb..5d9b1c346 100644
  if(APPLE)
      set_target_properties(NereusSDR PROPERTIES
          BUILD_RPATH   "@executable_path/../Frameworks"
-@@ -3174,13 +3260,20 @@ function(nereus_apply_core_deps target)
+@@ -2962,6 +3106,11 @@ function(nereus_apply_core_deps target)
+         target_compile_definitions(${target} PUBLIC HAVE_FFTW3)
+     endif()
+ 
++    if(TARGET PkgConfig::FTDI)
++        target_compile_definitions(${target} PUBLIC NEREUS_HAVE_LIBFTDI)
++        target_link_libraries(${target} PRIVATE PkgConfig::FTDI)
++    endif()
++
+     # Recordings: LAME encodes MP3 when found (NEREUS_HAVE_LAME); minimp3,
+     # header only, decodes it. Their headers reach only the two files that
+     # include them (set below the function), so a Homebrew or MSYS2 include
+@@ -3111,13 +3260,20 @@ function(nereus_apply_core_deps target)
      endif()
  
      target_compile_definitions(${target} PUBLIC
@@ -12277,20 +12361,24 @@ index 1ac4d6cbb..5d9b1c346 100644
      if(APPLE)
          # QuartzCore commits the launch splash's layer without the Qt event loop.
          target_link_libraries(${target} PUBLIC "-framework Cocoa" "-framework QuartzCore")
-@@ -3236,6 +3329,12 @@ function(nereus_apply_gui_deps target)
-         target_link_libraries(${target} PRIVATE PkgConfig::XCB)
+@@ -3168,6 +3324,16 @@ function(nereus_apply_gui_deps target)
+             target_link_libraries(${target} PUBLIC PkgConfig::LIBUDEV)
+         endif()
      endif()
- 
++    if(NEREUS_XCB_SPLASH_AVAILABLE)
++        target_compile_definitions(${target} PRIVATE NEREUS_HAVE_XCB_SPLASH)
++        target_link_libraries(${target} PRIVATE PkgConfig::XCB)
++    endif()
++
 +    if(WIN32)
 +        # The GPU load readout (SystemUsageDialog and MainWindow's
 +        # readGpuPercent) uses the Performance Data Helper.
 +        target_link_libraries(${target} PUBLIC pdh)
 +    endif()
-+
+ 
      nereus_apply_warnings(${target})
  endfunction()
- 
-@@ -4233,3 +4332,65 @@ if(APPLE)
+@@ -4166,3 +4332,65 @@ if(APPLE)
          VERBATIM
      )
  endif()
@@ -12356,6 +12444,168 @@ index 1ac4d6cbb..5d9b1c346 100644
 +        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:WaveNode>"
 +                "${CMAKE_SOURCE_DIR}/bin/WaveNode/WaveNode.exe")
 +endif()
+diff --git a/README.md b/README.md
+index c41cd494b..b353a4765 100644
+--- a/README.md
++++ b/README.md
+@@ -19,6 +19,7 @@ you: a local desktop, another computer, or your phone or tablet.
+ | What you want to do | Where to go |
+ | --- | --- |
+ | Install the desktop console and connect your radio | [Downloads](https://github.com/boydsoftprez/NereusSDR/releases) and [desktop setup](https://nereussdr.com/manual/01-desktop-connect.html) |
++| Upgrade from 2026.12.0 | [2026.12.1 upgrade checklist](docs/guides/upgrading-to-2026.12.1.md). Check your listening level and update the Core and desktop together. |
+ | Upgrade from 2026.11.0 | [Release notes](CHANGELOG.md). Update the Core and desktop together. |
+ | Upgrade from 2026.10.1 | [2026.11.0 upgrade note](https://nereussdr.com/guides/upgrading-to-2026.11.0.html), [release notes](CHANGELOG.md) and [bench checklist](docs/guides/bench-2026.11.0.md) |
+ | Upgrade from 2026.10.0 | [2026.10.1 upgrade note](https://nereussdr.com/guides/upgrading-to-2026.10.1.html) and [release notes](CHANGELOG.md) |
+@@ -26,6 +27,7 @@ you: a local desktop, another computer, or your phone or tablet.
+ | Run the Core on a Raspberry Pi or another SBC | [Fresh Raspberry Pi OS Lite / Armbian install](https://nereussdr.com/guides/install-core-sbc.html) |
+ | Connect an iPhone or iPad | [Mobile setup](https://nereussdr.com/manual/06-iphone-connect.html) and [mobile operation](https://nereussdr.com/manual/07-iphone-operate.html) |
+ | Arrange receivers, displays, applets and meters | [Receivers and panadapters](https://nereussdr.com/manual/04-slices.html) and [workspace and meters](https://nereussdr.com/manual/10-customize.html) |
++| Check audio and station meters | [Audio Chain and RX EQ](docs/manual/09-tools.md#trace-audio-levels-on-the-desktop), [WaveNode](docs/manual/09-tools.md#compare-radio-and-wavenode-readings) and [HF-Auto](docs/manual/09-tools.md#try-the-hf-auto-meter-on-the-desktop) |
+ | Set up transmit audio | [Transmit setup](https://nereussdr.com/manual/05-transmit.html) and [EQ/CFC editing](https://nereussdr.com/guides/tx-eq-cfc.html) |
+ | Get help or share your station | [Discord](https://discord.gg/m35ERjwRe), [troubleshooting](https://nereussdr.com/manual/11-troubleshooting.html) and [GitHub Issues](https://github.com/boydsoftprez/NereusSDR/issues) |
+ 
+@@ -34,6 +36,30 @@ together, from the first connection to shared stations, digital modes and
+ accessories. Join Discord for questions and discussion; use GitHub Issues
+ for bug reports and feature requests that need tracking.
+ 
++## What's new in 2026.12.1
++
++- **Arrange your workspace.** Start with a Blank Canvas, add a panadapter
++  inside a container or drag Roundtable off the pan. New panels look for
++  room. Use **Tidy Canvas** when you want to rearrange existing panels.
++- **Hear and see the same diversity mix.** The affected pan, waterfall and
++  Max Bin meter follow the combined signal. You can also set defaults for
++  new slices, save AGC-T per band and use Zero Beat on a steady tone.
++- **Trace your audio.** Open **Tools > Audio Chain…** to check levels.
++  Use the local **TX Audio Check** to inspect a microphone off the air.
++  The optional audio guards leave your saved gains alone.
++- **Connect station equipment.** Choose individual controllers and send
++  USB band data from this computer or a paired Core. The native HF-Auto
++  meter reads the tuner on Windows, macOS and Linux. The
++  [equipment checks](docs/guides/upgrading-to-2026.12.1.md) explain how
++  to compare readings and outputs on real hardware.
++
++**Current desktop and Core release is 2026.12.1.** Get the packages from
++[GitHub Releases](https://github.com/boydsoftprez/NereusSDR/releases).
++Update both ends together. Start at low volume because a new receiver can
++sound louder. See the [release notes](CHANGELOG.md) for test limits.
++For iPhone and iPad, get build 10837 or later through
++[TestFlight](https://testflight.apple.com/join/61K3p3xn).
++
+ ## What's new in 2026.12.0
+ 
+ - **Recordings, a voice keyer and the Digital Spectrum Recorder.** Record a
+@@ -54,14 +80,6 @@ for bug reports and feature requests that need tracking.
+   on two-receiver ANAN-10E and ANAN-100B radios, and more. The
+   [release notes](CHANGELOG.md) list every change, including the phone app.
+ 
+-**Current release: 2026.12.0.** Download the desktop and Core packages from
+-[the release page](https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.12.0).
+-Update the Core and desktop together; recordings and the Digital Spectrum
+-Recorder need the 2026.12.0 Core. The phone app is delivered separately, and its
+-changes in the release notes reach phones and iPads with its next build. Read the
+-[2026.12.0 upgrade note](https://nereussdr.com/guides/upgrading-to-2026.12.0.html)
+-first.
+-
+ ## What's new in 2026.11.1
+ 
+ - **Band stacks.** Save several spots on each band and step through them from
+@@ -124,8 +142,8 @@ first.
+ [its release page](https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.11.0).
+ The earlier signed 2026.10.2-rc1 tag is preserved. Read the
+ [upgrade note](https://nereussdr.com/guides/upgrading-to-2026.11.0.html)
+-before updating a station. Update the Core and desktop together. The separate
+-phone app, version 2026.10.1 build 9645, is in TestFlight testing. The new
++before updating a station. Update the Core and desktop together. The accompanying
++TestFlight build was 2026.10.1 (9645). The new
+ remote display format needs an updated Core and client; audio-aligned RX
+ meters need the updated Core and desktop; remote CW start needs an updated
+ Core and client. Older peers can still connect. Record checks on the
+@@ -323,8 +341,8 @@ receiver setup to the phone. It follows the same pairing, receiver ownership
+ and transmit-holder rules as the desktop.
+ The Core continues processing the radio while you operate from the phone.
+ 
+-The mobile app is delivered separately through its own TestFlight/App Store
+-process. Desktop/Core packages do not install it. See [mobile setup](https://nereussdr.com/manual/06-iphone-connect.html)
++Install the mobile app separately through [TestFlight](https://testflight.apple.com/join/61K3p3xn).
++See [mobile setup](https://nereussdr.com/manual/06-iphone-connect.html)
+ and [mobile operation](https://nereussdr.com/manual/07-iphone-operate.html) for the console workflow.
+ 
+ ### Reach your station from another network
+@@ -369,6 +387,13 @@ See [shared Core operation](https://nereussdr.com/manual/08-shared-core.html) fo
+ station from several devices, and [RV installation](https://nereussdr.com/guides/remote-access.html)
+ if you want to host the remote-access service yourself.
+ 
++The panadapter **B** button toggles band zoom and the band-plan tuning limit.
++The local receiver selects a sample rate to cover the band and follows tuning
++when the band exceeds the widest available rate. B mode is remembered per band and restored on restart.
++With B off, manual zoom-out selects the highest supported receive sample rate.
++With **Limit Tuning to Band Plan Edges** enabled, CTUN also keeps VFO
++tuning inside the current receiver window. See [the receive guide](docs/manual/03-receive.md).
++
+ ## Make the console your own
+ 
+ - **Independent receivers and displays.** Tune, filter and listen to each
+@@ -444,6 +469,10 @@ Choose your package from [GitHub Releases](https://github.com/boydsoftprez/Nereu
+ | Linux x86_64 or ARM64 | AppImage |
+ | Headless Linux Core | Ubuntu `.deb`, or Debian 13/Trixie ARM64 `.deb` for compatible SBCs |
+ 
++The Linux desktop AppImage uses the system OpenGL library. On a minimal
++Debian or Ubuntu desktop, install `libopengl0` if the loader reports that
++`libOpenGL.so.0` is missing.
++
+ Release downloads include detached GPG signatures and a signed checksum list.
+ Verify the list and the file you downloaded before installing:
+ 
+@@ -505,11 +534,16 @@ Radio-specific and on-air checks are recorded in the
+ 
+ ### Dependencies
+ 
++These commands include the optional libraries for serial devices, USB band
++output and MP3 recording. The default GPU display needs Qt 6.7 or later,
++Shader Tools and the matching Qt private headers. For a CPU-only build
++add `-DNEREUS_GPU_SPECTRUM=OFF` to the CMake configure command.
++
+ ```bash
+ # Ubuntu 24.04+ / Debian
+ sudo apt install qt6-base-dev qt6-base-private-dev \
+   qt6-multimedia-dev qt6-shadertools-dev qt6-svg-dev qt6-websockets-dev \
+-  qt6-serialport-dev \
++  qt6-serialport-dev libftdi1-dev libusb-1.0-0-dev libmp3lame-dev \
+   cmake ninja-build pkg-config \
+   libfftw3-dev libgl1-mesa-dev \
+   libasound2-dev libjack-jackd2-dev \
+@@ -517,13 +551,29 @@ sudo apt install qt6-base-dev qt6-base-private-dev \
+ 
+ # Arch / CachyOS / Manjaro
+ sudo pacman -S qt6-base qt6-multimedia qt6-svg qt6-websockets qt6-serialport \
++  qt6-shadertools libftdi libusb lame \
+   cmake ninja pkgconf fftw \
+   alsa-lib jack2 pipewire libpulse openssl
+ 
+ # macOS (Homebrew)
+-brew install qt@6 ninja cmake pkgconf fftw openssl@3
++brew install qt@6 ninja cmake pkgconf fftw openssl@3 libftdi libusb lame
+ ```
+ 
++**Developer builds and release packages**
++
++- Qt Serial Port provides serial CAT, PTT, CW and live HF-Auto serial input.
++  A developer build can omit it. The HF-Auto demo and file replay still work.
++- On macOS and Linux, USB BCD output uses libftdi 1.5 or later and libusb 1.0.
++  Check detection with `pkg-config --modversion libftdi1 libusb-1.0`.
++  Windows uses the system FTDI D2XX driver at runtime. See
++  [adapter setup and host permissions](docs/manual/17-hardware-antennas-calibration.md#send-band-data-to-a-usb-adapter).
++- The [release workflow](.github/workflows/release.yml) sets
++  `-DNEREUS_REQUIRE_SERIALPORT=ON` and `-DNEREUS_REQUIRE_FTDI=ON`.
++  Use both at configure time to catch missing serial and USB support on
++  macOS or Linux. A release build type alone leaves these checks off.
++- The release workflow includes LAME for MP3 recording. A source build
++  without LAME, or with `-DNEREUS_WITH_LAME=OFF`, records WAV only.
++
+ Each system plays and records through its own sound system: Core Audio on
+ macOS; Windows audio (shared or exclusive) and ASIO on Windows; PipeWire or
+ PulseAudio on a Linux desktop, and ALSA direct on the headless Linux Core.
 diff --git a/RELEASE-2026.12.11-wd5y.md b/RELEASE-2026.12.11-wd5y.md
 new file mode 100644
 index 000000000..36099245a
@@ -13986,10 +14236,299 @@ index 000000000..41c76452b
 +| `config/` | Helper config, controller config and backup |
 +| `installer/` | `NereusSDR-2026.11.1-Windows-x64.msi` |
 +| `MANIFEST-SHA256.txt` | SHA-256 for the payload and key sources |
+diff --git a/docs/attribution/ASSETS.md b/docs/attribution/ASSETS.md
+index 05980fa3a..b7b315665 100644
+--- a/docs/attribution/ASSETS.md
++++ b/docs/attribution/ASSETS.md
+@@ -30,6 +30,20 @@ the font credit does not propagate to this derivative work.
+ | `cross-needle.png` | Original NereusSDR artwork designed by J.J. Boyd (KG4VCF) using AI image-generation tooling. 1104×928 PNG. Prior to the compliance remediation this file was a byte-identical placeholder copy of `ananMM.png` (commit `84f77e8`, 2026-04-11); the placeholder was never shipped in a release and has been replaced with this original artwork. No Thetis / OE3IDE skin image was used as input or reference. | J.J. Boyd (KG4VCF) | GPL-2.0-or-later | 2026-04-17 |
+ | `cross-needle-bg.png` | Original NereusSDR artwork designed by J.J. Boyd (KG4VCF) using AI image-generation tooling. 1104×928 PNG, same source as `cross-needle.png`; the two files exist so the rendering code's two-layer image path continues to function. | J.J. Boyd (KG4VCF) | GPL-2.0-or-later | 2026-04-17 |
+ 
++### Procedural Classic dial option (2026-12-12)
++
++The Classic ANAN and Cross Needle faces are original Qt drawing code in
++`src/gui/meters/presets/CompositePresetItem.cpp` by J.J. Boyd (KG4VCF),
++assisted by OpenAI Codex. Thetis meter skins were viewed for visual
++inspiration only. The faces use generated gradients, grain, lettering,
++ticks and paths. They add no bitmaps or extracted artwork. The legacy
++image files in the table above are separate from this drawing code.
++
++Existing Thetis channel settings and calibration tables remain attributed
++in [the port inventory](THETIS-PROVENANCE.md). The alternative Cross Needle
++projection and intersecting SWR guides are NereusSDR geometry derived from
++the power ratio documented in `src/core/RadioStatus.cpp`.
++
+ ### Source artwork files
+ 
+ The JPG masters from which the shipping PNGs were exported are
+diff --git a/docs/attribution/REMEDIATION-LOG.md b/docs/attribution/REMEDIATION-LOG.md
+index 226a452d5..d89e7fb90 100644
+--- a/docs/attribution/REMEDIATION-LOG.md
++++ b/docs/attribution/REMEDIATION-LOG.md
+@@ -1255,4 +1255,23 @@ blank line are retained as source evidence rather than reformatted.
+ 
+ ---
+ 
++## 2026-12-12 — USB band output and expected band codes (#860)
++
++**Discovered by:** NereusSDR integrated release review with OpenAI Codex
++**Reported via:** Internal review of PR #876
++**Affected files:** `src/core/accessories/UsbBcdOutput.cpp` and
++`tests/tst_usb_bcd_output.cpp`
++**Gap:** Missing Doug Wigley notice and GPL terms, source comments, citations
++and provenance for the USB cable settings, output sequence and band codes.
++**Root cause:** The original transport and test harness had independent code,
++but the classification missed the constants and band table from Thetis.
++**Fix:** On `codex/expanded-20261211`, copy the header from
++`CAT/UsbBCDCable.cs` at Thetis v2.10.3.15, retain its comments and record
++both paths in the provenance table. The header includes the space on the
++postal address line. The native transports still clear the outputs on close.
++**Process improvement:** Include expected tables in test fixtures when
++reviewing constants and sequence diagrams against the upstream source.
++
++---
++
+ *(Subsequent entries will be appended as omissions are discovered and cured.)*
+diff --git a/docs/attribution/THETIS-PROVENANCE.md b/docs/attribution/THETIS-PROVENANCE.md
+index bb4467dfd..864bbd503 100644
+--- a/docs/attribution/THETIS-PROVENANCE.md
++++ b/docs/attribution/THETIS-PROVENANCE.md
+@@ -172,8 +172,8 @@ same. J.J. Boyd (KG4VCF), October 14, 2026, AI-assisted via OpenAI Codex.
+ | src/core/PaProfile.cpp | Project Files/Source/Console/setup.cs | 23763-24046; 23866 | port | thetis-samphire | impl pairs with .h; calcDriveAdjust 9-step lerp byte-for-byte port (drive 0/100 short-circuit to 0; exact step idx returns m_gainAdjust[idx-1]; mid-lerp idx 0 = lerp(0, adj[0], frac), idx 9 = lerp(adj[8], 0, frac), interior = lerp(adj[idx-1], adj[idx], frac)); copySettings deep-copies arrays only (leaves name/model/isFactoryDefault as-is, matching Thetis); dataToString emits 171 pipe-delimited fields (NereusSDR-canonical, NOT byte-compatible with Thetis 423/507); dataFromString rejects on field-count mismatch and empty input; Phase 3B of #167 restored Thetis-faithful 1000.0f sentinel return from getGainForBand() for out-of-range Band (was 0.0f Phase 2A deviation that silently bypassed the gbb >= 99.5 safety short-circuit in TransmitModel::computeAudioVolume — see setup.cs:23866 [v2.10.3.13]) |
+ | src/core/PaProfileManager.h | Project Files/Source/Console/setup.cs | 23295-23316; 1920-1959 | port | thetis-samphire | NereusSDR-original glue file (per-MAC scoping is NereusSDR-native, parallel to MicProfileManager); Thetis-derived handler logic cited inline; per-MAC bank for PaProfile instances under hardware/<mac>/pa/profile/{_names,active,<name>}; mirrors MicProfileManager API verbatim (load / save / delete / setActive / profileNames / activeProfileName / profileByName / activeProfile); NereusSDR-spin enhancements: (1) load(connectedModel) takes the freshly-detected radio model so the active-profile-on-connect logic can fall back to "Default - <connectedModel>" when the stored active is missing (3-case resolver: stored-in-manifest > Default-<connectedModel> > first-sorted), (2) regenerateFactoryDefaults(model) for the Reset Defaults UI button refreshes only canonical rows leaving custom user profiles untouched, (3) saveProfile comma-strips the name (same Thetis precedent as MicProfileManager); Phase 2 Agent 2B of issue #167 PA-cal safety hotfix; setup.cs has Samphire dual-license stanza (header preserved verbatim in PaProfile.{h,cpp} which this manager hands out) |
+ | src/core/PaProfileManager.cpp | Project Files/Source/Console/setup.cs | 23295-23316; 1920-1959 | port | thetis-samphire | impl pairs with .h; first-launch seeds 16 "Default - <model>" factory profiles (HPSDR..REDPITAYA = enum 0..15) + Bypass entry per Thetis initPAProfiles loop [v2.10.3.13]; reconnect path mirrors RecoverPAProfiles semantics — stored profile blobs win over factory defaults at deserialization, so future Thetis-table updates don't silently overwrite user edits; Bypass profile uses bypassPaGainsForBand (all-100.0f sentinel) directly via setGainForBand override after construction (NereusSDR-spin: Thetis HPSDRModel.FIRST inherits HERMES values via switch grouping, which is wrong for the documented "no output power" Bypass meaning — the all-100.0f sentinel triggers the gbb >= 99.5 short-circuit in TransmitModel::computeAudioVolume); last-profile guard in deleteProfile mirrors MicProfileManager's Thetis-precedent guard (setup.cs:9617-9624 [v2.10.3.13]) applied to PA profiles for consistency |
+-| src/core/PaTelemetryScaling.h | Project Files/Source/Console/console.cs | 25008-25072 | port | thetis-samphire | declares public scaleFwdPowerWatts(HPSDRModel,quint16) and scaleFwdRevVoltage(HPSDRModel,quint16) free functions; lifts the per-board PA forward-power scaling helper out of src/models/RadioModel.cpp into a public API for PaValuesPage Raw FWD Power / FWD voltage / REV voltage labels; Phase 1 Agent 1B of issue #167 PA cal hotfix; Phase 4 Agent 4A migrates RadioModel::handlePaTelemetry callsite to use the public symbol and removes the private file-scope copy from RadioModel.cpp (other private helpers — scaleRevPowerWatts, scalePaVolts, scalePaAmps, scalePaTemperatureCelsius — remain file-scope until they get their own public surface); scaleExciterPowerMw lifted to public API for ANAN-G2E [v2.10.3.15]; convertToAmps(HPSDRModel,double,double,double) declared, ported from mi0bot-Thetis console.cs convertToAmps 25114-25141 with the MI0BOT HL2 current branch [v2.10.3.13-beta2] |
+-| src/core/PaTelemetryScaling.cpp | Project Files/Source/Console/console.cs | 25008-25072 | port | thetis-samphire | impl pairs with .h; per-board PaFwdTriplet table (ANAN100/100B/100D {0.095,3.3,6}, ANAN200D {0.108,5.0,4}, ANAN7000D/ANVELINAPRO3/ANAN_G2/ANAN_G2_1K/REDPITAYA {0.12,5.0,32}, ORIONMKII/ANAN8000D {0.08,5.0,18}, default {0.09,3.3,6}); HERMESLITE / ANAN10 / HPSDR / FIRST sentinel fall through to default branch matching existing RadioModel.cpp helper byte-for-byte; DH1KLM tag preserved on REDPITAYA case; G8NJJ G2_1K tag preserved verbatim; ANAN_G2E added to G2-class branch + scaleExciterPowerMw public function added [v2.10.3.15]; convertToAmps ported from mi0bot-Thetis console.cs:25114-25141 (MI0BOT: HL2 current branch; non-HL2 AmpVoff/AmpSens formula) [v2.10.3.13-beta2] |
++| src/core/PaTelemetryScaling.h | Project Files/Source/Console/console.cs | 25008-25072 | port | thetis-samphire | declares public scaleFwdPowerWatts(HPSDRModel,quint16) and scaleFwdRevVoltage(HPSDRModel,quint16) free functions; lifts the per-board PA forward-power scaling helper out of src/models/RadioModel.cpp into a public API for PaValuesPage Raw FWD Power / FWD voltage / REV voltage labels; Phase 1 Agent 1B of issue #167 PA cal hotfix; Phase 4 Agent 4A migrates RadioModel::handlePaTelemetry callsite to use the public symbol and removes the private file-scope copy from RadioModel.cpp (other private helpers — scaleRevPowerWatts, scalePaVolts, scalePaAmps, scalePaTemperatureCelsius — remain file-scope until they get their own public surface); scaleExciterPowerMw lifted to public API for ANAN-G2E [v2.10.3.15]; convertToAmps(HPSDRModel,double,double,double) declared, ported from mi0bot-Thetis console.cs convertToAmps 25114-25141 with the MI0BOT HL2 current branch [v2.10.3.13-beta2]; convertToVolts and the named reference and divider constants from console.cs:24930-24936, 24960-24970 [v2.10.3.14] (convertToAmps takes the ADC reference for home-built sensors) |
++| src/core/PaTelemetryScaling.cpp | Project Files/Source/Console/console.cs | 25008-25072 | port | thetis-samphire | impl pairs with .h; per-board PaFwdTriplet table (ANAN100/100B/100D {0.095,3.3,6}, ANAN200D {0.108,5.0,4}, ANAN7000D/ANVELINAPRO3/ANAN_G2/ANAN_G2_1K/REDPITAYA {0.12,5.0,32}, ORIONMKII/ANAN8000D {0.08,5.0,18}, default {0.09,3.3,6}); HERMESLITE / ANAN10 / HPSDR / FIRST sentinel fall through to default branch matching existing RadioModel.cpp helper byte-for-byte; DH1KLM tag preserved on REDPITAYA case; G8NJJ G2_1K tag preserved verbatim; ANAN_G2E added to G2-class branch + scaleExciterPowerMw public function added [v2.10.3.15]; convertToAmps ported from mi0bot-Thetis console.cs:25114-25141 (MI0BOT: HL2 current branch; non-HL2 AmpVoff/AmpSens formula) [v2.10.3.13-beta2]; convertToVolts ported from console.cs:24930-24936 [v2.10.3.14] |
+ | src/core/ParaEqEnvelope.h | Project Files/Source/Console/Common.cs | 1745-1790 | port | thetis-samphire | gzip+base64url envelope mirror of Compress_gzip / Decompress_gzip [v2.10.3.13]; byte-identical inflate path (modulo gzip mtime) so Thetis-saved CFCParaEQData / TXParaEQData blobs round-trip into NereusSDR; Common.cs has Samphire dual-license stanza (header preserved verbatim) |
+ | src/core/ParaEqEnvelope.cpp | Project Files/Source/Console/Common.cs | 1745-1790 | port | thetis-samphire | impl pairs with .h; uses zlib deflateInit2/inflateInit2 windowBits=31 + Z_BEST_COMPRESSION (matches .NET CompressionLevel.Optimal) |
+ | src/core/ParaEqCurve.h | Project Files/Source/Console/ucParametricEq.cs; Project Files/Source/Console/eqform.cs | ucParametricEq.cs 220-252, 1041-1046, 1107-1131, 1353-1452, 1490-1515, 2694-2748, 2983-2988, 3163-3197, 3223-3312; eqform.cs 517-541, 567-606, 696-705, 803-812, 843-852, 883-892, 946-970, 2777-2816, 3041-3072, 3083-3088, 3127-3139, 3268-3320, 3543-3546, 3563-3566 [v2.10.3.15] | port | thetis-samphire | the TX EQ outside the GUI: the response curve (ParametricEqWidget calls it), the TX panel's widget limits, PointsFromJson and GetDefaults as ParaEQTXData's setter uses them, and the arrays sendTXDspUpdate (every point's F and G, Q when parametric) and setTXEQProfile (legacy) hand SetTXAEQProfile, so the Core applies txEqParaEqData to its TX channel as Thetis does; enforceOrdering with the TX panel's reorder and 5 Hz spacing for the read-only txEqCurve (R-IOS-13); the panel's choices (5/10/18 bands, Low/High and their 1000 Hz spread, the point and preamp spin limits), SaveToJsonFromPoints as the ParaEQTXData getter saves, and the Reset button (ResetPoints) for txEq.setCurve and txEq.resetCurve (txEqCurveVersion 2); both source headers preserved verbatim |
+@@ -209,6 +209,10 @@ same. J.J. Boyd (KG4VCF), October 14, 2026, AI-assisted via OpenAI Codex.
+ | src/core/StepAttenuatorController.cpp | Project Files/Source/Console/console.cs; Project Files/Source/Console/setup.cs (mi0bot fork) | 21290-21763; 3988-4017 | port | thetis-samphire | handleOverload, pollOverloadSyncSeqErr, RX1AttenuatorData, comboPreamp_SelectedIndexChanged; setAttOnTxValue mirrors mi0bot SetupForm.ATTOnTX setter (HL2 −28..31 range) chaining into TxAttenData (console.cs:10600-10625 //[2.10.3.6]MW0LGE att_fixes #399) — Phase 1 Agent 1D of #167 |
+ | src/core/LevelCalibrationRun.h | Project Files/Source/Console/console.cs | 9856-10232; 36095-36258 | port | thetis-samphire | Level Cal: LevelCalibrationHost interface and LevelCalibrationRun, Thetis CalibrateLevel as a Core procedure (QTimer steps for Thread.Sleep, progress signal and cancel() for the progress window); measuresAlexSteps keeps the //N1GP G2E added and //DH1KLM exclusion list [v2.10.3.15] |
+ | src/core/LevelCalibrationRun.cpp | Project Files/Source/Console/console.cs | 9856-10232; 36095-36258 | port | thetis-samphire | impl pairs with .h; CalibrateLevel setup/save/restore, 50-spectrum signal search with the 30 dB refusal, 50-reading averages per preamp setting, -10 to -50 steps on non-excluded Alex boards, meter and display offset formulas; zero beat is btnZeroBeat_Click's AM branch with FindPeakFreqInPassband's click-tune bucket (the Core has no CTUN); RX2 meter/display cal terms not ported (one station calibration) [v2.10.3.15] |
++| src/core/ZeroBeat.h | Project Files/Source/Console/console.cs | 14658; 14693; 36095-36258 | port | thetis-samphire | Zero beat: zeroBucket, findPeakHz (FindPeakFreqInPassband) and deltaHz (btnZeroBeat_Click mode table, CW/SSB pitch, DIG click-tune defaults 1500/2210, AM/SAM/FM); filter origin is the slice's demodulated RF, failure is std::nullopt instead of -1
++| src/core/ZeroBeat.cpp | Project Files/Source/Console/console.cs | 36095-36258 | port | thetis-samphire | impl pairs with .h; switch and search ported line by line with the //MW0LGE_21d tags and inline comments; dbm[] and min_val (computed, never read) not ported; LevelCalibrationRun::zeroBeat calls it
++| src/core/ZeroBeatService.h | Project Files/Source/Console/console.cs | 12165-12170; 36095-36182; 36231-36234 | port | thetis-samphire | Zero beat on the Core: ZeroBeatHost (PowerOn and a one-frame spectrum capture) and ZeroBeatService (btnZeroBeat_Click on any slice); ZeroBeatRIT key for zero_beat_rit; capture FFT sized for bins of at most 3 Hz (NereusSDR choice), timeout = window fill + Thetis's ten frame periods [v2.10.3.15]
++| src/core/ZeroBeatService.cpp | Project Files/Source/Console/console.cs | 36097-36102; 36174-36181; 36231-36234 | port | thetis-samphire | impl pairs with .h; power check, bail on a failed search, udRIT/chkRIT or VFOAFreq move, SnapSpectrumTimeout formula with the //[2.10.2.3]MW0LGE tag; asynchronous where Thetis blocks in the snap [v2.10.3.15]
+ | src/gui/LevelCalGridFollowGuard.h | Project Files/Source/Console/console.cs | 9872-9876; 10230-10231 | port | thetis-samphire | Level Cal: turns the grid noise-floor follow off during a run and restores it (//MW0LGE_[2.9.0.6]); the pans share one setting where Thetis keeps RX1 and RX2 apart [v2.10.3.15] |
+ | src/gui/LevelCalGridFollowGuard.cpp | Project Files/Source/Console/console.cs | 9872-9876; 10230-10231 | port | thetis-samphire | impl pairs with .h [v2.10.3.15] |
+ | src/core/StepAttenuatorController.h | Project Files/Source/Console/console.cs; Project Files/Source/Console/setup.cs (mi0bot fork); Project Files/Source/Console/enums.cs | 21290-21763; 3988-4017; 236-251 | port | thetis-samphire | PreampMode enum (21574-21586), all ten Thetis modes from enums.cs:236-251 [v2.10.3.15] (SA_MINUS10/20/30, //MW0LGE_21d); overload level fields (21212-21224); setAttOnTxValue/attOnTxValue declarations (Phase 1 Agent 1D of #167) |
+@@ -538,6 +542,8 @@ same. J.J. Boyd (KG4VCF), October 14, 2026, AI-assisted via OpenAI Codex.
+ | src/gui/ImdMeasurementPanel.h | Project Files/Source/Console/display.cs | paired implementation f0 diff at 5569-5575; 5652; 5695 [v2.10.3.15] | port | thetis-samphire | Original inspector API paired with the implementation derivative; exact notice preserved on both siblings. |
+ | src/core/CwxSender.h | Project Files/Source/Console/cwx.cs; Project Files/Source/Console/TCIServer.cs | cwx.cs:72-77; 277-319; 404-407; 466-521; 535-598; 1381-1385; 1430-1434; 1689-1719; 2187-2273; 2354-2496; TCIServer.cs:8233; 8642-8645; 8659-8676; 8703-8760 [v2.10.3.15 @3759d09]; TCIServer.cs:9050-9064 [v2.10.3.15] | port | multi-source | CW transmit Task 8 (R-CW-15, R-CW-31 to R-CW-33): the CWX sender. The default morsedef.txt map and build_mbits2, loadchar and loadmsg (the repeat marker, the long dash and space), process_element with the PTT, drop and pause counts, quitshut and the hidden udPtt/udDrop/udDelay defaults; TCI prosign tokens, the macro speed marks and the 3 s direct-key watchdog for the Key. Redesigned for NereusSDR: its own thread on the shared CwKeyLine, an injected clock, speed 5 to 60 (D12), the hang kept after a message rather than quitshut at END, and line writes gated on break-in or MOX. HL2 CWX PTT from mi0bot (see that section). All three upstream headers preserved. CW transmit Task 9: releaseKeyAfter schedules a Key release counted from the press, capped at the watchdog, for the TCI keyer duration. CW transmit Task 10: setHandKey, the serial key reader's straight key on the CWX bit (NereusSDR wiring; the pin-change port is in CwSerialKeyInput). CW transmit Task 11: setKeyListener, the sender's own key (message, Key, TCI key, straight key) for the computer sidetone, ahead of the line's break-in or MOX rule (NereusSDR wiring). Remote CW hold (2026-10-27): NereusSDR-original activity epochs, parsed-letter checkpoint/replay, atomic sidetone mute and captured-epoch protocol suppression; existing ported engine/constants/comments retained. |
+ | src/core/CwxSender.cpp | Project Files/Source/Console/cwx.cs; Project Files/Source/Console/TCIServer.cs | cwx.cs:72-77; 277-319; 404-407; 466-521; 535-598; 1381-1385; 1430-1434; 1689-1719; 2187-2273; 2354-2496; TCIServer.cs:8233; 8642-8645; 8659-8676; 8703-8760 [v2.10.3.15 @3759d09]; TCIServer.cs:9050-9064 [v2.10.3.15] | port | multi-source | CW transmit Task 8 (R-CW-15, R-CW-31 to R-CW-33): the CWX sender. The default morsedef.txt map and build_mbits2, loadchar and loadmsg (the repeat marker, the long dash and space), process_element with the PTT, drop and pause counts, quitshut and the hidden udPtt/udDrop/udDelay defaults; TCI prosign tokens, the macro speed marks and the 3 s direct-key watchdog for the Key. Redesigned for NereusSDR: its own thread on the shared CwKeyLine, an injected clock, speed 5 to 60 (D12), the hang kept after a message rather than quitshut at END, and line writes gated on break-in or MOX. HL2 CWX PTT from mi0bot (see that section). All three upstream headers preserved. CW transmit Task 9: releaseKeyAfter schedules a Key release counted from the press, capped at the watchdog, for the TCI keyer duration. CW transmit Task 10: setHandKey, the serial key reader's straight key on the CWX bit (NereusSDR wiring; the pin-change port is in CwSerialKeyInput). CW transmit Task 11: setKeyListener, the sender's own key (message, Key, TCI key, straight key) for the computer sidetone, ahead of the line's break-in or MOX rule (NereusSDR wiring). Remote CW hold (2026-10-27): NereusSDR-original activity epochs, parsed-letter checkpoint/replay, atomic sidetone mute and captured-epoch protocol suppression; existing ported engine/constants/comments retained. |
++| src/core/accessories/UsbBcdOutput.cpp | Project Files/Source/Console/CAT/UsbBCDCable.cs | 99-101,110-111,130-158,226-246,381-462 [v2.10.3.15 @3759d09] | port | thetis-no-samphire | #860. Serial selection, synchronous FTDI settings, one-byte output and band codes. NereusSDR checks serial uniqueness, clears on close and supports both D2XX and libftdi. |
++| tests/tst_usb_bcd_output.cpp | Project Files/Source/Console/CAT/UsbBCDCable.cs | 381-462 [v2.10.3.15 @3759d09] | port | thetis-no-samphire | #860. Expected band codes for the independent transport and paired Core tests. |
+ | src/core/CwSerialKeyInput.h | Project Files/Source/Console/CAT/SDRSerialPortII.cs | 83-84,91,234-263 [v2.10.3.15 @3759d09] | port | GPL-2.0-or-later | Declaration counterpart of src/core/CwSerialKeyInput.cpp. CW transmit Task 10 (R-CW-04, R-CW-36): the serial key reader. SerialPinChanged's key and PTT lines (CWInput.KeyerPTT, NetworkIO.SetCWX) and paddles (SetCWDot on DSR, SetCWDash on CTS), with DTR and RTS on and no handshake. Redesigned for NereusSDR: a thread of its own waiting for an edge (Linux TIOCMIWAIT, Windows WaitCommEvent, macOS a 1 ms TIOCMGET poll, D14) behind an injected line source; the straight key keys through CwxSender, the PTT line through MoxController; key bits gated on the CW keyer gate; every stop, the cut and a gate refusal release the bits and a held line needs a fresh edge. Upstream header preserved. Final corrections F5/F6 add NereusSDR-original port-enumeration validation before opening and queued gate-refusal notification once per physical hold; remote mirrors retain Core port names, and busy straight-key ownership does not invent a gate reason. |
+ | src/core/CwSerialKeyInput.cpp | Project Files/Source/Console/CAT/SDRSerialPortII.cs | 83-84,91,234-263 [v2.10.3.15 @3759d09] | port | GPL-2.0-or-later | CW transmit Task 10 (R-CW-04, R-CW-36): the serial key reader. SerialPinChanged's key and PTT lines (CWInput.KeyerPTT, NetworkIO.SetCWX) and paddles (SetCWDot on DSR, SetCWDash on CTS), with DTR and RTS on and no handshake. Redesigned for NereusSDR: a thread of its own waiting for an edge (Linux TIOCMIWAIT, Windows WaitCommEvent, macOS a 1 ms TIOCMGET poll, D14) behind an injected line source; the straight key keys through CwxSender, the PTT line through MoxController; key bits gated on the CW keyer gate; every stop, the cut and a gate refusal release the bits and a held line needs a fresh edge. Upstream header preserved. Final corrections F5/F6 add NereusSDR-original port-enumeration validation before opening and queued gate-refusal notification once per physical hold; remote mirrors retain Core port names, and busy straight-key ownership does not invent a gate reason. |
+ | src/core/CwSidetone.h | Project Files/Source/ChannelMaster/sidetone.c; Project Files/Source/ChannelMaster/sidetone.h | sidetone.c:31-82; 164-288; 317-325; 355-361; 384-390; 402-435; sidetone.h:30-81 [v2.10.3.15 @3759d09] | port | thetis-no-samphire | Declaration counterpart of src/core/CwSidetone.cpp. CW transmit Task 11 (R-CW-39, R-CW-51, D15): the computer sidetone. calc_tone1, calc_rising_edge, calc_falling_edge, osc_init, osc and xsidetone's LOW/RISE/HIGH/FALL machine on the key bit, with the raised-cosine 0.005 s edge and volume 1.0 of create_sidetone (cmaster.c:235-250); sidetone output only (left I, right Q). Left out: the transmit IQ output, the dot and dash bits with calc_wpm_times, the key source select. Redesigned for NereusSDR: atomics in place of the critical section, the edge tables built in configure() off the audio thread, rendered into the audio engine's transmit monitor slot from drainMixes. Both upstream headers (NR0V, GPL v2 or later, no Samphire) preserved; sidetone.h's one 0x85 byte (read as a NEL terminator) is in its closing comment, not in the copied header, which is unchanged. Remote CW hold (2026-10-27): NereusSDR-original activity epochs, parsed-letter checkpoint/replay, atomic sidetone mute and captured-epoch protocol suppression; existing ported engine/constants/comments retained. |
+diff --git a/docs/attribution/WDSP-PROVENANCE.md b/docs/attribution/WDSP-PROVENANCE.md
+index d1ad577e4..edbf64824 100644
+--- a/docs/attribution/WDSP-PROVENANCE.md
++++ b/docs/attribution/WDSP-PROVENANCE.md
+@@ -26,12 +26,10 @@ monolithic `wdsp.h` is not used as the application ABI. The obsolete local
+ `FDnoiseIQ.c/.h` and `fastmath.h` were removed.
+ 
+ Across the 169 current `.c` and `.h` files, 156 names come from the pinned
+-tree and 13 are retained or new Nereus files. Of the pinned names, 118 remain
+-byte-identical and 38 contain the reviewed integrations below (counted
+-against the pinned tree on 2026-10-01, then `varsamp.c` and
+-`varsamp.h` on 2026-10-09, then `delay.c` on 2026-10-22). These counts
+-describe source identity, not authorship: modified files retain their upstream
+-notices and remain derived from WDSP.
++tree and 13 are retained or new Nereus files. A comparison of Git blob IDs
++against `b02d5bac:wdsp 2.10/Source` on 2026-12-12 found 115 byte-identical
++files and 41 with the downstream changes below. Modified files retain their
++upstream notices and remain derived from WDSP.
+ 
+ ## WDSP 2.10 additions
+ 
+@@ -68,6 +66,7 @@ upstream attribution.
+ | Caller check | `channel.c`, `resample.c` | `OpenChannel` and `SetChannelState` (and, in `resample.c`, the float resampler's `create_resampleFV`, `xresampleFV` and `destroy_resampleFV`) first call `WdspCallerCheck` (declared in the Nereus `dsplock.h`), which hands the channel and the call's kind to the application's caller check when one is installed through `WDSPSetCallerCheckHook`; with none installed it is one pointer load and one null test. NereusSDR installs a check only in debug and test builds, to count WDSP calls still made from the event loop (`src/core/WdspThreadCheck`). Upstream declarations, statements and headers are unchanged; the calls are added lines. No DSP algorithm, constant or default changes (R-R3-39). |
+ | Drain timeout waits for its flush | `channel.c`, `dsplock.c/.h` | `SetChannelState(ch, 0, 1)` notes whether the channel was exchanging as the drain begins and raises `downflag` and `flushflag` in one block under `csEXCH`, in upstream order (2026-10-27); `fexchange0`/`fexchange2` test `downflag` only under `csEXCH`, so no down-slew can end, and no flush be asked for, before `flushflag` is set (upstream sets them unlocked, Thetis `wdsp/channel.c:271-272` at v2.10.3.15). When its 100 ms wait for the flush thread times out, it resets `exchange`, `flushflag` and `downflag` while holding `csEXCH`, so no `fexchange` is mid-block, and if `exchange` was set at the start and is clear now (the `fexchange0`/`fexchange2` call that ended the down-slew clears it as it releases `Sem_Flush`), it leaves `flushflag` set and waits for `flushChannel` to clear it (`dsplock.c`'s `WdspWaitDrainFlush`, which writes one `dprintf` line per 2000 ms of waiting on the monotonic clock, as `WdspWaitWorkerExit` does). Upstream (Thetis `wdsp/channel.c:281-286` at v2.10.3.15, and mi0bot-Thetis) resets the three flags unlocked and returns with that flush still pending; when it then ran after the next `SetChannelState(ch, 1, 0)` it left a running channel with `exec_bypass` set, its worker skipping every `dexchange` and a blocking `fexchange0` caller waiting for output forever (the `tst_hl2_tune_magnitude_replay` CI hang; `tst_wdsp_drain_timeout_flush` holds the worker so the flush is certain to be late, and holds the drain between its two flags through `dsplock.c`'s test-only `WdspTestDrainHook`, off by default: one pointer test). A drain that completes inside 100 ms, or that starts on a channel not exchanging, behaves as upstream. Drain timing only; no DSP algorithm, constant or default changes. |
+ | Exchange order | `iobuffs.c` | `dexchange` copies the worker's input chunk out of `r1` before it releases `Sem_OutReady`, not after (2026-10-01). Upstream, and Thetis's `wdsp/iobuffs.c`, release first: a worker preempted between the release and the copy let `fexchange0`'s caller run a chunk ahead, and its next input copy overwrote the head of the chunk the worker had not read (a phase jump and a spike; on TX the Leveler and ALC then duck). `dexchange` serves every channel, RX and TX. Every upstream line is kept verbatim; only their order changed. `fexchange0` and `fexchange2` take `Sem_OutReady` only after writing their own input, and `dexchange` is the only place that releases it, so no other exchange path has the same order. `dexchange` also calls `dsplock.c`'s test-only `WdspTestExchangeHook` after the release (off by default: one pointer test). No DSP algorithm, constant or default changes. |
++| Audio inspector and EQ spectrum | `RXA.c`, `eq.c`, `siphon.c/.h` | NereusSDR adds on-demand receive peak measurements, RX EQ profile and placement controls, and locked snapshots of the existing audio taps. The NR reading precedes optional late EQ. The output scan uses the output buffer size. Analyzer mode captures a requested frame alongside the original spectrum dispatch. A meter-only read requests no sample copy. |
+ | Slow NR call timing | `RXA.c`, `nnr.c`, `nnr.h` | `xrxa` brackets each of its two noise-reduction stage groups (`xanr`, `xemnr`, `xnnr`, `xrnnr`, `xsbnr` at position 0, and again at position 1) with `dsplock.c`'s `WdspNrCallStart` / `WdspNrCallEnd`, which read the monotonic clock and count a group call that ran a stage and took longer than 50 ms per channel (2026-10-22). Before the group, `rxa_nr_stages` reads which stages run at that position (each stage's `run` and `position`, and `nnr.c`'s `nnr_log_stage` for the NNR model running); `nnr_log_state` read before and after the group tells a call in which the worker applied an NNR limit, and `rxa_nr_limit_bits` names the model before and after it. The stages, their order, their arguments and every upstream line are unchanged; the brackets and helpers are added lines. Measurement only; no DSP algorithm, constant or default changes. |
+ | Non-finite meter samples | `meter.c` | `xmeter` leaves a non-finite sample out of the meter's average and peak (2026-10-23). Upstream (WDSP 2.10 and Thetis v2.10.3.15 alike) adds it, so one NaN or infinite sample holds both at NaN or infinity until the meter is flushed, and `mlog10` reads that value as about 3082 to 3084 dB: a receiver whose output carried a short non-finite burst showed a pegged S-meter of about +3086 dBm on an ANAN-G2E. A skipped sample still decays the average and the peak, as a zero sample would, so Average mode falls through a non-finite stretch instead of freezing on its last reading. Finite samples are handled exactly as upstream, bit for bit. |
+ | NNR runtime limit | `nnr.c`, `nnr_compat.h` | `RequestRXANNRLimit` stores a limit request (0 none, 1 standard model only, 2 off) with `InterlockedExchange` and never takes `csDSP`. `xnnr` reads it with one atomic load per call and, when it differs from the applied limit, the worker applies it under the `csDSP` it already holds, using the steps the locked setters use (`setModel_nnr`, `flush_nnr`, `RXAbp1Check`/`RXAbp1Set`). `SetRXANNRRun`, `ConfigureRXANNR` and `SetRXANNRModel` apply a pending request first. The request's two stores are separate, so a request the worker sees before its owner channel stays pending until the owner is visible; the bandpass update is never skipped. `SetRXANNRModel` records the caller's model as the requested model and runs the model the limit allows, as `ConfigureRXANNR` does. The caller's accepted model and run request are kept (`requested_model`, `requested_run`) and return when the limit is cleared; `NNRRuntimeStatus` reports the accepted model, the model running (`active_model_slot`), the applied `limit` and `requested_run`. Runtime limit only; no DSP algorithm, constant or default changes (R-R3-40). |
+@@ -352,8 +351,8 @@ source descriptions above retain the detailed lineage and license context.
+ | `third_party/wdsp/src/sender.h` | TAPR WDSP 2.10 @b02d5bac, Source/sender.h | Pinned file, byte-identical. |
+ | `third_party/wdsp/src/shift.c` | TAPR WDSP 2.10 @b02d5bac, Source/shift.c | Pinned file, byte-identical. |
+ | `third_party/wdsp/src/shift.h` | TAPR WDSP 2.10 @b02d5bac, Source/shift.h | Pinned file, byte-identical. |
+-| `third_party/wdsp/src/siphon.c` | TAPR WDSP 2.10 @b02d5bac, Source/siphon.c | Pinned file, byte-identical. |
+-| `third_party/wdsp/src/siphon.h` | TAPR WDSP 2.10 @b02d5bac, Source/siphon.h | Pinned file, byte-identical. |
++| `third_party/wdsp/src/siphon.c` | TAPR WDSP 2.10 @b02d5bac, Source/siphon.c | Pinned file with reviewed downstream changes. See the audio inspector and EQ spectrum entry above. |
++| `third_party/wdsp/src/siphon.h` | TAPR WDSP 2.10 @b02d5bac, Source/siphon.h | Pinned file with reviewed downstream changes. See the audio inspector and EQ spectrum entry above. |
+ | `third_party/wdsp/src/slew.c` | TAPR WDSP 2.10 @b02d5bac, Source/slew.c | Pinned file, byte-identical. |
+ | `third_party/wdsp/src/slew.h` | TAPR WDSP 2.10 @b02d5bac, Source/slew.h | Pinned file, byte-identical. |
+ | `third_party/wdsp/src/snb.c` | TAPR WDSP 2.10 @b02d5bac, Source/snb.c | Pinned file with reviewed downstream changes; see the integration inventory above. |
+diff --git a/packaging/macos/hal-installer.sh b/packaging/macos/hal-installer.sh
+index ce5850034..17d61a89a 100755
+--- a/packaging/macos/hal-installer.sh
++++ b/packaging/macos/hal-installer.sh
+@@ -10,6 +10,8 @@ set -euo pipefail
+ # Ported from AetherSDR's packaging/macos/build-installer.sh.
+ # 2026-10-12: J.J. Boyd / OpenAI Codex: reject stale VAX factory metadata
+ # in source, reused bundles, staging and the extracted component payload.
++# 2026-12-12: J.J. Boyd / OpenAI Codex: use the staged driver identity for
++# the initial VAX install choice.
+ 
+ BUILD_DIR="${1:-build}"
+ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+@@ -82,7 +84,29 @@ else
+     exit 1
+ fi
+ 
+-python3 "$VAX_VALIDATOR" --plist "${PKG_DIR}/hal/NereusSDRVAX.driver/Contents/Info.plist"
++VAX_PLIST="${PKG_DIR}/hal/NereusSDRVAX.driver/Contents/Info.plist"
++python3 "$VAX_VALIDATOR" --plist "$VAX_PLIST"
++
++# The validator has checked that there is exactly one factory and type.
++# Export the validated bundle identity as a JavaScript object literal.
++VAX_DRIVER_IDENTITY="$(python3 - "$VAX_PLIST" <<'PY'
++import json
++import plistlib
++import sys
++
++with open(sys.argv[1], "rb") as plist:
++    metadata = plistlib.load(plist)
++factory_uuid, factory_function = next(iter(metadata["CFPlugInFactories"].items()))
++print(json.dumps({
++    "version": metadata["CFBundleShortVersionString"],
++    "build": metadata["CFBundleVersion"],
++    "bundleIdentifier": metadata["CFBundleIdentifier"],
++    "factoryUUID": factory_uuid,
++    "factoryFunction": factory_function,
++    "typeUUID": next(iter(metadata["CFPlugInTypes"])),
++}))
++PY
++)"
+ 
+ # 3. Install postinstall script (standalone file; see hal-postinstall.sh)
+ cp "${SCRIPT_DIR}/hal-postinstall.sh" "${PKG_DIR}/scripts/postinstall"
+@@ -114,22 +138,45 @@ cat > "${PKG_DIR}/Distribution.xml" << DISTXML
+ <installer-gui-script minSpecVersion="2">
+     <title>NereusSDR ${VERSION}</title>
+     <welcome file="welcome.html"/>
+-    <options customize="allow" require-scripts="false"/>
++    <options customize="allow" require-scripts="true"/>
+ 
+-    <script>
++    <script><![CDATA[
+     function vaxDriverInstalled() {
+         return system.files.fileExistsAtPath('/Library/Audio/Plug-Ins/HAL/NereusSDRVAX.driver');
+     }
++    function hasOnlyKey(dictionary, expectedKey) {
++        if (!dictionary || typeof dictionary !== 'object' || typeof dictionary[expectedKey] === 'undefined') {
++            return false;
++        }
++        // Installer's plist dictionaries also expose inherited properties.
++        for (var key in dictionary) {
++            if (key !== expectedKey && Object.prototype.hasOwnProperty.call(dictionary, key)) {
++                return false;
++            }
++        }
++        return true;
++    }
+     function vaxDriverNeedsUpdate() {
+-        // Always offer update if installed version differs
++        var bundled = ${VAX_DRIVER_IDENTITY};
+         var plist = system.files.plistAtPath('/Library/Audio/Plug-Ins/HAL/NereusSDRVAX.driver/Contents/Info.plist');
+-        if (plist) {
+-            var installed = plist['CFBundleShortVersionString'] || '0';
+-            return (installed !== '${VERSION}');
++        if (!plist || plist['CFBundleShortVersionString'] !== bundled.version ||
++            plist['CFBundleVersion'] !== bundled.build || plist['CFBundleIdentifier'] !== bundled.bundleIdentifier) {
++            return true;
+         }
+-        return true;
++
++        // The historical factory UUID also shipped as driver 0.1.0 build 1.
++        var factories = plist['CFPlugInFactories'];
++        var types = plist['CFPlugInTypes'];
++        if (!hasOnlyKey(factories, bundled.factoryUUID) ||
++            factories[bundled.factoryUUID] !== bundled.factoryFunction ||
++            !hasOnlyKey(types, bundled.typeUUID)) {
++            return true;
++        }
++        var registeredFactories = types[bundled.typeUUID];
++        return Object.prototype.toString.call(registeredFactories) !== '[object Array]' ||
++            registeredFactories.length !== 1 || registeredFactories[0] !== bundled.factoryUUID;
+     }
+-    </script>
++    ]]></script>
+ 
+     <choices-outline>
+         <line choice="app"/>
+@@ -142,9 +189,8 @@ cat > "${PKG_DIR}/Distribution.xml" << DISTXML
+     </choice>
+ 
+     <choice id="vax" title="VAX Virtual Audio Driver"
+-            description="Virtual audio devices for digital mode apps (WSJT-X, fldigi, etc.). Uncheck if already installed."
+-            selected="!vaxDriverInstalled() || vaxDriverNeedsUpdate()"
+-            tooltip="Currently installed: will skip unless a newer version is available">
++            description="Virtual audio devices for digital mode apps (WSJT-X, fldigi, etc.). The installer skips a matching driver by default."
++            start_selected="!vaxDriverInstalled() || vaxDriverNeedsUpdate()">
+         <pkg-ref id="com.nereussdr.vax"/>
+     </choice>
+ 
+@@ -164,7 +210,7 @@ cat > "${PKG_DIR}/resources/welcome.html" << 'WELCOME'
+ <li><b>NereusSDR.app</b> &mdash; the main application</li>
+ <li><b>VAX Virtual Audio Driver</b> &mdash; creates virtual audio devices for digital mode apps (WSJT-X, fldigi, VARA, etc.)</li>
+ </ul>
+-<p>After installation, the CoreAudio daemon will restart automatically to register the new audio devices.</p>
++<p>Installing or updating the VAX driver restarts CoreAudio to register the virtual audio devices.</p>
+ </body></html>
+ WELCOME
+ 
+diff --git a/packaging/nereusd.service.in b/packaging/nereusd.service.in
+index fd87233c9..cb613e564 100644
+--- a/packaging/nereusd.service.in
++++ b/packaging/nereusd.service.in
+@@ -169,6 +169,19 @@ UMask=0077
+ # component does not ship it and it is not set here, because the group's
+ # name differs between distros (dialout on Debian and Fedora, uucp on
+ # Arch), and a group that does not exist stops the unit from starting.
++#
++# Optional USB BCD adapter: libftdi opens /dev/bus/usb directly, even to
++# read serial numbers. dialout alone does not grant access. If used, give
++# an existing, dedicated group access only to the selected USB device.
++# Example /etc/udev/rules.d/70-nereusd-bcd.rules, replacing all three
++# placeholders with the exact values from the adapter's USB attributes:
++# SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="VENDOR", ATTR{idProduct}=="PRODUCT", ATTR{serial}=="SERIAL", GROUP="nereus-bcd", MODE="0660"
++# Example /etc/systemd/system/nereusd.service.d/bcd.conf after provisioning
++# that group:
++# [Service]
++# SupplementaryGroups=nereus-bcd
++# Reload rules and reconnect the adapter. Reload the service manager and
++# restart this service when the station is idle to apply group changes.
+ LimitRTPRIO=99
+ 
+ # --- Signal processing priority (R-R3-41) --------------------------------
 diff --git a/packaging/station-image/build-trixie-deb.sh b/packaging/station-image/build-trixie-deb.sh
-index 49b8a5ea5..4f7208b96 100755
+index 72514b7d6..4f7208b96 100755
 --- a/packaging/station-image/build-trixie-deb.sh
 +++ b/packaging/station-image/build-trixie-deb.sh
+@@ -16,7 +16,7 @@ apt-get install -y --no-install-recommends \
+     ca-certificates cmake ninja-build pkg-config build-essential \
+     qt6-base-dev qt6-multimedia-dev qt6-base-private-dev \
+     qt6-shadertools-dev qt6-svg-dev qt6-websockets-dev qt6-serialport-dev \
+-    libfftw3-dev libmp3lame-dev libssl-dev libasound2-dev libjack-jackd2-dev \
++    libftdi1-dev libusb-1.0-0-dev libfftw3-dev libmp3lame-dev libssl-dev libasound2-dev libjack-jackd2-dev \
+     libpipewire-0.3-dev libpulse-dev libgl1-mesa-dev libxkbcommon-dev \
+     autoconf automake libtool wget git python3
+ 
+@@ -43,7 +43,7 @@ test -s station-output/dfnr-provenance.json
+ # DFNR's locked source build used generic AArch64; require CMake to use it.
+ cmake -S . -B /tmp/nereus-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+     -DCMAKE_INSTALL_PREFIX=/usr -DNEREUS_GPU_SPECTRUM=OFF \
+-    -DENABLE_DFNR=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DNEREUS_REQUIRE_SERIALPORT=ON \
++    -DENABLE_DFNR=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DNEREUS_REQUIRE_SERIALPORT=ON -DNEREUS_REQUIRE_FTDI=ON \
+     -DCMAKE_C_FLAGS='-march=armv8-a' \
+     -DCMAKE_CXX_FLAGS='-march=armv8-a'
+ python3 - <<'PY'
 @@ -52,8 +52,6 @@ from pathlib import Path
  commands = json.loads(Path('/tmp/nereus-build/compile_commands.json').read_text())
  assert any('DeepFilterFilter.cpp' in item['file'] and '-DHAVE_DFNR' in item['command']
@@ -13999,11 +14538,42 @@ index 49b8a5ea5..4f7208b96 100755
  PY
  cmake --build /tmp/nereus-build --target nereusd -j2
  test -x /tmp/nereus-build/nereusd
+diff --git a/packaging/station-image/verify-package.sh b/packaging/station-image/verify-package.sh
+index 65e7bcd6b..554eb2351 100755
+--- a/packaging/station-image/verify-package.sh
++++ b/packaging/station-image/verify-package.sh
+@@ -15,6 +15,10 @@ case "$deps" in
+     *libc6*libqt6*|*libqt6*libc6*) ;;
+     *) echo 'Package lacks expected libc6/Qt6 dependencies' >&2; exit 1 ;;
+ esac
++case "$deps" in
++    *libftdi1-2*) ;;
++    *) echo 'Package lacks the libftdi1-2 dependency (USB BCD output)' >&2; exit 1 ;;
++esac
+ # MP3 recordings: the Core links LAME (build-trixie-deb.sh checks the define).
+ case "$deps" in
+     *libmp3lame0*) ;;
 diff --git a/packaging/third-party-licenses/README.md b/packaging/third-party-licenses/README.md
-index 4c6a3f5e8..03a0411a1 100644
+index 1bac384fe..03a0411a1 100644
 --- a/packaging/third-party-licenses/README.md
 +++ b/packaging/third-party-licenses/README.md
-@@ -117,7 +117,7 @@ above, with its text, if it ships.
+@@ -36,6 +36,7 @@ directory alongside NereusSDR's own `LICENSE`.
+ | hidapi 0.15.0 | USB tuning knobs and controllers in the desktop app (not in the Core), under its BSD-style license choice | BSD-style | `hidapi.txt` | `hidapi.txt` |
+ | libsodium 1.0.22 | the cryptography under the pairing code's key exchange (password hashing, the exchange's curve arithmetic, the confirmation boxes), in the desktop, the Core, and the iPhone and iPad app | ISC | `libsodium.txt`, `libsodium-notices.txt` | `libsodium.txt` |
+ | SPAKE2+EE (spake2-ee fd3ea61f) | the pairing code's key exchange, in the desktop, the Core, and the iPhone and iPad app | BSD-2-Clause | `spake2-ee.txt` | `spake2-ee.txt` |
++| libftdi1 and libusb | USB BCD band data on macOS and Linux | LGPL-2.1-only and LGPL-2.1-or-later | `ftdi.txt` | `LGPLv2.1.txt` |
+ | LAME (libmp3lame) | MP3 encoding of recordings on the Core, linked as a shared library | LGPL-2.0-or-later, used under LGPL-2.1 | `lame.txt` | `LGPLv2.1.txt` |
+ | minimp3 a2ad968c | MP3 decoding of recordings and voice keyer messages on the Core | CC0-1.0 (public domain dedication) | `minimp3.txt` | `minimp3.txt` |
+ 
+@@ -98,6 +99,7 @@ directory, or when a text file here is named by no row.
+ | libsrtp (iPhone and iPad app) | `ios/NereusKit/Sources/CSrtp`, written by `ios/scripts/vendor-sources.sh libsrtp` | 24b3bf8f19b6f5ab4cd2bcceb4f4064efca86fd5 | the iPhone and iPad app | `libsrtp.txt`, `libsrtp-notices.txt` |
+ | usrsctp (iPhone and iPad app) | `ios/NereusKit/Sources/CUsrsctp`, written by `ios/scripts/vendor-sources.sh usrsctp` | fec583d54493f879d2ae44a743423bf8a04371ab | the iPhone and iPad app | `usrsctp.txt`, `usrsctp-notices.txt` |
+ | plog (iPhone and iPad app) | `ios/NereusKit/Sources/CPlog`, written by `ios/scripts/vendor-sources.sh plog` | 94899e0b926ac1b0f4750bfbd495167b4a6ae9ef | the iPhone and iPad app | `plog.txt` |
++| libftdi1 and libusb | Linux distribution libraries, macOS shared libraries built by `scripts/ci/macos-ftdi.sh` | system packages on Linux, 1.5 and 1.0.30 on macOS | desktop packages and the Core | `ftdi.txt` |
+ | LAME (libmp3lame) | system package on Linux (libmp3lame-dev; runtime libmp3lame0); Homebrew `lame` on macOS (the Intel macOS release builds LAME 3.100 from the SourceForge source tarball, unchanged but for Homebrew's one symbol-list fix); on Windows LAME 3.100 built by the release workflow from the same source tarball with the MSYS2 MinGW toolchain, without its decoder (code unchanged; the decoder's names and lame_init_old left out of the symbol list), staged in `third_party/lame` (header, `libmp3lame-0.dll` and an import library made from its exports) | the system or Homebrew package; 3.100 where built from source | desktop packages and the Core | `lame.txt` |
+ | minimp3 | `third_party/minimp3`, `minimp3.h`, `minimp3_ex.h` and `LICENSE` unchanged (hashes in `third_party/minimp3/VERSION.txt`) | a2ad968c94819fb98589cca8026e0a57958c963c | desktop packages and the Core | `minimp3.txt` |
+ | Mbed TLS (iPhone and iPad app) | `ios/NereusKit/Sources/CMbedTLS`, written by `ios/scripts/vendor-sources.sh mbedtls` | v3.6.7 | the iPhone and iPad app | `mbedtls.txt` |
+@@ -115,7 +117,7 @@ above, with its text, if it ships.
  | linuxdeploy with its Qt plugin (Linux AppImage) | Qt libraries and plugins, and every other shared library the programs need that is not on linuxdeploy's exclude list, for example FFTW, OpenSSL, the PipeWire client library and the ICU libraries of the Qt install | confirm on the next release build |
  | macdeployqt (macOS app) | Qt frameworks and plugins, and every other non-system library the app links, for example FFTW and OpenSSL, plus the libraries Homebrew's Qt depends on for the Apple Silicon build | confirm on the next release build |
  | windeployqt (Windows) | Qt libraries and plugins | confirm on the next release build |
@@ -14012,7 +14582,7 @@ index 4c6a3f5e8..03a0411a1 100644
  
  ## Notices inside the compiled sources
  
-@@ -257,10 +257,6 @@ the §6(b) fallback.
+@@ -255,10 +257,6 @@ the §6(b) fallback.
  - libsodium (ISC) and SPAKE2+EE (BSD-2-Clause): permissive dependencies
    whose full notices are reproduced here; both are also licences the
    iPhone and iPad app may bundle.
@@ -14023,7 +14593,7 @@ index 4c6a3f5e8..03a0411a1 100644
  
  ## File inventory
  
-@@ -318,8 +314,6 @@ the §6(b) fallback.
+@@ -316,8 +314,6 @@ the §6(b) fallback.
  - `libsrtp-notices.txt` notices in the libsrtp sources NereusSDR compiles
  - `deepfilternet-crates.txt` licences and notices of the Rust crates in the DeepFilterNet library
  - `libsodium-notices.txt` notices in the libsodium sources NereusSDR compiles, public-domain and CC0 dedications included
@@ -14078,6 +14648,37 @@ index d88487d39..04e1fb9a5 100644
  Licence: MIT OR Apache-2.0
  Source: crates.io
  
+diff --git a/packaging/third-party-licenses/ftdi.txt b/packaging/third-party-licenses/ftdi.txt
+new file mode 100644
+index 000000000..8c535e786
+--- /dev/null
++++ b/packaging/third-party-licenses/ftdi.txt
+@@ -0,0 +1,25 @@
++USB BCD band output on macOS and Linux
++
++libftdi1 C library
++Copyright (C) 2003-2020 by Intra2net AG and the libftdi developers
++License LGPL-2.1-only (libftdi1 1.5, src/ftdi.c and src/ftdi.h)
++https://www.intra2net.com/en/developer/libftdi/download/libftdi1-1.5.tar.bz2
++
++libusb
++Copyright © 2012-2023 Nathan Hjelm
++Copyright © 2007-2008 Daniel Drake
++Copyright © 2001 Johannes Erdfelt and the libusb contributors
++License LGPL-2.1-or-later (libusb/core.c)
++https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.tar.bz2
++
++The libraries are distributed without any warranty. See LGPLv2.1.txt
++for the full license and SOURCE-OFFER.txt for source availability.
++These are separate dynamically linked libraries. Users may replace
++them with modified versions with the same interfaces.
++
++macOS builds use the unmodified sources above. See scripts/ci/macos-ftdi.sh
++for the checksums, target architectures and build options. Linux AppImages
++include the Ubuntu shared libraries and their package copyright files in
++usr/share/doc. Debian packages depend on the system libraries.
++
++Windows uses the system FTDI D2XX driver. No FTDI driver DLL is shipped.
 diff --git a/packaging/windows/NereusSDR.wxs b/packaging/windows/NereusSDR.wxs
 new file mode 100644
 index 000000000..0d4a91574
@@ -122140,6 +122741,19 @@ index 000000000..816390bad
 +    si.Persist
 +    db.Commit
 +End Sub
+diff --git a/resources/cat/CommandContracts.json b/resources/cat/CommandContracts.json
+index b9020bd11..912fd1655 100644
+--- a/resources/cat/CommandContracts.json
++++ b/resources/cat/CommandContracts.json
+@@ -1457,7 +1457,7 @@
+   },
+   {
+     "code": "ZZZB",
+-    "outcome": "Unavailable",
++    "outcome": "Adapted",
+     "family": "Zero beat",
+     "suffixKind": "Numeric",
+     "precedence": "SetFirst"
 diff --git a/resources/setup/dsp.json b/resources/setup/dsp.json
 index ef2044192..609d44208 100644
 --- a/resources/setup/dsp.json
@@ -122169,6 +122783,224 @@ index ef2044192..609d44208 100644
              }
            ]
          },
+diff --git a/scripts/ci/macos-ftdi.sh b/scripts/ci/macos-ftdi.sh
+new file mode 100755
+index 000000000..ff77a21a5
+--- /dev/null
++++ b/scripts/ci/macos-ftdi.sh
+@@ -0,0 +1,42 @@
++#!/usr/bin/env bash
++# Build only the two shared C libraries for the target architecture. Both
++# release rows run on Apple Silicon, so Homebrew's binaries cannot serve Intel.
++# Source pins match the libusb 1.0.30 and libftdi 1.5 Homebrew formulas.
++set -euo pipefail
++
++arch=${1:?target architecture}
++minimum=${2:?minimum macOS version}
++prefix=${3:?absolute installation prefix}
++case "$arch" in arm64|x86_64) ;; *) exit 2 ;; esac
++case "$prefix" in /*) ;; *) exit 2 ;; esac
++mkdir -p "$prefix/src"
++cd "$prefix/src"
++
++curl -fsSL --retry 3 https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.tar.bz2 -o libusb.tar.bz2
++echo 'fea36f34f9156400209595e300840767ab1a385ede1dc7ee893015aea9c6dbaf  libusb.tar.bz2' | shasum -a 256 -c -
++tar xjf libusb.tar.bz2
++(
++    cd libusb-1.0.30
++    flags="-arch $arch -mmacosx-version-min=$minimum"
++    # New SDKs advertise pipe2, which is absent at both deployment floors.
++    # libusb's events_posix.c selects its compatible pipe() path without it.
++    ac_cv_func_pipe2=no CFLAGS="$flags -O2" LDFLAGS="$flags" ./configure --prefix="$prefix" \
++        --build="$(uname -m)-apple-darwin" --host="$arch-apple-darwin" --disable-static
++    make -j3
++    make install
++)
++lipo "$prefix/lib/libusb-1.0.0.dylib" -verify_arch "$arch"
++
++curl -fsSL --retry 3 https://www.intra2net.com/en/developer/libftdi/download/libftdi1-1.5.tar.bz2 -o libftdi.tar.bz2
++echo '7c7091e9c86196148bd41177b4590dccb1510bfe6cea5bf7407ff194482eb049  libftdi.tar.bz2' | shasum -a 256 -c -
++tar xjf libftdi.tar.bz2
++cmake -S libftdi1-1.5 -B build -G Ninja \
++    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release \
++    -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_NAME_DIR="$prefix/lib" \
++    -DCMAKE_OSX_ARCHITECTURES="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET="$minimum" \
++    -DLIBUSB_INCLUDE_DIR="$prefix/include/libusb-1.0" -DLIBUSB_LIBRARIES="$prefix/lib/libusb-1.0.dylib" \
++    -DSTATICLIBS=OFF -DFTDI_EEPROM=OFF -DEXAMPLES=OFF
++cmake --build build -j3
++cmake --install build
++lipo "$prefix/lib/libftdi1.2.dylib" -verify_arch "$arch"
++PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" pkg-config --exists 'libftdi1 >= 1.5' libusb-1.0
+diff --git a/scripts/test_vax_factory_identity.py b/scripts/test_vax_factory_identity.py
+index 5c92c1806..c52b8debf 100644
+--- a/scripts/test_vax_factory_identity.py
++++ b/scripts/test_vax_factory_identity.py
+@@ -1,9 +1,10 @@
+ #!/usr/bin/env python3
+-"""Offline VAX registration and package-gate regression tests.
++"""Offline VAX registration, package-gate and installer-choice regression tests.
+ 
+ NereusSDR-original; no code ported.
+ 2026-10-12: J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+ """
++import json
+ import os
+ from pathlib import Path
+ import plistlib
+@@ -13,6 +14,7 @@ import sys
+ import tempfile
+ import unittest
+ from unittest import mock
++import xml.etree.ElementTree as ET
+ 
+ import verify_vax_factory as validator
+ 
+@@ -22,6 +24,8 @@ APPROVED = "42B0B248-3FF0-4993-AB3A-39210FC08B3C"
+ # Longpath hal-plugin/Info.plist:26,33 [@551576e]; historical Nereus collision.
+ LEGACY = "F58308D0-1ABD-4D44-845B-F308A64CDA16"
+ PLUGIN_TYPE = "443ABAB8-E7B3-491A-B985-BEB9187030DB"
++APP_VERSION = "2026.12.0"
++NODE = shutil.which("node")
+ 
+ 
+ def metadata(factory=APPROVED):
+@@ -280,7 +284,7 @@ class InstallerGateTests(unittest.TestCase):
+             for tool in ("cp", "cmake", "sysctl", "pkgbuild", "pkgutil", "productbuild"):
+                 path = mock_bin / tool; path.write_text(MOCK_TOOL); path.chmod(0o755)
+             events = root / "events.log"
+-            env = dict(os.environ, VERSION="2026.10.0", PKG_SUFFIX="offline",
++            env = dict(os.environ, VERSION=APP_VERSION, PKG_SUFFIX="offline",
+                        PATH=str(mock_bin) + os.pathsep + os.environ["PATH"], MOCK_EVENTS=str(events))
+             # Ambient mock flags cannot accidentally steer another case.
+             env.pop("MOCK_STALE_STAGE", None); env.pop("MOCK_STALE_PAYLOAD", None)
+@@ -291,13 +295,15 @@ class InstallerGateTests(unittest.TestCase):
+             result = subprocess.run(["bash", "packaging/macos/hal-installer.sh"], cwd=root,
+                                     env=env, capture_output=True, text=True, timeout=20)
+             actions = events.read_text().splitlines() if events.exists() else []
+-            staged = (root / "build/pkg-staging").exists()
+-            return result, actions, staged
++            staging = root / "build/pkg-staging"
++            distribution_file = staging / "Distribution.xml"
++            distribution = ET.parse(distribution_file).getroot() if distribution_file.exists() else None
++            return result, actions, staging.exists(), distribution
+ 
+     def test_fresh_primary_and_fallback_bundles_reach_product_gate(self):
+         for fallback in (False, True):
+             with self.subTest(fallback=fallback):
+-                result, actions, staged = self.run_installer(fallback=fallback)
++                result, actions, staged, distribution = self.run_installer(fallback=fallback)
+                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                 self.assertTrue(staged)
+                 self.assertEqual(actions.count("pkgutil"), 2)
+@@ -305,24 +311,96 @@ class InstallerGateTests(unittest.TestCase):
+                 self.assertLess(actions.index("pkgutil"), actions.index("productbuild"))
+                 self.assertEqual(actions[-1], "pkgutil")
+                 self.assertNotIn("cmake", actions); self.assertNotIn("sysctl", actions)
++                options = distribution.find("options")
++                self.assertEqual(options.get("customize"), "allow")
++                self.assertEqual(options.get("require-scripts"), "true")
++                vax_choice = distribution.find("choice[@id='vax']")
++                self.assertIn("start_selected", vax_choice.attrib)
++                self.assertNotIn("selected", vax_choice.attrib)
++                self.assertEqual(distribution.find("pkg-ref[@id='com.nereussdr.vax']").get("version"),
++                                 APP_VERSION)
++
++    @unittest.skipUnless(NODE, "Node.js is required to execute the Installer JavaScript")
++    def test_initial_choice_compares_bundle_not_product_version(self):
++        result, _, _, distribution = self.run_installer()
++        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
++        cases = [
++            ("absent", False, None, True),
++            ("unreadable plist", True, None, True),
++            ("invalid plist", True, ["not a dictionary"], True),
++            ("missing build", True, {key: value for key, value in metadata().items()
++                                     if key != "CFBundleVersion"}, True),
++            ("stale version", True, dict(metadata(), CFBundleShortVersionString="0.0.9"), True),
++            ("stale build", True, dict(metadata(), CFBundleVersion="0"), True),
++            ("product version", True, dict(metadata(), CFBundleShortVersionString=APP_VERSION), True),
++            ("wrong identifier", True, dict(metadata(), CFBundleIdentifier="com.other.vax"), True),
++            ("legacy factory at the current version and build", True, metadata(LEGACY), True),
++            ("wrong factory symbol", True,
++             dict(metadata(), CFPlugInFactories={APPROVED: "LongpathVAX_Create"}), True),
++            ("extra factory alias", True,
++             dict(metadata(), CFPlugInFactories={APPROVED: "NereusSDRVAX_Create",
++                                                LEGACY: "NereusSDRVAX_Create"}), True),
++            ("wrong factory type reference", True,
++             dict(metadata(), CFPlugInTypes={PLUGIN_TYPE: [LEGACY]}), True),
++            ("invalid factory type reference", True,
++             dict(metadata(), CFPlugInTypes={PLUGIN_TYPE: {"0": APPROVED, "length": 1}}), True),
++            ("extra factory type reference", True,
++             dict(metadata(), CFPlugInTypes={PLUGIN_TYPE: [APPROVED, LEGACY]}), True),
++            ("extra plugin type", True,
++             dict(metadata(), CFPlugInTypes={PLUGIN_TYPE: [APPROVED], LEGACY: [APPROVED]}), True),
++            ("current", True, metadata(), False),
++        ]
++        payload = {
++            "script": distribution.findtext("script"),
++            "selection": distribution.find("choice[@id='vax']").get("start_selected"),
++            "cases": cases,
++        }
++        result = subprocess.run([NODE, "-e", """
++const assert = require('assert');
++const vm = require('vm');
++const { script, selection, cases } = JSON.parse(require('fs').readFileSync(0, 'utf8'));
++const driver = '/Library/Audio/Plug-Ins/HAL/NereusSDRVAX.driver';
++for (const [name, present, plist, selected] of cases) {
++    for (const key of ['CFPlugInFactories', 'CFPlugInTypes']) {
++        if (plist && plist[key]) {
++            // The native plist bridge has inherited enumerable properties.
++            Object.setPrototypeOf(plist[key], { bridgeProperty: true });
++        }
++    }
++    const context = vm.createContext({ system: { files: {
++        fileExistsAtPath(path) {
++            assert.strictEqual(path, driver, name);
++            return present;
++        },
++        plistAtPath(path) {
++            assert.strictEqual(path, driver + '/Contents/Info.plist', name);
++            assert.ok(present, name);
++            return plist;
++        }
++    } } });
++    vm.runInContext(script, context);
++    assert.strictEqual(vm.runInContext(selection, context), selected, name);
++}
++"""], input=json.dumps(payload), capture_output=True, text=True, timeout=20)
++        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+ 
+     def test_stale_reused_primary_and_fallback_fail_before_staging(self):
+         for fallback in (False, True):
+             with self.subTest(fallback=fallback):
+-                result, actions, staged = self.run_installer(factory=LEGACY, fallback=fallback)
++                result, actions, staged, _ = self.run_installer(factory=LEGACY, fallback=fallback)
+                 self.assertNotEqual(result.returncode, 0)
+                 self.assertIn("approved Nereus factory", result.stderr)
+                 self.assertFalse(staged)
+                 self.assertEqual(actions, [])
+ 
+     def test_staged_drift_fails_before_component_build(self):
+-        result, actions, _ = self.run_installer(fault="MOCK_STALE_STAGE")
++        result, actions, _, _ = self.run_installer(fault="MOCK_STALE_STAGE")
+         self.assertNotEqual(result.returncode, 0)
+         self.assertIn("approved Nereus factory", result.stderr)
+         self.assertNotIn("pkgbuild", actions); self.assertNotIn("productbuild", actions)
+ 
+     def test_stale_final_product_payload_fails_before_success(self):
+-        result, actions, _ = self.run_installer(fault="MOCK_STALE_PRODUCT")
++        result, actions, _, _ = self.run_installer(fault="MOCK_STALE_PRODUCT")
+         self.assertNotEqual(result.returncode, 0)
+         self.assertIn("approved Nereus factory", result.stderr)
+         self.assertEqual(actions.count("pkgutil"), 2)
+@@ -330,7 +408,7 @@ class InstallerGateTests(unittest.TestCase):
+         self.assertNotIn("=== Installer created:", result.stdout)
+ 
+     def test_stale_actual_component_payload_fails_before_productbuild(self):
+-        result, actions, _ = self.run_installer(fault="MOCK_STALE_PAYLOAD")
++        result, actions, _, _ = self.run_installer(fault="MOCK_STALE_PAYLOAD")
+         self.assertNotEqual(result.returncode, 0)
+         self.assertIn("approved Nereus factory", result.stderr)
+         self.assertEqual(actions.count("pkgutil"), 1)
 diff --git a/scripts/verify-no-gui-dsp-access.py b/scripts/verify-no-gui-dsp-access.py
 index f9632b086..0ac430cff 100755
 --- a/scripts/verify-no-gui-dsp-access.py
@@ -122187,6 +123019,355 @@ index f9632b086..0ac430cff 100755
      # The TX applet's MON output pair (Speakers / Phones): this computer's
      # monitor routing, a window-scope setting, live in a remote window as
      # in a local one (R-R3-49, parity Task 2).
+diff --git a/scripts/windows/Nereusd-Control.cmd b/scripts/windows/Nereusd-Control.cmd
+new file mode 100644
+index 000000000..1df169a19
+--- /dev/null
++++ b/scripts/windows/Nereusd-Control.cmd
+@@ -0,0 +1,8 @@
++@echo off
++"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0Nereusd-Control.ps1" %*
++if errorlevel 1 (
++    echo.
++    echo Nereusd Control could not start or exited with an error.
++    pause
++    exit /b 1
++)
+diff --git a/scripts/windows/Nereusd-Control.ps1 b/scripts/windows/Nereusd-Control.ps1
+new file mode 100644
+index 000000000..676bad345
+--- /dev/null
++++ b/scripts/windows/Nereusd-Control.ps1
+@@ -0,0 +1,236 @@
++﻿#requires -Version 5.1
++param(
++    [string] $CoreExe = 'C:\HAM-RADIO\SDR\OpenHPSDR\NereusSDR\nereusd.exe',
++    [string] $Config = '',
++    [string] $Profile = ''
++)
++
++$ErrorActionPreference = 'Stop'
++Add-Type -AssemblyName System.Windows.Forms
++Add-Type -AssemblyName System.Drawing
++[System.Windows.Forms.Application]::EnableVisualStyles()
++
++$commands = @(
++    @{ Label='Core-Status'; Args=@('status'); Help='Zeigt Funkgerät, Fernzugriff, Kopplung und Statusseite des laufenden Cores.' }
++    @{ Label='Kopplung anzeigen'; Args=@('pairing','show'); Help='Zeigt den Kopplungsstatus und gegebenenfalls den aktuellen Code.' }
++    @{ Label='Kopplung öffnen'; Args=@('pairing','open'); Help='Öffnet die Kopplung für ein neues Gerät.' }
++    @{ Label='Kopplung schließen'; Args=@('pairing','close'); Help='Schließt ein erneut geöffnetes Kopplungsfenster.' }
++    @{ Label='Gekoppelte Geräte'; Args=@('devices'); Help='Zeigt Geräte, deren IDs und den letzten Kontakt an.' }
++    @{ Label='Gerät entfernen'; Args=@('devices','revoke'); Help='Entzieht dem gewählten Gerät den Zugriff.'; Device=$true
++       Confirm='Diesem Gerät den Zugriff entziehen und seine Verbindung trennen?' }
++    @{ Label='Altes Token stilllegen'; Args=@('token','retire'); Help='Legt das bisherige Zugriffstoken still.'
++       Confirm='Das alte Zugriffstoken stilllegen? Darüber angemeldete Clients werden getrennt.' }
++    @{ Label='Kopplungen zurücksetzen'; Args=@('reset','--unclaimed','--yes'); Help='Entfernt alle Geräte, deaktiviert das Token und öffnet die Kopplung.'
++       Confirm='Alle Geräte entfernen, alle Clients trennen und die Kopplung neu öffnen?' }
++    @{ Label='Funkgerät an Desktop zurückgeben'; Args=@('release'); Help='Fordert die Rückgabe des Funkgeräts vom Hintergrund-Core an.'
++       Confirm='Funkgerät an den Desktop zurückgeben? Der Core kann dabei seine Funkverbindung freigeben.' }
++    @{ Label='Programmversion'; Args=@('--version'); Help='Zeigt die Version der gewählten nereusd.exe.' }
++    @{ Label='Build-Information'; Args=@('--build-info'); Help='Zeigt Programmversion und Quellcode-Stand der gewählten EXE.' }
++    @{ Label='Kommandozeilenhilfe'; Args=@('--help'); Help='Zeigt Befehle und Startoptionen der gewählten EXE.' }
++)
++
++function New-CoreStartInfo {
++    param([string] $Executable, [string] $ConfigPath, [string] $ProfileName, [string[]] $CommandArgs)
++
++    if (!(Test-Path -LiteralPath $Executable -PathType Leaf) -or
++        [IO.Path]::GetFileName($Executable) -ine 'nereusd.exe') {
++        throw 'Wähle die vorhandene Datei nereusd.exe aus.'
++    }
++    if ($ConfigPath -and !(Test-Path -LiteralPath $ConfigPath -PathType Leaf)) {
++        throw 'Die angegebene Konfigurationsdatei existiert nicht.'
++    }
++    if ($ProfileName -and $ProfileName -notmatch '^[A-Za-z0-9_-]+$') {
++        throw 'Der Profilname darf Buchstaben, Ziffern, Bindestriche und Unterstriche enthalten.'
++    }
++    $start = [System.Diagnostics.ProcessStartInfo]::new()
++    $start.FileName = (Resolve-Path -LiteralPath $Executable).Path
++    $start.WorkingDirectory = [IO.Path]::GetDirectoryName($start.FileName)
++    $start.UseShellExecute = $false
++    $start.CreateNoWindow = $true
++    $start.RedirectStandardOutput = $true
++    $start.RedirectStandardError = $true
++    $start.StandardOutputEncoding = [Text.Encoding]::UTF8
++    $start.StandardErrorEncoding = [Text.Encoding]::UTF8
++    $coreArgs = @()
++    if ($ConfigPath) { $coreArgs += '--config', (Resolve-Path -LiteralPath $ConfigPath).Path }
++    if ($ProfileName) { $coreArgs += '--profile', $ProfileName }
++    $coreArgs += $CommandArgs
++    # Windows filenames cannot contain quotes. Profile names and command tokens are validated.
++    $start.Arguments = ($coreArgs | ForEach-Object { '"' + $_ + '"' }) -join ' '
++    return $start
++}
++
++$form = [Windows.Forms.Form]::new()
++$form.Text = 'NereusSDR Core-Verwaltung'
++$form.StartPosition = 'CenterScreen'
++$form.MinimumSize = [Drawing.Size]::new(700, 500)
++$form.ClientSize = [Drawing.Size]::new(840, 620)
++$form.Font = [Drawing.Font]::new('Segoe UI', 10)
++$form.BackColor = [Drawing.Color]::FromArgb(242, 245, 248)
++$form.AutoScaleMode = 'Dpi'
++
++$layout = [Windows.Forms.TableLayoutPanel]::new()
++$layout.Dock = 'Fill'
++$layout.Padding = [Windows.Forms.Padding]::new(20)
++$layout.ColumnCount = 1
++$layout.RowCount = 8
++foreach ($height in 42, 30, 106, 38, 40, 35, 29) {
++    [void]$layout.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute', $height))
++}
++[void]$layout.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent', 100))
++$form.Controls.Add($layout)
++
++function New-Label {
++    param([string] $Text)
++    $label = [Windows.Forms.Label]::new()
++    $label.Text = $Text
++    $label.Dock = 'Fill'
++    $label.TextAlign = 'MiddleLeft'
++    return $label
++}
++
++$heading = New-Label 'NereusSDR Core-Verwaltung'
++$heading.Font = [Drawing.Font]::new('Segoe UI', 17, [Drawing.FontStyle]::Bold)
++$layout.Controls.Add($heading, 0, 0)
++$layout.Controls.Add((New-Label 'Lokale Befehle für den laufenden nereusd-Core'), 0, 1)
++
++$target = [Windows.Forms.TableLayoutPanel]::new()
++$target.Dock = 'Fill'
++$target.ColumnCount = 3
++$target.RowCount = 3
++[void]$target.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Absolute', 125))
++[void]$target.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent', 100))
++[void]$target.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Absolute', 105))
++1..3 | ForEach-Object { [void]$target.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent', 33.33)) }
++$layout.Controls.Add($target, 0, 2)
++
++$exeField = [Windows.Forms.TextBox]::new()
++$exeField.Text = $CoreExe
++$confField = [Windows.Forms.TextBox]::new()
++$confField.Text = $Config
++$profileField = [Windows.Forms.TextBox]::new()
++$profileField.Text = $Profile
++
++function Add-TargetRow {
++    param([int] $Row, [string] $Label, $Field, [string] $Filter)
++    $target.Controls.Add((New-Label $Label), 0, $Row)
++    $Field.Dock = 'Fill'
++    $target.Controls.Add($Field, 1, $Row)
++    if ($Filter) {
++        $browse = [Windows.Forms.Button]::new()
++        $browse.Text = 'Auswählen…'
++        $browse.Dock = 'Fill'
++        $browse.Add_Click({
++            $dialog = [Windows.Forms.OpenFileDialog]::new()
++            try {
++                $dialog.Filter = $Filter
++                $dialog.CheckFileExists = $true
++                if ($dialog.ShowDialog($form) -eq 'OK') { $Field.Text = $dialog.FileName }
++            } finally { $dialog.Dispose() }
++        }.GetNewClosure())
++        $target.Controls.Add($browse, 2, $Row)
++    }
++}
++Add-TargetRow 0 'Core-Programm' $exeField 'NereusSDR Core (nereusd.exe)|nereusd.exe'
++Add-TargetRow 1 'Konfigurationsdatei' $confField 'Core-Konfiguration (*.conf)|*.conf|Alle Dateien (*.*)|*.*'
++Add-TargetRow 2 'Profil (optional)' $profileField ''
++
++$actions = [Windows.Forms.TableLayoutPanel]::new()
++$actions.Dock = 'Fill'
++$actions.ColumnCount = 2
++[void]$actions.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent', 100))
++[void]$actions.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Absolute', 120))
++$layout.Controls.Add($actions, 0, 3)
++$choice = [Windows.Forms.ComboBox]::new()
++$choice.DropDownStyle = 'DropDownList'
++$choice.Dock = 'Fill'
++foreach ($command in $commands) { [void]$choice.Items.Add($command.Label) }
++$actions.Controls.Add($choice, 0, 0)
++$run = [Windows.Forms.Button]::new()
++$run.Text = 'Ausführen'
++$run.Dock = 'Fill'
++$actions.Controls.Add($run, 1, 0)
++
++$description = New-Label ''
++$layout.Controls.Add($description, 0, 4)
++$device = [Windows.Forms.TextBox]::new()
++$device.Dock = 'Fill'
++$device.AccessibleName = 'Geräte-ID'
++$layout.Controls.Add($device, 0, 5)
++$result = New-Label 'Ausgabe'
++$layout.Controls.Add($result, 0, 6)
++$output = [Windows.Forms.TextBox]::new()
++$output.Dock = 'Fill'
++$output.Multiline = $true
++$output.ReadOnly = $true
++$output.ScrollBars = 'Both'
++$output.WordWrap = $false
++$output.Font = [Drawing.Font]::new('Consolas', 10)
++$output.AccessibleName = 'Befehlsausgabe'
++$layout.Controls.Add($output, 0, 7)
++
++$operation = @{ Process=$null; Out=$null; Err=$null }
++$timer = [Windows.Forms.Timer]::new()
++$timer.Interval = 100
++$choice.Add_SelectedIndexChanged({
++    $command = $commands[$choice.SelectedIndex]
++    $description.Text = $command.Help
++    $device.Visible = [bool]$command.Device
++})
++$choice.SelectedIndex = 0
++
++$run.Add_Click({
++    try {
++        $command = $commands[$choice.SelectedIndex]
++        $commandArgs = @($command.Args)
++        if ($command.Device) {
++            $id = $device.Text.Trim()
++            if ($id -notmatch '^[0-9A-Fa-f]{64}$') {
++                throw 'Kopiere die vollständige Geräte-ID aus „Gekoppelte Geräte“.'
++            }
++            $commandArgs += $id
++        }
++        $start = New-CoreStartInfo $exeField.Text.Trim() $confField.Text.Trim() $profileField.Text.Trim() $commandArgs
++        if ($command.Confirm -and [Windows.Forms.MessageBox]::Show(
++            $form, $command.Confirm, $command.Label, 'YesNo', 'Warning', 'Button2'
++        ) -ne 'Yes') { return }
++        $operation.Process = [Diagnostics.Process]::Start($start)
++        $operation.Out = $operation.Process.StandardOutput.ReadToEndAsync()
++        $operation.Err = $operation.Process.StandardError.ReadToEndAsync()
++        $output.Clear()
++        $result.Text = 'Läuft: nereusd ' + ($commandArgs -join ' ')
++        $run.Enabled = $false
++        $timer.Start()
++    } catch {
++        if ($operation.Process) { $operation.Process.Dispose() }
++        $operation.Process = $null
++        $result.Text = 'Befehl konnte nicht gestartet werden'
++        $output.Text = $_.Exception.Message
++        $run.Enabled = $true
++    }
++})
++$timer.Add_Tick({
++    $process = $operation.Process
++    if (!$process.HasExited -or !$operation.Out.IsCompleted -or !$operation.Err.IsCompleted) { return }
++    $timer.Stop()
++    try {
++        $parts = @($operation.Out.GetAwaiter().GetResult(), $operation.Err.GetAwaiter().GetResult())
++        $output.Text = (($parts | Where-Object { $_ } | ForEach-Object { $_.TrimEnd() }) -join "`r`n") -replace '\r?\n', "`r`n"
++        $result.Text = if ($process.ExitCode -eq 0) { 'Ausgabe · erfolgreich' } else { "Ausgabe · Exitcode $($process.ExitCode)" }
++    } catch {
++        $result.Text = 'Ausgabe konnte nicht gelesen werden'
++        $output.Text = $_.Exception.Message
++    } finally {
++        $process.Dispose()
++        $operation.Process = $null
++        $run.Enabled = $true
++    }
++})
++$form.AcceptButton = $run
++try {
++    [void]$form.ShowDialog()
++} finally {
++    $timer.Dispose()
++    if ($operation.Process) { $operation.Process.Dispose() }
++    $form.Dispose()
++}
+diff --git a/scripts/windows/Test-G2V2Panel.ps1 b/scripts/windows/Test-G2V2Panel.ps1
+new file mode 100644
+index 000000000..395385c25
+--- /dev/null
++++ b/scripts/windows/Test-G2V2Panel.ps1
+@@ -0,0 +1,87 @@
++# SPDX-License-Identifier: GPL-3.0-or-later
++<#
++.SYNOPSIS
++    Emulates the TCP identity and registration of a G2-V2 panel.
++.DESCRIPTION
++    Set Panel IP address in NereusSDR to this client's source IPv4 address.
++    By default the script only tests the handshake. Use -TuneSteps in receive
++    mode to check the VFO manually. The script sends no button or PTT events.
++#>
++[CmdletBinding()]
++param(
++    [Parameter(Mandatory)]
++    [ipaddress]$ServerAddress,
++    [ipaddress]$SourceAddress,
++    [ValidateRange(1, 65535)]
++    [int]$Port = 31001,
++    [ValidateRange(1, 3600)]
++    [int]$HoldSeconds = 10,
++    [ValidateRange(-999, 999)]
++    [int]$TuneSteps = 0
++)
++
++$ErrorActionPreference = 'Stop'
++$registration = '9f2b6c5a-4d7e-4c3b-9a21-3f8d0e6b12c4'
++$identity = 'ZZZS0501001;'
++$client = [Net.Sockets.TcpClient]::new($ServerAddress.AddressFamily)
++$encoding = [Text.Encoding]::ASCII
++
++try {
++    if ($SourceAddress) {
++        $client.Client.Bind([Net.IPEndPoint]::new($SourceAddress, 0))
++    }
++
++    try {
++        $connection = $client.ConnectAsync($ServerAddress, $Port)
++        $connected = $connection.Wait(3000)
++    } catch {
++        $cause = $_.Exception
++        while ($cause.InnerException) { $cause = $cause.InnerException }
++        throw "TCP connection to ${ServerAddress}:${Port} failed: $($cause.Message)"
++    }
++    if (!$connected) { throw "TCP connection to ${ServerAddress}:$Port timed out." }
++    Write-Output "TCP connected from $($client.Client.LocalEndPoint) to $($client.Client.RemoteEndPoint)"
++    $stream = $client.GetStream()
++    $stream.WriteTimeout = 3000
++    function Send-Frame([string]$frame) {
++        $bytes = $encoding.GetBytes($frame)
++        $stream.Write($bytes, 0, $bytes.Length)
++    }
++
++    # Saturn p2app sends the identity first and then registers the panel.
++    Send-Frame "${identity}ZZGA$registration;"
++    $clock = [Diagnostics.Stopwatch]::StartNew()
++    $deadline = 5000
++    $registered = $false
++    $buffer = ''
++    $bytes = [byte[]]::new(1024)
++    while ($clock.ElapsedMilliseconds -lt $deadline) {
++        if (!$client.Client.Poll(100000, [Net.Sockets.SelectMode]::SelectRead)) { continue }
++        $length = $stream.Read($bytes, 0, $bytes.Length)
++        if ($length -eq 0) { throw 'The listener closed the panel connection. Check the configured Panel IP and whether another panel is connected.' }
++        $buffer += $encoding.GetString($bytes, 0, $length)
++        if ($buffer.Length -gt 4096) { throw 'Unexpected CAT response length.' }
++        while (($end = $buffer.IndexOf(';')) -ge 0) {
++            $frame = $buffer.Substring(0, $end + 1)
++            $buffer = $buffer.Substring($end + 1)
++            Write-Output "RX $frame"
++            if ($frame -eq 'ZZZS;') { Send-Frame $identity }
++            if (!$registered -and $frame -eq "ZZGA$registration;") {
++                $registered = $true
++                Write-Output 'G2-V2 registration acknowledged. Emulated hardware 1, firmware 1.'
++                if ($TuneSteps) {
++                    $direction = if ($TuneSteps -gt 0) { 'U' } else { 'D' }
++                    $command = 'ZZZ{0}{1:000};' -f $direction, [Math]::Abs($TuneSteps)
++                    Send-Frame $command
++                    Write-Output "TX $command (check the receive VFO)"
++                }
++                $deadline = $clock.ElapsedMilliseconds + $HoldSeconds * 1000
++            }
++        }
++    }
++    if (!$registered) { throw 'No registration acknowledgement from the listener.' }
++    Send-Frame "ZZGR$registration;"
++    Write-Output 'G2-V2 panel disconnected.'
++} finally {
++    $client.Dispose()
++}
 diff --git a/scripts/windows/sync-upstream.ps1 b/scripts/windows/sync-upstream.ps1
 new file mode 100644
 index 000000000..03f79ce45

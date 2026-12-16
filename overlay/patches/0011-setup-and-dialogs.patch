@@ -1,3 +1,102 @@
+diff --git a/src/gui/setup/DisplaySetupPages.cpp b/src/gui/setup/DisplaySetupPages.cpp
+index 712ecbdca..102afe9db 100644
+--- a/src/gui/setup/DisplaySetupPages.cpp
++++ b/src/gui/setup/DisplaySetupPages.cpp
+@@ -7,6 +7,8 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
++//                 Issue #296, finish a pending FFT size edit on Setup close.
+ //   2026-12-05 - Issue #813: the bin-width cell is rate / FFT size; display
+ //                 decimation (pixel decimation, as in Thetis) no longer
+ //                 divides it. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+@@ -331,8 +333,9 @@ void SpectrumDefaultsPage::refreshFftSizingControls()
+     }
+ 
+     // One gate per control, from both reasons; the station's wins.
++    const bool canChooseSize = m_stationAvailable && fixed;
+     gateStationControls({m_fftSizingCombo}, m_stationAvailable, m_stationReason);
+-    gateStationControls({m_fftSizeSlider}, m_stationAvailable && fixed,
++    gateStationControls({m_fftSizeSlider}, canChooseSize,
+                         m_stationAvailable ? displayFftSizeHeldTip(sizing.mode)
+                                            : m_stationReason);
+     gateStationControls({m_hzPerBinTargetSpin}, m_stationAvailable && hzPerBin,
+@@ -340,10 +343,12 @@ void SpectrumDefaultsPage::refreshFftSizingControls()
+ 
+     // The slider: the stored size in Fixed, where it sets the size;
+     // otherwise the size running now. A size still being chosen stays.
+-    const bool sizeBeingChosen = fixed
++    // Losing the station's settings cancels the pending edit. A returning
++    // station must seed the slider from its own current value.
++    const bool sizeBeingChosen = canChooseSize
+         && (m_fftSizeSlider->isSliderDown()
+             || (m_fftSizeKeyTimer && m_fftSizeKeyTimer->isActive()));
+-    if (!fixed) {
++    if (!canChooseSize) {
+         if (m_fftSizeKeyTimer) { m_fftSizeKeyTimer->stop(); }
+         m_fftSizeReleasePending = false;
+     }
+@@ -431,13 +436,27 @@ void SpectrumDefaultsPage::showChosenFftSize(int position)
+     }
+ }
+ 
++void SpectrumDefaultsPage::finishFftSizeEdit()
++{
++    // Issue #296. A keyboard or groove step can still be waiting when Setup
++    // closes. A drag release or an elapsed timer has already applied its size.
++    if (!m_fftSizeKeyTimer->isActive()) { return; }
++    m_fftSizeKeyTimer->stop();
++    if (QCoreApplication::closingDown() || !m_stationAvailable
++        || !m_fftSizeSlider->isEnabled() || m_fftSizeSlider->isSliderDown()) {
++        return;
++    }
++    // Rechecks Fixed and uses the same station handler as the timer.
++    applyChosenFftSize();
++}
++
+ void SpectrumDefaultsPage::applyChosenFftSize()
+ {
+     if (!m_fftSizeSlider) { return; }
+     // The slider sets the size in the Fixed sizing mode only (design D38).
+     // In the other modes it is grayed and shows the running size, which is
+     // never a size to store.
+-    if (readDisplayFftSizingMode(AppSettings::instance())
++    if (!m_stationAvailable || readDisplayFftSizingMode(AppSettings::instance())
+         != ControlRanges::DisplayFftSizingMode::Fixed) {
+         refreshFftSizingControls();
+         return;
+@@ -4982,6 +5001,9 @@ void DisplayAssemblyPage::addFftSizingChooser(QWidget* source)
+     for (int index = 0; index < original->count(); ++index) {
+         auto* button = new QPushButton(original->itemText(index), holder);
+         button->setCheckable(true);
++        // A second click on the current mode leaves the combo unchanged,
++        // so it emits no index change to restore an unchecked button.
++        button->setAutoExclusive(true);
+         button->setStyleSheet(Style::buttonBaseStyle() + Style::blueCheckedStyle());
+         line->addWidget(button);
+         buttons.append(button);
+diff --git a/src/gui/setup/DisplaySetupPages.h b/src/gui/setup/DisplaySetupPages.h
+index d4149f323..2c32edaa3 100644
+--- a/src/gui/setup/DisplaySetupPages.h
++++ b/src/gui/setup/DisplaySetupPages.h
+@@ -9,6 +9,8 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
++//                 Issue #296, finish a pending FFT size edit on Setup close.
+ //   2026-10-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+ //                 Native Display assembly interfaces and coherent own-row presentation.
+ //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
+@@ -149,6 +151,7 @@ public:
+     // open. A change this page is making itself is skipped, and so is the
+     // size slider while it is held or its keyboard steps are still waiting.
+     void stationFftSettingsChanged() override;
++    void finishFftSizeEdit();
+ 
+     // What Reset to Smooth Defaults asks before it runs. The Setup
+     // description's row carries the same question (its `confirm`).
 diff --git a/src/gui/setup/DspSetupPages.cpp b/src/gui/setup/DspSetupPages.cpp
 index 1fa31f82a..b9164493d 100644
 --- a/src/gui/setup/DspSetupPages.cpp
@@ -51,10 +150,21 @@ index d8c860ac2..a68b41216 100644
      QComboBox*  m_rxLevelerMode{nullptr};
      QSpinBox*   m_rxLevelerTarget{nullptr};
 diff --git a/src/gui/setup/GeneralOptionsPage.cpp b/src/gui/setup/GeneralOptionsPage.cpp
-index 8b49b0b84..bd6401eeb 100644
+index a7c4dd57d..bd6401eeb 100644
 --- a/src/gui/setup/GeneralOptionsPage.cpp
 +++ b/src/gui/setup/GeneralOptionsPage.cpp
-@@ -151,11 +151,14 @@
+@@ -99,6 +99,10 @@
+ //   2026-11-06 - Band stack plan Task 12: the Region combo marks its edit, for
+ //                 the band stack's region prompt. J.J. Boyd (KG4VCF), AI-assisted
+ //                 via Anthropic Claude Code.
++//   2026-12-07 - Zero beat step 4: the "Zero Beat -  RIT" checkbox (Thetis
++//                 chkZeroBeatRIT) in the Options group, on the Core's
++//                 ZeroBeatRIT. Simo (IU3QEZ), AI-assisted via Anthropic Claude
++//                 Code.
+ // =================================================================
+ 
+ //=================================================================
+@@ -147,17 +151,21 @@
  //============================================================================================//
  
  #include "GeneralOptionsPage.h"
@@ -69,7 +179,34 @@ index 8b49b0b84..bd6401eeb 100644
  #include "core/PureSignal.h"
  #include "core/StepAttenuatorController.h"
  #include "core/StepAttenuatorFacade.h"
-@@ -349,6 +352,11 @@ GeneralOptionsPage::GeneralOptionsPage(RadioModel* model, QWidget* parent)
+ #include "core/session/IStationLink.h"
+ #include "core/session/StationCapabilities.h"
+ #include "core/settings/SettingsProxy.h"
++#include "core/ZeroBeatService.h"
+ #include "core/safety/BandPlanGuard.h"
+ 
+ #include <algorithm>
+@@ -268,6 +276,9 @@ GeneralOptionsPage::GeneralOptionsPage(RadioModel* model, QWidget* parent)
+                 syncPreventDifferentBandFromSetting();
+                 refreshPreventDifferentBandAvailability();
+             }
++            if (key.isEmpty() || key == QLatin1String(ZeroBeatService::kZeroBeatRitKey)) {
++                syncZeroBeatRitFromSetting();
++            }
+         };
+         connect(model, &RadioModel::stationSettingChanged, this, follow);
+         connect(model, &RadioModel::transmitGateSettingChanged, this, follow);
+@@ -288,6 +299,9 @@ GeneralOptionsPage::GeneralOptionsPage(RadioModel* model, QWidget* parent)
+                 syncPreventDifferentBandFromSetting();
+                 refreshPreventDifferentBandAvailability();
+             }
++            if (key == QLatin1String(ZeroBeatService::kZeroBeatRitKey)) {
++                syncZeroBeatRitFromSetting();
++            }
+         });
+     }
+ 
+@@ -338,6 +352,11 @@ GeneralOptionsPage::GeneralOptionsPage(RadioModel* model, QWidget* parent)
          syncFromFacade();
          applyRadioHardwareAvailability();
      }
@@ -81,7 +218,24 @@ index 8b49b0b84..bd6401eeb 100644
  }
  
  void GeneralOptionsPage::setStationSettingsAvailable(bool available, const QString& reason)
-@@ -922,6 +930,92 @@ void GeneralOptionsPage::buildOptionsGroup()
+@@ -443,6 +462,16 @@ void GeneralOptionsPage::syncPreventDifferentBandFromSetting()
+     m_chkPreventTXonDifferentBandToRX->setChecked(RadioModel::preventTxOnDifferentBandSetting());
+ }
+ 
++void GeneralOptionsPage::syncZeroBeatRitFromSetting()
++{
++    if (!m_chkZeroBeatRIT) { return; }
++    const QSignalBlocker blocked(m_chkZeroBeatRIT);
++    m_chkZeroBeatRIT->setChecked(
++        AppSettings::instance()
++            .value(QLatin1String(ZeroBeatService::kZeroBeatRitKey), QStringLiteral("False"))
++            .toString() == QLatin1String("True"));
++}
++
+ void GeneralOptionsPage::refreshPreventDifferentBandAvailability()
+ {
+     if (!m_chkPreventTXonDifferentBandToRX) { return; }
+@@ -901,6 +930,114 @@ void GeneralOptionsPage::buildOptionsGroup()
      });
      vbox->addWidget(m_chkPreventTXonDifferentBandToRX);
  
@@ -171,10 +325,32 @@ index 8b49b0b84..bd6401eeb 100644
 +    // TX/N does not touch MON: the monitor keeps whatever on/off position the
 +    // operator set, through the check and after it (Thetis behaviour).
 +
-     // Zero beat step 4. From Thetis setup.designer.cs:9774-9777 [v2.10.3.15]
-     // (chkZeroBeatRIT, text "Zero Beat -  RIT" with two spaces, verbatim),
-     // unchecked by default (console.cs:12165 [v2.10.3.15], zero_beat_rit =
-@@ -1061,6 +1155,23 @@ void GeneralOptionsPage::buildOptionsGroup()
++    // Zero beat step 4. From Thetis setup.designer.cs:9774-9777 [v2.10.3.15]
++    // (chkZeroBeatRIT, text "Zero Beat -  RIT" with two spaces, verbatim),
++    // unchecked by default (console.cs:12165 [v2.10.3.15], zero_beat_rit =
++    // false). Thetis has it in a "Miscellaneous" group; here in Options
++    // (IU3QEZ, 2026-12-07; for maintainer review). The Core's ZeroBeatService
++    // reads the key, a
++    // Station setting, so a remote window shows and changes the Core's.
++    m_chkZeroBeatRIT = new QCheckBox(tr("Zero Beat -  RIT"), group);
++    m_chkZeroBeatRIT->setObjectName(QStringLiteral("chkZeroBeatRIT"));
++    m_chkZeroBeatRIT->setToolTip(
++        tr("When checked, the zero beat function uses RIT instead of adjusting the VFO "
++                       "directly.  This leaves the transmit frequency alone."));
++    syncZeroBeatRitFromSetting();
++    connect(m_chkZeroBeatRIT, &QCheckBox::toggled, this, [](bool on) {
++        // From Thetis setup.cs:12099-12102 [v2.10.3.15]
++        // (chkZeroBeatRIT_CheckedChanged):
++        //   console.ZeroBeatRIT = chkZeroBeatRIT.Checked;
++        AppSettings::instance().setValue(QLatin1String(ZeroBeatService::kZeroBeatRitKey),
++                                         on ? QStringLiteral("True") : QStringLiteral("False"));
++    });
++    vbox->addWidget(m_chkZeroBeatRIT);
++
+     // ── Phase 3M-4 Task 11: PureSignal Info Bar checkboxes ─────────────────
+     //
+     // From Thetis setup.designer.cs:10567-10597 [v2.10.3.13] chkHideFeebackLevel:
+@@ -1018,6 +1155,23 @@ void GeneralOptionsPage::buildOptionsGroup()
          rateRow->addWidget(m_cpuMeterRateHz);
          rateRow->addStretch();
          vbox->addLayout(rateRow);
@@ -199,10 +375,28 @@ index 8b49b0b84..bd6401eeb 100644
  
      addContent(group);
 diff --git a/src/gui/setup/GeneralOptionsPage.h b/src/gui/setup/GeneralOptionsPage.h
-index 1984eb383..6d2967034 100644
+index 9b94c4b8c..6d2967034 100644
 --- a/src/gui/setup/GeneralOptionsPage.h
 +++ b/src/gui/setup/GeneralOptionsPage.h
-@@ -247,6 +247,12 @@ private:
+@@ -44,6 +44,9 @@
+ //   2026-10-08 - Rotor control plan Task 8: m_chkTurnBeamOnTune ("Turn the
+ //                 beam when I tune to a spot"). J.J. Boyd (KG4VCF),
+ //                 AI-assisted via Anthropic Claude Code.
++//   2026-12-07 - Zero beat step 4: m_chkZeroBeatRIT and
++//                 syncZeroBeatRitFromSetting. Simo (IU3QEZ), AI-assisted via
++//                 Anthropic Claude Code.
+ // =================================================================
+ 
+ //=================================================================
+@@ -182,6 +185,7 @@ private:
+     void refreshPreventDifferentBandAvailability();
+     bool preventDifferentBandEditAvailable();
+     void syncPreventDifferentBandFromSetting();
++    void syncZeroBeatRitFromSetting();
+     // The shared gate of the Core's transmit-gate settings: usable where the
+     // Core takes the change (this computer's own radio off the air with
+     // nobody else holding transmit, or a Core at `version` that permits
+@@ -243,6 +247,13 @@ private:
      // Options group
      // From Thetis setup.designer.cs:9050-9059 [v2.10.3.13] (grpGeneralOptions)
      QCheckBox* m_chkPreventTXonDifferentBandToRX{nullptr};
@@ -212,9 +406,30 @@ index 1984eb383..6d2967034 100644
 +    // Thetis's TX audio check (TX/N): runs the TX chain with no RF; the
 +    // console button in the TX applet mirrors this option.
 +    QCheckBox* m_chkTxAudioCheck{nullptr};
-     QCheckBox* m_chkZeroBeatRIT{nullptr};
++    QCheckBox* m_chkZeroBeatRIT{nullptr};
      QSpinBox*  m_cpuMeterRateHz{nullptr};
  
+     // Phase 3M-4 Task 11: PureSignal Info Bar checkboxes.
+diff --git a/src/gui/setup/GeneralSetupPages.cpp b/src/gui/setup/GeneralSetupPages.cpp
+index a41e1fdfe..4f858a493 100644
+--- a/src/gui/setup/GeneralSetupPages.cpp
++++ b/src/gui/setup/GeneralSetupPages.cpp
+@@ -192,7 +192,14 @@ NavigationPage::NavigationPage(RadioModel* model, QWidget* parent)
+     addSection(QStringLiteral("Tuning"));
+ 
+     auto* snapTune = addLabeledToggle(QStringLiteral("Snap click-tune to step"));
+-    snapTune->setEnabled(false);
++    snapTune->setChecked(AppSettings::instance()
++        .value(QStringLiteral("SnapClickTuneToStep"), true).toBool());
++    connect(snapTune, &QPushButton::toggled, this, [](bool on) {
++        auto& settings = AppSettings::instance();
++        settings.setValue(QStringLiteral("SnapClickTuneToStep"),
++                          on ? QStringLiteral("True") : QStringLiteral("False"));
++        settings.save();
++    });
+ 
+     auto* wheelOutside = addLabeledToggle(QStringLiteral("Wheel tunes outside spectral display"));
+     wheelOutside->setEnabled(false);
 diff --git a/src/gui/setup/HotKeySetupPages.cpp b/src/gui/setup/HotKeySetupPages.cpp
 index 6b6ecf98b..8a1d8f8a7 100644
 --- a/src/gui/setup/HotKeySetupPages.cpp
@@ -357,6 +572,873 @@ index 000000000..5a15aa45d
 +    QPushButton* m_exportButton{nullptr};
 +
 +    void buildUI();
++};
++
++} // namespace NereusSDR
+diff --git a/src/gui/setup/KnobsSetupPage.cpp b/src/gui/setup/KnobsSetupPage.cpp
+index 3ef63b227..6e02ba6fa 100644
+--- a/src/gui/setup/KnobsSetupPage.cpp
++++ b/src/gui/setup/KnobsSetupPage.cpp
+@@ -4,6 +4,7 @@
+ //                AI-assisted implementation via Anthropic Claude Code.
+ // no-port-check: NereusSDR-original.
+ #include "gui/setup/KnobsSetupPage.h"
++#include "gui/hotkeys/devices/AndromedaPanel.h"
+ 
+ #include "core/hotkeys/HotKeyAction.h"
+ #include "core/hotkeys/HotKeyActionList.h"
+@@ -427,9 +428,20 @@ KnobsSetupPage::KnobsSetupPage(ControllerHost* host, HotKeyBindings* bindings, Q
+     buildList(listFrame);
+     columns->addWidget(listFrame, 0, Qt::AlignTop);
+ 
+-    auto* const right = new QVBoxLayout;
++    m_standardControls = new QWidget;
++    auto* const right = new QVBoxLayout(m_standardControls);
++    right->setContentsMargins(0, 0, 0, 0);
+     right->setSpacing(8);
+ 
++    m_deviceEnabled = new QCheckBox(QStringLiteral("Enable controller"));
++    m_deviceEnabled->setObjectName(QStringLiteral("knobsDeviceEnabled"));
++    right->addWidget(m_deviceEnabled);
++    connect(m_deviceEnabled, &QCheckBox::toggled, this, [this](bool enabled) {
++        if (m_host) {
++            m_host->setDeviceEnabled(m_device, enabled);
++        }
++    });
++
+     m_state = new QLabel;
+     m_state->setObjectName(QStringLiteral("knobsState"));
+     m_state->setWordWrap(true);
+@@ -487,7 +499,12 @@ KnobsSetupPage::KnobsSetupPage(ControllerHost* host, HotKeyBindings* bindings, Q
+     buildBehavior();
+     right->addWidget(m_behavior);
+ 
+-    columns->addLayout(right, 1);
++    columns->addWidget(m_standardControls, 1, Qt::AlignTop);
++    m_andromedaControls = new QWidget;
++    auto* panelLayout = new QVBoxLayout(m_andromedaControls);
++    panelLayout->setContentsMargins(0, 0, 0, 0);
++    m_andromedaControls->hide();
++    columns->addWidget(m_andromedaControls, 1, Qt::AlignTop);
+     addContent(columns);
+ 
+     if (m_host) {
+@@ -512,6 +529,20 @@ KnobsSetupPage::KnobsSetupPage(ControllerHost* host, HotKeyBindings* bindings, Q
+ 
+ KnobsSetupPage::~KnobsSetupPage() = default;
+ 
++void KnobsSetupPage::setAndromedaPanel(AndromedaPanel* panel)
++{
++    if (!panel || m_andromedaControls->layout()->count() != 0) { return; }
++    auto* settings = panel->createSettings(m_andromedaControls);
++    m_andromedaControls->layout()->addWidget(settings);
++    m_andromedaRow->setEnabled(true);
++    auto* row = static_cast<KnobDeviceRow*>(m_andromedaRow);
++    const auto refresh = [row](bool connected) {
++        row->setStateLine(connected ? tr("Connected") : tr("Not plugged in"));
++    };
++    connect(panel, &AndromedaPanel::connectedChanged, row, refresh);
++    refresh(panel->connected());
++}
++
+ ControllerHost* KnobsSetupPage::controllerHost() const
+ {
+     return m_host;
+@@ -614,6 +645,17 @@ void KnobsSetupPage::buildList(QWidget* parent)
+         layout->addWidget(row);
+         m_deviceRows.insert(id, row);
+     }
++    m_andromedaRow = new KnobDeviceRow(tr("Andromeda / G2-V2"), parent);
++    static_cast<KnobDeviceRow*>(m_andromedaRow)->setStateLine(tr("Not plugged in"));
++    m_andromedaRow->setObjectName(QStringLiteral("knobDevice:andromeda"));
++    m_andromedaRow->setEnabled(false);
++    connect(m_andromedaRow, &QAbstractButton::clicked, this, [this] {
++        m_standardControls->hide();
++        m_andromedaControls->show();
++        for (auto* row : m_deviceRows) { static_cast<QAbstractButton*>(row)->setChecked(false); }
++        m_andromedaRow->setChecked(true);
++    });
++    layout->addWidget(m_andromedaRow);
+ }
+ 
+ void KnobsSetupPage::buildBehavior()
+@@ -680,7 +722,7 @@ bool KnobsSetupPage::selectDevice(DeviceId id)
+     if (!deviceSupported(id)) {
+         return false;
+     }
+-    if (id != m_device) {
++    if (id != m_device || m_andromedaRow->isChecked()) {
+         showDevice(id);
+     }
+     return true;
+@@ -688,6 +730,9 @@ bool KnobsSetupPage::selectDevice(DeviceId id)
+ 
+ void KnobsSetupPage::showDevice(DeviceId id)
+ {
++    m_andromedaControls->hide();
++    m_standardControls->show();
++    m_andromedaRow->setChecked(false);
+     m_device = id;
+     setStatus({});
+ 
+@@ -936,7 +981,11 @@ void KnobsSetupPage::refreshStates()
+         const bool supported = deviceSupported(id);
+         const bool connected = connectedNow(id);
+         const QString reason = reasonNow(id);
+-        const QString word = supported ? stateWord(connected, reason) : QStringLiteral("Not in this build");
++        const bool disabled = m_host && !m_host->deviceEnabled(id);
++        QString word = QStringLiteral("Not in this build");
++        if (supported) {
++            word = disabled ? QStringLiteral("Disabled") : stateWord(connected, reason);
++        }
+         // R-HK-19: this line follows testedOnRealDevice and nothing else, and that says
+         // false until a real device has been tried and the code is changed to say so.
+         const QString tested = HotKeyDeviceBindings::testedOnRealDevice(id) ? QStringLiteral("Tested")
+@@ -944,11 +993,14 @@ void KnobsSetupPage::refreshStates()
+         row->setStateLine(QStringLiteral("%1. %2.").arg(word, tested));
+         row->setEnabled(supported);
+         const QString fix = supported ? stateFix(id, connected, reason, m_platform) : unsupportedReason(id);
+-        setReason(row, fix);
+-        row->setChecked(id == m_device);
++        setReason(row, disabled ? QStringLiteral("This controller is disabled.") : fix);
++        row->setChecked(!m_andromedaRow->isChecked() && id == m_device);
+     }
+ 
+     const bool supported = deviceSupported(m_device);
++    const QSignalBlocker blocker(m_deviceEnabled);
++    m_deviceEnabled->setEnabled(m_host && supported);
++    m_deviceEnabled->setChecked(m_host && m_host->deviceEnabled(m_device));
+     const bool connected = connectedNow(m_device);
+     const QString reason = reasonNow(m_device);
+     const QString fix = supported ? stateFix(m_device, connected, reason, m_platform) : unsupportedReason(m_device);
+@@ -1075,6 +1127,9 @@ QString KnobsSetupPage::unavailableReason() const
+     if (!deviceSupported(m_device)) {
+         return unsupportedReason(m_device);
+     }
++    if (!m_host->deviceEnabled(m_device)) {
++        return QStringLiteral("This controller is disabled.");
++    }
+     if (!m_bindings->enabled()) {
+         return switchedOffReason();
+     }
+diff --git a/src/gui/setup/KnobsSetupPage.h b/src/gui/setup/KnobsSetupPage.h
+index 805bd526c..9752d0f84 100644
+--- a/src/gui/setup/KnobsSetupPage.h
++++ b/src/gui/setup/KnobsSetupPage.h
+@@ -20,6 +20,7 @@
+ #include <functional>
+ #include <vector>
+ 
++class QAbstractButton;
+ class QCheckBox;
+ class QComboBox;
+ class QGroupBox;
+@@ -31,6 +32,7 @@ class QWidget;
+ namespace NereusSDR {
+ 
+ class ControllerHost;
++class AndromedaPanel;
+ class HotKeyBindings;
+ 
+ class NEREUS_GUI_EXPORT KnobsSetupPage : public SetupPage {
+@@ -56,6 +58,7 @@ public:
+     bool selectDevice(DeviceId id);
+     DeviceId selectedDevice() const { return m_device; }
+     ControllerHost* controllerHost() const;
++    void setAndromedaPanel(AndromedaPanel* panel);
+ 
+     // What each device's line and message say. Free of the running system so a test
+     // on one computer can read all three.
+@@ -124,8 +127,12 @@ private:
+     DeviceId m_device{DeviceId::Rc28};
+ 
+     QHash<DeviceId, QWidget*> m_deviceRows;
++    QWidget* m_standardControls{};
++    QWidget* m_andromedaControls{};
++    QAbstractButton* m_andromedaRow{};
+     QWidget* m_drawing{nullptr};
+     std::vector<QWidget*> m_controlCaps;
++    QCheckBox* m_deviceEnabled{nullptr};
+     QLabel* m_state{nullptr};
+     QLabel* m_note{nullptr};
+     QTableWidget* m_table{nullptr};
+diff --git a/src/gui/setup/NewSliceDefaultsPage.cpp b/src/gui/setup/NewSliceDefaultsPage.cpp
+new file mode 100644
+index 000000000..14ff38484
+--- /dev/null
++++ b/src/gui/setup/NewSliceDefaultsPage.cpp
+@@ -0,0 +1,591 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright (C) 2026 Brian Sutton (W4KZO)
++// no-port-check: NereusSDR-original.
++// =================================================================
++// src/gui/setup/NewSliceDefaultsPage.cpp  (NereusSDR)
++// =================================================================
++//
++// Setup > General > New Slice. Writes the Core's NewSlice/ settings.
++// The Core applies them when it mints a slice someone asked for.
++//
++// =================================================================
++// Modification history (NereusSDR):
++//   2026-11-24 - The operator's defaults for a slice they open.
++//                NereusSDR-original. Brian Sutton (W4KZO), AI-assisted via
++//                xAI Grok.
++//   2026-11-26 - AGC-T uses the receive panel's AGC-T range, ranges from
++//                ControlRanges, "this Core" in the intro, the theme's text
++//                colour for the reducer labels, squelch tooltip reworded.
++//                J.J. Boyd (KG4VCF), AI tooling Claude Code / Opus 5.5.
++// =================================================================
++
++#include "NewSliceDefaultsPage.h"
++
++#include "core/ControlRanges.h"
++#include "core/WdspTypes.h"
++#include "gui/StyleConstants.h"
++#include "models/BandGrid.h"
++#include "models/NewSliceDefaults.h"
++#include "models/SliceModel.h"
++
++#include <algorithm>
++#include <cmath>
++
++#include <QCheckBox>
++#include <QComboBox>
++#include <QDoubleSpinBox>
++#include <QLabel>
++#include <QPushButton>
++#include <QShowEvent>
++#include <QSignalBlocker>
++#include <QSpinBox>
++
++namespace NereusSDR {
++namespace {
++
++// The reducer labels take the theme's primary text colour.
++QString nrLabelStyle()
++{
++    return QStringLiteral("QLabel { color: %1; font-size: 12px; }")
++        .arg(QLatin1String(Style::kTextPrimary));
++}
++
++void keepComboNarrow(QComboBox* box)
++{
++    box->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
++    box->setMinimumContentsLength(16);
++}
++
++} // namespace
++
++NewSliceDefaultsPage::NewSliceDefaultsPage(RadioModel* model, QWidget* parent)
++    : SetupPage(QStringLiteral("New Slice"), model, parent)
++{
++    auto* intro = new QLabel(
++        tr("A new slice opens with these settings. Each new slice stays on the "
++           "frequency you are tuned to, unless a band is chosen below, and it "
++           "keeps the sample rate of the receiver it joins. A setting left on "
++           "its default choice follows the slice you are on. Lock, mute, RIT "
++           "and XIT still start off until you change them. These settings "
++           "belong to the Core, so every window on this Core opens a new "
++           "slice the same way."),
++        this);
++    intro->setWordWrap(true);
++    intro->setObjectName(QStringLiteral("newSliceIntro"));
++    addContent(intro);
++
++    addSection(tr("Receiver"));
++    const QString follow = tr("Same as the slice I am on");
++    m_band = addChoice(tr("Band"), QStringLiteral("newSliceBand"));
++    addItem(m_band, follow, NewSliceDefaults::kFollowSlice);
++    for (const BandGridEntry& entry : kBandGrid) {
++        addItem(m_band, QString::fromLatin1(entry.name), static_cast<int>(entry.band));
++    }
++    m_band->setToolTip(tr("Choosing a band opens the new slice on that band's usual "
++                          "frequency. Its usual mode is used unless Mode is set below."));
++
++    m_mode = addChoice(tr("Mode"), QStringLiteral("newSliceMode"));
++    addItem(m_mode, tr("Follow slice or use selected band’s mode"), NewSliceDefaults::kFollowSlice);
++    for (int mode = static_cast<int>(DSPMode::LSB);
++         mode <= static_cast<int>(DSPMode::RADE2_L); ++mode) {
++        addItem(m_mode, SliceModel::modeName(static_cast<DSPMode>(mode)), mode);
++    }
++    m_mode->setToolTip(tr("Choosing a mode opens the new slice on that mode's usual filter."));
++
++    m_filter = addChoice(tr("Filter"), QStringLiteral("newSliceFilter"));
++    addItem(m_filter, follow, static_cast<int>(NewSliceDefaults::FilterPolicy::FollowSlice));
++    addItem(m_filter, tr("The usual filter for the mode"),
++            static_cast<int>(NewSliceDefaults::FilterPolicy::ModeDefault));
++    m_filter->setToolTip(
++        tr("Same as the slice you are on applies when the mode stays that slice's mode. "
++           "A different mode opens on its usual filter."));
++
++    m_agcMode = addChoice(tr("AGC"), QStringLiteral("newSliceAgcMode"));
++    addItem(m_agcMode, follow, NewSliceDefaults::kFollowSlice);
++    addItem(m_agcMode, tr("Off"), static_cast<int>(AGCMode::Off));
++    addItem(m_agcMode, tr("Long"), static_cast<int>(AGCMode::Long));
++    addItem(m_agcMode, tr("Slow"), static_cast<int>(AGCMode::Slow));
++    addItem(m_agcMode, tr("Med"), static_cast<int>(AGCMode::Med));
++    addItem(m_agcMode, tr("Fast"), static_cast<int>(AGCMode::Fast));
++    addItem(m_agcMode, tr("Custom"), static_cast<int>(AGCMode::Custom));
++    m_agcMode->setToolTip(tr("Choosing a mode turns AUTO off. Turn AUTO on below to keep it."));
++
++    m_autoAgc = addChoice(tr("AUTO AGC"), QStringLiteral("newSliceAutoAgc"));
++    addItem(m_autoAgc, follow, NewSliceDefaults::kFollowSlice);
++    addItem(m_autoAgc, tr("Off"), static_cast<int>(NewSliceDefaults::SwitchPolicy::Off));
++    addItem(m_autoAgc, tr("On"), static_cast<int>(NewSliceDefaults::SwitchPolicy::On));
++
++    // The same ± Offset as DSP > AGC/ALC: the dB shift from the noise floor.
++    m_agcOffsetChoice = addChoice(tr("± Offset"), QStringLiteral("newSliceAgcOffsetChoice"));
++    addItem(m_agcOffsetChoice, follow, NewSliceDefaults::kAutoAgcOffsetFollow);
++    addItem(m_agcOffsetChoice, tr("This value"), NewSliceDefaults::kSpecify);
++    m_agcOffsetChoice->setToolTip(tr("dB shift from noise floor"));
++    m_agcOffset = addLabeledSpinner(tr("± Offset value"), ControlRanges::kAutoAgcOffsetMinDb,
++                                    ControlRanges::kAutoAgcOffsetMaxDb, 20);
++    m_agcOffset->setObjectName(QStringLiteral("newSliceAgcOffset"));
++    m_agcOffset->setSuffix(tr(" dB"));
++    m_agcOffset->setToolTip(tr("dB shift from noise floor"));
++
++    m_agcTChoice = addChoice(tr("AGC-T"), QStringLiteral("newSliceAgcTChoice"));
++    addItem(m_agcTChoice, follow, NewSliceDefaults::kAgcTFollow);
++    addItem(m_agcTChoice, tr("This value"), NewSliceDefaults::kSpecify);
++    // The receive panel's AGC-T: the same setting, range and number.
++    m_agcT = addLabeledSpinner(tr("AGC-T value"), ControlRanges::kAgcThresholdMinDb,
++                               ControlRanges::kAgcThresholdMaxDb, -20);
++    m_agcT->setObjectName(QStringLiteral("newSliceAgcT"));
++    m_agcT->setSingleStep(ControlRanges::kAgcThresholdStepDb);
++    m_agcT->setSuffix(tr(" dB"));
++    m_agcTChoice->setToolTip(tr("The same AGC-T as the receive panel. AUTO AGC moves it "
++                                "with the noise floor."));
++
++    m_step = addChoice(tr("Tune step"), QStringLiteral("newSliceStep"));
++    addItem(m_step, follow, NewSliceDefaults::kFollowSlice);
++    for (int i = 0; i < kTuneStepListSize; ++i) {
++        addItem(m_step, QString::fromLatin1(kTuneStepList[i].name), kTuneStepList[i].stepHz);
++    }
++
++    m_volumeChoice = addChoice(tr("Volume"), QStringLiteral("newSliceVolumeChoice"));
++    addItem(m_volumeChoice, follow, NewSliceDefaults::kFollowSlice);
++    addItem(m_volumeChoice, tr("This level"), NewSliceDefaults::kSpecify);
++    m_volume = addLabeledSpinner(tr("Volume level"),
++                                 ControlRanges::kAfGainMin, ControlRanges::kAfGainMax, 50);
++    m_volume->setObjectName(QStringLiteral("newSliceVolume"));
++
++    addSection(tr("Noise"));
++    m_nr = addChoice(tr("Noise reduction"), QStringLiteral("newSliceNr"));
++    addItem(m_nr, follow, NewSliceDefaults::kFollowSlice);
++    const struct { const char* name; NrSlot slot; } reducers[] = {
++        {"Off", NrSlot::Off},   {"NR", NrSlot::NR1},   {"NR2", NrSlot::NR2},
++        {"NR3", NrSlot::NR3},   {"NR4", NrSlot::NR4},  {"DFNR", NrSlot::DFNR},
++        {"BNR", NrSlot::BNR},   {"MNR", NrSlot::MNR},  {"NNR", NrSlot::NNR},
++    };
++    for (const auto& reducer : reducers) {
++        addItem(m_nr, QString::fromLatin1(reducer.name), static_cast<int>(reducer.slot));
++    }
++    m_nr->setToolTip(tr("Settings shows this reducer's controls. A value you set is kept."));
++    installNrDetails();
++
++    m_anf = addChoice(tr("ANF"), QStringLiteral("newSliceAnf"));
++    addItem(m_anf, follow, NewSliceDefaults::kFollowSlice);
++    addItem(m_anf, tr("Off"), static_cast<int>(NewSliceDefaults::SwitchPolicy::Off));
++    addItem(m_anf, tr("On"), static_cast<int>(NewSliceDefaults::SwitchPolicy::On));
++
++    m_nb = addChoice(tr("Noise blanker"), QStringLiteral("newSliceNb"));
++    addItem(m_nb, follow, NewSliceDefaults::kFollowSlice);
++    addItem(m_nb, tr("Off"), static_cast<int>(NbMode::Off));
++    addItem(m_nb, tr("NB"), static_cast<int>(NbMode::NB));
++    addItem(m_nb, tr("NB2"), static_cast<int>(NbMode::NB2));
++
++    m_snb = addChoice(tr("SNB"), QStringLiteral("newSliceSnb"));
++    addItem(m_snb, follow, NewSliceDefaults::kFollowSlice);
++    addItem(m_snb, tr("Off"), static_cast<int>(NewSliceDefaults::SwitchPolicy::Off));
++    addItem(m_snb, tr("On"), static_cast<int>(NewSliceDefaults::SwitchPolicy::On));
++
++    m_squelch = addChoice(tr("Squelch"), QStringLiteral("newSliceSquelch"));
++    addItem(m_squelch, follow, NewSliceDefaults::kFollowSlice);
++    addItem(m_squelch, tr("Off"), static_cast<int>(NewSliceDefaults::SwitchPolicy::Off));
++    m_squelch->setToolTip(tr("Off turns SSB, AM and FM squelch off. Their levels stay as they are."));
++
++    addSection(tr("Lock, mute, RIT and XIT"));
++    m_lock = addChoice(tr("Lock"), QStringLiteral("newSliceLock"));
++    m_mute = addChoice(tr("Mute"), QStringLiteral("newSliceMute"));
++    for (QComboBox* box : {m_lock, m_mute}) {
++        addItem(box, tr("Off"), static_cast<int>(NewSliceDefaults::SwitchPolicy::Off));
++        addItem(box, follow, NewSliceDefaults::kFollowSlice);
++        addItem(box, tr("On"), static_cast<int>(NewSliceDefaults::SwitchPolicy::On));
++    }
++    m_rit = addChoice(tr("RIT"), QStringLiteral("newSliceRit"));
++    m_xit = addChoice(tr("XIT"), QStringLiteral("newSliceXit"));
++    for (QComboBox* box : {m_rit, m_xit}) {
++        addItem(box, tr("Off"), static_cast<int>(NewSliceDefaults::SwitchPolicy::Off));
++        addItem(box, follow, NewSliceDefaults::kFollowSlice);
++        box->setToolTip(tr("Same as the slice you are on also takes its offset."));
++    }
++
++    auto* reset = new QPushButton(tr("Reset to default settings"), this);
++    reset->setObjectName(QStringLiteral("newSliceReset"));
++    connect(reset, &QPushButton::clicked, this, [this] {
++        NewSliceDefaults::reset();
++        reload();
++    });
++    addContent(reset);
++
++    const auto onChoice = [this](int) {
++        if (!m_reloading) {
++            save();
++        }
++    };
++    for (QComboBox* box : {m_band, m_mode, m_filter, m_agcMode, m_autoAgc, m_agcOffsetChoice,
++                           m_agcTChoice, m_step, m_volumeChoice, m_anf, m_nb,
++                           m_snb, m_squelch, m_lock, m_mute, m_rit, m_xit}) {
++        connect(box, qOverload<int>(&QComboBox::currentIndexChanged), this, onChoice);
++    }
++    connect(m_nr, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
++        if (m_reloading) {
++            return;
++        }
++        // The checkmark stays as the operator left it. Only the open
++        // subsection follows the reducer they picked, and save keeps that
++        // choice without touching the knobs they already set.
++        showNrDetails();
++        save();
++    });
++    connect(m_nrCustomize, &QCheckBox::toggled, this, [this](bool) {
++        showNrDetails();
++    });
++    connect(m_agcOffset, qOverload<int>(&QSpinBox::valueChanged), this, onChoice);
++    connect(m_agcT, qOverload<int>(&QSpinBox::valueChanged), this, onChoice);
++    connect(m_volume, qOverload<int>(&QSpinBox::valueChanged), this, onChoice);
++
++    reload();
++}
++
++QComboBox* NewSliceDefaultsPage::addChoice(const QString& label, const QString& objectName)
++{
++    auto* box = addLabeledCombo(label, {});
++    box->setObjectName(objectName);
++    keepComboNarrow(box);
++    return box;
++}
++
++void NewSliceDefaultsPage::addItem(QComboBox* box, const QString& label, int value)
++{
++    box->addItem(label, value);
++}
++
++void NewSliceDefaultsPage::select(QComboBox* box, int value)
++{
++    const int index = box->findData(value);
++    box->setCurrentIndex(index >= 0 ? index : 0);
++}
++
++void NewSliceDefaultsPage::syncFromModel()
++{
++    SetupPage::syncFromModel();
++    reload();
++}
++
++void NewSliceDefaultsPage::showEvent(QShowEvent* event)
++{
++    SetupPage::showEvent(event);
++    reload();
++}
++
++void NewSliceDefaultsPage::reload()
++{
++    if (!m_mode) {
++        return;
++    }
++    const bool was = m_reloading;
++    m_reloading = true;
++    select(m_band, NewSliceDefaults::bandChoice());
++    select(m_mode, NewSliceDefaults::modeChoice());
++    select(m_filter, static_cast<int>(NewSliceDefaults::filterPolicy()));
++    select(m_agcMode, NewSliceDefaults::agcModeChoice());
++    select(m_autoAgc, static_cast<int>(NewSliceDefaults::autoAgcChoice()));
++    const int autoOffset = NewSliceDefaults::autoAgcOffsetChoice();
++    select(m_agcOffsetChoice, autoOffset == NewSliceDefaults::kAutoAgcOffsetFollow
++                                  ? NewSliceDefaults::kAutoAgcOffsetFollow
++                                  : NewSliceDefaults::kSpecify);
++    if (autoOffset != NewSliceDefaults::kAutoAgcOffsetFollow) {
++        m_agcOffset->setValue(autoOffset);
++    }
++    m_agcOffset->setEnabled(autoOffset != NewSliceDefaults::kAutoAgcOffsetFollow);
++    const int agcT = NewSliceDefaults::agcTChoice();
++    select(m_agcTChoice, agcT == NewSliceDefaults::kAgcTFollow
++                             ? NewSliceDefaults::kAgcTFollow
++                             : NewSliceDefaults::kSpecify);
++    if (agcT != NewSliceDefaults::kAgcTFollow) {
++        m_agcT->setValue(agcT);
++    }
++    m_agcT->setEnabled(agcT != NewSliceDefaults::kAgcTFollow);
++    select(m_step, NewSliceDefaults::stepChoice());
++    const int af = NewSliceDefaults::afGainChoice();
++    select(m_volumeChoice, af == NewSliceDefaults::kFollowSlice
++                               ? NewSliceDefaults::kFollowSlice
++                               : NewSliceDefaults::kSpecify);
++    if (af != NewSliceDefaults::kFollowSlice) {
++        m_volume->setValue(af);
++    }
++    m_volume->setEnabled(af != NewSliceDefaults::kFollowSlice);
++    select(m_nr, NewSliceDefaults::nrChoice());
++    syncNrDetails();
++    select(m_anf, static_cast<int>(NewSliceDefaults::anfChoice()));
++    select(m_nb, NewSliceDefaults::nbChoice());
++    select(m_snb, static_cast<int>(NewSliceDefaults::snbChoice()));
++    select(m_squelch, static_cast<int>(NewSliceDefaults::squelchChoice()));
++    select(m_lock, static_cast<int>(NewSliceDefaults::lockChoice()));
++    select(m_mute, static_cast<int>(NewSliceDefaults::muteChoice()));
++    select(m_rit, static_cast<int>(NewSliceDefaults::ritChoice()));
++    select(m_xit, static_cast<int>(NewSliceDefaults::xitChoice()));
++    m_reloading = was;
++}
++
++void NewSliceDefaultsPage::save()
++{
++    const auto chosen = [](const QComboBox* box) { return box->currentData().toInt(); };
++    NewSliceDefaults::setBandChoice(chosen(m_band));
++    NewSliceDefaults::setModeChoice(chosen(m_mode));
++    NewSliceDefaults::setFilterPolicy(
++        static_cast<NewSliceDefaults::FilterPolicy>(chosen(m_filter)));
++    NewSliceDefaults::setAgcModeChoice(chosen(m_agcMode));
++    NewSliceDefaults::setAutoAgcChoice(
++        static_cast<NewSliceDefaults::SwitchPolicy>(chosen(m_autoAgc)));
++    if (chosen(m_agcOffsetChoice) == NewSliceDefaults::kSpecify) {
++        m_agcOffset->setEnabled(true);
++        NewSliceDefaults::setAutoAgcOffsetChoice(m_agcOffset->value());
++    } else {
++        m_agcOffset->setEnabled(false);
++        NewSliceDefaults::setAutoAgcOffsetChoice(NewSliceDefaults::kAutoAgcOffsetFollow);
++    }
++    if (chosen(m_agcTChoice) == NewSliceDefaults::kSpecify) {
++        m_agcT->setEnabled(true);
++        NewSliceDefaults::setAgcTChoice(m_agcT->value());
++    } else {
++        m_agcT->setEnabled(false);
++        NewSliceDefaults::setAgcTChoice(NewSliceDefaults::kAgcTFollow);
++    }
++    NewSliceDefaults::setNrChoice(chosen(m_nr));
++    NewSliceDefaults::setAnfChoice(
++        static_cast<NewSliceDefaults::SwitchPolicy>(chosen(m_anf)));
++    NewSliceDefaults::setNbChoice(chosen(m_nb));
++    NewSliceDefaults::setSnbChoice(
++        static_cast<NewSliceDefaults::SwitchPolicy>(chosen(m_snb)));
++    NewSliceDefaults::setSquelchChoice(
++        static_cast<NewSliceDefaults::SwitchPolicy>(chosen(m_squelch)));
++    NewSliceDefaults::setStepChoice(chosen(m_step));
++    if (chosen(m_volumeChoice) == NewSliceDefaults::kSpecify) {
++        m_volume->setEnabled(true);
++        NewSliceDefaults::setAfGainChoice(m_volume->value());
++    } else {
++        m_volume->setEnabled(false);
++        NewSliceDefaults::setAfGainChoice(NewSliceDefaults::kFollowSlice);
++    }
++    NewSliceDefaults::setLockChoice(
++        static_cast<NewSliceDefaults::SwitchPolicy>(chosen(m_lock)));
++    NewSliceDefaults::setMuteChoice(
++        static_cast<NewSliceDefaults::SwitchPolicy>(chosen(m_mute)));
++    NewSliceDefaults::setRitChoice(
++        static_cast<NewSliceDefaults::SwitchPolicy>(chosen(m_rit)));
++    NewSliceDefaults::setXitChoice(
++        static_cast<NewSliceDefaults::SwitchPolicy>(chosen(m_xit)));
++}
++
++void NewSliceDefaultsPage::installNrDetails()
++{
++    // The Noise reduction label is 150 wide, then 8 of row spacing. A
++    // further 12 puts Settings just inside the combo, with room above
++    // and below so it does not sit against the rows around it.
++    auto* block = new QWidget(this);
++    block->setObjectName(QStringLiteral("newSliceNrSettings"));
++    auto* blockLayout = new QVBoxLayout(block);
++    blockLayout->setContentsMargins(170, 8, 0, 8);
++    blockLayout->setSpacing(8);
++
++    m_nrCustomize = new QCheckBox(tr("Settings"), block);
++    m_nrCustomize->setObjectName(QStringLiteral("newSliceNrCustomize"));
++    m_nrCustomize->setVisible(false);
++    blockLayout->addWidget(m_nrCustomize);
++
++    m_nrDetails = new QWidget(block);
++    m_nrDetails->setObjectName(QStringLiteral("newSliceNrDetails"));
++    auto* detailsLayout = new QVBoxLayout(m_nrDetails);
++    detailsLayout->setContentsMargins(0, 0, 0, 0);
++    detailsLayout->setSpacing(4);
++
++    const auto remember = [this](QWidget* editor, const QString& slotKey, const QString& property) {
++        const auto saveEdit = [this, editor, slotKey, property] {
++            if (m_reloading || editor == nullptr) {
++                return;
++            }
++            double value = 0.0;
++            if (auto* spin = qobject_cast<QDoubleSpinBox*>(editor)) {
++                value = spin->value() * spin->property("nrToProperty").toDouble();
++            } else if (auto* spin = qobject_cast<QSpinBox*>(editor)) {
++                value = spin->value() * spin->property("nrToProperty").toDouble();
++            } else if (auto* combo = qobject_cast<QComboBox*>(editor)) {
++                value = combo->currentData().toDouble();
++            } else if (auto* box = qobject_cast<QCheckBox*>(editor)) {
++                value = box->isChecked() ? 1.0 : 0.0;
++            } else {
++                return;
++            }
++            if (auto* follow = editor->parentWidget()->findChild<QPushButton*>(
++                    editor->objectName() + QStringLiteral("_follow"))) {
++                follow->setEnabled(true);
++                follow->setText(tr("Restore inherited value"));
++            }
++            NewSliceDefaults::setNrSetting(slotKey.toUtf8().constData(),
++                                           property.toUtf8().constData(), value);
++        };
++        if (auto* spin = qobject_cast<QDoubleSpinBox*>(editor)) {
++            connect(spin, qOverload<double>(&QDoubleSpinBox::valueChanged), this, saveEdit);
++        } else if (auto* spin = qobject_cast<QSpinBox*>(editor)) {
++            connect(spin, qOverload<int>(&QSpinBox::valueChanged), this, saveEdit);
++        } else if (auto* combo = qobject_cast<QComboBox*>(editor)) {
++            connect(combo, qOverload<int>(&QComboBox::currentIndexChanged), this, saveEdit);
++        } else if (auto* box = qobject_cast<QCheckBox*>(editor)) {
++            connect(box, &QCheckBox::toggled, this, saveEdit);
++        }
++    };
++
++    for (const ControlRanges::NrSlotControls& slot : ControlRanges::kNoiseReductionSlots) {
++        auto* panel = new QWidget(m_nrDetails);
++        panel->setObjectName(QStringLiteral("newSliceNrPanel_%1").arg(QLatin1String(slot.key)));
++        auto* panelLayout = new QVBoxLayout(panel);
++        panelLayout->setContentsMargins(0, 0, 0, 0);
++        panelLayout->setSpacing(4);
++        for (std::size_t i = 0; i < slot.count; ++i) {
++            const ControlRanges::NrControl& control = slot.controls[i];
++            const QString name = QStringLiteral("newSliceNr_%1_%2")
++                .arg(QLatin1String(slot.key), QLatin1String(control.property));
++            const bool fractional = control.decimals > 0 || control.step < 1.0 || control.divide != 1;
++            const double toProperty = fractional
++                ? static_cast<double>(control.divide) * control.scale
++                : control.scale;
++            QWidget* editor = nullptr;
++            if (control.kind == ControlRanges::NrControlKind::Switch) {
++                auto* box = new QCheckBox(QString::fromLatin1(control.label), panel);
++                box->setObjectName(name);
++                box->setChecked(control.defaultValue != 0.0);
++                panelLayout->addWidget(box);
++                editor = box;
++            } else if (control.kind == ControlRanges::NrControlKind::Choice) {
++                auto* row = new QHBoxLayout;
++                auto* label = new QLabel(QString::fromLatin1(control.label), panel);
++                label->setStyleSheet(nrLabelStyle());
++                label->setFixedWidth(160);
++                label->setWordWrap(true);
++                auto* combo = new QComboBox(panel);
++                combo->setObjectName(name);
++                keepComboNarrow(combo);
++                for (std::size_t n = 0; n < control.optionCount; ++n) {
++                    combo->addItem(QString::fromLatin1(control.options[n].label), control.options[n].id);
++                }
++                const int index = combo->findData(static_cast<int>(control.defaultValue));
++                combo->setCurrentIndex(index >= 0 ? index : 0);
++                row->addWidget(label);
++                row->addWidget(combo, 1);
++                panelLayout->addLayout(row);
++                editor = combo;
++            } else if (fractional) {
++                auto* row = new QHBoxLayout;
++                auto* label = new QLabel(QString::fromLatin1(control.label), panel);
++                label->setStyleSheet(nrLabelStyle());
++                label->setFixedWidth(160);
++                label->setWordWrap(true);
++                auto* spin = new QDoubleSpinBox(panel);
++                spin->setObjectName(name);
++                spin->setRange(control.min / control.divide, control.max / control.divide);
++                spin->setSingleStep(control.step / control.divide);
++                spin->setDecimals(std::max(control.decimals, 0));
++                spin->setSuffix(QString::fromLatin1(control.suffix));
++                spin->setProperty("nrToProperty", toProperty);
++                spin->setValue(control.defaultValue / toProperty);
++                row->addWidget(label);
++                row->addWidget(spin, 1);
++                panelLayout->addLayout(row);
++                editor = spin;
++            } else {
++                auto* row = new QHBoxLayout;
++                auto* label = new QLabel(QString::fromLatin1(control.label), panel);
++                label->setStyleSheet(nrLabelStyle());
++                label->setFixedWidth(160);
++                label->setWordWrap(true);
++                auto* spin = new QSpinBox(panel);
++                spin->setObjectName(name);
++                spin->setRange(static_cast<int>(control.min), static_cast<int>(control.max));
++                spin->setSingleStep(std::max(1, static_cast<int>(control.step)));
++                spin->setSuffix(QString::fromLatin1(control.suffix));
++                spin->setProperty("nrToProperty", toProperty);
++                spin->setValue(static_cast<int>(std::lround(control.defaultValue / toProperty)));
++                row->addWidget(label);
++                row->addWidget(spin, 1);
++                panelLayout->addLayout(row);
++                editor = spin;
++            }
++            auto* follow = new QPushButton(tr("Inherited"), panel);
++            follow->setObjectName(name + QStringLiteral("_follow"));
++            follow->setToolTip(tr("Use the source slice’s setting again"));
++            const auto slotKey = slot.key;
++            const auto property = control.property;
++            connect(follow, &QPushButton::clicked, this, [this, slotKey, property] {
++                NewSliceDefaults::followNrSetting(slotKey, property);
++                syncNrDetails();
++            });
++            panelLayout->addWidget(follow, 0, Qt::AlignRight);
++            remember(editor, QString::fromLatin1(slot.key), QString::fromLatin1(control.property));
++        }
++        panel->setVisible(false);
++        detailsLayout->addWidget(panel);
++    }
++    m_nrDetails->setVisible(false);
++    blockLayout->addWidget(m_nrDetails);
++    addToSection(block);
++}
++
++void NewSliceDefaultsPage::showNrDetails()
++{
++    if (!m_nr || !m_nrCustomize || !m_nrDetails) {
++        return;
++    }
++    const ControlRanges::NrSlotControls* controls =
++        NewSliceDefaults::nrControlsForChoice(m_nr->currentData().toInt());
++    const bool offer = controls != nullptr;
++    if (QWidget* block = m_nrCustomize->parentWidget()) {
++        block->setVisible(offer);
++    }
++    m_nrCustomize->setVisible(offer);
++    m_nrDetails->setVisible(offer && m_nrCustomize->isChecked());
++    const auto panels = m_nrDetails->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly);
++    for (QWidget* panel : panels) {
++        const bool selected = controls != nullptr
++            && panel->objectName() == QStringLiteral("newSliceNrPanel_%1").arg(QLatin1String(controls->key));
++        panel->setVisible(selected);
++    }
++}
++
++void NewSliceDefaultsPage::syncNrDetails()
++{
++    if (!m_nr || !m_nrCustomize || !m_nrDetails) {
++        return;
++    }
++    for (const ControlRanges::NrSlotControls& slot : ControlRanges::kNoiseReductionSlots) {
++        for (std::size_t i = 0; i < slot.count; ++i) {
++            const ControlRanges::NrControl& control = slot.controls[i];
++            double value = control.defaultValue;
++            const bool overridden = NewSliceDefaults::nrSetting(slot.key, control.property, &value);
++            const QString name = QStringLiteral("newSliceNr_%1_%2")
++                .arg(QLatin1String(slot.key), QLatin1String(control.property));
++            if (auto* follow = m_nrDetails->findChild<QPushButton*>(name + QStringLiteral("_follow"))) {
++                follow->setEnabled(overridden);
++                follow->setText(overridden ? tr("Restore inherited value") : tr("Inherited"));
++            }
++            if (auto* box = m_nrDetails->findChild<QCheckBox*>(name)) {
++                const QSignalBlocker blocker(box);
++                box->setChecked(value != 0.0);
++            } else if (auto* combo = m_nrDetails->findChild<QComboBox*>(name)) {
++                const QSignalBlocker blocker(combo);
++                const int index = combo->findData(static_cast<int>(std::lround(value)));
++                combo->setCurrentIndex(index >= 0 ? index : 0);
++            } else if (auto* spin = m_nrDetails->findChild<QDoubleSpinBox*>(name)) {
++                const QSignalBlocker blocker(spin);
++                const double toProperty = spin->property("nrToProperty").toDouble();
++                if (toProperty != 0.0) {
++                    spin->setValue(value / toProperty);
++                }
++            } else if (auto* spin = m_nrDetails->findChild<QSpinBox*>(name)) {
++                const QSignalBlocker blocker(spin);
++                const double toProperty = spin->property("nrToProperty").toDouble();
++                if (toProperty != 0.0) {
++                    spin->setValue(static_cast<int>(std::lround(value / toProperty)));
++                }
++            }
++        }
++    }
++    // The checkmark is only show and hide. A reload must not clear it,
++    // and must not put back a value the operator has already set.
++    showNrDetails();
++}
++
++} // namespace NereusSDR
+diff --git a/src/gui/setup/NewSliceDefaultsPage.h b/src/gui/setup/NewSliceDefaultsPage.h
+new file mode 100644
+index 000000000..789afa924
+--- /dev/null
++++ b/src/gui/setup/NewSliceDefaultsPage.h
+@@ -0,0 +1,77 @@
++#pragma once
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright (C) 2026 Brian Sutton (W4KZO)
++// no-port-check: NereusSDR-original.
++// =================================================================
++// src/gui/setup/NewSliceDefaultsPage.h  (NereusSDR)
++// =================================================================
++//
++// Setup > General > New Slice. The Core's choices for a slice the
++// operator opens (+RX, Ctrl+R, or Add slice on the pan).
++//
++// =================================================================
++// Modification history (NereusSDR):
++//   2026-11-24 - The operator's defaults for a slice they open.
++//                NereusSDR-original. Brian Sutton (W4KZO), AI-assisted via
++//                xAI Grok.
++// =================================================================
++
++#include "gui/SetupPage.h"
++#include "gui/NereusGuiExport.h"
++
++class QCheckBox;
++class QComboBox;
++class QShowEvent;
++class QSpinBox;
++class QWidget;
++
++namespace NereusSDR {
++
++class NEREUS_GUI_EXPORT NewSliceDefaultsPage : public SetupPage {
++    Q_OBJECT
++public:
++    explicit NewSliceDefaultsPage(RadioModel* model, QWidget* parent = nullptr);
++
++    void syncFromModel() override;
++
++protected:
++    void showEvent(QShowEvent* event) override;
++
++private:
++    QComboBox* addChoice(const QString& label, const QString& objectName);
++    void addItem(QComboBox* box, const QString& label, int value);
++    void select(QComboBox* box, int value);
++    void reload();
++    void save();
++    void installNrDetails();
++    void syncNrDetails();
++    void showNrDetails();
++
++    QComboBox* m_band{nullptr};
++    QComboBox* m_mode{nullptr};
++    QComboBox* m_filter{nullptr};
++    QComboBox* m_agcMode{nullptr};
++    QComboBox* m_autoAgc{nullptr};
++    QComboBox* m_agcOffsetChoice{nullptr};
++    QSpinBox*  m_agcOffset{nullptr};
++    QComboBox* m_agcTChoice{nullptr};
++    QSpinBox*  m_agcT{nullptr};
++    QComboBox* m_step{nullptr};
++    QComboBox* m_volumeChoice{nullptr};
++    QSpinBox*  m_volume{nullptr};
++    QComboBox* m_nr{nullptr};
++    QCheckBox* m_nrCustomize{nullptr};
++    QWidget*   m_nrDetails{nullptr};
++    QComboBox* m_anf{nullptr};
++    QComboBox* m_nb{nullptr};
++    QComboBox* m_snb{nullptr};
++    QComboBox* m_squelch{nullptr};
++    QComboBox* m_lock{nullptr};
++    QComboBox* m_mute{nullptr};
++    QComboBox* m_rit{nullptr};
++    QComboBox* m_xit{nullptr};
++
++    bool m_reloading{false};
 +};
 +
 +} // namespace NereusSDR
@@ -8203,6 +9285,313 @@ index 36a331c91..0eb9ab310 100644
      QCheckBox* m_chkRxOutOverride {nullptr};  // "Disable RX Bypass relay"
      QCheckBox* m_chkUseTxAntForRx {nullptr};  // "Use TX antenna for RX"
      QCheckBox* m_chkBpf2GndOnTx   {nullptr};  // "Gnd BPF2 on Tx" (chkBPF2Gnd)
+diff --git a/src/gui/setup/hardware/CalibrationTab.cpp b/src/gui/setup/hardware/CalibrationTab.cpp
+index 9a61daa80..d638718ae 100644
+--- a/src/gui/setup/hardware/CalibrationTab.cpp
++++ b/src/gui/setup/hardware/CalibrationTab.cpp
+@@ -88,6 +88,16 @@
+ //                 columns, and Level Cal's message takes a row only while
+ //                 there is one. J.J. Boyd (KG4VCF), AI-assisted via
+ //                 Anthropic Claude Code.
++//   2026-12-06 - DIY voltage and current calibration (PR 840 by DH1KLM,
++//                 reworked): its own group, stored per radio through
++//                 CalibrationController, shown in remote windows too and
++//                 disabled with its reason where it cannot apply; the
++//                 Volts/Amps offset and sensitivity serve it. J.J. Boyd
++//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
++//   2026-12-07 - The DIY group sits beside Volts/Amps Calibration in a
++//                 second row of two columns (D25 FitRow), so the tab fits
++//                 the Settings window side by side again. J.J. Boyd
++//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+ // =================================================================
+ 
+ // --- From setup.cs ---
+@@ -197,6 +207,7 @@
+ 
+ #include "core/BoardCapabilities.h"
+ #include "core/CalibrationController.h"
++#include "core/PaTelemetryScaling.h"
+ #include "core/RadioDiscovery.h"
+ #include "core/SliceOwnership.h"
+ #include "core/session/IStationLink.h"
+@@ -250,9 +261,10 @@ CalibrationTab::CalibrationTab(RadioModel* model, QWidget* parent)
+     outerLayout->setContentsMargins(8, 8, 8, 8);
+     outerLayout->setSpacing(8);
+ 
+-    // We lay out the 5 group boxes in a 2-column grid using two QVBoxLayouts
+-    // inside a QHBoxLayout (top half: col 0 = Freq Cal + Level Cal,
+-    // col 1 = HPSDR Diag + TX Display Cal; bottom: Volts/Amps Cal full-width).
++    // We lay out the 6 group boxes in two rows of two columns, each row two
++    // QVBoxLayouts inside a FitRow (top: col 0 = Freq Cal + Level Cal,
++    // col 1 = HPSDR Diag + TX Display Cal; bottom: col 0 = Volts/Amps Cal,
++    // col 1 = DIY voltage and current calibration).
+     // D25: side by side whenever the columns fit without a vertical scroll
+     // bar (SetupFit::FitScrollArea).
+     auto* scrollArea = new SetupFit::FitScrollArea(this);
+@@ -517,7 +529,62 @@ CalibrationTab::CalibrationTab(RadioModel* model, QWidget* parent)
+     m_logVoltsAmpsCheck->setObjectName(QStringLiteral("logVoltsAmpsCheck"));
+     vaCalForm->addRow(m_logVoltsAmpsCheck);
+ 
+-    mainLayout->addWidget(vaCalGroup);
++    // D25: Volts/Amps and the DIY group under it go side by side under the
++    // top row, as the top row's columns do, and stack, Volts/Amps first,
++    // when they do not fit. Each column ends in a stretch so each group
++    // keeps its own height.
++    auto* bottomRow  = new SetupFit::FitRow;
++    bottomRow->setObjectName(QStringLiteral("calibrationBottomRow"));
++    auto* bottomLeft = new QVBoxLayout;
++    auto* bottomRight= new QVBoxLayout;
++    bottomRow->addLayout(bottomLeft, 1);
++    bottomRow->addLayout(bottomRight, 1);
++    mainLayout->addLayout(bottomRow);
++    bottomLeft->addWidget(vaCalGroup);
++    bottomLeft->addStretch();
++
++    // =========================================================================
++    // Group 6: DIY voltage and current calibration (NereusSDR; PR 840 by
++    // DH1KLM). A radio with no PA sensing of its own can carry home-built
++    // sensors on its two user analog inputs: user ADC0 (AIN3) for volts and
++    // user ADC1 (AIN4) for current (docs/protocols/openhpsdr-protocol1-
++    // capture-reference.md:317-318). The readings go through Thetis's
++    // convertToVolts / convertToAmps (PaTelemetryScaling) with the reference
++    // and divider here and Volts/Amps Calibration's Sensitivity and Offset
++    // beside it, which this enables: one offset and sensitivity on the page.
++    // Stored per radio by CalibrationController (hardware/<mac>/cal/Diy...);
++    // in a remote window the edit reaches the Core, as Volts/Amps does.
++    // No header pin numbers: none has a source in the repository.
++    // =========================================================================
++    auto* diyGroup = new QGroupBox(tr("DIY voltage and current calibration"), scrollWidget);
++    diyGroup->setObjectName(QStringLiteral("diySensorsGroup"));
++    m_diyGroup = diyGroup;
++    auto* diyForm = new QFormLayout(diyGroup);
++    m_diyCheck = new QCheckBox(tr("Enable voltage and current sensors for the connected radio"),
++                               diyGroup);
++    m_diyCheck->setObjectName(QStringLiteral("diySensorsCheck"));
++    diyForm->addRow(m_diyCheck);
++    m_diyHint = new QLabel(diyGroup);
++    m_diyHint->setObjectName(QStringLiteral("diySensorsHint"));
++    m_diyHint->setWordWrap(true);
++    diyForm->addRow(m_diyHint);
++    // Thetis's reference and divider by default (convertToVolts,
++    // console.cs:24930-24936 [v2.10.3.15]); NereusSDR's own ranges.
++    m_diyReferenceSpin = makeSpinBox(CalibrationController::kDiyAdcReferenceMinVolts,
++                                     CalibrationController::kDiyAdcReferenceMaxVolts,
++                                     kPaVoltsAdcReferenceVolts, 0.1, 3, diyGroup);
++    m_diyReferenceSpin->setObjectName(QStringLiteral("diyAdcReferenceSpin"));
++    m_diyReferenceSpin->setKeyboardTracking(false);
++    diyForm->addRow(tr("ADC reference (V)"), m_diyReferenceSpin);
++    m_diyDividerSpin = makeSpinBox(CalibrationController::kDiyVoltageDividerMin,
++                                   CalibrationController::kDiyVoltageDividerMax,
++                                   kPaVoltsDivider, 0.1, 3, diyGroup);
++    m_diyDividerSpin->setObjectName(QStringLiteral("diyVoltageDividerSpin"));
++    m_diyDividerSpin->setKeyboardTracking(false);
++    diyForm->addRow(tr("Voltage divider"), m_diyDividerSpin);
++    bottomRight->addWidget(diyGroup);
++    bottomRight->addStretch();
++
+     // The groups keep their own height; what is left of the page goes
+     // below them (JJ, 2026-10-10), as on the other Setup pages.
+     mainLayout->addStretch(1);
+@@ -716,10 +783,39 @@ CalibrationTab::CalibrationTab(RadioModel* model, QWidget* parent)
+         });
+     }
+ 
++    // DIY voltage and current calibration: each edit saves for the radio
++    // (in a remote window, on the Core) and enables or disables the
++    // Volts/Amps pair the current reading uses.
++    connect(m_diyCheck, &QCheckBox::toggled, this, [this]() { saveDiySensorControls(); });
++    connect(m_diyReferenceSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged),
++            this, [this]() { saveDiySensorControls(); });
++    connect(m_diyDividerSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged),
++            this, [this]() { saveDiySensorControls(); });
++    if (m_model) {
++        // Whether the radio can use DIY sensors follows the connection and
++        // the radio's model (a model change reaches setHardwareModel).
++        connect(m_model, &RadioModel::connectionStateChanged, this, [this]() {
++            refreshVoltsAmpsControls();
++            refreshDiySensorControls();
++        });
++        connect(m_model, &RadioModel::currentRadioChanged, this, [this]() {
++            refreshVoltsAmpsControls();
++            refreshDiySensorControls();
++        });
++    }
++    if (m_calCtrl) {
++        connect(m_calCtrl, &CalibrationController::hardwareModelChanged, this, [this]() {
++            refreshVoltsAmpsControls();
++            refreshDiySensorControls();
++        });
++    }
++
+     // Sync from controller if already available
+     if (m_calCtrl) {
+         syncFromController();
+     }
++    refreshVoltsAmpsControls();
++    refreshDiySensorControls();
+     refreshLevelCalControls();
+ 
+     // Note: the PaCalibrationGroup live-rebuild on paCalProfileChanged was moved
+@@ -786,23 +882,77 @@ void CalibrationTab::syncFromController()
+         QSignalBlocker sb9(m_logVoltsAmpsCheck);
+         m_logVoltsAmpsCheck->setChecked(m_calCtrl->logVoltsAmps());
+     }
++    {
++        // DIY voltage and current calibration, as stored for this radio.
++        QSignalBlocker sb10(m_diyCheck);
++        QSignalBlocker sb11(m_diyReferenceSpin);
++        QSignalBlocker sb12(m_diyDividerSpin);
++        m_diyCheck->setChecked(m_calCtrl->diySensorsEnabled());
++        m_diyReferenceSpin->setValue(m_calCtrl->diyAdcReferenceVolts());
++        m_diyDividerSpin->setValue(m_calCtrl->diyVoltageDivider());
++    }
+ 
+     m_updatingFromModel = false;
++    // The DIY box decides whether the Volts/Amps pair applies.
++    refreshVoltsAmpsControls();
++    refreshDiySensorControls();
+ }
+ 
+-// -- populate ------------------------------------------------------------------
++// -- DIY voltage and current calibration ---------------------------------------
+ 
+-void CalibrationTab::populate(const RadioInfo& info, const BoardCapabilities& caps)
++void CalibrationTab::saveDiySensorControls()
++{
++    if (m_updatingFromModel || !m_calCtrl) { return; }
++    // Read all three first: each setter's changed() re-syncs the boxes
++    // from the controller.
++    const bool on = m_diyCheck->isChecked();
++    const double reference = m_diyReferenceSpin->value();
++    const double divider = m_diyDividerSpin->value();
++    m_calCtrl->setDiySensorsEnabled(on);
++    m_calCtrl->setDiyAdcReferenceVolts(reference);
++    m_calCtrl->setDiyVoltageDivider(divider);
++    m_calCtrl->save();
++}
++
++void CalibrationTab::refreshDiySensorControls()
+ {
++    if (m_diyGroup == nullptr) { return; }
++    const QString reason = m_model
++        ? m_model->diySensorsUnavailableReason()
++        : tr("Connect a radio to use home-built voltage and current sensors.");
++    const bool available = reason.isEmpty();
++    // Disabled, never hidden: the box and its values stay in view with the
++    // reason in the hint line.
++    m_diyCheck->setEnabled(available);
++    const bool on = available && m_diyCheck->isChecked();
++    m_diyReferenceSpin->setEnabled(on);
++    m_diyDividerSpin->setEnabled(on);
++    m_diyHint->setText(available
++        ? tr("Voltage uses the radio's first user analog input and current the second. "
++             "Current uses Sensitivity and Offset under Volts/Amps Calibration. "
++             "Check your board's documentation for the header pins.")
++        : reason);
++}
++
++void CalibrationTab::refreshVoltsAmpsControls()
++{
++    if (m_ampSensSpin == nullptr || !m_voltsAmpsGateKnown) { return; }
+     // Volts/Amps Calibration changes the PA current reading only on a radio
+-    // with a current sensor (Thetis HasAmps), and not on the HL2, whose
+-    // reading uses a fixed sense chain (mi0bot convertToAmps, MI0BOT: HL2
+-    // current). Elsewhere the values are shown, disabled, with the reason.
+-    // The transmit-settings gate (setTransmitCalibrationPermitted) disables
+-    // the group around them on its own.
++    // with a current sensor (Thetis HasAmps) or with DIY sensors turned on,
++    // and not on the HL2, whose reading uses a fixed sense chain (mi0bot
++    // convertToAmps, MI0BOT: HL2 current). Elsewhere the values are shown,
++    // disabled, with the reason. The transmit-settings gate
++    // (setTransmitCalibrationPermitted) disables the group around them on
++    // its own.
+     QString ampsReason;
+-    if (!caps.hasPaAmpsTelemetry) {
+-        ampsReason = tr("This radio does not report PA current.");
++    const bool boardHasPaAmps = m_model && m_model->boardCapabilities().hasPaAmpsTelemetry;
++    const bool diyOn = m_model && m_model->diySensorsActive();
++    if (!boardHasPaAmps && !diyOn) {
++        const bool diyAvailable = m_model && m_model->diySensorsUnavailableReason().isEmpty();
++        ampsReason = diyAvailable
++            ? tr("This radio does not report PA current. Turn on DIY voltage and current "
++                 "sensors to use these values.")
++            : tr("This radio does not report PA current.");
+     } else if (m_model && m_model->hardwareProfile().model == HPSDRModel::HERMESLITE) {
+         ampsReason = tr("The Hermes Lite 2 reads its PA current with fixed scaling. "
+                         "These values do not change it.");
+@@ -811,6 +961,17 @@ void CalibrationTab::populate(const RadioInfo& info, const BoardCapabilities& ca
+     HardwareTransmitGate::apply(m_ampSensSpin, ampsCalApplies, ampsReason);
+     HardwareTransmitGate::apply(m_ampVoffSpin, ampsCalApplies, ampsReason);
+     HardwareTransmitGate::apply(m_ampDefaultBtn, ampsCalApplies, ampsReason);
++}
++
++// -- populate ------------------------------------------------------------------
++
++void CalibrationTab::populate(const RadioInfo& info, const BoardCapabilities& caps)
++{
++    // Volts/Amps Calibration's pair and the DIY group follow the model's
++    // board (caps is its hardware profile's; refreshVoltsAmpsControls,
++    // refreshDiySensorControls, below).
++    Q_UNUSED(caps);
++    m_voltsAmpsGateKnown = true;
+ 
+     // R-R3-46: a remote window has no connect of its own to load the
+     // controller, so it reads the Core's radio's saved calibration here
+@@ -826,6 +987,8 @@ void CalibrationTab::populate(const RadioInfo& info, const BoardCapabilities& ca
+     if (m_calCtrl) {
+         syncFromController();
+     }
++    refreshVoltsAmpsControls();
++    refreshDiySensorControls();
+     // Note: PaCalibrationGroup repopulation on radio swap is now handled by
+     // PaWattMeterPage (Setup IA reshape Phase 3A, 2026-05-02).
+ }
+diff --git a/src/gui/setup/hardware/CalibrationTab.h b/src/gui/setup/hardware/CalibrationTab.h
+index 228ebd665..dc693113f 100644
+--- a/src/gui/setup/hardware/CalibrationTab.h
++++ b/src/gui/setup/hardware/CalibrationTab.h
+@@ -35,6 +35,12 @@
+ //   2026-10-10 - Level Cal's message takes a row only while there is one
+ //                 (setLevelCalStatusText). J.J. Boyd (KG4VCF), AI-assisted
+ //                 via Anthropic Claude Code.
++//   2026-12-06 - DIY voltage and current calibration (PR 840 by DH1KLM,
++//                 reworked): its own group, stored per radio through
++//                 CalibrationController, shown in remote windows too and
++//                 disabled with its reason where it cannot apply; the
++//                 Volts/Amps offset and sensitivity serve it. J.J. Boyd
++//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+ // =================================================================
+ 
+ // --- From setup.cs ---
+@@ -276,6 +282,28 @@ private:
+     // was migrated to PA → Watt Meter (PaWattMeterPage) on 2026-05-02 as part of
+     // Setup IA reshape Phase 3A.  See docs/architecture/2026-05-02-p1-full-parity-plan.md.
+ 
++    // -- Group 6: DIY voltage and current calibration (NereusSDR) -------------
++    // Home-built sensors on the user analog inputs, for a radio with no PA
++    // sensing of its own (CalibrationController's DIY calibration). The
++    // current reading uses Group 5's Sensitivity and Offset, which this
++    // enables; this group adds the on/off box, the ADC reference and the
++    // voltage divider. Disabled with the reason where it cannot apply
++    // (RadioModel::diySensorsUnavailableReason).
++    QWidget*        m_diyGroup{nullptr};
++    QCheckBox*      m_diyCheck{nullptr};
++    QLabel*         m_diyHint{nullptr};
++    QDoubleSpinBox* m_diyReferenceSpin{nullptr};
++    QDoubleSpinBox* m_diyDividerSpin{nullptr};
++    // Group 5's Sensitivity, Offset and Default: enabled where they change
++    // the PA current reading (the board's own sensor, or DIY sensors on).
++    void refreshVoltsAmpsControls();
++    // Set by populate(): until a radio's board is known the pair is left
++    // as built, as before the DIY group.
++    bool            m_voltsAmpsGateKnown{false};
++    // Group 6: enabled, checked and explained for the radio as it is now.
++    void refreshDiySensorControls();
++    void saveDiySensorControls();
++
+     // Echo-loop guard: prevents model->UI update from triggering UI->model write
+     bool m_updatingFromModel{false};
+     QWidget* m_txDisplayGroup{nullptr};
 diff --git a/src/gui/setup/hardware/Hl2IoBoardTab.cpp b/src/gui/setup/hardware/Hl2IoBoardTab.cpp
 index dee237e79..0f9e46b1c 100644
 --- a/src/gui/setup/hardware/Hl2IoBoardTab.cpp
@@ -8233,10 +9622,195 @@ index dee237e79..0f9e46b1c 100644
  }
  
 diff --git a/src/gui/setup/hardware/OcOutputsHfTab.cpp b/src/gui/setup/hardware/OcOutputsHfTab.cpp
-index 5546433a2..24840e61c 100644
+index d6537d7de..24840e61c 100644
 --- a/src/gui/setup/hardware/OcOutputsHfTab.cpp
 +++ b/src/gui/setup/hardware/OcOutputsHfTab.cpp
-@@ -442,51 +442,57 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
+@@ -87,6 +87,7 @@
+ //============================================================================================//
+ 
+ #include "OcOutputsHfTab.h"
++#include "core/accessories/UsbBcdOutput.h"
+ #include "IndicatorColumn.h"
+ #include "HardwareTransmitGate.h"
+ #include "gui/UnbuiltFeatures.h"
+@@ -98,7 +99,9 @@
+ #include "gui/ComboStyle.h"
+ #include "models/Band.h"
+ #include "models/RadioModel.h"
++#include "models/SliceModel.h"
+ 
++#include <QAbstractItemView>
+ #include <QCheckBox>
+ #include <QComboBox>
+ #include <QFrame>
+@@ -111,6 +114,7 @@
+ #include <QScrollArea>
+ #include <QSignalBlocker>
+ #include <QSpinBox>
++#include <QTimer>
+ #include <QVBoxLayout>
+ 
+ namespace NereusSDR {
+@@ -317,95 +321,178 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
+         {
+             auto* bcdGroup = new QGroupBox(tr("USB BCD output"), this);
+             bcdGroup->setObjectName(QStringLiteral("ocUsbBcdGroup"));
+-            // R-R3-49: saved but not applied; hidden until it is.
+-            UnbuiltFeatures::hideUnlessBuilt(bcdGroup, UnbuiltFeature::OcExtras);
+             auto* bcdLayout = new QVBoxLayout(bcdGroup);
+-
+-            m_usbBcdEnabled = new QCheckBox(tr("Enable BCD"), bcdGroup);
+-            bcdLayout->addWidget(m_usbBcdEnabled);
+-
+-            auto* fmtRow = new QHBoxLayout();
+-            fmtRow->addWidget(new QLabel(tr("Format:"), bcdGroup));
+-            m_usbBcdFormat = new QComboBox(bcdGroup);
+-            applyComboStyle(m_usbBcdFormat);
+-            m_usbBcdFormat->setMinimumWidth(120);
+-            m_usbBcdFormat->setMaximumWidth(160);
+-            m_usbBcdFormat->addItem(tr("4-bit binary"));
+-            m_usbBcdFormat->addItem(tr("BCD"));
+-            fmtRow->addWidget(m_usbBcdFormat);
+-            bcdLayout->addLayout(fmtRow);
+-
+-            m_usbBcdInvert = new QCheckBox(tr("Invert"), bcdGroup);
+-            bcdLayout->addWidget(m_usbBcdInvert);
+-
+-            bcdLayout->addStretch();
+-
+-            // Wire BCD controls → AppSettings (direct; not routed via OcMatrix)
+-            connect(m_usbBcdEnabled, &QCheckBox::toggled, this, [this](bool v) {
+-                if (m_syncing) { return; }
+-                AppSettings::instance().setValue(
+-                    QStringLiteral("hardware/oc/usbBcd/enabled"), v);
+-            });
+-            connect(m_usbBcdFormat, QOverload<int>::of(&QComboBox::currentIndexChanged),
+-                    this, [this](int idx) {
+-                        if (m_syncing) { return; }
+-                        AppSettings::instance().setValue(
+-                            QStringLiteral("hardware/oc/usbBcd/format"), idx);
++            auto* enabled = new QCheckBox(tr("Enable BCD"), bcdGroup);
++            bcdLayout->addWidget(enabled);
++
++            auto* adapterRow = new QHBoxLayout();
++            adapterRow->addWidget(new QLabel(tr("FTDI serial number:"), bcdGroup));
++            auto* adapter = new QComboBox(bcdGroup);
++            applyComboStyle(adapter);
++            adapterRow->addWidget(adapter, 1);
++            auto* scan = new QPushButton(tr("Refresh"), bcdGroup);
++            adapterRow->addWidget(scan);
++            bcdLayout->addLayout(adapterRow);
++
++            auto* status = new QLabel(bcdGroup);
++            status->setWordWrap(true);
++            bcdLayout->addWidget(status);
++
++            auto* const output = m_model ? m_model->findChild<UsbBcdOutput*>() : nullptr;
++            if (output) {
++                auto* location = new QComboBox(bcdGroup);
++                applyComboStyle(location);
++                location->setObjectName(QStringLiteral("usbBcdLocation"));
++                location->setAccessibleName(tr("Adapter location"));
++                location->addItem(tr("This computer"), false);
++                location->addItem(tr("Core"), true);
++                location->setToolTip(tr("Choose which adapter to configure. Each has its own enable switch. "
++                                        "An adapter on the Core keeps working after this window closes."));
++                location->setVisible(output->remoteWindow());
++                bcdLayout->insertWidget(0, location);
++                enabled->setObjectName(QStringLiteral("usbBcdEnabled"));
++                adapter->setObjectName(QStringLiteral("usbBcdSerial"));
++                adapter->setAccessibleName(tr("FTDI serial number"));
++                status->setTextFormat(Qt::PlainText);
++                auto* source = new QComboBox(bcdGroup);
++                applyComboStyle(source);
++                source->setObjectName(QStringLiteral("usbBcdSource"));
++                source->setAccessibleName(tr("BCD band source"));
++                bcdLayout->addWidget(source);
++                const auto onCore = [location] { return location->currentData().toBool(); };
++                const auto render = [=, model = m_model] {
++                    const bool core = onCore();
++                    const auto& view = output->view(core);
++                    const auto& choice = view.selection;
++                    const bool busy = core && output->awaitingEdit();
++                    const bool editable = output->available(core) && !view.revision.isEmpty()
++                        && !busy && !output->held() && (!core || model->isConnected());
++                    enabled->setEnabled(editable);
++                    adapter->setEnabled(editable && choice.enabled);
++                    source->setEnabled(editable && choice.enabled);
++                    scan->setEnabled(editable && choice.enabled);
++                    status->setText(busy ? tr("Waiting for the Core") : view.status);
++                    const QSignalBlocker blocker(enabled);
++                    enabled->setChecked(choice.enabled);
++                    if (!adapter->view()->isVisible()) {
++                        const QSignalBlocker blockSerial(adapter);
++                        adapter->clear();
++                        adapter->addItem(tr("Select an FTDI adapter"), QString());
++                        for (const auto& serial : view.devices) {
++                            if (adapter->findData(serial) < 0) { adapter->addItem(serial, serial); }
++                        }
++                        if (!choice.serial.isEmpty() && adapter->findData(choice.serial) < 0) {
++                            adapter->addItem(tr("%1 (saved)").arg(choice.serial), choice.serial);
++                        }
++                        adapter->setCurrentIndex(choice.serial.isEmpty() ? 0 : adapter->findData(choice.serial));
++                    }
++                    if (!source->view()->isVisible()) {
++                        const QSignalBlocker blockSource(source);
++                        source->clear();
++                        source->addItem(tr("Receiver 1"), 0);
++                        source->addItem(tr("Transmit slice"), -1);
++                        for (const auto* slice : model->slices()) {
++                            if (slice->sliceIndex() == 0) { continue; }
++                            source->addItem(tr("Slice %1").arg(slice->sliceLetter()), slice->sliceIndex());
++                        }
++                        if (source->findData(choice.source) < 0) {
++                            source->addItem(tr("Selected slice unavailable"), choice.source);
++                        }
++                        source->setCurrentIndex(source->findData(choice.source));
++                    }
++                };
++                connect(output, &UsbBcdOutput::changed, bcdGroup, render);
++                connect(m_model, &RadioModel::sliceAdded, bcdGroup, render);
++                connect(m_model, &RadioModel::sliceRemoved, bcdGroup, render);
++                connect(m_model, &RadioModel::connectionStateChanged, bcdGroup, render);
++                connect(location, &QComboBox::currentIndexChanged, bcdGroup, [=] {
++                    render();
++                    output->query(onCore(), false);
++                });
++                connect(scan, &QPushButton::clicked, bcdGroup, [=] { output->query(onCore(), true); });
++                connect(enabled, &QCheckBox::toggled, bcdGroup, [=](bool active) {
++                    auto choice = output->view(onCore()).selection;
++                    choice.enabled = active;
++                    if (!active) { choice.serial.clear(); }
++                    if (!output->configure(onCore(), choice)) { render(); }
++                });
++                connect(source, &QComboBox::activated, bcdGroup, [=] {
++                    auto choice = output->view(onCore()).selection;
++                    choice.source = source->currentData().toInt();
++                    if (!output->configure(onCore(), choice)) { render(); }
++                });
++                connect(adapter, &QComboBox::activated, bcdGroup, [=] {
++                    auto choice = output->view(onCore()).selection;
++                    choice.serial = adapter->currentData().toString();
++                    if (!output->configure(onCore(), choice)) { render(); }
++                });
++                if (output->remoteWindow()) {
++                    auto* poll = new QTimer(bcdGroup);
++                    connect(poll, &QTimer::timeout, output, [=] {
++                        if (bcdGroup->isVisible() && onCore()) { output->query(true, false); }
+                     });
+-            connect(m_usbBcdInvert, &QCheckBox::toggled, this, [this](bool v) {
+-                if (m_syncing) { return; }
+-                AppSettings::instance().setValue(
+-                    QStringLiteral("hardware/oc/usbBcd/invert"), v);
+-            });
++                    poll->start(1000);
++                }
++                render();
++                if (output->view(false).selection.enabled) { output->query(false, true); }
++            } else {
++                bcdGroup->hide();
++            }
+ 
              bottomRow->addWidget(bcdGroup, 1);
          }
  
@@ -8333,7 +9907,7 @@ index 5546433a2..24840e61c 100644
              bottomRow->addWidget(paGroup, 1);
              m_transmitWidgets.append(paGroup);
          }
-@@ -658,7 +664,10 @@ void OcOutputsHfTab::buildMatrixGrid(QGroupBox* group, bool tx)
+@@ -577,7 +664,10 @@ void OcOutputsHfTab::buildMatrixGrid(QGroupBox* group, bool tx)
              // Capture band/pin/tx for the lambda (by value)
              connect(cb, &QCheckBox::toggled, this,
                      [this, band, pin, tx](bool checked) {
@@ -8345,7 +9919,7 @@ index 5546433a2..24840e61c 100644
                          if (m_ocMatrix) {
                              m_ocMatrix->setPin(band, pin, tx, checked);
                          }
-@@ -710,6 +719,16 @@ void OcOutputsHfTab::syncFromMatrix()
+@@ -629,6 +719,16 @@ void OcOutputsHfTab::syncFromMatrix()
          }
      }
  
@@ -8363,12 +9937,16 @@ index 5546433a2..24840e61c 100644
  }
  
 diff --git a/src/gui/setup/hardware/OcOutputsHfTab.h b/src/gui/setup/hardware/OcOutputsHfTab.h
-index bfb1a4809..9072586c2 100644
+index 8447efd5d..9072586c2 100644
 --- a/src/gui/setup/hardware/OcOutputsHfTab.h
 +++ b/src/gui/setup/hardware/OcOutputsHfTab.h
-@@ -216,9 +216,12 @@ private:
+@@ -215,13 +215,13 @@ private:
+     std::array<std::array<QCheckBox*, kActionCount>, kPinCount> m_actionChecks{};
  
      // USB BCD
+-    QCheckBox* m_usbBcdEnabled{nullptr};
+-    QComboBox* m_usbBcdFormat{nullptr};
+-    QCheckBox* m_usbBcdInvert{nullptr};
  
 -    // External PA
 -    QComboBox* m_extPaModel{nullptr};
@@ -8426,3 +10004,72 @@ index b4ffdd7f0..195d7ce86 100644
          m_ocMatrix->load();  // fires OcMatrix::changed() → HF tab re-syncs
      }
  
+diff --git a/src/gui/setup/hardware/RadioInfoTab.cpp b/src/gui/setup/hardware/RadioInfoTab.cpp
+index f4affe43c..b2ef58120 100644
+--- a/src/gui/setup/hardware/RadioInfoTab.cpp
++++ b/src/gui/setup/hardware/RadioInfoTab.cpp
+@@ -7,6 +7,9 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-06: "Connected as" shows the radio model NereusSDR treats the
++//               radio as (Connections, Radio Info, status line). DH1KLM,
++//               AI-assisted via OpenAI Codex.
+ //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
+ //                 (KG4VCF), with AI-assisted transformation via Anthropic
+ //                 Claude Code.
+@@ -138,6 +141,7 @@ RadioInfoTab::RadioInfoTab(RadioModel* model, QWidget* parent)
+     form->setLabelAlignment(Qt::AlignRight);
+ 
+     m_boardLabel    = new QLabel(QStringLiteral("–"), identGroup);
++    m_connectedAsLabel = new QLabel(QStringLiteral("–"), identGroup);
+     m_protocolLabel = new QLabel(QStringLiteral("–"), identGroup);
+     m_adcCountLabel = new QLabel(QStringLiteral("–"), identGroup);
+     m_maxRxLabel    = new QLabel(QStringLiteral("–"), identGroup);
+@@ -145,7 +149,7 @@ RadioInfoTab::RadioInfoTab(RadioModel* model, QWidget* parent)
+     m_macLabel      = new QLabel(QStringLiteral("–"), identGroup);
+     m_ipLabel       = new QLabel(QStringLiteral("–"), identGroup);
+ 
+-    for (QLabel* lbl : {m_boardLabel, m_protocolLabel, m_adcCountLabel,
++    for (QLabel* lbl : {m_boardLabel, m_connectedAsLabel, m_protocolLabel, m_adcCountLabel,
+                         m_maxRxLabel, m_firmwareLabel, m_macLabel, m_ipLabel}) {
+         lbl->setTextInteractionFlags(Qt::TextSelectableByMouse);
+     }
+@@ -159,6 +163,7 @@ RadioInfoTab::RadioInfoTab(RadioModel* model, QWidget* parent)
+     m_ipLabel->setProperty("nereusSetupId", "hardware.radioInfo.ip");
+ 
+     form->addRow(tr("Board:"),      m_boardLabel);
++    form->addRow(tr("Connected as:"), m_connectedAsLabel);
+     form->addRow(tr("Protocol:"),   m_protocolLabel);
+     form->addRow(tr("ADC count:"),  m_adcCountLabel);
+     form->addRow(tr("Max RX:"),     m_maxRxLabel);
+@@ -276,6 +281,7 @@ void RadioInfoTab::populate(const RadioInfo& info, const BoardCapabilities& caps
+     // Core's Setup description publishes (radioInfoFacts).
+     const RadioInfoFacts facts = radioInfoFacts(info, caps, model);
+     m_boardLabel->setText(facts.board);
++    m_connectedAsLabel->setText(QString::fromLatin1(displayName(model)));
+     m_protocolLabel->setText(facts.protocol);
+     m_adcCountLabel->setText(facts.adcCount);
+     m_maxRxLabel->setText(facts.maxRx);
+diff --git a/src/gui/setup/hardware/RadioInfoTab.h b/src/gui/setup/hardware/RadioInfoTab.h
+index dac243389..42853e793 100644
+--- a/src/gui/setup/hardware/RadioInfoTab.h
++++ b/src/gui/setup/hardware/RadioInfoTab.h
+@@ -9,6 +9,9 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-06: "Connected as" shows the radio model NereusSDR treats the
++//               radio as (Connections, Radio Info, status line). DH1KLM,
++//               AI-assisted via OpenAI Codex.
+ //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
+ //                 (KG4VCF), with AI-assisted transformation via Anthropic
+ //                 Claude Code.
+@@ -111,6 +114,7 @@ private:
+     RadioModel*  m_model{nullptr};
+ 
+     QLabel*      m_boardLabel{nullptr};
++    QLabel*      m_connectedAsLabel{nullptr};
+     QLabel*      m_protocolLabel{nullptr};
+     QLabel*      m_adcCountLabel{nullptr};
+     QLabel*      m_maxRxLabel{nullptr};

@@ -1,8 +1,8 @@
 diff --git a/src/core/AudioEngine.cpp b/src/core/AudioEngine.cpp
-index bcc287e5d..e6e5c679e 100644
+index 2672dea87..e6e5c679e 100644
 --- a/src/core/AudioEngine.cpp
 +++ b/src/core/AudioEngine.cpp
-@@ -1,6092 +1,6246 @@
+@@ -1,6002 +1,6246 @@
 -// no-port-check: AetherSDR-derived NereusSDR file; Thetis cmaster.cs /
 -// audio.cs references in inline cites are behavioral source-first cites
 -// for sample sizes / timing / mix coefficient parity only, not Thetis
@@ -586,16 +586,6 @@ index bcc287e5d..e6e5c679e 100644
 -AudioEngine::AudioEngine(QObject* parent)
 -    : QObject(parent)
 -{
--    auto* diagnosticTimer = new QTimer(this);
--    diagnosticTimer->setInterval(2000);
--    connect(diagnosticTimer, &QTimer::timeout, this, &AudioEngine::logRxAudioDiagnostics);
--    if (m_rxDiagnosticsEnabled) { diagnosticTimer->start(); }
--    m_rxTuningDiagnosticTimer = new QTimer(this);
--    m_rxTuningDiagnosticTimer->setSingleShot(true);
--    m_rxTuningDiagnosticTimer->setInterval(250);
--    connect(m_rxTuningDiagnosticTimer, &QTimer::timeout,
--            this, &AudioEngine::logRxAudioDiagnostics);
--
 -    // R-R3-45 fix wave: the mix scratch rxBlockReady uses, sized here and
 -    // grown only by ensureMixScratchFrames(), never on the DSP thread.
 -    m_mixScratch.assign(static_cast<size_t>(kMixScratchMinFrames) * 2, 0.0f);
@@ -4437,86 +4427,8 @@ index bcc287e5d..e6e5c679e 100644
 -    }
 -}
 -
--void AudioEngine::measureRxAudio(std::atomic<quint64>& snapshot, const float* samples, int count)
--{
--    float peak = 0.0f;
--    for (int i = 0; i < count; ++i) {
--        const float magnitude = std::abs(samples[i]);
--        if (std::isfinite(magnitude)) { peak = std::max(peak, magnitude); }
--    }
--    recordRxDiagnosticPeak(snapshot, peak);
--}
--
--void AudioEngine::recordWdspInputPeak(int sliceId, float peak)
--{
--    if (sliceId >= 0 && sliceId < kMaxSliceAudioViews && peak >= 0.0f) {
--        recordRxDiagnosticPeak(m_wdspInputDiagnostics[sliceId], peak);
--    }
--}
--
--void AudioEngine::recordRxDiagnosticPeak(std::atomic<quint64>& snapshot, float peak)
--{
--    static_assert(std::atomic<quint64>::is_always_lock_free);
--    const auto units = static_cast<quint64>(std::min(peak, 16.0f) * 1'000'000.0f);
--    quint64 previous = snapshot.load(std::memory_order_relaxed);
--    quint64 next;
--    do {
--        next = ((previous >> 32) + 1) << 32;
--        next |= std::max(previous & quint64{0xffffffff}, units);
--    } while (!snapshot.compare_exchange_weak(previous, next, std::memory_order_relaxed));
--}
--
--void AudioEngine::setRxDiagnosticContext(std::function<QString(int)> context)
--{
--    m_rxDiagnosticContext = std::move(context);
--}
--
--void AudioEngine::scheduleRxTuningDiagnostic()
--{
--    if (m_rxDiagnosticsEnabled && m_running && !m_rxTuningDiagnosticTimer->isActive()) {
--        m_rxTuningDiagnosticTimer->start();
--    }
--}
--
--void AudioEngine::logRxAudioDiagnostics()
--{
--    const auto describe = [](quint64 value) {
--        const quint64 blocks = value >> 32;
--        const double peak = (value & quint64{0xffffffff}) / 1'000'000.0;
--        const QString level = peak > 0.0
--            ? QString::number(20.0 * std::log10(peak), 'f', 1) + QStringLiteral(" dBFS")
--            : QStringLiteral("silent");
--        return QStringLiteral("%1 blocks, peak %2").arg(blocks).arg(level);
--    };
--
--    QStringList wdsp;
--    for (int id = 0; id < kMaxSliceAudioViews; ++id) {
--        const quint64 value = m_wdspAudioDiagnostics[id].exchange(0, std::memory_order_relaxed);
--        const quint64 input = m_wdspInputDiagnostics[id].exchange(0, std::memory_order_relaxed);
--        const SliceAudioView slice = sliceAudioView(id);
--        if (input || value || slice.present) {
--            QString line = QStringLiteral("slice %1 [I/Q in: %2; audio out: %3; mute=%4 headphones=%5]")
--                               .arg(id).arg(describe(input), describe(value))
--                               .arg(slice.muted).arg(slice.headphones);
--            if (m_rxDiagnosticContext) {
--                line += m_rxDiagnosticContext(id);
--            }
--            wdsp.append(line);
--        }
--    }
--    const quint64 speakers = m_speakerMixDiagnostics.exchange(0, std::memory_order_relaxed);
--    if (!m_running) { return; }
--    qCInfo(lcAudio).noquote() << "RX audio diagnostic: WDSP" << wdsp.join(QStringLiteral("; "))
--                             << "| PC speaker mix:" << describe(speakers)
--                             << "| master mute:" << masterMuted();
--}
--
 -void AudioEngine::rxBlockReady(int sliceId, const float* samples, int frames)
 -{
--    // The incoming interleaved stereo block is still straight from WDSP.
--    if (m_rxDiagnosticsEnabled && sliceId >= 0 && sliceId < kMaxSliceAudioViews && samples && frames > 0) {
--        measureRxAudio(m_wdspAudioDiagnostics[sliceId], samples, frames * 2);
--    }
 -    // R-R3-45 fix wave: seq_cst on both sides of this gate (a Dekker
 -    // pattern: store-closed then load-count against increment then
 -    // load-closed), as the tap gates beside it already are. Acquire and
@@ -5081,8 +4993,6 @@ index bcc287e5d..e6e5c679e 100644
 -            mix[i] *= vol;
 -        }
 -    }
--
--    if (m_rxDiagnosticsEnabled) { measureRxAudio(m_speakerMixDiagnostics, mix.data(), stereoFloats); }
 -
 -    // Radio codec (2026-09-30): the radio's own speaker out. Thetis hands
 -    // the receive audio mixer's output, every receiver and MON, to the
@@ -12342,7 +12252,7 @@ index bcc287e5d..e6e5c679e 100644
 +
 +} // namespace NereusSDR
 diff --git a/src/core/AudioEngine.h b/src/core/AudioEngine.h
-index 8ecd04ba3..675a54c2c 100644
+index 05fe6f626..675a54c2c 100644
 --- a/src/core/AudioEngine.h
 +++ b/src/core/AudioEngine.h
 @@ -466,8 +466,6 @@ enum class RemotePlaybackRefusal : int { None = 0, Unavailable = 1, Format = 2 }
@@ -12433,8 +12343,14 @@ index 8ecd04ba3..675a54c2c 100644
  
      // Slice control plan Task 6: listening. An owner mix (or the local
      // output, for the station device) hears a slice it does not control
-@@ -1330,6 +1356,21 @@ public:
-     void recordWdspInputPeak(int sliceId, float peak);
+@@ -1324,8 +1350,27 @@ public:
+     // Task 9 moved that tap here from RxDspWorker, where it forked slice
+     // A's demod output alone; see the note at the bottom of RxDspWorker's
+     // drain loop.
++    void setRxDiagnosticContext(std::function<QString(int)> context);
++    void scheduleRxTuningDiagnostic();
++    bool rxDiagnosticsEnabled() const { return m_rxDiagnosticsEnabled; }
++    void recordWdspInputPeak(int sliceId, float peak);
      void rxBlockReady(int sliceId, const float* samples, int frames);
  
 +    /// The peak (linear, 0..1) of the slice's most recent receive block:
@@ -12455,7 +12371,7 @@ index 8ecd04ba3..675a54c2c 100644
      /// TX-monitor block consumer. Called via Qt::DirectConnection from
      /// TxChannel::sip1OutputReady on the transmit thread (TxWorkerThread).
      /// When monitor is enabled, converts the mono block from the transmit
-@@ -1410,19 +1451,6 @@ public:
+@@ -1406,19 +1451,6 @@ public:
      // redesign (removal of accumulator side effects).
      int pullTxMic(float* dst, int n);
  
@@ -12475,7 +12391,7 @@ index 8ecd04ba3..675a54c2c 100644
      // Pull VAX-TX audio samples from the VAX TX shared-memory bus.
      //
      // This is the consumer side of the VAX TX route: 3rd-party apps
-@@ -1623,7 +1651,7 @@ public:
+@@ -1619,7 +1651,7 @@ public:
      // silent no-ops. setVaxRxGain clamps to [0.0, 1.0] before comparing
      // against the prior value; change-signals fire only when the value
      // actually changes. setVaxTxGain is storage + signal only — applying it
@@ -12484,7 +12400,7 @@ index 8ecd04ba3..675a54c2c 100644
      void setVaxRxGain(int channel, float gain);
      void setVaxMuted(int channel, bool muted);
      void setVaxTxGain(float gain);
-@@ -1752,6 +1780,9 @@ signals:
+@@ -1748,6 +1780,9 @@ signals:
      /// resetAudioSettings, stop). A container's VAX button and Setup >
      /// Audio > VAX's channel card follow it at once.
      void vaxBusOpenChanged(int channel);
@@ -12494,7 +12410,27 @@ index 8ecd04ba3..675a54c2c 100644
  
      // (Phase 3M-1c D.1 added a micBlockReady(const float*, int) signal
      //  that fired on every kMicBlockFrames=720-sample accumulator block.
-@@ -1944,6 +1975,17 @@ private:
+@@ -1915,6 +1950,19 @@ private:
+     // Slice control plan Task 6: 64 bits, the AF level's float in the high
+     // half.
+     std::array<std::atomic<quint64>, kMaxSliceAudioViews> m_sliceAudioViews{};
++
++    // RX diagnostic snapshots: upper 32 bits count blocks, lower bits
++    // hold the largest absolute peak in millionths of full scale.
++    static void measureRxAudio(std::atomic<quint64>& snapshot, const float* samples, int count);
++    static void recordRxDiagnosticPeak(std::atomic<quint64>& snapshot, float peak);
++    void logRxAudioDiagnostics();
++    // Read once at construction, never look up the environment in a callback.
++    const bool m_rxDiagnosticsEnabled = qEnvironmentVariableIntValue("NEREUS_RX_DIAGNOSTICS") == 1;
++    QTimer* m_rxTuningDiagnosticTimer{nullptr};
++    std::function<QString(int)> m_rxDiagnosticContext;
++    std::array<std::atomic<quint64>, kMaxSliceAudioViews> m_wdspInputDiagnostics{};
++    std::array<std::atomic<quint64>, kMaxSliceAudioViews> m_wdspAudioDiagnostics{};
++    std::atomic<quint64> m_speakerMixDiagnostics{0};
+     // Receive leveler: the packed RxLevelerParams per slice id (main thread
+     // writes, audio thread reads) and the leveler itself, audio thread only
+     // (its gain reading is atomic).
+@@ -1927,6 +1975,17 @@ private:
      // resetCount), audio thread only: a new count starts that leveler over.
      std::array<int, kMaxSliceAudioViews> m_rxLevelerResetSeen{};
  
@@ -12512,7 +12448,7 @@ index 8ecd04ba3..675a54c2c 100644
      // Sub-Phase 12 Task 12.2 — live-reconfig safety mutex for the speakers
      // bus. setSpeakersConfig() acquires this during tear-down + rebuild.
      // rxBlockReady() uses try_lock and drops the block if it can't acquire
-@@ -2336,7 +2378,8 @@ private:
+@@ -2319,7 +2378,8 @@ private:
      // micSource=PC via setMicSourceLocked, and the resulting
      // micSourceChanged emit lands here as true.
      std::atomic<bool> m_micSourceWantsPc{false};
@@ -12522,7 +12458,7 @@ index 8ecd04ba3..675a54c2c 100644
      SpscFloatRing m_txMicClipTap{kTxMicClipTapFloats};
      std::atomic<bool> m_txMicClipTapOn{false};
      std::atomic<int> m_txMicClipTapRateHz{48000};
-@@ -2393,8 +2436,8 @@ private:
+@@ -2376,8 +2436,8 @@ private:
      std::array<float, kTxMonitorPumpFrames> m_txMonitorPumpMono{};
      std::array<float, kTxMonitorPumpFrames * 2> m_txMonitorPumpStereo{};
  
@@ -12533,7 +12469,7 @@ index 8ecd04ba3..675a54c2c 100644
      void feedPlaybackSlot(int slotId, int frames);
      std::atomic<RecordingPlaybackFeed*> m_playbackFeed{nullptr};
      std::atomic<unsigned> m_playbackFeedCalls{0};
-@@ -2420,7 +2463,8 @@ private:
+@@ -2403,7 +2463,8 @@ private:
      // the pre-Sub-Phase-9 passthrough behavior exactly.
      std::array<std::atomic<float>, 4> m_vaxRxGain{{1.0f, 1.0f, 1.0f, 1.0f}};
      std::array<std::atomic<bool>,  4> m_vaxMuted{};
@@ -12543,7 +12479,7 @@ index 8ecd04ba3..675a54c2c 100644
      // Sub-Phase 9 — the consumer that pulls from m_vaxTxBus / mic lives
      // in Phase 3M (TxChannel). Kept here so the VaxApplet tx slider has
      // a setter to bind to today.
-@@ -2435,6 +2479,8 @@ private:
+@@ -2418,6 +2479,8 @@ private:
      // part of it (it starts on first need).  In a test run makeBus supplies
      // only the test's fake devices (R-R3-21).
      bool m_deviceLayerReady{false};
@@ -12758,8 +12694,169 @@ index 000000000..36db75776
 +};
 +
 +} // namespace NereusSDR
+diff --git a/src/core/StageGuard.cpp b/src/core/StageGuard.cpp
+new file mode 100644
+index 000000000..f883b9f17
+--- /dev/null
++++ b/src/core/StageGuard.cpp
+@@ -0,0 +1,79 @@
++// no-port-check: NereusSDR-original. See StageGuard.h.
++#include "core/StageGuard.h"
++
++#include <algorithm>
++#include <cmath>
++
++namespace NereusSDR {
++
++bool StageGuard::step(double peakDb, qint64 nowMs)
++{
++    if (!std::isfinite(peakDb)) {
++        const bool changed = m_trimDb != 0.0;
++        reset();
++        return changed;
++    }
++    if (peakDb >= m_policy.ceilingDb) {
++        m_lowSinceMs = -1;
++        m_hot = true;
++        ++m_hotPolls;
++        if (m_hotPolls >= m_policy.attackConfirmPolls
++            && m_trimDb > m_policy.maxTrimDb
++            && nowMs - m_lastChangeMs >= m_policy.attackStepMs) {
++            m_trimDb = std::max(m_policy.maxTrimDb,
++                                m_trimDb - m_policy.attackStepDb);
++            m_hotPolls = 0;
++            m_lastChangeMs = nowMs;
++            return true;
++        }
++        return false;
++    }
++
++    m_hotPolls = 0;
++    m_hot = false;
++
++    // The meter is after the stage's gain: add the trim back to estimate the
++    // level the stage would have without the guard.
++    const double rawDb = peakDb - m_trimDb;
++    if (m_trimDb < 0.0
++        && rawDb < m_policy.ceilingDb - m_policy.releaseHysteresisDb) {
++        if (m_lowSinceMs < 0) {
++            m_lowSinceMs = nowMs;
++        }
++    } else {
++        m_lowSinceMs = -1;
++    }
++
++    if (m_trimDb < 0.0
++        && m_lowSinceMs >= 0
++        && nowMs - m_lowSinceMs >= m_policy.releaseHoldMs
++        && nowMs - m_lastChangeMs >= m_policy.releaseStepMs) {
++        m_trimDb = std::min(0.0, m_trimDb + m_policy.releaseStepDb);
++        m_lastChangeMs = nowMs;
++        if (m_trimDb == 0.0) {
++            m_lowSinceMs = -1;
++        }
++        return true;
++    }
++    return false;
++}
++
++void StageGuard::adoptTrimDb(double trimDb, qint64 nowMs)
++{
++    m_trimDb = std::isfinite(trimDb) ? std::clamp(trimDb, m_policy.maxTrimDb, 0.0) : 0.0;
++    m_hotPolls = 0;
++    m_hot = false;
++    m_lastChangeMs = nowMs;
++    m_lowSinceMs = -1;
++}
++
++void StageGuard::reset()
++{
++    m_trimDb = 0.0;
++    m_hotPolls = 0;
++    m_hot = false;
++    m_lastChangeMs = 0;
++    m_lowSinceMs = -1;
++}
++
++} // namespace NereusSDR
+diff --git a/src/core/StageGuard.h b/src/core/StageGuard.h
+new file mode 100644
+index 000000000..a7ef7074d
+--- /dev/null
++++ b/src/core/StageGuard.h
+@@ -0,0 +1,70 @@
++// no-port-check: NereusSDR-original. A per-stage level guard.
++// Modification history (NereusSDR):
++//   2026-11-29 - Written for the 2026.11.29 stage guards. One policy for
++//                 every stage: trim only the stage that is over its ceiling,
++//                 with the same attack, release and range. J.J. Boyd (KG4VCF),
++//                 AI-assisted via Anthropic Claude Code.
++#pragma once
++
++#include "core/NereusCoreExport.h"
++
++#include <QtGlobal>
++
++namespace NereusSDR {
++
++/// A guard for one stage of the RX or TX audio chain.
++///
++/// The stage's meter is sampled after the stage's gain, so a trim shows up in
++/// the meter. The guard reports the temporary trim to apply on top of the
++/// operator's saved stage value; it never writes the saved value and never
++/// raises a stage.
++class NEREUS_CORE_EXPORT StageGuard {
++public:
++    struct Policy {
++        /// The stage is overdriving at or above this level (dBFS).
++        double ceilingDb{-3.0};
++        /// Trim applied per attack step and released per release step.
++        double attackStepDb{1.0};
++        double releaseStepDb{1.0};
++        /// Polls at or above the ceiling before the first attack step.
++        int    attackConfirmPolls{3};
++        /// Minimum time between two attack steps and two release steps.
++        qint64 attackStepMs{250};
++        qint64 releaseStepMs{1000};
++        /// How long the untrimmed level must stay below the release
++        /// threshold before the trim starts coming back.
++        qint64 releaseHoldMs{3000};
++        /// The lowest trim this guard may apply (negative dB).
++        double maxTrimDb{-12.0};
++        /// Release begins only this far below the ceiling.
++        double releaseHysteresisDb{3.0};
++    };
++
++    void setPolicy(const Policy& policy) { m_policy = policy; }
++    const Policy& policy() const noexcept { return m_policy; }
++
++    /// True when the last reading was at or above the ceiling.
++    bool hot() const noexcept { return m_hot; }
++    /// The temporary trim to apply now (0 to maxTrimDb).
++    double trimDb() const noexcept { return m_trimDb; }
++
++    /// Feed one meter reading (dBFS). Returns true when the trim changed.
++    bool step(double peakDb, qint64 nowMs);
++
++    /// Adopt a trim applied outside the guard (the Test button or a rebuilt
++    /// stage) so the next step starts from the value actually in effect.
++    void adoptTrimDb(double trimDb, qint64 nowMs);
++
++    /// Remove the trim and all timing state.
++    void reset();
++
++private:
++    Policy m_policy;
++    double m_trimDb{0.0};
++    int    m_hotPolls{0};
++    bool   m_hot{false};
++    qint64 m_lastChangeMs{0};
++    qint64 m_lowSinceMs{-1};
++};
++
++} // namespace NereusSDR
 diff --git a/src/core/TxChannel.cpp b/src/core/TxChannel.cpp
-index 64e7686be..19a4773e1 100644
+index 1e0a551d1..19a4773e1 100644
 --- a/src/core/TxChannel.cpp
 +++ b/src/core/TxChannel.cpp
 @@ -421,6 +421,7 @@ warren@wpratt.com
@@ -12995,17 +13092,17 @@ index 64e7686be..19a4773e1 100644
      if (!std::isnan(m_micPreampLast) && linearGain == m_micPreampLast) return;
      m_micPreampLast = linearGain;
 +    m_micPreampBase = linearGain;
-     recomputeTxAPanelGain1();
- }
- 
++    recomputeTxAPanelGain1();
++}
++
 +void TxChannel::setAutoDriveTrimDb(double dB)
 +{
 +    dB = std::clamp(dB, -24.0, 0.0);
 +    if (qFuzzyCompare(m_autoDriveTrimDb + 1.0, dB + 1.0)) { return; }
 +    m_autoDriveTrimDb = dB;
-+    recomputeTxAPanelGain1();
-+}
-+
+     recomputeTxAPanelGain1();
+ }
+ 
 +// ===========================================================================
 +// 2026.11.29 per-stage guards
 +// ===========================================================================
@@ -13329,11 +13426,38 @@ index 64e7686be..19a4773e1 100644
  // ---------------------------------------------------------------------------
  // recomputeTxAPanelGain1()
  //
-@@ -4070,7 +4484,12 @@ void TxChannel::recomputeTxAPanelGain1()
+@@ -4043,6 +4457,26 @@ void TxChannel::setMicPreamp(double linearGain)
+ // From Thetis console.cs:28805-28817 [v2.10.3.13] — setAudioMicGain.
+ // From Thetis wdsp/patchpanel.c:209-216 [v2.10.3.13] — SetTXAPanelGain1.
+ // ---------------------------------------------------------------------------
++void TxChannel::setGuardTrim(int stage, double db)
++{
++    if (stage < 0 || stage >= int(m_guardTrim.size()) || !std::isfinite(db)) { return; }
++    auto& trim = m_guardTrim[static_cast<size_t>(stage)];
++    if (trim == db) { return; }
++    trim = db;
++    switch (stage) {
++    case 0:
++        if (std::isfinite(m_micPreampLast)) { recomputeTxAPanelGain1(); }
++        break;
++    case 1:
++        if (!m_txEqProfileFLast.empty()) {
++            setTxEqProfile(m_txEqProfileFLast, m_txEqProfileGLast, m_txEqProfileQLast);
++        }
++        break;
++    case 2: setTxCfcPrecompDb(m_cfcPrecompDb); break;
++    case 3: setTxCpdrGainDb(m_cpdrLevelDb); break;
++    }
++}
++
+ void TxChannel::recomputeTxAPanelGain1()
+ {
+ #ifdef HAVE_WDSP
+@@ -4050,7 +4484,12 @@ void TxChannel::recomputeTxAPanelGain1()
          return;
      }
      // R-R3-39: the lane gets the value, not the member.
--    runKeyed(laneParameter("setMicPreamp"), [this, gain = m_micPreampLast * std::pow(10.0, m_guardTrim[0] / 20.0)]() {
+-    runKeyed(laneParameter("setMicPreamp"), [this, gain = m_micPreampLast]() {
 +    // WD5Y drive guard (setAutoDriveTrimDb) owns this stage's trim; the
 +    // upstream m_guardTrim[] layer is the duplicate implementation and is not
 +    // applied here.
@@ -13343,7 +13467,7 @@ index 64e7686be..19a4773e1 100644
          // From Thetis wdsp/patchpanel.c:209-216 [v2.10.3.13]
          if (!txaOpenLive()) return;
          SetTXAPanelGain1(m_channelId, gain);
-@@ -4164,10 +4583,10 @@ float TxChannel::getAlcMeter() const
+@@ -4144,10 +4583,10 @@ float TxChannel::getAlcMeter() const
  //   getCfcMeter()  → GetTXAMeter(ch, TXA_CFC_PK)   TXA.h:58 [v2.10.3.13]
  //   getCompMeter() → GetTXAMeter(ch, TXA_COMP_PK)  TXA.h:61 [v2.10.3.13]
  // ---------------------------------------------------------------------------
@@ -13358,7 +13482,7 @@ index 64e7686be..19a4773e1 100644
  
  // ---------------------------------------------------------------------------
  // getDexpPeakSignal()  — Phase 3M-3a-iii Task 6
-@@ -4698,24 +5117,33 @@ void TxChannel::setTxEqRunning(bool on)
+@@ -4678,24 +5117,33 @@ void TxChannel::setTxEqRunning(bool on)
  
  void TxChannel::setTxEqGraph10(const std::array<int, 11>& preampPlus10Bands)
  {
@@ -13400,7 +13524,7 @@ index 64e7686be..19a4773e1 100644
  #endif
  }
  
-@@ -4761,17 +5189,36 @@ void TxChannel::setTxEqProfile(const std::vector<double>& F, const std::vector<d
+@@ -4741,16 +5189,36 @@ void TxChannel::setTxEqProfile(const std::vector<double>& F, const std::vector<d
      m_txEqProfileFLast = F;  // R-R3-49: test read-back only
      m_txEqProfileGLast = G;
      m_txEqProfileQLast = Q;
@@ -13437,11 +13561,10 @@ index 64e7686be..19a4773e1 100644
 -    std::vector<double> f = F;
 -    std::vector<double> g = G;
 -    std::vector<double> q = Q;
--    g.front() += m_guardTrim[1];
      runKeyed(laneParameter("setTxEqProfile"), [this, f, g, q]() mutable {
          if (!txaOpenLive()) return;
          // From Thetis eqform.cs:3067-3071 [v2.10.3.15]:
-@@ -4779,13 +5226,19 @@ void TxChannel::setTxEqProfile(const std::vector<double>& F, const std::vector<d
+@@ -4758,13 +5226,19 @@ void TxChannel::setTxEqProfile(const std::vector<double>& F, const std::vector<d
          //                        _state.TX_ParametricEQ ? Qptr : null);
          // SetTXAEQProfile copies the arrays; it takes non-const pointers.
          const int nfreqs = static_cast<int>(f.size()) - 1;
@@ -13466,7 +13589,7 @@ index 64e7686be..19a4773e1 100644
  #endif
  }
  
-@@ -4890,21 +5343,23 @@ void TxChannel::setTxLevelerOn(bool on)
+@@ -4869,21 +5343,23 @@ void TxChannel::setTxLevelerOn(bool on)
  
  void TxChannel::setTxLevelerTopDb(double dB)
  {
@@ -13499,7 +13622,7 @@ index 64e7686be..19a4773e1 100644
  #endif
  }
  
-@@ -4929,21 +5384,23 @@ void TxChannel::setTxLevelerDecayMs(int ms)
+@@ -4908,21 +5384,23 @@ void TxChannel::setTxLevelerDecayMs(int ms)
  
  void TxChannel::setTxAlcMaxGainDb(double dB)
  {
@@ -13532,7 +13655,7 @@ index 64e7686be..19a4773e1 100644
  #endif
  }
  
-@@ -5096,23 +5553,26 @@ void TxChannel::setTxCfcProfile(const std::vector<double>& F,
+@@ -5075,23 +5553,26 @@ void TxChannel::setTxCfcProfile(const std::vector<double>& F,
  
  void TxChannel::setTxCfcPrecompDb(double dB)
  {
@@ -13549,7 +13672,7 @@ index 64e7686be..19a4773e1 100644
      if (!txaOpenAtOnce()) {
          return;
      }
--    runKeyed(laneParameter("setTxCfcPrecompDb"), [this, dB = dB + m_guardTrim[2]]() {
+-    runKeyed(laneParameter("setTxCfcPrecompDb"), [=, this]() {
 +    runKeyed(laneParameter("setTxCfcPrecompDb"), [effective, this]() {
          if (!txaOpenLive()) return;
 -        // From Thetis wdsp/cfcomp.c:700-715 [v2.10.3.13] — SetTXACFCOMPPrecomp(channel, precomp).
@@ -13568,7 +13691,7 @@ index 64e7686be..19a4773e1 100644
  #endif
  }
  
-@@ -5177,19 +5637,23 @@ void TxChannel::setTxCpdrOn(bool on)
+@@ -5156,19 +5637,23 @@ void TxChannel::setTxCpdrOn(bool on)
  
  void TxChannel::setTxCpdrGainDb(double dB)
  {
@@ -13585,7 +13708,7 @@ index 64e7686be..19a4773e1 100644
      if (!txaOpenAtOnce()) {
          return;
      }
--    runKeyed(laneParameter("setTxCpdrGainDb"), [this, dB = dB + m_guardTrim[3]]() {
+-    runKeyed(laneParameter("setTxCpdrGainDb"), [=, this]() {
 +    runKeyed(laneParameter("setTxCpdrGainDb"), [effective, this]() {
          if (!txaOpenLive()) return;
 -        // From Thetis wdsp/compress.c:111-117 [v2.10.3.13] — SetTXACompressorGain(channel, gain).
@@ -13600,7 +13723,7 @@ index 64e7686be..19a4773e1 100644
  }
  
 diff --git a/src/core/TxChannel.h b/src/core/TxChannel.h
-index eeac97363..a3b6b12ff 100644
+index 498f02514..a3b6b12ff 100644
 --- a/src/core/TxChannel.h
 +++ b/src/core/TxChannel.h
 @@ -397,7 +397,8 @@ warren@wpratt.com
@@ -13613,7 +13736,15 @@ index eeac97363..a3b6b12ff 100644
  #include "dsp/ChannelConfig.h"
  #include "dsp/Ps3DisplayAdapter.h"
  #include "dsp/TxChannelState.h"
-@@ -628,6 +629,13 @@ public:
+@@ -480,6 +481,7 @@ class WdspEngine;  // forward declaration for rebuild()
+ // Ported from Thetis wdsp/TXA.c:31-479 [v2.10.3.13] — create_txa() signal
+ // flow order determines the Stage enum ordinal values.
+ class NEREUS_CORE_EXPORT TxChannel : public QObject {
++    friend class AudioTools;
+     Q_OBJECT
+ 
+ public:
+@@ -627,6 +629,13 @@ public:
  
      int channelId() const noexcept { return m_channelId; }
  
@@ -13627,7 +13758,7 @@ index eeac97363..a3b6b12ff 100644
      // WDSP keeps its DEXP (VOX / downward expander) objects in a lookup table
      // with only four slots, separate from the channel table. The TX WDSP
      // channel id (WdspEngine::kTxChannelId, 5) is past its end, so DEXP is
-@@ -819,6 +827,24 @@ public:
+@@ -818,6 +827,24 @@ public:
                       double freqHz   = 0.0,
                       double magnitude = kMaxToneMag);
  
@@ -13652,7 +13783,7 @@ index eeac97363..a3b6b12ff 100644
      // ── TX I/Q production loop (3M-1a G.1) ──────────────────────────────────
      //
      // Attach or detach the RadioConnection that receives TX I/Q output from
-@@ -1430,6 +1456,59 @@ public:
+@@ -1429,6 +1456,59 @@ public:
      /// call when invoked (subject to HAVE_WDSP + null-guard).
      void recomputeTxAPanelGain1();
  
@@ -13712,7 +13843,7 @@ index eeac97363..a3b6b12ff 100644
      // ── TX meter readouts (3M-1b D.7) ───────────────────────────────────────
  
      /// Sentinel value returned by active meters when the WDSP channel is not
-@@ -1869,6 +1948,10 @@ public:
+@@ -1868,6 +1948,10 @@ public:
      void setTxEqProfile(const std::vector<double>& F, const std::vector<double>& G,
                          const std::vector<double>& Q);
  
@@ -13723,7 +13854,7 @@ index eeac97363..a3b6b12ff 100644
      /// TX EQ — filter coefficient count.
      ///
      /// Wraps SetTXAEQNC(channel, nc).  Default 2048 per WDSP create_eqp
-@@ -2802,6 +2885,7 @@ public slots:
+@@ -2801,6 +2885,7 @@ public slots:
      ///   fexchange0 (chid (stream, 0), pcm->in[stream],
      ///               pcm->xmtr[tx].out[0], &error);
      void driveOneTxBlockFromInterleaved(const double* interleavedIn);
@@ -13731,7 +13862,7 @@ index eeac97363..a3b6b12ff 100644
  
      // ── DEXP per-block driver (3M-3a-iii Task 20) ────────────────────────────
      //
-@@ -2846,6 +2930,7 @@ public slots:
+@@ -2845,6 +2930,7 @@ public slots:
      /// From Thetis wdsp/cmaster.c:388 [v2.10.3.13] — `xdexp (tx)`.
      /// From Thetis wdsp/dexp.c:266-396 [v2.10.3.13] — xdexp impl.
      void pumpDexp(const double* interleavedIn);
@@ -13739,7 +13870,7 @@ index eeac97363..a3b6b12ff 100644
  
      /// R-IOS-13 (2026-09-27): whether DEXP's own timing is running now: the
      /// expander or VOX is on and DEXP is past its low state (attack, open,
-@@ -3023,6 +3108,18 @@ private:
+@@ -3022,6 +3108,18 @@ private:
          Ps3FileOperationKind kind) const;
      bool stageRunningNow(Stage s) const;
  
@@ -13758,9 +13889,13 @@ index eeac97363..a3b6b12ff 100644
      DspControlThread* m_lane{nullptr};
      // Shared with every queued job: false once the wrapper is retired, so a
      // job still queued never touches it.
-@@ -3449,6 +3546,10 @@ private:
-     std::array<double, 4> m_guardTrim{};
-     void setGuardTrim(int stage, double db);
+@@ -3444,7 +3542,14 @@ private:
+     // From Thetis console.cs:28805-28817 [v2.10.3.13] — setAudioMicGain:
+     //   Audio.MicPreamp = 0.0  (mute=true)
+     //   Audio.MicPreamp = Math.Pow(10.0, gain_db / 20.0)  (mute=false)
++    // Control-thread offsets, passed by value to the transmit lane.
++    std::array<double, 4> m_guardTrim{};
++    void setGuardTrim(int stage, double db);
      double m_micPreampLast = std::numeric_limits<double>::quiet_NaN();
 +    // The operator's linear preamp (before the drive guard's temporary trim)
 +    // and the current guard trim in dB (0 to -24).
@@ -13769,7 +13904,7 @@ index eeac97363..a3b6b12ff 100644
  
      // ── TX fixed-gain last-set value (issue #167 Phase 1 Agent 1C) ───────────
      //
-@@ -3573,6 +3674,40 @@ private:
+@@ -3569,6 +3674,40 @@ private:
      // CPDR carry (mirrors WDSP-wired setTxCpdrOn/GainDb)
      bool    m_cpdrOn       {false};
      double  m_cpdrLevelDb  {0.0};
@@ -13892,6 +14027,63 @@ index 327168351..3478def2b 100644
      // Native audio plan Task 17 (R-AUD-20): the buffer and rate the open
      // session runs at (0 before it answers or with no output open), and
      // a note that audio/Asio/BufferFrames or SampleRate changed, so the
+diff --git a/src/core/audio/LinuxPipeBus.cpp b/src/core/audio/LinuxPipeBus.cpp
+index f2f594bca..99b2d1b2d 100644
+--- a/src/core/audio/LinuxPipeBus.cpp
++++ b/src/core/audio/LinuxPipeBus.cpp
+@@ -13,6 +13,8 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-12: Quote VAX property lists for pactl (#170).
++//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+ //   2026-04-19 — Ported/adapted in C++20 for NereusSDR by J.J. Boyd
+ //                 (KG4VCF), with AI-assisted transformation via Anthropic
+ //                 Claude Code. Adapted to NereusSDR IAudioBus contract:
+@@ -186,6 +188,11 @@ bool LinuxPipeBus::open(const AudioFormat& format) {
+     fileValue.replace('\\', QStringLiteral("\\\\"));
+     fileValue.replace('"', QStringLiteral("\\\""));
+     const QString fileArgument = QStringLiteral("file=\"%1\"").arg(fileValue);
++    // pactl joins arguments with spaces. Quote each complete property list
++    // so the module parser sees the following format as its own argument.
++    // Without this, PipeWire-Pulse 1.0.5 opens a 16-bit stream for our float
++    // FIFO (#170). See AetherSDR PipeWireAudioBridge.cpp:256-261,313-315
++    // [@1e0718ad] for the same quoting. Keep our existing stereo float format.
+     QStringList pactlArgs;
+     if (isProducer()) {
+         // Role::Vax1..4 — pipe-source: NereusSDR writes, apps (WSJT-X etc.) read.
+@@ -197,13 +204,17 @@ bool LinuxPipeBus::open(const AudioFormat& format) {
+             QStringLiteral("module-pipe-source"),
+             fileArgument,
+             QStringLiteral("source_name=%1").arg(sourceName),
+-            QStringLiteral("source_properties=device.description=\"%1\"").arg(sourceDesc),
++            QStringLiteral("source_properties='device.description=\"%1\"'").arg(sourceDesc),
+             QStringLiteral("format=float32le"),
+             QStringLiteral("rate=48000"),
+             QStringLiteral("channels=2"),
+         };
+     } else {
+         // Role::TxInput — pipe-sink: apps write TX audio, NereusSDR reads.
++        // PulseAudio src/modules/module-pipe-sink.c:97-107 [v17.0] rejects
++        // pipe_size. PipeWire's Pulse server ignores it (module-pipe-sink.c:
++        // 126-182 [1.0.5, 1.6.2]). Leave sizing to the server on both.
++        // Original intent before #170 [original inline comment from LinuxPipeBus.cpp:207-208]:
+         // Small pipe_size (~1024 bytes at 48 kHz stereo float32 ≈ 2.7ms)
+         // keeps TX latency low for digital modes like FT8/FT4.
+         pactlArgs = {
+@@ -211,11 +222,10 @@ bool LinuxPipeBus::open(const AudioFormat& format) {
+             QStringLiteral("module-pipe-sink"),
+             fileArgument,
+             QStringLiteral("sink_name=nereussdr-vax-tx"),
+-            QStringLiteral("sink_properties=device.description=\"NereusSDR TX\""),
++            QStringLiteral("sink_properties='device.description=\"NereusSDR TX\"'"),
+             QStringLiteral("format=float32le"),
+             QStringLiteral("rate=48000"),
+             QStringLiteral("channels=2"),
+-            QStringLiteral("pipe_size=1024"),
+         };
+     }
+ 
 diff --git a/src/core/audio/MasterMixer.cpp b/src/core/audio/MasterMixer.cpp
 index 2d94bb36a..2bd7f3506 100644
 --- a/src/core/audio/MasterMixer.cpp
@@ -15955,6 +16147,508 @@ index 000000000..8621e5fe2
 +};
 +
 +} // namespace NereusSDR
+diff --git a/src/gui/applets/AudioToolsDialog.cpp b/src/gui/applets/AudioToolsDialog.cpp
+new file mode 100644
+index 000000000..b7b81b243
+--- /dev/null
++++ b/src/gui/applets/AudioToolsDialog.cpp
+@@ -0,0 +1,465 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// no-port-check: NereusSDR-original. J.J. Boyd (KG4VCF) with Codex, 2026-12-11.
++// Read-only inspection and separate opt-in trims based on WD5Y 5b8117fb2.
++#include "AudioToolsDialog.h"
++#include "TxEqDialog.h"
++#include "models/AudioTools.h"
++#include "models/MainPowerMeter.h"
++#include "models/RadioModel.h"
++#include "models/SliceModel.h"
++#include "models/TransmitModel.h"
++#include "core/AppSettings.h"
++#include "gui/containers/ContainerContentRegistry.h"
++#include "gui/containers/MmioEndpointsDialog.h"
++#include "gui/meters/ResponsiveText.h"
++#include "gui/meters/presets/CrossNeedleItem.h"
++#include <QApplication>
++#include <QClipboard>
++#include <QCheckBox>
++#include <QComboBox>
++#include <QDialog>
++#include <QFormLayout>
++#include <QLabel>
++#include <QMenu>
++#include <QPainter>
++#include <QPixmap>
++#include <QPointer>
++#include <QPushButton>
++#include <QSpinBox>
++#include <QSignalBlocker>
++#include <QVBoxLayout>
++#include <cmath>
++
++namespace NereusSDR {
++bool AudioToolReceivers::permits(const SliceModel* slice) const
++{
++    return slice && !slice->isReadOnlyListener() && (!controls || controls(slice));
++}
++
++namespace {
++using Q = QObject;
++QDialog* window(QWidget* owner, const QString& title)
++{
++    auto* dialog = new QDialog(owner);
++    dialog->setWindowTitle(title);
++    dialog->setAttribute(Qt::WA_DeleteOnClose);
++    dialog->setMinimumWidth(370);
++    return dialog;
++}
++void inspector(QWidget* parent, RadioModel* model, AudioTools* tools, const AudioToolReceivers& receivers)
++{
++    const QPointer<SliceModel> rx = receivers.selected();
++    const int id = rx ? rx->sliceIndex() : -2;
++    auto* dlg = window(parent, Q::tr("Audio Chain · Peak levels"));
++    if (rx) {
++        Q::connect(rx.data(), &QObject::destroyed, dlg, &QWidget::close);
++        Q::connect(model, &RadioModel::sliceRemoved, dlg, [dlg, id](int removed) {
++            if (removed == id) { dlg->close(); }
++        });
++    }
++    auto* layout = new QVBoxLayout(dlg);
++    auto* timer = new QTimer(dlg);
++    for (int channel : {id, -1}) {
++        if (channel < -1) { continue; }
++        const bool tx = channel == -1;
++        auto* group = new QLabel(tx ? Q::tr("TX · after each stage") : Q::tr("RX · Slice %1").arg(channel + 1), dlg);
++        layout->addWidget(group);
++        auto* form = new QFormLayout();
++        layout->addLayout(form);
++        const QStringList names = tx
++            ? QStringList{Q::tr("Microphone"), Q::tr("EQ"), Q::tr("CFC"), Q::tr("Compressor"), Q::tr("Leveler"), Q::tr("ALC")}
++            : QStringList{Q::tr("Demodulated"), Q::tr("EQ"), Q::tr("AGC"), Q::tr("After NR"), Q::tr("Output")};
++        QList<QLabel*> rows;
++        for (const auto& name : names) {
++            auto* value = new QLabel(Q::tr("Waiting"), dlg);
++            form->addRow(name, value);
++            rows.append(value);
++        }
++        auto* eqLabel = qobject_cast<QLabel*>(form->labelForField(rows.at(1)));
++        const auto stamp = std::make_shared<QElapsedTimer>();
++        if (tx && model->ownsLocalDsp()) {
++            Q::connect(model, &RadioModel::transmitHolderChanged, dlg, [=] {
++                if (model->otherDeviceHoldsRefusal().isEmpty()) { return; }
++                stamp->invalidate();
++                for (auto* row : rows) { row->setText(Q::tr("Idle")); }
++            });
++        }
++        if (!tx) {
++            const auto refresh = [=] {
++                if (receivers.permits(rx)) { return; }
++                stamp->invalidate();
++                if (eqLabel) { eqLabel->setText(Q::tr("EQ")); }
++                for (auto* row : rows) { row->setText(Q::tr("Slice control required")); }
++            };
++            Q::connect(rx.data(), &SliceModel::readOnlyListenerChanged, dlg, refresh);
++            if (receivers.watchAccess) { receivers.watchAccess(dlg, refresh); }
++            refresh();
++        }
++        Q::connect(tools, &AudioTools::audioFrame, dlg,
++            [=](int bound, const QVector<float>&, int, const QVector<double>& data) {
++                if (bound != channel || data.size() != rows.size() || !dlg->isVisible()
++                    || (!tx && !receivers.permits(rx))) { return; }
++                stamp->start();
++                const auto& state = model->transmitModel();
++                if (!tx && eqLabel) {
++                    const auto key = AudioTools::selectedProfile(channel) + QStringLiteral("/Late");
++                    const bool late = AppSettings::instance().value(key).toString() == QStringLiteral("True");
++                    eqLabel->setText(late ? Q::tr("EQ · after NR") : Q::tr("EQ"));
++                }
++                for (int i = 0; i < rows.size(); ++i) {
++                    const bool off = tx
++                        ? ((i == 1 && !state.txEqEnabled()) || (i == 2 && !state.cfcEnabled())
++                            || (i == 3 && !state.cpdrOn()) || (i == 4 && !state.txLevelerOn()))
++                        : ((i == 1 && !AudioTools::receiveEqActive(*rx))
++                            || (i == 2 && rx->agcMode() == AGCMode::Off)
++                            || (i == 3 && rx->activeNr() == NrSlot::Off));
++                    const double db = data.at(i);
++                    rows[i]->setText(off ? Q::tr("Bypassed") : !std::isfinite(db) ? Q::tr("Unavailable") :
++                        Q::tr("%1 dBFS%2").arg(db, 0, 'f', 1).arg(db >= 0 ? Q::tr("  OVER") : QString()));
++                }
++            });
++        Q::connect(timer, &QTimer::timeout, tools, [=] {
++            if (!dlg->isVisible() || (!tx && !receivers.permits(rx))) { return; }
++            if (!stamp->isValid() || stamp->elapsed() > 400) {
++                for (auto* row : rows) { row->setText(tx && !model->isTransmitting() ? Q::tr("Idle") : Q::tr("No fresh data")); }
++            }
++            tools->requestFrame(channel, false, true);
++        });
++    }
++    timer->start(100);
++    dlg->show();
++}
++void guards(QWidget* parent, RadioModel* model, AudioTools* tools)
++{
++    auto* dlg = window(parent, Q::tr("TX Audio Guards"));
++    auto* layout = new QFormLayout(dlg);
++    layout->addRow(new QLabel(Q::tr("Temporary audio trims · saved gains stay unchanged"), dlg));
++    const QStringList names{Q::tr("Microphone drive"), Q::tr("TX EQ"), Q::tr("CFC"), Q::tr("Compressor")};
++    auto* status = new QTimer(dlg);
++    status->start(200);
++    const auto canEdit = [model, tools] {
++        if (model->ownsLocalDsp()) { return model->otherDeviceHoldsRefusal().isEmpty(); }
++        return model->isConnected() && !model->isTransmitting()
++            && tools->guardReportFresh() && TxEqDialog::settingsPermitted();
++    };
++    for (int i = 0; i < names.size(); ++i) {
++        auto* box = new QCheckBox(names[i], dlg);
++        const QString key = AudioTools::guardKey(i);
++        box->setChecked(AppSettings::instance().value(key).toString() == QStringLiteral("True"));
++        auto* value = new QLabel(dlg);
++        const auto update = [=] {
++            const QSignalBlocker blocker(box);
++            box->setChecked(AppSettings::instance().value(key).toString() == QStringLiteral("True"));
++            box->setEnabled(canEdit());
++            if (model->ownsLocalDsp()) { box->setToolTip(model->otherDeviceHoldsRefusal()); }
++            value->setText(tools->guardReportFresh() ? Q::tr("%1 dB").arg(tools->trim(i), 0, 'f', 1)
++                                                      : Q::tr("No fresh data"));
++        };
++        update();
++        Q::connect(model, &RadioModel::transmitHolderChanged, dlg, update);
++        Q::connect(tools, &AudioTools::guardChanged, dlg, update);
++        Q::connect(status, &QTimer::timeout, dlg, [dlg, update] { if (dlg->isVisible()) { update(); } });
++        Q::connect(box, &QCheckBox::toggled, dlg, [=](bool checked) {
++            if (canEdit()) {
++                AppSettings::instance().setValue(key, checked ? QStringLiteral("True") : QStringLiteral("False"));
++            }
++        });
++        layout->addRow(box, value);
++    }
++    auto* reset = new QPushButton(Q::tr("Reset temporary trims"), dlg);
++    layout->addRow(reset);
++    if (model->ownsLocalDsp()) {
++        const auto refresh = [=] {
++            reset->setEnabled(tools->canRequestGuardReset());
++            reset->setToolTip(model->otherDeviceHoldsRefusal());
++        };
++        refresh();
++        Q::connect(model, &RadioModel::transmitHolderChanged, dlg, refresh);
++    } else {
++        auto* feedback = new QLabel(dlg);
++        feedback->setWordWrap(true);
++        layout->addRow(feedback);
++        reset->setToolTip(Q::tr("Requires current transmit control and fresh readings from a compatible Core."));
++        const auto refresh = [=] { reset->setEnabled(tools->canRequestGuardReset()); };
++        refresh();
++        Q::connect(status, &QTimer::timeout, dlg, [=] {
++            if (!dlg->isVisible()) { return; }
++            if (!tools->guardReportFresh()) { feedback->clear(); }
++            refresh();
++            tools->requestFrame(-1, false, true);
++        });
++        Q::connect(tools, &AudioTools::guardChanged, dlg, refresh);
++        auto* clear = new QTimer(feedback);
++        clear->setSingleShot(true);
++        Q::connect(clear, &QTimer::timeout, feedback, &QLabel::clear);
++        Q::connect(tools, &AudioTools::guardResetFinished, dlg, [feedback, clear](bool ok) {
++            clear->start(2000);
++            feedback->setText(ok ? Q::tr("Temporary trims reset.")
++                                 : Q::tr("Reset unconfirmed. Check transmit control and the Core connection."));
++        });
++    }
++    Q::connect(reset, &QPushButton::clicked, tools, &AudioTools::requestGuardReset);
++    dlg->show();
++}
++
++// Both native views use the same external measurement pair. This preset
++// supplies geometry only: no radio binding, smoothing or history.
++class BridgeFace final : public QWidget {
++public:
++    explicit BridgeFace(QWidget* parent) : QWidget(parent)
++    {
++        setObjectName(QStringLiteral("waveNodeFace"));
++        // The scale can shrink when the numeric reading wraps to two lines.
++        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
++        m_cross.setPowerScale(kForwardW);
++        setMeasurement(-1, -1);
++    }
++
++    QSize sizeHint() const override { return {200, 100}; }
++
++    void setRound(bool round)
++    {
++        m_round = round;
++        setMeasurement(m_forward, m_reflected);
++    }
++
++    void setMeasurement(double forward, double reflected)
++    {
++        m_forward = forward;
++        m_reflected = reflected;
++        if (forward < 0 || reflected < 0) {
++            setAccessibleName(tr("No fresh measurements"));
++        } else if (m_round) {
++            const double peak = std::max(forward, reflected);
++            m_scale = std::pow(10.0, std::ceil(std::log10(std::max(1.0, peak))));
++            setAccessibleName(tr("0 – %1 W").arg(m_scale));
++        } else {
++            // Keep the printed ratio and the intersection of the two
++            // needles intact. Only the dial uses the shared multiplier.
++            m_scale = 1;
++            while (forward / m_scale > kForwardW || reflected / m_scale > kReflectedW) {
++                m_scale *= 10;
++            }
++            setAccessibleName(tr("Watts ×%1").arg(m_scale));
++        }
++        update();
++    }
++
++    void setOnHidden(std::function<void()> callback) { m_onHidden = std::move(callback); }
++
++private:
++    // Printed endpoints and lower edge of the glass in the original
++    // 1104 x 928 resources/meters/cross-needle.png (resources.qrc).
++    static constexpr int kForwardW = 30;
++    static constexpr int kReflectedW = 6;
++    static constexpr int kGlassBottom = 736;
++    const QPixmap m_art{QStringLiteral(":/meters/cross-needle.png")};
++    CrossNeedleItem m_cross;
++    double m_forward = -1;
++    double m_reflected = -1;
++    double m_scale = 1;
++    bool m_round = false;
++    std::function<void()> m_onHidden;
++
++    void hideEvent(QHideEvent* event) override
++    {
++        if (m_onHidden) { m_onHidden(); }
++        QWidget::hideEvent(event);
++    }
++
++    void paintEvent(QPaintEvent*) override
++    {
++        QPainter p(this);
++        p.setRenderHint(QPainter::Antialiasing);
++        if (m_forward < 0 || m_reflected < 0) {
++            p.drawText(rect(), Qt::AlignCenter, accessibleName());
++            return;
++        }
++        if (!m_round) {
++            if (m_art.isNull()) {
++                p.drawText(rect(), Qt::AlignCenter, tr("Meter artwork unavailable"));
++                return;
++            }
++            QRectF face(QPointF(), QSizeF(m_art.size()).scaled(size(), Qt::KeepAspectRatio));
++            face.moveCenter(QRectF(rect()).center());
++            p.setRenderHint(QPainter::SmoothPixmapTransform);
++            p.drawPixmap(face, m_art, m_art.rect());
++            QRectF glass = face;
++            glass.setHeight(face.height() * kGlassBottom / m_art.height());
++            p.save();
++            p.setClipRect(glass);
++            const auto needle = [&](int channel, double watts, QColor colour) {
++                const auto pivot = m_cross.needlePivot(channel, face);
++                const auto tip = m_cross.needleTip(channel, watts / m_scale, face);
++                p.setPen(QPen(colour, 2.4));
++                p.drawLine(pivot, tip);
++            };
++            needle(0, m_forward, QColor("#27c7b7"));
++            needle(1, m_reflected, QColor("#eb954a"));
++            p.restore();
++            const QRectF band(face.left(), glass.bottom(), face.width(), face.height() - glass.height());
++            p.setPen(Qt::white);
++            drawObjectText(p, band, accessibleName(), band.height() * 0.5);
++            return;
++        }
++        const double w = width();
++        const double h = height();
++        const double r = std::min(h * 0.68, w * 0.40);
++        // Round has a single left-to-right scale for both readings.
++        constexpr double kSpan = 130;
++        p.save();
++        p.translate(w * 0.50, h * 0.83);
++        p.rotate(-kSpan / 2);
++        p.setPen(QPen(palette().text().color(), 1));
++        for (int t = 0; t <= 10; ++t) {
++            p.save();
++            p.rotate(t * kSpan / 10);
++            p.drawLine(QPointF(0, -r), QPointF(0, -r + (t % 5 == 0 ? 10 : 5)));
++            p.restore();
++        }
++        const auto draw = [&](double watts, QColor colour, double length) {
++            p.save();
++            p.rotate(kSpan * watts / m_scale);
++            p.setPen(QPen(colour, 2.4));
++            p.drawLine(QPointF(), QPointF(0, -length));
++            p.restore();
++        };
++        draw(m_forward, QColor("#27c7b7"), r);
++        // Leave the forward tip visible when both powers are equal.
++        draw(m_reflected, QColor("#eb954a"), r * 0.9);
++        p.restore();
++        p.drawText(rect(), Qt::AlignHCenter | Qt::AlignBottom, accessibleName());
++    }
++};
++QWidget* bridge(QWidget* owner, QPointer<RadioModel> model, bool live)
++{
++    auto* panel = new QWidget(owner);
++    auto* layout = new QVBoxLayout(panel);
++    auto* header = new QHBoxLayout();
++    auto* devices = new QComboBox(panel);
++    auto* sensor = new QSpinBox(panel);
++    sensor->setRange(1, 4);
++    sensor->setPrefix(Q::tr("Sensor "));
++    auto* round = new QCheckBox(Q::tr("Round"), panel);
++    header->addWidget(devices, 1);
++    header->addWidget(sensor);
++    header->addWidget(round);
++    layout->addLayout(header);
++    auto* face = new BridgeFace(panel);
++    layout->addWidget(face, 1);
++    auto* reading = new QLabel(Q::tr("Select a WaveNode MMIO source"), panel);
++    reading->setWordWrap(true);
++    layout->addWidget(reading);
++    if (!live || !model) { return panel; }
++    Q::connect(round, &QCheckBox::toggled, face, &BridgeFace::setRound);
++    // The meter editor accepts the station UUID even when the provider
++    // is attached to another computer and has no local four-character ID.
++    devices->setContextMenuPolicy(Qt::ActionsContextMenu);
++    auto* copy = devices->addAction(Q::tr("Copy MMIO source UUID"));
++    copy->setEnabled(false);
++    Q::connect(copy, &QAction::triggered, devices, [devices] {
++        const QUuid id(devices->currentData().toString());
++        if (!id.isNull()) { QApplication::clipboard()->setText(id.toString(QUuid::WithoutBraces)); }
++    });
++    // A selection change or re-show must never display the previous
++    // station / sensor under the new label, even for one refresh period.
++    const auto clear = [=] {
++        face->setMeasurement(-1, -1);
++        reading->setText(Q::tr("Waiting for a compatible MMIO source on the Core"));
++        if (model && model->mainPowerMeter()) { model->mainPowerMeter()->setWaveNodeReport(panel, {}); }
++    };
++    face->setOnHidden(clear);
++    Q::connect(devices, &QComboBox::currentIndexChanged, face, clear);
++    Q::connect(sensor, &QSpinBox::valueChanged, face, clear);
++    const auto describe = [devices, copy, sensor] {
++        const QUuid id(devices->currentData().toString());
++        copy->setEnabled(!id.isNull());
++        devices->setToolTip(id.isNull() ? Q::tr("Waiting for a WaveNode provider")
++            : Q::tr("Right-click to copy the MMIO source UUID. Use fwdpwr%1, refpwr%1 or swr%1 in a container meter.")
++                .arg(sensor->value()));
++    };
++    Q::connect(devices, &QComboBox::currentIndexChanged, devices, describe);
++    Q::connect(sensor, &QSpinBox::valueChanged, devices, describe);
++    describe();
++    auto* timer = new QTimer(panel);
++    Q::connect(timer, &QTimer::timeout, panel, [=] {
++        if (!panel->isVisible()) { return; }
++        auto* tools = model ? model->findChild<AudioTools*>() : nullptr;
++        if (!tools) { clear(); return; }
++        const auto sources = tools->waveNode(sensor->value());
++        for (const auto& guid : sources.keys()) {
++            if (QUuid(guid).isNull()) { continue; }
++            const int index = devices->findData(guid);
++            const auto name = sources.value(guid).toObject().value("name").toString();
++            const QString label = name.isEmpty() ? guid : name;
++            if (index < 0) { devices->addItem(label, guid); }
++            else if (devices->itemText(index) != label) { devices->setItemText(index, label); }
++        }
++        const auto source = sources.value(devices->currentData().toString()).toObject();
++        const double f = source.value("fwdpwr").toDouble(-1);
++        const double r = source.value("refpwr").toDouble(-1);
++        const double s = source.value("swr").toDouble(-1);
++        face->setMeasurement(f, r);
++        reading->setText(source.isEmpty() ? Q::tr("Waiting for a compatible MMIO source on the Core") :
++            f < 0 || r < 0 ? Q::tr("MMIO · missing or stale forward / reflected power") :
++            Q::tr("MMIO · live   FWD %1 W   REF %2 W   SWR %3").arg(f, 0, 'f', 1).arg(r, 0, 'f', 1)
++                .arg(s >= 1 ? QString::number(s, 'f', 2) : Q::tr("unavailable")));
++        if (auto* meter = model->mainPowerMeter()) {
++            const auto report = devices->currentIndex() < 0 ? QString()
++                : Q::tr("WaveNode · %1 · %2 · %3")
++                    .arg(devices->currentText(), sensor->text(), reading->text());
++            meter->setWaveNodeReport(panel, report);
++        }
++    });
++    timer->start(200);
++    return panel;
++}
++}
++void registerWaveNode(ContainerContentRegistry& registry, RadioModel* radio)
++{
++    const QString type = QStringLiteral("meter.waveNodePanel");
++    registry.registerWidgetFactory(type, {type, QStringLiteral("WaveNode"), false, true, {}},
++        [radio](const ContentEntry&, QWidget* parent, ContentRenderMode mode) {
++            return bridge(parent, radio, mode == ContentRenderMode::Live);
++        });
++}
++void registerAudioTools(QMenu* menu, RadioModel* radio, QWidget* parent, AudioToolReceivers receivers)
++{
++    if (!radio) { return; }
++    auto* tools = radio->findChild<AudioTools*>();
++    if (!tools) { return; }
++    if (!receivers.selected) { receivers.selected = [radio] { return radio->activeSlice(); }; }
++    menu->addAction(Q::tr("RX Equalizer…"), parent, [=] {
++        auto* slice = receivers.selected();
++        if (!slice) { return; }
++        const QString name = QStringLiteral("RxEqDialog%1").arg(slice->sliceIndex());
++        auto* dlg = parent->findChild<TxEqDialog*>(name);
++        if (!dlg) { dlg = new TxEqDialog(radio, parent, slice, receivers); dlg->setObjectName(name); }
++        dlg->show();
++        dlg->raise();
++    });
++    menu->addAction(Q::tr("Audio Chain…"), parent, [=] { inspector(parent, radio, tools, receivers); });
++    menu->addAction(Q::tr("TX Audio Guards…"), parent, [=] { guards(parent, radio, tools); });
++    // Draft previews never edit a live source. This dialog changes only
++    // the desktop's own providers and cannot configure a remote Core.
++    if (radio->ownsLocalDsp()) {
++        menu->addAction(Q::tr("Meter Data Sources (MMIO)…"), parent, [parent] {
++            auto* dialog = parent->findChild<MmioEndpointsDialog*>(QString(), Qt::FindDirectChildrenOnly);
++            if (!dialog) {
++                dialog = new MmioEndpointsDialog(parent);
++                dialog->setAttribute(Qt::WA_DeleteOnClose);
++            }
++            dialog->show();
++            dialog->raise();
++            dialog->activateWindow();
++        });
++    }
++    menu->addAction(Q::tr("WaveNode…"), parent, [=] {
++        auto* dlg = window(parent, Q::tr("WaveNode"));
++        auto* layout = new QVBoxLayout(dlg);
++        layout->addWidget(bridge(dlg, radio, true));
++        dlg->resize(470, 300);
++        dlg->show();
++    });
++}
++}
+diff --git a/src/gui/applets/AudioToolsDialog.h b/src/gui/applets/AudioToolsDialog.h
+new file mode 100644
+index 000000000..a3ae07dc3
+--- /dev/null
++++ b/src/gui/applets/AudioToolsDialog.h
+@@ -0,0 +1,25 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// no-port-check: NereusSDR-original. J.J. Boyd (KG4VCF) with Codex, 2026-12-11.
++#pragma once
++#include <functional>
++class QObject;
++class QWidget;
++class QMenu;
++namespace NereusSDR {
++class RadioModel;
++class ContainerContentRegistry;
++class SliceModel;
++
++// Resolve the window's RX once at open. Recheck the bound slice on each
++// operation, including replies that were in flight during a handoff.
++struct AudioToolReceivers {
++    std::function<SliceModel*()> selected;
++    std::function<bool(const SliceModel*)> controls;
++    std::function<void(QObject*, std::function<void()>)> watchAccess;
++
++    bool permits(const SliceModel* slice) const;
++};
++void registerAudioTools(QMenu* menu, RadioModel* radio, QWidget* parent,
++                        AudioToolReceivers receivers = {});
++void registerWaveNode(ContainerContentRegistry& registry, RadioModel* radio);
++}
 diff --git a/src/gui/applets/RxEqDialog.cpp b/src/gui/applets/RxEqDialog.cpp
 new file mode 100644
 index 000000000..99f9e24d1
@@ -19733,7 +20427,7 @@ index a3ec33230..463b5f76a 100644
      QPushButton*    m_resetEqBtn       = nullptr;
      QPushButton*    m_ogGuideLink      = nullptr;
 diff --git a/src/gui/applets/TxEqDialog.cpp b/src/gui/applets/TxEqDialog.cpp
-index 79517ce85..235d5e49f 100644
+index f9e9c2bec..235d5e49f 100644
 --- a/src/gui/applets/TxEqDialog.cpp
 +++ b/src/gui/applets/TxEqDialog.cpp
 @@ -3,19 +3,19 @@
@@ -19760,8 +20454,12 @@ index 79517ce85..235d5e49f 100644
  // gain mirror.  We keep that semantics verbatim and ALSO add a
  // lightweight gain-spinbox mirror under each gain slider so users
  // can type exact dB values (NereusSDR-spin, common Qt6 idiom).
-@@ -38,7 +38,7 @@
+@@ -36,29 +36,35 @@
+ //     radParaEQ_5/10/18 at eqform.cs:241-275 + 402-600 [v2.10.3.13])
+ //
  // Out-of-scope permanently (handled elsewhere):
+-//   - RX EQ controls — Thetis EQForm hosts both; NereusSDR splits them.
+-//     The RX EQ widget lives in EqApplet.
  //   - Profile management — Thetis hosts the same profile bank on EQForm;
  //     NereusSDR exposes it on the TxApplet's TX-Profile combo and the
 -//     Console / Setup → Audio → TX Profile editor.  Re-introducing a
@@ -19769,8 +20467,17 @@ index 79517ce85..235d5e49f 100644
  //     redundant copy on this dialog would only confuse users.
  //
  // =================================================================
-@@ -55,16 +55,16 @@
- //                 J.J. Boyd (KG4VCF) with OpenAI Codex.
+ // Modification history (NereusSDR):
++//   2026-12-12 — Observe the hosting station's transmit holder for TX
++//                 Audio Check. J.J. Boyd (KG4VCF) with OpenAI Codex.
++//   2026-12-12 — Retain TX edits when a floating panel returns or closes.
++//                 J.J. Boyd (KG4VCF) with OpenAI Codex.
++//   2026-12-12 — Keep RX editors in step with the selected profile and
++//                 Core replies. J.J. Boyd (KG4VCF) with OpenAI Codex.
+ //   2026-11-03 — Native frequency editor sizing by J.J. Boyd (KG4VCF),
+ //                 assisted by OpenAI Codex.
++//   2026-12-12 — Recheck RX control on edits and spectrum updates.
++//                 J.J. Boyd (KG4VCF) with OpenAI Codex.
  //   2026-10-02 — Native dual-mode editor and exact session history by
  //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 -//   2026-04-29 — Phase 3M-3a-i Batch 3 (Task A.1): created by
@@ -19789,7 +20496,7 @@ index 79517ce85..235d5e49f 100644
  //                 parametric panel toggle added by J.J. Boyd (KG4VCF),
  //                 with AI-assisted transformation via Anthropic Claude
  //                 Code.  Profile combo + Save / Save As / Delete
-@@ -80,9 +80,9 @@
+@@ -74,9 +80,9 @@
  //                 the entry below.)
  //                 Legacy band-column sliders / spinboxes / headers now
  //                 pick up Style::sliderVStyle() + kSpinBoxStyle +
@@ -19801,13 +20508,25 @@ index 79517ce85..235d5e49f 100644
  //                 dialog-level QSS block in the constructor so the
  //                 parametric panel's default Qt6 widgets (spinboxes,
  //                 combos, radios, checkboxes, group-boxes, labels,
-@@ -183,10 +183,14 @@
+@@ -164,9 +170,11 @@
+ //============================================================================================//
+ 
+ #include "TxEqDialog.h"
++#include "TxApplet.h"
+ #include "gui/styles/WorkspacePreview.h"
+ 
+ #include "core/AppSettings.h"
++#include "core/settings/SettingsProxy.h"
+ #include "core/ParaEqCurve.h"
+ #include "core/ParaEqEnvelope.h"
+ #include "core/MicProfileManager.h"
+@@ -175,8 +183,14 @@
  #include "gui/widgets/ParametricEqWidget.h"
  #include "gui/widgets/EqEditHistory.h"
  #include "models/RadioModel.h"
 +#include "core/WdspEngine.h"
- #include "models/SliceModel.h"
- #include "models/AudioTools.h"
++#include "models/SliceModel.h"
++#include "models/AudioTools.h"
  #include "models/TransmitModel.h"
  
 +#include <algorithm>
@@ -19816,7 +20535,15 @@ index 79517ce85..235d5e49f 100644
  #include <QApplication>
  #include <QAbstractSpinBox>
  #include <QDataStream>
-@@ -239,7 +243,7 @@ constexpr const char* kBandIndexProp = "txEqBandIndex";
+@@ -186,6 +200,7 @@
+ #include <QScreen>
+ #include <QScrollArea>
+ #include <QScopedValueRollback>
++#include <QThread>
+ #include <QTimer>
+ #include <QButtonGroup>
+ #include <QCheckBox>
+@@ -228,7 +243,7 @@ constexpr const char* kBandIndexProp = "txEqBandIndex";
  bool    s_settingsPermitted = true;
  QString s_settingsReason;
  
@@ -19825,7 +20552,7 @@ index 79517ce85..235d5e49f 100644
  // eqform.cs:928-967 [v2.10.3.13] (ucParametricEq1 widget property
  // block in the InitializeComponent generated code).
  constexpr double kParaDefaultDbMin       = -24.0;          // cs:944
-@@ -253,7 +257,16 @@ constexpr double kParaDefaultMinPointSpacingHz = 5.0;      // cs:950
+@@ -242,7 +257,16 @@ constexpr double kParaDefaultMinPointSpacingHz = 5.0;      // cs:950
  constexpr int    kParaDefaultBandShadeAlpha = 70;          // cs:938
  constexpr int    kParaDefaultAxisTickLength = 6;           // cs:936
  
@@ -19843,7 +20570,7 @@ index 79517ce85..235d5e49f 100644
  // eqform.cs:540-600 [v2.10.3.13] (udParaEQ_low / udParaEQ_high) and
  // cs:493-526 (radParaEQ_5/10/18 default 10).
  constexpr int    kParaLowMinHz           =      0;         // cs:559
-@@ -264,20 +277,20 @@ constexpr int    kParaHighMaxHz          =  20000;         // cs:581
+@@ -253,35 +277,66 @@ constexpr int    kParaHighMaxHz          =  20000;         // cs:581
  constexpr int    kParaHighDefaultHz      =  16000;         // cs:595
  
  // 1 kHz minimum spread between Low and High.
@@ -19866,9 +20593,44 @@ index 79517ce85..235d5e49f 100644
 -// ─────────────────────────────────────────────────────────────────────
 +// Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
  
- TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent, SliceModel* rx,
-                        const AudioToolReceivers& receivers)
-@@ -318,12 +331,12 @@ TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent, SliceModel* rx,
+-TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent)
++TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent, SliceModel* rx,
++                       const AudioToolReceivers& receivers)
+     : QDialog(parent)
++    , m_receivers(receivers)
+     , m_radio(radio)
+ {
+-    setWindowTitle(tr("TX Equalizer"));
++    m_receive = rx != nullptr;
++    m_receiveSlice = rx;
++    m_eq = rx ? new TransmitModel(this) : (radio ? &radio->transmitModel() : nullptr);
++    if (rx) {
++        m_receiveKey = AudioTools::selectedProfile(rx->sliceIndex());
++        m_receiveData = AppSettings::instance().value(m_receiveKey).toString();
++        AudioTools::decode(*m_eq, m_receiveData);
++        connect(rx, &QObject::destroyed, this, &QWidget::close);
++        if (radio) {
++            connect(radio, &RadioModel::sliceRemoved, this, [this, id = rx->sliceIndex()](int removed) {
++                if (removed != id) { return; }
++                // A replacement can reuse the ID before deleteLater runs.
++                // Retire this editor before any focus-out saves or lookups.
++                m_receiveSlice.clear();
++                setObjectName({});
++                close();
++            });
++        }
++        m_receivePermitted = m_receivers.permits(rx);
++        const auto refresh = [this] {
++            const bool allowed = m_receivers.permits(m_receiveSlice);
++            if (m_receivePermitted == allowed) { return; }
++            m_receivePermitted = allowed;
++            syncReceiveSettings(true);
++            applySettingsPermitted();
++        };
++        connect(rx, &SliceModel::readOnlyListenerChanged, this, refresh);
++        if (m_receivers.watchAccess) { m_receivers.watchAccess(this, refresh); }
++    }
++    setWindowTitle(rx ? tr("RX Equalizer · Slice %1").arg(rx->sliceIndex() + 1) : tr("TX Equalizer"));
      setObjectName(QStringLiteral("TxEqDialog"));
      // Modeless: don't block other interaction.
      setModal(false);
@@ -19876,15 +20638,283 @@ index 79517ce85..235d5e49f 100644
 +    // Singleton lifecycle Ã¢â‚¬â€ caller owns the pointer via instance().
      // Default WA_DeleteOnClose is false, but make it explicit so the
      // singleton survives close/hide cycles.
-     setAttribute(Qt::WA_DeleteOnClose, m_receive);
+-    setAttribute(Qt::WA_DeleteOnClose, false);
++    setAttribute(Qt::WA_DeleteOnClose, m_receive);
  
 -    // Dialog-level QSS — without this, default Qt6 widgets (spinboxes,
 +    // Dialog-level QSS Ã¢â‚¬â€ without this, default Qt6 widgets (spinboxes,
      // combos, radios, checkboxes, group-boxes, labels) render with the
      // system default theme inside an otherwise-dark dialog, producing the
      // dark-on-dark "invisible boxes" reported during the 3M-3a-ii
-@@ -611,9 +624,9 @@ TxEqDialog* TxEqDialog::instance(RadioModel* radio, QWidget* parent)
-     return new TxEqDialog(radio, owner);
+@@ -307,6 +362,7 @@ TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent)
+     syncFromModel();
+     updateEditRowFromSelection();
+     rebaseEditHistory();
++    setupAudioTools(rx);
+     applySettingsPermitted();  // R-R3-49 (parity Task 4)
+ 
+     // Workspace preview: the scoped stylesheet pass runs each time the
+@@ -314,8 +370,239 @@ TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent)
+     WorkspacePreview::themeOnShow(this);
+ }
+ 
++// A shared default has several editors, each with its own undo history.
++// Never replay another editor's old state after a Core update or rejection.
++void TxEqDialog::syncReceiveSettings(bool force)
++{
++    if (!m_receiveSlice || !m_receiveOverride) { return; }
++    auto& store = AppSettings::instance();
++    const int id = m_receiveSlice->sliceIndex();
++    const QString own = AudioTools::profileKey(id);
++    const QString key = AudioTools::selectedProfile(id);
++    const QString data = store.value(key).toString();
++    const QSignalBlocker scope(m_receiveOverride), bypass(m_receiveBypass), late(m_receiveLate);
++    m_receiveOverride->setChecked(key == own);
++    m_receiveBypass->setChecked(store.value(own + QStringLiteral("/Bypass")).toString() == QStringLiteral("True"));
++    m_receiveLate->setChecked(store.value(key + QStringLiteral("/Late")).toString() == QStringLiteral("True"));
++    setWindowTitle(tr("RX Equalizer · Slice %1 · %2").arg(id + 1)
++        .arg(key == own ? tr("Override") : tr("Shared default")));
++    if (!force && key == m_receiveKey && data == m_receiveData) { return; }
++    if (m_updatingFromModel) {
++        QTimer::singleShot(0, this, [this] { syncReceiveSettings(true); });
++        return;
++    }
++    m_receiveKey = key;
++    m_receiveData = data;
++    const QSignalBlocker loading(m_eq);
++    // An absent profile must restore every default, including dormant bands.
++    if (data.isEmpty()) {
++        const TransmitModel defaults;
++        AudioTools::decode(*m_eq, AudioTools::encode(defaults));
++    } else {
++        AudioTools::decode(*m_eq, data);
++    }
++    syncFromModel();
++}
++
++bool TxEqDialog::canSaveReceiveSettings()
++{
++    // Check the cache again before the write. A focused edit can finish
++    // before the change notification, or after control of the slice moved.
++    if (!m_receivers.permits(m_receiveSlice)
++        || AudioTools::selectedProfile(m_receiveSlice->sliceIndex()) != m_receiveKey
++        || AppSettings::instance().value(m_receiveKey).toString() != m_receiveData) {
++        QTimer::singleShot(0, this, [this] { syncReceiveSettings(true); });
++        return false;
++    }
++    return true;
++}
++
++// Shared editor with separate RX history. Only the independent EQ value
++// object is edited here. The Core applies its snapshot to the bound slice.
++void TxEqDialog::setupAudioTools(SliceModel* rx)
++{
++    if (!m_radio) { return; }
++    auto* tools = m_radio->findChild<AudioTools*>();
++    if (!tools) { return; }
++    const int id = rx ? rx->sliceIndex() : -1;
++    auto* outer = qobject_cast<QVBoxLayout*>(layout());
++    if (!outer) { return; }
++    if (rx) {
++        auto* settings = new QHBoxLayout();
++        const QString own = AudioTools::profileKey(id);
++        m_receiveOverride = new QCheckBox(tr("Edit slice override"), this);
++        m_receiveBypass = new QCheckBox(tr("Bypass this slice"), this);
++        m_receiveLate = new QCheckBox(tr("After AGC and NR"), this);
++        m_receiveOverride->setObjectName(QStringLiteral("RxEqOverride"));
++        m_receiveBypass->setObjectName(QStringLiteral("RxEqBypass"));
++        m_receiveLate->setObjectName(QStringLiteral("RxEqLate"));
++        settings->addWidget(m_receiveOverride);
++        settings->addWidget(m_receiveBypass);
++        settings->addWidget(m_receiveLate);
++        settings->addStretch();
++        outer->insertLayout(1, settings);
++        syncReceiveSettings();
++
++        // Local AppSettings observers don't fire for delegated writes.
++        // Follow the proxy's optimistic update and the Core's answer too.
++        const auto follow = [this](const QString& key) {
++            if (key.isEmpty() || key.startsWith(QStringLiteral("AudioTools/RxEq/"))) { syncReceiveSettings(); }
++        };
++        auto& store = AppSettings::instance();
++        m_receiveObserver = store.addWriteObserver([this, follow](const QString& key) {
++            if (QThread::currentThread() == thread()) { follow(key); }
++        });
++        connect(m_radio, &RadioModel::stationSettingChanged, this, follow);
++        if (auto* proxy = dynamic_cast<SettingsProxy*>(store.remoteBackend())) {
++            connect(proxy, &SettingsProxy::outboundWriteRequested, this, follow);
++            connect(proxy, &SettingsProxy::valueRejected, this, follow);
++        }
++
++        connect(m_receiveOverride, &QCheckBox::toggled, this, [this, own](bool on) {
++            if (!canSaveReceiveSettings()) { return; }
++            auto& store = AppSettings::instance();
++            if (on && store.value(own).toString().isEmpty()) {
++                store.setValue(own, AudioTools::encode(*m_eq));
++                store.setValue(own + QStringLiteral("/Late"),
++                    store.value(AudioTools::profileKey(-1) + QStringLiteral("/Late"), QStringLiteral("False")));
++            }
++            store.setValue(own + QStringLiteral("/Override"), on ? QStringLiteral("True") : QStringLiteral("False"));
++        });
++        connect(m_receiveBypass, &QCheckBox::toggled, this, [this, own](bool on) {
++            if (!canSaveReceiveSettings()) { return; }
++            AppSettings::instance().setValue(own + QStringLiteral("/Bypass"),
++                                             on ? QStringLiteral("True") : QStringLiteral("False"));
++        });
++        connect(m_receiveLate, &QCheckBox::toggled, this, [this](bool on) {
++            if (!canSaveReceiveSettings()) { return; }
++            AppSettings::instance().setValue(m_receiveKey + QStringLiteral("/Late"),
++                                             on ? QStringLiteral("True") : QStringLiteral("False"));
++        });
++        const auto save = [this] {
++            if (!canSaveReceiveSettings()) { return; }
++            const QString data = AudioTools::encode(*m_eq);
++            if (m_receiveData == data) { return; }
++            m_receiveData = data;
++            AppSettings::instance().setValue(m_receiveKey, data);
++        };
++        connect(m_eq, &TransmitModel::txEqEnabledChanged, this, save);
++        connect(m_eq, &TransmitModel::txEqUseLegacyChanged, this, save);
++        connect(m_eq, &TransmitModel::txEqProfileChanged, this, save);
++        connect(m_eq, &TransmitModel::txEqParaEqDataChanged, this, save);
++    }
++    auto* panel = new QWidget(this);
++    auto* row = new QHBoxLayout(panel);
++    row->setContentsMargins(0, 0, 0, 0);
++    auto* show = new QCheckBox(tr("Spectrum"), panel);
++    show->setObjectName(QStringLiteral("EqShowSpectrum"));
++    auto* hold = new QCheckBox(tr("Peak hold"), panel);
++    auto* decay = new QSpinBox(panel);
++    decay->setRange(0, 60);
++    decay->setValue(m_parametricWidget->spectrumHoldDecayDbPerSec());
++    decay->setSuffix(tr(" dB/s"));
++    auto* floor = new QSpinBox(panel);
++    floor->setRange(-120, -20);
++    floor->setValue(-80);
++    floor->setPrefix(tr("Floor "));
++    floor->setSuffix(tr(" dBFS"));
++    auto* status = new QLabel(panel);
++    row->addWidget(show);
++    if (!rx && m_radio->ownsLocalDsp()) {
++        auto* check = new QCheckBox(tr("TX Audio Check"), panel);
++        check->setObjectName(QStringLiteral("LocalTxAudioCheck"));
++        const auto refreshCheck = [this, check] {
++            if (!m_radio) { return; }
++            const QString reason = m_radio->otherDeviceHoldsRefusal();
++            check->setEnabled(reason.isEmpty() || check->isChecked());
++            check->setToolTip(reason.isEmpty()
++                ? tr("Run TX DSP for the spectrum while receiving. Requires VOX off. Blocks transmit while active.")
++                : reason);
++        };
++        refreshCheck();
++        connect(m_radio, &RadioModel::transmitHolderChanged, check, refreshCheck);
++        row->addWidget(check);
++        connect(check, &QCheckBox::toggled, tools, [tools, check, show, status](bool enabled) {
++            if (enabled && tools->checking()) {
++                QSignalBlocker blocker(check);
++                check->setChecked(false);
++                status->setText(tr("Check already active"));
++                return;
++            }
++            if (!tools->setCheck(enabled)) {
++                QSignalBlocker blocker(check);
++                check->setChecked(false);
++                status->setText(tr("Connect, return to RX and turn VOX off"));
++            } else if (enabled) {
++                show->setChecked(true);
++            }
++        });
++        connect(show, &QCheckBox::toggled, check, [check](bool on) {
++            if (!on) { check->setChecked(false); }
++        });
++        connect(this, &QDialog::finished, check, [check] { check->setChecked(false); });
++        connect(m_panelStack, &QStackedWidget::currentChanged, check, [check](int) { check->setChecked(false); });
++        connect(tools, &AudioTools::guardChanged, check, [tools, check, refreshCheck] {
++            if (!tools->checking()) { QSignalBlocker blocker(check); check->setChecked(false); }
++            refreshCheck();
++        });
++    }
++    row->addWidget(hold);
++    row->addWidget(decay);
++    row->addWidget(floor);
++    row->addWidget(status, 1);
++    outer->addWidget(panel);
++    connect(m_panelStack, &QStackedWidget::currentChanged, panel, [panel](int index) {
++        panel->setVisible(index == 1);
++    });
++    panel->setVisible(m_panelStack->currentIndex() == 1);
++    connect(show, &QCheckBox::toggled, m_parametricWidget, &ParametricEqWidget::setSpectrumVisible);
++    connect(hold, &QCheckBox::toggled, m_parametricWidget, &ParametricEqWidget::setSpectrumHoldEnabled);
++    connect(decay, &QSpinBox::valueChanged, m_parametricWidget, &ParametricEqWidget::setSpectrumHoldDecayDbPerSec);
++    connect(floor, &QSpinBox::valueChanged, m_parametricWidget, &ParametricEqWidget::setSpectrumFloorDb);
++    auto* timer = new QTimer(panel);
++    timer->setInterval(80);
++    const QString source = rx ? tr("RX after NR") : tr("TX after ALC / modulation");
++    const auto stamp = std::make_shared<QElapsedTimer>();
++    if (!rx && m_radio->ownsLocalDsp()) {
++        connect(m_radio, &RadioModel::transmitHolderChanged, panel, [this, stamp, show, status] {
++            if (!m_radio || m_radio->otherDeviceHoldsRefusal().isEmpty()) { return; }
++            // Discard live and held mic data without changing the spectrum preference.
++            stamp->invalidate();
++            m_parametricWidget->setSpectrumVisible(false);
++            m_parametricWidget->setSpectrumVisible(show->isChecked());
++            status->clear();
++        });
++    }
++    connect(show, &QCheckBox::toggled, panel, [timer, stamp, status, source](bool enabled) {
++        stamp->invalidate();
++        status->setText(enabled ? source : QString());
++        if (enabled) { timer->start(); } else { timer->stop(); }
++    });
++    connect(timer, &QTimer::timeout, panel, [=, this] {
++        if (!panel->isVisible() || (m_receive && !m_receivers.permits(m_receiveSlice))) { return; }
++        if (!stamp->isValid() || stamp->elapsed() > 350) {
++            status->setText(source + (stamp->isValid() ? tr(" · held") : tr(" · waiting")));
++        }
++        tools->requestFrame(id, true, false);
++    });
++    connect(tools, &AudioTools::audioFrame, panel,
++        [this, id, panel, show, source, stamp, status](int channel, const QVector<float>& data, int rate, const QVector<double>&) {
++            if (channel != id || !panel->isVisible() || !show->isChecked() || data.isEmpty() || rate <= 0) { return; }
++            if (m_receive && !m_receivers.permits(m_receiveSlice)) { return; }
++            stamp->start();
++            m_parametricWidget->setSpectrumBins(data, rate);
++            status->setText(source + tr(" · live · floor %1 dBFS").arg(qRound(m_parametricWidget->spectrumFloorMeasuredDb())));
++        });
++}
++
+ TxEqDialog::~TxEqDialog()
+ {
++    if (m_receiveObserver) { AppSettings::instance().removeWriteObserver(m_receiveObserver); }
++    if (m_radio) {
++        if (auto* check = findChild<QCheckBox*>(QStringLiteral("LocalTxAudioCheck"))) {
++            check->setChecked(false);
++        }
++    }
+     // Finish focused numeric edits while selection/history members are alive;
+     // QDialog's base destructor otherwise hides after those members are gone.
+     hide();
+@@ -323,16 +610,23 @@ TxEqDialog::~TxEqDialog()
+ 
+ TxEqDialog* TxEqDialog::instance(RadioModel* radio, QWidget* parent)
+ {
+-    static QPointer<TxEqDialog> s_instance;
+-    if (s_instance.isNull()) {
+-        s_instance = new TxEqDialog(radio, parent);
+-    }
+-    return s_instance.data();
++    // Tools and the EQ button share the TX applet. Its floating window is
++    // destroyed on return, while the applet and its edit history survive.
++    // Other entry points (including Setup) keep their own window scope.
++    QWidget* owner = parent;
++    if (parent && !qobject_cast<TxApplet*>(parent)) {
++        owner = parent->window();
++    }
++    for (auto* w : QApplication::topLevelWidgets()) {
++        auto* dlg = qobject_cast<TxEqDialog*>(w);
++        if (dlg && !dlg->m_receive && dlg->m_radio == radio && dlg->parentWidget() == owner) { return dlg; }
++    }
++    return new TxEqDialog(radio, owner);
  }
  
 -// ─────────────────────────────────────────────────────────────────────
@@ -19895,16 +20925,24 @@ index 79517ce85..235d5e49f 100644
  
  void TxEqDialog::buildUi()
  {
-@@ -631,7 +644,7 @@ void TxEqDialog::buildUi()
+@@ -348,9 +642,9 @@ void TxEqDialog::buildUi()
+     QHBoxLayout* modeRow = new QHBoxLayout;
+     m_modeSelector = new QButtonGroup(this);
      m_modeSelector->setObjectName(QStringLiteral("TxEqModeSelector"));
-     const bool legacy = m_radio ? m_eq->txEqUseLegacy() : true;
+-    const bool legacy = m_radio ? m_radio->transmitModel().txEqUseLegacy() : true;
++    const bool legacy = m_radio ? m_eq->txEqUseLegacy() : true;
      for (int i = 0; i < 2; ++i) {
 -        auto* button = new QPushButton(i == 0 ? tr("Graphic · Legacy") : tr("Parametric"), this);
 +        auto* button = new QPushButton(i == 0 ? tr("Graphic Ã‚Â· Legacy") : tr("Parametric"), this);
          button->setCheckable(true); button->setAutoDefault(false);
          button->setAccessibleName(i == 0 ? tr("Graphic EQ mode") : tr("Parametric EQ mode"));
          m_modeSelector->addButton(button, i); button->setChecked(i == (legacy ? 0 : 1));
-@@ -649,8 +662,54 @@ void TxEqDialog::buildUi()
+@@ -364,12 +658,58 @@ void TxEqDialog::buildUi()
+     m_redoBtn->setToolTip(tr("Redo EQ edit (Ctrl+Shift+Z / Command+Shift+Z)"));
+     modeRow->addWidget(m_undoBtn); modeRow->addWidget(m_redoBtn);
+     outer->addLayout(modeRow);
+-    m_enableChk = new QCheckBox(tr("Enable TX EQ"), this);
++    m_enableChk = new QCheckBox(m_receive ? tr("Enable RX EQ") : tr("Enable TX EQ"), this);
      m_enableChk->setObjectName(QStringLiteral("TxEqEnableChk"));
      auto* enableRow = new QHBoxLayout;
      enableRow->addWidget(m_enableChk);
@@ -19960,7 +20998,7 @@ index 79517ce85..235d5e49f 100644
      advancedToggle->setObjectName(QStringLiteral("TxEqAdvancedToggle"));
      advancedToggle->setCheckable(true); advancedToggle->setAutoDefault(false);
      advancedToggle->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-@@ -671,10 +730,10 @@ void TxEqDialog::buildUi()
+@@ -390,10 +730,10 @@ void TxEqDialog::buildUi()
      connect(advancedToggle, &QPushButton::toggled, this, [this, advancedToggle](bool on) {
          refreshAdvancedHeight();
          m_advancedScroll->setVisible(on);
@@ -19973,7 +21011,19 @@ index 79517ce85..235d5e49f 100644
      QHBoxLayout* topRow = new QHBoxLayout;
      topRow->setSpacing(10);
  
-@@ -749,7 +808,7 @@ void TxEqDialog::buildUi()
+@@ -456,6 +796,11 @@ void TxEqDialog::buildUi()
+     }
+ 
+     topRow->addStretch(1);
++    if (m_receive) {
++        for (int i = 0; i < topRow->count(); ++i) {
++            if (auto* control = topRow->itemAt(i)->widget()) { control->hide(); }
++        }
++    }
+     advancedLayout->addLayout(topRow);
+ 
+     QFrame* sep = new QFrame(this);
+@@ -463,7 +808,7 @@ void TxEqDialog::buildUi()
      sep->setFrameShadow(QFrame::Sunken);
      outer->addWidget(sep);
  
@@ -19982,7 +21032,7 @@ index 79517ce85..235d5e49f 100644
      // toggles which one is visible.
      m_panelStack = new QStackedWidget(this);
      m_panelStack->setObjectName(QStringLiteral("TxEqPanelStack"));
-@@ -765,26 +824,59 @@ void TxEqDialog::buildUi()
+@@ -479,26 +824,59 @@ void TxEqDialog::buildUi()
      advancedLayout->addWidget(paraAdvanced);
      paraAdvanced->setVisible(!legacy);
      refreshAdvancedHeight();
@@ -20047,7 +21097,7 @@ index 79517ce85..235d5e49f 100644
  // Style::kSpinBoxStyle to both spinboxes, and a kTextPrimary colour
  // override to the header label.  Without this, the band columns
  // rendered with the system default theme inside an otherwise-dark
-@@ -808,7 +900,7 @@ QWidget* buildBandColumn(const QString& headerLabel,
+@@ -522,7 +900,7 @@ QWidget* buildBandColumn(const QString& headerLabel,
      QFont f = hdr->font();
      f.setBold(true);
      hdr->setFont(f);
@@ -20056,7 +21106,7 @@ index 79517ce85..235d5e49f 100644
      // against the dark dialog background.
      hdr->setStyleSheet(QStringLiteral("color: %1;")
                            .arg(NereusSDR::Style::kTextPrimary));
-@@ -821,7 +913,7 @@ QWidget* buildBandColumn(const QString& headerLabel,
+@@ -535,7 +913,7 @@ QWidget* buildBandColumn(const QString& headerLabel,
      s->setPageStep(3);              // matches LargeChange = 3
      s->setFixedHeight(180);
      s->setProperty(kBandIndexProp, bandIndex);
@@ -20065,7 +21115,7 @@ index 79517ce85..235d5e49f 100644
      s->setStyleSheet(NereusSDR::Style::sliderVStyle() + QStringLiteral("QSlider::handle:vertical { height: 4px; border-radius: 1px; margin: 0 -6px; }"));
      v->addWidget(s, 1, Qt::AlignHCenter);
      *outSlider = s;
-@@ -831,7 +923,7 @@ QWidget* buildBandColumn(const QString& headerLabel,
+@@ -545,7 +923,7 @@ QWidget* buildBandColumn(const QString& headerLabel,
      db->setSuffix(QString());
      db->setFixedWidth(62);
      db->setProperty(kBandIndexProp, bandIndex);
@@ -20074,7 +21124,7 @@ index 79517ce85..235d5e49f 100644
      db->setStyleSheet(NereusSDR::Style::kSpinBoxStyle);
      v->addWidget(db);
      auto* dbUnit = new QLabel(QObject::tr("dB"), col); dbUnit->setAlignment(Qt::AlignHCenter); v->addWidget(dbUnit);
-@@ -843,7 +935,7 @@ QWidget* buildBandColumn(const QString& headerLabel,
+@@ -557,7 +935,7 @@ QWidget* buildBandColumn(const QString& headerLabel,
                       TransmitModel::kTxEqFreqHzMax);
          hz->setSuffix(QString());
          hz->setProperty(kBandIndexProp, bandIndex);
@@ -20083,7 +21133,25 @@ index 79517ce85..235d5e49f 100644
          hz->setStyleSheet(NereusSDR::Style::kSpinBoxStyle);
          hz->ensurePolished();
          // Keep the arrows: Qt 6.12 collapses the padded NoButtons editor
-@@ -934,7 +1026,7 @@ QWidget* TxEqDialog::buildLegacyPanel()
+@@ -599,7 +977,7 @@ QWidget* TxEqDialog::buildLegacyPanel()
+     legacy->setSpacing(6);
+ 
+     // ── Band columns row (preamp + 10 bands + dB scale label) ───────
+-    QGroupBox* bandGroup = new QGroupBox(tr("TX EQ Bands"), panel);
++    QGroupBox* bandGroup = new QGroupBox(m_receive ? tr("RX EQ Bands") : tr("TX EQ Bands"), panel);
+     bandGroup->setMaximumHeight(380);
+     QHBoxLayout* bandRow = new QHBoxLayout(bandGroup);
+     bandRow->setContentsMargins(8, 14, 8, 8);
+@@ -620,7 +998,7 @@ QWidget* TxEqDialog::buildLegacyPanel()
+         m_preampSlider->setObjectName(QStringLiteral("TxEqPreampSlider"));
+         m_preampSpin->setObjectName(QStringLiteral("TxEqPreampSpin"));
+         m_preampSlider->setToolTip(
+-            tr("Overall TX EQ pre-gain applied before the per-band "
++            tr("Overall EQ pre-gain applied before the per-band "
+                "boosts/cuts.  Range -12 to +15 dB."));
+         m_preampSpin->setToolTip(m_preampSlider->toolTip());
+         bandRow->addWidget(col);
+@@ -648,7 +1026,7 @@ QWidget* TxEqDialog::buildLegacyPanel()
          bandRow->addWidget(col);
      }
  
@@ -20092,7 +21160,7 @@ index 79517ce85..235d5e49f 100644
      // lblTXEQ0dB / lblTXEQminus12db markers (eqform.cs:1358-1397).
      {
          QWidget* scaleCol = new QWidget(bandGroup);
-@@ -947,7 +1039,7 @@ QWidget* TxEqDialog::buildLegacyPanel()
+@@ -661,7 +1039,7 @@ QWidget* TxEqDialog::buildLegacyPanel()
          top->setAlignment(Qt::AlignLeft | Qt::AlignTop);
          mid->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
          bot->setAlignment(Qt::AlignLeft | Qt::AlignBottom);
@@ -20101,7 +21169,7 @@ index 79517ce85..235d5e49f 100644
          // labels read against the dark dialog background.
          const QString scaleStyle = QStringLiteral("color: %1;")
                                         .arg(NereusSDR::Style::kTextPrimary);
-@@ -979,14 +1071,14 @@ QWidget* TxEqDialog::buildLegacyPanel()
+@@ -693,14 +1071,14 @@ QWidget* TxEqDialog::buildLegacyPanel()
      return root;
  }
  
@@ -20119,7 +21187,7 @@ index 79517ce85..235d5e49f 100644
  
  QWidget* TxEqDialog::buildParametricPanel()
  {
-@@ -998,13 +1090,13 @@ QWidget* TxEqDialog::buildParametricPanel()
+@@ -712,13 +1090,13 @@ QWidget* TxEqDialog::buildParametricPanel()
      col->setSpacing(6);
  
      QHBoxLayout* editRow = nullptr;
@@ -20135,7 +21203,7 @@ index 79517ce85..235d5e49f 100644
          row->addSpacing(6);
          row->addWidget(new QLabel(tr("Frequency"), panel));
          m_paraFreqSpin = new QSpinBox(panel);
-@@ -1016,7 +1108,7 @@ QWidget* TxEqDialog::buildParametricPanel()
+@@ -730,7 +1108,7 @@ QWidget* TxEqDialog::buildParametricPanel()
              "Center frequency of the selected band in Hz."));
          row->addWidget(m_paraFreqSpin);
  
@@ -20144,7 +21212,7 @@ index 79517ce85..235d5e49f 100644
          row->addSpacing(6);
          row->addWidget(new QLabel(tr("Gain"), panel));
          m_paraGainSpin = new QDoubleSpinBox(panel);
-@@ -1029,7 +1121,7 @@ QWidget* TxEqDialog::buildParametricPanel()
+@@ -743,7 +1121,7 @@ QWidget* TxEqDialog::buildParametricPanel()
              "Gain of the selected band in dB.  Range -24 to +24 dB."));
          row->addWidget(m_paraGainSpin);
  
@@ -20153,7 +21221,7 @@ index 79517ce85..235d5e49f 100644
          row->addSpacing(6);
          row->addWidget(new QLabel(tr("Width (Q)"), panel));
          m_paraQSpin = new QDoubleSpinBox(panel);
-@@ -1042,7 +1134,7 @@ QWidget* TxEqDialog::buildParametricPanel()
+@@ -756,7 +1134,7 @@ QWidget* TxEqDialog::buildParametricPanel()
              "Range 0.2 (very wide) to 20 (very narrow)."));
          row->addWidget(m_paraQSpin);
  
@@ -20162,7 +21230,7 @@ index 79517ce85..235d5e49f 100644
          row->addSpacing(6);
          row->addWidget(new QLabel(tr("Preamp"), panel));
          m_paraPreampSpin = new QDoubleSpinBox(panel);
-@@ -1057,7 +1149,7 @@ QWidget* TxEqDialog::buildParametricPanel()
+@@ -771,7 +1149,7 @@ QWidget* TxEqDialog::buildParametricPanel()
  
          row->addStretch(1);
  
@@ -20171,7 +21239,7 @@ index 79517ce85..235d5e49f 100644
          m_paraResetBtn = new QPushButton(tr("Reset"), panel);
          m_paraResetBtn->setObjectName(QStringLiteral("TxEqParaResetBtn"));
          m_paraResetBtn->setToolTip(tr(
-@@ -1067,14 +1159,14 @@ QWidget* TxEqDialog::buildParametricPanel()
+@@ -781,14 +1159,14 @@ QWidget* TxEqDialog::buildParametricPanel()
          editRow = row;
      }
  
@@ -20188,7 +21256,7 @@ index 79517ce85..235d5e49f 100644
      // eqform.cs:928-967 [v2.10.3.13].
      m_parametricWidget->setDbMin(kParaDefaultDbMin);
      m_parametricWidget->setDbMax(kParaDefaultDbMax);
-@@ -1098,7 +1190,7 @@ QWidget* TxEqDialog::buildParametricPanel()
+@@ -812,7 +1190,7 @@ QWidget* TxEqDialog::buildParametricPanel()
      m_parametricWidget->setEditorPresentationEnabled(true);
      mainRow->addWidget(m_parametricWidget, 1);
  
@@ -20197,7 +21265,7 @@ index 79517ce85..235d5e49f 100644
      //   Log scale + Use Q Factors + Live Update + warning icon
      //   + Low / High freq spinboxes
      //   + 5/10/18 band radios
-@@ -1107,14 +1199,14 @@ QWidget* TxEqDialog::buildParametricPanel()
+@@ -821,14 +1199,14 @@ QWidget* TxEqDialog::buildParametricPanel()
      QVBoxLayout* rightCol = new QVBoxLayout(paraAdvanced);
      rightCol->setSpacing(6);
  
@@ -20214,7 +21282,7 @@ index 79517ce85..235d5e49f 100644
      m_paraUseQFactorsChk = new QCheckBox(tr("Use Q Factors"), panel);
      m_paraUseQFactorsChk->setObjectName(QStringLiteral("TxEqParaUseQFactorsChk"));
      m_paraUseQFactorsChk->setChecked(true);
-@@ -1123,7 +1215,7 @@ QWidget* TxEqDialog::buildParametricPanel()
+@@ -837,7 +1215,7 @@ QWidget* TxEqDialog::buildParametricPanel()
          "the Q columns are ignored and the curve degenerates to flat-band."));
  
  
@@ -20223,7 +21291,7 @@ index 79517ce85..235d5e49f 100644
      {
          QHBoxLayout* liveRow = new QHBoxLayout;
          liveRow->setSpacing(4);
-@@ -1137,7 +1229,7 @@ QWidget* TxEqDialog::buildParametricPanel()
+@@ -851,7 +1229,7 @@ QWidget* TxEqDialog::buildParametricPanel()
              "When off, the WDSP profile is updated only on mouse-release."));
          liveRow->addWidget(m_paraLiveUpdateChk);
  
@@ -20232,7 +21300,7 @@ index 79517ce85..235d5e49f 100644
          // = false until live mode is engaged).  Use the system warning
          // icon as a stand-in for Thetis's bundled bitmap.
          QLabel* warnIcon = new QLabel(panel);
-@@ -1155,50 +1247,7 @@ QWidget* TxEqDialog::buildParametricPanel()
+@@ -869,50 +1247,7 @@ QWidget* TxEqDialog::buildParametricPanel()
  
      rightCol->addSpacing(6);
  
@@ -20284,7 +21352,7 @@ index 79517ce85..235d5e49f 100644
      // (panelTS1 wraps the three radios; default 10-band).
      {
          QGroupBox* grp = new QGroupBox(tr("Bands"), panel);
-@@ -1283,6 +1332,166 @@ QWidget* TxEqDialog::buildParametricPanel()
+@@ -997,8 +1332,170 @@ QWidget* TxEqDialog::buildParametricPanel()
      m_widthSlider->setAccessibleName(tr("Selected band width Q"));
      m_widthSlider->setStyleSheet(Style::sliderHStyle());
      widthRow->addWidget(m_widthSlider, 1); widthRow->addWidget(new QLabel(tr("Narrower"), panel));
@@ -20449,9 +21517,14 @@ index 79517ce85..235d5e49f 100644
 +    }
 +
      details->addLayout(widthRow);
-     auto* limitation = new QLabel(m_receive
-         ? tr("RX Width (Q) shapes audio for all 5, 10 and 18 bands when Use Q Factors is enabled.")
-@@ -1303,13 +1512,13 @@ QWidget* TxEqDialog::buildParametricPanel()
+-    auto* limitation = new QLabel(tr("TX Width (Q) shapes audio for all 5, 10 and 18 bands when Use Q Factors is enabled."), panel);
++    auto* limitation = new QLabel(m_receive
++        ? tr("RX Width (Q) shapes audio for all 5, 10 and 18 bands when Use Q Factors is enabled.")
++        : tr("TX Width (Q) shapes audio for all 5, 10 and 18 bands when Use Q Factors is enabled."), panel);
+     limitation->setObjectName(QStringLiteral("TxEqWidthLimitation")); limitation->setWordWrap(true);
+     details->addWidget(limitation); m_paraQSpin->setToolTip(limitation->text()); m_widthSlider->setToolTip(limitation->text());
+     m_countNotice = new QWidget(panel); auto* noticeRow = new QHBoxLayout(m_countNotice);
+@@ -1015,13 +1512,13 @@ QWidget* TxEqDialog::buildParametricPanel()
      return root;
  }
  
@@ -20468,7 +21541,7 @@ index 79517ce85..235d5e49f 100644
      connect(m_modeSelector, &QButtonGroup::idClicked, this, [this](int id) { onLegacyToggled(id == 0); });
      connect(m_undoBtn, &QPushButton::clicked, this, &TxEqDialog::undoEdit);
      connect(m_redoBtn, &QPushButton::clicked, this, &TxEqDialog::redoEdit);
-@@ -1336,11 +1545,11 @@ void TxEqDialog::wireSignals()
+@@ -1048,11 +1545,11 @@ void TxEqDialog::wireSignals()
      connect(m_parametricWidget, &ParametricEqWidget::editStarted, this, [this] { beginEdit(); m_gestureActive = true; });
      connect(m_parametricWidget, &ParametricEqWidget::editFinished, this, [this] { m_gestureActive = false; finishEdit(); });
  
@@ -20482,7 +21555,7 @@ index 79517ce85..235d5e49f 100644
      connect(m_preampSlider, &QSlider::valueChanged,
              this, &TxEqDialog::onPreampChanged);
      connect(m_preampSpin, qOverload<int>(&QSpinBox::valueChanged),
-@@ -1364,7 +1573,7 @@ void TxEqDialog::wireSignals()
+@@ -1076,7 +1573,7 @@ void TxEqDialog::wireSignals()
      connect(m_wintypeCombo, qOverload<int>(&QComboBox::currentIndexChanged),
              this, &TxEqDialog::onWintypeChanged);
  
@@ -20491,7 +21564,7 @@ index 79517ce85..235d5e49f 100644
      if (m_parametricWidget) {
          connect(m_parametricWidget, &ParametricEqWidget::pointsChanged,
                  this, &TxEqDialog::onParametricPointsChanged);
-@@ -1386,6 +1595,36 @@ void TxEqDialog::wireSignals()
+@@ -1098,6 +1595,36 @@ void TxEqDialog::wireSignals()
              this, &TxEqDialog::onParametricLowFreqChanged);
      connect(m_paraHighSpin, qOverload<double>(&QDoubleSpinBox::valueChanged),
              this, &TxEqDialog::onParametricHighFreqChanged);
@@ -20528,7 +21601,7 @@ index 79517ce85..235d5e49f 100644
      connect(m_paraLogScaleChk, &QCheckBox::toggled,
              this, &TxEqDialog::onParametricLogScaleToggled);
      connect(m_paraUseQFactorsChk, &QCheckBox::toggled,
-@@ -1401,7 +1640,7 @@ void TxEqDialog::wireSignals()
+@@ -1113,11 +1640,11 @@ void TxEqDialog::wireSignals()
      connect(m_paraPreampSpin, qOverload<double>(&QDoubleSpinBox::valueChanged),
              this, &TxEqDialog::onParametricPreampSpinChanged);
  
@@ -20537,7 +21610,21 @@ index 79517ce85..235d5e49f 100644
      if (!m_radio) {
          return;
      }
-@@ -1441,9 +1680,9 @@ void TxEqDialog::wireSignals()
+-    TransmitModel& tx = m_radio->transmitModel();
++    TransmitModel& tx = *m_eq;
+ 
+     connect(&tx, &TransmitModel::txEqEnabledChanged,
+             this, &TxEqDialog::syncFromModel);
+@@ -1142,7 +1669,7 @@ void TxEqDialog::wireSignals()
+     // overwrites the just-loaded curve.
+     connect(&tx, &TransmitModel::txEqParaEqDataChanged,
+             this, &TxEqDialog::syncParametricFromModel);
+-    if (auto* profiles = m_radio->micProfileManager()) {
++    if (auto* profiles = m_receive ? nullptr : m_radio->micProfileManager()) {
+         // Activation is authoritative even if every scalar/blob setter is
+         // idempotent: cancel unsaved runtime edits and seed from saved data.
+         connect(profiles, &MicProfileManager::activeProfileChanged, this, [this] { syncFromModel(); });
+@@ -1153,15 +1680,15 @@ void TxEqDialog::wireSignals()
              this, &TxEqDialog::syncLegacyFromModel);
  }
  
@@ -20550,7 +21637,14 @@ index 79517ce85..235d5e49f 100644
  
  void TxEqDialog::onEnableToggled(bool on)
  {
-@@ -1516,10 +1755,10 @@ void TxEqDialog::onWintypeChanged(int /*wintype*/)
+     if (m_updatingFromModel || !m_radio) { return; }
+     const QScopedValueRollback<bool> guard(m_updatingFromModel, true);
+-    m_radio->transmitModel().setTxEqEnabled(on);
++    m_eq->setTxEqEnabled(on);
+ }
+ 
+ void TxEqDialog::onPreampChanged(int dB)
+@@ -1228,17 +1755,17 @@ void TxEqDialog::onWintypeChanged(int /*wintype*/)
      changed();
  }
  
@@ -20563,7 +21657,16 @@ index 79517ce85..235d5e49f 100644
  // belongs to the DSP layer, not to this TX-only dialog.
  // R-R3-49 (parity Task 4): the box writes the model's txEqUseLegacy;
  // RadioModel puts the curve it picks on the TX channel (Thetis's handler
-@@ -1540,6 +1779,15 @@ void TxEqDialog::onLegacyToggled(bool legacy)
+ // calls setTXEQProfile or the para-EQ path), locally or on the Core. The
+ // panel follows the model (syncLegacyFromModel), so a profile load or the
+-// Core's value moves it too. NereusSDR's RX EQ has no parametric path, so
+-// Thetis's GetDSPRX(..).LegacyEQ lines (cs:2887-2889) have nothing to set.
++// Core's value moves it too. RX uses its own profile in place of Thetis's
++// GetDSPRX(..).LegacyEQ lines (cs:2887-2889).
+ // ─────────────────────────────────────────────────────────────────────
+ 
+ void TxEqDialog::onLegacyToggled(bool legacy)
+@@ -1252,16 +1779,25 @@ void TxEqDialog::onLegacyToggled(bool legacy)
      refreshHistoryButtons();
      if (auto* advanced = findChild<QWidget*>(QStringLiteral("TxEqParaAdvancedControls"))) { advanced->setVisible(!legacy); }
      refreshAdvancedHeight();
@@ -20578,8 +21681,45 @@ index 79517ce85..235d5e49f 100644
 +    applyFilterEdgesFromModel();
      if (!m_updatingFromModel && m_radio) {
          const QScopedValueRollback<bool> guard(m_updatingFromModel, true);
-         m_eq->setTxEqUseLegacy(legacy);
-@@ -1608,9 +1856,9 @@ void TxEqDialog::applySettingsPermitted()
+-        m_radio->transmitModel().setTxEqUseLegacy(legacy);
++        m_eq->setTxEqUseLegacy(legacy);
+     }
+ }
+ 
+ void TxEqDialog::syncLegacyFromModel()
+ {
+     if (!m_radio || !m_modeSelector || !m_panelStack || m_updatingFromModel) { return; }
+-    const bool legacy = m_radio->transmitModel().txEqUseLegacy();
++    const bool legacy = m_eq->txEqUseLegacy();
+     if (legacy != usingLegacyEq()) {
+         const QScopedValueRollback<bool> guard(m_updatingFromModel, true);
+         m_parametricWidget->cancelEditGesture();
+@@ -1298,20 +1834,31 @@ void TxEqDialog::applySettingsPermitted()
+     // A local window's dialog is never closed: the gate is a remote
+     // window's (its model does not own local DSP).
+     const bool local = m_radio && m_radio->ownsLocalDsp();
+-    const bool open = local || s_settingsPermitted;
++    // The Core gates RX measurements and edits by slice ownership. They
++    // must work without asking a receiver-only operator to take transmit.
++    const bool open = m_receive ? m_receivers.permits(m_receiveSlice) : local || s_settingsPermitted;
++    QString reason = s_settingsReason;
++    if (m_receive && !open) {
++        reason = m_receiveSlice ? m_receiveSlice->readOnlyListenerReason() : QString();
++        if (reason.isEmpty()) { reason = tr("Slice control required"); }
++        // Switching off stops the timer and clears both the live and held trace.
++        if (auto* show = findChild<QCheckBox*>(QStringLiteral("EqShowSpectrum"))) {
++            show->setChecked(false);
++        }
++    }
+     for (QWidget* child : findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
+         if (child == m_settingsReasonLabel) { continue; }
+         child->setEnabled(open);
+     }
+     if (m_settingsReasonLabel) {
+-        m_settingsReasonLabel->setText(open ? QString() : s_settingsReason);
+-        m_settingsReasonLabel->setVisible(!open && !s_settingsReason.isEmpty());
++        m_settingsReasonLabel->setText(open ? QString() : reason);
++        m_settingsReasonLabel->setVisible(!open && !reason.isEmpty());
      }
  }
  
@@ -20591,7 +21731,7 @@ index 79517ce85..235d5e49f 100644
  
  void TxEqDialog::onParametricPointsChanged(bool isDragging)
  {
-@@ -1668,7 +1916,7 @@ void TxEqDialog::refreshAdvancedHeight()
+@@ -1369,7 +1916,7 @@ void TxEqDialog::refreshAdvancedHeight()
      m_advancedControls->layout()->invalidate();
      // Compact in Graphic mode; scroll the larger Parametric section without
      // moving the header disclosure or taking all of the graph's height.
@@ -20600,7 +21740,7 @@ index 79517ce85..235d5e49f 100644
  }
  
  void TxEqDialog::onParametricBandCountChanged()
-@@ -1680,7 +1928,7 @@ void TxEqDialog::onParametricBandCountChanged()
+@@ -1381,7 +1928,7 @@ void TxEqDialog::onParametricBandCountChanged()
          QSignalBlocker blocker(m_bandCountGroup);
          m_bandCountGroup->button(m_parametricWidget->bandCount())->setChecked(true);
      }
@@ -20609,7 +21749,7 @@ index 79517ce85..235d5e49f 100644
                             .arg(m_parametricWidget->bandCount()).arg(count));
      m_applyCountBtn->setText(tr("Apply %1 bands").arg(count));
      m_countNotice->show();
-@@ -1689,7 +1937,7 @@ void TxEqDialog::onParametricBandCountChanged()
+@@ -1390,7 +1937,7 @@ void TxEqDialog::onParametricBandCountChanged()
  void TxEqDialog::onParametricLowFreqChanged(double hz)
  {
      if (!m_parametricWidget || !m_paraHighSpin) { return; }
@@ -20618,7 +21758,7 @@ index 79517ce85..235d5e49f 100644
      // kMinFreqSpreadHz below High.
      const double hi = m_parametricWidget->frequencyMaxHz();
      if (hz + kMinFreqSpreadHz > hi) {
-@@ -1716,6 +1964,246 @@ void TxEqDialog::onParametricHighFreqChanged(double hz)
+@@ -1417,6 +1964,246 @@ void TxEqDialog::onParametricHighFreqChanged(double hz)
      changed();
  }
  
@@ -20865,7 +22005,7 @@ index 79517ce85..235d5e49f 100644
  void TxEqDialog::onParametricLogScaleToggled(bool on)
  {
      if (!m_parametricWidget) { return; }
-@@ -1776,9 +2264,9 @@ void TxEqDialog::onParametricPreampSpinChanged(double db)
+@@ -1477,9 +2264,9 @@ void TxEqDialog::onParametricPreampSpinChanged(double db)
      changed();
  }
  
@@ -20877,7 +22017,7 @@ index 79517ce85..235d5e49f 100644
  
  void TxEqDialog::updateEditRowFromSelection()
  {
-@@ -1807,7 +2295,7 @@ void TxEqDialog::updateEditRowFromSelection()
+@@ -1508,7 +2295,7 @@ void TxEqDialog::updateEditRowFromSelection()
      const auto point = m_parametricWidget->points()[idx];
      f = point.frequencyHz; g = point.gainDb; q = point.q;
  
@@ -20886,7 +22026,15 @@ index 79517ce85..235d5e49f 100644
      { QSignalBlocker b(m_widthSlider); m_widthSlider->setValue(qRound(1000 * std::log(q / .2) / std::log(100.0))); }
      m_ignoreUpdates = true;
      if (m_paraFreqSpin) {
-@@ -1840,7 +2328,7 @@ void TxEqDialog::pushParametricToModel()
+@@ -1534,14 +2321,14 @@ void TxEqDialog::pushParametricToModel()
+ {
+     if (!m_radio || !m_parametricWidget || m_updatingFromModel) { return; }
+     m_updatingFromModel = true;
+-    TransmitModel& tx = m_radio->transmitModel();
++    TransmitModel& tx = *m_eq;
+     tx.setTxEqNc(m_ncSpin->value()); tx.setTxEqMp(m_mpChk->isChecked());
+     tx.setTxEqCtfmode(m_ctfmodeCombo->currentIndex()); tx.setTxEqWintype(m_wintypeCombo->currentIndex());
+ 
      // 1. Persist the parametric blob (consumed by profile save / load
      //    and by syncParametricFromModel on the next active-profile flip).
      // From Thetis eqform.cs:3254-3256 + Common.cs:1745-1762
@@ -20895,7 +22043,16 @@ index 79517ce85..235d5e49f 100644
      tx.setTxEqParaEqData(
          ParaEqEnvelope::encode(m_parametricWidget->saveToJson()));
  
-@@ -1941,11 +2429,12 @@ void TxEqDialog::syncParametricControlsFromWidget()
+@@ -1565,7 +2352,7 @@ void TxEqDialog::syncParametricFromModel()
+ {
+     if (!m_radio || !m_parametricWidget || m_updatingFromModel) { return; }
+     m_parametricWidget->cancelEditGesture();
+-    const QString blob = m_radio->transmitModel().txEqParaEqData();
++    const QString blob = m_eq->txEqParaEqData();
+ 
+     // R-IOS-13 / R-R3-49: the TX panel loads the model's value as Thetis's
+     // does, through the Core's own reader, so the panel and the Core's
+@@ -1642,17 +2429,18 @@ void TxEqDialog::syncParametricControlsFromWidget()
          m_paraUseQFactorsChk->setChecked(m_parametricWidget->parametricEq());
      }
      rebuildBandSelectors();
@@ -20911,7 +22068,14 @@ index 79517ce85..235d5e49f 100644
  
  void TxEqDialog::syncFromModel()
  {
-@@ -2002,12 +2491,13 @@ void TxEqDialog::syncFromModel()
+     if (!m_radio || m_updatingFromModel) { return; }
+     m_parametricWidget->cancelEditGesture();
+-    TransmitModel& tx = m_radio->transmitModel();
++    TransmitModel& tx = *m_eq;
+ 
+     m_updatingFromModel = true;
+ 
+@@ -1703,12 +2491,13 @@ void TxEqDialog::syncFromModel()
      // via the txEqParaEqDataChanged signal wired in wireSignals().
      syncParametricFromModel();
      rebaseEditHistory();
@@ -20928,7 +22092,16 @@ index 79517ce85..235d5e49f 100644
  
  // NereusSDR-original editor transaction plumbing. Runtime snapshots preserve
  // doubles and stable IDs; the existing saved JSON and WDSP conversion stay intact.
-@@ -2095,9 +2585,13 @@ void TxEqDialog::finishEdit()
+@@ -1764,7 +2553,7 @@ void TxEqDialog::restoreEditState(bool legacy, const QByteArray& state)
+     if (legacy) { pushLegacyControls(); }
+     else if (m_radio && m_parametricWidget->saveEditState() == m_loadedGraph) {
+         const QScopedValueRollback<bool> guard(m_updatingFromModel, true);
+-        auto& tx = m_radio->transmitModel();
++        auto& tx = *m_eq;
+         tx.setTxEqNc(m_ncSpin->value()); tx.setTxEqMp(m_mpChk->isChecked());
+         tx.setTxEqCtfmode(m_ctfmodeCombo->currentIndex()); tx.setTxEqWintype(m_wintypeCombo->currentIndex());
+         tx.setTxEqParaEqData(m_loadedBlob);
+@@ -1796,9 +2585,13 @@ void TxEqDialog::finishEdit()
      for (auto it = m_selectionStates.begin(); it != m_selectionStates.end();) {
          if (!retained.contains(it.key())) { it = m_selectionStates.erase(it); } else { ++it; }
      }
@@ -20943,7 +22116,7 @@ index 79517ce85..235d5e49f 100644
      m_liveGestureWrote = false; refreshHistoryButtons();
  }
  
-@@ -2107,8 +2601,22 @@ void TxEqDialog::changed(bool dragging)
+@@ -1808,8 +2601,22 @@ void TxEqDialog::changed(bool dragging)
      updateEditRowFromSelection();
      if (m_gestureActive || m_sliderActive || dragging) {
          if (m_paraLiveUpdateChk->isChecked()) {
@@ -20967,7 +22140,16 @@ index 79517ce85..235d5e49f 100644
          }
      } else if (!m_numericEditor) { finishEdit(); }
  }
-@@ -2127,6 +2635,7 @@ void TxEqDialog::pushLegacyControls()
+@@ -1818,7 +2625,7 @@ void TxEqDialog::pushLegacyControls()
+ {
+     if (!m_radio || m_updatingFromModel) { return; }
+     const QScopedValueRollback<bool> guard(m_updatingFromModel, true);
+-    auto& tx = m_radio->transmitModel();
++    auto& tx = *m_eq;
+     const auto profileUpdate = tx.scopedTxEqProfileUpdate();
+     tx.setTxEqPreamp(m_preampSpin->value());
+     for (int i = 0; i < 10; ++i) { tx.setTxEqBand(i, m_bandSpins[i]->value()); tx.setTxEqFreq(i, m_freqSpins[i]->value()); }
+@@ -1828,6 +2635,7 @@ void TxEqDialog::pushLegacyControls()
  
  void TxEqDialog::rebaseEditHistory()
  {
@@ -20975,7 +22157,23 @@ index 79517ce85..235d5e49f 100644
      m_gestureActive = false;
      if (m_sliderActive) {
          for (auto* slider : findChildren<QSlider*>()) { if (slider->isSliderDown()) { m_cancelledSlider = slider; QSignalBlocker b(slider); slider->setSliderDown(false); } }
-@@ -2282,3 +2791,6 @@ void TxEqDialog::closeEvent(QCloseEvent* event)
+@@ -1967,10 +2775,22 @@ void TxEqDialog::keyPressEvent(QKeyEvent* event)
+     QDialog::keyPressEvent(event);
+ }
+ 
++void TxEqDialog::hideEvent(QHideEvent* event)
++{
++    if (auto* check = findChild<QCheckBox*>(QStringLiteral("LocalTxAudioCheck"))) {
++        check->setChecked(false);
++    }
++    QDialog::hideEvent(event);
++}
++
+ void TxEqDialog::closeEvent(QCloseEvent* event)
+ {
++    if (m_receive) { event->accept(); return; }
+     event->ignore();
+     hide();
  }
  
  } // namespace NereusSDR
@@ -20983,21 +22181,57 @@ index 79517ce85..235d5e49f 100644
 +
 +
 diff --git a/src/gui/applets/TxEqDialog.h b/src/gui/applets/TxEqDialog.h
-index 05492df1d..a4cfdc1ae 100644
+index 028cdb93e..a4cfdc1ae 100644
 --- a/src/gui/applets/TxEqDialog.h
 +++ b/src/gui/applets/TxEqDialog.h
-@@ -128,6 +128,7 @@
+@@ -9,9 +9,8 @@
+ //   Thetis source is included below.
+ //
+ //   Layout reference: eqform.cs lines 1021-1561 (grpTXEQ control
+-//   list, slider/spinbox geometry).  TX-only — Thetis EQForm hosts
+-//   both RX and TX EQ in one dialog; NereusSDR splits them and this
+-//   file covers TX only.  RX EQ lives in the EqApplet widget.
++//   list, slider/spinbox geometry). Thetis EQForm hosts RX and TX EQ.
++//   A separate editor instance binds the same controls to an RX profile.
+ //
+ //   Parametric panel reference: eqform.cs:235-2862 (control set in
+ //   the InitializeComponent block) + cs:2862-2911 (chkLegacyEQ
+@@ -28,6 +27,10 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-12 — Follow RX profile and scope changes across editors and
++//                 Core replies. J.J. Boyd (KG4VCF) with OpenAI Codex.
++//   2026-12-12 — Recheck RX control on edits and spectrum updates.
++//                 J.J. Boyd (KG4VCF) with OpenAI Codex.
+ //   2026-10-02 — Native dual-mode editor and exact session history by
+ //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+ //   2026-04-29 — Phase 3M-3a-i Batch 3 (Task A.1): created by
+@@ -121,8 +124,11 @@
  
+ #pragma once
+ 
++#include "AudioToolsDialog.h"
++
  #include <QDialog>
  #include <QPointer>
 +class QTimer;
  #include <QHash>
  #include <array>
  
-@@ -165,6 +166,15 @@ class TxEqDialog : public QDialog {
+@@ -149,6 +155,7 @@ namespace NereusSDR {
+ class EqEditHistory;
+ class ParametricEqWidget;
+ class RadioModel;
++class SliceModel;
+ class TransmitModel;
+ 
+ // Modeless native Graphic / Parametric editor. Both modes preserve independent
+@@ -159,7 +166,17 @@ class TxEqDialog : public QDialog {
      Q_OBJECT
  
  public:
+-    explicit TxEqDialog(RadioModel* radio, QWidget* parent = nullptr);
 +    // The two layouts, each persisted as its range only. Every band is
 +    // rebuilt from the range by the proportional rescale.
 +    struct FollowSnapshot {
@@ -21007,10 +22241,12 @@ index 05492df1d..a4cfdc1ae 100644
 +        double high{0.0};
 +    };
 +
-     explicit TxEqDialog(RadioModel* radio, QWidget* parent = nullptr, SliceModel* rx = nullptr,
-                         const AudioToolReceivers& receivers = {});
++    explicit TxEqDialog(RadioModel* radio, QWidget* parent = nullptr, SliceModel* rx = nullptr,
++                        const AudioToolReceivers& receivers = {});
      ~TxEqDialog() override;
-@@ -220,6 +230,15 @@ private slots:
+ 
+     // Modeless-singleton accessor.  First call constructs; subsequent
+@@ -213,6 +230,15 @@ private slots:
      void onParametricLogScaleToggled(bool on);
      void onParametricUseQFactorsToggled(bool on);
      void onParametricLiveUpdateToggled(bool on);
@@ -21026,7 +22262,36 @@ index 05492df1d..a4cfdc1ae 100644
      void onParametricFreqSpinChanged(int hz);
      void onParametricGainSpinChanged(double db);
      void onParametricQSpinChanged(double q);
-@@ -352,8 +371,29 @@ private:
+@@ -235,6 +261,7 @@ protected:
+     // Hide-on-close per Thetis frmCFCConfig.cs:477-482 [v2.10.3.13]
+     // pattern — TxApplet keeps the singleton alive for fast re-show.
+     void closeEvent(QCloseEvent* event) override;
++    void hideEvent(QHideEvent* event) override;
+     bool eventFilter(QObject* watched, QEvent* event) override;
+     void keyPressEvent(QKeyEvent* event) override;
+ 
+@@ -272,6 +299,20 @@ private:
+     // Grey or free the controls from the settings gate.
+     void applySettingsPermitted();
+ 
++    void setupAudioTools(SliceModel* rx);
++    void syncReceiveSettings(bool force = false);
++    bool canSaveReceiveSettings();
++    TransmitModel* m_eq = nullptr;
++    bool m_receive = false;
++    QPointer<SliceModel> m_receiveSlice;
++    AudioToolReceivers m_receivers;
++    bool m_receivePermitted = false;
++    QString m_receiveKey;
++    QString m_receiveData;
++    int m_receiveObserver = 0;
++    QCheckBox* m_receiveOverride = nullptr;
++    QCheckBox* m_receiveBypass = nullptr;
++    QCheckBox* m_receiveLate = nullptr;
+     QPointer<RadioModel> m_radio;          // non-owning
+     QLabel* m_settingsReasonLabel = nullptr;  // R-R3-49 (parity Task 4)
+     bool m_updatingFromModel = false;
+@@ -330,8 +371,29 @@ private:
      QCheckBox*      m_paraLogScaleChk     = nullptr;
      QCheckBox*      m_paraUseQFactorsChk  = nullptr;
      QCheckBox*      m_paraLiveUpdateChk   = nullptr;
@@ -21057,19 +22322,124 @@ index 05492df1d..a4cfdc1ae 100644
      QRadioButton*   m_paraBands10Radio    = nullptr;
      QRadioButton*   m_paraBands18Radio    = nullptr;
 diff --git a/src/gui/widgets/ParametricEqWidget.cpp b/src/gui/widgets/ParametricEqWidget.cpp
-index 1007c7911..51ac76ecd 100644
+index b62e7387a..51ac76ecd 100644
 --- a/src/gui/widgets/ParametricEqWidget.cpp
 +++ b/src/gui/widgets/ParametricEqWidget.cpp
-@@ -98,7 +98,7 @@ mw0lge@grange-lane.co.uk
+@@ -10,6 +10,8 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-12 — Preserve the press frequency during vertical point drags
++//                 (#173). J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+ //   2026-10-02 — Native editor presentation, width gestures and exact runtime
+ //                 snapshots by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+ //   2026-04-30 — Reimplemented in C++20/Qt6 for NereusSDR by
+@@ -87,6 +89,7 @@ mw0lge@grange-lane.co.uk
+ //============================================================================================//
+ 
+ #include "ParametricEqWidget.h"
++#include "models/AudioTools.h"
+ #include "gui/styles/WorkspacePreview.h"
+ #include "gui/StyleConstants.h"
+ #include <QDataStream>
+@@ -95,6 +98,8 @@ mw0lge@grange-lane.co.uk
  
  #include "core/ParaEqCurve.h"
  
--#include <complex>
 +#include <complex>
- #include <vector>
++#include <vector>
  #include <QBrush>
  #include <QCursor>
-@@ -2359,6 +2359,39 @@ void ParametricEqWidget::setLogScale(bool on) {
+ #include <QDateTime>
+@@ -1015,6 +1020,7 @@ void ParametricEqWidget::paintEvent(QPaintEvent* /*event*/) {
+     if (plot.width() < 2 || plot.height() < 2) return;
+ 
+     drawGrid(g, plot);
++    drawSpectrum(g, plot);
+ 
+     g.save();
+     g.setClipRect(plot);
+@@ -1030,6 +1036,7 @@ void ParametricEqWidget::paintEvent(QPaintEvent* /*event*/) {
+ 
+     drawGlobalGainHandle(g, plot);
+     drawBorder           (g, plot);
++    drawSpectrumLabels   (g, plot);
+     if (m_showReadout) drawReadout(g, plot);
+ }
+ 
+@@ -1872,6 +1879,8 @@ void ParametricEqWidget::mousePressEvent(QMouseEvent* event) {
+             m_draggingPoint      = true;
+             m_draggingGlobalGain = false;
+             m_dragIndex          = idx;
++            m_dragPressPosition = event->pos();
++            m_dragPressHz = m_points.at(idx).frequencyHz;
+             m_dragDirtyPoint         = false;
+             m_dragDirtyGlobalGain    = false;
+             m_dragDirtySelectedIndex = false;
+@@ -1885,9 +1894,9 @@ void ParametricEqWidget::mousePressEvent(QMouseEvent* event) {
+         m_widthDragSide = side;
+         m_widthDragBandId = m_points.at(m_selectedIndex).bandId;
+         m_dragIndex = m_selectedIndex;
+-        m_widthPressPosition = event->pos();
++        m_dragPressPosition = event->pos();
+         m_widthPressQ = m_points.at(m_selectedIndex).q;
+-        m_widthPressHz = freqFromX(plot, event->pos().x());
++        m_dragPressHz = freqFromX(plot, event->pos().x());
+         const double span = m_frequencyMaxHz - m_frequencyMinHz;
+         m_widthPressHalfWidth = std::max(span / (3.0 * clamp(m_widthPressQ, m_qMin, m_qMax)), span / 6000.0) / 2.0;
+         m_dragDirtyPoint = false;
+@@ -1918,9 +1927,9 @@ void ParametricEqWidget::mouseMoveEvent(QMouseEvent* event) {
+         EqPoint& point = m_points[index];
+         // Apply pointer motion to the virtual (unclipped) Gaussian width.
+         // Drawing a clipped handle must not make the first pixel jump Q.
+-        const double distance = m_widthPressHalfWidth + m_widthDragSide * (freqFromX(plot, pt.x()) - m_widthPressHz);
++        const double distance = m_widthPressHalfWidth + m_widthDragSide * (freqFromX(plot, pt.x()) - m_dragPressHz);
+         const double span = m_frequencyMaxHz - m_frequencyMinHz;
+-        const double q = pt.x() == m_widthPressPosition.x() ? m_widthPressQ
++        const double q = pt.x() == m_dragPressPosition.x() ? m_widthPressQ
+             : (distance > 0.0 ? clamp(span / (6.0 * distance), m_qMin, m_qMax) : m_qMax);
+         if (qAbs(q - point.q) > 0.000001) {
+             beginEditGesture();
+@@ -1953,7 +1962,14 @@ void ParametricEqWidget::mouseMoveEvent(QMouseEvent* event) {
+ 
+         gain = clamp(gain, m_dbMin, m_dbMax);
+ 
+-        if (!isFrequencyLockedIndex(m_dragIndex)) {
++        // From Thetis ucParametricEq.cs:1707-1710 [v2.10.3.15] — map horizontal movement to Hz.
++        // NereusSDR #173: the press pixel may be rounded or off center. At that
++        // X keep the exact starting frequency shared by both CFC curves.
++        const bool atPressX = pt.x() == m_dragPressPosition.x();
++        const bool locked = isFrequencyLockedIndex(m_dragIndex);
++        if (atPressX && !locked) {
++            freq = m_dragPressHz;
++        } else if (!locked) {
+             freq = freqFromX(plot, pt.x());
+             freq = clamp(freq, m_frequencyMinHz, m_frequencyMaxHz);
+ 
+@@ -1979,7 +1995,7 @@ void ParametricEqWidget::mouseMoveEvent(QMouseEvent* event) {
+ 
+         bool changed = false;
+ 
+-        if (qAbs(p.frequencyHz - freq) > 0.000001) {
++        if (atPressX ? p.frequencyHz != freq : qAbs(p.frequencyHz - freq) > 0.000001) {
+             beginEditGesture();
+             p.frequencyHz = freq;
+             changed = true;
+@@ -1992,7 +2008,12 @@ void ParametricEqWidget::mouseMoveEvent(QMouseEvent* event) {
+         }
+ 
+         if (changed) {
+-            if (m_allowPointReorder && !isFrequencyLockedIndex(m_dragIndex)) {
++            if (atPressX) {
++                // Undo a crossing without imposing drag spacing on a saved pair.
++                if (m_allowPointReorder && oldF != freq) {
++                    enforceOrdering(false);
++                }
++            } else if (m_allowPointReorder && !locked) {
+                 enforceOrdering(false);
+ 
+                 int idx = m_dragIndex;
+@@ -2338,6 +2359,277 @@ void ParametricEqWidget::setLogScale(bool on) {
      update();
  }
  
@@ -21106,25 +22476,53 @@ index 1007c7911..51ac76ecd 100644
 +}
 +} // namespace
 +
- void ParametricEqWidget::setSpectrumVisible(bool on)
- {
-     if (on == m_spectrumVisible) { return; }
-@@ -2396,16 +2429,67 @@ void ParametricEqWidget::setSpectrumHoldDecayDbPerSec(int dbPerSec)
- void ParametricEqWidget::setSpectrumSamples(const std::vector<float>& samples,
-                                             double sampleRateHz)
- {
--
++void ParametricEqWidget::setSpectrumVisible(bool on)
++{
++    if (on == m_spectrumVisible) { return; }
++    m_spectrumVisible = on;
++    if (!on) {
++        m_spectrumDb.clear();
++        m_spectrumHoldDb.clear();
++        m_spectrumLastMs = 0;
++    }
++    update();
++}
++
++void ParametricEqWidget::setSpectrumFloorDb(int dbfs)
++{
++    const int clamped = std::clamp(dbfs, -120, -20);
++    if (clamped == m_spectrumFloorDb) { return; }
++    m_spectrumFloorDb = clamped;
++    update();
++}
++
++void ParametricEqWidget::setSpectrumHoldEnabled(bool on)
++{
++    if (on == m_spectrumHoldEnabled) { return; }
++    m_spectrumHoldEnabled = on;
++    if (!on) { m_spectrumHoldDb.clear(); }
++    update();
++}
++
++void ParametricEqWidget::setSpectrumHoldDecayDbPerSec(int dbPerSec)
++{
++    // 0 holds the trace indefinitely; higher values fall faster.
++    m_spectrumHoldDecayDbPerSec = std::clamp(dbPerSec, 0, 60);
++}
++
++void ParametricEqWidget::setSpectrumSamples(const std::vector<float>& samples,
++                                            double sampleRateHz)
++{
 +    constexpr std::size_t kN = 1024;
-     if (!m_spectrumVisible || samples.size() < 64) { return; }
-     if (!std::isfinite(sampleRateHz) || sampleRateHz <= 0.0) { return; }
-     // Safety net for a future engine/mode rate: clamp rather than mis-scale.
-     sampleRateHz = std::clamp(sampleRateHz, 8000.0, 192000.0);
++    if (!m_spectrumVisible || samples.size() < 64) { return; }
++    if (!std::isfinite(sampleRateHz) || sampleRateHz <= 0.0) { return; }
++    // Safety net for a future engine/mode rate: clamp rather than mis-scale.
++    sampleRateHz = std::clamp(sampleRateHz, 8000.0, 192000.0);
 +    // A buffered frame may straddle a device change; a non-finite sample
 +    // would poison every bin, so drop the frame instead.
 +    if (!std::all_of(samples.cbegin(), samples.cend(), [](float v) { return std::isfinite(v); })) { return; }
-     if (m_spectrumRate != sampleRateHz) { m_spectrumHoldDb.clear(); }
-     m_spectrumRate = sampleRateHz;
--    setSpectrumBins(AudioTools::spectrum(samples), sampleRateHz);
++    if (m_spectrumRate != sampleRateHz) { m_spectrumHoldDb.clear(); }
++    m_spectrumRate = sampleRateHz;
 +    std::vector<std::complex<double>> buf(kN);
 +    const std::size_t take = std::min(kN, samples.size());
 +    const std::size_t offset = samples.size() - take;
@@ -21170,47 +22568,1109 @@ index 1007c7911..51ac76ecd 100644
 +        m_spectrumHoldDb.clear();
 +    }
 +    update();
- }
- 
++}
++
 +// Precomputed bins, for a spectrum measured away from this window (the Core
 +// sends bin magnitudes across a session; the TX EQ dialog feeds them here).
 +// Kept beside setSpectrumSamples so both entry points share the same hold and
 +// floor behaviour.
- void ParametricEqWidget::setSpectrumBins(const QVector<float>& values, double sampleRateHz)
- {
-     if (!m_spectrumVisible || values.size() != 512 || !std::isfinite(sampleRateHz) || sampleRateHz <= 0
-@@ -2417,17 +2501,14 @@ void ParametricEqWidget::setSpectrumBins(const QVector<float>& values, double sa
-     m_spectrumDb = values;
-     const int bins = int(values.size());
- 
--    // Peak hold: each bin keeps its highest reading and falls at the
--    // operator's decay rate (dB/s); 0 keeps it indefinitely. This is what
--    // makes a narrow EQ notch easy to see on a moving speech signal.
-     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-     const double dtSec = m_spectrumLastMs > 0
-         ? std::clamp(double(nowMs - m_spectrumLastMs) / 1000.0, 0.0, 0.5)
-         : 0.05;
-     m_spectrumLastMs = nowMs;
-     if (m_spectrumHoldEnabled) {
--        if (m_spectrumHoldDb.size() != int(bins)) {
--            m_spectrumHoldDb.resize(int(bins));
++void ParametricEqWidget::setSpectrumBins(const QVector<float>& values, double sampleRateHz)
++{
++    if (!m_spectrumVisible || values.size() != 512 || !std::isfinite(sampleRateHz) || sampleRateHz <= 0
++        || !std::all_of(values.cbegin(), values.cend(), [](float db) { return std::isfinite(db); })) {
++        return;
++    }
++    if (m_spectrumRate != sampleRateHz) { m_spectrumHoldDb.clear(); }
++    m_spectrumRate = sampleRateHz;
++    m_spectrumDb = values;
++    const int bins = int(values.size());
++
++    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
++    const double dtSec = m_spectrumLastMs > 0
++        ? std::clamp(double(nowMs - m_spectrumLastMs) / 1000.0, 0.0, 0.5)
++        : 0.05;
++    m_spectrumLastMs = nowMs;
++    if (m_spectrumHoldEnabled) {
 +        if (m_spectrumHoldDb.size() != bins) {
 +            m_spectrumHoldDb.resize(bins);
-             m_spectrumHoldDb.fill(-400.0f);
-         }
-         const double fall = double(m_spectrumHoldDecayDbPerSec) * dtSec;
++            m_spectrumHoldDb.fill(-400.0f);
++        }
++        const double fall = double(m_spectrumHoldDecayDbPerSec) * dtSec;
++        for (int i = 0; i < bins; ++i) {
++            const float held = m_spectrumHoldDb[i] - float(fall);
++            m_spectrumHoldDb[i] = std::max(m_spectrumDb[i], held);
++        }
++    } else if (!m_spectrumHoldDb.isEmpty()) {
++        m_spectrumHoldDb.clear();
++    }
++    update();
++}
++
++double ParametricEqWidget::spectrumPeakDb() const
++{
++    if (m_spectrumDb.isEmpty()) { return -400.0; }
++    return *std::max_element(m_spectrumDb.cbegin(), m_spectrumDb.cend());
++}
++
++double ParametricEqWidget::spectrumFloorMeasuredDb() const
++{
++    if (m_spectrumDb.isEmpty()) {
++        return -400.0;
++    }
++    std::vector<float> bins(m_spectrumDb.begin(), m_spectrumDb.end());
++    std::sort(bins.begin(), bins.end());
++    const std::size_t index = std::min(bins.size() - 1, bins.size() / 10);
++    return static_cast<double>(bins[index]);
++}
++
++void ParametricEqWidget::drawSpectrum(QPainter& g, const QRect& plot)
++{
++    if (!m_spectrumVisible || m_spectrumDb.isEmpty() || m_spectrumRate <= 0.0) { return; }
++    const int bins = m_spectrumDb.size();
++    if (bins < 2) { return; }
++    const double nyquist = m_spectrumRate * 0.5;
++    // AudioTools::spectrum returns bins 0..511 of a 1024-point FFT.
++    // Nyquist itself (bin 512) is excluded from both traces.
++    const double binWidthHz = nyquist / bins;
++    const double fMax = std::min(nyquist, m_frequencyMaxHz);
++    if (fMax <= m_frequencyMinHz) { return; }
++
++    QPainterPath path;
++    path.moveTo(xFromFreq(plot, m_frequencyMinHz), plot.bottom());
++    // True dBFS scale: top of the plot is 0 dBFS, bottom is the chosen floor,
++    // so a bin's height reads its real level rather than a fitted one.
++    const double floorDb = static_cast<double>(m_spectrumFloorDb);
++    const double spanDb = 0.0 - floorDb;
++    bool any = false;
++    for (int i = 1; i < bins; ++i) {
++        const double f = binWidthHz * i;
++        if (f < m_frequencyMinHz) { continue; }
++        if (f > fMax) { break; }
++        const double dbfs = static_cast<double>(m_spectrumDb[i]);
++        const double norm = std::clamp((dbfs - floorDb) / spanDb, 0.0, 1.0);
++        path.lineTo(xFromFreq(plot, f), plot.bottom() - norm * plot.height());
++        any = true;
++    }
++    if (!any) { return; }
++    path.lineTo(xFromFreq(plot, fMax), plot.bottom());
++    path.closeSubpath();
++
++    g.save();
++    g.setPen(Qt::NoPen);
++    g.fillPath(path, QColor(0, 190, 235, 55));
++    g.setPen(QPen(QColor(0, 190, 235, 120), 1.0));
++    g.drawPath(path);
++
++    // Held peaks: a bright trace above the live fill, falling at the decay
++    // rate, so a narrow notch stays visible between speech peaks.
++    if (m_spectrumHoldEnabled && m_spectrumHoldDb.size() == bins) {
++        QPainterPath holdPath;
++        bool started = false;
++        for (int i = 1; i < bins; ++i) {
++            const double f = binWidthHz * i;
++            if (f < m_frequencyMinHz) { continue; }
++            if (f > fMax) { break; }
++            const double dbfs = static_cast<double>(m_spectrumHoldDb[i]);
++            if (dbfs <= floorDb) { continue; }
++            const double norm = std::clamp((dbfs - floorDb) / spanDb, 0.0, 1.0);
++            const QPointF pt(xFromFreq(plot, f), plot.bottom() - norm * plot.height());
++            if (!started) { holdPath.moveTo(pt); started = true; }
++            else { holdPath.lineTo(pt); }
++        }
++        if (started) {
++            g.setPen(QPen(QColor(255, 176, 64, 210), 1.4));
++            g.drawPath(holdPath);
++        }
++    }
++    g.restore();
++}
++
++// Drawn last (above the curve and handles) so the level labels are never
++// hidden under the band paint or the curve line.
++void ParametricEqWidget::drawSpectrumLabels(QPainter& g, const QRect& plot)
++{
++    if (!m_spectrumVisible) { return; }
++    const double floorDb = static_cast<double>(m_spectrumFloorDb);
++    const double spanDb = 0.0 - floorDb;
++    if (spanDb <= 0.0) { return; }
++
++    g.save();
++    QFont small = g.font();
++    small.setPointSizeF(std::max(6.5, small.pointSizeF() - 2.0));
++    g.setFont(small);
++    const QColor text(0, 210, 245, 200);
++    // Right margin, mirroring the gain labels in the left margin. The global
++    // gain handle sits at the plot edge, so start clear of it.
++    const int x = plot.right() + 12;
++    const int width = std::min(40, this->width() - x - 2);
++    if (width < 20) { g.restore(); return; }
++    for (int db = 0; db >= m_spectrumFloorDb; db -= 20) {
++        const double norm = (static_cast<double>(db) - floorDb) / spanDb;
++        const int y = static_cast<int>(std::lround(plot.bottom() - norm * plot.height()));
++        const QRect box(x, y - 8, width, 16);
++        g.setPen(text);
++        g.drawText(box, Qt::AlignLeft | Qt::AlignVCenter, QString::number(db));
++    }
++    g.restore();
++}
++
+ // From Thetis ucParametricEq.cs:662-681 [v2.10.3.13] -- DbMin.
+ void ParametricEqWidget::setDbMin(double db) {
+     double v = db;
 diff --git a/src/gui/widgets/ParametricEqWidget.h b/src/gui/widgets/ParametricEqWidget.h
-index 5fa646dab..9fc323dd8 100644
+index a3daa0099..9fc323dd8 100644
 --- a/src/gui/widgets/ParametricEqWidget.h
 +++ b/src/gui/widgets/ParametricEqWidget.h
-@@ -204,8 +204,8 @@ public:
-     int spectrumHoldDecayDbPerSec() const { return m_spectrumHoldDecayDbPerSec; }
-     /// Measured audio floor from the last live spectrum: the 10th percentile
-     /// of its dBFS bins. -400 when no spectrum has been drawn.
--    double spectrumFloorMeasuredDb() const;
--    double spectrumPeakDb() const;
+@@ -12,6 +12,8 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-12 — Preserve the press frequency during vertical point drags
++//                 (#173). J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+ //   2026-10-02 — Native editor presentation, width gestures and exact runtime
+ //                 snapshots by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+ //   2026-04-30 — Reimplemented in C++20/Qt6 for NereusSDR by
+@@ -80,6 +82,7 @@ mw0lge@grange-lane.co.uk
+ #include <QTimer>
+ #include <QVector>
+ #include <QWidget>
++#include <vector>
+ #include "gui/NereusGuiExport.h"
+ 
+ class QPaintEvent;
+@@ -186,6 +189,26 @@ public:
+     double globalGainDb()                    const { return m_globalGainDb; }
+     void   setGlobalGainDb(double db);                                    // cs:704-720
+ 
++    // Live audio overlay: a dBFS spectrum drawn behind the curve so the
++    // operator sees the actual highs and lows while adjusting. NereusSDR
++    // addition; the samples come from the channel's read-only audio tap.
++    void setSpectrumVisible(bool on);
++    bool spectrumVisible() const { return m_spectrumVisible; }
++    void setSpectrumBins(const QVector<float>& values, double sampleRateHz);
++    void setSpectrumSamples(const std::vector<float>& samples, double sampleRateHz);
++    /// Peak-hold trace over the live overlay: each bin keeps its highest
++    /// reading and falls at this rate (dB/s). Off clears the held trace.
++    void setSpectrumHoldEnabled(bool on);
++    bool spectrumHoldEnabled() const { return m_spectrumHoldEnabled; }
++    void setSpectrumHoldDecayDbPerSec(int dbPerSec);
++    int spectrumHoldDecayDbPerSec() const { return m_spectrumHoldDecayDbPerSec; }
++    /// Measured audio floor from the last live spectrum: the 10th percentile
++    /// of its dBFS bins. -400 when no spectrum has been drawn.
 +    double spectrumFloorMeasuredDb() const;
 +    double spectrumPeakDb() const;
-     /// Bottom of the spectrum scale in dBFS (the top is always 0 dBFS).
-     void setSpectrumFloorDb(int dbfs);
++    /// Bottom of the spectrum scale in dBFS (the top is always 0 dBFS).
++    void setSpectrumFloorDb(int dbfs);
++
+     bool   globalGainIsHorizLine()           const { return m_globalGainIsHorizLine; }
+     void   setGlobalGainIsHorizLine(bool on);                             // cs:722-735
  
+@@ -353,14 +376,16 @@ private:
+     int m_minimumPlotRight = 0;
+     int m_widthDragSide = 0;
+     int m_widthDragBandId = -1;
+-    QPoint m_widthPressPosition;
++    QPoint m_dragPressPosition;
+     double m_widthPressQ = 4.0;
+-    double m_widthPressHz = 0.0;
++    double m_dragPressHz = 0.0;  // Exact band center for a point, pointer Hz for a width handle.
+     double m_widthPressHalfWidth = 0.0;
+     bool m_editGestureStarted = false;
+ 
+     // Draw helpers -- From Thetis ucParametricEq.cs:1575-2748 [v2.10.3.13].
+     void drawGrid           (QPainter& g, const QRect& plot);
++    void drawSpectrum       (QPainter& g, const QRect& plot);
++    void drawSpectrumLabels (QPainter& g, const QRect& plot);
+     void drawBarChart       (QPainter& g, const QRect& plot);
+     void drawBandShading    (QPainter& g, const QRect& plot);
+     void drawCurve          (QPainter& g, const QRect& plot);
+@@ -463,6 +488,14 @@ private:
+     double           m_frequencyMaxHz          = 4000.0;
+ 
+     double           m_dbMin                   = -24.0;
++    QVector<float>   m_spectrumDb;
++    double           m_spectrumRate             = 48000.0;
++    bool             m_spectrumVisible          = false;
++    int              m_spectrumFloorDb          = -80;
++    QVector<float>   m_spectrumHoldDb;
++    bool             m_spectrumHoldEnabled      = false;
++    int              m_spectrumHoldDecayDbPerSec = 6;
++    qint64           m_spectrumLastMs           = 0;
+     double           m_dbMax                   =  24.0;
+ 
+     double           m_globalGainDb            = 0.0;
+diff --git a/src/models/AudioTools.cpp b/src/models/AudioTools.cpp
+new file mode 100644
+index 000000000..d3a5960b0
+--- /dev/null
++++ b/src/models/AudioTools.cpp
+@@ -0,0 +1,750 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// no-port-check: NereusSDR-original. J.J. Boyd (KG4VCF) with Codex, 2026-12-11.
++// Stage order and measurement points follow the vendored RXA.c and TXA.c.
++// Guard policy from Joe WD5Y's 5b8117fb2. Operator gains are never rewritten.
++// Modification history (NereusSDR):
++// 2026-12-12: Reject invalid RX readings and isolate host checks and trims
++// across transmit handoffs. J.J. Boyd (KG4VCF) with OpenAI Codex.
++// 2026-12-12: Apply the selected RX EQ when a receiver starts or resumes.
++// J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
++#include "AudioTools.h"
++#include "RadioModel.h"
++#include "SliceModel.h"
++#include "TransmitModel.h"
++#include "core/AppSettings.h"
++#include "core/ParaEqCurve.h"
++#include "core/RxChannel.h"
++#include "core/WdspEngine.h"
++#include "core/TxChannel.h"
++#include "core/MoxController.h"
++#include <QCoreApplication>
++#include <QUuid>
++#include "core/TwoToneController.h"
++#include "core/wdsp_api.h"
++#include <QJsonDocument>
++#include <QJsonObject>
++#include <algorithm>
++#include <cmath>
++#include <complex>
++#include <algorithm>
++#include <limits>
++#include "core/mmio/ExternalVariableEngine.h"
++#include "core/mmio/MmioEndpoint.h"
++
++namespace NereusSDR {
++namespace {
++constexpr int kTx = -1;
++constexpr int kSamples = 1024; // WD5Y ParametricEqWidget.cpp:2411 @5b8117fb2
++constexpr int kPollMs = 100;
++constexpr int kMaxAgeMs = 3 * kPollMs;
++// Match the existing WaveNode station panel's source expiry and refresh.
++constexpr qint64 kWaveMaxAgeMs = 2000;
++constexpr int kWavePollMs = 200;
++constexpr int kWaveCacheMs = 4 * kWavePollMs;
++// WD5Y WaveNodeApplet.cpp @5b8117fb2, four indexed MMIO sensors.
++const QStringList kWaveVariables{QStringLiteral("fwdpwr"), QStringLiteral("refpwr"), QStringLiteral("swr")};
++bool checked(const QString& key)
++{
++    return AppSettings::instance().value(key, QStringLiteral("False")).toString() == QStringLiteral("True");
++}
++bool voice(DSPMode mode)
++{
++    return mode == DSPMode::LSB || mode == DSPMode::USB || mode == DSPMode::DSB
++        || mode == DSPMode::AM || mode == DSPMode::SAM || mode == DSPMode::FM;
++}
++bool receiveEqAllowed(const SliceModel& slice)
++{
++    const auto mode = slice.dspMode();
++    const bool audioMode = voice(mode) || mode == DSPMode::CWL || mode == DSPMode::CWU;
++    return audioMode && !checked(AudioTools::profileKey(slice.sliceIndex()) + QStringLiteral("/Bypass"));
++}
++
++bool validMeasurements(const QJsonArray& values)
++{
++    // No missing row may become an apparent live reading at the floor.
++    return std::all_of(values.cbegin(), values.cend(), [](const QJsonValue& value) {
++        return value.isDouble() && std::isfinite(value.toDouble())
++            && std::abs(value.toDouble()) <= std::numeric_limits<int>::max() / 2;
++    });
++}
++}
++// Live audio overlay (NereusSDR addition): dBFS per bin, 0..Nyquist, from the
++// channel's read-only audio tap. The spectrum is drawn behind the curve so the
++// operator sees the actual highs and lows while adjusting.
++namespace {
++constexpr double kSpectrumPi = 3.14159265358979323846;
++
++void fftRadix2(std::vector<std::complex<double>>& a)
++{
++    const std::size_t n = a.size();
++    if (n < 2) { return; }
++    for (std::size_t i = 1, j = 0; i < n; ++i) {
++        std::size_t bit = n >> 1;
++        for (; j & bit; bit >>= 1) { j ^= bit; }
++        j ^= bit;
++        if (i < j) { std::swap(a[i], a[j]); }
++    }
++    for (std::size_t len = 2; len <= n; len <<= 1) {
++        const double ang = -2.0 * kSpectrumPi / static_cast<double>(len);
++        const std::complex<double> wlen(std::cos(ang), std::sin(ang));
++        for (std::size_t i = 0; i < n; i += len) {
++            std::complex<double> w(1.0, 0.0);
++            for (std::size_t k = 0; k < len / 2; ++k) {
++                const std::complex<double> u = a[i + k];
++                const std::complex<double> v = a[i + k + len / 2] * w;
++                a[i + k] = u + v;
++                a[i + k + len / 2] = u - v;
++                w *= wlen;
++            }
++        }
++    }
++}
++} // namespace
++
++QVector<float> AudioTools::spectrum(const std::vector<float>& samples)
++{
++    if (samples.size() < 64) { return {}; }
++    constexpr std::size_t kN = kSamples;
++    QVector<float> result;
++    std::vector<std::complex<double>> buf(kN);
++    const std::size_t take = std::min(kN, samples.size());
++    const std::size_t offset = samples.size() - take;
++    double weight = 0.0;
++    for (std::size_t i = 0; i < kN; ++i) {
++        const double sample = i < take ? static_cast<double>(samples[offset + i]) : 0.0;
++        if (!std::isfinite(sample)) { return {}; }
++        const double window = 0.5 - 0.5 * std::cos(2.0 * kSpectrumPi * static_cast<double>(i) /
++                                                    static_cast<double>(kN - 1));
++        if (i < take) { weight += window; }
++        buf[i] = std::complex<double>(sample * window, 0.0);
++    }
++    fftRadix2(buf);
++    const std::size_t bins = kN / 2;
++    result.resize(static_cast<int>(bins));
++    for (std::size_t i = 0; i < bins; ++i) {
++        const double mag = std::abs(buf[i]) * (i == 0 ? 1.0 : 2.0) / weight;
++        result[static_cast<int>(i)] =
++            static_cast<float>(20.0 * std::log10(mag + 1e-9));
++    }
++
++    return result;
++}
++
++// Core and desktop share WD5Y's analyser. Only bin magnitudes cross a
++// session. No time-domain speech, DSP channel handles or provider addresses.
++int AudioTools::waveNodeSensor(const QString& variable)
++{
++    if (variable.isEmpty() || variable.back() < u'1' || variable.back() > u'4'
++        || !kWaveVariables.contains(variable.chopped(1))) {
++        return 0;
++    }
++    return variable.back().digitValue();
++}
++
++double AudioTools::waveNodeValue(const MmioEndpoint& source, const QString& variable, qint64* ageMs)
++{
++    const auto stamp = source.lastUpdate(variable);
++    const qint64 age = stamp.isValid() ? stamp.msecsTo(QDateTime::currentDateTimeUtc()) : -1;
++    if (ageMs) { *ageMs = age; }
++    if (age < 0 || age > kWaveMaxAgeMs) { return -1.0; }
++    bool ok = false;
++    const double value = source.valueForName(variable).toDouble(&ok);
++    const double minimum = variable.startsWith(QStringLiteral("swr")) ? 1.0 : 0.0;
++    return ok && std::isfinite(value) && value >= minimum ? value : -1.0;
++}
++
++QJsonObject AudioTools::waveNode(int sensor, bool request)
++{
++    if (sensor < 1 || sensor > 4) { return {}; }
++    if (!m_model->ownsLocalDsp()) {
++        const qint64 now = m_time.elapsed();
++        // Several meters with the same sensor share one station read.
++        if (request && now - m_waveRequests.value(sensor, -kWavePollMs) >= kWavePollMs) {
++            m_waveRequests[sensor] = now;
++            emit remoteRead(-2, sensor);
++        }
++        if (!m_waveTimes.contains(sensor)) { return {}; }
++        const qint64 elapsed = now - m_waveTimes.value(sensor);
++        if (elapsed > kWaveCacheMs) { return {}; }
++        auto providers = m_wave.value(sensor);
++        for (const auto& guid : providers.keys()) {
++            auto entry = providers.value(guid).toObject();
++            const auto ages = entry.value("ageMs").toObject();
++            for (const auto& key : kWaveVariables) {
++                if (!entry.contains(key)) { continue; }
++                // Older Core versions send only the validated readings. If
++                // present, age is measured at the Core. Add transit and cache
++                // time conservatively without relying on synchronized clocks.
++                const qint64 age = ages.value(key).toInteger(entry.contains("ageMs") ? -1 : 0);
++                const double value = entry.value(key).toDouble(-1.0);
++                const double minimum = key == QStringLiteral("swr") ? 1.0 : 0.0;
++                if (age < 0 || age > kWaveMaxAgeMs - elapsed || !std::isfinite(value) || value < minimum) {
++                    entry.insert(key, -1.0);
++                }
++            }
++            providers.insert(guid, entry);
++        }
++        return providers;
++    }
++    QJsonObject providers;
++    for (auto* source : ExternalVariableEngine::instance().endpoints()) {
++        if (!source || source->guid().isNull()) { continue; }
++        QJsonObject data;
++        QJsonObject ages;
++        for (const auto& prefix : kWaveVariables) {
++            const QString variable = prefix + QString::number(sensor);
++            qint64 age = -1;
++            const double value = waveNodeValue(*source, variable, &age);
++            if (age < 0) { continue; }
++            data.insert(prefix, value);
++            ages.insert(prefix, age);
++        }
++        if (!data.isEmpty()) {
++            data.insert("ageMs", ages);
++            data.insert("name", source->name());
++            providers.insert(source->guid().toString(), data);
++        }
++    }
++    return providers;
++}
++QString AudioTools::snapshot(int channel, int flags, quint64 session, quint64 holderEpoch)
++{
++    QJsonObject reply;
++    if (!m_model->ownsLocalDsp()) { return {}; }
++    // A local microphone check belongs to the hosting window. A paired
++    // session must not obtain its measurements or a guard reset offer.
++    if (channel == kTx && session && checking()) { return QStringLiteral("{}"); }
++    if (channel == -2) {
++        reply = waveNode(flags);
++    } else {
++        const bool spectrum = flags & 1;
++        const bool meters = flags & 2;
++        requestFrame(channel, spectrum, meters);
++        const auto& entry = m_cache[channel];
++        if (spectrum && m_time.elapsed() - entry.spectrumTime < kMaxAgeMs && !entry.bins.isEmpty()) {
++            reply.insert("bins", entry.bins);
++            reply.insert("rate", entry.rate);
++            reply.insert("s", entry.spectrumTime);
++        }
++        if (meters && m_time.elapsed() - entry.meterTime < kMaxAgeMs && !entry.peaks.isEmpty()) {
++            reply.insert("peaks", entry.peaks);
++            reply.insert("m", entry.meterTime);
++        }
++        if (channel == kTx && meters) {
++            QJsonArray trims;
++            for (auto& guard : m_guards) { trims.append(guard.trimDb()); }
++            reply.insert("trims", trims);
++            // Optional v1 extension. Earlier Cores omit it and earlier clients
++            // ignore it. Only the transmit holder can request a TX snapshot.
++            const auto now = m_time.elapsed();
++            if (session && m_lastFrame >= 0 && now - m_lastFrame <= kMaxAgeMs) {
++                constexpr int kMaxOffers = 4;
++                if (m_guardOffers.size() >= kMaxOffers) { m_guardOffers.removeFirst(); }
++                const QString token = QUuid::createUuid().toString(QUuid::WithoutBraces);
++                m_guardOffers.append(GuardOffer{token, now, session, holderEpoch});
++                reply.insert("resetToken", token);
++            }
++        }
++    }
++    return QString::fromUtf8(QJsonDocument(reply).toJson(QJsonDocument::Compact));
++}
++bool AudioTools::beginRead(quint32 request, int channel, int flags)
++{
++    const qint64 now = m_time.elapsed();
++    for (auto it = m_pending.begin(); it != m_pending.end();) {
++        if (now - it->time > kMaxAgeMs) { it = m_pending.erase(it); continue; }
++        if (it->channel == channel && it->flags == flags) { return false; }
++        ++it;
++    }
++    if (m_pending.size() >= 16) { return false; }
++    m_pending.insert(request, Pending{channel, flags, now});
++    return true;
++}
++void AudioTools::clearRemote()
++{
++    finishGuardReset(false);
++    m_pending.clear();
++    m_cache.clear();
++    m_wave.clear();
++    m_waveTimes.clear();
++    m_waveRequests.clear();
++    resetGuards();
++}
++void AudioTools::acceptRead(quint32 request, const QString& data)
++{
++    if (!m_pending.contains(request) || m_model->ownsLocalDsp()) { return; }
++    const auto pending = m_pending.take(request);
++    if (data.size() > 32768 || m_time.elapsed() - pending.time > kMaxAgeMs) { return; }
++    const auto obj = QJsonDocument::fromJson(data.toUtf8()).object();
++    const int id = pending.channel;
++    if (id == -2) {
++        m_wave.insert(pending.flags, obj);
++        m_waveTimes.insert(pending.flags, pending.time);
++        return;
++    }
++    const int rate = obj.value("rate").toInt();
++    auto& previous = m_cache[id];
++    QVector<float> bins;
++    QVector<double> meters;
++    const auto db = obj.value("bins").toArray();
++    const auto peaks = obj.value("peaks").toArray();
++    const auto trims = obj.value("trims").toArray();
++    if (id == kTx && (pending.flags & 2) && trims.size() == 4 && validMeasurements(trims)
++        && pending.time >= m_guardReportTime) {
++        m_guardReportTime = pending.time;
++        const QString token = obj.value("resetToken").toString();
++        m_remoteOffer = QUuid(token).isNull() ? GuardOffer{} : GuardOffer{token, pending.time};
++        for (int i = 0; i < 4; ++i) { m_guards[i].adoptTrimDb(trims[i].toDouble(), m_time.elapsed()); }
++        emit guardChanged();
++    }
++    const auto stamp = obj.value("s").toInteger(-1);
++    if ((pending.flags & 1) && db.size() == kSamples / 2 && rate > 0 && stamp > previous.spectrumTime
++        && validMeasurements(db)) {
++        for (const auto& val : db) { bins.append(float(val.toDouble(-180.0))); }
++        previous.spectrumTime = stamp;
++    }
++    const auto measured = obj.value("m").toInteger(-1);
++    if ((pending.flags & 2) && peaks.size() == (id == kTx ? 6 : 5) && measured > previous.meterTime
++        && validMeasurements(peaks)) {
++        for (const auto& val : peaks) { meters.append(val.toDouble(-240.0)); }
++        previous.meterTime = measured;
++    }
++    if (!bins.isEmpty() || !meters.isEmpty()) { emit audioFrame(id, bins, rate, meters); }
++}
++
++QString AudioTools::profileKey(int id)
++{
++    return id < 0 ? QStringLiteral("AudioTools/RxEq/Default") : QStringLiteral("AudioTools/RxEq/Slice%1").arg(id);
++}
++QString AudioTools::guardKey(int index)
++{
++    static constexpr const char* keys[] = {"Drive", "Eq", "Cfc", "Compressor"};
++    return QStringLiteral("AudioTools/Guard/") + QLatin1String(keys[index]);
++}
++bool AudioTools::overridden(int id)
++{
++    return id >= 0 && checked(profileKey(id) + QStringLiteral("/Override"));
++}
++QString AudioTools::selectedProfile(int id)
++{
++    return profileKey(overridden(id) ? id : -1);
++}
++bool AudioTools::receiveEqActive(const SliceModel& slice)
++{
++    if (!receiveEqAllowed(slice)) { return false; }
++    const QString key = selectedProfile(slice.sliceIndex());
++    const auto data = AppSettings::instance().value(key).toString().toUtf8();
++    return QJsonDocument::fromJson(data).object().value("Enabled").toBool();
++}
++void AudioTools::inheritReceiveEq(int target, int seed)
++{
++    if (target < 0 || target == seed) { return; }
++    auto& settings = AppSettings::instance();
++    const QString source = profileKey(seed);
++    const QString destination = profileKey(target);
++    const bool independent = overridden(seed);
++    const auto copyFlag = [&](const QString& name, bool enabled) {
++        const QString key = destination + name;
++        if (checked(key) != enabled) {
++            settings.setValue(key, enabled ? QStringLiteral("True") : QStringLiteral("False"));
++        }
++    };
++    // Follow the shared default by reference. Copy an explicit override by
++    // value, so editing the source later does not also edit its new sibling.
++    // Leave dormant profiles intact when turning their override off.
++    const bool bypass = seed >= 0 && checked(source + QStringLiteral("/Bypass"));
++    if (independent) {
++        const auto data = settings.value(source).toString();
++        const bool late = checked(source + QStringLiteral("/Late"));
++        if (settings.value(destination).toString() != data) { settings.setValue(destination, data); }
++        copyFlag(QStringLiteral("/Late"), late);
++    }
++    copyFlag(QStringLiteral("/Override"), independent);
++    copyFlag(QStringLiteral("/Bypass"), bypass);
++}
++
++QString AudioTools::encode(const TransmitModel& eq)
++{
++    const QJsonObject obj{{"Enabled", eq.txEqEnabled()}, {"Graphic", eq.txEqUseLegacy()},
++        {"Preamp", eq.txEqPreamp()}, {"Bands", eq.txEqBandsJson()}, {"Frequencies", eq.txEqFreqsJson()},
++        {"Curve", eq.txEqParaEqData()}};
++    return QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
++}
++void AudioTools::decode(TransmitModel& eq, const QString& value)
++{
++    const auto obj = QJsonDocument::fromJson(value.toUtf8()).object();
++    if (obj.isEmpty()) { eq.setTxEqEnabled(false); return; }
++    const auto batch = eq.scopedTxEqProfileUpdate();
++    eq.setTxEqUseLegacy(obj.value("Graphic").toBool(true));
++    eq.setTxEqPreamp(obj.value("Preamp").toInt());
++    eq.setTxEqBandsJson(obj.value("Bands").toString());
++    eq.setTxEqFreqsJson(obj.value("Frequencies").toString());
++    eq.setTxEqParaEqData(obj.value("Curve").toString());
++    eq.setTxEqEnabled(obj.value("Enabled").toBool());
++}
++AudioTools::AudioTools(RadioModel* model) : QObject(model), m_model(model)
++{
++    m_time.start();
++    if (!model->ownsLocalDsp()) { return; }
++    // MOX pauses only its bound receiver. Settings and mode changes can
++    // arrive while it is stopped. Recheck that slice when the channel
++    // resumes, without reloading the transmit guards or other receivers.
++    connect(model->wdspEngine(), &WdspEngine::rxChannelCreated, this, [this](int id) {
++        if (auto* rx = m_model->rxChannelForSlice(id)) {
++            connect(rx, &RxChannel::activeChanged, this, [this, id, rx](bool active) {
++                if (active && m_model->rxChannelForSlice(id) == rx) { apply(m_model->sliceById(id)); }
++            });
++        }
++    });
++    m_guardTimer.setInterval(kPollMs);
++    connect(&m_guardTimer, &QTimer::timeout, this, [this] {
++        if (!m_model->isTransmitting() && !checking()) { return; }
++        if (m_lastFrame >= 0 && m_time.elapsed() - m_lastFrame > kMaxAgeMs) { resetGuards(); }
++        poll(kTx, false, true, true);
++    });
++    connect(model, &RadioModel::transmittingChanged, this, [this](bool on) {
++        resetGuards();
++        if (on) { reload(); } else { m_guardTimer.stop(); }
++    });
++    connect(&model->transmitModel(), &TransmitModel::voxEnabledChanged, this, [this](bool enabled) {
++        if (enabled && checking()) { setCheck(false); }
++    });
++    connect(model, &RadioModel::transmitHolderChanged, this, [this] {
++        // Like station VOX, a local check ends when someone else takes
++        // transmit. Its ordinary stop invalidates queued frames and trims.
++        if (checking() && !m_model->otherDeviceHoldsRefusal().isEmpty()) { setCheck(false); }
++    });
++    connect(model, &RadioModel::connectionStateChanged, this, [this] {
++        m_guardTimer.stop();
++        if (checking()) { setCheck(false); }
++        resetGuards();
++        m_applied.clear();
++        m_channels.clear();
++        m_cache.clear();
++        m_seen.clear();
++        m_spectra.clear();
++        m_peaks.clear();
++        if (m_model->isConnected()) { reload(); }
++    });
++    connect(model, &RadioModel::sliceAdded, this, [this](int id) {
++        if (auto* slice = m_model->sliceById(id)) {
++            connect(slice, &SliceModel::dspModeChanged, this, [this, slice] { apply(slice); });
++            apply(slice);
++        }
++    });
++    connect(model, &RadioModel::sliceRemoved, this, [this](int id) {
++        m_seen.remove(id);
++        m_spectra.remove(id);
++        m_channels.remove(id);
++        m_cache.remove(id);
++        m_peaks.remove(id);
++        m_applied.remove(id);
++    });
++}
++void AudioTools::reload()
++{
++    if (!m_model->ownsLocalDsp()) { return; }
++    for (auto* slice : m_model->slices()) { apply(slice); }
++    bool any = false;
++    bool changed = false;
++    for (int i = 0; i < 4; ++i) {
++        const bool enabled = checked(guardKey(i));
++        any |= enabled;
++        if (m_enabled[i] != enabled) {
++            // A disabled stage may have hot confirmations without a trim.
++            // Those must not count towards a later activation.
++            m_enabled[i] = enabled;
++            m_guards[i].reset();
++            if (m_tx && !m_tx->isRetired()) { m_tx->setGuardTrim(i, 0); }
++            changed = true;
++        }
++    }
++    if (changed) {
++        ++m_epoch;
++        m_seen.remove(kTx);
++        emit guardChanged();
++    }
++    if (any && (m_model->isTransmitting() || checking())) { m_guardTimer.start(); }
++    else { m_guardTimer.stop(); resetGuards(); }
++}
++void AudioTools::apply(SliceModel* slice)
++{
++#ifdef HAVE_WDSP
++    if (!slice || !m_model->isConnected() || !m_model->ownsLocalDsp()) { return; }
++    const int id = slice->sliceIndex();
++    auto* ch = m_model->rxChannelForSlice(id);
++    // WdspEngine::createRxChannel posts the OpenChannel barrier before
++    // emitting rxChannelCreated. runOrdered below follows that barrier and
++    // checks readiness on the lane. An early return here loses a saved EQ.
++    if (!ch || !ch->isActive() || (!ch->controlLane() && !ch->isWdspReady())) { return; }
++    const QString key = selectedProfile(id);
++    const QString data = AppSettings::instance().value(key).toString();
++    const bool late = checked(key + QStringLiteral("/Late"));
++    const QString state = !receiveEqAllowed(*slice) || data.isEmpty() ? QString() : data + QString::number(late);
++    if (m_channels.value(id) == ch && m_applied.value(id) == state) { return; }
++
++    m_channels[id] = ch;
++    m_applied[id] = state;
++
++    TransmitModel eq;
++    decode(eq, data);
++    const bool enabled = !state.isEmpty() && eq.txEqEnabled();
++    ParaEqCurve::TxEqProfile profile;
++    if (enabled && eq.txEqUseLegacy()) {
++        std::array<int,10> f{}, g{};
++        for (int i = 0; i < 10; ++i) { f[i] = eq.txEqFreq(i); g[i] = eq.txEqBand(i); }
++        profile = ParaEqCurve::legacyTxEqProfile(eq.txEqPreamp(), g, f);
++    } else if (enabled) {
++        profile = ParaEqCurve::txEqProfileFromPoints(ParaEqCurve::txEqPointsFromParaEqData(eq.txEqParaEqData()));
++    }
++    ch->runOrdered([ch, profile = std::move(profile), enabled, late]() mutable {
++        if (!ch->isWdspReady()) { return; }
++        const int channel = ch->channelId();
++        const auto n = profile.f.size();
++        // Same limit as TxChannel::setTxEqProfile and WDSP EQ_MAXIMUM_CONTROL_POINTS.
++        if (enabled && n >= 2 && n <= 257 && profile.g.size() == n && (profile.q.empty() || profile.q.size() == n)) {
++            NereusRxEqProfile(channel, int(n) - 1, profile.f.data(), profile.g.data(),
++                              profile.q.empty() ? nullptr : profile.q.data());
++            NereusSetRxEqPosition(channel, late);
++            SetRXAEQRun(channel, 1);
++        } else {
++            SetRXAEQRun(channel, 0);
++            NereusSetRxEqPosition(channel, 0);
++        }
++    });
++#else
++    Q_UNUSED(slice);
++#endif
++}
++// Local spectrum check only, based on WD5Y 5b8117fb2. Require VOX off.
++// TxChannel.cpp:3904-3919 returns before any radio write for listen-only
++// blocks. The independent MOX gate spans the whole check.
++bool AudioTools::setCheck(bool on)
++{
++    if (!m_model->ownsLocalDsp()) { return false; }
++    if (on && !m_model->otherDeviceHoldsRefusal().isEmpty()) { return false; }
++    if (on == checking()) { return true; }
++    if (on) {
++        auto* channel = m_model->txChannel();
++        auto* block = m_model->moxController();
++        if (!channel || !block || !m_model->isConnected() || m_model->isTransmitting()
++            || m_model->isTune() || m_model->transmitModel().voxEnabled()
++            || channel->isRunning() || !channel->isWdspReady() || !channel->txaOpenAtOnce()
++            || !block->setAudioCheckBlocked(true)) { return false; }
++        m_checkBlock = block;
++        m_checkChannel = channel;
++    }
++    if (m_checkChannel && !m_checkChannel->isRetired()) {
++        QMetaObject::invokeMethod(m_checkChannel,
++            [ch = m_checkChannel, listen = on || m_model->transmitModel().voxEnabled()] {
++                if (ch) { ch->setVoxListening(listen); }
++            }, Qt::AutoConnection);
++    }
++    if (!on) {
++        m_checkChannel.clear();
++        m_checkBlock->setAudioCheckBlocked(false);
++        m_checkBlock.clear();
++    }
++    resetGuards();
++    if (on) { reload(); }
++    else { m_guardTimer.stop(); }
++    return true;
++}
++bool AudioTools::canRequestGuardReset() const
++{
++    if (m_model->ownsLocalDsp()) { return m_model->otherDeviceHoldsRefusal().isEmpty(); }
++    return !m_guardResetPending && !m_remoteOffer.token.isEmpty()
++        && m_time.elapsed() - m_remoteOffer.issued <= kMaxAgeMs;
++}
++
++void AudioTools::requestGuardReset()
++{
++    if (!canRequestGuardReset()) { return; }
++    if (m_model->ownsLocalDsp()) {
++        resetGuards();
++        return;
++    }
++    const QString token = m_remoteOffer.token;
++    m_remoteOffer = {};
++    m_guardResetPending = true;
++    emit guardChanged();
++    emit remoteGuardReset(token);
++}
++
++void AudioTools::finishGuardReset(bool accepted)
++{
++    if (!m_guardResetPending) { return; }
++    m_guardResetPending = false;
++    m_remoteOffer = {};
++    emit guardResetFinished(accepted);
++    emit guardChanged();
++}
++
++bool AudioTools::applyGuardReset(const QString& token, quint64 session, quint64 holderEpoch)
++{
++    if (!m_model->ownsLocalDsp() || token.isEmpty()) { return false; }
++    const auto now = m_time.elapsed();
++    if (!session || m_lastFrame < 0 || now - m_lastFrame > kMaxAgeMs) { return false; }
++    const bool offered = std::any_of(m_guardOffers.cbegin(), m_guardOffers.cend(),
++        [&](const GuardOffer& offer) {
++            return offer.session == session && offer.holderEpoch == holderEpoch
++                && offer.token == token && now - offer.issued <= kMaxAgeMs;
++        });
++    if (!offered) { return false; }
++    resetGuards();
++    return true;
++}
++
++bool AudioTools::guardReportFresh() const
++{
++    // Remote guard panels request every 200 ms. Retire missing replies
++    // after two panel refreshes, measured from request, including transit.
++    constexpr int kRemoteExpiryMs = 400;
++    return m_model->ownsLocalDsp() || (m_guardReportTime >= 0
++        && m_time.elapsed() - m_guardReportTime < kRemoteExpiryMs);
++}
++void AudioTools::resetGuards()
++{
++    m_guardOffers.clear();
++    m_remoteOffer = {};
++    ++m_epoch;
++    m_guardReportTime = -1;
++    m_lastFrame = -1;
++    m_seen.remove(kTx);
++    m_peaks.remove(kTx);
++    m_cache.remove(kTx);
++    m_spectra.remove(kTx);
++    for (int i = 0; i < 4; ++i) {
++        m_guards[i].reset();
++        if (m_tx && !m_tx->isRetired()) { m_tx->setGuardTrim(i, 0); }
++    }
++    emit guardChanged();
++}
++void AudioTools::drive(const QVector<double>& levels)
++{
++    if (!m_guardTimer.isActive() || !m_tx || (!m_model->isTransmitting() && !checking()) || levels.size() < 4) { return; }
++    const auto* slice = m_model->txBoundSlice();
++    const auto* twoTone = m_model->twoToneController();
++    const bool allowed = slice && voice(slice->dspMode()) && !m_model->isTune()
++        && !(twoTone && twoTone->isActive());
++    const auto& model = m_model->transmitModel();
++    const bool stages[] = {true, model.txEqEnabled(), model.cfcEnabled(), model.cpdrOn()};
++    m_lastFrame = m_time.elapsed();
++    for (int i = 0; i < 4; ++i) {
++        auto& guard = m_guards[i];
++        if (!allowed || !m_enabled[i] || !stages[i] || !std::isfinite(levels[i])) {
++            guard.reset();
++        } else {
++            guard.step(levels[i], m_lastFrame);
++        }
++        m_tx->setGuardTrim(i, guard.trimDb());
++    }
++    emit guardChanged();
++}
++void AudioTools::requestFrame(int id, bool samples, bool meters)
++{
++    if (!m_model->ownsLocalDsp()) {
++        emit remoteRead(id, int(samples) + 2 * int(meters));
++        return;
++    }
++    poll(id, samples, meters, false);
++}
++void AudioTools::poll(int id, bool samples, bool meters, bool guard)
++{
++#ifdef HAVE_WDSP
++    if (!m_model->ownsLocalDsp() || !m_model->isConnected()) { return; }
++    const bool tx = id == kTx;
++    auto* rx = tx ? nullptr : m_model->rxChannelForSlice(id);
++    auto* out = tx ? m_model->txChannel() : nullptr;
++    if (tx) {
++        if (!out || !out->isWdspReady() || !out->txaOpenAtOnce()) { return; }
++        if (m_tx != out) { resetGuards(); m_tx = out; }
++        if (!m_model->isTransmitting() && !checking()) { return; }
++    } else if (!rx || !rx->isActive() || !rx->isWdspReady()) { return; }
++    const auto epoch = m_epoch;
++    const auto start = m_time.elapsed();
++    QObject* context = QCoreApplication::instance();
++    const auto job = [this, self = QPointer<AudioTools>(this), context, guard, tx, rx, out, id, samples, meters, epoch, start] {
++        if (tx ? !out->txaOpenLive() : !rx->isWdspReady()) { return; }
++        const int channel = tx ? out->channelId() : rx->channelId();
++        QVector<float> buffer(samples ? kSamples : 0);
++        int rate = 0;
++        const unsigned seq = NereusAudioFrame(channel, tx, buffer.data(), int(buffer.size()), &rate);
++        QVector<double> levels;
++        unsigned peaks = 0;
++        if (meters && tx) {
++            for (auto type : {TxMeterType::MicPeak, TxMeterType::EqPeak, TxMeterType::CfcPeak,
++                              TxMeterType::CompPeak, TxMeterType::LevelerPeak, TxMeterType::AlcPeak}) {
++                levels.append(GetTXAMeter(channel, wdspTxaMeterIndex(type)));
++            }
++        } else if (meters) {
++            levels.resize(5);
++            peaks = NereusRequestRxPeaks(channel, levels.data());
++            for (double& level : levels) {
++                if (std::isfinite(level)) {
++                    level = 20.0 * std::log10(std::max(level, 1e-12));
++                }
++            }
++        }
++        QMetaObject::invokeMethod(context, [this, self, guard, tx, rx, out, id, seq, peaks, epoch, start, rate, buffer, levels] {
++            if (!self || epoch != m_epoch || m_time.elapsed() - start > kMaxAgeMs || !seq) { return; }
++            if (tx ? m_model->txChannel() != out : m_model->rxChannelForSlice(id) != rx) { return; }
++            const auto now = m_time.elapsed();
++            if (guard && !levels.isEmpty() && m_seen.value(id) != seq) {
++                // A queued reply can win the race with the expiry timer.
++                // Baseline it instead of combining separated hot readings.
++                if (m_lastFrame >= 0 && now - m_lastFrame > kMaxAgeMs) {
++                    resetGuards();
++                    m_seen[id] = seq;
++                    return;
++                }
++                if (m_seen.contains(id)) { drive(levels); }
++                m_seen[id] = seq;
++            }
++            auto& cache = m_cache[id];
++            const unsigned stamp = tx ? seq : peaks;
++            // The first read after opening or resuming is a baseline. In
++            // particular RX reads return the previous on-demand measurement.
++            const bool freshMeters = !levels.isEmpty() && stamp && m_peaks.value(id) != stamp
++                && cache.lastMeterRequest >= 0 && now - cache.lastMeterRequest <= kMaxAgeMs
++                && std::all_of(levels.cbegin(), levels.cend(), [](double x) { return std::isfinite(x); });
++            const bool freshAudio = !buffer.isEmpty() && rate > 0 && m_spectra.value(id) != seq
++                && cache.lastSpectrumRequest >= 0 && now - cache.lastSpectrumRequest <= kMaxAgeMs;
++            if (!levels.isEmpty()) {
++                m_peaks[id] = stamp;
++                cache.lastMeterRequest = now;
++            }
++            if (!buffer.isEmpty()) {
++                m_spectra[id] = seq;
++                cache.lastSpectrumRequest = now;
++            }
++            if (freshAudio || freshMeters) {
++                QVector<float> bins;
++                if (freshAudio) {
++                    bins = spectrum(std::vector<float>(buffer.begin(), buffer.end()));
++                    cache.bins = QJsonArray{};
++                    for (float value : bins) { cache.bins.append(qRound(value * 10.0) / 10.0); }
++                    cache.spectrumTime = bins.isEmpty() ? -1 : now;
++                    cache.rate = rate;
++                }
++                if (freshMeters) {
++                    cache.peaks = QJsonArray{};
++                    for (double value : levels) { cache.peaks.append(value); }
++                    cache.meterTime = m_time.elapsed();
++                }
++                if (!freshMeters && bins.isEmpty()) { return; }
++                emit audioFrame(id, bins, rate,
++                                freshMeters ? levels : QVector<double>{});
++            }
++        }, Qt::QueuedConnection);
++    };
++    if (tx) { out->postRefresh(0x415544494fULL + unsigned(samples) + 2 * unsigned(meters) + 4 * unsigned(guard), job); }
++    else { rx->runOrdered(job); }
++#else
++    Q_UNUSED(id);
++    Q_UNUSED(samples);
++    Q_UNUSED(meters);
++    Q_UNUSED(guard);
++#endif
++}
++}
+diff --git a/src/models/AudioTools.h b/src/models/AudioTools.h
+new file mode 100644
+index 000000000..81ad04ac9
+--- /dev/null
++++ b/src/models/AudioTools.h
+@@ -0,0 +1,113 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// no-port-check: NereusSDR-original. J.J. Boyd (KG4VCF) with Codex, 2026-12-11.
++#pragma once
++#include "core/StageGuard.h"
++#include <QObject>
++#include <QPointer>
++#include <QTimer>
++#include <QElapsedTimer>
++#include <QHash>
++#include <QVector>
++#include <QJsonObject>
++#include <QJsonArray>
++#include <vector>
++#include <array>
++
++namespace NereusSDR {
++class RadioModel;
++class MmioEndpoint;
++class SliceModel;
++class RxChannel;
++class TxChannel;
++class MoxController;
++class TransmitModel;
++
++class NEREUS_CORE_EXPORT AudioTools final : public QObject {
++    Q_OBJECT
++public:
++    explicit AudioTools(RadioModel* model);
++    static QString profileKey(int id);
++    static QString guardKey(int index);
++    static QString encode(const TransmitModel& eq);
++    static void decode(TransmitModel& eq, const QString& value);
++    static QString selectedProfile(int id);
++    static bool overridden(int id);
++    static bool receiveEqActive(const SliceModel& slice);
++    static void inheritReceiveEq(int target, int seed);
++    void reload();
++    void requestFrame(int id, bool samples, bool meters);
++    void resetGuards();
++    bool canRequestGuardReset() const;
++    void requestGuardReset();
++    bool applyGuardReset(const QString& token, quint64 session, quint64 holderEpoch);
++    void finishGuardReset(bool accepted);
++    bool setCheck(bool on);
++    bool checking() const { return !m_checkBlock.isNull(); }
++    bool guardReportFresh() const;
++    double trim(int stage) const { return m_guards.at(stage).trimDb(); }
++    static QVector<float> spectrum(const std::vector<float>& samples);
++    // The station panel and independently bound container meters share
++    // the provider's age limit. Reading a cached preview sends no request.
++    static int waveNodeSensor(const QString& variable);
++    static double waveNodeValue(const MmioEndpoint& source, const QString& variable,
++                                qint64* ageMs = nullptr);
++    QJsonObject waveNode(int sensor, bool request = true);
++    QString snapshot(int channel, int flags, quint64 session = 0, quint64 holderEpoch = 0);
++    bool beginRead(quint32 request, int channel, int flags);
++    void acceptRead(quint32 request, const QString& data);
++    void clearRemote();
++signals:
++    void remoteRead(int channel, int flags);
++    void remoteGuardReset(const QString& token);
++    void guardResetFinished(bool accepted);
++    void audioFrame(int id, const QVector<float>& samples, int rate, const QVector<double>& meters);
++    void guardChanged();
++private:
++    struct Reading {
++        int rate = 0;
++        qint64 spectrumTime = -1;
++        qint64 meterTime = -1;
++        qint64 lastMeterRequest = -1;
++        qint64 lastSpectrumRequest = -1;
++        QJsonArray bins;
++        QJsonArray peaks;
++    };
++    struct Pending { int channel; int flags; qint64 time; };
++    QHash<int, Reading> m_cache;
++    QHash<quint32, Pending> m_pending;
++    QHash<int, QJsonObject> m_wave;
++    QHash<int, qint64> m_waveTimes;
++    QHash<int, qint64> m_waveRequests;
++    void poll(int id, bool samples, bool meters, bool guard);
++    QHash<int, unsigned> m_spectra;
++    void apply(SliceModel* slice);
++    void drive(const QVector<double>& levels);
++    RadioModel* m_model;
++    QElapsedTimer m_time;
++    QTimer m_guardTimer;
++    QPointer<TxChannel> m_tx;
++    QPointer<TxChannel> m_checkChannel;
++    QPointer<MoxController> m_checkBlock;
++    std::array<StageGuard, 4> m_guards;
++    std::array<bool, 4> m_enabled{};
++    QHash<int, unsigned> m_seen;
++    QHash<int, unsigned> m_peaks;
++    QHash<int, QPointer<RxChannel>> m_channels;
++    QHash<int, QString> m_applied;
++    // Each TX meter reply offers one short-lived reset for the current
++    // transmission. Keep overlapping requests bounded, including on slow links.
++    friend class GuardSnapshotFixture;
++    struct GuardOffer {
++        QString token;
++        qint64 issued = 0;
++        quint64 session = 0;
++        quint64 holderEpoch = 0;
++    };
++    bool m_guardResetPending = false;
++    QList<GuardOffer> m_guardOffers;
++    GuardOffer m_remoteOffer{};
++    quint64 m_epoch = 0;
++    qint64 m_lastFrame = -1;
++    qint64 m_guardReportTime = -1;
++};
++}

@@ -955,7 +955,7 @@ index 9589f1e51..f61344c81 100644
  include_directories(${SOURCE_DIR}/dnn ${SOURCE_DIR}/celt ${SOURCE_DIR}/include ${SOURCE_DIR})
  
 diff --git a/third_party/wdsp/CMakeLists.txt b/third_party/wdsp/CMakeLists.txt
-index cce5a93c0..eeb7effc6 100644
+index 0e16474a6..eeb7effc6 100644
 --- a/third_party/wdsp/CMakeLists.txt
 +++ b/third_party/wdsp/CMakeLists.txt
 @@ -1,6 +1,6 @@
@@ -991,11 +991,19 @@ index cce5a93c0..eeb7effc6 100644
      )
  else()
      target_link_libraries(wdsp_static PRIVATE pthread m)
+@@ -234,6 +238,7 @@ set(WDSP_EDITED_SOURCES
+     src/resample.c
+     src/rnnr.c
+     src/sbnr.c
++    src/siphon.c
+     src/snb.c
+     src/txgain_stub.c
+     src/varsamp.c
 diff --git a/third_party/wdsp/src/RXA.c b/third_party/wdsp/src/RXA.c
-index 6b8c15a97..462d3a584 100644
+index e1834eba7..462d3a584 100644
 --- a/third_party/wdsp/src/RXA.c
 +++ b/third_party/wdsp/src/RXA.c
-@@ -1,1220 +1,1364 @@
+@@ -1,1149 +1,1364 @@
 -/*  RXA.c
 -
 -This file is part of a program that implements a Software-Defined Radio.
@@ -1036,61 +1044,13 @@ index 6b8c15a97..462d3a584 100644
 -// stages that ran in it (rxa_nr_stages) and an NNR limit the worker applied
 -// inside it (rxa_nr_limit_bits). The stages, their order and their
 -// parameters are unchanged.
--//
--// 2026-12-12 (J.J. Boyd KG4VCF, AI-assisted via OpenAI Codex): inspect
--// the output of NR before applying optional late EQ. Measure the EQ output
--// separately so the two taps describe distinct stages of the receive path.
--// Preserve invalid readings so Audio Chain can reject the measurement.
 -
 -#include "comm.h"
 -
 -struct _rxa rxa[MAX_CHANNELS];
 -
--// NereusSDR 2026-12-11, J.J. Boyd (KG4VCF) with Codex. The worker owns
--// csDSP for the block (main.c:49-62). Only inspect a block on demand.
--// Each stage uses the length of its own buffer, including the resampler.
--static struct {
--    int lateEq;
--    int requested;
--    unsigned int sequence;
--    double peaks[5];
--} rxView[MAX_CHANNELS];
--
--static double viewPeak (const double* data, int count)
--{
--    double peak = 0.0;
--    for (int i = 0; i < count * 2; ++i) {
--        double value = fabs (data[i]);
--        // A NaN loses every peak comparison, even against digital silence.
--        // AudioTools::poll requires a finite reading from every stage.
--        if (!isfinite (value)) { return value; }
--        if (value > peak) { peak = value; }
--    }
--    return peak;
--}
--
--PORT
--void NereusSetRxEqPosition (int channel, int late)
--{
--    EnterCriticalSection (&ch[channel].csDSP);
--    rxView[channel].lateEq = late;
--    LeaveCriticalSection (&ch[channel].csDSP);
--}
--
--PORT
--unsigned int NereusRequestRxPeaks (int channel, double* peaks)
--{
--    EnterCriticalSection (&ch[channel].csDSP);
--    memcpy (peaks, rxView[channel].peaks, sizeof rxView[channel].peaks);
--    unsigned int sequence = rxView[channel].sequence;
--    rxView[channel].requested = 1;
--    LeaveCriticalSection (&ch[channel].csDSP);
--    return sequence;
--}
--
 -void create_rxa (int channel)
 -{
--    memset (&rxView[channel], 0, sizeof rxView[channel]);
 -	rxa[channel].mode = RXA_LSB;
 -	rxa[channel].inbuff  = (double *) malloc0 (1 * ch[channel].dsp_insize  * sizeof (complex));
 -	rxa[channel].outbuff = (double *) malloc0 (1 * ch[channel].dsp_outsize * sizeof (complex));
@@ -1761,13 +1721,7 @@ index 6b8c15a97..462d3a584 100644
 -	xbpsnbain (rxa[channel].bpsnba.p, 1);
 -	xbpsnbaout (rxa[channel].bpsnba.p, 1);
 -	xsnba (rxa[channel].snba.p);
--    if (rxView[channel].requested) {
--        rxView[channel].peaks[0] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
--    }
--    if (!rxView[channel].lateEq) { xeqp (rxa[channel].eqp.p); }
--    if (rxView[channel].requested && !rxView[channel].lateEq) {
--        rxView[channel].peaks[1] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
--    }
+-	xeqp (rxa[channel].eqp.p);
 -	xanf (rxa[channel].anf.p, 0);
 -	{
 -		const long long nr_start = WdspNrCallStart ();
@@ -1783,9 +1737,6 @@ index 6b8c15a97..462d3a584 100644
 -	}
 -	xbandpass (rxa[channel].bp1.p, 0);
 -	xwcpagc (rxa[channel].agc.p);
--    if (rxView[channel].requested) {
--        rxView[channel].peaks[2] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
--    }
 -	xanf (rxa[channel].anf.p, 1);
 -	{
 -		const long long nr_start = WdspNrCallStart ();
@@ -1801,15 +1752,6 @@ index 6b8c15a97..462d3a584 100644
 -	}
 -	xbandpass (rxa[channel].bp1.p, 1);
 -	xmeter (rxa[channel].agcmeter.p);
--    if (rxView[channel].requested) {
--        rxView[channel].peaks[3] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
--    }
--    if (rxView[channel].lateEq) {
--        xeqp (rxa[channel].eqp.p);
--        if (rxView[channel].requested) {
--            rxView[channel].peaks[1] = viewPeak (rxa[channel].midbuff, ch[channel].dsp_size);
--        }
--    }
 -	xsiphon (rxa[channel].sip1.p, 0);
 -	xcbl (rxa[channel].cbl.p);
 -	xdoublepole (rxa[channel].doublepole.p, 0);
@@ -1821,11 +1763,6 @@ index 6b8c15a97..462d3a584 100644
 -	xpanel (rxa[channel].panel.p);
 -	xamsq (rxa[channel].amsq.p);
 -	xresample (rxa[channel].rsmpout.p);
--    if (rxView[channel].requested) {
--        rxView[channel].peaks[4] = viewPeak (rxa[channel].outbuff, ch[channel].dsp_outsize);
--        ++rxView[channel].sequence;
--        rxView[channel].requested = 0;
--    }
 -}
 -
 -void setInputSamplerate_rxa (int channel)
@@ -16988,7 +16925,7 @@ zMQj@`Ti8YO@V=#XpGxcwv?uOQo_Ex4;N#q7$Y0X%MUQSa_&OR&eC=@#6xIJ{tqXi&
 F{tx3d%u@gW
 
 diff --git a/third_party/wdsp/src/eq.c b/third_party/wdsp/src/eq.c
-index f3f29eda9..13fa3b3fd 100644
+index a16b9946c..13fa3b3fd 100644
 --- a/third_party/wdsp/src/eq.c
 +++ b/third_party/wdsp/src/eq.c
 @@ -660,6 +660,15 @@ void SetRXAEQRun (int channel, int run)
@@ -17006,6 +16943,40 @@ index f3f29eda9..13fa3b3fd 100644
 +
  PORT
  void SetRXAEQNC (int channel, int nc)
+ {
+@@ -703,7 +712,7 @@ void SetRXAEQMP (int channel, int mp)
+ }
+ 
+ PORT
+-void SetRXAEQProfile (int channel, int nfreqs, double* F, double* G)
++void NereusRxEqProfile (int channel, int nfreqs, double* F, double* G, double* Q)
+ {
+ 	EQP a = rxa[channel].eqp.p;
+ 	NURBS b = a->peqimp->pnurbs;
+@@ -711,7 +720,8 @@ void SetRXAEQProfile (int channel, int nfreqs, double* F, double* G)
+ 	a->nfreqs = nfreqs;
+ 	memcpy (a->F, F, (nfreqs + 1) * sizeof (double));
+ 	memcpy (a->G, G, (nfreqs + 1) * sizeof (double));
+-	if (!checkSplineInputs (a->nfreqs, b->p, b->r, b->umethod, b->W))
++	setQ_eqimp (a->peqimp, nfreqs, Q);
++	if (a->peqimp->useQ || !checkSplineInputs (a->nfreqs, b->p, b->r, b->umethod, b->W))
+ 	{
+ 		eq_impulse(a->peqimp, a->nc, a->nfreqs, a->F, a->G, a->samplerate,
+ 			1.0 / (2.0 * a->size), a->ctfmode, a->wintype, a->deg, a->impulse);
+@@ -720,6 +730,14 @@ void SetRXAEQProfile (int channel, int nfreqs, double* F, double* G)
+ 	LeaveCriticalSection (&a->csEQ);
+ }
+ 
++// NereusSDR 2026-12-11, J.J. Boyd (KG4VCF) with Codex. Same optional
++// per-point Q as this file's SetTXAEQProfile. Preserve the original ABI.
++PORT
++void SetRXAEQProfile (int channel, int nfreqs, double* F, double* G)
++{
++    NereusRxEqProfile (channel, nfreqs, F, G, 0);
++}
++
+ PORT
+ void SetRXAEQCtfmode (int channel, int mode)
  {
 diff --git a/third_party/wdsp/src/eq.h b/third_party/wdsp/src/eq.h
 index baef3b0b6..2d46e374b 100644
@@ -297907,22 +297878,56 @@ index 2f9aa1c46..23d51ac51 100644
  		LeaveCriticalSection (&ch[channel].csDSP);
  	}
 diff --git a/third_party/wdsp/src/siphon.c b/third_party/wdsp/src/siphon.c
-index c2e0ad232..6aec328b7 100644
+index 2b349df2d..6aec328b7 100644
 --- a/third_party/wdsp/src/siphon.c
 +++ b/third_party/wdsp/src/siphon.c
-@@ -143,15 +143,26 @@ void xsiphon (SIPHON a, int pos)
+@@ -24,6 +24,11 @@ warren@pratt.one
+ 
+ */
+ 
++// NereusSDR modifications (2026-12-12, J.J. Boyd KG4VCF with OpenAI Codex):
++// The receive and transmit overlays read snapshots under the existing
++// siphon lock. In analyzer mode, collect only a requested frame, alongside
++// the original Spectrum0 calls. WdspEngine::createTxChannel uses this mode.
++
+ #include "comm.h"
+ 
+ void build_window (SIPHON a)
+@@ -90,12 +95,22 @@ void destroy_siphon (SIPHON a)
+ 	_aligned_free (a);
+ }
+ 
++static void reset_capture (SIPHON a)
++{
++	a->captureSequence = 0;
++	a->captureSize = 0;
++	a->captureRemaining = 0;
++}
++
+ void flush_siphon (SIPHON a)
+ {
++	EnterCriticalSection (&a->update);
++	reset_capture (a);
+ 	memset (a->sipbuff, 0, a->sipsize * sizeof (complex));
+ 	memset (a->sipout , 0, a->sipsize * sizeof (complex));
+ 	memset (a->specout, 0, a->fftsize * sizeof (complex));
+ 	a->idx = 0;
++	LeaveCriticalSection (&a->update);
+ }
+ 
+ void xsiphon (SIPHON a, int pos)
+@@ -104,6 +119,7 @@ void xsiphon (SIPHON a, int pos)
+ 	EnterCriticalSection(&a->update);
+ 	if (a->run && a->position == pos)
+ 	{
++		++a->sampleSequence;
+ 		switch (a->mode)
+ 		{
+ 		case 0:
+@@ -127,6 +143,27 @@ void xsiphon (SIPHON a, int pos)
  			}
  			break;
  		case 1:
--			// Mode 1 normally bypasses the ring entirely. Copy a contiguous
--			// snapshot only when requested, even across short DSP blocks.
--			if (a->captureRemaining > 0) {
--				const int offset = a->captureSize - a->captureRemaining;
--				const int count = a->insize < a->captureRemaining ? a->insize : a->captureRemaining;
--				const int start = offset == 0 ? a->insize - count : 0;
--				memcpy (a->sipbuff + 2 * offset, a->in + 2 * start, count * sizeof (complex));
--				a->captureRemaining -= count;
--				if (a->captureRemaining == 0) { a->captureSequence = a->sampleSequence; }
 +			// NereusSDR: keep the raw ring filled as well, so a display that
 +			// asks for analyzer frames does not starve the read-only tap that
 +			// TXAGetaSipF serves (the TX EQ audio overlay).
@@ -297943,10 +297948,53 @@ index c2e0ad232..6aec328b7 100644
 +				memcpy (a->sipbuff + 2 * a->idx, a->in, first * sizeof (complex));
 +				memcpy (a->sipbuff, a->in + 2 * first, second * sizeof (complex));
 +				if ((a->idx += a->insize) >= a->sipsize) a->idx -= a->sipsize;
- 			}
++			}
  			Spectrum0 (1, a->disp, 0, 0, a->in);
  			for (i = 0; i < a->n_alloc_disps; i++)
-@@ -254,6 +265,11 @@ void RXAGetaSipF (int channel, float* out, int size)
+ 				Spectrum0 (a->alloc_run[i], a->alloc_disp[i], 0, 0, a->in);
+@@ -186,12 +223,53 @@ void sip_spectrum (SIPHON a)
+ *																										*
+ ********************************************************************************************************/
+ 
++// NereusSDR 2026-12-11, J.J. Boyd (KG4VCF) with Codex. Copy under
++// update so concurrent display readers cannot overwrite the snapshot.
++PORT
++unsigned int NereusAudioFrame (int channel, int tx, float* samples, int size, int* rate)
++{
++    if (channel < 0 || channel >= MAX_CHANNELS || !rate || size < 0 || (size > 0 && !samples)) { return 0; }
++    SIPHON a = tx ? txa[channel].sip1.p : rxa[channel].sip1.p;
++    if (!a || size > a->sipsize) { return 0; }
++    EnterCriticalSection (&a->update);
++    unsigned int sequence = a->sampleSequence;
++    *rate = ch[channel].dsp_rate;
++    if (size > 0 && a->mode == 1) {
++        // A zero-size request (meter freshness only) never schedules a copy.
++        // A partially filled capture must not be published or restarted.
++        sequence = 0;
++        if (a->captureRemaining == 0 || a->captureSize != size) {
++            if (a->captureSize == size && a->captureSequence != 0) {
++                for (int i = 0; i < size; ++i) { samples[i] = (float)a->sipbuff[2 * i]; }
++                sequence = a->captureSequence;
++            }
++            a->captureSize = size;
++            a->captureRemaining = size;
++        }
++    } else if (size > 0) {
++        // Same ring origin as suck() above. Never write sipout here:
++        // the other public getters can still be copying it after unlock.
++        const int mask = a->sipsize - 1;
++        const int begin = (a->idx - size) & mask;
++        for (int i = 0; i < size; ++i) {
++            samples[i] = (float)a->sipbuff[2 * ((begin + i) & mask)];
++        }
++    }
++    LeaveCriticalSection (&a->update);
++    return sequence;
++}
++
+ PORT
+ void RXAGetaSipF (int channel, float* out, int size)
+ {	// return raw samples as floats
  	SIPHON a= rxa[channel].sip1.p;
  	int i;
  	EnterCriticalSection (&a->update);
@@ -297958,7 +298006,7 @@ index c2e0ad232..6aec328b7 100644
  	a->outsize = size;
  	suck (a);
  	LeaveCriticalSection (&a->update);
-@@ -269,6 +285,11 @@ void RXAGetaSipF1 (int channel, float* out, int size)
+@@ -207,6 +285,11 @@ void RXAGetaSipF1 (int channel, float* out, int size)
  	SIPHON a= rxa[channel].sip1.p;
  	int i;
  	EnterCriticalSection (&a->update);
@@ -297970,7 +298018,15 @@ index c2e0ad232..6aec328b7 100644
  	a->outsize = size;
  	suck (a);
  	LeaveCriticalSection (&a->update);
-@@ -319,6 +340,11 @@ void TXAGetaSipF (int channel, float* out, int size)
+@@ -237,6 +320,7 @@ void TXASetSipMode (int channel, int mode)
+ {
+ 	SIPHON a = txa[channel].sip1.p;
+ 	EnterCriticalSection (&a->update);
++	if (a->mode != mode) { reset_capture (a); }
+ 	a->mode = mode;
+ 	LeaveCriticalSection (&a->update);
+ }
+@@ -256,6 +340,11 @@ void TXAGetaSipF (int channel, float* out, int size)
  	SIPHON a = txa[channel].sip1.p;
  	int i;
  	EnterCriticalSection (&a->update);
@@ -297982,7 +298038,7 @@ index c2e0ad232..6aec328b7 100644
  	a->outsize = size;
  	suck (a);
  	LeaveCriticalSection (&a->update);
-@@ -334,6 +360,11 @@ void TXAGetaSipF1 (int channel, float* out, int size)
+@@ -271,6 +360,11 @@ void TXAGetaSipF1 (int channel, float* out, int size)
  	SIPHON a = txa[channel].sip1.p;
  	int i;
  	EnterCriticalSection (&a->update);
@@ -297994,7 +298050,7 @@ index c2e0ad232..6aec328b7 100644
  	a->outsize = size;
  	suck (a);
  	LeaveCriticalSection (&a->update);
-@@ -387,6 +418,12 @@ void TXASetSipAllocDisps (int channel, int n_alloc_disps, int* alloc_run, int* a
+@@ -324,6 +418,12 @@ void TXASetSipAllocDisps (int channel, int n_alloc_disps, int* alloc_run, int* a
  	SIPHON a = txa[channel].sip1.p;
  	int i;
  	EnterCriticalSection(&a->update);
@@ -298007,7 +298063,7 @@ index c2e0ad232..6aec328b7 100644
  	a->n_alloc_disps = n_alloc_disps;
  	for (i = 0; i < a->n_alloc_disps; i++)
  	{
-@@ -438,6 +475,11 @@ void GetaSipF1EXT (int id, float* out, int size)
+@@ -375,6 +475,11 @@ void GetaSipF1EXT (int id, float* out, int size)
  	SIPHON a = psiphon[id];
  	int i;
  	EnterCriticalSection (&a->update);
@@ -298019,6 +298075,39 @@ index c2e0ad232..6aec328b7 100644
  	a->outsize = size;
  	suck (a);
  	LeaveCriticalSection (&a->update);
+diff --git a/third_party/wdsp/src/siphon.h b/third_party/wdsp/src/siphon.h
+index 9dec050a3..ca22eeb7b 100644
+--- a/third_party/wdsp/src/siphon.h
++++ b/third_party/wdsp/src/siphon.h
+@@ -27,6 +27,10 @@ warren@pratt.one
+ // 'siphon' collects samples in a buffer.  These samples can then be PULLED from the buffer
+ //	in either raw or FFT'd form.
+ 
++// NereusSDR modifications (2026-12-12, J.J. Boyd KG4VCF with OpenAI Codex):
++// track the live block sequence and one on-demand analyzer-mode snapshot.
++// Access to all four fields uses the existing update critical section.
++
+ #ifndef _siphon_h
+ #define _siphon_h
+ 
+@@ -38,6 +42,7 @@ typedef struct _siphon
+ 	int disp;
+ 	int insize;
+ 	double* in;
++	unsigned int sampleSequence; // NereusSDR, updated under update in xsiphon
+ 	int sipsize;	// NOTE:  sipsize MUST BE A POWER OF TWO!!
+ 	double* sipbuff;
+ 	int outsize;
+@@ -52,6 +57,9 @@ typedef struct _siphon
+ 	int n_alloc_disps;			// number of additional allocated displays for this channel
+ 	int* alloc_run;				// vector of corresponding 'run' variables for the additional allocated disps
+ 	int* alloc_disp;			// vector of 'disp' identifiers for the additional allocated disps
++	unsigned int captureSequence;
++	int captureSize;
++	int captureRemaining;
+ } siphon, *SIPHON;
+ 
+ extern SIPHON create_siphon (int run, int position, int mode, int disp, int insize, double* in, int sipsize, 
 diff --git a/third_party/wdsp/src/snb.c b/third_party/wdsp/src/snb.c
 index c0ddc7fe7..95f727009 100644
 --- a/third_party/wdsp/src/snb.c

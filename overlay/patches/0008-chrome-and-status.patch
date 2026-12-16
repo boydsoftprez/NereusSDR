@@ -1,8 +1,8 @@
 diff --git a/src/gui/MainWindow.cpp b/src/gui/MainWindow.cpp
-index cfebe50d3..d0ae58ac8 100644
+index 163cbf185..d0ae58ac8 100644
 --- a/src/gui/MainWindow.cpp
 +++ b/src/gui/MainWindow.cpp
-@@ -1,25110 +1,26735 @@
+@@ -1,24263 +1,26735 @@
 -// =================================================================
 -// src/gui/MainWindow.cpp  (NereusSDR)
 -// =================================================================
@@ -16,43 +16,6 @@ index cfebe50d3..d0ae58ac8 100644
 -//
 -// =================================================================
 -// Modification history (NereusSDR):
--//   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
--//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
--//   2026-12-13 - The Roundtable inspector's grip zooms it: a resize lines it
--//                up again by its new width (updateRoundtableInspectorSpot),
--//                and each workspace profile keeps its own size
--//                (setScaleWorkspace). Brian Sutton (W4KZO), AI-assisted via
--//                Claude Code / Opus 5.5.
--//   2026-12-12 - Bind the audio tools to this window's RX and slice control.
--//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
--//   2026-12-12 - #864. Reset only the affected diversity display input.
--//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
--//   2026-12-12: Share the TX applet's EQ editor across pop-outs and returns.
--//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
--//   2026-12-12 - Share slice analyzer frames and filter curves with LongPath.
--//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
--//   2026-12-06: The System tile shows PA amps for a radio with home-built
--//               (DIY) voltage and current sensors turned on
--//               (RadioModel::paRowAmps), from PR 840 by DH1KLM, reworked.
--//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
--//   2026-12-06: "Connected as" shows the radio model NereusSDR treats the
--//               radio as (Connections, Radio Info, status line). DH1KLM,
--//               AI-assisted via OpenAI Codex.
--//   2026-12-10 - Containers > Scale Canvas to Window, per workspace: free
--//                 containers grow and shrink with the window, proportions
--//                 kept. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
--//                 Code.
--//   2026-12-10 - Copy to Workspace: a container's options menu copies it,
--//                 whole and at the same place, into another workspace
--//                 profile. Brian Sutton (W4KZO), AI-assisted via Claude Code
--//                 / Opus 5.5.
--//   2026-12-09: roundtablePeekHostFor's comment: the canvas inspector is a
--//               native window on macOS; the Intel detach is off for now.
--//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
--//   2026-12-08: On a Blank Canvas the Roundtable inspector lives on the
--//               canvas, anchored to its pan (roundtablePeekHostFor,
--//               rehomeRoundtablePeek): a drag can take it off the pan.
--//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 -//   2026-12-06: View menu: Show Band Edges and Show Band Plan Edges.
 -//               DH1KLM, AI-assisted via OpenAI Codex.
 -//   2026-12-05: Issue #813: entering Hz/bin starts from rate / FFT size;
@@ -84,12 +47,6 @@ index cfebe50d3..d0ae58ac8 100644
 -//                block of about 4 ms, not one per engine per stream per
 -//                packet (I/Q handoff plan Task 3). J.J. Boyd (KG4VCF),
 -//                AI-assisted via Anthropic Claude Code.
--//   2026-12-06: A program's key refused because this window does not have
--//               transmit shows one notice with a Take transmit button. It
--//               stays up while the program keeps asking, goes when transmit
--//               is here or the radio keys, and flashes the taskbar button.
--//               Before, it was a five-second toast shown once in 30 s.
--//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 -//   2026-11-30: A splash (NereusSDR.png, a border, and a cycling
 -//               Loading line) stays up until the main window is built.
 -//               The radio window is shown after that. On macOS the menu
@@ -151,9 +108,6 @@ index cfebe50d3..d0ae58ac8 100644
 -//   2026-11-17: The Setup dialog's gate for transmitSettingsVersion 17
 -//               (TX Profile's Import...). Brian Sutton (W4KZO), AI-assisted
 -//               via xAI Grok.
--//   2026-11-26: A new slice that could not open on New Slice's band says
--//               why in a toast (RadioModel::newSliceBandNotUsed). J.J.
--//               Boyd (KG4VCF), AI tooling Claude Code / Opus 5.5.
 -//   2026-11-16: Any tune of a pan's slice reaches its DsrRewindLink
 -//               (sliceTuned): in the past it plays from the top row, or
 -//               says nothing was kept at that frequency then. J.J. Boyd
@@ -429,9 +383,6 @@ index cfebe50d3..d0ae58ac8 100644
 -//               AI-assisted via OpenAI Codex.
 -//   2026-10-12: Refresh CTUN container state on mirrored pan changes without
 -//               a new pin request. J.J. Boyd / KG4VCF, AI-assisted via Codex.
--//   2026-12-07 - Zero beat (step 4): RadioModel::zeroBeatRefused is toasted
--//                 as a container button's refusal. Simo (IU3QEZ), AI-assisted
--//                 via Anthropic Claude Code.
 -//
 -//   2026-10-12 — J.J. Boyd (KG4VCF), gate experimental RADE V2 opt-in;
 -//                AI-assisted implementation via OpenAI Codex.
@@ -1360,29 +1311,6 @@ index cfebe50d3..d0ae58ac8 100644
 -//   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 24: one DsrRewindLink per pan, rewind on
 -//                its waterfall for the slice it tunes. AI-assisted implementation via Anthropic
 -//                Claude Code.
--//   2026-12-04 - J.J. Boyd (KG4VCF), pan container plan phase 1: the Panadapter container item
--//                (view:panadapter) under the workspace preview, borrowing pans from m_panStack.
--//                AI-assisted implementation via Anthropic Claude Code.
--//   2026-12-04 - J.J. Boyd (KG4VCF), pan container plan phase 2: Containers > Show Main Pan Area,
--//                per workspace; off hides m_panStack and the zoom slider under it, and leaves
--//                their column for free containers.
--//   2026-12-04 - J.J. Boyd (KG4VCF), New Container on a blank canvas (main pan area off) is placed
--//                free on the canvas, not a window. AI-assisted implementation via Anthropic
--//                Claude Code.
--//   2026-12-07 - Brian Sutton (W4KZO), the PureSignal Bench as container content
--//                (PureSignalBenchContent): each item an embedded PsForm, fed the same IMD
--//                frames and two-tone preference as the Tools > PureSignal window.
--//                AI-assisted implementation via Anthropic Claude Code.
--//   2026-12-05 - J.J. Boyd (KG4VCF), Containers > Container Borders and Container Border
--//                Colour…: a light border on every container, per workspace. AI-assisted
--//                implementation via Anthropic Claude Code.
--//   2026-12-04 - J.J. Boyd (KG4VCF), Containers > Canvas Background Colour… / Default Canvas
--//                Background: the empty canvas's colour, per workspace. AI-assisted
--//                implementation via Anthropic Claude Code.
--//                AI-assisted implementation via Anthropic Claude Code.
--//   2026-12-04 - J.J. Boyd (KG4VCF), pan container plan phase 3 (decision D4): a pan shown nowhere
--//                takes no local spectrum frames; the stack retires lent pans in place at close.
--//                AI-assisted implementation via Anthropic Claude Code.
 -//   2026-12-04 - Workspace profile switch: the applet effective-visibility
 -//                handler no longer reconciles the whole workspace once per
 -//                applet (11 extra passes, about 3 s of each switch). J.J. Boyd
@@ -1718,9 +1646,6 @@ index cfebe50d3..d0ae58ac8 100644
 -#include "core/LogCategories.h"
 -#include "containers/ContainerManager.h"
 -#include "containers/EdgeDockStrip.h"
--#include "containers/PanadapterContent.h"
--#include "containers/PureSignalBenchContent.h"
--#include "containers/ButtonColours.h"
 -#include "containers/WorkspaceProfiles.h"
 -#include "containers/WorkspaceProfilesDialog.h"
 -#include "gui/widgets/DimCover.h"
@@ -1740,10 +1665,8 @@ index cfebe50d3..d0ae58ac8 100644
 -#include "containers/ContainerButtonDispatcher.h"
 -#include "core/hotkeys/HotKeyBindings.h"
 -#include "gui/hotkeys/ControllerHost.h"
--#include "gui/hotkeys/devices/AndromedaPanel.h"
 -#include "gui/hotkeys/DeckLink.h"
 -#include "gui/hotkeys/devices/DeviceInput.h"
--#include "core/accessories/UsbBcdOutput.h"
 -#include "gui/hotkeys/HotKeyStateFeed.h"
 -#include "gui/hotkeys/HotKeyDispatcher.h"
 -#include "gui/hotkeys/KeyboardRouter.h"
@@ -1775,7 +1698,6 @@ index cfebe50d3..d0ae58ac8 100644
 -#include "containers/ArrangeHoldFilter.h"
 -#include "gui/styles/WorkspacePreview.h"
 -#include "gui/instruments/LongpathContent.h"
--#include "gui/widgets/BandwidthFilterPane.h"
 -#include "gui/instruments/SMeterDialContent.h"
 -#include "gui/widgets/FilterPresetEditDialog.h"
 -#include "core/SkuUiProfile.h"
@@ -1796,9 +1718,6 @@ index cfebe50d3..d0ae58ac8 100644
 -#include "applets/RxSectionContent.h"
 -#include "applets/PhoneCwSectionContent.h"
 -#include "applets/TxEqDialog.h"
--#include "applets/AudioToolsDialog.h"
--#include "applets/HfAutoPanel.h"
--#include "core/accessories/HfAutoMonitor.h"
 -// Phase 3J-2 H1: Tools menu modeless singletons (Spot Hub + FreeDV Reporter).
 -#include "SpotHubDialog.h"
 -#include "gui/roundtable/RoundtableFirstRunDialog.h"
@@ -1929,7 +1848,6 @@ index cfebe50d3..d0ae58ac8 100644
 -#include <QLabel>
 -#include <QHBoxLayout>
 -#include <QVBoxLayout>
--#include <QColorDialog>
 -#include <QSplitter>
 -#include <QDateTime>
 -#include <QPainter>
@@ -1939,7 +1857,6 @@ index cfebe50d3..d0ae58ac8 100644
 -#include <QStandardPaths>
 -#include <QTabWidget>
 -#include <QTimer>
--#include <QScopedValueRollback>
 -#include <QScrollArea>
 -#include <QThread>
 -#include <QFile>          // /proc/stat reader for Linux system-CPU path
@@ -2080,14 +1997,6 @@ index cfebe50d3..d0ae58ac8 100644
 -struct MainWindow::MiniProducer {
 -    QPointer<SliceModel> slice;
 -    QList<QPointer<FilterDisplayItem>> items;
--    QList<QPointer<BandwidthFilterPane>> panes;
--
--    bool needsPaneResponse() const
--    {
--        return std::any_of(panes.cbegin(), panes.cend(), [](const auto& pane) {
--            return pane && pane->showResponse();
--        });
--    }
 -    SpectrumReducer trace;
 -    SpectrumReducer waterfall;
 -    ReducerConfig geometry;
@@ -2096,9 +2005,7 @@ index cfebe50d3..d0ae58ac8 100644
 -    quint64 streamEpoch{0};
 -    int binCount{0};
 -    QElapsedTimer cadence;
--    qint64 nextTraceNs{0};
 -    RadioModel::FilterResponse filterResponse;
--    int responseTaps{0};
 -    int filterLow{0};
 -    int filterHigh{0};
 -    int sampleRate{0};
@@ -2235,18 +2142,30 @@ index cfebe50d3..d0ae58ac8 100644
 -        connect(m_tciServer, &TciServer::operatorNotice, this,
 -                [this](const QString& peer, const QString& reason, bool raiseToast) {
 -            qCInfo(lcConnection) << "TCI notice" << peer << ":" << reason;
--            // A program's key refused because this window does not have
--            // transmit, whether nobody holds it or another device does
--            // (iPhone app plan Task 78, ruling 8.3). Its notice stays up
--            // while the program keeps asking, repeats included, so it is
--            // handled before the repeat check below.
--            if (isProgramTransmitRefusal(reason)) {
--                showProgramTransmitRefusal(reason, raiseToast);
--                return;
--            }
 -            // A receiver's audio stopping is toasted from
 -            // receiverStopNotice below, which names the receiver.
 -            if (!raiseToast || ReceiverStopNotices::isReceiverStop(reason)) { return; }
+-            // iPhone app plan Task 78 (ruling 8.3; the several-devices
+-            // design, section 12 item 2): a program's key refused because
+-            // another device holds transmit says so in this window's terms.
+-            if (m_stationClient && m_stationClient->transmitHeldElsewhere()) {
+-                showToast(tr("A program using TCI can transmit only while this window has "
+-                             "transmit. %1")
+-                              .arg(OperatorReasonText::forDisplay(reason)),
+-                          ToastSeverity::Warning, 5000);
+-                return;
+-            }
+-            // Nobody holds transmit and a program asked to key: what it
+-            // asked for, why nothing keyed, and the control that fixes it.
+-            // The radio stays in receive, so it is kept up longer than a
+-            // passing notice.
+-            if (m_stationClient && m_stationClient->transmitTakeOffered()
+-                && reason == TxRefusals::programNeedsTransmit().text) {
+-                showToast(tr("A program using TCI asked to transmit, but this window does not "
+-                             "have transmit. Click Take transmit, then try again."),
+-                          ToastSeverity::Warning, 10000);
+-                return;
+-            }
 -            showToast(tr("TCI: %1").arg(OperatorReasonText::forDisplay(reason)),
 -                      ToastSeverity::Warning, 5000);
 -        });
@@ -2283,17 +2202,11 @@ index cfebe50d3..d0ae58ac8 100644
 -
 -    traceStartup("before building UI");
 -    buildUI();
--#if defined(Q_OS_WIN) || defined(NEREUS_HAVE_LIBFTDI)
--    if (DeviceInput::realDevicesAllowed()) {
--        new UsbBcdOutput(m_radioModel);
--    }
--#endif
 -    traceStartup("after building UI");
 -    // Rotor other-programs plan Task 1: with "Let other programs on this
 -    // computer turn the rotor" saved on, the window listens from startup.
 -    pstRotatorListener();
 -    startupStep(StartupStep::BuildingMenus);
--    if (m_radioModel->ownsLocalDsp()) { setupAndromedaPanel(); }
 -    buildMenuBar();
 -    traceStartup("after building menu bar");
 -
@@ -2851,7 +2764,6 @@ index cfebe50d3..d0ae58ac8 100644
 -MainWindow::~MainWindow()
 -{
 -    m_shuttingDown = true;
--    m_andromedaPanel.reset();
 -    // Ahead of the feed it reads: a plugin's hold drops here, and the socket goes with it.
 -    m_deckLink.reset();
 -    // It reads this window on the models' signals, and they can fire through teardown.
@@ -2872,11 +2784,6 @@ index cfebe50d3..d0ae58ac8 100644
 -        m_meterPoller->setRadioStatus(nullptr);
 -    }
 -    if (m_radioModel && m_radioModel->meterPoller()==m_meterPoller) { m_radioModel->setMeterPoller(nullptr); }
--    // Pan container plan: the containers go first, and each Panadapter item
--    // hands its pan back as it dies. From here the stack retires such a pan
--    // in place, in the window it is drawn in, instead of moving its native
--    // GPU surface back into this closing window.
--    if (m_panStack) { m_panStack->beginShutdown(); }
 -    if (m_containerManager) {
 -        auto* registry=m_containerManager->contentRegistry();
 -        if (m_radioModel && m_radioModel->containerManager()==m_containerManager) { m_radioModel->setContainerManager(nullptr); }
@@ -3127,92 +3034,6 @@ index cfebe50d3..d0ae58ac8 100644
 -    refreshBandStackAvailability();
 -}
 -
--static QString bandZoomSettingsKey(const QString& panId, double frequencyHz)
--{
--    return QStringLiteral("Pan/%1/BandZoom/%2").arg(panId, bandLabel(bandFromFrequency(frequencyHz)));
--}
--
--static bool restoredBandZoom(const QString& panId, double frequencyHz)
--{
--    auto& settings = AppSettings::instance();
--    const QString key = bandZoomSettingsKey(panId, frequencyHz);
--    const QString legacyKey = QStringLiteral("Pan/%1/BandZoom").arg(panId);
--    if (settings.contains(legacyKey)) {
--        // The old pan-wide choice belongs to the band restored on this pan.
--        if (!settings.contains(key)) {
--            settings.setValue(key, settings.value(legacyKey, false).toBool());
--        }
--        settings.remove(legacyKey);
--        settings.save();
--    }
--    return settings.value(key, false).toBool();
--}
--
--static void showRxSampleRate(QWidget* footer, int rateHz)
--{
--    if (!footer || rateHz <= 0) { return; }
--    auto* label = footer->findChild<QLabel*>(QStringLiteral("rxSampleRateNotice"));
--    if (!label) { return; }
--    label->setText(QCoreApplication::translate("MainWindow", "RX sample rate %1 kS/s")
--                       .arg(rateHz / 1000.0, 0, 'g', 6));
--    label->show();
--    if (auto* timer = label->findChild<QTimer*>()) { timer->start(3000); }
--}
--
--bool MainWindow::updateBandZoom(SpectrumWidget* host, SliceModel* slice, bool selectRate)
--{
--    if (!host || !slice || !m_radioModel->ownsLocalDsp()
--        || host->zoomPreset() != SpectrumWidget::ZoomPreset::Band
--        || m_bandViewTargets.value(panIdOfSpectrum(host)) != slice
--        || m_radioModel->isTransmitting()) {
--        return false;
--    }
--
--    const int stream = slice->streamIndex();
--    const double hz = slice->frequency();
--    const auto& manager = m_radioModel->bandPlanManager();
--    const int currentRate = m_radioModel->streamSampleRateHz(stream);
--    if (!manager.bandView(hz, currentRate)) {
--        slice->setBandViewTuning(false);
--        return false;
--    }
--
--    const QScopedValueRollback<bool> handlingJump(m_handlingBandJump, true);
--    int pendingRate = 0;
--    if (selectRate) {
--        const int chosen = manager.bandViewRateHz(hz, m_radioModel->allowedStreamSampleRates());
--        if (chosen > 0 && chosen != currentRate
--            && m_radioModel->setStreamSampleRate(stream, chosen)) {
--            pendingRate = chosen;
--        }
--    }
--
--    const int rate = m_radioModel->streamSampleRateHz(stream);
--    if (selectRate && (!pendingRate || pendingRate == rate)) {
--        showRxSampleRate(statusBar(), rate);
--    }
--    const auto view = manager.bandView(hz, rate);
--    if (!view) { return false; }
--    slice->setBandViewTuning(true, !view->wholeBand);
--
--    // A wide band follows only when the VFO reaches the current view's margin.
--    const double ddcHz = m_radioModel->streamCentreHz(stream);
--    const bool follows = std::abs(hz - host->centerFrequency()) > view->spanHz * 0.45
--        || std::abs(hz - ddcHz) > rate * 0.45;
--    if (selectRate || view->wholeBand || follows
--        || !qFuzzyCompare(host->bandwidth(), view->spanHz)) {
--        const double wantedCenter = std::round(view->centerHz);
--        if (!qFuzzyCompare(ddcHz, wantedCenter)
--            && !m_radioModel->requestStreamCentre(slice->sliceIndex(), wantedCenter)) {
--            return false;
--        }
--        host->setDdcCenterFrequency(m_radioModel->streamCentreHz(stream));
--        host->setDisplayWindowClamped(view->centerHz, view->spanHz);
--    }
--    host->setVfoFrequency(hz);
--    return true;
--}
--
 -void MainWindow::applyBandStackRecall()
 -{
 -    if (m_shuttingDown || !m_bandStackAccess || !m_radioModel) {
@@ -3250,8 +3071,6 @@ index cfebe50d3..d0ae58ac8 100644
 -    if (!host || sliceIsOffPanStream(panIdOfSpectrum(host), slice)) {
 -        return;
 -    }
--
--    if (host->zoomPreset() == SpectrumWidget::ZoomPreset::Band) { return; }
 -
 -    // The 1 kHz floor of the operator's zoom controls, and their ceiling.
 -    constexpr double kMinimumSpanHz = 1000.0;
@@ -4705,13 +4524,6 @@ index cfebe50d3..d0ae58ac8 100644
 -    refreshFlagTransmitGates();
 -    // Station VOX: and VOX, as a remote window's does.
 -    applyDesktopVoxHolderGate();
--    // A program's refused key: its notice goes once transmit is here.
--    if (desktopHosting() && desktopOwnsTransmit()) { closeProgramTransmitRefusal(); }
--    else if (m_programTxRefusalToast) {
--        const QString holder = desktopVoxHolderReason();
--        const QString refusal = holder.isEmpty() ? TxRefusals::programNeedsTransmit().text : holder;
--        if (refusal != m_programTxRefusalReason) { showProgramTransmitRefusal(refusal, true); }
--    }
 -    refreshActiveSlicePresentation();
 -    refreshContainerControls();
 -    for (SetupDialog* dialog : findChildren<SetupDialog*>()) {
@@ -4758,13 +4570,11 @@ index cfebe50d3..d0ae58ac8 100644
 -{
 -    if (!desktopHosting()) { return; }
 -    const QPointer<MainWindow> self(this);
--    using Key = DesktopStationController::Key;
--    if (key == Key::PanelTune && m_desktopTakeDialog) { return; }
 -    if (m_desktopTakeDialog) { m_desktopTakeDialog->close(); }
 -    if (!self || !desktopHosting()) { return; }
 -    const QPointer<DesktopStationController> controller(m_desktopStationController);
--    const auto result = key == Key::PanelTune ? controller->requestPanelTune()
--                      : key == Key::Tune      ? controller->requestTune(on)
+-    using Key = DesktopStationController::Key;
+-    const auto result = key == Key::Tune      ? controller->requestTune(on)
 -                      : key == Key::TwoTone   ? controller->requestTwoTone(on)
 -                                              : controller->requestMox(on);
 -    if (!self || !controller || controller != m_desktopStationController) { return; }
@@ -4792,8 +4602,7 @@ index cfebe50d3..d0ae58ac8 100644
 -    holder.onAir = question.holderKeyed;
 -    auto* dialog = new TakeTransmitDialog(holder, this);
 -    dialog->setAttribute(Qt::WA_DeleteOnClose);
--    if (question.key == DesktopStationController::Key::Tune
--        || question.key == DesktopStationController::Key::PanelTune) {
+-    if (question.key == DesktopStationController::Key::Tune) {
 -        dialog->detailLabel()->setText(question.holderKeyed
 -            ? tr("The other device is on the air. Taking over unkeys it before tuning.")
 -            : tr("The other device holds transmit. Take it to begin tuning."));
@@ -4806,8 +4615,7 @@ index cfebe50d3..d0ae58ac8 100644
 -    }
 -    m_desktopTakeDialog = dialog;
 -    const QPointer<DesktopStationController> controller = m_desktopStationController;
--    connect(dialog, &QDialog::accepted, this, [this, controller, question, dialog] {
--        if (m_desktopTakeDialog != dialog) { return; }
+-    connect(dialog, &QDialog::accepted, this, [this, controller, question] {
 -        m_desktopTakeDialog = nullptr;
 -        if (controller && controller == m_desktopStationController && desktopHosting()) {
 -            const QPointer<MainWindow> self(this);
@@ -4823,12 +4631,8 @@ index cfebe50d3..d0ae58ac8 100644
 -        if (m_txApplet) { m_txApplet->syncDesktopKeyState(); }
 -        refreshContainerControls();
 -    });
--    connect(dialog, &QDialog::rejected, this, [this, controller, question, dialog] {
--        if (m_desktopTakeDialog != dialog) { return; }
+-    connect(dialog, &QDialog::rejected, this, [this, question] {
 -        m_desktopTakeDialog = nullptr;
--        if (controller && question.key == DesktopStationController::Key::PanelTune) {
--            controller->rejectPanelTune(question.questionId);
--        }
 -        // TX badge take: cancelled, nothing changes.
 -        if (question.key == DesktopStationController::Key::Take
 -            && m_txBadgeTakeStage == TxBadgeStage::Transmit) {
@@ -5811,14 +5615,6 @@ index cfebe50d3..d0ae58ac8 100644
 -                applet->setTakeTransmitOffered(takeOffered, holderName, elsewhere && tx.keyed());
 -            }
 -        }
--    }
--
--    // A program's refused key: its notice goes once transmit is here.
--    if (m_stationClient->holdsTransmitHere()) { closeProgramTransmitRefusal(); }
--    else if (m_programTxRefusalToast) {
--        const QString holder = m_stationClient->otherHolderReason();
--        const QString refusal = holder.isEmpty() ? TxRefusals::programNeedsTransmit().text : holder;
--        if (refusal != m_programTxRefusalReason) { showProgramTransmitRefusal(refusal, true); }
 -    }
 -
 -    // Ruling 8.11: a slice the radio's own PTT transmits on.
@@ -7257,15 +7053,7 @@ index cfebe50d3..d0ae58ac8 100644
 -    // the Core in a remote window -- wrote the freed SliceModel on its next
 -    // click: JJ's crash in SliceModel::lockedChanged from the lock button.
 -    connect(newFlag, &VfoWidget::frequencyChanged, slice,
--            [target = QPointer<SliceModel>(slice), flag = QPointer<VfoWidget>(newFlag)](double hz) {
--        target->setFrequency(hz);
--        // A request past an edge can clamp to the current frequency, in
--        // which case the slice has no frequencyChanged signal to publish.
--        if (target && flag
--            && !qFuzzyCompare(hz, target->frequency())) {
--            flag->setFrequency(target->frequency());
--        }
--    });
+-            [slice](double hz) { slice->setFrequency(hz); });
 -    connect(newFlag, &VfoWidget::modeChanged, slice,
 -            [slice](DSPMode mode) { slice->setDspMode(mode); });
 -    connect(newFlag, &VfoWidget::filterChanged, slice,
@@ -7355,22 +7143,6 @@ index cfebe50d3..d0ae58ac8 100644
 -        // shows another stream, and its geometry would put the slice off
 -        // frequency for the device that controls it.
 -        const bool foreignHost = hostIsNotSlicesOwnPan(slice);
--        const bool crossedBand = bandFromFrequency(host->vfoFrequency()) != bandFromFrequency(hz);
--        if (!foreignHost && crossedBand && sliceForPan(panIdOfSpectrum(host)) == slice
--            && windowControlsSlice(slice->sliceIndex())) {
--            const bool wanted = AppSettings::instance()
--                .value(bandZoomSettingsKey(panIdOfSpectrum(host), hz), false).toBool();
--            const bool active = host->zoomPreset() == SpectrumWidget::ZoomPreset::Band;
--            if (wanted != active) {
--                if (wanted) {
--                    host->restoreBandZoom(hz);
--                } else {
--                    host->zoomToBand();
--                }
--                if (host->zoomPreset() == SpectrumWidget::ZoomPreset::Band) { return; }
--            }
--        }
--        if (!foreignHost && updateBandZoom(host, slice, crossedBand)) { return; }
 -
 -        // Band jump: the slice moved outside what this pan is showing, so the
 -        // pan has to follow it. Restored after the flag-path unification
@@ -8040,13 +7812,6 @@ index cfebe50d3..d0ae58ac8 100644
 -                [engine](const QVector<float>& samples, quint64 epoch) {
 -            engine->feedIQForAutoAgc(samples, epoch);
 -        }, Qt::QueuedConnection);
--        connect(feed, &SpectrumFeedStream::rawMeasurementBlock, engine,
--                &FFTEngine::feedDiversityPrimary, Qt::QueuedConnection);
--        // A lost display block leaves raw measurement taps intact.
--        connect(m_radioModel->spectrumFeedHold(), &SpectrumFeedHold::mixedIqGap,
--                engine, [engine, streamIndex](int stream) {
--            if (stream == streamIndex) { engine->requestWindowReset(); }
--        }, Qt::QueuedConnection);
 -    }
 -
 -    // A lost I/Q packet on this stream (or on every stream, -1): on a
@@ -8065,7 +7830,7 @@ index cfebe50d3..d0ae58ac8 100644
 -    connect(m_radioModel, &RadioModel::iqSequenceGapForStream, engine,
 -            [engine, streamIndex](int idx) {
 -        if (idx >= 0 && idx != streamIndex) { return; }
--        engine->requestRadioWindowReset();
+-        engine->requestWindowReset();
 -    });
 -
 -    // One NoiseFloorTracker per stream, fed by that stream's own FFT.
@@ -8140,24 +7905,7 @@ index cfebe50d3..d0ae58ac8 100644
 -    // extended zoom right back onto the DDC. It was the third copy of that
 -    // same clamp on this branch, each found in a different review round; the
 -    // shared helper is what stops a fourth. Codex, PR #318.
--    if (sw->zoomPreset() != SpectrumWidget::ZoomPreset::Band) {
--        sw->setDisplayWindowClamped(it->centreHz, sw->bandwidth());
--        if (it->sampleRateHz > 0) {
--            // The pan and its flag may still be binding to this stream.
--            QTimer::singleShot(0, sw, [this, panId, streamIndex, sw] {
--                if (m_shuttingDown || !m_radioModel->isConnected()
--                    || sw->zoomPreset() != SpectrumWidget::ZoomPreset::None) {
--                    return;
--                }
--                auto* slice = sliceForPan(panId);
--                if (!slice || slice->streamIndex() != streamIndex
--                    || !panShowsStream(panId, streamIndex)
--                    || !m_radioModel->bandPlanManager().bandViewEdgesHz(slice->frequency())
--                    || !restoredBandZoom(panId, slice->frequency())) { return; }
--                sw->restoreBandZoom(slice->frequency());
--            });
--        }
--    }
+-    sw->setDisplayWindowClamped(it->centreHz, sw->bandwidth());
 -}
 -
 -int MainWindow::streamShownOnPan(const QString& panId) const
@@ -8476,7 +8224,7 @@ index cfebe50d3..d0ae58ac8 100644
 -            connect(sw, &SpectrumWidget::roundtableMessagesRequested, this, &MainWindow::openRoundtableMessages);
 -            connect(sw, &SpectrumWidget::roundtableReportsRequested, this, &MainWindow::openRoundtableReports);
 -            connect(sw, &SpectrumWidget::roundtableInspectorSpotChanged, this, [this, sw]() {
--                if (m_roundtablePeek && m_roundtablePeek->anchor() == sw) { updateRoundtableInspectorSpot(); }
+-                if (m_roundtablePeek && m_roundtablePeek->parentWidget() == sw) { updateRoundtableInspectorSpot(); }
 -            });
 -            connect(sw, &SpectrumWidget::roundtableSignalFormatCycled, this, [this]() {
 -                if (RoundtableModel* model = m_radioModel ? m_radioModel->roundtableModel() : nullptr) {
@@ -8704,40 +8452,9 @@ index cfebe50d3..d0ae58ac8 100644
 -    return true;
 -}
 -
--// On a Blank Canvas the inspector lives on the canvas, so a drag can take it off
--// its pan; anywhere else it stays a child of the pan. On the canvas it asks for a
--// native window on macOS so it stacks over the pan's native spectrum view
--// (RoundtableFrequencyPeek, stackAboveNativeViews). Not where the spectrum is a
--// window of its own (the Intel macOS detach, off for now in
--// PanadapterApplet::retargetDetachedSpectrum): nothing beside it shows over it.
--QWidget* MainWindow::roundtablePeekHostFor(SpectrumWidget* pan) const
--{
--    if (pan && m_panColumn && m_containerManager && !m_containerManager->panAreaShown() && !pan->isWindow()
--        && m_panColumn->isAncestorOf(pan)) {
--        return m_panColumn;
--    }
--    return pan;
--}
--
--// The pan moved, or the workspace became or stopped being a canvas: an inspector
--// whose home is no longer right closes, as a change of pan closes it. The next
--// open builds it in the right place.
--void MainWindow::rehomeRoundtablePeek()
--{
--    if (!m_roundtablePeek) { return; }
--    auto* pan = qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor());
--    if (pan && m_roundtablePeek->parentWidget() == roundtablePeekHostFor(pan)) { return; }
--    m_roundtablePeek->closePeek();
--    if (m_roundtablePeek) {
--        m_roundtablePeek->deleteLater();
--        m_roundtablePeek = nullptr;
--    }
--}
--
 -void MainWindow::adoptRoundtablePeek(SpectrumWidget* pan)
 -{
--    QWidget* const host = roundtablePeekHostFor(pan);
--    if (m_roundtablePeek && (m_roundtablePeek->anchor() != pan || m_roundtablePeek->parentWidget() != host)) {
+-    if (m_roundtablePeek && m_roundtablePeek->parentWidget() != pan) {
 -        m_roundtablePeek->closePeek();
 -        m_roundtablePeek->deleteLater();
 -        m_roundtablePeek = nullptr;
@@ -8749,35 +8466,25 @@ index cfebe50d3..d0ae58ac8 100644
 -        connect(m_roundtablePeekTimer, &QTimer::timeout, this, &MainWindow::sampleRoundtablePeekPan);
 -    }
 -    if (m_roundtablePeek) { return; }
--    auto* peek = new RoundtableFrequencyPeek(pan, host);
+-    auto* peek = new RoundtableFrequencyPeek(pan);
 -    m_roundtablePeek = peek;
--    // Each workspace profile keeps its own size for it.
--    if (m_workspaceProfiles) { peek->setScaleWorkspace(m_workspaceProfiles->activeId()); }
--    // On a canvas the view outlives a pan that is deleted or moved; guard the pan.
--    const QPointer<SpectrumWidget> guarded(pan);
--    connect(peek, &RoundtableFrequencyPeek::hostChanged, this, &MainWindow::rehomeRoundtablePeek, Qt::QueuedConnection);
 -    connect(peek, &RoundtableFrequencyPeek::closed, this, &MainWindow::onRoundtablePeekClosed);
 -    connect(peek, &RoundtableFrequencyPeek::tuneRequested, this, [this]() { tuneRoundtableRoom(m_roundtablePeekContext); });
 -    connect(peek, &RoundtableFrequencyPeek::messagesRequested, this, [this]() {
 -        openRoundtableMessages(m_roundtablePeekContext);
 -    });
 -    // Back moves nothing: it is your own frequency, in place (D35).
--    connect(peek, &RoundtableFrequencyPeek::backRequested, this, [this, guarded]() {
--        if (guarded) { showOwnRoundtableInspector(guarded); }
+-    connect(peek, &RoundtableFrequencyPeek::backRequested, this, [this, pan]() { showOwnRoundtableInspector(pan); });
+-    connect(peek, &RoundtableFrequencyPeek::moreRequested, this, [this, pan](QPoint at) {
+-        openRoundtableMenu(pan, m_roundtablePeekContext, at, true);
 -    });
--    connect(peek, &RoundtableFrequencyPeek::moreRequested, this, [this, guarded](QPoint at) {
--        if (guarded) { openRoundtableMenu(guarded, m_roundtablePeekContext, at, true); }
+-    connect(peek, &RoundtableFrequencyPeek::foldRowClicked, this, [this, pan](const QString& roomId) {
+-        viewRoundtableFrequency(pan, roomId);
 -    });
--    connect(peek, &RoundtableFrequencyPeek::foldRowClicked, this, [this, guarded](const QString& roomId) {
--        if (guarded) { viewRoundtableFrequency(guarded, roomId); }
+-    // Dragged: the pan's tags keep clear of where it stands now.
+-    connect(peek, &RoundtableFrequencyPeek::moved, this, [peek, pan]() {
+-        pan->setRoundtableInspectorRect(peek->inspectorRect());
 -    });
--    // Dragged: the pan's tags keep clear of where it stands now (in the pan's
--    // coordinates, so off the pan on a canvas it keeps nothing clear).
--    connect(peek, &RoundtableFrequencyPeek::moved, this, [peek, guarded]() {
--        if (guarded) { guarded->setRoundtableInspectorRect(peek->inspectorRect()); }
--    });
--    // Zoomed by its grip: a view left of the dial lines up by its new width.
--    connect(peek, &RoundtableFrequencyPeek::resized, this, &MainWindow::updateRoundtableInspectorSpot);
 -    // Flags raise themselves on every pass; the view stays over them.
 -    connect(pan, &SpectrumWidget::flagsRaised, peek, [peek]() {
 -        if (peek->isOpen()) { peek->raise(); }
@@ -8825,7 +8532,7 @@ index cfebe50d3..d0ae58ac8 100644
 -{
 -    if (!pan || hz <= 0 || family.isEmpty()) { return; }
 -    if (m_roundtablePeek && m_roundtablePeek->isOpen() && !m_roundtablePeek->showsFold()
--        && m_roundtablePeek->anchor() == pan && m_roundtablePeek->hz() == static_cast<quint64>(hz)
+-        && m_roundtablePeek->parentWidget() == pan && m_roundtablePeek->hz() == static_cast<quint64>(hz)
 -        && m_roundtablePeek->family() == family) {
 -        closeRoundtablePeek();
 -        return;
@@ -8844,7 +8551,7 @@ index cfebe50d3..d0ae58ac8 100644
 -        const QSet<QString> clicked(roomIds.cbegin(), roomIds.cend());
 -        return opened.contains(clicked) || clicked.contains(opened);
 -    };
--    if (m_roundtablePeek && m_roundtablePeek->showsFold() && m_roundtablePeek->anchor() == pan && sameFold()) {
+-    if (m_roundtablePeek && m_roundtablePeek->showsFold() && m_roundtablePeek->parentWidget() == pan && sameFold()) {
 -        closeRoundtablePeek();
 -        return;
 -    }
@@ -8867,15 +8574,13 @@ index cfebe50d3..d0ae58ac8 100644
 -
 -void MainWindow::updateRoundtableInspectorSpot()
 -{
--    auto* pan = m_roundtablePeek ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor()) : nullptr;
+-    auto* pan = m_roundtablePeek ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->parentWidget()) : nullptr;
 -    if (!pan) { return; }
 -    const SliceModel* active = activeSliceForWindow();
 -    const SpectrumWidget::RoundtableInspectorSpot spot
--        = pan->roundtableInspectorSpot(active ? active->sliceIndex() : -1, m_roundtablePeekAnchorHz,
--                                       m_roundtablePeek->inspectorWidth());
+-        = pan->roundtableInspectorSpot(active ? active->sliceIndex() : -1, m_roundtablePeekAnchorHz);
 -    // Under the strip over the waterfall, lined up with your line (strip design 5).
--    m_roundtablePeek->setInspectorSpot(spot.below, spot.above, spot.anchorLeft, spot.upwardAnchorLeft,
--                                       spot.pinRight, spot.upwardPinRight);
+-    m_roundtablePeek->setInspectorSpot(spot.below, spot.above, spot.anchorLeft, spot.upwardAnchorLeft);
 -    pan->setRoundtableInspectorRect(m_roundtablePeek->inspectorRect());
 -}
 -
@@ -8887,7 +8592,7 @@ index cfebe50d3..d0ae58ac8 100644
 -    const SliceModel* active = activeSliceForWindow();
 -    SpectrumWidget::RoundtableMenuOptions options;
 -    options.fromInspector = fromInspector;
--    options.inspectorOpen = m_roundtablePeek && m_roundtablePeek->isOpen() && m_roundtablePeek->anchor() == pan
+-    options.inspectorOpen = m_roundtablePeek && m_roundtablePeek->isOpen() && m_roundtablePeek->parentWidget() == pan
 -        && m_roundtablePeekContext == context;
 -    // What the inspector's own button waits on (refreshRoundtablePeek).
 -    options.transmitting = m_radioModel->isTransmitting();
@@ -8931,7 +8636,7 @@ index cfebe50d3..d0ae58ac8 100644
 -    if (!panel || context.isEmpty()) { return; }
 -    const bool open = m_roundtablePeek && m_roundtablePeek->isOpen();
 -    const bool viewing = open && !m_roundtablePeek->showsOwn() && !m_roundtablePeek->showsFold();
--    auto* pan = open ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor()) : nullptr;
+-    auto* pan = open ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->parentWidget()) : nullptr;
 -    const SliceModel* active = activeSliceForWindow();
 -    const QString activeFamily = familyOfSlice(active);
 -    const bool own = active && !activeFamily.isEmpty()
@@ -8961,7 +8666,7 @@ index cfebe50d3..d0ae58ac8 100644
 -    if (!active) { return; }
 -    // Your own room is the panel's now: a view of another turns to it in place.
 -    if (m_roundtablePeek && m_roundtablePeek->isOpen() && !m_roundtablePeek->showsOwn() && !m_roundtablePeek->showsFold()) {
--        showOwnRoundtableInspector(qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor()));
+-        showOwnRoundtableInspector(qobject_cast<SpectrumWidget*>(m_roundtablePeek->parentWidget()));
 -    }
 -    openRoundtableForSlice(active->sliceIndex());
 -}
@@ -8978,7 +8683,7 @@ index cfebe50d3..d0ae58ac8 100644
 -// design D23: about five times a second, however often the tags refresh).
 -void MainWindow::sampleRoundtablePeekPan()
 -{
--    const auto* pan = m_roundtablePeek ? qobject_cast<const SpectrumWidget*>(m_roundtablePeek->anchor()) : nullptr;
+-    const auto* pan = m_roundtablePeek ? qobject_cast<const SpectrumWidget*>(m_roundtablePeek->parentWidget()) : nullptr;
 -    // Keyed, a pan with no overlay still has a level, and it is not one to come
 -    // back to: holding it would show it on unkey and latch the peak tick.
 -    m_roundtablePeekPanDbm = pan && m_roundtablePeek->isOpen() && !m_roundtablePeek->showsFold()
@@ -9004,7 +8709,7 @@ index cfebe50d3..d0ae58ac8 100644
 -        closeRoundtablePeek();
 -        return;
 -    }
--    auto* pan = qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor());
+-    auto* pan = qobject_cast<SpectrumWidget*>(m_roundtablePeek->parentWidget());
 -    if (m_roundtablePeek->showsFold()) {
 -        const QVector<RoundtableFoldRow> rows = pan ? pan->roundtableFoldRows(m_roundtablePeekFold) : QVector<RoundtableFoldRow>{};
 -        if (rows.isEmpty()) {
@@ -9013,8 +8718,6 @@ index cfebe50d3..d0ae58ac8 100644
 -        }
 -        m_roundtablePeek->setFoldRows(rows);
 -        updateRoundtableInspectorSpot();
--        // A list has no refresh of its own to raise it over a container clicked on a canvas.
--        m_roundtablePeek->keepOnTop();
 -        return;
 -    }
 -    const qint64 activeHz = active ? std::llround(active->frequency()) : 0;
@@ -9077,7 +8780,7 @@ index cfebe50d3..d0ae58ac8 100644
 -void MainWindow::onRoundtablePeekClosed()
 -{
 -    if (m_roundtablePeekTimer) { m_roundtablePeekTimer->stop(); }
--    if (auto* pan = m_roundtablePeek ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->anchor()) : nullptr) {
+-    if (auto* pan = m_roundtablePeek ? qobject_cast<SpectrumWidget*>(m_roundtablePeek->parentWidget()) : nullptr) {
 -        pan->setRoundtableViewedRoom(QString());
 -        pan->setRoundtableInspectorRect(QRect());
 -    }
@@ -10086,16 +9789,9 @@ index cfebe50d3..d0ae58ac8 100644
 -    // this pan's slice to it (frequencyClicked above); then the slice takes
 -    // the spot's mode, as AetherSDR does.
 -    // From AetherSDR src/gui/MainWindow_Wiring.cpp:4382-4437 [@1e0718ad].
--    // Its Memory branch and FlexRadio "spot trigger" command have no
--    // counterpart here. TCI clients receive the spot through SpotModel.
--    // #889. The tuning signal also covers the cluster menu and is suppressed
--    // while keyed. It is independent of the optional automatic mode change.
--    connect(sw, &SpectrumWidget::spotTuned, this,
--            [this, panId](const QString& call, double, int index, double hz) {
--        if (SliceModel* slice = sliceForPan(panId); slice && !slice->locked()) {
--            m_radioModel->spotModel()->reportClick(slice->sliceIndex(), index, call, hz);
--        }
--    });
+-    // Its Memory branch (NereusSDR has no memory spots yet), its TCI spot
+-    // notice (NereusSDR's TCI keeps no spots) and its FlexRadio
+-    // "spot trigger" command have no counterpart here.
 -    connect(sw, &SpectrumWidget::spotTriggered, this,
 -            [this, panId](int spotIndex) {
 -        applySpotModeToSlice(m_radioModel, sliceForPan(panId), spotIndex);
@@ -10266,9 +9962,6 @@ index cfebe50d3..d0ae58ac8 100644
 -    // Drop entries whose pan (and therefore whose parent widget) is gone.
 -    for (auto it = m_overlayPanels.begin(); it != m_overlayPanels.end(); ) {
 -        if (it.value().isNull() || !m_panStack->panadapter(it.key())) {
--            if (auto target = m_bandViewTargets.take(it.key())) {
--                target->setBandViewTuning(false);
--            }
 -            it = m_overlayPanels.erase(it);
 -        } else {
 -            ++it;
@@ -10417,82 +10110,8 @@ index cfebe50d3..d0ae58ac8 100644
 -        // [@1e0718ad]: emitZoom(1.5) out, emitZoom(1.0 / 1.5) in.
 -        connect(panel, &SpectrumOverlayPanel::zoomOut, sw, [sw]() { sw->zoomBy(1.5); });
 -        connect(panel, &SpectrumOverlayPanel::zoomIn, sw, [sw]() { sw->zoomBy(1.0 / 1.5); });
--        // P1 changes the radio-wide rate asynchronously; ignore wheel repeats
--        // until that request completes. P2 commits on the target stream.
--        connect(sw, &SpectrumWidget::manualZoomOutRequested, panel, [this, panId, panel] {
--            if (AppSettings::instance().value(QStringLiteral("Display/MaxRateOnZoomOut"),
--                                              QStringLiteral("False")).toString() != QStringLiteral("True")) { return; }
--            auto* slice = sliceForPan(panId);
--            if (!slice || !m_radioModel->ownsLocalDsp() || m_radioModel->isTransmitting()
--                || panel->property("zoomOutRatePending").toBool()) {
--                return;
--            }
--            const auto rates = m_radioModel->allowedStreamSampleRates();
--            const int stream = slice->streamIndex();
--            const int current = m_radioModel->streamSampleRateHz(stream);
--            if (rates.isEmpty() || current <= 0) { return; }
--            const int highest = *std::max_element(rates.cbegin(), rates.cend());
--            if (highest <= current) { return; }
--            const bool radioWide = m_radioModel->sampleRateIsRadioWide();
--            if (radioWide) { panel->setProperty("zoomOutRatePending", true); }
--            if (!m_radioModel->setStreamSampleRate(stream, highest) && radioWide) {
--                panel->setProperty("zoomOutRatePending", false);
--            }
--        });
--        connect(m_radioModel, &RadioModel::sampleRateChangeFinished, panel,
--                [this, panel, sw, panId](int, bool ok) {
--            const bool wasPending = panel->property("zoomOutRatePending").toBool();
--            panel->setProperty("zoomOutRatePending", false);
--            if (ok && wasPending && sw->zoomPreset() == SpectrumWidget::ZoomPreset::Band) {
--                QTimer::singleShot(0, panel, [this, sw, panId] {
--                    updateBandZoom(sw, sliceForPan(panId), true);
--                });
--            }
--        });
 -        connect(panel, &SpectrumOverlayPanel::zoomSegment, sw, &SpectrumWidget::zoomToSegment);
 -        connect(panel, &SpectrumOverlayPanel::zoomBand, sw, &SpectrumWidget::zoomToBand);
--
--        // B belongs to the pan. Transfer its temporary limit on selection or
--        // handoff without retuning either slice. A remote window limits its
--        // own edits on the mirror, whose applyStationFrequency bypasses this
--        // limit. Only updateBandZoom can change the local rate or DDC.
--        const auto syncBandLimit = [this, panId, sw, applet] {
--            if (m_shuttingDown || m_panStack->spectrum(panId) != sw) { return; }
--            if (auto previous = m_bandViewTargets.take(panId)) {
--                previous->setBandViewTuning(false);
--            }
--            if (sw->zoomPreset() != SpectrumWidget::ZoomPreset::Band) { return; }
--            const int id = applet->activeSliceIndex();
--            SliceModel* slice = m_radioModel->sliceById(id);
--            if (!slice || !windowControlsSlice(id) || markerOnlyPlacement(id)) { return; }
--            const auto& manager = m_radioModel->bandPlanManager();
--            if (!manager.bandViewEdgesHz(slice->frequency())) { return; }
--            const int rate = m_radioModel->ownsLocalDsp()
--                ? m_radioModel->streamSampleRateHz(slice->streamIndex())
--                : static_cast<int>(sw->sampleRate());
--            const auto view = manager.bandView(slice->frequency(), rate);
--            slice->setBandViewTuning(true, view && !view->wholeBand);
--            m_bandViewTargets.insert(panId, slice);
--        };
--        connect(applet, &PanadapterApplet::activeSliceChanged, panel, syncBandLimit);
--        connect(this, &MainWindow::sliceAccessChanged, panel, syncBandLimit);
--        connect(this, &MainWindow::desktopHostingChanged, panel, syncBandLimit);
--        if (auto* ownership = m_radioModel->sliceOwnership()) {
--            connect(ownership, &SliceOwnership::markChanged, panel, syncBandLimit);
--        }
--        connect(sw, &SpectrumWidget::zoomPresetChanged, panel,
--                [this, panId, sw, syncBandLimit]() {
--            if (m_shuttingDown) { return; }
--            auto* slice = sliceForPan(panId);
--            const bool active = sw->zoomPreset() == SpectrumWidget::ZoomPreset::Band;
--            auto& settings = AppSettings::instance();
--            if (slice) {
--                settings.setValue(bandZoomSettingsKey(panId, slice->frequency()), active);
--                settings.save();
--            }
--            syncBandLimit();
--            if (active) { updateBandZoom(sw, slice, true); }
--        });
 -
 -        // Band clicks act on this pan's active slice rather than the globally
 -        // active one, for the same reason (#118 fixed the mode-vs-frequency
@@ -11103,8 +10722,7 @@ index cfebe50d3..d0ae58ac8 100644
 -        // RF window at twice MaxFilterWidth (console.cs:13221 = 10000 Hz).
 -        constexpr double kMiniRxSpanHz = 20'000.0;
 -        constexpr int kMiniPixels = FilterDisplayItem::kSpectrumPixels;
--        constexpr qint64 kMiniFrameNs = 1'000'000'000LL / 30;
--        constexpr qint64 kJitterNs = kMiniFrameNs / 20;
+-        constexpr int kMiniFramePeriodMs = 1000 / 30;
 -        for (auto& [sliceId, producer] : m_miniProducers) {
 -            SliceModel* slice = producer->slice;
 -            if (!slice || slice->streamIndex() != streamIndex
@@ -11174,14 +10792,8 @@ index cfebe50d3..d0ae58ac8 100644
 -                producer->streamEpoch = slice->streamEpoch();
 -                producer->binCount = binsLinear.size();
 -            }
--            // Keep a 30 Hz schedule across slightly early callbacks. Restarting a
--            // stopwatch every frame can turn a 32 ms / 35 ms pair into 15 Hz.
--            if (!producer->cadence.isValid()) {
--                producer->cadence.start();
--                producer->nextTraceNs = 0;
--            }
--            const qint64 nowNs = producer->cadence.nsecsElapsed();
--            if (nowNs + kJitterNs < producer->nextTraceNs) { continue; }
+-            if (producer->cadence.isValid()
+-                && producer->cadence.elapsed() < kMiniFramePeriodMs) { continue; }
 -            const auto [firstBin, lastBin] = SpectrumReducer::visibleBinRange(
 -                binsLinear.size(), config);
 -            if (lastBin < firstBin) {
@@ -11193,15 +10805,12 @@ index cfebe50d3..d0ae58ac8 100644
 -            QVector<float> trace;
 -            QVector<float> waterfall;
 -            producer->trace.reduce(binsLinear, windowEnb, dbmOffset, trace);
--            if (!producer->items.isEmpty()) {
--                producer->waterfall.reduce(binsLinear, windowEnb, dbmOffset, waterfall);
--            }
--            if (trace.size() != kMiniPixels || (!producer->items.isEmpty() && waterfall.size() != kMiniPixels)) {
+-            producer->waterfall.reduce(binsLinear, windowEnb, dbmOffset, waterfall);
+-            if (trace.size() != kMiniPixels || waterfall.size() != kMiniPixels) {
 -                clearMiniSlice(sliceId);
 -                continue;
 -            }
--            producer->nextTraceNs = (nowNs >= producer->nextTraceNs + kMiniFrameNs
--                ? nowNs : producer->nextTraceNs) + kMiniFrameNs;
+-            producer->cadence.restart();
 -            presentMiniFrame(sliceId, trace, waterfall, centreHz,
 -                             kMiniRxSpanHz, false, true);
 -        }
@@ -11231,13 +10840,6 @@ index cfebe50d3..d0ae58ac8 100644
 -        // one's frames are another band's, and against this pan's one DDC
 -        // center they would alternate with its own, frame by frame.
 -        if (!panShowsStream(panId, streamIndex)) { continue; }
--        // Pan container plan phase 3 (decision D4): a pan shown nowhere
--        // takes no frames, so its reduction thread rests. The stream's
--        // engine keeps running: auto-AGC, the noise floor, Max Bin and the
--        // mini filter displays are fed from it above, not through a pan.
--        // isPanShown turns false only after the stack's hidden grace, so a
--        // float, dock or container move never starves a pan.
--        if (!m_panStack->isPanShown(panId)) { continue; }
 -        if (SpectrumWidget* sw = m_panStack->spectrum(panId)) {
 -            // R-R3-46 / R-R3-11: the receive offset of this stream's ADC
 -            // (unchanged values return early in setStationCalOffsetDb).
@@ -11566,7 +11168,7 @@ index cfebe50d3..d0ae58ac8 100644
 -        if (m_clarityRegistry) { m_clarityRegistry->retirePan(panId); }
 -        if (m_panModels) { m_panModels->retire(panId); }
 -        m_topology.unsubscribe(panId);
--        if (m_moxDisplay && m_moxDisplay->keyedPanId() == panId) {
+-        if (m_psForm && m_moxDisplay && m_moxDisplay->keyedPanId() == panId) {
 -            refreshImdMeasurementForwarding();
 -        }
 -    });
@@ -11860,7 +11462,6 @@ index cfebe50d3..d0ae58ac8 100644
 -
 -    // Zoom slider bar below spectrum
 -    auto* zoomBar = new QSlider(Qt::Horizontal, m_panColumn);
--    zoomBar->setObjectName(QStringLiteral("panZoomBar"));
 -    zoomBar->setRange(1, 768);
 -    zoomBar->setValue(768);
 -    zoomBar->setFixedHeight(20);
@@ -11938,16 +11539,6 @@ index cfebe50d3..d0ae58ac8 100644
 -        }
 -        m_controllerHost->setStateFeed(feed);
 -        m_deckLink = std::make_unique<DeckLink>(m_hotKeyDispatcher.get(), feed);
--        const auto updateDeckPlugin = [this](DeviceId id, bool enabled) {
--            if (id == DeviceId::StreamDeckPlus) {
--                m_deckLink->setPluginAllowed(QStringLiteral("elgato"), enabled);
--            } else if (id == DeviceId::UlanziDial) {
--                m_deckLink->setPluginAllowed(QStringLiteral("ulanzi"), enabled);
--            }
--        };
--        connect(m_controllerHost.get(), &ControllerHost::deviceEnabledChanged, m_deckLink.get(), updateDeckPlugin);
--        updateDeckPlugin(DeviceId::StreamDeckPlus, m_controllerHost->deviceEnabled(DeviceId::StreamDeckPlus));
--        updateDeckPlugin(DeviceId::UlanziDial, m_controllerHost->deviceEnabled(DeviceId::UlanziDial));
 -        connect(m_deckLink.get(), &DeckLink::elgatoConnectionChanged, m_controllerHost.get(),
 -                &ControllerHost::setStreamDeckClaimedByPlugin);
 -        connect(m_deckLink.get(), &DeckLink::ulanziConnectionChanged, m_controllerHost.get(),
@@ -12194,19 +11785,7 @@ index cfebe50d3..d0ae58ac8 100644
 -            return desktopOwnsTransmit() && m_radioModel->transmitModel().isTune();
 -        };
 -        hooks.requestDesktopMox = [this](bool on) { requestDesktopTransmit(false, on); };
--        hooks.requestDesktopTune = [this](bool on) {
--            // Consume the source before the request can emit synchronous
--            // signals. A nested applet or container press is its own intent.
--            if (std::exchange(m_dispatchingPanelTune, false)) {
--                if (on) {
--                    requestDesktopKey(DesktopStationController::Key::PanelTune, true);
--                } else if (m_desktopStationController) {
--                    m_desktopStationController->releasePanelTune();
--                }
--                return;
--            }
--            requestDesktopTransmit(true, on);
--        };
+-        hooks.requestDesktopTune = [this](bool on) { requestDesktopTransmit(true, on); };
 -        // Fix wave (hosting 2-TONE parity): 2TONE asks as MOX does.
 -        hooks.requestDesktopTwoTone = [this](bool on) {
 -            requestDesktopKey(DesktopStationController::Key::TwoTone, on);
@@ -12344,14 +11923,10 @@ index cfebe50d3..d0ae58ac8 100644
 -            [this](int) { watchSlicesForContainers(); });
 -    connect(m_radioModel, &RadioModel::transmittingChanged, this,
 -            [this](bool) {
--        // RemoteMediaController invalidates only the slice whose context changes.
--        if (!m_remoteMedia) {
--            for (const auto& [sliceId, producer] : m_miniProducers) {
--                if (producer->slice == m_radioModel->txBoundSlice() || !producer->txTrace.isEmpty()
--                    || !producer->txWaterfall.isEmpty()) {
--                    clearMiniSlice(sliceId);
--                }
--            }
+-        for (const auto& [sliceId, producer] : m_miniProducers) {
+-            producer->txTrace.clear();
+-            producer->txWaterfall.clear();
+-            clearMiniSlice(sliceId);
 -        }
 -        reconcileMiniDisplays();
 -    });
@@ -13034,24 +12609,6 @@ index cfebe50d3..d0ae58ac8 100644
 -    // connect, and the rest are built on demand as the allocator claims
 -    // their DDCs (see the streamCentreChanged handler below).
 -    m_fftEnginePool = new FftEnginePool(this);
--    if (m_radioModel) {
--        connect(m_radioModel->spectrumFeedHold(), &SpectrumFeedHold::diversitySourceChanged,
--                m_fftEnginePool, &FftEnginePool::resetStreamInput);
--        connect(m_radioModel->spectrumFeedHold(), &SpectrumFeedHold::diversitySourceChanged,
--                this, [this](int stream) {
--            // A frame already handed to a pan is past the pool's purge.
--            if (!m_radioModel || !m_panStack || !m_radioModel->fftRouter()) { return; }
--            for (const QString& panId : m_radioModel->fftRouter()->pansForReceiver(stream)) {
--                if (!panShowsStream(panId, stream)
--                    || (m_moxDisplay && panId == m_moxDisplay->transmitPanId())) {
--                    continue;
--                }
--                if (SpectrumWidget* sw = m_panStack->spectrum(panId)) {
--                    sw->resetLocalSpectrumInput();
--                }
--            }
--        });
--    }
 -    ensureStreamWired(0);
 -    traceUi("after wiring initial stream");
 -
@@ -13211,14 +12768,13 @@ index cfebe50d3..d0ae58ac8 100644
 -                if (it == m_miniProducers.end() || it->second->slice != slice) { return; }
 -                MiniProducer& producer = *it->second;
 -                (waterfall ? producer.txWaterfall : producer.txTrace) = dbm;
--                if (producer.txTrace.size() != FilterDisplayItem::kSpectrumPixels
--                    || (waterfall && producer.txWaterfall.size() != FilterDisplayItem::kSpectrumPixels)) {
+-                if (producer.txTrace.size() != 1024 || producer.txWaterfall.size() != 1024) {
 -                    return;
 -                }
 -                const TxDisplayView view = feed->miniView();
 -                presentMiniFrame(slice->sliceIndex(), producer.txTrace,
 -                                 producer.txWaterfall, view.centreHz(),
--                                 view.spanHz(), true, waterfall, !waterfall);
+-                                 view.spanHz(), true, waterfall);
 -            };
 -            connect(feed, &TxDisplayFeed::miniTraceReady, this,
 -                    [showMiniTx](const QVector<float>& dbm) { showMiniTx(dbm, false); });
@@ -13250,7 +12806,6 @@ index cfebe50d3..d0ae58ac8 100644
 -    // which pan shows the stream (see m_streamWindows in the header).
 -    connect(m_radioModel, &RadioModel::streamCentreChanged, this,
 -            [this](int streamIndex, double centreHz, int sampleRateHz) {
--        const bool rateChanged = m_streamWindows.value(streamIndex).sampleRateHz != sampleRateHz;
 -        m_streamWindows.insert(streamIndex, StreamWindow{centreHz, sampleRateHz});
 -        // This signal is emitted exactly when the allocator claims or moves
 -        // a DDC, which is the only way a stream starts producing I/Q, so it
@@ -13268,20 +12823,6 @@ index cfebe50d3..d0ae58ac8 100644
 -                    // merely carries it for another slice stays put.
 -                    if (!panShowsStream(panId, streamIndex)) { continue; }
 -                    applyStreamWindowToPan(panId, streamIndex);
--                    if (rateChanged) {
--                        QTimer::singleShot(0, this, [this, panId, streamIndex] {
--                            auto* slice = sliceForPan(panId);
--                            if (slice && slice->streamIndex() == streamIndex) {
--                                auto* host = spectrumForSlice(slice);
--                                if (host && (host->zoomPreset() == SpectrumWidget::ZoomPreset::Band
--                                             || slice == activeSliceForWindow())) {
--                                    showRxSampleRate(statusBar(),
--                                                     m_radioModel->streamSampleRateHz(streamIndex));
--                                }
--                                updateBandZoom(host, slice, false);
--                            }
--                        });
--                    }
 -                }
 -            }
 -        }
@@ -13630,12 +13171,6 @@ index cfebe50d3..d0ae58ac8 100644
 -        // A remote window's refusal is the Core's text; shown in user words.
 -        showToast(OperatorReasonText::forDisplay(reason), ToastSeverity::Warning, 4000);
 -    });
--    // Setup > General > New Slice names a band no receiver could be given
--    // to. The slice opened on the band the operator is on; this says why.
--    connect(m_radioModel, &RadioModel::newSliceBandNotUsed, this,
--            [this](int, const QString& reason) {
--        showToast(OperatorReasonText::forDisplay(reason), ToastSeverity::Info, 4000);
--    });
 -    // R-R3-34: a local window (no Core) closes slices a smaller board cannot
 -    // host when it connects (RadioModel::closeSlicesPastChannelLimit) and
 -    // says so on the receive-layout restore status. A remote window toasts
@@ -13676,12 +13211,6 @@ index cfebe50d3..d0ae58ac8 100644
 -            showToast(OperatorReasonText::forDisplay(reason), ToastSeverity::Warning, 4000);
 -        }
 -    });
--    // Zero beat (step 4): a refusal the Core sends after the press (the
--    // zeroBeat verb's result) is shown as the press's own refusal is
--    // (showContainerButtonReason). A search that finds no peak shows nothing,
--    // as Thetis's btnZeroBeat_Click (console.cs:36095-36182 [v2.10.3.15]).
--    connect(m_radioModel, &RadioModel::zeroBeatRefused, this,
--            [this](const QString& reason) { showContainerButtonReason(reason); });
 -
 -    // Phase 3F Sub-Epic I closeout, defect F4.
 -    //
@@ -13820,10 +13349,6 @@ index cfebe50d3..d0ae58ac8 100644
 -    if (MoxController* mox = m_radioModel->moxController()) {
 -        connect(mox, &MoxController::moxStateChanged, this,
 -                [this](bool) { if (desktopHosting()) { refreshDesktopFlags(); } });
--        // A program's refused key: once the radio keys, its notice goes.
--        connect(mox, &MoxController::moxStateChanged, this, [this](bool on) {
--            if (on) { closeProgramTransmitRefusal(); }
--        });
 -    }
 -
 -    // Same fan-out for the selected slice, which colours the markers on the
@@ -15365,8 +14890,6 @@ index cfebe50d3..d0ae58ac8 100644
 -        // container can hold the monitor controls (or any other row) on
 -        // their own.  The applet's own panel is unchanged.
 -        registerTxSectionContent(*registry, m_txApplet);
--        registerWaveNode(*registry, m_radioModel);
--        registerHfAutoMeter(*registry, m_radioModel->findChild<HfAutoMonitor*>());
 -        // The RX applet's jobs as independent container content. The
 -        // applet's own panel is unchanged.
 -        registerRxSectionContent(*registry, m_rxApplet);
@@ -15374,32 +14897,6 @@ index cfebe50d3..d0ae58ac8 100644
 -        // The copy hides each row, and the Phone and CW buttons, from its
 -        // entry, and opens on the page that entry names.
 -        registerPhoneCwSectionContent(*registry, m_phoneCwApplet);
--        // Pan container plan phase 1: a panadapter as container content.
--        // The item borrows the live pan from m_panStack, which keeps owning
--        // it (docs/architecture/2026-12-04-pan-container-workspace-plan.md).
--        PanadapterContent::registerContent(*registry, m_panStack);
--        // A copy of the PureSignal Bench (Tools > PureSignal) in a
--        // container. Each item builds its own embedded PsForm; the window
--        // is unchanged.
--        PureSignalBenchContent::LiveFactory bench;
--        if (m_radioModel) {
--            bench = [this](QWidget* parent) -> QWidget* {
--                PureSignal* coordinator = m_radioModel ? m_radioModel->pureSignal() : nullptr;
--                auto* form = new PsForm(m_radioModel, coordinator, parent,
--                                        PsForm::Presentation::Embedded);
--                connect(form, &PsForm::showTwoToneMeasurementsChanged,
--                        this, &MainWindow::setImdMeasurementsShown);
--                m_embeddedPsForms.append(form);
--                wireImdMeasurementForwarding();
--                refreshImdMeasurementForwarding();
--                return form;
--            };
--        }
--        PureSignalBenchContent::registerContent(*registry, std::move(bench));
--        // Roundtable controls takes the operator's button colours, like the
--        // TX Keying, VOX and Chain items (ButtonColours).
--        registry->declareProperties(QStringLiteral("applet:roundtable_controls"), ButtonColours::properties());
--        registry->setButtonColoured(QStringLiteral("applet:roundtable_controls"));
 -    }
 -    runtimeBatch.reset();
 -    if (auto* host = m_containerManager->contentHost(c0->id())) { host->setBannerMenu(m_bannerAppletsMenu); }
@@ -15429,39 +14926,6 @@ index cfebe50d3..d0ae58ac8 100644
 -    connect(m_workspaceProfiles, &WorkspaceProfiles::profileError, this, [this](const QString& error) {
 -        showToast(tr("Workspace profile: %1").arg(error), ToastSeverity::Warning, 6000);
 -    });
--    // The Roundtable inspector shows the size the new workspace keeps.
--    connect(m_workspaceProfiles, &WorkspaceProfiles::activeChanged, this, [this](const QString& id) {
--        if (m_roundtablePeek) { m_roundtablePeek->setScaleWorkspace(id); }
--    });
--    // Copy to Workspace: every profile but the one on screen.
--    m_containerManager->setCopyTargets([profiles = QPointer<WorkspaceProfiles>(m_workspaceProfiles)] {
--        QVector<std::pair<QString, QString>> targets;
--        if (!profiles) {
--            return targets;
--        }
--        for (const QString& id : profiles->ids()) {
--            if (id != profiles->activeId()) {
--                targets.append({id, profiles->name(id)});
--            }
--        }
--        return targets;
--    });
--    connect(m_containerManager, &ContainerManager::copyToWorkspaceRequested, this,
--            [this](const QString& containerId, const QString& profileId) {
--                const auto result = m_workspaceProfiles->copyContainerTo(containerId, profileId);
--                if (!result.ok()) {
--                    // profileError has shown the reason.
--                    return;
--                }
--                const QString name = m_workspaceProfiles->name(profileId);
--                if (result.skipped.isEmpty()) {
--                    showToast(tr("Copied to %1").arg(name), ToastSeverity::Info, 3000);
--                } else {
--                    showToast(tr("Copied to %1, without %2: that workspace already shows it")
--                                  .arg(name, result.skipped.join(QStringLiteral(", "))),
--                              ToastSeverity::Warning, 6000);
--                }
--            });
 -    // The rail rests as the active badge just left of the centre title
 -    // and fans out on hover, click or Tab. The title label is found by
 -    // its text: TitleBar has no accessor for it.
@@ -15995,38 +15459,6 @@ index cfebe50d3..d0ae58ac8 100644
 -        bandPlanEdgesAction->setChecked(SpectrumWidget::showBandPlanEdges());
 -    });
 -    connect(bandPlanEdgesAction, &QAction::triggered, this, &SpectrumWidget::setShowBandPlanEdges);
--    // General > Navigation is still gated. Offer the implemented tuning
--    // preference alongside the other per-desktop pan controls.
--    auto* snapTune = viewMenu->addAction(tr("Snap click-tune to step"));
--    snapTune->setCheckable(true);
--    const auto refreshSnap = [snapTune] {
--        snapTune->setChecked(AppSettings::instance().value(QStringLiteral("SnapClickTuneToStep"),
--                                                         QStringLiteral("True")).toBool());
--    };
--    refreshSnap();
--    connect(viewMenu, &QMenu::aboutToShow, snapTune, refreshSnap);
--    connect(snapTune, &QAction::triggered, this, [](bool on) {
--        AppSettings::instance().setValue(QStringLiteral("SnapClickTuneToStep"),
--                                         on ? QStringLiteral("True") : QStringLiteral("False"));
--    });
--    auto* maxRate = viewMenu->addAction(tr("Use highest sample rate on manual zoom out"));
--    maxRate->setCheckable(true);
--    maxRate->setChecked(AppSettings::instance().value(QStringLiteral("Display/MaxRateOnZoomOut"),
--                                                      QStringLiteral("False")).toString() == QStringLiteral("True"));
--    connect(maxRate, &QAction::triggered, this, [](bool enabled) {
--        AppSettings::instance().setValue(QStringLiteral("Display/MaxRateOnZoomOut"),
--                                         enabled ? QStringLiteral("True") : QStringLiteral("False"));
--    });
--    auto* limitBandPlanTuning = viewMenu->addAction(tr("Limit Tuning to Band Plan Edges"));
--    limitBandPlanTuning->setCheckable(true);
--    const auto refreshBandPlanTuning = [limitBandPlanTuning] {
--        limitBandPlanTuning->setChecked(BandPlanManager::limitTuning());
--        limitBandPlanTuning->setEnabled(BandPlanManager::showEdges());
--    };
--    refreshBandPlanTuning();
--    connect(viewMenu, &QMenu::aboutToShow, limitBandPlanTuning, refreshBandPlanTuning);
--    connect(bandPlanEdgesAction, &QAction::triggered, limitBandPlanTuning, refreshBandPlanTuning);
--    connect(limitBandPlanTuning, &QAction::triggered, this, &BandPlanManager::setLimitTuning);
 -
 -    // 2026-05-26 KG4VCF perf instrumentation: toggle the in-spectrum
 -    // perf overlay (paint/gap/fft/overlay timings + audio underruns
@@ -16531,12 +15963,7 @@ index cfebe50d3..d0ae58ac8 100644
 -            {
 -                // A refusal is shown in the box below, not also as a toast.
 -                const ContainerManager::RefusalShownByCaller boxShowsRefusal(*m_containerManager);
--                // On a blank canvas (main pan area off) a new container is
--                // placed free on the canvas; otherwise a window, as before.
--                const DockMode mode = m_containerManager->workspaceStore()
--                        && !m_containerManager->panAreaShown()
--                    ? DockMode::OverlayDocked : DockMode::Floating;
--                c = m_containerManager->createContainer(1, mode);
+-                c = m_containerManager->createContainer(1, DockMode::Floating);
 -            }
 -            if (!c) {
 -                // A refused save otherwise shows only as a toast that floating
@@ -16559,9 +15986,6 @@ index cfebe50d3..d0ae58ac8 100644
 -            // Owned by ScopedChildWidget: freed once even if the parent dies in exec().
 -            ScopedChildWidget<ContainerSettingsDialog> dialogOwner(c, this, m_containerManager);
 -            ContainerSettingsDialog& dialog = *dialogOwner.get();
--            if (c->isOverlayDocked()) {
--                dialog.fitOnFirstApply(c->id());
--            }
 -            const int result = dialog.exec();
 -            // The parent may have died in exec() and taken the dialog with it.
 -            if (!dialogOwner) { return; }
@@ -16614,15 +16038,6 @@ index cfebe50d3..d0ae58ac8 100644
 -            QSignalBlocker block(arrangeAction);
 -            arrangeAction->setChecked(on);
 -        });
--        QAction* tidyAction = containersMenu->addAction(tr("Tidy Canvas"));
--        tidyAction->setObjectName(QStringLiteral("containersTidyCanvas"));
--        tidyAction->setToolTip(tr("Fit visible free panels on this canvas. Docked panels and separate windows stay in place."));
--        connect(tidyAction, &QAction::triggered, this, [this]() {
--            if (!m_containerManager->tidyCanvas()) {
--                showToast(tr("Canvas unchanged. Make more room or finish arranging panels and try again."),
--                          ToastSeverity::Warning, 5000);
--            }
--        });
 -        // Optional 8 px alignment for free and floating containers.
 -        QAction* gridAction = containersMenu->addAction(QStringLiteral("Align to 8 px &Grid"));
 -        gridAction->setObjectName(QStringLiteral("containersAlignToGrid"));
@@ -16635,92 +16050,6 @@ index cfebe50d3..d0ae58ac8 100644
 -            QSignalBlocker block(gridAction);
 -            gridAction->setChecked(on);
 -        });
--        // Pan container plan phase 2: the console's own pan stack can be
--        // switched off per workspace. Its column stays as an empty canvas
--        // for free containers, and a pan can still be shown in a container
--        // (the Panadapter item). Pans left in the hidden stack count as
--        // shown nowhere, so phase 3 rests them.
--        QAction* panAreaAction = containersMenu->addAction(QStringLiteral("Show Main &Pan Area"));
--        panAreaAction->setObjectName(QStringLiteral("containersShowMainPanArea"));
--        panAreaAction->setCheckable(true);
--        panAreaAction->setToolTip(QStringLiteral(
--            "Off: the main window keeps no panadapters of its own. Add a Panadapter item to a "
--            "container to show one. Saved with the workspace profile."));
--        const auto applyPanArea = [this, panAreaAction](bool shown) {
--            {
--                QSignalBlocker block(panAreaAction);
--                panAreaAction->setChecked(shown);
--            }
--            if (m_panStack) { m_panStack->setVisible(shown); }
--            // The zoom slider sits under the stack in the same column and
--            // zooms the active pan there. Left alone it was the column's
--            // only item and floated in the middle of the empty canvas.
--            if (m_zoomBar) { m_zoomBar->setVisible(shown); }
--        };
--        applyPanArea(m_containerManager->panAreaShown());
--        connect(panAreaAction, &QAction::toggled, m_containerManager, &ContainerManager::setPanAreaShown);
--        connect(m_containerManager, &ContainerManager::panAreaShownChanged, this, applyPanArea);
--        // A Blank Canvas lets the Roundtable inspector leave its pan; switching to or
--        // from one rebuilds it where it now belongs.
--        connect(m_containerManager, &ContainerManager::panAreaShownChanged, this,
--                &MainWindow::rehomeRoundtablePeek, Qt::QueuedConnection);
--        // The canvas's colour, per workspace: what shows behind free
--        // containers where the main pan area is (Blank Canvas, or Show Main
--        // Pan Area off). With the pans shown they cover it.
--        QAction* canvasColorAction = containersMenu->addAction(
--            QStringLiteral("Canvas &Background Colour\u2026"));
--        canvasColorAction->setObjectName(QStringLiteral("containersCanvasColor"));
--        canvasColorAction->setToolTip(QStringLiteral(
--            "The colour behind your containers where the main pan area is, when it is off. "
--            "Saved with the workspace profile."));
--        QAction* canvasDefaultAction = containersMenu->addAction(
--            QStringLiteral("Default Canvas Background"));
--        canvasDefaultAction->setObjectName(QStringLiteral("containersCanvasColorDefault"));
--        const auto applyCanvasColor = [this, canvasDefaultAction](const QColor& color) {
--            canvasDefaultAction->setEnabled(color.isValid());
--            if (!m_panColumn) { return; }
--            // A style-sheet rule, not a palette: the window is styled by
--            // style sheets, and re-polishing during startup put back the
--            // palette the column had before, so a colour set by palette was
--            // lost on every launch (bench report 2026-12-05). The rule names
--            // the column alone, so its children keep their own look.
--            m_panColumn->setAttribute(Qt::WA_StyledBackground, color.isValid());
--            m_panColumn->setStyleSheet(color.isValid()
--                ? QStringLiteral("QWidget#panColumn { background: %1; }")
--                      .arg(color.name(QColor::HexRgb))
--                : QString());
--        };
--        applyCanvasColor(m_containerManager->canvasColor());
--        connect(canvasColorAction, &QAction::triggered, this, [this]() {
--            const QColor current = m_containerManager->canvasColor();
--            // Qt's own dialog, not the macOS colour panel: the panel works in
--            // the display's colour space and handed back a converted --
--            // lighter -- colour each time it was opened on the current one
--            // (bench report 2026-12-05). The display pill's swatch already
--            // avoids it for the same kind of reason.
--            const QColor chosen = QColorDialog::getColor(
--                current.isValid() ? current : QColor(Style::kAppBg), this,
--                QStringLiteral("Canvas Background Colour"), QColorDialog::DontUseNativeDialog);
--            if (chosen.isValid()) { m_containerManager->setCanvasColor(chosen); }
--        });
--        connect(canvasDefaultAction, &QAction::triggered, m_containerManager,
--                [this]() { m_containerManager->setCanvasColor(QColor()); });
--        connect(m_containerManager, &ContainerManager::canvasColorChanged, this, applyCanvasColor);
--        // Scale to Window, per workspace (JJ, 2026-12-10): the free
--        // containers grow and shrink with the window, proportions kept.
--        QAction* scaleAction = containersMenu->addAction(QStringLiteral("&Scale Canvas to Window"));
--        scaleAction->setObjectName(QStringLiteral("containersCanvasScaleToWindow"));
--        scaleAction->setCheckable(true);
--        scaleAction->setToolTip(QStringLiteral(
--            "On: your free containers grow and shrink with the window, keeping the layout's "
--            "proportions (down to half size). Saved with the workspace profile."));
--        const auto applyScale = [scaleAction](bool on) {
--            QSignalBlocker block(scaleAction);
--            scaleAction->setChecked(on);
--        };
--        applyScale(m_containerManager->canvasScaleToWindow());
--        connect(scaleAction, &QAction::toggled, m_containerManager, &ContainerManager::setCanvasScaleToWindow);
--        connect(m_containerManager, &ContainerManager::canvasScaleToWindowChanged, this, applyScale);
 -        // Named arrangements: switch, save and share them.
 -        QAction* profilesAction = containersMenu->addAction(QStringLiteral("Manage Workspace &Profiles\u2026"));
 -        profilesAction->setObjectName(QStringLiteral("containersManageProfiles"));
@@ -16830,21 +16159,6 @@ index cfebe50d3..d0ae58ac8 100644
 -
 -    toolsMenu->addSeparator();
 -
--    registerAudioTools(toolsMenu, m_radioModel, this, {
--        [this] { return windowRxSlice(); },
--        [this](const SliceModel* slice) {
--            const int id = slice->sliceIndex();
--            return m_radioModel && m_radioModel->sliceById(id) == slice && windowControlsSlice(id);
--        },
--        [this](QObject* context, std::function<void()> changed) {
--            connect(this, &MainWindow::desktopHostingChanged, context, changed);
--            connect(this, &MainWindow::sliceAccessChanged, context, changed);
--            if (auto* ownership = m_radioModel->sliceOwnership()) {
--                connect(ownership, &SliceOwnership::markChanged, context, changed);
--            }
--        }
--    });
--    registerHfAutoTools(toolsMenu, m_radioModel->findChild<HfAutoMonitor*>(), this);
 -    // TX Equalizer: modeless singleton dialog (Phase 3M-3a-i Batch 3 A.1).
 -    {
 -        QAction* txEqAction = toolsMenu->addAction(QStringLiteral("TX &Equalizer..."));
@@ -16856,11 +16170,7 @@ index cfebe50d3..d0ae58ac8 100644
 -            // R-R3-49 (parity Task 4): opens in a remote window too; the
 -            // dialog greys itself with the reason while the Core cannot
 -            // take a change (TxEqDialog::setSettingsPermitted).
--            QWidget* owner = m_txApplet;
--            if (!owner) {
--                owner = this;
--            }
--            TxEqDialog* dlg = TxEqDialog::instance(m_radioModel, owner);
+-            TxEqDialog* dlg = TxEqDialog::instance(m_radioModel, this);
 -            dlg->show();
 -            dlg->raise();
 -            dlg->activateWindow();
@@ -17735,15 +17045,6 @@ index cfebe50d3..d0ae58ac8 100644
 -        // branch). The label formatting respects
 -        // PaTempUnitNotifier::currentUnit().
 -        const RadioModel::PaReadings readings = m_radioModel->paReadings();
--        // PA amps only for a radio with home-built (DIY) sensors turned on
--        // (RadioModel::paRowAmps); a radio that reports its own PA current
--        // keeps its row as it was (JJ, 2026-12-06).
--        const std::optional<double> amps = m_radioModel->paRowAmps();
--        if (amps && showVolts) {
--            m_systemTile->setPaCurrent(*amps);
--        } else {
--            m_systemTile->clearPaCurrent();
--        }
 -        if (readings.paTemperatureCelsius) {
 -            m_systemTile->setPaTempCelsius(*readings.paTemperatureCelsius);
 -        } else {
@@ -18189,16 +17490,6 @@ index cfebe50d3..d0ae58ac8 100644
 -    // add a showMessage here, it will blank this entire bar. Use
 -    // showToast().
 -    sb->addWidget(barWidget, 1);
--
--    // Keep the receiver indicators visible while showing the confirmed rate.
--    auto* rateNotice = new QLabel(sb);
--    rateNotice->setObjectName(QStringLiteral("rxSampleRateNotice"));
--    rateNotice->setContentsMargins(6, 0, 6, 0);
--    sb->addPermanentWidget(rateNotice);
--    rateNotice->hide();
--    auto* rateNoticeTimer = new QTimer(rateNotice);
--    rateNoticeTimer->setSingleShot(true);
--    connect(rateNoticeTimer, &QTimer::timeout, rateNotice, &QWidget::hide);
 -}
 -
 -// ── Transient notices ────────────────────────────────────────────────────────
@@ -18248,82 +17539,6 @@ index cfebe50d3..d0ae58ac8 100644
 -    toast->show();
 -    restackToasts();
 -    return toast;
--}
--
--bool MainWindow::isProgramTransmitRefusal(const QString& reason) const
--{
--    if (reason == TxRefusals::programNeedsTransmit().text) { return true; }
--    // Another device holds transmit: a remote window knows it from its Core,
--    // a hosting window from its own holder.
--    if (m_stationClient && m_stationClient->transmitHeldElsewhere()
--        && !reason.isEmpty() && reason == m_stationClient->otherHolderReason()) { return true; }
--    const QString hostReason = desktopVoxHolderReason();
--    return !hostReason.isEmpty() && reason == hostReason;
--}
--
--void MainWindow::showProgramTransmitRefusal(const QString& reason, bool raiseToast)
--{
--    // WSJT-X and its kin ask to transmit once a period (15 s for FT8,
--    // 7.5 s for FT4). Each refused ask keeps the notice up this long, so it
--    // stays while the program keeps asking and goes soon after it stops.
--    constexpr int kProgramTxRefusalMs = 40000;
--    if (m_programTxRefusalToast && m_programTxRefusalReason == reason) {
--        m_programTxRefusalToast->refresh(kProgramTxRefusalMs);
--        return;
--    }
--    if (m_programTxRefusalToast) {
--        closeProgramTransmitRefusal();
--        raiseToast = true;
--    }
--    // A repeat within TciServer's quiet time after the operator closed it
--    // does not bring it back at once.
--    if (!raiseToast) { return; }
--    const QString message = reason == TxRefusals::programNeedsTransmit().text
--        ? tr("A program asked to transmit, but nothing is going out because this window "
--             "does not have transmit.")
--        : tr("A program asked to transmit, but nothing is going out because this window "
--             "does not have transmit. %1")
--              .arg(OperatorReasonText::forDisplay(reason));
--    StatusToast* toast = showToast(message, ToastSeverity::Warning, kProgramTxRefusalMs);
--    if (!toast) { return; }
--    m_programTxRefusalToast = toast;
--    m_programTxRefusalReason = reason;
--    const QPointer<MainWindow> self(this);
--    toast->setAction(tr("Take transmit"), [self]() {
--        if (self) { self->takeTransmitForProgram(); }
--    });
--    restackToasts();
--    // The program is usually in front: flash the taskbar button too.
--    QApplication::alert(this);
--}
--
--void MainWindow::takeTransmitForProgram()
--{
--    if (windowHoldsTransmit()) { return; }
--    if (desktopHosting()) {
--        // The TX badge's take: asked first while another device holds it,
--        // at once while nobody does. Nothing keys.
--        const QPointer<MainWindow> self(this);
--        if (m_desktopTakeDialog) { m_desktopTakeDialog->close(); }
--        if (!self || !desktopHosting()) { return; }
--        const QPointer<DesktopStationController> controller(m_desktopStationController);
--        const DesktopStationController::RequestResult result = controller->requestTakeTransmit();
--        if (!self) { return; }
--        handleDesktopTakeResult(result);
--        return;
--    }
--    // The TX applet's Take transmit button's way.
--    if (m_multiDevice) { m_multiDevice->askTakeTransmit(); }
--}
--
--void MainWindow::closeProgramTransmitRefusal()
--{
--    if (m_programTxRefusalToast) {
--        auto* toast = m_programTxRefusalToast.data();
--        m_programTxRefusalToast.clear();
--        m_programTxRefusalReason.clear();
--        toast->close();
--    }
 -}
 -
 -void MainWindow::updateContainerWorkspaceNotice()
@@ -18651,7 +17866,6 @@ index cfebe50d3..d0ae58ac8 100644
 -{
 -    if (m_shuttingDown || !m_containerManager || !m_radioModel) { return; }
 -    std::map<int, QList<QPointer<FilterDisplayItem>>> wanted;
--    std::map<int, QList<QPointer<BandwidthFilterPane>>> panes;
 -    // A live filter display asks for filter, notch and TNF changes; only
 -    // here (live containers) is it armed and heard. Preview copies never
 -    // pass through, so they stay inert.
@@ -18707,18 +17921,6 @@ index cfebe50d3..d0ae58ac8 100644
 -        // A floating form can hide its owner without setting the child's
 -        // explicit hidden flag. isVisible() includes that ancestor state.
 -        if (!container || !container->isVisible()) { continue; }
--        // Share one slice analyzer and one remote subscription with the
--        // Thetis filter. Never reduce the main pan a second time for detail.
--        for (auto* pane : container->findChildren<BandwidthFilterPane*>()) {
--            connect(pane, &BandwidthFilterPane::sourceSliceChanged, this,
--                    &MainWindow::reconcileMiniDisplays, Qt::UniqueConnection);
--            const int id = pane->sourceSlice();
--            if (!pane->isVisible() || id < 0) { continue; }
--            SliceModel* source = m_radioModel->sliceById(id);
--            if (!source || source->streamIndex() < 0) { continue; }
--            panes[id].append(pane);
--            wanted.try_emplace(id);
--        }
 -        for (MeterWidget* meter : contentMeters(container->content())) {
 -            const QVariant routed = meter->property("containerSourceContext");
 -            if (!meter->isVisible()) { continue; }
@@ -18743,9 +17945,6 @@ index cfebe50d3..d0ae58ac8 100644
 -            for (const QPointer<FilterDisplayItem>& item : it->second->items) {
 -                if (item) { item->clearFrame(); }
 -            }
--            for (const auto& pane : it->second->panes) {
--                if (pane && pane->sourceSlice() == it->first) { pane->setMiniTrace({}, 0, 0); }
--            }
 -            it = m_miniProducers.erase(it);
 -        } else {
 -            ++it;
@@ -18769,17 +17968,11 @@ index cfebe50d3..d0ae58ac8 100644
 -            if (former && !items.contains(former)) { former->clearFrame(); }
 -        }
 -        producer->items = items;
--        for (const auto& former : producer->panes) {
--            if (former && former->sourceSlice() == sliceId && !panes[sliceId].contains(former)) {
--                former->setMiniTrace({}, 0, 0);
--            }
--        }
--        producer->panes = panes[sliceId];
 -    }
 -    if (m_remoteMedia) {
 -        QSet<int> slices;
 -        for (const auto& [sliceId, producer] : m_miniProducers) {
--            if (!producer->items.isEmpty() || !producer->panes.isEmpty()) { slices.insert(sliceId); }
+-            if (!producer->items.isEmpty()) { slices.insert(sliceId); }
 -        }
 -        m_remoteMedia->setMiniDisplaySlices(slices);
 -        const bool highResolution = AppSettings::instance().value(
@@ -18787,11 +17980,8 @@ index cfebe50d3..d0ae58ac8 100644
 -            QStringLiteral("False")).toString() == QLatin1String("True");
 -        // A Thetis-look item showing its characteristic needs the response
 -        // too (FilterDisplayItem::paintThetisCharacteristic).
--        QSet<int> responseSlices;
+-        QSet<int> responseSlices = highResolution ? slices : QSet<int>{};
 -        for (const auto& [sliceId, producer] : m_miniProducers) {
--            if (producer->needsPaneResponse() || (highResolution && !producer->items.isEmpty())) {
--                responseSlices.insert(sliceId);
--            }
 -            for (const auto& item : producer->items) {
 -                if (item && item->thetisLook() && item->showCharacteristic()) {
 -                    responseSlices.insert(sliceId);
@@ -18801,8 +17991,7 @@ index cfebe50d3..d0ae58ac8 100644
 -        m_radioModel->setMiniFilterResponseSlices(responseSlices);
 -    } else if (TxDisplayFeed* feed = m_radioModel->txDisplayFeed()) {
 -        const SliceModel* tx = m_radioModel->txBoundSlice();
--        // The same TX analyzer serves visible filter panes and meter items.
--        feed->setLocalMiniDemand(tx && wanted.contains(tx->sliceIndex()));
+-        feed->setLocalMiniDemand(tx && wanted.count(tx->sliceIndex()) != 0);
 -    }
 -}
 -
@@ -18812,9 +18001,6 @@ index cfebe50d3..d0ae58ac8 100644
 -    if (found == m_miniProducers.end()) { return; }
 -    found->second->txTrace.clear();
 -    found->second->txWaterfall.clear();
--    for (const auto& pane : found->second->panes) {
--        if (pane) { pane->setMiniTrace({}, 0, 0); }
--    }
 -    for (const auto& item : found->second->items) {
 -        if (item) { item->clearFrame(); }
 -    }
@@ -18823,57 +18009,12 @@ index cfebe50d3..d0ae58ac8 100644
 -void MainWindow::presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
 -                                  const QVector<float>& waterfallDbm,
 -                                  double centreHz, double spanHz,
--                                  bool transmit, bool advance, bool freshTrace)
+-                                  bool transmit, bool advance)
 -{
 -    auto found = m_miniProducers.find(sliceId);
 -    if (found == m_miniProducers.end() || !m_radioModel) { return; }
 -    SliceModel* slice = m_radioModel->sliceById(sliceId);
 -    if (!slice || found->second->slice != slice) { clearMiniSlice(sliceId); return; }
--    MiniProducer& producer = *found->second;
--    bool highResolution = !producer.items.isEmpty() && AppSettings::instance().value(
--        QStringLiteral("DspOptionsHighResFilterCharacteristics"),
--        QStringLiteral("False")).toString() == QLatin1String("True");
--    highResolution = highResolution || (!transmit && producer.needsPaneResponse());
--    // A Thetis-look item showing its characteristic plots the same response.
--    for (const auto& item : found->second->items) {
--        if (item && item->thetisLook() && item->showCharacteristic()) {
--            highResolution = true;
--        }
--    }
--    if (highResolution && m_radioModel->role() != RadioModel::Role::Remote) {
--        const int taps = m_radioModel->filterResponseTapCount(sliceId);
--        if (!producer.filterCached || producer.responseTaps != taps || producer.filterLow != slice->filterLow()
--            || producer.filterHigh != slice->filterHigh()
--            || producer.sampleRate != slice->sampleRateHz()
--            || producer.dspMode != slice->dspMode()) {
--            producer.filterResponse = {};
--            m_radioModel->filterResponseForStation(sliceId, true,
--                                                  &producer.filterResponse, nullptr);
--            producer.filterLow = slice->filterLow();
--            producer.filterHigh = slice->filterHigh();
--            producer.sampleRate = slice->sampleRateHz();
--            producer.dspMode = slice->dspMode();
--            producer.responseTaps = taps;
--            producer.filterCached = true;
--        }
--    } else if (highResolution) {
--        producer.filterResponse = m_radioModel->miniFilterResponse(sliceId);
--    } else {
--        producer.filterResponse = {};
--        producer.filterCached = false;
--    }
--    for (const auto& pane : producer.panes) {
--        if (!pane || pane->sourceSlice() != sliceId || !pane->isVisible()) { continue; }
--        // A waterfall-only update carries the last trace for a composite meter.
--        // Passing it through again would advance the pane's smoothing twice.
--        if (!freshTrace) { continue; }
--        pane->setMiniTrace(traceDbm, centreHz, spanHz, transmit);
--        if (!transmit && pane->showResponse() && pane->hasMiniTrace()) {
--            const auto& curve = producer.filterResponse;
--            pane->setResponse(curve.magnitudesDb, curve.startHz, curve.stepHz);
--        }
--    }
--    if (producer.items.isEmpty() || waterfallDbm.size() != FilterDisplayItem::kSpectrumPixels) { return; }
 -    const double rxCentre = slice->frequency();
 -    const double txCentre = transmit ? double(m_radioModel->txFrequencyForSlice(slice)) : rxCentre;
 -    const auto& tx = m_radioModel->transmitModel();
@@ -18886,6 +18027,7 @@ index cfebe50d3..d0ae58ac8 100644
 -            }
 -        }
 -    }
+-    MiniProducer& producer = *found->second;
 -    SpectrumWidget* settingsWidget = nullptr;
 -    if (m_panStack) {
 -        for (PanadapterApplet* applet : m_panStack->allApplets()) {
@@ -18915,6 +18057,15 @@ index cfebe50d3..d0ae58ac8 100644
 -        producer.customGradient = picker.colorTable(101);
 -        producer.gradientKey = gradientKey;
 -        producer.gradientTx = transmit;
+-    }
+-    bool highResolution = AppSettings::instance().value(
+-        QStringLiteral("DspOptionsHighResFilterCharacteristics"),
+-        QStringLiteral("False")).toString() == QLatin1String("True");
+-    // A Thetis-look item showing its characteristic plots the same response.
+-    for (const auto& item : found->second->items) {
+-        if (item && item->thetisLook() && item->showCharacteristic()) {
+-            highResolution = true;
+-        }
 -    }
 -    // What the filter display shows and acts on: the slice's filter, mode
 -    // and notches, and TransmitModel's TX filter (Thetis's owning meter
@@ -18963,6 +18114,25 @@ index cfebe50d3..d0ae58ac8 100644
 -    }
 -    if (MicProfileManager* profiles = m_radioModel->micProfileManager()) {
 -        state.txProfileName = profiles->activeProfileName();
+-    }
+-    if (highResolution && m_radioModel->role() != RadioModel::Role::Remote) {
+-        if (!producer.filterCached || producer.filterLow != slice->filterLow()
+-            || producer.filterHigh != slice->filterHigh()
+-            || producer.sampleRate != slice->sampleRateHz()
+-            || producer.dspMode != slice->dspMode()) {
+-            producer.filterResponse = {};
+-            m_radioModel->filterResponseForStation(sliceId, true,
+-                                                  &producer.filterResponse, nullptr);
+-            producer.filterLow = slice->filterLow();
+-            producer.filterHigh = slice->filterHigh();
+-            producer.sampleRate = slice->sampleRateHz();
+-            producer.dspMode = slice->dspMode();
+-            producer.filterCached = true;
+-        }
+-    } else if (highResolution) {
+-        producer.filterResponse = m_radioModel->miniFilterResponse(sliceId);
+-    } else {
+-        producer.filterResponse = {};
 -    }
 -    for (const auto& item : found->second->items) {
 -        if (!item) { continue; }
@@ -20088,7 +19258,6 @@ index cfebe50d3..d0ae58ac8 100644
 -    // guard is needed the way the old m_paVoltLabel check had.
 -    if (!visible) {
 -        m_systemTile->clearPaVolts();
--        m_systemTile->clearPaCurrent();
 -        if (m_chromeBar && m_chromeBarWidget) {
 -            m_chromeBar->setNaturalWidth(m_systemTile,
 -                                         m_systemTile->sizeHint().width());
@@ -21515,7 +20684,6 @@ index cfebe50d3..d0ae58ac8 100644
 -    });
 -    dialog->setControllerHost(m_controllerHost.get());
 -    dialog->setPstRotatorListener(pstRotatorListener());
--    dialog->setAndromedaPanel(m_andromedaPanel.get());
 -    dialog->setDeckLink(m_deckLink.get());
 -    dialog->setReceiverSelector([this] { return activeSliceForWindow(); },
 -                                [this] { return desktopHosting(); });
@@ -23183,11 +22351,11 @@ index cfebe50d3..d0ae58ac8 100644
 -            spectrum->setProperty("ImdOwnerDestructionBound", true);
 -            const QString panId = applet->panId();
 -            connect(spectrum, &QObject::destroyed, this, [this, panId]() {
--                if (m_moxDisplay && m_moxDisplay->keyedPanId() == panId) {
+-                if (m_psForm && m_moxDisplay && m_moxDisplay->keyedPanId() == panId) {
 -                    ImdMeasurementFrame invalid;
 -                    invalid.context.measurementsEnabled = m_moxDisplay->showIMDMeasurements();
 -                    invalid.status = invalid.context.measurementsEnabled ? ImdStatus::WaitingForSpectrum : ImdStatus::Disabled;
--                    for (PsForm* form : allPsForms()) { form->setImdMeasurementFrame(invalid); }
+-                    m_psForm->setImdMeasurementFrame(invalid);
 -                }
 -            });
 -        }
@@ -23201,8 +22369,8 @@ index cfebe50d3..d0ae58ac8 100644
 -    AppSettings::instance().setValue(
 -        QStringLiteral("puresignal/showTwoToneMeasurements"),
 -        shown ? QStringLiteral("True") : QStringLiteral("False"));
--    for (PsForm* form : allPsForms()) {
--        form->setShowTwoToneMeasurements(shown);
+-    if (m_psForm != nullptr) {
+-        m_psForm->setShowTwoToneMeasurements(shown);
 -    }
 -    if (m_moxDisplay != nullptr) {
 -        m_moxDisplay->setShowIMDMeasurements(shown);
@@ -23250,19 +22418,9 @@ index cfebe50d3..d0ae58ac8 100644
 -    if (owner) { owner->queueImdCorrectionEdge(applied); }
 -}
 -
--QVector<PsForm*> MainWindow::allPsForms()
--{
--    QVector<PsForm*> forms;
--    if (m_psForm) { forms.append(m_psForm); }
--    m_embeddedPsForms.removeIf([](const QPointer<PsForm>& form) { return form.isNull(); });
--    for (const QPointer<PsForm>& form : m_embeddedPsForms) { forms.append(form.data()); }
--    return forms;
--}
--
 -void MainWindow::refreshImdMeasurementForwarding()
 -{
--    const QVector<PsForm*> forms = allPsForms();
--    if (forms.isEmpty()) { return; }
+-    if (!m_psForm) { return; }
 -    ImdMeasurementFrame frame;
 -    if (m_moxDisplay) {
 -        frame.context.measurementsEnabled = m_moxDisplay->showIMDMeasurements();
@@ -23277,7 +22435,7 @@ index cfebe50d3..d0ae58ac8 100644
 -        SpectrumWidget* owner = m_panStack ? m_panStack->spectrum(m_moxDisplay->keyedPanId()) : nullptr;
 -        if (owner) { frame = owner->imdMeasurementFrame(); }
 -    }
--    for (PsForm* form : forms) { form->setImdMeasurementFrame(frame); }
+-    m_psForm->setImdMeasurementFrame(frame);
 -}
 -
 -// Phase 3J-2 H1: open the modeless SpotHubDialog.
@@ -23997,21 +23155,23 @@ index cfebe50d3..d0ae58ac8 100644
 -        // has always tested it this way.
 -        RadioConnection* const conn = m_radioModel->connection();
 -
--        // The hardware line shows the model applied to the live connection.
+-        // Board widget top line: show model code ("Saturn") not marketing name
+-        // ("ANAN-G2 (Saturn)") — the marketing name truncates at status-bar widths.
+-        // boardCodeName() returns the HPSDRHW enum label which is short and unambiguous.
 -        {
 -            // With no connection of our own, the station's radioModelName is
 -            // the identity we have. Same source the line below already uses
 -            // for firmware: model state populated by applyStationCapabilities,
 -            // not the connection.
--            const QString modelName = conn != nullptr
--                ? QString::fromLatin1(displayName(m_radioModel->hardwareProfile().model))
+-            const QString code = conn != nullptr
+-                ? QString::fromLatin1(boardCodeName(conn->radioInfo().boardType))
 -                : m_radioModel->model();
 -            // A connection of our own knows the radio's second firmware
 -            // number; without one the model has the station's, where the
 -            // Core sent it.
 -            const QString firmware = conn != nullptr
 -                ? conn->radioInfo().firmwareText() : m_radioModel->firmwareText();
--            m_stationBlock->setHardwareLine(modelName, QStringLiteral("v%1").arg(firmware));
+-            m_stationBlock->setHardwareLine(code, QStringLiteral("v%1").arg(firmware));
 -            // The second row's text (and hence StationBlock's sizeHint)
 -            // just changed (Task A8 fix round 1 finding 4).
 -            if (m_chromeBar && m_chromeBarWidget) {
@@ -24658,13 +23818,6 @@ index cfebe50d3..d0ae58ac8 100644
 -void MainWindow::showVaxFirstRunDialog(AudioEngine* vaxEngine, FirstRunScenario scenario,
 -                                       const QVector<DetectedCable>& payload)
 -{
--#if defined(Q_OS_LINUX)
--    if (scenario == FirstRunScenario::LinuxNative
--        && (!VaxFirstRunDialog::linuxOutputsOpen(vaxEngine)
--            || vaxEngine->linuxBackend() == LinuxAudioBackend::None)) {
--        return;
--    }
--#endif
 -    auto* dlg = new VaxFirstRunDialog(scenario, payload, this);
 -    dlg->setAttribute(Qt::WA_DeleteOnClose);
 -    // R-AUD-03 / R-AUD-06: the lists follow the catalogue while it is open,
@@ -51849,10 +51002,10 @@ index cfebe50d3..d0ae58ac8 100644
 +
 +} // namespace NereusSDR
 diff --git a/src/gui/MainWindow.h b/src/gui/MainWindow.h
-index 289689c4d..343b57bed 100644
+index e284ce255..343b57bed 100644
 --- a/src/gui/MainWindow.h
 +++ b/src/gui/MainWindow.h
-@@ -1,2807 +1,2917 @@
+@@ -1,2772 +1,2917 @@
 -#pragma once
 -
 -// =================================================================
@@ -51864,11 +51017,6 @@ index 289689c4d..343b57bed 100644
 -//
 -// =================================================================
 -// Modification history (NereusSDR):
--//   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
--//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
--//   2026-12-08: roundtablePeekHostFor, rehomeRoundtablePeek: on a Blank
--//               Canvas the Roundtable inspector lives on the canvas. Brian
--//               Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 -//   2026-11-30: qrzPositionLookup(): the window's QRZ lookup for the Rotor
 -//               panel and Turn beam on spots. J.J. Boyd (KG4VCF),
 -//               AI-assisted via Anthropic Claude Code (Opus 5.5).
@@ -52273,7 +51421,6 @@ index 289689c4d..343b57bed 100644
 -class HotKeyDispatcher;
 -class KeyboardRouter;
 -class MainWindowHotKeyTargets;
--class AndromedaPanel;
 -class ConnectionPanel;
 -class SupportDialog;
 -class WdspEngine;
@@ -52883,10 +52030,6 @@ index 289689c4d..343b57bed 100644
 -    SpectrumWidget* panHoldingRoundtableSlice(int sliceId) const;
 -    // Makes the one inspector this pan's, closing it on any other (a change of pan).
 -    void adoptRoundtablePeek(SpectrumWidget* pan);
--    // Where the inspector lives for this pan: the canvas on a Blank Canvas, else the pan.
--    QWidget* roundtablePeekHostFor(SpectrumWidget* pan) const;
--    // Closes an inspector whose home is no longer right (pan moved, canvas toggled).
--    void rehomeRoundtablePeek();
 -    // Ends the read of what the inspector was viewing, with no close.
 -    void releaseRoundtablePeekRead();
 -    void updateRoundtableInspectorSpot();
@@ -53279,7 +52422,7 @@ index 289689c4d..343b57bed 100644
 -    void reconcileMiniDisplays();
 -    void presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
 -                          const QVector<float>& waterfallDbm, double centreHz,
--                          double spanHz, bool transmit, bool advance, bool freshTrace = true);
+-                          double spanHz, bool transmit, bool advance);
 -    void clearMiniSlice(int sliceId);
 -    void watchSlicesForContainers();
 -    SliceModel* containerSlice(const class ContainerWidget* container) const;
@@ -53323,7 +52466,6 @@ index 289689c4d..343b57bed 100644
 -    void pushSpectrumCalToPans();
 -
 -private:
--    friend class MiniDisplayTestAccess;
 -    friend class ImdPanelTestAccess;
 -    friend class MainWindowHotKeyTargets;
 -#ifdef NEREUS_BUILD_TESTS
@@ -53508,7 +52650,6 @@ index 289689c4d..343b57bed 100644
 -    bool panShowsStream(const QString& panId, int streamIndex) const;
 -    /// The id of the pan a spectrum widget belongs to (empty for none).
 -    QString panIdOfSpectrum(const SpectrumWidget* sw) const;
--    bool updateBandZoom(SpectrumWidget* host, SliceModel* slice, bool selectRate);
 -    /// True for a slice this pan hosts on a stream it does not show. Such a
 -    /// slice is a flag and, off the span, its own edge marker there: it
 -    /// never moves the pan's view, VFO or DDC center.
@@ -53824,13 +52965,6 @@ index 289689c4d..343b57bed 100644
 -    // Lazy-constructed on first openPureSignalDialog() call; lives for the
 -    // lifetime of MainWindow.  Hidden on close, never destroyed.
 -    PsForm* m_psForm{nullptr};
--    // Container items holding an embedded PureSignal Bench
--    // (PureSignalBenchContent). Owned by their containers; a destroyed one
--    // reads null here.
--    QVector<QPointer<PsForm>> m_embeddedPsForms;
--    // The Tools > PureSignal window (when built) and every live embedded
--    // bench, for the IMD and two-tone display forwarding.
--    QVector<PsForm*> allPsForms();
 -    // R-R3-21: one Diversity dialog per window, kept across closes. It was
 -    // a function-local static, shared by every window a session switch
 -    // built, so the second window reopened a dialog its first window had
@@ -53851,9 +52985,6 @@ index 289689c4d..343b57bed 100644
 -    std::unique_ptr<KeyboardRouter> m_keyboardRouter;
 -    // Declared after the dispatcher, so its worker has stopped before that goes.
 -    std::unique_ptr<ControllerHost> m_controllerHost;
--    std::unique_ptr<AndromedaPanel> m_andromedaPanel;
--    void setupAndromedaPanel();
--    bool m_dispatchingPanelTune{false};
 -    std::unique_ptr<HotKeyStateFeed> m_hotKeyStateFeed;
 -    // After what it calls and reads, and reset first of them in ~MainWindow: a plugin's hold
 -    // has to go while the radio model can still hear it.
@@ -54606,17 +53737,6 @@ index 289689c4d..343b57bed 100644
 -    /// refused; see updateContainerWorkspaceNotice().
 -    QPointer<class StatusToast> m_containerWorkspaceNotice;
 -
--    /// A program's key over TCI refused because this window does not have
--    /// transmit (JJ, 2026-12-06): one notice with a Take transmit button that
--    /// stays up while the program keeps asking, and goes when this window
--    /// takes transmit or the radio keys.
--    bool isProgramTransmitRefusal(const QString& reason) const;
--    void showProgramTransmitRefusal(const QString& reason, bool raiseToast);
--    void takeTransmitForProgram();
--    void closeProgramTransmitRefusal();
--    QPointer<class StatusToast> m_programTxRefusalToast;
--    QString m_programTxRefusalReason;
--
 -    /// Re-stack live toasts bottom-right, newest nearest the bar.
 -    /// Called on show, on close, and on move/resize.
 -    void restackToasts();
@@ -54633,8 +53753,6 @@ index 289689c4d..343b57bed 100644
 -    /// is parented to its pan's SpectrumWidget and dies with it when a layout
 -    /// switch retires the pan.
 -    QHash<QString, QPointer<class SpectrumOverlayPanel>> m_overlayPanels;
--    // Each B preset lends its tuning limit to one controlled slice at a time.
--    QHash<QString, QPointer<SliceModel>> m_bandViewTargets;
 -
 -
 -
@@ -57577,6 +56695,1041 @@ index 289689c4d..343b57bed 100644
 +};
 +
 +} // namespace NereusSDR
+diff --git a/src/gui/MainWindow_Andromeda.cpp b/src/gui/MainWindow_Andromeda.cpp
+new file mode 100644
+index 000000000..03bf39384
+--- /dev/null
++++ b/src/gui/MainWindow_Andromeda.cpp
+@@ -0,0 +1,336 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#include "MainWindow.h"
++#include "SpectrumWidget.h"
++#include "gui/hotkeys/HotKeyDispatcher.h"
++#include "gui/hotkeys/MainWindowHotKeyTargets.h"
++#include "gui/hotkeys/devices/AndromedaPanel.h"
++#include "core/ControlRanges.h"
++#include "core/hotkeys/HotKeyActionList.h"
++#include "core/P2RadioConnection.h"
++#include "gui/widgets/StatusToast.h"
++#include "gui/multidevice/TakeTransmitDialog.h"
++#include "models/FilterPresetStore.h"
++#include "models/RadioModel.h"
++#include "models/SliceModel.h"
++
++#include <QHash>
++#include <QSet>
++#include <QTimer>
++#include <algorithm>
++#include <array>
++#include <memory>
++
++namespace NereusSDR {
++namespace {
++const HotKeySource kAndromedaSource{HotKeySourceKind::Knob, QStringLiteral("Andromeda")};
++
++// Match the offset limits in RxApplet's RIT and XIT controls.
++constexpr int kRitXitLimitHz = 10'000;
++constexpr int kRitXitStepHz = 10;
++
++int adjustedRitXitHz(int hz, int steps)
++{
++    const qint64 proposedHz = qint64(hz) + qint64(steps) * kRitXitStepHz;
++    return static_cast<int>(std::clamp<qint64>(proposedHz, -kRitXitLimitHz, kRitXitLimitHz));
++}
++
++struct PanelState {
++    bool shift{};
++    bool tuneOwned{};
++    int menu{};
++    int multifunction{};
++    QSet<int> down;
++};
++
++const std::array<QStringList, 7> kSoftKeys{{
++    {"Next", "Noise reduction", "Noise blanker", "Auto notch", "Mute", "Band stack", "Lock", "CTUN"},
++    {"Next", "Filter previous", "Filter next", "Mode previous", "Mode next", "Mute", "Receiver", "CTUN"},
++    {"Next", "Band previous", "Band next", "Band stack", "Swap VFO", "Step smaller", "Step larger", "Center"},
++    {"Next", "TX setup", "", "", "MOX", "TUNE", "", ""},
++    {"Next", "Center", "Zoom in", "Zoom out", "Display setup", "CTUN", "", ""},
++    {"Next", "Audio setup", "Mute", "Volume down", "Volume up", "", "", ""},
++    {"Next", "Setup", "Receiver", "Filter next", "Audio setup", "Display setup", "", ""}
++}};
++}
++
++void MainWindow::setupAndromedaPanel()
++{
++    if (m_andromedaPanel) { return; }
++    m_andromedaPanel = std::make_unique<AndromedaPanel>(this);
++    auto* panel = m_andromedaPanel.get();
++    auto state = std::make_shared<PanelState>();
++    // Keep connection work queued on older Qt 6 builds too. Copy the
++    // current port here so the worker never reads a GUI-owned panel.
++    const auto queuePanelPort = [this](quint16 port) {
++        if (auto* p2 = qobject_cast<P2RadioConnection*>(m_radioModel->connection())) {
++            QMetaObject::invokeMethod(p2, [p2, port] {
++                p2->setFrontPanelCatPort(port);
++            }, Qt::QueuedConnection);
++        }
++    };
++    connect(panel, &AndromedaPanel::tcpListeningPortChanged, this, queuePanelPort);
++    const auto followRadio = [this, panel, queuePanelPort] {
++        const bool connected = m_radioModel->isConnected();
++        panel->setRadioAddress(connected ? m_radioModel->currentRadioInfo().address : QHostAddress{});
++        if (connected) {
++            queuePanelPort(panel->tcpListeningPort());
++        }
++    };
++    connect(m_radioModel, &RadioModel::connectionStateChanged, panel, followRadio);
++    connect(m_radioModel, &RadioModel::currentRadioChanged, panel, followRadio);
++    followRadio();
++    const auto releaseHostedTune = [this] {
++        const QPointer<DesktopStationController> controller(m_desktopStationController);
++        if (!controller) { return; }
++        QPointer<TakeTransmitDialog> question;
++        if (controller->panelTunePending()) { question = m_desktopTakeDialog; }
++        controller->releasePanelTune();
++        if (question) { question->close(); }
++    };
++    const auto releasePanel = [this, state, releaseHostedTune] {
++        const QPointer<MainWindow> self(this);
++        const bool localTune = state->tuneOwned;
++        *state = PanelState{};
++        releaseHostedTune();
++        if (!self) { return; }
++        m_hotKeyDispatcher->releaseAll(kAndromedaSource);
++        if (self && localTune && m_radioModel->transmitModel().isTune()) {
++            m_radioModel->setTune(false);
++        }
++    };
++    connect(panel, &AndromedaPanel::panelLost, this, releasePanel);
++    connect(m_radioModel, &RadioModel::connectionStateChanged, panel, [this, releasePanel] {
++        if (!m_radioModel->isConnected()) { releasePanel(); }
++    });
++    connect(&m_radioModel->transmitModel(), &TransmitModel::tuneChanged, panel, [state](bool on) {
++        if (!on) { state->tuneOwned = false; }
++    });
++
++    auto* indicators = new QTimer(panel);
++    indicators->setInterval(200);
++    connect(indicators, &QTimer::timeout, panel, [this, panel, state] {
++        const auto* slice = m_hotKeyTargets->windowSlice();
++        const auto* pan = activeSpectrumWidget();
++        panel->setIndicator(1, m_radioModel->transmitModel().isMox());
++        panel->setIndicator(3, m_radioModel->transmitModel().isTune());
++        panel->setIndicator(6, state->shift);
++        panel->setIndicator(7, pan && pan->ctunEnabled());
++        panel->setIndicator(8, slice && slice->ritEnabled());
++        panel->setIndicator(9, slice && slice->xitEnabled());
++        panel->setIndicator(10, slice && slice->sliceIndex() == 1);
++        panel->setIndicator(11, slice && slice->locked());
++    });
++    indicators->start();
++
++    const auto press = [this](const QString& action, QChar target = {}) {
++        m_hotKeyDispatcher->press(action, kAndromedaSource, target);
++    };
++    const auto turn = [this](const QString& up, const QString& down, int steps, QChar target = {}) {
++        m_hotKeyDispatcher->turn(up, down, steps, kAndromedaSource, target);
++    };
++    const auto mox = [this, press] {
++        if (m_hotKeyDispatcher->holdsTransmit(kAndromedaSource)) {
++            m_hotKeyDispatcher->release(QStringLiteral("tx.hold"), kAndromedaSource);
++        } else {
++            press(QStringLiteral("tx.hold"));
++        }
++    };
++    const auto tune = [this, state, press, releaseHostedTune] {
++        const bool wasOn = m_radioModel->transmitModel().isTune();
++        if (desktopHosting()) {
++            if (m_desktopStationController->panelTunePending()) {
++                releaseHostedTune();
++                return;
++            }
++            if (wasOn && !desktopOwnsTransmit()) { return; }
++            const QPointer<MainWindow> self(this);
++            m_dispatchingPanelTune = true;
++            press(QStringLiteral("tx.tune"));
++            if (self) { m_dispatchingPanelTune = false; }
++            return;
++        }
++        if (wasOn && !state->tuneOwned) { return; }
++        press(QStringLiteral("tx.tune"));
++        state->tuneOwned = !wasOn && m_radioModel->transmitModel().isTune();
++    };
++    const auto notice = [this](const QString& text) { showToast(text, ToastSeverity::Info, 4000); };
++    const auto copy = [this](bool toA, bool toB) {
++        auto* a = m_radioModel->sliceById(0);
++        auto* b = m_radioModel->sliceById(1);
++        if (!a || !b || !m_hotKeyTargets->sliceRefusal(a).isEmpty()
++            || !m_hotKeyTargets->sliceRefusal(b).isEmpty()) { return; }
++        const double first = a->frequency();
++        if (toA && !m_hotKeyTargets->tuneTo(a, b->frequency())) { return; }
++        if (toB) { m_hotKeyTargets->tuneTo(b, first); }
++    };
++    connect(panel, &AndromedaPanel::control, this,
++        [this, panel, state, press, turn, mox, tune, notice, copy](int kind, int number, int value) {
++        if (kind == 2 && value == 0) { state->down.remove(number); return; }
++        if (kind != 2 && value == 0) { return; }
++        if (m_shuttingDown || !m_radioModel->isConnected() || !m_hotKeyDispatcher->enabled()) { return; }
++        if (kind == 2 && value == 1) {
++            if (state->down.contains(number)) { return; }
++            state->down.insert(number);
++        }
++        const QString assigned = panel->binding(kind, number, kind == 2 ? value : (value > 0 ? 1 : -1));
++        if (!assigned.isEmpty()) {
++            if (const auto* action = HotKeyActionList::find(assigned);
++                action && action->gesture != HotKeyGesture::Hold
++                && (kind == 2 || action->gesture == HotKeyGesture::Turn)) {
++                if (kind == 2) {
++                    if (assigned == QLatin1String("tx.mox")) { mox(); }
++                    else if (assigned == QLatin1String("tx.tune")) { tune(); }
++                    else { press(assigned); }
++                } else {
++                    turn(assigned, assigned, std::abs(value));
++                }
++            }
++            return;
++        }
++        auto* slice = m_hotKeyTargets->windowSlice();
++        auto* pan = activeSpectrumWidget();
++        const bool mayChangeSlice = slice && m_hotKeyTargets->sliceRefusal(slice).isEmpty();
++        if (panel->isSaturnPanel()) {
++            if (kind == 2 && number >= 27 && number <= 38) {
++                // PB 38 is labelled LF/MF. It has no single ham-band target.
++                if (number < 38 && value == 1 && mayChangeSlice && !slice->locked()) {
++                    if (const auto limits = hamBandRangeHz(AndromedaPanel::saturnBand(number))) {
++                        m_hotKeyTargets->tuneTo(slice, (limits->first + limits->second) / 2.0);
++                    }
++                }
++                return;
++            }
++            number = AndromedaPanel::standardControlNumber(true, kind, number);
++            if (kind != 0 && number == 0) { return; }
++        }
++        if (kind == 0) {
++            turn(QStringLiteral("tune.up"), QStringLiteral("tune.down"), value);
++            return;
++        }
++        if (kind == 1) {
++            if (number == 1 || number == 3) {
++                turn(QStringLiteral("volume.up"), QStringLiteral("volume.down"), value,
++                     number == 1 ? QLatin1Char('A') : QLatin1Char('B'));
++            } else if (number == 2 || number == 4) {
++                auto* target = m_radioModel->sliceById(number == 2 ? 0 : 1);
++                if (target && m_hotKeyTargets->sliceRefusal(target).isEmpty()) {
++                    const qint64 deltaDb = qint64(value) * ControlRanges::kAgcThresholdStepDb;
++                    target->setAgcThreshold(static_cast<int>(std::clamp<qint64>(
++                        target->agcThreshold() + deltaDb, ControlRanges::kAgcThresholdMinDb,
++                        ControlRanges::kAgcThresholdMaxDb)));
++                }
++            } else if (mayChangeSlice && number == 5) {
++                slice->setFilter(slice->filterLow(), slice->filterHigh() + value * 50);
++            } else if (mayChangeSlice && number == 6) {
++                slice->setFilter(slice->filterLow() + value * 50, slice->filterHigh());
++            } else if (mayChangeSlice && number == 9) {
++                slice->setRitHz(adjustedRitXitHz(slice->ritHz(), value));
++            } else if (mayChangeSlice && number == 10) {
++                slice->setXitHz(adjustedRitXitHz(slice->xitHz(), value));
++            } else if (number == 11) {
++                if (state->multifunction == 0) {
++                    turn(QStringLiteral("volume.up"), QStringLiteral("volume.down"), value);
++                } else if (state->multifunction == 1) {
++                    turn(QStringLiteral("tune.up"), QStringLiteral("tune.down"), value);
++                } else if (pan) {
++                    pan->zoomBy(value > 0 ? 0.8 : 1.25);
++                }
++            } else if (number == 12 && transmitControlsPermitted()) {
++                auto& tx = m_radioModel->transmitModel();
++                tx.setPower(std::clamp(tx.power() + value, 0,
++                    rfPowerSliderMaxFor(m_radioModel->hardwareProfile().model)));
++            }
++            return;
++        }
++        const auto toggleCtun = [pan, mayChangeSlice] {
++            if (pan && mayChangeSlice) { pan->setCtunEnabled(!pan->ctunEnabled()); }
++        };
++        if (value == 2) {
++            if (number == 31 || number == 34) {
++                notice(tr("Andromeda · Mode: 31 next, 34 previous"));
++            } else if (number == 32 || number == 35) {
++                notice(tr("Andromeda · Filter: 32 next, 35 previous"));
++            }
++            return;
++        }
++        if (number >= 21 && number <= 28) {
++            const QString action = kSoftKeys.at(state->menu).at(number - 21);
++            static const QHash<QString, QString> keys{
++                {"Noise reduction", "nr.toggle"}, {"Noise blanker", "nb.toggle"}, {"Auto notch", "anf.toggle"},
++                {"Mute", "mute"}, {"Band stack", "bandstack.next"}, {"Lock", "slice.lock"},
++                {"Filter previous", "filter.previous"}, {"Filter next", "filter.next"},
++                {"Mode previous", "mode.previous"}, {"Mode next", "mode.next"},
++                {"Receiver", "slice.next"}, {"Band previous", "band.previous"}, {"Band next", "band.next"},
++                {"Step smaller", "step.smaller"}, {"Step larger", "step.larger"},
++                {"Zoom in", "zoom.in"}, {"Zoom out", "zoom.out"}, {"Volume down", "volume.down"}, {"Volume up", "volume.up"}
++            };
++            if (number == 21) {
++                state->menu = (state->menu + 1) % kSoftKeys.size();
++                notice(tr("Andromeda softkeys · %1").arg(kSoftKeys.at(state->menu).join(QStringLiteral(" | "))));
++            } else if (keys.contains(action)) {
++                press(keys.value(action));
++            } else if (action == QLatin1String("CTUN")) {
++                toggleCtun();
++            } else if (action == QLatin1String("Swap VFO")) {
++                copy(true, true);
++            } else if (action == QLatin1String("Center") && pan) {
++                pan->recenterOnVfo();
++            } else if (action == QLatin1String("MOX")) {
++                mox();
++            } else if (action == QLatin1String("TUNE")) {
++                tune();
++            } else if (action == QLatin1String("Setup")) {
++                openSetupAtPage(QStringLiteral("Keyboard"));
++            } else if (action == QLatin1String("Audio setup")) {
++                openSetupAtPage(QStringLiteral("Audio Devices"));
++            } else if (action == QLatin1String("Display setup")) {
++                openSetupAtPage(QStringLiteral("Colors & Theme"));
++            } else if (action == QLatin1String("TX setup")) {
++                openSetupAtPage(QStringLiteral("TX Profile"));
++            }
++            return;
++        }
++        if (state->shift && number >= 30 && number <= 41 && mayChangeSlice && !slice->locked()) {
++            // Frequencies come from NereusSDR's band definitions rather than
++            // the source application's MHz-valued VFO model.
++            const Band band = bandFromUiIndex(number - 30);
++            if (const auto limits = hamBandRangeHz(band)) {
++                m_hotKeyTargets->tuneTo(slice, (limits->first + limits->second) / 2.0);
++                return;
++            }
++        }
++        switch (number) {
++        case 1: press(QStringLiteral("mute"), QLatin1Char('A')); break;
++        case 3: press(QStringLiteral("mute"), QLatin1Char('B')); break;
++        case 5:
++            if (mayChangeSlice) {
++                const auto preset = FilterPresetStore::defaultPreset(slice->dspMode(), 0);
++                slice->setFilter(preset.low, preset.high);
++            }
++            break;
++        case 9:
++            if (mayChangeSlice) { slice->setRitHz(0); slice->setXitHz(0); }
++            break;
++        case 11:
++            state->multifunction = (state->multifunction + 1) % 3;
++            notice(tr("Andromeda encoder · %1").arg(QStringList{tr("Volume"), tr("VFO"), tr("Zoom")}.at(state->multifunction)));
++            break;
++        case 29: state->shift = !state->shift; break;
++        case 30: press(QStringLiteral("band.next")); break;
++        case 31: press(QStringLiteral("mode.next")); break;
++        case 32: press(QStringLiteral("filter.next")); break;
++        case 33: press(QStringLiteral("band.previous")); break;
++        case 34: press(QStringLiteral("mode.previous")); break;
++        case 35: press(QStringLiteral("filter.previous")); break;
++        case 36: copy(false, true); break;
++        case 37: copy(true, false); break;
++        case 43: press(QStringLiteral("slice.next")); break;
++        case 44: press(QStringLiteral("slice.lock")); break;
++        case 45: toggleCtun(); break;
++        case 47: mox(); break;
++        case 48: tune(); break;
++        default: break;
++        }
++    });
++}
++} // namespace NereusSDR
+diff --git a/src/gui/StartupSplash.cpp b/src/gui/StartupSplash.cpp
+index eb00d0b20..ef85ab54a 100644
+--- a/src/gui/StartupSplash.cpp
++++ b/src/gui/StartupSplash.cpp
+@@ -30,20 +30,30 @@
+ //               1024 px splash is its own file so the app icon stays
+ //               plain. J.J. Boyd (KG4VCF), AI-assisted via Claude Code /
+ //               Opus 5.5.
++//   2026-12-11: On X11 the painted splash is put into its window with xcb
++//               once the window manager maps it (StartupSplashX11.cpp), so
++//               it shows on Linux too. The Qt event loop still does not
++//               run. J.J. Boyd (KG4VCF), AI-assisted via Claude Code /
++//               Opus 5.5.
++//   2026-12-06: A round splash with a progress ring that fills one step at a
++//               time as startup goes on. DH1KLM, AI-assisted via OpenAI
++//               Codex.
+ // =================================================================
+ 
+ #include "gui/StartupSplash.h"
++#if defined(Q_OS_LINUX) && defined(NEREUS_HAVE_XCB_SPLASH)
++#include "gui/StartupSplashX11.h"
++#endif
+ 
+ #include <QApplication>
+ #include <QDialog>
+ #include <QEvent>
+-#include <QFrame>
+ #include <QGuiApplication>
+-#include <QLabel>
++#include <QPainter>
++#include <QPainterPath>
+ #include <QPixmap>
+-#include <QProgressBar>
++#include <QRegion>
+ #include <QScreen>
+-#include <QVBoxLayout>
+ 
+ #include <algorithm>
+ #include <array>
+@@ -64,38 +74,19 @@ constexpr int kImageEdgeMin = 96;
+ // The splash-sized copy of the picture, and the full one for screens whose
+ // pixel ratio wants more pixels than the copy has.
+ constexpr int kSplashAssetEdge = 640;
+-// The border around the picture, and the gap inside it.
+-constexpr int kBorderPx = 4;
+-constexpr int kBorderGapPx = 4;
+-constexpr int kFrameExtra = 2 * (kBorderPx + kBorderGapPx);
+-// The band under the picture: the step line, then the bar.
+-constexpr int kBandMarginX = 12;
+-constexpr int kBandMarginY = 8;
+-constexpr int kStatusHeight = 22;
+ constexpr int kStatusFontPx = 14;
+-constexpr int kBandSpacing = 6;
+-constexpr int kBarHeight = 8;
+-constexpr int kBandHeight = 2 * kBandMarginY + kStatusHeight + kBandSpacing + kBarHeight;
+-
+-struct StepInfo {
+-    const char* text;
+-    // The bar when this step starts: the share of startup the steps before
+-    // it took, weighted by rough cost (the saved layout and the applets are
+-    // most of it), in thousandths.
+-    int progressAtStart;
+-};
+ 
+ // In StartupStep order.
+-constexpr std::array<StepInfo, 9> kSteps{{
+-    {"Starting up", 0},
+-    {"Building panels", 50},
+-    {"Adding meters and controls", 250},
+-    {"Restoring your layout", 400},
+-    {"Setting up applets", 650},
+-    {"Finishing the workspace", 850},
+-    {"Building menus", 880},
+-    {"Restoring the window", 920},
+-    {"Connecting to the radio", 960},
++constexpr std::array<const char*, 9> kSteps{{
++    "Starting up",
++    "Building panels",
++    "Adding meters and controls",
++    "Restoring your layout",
++    "Setting up applets",
++    "Finishing the workspace",
++    "Building menus",
++    "Restoring the window",
++    "Connecting to the radio",
+ }};
+ 
+ QRect primaryAvailable()
+@@ -106,12 +97,22 @@ QRect primaryAvailable()
+     return QRect(0, 0, 1280, 800);
+ }
+ 
++QRectF ringRect(int width)
++{
++    const qreal inset = width * (7.0 / 600.0);
++    return QRectF(0, 0, width, width).adjusted(inset, inset, -inset, -inset);
++}
++
++qreal ringWidth(int width)
++{
++    return std::max(2.0, width * (5.0 / 600.0));
++}
++
+ int imageEdgeFor(const QRect& available)
+ {
+     const int maxWidth = int(available.width() * kScreenShare);
+     const int maxHeight = int(available.height() * kScreenShare);
+-    const int edge = std::min({kImageEdgeMax, maxWidth - kFrameExtra,
+-                               maxHeight - kFrameExtra - kBandHeight});
++    const int edge = std::min({kImageEdgeMax, maxWidth, maxHeight});
+     return std::max(kImageEdgeMin, edge);
+ }
+ 
+@@ -136,7 +137,7 @@ bool StartupSplash::claimLaunch()
+ QSize StartupSplash::sizeFor(const QRect& available)
+ {
+     const int edge = imageEdgeFor(available);
+-    return QSize(edge + kFrameExtra, edge + kFrameExtra + kBandHeight);
++    return QSize(edge, edge);
+ }
+ 
+ StartupSplash::StartupSplash(QRect available, qreal dpr)
+@@ -151,7 +152,9 @@ StartupSplash::StartupSplash(QRect available, qreal dpr)
+     // The window is shown before the splash goes, but a splash must never
+     // be what quits the application.
+     setAttribute(Qt::WA_QuitOnClose, false);
+-    setStyleSheet(QStringLiteral("background: #000000;"));
++#if !defined(Q_OS_WIN)
++    setAttribute(Qt::WA_TranslucentBackground);
++#endif
+ 
+     if (available.isEmpty()) {
+         available = primaryAvailable();
+@@ -169,64 +172,30 @@ StartupSplash::StartupSplash(QRect available, qreal dpr)
+     // NereusSDR name; the app icon (NereusSDR.png) stays plain.
+     const int edge = imageEdgeFor(available);
+     const int physicalEdge = qRound(edge * dpr);
+-    QPixmap photo(physicalEdge <= kSplashAssetEdge
++    m_photo = QPixmap(physicalEdge <= kSplashAssetEdge
+                       ? QStringLiteral(":/icons/NereusSDR-splash.png")
+                       : QStringLiteral(":/icons/NereusSDR-splash-1024.png"));
+-    if (photo.width() != physicalEdge) {
+-        photo = photo.scaled(physicalEdge, physicalEdge, Qt::KeepAspectRatio,
++    if (m_photo.width() != physicalEdge) {
++        m_photo = m_photo.scaled(physicalEdge, physicalEdge, Qt::KeepAspectRatio,
+                              Qt::SmoothTransformation);
+     }
+-    photo.setDevicePixelRatio(dpr);
+-
+-    auto* frame = new QFrame(this);
+-    frame->setObjectName(QStringLiteral("splashFrame"));
+-    frame->setStyleSheet(QStringLiteral(
+-        "QFrame#splashFrame { border: %1px solid #7ef6ff; background: #000000; }")
+-                             .arg(kBorderPx));
+-    auto* frameLayout = new QVBoxLayout(frame);
+-    frameLayout->setContentsMargins(kBorderGapPx, kBorderGapPx, kBorderGapPx, kBorderGapPx);
+-    auto* image = new QLabel(frame);
+-    image->setPixmap(photo);
+-    image->setAlignment(Qt::AlignCenter);
+-    image->setFixedSize(edge, edge);
+-    frameLayout->addWidget(image);
+-
+-    auto* band = new QWidget(this);
+-    band->setFixedHeight(kBandHeight);
+-    auto* bandLayout = new QVBoxLayout(band);
+-    bandLayout->setContentsMargins(kBandMarginX, kBandMarginY, kBandMarginX, kBandMarginY);
+-    bandLayout->setSpacing(kBandSpacing);
+-
+-    m_status = new QLabel(band);
+-    m_status->setAlignment(Qt::AlignCenter);
+-    m_status->setFixedHeight(kStatusHeight);
+-    m_status->setMinimumWidth(0);
+-    m_status->setStyleSheet(QStringLiteral(
+-        "QLabel { color: #e7fbff; background: #000000; font-size: %1px; }")
+-                                .arg(kStatusFontPx));
+-    bandLayout->addWidget(m_status);
+-
+-    m_bar = new QProgressBar(band);
+-    m_bar->setRange(0, kProgressMax);
+-    m_bar->setValue(0);
+-    m_bar->setTextVisible(false);
+-    m_bar->setFixedHeight(kBarHeight);
+-    m_bar->setStyleSheet(QStringLiteral(
+-        "QProgressBar { border: 1px solid #1f3a40; border-radius: 3px; background: #0b1214; }"
+-        "QProgressBar::chunk { background: #7ef6ff; border-radius: 2px; }"));
+-    bandLayout->addWidget(m_bar);
+-
+-    auto* column = new QVBoxLayout(this);
+-    column->setContentsMargins(0, 0, 0, 0);
+-    column->setSpacing(0);
+-    column->addWidget(frame);
+-    column->addWidget(band);
++    m_photo.setDevicePixelRatio(dpr);
+ 
+     const QSize size = sizeFor(available);
+     setFixedSize(size);
++    QFont statusFont = font();
++    statusFont.setPixelSize(std::clamp(qRound(size.width() * (14.0 / 600.0)), 8, kStatusFontPx));
++    setFont(statusFont);
++#if defined(Q_OS_WIN)
++    // The shaped window can repaint synchronously before the Qt event loop.
++    const qreal radius = ringWidth(width()) / 2.0;
++    QPainterPath outline;
++    outline.addEllipse(ringRect(width()).adjusted(-radius, -radius, radius, radius));
++    setMask(QRegion(outline.toFillPolygon().toPolygon()));
++#endif
+     move(available.center() - QPoint(size.width() / 2, size.height() / 2));
+ 
+-    showProgress(QString::fromLatin1(kSteps[0].text), 0);
++    showProgress(QString::fromLatin1(kSteps[0]), 0);
+     m_step = 0;
+ 
+     // A dialog that opens while the splash is up (a first-run prompt, a
+@@ -254,6 +223,10 @@ void StartupSplash::start()
+     repaint();
+ #if defined(Q_OS_MAC)
+     flushSplashWindow(winId(), true);
++#elif defined(Q_OS_LINUX) && defined(NEREUS_HAVE_XCB_SPLASH)
++    // X11 shows a window's pixels after its Expose event, which only the
++    // event loop reads. Wait for the map and put the paint in directly.
++    flushSplashWindowX11(this, true);
+ #endif
+ }
+ 
+@@ -264,8 +237,8 @@ void StartupSplash::setStep(StartupStep step)
+         return;
+     }
+     m_step = index;
+-    showProgress(QString::fromLatin1(kSteps[size_t(index)].text),
+-                 kSteps[size_t(index)].progressAtStart);
++    showProgress(QString::fromLatin1(kSteps[size_t(index)]),
++                 index * kProgressMax / int(kSteps.size()));
+ }
+ 
+ void StartupSplash::finish()
+@@ -276,26 +249,74 @@ void StartupSplash::finish()
+ 
+ QString StartupSplash::stepText() const
+ {
+-    return m_status->text();
++    return m_status;
+ }
+ 
+ int StartupSplash::progress() const
+ {
+-    return m_bar->value();
++    return m_progress;
+ }
+ 
+ void StartupSplash::showProgress(const QString& text, int value)
+ {
+-    m_status->setText(text);
+-    m_bar->setValue(std::max(m_bar->value(), value));
++    m_status = text;
++    m_progress = std::max(m_progress, value);
+     if (isVisible()) {
+         repaint();
+ #if defined(Q_OS_MAC)
+         flushSplashWindow(winId(), false);
++#elif defined(Q_OS_LINUX) && defined(NEREUS_HAVE_XCB_SPLASH)
++        flushSplashWindowX11(this, false);
+ #endif
+     }
+ }
+ 
++void StartupSplash::paintEvent(QPaintEvent*)
++{
++    QPainter painter(this);
++    painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
++
++    const qreal scale = width() / 600.0;
++    const QRectF ring = ringRect(width());
++#if defined(Q_OS_WIN)
++    // Cover the narrow gap between the picture and ring inside the window mask.
++    const qreal edge = ringWidth(width()) / 2.0;
++    painter.setPen(Qt::NoPen);
++    painter.setBrush(QColor("#040e13"));
++    painter.drawEllipse(ring.adjusted(-edge, -edge, edge, edge));
++#endif
++    const QRectF artwork = ring.adjusted(6 * scale, 6 * scale, -6 * scale, -6 * scale);
++    QPainterPath aperture;
++    aperture.addEllipse(artwork);
++    painter.save();
++    painter.setClipPath(aperture);
++    painter.fillRect(artwork, QColor("#040e13"));
++    painter.drawPixmap(artwork.translated(0, -30 * scale), m_photo, QRectF(m_photo.rect()));
++    painter.restore();
++
++    const qreal lineWidth = ringWidth(width());
++    painter.setBrush(Qt::NoBrush);
++    painter.setPen(QPen(QColor("#26464e"), lineWidth));
++    painter.drawEllipse(ring);
++    if (m_progress > 0) {
++        painter.setPen(QPen(QColor("#7ef6ff"), lineWidth, Qt::SolidLine, Qt::RoundCap));
++        painter.drawArc(ring, 90 * 16, -360 * 16 * m_progress / kProgressMax);
++    }
++
++    const auto metrics = painter.fontMetrics();
++    const int padding = std::max(8, qRound(32 * scale));
++    const QString text = metrics.elidedText(m_status, Qt::ElideRight, width() / 3 - padding);
++    const int captionWidth = metrics.horizontalAdvance(text) + padding;
++    const qreal captionHeight = metrics.height() + 6 * scale;
++    const QRectF caption((width() - captionWidth) / 2.0, width() * 0.89,
++                         captionWidth, captionHeight);
++    painter.setPen(Qt::NoPen);
++    painter.setBrush(QColor("#101b20"));
++    painter.drawRoundedRect(caption, captionHeight / 2, captionHeight / 2);
++    painter.setPen(QColor("#e7fbff"));
++    painter.drawText(caption, Qt::AlignCenter, text);
++}
++
+ bool StartupSplash::eventFilter(QObject* watched, QEvent* event)
+ {
+     if (event->type() == QEvent::Show && watched != this && isVisible()) {
+diff --git a/src/gui/StartupSplash.h b/src/gui/StartupSplash.h
+index 4359ef338..a8b6136b0 100644
+--- a/src/gui/StartupSplash.h
++++ b/src/gui/StartupSplash.h
+@@ -28,15 +28,17 @@
+ //   2026-12-01: On macOS the splash is ordered on screen as it paints, so
+ //               it is visible while the main window is built. Brian Sutton
+ //               (W4KZO), AI-assisted via xAI Grok.
++//   2026-12-06: A round splash with a progress ring that fills one step at a
++//               time as startup goes on. DH1KLM, AI-assisted via OpenAI
++//               Codex.
+ // =================================================================
+ 
+ #include "NereusGuiExport.h"
+ 
+ #include <QRect>
++#include <QPixmap>
+ #include <QWidget>
+ 
+-class QLabel;
+-class QProgressBar;
+ 
+ namespace NereusSDR {
+ 
+@@ -72,11 +74,11 @@ public:
+ 
+     // Shows the splash and paints it.
+     void start();
+-    // Names this step and fills the bar with the steps before it. A step
+-    // earlier than the current one changes nothing: the bar never goes
++    // Names this step and fills the ring with the steps before it. A step
++    // earlier than the current one changes nothing: the ring never goes
+     // back. Paints at once; never runs the event loop.
+     void setStep(StartupStep step);
+-    // Fills the bar, just before the splash goes.
++    // Fills the ring, just before the splash goes.
+     void finish();
+ 
+     QString stepText() const;
+@@ -84,13 +86,15 @@ public:
+     static constexpr int kProgressMax = 1000;
+ 
+ protected:
++    void paintEvent(QPaintEvent* event) override;
+     bool eventFilter(QObject* watched, QEvent* event) override;
+ 
+ private:
+     void showProgress(const QString& text, int value);
+ 
+-    QLabel* m_status = nullptr;
+-    QProgressBar* m_bar = nullptr;
++    QPixmap m_photo;
++    QString m_status;
++    int m_progress = 0;
+     int m_step = -1;
+ };
+ 
+diff --git a/src/gui/StartupSplashMac.mm b/src/gui/StartupSplashMac.mm
+index 2c8ea2710..86fa8d370 100644
+--- a/src/gui/StartupSplashMac.mm
++++ b/src/gui/StartupSplashMac.mm
+@@ -18,13 +18,16 @@
+ #import <AppKit/AppKit.h>
+ #import <QuartzCore/QuartzCore.h>
+ 
++#include <QtGui/QGuiApplication>
+ #include <QtGui/qwindowdefs.h>
+ 
+ namespace NereusSDR {
+ 
+ void flushSplashWindow(WId wid, bool orderFront)
+ {
+-    if (wid == 0) {
++    // Only the Cocoa plugin supplies an NSView. Offscreen window IDs
++    // are integers and cannot receive Objective-C messages.
++    if (wid == 0 || QGuiApplication::platformName() != QStringLiteral("cocoa")) {
+         return;
+     }
+     NSView* view = reinterpret_cast<NSView*>(wid);
+diff --git a/src/gui/StartupSplashX11.cpp b/src/gui/StartupSplashX11.cpp
+new file mode 100644
+index 000000000..fe4064d4b
+--- /dev/null
++++ b/src/gui/StartupSplashX11.cpp
+@@ -0,0 +1,189 @@
++// =================================================================
++// src/gui/StartupSplashX11.cpp  (NereusSDR)
++// =================================================================
++// no-port-check: NereusSDR-original. See StartupSplash.h.
++//
++// Modification history (NereusSDR):
++//   2026-12-11: Created. On X11 the launch splash never reached the
++//               screen: Qt pushes a window's pixels only after the X
++//               server's Expose event, which only the event loop reads,
++//               and the splash is deleted on the loop's first turn. This
++//               waits briefly for the window to be mapped and puts the
++//               painted splash into it with xcb, as StartupSplashMac.mm
++//               does on macOS. The Qt event loop does not run. J.J. Boyd
++//               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
++// =================================================================
++
++#include "gui/StartupSplashX11.h"
++
++#include <QGuiApplication>
++#include <QImage>
++#include <QPixmap>
++#include <QWidget>
++
++#if QT_CONFIG(xcb)
++#include <QtGui/qguiapplication_platform.h>
++#include <xcb/xcb.h>
++
++#include <algorithm>
++#include <chrono>
++#include <cstdlib>
++#include <thread>
++#endif
++
++namespace NereusSDR {
++
++#if QT_CONFIG(xcb)
++namespace {
++
++// How long start() waits for the window manager to map the splash, and how
++// often it asks. A window manager maps a new window in a few milliseconds;
++// past the limit the splash is simply not drawn, as before.
++constexpr auto kMapWaitLimit = std::chrono::milliseconds(500);
++constexpr auto kMapPollInterval = std::chrono::milliseconds(5);
++// Room left in each PutImage request for its own header.
++constexpr uint32_t kPutImageHeaderBytes = 64;
++
++xcb_connection_t* x11Connection()
++{
++    auto* x11 = qGuiApp != nullptr
++        ? qGuiApp->nativeInterface<QNativeInterface::QX11Application>()
++        : nullptr;
++    return x11 != nullptr ? x11->connection() : nullptr;
++}
++
++bool isViewable(xcb_connection_t* conn, xcb_window_t window)
++{
++    xcb_get_window_attributes_reply_t* reply = xcb_get_window_attributes_reply(
++        conn, xcb_get_window_attributes(conn, window), nullptr);
++    if (reply == nullptr) {
++        return false;
++    }
++    const bool viewable = reply->map_state == XCB_MAP_STATE_VIEWABLE;
++    std::free(reply);
++    return viewable;
++}
++
++// The window's depth, when its pixels are 32-bit little-endian words with
++// red, green and blue in the usual places (what QImage::Format_RGB32 holds);
++// 0 for anything else, which is left to Qt.
++uint8_t rgb32Depth(xcb_connection_t* conn, xcb_window_t window)
++{
++    xcb_get_geometry_reply_t* geometry =
++        xcb_get_geometry_reply(conn, xcb_get_geometry(conn, window), nullptr);
++    if (geometry == nullptr) {
++        return 0;
++    }
++    const uint8_t depth = geometry->depth;
++    std::free(geometry);
++    if (depth != 24 && depth != 32) {
++        return 0;
++    }
++
++    const xcb_setup_t* setup = xcb_get_setup(conn);
++    if (setup->image_byte_order != XCB_IMAGE_ORDER_LSB_FIRST) {
++        return 0;
++    }
++    bool thirtyTwoBits = false;
++    for (auto it = xcb_setup_pixmap_formats_iterator(setup); it.rem > 0;
++         xcb_format_next(&it)) {
++        if (it.data->depth == depth) {
++            thirtyTwoBits = it.data->bits_per_pixel == 32;
++        }
++    }
++    if (!thirtyTwoBits) {
++        return 0;
++    }
++
++    xcb_get_window_attributes_reply_t* attributes = xcb_get_window_attributes_reply(
++        conn, xcb_get_window_attributes(conn, window), nullptr);
++    if (attributes == nullptr) {
++        return 0;
++    }
++    const xcb_visualid_t visualId = attributes->visual;
++    std::free(attributes);
++    for (auto screens = xcb_setup_roots_iterator(setup); screens.rem > 0;
++         xcb_screen_next(&screens)) {
++        for (auto depths = xcb_screen_allowed_depths_iterator(screens.data);
++             depths.rem > 0; xcb_depth_next(&depths)) {
++            for (auto visuals = xcb_depth_visuals_iterator(depths.data);
++                 visuals.rem > 0; xcb_visualtype_next(&visuals)) {
++                if (visuals.data->visual_id == visualId) {
++                    const bool standard = visuals.data->red_mask == 0xff0000u
++                        && visuals.data->green_mask == 0x00ff00u
++                        && visuals.data->blue_mask == 0x0000ffu;
++                    return standard ? depth : 0;
++                }
++            }
++        }
++    }
++    return 0;
++}
++
++} // namespace
++#endif
++
++void flushSplashWindowX11(QWidget* splash, bool waitForMap)
++{
++#if QT_CONFIG(xcb)
++    if (splash == nullptr || !splash->isVisible()) {
++        return;
++    }
++    xcb_connection_t* conn = x11Connection();
++    if (conn == nullptr) {
++        // Not X11 (Wayland, offscreen): Qt shows the window in its own time.
++        return;
++    }
++    const auto window = static_cast<xcb_window_t>(splash->winId());
++    // Qt sent the map request when the splash was shown; send it now.
++    xcb_flush(conn);
++
++    // Each check is one round trip to the X server; no Qt event runs.
++    bool viewable = isViewable(conn, window);
++    if (waitForMap) {
++        const auto deadline = std::chrono::steady_clock::now() + kMapWaitLimit;
++        while (!viewable && std::chrono::steady_clock::now() < deadline) {
++            std::this_thread::sleep_for(kMapPollInterval);
++            viewable = isViewable(conn, window);
++        }
++    }
++    if (!viewable) {
++        return;
++    }
++
++    const uint8_t depth = rgb32Depth(conn, window);
++    if (depth == 0) {
++        return;
++    }
++
++    // Paint the splash as Qt would and put those pixels into the window.
++    // grab() renders the widget without the window being exposed.
++    const QImage image = splash->grab().toImage().convertToFormat(QImage::Format_RGB32);
++    if (image.isNull()) {
++        return;
++    }
++
++    const xcb_gcontext_t gc = xcb_generate_id(conn);
++    xcb_create_gc(conn, gc, window, 0, nullptr);
++
++    // A large splash is bigger than one request may be: send it in bands.
++    const auto stride = uint32_t(image.bytesPerLine());
++    const uint32_t maxBytes = xcb_get_maximum_request_length(conn) * 4u;
++    const int rowsPerBand = std::max(
++        1, int((maxBytes > kPutImageHeaderBytes ? maxBytes - kPutImageHeaderBytes : 0)
++               / stride));
++    for (int top = 0; top < image.height(); top += rowsPerBand) {
++        const int rows = std::min(rowsPerBand, image.height() - top);
++        xcb_put_image(conn, XCB_IMAGE_FORMAT_Z_PIXMAP, window, gc,
++                      uint16_t(image.width()), uint16_t(rows), 0, int16_t(top), 0, depth,
++                      stride * uint32_t(rows), image.constScanLine(top));
++    }
++    xcb_free_gc(conn, gc);
++    xcb_flush(conn);
++#else
++    Q_UNUSED(splash);
++    Q_UNUSED(waitForMap);
++#endif
++}
++
++} // namespace NereusSDR
+diff --git a/src/gui/StartupSplashX11.h b/src/gui/StartupSplashX11.h
+new file mode 100644
+index 000000000..232680f6a
+--- /dev/null
++++ b/src/gui/StartupSplashX11.h
+@@ -0,0 +1,22 @@
++#pragma once
++// =================================================================
++// src/gui/StartupSplashX11.h  (NereusSDR)
++// =================================================================
++// no-port-check: NereusSDR-original. See StartupSplash.h.
++//
++// Modification history (NereusSDR):
++//   2026-12-11: Created. The X11 counterpart of StartupSplashMac.mm.
++//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
++// =================================================================
++
++class QWidget;
++
++namespace NereusSDR {
++
++// On X11, puts the painted splash on screen without the Qt event loop.
++// waitForMap: wait briefly for the window manager to map the window first
++// (the first paint); otherwise draw only if it is already mapped. Does
++// nothing on other platforms, including Wayland.
++void flushSplashWindowX11(QWidget* splash, bool waitForMap);
++
++} // namespace NereusSDR
+diff --git a/src/gui/hotkeys/MainWindowHotKeyTargets.cpp b/src/gui/hotkeys/MainWindowHotKeyTargets.cpp
+index f9303aab2..cd6eb84d9 100644
+--- a/src/gui/hotkeys/MainWindowHotKeyTargets.cpp
++++ b/src/gui/hotkeys/MainWindowHotKeyTargets.cpp
+@@ -18,6 +18,8 @@
+ //   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 13: voice messages
+ //                through RecordingsAccess, and F1 to F8 (msg.N) by the transmit
+ //                slice's mode. AI-assisted implementation via Anthropic Claude Code.
++//   2026-12-07 - Simo (IU3QEZ), zero beat step 4: tune.zerobeat presses the
++//                container's 0 Beat button. AI-assisted via Anthropic Claude Code.
+ // no-port-check: NereusSDR-original.
+ #include "gui/hotkeys/MainWindowHotKeyTargets.h"
+ 
+@@ -147,6 +149,9 @@ std::optional<OtherButtonItem::ButtonId> containerButtonFor(const QString& id)
+     if (id == QLatin1String("xit.toggle")) {
+         return Id::Xit;
+     }
++    if (id == QLatin1String("tune.zerobeat")) {
++        return Id::ZeroBeat;
++    }
+     return std::nullopt;
+ }
+ 
+diff --git a/src/gui/widgets/ProfileRailDock.cpp b/src/gui/widgets/ProfileRailDock.cpp
+index 2b8112164..f7acae641 100644
+--- a/src/gui/widgets/ProfileRailDock.cpp
++++ b/src/gui/widgets/ProfileRailDock.cpp
+@@ -7,6 +7,8 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-12: Reserve room for the disconnected prompt and profile badge.
++//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+ //   2026-10-08 - Written for the workspace visual review by J.J. Boyd
+ //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+ //   2026-10-08 - The popover lays the rail out before it opens, so a rail
+@@ -31,6 +33,7 @@
+ 
+ #include "gui/widgets/ProfileRailDock.h"
+ 
++#include "gui/TitleBar.h"
+ #include "gui/containers/ContainerWidget.h"
+ #include "gui/containers/WorkspaceProfiles.h"
+ #include "gui/styles/WorkspaceStyle.h"
+@@ -195,6 +198,9 @@ ProfileRailDock::ProfileRailDock(WorkspaceProfiles* profiles, QWidget* anchor,
+     });
+     refreshBadge();
+     hookRailBadges();
++    if (TitleBar* titleBar = qobject_cast<TitleBar*>(parent)) {
++        titleBar->setProfileRailDock(this);
++    }
+ }
+ 
+ ProfileRailDock::~ProfileRailDock()
+diff --git a/src/gui/widgets/ProfileRailDock.h b/src/gui/widgets/ProfileRailDock.h
+index c3c1ba283..8f01c5b17 100644
+--- a/src/gui/widgets/ProfileRailDock.h
++++ b/src/gui/widgets/ProfileRailDock.h
+@@ -22,14 +22,15 @@
+ // Right-clicking any badge, collapsed or fanned out, gives the rail's
+ // context menu.
+ //
+-// The badge is not in the title bar's layout: it is placed against the
+-// title label, so a change in the network readout's text width never
+-// moves it and the bar's layout is the same as without it.
++// The badge floats against the title label. When the bar shows the local
++// disconnected prompt, the title bar keeps badge space in its left stretch.
+ //
+ // Workspace preview only.
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-12: Reserve room for the disconnected prompt and profile badge.
++//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+ //   2026-10-08 - Written for the workspace visual review by J.J. Boyd
+ //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+ //   2026-10-08 - Keep-open decided from the cursor position while open
 diff --git a/src/gui/widgets/StationBlock.cpp b/src/gui/widgets/StationBlock.cpp
 index c93fa4aae..c4dc65f46 100644
 --- a/src/gui/widgets/StationBlock.cpp
@@ -57766,10 +57919,19 @@ index 59b3b9b08..f2a60c631 100644
      QString m_audioLine;
      QLabel* m_audioLabel{nullptr};
 diff --git a/src/gui/widgets/SystemTile.cpp b/src/gui/widgets/SystemTile.cpp
-index 3e45ec255..631a5b4d4 100644
+index d2146a594..631a5b4d4 100644
 --- a/src/gui/widgets/SystemTile.cpp
 +++ b/src/gui/widgets/SystemTile.cpp
-@@ -16,6 +16,7 @@
+@@ -1,5 +1,8 @@
+ // no-port-check: NereusSDR-original. No upstream port.
+ // Modification history (NereusSDR):
++//   2026-12-06: setPaCurrent / clearPaCurrent: the PA row shows amps after
++//               the volts (home-built sensors, PR 840 by DH1KLM, reworked).
++//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+ //   2026-11-27: setCpuRow sets the tooltip only when it changes (the CPU
+ //               tick runs every second). J.J. Boyd (KG4VCF), AI-assisted
+ //               via Anthropic Claude Code.
+@@ -13,6 +16,7 @@
  #include "gui/widgets/MetricLabel.h"
  
  #include <QLabel>
@@ -57777,7 +57939,7 @@ index 3e45ec255..631a5b4d4 100644
  #include <QMouseEvent>
  #include <QStringList>
  #include <QVBoxLayout>
-@@ -34,7 +35,17 @@ SystemTile::SystemTile(QWidget* parent)
+@@ -31,7 +35,17 @@ SystemTile::SystemTile(QWidget* parent)
      vbox->addWidget(m_paRow);
  
      m_cpuRow = new MetricLabel(QStringLiteral("CPU"), QStringLiteral("–"), this);
@@ -57796,7 +57958,28 @@ index 3e45ec255..631a5b4d4 100644
  
      // MetricLabel's child QLabels would otherwise eat the press before it
      // reaches mousePressEvent. Same treatment the old PA-T row needed.
-@@ -88,6 +99,20 @@ void SystemTile::setCpuPercent(double percent)
+@@ -53,6 +67,20 @@ void SystemTile::clearPaVolts()
+     refreshPaRow();
+ }
+ 
++void SystemTile::setPaCurrent(double amps)
++{
++    m_hasCurrent = true;
++    m_amps = amps;
++    refreshPaRow();
++}
++
++void SystemTile::clearPaCurrent()
++{
++    if (!m_hasCurrent) { return; }
++    m_hasCurrent = false;
++    refreshPaRow();
++}
++
+ void SystemTile::setPaTempCelsius(double celsius)
+ {
+     m_celsius = celsius;
+@@ -71,6 +99,20 @@ void SystemTile::setCpuPercent(double percent)
      m_cpuRow->setValue(QString::asprintf("%.0f%%", percent));
  }
  
@@ -57817,7 +58000,7 @@ index 3e45ec255..631a5b4d4 100644
  void SystemTile::setCpuRow(const CpuRowCycler::Row& row)
  {
      m_cpuRow->setLabel(row.label);
-@@ -136,6 +161,11 @@ QString SystemTile::cpuRowText() const
+@@ -119,6 +161,11 @@ QString SystemTile::cpuRowText() const
      return m_cpuRow->value();
  }
  
@@ -57829,11 +58012,38 @@ index 3e45ec255..631a5b4d4 100644
  void SystemTile::refreshPaRow()
  {
      if (!hasPaRow()) {
+@@ -133,6 +180,10 @@ void SystemTile::refreshPaRow()
+     if (m_hasVolts) {
+         text = QString::asprintf("%.1fV", m_volts);
+     }
++    if (m_hasCurrent) {
++        if (!text.isEmpty()) { text += QLatin1Char(' '); }
++        text += QString::asprintf("%.2fA", m_amps);
++    }
+     if (m_hasTemp) {
+         // Both readings share row one rather than evicting CPU (design §4.3).
+         if (!text.isEmpty()) {
 diff --git a/src/gui/widgets/SystemTile.h b/src/gui/widgets/SystemTile.h
-index 7c5aa0dc3..5b6028f53 100644
+index 434cd3cb6..5b6028f53 100644
 --- a/src/gui/widgets/SystemTile.h
 +++ b/src/gui/widgets/SystemTile.h
-@@ -37,6 +37,9 @@ public:
+@@ -1,6 +1,10 @@
+ // no-port-check: NereusSDR-original. No upstream port. Merges the PA
+ // telemetry stack with the CPU metric into one two-row tile; see
+ // docs/architecture/2026-08-02-bottom-banner-and-pan-menu-design.md §4.3.
++// Modification history (NereusSDR):
++//   2026-12-06: setPaCurrent / clearPaCurrent (home-built sensors, PR 840 by
++//               DH1KLM, reworked). J.J. Boyd (KG4VCF), AI-assisted via
++//               Anthropic Claude Code.
+ 
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ #pragma once
+@@ -28,9 +32,14 @@ public:
+ 
+     void setPaVolts(double volts);
+     void clearPaVolts();
++    void setPaCurrent(double amps);
++    void clearPaCurrent();
      void setPaTempCelsius(double celsius);
      void clearPaTemp();
      void setCpuPercent(double percent);
@@ -57843,7 +58053,7 @@ index 7c5aa0dc3..5b6028f53 100644
  
      /// "PA" on most boards, "PSU" on the ANAN-G2E supply_volts path.
      void setPaLabel(const QString& label);
-@@ -50,6 +53,7 @@ public:
+@@ -44,6 +53,7 @@ public:
      QString paRowText() const;
      /// Row-two value text.
      QString cpuRowText() const;
@@ -57851,14 +58061,29 @@ index 7c5aa0dc3..5b6028f53 100644
      /// Parity ruling C9: row two as a remote window's cycler says it:
      /// its label ("CPU" or "Core"), value, warning colour and tooltip.
      void setCpuRow(const CpuRowCycler::Row& row);
-@@ -73,6 +77,7 @@ protected:
+@@ -52,7 +62,7 @@ public:
+     QString cpuRowToolTip() const;
+     QString cpuRowStyleSheet() const;
+     /// False when the board publishes neither volts nor temperature.
+-    bool hasPaRow() const noexcept { return m_hasVolts || m_hasTemp; }
++    bool hasPaRow() const noexcept { return m_hasVolts || m_hasCurrent || m_hasTemp; }
+ 
+     /// Re-render row one from cached values. Call on a unit toggle.
+     void refreshPaRow();
+@@ -67,10 +77,13 @@ protected:
  private:
      MetricLabel* m_paRow{nullptr};
      MetricLabel* m_cpuRow{nullptr};
 +    MetricLabel* m_gpuRow{nullptr};
  
      bool   m_hasVolts{false};
-     bool   m_hasCurrent{false};
++    bool   m_hasCurrent{false};
+     bool   m_hasTemp{false};
+     double m_volts{0.0};
++    double m_amps{0.0};
+     double m_celsius{0.0};
+     QString m_paSourceNote;
+     bool m_cpuWarning{false};
 diff --git a/src/gui/widgets/VfoWidget.cpp b/src/gui/widgets/VfoWidget.cpp
 index 10298e209..50d380e4e 100644
 --- a/src/gui/widgets/VfoWidget.cpp
@@ -58371,3 +58596,121 @@ index ec6f20813..b6ef54858 100644
  
      // --- Task 14a: slice access ---
      QLabel*     m_accessLine{nullptr};
+diff --git a/tests/tst_container_chrome.cpp b/tests/tst_container_chrome.cpp
+index 2700c1fba..f3a065776 100644
+--- a/tests/tst_container_chrome.cpp
++++ b/tests/tst_container_chrome.cpp
+@@ -1,5 +1,8 @@
+ // no-port-check: NereusSDR-original native grips, reserved chrome and ownership regressions.
+ // Modification history (NereusSDR):
++//   2026-12-10 - The group header, resize edges and corner grip stack
++//                 above native meter views with native siblings off. J.J.
++//                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+ //   2026-11-06 - Destroying a focused container in the workspace look, by
+ //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+ //   2026-10-26 — Skip the GPU frame cases where QRhi is unavailable by
+@@ -33,6 +36,8 @@
+ #include "gui/containers/ContainerContentRegistry.h"
+ #include "gui/containers/ContainerManager.h"
+ #include "gui/containers/ContainerWidget.h"
++#include "gui/containers/WorkspaceHeader.h"
++#include "gui/containers/WorkspaceSwitchCover.h"
+ #include "gui/containers/FloatingContainer.h"
+ #include "gui/containers/ContainerWorkspaceStore.h"
+ #include "gui/containers/ContainerDocumentCodec.h"
+@@ -52,7 +57,7 @@ class TstContainerChrome : public QObject
+             if (!meter->isVisible()) {
+                 continue;
+             }
+-#ifdef NEREUS_GPU_SPECTRUM
++#ifdef NEREUS_METER_GPU
+ #ifdef Q_OS_LINUX
+             // Embedded OpenGL QRhi widgets render into textures composited by
+             // their top-level window; they need not have a native child window.
+@@ -81,6 +86,39 @@ class TstContainerChrome : public QObject
+         QVERIFY(pixels.save(dir + "/" + name + ".png"));
+     }
+   private slots:
++    void rapidWorkspaceSwitchesReleaseSnapshotsEvenWhenAFloatingPanelCloses()
++    {
++        QWidget window;
++        QPushButton control(QStringLiteral("Test"), &window);
++        window.resize(320, 160);
++        window.show();
++        auto tool = std::make_unique<QWidget>(&window, Qt::Tool);
++        tool->resize(200, 100);
++        tool->show();
++        QVERIFY(QTest::qWaitForWindowExposed(&window));
++        QVERIFY(QTest::qWaitForWindowExposed(tool.get()));
++
++        const QString platform = QGuiApplication::platformName();
++        const bool covers = !qEnvironmentVariableIntValue("NEREUS_NO_SWITCH_COVER")
++            && platform != QLatin1String("offscreen") && platform != QLatin1String("minimal");
++        QSignalSpy clicks(&control, &QPushButton::clicked);
++        for (int i = 0; i < 3; ++i) {
++            WorkspaceSwitchCover::begin();
++            WorkspaceSwitchCover::switchFinished();
++            QCOMPARE(WorkspaceSwitchCover::active(), covers);
++            if (i == 0) {
++                tool.reset();
++            }
++            WorkspaceSwitchCover::noteGpuActivity();
++            QTest::mouseClick(&control, Qt::LeftButton);
++            QCOMPARE(clicks.count(), i + 1);
++        }
++        QTRY_VERIFY(!WorkspaceSwitchCover::active());
++        QVERIFY(window.isVisible());
++        QTest::mouseClick(&control, Qt::LeftButton);
++        QCOMPARE(clicks.count(), 4);
++    }
++
+     // In the workspace look a container follows focusChanged. Destroying one
+     // clears the focus after its layout has gone, whether the focus is on the
+     // container or on something inside it.
+@@ -115,6 +153,37 @@ class TstContainerChrome : public QObject
+         QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(nullptr));
+     }
+ 
++    // With native siblings off (macOS, main.cpp), a hidden header drawn
++    // over a meter's native view while arranging, and the resize edges and
++    // corner, ask for native windows of their own, or the meter covers them
++    // and they never get the pointer (Clock and Band Buttons, 2026-12-10).
++    void workspaceOverlaysStackAboveNativeViews()
++    {
++#ifndef Q_OS_MAC
++        QSKIP("Native siblings are only turned off on macOS.");
++#else
++        const bool wasEnabled = WorkspacePreview::enabled();
++        const bool hadAttribute = QCoreApplication::testAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
++        WorkspacePreview::setEnabledForTest(true);
++        QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, true);
++        const auto restore = qScopeGuard([wasEnabled, hadAttribute] {
++            WorkspacePreview::setEnabledForTest(wasEnabled);
++            QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, hadAttribute);
++        });
++        ContainerWidget c;
++        QVERIFY(c.workspaceHeader());
++        QVERIFY(c.workspaceHeader()->testAttribute(Qt::WA_NativeWindow));
++        for (const char* name : {"containerResizeEdgeRight", "containerResizeEdgeBottom", "containerResizeGrip"}) {
++            auto* overlay = c.findChild<QWidget*>(QLatin1String(name));
++            QVERIFY2(overlay, name);
++            QVERIFY2(overlay->testAttribute(Qt::WA_NativeWindow), name);
++            // Like the meter views it covers, it makes no ancestor native.
++            QVERIFY2(overlay->testAttribute(Qt::WA_DontCreateNativeAncestors), name);
++        }
++        QVERIFY(!c.testAttribute(Qt::WA_NativeWindow));
++#endif
++    }
++
+     void reservedHeaderFocusAndHiddenRecovery()
+     {
+         ContainerWidget c;
+@@ -442,7 +511,7 @@ class TstContainerChrome : public QObject
+         auto* host = manager.contentHost("F");
+         auto* form = manager.container("F")->window();
+         QVERIFY(form->width() >= 260);
+-        QCOMPARE(form->height(), host->preferredContentHeight() + ContainerWidget::kTitleBarHeight);
++        QCOMPARE(form->height(), host->preferredContentHeight() + manager.container("F")->chromeExtent());
+         QVERIFY(form->screen()->availableGeometry().contains(form->geometry()));
+     }
+ };

@@ -1,8 +1,48 @@
 diff --git a/src/gui/applets/PhoneCwApplet.cpp b/src/gui/applets/PhoneCwApplet.cpp
-index 7adbd0793..edfef2a00 100644
+index ea472bc5e..edfef2a00 100644
 --- a/src/gui/applets/PhoneCwApplet.cpp
 +++ b/src/gui/applets/PhoneCwApplet.cpp
-@@ -1908,6 +1908,16 @@ void PhoneCwApplet::wireControls()
+@@ -7,6 +7,7 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+ //   2026-11-06 - A copy measures itself as the host will leave it: themed for
+ //                 text, with every layout level's height fresh, so
+ //                 its free canvas size holds in the workspace look too.
+@@ -370,6 +371,23 @@ PhoneCwApplet::~PhoneCwApplet()
+     }
+ }
+ 
++void PhoneCwApplet::setCompactDock(bool compact)
++{
++    // Workspace slider styling reserves extra space on the entire stack.
++    // In a tight dock the tallest page's actual controls set the floor.
++    if (compact) {
++        m_nativeStackMinimum = m_stack->minimumHeight();
++    }
++    m_stack->setMinimumHeight(compact ? 0 : m_nativeStackMinimum);
++    // The workspace font can push the final colon past the original box.
++    m_amCarCaption->setFixedWidth(compact ? qMax(40, m_amCarCaption->sizeHint().width()) : 40);
++    for (int i = 0; i < m_stack->count(); ++i) {
++        const int normalGap = i == 1 ? 4 : 2;
++        m_stack->widget(i)->layout()->setSpacing(compact ? 1 : normalGap);
++    }
++    m_stack->updateGeometry();
++}
++
+ void PhoneCwApplet::buildUI()
+ {
+     auto* root = new QVBoxLayout(this);
+@@ -746,6 +764,7 @@ void PhoneCwApplet::buildPhonePage(QWidget* page)
+         row->setSpacing(4);
+ 
+         auto* lbl = new QLabel(QStringLiteral("AM Car:"), carrierParent);
++        m_amCarCaption = lbl;
+         lbl->setStyleSheet(QStringLiteral("QLabel { color: %1; font-size: 10px; }").arg(NereusSDR::Style::kTextSecondary));
+         lbl->setFixedWidth(40);
+         if (WorkspacePreview::enabled()) {
+@@ -1889,6 +1908,16 @@ void PhoneCwApplet::wireControls()
      connect(&tx, &TransmitModel::moxChanged, this, [this](bool on) {
          if (!on) { setCompressionReading(MeterBinding::kTxCompFloorDb); }
      });
@@ -19,11 +59,55 @@ index 7adbd0793..edfef2a00 100644
  
      // ── #1 Mic level gauge ────────────────────────────────────────────────────
      // 50 ms timer (20 fps) — same polling cadence as VAX/HGauge meter precedent.
+diff --git a/src/gui/applets/PhoneCwApplet.h b/src/gui/applets/PhoneCwApplet.h
+index 1784fddfb..29a07c052 100644
+--- a/src/gui/applets/PhoneCwApplet.h
++++ b/src/gui/applets/PhoneCwApplet.h
+@@ -9,6 +9,7 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+ //   2026-11-06 - PR 757 corrections: fitCopyToCurrentPage,
+ //                 reportFreeCanvasSize, freeCanvasSizeFor, and the unread m_surface is gone. J.J. Boyd (KG4VCF), AI-assisted via
+ //                 Anthropic Claude Code.
+@@ -151,6 +152,7 @@ public:
+ 
+     QString appletId()    const override { return QStringLiteral("PHCW"); }
+     QString appletTitle() const override { return QStringLiteral("Phone / CW"); }
++    void setCompactDock(bool compact);
+     void syncFromModel() override;
+ 
+     // Remote-station presentation gate.  This affects only controls that
+@@ -262,6 +264,7 @@ private:
+     void stepCwBreakIn();
+     // ── Shared ───────────────────────────────────────────────────────────────
+     QStackedWidget* m_stack{nullptr};
++    int m_nativeStackMinimum = 0;
+     QButtonGroup*   m_tabGroup{nullptr};
+     QPushButton*    m_phoneTabBtn{nullptr};
+     QPushButton*    m_cwTabBtn{nullptr};
+@@ -339,6 +342,7 @@ private:
+     // never reached WDSP.
+ 
+     // #13 AM Carrier level slider (0-100) + inset "25"
++    QLabel*      m_amCarCaption{nullptr};
+     QSlider*     m_amCarSlider{nullptr};
+     QLabel*      m_amCarLabel{nullptr};
+ 
 diff --git a/src/gui/applets/RxApplet.cpp b/src/gui/applets/RxApplet.cpp
-index a2b7afa10..432ea1947 100644
+index 218011bc3..432ea1947 100644
 --- a/src/gui/applets/RxApplet.cpp
 +++ b/src/gui/applets/RxApplet.cpp
-@@ -257,6 +257,9 @@
+@@ -9,6 +9,7 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+ //   2026-11-26 - updateAgcAutoVisuals sets the AUTO badge's style sheet only
+ //                 when it changes, so the auto-AGC timer no longer redraws it.
+ //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+@@ -256,6 +257,9 @@
  //============================================================================================//
  
  #include "RxApplet.h"
@@ -33,7 +117,7 @@ index a2b7afa10..432ea1947 100644
  #include "RxControlSections.h"
  #include "gui/ScopedChildWidget.h"
  #include "gui/styles/RequestedStyleSheet.h"
-@@ -265,11 +268,15 @@
+@@ -264,11 +268,15 @@
  
  #include <QFontMetrics>
  #include <QEvent>
@@ -49,7 +133,7 @@ index a2b7afa10..432ea1947 100644
  #include "core/SkuUiProfile.h"
  #include "core/P2RadioConnection.h"
  #include "gui/AntennaPopupBuilder.h"
-@@ -289,10 +296,13 @@
+@@ -288,10 +296,13 @@
  #include "models/PanadapterModel.h"
  #include "models/FilterPresetStore.h"
  #include "models/RadioModel.h"
@@ -63,7 +147,7 @@ index a2b7afa10..432ea1947 100644
  
  #include <QAction>
  #include <QAbstractItemView>
-@@ -303,6 +313,8 @@
+@@ -302,6 +313,8 @@
  #include <QGridLayout>
  #include <QHBoxLayout>
  #include <QLabel>
@@ -72,7 +156,7 @@ index a2b7afa10..432ea1947 100644
  #include <QMenu>
  #include <QPainter>
  #include <QPushButton>
-@@ -316,6 +328,43 @@ namespace NereusSDR {
+@@ -315,6 +328,43 @@ namespace NereusSDR {
  
  namespace {
  
@@ -116,7 +200,40 @@ index a2b7afa10..432ea1947 100644
  // Fixed controls retain their classic geometry when the look is switched off.
  class RxControlFit final : public QObject {
  public:
-@@ -869,6 +918,91 @@ void RxApplet::buildUi()
+@@ -460,6 +510,8 @@ RxApplet::RxApplet(SliceModel* slice, RadioModel* model, QWidget* parent)
+         });
+     }
+ 
++    // A slice supplied at construction also needs late updates from the Core.
++    connectSlice(m_slice);
+     syncFromModel();
+ 
+     // R-R3-49 (parity Task 1): a remote-station model starts with the
+@@ -765,6 +817,13 @@ void RxApplet::ensureRx1PreampToggle()
+     holdForListening(m_rx1PreampToggle);
+ }
+ 
++void RxApplet::setCompactDock(bool compact)
++{
++    // Share the antenna row with the mode selector when extra slices
++    // and preamp controls need the height of another row.
++    m_tuningRows->setDirection(compact ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
++}
++
+ void RxApplet::buildUi()
+ {
+     // Outer layout: zero margins, zero spacing (title bar flush).
+@@ -805,6 +864,9 @@ void RxApplet::buildUi()
+         });
+     }
+ 
++    m_tuningRows = new QVBoxLayout;
++    root->addLayout(m_tuningRows);
++
+     // ── Row 1: badge | lock | RX ant | TX ant | stretch | filter label ────
+     // From AetherSDR RxApplet.cpp lines 243-336
+     {
+@@ -856,6 +918,91 @@ void RxApplet::buildUi()
          row->addWidget(m_lockBtn);
          // Lock is live in S2.9 — no NYI badge.
  
@@ -208,10 +325,14 @@ index a2b7afa10..432ea1947 100644
          // Control 3: RX antenna button (flat, color #4488ff, transparent bg)
          // From AetherSDR RxApplet.cpp lines 270-289
          // §A2 one-off: #4488ff/"#66aaff" are NereusSDR-original "live blue" accent.
-@@ -925,6 +1059,76 @@ void RxApplet::buildUi()
-         m_tuningRows->addLayout(row);
-     }
+@@ -909,7 +1056,77 @@ void RxApplet::buildUi()
  
+         row->addStretch(1);
+ 
+-        root->addLayout(row);
++        m_tuningRows->addLayout(row);
++    }
++
 +    // ── RX EQ badges: BOOST (curve headroom) and LVL (post-EQ level) ────────
 +    // Shown only while the receive equalizer is on. BOOST is the largest
 +    // boost in the curve; LVL is the live peak after the WDSP RX EQ stage.
@@ -280,12 +401,19 @@ index a2b7afa10..432ea1947 100644
 +                this, &RxApplet::pollRxEqMeters);
 +        m_rxEqMeterTimer->start();
 +        refreshRxEqBadges();
-+    }
-+
+     }
+ 
      // ── Control 6: Mode combo ─────────────────────────────────────────────
-     // fixedHeight 20, applyComboStyle()
-     // From AetherSDR RxApplet.cpp lines 359-381
-@@ -1275,7 +1479,7 @@ void RxApplet::buildUi()
+@@ -946,7 +1163,7 @@ void RxApplet::buildUi()
+             const QString name = m_modeCombo->currentText();
+             m_slice->setDspMode(SliceModel::modeFromName(name));
+         });
+-        root->addWidget(m_modeCombo);
++        m_tuningRows->addWidget(m_modeCombo);
+     }
+ 
+     // ── Two-column area ───────────────────────────────────────────────────
+@@ -1262,7 +1479,7 @@ void RxApplet::buildUi()
  
          headerRow->addStretch(1);
  
@@ -294,7 +422,7 @@ index a2b7afa10..432ea1947 100644
          m_agcTLabel->setStyleSheet(QStringLiteral("color: %1; font-size: 11px;").arg(Style::kTextPrimary));
          m_agcTLabel->setFixedWidth(32);
          m_agcTLabel->setAlignment(Qt::AlignRight);
-@@ -1319,6 +1523,20 @@ void RxApplet::buildUi()
+@@ -1306,6 +1523,20 @@ void RxApplet::buildUi()
          headerRow->addWidget(m_agcAutoLabel);
  
          containerLayout->addLayout(headerRow);
@@ -315,7 +443,7 @@ index a2b7afa10..432ea1947 100644
  
          // Slider row: full container width — no sibling widgets.
          // From Thetis Project Files/Source/Console/console.cs:46048-46049 [v2.10.3.15] — agc_thresh_point, -160..+2
-@@ -1327,27 +1545,93 @@ void RxApplet::buildUi()
+@@ -1314,27 +1545,93 @@ void RxApplet::buildUi()
          m_agcTSlider->setRange(ControlRanges::kAgcThresholdMinDb,
                                 ControlRanges::kAgcThresholdMaxDb);
          m_agcTSlider->setSingleStep(ControlRanges::kAgcThresholdStepDb);
@@ -419,7 +547,7 @@ index a2b7afa10..432ea1947 100644
              m_slice->setAgcThreshold(v);
          });
  
-@@ -1716,6 +2000,21 @@ QString RxApplet::formatFilterWidth(int low, int high)
+@@ -1703,6 +2000,21 @@ QString RxApplet::formatFilterWidth(int low, int high)
  void RxApplet::setSlice(SliceModel* slice)
  {
      if (m_slice == slice) { return; }
@@ -441,7 +569,7 @@ index a2b7afa10..432ea1947 100644
      disconnectSlice(m_slice);
      m_slice = slice;
      connectSlice(m_slice);
-@@ -1727,7 +2026,7 @@ void RxApplet::setSlice(SliceModel* slice)
+@@ -1714,7 +2026,7 @@ void RxApplet::setSlice(SliceModel* slice)
      // AUTO and its noise floor line follow the slice shown. The floor comes
      // from the window (MainWindow::refreshAutoAgcVisuals), which listens for
      // sliceChanged; with no slice there is nothing to light.
@@ -450,7 +578,7 @@ index a2b7afa10..432ea1947 100644
      emit sliceChanged();
  }
  
-@@ -2323,6 +2622,32 @@ void RxApplet::connectSlice(SliceModel* s)
+@@ -2310,6 +2622,32 @@ void RxApplet::connectSlice(SliceModel* s)
          pushStateToCopies();
      });
  
@@ -483,7 +611,7 @@ index a2b7afa10..432ea1947 100644
      // Filter change → update label + buttons + passband widget
      connect(s, &SliceModel::filterChanged, this, [this](int lo, int hi) {
          updateFilterLabel();
-@@ -2555,8 +2880,8 @@ void RxApplet::disconnectSlice(SliceModel* s)
+@@ -2542,8 +2880,8 @@ void RxApplet::disconnectSlice(SliceModel* s)
  }
  
  // --- Auto AGC-T visual update (Task 7 — exact match of VfoWidget) ---
@@ -494,7 +622,7 @@ index a2b7afa10..432ea1947 100644
  {
      m_autoAgcActive = autoOn;
      m_noiseFloorDbm = noiseFloorDbm;
-@@ -2576,14 +2901,23 @@ void RxApplet::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double off
+@@ -2563,14 +2901,23 @@ void RxApplet::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double off
                                  "QPushButton:hover { background: #2a3a2a; }");
              setStyleSheetIfChanged(m_agcAutoLabel, style);
          }
@@ -520,7 +648,7 @@ index a2b7afa10..432ea1947 100644
                      : QStringLiteral("NF awaiting measurement"));
              m_agcInfoLabel->show();
          }
-@@ -2600,6 +2934,8 @@ void RxApplet::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double off
+@@ -2587,6 +2934,8 @@ void RxApplet::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double off
          if (m_agcInfoLabel) {
              m_agcInfoLabel->hide();
          }
@@ -529,7 +657,38 @@ index a2b7afa10..432ea1947 100644
      }
      pushStateToCopies();
  }
-@@ -3392,4 +3728,404 @@ QString RxApplet::attLabelTextForTest() const
+@@ -3172,8 +3521,10 @@ void RxApplet::syncCopy(RxAntennasSection* section)
+     section->rxButton()->setText(m_rxAntBtn->text());
+     section->txButton()->setText(m_txAntBtn->text());
+     // Through the parts: a copy that hides a button keeps it hidden.
+-    section->parts().setDynamicVisible(section->rxButton(), m_rxAntBtn->isVisible());
+-    section->parts().setDynamicVisible(section->txButton(), m_txAntBtn->isVisible());
++    // A different applet tab may hide the source. Independent copies
++    // follow capability visibility inside RX, regardless of its ancestors.
++    section->parts().setDynamicVisible(section->rxButton(), m_rxAntBtn->isVisibleTo(this));
++    section->parts().setDynamicVisible(section->txButton(), m_txAntBtn->isVisibleTo(this));
+ }
+ 
+ void RxApplet::syncCopy(RxModeSection* section)
+@@ -3231,7 +3582,7 @@ void RxApplet::syncCopy(RxAttenuatorSection* section)
+         section->stepSpin()->setValue(m_stepAttSpin->value());
+     }
+     if (section->rx1Preamp()) {
+-        const bool show = m_rx1PreampToggle && m_rx1PreampToggle->isVisible();
++        const bool show = m_rx1PreampToggle && m_rx1PreampToggle->isVisibleTo(this);
+         section->parts().setDynamicVisible(section->rx1Preamp(), show);
+         if (m_rx1PreampToggle) {
+             QSignalBlocker block(section->rx1Preamp());
+@@ -3256,7 +3607,7 @@ void RxApplet::syncCopy(RxAgcSection* section)
+     }
+     if (m_agcInfoLabel && section->infoLabel()) {
+         section->infoLabel()->setText(m_agcInfoLabel->text());
+-        section->parts().setDynamicVisible(section->infoLabel(), m_agcInfoLabel->isVisible());
++        section->parts().setDynamicVisible(section->infoLabel(), m_agcInfoLabel->isVisibleTo(this));
+     }
+ }
+ 
+@@ -3377,4 +3728,404 @@ QString RxApplet::attLabelTextForTest() const
  }
  #endif
  
@@ -935,10 +1094,18 @@ index a2b7afa10..432ea1947 100644
 +
  } // namespace NereusSDR
 diff --git a/src/gui/applets/RxApplet.h b/src/gui/applets/RxApplet.h
-index 21d448c21..70080e461 100644
+index 0efddc14a..70080e461 100644
 --- a/src/gui/applets/RxApplet.h
 +++ b/src/gui/applets/RxApplet.h
-@@ -156,6 +156,7 @@
+@@ -11,6 +11,7 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+ //   2026-11-05 - Corrections for review findings. J.J. Boyd (KG4VCF),
+ //                 AI-assisted via Anthropic Claude Code.
+ //   2026-11-04 - openSetupRequested is the right-click on the AGC-T slider
+@@ -155,6 +156,7 @@
  #include "AppletWidget.h"
  #include "core/BoardCapabilities.h"
  #include "core/SkuUiProfile.h"
@@ -946,7 +1113,15 @@ index 21d448c21..70080e461 100644
  #include "core/WdspTypes.h"
  #include "gui/widgets/TriBtn.h"
  #include "gui/widgets/VfoWidget.h"
-@@ -183,7 +184,9 @@ class QHBoxLayout;
+@@ -172,6 +174,7 @@
+ #include <optional>
+ #include <utility>
+ 
++class QBoxLayout;
+ class QButtonGroup;
+ class QCheckBox;
+ class QComboBox;
+@@ -181,7 +184,9 @@ class QHBoxLayout;
  class QLabel;
  class QMenu;
  class QSlider;
@@ -956,7 +1131,15 @@ index 21d448c21..70080e461 100644
  class QStackedWidget;
  class QToolButton;
  class QWidget;
-@@ -271,8 +274,8 @@ public:
+@@ -231,6 +236,7 @@ public:
+ 
+     QString appletId()    const override { return QStringLiteral("rx"); }
+     QString appletTitle() const override { return QStringLiteral("RX"); }
++    void setCompactDock(bool compact);
+     void    syncFromModel() override;
+ 
+     // Container copies of this applet's jobs. The applet makes and wires
+@@ -268,8 +274,8 @@ public:
                              int activeSliceIndex);
  
      // --- Auto AGC-T visual update (Task 7 — matches VfoWidget) ---
@@ -967,7 +1150,7 @@ index 21d448c21..70080e461 100644
  
      // Set the antenna list shown in the RX/TX antenna menus.
      void setAntennaList(const QStringList& ants);
-@@ -373,10 +376,18 @@ signals:
+@@ -370,10 +376,18 @@ signals:
      void stopListeningRequested(int sliceId);
  
  private:
@@ -986,7 +1169,15 @@ index 21d448c21..70080e461 100644
      void rebuildFilterButtons(DSPMode mode);
      // A copy's preset buttons from the applet's current presets; `wire`
      // false (a preview) leaves them inert.
-@@ -519,6 +530,30 @@ private:
+@@ -508,6 +522,7 @@ private:
+     // One checkable QToolButton per live slice (A/B/C...). Hidden when the
+     // slice count is <= 1. Exclusive group; the active slice is checked.
+     QWidget*               m_sliceTabRow   = nullptr;
++    QBoxLayout*            m_tuningRows = nullptr;
+     QHBoxLayout*           m_sliceTabLayout= nullptr;
+     QButtonGroup*          m_sliceGroup    = nullptr;
+     QVector<QToolButton*>  m_sliceBtns;
+@@ -515,6 +530,30 @@ private:
      // ── Row 1: badge | lock | rx ant | tx ant | filter label ──────────────
      QLabel*      m_sliceBadge     = nullptr;   // Control 1
      QPushButton* m_lockBtn        = nullptr;   // Control 2
@@ -1017,7 +1208,7 @@ index 21d448c21..70080e461 100644
      QPushButton* m_rxAntBtn       = nullptr;   // Control 3
      QPushButton* m_txAntBtn       = nullptr;   // Control 4
      QLabel*      m_filterWidthLbl = nullptr;   // Control 5
-@@ -566,10 +601,13 @@ private:
+@@ -562,10 +601,13 @@ private:
      // Controls 9 + 10: AGC
      QComboBox*   m_agcCombo    = nullptr;   // Control 9
      QSlider*     m_agcTSlider  = nullptr;   // Control 10
@@ -1032,10 +1223,18 @@ index 21d448c21..70080e461 100644
      bool         m_autoAgcActive{false};
      float        m_noiseFloorDbm{-200.0f};
 diff --git a/src/gui/applets/TxApplet.cpp b/src/gui/applets/TxApplet.cpp
-index f04c07fb0..43db01c33 100644
+index 70079b8f5..43db01c33 100644
 --- a/src/gui/applets/TxApplet.cpp
 +++ b/src/gui/applets/TxApplet.cpp
-@@ -397,13 +397,14 @@
+@@ -12,6 +12,7 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+ //   2026-11-16 - VOICE in each keying row (recording plan Task 12): a
+ //                 VoiceButton per row on the model's recordings access,
+ //                 gated with TUNE and MOX, with Take transmit in its box.
+@@ -396,13 +397,14 @@
  // 11.  2-Tone test       — HIDDEN until Phase 3M-3
  // 12.  PS-A toggle       — HIDDEN until Phase 3M-4
  // 13.  DUP               — checkable (NYI — 3M-3)
@@ -1051,7 +1250,7 @@ index f04c07fb0..43db01c33 100644
  #include "TxChainSection.h"
  #include "TxProcessingSection.h"
  #include "TxFilterSection.h"
-@@ -436,17 +437,28 @@
+@@ -435,17 +437,28 @@
  #include "core/session/PureSignalSessionFacade.h"
  #include "core/TwoToneController.h"
  #include "core/TxChannel.h"
@@ -1080,7 +1279,7 @@ index f04c07fb0..43db01c33 100644
  #include <QPushButton>
  #include <QSignalBlocker>
  #include <QSlider>
-@@ -458,10 +470,52 @@
+@@ -457,10 +470,52 @@
  #include <algorithm>
  #include <cmath>
  
@@ -1133,7 +1332,29 @@ index f04c07fb0..43db01c33 100644
  constexpr int kWorkspaceTxRowSpacing = 6;
  // The margins the applet's own column gives its rows: 4 px at the sides,
  // 2 px above and below.  A copy of a row in a container has no column of
-@@ -618,6 +672,29 @@ void TxApplet::buildUI()
+@@ -570,6 +625,21 @@ TxApplet::TxApplet(RadioModel* model, QWidget* parent)
+     }
+ }
+ 
++void TxApplet::setCompactDock(bool compact)
++{
++    // Each section owns its internal row gaps. Copies in other containers
++    // have their own spacing and should not follow this panel.
++    const int gap = compact ? 1 : txRowSpacing();
++    QLayout* column = m_micSourceBadge->parentWidget()->layout();
++    column->setSpacing(gap);
++    for (int i = 0; i < column->count(); ++i) {
++        QWidget* section = column->itemAt(i)->widget();
++        if (section && section->layout()) {
++            section->layout()->setSpacing(gap);
++        }
++    }
++}
++
+ void TxApplet::buildUI()
+ {
+     // Outer layout: zero margins (title bar flush to edges)
+@@ -602,6 +672,29 @@ void TxApplet::buildUI()
          vbox->addWidget(m_micSourceBadge);
      }
  
@@ -1163,7 +1384,7 @@ index f04c07fb0..43db01c33 100644
      // ── 1-4. The forward-power and SWR gauges and the RF Power and Tune Power
      // slider rows — all moved to TxPowerSection. The section is given this
      // column's own row spacing so the rows inside it keep the same gap they
-@@ -723,6 +800,47 @@ void TxApplet::wireControls()
+@@ -707,6 +800,47 @@ void TxApplet::wireControls()
  
      TransmitModel& tx = m_model->transmitModel();
  
@@ -1211,7 +1432,7 @@ index f04c07fb0..43db01c33 100644
      wirePowerSection(m_powerSection);
      wireKeyingSection(m_keyingSection);
  
-@@ -730,7 +848,27 @@ void TxApplet::wireControls()
+@@ -714,7 +848,27 @@ void TxApplet::wireControls()
      // reruns setupTuneDriveSlider on each source change and on TUN and 2TONE
      // (console.cs:46651, 46673, 30206, 44832 [v2.10.3.15]).
      connect(&tx, &TransmitModel::tuneDrivePowerSourceChanged,
@@ -1240,7 +1461,7 @@ index f04c07fb0..43db01c33 100644
      connect(&tx, &TransmitModel::twoToneDrivePowerSourceChanged,
              this, [this](DrivePowerSource) { applyDriveSourceGate(); });
      connect(&tx, &TransmitModel::tuneChanged,
-@@ -825,6 +963,8 @@ void TxApplet::wireControls()
+@@ -809,6 +963,8 @@ void TxApplet::wireControls()
      m_voxMeterTimer->setInterval(100);
      connect(m_voxMeterTimer, &QTimer::timeout,
              this, &TxApplet::pollVoxMeter);
@@ -1249,7 +1470,7 @@ index f04c07fb0..43db01c33 100644
      m_voxMeterTimer->start();
  
      // ── MON row (TxMonitorSection) ───────────────────────────────────────────
-@@ -1025,11 +1165,28 @@ void TxApplet::syncRemoteIndicators()
+@@ -1009,11 +1165,28 @@ void TxApplet::syncRemoteIndicators()
              s->twoToneButton()->setChecked(twoTone);
          }
      }
@@ -1278,7 +1499,7 @@ index f04c07fb0..43db01c33 100644
      if (!m_model) { return; }
  
      TransmitModel& tx = m_model->transmitModel();
-@@ -1044,15 +1201,14 @@ void TxApplet::syncFromModel()
+@@ -1028,15 +1201,14 @@ void TxApplet::syncFromModel()
      // RF Power
      for (TxPowerSection* s : allPowerSections()) {
          QSignalBlocker b(s->rfPowerSlider());
@@ -1296,7 +1517,7 @@ index f04c07fb0..43db01c33 100644
          }
      }
  
-@@ -1441,13 +1597,16 @@ void TxApplet::setCurrentBand(Band band)
+@@ -1425,13 +1597,16 @@ void TxApplet::setCurrentBand(Band band)
  
      if (!m_model) { return; }
  
@@ -1315,7 +1536,7 @@ index f04c07fb0..43db01c33 100644
          }
          // Issue #175 Task 7: HL2 dB / non-HL2 integer — replaces the
          // bare m_powerSection->tunePowerLabel()->setText(QString::number(tunePwr)) so HL2
-@@ -1959,6 +2118,406 @@ void TxApplet::pollVoxMeter()
+@@ -1943,6 +2118,406 @@ void TxApplet::pollVoxMeter()
      }
  }
  
@@ -1722,7 +1943,7 @@ index f04c07fb0..43db01c33 100644
  // ---------------------------------------------------------------------------
  // Phase 3M-1c J.1 — setMicProfileManager
  //
-@@ -2044,6 +2603,14 @@ void TxApplet::setTwoToneController(TwoToneController* controller)
+@@ -2028,6 +2603,14 @@ void TxApplet::setTwoToneController(TwoToneController* controller)
                  m_updatingFromModel = true;
                  s->twoToneButton()->setChecked(active);
                  m_updatingFromModel = false;
@@ -1737,7 +1958,7 @@ index f04c07fb0..43db01c33 100644
              }
          });
  
-@@ -2442,6 +3009,20 @@ int TxApplet::shownTunePower(Band band) const
+@@ -2426,6 +3009,20 @@ int TxApplet::shownTunePower(Band band) const
                                                         : tx.tunePowerForBand(band);
  }
  
@@ -1758,7 +1979,7 @@ index f04c07fb0..43db01c33 100644
  void TxApplet::requestRemoteTunePower(int watts)
  {
      if (!m_model) { return; }
-@@ -2687,6 +3268,58 @@ void TxApplet::wireMonitorSection(TxMonitorSection* s)
+@@ -2671,6 +3268,58 @@ void TxApplet::wireMonitorSection(TxMonitorSection* s)
          monitorVolumeValue->setText(QString::number(uiVal));
          m_updatingFromModel = false;
      });
@@ -1817,7 +2038,7 @@ index f04c07fb0..43db01c33 100644
  }
  
  // The gap the applet's own column puts between its rows, so an independent
-@@ -2766,13 +3399,77 @@ QList<QWidget*> TxApplet::monitorOutputControls() const
+@@ -2750,13 +3399,77 @@ QList<QWidget*> TxApplet::monitorOutputControls() const
  // it (createPowerSection). Both are wired here, so both show and set the same
  // model state, and both follow the same permission gates.
  // ---------------------------------------------------------------------------
@@ -1897,7 +2118,7 @@ index f04c07fb0..43db01c33 100644
      // ── Forward-power gauge ← RadioStatus::powerChanged ─────────────────────
      // 3M-1a (2026-04-27): wire the previously-NYI fwd-power gauge to the
      // radio's reported forward power.  Pipeline:
-@@ -2879,10 +3576,10 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
+@@ -2863,10 +3576,10 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
      // which formats the value in -X.X dB on HL2 and bare integer on every
      // other SKU.  The old direct setText(QString::number(val)) would have
      // bypassed the dB conversion on HL2.
@@ -1910,7 +2131,7 @@ index f04c07fb0..43db01c33 100644
          // The per-band slot (Thetis ptbPWR_Scroll, console.cs:28682-28693
          // [v2.10.3.15]: `power_by_band[(int)_tx_band] = ptbPWR.Value;`) has
          // one writer: RadioModel on the radio's side, which saves PWR into
-@@ -2902,7 +3599,7 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
+@@ -2886,7 +3599,7 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
      connectRow(s, &tx, &TransmitModel::powerChanged, [this, s](int power) {
          QSignalBlocker b(s->rfPowerSlider());
          m_updatingFromModel = true;
@@ -1919,7 +2140,7 @@ index f04c07fb0..43db01c33 100644
          updatePowerSliderLabels();   // Issue #175 Task 7: HL2 dB / non-HL2 int
          m_updatingFromModel = false;
      });
-@@ -2923,25 +3620,26 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
+@@ -2907,25 +3620,26 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
      connectRow(s, s->tunePowerSlider(), &QSlider::valueChanged, [this, s, &tx](int val) {
          updatePowerSliderLabels();
          if (m_updatingFromModel) { return; }
@@ -1950,7 +2171,7 @@ index f04c07fb0..43db01c33 100644
      });
  
      // Fix round 1 (minor 2): the change answered, the slider shows the
-@@ -2949,10 +3647,11 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
+@@ -2933,10 +3647,11 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
      // (or a value it clamped). Not while the operator holds the slider.
      connectRow(s, &tx, &TransmitModel::tunePowerForTxBandWriteInFlightChanged,
              [this, s, &tx](bool inFlight) {
@@ -1963,7 +2184,7 @@ index f04c07fb0..43db01c33 100644
          updatePowerSliderLabels();
          m_updatingFromModel = false;
      });
-@@ -2962,6 +3661,7 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
+@@ -2946,6 +3661,7 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
      // transmit band's (PA on-air gate review).
      connectRow(s, &tx, &TransmitModel::tunePowerForTxBandChanged,
              [this, s, &tx](int watts) {
@@ -1971,7 +2192,7 @@ index f04c07fb0..43db01c33 100644
          if (!remoteTunePower() && !tx.tuneTxBandKnown()) { return; }
          // Fix wave GUI-I6: the Core's value does not move the slider out
          // from under the operator's hand, nor back to an older value while
-@@ -2973,7 +3673,7 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
+@@ -2957,7 +3673,7 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
          }
          QSignalBlocker b(s->tunePowerSlider());
          m_updatingFromModel = true;
@@ -1980,7 +2201,7 @@ index f04c07fb0..43db01c33 100644
          updatePowerSliderLabels();
          m_updatingFromModel = false;
      });
-@@ -2983,14 +3683,19 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
+@@ -2967,14 +3683,19 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
      // tunePowerForTxBandChanged above repaints it).
      connectRow(s, &tx, &TransmitModel::tunePowerByBandChanged,
              [this, s, &tx](Band band, int watts) {
@@ -2001,7 +2222,7 @@ index f04c07fb0..43db01c33 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -3136,6 +3841,42 @@ void TxApplet::wireChainSection(TxChainSection* s)
+@@ -3120,6 +3841,42 @@ void TxApplet::wireChainSection(TxChainSection* s)
              requestOpenCfcDialog();
          });
      }
@@ -2044,7 +2265,7 @@ index f04c07fb0..43db01c33 100644
      // ── Phase 3M-1c J.1 ─ TX Profile combo wiring ────────────────────────────
      // User-driven currentTextChanged → MicProfileManager::setActiveProfile.
      // Guarded with m_updatingFromModel so the rebuildProfileCombo() echo
-@@ -3157,6 +3898,38 @@ void TxApplet::wireChainSection(TxChainSection* s)
+@@ -3141,6 +3898,38 @@ void TxApplet::wireChainSection(TxChainSection* s)
          emit txProfileMenuRequested();
      });
  
@@ -2083,7 +2304,7 @@ index f04c07fb0..43db01c33 100644
  }
  
  // ---------------------------------------------------------------------------
-@@ -3437,7 +4210,9 @@ QList<QWidget*> TxApplet::rxOnlyLockedControls() const
+@@ -3421,7 +4210,9 @@ QList<QWidget*> TxApplet::rxOnlyLockedControls() const
      QList<QWidget*> controls;
      for (const TxKeyingSection* s : allKeyingSections()) {
          controls << s->moxButton()
@@ -2094,7 +2315,7 @@ index f04c07fb0..43db01c33 100644
      }
      for (const TxProcessingSection* s : allProcessingSections()) {
          controls << s->twoToneButton();
-@@ -3654,6 +4429,12 @@ void TxApplet::wireProcessingSection(TxProcessingSection* s)
+@@ -3638,6 +4429,12 @@ void TxApplet::wireProcessingSection(TxProcessingSection* s)
      // toggled → TwoToneController::setActive.  Echo-guarded.
      connectRow(s, s->twoToneButton(), &QPushButton::toggled, [this, s](bool on) {
          if (m_updatingFromModel) { return; }
@@ -2107,7 +2328,7 @@ index f04c07fb0..43db01c33 100644
          // Desktop remote transmit: a remote window asks the Core.
          if (m_model && m_model->remoteTransmitRouted()) {
              m_model->setTwoTone(on);
-@@ -3674,6 +4455,47 @@ void TxApplet::wireProcessingSection(TxProcessingSection* s)
+@@ -3658,6 +4455,47 @@ void TxApplet::wireProcessingSection(TxProcessingSection* s)
          m_twoToneCtrl->setActive(on);
      });
  
@@ -2155,7 +2376,7 @@ index f04c07fb0..43db01c33 100644
  
      // ── Phase 3M-4 / WDSP 2.10: PS-A button wiring ──────────────────────────
      // Source-first port of Thetis chkFWCATUBypass:
-@@ -3769,6 +4591,58 @@ void TxApplet::wireKeyingSection(TxKeyingSection* s)
+@@ -3753,6 +4591,58 @@ void TxApplet::wireKeyingSection(TxKeyingSection* s)
          m_updatingFromModel = false;
      });
  
@@ -2215,10 +2436,18 @@ index f04c07fb0..43db01c33 100644
      // B.5 setter: drives state machine through RX→TX or TX→RX transitions.
      // From Thetis console.cs:29311-29678 [v2.10.3.13] chkMOX_CheckedChanged2.
 diff --git a/src/gui/applets/TxApplet.h b/src/gui/applets/TxApplet.h
-index 712a3fc1e..b0863f89d 100644
+index 2be97f2dc..b0863f89d 100644
 --- a/src/gui/applets/TxApplet.h
 +++ b/src/gui/applets/TxApplet.h
-@@ -316,7 +316,7 @@ class TxVoxSection;
+@@ -14,6 +14,7 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+ //   2026-11-16 - VOICE in each keying row (recording plan Task 12): a
+ //                VoiceButton per row, gated as TUNE and MOX are, and
+ //                voiceButton(), voiceKeyerPanelRequested and voiceRefused.
+@@ -315,7 +316,7 @@ class TxVoxSection;
  // 11.  2-Tone test button   — hidden until Phase 3M-3 (out-of-phase)
  // 12.  PS-A toggle          — hidden until Phase 3M-4 (out-of-phase)
  // 13.  DUP (full duplex)    — checkable
@@ -2227,7 +2456,15 @@ index 712a3fc1e..b0863f89d 100644
  // 15.  SWR protection LED   — QLabel indicator
  //
  // NOTE: Mic Gain slider was here (Row 3b, J.1) but was relocated to
-@@ -623,8 +623,20 @@ private slots:
+@@ -335,6 +336,7 @@ public:
+ 
+     QString appletId() const override { return QStringLiteral("TX"); }
+     QString appletTitle() const override { return QStringLiteral("TX"); }
++    void setCompactDock(bool compact);
+     void syncFromModel() override;
+ 
+     // Called by MainWindow when band changes so the Tune Power slider
+@@ -621,8 +623,20 @@ private slots:
      /// Task.Delay(100) at console.cs:25347 [v2.10.3.13].
      void pollVoxMeter();
  
@@ -2248,7 +2485,7 @@ index 712a3fc1e..b0863f89d 100644
      void refreshMicSourceBadge();
      static QString micSourceBadgeStyle(bool amber);
      void wireControls();  // called after buildUI() — attaches signals/slots
-@@ -700,6 +712,7 @@ private:
+@@ -698,6 +712,7 @@ private:
  
      // 0. Mic-source badge (J.3 Phase 3M-1b) — read-only label above the gauges.
      QLabel*  m_micSourceBadge = nullptr;
@@ -2256,7 +2493,7 @@ index 712a3fc1e..b0863f89d 100644
      bool     m_micSourceBadgeAmber = false;   // native audio plan Task 20
      // 1. Forward Power gauge
      // 2. SWR gauge
-@@ -791,6 +804,9 @@ private:
+@@ -789,6 +804,9 @@ private:
      QList<QWidget*> profileGatedControls() const;
      void wireMonitorSection(TxMonitorSection* section);
      void wirePowerSection(TxPowerSection* section);
@@ -2266,7 +2503,7 @@ index 712a3fc1e..b0863f89d 100644
      void wireFilterSection(TxFilterSection* section);
      void wireChainSection(TxChainSection* section);
      void wireVoxSection(TxVoxSection* section);
-@@ -925,12 +941,29 @@ private:
+@@ -923,12 +941,29 @@ private:
      // Core (setTunePowerForTxBand) and shows the Core's tunePowerForTxBand.
      bool remoteTunePower() const;
      int  shownTunePower(Band band) const;
@@ -3446,7 +3683,7 @@ index 1b481d003..3142347a8 100644
      QPushButton* m_takeTransmitBtn = nullptr;
  
 diff --git a/src/gui/applets/TxPowerSection.cpp b/src/gui/applets/TxPowerSection.cpp
-index 288631966..8a2b7e8bc 100644
+index 07f1fe85e..8a2b7e8bc 100644
 --- a/src/gui/applets/TxPowerSection.cpp
 +++ b/src/gui/applets/TxPowerSection.cpp
 @@ -3,6 +3,7 @@
@@ -3569,7 +3806,37 @@ index 288631966..8a2b7e8bc 100644
  
      vbox->addLayout(row);
  }
-@@ -334,6 +387,18 @@ void TxPowerSection::rescalePowerSlidersForModel(HPSDRModel model)
+@@ -258,6 +311,29 @@ void TxPowerSection::refreshPowerReadouts(const MainPowerMeter* meter,
+                                             HPSDRModel hardwareModel)
+ {
+     if (!meter || !m_fwdPowerGauge || !m_swrGauge) { return; }
++    using Reading = MainPowerMeter::Reading;
++    QString power = meter->sourceDescription(transmitting);
++    QString swr = meter->sourceDescription(transmitting, Reading::Swr);
++    if (transmitting) {
++        power += tr("\nThe gauge shows measured watts. RF Power sets relative drive.");
++        if (meter->onAmplifier()) {
++            power += tr("\nDRIVE shows measured radio output. %1")
++                .arg(meter->sourceDescription(true, Reading::Drive));
++        }
++    }
++    const QString bridge = meter->waveNodeReport();
++    if (!bridge.isEmpty()) {
++        power += QLatin1Char('\n') + bridge;
++        swr += QLatin1Char('\n') + bridge;
++    }
++    if (m_fwdPowerGauge->toolTip() != power) {
++        m_fwdPowerGauge->setToolTip(power);
++        m_fwdPowerGauge->setAccessibleDescription(power);
++    }
++    if (m_swrGauge->toolTip() != swr) {
++        m_swrGauge->setToolTip(swr);
++        m_swrGauge->setAccessibleDescription(swr);
++    }
+     if (!transmitting) {
+         m_fwdPowerSmoothedW = 0.0;
+         m_fwdPowerGauge->clearValue();
+@@ -311,6 +387,18 @@ void TxPowerSection::rescalePowerSlidersForModel(HPSDRModel model)
      const QSignalBlocker rfBlock(m_rfPowerSlider);
      const QSignalBlocker tunBlock(m_tunePwrSlider);
  
@@ -3588,7 +3855,7 @@ index 288631966..8a2b7e8bc 100644
      m_rfPowerSlider->setRange(0, rfPowerSliderMaxFor(model));
      m_rfPowerSlider->setSingleStep(rfPowerSliderStepFor(model));
      m_rfPowerSlider->setPageStep(rfPowerSliderStepFor(model));
-@@ -372,6 +437,135 @@ void TxPowerSection::rescalePowerSlidersForModel(HPSDRModel model)
+@@ -349,6 +437,135 @@ void TxPowerSection::rescalePowerSlidersForModel(HPSDRModel model)
  //
  // MI0BOT: HL2 has only 15 output power levels
  // [original inline comment from mi0bot console.cs:29245]
@@ -3724,7 +3991,7 @@ index 288631966..8a2b7e8bc 100644
  void TxPowerSection::updatePowerSliderLabels()
  {
      if (!m_rfPowerSlider || !m_tunePwrSlider
-@@ -384,12 +578,63 @@ void TxPowerSection::updatePowerSliderLabels()
+@@ -361,12 +578,63 @@ void TxPowerSection::updatePowerSliderLabels()
      const int        rfVal  = m_rfPowerSlider->value();
      const int        tunVal = m_tunePwrSlider->value();
  
@@ -3870,6 +4137,82 @@ index 9964c047a..662f4741a 100644
  
      double m_fwdPowerSmoothedW = 0.0;
      HPSDRModel m_powerSliderModel = HPSDRModel::FIRST;
+diff --git a/src/gui/applets/TxSectionContent.cpp b/src/gui/applets/TxSectionContent.cpp
+index 3add36341..22d78d276 100644
+--- a/src/gui/applets/TxSectionContent.cpp
++++ b/src/gui/applets/TxSectionContent.cpp
+@@ -8,6 +8,9 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-05 - TX Chain, VOX and Keying take button colours (text,
++//                 resting and selected gradients). J.J. Boyd (KG4VCF),
++//                 AI-assisted via Anthropic Claude Code.
+ //   2026-10-19 - The TX applet's rows as independent container content, so a
+ //                 container can hold the monitor controls (or any other row)
+ //                 on their own.  The applet stays the wiring authority.
+@@ -33,6 +36,7 @@
+ #include "TxProcessingSection.h"
+ #include "TxKeyingSection.h"
+ 
++#include "gui/containers/ButtonColours.h"
+ #include "gui/containers/ContainerContentRegistry.h"
+ 
+ #include <algorithm>
+@@ -103,6 +107,23 @@ QWidget* withParts(Section* section, const ContentEntry& entry)
+ 
+ } // namespace
+ 
++namespace {
++// The five button colour choices (ButtonColours, the RX Filter item's
++// keys), after an item's own properties and before its Order list.
++QVector<ContentProperty> withButtonColours(QVector<ContentProperty> properties)
++{
++    // Before the Order list, which stays last in every section's settings.
++    const bool orderLast = !properties.isEmpty()
++        && properties.last().kind == ContentProperty::Kind::Order;
++    const qsizetype at = orderLast ? properties.size() - 1 : properties.size();
++    const QVector<ContentProperty> colours = ButtonColours::properties();
++    for (qsizetype i = 0; i < colours.size(); ++i) {
++        properties.insert(at + i, colours.at(i));
++    }
++    return properties;
++}
++} // namespace
++
+ void registerTxSectionContent(ContainerContentRegistry& registry, TxApplet* txApplet)
+ {
+     if (!txApplet) {
+@@ -149,7 +170,8 @@ void registerTxSectionContent(ContainerContentRegistry& registry, TxApplet* txAp
+         [txApplet](const ContentEntry& entry, QWidget* parent, ContentRenderMode mode) -> QWidget* {
+             return withParts(txApplet->createChainSection(parent, isPreview(mode)), entry);
+         },
+-        partProperties(txApplet->createChainSection(nullptr, true)));
++        withButtonColours(partProperties(txApplet->createChainSection(nullptr, true))));
++    registry.setButtonColoured(QLatin1String(kChainType));
+ 
+     // The VOX rows: the [VOX] toggle, the threshold and hold sliders, their
+     // labels and the peak meter.
+@@ -159,7 +181,8 @@ void registerTxSectionContent(ContainerContentRegistry& registry, TxApplet* txAp
+         [txApplet](const ContentEntry& entry, QWidget* parent, ContentRenderMode mode) -> QWidget* {
+             return withParts(txApplet->createVoxSection(parent, isPreview(mode)), entry);
+         },
+-        partProperties(txApplet->createVoxSection(nullptr, true)));
++        withButtonColours(partProperties(txApplet->createVoxSection(nullptr, true))));
++    registry.setButtonColoured(QLatin1String(kVoxType));
+ 
+     // The processing rows: the 2-TONE, PS-A and DUP buttons and the SWR
+     // protection LED.
+@@ -180,7 +203,8 @@ void registerTxSectionContent(ContainerContentRegistry& registry, TxApplet* txAp
+         [txApplet](const ContentEntry& entry, QWidget* parent, ContentRenderMode mode) -> QWidget* {
+             return withParts(txApplet->createKeyingSection(parent, isPreview(mode)), entry);
+         },
+-        partProperties(txApplet->createKeyingSection(nullptr, true), keyingProperties()));
++        withButtonColours(partProperties(txApplet->createKeyingSection(nullptr, true), keyingProperties())));
++    registry.setButtonColoured(QLatin1String(kKeyingType));
+ }
+ 
+ } // namespace NereusSDR
 diff --git a/src/gui/widgets/RxDashboard.cpp b/src/gui/widgets/RxDashboard.cpp
 index 2ba8d0407..206d8e516 100644
 --- a/src/gui/widgets/RxDashboard.cpp
