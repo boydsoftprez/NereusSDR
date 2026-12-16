@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-15 - DisplayShowRxPassband (default on) gates the RX passband fill and
+//                filter edge lines in drawSliceMarker(). Brian Sutton (W4KZO),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-13 - roundtableInspectorSpot lines the inspector up by the width
 //                it is drawn at. Brian Sutton (W4KZO), AI-assisted via Claude
 //                Code / Opus 5.5.
@@ -1450,6 +1453,7 @@ constexpr bool   kPanDefaultWfUseSpectrumMinMax  = false;
 constexpr bool   kPanDefaultShowRxFilterOnWf     = false;
 constexpr bool   kPanDefaultShowTxFilterOnRxWf   = true;
 constexpr bool   kPanDefaultDrawTxFilter         = true;
+constexpr bool   kPanDefaultShowRxPassband       = true;
 constexpr bool   kPanDefaultShowRxZeroLine       = false;
 constexpr bool   kPanDefaultShowTxZeroLine       = false;
 constexpr bool   kPanDefaultGridEnabled          = true;
@@ -1927,6 +1931,7 @@ void SpectrumWidget::loadSettings()
     m_txFilterVisible = readBool(QStringLiteral("DisplayDrawTxFilter"), true);
     m_showRxZeroLineOnWaterfall = readBool(QStringLiteral("DisplayShowRxZeroLine"), false);
     m_showTxZeroLineOnWaterfall = readBool(QStringLiteral("DisplayShowTxZeroLine"), false);
+    m_showRxPassband = readBool(QStringLiteral("DisplayShowRxPassband"), kPanDefaultShowRxPassband);
 
     // Phase 3G-8 commit 5: grid / scales state.
     m_gridEnabled = readBool(QStringLiteral("DisplayGridEnabled"), true);
@@ -2525,6 +2530,8 @@ void SpectrumWidget::visitPerPanSettings(const SpectrumWidget* source,
               kPanDefaultShowRxZeroLine);
     writeBool(QStringLiteral("DisplayShowTxZeroLine"), [&] { return source->m_showTxZeroLineOnWaterfall; },
               kPanDefaultShowTxZeroLine);
+    writeBool(QStringLiteral("DisplayShowRxPassband"), [&] { return source->m_showRxPassband; },
+              kPanDefaultShowRxPassband);
 
     // Phase 3G-8 commit 5: grid / scales state.
     writeBool(QStringLiteral("DisplayGridEnabled"), [&] { return source->m_gridEnabled; }, kPanDefaultGridEnabled);
@@ -7037,6 +7044,15 @@ void SpectrumWidget::setShowTxZeroLineOnWaterfall(bool on)
     scheduleSettingsSave();
     markOverlayDirty();
     announceDisplaySetting(QStringLiteral("DisplayShowTxZeroLine"));
+}
+
+void SpectrumWidget::setShowRxPassband(bool on)
+{
+    if (m_showRxPassband == on) { return; }
+    m_showRxPassband = on;
+    scheduleSettingsSave();
+    markOverlayDirty();
+    announceDisplaySetting(QStringLiteral("DisplayShowRxPassband"));
 }
 
 // ---- Phase 3G-8 commit 5: grid / scales setters ----
@@ -13356,7 +13372,9 @@ void SpectrumWidget::drawSliceMarker(QPainter& p, const QRect& specRect,
     // disappears during TX/TUNE.  The TX filter overlay (drawTxFilterOverlay)
     // takes over in that state — gives the user a clear visual swap between
     // the cyan RX shadow and the orange TX band on MOX/TUNE engage.
-    if (!m_moxOverlay) {
+    // DisplayShowRxPassband off hides the fill and the edge lines below; the
+    // VFO line and triangle are still drawn.
+    if (m_showRxPassband && !m_moxOverlay) {
         // Spectrum passband fill — Plan 4 D9b: user-pickable m_rxFilterColor.
         // Previously hardcoded AetherSDR cyan alpha=35/25; now single user colour.
         if (specHeightClipped > 0) {
@@ -13371,13 +13389,15 @@ void SpectrumWidget::drawSliceMarker(QPainter& p, const QRect& specRect,
     // From AetherSDR src/gui/SpectrumWidget.cpp:17539-17544 [@9f81dc00].
     // Clip the spectrum-side edge to specBottomClipped so the line stops at
     // the bandplan strip's top edge.
-    QColor edgeColor = g.edgeColor;
-    edgeColor.setAlpha(130);
-    p.setPen(QPen(edgeColor, 1));
-    p.drawLine(xLo, specRect.top(), xLo, specBottomClipped);
-    p.drawLine(xLo, wfRect.top(),   xLo, wfRect.bottom());
-    p.drawLine(xHi, specRect.top(), xHi, specBottomClipped);
-    p.drawLine(xHi, wfRect.top(),   xHi, wfRect.bottom());
+    if (m_showRxPassband) {
+        QColor edgeColor = g.edgeColor;
+        edgeColor.setAlpha(130);
+        p.setPen(QPen(edgeColor, 1));
+        p.drawLine(xLo, specRect.top(), xLo, specBottomClipped);
+        p.drawLine(xLo, wfRect.top(),   xLo, wfRect.bottom());
+        p.drawLine(xHi, specRect.top(), xHi, specBottomClipped);
+        p.drawLine(xHi, wfRect.top(),   xHi, wfRect.bottom());
+    }
 
     // VFO center line: the marker's line colour at alpha 220.
     // From AetherSDR src/gui/SpectrumWidget.cpp:17587 [@9f81dc00]. The width
