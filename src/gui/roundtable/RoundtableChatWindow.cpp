@@ -14,6 +14,7 @@
 #include "gui/roundtable/RoundtablePanel.h"
 #include "gui/styles/WorkspacePreview.h"
 
+#include <QApplication>
 #include <QCloseEvent>
 #include <QEvent>
 #include <QGuiApplication>
@@ -65,6 +66,8 @@ RoundtableChatWindow::RoundtableChatWindow(QWidget* parent)
     setAttribute(Qt::WA_StyledBackground, true);
     setStyleSheet(QStringLiteral("QWidget#roundtableChatWindow { background: %1; }").arg(groundColor()));
     setMinimumSize(320, 360);
+    // Input to the panel's widgets does not reach this window: watch for it.
+    qApp->installEventFilter(this);
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -158,8 +161,24 @@ void RoundtableChatWindow::changeEvent(QEvent* event)
 {
     QWidget::changeEvent(event);
     if (event->type() == QEvent::ActivationChange && isActiveWindow()) {
-        emit activated();
+        emit seen();
     }
+}
+
+bool RoundtableChatWindow::eventFilter(QObject* watched, QEvent* event)
+{
+    switch (event->type()) {
+    case QEvent::MouseButtonPress:
+    case QEvent::Wheel:
+    case QEvent::KeyPress:
+        if (watched->isWidgetType() && static_cast<QWidget*>(watched)->window() == this) {
+            emit seen();
+        }
+        break;
+    default:
+        break;
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void RoundtableChatWindow::closeEvent(QCloseEvent* event)

@@ -10,8 +10,9 @@
 // Closing it with the close box puts the panel back (dockRequested). A
 // close that is not the operator's only hides it, as RoundtableWindow does.
 //
-// Coming to the front emits activated(): the inspector's Messages, lit up
-// for a new message, goes out.
+// The operator using it emits seen(): it came to the front, or was clicked,
+// scrolled or typed in. The inspector's Messages, lit up for a new message,
+// goes out.
 //
 // It remembers its size and screen under Roundtable/ChatWindowGeometry
 // (this computer's own).
@@ -51,14 +52,17 @@ public:
 signals:
     /// The operator closed the window: put the panel back.
     void dockRequested();
-    /// It became the active window: the operator is looking at the chat.
-    void activated();
+    /// The operator is reading the chat: the window came to the front, or
+    /// was clicked, scrolled or typed in.
+    void seen();
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
     void moveEvent(QMoveEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
     void changeEvent(QEvent* event) override;
+    // A click, wheel or key anywhere in this window (the application's filter).
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void retitle();

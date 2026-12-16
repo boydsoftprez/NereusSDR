@@ -32,6 +32,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16: Someone's message lights the inspector's Messages with the
+//               chat window open and with it minimized; a click in the window
+//               puts the light out, and Messages brings a minimized window back
+//               and puts it out. Brian Sutton (W4KZO), AI-assisted via Claude
+//               Code / Opus 5.5.
 //   2026-12-02: The pan without the active slice is put on screen before
 //               it is narrowed: a hidden pan takes no resize until shown, so
 //               the narrowing moved nothing. J.J. Boyd (KG4VCF), AI-assisted
@@ -1673,6 +1678,33 @@ private slots:
         QVERIFY(!box->isEnabled());
         QVERIFY(visibleChild<QWidget>(panel, QStringLiteral("roundtableMessages")) != nullptr);
         QCOMPARE(std::llround(slice->frequency()), 14200000LL);
+        // Open on screen is not being read: someone's message lights Messages.
+        const auto said = [&](int id) {
+            return QJsonObject{{"id", id}, {"ref", talker.value("ref")}, {"callsign", talker.value("callsign")},
+                               {"nth", 1}, {"t", g_now}, {"state", "shown"},
+                               {"text", QStringLiteral("anyone around? %1").arg(id)}};
+        };
+        QJsonObject withMessages = view;
+        withMessages.insert("messages", QJsonArray{said(501)});
+        model->applyRoom(withMessages);
+        QTRY_VERIFY_WITH_TIMEOUT(peek()->messagesUnread(), kWaitMs);
+        // A click in the chat window: it has been read.
+        QTest::mouseClick(visibleChild<QWidget>(panel, QStringLiteral("roundtableMessages")), Qt::LeftButton);
+        QVERIFY(!peek()->messagesUnread());
+        // Minimized, the same.
+        chat->showMinimized();
+        settle();
+        QVERIFY(applet->isChatOpen());
+        withMessages.insert("messages", QJsonArray{said(501), said(502)});
+        model->applyRoom(withMessages);
+        QTRY_VERIFY_WITH_TIMEOUT(peek()->messagesUnread(), kWaitMs);
+        // Messages brings the window back and the light goes out.
+        button("roundtablePeekMessages")->click();
+        settle();
+        QVERIFY(!peek()->messagesUnread());
+        QVERIFY(chat->isVisible());
+        QVERIFY(!(chat->windowState() & Qt::WindowMinimized));
+        QVERIFY(button("roundtablePeekMessages")->isChecked());
         // The same button closes the chat. The inspector stays, and still reads.
         button("roundtablePeekMessages")->click();
         settle();

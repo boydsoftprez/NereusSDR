@@ -1024,7 +1024,7 @@ private slots:
     // The inspector's Messages button stays down while that frequency's chat is open.
     void syncRoundtableMessagesButton();
     // Someone wrote in the room the panel shows: the inspector's Messages lights
-    // up when that is its frequency and the chat window is not in front.
+    // up when that is its frequency, the chat window open or not.
     void noteRoundtableMessageArrived(const QString& roomId);
     void openRoundtableReports();
     void tuneRoundtableRoom(const QString& context);

@@ -12,8 +12,9 @@
 // =================================================================
 // Modification history (NereusSDR):
 //   2026-12-15 - The Roundtable inspector's Messages lights up when someone
-//                writes in its frequency's chat, and goes out when the chat
-//                window comes to the front (noteRoundtableMessageArrived).
+//                writes in its frequency's chat, the chat window open or not,
+//                and goes out when the operator uses the chat window
+//                (noteRoundtableMessageArrived, chatSeen).
 //                Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-12 - Bind the audio tools to this window's RX and slice control.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -8924,8 +8925,8 @@ void MainWindow::noteRoundtableMessageArrived(const QString& roomId)
 {
     if (!m_roundtablePeek || !m_roundtablePeek->isOpen() || m_roundtablePeek->showsFold()) { return; }
     if (roomId.isEmpty() || roomId != m_roundtablePeekContext) { return; }
-    // Read as it arrives: nothing waits.
-    if (m_roundtableApplet && m_roundtableApplet->isChatActive()) { return; }
+    // Open or not, in front or not: the chat window being on screen does not
+    // mean it is being read. Using it puts the light out (chatSeen).
     m_roundtablePeek->setMessagesUnread(true);
 }
 
@@ -14740,8 +14741,8 @@ void MainWindow::populateDefaultMeter()
     if (RoundtablePanel* rtPanel = m_roundtableApplet->panel()) {
         connect(rtPanel, &RoundtablePanel::messageArrived, this, &MainWindow::noteRoundtableMessageArrived);
     }
-    // The chat window in front: its frequency's waiting messages are seen.
-    connect(m_roundtableApplet, &RoundtableApplet::chatActivated, this, [this]() {
+    // The chat window used: its frequency's waiting messages are seen.
+    connect(m_roundtableApplet, &RoundtableApplet::chatSeen, this, [this]() {
         RoundtablePanel* rtPanel = m_roundtableApplet ? m_roundtableApplet->panel() : nullptr;
         if (m_roundtablePeek && rtPanel && rtPanel->roomId() == m_roundtablePeekContext) {
             m_roundtablePeek->setMessagesUnread(false);
