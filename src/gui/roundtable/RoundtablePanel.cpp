@@ -1380,7 +1380,7 @@ void RoundtablePanel::setPausedForPast(bool paused)
     m_pausedNote->setVisible(paused);
     if (paused) {
         m_ownReadingMs = 0;
-        m_deskSignal->setText(QStringLiteral("—"));
+        m_deskSignal->setText(QStringLiteral("--"));
     }
 }
 
@@ -2330,7 +2330,7 @@ void RoundtablePanel::updateDesk(const QJsonObject& room, const QJsonObject& tur
     }
     m_deskSpeaker->setText(room.isEmpty() ? QStringLiteral("Opening…")
         : !active ? QStringLiteral("Quiet") : known ? names.join(QStringLiteral(" + "))
-        : overlap ? QStringLiteral("Multiple stations") : QStringLiteral("Unknown"));
+        : overlap ? QStringLiteral("Multiple speakers") : QStringLiteral("Unknown"));
     QString grid = first.value(QStringLiteral("grid")).toString();
     if (known && !overlap && grid.isEmpty()) {
         for (const auto& value : room.value(QStringLiteral("members")).toArray()) {
@@ -2346,7 +2346,7 @@ void RoundtablePanel::updateDesk(const QJsonObject& room, const QJsonObject& tur
     m_deskTime->setText(active ? clockText(now - start) : QString());
     m_deskTime->setVisible(active);
     if (!active) {
-        m_deskSignal->setText(QStringLiteral("—"));
+        m_deskSignal->setText(QStringLiteral("--"));
     }
 }
 
@@ -2830,7 +2830,7 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
         // Only the followed receiver can supply this value. Never substitute
         // another listener's report or the last turn when the room is quiet.
         const qint64 start = turn.value(QStringLiteral("start")).toInteger();
-        QString shown = QStringLiteral("—");
+        QString shown = QStringLiteral("--");
         if (tunedHere() && !m_pausedForPast && (live() || unsent)) {
             if (m_ownReadingMs > 0 && m_ownReadingMs >= start && now - m_ownReadingMs <= kStaleReadingMs) {
                 shown = formatValue(m_ownDbm);
@@ -2848,8 +2848,8 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
             }
         }
         if (shown == QLatin1String("none")) {
-            shown = QStringLiteral("—");
-        } else if (shown != QLatin1String("—") && format != QLatin1String("S-units")) {
+            shown = QStringLiteral("--");
+        } else if (shown != QLatin1String("--") && format != QLatin1String("S-units")) {
             shown.replace(QLatin1Char('\n'), QStringLiteral(" · "));
             shown += QStringLiteral(" dBm");
         }
@@ -3033,7 +3033,7 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
 
     if (others.isEmpty() && (!m_compactHistory || rows.isEmpty())) {
         const QString message = m_compactHistory && !turn.isEmpty()
-            ? (activeTurn ? QStringLiteral("No reception reports for this turn yet.")
+            ? (activeTurn ? QStringLiteral("No reception reports for this turn.")
                           : QStringLiteral("No reception reports for the last turn."))
             : QStringLiteral("Nobody else is here. Your readings of the next talker will appear here.");
         QLabel* lonely = makeLabel(body, message, dimColor(), kSmallPx);

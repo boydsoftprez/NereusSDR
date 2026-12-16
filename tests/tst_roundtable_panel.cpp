@@ -1145,23 +1145,23 @@ private slots:
         auto* desk = child<QWidget>(&panel, "roundtableDesk");
         auto* signal = child<QLabel>(&panel, "roundtableDeskSignal");
         QVERIFY(desk && signal && desk->isVisible());
-        QCOMPARE(signal->text(), QStringLiteral("—"));
+        QCOMPARE(signal->text(), QStringLiteral("--"));
         panel.setOwnReading(-85, g_now);
         panel.refreshNow();
         QCOMPARE(signal->text(), QStringLiteral("S7"));
         panel.readRoom(kOther);
-        QCOMPARE(signal->text(), QStringLiteral("—"));
+        QCOMPARE(signal->text(), QStringLiteral("--"));
         panel.backToSlice();
         QCOMPARE(signal->text(), QStringLiteral("S7"));
         g_now += RoundtablePanel::kStaleReadingMs + 1;
         panel.refreshNow();
-        QCOMPARE(signal->text(), QStringLiteral("—"));
+        QCOMPARE(signal->text(), QStringLiteral("--"));
         panel.setOwnReading(-73, g_now);
         panel.refreshNow();
         QCOMPARE(signal->text(), QStringLiteral("S9"));
         panel.setPausedForPast(true);
         panel.refreshNow();
-        QCOMPARE(signal->text(), QStringLiteral("—"));
+        QCOMPARE(signal->text(), QStringLiteral("--"));
         panel.setPausedForPast(false);
         p.model.applyRoom(roomOf(kRoom, {turn(41, "unknown", {}, g_now, QJsonValue::Null)}, {}, {}));
         settle();
@@ -1291,7 +1291,7 @@ private slots:
         quiet["now"] = QJsonArray{};
         p.model.applyRoom(quiet);
         settle();
-        QCOMPARE(signal->text(), QStringLiteral("—"));
+        QCOMPARE(signal->text(), QStringLiteral("--"));
         QVERIFY(!speaker->text().contains("W1TLK"));
         QCOMPARE(texts(&room, QStringLiteral("roundtableReadingsTitle")),
                  QStringList{QStringLiteral("LAST TURN · W1TLK")});
