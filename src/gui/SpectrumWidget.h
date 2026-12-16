@@ -1,4 +1,7 @@
 // Modification history (NereusSDR):
+//   2026-12-13 - roundtableInspectorSpot takes the inspector's width, which
+//                its grip zooms. Brian Sutton (W4KZO), AI-assisted via Claude
+//                Code / Opus 5.5.
 //   2026-12-12 - #864. Retire pending local rows on a diversity switch.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-02 - overlayDynamicUploadsForTest() and
@@ -3242,7 +3245,7 @@ public:
     /// `below` is the waterfall cut clear of its time scale, `above` the spectrum
     /// to the divider's top edge, `anchorLeft` the left edge to line up
     /// with: your line's when it is drawn here, else 8 px past the dial on the
-    /// flag's far side.
+    /// flag's far side. `width` is the inspector's, 300 px at 1x.
     struct RoundtableInspectorSpot {
         QRect below;
         QRect above;
@@ -3257,7 +3260,8 @@ public:
     /// The dial is `sliceId`'s flag when it is on this pan, else this pan's own
     /// slice, else `fallbackHz`, the clicked tag (overlay design D37). It needs no
     /// card, so a quiet frequency has one too.
-    RoundtableInspectorSpot roundtableInspectorSpot(int sliceId, qint64 fallbackHz) const;
+    RoundtableInspectorSpot roundtableInspectorSpot(int sliceId, qint64 fallbackHz,
+                                                    int inspectorWidth = kRoundtableInspectorWidth) const;
     /// Where the open inspector is, in this widget's coordinates; null while closed.
     /// Open on your own frequency, your line in the strip is drawn open. It
     /// touches only the tag child, never the static overlay.

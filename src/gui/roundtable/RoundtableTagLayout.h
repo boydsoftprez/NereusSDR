@@ -31,6 +31,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13: placeRoundtableDetails takes the details' width, which the
+//               inspector's grip zooms. Brian Sutton (W4KZO), AI-assisted via
+//               Claude Code / Opus 5.5.
 //   2026-11-18: The line holds still while reports come and go: one reading
 //               place per station on the frequency (RoundtableCardRow::
 //               reported, ::id; RoundtableCardPerson::id), a fixed head and
@@ -305,13 +308,14 @@ inline constexpr int kRoundtableDetailsMinBelow = 140;
 /// (below.height() - 8 < 140) and above has more room than below, they stand on
 /// above's bottom edge instead, cut to above's height. `upward` reports which.
 /// Upward they line up with `upwardAnchorLeft` when given, else `anchorLeft`.
+/// `width` replaces the 300 when the inspector is zoomed.
 struct RoundtableDetailsPlacement {
     QRect rect;
     bool upward = false;
 };
 NEREUS_GUI_EXPORT RoundtableDetailsPlacement placeRoundtableDetails(
     const QRect& below, const QRect& above, int anchorLeft, int height,
-    std::optional<int> upwardAnchorLeft = std::nullopt);
+    std::optional<int> upwardAnchorLeft = std::nullopt, int width = kRoundtableInspectorWidth);
 
 /// An opaque base under the details' frame at `rect`, for details standing
 /// over the spectrum, where a flag may be under them.

@@ -20,7 +20,13 @@
 // It is not a SpectrumOverlayPanel, so
 // it never becomes a tag keep-out, and it never takes the keyboard: the band's
 // shortcuts keep working. Values update in place (D14); it changes size only when
-// what it lists changes.
+// what it lists changes, or when the user resizes it.
+//
+// The grip in its bottom-right corner resizes it as a whole: everything in it,
+// words, rows, buttons and frame, zooms with its width (scale(), 0.75x to 2x),
+// so it is the same view, bigger or smaller. The size is kept in
+// Roundtable/InspectorScale, on a pan and on a canvas alike, one for each
+// workspace (setScaleWorkspace); a double-click on the grip puts it back to 1x.
 //
 // It holds no model. MainWindow gives it a RoundtableCardModel on the 200 ms
 // refresh while it is open. Escape and the close box close it here; Tune, a refused
@@ -30,6 +36,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13: The grip in the corner resizes it, and everything in it zooms
+//               with its width (scale, setScale, inspectorWidth, resized,
+//               Roundtable/InspectorScale), each workspace its own
+//               (setScaleWorkspace). Brian Sutton (W4KZO), AI-assisted via
+//               Claude Code / Opus 5.5.
 //   2026-12-09: A drag follows the mouse in screen coordinates (m_pressGlobal,
 //               m_pressTopLeft, dragTo). On Windows, on a canvas, a picture of
 //               the view in a window of its own moves while the head is
@@ -83,8 +94,11 @@ class NEREUS_GUI_EXPORT RoundtableFrequencyPeek : public QWidget {
     Q_OBJECT
 
 public:
-    /// Board width (overlay.js peekEl, D24).
+    /// Board width (overlay.js peekEl, D24), at 1x.
     static constexpr int kWidth = kRoundtableInspectorWidth;
+    /// How far the grip zooms it, down and up.
+    static constexpr double kMinScale = 0.75;
+    static constexpr double kMaxScale = 2.0;
 
     explicit RoundtableFrequencyPeek(QWidget* parent = nullptr);
     /// Anchored to `anchor` (its pan) but a child of `surface`, an ancestor of
@@ -121,6 +135,21 @@ public:
     void refresh(const RoundtableCardModel& model, std::optional<double> panDbm, bool keyed, bool connected = true);
     /// Closes, once: closed() follows only if it was open.
     void closePeek();
+    /// How big it is drawn: 1 is the board's size. Everything zooms with it.
+    double scale() const { return m_scale; }
+    /// Clamped to kMinScale..kMaxScale. Saves it and emits resized() when it
+    /// changed.
+    void setScale(double scale);
+    /// Which workspace's size it shows and saves: the profile id, or empty
+    /// with no workspaces. A change shows that workspace's own size (1x if
+    /// it never had one), open or not.
+    void setScaleWorkspace(const QString& workspaceId);
+    QString scaleWorkspace() const { return m_scaleWorkspace; }
+    /// Its full width at this scale, where the host has room: what the pan
+    /// lines it up by.
+    int inspectorWidth() const;
+    /// The resize grip in its bottom-right corner.
+    QWidget* gripForTest() const { return m_grip; }
 
     bool isOpen() const { return m_open; }
     /// Open on your own frequency.
@@ -169,6 +198,8 @@ signals:
     void foldRowClicked(QString roomId);
     /// The user dragged it somewhere else, or put it back under the strip.
     void moved();
+    /// The grip zoomed it: its width changed, so where it lines up may too.
+    void resized();
     /// On a canvas only: its pan, or a widget between the pan and the canvas,
     /// was moved to another parent. Whoever placed it decides if it still lives
     /// where it does.
@@ -190,11 +221,29 @@ private:
     void fitToContents();
     void fitList();
     RoundtableDetailsPlacement placeFor(int height) const;
-    void placeHeadButtons(const QRect& wanted);
+    // The head's buttons for a view `logicalWidth` wide at 1x.
+    void placeHeadButtons(int logicalWidth);
+    QRect toPixels(const QRect& logical) const;
     void setHoverRow(int row);
     int headHeight() const;
     QRect dragged(const QRect& wanted) const;
     void refit();
+    // A size at 1x drawn at scale(), and back.
+    int scaled(int logical) const;
+    QPoint toLogical(const QPointF& pos) const;
+    QSize logicalSize() const;
+    QSize logicalOf(const QSize& pixels) const;
+    // The children's sizes and words at scale().
+    void applyScaleToChildren();
+    // Where this workspace's size is saved, and what is saved there (1x if none).
+    QString scaleKey() const;
+    double savedScale() const;
+    // Draws it at `scale` (already clamped) without saving it.
+    void showScale(double scale);
+    void placeGrip();
+    void gripPressed(const QPoint& global);
+    void gripMoved(const QPoint& global);
+    void gripReleased();
     // The anchor's top left in the parent's coordinates: none unless free.
     QPoint anchorOffset() const;
     // Free: every widget from the anchor up to the canvas, for its moves.
@@ -238,6 +287,13 @@ private:
     // Windows, on a canvas: while the head is dragged, a picture of the view
     // in a window of its own moves instead of the view (startDragGhost).
     QPointer<QWidget> m_ghost;
+    double m_scale{1.0};
+    QString m_scaleWorkspace;
+    QWidget* m_grip{nullptr};
+    // A resize by the grip: where it was pressed, and the size then.
+    std::optional<QPoint> m_gripPressGlobal;
+    double m_gripPressScale{1.0};
+    int m_gripPressWidth{0};
 
     // The drag's step to the mouse at `global`, from the view or its picture.
     void dragTo(const QPoint& global);
