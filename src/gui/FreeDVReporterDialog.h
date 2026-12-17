@@ -49,6 +49,7 @@
 // ==========================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Follow a Reporter's sideband when tuning a RADE slice.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-30: setQrzLookup, the window's QRZ container for Lookup on QRZ.
@@ -293,6 +294,11 @@ public:
     // Called from RadioModel when slice.frequencyChanged fires.
     void setActiveFrequency(quint64 freqHz);
 
+    using SliceProvider = std::function<SliceModel*()>;
+    static void offerQsy(QWidget* window, SliceProvider provider, const QString& callsign,
+                         quint64 hz, const QString& message, const QString& sideband,
+                         std::function<void(const QString&)> feedback);
+
     // Resolve the window's own active slice at double-click time. Without
     // a provider, standalone dialogs retain the original frequency signal.
     void setStationSliceProvider(std::function<SliceModel*()> provider)
@@ -374,7 +380,8 @@ private slots:
     void onIdleSweepTick();
 
 private:
-    QString tuneStation(quint64 freqHz, const QString& reportedSideband);
+    static QString tuneStation(QObject* owner, const SliceProvider& provider,
+                               quint64 freqHz, const QString& reportedSideband);
     std::function<SliceModel*()> m_stationSlice;
     QLabel* m_stationTuneResult{nullptr};
     QTimer* m_stationTuneTimer{nullptr};

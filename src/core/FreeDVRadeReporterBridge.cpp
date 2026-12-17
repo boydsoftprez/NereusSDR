@@ -57,7 +57,7 @@
 //                 protocol semantics from freedv-gui main.cpp:
 //                 1971-1996 verbatim.
 //   2026-12-17  J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
-//                 Bind sync-only uploads to the listed V1 slice.
+//                 Bind sync-only uploads to the listed slice and waveform.
 //
 
 #include "FreeDVRadeReporterBridge.h"
@@ -78,13 +78,13 @@ namespace NereusSDR {
 FreeDVRadeReporterBridge::FreeDVRadeReporterBridge(
     FreeDVReporterClient* freedv,
     PskReporterClient*    psk,
-    std::function<int()> listedV1Slice,
+    std::function<ListedReceiver()> listedReceiver,
     QObject*              parent)
     : QObject(parent)
     , m_freedv(freedv)
     , m_psk(psk)
     , m_tickTimer(new QTimer(this))
-    , m_listedV1Slice(std::move(listedV1Slice))
+    , m_listedReceiver(std::move(listedReceiver))
 {
     // 100 ms tick matches freedv-gui src/main.h:101 [@77e793a]
     // `_REFRESH_TIMER_PERIOD = DT*1000 = 100 ms`.
@@ -124,7 +124,7 @@ void FreeDVRadeReporterBridge::onRadeSyncChanged(int sliceId, bool synced)
         }
     } else {
         m_lockedSnr.remove(sliceId);
-        if (m_reportingSlice == sliceId) {
+        if (m_reporting.sliceId == sliceId) {
             m_reportCounter = 0;
         }
         if (m_lockedSnr.isEmpty()) {
@@ -168,16 +168,17 @@ void FreeDVRadeReporterBridge::tickForTest()
 //   !txState                (m_txActive)
 //   !g_playFileFromRadio    (NereusSDR has no equivalent recording
 //                            playback feature; gate omitted)
-// NereusSDR now checks that the locked slice is the listed V1 slice
+// NereusSDR now checks that the locked slice is the listed RADE slice
 // and its dial matches the published frequency before counting a tick.
 void FreeDVRadeReporterBridge::onTick()
 {
-    const int sliceId = m_listedV1Slice ? m_listedV1Slice() : -1;
-    if (m_reportingSlice != sliceId) {
-        m_reportingSlice = sliceId;
+    const ListedReceiver listed = m_listedReceiver ? m_listedReceiver() : ListedReceiver{};
+    const int sliceId = listed.sliceId;
+    if (m_reporting.sliceId != sliceId || m_reporting.waveform != listed.waveform) {
+        m_reporting = listed;
         m_reportCounter = 0;
     }
-    if (!shouldEmitPathB_(sliceId)) {
+    if (listed.waveform.isEmpty() || !shouldEmitPathB_(sliceId)) {
         // Keep ticker alive so a transient un-sync/TX bounce does not
         // require a fresh sync transition to resume. Reset the
         // counter so we do not "catch up" with a burst when gating
@@ -197,12 +198,11 @@ void FreeDVRadeReporterBridge::onTick()
     // From freedv-gui src/main.cpp:1988-1993 [@77e793a]:
     //   m_sharedReporterObject->addReceiveRecord(
     //       "", freedvInterface.getCurrentModeStr(), freq, pendingSnr);
-    // RADE-mode currentModeStr == "RADEV1"
-    // (freedv-gui src/freedv_interface.cpp:62-63 [@77e793a]).
+    // V1 uses RADEV1 (freedv-gui src/freedv_interface.cpp:62-63 [@77e793a]).
+    // V2 uses RADEV2 even before callsign decode (freedv-gui src/main.cpp:
+    // 2534-2554, src/freedv_interface.cpp:48-51,259-262 [@810f8ae]).
     const int snrDb = roundedSnrDb_(sliceId);
-    m_freedv->sendRxReport(QString(),                       // empty callsign
-                           QStringLiteral("RADEV1"),
-                           snrDb);
+    m_freedv->sendRxReport(QString(), listed.waveform, snrDb);
     // Path B is FreeDV-reporter-only (upstream uses
     // m_sharedReporterObject, not the m_reporters[] fan-out). PSK
     // Reporter is intentionally NOT fed here because an empty

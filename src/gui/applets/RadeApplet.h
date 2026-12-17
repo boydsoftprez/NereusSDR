@@ -6,9 +6,10 @@
 // the FreeDV RADE neural voice codec port (Phase 3R); the channel
 // itself lives in src/core/RadeChannel.{h,cpp} (Tasks I1-I3).  This
 // applet surfaces the RadeChannel control + status to the user when
-// the active slice's mode is DSPMode::RADE_U or DSPMode::RADE_L.
+// the active slice is in RADE or RADE2.
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-11 - Created for Phase 3R Task L2 by J.J. Boyd (KG4VCF),
 //                with AI-assisted implementation via Anthropic Claude
 //                Code.  Structural pattern follows PhoneCwApplet
@@ -16,6 +17,8 @@
 //   2026-09-25 - R-R3-49 (parity Task 3): setTxProfilePermitted; a remote
 //                window's Reset vocoder resets the Core's. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-17 - Follow the active profile and per-slice decoder status.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
 #pragma once
 
@@ -30,20 +33,18 @@ class QPushButton;
 namespace NereusSDR {
 
 class SliceModel;
-struct RxDecode;
 
 // RadeApplet - applet surface for the RADE neural voice codec.
 //
 // Controls:
-//   * TX mic profile combo, defaults to "RADE" preset (K1 factory entry).
+//   * TX mic profile combo, showing the profile in use on the Core.
 //   * Sync indicator: dim-grey / yellow / green LED based on the active
 //     slice's RADE sync state and SNR estimate.
 //   * SNR readout: mirrors the VfoWidget L1 SNR row format
 //     ("+N dB" / " -   - " / colour by threshold).
 //   * Freq offset readout (Hz, drives off the new
 //     RadioModel::radeFreqOffsetChanged signal).
-//   * Last decoded callsign + grid label, subscribes to
-//     RxDecodeModel::decodeAdded filtered to source == "rade_text".
+//   * Last decoded callsign on the active V1 slice, including a remote Core.
 //   * "Reset vocoder" button - calls RadeChannel::resetTx on the
 //     active slice's RadeChannel.  Disabled if the slice has no
 //     RadeChannel (mode != RADE) at click time.
@@ -88,6 +89,9 @@ public:
     QLabel*      syncIndicatorForTest()      const { return m_syncIndicator; }
     QPushButton* resetVocoderButtonForTest() const { return m_resetButton; }
 
+signals:
+    void analogMonitorRequested();
+
 private slots:
     // Subscribed to RadioModel::radeSyncChanged.  Filters to the
     // active-slice ID then updates m_syncIndicator colour.
@@ -101,10 +105,6 @@ private slots:
     // alongside this applet).  Filters to the active-slice ID then
     // updates m_freqOffsetLabel.
     void onFreqOffsetChanged(int sliceId, float hz);
-
-    // Subscribed to RxDecodeModel::decodeAdded.  Filters to
-    // source == "rade_text" then updates m_lastDecodedLabel.
-    void onDecodeAdded(const RxDecode& decode);
 
     // Reset vocoder button click.  Looks up the active slice's
     // RadeChannel and calls resetTx() if present.
@@ -121,6 +121,11 @@ private slots:
 private:
     void buildUI();
     void wireSignals();
+    void bindReceiver();
+    void refreshReceiver();
+    void refreshLastCallsign();
+    QMetaObject::Connection m_callsignConnection;
+    QMetaObject::Connection m_modeConnection;
 
     // Update m_syncIndicator stylesheet for the current sync + SNR pair.
     void repaintSyncIndicator();

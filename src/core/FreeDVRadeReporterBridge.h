@@ -63,7 +63,7 @@
 // 2026-05-15  J.J. Boyd (KG4VCF), with AI tooling assistance
 //   New port. Path B (RADE sync-only) rx_report upload bridge.
 // 2026-12-17  J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
-//   Keep sync and SNR on the listed V1 receiver.
+//   Keep sync, SNR and waveform on the listed receiver for both versions.
 //
 #ifndef NEREUSSDR_CORE_FREEDV_RADE_REPORTER_BRIDGE_H
 #define NEREUSSDR_CORE_FREEDV_RADE_REPORTER_BRIDGE_H
@@ -95,9 +95,16 @@ public:
     static constexpr int kTickIntervalMs = 100;
     static constexpr int kTicksPerReport = 10;
 
+    // Snapshot the station identity once per tick. An unlisted or
+    // still-tuning receiver has no reportable waveform.
+    struct ListedReceiver {
+        int sliceId{-1};
+        QString waveform;
+    };
+
     explicit FreeDVRadeReporterBridge(FreeDVReporterClient* freedv,
                                       PskReporterClient*    psk,
-                                      std::function<int()> listedV1Slice,
+                                      std::function<ListedReceiver()> listedReceiver,
                                       QObject*              parent = nullptr);
     ~FreeDVRadeReporterBridge() override;
 
@@ -118,7 +125,7 @@ public:
 
 public slots:
     // Unlike freedv-gui's single `g_snr` (main.cpp:121), each receiver
-    // can lock independently. Only the listed V1 slice may report.
+    // can lock independently. Only the listed slice may report.
     void onRadeSyncChanged(int sliceId, bool synced);
     void onRadeSnrChanged(int sliceId, float snrDb);
 
@@ -151,8 +158,8 @@ private:
 
     // Read the station's choice at tick time, including when the
     // published frequency changes without a new lock or SNR sample.
-    std::function<int()> m_listedV1Slice;
-    int m_reportingSlice {-1};
+    std::function<ListedReceiver()> m_listedReceiver;
+    ListedReceiver m_reporting;
     // Lock creates an entry. Its value stays NaN until that decoder
     // supplies its first measurement. Loss of lock removes both.
     QHash<int, double> m_lockedSnr;

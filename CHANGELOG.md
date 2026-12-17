@@ -9,8 +9,10 @@
   default on desktop and mobile when the Core supports them. For automatic
   callsigns at the end of an over, use RADE-U or RADE-L.
   The Core temporarily bypasses per-slice noise reduction, SNB and ANF
-  before the modem. FreeDV Reporter uses the listed V1 receiver's lock
-  and signal reading together and skips V2 locks for V1 reports.
+  before the modem. FreeDV Reporter sends the listed receiver's dial,
+  sideband and waveform. The desktop asks before following incoming QSY
+  requests. Choose **Analog** on the RADE panel for an SSB check, then
+  **Return** to restore the original digital dial, mode and filter.
 
 - **Sigi (DH1KLM)** improved tuning audio and Roundtable responsiveness
   ([#896](https://github.com/boydsoftprez/NereusSDR/pull/896)), restored band

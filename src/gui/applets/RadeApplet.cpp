@@ -5,6 +5,7 @@
 // NereusSDR-native applet; see RadeApplet.h for full design notes.
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-11 - Created for Phase 3R Task L2 by J.J. Boyd (KG4VCF),
 //                with AI-assisted implementation via Anthropic Claude
 //                Code.
@@ -24,6 +25,8 @@
 //   2026-10-15  J.J. Boyd (KG4VCF): rows change after a real model reset
 //               (resetItemsBeforeRowChange), so accessibility cannot read a
 //               deleted cell. AI-assisted via Anthropic Claude Code.
+//   2026-12-17 - Follow the active profile and per-slice decoder status.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
 #include "RadeApplet.h"
 
@@ -34,7 +37,6 @@
 #include "core/WdspTypes.h"
 #include "core/session/IStationLink.h"
 #include "models/RadioModel.h"
-#include "models/RxDecodeModel.h"
 #include "models/SliceModel.h"
 
 #include <QComboBox>
@@ -188,6 +190,7 @@ void RadeApplet::buildUI()
         lbl->setStyleSheet(QStringLiteral("color: #8aa8c0; font-size: 11px;"));
         lbl->setFixedWidth(62);
         m_lastDecodedLabel = new QLabel(QStringLiteral("--"), body);
+        m_lastDecodedLabel->setTextFormat(Qt::PlainText);
         m_lastDecodedLabel->setStyleSheet(QStringLiteral(
             "QLabel { color: %1; font-size: 11px; "
             "font-weight: bold; background: transparent; }")
@@ -215,6 +218,11 @@ void RadeApplet::buildUI()
             "color: #556070; border: 1px solid #2a3040; }")
                 .arg(QString::fromLatin1(kRadePurple)));
         row->addStretch(1);
+        auto* analog = new QPushButton(tr("Analog"), body);
+        analog->setObjectName(QStringLiteral("radeAnalogMonitor"));
+        analog->setToolTip(tr("Switch to SSB on this passband. Return to RADE from the Mode menu."));
+        connect(analog, &QPushButton::clicked, this, &RadeApplet::analogMonitorRequested);
+        row->addWidget(analog);
         row->addWidget(m_resetButton);
         row->addStretch(1);
         bodyLayout->addLayout(row);
@@ -240,12 +248,10 @@ void RadeApplet::wireSignals()
     connect(m_model, &RadioModel::radeFreqOffsetChanged,
             this,    &RadeApplet::onFreqOffsetChanged);
 
-    // RxDecodeModel emits decodeAdded on every new decode (RADE +
-    // future WSJT-X); the slot filters on source == "rade_text".
-    if (auto* dec = m_model->rxDecodeModel()) {
-        connect(dec, &RxDecodeModel::decodeAdded,
-                this, &RadeApplet::onDecodeAdded);
-    }
+    // The global decode log has no slice ID. The slice carries the
+    // authoritative last callsign on both a local and a remote Core.
+    connect(m_model, &RadioModel::activeSliceIdChanged, this, &RadeApplet::bindReceiver);
+    bindReceiver();
 
     // Profile combo: populate from MicProfileManager and wire activated.
     if (auto* mgr = m_model->micProfileManager()) {
@@ -280,18 +286,44 @@ void RadeApplet::syncFromModel()
         m_profileCombo->addItem(name);
     }
 
-    // Default to "RADE" preset if present; otherwise leave the combo
-    // on the manager's active profile (avoids stomping a user choice
-    // on first paint if the K1 preset has been deleted from settings).
-    int idx = m_profileCombo->findText(QStringLiteral("RADE"));
-    if (idx < 0) {
-        idx = m_profileCombo->findText(mgr->activeProfileName());
-    }
-    if (idx >= 0) {
-        m_profileCombo->setCurrentIndex(idx);
-    }
+    // Listing a factory preset does not mean it is the live TX profile.
+    m_profileCombo->setCurrentIndex(m_profileCombo->findText(mgr->activeProfileName()));
+    updateTransmitControlAvailability();
+}
 
-    // Initial sync indicator state from the last cached values.
+void RadeApplet::bindReceiver()
+{
+    disconnect(m_callsignConnection);
+    disconnect(m_modeConnection);
+    if (SliceModel* slice = m_model->activeSlice()) {
+        m_callsignConnection = connect(slice, &SliceModel::lastRadeRxCallsignChanged,
+                                       this, &RadeApplet::refreshLastCallsign);
+        m_modeConnection = connect(slice, &SliceModel::dspModeChanged,
+                                   this, &RadeApplet::refreshReceiver);
+    }
+    refreshReceiver();
+}
+
+void RadeApplet::refreshLastCallsign()
+{
+    const SliceModel* slice = m_model->activeSlice();
+    const bool v1 = slice && isRadeDspMode(slice->dspMode()) && !isRade2DspMode(slice->dspMode());
+    m_lastDecodedLabel->setText(v1 && !slice->lastRadeRxCallsign().isEmpty()
+                                    ? slice->lastRadeRxCallsign() : QStringLiteral("--"));
+}
+
+void RadeApplet::refreshReceiver()
+{
+    refreshLastCallsign();
+    const SliceModel* active = m_model->activeSlice();
+    m_synced = active && isRadeDspMode(active->dspMode()) && active->radeSynced();
+    m_lastSnrDb = std::numeric_limits<double>::quiet_NaN();
+    m_snrLabel->setText(formatSnr(m_lastSnrDb));
+    m_freqOffsetLabel->setText(QStringLiteral("--"));
+    if (active && m_synced) {
+        onSnrChanged(active->sliceIndex(), static_cast<float>(active->snrDb()));
+        onFreqOffsetChanged(active->sliceIndex(), static_cast<float>(active->radeFreqOffsetHz()));
+    }
     repaintSyncIndicator();
 
     // Reset button enabled iff the active slice has a RadeChannel. A remote
@@ -419,22 +451,6 @@ void RadeApplet::onFreqOffsetChanged(int sliceId, float hz)
     }
 }
 
-void RadeApplet::onDecodeAdded(const RxDecode& decode)
-{
-    // Only show RADE source decodes; WSJT-X decodes belong elsewhere.
-    if (decode.source != QStringLiteral("rade_text")) {
-        return;
-    }
-    if (m_lastDecodedLabel) {
-        // Prefer the full payload (which contains callsign + grid when
-        // grid is available); fall back to bare callsign.
-        const QString text = decode.payload.isEmpty()
-                                 ? decode.callsign
-                                 : decode.payload;
-        m_lastDecodedLabel->setText(text);
-    }
-}
-
 void RadeApplet::onResetVocoderClicked()
 {
     if (!m_model) {
@@ -475,10 +491,7 @@ void RadeApplet::onActiveProfileChanged(const QString& name)
         return;
     }
     QSignalBlocker block(m_profileCombo);
-    const int idx = m_profileCombo->findText(name);
-    if (idx >= 0) {
-        m_profileCombo->setCurrentIndex(idx);
-    }
+    m_profileCombo->setCurrentIndex(m_profileCombo->findText(name));
 }
 
 void RadeApplet::onProfileComboActivated(const QString& name)
@@ -492,7 +505,9 @@ void RadeApplet::onProfileComboActivated(const QString& name)
     if (!mgr) {
         return;
     }
-    mgr->setActiveProfile(name, &m_model->transmitModel());
+    if (!mgr->setActiveProfile(name, &m_model->transmitModel())) {
+        onActiveProfileChanged(mgr->activeProfileName());
+    }
 }
 
 void RadeApplet::repaintSyncIndicator()

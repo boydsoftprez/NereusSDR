@@ -43,6 +43,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPushButton>
+#include <QMessageBox>
 #include <QRadioButton>
 #include <QSignalSpy>
 #include <QStandardPaths>
@@ -107,6 +108,52 @@ private slots:
     void rightClickOnRowOpensContextMenu();
     void qrzUrlAccessorReturnsExpectedFormat();
     void doubleClickOnRowEmitsTuneRequested();
+    void incomingQsyNeedsAnExplicitCurrentChoice()
+    {
+        RadioModel radio(RadioModel::Role::Remote);
+        radio.setStationRadeV2Enabled(true);
+        SliceModel slice(0, &radio);
+        slice.setFrequency(7177000);
+        slice.setDspMode(DSPMode::RADE2_U);
+        QString result;
+        const auto offer = [&](QWidget& window) {
+            FreeDVReporterDialog::offerQsy(&window, [&] { return &slice; }, "K6AQ",
+                7177000, "<b>plain</b>", "LSB", [&](const QString& text) { result = text; });
+            return window.findChild<QMessageBox*>("freedvIncomingQsy");
+        };
+        QWidget first;
+        auto* prompt = offer(first);
+        QVERIFY(prompt);
+        QCOMPARE(prompt->textFormat(), Qt::PlainText);
+        QCOMPARE(prompt->defaultButton(), prompt->button(QMessageBox::Cancel));
+        prompt->defaultButton()->click();
+        QVERIFY(result.isEmpty());
+        QCOMPARE(slice.dspMode(), DSPMode::RADE2_U);
+        QWidget second;
+        prompt = offer(second);
+        QVERIFY(prompt);
+        const auto accept = [](QMessageBox* box) {
+            for (auto* button : box->buttons()) {
+                if (box->buttonRole(button) == QMessageBox::AcceptRole) {
+                    button->click();
+                    return;
+                }
+            }
+            QFAIL("Missing tune action");
+        };
+        accept(prompt);
+        QCOMPARE(slice.dspMode(), DSPMode::RADE2_L);
+        QCOMPARE(slice.frequency(), 7177000.0);
+        QVERIFY(result.contains("Reported LSB"));
+        QWidget third;
+        prompt = offer(third);
+        QVERIFY(prompt);
+        slice.setFrequency(7181000);
+        accept(prompt);
+        QCOMPARE(slice.frequency(), 7181000.0);
+        QVERIFY(result.contains("expired"));
+    }
+
     void stationClickFollowsReportedSideband();
     void stationClickRespectsReceiveAndCoreState();
 
@@ -1193,6 +1240,8 @@ void TestFreeDVReporterDialog::stationClickFollowsReportedSideband()
     stations.onStationAdded("a", station);
     table->sortByColumn(kCallsignCol, Qt::AscendingOrder);
     QCOMPARE(table->model()->index(0, kCallsignCol).data().toString(), station.callsign);
+    QCOMPARE(table->model()->index(0, kFrequencyCol).data(Qt::ToolTipRole).toString(),
+             QStringLiteral("Reported LSB"));
 
     QSignalSpy dial(&slice, &SliceModel::frequencyChanged);
     QSignalSpy mode(&slice, &SliceModel::dspModeChanged);

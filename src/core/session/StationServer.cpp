@@ -1,6 +1,7 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-17 - Live FreeDV QSY requests. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-07: Zero beat: zeroBeatVersion 1 and the zeroBeat gate
 //               (peerGetsZeroBeat). Simo (IU3QEZ), AI-assisted via
 //               Anthropic Claude Code.
@@ -14390,9 +14391,10 @@ int StationServer::stationFreedvVersion() const
     // runs FreeDV Reporter itself, with the record streams. 2 (R-IOS-26):
     // each freedvStations record also carries the station's band
     // (FreeDVStationModel::recordFields); everything 1 brings is unchanged.
+    // 3 adds live QSY invitations only for peers that declare freedvQsy.
     return recordStreamVersion() >= 1 && m_radioModel->freeDvReporter() != nullptr
             && m_radioModel->freeDvStationModel() != nullptr
-        ? 2
+        ? 3
         : 0;
 }
 
@@ -15777,7 +15779,8 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
                 ? waveformVersion() : 0;
             // R-IOS-26 / R-R3-49 (iPhone plan Task 22, parity Task 20): the
             // Core's FreeDV Reporter, appended after txMonitorAudioVersion.
-            caps.stationFreedvVersion = stationFreedvVersion();
+            caps.stationFreedvVersion = peerDeclares(transport, QByteArrayLiteral("freedvQsy"), 1)
+                ? stationFreedvVersion() : std::min(2, stationFreedvVersion());
             // iPhone app plan Task 29 (R-IOS-16): moving media and the
             // session, and the relay's permission.
             caps.mediaReplaceVersion = media ? mediaReplaceVersion() : 0;
@@ -16149,6 +16152,29 @@ void StationServer::setUpRecordStreams()
     // the Core's distance and heading.
     if (stationFreedvVersion() >= 1) {
         FreeDVStationModel* freedv = m_radioModel->freeDvStationModel();
+        // This stream tracks subscriptions only. Deliver to the desktops
+        // listening now, without ever putting invitations in a backlog.
+        auto invitations = std::make_unique<RecordStream>(QStringLiteral("freedvQsy"), 1);
+        RecordStream* qsy = invitations.get();
+        m_recordStreams.emplace(qsy->name(), std::move(invitations));
+        connect(freedv, &FreeDVStationModel::qsyRequestReceived, this,
+                [this, qsy](const QString& callsign, quint64 hz, const QString& message,
+                            const QString& sideband) {
+            RecordBatch batch;
+            batch.stream = qsy->name();
+            batch.generation = qsy->generation();
+            batch.upserts.append(RecordUpsert{QStringLiteral("invitation"),
+                QJsonObject{{QStringLiteral("callsign"), callsign},
+                            {QStringLiteral("frequencyHz"), static_cast<qint64>(hz)},
+                            {QStringLiteral("message"), message},
+                            {QStringLiteral("sideband"), sideband}}});
+            const QList<SessionTransport*> transports = m_peers.keys();
+            for (SessionTransport* transport : transports) {
+                if (qsy->isSubscribed(transport)) {
+                    send(transport, SessionMessages::recordBatch(batch));
+                }
+            }
+        });
         auto stations = std::make_unique<RecordStream>(QStringLiteral("freedvStations"),
                                                        kFreedvStationsCapacity);
         RecordStream* freedvStream = stations.get();
@@ -16315,6 +16341,11 @@ void StationServer::handleRecordsCommand(SessionTransport* transport, const Sess
         answer(false, coreLog
                    ? IStationLink::supportBundleUnavailableReason()
                    : QStringLiteral("This Core does not send its spots or console lines."));
+        return;
+    }
+    if (streamName == QLatin1String("freedvQsy")
+        && !peerDeclares(transport, QByteArrayLiteral("freedvQsy"), 1)) {
+        answer(false, QStringLiteral("Update this app to receive FreeDV QSY requests."));
         return;
     }
     // CAT setup from a connected desktop: the Core's CAT log only to a peer

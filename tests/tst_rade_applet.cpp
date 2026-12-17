@@ -6,10 +6,10 @@
 // contract that the RadeApplet:
 // * Constructs cleanly against a real RadioModel.
 // * Populates its profile combo from MicProfileManager::profileNames().
-// * Defaults the profile combo to the "RADE" preset (K1 factory entry).
+// * Shows the active microphone profile, including after a list refresh.
 // * Updates the SNR label on RadioModel::radeSnrChanged.
 // * Updates the sync indicator colour on RadioModel::radeSyncChanged.
-// * Updates the last-decoded label when RxDecodeModel emits a RADE decode.
+// * Displays the active RADE V1 slice’s last decoded callsign.
 // * Calls RadeChannel::resetTx on the active slice when the reset button
 //   is clicked.
 
@@ -22,7 +22,6 @@
 
 #include "gui/applets/RadeApplet.h"
 #include "models/RadioModel.h"
-#include "models/RxDecodeModel.h"
 #include "models/SliceModel.h"
 #include "core/MicProfileManager.h"
 #include "core/RadeChannel.h"
@@ -73,10 +72,11 @@ private slots:
     void initTestCase();
     void constructsWithRadioModel();
     void profileComboPopulatesFromMicProfileManager();
-    void profileComboDefaultsToRade();
+    void profileComboFollowsTheActiveProfile();
     void onSnrChangedUpdatesSnrLabel();
     void onSyncChangedUpdatesIndicatorColor();
     void onTextDecodedShowsCallsign();
+    void receiverStatusFollowsTheActiveSliceAndVersion();
     void resetButtonClickInvokesResetTx();
 };
 
@@ -117,12 +117,19 @@ void TestRadeApplet::profileComboPopulatesFromMicProfileManager()
              "Profile combo must include the RADE factory preset (K1)");
 }
 
-void TestRadeApplet::profileComboDefaultsToRade()
+void TestRadeApplet::profileComboFollowsTheActiveProfile()
 {
     TestRadeApplet::RadioFixture fx;
     RadeApplet applet(&fx.radio);
     QComboBox* combo = applet.profileComboForTest();
     QVERIFY(combo != nullptr);
+    MicProfileManager* mgr = fx.radio.micProfileManager();
+    QVERIFY(mgr);
+    QCOMPARE(combo->currentText(), mgr->activeProfileName());
+    QVERIFY(mgr->setActiveProfile(QStringLiteral("Default"), &fx.radio.transmitModel()));
+    applet.syncFromModel();
+    QCOMPARE(combo->currentText(), QStringLiteral("Default"));
+    QVERIFY(mgr->setActiveProfile(QStringLiteral("RADE"), &fx.radio.transmitModel()));
     QCOMPARE(combo->currentText(), QStringLiteral("RADE"));
 }
 
@@ -174,15 +181,47 @@ void TestRadeApplet::onTextDecodedShowsCallsign()
     QLabel* last = applet.lastDecodedLabelForTest();
     QVERIFY(last != nullptr);
 
-    RxDecode d;
-    d.callsign = QStringLiteral("KG4VCF");
-    d.mode     = QStringLiteral("RADE");
-    d.source   = QStringLiteral("rade_text");
-    d.payload  = QStringLiteral("KG4VCF EM73");
-    fx.radio.rxDecodeModel()->addDecode(d);
+    fx.radio.onRadeTextDecoded(0, QStringLiteral("KG4VCF"), {});
+    QCOMPARE(last->text(), QStringLiteral("KG4VCF"));
+    fx.slice->setLastRadeRxCallsign({});
+    QCOMPARE(last->text(), QStringLiteral("--"));
+}
 
-    QVERIFY2(last->text().contains(QStringLiteral("KG4VCF")),
-             "Last-decoded label must show the most recent callsign");
+void TestRadeApplet::receiverStatusFollowsTheActiveSliceAndVersion()
+{
+    RadioModel radio;
+    const int first = radio.addSlice();
+    const int second = radio.addSlice();
+    SliceModel* a = radio.sliceById(first);
+    SliceModel* b = radio.sliceById(second);
+    QVERIFY(a && b && a != b);
+    a->setDspMode(DSPMode::RADE_U);
+    b->setDspMode(DSPMode::RADE_L);
+    QVERIFY(radio.setActiveSliceById(first));
+    a->setLastRadeRxCallsign(QStringLiteral("A1TEST"));
+    RadeApplet applet(&radio);
+    QLabel* last = applet.lastDecodedLabelForTest();
+    QCOMPARE(last->text(), QStringLiteral("A1TEST"));
+    b->setRadeSynced(true);
+    b->setSnrDb(11.0);
+    b->setRadeFreqOffsetHz(-34.0);
+    radio.onRadeTextDecoded(second, QStringLiteral("B2TEST"), {});
+    QCOMPARE(last->text(), QStringLiteral("A1TEST"));
+    QVERIFY(radio.setActiveSliceById(second));
+    QCOMPARE(last->text(), QStringLiteral("B2TEST"));
+    QCOMPARE(applet.snrLabelForTest()->text(), QStringLiteral("+11 dB"));
+    QCOMPARE(applet.freqOffsetLabelForTest()->text(), QStringLiteral("-34 Hz"));
+    a->setLastRadeRxCallsign(QStringLiteral("C3TEST"));
+    QCOMPARE(last->text(), QStringLiteral("B2TEST"));
+    b->setDspMode(DSPMode::RADE2_L);
+    QCOMPARE(b->dspMode(), DSPMode::RADE2_L);
+    QVERIFY(!applet.snrLabelForTest()->text().contains(QStringLiteral("11")));
+    QCOMPARE(applet.freqOffsetLabelForTest()->text(), QStringLiteral("--"));
+    QCOMPARE(last->text(), QStringLiteral("--"));
+    b->setLastRadeRxCallsign(QStringLiteral("STALE"));
+    QCOMPARE(last->text(), QStringLiteral("--"));
+    QVERIFY(radio.setActiveSliceById(first));
+    QCOMPARE(last->text(), QStringLiteral("C3TEST"));
 }
 
 void TestRadeApplet::resetButtonClickInvokesResetTx()

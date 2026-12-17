@@ -14,7 +14,7 @@
 //     RadioModel::onRadeTextDecoded and stays there; this file pins
 //     Path B only.
 //   - Path B (RADE synced, no callsign): every 10th 100 ms tick, emit
-//     a Socket.IO "rx_report" with empty callsign, mode "RADEV1", and
+//     a Socket.IO "rx_report" with empty callsign, the listed waveform, and
 //     the current rounded SNR. Drives qso.freedv.org's "we are
 //     receiving something" marker even before an EOO frame arrives.
 //
@@ -39,6 +39,13 @@
 using namespace NereusSDR;
 
 namespace {
+
+using ListedReceiver = FreeDVRadeReporterBridge::ListedReceiver;
+
+ListedReceiver firstV1Receiver()
+{
+    return {0, QStringLiteral("RADEV1")};
+}
 
 // Drive a real FreeDVReporterClient into the connected state so its
 // outbound sendRxReport call survives the `m_connected.load()` gate.
@@ -90,7 +97,7 @@ private slots:
         FreeDVReporterClient client;
         markClientConnected(client);
 
-        FreeDVRadeReporterBridge bridge(&client, nullptr, [] { return 0; });
+        FreeDVRadeReporterBridge bridge(&client, nullptr, firstV1Receiver);
         bridge.setReportingEnabled(true);
         bridge.onRadeSyncChanged(0, true);
         bridge.onRadeSnrChanged(0, 7.0f);
@@ -112,7 +119,7 @@ private slots:
         FreeDVReporterClient client;
         markClientConnected(client);
 
-        FreeDVRadeReporterBridge bridge(&client, nullptr, [] { return 0; });
+        FreeDVRadeReporterBridge bridge(&client, nullptr, firstV1Receiver);
         bridge.setReportingEnabled(true);
         bridge.onRadeSnrChanged(0, 7.0f);
         // Never calls onRadeSyncChanged(true).
@@ -135,7 +142,7 @@ private slots:
         FreeDVReporterClient client;
         markClientConnected(client);
 
-        FreeDVRadeReporterBridge bridge(&client, nullptr, [] { return 0; });
+        FreeDVRadeReporterBridge bridge(&client, nullptr, firstV1Receiver);
         bridge.setReportingEnabled(true);
         bridge.onRadeSyncChanged(0, true);
         bridge.onRadeSnrChanged(0, 7.0f);
@@ -159,7 +166,7 @@ private slots:
     {
         FreeDVReporterClient client; // never call markClientConnected
 
-        FreeDVRadeReporterBridge bridge(&client, nullptr, [] { return 0; });
+        FreeDVRadeReporterBridge bridge(&client, nullptr, firstV1Receiver);
         bridge.setReportingEnabled(true);
         bridge.onRadeSyncChanged(0, true);
         bridge.onRadeSnrChanged(0, 7.0f);
@@ -183,7 +190,7 @@ private slots:
         FreeDVReporterClient client;
         markClientConnected(client);
 
-        FreeDVRadeReporterBridge bridge(&client, nullptr, [] { return 0; });
+        FreeDVRadeReporterBridge bridge(&client, nullptr, firstV1Receiver);
         bridge.setReportingEnabled(true);
         // No measurement yet for this lock.
         bridge.onRadeSyncChanged(0, true);
@@ -206,7 +213,7 @@ private slots:
         FreeDVReporterClient client;
         markClientConnected(client);
 
-        FreeDVRadeReporterBridge bridge(&client, nullptr, [] { return 0; });
+        FreeDVRadeReporterBridge bridge(&client, nullptr, firstV1Receiver);
         bridge.setReportingEnabled(true);
         bridge.onRadeSyncChanged(0, true);
         bridge.onRadeSnrChanged(0, 5.0f);
@@ -224,7 +231,7 @@ private slots:
         QCOMPARE(payload.value(QStringLiteral("snr")).toInt(), 5);
     }
 
-    void pathB_onlyReportsTheListedV1Slice()
+    void pathB_reportsOnlyTheListedSliceAndItsWaveform()
     {
         RadioModel radio;
         const int first = radio.addSlice();
@@ -248,22 +255,47 @@ private slots:
         // for each other. Only the first RADE slice is listed.
         radio.onRadeSyncChanged(second, true);
         radio.onRadeSnrChanged(second, 13.0f);
+        tickReportPeriod(*bridge);
+        QCOMPARE(reports.size(), 0);
         radio.onRadeSyncChanged(first, true);
         radio.onRadeSnrChanged(first, 3.0f);
         tickReportPeriod(*bridge);
-        QCOMPARE(reports.size(), 0);
+        QCOMPARE(reports.size(), 1);
+        const QJsonObject v2 = lastRxReportPayload(*client);
+        QCOMPARE(v2.value(QStringLiteral("mode")).toString(), QStringLiteral("RADEV2"));
+        QCOMPARE(v2.value(QStringLiteral("callsign")), QJsonValue(QStringLiteral("")));
+        QCOMPARE(v2.value(QStringLiteral("snr")).toInt(), 3);
 
-        a->setDspMode(DSPMode::USB);
+        // No V2 reports while transmitting or awaiting the new dial.
+        bridge->onMoxStateChanged(true);
         tickReportPeriod(*bridge);
         QCOMPARE(reports.size(), 1);
-        QCOMPARE(lastRxReportPayload(*client).value(QStringLiteral("snr")).toInt(), 13);
-        // Wait for the reporter's existing frequency dwell after retuning.
-        b->setFrequency(14237000);
+        bridge->onMoxStateChanged(false);
+        // A server-side frequency refresh must also match the sideband.
+        client->setFrequency(14236000, QStringLiteral("LSB"));
+        tickReportPeriod(*bridge);
+        QCOMPARE(reports.size(), 1);
+        client->setFrequency(14236000, QStringLiteral("USB"));
+        a->setFrequency(14237000);
         tickReportPeriod(*bridge);
         QCOMPARE(reports.size(), 1);
         radio.flushFreedvFrequencyDwell();
         tickReportPeriod(*bridge);
         QCOMPARE(reports.size(), 2);
+
+        a->setDspMode(DSPMode::USB);
+        radio.flushFreedvFrequencyDwell();
+        tickReportPeriod(*bridge);
+        QCOMPARE(reports.size(), 3);
+        const QJsonObject v1 = lastRxReportPayload(*client);
+        QCOMPARE(v1.value(QStringLiteral("mode")).toString(), QStringLiteral("RADEV1"));
+        QCOMPARE(v1.value(QStringLiteral("snr")).toInt(), 13);
+        b->setFrequency(14237000);
+        tickReportPeriod(*bridge);
+        QCOMPARE(reports.size(), 3);
+        radio.flushFreedvFrequencyDwell();
+        tickReportPeriod(*bridge);
+        QCOMPARE(reports.size(), 4);
     }
 
     void pathB_locksAndMeasurementsDoNotCrossSlicesOrRestarts()
@@ -271,7 +303,9 @@ private slots:
         FreeDVReporterClient client;
         markClientConnected(client);
         int listed = 1;
-        FreeDVRadeReporterBridge bridge(&client, nullptr, [&listed] { return listed; });
+        FreeDVRadeReporterBridge bridge(&client, nullptr, [&listed] {
+            return ListedReceiver{listed, QStringLiteral("RADEV1")};
+        });
         bridge.setReportingEnabled(true);
         QSignalSpy reports(&bridge, &FreeDVRadeReporterBridge::rxReportEmitted);
         bridge.onRadeSyncChanged(1, true);
@@ -318,7 +352,7 @@ private slots:
         FreeDVReporterClient client;
         markClientConnected(client);
 
-        FreeDVRadeReporterBridge bridge(&client, nullptr, [] { return 0; });
+        FreeDVRadeReporterBridge bridge(&client, nullptr, firstV1Receiver);
         bridge.setReportingEnabled(true);
         bridge.onRadeSyncChanged(0, true);
 

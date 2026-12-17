@@ -11,6 +11,7 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Follow a Reporter's sideband when tuning a RADE slice.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
@@ -1838,6 +1839,7 @@ warren@wpratt.com
 #include "core/TwoToneController.h"
 #include "applets/PhoneCwApplet.h"
 #include "gui/RadeModeHints.h"
+#include "gui/RadeAnalogMonitor.h"
 #include "applets/RadeApplet.h"
 #include "applets/DisplayApplet.h"
 #include "applets/EqApplet.h"
@@ -16567,6 +16569,55 @@ void MainWindow::buildMenuBar()
             if (m_modeActions[index]) { m_modeActions[index]->setVisible(m_radioModel->radeV2Enabled()); }
         }
     });
+
+    const auto controlledSlice = [this]() -> SliceModel* {
+        if (!m_radioModel || (!m_radioModel->ownsLocalDsp()
+            && (!m_stationClient || !m_stationClient->isConnectionActive()))) {
+            return nullptr;
+        }
+        return activeSliceForWindow();
+    };
+    auto* monitor = new RadeAnalogMonitor(this);
+    modeMenu->addSeparator();
+    QAction* analog = modeMenu->addAction(monitor->label(nullptr));
+    analog->setObjectName(QStringLiteral("radeAnalogAction"));
+    analog->setToolTip(tr("Switch this slice to SSB, then return to the saved RADE dial and filter."));
+    connect(modeMenu, &QMenu::aboutToShow, this, [=] {
+        SliceModel* slice = controlledSlice();
+        analog->setText(monitor->label(slice));
+        analog->setEnabled(slice && !slice->isReadOnlyListener()
+            && (isRadeDspMode(slice->dspMode()) || monitor->monitoring(slice)));
+    });
+    const auto toggleMonitor = [this, controlledSlice, monitor] {
+        const QPointer<SliceModel> slice = controlledSlice();
+        const QString reason = monitor->toggle(slice);
+        if (!reason.isEmpty()) {
+            showToast(reason, ToastSeverity::Warning, 5000);
+        } else if (slice && monitor->monitoring(slice)) {
+            const QString text = tr("Analog %1 · %2 MHz · Return from Mode").arg(
+                SliceModel::modeName(slice->dspMode()), QString::number(slice->frequency() / 1e6, 'f', 6));
+            if (StatusToast* toast = showToast(text, ToastSeverity::Info, 10000)) {
+                toast->setAction(tr("Return"), [this, controlledSlice, monitor, slice] {
+                    if (!slice || controlledSlice() != slice || !monitor->monitoring(slice)) { return; }
+                    const QString refusal = monitor->toggle(slice);
+                    if (!refusal.isEmpty()) { showToast(refusal, ToastSeverity::Warning, 5000); }
+                });
+            }
+        }
+    };
+    connect(analog, &QAction::triggered, this, toggleMonitor);
+    if (m_radeApplet) {
+        connect(m_radeApplet, &RadeApplet::analogMonitorRequested, this, toggleMonitor);
+    }
+
+    if (auto* stations = m_radioModel->freeDvStationModel()) {
+        connect(stations, &FreeDVStationModel::qsyRequestReceived, this,
+                [this, controlledSlice](const QString& call, quint64 hz, const QString& message,
+                                        const QString& sideband) {
+            FreeDVReporterDialog::offerQsy(this, controlledSlice, call, hz, message, sideband,
+                [this](const QString& result) { showToast(result, ToastSeverity::Info, 6000); });
+        });
+    }
 
     // Sync checked mode action when SliceModel reports a mode change.
     // Connection is deferred until slice 0 is available (sliceAdded signal).

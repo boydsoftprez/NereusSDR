@@ -61,6 +61,8 @@
 // =========================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//                Keep the dial and sideband together across QSY and reconnects.
 //   2026-12-17 - Carry each station's reported sideband with its dial.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-10  J.J. Boyd / KG4VCF  Phase 3J-2 Task B5. See
@@ -114,6 +116,14 @@
 #include <cmath>
 
 namespace NereusSDR {
+
+namespace {
+// NereusSDR limits for unsolicited requests. Keep the dial within the
+// existing FreeDVReporterDialog MHz entry range and bound prompt text.
+constexpr qint64 kMaxQsyHz = 9'999'999'900;
+constexpr int kMaxQsyCallsignLength = 64;
+constexpr int kMaxQsyMessageLength = 1024;
+} // namespace
 
 FreeDVReporterClient::FreeDVReporterClient(QObject* parent)
     : QObject(parent)
@@ -239,6 +249,8 @@ void FreeDVReporterClient::requestQSY(const QString& targetSid, quint64 freqHz,
     obj["dest_sid"] = targetSid;
     obj["message"] = message;
     obj["frequency"] = qint64(freqHz);
+    // Wire fields from freedv-backend src/reporting/FreeDVReporter.cpp:118-123 [@e78628c].
+    obj["sideband"] = m_lastSideband;
 
     QJsonArray arr;
     arr.append(QStringLiteral("qsy_request"));
@@ -267,7 +279,7 @@ void FreeDVReporterClient::updateMessage(const QString& message)
              + QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact)));
 }
 
-void FreeDVReporterClient::setFrequency(quint64 freqHz)
+void FreeDVReporterClient::setFrequency(quint64 freqHz, const QString& sideband)
 {
     // From freedv-gui src/reporting/FreeDVReporter.cpp:653-668 [@77e793a]
     // (freqChangeImpl_). Emit a Socket.IO "freq_change" event with our
@@ -278,12 +290,16 @@ void FreeDVReporterClient::setFrequency(quint64 freqHz)
     // show_self toggle can re-push it. Matches freedv-gui's
     // `lastFrequency_ = frequency` at :667 [@77e793a].
     m_lastFrequency = freqHz;
+    m_lastSideband = FreeDVStation::reportedSideband(sideband);
     if (!m_connected.load()) return;
 
     QJsonObject obj;
     // qint64 cast: QJSON has no native uint64; freqHz fits safely in
     // qint64 for any HF/VHF frequency we'd encounter.
     obj["freq"] = qint64(freqHz);
+    // freedv-backend src/reporting/FreeDVReporter.cpp:768-774 and
+    // IReporter.h:62-72 [@e78628c]. Unknown is an explicit empty string.
+    obj["sideband"] = m_lastSideband;
 
     QJsonArray arr;
     arr.append(QStringLiteral("freq_change"));
@@ -375,7 +391,7 @@ void FreeDVReporterClient::setHiddenFromView(bool hidden)
         // Re-emit cached state after show_self. From freedv-gui
         // FreeDVReporter.cpp:726-728 [@77e793a].
         if (m_lastFrequency != 0) {
-            setFrequency(m_lastFrequency);
+            setFrequency(m_lastFrequency, m_lastSideband);
         }
         if (!m_lastTxMode.isEmpty()) {
             setTransmitting(m_lastTxState, m_lastTxMode);
@@ -655,7 +671,38 @@ void FreeDVReporterClient::handleEvent(const QString& eventName, const QJsonObje
     else if (eventName == QStringLiteral("remove_connection"))      onRemoveConnection(data);
     else if (eventName == QStringLiteral("message_update"))         onMessageUpdate(data);
     else if (eventName == QStringLiteral("connection_successful"))  onConnectionSuccessful(data);
-    // Silently ignore: chat_*, qsy_request (we are view-only), etc.
+    else if (eventName == QStringLiteral("qsy_request"))            onQsyRequest(data);
+}
+
+bool FreeDVReporterClient::validQsyRequest(const QString& callsign, qint64 hz,
+                                          const QString& message)
+{
+    if (callsign.isEmpty() || callsign.size() > kMaxQsyCallsignLength
+        || hz <= 0 || hz > kMaxQsyHz || message.size() > kMaxQsyMessageLength) {
+        return false;
+    }
+    for (const QChar ch : callsign) {
+        if (!ch.isPrint() || ch.isSpace()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void FreeDVReporterClient::onQsyRequest(const QJsonObject& data)
+{
+    // Wire types from freedv-backend src/reporting/FreeDVReporter.cpp:708-738,
+    // 783-797 [@e78628c]. Do not infer a missing sideband from another row.
+    const QString callsign = data.value(QStringLiteral("callsign")).toString().trimmed();
+    const qint64 hz = data.value(QStringLiteral("frequency")).toInteger();
+    const QJsonValue message = data.value(QStringLiteral("message"));
+    if (!m_connected.load() || !message.isString()
+        || !validQsyRequest(callsign, hz, message.toString())) {
+        return;
+    }
+    const QString sideband = FreeDVStation::reportedSideband(
+        data.value(QStringLiteral("sideband")).toString());
+    emit qsyRequestReceived(callsign, static_cast<quint64>(hz), message.toString(), sideband);
 }
 
 void FreeDVReporterClient::onNewConnection(const QJsonObject& data)
@@ -818,6 +865,7 @@ void FreeDVReporterClient::onTxReport(const QJsonObject& data)
 
     if (!m_stations.contains(sid)) return;
     auto& info = m_stations[sid];
+    const QString previousMode = info.txMode;
     info.txMode       = data.value(QStringLiteral("mode")).toString();
     info.transmitting = data.value(QStringLiteral("transmitting")).toBool();
 
@@ -854,7 +902,14 @@ void FreeDVReporterClient::onTxReport(const QJsonObject& data)
                                       : QStringLiteral("FALSE"),
                     info.txMode);
 
+    // The dial can arrive before the waveform. Refresh a known spot when
+    // the waveform changes, never on ordinary PTT edges for the same mode.
+    const bool refreshSpot = info.frequencyHz != 0
+        && previousMode.compare(info.txMode, Qt::CaseInsensitive) != 0;
     emit stationUpdated(sid, info);
+    if (refreshSpot) {
+        emitSpotFromFreqChange(sid);
+    }
 }
 
 void FreeDVReporterClient::onRemoveConnection(const QJsonObject& data)
@@ -906,14 +961,7 @@ void FreeDVReporterClient::onConnectionSuccessful(const QJsonObject& data)
     // Re-push cached state. Matches freedv-gui :430-432 [@77e793a]
     // (freqChangeImpl_ + transmitImpl_ + sendMessageImpl_).
     if (m_lastFrequency != 0) {
-        QJsonObject obj;
-        obj["freq"] = qint64(m_lastFrequency);
-        QJsonArray arr;
-        arr.append(QStringLiteral("freq_change"));
-        arr.append(obj);
-        sendText(QStringLiteral("42")
-                 + QString::fromUtf8(
-                     QJsonDocument(arr).toJson(QJsonDocument::Compact)));
+        setFrequency(m_lastFrequency, m_lastSideband);
     }
     if (!m_lastTxMode.isEmpty()) {
         QJsonObject obj;
@@ -949,7 +997,10 @@ void FreeDVReporterClient::onBulkUpdate(const QJsonArray& pairs)
     for (const auto& item : pairs) {
         QJsonArray pair = item.toArray();
         if (pair.size() < 2) continue;
-        handleEvent(pair[0].toString(), pair[1].toObject());
+        // A station snapshot must never replay a tuning invitation.
+        if (pair[0].toString() != QStringLiteral("qsy_request")) {
+            handleEvent(pair[0].toString(), pair[1].toObject());
+        }
     }
 }
 
@@ -1015,13 +1066,12 @@ void FreeDVReporterClient::emitSpotFromRxReport(const QJsonObject& data)
     // (freedv-gui rx_report payload doesn't carry the receiver's freq;
     // it's the station's own state, captured from its earlier
     // freq_change).
-    double freqMhz = 0.0;
-    if (m_stations.contains(sid)) {
-        freqMhz = static_cast<double>(m_stations[sid].frequencyHz) / 1.0e6;
-    }
-    if (freqMhz <= 0.0) {
+    const auto receiver = m_stations.constFind(sid);
+    if (receiver == m_stations.cend() || !receiver->frequencyHz) {
         return;  // cannot spot without a frequency
     }
+    const quint64 dialHz = receiver->frequencyHz;
+    const double freqMhz = static_cast<double>(dialHz) / 1.0e6;
 
     QString receiverCall = data.value(QStringLiteral("receiver_callsign")).toString();
     QString txCall       = data.value(QStringLiteral("callsign")).toString();
@@ -1054,6 +1104,20 @@ void FreeDVReporterClient::emitSpotFromRxReport(const QJsonObject& data)
 
     DxSpot spot;
     spot.dxCall      = txCall;
+    // An RX spot can replace the same transmitter's self-report on the
+    // pan. Only use sidebands reported by that call on this exact dial.
+    // If two matching sessions disagree, the sideband is unknown.
+    for (auto it = m_stations.cbegin(); it != m_stations.cend(); ++it) {
+        if (it.key() == sid || it->rxOnly || it->frequencyHz != dialHz
+            || it->sideband.isEmpty() || it->callsign.compare(txCall, Qt::CaseInsensitive) != 0) {
+            continue;
+        }
+        if (!spot.reportedSideband.isEmpty() && spot.reportedSideband != it->sideband) {
+            spot.reportedSideband.clear();
+            break;
+        }
+        spot.reportedSideband = it->sideband;
+    }
     spot.spotterCall = receiverCall;
     spot.freqMhz     = freqMhz;
     spot.snr         = static_cast<int>(std::round(snr));

@@ -9,6 +9,7 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Live FreeDV QSY requests. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-07: Zero beat: declares zeroBeat; zeroBeatAvailable and
 //               requestZeroBeat (verb zeroBeat, zeroBeatVersion 1). Simo
 //               (IU3QEZ), AI-assisted via Anthropic Claude Code.
@@ -1103,6 +1104,8 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // Core's CAT (the `stationCat` object, the `catLog` stream and its four
     // commands; stationCatVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("stationCat"), 1);
+    // With stationFreedvVersion 3, the Core can deliver live QSY invitations.
+    m_declaredFeatures.insert(QByteArrayLiteral("freedvQsy"), 1);
     // Roundtable plan Task 11: this window shows the Core's Roundtable (the
     // `roundtable` object, its room streams and the roundtable.* verbs;
     // stationRoundtableVersion 1).
@@ -3429,6 +3432,9 @@ void StationClient::onTransportText(const QByteArray& wire)
                 }
                 subscribe(SpotSourceHost::consoleStream(SpotSourceHost::kFreedvReporter), 200);
                 subscribe(QStringLiteral("freedvStations"), 1000);
+                if (m_capabilities.stationFreedvVersion >= 3) {
+                    subscribe(QStringLiteral("freedvQsy"), 0);
+                }
             }
             // Parity Task 21 (R-IOS-18): the Core's radios, for This Core.
             if (stationRadiosAvailable()) {
@@ -3579,6 +3585,13 @@ void StationClient::onTransportText(const QByteArray& wire)
         break;
     // Parity Task 19 (R-IOS-25): a stream this window subscribed to.
     case SessionMessageKind::RecordBatch:
+        if (message.recordBatch.stream == QLatin1String("freedvQsy")) {
+            if (m_sessionPurpose == SessionPurpose::Ordinary && stationFreedvAvailable()
+                && m_capabilities.stationFreedvVersion >= 3 && !m_radioModel.isNull()) {
+                m_radioModel->applyStationRecordBatch(message.recordBatch);
+            }
+            break;
+        }
         // iPhone app plan Task 25: the Core computer's VAX meters.
         if (message.recordBatch.stream == QLatin1String(StationVax::kLevelsStream)) {
             for (const RecordUpsert& u : message.recordBatch.upserts) {

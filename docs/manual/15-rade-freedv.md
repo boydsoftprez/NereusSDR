@@ -20,10 +20,21 @@ The signal center is about 7.1785 MHz. A station on 7.177 MHz LSB occupies
 a different part of the band, centered near 7.1755 MHz. Match both the
 station's dial and its sideband. A sync indication alone can be misleading.
 
-The [FreeDV operating convention](https://freedv.org/operating-convention-for-radev2/)
-uses the dial frequency. FreeDV's separate Analog button can shift the
-dial to 7.180 MHz LSB for an analog check of the same part of the band.
-Leave that offset out when entering a digital calling frequency in NereusSDR.
+### Listen in analog and return
+
+While receiving, choose **Analog** on the desktop RADE panel or **Mode > Monitor RADE in analog**. This switches the slice to SSB using its normal voice filter. The radio stays in receive until you choose to transmit. If this is your transmit slice, check its mode before pressing PTT.
+
+| Starting dial and mode | Analog check | Return |
+| --- | --- | --- |
+| 7.177 MHz RADE2-U | 7.180 MHz LSB | 7.177 MHz RADE2-U |
+| 7.177 MHz RADE-L | 7.177 MHz LSB | 7.177 MHz RADE-L |
+| 14.236 MHz RADE-U | 14.236 MHz USB | 14.236 MHz RADE-U |
+
+Use **Return** in the notification or **Mode > Return to …** to restore the digital dial, version, sideband and filter. Each slice has its own return point in this window. Tuning manually, choosing another mode or losing control clears it. Finish the check before closing the window.
+
+The [FreeDV operating convention](https://freedv.org/operating-convention-for-radev2/) uses the dial frequency. Below 10 MHz except on 60 meters, checking a USB contact in analog LSB adds 3 kHz to listen to the same part of the band. Leave that offset out when entering a digital calling frequency. Explicit LSB contacts stay on LSB.
+
+### Receive processing
 
 In all four RADE modes the Core temporarily bypasses noise reduction
 (including NNR), the spectral noise blanker (SNB) and automatic notch
@@ -119,12 +130,17 @@ On desktop, use **Band** at the bottom for All or a listed amateur band, then **
 
 Use the **Show** menu to show or hide individual table columns. To filter a particular column, right-click its header or use **Filter > [column]**. Choose a comparison operator, enter a value in the column's displayed units, and inspect the reduced result list. Operators include greater/equal, greater, equal, not equal, less and less/equal. Reopen that column's filter menu and choose **Clear filter** to remove its condition. Several column filters can be active together. Use **Idle longer than** to hide stations older than 30 minutes, 1 hour or 2 hours, or choose **Never**. A hidden row is filtered from the list; it is not evidence that the station disconnected.
 
-On desktop, double-click a station while receiving in RADE or RADE2.
+On desktop, hover over the frequency to check the reported sideband.
+Double-click a station while receiving in RADE or RADE2.
 Nereus keeps your modem version and follows the station's dial and
 reported sideband, even if only the sideband changes. If the station
 gives no sideband, Nereus uses USB. Check the confirmation to see
 whether the sideband came from the station or the USB default. In other
 modes the dial changes and the mode stays as selected.
+
+The Core reports the sideband of the listed receiver with its dial, including after reconnecting. With multiple RADE receivers, the first one in creation order supplies the station listing. Outgoing QSY requests share that sideband. Check it before inviting someone. A lock can appear as RADEV1 or RADEV2 with SNR and an empty callsign. Automatic end-of-over callsigns remain a V1 feature.
+
+An incoming QSY request on desktop shows the caller, dial and sideband. Choose **Change frequency** to follow it or **Cancel** to keep listening. The request expires after a minute. There is no automatic retune. An updated Core is needed for remote invitations. Reconnecting does not replay them.
 
 Select a row, enter **Frequency (MHz)** and press **Send QSY** to send a request to that station; the local radio also tunes to the entered frequency. On phone, tap a station row to tune the active slice to its reported frequency; tap its **(i)** button for the details sheet, where the displayed metrics and tune/copy/lookup actions are available. Choose **Ask to QSY** to select your slice's current frequency, the station's reported frequency, or **Type one** in MHz, then press **Send QSY**. The Core passes the request to the other station's software and tunes your radio too. It cannot make the other operator move. Check the radio's displayed frequency afterward. Sending a request does not force the other operator to move or establish a contact. Use **Open Website** to open the reporter website and **OK** to close the window.
 
