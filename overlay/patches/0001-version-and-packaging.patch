@@ -12745,10 +12745,10 @@ index 000000000..f88cf9305
 +never overlaps and applies in order.
 diff --git a/RELEASE-2026.12.14-wd5y.md b/RELEASE-2026.12.14-wd5y.md
 new file mode 100644
-index 000000000..bd8b4a0cb
+index 000000000..eee6342ed
 --- /dev/null
 +++ b/RELEASE-2026.12.14-wd5y.md
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,60 @@
 +# NereusSDR 2026.12.14 — WD5Y Nereus overlay
 +
 +This release starts from the complete WD5Y 2026.12.13 tree and merges J.J.
@@ -12783,6 +12783,18 @@ index 000000000..bd8b4a0cb
 +- Containers: edge strips, divider lock, universal locks, minimums, memories.
 +- Station 24-bit badge, startup quiet/retry, Anvelina wire facts.
 +- Packaging: MSI + portable ZIP with helpers, container faces and docs.
++
++## WD5Y overlay additions in this tree
++
++- **WaveNode independent item sizing (per-item fit / Arrange).** Buttons,
++  text and background panels can be moved and resized separately in the
++  WaveNode face. Text is fitted to its own item box (single line, centred)
++  instead of scaling with the pallet width. Patch groups `0003`/`0010`.
++- **Width anchor (fixed) for strip pallets.** A pallet in the Top or Bottom
++  edge strip can keep a fixed width while the other pallets in the strip
++  flex. Set from the pallet's right-click menu (**Anchor width (fixed)**) or
++  the same checkbox in Container Settings; saved per container as
++  `anchorWidthPx`. Patch group `0002`.
 +
 +## Verification
 +
