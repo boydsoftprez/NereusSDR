@@ -33,6 +33,18 @@ Boyd's newest upstream branch, keeping every WD5Y addition.
 - Station 24-bit badge, startup quiet/retry, Anvelina wire facts.
 - Packaging: MSI + portable ZIP with helpers, container faces and docs.
 
+## WD5Y overlay additions in this tree
+
+- **WaveNode independent item sizing (per-item fit / Arrange).** Buttons,
+  text and background panels can be moved and resized separately in the
+  WaveNode face. Text is fitted to its own item box (single line, centred)
+  instead of scaling with the pallet width. Patch groups `0003`/`0010`.
+- **Width anchor (fixed) for strip pallets.** A pallet in the Top or Bottom
+  edge strip can keep a fixed width while the other pallets in the strip
+  flex. Set from the pallet's right-click menu (**Anchor width (fixed)**) or
+  the same checkbox in Container Settings; saved per container as
+  `anchorWidthPx`. Patch group `0002`.
+
 ## Verification
 
 - Build: VS 18 2026, x64, Release.
