@@ -140,6 +140,8 @@ private slots:
             [](SpectrumWidget& w) { w.setShowRxFilterOnWaterfall(true); });
         row("setShowTxFilterOnRxWaterfall", u"DisplayShowTxFilterOnRxWaterfall"_s,
             [](SpectrumWidget& w) { w.setShowTxFilterOnRxWaterfall(false); });
+        row("setShowRxPassband", u"DisplayShowRxPassband"_s,
+            [](SpectrumWidget& w) { w.setShowRxPassband(false); });
         row("setShowRxZeroLineOnWaterfall", u"DisplayShowRxZeroLine"_s,
             [](SpectrumWidget& w) { w.setShowRxZeroLineOnWaterfall(true); });
         row("setShowTxZeroLineOnWaterfall", u"DisplayShowTxZeroLine"_s,

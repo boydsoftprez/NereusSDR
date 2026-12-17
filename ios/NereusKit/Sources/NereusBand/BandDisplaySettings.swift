@@ -260,6 +260,9 @@ public struct BandDisplaySettings: Equatable, Sendable, Codable {
     public var txZeroLineColour: String = "#FFB800FF"
     /// The transmit passband while keyed, the phone's orange.
     public var txPassbandColour: String = "#FF783C2E"
+    /// Each slice's shading and filter edges on the spectrum and waterfall.
+    /// The separate active RX Filter overlay keeps its own switch.
+    public var showRxPassband: Bool = true
     /// Over the waterfall: the receive filter as a band, the transmit
     /// filter while keyed, the receive zero line, the transmit zero line
     /// while keyed. The desktop's defaults: the transmit filter on (as its

@@ -15,6 +15,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Keep the workspace snapshot alive during the placement check.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-25: Created. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-26: The constructor's parent argument; the reason line;
 //               greyed with a reason; refusals on the reason line. J.J.
@@ -284,7 +286,9 @@ void TstRoundtableControls::anExistingWorkspaceGainsItUnderRoundtable()
     controller.registerApplet(QStringLiteral("RoundtableControls"),
                               QStringLiteral("Roundtable controls"), true);
 
-    const QVector<ContentEntry>& contents = store.snapshot().containers.first().contents;
+    const WorkspaceDocument snapshot = store.snapshot();
+    QVERIFY(!snapshot.containers.isEmpty());
+    const QVector<ContentEntry>& contents = snapshot.containers.first().contents;
     QCOMPARE(contents.size(), 3);
     QCOMPARE(contents.at(1).typeId, QStringLiteral("applet:roundtable"));
     QCOMPARE(contents.at(2).typeId, QStringLiteral("applet:roundtable_controls"));

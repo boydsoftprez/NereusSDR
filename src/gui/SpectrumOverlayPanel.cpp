@@ -21,6 +21,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-15 - The Waterfall tab's Overlays row gains a Passband pill
+//                (DisplayShowRxPassband). Brian Sutton (W4KZO),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-11-17 - The default frequency scale height is 16 px (the slim
 //                row). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
@@ -4291,6 +4294,11 @@ void SpectrumOverlayPanel::buildPillWaterfallPage()
                   QStringLiteral("Show the transmit filter's passband on the waterfall"),
                   [](const SpectrumWidget* w) { return w->showTxFilterOnRxWaterfall(); },
                   [](SpectrumWidget* w, bool on) { w->setShowTxFilterOnRxWaterfall(on); });
+    filters << addPillToggle(line, QStringLiteral("DisplayShowRxPassband"),
+                  QStringLiteral("Passband"),
+                  QStringLiteral("Shade the receive passband and draw its edges on the pan and waterfall"),
+                  [](const SpectrumWidget* w) { return w->showRxPassband(); },
+                  [](SpectrumWidget* w, bool on) { w->setShowRxPassband(on); });
     fitPillLine(page, line, filters);
     line = addPillLine(page);
     QVector<QPushButton*> zeros;

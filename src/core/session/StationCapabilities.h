@@ -369,6 +369,8 @@ struct StationCapabilities {
     /// than the first model on their board. FIRST: not reported, or a
     /// value this build does not know.
     HPSDRModel hpsdrModel = HPSDRModel::FIRST;
+    // True only for an explicitly selected, currently connected model.
+    bool manualRadioModel = false;
     /// ProtocolVersion as an integer: 1 or 2. 0: not reported.
     int radioProtocol = 0;
     /// The radio's LAN address as the Core sees it. Empty: not reported.

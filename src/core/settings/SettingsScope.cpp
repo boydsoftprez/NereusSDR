@@ -210,6 +210,15 @@
 //                opens. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-12-07 - Zero beat step 4: ZeroBeatRIT is Station scope. Simo
 //                 (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-12-14 - Roundtable/ChatWindowGeometry (the chat window's size and
+//                screen) stays each computer's. Brian Sutton (W4KZO),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-15 - Roundtable/MessagesAlertColor (the inspector's new-message
+//                color) stays each computer's. Brian Sutton (W4KZO),
+//                AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-16 - Roundtable/ChatWindowTextScale (the chat window's zoom)
+//                stays each computer's. Brian Sutton (W4KZO), AI-assisted via
+//                Claude Code / Opus 5.5.
 // =================================================================
 
 #include "core/settings/SettingsScope.h"
@@ -334,6 +343,13 @@ const Rule kExceptions[] = {
     // Roundtable plan Task 13 (design 11.2): where this computer's
     // Roundtable window sits and how big it is.
     { "Roundtable/WindowGeometry", SettingsScope::OperatorLocal },
+    { "Roundtable/InspectorScale", SettingsScope::OperatorLocal },
+    // Likewise the chat window (RoundtableChatWindow).
+    { "Roundtable/ChatWindowGeometry", SettingsScope::OperatorLocal },
+    // The color the inspector's Messages lights up in, an Appearance choice.
+    { "Roundtable/MessagesAlertColor", SettingsScope::OperatorLocal },
+    // And how big it draws its messages (its zoom).
+    { "Roundtable/ChatWindowTextScale", SettingsScope::OperatorLocal },
 };
 
 // ---- 2. Prefixes ---------------------------------------------------------
@@ -477,6 +493,8 @@ const Rule kPrefixes[] = {
     // HighlightMentions, Callsign, GridSquare, FirstRunAnswer, Hidden,
     // MuteList, MentionsSeenMs), so every device on the station sees the
     // same (U5, U6).
+    // Zoom belongs to this desktop, including the per-workspace keys.
+    { "Roundtable/InspectorScale/", SettingsScope::OperatorLocal },
     { "Roundtable", SettingsScope::Station },
     // Parity Task 19 (R-IOS-25; remote design section 6.4): WSJT-X and
     // SpotCollector listen for programs on the computer they run on, so

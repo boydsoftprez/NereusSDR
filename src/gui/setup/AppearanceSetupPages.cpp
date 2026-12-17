@@ -18,6 +18,10 @@
 //   2026-11-17 - Grid Text Color's default and Reset are the workspace's
 //                 white-grey (Workspace::kTextPrimary), was yellow. J.J.
 //                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-15 - Roundtable section: the color the inspector's Messages
+//                 lights up in for a new message. NereusSDR-original (no
+//                 Thetis counterpart). Brian Sutton (W4KZO), AI-assisted via
+//                 Claude Code / Opus 5.5.
 // =================================================================
 
 // --- From setup.cs ---
@@ -76,6 +80,7 @@
 #include "gui/SpectrumWidget.h"
 #include "gui/StyleConstants.h"
 #include "gui/UnbuiltFeatures.h"
+#include "gui/roundtable/RoundtableFrequencyPeek.h"
 #include "gui/styles/WorkspacePalette.h"
 #include "core/AppSettings.h"
 #include "models/RadioModel.h"
@@ -343,6 +348,24 @@ void ColorsThemePage::buildUI()
 
     addContent(wfGroup);
 
+    // --- Section: Roundtable ---
+    // The inspector's Messages lights up in this color while someone else's
+    // message waits. This computer's own; an open inspector follows a change
+    // on its next refresh.
+    auto* rtGroup = new QGroupBox(QStringLiteral("Roundtable"), this);
+    auto* rtForm  = new QFormLayout(rtGroup);
+    rtForm->setSpacing(6);
+    m_roundtableAlertColorBtn = new ColorSwatchButton(RoundtableFrequencyPeek::messagesAlertColor(), rtGroup);
+    m_roundtableAlertColorBtn->setToolTip(QStringLiteral(
+        "The color the inspector's Messages button turns when someone writes in that frequency's chat."));
+    connect(m_roundtableAlertColorBtn, &ColorSwatchButton::colorChanged, this, [](const QColor& c) {
+        if (!c.isValid()) { return; }
+        AppSettings::instance().setValue(
+            QLatin1String(RoundtableFrequencyPeek::kMessagesAlertColorKey), c.name(QColor::HexRgb));
+    });
+    rtForm->addRow(QStringLiteral("New message color:"), m_roundtableAlertColorBtn);
+    addContent(rtGroup);
+
     // Reset all colors to defaults — broadened from the Plan 4 D9c-3 button
     // that lived on Spectrum Defaults to cover all Colors & Theme entries.
     auto* resetRow = new QHBoxLayout;
@@ -350,14 +373,14 @@ void ColorsThemePage::buildUI()
     auto* resetBtn = new QPushButton(QStringLiteral("Reset all colors to defaults"), this);
     resetBtn->setProperty("nereusSetupId", "appearance.colorsTheme.resetColors");
     resetBtn->setToolTip(QStringLiteral(
-        "Reset the nine Appearance colors above to factory defaults. "
+        "Reset the ten Appearance colors above to factory defaults. "
         "Other display settings (FPS, averaging, thresholds, etc.) are not affected."));
     connect(resetBtn, &QPushButton::clicked, this, [this]() {
         const auto res = QMessageBox::question(
             this,
             QStringLiteral("Reset all colors to defaults"),
             QStringLiteral(
-                "Reset the nine Appearance colors above to factory defaults?\n\n"
+                "Reset the ten Appearance colors above to factory defaults?\n\n"
                 "Custom colors set here will be discarded. "
                 "Other display settings are not affected."),
             QMessageBox::Yes | QMessageBox::Cancel,
@@ -380,7 +403,7 @@ void ColorsThemePage::resetColorsToDefaultsForTest()
     // SpectrumWidget::resetDisplayColorsToDefaults() sets. The trace colour
     // is left as chosen: a chosen trace colour cannot be un-chosen.
     // Approved Display rebuild: trace, fill and background are picture
-    // choices on Display's pages; Appearance resets only its nine colours.
+    // choices on Display's pages; Appearance resets only its ten colours.
     const auto reset = [this](const char* keyBase, const QColor& c,
                               void (SpectrumWidget::*setter)(const QColor&)) {
         applyDisplayDefault(QString::fromLatin1(keyBase), c.name(QColor::HexArgb),
@@ -397,6 +420,12 @@ void ColorsThemePage::resetColorsToDefaultsForTest()
     reset("DisplayRxFilterColor", QColor(0x00, 0xb4, 0xd8, 80), &SpectrumWidget::setRxFilterColor);
     reset("DisplayTxFilterColor", QColor(255, 120, 60, 46), &SpectrumWidget::setTxFilterColor);
     showDisplayDefaults();
+    // Roundtable's new-message color goes back to its default too.
+    AppSettings::instance().remove(QLatin1String(RoundtableFrequencyPeek::kMessagesAlertColorKey));
+    if (m_roundtableAlertColorBtn) {
+        QSignalBlocker block(m_roundtableAlertColorBtn);
+        m_roundtableAlertColorBtn->setColor(RoundtableFrequencyPeek::messagesAlertColor());
+    }
     // waterfall low default (the hidden legacy control is outside these nine).
 }
 

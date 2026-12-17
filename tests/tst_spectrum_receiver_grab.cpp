@@ -1,3 +1,4 @@
+//   2026-12-16: J.J. Boyd (KG4VCF) with OpenAI Codex. Honor hidden passband hit targets.
 // =================================================================
 // tests/tst_spectrum_receiver_grab.cpp  (NereusSDR)
 // =================================================================
@@ -124,6 +125,20 @@ private slots:
         QCOMPARE(tuned.first().first().toDouble(), kCenterHz + 20 * kHzPerPx);
         QCOMPARE(panned.count(), 0);
         QCOMPARE(edged.count(), 0);
+    }
+
+    void hiddenPassbandCannotResizeTheFilter()
+    {
+        Pan p;
+        VfoWidget* a = p.receiver(0, kCenterHz, 2000, 5000, true);
+        QSignalSpy edged(a, &VfoWidget::filterChanged);
+        const int loX = xForHz(kCenterHz + 2000.0);
+        p.sw.setShowRxPassband(false);
+        press(&p.sw, loX + 3);
+        moveTo(&p.sw, loX + 13);
+        release(&p.sw, loX + 13);
+        QCOMPARE(edged.count(), 0);
+        p.sw.setShowRxPassband(true);
     }
 
     void wide_band_edge_zones()

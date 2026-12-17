@@ -1327,7 +1327,18 @@ private slots:
         QApplication::setFont(m_startFont);
         AppLook look(workspace);
         RadioModel model;
-        model.setBoardForTest(HPSDRHW::Saturn);
+        // The DIY controls require a connected, manually selected model.
+        // Use the same fixture as tst_diy_pa_sensors. A disconnected
+        // Saturn hides this group and Qt leaves its geometry unset.
+        RadioInfo radio;
+        radio.boardType = HPSDRHW::Hermes;
+        radio.name = QStringLiteral("Hermes");
+        radio.macAddress = QStringLiteral("02:00:00:00:06:19");
+        radio.modelOverride = HPSDRModel::HERMES;
+        model.setBoardForTest(radio.boardType);
+        model.setLastRadioInfoForTest(radio);
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        QVERIFY(model.diySensorSectionVisible());
         SetupDialog dialog(&model);
         dialog.realizeAllPagesForTest();
         look.apply(&dialog);
@@ -1337,7 +1348,7 @@ private slots:
         settle();
         auto* hardware = dialog.findChild<HardwarePage*>();
         QVERIFY(hardware != nullptr);
-        hardware->onCurrentRadioChanged(posedRadio(HPSDRHW::Saturn));
+        hardware->onCurrentRadioChanged(radio);
         auto* stack = dialog.findChild<QStackedWidget*>();
         QVERIFY(stack != nullptr);
         QWidget* leaf = dialog.realizePageAtForTest(
@@ -1372,6 +1383,7 @@ private slots:
         QGroupBox* voltsAmps = group(QStringLiteral("Volts/Amps Calibration"));
         QGroupBox* diy = group(QStringLiteral("DIY voltage and current calibration"));
         QVERIFY(freqCal && levelCal && diagnostic && txDisplay && voltsAmps && diy);
+        QVERIFY(diy->isVisible());
 
         // Each group is as tall as its content needs at its width.
         const auto need = [](const QGroupBox* g) {

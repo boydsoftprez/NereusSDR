@@ -181,6 +181,7 @@ enum DisplayPillRows {
         .setting(key: "WaterfallStopOnTx"), // :4105
         .setting(key: "DisplayShowRxFilterOnWaterfall"), // :4109
         .setting(key: "DisplayShowTxFilterOnRxWaterfall"), // :4114
+        .setting(key: "DisplayShowRxPassband"),
         .setting(key: "DisplayShowRxZeroLine"), // :4122
         .setting(key: "DisplayShowTxZeroLine"), // :4126
         .group("Time"), // :4132

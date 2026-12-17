@@ -267,16 +267,16 @@ enum DisplayV26Fixture {
 
     @MainActor
     @Test func versionTwentyEightStaysClosedBelowTheHighest() throws {
-        #expect(SetupDescription.highestVersion == 30)
+        #expect(SetupDescription.highestVersion == 31)
         #expect(SetupDescription.v28Version == 28)
-        #expect(LinkFeatures.app["setupDescription"] == 30)
+        #expect(LinkFeatures.app["setupDescription"] == 31)
         var root = try Self.latest()
-        root["version"] = 31
+        root["version"] = 32
         #expect(throws: SetupDescription.ParseError.self) { try SetupDescriptionV12Tests.parse(root) }
         for (cap, version) in [12: 12, 25: 12, 26: 26, 27: 26, 28: 28] as [Int64: Int] {
             #expect(SetupDescriptionFeed.projectedVersion(maximum: cap, category: "display") == version, "\(cap)")
         }
-        #expect(SetupDescriptionFeed.projectedVersion(maximum: 31, category: "display") == nil)
+        #expect(SetupDescriptionFeed.projectedVersion(maximum: 32, category: "display") == nil)
         // The two settings are the Core's, so the phone may write them.
         #expect(SettingsScope.of(Sizing.settingsKey) == .station)
         #expect(SettingsScope.of(Sizing.rememberedTargetKey) == .station)

@@ -686,6 +686,9 @@ struct SessionEventLanesTests {
         #expect(second.commands.isDelivering && second.media.isDelivering)
         let answer = try await model.commands.invoke(FakeStation.barrierVerb, arguments: [], timeout: .seconds(30))
         #expect(answer.accepted)
+        // The client can resume invoke before the lane logs the handoff
+        // after client.handle returns. Wait for that delivery to finish.
+        await second.commands.drain()
         #expect(second.handedForTesting.all.contains { entry in
             if case .commands(.message(.commandResult(let result))) = entry {
                 return result.verb == FakeStation.barrierVerb
