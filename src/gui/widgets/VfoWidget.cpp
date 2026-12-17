@@ -14,6 +14,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-02 - levelBarPicture draws the panel and the bar through a
 //                 WidgetDevicePainter: a painter begun on the image drew
 //                 the bar's text grayscale on Linux, where the bar itself
@@ -516,6 +518,7 @@ warren@wpratt.com
 #include "gui/ScopedChildWidget.h"
 #include "gui/styles/RequestedStyleSheet.h"
 #include "gui/widgets/AppIcon.h"
+#include "gui/RadeModeHints.h"
 #include "gui/TuneStepLabel.h"
 #include "DspParamPopup.h"
 #include "GuardedSlider.h"
@@ -2550,10 +2553,6 @@ void VfoWidget::buildModeTab()
             QStringLiteral("RADE-L"),   // Phase 3R L3, NereusSDR-native lower
             QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")
         });
-        for (const QString& name : {QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")}) {
-            m_modeCmb->setItemData(m_modeCmb->findText(name),
-                QStringLiteral("Experimental RADE v2 speech mode"), Qt::ToolTipRole);
-        }
         m_modeCmb->setCurrentText(QStringLiteral("USB"));
         refreshRadeV2Modes();
         m_modeCmb->setStyleSheet(
@@ -3069,13 +3068,12 @@ void VfoWidget::refreshRadeV2Modes()
         if (enabled && index < 0) {
             resetItemsBeforeRowChange(m_modeCmb);
             m_modeCmb->addItem(name);
-            m_modeCmb->setItemData(m_modeCmb->count() - 1,
-                QStringLiteral("Experimental RADE v2 speech mode"), Qt::ToolTipRole);
         } else if (!enabled && index >= 0) {
             resetItemsBeforeRowChange(m_modeCmb);
             m_modeCmb->removeItem(index);
         }
     }
+    setRadeModeHints(m_modeCmb);
     // A preserved disabled current V2 stays on the mode tab; the picker
     // has no selected fallback and refreshing never emits a mode request.
     const QString currentName = SliceModel::modeName(m_currentMode);

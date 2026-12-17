@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Accept bare RADE2 as upper sideband, like RADE.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Persist the latest gain until AGC-T arrives.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Preserve a Max Gain edit across an early band save.
@@ -3566,7 +3568,10 @@ DSPMode SliceModel::modeFromName(const QString& name)
     if (name == QLatin1String("SAM"))  return DSPMode::SAM;
     if (name == QLatin1String("DRM"))  return DSPMode::DRM;
     // Phase 3R Task J1.  NereusSDR-native; not WDSP modes.
-    if (name == QLatin1String("RADE2-U")) { return DSPMode::RADE2_U; }
+    // FreeDV's default on all bands: freedv/freedv-gui USER_MANUAL.md:314 [@810f8ae].
+    if (name == QLatin1String("RADE2") || name == QLatin1String("RADE2-U")) {
+        return DSPMode::RADE2_U;
+    }
     if (name == QLatin1String("RADE2-L")) { return DSPMode::RADE2_L; }
     if (name == QLatin1String("RADE-U")) return DSPMode::RADE_U;
     if (name == QLatin1String("RADE-L")) return DSPMode::RADE_L;

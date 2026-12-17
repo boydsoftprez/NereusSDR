@@ -19,6 +19,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17  J.J. Boyd / KG4VCF  Prefer USB for RADE spots without a
+//                                    sideband. AI-assisted via OpenAI Codex.
 //   2026-09-26  J.J. Boyd / KG4VCF  Remote-window parity Task 18: ported
 //                                    for the spot left-click. AetherSDR's
 //                                    four functions kept as they are
@@ -59,11 +61,10 @@ QString resolveSpotRadioMode(const QString& explicitMode,
                              double rxFreqMhz);
 
 /// NereusSDR: the DSPMode a left-click on `spot` asks for, or nothing when
-/// the spot says no mode NereusSDR has. A FreeDV spot asks for RADE, on the
-/// sideband the band's own default uses (AetherSDR activates RADE for a
-/// FreeDV spot, MainWindow_Wiring.cpp:4427-4432 [@1e0718ad], on DIGU or DIGL
-/// by the band's default mode, MainWindow_DigitalModes.cpp:340-350
-/// [@1e0718ad]). AetherSDR's radio mode names become DSPMode values: CW
+/// the spot says no mode NereusSDR has. A FreeDV spot asks for RADE
+/// (AetherSDR MainWindow_Wiring.cpp:4427-4432 [@1e0718ad]). Both RADE
+/// versions default to USB unless the spot specifies the sideband.
+/// AetherSDR's radio mode names become DSPMode values: CW
 /// takes the sideband AetherSDR's own SSB rule uses (upper at 10 MHz and
 /// above, lower below), NFM is FM.
 std::optional<DSPMode> dspModeForSpot(const SpotData& spot);

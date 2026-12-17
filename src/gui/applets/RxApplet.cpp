@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-26 - updateAgcAutoVisuals sets the AUTO badge's style sheet only
 //                 when it changes, so the auto-AGC timer no longer redraws it.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -260,6 +262,7 @@
 #include "gui/ScopedChildWidget.h"
 #include "gui/styles/RequestedStyleSheet.h"
 #include "gui/styles/WorkspacePreview.h"
+#include "gui/RadeModeHints.h"
 #include "gui/TuneStepLabel.h"
 
 #include <QFontMetrics>
@@ -407,13 +410,12 @@ RxApplet::RxApplet(SliceModel* slice, RadioModel* model, QWidget* parent)
             if (enabled && index < 0) {
                 resetItemsBeforeRowChange(m_modeCombo);
                 m_modeCombo->addItem(name);
-                m_modeCombo->setItemData(m_modeCombo->count() - 1,
-                    QStringLiteral("Experimental RADE v2 speech mode"), Qt::ToolTipRole);
             } else if (!enabled && index >= 0) {
                 resetItemsBeforeRowChange(m_modeCombo);
                 m_modeCombo->removeItem(index);
             }
         }
+        setRadeModeHints(m_modeCombo);
         if (m_slice) {
             const QString name = SliceModel::modeName(m_slice->dspMode());
             m_modeCombo->setPlaceholderText(name);
@@ -935,10 +937,6 @@ void RxApplet::buildUi()
             QStringLiteral("RADE-U"), QStringLiteral("RADE-L"),
             QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")
         });
-        for (const QString& name : {QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")}) {
-            m_modeCombo->setItemData(m_modeCombo->findText(name),
-                QStringLiteral("Experimental RADE v2 speech mode"), Qt::ToolTipRole);
-        }
         applyComboStyle(m_modeCombo);
 
         // Tier 1 wiring: mode combo → SliceModel::setDspMode()

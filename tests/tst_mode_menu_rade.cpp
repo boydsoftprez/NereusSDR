@@ -39,6 +39,7 @@ private slots:
     void initTestCase();
     // VFO flag mode combo includes both RADE sidebands.
     void vfoModeComboHasRadeUpperEntry();
+    void sidebandHintsMatchModes();
     void experimentalModesAreSelectable();
     void mainWindowExperimentalTooltipsAreVisible();
     void vfoModeComboHasRadeLowerEntry();
@@ -207,6 +208,24 @@ void TestModeMenuRade::vfoModeTabChipPurpleInRadeLower()
              "(#a78bfa) when the active mode is RADE-L");
 }
 
+void TestModeMenuRade::sidebandHintsMatchModes()
+{
+    VfoWidget vfo;
+    QComboBox* combo = findModeCombo(&vfo);
+    QVERIFY(combo != nullptr);
+    for (const QString& name : {QStringLiteral("RADE-U"), QStringLiteral("RADE-L"),
+                                QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")}) {
+        const int index = combo->findText(name);
+        QVERIFY(index >= 0);
+        const QString hint = combo->itemData(index, Qt::ToolTipRole).toString();
+        if (name.endsWith(QLatin1Char('U'))) {
+            QVERIFY(hint.contains(QStringLiteral("USB is recommended on all bands")));
+        } else {
+            QVERIFY(hint.contains(QStringLiteral("Use LSB")));
+        }
+    }
+}
+
 void TestModeMenuRade::experimentalModesAreSelectable()
 {
     VfoWidget vfo;
@@ -235,6 +254,8 @@ void TestModeMenuRade::mainWindowExperimentalTooltipsAreVisible()
                 || action->text() == QStringLiteral("RADE2-L")) {
                 QVERIFY(menu->toolTipsVisible());
                 QVERIFY(action->toolTip().contains(QStringLiteral("Experimental")));
+                QVERIFY(action->toolTip().contains(action->text().endsWith(QLatin1Char('U'))
+                    ? QStringLiteral("USB is recommended on all bands") : QStringLiteral("Use LSB")));
                 ++found;
             }
         }
