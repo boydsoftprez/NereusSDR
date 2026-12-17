@@ -1296,7 +1296,7 @@ void TestFreeDVReporterDialog::stationClickFollowsReportedSideband()
     const QSignalBlocker delayed(&stations);
     stations.onStationRemoved("a");
     activate();
-    QVERIFY(result->text().contains(QStringLiteral("Station report changed")));
+    QVERIFY(result->text().contains(QStringLiteral("FreeDV report changed or expired")));
     QCOMPARE(slice.dspMode(), DSPMode::RADE2_L);
     QCOMPARE(dial.count(), 1);
     QVERIFY(plain.isEmpty());

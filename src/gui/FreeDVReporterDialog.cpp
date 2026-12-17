@@ -2190,7 +2190,7 @@ void FreeDVReporterDialog::onRowDoubleClicked(const QModelIndex& proxyIdx) {
         && station.txMode == freqIdx.siblingAtColumn(kTxModeCol).data().toString();
     const QString result = current
         ? tuneStation(this, m_stationSlice, freqHz, station.sideband, station.rxOnly ? QString{} : station.txMode)
-        : tr("Station report changed. Select the station again.");
+        : tr("This FreeDV report changed or expired. Select a current row and try again.");
     if (self) {
         m_stationTuneResult->setText(result);
         m_stationTuneResult->show();
