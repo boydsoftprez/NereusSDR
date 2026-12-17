@@ -368,9 +368,6 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     // followed by the three, and one that did not sees today's descriptor.
     if (radioIdentityEntries) {
         updates.append(intEntry("hpsdrModel", static_cast<qint64>(hpsdrModel)));
-        if (manualRadioModel) {
-            updates.append(boolEntry("manualRadioModel", true));
-        }
         updates.append(intEntry("radioProtocol", radioProtocol));
         updates.append(stringEntry("radioAddress", radioAddress));
         updates.append(intEntry("radioHardwareVersion", radioHardwareVersion));
