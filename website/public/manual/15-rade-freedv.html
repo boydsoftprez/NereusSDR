@@ -9,10 +9,27 @@ on any band, including 40, 80 and 160 meters.
 For a V1 station on LSB, choose <strong>Mode &gt; RADE on LSB &gt; RADE V1 (LSB)</strong>
 (<strong>RADE-L</strong>) at the other station’s dial frequency. For V2 on LSB, use
 <strong>RADE V2 (LSB)</strong> (<strong>RADE2-L</strong>). Match both the version and the sideband.
-The receiver does not automatically switch based on a signal lock.
+These manual choices keep receive and transmit together.
 Your saved modes stay unchanged. When automatic mode selection is on, a
 FreeDV spot without a sideband uses USB. A spot marked RADEV2 selects
 RADE2. The spot's dial frequency stays as reported.</p>
+<h3 id="listen-with-rade-auto-on-desktop">Listen with RADE Auto on desktop</h3>
+<p>Choose <strong>Mode &gt; RADE Auto</strong> at the station’s dial frequency. Open the
+<strong>RADE</strong> panel and set <strong>Receive</strong> and <strong>Sideband</strong> to <strong>Auto</strong> to listen
+for V1 or V2 on either side of that dial. To narrow the search, fix one
+choice. For example, <strong>V1</strong> with <strong>Auto</strong> checks both sidebands for V1.
+Auto needs an updated Core with V2 enabled. It does not scan other dials.</p>
+<p><strong>Searching</strong> means the decoder is waiting for enough evidence to play
+speech. It can miss the first second or more, short calls or weak signals.
+If you know the mode, choose it directly in <strong>Mode</strong> to leave Auto.
+Changing the dial starts a fresh search. Auto is a listening choice for
+the current session and leaves saved modes intact.</p>
+<p>Check <strong>Transmit</strong> before replying. Entering Auto keeps your current
+RADE transmit mode. From a different mode it starts with <strong>V2 USB</strong>.
+If the panel says <strong>TX differs</strong>, choose <strong>Match TX</strong> while the signal
+is locked or select <strong>Transmit</strong> yourself. Neither action keys the radio
+or changes the dial. Reporter keeps the station’s selected transmit
+sideband and skips FreeDV reception reports for the opposite sideband.</p>
 <h3 id="matching-the-dial-and-sideband">Matching the dial and sideband</h3>
 <p>For a RADE2 contact announced on <strong>7.177 MHz</strong>, start on <strong>7.177 MHz USB</strong>.
 The signal center is about 7.1785 MHz. A station on 7.177 MHz LSB occupies
@@ -58,7 +75,7 @@ the saved NNR choice without leaving RADE. You can also use <strong>DSP &gt; NR 
 If you leave the choice saved, it resumes when you leave RADE. Other slices
 and the shared NB1 and NB2 blankers keep their settings.</p>
 <h3 id="check-for-the-other-rade-version">Check for the other RADE version</h3>
-<p>If your decoder cannot lock, an updated Core checks short samples of the
+<p>In manual mode, if your decoder cannot lock, an updated Core checks short samples of the
 selected sideband for the other RADE version. The desktop <strong>RADE</strong> panel
 can offer <strong>Try RADE V1</strong> or <strong>Try RADE V2</strong> with an estimated SNR.
 Choose <strong>Dismiss</strong> to keep listening as you are. Choosing <strong>Try</strong> changes

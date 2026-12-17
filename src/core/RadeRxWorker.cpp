@@ -110,7 +110,7 @@ void dropRecord(AudioRingSpsc<Capacity>& ring, const RadeRxBridge::Header& heade
 
 // ── RadeRxBridge ────────────────────────────────────────────────────────────
 
-bool RadeRxBridge::pushInput(quint32 epoch, quint32 seq, const float* iq, int frames)
+bool RadeRxBridge::pushInput(quint32 epoch, quint32 seq, const float* iq, int frames, quint32 revision)
 {
     if (frames <= 0 || frames > kMaxRecordFrames) {
         return false;
@@ -120,7 +120,7 @@ bool RadeRxBridge::pushInput(quint32 epoch, quint32 seq, const float* iq, int fr
         m_inputDrops.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
-    const Header header{epoch, seq, frames};
+    const Header header{epoch, seq, frames, revision};
     if (!pushRecord(m_input, m_pushScratch, header, iq, frames)) {
         m_inputDrops.fetch_add(1, std::memory_order_relaxed);
         return false;
@@ -137,7 +137,7 @@ int RadeRxBridge::takeDue(quint32 epoch, quint32 due, std::vector<float>& out)
     }
     Header header;
     while (peekHeader(m_output, header)) {
-        const bool sameEpoch = header.epoch == epoch;
+        const bool sameEpoch = header.epoch == epoch && header.revision == receiveRevision();
         // Sequence numbers wrap; compare by signed distance.
         const qint32 age = qint32(due - header.seq);
         if (sameEpoch && age == 0) {
@@ -180,6 +180,13 @@ bool RadeRxBridge::pushOutput(const Header& header, const float* speech, int fra
 // ── RadeRxWorker ────────────────────────────────────────────────────────────
 
 RadeRxWorker::RadeRxWorker(DecodeFn decode)
+    : RadeRxWorker([fn = std::move(decode)](const QByteArray& iq, const RadeRxBridge::Header&) {
+        return fn ? fn(iq) : QByteArray();
+    })
+{
+}
+
+RadeRxWorker::RadeRxWorker(DecodeRecordFn decode)
     : m_decode(std::move(decode)), m_bridge(std::make_shared<RadeRxBridge>())
 {
 }
@@ -252,7 +259,7 @@ void RadeRxWorker::run()
         while (!m_stopping.load(std::memory_order_acquire)
                && bridge.popInput(header, iq)) {
             worked = true;
-            if (!m_gated.load(std::memory_order_acquire)) {
+            if (!m_gated.load(std::memory_order_acquire) && header.revision == bridge.receiveRevision()) {
 #ifdef NEREUS_BUILD_TESTS
                 std::function<void()> hook;
                 {
@@ -266,7 +273,8 @@ void RadeRxWorker::run()
                 const QByteArray in = QByteArray::fromRawData(
                     reinterpret_cast<const char*>(iq.data()),
                     int(iq.size() * sizeof(float)));
-                const QByteArray speech = m_decode ? m_decode(in) : QByteArray();
+                const QByteArray speech = m_decode && header.revision == bridge.receiveRevision()
+                    ? m_decode(in, header) : QByteArray();
                 const int frames =
                     int(speech.size() / qsizetype(2 * sizeof(float)));
                 if (frames > 0) {

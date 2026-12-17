@@ -94,6 +94,7 @@ public:
         quint32 epoch{0};
         quint32 seq{0};
         qint32 frames{0};
+        quint32 revision{0};
     };
 
     // About 120 input blocks (one rade_nin_max of 24 kHz audio is 105 of
@@ -111,7 +112,12 @@ public:
     //
     // Queue one input block. Never waits: a full ring, or a second producer
     // racing this one, drops the block and counts it.
-    bool pushInput(quint32 epoch, quint32 seq, const float* iq, int frames);
+    bool pushInput(quint32 epoch, quint32 seq, const float* iq, int frames, quint32 revision = 0);
+    // Capture this before demodulating. A block from a previous policy or
+    // dial must never be interpreted as the new format or played on it.
+    quint32 receiveRevision() const { return m_receiveRevision.load(); }
+    int receivePolicy() const { return int(receiveRevision() & 0xff); }
+    void setReceiveRevision(quint32 revision) { m_receiveRevision.store(revision); }
 
     // The record for block `due` of `epoch`, copied into `out` (frames * 2
     // floats); returns its frame count. Records of an older block or
@@ -156,6 +162,7 @@ private:
     std::vector<float> m_pushScratch = std::vector<float>(kMaxRecordFloats);
 
     std::atomic<quint32> m_epoch{0};
+    std::atomic<quint32> m_receiveRevision{0};
     std::atomic<quint32> m_wake{0};
     std::atomic<quint64> m_pushed{0};
     std::atomic<quint64> m_processed{0};
@@ -174,7 +181,9 @@ public:
     // returns the speech (24 kHz stereo float), or an empty array.
     using DecodeFn = std::function<QByteArray(const QByteArray& iq)>;
 
+    using DecodeRecordFn = std::function<QByteArray(const QByteArray&, const RadeRxBridge::Header&)>;
     explicit RadeRxWorker(DecodeFn decode);
+    explicit RadeRxWorker(DecodeRecordFn decode);
     ~RadeRxWorker();
 
     RadeRxWorker(const RadeRxWorker&) = delete;
@@ -212,7 +221,7 @@ public:
 private:
     void run();
 
-    DecodeFn m_decode;
+    DecodeRecordFn m_decode;
     std::shared_ptr<RadeRxBridge> m_bridge;
     std::unique_ptr<QThread> m_thread;
     QString m_threadName;

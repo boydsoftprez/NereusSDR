@@ -24,6 +24,8 @@
 #include <QComboBox>
 #include <QPushButton>
 #include <QMenu>
+#include <QLabel>
+#include "gui/applets/RxApplet.h"
 #include "gui/MainWindow.h"
 #include "gui/RadeAnalogMonitor.h"
 #include "fakes/MainWindowTestSettings.h"
@@ -97,6 +99,7 @@ private slots:
     void vfoModeComboHasRadeUpperEntry();
     void sidebandHintsMatchModes();
     void experimentalModesAreSelectable();
+    void autoReceivePickers();
     void mainWindowExperimentalTooltipsAreVisible();
     void vfoModeComboHasRadeLowerEntry();
     // Selecting either RADE sideband in the combo emits modeChanged.
@@ -299,12 +302,77 @@ void TestModeMenuRade::experimentalModesAreSelectable()
     }
 }
 
+void TestModeMenuRade::autoReceivePickers()
+{
+    RadioModel radio(RadioModel::Role::Remote);
+    radio.setStationConnectionState(ConnectionState::Connected);
+    radio.setStationRadeV2Enabled(true);
+    QVERIFY(radio.addSliceWithStationId(0) >= 0);
+    SliceModel* slice = radio.activeSlice();
+    QVERIFY(slice);
+    slice->setFrequency(7'177'000);
+    slice->setDspMode(DSPMode::RADE_L);
+    VfoWidget vfo;
+    vfo.setRadioModel(&radio);
+    vfo.setSlice(slice);
+    vfo.setMode(slice->dspMode());
+    connect(slice, &SliceModel::dspModeChanged, &vfo, &VfoWidget::setMode);
+    RxApplet rx(slice, &radio);
+    QComboBox* picker = findModeCombo(&vfo);
+    QVERIFY(picker);
+    const QString automatic = QStringLiteral("RADE Auto");
+    QVERIFY(picker->findText(automatic) < 0);
+    radio.setStationRadeAutoEnabled(true);
+    QVERIFY(picker->findText(automatic) >= 0);
+    QComboBox* rxPicker = nullptr;
+    for (auto* combo : rx.findChildren<QComboBox*>()) {
+        if (combo->findText(automatic) >= 0) {
+            rxPicker = combo;
+            break;
+        }
+    }
+    QVERIFY(rxPicker);
+    QSignalSpy dial(slice, &SliceModel::frequencyChanged);
+    QSignalSpy tx(&radio, &RadioModel::transmittingChanged);
+    slice->setReadOnlyListener(true, QStringLiteral("Listening"));
+    picker->setCurrentText(automatic);
+    QCOMPARE(slice->radeReceivePolicy(), 0);
+    slice->setReadOnlyListener(false, {});
+    picker->setCurrentText(automatic);
+    QCOMPARE(slice->radeReceivePolicy(), 1);
+    QCOMPARE(slice->dspMode(), DSPMode::RADE_L);
+    QCOMPARE(rxPicker->currentText(), automatic);
+    QVERIFY(vfo.snrLabelForTest()->text().contains("Searching"));
+    slice->setRadeDetectedMode(QStringLiteral("RADE2-U"));
+    QVERIFY(vfo.snrLabelForTest()->text().contains("RX V2 USB"));
+    picker->setCurrentText(QStringLiteral("RADE V1 (LSB)"));
+    QCOMPARE(slice->radeReceivePolicy(), 0);
+    slice->setDspMode(DSPMode::USB);
+    rxPicker->setCurrentText(automatic);
+    QCOMPARE(slice->dspMode(), DSPMode::RADE2_U);
+    QCOMPARE(slice->radeReceivePolicy(), 1);
+    QCOMPARE(picker->currentText(), automatic);
+    rxPicker->setCurrentText(QStringLiteral("RADE V2 (USB)"));
+    QCOMPARE(slice->radeReceivePolicy(), 0);
+    QVERIFY(dial.isEmpty());
+    QVERIFY(tx.isEmpty());
+}
+
 void TestModeMenuRade::mainWindowExperimentalTooltipsAreVisible()
 {
     Test::markAudioFirstRunDone();
     MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+    auto* automatic = window.findChild<QAction*>("radeAutoMode");
+    QVERIFY(automatic);
+    QCOMPARE(automatic->text(), QStringLiteral("RADE Auto"));
+    QStringList sidebands;
     int found = 0;
     for (QMenu* menu : window.findChildren<QMenu*>()) {
+        if (menu->title() == QStringLiteral("RADE sideband")) {
+            for (QAction* action : menu->actions()) {
+                sidebands.append(action->text());
+            }
+        }
         for (QAction* action : menu->actions()) {
             if (action->text() == QStringLiteral("RADE V2 (USB)")
                 || action->text() == QStringLiteral("RADE V2 (LSB)")) {
@@ -318,6 +386,7 @@ void TestModeMenuRade::mainWindowExperimentalTooltipsAreVisible()
             }
         }
     }
+    QCOMPARE(sidebands, QStringList({"Auto", "USB", "LSB"}));
     QCOMPARE(found, 2);
 }
 

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **RADE Auto** on desktop listens for V1 and V2 on USB and LSB at the
+  current dial. Choose either receive setting independently. **Match TX**
+  copies a detected mode for your reply. Detection alone leaves transmit
+  unchanged. Remote operation requires an updated Core.
+
 - **ANAN multi meter** now has a right-click menu for signal source, needle
   motion, transmit group, readouts and the actual channel assignments.
   **Meter settings…** selects the clicked meter in Container Settings.

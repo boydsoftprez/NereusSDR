@@ -785,7 +785,7 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   {"zeroBeat", 1},
                                   // RADE status: each slice's radeSynced
                                   // and radeFreqOffsetHz.
-                                  {"radeStatus", 2},
+                                  {"radeStatus", 3},
                                   // Native waveform observation media.
                                   {"waveform", 1},
                                   // The Alex-1 low-pass in use: radio's
@@ -928,7 +928,7 @@ QJsonArray captureCapabilities()
     // Zero beat: sent to a peer that declared zeroBeat.
     caps.zeroBeatVersion = 1;
     // RADE status: sent to a peer that declared radeStatus.
-    caps.radeStatusVersion = 2;
+    caps.radeStatusVersion = 3;
     // HL2 port part 2: sent to a peer that declared txInhibitReason.
     caps.txInhibitReasonVersion = 1;
     // PA on-air gate re-review: sent to a peer that declared paTransmitBand.

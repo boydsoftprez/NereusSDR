@@ -1889,6 +1889,8 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     {"SliceModel", "slice:", true, "radeSynced", "radeStatus"},
     {"SliceModel", "slice:", true, "radeFreqOffsetHz", "radeStatus"},
     {"SliceModel", "slice:", true, "radeVersionHint", "radeStatus", false, 2},
+    {"SliceModel", "slice:", true, "radeReceivePolicy", "radeStatus", false, 3},
+    {"SliceModel", "slice:", true, "radeDetectedMode", "radeStatus", false, 3},
     // Why a RADE slice has no working decoder (radeReasonVersion 1).
     {"SliceModel", "slice:", true, "radeReason", "radeReason"},
     // When each slice's RX meter readings were measured (rxMeterStampsVersion 1).
@@ -9141,6 +9143,15 @@ void StationServer::handlePropertyWrite(SessionTransport* transport,
             const int sliceId = message.objectKey.mid(6).toInt(&ok);
             if (ok) {
                 refusal = changeRefusal(requester, sliceId);
+                // Never echo values that were omitted from this peer's schema.
+                if (refusal.isEmpty()
+                    && std::any_of(message.updates.cbegin(), message.updates.cend(), [](const MirrorUpdate& u) {
+                        return u.name == "radeReceivePolicy" || u.name == "radeDetectedMode";
+                    })
+                    && (!peerGetsFeatureProperties(transport, QByteArrayLiteral("radeStatus"))
+                        || !peerDeclares(transport, QByteArrayLiteral("radeStatus"), 3))) {
+                    refusal = QStringLiteral("This session did not negotiate RADE receive selection.");
+                }
                 // Fix wave I2 (ruling 8.11): the transmit slice is frozen
                 // while the station device keys it.
                 if (refusal.isEmpty()) {
@@ -9339,8 +9350,20 @@ QList<SessionPropertyResult> StationServer::applyPropertyWrite(
     if (const QObject* target = m_mirror->watchedObject(message.objectKey)) {
         outboundClass = MirrorSchema::shortClassName(target->metaObject()->className());
     }
+    // A manual mode change resets Auto. When the operator also chose a
+    // receive policy, apply that last even if the coalescer first saw
+    // the reset and later replaced it with the operator's final value.
+    QList<MirrorUpdate> ordered = message.updates;
+    if (message.objectKey.startsWith("slice:") && ordered.size() > 1) {
+        const auto policy = std::find_if(ordered.cbegin(), ordered.cend(), [](const MirrorUpdate& update) {
+            return update.name == "radeReceivePolicy";
+        });
+        if (policy != ordered.cend()) {
+            ordered.move(policy - ordered.cbegin(), ordered.size() - 1);
+        }
+    }
     QSet<QByteArray> requested;
-    for (const MirrorUpdate& update : message.updates) {
+    for (const MirrorUpdate& update : std::as_const(ordered)) {
         if (requested.contains(update.name)) {
             refusals.insert(update.name, QStringLiteral("This change named the same setting twice."));
             continue;
@@ -9357,6 +9380,31 @@ QList<SessionPropertyResult> StationServer::applyPropertyWrite(
         if (known == previous.cend() || known->kind != update.kind) {
             refusals.insert(update.name, QStringLiteral("The Core does not have this setting, or not in this form."));
             continue;
+        }
+        if (message.objectKey.startsWith("slice:")
+            && (update.name == "radeReceivePolicy" || update.name == "dspMode")) {
+            const SliceModel* slice = m_radioModel
+                ? m_radioModel->sliceById(message.objectKey.mid(6).toInt()) : nullptr;
+            // Changing the mode on an Auto slice would reset the policy
+            // even without an explicit policy write.
+            const bool direct = update.name == "radeReceivePolicy";
+            const bool resets = !direct && slice && slice->radeReceivePolicy()
+                && static_cast<DSPMode>(update.value.toInt()) != slice->dspMode();
+            // Validate before the wire i64 is narrowed to a model int.
+            const qlonglong policy = direct ? update.value.toLongLong() : 0;
+            if (policy < 0 || policy > 9) {
+                refusals.insert(update.name, QStringLiteral("Unknown RADE receive policy."));
+            } else if ((direct || resets) && (!slice || slice->locked())) {
+                refusals.insert(update.name, QStringLiteral("Unlock this slice before changing RADE reception."));
+            } else if ((direct || resets)
+                       && (m_radioModel->isTransmitting() || m_radioModel->stationOnAirRefusal(nullptr))) {
+                refusals.insert(update.name, QStringLiteral("Finish transmitting before changing RADE reception."));
+            } else if (policy && (!m_radioModel->radeV2Enabled() || !isRadeDspMode(slice->dspMode()))) {
+                refusals.insert(update.name, QStringLiteral("Select RADE on a Core with RADE V2 enabled first."));
+            }
+            if (refusals.contains(update.name)) {
+                continue;
+            }
         }
         if (message.objectKey.startsWith("slice:") && update.name == "dspMode"
             && isRade2DspMode(static_cast<DSPMode>(update.value.toInt()))
@@ -12756,7 +12804,8 @@ TxRefusal StationServer::freezeRefusalFor(const SessionMessage& message) const
         }
         for (const MirrorUpdate& update : message.updates) {
             const QByteArray& n = update.name;
-            if (n == "frequency" || n == "dspMode" || n == "filterLow" || n == "filterHigh"
+            if (n == "frequency" || n == "dspMode" || n == "radeReceivePolicy"
+                || n == "filterLow" || n == "filterHigh"
                 || n == "txAntenna" || n == "band" || n == "xitEnabled" || n == "xitHz") {
                 return stationFreezeRefusal(sliceId);
             }
@@ -15963,7 +16012,8 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             // RADE status: each slice's radeSynced and radeFreqOffsetHz,
             // for a peer that declared radeStatus 1.
             if (peerGetsFeatureProperties(transport, QByteArrayLiteral("radeStatus"))) {
-                caps.radeStatusVersion = peerDeclares(transport, QByteArrayLiteral("radeStatus"), 2) ? 2 : 1;
+                caps.radeStatusVersion = peerDeclares(transport, QByteArrayLiteral("radeStatus"), 3)
+                    ? 3 : (peerDeclares(transport, QByteArrayLiteral("radeStatus"), 2) ? 2 : 1);
             }
             // PA on-air gate re-review, Important C: radio's paTransmitBand,
             // for a peer that declared paTransmitBand 1.

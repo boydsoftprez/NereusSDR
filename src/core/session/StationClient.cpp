@@ -1126,7 +1126,8 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // The VFO flag's RADE row shows the Core's decoder sync and frequency
     // offset (radeStatusVersion 1), as a local window's flag does.
     // Version 2 also takes the Core's per-slice alternate version suggestion.
-    m_declaredFeatures.insert(QByteArrayLiteral("radeStatus"), 2);
+    // Version 3 carries receive selection and the detected receive mode.
+    m_declaredFeatures.insert(QByteArrayLiteral("radeStatus"), 3);
     // RADE reason: the VFO flag's RADE row says why the Core's RADE slice
     // has no working decoder (radeReasonVersion 1), as a local window's does.
     m_declaredFeatures.insert(QByteArrayLiteral("radeReason"), 1);
@@ -1439,7 +1440,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
                     // direction that table describes, so a property the
                     // station would refuse is dropped here rather than
                     // sent and argued about.
-                    if (!MirrorPolicy::inboundAllowed(className, update.name)) {
+                    if (!MirrorPolicy::inboundAllowed(className, update.name)
+                        || (className == "SliceModel" && update.name == "radeReceivePolicy"
+                            && m_capabilities.radeStatusVersion < 3)) {
                         continue;
                     }
                     m_outboundCoalescer.update(objectKey, update);
@@ -2447,7 +2450,11 @@ void StationClient::attachTransport(SessionTransport* transport, const QString& 
     m_capabilities.displayBudgetReason.reset();
     m_capabilities.remotePs3DisplaySubscribed = false;
     m_capabilitiesThisSession = false;
-    if (m_radioModel) { m_radioModel->setStationRadeV2Enabled(false); }
+    m_capabilities.radeStatusVersion = 0;
+    if (m_radioModel) {
+        m_radioModel->setStationRadeAutoEnabled(false);
+        m_radioModel->setStationRadeV2Enabled(false);
+    }
     m_capabilities.radioSpeakerVersion = 0;
     m_capabilities.coreSpeakerVersion = 0;
 
@@ -2671,7 +2678,11 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     // Fix round 2: the Core's name for this window was this session's.
     m_voiceKeyerSelfWireId.clear();
     m_capabilitiesThisSession = false;
-    if (m_radioModel) { m_radioModel->setStationRadeV2Enabled(false); }
+    m_capabilities.radeStatusVersion = 0;
+    if (m_radioModel) {
+        m_radioModel->setStationRadeAutoEnabled(false);
+        m_radioModel->setStationRadeV2Enabled(false);
+    }
     m_capabilities.radioAntennaRowsVersion = 0;
     m_capabilities.band2mVersion = 0;
     m_enrolledDeviceKey = false;
@@ -4747,9 +4758,9 @@ void StationClient::compareSchema(const QByteArray& className,
                 && m_declaredFeatures.value(QByteArray(gate->feature)) < gate->minVersion) {
                 continue;
             }
-            // A version 1 Core has sync and offset only.
-            if (className == "SliceModel" && name == "radeVersionHint"
-                && m_capabilities.radeStatusVersion < 2) {
+            // Older Cores omit newer RADE properties by design.
+            if (gate && qstrcmp(gate->feature, "radeStatus") == 0
+                && m_capabilities.radeStatusVersion < gate->minVersion) {
                 continue;
             }
             // The Core speaker's properties come only from a Core that has
@@ -5000,6 +5011,16 @@ void StationClient::handleObjectCreate(const SessionMessage& message)
         m_pendingStationSchemas.erase(pending);
     }
 
+    // A reused slice may be reconnecting to an older Core whose snapshot
+    // cannot overwrite the previous session's receive policy and lock.
+    if (auto* slice = qobject_cast<SliceModel*>(target); slice && m_capabilities.radeStatusVersion < 3) {
+        InboundGuard guard(m_applyingInbound);
+        slice->setRadeReceivePolicy(0);
+        slice->setRadeDetectedMode({});
+        if (m_capabilities.radeStatusVersion < 2) {
+            slice->setRadeVersionHint({});
+        }
+    }
     applyUpdates(target, message.objectKey, message.updates);
 }
 
@@ -5886,6 +5907,10 @@ bool StationClient::applyClientOnlyProperty(QObject* target, const QByteArray& c
     }
     if (propertyName == "radeVersionHint") {
         slice->setRadeVersionHint(native.toString());
+        return true;
+    }
+    if (propertyName == "radeDetectedMode") {
+        slice->setRadeDetectedMode(native.toString());
         return true;
     }
     // radeReasonVersion 1: why the Core's RADE slice has no working decoder.

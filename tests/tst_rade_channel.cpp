@@ -78,6 +78,8 @@ private slots:
     void badSamplesPreserveSpeech();
     void observerPreservesActualDecoderOutput_data();
     void observerPreservesActualDecoderOutput();
+    void automaticReceive_data();
+    void automaticReceive();
     void initialState();
     void startStop();
     void modelLoadFailureDisablesChannel();
@@ -676,6 +678,92 @@ void TestRadeChannel::badSamplesPreserveSpeech()
     for (const auto& entry : metrics) {
         QVERIFY(std::isfinite(entry.at(0).toFloat()));
     }
+}
+
+void TestRadeChannel::automaticReceive_data()
+{
+    QTest::addColumn<bool>("v2");
+    QTest::addColumn<bool>("upper");
+    QTest::addColumn<int>("policy");
+    QTest::addColumn<bool>("mirror");
+    QTest::addColumn<bool>("expectLock");
+    QTest::newRow("V1 USB") << false << true << 1 << false << true;
+    QTest::newRow("V1 LSB") << false << false << 1 << false << true;
+    QTest::newRow("V2 USB") << true << true << 1 << false << true;
+    QTest::newRow("V2 LSB") << true << false << 1 << false << true;
+    QTest::newRow("wrong side") << false << false << 2 << false << false;
+    QTest::newRow("wrong version") << false << true << 7 << false << false;
+    QTest::newRow("inverted V2") << true << true << 1 << true << false;
+    QTest::newRow("periodic V2 USB") << true << true << 1 << false << false;
+    QTest::newRow("periodic V2 LSB") << true << false << 1 << false << false;
+}
+
+void TestRadeChannel::automaticReceive()
+{
+    QFETCH(bool, v2);
+    QFETCH(bool, upper);
+    QFETCH(int, policy);
+    QFETCH(bool, mirror);
+    QFETCH(bool, expectLock);
+    RadeChannel tx, rx;
+    const auto other = v2 ? RadeChannel::Version::V1 : RadeChannel::Version::V2;
+    tx.setVersion(v2 ? RadeChannel::Version::V2 : RadeChannel::Version::V1);
+    rx.setVersion(other);
+    rx.setSideband(!upper);
+    QVERIFY(tx.start("dummy"));
+    QVERIFY(rx.start("dummy"));
+    rx.setReceivePolicy(policy);
+    const quint32 revision = rx.receiveRevision();
+    QCOMPARE(int(revision & 255), policy);
+    QSignalSpy detected(&rx, &RadeChannel::receiveModeDetected);
+    QByteArray air;
+    connect(&tx, &RadeChannel::txModemReady, this, [&](const QByteArray& block) { air.append(block); });
+    // Use recorded speech for acquisition. Keep the repetitive 300 Hz
+    // fixture as an adversarial case. It excites BOTH decoders, so only
+    // silence is acceptable when the V2 orientation is indeterminate.
+    const bool periodic = QByteArray(QTest::currentDataTag()).startsWith("periodic");
+    QFile wav(QFINDTESTDATA("../third_party/rade/wav/mooneer.wav"));
+    QVERIFY(wav.open(QIODevice::ReadOnly));
+    QVERIFY(wav.seek(44)); // PCM mono 16 kHz, 16-bit, standard RIFF header.
+    for (int i = 0; i < 32; ++i) {
+        const QByteArray pcm = periodic ? makeSyntheticSpeech16k(2000) : wav.read(4000);
+        QCOMPARE(pcm.size(), 4000);
+        tx.txEncode(pcm);
+    }
+    const auto* audio = reinterpret_cast<const float*>(air.constData());
+    const int frames = int(air.size() / (2 * sizeof(float)));
+    QVERIFY(frames > 48000);
+    bool heard = false;
+    for (int offset = 0; offset < frames; offset += 480) {
+        const int count = std::min(480, frames - offset);
+        QByteArray pair(count * 2 * int(sizeof(float)), '\0');
+        auto* output = reinterpret_cast<float*>(pair.data());
+        for (int i = 0; i < count; ++i) {
+            const int n = offset + i;
+            const float gain = mirror ? float(2 * std::cos(0.7853981633974483 * n)) : 1.0f;
+            output[2 * i + (upper ? 0 : 1)] = audio[2 * n] * gain;
+        }
+        const QByteArray speech = rx.decodeRxBlock(pair);
+        const auto* samples = reinterpret_cast<const float*>(speech.constData());
+        for (qsizetype j = 0; j < speech.size() / qsizetype(sizeof(float)); ++j) {
+            QVERIFY(std::isfinite(samples[j]));
+            heard |= std::abs(samples[j]) > 1e-6f;
+        }
+    }
+    QCOMPARE(detected.size(), expectLock ? 1 : 0);
+    if (expectLock) {
+        QCOMPARE(detected.first().at(0).toUInt(), revision);
+        QCOMPARE(detected.first().at(1).toInt(), v2 ? 2 : 1);
+        QCOMPARE(detected.first().at(2).toBool(), upper);
+    }
+    QCOMPARE(heard, expectLock);
+    QCOMPARE(rx.version(), other);
+    QCOMPARE(rx.sidebandUpper(), !upper);
+    QCOMPARE(rx.radeTxCallCountForTest(), 0);
+    rx.setReceivePolicy(policy, true);
+    QVERIFY(rx.receiveRevision() != revision);
+    const QByteArray quiet = rx.decodeRxBlock(QByteArray(480 * 2 * int(sizeof(float)), '\0'));
+    QCOMPARE(quiet, QByteArray(quiet.size(), '\0'));
 }
 
 void TestRadeChannel::observerPreservesActualDecoderOutput_data()

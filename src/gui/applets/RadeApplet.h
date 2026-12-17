@@ -126,6 +126,17 @@ private:
     void refreshReceiver();
     void refreshLastCallsign();
     void refreshVersionHint();
+    void buildRadeControls(QWidget* parent);
+    void refreshRadeControls();
+    void applyReceiveChoice();
+    void selectTransmitMode(const QString& key);
+    QWidget* m_radeControls{nullptr};
+    QLabel* m_receiveStatus{nullptr};
+    QComboBox* m_receiveVersion{nullptr};
+    QComboBox* m_receiveSideband{nullptr};
+    QComboBox* m_transmitMode{nullptr};
+    QPushButton* m_matchTransmit{nullptr};
+    QString m_matchTarget;
     void acceptVersionHint();
     QList<QMetaObject::Connection> m_receiverConnections;
     QPointer<SliceModel> m_boundReceiver;

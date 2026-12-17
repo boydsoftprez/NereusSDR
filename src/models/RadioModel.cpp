@@ -5395,6 +5395,15 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             || reporterSideband(listed) != m_freeDvReporter->lastReportedSideband()) {
             return {};
         }
+        if (listed->radeReceivePolicy()) {
+            const DSPMode detected = SliceModel::modeFromName(listed->radeDetectedMode());
+            if (!isRadeDspMode(detected)
+                || isRadeUpperDspMode(detected) != isRadeUpperDspMode(listed->dspMode())) {
+                return {};
+            }
+            return {listed->sliceIndex(), isRade2DspMode(detected)
+                ? QStringLiteral("RADEV2") : QStringLiteral("RADEV1")};
+        }
         return {listed->sliceIndex(), reporterWaveform(listed)};
     };
     m_radeReporterBridge = std::make_unique<FreeDVRadeReporterBridge>(
@@ -11471,6 +11480,7 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
     // R-R3-49 (parity Task 16): whether the Core sends its filter curve,
     // and (trunk merge) whether it says which noise reduction it runs.
     setStationDspInfoVersion(caps.dspInfoVersion);
+    setStationRadeAutoEnabled(caps.radeStatusVersion >= 3);
     // Parity Task 30: whether the Core applies TX Display's settings.
     setStationTxDisplayVersion(caps.txDisplayVersion);
     // Parity Task 33: whether the Core sends its transmit readings.
@@ -11503,6 +11513,19 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
 bool RadioModel::radeV2Enabled() const
 {
     return m_role == Role::Remote ? m_stationRadeV2Enabled : RadeV2Feature::enabled();
+}
+
+bool RadioModel::radeAutoAvailable() const
+{
+    return radeV2Enabled() && (m_role != Role::Remote || m_stationRadeAutoEnabled);
+}
+
+void RadioModel::setStationRadeAutoEnabled(bool enabled)
+{
+    if (m_role == Role::Remote && m_stationRadeAutoEnabled != enabled) {
+        m_stationRadeAutoEnabled = enabled;
+        emit radeV2AvailabilityChanged();
+    }
 }
 
 void RadioModel::setStationRadeV2Enabled(bool enabled)
@@ -19587,6 +19610,7 @@ void RadioModel::retireRadeRxRoute(int sliceId, quint64 serial)
     m_radeRxRoutes.erase(it);
     if (retired) {
         retired->setRadeVersionHint({});
+        retired->setRadeDetectedMode({});
     }
     queueRadeRxRoute(sliceId, nullptr);
     if (m_receiveLayoutManaged && m_restoredRadeReceiveOwner == sliceId) {
@@ -20067,9 +20091,26 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
             return;
         }
         expiry->stop();
-        channel->resetVersionSearch(!isTransmitting() && radeV2Enabled());
+        const int policy = radeAutoAvailable() ? receiver->radeReceivePolicy() : 0;
+        if (policy || (channel->receiveRevision() & 0xff)) {
+            receiver->setLastRadeRxCallsign({});
+        }
+        channel->setReceivePolicy(policy, policy != 0);
+        receiver->setRadeDetectedMode({});
+        channel->resetVersionSearch(!policy && !isTransmitting() && radeV2Enabled());
         receiver->setRadeVersionHint({});
     };
+    connect(slice, &SliceModel::radeReceivePolicyChanged, channel, resetSearch);
+    connect(channel, &RadeChannel::receiveModeDetected, channel,
+            [this, receiver, channel, current](quint32 revision, int version, bool upper) {
+        if (!current() || channel->receiveRevision() != revision || !receiver->radeReceivePolicy()
+            || !radeAutoAvailable() || isTransmitting()) {
+            return;
+        }
+        const DSPMode detected = version == 2 ? (upper ? DSPMode::RADE2_U : DSPMode::RADE2_L)
+                                              : (upper ? DSPMode::RADE_U : DSPMode::RADE_L);
+        receiver->setRadeDetectedMode(version ? SliceModel::modeName(detected) : QString{});
+    });
     connect(slice, &SliceModel::frequencyChanged, channel, resetSearch);
     connect(slice, &SliceModel::dspModeChanged, channel, resetSearch);
     connect(this, &RadioModel::transmittingChanged, channel, resetSearch);
@@ -20079,14 +20120,14 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
             receiver->setRadeVersionHint({});
         }
     });
-    connect(slice, &SliceModel::radeSyncedChanged, channel, [resetSearch](bool synced) {
-        if (synced) {
+    connect(slice, &SliceModel::radeSyncedChanged, channel, [resetSearch, receiver](bool synced) {
+        if (synced && receiver && !receiver->radeReceivePolicy()) {
             resetSearch();
         }
     });
     connect(channel, &RadeChannel::alternateVersionFound, channel,
             [this, receiver, channel, current, expiry](int snr) {
-        if (!current() || receiver->radeSynced() || isTransmitting() || !radeV2Enabled()) {
+        if (!current() || receiver->radeReceivePolicy() || receiver->radeSynced() || isTransmitting() || !radeV2Enabled()) {
             return;
         }
         const DSPMode mode = receiver->dspMode();
@@ -20134,7 +20175,11 @@ void RadioModel::onRadeTextDecoded(int sliceId, const QString& callsign,
         return;
     }
     const SliceModel* const currentSlice = sliceById(sliceId);
-    if (currentSlice && isRade2DspMode(currentSlice->dspMode())) {
+    const DSPMode received = currentSlice && currentSlice->radeReceivePolicy()
+        ? SliceModel::modeFromName(currentSlice->radeDetectedMode())
+        : (currentSlice ? currentSlice->dspMode() : DSPMode::RADE_U);
+    if (isRade2DspMode(received) || (currentSlice && currentSlice->radeReceivePolicy()
+                                   && !isRadeDspMode(received))) {
         return;  // V2 streaming callsigns are outside this experiment.
     }
     RxDecode decode;
@@ -20192,7 +20237,7 @@ void RadioModel::onRadeTextDecoded(int sliceId, const QString& callsign,
     const SliceModel* listed = freedvReportedSlice();
     if (m_freeDvReporter && m_freeDvReporter->isConnected() && listed
         && listed->sliceIndex() == sliceId && isRadeDspMode(listed->dspMode())
-        && !isRade2DspMode(listed->dspMode())
+        && isRadeUpperDspMode(received) == isRadeUpperDspMode(listed->dspMode())
         && static_cast<quint64>(listed->frequency()) == m_freedvLastPublishedHz
         && reporterSideband(listed) == m_freeDvReporter->lastReportedSideband()) {
         // Wire mode "RADEV1" matches freedv-gui's FREEDV_MODE_RADE string

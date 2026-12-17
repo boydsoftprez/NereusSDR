@@ -850,7 +850,7 @@ remote window declares it too: its Manage Radios model choice is the
 record's `models`, and on a Core that sends none the choice is disabled
 with its reason.
 
-**`radeStatus` 1 and 2** (per-slice RADE telemetry): the client shows the
+**`radeStatus` 1, 2 and 3** (per-slice RADE reception): the client shows the
 RADE decoder's sync and frequency offset as the desktop's VFO flag does
 (section 7.1, "The RADE status"). A peer that declares it at minor 11 is
 sent `radeStatusVersion` (section 6.3) and each slice's `radeSynced` and
@@ -859,8 +859,9 @@ built for, with none of them. The station does not declare it. The
 desktop's remote window declares it too: its VFO flag and RADE applet show
 the Core's sync, SNR and offset as a local window's do, and it keeps the
 last offset for each fresh SNR, since the Core sends the offset only when
-it moves. The desktop declares version 2 to receive alternate waveform
-hints. The phone can continue to request version 1.
+it moves. The desktop declares version 3 to receive alternate waveform
+hints and the detected mode and to select a receive policy. The phone can
+continue to request version 1.
 
 **`alexLpf` 1** (R-R3-46, R-R3-49): the client shows which Alex-1 low-pass
 filter the Core's radio is using, as the desktop's Alex-1 Filters tab
@@ -1313,7 +1314,7 @@ table.
 | `stationTciSettingsVersion` | 1 |
 | `adcAttenuatorVersion` | 1 |
 | `paProfileVersion` | 1 |
-| `radeStatusVersion` | 2 |
+| `radeStatusVersion` | 3 |
 | `txInhibitReasonVersion` | 1 |
 | `paTransmitBandVersion` | 1 |
 | `sliceAccessVersion` | 3 |
@@ -1693,7 +1694,9 @@ When a feature is off, its version is 0:
   last entry before it when that is absent) and before `coreBuildInfo`. At 1
   every `slice:<id>` carries `radeSynced` and `radeFreqOffsetHz` (section
   7.1, "The RADE status"). Version 2 adds `radeVersionHint` only for a peer
-  declaring version 2 or higher. A peer that did not declare the feature is sent
+  declaring version 2 or higher. Version 3 adds `radeReceivePolicy` and
+  `radeDetectedMode` for peers declaring version 3 or higher.
+  A peer that did not declare the feature is sent
   neither this entry nor the properties. An app on a Core that sends no
   entry shows the RADE row from `snrDb` alone, as it did before.
 - `txInhibitReasonVersion` (HL2 I/O board fault): optional, sent only at
@@ -3306,7 +3309,7 @@ resume below 250 ms remains independent of warning presentation.
 | 12 | `streamIndex` | `i64` | outbound |  |
 | 13 | `psPaused` | `bool` | outbound |  |
 
-**SliceModel** (164 properties)
+**SliceModel** (166 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3474,6 +3477,8 @@ resume below 250 ms remains independent of warning presentation.
 | 161 | `rxLevelerMaxCutDb` | `i64` | bidirectional |  |
 | 162 | `rxLevelerGainDb` | `f64` | outbound |  |
 | 163 | `radeVersionHint` | `utf8` | outbound |  |
+| 164 | `radeReceivePolicy` | `i64` | bidirectional |  |
+| 165 | `radeDetectedMode` | `utf8` | outbound |  |
 
 **SpotSourceHost** (13 properties)
 
@@ -4029,7 +4034,8 @@ Notes on the keys:
   `SliceModel`; `radeStatusVersion` 1. The RADE decoder's sync and its
   frequency offset in Hz, below ("The RADE status"). Sent only to a peer
   that declared `radeStatus` 1 or higher. Version 2 adds the read-only
-  alternate waveform suggestion `radeVersionHint`.
+  alternate waveform suggestion `radeVersionHint`. Version 3 adds the
+  writable `radeReceivePolicy` and read-only `radeDetectedMode`.
 - **`slice:<id>` RADE reason.** `radeReason` (utf8, outbound, no WRITE,
   declared after `radeFreqOffsetHz` in `SliceModel`; `radeReasonVersion` 1) is why the slice is
   in RADE with no working RADE decoder, empty when it has one or is not in
@@ -5317,13 +5323,24 @@ desktop's flag reads (`RadeChannel::syncChanged` and
   vertical bars, for example `RADE2-U|7177000|8`. The suggestion does
   not change the dial, mode or primary decoder telemetry. Discard any
   suggestion that no longer matches the slice.
-- **Read-only.** A write of these fields is refused as any outbound property is
+- **`radeReceivePolicy`** (i64, version 3). Zero follows `dspMode`.
+  Values 1–3 select either waveform, 4–6 select V1 and 7–9 select V2.
+  Within each group the sideband choices are automatic, USB and LSB in
+  that order. Only the slice controller can change this setting, while
+  receiving and unlocked. Nonzero values require RADE mode and a Core
+  offering V2. A mode change resets the policy unless the same write
+  supplies a new one. The policy does not retune the dial or select TX.
+- **`radeDetectedMode`** (utf8, version 3). The detected receive mode
+  (`RADE-U`, `RADE-L`, `RADE2-U` or `RADE2-L`), or empty without a lock.
+- **Read-only telemetry.** A write to any field above except
+  `radeReceivePolicy` is refused as any outbound property is
   ("The Core sets this itself; it cannot be changed from here.").
 - **When they are sent.** When they change, no faster than the decoder
   reports (each value it reports is one the desktop's flag repaints for),
   in the same `delta` as `snrDb` when they change together.
 - **Who gets them.** Only a peer at agreed minor 11 whose hello declared
-  `radeStatus` 1 or higher, with hints restricted to version 2 or higher.
+  `radeStatus` 1 or higher, with hints restricted to version 2 or higher
+  and receive selection and detection restricted to version 3 or higher.
   Its `SliceModel` schema, its slice snapshots and its
   deltas carry the fields. Every other peer's carry none of them, and a
   delta that would carry only these is not sent to them.

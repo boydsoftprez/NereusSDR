@@ -427,6 +427,8 @@ private:
     void showTxAntennaMenu(QPushButton* anchor);
     void wireAntennasSection(RxAntennasSection* section);
     void wireModeSection(RxModeSection* section);
+    void selectModeFrom(QComboBox* combo);
+    void syncModeChoice();
     void wireStepSection(RxStepSection* section);
     void wireFilterSection(RxFilterSection* section);
     void wirePanSection(RxPanSection* section);
