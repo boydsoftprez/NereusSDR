@@ -45,8 +45,21 @@ In all four RADE modes the Core temporarily bypasses noise reduction
 (including NNR), the spectral noise blanker (SNB) and automatic notch
 (ANF) on that slice. These filters would otherwise process the modem
 tones before voice decoding. The NR badge shows **NR OFF** while a saved
-noise reducer is bypassed. Leave RADE to resume your selections. Other
-slices and the shared NB1 and NB2 blankers keep their settings.
+noise reducer is bypassed. In the VFO flag’s **DSP** tab, **× NNR** clears
+the saved NNR choice without leaving RADE. You can also use **DSP > NR > Off**.
+If you leave the choice saved, it resumes when you leave RADE. Other slices
+and the shared NB1 and NB2 blankers keep their settings.
+
+### Check for the other RADE version
+
+If your decoder cannot lock, an updated Core checks short samples of the
+selected sideband for the other RADE version. The desktop **RADE** panel
+can offer **Try RADE V1** or **Try RADE V2** with an estimated SNR.
+Choose **Dismiss** to keep listening as you are. Choosing **Try** changes
+the slice’s mode for reception and any later transmission. It keeps the dial
+and sideband and does not key the radio. A suggestion can miss a short
+transmission and cannot tell you whether the other operator is using LSB.
+Check the sideband with the operator if speech sounds distorted.
 
 RADE receive, modem synchronization and FreeDV Reporter service status are separate. A Reporter connection supplies station presence/messaging; it does not make a RADE slice synchronize or decode. You do not need the Reporter service connected to receive RADE audio.
 

@@ -1869,6 +1869,7 @@ struct PeerOnlyProperty {
     // The phone's direct addresses: only to a connection signed in with a
     // paired device's own key (StationServer::peerGetsCoreAddresses).
     bool deviceKeyOnly = false;
+    int minVersion = 1;
 };
 
 constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
@@ -1887,6 +1888,7 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     // The RADE decoder's sync and frequency offset (radeStatusVersion 1).
     {"SliceModel", "slice:", true, "radeSynced", "radeStatus"},
     {"SliceModel", "slice:", true, "radeFreqOffsetHz", "radeStatus"},
+    {"SliceModel", "slice:", true, "radeVersionHint", "radeStatus", false, 2},
     // Why a RADE slice has no working decoder (radeReasonVersion 1).
     {"SliceModel", "slice:", true, "radeReason", "radeReason"},
     // When each slice's RX meter readings were measured (rxMeterStampsVersion 1).
@@ -11357,7 +11359,8 @@ bool StationServer::fitPeerOnlyProperties(SessionTransport* transport,
             : feature == "coreSpeaker"                  ? peerGetsCoreSpeaker(transport)
             : feature == "roundtable"                   ? peerGetsRoundtable(transport)
                                                         : peerGetsFeatureProperties(transport, feature);
-        if (!peerOnlyPropertyApplies(entry, message) || peerGetsIt) {
+        if (!peerOnlyPropertyApplies(entry, message)
+            || (peerGetsIt && (entry.minVersion == 1 || peerDeclares(transport, feature, entry.minVersion)))) {
             continue;
         }
         const QByteArray name(entry.property);
@@ -15951,8 +15954,9 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             caps.coreAddressesVersion = peerGetsCoreAddresses(transport) ? 1 : 0;
             // RADE status: each slice's radeSynced and radeFreqOffsetHz,
             // for a peer that declared radeStatus 1.
-            caps.radeStatusVersion =
-                peerGetsFeatureProperties(transport, QByteArrayLiteral("radeStatus")) ? 1 : 0;
+            if (peerGetsFeatureProperties(transport, QByteArrayLiteral("radeStatus"))) {
+                caps.radeStatusVersion = peerDeclares(transport, QByteArrayLiteral("radeStatus"), 2) ? 2 : 1;
+            }
             // PA on-air gate re-review, Important C: radio's paTransmitBand,
             // for a peer that declared paTransmitBand 1.
             caps.paTransmitBandVersion =

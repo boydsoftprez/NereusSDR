@@ -530,6 +530,7 @@ const MirrorPolicy::Entry kEntries[] = {
     // (StationServer::fitPeerOnlyProperties).
     { "SliceModel", "radeSynced", MirrorDirection::Outbound },
     { "SliceModel", "radeFreqOffsetHz", MirrorDirection::Outbound },
+    { "SliceModel", "radeVersionHint", MirrorDirection::Outbound },
     // RADE reason (radeReasonVersion 1): why the slice is in RADE with no
     // working decoder, read-only; only to a peer that declared radeReason
     // (StationServer::fitPeerOnlyProperties).
@@ -1475,6 +1476,7 @@ const QList<MirrorPolicy::FeatureGate>& MirrorPolicy::featureGates()
         // (StationServer::fitPeerOnlyProperties).
         {"SliceModel", "radeSynced", "radeStatus", 1},
         {"SliceModel", "radeFreqOffsetHz", "radeStatus", 1},
+        {"SliceModel", "radeVersionHint", "radeStatus", 2},
         // RADE reason (radeReasonVersion 1): why each RADE slice has no
         // working decoder, to a peer that declared radeReason 1
         // (StationServer::fitPeerOnlyProperties).

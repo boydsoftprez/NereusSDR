@@ -480,7 +480,8 @@ struct StationCapabilities {
     int paProfileVersion = 0;
     /// RADE status: 1 means every slice carries `radeSynced` and
     /// `radeFreqOffsetHz`, the RADE decoder's sync and frequency offset the
-    /// VFO flag shows. Sent after radioModelsVersion, only to a peer at
+    /// VFO flag shows. Version 2 adds the read-only radeVersionHint.
+    /// Sent after radioModelsVersion, only to a peer at
     /// minor 11 whose hello declared radeStatus 1, on a Core with a radio
     /// model; any other peer's capabilities and slices are today's.
     int radeStatusVersion = 0;

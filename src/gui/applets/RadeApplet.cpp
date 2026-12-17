@@ -228,6 +228,27 @@ void RadeApplet::buildUI()
         bodyLayout->addLayout(row);
     }
 
+    // Keep existing controls stationary when a suggestion appears.
+    auto* suggestion = new QHBoxLayout();
+    m_switchVersion = new QPushButton(body);
+    m_switchVersion->setObjectName(QStringLiteral("radeSwitchVersion"));
+    m_switchVersion->setAutoDefault(false);
+    m_switchVersion->setToolTip(tr("Change the slice’s RADE version for receive and transmit. "
+                                   "The dial and sideband stay the same."));
+    m_dismissVersion = new QPushButton(tr("Dismiss"), body);
+    m_dismissVersion->setObjectName(QStringLiteral("radeDismissVersion"));
+    m_dismissVersion->setAutoDefault(false);
+    m_switchVersion->hide();
+    m_dismissVersion->hide();
+    suggestion->addWidget(m_switchVersion, 1);
+    suggestion->addWidget(m_dismissVersion);
+    bodyLayout->addLayout(suggestion);
+    connect(m_switchVersion, &QPushButton::clicked, this, &RadeApplet::acceptVersionHint);
+    connect(m_dismissVersion, &QPushButton::clicked, this, [this] {
+        m_dismissedHint = m_visibleHint;
+        refreshVersionHint();
+    });
+
     root->addWidget(body);
 }
 
@@ -251,6 +272,9 @@ void RadeApplet::wireSignals()
     // The global decode log has no slice ID. The slice carries the
     // authoritative last callsign on both a local and a remote Core.
     connect(m_model, &RadioModel::activeSliceIdChanged, this, &RadeApplet::bindReceiver);
+    connect(m_model, &RadioModel::transmittingChanged, this, &RadeApplet::refreshVersionHint);
+    connect(m_model, &RadioModel::connectionStateChanged, this, &RadeApplet::refreshVersionHint);
+    connect(m_model, &RadioModel::radeV2AvailabilityChanged, this, &RadeApplet::refreshVersionHint);
     bindReceiver();
 
     // Profile combo: populate from MicProfileManager and wire activated.
@@ -293,15 +317,69 @@ void RadeApplet::syncFromModel()
 
 void RadeApplet::bindReceiver()
 {
-    disconnect(m_callsignConnection);
-    disconnect(m_modeConnection);
-    if (SliceModel* slice = m_model->activeSlice()) {
-        m_callsignConnection = connect(slice, &SliceModel::lastRadeRxCallsignChanged,
-                                       this, &RadeApplet::refreshLastCallsign);
-        m_modeConnection = connect(slice, &SliceModel::dspModeChanged,
-                                   this, &RadeApplet::refreshReceiver);
+    for (const auto& connection : m_receiverConnections) {
+        disconnect(connection);
+    }
+    m_receiverConnections.clear();
+    m_dismissedHint.clear();
+    m_visibleHint.clear();
+    m_switchVersion->setDown(false);
+    m_boundReceiver = m_model->activeSlice();
+    if (SliceModel* slice = m_boundReceiver.data()) {
+        m_receiverConnections = {
+            connect(slice, &SliceModel::lastRadeRxCallsignChanged, this, &RadeApplet::refreshLastCallsign),
+            connect(slice, &SliceModel::dspModeChanged, this, &RadeApplet::refreshReceiver),
+            connect(slice, &SliceModel::radeVersionHintChanged, this, &RadeApplet::refreshVersionHint),
+            connect(slice, &SliceModel::frequencyChanged, this, &RadeApplet::refreshVersionHint),
+            connect(slice, &SliceModel::lockedChanged, this, &RadeApplet::refreshVersionHint),
+            connect(slice, &SliceModel::readOnlyListenerChanged, this, &RadeApplet::refreshVersionHint),
+            connect(slice, &SliceModel::radeSyncedChanged, this, &RadeApplet::refreshVersionHint)
+        };
     }
     refreshReceiver();
+}
+
+void RadeApplet::refreshVersionHint()
+{
+    SliceModel* slice = m_boundReceiver.data();
+    const QStringList fields = slice ? slice->radeVersionHint().split(QLatin1Char('|')) : QStringList{};
+    // A changing SNR is still the same suggestion. A cleared hint ends it.
+    const QString key = fields.size() == 3 ? fields[0] + QLatin1Char('|') + fields[1] : QString{};
+    if (key != m_dismissedHint) {
+        m_dismissedHint.clear();
+    }
+    bool dialOk = false;
+    bool snrOk = false;
+    const qint64 dial = fields.value(1).toLongLong(&dialOk);
+    const int snr = fields.value(2).toInt(&snrOk);
+    const DSPMode target = SliceModel::modeFromName(fields.value(0));
+    const bool show = slice && slice == m_model->activeSlice() && dialOk && dial > 0 && snrOk
+        && key != m_dismissedHint && qRound64(slice->frequency()) == dial
+        && !m_model->isTransmitting() && !slice->isReadOnlyListener() && !slice->locked()
+        && (!isRemoteModel() || m_model->isConnected()) && m_model->radeV2Enabled()
+        && !m_synced && !slice->radeSynced() && isRadeDspMode(slice->dspMode())
+        && isRadeDspMode(target) && fields[0] == SliceModel::modeName(target)
+        && isRadeUpperDspMode(target) == isRadeUpperDspMode(slice->dspMode())
+        && isRade2DspMode(target) != isRade2DspMode(slice->dspMode());
+    m_visibleHint = show ? key : QString{};
+    if (show) {
+        const QString version = isRade2DspMode(target) ? tr("V2") : tr("V1");
+        m_switchVersion->setText(tr("Try RADE %1 (%2)").arg(version, formatSnr(snr)));
+    }
+    m_switchVersion->setEnabled(show);
+    m_switchVersion->setVisible(show);
+    m_dismissVersion->setVisible(show);
+}
+
+void RadeApplet::acceptVersionHint()
+{
+    // A remote update or a change of active slice can race the click.
+    const QString displayed = m_visibleHint;
+    refreshVersionHint();
+    if (displayed.isEmpty() || m_visibleHint != displayed) {
+        return;
+    }
+    m_boundReceiver->setDspMode(SliceModel::modeFromName(displayed.section(QLatin1Char('|'), 0, 0)));
 }
 
 void RadeApplet::refreshLastCallsign()
@@ -325,6 +403,7 @@ void RadeApplet::refreshReceiver()
         onFreqOffsetChanged(active->sliceIndex(), static_cast<float>(active->radeFreqOffsetHz()));
     }
     repaintSyncIndicator();
+    refreshVersionHint();
 
     // Reset button enabled iff the active slice has a RadeChannel. A remote
     // window has no RADE channel of its own (the Core runs the vocoder), so
@@ -414,6 +493,7 @@ void RadeApplet::onSyncChanged(int sliceId, bool synced)
     }
     m_synced = synced;
     repaintSyncIndicator();
+    refreshVersionHint();
 }
 
 void RadeApplet::onSnrChanged(int sliceId, float snrDb)

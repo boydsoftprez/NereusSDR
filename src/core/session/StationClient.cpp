@@ -1125,7 +1125,8 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     m_declaredFeatures.insert(QByteArrayLiteral("adcAttenuators"), 1);
     // The VFO flag's RADE row shows the Core's decoder sync and frequency
     // offset (radeStatusVersion 1), as a local window's flag does.
-    m_declaredFeatures.insert(QByteArrayLiteral("radeStatus"), 1);
+    // Version 2 also takes the Core's per-slice alternate version suggestion.
+    m_declaredFeatures.insert(QByteArrayLiteral("radeStatus"), 2);
     // RADE reason: the VFO flag's RADE row says why the Core's RADE slice
     // has no working decoder (radeReasonVersion 1), as a local window's does.
     m_declaredFeatures.insert(QByteArrayLiteral("radeReason"), 1);
@@ -4745,6 +4746,11 @@ void StationClient::compareSchema(const QByteArray& className,
                 && m_declaredFeatures.value(QByteArray(gate->feature)) < gate->minVersion) {
                 continue;
             }
+            // A version 1 Core has sync and offset only.
+            if (className == "SliceModel" && name == "radeVersionHint"
+                && m_capabilities.radeStatusVersion < 2) {
+                continue;
+            }
             // The Core speaker's properties come only from a Core that has
             // its own speaker (StationServer::peerGetsCoreSpeaker). A
             // desktop that hosts a station leaves them out for every
@@ -5875,6 +5881,10 @@ bool StationClient::applyClientOnlyProperty(QObject* target, const QByteArray& c
     }
     if (propertyName == "radeFreqOffsetHz") {
         slice->setRadeFreqOffsetHz(native.toDouble());
+        return true;
+    }
+    if (propertyName == "radeVersionHint") {
+        slice->setRadeVersionHint(native.toString());
         return true;
     }
     // radeReasonVersion 1: why the Core's RADE slice has no working decoder.

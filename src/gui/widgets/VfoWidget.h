@@ -1303,6 +1303,7 @@ private:
     QPushButton* m_dfnrBtn = nullptr;
     QPushButton* m_mnrBtn  = nullptr;
     QPushButton* m_nnrBtn  = nullptr;
+    QLabel*      m_radeBypassLabel = nullptr;
     QLabel*      m_nnrLimitIndicator = nullptr;   // R-R3-40
     QString      m_nnrToolTip;
     QString      m_dfnrToolTip;   // R-R3-49: each filter's own tooltip

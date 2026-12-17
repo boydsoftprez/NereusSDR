@@ -497,7 +497,7 @@
         {
             "kind": "i64",
             "name": "radeStatusVersion",
-            "value": 1
+            "value": 2
         },
         {
             "kind": "i64",
@@ -9013,6 +9013,12 @@
                     "kind": "f64",
                     "name": "rxLevelerGainDb",
                     "ordinal": 162
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "radeVersionHint",
+                    "ordinal": 163
                 }
             ]
         },

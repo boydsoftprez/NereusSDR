@@ -204,6 +204,10 @@
 #include "core/Resampler.h"
 #include "core/RadeText.h"
 #include "core/RadeRxWorker.h"
+#include <QFutureWatcher>
+#include <QPromise>
+#include <QThreadPool>
+#include <QTimer>
 
 extern "C" {
 #include "rade_api.h"
@@ -225,6 +229,56 @@ void RadeChannel::SpeechDeleter::operator()(rade_speech_dec* decoder) const noex
 }
 
 namespace {
+
+// NereusSDR advisory policy. Replay a bounded snapshot of the same
+// sideband, without a vocoder. Require a full second of steady evidence.
+// rade_c src/rade_api.h:81, src/rade_api.c:50-78,158-179,214-242 [@aae32b9].
+constexpr int kSearchFrames = 2 * RADE_MODEM_SAMPLE_RATE;
+constexpr int kEvidenceFrames = RADE_MODEM_SAMPLE_RATE;
+constexpr int kNoEvidence = -1000;
+
+int probeVersion(QByteArray& samples, bool v2)
+{
+    char model[] = "dummy";
+    const int flags = RADE_USE_C_ENCODER | RADE_USE_C_DECODER | RADE_VERBOSE_0
+        | (v2 ? RADE_MODE_V2 : 0);
+    std::unique_ptr<rade, decltype(&rade_close)> receiver(rade_open(model, flags), rade_close);
+    rade* rx = receiver.get();
+    if (!rx) {
+        return kNoEvidence;
+    }
+    std::vector<float> features(rade_n_features_in_out(rx));
+    std::vector<float> bits(rade_n_eoo_bits(rx));
+    auto* input = reinterpret_cast<RADE_COMP*>(samples.data());
+    int evidence = 0;
+    int decoded = 0;
+    double weightedSnr = 0;
+    int remaining = int(samples.size() / sizeof(RADE_COMP));
+    while (remaining > 0) {
+        const int frames = rade_nin(rx);
+        if (frames <= 0 || frames > remaining) {
+            break;
+        }
+        int end = 0;
+        const int count = rade_rx(rx, features.data(), &end, bits.empty() ? nullptr : bits.data(), input);
+        input += frames;
+        remaining -= frames;
+        const float snr = rade_snrdB_3k_est(rx);
+        if (end || !rade_sync(rx) || rade_mistune(rx) || !std::isfinite(snr)) {
+            evidence = 0;
+            decoded = 0;
+            weightedSnr = 0;
+        } else {
+            // V2 emits features only on the winning symbol parity
+            // (rade_c src/rade_rx_v2.c:405-446 [@aae32b9]). Time every
+            // locked symbol and require multiple decoded frames as well.
+            decoded += count > 0 ? 1 : 0;
+            evidence += frames;
+            weightedSnr += frames * snr;
+        }
+    }
+    return decoded >= 3 && evidence >= kEvidenceFrames ? qRound(weightedSnr / evidence) : kNoEvidence;
+}
 
 // AetherSDR treats "dummy" as the librade convention for "ignore the
 // model_file argument and use the built-in weights"; the radae_nopy
@@ -454,6 +508,8 @@ void RadeChannel::stop()
         return;
     }
 
+    ++m_searchEpoch;
+    m_searchSamples.clear();
     m_decoder.reset();
     m_encoder.reset();
     if (m_rade) {
@@ -561,9 +617,54 @@ std::shared_ptr<RadeRxBridge> RadeChannel::rxBridge() const
     return rxWorkerRunning() ? m_rxWorker->bridge() : nullptr;
 }
 
+void RadeChannel::resetVersionSearch(bool enabled)
+{
+    m_searchEnabled.store(enabled && RadeV2Feature::enabled());
+    ++m_searchEpoch;
+}
+
+void RadeChannel::searchOtherVersion(QByteArray samples, quint64 epoch)
+{
+    if (epoch != m_searchEpoch.load() || !m_active || rxGated()) {
+        m_searchPending.store(false);
+        return;
+    }
+    // Never wait for a busy pool. This job owns its data and does not
+    // retain any reference to the channel or the selected modem.
+    auto* watcher = new QFutureWatcher<int>(this);
+    const qint64 started = waveformNowNs();
+    connect(watcher, &QFutureWatcher<int>::finished, this, [this, watcher, epoch, started]() {
+        watcher->deleteLater();
+        if (epoch != m_searchEpoch.load() || !m_active || rxGated() || m_synced
+            || watcher->isCanceled() || waveformNowNs() - started > 1'000'000'000) {
+            m_searchPending.store(false);
+        } else if (watcher->result() == kNoEvidence) {
+            // A quiet channel should not continuously consume another decoder.
+            QTimer::singleShot(2000, this, [this] { m_searchPending.store(false); });
+        } else {
+            m_searchPending.store(false);
+            emit alternateVersionFound(watcher->result());
+        }
+    });
+    const bool v2 = version() == Version::V1;
+    auto result = std::make_shared<QPromise<int>>();
+    result->start();
+    if (QThreadPool::globalInstance()->tryStart([samples = std::move(samples), result, v2]() mutable {
+            result->addResult(probeVersion(samples, v2));
+            result->finish();
+        })) {
+        watcher->setFuture(result->future());
+    } else {
+        watcher->deleteLater();
+        m_searchPending.store(false);
+    }
+}
+
 void RadeChannel::setRxGated(bool gated)
 {
-    m_rxGated.store(gated, std::memory_order_release);
+    if (m_rxGated.exchange(gated) != gated) {
+        ++m_searchEpoch;
+    }
     if (m_rxWorker) {
         m_rxWorker->setGated(gated);
     }
@@ -649,6 +750,7 @@ QByteArray RadeChannel::decodeRxBlock(const QByteArray& iqSamples)
             }
         }
     } endOfOverWake{this};
+    const quint64 searchEpoch = m_searchEpoch.load();
     const quint64 observationToken = m_speechWaveform.bindingToken();
     const qint64 observationNs = observationToken != 0 ? waveformNowNs() : 0;
     QByteArray observedSpeech;
@@ -756,6 +858,16 @@ QByteArray RadeChannel::decodeRxBlock(const QByteArray& iqSamples)
             c.imag = qSamples[i];
             m_rxAccum.append(reinterpret_cast<const char*>(&c), sizeof(RADE_COMP));
         }
+    }
+
+    if (m_captureEpoch != searchEpoch) {
+        m_searchSamples.clear();
+        m_captureEpoch = searchEpoch;
+    }
+    if (nComp > 0 && m_searchEnabled.load() && !rxGated() && !m_synced && !m_searchPending.load()) {
+        const int room = kSearchFrames - int(m_searchSamples.size() / sizeof(RADE_COMP));
+        const auto* fresh = m_rxAccum.constData() + m_rxAccum.size() - nComp * sizeof(RADE_COMP);
+        m_searchSamples.append(fresh, std::min(room, nComp) * sizeof(RADE_COMP));
     }
 
     // Step 4: drain rade_nin()-sized chunks through rade_rx.
@@ -888,6 +1000,25 @@ QByteArray RadeChannel::decodeRxBlock(const QByteArray& iqSamples)
             << QString("freqOff=%1 Hz sideband=%2")
                 .arg(foff, 0, 'f', 0)
                 .arg(m_sidebandUpper ? "USB" : "LSB");
+    }
+
+    if (synced) {
+        m_searchSamples.clear();
+        if (!m_synced) {
+            ++m_searchEpoch;
+        }
+    } else if (m_searchSamples.size() == kSearchFrames * sizeof(RADE_COMP)
+               && !m_searchPending.exchange(true)) {
+        QByteArray samples;
+        m_searchSamples.swap(samples);
+        const qint64 captured = waveformNowNs();
+        QMetaObject::invokeMethod(this, [this, samples = std::move(samples), searchEpoch, captured]() mutable {
+            if (waveformNowNs() - captured > 1'000'000'000) {
+                m_searchPending.store(false);
+                return;
+            }
+            searchOtherVersion(std::move(samples), searchEpoch);
+        }, Qt::QueuedConnection);
     }
 
     if (synced != m_synced) {
