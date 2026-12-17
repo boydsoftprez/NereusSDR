@@ -16557,7 +16557,9 @@ void MainWindow::buildMenuBar()
         const QString label = isRadeDspMode(mode) ? radePickerLabel(mode) : QString::fromUtf8(modes[i].label);
         QAction* act = parentMenu->addAction(label, this, [this, mode]() {
             SliceModel* slice = activeSliceForWindow();
-            if (slice) { slice->setDspMode(mode); }
+            if (slice && (!radeAutoActive(slice) || canChangeRade(m_radioModel, slice))) {
+                selectManualMode(slice, mode);
+            }
         });
         act->setCheckable(true);
         if (isRade2DspMode(mode)) {
@@ -16584,6 +16586,57 @@ void MainWindow::buildMenuBar()
         }
         return activeSliceForWindow();
     };
+    auto* automatic = new QAction(tr("RADE Auto"), modeMenu);
+    automatic->setObjectName(QStringLiteral("radeAutoMode"));
+    automatic->setCheckable(true);
+    automatic->setToolTip(tr("Search V1 and V2 on both sidebands. Check Transmit in the RADE panel before using PTT."));
+    modeMenu->insertAction(m_modeActions[12], automatic);
+    connect(automatic, &QAction::triggered, this, [this, controlledSlice] {
+        selectRadeAuto(m_radioModel, controlledSlice());
+    });
+    auto* sidebands = new QMenu(tr("RADE sideband"), modeMenu);
+    sidebands->setToolTipsVisible(true);
+    modeMenu->insertMenu(lower->menuAction(), sidebands);
+    auto* sidebandGroup = new QActionGroup(sidebands);
+    const QStringList names = {tr("Auto"), tr("USB"), tr("LSB")};
+    for (int index = 0; index < names.size(); ++index) {
+        QAction* action = sidebands->addAction(names[index]);
+        action->setCheckable(true);
+        action->setData(index);
+        action->setToolTip(tr("Receive sideband only. Transmit stays on the selected version and sideband."));
+        sidebandGroup->addAction(action);
+        connect(action, &QAction::triggered, this, [this, controlledSlice, index] {
+            SliceModel* slice = controlledSlice();
+            if (canChangeRade(m_radioModel, slice) && m_radioModel->radeAutoAvailable()
+                && isRadeDspMode(slice->dspMode())) {
+                RadeReceiveChoice choice = RadeReceiveChoice::from(slice);
+                choice.sideband = index;
+                slice->setRadeReceivePolicy(choice.policy());
+            }
+        });
+    }
+    const auto refreshAuto = [this, controlledSlice, automatic, sidebands, sidebandGroup] {
+        SliceModel* slice = controlledSlice();
+        const bool offered = m_radioModel->radeAutoAvailable();
+        const bool enabled = offered && canChangeRade(m_radioModel, slice);
+        const bool active = offered && radeAutoActive(slice);
+        automatic->setVisible(offered);
+        automatic->setEnabled(enabled);
+        automatic->setChecked(active);
+        sidebands->menuAction()->setVisible(offered);
+        sidebands->setEnabled(enabled && isRadeDspMode(slice->dspMode()));
+        const int selected = slice && isRadeDspMode(slice->dspMode())
+            ? RadeReceiveChoice::from(slice).sideband : -1;
+        for (QAction* action : sidebandGroup->actions()) {
+            action->setChecked(selected == action->data().toInt());
+        }
+        for (int index = 12; index < 16; ++index) {
+            m_modeActions[index]->setChecked(!active && slice && static_cast<int>(slice->dspMode()) == index);
+        }
+    };
+    connect(modeMenu, &QMenu::aboutToShow, this, refreshAuto);
+    connect(m_radioModel, &RadioModel::radeV2AvailabilityChanged, this, refreshAuto);
+    refreshAuto();
     auto* monitor = new RadeAnalogMonitor(this);
     modeMenu->addSeparator();
     QAction* analog = modeMenu->addAction(monitor->label(nullptr));

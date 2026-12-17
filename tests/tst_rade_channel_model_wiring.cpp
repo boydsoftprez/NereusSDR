@@ -106,6 +106,37 @@ class TestRadeChannelModelWiring : public QObject {
     Q_OBJECT
 
 private slots:
+    void automaticDetectionBelongsToTheCurrentDial()
+    {
+        RadioModel model;
+        const int id = model.addSlice();
+        SliceModel* slice = model.sliceById(id);
+        QVERIFY(slice);
+        slice->setDspMode(DSPMode::RADE_L);
+        slice->setFrequency(7177000);
+        TestableRadeChannel channel;
+        model.wireRadeChannel(id, &channel, slice);
+        slice->setRadeReceivePolicy(1);
+        if (!model.radeAutoAvailable()) {
+            QCOMPARE(slice->radeReceivePolicy(), 0);
+            return;
+        }
+        const quint32 first = channel.receiveRevision();
+        QCOMPARE(first & 255u, 1u);
+        emit channel.receiveModeDetected(first, 2, true);
+        QCOMPARE(slice->radeDetectedMode(), QStringLiteral("RADE2-U"));
+        QCOMPARE(slice->dspMode(), DSPMode::RADE_L);
+        slice->setFrequency(7178000);
+        QVERIFY(slice->radeDetectedMode().isEmpty());
+        emit channel.receiveModeDetected(first, 2, true);
+        QVERIFY(slice->radeDetectedMode().isEmpty());
+        slice->setRadeReceivePolicy(10);
+        QCOMPARE(slice->radeReceivePolicy(), 1);
+        slice->setDspMode(DSPMode::USB);
+        QCOMPARE(slice->radeReceivePolicy(), 0);
+        QVERIFY(!model.isTransmitting());
+    }
+
     void alternateEvidenceBelongsToTheCurrentReceiver()
     {
         RadioModel model;

@@ -13,10 +13,31 @@ on any band, including 40, 80 and 160 meters.
 For a V1 station on LSB, choose **Mode > RADE on LSB > RADE V1 (LSB)**
 (**RADE-L**) at the other station’s dial frequency. For V2 on LSB, use
 **RADE V2 (LSB)** (**RADE2-L**). Match both the version and the sideband.
-The receiver does not automatically switch based on a signal lock.
+These manual choices keep receive and transmit together.
 Your saved modes stay unchanged. When automatic mode selection is on, a
 FreeDV spot without a sideband uses USB. A spot marked RADEV2 selects
 RADE2. The spot's dial frequency stays as reported.
+
+### Listen with RADE Auto on desktop
+
+Choose **Mode > RADE Auto** at the station’s dial frequency. Open the
+**RADE** panel and set **Receive** and **Sideband** to **Auto** to listen
+for V1 or V2 on either side of that dial. To narrow the search, fix one
+choice. For example, **V1** with **Auto** checks both sidebands for V1.
+Auto needs an updated Core with V2 enabled. It does not scan other dials.
+
+**Searching** means the decoder is waiting for enough evidence to play
+speech. It can miss the first second or more, short calls or weak signals.
+If you know the mode, choose it directly in **Mode** to leave Auto.
+Changing the dial starts a fresh search. Auto is a listening choice for
+the current session and leaves saved modes intact.
+
+Check **Transmit** before replying. Entering Auto keeps your current
+RADE transmit mode. From a different mode it starts with **V2 USB**.
+If the panel says **TX differs**, choose **Match TX** while the signal
+is locked or select **Transmit** yourself. Neither action keys the radio
+or changes the dial. Reporter keeps the station’s selected transmit
+sideband and skips FreeDV reception reports for the opposite sideband.
 
 ### Matching the dial and sideband
 
@@ -52,7 +73,7 @@ and the shared NB1 and NB2 blankers keep their settings.
 
 ### Check for the other RADE version
 
-If your decoder cannot lock, an updated Core checks short samples of the
+In manual mode, if your decoder cannot lock, an updated Core checks short samples of the
 selected sideband for the other RADE version. The desktop **RADE** panel
 can offer **Try RADE V1** or **Try RADE V2** with an estimated SNR.
 Choose **Dismiss** to keep listening as you are. Choosing **Try** changes

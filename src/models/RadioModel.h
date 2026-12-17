@@ -1485,6 +1485,8 @@ public:
     Role role() const { return m_role; }
     /// Local: immutable process opt-in. Remote: explicit current Core catalogue.
     bool radeV2Enabled() const;
+    bool radeAutoAvailable() const;
+    void setStationRadeAutoEnabled(bool enabled);
     void setStationRadeV2Enabled(bool enabled);
 
     void setReceiveOnlyStationPolicy(bool receiveOnly);
@@ -9271,6 +9273,7 @@ private:
     // detachStation() above.
     NereusSDR::IStationLink* m_station{nullptr};
     bool m_stationRadeV2Enabled{false};
+    bool m_stationRadeAutoEnabled{false};
     // iPhone app plan Task 78.
     bool m_stationMayCloseLastSlice{false};
     QPointer<QObject> m_stationDevices;

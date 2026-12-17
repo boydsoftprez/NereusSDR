@@ -405,17 +405,16 @@ RxApplet::RxApplet(SliceModel* slice, RadioModel* model, QWidget* parent)
     const auto refreshRadeV2Modes = [this] {
         const QSignalBlocker block(m_modeCombo);
         const bool enabled = m_model && m_model->radeV2Enabled();
-        refreshRadeChoices(m_modeCombo, enabled);
+        refreshRadeChoices(m_modeCombo, enabled, m_model && m_model->radeAutoAvailable());
         if (m_slice) {
-            const QString name = SliceModel::modeName(m_slice->dspMode());
-            m_modeCombo->setPlaceholderText(name);
-            m_modeCombo->setCurrentIndex(modePickerIndex(m_modeCombo, name));
+            syncModeChoice();
             if (isRade2DspMode(m_slice->dspMode())) { rebuildFilterButtons(m_slice->dspMode()); }
         }
     };
     refreshRadeV2Modes();
     if (m_model) {
         connect(m_model, &RadioModel::radeV2AvailabilityChanged, this, refreshRadeV2Modes);
+        connect(m_model, &RadioModel::radeV2AvailabilityChanged, this, [this] { pushStateToCopies(); });
     }
 
 
@@ -926,10 +925,7 @@ void RxApplet::buildUi()
         // Tier 1 wiring: mode combo → SliceModel::setDspMode()
         connect(m_modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
                 this, [this](int) {
-            if (m_updatingFromModel || !m_slice || isListening()) { return; }
-            if (m_modeCombo->currentIndex() < 0) { return; }
-            const QString name = selectedModeKey(m_modeCombo);
-            m_slice->setDspMode(SliceModel::modeFromName(name));
+            selectModeFrom(m_modeCombo);
         });
         root->addWidget(m_modeCombo);
     }
@@ -2133,12 +2129,7 @@ void RxApplet::syncFromModel()
     m_updatingFromModel = true;
 
     // Mode combo
-    {
-        const QString name = SliceModel::modeName(m_slice->dspMode());
-        const int idx = modePickerIndex(m_modeCombo, name);
-        m_modeCombo->setPlaceholderText(name);
-        m_modeCombo->setCurrentIndex(idx);
-    }
+    syncModeChoice();
 
     // AGC combo
     {
@@ -2229,13 +2220,15 @@ void RxApplet::connectSlice(SliceModel* s)
 {
     if (!s) { return; }
 
+    connect(s, &SliceModel::radeReceivePolicyChanged, this, [this] {
+        syncModeChoice();
+        pushStateToCopies();
+    });
     // Mode change → update combo + filter grid + passband widget
     connect(s, &SliceModel::dspModeChanged, this, [this](DSPMode mode) {
         m_updatingFromModel = true;
         const QString name = SliceModel::modeName(mode);
-        const int idx = modePickerIndex(m_modeCombo, name);
-        m_modeCombo->setPlaceholderText(name);
-        m_modeCombo->setCurrentIndex(idx);
+        syncModeChoice();
         m_updatingFromModel = false;
         // Rebuild filter buttons for the new mode (canonical preset list from SliceModel)
         rebuildFilterButtons(mode);
@@ -2751,12 +2744,36 @@ void RxApplet::wireAntennasSection(RxAntennasSection* section)
     });
 }
 
+void RxApplet::syncModeChoice()
+{
+    if (!m_slice) { return; }
+    const QSignalBlocker block(m_modeCombo);
+    const QString name = SliceModel::modeName(m_slice->dspMode());
+    const bool automatic = radeAutoActive(m_slice) && m_model && m_model->radeAutoAvailable();
+    m_modeCombo->setPlaceholderText(name);
+    m_modeCombo->setCurrentIndex(modePickerIndex(m_modeCombo, automatic ? kRadeAutoKey : name));
+}
+
+void RxApplet::selectModeFrom(QComboBox* combo)
+{
+    if (m_updatingFromModel || !m_slice || combo->currentIndex() < 0) { return; }
+    const QString key = selectedModeKey(combo);
+    if (!isListening()) {
+        if (key == kRadeAutoKey) {
+            selectRadeAuto(m_model, m_slice);
+        } else if (!radeAutoActive(m_slice) || canChangeRade(m_model, m_slice)) {
+            selectManualMode(m_slice, SliceModel::modeFromName(key));
+        }
+    }
+    syncModeChoice();
+    pushStateToCopies();
+}
+
 void RxApplet::wireModeSection(RxModeSection* section)
 {
     connect(section->combo(), QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this, section](int) {
-        if (m_updatingFromModel || !m_slice || isListening()) { return; }
-        m_slice->setDspMode(SliceModel::modeFromName(section->combo()->currentText()));
+        selectModeFrom(section->combo());
     });
 }
 

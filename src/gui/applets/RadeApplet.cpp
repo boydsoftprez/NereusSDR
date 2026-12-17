@@ -31,6 +31,8 @@
 #include "RadeApplet.h"
 
 #include "gui/QtCocoaAccessibleTableCache.h"
+#include "gui/RadeModeHints.h"
+#include <QGridLayout>
 #include "core/MicProfileManager.h"
 #include "core/RadeChannel.h"
 #include "core/WdspEngine.h"
@@ -136,6 +138,9 @@ void RadeApplet::buildUI()
         row->addWidget(m_profileCombo, 1);
         bodyLayout->addLayout(row);
     }
+
+    buildRadeControls(body);
+    bodyLayout->addWidget(m_radeControls);
 
     // Row 2: sync indicator + SNR readout
     {
@@ -252,6 +257,122 @@ void RadeApplet::buildUI()
     root->addWidget(body);
 }
 
+void RadeApplet::buildRadeControls(QWidget* parent)
+{
+    m_radeControls = new QWidget(parent);
+    m_radeControls->hide();
+    auto* grid = new QGridLayout(m_radeControls);
+    grid->setContentsMargins(0, 0, 0, 0);
+    grid->setSpacing(4);
+    auto makePicker = [this, grid](int row, const QString& label, const QString& name) {
+        auto* title = new QLabel(label, m_radeControls);
+        title->setStyleSheet(QStringLiteral("color: #8aa8c0; font-size: 11px;"));
+        auto* picker = new QComboBox(m_radeControls);
+        picker->setStyleSheet(m_profileCombo->styleSheet());
+        picker->setObjectName(name);
+        picker->setAccessibleName(label);
+        title->setBuddy(picker);
+        grid->addWidget(title, row, 0);
+        grid->addWidget(picker, row, 1);
+        return picker;
+    };
+    grid->setColumnStretch(1, 1);
+    m_receiveVersion = makePicker(0, tr("Receive"), QStringLiteral("radeReceiveVersion"));
+    m_receiveVersion->addItems({tr("Auto"), tr("V1"), tr("V2")});
+    m_receiveSideband = makePicker(1, tr("Sideband"), QStringLiteral("radeReceiveSideband"));
+    m_receiveSideband->addItems({tr("Auto"), tr("USB"), tr("LSB")});
+    m_transmitMode = makePicker(2, tr("Transmit"), QStringLiteral("radeTransmitMode"));
+    for (DSPMode mode : {DSPMode::RADE_U, DSPMode::RADE2_U, DSPMode::RADE_L, DSPMode::RADE2_L}) {
+        m_transmitMode->addItem(radeCompactName(mode), SliceModel::modeName(mode));
+    }
+    m_transmitMode->setToolTip(tr("Choose the mode for your next transmission. Auto only changes receive."));
+    m_receiveStatus = new QLabel(m_radeControls);
+    m_receiveStatus->setObjectName(QStringLiteral("radeReceiveStatus"));
+    m_receiveStatus->setWordWrap(true);
+    grid->addWidget(m_receiveStatus, 3, 0, 1, 2);
+    m_matchTransmit = new QPushButton(tr("Match TX"), m_radeControls);
+    m_matchTransmit->setObjectName(QStringLiteral("radeMatchTransmit"));
+    m_matchTransmit->setToolTip(tr("Use the detected version and sideband for your next transmission."));
+    grid->addWidget(m_matchTransmit, 4, 0, 1, 2);
+    connect(m_receiveVersion, &QComboBox::activated, this, &RadeApplet::applyReceiveChoice);
+    connect(m_receiveSideband, &QComboBox::activated, this, &RadeApplet::applyReceiveChoice);
+    connect(m_transmitMode, &QComboBox::activated, this, [this] {
+        selectTransmitMode(m_transmitMode->currentData().toString());
+    });
+    connect(m_matchTransmit, &QPushButton::clicked, this, [this] {
+        if (m_boundReceiver && !m_matchTarget.isEmpty() && m_boundReceiver->radeDetectedMode() == m_matchTarget) {
+            selectTransmitMode(m_matchTarget);
+        }
+    });
+}
+
+void RadeApplet::refreshRadeControls()
+{
+    SliceModel* slice = m_boundReceiver.data();
+    const bool offered = slice && slice == m_model->activeSlice() && isRadeDspMode(slice->dspMode())
+        && m_model->radeAutoAvailable();
+    m_radeControls->setVisible(offered);
+    if (!offered) {
+        m_matchTarget.clear();
+        return;
+    }
+    const bool editable = canChangeRade(m_model, slice);
+    m_receiveVersion->setEnabled(editable);
+    m_receiveSideband->setEnabled(editable);
+    m_transmitMode->setEnabled(editable && m_transmitPermitted);
+    const QSignalBlocker version(m_receiveVersion);
+    const QSignalBlocker sideband(m_receiveSideband);
+    const QSignalBlocker transmit(m_transmitMode);
+    const RadeReceiveChoice choice = RadeReceiveChoice::from(slice);
+    m_receiveVersion->setCurrentIndex(choice.version);
+    m_receiveSideband->setCurrentIndex(choice.sideband);
+    const QString tx = SliceModel::modeName(slice->dspMode());
+    m_transmitMode->setCurrentIndex(m_transmitMode->findData(tx));
+    const bool separate = radeAutoActive(slice);
+    const QString rx = separate ? slice->radeDetectedMode() : QString{};
+    const DSPMode detected = SliceModel::modeFromName(rx);
+    const bool mismatch = isRadeDspMode(detected) && SliceModel::modeName(detected) == rx && rx != tx;
+    const QString nextTarget = mismatch ? rx : QString{};
+    if (m_matchTarget != nextTarget) {
+        m_matchTransmit->setDown(false);
+        m_matchTarget = nextTarget;
+    }
+    m_matchTransmit->setVisible(mismatch);
+    m_matchTransmit->setEnabled(mismatch && editable && m_transmitPermitted);
+    const QString status = separate ? radeReceiveStatus(slice) : tr("RX follows TX");
+    m_receiveStatus->setText(mismatch ? tr("%1 · TX differs").arg(status) : status);
+    m_receiveStatus->setStyleSheet(mismatch ? QStringLiteral("color: #f4b04b; font-size: 11px;")
+                                           : QStringLiteral("color: #8aa8c0; font-size: 11px;"));
+}
+
+void RadeApplet::applyReceiveChoice()
+{
+    SliceModel* slice = m_boundReceiver.data();
+    if (canChangeRade(m_model, slice) && slice == m_model->activeSlice()
+        && isRadeDspMode(slice->dspMode()) && m_model->radeAutoAvailable()) {
+        const RadeReceiveChoice choice{m_receiveVersion->currentIndex(), m_receiveSideband->currentIndex()};
+        slice->setRadeReceivePolicy(choice.policy());
+    }
+    refreshRadeControls();
+}
+
+void RadeApplet::selectTransmitMode(const QString& key)
+{
+    const QPointer<SliceModel> slice = m_boundReceiver;
+    const DSPMode target = SliceModel::modeFromName(key);
+    if (m_transmitPermitted && canChangeRade(m_model, slice) && slice == m_model->activeSlice()
+        && isRadeDspMode(slice->dspMode()) && m_model->radeAutoAvailable()
+        && isRadeDspMode(target) && SliceModel::modeName(target) == key && target != slice->dspMode()) {
+        const int policy = slice->radeReceivePolicy();
+        slice->setDspMode(target);
+        if (policy && canChangeRade(m_model, slice) && slice == m_model->activeSlice()
+            && slice->dspMode() == target && m_model->radeAutoAvailable()) {
+            slice->setRadeReceivePolicy(policy);
+        }
+    }
+    refreshRadeControls();
+}
+
 void RadeApplet::wireSignals()
 {
     if (!m_model) {
@@ -329,6 +450,10 @@ void RadeApplet::bindReceiver()
         m_receiverConnections = {
             connect(slice, &SliceModel::lastRadeRxCallsignChanged, this, &RadeApplet::refreshLastCallsign),
             connect(slice, &SliceModel::dspModeChanged, this, &RadeApplet::refreshReceiver),
+            connect(slice, &SliceModel::radeReceivePolicyChanged, this, &RadeApplet::refreshLastCallsign),
+            connect(slice, &SliceModel::radeDetectedModeChanged, this, &RadeApplet::refreshLastCallsign),
+            connect(slice, &SliceModel::radeReceivePolicyChanged, this, &RadeApplet::refreshVersionHint),
+            connect(slice, &SliceModel::radeDetectedModeChanged, this, &RadeApplet::refreshVersionHint),
             connect(slice, &SliceModel::radeVersionHintChanged, this, &RadeApplet::refreshVersionHint),
             connect(slice, &SliceModel::frequencyChanged, this, &RadeApplet::refreshVersionHint),
             connect(slice, &SliceModel::lockedChanged, this, &RadeApplet::refreshVersionHint),
@@ -341,6 +466,7 @@ void RadeApplet::bindReceiver()
 
 void RadeApplet::refreshVersionHint()
 {
+    refreshRadeControls();
     SliceModel* slice = m_boundReceiver.data();
     const QStringList fields = slice ? slice->radeVersionHint().split(QLatin1Char('|')) : QStringList{};
     // A changing SNR is still the same suggestion. A cleared hint ends it.
@@ -353,7 +479,7 @@ void RadeApplet::refreshVersionHint()
     const qint64 dial = fields.value(1).toLongLong(&dialOk);
     const int snr = fields.value(2).toInt(&snrOk);
     const DSPMode target = SliceModel::modeFromName(fields.value(0));
-    const bool show = slice && slice == m_model->activeSlice() && dialOk && dial > 0 && snrOk
+    const bool show = slice && !radeAutoActive(slice) && slice == m_model->activeSlice() && dialOk && dial > 0 && snrOk
         && key != m_dismissedHint && qRound64(slice->frequency()) == dial
         && !m_model->isTransmitting() && !slice->isReadOnlyListener() && !slice->locked()
         && (!isRemoteModel() || m_model->isConnected()) && m_model->radeV2Enabled()
@@ -385,7 +511,11 @@ void RadeApplet::acceptVersionHint()
 void RadeApplet::refreshLastCallsign()
 {
     const SliceModel* slice = m_model->activeSlice();
-    const bool v1 = slice && isRadeDspMode(slice->dspMode()) && !isRade2DspMode(slice->dspMode());
+    const bool v1 = radeAutoActive(slice)
+        ? (slice->radeDetectedMode().isEmpty()
+           || slice->radeDetectedMode() == SliceModel::modeName(DSPMode::RADE_U)
+           || slice->radeDetectedMode() == SliceModel::modeName(DSPMode::RADE_L))
+        : slice && isRadeDspMode(slice->dspMode()) && !isRade2DspMode(slice->dspMode());
     m_lastDecodedLabel->setText(v1 && !slice->lastRadeRxCallsign().isEmpty()
                                     ? slice->lastRadeRxCallsign() : QStringLiteral("--"));
 }
@@ -426,6 +556,7 @@ void RadeApplet::refreshReceiver()
 void RadeApplet::setTransmitPermitted(bool permitted, const QString& reason)
 {
     m_transmitPermitted = permitted;
+    refreshRadeControls();
     m_transmitReason = reason.isEmpty()
         ? tr("Transmit controls are unavailable until the Core confirms "
              "transmit permission.")

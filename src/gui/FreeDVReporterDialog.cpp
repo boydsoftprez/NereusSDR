@@ -2304,10 +2304,16 @@ QString FreeDVReporterDialog::tuneStation(QObject* owner, const SliceProvider& p
     const bool lower = reportedSideband == QLatin1String("LSB");
     const DSPMode target = v2 ? (lower ? DSPMode::RADE2_L : DSPMode::RADE2_U)
                               : (lower ? DSPMode::RADE_L : DSPMode::RADE_U);
+    if (slice->locked() && (before != target || slice->radeReceivePolicy())) {
+        return tr("Unlock the slice to tune.");
+    }
     if (before != target) {
         slice->setDspMode(target);
+    } else if (slice->radeReceivePolicy()) {
+        // Explicitly following a Reporter row also selects its receive mode.
+        slice->setRadeReceivePolicy(0);
     }
-    if (!self || !slice || slice->dspMode() != target) {
+    if (!self || !slice || slice->dspMode() != target || slice->radeReceivePolicy()) {
         return tr("%1 · Could not select the requested mode").arg(frequency);
     }
     const QString reason = lower || reportedSideband == QLatin1String("USB")

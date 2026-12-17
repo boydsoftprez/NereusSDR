@@ -38,7 +38,7 @@ public:
         const DSPMode before = slice->dspMode();
         const double dial = slice->frequency();
         const State digital = back ? m_saved.value(slice)
-            : State{before, dial, slice->filterLow(), slice->filterHigh()};
+            : State{before, dial, slice->filterLow(), slice->filterHigh(), slice->radeReceivePolicy()};
         if (!isRadeDspMode(digital.mode)) { return tr("Select RADE or RADE2 first."); }
         if (isRade2DspMode(digital.mode) && !radio->radeV2Enabled()) {
             return tr("This Core does not offer RADE2.");
@@ -50,10 +50,12 @@ public:
         constexpr double kAnalogBoundaryHz = 10'000'000.0;
         constexpr double kSidebandShiftHz = 3'000.0;
         const Band band = BandDefaults::bandGridBandFromFrequency(digital.hz);
-        const bool lower = isRadeLowerDspMode(digital.mode)
+        const DSPMode detected = SliceModel::modeFromName(slice->radeDetectedMode());
+        const DSPMode receive = digital.policy && isRadeDspMode(detected) ? detected : digital.mode;
+        const bool lower = isRadeLowerDspMode(receive)
             || (digital.hz < kAnalogBoundaryHz && band != Band::Band60m);
         const DSPMode mode = back ? digital.mode : (lower ? DSPMode::LSB : DSPMode::USB);
-        const double hz = digital.hz + (!back && lower && isRadeUpperDspMode(digital.mode)
+        const double hz = digital.hz + (!back && lower && isRadeUpperDspMode(receive)
             ? kSidebandShiftHz : 0.0);
         if (hz != dial) {
             if (BandDefaults::bandGridBandFromFrequency(hz) != band) {
@@ -84,6 +86,10 @@ public:
             if (slice->filterLow() != digital.low || slice->filterHigh() != digital.high) {
                 slice->setFilter(digital.low, digital.high);
             }
+            if (slice && digital.policy && radio->radeAutoAvailable() && slice->dspMode() == mode
+                && !radio->isTransmitting() && !slice->isReadOnlyListener() && !slice->locked()) {
+                slice->setRadeReceivePolicy(digital.policy);
+            }
         } else {
             m_saved.insert(target, digital);
             auto* watch = new QObject(this);
@@ -107,7 +113,7 @@ public:
     }
 
 private:
-    struct State { DSPMode mode{}; double hz{}; int low{}; int high{}; };
+    struct State { DSPMode mode{}; double hz{}; int low{}; int high{}; int policy{}; };
     QHash<SliceModel*, State> m_saved;
     QPointer<SliceModel> m_returning;
 };

@@ -1099,6 +1099,8 @@ private:
     std::array<QMetaObject::Connection, 3> m_nrAvailabilityConns;
     QMetaObject::Connection m_radeV2AvailabilityConn;
     void refreshRadeV2Modes();
+    void refreshRadePolicy();
+    QString radeStatusPrefix() const;
 
     // Internal helper — update m_locked + drive Close-strip lock button + emit lockChanged.
     // Called by the floating m_lockBtn toggled lambda.  X/RIT-tab Lock removed (B7).

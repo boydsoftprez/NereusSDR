@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **RADE Auto** on desktop listens for V1 and V2 on USB and LSB at the
+  current dial. Choose either receive setting independently. **Match TX**
+  copies a detected mode for your reply. Detection alone leaves transmit
+  unchanged. Remote operation requires an updated Core.
+
 - **FreeDV** now uses the updated RADE 2.5 speech interface for RADE and
   RADE2. RADE handles damaged callsign symbols more reliably. RADE2 tracks
   clock drift to recognize the end of an over. Update the Core to get these

@@ -235,6 +235,7 @@ namespace NereusSDR {
 class Resampler;
 class RadeText;
 class RadeRxBridge;
+class RadeAutoReceiver;
 class RadeRxWorker;
 
 // Host-side wrapper for the RADE v1 codec. Lifecycle is:
@@ -362,6 +363,8 @@ public:
     // transmitting). Any thread.
     void setRxGated(bool gated);
     void resetVersionSearch(bool enabled);
+    void setReceivePolicy(int policy, bool reset = false);
+    quint32 receiveRevision() const { return m_receiveRevision.load(); }
     bool rxGated() const { return m_rxGated.load(std::memory_order_acquire); }
 
     // Only the selected channel encodes microphone audio: RadioModel selects
@@ -436,6 +439,7 @@ signals:
     // RADE decoder sync indication. Emitted on every state transition;
     // I2's syncFn will drive this.
     void syncChanged(bool synced);
+    void receiveModeDetected(quint32 revision, int version, bool upper);
 
     // Signal-to-noise ratio in dB as reported by the RADE decoder.
     void snrChanged(float snrDb);
@@ -454,6 +458,11 @@ private:
     void searchOtherVersion(QByteArray samples, quint64 epoch);
     std::atomic<quint64> m_searchEpoch{0};
     std::atomic<bool> m_searchEnabled{false};
+    std::atomic<quint32> m_receiveRevision{0};
+    QByteArray decodeRecord(const QByteArray& iqSamples, quint32 revision, quint32 epoch);
+    quint32 m_decoderRevision{0};
+    quint32 m_decoderEpoch{0};
+    std::unique_ptr<RadeAutoReceiver> m_autoReceiver;
     std::atomic<bool> m_searchPending{false};
     quint64 m_captureEpoch{0};
     QByteArray m_searchSamples;

@@ -1518,9 +1518,12 @@ void VfoWidget::setRoundtableLine(const RoundtableFlagLine& line)
 //   < 5 dB  -> #e0e040 (yellow, marginal copy)
 //   >= 5 dB -> #00ff88 (green, solid copy)
 //   hollow / no SNR -> #505050 (grey)
-static QString radePrefixForCallsign(const QString& callsign)
+QString VfoWidget::radeStatusPrefix() const
 {
-    return callsign.isEmpty() ? QStringLiteral("RADE") : callsign;
+    if (radeAutoActive(m_slice)) {
+        return radeReceiveStatus(m_slice);
+    }
+    return m_lastRadeCallsign.isEmpty() ? QStringLiteral("RADE") : m_lastRadeCallsign;
 }
 
 void VfoWidget::setRadeActive(bool on)
@@ -1543,7 +1546,7 @@ void VfoWidget::setRadeActive(bool on)
     // callsign + (NaN) SNR + (false) sync caches and paints the
     // initial "RADE ○ ---" hollow-circle state.
     if (m_snrLabel) {
-        const QString prefix = radePrefixForCallsign(m_lastRadeCallsign);
+        const QString prefix = radeStatusPrefix();
         // RADE reason: a slice whose decoder is not working reads "off".
         m_snrLabel->setText(
             QString("%1 <font color='#505050'>○</font> %2")
@@ -1566,7 +1569,7 @@ void VfoWidget::setRadeSynced(bool synced)
         // RADE reason: no working decoder, so no sync or SNR to show.
         m_snrLabel->setText(
             QString("%1 <font color='#505050'>○</font> off")
-                .arg(radePrefixForCallsign(m_lastRadeCallsign)));
+                .arg(radeStatusPrefix()));
         return;
     }
     if (!synced) {
@@ -1580,7 +1583,7 @@ void VfoWidget::setRadeSynced(bool synced)
     // state.  When SNR is known, setRadeSnrLabel below has the richer
     // colorized render path.
     if (std::isnan(m_lastRadeSnrDb)) {
-        const QString prefix = radePrefixForCallsign(m_lastRadeCallsign);
+        const QString prefix = radeStatusPrefix();
         const QString color = synced ? QStringLiteral("#00ff88")
                                      : QStringLiteral("#505050");
         const QString glyph = synced ? QStringLiteral("●")
@@ -1617,7 +1620,7 @@ void VfoWidget::setRadeSnrLabel(float snrDb)
     if (!m_radeActive || !m_snrLabel) {
         return;
     }
-    const QString prefix = radePrefixForCallsign(m_lastRadeCallsign);
+    const QString prefix = radeStatusPrefix();
     const QString color = (snrDb < 5.0f) ? QStringLiteral("#e0e040")
                                          : QStringLiteral("#00ff88");
     m_snrLabel->setText(
@@ -2576,6 +2579,15 @@ void VfoWidget::buildModeTab()
                 this, [this](const QString&) {
             if (!m_updatingFromModel && m_modeCmb->currentIndex() >= 0) {
                 const QString text = selectedModeKey(m_modeCmb);
+                if (text == kRadeAutoKey) {
+                    if (!isListening()) { selectRadeAuto(m_radioModel, m_slice); }
+                    refreshRadePolicy();
+                    return;
+                }
+                if (radeAutoActive(m_slice) && (isListening() || !canChangeRade(m_radioModel, m_slice))) {
+                    refreshRadePolicy();
+                    return;
+                }
                 DSPMode mode = SliceModel::modeFromName(text);
                 m_currentMode = mode;
                 updateNrAvailability();
@@ -2588,7 +2600,11 @@ void VfoWidget::buildModeTab()
                 }
                 updateSnrVisibility();        // Phase 3R L1 — paint SNR row
                 updateModeTabAccent();        // Phase 3R L3 — purple accent
-                emit modeChanged(mode);
+                if (radeAutoActive(m_slice) && mode == m_slice->dspMode()) {
+                    m_slice->setRadeReceivePolicy(0);
+                } else {
+                    emit modeChanged(mode);
+                }
             }
         });
         modeRow->addWidget(m_modeCmb, 1);  // stretch — combo fills available space
@@ -3075,13 +3091,28 @@ void VfoWidget::refreshRadeV2Modes()
     if (!m_modeCmb) { return; }
     const QSignalBlocker block(m_modeCmb);
     const bool enabled = m_radioModel ? m_radioModel->radeV2Enabled() : RadeV2Feature::enabled();
-    refreshRadeChoices(m_modeCmb, enabled);
+    refreshRadeChoices(m_modeCmb, enabled, m_radioModel && m_radioModel->radeAutoAvailable());
     // A preserved disabled current V2 stays on the mode tab; the picker
     // has no selected fallback and refreshing never emits a mode request.
-    const QString currentName = SliceModel::modeName(m_currentMode);
-    m_modeCmb->setPlaceholderText(currentName);
-    m_modeCmb->setCurrentIndex(modePickerIndex(m_modeCmb, currentName));
+    refreshRadePolicy();
     if (m_filterBtnContainer && isRade2DspMode(m_currentMode)) { rebuildFilterButtons(m_currentMode); }
+}
+
+void VfoWidget::refreshRadePolicy()
+{
+    if (!m_modeCmb) { return; }
+    const QSignalBlocker block(m_modeCmb);
+    const QString name = SliceModel::modeName(m_currentMode);
+    const bool automatic = isRadeDspMode(m_currentMode) && radeAutoActive(m_slice)
+        && m_radioModel && m_radioModel->radeAutoAvailable();
+    m_modeCmb->setPlaceholderText(name);
+    m_modeCmb->setCurrentIndex(modePickerIndex(m_modeCmb, automatic ? kRadeAutoKey : name));
+    if (m_tabButtons.size() > 2) {
+        m_tabButtons[2]->setText(automatic ? tr("Auto") : name);
+    }
+    if (m_radeActive && m_slice) {
+        setRadeSynced(m_slice->radeSynced());
+    }
 }
 
 void VfoWidget::setMode(DSPMode mode)
@@ -3089,12 +3120,7 @@ void VfoWidget::setMode(DSPMode mode)
     m_updatingFromModel = true;
     m_currentMode = mode;
     updateNrAvailability();
-    QString name = SliceModel::modeName(mode);
-    m_modeCmb->setPlaceholderText(name);
-    m_modeCmb->setCurrentIndex(modePickerIndex(m_modeCmb, name));
-    if (m_tabButtons.size() > 2) {
-        m_tabButtons[2]->setText(name);
-    }
+    refreshRadePolicy();
     rebuildFilterButtons(mode);
     applyModeVisibility(mode);    // S1.9 — model-driven mode change
     updateRxlToolTip();
@@ -3899,6 +3925,8 @@ void VfoWidget::setSlice(SliceModel* slice)
                    this, &VfoWidget::onNnrLimitChanged);
         disconnect(m_slice, &SliceModel::nnrLoadWarningChanged, this, nullptr);
         disconnect(m_slice, &SliceModel::nrSelectionRefused, this, nullptr);
+        disconnect(m_slice, &SliceModel::radeReceivePolicyChanged, this, &VfoWidget::refreshRadePolicy);
+        disconnect(m_slice, &SliceModel::radeDetectedModeChanged, this, &VfoWidget::refreshRadePolicy);
         disconnect(m_slice, &SliceModel::radeReasonChanged,
                    this, &VfoWidget::setRadeReason);
         disconnect(m_slice, &SliceModel::rxLevelerModeChanged,
@@ -3955,10 +3983,13 @@ void VfoWidget::setSlice(SliceModel* slice)
     // RADE reason: why the slice's RADE decoder is not working, if it is
     // not (the Core's, mirrored, on a remote window).
     if (slice) {
+        connect(slice, &SliceModel::radeReceivePolicyChanged, this, &VfoWidget::refreshRadePolicy);
+        connect(slice, &SliceModel::radeDetectedModeChanged, this, &VfoWidget::refreshRadePolicy);
         connect(slice, &SliceModel::radeReasonChanged,
                 this, &VfoWidget::setRadeReason, Qt::UniqueConnection);
     }
     setRadeReason(slice ? slice->radeReason() : QString());
+    refreshRadePolicy();
 
     if (slice) {
         connect(slice, &SliceModel::rxLevelerModeChanged,

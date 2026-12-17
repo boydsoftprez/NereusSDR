@@ -497,7 +497,7 @@
         {
             "kind": "i64",
             "name": "radeStatusVersion",
-            "value": 2
+            "value": 3
         },
         {
             "kind": "i64",
@@ -9019,6 +9019,18 @@
                     "kind": "utf8",
                     "name": "radeVersionHint",
                     "ordinal": 163
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "radeReceivePolicy",
+                    "ordinal": 164
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "radeDetectedMode",
+                    "ordinal": 165
                 }
             ]
         },
