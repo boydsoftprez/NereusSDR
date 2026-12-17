@@ -1171,6 +1171,7 @@ void TestFreeDVReporterDialog::doubleClickOnRowEmitsTuneRequested() {
 
 void TestFreeDVReporterDialog::stationClickFollowsReportedSideband()
 {
+    AppSettings::instance().remove(QStringLiteral("FreeDvReporter/BandFilter"));
     AppSettings::instance().remove(QStringLiteral("FreeDvReporter/ColumnFilters"));
     RadioModel radio(RadioModel::Role::Remote);
     radio.setStationRadeV2Enabled(true);
@@ -1230,6 +1231,7 @@ void TestFreeDVReporterDialog::stationClickFollowsReportedSideband()
 
 void TestFreeDVReporterDialog::stationClickRespectsReceiveAndCoreState()
 {
+    AppSettings::instance().remove(QStringLiteral("FreeDvReporter/BandFilter"));
     AppSettings::instance().remove(QStringLiteral("FreeDvReporter/ColumnFilters"));
     RadioModel radio(RadioModel::Role::Remote);
     radio.setStationRadeV2Enabled(true);

@@ -503,7 +503,7 @@ private slots:
         QCOMPARE(comboTexts(*combo),
                  (before + QStringList{QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")}));
         QCOMPARE(combo->itemData(combo->findText(QStringLiteral("RADE2-L")), Qt::ToolTipRole).toString(),
-                 QStringLiteral("Experimental RADE v2 speech mode. Use LSB when the other station uses LSB."));
+                 QStringLiteral("Experimental RADE v2 speech mode. Use LSB when the other operator uses LSB."));
         QCOMPARE(combo->currentIndex(), current);
         QCOMPARE(combo->currentText(), currentText);
 

@@ -16,7 +16,7 @@ inline QString radeModeHint(DSPMode mode)
 {
     const QString sideband = isRadeUpperDspMode(mode)
         ? QStringLiteral("USB is recommended on all bands.")
-        : QStringLiteral("Use LSB when the other station uses LSB.");
+        : QStringLiteral("Use LSB when the other operator uses LSB.");
     return isRade2DspMode(mode) ? QStringLiteral("Experimental RADE v2 speech mode. ") + sideband
                                 : sideband;
 }
