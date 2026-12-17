@@ -635,6 +635,11 @@
             "value": 1
         },
         {
+            "kind": "bool",
+            "name": "manualRadioModel",
+            "value": true
+        },
+        {
             "kind": "utf8",
             "name": "coreBuildInfo",
             "value": "{\"productVersion\":\"0.5.2\",\"sourceTag\":\"link-surface@fixture\"}"

@@ -704,6 +704,9 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     if (usbBcdVersion > 0) {
         updates.append(intEntry("usbBcdVersion", usbBcdVersion));
     }
+    if (radioIdentityEntries && manualRadioModel) {
+        updates.append(boolEntry("manualRadioModel", true));
+    }
     if (coreBuildInfo) {
         const QByteArray json = coreBuildInfo->toJson();
         if (!json.isEmpty()) updates.append(stringEntry("coreBuildInfo", QString::fromUtf8(json)));

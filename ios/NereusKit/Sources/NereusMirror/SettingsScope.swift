@@ -66,6 +66,7 @@ public enum SettingsScope: Sendable, Equatable {
         Rule(text: "Roundtable/PanelOpensOn", scope: .operatorLocal),
         Rule(text: "Roundtable/FirstRunSeen", scope: .operatorLocal),
         Rule(text: "Roundtable/WindowGeometry", scope: .operatorLocal),
+        Rule(text: "Roundtable/InspectorScale", scope: .operatorLocal),
         Rule(text: "Roundtable/ChatWindowGeometry", scope: .operatorLocal),
         Rule(text: "Roundtable/MessagesAlertColor", scope: .operatorLocal),
         Rule(text: "Roundtable/ChatWindowTextScale", scope: .operatorLocal),
@@ -92,6 +93,7 @@ public enum SettingsScope: Sendable, Equatable {
         Rule(text: "PskReporter", scope: .station),
         Rule(text: "FreeDv", scope: .station),
         // The Core runs Roundtable, so its answers are the Core's.
+        Rule(text: "Roundtable/InspectorScale/", scope: .operatorLocal),
         Rule(text: "Roundtable", scope: .station),
         // WSJT-X and SpotCollector listen on the computer they run on, so
         // each device keeps its own (link 8; parity Task 19).

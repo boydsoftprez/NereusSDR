@@ -1065,7 +1065,8 @@ and the phone app do.
 
 **`manualRadioModel` 1** lets a desktop distinguish an explicit model from
 auto-detection when deciding whether to offer DIY sensor calibration. A Core
-sends the boolean `manualRadioModel` immediately after `hpsdrModel` only
+sends the boolean `manualRadioModel` after the existing offers and before
+the optional `coreBuildInfo` entry. It includes this flag only
 when the peer declares the feature and the connected radio explicitly
 selected the reported model. Absence means no confirmed override. Changing
 the saved model for the next connection does not change this flag.
@@ -2855,7 +2856,8 @@ older window sees only the values it was built for.
 | 124 | `hfAutoVersion` | `i64` |
 | 125 | `audioToolsVersion` | `i64` |
 | 126 | `usbBcdVersion` | `i64` |
-| 127 | `coreBuildInfo` | `utf8` |
+| 127 | `manualRadioModel` | `bool` |
+| 128 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -6292,6 +6294,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
 | 1. exact key (exception) | `Roundtable/SignalFormat` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/FirstRunSeen` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/WindowGeometry` | operatorLocal |
+| 1. exact key (exception) | `Roundtable/InspectorScale` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/ChatWindowGeometry` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/MessagesAlertColor` | operatorLocal |
 | 1. exact key (exception) | `Roundtable/ChatWindowTextScale` | operatorLocal |
@@ -6324,6 +6327,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
 | 2. prefix | `ConnectionTargets/` | operatorLocal |
 | 2. prefix | `RemoteVax/` | operatorLocal |
 | 2. prefix | `RemoteRigctld/` | operatorLocal |
+| 2. prefix | `Roundtable/InspectorScale/` | operatorLocal |
 | 2. prefix | `SpotCollector` | operatorLocal |
 | 2. prefix | `Wsjtx` | operatorLocal |
 | 3. whole key | `DisplayFftSize` | station |

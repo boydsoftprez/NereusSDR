@@ -103,6 +103,14 @@ void TstFirmwareBetaLink::entrySitsAfterThePictureVersionAndBeforeTheBuildInfo()
 
     const QList<MirrorUpdate> entries = caps.toUpdates();
     const QList<QByteArray> names = namesOf(entries);
+    // An opted-in desktop gets one extra offer before build identity.
+    // Every older capability keeps the same position.
+    StationCapabilities manual = caps;
+    manual.manualRadioModel = true;
+    QList<QByteArray> expectedManual = names;
+    QVERIFY(!expectedManual.isEmpty());
+    expectedManual.insert(expectedManual.size() - 1, QByteArrayLiteral("manualRadioModel"));
+    QCOMPARE(namesOf(manual.toUpdates()), expectedManual);
     const qsizetype at = names.indexOf(QByteArrayLiteral("firmwareBeta"));
     QVERIFY(at >= 0);
     QCOMPARE(names.count(QByteArrayLiteral("firmwareBeta")), 1);
