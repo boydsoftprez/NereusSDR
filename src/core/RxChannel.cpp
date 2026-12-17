@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Preserve requested SNB across a channel rebuild in RADE.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Display-only complex response of the RX passband, isolated
 //                from WDSP's shared impulse cache. J.J. Boyd (KG4VCF),
 //                AI-assisted via OpenAI Codex.
@@ -3742,6 +3744,7 @@ RxChannelState RxChannel::captureState() const
     s.nnrTuning           = nnrTuning();
     s.nnrLimit            = nnrLimit();
     s.anfEnabled          = m_anfEnabled.load();
+    s.snbEnabled          = snbEnabled();
 
     // EQ
     s.eqEnabled           = m_eqEnabled;
@@ -3796,6 +3799,7 @@ void RxChannel::applyState(const RxChannelState& s)
     setNnrTuning(s.nnrTuning);
     setActiveNr(s.activeNr);
     setAnfEnabled(s.anfEnabled);
+    setSnbEnabled(s.snbEnabled);
 
     // EQ
     setEqEnabled(s.eqEnabled);

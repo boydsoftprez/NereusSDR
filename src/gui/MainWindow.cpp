@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Reflect the RADE noise bypass in the DSP menu.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-16 - Separate dial scale and PA rating. J.J. Boyd with OpenAI Codex.
 //   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
@@ -9380,6 +9382,32 @@ QList<std::pair<QString, NereusSDR::NrSlot>> MainWindow::nrMenuEntries()
     };
 }
 
+void MainWindow::refreshNoiseMenu(const RadioModel& model, const SliceModel* slice,
+                                  QActionGroup& nr, QAction& anf, QAction& snb)
+{
+    const bool bypass = slice && isRadeDspMode(slice->dspMode());
+    const QString reason = bypass
+        ? tr("Bypassed during RADE to protect the modem signal. Your settings are saved.")
+        : QString();
+    for (QAction* action : nr.actions()) {
+        const NrSlot slot = static_cast<NrSlot>(action->data().toInt());
+        const QString cannot = bypass ? reason : model.nrCannotRunReason(slot);
+        const QSignalBlocker blocker(action);
+        action->setChecked(slice && (bypass ? NrSlot::Off : slice->activeNr()) == slot);
+        action->setEnabled(slice && cannot.isEmpty()
+                           && (slot != NrSlot::NNR || slice->nnrAvailable()));
+        action->setToolTip(cannot.isEmpty() ? action->text().remove(QLatin1Char('&')) : cannot);
+    }
+    const auto refreshToggle = [&](QAction& action, bool requested) {
+        const QSignalBlocker blocker(&action);
+        action.setChecked(!bypass && requested);
+        action.setEnabled(slice && !bypass);
+        action.setToolTip(bypass ? reason : action.text().remove(QLatin1Char('&')));
+    };
+    refreshToggle(anf, slice && slice->anfEnabled());
+    refreshToggle(snb, slice && slice->snbEnabled());
+}
+
 // Fix wave I3 (R-R3-21): a noise reducer a receiver would not turn on, for
 // example NR3 on a Core with no NR3 model. The receiver is unchanged; the
 // menu says why, in local and remote windows alike. Follow-up item 3: only
@@ -16203,20 +16231,14 @@ void MainWindow::buildMenuBar()
             a->setCheckable(true);
             m_nrGroup->addAction(a);
         }
-        connect(nrMenu, &QMenu::aboutToShow, this, [this]() {
-            const SliceModel* slice = activeSliceForWindow();
-            for (QAction* action : m_nrGroup->actions()) {
-                const NrSlot slot = static_cast<NrSlot>(action->data().toInt());
-                QSignalBlocker blocker(action);
-                action->setChecked(slice && slice->activeNr() == slot);
-                const QString cannot = m_radioModel->nrCannotRunReason(slot);
-                action->setEnabled(slice && cannot.isEmpty()
-                                   && (slot != NrSlot::NNR || slice->nnrAvailable()));
-                action->setToolTip(cannot.isEmpty() ? action->text().remove(QLatin1Char('&'))
-                                                    : cannot);
-            }
-        });
-        nrMenu->setToolTipsVisible(true);
+        // A remote mode change may arrive between opening DSP and NR.
+        const auto refreshNoise = [this]() {
+            refreshNoiseMenu(*m_radioModel, activeSliceForWindow(), *m_nrGroup,
+                             *m_anfAction, *m_snbAction);
+        };
+        dspMenu->setToolTipsVisible(true);
+        connect(dspMenu, &QMenu::aboutToShow, this, refreshNoise);
+        connect(nrMenu, &QMenu::aboutToShow, this, refreshNoise);
     }
 
     // ── NB submenu — Off/NB/NB2 mutual exclusion ───────────────────────────
