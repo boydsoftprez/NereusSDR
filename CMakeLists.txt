@@ -3258,7 +3258,7 @@ endif()
 
 # --------------------------------------------------------------------------
 # RADE neural codec for FreeDV digital voice (Phase 3R)
-# License: BSD 2-Clause (rade_c at 79e3374f1cebd8bbccf037243c7f6d83b1ebac14)
+# License: BSD 2-Clause (rade_c at aae32b90a8f24188bd64f94b04a4e13e54cc7383)
 # See docs/architecture/phase3j2-3r-spots-and-rade-design.md Section 5
 #
 # radae_nopy's CMakeLists.txt fetches and builds Opus from xiph at first
@@ -3267,13 +3267,8 @@ endif()
 # are unchanged. Opus build needs autoconf, automake, libtool, and a
 # POSIX make on the build host.
 #
-# rade_api.h transitively includes opus_types.h and nnet.h from the
-# Opus source tree (under build_opus-prefix/src/build_opus). Upstream
-# adds these via directory-scope include_directories() in BuildOpus.cmake,
-# which only reaches sources compiled inside the rade subdirectory.
-# We re-expose them as target-scope include dirs on NereusCore (via
-# nereus_apply_core_deps(), called below) so any future NereusSDR consumer
-# that #includes "rade_api.h" can resolve the transitive Opus headers.
+# rade_api.h and rade_speech.h expose opaque handles. Keep Opus include
+# paths for the existing media transport and the modem internals test.
 #
 # The Opus archive and its DRED/OSCE model come from the dependency
 # manifest: OPUS_URL is the pre-fetched copy's path when there is one,

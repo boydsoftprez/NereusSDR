@@ -12,6 +12,10 @@ set(RADE_LIBM $<$<NOT:$<PLATFORM_ID:Windows>>:m>)
 add_executable(lpcnet_demo lpcnet_demo.c)
 target_link_libraries(lpcnet_demo opus ${RADE_LIBM})
 
+# OSCE in the speech API uses the SILK resampler declarations.
+set_source_files_properties(rade_speech.c rade_speech_test.c PROPERTIES
+    INCLUDE_DIRECTORIES "${SOURCE_DIR}/silk")
+
 # DSP source files
 set(RADE_DSP_SOURCES
     rade_dsp.c
@@ -25,6 +29,7 @@ set(RADE_DSP_SOURCES
 # RADE library (Python-free)
 add_library(rade SHARED
     rade_api.c
+    rade_speech.c
     rade_enc_v2.c
     rade_dec_v2.c
     rade_sync.c
@@ -46,7 +51,7 @@ target_compile_definitions(rade PRIVATE -DIS_BUILDING_RADE_API=1 -DRADE_PYTHON_F
 set_target_properties(rade PROPERTIES
     VERSION 0.1
     SOVERSION 0.1
-    PUBLIC_HEADER "rade_api.h"
+    PUBLIC_HEADER "rade_api.h;rade_speech.h"
 )
 
 if(NOT WIN32)
@@ -82,13 +87,15 @@ target_link_libraries(rade_ber_test rade m)
 # Callsign round-trip test: set callsign → EOO TX → OFDM demod → decode
 # NereusSDR vendored patch: rade_callsign_test is not built. It calls
 # rade_tx_set_eoo_callsign / rade_rx_get_eoo_callsign, which radae_nopy had
-# and rade_c 79e3374 does not, so it no longer compiles against rade_api.h.
+# and rade_c aae32b9 does not, so it no longer compiles against rade_api.h.
 # The source file stays in place; rade_v1_text_test below is upstream's
 # current V1 text check.
 # add_executable(rade_callsign_test rade_callsign_test.c)
 # target_link_libraries(rade_callsign_test rade m)
 
 # Current upstream V1/V2 IQ tools and WAV/text tools; keep the previous V1 tool names available.
+add_executable(rade_speech_test EXCLUDE_FROM_ALL rade_speech_test.c)
+target_link_libraries(rade_speech_test rade opus ${RADE_LIBM})
 add_executable(rade_tx_iq rade_tx_iq.c)
 target_link_libraries(rade_tx_iq rade opus ${RADE_LIBM})
 add_executable(rade_rx_iq rade_rx_iq.c)

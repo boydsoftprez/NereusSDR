@@ -45,7 +45,7 @@
 #include "data/rade_text/freedv_backend_vectors.h"
 
 extern "C" {
-#include "rade_api.h"
+#include "rade_internal.h"  // Inspect the modem’s EOO symbols in this white-box test.
 }
 
 using namespace NereusSDR;

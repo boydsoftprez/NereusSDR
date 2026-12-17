@@ -8038,7 +8038,7 @@ nereus_add_test(tst_spot_auto_start)
 nereus_add_test(tst_rade_channel)
 
 # Upstream in-memory modem tests. The standalone tools are built on Unix.
-foreach(modem_test IN ITEMS rade_v1_text_test rade_v2_text_test)
+foreach(modem_test IN ITEMS rade_speech_test rade_v1_text_test rade_v2_text_test)
     if(TEST tst_rade_channel AND TARGET ${modem_test})
         add_dependencies(tst_rade_channel ${modem_test})
         add_test(NAME ${modem_test} COMMAND ${modem_test})

@@ -1,5 +1,30 @@
 # FreeDV and RADE audio review, 13 December 2026
 
+## Integration update, 17 December 2026
+
+The [main FreeDV backend](https://github.com/freedv/freedv-backend/blob/fdf01d76cae273046f25132794f1dbf807797fea/cmake/BuildRADE.cmake)
+and its [V2 branch](https://github.com/freedv/freedv-backend/blob/8fbef7e18c557edc48fb78bd56d8be5ae5a97a45/cmake/BuildRADE.cmake)
+both use [rade_c API 2.5](https://github.com/freedv/rade_c/tree/aae32b90a8f24188bd64f94b04a4e13e54cc7383).
+FreeDV GUI (`7bf502c`, `22155a3` and `810f8ae`) and the backend have moved to
+the public speech functions. Use them for both waveforms on each Core
+channel. Speech state stays inside librade. The encoder resets between overs.
+The decoder opens primed with silence. Invalid input pairs become silence
+before either receive resampler, preserving the sample count.
+
+Retain the verified NereusSDR Opus pin shared with remote media. Run
+`rade_speech_test` against this build for direct comparisons with LPCNet
+and FARGAN, including reset. The test also covers the upstream bandwidth
+expansion helper on supported builds. Playback retains the existing
+resampling path. Standalone Codec2 (`e04e2e5`) is outside both RADE paths.
+
+With API 2.5, the clock comparison below again gave 1,571 valid frames
+and a recognized end marker in all seven PI cases. IIR missed the four
+outer cases. Use the library's PI default on V2. V1 timing is unchanged.
+These results are from a synthetic channel. Independent radios remain a
+separate check.
+
+## Original comparison
+
 NereusSDR base `218e409d95ca9f471cc2e0b198dc4b053f4a4cb3`.
 The Core owns RADE in standalone desktop and headless operation. A remote
 desktop or phone follows Core capabilities. V1 remains the default RADE
@@ -7,7 +32,7 @@ waveform. V2 speech and end-of-over detection remain behind
 `NEREUS_ENABLE_RADE_V2=1` at the Core. No new mic, filter, routing, radio
 control, reporting or network settings are required.
 
-## What “latest” means
+## Revisions compared on 13 December
 
 | Source | Revision checked | Relationship to NereusSDR |
 | --- | --- | --- |
@@ -38,7 +63,7 @@ Remote media transport and phone audio have separate codec requirements.
 | End of over | RadeChannel drains complete speech frames, appends EOO, 200 ms silence and resampler latency. RadioModel flushes the final resampler. TxWorkerThread consumes even a short final block and zero-pads the balance. | Already covers the intent of GUI #1686. Keep the existing drain handshake. V1 transmits callsign data, V2 ends the over without V1 bits. |
 | RX input | RxDspWorker::processRadeRxBlock feeds real post-SSB WDSP audio at 48 kHz to 24 kHz with Q zero. Per-slice RadeRxWorker hands blocks to RadeChannel for 8 kHz conversion and variable rade_nin consumption. | Preserve float levels. The V2 branch applies 2 / RADE_INT16_SCALE to real **integer** audio. Applying that conversion to Nereus float audio would mis-scale it. |
 | V1 RX | rade_acq.c, rade_ofdm.c and rade_rx.c | Per-instance acquisition RNG, vectorizable coarse search, corrected pilot interpolation and final EOO pilot, all 180 soft decisions written, no artificial SNR reduction at EOO. These can change sync, reported SNR and callsign recovery on existing V1 slices. |
-| V2 RX | rade_rx_v2.c and RadeChannel::start | Non-finite energy blocks replaced with silence, wrong-carrier veto and mistune direction. The bundled library defaults to PI timing. Core explicitly retains the earlier IIR loop for API 2.4. Recheck that selection on the next library upgrade. Clock offset reads zero under IIR. |
+| V2 RX | rade_rx_v2.c and RadeChannel::start | Non-finite energy blocks replaced with silence, wrong-carrier veto and mistune direction. The bundled library defaults to PI timing. The first comparison retained IIR. The 17 December revision uses PI, as described above. |
 | Callsign | RadeLdpc.cpp and RadeTextCodec.cpp | Fixed-size private messages per decode, bounded exponential, no all-zero confidence decode and missing symbols treated as erasures. Backend dd3fe1a numerical guards adapted to V1 QPSK. |
 | Playback | FARGAN synthesizes 16 kHz mono, RadeChannel outputs 24 kHz stereo, RxDspWorker returns 48 kHz to AudioEngine. | Existing deadline policy plays silence for missing slots and discards late speech. Monitor silent slots and late drops when assessing perceived gaps. No routing changes. |
 

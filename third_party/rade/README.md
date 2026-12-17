@@ -1,7 +1,7 @@
 # NereusSDR vendored RADE V1/V2
 
 Current codec source: [freedv/rade_c](https://github.com/freedv/rade_c), pinned
-at `79e3374f1cebd8bbccf037243c7f6d83b1ebac14`. Upstream considers both waveforms stable.
+at `aae32b90a8f24188bd64f94b04a4e13e54cc7383`. Upstream considers both waveforms stable.
 The NereusSDR V2 integration remains opt-in.
 The native adapter supports V2 speech and EOO only; V1 callsign EOO remains
 available in the V1 modes. See [PROVENANCE.md](PROVENANCE.md) for preserved

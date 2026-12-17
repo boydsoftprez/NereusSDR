@@ -305,6 +305,8 @@ set_target_properties(opus PROPERTIES
     IMPORTED_IMPLIB   "${_opus_static_lib}"
 )
 
+# The Windows CMake build generates config.h in its binary directory.
+include_directories(${_opus_binary_dir})
 include_directories(${SOURCE_DIR}/dnn ${SOURCE_DIR}/celt ${SOURCE_DIR}/include ${SOURCE_DIR})
 
 else(APPLE AND BUILD_OSX_UNIVERSAL)

@@ -57,9 +57,15 @@ What each meter needs to draw a trace, and what its message means:
 
 On a remote desktop the waveforms come from the Core. They need a 2026.10.1 Core; an older Core shows "This Core does not support exact waveform observation." While the Core starts the feed, a remote meter reads "Waiting for the Core waveform source." or "Waiting for observed Core PCM". The phone app has no waveform meter in this version.
 
+Both RADE versions use FreeDV’s updated speech encoder and decoder.
+RADE2 now tracks small differences between the transmitting and receiving
+sample clocks to help it recognize the end of a transmission. This works
+automatically on the Core. When operating remotely, update the Core as
+well as the desktop app to use the new decoder.
+
 ## Turn on the experimental RADE2 modes
 
-The [upstream modem](https://github.com/freedv/rade_c/tree/79e3374f1cebd8bbccf037243c7f6d83b1ebac14) considers V1 and V2 stable waveforms. NereusSDR’s RADE2-U and RADE2-L controls remain experimental. They are off by default and do not appear in any mode list until you turn them on. Use RADE-U and RADE-L for everyday operation.
+The [upstream modem](https://github.com/freedv/rade_c/tree/aae32b90a8f24188bd64f94b04a4e13e54cc7383) considers V1 and V2 stable waveforms. NereusSDR’s RADE2-U and RADE2-L controls remain experimental. They are off by default and do not appear in any mode list until you turn them on. Use RADE-U and RADE-L for everyday operation.
 
 To turn them on, start the Core with the environment variable `NEREUS_ENABLE_RADE_V2` set to `1` (a value such as true or yes leaves them off). The Core is the NereusSDR desktop app when it runs the radio itself, or `nereusd` on a Core computer; set the variable where that program starts, then restart it. A remote desktop or a phone follows the Core: it shows the modes only when the Core has them on.
 

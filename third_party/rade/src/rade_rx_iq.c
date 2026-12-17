@@ -39,7 +39,7 @@
 #include <string.h>
 #include <getopt.h>
 
-#include "rade_api.h"
+#include "rade_internal.h"
 #include "rade_dsp.h"
 
 void usage(void) {

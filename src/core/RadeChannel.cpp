@@ -179,6 +179,9 @@
 //                 tooling: Anthropic Claude Code.
 //   2026-12-13  J.J. Boyd / KG4VCF with OpenAI Codex.
 //                 Keep V2 IIR timing with rade_c API 2.4.
+//   2026-12-17  J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//                 Use rade_c 2.5 speech handles for both versions and the
+//                 standard V2 PI clock loop. Reject invalid input pairs.
 // =================================================================
 
 #include "core/RadeChannel.h"
@@ -188,6 +191,7 @@
 #include <QLoggingCategory>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <vector>
 
@@ -201,22 +205,21 @@
 
 extern "C" {
 #include "rade_api.h"
-#include "lpcnet.h"
-#include "fargan.h"
+#include "rade_speech.h"
 }
 
 Q_LOGGING_CATEGORY(lcRade, "nereus.rade")
 
 namespace NereusSDR {
 
-// Custom deleter for the opaque FARGANState handle held by
-// std::unique_ptr<void, FarganDeleter> on RadeChannel. Resolves the
-// FARGANState type at the cpp-side include scope so the opus header
-// does not bleed into RadeChannel.h. NereusSDR-only refactor of
-// AetherSDR's raw-void* m_fargan pattern at RADEEngine.h:8-12 [@0cd4559]
-// to comply with the project's "no raw new/delete" rule (CLAUDE.md).
-void RadeChannel::FarganDeleter::operator()(void* p) const noexcept {
-    delete static_cast<FARGANState*>(p);
+void RadeChannel::SpeechDeleter::operator()(rade_speech_enc* encoder) const noexcept
+{
+    rade_speech_enc_close(encoder);
+}
+
+void RadeChannel::SpeechDeleter::operator()(rade_speech_dec* decoder) const noexcept
+{
+    rade_speech_dec_close(decoder);
 }
 
 namespace {
@@ -357,7 +360,7 @@ bool RadeChannel::start(const QString& modelPath)
     rade_initialize();
 
     const QByteArray modelPathUtf8 = modelPath.toUtf8();
-    // From rade_c src/rade_api.h:107-115 [@79e3374]: V1 is the default;
+    // From rade_c src/rade_api.h:102-108 [@aae32b9]: V1 is the default;
     // RADE_MODE_V2 selects the V2 waveform and dynamic frame dimensions.
     const int flags = RADE_USE_C_ENCODER | RADE_USE_C_DECODER | RADE_VERBOSE_0
         | (m_version == Version::V2 ? RADE_MODE_V2 : 0);
@@ -368,36 +371,21 @@ bool RadeChannel::start(const QString& modelPath)
         return false;
     }
 
-    // Keep the existing V2 IIR timing loop. The bundled 2.4 codec now
-    // defaults to PI. Only touch the exposed state for this exact layout
-    // (rade_c src/rade_rx_v2.h:112-115 [@79e3374]).
-    if (m_version == Version::V2 && rade_version() == 2 && rade_version_minor() == 4) {
-        m_rade->rx_v2.timing_pi = 0;
-    }
-
-    // TX: LPCNet feature extractor (speech -> features). Constructed
-    // at start() time even though the I3 TX path will not be wired
-    // until that task lands; mirrors the AetherSDR pattern so
-    // start() is the one place that allocates and stop() is the one
-    // place that releases.
-    m_lpcnetEnc = lpcnet_encoder_create();
-    if (!m_lpcnetEnc) {
-        qCWarning(lcRade) << "RadeChannel: lpcnet_encoder_create() failed";
+    // Leave V2 on its PI clock loop (rade_c src/rade_rx_v2.c:120-122
+    // [@aae32b9]). The opaque modem owns acquisition and timing state.
+    // From rade_c src/rade_speech.h:93-132 [@aae32b9]: allocate off the
+    // audio path. The decoder is already primed with silence.
+    m_encoder.reset(rade_speech_enc_open());
+    m_decoder.reset(rade_speech_dec_open());
+    if (!m_encoder || !m_decoder) {
+        qCWarning(lcRade) << "RadeChannel: speech codec allocation failed";
+        m_decoder.reset();
+        m_encoder.reset();
         rade_close(m_rade);
         m_rade = nullptr;
         rade_finalize();
         return false;
     }
-
-    // RX: FARGAN vocoder (features -> speech). AetherSDR keeps the
-    // FARGAN state as a void* opaque pointer in the header to keep
-    // the opus headers out of the include surface; we follow, but
-    // wrap in unique_ptr<void, FarganDeleter> per CLAUDE.md's
-    // "no raw new/delete" rule. RAII handles teardown in stop().
-    auto* fargan = new FARGANState;
-    fargan_init(fargan);
-    m_fargan.reset(fargan);
-    m_farganWarmedUp = false;
 
     // From AetherSDR src/core/RADEEngine.cpp:58-61 [@0cd4559] plus
     // NereusSDR-architectural addition m_down24to8Q.
@@ -464,13 +452,8 @@ void RadeChannel::stop()
         return;
     }
 
-    if (m_lpcnetEnc) {
-        lpcnet_encoder_destroy(m_lpcnetEnc);
-        m_lpcnetEnc = nullptr;
-    }
-    // RAII: unique_ptr<void, FarganDeleter> handles deletion of the
-    // FARGANState through the cpp-scope deleter.
-    m_fargan.reset();
+    m_decoder.reset();
+    m_encoder.reset();
     if (m_rade) {
         rade_close(m_rade);
         m_rade = nullptr;
@@ -493,7 +476,6 @@ void RadeChannel::stop()
     m_metricsSent = false;
     m_active = false;
     m_synced = false;
-    m_farganWarmedUp = false;
     m_radeRxCallCount = 0;
     m_radeTxCallCount = 0;
     m_endOfOverQueued = false;
@@ -690,10 +672,10 @@ QByteArray RadeChannel::decodeRxBlock(const QByteArray& iqSamples)
                 .arg(iqSamples.size())
                 .arg(m_active.load())
                 .arg(m_rade != nullptr)
-                .arg(m_fargan != nullptr);
+                .arg(m_decoder != nullptr);
         ++s_rxProcessIqCount;
     }
-    if (!m_active || !m_rade || !m_fargan) {
+    if (!m_active || !m_rade || !m_decoder) {
         return QByteArray();
     }
 #ifdef NEREUS_BUILD_TESTS
@@ -709,8 +691,6 @@ QByteArray RadeChannel::decodeRxBlock(const QByteArray& iqSamples)
     }
 #endif
 
-    auto* fargan = static_cast<FARGANState*>(m_fargan.get());
-
     // Step 1: deinterleave 24 kHz interleaved I/Q float input.
     // The QByteArray holds an integer number of (I, Q) float pairs.
     const int kStereoFrameBytes = 2 * static_cast<int>(sizeof(float));
@@ -724,8 +704,14 @@ QByteArray RadeChannel::decodeRxBlock(const QByteArray& iqSamples)
     {
         const auto* src = reinterpret_cast<const float*>(iqSamples.constData());
         for (int i = 0; i < nFrames; ++i) {
-            iLeg[i] = src[2 * i];
-            qLeg[i] = src[2 * i + 1];
+            // Keep a bad pair out of both resamplers' history without
+            // dropping time or changing the gain of other samples.
+            const float inPhase = src[2 * i];
+            const float quadrature = src[2 * i + 1];
+            if (std::isfinite(inPhase) && std::isfinite(quadrature)) {
+                iLeg[i] = inPhase;
+                qLeg[i] = quadrature;
+            }
         }
     }
 
@@ -782,7 +768,7 @@ QByteArray RadeChannel::decodeRxBlock(const QByteArray& iqSamples)
         std::vector<float> eoo_out(n_eoo_bits);
 
         auto* rx_in = reinterpret_cast<RADE_COMP*>(m_rxAccum.data());
-        // From rade_c src/rade_api.c:216-229 [@79e3374]: both modes
+        // From rade_c src/rade_api.c:214-227 [@aae32b9]: both modes
         // report EOO, but only V1 accepts a text buffer.
         const int n_out = rade_rx(m_rade, features_out.data(), &has_eoo,
                                   n_eoo_bits > 0 ? eoo_out.data() : nullptr, rx_in);
@@ -796,7 +782,7 @@ QByteArray RadeChannel::decodeRxBlock(const QByteArray& iqSamples)
         // goes to the text channel (rade_text_rx there, RadeText here).
         if (has_eoo) {
             // Handle RX of bits from EOO.  [original inline comment from RADEReceiveStep.cpp:238]
-            // From rade_c src/rade_api.h:149-174 [@79e3374]: V2 EOO
+            // From rade_c src/rade_api.h:138-159 [@aae32b9]: V2 EOO
             // has no V1 callsign bits; streaming text is not integrated.
             if (m_version == Version::V1 && n_eoo_bits > 0) {
                 m_textChannel->processRxEooBits(eoo_out.data(), n_eoo_bits);
@@ -813,26 +799,16 @@ QByteArray RadeChannel::decodeRxBlock(const QByteArray& iqSamples)
         }
 
         while (m_rxFeatAccum.size() >=
-               qsizetype(sizeof(float) * NB_TOTAL_FEATURES)) {
-            // FARGAN warmup: feed zeros once on first frame so the
-            // recurrent state initialises. From AetherSDR
-            // src/core/RADEEngine.cpp:247-254 [@0cd4559].
-            if (!m_farganWarmedUp) {
-                float zeros[320] = {0};
-                float warmup_features[5 * NB_TOTAL_FEATURES] = {0};
-                fargan_cont(fargan, zeros, warmup_features);
-                m_farganWarmedUp = true;
-            }
-
+               qsizetype(sizeof(float) * RADE_SPEECH_NB_FEATURES)) {
             const float* feat =
                 reinterpret_cast<const float*>(m_rxFeatAccum.constData());
-            float fpcm[LPCNET_FRAME_SIZE];
-            fargan_synthesize(fargan, fpcm, feat);
+            float fpcm[RADE_SPEECH_FRAME_SAMPLES];
+            rade_speech_dec_frame(m_decoder.get(), feat, fpcm);
 
             speech16k.append(reinterpret_cast<const char*>(fpcm),
-                             LPCNET_FRAME_SIZE * sizeof(float));
+                             RADE_SPEECH_FRAME_SAMPLES * sizeof(float));
 
-            m_rxFeatAccum.remove(0, sizeof(float) * NB_TOTAL_FEATURES);
+            m_rxFeatAccum.remove(0, sizeof(float) * RADE_SPEECH_NB_FEATURES);
         }
 
         nin = rade_nin(m_rade);
@@ -1009,7 +985,7 @@ void RadeChannel::txEncode(const QByteArray& speechSamples)
     // BENCH DEBUG: one-shot first-receive log + gate-rejection trace so
     // we can see (a) whether the queued radeMicBlockReady is reaching
     // txEncode at all, and (b) why it might bail out (m_active /
-    // m_rade / m_lpcnetEnc null after start()).
+    // m_rade / m_encoder null after start()).
     static int s_txEncodeFirstLogged = 0;
     if (s_txEncodeFirstLogged < 3) {
         qCInfo(lcRade)
@@ -1017,11 +993,11 @@ void RadeChannel::txEncode(const QByteArray& speechSamples)
             << "bytes=" << speechSamples.size()
             << "active=" << m_active.load()
             << "rade=" << (m_rade != nullptr)
-            << "lpcnet=" << (m_lpcnetEnc != nullptr);
+            << "lpcnet=" << (m_encoder != nullptr);
         ++s_txEncodeFirstLogged;
     }
 
-    if (!m_active || !m_rade || !m_lpcnetEnc) {
+    if (!m_active || !m_rade || !m_encoder) {
         m_txHeld.clear();
         return;
     }
@@ -1051,7 +1027,7 @@ void RadeChannel::txEncode(const QByteArray& speechSamples)
 // go first.
 void RadeChannel::encodeSpeechLocked(std::vector<QByteArray>& modemOut)
 {
-    if (!m_rade || !m_lpcnetEnc || !m_up8to24) {
+    if (!m_rade || !m_encoder || !m_up8to24) {
         m_txHeld.clear();
         return;
     }
@@ -1064,27 +1040,20 @@ void RadeChannel::encodeSpeechLocked(std::vector<QByteArray>& modemOut)
     // samples at 16 kHz). From AetherSDR src/core/RADEEngine.cpp
     // :154-170 [@0cd4559].
     while (static_cast<qsizetype>(m_txAccum.size() / sizeof(int16_t)) >=
-           qsizetype(LPCNET_FRAME_SIZE)) {
+           qsizetype(RADE_SPEECH_FRAME_SAMPLES)) {
         QByteArray sampleArray =
-            m_txAccum.left(LPCNET_FRAME_SIZE * sizeof(int16_t));
+            m_txAccum.left(RADE_SPEECH_FRAME_SAMPLES * sizeof(int16_t));
         const int16_t* samples =
             reinterpret_cast<const int16_t*>(sampleArray.constData());
         m_txAccum.remove(0, sampleArray.size());
 
-        // Extract features for one 10 ms frame. The opus header
-        // declares the pcm argument as const opus_int16*, but
-        // AetherSDR casts away const for historical reasons; we
-        // mirror that cast to stay byte-for-byte compatible.
-        float features[NB_TOTAL_FEATURES];
-        lpcnet_compute_single_frame_features(
-            m_lpcnetEnc,
-            const_cast<int16_t*>(samples),
-            features,
-            0 /*arch=auto*/);
+        // From rade_c src/rade_speech.h:80-86,112-114 [@aae32b9].
+        float features[RADE_SPEECH_NB_FEATURES];
+        rade_speech_enc_frame(m_encoder.get(), samples, features);
 
         // Accumulate NB_TOTAL_FEATURES floats per frame.
         m_txFeatAccum.append(reinterpret_cast<const char*>(features),
-                             NB_TOTAL_FEATURES * sizeof(float));
+                             RADE_SPEECH_NB_FEATURES * sizeof(float));
 
         // Step 3: drain rade_n_features_in_out-sized chunks.
         // From AetherSDR src/core/RADEEngine.cpp:172-193 [@0cd4559].
@@ -1147,6 +1116,11 @@ void RadeChannel::dropTxAudio()
 {
     std::lock_guard<std::mutex> lock(m_codecMutex);  // RADE threads
     m_txAccum.clear();
+    // Start the next over without speech history from this microphone.
+    // From rade_c src/rade_speech.h:108-109 [@aae32b9].
+    if (m_encoder) {
+        rade_speech_enc_reset(m_encoder.get());
+    }
     m_txHeld.clear();  // RADE threads review: same thread as txEncode
     m_txFeatAccum.clear();
     m_radeTxCallCount = 0;
@@ -1244,7 +1218,7 @@ RadeChannel::EndOfOverRun RadeChannel::runPendingEndOfOver()
         // FreeDV leaves it in its FIFO.
         encodeSpeechLocked(modemOut);
 
-        // From rade_c src/rade_api.h:149-163 [@79e3374]: only V1 has
+        // From rade_c src/rade_api.h:138-159 [@aae32b9]: only V1 has
         // EOO text bits. V2 still sends rade_tx_eoo below.
         if (m_version == Version::V1 && rade_n_eoo_bits(m_rade) > 0) {
             m_textChannel->setOurCallsign(callsign);
