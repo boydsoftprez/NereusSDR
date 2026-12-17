@@ -68,6 +68,8 @@
 #ifndef NEREUSSDR_CORE_FREEDV_RADE_REPORTER_BRIDGE_H
 #define NEREUSSDR_CORE_FREEDV_RADE_REPORTER_BRIDGE_H
 
+#include "core/NereusCoreExport.h"
+
 #include <QHash>
 #include <QObject>
 #include <QString>
@@ -81,7 +83,7 @@ namespace NereusSDR {
 class FreeDVReporterClient;
 class PskReporterClient;
 
-class FreeDVRadeReporterBridge : public QObject
+class NEREUS_CORE_EXPORT FreeDVRadeReporterBridge : public QObject
 {
     Q_OBJECT
 public:
