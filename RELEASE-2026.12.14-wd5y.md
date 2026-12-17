@@ -39,11 +39,15 @@ Boyd's newest upstream branch, keeping every WD5Y addition.
   text and background panels can be moved and resized separately in the
   WaveNode face. Text is fitted to its own item box (single line, centred)
   instead of scaling with the pallet width. Patch groups `0003`/`0010`.
-- **Width anchor (fixed) for strip pallets.** A pallet in the Top or Bottom
-  edge strip can keep a fixed width while the other pallets in the strip
+- **Width anchor (fixed) for strip pallets and horizontal groups.** A pallet
+  in the Top or Bottom edge strip, or a child of a horizontal group pallet
+  such as **Main Panel 2**, can keep a fixed width while the other pallets
   flex. Set from the pallet's right-click menu (**Anchor width (fixed)**) or
   the same checkbox in Container Settings; saved per container as
-  `anchorWidthPx`. Patch group `0002`.
+  `anchorWidthPx`. Right-click the group pallet (or any child) for **Anchor
+  widths of all pallets** / **Release all pallet anchors**, which fixes every
+  pallet of Main Panel 2 at its current width in one step. Patch group
+  `0002`.
 - **Add or delete WaveNode items.** The WaveNode right-click menu (face or
   container) has **Add or delete items…**. The window adds a text row,
   numeric reading, round meter, control button, spacer or background panel

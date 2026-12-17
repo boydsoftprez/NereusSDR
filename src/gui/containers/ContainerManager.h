@@ -277,6 +277,9 @@ public:
     // Group "Allow AmpView": ensure an AmpView helper container is a child of
     // the group (create it when needed), or release it when turned off.
     void setGroupAmpView(const QString& groupId, bool allow);
+    // WD5Y overlay: anchor every child pallet of a horizontal group at its
+    // current width (on), or clear their width anchors (off).
+    void setGroupWidthAnchored(const QString& containerId, bool on);
     // Universal locks, reachable from Containers > Locks.
     void setAllContainerLocks(bool locked);
     void setAllItemLocks(bool locked);

@@ -942,6 +942,16 @@ void ContainerWidget::addGroupMenu(QMenu& menu)
         }
     }
     if (!m_groupChildren.isEmpty()) {
+        if (m_groupHorizontal) {
+            // WD5Y overlay: anchor every pallet of a horizontal group (Main
+            // Panel 2) at its current width, or release them all again.
+            menu.addSeparator();
+            menu.addAction(tr("Anchor widths of all pallets"), this,
+                           [this] { emit groupWidthAnchorRequested(true); });
+            menu.addAction(tr("Release all pallet anchors"), this,
+                           [this] { emit groupWidthAnchorRequested(false); });
+            menu.addSeparator();
+        }
         auto* pop = menu.addMenu(tr("Pop Out Panel"));
         pop->setToolTip(tr("Pop a child out of this group into a floating window."));
         for (const auto& child : m_groupChildren) {
@@ -1124,21 +1134,28 @@ void ContainerWidget::contextMenuEvent(QContextMenuEvent *event)
         menu.addAction(isFloating() ? tr("Return") : tr("Pop Out"), this, [this] { m_btnFloat->click(); });
     }
     menu.addAction(tr("Container Settingsâ€¦"), this, [this] { emit settingsRequested(); });
-    // WD5Y overlay: pin this pallet's width in a Top/Bottom strip. QSplitter
-    // keeps a child whose minimum and maximum are equal, so the other pallets
-    // take up a divider drag and this one holds its width. ContainerManager
-    // saves the width in the workspace as config "anchorWidthPx".
-    if (isPanelDocked()
-        && (m_dockEdge == DockEdge::Top || m_dockEdge == DockEdge::Bottom)) {
+    // WD5Y overlay: pin this pallet's width in a Top/Bottom strip or in a
+    // horizontal group pallet (Main Panel 2 and the like). QSplitter keeps a
+    // child whose minimum and maximum are equal, so the other pallets take up
+    // a divider drag and this one holds its width. ContainerManager saves the
+    // width in the workspace as config "anchorWidthPx".
+    if (isWidthAnchorAvailable()) {
         QAction* anchor = menu.addAction(tr("Anchor width (fixed)"));
         anchor->setCheckable(true);
         anchor->setChecked(isWidthAnchored());
         anchor->setToolTip(
-            tr("Keep this pallet's width; the other pallets in the strip resize to fit."));
+            tr("Keep this pallet's width; the other pallets in the strip or group resize to fit."));
         connect(anchor, &QAction::triggered, this, [this](bool on) {
             setWidthAnchored(on);
             emit widthAnchorRequested(isWidthAnchored());
         });
+        if (m_widthAnchorAlongGroup) {
+            // WD5Y overlay: one step for every pallet of this horizontal group.
+            menu.addAction(tr("Anchor widths of all pallets in this group"), this,
+                           [this] { emit groupWidthAnchorRequested(true); });
+            menu.addAction(tr("Release all pallet anchors in this group"), this,
+                           [this] { emit groupWidthAnchorRequested(false); });
+        }
     }
     if (m_helperKind == QLatin1String("helper.wavenode")) {
         auto* meters = menu.addMenu(tr("WaveNode meters"));
@@ -1264,13 +1281,31 @@ void ContainerWidget::setContentMinimumWidth(int width)
 // pallet at its width while a divider drag resizes the other pallets.
 // Left/Right strips are vertical (their width is the strip thickness), so the
 // anchor is offered only where width is the along-strip extent.
-void ContainerWidget::applyWidthSizing()
+bool ContainerWidget::isWidthAnchorAvailable() const
 {
+    // WD5Y overlay: an anchor fixes the width along the strip or group axis.
+    // That is a Top/Bottom edge strip, or a child of a horizontal group
+    // pallet such as Main Panel 2.
     const bool alongStrip = isPanelDocked()
         && (m_dockEdge == DockEdge::Top || m_dockEdge == DockEdge::Bottom);
-    int floor = qMax(kMinContainerWidth, m_contentMinimumWidth);
+    return alongStrip || m_widthAnchorAlongGroup;
+}
+
+void ContainerWidget::setWidthAnchorAlongGroup(bool on)
+{
+    if (m_widthAnchorAlongGroup == on) { return; }
+    m_widthAnchorAlongGroup = on;
+    applyWidthSizing();
+}
+
+void ContainerWidget::applyWidthSizing()
+{
+    const bool anchorAllowed = isWidthAnchorAvailable();
+    // WD5Y overlay: a horizontal group child may be narrowed to the group's
+    // 120 px floor; strips and other modes keep the 260 px floor.
+    int floor = qMax(m_widthAnchorAlongGroup ? 120 : kMinContainerWidth, m_contentMinimumWidth);
     floor = qMax(floor, property("userMinWidth").toInt());
-    if (alongStrip && m_anchorWidthPx > 0) {
+    if (anchorAllowed && m_anchorWidthPx > 0) {
         if (m_anchorWidthPx < floor) {
             m_anchorWidthPx = floor;
         }
@@ -1314,7 +1349,7 @@ void ContainerWidget::setWidthAnchored(bool on)
         return;
     }
     // Capture the width the operator sees now as the fixed width.
-    setAnchorWidthPx(qMax(kMinContainerWidth, width()));
+    setAnchorWidthPx(qMax(m_widthAnchorAlongGroup ? 120 : kMinContainerWidth, width()));
 }
 // --- end WD5Y overlay: width anchor ---------------------------------------
 

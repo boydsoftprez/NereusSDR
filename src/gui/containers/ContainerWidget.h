@@ -388,6 +388,12 @@ public:
     void setAnchorWidthPx(int px);
     // Capture the current width (on) or clear the anchor (off).
     void setWidthAnchored(bool on);
+    // WD5Y: the anchor holds in a Top/Bottom strip or for a child of a
+    // horizontal group pallet (Main Panel 2 and the like). ContainerManager
+    // sets the group member on reconcile.
+    bool isWidthAnchorAvailable() const;
+    bool isWidthAnchorInEffect() const { return isWidthAnchorAvailable() && m_anchorWidthPx > 0; }
+    void setWidthAnchorAlongGroup(bool on);
 
     // --- Container Properties ---
     QColor backgroundColor() const {return m_backgroundColor;}
@@ -544,6 +550,9 @@ public:
     void setGroupTargets(const QList<QPair<QString, QString>>& targets);
     // The group host's children (id, name), for the "Pop Out Panel" submenu.
     void setGroupChildren(const QList<QPair<QString, QString>>& children);
+    // WD5Y overlay: whether this group pallet lays its children out
+    // horizontally (so their width is the along-group extent and can anchor).
+    void setGroupHorizontal(bool horizontal) { m_groupHorizontal = horizontal; }
     // Actions the embedded content's own menu can offer (AmpView's chart).
     void requestFloat();
     void requestSettings();
@@ -666,6 +675,9 @@ signals:
     // WD5Y overlay: the container menu asks for the WaveNode items window
     // (add from the catalog / delete items on the WaveNode face).
     void waveNodeItemsRequested();
+    // WD5Y overlay: anchor (on) every pallet of this horizontal group at its
+    // current width, or release (off) all of their width anchors.
+    void groupWidthAnchorRequested(bool on);
     // WD5Y overlay: the width anchor was pinned or cleared from the
     // container menu. The manager saves anchorWidthPx in the workspace.
     void widthAnchorRequested(bool on);
@@ -781,7 +793,9 @@ private:
     QString m_id;
     int m_rxSource{1};
     int m_contentMinimumWidth{0};
-    int m_anchorWidthPx{0};           // WD5Y overlay: fixed width in a strip
+    int m_anchorWidthPx{0};           // WD5Y overlay: fixed width in a strip / horizontal group
+    bool m_widthAnchorAlongGroup{false}; // WD5Y overlay: child of a horizontal group pallet
+    bool m_groupHorizontal{false};    // WD5Y overlay: this pallet is a horizontal group
     int m_frameInset{0};              // border width the content is held inside
     bool m_freeSizing{false};
     bool m_edgeMovesOffered{true};

@@ -65,12 +65,19 @@ Every changed file belongs to exactly one group; the series applies in order.
   deletes items that are on the face. A deleted readout stays deleted on
   rebuild.
 
-- **Width anchor (WD5Y):** `ContainerWidget.*`, `ContainerManager.*` and
-  `ContainerSettingsDialog.*` are all in group `0002`. The container menu's
-  **Anchor width (fixed)** (and the same checkbox in Container Settings) pins a
-  Top/Bottom strip pallet's width with min = max, so a divider drag or a window
-  resize leaves that pallet fixed and the other pallets flex. The width is
-  stored per container as config `anchorWidthPx`; 0 (or absent) means flex.
+- **Width anchor (WD5Y):** `ContainerWidget.*`, `ContainerManager.*`,
+  `ContainerSettingsDialog.*` and `GroupContainerHost.cpp` are all in group
+  `0002`. The container menu's **Anchor width (fixed)** (and the same
+  checkbox in Container Settings) pins a Top/Bottom strip pallet's width, or
+  a child of a horizontal group pallet (Main Panel 2), with min = max, so a
+  divider drag or a window resize leaves that pallet fixed and the other
+  pallets flex. The width is stored per container as config `anchorWidthPx`;
+  0 (or absent) means flex. On a horizontal group the group menu (and each
+  child's menu) also offers **Anchor widths of all pallets** (capture every
+  child's current width) and **Release all pallet anchors**. The group
+  splitter (`GroupContainerHost`) keeps anchored children at their width and
+  shares the remaining width among the flexible ones, scrolling when even
+  their 120 px floors do not fit.
 
 - 0001 also carries the MSI documentation staging (`build-msi.ps1`), the
   release notes and the version bump to 2026.12.14.

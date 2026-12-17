@@ -2495,6 +2495,18 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             c->setProperty("userMinWidth", cfgMinW);
             c->setProperty("userMinHeight", cfgMinH);
             c->setProperty("userMinFree", cfgMinFree);
+            // WD5Y overlay: the width anchor also holds for a pallet inside a
+            // horizontal group (Main Panel 2 and the like): its width is the
+            // along-group extent there.
+            bool horizontalGroupChild = false;
+            if (!d.groupParentId.isEmpty()) {
+                for (const ContainerDocument& parent : document.containers) {
+                    if (parent.id == d.groupParentId) {
+                        horizontalGroupChild = parent.groupLayout == QLatin1String("horizontal");
+                        break;
+                    }
+                }
+            }
             if (!isGroupHost(d)) {
                 // A single container has no group host to apply its floor, so
                 // the manager raises the pallet's own minimum. Never LOWER it
@@ -2510,8 +2522,10 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
                 // WD5Y overlay: an anchored pallet sets min = max itself and
                 // already raises that fixed width to the content floor, so a
                 // plain minimum raise here would fight its maximum.
-                const bool anchoredHere = c->isWidthAnchored() && c->isPanelDocked()
-                    && (c->dockEdge() == DockEdge::Top || c->dockEdge() == DockEdge::Bottom);
+                const bool anchoredHere = d.config.value(QStringLiteral("anchorWidthPx")).toInt(0) > 0
+                    && (horizontalGroupChild
+                        || (d.dockMode == DockMode::PanelDocked
+                            && (d.edge == DockEdge::Top || d.edge == DockEdge::Bottom)));
                 if (!anchoredHere && c->minimumWidth() < wantedFloor) {
                     c->setMinimumWidth(wantedFloor);
                 }
@@ -2553,8 +2567,10 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             c->setBorder(d.config.value(QLatin1String(ContainerWidget::kBorderConfigKey)).toBool(false));
             c->setBorderColor(QColor(d.config.value("borderColor").toString())); c->setNoControls(d.config.value("noControls").toBool(false));
             c->setPinOnTop(d.config.value("pinOnTop").toBool(false));
-            // WD5Y overlay: fixed width in a Top/Bottom strip (0 = flex).
-            // Applied after setDockEdge, because only those strips can anchor.
+            // WD5Y overlay: fixed width in a Top/Bottom strip or a horizontal
+            // group (0 = flex). Applied after setDockEdge / setDockMode, and
+            // after the group membership is known.
+            c->setWidthAnchorAlongGroup(horizontalGroupChild);
             c->setAnchorWidthPx(d.config.value(QStringLiteral("anchorWidthPx")).toInt(0));
             c->endStyleBatch();
         }
@@ -3269,6 +3285,9 @@ void ContainerManager::layoutGroupHosts(const WorkspaceDocument& document)
             }
         }
         c->setGroupChildren(groupChildren);
+        // WD5Y overlay: the group's horizontal layout decides whether its
+        // children can anchor their width.
+        c->setGroupHorizontal(d.groupLayout == QLatin1String("horizontal"));
         gh->setContainers(children);
         // Restore the operator's split for this pallet from the last save.
         // The values are pixel weights and refit() rescales them to the
@@ -3384,6 +3403,46 @@ void ContainerManager::setGroupAmpView(const QString& groupId, bool allow)
     if (document != m_store->snapshot()) {
         commitWorkspace(document, document.revision);
     }
+}
+
+void ContainerManager::setGroupWidthAnchored(const QString& containerId, bool on)
+{
+    // WD5Y overlay: every child pallet of a horizontal group (Main Panel 2 and
+    // the like) can hold a fixed width. "Anchor widths of all pallets" takes
+    // each child's current on-screen width; "Release all" clears the anchors
+    // so the row flexes again. The group or any of its children may ask.
+    if (!m_store || m_reconciling) { return; }
+    WorkspaceDocument document = m_store->snapshot();
+    QString groupId;
+    for (const ContainerDocument& c : document.containers) {
+        if (c.id != containerId) { continue; }
+        groupId = c.groupLayout == QLatin1String("horizontal") ? c.id : c.groupParentId;
+        break;
+    }
+    if (groupId.isEmpty()) { return; }
+    bool horizontal = false;
+    for (const ContainerDocument& c : document.containers) {
+        if (c.id == groupId) {
+            horizontal = c.groupLayout == QLatin1String("horizontal");
+            break;
+        }
+    }
+    if (!horizontal) { return; }
+    bool changed = false;
+    for (ContainerDocument& c : document.containers) {
+        if (c.groupParentId != groupId) { continue; }
+        const QString key = QStringLiteral("anchorWidthPx");
+        if (on) {
+            ContainerWidget* w = container(c.id);
+            const int px = (w && w->isVisible()) ? w->width() : 0;
+            if (px <= 0) { continue; }
+            if (c.config.value(key).toInt(0) != px) { c.config[key] = px; changed = true; }
+        } else if (c.config.contains(key)) {
+            c.config.remove(key);
+            changed = true;
+        }
+    }
+    if (changed) { commitWorkspace(document, document.revision); }
 }
 
 void ContainerManager::setAllContainerLocks(bool locked)
@@ -4440,6 +4499,10 @@ void ContainerManager::wireContainer(ContainerWidget* container)
             applet->showItemsDialog(container);
         }
     });
+    // WD5Y overlay: anchor all pallets of a horizontal group (Main Panel 2),
+    // or release them, from the group or one of its child pallets.
+    connect(container, &ContainerWidget::groupWidthAnchorRequested, this,
+            [this, id = container->id()](bool on) { setGroupWidthAnchored(id, on); });
     connect(container, &ContainerWidget::helperArrangeRequested, this,
             [this, container](bool on) {
         if (!container) { return; }

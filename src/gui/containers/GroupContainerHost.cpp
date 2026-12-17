@@ -20,6 +20,22 @@
 
 namespace NereusSDR {
 
+namespace {
+// WD5Y overlay: an anchored pallet in a horizontal group keeps its fixed
+// width (ContainerWidget sets min = max); the other pallets take up the rest.
+bool isAnchoredChild(QWidget* w)
+{
+    const auto* c = qobject_cast<const ContainerWidget*>(w);
+    return c != nullptr && c->isWidthAnchorInEffect();
+}
+
+int anchoredWidth(QWidget* w)
+{
+    const auto* c = qobject_cast<const ContainerWidget*>(w);
+    return c != nullptr ? qMax(120, c->anchorWidthPx()) : 0;
+}
+} // namespace
+
 GroupContainerHost::GroupContainerHost(QWidget* parent)
     : QWidget(parent)
 {
@@ -157,6 +173,13 @@ void GroupContainerHost::setContainers(const QList<QWidget*>& widgets)
                 w->setMinimumHeight(qMax(baseH, qMax(qRound(naturalH * 0.30),
                                                          qMax(w->minimumSizeHint().height(),
                                                               w->property("groupMinHeight").toInt()))));
+            } else if (isAnchoredChild(w)) {
+                // WD5Y overlay: an anchored pallet keeps its fixed width
+                // (min = max); the other pallets share what is left.
+                const int fixed = anchoredWidth(w);
+                w->setMinimumWidth(fixed);
+                w->setMaximumWidth(fixed);
+                w->setMinimumHeight(w->property("groupMinHeight").toInt());
             } else {
                 // Horizontal fill: each child shrinks toward the 120 px floor
                 // and its content fills the child (sets Fill Height below), so
@@ -175,6 +198,10 @@ void GroupContainerHost::setContainers(const QList<QWidget*>& widgets)
             // shrink to the tier (otherwise its scrollbar is clipped).
             if (m_splitter->orientation() == Qt::Vertical) {
                 w->setMinimumHeight(0);
+            } else if (isAnchoredChild(w)) {
+                const int fixed = anchoredWidth(w);
+                w->setMinimumWidth(fixed);
+                w->setMaximumWidth(fixed);
             } else {
                 w->setMinimumWidth(0);
             }
@@ -462,37 +489,73 @@ void GroupContainerHost::refit()
             stretchTotal += base.at(i);
         }
     }
+    // WD5Y overlay: anchored children of a horizontal group keep their fixed
+    // width; the strip/group overflow test counts them at that width.
+    QList<bool> anchored;
+    int anchoredSum = 0;
+    int flexCount = 0;
+    for (int i = 0; i < m_splitter->count(); ++i) {
+        QWidget* w = m_splitter->widget(i);
+        const bool fixed = w != nullptr && isAnchoredChild(w);
+        anchored.append(fixed);
+        if (fixed) { anchoredSum += anchoredWidth(w); }
+        else { ++flexCount; }
+    }
     const int extra = viewport - (total + handles);
-    const bool alongOverflow = !single && (total + handles > viewport);
+    const bool horizontalChildren = !vertical && !single;
+    const bool alongOverflow = !single
+        && (horizontalChildren ? (anchoredSum + 120 * flexCount + handles > viewport)
+                               : (total + handles > viewport));
     updateOverflowFlag(alongOverflow || (crossMin > crossViewport));
     int bodyW = vertical ? qMax(viewportW, crossMin) : (total + handles);
     int bodyH = vertical ? (total + handles) : qMax(viewportH, crossMin);
     QList<int> targets;
     if (single) {
         // One panel is the pallet: it fills, and its own Fill handles its
-        // content (as Main Panel 1 did before it became a group).
-        bodyW = vertical ? qMax(viewportW, crossMin) : viewportW;
-        bodyH = vertical ? viewportH : qMax(viewportH, crossMin);
-        targets.append(vertical ? bodyH : bodyW);
+        // content (as Main Panel 1 did before it became a group). An anchored
+        // single pallet of a horizontal group keeps its fixed width instead.
+        if (!vertical && isAnchoredChild(m_splitter->widget(0))) {
+            const int fixed = anchoredWidth(m_splitter->widget(0));
+            bodyW = qMax(viewportW, fixed);
+            bodyH = qMax(viewportH, crossMin);
+            targets.append(fixed);
+        } else {
+            bodyW = vertical ? qMax(viewportW, crossMin) : viewportW;
+            bodyH = vertical ? viewportH : qMax(viewportH, crossMin);
+            targets.append(vertical ? bodyH : bodyW);
+        }
     } else if (!vertical) {
-        // Horizontal pallet: the children always fill the width, scaling
-        // toward the 120 px floor, and the body height follows the pallet so
-        // their heights scale with it. crossMin is only the small grip floor,
-        // so this scales instead of scrolling.
-        bodyW = viewportW;
+        // Horizontal pallet: flexible children fill the width, scaling toward
+        // the 120 px floor; anchored children keep their fixed width and the
+        // rest share what is left. The body height follows the pallet so their
+        // heights scale with it. crossMin is only the small grip floor, so
+        // this scales instead of scrolling unless even the floors do not fit.
         bodyH = qMax(viewportH, crossMin);
         const int available = qMax(1, viewportW - handles);
-        const double ratio = total > 0 ? double(available) / total : 1.0;
-        int sum = 0;
+        int flexBase = 0;
         for (int i = 0; i < base.size(); ++i) {
+            if (!anchored.at(i)) { flexBase += base.at(i); }
+        }
+        const int flexAvailable = qMax(120 * flexCount, available - anchoredSum);
+        const double ratio = flexBase > 0 ? double(flexAvailable) / flexBase : 1.0;
+        int sum = 0;
+        int lastFlexible = -1;
+        for (int i = 0; i < base.size(); ++i) {
+            if (anchored.at(i)) {
+                targets.append(anchoredWidth(m_splitter->widget(i)));
+                continue;
+            }
             const int target = qMax(120, qRound(base.at(i) * ratio));
             targets.append(target);
             sum += target;
+            lastFlexible = i;
         }
-        if (!targets.isEmpty()) {
-            const int last = targets.size() - 1;
-            targets[last] = qMax(120, targets.at(last) + available - sum);
+        if (lastFlexible >= 0) {
+            targets[lastFlexible] = qMax(120, targets.at(lastFlexible) + flexAvailable - sum);
         }
+        int targetTotal = 0;
+        for (int value : targets) { targetTotal += value; }
+        bodyW = qMax(viewportW, targetTotal + handles);
     } else if (extra > 0 && stretchTotal > 0) {
         // Fill the pallet by growing only the panels that can stretch
         // without distorting (single-face meters, applet stacks). A
@@ -576,17 +639,33 @@ void GroupContainerHost::redistribute()
         m_manual = true;
         return;
     }
+    // WD5Y overlay: anchored children hold their fixed width and are left out
+    // of the share-out; the flexible children take up the rest.
+    QList<bool> anchored;
+    int anchoredTotal = 0;
+    for (int i = 0; i < sizes.size(); ++i) {
+        QWidget* w = m_splitter->widget(i);
+        const bool fixed = w != nullptr && isAnchoredChild(w);
+        anchored.append(fixed);
+        if (fixed) { anchoredTotal += sizes.at(i); }
+    }
+    if (anchored.value(pinned, false)) {
+        m_lastSizes = sizes;
+        m_userExtents = sizes;
+        m_manual = true;
+        return;
+    }
     int total = 0;
     for (int value : sizes) {
         total += value;
     }
     int otherSum = 0;
     for (int i = 0; i < m_lastSizes.size(); ++i) {
-        if (i != pinned) {
+        if (i != pinned && !anchored.value(i, false)) {
             otherSum += m_lastSizes.at(i);
         }
     }
-    const int remaining = total - sizes.at(pinned);
+    const int remaining = total - sizes.at(pinned) - anchoredTotal;
     if (otherSum <= 0 || remaining <= 0) {
         m_lastSizes = sizes;
         m_userExtents = sizes;
@@ -601,6 +680,10 @@ void GroupContainerHost::redistribute()
         if (i == pinned) {
             continue;
         }
+        if (anchored.value(i, false)) {
+            targets[i] = sizes.at(i);
+            continue;
+        }
         running += double(m_lastSizes.at(i)) * remaining / otherSum;
         int target = qRound(running) - assigned;
         target = qMax(1, target);
@@ -613,7 +696,7 @@ void GroupContainerHost::redistribute()
     }
     if (sum != total) {
         for (int i = sizes.size() - 1; i >= 0; --i) {
-            if (i != pinned) {
+            if (i != pinned && !anchored.value(i, false)) {
                 targets[i] = qMax(1, targets.at(i) + total - sum);
                 break;
             }

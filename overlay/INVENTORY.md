@@ -123,7 +123,7 @@ history. This inventory is the feature map used by the overlay.
 | Divider lock | `EdgeDockStrip.*`, `ContainerManager.*` | Lock strip dividers |
 | Container locks | `ContainerManager.*`, `ContainerWidget.*`, `MainWindow.*` | Lock all containers, all items, or both |
 | Minimum Set/Reset | `ContainerSettingsDialog.*`, `ContainerManager.*` | Orientation-aware guarded minimum, persisted |
-| Width anchor (fixed) | `ContainerWidget.*`, `ContainerManager.*`, `ContainerSettingsDialog.*` | WD5Y: one Top/Bottom strip pallet keeps a fixed width while the other pallets flex. Set from the container menu's **Anchor width (fixed)** or the same checkbox in Container Settings; saved as config `anchorWidthPx`. Patch group `0002`. |
+| Width anchor (fixed) | `ContainerWidget.*`, `ContainerManager.*`, `ContainerSettingsDialog.*`, `GroupContainerHost.cpp` | WD5Y: a Top/Bottom strip pallet or a **horizontal group pallet such as Main Panel 2** keeps a fixed width while the other pallets flex. Set from the container menu's **Anchor width (fixed)** or the same checkbox in Container Settings; saved as config `anchorWidthPx`. For Main Panel 2 and other horizontal groups: right-click the group pallet → **Anchor widths of all pallets** / **Release all pallet anchors**, or the same two actions on any child pallet. Patch group `0002`. |
 | Main-panel pallets | `ContainerManager.*`, `HelperContent.*` | Pallet arrangement, stable helper pane sizes |
 | Group fill / child widths | `ContainerManager.*` | Horizontal/vertical fill and persisted extents |
 | Memories | `FrequencyMemoryStore.*`, `MainWindow.*` | Frequency memories menu and store |
@@ -247,13 +247,21 @@ Do not remove or reword these while syncing upstream:
   keep it deleted across rebuilds (`WAVENODEFACE` option entry).
 - **Width anchor (group 0002):** `ContainerWidget::setAnchorWidthPx`,
   `ContainerWidget::setWidthAnchored`, `ContainerWidget::applyWidthSizing`,
-  `m_anchorWidthPx`, the **Anchor width (fixed)** container-menu action,
-  `widthAnchorRequested`, the `anchorWidthPx` workspace config key, and
-  `m_anchorWidthCheck` / `containerAnchorWidth` in Container Settings. A
-  Top/Bottom strip pallet with an anchor keeps min = max so QSplitter holds
+  `ContainerWidget::isWidthAnchorAvailable`,
+  `ContainerWidget::isWidthAnchorInEffect`,
+  `ContainerWidget::setWidthAnchorAlongGroup`, `m_anchorWidthPx`,
+  `m_widthAnchorAlongGroup`, the **Anchor width (fixed)** container-menu
+  action, `widthAnchorRequested`, the `anchorWidthPx` workspace config key,
+  `m_anchorWidthCheck` / `containerAnchorWidth` in Container Settings,
+  `groupWidthAnchorRequested`, `setGroupWidthAnchored`, the group menu's
+  **Anchor widths of all pallets** / **Release all pallet anchors** and the
+  `GroupContainerHost` anchored-child layout (`isAnchoredChild`,
+  `anchoredWidth`). An anchored Top/Bottom strip pallet or horizontal group
+  pallet (Main Panel 2 and the like) keeps min = max so its splitter holds
   its width and the other pallets take up the change. Do not drop the anchor
-  on reconcile or replace it with a plain minimum width; other containers must
-  stay flexible.
+  on reconcile or replace it with a plain minimum width; still keep
+  `anchorWidthPx` in `saveState` and the Container Settings draft; other
+  containers must stay flexible.
 
 ## Updating from J.J. Boyd
 

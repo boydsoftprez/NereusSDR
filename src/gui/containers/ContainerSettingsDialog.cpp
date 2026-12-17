@@ -1332,10 +1332,8 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
     m_anchorWidthCheck       = makeCheck(tr("Anchor width (fixed)"),
                                          m_container && m_container->isWidthAnchored());
     m_anchorWidthCheck->setObjectName("containerAnchorWidth");
-    m_anchorWidthCheck->setToolTip(tr("Keep this pallet's width; the other pallets in the strip resize to fit. Offered in a Top or Bottom strip."));
-    m_anchorWidthCheck->setVisible(
-        m_container && m_container->isPanelDocked()
-        && (m_container->dockEdge() == DockEdge::Top || m_container->dockEdge() == DockEdge::Bottom));
+    m_anchorWidthCheck->setToolTip(tr("Keep this pallet's width; the other pallets in the strip or horizontal group resize to fit. Offered in a Top or Bottom strip and in a horizontal group pallet such as Main Panel 2."));
+    m_anchorWidthCheck->setVisible(m_container && m_container->isWidthAnchorAvailable());
     m_hidesWhenRxNotUsedCheck = makeCheck(tr("Hide when slice not open"),
                                          m_container && m_container->containerHidesWhenRxNotUsed());
     m_noControlsCheck        = makeCheck(tr("No controls"),
@@ -3238,11 +3236,21 @@ void ContainerSettingsDialog::loadCurrentDraft()
         if(m_hidesWhenRxNotUsedCheck) { m_hidesWhenRxNotUsedCheck->setChecked(c.config.value("hidesWhenRxNotUsed").toBool()); }
         if(m_noControlsCheck) { m_noControlsCheck->setChecked(c.config.value("noControls").toBool()); }
         if(m_highlightCheck) { m_highlightCheck->setChecked(c.config.value("highlight").toBool()); }
-        // WD5Y overlay: the width anchor is offered only where a container's
-        // width runs along its strip (Top/Bottom).
+        // WD5Y overlay: the width anchor is offered where a container's width
+        // runs along its strip (Top/Bottom) or its horizontal group (Main 2).
         if(m_anchorWidthCheck) {
-            const bool eligible = c.dockMode == DockMode::PanelDocked
-                && (c.edge == DockEdge::Top || c.edge == DockEdge::Bottom);
+            bool horizontalGroupChild = false;
+            if (!c.groupParentId.isEmpty()) {
+                for (const auto& parent : m_editSession->draft().containers) {
+                    if (parent.id == c.groupParentId) {
+                        horizontalGroupChild = parent.groupLayout == QLatin1String("horizontal");
+                        break;
+                    }
+                }
+            }
+            const bool eligible = horizontalGroupChild
+                || (c.dockMode == DockMode::PanelDocked
+                    && (c.edge == DockEdge::Top || c.edge == DockEdge::Bottom));
             m_anchorWidthCheck->setVisible(eligible);
             m_anchorWidthCheck->setEnabled(eligible && !c.locked);
             m_anchorWidthCheck->setChecked(
@@ -3414,8 +3422,18 @@ void ContainerSettingsDialog::saveCurrentDraft()
             // A container not in a Top/Bottom strip keeps its saved anchor
             // for when it returns there.
             if (m_anchorWidthCheck) {
-                const bool eligible = d.dockMode == DockMode::PanelDocked
-                    && (d.edge == DockEdge::Top || d.edge == DockEdge::Bottom);
+                bool horizontalGroupChild = false;
+                if (!d.groupParentId.isEmpty()) {
+                    for (const auto& parent : document.containers) {
+                        if (parent.id == d.groupParentId) {
+                            horizontalGroupChild = parent.groupLayout == QLatin1String("horizontal");
+                            break;
+                        }
+                    }
+                }
+                const bool eligible = horizontalGroupChild
+                    || (d.dockMode == DockMode::PanelDocked
+                        && (d.edge == DockEdge::Top || d.edge == DockEdge::Bottom));
                 if (eligible) {
                     const bool anchored = m_anchorWidthCheck->isChecked();
                     int px = d.config.value(QStringLiteral("anchorWidthPx")).toInt(0);
@@ -3531,9 +3549,7 @@ void ContainerSettingsDialog::applyToContainer()
         m_container->setFillHeight(m_fillHeightCheck->isChecked());
     }
     // WD5Y overlay: the width anchor acts on the live pallet at once here.
-    if (m_anchorWidthCheck && m_container->isPanelDocked()
-        && (m_container->dockEdge() == DockEdge::Top
-            || m_container->dockEdge() == DockEdge::Bottom)) {
+    if (m_anchorWidthCheck && m_container->isWidthAnchorAvailable()) {
         m_container->setWidthAnchored(m_anchorWidthCheck->isChecked());
     }
     if (m_hidesWhenRxNotUsedCheck) {

@@ -99,6 +99,10 @@ Check-Contains "src/gui/containers/ContainerWidget.cpp" "applyWidthSizing" "cont
 Check-Contains "src/gui/containers/ContainerManager.cpp" "anchorWidthPx" "container width anchor persistence"
 Check-Contains "src/gui/containers/ContainerManager.cpp" "widthAnchorRequested" "container width anchor wiring"
 Check-Contains "src/gui/containers/ContainerSettingsDialog.cpp" "containerAnchorWidth" "Container Settings width anchor"
+Check-Contains "src/gui/containers/ContainerWidget.cpp" "setWidthAnchorAlongGroup" "horizontal group width anchor"
+Check-Contains "src/gui/containers/ContainerWidget.cpp" "Anchor widths of all pallets" "group anchor-all menu action"
+Check-Contains "src/gui/containers/ContainerManager.cpp" "setGroupWidthAnchored" "group anchor-all apply"
+Check-Contains "src/gui/containers/GroupContainerHost.cpp" "isAnchoredChild" "group splitter honours anchored children"
 
 # --- WaveNode add / delete items (WD5Y overlay) ------------------------------
 Check-Exists "src/gui/applets/WaveNodeItemsDialog.h" "WaveNode items dialog header"
@@ -168,7 +172,9 @@ if (-not $patches) {
                           "setWaveNodeExciterBlocked", "m_waveNodeExciterBlocked",
                           "setFitTextToItem", "fitSwapFont", "m_fitTextToItem",
                           "setAnchorWidthPx", "applyWidthSizing", "anchorWidthPx",
-                          "containerAnchorWidth",
+                          "containerAnchorWidth", "setWidthAnchorAlongGroup",
+                          "groupWidthAnchorRequested", "setGroupWidthAnchored",
+                          "isAnchoredChild", "Anchor widths of all pallets",
                           "WaveNodeItemsDialog", "waveNodeItemsCatalog", "waveNodeItemsMmio",
                           "addFaceEntry", "removeFaceEntry", "WAVENODEFACE",
                           "readoutsDismissed", "waveNodeItemsRequested")) {
