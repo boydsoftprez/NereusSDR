@@ -25,6 +25,7 @@
 #include <QPushButton>
 #include <QMenu>
 #include "gui/MainWindow.h"
+#include "gui/RadeAnalogMonitor.h"
 #include "fakes/MainWindowTestSettings.h"
 
 #include "gui/widgets/VfoWidget.h"
@@ -37,6 +38,61 @@ class TestModeMenuRade : public QObject {
     Q_OBJECT
 private slots:
     void initTestCase();
+    void analogRoundTrip()
+    {
+        RadioModel radio(RadioModel::Role::Remote);
+        radio.setStationRadeV2Enabled(true);
+        SliceModel slice(0, &radio);
+        RadeAnalogMonitor monitor;
+        for (const DSPMode mode : {DSPMode::RADE_U, DSPMode::RADE2_U, DSPMode::RADE_L, DSPMode::RADE2_L}) {
+            for (const double dial : {7177000.0, 14236000.0, 5354000.0}) {
+                slice.setFrequency(dial);
+                slice.setDspMode(mode);
+                const bool lower = isRadeLowerDspMode(mode);
+                slice.setFilter(lower ? -2450 : 550, lower ? -550 : 2450);
+                const int low = slice.filterLow();
+                const int high = slice.filterHigh();
+                const bool shift = !lower && dial == 7177000.0;
+                QVERIFY(monitor.toggle(&slice).isEmpty());
+                QCOMPARE(slice.frequency(), dial + (shift ? 3000.0 : 0.0));
+                QCOMPARE(slice.dspMode(), lower || shift ? DSPMode::LSB : DSPMode::USB);
+                QVERIFY(monitor.monitoring(&slice));
+                QVERIFY(monitor.toggle(&slice).isEmpty());
+                QCOMPARE(slice.dspMode(), mode);
+                QCOMPARE(slice.frequency(), dial);
+                QCOMPARE(slice.filterLow(), low);
+                QCOMPARE(slice.filterHigh(), high);
+                QVERIFY(!monitor.monitoring(&slice));
+            }
+        }
+    }
+
+    void analogGuards()
+    {
+        RadioModel radio(RadioModel::Role::Remote);
+        SliceModel slice(0, &radio);
+        RadeAnalogMonitor monitor;
+        slice.setFrequency(7177000);
+        slice.setDspMode(DSPMode::RADE_U);
+        slice.setLocked(true);
+        QVERIFY(!monitor.toggle(&slice).isEmpty());
+        slice.setLocked(false);
+        QVERIFY(radio.applyMirroredValue("transmitting", true).isEmpty());
+        QVERIFY(!monitor.toggle(&slice).isEmpty());
+        QVERIFY(radio.applyMirroredValue("transmitting", false).isEmpty());
+        QCOMPARE(slice.frequency(), 7177000.0);
+        QVERIFY(monitor.toggle(&slice).isEmpty());
+        slice.setFrequency(7181000);
+        QVERIFY(!monitor.monitoring(&slice));
+        QVERIFY(!monitor.toggle(&slice).isEmpty());
+        QCOMPARE(slice.frequency(), 7181000.0);
+        slice.setDspMode(DSPMode::RADE_U);
+        QVERIFY(monitor.toggle(&slice).isEmpty());
+        slice.setReadOnlyListener(true, QStringLiteral("Listen only"));
+        QVERIFY(!monitor.monitoring(&slice));
+        QVERIFY(!monitor.toggle(&slice).isEmpty());
+    }
+
     // VFO flag mode combo includes both RADE sidebands.
     void vfoModeComboHasRadeUpperEntry();
     void sidebandHintsMatchModes();

@@ -38,6 +38,7 @@
 // ==========================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Follow a Reporter's sideband when tuning a RADE slice.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-30: Lookup on QRZ asks the window's QRZ container
@@ -141,6 +142,7 @@
 #include <QLineEdit>
 #include <QLocale>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMenuBar>
 #include <QModelIndex>
 #include <QPainter>
@@ -355,6 +357,10 @@ public:
                 case kDistanceCol:  return s.distanceKm;
                 default:            return data(index, Qt::DisplayRole);
             }
+        }
+        // freedv-gui src/gui/dialogs/freedv_reporter.cpp:2147-2160 [@810f8ae].
+        if (role == Qt::ToolTipRole && index.column() == kFrequencyCol && s.frequencyHz) {
+            return s.sideband.isEmpty() ? tr("No sideband reported") : tr("Reported %1").arg(s.sideband);
         }
         if (role == Qt::UserRole + 1 && index.column() == kFrequencyCol) {
             // Read dial and sideband from the same row through both proxies.
@@ -2175,7 +2181,7 @@ void FreeDVReporterDialog::onRowDoubleClicked(const QModelIndex& proxyIdx) {
         return;
     }
     const QPointer<FreeDVReporterDialog> self(this);
-    const QString result = tuneStation(freqHz, freqIdx.data(Qt::UserRole + 1).toString());
+    const QString result = tuneStation(this, m_stationSlice, freqHz, freqIdx.data(Qt::UserRole + 1).toString());
     if (self) {
         m_stationTuneResult->setText(result);
         m_stationTuneResult->show();
@@ -2183,13 +2189,60 @@ void FreeDVReporterDialog::onRowDoubleClicked(const QModelIndex& proxyIdx) {
     }
 }
 
-QString FreeDVReporterDialog::tuneStation(quint64 freqHz, const QString& reportedSideband)
+// FreeDV GUI src/main.cpp:4827-4925 [@810f8ae] asks before moving.
+// One nonmodal invitation, tied to the slice where it arrived.
+void FreeDVReporterDialog::offerQsy(QWidget* window, SliceProvider provider, const QString& callsign,
+                                   quint64 hz, const QString& message, const QString& sideband,
+                                   std::function<void(const QString&)> feedback)
+{
+    const QPointer<SliceModel> slice = provider();
+    if (!window || !slice || slice->isReadOnlyListener() || callsign.isEmpty() || !hz) {
+        return;
+    }
+    const QString name = QStringLiteral("freedvIncomingQsy");
+    if (window->findChild<QMessageBox*>(name)) { return; }
+    const DSPMode mode = slice->dspMode();
+    const double dial = slice->frequency();
+    const QString detail = !isRadeDspMode(mode) ? tr("Keep the current mode")
+        : sideband == QStringLiteral("LSB") ? tr("Reported LSB")
+        : sideband == QStringLiteral("USB") ? tr("Reported USB")
+        : tr("No sideband reported, using USB");
+    auto* prompt = new QMessageBox(window);
+    prompt->setObjectName(name);
+    prompt->setAttribute(Qt::WA_DeleteOnClose);
+    prompt->setWindowTitle(tr("FreeDV Reporter"));
+    prompt->setTextFormat(Qt::PlainText);
+    prompt->setText(tr("%1 requests a move to %2 MHz on slice %3.").arg(
+        callsign, QString::number(hz / 1e6, 'f', 6), QString(slice->sliceLetter())));
+    prompt->setInformativeText(message.isEmpty() ? detail : detail + QStringLiteral("\n") + message);
+    auto* tune = prompt->addButton(tr("Change frequency"), QMessageBox::AcceptRole);
+    prompt->setDefaultButton(prompt->addButton(QMessageBox::Cancel));
+    prompt->setWindowModality(Qt::NonModal);
+    connect(prompt, &QMessageBox::buttonClicked, window, [=](QAbstractButton* button) {
+        if (button != tune) { return; }
+        if (!slice || provider() != slice || slice->frequency() != dial || slice->dspMode() != mode) {
+            feedback(tr("The slice changed. The request expired."));
+            return;
+        }
+        const QPointer<QWidget> alive(window);
+        const QString result = tuneStation(window, provider, hz, sideband);
+        if (alive) { feedback(result); }
+    });
+    connect(slice, &QObject::destroyed, prompt, &QMessageBox::reject);
+    connect(slice, &SliceModel::readOnlyListenerChanged, prompt, &QMessageBox::reject);
+    constexpr int kInvitationMs = 60'000;
+    QTimer::singleShot(kInvitationMs, prompt, &QMessageBox::reject);
+    prompt->show();
+}
+
+QString FreeDVReporterDialog::tuneStation(QObject* owner, const SliceProvider& provider,
+                                          quint64 freqHz, const QString& reportedSideband)
 {
     // See freedv/freedv-gui src/gui/dialogs/freedv_reporter.cpp:1759-1784
     // [@810f8ae]. NereusSDR follows the sideband only inside the slice's
     // current RADE waveform. A missing report uses USB on all bands
     // (USER_MANUAL.md:314 [@810f8ae]). Keep the reported dial unchanged.
-    const QPointer<SliceModel> slice = m_stationSlice();
+    const QPointer<SliceModel> slice = provider();
     auto* radio = slice ? qobject_cast<RadioModel*>(slice->parent()) : nullptr;
     if (!radio) {
         return tr("Select an active slice to tune.");
@@ -2205,7 +2258,7 @@ QString FreeDVReporterDialog::tuneStation(quint64 freqHz, const QString& reporte
     if (v2 && !radio->radeV2Enabled()) {
         return tr("This Core does not offer RADE2.");
     }
-    const QPointer<FreeDVReporterDialog> self(this);
+    const QPointer<QObject> self(owner);
     const double dial = static_cast<double>(freqHz);
     if (!qFuzzyCompare(slice->frequency(), dial)) {
         if (slice->locked()) {
@@ -2225,7 +2278,7 @@ QString FreeDVReporterDialog::tuneStation(quint64 freqHz, const QString& reporte
         return tr("%1 · Frequency only").arg(frequency);
     }
     // A frequency change can synchronously change ownership or start TX.
-    if (m_stationSlice() != slice || slice->isReadOnlyListener() || radio->isTransmitting()
+    if (provider() != slice || slice->isReadOnlyListener() || radio->isTransmitting()
         || (v2 && !radio->radeV2Enabled()) || slice->dspMode() != before) {
         return tr("%1 · Sideband change skipped").arg(frequency);
     }

@@ -35,6 +35,7 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Live FreeDV QSY requests. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-09-27: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), with AI-assisted implementation via Anthropic
 //               Claude Code.
@@ -46,6 +47,8 @@
 //               AI-assisted via Anthropic Claude Code.
 // =================================================================
 
+#include <QMessageBox>
+#include <QAbstractButton>
 #include <QtTest>
 
 #include <QAbstractItemModel>
@@ -333,6 +336,57 @@ private slots:
         QCOMPARE(reason, QStringLiteral("Enter your callsign and grid square in Spot Hub first."));
     }
 
+    void qsyInvitationsAreLiveAndNeverTuneByThemselves()
+    {
+        FakeReporterServer fake;
+        QVERIFY(fake.listen());
+        setCoreIdentity(fake.url());
+        std::unique_ptr<RadioModel> core = makeCore();
+        core->restoreStationSpotSources();
+        QTRY_VERIFY_WITH_TIMEOUT(core->freeDvReporter()->isConnected(), 5000);
+        const double originalHz = core->sliceById(0)->frequency();
+        const DSPMode originalMode = core->sliceById(0)->dspMode();
+        Session s(core.get(), m_securityDir.path(), this);
+        QSignalSpy local(core->freeDvStationModel(), &FreeDVStationModel::qsyRequestReceived);
+        QSignalSpy remote(s.window.freeDvStationModel(), &FreeDVStationModel::qsyRequestReceived);
+        QJsonObject request{{QStringLiteral("callsign"), QStringLiteral("K6AQ")},
+                            {QStringLiteral("frequency"), 7177000},
+                            {QStringLiteral("message"), QStringLiteral("Try 40 m")},
+                            {QStringLiteral("sideband"), QStringLiteral("LSB")}};
+        fake.push(QStringLiteral("qsy_request"), request);
+        QTRY_COMPARE(local.count(), 1);
+
+        QVERIFY(s.connect());
+        QCOMPARE(s.client->capabilities().stationFreedvVersion, 3);
+        RecordStream* stream = s.server->recordStreamForTest(QStringLiteral("freedvQsy"));
+        QVERIFY(stream);
+        QTRY_COMPARE(stream->subscriberCount(), 1);
+        QCOMPARE(stream->size(), 0);
+        QCOMPARE(remote.count(), 0);
+
+        fake.push(QStringLiteral("qsy_request"), request);
+        QTRY_COMPARE(remote.count(), 1);
+        QCOMPARE(local.count(), 2);
+        QCOMPARE(remote.first(), local.last());
+        QCOMPARE(remote.first().at(0).toString(), QStringLiteral("K6AQ"));
+        QCOMPARE(remote.first().at(1).toULongLong(), quint64(7177000));
+        QCOMPARE(remote.first().at(2).toString(), QStringLiteral("Try 40 m"));
+        QCOMPARE(remote.first().at(3).toString(), QStringLiteral("LSB"));
+
+        // Even a subscriber asking for history has nothing to replay.
+        const RecordBatch replay = stream->subscribe(s.coreEnd, 1);
+        QVERIFY(replay.reset);
+        QVERIFY(replay.upserts.isEmpty());
+        request.remove(QStringLiteral("sideband"));
+        fake.push(QStringLiteral("qsy_request"), request);
+        QTRY_COMPARE(remote.count(), 2);
+        QVERIFY(remote.last().at(3).toString().isEmpty());
+        QCOMPARE(stream->size(), 0);
+        QCOMPARE(core->sliceById(0)->frequency(), originalHz);
+        QCOMPARE(core->sliceById(0)->dspMode(), originalMode);
+        QVERIFY(fake.eventsNamed(QStringLiteral("qsy_request")).isEmpty());
+    }
+
     // B7.3: the Core's list in a remote window, with the Core's distance and
     // heading, transmit and receive state and the message's change time.
     void theCoresListReachesAWindow()
@@ -350,9 +404,14 @@ private slots:
         QTRY_COMPARE(core->freeDvStationModel()->stationCount(), 1);
 
         Session s(core.get(), m_securityDir.path(), this);
-        QCOMPARE(s.server->stationFreedvVersion(), 2);
+        QCOMPARE(s.server->stationFreedvVersion(), 3);
+        // A desktop without live invitations still gets the v2 list and controls.
+        s.client->withholdFeatureForTest(QByteArrayLiteral("freedvQsy"));
         QVERIFY(s.connect());
         QCOMPARE(s.client->capabilities().stationFreedvVersion, 2);
+        RecordStream* invitations = s.server->recordStreamForTest(QStringLiteral("freedvQsy"));
+        QVERIFY(invitations);
+        QCOMPARE(invitations->subscriberCount(), 0);
         QVERIFY(s.client->stationFreedvAvailable());
         FreeDVStationModel* windowList = s.window.freeDvStationModel();
         QVERIFY(!windowList->computesDistance());
@@ -626,6 +685,20 @@ private slots:
             });
         }()));
 
+        const auto lastDial = [&] {
+            return fake.eventsNamed(QStringLiteral("freq_change")).constLast().at(1).toObject();
+        };
+        QTRY_COMPARE(lastDial().value("sideband").toString(), QStringLiteral("USB"));
+        rade->setDspMode(DSPMode::RADE_L);
+        QTRY_COMPARE(lastDial().value("sideband").toString(), QStringLiteral("LSB"));
+        QCOMPARE(lastDial().value("freq").toInteger(), qint64(7177000));
+        // A sideband change while a smaller dial move is pending publishes
+        // the pair together, even if the active VFO is another slice.
+        rade->setFrequency(7177100.0);
+        rade->setDspMode(DSPMode::RADE_U);
+        QTRY_COMPARE(lastDial().value("sideband").toString(), QStringLiteral("USB"));
+        QCOMPARE(lastDial().value("freq").toInteger(), qint64(7177100));
+
         // "Hide my station" wins over RADE, and lets go again.
         QString reason;
         QVERIFY(core->spotSourceHost()->setFreedvHidden(true, &reason));
@@ -635,10 +708,57 @@ private slots:
         QVERIFY(core->spotSourceHost()->setFreedvHidden(false, &reason));
         QVERIFY(!core->freeDvReporter()->isHiddenFromView());
 
+        QTRY_COMPARE(lastDial().value("freq").toInteger(), qint64(7178000));
+        QCOMPARE(lastDial().value("sideband").toString(), QStringLiteral("USB"));
+
         // Out of RADE: hidden again.
         rade->setDspMode(DSPMode::USB);
         QVERIFY(core->freeDvReporter()->isHiddenFromView());
         QCOMPARE(core->freedvWantedFrequencyHzForTest(), quint64(14074000));
+    }
+
+    void remoteAnalogAndQsyUseWindowSlice()
+    {
+        RemoteWindowHarness h;
+        QVERIFY(h.start());
+        SliceModel* core = h.station().sliceById(0);
+        QVERIFY(core);
+        core->setFrequency(7177000.0);
+        core->setDspMode(DSPMode::RADE_U);
+        core->setFilter(550, 2450);
+        const int low = core->filterLow();
+        const int high = core->filterHigh();
+        QAction* start = h.menuAction(QStringLiteral("&Radio"), QStringLiteral("&Connect"));
+        QVERIFY(start);
+        start->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(h.client()->isHandshakeComplete(), 10000);
+        QTRY_VERIFY(h.remoteModel()->activeSlice());
+        QTRY_COMPARE(h.remoteModel()->activeSlice()->dspMode(), DSPMode::RADE_U);
+        QTRY_COMPARE(h.remoteModel()->activeSlice()->frequency(), 7177000.0);
+        auto* analog = h.window()->findChild<QAction*>("radeAnalogAction");
+        QVERIFY(analog);
+        analog->trigger();
+        QTRY_COMPARE(core->dspMode(), DSPMode::LSB);
+        QTRY_COMPARE(core->frequency(), 7180000.0);
+        QTRY_COMPARE(h.remoteModel()->activeSlice()->frequency(), 7180000.0);
+        analog->trigger();
+        QTRY_COMPARE(core->dspMode(), DSPMode::RADE_U);
+        QTRY_COMPARE(core->frequency(), 7177000.0);
+        QTRY_COMPARE(core->filterLow(), low);
+        QTRY_COMPARE(core->filterHigh(), high);
+        emit h.station().freeDvStationModel()->qsyRequestReceived("K6AQ", 7177000, "Try LSB", "LSB");
+        QMessageBox* prompt = nullptr;
+        QTRY_VERIFY((prompt = h.window()->findChild<QMessageBox*>("freedvIncomingQsy")));
+        QCOMPARE(core->dspMode(), DSPMode::RADE_U);
+        for (auto* button : prompt->buttons()) {
+            if (prompt->buttonRole(button) == QMessageBox::AcceptRole) {
+                button->click();
+                break;
+            }
+        }
+        QTRY_COMPARE(core->dspMode(), DSPMode::RADE_L);
+        QCOMPARE(core->frequency(), 7177000.0);
+        QVERIFY(!h.station().isTransmitting());
     }
 
     // B7.3 in a real remote window: the FreeDV tab and the dialog wait for
