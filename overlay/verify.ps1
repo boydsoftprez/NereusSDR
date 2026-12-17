@@ -123,6 +123,7 @@ Check-Contains "CMakeLists.txt" "WaveNodeItemsDialog.cpp" "WaveNode items dialog
 Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "waveNodeTempPlaced" "placed temperature item marker"
 Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "temperatureItemPlaced" "placed temperature item keeps its rectangle"
 Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "temperatureCelsiusTwin" "temperature C/F twin mapping"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "temperatureTwinName" "temperature twin follows placed item"
 
 # --- VFO / CPU / GPU --------------------------------------------------------
 Check-Contains "src/gui/widgets/VfoWidget.cpp" "FrequencyDigitsLabel" "VFO per-digit toggle"
@@ -182,7 +183,7 @@ if (-not $patches) {
                           "addFaceEntry", "removeFaceEntry", "WAVENODEFACE",
                           "readoutsDismissed", "waveNodeItemsRequested",
                           "waveNodeTempPlaced", "temperatureItemPlaced",
-                          "temperatureCelsiusTwin")) {
+                          "temperatureCelsiusTwin", "temperatureTwinName")) {
         $checks++
         if (-not $all.Contains($needle)) {
             $failures.Add("overlay patch series lacks '$needle'")

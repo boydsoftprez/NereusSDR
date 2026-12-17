@@ -64,9 +64,11 @@ Every changed file belongs to exactly one group; the series applies in order.
   background panel) next to the `Zjjg` MMIO values with live readings, and
   deletes items that are on the face. A deleted readout stays deleted on
   rebuild. The same file's rebuild also keeps a temperature readout or
-  caption (`Temp 1/2`, `Overlay Temp 1/2`) at the rectangle the operator
-  placed it at in Arrange (`waveNodeTempPlaced`); only an unplaced
-  Fahrenheit item mirrors its Celsius twin.
+  caption (`Temp 1/2`, `Overlay Temp 1/2`) at the rectangle (position and
+  size) the operator placed it at in Arrange (`waveNodeTempPlaced`): its
+  C/F twin is moved onto the same rectangle, so selecting Celsius or
+  Fahrenheit shows the temperature in the same place and size; only an
+  untouched pair mirrors the Celsius copy.
 
 - **Width anchor (WD5Y):** `ContainerWidget.*`, `ContainerManager.*`,
   `ContainerSettingsDialog.*` and `GroupContainerHost.cpp` are all in group
