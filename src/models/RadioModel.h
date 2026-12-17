@@ -2414,6 +2414,9 @@ public:
     // from the Core (remotely); a display shows no pins until then, since a
     // Core that predates these properties never sends them.
     int  bandOutputsByte()  const { return m_bandOutputsByte; }
+    // The composed Anvelina Pro 3 DX byte (byte 1397 bits 1..4, P8..P11 =
+    // DX OUT 7..10) from the local connection's report, 0 before one.
+    int  bandOutputsExtras() const { return m_bandOutputsExtras; }
     int  bandOutputsBand()  const { return m_bandOutputsBand; }
     bool bandOutputsKeyed() const { return m_bandOutputsKeyed; }
     bool bandOutputsKnown() const;
@@ -2423,9 +2426,15 @@ public:
     // Remote role: the session ended; nothing is known until the next one.
     void clearStationBandOutputs();
     // Test seam: stands in for the connection's report (local role).
-    void reportBandOutputsForTest(quint8 ocByte, int band, bool keyed)
+    void reportBandOutputsForTest(quint8 ocByte, int band, bool keyed,
+                                  quint8 extras = 0)
     {
         onBandOutputsComposed(ocByte, band, keyed);
+        onBandOutputExtrasComposed(extras);
+    }
+    void reportBandOutputExtrasForTest(quint8 extras)
+    {
+        onBandOutputExtrasComposed(extras);
     }
     // Test seam: the production connection -> model report, for a test that
     // injects a connection (injectConnectionForTest does no wiring).
@@ -7991,6 +8000,7 @@ private:
     // time they change (applyHl2Options). Nothing without one.
     void connectHl2OptionsToConnection();
     void onBandOutputsComposed(quint8 ocByte, int band, bool keyed);
+    void onBandOutputExtrasComposed(quint8 extras);
     void onAlexLpfBitsComposed(quint8 bits);
     void resetBandOutputs();
 
@@ -8984,6 +8994,7 @@ private:
     // m_bandOutputsFields: bits 0-2 = byte, band, keyed received (remote);
     // all three set by a local report.
     int      m_bandOutputsByte{0};
+    int      m_bandOutputsExtras{0};
     int      m_bandOutputsBand{-1};
     bool     m_bandOutputsKeyed{false};
     unsigned m_bandOutputsFields{0};

@@ -88,6 +88,16 @@ quint8 AnvelinaDxOutputs::wireByte() const
     return static_cast<quint8>(m_bits.load() & kDxWireMask);
 }
 
+void AnvelinaDxOutputs::setMode(Mode mode)
+{
+    if (m_mode == mode) {
+        return;
+    }
+    m_mode = mode;
+    save();
+    emit changed();
+}
+
 void AnvelinaDxOutputs::setMacAddress(const QString& mac)
 {
     if (m_mac != mac) {
@@ -121,6 +131,10 @@ void AnvelinaDxOutputs::load()
             s.value(keyFor(out, "label"), QString()).toString();
     }
     m_bits.store(bits);
+    m_mode = s.value(QStringLiteral("hardware/%1/oc/dx/mode").arg(m_mac),
+                     QStringLiteral("dx")).toString().compare(
+                 QStringLiteral("extended"), Qt::CaseInsensitive) == 0
+        ? Mode::ExtendedPins : Mode::DxOutputs;
     emit changed();
 }
 
@@ -145,6 +159,9 @@ void AnvelinaDxOutputs::save()
         store(keyFor(out, "enabled"), outputOn(out) ? kTrue : kFalse, kFalse);
         store(keyFor(out, "label"), m_labels[static_cast<size_t>(out - kFirstOutput)], QString());
     }
+    store(QStringLiteral("hardware/%1/oc/dx/mode").arg(m_mac),
+          m_mode == Mode::ExtendedPins ? QStringLiteral("extended") : QStringLiteral("dx"),
+          QStringLiteral("dx"));
 }
 
 } // namespace NereusSDR

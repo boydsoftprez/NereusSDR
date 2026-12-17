@@ -92,7 +92,9 @@
 #include "models/Band.h"
 
 class QCheckBox;
+class QGridLayout;
 class QGroupBox;
+class QLabel;
 class QPushButton;
 
 namespace NereusSDR {
@@ -103,8 +105,13 @@ class OcMatrix;
 // Number of SWL bands handled by this tab (13 — Band::SwlFirst..SwlLast).
 // From mi0bot enums.cs:310-322 [v2.10.3.13-beta2].
 constexpr int kSwlMatrixBandCount = kSwlBandCount;
-// Number of OC pins per band (mirrors HF tab).
-constexpr int kSwlMatrixPinCount  = 7;
+// Number of OC pins per band (mirrors the HF tab): P1..P7, plus the four
+// Anvelina Pro 3 extension pins P8..P11 (DX OUT 7..10) shown only on that
+// profile in the extended-pins mode.
+constexpr int kSwlStandardPinCount = 7;
+constexpr int kSwlDxPinCount       = 4;
+constexpr int kSwlDxFirstPin       = kSwlStandardPinCount;
+constexpr int kSwlMatrixPinCount   = kSwlStandardPinCount + kSwlDxPinCount;
 
 class OcOutputsSwlTab : public QWidget {
     Q_OBJECT
@@ -122,6 +129,11 @@ public:
     // either window, and in a remote window while its Core does not take
     // them (HardwarePage decides).
     void setTransmitPinsPermitted(bool permitted, const QString& reason);
+
+    // The Anvelina Pro 3 extension pins P8..P11 (DX OUT 7..10) appear in
+    // the SWL RX/TX matrices only in the extended-pins mode on that profile.
+    void setAnvelinaDxPinsVisible(bool visible);
+    bool anvelinaDxPinsVisibleForTest() const { return m_dxPinsVisible; }
 
 private slots:
     void onMatrixChanged();
@@ -143,6 +155,10 @@ private:
                kSwlMatrixBandCount> m_rxPins{};
     std::array<std::array<QCheckBox*, kSwlMatrixPinCount>,
                kSwlMatrixBandCount> m_txPins{};
+    std::array<QLabel*, kSwlMatrixPinCount> m_pinHeaders{};
+    QGridLayout* m_rxGrid{nullptr};
+    QGridLayout* m_txGrid{nullptr};
+    bool m_dxPinsVisible{false};
 
     QPushButton* m_resetButton{nullptr};
     QWidget*     m_txGroup{nullptr};

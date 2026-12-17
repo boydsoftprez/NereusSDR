@@ -168,6 +168,11 @@ public:
     QPushButton* dxAllOnButtonForTest() const { return m_dxAllOn; }
     QPushButton* dxAllOffButtonForTest() const { return m_dxAllOff; }
     bool dxReasonVisibleForTest() const;
+    // Mode selector (Anvelina Pro 3 only): the two buttons and whether the
+    // selector row is shown.
+    QPushButton* dxModeDxButtonForTest() const { return m_dxModeDxBtn; }
+    QPushButton* dxModeExtendedButtonForTest() const { return m_dxModeExtBtn; }
+    bool dxModeRowVisibleForTest() const { return m_dxModeRow != nullptr && !m_dxModeRow->isHidden(); }
 
 signals:
     // Present for HardwarePage API compatibility. OcOutputsTab routes all
@@ -189,6 +194,12 @@ private:
 
     // ── Anvelina DX Outputs ────────────────────────────────────────────────
     void buildDxGroup();
+    // The mode selector above the DX group: "Anvelina DX Outputs" (manual
+    // DX OUT 7..10 group shown) or "Extended OC pins P8..P11" (the same
+    // four outputs appear as P8..P11 in the HF/SWL matrices, TX pin action
+    // mapping, External PA and live OC pin row; the DX group is hidden).
+    void buildDxModeRow();
+    void syncDxModeFromModel();
     // Mirror AnvelinaDxOutputs into the boxes and name fields, signals
     // blocked (QSignalBlocker) so nothing writes back.
     void syncDxFromModel();
@@ -218,6 +229,9 @@ private:
     // The section holds the group and the italic reason line under it; all
     // state lives in RadioModel's AnvelinaDxOutputs.
     static constexpr int kDxOutputs = 4;
+    QWidget*                                   m_dxModeRow{nullptr};
+    QPushButton*                               m_dxModeDxBtn{nullptr};
+    QPushButton*                               m_dxModeExtBtn{nullptr};
     QWidget*                                   m_dxSection{nullptr};
     QGroupBox*                                 m_dxGroup{nullptr};
     std::array<QCheckBox*, kDxOutputs>         m_dxChecks{};

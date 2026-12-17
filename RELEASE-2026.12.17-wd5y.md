@@ -68,26 +68,42 @@ All WD5Y 2026.12.14 additions remain unchanged:
 ### Anvelina Pro 3 DX open collector outputs (DX OUT 7–10)
 
 Settings → Hardware Config → **OC Outputs** carries the **Anvelina DX Outputs**
-group directly under **User Dig Out**. It is shown only when the radio's
+capability directly under **User Dig Out**, shown only when the radio's
 profile/model is **Anvelina Pro 3** — no other model has this extended open
 collector capability. The capability and its specification were designed and
 built by **Yury (EU2AV)** and **Aivars (Anvelina Pro 3)**:
 *Specification: Open_Collector_Anvelina_DX for Thetis* (Yuri EU2AV,
 2026-05-21).
 
-- **DX OUT 7 … DX OUT 10** switch USEROUT7 … USEROUT10: Protocol 2
-  high-priority port 1027 byte 1397 bits 1..4 (mask `0x1E`; bits 7:5 are
-  transmitted as 0, bit 0 reserved), and Protocol 1 bank 17 C1 by analogy.
-- The gateware drives the pins only while the radio runs (`run` = 1), so the
-  boxes and **All on** / **All off** are disabled with a note while the radio
-  is stopped; saved choices come back when it runs.
-- Each output has an operator name field, saved with its on/off state per
-  radio under `hardware/<mac>/oc/dx/out<7..10>/{enabled,label}`.
-- A remote window's group follows the Core (`ocDx` reload,
-  `radioHardwareVersion` 14).
-- The feature is carried in overlay groups `0009` (core model/codecs),
-  `0011` (OC Outputs tab) and `0012` (tests), and is guarded by
-  `overlay/verify.ps1`.
+The four outputs (**DX OUT 7 … DX OUT 10** = USEROUT7 … USEROUT10) can be
+operated in either of two modes, chosen with the **Anvelina DX outputs
+operation** button above the group (Anvelina Pro 3 only; saved per radio at
+`hardware/<mac>/oc/dx/mode` = `dx` / `extended`, default `dx`):
+
+- **Anvelina DX Outputs** — the specification's manual group is shown:
+  **DX OUT 7 … DX OUT 10** checkboxes with name fields and **All on** /
+  **All off**. The gateware drives the pins only while the radio runs, so
+  the boxes and buttons are disabled with a note while stopped; saved
+  choices come back when it runs.
+- **Extended OC pins P8–P11** — the group is replaced (the button rearranges
+  the tab) by the four outputs as an extension of the standard OC pins
+  P1–P7: **P8 … P11** become columns in the HF and SWL RX/TX OC pin
+  matrices, rows in **TX Pin Action mapping** and **External PA (xPA)**,
+  and indicators in **Live OC pin state**, with **Reset OC defaults** /
+  **Reset SWL OC pins** clearing them like P1–P7. The matrix, TX pin
+  actions and xPA flags then drive the four DX bits directly.
+
+In both modes the byte is Protocol 2 high-priority port 1027 byte 1397
+bits 1..4 (mask `0x1E`; bits 7:5 are transmitted as 0, bit 0 reserved), and
+Protocol 1 bank 17 C1 by analogy; the AnvelinaDxOutputs manual bits are saved
+per radio under `hardware/<mac>/oc/dx/out<7..10>/{enabled,label}`, and the
+extended matrix pins use the existing `OcMatrix` keys
+(`hardware/<mac>/oc/{rx,tx}/<band>/pin8..pin11`,
+`/actions/pin8..pin11/action`, `/extPa/{tx,rx}Pin8..pin11`). A remote window
+follows the Core (`radioHardwareVersion` 14, `ocDx` / `oc` reloads).
+The feature is carried in overlay groups `0009` (core model/codecs),
+`0011` (OC Outputs tab) and `0012` (tests), and is guarded by
+`overlay/verify.ps1`.
 
 ### EQ / CFC waveform enable toggle and persistence
 

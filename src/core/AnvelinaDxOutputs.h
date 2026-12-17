@@ -59,7 +59,20 @@ public:
     static constexpr int kLastOutput  = 10;
     static constexpr int kOutputCount = kLastOutput - kFirstOutput + 1;
 
+    // How the four extra outputs are operated in Setup > OC Outputs:
+    //   DxOutputs    - the Anvelina DX Outputs group (manual DX OUT 7..10,
+    //                  the specification's control) drives the pins.
+    //   ExtendedPins - the outputs are the extension of the standard OC pins
+    //                  P1..P7 as P8..P11: per-band RX/TX matrices, TX pin
+    //                  actions, xPA and the live pin row (OcMatrix).
+    // The mode itself is saved per radio at hardware/<mac>/oc/dx/mode.
+    enum class Mode { DxOutputs = 0, ExtendedPins = 1 };
+
     explicit AnvelinaDxOutputs(QObject* parent = nullptr);
+
+    Mode mode() const { return m_mode; }
+    void setMode(Mode mode);
+    bool extendedPins() const { return m_mode == Mode::ExtendedPins; }
 
     // out is 7..10; any other value reads false / empty and writes nothing.
     bool outputOn(int out) const;
@@ -96,6 +109,7 @@ private:
 
     // The outputs as wire bits (bit 1 = DX OUT 7 .. bit 4 = DX OUT 10).
     std::atomic<quint8> m_bits{0};
+    Mode m_mode{Mode::DxOutputs};
     std::array<QString, kOutputCount> m_labels{};
     QString m_mac;
     // True once load() has hydrated this state for m_mac; save()

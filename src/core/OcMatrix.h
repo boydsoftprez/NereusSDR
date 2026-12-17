@@ -187,6 +187,17 @@ public:
 
     explicit OcMatrix(QObject* parent = nullptr);
 
+    // Pins 0..6 are the seven standard OC outputs (Setup's P1..P7). Pins
+    // 7..10 are the four extra Anvelina Pro 3 DX open-collector outputs
+    // (P8..P11 in Setup, DX OUT 7..10 / USEROUT7..USEROUT10 on the wire).
+    // They run through the same per-band matrix, TX pin actions and xPA
+    // flags; only the Anvelina Pro 3 profile drives them, through
+    // dxMaskFor() and Protocol 2 byte 1397 / Protocol 1 bank 17.
+    static constexpr int kStandardPinCount = 7;
+    static constexpr int kDxFirstPin       = kStandardPinCount;  // P8 = DX OUT 7
+    static constexpr int kDxPinCount       = 4;
+    static constexpr int kPinCount         = kStandardPinCount + kDxPinCount;  // 11
+
     // ── Per-band × per-pin × per-mode pin assignments ──────────────────────
     // From Thetis HPSDR/Penny.cs:117-132 [@501e3f5] setBandABitMask
     bool   pinEnabled(Band band, int pin, bool tx) const;
@@ -234,6 +245,16 @@ public:
     // (the console xPA button). NereusSDR reads the xPA state and the
     // per-pin PA flags from this object (extPaEnabled, txPinPa, rxPinPa).
     quint8 maskFor(Band band, bool tx, bool tune, bool twoTone) const;
+
+    // The Anvelina Pro 3 DX outputs (pins 7..10 = P8..P11 = DX OUT 7..10):
+    // the same band RX/TX bits run through the same TX pin actions and
+    // xPA flags as P1..P7, returned as a 4-bit mask (bit 0 = DX OUT 7 ..
+    // bit 3 = DX OUT 10). The caller shifts it left one into the wire bits
+    // (byte 1397 bits 1..4, kDxWireMask) and ORs the AnvelinaDxOutputs
+    // manual override. Unlike maskFor, this does not affect the standard
+    // 7-bit OC byte.
+    quint8 dxMaskFor(Band band, bool tx) const;
+    quint8 dxMaskFor(Band band, bool tx, bool tune, bool twoTone) const;
 
     // Shared-input filters, ruling (c) 2026-09-30: a band's index as
     // mi0bot's UpdateExtCtrl computes it, the order its HL2 receive arm
@@ -288,7 +309,6 @@ signals:
 
 private:
     static constexpr int kBandCount   = int(Band::Count);  // 14
-    static constexpr int kPinCount    = 7;
     static constexpr int kActionCount = int(TXPinAction::Count);
 
     // [band][pin][tx?] — 3D bool array, matches Thetis RXABitMasks[] / TXABitMasks[]
@@ -322,9 +342,11 @@ private:
     QString persistenceKey() const;  // "hardware/<mac>/oc"
 
     // Penny.cs adjustForTXAction / adjustForRX over the stored actions.
-    // Callers hold m_lock for reading.
-    quint8 adjustForTxAction(quint8 bits, bool tx, bool tune, bool twoTone) const;
-    quint8 adjustForRx(quint8 bits) const;
+    // firstPin/pinCount select a contiguous group of pins (0..6 standard,
+    // 7..10 the Anvelina DX outputs). Callers hold m_lock for reading.
+    quint8 adjustForTxAction(quint8 bits, int firstPin, int pinCount,
+                             bool tx, bool tune, bool twoTone) const;
+    quint8 adjustForRx(quint8 bits, int firstPin, int pinCount) const;
 
     // Persistence slug for a TXPinAction value
     static QString actionSlug(TXPinAction action);

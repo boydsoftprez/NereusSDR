@@ -107,6 +107,7 @@
 class QCheckBox;
 class QComboBox;
 class QFrame;
+class QGridLayout;
 class QGroupBox;
 class QLabel;
 class QPushButton;
@@ -157,6 +158,16 @@ public:
     // internally from onLiveStateChanged(). Exposed so test fixtures can
     // inject a byte without spinning a full RadioModel + band change.
     void setCurrentOcByte(quint8 byte);
+    // The Anvelina Pro 3 DX byte (byte 1397 bits 1..4, P8..P11 = DX OUT
+    // 7..10) the live-LED row shows; bit 1 = P8 .. bit 4 = P11.
+    void setCurrentOcExtras(quint8 extras);
+    quint8 currentOcExtrasForTest() const { return m_currentOcExtras; }
+
+    // The Anvelina Pro 3 extra OC pins P8..P11 (DX OUT 7..10) appear in
+    // the HF RX/TX matrices, TX pin action rows, xPA boxes and live LED row
+    // only on the Anvelina Pro 3 profile (HardwarePage/OcOutputsTab decides).
+    void setAnvelinaDxPinsVisible(bool visible);
+    bool anvelinaDxPinsVisibleForTest() const { return m_dxPinsVisible; }
 
     // R-R3-46: the external PA group and "Allow hot switching" (both hidden
     // until built) follow the transmit permission with its reason. Always
@@ -203,16 +214,23 @@ private:
 
     // RX / TX matrix grids: [per-band state slot][pinIdx 0-6] (Band.h:
     // 160m .. XVTR at their numbers, 2 m at 14)
-    static constexpr int kBandCount = kPerBandStateCount;
-    static constexpr int kPinCount  = 7;
+    static constexpr int kBandCount        = kPerBandStateCount;
+    static constexpr int kStandardPinCount = 7;
+    static constexpr int kDxPinCount       = 4;
+    static constexpr int kPinCount         = kStandardPinCount + kDxPinCount;
+    static constexpr int kDxFirstPin       = kStandardPinCount;
 
     std::array<std::array<QCheckBox*, kPinCount>, kBandCount> m_rxPins{};
     std::array<std::array<QCheckBox*, kPinCount>, kBandCount> m_txPins{};
+    std::array<QLabel*, kPinCount> m_pinHeaders{};
+    QGridLayout* m_rxGrid{nullptr};
+    QGridLayout* m_txGrid{nullptr};
 
     // TX pin action: [pinIdx 0-6] — one QCheckBox per (pin, action) pair
     // Layout: kPinCount rows × kActionCount cols
     static constexpr int kActionCount = 7;
     std::array<std::array<QCheckBox*, kActionCount>, kPinCount> m_actionChecks{};
+    std::array<QLabel*, kPinCount> m_actionRowLabels{};
 
     // USB BCD
 
@@ -223,8 +241,12 @@ private:
     std::array<QCheckBox*, kPinCount> m_txPinPaChecks{};
     std::array<QCheckBox*, kPinCount> m_rxPinPaChecks{};
 
-    // Live OC pin state LEDs: [pinIdx 0-6]
+    // Live OC pin state LEDs: [pinIdx 0..10] (P1..P7, then Anvelina P8..P11)
     std::array<QFrame*, kPinCount> m_leds{};
+    std::array<QWidget*, kPinCount> m_ledCells{};
+
+    // The extra Anvelina Pro 3 pins are shown only on that model profile.
+    bool m_dxPinsVisible{false};
 
     // Guard against feedback loops between matrix changed() and checkbox toggled()
     bool m_syncing{false};
@@ -235,6 +257,7 @@ private:
     // RadioModel::bandOutputsChanged and connectionStateChanged; 0 (nothing
     // lit) until a byte is known. The tab computes no byte of its own.
     quint8 m_currentOcByte{0};
+    quint8 m_currentOcExtras{0};
 };
 
 } // namespace NereusSDR

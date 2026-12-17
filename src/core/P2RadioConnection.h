@@ -1351,6 +1351,9 @@ private:
     quint64 ocBandFrequencyHz() const;
     // The OC byte byte 1401 carries (buildCodecContext's ctx.ocByte).
     quint8 composedOcByte() const;
+    // The Anvelina Pro 3 DX byte byte 1397 carries (P8..P11 = DX OUT 7..10,
+    // band matrix + TX pin actions + xPA + manual override).
+    quint8 composedOcExtrasByte() const;
     // Plan Task 14 fix wave (M2, M3): a high-priority packet when that byte
     // differs from the one last sent, as Thetis's SetOCBits.
     void pushBandOutputsIfChanged();

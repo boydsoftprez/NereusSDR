@@ -96,17 +96,24 @@ Every changed file belongs to exactly one group; the series applies in order.
   shares the remaining width among the flexible ones, scrolling when even
   their 120 px floors do not fit.
 
-- **Anvelina Pro 3 DX open collector outputs (DX OUT 7..10):** the
-  **Anvelina DX Outputs** group on Settings → Hardware Config → **OC Outputs**
-  is `OcOutputsTab.*` / `HardwarePage.*` (group `0011`). The state, names and
-  wire byte (`AnvelinaDxOutputs.*`, `RadioModel.*`, `RadioConnection.h`,
-  `P2CodecOrionMkII.cpp` byte 1397, `P1CodecAnvelinaPro3.cpp` bank 17,
-  `CodecContext.h` `kDxWireMask`) are group `0009`; the tests are group
-  `0012`. They are shown only for `HPSDRModel::ANVELINAPRO3`, saved at
-  `hardware/<mac>/oc/dx/out<7..10>/{enabled,label}`, and held disabled while
-  the radio is stopped. The capability and specification were designed and
-  built by Yury (EU2AV) and Aivars (Anvelina Pro 3) — *Specification:
-  Open_Collector_Anvelina_DX for Thetis* (2026-05-21).
+- **Anvelina Pro 3 DX open collector outputs (DX OUT 7..10 / P8..P11):** the
+  **Anvelina DX Outputs** group and its **Anvelina DX outputs operation**
+  mode selector on Settings → Hardware Config → **OC Outputs** are
+  `OcOutputsTab.*` / `OcOutputsHfTab.*` / `OcOutputsSwlTab.*` /
+  `HardwarePage.*` (group `0011`). The state, names, mode and wire byte
+  (`AnvelinaDxOutputs.*`, `OcMatrix.*` `dxMaskFor` + P8..P11, `RadioModel.*`,
+  `RadioConnection.h`, `P2CodecOrionMkII.cpp` byte 1397,
+  `P1CodecAnvelinaPro3.cpp` bank 17, `CodecContext.h` `kDxWireMask`) are
+  group `0009`; the tests are group `0012`. They are shown only for
+  `HPSDRModel::ANVELINAPRO3`: **Anvelina DX Outputs** mode uses the manual
+  DX OUT 7..10 group, **Extended OC pins P8..P11** mode shows them in the
+  HF/SWL RX/TX matrices, TX Pin Action mapping, External PA and Live OC pin
+  state. Manual state is saved at `hardware/<mac>/oc/dx/out<7..10>/{enabled,label}`,
+  mode at `hardware/<mac>/oc/dx/mode` (`dx`/`extended`), and the extended
+  pins at the OC matrix keys (`pin8..pin11`). The capability and
+  specification were designed and built by Yury (EU2AV) and Aivars
+  (Anvelina Pro 3) — *Specification: Open_Collector_Anvelina_DX for Thetis*
+  (2026-05-21).
 
 - 0001 also carries the MSI documentation staging (`build-msi.ps1`), the
   release notes and the version bump to 2026.12.17.

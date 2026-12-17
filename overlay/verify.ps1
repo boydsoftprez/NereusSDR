@@ -171,6 +171,21 @@ Check-Contains "src/core/codec/CodecContext.h" "kDxWireMask = 0x1E" "Anvelina DX
 Check-Contains "src/core/codec/P2CodecOrionMkII.cpp" "buf[1397]" "Anvelina DX P2 byte 1397"
 Check-Contains "src/core/codec/P1CodecAnvelinaPro3.cpp" "bank == 17" "Anvelina DX P1 bank 17"
 Check-Contains "src/gui/setup/HardwarePage.cpp" "setDxOutputsAvailable" "Anvelina DX remote availability gate"
+Check-Contains "src/core/OcMatrix.h" "dxMaskFor" "Anvelina DX extended P8..P11 matrix mask"
+Check-Contains "src/core/OcMatrix.cpp" "dxMaskFor" "Anvelina DX extended P8..P11 matrix mask implementation"
+Check-Contains "src/core/AnvelinaDxOutputs.h" "ExtendedPins" "Anvelina DX / extended P8..P11 mode"
+Check-Contains "src/core/AnvelinaDxOutputs.cpp" "oc/dx/mode" "Anvelina DX mode persistence"
+Check-Contains "src/core/RadioConnection.h" "setOcExtrasExtended" "Anvelina DX mode reaches the connection"
+Check-Contains "src/core/P2RadioConnection.cpp" "composedOcExtrasByte" "Anvelina DX composed byte on P2"
+Check-Contains "src/core/P1RadioConnection.cpp" "dxMaskFor" "Anvelina DX extended pins on P1"
+Check-Contains "src/models/RadioModel.h" "bandOutputsExtras" "Anvelina DX live composed byte report"
+Check-Contains "src/gui/setup/hardware/OcOutputsTab.cpp" "ocAnvelinaDxModeExtended" "Anvelina DX mode button"
+Check-Contains "src/gui/setup/hardware/OcOutputsTab.cpp" "Extended OC pins" "Anvelina extended P8..P11 mode label"
+Check-Contains "src/gui/setup/hardware/OcOutputsTab.cpp" "setAnvelinaDxPinsVisible" "Anvelina mode rearranges the OC tabs"
+Check-Contains "src/gui/setup/hardware/OcOutputsHfTab.cpp" "setAnvelinaDxPinsVisible" "HF P8..P11 visibility"
+Check-Contains "src/gui/setup/hardware/OcOutputsSwlTab.cpp" "setAnvelinaDxPinsVisible" "SWL P8..P11 visibility"
+Check-Contains "src/gui/setup/hardware/OcOutputsHfTab.cpp" "setCurrentOcExtras" "Live OC state includes P8..P11"
+Check-Contains "src/core/P2RadioConnection.cpp" "publishBandOutputExtras" "P2 reports composed DX byte for live LEDs"
 
 # --- Containers / chrome / startup / scripts --------------------------------
 Check-Contains "src/gui/containers/EdgeDockStrip.cpp" "setStripResizeLocked" "strip divider lock"
@@ -218,7 +233,11 @@ if (-not $patches) {
                           "Audio/RxEq/ShowAudio", "Audio/TxEq/ShowAudio", "cfc/showAudio",
                           "RXAGetaSipF", "TXAGetaSipF",
                           "Anvelina DX Outputs", "AnvelinaDxOutputs",
-                          "Yury (EU2AV)", "Aivars")) {
+                          "Yury (EU2AV)", "Aivars",
+                          "dxMaskFor", "ExtendedPins", "oc/dx/mode",
+                          "Extended OC pins", "ocAnvelinaDxModeExtended",
+                          "setAnvelinaDxPinsVisible", "composedOcExtrasByte",
+                          "setOcExtrasExtended", "bandOutputsExtras")) {
         $checks++
         if (-not $all.Contains($needle)) {
             $failures.Add("overlay patch series lacks '$needle'")

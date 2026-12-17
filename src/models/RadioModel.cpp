@@ -22389,6 +22389,16 @@ void RadioModel::connectBandOutputsReport()
                 onBandOutputsComposed(ocByte, band, keyed);
             },
             Qt::QueuedConnection);
+    // The Anvelina Pro 3 DX byte (byte 1397 bits 1..4, P8..P11): the OC
+    // Outputs tab's live indicators for the extended pins.
+    connect(conn, &RadioConnection::bandOutputExtrasComposed, this,
+            [this, conn](quint8 extras) {
+                if (m_connection != conn) {
+                    return;
+                }
+                onBandOutputExtrasComposed(extras);
+            },
+            Qt::QueuedConnection);
     // The low-pass in use, for the Alex tab's lamps in every window.
     connect(conn, &RadioConnection::alexLpfBitsComposed, this,
             [this, conn](quint8 bits) {
@@ -22409,7 +22419,10 @@ void RadioModel::connectBandOutputsReport()
     // Protocol 2 and in bank 17's rotation on Protocol 1. wireByte() is
     // atomic, read here on the connection's thread.
     connect(&m_anvelinaDxOutputs, &AnvelinaDxOutputs::changed, conn,
-            [conn, dx = &m_anvelinaDxOutputs]() { conn->setOcExtrasByte(dx->wireByte()); },
+            [conn, dx = &m_anvelinaDxOutputs]() {
+                conn->setOcExtrasExtended(dx->extendedPins());
+                conn->setOcExtrasByte(dx->wireByte());
+            },
             Qt::QueuedConnection);
 }
 
@@ -22430,15 +22443,30 @@ void RadioModel::onBandOutputsComposed(quint8 ocByte, int band, bool keyed)
     emit bandOutputsChanged();
 }
 
+void RadioModel::onBandOutputExtrasComposed(quint8 extras)
+{
+    if (!ownsLocalDsp()) {
+        return;
+    }
+    const int value = int(extras);
+    if (m_bandOutputsExtras == value) {
+        return;
+    }
+    m_bandOutputsExtras = value;
+    emit bandOutputsChanged();
+}
+
 void RadioModel::resetBandOutputs()
 {
     if (m_bandOutputsFields == 0U && m_bandOutputsByte == 0
-        && m_bandOutputsBand == -1 && !m_bandOutputsKeyed) {
+        && m_bandOutputsBand == -1 && !m_bandOutputsKeyed
+        && m_bandOutputsExtras == 0) {
         return;
     }
     m_bandOutputsByte   = 0;
     m_bandOutputsBand   = -1;
     m_bandOutputsKeyed  = false;
+    m_bandOutputsExtras = 0;
     m_bandOutputsFields = 0U;
     emit bandOutputsChanged();
 }
@@ -24643,6 +24671,7 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
     // through connectBandOutputsReport's connection.
     if (m_connection != nullptr) {
         m_connection->setOcExtrasByte(m_anvelinaDxOutputs.wireByte());
+        m_connection->setOcExtrasExtended(m_anvelinaDxOutputs.extendedPins());
     }
     // The TX pin actions' TUNE and two-tone state as it stands now; nothing
     // has keyed the new connection, so no TUNE flag is held for it.

@@ -2334,6 +2334,31 @@ quint8 P2RadioConnection::composedOcByte() const
 }
 
 // ---------------------------------------------------------------------------
+// composedOcExtrasByte: the Anvelina Pro 3 DX byte (byte 1397 bits 1..4,
+// P8..P11 = DX OUT 7..10). The OC Outputs tab chooses how the four outputs
+// are operated (AnvelinaDxOutputs::Mode, setOcExtrasExtended):
+//   - DX Outputs mode: the manual Anvelina DX Outputs byte
+//     (setOcExtrasByte, AnvelinaDxOutputs::wireByte).
+//   - Extended pins mode: the DX pins are the extension of the standard OC
+//     pins P1..P7. The same per-band RX/TX matrix, TX pin actions and xPA
+//     flags drive them through OcMatrix::dxMaskFor.
+// Only the Anvelina Pro 3 profile drives the byte; the codec also gates
+// byte 1397 on the model.
+// ---------------------------------------------------------------------------
+quint8 P2RadioConnection::composedOcExtrasByte() const
+{
+    if (!ocExtrasExtended()) {
+        return quint8(ocExtrasByte() & kDxWireMask);
+    }
+    if (m_hardwareProfile.model != HPSDRModel::ANVELINAPRO3 || !m_ocMatrix) {
+        return 0;
+    }
+    const Band currentBand = bandFromFrequency(static_cast<double>(ocBandFrequencyHz()));
+    const quint8 dx = m_ocMatrix->dxMaskFor(currentBand, m_mox, ocTune(), ocTwoTone());
+    return quint8((dx << 1) & kDxWireMask);
+}
+
+// ---------------------------------------------------------------------------
 // pushBandOutputsIfChanged: send a high-priority packet when the OC byte it
 // would carry differs from the one last sent (plan Task 14 fix wave, M2 and
 // M3). Thetis sends one exactly then:
@@ -2354,13 +2379,15 @@ void P2RadioConnection::pushBandOutputsIfChanged()
         return;
     }
     const quint8 byte = (m_useLegacyP2Codec || !m_codec) ? quint8(0) : composedOcByte();
-    if (int(byte) != publishedOcByte()) {
+    const quint8 extras = (m_useLegacyP2Codec || !m_codec) ? quint8(0) : composedOcExtrasByte();
+    if (int(byte) != publishedOcByte() || int(extras) != publishedOcExtras()) {
         sendCmdHighPriority();
         return;
     }
     publishBandOutputs(byte,
                        int(bandFromFrequency(static_cast<double>(ocBandFrequencyHz()))),
                        m_mox);
+    publishBandOutputExtras(extras);
 }
 
 // ---------------------------------------------------------------------------
@@ -4773,7 +4800,7 @@ CodecContext P2RadioConnection::buildCodecContext() const
     // carries it, as byte 1401 carries the OC byte. The codec's gate reads
     // the model, which this context did not carry before (no compose read
     // it; the DDC assignment takes RadioModel::currentCodecContext's).
-    ctx.ocExtrasByte = ocExtrasByte();
+    ctx.ocExtrasByte = composedOcExtrasByte();
     ctx.model        = m_hardwareProfile.model;
 
     // The speaker amplifier mute, high-priority byte 1400 bit 1, only on a
@@ -4829,6 +4856,7 @@ void P2RadioConnection::composeCmdHighPriority(char buf[kBufLen]) const
     m_codec->composeCmdHighPriority(ctx, tmp);
     memcpy(buf, tmp, kBufLen);
     publishBandOutputs(ctx.ocByte, band, m_mox);
+    publishBandOutputExtras(ctx.ocExtrasByte);
 }
 
 void P2RadioConnection::composeCmdRx(char buf[kBufLen]) const

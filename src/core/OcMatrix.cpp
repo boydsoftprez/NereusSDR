@@ -168,17 +168,45 @@ quint8 OcMatrix::maskFor(Band band, bool tx, bool tune, bool twoTone) const
     if (b < 0 || b >= kBandCount) { return 0; }
     QReadLocker locker(&m_lock);
     quint8 bits = 0;
-    for (int pin = 0; pin < kPinCount; ++pin) {
+    for (int pin = 0; pin < kStandardPinCount; ++pin) {
         if (m_pins[b][pin][tx ? 1 : 0]) { bits |= quint8(1 << pin); }
     }
 
     // adjust for pin action and/or PA
     if (tx) {
-        bits = adjustForTxAction(bits, tx, tune, twoTone);
+        bits = adjustForTxAction(bits, 0, kStandardPinCount, tx, tune, twoTone);
     } else {
-        bits = adjustForRx(bits);
+        bits = adjustForRx(bits, 0, kStandardPinCount);
     }
     //
+    return bits;
+}
+
+// The Anvelina Pro 3 DX outputs as a 4-bit mask (bit 0 = DX OUT 7 /
+// USEROUT7 / pin 7, bit 3 = DX OUT 10 / USEROUT10 / pin 10). They are the
+// same extension of the OC pins P1..P7: the band's RX or TX matrix bits,
+// then on transmit the TX pin action and xPA flag, on receive the RX PA
+// flag. The caller shifts this left one into the wire byte (byte 1397
+// bits 1..4, kDxWireMask).
+quint8 OcMatrix::dxMaskFor(Band band, bool tx) const
+{
+    return dxMaskFor(band, tx, /*tune=*/false, /*twoTone=*/false);
+}
+
+quint8 OcMatrix::dxMaskFor(Band band, bool tx, bool tune, bool twoTone) const
+{
+    const int b = int(band);
+    if (b < 0 || b >= kBandCount) { return 0; }
+    QReadLocker locker(&m_lock);
+    quint8 bits = 0;
+    for (int i = 0; i < kDxPinCount; ++i) {
+        if (m_pins[b][kDxFirstPin + i][tx ? 1 : 0]) { bits |= quint8(1 << i); }
+    }
+    if (tx) {
+        bits = adjustForTxAction(bits, kDxFirstPin, kDxPinCount, tx, tune, twoTone);
+    } else {
+        bits = adjustForRx(bits, kDxFirstPin, kDxPinCount);
+    }
     return bits;
 }
 
@@ -196,12 +224,13 @@ quint8 OcMatrix::maskFor(Band band, bool tx, bool tune, bool twoTone) const
 // Reduced lines' comments:
 //   [original inline comment from Penny.cs:271] // need to find the group that is VFOA/VFOB
 //   [original inline comment from Penny.cs:285] // some issue finding band, skip
-quint8 OcMatrix::adjustForRx(quint8 bits) const
+quint8 OcMatrix::adjustForRx(quint8 bits, int firstPin, int pinCount) const
 {
     int mask = 0;
 
-    for (int nPin = 0; nPin < kPinCount; nPin++) {
-        const bool bConisderPA = m_rxPinPa[nPin];
+    for (int nPin = 0; nPin < pinCount; nPin++) {
+        const int pin = firstPin + nPin;
+        const bool bConisderPA = m_rxPinPa[pin];
         const int nBit = !bConisderPA || m_extPaEnabled ? 1 : 0;
 
         mask |= nBit << nPin;
@@ -222,13 +251,15 @@ quint8 OcMatrix::adjustForRx(quint8 bits) const
 // The group lookup is reduced as in adjustForRx; its comments:
 //   [original inline comment from Penny.cs:306] // need to find the group that is VFOA/VFOB
 //   [original inline comment from Penny.cs:320] // some issue finding band, skip
-quint8 OcMatrix::adjustForTxAction(quint8 bits, bool tx, bool tune, bool twoTone) const
+quint8 OcMatrix::adjustForTxAction(quint8 bits, int firstPin, int pinCount,
+                                   bool tx, bool tune, bool twoTone) const
 {
     int mask = 0;
 
-    for (int nPin = 0; nPin < kPinCount; nPin++) {
-        const TXPinAction action = m_pinActions[nPin];
-        const bool bConisderPA = m_txPinPa[nPin]; // does this pin follow xPA?
+    for (int nPin = 0; nPin < pinCount; nPin++) {
+        const int pin = firstPin + nPin;
+        const TXPinAction action = m_pinActions[pin];
+        const bool bConisderPA = m_txPinPa[pin]; // does this pin follow xPA?
 
         int nBit = 0;
 
@@ -533,8 +564,9 @@ void OcMatrix::load()
         QWriteLocker locker(&m_lock);
 
         // Hydrate per-band per-pin bits (RX and TX)
-        // Key scheme: hardware/<mac>/oc/rx/<bandKey>/pin<n>  (n = 1..7)
+        // Key scheme: hardware/<mac>/oc/rx/<bandKey>/pin<n>  (n = 1..11;
         //             hardware/<mac>/oc/tx/<bandKey>/pin<n>
+        //             pin1..7 standard P1..P7, pin8..11 Anvelina DX P8..P11)
         for (int b = 0; b < kBandCount; ++b) {
             const QString bandSlug = bandKeyName(Band(b));
             for (int pin = 0; pin < kPinCount; ++pin) {
