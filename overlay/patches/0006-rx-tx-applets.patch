@@ -96,7 +96,7 @@ index 1784fddfb..29a07c052 100644
      QLabel*      m_amCarLabel{nullptr};
  
 diff --git a/src/gui/applets/RxApplet.cpp b/src/gui/applets/RxApplet.cpp
-index 218011bc3..432ea1947 100644
+index 218011bc3..7a81e80aa 100644
 --- a/src/gui/applets/RxApplet.cpp
 +++ b/src/gui/applets/RxApplet.cpp
 @@ -9,6 +9,7 @@
@@ -688,7 +688,7 @@ index 218011bc3..432ea1947 100644
      }
  }
  
-@@ -3377,4 +3728,404 @@ QString RxApplet::attLabelTextForTest() const
+@@ -3377,4 +3728,409 @@ QString RxApplet::attLabelTextForTest() const
  }
  #endif
  
@@ -833,7 +833,12 @@ index 218011bc3..432ea1947 100644
 +    // Keep the row's visibility in step with the guard settings, including a
 +    // panel-only configuration where the RX EQ itself is off.
 +    refreshRxEqBadges();
-+    if (!m_rxEqBadgeRow->isVisible()) {
++    // WD5Y overlay: the guards must keep trimming while the RX applet is not
++    // on screen (hidden behind another applet tab, collapsed or in a hidden
++    // container): the RX audio still flows. isHidden() checks the row's own
++    // explicit visibility only; isVisible() was false whenever an ancestor
++    // hid the applet, which stopped the RX stage guards silently.
++    if (m_rxEqBadgeRow->isHidden()) {
 +        return;
 +    }
 +

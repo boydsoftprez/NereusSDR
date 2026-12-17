@@ -14752,10 +14752,10 @@ index 000000000..9e34d9ac7
 +} // namespace NereusSDR
 diff --git a/src/gui/applets/AudioChainDialog.cpp b/src/gui/applets/AudioChainDialog.cpp
 new file mode 100644
-index 000000000..0faa2bf7d
+index 000000000..736013198
 --- /dev/null
 +++ b/src/gui/applets/AudioChainDialog.cpp
-@@ -0,0 +1,1282 @@
+@@ -0,0 +1,1284 @@
 +// SPDX-License-Identifier: GPL-3.0-or-later
 +// Copyright (C) 2026 J.J. Boyd (KG4VCF)
 +#include "gui/applets/AudioChainDialog.h"
@@ -15741,9 +15741,11 @@ index 000000000..0faa2bf7d
 +    const int index = slice ? slice->sliceIndex() : -1;
 +    const bool eqOn = m_model && m_model->rxEqModel().rxEqEnabled()
 +                      && !m_model->transmitModel().txAudioCheckEnabled();
++    // WD5Y overlay: the panel/output guard starts on (panel DAC protection),
++    // the same default as its checkbox and the RX guard poll.
 +    const bool panelOn =
 +        AppSettings::instance().value(QStringLiteral("rx/stageGuard/panel/enabled"),
-+                                      QStringLiteral("False")).toString()
++                                      QStringLiteral("True")).toString()
 +        != QStringLiteral("False");
 +
 +    for (const StageGuardRow& row : m_stageGuardRows) {

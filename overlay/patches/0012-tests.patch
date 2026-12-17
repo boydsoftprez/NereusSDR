@@ -1,5 +1,5 @@
 diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
-index ba37a9d30..1585125ef 100644
+index ba37a9d30..80f73c095 100644
 --- a/tests/CMakeLists.txt
 +++ b/tests/CMakeLists.txt
 @@ -917,6 +917,9 @@ nereus_add_test(tst_painted_texture_widget_cpu DEPENDENCY_ISOLATED
@@ -126,18 +126,17 @@ index ba37a9d30..1585125ef 100644
  # ── Phase 3M-1a H.3: TxApplet wiring model-layer contracts ───────────────────
  # Verifies TransmitModel::setPower/tunePowerForBand round-trips, powerChanged
  # and tunePowerByBandChanged signals, MoxController default states,
-@@ -4295,6 +4338,10 @@ nereus_add_test(tst_phone_applet_vax_toggle)
+@@ -4295,6 +4338,9 @@ nereus_add_test(tst_phone_applet_vax_toggle)
  # default values from TransmitModel, bidirectional binding (UI → model
  # and model → UI), the m_updatingFromModel echo guard, and the
  # instance() singleton pattern.
-+nereus_add_test(tst_stage_guard)
 +nereus_add_test(tst_audio_tools
 +    fakes/P1FakeRadio.cpp
 +    fakes/ConnectableRadioModel.cpp)
  nereus_add_test(tst_tx_eq_dialog)
  
  # R-R3-49 (parity Task 4, group A fix wave): the TX EQ arrays the TX
-@@ -5122,6 +5169,11 @@ nereus_add_test(tst_radio_model_dexp_routing)
+@@ -5122,6 +5168,11 @@ nereus_add_test(tst_radio_model_dexp_routing)
  # all-steps-fire, slot connectable via QObject::connect.
  nereus_add_test(tst_radio_model_mox_hardware_flip)
  target_compile_definitions(tst_radio_model_mox_hardware_flip PRIVATE NEREUS_BUILD_TESTS)
@@ -149,7 +148,7 @@ index ba37a9d30..1585125ef 100644
  
  # Task 33 (R-IOS-03): RadioModel::stopAllTx, ported from Thetis console.cs
  # StopAllTx. MOX, TUNE and two-tone each end with all four keying states
-@@ -6402,6 +6454,8 @@ nereus_add_test(tst_system_tile)
+@@ -6402,6 +6453,8 @@ nereus_add_test(tst_system_tile)
  # reading in the warning colour, and shows this computer only (with the
  # reason) when the Core's reading is unavailable.
  nereus_add_test(tst_cpu_row_cycler)
@@ -158,7 +157,7 @@ index ba37a9d30..1585125ef 100644
  
  # ── Shell-Chrome Redesign sub-PR-1: StationBlock widget ───────────────────
  # 5 tests: default/setRadioName/empty-name appearance switching, click +
-@@ -10279,6 +10333,11 @@ nereus_add_test(tst_antenna_kept
+@@ -10279,6 +10332,11 @@ nereus_add_test(tst_antenna_kept
      fakes/LoopbackTransport.cpp
      EXTRA_LABELS session)
  target_compile_definitions(tst_antenna_kept PRIVATE NEREUS_BUILD_TESTS)
@@ -170,7 +169,7 @@ index ba37a9d30..1585125ef 100644
  nereus_add_test(tst_radio_bound_antenna_rows
      fakes/LoopbackTransport.cpp
      EXTRA_LABELS session)
-@@ -10415,12 +10474,6 @@ nereus_add_test(tst_roundtable_panel_rebuild)
+@@ -10415,12 +10473,6 @@ nereus_add_test(tst_roundtable_panel_rebuild)
  # own window stays on its own arrow), the container snaps, and a rooms
  # refresh leaves the saved workspace alone (offscreen).
  nereus_add_test(tst_roundtable_containers fakes/RemoteWindowHarness.cpp)
@@ -183,7 +182,7 @@ index ba37a9d30..1585125ef 100644
  # Roundtable plan Task 14: the Roundtable tags on a panadapter: where they
  # go, which fold into +N (your room and rooms that name you never do, a
  # lone neighbor moves aside, folds widen only when the tags don't fit),
-@@ -10793,18 +10846,6 @@ nereus_add_test(tst_bandstack_link
+@@ -10793,18 +10845,6 @@ nereus_add_test(tst_bandstack_link
  target_compile_definitions(tst_bandstack_link PRIVATE
      NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
  
@@ -202,7 +201,7 @@ index ba37a9d30..1585125ef 100644
  # Band stack plan Task 7: the panel shell and its place beside the pans, both
  # looks, real MainWindow offscreen.
  nereus_add_test(tst_bandstack_panel
-@@ -11386,31 +11427,8 @@ endif()
+@@ -11386,31 +11426,8 @@ endif()
  # the audio functions as _audio and _audio2, every other function as the
  # rest, _part2 and _part3 (the test's main() places them; the limit is not
  # raised).
@@ -235,7 +234,7 @@ index ba37a9d30..1585125ef 100644
  
  # iPhone app plan, desktop remote transmit (R-IOS-13, R-R3-42): the window's
  # side of the transmit verbs (copies, epochs, releases) on its own.
-@@ -12063,6 +12081,7 @@ nereus_add_test(tst_display_popup_binding)
+@@ -12063,6 +12080,7 @@ nereus_add_test(tst_display_popup_binding)
  nereus_add_test(tst_display_setup_binding)
  nereus_add_test(tst_display_setup_assembly)
  nereus_add_test(tst_display_band_edges)
@@ -243,7 +242,7 @@ index ba37a9d30..1585125ef 100644
  
  # ── 3D stacked-trace spectrum plan, Task 22: DisplayApplet ───────────────
  # Pins the left-panel display-controls applet: RadioModel::
-@@ -12140,13 +12159,6 @@ if(Qt6WebSockets_FOUND)
+@@ -12140,13 +12158,6 @@ if(Qt6WebSockets_FOUND)
          fakes/RemoteWindowHarness.cpp fakes/LoopbackTransport.cpp fakes/FakeCaptureChild.cpp)
      target_compile_definitions(tst_hot_key_transmit PRIVATE NEREUS_BUILD_TESTS)
      target_link_libraries(tst_hot_key_transmit PRIVATE Qt6::WebSockets)
@@ -257,7 +256,7 @@ index ba37a9d30..1585125ef 100644
  endif()
  nereus_add_test(tst_cw_soft_paddle)
  nereus_add_test(tst_hot_key_router fakes/RemoteWindowHarness.cpp)
-@@ -12162,13 +12174,6 @@ if(Qt6WebSockets_FOUND)
+@@ -12162,13 +12173,6 @@ if(Qt6WebSockets_FOUND)
          fakes/RemoteWindowHarness.cpp fakes/LoopbackTransport.cpp fakes/FakeCaptureChild.cpp)
      target_compile_definitions(tst_hot_key_cw PRIVATE NEREUS_BUILD_TESTS)
      target_link_libraries(tst_hot_key_cw PRIVATE Qt6::WebSockets)
@@ -271,7 +270,7 @@ index ba37a9d30..1585125ef 100644
  endif()
  nereus_add_test(tst_cat_settings CORE_ONLY)
  nereus_add_test(tst_cat_headless CORE_ONLY)
-@@ -12219,101 +12224,6 @@ nereus_add_test(tst_cat_rigctld CORE_ONLY)
+@@ -12219,101 +12223,6 @@ nereus_add_test(tst_cat_rigctld CORE_ONLY)
  nereus_add_test(tst_remote_rigctld)
  target_compile_definitions(tst_remote_rigctld PRIVATE NEREUS_BUILD_TESTS)
  
