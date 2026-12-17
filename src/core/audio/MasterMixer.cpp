@@ -162,6 +162,13 @@ const float* MasterMixer::upSlewWindow() {
 void MasterMixer::setSliceStreaming(int sliceId, bool streaming) {
     std::lock_guard<std::mutex> lk(m_sliceMapMutex);
     auto& st = m_slices[sliceId];
+    // Retuning republishes the active slice. Restarting the fade on that
+    // notification would cut the entire mix to silence on every VFO step.
+    const bool wasStreaming = st.streamingAnnounced && st.streaming.load(std::memory_order_relaxed);
+    // A duplicate admission is not a membership boundary. Publishing a
+    // new epoch here would invalidate a drain already in progress.
+    if (streaming && wasStreaming) { return; }
+    st.streamingAnnounced = true;
     st.streaming.store(streaming, std::memory_order_release);
     if (streaming && m_slewUpFrames > 0) {
         // Arm the master up-slew, so whatever the mix produces next fades

@@ -42,6 +42,7 @@
 #include "WorkspaceSwitchCover.h"
 #include "core/AppSettings.h"
 #include "core/LogCategories.h"
+#include "gui/roundtable/RoundtableInspectorScale.h"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -458,6 +459,14 @@ WorkspaceDocument WorkspaceProfiles::emptyFrom(const WorkspaceDocument& current)
 
 WorkspaceProfiles::Result WorkspaceProfiles::commit(WorkspaceProfilesState next, quint64 expectedRevision)
 {
+    return commitWithScale(std::move(next), expectedRevision, {}, {});
+}
+
+// Change the companion preference in the same save as the profile. An
+// empty id leaves it alone. An empty scale removes a deleted profile's key.
+WorkspaceProfiles::Result WorkspaceProfiles::commitWithScale(WorkspaceProfilesState next, quint64 expectedRevision,
+                                                              const QString& workspaceId, const QString& scale)
+{
     if (!m_loadError.isEmpty()) {
         return fail(Status::Invalid, m_loadError);
     }
@@ -490,9 +499,21 @@ WorkspaceProfiles::Result WorkspaceProfiles::commit(WorkspaceProfilesState next,
     next.revision = m_state.revision + 1;
     const QByteArray encoded = encode(next);
     const QVariant old = m_settings.value(key);
+    const QString scaleKey = RoundtableInspectorScale::key(workspaceId);
+    const QVariant oldScale = m_settings.value(scaleKey);
+    const auto writeScale = [&](const QVariant& value) {
+        if (workspaceId.isEmpty()) { return; }
+        if (value.isValid() && !value.toString().isEmpty()) {
+            m_settings.setValue(scaleKey, value);
+        } else {
+            m_settings.remove(scaleKey);
+        }
+    };
+    writeScale(scale);
     m_settings.setValue(key, QString::fromUtf8(encoded));
     QString error;
     if (!m_settings.save(&error)) {
+        writeScale(oldScale);
         if (present) {
             m_settings.setValue(key, old);
         } else {
@@ -657,7 +678,8 @@ WorkspaceProfiles::Result WorkspaceProfiles::createFromCurrent(const QString& na
     WorkspaceProfilesState next = m_state;
     next.profiles.append(created);
     next.activeId = created.id;
-    Result result = commit(next, m_state.revision);
+    Result result = commitWithScale(next, m_state.revision, created.id,
+                                    m_settings.value(RoundtableInspectorScale::key(m_state.activeId)).toString());
     if (result.ok()) {
         result.id = created.id;
         emit profilesChanged();
@@ -688,7 +710,8 @@ WorkspaceProfiles::Result WorkspaceProfiles::duplicate(const QString& id, const 
     copy.savedAt = now();
     WorkspaceProfilesState next = m_state;
     next.profiles.insert(source + 1, copy);
-    Result result = commit(next, m_state.revision);
+    Result result = commitWithScale(next, m_state.revision, copy.id,
+                                    m_settings.value(RoundtableInspectorScale::key(id)).toString());
     if (result.ok()) {
         result.id = copy.id;
         emit profilesChanged();
@@ -835,7 +858,7 @@ WorkspaceProfiles::Result WorkspaceProfiles::remove(const QString& id)
         next.activeId = next.profiles.at(neighbour).id;
     }
     next.profiles.removeAt(index);
-    Result result = commit(next, m_state.revision);
+    Result result = commitWithScale(next, m_state.revision, id, {});
     if (!result.ok()) {
         if (wasActive) {
             restoreLive(removed);
@@ -862,11 +885,15 @@ QByteArray WorkspaceProfiles::exportProfile(const QString& id) const
         exported.workspace = m_manager->workspaceStore()->snapshot();
         exported.workspace.revision = 0;
     }
-    const QJsonObject root{
+    QJsonObject root{
         {QStringLiteral("format"), QString::fromLatin1(kExportFormat)},
         {QStringLiteral("schemaVersion"), kSchemaVersion},
         {QStringLiteral("profile"), profileJson(exported, false)},
     };
+    const double scale = m_settings.value(RoundtableInspectorScale::key(id)).toDouble();
+    if (scale >= RoundtableInspectorScale::kMinimum && scale <= RoundtableInspectorScale::kMaximum) {
+        root.insert(QStringLiteral("roundtableInspectorScale"), scale);
+    }
     return QJsonDocument(root).toJson(QJsonDocument::Indented);
 }
 
@@ -897,6 +924,15 @@ WorkspaceProfiles::Result WorkspaceProfiles::importProfile(const QByteArray& byt
         || !root.value(QStringLiteral("profile")).isObject()) {
         return fail(Status::Invalid, QStringLiteral("Unknown workspace profile format or version"));
     }
+    QString importedScale;
+    const QJsonValue scale = root.value(QStringLiteral("roundtableInspectorScale"));
+    if (!scale.isUndefined()) {
+        if (!scale.isDouble() || scale.toDouble() < RoundtableInspectorScale::kMinimum
+            || scale.toDouble() > RoundtableInspectorScale::kMaximum) {
+            return fail(Status::Invalid, QStringLiteral("Invalid Roundtable inspector zoom"));
+        }
+        importedScale = QString::number(scale.toDouble(), 'f', 3);
+    }
     WorkspaceProfile imported;
     QString error;
     if (!profileFromJson(root.value(QStringLiteral("profile")).toObject(), imported, &error)) {
@@ -924,7 +960,7 @@ WorkspaceProfiles::Result WorkspaceProfiles::importProfile(const QByteArray& byt
     }
     WorkspaceProfilesState next = m_state;
     next.profiles.append(imported);
-    Result result = commit(next, m_state.revision);
+    Result result = commitWithScale(next, m_state.revision, imported.id, importedScale);
     if (result.ok()) {
         result.id = imported.id;
         emit profilesChanged();

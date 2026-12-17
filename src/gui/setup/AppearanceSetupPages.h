@@ -5,6 +5,9 @@
 // in AppearanceSetupPages.cpp.
 //
 // Modification history (NereusSDR):
+//   2026-12-15 - Colors & Theme: Roundtable's new-message color
+//                 (m_roundtableAlertColorBtn). Brian Sutton (W4KZO),
+//                 AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-05 - NEREUS_GUI_EXPORT: this class's signals are used from outside
 //                 its DLL. Without the export their addresses were MinGW's
 //                 auto-import thunks, which moc's code does not recognize,
@@ -61,6 +64,9 @@ private:
 
     // Section: Waterfall
     ColorSwatchButton* m_wfLowColorBtn{nullptr};       // → waterfall low colour (W10)
+
+    // Section: Roundtable
+    ColorSwatchButton* m_roundtableAlertColorBtn{nullptr};  // → Roundtable/MessagesAlertColor
 };
 
 // ---------------------------------------------------------------------------

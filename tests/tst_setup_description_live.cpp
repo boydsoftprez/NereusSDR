@@ -9,6 +9,7 @@
 // 2026-10-24: the fresh Core test compares the whole snapshot (seed marker and
 // LimitFiltersToSidebands), and the empty-store case also asserts a settings
 // snapshot arrived. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-16: the cap is 31 for Display.
 // 2026-10-24: the cap is 30; a version 30 phone reads and writes General >
 // Filters' Limit filter edges to sidebands. J.J. Boyd (KG4VCF), AI-assisted
 // via Anthropic Claude Code.
@@ -734,7 +735,7 @@ private slots:
             {16, 16, 16}, {17, 17, 17}, {18, 18, 18}, {19, 19, 18}, {20, 20, 18},
             {21, 21, 18}, {22, 22, 18}, {23, 23, 23}, {24, 24, 23}, {25, 25, 23},
             {26, 26, 23}, {27, 27, 23}, {28, 28, 23}, {29, 29, 23}, {30, 30, 23},
-            {99, 30, 23},
+            {31, 31, 23}, {99, 31, 23},
             {15, 15, 13}};
         for (const auto& [declared, granted, received] : declarations) {
             // One Core per phone: five phones are more than a Core's places.

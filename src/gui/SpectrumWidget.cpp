@@ -8,6 +8,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16: J.J. Boyd (KG4VCF) with OpenAI Codex. Honor hidden passband hit targets.
+//   2026-12-13 - roundtableInspectorSpot lines the inspector up by the width
+//                it is drawn at. Brian Sutton (W4KZO), AI-assisted via Claude
+//                Code / Opus 5.5.
+//   2026-12-15 - DisplayShowRxPassband (default on) gates the RX passband fill and
+//                filter edge lines in drawSliceMarker(). Brian Sutton (W4KZO),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-12 - Keep the clicked fold's rooms through inspector relayout.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Round the visual notch depth before subtraction.
@@ -1447,6 +1454,7 @@ constexpr bool   kPanDefaultWfUseSpectrumMinMax  = false;
 constexpr bool   kPanDefaultShowRxFilterOnWf     = false;
 constexpr bool   kPanDefaultShowTxFilterOnRxWf   = true;
 constexpr bool   kPanDefaultDrawTxFilter         = true;
+constexpr bool   kPanDefaultShowRxPassband       = true;
 constexpr bool   kPanDefaultShowRxZeroLine       = false;
 constexpr bool   kPanDefaultShowTxZeroLine       = false;
 constexpr bool   kPanDefaultGridEnabled          = true;
@@ -1924,6 +1932,7 @@ void SpectrumWidget::loadSettings()
     m_txFilterVisible = readBool(QStringLiteral("DisplayDrawTxFilter"), true);
     m_showRxZeroLineOnWaterfall = readBool(QStringLiteral("DisplayShowRxZeroLine"), false);
     m_showTxZeroLineOnWaterfall = readBool(QStringLiteral("DisplayShowTxZeroLine"), false);
+    m_showRxPassband = readBool(QStringLiteral("DisplayShowRxPassband"), kPanDefaultShowRxPassband);
 
     // Phase 3G-8 commit 5: grid / scales state.
     m_gridEnabled = readBool(QStringLiteral("DisplayGridEnabled"), true);
@@ -2522,6 +2531,8 @@ void SpectrumWidget::visitPerPanSettings(const SpectrumWidget* source,
               kPanDefaultShowRxZeroLine);
     writeBool(QStringLiteral("DisplayShowTxZeroLine"), [&] { return source->m_showTxZeroLineOnWaterfall; },
               kPanDefaultShowTxZeroLine);
+    writeBool(QStringLiteral("DisplayShowRxPassband"), [&] { return source->m_showRxPassband; },
+              kPanDefaultShowRxPassband);
 
     // Phase 3G-8 commit 5: grid / scales state.
     writeBool(QStringLiteral("DisplayGridEnabled"), [&] { return source->m_gridEnabled; }, kPanDefaultGridEnabled);
@@ -7034,6 +7045,15 @@ void SpectrumWidget::setShowTxZeroLineOnWaterfall(bool on)
     scheduleSettingsSave();
     markOverlayDirty();
     announceDisplaySetting(QStringLiteral("DisplayShowTxZeroLine"));
+}
+
+void SpectrumWidget::setShowRxPassband(bool on)
+{
+    if (m_showRxPassband == on) { return; }
+    m_showRxPassband = on;
+    scheduleSettingsSave();
+    markOverlayDirty();
+    announceDisplaySetting(QStringLiteral("DisplayShowRxPassband"));
 }
 
 // ---- Phase 3G-8 commit 5: grid / scales setters ----
@@ -11775,16 +11795,21 @@ void SpectrumWidget::zoomBy(double factor)
         emit manualZoomOutRequested();
     }
     // Recentre on the VFO, as the Ctrl+wheel zoom does.
-    setZoomPreset(ZoomPreset::None);
+    setZoomPreset(ZoomPreset::None, true);
     applyOperatorZoom(m_vfoHz, m_bandwidthHz * factor);
 }
 
-void SpectrumWidget::setZoomPreset(ZoomPreset preset)
+void SpectrumWidget::setZoomPreset(ZoomPreset preset, bool operatorChange)
 {
     if (m_zoomPreset == preset) { return; }
+    const bool wasBand = m_zoomPreset == ZoomPreset::Band;
     m_zoomPreset = preset;
     markOverlayDirty();
     update();
+    const bool isBand = preset == ZoomPreset::Band;
+    if (operatorChange && wasBand != isBand) {
+        emit bandZoomPreferenceChanged(isBand);
+    }
     emit zoomPresetChanged();
 }
 
@@ -11796,7 +11821,7 @@ void SpectrumWidget::zoomToSegment()
         if (vfoMhz >= seg.lowMhz && vfoMhz <= seg.highMhz && seg.highMhz > seg.lowMhz) {
             applyOperatorZoom((seg.lowMhz + seg.highMhz) * 0.5e6,
                               (seg.highMhz - seg.lowMhz) * 1.0e6);
-            setZoomPreset(ZoomPreset::Segment);
+            setZoomPreset(ZoomPreset::Segment, true);
             return;
         }
     }
@@ -11805,7 +11830,7 @@ void SpectrumWidget::zoomToSegment()
 void SpectrumWidget::zoomToBand()
 {
     if (m_zoomPreset == ZoomPreset::Band) {
-        setZoomPreset(ZoomPreset::None);
+        setZoomPreset(ZoomPreset::None, true);
         return;
     }
     fitBand(m_vfoHz, true);
@@ -11820,6 +11845,11 @@ void SpectrumWidget::restoreBandZoom(double vfoHz)
     }
 }
 
+void SpectrumWidget::clearBandZoom()
+{
+    if (m_zoomPreset == ZoomPreset::Band) { setZoomPreset(ZoomPreset::None); }
+}
+
 void SpectrumWidget::fitBand(double vfoHz, bool requestCentre)
 {
     if (!m_bandPlanMgr) { return; }
@@ -11829,7 +11859,7 @@ void SpectrumWidget::fitBand(double vfoHz, bool requestCentre)
     const auto view = m_bandPlanMgr->bandView(vfoHz, static_cast<int>(m_sampleRateHz));
     applyOperatorZoom(view ? view->centerHz : (low + high) / 2.0,
                       view ? view->spanHz : high - low, requestCentre);
-    setZoomPreset(ZoomPreset::Band);
+    setZoomPreset(ZoomPreset::Band, requestCentre);
 }
 
 void SpectrumWidget::recomputeExtendedMode()
@@ -12408,7 +12438,7 @@ static constexpr int kDssShadowSlices = 8;
 QVector<SpectrumWidget::DssShadowBand> SpectrumWidget::buildDssShadowBands() const
 {
     QVector<DssShadowBand> out;
-    if (!m_threeDSliceDepth || m_bandwidthHz <= 0.0) {
+    if (!m_showRxPassband || !m_threeDSliceDepth || m_bandwidthHz <= 0.0) {
         return out;
     }
 
@@ -13085,13 +13115,15 @@ void SpectrumWidget::drawForeignMarkers(QPainter& p, const QRect& specRect, cons
         const QColor colour = m.color.isValid() ? m.color : QColor(0x00, 0xd4, 0xff);
         p.setBrush(Qt::NoBrush);
 
-        // Passband edges: dashed grey, no fill.
-        QPen edges(edgeGrey, 1.0, Qt::DashLine);
-        p.setPen(edges);
-        p.drawLine(xLo, specRect.top(), xLo, specBottom);
-        p.drawLine(xLo, wfRect.top(), xLo, wfRect.bottom());
-        p.drawLine(xHi, specRect.top(), xHi, specBottom);
-        p.drawLine(xHi, wfRect.top(), xHi, wfRect.bottom());
+        if (m_showRxPassband) {
+            // Passband edges: dashed grey, no fill.
+            QPen edges(edgeGrey, 1.0, Qt::DashLine);
+            p.setPen(edges);
+            p.drawLine(xLo, specRect.top(), xLo, specBottom);
+            p.drawLine(xLo, wfRect.top(), xLo, wfRect.bottom());
+            p.drawLine(xHi, specRect.top(), xHi, specBottom);
+            p.drawLine(xHi, wfRect.top(), xHi, wfRect.bottom());
+        }
 
         if (x < specRect.left() || x > specRect.right()) {
             continue;
@@ -13343,7 +13375,9 @@ void SpectrumWidget::drawSliceMarker(QPainter& p, const QRect& specRect,
     // disappears during TX/TUNE.  The TX filter overlay (drawTxFilterOverlay)
     // takes over in that state — gives the user a clear visual swap between
     // the cyan RX shadow and the orange TX band on MOX/TUNE engage.
-    if (!m_moxOverlay) {
+    // DisplayShowRxPassband off hides the fill and the edge lines below; the
+    // VFO line and triangle are still drawn.
+    if (m_showRxPassband && !m_moxOverlay) {
         // Spectrum passband fill — Plan 4 D9b: user-pickable m_rxFilterColor.
         // Previously hardcoded AetherSDR cyan alpha=35/25; now single user colour.
         if (specHeightClipped > 0) {
@@ -13358,13 +13392,15 @@ void SpectrumWidget::drawSliceMarker(QPainter& p, const QRect& specRect,
     // From AetherSDR src/gui/SpectrumWidget.cpp:17539-17544 [@9f81dc00].
     // Clip the spectrum-side edge to specBottomClipped so the line stops at
     // the bandplan strip's top edge.
-    QColor edgeColor = g.edgeColor;
-    edgeColor.setAlpha(130);
-    p.setPen(QPen(edgeColor, 1));
-    p.drawLine(xLo, specRect.top(), xLo, specBottomClipped);
-    p.drawLine(xLo, wfRect.top(),   xLo, wfRect.bottom());
-    p.drawLine(xHi, specRect.top(), xHi, specBottomClipped);
-    p.drawLine(xHi, wfRect.top(),   xHi, wfRect.bottom());
+    if (m_showRxPassband) {
+        QColor edgeColor = g.edgeColor;
+        edgeColor.setAlpha(130);
+        p.setPen(QPen(edgeColor, 1));
+        p.drawLine(xLo, specRect.top(), xLo, specBottomClipped);
+        p.drawLine(xLo, wfRect.top(),   xLo, wfRect.bottom());
+        p.drawLine(xHi, specRect.top(), xHi, specBottomClipped);
+        p.drawLine(xHi, wfRect.top(),   xHi, wfRect.bottom());
+    }
 
     // VFO center line: the marker's line colour at alpha 220.
     // From AetherSDR src/gui/SpectrumWidget.cpp:17587 [@9f81dc00]. The width
@@ -15252,7 +15288,8 @@ std::optional<double> SpectrumWidget::roundtablePanLevel(quint64 hz, const QStri
     return peak + static_cast<double>(fftTraceShiftDb());
 }
 
-SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(int sliceId, qint64 fallbackHz) const
+SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(int sliceId, qint64 fallbackHz,
+                                                                                int inspectorWidth) const
 {
     const SpectrumLayout layout = spectrumLayout();
     const QRect spec = layout.spectrum;
@@ -15285,15 +15322,17 @@ SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(
     if (!line.isNull()) {
         spot.anchorLeft = line.left();
     } else if (spot.flagFlipped) {
-        const int width = std::min(kRoundtableInspectorWidth, std::max(0, below.width()));
+        const int width = std::min(inspectorWidth, std::max(0, below.width()));
         spot.anchorLeft = spot.dialX - kRoundtableDetailsDialGap - width;
+        spot.pinRight = true;
     } else {
         spot.anchorLeft = spot.dialX + kRoundtableDetailsDialGap;
     }
     // Upward, over the spectrum, the flag stands there: past its outer edge,
     // else on the dial's other side, when the details fit; else as below.
     spot.upwardAnchorLeft = spot.anchorLeft;
-    const int upWidth = std::min(kRoundtableInspectorWidth, std::max(0, spot.above.width()));
+    spot.upwardPinRight = spot.pinRight;
+    const int upWidth = std::min(inspectorWidth, std::max(0, spot.above.width()));
     const int upLow = spot.above.left();
     const int upHigh = spot.above.left() + spot.above.width() - upWidth;
     const auto fitsUp = [upLow, upHigh](int left) { return left >= upLow && left <= upHigh; };
@@ -15309,8 +15348,10 @@ SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(
                                            : spot.dialX - kRoundtableDetailsDialGap - upWidth;
     if (pastFlag.has_value() && fitsUp(*pastFlag)) {
         spot.upwardAnchorLeft = *pastFlag;
+        spot.upwardPinRight = spot.flagFlipped;
     } else if (fitsUp(otherSide)) {
         spot.upwardAnchorLeft = otherSide;
+        spot.upwardPinRight = !spot.flagFlipped;
     }
     return spot;
 }
@@ -16425,6 +16466,8 @@ SpectrumWidget::receiverGrabAt(int mx, int my, const QRect& specRect) const
             && std::abs(mx - centerX) <= kReceiverCenterGrabPx) {
             return ReceiverGrab{ReceiverGrabPart::Tune, g};
         }
+        // With the overlay hidden, only the visible centre strip is a grab target.
+        if (!m_showRxPassband) { continue; }
         const int edge = receiverEdgeHitAtPixel(mx, loX, hiX, kReceiverEdgeGrabPx,
                                                 kReceiverMinBodyPx);
         if (edge != 0) {
@@ -18197,7 +18240,7 @@ void SpectrumWidget::wheelEvent(QWheelEvent* event)
         if (delta < 0 && m_zoomPreset != ZoomPreset::Band) {
             emit manualZoomOutRequested();
         }
-        setZoomPreset(ZoomPreset::None);
+        setZoomPreset(ZoomPreset::None, true);
         // Cmd+scroll (macOS) or Ctrl+scroll: zoom bandwidth in/out
         double factor = (delta > 0) ? 0.8 : 1.25;
         double newBw = m_bandwidthHz * factor;

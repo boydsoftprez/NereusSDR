@@ -125,7 +125,7 @@ public final class SetupDescriptionFeed: ObservableObject {
         // Defaults' level gates) and 28 (Sizing, with the Size and Hz/bin
         // Target it gates, and averaging from 1 ms), Appearance at 27
         // (Trace Color), Display and Appearance at 29 (the rebuild) and
-        // General at 30 (the Filters page).
+        // General at 30 (the Filters page), then Display at 31 (RX Passband).
         let cap: Int64
         switch category {
         case "hardware": cap = maximum < 13 ? 6 : maximum < 16 ? 13 : maximum < 17 ? 16 : maximum < 18 ? 17 : maximum < 23 ? 18 : 23
@@ -136,7 +136,7 @@ public final class SetupDescriptionFeed: ObservableObject {
         case "audio": cap = maximum < 15 ? 3 : maximum < 24 ? 15 : maximum < 25 ? 24 : 25
         case "diagnostics": cap = maximum < 15 ? 3 : 15
         case "appearance": cap = maximum < 7 ? 4 : maximum < 12 ? 7 : maximum < 27 ? 12 : maximum < 29 ? 27 : 29
-        case "display": cap = maximum < 8 ? 4 : maximum < 12 ? 11 : maximum < 26 ? 12 : maximum < 28 ? 26 : maximum < 29 ? 28 : 29
+        case "display": cap = maximum < 8 ? 4 : maximum < 12 ? 11 : maximum < 26 ? 12 : maximum < 28 ? 26 : maximum < 29 ? 28 : maximum < 31 ? 29 : 31
         case "general": cap = maximum < 30 ? 3 : 30
         default: cap = 3
         }

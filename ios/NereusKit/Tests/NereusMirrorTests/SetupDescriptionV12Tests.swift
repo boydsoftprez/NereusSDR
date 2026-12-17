@@ -37,8 +37,11 @@ import Testing
 
     /// Every control of the Core's file with `id`, wrapped in a one-row document at `version`.
     static func single(_ raw: [String: Any], category: String, version: Int = 12) throws -> SetupDescription.Control {
-        if version == 29 {
+        if version == 29 || version == 31 {
             var document = try SetupDescriptionV29Tests.document(category)
+            if version == 29, category == "display" {
+                document = try #require(SetupDescription.v29Categories[category])
+            }
             var pages = try #require(document["pages"] as? [[String: Any]])
             let id = try #require(raw["id"] as? String)
             for p in pages.indices {
@@ -193,9 +196,9 @@ import Testing
     }
 
     @Test func aDocumentAboveTheHighestIsRefusedAndOlderVersionsStillParse() throws {
-        #expect(SetupDescription.highestVersion == 30)
+        #expect(SetupDescription.highestVersion == 31)
         var root = try Self.resource("display")
-        root["version"] = 31
+        root["version"] = 32
         #expect(throws: SetupDescription.ParseError.self) { try Self.parse(root) }
         var raw = Self.rawControls(try Self.resource("display")).first { $0["id"] as? String == "display.gridScales.showGrid" }!
         raw["requiresDescriptionVersion"] = 13

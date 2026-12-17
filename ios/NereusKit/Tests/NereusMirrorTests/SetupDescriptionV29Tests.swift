@@ -38,9 +38,9 @@ import Testing
         #expect(try SetupDescriptionV12Tests.single(unrelated, category: "display", version: 29).metadataIssue != nil)
     }
 
-    @Test func theLiveV29DisplayParsesEveryApprovedPageAndClosedRow() throws {
+    @Test func theLiveDisplayParsesEveryApprovedPageAndClosedRow() throws {
         let display = try SetupDescriptionV12Tests.parse(try Self.document("display"))
-        #expect(display.version == 29)
+        #expect(display.version == 31)
         #expect(display.pages.map(\.title) == ["Spectrum", "Levels", "Waterfall", "View", "Peaks & Markers",
                                                 "FFT & Engine", "Transmit Display", "Multimeter"])
         let rows = SetupDescriptionV12Tests.controls(display)
@@ -51,6 +51,25 @@ import Testing
         #expect(!ids.contains("display.waterfallDefaults.agc"))
         #expect(!ids.contains("display.waterfallDefaults.nfAgc"))
         #expect(!ids.contains("display.waterfallDefaults.useSpectrumMinMax"))
+    }
+
+    @Test func rxPassbandExtendsOnlyTheV31Display() throws {
+        let current = try Self.document("display")
+        let display = try SetupDescriptionV12Tests.parse(current)
+        let id = "display.waterfallDefaults.showRxPassband"
+        let row = try #require(SetupDescriptionV12Tests.controls(display).first { $0.id == id })
+        #expect(row.binding == .phone("DisplayShowRxPassband") && row.kind == .toggle)
+        #expect(row.requiresDescriptionVersion == 31 && row.defaultValue == .bool(true))
+        #expect(row.owner == .pan && row.metadataIssue == nil)
+        let previous = try #require(SetupDescription.v29Categories["display"])
+        let older = try SetupDescriptionV12Tests.parse(previous)
+        #expect(SetupDescriptionV12Tests.controls(older) == SetupDescriptionV12Tests.controls(display).filter { $0.id != id })
+        var changed = current
+        changed["version"] = 29
+        #expect(throws: SetupDescription.ParseError.self) { try SetupDescriptionV12Tests.parse(changed) }
+        changed = previous
+        changed["version"] = 31
+        #expect(throws: SetupDescription.ParseError.self) { try SetupDescriptionV12Tests.parse(changed) }
     }
 
     @Test func theCompositeChoicesUseExactLocalTextOptions() throws {
@@ -104,22 +123,22 @@ import Testing
     }
 
     @MainActor
-    @Test func thePhoneAsksFor29AndProjectsBothChangedCategories() throws {
-        #expect(SetupDescription.highestVersion == 30)
-        #expect(LinkFeatures.app["setupDescription"] == 30)
+    @Test func thePhoneProjectsBothRebuiltCategories() throws {
+        #expect(SetupDescription.highestVersion == 31)
+        #expect(LinkFeatures.app["setupDescription"] == 31)
         for (category, oldVersion) in [("display", 28), ("appearance", 27)] {
             #expect(SetupDescriptionFeed.projectedVersion(maximum: 28, category: category) == oldVersion)
             #expect(SetupDescriptionFeed.projectedVersion(maximum: 29, category: category) == 29)
         }
         var beyond = try Self.document("display")
-        beyond["version"] = 31
+        beyond["version"] = 32
         #expect(throws: SetupDescription.ParseError.self) { try SetupDescriptionV12Tests.parse(beyond) }
     }
 
     @Test func sectionOwnersAndExplanatoryEmptyControlsAreStrictV29() throws {
         let root = try Self.document("display")
         let parsed = try SetupDescriptionV12Tests.parse(root)
-        #expect(parsed.version == 29)
+        #expect(parsed.version == 31)
         let originalPages = try #require(root["pages"] as? [[String: Any]])
         let firstSections = try #require(originalPages[0]["sections"] as? [[String: Any]])
         #expect(firstSections[0]["owner"] as? String == "pan")
@@ -170,11 +189,11 @@ extension SetupDescriptionV29Tests {
             for raw in SetupDescriptionV12Tests.rawControls(root) {
                 var changed = raw
                 changed["unexpected"] = true
-                #expect(try SetupDescriptionV12Tests.single(changed, category: category, version: 29).metadataIssue != nil)
+                #expect(try SetupDescriptionV12Tests.single(changed, category: category, version: parsed.version).metadataIssue != nil)
                 for key in ["owner", "default", "enabledWhen", "options", "editor", "readout", "availability"] where raw[key] != nil {
                     changed = raw
                     changed.removeValue(forKey: key)
-                    #expect(try SetupDescriptionV12Tests.single(changed, category: category, version: 29).metadataIssue != nil)
+                    #expect(try SetupDescriptionV12Tests.single(changed, category: category, version: parsed.version).metadataIssue != nil)
                 }
             }
         }

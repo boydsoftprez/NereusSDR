@@ -153,6 +153,7 @@ private slots:
         QSignalSpy centres(&pan, &SpectrumWidget::centerChanged);
         QSignalSpy display(&pan, &SpectrumWidget::centerFrequencyChanged);
         QSignalSpy presets(&pan, &SpectrumWidget::zoomPresetChanged);
+        QSignalSpy preferences(&pan, &SpectrumWidget::bandZoomPreferenceChanged);
         QSignalSpy requests(&pan, &SpectrumWidget::bandwidthChangeRequested);
         pan.restoreBandZoom(14'030'000);
         QCOMPARE(pan.vfoFrequency(), 14'030'000.0);
@@ -168,6 +169,15 @@ private slots:
         QCOMPARE(centres.size(), 1);
         QCOMPARE(presets.size(), 3);
         QCOMPARE(requests.size(), 2);
+        QCOMPARE(preferences.size(), 2);
+        QCOMPARE(preferences.at(0).at(0).toBool(), false);
+        QCOMPARE(preferences.at(1).at(0).toBool(), true);
+
+        pan.clearBandZoom();
+        QCOMPARE(pan.zoomPreset(), SpectrumWidget::ZoomPreset::None);
+        pan.restoreBandZoom(14'030'000);
+        QCOMPARE(pan.zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        QCOMPARE(preferences.size(), 2);
     }
 
     void bandZoomPreservesGlobalPreferences() {

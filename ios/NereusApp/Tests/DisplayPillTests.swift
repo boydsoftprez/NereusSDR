@@ -10,7 +10,7 @@ import Testing
 @testable import NereusSDR
 
 /// R-IOS-55: each tab lists the desktop pill's keys in the order its page
-/// function builds them, every key is bound by the version 29 Display
+/// function builds them, every key is bound by the version 31 Display
 /// description, and the rows draw from that description through the pill's
 /// own dispatcher: live on the pan's band, Cal Offset and the Levels rows
 /// greyed with the pill's words, the phone's rows working while the link
@@ -109,8 +109,8 @@ struct DisplayPillTests {
             .setting(key: "DisplayWaterfallAverageTimeMs"),
             .group("Overlays"),
             .setting(key: "WaterfallStopOnTx"), .setting(key: "DisplayShowRxFilterOnWaterfall"),
-            .setting(key: "DisplayShowTxFilterOnRxWaterfall"), .setting(key: "DisplayShowRxZeroLine"),
-            .setting(key: "DisplayShowTxZeroLine"),
+            .setting(key: "DisplayShowTxFilterOnRxWaterfall"), .setting(key: "DisplayShowRxPassband"),
+            .setting(key: "DisplayShowRxZeroLine"), .setting(key: "DisplayShowTxZeroLine"),
             .group("Time"),
             .setting(key: "DisplayWfTimestampPos"), .setting(key: "DisplayWaterfallHistoryMs"),
             .phone(.lookBack),
@@ -156,12 +156,12 @@ struct DisplayPillTests {
     }
 
     @Test(arguments: DisplayPillTab.allCases)
-    func everyKeyIsBoundByTheVersion29Description(tab: DisplayPillTab) throws {
+    func everyKeyIsBoundByTheCurrentDescription(tab: DisplayPillTab) throws {
         let description = try Self.description()
-        #expect(description.version == 29)
+        #expect(description.version == 31)
         for key in DisplayPillRows.settingKeys(tab) {
             #expect(DisplayPillRows.control(for: key, in: description) != nil,
-                    "the version 29 Display description binds no control to \(key)")
+                    "the version 31 Display description binds no control to \(key)")
         }
     }
 
@@ -187,6 +187,22 @@ struct DisplayPillTests {
         #expect(rig.store.settings(forPan: PanIdentity.first.storeKey).waterfallBlanking)
         #expect(rig.main.band.settings.waterfallBlanking)
         #expect(source.dispatcher.state(of: threshold, in: "display").editable)
+        #expect(rig.recorded.settingsSent.isEmpty)
+    }
+
+    @Test func rxPassbandIsKeptOnItsPanWithoutChangingOtherOverlays() async throws {
+        let (rig, source, defaults) = try await Self.pill()
+        defer { defaults.removePersistentDomain(forName: rig.suite) }
+        let toggle = try #require(source.control(for: "DisplayShowRxPassband"))
+        #expect(rig.main.band.settings.showRxPassband)
+        #expect(await source.dispatcher.edit(toggle, in: "display", to: .bool(false)) == .applied)
+        #expect(!rig.main.band.settings.showRxPassband)
+        #expect(source.keys.ownFields(of: toggle) == ["showRxPassband"])
+        #expect(rig.store.masterSettings(forPan: PanIdentity.first.storeKey).showRxPassband)
+        let restarted = try Rig(suite: rig.suite)
+        #expect(!restarted.main.band.settings.showRxPassband)
+        #expect(!restarted.main.band.settings.showRxFilterOnWaterfall)
+        #expect(restarted.main.band.settings.showTxFilterOnWaterfall)
         #expect(rig.recorded.settingsSent.isEmpty)
     }
 
@@ -408,7 +424,7 @@ struct DisplayPillTests {
             let rig = try Rig()
             let defaults = try #require(UserDefaults(suiteName: rig.suite))
             defer { defaults.removePersistentDomain(forName: rig.suite) }
-            let source = try await Self.source(rig, json: json, version: 29, extras: extras)
+            let source = try await Self.source(rig, json: json, version: 31, extras: extras)
             rig.main.changeDisplay { $0.gridFollowsNoiseFloor = false }
             for key in ["DisplayNFOffsetGridFollow", "DisplayMaintainNFAdjustDelta"] {
                 let state = source.state(of: try #require(source.control(for: key)), key: key)
@@ -599,12 +615,12 @@ struct DisplayPillTests {
     }
 
     /// A pill over the rig's main screen, its Core describing Display at
-    /// version 29, off the air.
+    /// version 31, off the air.
     static func pill() async throws -> (Rig, DisplayPillSource, UserDefaults) {
         let rig = try Rig()
         let defaults = try #require(UserDefaults(suiteName: rig.suite))
         let json = try String(contentsOf: setupFolder.appendingPathComponent("display.json"), encoding: .utf8)
-        let source = try await source(rig, json: json, version: 29)
+        let source = try await source(rig, json: json, version: 31)
         try #require(source.description != nil)
         return (rig, source, defaults)
     }

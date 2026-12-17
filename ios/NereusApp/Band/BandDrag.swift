@@ -158,7 +158,8 @@ final class BandDrag {
                        dragToTune: Bool) -> Target {
         let tunable = dragToTune ? slices.tunableIds : []
         let hit = TuneGestures.dragTarget(at: point, slices: entries.map(\.slice), placements: placements,
-                                          activeSliceId: slices.activeSliceId, geometry: geometry, tunable: tunable)
+                                          activeSliceId: slices.activeSliceId, geometry: geometry, tunable: tunable,
+                                          showRxPassband: band.drawnSettings.showRxPassband)
         if case .slice(let id) = hit, let entry = entries.first(where: { $0.id == id }) {
             return .slice(id: id, startHz: entry.slice.frequencyHz)
         }

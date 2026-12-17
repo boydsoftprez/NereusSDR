@@ -8,6 +8,8 @@
 // behaviour rules consulted while implementing visibility wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-15 - The Waterfall page assembles the RX Passband row. Brian Sutton (W4KZO),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-12 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //                 Issue #296, finish a pending FFT size edit on Setup close.
 //   2026-11-17 - Diagnostics > Export / Import's Open TX Profile... selects
@@ -953,7 +955,7 @@ QWidget* SetupDialog::buildDisplayAssembly(const QString& name)
     static const QHash<QString, QString> pageKeys = {
         {QStringLiteral("Spectrum"), QStringLiteral("DisplaySpectrumDetector DisplayDispNormalize DisplaySpectrumAveraging DisplaySpectrumAverageTimeMs DisplayLineWidth DisplayTraceColor DisplayPanFill DisplayFftFillAlpha DisplayFillColor DisplayGradientEnabled DisplayPeakHoldEnabled DisplayPeakHoldResetMs DisplayGridEnabled DisplayFreqGridSpacing DisplayGridStep DisplayFreqScaleFontPx DisplayFreqLabelAlign DisplayDbmScaleVisible DisplayShowZeroLine DisplayCalOffset DisplayShowCursorFreq DisplayShowFps")},
         {QStringLiteral("Levels"), QStringLiteral("DisplayAdjustGridMinToNoiseFloor DisplayNFOffsetGridFollow DisplayMaintainNFAdjustDelta ClarityEnabled DisplayWfAgc WaterfallNFAGCEnabled DisplayWfUseSpectrumMinMax DisplayWfBlackLevel DisplayWfColorGain WaterfallAGCOffsetDb DisplayWfLowLevel DisplayWfHighLevel")},
-        {QStringLiteral("Waterfall"), QStringLiteral("DisplayWfColorScheme DisplayWfUpdatePeriodMs DisplayWfOpacity WaterfallBlankingEnabled WaterfallBlankingThresholdDb DisplayWaterfallDetector DisplayWaterfallAveraging DisplayWaterfallAverageTimeMs WaterfallStopOnTx DisplayShowRxFilterOnWaterfall DisplayShowTxFilterOnRxWaterfall DisplayShowRxZeroLine DisplayShowTxZeroLine DisplayWfTimestampPos DisplayWfTimestampMode DisplayWaterfallHistoryMs")},
+        {QStringLiteral("Waterfall"), QStringLiteral("DisplayWfColorScheme DisplayWfUpdatePeriodMs DisplayWfOpacity WaterfallBlankingEnabled WaterfallBlankingThresholdDb DisplayWaterfallDetector DisplayWaterfallAveraging DisplayWaterfallAverageTimeMs WaterfallStopOnTx DisplayShowRxFilterOnWaterfall DisplayShowTxFilterOnRxWaterfall DisplayShowRxPassband DisplayShowRxZeroLine DisplayShowTxZeroLine DisplayWfTimestampPos DisplayWfTimestampMode DisplayWaterfallHistoryMs")},
         {QStringLiteral("View"), QStringLiteral("DisplaySpectrumRenderMode Display3DGain Display3DSpan Display3DAngle Display3DSpeed Display3DSliceShadow DisplayBackgroundEnabled DisplayBackgroundColor DisplayBackgroundImage DisplayBackgroundOpacity")},
         {QStringLiteral("Peaks & Markers"), QStringLiteral("DisplayActivePeakHoldEnabled DisplayActivePeakHoldDurationMs DisplayActivePeakHoldDropDbPerSec DisplayActivePeakHoldFill DisplayActivePeakHoldOnTx DisplayActivePeakHoldColor DisplayPeakBlobsEnabled DisplayPeakBlobsCount DisplayPeakBlobsInsideFilterOnly DisplayPeakBlobsHoldEnabled DisplayPeakBlobsHoldMs DisplayPeakBlobsHoldDrop DisplayPeakBlobsFallDbPerSec DisplayPeakBlobColor DisplayPeakBlobTextColor DisplayShowPeakValueOverlay DisplayPeakValuePosition DisplayPeakTextDelayMs DisplayShowNoiseFloor DisplayShowNoiseFloorPosition DisplayNoiseFloorShiftDb DisplayNoiseFloorLineWidth DisplayNoiseFloorColor DisplayNoiseFloorTextColor DisplayNoiseFloorFastColor DisplayShowBinWidth")}};
     auto* page = new DisplayAssemblyPage(name, m_model,
@@ -994,7 +996,7 @@ QWidget* SetupDialog::buildDisplayAssembly(const QString& name)
     } else if (name == QStringLiteral("Waterfall")) {
         rows(wf, QStringLiteral("Drawing"), QStringLiteral("display.waterfallDefaults.colorScheme display.waterfallDefaults.updatePeriod display.waterfallDefaults.opacity"));
         rows(wf, QStringLiteral("Smoothing"), QStringLiteral("display.waterfallDefaults.detector display.waterfallDefaults.averaging display.waterfallDefaults.averageTime"));
-        rows(wf, QStringLiteral("Overlays"), QStringLiteral("display.waterfallDefaults.stopOnTx display.waterfallDefaults.showRxFilter display.waterfallDefaults.showTxFilter display.waterfallDefaults.showRxZeroLine display.waterfallDefaults.showTxZeroLine"));
+        rows(wf, QStringLiteral("Overlays"), QStringLiteral("display.waterfallDefaults.stopOnTx display.waterfallDefaults.showRxFilter display.waterfallDefaults.showTxFilter display.waterfallDefaults.showRxPassband display.waterfallDefaults.showRxZeroLine display.waterfallDefaults.showTxZeroLine"));
         rows(wf, QStringLiteral("Time"), QStringLiteral("display.waterfallDefaults.timestampPosition display.waterfallDefaults.timestampMode display.waterfallDefaults.historyDepth"));
     } else if (name == QStringLiteral("View")) {
         page->addViewChooser();

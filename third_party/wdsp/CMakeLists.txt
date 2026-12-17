@@ -234,6 +234,7 @@ set(WDSP_EDITED_SOURCES
     src/resample.c
     src/rnnr.c
     src/sbnr.c
+    src/shift.c
     src/siphon.c
     src/snb.c
     src/txgain_stub.c

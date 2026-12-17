@@ -109,6 +109,10 @@
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-24: Roundtable plan Task 13: Roundtable/WindowGeometry. J.J.
 //               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-14: Roundtable/ChatWindowGeometry. Brian Sutton (W4KZO),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-12-16: Roundtable/ChatWindowTextScale. Brian Sutton (W4KZO),
+//               AI-assisted via Claude Code / Opus 5.5.
 #include <QtTest>
 #include <QDir>
 #include <QDirIterator>
@@ -688,6 +692,18 @@ private slots:
             << QStringLiteral("Roundtable/FirstRunSeen") << int(SettingsScope::OperatorLocal);
         QTest::newRow("Roundtable/WindowGeometry is OperatorLocal (this computer's window)")
             << QStringLiteral("Roundtable/WindowGeometry") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("inspector zoom stays on the desktop")
+            << QStringLiteral("Roundtable/InspectorScale") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("workspace zoom stays on the desktop")
+            << QStringLiteral("Roundtable/InspectorScale/workspace-1") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("only the inspector scale subtree is local")
+            << QStringLiteral("Roundtable/InspectorScaleOther") << int(SettingsScope::Station);
+        QTest::newRow("Roundtable/ChatWindowGeometry is OperatorLocal (this computer's window)")
+            << QStringLiteral("Roundtable/ChatWindowGeometry") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("Roundtable/MessagesAlertColor is OperatorLocal (an Appearance color)")
+            << QStringLiteral("Roundtable/MessagesAlertColor") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("Roundtable/ChatWindowTextScale is OperatorLocal (this computer's zoom)")
+            << QStringLiteral("Roundtable/ChatWindowTextScale") << int(SettingsScope::OperatorLocal);
 
         // The other three FftPoolConfig knobs (MainWindow.cpp:1512's "the
         // four display AppSettings-sourced knobs"). MainWindow.cpp is

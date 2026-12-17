@@ -36,6 +36,12 @@ together, from the first connection to shared stations, digital modes and
 accessories. Join Discord for questions and discussion; use GitHub Issues
 for bug reports and feature requests that need tracking.
 
+## Unreleased
+
+- **Desktop tuning.** Small frequency changes now use a smooth audio transition
+  to reduce clicks. During rapid tuning, Roundtable refreshes **Earlier Turns**
+  once you stop turning the dial.
+
 ## What's new in 2026.12.1
 
 - **Arrange your workspace.** Start with a Blank Canvas, add a panadapter
@@ -389,7 +395,7 @@ if you want to host the remote-access service yourself.
 
 The panadapter **B** button toggles band zoom and the band-plan tuning limit.
 The local receiver selects a sample rate to cover the band and follows tuning
-when the band exceeds the widest available rate. B mode is remembered per band and restored on restart.
+when the band exceeds the widest available rate. B mode is remembered per band and restored when the receiver reconnects, including after a restart or model change.
 With B off, manual zoom-out selects the highest supported receive sample rate.
 With **Limit Tuning to Band Plan Edges** enabled, CTUN also keeps VFO
 tuning inside the current receiver window. See [the receive guide](docs/manual/03-receive.md).
@@ -558,6 +564,8 @@ sudo pacman -S qt6-base qt6-multimedia qt6-svg qt6-websockets qt6-serialport \
 # macOS (Homebrew)
 brew install qt@6 ninja cmake pkgconf fftw openssl@3 libftdi libusb lame
 ```
+
+The status bar shows reported PA voltage and current on supported ANAN models. On G2E, the separate supply voltage appears as PSU when the PA voltage input is inactive. Manually selected Hermes through ANAN-200D models, Anvelina, and Red Pitaya can use [DIY sensor calibration](docs/manual/17-hardware-antennas-calibration.md#calibrate-diy-voltage-and-current-sensors).
 
 **Developer builds and release packages**
 

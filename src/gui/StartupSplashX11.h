@@ -7,6 +7,8 @@
 // Modification history (NereusSDR):
 //   2026-12-11: Created. The X11 counterpart of StartupSplashMac.mm.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-14: A 32-bit window is copied with its alpha channel, so the
+//               corners outside the ring stay transparent.
 // =================================================================
 
 class QWidget;

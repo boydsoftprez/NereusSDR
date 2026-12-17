@@ -58,15 +58,19 @@ import Testing
         let b = BandSlice(id: 1, frequencyHz: 7_255_000, filterLowHz: 100, filterHighHz: 2_900, colour: "#102030",
                           lowerSideband: false)
         let placements = FlagLayout.layout(slices: [a, b], activeSliceId: 0, geometry: Self.geometry)
-        func target(_ point: CGPoint, tunable: Set<Int> = [0, 1]) -> TuneGestures.DragTarget {
+        func target(_ point: CGPoint, tunable: Set<Int> = [0, 1], visible: Bool = true) -> TuneGestures.DragTarget {
             TuneGestures.dragTarget(at: point, slices: [a, b], placements: placements, activeSliceId: 0,
-                                    geometry: Self.geometry, tunable: tunable)
+                                    geometry: Self.geometry, tunable: tunable, showRxPassband: visible)
         }
         let flag = placements[0].rect
         #expect(target(CGPoint(x: flag.midX, y: flag.midY)) == .slice(0))
         // Down in the waterfall, on A's passband.
         let passband = (Self.geometry.x(forHz: 7_236_400 - 1_500))
         #expect(target(CGPoint(x: passband, y: 280)) == .slice(0))
+        let edge = Self.geometry.x(forHz: a.passbandHz.lowerBound)
+        #expect(target(CGPoint(x: edge, y: 280), visible: false) == .band)
+        #expect(target(CGPoint(x: Self.geometry.x(forHz: a.frequencyHz), y: 280), visible: false) == .slice(0))
+        #expect(target(CGPoint(x: flag.midX, y: flag.midY), visible: false) == .slice(0))
         let bLine = Self.geometry.x(forHz: 7_255_000 + 1_500)
         #expect(target(CGPoint(x: bLine, y: 280)) == .slice(1))
         // Empty band.

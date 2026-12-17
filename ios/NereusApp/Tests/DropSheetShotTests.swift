@@ -143,9 +143,9 @@ struct DropSheetShotTests {
     }
 
     /// R-IOS-55: the Display pill's five tabs, upright on the iPhone 17, on
-    /// a Core that describes Display at version 29, for comparing with the
+    /// a Core that describes Display at version 31, for comparing with the
     /// board's five frames.
-    @Test("the Display pill's five tabs on a Core that describes Display at version 29", .timeLimit(.minutes(5)))
+    @Test("the Display pill's five tabs on a Core that describes Display at version 31", .timeLimit(.minutes(5)))
     func displayPillShots() async throws {
         let suite = "DropSheetShotTests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -164,13 +164,13 @@ struct DropSheetShotTests {
         let band = model.main.band
         band.endpointId = 1
         band.receive(.context(try #require(BandFlagShotTests.context())))
-        // The Core describes Display at version 29: its own description file.
+        // The Core describes Display at version 31: its own description file.
         var properties = model.mirror.capabilities.keys.sorted().compactMap { name -> LinkMessage.PropertyEntry? in
             guard name != "setupDescriptionVersion", name != "displayExtrasVersion",
                   let value = model.mirror.capabilities[name] else { return nil }
             return LinkMessage.PropertyEntry(name: name, value: value.wireValue)
         }
-        properties.append(.init(name: "setupDescriptionVersion", value: .i64(29)))
+        properties.append(.init(name: "setupDescriptionVersion", value: .i64(31)))
         // A Core with media on sends display extras 4
         // (src/core/session/StationServer.cpp:4776-4784), which Floor
         // Offset and Keep range need.

@@ -669,6 +669,7 @@ std::optional<QList<QByteArray>> liveSessionWire(
     info.macAddress = QStringLiteral("AA:BB:CC:DD:EE:01");
     info.name = QStringLiteral("Link surface");
     info.boardType = alexBoard ? HPSDRHW::Hermes : HPSDRHW::HermesLite;
+    info.modelOverride = model->hardwareProfile().model;
     model->setLastRadioInfoForTest(info);
     model->setConnectionStateForTest(ConnectionState::Connected);
     model->addSlice(QStringLiteral("pan-0"));
@@ -833,6 +834,7 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // The radio's second firmware number:
                                   // the firmwareBeta entry.
                                   {"firmwareBeta", 1},
+                                  {"manualRadioModel", 1},
                                   // RX meter stamps: rxMeterStampsVersion
                                   // and each slice's meterReadingNs.
                                   {"rxMeterStamps", 1},
@@ -959,6 +961,7 @@ QJsonArray captureCapabilities()
     // The radio's second firmware number: sent to a peer that declared
     // firmwareBeta. The capture's radio reports none, so its value is 0.
     caps.firmwareBetaEntry = true;
+    caps.manualRadioModel = true;
     // RX meter stamps: sent to a peer that declared rxMeterStamps.
     caps.rxMeterStampsVersion = 1;
     // Capture the maximum negotiated surface. An individual Core can

@@ -7,6 +7,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Fit the Roundtable history to a dedicated dock.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-15: chatSeen: the operator is reading the chat window.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-11-16: While the slice plays the past the panel stays on the room
 //               where it was live, says it is paused, and shows no own
 //               reading. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -40,6 +46,7 @@
 #include "AppletPanelWidget.h"
 #include "core/WdspTypes.h"
 #include "gui/StyleConstants.h"
+#include "gui/roundtable/RoundtableChatWindow.h"
 #include "gui/roundtable/RoundtablePanel.h"
 #include "gui/roundtable/RoundtableWindow.h"
 #include "models/RadioModel.h"
@@ -62,6 +69,8 @@
 namespace NereusSDR {
 
 namespace {
+
+constexpr int kPanelHeight = 360;
 
 // The room family a slice's mode is in (wire spec 6.3's families).
 QString familyOf(DSPMode mode)
@@ -132,7 +141,7 @@ void RoundtableApplet::build()
     m_layout->setContentsMargins(0, 0, 0, 0);
     m_layout->setSpacing(0);
     m_panel = new RoundtablePanel(m_roundtable, this);
-    m_panel->setMinimumHeight(360);
+    m_panel->setMinimumHeight(kPanelHeight);
     m_layout->addWidget(m_panel);
 
     // Where the panel was while it is in its own window (mockup
@@ -142,10 +151,10 @@ void RoundtableApplet::build()
     auto* note = new QHBoxLayout(m_poppedNote);
     note->setContentsMargins(8, 8, 8, 8);
     note->setSpacing(4);
-    auto* text = new QLabel(QStringLiteral("Roundtable is in its own window."), m_poppedNote);
-    text->setStyleSheet(QStringLiteral("color: %1; font-size: 11px;")
-                            .arg(WorkspacePreview::roleColourName(Style::kTextSecondary, "text-secondary")));
-    note->addWidget(text);
+    m_awayText = new QLabel(QStringLiteral("Roundtable is in its own window."), m_poppedNote);
+    m_awayText->setStyleSheet(QStringLiteral("color: %1; font-size: 11px;")
+                                  .arg(WorkspacePreview::roleColourName(Style::kTextSecondary, "text-secondary")));
+    note->addWidget(m_awayText);
     auto* back = new QPushButton(QStringLiteral("Put it back here"), m_poppedNote);
     back->setObjectName(QStringLiteral("roundtablePutBackBtn"));
     back->setCursor(Qt::PointingHandCursor);
@@ -164,6 +173,14 @@ void RoundtableApplet::build()
     connect(m_panel, &RoundtablePanel::archiveRequested, this, &RoundtableApplet::openArchive);
     connect(m_panel, &RoundtablePanel::settingsRequested, this, &RoundtableApplet::settingsRequested);
     connect(m_panel, &RoundtablePanel::popOutRequested, this, &RoundtableApplet::popOut);
+    connect(m_panel, &RoundtablePanel::messagesRequested, this, [this]() {
+        if (isChatOpen() && !isChatMinimized()) {
+            closeChat(true);
+        } else {
+            openChat();
+        }
+    });
+    connect(m_panel, &RoundtablePanel::messagesSeen, this, &RoundtableApplet::chatSeen);
     if (m_roundtable) {
         connect(m_roundtable, &RoundtableModel::webLinkReady, this, [this](const QUrl& url) {
             if (!m_webLinkPending) {
@@ -355,6 +372,17 @@ AppletPanelWidget* RoundtableApplet::host() const
         property(AppletPanelWidget::kPanelProperty).value<QPointer<QObject>>().data());
 }
 
+void RoundtableApplet::setCompactDock(bool compact)
+{
+    m_compactDock = compact;
+    if (!isPoppedOut()) {
+        // The history can shrink to its own minimum. The composer and
+        // station controls stay outside the scrolling conversation.
+        m_panel->setCompactHistory(compact);
+        m_panel->setMinimumHeight(compact ? 0 : kPanelHeight);
+    }
+}
+
 bool RoundtableApplet::isPoppedOut() const
 {
     return m_window != nullptr && m_window->panel() == m_panel;
@@ -370,6 +398,56 @@ void RoundtableApplet::popOut()
     if (QWidget* own = createFloatingWindow()) {
         own->show();
     }
+}
+
+bool RoundtableApplet::isChatOpen() const
+{
+    return m_chat != nullptr && m_chat->isVisible() && m_chat->panel() == m_panel;
+}
+
+bool RoundtableApplet::isChatMinimized() const
+{
+    return isChatOpen() && m_chat->isMinimized();
+}
+
+void RoundtableApplet::showAwayNote(const QString& text)
+{
+    if (text.isEmpty()) {
+        m_poppedNote->hide();
+        return;
+    }
+    m_awayText->setText(text);
+    m_poppedNote->show();
+}
+
+void RoundtableApplet::openChat()
+{
+    m_panel->markMessagesSeen();
+    if (!m_chat) {
+        m_chat = new RoundtableChatWindow(window());
+        connect(m_chat, &RoundtableChatWindow::dockRequested, this, [this]() { closeChat(false); });
+        connect(m_chat, &RoundtableChatWindow::seen, m_panel, &RoundtablePanel::markMessagesSeen);
+    }
+    if (!isChatOpen()) {
+        m_chat->takePanel(m_panel);
+        m_chat->showAtSavedGeometry();
+        emit chatOpened();
+    }
+    if (m_chat->isMinimized()) {
+        m_chat->showNormal();
+    }
+    m_chat->raise();
+    m_chat->activateWindow();
+}
+
+void RoundtableApplet::closeChat(bool keepReadingInPanel)
+{
+    if (!m_chat || m_chat->panel() != m_panel) {
+        return;
+    }
+    m_chat->hide();
+    m_chat->releasePanel();
+    emit chatClosed(keepReadingInPanel);
 }
 
 void RoundtableApplet::putBack()
@@ -390,8 +468,10 @@ QWidget* RoundtableApplet::createFloatingWindow()
     }
     if (!isPoppedOut()) {
         m_layout->removeWidget(m_panel);
+        m_panel->setCompactHistory(false);
+        m_panel->setMinimumHeight(kPanelHeight);
         m_window->takePanel(m_panel);
-        m_poppedNote->show();
+        showAwayNote(QStringLiteral("Roundtable is in its own window."));
         m_window->showAtSavedGeometry();
     }
     return m_window;
@@ -406,8 +486,9 @@ void RoundtableApplet::dockFloatingWindow()
     m_window->hide();
     panel->setParent(this);
     m_layout->insertWidget(0, panel);
+    setCompactDock(m_compactDock);
     panel->show();
-    m_poppedNote->hide();
+    showAwayNote(QString());
     emit floatingWindowDocked();
 }
 

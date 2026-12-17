@@ -582,6 +582,9 @@ void TstCalibrationTab::diySensorsEnabledForARadioWithoutItsOwnSensing()
         [] { NereusSDR::AppSettings::instance().clearHardwareValues(kDiyMac); });
     NereusSDR::RadioModel model;
     connectAs(model, NereusSDR::HPSDRHW::Hermes);
+    auto info = model.currentRadioInfo();
+    info.modelOverride = NereusSDR::HPSDRModel::HERMES;
+    model.setLastRadioInfoForTest(info);
     NereusSDR::CalibrationTab tab(&model);
     tab.populate(model.currentRadioInfo(), model.boardCapabilities());
     DiyControls c(tab);
@@ -590,7 +593,7 @@ void TstCalibrationTab::diySensorsEnabledForARadioWithoutItsOwnSensing()
     QVERIFY(!c.check->isChecked());
     QVERIFY(!c.reference->isEnabled());
     QVERIFY(!c.divider->isEnabled());
-    QVERIFY(c.hint->text().contains(QStringLiteral("Sensitivity and Offset")));
+    QVERIFY(c.hint->text().contains(QStringLiteral("J16 header")));
     QDoubleSpinBox* sens = ampSensitivity(tab);
     QVERIFY(sens != nullptr);
     QVERIFY(!sens->isEnabled());
@@ -619,8 +622,7 @@ void TstCalibrationTab::diySensorsEnabledForARadioWithoutItsOwnSensing()
              QStringLiteral("False"));
 }
 
-// Disabled, never hidden: the HL2, a radio with its own PA sensing, no
-// radio, and a remote window with no Core radio each show the reason.
+// Hide DIY for discovery, unsupported overrides and disconnected radios.
 void TstCalibrationTab::diySensorsDisabledWithTheReasonElsewhere()
 {
     struct Case {
@@ -642,7 +644,7 @@ void TstCalibrationTab::diySensorsDisabledWithTheReasonElsewhere()
         NereusSDR::CalibrationTab tab(&model);
         DiyControls c(tab);
         QVERIFY(c.found());
-        QVERIFY(!c.group->isHidden());
+        QVERIFY(c.group->isHidden());
         QVERIFY(!c.check->isEnabled());
         QVERIFY(!c.reference->isEnabled());
         QCOMPARE(c.hint->text(), k.reason);
@@ -655,17 +657,44 @@ void TstCalibrationTab::diySensorsDisabledWithTheReasonElsewhere()
         NereusSDR::CalibrationTab tab(&model);
         DiyControls c(tab);
         QVERIFY(c.found());
-        QVERIFY(!c.group->isHidden());
+        QVERIFY(c.group->isHidden());
         QVERIFY(!c.check->isEnabled());
         QCOMPARE(c.hint->text(), noRadio);
     }
+    using Model = NereusSDR::HPSDRModel;
+    const QList<Model> overrides{Model::HERMES, Model::ANAN200D, Model::ANAN7000D,
+                                 Model::ANAN8000D, Model::ANAN_G2, Model::ANAN_G2_1K,
+                                 Model::ANAN_G2E, Model::REDPITAYA, Model::ANVELINAPRO3};
+    for (const Model selected : overrides) {
+        NereusSDR::RadioModel model;
+        connectAs(model, NereusSDR::HPSDRHW::OrionMKII);
+        auto info = model.currentRadioInfo();
+        info.modelOverride = selected;
+        model.setLastRadioInfoForTest(info);
+        model.setHpsdrModelForTest(selected);
+        NereusSDR::CalibrationTab tab(&model);
+        DiyControls c(tab);
+        QVERIFY(c.found());
+        const bool available = selected == Model::HERMES || selected == Model::ANAN200D
+            || selected == Model::REDPITAYA || selected == Model::ANVELINAPRO3;
+        QCOMPARE(c.group->isHidden(), !available);
+        QCOMPARE(c.check->isEnabled(), available);
+        if (selected == Model::REDPITAYA) {
+            QVERIFY(c.hint->text().contains(QStringLiteral("pin 15 (AI2)")));
+            QVERIFY(c.hint->text().contains(QStringLiteral("pin 16 (AI3)")));
+        } else if (selected == Model::HERMES || selected == Model::ANAN200D) {
+            QVERIFY(c.hint->text().contains(QStringLiteral("J16 header, pin 12")));
+            QVERIFY(c.hint->text().contains(QStringLiteral("J16 header, pin 11")));
+        }
+    }
+
     // A local radio connecting after the page was built: the hint follows.
     NereusSDR::RadioModel later;
     NereusSDR::CalibrationTab tab(&later);
     DiyControls c(tab);
     connectAs(later, NereusSDR::HPSDRHW::Hermes);
-    QVERIFY(c.check->isEnabled());
-    QVERIFY(c.hint->text().contains(QStringLiteral("Sensitivity and Offset")));
+    QVERIFY(c.group->isHidden());
+    QVERIFY(!c.check->isEnabled());
 }
 
 QTEST_MAIN(TstCalibrationTab)
