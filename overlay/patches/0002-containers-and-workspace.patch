@@ -292,13 +292,15 @@ index 000000000..0fd7dd064
 +
 +} // namespace NereusSDR::ButtonColours
 diff --git a/src/gui/containers/ContainerArrangeController.cpp b/src/gui/containers/ContainerArrangeController.cpp
-index fa4508d02..793639f9e 100644
+index fa4508d02..c71f8132f 100644
 --- a/src/gui/containers/ContainerArrangeController.cpp
 +++ b/src/gui/containers/ContainerArrangeController.cpp
-@@ -1,9 +1,14 @@
+@@ -1,9 +1,16 @@
 -// no-port-check: NereusSDR-original atomic layout transactions; no radio/model access.
 +﻿// no-port-check: NereusSDR-original atomic layout transactions; no radio/model access.
  // Modification history (NereusSDR):
++//   2026-12-16 - ANAN insets, RX and TX modes, peak hold and face choices.
++//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 +//   2026-12-13 - Per-meter ANAN menu and focused settings.
 +//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 +//   2026-12-05 - On a Blank Canvas, items returned to a hidden container
@@ -312,11 +314,12 @@ index fa4508d02..793639f9e 100644
  //   2026-10-08 - Workspace preview only: the header's hide button hides the
  //                 entry or container (Containers > Hidden brings it back).
  //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
-@@ -22,10 +27,14 @@
+@@ -22,10 +29,15 @@
  #include "ContainerDocumentCodec.h"
  #include "ContainerContentRegistry.h"
  #include "gui/meters/MeterItem.h"
 +#include "gui/meters/MeterPoller.h"
++#include "gui/meters/presets/AnanDialOptions.h"
 +#include <QJsonArray>
  #include <memory>
  #include <cmath>
@@ -327,7 +330,7 @@ index fa4508d02..793639f9e 100644
  #include <QLoggingCategory>
  #include <algorithm>
  Q_LOGGING_CATEGORY(lcArrange, "nereus.container.arrange")
-@@ -314,6 +323,10 @@ ArrangeResult ContainerArrangeController::moveDraft(WorkspaceDocument& d, const
+@@ -314,6 +326,10 @@ ArrangeResult ContainerArrangeController::moveDraft(WorkspaceDocument& d, const
      if (d.containers[source].locked || d.containers[target].locked) {
          return failure(tr("Arrangement is locked"));
      }
@@ -338,7 +341,7 @@ index fa4508d02..793639f9e 100644
      if (insertion < 0 || insertion > d.containers[target].contents.size()) {
          return failure(tr("Invalid insertion position"));
      }
-@@ -334,7 +347,7 @@ ArrangeResult ContainerArrangeController::placeFreeCanvas(const QString& entryId
+@@ -334,7 +350,7 @@ ArrangeResult ContainerArrangeController::placeFreeCanvas(const QString& entryId
      auto document=m_store.snapshot();const auto [c,e]=locate(document,entryId);
      if(c<0 || document.containers[c].layout!=ContentLayout::FreeCanvas) {return failure(tr("The free Canvas placement is no longer available."));}
      auto& container=document.containers[c];auto& entry=container.contents[e];
@@ -347,7 +350,7 @@ index fa4508d02..793639f9e 100644
      if(entry.freeCanvasRect().has_value() && entry.freeCanvasRect().value()!=original) {return failure(tr("The object placement changed during this gesture."));}
      if(!std::isfinite(rect.x()) || !std::isfinite(rect.y()) || !std::isfinite(rect.width()) || !std::isfinite(rect.height()) || rect.width()<0 || rect.height()<0) {return failure(tr("Invalid object geometry."));}
      entry.setFreeCanvasRect(rect);return commit(document);
-@@ -411,7 +424,14 @@ ArrangeResult ContainerArrangeController::returnBatch(WorkspaceDocument& d, int
+@@ -411,7 +427,14 @@ ArrangeResult ContainerArrangeController::returnBatch(WorkspaceDocument& d, int
      for (auto it = batches.cbegin(); it != batches.cend(); ++it) {
          auto& destination = d.containers[it.key()];
          destination.contents = mergeReturns(destination.contents, it.value(), destination.id);
@@ -363,7 +366,7 @@ index fa4508d02..793639f9e 100644
      }
      return {true, {}};
  }
-@@ -463,6 +483,23 @@ ArrangeResult ContainerArrangeController::setEntryVisible(const QString& id, boo
+@@ -463,6 +486,23 @@ ArrangeResult ContainerArrangeController::setEntryVisible(const QString& id, boo
      }
      return commit(d);
  }
@@ -387,7 +390,7 @@ index fa4508d02..793639f9e 100644
  ArrangeResult ContainerArrangeController::setEntryConfig(const QString& id, const QJsonObject& config)
  {
      auto d = m_store.snapshot();
-@@ -476,6 +513,238 @@ ArrangeResult ContainerArrangeController::setEntryConfig(const QString& id, cons
+@@ -476,6 +516,253 @@ ArrangeResult ContainerArrangeController::setEntryConfig(const QString& id, cons
      d.containers[source].contents[index].config = config;
      return commit(d);
  }
@@ -593,8 +596,14 @@ index fa4508d02..793639f9e 100644
 +    auto& entry = document.containers[source].contents[index];
 +    if (entry.typeId != "meter.ananMulti") { return failure(tr("Meter changed")); }
 +    auto properties = entry.config.value("properties").toObject();
-+    if (key == "bindingId") {
++    // Instantaneous Signal and Signal Peak read the same source. Save
++    // both the binding and the presentation choice in one transaction.
++    const bool peak = key == "signalPeak";
++    const QString field = peak ? QStringLiteral("bindingId") : key;
++    if (field == "bindingId") {
 +        const int binding = value.toInt(-1);
++        if (peak && binding != MeterBinding::SignalPeak) { return failure(tr("Unknown peak source")); }
++        properties["signalPeak"] = peak;
 +        if (binding != MeterBinding::SignalAvg && binding != MeterBinding::SignalPeak
 +            && binding != MeterBinding::SignalMaxBin) {
 +            return failure(tr("Unknown signal source"));
@@ -605,20 +614,29 @@ index fa4508d02..793639f9e 100644
 +            && !variable.isEmpty() && variable != "--DEFAULT--") {
 +            return failure(tr("Change the MMIO source in Meter settings"));
 +        }
-+        if (entry.context.contains(key)) { entry.context[key] = value; }
++        if (entry.context.contains(field)) { entry.context[field] = value; }
 +        auto channels = properties.value("channels").toArray();
 +        if (!channels.isEmpty()) {
 +            auto signal = channels.first().toObject();
-+            signal[key] = value;
++            signal[field] = value;
 +            channels[0] = signal;
 +            properties["channels"] = channels;
 +        }
 +    } else if (key == "displayGroup") {
 +        if (value.toInt(-1) < 0 || value.toInt() > 4) { return failure(tr("Unknown TX group")); }
-+    } else if ((key != "smoothNeedles" && key != "showReadout") || !value.isBool()) {
++    } else if (key == "txInset") {
++        if (!AnanDial::txChoice(value.toInt(-1))) { return failure(tr("Unknown TX reading")); }
++        properties["showInsets"] = true;
++    } else if (key == "peakDecay") {
++        if (!AnanDial::validDecay(value.toInt())) { return failure(tr("Unknown peak decay")); }
++    } else if (key == "dialTheme") {
++        const int theme = value.toInt(-3);
++        if (!AnanDial::validTheme(theme)) { return failure(tr("Unknown meter face")); }
++    } else if ((key != "smoothNeedles" && key != "showReadout" && key != "showInsets"
++                && key != "rxPeakHold") || !value.isBool()) {
 +        return failure(tr("Unknown meter option"));
 +    }
-+    properties[key] = value;
++    properties[field] = value;
 +    entry.config["properties"] = properties;
 +    return commit(document);
 +}
@@ -626,7 +644,7 @@ index fa4508d02..793639f9e 100644
  ArrangeResult ContainerArrangeController::closeContainer(const QString& id)
  {
      auto d = m_store.snapshot();
-@@ -512,6 +781,14 @@ ArrangeResult ContainerArrangeController::removeContainer(const QString& id)
+@@ -512,6 +799,14 @@ ArrangeResult ContainerArrangeController::removeContainer(const QString& id)
      if (!result.ok) {
          return result;
      }
@@ -753,12 +771,15 @@ index 96d1b8dd9..9a6befee8 100644
      case Id::StackDown:
          // From Thetis console.cs:51615-51616 [v2.10.3.15]:
 diff --git a/src/gui/containers/ContainerContentHost.cpp b/src/gui/containers/ContainerContentHost.cpp
-index 36c38b35a..9aa7b0010 100644
+index 36c38b35a..960472aae 100644
 --- a/src/gui/containers/ContainerContentHost.cpp
 +++ b/src/gui/containers/ContainerContentHost.cpp
-@@ -1,5 +1,43 @@
+@@ -1,5 +1,46 @@
  // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
  // Modification history (NereusSDR):
++//   2026-12-16 - ANAN insets, RX and TX modes, peak hold and face choices.
++//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
++//   2026-12-16: J.J. Boyd (KG4VCF) with OpenAI Codex. Fit the lock alongside existing grids and dials.
 +//   2026-12-16 - The frequency lock control alone in a stack fills the view
 +//                 and narrows to its own minimum. Brian Sutton (W4KZO),
 +//                 AI-assisted via Anthropic Claude Code.
@@ -800,7 +821,7 @@ index 36c38b35a..9aa7b0010 100644
  //   2026-12-07 - The drop line, entry grips and entry headers ask for a
  //                 native window on macOS with native siblings off, so they
  //                 stay above native meter views (stackAboveNativeViews,
-@@ -115,6 +153,12 @@
+@@ -115,6 +156,12 @@
  //   2026-11-04 - SSB Mod Monitor added. Brian Sutton (W4KZO),
  //                 AI-assisted via xAI Grok.
  #include "ContainerContentHost.h"
@@ -813,7 +834,7 @@ index 36c38b35a..9aa7b0010 100644
  #include "gui/ScopedChildWidget.h"
  #include "gui/NativeOverlay.h"
  #include "ContainerControlCatalog.h"
-@@ -134,25 +178,34 @@ Q_LOGGING_CATEGORY(lcFreeCanvas,"nereus.container.canvas")
+@@ -134,25 +181,35 @@ Q_LOGGING_CATEGORY(lcFreeCanvas,"nereus.container.canvas")
  #include <QPainter>
  #include <QTimer>
  #include <QSet>
@@ -824,6 +845,7 @@ index 36c38b35a..9aa7b0010 100644
  #include "gui/meters/MeterWidget.h"
  #include "gui/meters/MeterItem.h"
 +#include "gui/meters/MeterPoller.h"
++#include "gui/meters/presets/AnanDialOptions.h"
 +#include <QActionGroup>
  #include "gui/meters/presets/BarPresetItem.h"
  #include "gui/meters/presets/CompositePresetItem.h"
@@ -848,7 +870,7 @@ index 36c38b35a..9aa7b0010 100644
  #include <algorithm>
  #include <cmath>
  #include <limits>
-@@ -160,6 +213,32 @@ Q_LOGGING_CATEGORY(lcFreeCanvas,"nereus.container.canvas")
+@@ -160,6 +217,32 @@ Q_LOGGING_CATEGORY(lcFreeCanvas,"nereus.container.canvas")
  #include <utility>
  namespace NereusSDR {
  namespace {
@@ -881,7 +903,7 @@ index 36c38b35a..9aa7b0010 100644
  int preferredWidgetHeight(const QWidget* widget, int width)
  {
      const int wrapped = widget->hasHeightForWidth() ? widget->heightForWidth(width) : -1;
-@@ -186,6 +265,13 @@ void insertContentWidget(QVBoxLayout* layout, int position, QWidget* widget)
+@@ -186,6 +269,13 @@ void insertContentWidget(QVBoxLayout* layout, int position, QWidget* widget)
          layout->setStretch(layout->indexOf(widget), 1);
      }
  }
@@ -895,7 +917,7 @@ index 36c38b35a..9aa7b0010 100644
  bool isClockFace(const MeterItem* item)
  {
      const auto* face = qobject_cast<const CompositePresetItem*>(item);
-@@ -299,6 +385,23 @@ ContainerContentHost::ContainerContentHost(ContainerContentRegistry& registry, Q
+@@ -299,6 +389,23 @@ ContainerContentHost::ContainerContentHost(ContainerContentRegistry& registry, Q
      : QWidget(parent), m_registry(registry)
  {
      auto* root = new QVBoxLayout(this); root->setContentsMargins(0,0,0,0);
@@ -919,7 +941,7 @@ index 36c38b35a..9aa7b0010 100644
      auto* scroll = new QScrollArea(this);m_scroll=scroll; scroll->setFrameShape(QFrame::NoFrame);
      scroll->setWidgetResizable(true); scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
      m_body = new QWidget(scroll); m_layout = new QVBoxLayout(m_body);
-@@ -397,9 +500,11 @@ void ContainerContentHost::releaseViews()
+@@ -397,9 +504,11 @@ void ContainerContentHost::releaseViews()
      m_projectionPending = false;
      m_lastPreferredHeight = -1;
      m_materialized = false;
@@ -931,7 +953,7 @@ index 36c38b35a..9aa7b0010 100644
              if (m_registry.singletonView(row.widget->property("singletonTypeId").toString()) == row.widget) { m_registry.parkSingleton(row.widget); }
              else { m_registry.returnBorrowedView(row.widget); }
          }
-@@ -448,6 +553,30 @@ bool ContainerContentHost::needsReconcile(const ContainerDocument& document) con
+@@ -448,6 +557,30 @@ bool ContainerContentHost::needsReconcile(const ContainerDocument& document) con
              comparable.extensions.remove("freeCanvasRect");previous.extensions.remove("freeCanvasRect");
              comparable.paintOrder=previous.paintOrder;comparable.visible=previous.visible;comparable.name=previous.name;
          }
@@ -962,7 +984,7 @@ index 36c38b35a..9aa7b0010 100644
          if (comparable!=previous && m_registry.hasWidgetFactory(entry.typeId)) {
              // Workspace preview: the widget's own config edit, already shown.
              const auto row = std::find_if(m_rows.cbegin(), m_rows.cend(),
-@@ -462,9 +591,83 @@ bool ContainerContentHost::needsReconcile(const ContainerDocument& document) con
+@@ -462,9 +595,83 @@ bool ContainerContentHost::needsReconcile(const ContainerDocument& document) con
      }
      return false;
  }
@@ -1047,7 +1069,7 @@ index 36c38b35a..9aa7b0010 100644
      if(document.layout==ContentLayout::FreeCanvas) {reconcileFreeCanvas(document);return;}
      if (!needsReconcile(document)) {
          m_document = document;
-@@ -483,17 +686,24 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
+@@ -483,17 +690,24 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
                  const int position=m_layout->indexOf(row.widget);
                  if (row.widget) {
                      m_layout->removeWidget(row.widget);
@@ -1075,7 +1097,7 @@ index 36c38b35a..9aa7b0010 100644
                  auto* label=new QLabel(m_body); label->setWordWrap(true);
                  // Find the next surviving row; preserve ordered insertion boundaries.
                  int position=m_layout->count()-1;
-@@ -507,12 +717,15 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
+@@ -507,12 +721,15 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
              // Unavailable, a claimed view is grayed, not hidden.
              row.presentationVisible = entry.visible;
              if (view && claim) { presentAvailability(view, m_registry, entry.typeId); }
@@ -1092,7 +1114,7 @@ index 36c38b35a..9aa7b0010 100644
          emit reconciled();
          return;
      }
-@@ -561,12 +774,20 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
+@@ -561,12 +778,20 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
              m_layout->addWidget(run);
          }
          run->setProperty("containerSourceContext", runContext);
@@ -1114,7 +1136,7 @@ index 36c38b35a..9aa7b0010 100644
          row.presentationVisible = row.effectiveVisible;
          if (entry.typeId.startsWith("applet:")) {
              finishRun();
-@@ -574,7 +795,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
+@@ -574,7 +799,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
              const bool unique = m_registry.claimSingleton(entry.typeId, entry.id);
              if (view && unique) {
                  view->setProperty("singletonTypeId", entry.typeId);
@@ -1123,7 +1145,7 @@ index 36c38b35a..9aa7b0010 100644
                  view->setMinimumHeight(0); view->setMaximumHeight(QWIDGETSIZE_MAX);
                  view->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
                  if (entry.typeId == "applet:s_meter") { view->setMinimumHeight(130); }
-@@ -583,13 +804,12 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
+@@ -583,13 +808,12 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
                  // Unavailable, it is grayed with its reason, not hidden.
                  row.presentationVisible = entry.visible;
                  presentAvailability(view, m_registry, entry.typeId);
@@ -1138,7 +1160,7 @@ index 36c38b35a..9aa7b0010 100644
              }
              m_rows.append(row); continue;
          }
-@@ -610,6 +830,14 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
+@@ -610,6 +834,14 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
                  widget->setProperty("containerSourceContext", row.context);
                  widget->setProperty(WorkspacePreview::kSkipProperty, true);
                  connectConfigNotifier(widget, entry.id);
@@ -1153,7 +1175,7 @@ index 36c38b35a..9aa7b0010 100644
                  attachFade(widget, effective, row.context);
                  row.widget = widget; addContentWidget(m_layout, widget);
                  widget->setVisible(row.effectiveVisible);
-@@ -622,7 +850,10 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
+@@ -622,7 +854,10 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
              // constructor, before QRhiWidget selects its API. Configure the
              // leaf fully, then attach it to its final host before any paint.
              run = new MeterWidget(); run->setParent(m_body); runContext = row.context;
@@ -1164,7 +1186,7 @@ index 36c38b35a..9aa7b0010 100644
          }
          MeterItem* item = m_registry.createMeterItem(entry, run);
          if (!item) {
-@@ -642,7 +873,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
+@@ -642,7 +877,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
          item->setProperty("containerSourceContext", row.context);
          item->setProperty("containerEntryId", entry.id);
          connectItemConfigNotifier(item, entry.id);
@@ -1173,7 +1195,7 @@ index 36c38b35a..9aa7b0010 100644
          const QSize stackSize=document.layout==ContentLayout::VerticalStack ? containerStackButtonSize(item) : QSize();
          item->setProperty("containerStackGrid",!stackSize.isEmpty());
          if (!stackSize.isEmpty()) {
-@@ -676,17 +907,28 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
+@@ -676,17 +911,28 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
          runHeight += headerGap + height; runRows.append(m_rows.size()); m_rows.append(row);
          run->addItem(item);
      }
@@ -1204,7 +1226,7 @@ index 36c38b35a..9aa7b0010 100644
      emit reconciled();
  }
  void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document)
-@@ -700,13 +942,14 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
+@@ -700,13 +946,14 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
      m_canvas->show();
      for(const auto& entry:document.contents) {
          EntryRow row;row.entryId=entry.id;row.context=effectiveContext(document,entry);
@@ -1221,7 +1243,7 @@ index 36c38b35a..9aa7b0010 100644
                  const QSize minimum=m_registry.singletonCanvasMinimum(entry.typeId);
                  singleton->setProperty("freeCanvasHint",m_registry.singletonCanvasSizeHint(entry.typeId));
                  singleton->setProperty("freeCanvasMinimum",QSizeF(minimum));singleton->setMinimumSize(0,0);singleton->setMaximumSize(QWIDGETSIZE_MAX,QWIDGETSIZE_MAX);
-@@ -753,7 +996,7 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
+@@ -753,7 +1000,7 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
                      item->clearStackMetadata();item->setRect(0,0,1,1);
                      item->setProperty("containerEntryId",entry.id);item->setProperty("containerSourceContext",row.context);
                      connectItemConfigNotifier(item,entry.id);
@@ -1230,7 +1252,7 @@ index 36c38b35a..9aa7b0010 100644
                      if(auto* face=qobject_cast<BarPresetItem*>(item)) {minimum=face->minimumFaceSize();}
                      if (auto* face = qobject_cast<WaveformMeterItem*>(item)) {
                          minimum = face->minimumFaceSize();
-@@ -765,6 +1008,7 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
+@@ -765,6 +1012,7 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
                      meter->setMinimumSize(0,0);meter->setMaximumSize(QWIDGETSIZE_MAX,QWIDGETSIZE_MAX);
                      meter->setProperty("freeCanvasMinimum",QSizeF(minimum));meter->setProperty("containerSourceContext",row.context);
                      meter->addItem(item);meter->setParent(m_canvas);row.widget=meter.get();row.item=item;
@@ -1238,7 +1260,7 @@ index 36c38b35a..9aa7b0010 100644
                      emit meterSurfaceReady(meter.release(),row.context);
                  }
              }
-@@ -791,8 +1035,13 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
+@@ -791,8 +1039,13 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
          else {delete row.widget.data();}
      }
      auto sceneDocument=document;sceneDocument.locked=document.locked || !m_arrange;
@@ -1252,7 +1274,7 @@ index 36c38b35a..9aa7b0010 100644
      emit reconciled();
  }
  void ContainerContentHost::connectConfigNotifier(QWidget* widget, const QString& entryId)
-@@ -835,6 +1084,45 @@ void ContainerContentHost::connectItemConfigNotifier(MeterItem* item, const QStr
+@@ -835,6 +1088,45 @@ void ContainerContentHost::connectItemConfigNotifier(MeterItem* item, const QStr
          }
      }, Qt::QueuedConnection);
  }
@@ -1298,7 +1320,7 @@ index 36c38b35a..9aa7b0010 100644
  void ContainerContentHost::attachFade(QWidget* widget, const ContentEntry& entry, const QJsonObject& context)
  {
      // The host builds live content only; the settings preview builds its
-@@ -1048,6 +1336,13 @@ void ContainerContentHost::updateContentMinimumWidth()
+@@ -1048,6 +1340,13 @@ void ContainerContentHost::updateContentMinimumWidth()
          minimum = m_surfaceMinimumWidth;
          const QMargins margins = m_layout->contentsMargins();
          const int body = m_body->minimumSizeHint().width();
@@ -1312,7 +1334,7 @@ index 36c38b35a..9aa7b0010 100644
          if (body > margins.left() + margins.right()) {
              const int bar = verticalBarExtent();
              // Workspace preview: the right margin and the bar share one place.
-@@ -1057,8 +1352,11 @@ void ContainerContentHost::updateContentMinimumWidth()
+@@ -1057,8 +1356,11 @@ void ContainerContentHost::updateContentMinimumWidth()
              minimum = qMax(minimum, need);
          }
      }
@@ -1326,7 +1348,7 @@ index 36c38b35a..9aa7b0010 100644
      }
      if (m_contentMinimumWidth != minimum) {
          m_contentMinimumWidth = minimum;
-@@ -1101,6 +1399,23 @@ void ContainerContentHost::scheduleStackProjection()
+@@ -1101,6 +1403,23 @@ void ContainerContentHost::scheduleStackProjection()
          projectStackRows();
      });
  }
@@ -1350,7 +1372,7 @@ index 36c38b35a..9aa7b0010 100644
  void ContainerContentHost::projectStackRows()
  {
      if (!m_materialized || m_document.layout != ContentLayout::VerticalStack) { return; }
-@@ -1110,11 +1425,73 @@ void ContainerContentHost::projectStackRows()
+@@ -1110,11 +1429,73 @@ void ContainerContentHost::projectStackRows()
      const QMargins margins = m_layout->contentsMargins();
      const int usableWidth = qMax(0, m_scroll->viewport()->width() - margins.left() - margins.right());
      if (usableWidth <= 0) { return; }
@@ -1424,7 +1446,7 @@ index 36c38b35a..9aa7b0010 100644
          if (!row.widget || !row.presentationVisible) { continue; }
          fixedHeight += headerGap;
          if (row.item) {
-@@ -1127,7 +1504,10 @@ void ContainerContentHost::projectStackRows()
+@@ -1127,7 +1508,10 @@ void ContainerContentHost::projectStackRows()
                      fixedWidgets.insert(row.widget);
                      fixedHeight += 1;
                  }
@@ -1435,7 +1457,7 @@ index 36c38b35a..9aa7b0010 100644
                  fixedHeight += row.baseHeight;
              }
          } else if (!fixedWidgets.contains(row.widget)) {
-@@ -1143,23 +1523,45 @@ void ContainerContentHost::projectStackRows()
+@@ -1143,23 +1527,45 @@ void ContainerContentHost::projectStackRows()
      // the grid's rows fit the view (containerStackGridHeight), so its last
      // shown row is never cut in half. Auto height keeps the preferred rows,
      // the height it grows to.
@@ -1494,7 +1516,7 @@ index 36c38b35a..9aa7b0010 100644
      double scale = 1.0;
      if (responsiveBaseHeight > 0) {
          // Workspace preview, auto height: the bars scale by the width the
-@@ -1181,6 +1583,16 @@ void ContainerContentHost::projectStackRows()
+@@ -1181,6 +1587,16 @@ void ContainerContentHost::projectStackRows()
          // when an imported calibration is huge; the stored value remains intact.
          scale = qMin(desiredScale, double(QWIDGETSIZE_MAX) / responsiveBaseHeight);
      }
@@ -1511,7 +1533,7 @@ index 36c38b35a..9aa7b0010 100644
      // Carry fractional rounding across all runs, so their combined allocation
      // fits the available height without one rounding pixel per row/run causing
      // a scrollbar to appear, shrink the width, then disappear again.
-@@ -1193,11 +1605,10 @@ void ContainerContentHost::projectStackRows()
+@@ -1193,11 +1609,10 @@ void ContainerContentHost::projectStackRows()
          for (auto& row : m_rows) {
              if (row.widget != meter || !row.item) { continue; }
              int height = row.baseHeight;
@@ -1527,7 +1549,7 @@ index 36c38b35a..9aa7b0010 100644
                  const int bottom = qRound(responsiveOffset);
                  height = qMax(1, bottom - responsiveBottom);
                  responsiveBottom += height;
-@@ -1225,7 +1636,61 @@ void ContainerContentHost::projectStackRows()
+@@ -1225,7 +1640,61 @@ void ContainerContentHost::projectStackRows()
      // QScrollArea otherwise chooses the layout's minimum, which can reduce a
      // borrowed Preferred widget or word-wrapped placeholder to zero height in
      // a scrolling body. Reserve their measured hints without changing the views.
@@ -1590,7 +1612,7 @@ index 36c38b35a..9aa7b0010 100644
      updateGrips();
      const int preferred = preferredContentHeight();
      if (preferred != m_lastPreferredHeight) {
-@@ -1294,15 +1759,14 @@ int ContainerContentHost::preferredContentHeight() const
+@@ -1294,15 +1763,14 @@ int ContainerContentHost::preferredContentHeight() const
          height += m_document.layout == ContentLayout::VerticalStack ? preferredWidgetHeight(row.widget, usableWidth)
              : qBound(row.widget->minimumHeight(), row.widget->sizeHint().height(), row.widget->maximumHeight());
      }
@@ -1609,7 +1631,7 @@ index 36c38b35a..9aa7b0010 100644
  }
  QRect ContainerContentHost::gripGeometry(const QString &id) const
  {
-@@ -1318,12 +1782,72 @@ QRect ContainerContentHost::gripGeometry(const QString &id) const
+@@ -1318,12 +1786,72 @@ QRect ContainerContentHost::gripGeometry(const QString &id) const
      }
      return {};
  }
@@ -1682,7 +1704,7 @@ index 36c38b35a..9aa7b0010 100644
      updateEntryHeaders();
  }
  void ContainerContentHost::setTopOverlayInset(int px)
-@@ -1377,8 +1901,10 @@ void ContainerContentHost::updateEntryHeaders()
+@@ -1377,8 +1905,10 @@ void ContainerContentHost::updateEntryHeaders()
          return;
      }
      // A single entry's title is the container's header, so it never gets a
@@ -1695,7 +1717,7 @@ index 36c38b35a..9aa7b0010 100644
          && m_document.contents.size() > 1
          && (m_containerHeaderMode == HeaderMode::Shown || m_arrangeActive);
      const bool reserve = shown && entryHeaderReserve() > 0;
-@@ -1486,6 +2012,132 @@ int ContainerContentHost::insertionIndex(const QPoint &position) const
+@@ -1486,6 +2016,170 @@ int ContainerContentHost::insertionIndex(const QPoint &position) const
      }
      return m_rows.size();
  }
@@ -1748,13 +1770,13 @@ index 36c38b35a..9aa7b0010 100644
 +        action->setCheckable(true);
 +        action->setChecked(selected);
 +    };
-+    const auto reading = [face, &channels](int i) {
++    const auto reading = [face, &channels, &config](int i) {
 +        if (face->hasMmioBinding(i)) { return tr("MMIO · %1").arg(face->mmioVariable(i)); }
 +        const int binding = i == 0 ? face->bindingId() : channels.at(i).toObject()["bindingId"].toInt(-1);
 +        switch (binding) {
 +        case MeterBinding::SignalMaxBin: return tr("Max Bin");
 +        case MeterBinding::SignalAvg: return tr("Signal average");
-+        case MeterBinding::SignalPeak: return tr("Signal peak");
++        case MeterBinding::SignalPeak: return config["signalPeak"].toBool() ? tr("Signal Peak") : tr("Signal");
 +        case MeterBinding::HwVolts: return tr("Supply voltage");
 +        case MeterBinding::HwAmps: return tr("Supply current");
 +        case MeterBinding::TxPower: return tr("Forward power");
@@ -1773,14 +1795,52 @@ index 36c38b35a..9aa7b0010 100644
 +            return;
 +        }
 +        auto* group = new QActionGroup(signal);
-+        const auto add = [&](const QString& title, int binding) {
-+            choice(group, title, "bindingId", binding, binding == face->bindingId());
-+        };
-+        add(tr("Max Bin"), MeterBinding::SignalMaxBin);
-+        add(tr("Signal average"), MeterBinding::SignalAvg);
-+        add(tr("Signal peak"), MeterBinding::SignalPeak);
++        const int binding = face->bindingId();
++        const bool peak = config["signalPeak"].toBool();
++        choice(group, tr("Signal"), "bindingId", MeterBinding::SignalPeak,
++               binding == MeterBinding::SignalPeak && !peak);
++        choice(group, tr("Sig Avg"), "bindingId", MeterBinding::SignalAvg, binding == MeterBinding::SignalAvg);
++        choice(group, tr("Signal Peak"), "signalPeak", MeterBinding::SignalPeak,
++               binding == MeterBinding::SignalPeak && peak);
++        choice(group, tr("Max Bin"), "bindingId", MeterBinding::SignalMaxBin, binding == MeterBinding::SignalMaxBin);
 +    };
-+    addSignal(menu, tr("Signal source"));
++    auto* txMode = menu.addMenu(tr("TX Mode"));
++    auto* txReadings = new QActionGroup(txMode);
++    for (const auto& entry : AnanDial::kTxChoices) {
++        if (entry.binding == MeterBinding::TxMic || entry.binding == MeterBinding::TxAlcGroup
++            || entry.binding == MeterBinding::HwVolts) { txMode->addSeparator(); }
++        choice(txReadings, QString::fromLatin1(entry.title), "txInset", entry.binding,
++               config["txInset"].toInt() == entry.binding);
++    }
++    addSignal(menu, tr("RX Mode"));
++    auto* hold = menu.addMenu(tr("Peak Hold"));
++    hold->setEnabled(!face->hasMmioBinding() && isReceiveSignalBinding(face->bindingId()));
++    auto* enabled = hold->addAction(tr("Enabled"), this, [change](bool on) { change("rxPeakHold", on); });
++    enabled->setCheckable(true);
++    enabled->setChecked(config["rxPeakHold"].toBool());
++    auto* rates = new QActionGroup(hold->addMenu(tr("Decay")));
++    const int rate = config["peakDecay"].toInt();
++    choice(rates, tr("Fast (20 dB/s)"), "peakDecay", 20, rate == 20);
++    choice(rates, tr("Medium (10 dB/s)"), "peakDecay", 10, rate == 10);
++    choice(rates, tr("Slow (5 dB/s)"), "peakDecay", 5, rate == 5);
++    hold->addSeparator();
++    hold->addAction(tr("Reset"), row.item.data(), [item = row.item] {
++        if (auto* meter = qobject_cast<CompositePresetItem*>(item.data())) { meter->resetAnanPeak(); }
++    });
++
++    auto* faces = menu.addMenu(tr("Meter Face"));
++    auto* themes = new QActionGroup(faces);
++    const int selected = config["dialTheme"].toInt(AnanDial::kOriginal);
++    for (int i = 0; i < VintageMeterFace::themeCount(); ++i) {
++        choice(themes, QString::fromLatin1(VintageMeterFace::theme(i).name), "dialTheme", i, selected == i);
++    }
++    faces->addSeparator();
++    choice(themes, tr("Classic (flat)"), "dialTheme", AnanDial::kFlat, selected == AnanDial::kFlat);
++    choice(themes, tr("ANAN original"), "dialTheme", AnanDial::kOriginal, selected == AnanDial::kOriginal);
++    auto* insets = menu.addAction(tr("Show insets"), this, [change](bool on) { change("showInsets", on); });
++    insets->setCheckable(true);
++    insets->setChecked(config["showInsets"].toBool());
++    menu.addSeparator();
 +    const bool smooth = config.value("smoothNeedles").toBool(true);
 +    auto* motion = menu.addMenu(tr("Needle motion  ·  %1").arg(smooth ? tr("Smooth") : tr("Direct")));
 +    auto* modes = new QActionGroup(motion);
@@ -1828,7 +1888,7 @@ index 36c38b35a..9aa7b0010 100644
  void ContainerContentHost::addEntryActions(QMenu &menu, const QString &id)
  {
      if (!m_arrange) {
-@@ -1506,6 +2158,9 @@ void ContainerContentHost::addEntryActions(QMenu &menu, const QString &id)
+@@ -1506,6 +2200,9 @@ void ContainerContentHost::addEntryActions(QMenu &menu, const QString &id)
              qWarning() << result.error;
          }
      };
@@ -1838,7 +1898,7 @@ index 36c38b35a..9aa7b0010 100644
      auto *up = menu.addAction(tr("Move Up"), this, [this, id, index, invoke] {
          invoke(m_arrange->move(id, m_document.id, index - 1));
      });
-@@ -1540,17 +2195,84 @@ void ContainerContentHost::addEntryActions(QMenu &menu, const QString &id)
+@@ -1540,17 +2237,84 @@ void ContainerContentHost::addEntryActions(QMenu &menu, const QString &id)
          });
          duplicate->setEnabled(!m_document.locked);
      }
@@ -1923,7 +1983,7 @@ index 36c38b35a..9aa7b0010 100644
      if (watched == m_scroll->verticalScrollBar()) {
          // Workspace preview: the bar showing or hiding moves the body's
          // right margin.
-@@ -1578,6 +2300,28 @@ bool ContainerContentHost::eventFilter(QObject *watched, QEvent *event)
+@@ -1578,6 +2342,28 @@ bool ContainerContentHost::eventFilter(QObject *watched, QEvent *event)
      if (!widget) {
          return false;
      }
@@ -7007,13 +7067,15 @@ index 81524995c..0bc49c8e7 100644
      ContainerDocument m_document;
      struct Surface { QPointer<MeterWidget> widget; QJsonObject context; };
 diff --git a/src/gui/containers/ContainerSettingsDialog.cpp b/src/gui/containers/ContainerSettingsDialog.cpp
-index e037639c5..f57ebe524 100644
+index e037639c5..cf3f2e871 100644
 --- a/src/gui/containers/ContainerSettingsDialog.cpp
 +++ b/src/gui/containers/ContainerSettingsDialog.cpp
-@@ -8,6 +8,10 @@
+@@ -8,6 +8,12 @@
  //
  // =================================================================
  // Modification history (NereusSDR):
++//   2026-12-13 - Per-meter ANAN menu and focused settings.
++//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 +//   2026-12-16 - A frequency lock added to a free canvas starts square.
 +//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 +//   2026-12-06 - Border is off unless chosen, and has a colour button.
@@ -7021,7 +7083,7 @@ index e037639c5..f57ebe524 100644
  //   2026-11-06 - Adding an entry on a free canvas takes the height its type
  //                 asks for, if it asks (newEntryCanvasSize). J.J. Boyd
  //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
-@@ -93,28 +97,28 @@
+@@ -93,28 +99,28 @@
  //                 ContainerSourceAdapter::writeContainerSource, shared with
  //                 the workspace header's source menu. J.J. Boyd (KG4VCF),
  //                 AI-assisted via Anthropic Claude Code.
@@ -7061,7 +7123,7 @@ index e037639c5..f57ebe524 100644
  //                 (KG4VCF), with AI-assisted transformation via Anthropic
  //                 Claude Code.
  //   2026-09-24 - R-R3-49: the Voice Rec/Play control is not offered or
-@@ -237,8 +241,9 @@ mw0lge@grange-lane.co.uk
+@@ -237,8 +243,9 @@ mw0lge@grange-lane.co.uk
  #include "ContainerSourceAdapter.h"
  #include "ContainerWorkspaceStore.h"
  #include "MmioEndpointsDialog.h"
@@ -7072,7 +7134,7 @@ index e037639c5..f57ebe524 100644
  #include "meter_property_editors/BaseItemEditor.h"
  #include "meter_property_editors/BarItemEditor.h"
  #include "meter_property_editors/SolidColourItemEditor.h"
-@@ -326,12 +331,17 @@ mw0lge@grange-lane.co.uk
+@@ -326,12 +333,17 @@ mw0lge@grange-lane.co.uk
  #include <QLineEdit>
  #include <QCheckBox>
  #include <QComboBox>
@@ -7090,7 +7152,7 @@ index e037639c5..f57ebe524 100644
  #include <QJsonDocument>
  #include "core/LogCategories.h"
  #include <QJsonArray>
-@@ -532,6 +542,32 @@ void ContainerSettingsDialog::buildLayout()
+@@ -532,6 +544,32 @@ void ContainerSettingsDialog::buildLayout()
      // --- Container-level properties bar (top) ---
      buildContainerPropertiesSection(root);
  
@@ -7123,7 +7185,7 @@ index e037639c5..f57ebe524 100644
      // --- Three-panel splitter ---
      m_splitter = new QSplitter(Qt::Horizontal, this);
      m_splitter->setChildrenCollapsible(false);
-@@ -562,13 +598,13 @@ void ContainerSettingsDialog::buildLayout()
+@@ -562,13 +600,13 @@ void ContainerSettingsDialog::buildLayout()
  
      root->addWidget(m_splitter, 1);
      if (m_editSession && m_manager->previewPoller()) {
@@ -7139,7 +7201,7 @@ index e037639c5..f57ebe524 100644
              m_editSession->setDraft(draft);if(m_contentEditor) {m_contentEditor->updateFreeCanvasRect(id,rect);}updateDraftStatus();
          });
          connect(m_preview,&ContainerPreviewWidget::freeCanvasGeometryRestored,this,[this](const ContentEntry& restored){
-@@ -661,7 +697,7 @@ void ContainerSettingsDialog::buildInUsePanel(QWidget* parent)
+@@ -661,7 +699,7 @@ void ContainerSettingsDialog::buildInUsePanel(QWidget* parent)
      connect(m_itemList, &QListWidget::currentRowChanged,
              this, &ContainerSettingsDialog::onItemSelectionChanged);
  
@@ -7148,7 +7210,7 @@ index e037639c5..f57ebe524 100644
      // parity with the old flow; it sits alongside the new Remove /
      // Up / Down controls.
      QHBoxLayout* btnRow = new QHBoxLayout;
-@@ -700,7 +736,7 @@ void ContainerSettingsDialog::buildInUsePanel(QWidget* parent)
+@@ -700,7 +738,7 @@ void ContainerSettingsDialog::buildInUsePanel(QWidget* parent)
              }
              m_editSession->setDraft(d);loadCurrentDraft();m_itemList->setCurrentRow(row+1);
          });
@@ -7157,7 +7219,7 @@ index e037639c5..f57ebe524 100644
          connect(move,&QPushButton::clicked,this,[this,move]{
              saveCurrentDraft(); auto* menu=new QMenu(this);
              for(const auto& c:m_editSession->draft().containers) {if(c.id==m_selectedId) {continue;} auto* action=menu->addAction(c.name); action->setEnabled(!c.locked);
-@@ -750,7 +786,7 @@ void ContainerSettingsDialog::buildPropertiesPanel(QWidget* parent)
+@@ -750,7 +788,7 @@ void ContainerSettingsDialog::buildPropertiesPanel(QWidget* parent)
  
      // Phase 3G-6 block 7 commit 2: Copy / Paste Settings buttons
      // under the property stack. Mirrors Thetis's per-item clipboard
@@ -7166,7 +7228,7 @@ index e037639c5..f57ebe524 100644
      // only enabled when clipboard's type tag matches the selected
      // item's type.
      QHBoxLayout* cpRow = new QHBoxLayout();
-@@ -798,7 +834,7 @@ void ContainerSettingsDialog::populateAvailableList()
+@@ -798,7 +836,7 @@ void ContainerSettingsDialog::populateAvailableList()
                      heading->setFlags(Qt::NoItemFlags);
                      headed = true;
                  }
@@ -7175,7 +7237,7 @@ index e037639c5..f57ebe524 100644
                  row->setData(Qt::UserRole,descriptor.typeId); row->setToolTip(descriptor.unavailableReason);
                  if(!descriptor.available) { row->setFlags(row->flags() & ~Qt::ItemIsEnabled); }
              }
-@@ -810,7 +846,7 @@ void ContainerSettingsDialog::populateAvailableList()
+@@ -810,7 +848,7 @@ void ContainerSettingsDialog::populateAvailableList()
      m_availableList->clear();
  
      // Phase 3G-6 block 3 commit 15: Thetis lstMetersAvailable
@@ -7184,7 +7246,7 @@ index e037639c5..f57ebe524 100644
      // alphabetical. Section headers are non-selectable disabled
      // QListWidgetItems in a highlight color. Block 4 will revisit
      // the per-entry mapping once the per-item editors are in place
-@@ -818,15 +854,15 @@ void ContainerSettingsDialog::populateAvailableList()
+@@ -818,15 +856,15 @@ void ContainerSettingsDialog::populateAvailableList()
      // with.
      struct Entry { const char* tag; const char* label; };
  
@@ -7203,7 +7265,7 @@ index e037639c5..f57ebe524 100644
      // right-arrow works in the Appearance dialog.
      static const Entry kMeterRxItems[] = {
          {"PRESET_SignalBar",    "Signal Strength Peak"},
-@@ -850,7 +886,7 @@ void ContainerSettingsDialog::populateAvailableList()
+@@ -850,7 +888,7 @@ void ContainerSettingsDialog::populateAvailableList()
          {"PRESET_Leveler",      "Leveler"},
          {"PRESET_LevelerGain",  "Leveler Gain"},
          {"PRESET_Mic",          "Mic"},
@@ -7212,7 +7274,7 @@ index e037639c5..f57ebe524 100644
          // deferred until a dedicated createPowerBarRowPreset ships.
      };
      // --- Raw building-block items (low-level MeterItem subclasses) ---
-@@ -909,7 +945,7 @@ void ContainerSettingsDialog::populateAvailableList()
+@@ -909,7 +947,7 @@ void ContainerSettingsDialog::populateAvailableList()
          }
      };
  
@@ -7221,7 +7283,7 @@ index e037639c5..f57ebe524 100644
      // what most users reach for when building a multimeter container.
      addHeader(QStringLiteral("RX Meters (Thetis)"));
      for (const auto& e : kMeterRxItems) { addEntry(e); }
-@@ -917,7 +953,7 @@ void ContainerSettingsDialog::populateAvailableList()
+@@ -917,7 +955,7 @@ void ContainerSettingsDialog::populateAvailableList()
      addHeader(QStringLiteral("TX Meters (Thetis)"));
      for (const auto& e : kMeterTxItems) { addEntry(e); }
  
@@ -7230,7 +7292,7 @@ index e037639c5..f57ebe524 100644
      addHeader(QStringLiteral("RX items"));
      for (const auto& e : kRxItems) { addEntry(e); }
  
-@@ -942,7 +978,7 @@ void ContainerSettingsDialog::onAddFromAvailable()
+@@ -942,7 +980,7 @@ void ContainerSettingsDialog::onAddFromAvailable()
      if (!sel) { return; }
      const QString tag = sel->data(Qt::UserRole).toString();
      if (tag.isEmpty()) { return; }
@@ -7239,7 +7301,7 @@ index e037639c5..f57ebe524 100644
      // compositions rather than raw building-block items. Route to
      // appendPresetRow() which rescales the factory's 0..1 preset
      // into the next stack slot so rows pile up vertically.
-@@ -961,7 +997,7 @@ void ContainerSettingsDialog::appendPresetRow(const QString& presetName)
+@@ -961,7 +999,7 @@ void ContainerSettingsDialog::appendPresetRow(const QString& presetName)
      // into a narrow horizontal slot at the current stack bottom. The
      // result: each click adds one row beneath the previous one, up
      // to ~10 rows before the stack clamps at y=0.9. Mirrors Thetis's
@@ -7248,7 +7310,7 @@ index e037639c5..f57ebe524 100644
      // Container" flow.
      // An unavailable preset (Max ADC Magnitude) builds nothing.
      if (!presetUnavailableReason(presetName, m_manager ? m_manager->contentRegistry() : nullptr).isEmpty()) { return; }
-@@ -1004,7 +1040,7 @@ void ContainerSettingsDialog::appendPresetRow(const QString& presetName)
+@@ -1004,7 +1042,7 @@ void ContainerSettingsDialog::appendPresetRow(const QString& presetName)
      //
      // Composite presets (ANAN MM, CrossNeedle, etc.) are authored
      // at their Thetis-nominal normalized size directly by the
@@ -7257,7 +7319,7 @@ index e037639c5..f57ebe524 100644
      // MeterManager.cs:22472 `Size=(1, 0.441)`. No compress step
      // runs here; the composite's existing rect is left alone.
      //
-@@ -1019,7 +1055,7 @@ void ContainerSettingsDialog::appendPresetRow(const QString& presetName)
+@@ -1019,7 +1057,7 @@ void ContainerSettingsDialog::appendPresetRow(const QString& presetName)
      // then re-lays every stacked item. Thetis `_fHeight=0.05` from
      // MeterManager.cs:21266 + a NereusSDR pixel floor so rows stay
      // readable in tight containers. Rows past widgetH clip
@@ -7266,7 +7328,7 @@ index e037639c5..f57ebe524 100644
      // Multimeter parity.
  
      // Next slot index = max existing stack slot + 1.
-@@ -1175,6 +1211,25 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
+@@ -1175,6 +1213,25 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
      borderLabel->setStyleSheet(kLabelStyle);
      m_borderCheck = new QCheckBox(bar);
      m_borderCheck->setStyleSheet("QCheckBox { color: #c8d8e8; }");
@@ -7292,7 +7354,7 @@ index e037639c5..f57ebe524 100644
  
      // R-R3-21: the slice the container's controls act on, slices A to D.
      // Saved as 1..4 (Thetis's RX field), so a layout saved as RX1 / RX2
-@@ -1216,6 +1271,7 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
+@@ -1216,6 +1273,7 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
      barLayout->addWidget(m_bgColorBtn);
      barLayout->addWidget(borderLabel);
      barLayout->addWidget(m_borderCheck);
@@ -7300,7 +7362,7 @@ index e037639c5..f57ebe524 100644
      barLayout->addWidget(rxLabel);
      barLayout->addWidget(m_rxSourceCombo);
      barLayout->addWidget(showRxLabel);
-@@ -1250,21 +1306,38 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
+@@ -1250,21 +1308,38 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
          return cb;
      };
  
@@ -7347,7 +7409,7 @@ index e037639c5..f57ebe524 100644
      m_hidesWhenRxNotUsedCheck = makeCheck(tr("Hide when slice not open"),
                                           m_container && m_container->containerHidesWhenRxNotUsed());
      m_noControlsCheck        = makeCheck(tr("No controls"),
-@@ -1279,6 +1352,117 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
+@@ -1279,6 +1354,117 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
      if (m_lockCheck) {
          row2->addWidget(m_lockCheck);
      }
@@ -7465,7 +7527,7 @@ index e037639c5..f57ebe524 100644
      if(m_editSession) {
          m_hideTitleCheck->hide();
          auto* modes=new QHBoxLayout;outer->addLayout(modes);
-@@ -1287,13 +1471,33 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
+@@ -1287,13 +1473,33 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
              // Workspace preview: a header is shown or hidden.
              m_headerCombo->addItem(tr("Always visible"),int(HeaderMode::Shown)); m_headerCombo->addItem(tr("Hidden"),int(HeaderMode::Hidden));
          } else {
@@ -7501,7 +7563,7 @@ index e037639c5..f57ebe524 100644
          connect(seed,&QPushButton::clicked,this,[this]{
              saveCurrentDraft();auto draft=m_editSession->draft();
              for(auto& c:draft.containers) {if(c.id!=m_selectedId || c.locked || !m_preview) {continue;}auto stack=c;stack.layout=ContentLayout::VerticalStack;m_preview->setDocument(stack);c=m_preview->seededFromStack();}
-@@ -1301,11 +1505,32 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
+@@ -1301,11 +1507,32 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
          });
          connect(savedPositions,&QPushButton::clicked,this,[this]{
              saveCurrentDraft();auto draft=m_editSession->draft();
@@ -7536,7 +7598,7 @@ index e037639c5..f57ebe524 100644
          m_anchorCombo=new QComboBox(bar);m_anchorCombo->setObjectName("containerAnchor");
          const QStringList anchors{tr("Left"),tr("Top left"),tr("Top"),tr("Top right"),tr("Right"),tr("Bottom right"),tr("Bottom"),tr("Bottom left")};
          for(int i=0;i<anchors.size();++i) {m_anchorCombo->addItem(anchors[i],i);}modes->addWidget(m_anchorCombo);modes->addStretch();
-@@ -1331,16 +1556,156 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
+@@ -1331,16 +1558,156 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
              }
              m_editSession->setDraft(draft); updatePreview(); onItemSelectionChanged();
          });
@@ -7695,7 +7757,7 @@ index e037639c5..f57ebe524 100644
      m_btnDuplicate = makeBtn(QStringLiteral("Duplicate"), bar);
      m_btnDelete    = makeBtn(QStringLiteral("Delete"),    bar);
      m_btnDelete->setStyleSheet(
-@@ -1355,7 +1720,7 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
+@@ -1355,7 +1722,7 @@ void ContainerSettingsDialog::buildContainerPropertiesSection(QVBoxLayout* paren
      row2->addWidget(m_btnDuplicate);
      row2->addWidget(m_btnDelete);
  
@@ -7704,7 +7766,7 @@ index e037639c5..f57ebe524 100644
      // a pure runtime UI affordance showing the user which container
      // is being edited. The others latch into the container on Apply
      // / OK via applyToContainer (live-edit push machinery is block
-@@ -1470,7 +1835,7 @@ void ContainerSettingsDialog::buildButtonBar()
+@@ -1470,7 +1837,7 @@ void ContainerSettingsDialog::buildButtonBar()
          // Phase 3G-6 block 3 commit 14: Cancel reverts the container
          // and its meter items to the snapshot captured on dialog
          // open, then closes. Applied changes from Apply clicks are
@@ -7713,7 +7775,7 @@ index e037639c5..f57ebe524 100644
          // action and the snapshot is only a safety net for
          // un-Applied edits.
          revertFromSnapshot();
-@@ -1502,7 +1867,7 @@ void ContainerSettingsDialog::onItemSelectionChanged()
+@@ -1502,7 +1869,7 @@ void ContainerSettingsDialog::onItemSelectionChanged()
          for(const auto& c:m_editSession->draft().containers) { if(c.id!=m_selectedId || row<0 || row>=c.contents.size()) {continue;}
              const auto entry=c.contents[row];if(m_preview) {m_preview->selectEntry(entry.id);}
              auto* scroll=new QScrollArea(m_propertyStack); scroll->setWidgetResizable(true);
@@ -7722,7 +7784,7 @@ index e037639c5..f57ebe524 100644
              styleSelectorPopups(m_contentEditor);
              scroll->setWidget(m_contentEditor); m_currentTypeEditor=scroll; m_propertyStack->addWidget(scroll); m_propertyStack->setCurrentWidget(scroll);
              findChild<QPushButton*>("duplicateContent")->setEnabled(!entry.typeId.startsWith("applet:") && !c.locked);
-@@ -1800,13 +2165,13 @@ void ContainerSettingsDialog::onMoveItemDown()
+@@ -1800,13 +2167,13 @@ void ContainerSettingsDialog::onMoveItemDown()
  }
  
  // ---------------------------------------------------------------------------
@@ -7738,7 +7800,7 @@ index e037639c5..f57ebe524 100644
      // background / overlay-style items (ImageItem backgrounds, ANANMM
      // full-container needles) and don't participate in the stack.
      // Without this filter the next-position math would clamp every
-@@ -1818,7 +2183,7 @@ float ContainerSettingsDialog::nextStackYPos(const QVector<MeterItem*>& items)
+@@ -1818,7 +2185,7 @@ float ContainerSettingsDialog::nextStackYPos(const QVector<MeterItem*>& items)
      // new row via `slotH = 0.95 - yPos`; an earlier version of this
      // function clamped the return to 0.9 which caused the NEXT
      // append to overlap the last row once the stack reached the
@@ -7747,7 +7809,7 @@ index e037639c5..f57ebe524 100644
      // and the bail-out at the caller never triggered. Callers now
      // see a monotonically increasing yPos and refuse the append
      // cleanly when slotH drops below the threshold.
-@@ -1861,7 +2226,8 @@ void ContainerSettingsDialog::addNewItem(const QString& typeTag)
+@@ -1861,7 +2228,8 @@ void ContainerSettingsDialog::addNewItem(const QString& typeTag)
          for(auto& c:draft.containers) { if(c.id==m_selectedId) {if(c.locked) {m_transactionStatus->setText(tr("Arrangement is locked."));return;} c.contents.append(entry); if(c.layout==ContentLayout::FreeCanvas) {
              double bottom=0;for(const auto& sibling:c.contents) {if(auto rect=sibling.freeCanvasRect()) {bottom=qMax(bottom,rect->bottom());}}
              QSize initial(qMax(320,m_preview?m_preview->width():320),160);
@@ -7757,7 +7819,7 @@ index e037639c5..f57ebe524 100644
              // A type may ask for its own height (a Phone/CW copy, to hold either page).
              else if(const QSize reported=m_manager->contentRegistry()->newEntryCanvasSize(entry); reported.isValid()) {initial=QSize(qMax(initial.width(),reported.width()),reported.height());}
              c.contents.last().setFreeCanvasRect(QRectF(QPointF(0,bottom+20),QSizeF(initial)));
-@@ -1925,7 +2291,7 @@ void ContainerSettingsDialog::addNewItem(const QString& typeTag)
+@@ -1925,7 +2293,7 @@ void ContainerSettingsDialog::addNewItem(const QString& typeTag)
  }
  
  // ---------------------------------------------------------------------------
@@ -7766,7 +7828,7 @@ index e037639c5..f57ebe524 100644
  // ---------------------------------------------------------------------------
  
  MeterItem* ContainerSettingsDialog::createDefaultItem(const QString& typeTag)
-@@ -1935,7 +2301,7 @@ MeterItem* ContainerSettingsDialog::createDefaultItem(const QString& typeTag)
+@@ -1935,7 +2303,7 @@ MeterItem* ContainerSettingsDialog::createDefaultItem(const QString& typeTag)
  }
  
  // ---------------------------------------------------------------------------
@@ -7775,7 +7837,7 @@ index e037639c5..f57ebe524 100644
  // ---------------------------------------------------------------------------
  
  MeterItem* ContainerSettingsDialog::createItemFromSerialized(const QString& data)
-@@ -1948,7 +2314,7 @@ MeterItem* ContainerSettingsDialog::createItemFromSerialized(const QString& data
+@@ -1948,7 +2316,7 @@ MeterItem* ContainerSettingsDialog::createItemFromSerialized(const QString& data
  }
  
  // ---------------------------------------------------------------------------
@@ -7784,7 +7846,7 @@ index e037639c5..f57ebe524 100644
  // ---------------------------------------------------------------------------
  
  QString ContainerSettingsDialog::typeTagDisplayName(const QString& tag)
-@@ -1997,7 +2363,7 @@ QString ContainerSettingsDialog::typeTagDisplayName(const QString& tag)
+@@ -1997,7 +2365,7 @@ QString ContainerSettingsDialog::typeTagDisplayName(const QString& tag)
  }
  
  // ---------------------------------------------------------------------------
@@ -7793,7 +7855,7 @@ index e037639c5..f57ebe524 100644
  // ---------------------------------------------------------------------------
  
  void ContainerSettingsDialog::refreshItemList()
-@@ -2010,7 +2376,7 @@ void ContainerSettingsDialog::refreshItemList()
+@@ -2010,7 +2378,7 @@ void ContainerSettingsDialog::refreshItemList()
                  if(title.startsWith('{')) { title=m_manager->contentRegistry()->makeEntry(entry.typeId).name; }
                  QString reason=entry.extensions.value("unavailableReason").toString();
                  if(reason.isEmpty() && !m_manager->contentRegistry()->isAvailable(entry)) {reason=m_manager->contentRegistry()->unavailableReason(entry);}
@@ -7802,7 +7864,7 @@ index e037639c5..f57ebe524 100644
                  row->setData(Qt::UserRole,entry.id); row->setToolTip(reason);
              }
          }
-@@ -2041,7 +2407,7 @@ void ContainerSettingsDialog::refreshItemList()
+@@ -2041,7 +2409,7 @@ void ContainerSettingsDialog::refreshItemList()
  }
  
  // ---------------------------------------------------------------------------
@@ -7811,7 +7873,7 @@ index e037639c5..f57ebe524 100644
  // ---------------------------------------------------------------------------
  
  MeterWidget* ContainerSettingsDialog::findMeterWidget() const
-@@ -2094,7 +2460,7 @@ void ContainerSettingsDialog::updatePreview()
+@@ -2094,7 +2462,7 @@ void ContainerSettingsDialog::updatePreview()
          saveCurrentDraft();updateDraftStatus();
          if(m_preview) { for(const auto& c:m_editSession->draft().containers) { if(c.id==m_selectedId) { m_preview->setDocument(c); if(m_layoutCombo) {m_layoutCombo->setEnabled(!c.locked);}
          for(const QString& action:{QString("seedFreeCanvas"),QString("convertLegacyCanvas")}) {if(auto* button=findChild<QPushButton*>(action)) {button->setEnabled(!c.locked);}}
@@ -7820,7 +7882,7 @@ index e037639c5..f57ebe524 100644
          return;
      }
      // Phase 3G-6 block 3 commit 11: live preview removed. In-place
-@@ -2111,8 +2477,23 @@ void ContainerSettingsDialog::updatePreview()
+@@ -2111,8 +2479,23 @@ void ContainerSettingsDialog::updatePreview()
  void ContainerSettingsDialog::onSaveToFile()
  {
      if(m_editSession) {
@@ -7846,7 +7908,7 @@ index e037639c5..f57ebe524 100644
          if(!file.open(QIODevice::WriteOnly) || file.write(bytes)!=bytes.size() || !file.commit()) {m_transactionStatus->setText(tr("Could not save container file."));} return;
      }
  
-@@ -2141,10 +2522,15 @@ void ContainerSettingsDialog::onSaveToFile()
+@@ -2141,10 +2524,15 @@ void ContainerSettingsDialog::onSaveToFile()
  void ContainerSettingsDialog::onLoadFromFile()
  {
      if (!m_container && !m_editSession) { return; }
@@ -7864,7 +7926,7 @@ index e037639c5..f57ebe524 100644
      if (path.isEmpty()) { return; }
  
      QFile f(path);
-@@ -2154,7 +2540,14 @@ void ContainerSettingsDialog::onLoadFromFile()
+@@ -2154,7 +2542,14 @@ void ContainerSettingsDialog::onLoadFromFile()
          return;
      }
      if (m_editSession) {
@@ -7880,7 +7942,7 @@ index e037639c5..f57ebe524 100644
      }
      QTextStream in(&f);
      const QString containerLine = in.readLine();
-@@ -2176,7 +2569,7 @@ void ContainerSettingsDialog::onOpenMmioDialog()
+@@ -2176,7 +2571,7 @@ void ContainerSettingsDialog::onOpenMmioDialog()
  {
      if (m_editSession) { return; }
      // Phase 3G-6 block 5 phase 3: real MMIO endpoints dialog. The
@@ -7889,7 +7951,7 @@ index e037639c5..f57ebe524 100644
      // manager with live add/edit/remove backed by
      // ExternalVariableEngine.
      // Owned by ScopedChildWidget: freed once even if the parent dies in exec().
-@@ -2212,10 +2605,11 @@ void ContainerSettingsDialog::onContainerDropdownChanged(int index)
+@@ -2212,10 +2607,11 @@ void ContainerSettingsDialog::onContainerDropdownChanged(int index)
      populateItemList();
  
      // Reload the property bar checkboxes / spinners from the new
@@ -7902,7 +7964,7 @@ index e037639c5..f57ebe524 100644
      if (m_rxSourceCombo) {
          const int idx = m_rxSourceCombo->findData(m_container->rxSource());
          if (idx >= 0) { m_rxSourceCombo->setCurrentIndex(idx); }
-@@ -2223,10 +2617,11 @@ void ContainerSettingsDialog::onContainerDropdownChanged(int index)
+@@ -2223,10 +2619,11 @@ void ContainerSettingsDialog::onContainerDropdownChanged(int index)
      if (m_showOnRxCheck) { m_showOnRxCheck->setChecked(m_container->showOnRx()); }
      if (m_showOnTxCheck) { m_showOnTxCheck->setChecked(m_container->showOnTx()); }
      if (m_lockCheck) { m_lockCheck->setChecked(m_container->isLocked()); }
@@ -7915,7 +7977,7 @@ index e037639c5..f57ebe524 100644
      if (m_hidesWhenRxNotUsedCheck) {
          m_hidesWhenRxNotUsedCheck->setChecked(m_container->containerHidesWhenRxNotUsed());
      }
-@@ -2765,6 +3160,31 @@ void ContainerSettingsDialog::revertFromSnapshot()
+@@ -2765,6 +3162,31 @@ void ContainerSettingsDialog::revertFromSnapshot()
      m_container->update();
  }
  
@@ -7947,7 +8009,7 @@ index e037639c5..f57ebe524 100644
  void ContainerSettingsDialog::reject()
  {
      if (m_editSession) { m_editSession->cancel(); } else { revertFromSnapshot(); }
-@@ -2799,22 +3219,48 @@ void ContainerSettingsDialog::loadCurrentDraft()
+@@ -2799,22 +3221,48 @@ void ContainerSettingsDialog::loadCurrentDraft()
          if (c.id!=m_selectedId) { continue; }
          m_bgColorBtn->setProperty("draftColor",c.config.value("backgroundColor").toString("#0f0f1a"));
          m_bgColorBtn->setStyleSheet(QStringLiteral("background:%1; min-width:32px;").arg(m_bgColorBtn->property("draftColor").toString()));
@@ -7998,7 +8060,7 @@ index e037639c5..f57ebe524 100644
          if(m_headerCombo) {
              // Workspace preview: there is no Reveal item; it reads as Hidden.
              const int headerIndex=m_headerCombo->findData(int(c.header));
-@@ -2830,6 +3276,60 @@ void ContainerSettingsDialog::loadCurrentDraft()
+@@ -2830,6 +3278,60 @@ void ContainerSettingsDialog::loadCurrentDraft()
          if(m_layoutCombo) {m_layoutCombo->setCurrentIndex(m_layoutCombo->findData(int(c.layout)));}
          if(m_anchorCombo) {m_anchorCombo->setCurrentIndex(m_anchorCombo->findData(int(c.anchor)));}
          if(m_placementCombo) {m_placementCombo->setCurrentIndex(m_placementCombo->findData(int(c.dockMode)));}
@@ -8059,7 +8121,7 @@ index e037639c5..f57ebe524 100644
          if(m_preview) { m_preview->setDocument(c); }
          break;
      }
-@@ -2839,7 +3339,7 @@ void ContainerSettingsDialog::updateDraftStatus()
+@@ -2839,7 +3341,7 @@ void ContainerSettingsDialog::updateDraftStatus()
  {
      if(!m_editSession || !m_draftStatus) {return;}
      const bool pending=m_editSession->hasPendingChanges();
@@ -8068,7 +8130,7 @@ index e037639c5..f57ebe524 100644
      if(pending && m_transactionStatus && m_transactionStatus->text()==tr("All drafts saved.")) {m_transactionStatus->clear();}
  }
  CommitResult ContainerSettingsDialog::applyDraft()
-@@ -2849,6 +3349,9 @@ CommitResult ContainerSettingsDialog::applyDraft()
+@@ -2849,6 +3351,9 @@ CommitResult ContainerSettingsDialog::applyDraft()
      if (result.status==CommitStatus::Saved) {
          // Manager projects the one Saved committed signal from this store.
          m_container=m_manager->container(m_selectedId); loadCurrentDraft(); refreshDraftDropdown();
@@ -8078,7 +8140,7 @@ index e037639c5..f57ebe524 100644
      }
      if(m_transactionStatus) { m_transactionStatus->setText(result.status==CommitStatus::Saved ? tr("All drafts saved.") : result.error); }
      return result;
-@@ -2893,7 +3396,7 @@ void ContainerSettingsDialog::saveCurrentDraft()
+@@ -2893,7 +3398,7 @@ void ContainerSettingsDialog::saveCurrentDraft()
              if(m_meterFaceCombo && d.config.value("meterFace").toString("Classic")!=m_meterFaceCombo->currentData().toString()) {d.config["meterFace"]=m_meterFaceCombo->currentData().toString();}
              const QString background=m_bgColorBtn->property("draftColor").toString();
              if(!background.isEmpty() && background!=d.config.value("backgroundColor").toString("#0f0f1a")) {d.config["backgroundColor"]=background;}
@@ -8087,7 +8149,7 @@ index e037639c5..f57ebe524 100644
              const bool follows=d.config.value("rxSourceMode").toString()==QStringLiteral("followSelectedRx");
              const int source=d.config.contains("sliceId") ? d.config.value("sliceId").toInt()+1 : d.config.value("rxSource").toInt(1);
              const int chosen=m_rxSourceCombo->currentData().toInt();
-@@ -2910,28 +3413,108 @@ void ContainerSettingsDialog::saveCurrentDraft()
+@@ -2910,28 +3415,108 @@ void ContainerSettingsDialog::saveCurrentDraft()
              setBool("highlight",m_highlightCheck->isChecked());
              setBool("showOnRx",m_showOnRxCheck->isChecked(),true); setBool("showOnTx",m_showOnTxCheck->isChecked(),true);
              if (m_lockCheck) { d.locked=m_lockCheck->isChecked(); }
@@ -8199,7 +8261,7 @@ index e037639c5..f57ebe524 100644
          m_editSession->setDraft(document);
      }
  }
-@@ -2955,6 +3538,9 @@ void ContainerSettingsDialog::applyToContainer()
+@@ -2955,6 +3540,9 @@ void ContainerSettingsDialog::applyToContainer()
      if (m_lockCheck) {
          m_container->setLocked(m_lockCheck->isChecked());
      }
@@ -8209,7 +8271,7 @@ index e037639c5..f57ebe524 100644
      if (m_hideTitleCheck) {
          m_container->setTitleBarVisible(!m_hideTitleCheck->isChecked());
      }
-@@ -2964,8 +3550,12 @@ void ContainerSettingsDialog::applyToContainer()
+@@ -2964,8 +3552,12 @@ void ContainerSettingsDialog::applyToContainer()
      if (m_autoHeightCheck) {
          m_container->setAutoHeight(m_autoHeightCheck->isChecked());
      }
@@ -8224,7 +8286,7 @@ index e037639c5..f57ebe524 100644
      }
      if (m_hidesWhenRxNotUsedCheck) {
          m_container->setContainerHidesWhenRxNotUsed(
-@@ -3083,8 +3673,8 @@ void ContainerSettingsDialog::loadPresetByName(const QString& name)
+@@ -3083,8 +3675,8 @@ void ContainerSettingsDialog::loadPresetByName(const QString& name)
  {
      // An unavailable preset (Max ADC Magnitude) builds nothing.
      if (!presetUnavailableReason(name, m_manager ? m_manager->contentRegistry() : nullptr).isEmpty()) { return; }
@@ -8235,7 +8297,7 @@ index e037639c5..f57ebe524 100644
      // flow where each meter type the user picks adds a new row below
      // the previous one. Composite presets (ANAN MM, Cross Needle,
      // Magic Eye, full S-Meter, Power/SWR) still replace on load
-@@ -3302,7 +3892,7 @@ void ContainerSettingsDialog::onImport()
+@@ -3302,7 +3894,7 @@ void ContainerSettingsDialog::onImport()
  }
  
  // ---------------------------------------------------------------------------
@@ -8244,7 +8306,7 @@ index e037639c5..f57ebe524 100644
  // (block 4 phase 3, restored after block 7 commit 1 deleted the legacy
  // buildXItemEditor methods that lived above this in the file).
  // ---------------------------------------------------------------------------
-@@ -3372,6 +3962,21 @@ bool ContainerSettingsDialog::insertImported(const DocumentResult& result,bool r
+@@ -3372,6 +3964,21 @@ bool ContainerSettingsDialog::insertImported(const DocumentResult& result,bool r
              auto outcome=ContainerArrangeController::returnBatch(d,i,retained);
              if(!outcome.ok) {m_transactionStatus->setText(outcome.error);return false;}
              imported.id=c.id;
@@ -8266,7 +8328,7 @@ index e037639c5..f57ebe524 100644
              if(c.id==d.mainContainerId) {imported.contents+=c.contents;}
              c=imported;
          } else {c.contents+=imported.contents;}
-@@ -3434,4 +4039,32 @@ QWidget* ContainerSettingsDialog::buildTypeSpecificEditor(MeterItem* item, QWidg
+@@ -3434,4 +4041,32 @@ QWidget* ContainerSettingsDialog::buildTypeSpecificEditor(MeterItem* item, QWidg
      return ed;
  }
  
@@ -9728,12 +9790,14 @@ index d0953f583..31567a50e 100644
      DockEdge m_dockEdge{DockEdge::Right};
      int m_gridPx{0};
 diff --git a/src/gui/containers/ContentPropertyEditor.cpp b/src/gui/containers/ContentPropertyEditor.cpp
-index c0a364de5..bcbf063a0 100644
+index c0a364de5..15b934dff 100644
 --- a/src/gui/containers/ContentPropertyEditor.cpp
 +++ b/src/gui/containers/ContentPropertyEditor.cpp
-@@ -1,5 +1,12 @@
+@@ -1,5 +1,14 @@
  // no-port-check: NereusSDR-original contextual draft property editor.
  // Modification history (NereusSDR):
++//   2026-12-16 - ANAN insets, RX and TX modes, peak hold and face choices.
++//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 +//   2026-12-13 - Per-meter ANAN menu and focused settings.
 +//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 +//   2026-12-12 - Classic dial finish availability.
@@ -9744,7 +9808,7 @@ index c0a364de5..bcbf063a0 100644
  //   2026-11-06 - Advanced bindings is disabled with its reason on a Phone/CW
  //                 panel copy (phcw.panel), which has no source of its own.
  //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
-@@ -91,6 +98,8 @@
+@@ -91,6 +100,8 @@
  //   2026-10-20 - Integer and Color controls for declared content properties.
  //                 Brian Sutton, AI-assisted via xAI Grok.
  #include "ContentPropertyEditor.h"
@@ -9753,16 +9817,17 @@ index c0a364de5..bcbf063a0 100644
  #include "ContainerSettingsDialog.h"
  #include "meter_property_editors/BaseItemEditor.h"
  #include "meter_property_editors/SignalTextItemEditor.h"
-@@ -325,6 +334,8 @@ QString fieldLabel(QString key)
+@@ -325,6 +336,9 @@ QString fieldLabel(QString key)
      if(key=="peakHoldColor") {return QObject::tr("Peak hold color");}
      if(key=="peakValueColor") {return QObject::tr("Peak value color");}
      if(key=="subNeedleColor") {return QObject::tr("Other needles color");}
 +    if(key=="classicDial") {return QObject::tr("Classic dial");}
++    if (key == "showInsets") { return QObject::tr("Show insets"); }
 +    if (key == "smoothNeedles") { return QObject::tr("Smooth needles"); }
      if(key=="darkMode") {return QObject::tr("Dark mode");}
      if(key=="eyeScale") {return QObject::tr("Eye size");}
      if(key=="bezelScale") {return QObject::tr("Bezel size");}
-@@ -507,7 +518,9 @@ QWidget* ContentPropertyEditor::declaredControl(const ContentProperty& p, QWidge
+@@ -507,7 +521,9 @@ QWidget* ContentPropertyEditor::declaredControl(const ContentProperty& p, QWidge
          hex=parsed.isValid()?parsed.name(QColor::HexRgb):QString::fromLatin1(Workspace::kAmberText);
          choose->setText(hex);
          connect(choose,&QPushButton::clicked,this,[this,choose,key=p.key,label=p.label]{
@@ -9773,7 +9838,7 @@ index c0a364de5..bcbf063a0 100644
              if(!picked.isValid()) {return;}
              const QString chosen=picked.name(QColor::HexRgb);
              choose->setText(chosen);
-@@ -585,11 +598,18 @@ QWidget* ContentPropertyEditor::control(const QString& key,const QJsonValue& val
+@@ -585,11 +601,18 @@ QWidget* ContentPropertyEditor::control(const QString& key,const QJsonValue& val
          connect(combo,&QComboBox::currentTextChanged,this,[this,key,channel](const QString& text){property(key,text,channel);});widget=combo;
      } else if(value.isBool()) {
          auto* check=new QCheckBox(this);check->setChecked(value.toBool());connect(check,&QCheckBox::toggled,this,[this,key,channel](bool v){property(key,v,channel);});widget=check;
@@ -9795,7 +9860,7 @@ index c0a364de5..bcbf063a0 100644
          }
      } else if(value.isDouble()) {
          const bool integral=key.endsWith("Ms") || QStringList{"rowHeight","faceHeight","fontSize","displayGroup","historyCapacity"}.contains(key);
-@@ -666,6 +686,25 @@ void ContentPropertyEditor::setEntry(const ContentEntry& entry)
+@@ -666,6 +689,25 @@ void ContentPropertyEditor::setEntry(const ContentEntry& entry)
      connect(name,&QLineEdit::textEdited,this,[this](const QString& value){m_entry.name=value;publish();});
      auto* visible=new QCheckBox(common); visible->setObjectName("contentVisible"); visible->setChecked(entry.visible); form->addRow(tr("Visible"),visible);
      connect(visible,&QCheckBox::toggled,this,[this](bool value){m_entry.visible=value;publish();});
@@ -9821,7 +9886,7 @@ index c0a364de5..bcbf063a0 100644
      m_item.reset(m_registry.createMeterItem(entry,nullptr,ContentRenderMode::Preview));
      if(auto* bar=qobject_cast<BarPresetItem*>(m_item.get())) {bar->setContainerFace(m_defaults.value("meterFace").toString("Classic"));}
      if(m_item) {m_hydrated=m_registry.captureMeterItem(*m_item,entry);}
-@@ -692,6 +731,53 @@ void ContentPropertyEditor::setEntry(const ContentEntry& entry)
+@@ -692,6 +734,53 @@ void ContentPropertyEditor::setEntry(const ContentEntry& entry)
          auto* layer=new QSpinBox(group);layer->setObjectName("canvasLayer");layer->setRange(std::numeric_limits<int>::min(),std::numeric_limits<int>::max());layer->setValue(entry.paintOrder);fields->addRow(tr("Layer (larger is in front)"),layer);
          connect(layer,qOverload<int>(&QSpinBox::valueChanged),this,[this](int value){if(!m_geometryLocked) {m_entry.paintOrder=value;if(m_item) {m_item->setZOrder(value);}publish();}});
          auto* note=new QLabel(tr("The viewport scrolls when it is smaller than the objects. Resizing the window keeps saved object positions and sizes."),group);note->setWordWrap(true);fields->addRow(note);
@@ -9875,6 +9940,20 @@ index c0a364de5..bcbf063a0 100644
      }
      QString reason=entry.extensions.value("unavailableReason").toString();
      if(reason.isEmpty() && !m_registry.isAvailable(entry)) { reason=m_registry.unavailableReason(entry); }
+@@ -741,7 +830,12 @@ void ContentPropertyEditor::setEntry(const ContentEntry& entry)
+             if(key=="bindingId" || QStringList{"x","y","w","h","channels","vfo","bands","modes","fadeRx","fadeTx"}.contains(key)) {return;}
+             if(auto* widget=control(key,value,channel)) {target->addRow(fieldLabel(key),widget);}
+         };
+-        for(const auto& key:composite->editableFields()) { add(fields,key,props[key],-1); }
++        for (const auto& key : composite->editableFields()) {
++            // These are choices in the dial menu, never raw binding or theme numbers.
++            if (key == "txInset" || key == "peakDecay" || key == "dialTheme"
++                || key == "signalPeak" || key == "rxPeakHold") { continue; }
++            add(fields, key, props[key], -1);
++        }
+         addFadeRows(fields);
+         const auto channels=props["channels"].toArray();
+         for(int i=0;i<channels.size();++i) {
 diff --git a/src/gui/containers/ContentPropertyEditor.h b/src/gui/containers/ContentPropertyEditor.h
 index 4910dda87..654c11133 100644
 --- a/src/gui/containers/ContentPropertyEditor.h

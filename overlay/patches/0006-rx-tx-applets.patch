@@ -96,18 +96,20 @@ index 1784fddfb..29a07c052 100644
      QLabel*      m_amCarLabel{nullptr};
  
 diff --git a/src/gui/applets/RxApplet.cpp b/src/gui/applets/RxApplet.cpp
-index 218011bc3..7a81e80aa 100644
+index 218011bc3..a95dce737 100644
 --- a/src/gui/applets/RxApplet.cpp
 +++ b/src/gui/applets/RxApplet.cpp
-@@ -9,6 +9,7 @@
+@@ -9,6 +9,9 @@
  //
  // =================================================================
  // Modification history (NereusSDR):
++//   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
++//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 +//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
  //   2026-11-26 - updateAgcAutoVisuals sets the AUTO badge's style sheet only
  //                 when it changes, so the auto-AGC timer no longer redraws it.
  //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
-@@ -256,6 +257,9 @@
+@@ -256,19 +259,27 @@
  //============================================================================================//
  
  #include "RxApplet.h"
@@ -117,7 +119,9 @@ index 218011bc3..7a81e80aa 100644
  #include "RxControlSections.h"
  #include "gui/ScopedChildWidget.h"
  #include "gui/styles/RequestedStyleSheet.h"
-@@ -264,11 +268,15 @@
+ #include "gui/styles/WorkspacePreview.h"
++#include "gui/RadeModeHints.h"
+ #include "gui/TuneStepLabel.h"
  
  #include <QFontMetrics>
  #include <QEvent>
@@ -133,7 +137,7 @@ index 218011bc3..7a81e80aa 100644
  #include "core/SkuUiProfile.h"
  #include "core/P2RadioConnection.h"
  #include "gui/AntennaPopupBuilder.h"
-@@ -288,10 +296,13 @@
+@@ -288,10 +299,13 @@
  #include "models/PanadapterModel.h"
  #include "models/FilterPresetStore.h"
  #include "models/RadioModel.h"
@@ -147,7 +151,7 @@ index 218011bc3..7a81e80aa 100644
  
  #include <QAction>
  #include <QAbstractItemView>
-@@ -302,6 +313,8 @@
+@@ -302,6 +316,8 @@
  #include <QGridLayout>
  #include <QHBoxLayout>
  #include <QLabel>
@@ -156,7 +160,7 @@ index 218011bc3..7a81e80aa 100644
  #include <QMenu>
  #include <QPainter>
  #include <QPushButton>
-@@ -315,6 +328,43 @@ namespace NereusSDR {
+@@ -315,6 +331,43 @@ namespace NereusSDR {
  
  namespace {
  
@@ -200,7 +204,39 @@ index 218011bc3..7a81e80aa 100644
  // Fixed controls retain their classic geometry when the look is switched off.
  class RxControlFit final : public QObject {
  public:
-@@ -460,6 +510,8 @@ RxApplet::RxApplet(SliceModel* slice, RadioModel* model, QWidget* parent)
+@@ -402,28 +455,16 @@ RxApplet::RxApplet(SliceModel* slice, RadioModel* model, QWidget* parent)
+     const auto refreshRadeV2Modes = [this] {
+         const QSignalBlocker block(m_modeCombo);
+         const bool enabled = m_model && m_model->radeV2Enabled();
+-        for (const QString& name : {QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")}) {
+-            const int index = m_modeCombo->findText(name);
+-            if (enabled && index < 0) {
+-                resetItemsBeforeRowChange(m_modeCombo);
+-                m_modeCombo->addItem(name);
+-                m_modeCombo->setItemData(m_modeCombo->count() - 1,
+-                    QStringLiteral("Experimental RADE v2 speech mode"), Qt::ToolTipRole);
+-            } else if (!enabled && index >= 0) {
+-                resetItemsBeforeRowChange(m_modeCombo);
+-                m_modeCombo->removeItem(index);
+-            }
+-        }
++        refreshRadeChoices(m_modeCombo, enabled, m_model && m_model->radeAutoAvailable());
+         if (m_slice) {
+-            const QString name = SliceModel::modeName(m_slice->dspMode());
+-            m_modeCombo->setPlaceholderText(name);
+-            m_modeCombo->setCurrentIndex(m_modeCombo->findText(name));
++            syncModeChoice();
+             if (isRade2DspMode(m_slice->dspMode())) { rebuildFilterButtons(m_slice->dspMode()); }
+         }
+     };
+     refreshRadeV2Modes();
+     if (m_model) {
+         connect(m_model, &RadioModel::radeV2AvailabilityChanged, this, refreshRadeV2Modes);
++        connect(m_model, &RadioModel::radeV2AvailabilityChanged, this, [this] { pushStateToCopies(); });
+     }
+ 
+ 
+@@ -460,6 +501,8 @@ RxApplet::RxApplet(SliceModel* slice, RadioModel* model, QWidget* parent)
          });
      }
  
@@ -209,7 +245,7 @@ index 218011bc3..7a81e80aa 100644
      syncFromModel();
  
      // R-R3-49 (parity Task 1): a remote-station model starts with the
-@@ -765,6 +817,13 @@ void RxApplet::ensureRx1PreampToggle()
+@@ -765,6 +808,13 @@ void RxApplet::ensureRx1PreampToggle()
      holdForListening(m_rx1PreampToggle);
  }
  
@@ -223,7 +259,7 @@ index 218011bc3..7a81e80aa 100644
  void RxApplet::buildUi()
  {
      // Outer layout: zero margins, zero spacing (title bar flush).
-@@ -805,6 +864,9 @@ void RxApplet::buildUi()
+@@ -805,6 +855,9 @@ void RxApplet::buildUi()
          });
      }
  
@@ -233,7 +269,7 @@ index 218011bc3..7a81e80aa 100644
      // ── Row 1: badge | lock | RX ant | TX ant | stretch | filter label ────
      // From AetherSDR RxApplet.cpp lines 243-336
      {
-@@ -856,6 +918,91 @@ void RxApplet::buildUi()
+@@ -856,6 +909,91 @@ void RxApplet::buildUi()
          row->addWidget(m_lockBtn);
          // Lock is live in S2.9 — no NYI badge.
  
@@ -325,7 +361,7 @@ index 218011bc3..7a81e80aa 100644
          // Control 3: RX antenna button (flat, color #4488ff, transparent bg)
          // From AetherSDR RxApplet.cpp lines 270-289
          // §A2 one-off: #4488ff/"#66aaff" are NereusSDR-original "live blue" accent.
-@@ -909,7 +1056,77 @@ void RxApplet::buildUi()
+@@ -909,7 +1047,77 @@ void RxApplet::buildUi()
  
          row->addStretch(1);
  
@@ -404,16 +440,47 @@ index 218011bc3..7a81e80aa 100644
      }
  
      // ── Control 6: Mode combo ─────────────────────────────────────────────
-@@ -946,7 +1163,7 @@ void RxApplet::buildUi()
-             const QString name = m_modeCombo->currentText();
-             m_slice->setDspMode(SliceModel::modeFromName(name));
+@@ -918,35 +1126,23 @@ void RxApplet::buildUi()
+     {
+         m_modeCombo = new QComboBox(this);
+         m_modeCombo->setFixedHeight(20);
+-        // Mode list mirrors the MainWindow Mode menu (MainWindow.cpp
+-        // 2960) -- the canonical Thetis 11 + NereusSDR-native RADE-U /
+-        // RADE-L from Phase 3R Task J1.  Both spellings use a hyphen
+-        // (SliceModel::modeName returns "RADE-U" / "RADE-L"), so combo
+-        // text must match for modeFromName round-trip to work.
++        // RADE rows use stable keys and are added by refreshRadeChoices.
+         m_modeCombo->addItems({
+             QStringLiteral("USB"), QStringLiteral("LSB"),
+             QStringLiteral("CWU"), QStringLiteral("CWL"),
+             QStringLiteral("AM"),  QStringLiteral("SAM"),
+             QStringLiteral("FM"),  QStringLiteral("DSB"),
+             QStringLiteral("DIGU"),QStringLiteral("DIGL"),
+-            QStringLiteral("DRM"),
+-            QStringLiteral("RADE-U"), QStringLiteral("RADE-L"),
+-            QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")
++            QStringLiteral("DRM")
+         });
+-        for (const QString& name : {QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")}) {
+-            m_modeCombo->setItemData(m_modeCombo->findText(name),
+-                QStringLiteral("Experimental RADE v2 speech mode"), Qt::ToolTipRole);
+-        }
+         applyComboStyle(m_modeCombo);
+ 
+         // Tier 1 wiring: mode combo → SliceModel::setDspMode()
+         connect(m_modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+                 this, [this](int) {
+-            if (m_updatingFromModel || !m_slice || isListening()) { return; }
+-            const QString name = m_modeCombo->currentText();
+-            m_slice->setDspMode(SliceModel::modeFromName(name));
++            selectModeFrom(m_modeCombo);
          });
 -        root->addWidget(m_modeCombo);
 +        m_tuningRows->addWidget(m_modeCombo);
      }
  
      // ── Two-column area ───────────────────────────────────────────────────
-@@ -1262,7 +1479,7 @@ void RxApplet::buildUi()
+@@ -1262,7 +1458,7 @@ void RxApplet::buildUi()
  
          headerRow->addStretch(1);
  
@@ -422,7 +489,7 @@ index 218011bc3..7a81e80aa 100644
          m_agcTLabel->setStyleSheet(QStringLiteral("color: %1; font-size: 11px;").arg(Style::kTextPrimary));
          m_agcTLabel->setFixedWidth(32);
          m_agcTLabel->setAlignment(Qt::AlignRight);
-@@ -1306,6 +1523,20 @@ void RxApplet::buildUi()
+@@ -1306,6 +1502,20 @@ void RxApplet::buildUi()
          headerRow->addWidget(m_agcAutoLabel);
  
          containerLayout->addLayout(headerRow);
@@ -443,7 +510,7 @@ index 218011bc3..7a81e80aa 100644
  
          // Slider row: full container width — no sibling widgets.
          // From Thetis Project Files/Source/Console/console.cs:46048-46049 [v2.10.3.15] — agc_thresh_point, -160..+2
-@@ -1314,27 +1545,93 @@ void RxApplet::buildUi()
+@@ -1314,27 +1524,93 @@ void RxApplet::buildUi()
          m_agcTSlider->setRange(ControlRanges::kAgcThresholdMinDb,
                                 ControlRanges::kAgcThresholdMaxDb);
          m_agcTSlider->setSingleStep(ControlRanges::kAgcThresholdStepDb);
@@ -547,7 +614,7 @@ index 218011bc3..7a81e80aa 100644
              m_slice->setAgcThreshold(v);
          });
  
-@@ -1703,6 +2000,21 @@ QString RxApplet::formatFilterWidth(int low, int high)
+@@ -1703,6 +1979,21 @@ QString RxApplet::formatFilterWidth(int low, int high)
  void RxApplet::setSlice(SliceModel* slice)
  {
      if (m_slice == slice) { return; }
@@ -569,7 +636,7 @@ index 218011bc3..7a81e80aa 100644
      disconnectSlice(m_slice);
      m_slice = slice;
      connectSlice(m_slice);
-@@ -1714,7 +2026,7 @@ void RxApplet::setSlice(SliceModel* slice)
+@@ -1714,7 +2005,7 @@ void RxApplet::setSlice(SliceModel* slice)
      // AUTO and its noise floor line follow the slice shown. The floor comes
      // from the window (MainWindow::refreshAutoAgcVisuals), which listens for
      // sliceChanged; with no slice there is nothing to light.
@@ -578,7 +645,40 @@ index 218011bc3..7a81e80aa 100644
      emit sliceChanged();
  }
  
-@@ -2310,6 +2622,32 @@ void RxApplet::connectSlice(SliceModel* s)
+@@ -2148,12 +2439,7 @@ void RxApplet::syncFromModel()
+     m_updatingFromModel = true;
+ 
+     // Mode combo
+-    {
+-        const QString name = SliceModel::modeName(m_slice->dspMode());
+-        const int idx = m_modeCombo->findText(name);
+-        m_modeCombo->setPlaceholderText(name);
+-        m_modeCombo->setCurrentIndex(idx);
+-    }
++    syncModeChoice();
+ 
+     // AGC combo
+     {
+@@ -2244,13 +2530,15 @@ void RxApplet::connectSlice(SliceModel* s)
+ {
+     if (!s) { return; }
+ 
++    connect(s, &SliceModel::radeReceivePolicyChanged, this, [this] {
++        syncModeChoice();
++        pushStateToCopies();
++    });
+     // Mode change → update combo + filter grid + passband widget
+     connect(s, &SliceModel::dspModeChanged, this, [this](DSPMode mode) {
+         m_updatingFromModel = true;
+         const QString name = SliceModel::modeName(mode);
+-        const int idx = m_modeCombo->findText(name);
+-        m_modeCombo->setPlaceholderText(name);
+-        m_modeCombo->setCurrentIndex(idx);
++        syncModeChoice();
+         m_updatingFromModel = false;
+         // Rebuild filter buttons for the new mode (canonical preset list from SliceModel)
+         rebuildFilterButtons(mode);
+@@ -2310,6 +2598,32 @@ void RxApplet::connectSlice(SliceModel* s)
          pushStateToCopies();
      });
  
@@ -611,7 +711,7 @@ index 218011bc3..7a81e80aa 100644
      // Filter change → update label + buttons + passband widget
      connect(s, &SliceModel::filterChanged, this, [this](int lo, int hi) {
          updateFilterLabel();
-@@ -2542,8 +2880,8 @@ void RxApplet::disconnectSlice(SliceModel* s)
+@@ -2542,8 +2856,8 @@ void RxApplet::disconnectSlice(SliceModel* s)
  }
  
  // --- Auto AGC-T visual update (Task 7 — exact match of VfoWidget) ---
@@ -622,7 +722,7 @@ index 218011bc3..7a81e80aa 100644
  {
      m_autoAgcActive = autoOn;
      m_noiseFloorDbm = noiseFloorDbm;
-@@ -2563,14 +2901,23 @@ void RxApplet::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double off
+@@ -2563,14 +2877,23 @@ void RxApplet::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double off
                                  "QPushButton:hover { background: #2a3a2a; }");
              setStyleSheetIfChanged(m_agcAutoLabel, style);
          }
@@ -648,7 +748,7 @@ index 218011bc3..7a81e80aa 100644
                      : QStringLiteral("NF awaiting measurement"));
              m_agcInfoLabel->show();
          }
-@@ -2587,6 +2934,8 @@ void RxApplet::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double off
+@@ -2587,6 +2910,8 @@ void RxApplet::updateAgcAutoVisuals(bool autoOn, float noiseFloorDbm, double off
          if (m_agcInfoLabel) {
              m_agcInfoLabel->hide();
          }
@@ -657,6 +757,45 @@ index 218011bc3..7a81e80aa 100644
      }
      pushStateToCopies();
  }
+@@ -2766,12 +3091,36 @@ void RxApplet::wireAntennasSection(RxAntennasSection* section)
+     });
+ }
+ 
++void RxApplet::syncModeChoice()
++{
++    if (!m_slice) { return; }
++    const QSignalBlocker block(m_modeCombo);
++    const QString name = SliceModel::modeName(m_slice->dspMode());
++    const bool automatic = radeAutoActive(m_slice) && m_model && m_model->radeAutoAvailable();
++    m_modeCombo->setPlaceholderText(name);
++    m_modeCombo->setCurrentIndex(modePickerIndex(m_modeCombo, automatic ? kRadeAutoKey : name));
++}
++
++void RxApplet::selectModeFrom(QComboBox* combo)
++{
++    if (m_updatingFromModel || !m_slice || combo->currentIndex() < 0) { return; }
++    const QString key = selectedModeKey(combo);
++    if (!isListening()) {
++        if (key == kRadeAutoKey) {
++            selectRadeAuto(m_model, m_slice);
++        } else if (!radeAutoActive(m_slice) || canChangeRade(m_model, m_slice)) {
++            selectManualMode(m_slice, SliceModel::modeFromName(key));
++        }
++    }
++    syncModeChoice();
++    pushStateToCopies();
++}
++
+ void RxApplet::wireModeSection(RxModeSection* section)
+ {
+     connect(section->combo(), QOverload<int>::of(&QComboBox::currentIndexChanged),
+             this, [this, section](int) {
+-        if (m_updatingFromModel || !m_slice || isListening()) { return; }
+-        m_slice->setDspMode(SliceModel::modeFromName(section->combo()->currentText()));
++        selectModeFrom(section->combo());
+     });
+ }
+ 
 @@ -3172,8 +3521,10 @@ void RxApplet::syncCopy(RxAntennasSection* section)
      section->rxButton()->setText(m_rxAntBtn->text());
      section->txButton()->setText(m_txAntBtn->text());
@@ -1099,7 +1238,7 @@ index 218011bc3..7a81e80aa 100644
 +
  } // namespace NereusSDR
 diff --git a/src/gui/applets/RxApplet.h b/src/gui/applets/RxApplet.h
-index 0efddc14a..70080e461 100644
+index 0efddc14a..87c0f8430 100644
 --- a/src/gui/applets/RxApplet.h
 +++ b/src/gui/applets/RxApplet.h
 @@ -11,6 +11,7 @@
@@ -1174,7 +1313,16 @@ index 0efddc14a..70080e461 100644
      void rebuildFilterButtons(DSPMode mode);
      // A copy's preset buttons from the applet's current presets; `wire`
      // false (a preview) leaves them inert.
-@@ -508,6 +522,7 @@ private:
+@@ -424,6 +438,8 @@ private:
+     void showTxAntennaMenu(QPushButton* anchor);
+     void wireAntennasSection(RxAntennasSection* section);
+     void wireModeSection(RxModeSection* section);
++    void selectModeFrom(QComboBox* combo);
++    void syncModeChoice();
+     void wireStepSection(RxStepSection* section);
+     void wireFilterSection(RxFilterSection* section);
+     void wirePanSection(RxPanSection* section);
+@@ -508,6 +524,7 @@ private:
      // One checkable QToolButton per live slice (A/B/C...). Hidden when the
      // slice count is <= 1. Exclusive group; the active slice is checked.
      QWidget*               m_sliceTabRow   = nullptr;
@@ -1182,7 +1330,7 @@ index 0efddc14a..70080e461 100644
      QHBoxLayout*           m_sliceTabLayout= nullptr;
      QButtonGroup*          m_sliceGroup    = nullptr;
      QVector<QToolButton*>  m_sliceBtns;
-@@ -515,6 +530,30 @@ private:
+@@ -515,6 +532,30 @@ private:
      // ── Row 1: badge | lock | rx ant | tx ant | filter label ──────────────
      QLabel*      m_sliceBadge     = nullptr;   // Control 1
      QPushButton* m_lockBtn        = nullptr;   // Control 2
@@ -1213,7 +1361,7 @@ index 0efddc14a..70080e461 100644
      QPushButton* m_rxAntBtn       = nullptr;   // Control 3
      QPushButton* m_txAntBtn       = nullptr;   // Control 4
      QLabel*      m_filterWidthLbl = nullptr;   // Control 5
-@@ -562,10 +601,13 @@ private:
+@@ -562,10 +603,13 @@ private:
      // Controls 9 + 10: AGC
      QComboBox*   m_agcCombo    = nullptr;   // Control 9
      QSlider*     m_agcTSlider  = nullptr;   // Control 10
@@ -3218,7 +3366,7 @@ index 1b481d003..3142347a8 100644
      QPushButton* m_takeTransmitBtn = nullptr;
  
 diff --git a/src/gui/applets/TxPowerSection.cpp b/src/gui/applets/TxPowerSection.cpp
-index 07f1fe85e..8a2b7e8bc 100644
+index 07f1fe85e..812cf0946 100644
 --- a/src/gui/applets/TxPowerSection.cpp
 +++ b/src/gui/applets/TxPowerSection.cpp
 @@ -3,6 +3,7 @@
@@ -3238,7 +3386,16 @@ index 07f1fe85e..8a2b7e8bc 100644
  // =================================================================
  // src/gui/applets/TxPowerSection.cpp  (NereusSDR)
  // =================================================================
-@@ -149,11 +152,13 @@ QLabel* tuneLabel = nullptr;
+@@ -26,6 +29,8 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-14 - Avoid repainting blank power and SWR bars on receive.
++//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+ //   2026-10-25 - The row's parts (SectionParts), which a container copy
+ //                 hides and orders from its entry config. J.J. Boyd
+ //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+@@ -149,11 +154,13 @@ QLabel* tuneLabel = nullptr;
  // ── 3. RF Power slider row ───────────────────────────────────────────────
  // Label fixedWidth 62, value fixedWidth 22  (AetherSDR TxApplet.cpp:87–104)
  {
@@ -3253,7 +3410,7 @@ index 07f1fe85e..8a2b7e8bc 100644
  
      auto* rfValue = new QLabel(QStringLiteral("100"), this);
      rfValue->setFixedWidth(22);
-@@ -163,6 +168,12 @@ QLabel* tuneLabel = nullptr;
+@@ -163,6 +170,12 @@ QLabel* tuneLabel = nullptr;
  
      m_rfPowerSlider = rfSlider;
      m_rfPowerValue  = rfValue;
@@ -3266,7 +3423,7 @@ index 07f1fe85e..8a2b7e8bc 100644
  
      auto* row = new QHBoxLayout;
      row->setSpacing(4);
-@@ -181,6 +192,25 @@ QLabel* tuneLabel = nullptr;
+@@ -181,6 +194,25 @@ QLabel* tuneLabel = nullptr;
      // every time the active SKU changes.  No initial setToolTip here.
      row->addWidget(rfSlider, 1);
      row->addWidget(rfValue);
@@ -3292,7 +3449,7 @@ index 07f1fe85e..8a2b7e8bc 100644
  
      vbox->addLayout(row);
  }
-@@ -188,10 +218,12 @@ QLabel* tuneLabel = nullptr;
+@@ -188,10 +220,12 @@ QLabel* tuneLabel = nullptr;
  // ── 4. Tune Power slider row ─────────────────────────────────────────────
  // Label fixedWidth 62, value fixedWidth 22  (AetherSDR TxApplet.cpp:107–128)
  {
@@ -3306,7 +3463,7 @@ index 07f1fe85e..8a2b7e8bc 100644
  
      auto* tunValue = new QLabel(QStringLiteral("10"), this);
      tunValue->setFixedWidth(22);
-@@ -201,6 +233,11 @@ QLabel* tuneLabel = nullptr;
+@@ -201,6 +235,11 @@ QLabel* tuneLabel = nullptr;
  
      m_tunePwrSlider = tunSlider;
      m_tunePwrValue  = tunValue;
@@ -3318,7 +3475,7 @@ index 07f1fe85e..8a2b7e8bc 100644
  
      auto* row = new QHBoxLayout;
      row->setSpacing(4);
-@@ -220,6 +257,22 @@ QLabel* tuneLabel = nullptr;
+@@ -220,6 +259,22 @@ QLabel* tuneLabel = nullptr;
      // here.
      row->addWidget(tunSlider, 1);
      row->addWidget(tunValue);
@@ -3341,7 +3498,7 @@ index 07f1fe85e..8a2b7e8bc 100644
  
      vbox->addLayout(row);
  }
-@@ -258,6 +311,29 @@ void TxPowerSection::refreshPowerReadouts(const MainPowerMeter* meter,
+@@ -258,10 +313,35 @@ void TxPowerSection::refreshPowerReadouts(const MainPowerMeter* meter,
                                              HPSDRModel hardwareModel)
  {
      if (!meter || !m_fwdPowerGauge || !m_swrGauge) { return; }
@@ -3370,8 +3527,16 @@ index 07f1fe85e..8a2b7e8bc 100644
 +    }
      if (!transmitting) {
          m_fwdPowerSmoothedW = 0.0;
-         m_fwdPowerGauge->clearValue();
-@@ -311,6 +387,18 @@ void TxPowerSection::rescalePowerSlidersForModel(HPSDRModel model)
+-        m_fwdPowerGauge->clearValue();
+-        m_swrGauge->clearValue();
++        // clearValue() also requests a new frame. Clear each reading once
++        // on return to receive, even when the 50 ms refresh keeps running.
++        if (m_fwdPowerGauge->hasValue()) { m_fwdPowerGauge->clearValue(); }
++        if (m_swrGauge->hasValue()) { m_swrGauge->clearValue(); }
+         m_fwdPowerGauge->setCompactNote({}, {});
+         return;
+     }
+@@ -311,6 +391,18 @@ void TxPowerSection::rescalePowerSlidersForModel(HPSDRModel model)
      const QSignalBlocker rfBlock(m_rfPowerSlider);
      const QSignalBlocker tunBlock(m_tunePwrSlider);
  
@@ -3390,7 +3555,7 @@ index 07f1fe85e..8a2b7e8bc 100644
      m_rfPowerSlider->setRange(0, rfPowerSliderMaxFor(model));
      m_rfPowerSlider->setSingleStep(rfPowerSliderStepFor(model));
      m_rfPowerSlider->setPageStep(rfPowerSliderStepFor(model));
-@@ -349,6 +437,135 @@ void TxPowerSection::rescalePowerSlidersForModel(HPSDRModel model)
+@@ -349,6 +441,135 @@ void TxPowerSection::rescalePowerSlidersForModel(HPSDRModel model)
  //
  // MI0BOT: HL2 has only 15 output power levels
  // [original inline comment from mi0bot console.cs:29245]
@@ -3526,7 +3691,7 @@ index 07f1fe85e..8a2b7e8bc 100644
  void TxPowerSection::updatePowerSliderLabels()
  {
      if (!m_rfPowerSlider || !m_tunePwrSlider
-@@ -361,12 +578,63 @@ void TxPowerSection::updatePowerSliderLabels()
+@@ -361,12 +582,63 @@ void TxPowerSection::updatePowerSliderLabels()
      const int        rfVal  = m_rfPowerSlider->value();
      const int        tunVal = m_tunePwrSlider->value();
  
@@ -3749,7 +3914,7 @@ index 3add36341..22d78d276 100644
  
  } // namespace NereusSDR
 diff --git a/src/gui/widgets/RxDashboard.cpp b/src/gui/widgets/RxDashboard.cpp
-index 2ba8d0407..206d8e516 100644
+index 2ba8d0407..dfe84cc55 100644
 --- a/src/gui/widgets/RxDashboard.cpp
 +++ b/src/gui/widgets/RxDashboard.cpp
 @@ -141,6 +141,27 @@ void RxDashboard::buildUi()
@@ -3800,9 +3965,27 @@ index 2ba8d0407..206d8e516 100644
      connect(slice, &SliceModel::nnrLimitChanged,   this,
              &RxDashboard::onNnrLimitChanged);
      connect(slice, &SliceModel::nnrLoadWarningChanged, this,
-@@ -408,6 +442,18 @@ void RxDashboard::onNrChanged(int nrSlot)
+@@ -337,6 +371,9 @@ void RxDashboard::onModeChanged(int mode)
+     const QString name = SliceModel::modeName(static_cast<DSPMode>(mode));
+     m_modeBadge->setLabel(name.isEmpty() ? QStringLiteral("–") : name);
+     m_modeBadge->setVariant(StatusBadge::Variant::Info);
++    if (m_slice) {
++        onNrChanged(static_cast<int>(m_slice->activeNr()));
++    }
+     m_modeBadge->setToolTip(name.isEmpty()
+         ? tr("Operating mode")
+         : tr("Mode: %1").arg(name));
+@@ -407,7 +444,26 @@ void RxDashboard::onNrChanged(int nrSlot)
+     const QString name = (nrSlot > 0 && nrSlot < kNrCount)
          ? QString::fromLatin1(kNrLabels[nrSlot])
          : QStringLiteral("NR");
++    if (m_slice && isRadeDspMode(m_slice->dspMode())) {
++        m_nrBadge->setLabel(tr("NR OFF"));
++        m_nrBadge->setVariant(StatusBadge::Variant::Info);
++        m_nrBadge->setToolTip(tr("%1 is bypassed during RADE. Your selection is saved.").arg(name));
++        emit badgeAvailabilityChanged(8, true);
++        return;
++    }
      m_nrBadge->setLabel(name);
 +    if (m_nnrPremiumTag) {
 +        m_nnrPremiumTag->setVisible(nrSlot == static_cast<int>(NrSlot::NNR)

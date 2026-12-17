@@ -8,21 +8,21 @@ Every changed file belongs to exactly one group; the series applies in order.
 
 | Group | Feature | Patch | Files | Original era / release |
 |---|---|---|---:|---|
-| 0001 | Version, packaging, scripts, licences, release docs | `0001-version-and-packaging.patch` | 53 | 2026-11-21 → 2026-12-13 |
+| 0001 | Version, packaging, scripts, licences, release docs | `0001-version-and-packaging.patch` | 66 | 2026-11-21 → 2026-12-13 |
 | 0002 | Containers, edge strips, workspace, locks, minimums | `0002-containers-and-workspace.patch` | 55 | 2026-11-21 → 2026-12-11 |
 | 0003 | WaveNode panel, faces, readouts, USB reader, Output Spectrum | `0003-wavenode.patch` | 19 | 2026-11-23 → 2026-12-11 |
 | 0004 | HF-Auto panel, controls, MMIO bridge, follow | `0004-hf-auto.patch` | 12 | 2026-11-09/10 handoff → 2026-12-11 |
 | 0005 | Helper runtime, start/exit scripts, station options | `0005-helpers-and-scripts.patch` | 8 | 2026-11-21 → 2026-12-11 |
 | 0006 | RX/TX applets, stage badges, chain sections | `0006-rx-tx-applets.patch` | 15 | 2026-11-21 → 2026-12-11 |
-| 0007 | Audio tools, EQ/CFC, Power Hold, guards, DSP | `0007-audio-and-dsp.patch` | 29 | 2026-11-21 → 2026-12-11 |
+| 0007 | Audio tools, EQ/CFC, Power Hold, guards, DSP | `0007-audio-and-dsp.patch` | 31 | 2026-11-21 → 2026-12-11 |
 | 0008 | Main window, VFO flag, station/status chrome | `0008-chrome-and-status.patch` | 19 | 2026-11-21 → 2026-12-11 |
-| 0009 | Models, radio, core (Anvelina, TX/RX, audio engine) | `0009-models-and-core.patch` | 164 | 2026-11-21 → 2026-12-11 |
-| 0010 | Meters, presets, legacy items, WaveNode items | `0010-meters-and-presets.patch` | 22 | 2026-11-21 → 2026-12-11 |
+| 0009 | Models, radio, core (Anvelina, TX/RX, audio engine) | `0009-models-and-core.patch` | 189 | 2026-11-21 → 2026-12-11 |
+| 0010 | Meters, presets, legacy items, WaveNode items | `0010-meters-and-presets.patch` | 23 | 2026-11-21 → 2026-12-11 |
 | 0011 | Setup pages and dialogs | `0011-setup-and-dialogs.patch` | 33 | 2026-11-21 → 2026-12-11 |
-| 0012 | Tests | `0012-tests.patch` | 181 | 2026-11-21 → 2026-12-11 |
-| 0013 | Third-party WDSP/FFTW/helper payloads | `0013-third-party.patch` | 49 | 2026-11-21 → 2026-12-11 |
-| 0014 | Architecture and handoff documentation | `0014-docs.patch` | 40 | 2026-11-09 → 2026-12-11 |
-| 0015 | Remaining GUI files and root assets | `0015-misc-gui-and-root.patch` | 248 | 2026-11-21 → 2026-12-11 |
+| 0012 | Tests | `0012-tests.patch` | 221 | 2026-11-21 → 2026-12-11 |
+| 0013 | Third-party WDSP/FFTW/helper payloads | `0013-third-party.patch` | 86 | 2026-11-21 → 2026-12-11 |
+| 0014 | Architecture and handoff documentation | `0014-docs.patch` | 46 | 2026-11-09 → 2026-12-11 |
+| 0015 | Remaining GUI files and root assets | `0015-misc-gui-and-root.patch` | 262 | 2026-11-21 → 2026-12-11 |
 
 ## Notes
 

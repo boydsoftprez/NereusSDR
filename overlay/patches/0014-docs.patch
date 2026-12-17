@@ -148,10 +148,30 @@ index 000000000..1812817e0
 +(`NEREUS_GPU_SPECTRUM=OFF` on Windows); the application then renders the
 +spectrum/waterfall with QPainter and is stable.
 diff --git a/docs/architecture/2026-09-23-station-link-v1.md b/docs/architecture/2026-09-23-station-link-v1.md
-index 19c0536c6..5ebe39f07 100644
+index 19c0536c6..eaa79d2ec 100644
 --- a/docs/architecture/2026-09-23-station-link-v1.md
 +++ b/docs/architecture/2026-09-23-station-link-v1.md
-@@ -1063,6 +1063,14 @@ it was built for: no capability entry, today's `start` and version 1 frames
+@@ -850,7 +850,7 @@ remote window declares it too: its Manage Radios model choice is the
+ record's `models`, and on a Core that sends none the choice is disabled
+ with its reason.
+ 
+-**`radeStatus` 1** (RADE on the phone's VFO flag): the client shows the
++**`radeStatus` 1, 2 and 3** (per-slice RADE reception): the client shows the
+ RADE decoder's sync and frequency offset as the desktop's VFO flag does
+ (section 7.1, "The RADE status"). A peer that declares it at minor 11 is
+ sent `radeStatusVersion` (section 6.3) and each slice's `radeSynced` and
+@@ -859,7 +859,9 @@ built for, with none of them. The station does not declare it. The
+ desktop's remote window declares it too: its VFO flag and RADE applet show
+ the Core's sync, SNR and offset as a local window's do, and it keeps the
+ last offset for each fresh SNR, since the Core sends the offset only when
+-it moves.
++it moves. The desktop declares version 3 to receive alternate waveform
++hints and the detected mode and to select a receive policy. The phone can
++continue to request version 1.
+ 
+ **`alexLpf` 1** (R-R3-46, R-R3-49): the client shows which Alex-1 low-pass
+ filter the Core's radio is using, as the desktop's Alex-1 Filters tab
+@@ -1063,6 +1065,14 @@ it was built for: no capability entry, today's `start` and version 1 frames
  byte for byte. The station does not declare it; the desktop's remote window
  and the phone app do.
  
@@ -166,7 +186,7 @@ index 19c0536c6..5ebe39f07 100644
  **`firmwareBeta` 1** (the radio's second firmware number): the client words
  the firmware release of the Core's radio in full, as a window running that
  radio does. A release is two numbers (22 and 14 read "22.14"), and
-@@ -1253,7 +1261,7 @@ table.
+@@ -1253,7 +1263,7 @@ table.
  | `radioHardwareVersion` | 14 |
  | `remotePgxlControlVersion` | 4 |
  | `remoteRfKitControlVersion` | 4 |
@@ -175,7 +195,16 @@ index 19c0536c6..5ebe39f07 100644
  | `accessoryDataVersion` | 3 |
  | `remoteTgxlControlVersion` | 4 |
  | `stationIdentityVersion` | 1 |
-@@ -1325,6 +1333,10 @@ table.
+@@ -1304,7 +1314,7 @@ table.
+ | `stationTciSettingsVersion` | 1 |
+ | `adcAttenuatorVersion` | 1 |
+ | `paProfileVersion` | 1 |
+-| `radeStatusVersion` | 1 |
++| `radeStatusVersion` | 3 |
+ | `txInhibitReasonVersion` | 1 |
+ | `paTransmitBandVersion` | 1 |
+ | `sliceAccessVersion` | 3 |
+@@ -1325,6 +1335,10 @@ table.
  | `bandStackVersion` | 1 |
  | `recordingsVersion` | 4 |
  | `txSsbModMonitorVersion` | 1 |
@@ -186,7 +215,24 @@ index 19c0536c6..5ebe39f07 100644
  
  <!-- /surface -->
  
-@@ -1755,7 +1767,11 @@ When a feature is off, its version is 0:
+@@ -1675,11 +1689,14 @@ When a feature is off, its version is 0:
+   its recording controls greyed with "This Core needs an update for
+   recordings." and sends nothing.
+ - `radeStatusVersion` (RADE on the phone's VFO flag): optional, sent only
+-  at agreed minor 11 to a peer whose hello declared `radeStatus` 1, while
++  at agreed minor 11 to a peer whose hello declared `radeStatus` 1 or higher, while
+   the Core has a radio model, after `paProfileVersion` (or after the
+   last entry before it when that is absent) and before `coreBuildInfo`. At 1
+   every `slice:<id>` carries `radeSynced` and `radeFreqOffsetHz` (section
+-  7.1, "The RADE status"). A peer that did not declare the feature is sent
++  7.1, "The RADE status"). Version 2 adds `radeVersionHint` only for a peer
++  declaring version 2 or higher. Version 3 adds `radeReceivePolicy` and
++  `radeDetectedMode` for peers declaring version 3 or higher.
++  A peer that did not declare the feature is sent
+   neither this entry nor the properties. An app on a Core that sends no
+   entry shows the RADE row from `snrDb` alone, as it did before.
+ - `txInhibitReasonVersion` (HL2 I/O board fault): optional, sent only at
+@@ -1755,7 +1772,11 @@ When a feature is off, its version is 0:
    runs a station TCI server. Version 2 adds its four read-only option
    properties, the `tciClients` record stream, `setStationTciOptions`, and
    `disconnectStationTciClient`. The Core keeps the options; a window does
@@ -199,7 +245,17 @@ index 19c0536c6..5ebe39f07 100644
  - `stationCatVersion`: optional, sent only at agreed minor 11 to a peer
    whose hello declared `stationCat` 1, on a Core that runs CAT (the Local
    role: `nereusd`, or a desktop running its own radio) and keeps record
-@@ -2306,6 +2322,14 @@ When a feature is off, its version is 0:
+@@ -2243,6 +2264,9 @@ When a feature is off, its version is 0:
+   window shows its FreeDV tab's Start and "Hide my station" and the FreeDV
+   Reporter dialog's Send QSY, Send and Clear disabled with "This Core does
+   not run FreeDV Reporter for this app. Updating the Core may help.".
++  Version 3 adds live invitations for desktops declaring `freedvQsy` 1
++  in the hello. Other peers keep version 2. The station list can include
++  optional `sideband` (USB or LSB). A missing sideband means unknown.
+ - `mediaReplaceVersion` (the iPhone app plan's Task 29, R-IOS-16): sent
+   only at agreed minor 11, after `stationFreedvVersion`, and 1 whenever
+   media is on for that device (as `txDisplayVersion`), 0 otherwise. At 1 the Core takes the media `replace` operation (the
+@@ -2306,6 +2330,14 @@ When a feature is off, its version is 0:
    window shows the panel disabled with "This Core does not send the SSB
    modulation monitor. Updating the Core may help.".
  
@@ -214,7 +270,7 @@ index 19c0536c6..5ebe39f07 100644
  - `mediaTunnelVersion` (Task 29 step 2b): 1 when media is on, after every
    previously emitted minor-11 entry (including conditional transmit
    readings). This unpublished field was ordered here at trunk integration
-@@ -2828,7 +2852,12 @@ older window sees only the values it was built for.
+@@ -2828,7 +2860,12 @@ older window sees only the values it was built for.
  | 120 | `bandStackVersion` | `i64` |
  | 121 | `recordingsVersion` | `i64` |
  | 122 | `txSsbModMonitorVersion` | `i64` |
@@ -228,7 +284,71 @@ index 19c0536c6..5ebe39f07 100644
  
  <!-- /surface -->
  
-@@ -5710,8 +5739,16 @@ the take, so `slices` is `[{sliceId, letter, frequencyHz, mode, band,
+@@ -3272,7 +3309,7 @@ resume below 250 ms remains independent of warning presentation.
+ | 12 | `streamIndex` | `i64` | outbound |  |
+ | 13 | `psPaused` | `bool` | outbound |  |
+ 
+-**SliceModel** (163 properties)
++**SliceModel** (166 properties)
+ 
+ | Ordinal | Property | Wire kind | Direction | Enum values |
+ | --- | --- | --- | --- | --- |
+@@ -3439,6 +3476,9 @@ resume below 250 ms remains independent of warning presentation.
+ | 160 | `rxLevelerReleaseMs` | `i64` | bidirectional |  |
+ | 161 | `rxLevelerMaxCutDb` | `i64` | bidirectional |  |
+ | 162 | `rxLevelerGainDb` | `f64` | outbound |  |
++| 163 | `radeVersionHint` | `utf8` | outbound |  |
++| 164 | `radeReceivePolicy` | `i64` | bidirectional |  |
++| 165 | `radeDetectedMode` | `utf8` | outbound |  |
+ 
+ **SpotSourceHost** (13 properties)
+ 
+@@ -3993,7 +4033,9 @@ Notes on the keys:
+   (f64), outbound, no WRITE, declared after `diversityPattern` in
+   `SliceModel`; `radeStatusVersion` 1. The RADE decoder's sync and its
+   frequency offset in Hz, below ("The RADE status"). Sent only to a peer
+-  that declared `radeStatus` 1.
++  that declared `radeStatus` 1 or higher. Version 2 adds the read-only
++  alternate waveform suggestion `radeVersionHint`. Version 3 adds the
++  writable `radeReceivePolicy` and read-only `radeDetectedMode`.
+ - **`slice:<id>` RADE reason.** `radeReason` (utf8, outbound, no WRITE,
+   declared after `radeFreqOffsetHz` in `SliceModel`; `radeReasonVersion` 1) is why the slice is
+   in RADE with no working RADE decoder, empty when it has one or is not in
+@@ -5275,13 +5317,31 @@ desktop's flag reads (`RadeChannel::syncChanged` and
+   signed, as reported. The decoder reports it only while it holds sync,
+   so after sync is lost this holds the last value; it is 0 until the
+   first report.
+-- **Read-only.** A write of either is refused as any outbound property is
++- **`radeVersionHint`** (utf8, version 2). Empty when there is no
++  suggestion. Otherwise the three fields are the alternate mode key, dial
++  frequency in integer Hz and estimated SNR in integer dB, separated by
++  vertical bars, for example `RADE2-U|7177000|8`. The suggestion does
++  not change the dial, mode or primary decoder telemetry. Discard any
++  suggestion that no longer matches the slice.
++- **`radeReceivePolicy`** (i64, version 3). Zero follows `dspMode`.
++  Values 1–3 select either waveform, 4–6 select V1 and 7–9 select V2.
++  Within each group the sideband choices are automatic, USB and LSB in
++  that order. Only the slice controller can change this setting, while
++  receiving and unlocked. Nonzero values require RADE mode and a Core
++  offering V2. A mode change resets the policy unless the same write
++  supplies a new one. The policy does not retune the dial or select TX.
++- **`radeDetectedMode`** (utf8, version 3). The detected receive mode
++  (`RADE-U`, `RADE-L`, `RADE2-U` or `RADE2-L`), or empty without a lock.
++- **Read-only telemetry.** A write to any field above except
++  `radeReceivePolicy` is refused as any outbound property is
+   ("The Core sets this itself; it cannot be changed from here.").
+ - **When they are sent.** When they change, no faster than the decoder
+   reports (each value it reports is one the desktop's flag repaints for),
+   in the same `delta` as `snrDb` when they change together.
+ - **Who gets them.** Only a peer at agreed minor 11 whose hello declared
+-  `radeStatus` 1. Its `SliceModel` schema, its slice snapshots and its
++  `radeStatus` 1 or higher, with hints restricted to version 2 or higher
++  and receive selection and detection restricted to version 3 or higher.
++  Its `SliceModel` schema, its slice snapshots and its
+   deltas carry the fields. Every other peer's carry none of them, and a
+   delta that would carry only these is not sent to them.
+ 
+@@ -5710,8 +5770,16 @@ the take, so `slices` is `[{sliceId, letter, frequencyHz, mode, band,
  incarnation, controlRevision}]`; a peer below 2 is sent `takeBack` false
  and the entry without `incarnation` and `controlRevision`, exactly as
  before),
@@ -247,7 +367,15 @@ index 19c0536c6..5ebe39f07 100644
  (iPhone app plan Task 77 fix round 4) tells a device that its accepted
  `tx.tunerTune` ended without keying because the Power Genius did not go
  to standby for it (it never reported standby within 1.5 s, or was put
-@@ -6257,6 +6294,10 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
+@@ -6130,6 +6198,7 @@ the Core keeps:
+ | --- | --- | --- |
+ | `spots` | 500 | One spot the Core holds (its SpotModel: the station sources' spots, and FreeDV Reporter's once the Core runs it), `id` its index: `timeUtc` (string, ISO 8601 UTC), `frequencyHz` (number, whole Hz), `call`, `mode`, `source` (the source's label: `Cluster`, `RBN`, `POTA`, `PSK`, `FreeDV`), `spotter`, `comment` (strings), `band` (number, the Band as the catalogue's `bands` numbers it: 11 for GEN, 27 for 2 m; a peer without `band2mVersion` 1 reads 11 for 2 m, section 6.1), `dxccColour` (string, `#rrggbb`, empty when the Core does not colour it) and `dxccPriority` (number: 4 a new DXCC entity, 3 a new band, 2 a new mode, 1 worked before, 0 not known or colouring off); `bearingDeg` (number, the short-path great-circle bearing in degrees from the Core's grid square to the spot's cty.dat position, 0 to under 360 to one decimal, -1 when not known: no grid square, one that cannot be read, or a call cty.dat cannot place; never 0 for not known; sent by a Core of this build whatever the window advertises, and read by a window only when the Core advertises `remoteRotorControlVersion` 1, docs/architecture/2026-10-07-remote-rotor-control-v1.md); with `recordStreamVersion` 2, `resolvedMode` (number, the slice's `dspMode` value 0 to 13 a click on the spot selects, as the desktop resolves it: `CWU` 4 or `CWL` 3 for CW by the 10 MHz rule, `USB` 1, `LSB` 0, `DIGU` 7, `DIGL` 9, `AM` 6, `SAM` 10, `FM` 5 (NFM too), `RADE_U` 12 or `RADE_L` 13 for a FreeDV spot; absent when the resolver has none: the spot or its comment names a mode it does not map, or names none and the spot is below 1.8 MHz or in a band's digital segment, whose inferred `DIGU` the resolver's table does not map) |
+ | `spotConsole:<source>` | 200 | One console line of a station source (`dxCluster`, `rbn`, `pota`, `pskReporter`, and with `stationFreedvVersion` 1 `freedvReporter`), `id` a rising number: `line` (string). A command typed from any device shows as `> <command>` |
++| `freedvQsy` | 0 | With `stationFreedvVersion` 3, each live upsert has id `invitation` and fields `callsign`, `frequencyHz`, `message` and `sideband`. No retained rows or replay. The recipient chooses whether to tune. |
+ | `freedvStations` | 1000 | With `stationFreedvVersion` 1: one station FreeDV Reporter lists, as the Core hears it, `id` its FreeDV Reporter session id: the FreeDV Reporter dialog's 14 columns, `callsign`, `gridSquare` (strings), `distanceKm` and `headingDeg` (numbers, from the Core's own grid square; 0 with `headingCardinal` empty while either grid square is not known), `headingCardinal` (string, `N` to `NNW`), `version` (string), `frequencyHz` (number, whole Hz, 0 not known), `txMode` (string), `status` (string: `Active`, `TX` or `RX Only`), `userMessage` (string), `lastTxUtc` (string, ISO 8601 UTC, empty when never), `lastRxCallsign`, `lastRxMode` (strings), `snrDb` (number, -99 not known) and `lastUpdateUtc` (string, ISO 8601 UTC, empty when not known); then `transmitting` (boolean), `receivingFrom` (string: whom its latest receive report heard, the last callsign it named, while that report stands; empty once a frequency change clears it), `messageChangedAtMs` (number, the Core's clock in ms since the epoch when `userMessage` last changed, 0 never) and `lastRxUtc` (string, ISO 8601 UTC, when its latest receive report came, empty when none stands); with `stationFreedvVersion` 2, `band` (number, the Band as the `spots` record numbers it: 0 160 m, 1 80 m, 2 60 m, 3 40 m, 4 30 m, 5 20 m, 6 17 m, 7 15 m, 8 12 m, 9 10 m, 10 6 m, 11 GEN for a frequency outside those bands, 12 WWV within 5 kHz of 2.5, 5, 10, 15, 20 or 25 MHz, 27 2 m (144 to 148 MHz; a peer without `band2mVersion` 1 reads 11, section 6.1); each band's edges belong to it; absent while `frequencyHz` is 0). The list starts again (a reset) each time the Core's connection to FreeDV Reporter connects or ends |
+ | `coreLog` | 200 | With `supportBundleVersion` 1: one line of the Core's log as its log file has it (`[HH:mm:ss.zzz] INF: text`, addresses already shortened), `id` its number in the Core's log (rising): `line` (string). Keys, tokens and pairing codes are removed as the support bundle removes them. The Core reads its log every 250 ms while a peer follows the stream, and only then; its first backlog is the newest lines at the first subscribe |
+ | `txCfcCompression` | 1 | With `txReadingsVersion` 1: the CFC display, one record, `id` `"0"`, replaced each time the Core reads new data: `atMs` (number, when the Core read it, in milliseconds on its own monotonic clock) and `binsDbTenths` (string: the 1025 values of the CFC compression display, each rounded to a tenth of a dB, as little-endian int16 tenths, in base64). Bin `i` is `i * 48000 / 1024` Hz; a chart draws the bins over its own frequency range as the local CFC dialog does (Thetis's frmCFCConfig `timerTick`: `binsPerHz` = 1025 / 48000). The Core reads the display every 50 ms, Thetis's interval, only while at least one peer subscribes and its radio is on the air with CFC on, and sends a record only when WDSP says new data is ready |
+@@ -6257,6 +6326,10 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
  | 1. exact key (exception) | `Roundtable/SignalFormat` | operatorLocal |
  | 1. exact key (exception) | `Roundtable/FirstRunSeen` | operatorLocal |
  | 1. exact key (exception) | `Roundtable/WindowGeometry` | operatorLocal |
@@ -258,7 +386,7 @@ index 19c0536c6..5ebe39f07 100644
  | 2. prefix | `hardware/` | station |
  | 2. prefix | `Slice` | station |
  | 2. prefix | `Vfo` | station |
-@@ -6277,6 +6318,8 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
+@@ -6277,6 +6350,8 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
  | 2. prefix | `Snb` | station |
  | 2. prefix | `Rade` | station |
  | 2. prefix | `filters/` | station |
@@ -267,7 +395,7 @@ index 19c0536c6..5ebe39f07 100644
  | 2. prefix | `DisplayGridMax_` | station |
  | 2. prefix | `DisplayGridMin_` | station |
  | 2. prefix | `Tci` | operatorLocal |
-@@ -6284,6 +6327,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
+@@ -6284,6 +6359,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
  | 2. prefix | `ConnectionTargets/` | operatorLocal |
  | 2. prefix | `RemoteVax/` | operatorLocal |
  | 2. prefix | `RemoteRigctld/` | operatorLocal |
@@ -275,7 +403,7 @@ index 19c0536c6..5ebe39f07 100644
  | 2. prefix | `SpotCollector` | operatorLocal |
  | 2. prefix | `Wsjtx` | operatorLocal |
  | 3. whole key | `DisplayFftSize` | station |
-@@ -6328,6 +6372,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
+@@ -6328,6 +6404,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
  | 3. whole key | `MultimeterDelayMs` | station |
  | 3. whole key | `NetworkWatchdogEnabled` | station |
  | 3. whole key | `LimitFiltersToSidebands` | station |
@@ -283,7 +411,7 @@ index 19c0536c6..5ebe39f07 100644
  | 3. whole key | `MoxTimeOutEnabled` | station |
  | 3. whole key | `MoxTimeOutSeconds` | station |
  | 3. whole key | `PingTimeOutEnabled` | station |
-@@ -6718,6 +6763,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
+@@ -6718,6 +6795,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
  | `rfkit.operate` | none | `accessoryTxVersion` | 1 | 11 |
  | `rfkit.standby` | none | `accessoryTxVersion` | 1 | 11 |
  | `rfkit.antenna` | `port` i64 | `accessoryTxVersion` | 1 | 11 |
@@ -291,7 +419,7 @@ index 19c0536c6..5ebe39f07 100644
  | `setStationTci` | `enabled` bool, `port` i64 | `stationTciVersion` | 1 | 11 |
  | `setStationTciOptions` | `emulateExpertSdr3` bool, `emulateSunSdr2Pro` bool, `cwluBecomesCw` bool, `sendInitialState` bool | `stationTciVersion` | 2 | 11 |
  | `disconnectStationTciClient` | `id` utf8 | `stationTciVersion` | 2 | 11 |
-@@ -6781,6 +6827,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
+@@ -6781,6 +6859,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
  | `resetLevelCalibration` | none | `radioHardwareVersion` | 12 | 11 |
  | `startLevelCalibration` | `levelDbm` f64, `frequencyHz` f64, `sliceId` i64 | `radioHardwareVersion` | 12 | 11 |
  | `cancelLevelCalibration` | none | `radioHardwareVersion` | 12 | 11 |
@@ -299,7 +427,7 @@ index 19c0536c6..5ebe39f07 100644
  | `dsp.filterResponse` | `sliceId` i64, `highResolution` bool | `dspInfoVersion` | 1 | 11 |
  | `records.subscribe` | `stream` utf8, `backlog` i64 | `recordStreamVersion` | 1 | 11 |
  | `records.unsubscribe` | `stream` utf8 | `recordStreamVersion` | 1 | 11 |
-@@ -6847,6 +6894,10 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
+@@ -6847,6 +6926,10 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
  | `station.settingsExport.begin` | none | `settingsBackupVersion` | 1 | 11 |
  | `station.settingsExport.read` | `transferId` utf8, `offset` i64 | `settingsBackupVersion` | 1 | 11 |
  | `station.settingsExport.cancel` | `transferId` utf8 | `settingsBackupVersion` | 1 | 11 |
@@ -310,7 +438,7 @@ index 19c0536c6..5ebe39f07 100644
  
  <!-- /surface -->
  
-@@ -7411,6 +7462,26 @@ These command groups need a sentence beyond the table:
+@@ -7411,6 +7494,26 @@ These command groups need a sentence beyond the table:
    and puts the receiver back; it is taken from any window and is accepted
    when nothing runs. "The Core could not read this request." answers
    arguments either verb does not take.
@@ -702,6 +830,466 @@ index 000000000..27fddb52f
 +while the pan is missing, fills a vertical-stack container's height. It runs on the offscreen platform; GPU behaviour on
 +the bench (macOS Apple silicon, Intel macOS, Windows) is a manual check
 +before the PR leaves draft.
+diff --git a/docs/architecture/2026-12-13-freedv-audio.md b/docs/architecture/2026-12-13-freedv-audio.md
+new file mode 100644
+index 000000000..b93da110e
+--- /dev/null
++++ b/docs/architecture/2026-12-13-freedv-audio.md
+@@ -0,0 +1,152 @@
++# FreeDV and RADE audio review, 13 December 2026
++
++## Integration update, 17 December 2026
++
++The [main FreeDV backend](https://github.com/freedv/freedv-backend/blob/fdf01d76cae273046f25132794f1dbf807797fea/cmake/BuildRADE.cmake)
++and its [V2 branch](https://github.com/freedv/freedv-backend/blob/8fbef7e18c557edc48fb78bd56d8be5ae5a97a45/cmake/BuildRADE.cmake)
++both use [rade_c API 2.5](https://github.com/freedv/rade_c/tree/aae32b90a8f24188bd64f94b04a4e13e54cc7383).
++FreeDV GUI (`7bf502c`, `22155a3` and `810f8ae`) and the backend have moved to
++the public speech functions. Use them for both waveforms on each Core
++channel. Speech state stays inside librade. The encoder resets between overs.
++The decoder opens primed with silence. Invalid input pairs become silence
++before either receive resampler, preserving the sample count.
++
++Retain the verified NereusSDR Opus pin shared with remote media. Run
++`rade_speech_test` against this build for direct comparisons with LPCNet
++and FARGAN, including reset. The test also covers the upstream bandwidth
++expansion helper on supported builds. Playback retains the existing
++resampling path. Standalone Codec2 (`e04e2e5`) is outside both RADE paths.
++
++With API 2.5, the clock comparison below again gave 1,571 valid frames
++and a recognized end marker in all seven PI cases. IIR missed the four
++outer cases. Use the library's PI default on V2. V1 timing is unchanged.
++The Core now offers both V2 sidebands by default. An explicit
++`NEREUS_ENABLE_RADE_V2=0` still disables V2. Remote clients use the station
++catalog and keep V2 hidden when the capability is missing.
++These results are from a synthetic channel. Independent radios remain a
++separate check.
++
++## Original comparison
++
++NereusSDR base `218e409d95ca9f471cc2e0b198dc4b053f4a4cb3`.
++The Core owns RADE in standalone desktop and headless operation. A remote
++desktop or phone follows Core capabilities. V1 remains the default RADE
++waveform. At this earlier revision, V2 speech and end-of-over detection required
++`NEREUS_ENABLE_RADE_V2=1` at the Core. No new mic, filter, routing, radio
++control, reporting or network settings are required.
++
++## Revisions compared on 13 December
++
++| Source | Revision checked | Relationship to NereusSDR |
++| --- | --- | --- |
++| [FreeDV GUI 2.4.1](https://github.com/freedv/freedv-gui/releases/tag/v2.4.1) | `321db15f631db102bb4c3f112148a600b130b68b` | Latest stable app. Fetches backend 1.0.1, whose RADE dependency follows main. |
++| [GUI master](https://github.com/freedv/freedv-gui/tree/744ed3ed2d0e8410110c6eebd2630817d4872cbd) | `744ed3ed2d0e8410110c6eebd2630817d4872cbd` | 2.4 maintenance including partial final audio buffer fix #1686. |
++| [FreeDV 3.0.0-dev1](https://github.com/freedv/freedv-gui/releases/tag/v3.0.0-dev1) | `9134a59d1dfa5105661a07c2a0f70b379a26a81a` | Source prerelease for translators. |
++| [GUI v3.0-dev](https://github.com/freedv/freedv-gui/tree/453e34b7bf1e081fd564626d31db44e1251fd3ff) | `453e34b7bf1e081fd564626d31db44e1251fd3ff` | Uses backend v2.0-dev. Despite the V2 manual entry, src/freedv_interface.cpp lines 50 and 127 select RADEV1. |
++| [GUI ms-rade-v2](https://github.com/freedv/freedv-gui/tree/6da406196cbc3a8846bd11e026cc60c82dbcd577) | `6da406196cbc3a8846bd11e026cc60c82dbcd577` | Selects RADEV2 with backend radev2-dev. Separate development track. |
++| [FreeDV backend](https://github.com/freedv/freedv-backend) | 1.0.1 `5dd2c52faac68273824cfd5d65cb905770cb5e0a`, main `da56fe33803a3df06a6fed02efb0f754352b8a90` | Regenerated V1 interoperability vectors with main. All expected values match the prior f02e7e9 vectors. |
++| Backend development | v2.0-dev `f828f40a02e31baf4069da18c9dd4459891c2e53`, radev2-dev `e78628c533793530e76e2ab2cb67aacbd03d14c2` | Both and main pin the same rade_c and Opus in cmake/BuildRADE.cmake. |
++| [rade_c](https://github.com/freedv/rade_c/tree/79e3374f1cebd8bbccf037243c7f6d83b1ebac14) | `79e3374f1cebd8bbccf037243c7f6d83b1ebac14` | API 2.4 replaces 2.2. Both waveforms stable upstream. Weights unchanged. See [file hashes and local patches](../../third_party/rade/PROVENANCE.md). |
++| [Opus](https://github.com/xiph/opus/tree/940d4e5af64351ca8ba8390df3f555484c567fbb) | `940d4e5af64351ca8ba8390df3f555484c567fbb` | Already matched. Keep the verified model archive, neural patches and platform builds. |
++| [Codec2](https://github.com/drowe67/codec2) | 1.2.0 `06d4c11e699b0351765f10398abb4f663a984f36`, main `d5822013b381c85040e741438e80dcd1e7ba77a2` | Standalone comparison only. Main is 128 commits beyond the tag and still reports 1.2.0. |
++
++The GUI 2.4.1 and master builds use a [local Codec2 tree](https://github.com/freedv/freedv-gui/tree/321db15f631db102bb4c3f112148a600b130b68b/codec2-1.2.0)
++(`98a3bd5266a1bff0d2aacfb1155264a936370a98`) with o1heap allocation for
++legacy audio. GUI 3 development removes 700D, 700E and 1600. Nereus uses
++neither that tree nor libcodec2, and compiles selected backend algorithms
++locally. Adding a second speech codec would introduce another mode family.
++Remote media transport and phone audio have separate codec requirements.
++
++## Audio path and changes
++
++| Stage | NereusSDR implementation | Refresh and implications |
++| --- | --- | --- |
++| Mic input | TxWorkerThread.cpp selects the source, observes raw PCM, applies profile gain, optional peak leveler (−9 dBFS target) and 80 Hz high-pass, converts 48 to 16 kHz and saturates to signed 16-bit speech. | Unchanged. Capture rate at the original device matters when evaluating narrowband processing. |
++| Speech to modem | RadeChannel.cpp extracts LPCNet features and calls rade_tx. Real modem audio at 8 kHz goes to 24 kHz stereo. RadioModel.cpp takes the left leg to 48 kHz for WDSP TXA. | Float modem path. Backend c649de5 clamps a float-to-short modem conversion absent here. Preserve modem amplitude and avoid a second voice leveler after encoding. |
++| End of over | The worker resets the mic filters on the first admitted block and drains outstanding keyed samples on release. RadeChannel completes the last feature group with silence, appends EOO, 200 ms silence and resampler latency. RadioModel flushes the final resampler. TxWorkerThread consumes even a short final block and zero-pads the balance. | The same one-second timeout covers the microphone and modem drains together. Stop cancels both. V1 transmits callsign data, V2 ends the over without V1 bits. |
++| RX input | RxDspWorker::processRadeRxBlock feeds real post-SSB WDSP audio at 48 kHz to 24 kHz with Q zero. Per-slice RadeRxWorker hands blocks to RadeChannel for 8 kHz conversion and variable rade_nin consumption. | Preserve float levels. The V2 branch applies 2 / RADE_INT16_SCALE to real **integer** audio. Applying that conversion to Nereus float audio would mis-scale it. |
++| V1 RX | rade_acq.c, rade_ofdm.c and rade_rx.c | Per-instance acquisition RNG, vectorizable coarse search, corrected pilot interpolation and final EOO pilot, all 180 soft decisions written, no artificial SNR reduction at EOO. These can change sync, reported SNR and callsign recovery on existing V1 slices. |
++| V2 RX | rade_rx_v2.c and RadeChannel::start | Non-finite energy blocks replaced with silence, wrong-carrier veto and mistune direction. The bundled library defaults to PI timing. The first comparison retained IIR. The 17 December revision uses PI, as described above. |
++| Callsign | RadeLdpc.cpp and RadeTextCodec.cpp | Fixed-size private messages per decode, bounded exponential, no all-zero confidence decode and missing symbols treated as erasures. Backend dd3fe1a numerical guards adapted to V1 QPSK. |
++| Playback | FARGAN synthesizes 16 kHz mono, RadeChannel outputs 24 kHz stereo, RxDspWorker returns 48 kHz to AudioEngine. | Existing deadline policy plays silence for missing slots and discards late speech. Monitor silent slots and late drops when assessing perceived gaps. No routing changes. |
++
++Keep the private shared library name `librade.so.0.1` and platform equivalents.
++Package the rebuilt library with the matching Core. The C API revision is
++independent of the packaging suffix. No new runtime download or shared
++library is needed. Standalone Unix IQ tools use the new upstream names.
++The legacy V1 tools remain available. The upstream text tests follow the
++same CI shard as tst_rade_channel.
++
++## Priorities for a separate review
++
++1. **V2 timing and tuning guidance.** Compare PI against IIR on independent
++   clocks, weak fading recordings and repeated short overs. The experiment
++   below favors PI at high drift. Show the new mistune direction only when
++   unsynced and account for sideband inversion. Never automatically retune.
++   The detector provides direction outside the roughly ±31 Hz capture range,
++   not a precise VFO correction.
++2. **First syllable and end-of-over reliability.** Exercise delayed mic
++   arrivals, underruns, rapid successive overs and receiver restart after TX.
++   GUI #1562 and #1621 and backend bb913fe/3c92d14 address these cases in
++   their own FIFO and worker lifecycle. Compare first non-silent speech,
++   gaps, EOO detection and time to first recovered speech per slice before
++   changing Nereus buffering or reset behavior.
++3. **Paired audio evidence.** GUI #1501 records raw and decoded RX together.
++   Nereus has waveform observation. A synchronized, opt-in capture with
++   sequence, sync, gain and late-drop counters would distinguish input loss
++   from modem loss and missed playback deadlines. Keep local and remote
++   recording controls explicit.
++4. **Mic conditioning.** Backend 9922bba adds loudness feedback and a
++   4 ms look-ahead limiter. Compare clipping, loudness, delay and decoded
++   consonants on matched inputs. Evaluate as an alternative pre-encoder
++   stage to avoid stacking levelers. Backend 8c04a3d predicts 4–8 kHz
++   speech features for microphones at or below 8 kHz. It needs the original
++   input rate and an additional trained model. Test narrowband fixtures
++   separately from full-band microphones.
++5. **V2 text and Reporter.** radev2-dev streams roughly 25 symbols per
++   second with repetition combining, slip handling and reset on loss of
++   sync. A full port needs cross-implementation vectors, real-time safety
++   and lifecycle tests. Nereus V2 currently has voice and EOO only.
++   Evaluate Reporter sideband (f7a55fc), refused-login feedback and
++   view-only fallback (29f5a98 and 2f211b9) with a local mock server.
++   Review station visibility and version-specific reporting before changing
++   anything sent to a service.
++
++References include the [GUI development changelog](https://github.com/freedv/freedv-gui/blob/453e34b7bf1e081fd564626d31db44e1251fd3ff/USER_MANUAL.md),
++[backend audio pipeline](https://github.com/freedv/freedv-backend/tree/f828f40a02e31baf4069da18c9dd4459891c2e53/src/pipeline)
++and [V2 pipeline](https://github.com/freedv/freedv-backend/tree/e78628c533793530e76e2ab2cb67aacbd03d14c2/src/pipeline).
++
++## Offline evidence
++
++Codec2 main c2enc and c2dec round-tripped raw/hts1a.raw in 3200 and 700C.
++Each returned 24,000 non-silent PCM samples. For the modem comparison,
++linearly upsample the same 8 kHz, 16-bit mono fixture to 16 kHz and repeat
++three times. The nine-second file produced 8.59 seconds of V1 and 8.79
++seconds of V2 decoded speech with EOO detected in both. The counts include
++acquisition and framing effects. They do not measure intelligibility.
++
++At the V2 modem input, injecting NaN, infinity and a 1e30 sample into
++the nine-second loopback still yielded 221 valid frames, finite features
++and one EOO, matching the clean frame count. Complex rotation by ±20 Hz
++retained sync. At ±45 and ±65 Hz the modem rejected the wrong carrier
++and indicated the correct sign in all four cases. These are library
++observations. The desktop has no new tuning indicator in this refresh.
++
++Run the [comparison script](../../scripts/check-rade-clock.py) on a 16 kHz
++mono PCM16 WAV. It repeats speech to 63 seconds, encodes V2 once, adds a
++second of silence and stretches the modem audio by linear interpolation
++without changing the receiver sample rate. All files are temporary.
++
++```sh
++cmake --build build -j3 --target rade_tx_wav rade_rx_wav
++python3 scripts/check-rade-clock.py build/third_party/rade/src speech.wav
++```
++
++| Injected stretch (ppm) | IIR end of over | PI end of over |
++| --- | --- | --- |
++| −125, 0, +125 | All three detected | All three detected |
++| −250, −200, +200, +250 | All four missed | All four detected |
++
++PI produced 1,571 valid frames in every case. IIR produced 1,595–1,597
++when it missed the end, continuing into silence. This is one clean
++synthetic channel, without fading, radio filters or real hardware clocks.
+diff --git a/docs/architecture/2026-12-17-freedv-gap-review.md b/docs/architecture/2026-12-17-freedv-gap-review.md
+new file mode 100644
+index 000000000..937569984
+--- /dev/null
++++ b/docs/architecture/2026-12-17-freedv-gap-review.md
+@@ -0,0 +1,117 @@
++# FreeDV GUI comparison, 17 December 2026
++
++This review compares the October Nereus RADE integration (`a613a055c`) with
++[PR #907](https://github.com/boydsoftprez/NereusSDR/pull/907). **Covered**
++means the operator outcome exists in the branch. **Partial** identifies a
++remaining gap. **Missing** means the operator cannot use it through this
++integration. The last column lists proposed checks. See the [audio review](2026-12-13-freedv-audio.md)
++for completed offline comparisons.
++
++[FreeDV GUI 2.4.1](https://github.com/freedv/freedv-gui/blob/321db15f631db102bb4c3f112148a600b130b68b/src/freedv_interface.cpp#L54-L64)
++offers RADE V1 alongside older Codec2 modes. The [maintenance branch](https://github.com/freedv/freedv-gui/compare/321db15f...7bf502cf)
++includes subsequent fixes. The two development trees differ even though
++they share much of the manual. [v3.0-dev](https://github.com/freedv/freedv-gui/blob/22155a3c7c57d8cf876a9c9d1a37ccefdf681058/src/freedv_interface.cpp#L46-L51)
++still selects V1. [ms-rade-v2](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/src/freedv_interface.cpp#L146-L150)
++selects V2.
++
++| Operator task | FreeDV evidence | Nereus branch | Recommendation and test |
++| --- | --- | --- | --- |
++| Select a waveform | [V2 development](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L945-L951) standardizes on USB. | **Covered.** Updated [Cores](../../src/core/RadeV2Feature.cpp) offer V1 and V2 by default on either sideband. Remote clients follow the Core. | Use USB for an unspecified sideband and preserve explicit LSB. Reconnect desktop and phone to old, updated and explicitly disabled Cores. Check saved mode identity and both passbands. |
++| End a short over | [#1686](https://github.com/freedv/freedv-gui/pull/1686) preserves a short final buffer. | **Bench.** [TxWorkerThread](../../src/core/TxWorkerThread.cpp) resets the mic filters on admission and drains only the outstanding keyed samples. [RadeChannel](../../src/core/RadeChannel.cpp) pads a final partial speech and feature group with silence before the end marker. | Retain the [tail tests](../../tests/tst_rade_end_of_over_tail.cpp). Replay both modes with release on either side of a frame boundary. Check one marker and no speech leaking into the next over. |
++| Hear the first syllable | [#1562](https://github.com/freedv/freedv-gui/pull/1562) addresses startup gaps. [#1621](https://github.com/freedv/freedv-gui/pull/1621) covers late mic data. | **Partial.** The TX worker fills short pulls with silence. The new encoder resets between overs. Neither establishes first-syllable retention. | Feed a timed onset through local and delayed remote mic paths. Compare the first decoded sound and missing blocks across repeated short overs. |
++| Confirm the other station | [V2 development](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L963-L966) carries longer callsigns during a transmission. | **Partial.** [V1 text](../../src/core/RadeTextCodec.cpp) carries the callsign at the end. V2 carries voice and an end marker. Its modem symbol test does not populate Last RX. | Test independent V2 messages in both directions, including a slash, lost sync and a different next caller. Keep V1 decoding separate. |
++| Know when to retune | [#1664 and #1675](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L963-L966) add arrows and optional signal-center display. | **Partial.** [The applet](../../src/gui/applets/RadeApplet.cpp) shows signed offset. [The modem](../../third_party/rade/src/rade_api.h) exposes mistune direction. The operator gets no coarse direction hint. | Show direction only when unlocked. Inject positive and negative offsets on both sidebands. Check arrow direction, disappearance on lock and unchanged dial frequency. |
++| Compare the signal and decoded voice | [#1501](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/src/playrec.cpp#L419-L427) records both streams. | **Missing.** [Waveform meters](../manual/15-rade-freedv.md#watch-the-rade-audio-in-a-container) show mic and decoded speech. There is no paired RADE input and output recording. | Evaluate an explicit per-slice capture. Replay a known gap and align both recordings by sample time. Verify another slice stays private. |
++| Identify a lock on Reporter | [The V2 GUI](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/src/freedv_interface.cpp#L48-L51) identifies its waveform as RADEV2. | **Bench.** The [bridge](../../src/core/FreeDVRadeReporterBridge.cpp) takes the listed receiver’s waveform and SNR together, gated by published dial and sideband. A V2 lock carries no callsign. | Use a [mock connection](../../tests/tst_freedv_rade_reporter_bridge.cpp) to check simultaneous V1 and V2, a dial change, loss of lock and receiver reuse. Never label V2 as V1. |
++| Follow a station to another frequency | [V2 Reporter](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L475-L482) shares sideband for tuning and QSY requests. | **Desktop bench.** [Reporter](../../src/core/FreeDVReporterClient.cpp) receives the optional sideband with station updates. Desktop station activation from RADE follows the session’s declared TX version and sideband. Invitations retain the slice’s version. Outgoing requests use the listed sideband. An incoming request needs explicit acceptance and expires after a minute. | Verify optional sideband against a local server and an older peer. Preserve the dial when displaying center frequency. |
++| Understand refused identification | [Maintenance changes](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L1024-L1032) explain rejection and retain viewing. | **Partial.** The [client](../../src/core/FreeDVReporterClient.cpp) handles connection errors. A refused identity has no equivalent automatic viewing fallback. | Simulate rejection, verify an actionable reason, no retry loop and no station uploads while viewing. |
++
++## Dial and sideband
++
++[FreeDV’s RADEV2 operating convention](https://freedv.org/operating-convention-for-radev2/)
++defines USB on all bands and uses the dial as the published frequency.
++An old dial alone cannot identify the sideband. Nereus leaves explicit
++modes and saved frequencies intact. Both desktop and Core use the same
++spot resolver for automatic mode selection.
++
++| Operation | Reference behavior |
++| --- | --- |
++| Enter a digital dial frequency | With full CAT control, the digital default is USB. On 7.177 MHz the center is near 7.1785 MHz. An older station on 7.177 MHz LSB has its center near 7.1755 MHz. A sideband change also reverses the modulation spectrum. |
++| Check analog on a lower-sideband band | [FreeDV GUI ongui.cpp](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/src/ongui.cpp#L2008-L2048) adds 3000 Hz going USB digital to LSB analog and subtracts it on return. No shift applies when both use the same sideband. This is a specific analog action. Nereus limits this shift to **Monitor RADE in analog** and remembers the original dial and filter for each slice. |
++| Select a station or accept its QSY | [Reporter](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/src/gui/dialogs/freedv_reporter.cpp#L1759-L1784) follows its dial and known sideband. [QSY](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/src/main.cpp#L4905-L4925) handles same-frequency changes. The [exception expires when leaving](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/src/main.h#L241-L269). |
++
++## Audio experiments
++
++The [speech API migration](https://github.com/freedv/freedv-gui/pull/1693)
++keeps LPCNet and FARGAN. It does not establish a listening improvement.
++Evaluate [receive expansion](https://github.com/freedv/freedv-gui/blob/321db15f631db102bb4c3f112148a600b130b68b/src/freedv_interface.cpp#L891-L899)
++on a full 48 kHz path. Measure delay, CPU per receiver and missed playback
++deadlines on the Pi. Compare [development TX leveling and limiting](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/src/pipeline/TxRxThread.cpp#L232-L246)
++against the current leveler on matched speech. Test [8 kHz microphone recovery](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/src/freedv_interface.cpp#L372-L377)
++with known device rates. These comparisons are separate from the API change.
++
++## Listening comparison
++
++These experiments use the same microphone recording on each path. Only
++the replay tools use the new loudness controller, limiter, narrowband
++feature prediction and receive expansion. No live processing switch,
++profile change, network call or transmission is required to compare them.
++The player starts with average levels matched using attenuation only.
++
++| Test on three recorded voices in both versions | Observed | Decision |
++| --- | --- | --- |
++| K1, limiter alone, loudness control with limiter | All 18 ended once. No clipped mic input. On one V2 voice the limiter-only and combined WAV outputs reached the PCM ceiling on four and three samples respectively. | Keep K1 as the live baseline. Check decoded headroom and compare with levels matched. |
++| Simulated 8 kHz input, with and without prediction, versus original 16 kHz | All six predicted and six reference runs ended once. The untreated V2 Kanda sample ended early and reacquired. Untreated V2 Phyllis produced 400 ms extra audio. | Verify capture rate before selecting prediction. Recheck timing on independent recordings. |
++| Normal 16 → 24 → 48 kHz playback versus BBWENet 16 → 48 kHz | All 72 tracks rendered with three output samples per input sample. | Check intelligibility, processing cost and deadlines per slice on the Pi before live use. |
++| Mic boundaries | With 64-sample blocks the converter held 2,376 samples at 16 kHz at simulated release. A marker before press emerged inside the key interval. | Synthetic worker tests cover pre-press silence, a final marker, loud input after release, stop, timeout and re-key. The boundary is the block admitted by the Core worker. Device and remote capture queues have their own clocks. No RF test. |
++
++### Replay on macOS or Linux
++
++Use a checkout of rade_c at aae32b90 for the three recordings and a
++FreeDV backend checkout containing 8fbef7e for the reference predictor.
++The model stays outside the Nereus package. The two scripts require a
++C++20 compiler, FFmpeg, Python 3 and NumPy. Run from the repo root in Bash.
++The narrowband check returns a failure status for an unexpected end count
++after writing the tracks. Inspect the failure before rendering.
++
++```bash
++cmake --build build --target rade_tx_wav rade_rx_wav
++tools="$PWD/build/third_party/rade/src"
++voices=(../rade_c/wav/{mooneer,w0atn_phyllis,jh0pcf_kanda}.wav)
++python3 scripts/check-rade-tx.py "$tools" build/tx "${voices[@]}"
++python3 scripts/check-rade-narrowband.py ../freedv-backend "$tools" build/nb "${voices[@]}"
++c++ -O2 -std=c++20 -Ithird_party/r8brain -Ithird_party/rade/src \
++    scripts/check-rade-rx.cpp -L"$tools" -lrade -Wl,-rpath,"$tools" -o build/check-rade-rx
++python3 scripts/check-rade-listening.py build/check-rade-rx build/tx build/nb \
++    build/listening mooneer w0atn_phyllis jh0pcf_kanda
++```
++
++Open `build/listening/index.html`. The choice of microphone processing
++and the 8 kHz comparison are separate experiments. Each can be heard
++with normal or expanded playback. The WAVs include any codec timing
++differences, so the same elapsed time may land on a different word.
++
++## Selecting a version and sideband on desktop
++
++[FreeDV publishes its selected mode at startup](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/src/main.cpp#L3235-L3243).
++The [transmit report](https://github.com/freedv/freedv-backend/blob/e78628c533793530e76e2ab2cb67aacbd03d14c2/src/reporting/FreeDVReporter.cpp#L555-L589)
++belongs to one session. Last RX describes another operator. A [QSY
++request](https://github.com/freedv/freedv-backend/blob/e78628c533793530e76e2ab2cb67aacbd03d14c2/src/reporting/FreeDVReporter.cpp#L109-L125)
++omits the waveform and session ID. Keep the current version on acceptance.
++Never resolve an invitation through another session with a matching callsign.
++
++An offline test against the db007f224 library on an arm64 Mac and Pi 5
++used eight seconds of the bundled jh0pcf_kanda speech, an end marker and
++one second of silence. At the same dial the opposite sideband is already
++outside the demodulated audio fed to RADE by RxDspWorker. To test an
++inverted signal covering the same RF bandwidth, the probe mirrored the
++passband about 1500 Hz. Both clean V2 orientations locked in 300 ms.
++The reversed signal stayed locked for 8.825 seconds with 15.7 dB indicated
++SNR and no mistune warning on both hosts. A reversed V1 signal even
++produced an end marker. Do not switch sidebands based on sync alone.
++
++The Pi used about 32 ms of CPU per second for the clean V2 receiver
++and another 58 ms for a V1 receiver on that signal, excluding WDSP,
++speech synthesis and audio I/O. Neither decoder locked on the other
++version in this small test. Fading, interference and live mixed stations
++remain untested. Keep parallel decoding out of the normal receive path.
+diff --git a/docs/development/longpath-replay.md b/docs/development/longpath-replay.md
+new file mode 100644
+index 000000000..1e9c6fca6
+--- /dev/null
++++ b/docs/development/longpath-replay.md
+@@ -0,0 +1,173 @@
++# Diagnosing LongPath pauses on the desktop
++
++The offline probe drives the same BandwidthFilterPane as the desktop. It needs
++no Core connection, audio device, user profile or radio. It uses a temporary
++settings directory. Keep the replay window visible. A covered or minimized
++window can be throttled by the OS.
++
++## Build and check
++
++From an existing desktop build with tests enabled, run
++
++```sh
++cmake --build build -j4 --target nereus_longpath_replay tst_longpath_trace tst_longpath_instruments
++ctest --test-dir build -R '^tst_longpath_(trace|instruments)$' --output-on-failure
++build/tests/nereus_longpath_replay --paced
++build/tests/nereus_longpath_replay --paced --stall
++```
++
++With no input, a moving 511-bin test signal runs for ten seconds. The second
++command stalls the replay GUI thread for 150 ms after one second. This should
++register as wake lateness and a motion gap even with evenly spaced inputs.
++Use a native GUI session to measure GPU submissions. An offscreen run can
++test the software path but cannot establish Metal timing.
++
++## Record one sample
++
++Launch a fresh bench process with NEREUS_CAPTURE_LONGPATH set to a new
++absolute file path in a private directory. On macOS with the app closed, use
++
++```sh
++capture="$(mktemp -d)/slice.lpt"
++open --env NEREUS_CAPTURE_LONGPATH="$capture" "/path/to/NereusSDR.app"
++```
++
++Use one visible RX A filter, keep the view fixed and stay in receive. The
++recorder observes the first 900 accepted slice-A RX pane updates in the
++process, including additional visible copies if present. It stops at the
++next input beyond 60 seconds if the frame limit has not been reached. The
++bounded buffer writes once at the end and refuses to replace an existing
++file. Closing early discards an incomplete buffer. The file contains
++relative GUI arrival times, span, relative filter edges and cropped dBm bins.
++There is no audio, I/Q, absolute frequency, user or station ID. Keep the
++recordings local. They can still reveal signal activity.
++
++## Compare
++
++```sh
++tool=build/tests/nereus_longpath_replay
++"$tool" --input "$capture" --timeline --dock --paced > recorded.json
++"$tool" --input "$capture" --timeline --dock --paced --regular > regular.json
++"$tool" --input "$capture" --timeline --dock --paced --regular --pan > shared.json
++```
++
++The hash identifies the original frame sequence before retiming. Compare
++identical hashes, display scale, window visibility, power mode and background
++load. Repeat runs and vary their order. Use --paced for the Mac desktop
++repaint pacer and omit it for direct Qt scheduling. The optional 800 by 580
++main spectrum receives synthetic frames at 60 fps. It adds presentation
++work to the same window without recreating the entire workspace. Use --dock
++to reproduce ContainerContentHost’s native pane and scroll viewport policy.
++Omit --dock for a bare sibling control. On macOS that control can have
++severe compositing starvation that the native dock avoids.
++
++* inputGaps measures the requested schedule. The recording point is after
++  transport, GUI dispatch, presentation and cropping. A recorded gap alone
++  cannot distinguish network loss, a late Core or a blocked desktop.
++* deliveryGaps and wakeLateness compare actual GUI delivery and absolute
++  deadlines. Late frames are drained in order without moving future deadlines.
++* drawGaps measures Qt GPU submissions or entry to software paint.
++  motionGaps counts only observations where the displayed bin vector changed.
++  These are proxies for motion. Neither measures physical screen scanout.
++  A stationary signal or the pane settling after an input gap can leave
++  the trace unchanged even while Qt continues to submit.
++* --timeline includes microsecond arrays for aligning those events. Summary
++  values use milliseconds. Compare p95, maximum and counts above 100 ms.
++  A mean rate near 30 inputs per second can conceal isolated freezes.
++
++A pause that follows the same input gap across runs points upstream of the
++pane. Pauses with steady input and late wakes point to local scheduling or
++event processing. Timely wakes with delayed submissions narrow the search
++to rendering. Compare live transport, audio and memory counters over the
++same interval before assigning cause.
++
++## Separate arrival, desktop dispatch and drawing
++
++For remote RX, capture the slice A mini spectrum before presentation with
++the following launch in place of the pane-only launch above. Use a fresh
++private directory for each run. The two recordings start independently.
++
++```sh
++run="$(mktemp -d)"
++open --env NEREUS_CAPTURE_QUEUE="$run/mini.lpt" \
++     --env NEREUS_CAPTURE_LONGPATH="$run/view.lpt" \
++     --env NEREUS_TRACE_MAIN_STALLS=1 "/path/to/NereusSDR.app"
++```
++
++The queue recording (LPT2) contains the wider mini spectrum and three
++relative times per frame. The transport callback marks arrival. For a
++split frame this is the message that completes it. The second timestamp
++marks handoff after decoding on the owner thread, so the difference
++includes decoding. The third is the presentation deadline derived from
++the audio clock mapping available at handoff. These files have the same
++capture limits and privacy considerations as the pane recording (LPT1).
++With both queue capture and stall logging enabled, compare long events
++in the app log with their nested event time and, on macOS, thread CPU
++time. CPU time may include nested work. Do not add the two. A long wall
++time with little CPU indicates waiting or descheduling, but does not
++identify the particular system call responsible.
++
++```sh
++tool=build/tests/nereus_longpath_replay
++for mode in queued ingress busy regular; do
++    set -- --pan --dock --paced --timeline --input "$run/mini.lpt"
++    if [ "$mode" != queued ]; then set -- "$@" "--$mode"; fi
++    "$tool" "$@" > "$run/$mode.json"
++done
++```
++
++* The default queue replay dispatches at the recorded handoff times while
++  the GUI remains free to animate. The display presenter uses the recorded
++  deadlines. Compare deliveryGaps, presentationGaps and motionGaps.
++* --ingress delivers at callback arrival with the same deadlines.
++* --busy also holds the replay GUI during recorded waits of at least
++  35 ms, merging overlapping intervals. This models a blocked GUI as an
++  experiment. Some of the wait can come from other work.
++* --regular gives the same data a uniform 30 fps schedule and immediate
++  deadlines. Use one mode at a time.
++
++The original pane recording is still useful to test the cropped input
++alone. Its timestamps already include dispatch and presentation delays.
++
++## Check rapid tuning and audio continuity
++
++Use the same input and window options for both runs. Omit `--input` to use
++the synthetic sweep. Either LPT format works. Add `--regular` for 30 steps
++per second even when the capture contains long gaps.
++
++```sh
++tool=build/tests/nereus_longpath_replay
++"$tool" --retune --dock --pan --paced --timeline > tune.json
++"$tool" --retune --dock --pan --paced --timeline --stall > tune-stall.json
++"$tool" --retune --dock --pan --paced --timeline --input "$capture" > tune-recorded.json
++```
++
++Each presented frame moves the RX A pane and the real Roundtable panel to
++the next of 20 LSB frequencies, spaced 100 Hz apart starting at 7.200 MHz.
++These frequencies are synthetic. The trace keeps its recorded relative bins,
++filter and timing. A local station stub supplies a model with 12 earlier
++turns and one message per frequency. The optional main pan stays fixed.
++
++Each step also republishes the active slice to MasterMixer. A separate
++thread feeds and drains 240 stereo frames every 5 ms at 48 kHz. The mixer
++gets a continuous 997 Hz test tone after a 10 ms startup fade. No sound
++device is opened. This isolates repeated streaming notifications and GUI
++load. It does not exercise network transport, WDSP or speaker playout.
++
++* `retune.stepCost` measures synchronous pane, mixer notification and panel
++  work. Compare with `wakeLateness`, `presentationGaps` and `drawGaps` to
++  see delays outside that call. `retune.steps` should equal `frames`.
++  `deferredSteps` counts steps with earlier turns hidden during a burst.
++  After a 350 ms settling interval, `finalTurns` should be 12 for `finalHz`.
++* `audio.gaps` measures time between completed drains. `missedDeadlines`
++  counts blocks finishing more than 5 ms after their scheduled start.
++  The worker catches up without skipping blocks. The injected GUI stall
++  should create a GUI gap while the audio worker continues independently.
++  Timing counts depend on the host and do not set the exit status.
++* `audio.badBlocks` counts short drains or blocks with any nonfinite sample
++  or absolute sample error above 0.00001 at unity gain. `shortBlocks` and
++  `badSamples` separate these failures. With `--timeline`, align `audioUs`
++  and `badAudioUs` completion times with `presentedUs`. `stepCostUs` gives
++  the duration of each corresponding retune.
++* Exit 7 preserves the JSON when the panel or model follows a wrong room,
++  final history is incomplete, no audio block ran, or any block failed.
 diff --git a/docs/development/upstream-pr-backlog.md b/docs/development/upstream-pr-backlog.md
 new file mode 100644
 index 000000000..13ad07922
@@ -968,7 +1556,7 @@ index 000000000..facb13a48
 +On iPhone and iPad, the tune row disappears on your current frequency.
 +Watch the time labels scroll with the live waterfall.
 diff --git a/docs/manual/03-receive.md b/docs/manual/03-receive.md
-index fa82ff1b6..11f7d99d9 100644
+index fa82ff1b6..4dba74a06 100644
 --- a/docs/manual/03-receive.md
 +++ b/docs/manual/03-receive.md
 @@ -36,6 +36,11 @@ offsets, RTTY mark and shift, and AGC-T AUTO.
@@ -1045,7 +1633,7 @@ index fa82ff1b6..11f7d99d9 100644
  ## Change bands and inspect the recalled state
  
  Use **Band > HF** and choose the named band, or select **GEN** for general
-@@ -130,6 +170,24 @@ through Huge. Check the highlighted segment and frequency scale. A band-plan
+@@ -130,15 +170,32 @@ through Huge. Check the highlighted segment and frequency scale. A band-plan
  label is operating context; it does not choose your receive mode or grant TX
  permission. Keep it legible without obscuring the passband.
  
@@ -1070,7 +1658,28 @@ index fa82ff1b6..11f7d99d9 100644
  ## Select the mode before the filter
  
  Choose the mode in the RX applet, open the flag's mode tab and select it
-@@ -206,6 +264,12 @@ click for receive-only filter selection.
+ there, or use the **Mode** menu. The current mode name is shown on the flag and
+ changes the preset bank. The RX applet and the flag's mode list offer every
+-mode except **SPEC**; only the **Mode** menu offers all 14, so choose **SPEC**
+-there. When the experimental RADE2 modes are turned on (see
+-[chapter 15](15-rade-freedv.md#turn-on-the-experimental-rade2-modes)), each
+-list gains **RADE2-U** and **RADE2-L**, and the **Mode** menu offers 16.
++mode except **SPEC**. Choose **SPEC** from the **Mode** menu. Updated Cores
++offer 16 modes by default, including **RADE2-U** and **RADE2-L**. Older Cores
++or those with RADE2 disabled offer 14. See [chapter 15](15-rade-freedv.md#use-the-experimental-rade2-modes).
+ 
+ | Mode family | What to check in NereusSDR |
+ | --- | --- |
+@@ -150,7 +207,7 @@ list gains **RADE2-U** and **RADE2-L**, and the **Mode** menu offers 16.
+ | **DRM** | A mode choice does not itself configure an external digital decoder or audio connection. |
+ | **SPEC** | A receive/spectrum mode choice; it cannot be used for transmit. |
+ | **RADE-U**, **RADE-L** | Correct sideband and RADE profile/status, using the digital-voice instructions. |
+-| **RADE2-U**, **RADE2-L** | Experimental, and shown only after the Core turns them on. Same sideband and status checks as RADE-U and RADE-L; no callsign is decoded. |
++| **RADE2-U**, **RADE2-L** | Experimental, available by default on updated Cores. Same sideband and status checks as RADE-U and RADE-L; no callsign is decoded. |
+ 
+ A mode label describes how the slice demodulates. It does not by itself
+ select the transmitter, establish a software audio route or connect a
+@@ -206,6 +263,12 @@ click for receive-only filter selection.
  | **AUTO** | Derive AGC-T adjustment from the measured noise floor. In the RX applet, right-click **AUTO** to open **File > Settings... > DSP > AGC/ALC**; a left-click still turns it on and off. |
  | **SQL** and threshold | Switch the SSB-style squelch and set its threshold on a 0 to 100 scale. Check this when spectrum is active but audio is absent. |
  
@@ -1177,7 +1786,7 @@ index f266d1df5..bcc0b789a 100644
  
  ## Start the Core
 diff --git a/docs/manual/07-iphone-operate.md b/docs/manual/07-iphone-operate.md
-index 095702122..1fe8399e3 100644
+index 095702122..c2a72217d 100644
 --- a/docs/manual/07-iphone-operate.md
 +++ b/docs/manual/07-iphone-operate.md
 @@ -27,7 +27,7 @@ Tap the link chip for connection and performance details under **Tools**. It is
@@ -1234,6 +1843,15 @@ index 095702122..1fe8399e3 100644
  ## Use the dial or thumbwheel
  
  Open **Setup > General > Navigation**. Under **Tuning dial**, choose one of the listed choices:
+@@ -62,7 +100,7 @@ Tap **Modes** in the tab bar. It is a single vertically scrolling page, arranged
+ 
+ | Section/control | What it does | How to confirm |
+ |---|---|---|
+-| **Mode** | Selects among modes the Core lists for this slice. **RADE2-U** and **RADE2-L** appear with an asterisk, and a note that they are experimental, only when the Core has turned them on | Selected mode button is lit; filter presets below update for that mode |
++| **Mode** | Selects among modes the Core lists for this slice. **RADE2-U** and **RADE2-L** appear with an asterisk, and a note that they are experimental, when the Core offers them (the default on updated Cores) | Selected mode button is lit; filter presets below update for that mode |
+ | **Filter** presets and **Low/High** | Chooses a Core-listed filter or opens a number pad for an edge | Preset is lit; read both edges after the Core accepts the change |
+ | **Front end** ATT / S-ATT / A-ATT | Chooses preamp/attenuator behavior; radio-provided preamp, step-attenuation range and antenna choices vary by Core/radio | Read selected button, dB value and antenna; unavailable hardware/features are omitted or explained |
+ | **AGC** and **AGC-T** | Chooses the Core's AGC mode and threshold; **AUTO** enables automatic threshold control when offered | Lit AGC/AUTO and threshold readout; AUTO may show its selected threshold information |
 @@ -176,6 +214,7 @@ know, and Connection and performance remains useful for the phone's own link.
  
  | Tool | Procedure and scope |
@@ -1554,7 +2172,7 @@ index 8392c98ed..6da3439c8 100644
 +
  For RADE receive and FreeDV Reporter, see [chapter 15](15-rade-freedv.md). For Spot Hub sources, see [chapter 16](16-spots-reporters.md). For receiver noise reduction and filter setup, see [chapter 13](13-receiver-dsp.md).
 diff --git a/docs/manual/10-customize.md b/docs/manual/10-customize.md
-index 1b92576ef..58a0fae90 100644
+index 1b92576ef..0616d5b00 100644
 --- a/docs/manual/10-customize.md
 +++ b/docs/manual/10-customize.md
 @@ -88,9 +88,12 @@ A container can hold meters, existing applets and individual controls. Its
@@ -1610,7 +2228,7 @@ index 1b92576ef..58a0fae90 100644
  ### Copy a container item layout between containers
  
  Use **Save… / Load…** for the selected container's portable file, including
-@@ -353,6 +386,30 @@ or the optional second-axis selector does not provide missing telemetry.
+@@ -353,6 +386,36 @@ or the optional second-axis selector does not provide missing telemetry.
  
  **Microphone waveform** and **Decoded speech waveform** are meters for RADE digital voice. In **Containers > Edit Container**, set the container's **Slice** to a slice that is in a RADE mode, select the meter in **Available**, press **Add →**, and set its **Time span**, **Face Height** and **Trace Color** under **Appearance and waveform**. The microphone meter also has **Microphone stage**. They watch audio that is already running and change nothing. A meter on a slice that is not in a RADE mode reads "Select a RADE slice for this waveform". The full procedure, and what each waiting message means, is in [chapter 15](15-rade-freedv.md#watch-the-rade-audio-in-a-container).
  
@@ -1626,7 +2244,13 @@ index 1b92576ef..58a0fae90 100644
 +
 +New **ANAN multi meter** and **Cross needle** items use a cream **Classic dial**. Select **Dark mode** for brushed charcoal on the ANAN or black brushed alloy with a polished lower edge on the Cross needle. For an existing layout, enable **Classic dial** in the meter’s **Contents** properties to switch faces. Clear it to restore the previous face.
 +
-+Right-click an **ANAN multi meter** or open its header’s **…** menu. **Signal source** switches that meter between Max Bin, Signal average and Signal peak. **Needle motion** lets you choose Smooth for movement between readings or Direct for immediate movement at each sample. **TX group** selects the needles to display during transmit. **Show readouts** toggles the numbers below the dial. These choices save immediately for that meter.
++Right-click an **ANAN multi meter** or open its header’s **…** menu. Changes apply to the meter you clicked.
++
++* **RX Mode** selects Signal, Sig Avg, Signal Peak or Max Bin. Signal Peak follows a falling peak. Signal follows the current reading. Use **Meter settings…** to change a custom MMIO source.
++* **TX Mode** selects the transmit inset. Choose Power, SWR, Level, Compression, ALC Compression, ALC Group, Volts or Amps. **TX group** selects which analog needles appear during transmit.
++* **Show insets** puts the source and value at the lower left and the S reading (for example, **S9 +20**) or **TX** at the lower right. **Show readouts** controls the separate rows below the face.
++* **Peak Hold** adds a receive peak mark. After a second it falls at 20, 10 or 5 dB per second. **Reset** clears the current peak. **Needle motion** lets you choose Smooth for movement between readings or Direct for immediate movement at each sample.
++* **Meter Face** applies the standard meter’s colors to the ANAN scales. **ANAN original** returns to the artwork and dark mode selected in Meter settings.
 +
 +**Mapped readings** lists the actual receive and transmit assignments. **Meter settings…** opens Container Settings with that meter selected. If the signal uses a custom MMIO variable, change it there before selecting a radio signal source.
 +
@@ -1641,7 +2265,7 @@ index 1b92576ef..58a0fae90 100644
  ### Add and tune a Filter Display
  
  **Filter Display** is implemented and can be added from **Available > FilterDisplay** in the catalog (older editors group it under **Special**). It is a compact receiver display that draws a panadapter, waterfall, or both, with the current receive/transmit filter edges and notch markers. It needs live analyzer frames to show signal detail; without a feed it can still appear as a blank configured item. The display follows its effective source: the container's **Slice** unless **Advanced bindings > Source** overrides it. Check both before tuning its item.
-@@ -368,7 +425,11 @@ This item is a visual aid; it does not edit filter edges or notch frequencies. M
+@@ -368,7 +431,11 @@ This item is a visual aid; it does not edit filter edges or notch frequencies. M
  
  A **Rotator** item can render azimuth, elevation, or both. It shows the rotor of the window it sits in, which is set up under **File > Settings... > CAT & Network > Rotor** (see [chapter 8](08-shared-core.md#play-the-core-speaker) for how that rotor is shared). Drag the pointer to a new heading and let go to turn the rotor; the turn is sent on release, not while you drag. Set its display mode to **Azimuth**, **Elevation**, or **Both**. If no rotor is set up, the item stays a visual object with no live value.
  
@@ -1654,7 +2278,7 @@ index 1b92576ef..58a0fae90 100644
  
  The MMIO endpoint editor configures a data connection and exposes received variable values. It does not certify that a sender is connected or that arbitrary external devices are compatible. Start with a non-critical test value and confirm the value readback before relying on it at the operating position.
  
-@@ -412,7 +473,7 @@ On a Mac, Ctrl in this list is the Command key.
+@@ -412,7 +479,7 @@ On a Mac, Ctrl in this list is the Command key.
  | Comma / period (hold) | CW dot and dash, in CW mode. |
  | Slash (hold) | CW straight key, in CW mode. |
  
@@ -1709,6 +2333,165 @@ index 5d3952486..a5b2ba70c 100644
  ## The iPhone cannot reach its Core
  
  Read the **Core isn't answering** sheet and its tried-path results. If it says local-network access is denied, open iOS **Settings > Privacy & Security > Local Network**, allow NereusSDR, then tap **Try again**. Otherwise check that the Core computer is awake, its NereusSDR Core switch is on, and the home internet or intended remote route is available. Reconnect on the same Wi-Fi first when at the station. If the app says the Core or app needs updating, follow the named side of the version message; the sheet says which one must be updated.
+diff --git a/docs/manual/12-reference.md b/docs/manual/12-reference.md
+index 4c7d136d4..32326bac5 100644
+--- a/docs/manual/12-reference.md
++++ b/docs/manual/12-reference.md
+@@ -266,6 +266,6 @@ desktop build. Those are different from the explicit unbuilt surfaces above.
+ 
+ **VAX**: Virtual audio channels for routing receive and transmit sound to digital-mode software on the computer running those channels.
+ 
+-**RADE**: A digital voice mode with receive decoding and a Core transmit vocoder. Select **RADE-U** or **RADE-L** for the appropriate sideband, then use the RADE applet for profile and decode status. The experimental **RADE2-U** and **RADE2-L** modes are off until the Core turns them on.
++**RADE**: A digital voice mode with receive decoding and a Core transmit vocoder. Select **RADE-U** or **RADE-L** for the appropriate sideband, then use the RADE applet for profile and decode status. The experimental **RADE2-U** and **RADE2-L** modes are available by default on updated Cores.
+ 
+ **TXcontrol**: Ownership held by the desktop window that is allowed to control transmit. TCI transmit requires this ownership.
+diff --git a/docs/manual/15-rade-freedv.md b/docs/manual/15-rade-freedv.md
+index 1eec6323c..d21785553 100644
+--- a/docs/manual/15-rade-freedv.md
++++ b/docs/manual/15-rade-freedv.md
+@@ -1,11 +1,87 @@
+ # RADE and FreeDV Reporter
+ 
+-RADE receive and transmit controls use a RADE-U or RADE-L slice. The experimental RADE2-U and RADE2-L modes use the same controls; they are off until you turn them on (see [Turn on the experimental RADE2 modes](#turn-on-the-experimental-rade2-modes)). FreeDV Reporter is a separate station-presence and messaging tool. It lists stations and can tune to a selected frequency, but it is not a FreeDV voice decoder. FreeDV voice operation is not exposed as a separate mode in the mode menu. For VAX or TCI routing to an external digital application, see [chapter 9](09-tools.md).
++RADE receive and transmit controls use a RADE-U or RADE-L slice. The experimental RADE2-U and RADE2-L modes use the same controls and appear by default on updated Cores (see [Use the experimental RADE2 modes](#use-the-experimental-rade2-modes)). FreeDV Reporter is a separate station-presence and messaging tool. It lists stations and can tune to a selected frequency, but it is not a FreeDV voice decoder. FreeDV voice operation is not exposed as a separate mode in the mode menu. For VAX or TCI routing to an external digital application, see [chapter 9](09-tools.md).
+ 
+-RADE processing runs at the Core. Its availability depends on the Core build, installed codec/model assets, receiver resources and current modem readiness. A phone can show Core RADE status and offer Core controls; the phone does not run the codec locally. If RADE-U or RADE-L is missing or disabled, read the capability/readiness reason. RADE2-U and RADE2-L are the one exception: they are hidden on purpose until the Core is started with them turned on.
++RADE processing runs at the Core. Its availability depends on the Core build, installed codec/model assets, receiver resources and current modem readiness. A phone can show Core RADE status and offer Core controls; the phone does not run the codec locally. If RADE-U or RADE-L is missing or disabled, read the capability/readiness reason. Remote devices show RADE2-U and RADE2-L when the connected Core advertises them.
+ 
+ ## Receive with RADE
+ 
++On desktop, choose **Mode > RADE V1 (USB)** or **Mode > RADE V2 (USB)**.
++The compact VFO shows **RADE-U** or **RADE2-U**. Use USB for new contacts
++on any band, including 40, 80 and 160 meters.
++[FreeDV recommends USB on all bands](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L314).
++For a V1 station on LSB, choose **Mode > RADE on LSB > RADE V1 (LSB)**
++(**RADE-L**) at the other station’s dial frequency. For V2 on LSB, use
++**RADE V2 (LSB)** (**RADE2-L**). Match both the version and the sideband.
++These manual choices keep receive and transmit together.
++Your saved modes stay unchanged. When automatic mode selection is on, a
++FreeDV spot without a sideband uses USB. A spot marked RADEV2 selects
++RADE2. The spot's dial frequency stays as reported.
++
++### Listen with RADE Auto on desktop
++
++Choose **Mode > RADE Auto** at the station’s dial frequency. Open the
++**RADE** panel and set **Receive** and **Sideband** to **Auto** to listen
++for V1 or V2 on either side of that dial. To narrow the search, fix one
++choice. For example, **V1** with **Auto** checks both sidebands for V1.
++Auto needs an updated Core with V2 enabled. It does not scan other dials.
++
++**Searching** means the decoder is waiting for enough evidence to play
++speech. It can miss the first second or more, short calls or weak signals.
++If you know the mode, choose it directly in **Mode** to leave Auto.
++Changing the dial starts a fresh search. Auto is a listening choice for
++the current session and leaves saved modes intact.
++
++Check **Transmit** before replying. Entering Auto keeps your current
++RADE transmit mode. From a different mode it starts with **V2 USB**.
++If the panel says **TX differs**, choose **Match TX** while the signal
++is locked or select **Transmit** yourself. Neither action keys the radio
++or changes the dial. Reporter keeps the station’s selected transmit
++sideband and skips FreeDV reception reports for the opposite sideband.
++
++### Matching the dial and sideband
++
++For a RADE2 contact announced on **7.177 MHz**, start on **7.177 MHz USB**.
++The signal center is about 7.1785 MHz. A station on 7.177 MHz LSB occupies
++a different part of the band, centered near 7.1755 MHz. Match both the
++station's dial and its sideband. A sync indication alone can be misleading.
++
++### Listen in analog and return
++
++While receiving, choose **Analog** on the desktop RADE panel or **Mode > Monitor RADE in analog**. This switches the slice to SSB using its normal voice filter. The radio stays in receive until you choose to transmit. If this is your transmit slice, check its mode before pressing PTT.
++
++| Starting dial and mode | Analog check | Return |
++| --- | --- | --- |
++| 7.177 MHz RADE2-U | 7.180 MHz LSB | 7.177 MHz RADE2-U |
++| 7.177 MHz RADE-L | 7.177 MHz LSB | 7.177 MHz RADE-L |
++| 14.236 MHz RADE-U | 14.236 MHz USB | 14.236 MHz RADE-U |
++
++Use **Return** in the notification or **Mode > Return to …** to restore the digital dial, version, sideband and filter. Each slice has its own return point in this window. Tuning manually, choosing another mode or losing control clears it. Finish the check before closing the window.
++
++The [FreeDV operating convention](https://freedv.org/operating-convention-for-radev2/) uses the dial frequency. Below 10 MHz except on 60 meters, checking a USB contact in analog LSB adds 3 kHz to listen to the same part of the band. Leave that offset out when entering a digital calling frequency. Explicit LSB contacts stay on LSB.
++
++### Receive processing
++
++In all four RADE modes the Core temporarily bypasses noise reduction
++(including NNR), the spectral noise blanker (SNB) and automatic notch
++(ANF) on that slice. These filters would otherwise process the modem
++tones before voice decoding. The NR badge shows **NR OFF** while a saved
++noise reducer is bypassed. In the VFO flag’s **DSP** tab, **× NNR** clears
++the saved NNR choice without leaving RADE. You can also use **DSP > NR > Off**.
++If you leave the choice saved, it resumes when you leave RADE. Other slices
++and the shared NB1 and NB2 blankers keep their settings.
++
++### Check for the other RADE version
++
++In manual mode, if your decoder cannot lock, an updated Core checks short samples of the
++selected sideband for the other RADE version. The desktop **RADE** panel
++can offer **Try RADE V1** or **Try RADE V2** with an estimated SNR.
++Choose **Dismiss** to keep listening as you are. Choosing **Try** changes
++the slice’s mode for reception and any later transmission. It keeps the dial
++and sideband and does not key the radio. A suggestion can miss a short
++transmission and cannot tell you whether the other operator is using LSB.
++Check the sideband with the operator if speech sounds distorted.
++
+ RADE receive, modem synchronization and FreeDV Reporter service status are separate. A Reporter connection supplies station presence/messaging; it does not make a RADE slice synchronize or decode. You do not need the Reporter service connected to receive RADE audio.
+ 
+ For a receive session:
+@@ -57,15 +133,19 @@ What each meter needs to draw a trace, and what its message means:
+ 
+ On a remote desktop the waveforms come from the Core. They need a 2026.10.1 Core; an older Core shows "This Core does not support exact waveform observation." While the Core starts the feed, a remote meter reads "Waiting for the Core waveform source." or "Waiting for observed Core PCM". The phone app has no waveform meter in this version.
+ 
+-## Turn on the experimental RADE2 modes
++Both RADE versions use FreeDV’s updated speech encoder and decoder.
++RADE2 now tracks small differences between the transmitting and receiving
++sample clocks to help it recognize the end of a transmission. This works
++automatically on the Core. When operating remotely, update the Core as
++well as the desktop app to use the new decoder.
+ 
+-RADE2-U and RADE2-L are an experimental second version of RADE. They are off by default and do not appear in any mode list until you turn them on. Use RADE-U and RADE-L for everyday operation.
++## Use the experimental RADE2 modes
+ 
+-To turn them on, start the Core with the environment variable `NEREUS_ENABLE_RADE_V2` set to `1` (a value such as true or yes leaves them off). The Core is the NereusSDR desktop app when it runs the radio itself, or `nereusd` on a Core computer; set the variable where that program starts, then restart it. A remote desktop or a phone follows the Core: it shows the modes only when the Core has them on.
++The [upstream modem](https://github.com/freedv/rade_c/tree/aae32b90a8f24188bd64f94b04a4e13e54cc7383) considers V1 and V2 stable waveforms. NereusSDR’s RADE2-U and RADE2-L controls remain experimental. An updated desktop running its own Core and an updated headless Core both offer RADE2 by default. Match the version and sideband used by the other station. Choosing RADE2 does not change your saved RADE-U or RADE-L presets.
+ 
+-Once on:
++If RADE2 is missing on a remote desktop, iPhone or iPad, check the Core version first. An older Core may need an update. A station administrator can turn RADE2 off by setting `NEREUS_ENABLE_RADE_V2=0` where the Core starts and restarting it. Remove the override or set it to `1` and restart to restore both modes. Other nonnumeric values leave them off.
+ 
+-* **RADE2-U** and **RADE2-L** appear in the **Mode** menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltip reads "Experimental RADE v2 speech mode". On the iPhone and iPad app they appear in the **Modes** page with an asterisk, and a note says "* RADE2 modes are experimental."
++* **RADE2-U** and **RADE2-L** appear in the **Mode** menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltips identify both modes as experimental and explain which sideband to choose. On the iPhone and iPad app they appear in the **Modes** page with an asterisk, and a note says "* RADE2 modes are experimental."
+ * They use the same passband as RADE-U and RADE-L (RADE2-U is 650 to 2350 Hz, RADE2-L is -2350 to -650 Hz). Sync, SNR and Offset read as they do in RADE-U and RADE-L.
+ * They send and decode no callsign at the end of an over, so **Last RX** stays empty.
+ 
+@@ -89,7 +169,20 @@ On desktop, use **Band** at the bottom for All or a listed amateur band, then **
+ 
+ Use the **Show** menu to show or hide individual table columns. To filter a particular column, right-click its header or use **Filter > [column]**. Choose a comparison operator, enter a value in the column's displayed units, and inspect the reduced result list. Operators include greater/equal, greater, equal, not equal, less and less/equal. Reopen that column's filter menu and choose **Clear filter** to remove its condition. Several column filters can be active together. Use **Idle longer than** to hide stations older than 30 minutes, 1 hour or 2 hours, or choose **Never**. A hidden row is filtered from the list; it is not evidence that the station disconnected.
+ 
+-On desktop, double-click a row or use its context menu to inspect/tune/copy as offered. Select a row, enter **Frequency (MHz)** and press **Send QSY** to send a request to that station; the local radio also tunes to the entered frequency. On phone, tap a station row to tune the active slice to its reported frequency; tap its **(i)** button for the details sheet, where the displayed metrics and tune/copy/lookup actions are available. Choose **Ask to QSY** to select your slice's current frequency, the station's reported frequency, or **Type one** in MHz, then press **Send QSY**. The Core passes the request to the other station's software and tunes your radio too. It cannot make the other operator move. Check the radio's displayed frequency afterward. Sending a request does not force the other operator to move or establish a contact. Use **Open Website** to open the reporter website and **OK** to close the window.
++On desktop, hover over the frequency to check the reported sideband.
++Double-click a station while receiving in RADE or RADE2.
++Nereus follows the station's dial, reported sideband and declared transmit
++version (RADEV1 or RADEV2), even on the same dial. The confirmation shows
++which version was reported or kept. An unknown version or a receive-only
++station keeps your version. A missing sideband defaults to USB. If the Core
++cannot select V2, a move to V2 leaves the dial alone. In other modes
++only the dial changes. Check your transmit slice before pressing PTT.
++
++The Core reports the sideband of the listed receiver with its dial, including after reconnecting. With multiple RADE receivers, the first one in creation order supplies the station listing. Outgoing QSY requests share that sideband. Check it before inviting someone. A lock can appear as RADEV1 or RADEV2 with SNR and an empty callsign. Automatic end-of-over callsigns remain a V1 feature.
++
++An incoming QSY request on desktop shows the caller, dial and sideband. The invitation carries no version, so it keeps the RADE version on the selected slice. Choose **Change frequency** to follow it or **Cancel** to keep listening. The request expires after a minute. There is no automatic retune. An updated Core is needed for remote invitations. Reconnecting does not replay them.
++
++Select a row, enter **Frequency (MHz)** and press **Send QSY** to send a request to that station; the local radio also tunes to the entered frequency. On phone, tap a station row to tune the active slice to its reported frequency; tap its **(i)** button for the details sheet, where the displayed metrics and tune/copy/lookup actions are available. Choose **Ask to QSY** to select your slice's current frequency, the station's reported frequency, or **Type one** in MHz, then press **Send QSY**. The Core passes the request to the other station's software and tunes your radio too. It cannot make the other operator move. Check the radio's displayed frequency afterward. Sending a request does not force the other operator to move or establish a contact. Use **Open Website** to open the reporter website and **OK** to close the window.
+ 
+ ## Send or save a status message
+ 
+@@ -99,4 +192,4 @@ Check the service status after sending. If the message does not appear in statio
+ 
+ ## If the list or RADE status is empty
+ 
+-For an empty Reporter list, verify that the FreeDV Reporter tool/service is available and connected, then check the current band/exact-frequency and column filters, hidden columns, and idle timeout. Clear filters and choose **All** to restore the broadest view. For RADE, verify the slice is actually in RADE-U or RADE-L (or RADE2-U or RADE2-L when you have turned them on), the correct sideband is selected, and the Core reports the necessary codec/model readiness. The phone receive row is shown for the RADE modes: it reads the callsign or “RADE”, lock dot, SNR and signed offset when the Core sends sync status; an older Core shows a specific missing-status reason. On desktop, Profile and Reset vocoder are transmit-permission gated; the phone is a read-only receive row and does not expose those transmit controls. The FreeDV Reporter list is not a substitute for RADE Sync or Last RX, and Spot Hub's FreeDV source is a distinct view described in [chapter 16](16-spots-reporters.md).
++For an empty Reporter list, verify that the FreeDV Reporter tool/service is available and connected, then check the current band/exact-frequency and column filters, hidden columns, and idle timeout. Clear filters and choose **All** to restore the broadest view. For RADE, verify the slice is actually in RADE-U or RADE-L (or RADE2-U or RADE2-L when offered by the Core), the correct sideband is selected, and the Core reports the necessary codec/model readiness. The phone receive row is shown for the RADE modes: it reads the callsign or “RADE”, lock dot, SNR and signed offset when the Core sends sync status; an older Core shows a specific missing-status reason. On desktop, Profile and Reset vocoder are transmit-permission gated; the phone is a read-only receive row and does not expose those transmit controls. The FreeDV Reporter list is not a substitute for RADE Sync or Last RX, and Spot Hub's FreeDV source is a distinct view described in [chapter 16](16-spots-reporters.md).
 diff --git a/docs/manual/16-spots-reporters.md b/docs/manual/16-spots-reporters.md
 index 2f887b067..aa0cf6d29 100644
 --- a/docs/manual/16-spots-reporters.md
@@ -1727,7 +2510,7 @@ index 2f887b067..aa0cf6d29 100644
  **Tune slice A here** moves your slice there and closes the box. It is grayed while you transmit, when no radio is connected, and when the slice is already there. **Messages** opens the Roundtable panel on that frequency. The **⋯** button offers the same choices plus **Read reports**. Click the same thing again, select **×**, or press Escape to close the box. Clicking another tag switches the box to it. Clicking or dragging the band still tunes as usual and leaves the box open. You can look at a frequency while you are transmitting.
  
 diff --git a/docs/manual/17-hardware-antennas-calibration.md b/docs/manual/17-hardware-antennas-calibration.md
-index 8ccc79580..3b58085c2 100644
+index 8ccc79580..dc454e6bc 100644
 --- a/docs/manual/17-hardware-antennas-calibration.md
 +++ b/docs/manual/17-hardware-antennas-calibration.md
 @@ -44,7 +44,58 @@ The purpose is to keep the ADC in a usable range for current band conditions. If
@@ -1798,7 +2581,7 @@ index 8ccc79580..3b58085c2 100644
 +
 +Open **Settings → Hardware Config → Calibration**. Enable **DIY voltage and current calibration** for Anvelina or a Red Pitaya override with external sensors. Red Pitaya uses E2 pin 15 (AI2) for voltage and E2 pin 16 (AI3) for current. With a Hermes through ANAN‑200D model override, the panel shows J16 pin 12 for voltage and J16 pin 11 for current.
 +
-+The DIY section appears after selecting Hermes through ANAN-200D, Red Pitaya or Anvelina in **Edit Radio**. With **Auto-detect**, the DIY section is hidden. The ANAN Multi Meter offers the voltage and current scales for these manual model selections. The status bar shows reported PA voltage and current under **PA**. On a G2E with an inactive PA voltage input, **PSU** shows the separate supply voltage by itself.
++The DIY section appears after selecting Hermes through ANAN-200D, Red Pitaya or Anvelina in **Edit Radio**. With **Auto-detect**, the DIY section is hidden. The ANAN Multi Meter offers the voltage and current scales for these manual model selections. The status bar shows reported PA voltage and current under **PA**. On a G2E with an inactive PA voltage input, **PSU** shows the separate supply voltage by itself. The default ANAN Multi Meter voltage needle follows that same supply reading. Its dial and readout show **PSU** until PA voltage returns. The meter clears the old peak when it changes sensors. Custom voltage bindings keep their own source.
 +
  ## Configure PA drive interpretation and read telemetry
  
@@ -1952,6 +2735,19 @@ index e2fc886ba..fbfae6186 100644
      destination = site_out/routes[p.resolve()] if args.website else out/('index.html' if p.name=='README.md' else p.stem+'.html')
      destination.parent.mkdir(parents=True, exist_ok=True)
      destination.write_text(page)
+diff --git a/docs/manual/coverage.md b/docs/manual/coverage.md
+index 0dee06786..d6ae2db82 100644
+--- a/docs/manual/coverage.md
++++ b/docs/manual/coverage.md
+@@ -77,7 +77,7 @@ Scoped correction review completed at `d1608a3de75e5c307187966110f2e51e8ecb0d17`
+ | C051 | Setup > Audio > TCI | [9](09-tools.md) | **Covered in source draft**: [Configure TCI audio](09-tools.md#configure-tci-audio). |
+ | C052 | Client Chain applet | [2](02-desktop-window.md), [9](09-tools.md), [19](19-amplifiers-tuners.md) | **Covered in source draft**: [Inspect the desktop TCI client chain](09-tools.md#inspect-the-desktop-tci-client-chain). |
+ | C053 | VFO DIG / RTTY controls; phone Modes > DIG / RTTY | [3](03-receive.md), [9](09-tools.md) | **Covered in source draft**: [Set DIG and RTTY offsets](09-tools.md#set-dig-and-rtty-offsets). |
+-| C054 | Mode > RADE-U/RADE-L (and RADE2-U/RADE2-L when turned on); RADE applet / flag; Microphone waveform and Decoded speech waveform meters | [15](15-rade-freedv.md), [10](10-customize.md) | **Covered in source draft**: [Receive with RADE](15-rade-freedv.md#receive-with-rade); [Watch the RADE audio in a container](15-rade-freedv.md#watch-the-rade-audio-in-a-container); [Turn on the experimental RADE2 modes](15-rade-freedv.md#turn-on-the-experimental-rade2-modes). |
++| C054 | Mode > RADE-U/RADE-L (and RADE2-U/RADE2-L when supported by the Core); RADE applet / flag; Microphone waveform and Decoded speech waveform meters | [15](15-rade-freedv.md), [10](10-customize.md) | **Covered in source draft**: [Receive with RADE](15-rade-freedv.md#receive-with-rade); [Watch the RADE audio in a container](15-rade-freedv.md#watch-the-rade-audio-in-a-container); [Use the experimental RADE2 modes](15-rade-freedv.md#use-the-experimental-rade2-modes). |
+ | C055 | Tools > FreeDV Reporter; Spot Hub FreeDV source | [15](15-rade-freedv.md), [16](16-spots-reporters.md) | **Covered in source draft**: [Open FreeDV Reporter](15-rade-freedv.md#open-freedv-reporter); [Connect the source that supplies the spot](16-spots-reporters.md#connect-the-source-that-supplies-the-spot). Phone Spot Hub FreeDV is supported; phone WSJT-X/SpotCollector listeners remain unavailable. |
+ | C056 | Tools > Spot Hub > operator identity | [16](16-spots-reporters.md) | **Covered in source draft**: [Set the identity before connecting](16-spots-reporters.md#set-the-identity-before-connecting). |
+ | C057 | Spot Hub DX Cluster | [16](16-spots-reporters.md) | **Covered in source draft**: [Connect the source that supplies the spot](16-spots-reporters.md#connect-the-source-that-supplies-the-spot). |
 diff --git a/docs/manual/images/README.md b/docs/manual/images/README.md
 index 569588a52..f812e0293 100644
 --- a/docs/manual/images/README.md

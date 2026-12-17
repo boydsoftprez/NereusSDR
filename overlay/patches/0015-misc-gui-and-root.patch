@@ -1,3 +1,16 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ea420329e..878010cad 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -169,7 +169,7 @@ First launch generates FFTW wisdom (~15 min), cached in `~/.config/NereusSDR/`.
+   (github.com/TAPR/OpenHPSDR-Firmware, pinned), `../Longpath/`
+   (github.com/oe5sos/Longpath, a GPL-3 NereusSDR fork, pinned `bb9f675c`, v0.8.2-6).
+ * Vendored: `third_party/wdsp/` (WDSP 2.10, TAPR b02d5bac), `third_party/rade/` (rade_c
+-  c8a3dc1, BSD-2), `third_party/r8brain/` (MIT resampler), `third_party/fftw3/`
++  aae32b9, BSD-2), `third_party/r8brain/` (MIT resampler), `third_party/fftw3/`
+   (Windows DLL).
+ * Version: `CMakeLists.txt`. Phase status, release history, plan index:
+   [docs/development/project-status.md](docs/development/project-status.md),
 diff --git a/ios/NereusApp/App/AppModel.swift b/ios/NereusApp/App/AppModel.swift
 index 7c5ad2547..1944a5019 100644
 --- a/ios/NereusApp/App/AppModel.swift
@@ -4778,6 +4791,414 @@ index 0c95760fc..4a1c14c56 100644
      }
  }
  
+diff --git a/src/gui/FreeDVReporterDialog.cpp b/src/gui/FreeDVReporterDialog.cpp
+index 729e76571..b084084ce 100644
+--- a/src/gui/FreeDVReporterDialog.cpp
++++ b/src/gui/FreeDVReporterDialog.cpp
+@@ -38,6 +38,9 @@
+ // ==========================================================================
+ //
+ // Modification history (NereusSDR):
++//   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
++//   2026-12-17 - Follow a Reporter's sideband when tuning a RADE slice.
++//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+ //   2026-11-30: Lookup on QRZ asks the window's QRZ container
+ //               (setQrzLookup); without one it opens the call's QRZ page.
+ //               Brian Sutton (W4KZO), AI-assisted via xAI Grok. History
+@@ -119,6 +122,8 @@
+ #include "models/Band.h"
+ #include "models/FreeDVStationModel.h"
+ #include "models/OrderKeepingProxyModel.h"
++#include "models/RadioModel.h"
++#include "models/SliceModel.h"
+ 
+ #include <QAbstractTableModel>
+ #include <QAction>
+@@ -137,6 +142,7 @@
+ #include <QLineEdit>
+ #include <QLocale>
+ #include <QMenu>
++#include <QMessageBox>
+ #include <QMenuBar>
+ #include <QModelIndex>
+ #include <QPainter>
+@@ -352,6 +358,14 @@ public:
+                 default:            return data(index, Qt::DisplayRole);
+             }
+         }
++        // freedv-gui src/gui/dialogs/freedv_reporter.cpp:2147-2160 [@810f8ae].
++        if (role == Qt::ToolTipRole && index.column() == kFrequencyCol && s.frequencyHz) {
++            return s.sideband.isEmpty() ? tr("No sideband reported") : tr("Reported %1").arg(s.sideband);
++        }
++        if (role == Qt::UserRole + 1 && index.column() == kFrequencyCol) {
++            // Read dial and sideband from the same row through both proxies.
++            return s.sideband;
++        }
+         if (role == Qt::UserRole) {
+             // G2: per-row sid lookup for the bottom-bar QSY button.
+             return s.sid;
+@@ -1008,7 +1022,7 @@ void FreeDVReporterDialog::buildUi() {
+     connect(m_table, &QWidget::customContextMenuRequested,
+             this, &FreeDVReporterDialog::onRowContextMenuRequested);
+ 
+-    // G3: double-click on a row emits tuneRequested(freqHz). From
++    // G3: double-click on a row tunes locally. From
+     //   freedv-gui freedv_reporter.cpp:1463-1477 [@77e793a]
+     //   (OnItemDoubleClick reads model->getFrequency and forwards to
+     //   rigFrequencyController->setFrequency).
+@@ -1119,6 +1133,19 @@ void FreeDVReporterDialog::buildUi() {
+ 
+     outer->addWidget(m_table, 1);
+ 
++    // Keep the result in the foreground Reporter window, including when
++    // the new dial changes which rows are visible in the frequency filter.
++    m_stationTuneResult = new QLabel(this);
++    m_stationTuneResult->setObjectName(QStringLiteral("freedvStationTuneResult"));
++    m_stationTuneResult->setTextFormat(Qt::PlainText);
++    m_stationTuneResult->setWordWrap(true);
++    m_stationTuneResult->setMargin(4);
++    m_stationTuneResult->hide();
++    outer->addWidget(m_stationTuneResult);
++    m_stationTuneTimer = new QTimer(this);
++    m_stationTuneTimer->setSingleShot(true);
++    connect(m_stationTuneTimer, &QTimer::timeout, m_stationTuneResult, &QWidget::hide);
++
+     // Bottom bar built by buildBottomBar(); the test seam findChild<>()
+     // resolves widgets by objectName().
+     buildBottomBar();
+@@ -2148,9 +2175,153 @@ void FreeDVReporterDialog::onRowDoubleClicked(const QModelIndex& proxyIdx) {
+     }
+     // From freedv-gui freedv_reporter.cpp:1463-1477 [@77e793a]
+     //   (OnItemDoubleClick -> rigFrequencyController->setFrequency).
+-    //   NereusSDR emits tuneRequested instead of QSY broadcast - the
+-    //   task spec calls out that double-click is a local tune only.
+-    emit tuneRequested(freqHz);
++    // A row activation is always local. It never sends a QSY request.
++    if (!m_stationSlice) {
++        emit tuneRequested(freqHz);
++        return;
++    }
++    const QPointer<FreeDVReporterDialog> self(this);
++    // FreeDV backend FreeDVReporter.cpp:555-589,799-815 [@e78628c].
++    // Use the selected session's TX declaration, never its last RX report.
++    const QString sid = freqIdx.data(Qt::UserRole).toString();
++    const FreeDVStation station = m_stationModel ? m_stationModel->stationBySid(sid) : FreeDVStation{};
++    const bool current = !sid.isEmpty() && station.sid == sid && station.frequencyHz == freqHz
++        && station.sideband == freqIdx.data(Qt::UserRole + 1).toString()
++        && station.txMode == freqIdx.siblingAtColumn(kTxModeCol).data().toString();
++    const QString result = current
++        ? tuneStation(this, m_stationSlice, freqHz, station.sideband, station.rxOnly ? QString{} : station.txMode)
++        : tr("This FreeDV report changed or expired. Select a current row and try again.");
++    if (self) {
++        m_stationTuneResult->setText(result);
++        m_stationTuneResult->show();
++        m_stationTuneTimer->start(6000);
++    }
++}
++
++// FreeDV GUI src/main.cpp:4827-4925 [@810f8ae] asks before moving.
++// One nonmodal invitation, tied to the slice where it arrived.
++void FreeDVReporterDialog::offerQsy(QWidget* window, SliceProvider provider, const QString& callsign,
++                                   quint64 hz, const QString& message, const QString& sideband,
++                                   std::function<void(const QString&)> feedback)
++{
++    const QPointer<SliceModel> slice = provider();
++    if (!window || !slice || slice->isReadOnlyListener() || callsign.isEmpty() || !hz) {
++        return;
++    }
++    const QString name = QStringLiteral("freedvIncomingQsy");
++    if (window->findChild<QMessageBox*>(name)) { return; }
++    const DSPMode mode = slice->dspMode();
++    const double dial = slice->frequency();
++    QString detail = !isRadeDspMode(mode) ? tr("Keep the current mode")
++        : sideband == QStringLiteral("LSB") ? tr("Reported LSB")
++        : sideband == QStringLiteral("USB") ? tr("Reported USB")
++        : tr("No sideband reported, using USB");
++    // FreeDV backend FreeDVReporter.cpp:109-125 [@e78628c]. A QSY
++    // request has neither a waveform nor a session ID to look one up.
++    if (isRadeDspMode(mode)) {
++        detail += isRade2DspMode(mode) ? tr(". No version sent. Keeping RADE V2.")
++                                      : tr(". No version sent. Keeping RADE V1.");
++    }
++    auto* prompt = new QMessageBox(window);
++    prompt->setObjectName(name);
++    prompt->setAttribute(Qt::WA_DeleteOnClose);
++    prompt->setWindowTitle(tr("FreeDV Reporter"));
++    prompt->setTextFormat(Qt::PlainText);
++    prompt->setText(tr("%1 requests a move to %2 MHz on slice %3.").arg(
++        callsign, QString::number(hz / 1e6, 'f', 6), QString(slice->sliceLetter())));
++    prompt->setInformativeText(message.isEmpty() ? detail : detail + QStringLiteral("\n") + message);
++    auto* tune = prompt->addButton(tr("Change frequency"), QMessageBox::AcceptRole);
++    prompt->setDefaultButton(prompt->addButton(QMessageBox::Cancel));
++    prompt->setWindowModality(Qt::NonModal);
++    connect(prompt, &QMessageBox::buttonClicked, window, [=](QAbstractButton* button) {
++        if (button != tune) { return; }
++        if (!slice || provider() != slice || slice->frequency() != dial || slice->dspMode() != mode) {
++            feedback(tr("The slice changed. The request expired."));
++            return;
++        }
++        const QPointer<QWidget> alive(window);
++        const QString result = tuneStation(window, provider, hz, sideband);
++        if (alive) { feedback(result); }
++    });
++    connect(slice, &QObject::destroyed, prompt, &QMessageBox::reject);
++    connect(slice, &SliceModel::readOnlyListenerChanged, prompt, &QMessageBox::reject);
++    constexpr int kInvitationMs = 60'000;
++    QTimer::singleShot(kInvitationMs, prompt, &QMessageBox::reject);
++    prompt->show();
++}
++
++QString FreeDVReporterDialog::tuneStation(QObject* owner, const SliceProvider& provider,
++                                          quint64 freqHz, const QString& reportedSideband,
++                                          const QString& txMode)
++{
++    // See freedv/freedv-gui src/gui/dialogs/freedv_reporter.cpp:1759-1784
++    // [@810f8ae]. Only follow a station's mode from a RADE slice.
++    // A missing sideband uses USB on all bands
++    // (USER_MANUAL.md:314 [@810f8ae]). Keep the reported dial unchanged.
++    const QPointer<SliceModel> slice = provider();
++    auto* radio = slice ? qobject_cast<RadioModel*>(slice->parent()) : nullptr;
++    if (!radio) {
++        return tr("Select an active slice to tune.");
++    }
++    if (slice->isReadOnlyListener()) {
++        return tr("Take control of this slice to tune.");
++    }
++    if (radio->isTransmitting()) {
++        return tr("Wait until the radio is receiving to tune.");
++    }
++    const DSPMode before = slice->dspMode();
++    const bool reportedV1 = txMode == QStringLiteral("RADEV1");
++    const bool reportedV2 = txMode == QStringLiteral("RADEV2");
++    const bool v2 = isRadeDspMode(before) && (reportedV2 || (!reportedV1 && isRade2DspMode(before)));
++    const bool needsV2 = isRade2DspMode(before) || v2;
++    if (needsV2 && !radio->radeV2Enabled()) {
++        return tr("This Core does not offer RADE2.");
++    }
++    const QPointer<QObject> self(owner);
++    const double dial = static_cast<double>(freqHz);
++    if (!qFuzzyCompare(slice->frequency(), dial)) {
++        if (slice->locked()) {
++            return tr("Unlock the slice to tune.");
++        }
++        const QString refusal = radio->retuneRefusalFor(slice, dial);
++        if (!refusal.isEmpty()) {
++            return refusal;
++        }
++        slice->setFrequency(dial);
++    }
++    if (!self || !slice || !qFuzzyCompare(slice->frequency(), dial)) {
++        return tr("Could not tune to the reported frequency.");
++    }
++    const QString frequency = tr("%1 MHz").arg(dial / 1.0e6, 0, 'f', 6);
++    if (!isRadeDspMode(before)) {
++        return tr("%1 · Frequency only").arg(frequency);
++    }
++    // A frequency change can synchronously change ownership or start TX.
++    if (provider() != slice || slice->isReadOnlyListener() || radio->isTransmitting()
++        || (needsV2 && !radio->radeV2Enabled()) || slice->dspMode() != before) {
++        return tr("%1 · Mode change skipped").arg(frequency);
++    }
++    const bool lower = reportedSideband == QLatin1String("LSB");
++    const DSPMode target = v2 ? (lower ? DSPMode::RADE2_L : DSPMode::RADE2_U)
++                              : (lower ? DSPMode::RADE_L : DSPMode::RADE_U);
++    if (slice->locked() && (before != target || slice->radeReceivePolicy())) {
++        return tr("Unlock the slice to tune.");
++    }
++    if (before != target) {
++        slice->setDspMode(target);
++    } else if (slice->radeReceivePolicy()) {
++        // Explicitly following a Reporter row also selects its receive mode.
++        slice->setRadeReceivePolicy(0);
++    }
++    if (!self || !slice || slice->dspMode() != target || slice->radeReceivePolicy()) {
++        return tr("%1 · Could not select the requested mode").arg(frequency);
++    }
++    const QString reason = lower || reportedSideband == QLatin1String("USB")
++        ? tr("Reported %1").arg(reportedSideband) : tr("No sideband reported, using USB");
++    const QString version = v2 ? tr("RADE V2") : tr("RADE V1");
++    const QString source = reportedV1 || reportedV2 ? tr("Reported %1").arg(version)
++                                                     : tr("Kept %1").arg(version);
++    return tr("%1 · %2 · %3").arg(frequency, source, reason);
+ }
+ 
+ void FreeDVReporterDialog::onIdleSweepTick() {
+diff --git a/src/gui/FreeDVReporterDialog.h b/src/gui/FreeDVReporterDialog.h
+index 411ec1604..080b1305d 100644
+--- a/src/gui/FreeDVReporterDialog.h
++++ b/src/gui/FreeDVReporterDialog.h
+@@ -49,6 +49,9 @@
+ // ==========================================================================
+ //
+ // Modification history (NereusSDR):
++//   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
++//   2026-12-17 - Follow a Reporter's sideband when tuning a RADE slice.
++//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+ //   2026-11-30: setQrzLookup, the window's QRZ container for Lookup on QRZ.
+ //               Brian Sutton (W4KZO), AI-assisted via xAI Grok. History
+ //               line added in review by J.J. Boyd (KG4VCF), AI-assisted via
+@@ -200,6 +203,7 @@ class QActionGroup;
+ class QComboBox;
+ class QHBoxLayout;
+ class QItemSelection;
++class QLabel;
+ class QLineEdit;
+ class QMenu;
+ class QMenuBar;
+@@ -220,6 +224,7 @@ class FreeDVReporterBandFilterProxy;
+ class FreeDVReporterColumnFilterProxy;
+ class FreeDVReporterRowHighlightDelegate;
+ class FreeDVStationModel;
++class SliceModel;
+ struct FreeDVStation;
+ 
+ // Column index constants ported verbatim from
+@@ -289,6 +294,18 @@ public:
+     // Called from RadioModel when slice.frequencyChanged fires.
+     void setActiveFrequency(quint64 freqHz);
+ 
++    using SliceProvider = std::function<SliceModel*()>;
++    static void offerQsy(QWidget* window, SliceProvider provider, const QString& callsign,
++                         quint64 hz, const QString& message, const QString& sideband,
++                         std::function<void(const QString&)> feedback);
++
++    // Resolve the window's own active slice at double-click time. Without
++    // a provider, standalone dialogs retain the original frequency signal.
++    void setStationSliceProvider(std::function<SliceModel*()> provider)
++    {
++        m_stationSlice = std::move(provider);
++    }
++
+     // iPhone plan Task 22 / parity Task 20: whether Send QSY, Send and
+     // Clear can reach FreeDV Reporter (a remote window's Core). While false
+     // they are disabled with `reason` as their tooltip.
+@@ -331,9 +348,7 @@ signals:
+     //   remote message per upstream.
+     void messageSendRequested(const QString& text);
+ 
+-    // G2: Optional - emitted when user double-clicks a row or hits
+-    //   Send QSY so MainWindow can tune the active slice to the
+-    //   target freq. Same shape as SpotHubDialog::tuneRequested.
++    // Plain frequency tune for Send QSY and standalone frequency-only dialogs.
+     void tuneRequested(quint64 freqHz);
+ 
+ private slots:
+@@ -365,6 +380,12 @@ private slots:
+     void onIdleSweepTick();
+ 
+ private:
++    static QString tuneStation(QObject* owner, const SliceProvider& provider,
++                               quint64 freqHz, const QString& reportedSideband,
++                               const QString& txMode = {});
++    std::function<SliceModel*()> m_stationSlice;
++    QLabel* m_stationTuneResult{nullptr};
++    QTimer* m_stationTuneTimer{nullptr};
+     std::function<void(const QString&)> m_qrzLookup;
+     void buildUi();
+     void buildBottomBar();
+diff --git a/src/gui/GuiApplication.cpp b/src/gui/GuiApplication.cpp
+index fe43f36a1..f1a82e938 100644
+--- a/src/gui/GuiApplication.cpp
++++ b/src/gui/GuiApplication.cpp
+@@ -1,5 +1,7 @@
+ // no-port-check: NereusSDR-original application shutdown boundary.
+ // Modification history (NereusSDR):
++//   2026-12-14 - Attribute long GUI events to CPU, nested work and waits.
++//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+ //   2026-10-04 — J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+ //   2026-10-22 - J.J. Boyd (KG4VCF), AI-assisted via Claude Code: a
+ //                 main-thread stall trace (slow event deliveries and a
+@@ -28,6 +30,9 @@
+ #include <QThread>
+ #include <algorithm>
+ #include <QTime>
++#ifdef Q_OS_MAC
++#include <time.h>
++#endif
+ #include <QTimer>
+ 
+ namespace NereusSDR {
+@@ -80,6 +85,7 @@ GuiApplication::GuiApplication(int& argc, char** argv)
+ 
+     // Read once: the main-thread stall trace (diagnostics only).
+     m_traceMainStalls = qEnvironmentVariableIntValue("NEREUS_TRACE_MAIN_STALLS") == 1;
++    m_traceQueue = m_traceMainStalls && !qEnvironmentVariableIsEmpty("NEREUS_CAPTURE_QUEUE");
+     if (m_traceMainStalls) {
+         // Catches stalls that never pass through notify (macOS run-loop
+         // observers, Core Animation commits): the timer fires late.
+@@ -168,6 +174,14 @@ bool GuiApplication::notifyTraced(QObject* receiver, QEvent* event)
+         m_paintNestedNs = 0;
+     }
+ 
++    // Keep a running sum of directly nested deliveries. A slow outer
++    // UpdateRequest may include hundreds of fast child paints.
++    const qint64 outerNs = m_nestedDeliveryNs;
++    m_nestedDeliveryNs = 0;
++#ifdef Q_OS_MAC
++    const bool measureCpu = m_traceQueue && (m_stallDepth == 0 || type == QEvent::UpdateRequest);
++    const auto cpuStart = measureCpu ? clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) : 0;
++#endif
+     int depth = 0;
+     bool result = false;
+     qint64 elapsedNs = 0;
+@@ -180,6 +194,8 @@ bool GuiApplication::notifyTraced(QObject* receiver, QEvent* event)
+         elapsedNs = clock.nsecsElapsed();
+     }
+ 
++    const qint64 nestedNs = m_nestedDeliveryNs;
++    m_nestedDeliveryNs = depth > 1 ? outerNs + elapsedNs : 0;
+     if (timePaint) {
+         PaintRateTally& tally = m_paintTallies[className];
+         ++tally.paints;
+@@ -214,7 +230,8 @@ bool GuiApplication::notifyTraced(QObject* receiver, QEvent* event)
+         }
+     }
+ 
+-    if (!m_traceMainStalls || elapsedNs < kMainStallLogNs) {
++    constexpr qint64 kQueueStallNs = 35'000'000;
++    if (!m_traceMainStalls || elapsedNs < (m_traceQueue ? kQueueStallNs : kMainStallLogNs)) {
+         return result;
+     }
+ 
+@@ -238,6 +255,15 @@ bool GuiApplication::notifyTraced(QObject* receiver, QEvent* event)
+     if (timerInterval >= 0) {
+         line += QStringLiteral(" interval=%1").arg(timerInterval);
+     }
++    if (m_traceQueue) {
++        line += QStringLiteral(" nestedMs=%1").arg(nestedNs / 1e6, 0, 'f', 1);
++    }
++#ifdef Q_OS_MAC
++    if (measureCpu) {
++        line += QStringLiteral(" cpuMs=%1")
++            .arg((clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpuStart) / 1e6, 0, 'f', 1);
++    }
++#endif
+     logStallTraceLine(line);
+     return result;
+ }
+@@ -247,7 +273,8 @@ void GuiApplication::onStallHeartbeat()
+     const qint64 sinceLastNs = m_stallHeartbeatClock.nsecsElapsed();
+     m_stallHeartbeatClock.restart();
+     const qint64 lateNs = sinceLastNs - qint64(kStallHeartbeatMs) * 1'000'000;
+-    if (lateNs >= kStallHeartbeatLateNs) {
++    constexpr qint64 kQueueLateNs = 40'000'000;
++    if (lateNs >= (m_traceQueue ? kQueueLateNs : kStallHeartbeatLateNs)) {
+         logStallTraceLine(QStringLiteral("MAIN_LATE late=%1 wall=%2")
+             .arg(lateNs / 1e6, 0, 'f', 1)
+             .arg(stallWallTime()));
+diff --git a/src/gui/GuiApplication.h b/src/gui/GuiApplication.h
+index 99cfa7edb..a9a4fa313 100644
+--- a/src/gui/GuiApplication.h
++++ b/src/gui/GuiApplication.h
+@@ -83,6 +83,8 @@ private:
+     // Either trace on: notify takes the traced path.
+     bool m_traceNotify = false;
+     bool m_traceMainStalls = false;
++    bool m_traceQueue = false;
++    qint64 m_nestedDeliveryNs = 0;
+     bool m_tracePaintRates = false;
+     // Keyed by the metaobject's static class name.
+     QHash<const char*, PaintRateTally> m_paintTallies;
 diff --git a/src/gui/GuiConnectionController.cpp b/src/gui/GuiConnectionController.cpp
 index be83110b3..48c0b7463 100644
 --- a/src/gui/GuiConnectionController.cpp
@@ -6716,11 +7137,295 @@ index 2f61155b5..e3e045ab7 100644
      QLabel* m_feedback;
      QLabel* m_quality;
      QLabel* m_activity;
+diff --git a/src/gui/RadeAnalogMonitor.h b/src/gui/RadeAnalogMonitor.h
+new file mode 100644
+index 000000000..d0fff188c
+--- /dev/null
++++ b/src/gui/RadeAnalogMonitor.h
+@@ -0,0 +1,121 @@
++#pragma once
++
++// no-port-check: original NereusSDR desktop slice control.
++// Modification history (NereusSDR):
++//   2026-12-17 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
++
++#include "models/BandDefaults.h"
++#include "models/RadioModel.h"
++#include "models/SliceModel.h"
++#include <QPointer>
++
++namespace NereusSDR {
++
++// The window owns one temporary return point per slice. Manual tuning,
++// mode selection or losing control retires it. Never store it in a profile.
++class RadeAnalogMonitor final : public QObject {
++public:
++    using QObject::QObject;
++
++    bool monitoring(SliceModel* slice) const { return m_saved.contains(slice); }
++
++    QString label(SliceModel* slice) const
++    {
++        if (!monitoring(slice)) { return tr("Monitor RADE in analog"); }
++        const State saved = m_saved.value(slice);
++        return tr("Return to %1 at %2 MHz").arg(SliceModel::modeName(saved.mode),
++                                               QString::number(saved.hz / 1e6, 'f', 6));
++    }
++
++    QString toggle(SliceModel* target)
++    {
++        QPointer<SliceModel> slice(target);
++        auto* radio = slice ? qobject_cast<RadioModel*>(slice->parent()) : nullptr;
++        if (!radio || slice->isReadOnlyListener()) { return tr("Select a slice you control."); }
++        if (radio->isTransmitting()) { return tr("Wait until the radio is receiving."); }
++        if (slice->locked()) { return tr("Unlock the slice first."); }
++        const bool back = monitoring(slice);
++        const DSPMode before = slice->dspMode();
++        const double dial = slice->frequency();
++        const State digital = back ? m_saved.value(slice)
++            : State{before, dial, slice->filterLow(), slice->filterHigh(), slice->radeReceivePolicy()};
++        if (!isRadeDspMode(digital.mode)) { return tr("Select RADE or RADE2 first."); }
++        if (isRade2DspMode(digital.mode) && !radio->radeV2Enabled()) {
++            return tr("This Core does not offer RADE2.");
++        }
++
++        // freedv.org/operating-convention-for-radev2/ and freedv-gui
++        // src/ongui.cpp:2017-2034 [@810f8ae]. Keep explicit LSB contacts
++        // lower. Restore the saved dial instead of calculating it again.
++        constexpr double kAnalogBoundaryHz = 10'000'000.0;
++        constexpr double kSidebandShiftHz = 3'000.0;
++        const Band band = BandDefaults::bandGridBandFromFrequency(digital.hz);
++        const DSPMode detected = SliceModel::modeFromName(slice->radeDetectedMode());
++        const DSPMode receive = digital.policy && isRadeDspMode(detected) ? detected : digital.mode;
++        const bool lower = isRadeLowerDspMode(receive)
++            || (digital.hz < kAnalogBoundaryHz && band != Band::Band60m);
++        const DSPMode mode = back ? digital.mode : (lower ? DSPMode::LSB : DSPMode::USB);
++        const double hz = digital.hz + (!back && lower && isRadeUpperDspMode(receive)
++            ? kSidebandShiftHz : 0.0);
++        if (hz != dial) {
++            if (BandDefaults::bandGridBandFromFrequency(hz) != band) {
++                return tr("The analog shift would cross a band boundary.");
++            }
++            const QString refusal = radio->retuneRefusalFor(slice, hz);
++            if (!refusal.isEmpty()) { return refusal; }
++            m_returning = back ? target : nullptr;
++            slice->setFrequency(hz);
++            m_returning.clear();
++            if (!slice || slice->frequency() != hz) {
++                if (slice && slice->dspMode() == before && !radio->isTransmitting()
++                    && !slice->isReadOnlyListener()) {
++                    slice->setFrequency(dial);
++                }
++                return tr("The dial could not reach the requested frequency.");
++            }
++        }
++        if (slice->dspMode() != before || radio->isTransmitting()
++            || slice->isReadOnlyListener() || slice->locked()) {
++            return tr("The slice changed during tuning. Check its mode and dial.");
++        }
++        slice->setDspMode(mode);
++        if (!slice || slice->dspMode() != mode || slice->frequency() != hz) {
++            return tr("The slice changed during tuning. Check its mode and dial.");
++        }
++        if (back) {
++            if (slice->filterLow() != digital.low || slice->filterHigh() != digital.high) {
++                slice->setFilter(digital.low, digital.high);
++            }
++            if (slice && digital.policy && radio->radeAutoAvailable() && slice->dspMode() == mode
++                && !radio->isTransmitting() && !slice->isReadOnlyListener() && !slice->locked()) {
++                slice->setRadeReceivePolicy(digital.policy);
++            }
++        } else {
++            m_saved.insert(target, digital);
++            auto* watch = new QObject(this);
++            const auto cancel = [this, target, watch] {
++                m_saved.remove(target);
++                disconnect(target, nullptr, watch, nullptr);
++                watch->deleteLater();
++            };
++            connect(slice, &QObject::destroyed, watch, cancel);
++            connect(slice, &SliceModel::frequencyChanged, watch, [this, target, hz, cancel](double value) {
++                if (value != hz && m_returning != target) { cancel(); }
++            });
++            connect(slice, &SliceModel::dspModeChanged, watch, [mode, cancel](DSPMode value) {
++                if (value != mode) { cancel(); }
++            });
++            connect(slice, &SliceModel::readOnlyListenerChanged, watch, [cancel](bool held) {
++                if (held) { cancel(); }
++            });
++        }
++        return {};
++    }
++
++private:
++    struct State { DSPMode mode{}; double hz{}; int low{}; int high{}; int policy{}; };
++    QHash<SliceModel*, State> m_saved;
++    QPointer<SliceModel> m_returning;
++};
++
++} // namespace NereusSDR
+diff --git a/src/gui/RadeModeHints.h b/src/gui/RadeModeHints.h
+new file mode 100644
+index 000000000..ddf067d12
+--- /dev/null
++++ b/src/gui/RadeModeHints.h
+@@ -0,0 +1,151 @@
++#pragma once
++
++// no-port-check: NereusSDR-original guidance for the desktop mode pickers.
++// Modification history (NereusSDR):
++//   2026-12-17 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
++
++#include "models/SliceModel.h"
++#include "models/RadioModel.h"
++#include <QPointer>
++#include "gui/QtCocoaAccessibleTableCache.h"
++
++#include <QComboBox>
++
++namespace NereusSDR {
++
++// freedv/freedv-gui USER_MANUAL.md:314 [@810f8ae]. USB is the starting
++// point on every band. Match LSB explicitly for existing contacts.
++inline QString radeModeHint(DSPMode mode)
++{
++    const QString sideband = isRadeUpperDspMode(mode)
++        ? QStringLiteral("USB is recommended on all bands.")
++        : QStringLiteral("Use LSB when the other operator uses LSB.");
++    return isRade2DspMode(mode) ? QStringLiteral("Experimental RADE v2 speech mode. ") + sideband
++                                : sideband;
++}
++
++// Only the picker labels change. The compact VFO, saved modes and CAT keep their keys.
++inline QString radePickerLabel(DSPMode mode)
++{
++    const QString version = isRade2DspMode(mode) ? QStringLiteral("RADE V2") : QStringLiteral("RADE V1");
++    return version + (isRadeUpperDspMode(mode) ? QStringLiteral(" (USB)") : QStringLiteral(" (LSB)"));
++}
++
++inline QString selectedModeKey(const QComboBox* combo)
++{
++    return combo->currentData().isValid() ? combo->currentData().toString() : combo->currentText();
++}
++
++inline int modePickerIndex(const QComboBox* combo, const QString& key)
++{
++    const int row = combo->findData(key);
++    return row >= 0 ? row : combo->findText(key);
++}
++
++// This key is strictly a picker action. It never goes to DSPMode, CAT or the radio.
++inline const QString kRadeAutoKey = QStringLiteral("RADE-AUTO");
++
++// Receive policy zero follows TX. Each subsequent group of three encodes
++// Auto, USB and LSB for the selected receive version (Auto, V1 or V2).
++struct RadeReceiveChoice {
++    int version{};
++    int sideband{};
++
++    int policy() const { return 1 + 3 * version + sideband; }
++
++    static RadeReceiveChoice from(const SliceModel* slice)
++    {
++        const int policy = slice->radeReceivePolicy();
++        if (policy >= 1 && policy <= 9) {
++            return {(policy - 1) / 3, (policy - 1) % 3};
++        }
++        return {isRade2DspMode(slice->dspMode()) ? 2 : 1,
++                isRadeUpperDspMode(slice->dspMode()) ? 1 : 2};
++    }
++};
++
++inline bool radeAutoActive(const SliceModel* slice)
++{
++    return slice && isRadeDspMode(slice->dspMode()) && slice->radeReceivePolicy() > 0;
++}
++
++inline QString radeCompactName(DSPMode mode)
++{
++    return (isRade2DspMode(mode) ? QStringLiteral("V2 ") : QStringLiteral("V1 "))
++        + (isRadeUpperDspMode(mode) ? QStringLiteral("USB") : QStringLiteral("LSB"));
++}
++
++inline QString radeReceiveStatus(const SliceModel* slice)
++{
++    const QString key = slice->radeDetectedMode();
++    const DSPMode mode = SliceModel::modeFromName(key);
++    if (!isRadeDspMode(mode) || SliceModel::modeName(mode) != key) {
++        return QObject::tr("Searching");
++    }
++    return QObject::tr("RX %1").arg(radeCompactName(mode));
++}
++
++inline bool canChangeRade(const RadioModel* model, const SliceModel* slice)
++{
++    return model && slice && !slice->locked() && !slice->isReadOnlyListener()
++        && !model->isTransmitting() && (model->ownsLocalDsp() || model->isConnected());
++}
++
++inline void selectRadeAuto(RadioModel* model, SliceModel* target)
++{
++    if (!canChangeRade(model, target) || !model->radeAutoAvailable()) {
++        return;
++    }
++    QPointer<SliceModel> slice(target);
++    if (!isRadeDspMode(slice->dspMode())) {
++        slice->setDspMode(DSPMode::RADE2_U);
++    }
++    if (slice && isRadeDspMode(slice->dspMode()) && canChangeRade(model, slice)) {
++        slice->setRadeReceivePolicy(RadeReceiveChoice{}.policy());
++    }
++}
++
++// Selecting even the same manual TX mode exits a separate receive policy.
++inline void selectManualMode(SliceModel* slice, DSPMode mode)
++{
++    if (radeAutoActive(slice) && slice->dspMode() == mode) {
++        slice->setRadeReceivePolicy(0);
++    } else {
++        slice->setDspMode(mode);
++    }
++}
++
++// Group USB choices first. Keep LSB accessible without a menu bar.
++// Call under a signal blocker on capability changes.
++inline void refreshRadeChoices(QComboBox* combo, bool enableV2, bool enableAuto)
++{
++    for (DSPMode mode : {DSPMode::RADE_U, DSPMode::RADE_L, DSPMode::RADE2_U, DSPMode::RADE2_L}) {
++        const QString key = SliceModel::modeName(mode);
++        const int row = combo->findData(key);
++        if (isRade2DspMode(mode) && !enableV2) {
++            if (row >= 0) {
++                resetItemsBeforeRowChange(combo);
++                combo->removeItem(row);
++            }
++        } else if (row < 0) {
++            const int position = mode == DSPMode::RADE2_U
++                ? combo->findData(SliceModel::modeName(DSPMode::RADE_L)) : combo->count();
++            resetItemsBeforeRowChange(combo);
++            combo->insertItem(position, radePickerLabel(mode), key);
++            combo->setItemData(position, radeModeHint(mode), Qt::ToolTipRole);
++        }
++    }
++    const int row = combo->findData(kRadeAutoKey);
++    if (enableAuto && row < 0) {
++        const int position = combo->findData(SliceModel::modeName(DSPMode::RADE_U));
++        resetItemsBeforeRowChange(combo);
++        combo->insertItem(position, QObject::tr("RADE Auto"), kRadeAutoKey);
++        combo->setItemData(position, QObject::tr("Search both versions and sidebands on receive. "
++                                               "Choose transmit separately in the RADE panel."), Qt::ToolTipRole);
++    } else if (!enableAuto && row >= 0) {
++        resetItemsBeforeRowChange(combo);
++        combo->removeItem(row);
++    }
++}
++
++} // namespace NereusSDR
 diff --git a/src/gui/RemoteMediaController.cpp b/src/gui/RemoteMediaController.cpp
-index c3229f9be..c8e304a4f 100644
+index c3229f9be..56d02ba9f 100644
 --- a/src/gui/RemoteMediaController.cpp
 +++ b/src/gui/RemoteMediaController.cpp
-@@ -1,11 +1,15 @@
+@@ -1,11 +1,22 @@
  // no-port-check: NereusSDR-original. Remote daemon R3 receive display wiring.
  // Modification history (NereusSDR):
 -//   2026-11-10: speaker RTP is delivered on the transport's playback thread
@@ -6729,6 +7434,13 @@ index c3229f9be..c8e304a4f 100644
 -//               the packets. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 -//   2026-11-15: the 2026-11-10 entry names its author, Brian Sutton (W4KZO).
 -//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
++//   2026-12-14 - Capture decoded RX display inputs before presentation.
++//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
++//   2026-12-14 - Hold the mini display's dBm range between subscription
++//                plans. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
++//   2026-12-14 - Keep pending display wakeups through packet bursts and
++//                measure mini presentation lateness. J.J. Boyd (KG4VCF),
++//                AI-assisted via OpenAI Codex.
 +//   2026-12-13 - Optional mini display cadence diagnostics.
 +//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 +//   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
@@ -6742,7 +7454,16 @@ index c3229f9be..c8e304a4f 100644
  //   2026-11-06: a display with no frame in its session moves nothing on a
  //               direct path during a speaker fault, so that path has no
  //               restart loop either. receiveDisplayForTest. J.J. Boyd
-@@ -497,7 +501,6 @@
+@@ -460,6 +471,8 @@
+ #include "core/session/media/DisplayCodec.h"
+ #include "core/session/media/AudioJitterBuffer.h"
+ #include "gui/RemoteDisplayPresenter.h"
++#include "gui/widgets/LongPathTrace.h"
++#include "core/session/media/LibDataChannelMediaTransport.h"
+ #include "core/session/media/DisplayBudget.h"
+ #include "core/session/media/RemoteIqCodec.h"
+ #include "core/session/media/WaveformCodec.h"
+@@ -497,7 +510,6 @@
  #include <deque>
  #include <limits>
  #include <map>
@@ -6750,7 +7471,7 @@ index c3229f9be..c8e304a4f 100644
  #include <mutex>
  #include <utility>
  
-@@ -1172,112 +1175,6 @@ QString allocationIdentity(const DisplayBudgetLimits& limits,
+@@ -1172,112 +1184,6 @@ QString allocationIdentity(const DisplayBudgetLimits& limits,
  }
  } // namespace
  
@@ -6863,7 +7584,7 @@ index c3229f9be..c8e304a4f 100644
  // R-R3-21: the display arrival gap reported is the largest of the last 10 s.
  constexpr qint64 kDisplayArrivalWindowNs = 10'000'000'000;
  
-@@ -1355,6 +1252,40 @@ struct RemoteMediaController::Private {
+@@ -1355,6 +1261,48 @@ struct RemoteMediaController::Private {
          // so its contexts ask for no keyframe. Kept for the binding's life.
          bool decodedV2 = false;
          QVector<float> lastMiniTrace;
@@ -6877,13 +7598,20 @@ index c3229f9be..c8e304a4f 100644
 +            qint64 maxSourceGap = 0;
 +            int frames = 0;
 +            int bursts = 0;
-+            void record(int sliceId, int fps, qint64 now, qint64 source)
++            qint64 maxLateNs = 0;
++            int mapped = 0;
++            void record(int sliceId, int fps, qint64 now, qint64 source,
++                        std::optional<qint64> mapNs)
 +            {
 +                constexpr qint64 kNsPerMs = 1'000'000;
 +                constexpr qint64 kWindowNs = 5'000 * kNsPerMs;
 +                if (start < 0) {
 +                    start = now;
 +                } else {
++                    if (mapNs) {
++                        ++mapped;
++                        maxLateNs = qMax(maxLateNs, now - (source + *mapNs));
++                    }
 +                    maxGap = qMax(maxGap, now - last);
 +                    maxSourceGap = qMax(maxSourceGap, source - producer);
 +                    if (now == last) { ++bursts; }
@@ -6893,7 +7621,8 @@ index c3229f9be..c8e304a4f 100644
 +                    qCInfo(lcRemoteMedia) << "Mini display slice" << sliceId << "target fps" << fps
 +                        << "fresh frames" << frames << "in ms" << (now - start) / kNsPerMs
 +                        << "coalesced" << bursts << "source max ms" << maxSourceGap / kNsPerMs
-+                        << "delivery max ms" << maxGap / kNsPerMs;
++                        << "delivery max ms" << maxGap / kNsPerMs
++                        << "mapped" << mapped << "present late max ms" << maxLateNs / kNsPerMs;
 +                    *this = {};
 +                    start = now;
 +                }
@@ -6904,7 +7633,53 @@ index c3229f9be..c8e304a4f 100644
          // R-DISP-RETUNE: the picture the Core says this binding's accepted
          // receive context continues (its pictureGeneration). The next
          // context carries on exactly when it states the same one. None from
-@@ -2020,11 +1951,6 @@ struct RemoteMediaController::Private {
+@@ -1619,9 +1567,9 @@ struct RemoteMediaController::Private {
+     };
+     QHash<const SpectrumWidget*, DbmWindowState> dbmWindows;
+     // R-DISP-HOLD: the mini display's held window, by slice. It follows the
+-    // same hold rule; it has no drag to wait out, so it is taken at once.
++    // same hold rule and takes a new range on the first planner tick.
+     // Forgotten when the slice's mini display is no longer wanted.
+-    mutable QHash<int, DbmWindow> miniDbmWindows;
++    QHash<int, DbmWindow> miniDbmWindows;
+ 
+     // Resolve the operator's requested view before both FFT sizing and
+     // normalized dBm settlement; a clipped answer is not a deeper zoom.
+@@ -1727,7 +1675,7 @@ struct RemoteMediaController::Private {
+         return client && client->capabilities().displayExtrasVersion >= 1;
+     }
+ 
+-    QJsonObject requestMini(SliceModel* slice) const
++    QJsonObject requestMini(SliceModel* slice, bool planRange = false)
+     {
+         if (!client || client->capabilities().miniDisplayVersion < 1 || !model
+             || !slice || slice->streamIndex() < 0 || slice->sampleRateHz() <= 0) { return {}; }
+@@ -1752,9 +1700,14 @@ struct RemoteMediaController::Private {
+             QString::number(ControlRanges::kDisplayFftWindowDefault)).toString().toInt(),
+             int(WindowFunction::Count) - 1);
+         SpectrumWidget* source = miniSettingsWidget(stack, slice->sliceIndex());
+-        const double binWidthHz = double(slice->sampleRateHz()) / size;
++        // Only the planner changes the requested range. A transient grid
++        // move between ticks must not invalidate packets or queued frames.
++        // All other inputs, including the receiver and detector, stay live.
+         DbmWindow dbm{-140.0, -40.0};
+-        if (source) {
++        if (!planRange) {
++            dbm = miniDbmWindows.value(slice->sliceIndex(), dbm);
++        } else if (source) {
++            const double binWidthHz = double(slice->sampleRateHz()) / size;
+             const auto held = miniDbmWindows.constFind(slice->sliceIndex());
+             dbm = heldDbmWindow(source, binWidthHz,
+                                 held == miniDbmWindows.cend()
+@@ -1904,6 +1857,7 @@ struct RemoteMediaController::Private {
+     DisplayDelayFollower displayDelay;
+     std::optional<qint64> lastAudioDelayNs;
+     QTimer* presentTimer = nullptr;
++    qint64 armedDisplayDueNs = 0; // meaningful only while presentTimer is active
+     RemoteDisplayTelemetry displayCounters;
+     // The pan's own entry in displayCounters.pans.
+     RemoteDisplayPanTelemetry& displayPanCounters(const Binding& binding)
+@@ -2020,11 +1974,6 @@ struct RemoteMediaController::Private {
      quint32 audioGeneration = 0;
      bool preparingAudio = false;
      bool audioEnabled = false;
@@ -6916,7 +7691,7 @@ index c3229f9be..c8e304a4f 100644
      bool audioRetryPending = false;
      // Only a retry scheduled for a Core MediaNotReady answer is superseded
      // by a later accepted context; speaker failure retries are independent.
-@@ -2313,12 +2239,6 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel*
+@@ -2313,12 +2262,6 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel*
          if (!d->client || !d->peer || !wanted || !d->lastAudio.isValid()) {
              return;
          }
@@ -6929,7 +7704,7 @@ index c3229f9be..c8e304a4f 100644
          // The tunnel counts only once ICE settled on it (a host pair on an
          // open network is not a slow path); the control heartbeat follows.
          // The ladder and the heartbeat count only media on the tunnel's own
-@@ -2421,9 +2341,6 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel*
+@@ -2421,9 +2364,6 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel*
              d->duplicatesDropped += d->dual->duplicatesDropped();
              d->dualTimer->stop();
          }
@@ -6939,7 +7714,7 @@ index c3229f9be..c8e304a4f 100644
      });
      d->establishTimer = new QTimer(this);
      d->establishTimer->setObjectName(QStringLiteral("remoteMediaEstablishTimer"));
-@@ -2528,7 +2445,6 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel*
+@@ -2528,7 +2468,6 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel*
              }
          }
          d->audioEnabled = false;
@@ -6947,7 +7722,7 @@ index c3229f9be..c8e304a4f 100644
          d->audio->stop();
          // 2026-11-06: a display can be frozen, or just resumed, as the fault
          // begins. With no fault nothing was judging it, so its wait starts now.
-@@ -2828,6 +2744,15 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel*
+@@ -2828,6 +2767,15 @@ RemoteMediaController::RemoteMediaController(StationClient* client, RadioModel*
                  this, &RemoteMediaController::refreshSubscriptions);
          connect(stack, &PanadapterStack::activePanChanged,
                  this, &RemoteMediaController::refreshSubscriptions);
@@ -6963,7 +7738,7 @@ index c3229f9be..c8e304a4f 100644
          connect(stack, &QObject::destroyed, this, [this] {
              d->stack = nullptr;
              QList<quint32> endpoints;
-@@ -4265,7 +4190,8 @@ void RemoteMediaController::refreshAudioStatus()
+@@ -4265,7 +4213,8 @@ void RemoteMediaController::refreshAudioStatus()
      status.chosenQuality = d->audioQualityChoice;
      status.saveDataUnavailableReason = audioQualityUnavailableReason(RemoteAudioQualityChoice::SaveData);
      status.losslessUnavailableReason = audioQualityUnavailableReason(RemoteAudioQualityChoice::Lossless);
@@ -6973,7 +7748,7 @@ index c3229f9be..c8e304a4f 100644
      if (transmit && transmit->acceptedMicSource() == RemoteMicSource::RadioMic) {
          status.microphoneFormat = QStringLiteral("Radio microphone at the Core (no microphone stream from this computer)");
      } else if (micLineOpen()) {
-@@ -4352,9 +4278,6 @@ void RemoteMediaController::setClarityRegistry(PanClarityRegistry* registry)
+@@ -4352,9 +4301,6 @@ void RemoteMediaController::setClarityRegistry(PanClarityRegistry* registry)
  
  void RemoteMediaController::stop()
  {
@@ -6983,7 +7758,7 @@ index c3229f9be..c8e304a4f 100644
      if (d->clarityRegistry) { d->clarityRegistry->invalidateRemoteSession(); }
      // iPhone app plan Task 29: a replacement under way and a peer still
      // draining go with the media session.
-@@ -4780,7 +4703,6 @@ bool RemoteMediaController::startReplacement(ReplaceKind kind, bool carriesFolde
+@@ -4780,7 +4726,6 @@ bool RemoteMediaController::startReplacement(ReplaceKind kind, bool carriesFolde
      d->replacementFallback = kind == ReplaceKind::TunnelFallback;
      d->replacementMoveFolded = carriesFoldedMove;
      peer->setIceConfiguration(nextIce);
@@ -6991,7 +7766,7 @@ index c3229f9be..c8e304a4f 100644
      const QPointer<MediaPeer> started(peer);
      const bool ok = peer->start(IMediaTransport::Role::Answerer, id,
                                  IMediaTransport::kDefaultAudioTargetBitrate,
-@@ -4806,7 +4728,6 @@ bool RemoteMediaController::startReplacement(ReplaceKind kind, bool carriesFolde
+@@ -4806,7 +4751,6 @@ bool RemoteMediaController::startReplacement(ReplaceKind kind, bool carriesFolde
      d->dualFromOld = 0;
      d->dual->start(d->dualClock.elapsed());
      d->dualTimer->start();
@@ -6999,7 +7774,7 @@ index c3229f9be..c8e304a4f 100644
      d->replaceDeadline->start(d->descriptionDeadlineMs + IceConfiguration::kConnectDeadlineMs);
      qCInfo(lcRemoteMedia) << (direct ? "Trying audio and display on a direct connection"
                                       : "Moving audio and display to a new connection");
-@@ -4885,7 +4806,6 @@ void RemoteMediaController::promoteReplacement()
+@@ -4885,7 +4829,6 @@ void RemoteMediaController::promoteReplacement()
          if (d->retiring == old) { receiveDisplay(packet); }
      });
      d->retiring = old;
@@ -7007,7 +7782,7 @@ index c3229f9be..c8e304a4f 100644
      d->retireTimer->start(DaemonMediaController::kReplaceDrainMs);
      disconnect(next, nullptr, this, nullptr);
      d->replacement = nullptr;
-@@ -4939,7 +4859,6 @@ void RemoteMediaController::promoteReplacement()
+@@ -4939,7 +4882,6 @@ void RemoteMediaController::promoteReplacement()
      }
      // The old connection sends nothing new now; the new one's lead eases.
      d->dual->oldPathDone(d->dualClock.elapsed());
@@ -7015,7 +7790,7 @@ index c3229f9be..c8e304a4f 100644
      qCInfo(lcRemoteMedia).noquote()
          << QStringLiteral("Audio and display moved to the new connection (audio packets on "
                            "both: %1 on the old, %2 on the new, copies dropped %3, the new "
-@@ -5118,7 +5037,6 @@ void RemoteMediaController::retireOldPeer()
+@@ -5118,7 +5060,6 @@ void RemoteMediaController::retireOldPeer()
          d->duplicatesDropped += d->dual->duplicatesDropped();
          d->dualTimer->stop();
      }
@@ -7023,7 +7798,7 @@ index c3229f9be..c8e304a4f 100644
      if (d->replacePending) {
          QTimer::singleShot(0, this, &RemoteMediaController::tryPendingReplace);
      }
-@@ -5265,7 +5183,6 @@ void RemoteMediaController::dropReplacement(const QString& why)
+@@ -5265,7 +5206,6 @@ void RemoteMediaController::dropReplacement(const QString& why)
      d->dual->newPathGone();
      d->dualTimer->stop();
      d->dualNew = nullptr;
@@ -7031,7 +7806,7 @@ index c3229f9be..c8e304a4f 100644
      qCInfo(lcRemoteMedia).noquote()
          << QStringLiteral("Audio and display stay on their connection: %1").arg(why.left(256));
  }
-@@ -5490,10 +5407,6 @@ void RemoteMediaController::checkMediaSilence()
+@@ -5490,10 +5430,6 @@ void RemoteMediaController::checkMediaSilence()
  
  void RemoteMediaController::connectPeer(MediaPeer* peer, quint32 epoch)
  {
@@ -7042,7 +7817,7 @@ index c3229f9be..c8e304a4f 100644
      const auto current = [this, peer, epoch] {
          return d->peer == peer && d->client && d->client->mediaAvailable()
              && d->client->sessionEpoch() == epoch;
-@@ -5606,14 +5519,13 @@ void RemoteMediaController::connectPeer(MediaPeer* peer, quint32 epoch)
+@@ -5606,14 +5542,13 @@ void RemoteMediaController::connectPeer(MediaPeer* peer, quint32 epoch)
      connect(peer, &MediaPeer::displayErrorOccurred, this, onPeerError);
  }
  
@@ -7060,7 +7835,7 @@ index c3229f9be..c8e304a4f 100644
      d->lastMediaMs = d->allocationClock();
      d->silenceFallbackFired = false;
      d->fallbackFinishedMs = -1;
-@@ -5621,94 +5533,6 @@ void RemoteMediaController::noteAudioArrived()
+@@ -5621,94 +5556,6 @@ void RemoteMediaController::noteAudioArrived()
      if (d->stallTimer && !d->stallTimer->isActive()) {
          d->stallTimer->start();
      }
@@ -7155,7 +7930,7 @@ index c3229f9be..c8e304a4f 100644
      // iPhone app plan Task 29: every peer's packets as the streams this
      // media session started with (their own SSRCs), and while two
      // connections carry them, merged (DualPathAudio): each packet once, on
-@@ -5769,10 +5593,6 @@ void RemoteMediaController::start()
+@@ -5769,10 +5616,6 @@ void RemoteMediaController::start()
      if (!d->client || !d->client->mediaAvailable()) {
          return;
      }
@@ -7166,7 +7941,7 @@ index c3229f9be..c8e304a4f 100644
      d->recoveryRequested = false;
      d->epoch = d->client->sessionEpoch();
      // start() first stops the previous peer. Seed the current Core state so
-@@ -5839,7 +5659,6 @@ void RemoteMediaController::start()
+@@ -5839,7 +5682,6 @@ void RemoteMediaController::start()
      d->headphonesSsrc = started && startedPeer ? startedPeer->headphonesAudioSsrc() : 0;
      // Task 29: the streams' own SSRCs, which a replacement's map onto.
      d->logicalSsrcs = started && startedPeer ? audioSsrcsOf(startedPeer) : QList<quint32>{};
@@ -7174,7 +7949,7 @@ index c3229f9be..c8e304a4f 100644
      const QString startError = std::exchange(d->startRefusal, QString());
      if (!started) {
          // R-R3-28, amended 2026-09-23: a refusal is never a silent stop, and
-@@ -6169,12 +5988,20 @@ void RemoteMediaController::refreshSubscriptions()
+@@ -6169,12 +6011,20 @@ void RemoteMediaController::refreshSubscriptions()
          QJsonObject request;
      };
      QList<Desired> desired;
@@ -7196,7 +7971,7 @@ index c3229f9be..c8e304a4f 100644
          QJsonObject request = d->request(widget, slice);
          if (!request.isEmpty()) {
              desired.append({applet->panId(), widget, slice, std::move(request)});
-@@ -6217,6 +6044,7 @@ void RemoteMediaController::refreshSubscriptions()
+@@ -6217,6 +6067,7 @@ void RemoteMediaController::refreshSubscriptions()
          }
          retiredEndpoints.append(it->first);
      }
@@ -7204,7 +7979,16 @@ index c3229f9be..c8e304a4f 100644
      if (!retireSubscriptions(retiredEndpoints, keepHistory) || !current()) { return; }
      for (const Desired& item : desired) {
          SpectrumWidget* widget = item.widget;
-@@ -6577,11 +6405,18 @@ void RemoteMediaController::refreshBudgetSubscriptions()
+@@ -6368,7 +6219,7 @@ void RemoteMediaController::refreshLegacyMiniSubscriptions()
+     std::sort(ids.begin(), ids.end());
+     for (int sliceId : ids) {
+         SliceModel* slice = d->model->sliceById(sliceId);
+-        const QJsonObject desired = d->requestMini(slice);
++        const QJsonObject desired = d->requestMini(slice, /*planRange=*/true);
+         if (desired.isEmpty()) { emit miniDisplayUnavailable(sliceId); continue; }
+         auto found = std::find_if(d->bindings.begin(), d->bindings.end(),
+             [sliceId](const auto& entry) {
+@@ -6577,11 +6428,18 @@ void RemoteMediaController::refreshBudgetSubscriptions()
          RemoteDisplayIntent intent;
      };
      QList<Desired> desired;
@@ -7223,7 +8007,16 @@ index c3229f9be..c8e304a4f 100644
          QJsonObject original = d->request(widget, slice);
          if (original.isEmpty()) { continue; }
          RemoteDisplayIntent intent;
-@@ -6650,6 +6485,7 @@ void RemoteMediaController::refreshBudgetSubscriptions()
+@@ -6601,7 +6459,7 @@ void RemoteMediaController::refreshBudgetSubscriptions()
+     std::sort(miniIds.begin(), miniIds.end());
+     for (int sliceId : miniIds) {
+         SliceModel* slice = d->model->sliceById(sliceId);
+-        QJsonObject original = d->requestMini(slice);
++        QJsonObject original = d->requestMini(slice, /*planRange=*/true);
+         if (original.isEmpty()) { emit miniDisplayUnavailable(sliceId); continue; }
+         RemoteDisplayIntent intent;
+         intent.panId = QStringLiteral("mini:%1").arg(sliceId);
+@@ -6650,6 +6508,7 @@ void RemoteMediaController::refreshBudgetSubscriptions()
          }
      }
      if (!obsolete.isEmpty()) {
@@ -7231,7 +8024,7 @@ index c3229f9be..c8e304a4f 100644
          retireSubscriptions(obsolete, keepHistory);
          return;
      }
-@@ -7450,9 +7286,8 @@ void RemoteMediaController::sendAudioDisable()
+@@ -7450,9 +7309,8 @@ void RemoteMediaController::sendAudioDisable()
  
  void RemoteMediaController::requestAudio()
  {
@@ -7242,7 +8035,7 @@ index c3229f9be..c8e304a4f 100644
      d->audioRetryPending = false;
      d->audioRetryForMediaNotReady = false;
      ++d->audioRetryGeneration;
-@@ -7886,18 +7721,13 @@ void RemoteMediaController::releaseReceiverAudio(int sliceId, IReceiverPcmSink*
+@@ -7886,18 +7744,13 @@ void RemoteMediaController::releaseReceiverAudio(int sliceId, IReceiverPcmSink*
      // The last consumer went: stop the stream here and at the Core.
      std::unique_ptr<RemoteAudioReceiver> receiver = std::move(stream.receiver);
      stream.tciStage->invalidate();
@@ -7264,7 +8057,7 @@ index c3229f9be..c8e304a4f 100644
      const QPointer<RemoteMediaController> self(this);
      if (askedThisConnection && !forgotten && d->peer && d->peer->isReady()
          && receiverAudioNegotiated()) {
-@@ -7996,17 +7826,15 @@ void RemoteMediaController::receiveReceiverAudioContext(const QJsonObject& paylo
+@@ -7996,17 +7849,15 @@ void RemoteMediaController::receiveReceiverAudioContext(const QJsonObject& paylo
      // streams: the Core reuses slice ids, and a later slice must not
      // start with this one's audio.
      if (!context.enabled) { stream.tciStage->invalidate(); }
@@ -7283,7 +8076,7 @@ index c3229f9be..c8e304a4f 100644
              stream.runningProfile = profile;
              stream.stopped = false;
              stream.stopReason.clear();
-@@ -8068,9 +7896,8 @@ void RemoteMediaController::onReceiverRestart(int sliceId, RemoteAudioReceiver*
+@@ -8068,9 +7919,8 @@ void RemoteMediaController::onReceiverRestart(int sliceId, RemoteAudioReceiver*
      // 2026-10-27: a restart keeps the apps' TCI streams too, as a new
      // context does (receiveReceiverAudioContext): nothing they were owed
      // is dropped while the stream is asked for again.
@@ -7294,7 +8087,7 @@ index c3229f9be..c8e304a4f 100644
      // R-R3-23: a lossless receiver stream's restart counts against the one
      // link trial, as the speakers' does.
      if (stream.context && stream.context->losslessEncoder && d->linkTrial.active()
-@@ -8108,9 +7935,8 @@ void RemoteMediaController::onReceiverError(int sliceId, RemoteAudioReceiver* re
+@@ -8108,9 +7958,8 @@ void RemoteMediaController::onReceiverError(int sliceId, RemoteAudioReceiver* re
      qCWarning(lcRemoteMedia).noquote()
          << QStringLiteral("Remote receiver audio for slice %1 failed: %2").arg(sliceId).arg(reason);
      stream.tciStage->invalidate();
@@ -7305,7 +8098,7 @@ index c3229f9be..c8e304a4f 100644
      stream.runningProfile.reset();
      stream.faulted = true;
      stream.retryPending = false;
-@@ -8436,9 +8262,8 @@ void RemoteMediaController::receiveControl(const QJsonObject& payload, quint32 e
+@@ -8436,9 +8285,8 @@ void RemoteMediaController::receiveControl(const QJsonObject& payload, quint32 e
          // Core has answered: any automatic retry in flight is over.
          d->audioRestarting = false;
          d->audioHeldForTransmit = false; // R-R3-51
@@ -7316,7 +8109,7 @@ index c3229f9be..c8e304a4f 100644
          // start() can report a speaker failure synchronously, and a listener
          // to that report, or to the status change, may retire this controller.
          const QPointer<RemoteMediaController> self(this);
-@@ -8455,7 +8280,6 @@ void RemoteMediaController::receiveControl(const QJsonObject& payload, quint32 e
+@@ -8455,7 +8303,6 @@ void RemoteMediaController::receiveControl(const QJsonObject& payload, quint32 e
              const bool started = d->audio->start(context->ssrc, context->firstTimestamp, profile);
              if (!self) { return; }
              d->audioEnabled = started;
@@ -7324,7 +8117,43 @@ index c3229f9be..c8e304a4f 100644
              d->preparingAudio = false;
              if (d->audioEnabled) {
                  d->audioAwaitingDevicesSinceMs = -1;
-@@ -9348,18 +9172,23 @@ void RemoteMediaController::presentDueDisplay()
+@@ -9154,6 +9001,27 @@ void RemoteMediaController::receiveDisplay(const QByteArray& packet)
+             binding.drawing ? binding.drawing->capture : binding.capture;
+         for (int k = 0; k < frameCount; ++k) {
+             const DisplayCodecFrame& frame = k == 0 ? decoded.frame : decoded.secondFrame;
++            static LongPathTrace::Recorder recorder(qEnvironmentVariable("NEREUS_CAPTURE_QUEUE"));
++            if (recorder.active() && binding.isMini() && binding.miniSliceId == 0
++                && !binding.transmit && !frame.traceCarried && frame.traceDbm.size() >= 2) {
++                // Split frames use the arrival of the message that released them.
++                // Keep relative times and bins only, never the network payload.
++                if (const auto ingress = LibDataChannelMediaTransport::displayIngressForTrace()) {
++                    using namespace std::chrono;
++                    static const auto origin = *ingress;
++                    const qint64 input = duration_cast<microseconds>(*ingress - origin).count();
++                    const qint64 owner = duration_cast<microseconds>(steady_clock::now() - origin).count();
++                    const auto map = d->displayDelay.mapNs();
++                    RemoteDisplayPresenter::Item probe;
++                    probe.producerNs = qint64(frame.producerTimestamp);
++                    const qint64 due = binding.presenter.dueNs(probe, arrivalNs, map);
++                    if (!recorder.appendFrame({input, qRound(context.exactSpanHz),
++                            binding.slice->filterLow(), binding.slice->filterHigh(), frame.traceDbm,
++                            owner, owner + (due - arrivalNs) / 1000})) {
++                        qCWarning(lcRemoteMedia) << "Could not save display queue trace";
++                    }
++                }
++            }
+             binding.presenter.push(frame, capture, !frame.traceCarried);
+         }
+         d->displayCounters.itemsDropped += binding.presenter.counters().itemsDropped - droppedBefore;
+@@ -9302,7 +9170,6 @@ std::optional<qint64> RemoteMediaController::displayMapNs()
+ 
+ void RemoteMediaController::presentDueDisplay()
+ {
+-    d->presentTimer->stop();
+     const std::optional<qint64> map = displayMapNs();
+     const qint64 now = d->audio->nowNs();
+     const QPointer<RemoteMediaController> self(this);
+@@ -9348,18 +9215,23 @@ void RemoteMediaController::presentDueDisplay()
                      || item.frame.waterfallDbm.size() != given.codec.waterfallSamples) {
                      continue;
                  }
@@ -7339,7 +8168,7 @@ index c3229f9be..c8e304a4f 100644
                  if (mini.lastMiniTrace.isEmpty()) { continue; }
 +                static const bool traceMini = qEnvironmentVariableIntValue("NEREUS_TRACE_MINI") == 1;
 +                if (traceMini && wholeFrame && item.measurementCurrent) {
-+                    mini.miniTiming.record(mini.miniSliceId, given.targetFps, now, item.producerNs);
++                    mini.miniTiming.record(mini.miniSliceId, given.targetFps, now, item.producerNs, map);
 +                }
                  emit miniDisplayFrame(mini.miniSliceId, mini.lastMiniTrace,
                      item.frame.waterfallDbm, given.exactCentreHz,
@@ -7351,6 +8180,22 @@ index c3229f9be..c8e304a4f 100644
                  if (!self || d->connectionId != connectionId) { return; }
                  ++d->frames;
                  emit displayFrameReceived(id);
+@@ -9574,6 +9446,15 @@ void RemoteMediaController::scheduleDisplayPresentation(std::optional<qint64> ma
+         d->presentTimer->stop();
+         return;
+     }
++    // Packet arrival also runs this pass. Keep a pending wake for the
++    // same or an earlier deadline instead of cancelling it on every frame.
++    // A single-shot wake recomputes the audio map and checks takeDue again,
++    // so an early wake after a clock correction never plays a frame early.
++    if (d->presentTimer->isActive() && d->armedDisplayDueNs > now
++        && d->armedDisplayDueNs <= *next) {
++        return;
++    }
++    d->armedDisplayDueNs = *next;
+     const qint64 waitMs = std::clamp<qint64>((*next - now + 999'999) / 1'000'000, 0, 1'000);
+     d->presentTimer->start(int(waitMs));
+ }
 diff --git a/src/gui/RemoteMediaController.h b/src/gui/RemoteMediaController.h
 index fe1634975..c616dbf8e 100644
 --- a/src/gui/RemoteMediaController.h
@@ -10388,6 +11233,98 @@ index d0b0275d2..4a296a796 100644
      // The header badge's word for a system: WINDOWS, MACOS or LINUX. The
      // "new cables" notice (RescanNewCables) opens on every system, so its
      // badge is this for the system it runs on; the other four scenarios
+diff --git a/src/gui/WindowUpdatePacer.h b/src/gui/WindowUpdatePacer.h
+new file mode 100644
+index 000000000..a4708775e
+--- /dev/null
++++ b/src/gui/WindowUpdatePacer.h
+@@ -0,0 +1,86 @@
++// no-port-check: NereusSDR-original. Group desktop repaints at native refresh.
++// Modification history (NereusSDR):
++//   2026-12-14 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
++#pragma once
++
++#include <QCoreApplication>
++#include <QEvent>
++#include <QPointer>
++#include <QTimer>
++#include <QWidget>
++#include <QWindow>
++
++namespace NereusSDR {
++
++// Several independently animated QRhiWidgets share one backing store. A
++// flush for each can leave the GUI waiting for the next Metal drawable
++// instead of draining media and control events. Keep Qt's dirty regions
++// intact until QWindow signals a refresh opportunity. No new frame clock
++// or change to the audio timestamps, trace cadence or waterfall row queue.
++class WindowUpdatePacer final : public QObject {
++public:
++    explicit WindowUpdatePacer(QWidget* top)
++        : QObject(top), m_top(top)
++    {
++        // Expose changes or a replaced native window can lose a refresh.
++        // Complete the pending update even if the display link goes idle.
++        constexpr int kFallbackMs = 50;
++        m_fallback.setSingleShot(true);
++        m_fallback.setInterval(kFallbackMs);
++        connect(&m_fallback, &QTimer::timeout, this, &WindowUpdatePacer::flush);
++        top->installEventFilter(this);
++    }
++
++protected:
++    bool eventFilter(QObject* receiver, QEvent* event) override
++    {
++        if (event->type() != QEvent::UpdateRequest || event == m_delivery) {
++            return false;
++        }
++        if (receiver != m_top) {
++            if (receiver == m_window && m_fallback.isActive()) {
++                // QWidgetWindow forwards this event to the widget. We
++                // deliver it in flush(), so forwarding it again would
++                // schedule another refresh even after painting stops.
++                flush();
++                return true;
++            }
++            return false;
++        }
++        QWindow* window = m_top->windowHandle();
++        if (!window || !window->isExposed() || !m_top->isVisible()
++            || QCoreApplication::closingDown()) {
++            m_fallback.stop();
++            return false;
++        }
++        if (window != m_window) {
++            if (m_window) { m_window->removeEventFilter(this); }
++            m_window = window;
++            window->installEventFilter(this);
++            m_fallback.stop();
++        }
++        if (!m_fallback.isActive()) {
++            m_fallback.start();
++            window->requestUpdate();
++        }
++        return true;
++    }
++
++private:
++    void flush()
++    {
++        m_fallback.stop();
++        QEvent update(QEvent::UpdateRequest);
++        const QPointer<WindowUpdatePacer> guard(this);
++        m_delivery = &update;
++        QCoreApplication::sendEvent(m_top, &update);
++        if (guard) { m_delivery = nullptr; }
++    }
++
++    QWidget* const m_top;
++    QPointer<QWindow> m_window;
++    QTimer m_fallback;
++    const QEvent* m_delivery = nullptr;
++};
++
++} // namespace NereusSDR
 diff --git a/src/gui/applets/CwxApplet.cpp b/src/gui/applets/CwxApplet.cpp
 index f651b2aa7..6a7c2bb39 100644
 --- a/src/gui/applets/CwxApplet.cpp
@@ -10402,7 +11339,7 @@ index f651b2aa7..6a7c2bb39 100644
          marks.append(sent);
      }
 diff --git a/src/gui/applets/PureSignalApplet.cpp b/src/gui/applets/PureSignalApplet.cpp
-index d614e53cd..dcff805aa 100644
+index d614e53cd..f11a16466 100644
 --- a/src/gui/applets/PureSignalApplet.cpp
 +++ b/src/gui/applets/PureSignalApplet.cpp
 @@ -7,6 +7,7 @@
@@ -10442,7 +11379,7 @@ index d614e53cd..dcff805aa 100644
  void PureSignalApplet::buildUI()
  {
      auto* root = new QVBoxLayout(this);
-@@ -170,24 +180,35 @@ void PureSignalApplet::buildUI()
+@@ -170,24 +180,38 @@ void PureSignalApplet::buildUI()
      setFont(readable);
      m_instruments = new PureSignalInstruments(QStringLiteral("PsApplet"), true, this);
      root->addWidget(m_instruments);
@@ -10456,6 +11393,9 @@ index d614e53cd..dcff805aa 100644
      actions->setSpacing(5);
      m_autoCalBtn = greenToggle(QStringLiteral("Auto"));
      m_calibrateBtn = styledButton(QStringLiteral("Calibrate"));
++    // Single calibration is a command. A local toggle would stay checked
++    // after the Core completes, refuses or cancels the request.
++    m_calibrateBtn->setCheckable(false);
      m_twoToneBtn = greenToggle(QStringLiteral("2-Tone"));
 +    m_imd3Btn = greenToggle(QStringLiteral("IMD3"));
      m_autoCalBtn->setObjectName(QStringLiteral("PsAppletAutoCalBtn"));
@@ -10482,7 +11422,7 @@ index d614e53cd..dcff805aa 100644
      files->setSpacing(5);
      m_saveBtn = styledButton(QStringLiteral("Save"));
      m_restoreBtn = styledButton(QStringLiteral("Restore…"));
-@@ -202,7 +223,17 @@ void PureSignalApplet::buildUI()
+@@ -202,7 +226,17 @@ void PureSignalApplet::buildUI()
      details->setObjectName(QStringLiteral("PsAppletDetailsBtn"));
      connect(details, &QPushButton::clicked, this, &PureSignalApplet::openPureSignalDialogRequested);
      files->addWidget(details);
@@ -10501,7 +11441,7 @@ index d614e53cd..dcff805aa 100644
      m_status = new QLabel(this);
      m_status->setObjectName(QStringLiteral("PsAppletStatusLabel"));
      m_status->setWordWrap(true);
-@@ -237,6 +268,7 @@ void PureSignalApplet::wireRightClicks()
+@@ -237,6 +271,7 @@ void PureSignalApplet::wireRightClicks()
      setupRightClick(m_saveBtn);
      setupRightClick(m_restoreBtn);
      setupRightClick(m_twoToneBtn);
@@ -10509,7 +11449,7 @@ index d614e53cd..dcff805aa 100644
      setupRightClick(m_instruments);
      for (QWidget* widget : m_instruments->findChildren<QWidget*>()) {
          setupRightClick(widget);
-@@ -252,6 +284,18 @@ void PureSignalApplet::wireRightClicks()
+@@ -252,6 +287,18 @@ void PureSignalApplet::wireRightClicks()
          requestAction(Ps3Action::SetTwoTone,
                        {{QStringLiteral("enabled"), on}});
      });
@@ -10528,7 +11468,7 @@ index d614e53cd..dcff805aa 100644
      connect(m_saveBtn, &QPushButton::clicked, this, [this]() {
          if (!m_facade) {
              return;
-@@ -333,6 +377,11 @@ void PureSignalApplet::refreshFromFacade()
+@@ -333,6 +380,11 @@ void PureSignalApplet::refreshFromFacade()
          const QSignalBlocker blocker(m_twoToneBtn);
          m_twoToneBtn->setChecked(m_facade && m_facade->twoToneOn());
      }
@@ -10584,6 +11524,521 @@ index 99b957f44..523cec2c0 100644
  
      QLabel* m_status             = nullptr;
  };
+diff --git a/src/gui/applets/RadeApplet.cpp b/src/gui/applets/RadeApplet.cpp
+index 4bd985b2d..4ec34fc31 100644
+--- a/src/gui/applets/RadeApplet.cpp
++++ b/src/gui/applets/RadeApplet.cpp
+@@ -5,6 +5,7 @@
+ // NereusSDR-native applet; see RadeApplet.h for full design notes.
+ //
+ // Modification history (NereusSDR):
++//   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+ //   2026-05-11 - Created for Phase 3R Task L2 by J.J. Boyd (KG4VCF),
+ //                with AI-assisted implementation via Anthropic Claude
+ //                Code.
+@@ -24,17 +25,20 @@
+ //   2026-10-15  J.J. Boyd (KG4VCF): rows change after a real model reset
+ //               (resetItemsBeforeRowChange), so accessibility cannot read a
+ //               deleted cell. AI-assisted via Anthropic Claude Code.
++//   2026-12-17 - Follow the active profile and per-slice decoder status.
++//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+ 
+ #include "RadeApplet.h"
+ 
+ #include "gui/QtCocoaAccessibleTableCache.h"
++#include "gui/RadeModeHints.h"
++#include <QGridLayout>
+ #include "core/MicProfileManager.h"
+ #include "core/RadeChannel.h"
+ #include "core/WdspEngine.h"
+ #include "core/WdspTypes.h"
+ #include "core/session/IStationLink.h"
+ #include "models/RadioModel.h"
+-#include "models/RxDecodeModel.h"
+ #include "models/SliceModel.h"
+ 
+ #include <QComboBox>
+@@ -135,6 +139,9 @@ void RadeApplet::buildUI()
+         bodyLayout->addLayout(row);
+     }
+ 
++    buildRadeControls(body);
++    bodyLayout->addWidget(m_radeControls);
++
+     // Row 2: sync indicator + SNR readout
+     {
+         auto* row = new QHBoxLayout();
+@@ -188,6 +195,7 @@ void RadeApplet::buildUI()
+         lbl->setStyleSheet(QStringLiteral("color: #8aa8c0; font-size: 11px;"));
+         lbl->setFixedWidth(62);
+         m_lastDecodedLabel = new QLabel(QStringLiteral("--"), body);
++        m_lastDecodedLabel->setTextFormat(Qt::PlainText);
+         m_lastDecodedLabel->setStyleSheet(QStringLiteral(
+             "QLabel { color: %1; font-size: 11px; "
+             "font-weight: bold; background: transparent; }")
+@@ -215,14 +223,156 @@ void RadeApplet::buildUI()
+             "color: #556070; border: 1px solid #2a3040; }")
+                 .arg(QString::fromLatin1(kRadePurple)));
+         row->addStretch(1);
++        auto* analog = new QPushButton(tr("Analog"), body);
++        analog->setObjectName(QStringLiteral("radeAnalogMonitor"));
++        analog->setToolTip(tr("Switch to SSB on this passband. Return to RADE from the Mode menu."));
++        connect(analog, &QPushButton::clicked, this, &RadeApplet::analogMonitorRequested);
++        row->addWidget(analog);
+         row->addWidget(m_resetButton);
+         row->addStretch(1);
+         bodyLayout->addLayout(row);
+     }
+ 
++    // Keep existing controls stationary when a suggestion appears.
++    auto* suggestion = new QHBoxLayout();
++    m_switchVersion = new QPushButton(body);
++    m_switchVersion->setObjectName(QStringLiteral("radeSwitchVersion"));
++    m_switchVersion->setAutoDefault(false);
++    m_switchVersion->setToolTip(tr("Change the slice’s RADE version for receive and transmit. "
++                                   "The dial and sideband stay the same."));
++    m_dismissVersion = new QPushButton(tr("Dismiss"), body);
++    m_dismissVersion->setObjectName(QStringLiteral("radeDismissVersion"));
++    m_dismissVersion->setAutoDefault(false);
++    m_switchVersion->hide();
++    m_dismissVersion->hide();
++    suggestion->addWidget(m_switchVersion, 1);
++    suggestion->addWidget(m_dismissVersion);
++    bodyLayout->addLayout(suggestion);
++    connect(m_switchVersion, &QPushButton::clicked, this, &RadeApplet::acceptVersionHint);
++    connect(m_dismissVersion, &QPushButton::clicked, this, [this] {
++        m_dismissedHint = m_visibleHint;
++        refreshVersionHint();
++    });
++
+     root->addWidget(body);
+ }
+ 
++void RadeApplet::buildRadeControls(QWidget* parent)
++{
++    m_radeControls = new QWidget(parent);
++    m_radeControls->hide();
++    auto* grid = new QGridLayout(m_radeControls);
++    grid->setContentsMargins(0, 0, 0, 0);
++    grid->setSpacing(4);
++    auto makePicker = [this, grid](int row, const QString& label, const QString& name) {
++        auto* title = new QLabel(label, m_radeControls);
++        title->setStyleSheet(QStringLiteral("color: #8aa8c0; font-size: 11px;"));
++        auto* picker = new QComboBox(m_radeControls);
++        picker->setStyleSheet(m_profileCombo->styleSheet());
++        picker->setObjectName(name);
++        picker->setAccessibleName(label);
++        title->setBuddy(picker);
++        grid->addWidget(title, row, 0);
++        grid->addWidget(picker, row, 1);
++        return picker;
++    };
++    grid->setColumnStretch(1, 1);
++    m_receiveVersion = makePicker(0, tr("Receive"), QStringLiteral("radeReceiveVersion"));
++    m_receiveVersion->addItems({tr("Auto"), tr("V1"), tr("V2")});
++    m_receiveSideband = makePicker(1, tr("Sideband"), QStringLiteral("radeReceiveSideband"));
++    m_receiveSideband->addItems({tr("Auto"), tr("USB"), tr("LSB")});
++    m_transmitMode = makePicker(2, tr("Transmit"), QStringLiteral("radeTransmitMode"));
++    for (DSPMode mode : {DSPMode::RADE_U, DSPMode::RADE2_U, DSPMode::RADE_L, DSPMode::RADE2_L}) {
++        m_transmitMode->addItem(radeCompactName(mode), SliceModel::modeName(mode));
++    }
++    m_transmitMode->setToolTip(tr("Choose the mode for your next transmission. Auto only changes receive."));
++    m_receiveStatus = new QLabel(m_radeControls);
++    m_receiveStatus->setObjectName(QStringLiteral("radeReceiveStatus"));
++    m_receiveStatus->setWordWrap(true);
++    grid->addWidget(m_receiveStatus, 3, 0, 1, 2);
++    m_matchTransmit = new QPushButton(tr("Match TX"), m_radeControls);
++    m_matchTransmit->setObjectName(QStringLiteral("radeMatchTransmit"));
++    m_matchTransmit->setToolTip(tr("Use the detected version and sideband for your next transmission."));
++    grid->addWidget(m_matchTransmit, 4, 0, 1, 2);
++    connect(m_receiveVersion, &QComboBox::activated, this, &RadeApplet::applyReceiveChoice);
++    connect(m_receiveSideband, &QComboBox::activated, this, &RadeApplet::applyReceiveChoice);
++    connect(m_transmitMode, &QComboBox::activated, this, [this] {
++        selectTransmitMode(m_transmitMode->currentData().toString());
++    });
++    connect(m_matchTransmit, &QPushButton::clicked, this, [this] {
++        if (m_boundReceiver && !m_matchTarget.isEmpty() && m_boundReceiver->radeDetectedMode() == m_matchTarget) {
++            selectTransmitMode(m_matchTarget);
++        }
++    });
++}
++
++void RadeApplet::refreshRadeControls()
++{
++    SliceModel* slice = m_boundReceiver.data();
++    const bool offered = slice && slice == m_model->activeSlice() && isRadeDspMode(slice->dspMode())
++        && m_model->radeAutoAvailable();
++    m_radeControls->setVisible(offered);
++    if (!offered) {
++        m_matchTarget.clear();
++        return;
++    }
++    const bool editable = canChangeRade(m_model, slice);
++    m_receiveVersion->setEnabled(editable);
++    m_receiveSideband->setEnabled(editable);
++    m_transmitMode->setEnabled(editable && m_transmitPermitted);
++    const QSignalBlocker version(m_receiveVersion);
++    const QSignalBlocker sideband(m_receiveSideband);
++    const QSignalBlocker transmit(m_transmitMode);
++    const RadeReceiveChoice choice = RadeReceiveChoice::from(slice);
++    m_receiveVersion->setCurrentIndex(choice.version);
++    m_receiveSideband->setCurrentIndex(choice.sideband);
++    const QString tx = SliceModel::modeName(slice->dspMode());
++    m_transmitMode->setCurrentIndex(m_transmitMode->findData(tx));
++    const bool separate = radeAutoActive(slice);
++    const QString rx = separate ? slice->radeDetectedMode() : QString{};
++    const DSPMode detected = SliceModel::modeFromName(rx);
++    const bool mismatch = isRadeDspMode(detected) && SliceModel::modeName(detected) == rx && rx != tx;
++    const QString nextTarget = mismatch ? rx : QString{};
++    if (m_matchTarget != nextTarget) {
++        m_matchTransmit->setDown(false);
++        m_matchTarget = nextTarget;
++    }
++    m_matchTransmit->setVisible(mismatch);
++    m_matchTransmit->setEnabled(mismatch && editable && m_transmitPermitted);
++    const QString status = separate ? radeReceiveStatus(slice) : tr("RX follows TX");
++    m_receiveStatus->setText(mismatch ? tr("%1 · TX differs").arg(status) : status);
++    m_receiveStatus->setStyleSheet(mismatch ? QStringLiteral("color: #f4b04b; font-size: 11px;")
++                                           : QStringLiteral("color: #8aa8c0; font-size: 11px;"));
++}
++
++void RadeApplet::applyReceiveChoice()
++{
++    SliceModel* slice = m_boundReceiver.data();
++    if (canChangeRade(m_model, slice) && slice == m_model->activeSlice()
++        && isRadeDspMode(slice->dspMode()) && m_model->radeAutoAvailable()) {
++        const RadeReceiveChoice choice{m_receiveVersion->currentIndex(), m_receiveSideband->currentIndex()};
++        slice->setRadeReceivePolicy(choice.policy());
++    }
++    refreshRadeControls();
++}
++
++void RadeApplet::selectTransmitMode(const QString& key)
++{
++    const QPointer<SliceModel> slice = m_boundReceiver;
++    const DSPMode target = SliceModel::modeFromName(key);
++    if (m_transmitPermitted && canChangeRade(m_model, slice) && slice == m_model->activeSlice()
++        && isRadeDspMode(slice->dspMode()) && m_model->radeAutoAvailable()
++        && isRadeDspMode(target) && SliceModel::modeName(target) == key && target != slice->dspMode()) {
++        const int policy = slice->radeReceivePolicy();
++        slice->setDspMode(target);
++        if (policy && canChangeRade(m_model, slice) && slice == m_model->activeSlice()
++            && slice->dspMode() == target && m_model->radeAutoAvailable()) {
++            slice->setRadeReceivePolicy(policy);
++        }
++    }
++    refreshRadeControls();
++}
++
+ void RadeApplet::wireSignals()
+ {
+     if (!m_model) {
+@@ -240,12 +390,13 @@ void RadeApplet::wireSignals()
+     connect(m_model, &RadioModel::radeFreqOffsetChanged,
+             this,    &RadeApplet::onFreqOffsetChanged);
+ 
+-    // RxDecodeModel emits decodeAdded on every new decode (RADE +
+-    // future WSJT-X); the slot filters on source == "rade_text".
+-    if (auto* dec = m_model->rxDecodeModel()) {
+-        connect(dec, &RxDecodeModel::decodeAdded,
+-                this, &RadeApplet::onDecodeAdded);
+-    }
++    // The global decode log has no slice ID. The slice carries the
++    // authoritative last callsign on both a local and a remote Core.
++    connect(m_model, &RadioModel::activeSliceIdChanged, this, &RadeApplet::bindReceiver);
++    connect(m_model, &RadioModel::transmittingChanged, this, &RadeApplet::refreshVersionHint);
++    connect(m_model, &RadioModel::connectionStateChanged, this, &RadeApplet::refreshVersionHint);
++    connect(m_model, &RadioModel::radeV2AvailabilityChanged, this, &RadeApplet::refreshVersionHint);
++    bindReceiver();
+ 
+     // Profile combo: populate from MicProfileManager and wire activated.
+     if (auto* mgr = m_model->micProfileManager()) {
+@@ -280,19 +431,109 @@ void RadeApplet::syncFromModel()
+         m_profileCombo->addItem(name);
+     }
+ 
+-    // Default to "RADE" preset if present; otherwise leave the combo
+-    // on the manager's active profile (avoids stomping a user choice
+-    // on first paint if the K1 preset has been deleted from settings).
+-    int idx = m_profileCombo->findText(QStringLiteral("RADE"));
+-    if (idx < 0) {
+-        idx = m_profileCombo->findText(mgr->activeProfileName());
+-    }
+-    if (idx >= 0) {
+-        m_profileCombo->setCurrentIndex(idx);
++    // Listing a factory preset does not mean it is the live TX profile.
++    m_profileCombo->setCurrentIndex(m_profileCombo->findText(mgr->activeProfileName()));
++    updateTransmitControlAvailability();
++}
++
++void RadeApplet::bindReceiver()
++{
++    for (const auto& connection : m_receiverConnections) {
++        disconnect(connection);
++    }
++    m_receiverConnections.clear();
++    m_dismissedHint.clear();
++    m_visibleHint.clear();
++    m_switchVersion->setDown(false);
++    m_boundReceiver = m_model->activeSlice();
++    if (SliceModel* slice = m_boundReceiver.data()) {
++        m_receiverConnections = {
++            connect(slice, &SliceModel::lastRadeRxCallsignChanged, this, &RadeApplet::refreshLastCallsign),
++            connect(slice, &SliceModel::dspModeChanged, this, &RadeApplet::refreshReceiver),
++            connect(slice, &SliceModel::radeReceivePolicyChanged, this, &RadeApplet::refreshLastCallsign),
++            connect(slice, &SliceModel::radeDetectedModeChanged, this, &RadeApplet::refreshLastCallsign),
++            connect(slice, &SliceModel::radeReceivePolicyChanged, this, &RadeApplet::refreshVersionHint),
++            connect(slice, &SliceModel::radeDetectedModeChanged, this, &RadeApplet::refreshVersionHint),
++            connect(slice, &SliceModel::radeVersionHintChanged, this, &RadeApplet::refreshVersionHint),
++            connect(slice, &SliceModel::frequencyChanged, this, &RadeApplet::refreshVersionHint),
++            connect(slice, &SliceModel::lockedChanged, this, &RadeApplet::refreshVersionHint),
++            connect(slice, &SliceModel::readOnlyListenerChanged, this, &RadeApplet::refreshVersionHint),
++            connect(slice, &SliceModel::radeSyncedChanged, this, &RadeApplet::refreshVersionHint)
++        };
++    }
++    refreshReceiver();
++}
++
++void RadeApplet::refreshVersionHint()
++{
++    refreshRadeControls();
++    SliceModel* slice = m_boundReceiver.data();
++    const QStringList fields = slice ? slice->radeVersionHint().split(QLatin1Char('|')) : QStringList{};
++    // A changing SNR is still the same suggestion. A cleared hint ends it.
++    const QString key = fields.size() == 3 ? fields[0] + QLatin1Char('|') + fields[1] : QString{};
++    if (key != m_dismissedHint) {
++        m_dismissedHint.clear();
++    }
++    bool dialOk = false;
++    bool snrOk = false;
++    const qint64 dial = fields.value(1).toLongLong(&dialOk);
++    const int snr = fields.value(2).toInt(&snrOk);
++    const DSPMode target = SliceModel::modeFromName(fields.value(0));
++    const bool show = slice && !radeAutoActive(slice) && slice == m_model->activeSlice() && dialOk && dial > 0 && snrOk
++        && key != m_dismissedHint && qRound64(slice->frequency()) == dial
++        && !m_model->isTransmitting() && !slice->isReadOnlyListener() && !slice->locked()
++        && (!isRemoteModel() || m_model->isConnected()) && m_model->radeV2Enabled()
++        && !m_synced && !slice->radeSynced() && isRadeDspMode(slice->dspMode())
++        && isRadeDspMode(target) && fields[0] == SliceModel::modeName(target)
++        && isRadeUpperDspMode(target) == isRadeUpperDspMode(slice->dspMode())
++        && isRade2DspMode(target) != isRade2DspMode(slice->dspMode());
++    m_visibleHint = show ? key : QString{};
++    if (show) {
++        const QString version = isRade2DspMode(target) ? tr("V2") : tr("V1");
++        m_switchVersion->setText(tr("Try RADE %1 (%2)").arg(version, formatSnr(snr)));
++    }
++    m_switchVersion->setEnabled(show);
++    m_switchVersion->setVisible(show);
++    m_dismissVersion->setVisible(show);
++}
++
++void RadeApplet::acceptVersionHint()
++{
++    // A remote update or a change of active slice can race the click.
++    const QString displayed = m_visibleHint;
++    refreshVersionHint();
++    if (displayed.isEmpty() || m_visibleHint != displayed) {
++        return;
+     }
++    m_boundReceiver->setDspMode(SliceModel::modeFromName(displayed.section(QLatin1Char('|'), 0, 0)));
++}
++
++void RadeApplet::refreshLastCallsign()
++{
++    const SliceModel* slice = m_model->activeSlice();
++    const bool v1 = radeAutoActive(slice)
++        ? (slice->radeDetectedMode().isEmpty()
++           || slice->radeDetectedMode() == SliceModel::modeName(DSPMode::RADE_U)
++           || slice->radeDetectedMode() == SliceModel::modeName(DSPMode::RADE_L))
++        : slice && isRadeDspMode(slice->dspMode()) && !isRade2DspMode(slice->dspMode());
++    m_lastDecodedLabel->setText(v1 && !slice->lastRadeRxCallsign().isEmpty()
++                                    ? slice->lastRadeRxCallsign() : QStringLiteral("--"));
++}
+ 
+-    // Initial sync indicator state from the last cached values.
++void RadeApplet::refreshReceiver()
++{
++    refreshLastCallsign();
++    const SliceModel* active = m_model->activeSlice();
++    m_synced = active && isRadeDspMode(active->dspMode()) && active->radeSynced();
++    m_lastSnrDb = std::numeric_limits<double>::quiet_NaN();
++    m_snrLabel->setText(formatSnr(m_lastSnrDb));
++    m_freqOffsetLabel->setText(QStringLiteral("--"));
++    if (active && m_synced) {
++        onSnrChanged(active->sliceIndex(), static_cast<float>(active->snrDb()));
++        onFreqOffsetChanged(active->sliceIndex(), static_cast<float>(active->radeFreqOffsetHz()));
++    }
+     repaintSyncIndicator();
++    refreshVersionHint();
+ 
+     // Reset button enabled iff the active slice has a RadeChannel. A remote
+     // window has no RADE channel of its own (the Core runs the vocoder), so
+@@ -315,6 +556,7 @@ void RadeApplet::syncFromModel()
+ void RadeApplet::setTransmitPermitted(bool permitted, const QString& reason)
+ {
+     m_transmitPermitted = permitted;
++    refreshRadeControls();
+     m_transmitReason = reason.isEmpty()
+         ? tr("Transmit controls are unavailable until the Core confirms "
+              "transmit permission.")
+@@ -382,6 +624,7 @@ void RadeApplet::onSyncChanged(int sliceId, bool synced)
+     }
+     m_synced = synced;
+     repaintSyncIndicator();
++    refreshVersionHint();
+ }
+ 
+ void RadeApplet::onSnrChanged(int sliceId, float snrDb)
+@@ -419,22 +662,6 @@ void RadeApplet::onFreqOffsetChanged(int sliceId, float hz)
+     }
+ }
+ 
+-void RadeApplet::onDecodeAdded(const RxDecode& decode)
+-{
+-    // Only show RADE source decodes; WSJT-X decodes belong elsewhere.
+-    if (decode.source != QStringLiteral("rade_text")) {
+-        return;
+-    }
+-    if (m_lastDecodedLabel) {
+-        // Prefer the full payload (which contains callsign + grid when
+-        // grid is available); fall back to bare callsign.
+-        const QString text = decode.payload.isEmpty()
+-                                 ? decode.callsign
+-                                 : decode.payload;
+-        m_lastDecodedLabel->setText(text);
+-    }
+-}
+-
+ void RadeApplet::onResetVocoderClicked()
+ {
+     if (!m_model) {
+@@ -475,10 +702,7 @@ void RadeApplet::onActiveProfileChanged(const QString& name)
+         return;
+     }
+     QSignalBlocker block(m_profileCombo);
+-    const int idx = m_profileCombo->findText(name);
+-    if (idx >= 0) {
+-        m_profileCombo->setCurrentIndex(idx);
+-    }
++    m_profileCombo->setCurrentIndex(m_profileCombo->findText(name));
+ }
+ 
+ void RadeApplet::onProfileComboActivated(const QString& name)
+@@ -492,7 +716,9 @@ void RadeApplet::onProfileComboActivated(const QString& name)
+     if (!mgr) {
+         return;
+     }
+-    mgr->setActiveProfile(name, &m_model->transmitModel());
++    if (!mgr->setActiveProfile(name, &m_model->transmitModel())) {
++        onActiveProfileChanged(mgr->activeProfileName());
++    }
+ }
+ 
+ void RadeApplet::repaintSyncIndicator()
+diff --git a/src/gui/applets/RadeApplet.h b/src/gui/applets/RadeApplet.h
+index c2334f925..b21da7048 100644
+--- a/src/gui/applets/RadeApplet.h
++++ b/src/gui/applets/RadeApplet.h
+@@ -6,9 +6,10 @@
+ // the FreeDV RADE neural voice codec port (Phase 3R); the channel
+ // itself lives in src/core/RadeChannel.{h,cpp} (Tasks I1-I3).  This
+ // applet surfaces the RadeChannel control + status to the user when
+-// the active slice's mode is DSPMode::RADE_U or DSPMode::RADE_L.
++// the active slice is in RADE or RADE2.
+ //
+ // Modification history (NereusSDR):
++//   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+ //   2026-05-11 - Created for Phase 3R Task L2 by J.J. Boyd (KG4VCF),
+ //                with AI-assisted implementation via Anthropic Claude
+ //                Code.  Structural pattern follows PhoneCwApplet
+@@ -16,11 +17,14 @@
+ //   2026-09-25 - R-R3-49 (parity Task 3): setTxProfilePermitted; a remote
+ //                window's Reset vocoder resets the Core's. J.J. Boyd
+ //                (KG4VCF), AI-assisted via Anthropic Claude Code.
++//   2026-12-17 - Follow the active profile and per-slice decoder status.
++//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+ 
+ #pragma once
+ 
+ #include "AppletWidget.h"
+ 
++#include <QPointer>
+ #include <limits>
+ 
+ class QComboBox;
+@@ -30,20 +34,18 @@ class QPushButton;
+ namespace NereusSDR {
+ 
+ class SliceModel;
+-struct RxDecode;
+ 
+ // RadeApplet - applet surface for the RADE neural voice codec.
+ //
+ // Controls:
+-//   * TX mic profile combo, defaults to "RADE" preset (K1 factory entry).
++//   * TX mic profile combo, showing the profile in use on the Core.
+ //   * Sync indicator: dim-grey / yellow / green LED based on the active
+ //     slice's RADE sync state and SNR estimate.
+ //   * SNR readout: mirrors the VfoWidget L1 SNR row format
+ //     ("+N dB" / " -   - " / colour by threshold).
+ //   * Freq offset readout (Hz, drives off the new
+ //     RadioModel::radeFreqOffsetChanged signal).
+-//   * Last decoded callsign + grid label, subscribes to
+-//     RxDecodeModel::decodeAdded filtered to source == "rade_text".
++//   * Last decoded callsign on the active V1 slice, including a remote Core.
+ //   * "Reset vocoder" button - calls RadeChannel::resetTx on the
+ //     active slice's RadeChannel.  Disabled if the slice has no
+ //     RadeChannel (mode != RADE) at click time.
+@@ -88,6 +90,9 @@ public:
+     QLabel*      syncIndicatorForTest()      const { return m_syncIndicator; }
+     QPushButton* resetVocoderButtonForTest() const { return m_resetButton; }
+ 
++signals:
++    void analogMonitorRequested();
++
+ private slots:
+     // Subscribed to RadioModel::radeSyncChanged.  Filters to the
+     // active-slice ID then updates m_syncIndicator colour.
+@@ -102,10 +107,6 @@ private slots:
+     // updates m_freqOffsetLabel.
+     void onFreqOffsetChanged(int sliceId, float hz);
+ 
+-    // Subscribed to RxDecodeModel::decodeAdded.  Filters to
+-    // source == "rade_text" then updates m_lastDecodedLabel.
+-    void onDecodeAdded(const RxDecode& decode);
+-
+     // Reset vocoder button click.  Looks up the active slice's
+     // RadeChannel and calls resetTx() if present.
+     void onResetVocoderClicked();
+@@ -121,6 +122,28 @@ private slots:
+ private:
+     void buildUI();
+     void wireSignals();
++    void bindReceiver();
++    void refreshReceiver();
++    void refreshLastCallsign();
++    void refreshVersionHint();
++    void buildRadeControls(QWidget* parent);
++    void refreshRadeControls();
++    void applyReceiveChoice();
++    void selectTransmitMode(const QString& key);
++    QWidget* m_radeControls{nullptr};
++    QLabel* m_receiveStatus{nullptr};
++    QComboBox* m_receiveVersion{nullptr};
++    QComboBox* m_receiveSideband{nullptr};
++    QComboBox* m_transmitMode{nullptr};
++    QPushButton* m_matchTransmit{nullptr};
++    QString m_matchTarget;
++    void acceptVersionHint();
++    QList<QMetaObject::Connection> m_receiverConnections;
++    QPointer<SliceModel> m_boundReceiver;
++    QString m_visibleHint;
++    QString m_dismissedHint;
++    QPushButton* m_switchVersion{nullptr};
++    QPushButton* m_dismissVersion{nullptr};
+ 
+     // Update m_syncIndicator stylesheet for the current sync + SNR pair.
+     void repaintSyncIndicator();
 diff --git a/src/gui/applets/Rf2ksApplet.cpp b/src/gui/applets/Rf2ksApplet.cpp
 index 5bdc13024..f80b882a6 100644
 --- a/src/gui/applets/Rf2ksApplet.cpp
@@ -16952,13 +18407,17 @@ index ecd6f01e1..556fd9ac3 100644
  /// An opaque base under the details' frame at `rect`, for details standing
  /// over the spectrum, where a flag may be under them.
 diff --git a/src/gui/widgets/BandwidthFilterPane.cpp b/src/gui/widgets/BandwidthFilterPane.cpp
-index 068c9efd3..19b2731c2 100644
+index 068c9efd3..392166063 100644
 --- a/src/gui/widgets/BandwidthFilterPane.cpp
 +++ b/src/gui/widgets/BandwidthFilterPane.cpp
-@@ -87,6 +87,16 @@
+@@ -87,6 +87,20 @@
  //
  // =================================================================
  // Modification history (NereusSDR):
++//   2026-12-14 - Resume the settled display on its first new input.
++//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
++//   2026-12-14 - Optional RX pane input recording for offline replay.
++//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 +//   2026-12-14 - Retain detail and smooth pan fallback frames in the dock.
 +//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 +//   2026-12-14 - Recover the visible part of a filter when detail stops.
@@ -16972,15 +18431,25 @@ index 068c9efd3..19b2731c2 100644
  //   2026-10-07 - Ported in C++20/Qt6 for NereusSDR by J.J. Boyd
  //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
  //   2026-10-08 - Native cursors: open hand over the body and closed
-@@ -126,6 +136,7 @@
+@@ -126,7 +140,9 @@
  //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
  
  #include "gui/styles/WorkspacePreview.h"
 +#include "core/RxChannel.h"
  #include "gui/widgets/BandwidthFilterPane.h"
++#include "gui/widgets/LongPathTrace.h"
  
  #include "gui/instruments/InstrumentStyle.h"
-@@ -229,7 +240,8 @@ QString widthLabel(int hz)
+ #include "core/LogCategories.h"
+@@ -171,6 +187,7 @@ constexpr int kPadBottom = 20;
+ // Six leaves room to spare. tst_bandwidth_filter_pane_paint measures the
+ // reach and fails if a trace ever changes a row outside the band.
+ constexpr int kTraceBandBelow = 6;
++constexpr int kSettleMs = 100;
+ 
+ // NereusSDR: the largest whole pixel ratio the kept ground picture is
+ // made for, and the most device pixels it may hold (6 MB at four bytes
+@@ -229,7 +246,8 @@ QString widthLabel(int hz)
      // minus sign either.
      const int mag = std::abs(hz);
      if (mag < 1000) { return QStringLiteral("%1 Hz").arg(mag); }
@@ -16990,7 +18459,7 @@ index 068c9efd3..19b2731c2 100644
  }
  
  } // namespace
-@@ -247,6 +259,29 @@ BandwidthFilterPane::BandwidthFilterPane(QWidget* parent)
+@@ -247,6 +265,29 @@ BandwidthFilterPane::BandwidthFilterPane(QWidget* parent)
      if (m_gpu) {
          m_surface = new GpuSurface(this);
          m_surface->setGeometry(rect());
@@ -17020,7 +18489,7 @@ index 068c9efd3..19b2731c2 100644
      }
  #endif
      // Klein genug fuer den Platz im RxApplet (dort rund 92 px), gross
-@@ -254,6 +289,10 @@ BandwidthFilterPane::BandwidthFilterPane(QWidget* parent)
+@@ -254,6 +295,10 @@ BandwidthFilterPane::BandwidthFilterPane(QWidget* parent)
      setMinimumHeight(84);
      setMinimumWidth(180);
      setMouseTracking(true);
@@ -17031,7 +18500,7 @@ index 068c9efd3..19b2731c2 100644
      // NereusSDR: paintEvent fills the whole rect with the opaque inset
      // ground before anything else, in every state, so nothing behind the
      // pane needs repainting first. Set where the color is resolved.
-@@ -385,12 +424,22 @@ void BandwidthFilterPane::setVfoFrequency(double hz)
+@@ -385,12 +430,22 @@ void BandwidthFilterPane::setVfoFrequency(double hz)
  {
      if (qFuzzyCompare(m_vfoHz, hz)) { return; }
      m_vfoHz = hz;
@@ -17055,7 +18524,7 @@ index 068c9efd3..19b2731c2 100644
      // ── Beruhigen, wie es OpenHPSDR zeigt ───────────────────────────
      //
      // Der Betreiber am 2026-08-23: "extrem unruhig, linie zu dick!
-@@ -421,8 +470,25 @@ void BandwidthFilterPane::setTrace(const QVector<float>& dbm)
+@@ -421,8 +476,25 @@ void BandwidthFilterPane::setTrace(const QVector<float>& dbm)
      // Zeitliches Gleiten allein genuegt: Rauschen ist von Bild zu Bild
      // zufaellig und mittelt sich damit ohnehin weg, ein Traeger steht
      // still und bleibt stehen.
@@ -17082,18 +18551,27 @@ index 068c9efd3..19b2731c2 100644
          return;
      }
  
-@@ -453,9 +519,64 @@ void BandwidthFilterPane::setTrace(const QVector<float>& dbm)
+@@ -453,9 +525,72 @@ void BandwidthFilterPane::setTrace(const QVector<float>& dbm)
              m_trace[i] = m_trace[i] * (1.0f - a) + in[i] * a;
          }
      }
 +    if (paced) {
++        const bool settled = !m_frameTimer.isActive() && m_stepClock.isValid()
++            && m_lastTrace.isValid() && m_lastTrace.elapsed() >= kSettleMs;
 +        m_lastTrace.start();
 +        advanceAverage();
 +        if (m_displayTrace.size() == m_trace.size() && isVisible()) {
 +            // Never restart a running timer on input. A batch of new frames
 +            // replaces the target without postponing the next screen update.
 +            if (!m_frameTimer.isActive()) {
-+                m_stepClock.start();
++                // A settled trace has already waited for a tick. Take the
++                // elapsed step now instead of adding another timer interval
++                // to the input gap. Subsequent frames stay on the same clock.
++                if (settled && m_stepClock.elapsed() >= m_frameTimer.interval()) {
++                    advanceDisplay();
++                } else {
++                    m_stepClock.start();
++                }
 +                m_frameTimer.start();
 +            }
 +            return;
@@ -17122,7 +18600,6 @@ index 068c9efd3..19b2731c2 100644
 +{
 +    // Time-based motion toward the latest real bins, with a hard stop.
 +    // A paused feed cannot keep animating or replay an old queue.
-+    constexpr int kSettleMs = 100;
 +    constexpr double kResponseMs = 26.0;
 +    const qint64 elapsed = m_stepClock.restart();
 +    if (!isVisible() || m_lastTrace.elapsed() >= kSettleMs
@@ -17149,14 +18626,14 @@ index 068c9efd3..19b2731c2 100644
      // NereusSDR: on the GPU, a frame of the surface alone; nothing of the
      // window is painted with QPainter for a new trace.
      if (m_gpu) {
-@@ -473,13 +594,98 @@ void BandwidthFilterPane::setSpan(int hz)
+@@ -473,13 +608,104 @@ void BandwidthFilterPane::setSpan(int hz)
      const int clamped = std::clamp(hz, 2000, 40000);
      if (m_spanHz == clamped) { return; }
      m_spanHz = clamped;
 +    if (m_hasMiniTrace) { setMiniTrace({}, 0, 0); }
-+    update();
-+}
-+
+     update();
+ }
+ 
 +bool BandwidthFilterPane::hasFreshMiniTrace() const
 +{
 +    // The presentation timer stops once the curve settles. Only an incoming
@@ -17199,7 +18676,13 @@ index 068c9efd3..19b2731c2 100644
 +        update();
 +    }
 +    m_hasMiniTrace = true;
-+    setTrace(bins.mid(first, count));
++    const QVector<float> cropped = bins.mid(first, count);
++    static LongPathTrace::Recorder capture(qEnvironmentVariable("NEREUS_CAPTURE_LONGPATH"));
++    if (capture.active() && !transmit && m_sourceSlice == 0 && isVisible()
++        && !capture.append(m_spanHz, m_low, m_high, cropped)) {
++        qCWarning(lcMeter) << "Could not save LongPath replay capture";
++    }
++    setTrace(cropped);
 +}
 +
 +QString BandwidthFilterPane::traceLabel() const
@@ -17226,9 +18709,9 @@ index 068c9efd3..19b2731c2 100644
 +#ifdef NEREUS_METER_GPU
 +    m_overlayLayerKey.reset();
 +#endif
-     update();
- }
- 
++    update();
++}
++
 +void BandwidthFilterPane::mouseDoubleClickEvent(QMouseEvent* ev)
 +{
 +    if (ev->button() == Qt::LeftButton && m_hasFrequency) {
@@ -17248,7 +18731,7 @@ index 068c9efd3..19b2731c2 100644
      m_low  = low;
      m_high = high;
      update();
-@@ -802,7 +1008,8 @@ void BandwidthFilterPane::prepareFrame()
+@@ -802,7 +1028,8 @@ void BandwidthFilterPane::prepareFrame()
      // Those two are found here without ordering the rest, in a list
      // kept between paints; they are the same two values.
      QVector<float>& sorted = m_sortScratch;
@@ -17258,7 +18741,7 @@ index 068c9efd3..19b2731c2 100644
      const auto tenth = sorted.begin() + sorted.size() / 10;
      std::nth_element(sorted.begin(), tenth, sorted.end());
      const float lo = *tenth;
-@@ -816,33 +1023,25 @@ void BandwidthFilterPane::prepareFrame()
+@@ -816,33 +1043,25 @@ void BandwidthFilterPane::prepareFrame()
      QPolygonF& poly = m_poly;
      poly.resize(0);
      poly.reserve(m_trace.size() + 2);
@@ -17301,7 +18784,7 @@ index 068c9efd3..19b2731c2 100644
          const double y = bot - (m_avgLine[i] - lo) * yScale;
          ap << QPointF(x, qBound<double>(top, y, bot));
      }
-@@ -1031,6 +1230,88 @@ void BandwidthFilterPane::paintTrace(QPainter& p)
+@@ -1031,6 +1250,88 @@ void BandwidthFilterPane::paintTrace(QPainter& p)
      p.setRenderHint(QPainter::Antialiasing, false);
  }
  
@@ -17390,7 +18873,7 @@ index 068c9efd3..19b2731c2 100644
  // From Longpath src/gui/widgets/BandwidthFilterPane.cpp:510 [@551576e3]
  // NereusSDR: everything over the curve: edges, handles, the numbers and
  // words at the top, the receiver's label and the axis.
-@@ -1052,6 +1333,7 @@ void BandwidthFilterPane::paintOver(QPainter& p)
+@@ -1052,6 +1353,7 @@ void BandwidthFilterPane::paintOver(QPainter& p)
      p.setPen(c.edgePen);
      p.drawLine(xl, 0, xl, height());
      p.drawLine(xh, 0, xh, height());
@@ -17398,7 +18881,7 @@ index 068c9efd3..19b2731c2 100644
  
      // ── Griffe: erhabene Pillen in halber Hoehe ─────────────────────
      //
-@@ -1153,13 +1435,14 @@ void BandwidthFilterPane::paintOver(QPainter& p)
+@@ -1153,13 +1455,14 @@ void BandwidthFilterPane::paintOver(QPainter& p)
      {
          const QFont& cap = m_capsFont;
          const QFontMetrics& fm = *m_capsMetrics;
@@ -17415,7 +18898,7 @@ index 068c9efd3..19b2731c2 100644
      }
  
      // ── Die Achse ───────────────────────────────────────────────────
-@@ -1503,7 +1786,7 @@ void BandwidthFilterPane::gpuRender(QRhiCommandBuffer* cb)
+@@ -1503,7 +1806,7 @@ void BandwidthFilterPane::gpuRender(QRhiCommandBuffer* cb)
      }
  
      OverlayLayerKey overlayKey{px, dpr, m_colorsGeneration, m_vfoHz, m_spanHz, m_low, m_high,
@@ -17424,7 +18907,7 @@ index 068c9efd3..19b2731c2 100644
                                 m_fontBase, m_readableFonts, isEnabled(), m_frame.valid,
                                 m_frame.top, m_frame.bot, {0, 0, 0}};
      if (m_frame.valid) {
-@@ -1714,7 +1997,7 @@ void BandwidthFilterPane::mouseMoveEvent(QMouseEvent* ev)
+@@ -1714,7 +2017,7 @@ void BandwidthFilterPane::mouseMoveEvent(QMouseEvent* ev)
          // Die Breite bleibt. Deshalb die MITTE melden und nicht zwei
          // Kanten: nur so kann das Modell mit filterShift begrenzen und
          // die Breite am Rand erhalten.
@@ -17932,6 +19415,127 @@ index 000000000..a33135e1a
 +};
 +
 +}  // namespace NereusSDR
+diff --git a/src/gui/widgets/LongPathTrace.h b/src/gui/widgets/LongPathTrace.h
+new file mode 100644
+index 000000000..60d82f7b2
+--- /dev/null
++++ b/src/gui/widgets/LongPathTrace.h
+@@ -0,0 +1,115 @@
++// no-port-check: NereusSDR-original. Bounded GUI input trace for offline playback.
++// Modification history (NereusSDR):
++//   2026-12-14 - Keep ingress and presentation deadlines in queue captures.
++//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
++//   2026-12-14 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
++#pragma once
++
++#include <QDataStream>
++#include <QElapsedTimer>
++#include <QFile>
++#include <QVector>
++#include <cmath>
++
++namespace NereusSDR::LongPathTrace {
++
++constexpr quint32 kMagic = 0x4c505431; // LPT1, big endian
++constexpr quint32 kQueueMagic = 0x4c505432; // LPT2 includes owner and due offsets
++constexpr int kMaxFrames = 900;
++constexpr int kMaxBins = 4096;
++constexpr qint64 kMaxTimeUs = 60000000;
++
++struct Frame {
++    qint64 us;
++    qint32 span;
++    qint32 low;
++    qint32 high;
++    QVector<float> bins;
++    qint64 ownerUs = -1;
++    qint64 dueUs = 0;
++};
++
++inline void write(QIODevice& device, const QVector<Frame>& frames)
++{
++    QDataStream out(&device);
++    out.setFloatingPointPrecision(QDataStream::SinglePrecision);
++    const bool queue = !frames.isEmpty() && frames.first().ownerUs >= 0;
++    out << (queue ? kQueueMagic : kMagic) << quint32(frames.size());
++    for (const auto& f : frames) {
++        out << f.us << f.span << f.low << f.high << quint32(f.bins.size());
++        if (queue) { out << f.ownerUs << f.dueUs; }
++        for (float dbm : f.bins) { out << dbm; }
++    }
++}
++
++inline QVector<Frame> read(QIODevice& device)
++{
++    QDataStream in(&device);
++    in.setFloatingPointPrecision(QDataStream::SinglePrecision);
++    quint32 magic = 0, count = 0;
++    in >> magic >> count;
++    if ((magic != kMagic && magic != kQueueMagic) || count < 2 || count > kMaxFrames) { return {}; }
++    QVector<Frame> frames;
++    qint64 previous = 0;
++    for (quint32 i = 0; i < count; ++i) {
++        Frame f{};
++        quint32 n = 0;
++        in >> f.us >> f.span >> f.low >> f.high >> n;
++        if (in.status() != QDataStream::Ok || n < 2 || n > kMaxBins
++            || (i == 0 && f.us != 0) || f.us < previous || f.us > kMaxTimeUs
++            || f.span < 2000 || f.span > 40000 || f.low < -100000 || f.high > 100000
++            || f.low >= f.high) { return {}; }
++        if (magic == kQueueMagic) {
++            in >> f.ownerUs >> f.dueUs;
++            if (f.ownerUs < f.us || f.ownerUs > kMaxTimeUs + 2000000
++                || (i && f.ownerUs < frames.last().ownerUs)
++                || f.dueUs < -kMaxTimeUs || f.dueUs > kMaxTimeUs + 4000000) { return {}; }
++        }
++        f.bins.resize(n);
++        for (float& value : f.bins) {
++            in >> value;
++            if (in.status() != QDataStream::Ok || !std::isfinite(value)
++                || std::abs(value) > 1000.f) { return {}; }
++        }
++        previous = f.us;
++        frames.append(std::move(f));
++    }
++    if (!in.atEnd()) { return {}; }
++    return frames;
++}
++
++// Single GUI-thread capture. Finish timing before doing any file I/O.
++class Recorder {
++public:
++    explicit Recorder(const QString& path) : m_path(path) {}
++    bool active() const { return !m_path.isEmpty(); }
++    bool append(int span, int low, int high, const QVector<float>& bins)
++    {
++        if (!active()) { return true; }
++        const qint64 us = m_clock.isValid() ? m_clock.nsecsElapsed() / 1000 : 0;
++        if (!m_clock.isValid()) { m_clock.start(); }
++        return appendFrame({us, span, low, high, bins});
++    }
++    bool appendFrame(Frame frame)
++    {
++        if (!active()) { return true; }
++        if (frame.us <= kMaxTimeUs && frame.bins.size() <= kMaxBins) {
++            m_frames.append(std::move(frame));
++            if (m_frames.size() < kMaxFrames) { return true; }
++        }
++        QFile file(m_path);
++        m_path.clear();
++        QVector<Frame> frames;
++        frames.swap(m_frames);
++        if (frames.size() < 2 || !file.open(QIODevice::WriteOnly | QIODevice::NewOnly,
++                                           QFile::ReadOwner | QFile::WriteOwner)) { return false; }
++        write(file, frames);
++        return file.flush() && file.error() == QFileDevice::NoError;
++    }
++private:
++    QString m_path;
++    QElapsedTimer m_clock;
++    QVector<Frame> m_frames;
++};
++
++} // namespace NereusSDR::LongPathTrace
 diff --git a/src/gui/widgets/MasterOutputWidget.cpp b/src/gui/widgets/MasterOutputWidget.cpp
 index eab6cc3c5..4a12c3267 100644
 --- a/src/gui/widgets/MasterOutputWidget.cpp
@@ -35840,7 +37444,7 @@ index 6b91e2a57..5cbab8900 100644
  controls, receive audio controls, transmit controls, and status. The spectrum
  shows signal level against frequency; the waterfall shows how signals
 diff --git a/website/public/manual/03-receive.html b/website/public/manual/03-receive.html
-index 111234d7f..d459fc06c 100644
+index 111234d7f..b1def3bb4 100644
 --- a/website/public/manual/03-receive.html
 +++ b/website/public/manual/03-receive.html
 @@ -1,4 +1,4 @@
@@ -35849,7 +37453,17 @@ index 111234d7f..d459fc06c 100644
  <p>This chapter follows a receive session from selecting a slice to tuning,
  filtering and managing interference. Frequency, mode, filter and receive DSP
  changes apply to the slice you control. A slice you only listen to has restricted
-@@ -35,7 +35,8 @@ the displayed readback. Leaving the entry without submitting it returns to
+@@ -29,13 +29,18 @@ made it on, and after you close and reopen NereusSDR every receiver comes
+ back with its own L/R pan, binaural, squelch, APF, FM settings, DIGL and DIGU
+ offsets, RTTY mark and shift, and AGC-T AUTO.</p>
+ <h2 id="tune-by-frequency-signal-position-or-step">Tune by frequency, signal position or step</h2>
++<p>On the desktop, the receiver smooths small frequency changes to reduce audible
++clicks. When you tune rapidly, the frequency readout follows each step while
++Roundtable briefly hides <strong>Earlier Turns</strong>. The list returns about 200 ms
++after the last step and shows the history for the selected frequency.</p>
+ <p>For a known frequency, double-click the flag's frequency display, enter an
+ explicit value such as <code>7.260 MHz</code> or <code>7260 kHz</code>, and press <strong>Enter</strong>. Confirm
+ the displayed readback. Leaving the entry without submitting it returns to
  the frequency display. Use explicit units when moving between MHz and kHz to
  avoid an unintended interpretation.</p>
  <p>For an unknown signal, click its position in the spectrum or waterfall.
@@ -35859,7 +37473,7 @@ index 111234d7f..d459fc06c 100644
  Dragging empty space pans the view; dragging inside a receiver's passband,
  or near its center line, selects that receiver and slides it. Dragging a VFO
  flag sideways tunes its slice. The gesture table in <a href="/manual/02-desktop-window.html">the window chapter</a>
-@@ -44,14 +45,44 @@ shows which parts of the display change tuning, filters or presentation.</p>
+@@ -44,14 +49,44 @@ shows which parts of the display change tuning, filters or presentation.</p>
  empty area of the band. The RX applet's <strong>STEP</strong> arrows move through the
  available step choices and wrap at the ends. The step button in the flag's
  <strong>X/RIT</strong> page cycles choices too. Choose a small step for fine alignment and
@@ -35882,7 +37496,7 @@ index 111234d7f..d459fc06c 100644
 +of the band, the view follows the VFO as it approaches an edge. The band
 +buttons and band-stack recalls can still select a different band. Nereus
 +remembers B mode separately for each band and panadapter. It restores the
-+saved mode when you return to a band or when the receiver is ready after restart. The
++saved mode when you return to a band or when the receiver is ready after reconnecting, including after a restart or model change. The
 +footer shows the confirmed sample rate for three seconds when B is
 +activated or the receive rate changes. With B off, manual zoom-out keeps the current rate unless you enable
 +<strong>View → Use highest sample rate on manual zoom out</strong>. Protocol 1
@@ -35906,7 +37520,7 @@ index 111234d7f..d459fc06c 100644
  <h2 id="change-bands-and-inspect-the-recalled-state">Change bands and inspect the recalled state</h2>
  <p>Use <strong>Band &gt; HF</strong> and choose the named band, or select <strong>GEN</strong> for general
  coverage or <strong>WWV</strong> from the Band menu. The BAND button on the pan and band
-@@ -105,6 +136,21 @@ have no band stack.</p>
+@@ -105,14 +140,28 @@ have no band stack.</p>
  through Huge. Check the highlighted segment and frequency scale. A band-plan
  label is operating context; it does not choose your receive mode or grant TX
  permission. Keep it legible without obscuring the passband.</p>
@@ -35928,7 +37542,27 @@ index 111234d7f..d459fc06c 100644
  <h2 id="select-the-mode-before-the-filter">Select the mode before the filter</h2>
  <p>Choose the mode in the RX applet, open the flag's mode tab and select it
  there, or use the <strong>Mode</strong> menu. The current mode name is shown on the flag and
-@@ -248,6 +294,11 @@ click for receive-only filter selection.</p>
+ changes the preset bank. The RX applet and the flag's mode list offer every
+-mode except <strong>SPEC</strong>; only the <strong>Mode</strong> menu offers all 14, so choose <strong>SPEC</strong>
+-there. When the experimental RADE2 modes are turned on (see
+-<a href="/manual/15-rade-freedv.html#turn-on-the-experimental-rade2-modes">chapter 15</a>), each
+-list gains <strong>RADE2-U</strong> and <strong>RADE2-L</strong>, and the <strong>Mode</strong> menu offers 16.</p>
++mode except <strong>SPEC</strong>. Choose <strong>SPEC</strong> from the <strong>Mode</strong> menu. Updated Cores
++offer 16 modes by default, including <strong>RADE2-U</strong> and <strong>RADE2-L</strong>. Older Cores
++or those with RADE2 disabled offer 14. See <a href="/manual/15-rade-freedv.html#use-the-experimental-rade2-modes">chapter 15</a>.</p>
+ <table>
+ <thead>
+ <tr>
+@@ -155,7 +204,7 @@ list gains <strong>RADE2-U</strong> and <strong>RADE2-L</strong>, and the <stron
+ </tr>
+ <tr>
+ <td><strong>RADE2-U</strong>, <strong>RADE2-L</strong></td>
+-<td>Experimental, and shown only after the Core turns them on. Same sideband and status checks as RADE-U and RADE-L; no callsign is decoded.</td>
++<td>Experimental, available by default on updated Cores. Same sideband and status checks as RADE-U and RADE-L; no callsign is decoded.</td>
+ </tr>
+ </tbody>
+ </table>
+@@ -248,6 +297,11 @@ click for receive-only filter selection.</p>
  </tr>
  </tbody>
  </table>
@@ -35941,10 +37575,22 @@ index 111234d7f..d459fc06c 100644
  AF or output volume. If background noise is being raised between signals,
  review AGC mode and AGC-T while holding AF steady. Changing AF alone cannot
 diff --git a/website/public/manual/03-receive.md b/website/public/manual/03-receive.md
-index fa82ff1b6..41acad6d5 100644
+index fa82ff1b6..4dba74a06 100644
 --- a/website/public/manual/03-receive.md
 +++ b/website/public/manual/03-receive.md
-@@ -43,7 +43,8 @@ the frequency display. Use explicit units when moving between MHz and kHz to
+@@ -36,6 +36,11 @@ offsets, RTTY mark and shift, and AGC-T AUTO.
+ 
+ ## Tune by frequency, signal position or step
+ 
++On the desktop, the receiver smooths small frequency changes to reduce audible
++clicks. When you tune rapidly, the frequency readout follows each step while
++Roundtable briefly hides **Earlier Turns**. The list returns about 200 ms
++after the last step and shows the history for the selected frequency.
++
+ For a known frequency, double-click the flag's frequency display, enter an
+ explicit value such as `7.260 MHz` or `7260 kHz`, and press **Enter**. Confirm
+ the displayed readback. Leaving the entry without submitting it returns to
+@@ -43,7 +48,8 @@ the frequency display. Use explicit units when moving between MHz and kHz to
  avoid an unintended interpretation.
  
  For an unknown signal, click its position in the spectrum or waterfall.
@@ -35954,7 +37600,7 @@ index fa82ff1b6..41acad6d5 100644
  Dragging empty space pans the view; dragging inside a receiver's passband,
  or near its center line, selects that receiver and slides it. Dragging a VFO
  flag sideways tunes its slice. The gesture table in [the window chapter](02-desktop-window.md)
-@@ -53,8 +54,8 @@ For small corrections, use the wheel over the VFO frequency field or over an
+@@ -53,8 +59,8 @@ For small corrections, use the wheel over the VFO frequency field or over an
  empty area of the band. The RX applet's **STEP** arrows move through the
  available step choices and wrap at the ends. The step button in the flag's
  **X/RIT** page cycles choices too. Choose a small step for fine alignment and
@@ -35965,7 +37611,7 @@ index fa82ff1b6..41acad6d5 100644
  one step on every band.
  
  If a change is refused, check the lock icon and ownership text. Unlock a slice
-@@ -63,6 +64,40 @@ Core's message when the requested frequency requires moving a shared receive
+@@ -63,6 +69,40 @@ Core's message when the requested frequency requires moving a shared receive
  window. Changing a local display is not proof that the Core accepted a radio
  retune: use the final frequency and received audio as confirmation.
  
@@ -35978,7 +37624,7 @@ index fa82ff1b6..41acad6d5 100644
 +of the band, the view follows the VFO as it approaches an edge. The band
 +buttons and band-stack recalls can still select a different band. Nereus
 +remembers B mode separately for each band and panadapter. It restores the
-+saved mode when you return to a band or when the receiver is ready after restart. The
++saved mode when you return to a band or when the receiver is ready after reconnecting, including after a restart or model change. The
 +footer shows the confirmed sample rate for three seconds when B is
 +activated or the receive rate changes. With B off, manual zoom-out keeps the current rate unless you enable
 +**View → Use highest sample rate on manual zoom out**. Protocol 1
@@ -36006,7 +37652,7 @@ index fa82ff1b6..41acad6d5 100644
  ## Change bands and inspect the recalled state
  
  Use **Band > HF** and choose the named band, or select **GEN** for general
-@@ -130,6 +165,24 @@ through Huge. Check the highlighted segment and frequency scale. A band-plan
+@@ -130,15 +170,32 @@ through Huge. Check the highlighted segment and frequency scale. A band-plan
  label is operating context; it does not choose your receive mode or grant TX
  permission. Keep it legible without obscuring the passband.
  
@@ -36031,7 +37677,28 @@ index fa82ff1b6..41acad6d5 100644
  ## Select the mode before the filter
  
  Choose the mode in the RX applet, open the flag's mode tab and select it
-@@ -206,6 +259,12 @@ click for receive-only filter selection.
+ there, or use the **Mode** menu. The current mode name is shown on the flag and
+ changes the preset bank. The RX applet and the flag's mode list offer every
+-mode except **SPEC**; only the **Mode** menu offers all 14, so choose **SPEC**
+-there. When the experimental RADE2 modes are turned on (see
+-[chapter 15](15-rade-freedv.md#turn-on-the-experimental-rade2-modes)), each
+-list gains **RADE2-U** and **RADE2-L**, and the **Mode** menu offers 16.
++mode except **SPEC**. Choose **SPEC** from the **Mode** menu. Updated Cores
++offer 16 modes by default, including **RADE2-U** and **RADE2-L**. Older Cores
++or those with RADE2 disabled offer 14. See [chapter 15](15-rade-freedv.md#use-the-experimental-rade2-modes).
+ 
+ | Mode family | What to check in NereusSDR |
+ | --- | --- |
+@@ -150,7 +207,7 @@ list gains **RADE2-U** and **RADE2-L**, and the **Mode** menu offers 16.
+ | **DRM** | A mode choice does not itself configure an external digital decoder or audio connection. |
+ | **SPEC** | A receive/spectrum mode choice; it cannot be used for transmit. |
+ | **RADE-U**, **RADE-L** | Correct sideband and RADE profile/status, using the digital-voice instructions. |
+-| **RADE2-U**, **RADE2-L** | Experimental, and shown only after the Core turns them on. Same sideband and status checks as RADE-U and RADE-L; no callsign is decoded. |
++| **RADE2-U**, **RADE2-L** | Experimental, available by default on updated Cores. Same sideband and status checks as RADE-U and RADE-L; no callsign is decoded. |
+ 
+ A mode label describes how the slice demodulates. It does not by itself
+ select the transmitter, establish a software audio route or connect a
+@@ -206,6 +263,12 @@ click for receive-only filter selection.
  | **AUTO** | Derive AGC-T adjustment from the measured noise floor. In the RX applet, right-click **AUTO** to open **File > Settings... > DSP > AGC/ALC**; a left-click still turns it on and off. |
  | **SQL** and threshold | Switch the SSB-style squelch and set its threshold on a 0 to 100 scale. Check this when spectrum is active but audio is absent. |
  
@@ -36234,7 +37901,7 @@ index f266d1df5..bcc0b789a 100644
  
  ## Start the Core
 diff --git a/website/public/manual/07-iphone-operate.html b/website/public/manual/07-iphone-operate.html
-index 6ebfa6446..57d6fb09d 100644
+index 6ebfa6446..eadbe734c 100644
 --- a/website/public/manual/07-iphone-operate.html
 +++ b/website/public/manual/07-iphone-operate.html
 @@ -1,4 +1,4 @@
@@ -36293,6 +37960,15 @@ index 6ebfa6446..57d6fb09d 100644
  <h2 id="use-the-dial-or-thumbwheel">Use the dial or thumbwheel</h2>
  <p>Open <strong>Setup &gt; General &gt; Navigation</strong>. Under <strong>Tuning dial</strong>, choose one of the listed choices:</p>
  <table>
+@@ -110,7 +142,7 @@ scope</a> before treating these instructions as release acceptance.</p>
+ <tbody>
+ <tr>
+ <td><strong>Mode</strong></td>
+-<td>Selects among modes the Core lists for this slice. <strong>RADE2-U</strong> and <strong>RADE2-L</strong> appear with an asterisk, and a note that they are experimental, only when the Core has turned them on</td>
++<td>Selects among modes the Core lists for this slice. <strong>RADE2-U</strong> and <strong>RADE2-L</strong> appear with an asterisk, and a note that they are experimental, when the Core offers them (the default on updated Cores)</td>
+ <td>Selected mode button is lit; filter presets below update for that mode</td>
+ </tr>
+ <tr>
 @@ -284,6 +316,10 @@ know, and Connection and performance remains useful for the phone's own link.</p
  </thead>
  <tbody>
@@ -36305,7 +37981,7 @@ index 6ebfa6446..57d6fb09d 100644
  <td><a href="/manual/16-spots-reporters.html">Spot sources, filters, lists and display</a>. Core feeds and local phone presentation can share a page marked Both.</td>
  </tr>
 diff --git a/website/public/manual/07-iphone-operate.md b/website/public/manual/07-iphone-operate.md
-index 095702122..1fe8399e3 100644
+index 095702122..c2a72217d 100644
 --- a/website/public/manual/07-iphone-operate.md
 +++ b/website/public/manual/07-iphone-operate.md
 @@ -27,7 +27,7 @@ Tap the link chip for connection and performance details under **Tools**. It is
@@ -36362,6 +38038,15 @@ index 095702122..1fe8399e3 100644
  ## Use the dial or thumbwheel
  
  Open **Setup > General > Navigation**. Under **Tuning dial**, choose one of the listed choices:
+@@ -62,7 +100,7 @@ Tap **Modes** in the tab bar. It is a single vertically scrolling page, arranged
+ 
+ | Section/control | What it does | How to confirm |
+ |---|---|---|
+-| **Mode** | Selects among modes the Core lists for this slice. **RADE2-U** and **RADE2-L** appear with an asterisk, and a note that they are experimental, only when the Core has turned them on | Selected mode button is lit; filter presets below update for that mode |
++| **Mode** | Selects among modes the Core lists for this slice. **RADE2-U** and **RADE2-L** appear with an asterisk, and a note that they are experimental, when the Core offers them (the default on updated Cores) | Selected mode button is lit; filter presets below update for that mode |
+ | **Filter** presets and **Low/High** | Chooses a Core-listed filter or opens a number pad for an edge | Preset is lit; read both edges after the Core accepts the change |
+ | **Front end** ATT / S-ATT / A-ATT | Chooses preamp/attenuator behavior; radio-provided preamp, step-attenuation range and antenna choices vary by Core/radio | Read selected button, dB value and antenna; unavailable hardware/features are omitted or explained |
+ | **AGC** and **AGC-T** | Chooses the Core's AGC mode and threshold; **AUTO** enables automatic threshold control when offered | Lit AGC/AUTO and threshold readout; AUTO may show its selected threshold information |
 @@ -176,6 +214,7 @@ know, and Connection and performance remains useful for the phone's own link.
  
  | Tool | Procedure and scope |
@@ -37236,7 +38921,7 @@ index 5d3952486..a5b2ba70c 100644
  
  Read the **Core isn't answering** sheet and its tried-path results. If it says local-network access is denied, open iOS **Settings > Privacy & Security > Local Network**, allow NereusSDR, then tap **Try again**. Otherwise check that the Core computer is awake, its NereusSDR Core switch is on, and the home internet or intended remote route is available. Reconnect on the same Wi-Fi first when at the station. If the app says the Core or app needs updating, follow the named side of the version message; the sheet says which one must be updated.
 diff --git a/website/public/manual/12-reference.html b/website/public/manual/12-reference.html
-index c45aaa05e..15d13bdfe 100644
+index c45aaa05e..95b282338 100644
 --- a/website/public/manual/12-reference.html
 +++ b/website/public/manual/12-reference.html
 @@ -1,4 +1,4 @@
@@ -37245,6 +38930,27 @@ index c45aaa05e..15d13bdfe 100644
  <p>Use this chapter to locate common commands and distinguish which part of the station they affect. Menu paths name the desktop command first; iPhone/iPad routes use tab names. For operating procedures, see <a href="/manual/03-receive.html">receive</a>, <a href="/manual/04-slices.html">slices</a>, <a href="/manual/05-transmit.html">transmit</a>, and <a href="/manual/08-shared-core.html">shared Core operation</a>.</p>
  <h2 id="common-paths">Common paths</h2>
  <table>
+@@ -802,6 +802,6 @@ desktop build. Those are different from the explicit unbuilt surfaces above.</p>
+ <p><strong>Panadapter</strong>: A frequency display containing one or more slices. A panadapter is a display arrangement; it is not itself a receiver.</p>
+ <p><strong>TCI</strong>: The interface through which compatible programs can exchange radio control and audio with NereusSDR. A connected client needs transmit ownership before it can key.</p>
+ <p><strong>VAX</strong>: Virtual audio channels for routing receive and transmit sound to digital-mode software on the computer running those channels.</p>
+-<p><strong>RADE</strong>: A digital voice mode with receive decoding and a Core transmit vocoder. Select <strong>RADE-U</strong> or <strong>RADE-L</strong> for the appropriate sideband, then use the RADE applet for profile and decode status. The experimental <strong>RADE2-U</strong> and <strong>RADE2-L</strong> modes are off until the Core turns them on.</p>
++<p><strong>RADE</strong>: A digital voice mode with receive decoding and a Core transmit vocoder. Select <strong>RADE-U</strong> or <strong>RADE-L</strong> for the appropriate sideband, then use the RADE applet for profile and decode status. The experimental <strong>RADE2-U</strong> and <strong>RADE2-L</strong> modes are available by default on updated Cores.</p>
+ <p><strong>TXcontrol</strong>: Ownership held by the desktop window that is allowed to control transmit. TCI transmit requires this ownership.</p>
+ <div class="page-next"><a href="/manual/11-troubleshooting.html">Previous chapter</a><a href="/manual/13-receiver-dsp.html">Next chapter</a></div></main></div></body></html>
+\ No newline at end of file
+diff --git a/website/public/manual/12-reference.md b/website/public/manual/12-reference.md
+index 4c7d136d4..32326bac5 100644
+--- a/website/public/manual/12-reference.md
++++ b/website/public/manual/12-reference.md
+@@ -266,6 +266,6 @@ desktop build. Those are different from the explicit unbuilt surfaces above.
+ 
+ **VAX**: Virtual audio channels for routing receive and transmit sound to digital-mode software on the computer running those channels.
+ 
+-**RADE**: A digital voice mode with receive decoding and a Core transmit vocoder. Select **RADE-U** or **RADE-L** for the appropriate sideband, then use the RADE applet for profile and decode status. The experimental **RADE2-U** and **RADE2-L** modes are off until the Core turns them on.
++**RADE**: A digital voice mode with receive decoding and a Core transmit vocoder. Select **RADE-U** or **RADE-L** for the appropriate sideband, then use the RADE applet for profile and decode status. The experimental **RADE2-U** and **RADE2-L** modes are available by default on updated Cores.
+ 
+ **TXcontrol**: Ownership held by the desktop window that is allowed to control transmit. TCI transmit requires this ownership.
 diff --git a/website/public/manual/13-receiver-dsp.html b/website/public/manual/13-receiver-dsp.html
 index 6d1b81261..3522a09af 100644
 --- a/website/public/manual/13-receiver-dsp.html
@@ -37266,15 +38972,294 @@ index 2da9773ba..4c97fa592 100644
  <h2 id="select-and-verify-the-microphone-route">Select and verify the microphone route</h2>
  <p>Open <strong>File &gt; Settings... &gt; Audio &gt; Microphone</strong>. The <strong>Source</strong> group offers <strong>PC Mic</strong>, <strong>Radio Mic</strong>, and <strong>VAX TX (virtual device)</strong> where the connected station supports them. On Windows, <strong>VAX TX (virtual device)</strong> is grayed with a reason: pick the virtual cable's recording end as the <strong>PC Mic</strong> device instead, and a saved VAX choice opens as <strong>PC Mic</strong>. Select the source that is physically connected to the microphone or digital-audio application. The local desktop chooses the radio's source. A supported remote desktop selects its authenticated session's PC/VAX input or <strong>Radio Mic</strong> at the Core, and must wait for the accepted source status; this is separate from choosing its local computer capture device. <strong>VAX TX (virtual device)</strong> selects the virtual audio input described in <a href="/manual/09-tools.html">Digital audio and external applications</a>; it does not select a local microphone.</p>
 diff --git a/website/public/manual/15-rade-freedv.html b/website/public/manual/15-rade-freedv.html
-index dac79846f..940efc71a 100644
+index dac79846f..b72a7df45 100644
 --- a/website/public/manual/15-rade-freedv.html
 +++ b/website/public/manual/15-rade-freedv.html
-@@ -1,4 +1,4 @@
+@@ -1,7 +1,88 @@
 -<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RADE and FreeDV Reporter | NereusSDR</title><link rel="canonical" href="https://nereussdr.com/manual/15-rade-freedv.html"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="stylesheet" href="/assets/css/site.css"><link rel="stylesheet" href="/manual/manual.css"></head><body><a class="skip-link" href="#content">Skip to chapter</a><div class="manual-shell"><nav class="manual-nav" aria-label="Manual chapters"><a class="manual-brand" href="/">NereusSDR</a><a href="/">Home</a><p class="manual-draft">User manual<br>NereusSDR 2026.12.0</p><details open><summary>Browse all chapters</summary><a href="/manual/index.html">NereusSDR User Manual</a><a href="/manual/01-desktop-connect.html">Install, connect, and check desktop audio</a><a href="/manual/02-desktop-window.html">Get to know the desktop window</a><a href="/manual/03-receive.html">Tune and receive</a><a href="/manual/04-slices.html">Slices, receiver windows, and panadapters</a><a href="/manual/05-transmit.html">Set up and transmit</a><a href="/manual/06-iphone-connect.html">Connect an iPhone to a Core</a><a href="/manual/07-iphone-operate.html">Operate from an iPhone</a><a href="/manual/08-shared-core.html">Share a Core with other devices</a><a href="/manual/09-tools.html">Digital audio and external applications</a><a href="/manual/10-customize.html">Display, meters, and desktop layout</a><a href="/manual/11-troubleshooting.html">Troubleshoot operation</a><a href="/manual/12-reference.html">Control reference</a><a href="/manual/13-receiver-dsp.html">Receiver DSP and filter setup</a><a href="/manual/14-voice-profiles.html">Voice processing and profiles</a><a href="/manual/15-rade-freedv.html" aria-current=page>RADE and FreeDV Reporter</a><a href="/manual/16-spots-reporters.html">Spots and reporters</a><a href="/manual/17-hardware-antennas-calibration.html">Radio hardware, antennas, and calibration</a><a href="/manual/18-puresignal-diversity.html">PureSignal and diversity</a><a href="/manual/19-amplifiers-tuners.html">Amplifiers and tuners</a><a href="/manual/20-phone-preferences.html">Phone preferences and session care</a><a href="/manual/21-recordings.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a></details><details open><summary>How-to guides</summary><a href="/guides/install-core-sbc.html">Fresh Raspberry Pi or Armbian Core install</a><a href="/guides/tx-eq-cfc.html">Transmitter EQ and CFC</a><a href="/guides/recordings-and-spectrum-recorder.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a><a href="/guides/upgrading-to-2026.10.0.html">Upgrading to NereusSDR 2026.10.0</a><a href="/guides/upgrading-to-2026.10.1.html">Upgrading to NereusSDR 2026.10.1</a><a href="/guides/upgrading-to-2026.10.2.html">Upgrade note for the earlier 2026.10.2 candidate</a><a href="/guides/upgrading-to-2026.11.0.html">Upgrading to NereusSDR 2026.11.0</a><a href="/guides/upgrading-to-2026.12.0.html">Upgrading to NereusSDR 2026.12.0</a><a href="/guides/contributing-with-ai.html">Contribute to NereusSDR with AI</a><a href="/guides/remote-access.html">NereusSDR rendezvous</a></details></nav><main id="content"><h1 id="rade-and-freedv-reporter">RADE and FreeDV Reporter</h1><details class="page-contents" open><summary>On this page</summary><ol><li><a href="#receive-with-rade">Receive with RADE</a></li><li><a href="#prepare-and-transmit-rade">Prepare and transmit RADE</a></li><li><a href="#watch-the-rade-audio-in-a-container">Watch the RADE audio in a container</a></li><li><a href="#turn-on-the-experimental-rade2-modes">Turn on the experimental RADE2 modes</a></li><li><a href="#open-freedv-reporter">Open FreeDV Reporter</a></li><li><a href="#filter-the-station-list">Filter the station list</a></li><li><a href="#send-or-save-a-status-message">Send or save a status message</a></li><li><a href="#if-the-list-or-rade-status-is-empty">If the list or RADE status is empty</a></li></ol></details>
-+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RADE and FreeDV Reporter | NereusSDR</title><link rel="canonical" href="https://nereussdr.com/manual/15-rade-freedv.html"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="stylesheet" href="/assets/css/site.css"><link rel="stylesheet" href="/manual/manual.css"></head><body><a class="skip-link" href="#content">Skip to chapter</a><div class="manual-shell"><nav class="manual-nav" aria-label="Manual chapters"><a class="manual-brand" href="/">NereusSDR</a><a href="/">Home</a><p class="manual-draft">User manual<br>NereusSDR 2026.12.1</p><details open><summary>Browse all chapters</summary><a href="/manual/index.html">NereusSDR User Manual</a><a href="/manual/01-desktop-connect.html">Install, connect, and check desktop audio</a><a href="/manual/02-desktop-window.html">Get to know the desktop window</a><a href="/manual/03-receive.html">Tune and receive</a><a href="/manual/04-slices.html">Slices, receiver windows, and panadapters</a><a href="/manual/05-transmit.html">Set up and transmit</a><a href="/manual/06-iphone-connect.html">Connect an iPhone to a Core</a><a href="/manual/07-iphone-operate.html">Operate from an iPhone</a><a href="/manual/08-shared-core.html">Share a Core with other devices</a><a href="/manual/09-tools.html">Digital audio and external applications</a><a href="/manual/10-customize.html">Display, meters, and desktop layout</a><a href="/manual/11-troubleshooting.html">Troubleshoot operation</a><a href="/manual/12-reference.html">Control reference</a><a href="/manual/13-receiver-dsp.html">Receiver DSP and filter setup</a><a href="/manual/14-voice-profiles.html">Voice processing and profiles</a><a href="/manual/15-rade-freedv.html" aria-current=page>RADE and FreeDV Reporter</a><a href="/manual/16-spots-reporters.html">Spots and reporters</a><a href="/manual/17-hardware-antennas-calibration.html">Radio hardware, antennas, and calibration</a><a href="/manual/18-puresignal-diversity.html">PureSignal and diversity</a><a href="/manual/19-amplifiers-tuners.html">Amplifiers and tuners</a><a href="/manual/20-phone-preferences.html">Phone preferences and session care</a><a href="/manual/21-recordings.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a></details><details open><summary>How-to guides</summary><a href="/guides/install-core-sbc.html">Fresh Raspberry Pi or Armbian Core install</a><a href="/guides/tx-eq-cfc.html">Transmitter EQ and CFC</a><a href="/guides/recordings-and-spectrum-recorder.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a><a href="/guides/upgrading-to-2026.10.0.html">Upgrading to NereusSDR 2026.10.0</a><a href="/guides/upgrading-to-2026.10.1.html">Upgrading to NereusSDR 2026.10.1</a><a href="/guides/upgrading-to-2026.10.2.html">Upgrade note for the earlier 2026.10.2 candidate</a><a href="/guides/upgrading-to-2026.11.0.html">Upgrading to NereusSDR 2026.11.0</a><a href="/guides/upgrading-to-2026.12.0.html">Upgrading to NereusSDR 2026.12.0</a><a href="/guides/upgrading-to-2026.12.1.html">Upgrading to NereusSDR 2026.12.1</a><a href="/guides/contributing-with-ai.html">Contribute to NereusSDR with AI</a><a href="/guides/remote-access.html">NereusSDR rendezvous</a></details></nav><main id="content"><h1 id="rade-and-freedv-reporter">RADE and FreeDV Reporter</h1><details class="page-contents" open><summary>On this page</summary><ol><li><a href="#receive-with-rade">Receive with RADE</a></li><li><a href="#prepare-and-transmit-rade">Prepare and transmit RADE</a></li><li><a href="#watch-the-rade-audio-in-a-container">Watch the RADE audio in a container</a></li><li><a href="#turn-on-the-experimental-rade2-modes">Turn on the experimental RADE2 modes</a></li><li><a href="#open-freedv-reporter">Open FreeDV Reporter</a></li><li><a href="#filter-the-station-list">Filter the station list</a></li><li><a href="#send-or-save-a-status-message">Send or save a status message</a></li><li><a href="#if-the-list-or-rade-status-is-empty">If the list or RADE status is empty</a></li></ol></details>
- <p>RADE receive and transmit controls use a RADE-U or RADE-L slice. The experimental RADE2-U and RADE2-L modes use the same controls; they are off until you turn them on (see <a href="#turn-on-the-experimental-rade2-modes">Turn on the experimental RADE2 modes</a>). FreeDV Reporter is a separate station-presence and messaging tool. It lists stations and can tune to a selected frequency, but it is not a FreeDV voice decoder. FreeDV voice operation is not exposed as a separate mode in the mode menu. For VAX or TCI routing to an external digital application, see <a href="/manual/09-tools.html">chapter 9</a>.</p>
- <p>RADE processing runs at the Core. Its availability depends on the Core build, installed codec/model assets, receiver resources and current modem readiness. A phone can show Core RADE status and offer Core controls; the phone does not run the codec locally. If RADE-U or RADE-L is missing or disabled, read the capability/readiness reason. RADE2-U and RADE2-L are the one exception: they are hidden on purpose until the Core is started with them turned on.</p>
+-<p>RADE receive and transmit controls use a RADE-U or RADE-L slice. The experimental RADE2-U and RADE2-L modes use the same controls; they are off until you turn them on (see <a href="#turn-on-the-experimental-rade2-modes">Turn on the experimental RADE2 modes</a>). FreeDV Reporter is a separate station-presence and messaging tool. It lists stations and can tune to a selected frequency, but it is not a FreeDV voice decoder. FreeDV voice operation is not exposed as a separate mode in the mode menu. For VAX or TCI routing to an external digital application, see <a href="/manual/09-tools.html">chapter 9</a>.</p>
+-<p>RADE processing runs at the Core. Its availability depends on the Core build, installed codec/model assets, receiver resources and current modem readiness. A phone can show Core RADE status and offer Core controls; the phone does not run the codec locally. If RADE-U or RADE-L is missing or disabled, read the capability/readiness reason. RADE2-U and RADE2-L are the one exception: they are hidden on purpose until the Core is started with them turned on.</p>
++<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RADE and FreeDV Reporter | NereusSDR</title><link rel="canonical" href="https://nereussdr.com/manual/15-rade-freedv.html"><link rel="icon" href="/favicon.ico" sizes="any"><link rel="stylesheet" href="/assets/css/site.css"><link rel="stylesheet" href="/manual/manual.css"></head><body><a class="skip-link" href="#content">Skip to chapter</a><div class="manual-shell"><nav class="manual-nav" aria-label="Manual chapters"><a class="manual-brand" href="/">NereusSDR</a><a href="/">Home</a><p class="manual-draft">User manual<br>NereusSDR 2026.12.1</p><details open><summary>Browse all chapters</summary><a href="/manual/index.html">NereusSDR User Manual</a><a href="/manual/01-desktop-connect.html">Install, connect, and check desktop audio</a><a href="/manual/02-desktop-window.html">Get to know the desktop window</a><a href="/manual/03-receive.html">Tune and receive</a><a href="/manual/04-slices.html">Slices, receiver windows, and panadapters</a><a href="/manual/05-transmit.html">Set up and transmit</a><a href="/manual/06-iphone-connect.html">Connect an iPhone to a Core</a><a href="/manual/07-iphone-operate.html">Operate from an iPhone</a><a href="/manual/08-shared-core.html">Share a Core with other devices</a><a href="/manual/09-tools.html">Digital audio and external applications</a><a href="/manual/10-customize.html">Display, meters, and desktop layout</a><a href="/manual/11-troubleshooting.html">Troubleshoot operation</a><a href="/manual/12-reference.html">Control reference</a><a href="/manual/13-receiver-dsp.html">Receiver DSP and filter setup</a><a href="/manual/14-voice-profiles.html">Voice processing and profiles</a><a href="/manual/15-rade-freedv.html" aria-current=page>RADE and FreeDV Reporter</a><a href="/manual/16-spots-reporters.html">Spots and reporters</a><a href="/manual/17-hardware-antennas-calibration.html">Radio hardware, antennas, and calibration</a><a href="/manual/18-puresignal-diversity.html">PureSignal and diversity</a><a href="/manual/19-amplifiers-tuners.html">Amplifiers and tuners</a><a href="/manual/20-phone-preferences.html">Phone preferences and session care</a><a href="/manual/21-recordings.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a></details><details open><summary>How-to guides</summary><a href="/guides/install-core-sbc.html">Fresh Raspberry Pi or Armbian Core install</a><a href="/guides/tx-eq-cfc.html">Transmitter EQ and CFC</a><a href="/guides/recordings-and-spectrum-recorder.html">Recordings, the voice keyer and the Digital Spectrum Recorder</a><a href="/guides/upgrading-to-2026.10.0.html">Upgrading to NereusSDR 2026.10.0</a><a href="/guides/upgrading-to-2026.10.1.html">Upgrading to NereusSDR 2026.10.1</a><a href="/guides/upgrading-to-2026.10.2.html">Upgrade note for the earlier 2026.10.2 candidate</a><a href="/guides/upgrading-to-2026.11.0.html">Upgrading to NereusSDR 2026.11.0</a><a href="/guides/upgrading-to-2026.12.0.html">Upgrading to NereusSDR 2026.12.0</a><a href="/guides/upgrading-to-2026.12.1.html">Upgrading to NereusSDR 2026.12.1</a><a href="/guides/contributing-with-ai.html">Contribute to NereusSDR with AI</a><a href="/guides/remote-access.html">NereusSDR rendezvous</a></details></nav><main id="content"><h1 id="rade-and-freedv-reporter">RADE and FreeDV Reporter</h1><details class="page-contents" open><summary>On this page</summary><ol><li><a href="#receive-with-rade">Receive with RADE</a></li><li><a href="#prepare-and-transmit-rade">Prepare and transmit RADE</a></li><li><a href="#watch-the-rade-audio-in-a-container">Watch the RADE audio in a container</a></li><li><a href="#use-the-experimental-rade2-modes">Use the experimental RADE2 modes</a></li><li><a href="#open-freedv-reporter">Open FreeDV Reporter</a></li><li><a href="#filter-the-station-list">Filter the station list</a></li><li><a href="#send-or-save-a-status-message">Send or save a status message</a></li><li><a href="#if-the-list-or-rade-status-is-empty">If the list or RADE status is empty</a></li></ol></details>
++<p>RADE receive and transmit controls use a RADE-U or RADE-L slice. The experimental RADE2-U and RADE2-L modes use the same controls and appear by default on updated Cores (see <a href="#use-the-experimental-rade2-modes">Use the experimental RADE2 modes</a>). FreeDV Reporter is a separate station-presence and messaging tool. It lists stations and can tune to a selected frequency, but it is not a FreeDV voice decoder. FreeDV voice operation is not exposed as a separate mode in the mode menu. For VAX or TCI routing to an external digital application, see <a href="/manual/09-tools.html">chapter 9</a>.</p>
++<p>RADE processing runs at the Core. Its availability depends on the Core build, installed codec/model assets, receiver resources and current modem readiness. A phone can show Core RADE status and offer Core controls; the phone does not run the codec locally. If RADE-U or RADE-L is missing or disabled, read the capability/readiness reason. Remote devices show RADE2-U and RADE2-L when the connected Core advertises them.</p>
  <h2 id="receive-with-rade">Receive with RADE</h2>
++<p>On desktop, choose <strong>Mode &gt; RADE V1 (USB)</strong> or <strong>Mode &gt; RADE V2 (USB)</strong>.
++The compact VFO shows <strong>RADE-U</strong> or <strong>RADE2-U</strong>. Use USB for new contacts
++on any band, including 40, 80 and 160 meters.
++<a href="https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L314">FreeDV recommends USB on all bands</a>.
++For a V1 station on LSB, choose <strong>Mode &gt; RADE on LSB &gt; RADE V1 (LSB)</strong>
++(<strong>RADE-L</strong>) at the other station’s dial frequency. For V2 on LSB, use
++<strong>RADE V2 (LSB)</strong> (<strong>RADE2-L</strong>). Match both the version and the sideband.
++These manual choices keep receive and transmit together.
++Your saved modes stay unchanged. When automatic mode selection is on, a
++FreeDV spot without a sideband uses USB. A spot marked RADEV2 selects
++RADE2. The spot's dial frequency stays as reported.</p>
++<h3 id="listen-with-rade-auto-on-desktop">Listen with RADE Auto on desktop</h3>
++<p>Choose <strong>Mode &gt; RADE Auto</strong> at the station’s dial frequency. Open the
++<strong>RADE</strong> panel and set <strong>Receive</strong> and <strong>Sideband</strong> to <strong>Auto</strong> to listen
++for V1 or V2 on either side of that dial. To narrow the search, fix one
++choice. For example, <strong>V1</strong> with <strong>Auto</strong> checks both sidebands for V1.
++Auto needs an updated Core with V2 enabled. It does not scan other dials.</p>
++<p><strong>Searching</strong> means the decoder is waiting for enough evidence to play
++speech. It can miss the first second or more, short calls or weak signals.
++If you know the mode, choose it directly in <strong>Mode</strong> to leave Auto.
++Changing the dial starts a fresh search. Auto is a listening choice for
++the current session and leaves saved modes intact.</p>
++<p>Check <strong>Transmit</strong> before replying. Entering Auto keeps your current
++RADE transmit mode. From a different mode it starts with <strong>V2 USB</strong>.
++If the panel says <strong>TX differs</strong>, choose <strong>Match TX</strong> while the signal
++is locked or select <strong>Transmit</strong> yourself. Neither action keys the radio
++or changes the dial. Reporter keeps the station’s selected transmit
++sideband and skips FreeDV reception reports for the opposite sideband.</p>
++<h3 id="matching-the-dial-and-sideband">Matching the dial and sideband</h3>
++<p>For a RADE2 contact announced on <strong>7.177 MHz</strong>, start on <strong>7.177 MHz USB</strong>.
++The signal center is about 7.1785 MHz. A station on 7.177 MHz LSB occupies
++a different part of the band, centered near 7.1755 MHz. Match both the
++station's dial and its sideband. A sync indication alone can be misleading.</p>
++<h3 id="listen-in-analog-and-return">Listen in analog and return</h3>
++<p>While receiving, choose <strong>Analog</strong> on the desktop RADE panel or <strong>Mode &gt; Monitor RADE in analog</strong>. This switches the slice to SSB using its normal voice filter. The radio stays in receive until you choose to transmit. If this is your transmit slice, check its mode before pressing PTT.</p>
++<table>
++<thead>
++<tr>
++<th>Starting dial and mode</th>
++<th>Analog check</th>
++<th>Return</th>
++</tr>
++</thead>
++<tbody>
++<tr>
++<td>7.177 MHz RADE2-U</td>
++<td>7.180 MHz LSB</td>
++<td>7.177 MHz RADE2-U</td>
++</tr>
++<tr>
++<td>7.177 MHz RADE-L</td>
++<td>7.177 MHz LSB</td>
++<td>7.177 MHz RADE-L</td>
++</tr>
++<tr>
++<td>14.236 MHz RADE-U</td>
++<td>14.236 MHz USB</td>
++<td>14.236 MHz RADE-U</td>
++</tr>
++</tbody>
++</table>
++<p>Use <strong>Return</strong> in the notification or <strong>Mode &gt; Return to …</strong> to restore the digital dial, version, sideband and filter. Each slice has its own return point in this window. Tuning manually, choosing another mode or losing control clears it. Finish the check before closing the window.</p>
++<p>The <a href="https://freedv.org/operating-convention-for-radev2/">FreeDV operating convention</a> uses the dial frequency. Below 10 MHz except on 60 meters, checking a USB contact in analog LSB adds 3 kHz to listen to the same part of the band. Leave that offset out when entering a digital calling frequency. Explicit LSB contacts stay on LSB.</p>
++<h3 id="receive-processing">Receive processing</h3>
++<p>In all four RADE modes the Core temporarily bypasses noise reduction
++(including NNR), the spectral noise blanker (SNB) and automatic notch
++(ANF) on that slice. These filters would otherwise process the modem
++tones before voice decoding. The NR badge shows <strong>NR OFF</strong> while a saved
++noise reducer is bypassed. In the VFO flag’s <strong>DSP</strong> tab, <strong>× NNR</strong> clears
++the saved NNR choice without leaving RADE. You can also use <strong>DSP &gt; NR &gt; Off</strong>.
++If you leave the choice saved, it resumes when you leave RADE. Other slices
++and the shared NB1 and NB2 blankers keep their settings.</p>
++<h3 id="check-for-the-other-rade-version">Check for the other RADE version</h3>
++<p>In manual mode, if your decoder cannot lock, an updated Core checks short samples of the
++selected sideband for the other RADE version. The desktop <strong>RADE</strong> panel
++can offer <strong>Try RADE V1</strong> or <strong>Try RADE V2</strong> with an estimated SNR.
++Choose <strong>Dismiss</strong> to keep listening as you are. Choosing <strong>Try</strong> changes
++the slice’s mode for reception and any later transmission. It keeps the dial
++and sideband and does not key the radio. A suggestion can miss a short
++transmission and cannot tell you whether the other operator is using LSB.
++Check the sideband with the operator if speech sounds distorted.</p>
+ <p>RADE receive, modem synchronization and FreeDV Reporter service status are separate. A Reporter connection supplies station presence/messaging; it does not make a RADE slice synchronize or decode. You do not need the Reporter service connected to receive RADE audio.</p>
+ <p>For a receive session:</p>
+ <ol>
+@@ -47,12 +128,16 @@
+ <li>&quot;Radio source disconnected&quot;, &quot;Receive source unavailable&quot; and &quot;Foreign radio session&quot; mean the meter has no radio, no receiver for its slice, or is bound to a different radio session than the one now connected.</li>
+ </ul>
+ <p>On a remote desktop the waveforms come from the Core. They need a 2026.10.1 Core; an older Core shows &quot;This Core does not support exact waveform observation.&quot; While the Core starts the feed, a remote meter reads &quot;Waiting for the Core waveform source.&quot; or &quot;Waiting for observed Core PCM&quot;. The phone app has no waveform meter in this version.</p>
+-<h2 id="turn-on-the-experimental-rade2-modes">Turn on the experimental RADE2 modes</h2>
+-<p>RADE2-U and RADE2-L are an experimental second version of RADE. They are off by default and do not appear in any mode list until you turn them on. Use RADE-U and RADE-L for everyday operation.</p>
+-<p>To turn them on, start the Core with the environment variable <code>NEREUS_ENABLE_RADE_V2</code> set to <code>1</code> (a value such as true or yes leaves them off). The Core is the NereusSDR desktop app when it runs the radio itself, or <code>nereusd</code> on a Core computer; set the variable where that program starts, then restart it. A remote desktop or a phone follows the Core: it shows the modes only when the Core has them on.</p>
+-<p>Once on:</p>
++<p>Both RADE versions use FreeDV’s updated speech encoder and decoder.
++RADE2 now tracks small differences between the transmitting and receiving
++sample clocks to help it recognize the end of a transmission. This works
++automatically on the Core. When operating remotely, update the Core as
++well as the desktop app to use the new decoder.</p>
++<h2 id="use-the-experimental-rade2-modes">Use the experimental RADE2 modes</h2>
++<p>The <a href="https://github.com/freedv/rade_c/tree/aae32b90a8f24188bd64f94b04a4e13e54cc7383">upstream modem</a> considers V1 and V2 stable waveforms. NereusSDR’s RADE2-U and RADE2-L controls remain experimental. An updated desktop running its own Core and an updated headless Core both offer RADE2 by default. Match the version and sideband used by the other station. Choosing RADE2 does not change your saved RADE-U or RADE-L presets.</p>
++<p>If RADE2 is missing on a remote desktop, iPhone or iPad, check the Core version first. An older Core may need an update. A station administrator can turn RADE2 off by setting <code>NEREUS_ENABLE_RADE_V2=0</code> where the Core starts and restarting it. Remove the override or set it to <code>1</code> and restart to restore both modes. Other nonnumeric values leave them off.</p>
+ <ul>
+-<li><strong>RADE2-U</strong> and <strong>RADE2-L</strong> appear in the <strong>Mode</strong> menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltip reads &quot;Experimental RADE v2 speech mode&quot;. On the iPhone and iPad app they appear in the <strong>Modes</strong> page with an asterisk, and a note says &quot;* RADE2 modes are experimental.&quot;</li>
++<li><strong>RADE2-U</strong> and <strong>RADE2-L</strong> appear in the <strong>Mode</strong> menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltips identify both modes as experimental and explain which sideband to choose. On the iPhone and iPad app they appear in the <strong>Modes</strong> page with an asterisk, and a note says &quot;* RADE2 modes are experimental.&quot;</li>
+ <li>They use the same passband as RADE-U and RADE-L (RADE2-U is 650 to 2350 Hz, RADE2-L is -2350 to -650 Hz). Sync, SNR and Offset read as they do in RADE-U and RADE-L.</li>
+ <li>They send and decode no callsign at the end of an over, so <strong>Last RX</strong> stays empty.</li>
+ </ul>
+@@ -66,10 +151,20 @@
+ <h2 id="filter-the-station-list">Filter the station list</h2>
+ <p>On desktop, use <strong>Band</strong> at the bottom for All or a listed amateur band, then <strong>Track Frequency</strong> to choose Band, Exact freq or off as offered by this build. On phone, choose <strong>All</strong> or a band across the top and use the two <strong>Follow the radio</strong> segments, <strong>Band</strong> and <strong>Frequency</strong>. Tap the selected segment again to turn following off. If the Core cannot identify each station's band, Band follow is disabled with a reason. Frequency follow matches the active slice frequency exactly in whole hertz; it is not a tolerance window. These follow choices are phone-local preferences.</p>
+ <p>Use the <strong>Show</strong> menu to show or hide individual table columns. To filter a particular column, right-click its header or use <strong>Filter &gt; [column]</strong>. Choose a comparison operator, enter a value in the column's displayed units, and inspect the reduced result list. Operators include greater/equal, greater, equal, not equal, less and less/equal. Reopen that column's filter menu and choose <strong>Clear filter</strong> to remove its condition. Several column filters can be active together. Use <strong>Idle longer than</strong> to hide stations older than 30 minutes, 1 hour or 2 hours, or choose <strong>Never</strong>. A hidden row is filtered from the list; it is not evidence that the station disconnected.</p>
+-<p>On desktop, double-click a row or use its context menu to inspect/tune/copy as offered. Select a row, enter <strong>Frequency (MHz)</strong> and press <strong>Send QSY</strong> to send a request to that station; the local radio also tunes to the entered frequency. On phone, tap a station row to tune the active slice to its reported frequency; tap its <strong>(i)</strong> button for the details sheet, where the displayed metrics and tune/copy/lookup actions are available. Choose <strong>Ask to QSY</strong> to select your slice's current frequency, the station's reported frequency, or <strong>Type one</strong> in MHz, then press <strong>Send QSY</strong>. The Core passes the request to the other station's software and tunes your radio too. It cannot make the other operator move. Check the radio's displayed frequency afterward. Sending a request does not force the other operator to move or establish a contact. Use <strong>Open Website</strong> to open the reporter website and <strong>OK</strong> to close the window.</p>
++<p>On desktop, hover over the frequency to check the reported sideband.
++Double-click a station while receiving in RADE or RADE2.
++Nereus follows the station's dial, reported sideband and declared transmit
++version (RADEV1 or RADEV2), even on the same dial. The confirmation shows
++which version was reported or kept. An unknown version or a receive-only
++station keeps your version. A missing sideband defaults to USB. If the Core
++cannot select V2, a move to V2 leaves the dial alone. In other modes
++only the dial changes. Check your transmit slice before pressing PTT.</p>
++<p>The Core reports the sideband of the listed receiver with its dial, including after reconnecting. With multiple RADE receivers, the first one in creation order supplies the station listing. Outgoing QSY requests share that sideband. Check it before inviting someone. A lock can appear as RADEV1 or RADEV2 with SNR and an empty callsign. Automatic end-of-over callsigns remain a V1 feature.</p>
++<p>An incoming QSY request on desktop shows the caller, dial and sideband. The invitation carries no version, so it keeps the RADE version on the selected slice. Choose <strong>Change frequency</strong> to follow it or <strong>Cancel</strong> to keep listening. The request expires after a minute. There is no automatic retune. An updated Core is needed for remote invitations. Reconnecting does not replay them.</p>
++<p>Select a row, enter <strong>Frequency (MHz)</strong> and press <strong>Send QSY</strong> to send a request to that station; the local radio also tunes to the entered frequency. On phone, tap a station row to tune the active slice to its reported frequency; tap its <strong>(i)</strong> button for the details sheet, where the displayed metrics and tune/copy/lookup actions are available. Choose <strong>Ask to QSY</strong> to select your slice's current frequency, the station's reported frequency, or <strong>Type one</strong> in MHz, then press <strong>Send QSY</strong>. The Core passes the request to the other station's software and tunes your radio too. It cannot make the other operator move. Check the radio's displayed frequency afterward. Sending a request does not force the other operator to move or establish a contact. Use <strong>Open Website</strong> to open the reporter website and <strong>OK</strong> to close the window.</p>
+ <h2 id="send-or-save-a-status-message">Send or save a status message</h2>
+ <p>On desktop, use <strong>Msg</strong> and <strong>Status message</strong>, then <strong>Send</strong>, <strong>Save</strong> or <strong>Clear</strong>. On phone, tap the status bar below the station list to open the message editor. Choose one of the saved messages or type text, then use <strong>Send</strong>, <strong>Save</strong> or <strong>Clear</strong>. Send publishes the text; Save stores a nonempty message in the recent list; Clear publishes an empty status. These are operator actions. Messages are operator actions; they are not sent automatically merely because a station appears in the table.</p>
+ <p>Check the service status after sending. If the message does not appear in station data, verify the reporter connection and wait for an update. Saving locally does not prove the server accepted or displayed it. Reporter status, station messaging and QSY are separate from RADE audio/text decoding.</p>
+ <h2 id="if-the-list-or-rade-status-is-empty">If the list or RADE status is empty</h2>
+-<p>For an empty Reporter list, verify that the FreeDV Reporter tool/service is available and connected, then check the current band/exact-frequency and column filters, hidden columns, and idle timeout. Clear filters and choose <strong>All</strong> to restore the broadest view. For RADE, verify the slice is actually in RADE-U or RADE-L (or RADE2-U or RADE2-L when you have turned them on), the correct sideband is selected, and the Core reports the necessary codec/model readiness. The phone receive row is shown for the RADE modes: it reads the callsign or “RADE”, lock dot, SNR and signed offset when the Core sends sync status; an older Core shows a specific missing-status reason. On desktop, Profile and Reset vocoder are transmit-permission gated; the phone is a read-only receive row and does not expose those transmit controls. The FreeDV Reporter list is not a substitute for RADE Sync or Last RX, and Spot Hub's FreeDV source is a distinct view described in <a href="/manual/16-spots-reporters.html">chapter 16</a>.</p>
++<p>For an empty Reporter list, verify that the FreeDV Reporter tool/service is available and connected, then check the current band/exact-frequency and column filters, hidden columns, and idle timeout. Clear filters and choose <strong>All</strong> to restore the broadest view. For RADE, verify the slice is actually in RADE-U or RADE-L (or RADE2-U or RADE2-L when offered by the Core), the correct sideband is selected, and the Core reports the necessary codec/model readiness. The phone receive row is shown for the RADE modes: it reads the callsign or “RADE”, lock dot, SNR and signed offset when the Core sends sync status; an older Core shows a specific missing-status reason. On desktop, Profile and Reset vocoder are transmit-permission gated; the phone is a read-only receive row and does not expose those transmit controls. The FreeDV Reporter list is not a substitute for RADE Sync or Last RX, and Spot Hub's FreeDV source is a distinct view described in <a href="/manual/16-spots-reporters.html">chapter 16</a>.</p>
+ <div class="page-next"><a href="/manual/14-voice-profiles.html">Previous chapter</a><a href="/manual/16-spots-reporters.html">Next chapter</a></div></main></div></body></html>
+\ No newline at end of file
+diff --git a/website/public/manual/15-rade-freedv.md b/website/public/manual/15-rade-freedv.md
+index 1eec6323c..d21785553 100644
+--- a/website/public/manual/15-rade-freedv.md
++++ b/website/public/manual/15-rade-freedv.md
+@@ -1,11 +1,87 @@
+ # RADE and FreeDV Reporter
+ 
+-RADE receive and transmit controls use a RADE-U or RADE-L slice. The experimental RADE2-U and RADE2-L modes use the same controls; they are off until you turn them on (see [Turn on the experimental RADE2 modes](#turn-on-the-experimental-rade2-modes)). FreeDV Reporter is a separate station-presence and messaging tool. It lists stations and can tune to a selected frequency, but it is not a FreeDV voice decoder. FreeDV voice operation is not exposed as a separate mode in the mode menu. For VAX or TCI routing to an external digital application, see [chapter 9](09-tools.md).
++RADE receive and transmit controls use a RADE-U or RADE-L slice. The experimental RADE2-U and RADE2-L modes use the same controls and appear by default on updated Cores (see [Use the experimental RADE2 modes](#use-the-experimental-rade2-modes)). FreeDV Reporter is a separate station-presence and messaging tool. It lists stations and can tune to a selected frequency, but it is not a FreeDV voice decoder. FreeDV voice operation is not exposed as a separate mode in the mode menu. For VAX or TCI routing to an external digital application, see [chapter 9](09-tools.md).
+ 
+-RADE processing runs at the Core. Its availability depends on the Core build, installed codec/model assets, receiver resources and current modem readiness. A phone can show Core RADE status and offer Core controls; the phone does not run the codec locally. If RADE-U or RADE-L is missing or disabled, read the capability/readiness reason. RADE2-U and RADE2-L are the one exception: they are hidden on purpose until the Core is started with them turned on.
++RADE processing runs at the Core. Its availability depends on the Core build, installed codec/model assets, receiver resources and current modem readiness. A phone can show Core RADE status and offer Core controls; the phone does not run the codec locally. If RADE-U or RADE-L is missing or disabled, read the capability/readiness reason. Remote devices show RADE2-U and RADE2-L when the connected Core advertises them.
+ 
+ ## Receive with RADE
+ 
++On desktop, choose **Mode > RADE V1 (USB)** or **Mode > RADE V2 (USB)**.
++The compact VFO shows **RADE-U** or **RADE2-U**. Use USB for new contacts
++on any band, including 40, 80 and 160 meters.
++[FreeDV recommends USB on all bands](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L314).
++For a V1 station on LSB, choose **Mode > RADE on LSB > RADE V1 (LSB)**
++(**RADE-L**) at the other station’s dial frequency. For V2 on LSB, use
++**RADE V2 (LSB)** (**RADE2-L**). Match both the version and the sideband.
++These manual choices keep receive and transmit together.
++Your saved modes stay unchanged. When automatic mode selection is on, a
++FreeDV spot without a sideband uses USB. A spot marked RADEV2 selects
++RADE2. The spot's dial frequency stays as reported.
++
++### Listen with RADE Auto on desktop
++
++Choose **Mode > RADE Auto** at the station’s dial frequency. Open the
++**RADE** panel and set **Receive** and **Sideband** to **Auto** to listen
++for V1 or V2 on either side of that dial. To narrow the search, fix one
++choice. For example, **V1** with **Auto** checks both sidebands for V1.
++Auto needs an updated Core with V2 enabled. It does not scan other dials.
++
++**Searching** means the decoder is waiting for enough evidence to play
++speech. It can miss the first second or more, short calls or weak signals.
++If you know the mode, choose it directly in **Mode** to leave Auto.
++Changing the dial starts a fresh search. Auto is a listening choice for
++the current session and leaves saved modes intact.
++
++Check **Transmit** before replying. Entering Auto keeps your current
++RADE transmit mode. From a different mode it starts with **V2 USB**.
++If the panel says **TX differs**, choose **Match TX** while the signal
++is locked or select **Transmit** yourself. Neither action keys the radio
++or changes the dial. Reporter keeps the station’s selected transmit
++sideband and skips FreeDV reception reports for the opposite sideband.
++
++### Matching the dial and sideband
++
++For a RADE2 contact announced on **7.177 MHz**, start on **7.177 MHz USB**.
++The signal center is about 7.1785 MHz. A station on 7.177 MHz LSB occupies
++a different part of the band, centered near 7.1755 MHz. Match both the
++station's dial and its sideband. A sync indication alone can be misleading.
++
++### Listen in analog and return
++
++While receiving, choose **Analog** on the desktop RADE panel or **Mode > Monitor RADE in analog**. This switches the slice to SSB using its normal voice filter. The radio stays in receive until you choose to transmit. If this is your transmit slice, check its mode before pressing PTT.
++
++| Starting dial and mode | Analog check | Return |
++| --- | --- | --- |
++| 7.177 MHz RADE2-U | 7.180 MHz LSB | 7.177 MHz RADE2-U |
++| 7.177 MHz RADE-L | 7.177 MHz LSB | 7.177 MHz RADE-L |
++| 14.236 MHz RADE-U | 14.236 MHz USB | 14.236 MHz RADE-U |
++
++Use **Return** in the notification or **Mode > Return to …** to restore the digital dial, version, sideband and filter. Each slice has its own return point in this window. Tuning manually, choosing another mode or losing control clears it. Finish the check before closing the window.
++
++The [FreeDV operating convention](https://freedv.org/operating-convention-for-radev2/) uses the dial frequency. Below 10 MHz except on 60 meters, checking a USB contact in analog LSB adds 3 kHz to listen to the same part of the band. Leave that offset out when entering a digital calling frequency. Explicit LSB contacts stay on LSB.
++
++### Receive processing
++
++In all four RADE modes the Core temporarily bypasses noise reduction
++(including NNR), the spectral noise blanker (SNB) and automatic notch
++(ANF) on that slice. These filters would otherwise process the modem
++tones before voice decoding. The NR badge shows **NR OFF** while a saved
++noise reducer is bypassed. In the VFO flag’s **DSP** tab, **× NNR** clears
++the saved NNR choice without leaving RADE. You can also use **DSP > NR > Off**.
++If you leave the choice saved, it resumes when you leave RADE. Other slices
++and the shared NB1 and NB2 blankers keep their settings.
++
++### Check for the other RADE version
++
++In manual mode, if your decoder cannot lock, an updated Core checks short samples of the
++selected sideband for the other RADE version. The desktop **RADE** panel
++can offer **Try RADE V1** or **Try RADE V2** with an estimated SNR.
++Choose **Dismiss** to keep listening as you are. Choosing **Try** changes
++the slice’s mode for reception and any later transmission. It keeps the dial
++and sideband and does not key the radio. A suggestion can miss a short
++transmission and cannot tell you whether the other operator is using LSB.
++Check the sideband with the operator if speech sounds distorted.
++
+ RADE receive, modem synchronization and FreeDV Reporter service status are separate. A Reporter connection supplies station presence/messaging; it does not make a RADE slice synchronize or decode. You do not need the Reporter service connected to receive RADE audio.
+ 
+ For a receive session:
+@@ -57,15 +133,19 @@ What each meter needs to draw a trace, and what its message means:
+ 
+ On a remote desktop the waveforms come from the Core. They need a 2026.10.1 Core; an older Core shows "This Core does not support exact waveform observation." While the Core starts the feed, a remote meter reads "Waiting for the Core waveform source." or "Waiting for observed Core PCM". The phone app has no waveform meter in this version.
+ 
+-## Turn on the experimental RADE2 modes
++Both RADE versions use FreeDV’s updated speech encoder and decoder.
++RADE2 now tracks small differences between the transmitting and receiving
++sample clocks to help it recognize the end of a transmission. This works
++automatically on the Core. When operating remotely, update the Core as
++well as the desktop app to use the new decoder.
+ 
+-RADE2-U and RADE2-L are an experimental second version of RADE. They are off by default and do not appear in any mode list until you turn them on. Use RADE-U and RADE-L for everyday operation.
++## Use the experimental RADE2 modes
+ 
+-To turn them on, start the Core with the environment variable `NEREUS_ENABLE_RADE_V2` set to `1` (a value such as true or yes leaves them off). The Core is the NereusSDR desktop app when it runs the radio itself, or `nereusd` on a Core computer; set the variable where that program starts, then restart it. A remote desktop or a phone follows the Core: it shows the modes only when the Core has them on.
++The [upstream modem](https://github.com/freedv/rade_c/tree/aae32b90a8f24188bd64f94b04a4e13e54cc7383) considers V1 and V2 stable waveforms. NereusSDR’s RADE2-U and RADE2-L controls remain experimental. An updated desktop running its own Core and an updated headless Core both offer RADE2 by default. Match the version and sideband used by the other station. Choosing RADE2 does not change your saved RADE-U or RADE-L presets.
+ 
+-Once on:
++If RADE2 is missing on a remote desktop, iPhone or iPad, check the Core version first. An older Core may need an update. A station administrator can turn RADE2 off by setting `NEREUS_ENABLE_RADE_V2=0` where the Core starts and restarting it. Remove the override or set it to `1` and restart to restore both modes. Other nonnumeric values leave them off.
+ 
+-* **RADE2-U** and **RADE2-L** appear in the **Mode** menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltip reads "Experimental RADE v2 speech mode". On the iPhone and iPad app they appear in the **Modes** page with an asterisk, and a note says "* RADE2 modes are experimental."
++* **RADE2-U** and **RADE2-L** appear in the **Mode** menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltips identify both modes as experimental and explain which sideband to choose. On the iPhone and iPad app they appear in the **Modes** page with an asterisk, and a note says "* RADE2 modes are experimental."
+ * They use the same passband as RADE-U and RADE-L (RADE2-U is 650 to 2350 Hz, RADE2-L is -2350 to -650 Hz). Sync, SNR and Offset read as they do in RADE-U and RADE-L.
+ * They send and decode no callsign at the end of an over, so **Last RX** stays empty.
+ 
+@@ -89,7 +169,20 @@ On desktop, use **Band** at the bottom for All or a listed amateur band, then **
+ 
+ Use the **Show** menu to show or hide individual table columns. To filter a particular column, right-click its header or use **Filter > [column]**. Choose a comparison operator, enter a value in the column's displayed units, and inspect the reduced result list. Operators include greater/equal, greater, equal, not equal, less and less/equal. Reopen that column's filter menu and choose **Clear filter** to remove its condition. Several column filters can be active together. Use **Idle longer than** to hide stations older than 30 minutes, 1 hour or 2 hours, or choose **Never**. A hidden row is filtered from the list; it is not evidence that the station disconnected.
+ 
+-On desktop, double-click a row or use its context menu to inspect/tune/copy as offered. Select a row, enter **Frequency (MHz)** and press **Send QSY** to send a request to that station; the local radio also tunes to the entered frequency. On phone, tap a station row to tune the active slice to its reported frequency; tap its **(i)** button for the details sheet, where the displayed metrics and tune/copy/lookup actions are available. Choose **Ask to QSY** to select your slice's current frequency, the station's reported frequency, or **Type one** in MHz, then press **Send QSY**. The Core passes the request to the other station's software and tunes your radio too. It cannot make the other operator move. Check the radio's displayed frequency afterward. Sending a request does not force the other operator to move or establish a contact. Use **Open Website** to open the reporter website and **OK** to close the window.
++On desktop, hover over the frequency to check the reported sideband.
++Double-click a station while receiving in RADE or RADE2.
++Nereus follows the station's dial, reported sideband and declared transmit
++version (RADEV1 or RADEV2), even on the same dial. The confirmation shows
++which version was reported or kept. An unknown version or a receive-only
++station keeps your version. A missing sideband defaults to USB. If the Core
++cannot select V2, a move to V2 leaves the dial alone. In other modes
++only the dial changes. Check your transmit slice before pressing PTT.
++
++The Core reports the sideband of the listed receiver with its dial, including after reconnecting. With multiple RADE receivers, the first one in creation order supplies the station listing. Outgoing QSY requests share that sideband. Check it before inviting someone. A lock can appear as RADEV1 or RADEV2 with SNR and an empty callsign. Automatic end-of-over callsigns remain a V1 feature.
++
++An incoming QSY request on desktop shows the caller, dial and sideband. The invitation carries no version, so it keeps the RADE version on the selected slice. Choose **Change frequency** to follow it or **Cancel** to keep listening. The request expires after a minute. There is no automatic retune. An updated Core is needed for remote invitations. Reconnecting does not replay them.
++
++Select a row, enter **Frequency (MHz)** and press **Send QSY** to send a request to that station; the local radio also tunes to the entered frequency. On phone, tap a station row to tune the active slice to its reported frequency; tap its **(i)** button for the details sheet, where the displayed metrics and tune/copy/lookup actions are available. Choose **Ask to QSY** to select your slice's current frequency, the station's reported frequency, or **Type one** in MHz, then press **Send QSY**. The Core passes the request to the other station's software and tunes your radio too. It cannot make the other operator move. Check the radio's displayed frequency afterward. Sending a request does not force the other operator to move or establish a contact. Use **Open Website** to open the reporter website and **OK** to close the window.
+ 
+ ## Send or save a status message
+ 
+@@ -99,4 +192,4 @@ Check the service status after sending. If the message does not appear in statio
+ 
+ ## If the list or RADE status is empty
+ 
+-For an empty Reporter list, verify that the FreeDV Reporter tool/service is available and connected, then check the current band/exact-frequency and column filters, hidden columns, and idle timeout. Clear filters and choose **All** to restore the broadest view. For RADE, verify the slice is actually in RADE-U or RADE-L (or RADE2-U or RADE2-L when you have turned them on), the correct sideband is selected, and the Core reports the necessary codec/model readiness. The phone receive row is shown for the RADE modes: it reads the callsign or “RADE”, lock dot, SNR and signed offset when the Core sends sync status; an older Core shows a specific missing-status reason. On desktop, Profile and Reset vocoder are transmit-permission gated; the phone is a read-only receive row and does not expose those transmit controls. The FreeDV Reporter list is not a substitute for RADE Sync or Last RX, and Spot Hub's FreeDV source is a distinct view described in [chapter 16](16-spots-reporters.md).
++For an empty Reporter list, verify that the FreeDV Reporter tool/service is available and connected, then check the current band/exact-frequency and column filters, hidden columns, and idle timeout. Clear filters and choose **All** to restore the broadest view. For RADE, verify the slice is actually in RADE-U or RADE-L (or RADE2-U or RADE2-L when offered by the Core), the correct sideband is selected, and the Core reports the necessary codec/model readiness. The phone receive row is shown for the RADE modes: it reads the callsign or “RADE”, lock dot, SNR and signed offset when the Core sends sync status; an older Core shows a specific missing-status reason. On desktop, Profile and Reset vocoder are transmit-permission gated; the phone is a read-only receive row and does not expose those transmit controls. The FreeDV Reporter list is not a substitute for RADE Sync or Last RX, and Spot Hub's FreeDV source is a distinct view described in [chapter 16](16-spots-reporters.md).
 diff --git a/website/public/manual/16-spots-reporters.html b/website/public/manual/16-spots-reporters.html
 index 27e8a92f6..9ec6b4c59 100644
 --- a/website/public/manual/16-spots-reporters.html
@@ -37646,6 +39631,19 @@ index d8dc5db81..50962b649 100644
  | [18. PureSignal and diversity](18-puresignal-diversity.md) | Configure supported feedback calibration and two-ADC diversity, and check status/results. |
  | [19. Amplifiers and tuners](19-amplifiers-tuners.md) | Configure and operate supported PGXL, TGXL and RF-Kit accessories with their interlocks and readbacks, and set up and turn a rotor. |
  | [20. Phone preferences and session care](20-phone-preferences.md) | Choose touch/audio routes, manage background listening, screen/sleep/data use and time-outs, choose whether tuning to a spot turns the beam, and recover interruptions. |
+diff --git a/website/public/manual/coverage.md b/website/public/manual/coverage.md
+index 0dee06786..d6ae2db82 100644
+--- a/website/public/manual/coverage.md
++++ b/website/public/manual/coverage.md
+@@ -77,7 +77,7 @@ Scoped correction review completed at `d1608a3de75e5c307187966110f2e51e8ecb0d17`
+ | C051 | Setup > Audio > TCI | [9](09-tools.md) | **Covered in source draft**: [Configure TCI audio](09-tools.md#configure-tci-audio). |
+ | C052 | Client Chain applet | [2](02-desktop-window.md), [9](09-tools.md), [19](19-amplifiers-tuners.md) | **Covered in source draft**: [Inspect the desktop TCI client chain](09-tools.md#inspect-the-desktop-tci-client-chain). |
+ | C053 | VFO DIG / RTTY controls; phone Modes > DIG / RTTY | [3](03-receive.md), [9](09-tools.md) | **Covered in source draft**: [Set DIG and RTTY offsets](09-tools.md#set-dig-and-rtty-offsets). |
+-| C054 | Mode > RADE-U/RADE-L (and RADE2-U/RADE2-L when turned on); RADE applet / flag; Microphone waveform and Decoded speech waveform meters | [15](15-rade-freedv.md), [10](10-customize.md) | **Covered in source draft**: [Receive with RADE](15-rade-freedv.md#receive-with-rade); [Watch the RADE audio in a container](15-rade-freedv.md#watch-the-rade-audio-in-a-container); [Turn on the experimental RADE2 modes](15-rade-freedv.md#turn-on-the-experimental-rade2-modes). |
++| C054 | Mode > RADE-U/RADE-L (and RADE2-U/RADE2-L when supported by the Core); RADE applet / flag; Microphone waveform and Decoded speech waveform meters | [15](15-rade-freedv.md), [10](10-customize.md) | **Covered in source draft**: [Receive with RADE](15-rade-freedv.md#receive-with-rade); [Watch the RADE audio in a container](15-rade-freedv.md#watch-the-rade-audio-in-a-container); [Use the experimental RADE2 modes](15-rade-freedv.md#use-the-experimental-rade2-modes). |
+ | C055 | Tools > FreeDV Reporter; Spot Hub FreeDV source | [15](15-rade-freedv.md), [16](16-spots-reporters.md) | **Covered in source draft**: [Open FreeDV Reporter](15-rade-freedv.md#open-freedv-reporter); [Connect the source that supplies the spot](16-spots-reporters.md#connect-the-source-that-supplies-the-spot). Phone Spot Hub FreeDV is supported; phone WSJT-X/SpotCollector listeners remain unavailable. |
+ | C056 | Tools > Spot Hub > operator identity | [16](16-spots-reporters.md) | **Covered in source draft**: [Set the identity before connecting](16-spots-reporters.md#set-the-identity-before-connecting). |
+ | C057 | Spot Hub DX Cluster | [16](16-spots-reporters.md) | **Covered in source draft**: [Connect the source that supplies the spot](16-spots-reporters.md#connect-the-source-that-supplies-the-spot). |
 diff --git a/website/public/manual/images/README.md b/website/public/manual/images/README.md
 index 569588a52..f812e0293 100644
 --- a/website/public/manual/images/README.md
@@ -91149,7 +93147,7 @@ index 616070eaa..7fe429aa7 100644
  <tr>
  <td><a href="/manual/18-puresignal-diversity.html">18. PureSignal and diversity</a></td>
 diff --git a/website/public/manual/source-map.json b/website/public/manual/source-map.json
-index f821690ef..1fba445ed 100644
+index f821690ef..fe40e11ab 100644
 --- a/website/public/manual/source-map.json
 +++ b/website/public/manual/source-map.json
 @@ -2,166 +2,172 @@
@@ -91174,8 +93172,8 @@ index f821690ef..1fba445ed 100644
        "output": "manual/03-receive.md",
 -      "output_sha256": "95ce562a9be3d3c5cf816edb267a6c325282fc38f2d8bccc243804931e1f9a09",
 -      "sha256": "95ce562a9be3d3c5cf816edb267a6c325282fc38f2d8bccc243804931e1f9a09",
-+      "output_sha256": "fcb6256f62d4b4d0fecbbffdfe18844ff2e8d63cb5ab384d47ad6bcddb0720ac",
-+      "sha256": "fcb6256f62d4b4d0fecbbffdfe18844ff2e8d63cb5ab384d47ad6bcddb0720ac",
++      "output_sha256": "127dc43b9656c5f8d4ef425298e9c0fd1664c9fd358c462657726d59550acbcd",
++      "sha256": "127dc43b9656c5f8d4ef425298e9c0fd1664c9fd358c462657726d59550acbcd",
        "source": "docs/manual/03-receive.md"
      },
      {
@@ -91206,8 +93204,8 @@ index f821690ef..1fba445ed 100644
        "output": "manual/07-iphone-operate.md",
 -      "output_sha256": "71be3959963d02da5f25ca4dbed25969e13821f239ee7d247416acc95702392d",
 -      "sha256": "71be3959963d02da5f25ca4dbed25969e13821f239ee7d247416acc95702392d",
-+      "output_sha256": "7a1acf6ef531dd98f4a38d420cf65129fc1e14180214ab612991ecd3fec3f4dc",
-+      "sha256": "7a1acf6ef531dd98f4a38d420cf65129fc1e14180214ab612991ecd3fec3f4dc",
++      "output_sha256": "187c93ebdfa16e8e2f4329983f2f63b3d477ecbfeb49bec73e539e8b102744e2",
++      "sha256": "187c93ebdfa16e8e2f4329983f2f63b3d477ecbfeb49bec73e539e8b102744e2",
        "source": "docs/manual/07-iphone-operate.md"
      },
      {
@@ -91246,8 +93244,8 @@ index f821690ef..1fba445ed 100644
        "output": "manual/12-reference.md",
 -      "output_sha256": "7c3a70087dda6b54a3dc3762cbde9cfe08a5a85b494d13d70bea7f1fea0f5687",
 -      "sha256": "7c3a70087dda6b54a3dc3762cbde9cfe08a5a85b494d13d70bea7f1fea0f5687",
-+      "output_sha256": "bb1d59918e2c10fe22a515e7f471fc20b68504306aa54f51a581825e8714f36d",
-+      "sha256": "bb1d59918e2c10fe22a515e7f471fc20b68504306aa54f51a581825e8714f36d",
++      "output_sha256": "e9ad4a65de3afbca6e5dc989e4717bfe46e211c52573a65faf545ef66abd9c83",
++      "sha256": "e9ad4a65de3afbca6e5dc989e4717bfe46e211c52573a65faf545ef66abd9c83",
        "source": "docs/manual/12-reference.md"
      },
      {
@@ -91270,8 +93268,8 @@ index f821690ef..1fba445ed 100644
        "output": "manual/15-rade-freedv.md",
 -      "output_sha256": "0412be0d466892ecd7d357d9334daaefa576ca5932cf02a3e667924b689e2ab1",
 -      "sha256": "0412be0d466892ecd7d357d9334daaefa576ca5932cf02a3e667924b689e2ab1",
-+      "output_sha256": "38f2f4c8fa72136f4ca67c49ad2fe5e9ad63a5d1e3b2315f1ef1a79b4274173f",
-+      "sha256": "38f2f4c8fa72136f4ca67c49ad2fe5e9ad63a5d1e3b2315f1ef1a79b4274173f",
++      "output_sha256": "f98407409811c7e0b5fa80c4ecf80af7dd9661f6d5b45b6309fcdc73b58b53f4",
++      "sha256": "f98407409811c7e0b5fa80c4ecf80af7dd9661f6d5b45b6309fcdc73b58b53f4",
        "source": "docs/manual/15-rade-freedv.md"
      },
      {
@@ -91340,8 +93338,8 @@ index f821690ef..1fba445ed 100644
        "output": "manual/coverage.md",
 -      "output_sha256": "ed3d957fdc4c94bed6d99db31edf52cb5482df0488e9775300291b9ad1982e8d",
 -      "sha256": "ed3d957fdc4c94bed6d99db31edf52cb5482df0488e9775300291b9ad1982e8d",
-+      "output_sha256": "ccd58467766c8af6c036f42ebf7ff4871a483b25f9441049fb021f3391605403",
-+      "sha256": "ccd58467766c8af6c036f42ebf7ff4871a483b25f9441049fb021f3391605403",
++      "output_sha256": "43681085c053ffcceee035c3f9743c963205cdb1cbd85e5505641fb7c3049cae",
++      "sha256": "43681085c053ffcceee035c3f9743c963205cdb1cbd85e5505641fb7c3049cae",
        "source": "docs/manual/coverage.md"
      },
      {
@@ -91591,8 +93589,8 @@ index f821690ef..1fba445ed 100644
        "output": "manual/03-receive.html",
 -      "output_sha256": "939811c0371f3140a21ab4f539e89eb2f31df64062bce878cff656095d042d49",
 -      "sha256": "95ce562a9be3d3c5cf816edb267a6c325282fc38f2d8bccc243804931e1f9a09",
-+      "output_sha256": "0890083cad93f514b44a6e23a36afb05b288b1b1f2b116352be42d78e8af9e10",
-+      "sha256": "fcb6256f62d4b4d0fecbbffdfe18844ff2e8d63cb5ab384d47ad6bcddb0720ac",
++      "output_sha256": "6d7d6f82c8502c2b6dd284cad56ab6b67ee67961996caf3b5c419862e445df43",
++      "sha256": "127dc43b9656c5f8d4ef425298e9c0fd1664c9fd358c462657726d59550acbcd",
        "source": "docs/manual/03-receive.md"
      },
      {
@@ -91623,8 +93621,8 @@ index f821690ef..1fba445ed 100644
        "output": "manual/07-iphone-operate.html",
 -      "output_sha256": "ff14413cca12ae2d54c9e95a44e50a536e52486304dcf706cd9712fb43dc7ed3",
 -      "sha256": "71be3959963d02da5f25ca4dbed25969e13821f239ee7d247416acc95702392d",
-+      "output_sha256": "4e28e9d19eb5a8c265109edbd5ed4ad67bb774d9e1e072ddd0fd24208f19f0b5",
-+      "sha256": "7a1acf6ef531dd98f4a38d420cf65129fc1e14180214ab612991ecd3fec3f4dc",
++      "output_sha256": "292f53ba0ec5185f1f1a81e6ac704e2258b947a0a02559f7a3641b4f91fda14b",
++      "sha256": "187c93ebdfa16e8e2f4329983f2f63b3d477ecbfeb49bec73e539e8b102744e2",
        "source": "docs/manual/07-iphone-operate.md"
      },
      {
@@ -91663,8 +93661,8 @@ index f821690ef..1fba445ed 100644
        "output": "manual/12-reference.html",
 -      "output_sha256": "c53927021cf405b36e59b82a64607c7180d2e6dd087b2c2830d06605eab614da",
 -      "sha256": "7c3a70087dda6b54a3dc3762cbde9cfe08a5a85b494d13d70bea7f1fea0f5687",
-+      "output_sha256": "44b9b53d07d87c314df061e962374b7ea1f3e02b4379748966de3155c6205582",
-+      "sha256": "bb1d59918e2c10fe22a515e7f471fc20b68504306aa54f51a581825e8714f36d",
++      "output_sha256": "1d5b49831724007952b54d13bbdd65ed26c042032adc32d9f2868820dbd2a1a8",
++      "sha256": "e9ad4a65de3afbca6e5dc989e4717bfe46e211c52573a65faf545ef66abd9c83",
        "source": "docs/manual/12-reference.md"
      },
      {
@@ -91687,8 +93685,8 @@ index f821690ef..1fba445ed 100644
        "output": "manual/15-rade-freedv.html",
 -      "output_sha256": "72b31f5aa3da06fb605eb84a73a8d23d5d9b86d11ac572b8111ee74f0d98cbaa",
 -      "sha256": "0412be0d466892ecd7d357d9334daaefa576ca5932cf02a3e667924b689e2ab1",
-+      "output_sha256": "c562c35290304d4de1b994894974390515366b11987a1cf72a443f31233ea3b4",
-+      "sha256": "38f2f4c8fa72136f4ca67c49ad2fe5e9ad63a5d1e3b2315f1ef1a79b4274173f",
++      "output_sha256": "acd363b811e8f10996d44a71b663dbdb7cb5c307b012ca6ef5b1e4ed1ada5c7a",
++      "sha256": "f98407409811c7e0b5fa80c4ecf80af7dd9661f6d5b45b6309fcdc73b58b53f4",
        "source": "docs/manual/15-rade-freedv.md"
      },
      {

@@ -890,8 +890,262 @@ index fc6e61a4c..bdfdf1e52 100644
  
      if(NOT CLANG_CL_EXECUTABLE)
          message(FATAL_ERROR
+diff --git a/third_party/rade/PROVENANCE.md b/third_party/rade/PROVENANCE.md
+index 7d9417479..607c34d6a 100644
+--- a/third_party/rade/PROVENANCE.md
++++ b/third_party/rade/PROVENANCE.md
+@@ -1,106 +1,94 @@
+ # Vendored codec provenance
+ 
+-Updated 2026-10-11 by J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
+-Integration notes added 2026-10-11 by J.J. Boyd (KG4VCF), with Anthropic
+-Claude Code assistance (see "NereusSDR changes kept on top of upstream").
++Updated 2026-12-17 by J.J. Boyd (KG4VCF) with OpenAI Codex assistance.
+ 
+-The refreshed/new C and header files listed below are byte-for-byte copies
+-from freedv/rade_c commit `c8a3dc156045cae2cd251e1a4be0c304c9ddf2f9`, with
+-one exception: `src/rade_api.h` carries the NereusSDR export patch described
+-below.
+-Their upstream BSD notices, generated-model notices and inline comments are
+-preserved. The previous V1 files absent from that checkout remain in place;
+-`rade_api_nopy.c` is retained but the library now builds `rade_api.c`.
+-Existing `COPYING` and all wav fixtures remain unchanged. No GPL source was
+-translated for the native V2 selection adapter.
+-
+-## Refreshed or added upstream files
+-
+-- `src/opus-nnet.c.diff`
+-- `src/radae_rx.c`
+-- `src/radae_tx.c`
+-- `src/rade_api.c`
+-- `src/rade_api.h`
+-- `src/rade_bpf.c`
+-- `src/rade_dec_v2.c`
+-- `src/rade_dec_v2.h`
+-- `src/rade_dec_v2_data.c`
+-- `src/rade_dec_v2_data.h`
+-- `src/rade_dec_v2_test.c`
+-- `src/rade_enc_v2.c`
+-- `src/rade_enc_v2.h`
+-- `src/rade_enc_v2_data.c`
+-- `src/rade_enc_v2_data.h`
+-- `src/rade_enc_v2_test.c`
+-- `src/rade_ofdm.c`
+-- `src/rade_rx.c`
+-- `src/rade_rx_v2.c`
+-- `src/rade_rx_v2.h`
+-- `src/rade_rx_wav.c`
+-- `src/rade_sync.c`
+-- `src/rade_sync.h`
+-- `src/rade_sync_data.c`
+-- `src/rade_sync_data.h`
+-- `src/rade_tx_v2.c`
+-- `src/rade_tx_v2.h`
+-- `src/rade_tx_wav.c`
+-- `src/rade_v1_text_test.c`
+-- `src/rade_v2_constants.h`
+-- `src/rade_v2_core.h`
+-- `src/rade_v2_ofdm.c`
+-- `src/rade_v2_ofdm.h`
+-- `src/rade_v2_text_test.c`
++The compiled codec comes from [freedv/rade_c](https://github.com/freedv/rade_c/tree/aae32b90a8f24188bd64f94b04a4e13e54cc7383)
++at `aae32b90a8f24188bd64f94b04a4e13e54cc7383` (2026-12-16, API 2.5).
++This replaces `c8a3dc156045cae2cd251e1a4be0c304c9ddf2f9` (API 2.2).
++The upstream BSD notices, generated-model notices, inline comments and
++OFDM line endings are preserved. See the [audio review](../../docs/architecture/2026-12-13-freedv-audio.md)
++for integration decisions and the related FreeDV and Codec2 revisions.
+ 
+ ## Recorded hashes
+ 
+-SHA-256 of each refreshed or added file as it sits in this folder. Every one
+-equals the file in freedv/rade_c at the pin, except `src/rade_api.h`, which
+-is listed twice: upstream's bytes and the vendored file with the export
+-patch. Checked 2026-10-12 against the hashes recorded when the files were
+-taken (34 files: 33 identical, `src/rade_api.h` differing on purpose).
++SHA-256 of all unmodified upstream sources and the upstream and patched public headers.
++The CMake file, local Opus header patch and retained legacy tools are described below.
+ 
+ | File | SHA-256 |
+ | --- | --- |
+-| `src/opus-nnet.c.diff` | `f8c8689fbfed55f636249aa302d2f17e375596e4a569d0f1f8df6d51fa04e18d` |
+-| `src/radae_rx.c` | `41608c12a3794330d3d1068dd03af2a7a9d11e0a49f0c19af129da747d0eb9a8` |
+-| `src/radae_tx.c` | `3bb1741619e6277947409ec941e60307a66a08b26168b4bf1e49229c8670e752` |
+-| `src/rade_api.c` | `a9e369a05371e65125d942bedf7dad482b021b7959ff8e79fbf7dfa0dbe5b6d5` |
++| `src/_kiss_fft_guts.h` | `25fbd1b559e52dd255bc0129806c84c863f21bbafe652c83e169438cff517a9e` |
++| `src/kiss_fft.c` | `f16ca65e00a766c8c17bbd8c068168e9615c9b9e493fda2acf2822d743cc40c8` |
++| `src/kiss_fft.h` | `0a0550e5889aaddad14f5ef370c53e6eec2a34a6fe9b43be60a2898fa4e2aecf` |
++| `src/kiss_fftr.c` | `fcd5fb59beae112c91a53832e4ff24242ef3192fa57f0845dd8dcbf11e46c16d` |
++| `src/kiss_fftr.h` | `016c33f1ef558b6f1a885922e21b18be2889d622e403b98b2c09eafacf1ae4a5` |
++| `src/lpcnet_demo.c` | `5b2f48d1a656c97de0bdc4cee160b67b9379fe020cf7c43d2ae3aff161856b37` |
++| `src/rade_acq.c` | `25ecbe2b9f3ff0a343ebb93613f0198c69ff93af36c484f19378e248feb73ccc` |
++| `src/rade_acq.h` | `d65c382ad1ce64fe7f6b05dffbf21e0bf7607bf683654ca0294a72a1e7cbad66` |
++| `src/rade_api.c` | `fd0360dfc7705549094b953c7e5526cc8f47feef6d36fe8d08a81f9cf61f5ad6` |
++| `src/rade_api.h` (upstream) | `36c94438c3b25a98a4d63a62037e916cba272abd56e0e5ba04720e4db07cd6e3` |
++| `src/rade_api.h` (Windows export patch) | `2ba212ffc89d129ac8aebe5dfed371ef5f3da44eab32bae86d419dba29403c95` |
++| `src/rade_ber_test.c` | `f1c8492963e248fecf5fe840124ae542d7377e24aebecb54f3d0524c12410161` |
++| `src/rade_bpf.c` | `48a25350d830fc23c7c2bb36dcaf3d96c4598942826bdc503127ac8921b0b8e3` |
++| `src/rade_bpf.h` | `4d3fc1f6a679de4e1909292310cf5f1eab6cb4b0540801d4780f4f9bf2ec54dc` |
++| `src/rade_bpf_test.c` | `549347d77096774659a7e2b8830dc1308642aba58f37d107a4e416982bab09ab` |
++| `src/rade_constants.h` | `f3f40f9e8a2907db2cadb9a1b9f0ecf64975dbf2904c0264fb430a37c176ec2d` |
++| `src/rade_core.h` | `dfe6d00ddc438d4d68708bc0a537acf55486622383a631011b80d643c42a0744` |
++| `src/rade_dec.c` | `57d03f51a99311133e33e25adec170b96760a92e5de4dd27f4a980b724412699` |
++| `src/rade_dec.h` | `49b7c71f69900cc2120a20c4590f5696f67f8d0bdda5aa6e4896a8f4b4baeef2` |
++| `src/rade_dec_data.c` | `b02b29406af9168a25539a2afee26a1f2eef76d84bd3bfb28bbb3771d94992ac` |
++| `src/rade_dec_data.h` | `4f8ac776c5418979b72f9f4b570dd87cd54a22ac0113e27dac971ef6e0cf8e58` |
+ | `src/rade_dec_v2.c` | `de6355c97a2694f453085bc2f55ee8381cb689cd858fb73382d89a781c336c2e` |
+ | `src/rade_dec_v2.h` | `fa3554ac400bc35730f8ad99a8f40ebf76c619c82593fd32945bc062b1225b8f` |
+ | `src/rade_dec_v2_data.c` | `f06f591c4fb5b3aa142acd54d79731bfc87abcc7bd73ad603098c4f9221149c5` |
+ | `src/rade_dec_v2_data.h` | `9c21e8b19d54c928b8a82b4371e23672596367e6757fa3e263aae29c286670d1` |
+ | `src/rade_dec_v2_test.c` | `db08a2e4f06aeee3aed96597c0d94b16ad1694ab9987287cacdf89dc1ff2b00c` |
++| `src/rade_dsp.c` | `7f1eae7d19311c3cf34613c7918332a13047dd72934f77d1262752f1672e4036` |
++| `src/rade_dsp.h` | `3911b897e304ed65ec31571e2479506f4d131c8520ee568d3dbdd79b94d94161` |
++| `src/rade_enc.c` | `5949619f45577479bfde7a708d853d1b0a3d75ed7b11ba105176e94322d23785` |
++| `src/rade_enc.h` | `9a528b1fe7d8af952c38b9f8cf96b8937fe48323b1950e6688b8f8d2d093c5aa` |
++| `src/rade_enc_data.c` | `1531c9cb3a9c28079d8ab01fc95802bdf58b8fe4edc927d114c5fb97fc178a27` |
++| `src/rade_enc_data.h` | `baeda1501b24e69dbf9012277902e2f1eceec67cc4ea2c59a944132e8f6d1b64` |
+ | `src/rade_enc_v2.c` | `a23dbd7206f4ffff6a6c6d9267e23dde1ec3e0240e9ad458d222b8f644b89ee8` |
+ | `src/rade_enc_v2.h` | `ecc6ff9b93762ab5a43dcdce5cb2569253945283f384e22c4f0f9f6711643d00` |
+ | `src/rade_enc_v2_data.c` | `2b54ad912166f56b754044ef33021eb4da4679a1c752b9b2de9f8b023fd2c824` |
+ | `src/rade_enc_v2_data.h` | `dc178a5d94d89a9d4cacf328260fe0fa3db401e28a82e036ec6d827757911313` |
+-| `src/rade_enc_v2_test.c` | `fc972eb4240dbd9615a6964ce5aa8c2edb10deec67be37ae6bf0017d4ba709da` |
+-| `src/rade_rx_v2.c` | `a9530caf50e08b53cc4b870145e029bde7ced1407d611cc052fad8e91f5bef0d` |
+-| `src/rade_rx_v2.h` | `f99f887a694d51a7b0c260f6e6b19d43258b4578298d85597e3df1061abdb22d` |
+-| `src/rade_rx_wav.c` | `f68c53353b970b25b30814ae9c64f245d6e867eb111f679ee51b87f3102b0a30` |
++| `src/rade_enc_v2_test.c` | `a9d13f83eb9589d0e40dea82692c83508dac609edbe6b9dd910fedd0f929a723` |
++| `src/rade_internal.h` | `849d7a751cd0a56944c5f4fa1c3a65227160e4d68031f4d1e888d5ec41791ee4` |
++| `src/rade_ofdm.c` | `d7883f2fb4a683578a129a8acacaaaf80f33052fea5fa850811877b8dd37924b` |
++| `src/rade_ofdm.h` | `2c81c89a626aa8f38a8c5032fed1c2d104966a0c3fc88e2bd265186101e68190` |
++| `src/rade_rx.c` | `263ee017b2716255e4d7e0a3b75ac172610a82131dc462384314f1107f3b6ef3` |
++| `src/rade_rx.h` | `6a928360788fdfc2a141976dee6ae50af3f15aee49a8f92457e2e1311b6ab2fb` |
++| `src/rade_rx_iq.c` | `b7e7e0773e34df5802bc2c7d33707a80f6f52072c3261c3c34b66a8d2c964955` |
++| `src/rade_rx_v2.c` | `0c526cd5ee279933341b41c4e665a4acb46e63233991416c48248a0126557b5b` |
++| `src/rade_rx_v2.h` | `ba518dd1b802132b404da24e86449f0977e88d5b52993cdfa6ee555142d316d3` |
++| `src/rade_rx_wav.c` | `782dcfbf58b2dbb2a3e356ec86f7f22cd569dc528c188f89c1f15b77d1e06f06` |
++| `src/rade_speech.c` | `d49c203d73b60f65d585263cde53bfcce9a38035ea945306becef2101b1435a1` |
++| `src/rade_speech.h` (upstream) | `ca93337427c086752f077500b50d15c6a42a6a6f5b0cbfe02d96dc37b3a0e136` |
++| `src/rade_speech.h` (Windows export patch) | `16f1446dc9a0d109f36345202c8e5c7813c0b0c65e324e963e710187862a916c` |
++| `src/rade_speech_test.c` | `1e6a1893e0c3f5576271d8b8a96999a03dbd682b39ea6c44c294f615c78f2c56` |
+ | `src/rade_sync.c` | `64a73629c14411e82ad2a8f9e887da0716af072052a304f1a48875baa9ba203b` |
+ | `src/rade_sync.h` | `743c0df3f32070fd8280819ad81db96424f8dff50a789e86328fa802b7cedffd` |
+ | `src/rade_sync_data.c` | `f0cbf91142399ba74b531f84de388b8927e8edb1d0fb18c0860ab93db95e783b` |
+ | `src/rade_sync_data.h` | `95f937539610b0ff89682c2a8e4a80134905185f1dc876c6b8d3576642c04814` |
+-| `src/rade_tx_v2.c` | `aed21fc16bb14884c076911903e8e802afed63623f4a1838c3f9cd78a61fb7eb` |
+-| `src/rade_tx_v2.h` | `167c9ada37f4ae5762df67a6382a223b878028c8e1de6716801d679b0ef7862b` |
+-| `src/rade_tx_wav.c` | `6312e3daa82729d8bd74e64759d3a3c8f2038b6b28e4aba562d4262be0a76cac` |
+-| `src/rade_v1_text_test.c` | `199cc1310be21e911a932fb0965352ad408bb129d2c79ce39f079e4b8069f639` |
+-| `src/rade_v2_constants.h` | `dc89a6b6f3418d9a8e45cbef3f89678f0e044cf75451c5a4b938644503e90f2c` |
++| `src/rade_tx.c` | `e94a3b6a8385e826d14ce36f15a71855f937c1512115f3a244180bf0d1202150` |
++| `src/rade_tx.h` | `cc2233dadefc3a08b77b6b615440e5400d5f3a83590e2fc8522e0b152ec537a4` |
++| `src/rade_tx_iq.c` | `da240299c7a4c5e3c8bf8066a9cf3b53e2a92c0bd46144677e87ffe9b1a7d09c` |
++| `src/rade_tx_v2.c` | `86ae7dea6d3596624239dd859f4a927cba75bcdd4e3038d93e60b899f6e9e59a` |
++| `src/rade_tx_v2.h` | `1cc403df466b3fb9d0abeab24f49da1184724de7f29a84b3913dc2f3ec367da6` |
++| `src/rade_tx_wav.c` | `66cd8e1f5e0c569ce7c0391cc51b8cc880a256710a14aa4b780e9708eeeac59c` |
++| `src/rade_v1_text_test.c` | `8e1baabaae7c98ae6a9c17f8d10197bd7422de9fcd7a6557d16b90756d4eebdb` |
++| `src/rade_v2_constants.h` | `fa8ec164810e9912e72447ca90d63ce5505547ac418b5ed1e7c4af1391380a53` |
+ | `src/rade_v2_core.h` | `74d5dda96f68b56810c316b83cc25b0089d9fb4c3a837f57da2d6fa8bd31bb1d` |
+ | `src/rade_v2_ofdm.c` | `ae99a1e1ea9e9a3ffb8c5266d073e2830541dae8c68ce5510312c7cb216bfd82` |
+ | `src/rade_v2_ofdm.h` | `2fdefcc0e3d1889978fec7fb8202f860e7ba2e7e2f1cba16ae15e4eeec388c89` |
+ | `src/rade_v2_text_test.c` | `1689e3e6cdc0ba5c946519585bfbb0b9bf3b514f8b926fa6b77df0e18b769f6c` |
+-| `src/rade_api.h` (upstream bytes) | `584b7041c6d478ad6b240da5a72534087ede88fb0f8fcb401b6986ffec10c5c3` |
+-| `src/rade_api.h` (as vendored, with the export patch) | `96fce39face5ebc8c4ac686f15e24cfc729a4c3c2b422d63a3edb89f3cdb8d68` |
+-| `src/rade_bpf.c` | `4c015e3f847d3cfd71b7e4fb7e2e8c4047a48d86ebdd8b796b06c287cff0480f` |
+-| `src/rade_ofdm.c` | `8e7ac144f301f8f760964279794856ef44ef2125b75333392cb9db4eaed7012b` |
+-| `src/rade_rx.c` | `4759c931d47305ca8778619e1d2f45089094b0890f17f393da9e0ed2214495c5` |
++| `src/real2iq.c` | `5490959ae33682b5a04bbac65068a5b2fcecefb15b21fe3847865d411577d296` |
+ 
+-The second Opus patch is NereusSDR's own and has no upstream copy:
++Both patches apply to the existing NereusSDR Opus pin.
+ 
+ | File | SHA-256 |
+ | --- | --- |
++| `src/opus-nnet.c.diff` | `f8c8689fbfed55f636249aa302d2f17e375596e4a569d0f1f8df6d51fa04e18d` |
+ | `src/opus-nnet.h.diff` | `668d3b0a8e0e472ac3301d4fb18f9408ec6502e8a11d5c7afc584805d4389dfd` |
+ 
+ ## Nereus build adaptations retained
+@@ -109,30 +97,31 @@ The second Opus patch is NereusSDR's own and has no upstream copy:
+   CMake build, non-Windows libm gating, Ninja make/byproducts fixes, macOS
+   architecture handling, verified archive hash and model stash behavior.
+ - Keep Nereus's existing `opus-nnet.h.diff`: it exports the upstream neural
+-  functions and preserves the `_MSC_VER` guard absent in upstream's patch.
+-- Copy upstream `opus-nnet.c.diff` verbatim: raise convolution scratch from
++  functions and preserves the `_MSC_VER` guard needed by the NereusSDR Windows build.
++- Retain the earlier `opus-nnet.c.diff` from 79e3374: raise convolution scratch from
+   1536 to 2048 floats for V2 decoder's 1792 inputs. Apply both patches in all
+   five ExternalProject build paths, including Windows and universal macOS.
+   Native `cmake/NereusOpusPatches.cmake` verifies pinned source pre/postimages
+   and applies only missing patches, supporting upgrades from a V1 build
+   without reapplying its header patch. Unexpected source is rejected before
+   either file changes.
+-- Add V2 source lists and current standalone WAV/text tools while preserving
++- Add V2 source lists and current standalone IQ/WAV/text tools while preserving
+   existing V1 convenience tool targets and files (except the
+   `rade_callsign_test` target, see below).
+ 
+ ## NereusSDR changes kept on top of upstream
+ 
+-Checked 2026-10-11 against a freedv/rade_c checkout at the pin: 61 files in
+-`src/` are byte-for-byte upstream, 3 differ on purpose, and 6 are older
+-radae_nopy files that rade_c does not have.
++Checked 2026-12-17 against the pinned checkout. 63 C sources and headers
++match upstream byte-for-byte. Keep NereusSDR’s verified shared Opus build
++for the media transport and modem. The speech self-test compares the public
++API with direct vocoder calls. The SILK include is private to speech sources.
+ 
+-- `src/rade_api.h`: upstream bytes except the `RADE_EXPORT` block. The
++- `src/rade_api.h` and `src/rade_speech.h`: upstream bytes except the `RADE_EXPORT` block. The
+   NereusSDR patch from 2026-05-14 (commit `bbab84aa3`) is kept: `__stdcall`
+   is dropped from the two Windows definitions and the comment that explains
+   it stays above the block. Upstream's `__declspec(...) __stdcall` before the
+   return type is MSVC error C2059, and the Windows release package is built
+-  with MSVC. Nothing else in the file differs from upstream.
++  with MSVC. The empty export definition has its trailing space trimmed.
+ - `src/CMakeLists.txt`: NereusSDR's own build file (the adaptations above).
+   The `rade_callsign_test` tool is no longer built: it calls
+   `rade_tx_set_eoo_callsign` and `rade_rx_get_eoo_callsign`, which radae_nopy
+@@ -144,10 +133,10 @@ radae_nopy files that rade_c does not have.
+   `src/rade_modulate_wav.c`. None is compiled into the `rade` library.
+ 
+ The notices NereusSDR ships for the compiled sources are generated from
+-this folder: `python3 scripts/collect-source-notices.py rade` writes
++this folder: `python3 scripts/collect-source-notices.py rade --output packaging/third-party-licenses/rade-notices.txt` writes
+ `packaging/third-party-licenses/rade-notices.txt`. Rerun it whenever the
+ source list in `src/CMakeLists.txt` changes.
+ 
+-API facts used by native adapter: `src/rade_api.h:97-181` (mode flags,
+-dimensions, V2 EOO without V1 bits); `src/rade_api.c:150-181,216-229`
+-(dynamic getters and nonnull `has_eoo_out` required by implementation).
++The native adapter reads dimensions from the handle and requests an EOO
++indicator for both modes. Only V1 supplies an EOO text buffer. See
++`src/rade_api.h:102-159` and `src/rade_api.c:214-227`.
+diff --git a/third_party/rade/README.md b/third_party/rade/README.md
+index 308e45234..b62d9debe 100644
+--- a/third_party/rade/README.md
++++ b/third_party/rade/README.md
+@@ -1,8 +1,8 @@
+ # NereusSDR vendored RADE V1/V2
+ 
+ Current codec source: [freedv/rade_c](https://github.com/freedv/rade_c), pinned
+-at `c8a3dc156045cae2cd251e1a4be0c304c9ddf2f9`. The V2 modes are an opt-in
+-experiment; upstream identifies its waveform, weights and API as developing.
++at `aae32b90a8f24188bd64f94b04a4e13e54cc7383`. Upstream considers both waveforms stable.
++The NereusSDR V2 integration remains opt-in.
+ The native adapter supports V2 speech and EOO only; V1 callsign EOO remains
+ available in the V1 modes. See [PROVENANCE.md](PROVENANCE.md) for preserved
+ notices and build patches. The original V1 vendor README is retained below.
+diff --git a/third_party/rade/VERSION.txt b/third_party/rade/VERSION.txt
+index d44d841ba..92f8816ef 100644
+--- a/third_party/rade/VERSION.txt
++++ b/third_party/rade/VERSION.txt
+@@ -1,5 +1,5 @@
+ freedv/rade_c
+-commit c8a3dc156045cae2cd251e1a4be0c304c9ddf2f9
+-date 2026-10-11
++commit aae32b90a8f24188bd64f94b04a4e13e54cc7383
++date 2026-12-16
+ license BSD 2-Clause
+ previous source peterbmarks/radae_nopy b2891023f3aecdf8b1793618000b1be6bcb2c4d1
 diff --git a/third_party/rade/cmake/BuildOpus.cmake b/third_party/rade/cmake/BuildOpus.cmake
-index 9589f1e51..f61344c81 100644
+index 9589f1e51..4b56282ea 100644
 --- a/third_party/rade/cmake/BuildOpus.cmake
 +++ b/third_party/rade/cmake/BuildOpus.cmake
 @@ -262,7 +262,22 @@ set(_opus_model_sha "4ed9445b96698bad25d852e912b41495ddfa30c8dbc8a55f9cde5826ed7
@@ -927,7 +1181,7 @@ index 9589f1e51..f61344c81 100644
      INSTALL_COMMAND ""
  )
  _nereus_opus_model_steps(build_opus)
-@@ -300,10 +315,22 @@ ExternalProject_Get_Property(build_opus SOURCE_DIR)
+@@ -300,11 +315,25 @@ ExternalProject_Get_Property(build_opus SOURCE_DIR)
  add_library(opus STATIC IMPORTED)
  add_dependencies(opus build_opus)
  
@@ -952,8 +1206,2677 @@ index 9589f1e51..f61344c81 100644
 +        IMPORTED_IMPLIB   "${_opus_static_lib}")
 +endif()
  
++# The Windows CMake build generates config.h in its binary directory.
++include_directories(${_opus_binary_dir})
  include_directories(${SOURCE_DIR}/dnn ${SOURCE_DIR}/celt ${SOURCE_DIR}/include ${SOURCE_DIR})
  
+ else(APPLE AND BUILD_OSX_UNIVERSAL)
+diff --git a/third_party/rade/src/CMakeLists.txt b/third_party/rade/src/CMakeLists.txt
+index 581dc59ed..2f78f9e8c 100644
+--- a/third_party/rade/src/CMakeLists.txt
++++ b/third_party/rade/src/CMakeLists.txt
+@@ -12,6 +12,10 @@ set(RADE_LIBM $<$<NOT:$<PLATFORM_ID:Windows>>:m>)
+ add_executable(lpcnet_demo lpcnet_demo.c)
+ target_link_libraries(lpcnet_demo opus ${RADE_LIBM})
+ 
++# OSCE in the speech API uses the SILK resampler declarations.
++set_source_files_properties(rade_speech.c rade_speech_test.c PROPERTIES
++    INCLUDE_DIRECTORIES "${SOURCE_DIR}/silk")
++
+ # DSP source files
+ set(RADE_DSP_SOURCES
+     rade_dsp.c
+@@ -25,6 +29,7 @@ set(RADE_DSP_SOURCES
+ # RADE library (Python-free)
+ add_library(rade SHARED
+     rade_api.c
++    rade_speech.c
+     rade_enc_v2.c
+     rade_dec_v2.c
+     rade_sync.c
+@@ -46,7 +51,7 @@ target_compile_definitions(rade PRIVATE -DIS_BUILDING_RADE_API=1 -DRADE_PYTHON_F
+ set_target_properties(rade PROPERTIES
+     VERSION 0.1
+     SOVERSION 0.1
+-    PUBLIC_HEADER "rade_api.h"
++    PUBLIC_HEADER "rade_api.h;rade_speech.h"
+ )
+ 
+ if(NOT WIN32)
+@@ -82,13 +87,19 @@ target_link_libraries(rade_ber_test rade m)
+ # Callsign round-trip test: set callsign → EOO TX → OFDM demod → decode
+ # NereusSDR vendored patch: rade_callsign_test is not built. It calls
+ # rade_tx_set_eoo_callsign / rade_rx_get_eoo_callsign, which radae_nopy had
+-# and rade_c c8a3dc1 does not, so it no longer compiles against rade_api.h.
++# and rade_c aae32b9 does not, so it no longer compiles against rade_api.h.
+ # The source file stays in place; rade_v1_text_test below is upstream's
+ # current V1 text check.
+ # add_executable(rade_callsign_test rade_callsign_test.c)
+ # target_link_libraries(rade_callsign_test rade m)
+ 
+-# Current upstream V1/V2 tools; keep the previous V1 tool names available.
++# Current upstream V1/V2 IQ tools and WAV/text tools; keep the previous V1 tool names available.
++add_executable(rade_speech_test EXCLUDE_FROM_ALL rade_speech_test.c)
++target_link_libraries(rade_speech_test rade opus ${RADE_LIBM})
++add_executable(rade_tx_iq rade_tx_iq.c)
++target_link_libraries(rade_tx_iq rade opus ${RADE_LIBM})
++add_executable(rade_rx_iq rade_rx_iq.c)
++target_link_libraries(rade_rx_iq rade opus ${RADE_LIBM})
+ add_executable(rade_tx_wav rade_tx_wav.c)
+ target_link_libraries(rade_tx_wav rade opus ${RADE_LIBM})
+ add_executable(rade_rx_wav rade_rx_wav.c)
+diff --git a/third_party/rade/src/kiss_fft.h b/third_party/rade/src/kiss_fft.h
+index ea1349ed3..d2e540df0 100644
+--- a/third_party/rade/src/kiss_fft.h
++++ b/third_party/rade/src/kiss_fft.h
+@@ -1,3 +1,5 @@
++/* Part of KISS FFT. Copyright (c) 2003-2010, Mark Borgerding; BSD 3-Clause
++   licence, as given in full in kiss_fft.c. */
+ #ifndef KISS_FFT_H
+ #define KISS_FFT_H
+ 
+diff --git a/third_party/rade/src/kiss_fftr.h b/third_party/rade/src/kiss_fftr.h
+index 4ab52db11..c9fe812f7 100644
+--- a/third_party/rade/src/kiss_fftr.h
++++ b/third_party/rade/src/kiss_fftr.h
+@@ -1,3 +1,5 @@
++/* Part of KISS FFT. Copyright (c) 2003-2010, Mark Borgerding; BSD 3-Clause
++   licence, as given in full in kiss_fft.c. */
+ #ifndef KISS_FTR_H
+ #define KISS_FTR_H
+ 
+diff --git a/third_party/rade/src/rade_acq.c b/third_party/rade/src/rade_acq.c
+index 41136faf2..45968a320 100644
+--- a/third_party/rade/src/rade_acq.c
++++ b/third_party/rade/src/rade_acq.c
+@@ -2,7 +2,7 @@
+ 
+   rade_acq.c
+ 
+-  Pilot-based acquisition and synchronization for RADAE.
++  Pilot-based acquisition and synchronization for RADE.
+ 
+ \*---------------------------------------------------------------------------*/
+ 
+@@ -44,6 +44,7 @@
+ 
+ void rade_acq_init(rade_acq *acq, const rade_ofdm *ofdm, float frange, float fstep) {
+     memset(acq, 0, sizeof(rade_acq));
++    acq->rand_state = 1;
+ 
+     acq->fs = RADE_FS;
+     acq->m = RADE_M;
+@@ -76,6 +77,8 @@ void rade_acq_init(rade_acq *acq, const rade_ofdm *ofdm, float frange, float fst
+         for (int n = 0; n < RADE_M; n++) {
+             RADE_COMP w_vec = rade_cexp(w * n);
+             acq->p_w[f_idx][n] = rade_cmul(w_vec, acq->p[n]);
++            acq->p_w_re[n][f_idx] = acq->p_w[f_idx][n].real;
++            acq->p_w_im[n][f_idx] = acq->p_w[f_idx][n].imag;
+         }
+     }
+ }
+@@ -97,30 +100,50 @@ int rade_acq_detect_pilots(rade_acq *acq, const RADE_COMP *rx, int *tmax, float
+     int t_max = 0;
+     float f_max = 0.0f;
+ 
+-    /* Clear correlation grids */
+-    memset(acq->Dt1, 0, sizeof(acq->Dt1));
+-    memset(acq->Dt2, 0, sizeof(acq->Dt2));
++    /* Search over time and frequency.
++
++       For each time step, all frequency offsets are correlated together
++       (frequency is the inner loop over contiguous arrays) so the compiler can
++       vectorize it. Each offset's sum still runs over n = 0..M-1 in order with
++       the same arithmetic as rade_cmul()/rade_cadd(), so results are identical
++       to correlating one offset at a time. The noise-statistic sums are
++       accumulated in the same t/f order as before, re-using the magnitudes. */
++    float sum_abs_Dt1 = 0.0f;
++    float sum_abs_Dt2 = 0.0f;
++    int count = 0;
+ 
+-    /* Search over time and frequency */
+     for (int t = 0; t < Nmf; t++) {
++        float a1r[RADE_ACQ_NFREQ], a1i[RADE_ACQ_NFREQ];
++        float a2r[RADE_ACQ_NFREQ], a2i[RADE_ACQ_NFREQ];
+         for (int f_idx = 0; f_idx < n_fcoarse; f_idx++) {
+-            /* Correlate with frequency-shifted pilot at time t
+-               Dt1 = sum(conj(rx[t:t+M]) * p_w[:][f_idx]) */
+-            RADE_COMP Dt1 = rade_czero();
+-            RADE_COMP Dt2 = rade_czero();
++            a1r[f_idx] = a1i[f_idx] = a2r[f_idx] = a2i[f_idx] = 0.0f;
++        }
+ 
+-            for (int n = 0; n < M; n++) {
+-                /* Note: Python uses np.conj(rx) first, then matmul
+-                   So Dt1[t] = conj(rx[t:t+M]) . p_w */
+-                Dt1 = rade_cadd(Dt1, rade_cmul(rade_cconj(rx[t + n]), acq->p_w[f_idx][n]));
+-                Dt2 = rade_cadd(Dt2, rade_cmul(rade_cconj(rx[t + Nmf + n]), acq->p_w[f_idx][n]));
++        for (int n = 0; n < M; n++) {
++            /* Python uses np.conj(rx) first, then matmul:
++               Dt1[t] = conj(rx[t:t+M]) . p_w */
++            const float x1r = rx[t + n].real,       x1i = -rx[t + n].imag;
++            const float x2r = rx[t + Nmf + n].real, x2i = -rx[t + Nmf + n].imag;
++            const float *pr = acq->p_w_re[n];
++            const float *pi = acq->p_w_im[n];
++            for (int f_idx = 0; f_idx < n_fcoarse; f_idx++) {
++                a1r[f_idx] = a1r[f_idx] + (x1r * pr[f_idx] - x1i * pi[f_idx]);
++                a1i[f_idx] = a1i[f_idx] + (x1r * pi[f_idx] + x1i * pr[f_idx]);
++                a2r[f_idx] = a2r[f_idx] + (x2r * pr[f_idx] - x2i * pi[f_idx]);
++                a2i[f_idx] = a2i[f_idx] + (x2r * pi[f_idx] + x2i * pr[f_idx]);
+             }
++        }
+ 
++        for (int f_idx = 0; f_idx < n_fcoarse; f_idx++) {
++            RADE_COMP Dt1 = {a1r[f_idx], a1i[f_idx]};
++            RADE_COMP Dt2 = {a2r[f_idx], a2i[f_idx]};
+             acq->Dt1[t][f_idx] = Dt1;
+             acq->Dt2[t][f_idx] = Dt2;
+ 
+             /* Combined metric: |Dt1| + |Dt2| */
+-            float Dt12 = rade_cabs(Dt1) + rade_cabs(Dt2);
++            float abs1 = rade_cabs(Dt1);
++            float abs2 = rade_cabs(Dt2);
++            float Dt12 = abs1 + abs2;
+ 
+             if (Dt12 > Dtmax12) {
+                 Dtmax12 = Dt12;
+@@ -128,19 +151,10 @@ int rade_acq_detect_pilots(rade_acq *acq, const RADE_COMP *rx, int *tmax, float
+                 f_max = acq->fcoarse_range[f_idx];
+                 t_max = t;
+             }
+-        }
+-    }
+ 
+-    /* Calculate threshold based on noise statistics
+-       Ref: radae.pdf "Pilot Detection over Multiple Frames" */
+-    float sum_abs_Dt1 = 0.0f;
+-    float sum_abs_Dt2 = 0.0f;
+-    int count = 0;
+-
+-    for (int t = 0; t < Nmf; t++) {
+-        for (int f_idx = 0; f_idx < n_fcoarse; f_idx++) {
+-            sum_abs_Dt1 += rade_cabs(acq->Dt1[t][f_idx]);
+-            sum_abs_Dt2 += rade_cabs(acq->Dt2[t][f_idx]);
++            /* Noise statistics, ref: radae.pdf "Pilot Detection over Multiple Frames" */
++            sum_abs_Dt1 += abs1;
++            sum_abs_Dt2 += abs2;
+             count++;
+         }
+     }
+@@ -224,7 +238,10 @@ int rade_acq_check_pilots(rade_acq *acq, const RADE_COMP *rx,
+     /* Update 5% of the correlation grid for noise estimation */
+     int Nupdate = (int)(0.05f * Nmf);
+     for (int i = 0; i < Nupdate; i++) {
+-        int t = rand() % Nmf;
++        /* LCG (Numerical Recipes); state is per instance, so receivers in the
++           same process don't share or disturb each other's random numbers */
++        acq->rand_state = 1664525u * acq->rand_state + 1013904223u;
++        int t = (int)((acq->rand_state >> 8) % (uint32_t)Nmf);
+ 
+         for (int f_idx = 0; f_idx < acq->n_fcoarse; f_idx++) {
+             RADE_COMP Dt1 = rade_czero();
+diff --git a/third_party/rade/src/rade_acq.h b/third_party/rade/src/rade_acq.h
+index 58b10fd02..d5606b508 100644
+--- a/third_party/rade/src/rade_acq.h
++++ b/third_party/rade/src/rade_acq.h
+@@ -2,7 +2,7 @@
+ 
+   rade_acq.h
+ 
+-  Pilot-based acquisition and synchronization for RADAE.
++  Pilot-based acquisition and synchronization for RADE.
+ 
+ \*---------------------------------------------------------------------------*/
+ 
+@@ -38,6 +38,7 @@
+ 
+ #include "rade_dsp.h"
+ #include "rade_ofdm.h"
++#include <stdint.h>
+ 
+ #ifdef __cplusplus
+ extern "C" {
+@@ -61,6 +62,12 @@ typedef struct {
+     /* Pre-computed frequency-shifted pilots: p_w[M][n_freq] */
+     RADE_COMP p_w[RADE_ACQ_NFREQ][RADE_M];
+ 
++    /* Same pilots split into real/imag planes laid out [n][f], so the coarse
++       search can correlate all frequency offsets at once (vectorizable, and
++       bit-identical to the p_w form since each offset's sum keeps its order) */
++    float p_w_re[RADE_M][RADE_ACQ_NFREQ];
++    float p_w_im[RADE_M][RADE_ACQ_NFREQ];
++
+     /* Pilot power for normalization */
+     float sigma_p;
+ 
+@@ -77,6 +84,7 @@ typedef struct {
+     float Dtmax12;
+     float Dtmax12_eoo;
+     int f_ind_max;
++    uint32_t rand_state;                        /* per instance random numbers (not rand()) */
+ 
+     /* Acquisition probabilities */
+     float Pacq_error1;
+diff --git a/third_party/rade/src/rade_api.c b/third_party/rade/src/rade_api.c
+index 2cd0d348a..7905abea0 100644
+--- a/third_party/rade/src/rade_api.c
++++ b/third_party/rade/src/rade_api.c
+@@ -34,16 +34,14 @@
+ */
+ 
+ #define VERSION       2  /* Bump on breaking API changes */
+-#define VERSION_MINOR 2  /* Bump on non-breaking additions (e.g. new flags, new functions) */
++#define VERSION_MINOR 5  /* Bump on non-breaking additions (e.g. new flags, new functions) */
+ 
+ #include <assert.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <stdio.h>
+ 
+-#include "rade_api.h"
+-#include "rade_tx_v2.h"
+-#include "rade_rx_v2.h"
++#include "rade_internal.h"
+ 
+ /*---------------------------------------------------------------------------*\
+                         INITIALIZATION
+@@ -220,12 +218,12 @@ int rade_rx(struct rade *r, float features_out[], int *has_eoo_out, float eoo_ou
+ 
+     if (r->flags & RADE_MODE_V2) {
+         int ret = rade_rx_v2_process(&r->rx_v2, features_out, rx_in);
+-        *has_eoo_out = (ret & 0x2) ? 1 : 0;
++        if (has_eoo_out) *has_eoo_out = (ret & 0x2) ? 1 : 0;
+         return (ret & 0x1) ? rade_rx_v2_n_features_out() : 0;
+     }
+ 
+     int ret = rade_rx_process(&r->rx, features_out, eoo_out, rx_in);
+-    *has_eoo_out = (ret & 0x2) ? 1 : 0;
++    if (has_eoo_out) *has_eoo_out = (ret & 0x2) ? 1 : 0;
+     return (ret & 0x1) ? rade_rx_n_features_out(&r->rx) : 0;
+ }
+ 
+@@ -247,6 +245,18 @@ float rade_snrdB_3k_est(struct rade *r) {
+     return (float)rade_rx_snrdB_3k_est(&r->rx);
+ }
+ 
++float rade_clock_offset_ppm(struct rade *r) {
++    assert(r != NULL);
++    if (r->flags & RADE_MODE_V2) return rade_rx_v2_clock_offset_ppm(&r->rx_v2);
++    return 0.0f;
++}
++
++int rade_mistune(struct rade *r) {
++    assert(r != NULL);
++    if (r->flags & RADE_MODE_V2) return rade_rx_v2_mistune(&r->rx_v2);
++    return 0;
++}
++
+ void rade_get_stats(struct rade *r, struct rade_stats *stats) {
+     assert(r != NULL);
+     assert(stats != NULL);
+diff --git a/third_party/rade/src/rade_api.h b/third_party/rade/src/rade_api.h
+index fb1d3650d..47ddc30fe 100644
+--- a/third_party/rade/src/rade_api.h
++++ b/third_party/rade/src/rade_api.h
+@@ -59,7 +59,7 @@
+ #if _WIN32
+ #define RADE_EXPORT __declspec(dllimport)
+ #else
+-#define RADE_EXPORT 
++#define RADE_EXPORT
+ #endif // _WIN32
+ #endif // IS_BUILDING_RADE_API
+ 
+@@ -73,11 +73,6 @@ typedef struct {
+ } RADE_COMP;
+ #endif
+ 
+-#include "rade_tx.h"
+-#include "rade_rx.h"
+-#include "rade_tx_v2.h"
+-#include "rade_rx_v2.h"
+-
+ #ifdef __cplusplus
+ extern "C" {
+ #endif
+@@ -121,19 +116,10 @@ RADE_EXPORT void rade_initialize(void);
+ // Should be called when done with RADE.
+ RADE_EXPORT void rade_finalize(void);
+ 
+-struct rade {
+-    int flags;
+-    int auxdata;
+-    int bottleneck;
+-
+-    /* V1 state */
+-    rade_tx_state    tx;
+-    rade_rx_state    rx;
+-
+-    /* V2 state */
+-    rade_tx_v2_state tx_v2;
+-    rade_rx_v2_state rx_v2;
+-};
++// The context is opaque: its layout (the transmitter and receiver state)
++// belongs to the library and changes between releases, and isn't part of
++// the API or ABI. Only use it through a pointer from rade_open().
++struct rade;
+ 
+ // note single context only in this version, one context has one Tx, and one Rx
+ RADE_EXPORT struct rade *rade_open(char model_file[], int flags);
+@@ -181,13 +167,30 @@ RADE_EXPORT float rade_freq_offset(struct rade *r);
+ // returns the current SNR estimate (in dB) of the Rx signal ( when rade_sync()!=0 )
+ RADE_EXPORT float rade_snrdB_3k_est(struct rade *r);
+ 
++// V2 only: Tx/Rx sample clock offset (ppm) estimated by the Rx timing loop,
++// positive when the Rx sample clock is faster than the Tx. Updated while
++// rade_sync()!=0, settles ~30 seconds after acquisition, held after sync is
++// lost (e.g. end of over), reset on the next acquisition. V2 tracks offsets
++// up to +/-250 ppm; offsets beyond +/-125 ppm indicate out of spec hardware.
++// Returns 0 for V1.
++RADE_EXPORT float rade_clock_offset_ppm(struct rade *r);
++
++// V2 only: tuning indicator. The V2 receiver can only correct frequency offsets
++// within +/-31.25 Hz; larger offsets (up to about +/-94 Hz) are detected and the
++// receiver will not sync. While this is happening, returns +1 if the received
++// signal is too high in (audio) frequency, -1 if too low, 0 otherwise (no signal,
++// in sync, or not enough evidence yet). Typically available ~1.5 s after the signal
++// appears, and held for ~2 s after the last failed sync attempt. Intended for a
++// "tune up/down" style indicator. Returns 0 for V1.
++RADE_EXPORT int rade_mistune(struct rade *r);
++
+ // V2 only: per-symbol receiver diagnostics, valid after each rade_rx() call.
+ // Fields mirror rx2.py's diagnostic log (delta_hat/delta_hat_g/freq_offset/
+ // gain/snr_est) -- useful for plotting sync/timing/AGC behaviour over a file,
+ // e.g. to diagnose a false-sync-then-reacquire event. All fields are 0 for V1.
+ struct rade_stats {
+     int   sync;          // 0 = idle, 1 = sync
+-    float delta_hat;      // IIR-smoothed timing offset (samples)
++    float delta_hat;      // tracked timing offset (samples)
+     float delta_hat_g;    // instantaneous timing offset (samples)
+     float freq_offset;    // IIR-smoothed frequency offset (Hz)
+     float gain;           // AGC gain applied to the current symbol
+diff --git a/third_party/rade/src/rade_bpf.c b/third_party/rade/src/rade_bpf.c
+index 541c91e69..5507688c8 100644
+--- a/third_party/rade/src/rade_bpf.c
++++ b/third_party/rade/src/rade_bpf.c
+@@ -2,7 +2,7 @@
+ 
+   rade_bpf.c
+ 
+-  Complex bandpass filter for RADAE.
++  Complex bandpass filter for RADE.
+ 
+ \*---------------------------------------------------------------------------*/
+ 
+diff --git a/third_party/rade/src/rade_bpf.h b/third_party/rade/src/rade_bpf.h
+index 724449f81..b36f5c319 100644
+--- a/third_party/rade/src/rade_bpf.h
++++ b/third_party/rade/src/rade_bpf.h
+@@ -2,7 +2,7 @@
+ 
+   rade_bpf.h
+ 
+-  Complex bandpass filter for RADAE.
++  Complex bandpass filter for RADE.
+   Mix down to baseband, filter, mix back up.
+ 
+ \*---------------------------------------------------------------------------*/
+diff --git a/third_party/rade/src/rade_bpf_test.c b/third_party/rade/src/rade_bpf_test.c
+index f6d2d3d85..6f48f55f8 100644
+--- a/third_party/rade/src/rade_bpf_test.c
++++ b/third_party/rade/src/rade_bpf_test.c
+@@ -1,3 +1,4 @@
++/* SPDX-License-Identifier: BSD-2-Clause -- see LICENSE, and "Licence" in README.md */
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+diff --git a/third_party/rade/src/rade_dsp.c b/third_party/rade/src/rade_dsp.c
+index 356351d3f..616f8c690 100644
+--- a/third_party/rade/src/rade_dsp.c
++++ b/third_party/rade/src/rade_dsp.c
+@@ -2,7 +2,7 @@
+ 
+   rade_dsp.c
+ 
+-  DSP primitives and utilities for RADAE C implementation.
++  DSP primitives and utilities for RADE C implementation.
+ 
+ \*---------------------------------------------------------------------------*/
+ 
+diff --git a/third_party/rade/src/rade_dsp.h b/third_party/rade/src/rade_dsp.h
+index fb0c436ae..e0bfe28ce 100644
+--- a/third_party/rade/src/rade_dsp.h
++++ b/third_party/rade/src/rade_dsp.h
+@@ -2,7 +2,7 @@
+ 
+   rade_dsp.h
+ 
+-  DSP primitives and constants for RADAE C implementation.
++  DSP primitives and constants for RADE C implementation.
+   Complex arithmetic, matrix operations, and system constants.
+ 
+ \*---------------------------------------------------------------------------*/
+@@ -212,17 +212,10 @@ static inline RADE_COMP rade_cone(void) {
+ static inline RADE_COMP rade_cdot_comp(const RADE_COMP* a, const RADE_COMP* b, int n)
+ {
+     RADE_COMP c = {0.f, 0.f};
+-
+-    if (n == 1) 
+-    {
+-        c = rade_cmul(a[0], b[0]);
+-    }
+-    else if (n > 1)
++    int index = 0;
++    for (index = 0; index < n; index++)
+     {
+-        int midpoint = floor(n / 2);
+-        RADE_COMP left = rade_cdot_comp(a, b, midpoint);
+-        RADE_COMP right = rade_cdot_comp(&a[midpoint], &b[midpoint], n - midpoint);
+-        c = rade_cadd(left, right);
++        c = rade_cadd(c, rade_cmul(a[index], b[index]));
+     }
+     return c;
+ }
+@@ -230,18 +223,10 @@ static inline RADE_COMP rade_cdot_comp(const RADE_COMP* a, const RADE_COMP* b, i
+ static inline RADE_COMP rade_cdot_float(const RADE_COMP* a, const float* b, int n)
+ {
+     RADE_COMP c = {0.f, 0.f};
+-
+-    if (n == 1) 
+-    {
+-        c.real = a[0].real * b[0];
+-        c.imag = a[0].imag * b[0];
+-    }
+-    else if (n > 1)
++    for (int index = 0; index < n; index++)
+     {
+-        int midpoint = floor(n / 2);
+-        RADE_COMP left = rade_cdot_float(a, b, midpoint);
+-        RADE_COMP right = rade_cdot_float(&a[midpoint], &b[midpoint], n - midpoint);
+-        c = rade_cadd(left, right);
++        c.real += a[index].real * b[index];
++        c.imag += a[index].imag * b[index];
+     }
+     return c;
+ }
+diff --git a/third_party/rade/src/rade_enc_v2_test.c b/third_party/rade/src/rade_enc_v2_test.c
+index b9a76bdc2..343d9201a 100644
+--- a/third_party/rade/src/rade_enc_v2_test.c
++++ b/third_party/rade/src/rade_enc_v2_test.c
+@@ -1,3 +1,4 @@
++/* SPDX-License-Identifier: BSD-2-Clause -- see LICENSE, and "Licence" in README.md */
+ /*
+   rade_enc_v2_test.c  -- RADE V2 core encoder test tool.
+   Reads feature vectors (float32) from stdin, runs CoreEncoderStatefull,
+diff --git a/third_party/rade/src/rade_internal.h b/third_party/rade/src/rade_internal.h
+new file mode 100644
+index 000000000..88f54891a
+--- /dev/null
++++ b/third_party/rade/src/rade_internal.h
+@@ -0,0 +1,63 @@
++/*---------------------------------------------------------------------------*\
++
++  rade_internal.h
++
++  The layout of the context behind rade_api.h's opaque struct rade, for the
++  library and the in-tree tools that look inside it. Not installed: it pulls
++  in the modem and ML headers, which need Opus's.
++
++\*---------------------------------------------------------------------------*/
++
++/*
++  Copyright (C) 2024 David Rowe
++
++  Redistribution and use in source and binary forms, with or without
++  modification, are permitted provided that the following conditions
++  are met:
++
++  - Redistributions of source code must retain the above copyright
++  notice, this list of conditions and the following disclaimer.
++
++  - Redistributions in binary form must reproduce the above copyright
++  notice, this list of conditions and the following disclaimer in the
++  documentation and/or other materials provided with the distribution.
++
++  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
++  ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
++  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
++  A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION OR
++  CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++  EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++  PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
++  LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
++  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
++  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++
++*/
++
++#ifndef __RADE_INTERNAL__
++#define __RADE_INTERNAL__
++
++#include "rade_api.h"
++
++#include "rade_tx.h"
++#include "rade_rx.h"
++#include "rade_tx_v2.h"
++#include "rade_rx_v2.h"
++
++struct rade {
++    int flags;
++    int auxdata;
++    int bottleneck;
++
++    /* V1 state */
++    rade_tx_state    tx;
++    rade_rx_state    rx;
++
++    /* V2 state */
++    rade_tx_v2_state tx_v2;
++    rade_rx_v2_state rx_v2;
++};
++
++#endif /* __RADE_INTERNAL__ */
+diff --git a/third_party/rade/src/rade_ofdm.c b/third_party/rade/src/rade_ofdm.c
+index 60bc9ba20..a8d07bcb2 100644
+--- a/third_party/rade/src/rade_ofdm.c
++++ b/third_party/rade/src/rade_ofdm.c
+@@ -2,7 +2,7 @@
+ 
+   rade_ofdm.c
+ 
+-  OFDM modulation and demodulation for RADAE.
++  OFDM modulation and demodulation for RADE.
+ 
+ \*---------------------------------------------------------------------------*/
+ 
+@@ -426,7 +426,7 @@ float rade_ofdm_pilot_eq(const rade_ofdm *ofdm, RADE_COMP *rx_sym,
+     /* Linearly interpolate channel estimate between pilots and equalize */
+     for (int s = 0; s < Ns; s++) {
+         /* Interpolation factor: pilot at 0, data at 1..Ns, pilot at Ns+1 */
+-        float t = (float)(s) / (float)(Ns + 1);
++        float t = (float)(s + 1) / (float)(Ns + 1);
+ 
+         for (int c = 0; c < Nc; c++) {
+             /* Interpolated channel estimate */
+@@ -544,7 +544,10 @@ int rade_ofdm_demod_eoo(const rade_ofdm *ofdm, float *z_hat, const RADE_COMP *rx
+         RADE_COMP sum = rade_czero();
+         sum = rade_cadd(sum, rade_cdiv(rx_sym[0][c], ofdm->P[c]));
+         sum = rade_cadd(sum, rade_cdiv(rx_sym[1][c], ofdm->Pend[c]));
+-        sum = rade_cadd(sum, rade_cdiv(rx_sym[Ns][c], ofdm->Pend[c]));
++        /* Second Pend is the last symbol, index Ns+1 (matches Python
++           receiver_one(), where its local Ns is self.Ns+1). Index Ns is a
++           data symbol and must not be used as a phase reference. */
++        sum = rade_cadd(sum, rade_cdiv(rx_sym[Ns + 1][c], ofdm->Pend[c]));
+         float phase_offset = rade_cangle(sum);
+ 
+         /* Correct all symbols */
+@@ -553,9 +556,11 @@ int rade_ofdm_demod_eoo(const rade_ofdm *ofdm, float *z_hat, const RADE_COMP *rx
+         }
+     }
+ 
+-    /* Extract data symbols (symbols 2 to Ns, i.e., Ns-1 symbols) */
++    /* Extract data symbols 2..Ns inclusive, i.e. Ns-1 symbols (Python:
++       rx_sym_pilots[:,:,2:Ns+1,:] in this module's Ns), filling all
++       (Ns-1)*Nc*2 = n_eoo_bits outputs */
+     int out_idx = 0;
+-    for (int s = 2; s < Ns; s++) {
++    for (int s = 2; s <= Ns; s++) {
+         for (int c = 0; c < Nc; c++) {
+             z_hat[out_idx++] = rx_sym[s][c].real;
+             z_hat[out_idx++] = rx_sym[s][c].imag;
+diff --git a/third_party/rade/src/rade_ofdm.h b/third_party/rade/src/rade_ofdm.h
+index ceb3a8002..abc52b4d7 100644
+--- a/third_party/rade/src/rade_ofdm.h
++++ b/third_party/rade/src/rade_ofdm.h
+@@ -2,7 +2,7 @@
+ 
+   rade_ofdm.h
+ 
+-  OFDM modulation and demodulation for RADAE.
++  OFDM modulation and demodulation for RADE.
+   Handles DFT/IDFT, pilot insertion, cyclic prefix, and equalization.
+ 
+ \*---------------------------------------------------------------------------*/
+diff --git a/third_party/rade/src/rade_rx.c b/third_party/rade/src/rade_rx.c
+index 0989888a7..12bc75d2e 100644
+--- a/third_party/rade/src/rade_rx.c
++++ b/third_party/rade/src/rade_rx.c
+@@ -2,7 +2,7 @@
+ 
+   rade_rx.c
+ 
+-  RADAE receiver - demodulates IQ samples to features.
++  RADE receiver - demodulates IQ samples to features.
+ 
+ \*---------------------------------------------------------------------------*/
+ 
+@@ -33,6 +33,9 @@
+   SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+ 
++#include "config.h"
++#include "cpu_support.h"
++
+ #include "rade_rx.h"
+ #include "rade_dec_data.h"
+ #include <string.h>
+@@ -53,6 +56,7 @@ int rade_rx_init(rade_rx_state *rx, const RADEDec *dec_model, int bottleneck, in
+     rx->coarse_mag = 1;
+     rx->time_offset = -16;  /* Default fine timing offset */
+     rx->verbose = 2;
++    rx->arch = opus_select_arch();
+ 
+     /* Initialize OFDM demodulator */
+     rade_ofdm_init(&rx->ofdm, bottleneck);
+@@ -243,8 +247,10 @@ int rade_rx_process(rade_rx_state *rx, float *features_out, float *eoo_out, cons
+         rade_ofdm_demod_frame(&rx->ofdm, z_hat, rx_corrected,
+                               rx->time_offset, endofover, rx->coarse_mag, &snr_est);
+ 
+-        /* Update SNR estimate with moving average */
+-        rx->snrdB_3k_est = 0.9f * rx->snrdB_3k_est + 0.1f * snr_est;
++        /* Update SNR estimate with moving average.  The EOO frame has no
++           SNR estimate (snr_est stays 0), so skip it, as Python does. */
++        if (!endofover)
++            rx->snrdB_3k_est = 0.9f * rx->snrdB_3k_est + 0.1f * snr_est;
+ 
+         valid_output = !endofover;
+ 
+@@ -256,7 +262,6 @@ int rade_rx_process(rade_rx_state *rx, float *features_out, float *eoo_out, cons
+             int num_used_features = RADE_NUM_FEATURES;
+             int nb_total_features = RADE_NB_TOTAL_FEATURES;
+             int num_features = rx->num_features;
+-            int arch = 0;
+ 
+             /* Zero output buffer */
+             int n_features_out = rade_rx_n_features_out(rx);
+@@ -268,7 +273,7 @@ int rade_rx_process(rade_rx_state *rx, float *features_out, float *eoo_out, cons
+                 float dec_features[RADE_FRAMES_PER_STEP * RADE_NUM_FEATURES_AUX];
+ 
+                 rade_core_decoder(&rx->dec_state, &rx->dec_model,
+-                                 dec_features, &z_hat[c * latent_dim], arch);
++                                 dec_features, &z_hat[c * latent_dim], rx->arch);
+ 
+                 /* Copy decoded features to output (with padding) */
+                 for (int i = 0; i < dec_stride; i++) {
+diff --git a/third_party/rade/src/rade_rx.h b/third_party/rade/src/rade_rx.h
+index 76c497bf8..e29c4821d 100644
+--- a/third_party/rade/src/rade_rx.h
++++ b/third_party/rade/src/rade_rx.h
+@@ -2,7 +2,7 @@
+ 
+   rade_rx.h
+ 
+-  RADAE receiver - demodulates IQ samples to features.
++  RADE receiver - demodulates IQ samples to features.
+   Includes acquisition, synchronization, and tracking.
+ 
+ \*---------------------------------------------------------------------------*/
+@@ -103,6 +103,8 @@ typedef struct {
+     /* Test mode: disable unsync after this many seconds (0 = disabled) */
+     float disable_unsync;
+ 
++    /* Architecture (for Opus math functions) */
++    int arch;
+ } rade_rx_state;
+ 
+ /*---------------------------------------------------------------------------*\
+diff --git a/third_party/rade/src/rade_rx_iq.c b/third_party/rade/src/rade_rx_iq.c
+new file mode 100644
+index 000000000..604cc0e72
+--- /dev/null
++++ b/third_party/rade/src/rade_rx_iq.c
+@@ -0,0 +1,302 @@
++/*---------------------------------------------------------------------------*\
++
++  rade_rx_iq.c
++
++  RADE streaming receiver.
++  Reads IQ samples from stdin, writes features to stdout.
++
++\*---------------------------------------------------------------------------*/
++
++/*
++  Copyright (C) 2024 David Rowe
++
++  Redistribution and use in source and binary forms, with or without
++  modification, are permitted provided that the following conditions
++  are met:
++
++  - Redistributions of source code must retain the above copyright
++  notice, this list of conditions and the following disclaimer.
++
++  - Redistributions in binary form must reproduce the above copyright
++  notice, this list of conditions and the following disclaimer in the
++  documentation and/or other materials provided with the distribution.
++
++  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
++  ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
++  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
++  A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION OR
++  CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++  EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++  PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
++  LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
++  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
++  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++*/
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <getopt.h>
++
++#include "rade_internal.h"
++#include "rade_dsp.h"
++
++void usage(void) {
++    fprintf(stderr, "usage: rade_rx_iq [options]\n");
++    fprintf(stderr, "  -h, --help              Show this help\n");
++    fprintf(stderr, "  --model_name FILE       Path to model (ignored, uses built-in weights)\n");
++    fprintf(stderr, "  -v LEVEL                Verbosity level (0, 1, or 2)\n");
++    fprintf(stderr, "  --disable_unsync SECS   Test mode: disable unsync after SECS seconds (default 0 = disabled)\n");
++    fprintf(stderr, "  --v2                    Use RADE V2 (default: V1)\n");
++    fprintf(stderr, "  --write_snr_est FILE    Write per-symbol SNR estimates (float32) to FILE (V2 only)\n");
++    fprintf(stderr, "  --gain GAIN             Manual gain applied to rx samples before decoding (default 1.0)\n");
++    fprintf(stderr, "  --agc 0|1               Enable/disable input AGC (V2 only, default: on)\n");
++    fprintf(stderr, "  --timing_iir            Use legacy one pole IIR timing loop (V2 only, default: PI loop)\n");
++    fprintf(stderr, "  --no_wrong_k            Disable wrong carrier detector (V2 only, default: enabled)\n");
++    fprintf(stderr, "  --write_wrong_k FILE    Write per-symbol wrong carrier detector log (float32, 3 per symbol:\n");
++    fprintf(stderr, "                          rho, acquisition vetoed 0/1, mistune -1/0/+1) to FILE (V2 only)\n");
++    fprintf(stderr, "\n");
++    fprintf(stderr, "Reads IQ samples from stdin, writes vocoder features to stdout.\n");
++    fprintf(stderr, "Input format: complex float32 (interleaved I,Q)\n");
++}
++
++int main(int argc, char *argv[]) {
++    int opt;
++
++#ifdef RADE_DEPRECATED_NAME
++    fprintf(stderr, "warning: " RADE_DEPRECATED_NAME " is deprecated and will be removed, please use rade_rx_iq\n");
++#endif
++    char *model_name = "(unused, built-in weights)";
++    int flags = 0;
++    float disable_unsync = 0.0f;
++    char *snr_est_fn = NULL;
++    float gain = 1.0f;
++    int agc = -1;  /* -1 = leave library default (on) */
++    int timing_iir = 0;
++    int no_wrong_k = 0;
++    char *wrong_k_fn = NULL;
++
++    static struct option long_options[] = {
++        {"help",           no_argument,       NULL, 'h'},
++        {"model_name",     required_argument, NULL, 'm'},
++        {"disable_unsync", required_argument, NULL, 'd'},
++        {"v2",             no_argument,       NULL, '2'},
++        {"write_snr_est",  required_argument, NULL, 's'},
++        {"gain",           required_argument, NULL, 'g'},
++        {"agc",            required_argument, NULL, 'a'},
++        {"timing_iir",     no_argument,       NULL, 't'},
++        {"no_wrong_k",     no_argument,       NULL, 'k'},
++        {"write_wrong_k",  required_argument, NULL, 'w'},
++        {NULL,             0,                 NULL, 0}
++    };
++
++    while ((opt = getopt_long(argc, argv, "hm:v:2s:", long_options, NULL)) != -1) {
++        switch (opt) {
++        case 'h':
++            usage();
++            return 0;
++        case 'm':
++            model_name = optarg;
++            break;
++        case 'v': {
++            int v = atoi(optarg);
++            if (v == 0)      flags |= RADE_VERBOSE_0;
++            else if (v == 2) flags |= RADE_VERBOSE_TERSE;
++            else if (v >= 3) flags |= RADE_VERBOSE_FULL;
++            break;
++        }
++        case 'd':
++            disable_unsync = atof(optarg);
++            break;
++        case '2':
++            flags |= RADE_MODE_V2;
++            break;
++        case 's':
++            snr_est_fn = optarg;
++            break;
++        case 'g':
++            gain = atof(optarg);
++            break;
++        case 'a':
++            agc = atoi(optarg);
++            break;
++        case 't':
++            timing_iir = 1;
++            break;
++        case 'k':
++            no_wrong_k = 1;
++            break;
++        case 'w':
++            wrong_k_fn = optarg;
++            break;
++        default:
++            usage();
++            return 1;
++        }
++    }
++
++    /* Initialize RADE */
++    rade_initialize();
++
++    struct rade *r = rade_open(model_name, flags);
++    if (r == NULL) {
++        fprintf(stderr, "Failed to open RADE\n");
++        return 1;
++    }
++
++    /* Set test mode options */
++    if (disable_unsync > 0.0f) {
++        rade_set_disable_unsync(r, disable_unsync);
++        fprintf(stderr, "disable_unsync: %.1f seconds\n", disable_unsync);
++    }
++    if (gain != 1.0f) {
++        fprintf(stderr, "gain: %f\n", gain);
++    }
++    if (agc >= 0) {
++        rade_rx_set_agc(r, agc);
++        fprintf(stderr, "agc: %d\n", agc);
++    }
++    if (timing_iir && (flags & RADE_MODE_V2)) {
++        /* test tool only: compare against the legacy timing loop */
++        r->rx_v2.timing_pi = 0;
++        fprintf(stderr, "timing_iir: 1\n");
++    }
++    if (no_wrong_k && (flags & RADE_MODE_V2)) {
++        /* test tool only: reproduce the original wrong carrier false sync */
++        r->rx_v2.wrong_k_en = 0;
++        fprintf(stderr, "no_wrong_k: 1\n");
++    }
++
++    int nin_max = rade_nin_max(r);
++    int n_features_out = rade_n_features_in_out(r);
++    int n_eoo_bits = rade_n_eoo_bits(r);
++
++    fprintf(stderr, "nin_max: %d n_features_out: %d n_eoo_bits: %d\n",
++            nin_max, n_features_out, n_eoo_bits);
++
++    /* Allocate buffers */
++    RADE_COMP *rx_in = (RADE_COMP *)malloc(sizeof(RADE_COMP) * nin_max);
++    float *features_out = (float *)malloc(sizeof(float) * n_features_out);
++    float *eoo_out = n_eoo_bits ? (float *)malloc(sizeof(float) * n_eoo_bits) : NULL;
++
++    if (rx_in == NULL || features_out == NULL || (n_eoo_bits && eoo_out == NULL)) {
++        fprintf(stderr, "Failed to allocate buffers\n");
++        return 1;
++    }
++
++    FILE *feoo_bits = fopen("eoo_rx.f32","wb");
++
++    /* Dynamic array for per-symbol SNR log (V2 only) */
++    int    snr_log_size = 0;
++    int    snr_log_cap  = 0;
++    float *snr_log      = NULL;
++
++    /* Dynamic array for per-symbol wrong carrier detector log (V2 only) */
++    int    wk_log_size = 0;
++    int    wk_log_cap  = 0;
++    float *wk_log      = NULL;
++    int    mistune_last = 0;
++
++    /* Main processing loop */
++    int sym_count = 0;
++    int valid_count = 0;
++    while (1) {
++        int nin = rade_nin(r);
++        size_t n_read = fread(rx_in, sizeof(RADE_COMP), nin, stdin);
++        if (n_read != (size_t)nin) {
++            break;
++        }
++
++        if (gain != 1.0f) {
++            for (int i = 0; i < nin; i++) {
++                rx_in[i].real *= gain;
++                rx_in[i].imag *= gain;
++            }
++        }
++
++        /* Receive samples */
++        int has_eoo = 0;
++        int n_veto = (flags & RADE_MODE_V2) ? r->rx_v2.n_veto : 0;
++        int n_out = rade_rx(r, features_out, &has_eoo, eoo_out, rx_in);
++        int mistune = rade_mistune(r);
++        if (mistune)
++            mistune_last = mistune;
++
++        if (n_out > 0) {
++            fwrite(features_out, sizeof(float), n_out, stdout);
++            valid_count++;
++        }
++
++        if (has_eoo) {
++            fprintf(stderr, "End-of-over detected\n");
++            if (feoo_bits) {
++                fwrite(eoo_out, sizeof(float), n_eoo_bits, feoo_bits);
++            }
++        }
++
++        if (snr_est_fn) {
++            if (snr_log_size == snr_log_cap) {
++                snr_log_cap = snr_log_cap ? snr_log_cap * 2 : 4096;
++                snr_log = realloc(snr_log, sizeof(float) * snr_log_cap);
++            }
++            snr_log[snr_log_size++] = rade_snrdB_3k_est(r);
++        }
++
++        if (wrong_k_fn && (flags & RADE_MODE_V2)) {
++            if (wk_log_size + 3 > wk_log_cap) {
++                wk_log_cap = wk_log_cap ? wk_log_cap * 2 : 3 * 4096;
++                wk_log = realloc(wk_log, sizeof(float) * wk_log_cap);
++            }
++            wk_log[wk_log_size++] = r->rx_v2.rho;
++            wk_log[wk_log_size++] = (r->rx_v2.n_veto > n_veto);
++            wk_log[wk_log_size++] = mistune;
++        }
++
++        sym_count++;
++    }
++
++    fprintf(stderr, "Processed %d input OFDM symbols, %d valid outputs\n", sym_count, valid_count);
++    if (flags & RADE_MODE_V2)
++        fprintf(stderr, "clock_offset_ppm: %.1f\n", rade_clock_offset_ppm(r));
++    if (flags & RADE_MODE_V2) {
++        fprintf(stderr, "n_acq: %d\n", r->rx_v2.n_acq);
++        fprintf(stderr, "n_veto: %d n_wk_drop: %d mistune: %d\n",
++                r->rx_v2.n_veto, r->rx_v2.n_wk_drop, mistune_last);
++        fprintf(stderr, "n_nonfinite: %d\n", r->rx_v2.n_nonfinite);
++    }
++
++    if (wrong_k_fn && wk_log) {
++        FILE *f = fopen(wrong_k_fn, "wb");
++        if (f) {
++            fwrite(wk_log, sizeof(float), wk_log_size, f);
++            fclose(f);
++        } else {
++            fprintf(stderr, "error: cannot write %s\n", wrong_k_fn);
++        }
++    }
++
++    if (snr_est_fn && snr_log) {
++        FILE *f = fopen(snr_est_fn, "wb");
++        if (f) {
++            fwrite(snr_log, sizeof(float), snr_log_size, f);
++            fclose(f);
++        } else {
++            fprintf(stderr, "error: cannot write %s\n", snr_est_fn);
++        }
++    }
++
++    /* Cleanup */
++    if (feoo_bits) {
++        fclose(feoo_bits);
++    }
++    free(rx_in);
++    free(features_out);
++    free(eoo_out);
++    free(snr_log);
++    free(wk_log);
++    rade_close(r);
++    rade_finalize();
++
++    return 0;
++}
+diff --git a/third_party/rade/src/rade_rx_v2.c b/third_party/rade/src/rade_rx_v2.c
+index 35ea91a1a..07ed54ccc 100644
+--- a/third_party/rade/src/rade_rx_v2.c
++++ b/third_party/rade/src/rade_rx_v2.c
+@@ -34,6 +34,9 @@
+   SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+ 
++#include "config.h"
++#include "cpu_support.h"
++
+ #include "rade_rx_v2.h"
+ #include "rade_dec_v2_data.h"
+ #include "rade_v2_constants.h"
+@@ -42,6 +45,25 @@
+ #include <string.h>
+ #include <math.h>
+ #include <stdio.h>
++#include <stdint.h>
++#include <float.h>
++
++/* The non-finite input guard tests float bit patterns, which assumes IEEE 754
++   binary32 floats (true on all supported platforms).  Fast math options let the
++   compiler assume NaN/Inf never occur, which can break other DSP code too. */
++_Static_assert(sizeof(float) == 4 && FLT_MANT_DIG == 24 && FLT_MAX_EXP == 128,
++               "rade_c requires IEEE 754 binary32 float");
++#if defined(__FAST_MATH__) || defined(_M_FP_FAST)
++#error "rade_c must not be built with fast math (-ffast-math, -Ofast, /fp:fast)"
++#endif
++
++/* NaN or Inf: exponent bits all ones.  A bit test rather than isfinite() so it
++   can't be optimised away; independent of byte order. */
++static int is_nonfinite(float x) {
++    uint32_t u;
++    memcpy(&u, &x, sizeof(u));
++    return (u & 0x7f800000u) == 0x7f800000u;
++}
+ 
+ /*---------------------------------------------------------------------------*\
+                             CONSTANTS
+@@ -49,6 +71,11 @@
+ 
+ #define ALPHA      0.95f    /* Ry_smooth IIR coefficient                     */
+ #define BETA       0.999f   /* delta_hat / freq_offset IIR coefficient       */
++
++/* PI (type 2) timing loop, matches radae_v2.py/rx2.py defaults */
++#define TIMING_KP           0.002f   /* proportional gain                  */
++#define TIMING_KI           2E-6f    /* integral gain                      */
++#define TIMING_RATE_MAX_PPM 250.0f   /* clamp on tracked clock offset      */
+ #define TSIG       0.38f    /* Signal-detection threshold on |Ry_smooth|     */
+ #define TSIN       4.0f     /* Sine-wave detection ratio threshold            */
+ #define TEOO       0.75f    /* EOO smoothed sparsity threshold                */
+@@ -65,6 +92,14 @@
+ /* Timing adjustment threshold (sym_len / 4 = 40) */
+ #define TIMING_SHIFT  (RADE_V2_SYM_LEN / 4)
+ 
++/* Wrong carrier detector, matches radae_v2.py (see update_wrong_k()) */
++#define WK_T          0.08f    /* idle: veto acquisition when rho is below this        */
++#define WK_SYNC_ALPHA 0.96f    /* sync: IIR coeff for smoothed rho (~0.5 s)            */
++#define WK_SYNC_T     -0.05f   /* sync: drop to idle when smoothed rho is below this   */
++#define DIR_T         1.0f     /* mistune: threshold on |slope - bias| (deg/sample)    */
++#define DIR_NMIN      50       /* mistune: min symbols of evidence                     */
++#define DIR_TIMEOUT   100      /* mistune: symbols after last veto/drop it stays active */
++
+ /*---------------------------------------------------------------------------*\
+                            INITIALIZATION
+ \*---------------------------------------------------------------------------*/
+@@ -83,6 +118,8 @@ int rade_rx_v2_init(rade_rx_v2_state *rx, int bpf_en) {
+     rade_init_decoder_v2(&rx->dec_state);
+ 
+     rx->timing_adj = 1;
++    rx->timing_pi  = 1;
++    rx->arch = opus_select_arch();
+ 
+     /* BPF */
+     rx->bpf_en = bpf_en;
+@@ -121,6 +158,15 @@ int rade_rx_v2_init(rade_rx_v2_state *rx, int bpf_en) {
+     rx->rx_phase.real = 1.0f;
+     rx->rx_phase.imag = 0.0f;
+ 
++    /* Wrong carrier detector on by default */
++    rx->wrong_k_en = 1;
++    rx->dir_bias   = RADE_V2_DIR_BIAS;
++    float w_mean = 0.0f;
++    for (int c = 0; c < RADE_V2_NC; c++) w_mean += rx->ofdm.w[c];
++    w_mean /= RADE_V2_NC;
++    rx->fc       = w_mean * (float)RADE_FS / (2.0f * (float)M_PI);
++    rx->dir_last = -1000000;
++
+     return 0;
+ }
+ 
+@@ -218,6 +264,97 @@ static void detect_signal(rade_rx_v2_state *rx, int *sig_det, int *sine_det) {
+     rx->snr_est_dB = rx->snr_corr_a * snr_raw + rx->snr_corr_b;
+ }
+ 
++/*---------------------------------------------------------------------------*\
++                       WRONG CARRIER DETECTOR
++\*---------------------------------------------------------------------------*/
++
++/* sum_n a[n] conj(b[n]), rotated by exp(j theta), double precision accumulation */
++static void corr_rot(const RADE_COMP *a, const RADE_COMP *b, int n, double theta,
++                     double *re, double *im) {
++    double cr = 0.0, ci = 0.0;
++    for (int k = 0; k < n; k++) {
++        cr += (double)a[k].real * b[k].real + (double)a[k].imag * b[k].imag;
++        ci += (double)a[k].imag * b[k].real - (double)a[k].real * b[k].imag;
++    }
++    double c = cos(theta), s = sin(theta);
++    *re = cr * c - ci * s;
++    *im = cr * s + ci * c;
++}
++
++/* Wrong carrier detector and mistune direction, time domain, no timing or DFT.
++   Port of radae_v2.py _update_wrong_k().
++
++   rho is the normalised autocorrelation of the received signal at a lag of one
++   frame, 2(Ncp+M) samples, over the last WK_N symbols. The encoder output is
++   smooth from frame to frame, so rho > 0 when the carriers are aligned. A freq
++   error of k carriers (k*Fs/M Hz) rotates each carrier by 2 pi k Fs/M 2(Ncp+M)/Fs
++   = 5 pi k per frame, so rho changes sign for k = +/-1 (k = +/-2 is not detected).
++
++   Mistune direction: at lags 2(Ncp+M) +/- d (d inside the CP) each carrier adds a
++   phase proportional to its frequency, so angle(R(+d) R(-d)*)/(2d) measures where
++   the frame to frame correlated energy sits, ~360 Fs/M/Fs deg/sample per carrier
++   of offset. Accumulated while acquisition is being vetoed. */
++static void update_wrong_k(rade_rx_v2_state *rx) {
++    const int    L   = RADE_V2_SYM_LEN;
++    const int    N   = RADE_V2_WK_N;
++    const int    D   = RADE_V2_DIR_D;
++    const int    lag = 2 * L;
++    const int    n0  = RADE_V2_WK_BUF_SIZE - N * L;
++    const double Fs  = (double)RADE_FS;
++    const RADE_COMP *y = rx->wk_buf;
++
++    float f;
++    if (rx->state == RADE_RX_V2_IDLE) {
++        int dg = (int)rx->delta_hat_g;
++        f = -atan2f(rx->Ry_smooth[dg].imag, rx->Ry_smooth[dg].real)
++            * (float)RADE_FS / (2.0f * (float)M_PI * RADE_V2_M);
++    } else {
++        f = rx->freq_offset;
++    }
++
++    const RADE_COMP *a = &y[n0];
++    const RADE_COMP *b = &y[n0 - lag];
++    double c_re, c_im;
++    corr_rot(a, b, N * L, -2.0 * M_PI * f * lag / Fs, &c_re, &c_im);
++    double pa = 0.0, pb = 0.0;
++    for (int k = 0; k < N * L; k++) {
++        pa += (double)a[k].real * a[k].real + (double)a[k].imag * a[k].imag;
++        pb += (double)b[k].real * b[k].real + (double)b[k].imag * b[k].imag;
++    }
++    double p = 0.5 * (pa + pb) + 1e-12;
++    rx->rho     = (float)(c_re / p);
++    rx->wrong_k = (rx->rho < WK_T);
++
++    /* mistune direction, active for DIR_TIMEOUT symbols after a veto or in sync drop */
++    if (!rx->wrong_k_en || rx->state != RADE_RX_V2_IDLE || rx->s - rx->dir_last > DIR_TIMEOUT) {
++        rx->dir_Q.real = rx->dir_Q.imag = 0.0f;
++        rx->dir_n   = 0;
++        rx->mistune = 0;
++        return;
++    }
++    double R_re[2], R_im[2];
++    const int d_list[2] = {D, -D};
++    for (int j = 0; j < 2; j++) {
++        int d = d_list[j];
++        double theta = -2.0 * M_PI * ((double)f * (lag + d) + (double)rx->fc * d) / Fs;
++        corr_rot(a, &y[n0 - lag - d], N * L, theta, &R_re[j], &R_im[j]);
++    }
++    /* dir_Q += R(+d) conj(R(-d)) */
++    rx->dir_Q.real += (float)(R_re[0] * R_re[1] + R_im[0] * R_im[1]);
++    rx->dir_Q.imag += (float)(R_im[0] * R_re[1] - R_re[0] * R_im[1]);
++    rx->dir_n++;
++    rx->dir_slope = atan2f(rx->dir_Q.imag, rx->dir_Q.real) * 180.0f / (float)M_PI / (2.0f * D)
++                    - rx->dir_bias;
++    if (rx->dir_n >= DIR_NMIN && fabsf(rx->dir_slope) > DIR_T)
++        rx->mistune = (rx->dir_slope > 0.0f) ? 1 : -1;
++    else
++        rx->mistune = 0;
++}
++
++int rade_rx_v2_mistune(const rade_rx_v2_state *rx) {
++    return rx->mistune;
++}
++
+ /*---------------------------------------------------------------------------*\
+                            SYMBOL EXTRACTION
+ \*---------------------------------------------------------------------------*/
+@@ -270,9 +407,7 @@ static void extract_symbol(rade_rx_v2_state *rx) {
+    Returns 1 if features_out was written. */
+ static int update_frame_sync_decode(rade_rx_v2_state *rx,
+                                     float *features_out,
+-                                    int sig_det, int sine_det) {
+-    int arch = 0;
+-
++                                    int sig_det, int sine_det, int arch) {
+     float metric = rade_frame_sync(&rx->sync_model, rx->az_hat, arch);
+ 
+     int winning = 0;
+@@ -396,6 +531,21 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
+     int buf_size = RADE_V2_RX_BUF_SIZE;
+     int nin      = rx->nin;
+ 
++    /* --- Non-finite input guard ---
++       One NaN or Inf sample would get into the AGC, BPF and other IIR states
++       and stop the receiver permanently.  As in Opus, test the block energy
++       (NaN/Inf, or overflow from absurdly large samples) and replace a bad
++       block with silence, which the receiver treats as a short dropout. */
++    RADE_COMP rx_zeros[RADE_V2_SYM_LEN + TIMING_SHIFT];
++    float energy = 0.0f;
++    for (int i = 0; i < nin; i++)
++        energy += rx_in[i].real * rx_in[i].real + rx_in[i].imag * rx_in[i].imag;
++    if (is_nonfinite(energy)) {
++        memset(rx_zeros, 0, sizeof(RADE_COMP) * nin);
++        rx_in = rx_zeros;
++        rx->n_nonfinite++;
++    }
++
+     /* --- BPF --- */
+     RADE_COMP rx_filtered[RADE_V2_SYM_LEN + TIMING_SHIFT];
+     const RADE_COMP *rx_samples = rx_in;
+@@ -419,6 +569,8 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
+     /* --- Shift rx_buf, append new samples --- */
+     memmove(rx->rx_buf, &rx->rx_buf[nin], sizeof(RADE_COMP) * (buf_size - nin));
+     memcpy(&rx->rx_buf[buf_size - nin], rx_samples, sizeof(RADE_COMP) * nin);
++    memmove(rx->wk_buf, &rx->wk_buf[nin], sizeof(RADE_COMP) * (RADE_V2_WK_BUF_SIZE - nin));
++    memcpy(&rx->wk_buf[RADE_V2_WK_BUF_SIZE - nin], rx_samples, sizeof(RADE_COMP) * nin);
+ 
+     /* --- CP autocorrelation --- */
+     compute_autocorr(rx);
+@@ -427,6 +579,9 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
+     int sig_det, sine_det;
+     detect_signal(rx, &sig_det, &sine_det);
+ 
++    /* --- Wrong carrier detector --- */
++    update_wrong_k(rx);
++
+     /* --- State machine --- */
+     int valid_output = 0;
+     int eoo_flag     = 0;
+@@ -439,18 +594,32 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
+         else
+             rx->count = 0;
+ 
++        /* Carriers off by one (freq offset outside +/-Fs/(2M)): don't sync. Reset
++           Ry_smooth (like EOO) so it must build up again before the next attempt. */
++        if (rx->count == 5 && rx->wrong_k_en && rx->wrong_k) {
++            rx->count    = 0;
++            rx->n_veto++;
++            rx->dir_last = rx->s;
++            memset(rx->Ry_smooth, 0, sizeof(rx->Ry_smooth));
++            if (rx->verbose)
++                fprintf(stderr, "sync: acquisition vetoed (wrong carrier) n_veto=%d rho=%.2f\n",
++                        rx->n_veto, rx->rho);
++        }
++
+         if (rx->count == 5) {
+             /* Acquire: set initial timing/freq from argmax */
+             int   dg            = (int)rx->delta_hat_g;
+             float delta_phi     = atan2f(rx->Ry_smooth[dg].imag,
+                                          rx->Ry_smooth[dg].real);
+             rx->delta_hat       = rx->delta_hat_g;
++            rx->delta_rate      = 0.0f;
+             rx->freq_offset     = -delta_phi * (float)RADE_FS / (2.0f * (float)M_PI * RADE_V2_M);
+             rx->count           = 0;
+             rx->count1          = 0;
+             rx->frame_sync_even = 0.0f;
+             rx->frame_sync_odd  = 0.0f;
+             rx->eoo_smooth      = 0.0f;
++            rx->rho_sync        = rx->rho;
+             rx->n_acq++;
+             next_state = RADE_RX_V2_SYNC;
+ 
+@@ -466,7 +635,23 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
+         float delta_phi     = atan2f(rx->Ry_smooth[dg].imag,
+                                      rx->Ry_smooth[dg].real);
+         rx->freq_offset_g   = -delta_phi * (float)RADE_FS / (2.0f * (float)M_PI * RADE_V2_M);
+-        rx->delta_hat       = BETA * rx->delta_hat       + (1.0f - BETA) * (float)rx->delta_hat_g;
++        if (rx->timing_pi) {
++            /* Proportional + integral (type 2) timing loop. delta_rate learns the
++               sample clock drift, so a steady drift leaves no steady state lag.
++               The one pole IIR below lags a drift by (drift/symbol)/(1-BETA).
++               The integrator is frozen when no signal is detected, so it doesn't
++               wander on noise during fades. */
++            float delta_err = rx->delta_hat_g - rx->delta_hat;
++            if (sig_det) {
++                float rate_max = TIMING_RATE_MAX_PPM * 1E-6f * (float)RADE_V2_SYM_LEN;
++                rx->delta_rate += TIMING_KI * delta_err;
++                if (rx->delta_rate >  rate_max) rx->delta_rate =  rate_max;
++                if (rx->delta_rate < -rate_max) rx->delta_rate = -rate_max;
++            }
++            rx->delta_hat += rx->delta_rate + TIMING_KP * delta_err;
++        } else {
++            rx->delta_hat = BETA * rx->delta_hat + (1.0f - BETA) * (float)rx->delta_hat_g;
++        }
+         rx->freq_offset     = BETA * rx->freq_offset     + (1.0f - BETA) * rx->freq_offset_g;
+ 
+         /* Hangover counter */
+@@ -493,6 +678,23 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
+             rx->count1 = 0;
+         }
+ 
++        /* A wrong carrier sync that got past the idle veto (e.g. an interfering tone
++           corrupted the freq estimate) gives a sustained -ve rho: drop back to idle */
++        if (rx->wrong_k_en) {
++            rx->rho_sync = WK_SYNC_ALPHA * rx->rho_sync + (1.0f - WK_SYNC_ALPHA) * rx->rho;
++            if (rx->rho_sync < WK_SYNC_T) {
++                next_state   = RADE_RX_V2_IDLE;
++                rx->count    = 0;
++                rx->count1   = 0;
++                rx->n_wk_drop++;
++                rx->rho_sync = 0.0f;
++                rx->dir_last = rx->s;
++                memset(rx->Ry_smooth, 0, sizeof(rx->Ry_smooth));
++                if (rx->verbose)
++                    fprintf(stderr, "sync: dropped (wrong carrier) n_wk_drop=%d\n", rx->n_wk_drop);
++            }
++        }
++
+         /* Extract freq-corrected symbol */
+         extract_symbol(rx);
+ 
+@@ -513,7 +715,7 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
+             eoo_flag   = 1;
+         } else {
+             /* Frame sync + decode */
+-            valid_output = update_frame_sync_decode(rx, features_out, sig_det, sine_det);
++            valid_output = update_frame_sync_decode(rx, features_out, sig_det, sine_det, rx->arch);
+             if (valid_output)
+                 rx->i++;
+         }
+@@ -530,7 +732,7 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
+         fprintf(stderr, "%4d %4d %s nin: %3d "
+                 "sig: %d sine: %d c: %2d nsd: %d nsf: %d c1: %2d "
+                 "fs: %d delta_hat: %3.0f g: %3.0f f_off: %5.2f f_off_g: %5.2f "
+-                "Ry_max: %5.2f snr: %5.1f dB eoo: %.3f\n",
++                "Ry_max: %5.2f snr: %5.1f dB rho: %5.2f mistune: %2d eoo: %.3f\n",
+                 rx->s, rx->i,
+                 (rx->state == RADE_RX_V2_IDLE) ? "idle" : "sync",
+                 rx->nin, sig_det, sine_det,
+@@ -538,12 +740,12 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
+                 (rx->frame_sync_odd > rx->frame_sync_even),
+                 rx->delta_hat, rx->delta_hat_g,
+                 rx->freq_offset, rx->freq_offset_g,
+-                rx->Ry_max, rx->snr_est_dB, rx->eoo_smooth);
++                rx->Ry_max, rx->snr_est_dB, rx->rho, rx->mistune, rx->eoo_smooth);
+     } else if (rx->verbose >= 2) {
+-        fprintf(stderr, "%4d %4d %s sig: %d f_off: %5.2f snr: %5.1f dB eoo: %.3f\n",
++        fprintf(stderr, "%4d %4d %s sig: %d f_off: %5.2f snr: %5.1f dB eoo: %.3f mistune: %2d\n",
+                 rx->s, rx->i,
+                 (rx->state == RADE_RX_V2_IDLE) ? "idle" : "sync",
+-                sig_det, rx->freq_offset, rx->snr_est_dB, rx->eoo_smooth);
++                sig_det, rx->freq_offset, rx->snr_est_dB, rx->eoo_smooth, rx->mistune);
+     }
+ 
+     rx->state = next_state;
+@@ -554,3 +756,9 @@ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
+ 
+     return (valid_output ? 0x1 : 0) | (eoo_flag ? 0x2 : 0);
+ }
++
++float rade_rx_v2_clock_offset_ppm(const rade_rx_v2_state *rx) {
++    if (!rx->timing_pi)
++        return 0.0f;
++    return rx->delta_rate * 1E6f / (float)RADE_V2_SYM_LEN;
++}
+diff --git a/third_party/rade/src/rade_rx_v2.h b/third_party/rade/src/rade_rx_v2.h
+index 550b5f524..fa169b147 100644
+--- a/third_party/rade/src/rade_rx_v2.h
++++ b/third_party/rade/src/rade_rx_v2.h
+@@ -66,6 +66,14 @@ extern "C" {
+ /* Output: dec_stride feature frames, padded to 36 floats each */
+ #define RADE_V2_FEATURES_OUT  (RADE_V2_FRAMES_PER_STEP * RADE_V2_NB_TOTAL_FEATURES)
+ 
++/* Wrong carrier detector (see rade_rx_v2.c update_wrong_k()). rho is computed over the
++   last RADE_V2_WK_N symbols at a lag of one frame (2 symbols), and the mistune direction
++   uses lags of one frame +/- RADE_V2_DIR_D samples, so the history buffer holds
++   (RADE_V2_WK_N + 2) symbols + RADE_V2_DIR_D samples. */
++#define RADE_V2_WK_N        16
++#define RADE_V2_DIR_D       4
++#define RADE_V2_WK_BUF_SIZE ((RADE_V2_WK_N + 2) * RADE_V2_SYM_LEN + RADE_V2_DIR_D)
++
+ /*---------------------------------------------------------------------------*\
+                               RECEIVER STATE
+ \*---------------------------------------------------------------------------*/
+@@ -101,7 +109,9 @@ typedef struct {
+     float gain;            /* AGC gain applied to the current symbol */
+ 
+     /* Timing / frequency tracking */
+-    float delta_hat;      /* IIR-smoothed timing offset */
++    float delta_hat;      /* Tracked timing offset (PI or IIR loop) */
++    float delta_rate;     /* PI timing loop: estimated drift, samples/symbol */
++    int   timing_pi;      /* 1 (default): PI timing loop, 0: legacy one pole IIR */
+     float delta_hat_g;    /* Instantaneous timing offset (argmax |Ry_smooth|) */
+     float freq_offset;    /* IIR-smoothed frequency offset (Hz) */
+     float freq_offset_g;  /* Instantaneous frequency offset (Hz) */
+@@ -123,6 +133,27 @@ typedef struct {
+     /* EOO detection */
+     float eoo_smooth;
+ 
++    /* Wrong carrier detector and mistune direction. The CP autocorrelation freq
++       estimate only covers +/-Fs/(2M) (+/-31.25 Hz); a larger offset aliases by a
++       whole carrier (62.5 Hz) and, without this detector, the receiver syncs and
++       decodes garbled speech. */
++    int       wrong_k_en;    /* 1 (default): acquisition veto, in sync check, mistune */
++    float     dir_bias;      /* mistune direction slope with carriers aligned (deg/sample),
++                                model specific (RADE_V2_DIR_BIAS) */
++    float     fc;            /* centre of the carriers (Hz) */
++    float     rho;           /* frame to frame correlation over the last WK_N symbols */
++    float     rho_sync;      /* smoothed rho while in sync */
++    int       wrong_k;       /* rho says the carriers are misaligned */
++    int       n_veto;        /* acquisitions vetoed */
++    int       n_wk_drop;     /* syncs dropped by the in sync check */
++    int       n_nonfinite;   /* input blocks discarded as non-finite (NaN/Inf) */
++    RADE_COMP dir_Q;         /* mistune direction evidence */
++    int       dir_n;
++    int       dir_last;      /* symbol of last veto or in sync drop */
++    float     dir_slope;
++    int       mistune;       /* +1 signal too high in freq, -1 too low, 0 unknown/OK */
++    RADE_COMP wk_buf[RADE_V2_WK_BUF_SIZE];
++
+     /* Buffers */
+     RADE_COMP rx_buf[RADE_V2_RX_BUF_SIZE];     /* 3 * sym_len complex samples */
+     RADE_COMP rx_i[2 * RADE_V2_SYM_LEN];       /* Last Ns=2 freq-corrected symbols */
+@@ -142,6 +173,8 @@ typedef struct {
+     /* Verbosity */
+     int verbose;
+ 
++    /* Architecture (for Opus math functions) */
++    int arch;
+ } rade_rx_v2_state;
+ 
+ /*---------------------------------------------------------------------------*\
+@@ -174,6 +207,19 @@ int rade_rx_v2_n_features_out(void);
+ int rade_rx_v2_process(rade_rx_v2_state *rx, float *features_out,
+                        const RADE_COMP *rx_in);
+ 
++/* Returns the Tx/Rx sample clock offset in ppm estimated by the PI timing
++   loop, positive when the Rx sample clock is faster than the Tx. Updated
++   while in sync and takes ~30 seconds to settle after acquisition. Held
++   after sync is lost (e.g. at the end of an over) and reset to 0 on the
++   next acquisition. Returns 0 if the legacy IIR timing loop is selected. */
++float rade_rx_v2_clock_offset_ppm(const rade_rx_v2_state *rx);
++
++/* Tuning indicator from the wrong carrier detector: +1 the received signal is too
++   high in (audio) frequency, -1 too low, 0 no indication.
++   Only non-zero while acquisition is being prevented because the frequency offset is
++   outside the receiver's +/-31.25 Hz range (typically after ~1.5 s). */
++int rade_rx_v2_mistune(const rade_rx_v2_state *rx);
++
+ /* Returns the last received BPSK data symbol (soft decision, valid after
+    rade_rx_v2_process returns with bit 0 set). */
+ float rade_rx_v2_get_data_symbol(const rade_rx_v2_state *rx);
+diff --git a/third_party/rade/src/rade_rx_wav.c b/third_party/rade/src/rade_rx_wav.c
+index 2fe5b27dc..e0a200025 100644
+--- a/third_party/rade/src/rade_rx_wav.c
++++ b/third_party/rade/src/rade_rx_wav.c
+@@ -2,10 +2,10 @@
+ 
+   rade_demod_wav.c
+ 
+-  RADAE WAV demodulator.  Reads a WAV file containing received RADE OFDM
++  RADE WAV demodulator.  Reads a WAV file containing received RADE OFDM
+   audio and writes a WAV file containing the decoded voice audio.
+ 
+-  Combines radae_rx (OFDM demod + neural decoder) and the FARGAN vocoder
++  Combines rade_rx_iq (OFDM demod + neural decoder) and the FARGAN vocoder
+   into a single command-line tool.
+ 
+ \*---------------------------------------------------------------------------*/
+@@ -44,7 +44,7 @@
+ #include <math.h>
+ #include <getopt.h>
+ 
+-#include "rade_api.h"
++#include "rade_internal.h"
+ #include "rade_dsp.h"
+ #include "fargan.h"
+ #include "lpcnet.h"
+@@ -72,6 +72,7 @@ static int wav_read_header(FILE *f, wav_info *info) {
+     if (fread(&riff_size, 4, 1, f) != 1) return -1;
+     if (fread(tag, 1, 4, f) != 4 || memcmp(tag, "WAVE", 4)) return -1;
+ 
++    memset(info, 0, sizeof(*info));
+     info->data_offset = -1;
+ 
+     while (1) {
+@@ -109,7 +110,19 @@ static int wav_read_header(FILE *f, wav_info *info) {
+             fseek(f, (long)((chunk_size + 1) & ~1u), SEEK_CUR);
+         }
+     }
+-    return (info->data_offset >= 0) ? 0 : -1;
++    /* a "data" chunk without a preceding "fmt " chunk is not usable */
++    if (info->data_offset < 0 || info->sample_rate <= 0 || info->num_channels <= 0) return -1;
++
++    /* Clamp to the bytes actually in the file: truncated recordings and
++       streaming-style headers (data size 0 or 0xFFFFFFFF) still decode */
++    long here = ftell(f);
++    if (fseek(f, 0, SEEK_END) == 0) {
++        long avail = ftell(f) - info->data_offset;
++        if (avail >= 0 && (info->data_size == 0 || (unsigned long)avail < info->data_size))
++            info->data_size = (uint32_t)avail;
++    }
++    fseek(f, here, SEEK_SET);
++    return 0;
+ }
+ 
+ /* Read the entire audio payload into a float buffer (16-bit PCM mono only).  Caller must free(). */
+@@ -160,15 +173,17 @@ static void usage(void) {
+             "  Output WAV: mono 16-bit PCM @ %d Hz\n\n"
+             "options:\n"
+             "  -h, --help     Show this help\n"
+-            "  -v LEVEL       Verbosity: 0=quiet  1=normal (default)  2=verbose\n"
+-            "  -f FEATURES    Write RX features to disk"
++            "  -v LEVEL       Verbosity: 0=quiet  1=normal (default)  2=verbose  3=full\n"
++            "  -f FEATURES    Write RX features to disk\n"
+             "  --v2           Use RADE V2 (default: V1)\n"
+             "  --write_state FILE        V2 only: per-symbol sync state (0=idle,1=sync), .int16\n"
+             "  --write_delta_hat FILE    V2 only: per-symbol timing offset, .f32\n"
+             "  --write_delta_hat_g FILE  V2 only: per-symbol instantaneous timing offset, .f32\n"
+             "  --write_freq_offset FILE  V2 only: per-symbol freq offset (Hz), .f32\n"
+             "  --write_gain FILE         V2 only: per-symbol AGC gain, .f32\n"
+-            "  --write_snr_est FILE      V2 only: per-symbol SNR estimate (dB), .f32\n",
++            "  --write_snr_est FILE      V2 only: per-symbol SNR estimate (dB), .f32\n"
++            "  --write_mistune FILE      V2 only: per-symbol tuning indicator rade_mistune() (-1,0,+1), .int16\n"
++            "  --timing_iir              V2 only: legacy one pole IIR timing loop instead of PI (test/comparison)\n",
+             RADE_FS, RADE_FS_SPEECH);
+ }
+ 
+@@ -180,7 +195,8 @@ int main(int argc, char *argv[]) {
+     int opt;
+     FILE* feature_fp = NULL;
+     FILE* state_fp = NULL, *delta_hat_fp = NULL, *delta_hat_g_fp = NULL;
+-    FILE* freq_offset_fp = NULL, *gain_fp = NULL, *snr_est_fp = NULL;
++    FILE* freq_offset_fp = NULL, *gain_fp = NULL, *snr_est_fp = NULL, *mistune_fp = NULL;
++    int timing_iir = 0;
+     static struct option long_options[] = {
+         {"help",              no_argument,       NULL,  'h'},
+         {"v2",                no_argument,       NULL,   1 },
+@@ -191,6 +207,8 @@ int main(int argc, char *argv[]) {
+         {"write_freq_offset", required_argument, NULL,   5 },
+         {"write_gain",        required_argument, NULL,   6 },
+         {"write_snr_est",     required_argument, NULL,   7 },
++        {"write_mistune",     required_argument, NULL,   8 },
++        {"timing_iir",        no_argument,       NULL,   9 },
+         {NULL,                0,                 NULL,   0 }
+     };
+ 
+@@ -208,12 +226,14 @@ int main(int argc, char *argv[]) {
+                 }
+                 break;
+             case  1:  use_v2  = 1; break;
++            case  9:  timing_iir = 1; break;
+             case  2:  diag_fp = &state_fp; break;
+             case  3:  diag_fp = &delta_hat_fp; break;
+             case  4:  diag_fp = &delta_hat_g_fp; break;
+             case  5:  diag_fp = &freq_offset_fp; break;
+             case  6:  diag_fp = &gain_fp; break;
+             case  7:  diag_fp = &snr_est_fp; break;
++            case  8:  diag_fp = &mistune_fp; break;
+             default:  usage(); return 1;
+         }
+         if (diag_fp) {
+@@ -314,6 +334,12 @@ int main(int argc, char *argv[]) {
+         return 1;
+     }
+ 
++    if (timing_iir && use_v2) {
++        /* test tool only: compare against the legacy timing loop */
++        r->rx_v2.timing_pi = 0;
++        fprintf(stderr, "timing_iir: 1\n");
++    }
++
+     int nin_max        = rade_nin_max(r);
+     int n_features_out = rade_n_features_in_out(r);
+     int n_eoo_bits     = rade_n_eoo_bits(r);
+@@ -355,6 +381,7 @@ int main(int argc, char *argv[]) {
+     int   sym_count  = 0;   /* input OFDM symbols fed to RX */
+     int   vld_count = 0;   /* valid feature outputs */
+     float snr_sum   = 0.0f; /* accumulate SNR while in sync */
++    int   mistune_n[2] = {0, 0};  /* V2: symbols with tuning indicator -1, +1 */
+ 
+     while (iq_pos < n_8k) {
+         int  nin       = rade_nin(r);
+@@ -388,6 +415,12 @@ int main(int argc, char *argv[]) {
+         if (has_eoo && verbose >= 1)
+             fprintf(stderr, "End-of-over at input OFDM symbol %d\n", sym_count);
+ 
++        /* V2 tuning indicator: frequency offset outside the +/-31.25 Hz receiver range
++           (per-symbol value is also a field on the -v 2 status line) */
++        int mistune = rade_mistune(r);
++        if (mistune_fp) { int16_t v = (int16_t)mistune; fwrite(&v, sizeof(v), 1, mistune_fp); }
++        if (mistune) mistune_n[mistune > 0]++;
++
+         if (n_out > 0) {
+             vld_count++;
+             snr_sum += rade_snrdB_3k_est(r);
+@@ -455,6 +488,9 @@ int main(int argc, char *argv[]) {
+                 sym_count, vld_count, snr_mean);
+         fprintf(stderr, "Output: %s  %.1f s  (%u bytes)\n",
+                 output_file, (double)total_bytes / (2.0 * RADE_FS_SPEECH), total_bytes);
++        if (use_v2)
++            fprintf(stderr, "mistune: symbols +1: %d (too high) -1: %d (too low)\n",
++                    mistune_n[1], mistune_n[0]);
+     }
+ 
+     /* -----------------------------------------------------------  cleanup */
+@@ -467,6 +503,7 @@ int main(int argc, char *argv[]) {
+     if (freq_offset_fp) fclose(freq_offset_fp);
+     if (gain_fp)         fclose(gain_fp);
+     if (snr_est_fp)      fclose(snr_est_fp);
++    if (mistune_fp)      fclose(mistune_fp);
+ 
+     free(iq);
+     free(rx_buf);
+diff --git a/third_party/rade/src/rade_speech.c b/third_party/rade/src/rade_speech.c
+new file mode 100644
+index 000000000..14cb7d7ab
+--- /dev/null
++++ b/third_party/rade/src/rade_speech.c
+@@ -0,0 +1,206 @@
++/*---------------------------------------------------------------------------*\
++
++  rade_speech.c
++
++  The vocoders behind rade_speech.h, wrapped around librade's private copy
++  of Opus.
++
++\*---------------------------------------------------------------------------*/
++
++/*
++  Copyright (C) 2026 Mooneer Salem
++
++  Redistribution and use in source and binary forms, with or without
++  modification, are permitted provided that the following conditions
++  are met:
++
++  - Redistributions of source code must retain the above copyright
++  notice, this list of conditions and the following disclaimer.
++
++  - Redistributions in binary form must reproduce the above copyright
++  notice, this list of conditions and the following disclaimer in the
++  documentation and/or other materials provided with the distribution.
++
++  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
++  ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
++  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
++  A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION OR
++  CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++  EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++  PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
++  LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
++  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
++  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++
++*/
++
++#include "config.h"
++
++#include <stdlib.h>
++#include <string.h>
++
++#include "rade_speech.h"
++
++#include "arch.h"
++#include "cpu_support.h"
++#include "lpcnet.h"
++#include "fargan.h"
++#ifdef ENABLE_OSCE_BWE
++#include "osce.h"
++#endif
++
++/* The public sizes are promises to callers; hold the vocoders to them. */
++#if RADE_SPEECH_FRAME_SAMPLES != LPCNET_FRAME_SIZE
++#error "RADE_SPEECH_FRAME_SAMPLES doesn't match the LPCNet frame size"
++#endif
++#if RADE_SPEECH_NB_FEATURES != NB_TOTAL_FEATURES
++#error "RADE_SPEECH_NB_FEATURES doesn't match the LPCNet feature vector"
++#endif
++#if RADE_SPEECH_FRAME_SAMPLES != FARGAN_FRAME_SIZE
++#error "RADE_SPEECH_FRAME_SAMPLES doesn't match the FARGAN frame size"
++#endif
++
++/* ---- Speech -> features ---- */
++
++struct rade_speech_enc {
++    LPCNetEncState *st;
++    int arch;
++};
++
++rade_speech_enc *rade_speech_enc_open(void)
++{
++    rade_speech_enc *enc = (rade_speech_enc *)calloc(1, sizeof(*enc));
++    if (enc == NULL) return NULL;
++
++    enc->st = lpcnet_encoder_create();
++    if (enc->st == NULL)
++    {
++        free(enc);
++        return NULL;
++    }
++    enc->arch = opus_select_arch();
++    return enc;
++}
++
++void rade_speech_enc_close(rade_speech_enc *enc)
++{
++    if (enc == NULL) return;
++    lpcnet_encoder_destroy(enc->st);
++    free(enc);
++}
++
++void rade_speech_enc_reset(rade_speech_enc *enc)
++{
++    lpcnet_encoder_init(enc->st);
++}
++
++void rade_speech_enc_frame(rade_speech_enc *enc,
++                           const int16_t pcm[RADE_SPEECH_FRAME_SAMPLES],
++                           float features[RADE_SPEECH_NB_FEATURES])
++{
++    lpcnet_compute_single_frame_features(enc->st, pcm, features, enc->arch);
++}
++
++/* ---- Features -> speech ---- */
++
++struct rade_speech_dec {
++    FARGANState st;
++};
++
++/* FARGAN needs FARGAN_CONT_SAMPLES of speech, and the features for the frames
++   around them, before it can synthesize. A decoder starts from silence, as
++   freedv-gui's always has. */
++static void rade_speech_dec_prime(rade_speech_dec *dec)
++{
++    float pcm0[FARGAN_CONT_SAMPLES] = {0};
++    float features0[5 * NB_TOTAL_FEATURES] = {0};
++
++    fargan_init(&dec->st);
++    fargan_cont(&dec->st, pcm0, features0);
++}
++
++rade_speech_dec *rade_speech_dec_open(void)
++{
++    rade_speech_dec *dec = (rade_speech_dec *)calloc(1, sizeof(*dec));
++    if (dec == NULL) return NULL;
++
++    rade_speech_dec_prime(dec);
++    return dec;
++}
++
++void rade_speech_dec_close(rade_speech_dec *dec)
++{
++    free(dec);
++}
++
++void rade_speech_dec_reset(rade_speech_dec *dec)
++{
++    rade_speech_dec_prime(dec);
++}
++
++void rade_speech_dec_frame(rade_speech_dec *dec,
++                           const float features[RADE_SPEECH_NB_FEATURES],
++                           float pcm[RADE_SPEECH_FRAME_SAMPLES])
++{
++    fargan_synthesize(&dec->st, pcm, features);
++}
++
++/* ---- Bandwidth expansion ---- */
++
++#ifdef ENABLE_OSCE_BWE
++
++struct rade_bwe {
++    OSCEModel model;
++    silk_OSCE_BWE_struct st;
++    int arch;
++};
++
++rade_bwe *rade_bwe_open(void)
++{
++    rade_bwe *bwe = (rade_bwe *)calloc(1, sizeof(*bwe));
++    if (bwe == NULL) return NULL;
++
++    bwe->arch = opus_select_arch();
++
++    /* The weights are built in, so this only sets up the model's layers
++       (no allocation, nothing to fail on). It's done once: the model has no
++       state of its own, so resetting needs only the BWE state below. */
++    osce_load_models(&bwe->model, NULL, bwe->arch);
++    osce_bwe_reset(&bwe->st);
++    return bwe;
++}
++
++void rade_bwe_close(rade_bwe *bwe)
++{
++    free(bwe);
++}
++
++void rade_bwe_reset(rade_bwe *bwe)
++{
++    osce_bwe_reset(&bwe->st);
++}
++
++int rade_bwe_process(rade_bwe *bwe, const int16_t *in, int n_in, int16_t *out)
++{
++    /* osce_bwe() only asserts this, and assertions are compiled out of
++       release builds. */
++    if (n_in != 160 && n_in != 320) return -1;
++
++    /* osce_bwe() only reads its input; it isn't declared const. */
++    osce_bwe(&bwe->model, &bwe->st, out, (opus_int16 *)in, n_in, bwe->arch);
++    return n_in * RADE_BWE_OUTPUT_PER_INPUT;
++}
++
++#else /* ENABLE_OSCE_BWE */
++
++rade_bwe *rade_bwe_open(void) { return NULL; }
++void rade_bwe_close(rade_bwe *bwe) { (void)bwe; }
++void rade_bwe_reset(rade_bwe *bwe) { (void)bwe; }
++int rade_bwe_process(rade_bwe *bwe, const int16_t *in, int n_in, int16_t *out)
++{
++    (void)bwe; (void)in; (void)n_in; (void)out;
++    return -1;
++}
++
++#endif /* ENABLE_OSCE_BWE */
+diff --git a/third_party/rade/src/rade_speech.h b/third_party/rade/src/rade_speech.h
+new file mode 100644
+index 000000000..67124ab15
+--- /dev/null
++++ b/third_party/rade/src/rade_speech.h
+@@ -0,0 +1,155 @@
++/*---------------------------------------------------------------------------*\
++
++  rade_speech.h
++
++  Converts speech to the feature vectors rade_tx() takes and the feature
++  vectors rade_rx() returns back to speech, and widens 16 kHz speech to
++  48 kHz, without the caller needing Opus. The vocoders librade uses (LPCNet
++  analysis, FARGAN synthesis, BBWENet) are built into it from a private copy
++  of Opus; their state is kept behind opaque handles so it can change
++  between librade releases without callers being rebuilt.
++
++  This header doesn't need rade_api.h, or any Opus header.
++
++  Added in API minor version 5 (rade_version() == 2, rade_version_minor() >= 5).
++
++\*---------------------------------------------------------------------------*/
++
++/*
++  Copyright (C) 2026 Mooneer Salem
++
++  Redistribution and use in source and binary forms, with or without
++  modification, are permitted provided that the following conditions
++  are met:
++
++  - Redistributions of source code must retain the above copyright
++  notice, this list of conditions and the following disclaimer.
++
++  - Redistributions in binary form must reproduce the above copyright
++  notice, this list of conditions and the following disclaimer in the
++  documentation and/or other materials provided with the distribution.
++
++  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
++  ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
++  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
++  A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION OR
++  CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++  EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++  PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
++  LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
++  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
++  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++
++*/
++
++#ifndef __RADE_SPEECH__
++#define __RADE_SPEECH__
++
++#include <stdint.h>
++
++/* Same definition as rade_api.h, so the two can be included in either order. */
++// NereusSDR vendored patch: drop __stdcall from the Windows export
++// decoration. RADE_EXPORT prefixes function declarations like:
++//   RADE_EXPORT void rade_initialize(void);
++// which expanded to
++//   __declspec(dllexport) __stdcall void rade_initialize(void);
++// and tripped MSVC C2059 "syntax error: 'type'" at every site. MSVC
++// requires calling-convention specifiers (__stdcall / __cdecl) between
++// the return type and the function name, not before the return type.
++// Default cdecl is fine for the rade ABI — none of the callers assume
++// a non-default convention. Linux/macOS paths unchanged.
++#if IS_BUILDING_RADE_API
++#if _WIN32
++#define RADE_EXPORT __declspec(dllexport)
++#else
++#define RADE_EXPORT __attribute__((visibility("default")))
++#endif // _WIN32
++#else
++#if _WIN32
++#define RADE_EXPORT __declspec(dllimport)
++#else
++#define RADE_EXPORT
++#endif // _WIN32
++#endif // IS_BUILDING_RADE_API
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* Speech going into the encoder and coming out of the decoder is mono, at
++   16 kHz, in frames of 10 ms. */
++#define RADE_SPEECH_FRAME_SAMPLES 160
++
++/* Floats per 10 ms frame: the vector rade_tx() consumes and rade_rx()
++   produces (rade_n_features_in_out() is a whole number of these). */
++#define RADE_SPEECH_NB_FEATURES   36
++
++/* Bandwidth expansion: 16 kHz in, 48 kHz out, in frames of 10 or 20 ms. */
++#define RADE_BWE_INPUT_SAMPLE_RATE  16000
++#define RADE_BWE_OUTPUT_SAMPLE_RATE 48000
++#define RADE_BWE_MAX_FRAME_SAMPLES  320
++#define RADE_BWE_OUTPUT_PER_INPUT   3
++
++/*
++  All handles below are allocated and initialized by their _open() function,
++  which isn't real-time safe. Every other function is: none allocates, locks
++  or does I/O. A handle may be used from one thread at a time.
++*/
++
++/* ---- Speech -> features (LPCNet analysis) ---- */
++
++typedef struct rade_speech_enc rade_speech_enc;
++
++/* Returns NULL if there's no memory. */
++RADE_EXPORT rade_speech_enc *rade_speech_enc_open(void);
++RADE_EXPORT void rade_speech_enc_close(rade_speech_enc *enc);
++
++/* Returns to the state _open() leaves it in, for the start of a new over. */
++RADE_EXPORT void rade_speech_enc_reset(rade_speech_enc *enc);
++
++/* Analyses one frame of speech. */
++RADE_EXPORT void rade_speech_enc_frame(rade_speech_enc *enc,
++                                       const int16_t pcm[RADE_SPEECH_FRAME_SAMPLES],
++                                       float features[RADE_SPEECH_NB_FEATURES]);
++
++/* ---- Features -> speech (FARGAN synthesis) ---- */
++
++typedef struct rade_speech_dec rade_speech_dec;
++
++/* Returns NULL if there's no memory. The synthesizer is primed with silence,
++   so the first frame can be synthesized straight away. */
++RADE_EXPORT rade_speech_dec *rade_speech_dec_open(void);
++RADE_EXPORT void rade_speech_dec_close(rade_speech_dec *dec);
++
++/* Returns to the state _open() leaves it in. */
++RADE_EXPORT void rade_speech_dec_reset(rade_speech_dec *dec);
++
++/* Synthesizes one frame of speech, nominally in [-1, 1]. Converting it to
++   integer samples (and how to round and clip) is up to the caller. */
++RADE_EXPORT void rade_speech_dec_frame(rade_speech_dec *dec,
++                                       const float features[RADE_SPEECH_NB_FEATURES],
++                                       float pcm[RADE_SPEECH_FRAME_SAMPLES]);
++
++/* ---- Bandwidth expansion, 16 kHz -> 48 kHz (BBWENet) ---- */
++
++typedef struct rade_bwe rade_bwe;
++
++/* Returns NULL if there's no memory, or if this librade was built without
++   bandwidth expansion. */
++RADE_EXPORT rade_bwe *rade_bwe_open(void);
++RADE_EXPORT void rade_bwe_close(rade_bwe *bwe);
++
++/* Returns to the state _open() leaves it in. */
++RADE_EXPORT void rade_bwe_reset(rade_bwe *bwe);
++
++/* Expands n_in samples (160 or 320) of 16 kHz speech into
++   n_in * RADE_BWE_OUTPUT_PER_INPUT samples at 48 kHz. Returns the number of
++   samples written to out, or -1 (writing nothing) if n_in isn't 160 or 320. */
++RADE_EXPORT int rade_bwe_process(rade_bwe *bwe, const int16_t *in, int n_in, int16_t *out);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif /* __RADE_SPEECH__ */
+diff --git a/third_party/rade/src/rade_speech_test.c b/third_party/rade/src/rade_speech_test.c
+new file mode 100644
+index 000000000..a6a741cdb
+--- /dev/null
++++ b/third_party/rade/src/rade_speech_test.c
+@@ -0,0 +1,281 @@
++/*---------------------------------------------------------------------------*\
++
++  rade_speech_test.c
++
++  Checks that rade_speech.h gives exactly what calling the vocoders inside
++  Opus directly gives, set up and reset the way freedv-gui and
++  freedv-backend do it today, so moving them onto the API changes nothing.
++
++  usage: rade_speech_test [speech.s16]
++
++  With no argument, a synthetic voiced/unvoiced signal is used; otherwise
++  the file is read as raw 16-bit, 16 kHz mono samples.
++
++\*---------------------------------------------------------------------------*/
++
++/*
++  Copyright (C) 2026 Mooneer Salem
++
++  Redistribution and use in source and binary forms, with or without
++  modification, are permitted provided that the following conditions
++  are met:
++
++  - Redistributions of source code must retain the above copyright
++  notice, this list of conditions and the following disclaimer.
++
++  - Redistributions in binary form must reproduce the above copyright
++  notice, this list of conditions and the following disclaimer in the
++  documentation and/or other materials provided with the distribution.
++
++  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
++  ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
++  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
++  A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION OR
++  CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++  EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++  PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
++  LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
++  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
++  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++
++*/
++
++#include "config.h"
++
++#include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include "rade_speech.h"
++
++#include "arch.h"
++#include "cpu_support.h"
++#include "lpcnet.h"
++#include "fargan.h"
++#ifdef ENABLE_OSCE_BWE
++#include "osce.h"
++#endif
++
++#define FRAME RADE_SPEECH_FRAME_SAMPLES
++#define NFEAT RADE_SPEECH_NB_FEATURES
++
++static int failures = 0;
++
++static void check(int ok, const char *what)
++{
++    printf("%s: %s\n", ok ? "PASS" : "FAIL", what);
++    if (!ok) failures++;
++}
++
++/* Pitch pulses through two resonators, alternating with noise, with a slow
++   amplitude swell: enough for the pitch and spectral features to move. */
++static int16_t *synthetic_speech(int n)
++{
++    int16_t *s = (int16_t *)malloc(sizeof(int16_t) * n);
++    unsigned int seed = 12345;
++    float y1 = 0, y2 = 0, z1 = 0, z2 = 0, phase = 0;
++
++    for (int i = 0; i < n; i++)
++    {
++        float t = (float)i / 16000.f;
++        int voiced = ((i / 4000) % 3) != 2;
++        float f0 = 110.f + 60.f * sinf(2.f * (float)M_PI * 0.7f * t);
++        float x;
++
++        seed = seed * 1103515245u + 12345u;
++        float noise = ((float)((seed >> 9) & 0xffff) / 32768.f) - 1.f;
++
++        phase += f0 / 16000.f;
++        if (voiced && phase >= 1.f)
++        {
++            phase -= 1.f;
++            x = 1.f;
++        }
++        else
++        {
++            x = voiced ? 0.f : 0.3f * noise;
++        }
++
++        /* resonators near 700 Hz and 1200 Hz */
++        float a = 0.97f, w1 = 2.f * (float)M_PI * 700.f / 16000.f, w2 = 2.f * (float)M_PI * 1200.f / 16000.f;
++        float y = x + 2.f * a * cosf(w1) * y1 - a * a * y2;
++        y2 = y1; y1 = y;
++        float z = y + 2.f * a * cosf(w2) * z1 - a * a * z2;
++        z2 = z1; z1 = z;
++
++        float env = 0.5f + 0.5f * sinf(2.f * (float)M_PI * 0.4f * t);
++        float v = 300.f * env * z;
++        if (v > 32767.f) v = 32767.f;
++        if (v < -32767.f) v = -32767.f;
++        s[i] = (int16_t)v;
++    }
++    return s;
++}
++
++static int16_t *read_speech(const char *path, int *n)
++{
++    FILE *f = fopen(path, "rb");
++    if (f == NULL) return NULL;
++    fseek(f, 0, SEEK_END);
++    long bytes = ftell(f);
++    fseek(f, 0, SEEK_SET);
++    *n = (int)(bytes / 2);
++    int16_t *s = (int16_t *)malloc(sizeof(int16_t) * (*n));
++    if (fread(s, 2, *n, f) != (size_t)*n) *n = 0;
++    fclose(f);
++    return s;
++}
++
++int main(int argc, char *argv[])
++{
++    int n;
++    int16_t *speech;
++
++    if (argc > 1)
++    {
++        speech = read_speech(argv[1], &n);
++        if (speech == NULL || n < FRAME)
++        {
++            fprintf(stderr, "can't read speech from %s\n", argv[1]);
++            return 2;
++        }
++    }
++    else
++    {
++        n = 16000 * 6;
++        speech = synthetic_speech(n);
++    }
++
++    int frames = n / FRAME;
++    int resetAt = frames / 2;   /* both resets are exercised mid-stream */
++    int arch = opus_select_arch();
++
++    /* ---- encoder ---- */
++
++    float *featApi = (float *)calloc((size_t)frames * NFEAT, sizeof(float));
++    float *featDirect = (float *)calloc((size_t)frames * NFEAT, sizeof(float));
++
++    rade_speech_enc *enc = rade_speech_enc_open();
++    check(enc != NULL, "encoder opens");
++    LPCNetEncState *encDirect = lpcnet_encoder_create();
++
++    for (int f = 0; f < frames; f++)
++    {
++        if (f == resetAt)
++        {
++            rade_speech_enc_reset(enc);
++            lpcnet_encoder_init(encDirect);
++        }
++        rade_speech_enc_frame(enc, &speech[f * FRAME], &featApi[f * NFEAT]);
++        lpcnet_compute_single_frame_features(encDirect, &speech[f * FRAME], &featDirect[f * NFEAT], arch);
++    }
++    check(memcmp(featApi, featDirect, sizeof(float) * frames * NFEAT) == 0,
++          "features match lpcnet_compute_single_frame_features(), including after a reset");
++
++    int moving = 0;
++    for (int f = 1; f < frames; f++)
++    {
++        if (featApi[f * NFEAT] != featApi[(f - 1) * NFEAT]) moving++;
++    }
++    check(moving > frames / 2, "features follow the speech");
++
++    rade_speech_enc_close(enc);
++    lpcnet_encoder_destroy(encDirect);
++
++    /* ---- decoder, fed the features above ---- */
++
++    float *pcmApi = (float *)calloc((size_t)frames * FRAME, sizeof(float));
++    float *pcmDirect = (float *)calloc((size_t)frames * FRAME, sizeof(float));
++
++    rade_speech_dec *dec = rade_speech_dec_open();
++    check(dec != NULL, "decoder opens");
++
++    /* As freedv-gui's FreeDVInterface::start() sets it up. */
++    FARGANState *decDirect = (FARGANState *)calloc(1, sizeof(FARGANState));
++    float zeros[320] = {0};
++    float in_features[5 * NB_TOTAL_FEATURES] = {0};
++    fargan_init(decDirect);
++    fargan_cont(decDirect, zeros, in_features);
++
++    for (int f = 0; f < frames; f++)
++    {
++        if (f == resetAt)
++        {
++            rade_speech_dec_reset(dec);
++            fargan_init(decDirect);
++            fargan_cont(decDirect, zeros, in_features);
++        }
++        rade_speech_dec_frame(dec, &featApi[f * NFEAT], &pcmApi[f * FRAME]);
++        fargan_synthesize(decDirect, &pcmDirect[f * FRAME], &featDirect[f * NFEAT]);
++    }
++    check(memcmp(pcmApi, pcmDirect, sizeof(float) * frames * FRAME) == 0,
++          "speech matches fargan_synthesize(), including after a reset");
++
++    double energy = 0;
++    for (int i = 0; i < frames * FRAME; i++) energy += (double)pcmApi[i] * pcmApi[i];
++    check(energy > 1e-3, "synthesized speech isn't silent");
++
++    rade_speech_dec_close(dec);
++    free(decDirect);
++
++    /* ---- bandwidth expansion ---- */
++
++#ifdef ENABLE_OSCE_BWE
++    rade_bwe *bwe = rade_bwe_open();
++    check(bwe != NULL, "bandwidth expansion opens");
++
++    /* As freedv-backend's BandwidthExpandStep sets it up and resets it. */
++    OSCEModel *model = (OSCEModel *)calloc(1, sizeof(OSCEModel));
++    silk_OSCE_BWE_struct *bweDirect = (silk_OSCE_BWE_struct *)calloc(1, sizeof(silk_OSCE_BWE_struct));
++    osce_load_models(model, NULL, arch);
++    osce_bwe_reset(bweDirect);
++
++    int16_t outApi[3 * RADE_BWE_MAX_FRAME_SAMPLES];
++    int16_t outDirect[3 * RADE_BWE_MAX_FRAME_SAMPLES];
++    int same = 1, written = 1, total = 0;
++    double bweEnergy = 0;
++    int pos = 0, chunk = 0;
++
++    /* Mostly 20 ms frames, with some 10 ms ones mixed in. */
++    while (pos + RADE_BWE_MAX_FRAME_SAMPLES <= n)
++    {
++        int len = (chunk % 5 == 4) ? 160 : 320;
++        if (chunk == 40)
++        {
++            rade_bwe_reset(bwe);
++            osce_load_models(model, NULL, arch);
++            osce_bwe_reset(bweDirect);
++        }
++        int got = rade_bwe_process(bwe, &speech[pos], len, outApi);
++        osce_bwe(model, bweDirect, outDirect, &speech[pos], len, arch);
++        written &= (got == 3 * len);
++        same &= memcmp(outApi, outDirect, sizeof(int16_t) * 3 * len) == 0;
++        for (int i = 0; i < 3 * len; i++) bweEnergy += (double)outApi[i] * outApi[i];
++        total += got;
++        pos += len;
++        chunk++;
++    }
++    check(written, "bandwidth expansion writes three samples for each one in");
++    check(same, "48 kHz output matches osce_bwe(), including after a reset");
++    check(bweEnergy > 0, "48 kHz output isn't silent");
++    check(rade_bwe_process(bwe, speech, 240, outApi) == -1, "a frame that isn't 10 or 20 ms is refused");
++    printf("      (%d frames analysed and synthesized, %d samples expanded)\n", frames, total);
++
++    rade_bwe_close(bwe);
++    free(model);
++    free(bweDirect);
++#else
++    check(rade_bwe_open() == NULL, "built without bandwidth expansion, so it doesn't open");
++#endif
++
++    free(featApi);
++    free(featDirect);
++    free(pcmApi);
++    free(pcmDirect);
++    free(speech);
++
++    printf("%s\n", failures == 0 ? "ALL PASSED" : "FAILED");
++    return failures == 0 ? 0 : 1;
++}
+diff --git a/third_party/rade/src/rade_tx.c b/third_party/rade/src/rade_tx.c
+index 76fcbcccf..ca4760938 100644
+--- a/third_party/rade/src/rade_tx.c
++++ b/third_party/rade/src/rade_tx.c
+@@ -2,7 +2,7 @@
+ 
+   rade_tx.c
+ 
+-  RADAE transmitter - encodes features to IQ samples.
++  RADE transmitter - encodes features to IQ samples.
+ 
+ \*---------------------------------------------------------------------------*/
+ 
+@@ -33,6 +33,9 @@
+   SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+ 
++#include "config.h"
++#include "cpu_support.h"
++
+ #include "rade_tx.h"
+ #include "rade_enc_data.h"
+ #include <string.h>
+@@ -49,6 +52,7 @@ int rade_tx_init(rade_tx_state *tx, const RADEEnc *enc_model, int bottleneck, in
+     tx->auxdata = auxdata;
+     tx->num_features = RADE_NUM_FEATURES + (auxdata ? 1 : 0);
+     tx->bpf_en = bpf_en;
++    tx->arch = opus_select_arch();
+ 
+     /* Initialize OFDM modulator */
+     rade_ofdm_init(&tx->ofdm, bottleneck);
+@@ -123,7 +127,6 @@ int rade_tx_process(rade_tx_state *tx, RADE_COMP *tx_out, const float *features_
+     int num_features = tx->num_features;
+     int num_used_features = RADE_NUM_FEATURES;
+     int nb_total_features = RADE_NB_TOTAL_FEATURES;
+-    int arch = 0;  /* CPU architecture for optimized routines */
+ 
+     /* Number of encoder calls per modem frame */
+     int n_feature_vecs = Nzmf * enc_stride;
+@@ -155,7 +158,7 @@ int rade_tx_process(rade_tx_state *tx, RADE_COMP *tx_out, const float *features_
+ 
+         /* Run core encoder */
+         rade_core_encoder(&tx->enc_state, &tx->enc_model,
+-                         &z[c * latent_dim], enc_features, arch, tx->bottleneck);
++                         &z[c * latent_dim], enc_features, tx->arch, tx->bottleneck);
+     }
+ 
+     /* Modulate latent vectors to IQ samples */
+diff --git a/third_party/rade/src/rade_tx.h b/third_party/rade/src/rade_tx.h
+index 856866e7c..95f4dbacc 100644
+--- a/third_party/rade/src/rade_tx.h
++++ b/third_party/rade/src/rade_tx.h
+@@ -2,7 +2,7 @@
+ 
+   rade_tx.h
+ 
+-  RADAE transmitter - encodes features to IQ samples.
++  RADE transmitter - encodes features to IQ samples.
+ 
+ \*---------------------------------------------------------------------------*/
+ 
+@@ -71,6 +71,8 @@ typedef struct {
+     float eoo_bits[RADE_NC * (RADE_NS - 1) * 2];  /* Nseoo * 2 */
+     int n_eoo_bits;
+ 
++    /* CPU architecture for Opus math functions */
++    int arch;
+ } rade_tx_state;
+ 
+ /*---------------------------------------------------------------------------*\
+diff --git a/third_party/rade/src/rade_tx_iq.c b/third_party/rade/src/rade_tx_iq.c
+new file mode 100644
+index 000000000..5f7a44675
+--- /dev/null
++++ b/third_party/rade/src/rade_tx_iq.c
+@@ -0,0 +1,157 @@
++/*---------------------------------------------------------------------------*\
++
++  rade_tx_iq.c
++
++  RADE streaming transmitter.
++  Reads features from stdin, writes IQ samples to stdout.
++
++\*---------------------------------------------------------------------------*/
++
++/*
++  Copyright (C) 2024 David Rowe
++
++  Redistribution and use in source and binary forms, with or without
++  modification, are permitted provided that the following conditions
++  are met:
++
++  - Redistributions of source code must retain the above copyright
++  notice, this list of conditions and the following disclaimer.
++
++  - Redistributions in binary form must reproduce the above copyright
++  notice, this list of conditions and the following disclaimer in the
++  documentation and/or other materials provided with the distribution.
++
++  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
++  ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
++  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
++  A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION OR
++  CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++  EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++  PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
++  LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
++  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
++  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++*/
++
++#include <assert.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <getopt.h>
++
++#include "rade_api.h"
++#include "rade_dsp.h"
++
++void usage(void) {
++    fprintf(stderr, "usage: rade_tx_iq [options]\n");
++    fprintf(stderr, "  -h, --help           Show this help\n");
++    fprintf(stderr, "  --model_name FILE    Path to model (ignored, uses built-in weights)\n");
++    fprintf(stderr, "  --v2                 Use RADE V2 (default: V1)\n");
++    fprintf(stderr, "\n");
++    fprintf(stderr, "Reads vocoder features from stdin, writes IQ samples to stdout.\n");
++}
++
++int main(int argc, char *argv[]) {
++    int opt;
++
++#ifdef RADE_DEPRECATED_NAME
++    fprintf(stderr, "warning: " RADE_DEPRECATED_NAME " is deprecated and will be removed, please use rade_tx_iq\n");
++#endif
++    char *model_name = "(unused, built-in weights)";
++    int flags = 0;
++
++    static struct option long_options[] = {
++        {"help",       no_argument,       NULL, 'h'},
++        {"model_name", required_argument, NULL, 'm'},
++        {"v2",         no_argument,       NULL, '2'},
++        {NULL,         0,                 NULL, 0}
++    };
++
++    while ((opt = getopt_long(argc, argv, "hm:2", long_options, NULL)) != -1) {
++        switch (opt) {
++        case 'h':
++            usage();
++            return 0;
++        case 'm':
++            model_name = optarg;
++            break;
++        case '2':
++            flags |= RADE_MODE_V2;
++            break;
++        default:
++            usage();
++            return 1;
++        }
++    }
++
++    /* Initialize RADE */
++    rade_initialize();
++
++    struct rade *r = rade_open(model_name, flags);
++    if (r == NULL) {
++        fprintf(stderr, "Failed to open RADE\n");
++        return 1;
++    }
++
++    int n_features_in = rade_n_features_in_out(r);
++    int n_tx_out = rade_n_tx_out(r);
++    int n_eoo_out = rade_n_tx_eoo_out(r);
++
++    FILE *feoo_bits = fopen("eoo_tx.f32","rb");
++    if (feoo_bits) {
++        fprintf(stderr, "Setting EOO\n");
++        int n_eoo_bits = rade_n_eoo_bits(r);
++        float eoo_bits[n_eoo_bits];
++        int ret = fread(eoo_bits, sizeof(float), n_eoo_bits, feoo_bits);
++        assert(ret == n_eoo_bits);
++        rade_tx_set_eoo_bits(r, eoo_bits);
++        fclose(feoo_bits);
++    }
++    
++    fprintf(stderr, "n_features_in: %d n_tx_out: %d n_eoo_out: %d\n",
++            n_features_in, n_tx_out, n_eoo_out);
++
++    /* Allocate buffers */
++    float *features_in = (float *)malloc(sizeof(float) * n_features_in);
++    RADE_COMP *tx_out = (RADE_COMP *)malloc(sizeof(RADE_COMP) * n_tx_out);
++    RADE_COMP *eoo_out = (RADE_COMP *)malloc(sizeof(RADE_COMP) * n_eoo_out);
++
++    if (features_in == NULL || tx_out == NULL || eoo_out == NULL) {
++        fprintf(stderr, "Failed to allocate buffers\n");
++        return 1;
++    }
++
++    /* Main processing loop */
++    int frame_count = 0;
++    while (1) {
++        size_t n_read = fread(features_in, sizeof(float), n_features_in, stdin);
++        if (n_read != (size_t)n_features_in) {
++            break;
++        }
++
++        /* Transmit features */
++        int n_out = rade_tx(r, tx_out, features_in);
++        fwrite(tx_out, sizeof(RADE_COMP), n_out, stdout);
++        frame_count++;
++    }
++
++    /* Send end-of-over frame */
++    int n_out = rade_tx_eoo(r, eoo_out);
++    fwrite(eoo_out, sizeof(RADE_COMP), n_out, stdout);
++
++    // extra silence buf to let Rx finish processing EOO
++    memset(eoo_out, 0, sizeof(RADE_COMP) * n_out);
++    fwrite(eoo_out, sizeof(RADE_COMP), n_out, stdout);
++
++    fprintf(stderr, "Transmitted %d modem frames + EOO\n", frame_count);
++
++    /* Cleanup */
++    free(features_in);
++    free(tx_out);
++    free(eoo_out);
++    rade_close(r);
++    rade_finalize();
++
++    return 0;
++}
+diff --git a/third_party/rade/src/rade_tx_v2.c b/third_party/rade/src/rade_tx_v2.c
+index e1f75b4ed..1ce6a6c9a 100644
+--- a/third_party/rade/src/rade_tx_v2.c
++++ b/third_party/rade/src/rade_tx_v2.c
+@@ -33,6 +33,9 @@
+   SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+ 
++#include "config.h"
++#include "cpu_support.h"
++
+ #include "rade_tx_v2.h"
+ #include "rade_enc_v2_data.h"
+ #include <string.h>
+@@ -46,6 +49,7 @@ int rade_tx_v2_init(rade_tx_v2_state *tx, int bpf_en) {
+     memset(&tx->enc_state, 0, sizeof(tx->enc_state));
+     rade_v2_ofdm_init(&tx->ofdm);
+     tx->data_symbol = -1.0f;
++    tx->arch = opus_select_arch();
+ 
+     tx->bpf_en = bpf_en;
+     if (bpf_en) {
+@@ -75,7 +79,6 @@ int rade_tx_v2_process(rade_tx_v2_state *tx, RADE_COMP *tx_out, const float *fea
+     int nb_total     = RADE_V2_NB_TOTAL_FEATURES;
+     int num_used     = RADE_V2_NUM_USED_FEATURES;
+     int num_features = RADE_V2_NUM_FEATURES;   /* 21: 20 + auxdata */
+-    int arch         = 0;
+ 
+     /* Reformat: strip padding, append auxdata=-1 */
+     float enc_features[RADE_V2_FRAMES_PER_STEP * RADE_V2_NUM_FEATURES];
+@@ -89,7 +92,7 @@ int rade_tx_v2_process(rade_tx_v2_state *tx, RADE_COMP *tx_out, const float *fea
+ 
+     /* Encode: enc_stride feature frames -> latent_dim floats */
+     float z[RADE_V2_LATENT_DIM];
+-    rade_core_encoder_v2(&tx->enc_state, &tx->enc_model, z, enc_features, arch);
++    rade_core_encoder_v2(&tx->enc_state, &tx->enc_model, z, enc_features, tx->arch);
+ 
+     /* Modulate: z -> IQ samples */
+     int n_out = rade_v2_ofdm_mod_frame(&tx->ofdm, tx_out, z);
+diff --git a/third_party/rade/src/rade_tx_v2.h b/third_party/rade/src/rade_tx_v2.h
+index f3977a75f..390d34fca 100644
+--- a/third_party/rade/src/rade_tx_v2.h
++++ b/third_party/rade/src/rade_tx_v2.h
+@@ -56,6 +56,7 @@ typedef struct {
+                                      RADEv2Transmitter, which filters data and EOO through
+                                      the same persistent filter (a real SSB radio's front
+                                      end doesn't distinguish data samples from EOO ones) */
++    int arch;                    /* for Opus math functions */
+ } rade_tx_v2_state;
+ 
+ /* Initialise V2 transmitter (loads built-in weights).
+diff --git a/third_party/rade/src/rade_tx_wav.c b/third_party/rade/src/rade_tx_wav.c
+index e938fea54..8c9e27575 100644
+--- a/third_party/rade/src/rade_tx_wav.c
++++ b/third_party/rade/src/rade_tx_wav.c
+@@ -2,11 +2,11 @@
+ 
+   rade_modulate_wav.c
+ 
+-  RADAE WAV modulator.  Reads a WAV file containing speech audio and writes
++  RADE WAV modulator.  Reads a WAV file containing speech audio and writes
+   a WAV file containing RADE OFDM encoded audio — the transmit counterpart
+   to rade_demod.
+ 
+-  Combines LPCNet feature extraction and radae_tx (RADE encoder + OFDM
++  Combines LPCNet feature extraction and rade_tx_iq (RADE encoder + OFDM
+   modulation) into a single command-line tool.
+ 
+ \*---------------------------------------------------------------------------*/
+@@ -80,6 +80,7 @@ static int wav_read_header(FILE *f, wav_info *info) {
+     if (fread(&riff_size, 4, 1, f) != 1) return -1;
+     if (fread(tag, 1, 4, f) != 4 || memcmp(tag, "WAVE", 4)) return -1;
+ 
++    memset(info, 0, sizeof(*info));
+     info->data_offset = -1;
+ 
+     while (1) {
+@@ -117,7 +118,19 @@ static int wav_read_header(FILE *f, wav_info *info) {
+             fseek(f, (long)((chunk_size + 1) & ~1u), SEEK_CUR);
+         }
+     }
+-    return (info->data_offset >= 0) ? 0 : -1;
++    /* a "data" chunk without a preceding "fmt " chunk is not usable */
++    if (info->data_offset < 0 || info->sample_rate <= 0 || info->num_channels <= 0) return -1;
++
++    /* Clamp to the bytes actually in the file: truncated recordings and
++       streaming-style headers (data size 0 or 0xFFFFFFFF) still decode */
++    long here = ftell(f);
++    if (fseek(f, 0, SEEK_END) == 0) {
++        long avail = ftell(f) - info->data_offset;
++        if (avail >= 0 && (info->data_size == 0 || (unsigned long)avail < info->data_size))
++            info->data_size = (uint32_t)avail;
++    }
++    fseek(f, here, SEEK_SET);
++    return 0;
+ }
+ 
+ /* Read the entire audio payload into a mono float buffer (16-bit PCM only).
+@@ -385,7 +398,8 @@ int main(int argc, char *argv[]) {
+         memset(&features_in[feat_idx * RADE_NB_TOTAL_FEATURES], 0,
+                (size_t)(frames_per_mf - feat_idx) * RADE_NB_TOTAL_FEATURES * sizeof(float));
+         if (feature_fp) {
+-            fwrite(features_in, sizeof(float), (size_t)(frames_per_mf - feat_idx) * RADE_NB_TOTAL_FEATURES, feature_fp);
++            /* the whole zero-padded modem frame is what gets encoded */
++            fwrite(features_in, sizeof(float), (size_t)frames_per_mf * RADE_NB_TOTAL_FEATURES, feature_fp);
+         }
+         int n_out = rade_tx(r, tx_out, features_in);
+         total_bytes += write_iq_real(fout, out_buf, tx_out, n_out);
+diff --git a/third_party/rade/src/rade_v1_text_test.c b/third_party/rade/src/rade_v1_text_test.c
+index ed856df73..2dc8298c8 100644
+--- a/third_party/rade/src/rade_v1_text_test.c
++++ b/third_party/rade/src/rade_v1_text_test.c
+@@ -1,3 +1,4 @@
++/* SPDX-License-Identifier: BSD-2-Clause -- see LICENSE, and "Licence" in README.md */
+ /*---------------------------------------------------------------------------*\
+ 
+   rade_v1_text_test.c
+diff --git a/third_party/rade/src/rade_v2_constants.h b/third_party/rade/src/rade_v2_constants.h
+index 83b83faa1..a2d3384d0 100644
+--- a/third_party/rade/src/rade_v2_constants.h
++++ b/third_party/rade/src/rade_v2_constants.h
+@@ -21,5 +21,7 @@
+ 
+ #define RADE_V2_DEC_MAX_CONV_INPUTS 1792
+ 
++#define RADE_V2_DIR_BIAS 1.74f
++
+ 
+ #endif /* RADE_V2_CONSTANTS_H */
+diff --git a/third_party/rade/src/real2iq.c b/third_party/rade/src/real2iq.c
+index 606e5a12e..7c9be81cf 100644
+--- a/third_party/rade/src/real2iq.c
++++ b/third_party/rade/src/real2iq.c
+@@ -1,3 +1,4 @@
++/* SPDX-License-Identifier: BSD-2-Clause -- see LICENSE, and "Licence" in README.md */
+ /*---------------------------------------------------------------------------*\
+ 
+   real2iq.c
 diff --git a/third_party/wdsp/CMakeLists.txt b/third_party/wdsp/CMakeLists.txt
 index 0e16474a6..0fa4ae7bf 100644
 --- a/third_party/wdsp/CMakeLists.txt
