@@ -2,7 +2,7 @@
 
 Base: `9cf603d51`
 WD5Y tree: `HEAD`
-Generated: 2026-12-17 14:03
+Generated: 2026-12-17 14:05
 
 Apply in filename order with `git apply --3way` (or `overlay/apply.ps1`).
 
@@ -20,6 +20,6 @@ Apply in filename order with `git apply --3way` (or `overlay/apply.ps1`).
 | 10 | `0010-meters-and-presets.patch` | 0010 `meters-and-presets` | 23 |
 | 11 | `0011-setup-and-dialogs.patch` | 0011 `setup-and-dialogs` | 33 |
 | 12 | `0012-tests.patch` | 0012 `tests` | 221 |
-| 13 | `0013-third-party.patch` | 0013 `third-party` | 86 |
+| 13 | `0013-third-party.patch` | 0013 `third-party` | 88 |
 | 14 | `0014-docs.patch` | 0014 `docs` | 46 |
 | 15 | `0015-misc-gui-and-root.patch` | 0015 `misc-gui-and-root` | 262 |
