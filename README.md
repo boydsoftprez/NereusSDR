@@ -440,7 +440,7 @@ tuning inside the current receiver window. See [the receive guide](docs/manual/0
 - **Hot keys, knobs and MIDI.** Default keyboard keys tune, change band,
   mode and filter, and key the radio, with rebinding in Setup. MIDI
   controllers, USB knobs and Stream Deck, Ulanzi and StreamController
-  plugins use the same actions. The keyboard keys are built and ready for a
+  plugins use the same actions. Andromeda Band Shift follows the band buttons even when band-plan tuning limits are active; long mode and filter presses open selection menus. The keyboard keys are built and ready for a
   hardware run; the knobs, MIDI and deck plugins have been tried only with
   simulated input and are untested on real devices.
 - **Audio and digital applications.** Choose receiver mixes, station and

@@ -5,9 +5,15 @@
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
 #include "gui/hotkeys/devices/AndromedaPanel.h"
 #include "core/ControlRanges.h"
+#include "core/StepAttenuatorFacade.h"
 #include "core/hotkeys/HotKeyActionList.h"
 #include "core/P2RadioConnection.h"
 #include "gui/widgets/StatusToast.h"
+#include "gui/containers/ContainerButtonDispatcher.h"
+#include "gui/containers/ContainerWidget.h"
+#include <QActionGroup>
+#include <QMenu>
+#include <QCursor>
 #include "gui/multidevice/TakeTransmitDialog.h"
 #include "models/FilterPresetStore.h"
 #include "models/RadioModel.h"
@@ -39,17 +45,19 @@ struct PanelState {
     bool tuneOwned{};
     int menu{};
     int multifunction{};
+    bool selectingMultifunction{};
     QSet<int> down;
 };
 
-const std::array<QStringList, 7> kSoftKeys{{
-    {"Next", "Noise reduction", "Noise blanker", "Auto notch", "Mute", "Band stack", "Lock", "CTUN"},
-    {"Next", "Filter previous", "Filter next", "Mode previous", "Mode next", "Mute", "Receiver", "CTUN"},
-    {"Next", "Band previous", "Band next", "Band stack", "Swap VFO", "Step smaller", "Step larger", "Center"},
-    {"Next", "TX setup", "", "", "MOX", "TUNE", "", ""},
-    {"Next", "Center", "Zoom in", "Zoom out", "Display setup", "CTUN", "", ""},
-    {"Next", "Audio setup", "Mute", "Volume down", "Volume up", "", "", ""},
-    {"Next", "Setup", "Receiver", "Filter next", "Audio setup", "Display setup", "", ""}
+const std::array<QStringList, 8> kSoftKeys{{
+    {"Quick Menu", "Noise reduction", "Noise blanker", "Spectral noise blanker", "Auto notch", "AGC step", "Atten step", "Change antenna"},
+    {"RX Menu", "Diversity", "Diversity form", "Gain form", "Filter form", "Mute", "RX antenna", ""},
+    {"VFO Menu", "Band form", "Mode form", "Bandstack form", "Swap VFO", "Tune step form", "Band stack", ""},
+    {"TX Menu", "TX setup", "PureSignal form", "PureSignal", "MOX", "TUNE", "PS two tone", "ATU"},
+    {"Display Menu", "RX meter step", "TX meter step", "Display mode step", "Center", "Display setup", "Zoom", ""},
+    {"Audio Menu", "Quick record", "Quick play", "", "Audio setup", "VAC1", "VAC2", ""},
+    {"Setup Menu", "Duplex", "TX monitor", "RX2", "Sub RX", "Equaliser form", "Setup", "Extended Menu"},
+    {"Test Menu", "Quick save", "Quick restore", "Filter next", "Filter previous", "Band next", "Band previous", ""}
 }};
 }
 
@@ -167,10 +175,28 @@ void MainWindow::setupAndromedaPanel()
         [this, panel, state, press, turn, mox, tune, notice, copy](int kind, int number, int value) {
         if (kind == 2 && value == 0) { state->down.remove(number); return; }
         if (kind != 2 && value == 0) { return; }
-        if (m_shuttingDown || !m_radioModel->isConnected() || !m_hotKeyDispatcher->enabled()) { return; }
+        if (m_shuttingDown || !m_hotKeyDispatcher->enabled()) { return; }
+        if (!m_radioModel->isConnected()) {
+            if (kind == 2 && value == 1 && !panel->isSaturnPanel() && number == 46
+                && m_actConnect && m_actConnect->isEnabled()) {
+                m_actConnect->trigger();
+            }
+            return;
+        }
         if (kind == 2 && value == 1) {
             if (state->down.contains(number)) { return; }
             state->down.insert(number);
+        }
+        auto* slice = m_hotKeyTargets->windowSlice();
+        auto* pan = activeSpectrumWidget();
+        const bool mayChangeSlice = slice && m_hotKeyTargets->sliceRefusal(slice).isEmpty();
+        // A shifted keypad press is an explicit band selection, not VFO tuning.
+        if (!panel->isSaturnPanel() && kind == 2 && value == 1
+            && state->shift && number >= 30 && number <= 41) {
+            if (mayChangeSlice && !slice->locked()) {
+                pressBand(slice, bandFromUiIndex(number - 30), Qt::NoModifier);
+            }
+            return;
         }
         const QString assigned = panel->binding(kind, number, kind == 2 ? value : (value > 0 ? 1 : -1));
         if (!assigned.isEmpty()) {
@@ -187,16 +213,11 @@ void MainWindow::setupAndromedaPanel()
             }
             return;
         }
-        auto* slice = m_hotKeyTargets->windowSlice();
-        auto* pan = activeSpectrumWidget();
-        const bool mayChangeSlice = slice && m_hotKeyTargets->sliceRefusal(slice).isEmpty();
         if (panel->isSaturnPanel()) {
             if (kind == 2 && number >= 27 && number <= 38) {
                 // PB 38 is labelled LF/MF. It has no single ham-band target.
                 if (number < 38 && value == 1 && mayChangeSlice && !slice->locked()) {
-                    if (const auto limits = hamBandRangeHz(AndromedaPanel::saturnBand(number))) {
-                        m_hotKeyTargets->tuneTo(slice, (limits->first + limits->second) / 2.0);
-                    }
+                    pressBand(slice, AndromedaPanel::saturnBand(number), Qt::NoModifier);
                 }
                 return;
             }
@@ -223,12 +244,21 @@ void MainWindow::setupAndromedaPanel()
                 slice->setFilter(slice->filterLow(), slice->filterHigh() + value * 50);
             } else if (mayChangeSlice && number == 6) {
                 slice->setFilter(slice->filterLow() + value * 50, slice->filterHigh());
+            } else if (number == 7 || number == 8) {
+                if (auto* target = m_radioModel->diversityTargetSlice();
+                    target && m_hotKeyTargets->sliceRefusal(target).isEmpty()) {
+                    if (number == 7) { target->setDiversityGainDb(target->diversityGainDb() + value * 0.1); }
+                    else { target->setDiversityPhaseDeg(target->diversityPhaseDeg() + value); }
+                }
             } else if (mayChangeSlice && number == 9) {
                 slice->setRitHz(adjustedRitXitHz(slice->ritHz(), value));
             } else if (mayChangeSlice && number == 10) {
                 slice->setXitHz(adjustedRitXitHz(slice->xitHz(), value));
             } else if (number == 11) {
-                if (state->multifunction == 0) {
+                if (state->selectingMultifunction) {
+                    state->multifunction = std::clamp(state->multifunction + value, 0, 2);
+                    notice(tr("Andromeda encoder · %1").arg(QStringList{tr("Volume"), tr("VFO"), tr("Zoom")}.at(state->multifunction)));
+                } else if (state->multifunction == 0) {
                     turn(QStringLiteral("volume.up"), QStringLiteral("volume.down"), value);
                 } else if (state->multifunction == 1) {
                     turn(QStringLiteral("tune.up"), QStringLiteral("tune.down"), value);
@@ -245,11 +275,30 @@ void MainWindow::setupAndromedaPanel()
         const auto toggleCtun = [pan, mayChangeSlice] {
             if (pan && mayChangeSlice) { pan->setCtunEnabled(!pan->ctunEnabled()); }
         };
-        if (value == 2) {
-            if (number == 31 || number == 34) {
-                notice(tr("Andromeda · Mode: 31 next, 34 previous"));
-            } else if (number == 32 || number == 35) {
-                notice(tr("Andromeda · Filter: 32 next, 35 previous"));
+        const bool softKey = number >= 21 && number <= 28 && value == 1;
+        const QString softAction = softKey ? kSoftKeys.at(state->menu).at(number - 21) : QString();
+        if (value == 2 || softAction == QLatin1String("Mode form") || softAction == QLatin1String("Filter form")) {
+            if (number == 31 || number == 34 || softAction == QLatin1String("Mode form")) {
+                if (mayChangeSlice && m_modeActionGroup) {
+                    auto* menu = new QMenu(this);
+                    connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+                    menu->addActions(m_modeActionGroup->actions());
+                    menu->popup(QCursor::pos());
+                }
+            } else if (number == 32 || number == 35 || softAction == QLatin1String("Filter form")) {
+                if (mayChangeSlice && m_radioModel->filterPresetStore()) {
+                    auto* menu = new QMenu(this);
+                    connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+                    const QPointer<SliceModel> target(slice);
+                    for (const auto& preset : m_radioModel->filterPresetStore()->presetsForMode(slice->dspMode())) {
+                        menu->addAction(preset.name, this, [this, target, preset] {
+                            if (target && m_hotKeyTargets->sliceRefusal(target).isEmpty()) {
+                                target->setFilter(preset.low, preset.high);
+                            }
+                        });
+                    }
+                    menu->popup(QCursor::pos());
+                }
             }
             return;
         }
@@ -265,10 +314,70 @@ void MainWindow::setupAndromedaPanel()
                 {"Zoom in", "zoom.in"}, {"Zoom out", "zoom.out"}, {"Volume down", "volume.down"}, {"Volume up", "volume.up"}
             };
             if (number == 21) {
-                state->menu = (state->menu + 1) % kSoftKeys.size();
+                state->menu = state->menu >= 6 ? 0 : state->menu + 1;
+                notice(tr("Andromeda softkeys · %1").arg(kSoftKeys.at(state->menu).join(QStringLiteral(" | "))));
+            } else if (action == QLatin1String("Extended Menu")) {
+                state->menu = 7;
                 notice(tr("Andromeda softkeys · %1").arg(kSoftKeys.at(state->menu).join(QStringLiteral(" | "))));
             } else if (keys.contains(action)) {
                 press(keys.value(action));
+            } else if (action == QLatin1String("Diversity form")) {
+                openDiversityDialog();
+            } else if (action == QLatin1String("Diversity")) {
+                if (auto* target = m_radioModel->diversityTargetSlice();
+                    target && m_hotKeyTargets->sliceRefusal(target).isEmpty()) {
+                    target->setDiversityEnabled(!target->diversityEnabled());
+                }
+            } else if (action == QLatin1String("Spectral noise blanker") && mayChangeSlice) {
+                slice->setSnbEnabled(!slice->snbEnabled());
+            } else if (action == QLatin1String("AGC step") && mayChangeSlice) {
+                slice->setAgcMode(static_cast<AGCMode>((static_cast<int>(slice->agcMode()) + 1) % 6));
+            } else if (action == QLatin1String("Atten step") && mayChangeSlice) {
+                if (auto* att = m_radioModel->stepAttFacade()) {
+                    const int current = att->attenuationDbForSlice(slice->sliceIndex());
+                    att->setAttenuationDbForSlice(slice->sliceIndex(), current >= 30 ? 0 : (current / 6 + 1) * 6);
+                }
+            } else if (action == QLatin1String("Band form") && mayChangeSlice) {
+                auto* menu = new QMenu(this);
+                connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+                const QPointer<SliceModel> target(slice);
+                for (int i = 0; i < 12; ++i) {
+                    const Band band = bandFromUiIndex(i);
+                    menu->addAction(bandLabel(band), this, [this, target, band] {
+                        if (target && m_hotKeyTargets->sliceRefusal(target).isEmpty()) {
+                            pressBand(target, band, Qt::NoModifier);
+                        }
+                    });
+                }
+                menu->popup(QCursor::pos());
+            } else if (action == QLatin1String("Tune step form") && mayChangeSlice) {
+                auto* menu = new QMenu(this);
+                connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+                const QPointer<SliceModel> target(slice);
+                for (const auto& step : kTuneStepList) {
+                    menu->addAction(QString::fromLatin1(step.name), this, [this, target, step] {
+                        if (target && m_hotKeyTargets->sliceRefusal(target).isEmpty()) { target->setStepHz(step.stepHz); }
+                    });
+                }
+                menu->popup(QCursor::pos());
+            } else if (action == QLatin1String("Zoom") && pan) {
+                pan->zoomBy(0.8);
+            } else if (action == QLatin1String("Bandstack form")) {
+                press(QStringLiteral("bandstack.panel"));
+            } else if (action == QLatin1String("PureSignal form")) {
+                openPureSignalDialog();
+            } else if (action == QLatin1String("PS two tone")) {
+                press(QStringLiteral("tx.twotone"));
+            } else if (action == QLatin1String("PureSignal") || action == QLatin1String("Duplex")
+                       || action == QLatin1String("TX monitor") || action == QLatin1String("VAC1")
+                       || action == QLatin1String("VAC2")) {
+                using Id = OtherButtonItem::ButtonId;
+                const QHash<QString, Id> buttons{{"PureSignal", Id::PsA}, {"Duplex", Id::Dup},
+                    {"TX monitor", Id::Mon}, {"VAC1", Id::Vac1}, {"VAC2", Id::Vac2}};
+                if (m_containerButtons) {
+                    const auto reason = m_containerButtons->click(buttons.value(action), ContainerWidget::kFirstRxSource);
+                    if (!reason.isEmpty()) { notice(reason); }
+                }
             } else if (action == QLatin1String("CTUN")) {
                 toggleCtun();
             } else if (action == QLatin1String("Swap VFO")) {
@@ -287,17 +396,10 @@ void MainWindow::setupAndromedaPanel()
                 openSetupAtPage(QStringLiteral("Colors & Theme"));
             } else if (action == QLatin1String("TX setup")) {
                 openSetupAtPage(QStringLiteral("TX Profile"));
+            } else if (!action.isEmpty()) {
+                notice(tr("Andromeda · %1 is unavailable").arg(action));
             }
             return;
-        }
-        if (state->shift && number >= 30 && number <= 41 && mayChangeSlice && !slice->locked()) {
-            // Frequencies come from NereusSDR's band definitions rather than
-            // the source application's MHz-valued VFO model.
-            const Band band = bandFromUiIndex(number - 30);
-            if (const auto limits = hamBandRangeHz(band)) {
-                m_hotKeyTargets->tuneTo(slice, (limits->first + limits->second) / 2.0);
-                return;
-            }
         }
         switch (number) {
         case 1: press(QStringLiteral("mute"), QLatin1Char('A')); break;
@@ -308,11 +410,17 @@ void MainWindow::setupAndromedaPanel()
                 slice->setFilter(preset.low, preset.high);
             }
             break;
+        case 7:
+            if (auto* target = m_radioModel->diversityTargetSlice();
+                target && m_hotKeyTargets->sliceRefusal(target).isEmpty()) {
+                target->setDiversityEnabled(!target->diversityEnabled());
+            }
+            break;
         case 9:
             if (mayChangeSlice) { slice->setRitHz(0); slice->setXitHz(0); }
             break;
         case 11:
-            state->multifunction = (state->multifunction + 1) % 3;
+            state->selectingMultifunction = !state->selectingMultifunction;
             notice(tr("Andromeda encoder · %1").arg(QStringList{tr("Volume"), tr("VFO"), tr("Zoom")}.at(state->multifunction)));
             break;
         case 29: state->shift = !state->shift; break;
@@ -324,11 +432,44 @@ void MainWindow::setupAndromedaPanel()
         case 35: press(QStringLiteral("filter.previous")); break;
         case 36: copy(false, true); break;
         case 37: copy(true, false); break;
-        case 43: press(QStringLiteral("slice.next")); break;
+        case 38:
+            // Split in a slice-based radio selects the other receiver for TX.
+            if (slice && transmitControlsPermitted()) {
+                auto* other = m_hotKeyTargets->sliceByLetter(slice->sliceLetter() == QLatin1Char('A')
+                    ? QLatin1Char('B') : QLatin1Char('A'));
+                if (other) { requestTransmitSlice(slice->isTxSlice() ? other->sliceIndex() : slice->sliceIndex()); }
+            }
+            break;
+        case 42:
+            if (mayChangeSlice) {
+                const bool rit = slice->ritEnabled();
+                const bool xit = slice->xitEnabled();
+                slice->setRitEnabled(!rit && !xit);
+                slice->setXitEnabled(rit);
+            }
+            break;
+        case 43:
+            if (slice) {
+                if (auto* target = m_hotKeyTargets->sliceByLetter(slice->sliceLetter() == QLatin1Char('A')
+                        ? QLatin1Char('B') : QLatin1Char('A'))) {
+                    selectSliceForWindow(target->sliceIndex());
+                }
+            }
+            break;
         case 44: press(QStringLiteral("slice.lock")); break;
         case 45: toggleCtun(); break;
+        case 46:
+            if (m_actDisconnect && m_actDisconnect->isEnabled()) { m_actDisconnect->trigger(); }
+            break;
         case 47: mox(); break;
         case 48: tune(); break;
+        case 49:
+            if (m_containerButtons) {
+                const auto reason = m_containerButtons->click(OtherButtonItem::ButtonId::PsA, ContainerWidget::kFirstRxSource);
+                if (!reason.isEmpty()) { notice(reason); }
+            }
+            break;
+        case 50: press(QStringLiteral("tx.twotone")); break;
         default: break;
         }
     });

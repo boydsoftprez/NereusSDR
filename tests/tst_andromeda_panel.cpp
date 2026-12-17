@@ -5,6 +5,7 @@
 #include "gui/MainWindow.h"
 #include "gui/hotkeys/devices/AndromedaPanel.h"
 #include "models/RadioModel.h"
+#include "models/BandPlanManager.h"
 #include "models/SliceModel.h"
 #include <QAbstractButton>
 #include <QComboBox>
@@ -362,6 +363,31 @@ private slots:
             panel->control(1, number, 1);
             QCOMPARE((slice->*get)(), interior);
         }
+    }
+
+    void shiftedBandSelectionUsesTheBandButtonWithTuningLimits()
+    {
+        AppSettings::instance().setValue(QStringLiteral("Controller/Andromeda/Enabled"), QStringLiteral("False"));
+        AppSettings::instance().setValue(QStringLiteral("Controller/Andromeda/Transport"), QStringLiteral("USB"));
+        MainWindow window{RemoteStationOptions{}, nullptr, MainWindow::ConnectionStartup::Deferred};
+        auto* panel = window.findChild<AndromedaPanel*>();
+        QVERIFY(panel);
+        auto* radio = window.radioModel();
+        radio->setBoardForTest(HPSDRHW::Saturn);
+        radio->configureStreamPool(5, 5, 192000);
+        radio->setConnectionStateForTest(ConnectionState::Connected);
+        auto* slice = radio->sliceById(radio->addSlice(QStringLiteral("pan-0")));
+        QVERIFY(slice);
+        window.hotKeyBindings()->setEnabled(true);
+        slice->setFrequency(14'200'000);
+        const bool previousLimit = BandPlanManager::limitTuning();
+        BandPlanManager::setLimitTuning(true);
+        panel->control(2, 29, 1); // Printed SW31: band shift.
+        panel->control(2, 29, 0);
+        panel->control(2, 36, 1); // Shifted 17 m button.
+        panel->control(2, 36, 0);
+        BandPlanManager::setLimitTuning(previousLimit);
+        QCOMPARE(bandFromFrequency(slice->frequency()), Band::Band17m);
     }
 
     void usbDoesNotRequireAnAnanModelOrRadioAssignment()
