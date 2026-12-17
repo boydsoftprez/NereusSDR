@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Carry each station's reported sideband with its dial.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Scope sync-only RADE reports to the published V1 receiver.
@@ -6295,7 +6297,17 @@ void RadioModel::onFreeDvReporterSpotReceived(const DxSpot& spot)
     const QString color = s.value(QStringLiteral("FreeDvSpotColor"),
                                   QStringLiteral("#FF8C00")).toString();
     const int idx = m_spotModel->dedupIndexFor(spot.dxCall, spot.freqMhz);
-    m_spotModel->applySpotStatus(idx, kvsFromSpot(spot, lifetime, color));
+    auto fields = kvsFromSpot(spot, lifetime, color);
+    // Unlike text cluster reports, FreeDV supplies a dial in whole Hz.
+    // Preserve that precision. An empty mode also clears a stale sideband
+    // on an existing spot if an older peer gives no sideband.
+    const QString dial = QString::number(spot.freqMhz, 'f', 6);
+    fields.insert(QStringLiteral("rx_freq"), dial);
+    fields.insert(QStringLiteral("tx_freq"), dial);
+    if (!spot.reportedSideband.isEmpty() || !fields.contains(QStringLiteral("mode"))) {
+        fields.insert(QStringLiteral("mode"), spot.reportedSideband);
+    }
+    m_spotModel->applySpotStatus(idx, fields);
 }
 
 void RadioModel::onPskReporterSpotReceived(const DxSpot& spot)

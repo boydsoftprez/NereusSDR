@@ -38,6 +38,8 @@
 // ==========================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - Follow a Reporter's sideband when tuning a RADE slice.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-30: Lookup on QRZ asks the window's QRZ container
 //               (setQrzLookup); without one it opens the call's QRZ page.
 //               Brian Sutton (W4KZO), AI-assisted via xAI Grok. History
@@ -119,6 +121,8 @@
 #include "models/Band.h"
 #include "models/FreeDVStationModel.h"
 #include "models/OrderKeepingProxyModel.h"
+#include "models/RadioModel.h"
+#include "models/SliceModel.h"
 
 #include <QAbstractTableModel>
 #include <QAction>
@@ -351,6 +355,10 @@ public:
                 case kDistanceCol:  return s.distanceKm;
                 default:            return data(index, Qt::DisplayRole);
             }
+        }
+        if (role == Qt::UserRole + 1 && index.column() == kFrequencyCol) {
+            // Read dial and sideband from the same row through both proxies.
+            return s.sideband;
         }
         if (role == Qt::UserRole) {
             // G2: per-row sid lookup for the bottom-bar QSY button.
@@ -1008,7 +1016,7 @@ void FreeDVReporterDialog::buildUi() {
     connect(m_table, &QWidget::customContextMenuRequested,
             this, &FreeDVReporterDialog::onRowContextMenuRequested);
 
-    // G3: double-click on a row emits tuneRequested(freqHz). From
+    // G3: double-click on a row tunes locally. From
     //   freedv-gui freedv_reporter.cpp:1463-1477 [@77e793a]
     //   (OnItemDoubleClick reads model->getFrequency and forwards to
     //   rigFrequencyController->setFrequency).
@@ -1118,6 +1126,19 @@ void FreeDVReporterDialog::buildUi() {
             });
 
     outer->addWidget(m_table, 1);
+
+    // Keep the result in the foreground Reporter window, including when
+    // the new dial changes which rows are visible in the frequency filter.
+    m_stationTuneResult = new QLabel(this);
+    m_stationTuneResult->setObjectName(QStringLiteral("freedvStationTuneResult"));
+    m_stationTuneResult->setTextFormat(Qt::PlainText);
+    m_stationTuneResult->setWordWrap(true);
+    m_stationTuneResult->setMargin(4);
+    m_stationTuneResult->hide();
+    outer->addWidget(m_stationTuneResult);
+    m_stationTuneTimer = new QTimer(this);
+    m_stationTuneTimer->setSingleShot(true);
+    connect(m_stationTuneTimer, &QTimer::timeout, m_stationTuneResult, &QWidget::hide);
 
     // Bottom bar built by buildBottomBar(); the test seam findChild<>()
     // resolves widgets by objectName().
@@ -2148,9 +2169,78 @@ void FreeDVReporterDialog::onRowDoubleClicked(const QModelIndex& proxyIdx) {
     }
     // From freedv-gui freedv_reporter.cpp:1463-1477 [@77e793a]
     //   (OnItemDoubleClick -> rigFrequencyController->setFrequency).
-    //   NereusSDR emits tuneRequested instead of QSY broadcast - the
-    //   task spec calls out that double-click is a local tune only.
-    emit tuneRequested(freqHz);
+    // A row activation is always local. It never sends a QSY request.
+    if (!m_stationSlice) {
+        emit tuneRequested(freqHz);
+        return;
+    }
+    const QPointer<FreeDVReporterDialog> self(this);
+    const QString result = tuneStation(freqHz, freqIdx.data(Qt::UserRole + 1).toString());
+    if (self) {
+        m_stationTuneResult->setText(result);
+        m_stationTuneResult->show();
+        m_stationTuneTimer->start(6000);
+    }
+}
+
+QString FreeDVReporterDialog::tuneStation(quint64 freqHz, const QString& reportedSideband)
+{
+    // See freedv/freedv-gui src/gui/dialogs/freedv_reporter.cpp:1759-1784
+    // [@810f8ae]. NereusSDR follows the sideband only inside the slice's
+    // current RADE waveform. A missing report uses USB on all bands
+    // (USER_MANUAL.md:314 [@810f8ae]). Keep the reported dial unchanged.
+    const QPointer<SliceModel> slice = m_stationSlice();
+    auto* radio = slice ? qobject_cast<RadioModel*>(slice->parent()) : nullptr;
+    if (!radio) {
+        return tr("Select an active slice to tune.");
+    }
+    if (slice->isReadOnlyListener()) {
+        return tr("Take control of this slice to tune.");
+    }
+    if (radio->isTransmitting()) {
+        return tr("Wait until the radio is receiving to tune.");
+    }
+    const DSPMode before = slice->dspMode();
+    const bool v2 = isRade2DspMode(before);
+    if (v2 && !radio->radeV2Enabled()) {
+        return tr("This Core does not offer RADE2.");
+    }
+    const QPointer<FreeDVReporterDialog> self(this);
+    const double dial = static_cast<double>(freqHz);
+    if (!qFuzzyCompare(slice->frequency(), dial)) {
+        if (slice->locked()) {
+            return tr("Unlock the slice to tune.");
+        }
+        const QString refusal = radio->retuneRefusalFor(slice, dial);
+        if (!refusal.isEmpty()) {
+            return refusal;
+        }
+        slice->setFrequency(dial);
+    }
+    if (!self || !slice || !qFuzzyCompare(slice->frequency(), dial)) {
+        return tr("Could not tune to the reported frequency.");
+    }
+    const QString frequency = tr("%1 MHz").arg(dial / 1.0e6, 0, 'f', 6);
+    if (!isRadeDspMode(before)) {
+        return tr("%1 · Frequency only").arg(frequency);
+    }
+    // A frequency change can synchronously change ownership or start TX.
+    if (m_stationSlice() != slice || slice->isReadOnlyListener() || radio->isTransmitting()
+        || (v2 && !radio->radeV2Enabled()) || slice->dspMode() != before) {
+        return tr("%1 · Sideband change skipped").arg(frequency);
+    }
+    const bool lower = reportedSideband == QLatin1String("LSB");
+    const DSPMode target = v2 ? (lower ? DSPMode::RADE2_L : DSPMode::RADE2_U)
+                              : (lower ? DSPMode::RADE_L : DSPMode::RADE_U);
+    if (before != target) {
+        slice->setDspMode(target);
+    }
+    if (!self || !slice || slice->dspMode() != target) {
+        return tr("%1 · Could not select the sideband").arg(frequency);
+    }
+    const QString reason = lower || reportedSideband == QLatin1String("USB")
+        ? tr("Reported %1").arg(reportedSideband) : tr("No sideband reported, using USB");
+    return tr("%1 · %2 · %3").arg(frequency, SliceModel::modeName(target), reason);
 }
 
 void FreeDVReporterDialog::onIdleSweepTick() {

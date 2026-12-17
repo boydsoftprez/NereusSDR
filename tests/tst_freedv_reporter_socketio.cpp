@@ -174,6 +174,7 @@ void TestFreeDVReporterSocketIo::freqChangeEmitsStationUpdatedAndSpot() {
 
     QJsonObject freq;
     freq["sid"] = QStringLiteral("sid-bbb");
+    freq["sideband"] = QStringLiteral("LSB");
     freq["callsign"] = QStringLiteral("K6AQ");
     freq["grid_square"] = QStringLiteral("CM87");
     freq["freq"] = qint64(14236000);  // 14.236 MHz, FreeDV calling
@@ -195,6 +196,20 @@ void TestFreeDVReporterSocketIo::freqChangeEmitsStationUpdatedAndSpot() {
     QCOMPARE(spot.spotterCall, QStringLiteral("K6AQ"));  // self-reported
     QCOMPARE(spot.freqMhz, 14.236);
     QCOMPARE(spot.source, QStringLiteral("FreeDV"));
+    QCOMPARE(info.sideband, QStringLiteral("LSB"));
+    QCOMPARE(spot.reportedSideband, info.sideband);
+    for (const QString& value : {QStringLiteral("USB"), QStringLiteral("unknown"), QString()}) {
+        if (value.isEmpty()) {
+            freq.remove(QStringLiteral("sideband"));
+        } else {
+            freq["sideband"] = value;
+        }
+        c.handleSocketIOForTest(makeSocketIoEvent(QStringLiteral("freq_change"), freq).mid(1));
+        const auto station = updateSpy.last()[1].value<FreeDVStation>();
+        QCOMPARE(station.sideband, value == QStringLiteral("USB") ? value : QString());
+        QCOMPARE(station.frequencyHz, quint64(14236000));
+        QCOMPARE(spotSpy.last()[0].value<DxSpot>().reportedSideband, station.sideband);
+    }
 }
 
 void TestFreeDVReporterSocketIo::rxReportEmitsSpotForTransmitter() {

@@ -61,6 +61,8 @@
 // =========================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - Carry each station's reported sideband with its dial.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-10  J.J. Boyd / KG4VCF  Phase 3J-2 Task B5. See
 //                                    FreeDVReporterClient.h for the full
 //                                    attribution block. Implementation
@@ -699,6 +701,10 @@ void FreeDVReporterClient::onFreqChange(const QJsonObject& data)
 
     auto& info = m_stations[sid];
     info.frequencyHz = data.value(QStringLiteral("freq")).toVariant().toULongLong();
+    // freedv-backend src/reporting/FreeDVReporter.cpp:642-681 [@e78628c].
+    // Bind this optional field to this report only. Never infer it from
+    // the band, nor carry an earlier LSB value into a legacy report.
+    info.sideband = FreeDVStation::reportedSideband(data.value(QStringLiteral("sideband")).toString());
 
     // Pick up callsign / grid if present (bulk_update freq_change
     // includes them).
@@ -971,6 +977,7 @@ void FreeDVReporterClient::emitSpotFromFreqChange(const QString& sid)
     // connect (bulk_update) and whenever a station retunes.
     DxSpot spot;
     spot.dxCall      = info.callsign;
+    spot.reportedSideband = info.sideband;
     spot.spotterCall = info.callsign;  // self-reported
     spot.freqMhz     = freqMhz;
     spot.source      = QStringLiteral("FreeDV");

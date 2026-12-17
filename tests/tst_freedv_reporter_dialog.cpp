@@ -37,6 +37,7 @@
 #include <QElapsedTimer>
 #include <QColor>
 #include <QHeaderView>
+#include <QLabel>
 #include <QLineEdit>
 #include <QList>
 #include <QMenu>
@@ -54,6 +55,8 @@
 #include "core/AppSettings.h"
 #include "gui/FreeDVReporterDialog.h"
 #include "models/FreeDVStationModel.h"
+#include "models/RadioModel.h"
+#include "models/SliceModel.h"
 #include "core/FreeDVStation.h"
 #include "ExpiredAccessibleCells.h"
 
@@ -104,6 +107,8 @@ private slots:
     void rightClickOnRowOpensContextMenu();
     void qrzUrlAccessorReturnsExpectedFormat();
     void doubleClickOnRowEmitsTuneRequested();
+    void stationClickFollowsReportedSideband();
+    void stationClickRespectsReceiveAndCoreState();
 
     // Accessibility on: stations join, change and leave after the macOS
     // bridge released the cells it held; the place is kept by sid.
@@ -507,8 +512,11 @@ void TestFreeDVReporterDialog::qsyButtonEmitsRequestWithParsedFreq() {
     qsyFreq->setText(QStringLiteral("14.230"));
 
     QSignalSpy spy(dlg, &FreeDVReporterDialog::qsyRequested);
+    QSignalSpy tune(dlg, &FreeDVReporterDialog::tuneRequested);
     qsyBtn->click();
 
+    QCOMPARE(tune.count(), 1);
+    QCOMPARE(tune.first().at(0).toULongLong(), quint64(14230000));
     QCOMPARE(spy.count(), 1);
     QCOMPARE(spy.first().at(0).toString(), QStringLiteral("sid-target"));
     QCOMPARE(spy.first().at(1).toULongLong(), quint64(14230000));
@@ -1159,6 +1167,109 @@ void TestFreeDVReporterDialog::doubleClickOnRowEmitsTuneRequested() {
 
     delete dlg;
     delete model;
+}
+
+void TestFreeDVReporterDialog::stationClickFollowsReportedSideband()
+{
+    AppSettings::instance().remove(QStringLiteral("FreeDvReporter/ColumnFilters"));
+    RadioModel radio(RadioModel::Role::Remote);
+    radio.setStationRadeV2Enabled(true);
+    SliceModel slice(0, &radio);
+    slice.setFrequency(7'170'000.0);
+    slice.setDspMode(DSPMode::RADE2_U);
+
+    FreeDVStationModel stations;
+    FreeDVReporterDialog dialog(&stations);
+    dialog.setStationSliceProvider([&slice] { return &slice; });
+    auto* table = dialog.findChild<QTableView*>();
+    auto* result = dialog.findChild<QLabel*>(QStringLiteral("freedvStationTuneResult"));
+    QVERIFY(table && result);
+    // Sort away from insertion order to verify both values belong to the selected row.
+    stations.onStationAdded("z", makeStationOnFreq("z", "Z1OTHER", 7'175'000));
+    FreeDVStation station = makeStationOnFreq("a", "A1TEST", 7'177'000);
+    station.sideband = QStringLiteral("LSB");
+    station.txMode = QStringLiteral("RADEV1");
+    stations.onStationAdded("a", station);
+    table->sortByColumn(kCallsignCol, Qt::AscendingOrder);
+    QCOMPARE(table->model()->index(0, kCallsignCol).data().toString(), station.callsign);
+
+    QSignalSpy dial(&slice, &SliceModel::frequencyChanged);
+    QSignalSpy mode(&slice, &SliceModel::dspModeChanged);
+    QSignalSpy plain(&dialog, &FreeDVReporterDialog::tuneRequested);
+    QSignalSpy qsy(&dialog, &FreeDVReporterDialog::qsyRequested);
+    const auto activate = [table] { emit table->doubleClicked(table->model()->index(0, kStatusCol)); };
+    activate();
+    QCOMPARE(dial.count(), 1);
+    QCOMPARE(slice.frequency(), 7'177'000.0);
+    QCOMPARE(mode.count(), 1);
+    QCOMPARE(slice.dspMode(), DSPMode::RADE2_L);
+    QVERIFY(!result->isHidden());
+    QVERIFY(result->text().contains(QStringLiteral("Reported LSB")));
+    QVERIFY(result->text().contains(QStringLiteral("RADE2-L")));
+
+    // The same dial still follows the latest report, even on 40 meters.
+    station.sideband.clear();
+    stations.onStationUpdated("a", station);
+    activate();
+    QCOMPARE(dial.count(), 1);
+    QCOMPARE(mode.count(), 2);
+    QCOMPARE(slice.dspMode(), DSPMode::RADE2_U);
+    QVERIFY(result->text().contains(QStringLiteral("No sideband reported, using USB")));
+
+    slice.setDspMode(DSPMode::RADE_L);
+    station.sideband = QStringLiteral("USB");
+    station.txMode = QStringLiteral("RADEV2");
+    stations.onStationUpdated("a", station);
+    activate();
+    QCOMPARE(slice.dspMode(), DSPMode::RADE_U);
+    QVERIFY(result->text().contains(QStringLiteral("Reported USB")));
+    QCOMPARE(dial.count(), 1);
+    QVERIFY(plain.isEmpty());
+    QVERIFY(qsy.isEmpty());
+}
+
+void TestFreeDVReporterDialog::stationClickRespectsReceiveAndCoreState()
+{
+    AppSettings::instance().remove(QStringLiteral("FreeDvReporter/ColumnFilters"));
+    RadioModel radio(RadioModel::Role::Remote);
+    radio.setStationRadeV2Enabled(true);
+    SliceModel slice(0, &radio);
+    slice.setFrequency(7'170'000.0);
+    slice.setDspMode(DSPMode::RADE2_U);
+    FreeDVStationModel stations;
+    FreeDVReporterDialog dialog(&stations);
+    dialog.setStationSliceProvider([&slice] { return &slice; });
+    auto* table = dialog.findChild<QTableView*>();
+    QVERIFY(table);
+    FreeDVStation station = makeStationOnFreq("a", "A1TEST", 7'177'000);
+    station.sideband = QStringLiteral("LSB");
+    stations.onStationAdded("a", station);
+    const auto activate = [table] { emit table->doubleClicked(table->model()->index(0, kCallsignCol)); };
+    QSignalSpy dial(&slice, &SliceModel::frequencyChanged);
+    QSignalSpy mode(&slice, &SliceModel::dspModeChanged);
+    QVERIFY(radio.applyMirroredValue("transmitting", true).isEmpty());
+    activate();
+    QVERIFY(radio.applyMirroredValue("transmitting", false).isEmpty());
+    slice.setReadOnlyListener(true, QStringLiteral("Listen only"));
+    activate();
+    slice.setReadOnlyListener(false, {});
+    slice.setLocked(true);
+    activate();
+    slice.setLocked(false);
+    radio.setStationRadeV2Enabled(false);
+    activate();
+    QVERIFY(dial.isEmpty());
+    QVERIFY(mode.isEmpty());
+    QCOMPARE(slice.dspMode(), DSPMode::RADE2_U);
+
+    // Outside RADE the click still tunes once and leaves the mode alone.
+    slice.setDspMode(DSPMode::AM);
+    mode.clear();
+    activate();
+    QCOMPARE(dial.count(), 1);
+    QCOMPARE(slice.frequency(), 7'177'000.0);
+    QVERIFY(mode.isEmpty());
+    QCOMPARE(slice.dspMode(), DSPMode::AM);
 }
 
 // ---- Accessibility: real reset after row changes ----------------------
