@@ -245,6 +245,15 @@ Do not remove or reword these while syncing upstream:
   values the same way the shipped face is (`fwdpwrN`, `refpwrN`, `swrN` in
   the entry context; `%Zjjg.<value>%` for text rows). Deleting a readout must
   keep it deleted across rebuilds (`WAVENODEFACE` option entry).
+- **WaveNode temperature item placement (group 0003):**
+  `isWaveNodeTempName`, `temperatureCelsiusTwin`, `temperatureItemPlaced`,
+  `waveNodeTempPlaced`, and the `WaveNodeApplet::rebuild` rule that only an
+  unplaced Fahrenheit item (`Temp 1 F`, `Temp 2 F`, `Overlay Temp 1 F`,
+  `Overlay Temp 2 F`) copies the Celsius twin's rectangle. Once the operator
+  moves or resizes a temperature readout or its caption in Arrange
+  (`legacyGeometryEdited` sets `waveNodeTempPlaced`), rebuild and restart
+  must keep that item's own saved `canvasRect`; never restore the old
+  unconditional `unitRects` overwrite.
 - **Width anchor (group 0002):** `ContainerWidget::setAnchorWidthPx`,
   `ContainerWidget::setWidthAnchored`, `ContainerWidget::applyWidthSizing`,
   `ContainerWidget::isWidthAnchorAvailable`,

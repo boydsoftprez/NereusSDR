@@ -55,6 +55,11 @@ Boyd's newest upstream branch, keeping every WD5Y addition.
   readings beside it for binding, and deletes any item already on the face
   (**Delete selected item** is also in the Arrange menu). Patch groups
   `0002`/`0003`.
+- **WaveNode temperature readouts keep their placed positions.** Moving or
+  resizing `Temp 1` / `Temp 2` (bar and caption, in either temperature unit)
+  in Arrange now sticks across restart; previously the Fahrenheit copies
+  were forced back to the Celsius copies' original rectangle on every
+  rebuild. Patch group `0003`.
 
 ## Verification
 

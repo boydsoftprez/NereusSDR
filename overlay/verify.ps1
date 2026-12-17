@@ -120,6 +120,9 @@ Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "Delete selected item" "Wave
 Check-Contains "src/gui/containers/ContainerWidget.cpp" "waveNodeItemsRequested" "container menu items action"
 Check-Contains "src/gui/containers/ContainerManager.cpp" "showItemsDialog" "container menu opens items window"
 Check-Contains "CMakeLists.txt" "WaveNodeItemsDialog.cpp" "WaveNode items dialog in build"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "waveNodeTempPlaced" "placed temperature item marker"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "temperatureItemPlaced" "placed temperature item keeps its rectangle"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "temperatureCelsiusTwin" "temperature C/F twin mapping"
 
 # --- VFO / CPU / GPU --------------------------------------------------------
 Check-Contains "src/gui/widgets/VfoWidget.cpp" "FrequencyDigitsLabel" "VFO per-digit toggle"
@@ -177,7 +180,9 @@ if (-not $patches) {
                           "isAnchoredChild", "Anchor widths of all pallets",
                           "WaveNodeItemsDialog", "waveNodeItemsCatalog", "waveNodeItemsMmio",
                           "addFaceEntry", "removeFaceEntry", "WAVENODEFACE",
-                          "readoutsDismissed", "waveNodeItemsRequested")) {
+                          "readoutsDismissed", "waveNodeItemsRequested",
+                          "waveNodeTempPlaced", "temperatureItemPlaced",
+                          "temperatureCelsiusTwin")) {
         $checks++
         if (-not $all.Contains($needle)) {
             $failures.Add("overlay patch series lacks '$needle'")

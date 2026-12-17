@@ -63,7 +63,10 @@ Every changed file belongs to exactly one group; the series applies in order.
   the item catalog to add (text row, reading, round meter, button, spacer,
   background panel) next to the `Zjjg` MMIO values with live readings, and
   deletes items that are on the face. A deleted readout stays deleted on
-  rebuild.
+  rebuild. The same file's rebuild also keeps a temperature readout or
+  caption (`Temp 1/2`, `Overlay Temp 1/2`) at the rectangle the operator
+  placed it at in Arrange (`waveNodeTempPlaced`); only an unplaced
+  Fahrenheit item mirrors its Celsius twin.
 
 - **Width anchor (WD5Y):** `ContainerWidget.*`, `ContainerManager.*`,
   `ContainerSettingsDialog.*` and `GroupContainerHost.cpp` are all in group

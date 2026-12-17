@@ -293,6 +293,62 @@ void ensureSwrTestListener()
     });
 }
 
+// --- WD5Y overlay: temperature items keep the operator's placements --------
+// The face has Celsius and Fahrenheit copies of each temperature bar and its
+// caption (Temp 1 C/F, Temp 2 C/F, Overlay Temp 1 C/F, Overlay Temp 2 C/F).
+// The selected unit is drawn and the other stays hidden. An unplaced
+// Fahrenheit item shares the Celsius item's rectangle (so switching units
+// does not move the temperature); once the operator places the Fahrenheit
+// item in Arrange, its own rectangle is kept across restarts.
+bool isWaveNodeTempName(const QString& name)
+{
+    return name == QLatin1String("Temp 1 C") || name == QLatin1String("Temp 1 F")
+        || name == QLatin1String("Temp 2 C") || name == QLatin1String("Temp 2 F")
+        || name == QLatin1String("Overlay Temp 1 C") || name == QLatin1String("Overlay Temp 1 F")
+        || name == QLatin1String("Overlay Temp 2 C") || name == QLatin1String("Overlay Temp 2 F");
+}
+
+QString temperatureCelsiusTwin(const QString& fahrenheitName)
+{
+    if (fahrenheitName == QLatin1String("Temp 1 F")) { return QStringLiteral("Temp 1 C"); }
+    if (fahrenheitName == QLatin1String("Temp 2 F")) { return QStringLiteral("Temp 2 C"); }
+    if (fahrenheitName == QLatin1String("Overlay Temp 1 F")) { return QStringLiteral("Overlay Temp 1 C"); }
+    if (fahrenheitName == QLatin1String("Overlay Temp 2 F")) { return QStringLiteral("Overlay Temp 2 C"); }
+    return QString();
+}
+
+bool temperatureItemPlaced(const ContentEntry& entry, const QRectF& twinRect)
+{
+    if (entry.config.value(QStringLiteral("waveNodeTempPlaced")).toBool()) { return true; }
+    // Faces saved before the marker existed: a temperature bar whose JSON
+    // record holds older geometry than its canvasRect was moved by the
+    // operator; a caption far from its Celsius twin has its own place.
+    if (entry.typeId == QLatin1String("meter.customBar")) {
+        const QJsonObject record = QJsonDocument::fromJson(
+            entry.config.value(QStringLiteral("legacyRecord")).toString().toUtf8()).object();
+        if (!record.isEmpty()) {
+            const QRectF saved(record.value(QStringLiteral("x")).toDouble(entry.canvasRect.x()),
+                               record.value(QStringLiteral("y")).toDouble(entry.canvasRect.y()),
+                               record.value(QStringLiteral("w")).toDouble(entry.canvasRect.width()),
+                               record.value(QStringLiteral("h")).toDouble(entry.canvasRect.height()));
+            if (qAbs(saved.x() - entry.canvasRect.x()) > 0.001
+                || qAbs(saved.y() - entry.canvasRect.y()) > 0.001
+                || qAbs(saved.width() - entry.canvasRect.width()) > 0.001
+                || qAbs(saved.height() - entry.canvasRect.height()) > 0.001) {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (entry.typeId == QLatin1String("TEXTOVERLAY")) {
+        return qAbs(entry.canvasRect.x() - twinRect.x()) > 0.08
+            || qAbs(entry.canvasRect.y() - twinRect.y()) > 0.08
+            || qAbs(entry.canvasRect.width() - twinRect.width()) > 0.08
+            || qAbs(entry.canvasRect.height() - twinRect.height()) > 0.08;
+    }
+    return false;
+}
+
 } // namespace
 
 namespace WaveNodeSwrTest {
@@ -560,6 +616,11 @@ void WaveNodeApplet::rebuild()
             if (!QJsonDocument::fromJson(existing.toUtf8()).isObject()) {
                 entry.config[QStringLiteral("legacyRecord")] = record;
             }
+            // WD5Y overlay: a temperature item placed in Arrange keeps its own
+            // rectangle; rebuild no longer moves it to the Celsius twin's.
+            if (isWaveNodeTempName(entry.name)) {
+                entry.config[QStringLiteral("waveNodeTempPlaced")] = true;
+            }
             emit faceChanged(m_face);
             break;
         }
@@ -589,14 +650,18 @@ void WaveNodeApplet::rebuild()
     for (ContentEntry entry : m_face) {
         // WD5Y overlay: the hidden preference entry draws nothing.
         if (isFacePrefsEntry(entry)) { continue; }
-        if (entry.name == QLatin1String("Temp 1 F")) {
-            entry.canvasRect = unitRects.value(QStringLiteral("Temp 1 C"), entry.canvasRect);
-        } else if (entry.name == QLatin1String("Temp 2 F")) {
-            entry.canvasRect = unitRects.value(QStringLiteral("Temp 2 C"), entry.canvasRect);
-        } else if (entry.name == QLatin1String("Overlay Temp 1 F")) {
-            entry.canvasRect = unitRects.value(QStringLiteral("Overlay Temp 1 C"), entry.canvasRect);
-        } else if (entry.name == QLatin1String("Overlay Temp 2 F")) {
-            entry.canvasRect = unitRects.value(QStringLiteral("Overlay Temp 2 C"), entry.canvasRect);
+        // WD5Y overlay: an unplaced Fahrenheit item shares the Celsius item's
+        // rectangle, so switching units does not move the temperature. Once
+        // the operator has placed the Fahrenheit item itself (Arrange move or
+        // resize), its own saved rectangle is kept across restarts: the old
+        // unconditional copy moved a placed Temp 1 F / Temp 2 F and its
+        // caption back to the Celsius positions on every rebuild.
+        const QString celsiusTwin = temperatureCelsiusTwin(entry.name);
+        if (!celsiusTwin.isEmpty()) {
+            const QRectF twinRect = unitRects.value(celsiusTwin, entry.canvasRect);
+            if (!temperatureItemPlaced(entry, twinRect)) {
+                entry.canvasRect = twinRect;
+            }
         }
 
         if (modern && entry.typeId == QLatin1String("meter.crossNeedle")) {
