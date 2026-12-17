@@ -22,10 +22,12 @@ The Thetis work is older still, starting 2023-01-14.
 
 ## 2026.12.17-wd5y (upstream 2026.12.13/16 merge)
 
-- Starts from the complete WD5Y 2026.12.14 overlay tree and merges
-  `upstream/codex/bench-20261213-spots-roundtable` at `802704d79` and
-  `upstream/main` at `933f7c3ae` (38 commits since `e58b5d6f8`), keeping every
-  WD5Y addition. `wd5y/2026.12.14` is left untouched.
+- Starts from the complete WD5Y 2026.12.14 overlay tree and merges the
+  updated `upstream/codex/bench-20261213-spots-roundtable` at `be22dc056`
+  (FreeDV/RADE 2.5 refresh, per-slice RADE Auto, FRS Reporter/QSY updates,
+  ANAN multi-meter insets/peak hold/face palettes, stable over-S9 S reading)
+  and `upstream/main` at `933f7c3ae` (38 commits since `e58b5d6f8`), keeping
+  every WD5Y addition. `wd5y/2026.12.14` is left untouched.
 - Upstream: LongPath recovery and pan detail, listener Roundtable report,
   tuning-audio/Roundtable responsiveness (#896), band zoom after reconnect
   (#891), PA voltage/current and Red Pitaya telemetry (#893), Roundtable chat

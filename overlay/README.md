@@ -11,7 +11,8 @@ upstream pull.
 - **WD5Y Nereus overlay** — the whole WD5Y delta on top of upstream NereusSDR.
 - **Overlay base** — the upstream commit the overlay applies to (`9cf603d51`).
   The 2026.12.17 tree additionally carries upstream `main` at `933f7c3ae` and
-  `codex/bench-20261213-spots-roundtable` at `802704d79`.
+  `codex/bench-20261213-spots-roundtable` at `be22dc056` (updated 2026-12-17:
+  FreeDV/RADE 2.5 refresh, RADE Auto and ANAN multi-meter work).
 - **Overlay group** — one patch in the series (a feature area).
 - **Overlay tree** — the WD5Y tree produced by applying the overlay.
 
@@ -20,7 +21,7 @@ upstream pull.
 | Item | Value |
 |---|---|
 | Upstream anchor (overlay base) | `9cf603d51` (boydsoftprez/NereusSDR) |
-| Upstream merged in 2026.12.17 | `main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `802704d79` |
+| Upstream merged in 2026.12.17 | `main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `be22dc056` |
 | WD5Y source | `wd5y/2026.12.14` (`2d3556d01`) + 2026.12.17 merges |
 | Re-versioned tree | `wd5y/2026.12.17` |
 | Patch series | `overlay/patches/0001…0015` |

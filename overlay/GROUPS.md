@@ -2,7 +2,7 @@
 
 Base anchor: upstream `9cf603d51`.
 WD5Y source: WD5Y 2026.12.14 (`2d3556d01`) plus the 2026.12.17 upstream merges
-(`main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `802704d79`) and
+(`main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `be22dc056`) and
 the 2026.12.17 version/documentation commit.
 Every changed file belongs to exactly one group; the series applies in order.
 

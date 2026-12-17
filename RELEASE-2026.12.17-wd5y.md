@@ -7,10 +7,17 @@ Boyd's newest upstream work, keeping every WD5Y addition. The WD5Y
 ## Upstream
 
 - Branch: `codex/bench-20261213-spots-roundtable`
-  - Commit: `802704d79` (2 commits on top of the 2026.12.14 anchor
-    `e58b5d6f8`): recover LongPath from interrupted detail, keep pan detail
-    smooth when the Core suspends its mini display, and show the listener's
-    own Roundtable report.
+  - Commit: `be22dc056` (the 2026.12.14 anchor `e58b5d6f8`, the earlier
+    `802704d79` work, and the 2026-12-17 update merged fresh).
+  - Includes: recover LongPath from interrupted detail, keep pan detail
+    smooth when the Core suspends its mini display, show the listener's own
+    Roundtable report; the FreeDV/RADE 2.5 refresh (`RADE2` default on desktop
+    and Core, per-slice RADE Auto reception with separate explicit transmit
+    selection, RADE analog checks, live QSY invitations, waveform-aware
+    Reporter updates and Reporter dial/sideband following); ANAN multi-meter
+    S-meter insets, RX/TX modes, peak hold and face palettes, and the stable
+    over-S9 S reading; plus the reviewed contributor fixes in the combined
+    bench.
 - Branch: `main`
   - Commit: `933f7c3ae` (pull request #903 integration; 38 commits since
     `e58b5d6f8`).

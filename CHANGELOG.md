@@ -56,11 +56,18 @@
 
 WD5Y release starting from the 2026.12.14 WD5Y overlay tree and merging
 upstream `main` at `933f7c3ae` (pull request #903 integration, 38 commits)
-and `codex/bench-20261213-spots-roundtable` at `802704d79`. Every WD5Y
+and the updated `codex/bench-20261213-spots-roundtable` at `be22dc056`
+(FreeDV/RADE 2.5 refresh, per-slice RADE Auto reception, FRS Reporter/QSY
+updates, ANAN multi-meter insets, peak hold and face palettes). Every WD5Y
 addition is kept; `wd5y/2026.12.14` is unchanged.
 
 ### Upstream merge
 
+- **RADE 2.5 / FreeDV refresh and per-slice RADE Auto reception, RADE2
+  default on desktop/Core, RADE analog checks, live QSY invitations,
+  waveform-aware FreeDV Reporter updates and dial/sideband following; ANAN
+  multi-meter S-meter insets, RX/TX modes, peak hold, face palettes and
+  stable over-S9 S reading.**
 - **Tuning audio and Roundtable responsiveness (#896, #891), PA voltage and
   current / Red Pitaya telemetry (#893), Frequency lock container control
   (#902), transparent launch splash corners (#895), Roundtable chat window
