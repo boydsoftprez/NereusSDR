@@ -10,8 +10,11 @@
   callsigns at the end of an over, use RADE-U or RADE-L.
   The Core temporarily bypasses per-slice noise reduction, SNB and ANF
   before the modem. FreeDV Reporter sends the listed receiver's dial,
-  sideband and waveform. The desktop asks before following incoming QSY
-  requests. Choose **Analog** on the RADE panel for an SSB check, then
+  sideband and waveform. On desktop, double-click a Reporter station in
+  RADE to follow its declared version and sideband. A QSY invitation
+  keeps your version and asks before tuning. Find both USB modes in
+  **Mode** and both LSB modes under **Mode > RADE on LSB**.
+  Choose **Analog** on the RADE panel for an SSB check, then
   **Return** to restore the original digital dial, mode and filter.
 
 - **Sigi (DH1KLM)** improved tuning audio and Roundtable responsiveness

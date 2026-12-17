@@ -72,7 +72,7 @@ QComboBox* findModeCombo(QWidget* widget)
 {
     for (QComboBox* combo : widget->findChildren<QComboBox*>()) {
         if (combo->findText(QStringLiteral("USB")) >= 0
-            && combo->findText(QStringLiteral("RADE-U")) >= 0) {
+            && combo->findData(QStringLiteral("RADE-U")) >= 0) {
             return combo;
         }
     }
@@ -491,7 +491,7 @@ private slots:
         QComboBox* combo = findModeCombo(&applet);
         QVERIFY(combo != nullptr);
         const QStringList before = comboTexts(*combo);
-        QVERIFY(!before.contains(QStringLiteral("RADE2-U")));
+        QVERIFY(!before.contains(QStringLiteral("RADE V2 (USB)")));
         const int current = combo->currentIndex();
         const QString currentText = combo->currentText();
         RowChangeWatch watch(combo->model());
@@ -500,9 +500,12 @@ private slots:
         QCOMPARE(watch.rowChanges, 2);
         QCOMPARE(watch.unguardedRowChanges, 0);
         QCOMPARE(watch.resets, 2);
-        QCOMPARE(comboTexts(*combo),
-                 (before + QStringList{QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")}));
-        QCOMPARE(combo->itemData(combo->findText(QStringLiteral("RADE2-L")), Qt::ToolTipRole).toString(),
+        QStringList expected = before;
+        QCOMPARE(expected.last(), QStringLiteral("RADE V1 (LSB)"));
+        expected.insert(expected.size() - 1, QStringLiteral("RADE V2 (USB)"));
+        expected.append(QStringLiteral("RADE V2 (LSB)"));
+        QCOMPARE(comboTexts(*combo), expected);
+        QCOMPARE(combo->itemData(combo->findData(QStringLiteral("RADE2-L")), Qt::ToolTipRole).toString(),
                  QStringLiteral("Experimental RADE v2 speech mode. Use LSB when the other operator uses LSB."));
         QCOMPARE(combo->currentIndex(), current);
         QCOMPARE(combo->currentText(), currentText);
@@ -531,7 +534,7 @@ private slots:
         QComboBox* combo = findModeCombo(&vfo);
         QVERIFY(combo != nullptr);
         const QStringList before = comboTexts(*combo);
-        QVERIFY(!before.contains(QStringLiteral("RADE2-U")));
+        QVERIFY(!before.contains(QStringLiteral("RADE V2 (USB)")));
         QCOMPARE(combo->currentText(), QStringLiteral("USB"));
         const int current = combo->currentIndex();
         RowChangeWatch watch(combo->model());
@@ -540,9 +543,12 @@ private slots:
         QCOMPARE(watch.rowChanges, 2);
         QCOMPARE(watch.unguardedRowChanges, 0);
         QCOMPARE(watch.resets, 2);
-        QCOMPARE(comboTexts(*combo),
-                 (before + QStringList{QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")}));
-        QCOMPARE(combo->itemData(combo->findText(QStringLiteral("RADE2-U")), Qt::ToolTipRole).toString(),
+        QStringList expected = before;
+        QCOMPARE(expected.last(), QStringLiteral("RADE V1 (LSB)"));
+        expected.insert(expected.size() - 1, QStringLiteral("RADE V2 (USB)"));
+        expected.append(QStringLiteral("RADE V2 (LSB)"));
+        QCOMPARE(comboTexts(*combo), expected);
+        QCOMPARE(combo->itemData(combo->findData(QStringLiteral("RADE2-U")), Qt::ToolTipRole).toString(),
                  QStringLiteral("Experimental RADE v2 speech mode. USB is recommended on all bands."));
         QCOMPARE(combo->currentIndex(), current);
         QCOMPARE(combo->currentText(), QStringLiteral("USB"));

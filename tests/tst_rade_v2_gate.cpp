@@ -50,8 +50,8 @@ private slots:
         QCOMPARE(radio.radeV2Enabled(), enabled);
         VfoWidget vfo;
         for (QComboBox* combo : vfo.findChildren<QComboBox*>()) {
-            if (combo->findText(QStringLiteral("RADE-U")) >= 0) {
-                QCOMPARE(combo->findText(QStringLiteral("RADE2-U")) >= 0, enabled);
+            if (combo->findData(QStringLiteral("RADE-U")) >= 0) {
+                QCOMPARE(combo->findData(QStringLiteral("RADE2-U")) >= 0, enabled);
             }
         }
     }
@@ -119,8 +119,8 @@ private slots:
         if (!expectV2()) {
             for (QWidget* widget : {static_cast<QWidget*>(&vfo), static_cast<QWidget*>(&rx)}) {
                 for (QComboBox* combo : widget->findChildren<QComboBox*>()) {
-                    if (combo->findText(QStringLiteral("RADE-U")) < 0) { continue; }
-                    QCOMPARE(combo->findText(QStringLiteral("RADE2-L")), -1);
+                    if (combo->findData(QStringLiteral("RADE-U")) < 0) { continue; }
+                    QCOMPARE(combo->findData(QStringLiteral("RADE2-L")), -1);
                     QCOMPARE(combo->currentIndex(), -1);
                     QCOMPARE(combo->placeholderText(), QStringLiteral("RADE2-L"));
                 }
@@ -213,10 +213,10 @@ private slots:
         for (QWidget* widget : {static_cast<QWidget*>(&vfo), static_cast<QWidget*>(&rx)}) {
             bool foundModes = false;
             for (QComboBox* combo : widget->findChildren<QComboBox*>()) {
-                if (combo->findText(QStringLiteral("RADE-U")) < 0) { continue; }
+                if (combo->findData(QStringLiteral("RADE-U")) < 0) { continue; }
                 foundModes = true;
-                QCOMPARE(combo->findText(QStringLiteral("RADE2-U")) >= 0, expectV2());
-                QCOMPARE(combo->findText(QStringLiteral("RADE2-L")) >= 0, expectV2());
+                QCOMPARE(combo->findData(QStringLiteral("RADE2-U")) >= 0, expectV2());
+                QCOMPARE(combo->findData(QStringLiteral("RADE2-L")) >= 0, expectV2());
             }
             QVERIFY(foundModes);
         }

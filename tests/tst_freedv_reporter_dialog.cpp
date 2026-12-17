@@ -124,6 +124,7 @@ private slots:
         QWidget first;
         auto* prompt = offer(first);
         QVERIFY(prompt);
+        QVERIFY(prompt->informativeText().contains("Keeping RADE V2"));
         QCOMPARE(prompt->textFormat(), Qt::PlainText);
         QCOMPARE(prompt->defaultButton(), prompt->button(QMessageBox::Cancel));
         prompt->defaultButton()->click();
@@ -1252,10 +1253,10 @@ void TestFreeDVReporterDialog::stationClickFollowsReportedSideband()
     QCOMPARE(dial.count(), 1);
     QCOMPARE(slice.frequency(), 7'177'000.0);
     QCOMPARE(mode.count(), 1);
-    QCOMPARE(slice.dspMode(), DSPMode::RADE2_L);
+    QCOMPARE(slice.dspMode(), DSPMode::RADE_L);
     QVERIFY(!result->isHidden());
     QVERIFY(result->text().contains(QStringLiteral("Reported LSB")));
-    QVERIFY(result->text().contains(QStringLiteral("RADE2-L")));
+    QVERIFY(result->text().contains(QStringLiteral("Reported RADE V1")));
 
     // The same dial still follows the latest report, even on 40 meters.
     station.sideband.clear();
@@ -1263,7 +1264,7 @@ void TestFreeDVReporterDialog::stationClickFollowsReportedSideband()
     activate();
     QCOMPARE(dial.count(), 1);
     QCOMPARE(mode.count(), 2);
-    QCOMPARE(slice.dspMode(), DSPMode::RADE2_U);
+    QCOMPARE(slice.dspMode(), DSPMode::RADE_U);
     QVERIFY(result->text().contains(QStringLiteral("No sideband reported, using USB")));
 
     slice.setDspMode(DSPMode::RADE_L);
@@ -1271,8 +1272,32 @@ void TestFreeDVReporterDialog::stationClickFollowsReportedSideband()
     station.txMode = QStringLiteral("RADEV2");
     stations.onStationUpdated("a", station);
     activate();
-    QCOMPARE(slice.dspMode(), DSPMode::RADE_U);
+    QCOMPARE(slice.dspMode(), DSPMode::RADE2_U);
     QVERIFY(result->text().contains(QStringLiteral("Reported USB")));
+
+    station.lastRxMode = QStringLiteral("RADEV1");
+    station.sideband = QStringLiteral("LSB");
+    station.txMode.clear();
+    stations.onStationUpdated("a", station);
+    activate();
+    QCOMPARE(slice.dspMode(), DSPMode::RADE2_L);
+    QVERIFY(result->text().contains(QStringLiteral("Kept RADE V2")));
+    station.txMode = QStringLiteral("RADEV1?");
+    stations.onStationUpdated("a", station);
+    activate();
+    QCOMPARE(slice.dspMode(), DSPMode::RADE2_L);
+    station.txMode = QStringLiteral("RADEV1");
+    station.rxOnly = true;
+    stations.onStationUpdated("a", station);
+    activate();
+    QCOMPARE(slice.dspMode(), DSPMode::RADE2_L);
+    QCOMPARE(dial.count(), 1);
+    // A station can disappear before the sorted table refreshes.
+    const QSignalBlocker delayed(&stations);
+    stations.onStationRemoved("a");
+    activate();
+    QVERIFY(result->text().contains(QStringLiteral("Station report changed")));
+    QCOMPARE(slice.dspMode(), DSPMode::RADE2_L);
     QCOMPARE(dial.count(), 1);
     QVERIFY(plain.isEmpty());
     QVERIFY(qsy.isEmpty());
@@ -1312,6 +1337,16 @@ void TestFreeDVReporterDialog::stationClickRespectsReceiveAndCoreState()
     QVERIFY(dial.isEmpty());
     QVERIFY(mode.isEmpty());
     QCOMPARE(slice.dspMode(), DSPMode::RADE2_U);
+
+    // Reject a move to an unavailable waveform before changing the dial.
+    slice.setDspMode(DSPMode::RADE_U);
+    mode.clear();
+    station.txMode = QStringLiteral("RADEV2");
+    stations.onStationUpdated("a", station);
+    activate();
+    QVERIFY(dial.isEmpty());
+    QVERIFY(mode.isEmpty());
+    QCOMPARE(slice.dspMode(), DSPMode::RADE_U);
 
     // Outside RADE the click still tunes once and leaves the mode alone.
     slice.setDspMode(DSPMode::AM);

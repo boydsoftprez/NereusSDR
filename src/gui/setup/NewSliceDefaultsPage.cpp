@@ -90,10 +90,13 @@ NewSliceDefaultsPage::NewSliceDefaultsPage(RadioModel* model, QWidget* parent)
     m_mode = addChoice(tr("Mode"), QStringLiteral("newSliceMode"));
     addItem(m_mode, tr("Follow slice or use selected band’s mode"), NewSliceDefaults::kFollowSlice);
     for (int mode = static_cast<int>(DSPMode::LSB);
-         mode <= static_cast<int>(DSPMode::RADE2_L); ++mode) {
+         mode < static_cast<int>(DSPMode::RADE_U); ++mode) {
         addItem(m_mode, SliceModel::modeName(static_cast<DSPMode>(mode)), mode);
     }
-    setRadeModeHints(m_mode);
+    for (DSPMode mode : {DSPMode::RADE_U, DSPMode::RADE2_U, DSPMode::RADE_L, DSPMode::RADE2_L}) {
+        addItem(m_mode, radePickerLabel(mode), static_cast<int>(mode));
+        m_mode->setItemData(m_mode->count() - 1, radeModeHint(mode), Qt::ToolTipRole);
+    }
     m_mode->setToolTip(tr("Choosing a mode opens the new slice on that mode's usual filter."));
 
     m_filter = addChoice(tr("Filter"), QStringLiteral("newSliceFilter"));

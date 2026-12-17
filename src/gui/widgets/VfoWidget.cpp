@@ -2548,10 +2548,7 @@ void VfoWidget::buildModeTab()
             QStringLiteral("CWU"), QStringLiteral("FM"),
             QStringLiteral("DIGU"), QStringLiteral("DIGL"),
             QStringLiteral("SAM"), QStringLiteral("DSB"),
-            QStringLiteral("DRM"),
-            QStringLiteral("RADE-U"),  // Phase 3R L3, NereusSDR-native upper
-            QStringLiteral("RADE-L"),   // Phase 3R L3, NereusSDR-native lower
-            QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")
+            QStringLiteral("DRM")
         });
         m_modeCmb->setCurrentText(QStringLiteral("USB"));
         refreshRadeV2Modes();
@@ -2563,8 +2560,9 @@ void VfoWidget::buildModeTab()
                             "QComboBox QAbstractItemView { background: #1a2a3a; color: #c8d8e8;"
                             "selection-background-color: #0070c0; }"));
         connect(m_modeCmb, &QComboBox::currentTextChanged,
-                this, [this](const QString& text) {
-            if (!m_updatingFromModel) {
+                this, [this](const QString&) {
+            if (!m_updatingFromModel && m_modeCmb->currentIndex() >= 0) {
+                const QString text = selectedModeKey(m_modeCmb);
                 DSPMode mode = SliceModel::modeFromName(text);
                 m_currentMode = mode;
                 applyModeVisibility(mode);    // S1.9 — user-driven mode change
@@ -3063,22 +3061,12 @@ void VfoWidget::refreshRadeV2Modes()
     if (!m_modeCmb) { return; }
     const QSignalBlocker block(m_modeCmb);
     const bool enabled = m_radioModel ? m_radioModel->radeV2Enabled() : RadeV2Feature::enabled();
-    for (const QString& name : {QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")}) {
-        const int index = m_modeCmb->findText(name);
-        if (enabled && index < 0) {
-            resetItemsBeforeRowChange(m_modeCmb);
-            m_modeCmb->addItem(name);
-        } else if (!enabled && index >= 0) {
-            resetItemsBeforeRowChange(m_modeCmb);
-            m_modeCmb->removeItem(index);
-        }
-    }
-    setRadeModeHints(m_modeCmb);
+    refreshRadeChoices(m_modeCmb, enabled);
     // A preserved disabled current V2 stays on the mode tab; the picker
     // has no selected fallback and refreshing never emits a mode request.
     const QString currentName = SliceModel::modeName(m_currentMode);
     m_modeCmb->setPlaceholderText(currentName);
-    m_modeCmb->setCurrentIndex(m_modeCmb->findText(currentName));
+    m_modeCmb->setCurrentIndex(modePickerIndex(m_modeCmb, currentName));
     if (m_filterBtnContainer && isRade2DspMode(m_currentMode)) { rebuildFilterButtons(m_currentMode); }
 }
 
@@ -3089,7 +3077,7 @@ void VfoWidget::setMode(DSPMode mode)
     updateNrAvailability();
     QString name = SliceModel::modeName(mode);
     m_modeCmb->setPlaceholderText(name);
-    m_modeCmb->setCurrentIndex(m_modeCmb->findText(name));
+    m_modeCmb->setCurrentIndex(modePickerIndex(m_modeCmb, name));
     if (m_tabButtons.size() > 2) {
         m_tabButtons[2]->setText(name);
     }
