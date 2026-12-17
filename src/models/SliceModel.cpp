@@ -1827,6 +1827,15 @@ void SliceModel::setRadeFreqOffsetHz(double hz)
     emit radeFreqOffsetHzChanged(hz);
 }
 
+void SliceModel::setRadeVersionHint(const QString& hint)
+{
+    if (m_radeVersionHint == hint) {
+        return;
+    }
+    m_radeVersionHint = hint;
+    emit radeVersionHintChanged(hint);
+}
+
 void SliceModel::setRadeReason(const QString& reason)
 {
     if (m_radeReason == reason) {

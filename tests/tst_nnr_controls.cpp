@@ -536,6 +536,13 @@ void TestNnrControls::radeBypassFollowsTheSelectedReceiverInTheDspMenu()
     QCOMPARE(anfChanges.size(), 0);
     QCOMPARE(snbChanges.size(), 0);
     QCOMPARE(modem.activeNr(), NrSlot::NR2);
+    MainWindow::refreshNoiseMenu(radio, &modem, nr, anf, snb);
+    QVERIFY(off.isEnabled());
+    QVERIFY(off.toolTip().contains(QStringLiteral("Clear saved")));
+    QVERIFY(MainWindow::applyNrMenuChoice(&modem, NrSlot::Off).isEmpty());
+    QCOMPARE(modem.activeNr(), NrSlot::Off);
+    QCOMPARE(modem.dspMode(), DSPMode::RADE_U);
+    QCOMPARE(voice.activeNr(), NrSlot::NR2);
     QVERIFY(modem.anfEnabled());
     QVERIFY(modem.snbEnabled());
 }

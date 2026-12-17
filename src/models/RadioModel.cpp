@@ -19583,7 +19583,11 @@ void RadioModel::retireRadeRxRoute(int sliceId, quint64 serial)
     }
     if(m_radeWaveforms){m_radeWaveforms->retireEndpoint(sliceId,WaveformKind::DecodedSpeech);}
     m_waveformRxIdentities.remove(sliceId);
+    const QPointer<SliceModel> retired = it->slice;
     m_radeRxRoutes.erase(it);
+    if (retired) {
+        retired->setRadeVersionHint({});
+    }
     queueRadeRxRoute(sliceId, nullptr);
     if (m_receiveLayoutManaged && m_restoredRadeReceiveOwner == sliceId) {
         // The saved layout names one RADE receiver, the one chosen last. It
@@ -20049,6 +20053,56 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
     // and the DSP worker begins feeding it. Any number of slices may be
     // routed at once.
     const quint64 routeSerial = installRadeRxRoute(sliceId, channel, slice);
+    // NereusSDR receive advisory. Evidence belongs only to this route,
+    // dial and mode. It never feeds audio, Reporter, a VFO setter or PTT.
+    auto* expiry = new QTimer(channel);
+    expiry->setSingleShot(true);
+    expiry->setInterval(5000);
+    const QPointer<SliceModel> receiver(slice);
+    const auto current = [this, receiver, sliceId, routeSerial] {
+        return receiver && m_radeRxRoutes.value(sliceId).serial == routeSerial;
+    };
+    const auto resetSearch = [this, channel, receiver, expiry, current] {
+        if (!current()) {
+            return;
+        }
+        expiry->stop();
+        channel->resetVersionSearch(!isTransmitting() && radeV2Enabled());
+        receiver->setRadeVersionHint({});
+    };
+    connect(slice, &SliceModel::frequencyChanged, channel, resetSearch);
+    connect(slice, &SliceModel::dspModeChanged, channel, resetSearch);
+    connect(this, &RadioModel::transmittingChanged, channel, resetSearch);
+    connect(this, &RadioModel::radeV2AvailabilityChanged, channel, resetSearch);
+    connect(expiry, &QTimer::timeout, channel, [receiver, current] {
+        if (current()) {
+            receiver->setRadeVersionHint({});
+        }
+    });
+    connect(slice, &SliceModel::radeSyncedChanged, channel, [resetSearch](bool synced) {
+        if (synced) {
+            resetSearch();
+        }
+    });
+    connect(channel, &RadeChannel::alternateVersionFound, channel,
+            [this, receiver, channel, current, expiry](int snr) {
+        if (!current() || receiver->radeSynced() || isTransmitting() || !radeV2Enabled()) {
+            return;
+        }
+        const DSPMode mode = receiver->dspMode();
+        const bool v2 = isRade2DspMode(mode);
+        const bool upper = isRadeUpperDspMode(mode);
+        if (!isRadeDspMode(mode) || v2 != (channel->version() == RadeChannel::Version::V2)
+            || upper != channel->sidebandUpper()) {
+            return;
+        }
+        const DSPMode target = v2 ? (upper ? DSPMode::RADE_U : DSPMode::RADE_L)
+                                  : (upper ? DSPMode::RADE2_U : DSPMode::RADE2_L);
+        expiry->start();
+        receiver->setRadeVersionHint(QStringLiteral("%1|%2|%3").arg(SliceModel::modeName(target))
+            .arg(qRound64(receiver->frequency())).arg(snr));
+    });
+    resetSearch();
     // A closed decoder is no longer locked. Record the drop so the flag and
     // the FreeDV reporter hear it, and so the next decoder's first lock on
     // this slice (RadeChannel starts with m_synced false) is not dropped as

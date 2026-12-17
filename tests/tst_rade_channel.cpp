@@ -688,7 +688,18 @@ void TestRadeChannel::observerPreservesActualDecoderOutput_data()
 void TestRadeChannel::observerPreservesActualDecoderOutput()
 {
     QFETCH(bool, v2);
-    RadeChannel tx, baseline, observed;
+    RadeChannel tx, baseline, observed, wrong, stale;
+    const auto other = v2 ? RadeChannel::Version::V1 : RadeChannel::Version::V2;
+    for (RadeChannel* rx : {&wrong, &stale}) {
+        rx->setVersion(other);
+        QVERIFY(rx->start("dummy"));
+        rx->resetVersionSearch(true);
+    }
+    observed.resetVersionSearch(true);
+    QSignalSpy hint(&wrong, &RadeChannel::alternateVersionFound);
+    QSignalSpy oldDial(&stale, &RadeChannel::alternateVersionFound);
+    QSignalSpy correct(&observed, &RadeChannel::alternateVersionFound);
+    QSignalSpy text(&wrong, &RadeChannel::rxTextDecoded);
     const RadeChannel::Version version = v2 ? RadeChannel::Version::V2 : RadeChannel::Version::V1;
     tx.setVersion(version);
     baseline.setVersion(version);
@@ -696,7 +707,7 @@ void TestRadeChannel::observerPreservesActualDecoderOutput()
     QVERIFY(tx.start("dummy"));QVERIFY(baseline.start("dummy"));QVERIFY(observed.start("dummy"));
     QByteArray air;
     connect(&tx,&RadeChannel::txModemReady,this,[&](const QByteArray& block){air.append(block);});
-    for(int i=0;i<12;++i){tx.txEncode(makeSyntheticSpeech16k(2000));}
+    for(int i=0;i<28;++i){tx.txEncode(makeSyntheticSpeech16k(2000));}
     air.append(QByteArray(24000*2*2*int(sizeof(float)), '\0'));
     observed.speechWaveformPublisher()->setBindingToken(77);
     QVector<WaveformBatchPtr> batches;
@@ -709,7 +720,16 @@ void TestRadeChannel::observerPreservesActualDecoderOutput()
         const int count=std::min(2048,frames-offset);QByteArray iq(count*int(2*sizeof(float)),Qt::Uninitialized);auto* output=reinterpret_cast<float*>(iq.data());
         for(int i=0;i<count;++i){output[2*i]=stereo[2*(offset+i)];output[2*i+1]=0;}
         baseline.processIq(iq);observed.processIq(iq);
+        wrong.processIq(iq);
+        stale.processIq(iq);
     }
+    stale.resetVersionSearch(true);
+    QTRY_COMPARE_WITH_TIMEOUT(hint.size(), 1, 5000);
+    QVERIFY(oldDial.isEmpty());
+    QVERIFY(correct.isEmpty());
+    QVERIFY(text.isEmpty());
+    QCOMPARE(wrong.version(), other);
+    QCOMPARE(wrong.radeTxCallCountForTest(), 0);
     QCOMPARE(a,b);QVERIFY(!batches.isEmpty());QCOMPARE(batches[0]->sampleRate,24000);
     QVERIFY(std::any_of(batches[0]->samples.begin(),batches[0]->samples.end(),[](float x){return x!=0;}));
     // Full/unacknowledged telemetry leaves all subsequent playback chunks identical.

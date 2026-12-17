@@ -2364,6 +2364,13 @@ void VfoWidget::buildDspTab()
                 showRxlPopup(m_rxlToggle->mapToGlobal(pos));
             });
     dspGrid->addWidget(m_rxlToggle, 2, 2);
+    m_radeBypassLabel = new QLabel(tr("NR off"), dspWidget);
+    m_radeBypassLabel->setObjectName(QStringLiteral("radeNoiseBypass"));
+    m_radeBypassLabel->setAlignment(Qt::AlignCenter);
+    m_radeBypassLabel->setStyleSheet(QStringLiteral("color: %1; font-size: 11px;")
+                                        .arg(QLatin1String(NereusSDR::Style::kAmberText)));
+    m_radeBypassLabel->hide();
+    dspGrid->addWidget(m_radeBypassLabel, 2, 3);
 
     // Uniform size for all 9 grid buttons: 64×26 px.
     // User directive: natural button size (not cramped), zero gaps between
@@ -2449,9 +2456,15 @@ void VfoWidget::buildDspTab()
             if (m_updatingFromModel || !m_slice) {
                 return;
             }
+            // During RADE the sole available action is to clear the saved choice.
+            const bool bypass = isRadeDspMode(m_currentMode) || isRadeDspMode(m_slice->dspMode());
+            if (bypass && (m_slice->activeNr() != slot || isListening() || m_slice->isReadOnlyListener())) {
+                onActiveNrChanged(m_slice->activeNr());
+                return;
+            }
             m_lastNrButton = btn;
             m_nrRefusal.clear();
-            const NereusSDR::NrSlot requested = on ? slot : NereusSDR::NrSlot::Off;
+            const NereusSDR::NrSlot requested = on && !bypass ? slot : NereusSDR::NrSlot::Off;
             m_nrClickInFlight = true;
             m_slice->setActiveNr(requested);
             m_nrClickInFlight = false;
@@ -2565,6 +2578,7 @@ void VfoWidget::buildModeTab()
                 const QString text = selectedModeKey(m_modeCmb);
                 DSPMode mode = SliceModel::modeFromName(text);
                 m_currentMode = mode;
+                updateNrAvailability();
                 applyModeVisibility(mode);    // S1.9 — user-driven mode change
                 rebuildFilterButtons(mode);
                 updateTopLine();
@@ -3434,15 +3448,33 @@ void VfoWidget::setNr2Enabled(bool v)
 void VfoWidget::onActiveNrChanged(NereusSDR::NrSlot slot)
 {
     if (!m_nr1Btn) { return; }  // not yet built
-    QSignalBlocker b1(m_nr1Btn),  b2(m_nr2Btn),  b3(m_nr3Btn), b4(m_nr4Btn);
-    QSignalBlocker b5(m_dfnrBtn), b7(m_mnrBtn), b8(m_nnrBtn);
-    m_nr1Btn->setChecked(slot  == NereusSDR::NrSlot::NR1);
-    m_nr2Btn->setChecked(slot  == NereusSDR::NrSlot::NR2);
-    m_nr3Btn->setChecked(slot  == NereusSDR::NrSlot::NR3);
-    m_nr4Btn->setChecked(slot  == NereusSDR::NrSlot::NR4);
-    m_dfnrBtn->setChecked(slot == NereusSDR::NrSlot::DFNR);
-    m_mnrBtn->setChecked(slot  == NereusSDR::NrSlot::MNR);
-    m_nnrBtn->setChecked(slot  == NereusSDR::NrSlot::NNR);
+    const bool bypass = isRadeDspMode(m_currentMode);
+    const auto paint = [this, bypass, slot](QPushButton* button, NrSlot choice) {
+        const QSignalBlocker block(button);
+        button->setChecked(!bypass && slot == choice);
+        if (button->property("savedNrLabel").isValid()) {
+            button->setText(button->property("savedNrLabel").toString());
+            button->setProperty("savedNrLabel", QVariant());
+        }
+        if (bypass) {
+            const bool canClear = m_slice && slot == choice && !isListening() && !m_slice->isReadOnlyListener();
+            button->setEnabled(canClear);
+            if (canClear) {
+                button->setProperty("savedNrLabel", button->text());
+                button->setText(tr("× %1").arg(button->text()));
+                button->setToolTip(tr("Bypassed during RADE. Click to clear this saved choice so it stays off after RADE."));
+            } else {
+                button->setToolTip(tr("Bypassed during RADE to protect the modem signal. Your settings are saved."));
+            }
+        }
+    };
+    paint(m_nr1Btn, NrSlot::NR1);
+    paint(m_nr2Btn, NrSlot::NR2);
+    paint(m_nr3Btn, NrSlot::NR3);
+    paint(m_nr4Btn, NrSlot::NR4);
+    paint(m_dfnrBtn, NrSlot::DFNR);
+    paint(m_mnrBtn, NrSlot::MNR);
+    paint(m_nnrBtn, NrSlot::NNR);
 }
 
 void VfoWidget::onNnrLimitChanged(int limit)
@@ -3452,7 +3484,7 @@ void VfoWidget::onNnrLimitChanged(int limit)
     // the Core computer, a local one this computer.
     const QString reason = m_slice && limit != 0 ? m_slice->nnrLimitText()
         : m_slice && m_slice->activeNr() == NrSlot::NNR ? m_slice->nnrLoadWarning() : QString();
-    m_nnrLimitIndicator->setVisible(!reason.isEmpty());
+    m_nnrLimitIndicator->setVisible(!isRadeDspMode(m_currentMode) && !reason.isEmpty());
     m_nnrLimitIndicator->setToolTip(reason);
     if (!isRadeDspMode(m_currentMode)) {
         m_nnrBtn->setToolTip(reason.isEmpty() ? m_nnrToolTip : reason);
@@ -3594,6 +3626,7 @@ void VfoWidget::updateRxlToolTip()
 
 void VfoWidget::setSnbEnabled(bool v)
 {
+    v = v && !isRadeDspMode(m_currentMode);
     if (m_snbToggle && m_snbToggle->isChecked() != v) {
         m_updatingFromModel = true;
         m_snbToggle->setChecked(v);
@@ -3860,6 +3893,8 @@ void VfoWidget::setSlice(SliceModel* slice)
     if (m_slice) {
         disconnect(m_slice, &SliceModel::outputRouteChanged,
                    this, &VfoWidget::setOutputRoute);
+        disconnect(m_slice, &SliceModel::activeNrChanged, this, &VfoWidget::onActiveNrChanged);
+        disconnect(m_slice, &SliceModel::readOnlyListenerChanged, this, &VfoWidget::updateNrAvailability);
         disconnect(m_slice, &SliceModel::nnrLimitChanged,
                    this, &VfoWidget::onNnrLimitChanged);
         disconnect(m_slice, &SliceModel::nnrLoadWarningChanged, this, nullptr);
@@ -3895,7 +3930,7 @@ void VfoWidget::setSlice(SliceModel* slice)
     if (slice) {
         connect(slice, &SliceModel::activeNrChanged,
                 this, &VfoWidget::onActiveNrChanged);
-        onActiveNrChanged(slice->activeNr());
+        connect(slice, &SliceModel::readOnlyListenerChanged, this, &VfoWidget::updateNrAvailability);
         connect(slice, &SliceModel::nnrLimitChanged,
                 this, &VfoWidget::onNnrLimitChanged, Qt::UniqueConnection);
         connect(slice, &SliceModel::nnrLoadWarningChanged, this,
@@ -3903,6 +3938,7 @@ void VfoWidget::setSlice(SliceModel* slice)
         connect(slice, &SliceModel::nrSelectionRefused,
                 this, &VfoWidget::onNrSelectionRefused);
     }
+    updateNrAvailability();
     onNnrLimitChanged(slice ? slice->nnrLimit() : 0);
 
     // Phase 3R L1: SNR row binding. RadeChannel pushes snrDb via the
@@ -5286,6 +5322,17 @@ void VfoWidget::updateNrAvailability()
 {
     const bool bypass = isRadeDspMode(m_currentMode);
     const QString tip = tr("Bypassed during RADE to protect the modem signal. Your settings are saved.");
+    if (m_radeBypassLabel) {
+        m_radeBypassLabel->setVisible(bypass);
+        m_radeBypassLabel->setToolTip(tip);
+        const QSignalBlocker anf(m_anfToggle);
+        const QSignalBlocker snb(m_snbToggle);
+        m_anfToggle->setChecked(!bypass && m_slice && m_slice->anfEnabled());
+        m_snbToggle->setChecked(!bypass && m_slice && m_slice->snbEnabled());
+        if (bypass) {
+            m_nnrLimitIndicator->hide();
+        }
+    }
     for (auto* button : {m_nr1Btn, m_nr2Btn, m_nr3Btn, m_nr4Btn, m_nnrBtn,
                          m_anfToggle, m_snbToggle}) {
         if (!button) { continue; }
@@ -5323,6 +5370,7 @@ void VfoWidget::updateNrAvailability()
         f.button->setToolTip(reason.isEmpty() ? *f.ownTip : reason);
         f.button->setAccessibleDescription(reason);
     }
+    onActiveNrChanged(m_slice ? m_slice->activeNr() : NrSlot::Off);
 }
 
 void VfoWidget::setRxBypassPermitted(bool permitted, const QString& reason)
@@ -5516,6 +5564,7 @@ void VfoWidget::applySliceAccess()
         holdForListening(control);
     }
     updateTransmitControlAvailability();
+    updateNrAvailability();
     applyAudioBinding();
 
     updateTopLine();

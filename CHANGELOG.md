@@ -30,6 +30,10 @@
   RADE to follow its declared version and sideband. A QSY invitation
   keeps your version and asks before tuning. Find both USB modes in
   **Mode** and both LSB modes under **Mode > RADE on LSB**.
+  While the selected decoder is unlocked, an updated Core can suggest
+  the other RADE version on the same sideband. Choose **Try** to switch
+  or **Dismiss** to stay put. The VFO flag shows **NR off** during RADE.
+  Click **× NNR** to clear saved NNR without changing modes.
   Choose **Analog** on the RADE panel for an SSB check, then
   **Return** to restore the original digital dial, mode and filter.
 

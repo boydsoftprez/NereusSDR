@@ -9398,12 +9398,15 @@ void MainWindow::refreshNoiseMenu(const RadioModel& model, const SliceModel* sli
         : QString();
     for (QAction* action : nr.actions()) {
         const NrSlot slot = static_cast<NrSlot>(action->data().toInt());
-        const QString cannot = bypass ? reason : model.nrCannotRunReason(slot);
+        const bool clearSaved = bypass && slot == NrSlot::Off && slice->activeNr() != NrSlot::Off
+            && !slice->isReadOnlyListener();
+        const QString cannot = bypass && !clearSaved ? reason : model.nrCannotRunReason(slot);
         const QSignalBlocker blocker(action);
         action->setChecked(slice && (bypass ? NrSlot::Off : slice->activeNr()) == slot);
         action->setEnabled(slice && cannot.isEmpty()
                            && (slot != NrSlot::NNR || slice->nnrAvailable()));
-        action->setToolTip(cannot.isEmpty() ? action->text().remove(QLatin1Char('&')) : cannot);
+        action->setToolTip(clearSaved ? tr("Clear saved noise reduction. It will stay off after RADE.")
+                                     : cannot.isEmpty() ? action->text().remove(QLatin1Char('&')) : cannot);
     }
     const auto refreshToggle = [&](QAction& action, bool requested) {
         const QSignalBlocker blocker(&action);

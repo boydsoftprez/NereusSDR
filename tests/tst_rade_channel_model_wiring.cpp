@@ -106,6 +106,34 @@ class TestRadeChannelModelWiring : public QObject {
     Q_OBJECT
 
 private slots:
+    void alternateEvidenceBelongsToTheCurrentReceiver()
+    {
+        RadioModel model;
+        const int id = model.addSlice();
+        SliceModel* slice = model.sliceById(id);
+        QVERIFY(slice);
+        slice->setDspMode(DSPMode::RADE_L);
+        slice->setFrequency(7177000);
+        TestableRadeChannel channel;
+        channel.setSideband(false);
+        model.wireRadeChannel(id, &channel, slice);
+        emit channel.alternateVersionFound(8);
+        if (!model.radeV2Enabled()) {
+            QVERIFY(slice->radeVersionHint().isEmpty());
+            return;
+        }
+        QCOMPARE(slice->radeVersionHint(), QStringLiteral("RADE2-L|7177000|8"));
+        QCOMPARE(slice->dspMode(), DSPMode::RADE_L);
+        QVERIFY(!model.isTransmitting());
+        slice->setFrequency(7178000);
+        QVERIFY(slice->radeVersionHint().isEmpty());
+        emit channel.alternateVersionFound(4);
+        QCOMPARE(slice->radeVersionHint(), QStringLiteral("RADE2-L|7178000|4"));
+        channel.emitSyncChangedForTest(true);
+        QVERIFY(slice->radeVersionHint().isEmpty());
+        emit channel.alternateVersionFound(9);
+        QVERIFY(slice->radeVersionHint().isEmpty());
+    }
     void wireRadeChannelConnectsSnrToSlice();
     void wireRadeChannelEmitsRadioModelSync();
     void repeatedSyncEmitsOnlyOnceUntilChange();
@@ -459,7 +487,7 @@ void TestRadeChannelModelWiring::sliceRadeSyncedClearsOnLeavingRade()
 void TestRadeChannelModelWiring::radeStatusPropertiesAreReadOnlyAndGated()
 {
     const QMetaObject& meta = SliceModel::staticMetaObject;
-    for (const char* name : {"radeSynced", "radeFreqOffsetHz"}) {
+    for (const char* name : {"radeSynced", "radeFreqOffsetHz", "radeVersionHint"}) {
         const int index = meta.indexOfProperty(name);
         QVERIFY2(index >= 0, name);
         const QMetaProperty property = meta.property(index);
@@ -472,11 +500,13 @@ void TestRadeChannelModelWiring::radeStatusPropertiesAreReadOnlyAndGated()
             MirrorPolicy::featureGateFor(QByteArrayLiteral("SliceModel"), name);
         QVERIFY2(gate != nullptr, name);
         QCOMPARE(QByteArray(gate->feature), QByteArrayLiteral("radeStatus"));
+        QCOMPARE(gate->minVersion, QByteArray(name) == "radeVersionHint" ? 2 : 1);
     }
     // Declared last, after diversityPattern, so every earlier property
     // keeps its wire ordinal.
     QVERIFY(meta.indexOfProperty("radeSynced") > meta.indexOfProperty("diversityPattern"));
     QVERIFY(meta.indexOfProperty("radeFreqOffsetHz") > meta.indexOfProperty("radeSynced"));
+    QVERIFY(meta.indexOfProperty("radeVersionHint") > meta.indexOfProperty("rxLevelerGainDb"));
 }
 
 QTEST_MAIN(TestRadeChannelModelWiring)

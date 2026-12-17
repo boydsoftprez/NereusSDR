@@ -361,6 +361,7 @@ public:
     // While gated, received blocks are taken but not decoded (the slice is
     // transmitting). Any thread.
     void setRxGated(bool gated);
+    void resetVersionSearch(bool enabled);
     bool rxGated() const { return m_rxGated.load(std::memory_order_acquire); }
 
     // Only the selected channel encodes microphone audio: RadioModel selects
@@ -446,8 +447,17 @@ signals:
     // Embedded text-channel decode (callsign + Maidenhead grid). FreeDV's
     // end-of-over frame carries a callsign only, so grid is empty.
     void rxTextDecoded(const QString& callsign, const QString& grid);
+    void alternateVersionFound(int snrDb);
 
 private:
+    // Decoder-owned audio window, with one outstanding search per slice.
+    void searchOtherVersion(QByteArray samples, quint64 epoch);
+    std::atomic<quint64> m_searchEpoch{0};
+    std::atomic<bool> m_searchEnabled{false};
+    std::atomic<bool> m_searchPending{false};
+    quint64 m_captureEpoch{0};
+    QByteArray m_searchSamples;
+
     WaveformPublisher m_speechWaveform{WaveformKind::DecodedSpeech, 24000};
     // Fix wave (RADE EOO). Encode m_txHeld then m_txAccum into modem
     // chunks; m_codecMutex held by the caller.

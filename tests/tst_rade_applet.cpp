@@ -77,6 +77,8 @@ private slots:
     void onSyncChangedUpdatesIndicatorColor();
     void onTextDecodedShowsCallsign();
     void receiverStatusFollowsTheActiveSliceAndVersion();
+    void versionHintNeedsAnExplicitClick();
+    void versionHintRequiresCurrentReceiver();
     void resetButtonClickInvokesResetTx();
 };
 
@@ -222,6 +224,90 @@ void TestRadeApplet::receiverStatusFollowsTheActiveSliceAndVersion()
     QCOMPARE(last->text(), QStringLiteral("--"));
     QVERIFY(radio.setActiveSliceById(first));
     QCOMPARE(last->text(), QStringLiteral("C3TEST"));
+}
+
+void TestRadeApplet::versionHintNeedsAnExplicitClick()
+{
+    RadioModel radio(RadioModel::Role::Remote);
+    radio.setStationConnectionState(ConnectionState::Connected);
+    radio.setStationRadeV2Enabled(true);
+    QVERIFY(radio.addSliceWithStationId(0) >= 0);
+    SliceModel* slice = radio.activeSlice();
+    QVERIFY(slice);
+    slice->setFrequency(7'177'000);
+    slice->setDspMode(DSPMode::RADE2_L);
+    RadeApplet applet(&radio);
+    auto* accept = applet.findChild<QPushButton*>("radeSwitchVersion");
+    auto* dismiss = applet.findChild<QPushButton*>("radeDismissVersion");
+    QVERIFY(accept && dismiss && accept->isHidden());
+    QSignalSpy dial(slice, &SliceModel::frequencyChanged);
+    QSignalSpy mode(slice, &SliceModel::dspModeChanged);
+    QSignalSpy tx(&radio, &RadioModel::transmittingChanged);
+
+    slice->setRadeVersionHint(QStringLiteral("RADE-L|7177000|8"));
+    QVERIFY(!accept->isHidden());
+    QVERIFY(accept->text().contains("V1"));
+    QVERIFY(accept->text().contains("+8 dB"));
+    dismiss->click();
+    slice->setRadeVersionHint(QStringLiteral("RADE-L|7177000|9"));
+    QVERIFY(accept->isHidden());
+    accept->click();
+    QVERIFY(mode.isEmpty());
+    slice->setRadeVersionHint({});
+    slice->setRadeVersionHint(QStringLiteral("RADE-L|7177000|-2"));
+    QVERIFY(!accept->isHidden());
+    accept->click();
+    QCOMPARE(slice->dspMode(), DSPMode::RADE_L);
+    QCOMPARE(mode.count(), 1);
+    QVERIFY(accept->isHidden());
+    slice->setRadeVersionHint(QStringLiteral("RADE2-L|7177000|5"));
+    QVERIFY(accept->text().contains("V2"));
+    accept->click();
+    QCOMPARE(slice->dspMode(), DSPMode::RADE2_L);
+    QCOMPARE(mode.count(), 2);
+    QVERIFY(dial.isEmpty());
+    QVERIFY(tx.isEmpty());
+}
+
+void TestRadeApplet::versionHintRequiresCurrentReceiver()
+{
+    RadioModel radio(RadioModel::Role::Remote);
+    radio.setStationConnectionState(ConnectionState::Connected);
+    radio.setStationRadeV2Enabled(true);
+    QVERIFY(radio.addSliceWithStationId(0) >= 0);
+    SliceModel* slice = radio.activeSlice();
+    QVERIFY(slice);
+    slice->setFrequency(7'177'000);
+    slice->setDspMode(DSPMode::RADE_U);
+    RadeApplet applet(&radio);
+    auto* accept = applet.findChild<QPushButton*>("radeSwitchVersion");
+    QVERIFY(accept);
+    QSignalSpy mode(slice, &SliceModel::dspModeChanged);
+    for (const QString& invalid : QStringList{"RADE2-L|7177000|8", "RADE-U|7177000|8",
+                                             "RADE2-U|7177001|8", "RADE2-U|7177000|bad",
+                                             "RADE2|7177000|8", "USB|7177000|8"}) {
+        slice->setRadeVersionHint(invalid);
+        QVERIFY(accept->isHidden());
+    }
+    slice->setRadeVersionHint(QStringLiteral("RADE2-U|7177000|8"));
+    QVERIFY(!accept->isHidden());
+    slice->setReadOnlyListener(true, QStringLiteral("Listen only"));
+    QVERIFY(accept->isHidden());
+    slice->setReadOnlyListener(false, {});
+    slice->setLocked(true);
+    QVERIFY(accept->isHidden());
+    slice->setLocked(false);
+    radio.setStationRadeV2Enabled(false);
+    QVERIFY(accept->isHidden());
+    radio.setStationRadeV2Enabled(true);
+    QVERIFY(!accept->isHidden());
+    QVERIFY(radio.applyMirroredValue("transmitting", true).isEmpty());
+    accept->click();
+    QVERIFY(accept->isHidden());
+    QVERIFY(radio.applyMirroredValue("transmitting", false).isEmpty());
+    slice->setRadeSynced(true);
+    QVERIFY(accept->isHidden());
+    QVERIFY(mode.isEmpty());
 }
 
 void TestRadeApplet::resetButtonClickInvokesResetTx()

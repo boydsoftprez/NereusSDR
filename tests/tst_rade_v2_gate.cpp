@@ -6,6 +6,7 @@
 #include <QtTest>
 #include <QComboBox>
 #include <QPushButton>
+#include <QLabel>
 #include <QJsonArray>
 #include <QSignalSpy>
 #include <QScopeGuard>
@@ -202,6 +203,65 @@ private slots:
             QVERIFY(control->isEnabled());
             QVERIFY(!control->toolTip().contains(QStringLiteral("Bypassed during RADE")));
         }
+    }
+    void vfoCanClearSavedNoiseReductionWithoutLeavingRade()
+    {
+        SliceModel slice(0);
+        slice.setActiveNr(NrSlot::NNR);
+        slice.setAnfEnabled(true);
+        slice.setSnbEnabled(true);
+        VfoWidget vfo;
+        vfo.setSlice(&slice);
+        const auto find = [&vfo](const QString& label) -> QPushButton* {
+            for (auto* button : vfo.findChildren<QPushButton*>()) {
+                if (button->text() == label) {
+                    return button;
+                }
+            }
+            return nullptr;
+        };
+        auto* nnr = find("NNR");
+        auto* nr2 = find("NR2");
+        auto* anf = find("ANF");
+        auto* snb = find("SNB");
+        auto* bypass = vfo.findChild<QLabel*>("radeNoiseBypass");
+        QVERIFY(nnr && nr2 && anf && snb && bypass);
+        QVERIFY(nnr->isChecked());
+        QSignalSpy changes(&slice, &SliceModel::activeNrChanged);
+        const DSPMode modem = expectV2() ? DSPMode::RADE2_U : DSPMode::RADE_L;
+        slice.setDspMode(modem);
+        vfo.setMode(modem);
+        QVERIFY(!bypass->isHidden());
+        QVERIFY(nnr->isEnabled() && !nnr->isChecked());
+        QVERIFY(nnr->toolTip().contains("clear"));
+        QVERIFY(!anf->isChecked() && !snb->isChecked());
+        QVERIFY(!nr2->isEnabled());
+        nr2->click();
+        slice.setReadOnlyListener(true, QStringLiteral("Listen only"));
+        QVERIFY(!nnr->isEnabled());
+        nnr->click();
+        slice.setReadOnlyListener(false, {});
+        QVERIFY(changes.isEmpty());
+        QCOMPARE(slice.activeNr(), NrSlot::NNR);
+        nnr->click();
+        QCOMPARE(changes.count(), 1);
+        QCOMPARE(slice.activeNr(), NrSlot::Off);
+        QCOMPARE(slice.dspMode(), modem);
+        QVERIFY(!nnr->isEnabled() && !nnr->isChecked());
+        slice.setDspMode(DSPMode::USB);
+        vfo.setMode(DSPMode::USB);
+        QVERIFY(bypass->isHidden());
+        QVERIFY(nnr->isEnabled() && !nnr->isChecked());
+        QCOMPARE(nnr->text(), QStringLiteral("NNR"));
+        QVERIFY(anf->isChecked() && snb->isChecked());
+        nr2->click();
+        slice.setDspMode(DSPMode::RADE_U);
+        vfo.setMode(DSPMode::RADE_U);
+        QVERIFY(nr2->isEnabled() && !nr2->isChecked());
+        slice.setDspMode(DSPMode::USB);
+        vfo.setMode(DSPMode::USB);
+        QVERIFY(nr2->isChecked());
+        QCOMPARE(slice.activeNr(), NrSlot::NR2);
     }
     void desktopChoicesFollowOwnerGate()
     {

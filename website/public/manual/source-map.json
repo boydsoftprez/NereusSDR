@@ -86,8 +86,8 @@
     },
     {
       "output": "manual/15-rade-freedv.md",
-      "output_sha256": "32202367c7b87246610bb5bad5e6b5940ad3793944cf9164c6e1af363afdc07b",
-      "sha256": "32202367c7b87246610bb5bad5e6b5940ad3793944cf9164c6e1af363afdc07b",
+      "output_sha256": "da3d9ddd18de9c1ce27c08bc687c8686c65013da8bb301ce135b257b0ef7b8c5",
+      "sha256": "da3d9ddd18de9c1ce27c08bc687c8686c65013da8bb301ce135b257b0ef7b8c5",
       "source": "docs/manual/15-rade-freedv.md"
     },
     {
@@ -594,8 +594,8 @@
     },
     {
       "output": "manual/15-rade-freedv.html",
-      "output_sha256": "7c93e2d53b47502b28ef3d8a4e3257416ed6934308a8bb3e5115845567d687b6",
-      "sha256": "32202367c7b87246610bb5bad5e6b5940ad3793944cf9164c6e1af363afdc07b",
+      "output_sha256": "51622337cca61b00cbfb8f71fcc1e256a72337e51efe2f80292157c3a92c87e8",
+      "sha256": "da3d9ddd18de9c1ce27c08bc687c8686c65013da8bb301ce135b257b0ef7b8c5",
       "source": "docs/manual/15-rade-freedv.md"
     },
     {

@@ -68,6 +68,13 @@ private slots:
         m_a->setMode(initial);
         QVERIFY(m_a->nnrDiagnostics().running);
         QVERIFY(m_a->snbEnabled());
+        m_a->setMode(DSPMode::RADE2_U);
+        QVERIFY(m_a->setActiveNr(NrSlot::Off));
+        QVERIFY(!m_a->nnrDiagnostics().running);
+        m_a->setMode(initial);
+        QCOMPARE(m_a->activeNr(), NrSlot::Off);
+        QVERIFY(!m_a->nnrDiagnostics().running);
+        QVERIFY(m_b->nnrDiagnostics().running);
         m_a->setSnbEnabled(false);
         m_a->setAnfEnabled(false);
         QVERIFY(m_a->setActiveNr(NrSlot::Off));

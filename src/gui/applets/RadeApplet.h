@@ -24,6 +24,7 @@
 
 #include "AppletWidget.h"
 
+#include <QPointer>
 #include <limits>
 
 class QComboBox;
@@ -124,8 +125,14 @@ private:
     void bindReceiver();
     void refreshReceiver();
     void refreshLastCallsign();
-    QMetaObject::Connection m_callsignConnection;
-    QMetaObject::Connection m_modeConnection;
+    void refreshVersionHint();
+    void acceptVersionHint();
+    QList<QMetaObject::Connection> m_receiverConnections;
+    QPointer<SliceModel> m_boundReceiver;
+    QString m_visibleHint;
+    QString m_dismissedHint;
+    QPushButton* m_switchVersion{nullptr};
+    QPushButton* m_dismissVersion{nullptr};
 
     // Update m_syncIndicator stylesheet for the current sync + SNR pair.
     void repaintSyncIndicator();

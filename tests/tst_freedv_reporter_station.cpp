@@ -868,6 +868,18 @@ private slots:
                          && label->text().endsWith(QStringLiteral(" ---")),
                      qPrintable(label->text()));
 
+        // A hint is independent of the primary decoder's telemetry and
+        // cannot select another version or publish a lock by itself.
+        SliceModel* remoteSlice = h.remoteModel()->sliceById(0);
+        const QString hint = QStringLiteral("RADE2-U|%1|8").arg(qRound64(coreSlice->frequency()));
+        QVERIFY(remoteSlice->radeVersionHint().isEmpty());
+        coreSlice->setRadeVersionHint(hint);
+        QTRY_COMPARE(remoteSlice->radeVersionHint(), hint);
+        QCOMPARE(remoteSlice->dspMode(), DSPMode::RADE_U);
+        QVERIFY(!remoteSlice->radeSynced());
+        coreSlice->setRadeVersionHint({});
+        QTRY_VERIFY(remoteSlice->radeVersionHint().isEmpty());
+
         // The lock comes back at the same SNR and offset: the Core sends
         // only the sync, and the flag shows the lock with both again.
         coreSlice->setRadeSynced(true);
