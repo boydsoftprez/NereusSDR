@@ -60,6 +60,12 @@ Elgato's app and Ulanzi Studio (`plugins/`). Provenance: `docs/attribution/WS-PR
 | AetherSDR (ten9876/AetherSDR) | Qt6 architectural template; ~45 derived files | GPL-3.0 | `aethersdr.txt` |
 | PulseAudio v17.0 | Selected public libpulse ABI declarations for bounded Linux VAX ownership control | LGPL-2.1-or-later | `pulseaudio.txt` (+ `LGPLv2.1.txt`) |
 
+## Offline comparisons
+
+| Dependency | Role | Licence | Notice file | Full licence text |
+| --- | --- | --- | --- | --- |
+| FreeDV backend AgcStep (8fbef7e) | Speech leveler and peak limiter comparison in RadeTxConditioner, built for offline tests only | BSD-2-Clause | `freedv-agc.txt` | `freedv-agc.txt` |
+
 ## Where each library comes from
 
 Every directory under `third_party/` and every library the CMake files
@@ -287,6 +293,7 @@ the §6(b) fallback.
 - `aethersdr.txt`       — AetherSDR upstream-port notice
 - `SOURCE-OFFER.txt`    — written source offer + corresponding-source pointers
 - `LGPLv2.1.txt`        full GNU Lesser General Public License, version 2.1
+- `freedv-agc.txt`      FreeDV backend AgcStep licence and notice
 - `rade.txt`            RADE (rade_c) full BSD-2-Clause notice
 - `opus.txt`            Opus full BSD-3-Clause notice
 - `r8brain.txt`         r8brain-free-src full MIT notice
