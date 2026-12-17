@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Scope sync-only RADE reports to the published V1 receiver.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Expose the active response tap count to the mini graph.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Publish the display route with its diversity pair.
@@ -5338,19 +5340,36 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // is the operator's reportingEnabled checkbox -- we model that as
     // "reporter has been started", i.e. m_freeDvReporter is connected;
     // the bridge re-checks isConnected() inside shouldEmitPathB_).
+    // The sync-only payload has no frequency or slice ID. Until the
+    // dwell timer has published the new dial, it would identify the
+    // previous frequency. V2 has no V1 report, even on a shared dial.
+    const auto listedV1Slice = [this]() -> int {
+        const SliceModel* listed = freedvReportedSlice();
+        if (!listed || !isRadeDspMode(listed->dspMode()) || isRade2DspMode(listed->dspMode())
+            || m_freedvLastPublishedHz == 0
+            || static_cast<quint64>(listed->frequency()) != m_freedvLastPublishedHz) {
+            return -1;
+        }
+        return listed->sliceIndex();
+    };
     m_radeReporterBridge = std::make_unique<FreeDVRadeReporterBridge>(
-        m_freeDvReporter.get(), m_pskReporter.get(), this);
+        m_freeDvReporter.get(), m_pskReporter.get(), listedV1Slice, this);
     m_radeReporterBridge->setReportingEnabled(true);
     // A remote window's RADE status is the Core's, and the Core reports
     // it; the window reporting the same reception again would count it
     // twice.
     if (m_role == Role::Local) {
-        connect(this, &RadioModel::radeSyncChanged,
-                m_radeReporterBridge.get(),
-                &FreeDVRadeReporterBridge::onRadeSyncChanged);
+        connect(this, &RadioModel::radeSyncChanged, m_radeReporterBridge.get(),
+                [this](int id, bool synced) {
+                    const SliceModel* slice = sliceById(id);
+                    m_radeReporterBridge->onRadeSyncChanged(
+                        id, synced && slice && !isRade2DspMode(slice->dspMode()));
+                });
         connect(this, &RadioModel::radeSnrChanged,
                 m_radeReporterBridge.get(),
                 &FreeDVRadeReporterBridge::onRadeSnrChanged);
+        connect(this, &RadioModel::sliceRemoved, m_radeReporterBridge.get(),
+                [this](int id) { m_radeReporterBridge->onRadeSyncChanged(id, false); });
     }
     if (m_moxController) {
         connect(m_moxController, &MoxController::moxStateChanged,

@@ -3088,6 +3088,7 @@ void VfoWidget::setMode(DSPMode mode)
 {
     m_updatingFromModel = true;
     m_currentMode = mode;
+    updateNrAvailability();
     QString name = SliceModel::modeName(mode);
     m_modeCmb->setPlaceholderText(name);
     m_modeCmb->setCurrentIndex(m_modeCmb->findText(name));
@@ -3467,7 +3468,9 @@ void VfoWidget::onNnrLimitChanged(int limit)
         : m_slice && m_slice->activeNr() == NrSlot::NNR ? m_slice->nnrLoadWarning() : QString();
     m_nnrLimitIndicator->setVisible(!reason.isEmpty());
     m_nnrLimitIndicator->setToolTip(reason);
-    m_nnrBtn->setToolTip(reason.isEmpty() ? m_nnrToolTip : reason);
+    if (!isRadeDspMode(m_currentMode)) {
+        m_nnrBtn->setToolTip(reason.isEmpty() ? m_nnrToolTip : reason);
+    }
 }
 
 // Fix wave I3: say why a noise reducer did not turn on, at the button that
@@ -5295,6 +5298,21 @@ QString VfoWidget::nrCannotRunReason(NereusSDR::NrSlot slot) const
 
 void VfoWidget::updateNrAvailability()
 {
+    const bool bypass = isRadeDspMode(m_currentMode);
+    const QString tip = tr("Bypassed during RADE to protect the modem signal. Your settings are saved.");
+    for (auto* button : {m_nr1Btn, m_nr2Btn, m_nr3Btn, m_nr4Btn, m_nnrBtn,
+                         m_anfToggle, m_snbToggle}) {
+        if (!button) { continue; }
+        if (bypass && !button->property("preRadeTip").isValid()) {
+            button->setProperty("preRadeTip", button->toolTip());
+            button->setEnabled(false);
+            button->setToolTip(tip);
+        } else if (!bypass && button->property("preRadeTip").isValid()) {
+            button->setToolTip(button->property("preRadeTip").toString());
+            button->setProperty("preRadeTip", QVariant());
+            button->setEnabled(true);
+        }
+    }
     // Shown always; disabled with the plain reason while it cannot run. A
     // slice holding one is turned off by the Core (RadioModel::
     // turnOffDfnrWithoutModel, turnOffNrThatCannotRun).
@@ -5310,7 +5328,7 @@ void VfoWidget::updateNrAvailability()
         if (!f.button) {
             continue;
         }
-        const QString reason = nrCannotRunReason(f.slot);
+        const QString reason = bypass ? tip : nrCannotRunReason(f.slot);
         f.button->setEnabled(reason.isEmpty());
         f.button->setToolTip(reason.isEmpty() ? *f.ownTip : reason);
         f.button->setAccessibleDescription(reason);
