@@ -493,7 +493,7 @@ index 000000000..e6417f8a1
 +
 +} // namespace NereusSDR::ZeroBeatTest
 diff --git a/tests/LinkSurface.cpp b/tests/LinkSurface.cpp
-index 1c9c3bbd7..402f7e19f 100644
+index 1c9c3bbd7..e31ceb4b6 100644
 --- a/tests/LinkSurface.cpp
 +++ b/tests/LinkSurface.cpp
 @@ -12,6 +12,8 @@
@@ -546,7 +546,15 @@ index 1c9c3bbd7..402f7e19f 100644
      model->enableStationTci(QStringLiteral("127.0.0.1"));
      model->setStepAttController(stepAtt.get());
      model->setBoardForTest(alexBoard ? HPSDRHW::Hermes : HPSDRHW::HermesLite);
-@@ -758,6 +780,8 @@ std::optional<QList<QByteArray>> liveSessionWire(
+@@ -647,6 +669,7 @@ std::optional<QList<QByteArray>> liveSessionWire(
+     info.macAddress = QStringLiteral("AA:BB:CC:DD:EE:01");
+     info.name = QStringLiteral("Link surface");
+     info.boardType = alexBoard ? HPSDRHW::Hermes : HPSDRHW::HermesLite;
++    info.modelOverride = model->hardwareProfile().model;
+     model->setLastRadioInfoForTest(info);
+     model->setConnectionStateForTest(ConnectionState::Connected);
+     model->addSlice(QStringLiteral("pan-0"));
+@@ -758,6 +781,8 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                    {"bandStack", 1},
                                    // Recording plan Task 5: the `recordings` object.
                                    {"recordings", 1},
@@ -555,7 +563,11 @@ index 1c9c3bbd7..402f7e19f 100644
                                    // RADE status: each slice's radeSynced
                                    // and radeFreqOffsetHz.
                                    {"radeStatus", 1},
-@@ -812,6 +836,7 @@ std::optional<QList<QByteArray>> liveSessionWire(
+@@ -809,9 +834,11 @@ std::optional<QList<QByteArray>> liveSessionWire(
+                                   // The radio's second firmware number:
+                                   // the firmwareBeta entry.
+                                   {"firmwareBeta", 1},
++                                  {"manualRadioModel", 1},
                                    // RX meter stamps: rxMeterStampsVersion
                                    // and each slice's meterReadingNs.
                                    {"rxMeterStamps", 1},
@@ -563,7 +575,7 @@ index 1c9c3bbd7..402f7e19f 100644
                                    {"nnrLoadWarning", 1},
                                    // NSDC v2: displayCodecVersion and the
                                    // start's declaration.
-@@ -898,6 +923,8 @@ QJsonArray captureCapabilities()
+@@ -898,6 +925,8 @@ QJsonArray captureCapabilities()
      caps.bandStackVersion = 1;
      // Recording plan Task 5: sent to a peer that declared recordings.
      caps.recordingsVersion = 4;
@@ -572,8 +584,11 @@ index 1c9c3bbd7..402f7e19f 100644
      // RADE status: sent to a peer that declared radeStatus.
      caps.radeStatusVersion = 1;
      // HL2 port part 2: sent to a peer that declared txInhibitReason.
-@@ -934,6 +961,11 @@ QJsonArray captureCapabilities()
+@@ -932,8 +961,14 @@ QJsonArray captureCapabilities()
+     // The radio's second firmware number: sent to a peer that declared
+     // firmwareBeta. The capture's radio reports none, so its value is 0.
      caps.firmwareBetaEntry = true;
++    caps.manualRadioModel = true;
      // RX meter stamps: sent to a peer that declared rxMeterStamps.
      caps.rxMeterStampsVersion = 1;
 +    // Capture the maximum negotiated surface. An individual Core can
@@ -584,7 +599,7 @@ index 1c9c3bbd7..402f7e19f 100644
      caps.nnrLoadWarningVersion = 1;
      // NSDC v2: sent to a peer that declared displayCodec 2.
      caps.displayCodecVersion = 2;
-@@ -1156,6 +1188,25 @@ QJsonArray captureCommands()
+@@ -1156,6 +1191,25 @@ QJsonArray captureCommands()
                     arg(QStringLiteral("offset"), QStringLiteral("i64"))});
      exportCommand(QStringLiteral("station.settingsExport.cancel"),
                    {arg(QStringLiteral("transferId"), QStringLiteral("utf8"))});
@@ -878,7 +893,7 @@ index 000000000..71f99f01b
 +    ]
 +}
 diff --git a/tests/data/link/v1/surface.json b/tests/data/link/v1/surface.json
-index 33757d6f2..c8f16e5de 100644
+index 33757d6f2..c74f947ce 100644
 --- a/tests/data/link/v1/surface.json
 +++ b/tests/data/link/v1/surface.json
 @@ -223,7 +223,7 @@
@@ -890,7 +905,7 @@ index 33757d6f2..c8f16e5de 100644
          },
          {
              "kind": "i64",
-@@ -609,6 +609,26 @@
+@@ -609,6 +609,31 @@
              "name": "txSsbModMonitorVersion",
              "value": 1
          },
@@ -914,10 +929,15 @@ index 33757d6f2..c8f16e5de 100644
 +            "name": "usbBcdVersion",
 +            "value": 1
 +        },
++        {
++            "kind": "bool",
++            "name": "manualRadioModel",
++            "value": true
++        },
          {
              "kind": "utf8",
              "name": "coreBuildInfo",
-@@ -2401,6 +2421,34 @@
+@@ -2401,6 +2426,34 @@
              "minMinor": 11,
              "verb": "rfkit.antenna"
          },
@@ -952,7 +972,7 @@ index 33757d6f2..c8f16e5de 100644
          {
              "arguments": [
                  {
-@@ -3495,6 +3543,19 @@
+@@ -3495,6 +3548,19 @@
              "minMinor": 11,
              "verb": "cancelLevelCalibration"
          },
@@ -972,7 +992,7 @@ index 33757d6f2..c8f16e5de 100644
          {
              "arguments": [
                  {
-@@ -4467,6 +4528,58 @@
+@@ -4467,6 +4533,58 @@
              "capabilityVersion": 1,
              "minMinor": 11,
              "verb": "station.settingsExport.cancel"
@@ -1031,7 +1051,38 @@ index 33757d6f2..c8f16e5de 100644
          }
      ],
      "limits": {
-@@ -10999,6 +11112,7 @@
+@@ -10940,6 +11058,22 @@
+             {
+                 "key": "Roundtable/WindowGeometry",
+                 "scope": "operatorLocal"
++            },
++            {
++                "key": "Roundtable/InspectorScale",
++                "scope": "operatorLocal"
++            },
++            {
++                "key": "Roundtable/ChatWindowGeometry",
++                "scope": "operatorLocal"
++            },
++            {
++                "key": "Roundtable/MessagesAlertColor",
++                "scope": "operatorLocal"
++            },
++            {
++                "key": "Roundtable/ChatWindowTextScale",
++                "scope": "operatorLocal"
+             }
+         ],
+         "operatorLocalKeys": [
+@@ -10953,6 +11087,7 @@
+             "ConnectionTargets/",
+             "RemoteVax/",
+             "RemoteRigctld/",
++            "Roundtable/InspectorScale/",
+             "SpotCollector",
+             "Wsjtx"
+         ],
+@@ -10999,6 +11134,7 @@
              "MultimeterDelayMs",
              "NetworkWatchdogEnabled",
              "LimitFiltersToSidebands",
@@ -1039,7 +1090,7 @@ index 33757d6f2..c8f16e5de 100644
              "MoxTimeOutEnabled",
              "MoxTimeOutSeconds",
              "PingTimeOutEnabled",
-@@ -11030,6 +11144,8 @@
+@@ -11030,6 +11166,8 @@
              "Snb",
              "Rade",
              "filters/",
@@ -1301,6 +1352,156 @@ index 762cf2ece..5f654a9e5 100644
                          // txState is the authenticated Core-owned state mirror.
                          // A command answer can precede its actual keyed state;
                          // begin the hold only after both keyed and tuning rise.
+diff --git a/tests/tools/verify_rx_shift.py b/tests/tools/verify_rx_shift.py
+new file mode 100644
+index 000000000..91cbd03c7
+--- /dev/null
++++ b/tests/tools/verify_rx_shift.py
+@@ -0,0 +1,101 @@
++#!/usr/bin/env python3
++"""Exercise the vendored RX oscillator with no radio, Qt or audio device."""
++# no-port-check: NereusSDR original offline probe.
++# 2026-12-16: J.J. Boyd (KG4VCF) with OpenAI Codex.
++from pathlib import Path
++import os
++import shutil
++import subprocess
++import tempfile
++
++# Compile the actual shift implementation. Only replace the channel table,
++# lock and allocator in this single-threaded test process.
++SHIM = r"""
++#include <assert.h>
++#include <math.h>
++#include <stdlib.h>
++#include <string.h>
++#include <stdio.h>
++#include <time.h>
++#define __declspec(x)
++#define PORT
++#include "shift.h"
++typedef struct { double re, im; } complex;
++static const double TWOPI = 6.2831853071795864;
++static struct { struct { SHIFT p; } shift; } rxa[1];
++static struct { int csDSP; } ch[1];
++static void EnterCriticalSection(int* lock) { assert(!*lock); *lock = 1; }
++static void LeaveCriticalSection(int* lock) { assert(*lock); *lock = 0; }
++static void* malloc0(size_t n) { return calloc(1, n); }
++static void _aligned_free(void* p) { free(p); }
++"""
++PROBE = r"""
++#include "shift.c"
++enum { count = 256, iterations = 5000 };
++int main(void)
++{
++    double input[count * 2] = {0}, output[count * 2] = {0};
++    for (int i = 0; i < count; ++i) { input[2*i] = 1.0; }
++    SHIFT s = create_shift(1, count, input, output, 192000, -317.0);
++    rxa[0].shift.p = s;
++    xshift(s);
++    const double offsets[] = {0, 1, -1, 100, 0, 5000, -37, -444, 20000, 0, 7000, 0, 100};
++    for (size_t n = 0; n < sizeof(offsets)/sizeof(*offsets); ++n) {
++        double phase = s->phase;
++        double old = s->shift;
++        // An intermediate request was never rendered. It cannot be
++        // the start of either a 0 -> 7000 jump or a 0 -> 100 ramp.
++        if (n >= 10 && old == 0) { SetRXAShiftFreqSmooth(0, 9000); }
++        SetRXAShiftFreqSmooth(0, offsets[n]);
++        assert(s->run && s->phase == phase && !ch[0].csDSP);
++        double target = TWOPI * offsets[n] / s->rate;
++        double start = fabs(offsets[n]-old) <= 5000 ? TWOPI * old / s->rate : target;
++        assert(fabs(s->previous_delta-TWOPI*old/s->rate) < 1e-12);
++        xshift(s);
++        for (int i=0; i<count; ++i) {
++            assert(fabs(hypot(output[i*2], output[i*2+1])-1) < 1e-10);
++            if (i == 0) {
++                assert(fabs(output[0]-cos(phase)) < 1e-10);
++                assert(fabs(output[1]-sin(phase)) < 1e-10);
++            }
++            double next = i+1 == count ? s->phase : atan2(output[2*i+3], output[2*i+2]);
++            double step = remainder(next-atan2(output[2*i+1], output[2*i]), TWOPI);
++            assert(step >= fmin(start,target)-1e-10 && step <= fmax(start,target)+1e-10);
++            if (i == 0 && start != target) { assert(fabs(step-start) < fabs(target-start)*0.01); }
++            if (i == count-1) { assert(fabs(step-target) < 1e-10); }
++            start = step;
++        }
++        assert(fabs(s->previous_delta-target) < 1e-12);
++    }
++    SetRXAShiftFreq(0, 0);
++    SetRXAShiftFreqSmooth(0, 500);
++    SetRXAShiftFreqSmooth(0, 700);
++    assert(s->previous_delta == 0);
++    flush_shift(s);
++    assert(s->previous_delta == s->delta && s->phase == 0);
++    for (int mode=0; mode<3; ++mode) {
++        SetRXAShiftFreq(0, mode == 0 ? 0 : 100);
++        double sum = 0;
++        clock_t begin = clock();
++        for (int i=0; i<iterations; ++i) {
++            if (mode==2) { SetRXAShiftFreqSmooth(0, i%2 ? 100 : -100); }
++            xshift(s);
++            sum += output[2*(i%count)];
++        }
++        printf("%s %.3f us/block, checksum %.3f\n", mode==0 ? "zero" : mode==1 ? "fixed" : "retune",
++               1e6 * (clock()-begin)/CLOCKS_PER_SEC/iterations, sum);
++    }
++    destroy_shift(s);
++    puts("PASS phase, zero crossing, ramp, large jump, coalescing and flush");
++}
++"""
++if __name__ == '__main__':
++    source = Path(__file__).resolve().parents[2] / 'third_party/wdsp/src'
++    with tempfile.TemporaryDirectory() as tmp:
++        for name in ('shift.c', 'shift.h'):
++            shutil.copyfile(source / name, Path(tmp, name))
++        Path(tmp, 'comm.h').write_text(SHIM)
++        Path(tmp, 'probe.c').write_text(PROBE)
++        subprocess.run([os.environ.get('CC','cc'), '-std=c11', '-O2', 'probe.c', '-lm', '-o', 'probe'],
++                       cwd=tmp, check=True)
++        subprocess.run(['./probe'], cwd=tmp, check=True)
+diff --git a/tests/tst_about_dialog.cpp b/tests/tst_about_dialog.cpp
+index d73bb2fa6..b70aafcb2 100644
+--- a/tests/tst_about_dialog.cpp
++++ b/tests/tst_about_dialog.cpp
+@@ -1,6 +1,7 @@
+ // tests/tst_about_dialog.cpp
+ #include <QtTest/QtTest>
+ #include <QLabel>
++#include <QListWidget>
+ #include <QPushButton>
+ #include "gui/AboutDialog.h"
+ 
+@@ -31,6 +32,30 @@ private slots:
+         QVERIFY2(found, "Expected a QLabel containing 'JJ Boyd'");
+     }
+ 
++    void creditsSigiInBothProjects()
++    {
++        AboutDialog dlg;
++        const QListWidget* roster = dlg.findChild<QListWidget*>();
++        QVERIFY(roster);
++        bool inNereus = false;
++        bool upstream = false;
++        bool direct = false;
++        for (int row = 0; row < roster->count(); ++row) {
++            const QString entry = roster->item(row)->text().trimmed();
++            if (entry == QStringLiteral("NereusSDR:")) {
++                inNereus = true;
++            } else if (entry.startsWith(QStringLiteral("DH1KLM, Sigi "))) {
++                if (inNereus) {
++                    direct = true;
++                } else {
++                    upstream = true;
++                }
++            }
++        }
++        QVERIFY(upstream);
++        QVERIFY(direct);
++    }
++
+     void hasContributorLinks()
+     {
+         AboutDialog dlg;
 diff --git a/tests/tst_andromeda_panel.cpp b/tests/tst_andromeda_panel.cpp
 new file mode 100644
 index 000000000..c22d00a33
@@ -1780,6 +1981,51 @@ index 000000000..c22d00a33
 +
 +QTEST_MAIN(TestAndromedaPanel)
 +#include "tst_andromeda_panel.moc"
+diff --git a/tests/tst_audio_engine_rx_leveler.cpp b/tests/tst_audio_engine_rx_leveler.cpp
+index e74bc2df9..95544aba3 100644
+--- a/tests/tst_audio_engine_rx_leveler.cpp
++++ b/tests/tst_audio_engine_rx_leveler.cpp
+@@ -381,6 +381,40 @@ private slots:
+     // A retune starts the leveler over: the gain it had for the last
+     // frequency lets go at the release rate. A meter tick with no retune
+     // leaves it alone.
++    void smallRetunesPreserveContinuousAudio()
++    {
++        Rig rig;
++        rig.engine->masterMixForTest().setSlewUpFrames(480);
++        auto* slice = rig.radio->sliceById(rig.id);
++        slice->setRxLevelerMode(RxLevelerMode::Off);
++        const double base = slice->frequency();
++        std::vector<float> tone(kFrames * 2);
++        // Exactly 20 cycles per block, so every boundary is phase continuous.
++        for (int i = 0; i < kFrames; ++i) {
++            tone[2 * i] = tone[2 * i + 1] = float(0.1 * std::sin(40 * kPi * i / kFrames));
++        }
++        auto capture = [&] {
++            const auto before = rig.speakers->buffer().size();
++            rig.engine->rxBlockReady(rig.id, tone.data(), kFrames);
++            return rig.speakers->buffer().mid(before);
++        };
++        capture();
++        const auto reference = capture();
++        QCOMPARE(reference.size(), kFrames * 2 * sizeof(float));
++        QVERIFY(reference != QByteArray(reference.size(), char(0)));
++        for (int delta : {1, 10}) {
++            for (int step = 1; step <= 16; ++step) {
++                slice->setFrequency(base + step * delta);
++                QCOMPARE(slice->frequency(), base + step * delta);
++                // Mirror activateSliceChannel's notification without a live WDSP engine.
++                rig.engine->setSliceStreaming(rig.id, true);
++                QCOMPARE(capture(), reference);
++            }
++            slice->setFrequency(base);
++            QCOMPARE(capture(), reference);
++        }
++    }
++
+     void aRetuneStartsTheLevelerOver()
+     {
+         const std::vector<float> input = quietVoice();
 diff --git a/tests/tst_audio_tools.cpp b/tests/tst_audio_tools.cpp
 new file mode 100644
 index 000000000..33230c723
@@ -2789,7 +3035,7 @@ index ee9ec1692..de790e03a 100644
  QTEST_MAIN(TstCalibrationController)
  #include "tst_calibration_controller.moc"
 diff --git a/tests/tst_calibration_tab.cpp b/tests/tst_calibration_tab.cpp
-index b1eb140ca..a2e5a1aef 100644
+index b1eb140ca..5439f968d 100644
 --- a/tests/tst_calibration_tab.cpp
 +++ b/tests/tst_calibration_tab.cpp
 @@ -15,9 +15,15 @@
@@ -2856,7 +3102,7 @@ index b1eb140ca..a2e5a1aef 100644
  }
  
  void TstCalibrationTab::controllerToUi_freqFactor()
-@@ -513,5 +526,147 @@ void TstCalibrationTab::levelCalHostWithNoSliceOfItsOwnIsDisabled()
+@@ -513,5 +526,176 @@ void TstCalibrationTab::levelCalHostWithNoSliceOfItsOwnIsDisabled()
      NereusSDR::AppSettings::instance().clear();
  }
  
@@ -2916,6 +3162,9 @@ index b1eb140ca..a2e5a1aef 100644
 +        [] { NereusSDR::AppSettings::instance().clearHardwareValues(kDiyMac); });
 +    NereusSDR::RadioModel model;
 +    connectAs(model, NereusSDR::HPSDRHW::Hermes);
++    auto info = model.currentRadioInfo();
++    info.modelOverride = NereusSDR::HPSDRModel::HERMES;
++    model.setLastRadioInfoForTest(info);
 +    NereusSDR::CalibrationTab tab(&model);
 +    tab.populate(model.currentRadioInfo(), model.boardCapabilities());
 +    DiyControls c(tab);
@@ -2924,7 +3173,7 @@ index b1eb140ca..a2e5a1aef 100644
 +    QVERIFY(!c.check->isChecked());
 +    QVERIFY(!c.reference->isEnabled());
 +    QVERIFY(!c.divider->isEnabled());
-+    QVERIFY(c.hint->text().contains(QStringLiteral("Sensitivity and Offset")));
++    QVERIFY(c.hint->text().contains(QStringLiteral("J16 header")));
 +    QDoubleSpinBox* sens = ampSensitivity(tab);
 +    QVERIFY(sens != nullptr);
 +    QVERIFY(!sens->isEnabled());
@@ -2953,8 +3202,7 @@ index b1eb140ca..a2e5a1aef 100644
 +             QStringLiteral("False"));
 +}
 +
-+// Disabled, never hidden: the HL2, a radio with its own PA sensing, no
-+// radio, and a remote window with no Core radio each show the reason.
++// Hide DIY for discovery, unsupported overrides and disconnected radios.
 +void TstCalibrationTab::diySensorsDisabledWithTheReasonElsewhere()
 +{
 +    struct Case {
@@ -2976,7 +3224,7 @@ index b1eb140ca..a2e5a1aef 100644
 +        NereusSDR::CalibrationTab tab(&model);
 +        DiyControls c(tab);
 +        QVERIFY(c.found());
-+        QVERIFY(!c.group->isHidden());
++        QVERIFY(c.group->isHidden());
 +        QVERIFY(!c.check->isEnabled());
 +        QVERIFY(!c.reference->isEnabled());
 +        QCOMPARE(c.hint->text(), k.reason);
@@ -2989,17 +3237,44 @@ index b1eb140ca..a2e5a1aef 100644
 +        NereusSDR::CalibrationTab tab(&model);
 +        DiyControls c(tab);
 +        QVERIFY(c.found());
-+        QVERIFY(!c.group->isHidden());
++        QVERIFY(c.group->isHidden());
 +        QVERIFY(!c.check->isEnabled());
 +        QCOMPARE(c.hint->text(), noRadio);
 +    }
++    using Model = NereusSDR::HPSDRModel;
++    const QList<Model> overrides{Model::HERMES, Model::ANAN200D, Model::ANAN7000D,
++                                 Model::ANAN8000D, Model::ANAN_G2, Model::ANAN_G2_1K,
++                                 Model::ANAN_G2E, Model::REDPITAYA, Model::ANVELINAPRO3};
++    for (const Model selected : overrides) {
++        NereusSDR::RadioModel model;
++        connectAs(model, NereusSDR::HPSDRHW::OrionMKII);
++        auto info = model.currentRadioInfo();
++        info.modelOverride = selected;
++        model.setLastRadioInfoForTest(info);
++        model.setHpsdrModelForTest(selected);
++        NereusSDR::CalibrationTab tab(&model);
++        DiyControls c(tab);
++        QVERIFY(c.found());
++        const bool available = selected == Model::HERMES || selected == Model::ANAN200D
++            || selected == Model::REDPITAYA || selected == Model::ANVELINAPRO3;
++        QCOMPARE(c.group->isHidden(), !available);
++        QCOMPARE(c.check->isEnabled(), available);
++        if (selected == Model::REDPITAYA) {
++            QVERIFY(c.hint->text().contains(QStringLiteral("pin 15 (AI2)")));
++            QVERIFY(c.hint->text().contains(QStringLiteral("pin 16 (AI3)")));
++        } else if (selected == Model::HERMES || selected == Model::ANAN200D) {
++            QVERIFY(c.hint->text().contains(QStringLiteral("J16 header, pin 12")));
++            QVERIFY(c.hint->text().contains(QStringLiteral("J16 header, pin 11")));
++        }
++    }
++
 +    // A local radio connecting after the page was built: the hint follows.
 +    NereusSDR::RadioModel later;
 +    NereusSDR::CalibrationTab tab(&later);
 +    DiyControls c(tab);
 +    connectAs(later, NereusSDR::HPSDRHW::Hermes);
-+    QVERIFY(c.check->isEnabled());
-+    QVERIFY(c.hint->text().contains(QStringLiteral("Sensitivity and Offset")));
++    QVERIFY(c.group->isHidden());
++    QVERIFY(!c.check->isEnabled());
 +}
 +
  QTEST_MAIN(TstCalibrationTab)
@@ -3754,6 +4029,18 @@ index 5b8b77e35..b743a4805 100644
          clock.restart();
  #endif
          QElapsedTimer interval;interval.start();const std::clock_t cpuStart=std::clock();
+diff --git a/tests/tst_container_picker_catalog.cpp b/tests/tst_container_picker_catalog.cpp
+index d59301f0f..adb6df84c 100644
+--- a/tests/tst_container_picker_catalog.cpp
++++ b/tests/tst_container_picker_catalog.cpp
+@@ -148,6 +148,7 @@ const Expected kExpected[] = {
+     {"control.mute", "Mute", kButtons},
+     {"control.binaural", "Binaural", kButtons},
+     {"control.duplex", "Duplex", kButtons},
++    {"control.lock", "Frequency lock", kButtons},
+     {"VOICERECPLAY", "Voice record and play", kButtons},
+     {"DISCORDBTNS", "Discord control (removed)", kButtons},
+     {"applet:rx", "RX", kPanels},
 diff --git a/tests/tst_container_preview.cpp b/tests/tst_container_preview.cpp
 index 9f7a13fc8..759e0df6c 100644
 --- a/tests/tst_container_preview.cpp
@@ -4259,7 +4546,7 @@ index 80c6da57f..f6da06c03 100644
      // container is shown away from its place.
      void pressAndReleaseWithNoMoveSavesNothing()
 diff --git a/tests/tst_container_settings_workflow.cpp b/tests/tst_container_settings_workflow.cpp
-index d46e0c17d..703f27104 100644
+index d46e0c17d..9b9d98295 100644
 --- a/tests/tst_container_settings_workflow.cpp
 +++ b/tests/tst_container_settings_workflow.cpp
 @@ -1,5 +1,9 @@
@@ -4401,7 +4688,39 @@ index d46e0c17d..703f27104 100644
   void objectActionsHaveRoomInNativeEditor_data() {
      QTest::addColumn<QSize>("dialogSize");
      QTest::newRow("regular")<<QSize(1200,900);
-@@ -287,7 +403,11 @@ private slots:
+@@ -112,9 +228,9 @@ private slots:
+         {"peak",OtherButtonItem::ButtonId::PeakHold},{"ctun",OtherButtonItem::ButtonId::Ctun},
+         {"vax1",OtherButtonItem::ButtonId::Vac1},{"vax2",OtherButtonItem::ButtonId::Vac2},
+         {"mute",OtherButtonItem::ButtonId::Mute},{"binaural",OtherButtonItem::ButtonId::Bin},
+-        {"duplex",OtherButtonItem::ButtonId::Dup}};
++        {"duplex",OtherButtonItem::ButtonId::Dup},{"lock",OtherButtonItem::ButtonId::LockA}};
+     int shortcuts=0;for(const auto& descriptor:registry.descriptors()) {if(descriptor.typeId.startsWith("control.")) {++shortcuts;}}
+-    QCOMPARE(shortcuts,15);
++    QCOMPARE(shortcuts,16);
+     for(const auto& action:actions) {
+         const auto entry=registry.makeEntry("control."+action.first);
+         QCOMPARE(entry.typeId,QString("OTHERBTNS"));
+@@ -122,7 +238,7 @@ private slots:
+         std::unique_ptr<MeterItem> item(registry.createMeterItem(entry,nullptr));
+         auto* other=qobject_cast<OtherButtonItem*>(item.get());QVERIFY(other);
+         QVERIFY(other->isButtonShown(action.second));QCOMPARE(other->shownButtonCount(),1);
+-        QCOMPARE(other->visibleBits(),uint32_t(1u<<OtherButtonCatalog::buttonIdToLegacy(action.second)));QCOMPARE(other->columns(),1);
++        const int legacy=OtherButtonCatalog::buttonIdToLegacy(action.second);QCOMPARE(other->visibleBits(),legacy>=0?uint32_t(1u<<legacy):0u);QCOMPARE(other->columns(),1);
+         QSignalSpy command(other,&OtherButtonItem::otherButtonClicked);
+         const auto captured=registry.captureMeterItem(*other);QCOMPARE(captured.id,entry.id);QCOMPARE(captured.typeId,QString("OTHERBTNS"));
+         QCOMPARE(command.count(),0);QVERIFY(registry.validateEntry(captured).isEmpty());
+@@ -225,7 +341,9 @@ private slots:
+     QTest::addColumn<QString>("legacyRecord");
+     QTest::addColumn<QSize>("expectedMinimum");
+     for(const auto& control:supportedContainerControls()) {
+-        QTest::newRow(qPrintable(control.creationId))<<control.creationId<<QString()<<QSize(64,32);
++        // The frequency lock narrows to about its padlock.
++        const QSize minimum=control.creationId==QLatin1String("control.lock") ? QSize(32,32) : QSize(64,32);
++        QTest::newRow(qPrintable(control.creationId))<<control.creationId<<QString()<<minimum;
+     }
+     const uint32_t mox=1u<<int(OtherButtonItem::ButtonId::Mox);
+     const uint32_t tune=1u<<int(OtherButtonItem::ButtonId::Tun);
+@@ -287,7 +405,11 @@ private slots:
      else {qApp->setPalette(qApp->style()->standardPalette());qApp->setStyleSheet({});}
      QTemporaryDir dir;AppSettings settings(dir.filePath("settings"));ContainerWorkspaceStore store(settings);ContainerContentRegistry registry;MeterPoller poller;
      QWidget root;QSplitter splitter(&root);ContainerManager manager(&root,&splitter);manager.setWorkspaceAdapter(&store,&registry);manager.setPreviewPoller(&poller);
@@ -4414,7 +4733,7 @@ index d46e0c17d..703f27104 100644
      QCOMPARE(manager.commitWorkspace(document,0).status,CommitStatus::Saved);
      const auto saved=store.snapshot();
      ContainerSettingsDialog dialog(manager.container("A"),nullptr,&manager);dialog.show();dialog.activateWindow();
-@@ -337,6 +457,64 @@ private slots:
+@@ -337,6 +459,64 @@ private slots:
      }
      QCOMPARE(store.snapshot(),saved);QCOMPARE(poller.targetCountForTest(),0);dialog.reject();
   }
@@ -4479,7 +4798,7 @@ index d46e0c17d..703f27104 100644
   void completeRowsPropertiesApplyReloadCancelAndInvalidImport() {
      QTemporaryDir dir;AppSettings settings(dir.filePath("settings"));ContainerWorkspaceStore store(settings);ContainerContentRegistry registry;MeterPoller poller;
      QWidget root;QSplitter splitter(&root);ContainerManager manager(&root,&splitter);manager.setWorkspaceAdapter(&store,&registry);manager.setPreviewPoller(&poller);
-@@ -610,7 +788,7 @@ private slots:
+@@ -610,7 +790,7 @@ private slots:
      auto* preview=dialog.findChild<ContainerPreviewWidget*>();QVERIFY(preview);auto* meter=preview->findChild<MeterWidget*>();QVERIFY(meter);auto* mic=qobject_cast<BarPresetItem*>(meter->items()[0]);QVERIFY(mic && mic->hasPrimaryReading());
      for(int timestamp=0;timestamp<=500;timestamp+=100) {poller.frameAdvanced(timestamp);}
      QVERIFY(mic->primaryValue()>-10);
@@ -5477,10 +5796,10 @@ index e8a45ce1e..231e03641 100644
      {
          host().onDeviceEvent(DeviceId::StreamDeckPlus, down("button1"));
 diff --git a/tests/tst_display_band_edges.cpp b/tests/tst_display_band_edges.cpp
-index a9a29ef2c..43b8706d1 100644
+index a9a29ef2c..853a7caff 100644
 --- a/tests/tst_display_band_edges.cpp
 +++ b/tests/tst_display_band_edges.cpp
-@@ -124,6 +124,74 @@ private slots:
+@@ -124,6 +124,84 @@ private slots:
          QVERIFY(!markerAt(320));
      }
  
@@ -5513,6 +5832,7 @@ index a9a29ef2c..43b8706d1 100644
 +        QSignalSpy centres(&pan, &SpectrumWidget::centerChanged);
 +        QSignalSpy display(&pan, &SpectrumWidget::centerFrequencyChanged);
 +        QSignalSpy presets(&pan, &SpectrumWidget::zoomPresetChanged);
++        QSignalSpy preferences(&pan, &SpectrumWidget::bandZoomPreferenceChanged);
 +        QSignalSpy requests(&pan, &SpectrumWidget::bandwidthChangeRequested);
 +        pan.restoreBandZoom(14'030'000);
 +        QCOMPARE(pan.vfoFrequency(), 14'030'000.0);
@@ -5528,6 +5848,15 @@ index a9a29ef2c..43b8706d1 100644
 +        QCOMPARE(centres.size(), 1);
 +        QCOMPARE(presets.size(), 3);
 +        QCOMPARE(requests.size(), 2);
++        QCOMPARE(preferences.size(), 2);
++        QCOMPARE(preferences.at(0).at(0).toBool(), false);
++        QCOMPARE(preferences.at(1).at(0).toBool(), true);
++
++        pan.clearBandZoom();
++        QCOMPARE(pan.zoomPreset(), SpectrumWidget::ZoomPreset::None);
++        pan.restoreBandZoom(14'030'000);
++        QCOMPARE(pan.zoomPreset(), SpectrumWidget::ZoomPreset::Band);
++        QCOMPARE(preferences.size(), 2);
 +    }
 +
 +    void bandZoomPreservesGlobalPreferences() {
@@ -5808,10 +6137,10 @@ index e89f3d8a4..3ee1838ed 100644
          RadioModel model;
 diff --git a/tests/tst_diy_pa_sensors.cpp b/tests/tst_diy_pa_sensors.cpp
 new file mode 100644
-index 000000000..721c0ff6c
+index 000000000..b69074f66
 --- /dev/null
 +++ b/tests/tst_diy_pa_sensors.cpp
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,176 @@
 +// no-port-check: test file. Verifies RadioModel's home-built (DIY) voltage
 +// and current sensors; the conversions are Thetis's convertToVolts /
 +// convertToAmps (PaTelemetryScaling), cited there.
@@ -5842,12 +6171,14 @@ index 000000000..721c0ff6c
 +
 +const QString kMac = QStringLiteral("00:1C:C0:A2:D1:40");
 +
-+void connectAs(RadioModel& model, HPSDRHW board)
++void connectAs(RadioModel& model, HPSDRHW board,
++               HPSDRModel overrideModel = HPSDRModel::FIRST)
 +{
 +    model.setBoardForTest(board);
 +    RadioInfo info;
 +    info.macAddress = kMac;
 +    info.boardType = board;
++    info.modelOverride = overrideModel;
 +    model.setLastRadioInfoForTest(info);
 +    model.setConnectionStateForTest(ConnectionState::Connected);
 +    model.calibrationControllerMutable().setMacAddress(kMac);
@@ -5878,7 +6209,7 @@ index 000000000..721c0ff6c
 +    void hermesConvertsTheUserReadingsWithTheOperatorsCalibration()
 +    {
 +        RadioModel model;
-+        connectAs(model, HPSDRHW::Hermes);
++        connectAs(model, HPSDRHW::Hermes, HPSDRModel::HERMES);
 +        QVERIFY(model.diySensorsUnavailableReason().isEmpty());
 +        CalibrationController& cal = model.calibrationControllerMutable();
 +        calibrate(cal);
@@ -5912,9 +6243,19 @@ index 000000000..721c0ff6c
 +        QVERIFY(!model.paReadings().paCurrentAmps);
 +    }
 +
-+    // Radios that sense their own PA current (HasAmps) keep their readings
-+    // and their System tile as before, even with DIY stored on.
-+    void nativeCurrentBoardsAreUnchanged()
++    void discoveredHermesIgnoresSavedDiyEnable()
++    {
++        RadioModel model;
++        connectAs(model, HPSDRHW::Hermes);
++        model.calibrationControllerMutable().setDiySensorsEnabled(true);
++        model.handlePaTelemetryForTest(0, 0, 0, 2048, 1241, 0);
++        QVERIFY(!model.diySensorSectionVisible());
++        QVERIFY(!model.diySensorsActive());
++        QVERIFY(!model.paReadings().paVolts);
++        QVERIFY(!model.paReadings().paCurrentAmps);
++    }
++
++    void nativeCurrentBoardsShowAmpsWithDiyDisabled()
 +    {
 +        for (const HPSDRHW board : {HPSDRHW::OrionMKII, HPSDRHW::Saturn}) {
 +            RadioModel model;
@@ -5933,8 +6274,7 @@ index 000000000..721c0ff6c
 +            QCOMPARE(*r.paCurrentAmps, model.radioStatus().paCurrentAmps());
 +            QCOMPARE(*r.paCurrentAmps,
 +                     convertToAmps(model.hardwareProfile().model, 1241.0, 330.0, 100.0));
-+            // No amps in the System tile, as on main.
-+            QVERIFY(!model.paRowAmps());
++            QCOMPARE(model.paRowAmps(), r.paCurrentAmps);
 +        }
 +    }
 +
@@ -5963,7 +6303,7 @@ index 000000000..721c0ff6c
 +    void theCoreAppliesAWindowsDiyChangeAtOnce()
 +    {
 +        RadioModel core;
-+        connectAs(core, HPSDRHW::Hermes);
++        connectAs(core, HPSDRHW::Hermes, HPSDRModel::HERMES);
 +        QStringList reloads;
 +        core.setHardwareApplyObserverForTest([&reloads](const QString& name) { reloads << name; });
 +        const QString key = QStringLiteral("hardware/%1/cal/DiySensors").arg(kMac);
@@ -6195,6 +6535,70 @@ index f5bd39243..7f323743b 100644
      void npoints_zero_returns_empty()
      {
          RxChannel ch(kTestChannel, kTestBufSize, kTestRate);
+diff --git a/tests/tst_firmware_beta_link.cpp b/tests/tst_firmware_beta_link.cpp
+index 50b32e028..f1f56c4b4 100644
+--- a/tests/tst_firmware_beta_link.cpp
++++ b/tests/tst_firmware_beta_link.cpp
+@@ -83,6 +83,7 @@ private slots:
+     void entrySitsAfterThePictureVersionAndBeforeTheBuildInfo();
+     void entryIsSentOnlyWithItsFlag();
+     void badEntriesReadAsAbsent();
++    void remoteCalibrationFollowsOnlyTheActiveOverride();
+     void coreSendsTheNumberOnlyToAnAppThatDeclaresIt();
+     void coreSendsNoNumberForARecordOfAnotherRadio();
+     void remoteWindowWordsTheCoresRadio();
+@@ -102,6 +103,14 @@ void TstFirmwareBetaLink::entrySitsAfterThePictureVersionAndBeforeTheBuildInfo()
+ 
+     const QList<MirrorUpdate> entries = caps.toUpdates();
+     const QList<QByteArray> names = namesOf(entries);
++    // An opted-in desktop gets one extra offer before build identity.
++    // Every older capability keeps the same position.
++    StationCapabilities manual = caps;
++    manual.manualRadioModel = true;
++    QList<QByteArray> expectedManual = names;
++    QVERIFY(!expectedManual.isEmpty());
++    expectedManual.insert(expectedManual.size() - 1, QByteArrayLiteral("manualRadioModel"));
++    QCOMPARE(namesOf(manual.toUpdates()), expectedManual);
+     const qsizetype at = names.indexOf(QByteArrayLiteral("firmwareBeta"));
+     QVERIFY(at >= 0);
+     QCOMPARE(names.count(QByteArrayLiteral("firmwareBeta")), 1);
+@@ -191,6 +200,36 @@ void TstFirmwareBetaLink::badEntriesReadAsAbsent()
+     QCOMPARE(twice.firmwareBetaVersion, 14);
+ }
+ 
++void TstFirmwareBetaLink::remoteCalibrationFollowsOnlyTheActiveOverride()
++{
++    Core core;
++    auto info = core.model->currentRadioInfo();
++    info.boardType = HPSDRHW::Hermes;
++    info.modelOverride = HPSDRModel::HERMES;
++    core.model->setLastRadioInfoForTest(info);
++    core.model->setHpsdrModelForTest(info.modelOverride);
++    Device device(QStringLiteral("Desktop"), QStringLiteral("computer"));
++    core.pair(device);
++    RadioModel remote(RadioModel::Role::Remote);
++    const QHash<QByteArray, int> features{{"deviceAuth", 1}, {"manualRadioModel", 1}};
++    const auto entries = lastCapabilityEntries(core.signIn(device, features));
++    QVERIFY(namesOf(entries).contains(QByteArrayLiteral("manualRadioModel")));
++    remote.applyStationCapabilities(StationCapabilities::fromUpdates(entries));
++    QVERIFY(remote.diySensorSectionVisible());
++    const auto legacy = lastCapabilityEntries(core.signIn(device, {{"deviceAuth", 1}}));
++    QVERIFY(!legacy.isEmpty());
++    QVERIFY(!namesOf(legacy).contains(QByteArrayLiteral("manualRadioModel")));
++    remote.applyStationCapabilities(StationCapabilities::fromUpdates(legacy));
++    QVERIFY(!remote.diySensorSectionVisible());
++    info.modelOverride = HPSDRModel::FIRST;
++    core.model->setLastRadioInfoForTest(info);
++    const auto automatic = lastCapabilityEntries(core.signIn(device, features));
++    QVERIFY(!automatic.isEmpty());
++    QVERIFY(!namesOf(automatic).contains(QByteArrayLiteral("manualRadioModel")));
++    remote.applyStationCapabilities(StationCapabilities::fromUpdates(automatic));
++    QVERIFY(!remote.diySensorSectionVisible());
++}
++
+ void TstFirmwareBetaLink::coreSendsTheNumberOnlyToAnAppThatDeclaresIt()
+ {
+     Core core;
 diff --git a/tests/tst_free_canvas.cpp b/tests/tst_free_canvas.cpp
 index 77c2434bb..38c34bc45 100644
 --- a/tests/tst_free_canvas.cpp
@@ -8004,19 +8408,23 @@ index 7639ef450..565666dcf 100644
  
      void radioCarriesItConstant()
 diff --git a/tests/tst_longpath_instruments.cpp b/tests/tst_longpath_instruments.cpp
-index 392e76400..cca1cf5eb 100644
+index 392e76400..a534eba7d 100644
 --- a/tests/tst_longpath_instruments.cpp
 +++ b/tests/tst_longpath_instruments.cpp
-@@ -1,6 +1,8 @@
+@@ -1,6 +1,12 @@
  // no-port-check: NereusSDR-original checks for the ported Longpath
  // instruments and their container-content registration (workspace preview).
  // Modification history (NereusSDR):
++//   2026-12-14 - Retain detail and smooth pan fallback frames in the dock.
++//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
++//   2026-12-14 - Exercise the filter with a partial pan and interrupted detail.
++//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 +//   2026-12-13 - Pace detailed filter display updates independently of delivery.
 +//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
  //   2026-11-26 - footerSetsItsValueSheetOnlyWhenTheColourChanges. J.J. Boyd
  //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
  //   2026-10-26 - Final review fix wave (I9): a saved frequency instrument
-@@ -76,6 +78,7 @@
+@@ -76,6 +82,7 @@
  #include <optional>
  #include <QAbstractButton>
  #include <QApplication>
@@ -8024,7 +8432,15 @@ index 392e76400..cca1cf5eb 100644
  #include <QCheckBox>
  #include <QComboBox>
  #include <QFormLayout>
-@@ -523,6 +526,82 @@ private slots:
+@@ -121,6 +128,7 @@
+ #include "gui/instruments/ReadingSource.h"
+ #include "gui/meters/MeterPoller.h"
+ #include "gui/styles/WorkspacePreview.h"
++#include "gui/SpectrumWidget.h"
+ #include "gui/widgets/BandwidthFilterPane.h"
+ #include "models/MainPowerMeter.h"
+ #include "models/RadioModel.h"
+@@ -523,6 +531,135 @@ private slots:
          QCOMPARE(AmateurBands::containing(14225000.0).name, QStringLiteral("20 m"));
      }
  
@@ -8104,10 +8520,63 @@ index 392e76400..cca1cf5eb 100644
 +        QVERIFY(pane.displayedTraceForTest().isEmpty());
 +    }
 +
++    void filterFallsBackToVisiblePanAndRecoversDetail()
++    {
++        RadioModel model;
++        model.addSlice();
++        SliceModel* slice = model.slices().at(0);
++        slice->setFrequency(7160000);
++        SpectrumWidget pan;
++        pan.setFrequencyRange(7159000, 10000);
++        QVector<float> pixels(1000, -120);
++        pixels[600] = -65; // At the VFO, with the rightmost 1 kHz off screen.
++        pan.setRenderedPixelsForTest(pixels);
++        LongpathContent::Sources sources;
++        sources.radio = &model;
++        sources.sliceForContext = [slice](const QJsonObject&) { return slice; };
++        sources.spectrumForSlice = [&pan](SliceModel*) { return &pan; };
++        ContainerContentRegistry registry;
++        LongpathContent::registerAll(registry, sources);
++        const ContentEntry entry = registry.makeEntry(QString::fromLatin1(LongpathContent::kFilterType));
++        QWidget parent;
++        std::unique_ptr<QWidget> widget(registry.createWidget(entry, &parent));
++        auto* pane = qobject_cast<BandwidthFilterPane*>(widget.get());
++        QVERIFY(pane);
++        parent.show();
++        QVERIFY(QTest::qWaitForWindowExposed(&parent));
++        const QVector<float> bins(1024, -98);
++        pane->setMiniTrace(bins, 7160000, 20000);
++        QVERIFY(pane->hasMiniTrace());
++        pane->setMiniTrace({}, 0, 0);
++        QTRY_VERIFY_WITH_TIMEOUT(!pane->traceForTest().isEmpty(), 500);
++        const auto& trace = pane->traceForTest();
++        QCOMPARE(*std::max_element(trace.cbegin(), trace.cend()), -65.0f);
++        // The pan already contains 900 samples across the visible 9 kHz.
++        // Do not decimate this to the old 58-point fallback on a narrow dock.
++        QVERIFY(trace.size() >= 300);
++        QTRY_VERIFY(pane->movingForTest());
++        const QVector<float> fallback = trace;
++        pane->setMiniTrace({}, 0, 0);
++        QCOMPARE(trace, fallback);
++        pan.setFrequencyRange(7161000, 10000);
++        pixels.fill(-113.0f);
++        pan.setRenderedPixelsForTest(pixels);
++        QTRY_COMPARE(trace, QVector<float>(fallback.size(), -113.0f));
++        pane->setMiniTrace(bins, 7160000, 20000);
++        QVERIFY(pane->hasMiniTrace());
++        QCOMPARE(pane->traceForTest(), QVector<float>(512, -98));
++        QTRY_VERIFY_WITH_TIMEOUT(!pane->hasMiniTrace() && !trace.isEmpty(), 2000);
++        pan.setFrequencyRange(7180000, 10000);
++        pan.setRenderedPixelsForTest(pixels);
++        QTRY_VERIFY(trace.isEmpty());
++        pane->setMiniTrace(bins, 7160000, 20000);
++        QCOMPARE(pane->traceForTest(), QVector<float>(512, -98));
++    }
++
      void bandwidthFilterPaneSizes()
      {
          BandwidthFilterPane pane;
-@@ -554,6 +633,63 @@ private slots:
+@@ -554,6 +691,63 @@ private slots:
          auto* pane = qobject_cast<BandwidthFilterPane*>(widget.get());
          QVERIFY(pane);
  
@@ -8610,6 +9079,32 @@ index 8c915c683..0ac9c2ede 100644
          QCOMPARE(poller.cachedReading({}, MeterBinding::TxPower).value(), 1236.0);
          QCOMPARE(poller.cachedReading({}, MeterBinding::TxSwr).value(), 1.12);
          radio.setPowerReadings(98.0, 4.0, 1.4);
+diff --git a/tests/tst_master_mixer.cpp b/tests/tst_master_mixer.cpp
+index 835a7929e..d04233476 100644
+--- a/tests/tst_master_mixer.cpp
++++ b/tests/tst_master_mixer.cpp
+@@ -606,6 +606,21 @@ private slots:
+         QCOMPARE(out[1], 0.4f);
+     }
+ 
++    void reannouncingActiveSliceKeepsAdmittedAudio() {
++        MasterMixer mix;
++        mix.setRampFrames(1);
++        mix.setSlewUpFrames(0);
++        mix.setSliceGain(1, 1.0f, 0.0f);
++        mix.setSliceStreaming(1, true);
++        const std::array<float, 2> sample = {0.7f, 0.7f};
++        std::array<float, 2> out{};
++        mix.accumulate(1, sample.data(), 1);
++        mix.setDrainAdmissionHookForTest([&] { mix.setSliceStreaming(1, true); });
++        QCOMPARE(mix.tryDrain(out.data(), 1), 1);
++        QCOMPARE(out[0], sample[0]);
++        QCOMPARE(out[1], sample[1]);
++    }
++
+     void withdrawalDuringAdmittedDrainInvalidatesTheResult() {
+         MasterMixer mix;
+         mix.setRampFrames(1);
 diff --git a/tests/tst_media_replace.cpp b/tests/tst_media_replace.cpp
 index c9f0a597f..16dc36e9c 100644
 --- a/tests/tst_media_replace.cpp
@@ -10422,6 +10917,54 @@ index 8ffe91d40..b02034a68 100644
      // None keys: every receive button clicked, several times, leaves the
      // radio on receive.
      void noneKeys()
+diff --git a/tests/tst_other_button_ids.cpp b/tests/tst_other_button_ids.cpp
+index 705ad14c8..d934c60c9 100644
+--- a/tests/tst_other_button_ids.cpp
++++ b/tests/tst_other_button_ids.cpp
+@@ -245,11 +245,42 @@ private slots:
+             QCOMPARE(shownIds(*item), QList<int>{int(control.buttonId)});
+             QVERIFY(isSingleContainerControl(item.get()));
+             QCOMPARE(item->columns(), 1);
++            // A button newer than the old 32-bit record (Lock) has no bit there.
+             const int old = OtherButtonCatalog::buttonIdToLegacy(control.buttonId);
+-            QCOMPARE(item->visibleBits(), 1u << old);
++            QCOMPARE(item->visibleBits(), old >= 0 ? 1u << old : 0u);
+         }
+     }
+ 
++    void frequencyLockControlIsThePadlock()
++    {
++        ContainerContentRegistry registry;
++        auto item = fromRegistry(registry, registry.makeEntry(QStringLiteral("control.lock")));
++        QVERIFY(item);
++        QVERIFY(isSingleContainerControl(item.get()));
++        // Its own sizes: square, narrowing to about the padlock.
++        QVERIFY(isFrequencyLockControl(item.get()));
++        QCOMPARE(containerStackButtonSize(item.get()), frequencyLockControlSize());
++        QCOMPARE(containerStackButtonMinimum(item.get()), frequencyLockControlMinimum());
++        QCOMPARE(singleContainerControlMinimum(item.get()), frequencyLockControlMinimum());
++        auto mox = fromRegistry(registry, registry.makeEntry(QStringLiteral("control.mox")));
++        QVERIFY(!isFrequencyLockControl(mox.get()));
++        QCOMPARE(singleContainerControlMinimum(mox.get()), singleContainerControlMinimum());
++        const int index = int(item->buttonMap().indexOf(short(OtherButtonItem::ButtonId::LockA)));
++        QVERIFY(index >= 0);
++        // Unlocked: the open padlock on the normal fill.
++        item->button(index).on = false;
++        QCOMPARE(item->buttonIconName(index), QStringLiteral("unlock"));
++        QVERIFY(!item->buttonIconGlow(index).isValid());
++        // Locked: the closed padlock on the highlight.
++        item->button(index).on = true;
++        QCOMPARE(item->buttonIconName(index), QStringLiteral("lock"));
++        QVERIFY(item->buttonIconGlow(index).isValid());
++        // In a grid of several buttons Lock keeps its caption.
++        item->setProperty("containerSingleControl", false);
++        QVERIFY(item->buttonIconName(index).isEmpty());
++        QVERIFY(!item->buttonIconGlow(index).isValid());
++    }
++
+     // ── Saving ──────────────────────────────────────────────────────────
+ 
+     void everyGroupAndTheOrderSurviveASave()
 diff --git a/tests/tst_other_button_reorder.cpp b/tests/tst_other_button_reorder.cpp
 index c8c7df4fe..69d8894f2 100644
 --- a/tests/tst_other_button_reorder.cpp
@@ -10580,6 +11123,49 @@ index 3344f370c..a716bce31 100644
 +
  QTEST_GUILESS_MAIN(TestPaTelemetryScaling)
  #include "tst_pa_telemetry_scaling.moc"
+diff --git a/tests/tst_pa_values_page.cpp b/tests/tst_pa_values_page.cpp
+index dc87a9f56..e25b8f1da 100644
+--- a/tests/tst_pa_values_page.cpp
++++ b/tests/tst_pa_values_page.cpp
+@@ -79,6 +79,21 @@ private slots:
+     void pa_temperature_updates_on_signal();
+     void adc_label_updates_on_paTelemetryUpdated();
+     void supply_volts_updates_on_signal();
++    void supplyAndDrainHaveIndependentExtrema()
++    {
++        RadioModel model(RadioModel::Role::Remote);
++        PaValuesPage page(&model);
++        RadioModel::PaReadings readings;
++        readings.supplyVolts = 13.4;
++        model.applyCorePaReadings(readings);
++        QCOMPARE(page.supplyVoltsTextForTest(), QStringLiteral("13.4 V"));
++        readings.paVolts = 48.0;
++        model.applyCorePaReadings(readings);
++        QCOMPARE(page.supplyVoltsTextForTest(), QStringLiteral("48.0 V"));
++        readings.paVolts.reset();
++        model.applyCorePaReadings(readings);
++        QCOMPARE(page.supplyVoltsTextForTest(), QStringLiteral("13.4 V"));
++    }
+     void adc_overload_label_shows_yes_on_adcOverflow();
+     void null_model_constructs_safely();
+ };
+@@ -91,10 +106,13 @@ void TstPaValuesPage::page_constructs_with_metric_labels()
+     RadioModel model;
+     PaValuesPage page(&model);
+ 
+-    const auto labels = page.findChildren<MetricLabel*>();
+-    QVERIFY2(labels.size() >= 8,
++    int labelCount = 0;
++    for (const QWidget* child : page.findChildren<QWidget*>()) {
++        if (child->inherits("NereusSDR::MetricLabel")) { ++labelCount; }
++    }
++    QVERIFY2(labelCount >= 8,
+              qPrintable(QStringLiteral("expected at least 8 MetricLabel children, got %1")
+-                            .arg(labels.size())));
++                            .arg(labelCount)));
+ }
+ 
+ // ---------------------------------------------------------------------------
 diff --git a/tests/tst_painted_texture_widget.cpp b/tests/tst_painted_texture_widget.cpp
 index bee77964a..a2e2859eb 100644
 --- a/tests/tst_painted_texture_widget.cpp
@@ -10689,7 +11275,7 @@ index bee77964a..a2e2859eb 100644
  QTEST_MAIN(TstPaintedTextureWidget)
  #include "tst_painted_texture_widget.moc"
 diff --git a/tests/tst_pan_actions_per_pan.cpp b/tests/tst_pan_actions_per_pan.cpp
-index 5460e859c..8e39cf96e 100644
+index 5460e859c..67f60b745 100644
 --- a/tests/tst_pan_actions_per_pan.cpp
 +++ b/tests/tst_pan_actions_per_pan.cpp
 @@ -95,6 +95,7 @@
@@ -10743,7 +11329,7 @@ index 5460e859c..8e39cf96e 100644
      // A left-click on a spot: the widget tunes the pan's slice, and the
      // slice takes the spot's mode (AetherSDR's spot click), on that pan only.
      void spotClickSetsItsOwnPansSliceMode()
-@@ -1230,11 +1267,135 @@ private slots:
+@@ -1230,11 +1267,163 @@ private slots:
          QCOMPARE(dspModeForSpot(spot), std::optional<DSPMode>(DSPMode::RADE_U));
      }
  
@@ -10875,6 +11461,34 @@ index 5460e859c..8e39cf96e 100644
 +        sw->zoomToBand();
 +        emit sw->frequencyClicked(14'351'000);
 +        QTRY_COMPARE(core->frequency(), 14'351'000.0);
++    }
++
++    void remoteStartupRestoresBandZoomWithoutLocalStream()
++    {
++        // Use the mirror's initial frequency so no band crossing can
++        // restore B independently of the connection-time restore (#891).
++        AppSettings::instance().setValue(QStringLiteral("Pan/pan-0/BandZoom/20m"),
++                                         QStringLiteral("True"));
++        RemoteWindowHarness h;
++        SliceModel* core = h.station().sliceById(0);
++        QVERIFY(core);
++        core->setFrequency(14'225'000);
++        QVERIFY(h.start());
++        const QString id = QStringLiteral("pan-0");
++        SpectrumWidget* sw = h.panSpectrum(id);
++        QVERIFY(sw);
++        QCOMPARE(sw->zoomPreset(), SpectrumWidget::ZoomPreset::None);
++        QSignalSpy preferences(sw, &SpectrumWidget::bandZoomPreferenceChanged);
++        h.startStartupConnection();
++        QTRY_VERIFY(h.client()->stationLinkReady());
++        QTRY_VERIFY(sliceOnPan(h.window(), id));
++        SliceModel* mirror = sliceOnPan(h.window(), id);
++        QCOMPARE(h.remoteModel()->streamSampleRateHz(mirror->streamIndex()), 0);
++        QTRY_COMPARE(sw->zoomPreset(), SpectrumWidget::ZoomPreset::Band);
++        QCOMPARE(preferences.count(), 0);
++        QCOMPARE(core->frequency(), 14'225'000.0);
++        emit sw->frequencyClicked(14'351'000);
++        QCOMPARE(mirror->frequency(), 14'350'000.0);
 +    }
  };
  
@@ -13987,6 +14601,166 @@ index bd7477a28..111acdc0b 100644
  }
  
  #include "tst_remote_media_controller.moc"
+diff --git a/tests/tst_remote_meter_poller.cpp b/tests/tst_remote_meter_poller.cpp
+index dbdf3833e..b0ba68a19 100644
+--- a/tests/tst_remote_meter_poller.cpp
++++ b/tests/tst_remote_meter_poller.cpp
+@@ -1,5 +1,6 @@
+ // no-port-check: NereusSDR-original remote meter wiring regressions.
+ // Modification history (NereusSDR):
++//   2026-12-16: J.J. Boyd (KG4VCF) with OpenAI Codex. Separate dial and station power ranges.
+ //   2026-09-25: iPhone app plan Task 39 (D14, R-IOS-13): a remote window's
+ //               transmit meters from the Core's `txState`, and the ones it
+ //               does not send shown disabled with the reason. J.J. Boyd
+@@ -28,6 +29,7 @@
+ #include "gui/SMeterWidget.h"
+ #include "gui/meters/MeterPoller.h"
+ #include "gui/meters/MeterWidget.h"
++#include "gui/meters/PowerMeterReference.h"
+ #include "gui/meters/MeterItem.h"
+ #include "core/StepAttenuatorController.h"
+ #include "core/session/TransmitStateFacade.h"
+@@ -44,6 +46,13 @@ using namespace NereusSDR;
+ class TestRemoteMeterPoller : public QObject {
+     Q_OBJECT
+ private slots:
++    void redPitayaDialDoesNotChangeTheStationRating()
++    {
++        QCOMPARE(meterReferenceWattsFor(HPSDRModel::REDPITAYA), 200);
++        QCOMPARE(paMaxWattsFor(HPSDRModel::REDPITAYA), 10);
++        QCOMPARE(meterReferenceWattsFor(HPSDRModel::ANAN_G2E), paMaxWattsFor(HPSDRModel::ANAN_G2E));
++    }
++
+     // A bar such as MIC shows the peak as its main value and the average
+     // beside it. From a Core at txReadingsVersion 3 the peak is disabled
+     // with the reason and the average reads; at 4 each reads its own value.
+@@ -95,45 +104,67 @@ private slots:
+         QCOMPARE(peak->value(), -400.0);
+         QCOMPARE(average->value(), -12.0);
+     }
++    void ananScalesFollowManualDiyModelSelection()
++    {
++        using Support = MeterItem::BindingSupport;
++        RadioModel model;
++        model.setBoardForTest(HPSDRHW::Hermes);
++        RadioInfo info;
++        info.boardType = HPSDRHW::Hermes;
++        model.setLastRadioInfoForTest(info);
++        model.setConnectionStateForTest(ConnectionState::Connected);
++
++        MeterPoller poller;
++        poller.setPaReadingsModel(&model);
++        QCOMPARE(int(poller.bindingSupport(MeterBinding::HwVolts)), int(Support::Unsupported));
++        QCOMPARE(int(poller.bindingSupport(MeterBinding::HwAmps)), int(Support::Unsupported));
++
++        info.modelOverride = HPSDRModel::HERMES;
++        model.setLastRadioInfoForTest(info);
++        QVERIFY(QMetaObject::invokeMethod(&poller, "poll", Qt::DirectConnection));
++        QCOMPARE(int(poller.bindingSupport(MeterBinding::HwVolts)), int(Support::Supported));
++        QCOMPARE(int(poller.bindingSupport(MeterBinding::HwAmps)), int(Support::Supported));
++    }
++
+     void ananSupportFollowsResolvedRemoteProvider() {
+         using Support=MeterItem::BindingSupport;
+         RadioModel model(RadioModel::Role::Remote); MeterPoller poller; bool ready=false;
+         poller.setRemoteRadioModel(&model,[&]{return ready;}); poller.setPaReadingsModel(&model);
+         poller.setRemoteTxStageReadingsAvailable([&]{return model.stationTxReadingsVersion()>=3;});
+         MeterWidget live; auto* face=new AnanMultiMeterItem(&live); live.addItem(face); poller.addTarget(&live);
+-        QCOMPARE(face->bindingSupport(201),Support::Unknown);
++        QCOMPARE(int(face->bindingSupport(201)), int(Support::Unknown));
+         StationCapabilities caps; caps.radioConnected=true; caps.board=HPSDRHW::Saturn; caps.hpsdrModel=HPSDRModel::ANAN_G2;
+         caps.macAddress="AA:BB:CC:DD:EE:01"; caps.txReadingsVersion=1; ready=true; model.applyStationCapabilities(caps);
+         QVERIFY(model.addSliceWithStationId(7)>=0); model.activeSlice()->setSignalAverageDbm(-85);
+         poller.setRadioStatus(&model.radioStatus());
+         QMetaObject::invokeMethod(&poller,"poll",Qt::DirectConnection);
+-        QCOMPARE(face->bindingSupport(201),Support::Supported); QCOMPARE(face->bindingSupport(109),Support::Unsupported);
+-        QCOMPARE(face->bindingSupport(110),Support::Unsupported); QVERIFY(!face->channelHasReading(2));
++        QCOMPARE(int(face->bindingSupport(201)), int(Support::Supported)); QCOMPARE(int(face->bindingSupport(109)), int(Support::Unsupported));
++        QCOMPARE(int(face->bindingSupport(110)), int(Support::Unsupported)); QVERIFY(!face->channelHasReading(2));
+         RadioModel::PaReadings readings; readings.paCurrentAmps=0; readings.paVolts=13.8; model.applyCorePaReadings(readings);
+         QMetaObject::invokeMethod(&poller,"poll",Qt::DirectConnection); live.advanceMeters(100); QVERIFY(face->channelHasReading(2));
+-        QCOMPARE(face->bindingSupport(1),Support::Supported); QCOMPARE(face->bindingSupport(200),Support::Supported);
++        QCOMPARE(int(face->bindingSupport(1)), int(Support::Supported)); QCOMPARE(int(face->bindingSupport(200)), int(Support::Supported));
+         QVERIFY(face->channelHasReading(0)); QVERIFY(face->channelHasReading(1)); QVERIFY(face->channelVisible(0));
+         live.resetForTxTransition(true); model.radioStatus().setPowerReadings(70,1,1.6); live.advanceMeters(200);
+-        QCOMPARE(face->bindingSupport(100),Support::Supported); QCOMPARE(face->bindingSupport(102),Support::Supported);
++        QCOMPARE(int(face->bindingSupport(100)), int(Support::Supported)); QCOMPARE(int(face->bindingSupport(102)), int(Support::Supported));
+         QVERIFY(face->channelHasReading(3)); QVERIFY(face->channelHasReading(4)); QVERIFY(face->channelVisible(3)); QVERIFY(!face->channelVisible(0));
+         const QString saved=face->serialize(); MeterWidget preview; auto* copy=new AnanMultiMeterItem(&preview); preview.addItem(copy);
+-        poller.replayReadings(&preview,{}); preview.advanceMeters(100); QCOMPARE(copy->bindingSupport(201),Support::Supported);
++        poller.replayReadings(&preview,{}); preview.advanceMeters(100); QCOMPARE(int(copy->bindingSupport(201)), int(Support::Supported));
+         caps.txReadingsVersion=3; model.applyStationCapabilities(caps); QMetaObject::invokeMethod(&poller,"poll",Qt::DirectConnection);
+-        QCOMPARE(face->bindingSupport(109),Support::Supported); QVERIFY(!face->channelHasReading(5));
++        QCOMPARE(int(face->bindingSupport(109)), int(Support::Supported)); QVERIFY(!face->channelHasReading(5));
+         // Missing samples on this same known sensor are not hardware incapability.
+         readings.paCurrentAmps.reset(); model.applyCorePaReadings(readings); ready=false;
+-        QMetaObject::invokeMethod(&poller,"poll",Qt::DirectConnection); QVERIFY(!face->channelHasReading(2)); QCOMPARE(face->bindingSupport(201),Support::Supported);
++        QMetaObject::invokeMethod(&poller,"poll",Qt::DirectConnection); QVERIFY(!face->channelHasReading(2)); QCOMPARE(int(face->bindingSupport(201)), int(Support::Supported));
+         // A different, explicitly unsupported board must not inherit old support or samples.
+         caps.board=HPSDRHW::Hermes; caps.hpsdrModel=HPSDRModel::HERMES; caps.macAddress="AA:BB:CC:DD:EE:02"; ready=true;
+         const HardwareProfile unsupported=profileForStation(caps.board,caps.hpsdrModel);
+         QCOMPARE(unsupported.effectiveBoard,HPSDRHW::Hermes); QCOMPARE(unsupported.model,HPSDRModel::HERMES);
+         QVERIFY(unsupported.caps); QVERIFY(!unsupported.caps->hasPaAmpsTelemetry); QVERIFY(!unsupported.caps->hasPaVoltsTelemetry);
+         model.applyStationCapabilities(caps); QMetaObject::invokeMethod(&poller,"poll",Qt::DirectConnection);
+-        QCOMPARE(face->bindingSupport(201),Support::Unsupported); QVERIFY(!face->channelHasReading(2));
+-        poller.copyCachedReadings(&preview,{}); QCOMPARE(copy->bindingSupport(201),Support::Unsupported); QVERIFY(!copy->channelHasReading(2));
++        QCOMPARE(int(face->bindingSupport(201)), int(Support::Unsupported)); QVERIFY(!face->channelHasReading(2));
++        poller.copyCachedReadings(&preview,{}); QCOMPARE(int(copy->bindingSupport(201)), int(Support::Unsupported)); QVERIFY(!copy->channelHasReading(2));
+         QCOMPARE(face->serialize(),saved);
+         caps.board=HPSDRHW::Unknown; caps.macAddress.clear(); model.applyStationCapabilities(caps);
+-        QMetaObject::invokeMethod(&poller,"poll",Qt::DirectConnection); QCOMPARE(face->bindingSupport(201),Support::Unknown);
++        QMetaObject::invokeMethod(&poller,"poll",Qt::DirectConnection); QCOMPARE(int(face->bindingSupport(201)), int(Support::Unknown));
+     }
+     // R-R3-46 fix wave: the Core adds its own calibration (its attenuator,
+     // preamp and meter offset) to the S-meter readings and the spectrum
+diff --git a/tests/tst_remote_pa_pages.cpp b/tests/tst_remote_pa_pages.cpp
+index 222d369a0..b5d922503 100644
+--- a/tests/tst_remote_pa_pages.cpp
++++ b/tests/tst_remote_pa_pages.cpp
+@@ -8,6 +8,7 @@
+ // tst_remote_transmit_setup_pages does. No audio device is opened.
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-16  J.J. Boyd (KG4VCF) with OpenAI Codex. Check remote DC voltage priority and fallback (#893).
+ //   2026-09-27  J.J. Boyd / KG4VCF  Task 24: remote Settings Validation
+ //                                    gate reasons. AI-assisted via Codex.
+ //   2026-09-25  J.J. Boyd / KG4VCF  R-R3-46 / R-R3-49 / R-R3-32 (parity
+@@ -678,7 +679,10 @@ void TstRemotePaPages::remotePaReadingsShowOnRadioStatusPaValuesAndMeters()
+     QCOMPARE(voltage->toolTip(), QStringLiteral("From the Core"));
+     QVERIFY(labelWithText(QStringLiteral("1.5 A")));
+     QCOMPARE(values.paCurrentTextForTest(), QStringLiteral("1.50 A"));
+-    QCOMPARE(values.supplyVoltsTextForTest(), QStringLiteral("12.1 V"));
++    // #893: DC Voltage follows the PA row when both sensors report.
++    // The underlying supply reading stays independent.
++    QCOMPARE(s.window.paReadings().supplyVolts, std::optional<double>(12.1));
++    QCOMPARE(values.supplyVoltsTextForTest(), QStringLiteral("13.8 V"));
+     QVERIFY(values.paTempTextForTest().contains(QStringLiteral("38.0")));
+     // Parity Task 33: the Core's transmit readings (txReadingsVersion 1),
+     // its raw forward reading before any sample.
+@@ -688,11 +692,23 @@ void TstRemotePaPages::remotePaReadingsShowOnRadioStatusPaValuesAndMeters()
+     QCOMPARE(amps->value(), 1.5);
+     QCOMPARE(temperature->value(), 38.0);
+ 
++    // DC Voltage can fall back to the supply without inheriting the
++    // previous drain extrema. A new PA sample takes precedence again.
++    auto supplyOnly = paSample(2);
++    supplyOnly.radio.paVolts.reset();
++    QVERIFY(s.server->sendTelemetry(supplyOnly, s.server->sessionEpoch()));
++    QTRY_VERIFY(!s.window.paReadings().paVolts);
++    QCOMPARE(values.supplyVoltsTextForTest(), QStringLiteral("12.1 V"));
++    QVERIFY(s.server->sendTelemetry(paSample(3), s.server->sessionEpoch()));
++    QTRY_COMPARE(s.window.paReadings().paVolts, std::optional<double>(13.8));
++    QCOMPARE(values.supplyVoltsTextForTest(), QStringLiteral("13.8 V"));
++
+     // Stale: unavailable again.
+     now += 4000;
+     telemetry.sampleNow();
+     QTRY_VERIFY(!s.window.paReadings().paVolts);
+     QVERIFY(!labelWithText(QStringLiteral("13.8 V")));
++    QCOMPARE(values.supplyVoltsTextForTest(), QStringLiteral("Unavailable"));
+     QCOMPARE(values.paCurrentTextForTest(), QStringLiteral("Unavailable"));
+     tick();
+     QVERIFY(isNoMeterReading(volts->value()));
 diff --git a/tests/tst_remote_peripherals.cpp b/tests/tst_remote_peripherals.cpp
 index 3890aafbe..03568d82c 100644
 --- a/tests/tst_remote_peripherals.cpp
@@ -14364,19 +15138,188 @@ index b90316991..824e43d79 100644
      QCOMPARE(contents.size(), 3);
      QCOMPARE(contents.at(1).typeId, QStringLiteral("applet:roundtable"));
      QCOMPARE(contents.at(2).typeId, QStringLiteral("applet:roundtable_controls"));
-diff --git a/tests/tst_roundtable_frequency_peek.cpp b/tests/tst_roundtable_frequency_peek.cpp
-index f4ce72ac0..af3da4f5f 100644
---- a/tests/tst_roundtable_frequency_peek.cpp
-+++ b/tests/tst_roundtable_frequency_peek.cpp
-@@ -13,6 +13,19 @@
+diff --git a/tests/tst_roundtable_desktop_flow.cpp b/tests/tst_roundtable_desktop_flow.cpp
+index 74a8548dc..b3b302459 100644
+--- a/tests/tst_roundtable_desktop_flow.cpp
++++ b/tests/tst_roundtable_desktop_flow.cpp
+@@ -32,6 +32,13 @@
  //
  // =================================================================
  // Modification history (NereusSDR):
++//   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
++//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
++//   2026-12-16: Someone's message lights the inspector's Messages with the
++//               chat window open and with it minimized; a click in the window
++//               puts the light out, and Messages brings a minimized window back
++//               and puts it out. Brian Sutton (W4KZO), AI-assisted via Claude
++//               Code / Opus 5.5.
+ //   2026-12-02: The pan without the active slice is put on screen before
+ //               it is narrowed: a hidden pan takes no resize until shown, so
+ //               the narrowing moved nothing. J.J. Boyd (KG4VCF), AI-assisted
+@@ -126,6 +133,7 @@
+ #include "gui/SpectrumWidget.h"
+ #include "gui/applets/AppletVisibilityController.h"
+ #include "gui/applets/RoundtableApplet.h"
++#include "gui/roundtable/RoundtableChatWindow.h"
+ #include "gui/roundtable/RoundtableFirstRunDialog.h"
+ #include "gui/roundtable/RoundtableFrequencyPeek.h"
+ #include "gui/roundtable/RoundtablePanel.h"
+@@ -1649,33 +1657,68 @@ private slots:
+         slice->setFrequency(14200000);
+         settle();
+ 
+-        // ── Messages: the applet reads this frequency, read only ──
++        // ── Messages: a chat window for this frequency, read only. The inspector stays. ──
+         QVERIFY(clickHit(viewed));
+         button("roundtablePeekMessages")->click();
+         settle();
+-        QVERIFY(applet->isVisible());
++        QVERIFY(!applet->isVisible());
+         QVERIFY(open());
+         QCOMPARE(panel->roomId(), viewed);
+-        auto* box = visibleChild<QPlainTextEdit>(panel, QStringLiteral("roundtableBox"));
++        QVERIFY(panel->isChatDetached());
++        auto* chat = p.window()->findChild<RoundtableChatWindow*>();
++        QVERIFY(chat != nullptr && chat->isVisible());
++        QVERIFY(chat->windowFlags().testFlag(Qt::WindowMinimizeButtonHint));
++        QVERIFY(chat->windowFlags().testFlag(Qt::WindowMaximizeButtonHint));
++        QVERIFY(button("roundtablePeekMessages")->isChecked());
++        QVERIFY(visibleChild<QWidget>(chat, QStringLiteral("roundtableHeader")) == nullptr);
++        QVERIFY(visibleChild<QWidget>(chat, QStringLiteral("roundtableReadings")) == nullptr);
++        QVERIFY(visibleChild<QWidget>(chat, QStringLiteral("roundtableEarlier")) == nullptr);
++        QVERIFY(visibleChild<QWidget>(chat, QStringLiteral("roundtableTalker")) == nullptr);
++        QVERIFY(visibleChild<QWidget>(chat, QStringLiteral("roundtableReadBar")) == nullptr);
++        auto* box = visibleChild<QPlainTextEdit>(chat, QStringLiteral("roundtableBox"));
+         QVERIFY(box != nullptr);
+         QVERIFY(!box->isEnabled());
++        QVERIFY(visibleChild<QWidget>(chat, QStringLiteral("roundtableMessages")) != nullptr);
+         QCOMPARE(std::llround(slice->frequency()), 14200000LL);
+-        // Closing the view leaves the applet reading, until Back to my slice.
+-        button("roundtablePeekClose")->click();
+-        QVERIFY(!open());
+-        QCOMPARE(panel->roomId(), viewed);
+-        auto* back = visibleChild<QPushButton>(panel, QStringLiteral("roundtableBackBtn"));
+-        QVERIFY(back != nullptr);
+-        back->click();
+-        QVERIFY(!panel->isReading());
+-        // Back to my slice with the view still open ends the view too.
+-        QVERIFY(clickHit(viewed));
++        // Open on screen is not being read: someone's message lights Messages.
++        const auto said = [&](int id) {
++            return QJsonObject{{"id", id}, {"ref", talker.value("ref")}, {"callsign", talker.value("callsign")},
++                               {"nth", 1}, {"t", g_now}, {"state", "shown"},
++                               {"text", QStringLiteral("anyone around? %1").arg(id)}};
++        };
++        QJsonObject withMessages = view;
++        withMessages.insert("messages", QJsonArray{said(501)});
++        model->applyRoom(withMessages);
++        QTRY_VERIFY_WITH_TIMEOUT(peek()->messagesUnread(), kWaitMs);
++        // A click in the chat window: it has been read.
++        QTest::mouseClick(visibleChild<QWidget>(chat, QStringLiteral("roundtableMessages")), Qt::LeftButton);
++        QVERIFY(!peek()->messagesUnread());
++        // Minimized, the same.
++        chat->showMinimized();
++        settle();
++        QVERIFY(applet->isChatOpen());
++        withMessages.insert("messages", QJsonArray{said(501), said(502)});
++        model->applyRoom(withMessages);
++        QTRY_VERIFY_WITH_TIMEOUT(peek()->messagesUnread(), kWaitMs);
++        // Messages brings the window back and the light goes out.
+         button("roundtablePeekMessages")->click();
+         settle();
+-        back = visibleChild<QPushButton>(panel, QStringLiteral("roundtableBackBtn"));
+-        QVERIFY(back != nullptr);
+-        back->click();
++        QVERIFY(!peek()->messagesUnread());
++        QVERIFY(chat->isVisible());
++        QVERIFY(!(chat->windowState() & Qt::WindowMinimized));
++        QVERIFY(button("roundtablePeekMessages")->isChecked());
++        // The same button closes the chat. The inspector stays, and still reads.
++        button("roundtablePeekMessages")->click();
++        settle();
++        QVERIFY(open());
++        QVERIFY(!chat->isVisible());
++        QVERIFY(!panel->isChatDetached());
++        QVERIFY(!button("roundtablePeekMessages")->isChecked());
++        QCOMPARE(panel->roomId(), viewed);
++        // Closing the inspector ends that read.
++        button("roundtablePeekClose")->click();
+         QVERIFY(!open());
++        QVERIFY(!panel->isReading());
+         hideApplet();
+ 
+         // ── A refused read: no view, a message, the slice alone ──
+@@ -1807,12 +1850,18 @@ private slots:
+         QCOMPARE(swapped.size(), 0);
+         QVERIFY(!applet->isVisible());
+         QVERIFY(!panel->isReading());
+-        // Messages is what opens your own room.
++        // Messages opens your own room's chat, and does not open the container.
+         button("roundtablePeekMessages")->click();
+         settle();
+-        QVERIFY(applet->isVisible());
++        QVERIFY(!applet->isVisible());
++        auto* ownChat = p.window()->findChild<RoundtableChatWindow*>();
++        QVERIFY(ownChat != nullptr && ownChat->isVisible());
++        QVERIFY(panel->isChatDetached());
+         QCOMPARE(panel->roomId(), mine);
+         QVERIFY(!panel->isReading());
++        button("roundtablePeekMessages")->click();
++        QVERIFY(!ownChat->isVisible());
++        QVERIFY(!panel->isChatDetached());
+         hideApplet();
+         ownFlag->roundtableLineButtonForTest()->click();
+         QVERIFY(!open());
+@@ -2307,7 +2356,7 @@ private slots:
+         QVERIFY(nothingMoved());
+         button("roundtablePeekClose")->click();
+ 
+-        // ── Messages from a tag's menu reads it in the panel and opens no inspector ──
++        // ── Messages from a tag's menu opens the chat and no inspector ──
+         QVERIFY(click(viewed, Qt::RightButton));
+         menu = shortMenu();
+         QVERIFY(menu != nullptr);
+@@ -2315,8 +2364,20 @@ private slots:
+         closeMenu(menu);
+         settle();
+         QVERIFY(!open());
++        auto* menuChat = window->findChild<RoundtableChatWindow*>();
++        QVERIFY(menuChat != nullptr && menuChat->isVisible());
++        QVERIFY(panel->isChatDetached());
+         QCOMPARE(panel->roomId(), viewed);
+-        panel->backToSlice();
++        // The same row again closes the chat and ends the read.
++        QVERIFY(click(viewed, Qt::RightButton));
++        menu = shortMenu();
++        QVERIFY(menu != nullptr);
++        menu->findChild<QAction*>(QStringLiteral("roundtableMenuMessages"))->trigger();
++        closeMenu(menu);
++        settle();
++        QVERIFY(!menuChat->isVisible());
++        QVERIFY(!panel->isReading());
++        QVERIFY(!panel->isChatDetached());
+         QVERIFY(nothingMoved());
+ 
+         // ── A fold lists in the inspector; a row opens that frequency; again closes ──
+diff --git a/tests/tst_roundtable_frequency_peek.cpp b/tests/tst_roundtable_frequency_peek.cpp
+index f4ce72ac0..805fa9e7e 100644
+--- a/tests/tst_roundtable_frequency_peek.cpp
++++ b/tests/tst_roundtable_frequency_peek.cpp
+@@ -13,6 +13,25 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
++//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 +//   2026-12-13: The corner grip zooms it as a whole, on a pan and on a canvas:
 +//               words, buttons and hit areas grow with its width, the size is
 +//               saved for each workspace, and a double-click on the grip puts
 +//               it back to 1x.
 +//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
++//   2026-12-15: Messages lights up in the chosen color while a message waits,
++//               follows a change of color, and goes out on a press, another
++//               frequency or a close. Brian Sutton (W4KZO), AI-assisted via
++//               Claude Code / Opus 5.5.
 +//   2026-12-09: On macOS, with only the widgets that ask made native (as
 +//               main.cpp sets it), the view on a canvas is a native window of
 +//               its own and the view on a pan is left as it was. Brian Sutton
@@ -14388,7 +15331,7 @@ index f4ce72ac0..af3da4f5f 100644
  //   2026-12-02: Review fixes: a drag cut short by a close leaves no drag behind,
  //               the head's buttons show the arrow, and a shrunk pan keeps a
  //               dragged inspector on it. J.J. Boyd (KG4VCF), AI-assisted via
-@@ -44,11 +57,13 @@
+@@ -44,11 +63,13 @@
  #include <QDir>
  #include <QPainter>
  #include <QPushButton>
@@ -14402,7 +15345,7 @@ index f4ce72ac0..af3da4f5f 100644
  #include "core/ConnectionState.h"
  #include "core/session/media/SpectrumEndpoint.h"
  #include "gui/SpectrumWidget.h"
-@@ -136,6 +151,49 @@ struct Pan {
+@@ -136,6 +157,49 @@ struct Pan {
      QPushButton* back() const { return peek->findChild<QPushButton*>(QStringLiteral("roundtablePeekBack")); }
  };
  
@@ -14452,7 +15395,7 @@ index f4ce72ac0..af3da4f5f 100644
  // Whether any pixel of `rect` is `color`.
  bool hasColor(const QImage& image, const QRect& rect, const QColor& color)
  {
-@@ -229,7 +287,556 @@ class TestRoundtableFrequencyPeek : public QObject {
+@@ -229,7 +293,610 @@ class TestRoundtableFrequencyPeek : public QObject {
  
  private slots:
      // A dragged spot is saved; no test leaves one for the next.
@@ -14547,6 +15490,7 @@ index f4ce72ac0..af3da4f5f 100644
 +    {
 +        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorPos"));
 +        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorCanvasPos"));
++        AppSettings::instance().remove(QStringLiteral("Roundtable/MessagesAlertColor"));
 +        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale"));
 +        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale/ws-pan"));
 +        AppSettings::instance().remove(QStringLiteral("Roundtable/InspectorScale/ws-canvas"));
@@ -14839,6 +15783,59 @@ index f4ce72ac0..af3da4f5f 100644
 +        QCOMPARE(canvas.peek->geometry().topLeft(), home);
 +    }
 +
++    // A message waiting lights Messages up in the chosen color, chat open or
++    // not; a change of color shows on the next refresh; a press, another
++    // frequency and a close each put it out.
++    void messagesLightsUpWhileAMessageWaits()
++    {
++        Pan pan;
++        pan.peek->setInspectorSpot(QRect(0, 330, 1100, 300), QRect(0, 0, 1200, 300), 100);
++        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
++        pan.peek->refresh(talker(), std::nullopt, false);
++        QVERIFY(!pan.peek->messagesUnread());
++        QVERIFY(!pan.messages()->styleSheet().contains(QStringLiteral("#e8a33d")));
++
++        // The default color, and the chat window being open does not matter.
++        pan.peek->setMessagesOpen(true);
++        pan.peek->setMessagesUnread(true);
++        QVERIFY(pan.peek->messagesUnread());
++        QVERIFY(pan.messages()->styleSheet().contains(QStringLiteral("background: #e8a33d")));
++        QCOMPARE(pan.messages()->toolTip(), QStringLiteral("New messages"));
++
++        pan.peek->setScale(1.5);
++        QVERIFY(pan.messages()->styleSheet().contains(QStringLiteral("font-size: 17px")));
++        QVERIFY(pan.messages()->styleSheet().contains(QStringLiteral("background: #e8a33d")));
++
++        // A color chosen in Setup while lit shows on the next refresh.
++        AppSettings::instance().setValue(QStringLiteral("Roundtable/MessagesAlertColor"), QStringLiteral("#20c060"));
++        QCOMPARE(RoundtableFrequencyPeek::messagesAlertColor(), QColor(0x20, 0xc0, 0x60));
++        pan.peek->refresh(talker(), std::nullopt, false);
++        QVERIFY(pan.messages()->styleSheet().contains(QStringLiteral("background: #20c060")));
++
++        // Pressed: seen.
++        pan.messages()->click();
++        QVERIFY(!pan.peek->messagesUnread());
++        QVERIFY(!pan.messages()->styleSheet().contains(QStringLiteral("#20c060")));
++        QCOMPARE(pan.messages()->toolTip(), QStringLiteral("Close messages"));
++        QVERIFY(pan.messages()->styleSheet().contains(QStringLiteral("font-size: 17px")));
++
++        // The same frequency shown again keeps it; another frequency puts it out.
++        pan.peek->setMessagesUnread(true);
++        pan.peek->showFor(kViewedHz, QStringLiteral("lsb"));
++        QVERIFY(pan.peek->messagesUnread());
++        pan.peek->showFor(kViewedHz + 3000, QStringLiteral("lsb"));
++        QVERIFY(!pan.peek->messagesUnread());
++
++        // A close puts it out.
++        pan.peek->setMessagesUnread(true);
++        pan.peek->closePeek();
++        QVERIFY(!pan.peek->messagesUnread());
++
++        // An unreadable color falls back to the default.
++        AppSettings::instance().setValue(QStringLiteral("Roundtable/MessagesAlertColor"), QStringLiteral("not a color"));
++        QCOMPARE(RoundtableFrequencyPeek::messagesAlertColor(), QColor(0xe8, 0xa3, 0x3d));
++    }
++
 +    // Given a canvas that does not hold the pan, or the pan itself, it is the
 +    // pan's child as ever.
 +    void onlyACanvasHoldingThePanTakesIt()
@@ -15010,7 +16007,7 @@ index f4ce72ac0..af3da4f5f 100644
  
      void theHeadDragsItAndAReopenKeepsTheSpot()
      {
-@@ -915,7 +1522,10 @@ private slots:
+@@ -915,7 +1582,10 @@ private slots:
          // Less above than below: it stays below, cut.
          pan.peek->setInspectorSpot(QRect(0, 330, 1100, 130), QRect(0, 0, 1200, 100), 608);
          QVERIFY(!pan.peek->upwardForTest());
@@ -15022,7 +16019,7 @@ index f4ce72ac0..af3da4f5f 100644
      }
  
      // D19: a short pan folds everyone not keyed before anything else gives way.
-@@ -1058,11 +1668,14 @@ private slots:
+@@ -1058,11 +1728,14 @@ private slots:
      {
          Pan pan;
          const QRect spot(4, 30, 1192, 120);
@@ -15038,7 +16035,7 @@ index f4ce72ac0..af3da4f5f 100644
          QVERIFY(pan.peek->rect().contains(pan.tune()->geometry()));
          QVERIFY(pan.peek->rect().contains(pan.messages()->geometry()));
          QVERIFY(pan.back()->geometry().bottom() < pan.tune()->geometry().top());
-@@ -1088,8 +1701,7 @@ private slots:
+@@ -1088,8 +1761,7 @@ private slots:
          view.card = longTalker();
          QImage image(300, 700, QImage::Format_ARGB32_Premultiplied);
          const RoundtableViewLayout layout = roundtableViewLayout(view, 300, false, &image);
@@ -15048,7 +16045,7 @@ index f4ce72ac0..af3da4f5f 100644
          const auto draw = [&](int scrollY, int bodyHeight) {
              QImage out(300, 700, QImage::Format_ARGB32_Premultiplied);
              out.fill(Qt::black);
-@@ -1098,8 +1710,16 @@ private slots:
+@@ -1098,8 +1770,16 @@ private slots:
              return out;
          };
          // The same words at the same place, with and without the fade over them.
@@ -15067,33 +16064,169 @@ index f4ce72ac0..af3da4f5f 100644
          // At the end nothing lies below: the last pixels are the words, undimmed.
          const int end = layout.body() - body;
 diff --git a/tests/tst_roundtable_panel.cpp b/tests/tst_roundtable_panel.cpp
-index c3e8beb1a..4e021037f 100644
+index c3e8beb1a..03e3f0bd3 100644
 --- a/tests/tst_roundtable_panel.cpp
 +++ b/tests/tst_roundtable_panel.cpp
-@@ -24,6 +24,10 @@
+@@ -24,6 +24,16 @@
  //
  // =================================================================
  // Modification history (NereusSDR):
++//   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
++//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
++//   2026-12-14 - Exercise the lone listener in Roundtable Live desk.
++//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 +//   2026-12-13 - Exercise the Live desk at the bench dock size.
 +//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
-+//   2026-12-13 - Fit the Roundtable history to a dedicated dock.
-+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
++//   2026-12-16: keyingLeavesTheChatWindowWhereItIs. Brian Sutton (W4KZO),
++//               AI-assisted via Claude Code / Opus 5.5.
++//   2026-12-16: theChatWindowZoomsItsMessages. Brian Sutton (W4KZO),
++//               AI-assisted via Claude Code / Opus 5.5.
  //   2026-11-26: aHiddenPanelRebuildsNothingOnTheClock. J.J. Boyd (KG4VCF),
  //               AI-assisted via Anthropic Claude Code.
  //   2026-10-30: Approved frequency-first Roundtable desktop surfaces.
-@@ -121,6 +125,8 @@
- #include "gui/applets/AppletPanelWidget.h"
- #include "gui/applets/ModMonitorApplet.h"
- #include "gui/applets/RoundtableApplet.h"
-+#include "gui/applets/RoundtableControlsApplet.h"
-+#include "gui/containers/ContainerContentHost.h"
- #include "gui/containers/ContainerArrangeController.h"
+@@ -98,6 +108,7 @@
+ #include <QScopeGuard>
+ #include <QScrollArea>
+ #include <QScrollBar>
++#include <QWheelEvent>
+ #include <QSet>
+ #include <QSignalSpy>
+ #include <QSplitter>
+@@ -125,6 +136,7 @@
  #include "gui/containers/ContainerContentRegistry.h"
  #include "gui/containers/ContainerManager.h"
-@@ -1011,6 +1017,185 @@ private slots:
+ #include "gui/containers/ContainerWorkspaceStore.h"
++#include "gui/roundtable/RoundtableChatWindow.h"
+ #include "gui/roundtable/RoundtablePanel.h"
+ #include "gui/roundtable/RoundtableWindow.h"
+ #include "gui/StyleConstants.h"
+@@ -585,6 +597,12 @@ private slots:
+         auto* box = child<QPlainTextEdit>(&panel, QStringLiteral("roundtableBox"));
+         QVERIFY(box);
+         box->setPlainText(QStringLiteral("original context draft"));
++        const QStringList beforeChat = p.link.calls;
++        RoundtableChatWindow chat;
++        chat.takePanel(&panel);
++        chat.releasePanel();
++        QCOMPARE(p.link.calls, beforeChat);
++        QCOMPARE(box->toPlainText(), QStringLiteral("original context draft"));
+         panel.setSliceContext(7185124, QStringLiteral("lsb"));
+         QCOMPARE(box->toPlainText(), QString());
+         panel.setSliceContext(7185123, QStringLiteral("lsb"));
+@@ -599,6 +617,27 @@ private slots:
+         QCOMPARE(box->toPlainText(), QStringLiteral("original context draft"));
+     }
+ 
++    void rapidTuningDefersOnlyEarlierTurns()
++    {
++        Posed p;
++        p.link.frequency = true;
++        p.model.applyRooms({{QStringLiteral("frequencyVersion"), 1}, {QStringLiteral("rooms"), p.model.rooms()}});
++        RoundtablePanel panel(&p.model);
++        panel.followSlice(2);
++        panel.setSliceContext(14230000, QStringLiteral("usb"));
++        auto* earlier = child<QWidget>(&panel, QStringLiteral("roundtableEarlier"));
++        QVERIFY(earlier);
++        panel.setSliceContext(14230100, QStringLiteral("usb"));
++        QVERIFY(!earlier->isHidden());
++        for (int hz = 14230200; hz <= 14232000; hz += 100) {
++            panel.setSliceContext(hz, QStringLiteral("usb"));
++            QCOMPARE(panel.roomId(), QStringLiteral("frequency:usb-%1").arg(hz));
++            QVERIFY(earlier->isHidden());
++        }
++        QTRY_VERIFY(!earlier->isHidden());
++        QCOMPARE(panel.roomId(), QStringLiteral("frequency:usb-14232000"));
++    }
++
+     void refusedAutomaticFrequencyReadWaitsForExplicitRetry()
+     {
+         Posed p;
+@@ -620,6 +659,37 @@ private slots:
+         QCOMPARE(p.link.calls.count(call), 2);
+     }
+ 
++    void identicalMessageSurvivesNearbyFrequencySteps()
++    {
++        Posed p;
++        p.link.frequency = true;
++        p.model.applyRooms({{"frequencyVersion", 1}, {"rooms", p.model.rooms()}});
++        QJsonObject msg = message(92, "a", "W4ABC", "held while tuning");
++        msg.insert("hz", 7185100);
++        msg.insert("family", "lsb");
++        for (const int hz : {7185100, 7185200, 7185300}) {
++            QJsonObject room = roomOf(QStringLiteral("lsb-%1").arg(hz), {}, {}, {msg});
++            room.insert("view", "frequency");
++            room.insert("hz", hz);
++            room.insert("family", "lsb");
++            p.model.applyRoom(room);
++        }
++        RoundtablePanel panel(&p.model);
++        panel.followSlice(0);
++        panel.setSliceContext(7185100, QStringLiteral("lsb"));
++        panel.show();
++        settle();
++        const QPointer<QFrame> row = child<QFrame>(&panel, "roundtableMessageRow");
++        QVERIFY(row);
++        for (const int hz : {7185200, 7185300}) {
++            panel.setSliceContext(hz, QStringLiteral("lsb"));
++            settle();
++            QVERIFY(row);
++            QCOMPARE(child<QFrame>(&panel, "roundtableMessageRow"), row.data());
++            QVERIFY(!row->property("retained").toBool());
++        }
++    }
++
+     void retainedHistoryUpdatesAfterTuningAndRejectsLateRestoration()
+     {
+         Posed p;
+@@ -1011,6 +1081,100 @@ private slots:
          QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(button));
      }
  
++    void deskIdentifiesLoneListenerReport()
++    {
++        Posed p;
++        p.link.frequency = true;
++        p.model.applyRooms({{"frequencyVersion", 1}, {"rooms", p.model.rooms()}});
++        QJsonObject reading{{"turn", 30}, {"dbm", -73}, {"t", g_now}, {"present", true}};
++        QJsonObject own = member("me", "KG4VCF", -1, reading, true);
++        QJsonObject view = roomOf(kRoom, {turn(30, "unknown", {}, g_now - 1000, QJsonValue::Null)},
++                                  {}, {}, {own});
++        view.insert("view", "frequency");
++        p.model.applyRoom(view);
++        RoundtablePanel panel(&p.model);
++        panel.followSlice(0);
++        panel.setSliceContext(7185000, QStringLiteral("lsb"));
++        panel.setCompactHistory(true);
++        panel.resize(416, 290);
++        panel.show();
++        settle();
++        const auto heading = [&panel] { return texts(&panel, QStringLiteral("roundtableReadingsTitle")); };
++        QCOMPARE(heading(), QStringList{QStringLiteral("HEARD BY YOU")});
++        QVERIFY(texts(&panel, QStringLiteral("roundtableNobodyElse")).isEmpty());
++        QCOMPARE(texts(&panel, QStringLiteral("roundtableReadingCall")), QStringList{QStringLiteral("KG4VCF")});
++        QCOMPARE(texts(&panel, QStringLiteral("roundtableReadingValue")), QStringList{QStringLiteral("-73")});
++        const auto update = [&](const QJsonObject& report) {
++            own["reading"] = report;
++            view["members"] = QJsonArray{own};
++            p.model.applyRoom(view);
++        };
++        reading["present"] = false;
++        update(reading);
++        QTRY_COMPARE(heading(), QStringList{QStringLiteral("RECEPTION")});
++        reading["present"] = true;
++        reading["turn"] = 29;
++        update(reading);
++        QTRY_VERIFY(texts(&panel, QStringLiteral("roundtableReadingCall")).isEmpty());
++        QCOMPARE(heading(), QStringList{QStringLiteral("RECEPTION")});
++        reading["turn"] = 30;
++        update(reading);
++        QTRY_COMPARE(heading(), QStringList{QStringLiteral("HEARD BY YOU")});
++        view["members"] = QJsonArray{own, member("other", "W4ABC", 128, reading)};
++        p.model.applyRoom(view);
++        QTRY_COMPARE(heading(), QStringList{QStringLiteral("HEARD BY · 2")});
++    }
++
 +    void deskShowsOnlyTheCurrentReceiverAndTurn()
 +    {
 +        Posed p;
@@ -15110,23 +16243,23 @@ index c3e8beb1a..4e021037f 100644
 +        auto* desk = child<QWidget>(&panel, "roundtableDesk");
 +        auto* signal = child<QLabel>(&panel, "roundtableDeskSignal");
 +        QVERIFY(desk && signal && desk->isVisible());
-+        QCOMPARE(signal->text(), QStringLiteral("—"));
++        QCOMPARE(signal->text(), QStringLiteral("--"));
 +        panel.setOwnReading(-85, g_now);
 +        panel.refreshNow();
 +        QCOMPARE(signal->text(), QStringLiteral("S7"));
 +        panel.readRoom(kOther);
-+        QCOMPARE(signal->text(), QStringLiteral("—"));
++        QCOMPARE(signal->text(), QStringLiteral("--"));
 +        panel.backToSlice();
 +        QCOMPARE(signal->text(), QStringLiteral("S7"));
 +        g_now += RoundtablePanel::kStaleReadingMs + 1;
 +        panel.refreshNow();
-+        QCOMPARE(signal->text(), QStringLiteral("—"));
++        QCOMPARE(signal->text(), QStringLiteral("--"));
 +        panel.setOwnReading(-73, g_now);
 +        panel.refreshNow();
 +        QCOMPARE(signal->text(), QStringLiteral("S9"));
 +        panel.setPausedForPast(true);
 +        panel.refreshNow();
-+        QCOMPARE(signal->text(), QStringLiteral("—"));
++        QCOMPARE(signal->text(), QStringLiteral("--"));
 +        panel.setPausedForPast(false);
 +        p.model.applyRoom(roomOf(kRoom, {turn(41, "unknown", {}, g_now, QJsonValue::Null)}, {}, {}));
 +        settle();
@@ -15144,136 +16277,184 @@ index c3e8beb1a..4e021037f 100644
 +        QVERIFY(!child<QScrollArea>(&panel, "roundtableScroll")->isAncestorOf(tx));
 +    }
 +
-+    void dockedRoomScrollsOnlyItsHistory()
+     void sectionsInOrder()
+     {
+         Posed p;
+@@ -1371,6 +1535,176 @@ private slots:
+         QVERIFY(child<QLabel>(&panel, QStringLiteral("roundtableConnectionLine"))->isVisible());
+     }
+ 
++    void dockMessagesKeepTheLiveDeskAndComposer()
 +    {
-+        const bool before = WorkspacePreview::enabled();
-+        WorkspacePreview::setEnabledForTest(true);
-+        const auto restore = qScopeGuard([before] { WorkspacePreview::setEnabledForTest(before); });
++        AppSettings::instance().setValue(QStringLiteral("Roundtable/MuteList"), QStringLiteral("N3XYZ"));
++        AppSettings::instance().remove(QStringLiteral("Roundtable/MessagesAlertColor"));
 +        Posed p;
-+        QJsonArray messages;
-+        for (int i = 1; i <= 24; ++i) {
-+            messages.append(message(i, "a", "W4ABC", QStringLiteral("Report %1").arg(i)));
-+        }
++        p.model.applyRoom(talkingRoom());
++        RoundtableApplet applet(nullptr, &p.model, nullptr);
++        applet.setCompactDock(true);
++        RoundtablePanel* panel = applet.panel();
++        panel->followSlice(0);
++        applet.resize(416, 371);
++        applet.show();
++        settle();
++        auto* desk = child<QWidget>(panel, "roundtableDesk");
++        auto* button = child<QPushButton>(panel, "roundtableDockMessages");
++        auto* box = child<QPlainTextEdit>(panel, "roundtableBox");
++        auto* signal = child<QLabel>(panel, "roundtableDeskSignal");
++        QVERIFY(desk && button && box && signal && button->isVisible());
++        const int compactHeight = box->height();
++        QSignalSpy arrived(panel, &RoundtablePanel::messageArrived);
++        QJsonArray messages{message(1, "me", "KG4VCF", "own"), message(2, "b", "N3XYZ", "muted")};
 +        p.model.applyRoom(talkingRoom(messages));
-+        QWidget parent;
-+        RoundtableApplet room(nullptr, &p.model, &parent);
-+        RoundtableControlsApplet controls(nullptr, &p.model, &parent);
-+        QWidget tx(&parent);
-+        ContainerContentRegistry registry;
-+        registry.attachSingleton("applet:TX", &tx);
-+        registry.attachSingleton("applet:roundtable", &room);
-+        registry.attachSingleton("applet:roundtable_controls", &controls);
-+        ContainerDocument d;
-+        d.id = "panels";
-+        d.dockMode = DockMode::PanelDocked;
-+        d.layout = ContentLayout::VerticalStack;
-+        d.extensions["tabbedApplets"] = true;
-+        d.contents = {registry.makeEntry("applet:TX"), registry.makeEntry("applet:roundtable"),
-+                      registry.makeEntry("applet:roundtable_controls")};
-+        QMenu menu;
-+        ContainerContentHost host(registry);
-+        host.setBannerMenu(&menu);
-+        host.setContainerHeaderMode(HeaderMode::Hidden);
-+        host.resize(416, 371);
-+        host.reconcile(d);
-+        host.show();
-+        QVERIFY(QTest::qWaitForWindowExposed(&host));
-+        host.revealApplet("applet:roundtable");
-+        room.panel()->followSlice(0);
 +        settle();
-+        auto* outer = host.findChild<QScrollArea*>(QString(), Qt::FindDirectChildrenOnly);
-+        auto* history = child<QScrollArea>(&room, "roundtableScroll");
-+        auto* box = child<QPlainTextEdit>(&room, "roundtableBox");
-+        QVERIFY(outer && history && box);
-+        auto* desk = child<QWidget>(&room, "roundtableDesk");
-+        auto* speaker = child<QLabel>(&room, "roundtableDeskSpeaker");
-+        auto* signal = child<QLabel>(&room, "roundtableDeskSignal");
-+        auto* toggle = child<QToolButton>(&room, "roundtableEarlierToggle");
-+        auto* earlier = child<QWidget>(&room, "roundtableEarlier");
-+        QVERIFY(desk && speaker && signal && toggle && earlier);
-+        QVERIFY(desk->isVisible() && toggle->isVisible());
-+        QCOMPARE(speaker->text(), QStringLiteral("W1TLK"));
-+        QVERIFY(!history->isAncestorOf(desk));
-+        QVERIFY(!earlier->isVisible());
-+        room.panel()->setOwnReading(-73, g_now);
-+        room.panel()->refreshNow();
++        QCOMPARE(arrived.size(), 0);
++        QVERIFY(!panel->messagesUnread());
++        messages.append(message(3, "a", "W4ABC", "hello"));
++        p.model.applyRoom(talkingRoom(messages));
++        QTRY_COMPARE(arrived.size(), 1);
++        QVERIFY(button->styleSheet().contains(QStringLiteral("#e8a33d")));
++
++        box->setPlainText(QStringLiteral("my draft"));
++        p.link.calls.clear();
++        button->click();
 +        settle();
++        auto* chat = applet.findChild<RoundtableChatWindow*>();
++        QVERIFY(chat && chat->isVisible());
++        QVERIFY(!panel->messagesUnread());
++        QVERIFY(panel->isVisible() && desk->isVisible());
++        QVERIFY(!child<QWidget>(&applet, "roundtablePoppedNote")->isVisible());
++        QVERIFY(!child<QWidget>(chat, "roundtableDesk"));
++        QCOMPARE(child<QPlainTextEdit>(chat, "roundtableBox"), box);
++        QCOMPARE(box->toPlainText(), QStringLiteral("my draft"));
++        panel->setOwnReading(-73, g_now);
++        panel->refreshNow();
 +        QCOMPARE(signal->text(), QStringLiteral("S9"));
-+        toggle->click();
++        messages.append(message(4, "a", "W4ABC", "again"));
++        p.model.applyRoom(talkingRoom(messages));
++        QTRY_VERIFY(panel->messagesUnread());
++        QTest::mouseClick(box->viewport(), Qt::LeftButton);
++        QVERIFY(!panel->messagesUnread());
++        button->click();
 +        settle();
-+        QVERIFY(earlier->isVisible());
-+        toggle->click();
++        QCOMPARE(child<QPlainTextEdit>(panel, "roundtableBox"), box);
++        QCOMPARE(box->height(), compactHeight);
++        button->click();
 +        settle();
-+        QVERIFY(!earlier->isVisible());
-+        box->setPlainText("draft");
-+        // Allow for platforms with larger native scrollbars and controls.
-+        const int shortHeight = qMax(246, host.height() - outer->viewport()->height()
-+                                          + outer->widget()->minimumSizeHint().height());
-+        for (const QSize size : {QSize(416, 371), QSize(368, shortHeight), QSize(288, 246), QSize(420, 590)}) {
-+            host.resize(size);
-+            settle();
-+            QCOMPARE(outer->verticalScrollBar()->maximum(), 0);
-+            QVERIFY(history->verticalScrollBar()->maximum() > 0);
-+            QVERIFY(history->viewport()->height() > 0);
-+            QVERIFY(box->isVisible() && controls.isVisible());
-+            QCOMPARE(outer->horizontalScrollBar()->maximum(), 0);
-+            const QPoint pinned = desk->mapTo(&host, QPoint());
-+            QVERIFY(host.rect().contains(QRect(pinned, desk->size())));
-+            const QPoint pos = box->mapTo(&host, QPoint());
-+            auto* bar = history->verticalScrollBar();
-+            bar->setValue(bar->value() == 0 ? bar->maximum() : 0);
-+            settle();
-+            QCOMPARE(box->mapTo(&host, QPoint()), pos);
-+            QCOMPARE(desk->mapTo(&host, QPoint()), pinned);
-+            QVERIFY(desk->isVisible());
-+            QVERIFY(host.rect().contains(QRect(pos, box->size())));
-+            QVERIFY(host.rect().contains(QRect(controls.mapTo(&host, QPoint()), controls.size())));
-+        }
-+        host.resize(416, 371);
-+        settle();
-+        room.createFloatingWindow();
-+        settle();
-+        QVERIFY(room.isPoppedOut());
-+        QVERIFY(!desk->isVisible());
-+        QVERIFY(!toggle->isVisible());
-+        QVERIFY(earlier->isVisible());
-+        QCOMPARE(room.panel()->minimumHeight(), 360);
-+        room.dockFloatingWindow();
-+        settle();
-+        QVERIFY(!room.isPoppedOut());
-+        QCOMPARE(outer->verticalScrollBar()->maximum(), 0);
-+        host.revealApplet("applet:TX");
-+        settle();
-+        QVERIFY(room.isHidden());
-+        host.revealApplet("applet:roundtable");
-+        settle();
-+        QCOMPARE(box->toPlainText(), "draft");
-+        QVERIFY(desk->isVisible() && !earlier->isVisible());
-+        QJsonObject quiet = talkingRoom(messages);
-+        QJsonObject previous = quiet["now"].toArray().first().toObject();
-+        previous["end"] = g_now;
-+        quiet["earlier"] = QJsonArray{previous};
-+        quiet["now"] = QJsonArray{};
-+        p.model.applyRoom(quiet);
-+        settle();
-+        QCOMPARE(signal->text(), QStringLiteral("—"));
-+        QVERIFY(!speaker->text().contains("W1TLK"));
-+        QCOMPARE(texts(&room, QStringLiteral("roundtableReadingsTitle")),
-+                 QStringList{QStringLiteral("LAST TURN · W1TLK")});
-+        QCOMPARE(outer->verticalScrollBar()->maximum(), 0);
-+        d.extensions["autoFit"] = false;
-+        host.reconcile(d);
-+        settle();
-+        QCOMPARE(room.panel()->minimumHeight(), 360);
-+        QVERIFY(outer->verticalScrollBar()->maximum() > 0);
-+        d.extensions.remove("autoFit");
-+        d.extensions.remove("tabbedApplets");
-+        host.reconcile(d);
-+        settle();
-+        QCOMPARE(room.panel()->minimumHeight(), 360);
++        QVERIFY(p.link.calls.isEmpty());
++        QTest::keyClick(box, Qt::Key_Return);
++        QCOMPARE(p.link.calls, QStringList{QStringLiteral("post %1 my draft").arg(kRoom)});
++        QVERIFY(box->toPlainText().isEmpty());
++        applet.closeChat(true);
++        QVERIFY(!applet.isChatOpen());
 +    }
 +
-     void sectionsInOrder()
++    // In the chat window (chat only) the top of the scroll is the oldest
++    // message: keying leaves the messages where they were.
++    void keyingLeavesTheChatWindowWhereItIs()
++    {
++        Posed p;
++        QJsonArray many;
++        for (int i = 1; i <= 40; ++i) {
++            many.append(message(i, QStringLiteral("a"), QStringLiteral("W4ABC"),
++                                QStringLiteral("message number %1").arg(i)));
++        }
++        p.model.applyRoom(talkingRoom(many));
++        RoundtablePanel panel(&p.model);
++        panel.resize(340, 300);
++        panel.followSlice(0);
++        panel.show();
++        settle();
++        RoundtableChatWindow chat;
++        chat.takePanel(&panel);
++        chat.show();
++        settle();
++        QScrollBar* bar = child<QScrollArea>(&chat, QStringLiteral("roundtableMessagesScroll"))->verticalScrollBar();
++        QVERIFY(bar->maximum() > 0);
++        QTRY_COMPARE(bar->value(), bar->maximum());
++
++        // Keying scrolls the room to its live readings, leaving chat alone.
++        p.model.applyRoom(roomOf(kRoom,
++                                 QJsonArray{turn(40, QStringLiteral("talking"),
++                                                 QJsonArray{talker(QStringLiteral("me"), QStringLiteral("KG4VCF"))},
++                                                 g_now - 5000, QJsonValue::Null, true)},
++                                 {}, many));
++        settle();
++        QVERIFY(panel.property("roundtableKeyed").toBool());
++        QVERIFY(bar->value() > 0);
++        QCOMPARE(bar->value(), bar->maximum());
++    }
++
++    // The chat window's zoom, as a browser's: the messages and the box grow
++    // and shrink in 10% steps between 70% and 200%, by its methods and by
++    // Ctrl with the wheel, the zoom is kept for the next window, and the
++    // panel goes back to its usual size in the container.
++    void theChatWindowZoomsItsMessages()
++    {
++        AppSettings::instance().remove(QLatin1String(RoundtableChatWindow::kTextScaleKey));
++        Posed p;
++        p.model.applyRoom(talkingRoom(QJsonArray{
++            message(1, QStringLiteral("a"), QStringLiteral("W4ABC"), QStringLiteral("one"))}));
++        RoundtablePanel panel(&p.model);
++        panel.followSlice(0);
++        RoundtableChatWindow chat;
++        chat.takePanel(&panel);
++        chat.show();
++        settle();
++        const auto textSize = [&chat]() {
++            return child<QLabel>(&chat, QStringLiteral("roundtableMessageText"))->styleSheet();
++        };
++        QVERIFY(textSize().contains(QStringLiteral("font-size: 12px")));
++        const int boxHeight = child<QPlainTextEdit>(&chat, QStringLiteral("roundtableBox"))->height();
++
++        chat.zoomIn();
++        chat.zoomIn();
++        settle();
++        QVERIFY(std::abs(chat.textScale() - 1.2) < 1e-6);
++        QVERIFY(std::abs(panel.textScale() - 1.2) < 1e-6);
++        QVERIFY(textSize().contains(QStringLiteral("font-size: 14px")));
++        QVERIFY(child<QPlainTextEdit>(&chat, QStringLiteral("roundtableBox"))->height() > boxHeight);
++        QCOMPARE(AppSettings::instance().value(QLatin1String(RoundtableChatWindow::kTextScaleKey)).toString(),
++                 QStringLiteral("1.2"));
++
++        // Ctrl with the wheel over the messages: a step for each notch, and
++        // half a notch twice is one.
++        QWidget* viewport = child<QScrollArea>(&chat, QStringLiteral("roundtableMessagesScroll"))->viewport();
++        const auto wheel = [viewport](int delta) {
++            QWheelEvent event(QPointF(10, 10), viewport->mapToGlobal(QPointF(10, 10)), QPoint(), QPoint(0, delta),
++                              Qt::NoButton, Qt::ControlModifier, Qt::NoScrollPhase, false);
++            QApplication::sendEvent(viewport, &event);
++        };
++        QSignalSpy seen(&chat, &RoundtableChatWindow::seen);
++        wheel(-120);
++        QCOMPARE(seen.size(), 1);
++        QVERIFY(std::abs(chat.textScale() - 1.1) < 1e-6);
++        wheel(60);
++        QVERIFY(std::abs(chat.textScale() - 1.1) < 1e-6);
++        wheel(60);
++        QVERIFY(std::abs(chat.textScale() - 1.2) < 1e-6);
++
++        // The ends hold.
++        for (int i = 0; i < 20; ++i) { chat.zoomIn(); }
++        QVERIFY(std::abs(chat.textScale() - RoundtableChatWindow::kMaxTextScale) < 1e-6);
++        for (int i = 0; i < 30; ++i) { chat.zoomOut(); }
++        QVERIFY(std::abs(chat.textScale() - RoundtableChatWindow::kMinTextScale) < 1e-6);
++        chat.resetZoom();
++        QVERIFY(std::abs(chat.textScale() - 1.0) < 1e-6);
++        settle();
++        QVERIFY(textSize().contains(QStringLiteral("font-size: 12px")));
++
++        // The next window opens at the zoom this one left.
++        chat.zoomIn();
++        RoundtableChatWindow next;
++        QVERIFY(std::abs(next.textScale() - 1.1) < 1e-6);
++
++        // Back in the container, the usual size.
++        QCOMPARE(chat.releasePanel(), &panel);
++        QVERIFY(std::abs(panel.textScale() - 1.0) < 1e-6);
++        AppSettings::instance().remove(QLatin1String(RoundtableChatWindow::kTextScaleKey));
++    }
++
+     void earlierTurnsAndName()
      {
          Posed p;
 diff --git a/tests/tst_roundtable_tag_layout.cpp b/tests/tst_roundtable_tag_layout.cpp
@@ -16199,10 +17380,21 @@ index cd3aa79e4..eb27e731e 100644
      {
          // coreBuildInfo is sent only when the Core knows its version.
 diff --git a/tests/tst_settings_scope.cpp b/tests/tst_settings_scope.cpp
-index cb595f5ed..bc782fd04 100644
+index cb595f5ed..9f9e91a6e 100644
 --- a/tests/tst_settings_scope.cpp
 +++ b/tests/tst_settings_scope.cpp
-@@ -405,6 +405,10 @@ const QStringList kCoreExemptPrefixes = {
+@@ -109,6 +109,10 @@
+ //               (KG4VCF), AI-assisted via Anthropic Claude Code.
+ //   2026-10-24: Roundtable plan Task 13: Roundtable/WindowGeometry. J.J.
+ //               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
++//   2026-12-14: Roundtable/ChatWindowGeometry. Brian Sutton (W4KZO),
++//               AI-assisted via Anthropic Claude Code.
++//   2026-12-16: Roundtable/ChatWindowTextScale. Brian Sutton (W4KZO),
++//               AI-assisted via Claude Code / Opus 5.5.
+ #include <QtTest>
+ #include <QDir>
+ #include <QDirIterator>
+@@ -405,6 +409,10 @@ const QStringList kCoreExemptPrefixes = {
  
  const QSet<QString> kCoreExemptExact = {
      QStringLiteral("tx/OwnerSlot"),
@@ -16213,7 +17405,7 @@ index cb595f5ed..bc782fd04 100644
      QStringLiteral("DisplayGridStep"),
      QStringLiteral("DisplayProfileApplied"),
      QStringLiteral("ClarityEnabled"),
-@@ -684,6 +688,12 @@ private slots:
+@@ -684,6 +692,18 @@ private slots:
              << QStringLiteral("Roundtable/FirstRunSeen") << int(SettingsScope::OperatorLocal);
          QTest::newRow("Roundtable/WindowGeometry is OperatorLocal (this computer's window)")
              << QStringLiteral("Roundtable/WindowGeometry") << int(SettingsScope::OperatorLocal);
@@ -16223,10 +17415,16 @@ index cb595f5ed..bc782fd04 100644
 +            << QStringLiteral("Roundtable/InspectorScale/workspace-1") << int(SettingsScope::OperatorLocal);
 +        QTest::newRow("only the inspector scale subtree is local")
 +            << QStringLiteral("Roundtable/InspectorScaleOther") << int(SettingsScope::Station);
++        QTest::newRow("Roundtable/ChatWindowGeometry is OperatorLocal (this computer's window)")
++            << QStringLiteral("Roundtable/ChatWindowGeometry") << int(SettingsScope::OperatorLocal);
++        QTest::newRow("Roundtable/MessagesAlertColor is OperatorLocal (an Appearance color)")
++            << QStringLiteral("Roundtable/MessagesAlertColor") << int(SettingsScope::OperatorLocal);
++        QTest::newRow("Roundtable/ChatWindowTextScale is OperatorLocal (this computer's zoom)")
++            << QStringLiteral("Roundtable/ChatWindowTextScale") << int(SettingsScope::OperatorLocal);
  
          // The other three FftPoolConfig knobs (MainWindow.cpp:1512's "the
          // four display AppSettings-sourced knobs"). MainWindow.cpp is
-@@ -845,6 +855,8 @@ private slots:
+@@ -845,6 +865,8 @@ private slots:
              << int(SettingsScope::OperatorLocal);
          QTest::newRow("FreeDvReporter/FrequencyAsKhz is OperatorLocal (a display unit)")
              << QStringLiteral("FreeDvReporter/FrequencyAsKhz") << int(SettingsScope::OperatorLocal);
@@ -16235,8 +17433,147 @@ index cb595f5ed..bc782fd04 100644
      }
  
      void knownExamples()
+diff --git a/tests/tst_setup_description_live.cpp b/tests/tst_setup_description_live.cpp
+index e2d74bb6c..ee3f413cf 100644
+--- a/tests/tst_setup_description_live.cpp
++++ b/tests/tst_setup_description_live.cpp
+@@ -9,6 +9,7 @@
+ // 2026-10-24: the fresh Core test compares the whole snapshot (seed marker and
+ // LimitFiltersToSidebands), and the empty-store case also asserts a settings
+ // snapshot arrived. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
++// 2026-12-16: the cap is 31 for Display.
+ // 2026-10-24: the cap is 30; a version 30 phone reads and writes General >
+ // Filters' Limit filter edges to sidebands. J.J. Boyd (KG4VCF), AI-assisted
+ // via Anthropic Claude Code.
+@@ -734,7 +735,7 @@ private slots:
+             {16, 16, 16}, {17, 17, 17}, {18, 18, 18}, {19, 19, 18}, {20, 20, 18},
+             {21, 21, 18}, {22, 22, 18}, {23, 23, 23}, {24, 24, 23}, {25, 25, 23},
+             {26, 26, 23}, {27, 27, 23}, {28, 28, 23}, {29, 29, 23}, {30, 30, 23},
+-            {99, 30, 23},
++            {31, 31, 23}, {99, 31, 23},
+             {15, 15, 13}};
+         for (const auto& [declared, granted, received] : declarations) {
+             // One Core per phone: five phones are more than a Core's places.
+diff --git a/tests/tst_setup_description_service.cpp b/tests/tst_setup_description_service.cpp
+index cc251dd10..63e59c2c8 100644
+--- a/tests/tst_setup_description_service.cpp
++++ b/tests/tst_setup_description_service.cpp
+@@ -170,7 +170,7 @@ QJsonObject withoutRowsOf(const QJsonObject& category, int version)
+                     controls.append(control);
+                 }
+             }
+-            if (!controls.isEmpty()) {
++            if (!controls.isEmpty() || (section.contains("note") && section.value("controls").toArray().isEmpty())) {
+                 section.insert("controls", controls);
+                 sections.append(section);
+             }
+@@ -3999,14 +3999,14 @@ private slots:
+             const QJsonObject display = QJsonDocument::fromJson(setupCategoryOnWire(
+                 *core.app, "display", SessionMessageKind::ObjectCreate).toUtf8()).object();
+             QCOMPARE(display.value("version"),
+-                     QJsonValue(expected >= 29 ? 29 : expected >= 28 ? 28 : expected >= 26 ? 26 : expected >= 12 ? 12 : expected >= 11 ? 11 : expected >= 10 ? 10 : expected >= 9 ? 9 : expected >= 8 ? 8 : qMin(expected, 4)));
++                     QJsonValue(expected >= 31 ? 31 : expected >= 29 ? 29 : expected >= 28 ? 28 : expected >= 26 ? 26 : expected >= 12 ? 12 : expected >= 11 ? 11 : expected >= 10 ? 10 : expected >= 9 ? 9 : expected >= 8 ? 8 : qMin(expected, 4)));
+             int displayControls = 0;
+             for (const QJsonValue& page : display.value("pages").toArray()) {
+                 for (const QJsonValue& section : page.toObject().value("sections").toArray()) {
+                     displayControls += section.toObject().value("controls").toArray().size();
+                 }
+             }
+-            QCOMPARE(displayControls, expected >= 29 ? 125 : expected >= 28 ? 101 : expected >= 12 ? 100 : expected >= 11 ? 48 : expected >= 10 ? 33 : expected >= 9 ? 29 : expected >= 8 ? 21 : expected >= 4 ? 14 : 11);
++            QCOMPARE(displayControls, expected >= 31 ? 126 : expected >= 29 ? 125 : expected >= 28 ? 101 : expected >= 12 ? 100 : expected >= 11 ? 48 : expected >= 10 ? 33 : expected >= 9 ? 29 : expected >= 8 ? 21 : expected >= 4 ? 14 : 11);
+             QCOMPARE(display.value("pages").toArray().size(), expected >= 29 ? 8 : expected >= 12 ? 7 : expected >= 11 ? 5 : expected >= 8 ? 4 : 3);
+             const QJsonObject appearance = QJsonDocument::fromJson(setupCategoryOnWire(
+                 *core.app, "appearance", SessionMessageKind::ObjectCreate).toUtf8()).object();
+@@ -4128,8 +4128,8 @@ private slots:
+         // Tip-Ring; 25 is Audio's Outputs page and Microphone title; 26 is
+         // Display's Waterfall Defaults level gates; 27 is Appearance's
+         // Trace Color row; 28 is Display's FFT sizing rows; 29 is the
+-        // accepted eight Display pages; 30 is General's Filters page, and
+-        // the cap.
++        // accepted eight Display pages; 30 is General's Filters page;
++        // 31 adds the RX Passband overlay and is the cap.
+         check(21, kSessionProtocolMinor, 21);
+         check(22, kSessionProtocolMinor, 22);
+         check(23, kSessionProtocolMinor, 23);
+@@ -4140,7 +4140,8 @@ private slots:
+         check(28, kSessionProtocolMinor, 28);
+         check(29, kSessionProtocolMinor, 29);
+         check(30, kSessionProtocolMinor, 30);
+-        check(31, kSessionProtocolMinor, 30);
++        check(31, kSessionProtocolMinor, 31);
++        check(32, kSessionProtocolMinor, 31);
+         check(2, quint16(kRadioIdentitySessionProtocolMinor - 1), 0);
+         check(3, quint16(kRadioIdentitySessionProtocolMinor - 1), 0);
+     }
+@@ -4893,13 +4894,27 @@ private slots:
+         QVERIFY(!SetupDescriptionService::validateDisplayPhoneBinding(mixed));
+     }
+ 
++    void rxPassbandIsPanLocalAndRequiresV31()
++    {
++        SetupDescriptionService service;
++        const QString id = QStringLiteral("display.waterfallDefaults.showRxPassband");
++        const QJsonObject row = controlById(projectedCategory(service.display(), 31), id);
++        QCOMPARE(row.value("binding"), QJsonValue(QJsonObject{{"phone", "DisplayShowRxPassband"}}));
++        QCOMPARE(row.value("default"), QJsonValue(true));
++        QCOMPARE(row.value("owner"), QJsonValue("pan"));
++        QCOMPARE(row.value("requiresDescriptionVersion"), QJsonValue(31));
++        QVERIFY(SetupDescriptionService::validateDisplayPhoneBinding(row));
++        QVERIFY(!SetupDescriptionService::validateDisplaySettingBinding(row));
++        QVERIFY(controlById(projectedCategory(service.display(), 30), id).isEmpty());
++    }
++
+     // Live V29 is a new exact contract. Older payload checks below remain
+     // pinned independently, so regrouping cannot replace their fixtures.
+     void displayV29PublishesTheApprovedPagesAndGroups()
+     {
+         SetupDescriptionService service;
+         const QJsonObject display = service.category(QStringLiteral("display"));
+-        QCOMPARE(display.value("version"), QJsonValue(29));
++        QCOMPARE(display.value("version"), QJsonValue(31));
+         const QStringList titles{
+             "Spectrum", "Levels", "Waterfall", "View", "Peaks & Markers",
+             "FFT & Engine", "Transmit Display", "Multimeter"};
+@@ -5086,7 +5101,7 @@ private slots:
+     {
+         SetupDescriptionService service;
+         const QJsonObject display = service.category(QStringLiteral("display"));
+-        QCOMPARE(display.value("version"), QJsonValue(29));
++        QCOMPARE(display.value("version"), QJsonValue(31));
+         const QHash<QString, QStringList> expectedIds{
+             {"Spectrum", {"display.navigation.peaks", "display.navigation.multimeter"}},
+             {"Peaks & Markers", {"display.navigation.spectrumFromPeaks"}},
+@@ -5132,7 +5147,7 @@ private slots:
+         SetupDescriptionService service;
+         for (const QString& category : {QStringLiteral("display"), QStringLiteral("appearance")}) {
+             const QJsonObject root = service.category(category);
+-            QCOMPARE(root.value("version"), QJsonValue(29));
++            QCOMPARE(root.value("version"), QJsonValue(category == QLatin1String("display") ? 31 : 29));
+             for (const QJsonValue& page : root.value("pages").toArray()) {
+                 for (const QJsonValue& section : page.toObject().value("sections").toArray()) {
+                     for (const QJsonValue& value : section.toObject().value("controls").toArray()) {
+@@ -5178,13 +5193,17 @@ private slots:
+         for (const QString& category : {QStringLiteral("display"), QStringLiteral("appearance")}) {
+             const QString source = category == QLatin1String("display") ? service.display() : service.appearance();
+             const QJsonObject latest = service.category(category);
+-            QCOMPARE(latest.value("version"), QJsonValue(29));
++            QCOMPARE(latest.value("version"), QJsonValue(category == QLatin1String("display") ? 31 : 29));
+             for (int version = 1; version <= 28; ++version) {
+                 const QByteArray text = SetupDescriptionService::fitCategoryForVersion(source, version).toUtf8();
+                 QCOMPARE(QCryptographicHash::hash(text, QCryptographicHash::Sha256).toHex(),
+                          legacyPayloadHash(category, version));
+             }
+-            QCOMPARE(projectedCategory(source, 29), latest);
++            QJsonObject previous = withoutRowsOf(latest, 31);
++            previous.insert("version", 29);
++            QCOMPARE(projectedCategory(source, 29), previous);
++            QCOMPARE(projectedCategory(source, 30), previous);
++            QCOMPARE(projectedCategory(source, 31), latest);
+             QCOMPARE(projectedCategory(source, 99), latest);
+         }
+     }
 diff --git a/tests/tst_setup_pages_fit_window.cpp b/tests/tst_setup_pages_fit_window.cpp
-index e77c80e12..ee8b4f076 100644
+index e77c80e12..16537dd8d 100644
 --- a/tests/tst_setup_pages_fit_window.cpp
 +++ b/tests/tst_setup_pages_fit_window.cpp
 @@ -41,6 +41,9 @@
@@ -16249,13 +17586,43 @@ index e77c80e12..ee8b4f076 100644
  
  #include <algorithm>
  
-@@ -1367,13 +1370,14 @@ private slots:
+@@ -1324,7 +1327,18 @@ private slots:
+         QApplication::setFont(m_startFont);
+         AppLook look(workspace);
+         RadioModel model;
+-        model.setBoardForTest(HPSDRHW::Saturn);
++        // The DIY controls require a connected, manually selected model.
++        // Use the same fixture as tst_diy_pa_sensors. A disconnected
++        // Saturn hides this group and Qt leaves its geometry unset.
++        RadioInfo radio;
++        radio.boardType = HPSDRHW::Hermes;
++        radio.name = QStringLiteral("Hermes");
++        radio.macAddress = QStringLiteral("02:00:00:00:06:19");
++        radio.modelOverride = HPSDRModel::HERMES;
++        model.setBoardForTest(radio.boardType);
++        model.setLastRadioInfoForTest(radio);
++        model.setConnectionStateForTest(ConnectionState::Connected);
++        QVERIFY(model.diySensorSectionVisible());
+         SetupDialog dialog(&model);
+         dialog.realizeAllPagesForTest();
+         look.apply(&dialog);
+@@ -1334,7 +1348,7 @@ private slots:
+         settle();
+         auto* hardware = dialog.findChild<HardwarePage*>();
+         QVERIFY(hardware != nullptr);
+-        hardware->onCurrentRadioChanged(posedRadio(HPSDRHW::Saturn));
++        hardware->onCurrentRadioChanged(radio);
+         auto* stack = dialog.findChild<QStackedWidget*>();
+         QVERIFY(stack != nullptr);
+         QWidget* leaf = dialog.realizePageAtForTest(
+@@ -1367,13 +1381,15 @@ private slots:
          QGroupBox* diagnostic = group(QStringLiteral("HPSDR Freq Cal Diagnostic"));
          QGroupBox* txDisplay = group(QStringLiteral("TX Display Cal"));
          QGroupBox* voltsAmps = group(QStringLiteral("Volts/Amps Calibration"));
 -        QVERIFY(freqCal && levelCal && diagnostic && txDisplay && voltsAmps);
 +        QGroupBox* diy = group(QStringLiteral("DIY voltage and current calibration"));
 +        QVERIFY(freqCal && levelCal && diagnostic && txDisplay && voltsAmps && diy);
++        QVERIFY(diy->isVisible());
  
          // Each group is as tall as its content needs at its width.
          const auto need = [](const QGroupBox* g) {
@@ -16266,7 +17633,7 @@ index e77c80e12..ee8b4f076 100644
              QVERIFY2(g->height() == need(g),
                       qPrintable(QStringLiteral("%1 is %2 px tall and needs %3")
                                      .arg(g->title()).arg(g->height()).arg(need(g))));
-@@ -1391,8 +1395,12 @@ private slots:
+@@ -1391,8 +1407,12 @@ private slots:
          QCOMPARE(diagnostic->y(), freqCal->y());
          QCOMPARE(txDisplay->y() - (diagnostic->geometry().bottom() + 1),
                   levelCal->y() - (freqCal->geometry().bottom() + 1));
@@ -16322,6 +17689,36 @@ index 303354109..d6d50857d 100644
          AppSettings::instance().remove(QStringLiteral("Slice0/AgcAutoOffset"));
  
          const SliceModel pristine;
+diff --git a/tests/tst_spectrum_receiver_grab.cpp b/tests/tst_spectrum_receiver_grab.cpp
+index b8f73e6b7..c4eaadf3e 100644
+--- a/tests/tst_spectrum_receiver_grab.cpp
++++ b/tests/tst_spectrum_receiver_grab.cpp
+@@ -1,3 +1,4 @@
++//   2026-12-16: J.J. Boyd (KG4VCF) with OpenAI Codex. Honor hidden passband hit targets.
+ // =================================================================
+ // tests/tst_spectrum_receiver_grab.cpp  (NereusSDR)
+ // =================================================================
+@@ -126,6 +127,20 @@ private slots:
+         QCOMPARE(edged.count(), 0);
+     }
+ 
++    void hiddenPassbandCannotResizeTheFilter()
++    {
++        Pan p;
++        VfoWidget* a = p.receiver(0, kCenterHz, 2000, 5000, true);
++        QSignalSpy edged(a, &VfoWidget::filterChanged);
++        const int loX = xForHz(kCenterHz + 2000.0);
++        p.sw.setShowRxPassband(false);
++        press(&p.sw, loX + 3);
++        moveTo(&p.sw, loX + 13);
++        release(&p.sw, loX + 13);
++        QCOMPARE(edged.count(), 0);
++        p.sw.setShowRxPassband(true);
++    }
++
+     void wide_band_edge_zones()
+     {
+         // A 30 px band whose low edge sits 20 px above the center line, so
 diff --git a/tests/tst_spectrum_reduction_thread.cpp b/tests/tst_spectrum_reduction_thread.cpp
 index 4b9f3e2b2..e347f8ebc 100644
 --- a/tests/tst_spectrum_reduction_thread.cpp
@@ -16411,6 +17808,19 @@ index 4b9f3e2b2..e347f8ebc 100644
      // A frame that arrived before a key edge and comes back from the thread
      // after it is from before the edge: the waterfall goes on holding, as
      // it did when that frame was drawn before the edge.
+diff --git a/tests/tst_spectrum_widget_display_signals.cpp b/tests/tst_spectrum_widget_display_signals.cpp
+index cc5ca4e27..e5ba140d3 100644
+--- a/tests/tst_spectrum_widget_display_signals.cpp
++++ b/tests/tst_spectrum_widget_display_signals.cpp
+@@ -140,6 +140,8 @@ private slots:
+             [](SpectrumWidget& w) { w.setShowRxFilterOnWaterfall(true); });
+         row("setShowTxFilterOnRxWaterfall", u"DisplayShowTxFilterOnRxWaterfall"_s,
+             [](SpectrumWidget& w) { w.setShowTxFilterOnRxWaterfall(false); });
++        row("setShowRxPassband", u"DisplayShowRxPassband"_s,
++            [](SpectrumWidget& w) { w.setShowRxPassband(false); });
+         row("setShowRxZeroLineOnWaterfall", u"DisplayShowRxZeroLine"_s,
+             [](SpectrumWidget& w) { w.setShowRxZeroLineOnWaterfall(true); });
+         row("setShowTxZeroLineOnWaterfall", u"DisplayShowTxZeroLine"_s,
 diff --git a/tests/tst_stage_guard.cpp b/tests/tst_stage_guard.cpp
 new file mode 100644
 index 000000000..40e7ee711
@@ -16561,10 +17971,14 @@ index 000000000..40e7ee711
 +QTEST_MAIN(TstStageGuard)
 +#include "tst_stage_guard.moc"
 diff --git a/tests/tst_startup_splash.cpp b/tests/tst_startup_splash.cpp
-index 5c7f297aa..898fdac3c 100644
+index 5c7f297aa..57e652e9c 100644
 --- a/tests/tst_startup_splash.cpp
 +++ b/tests/tst_startup_splash.cpp
-@@ -14,6 +14,7 @@
+@@ -11,9 +11,11 @@
+ //   2026-11-30: JJ's splash decisions: launch only, sized to the screen,
+ //               step names and a progress bar. J.J. Boyd (KG4VCF),
+ //               AI-assisted via Claude Code / Opus 5.5.
++//   2026-12-14: A 32-bit window keeps clear corners transparent.
  // =================================================================
  #include <QtTest>
  #include <QDialog>
@@ -16572,7 +17986,7 @@ index 5c7f297aa..898fdac3c 100644
  #include <QTimer>
  
  #include "gui/StartupSplash.h"
-@@ -59,6 +60,7 @@ private slots:
+@@ -59,6 +61,7 @@ private slots:
          for (int step = 1; step <= int(StartupStep::Connecting); ++step) {
              splash.setStep(StartupStep(step));
              QVERIFY2(splash.progress() > last, qPrintable(splash.stepText()));
@@ -16580,13 +17994,18 @@ index 5c7f297aa..898fdac3c 100644
              QVERIFY(splash.stepText() != lastText);
              last = splash.progress();
              lastText = splash.stepText();
-@@ -112,6 +114,27 @@ private slots:
+@@ -112,6 +115,51 @@ private slots:
          QVERIFY(size.width() >= 640);
      }
  
 +    void circularArtworkLeavesItsCornersTransparent()
 +    {
 +        StartupSplash splash(QRect(0, 0, 1920, 1080), 2.0);
++#if !defined(Q_OS_WIN)
++        QVERIFY(splash.testAttribute(Qt::WA_TranslucentBackground));
++        QVERIFY(!splash.autoFillBackground());
++        QCOMPARE(splash.palette().color(QPalette::Window), QColor(Qt::transparent));
++#endif
 +        QImage snapshot(splash.size(), QImage::Format_ARGB32_Premultiplied);
 +        snapshot.fill(Qt::transparent);
 +        splash.render(&snapshot);
@@ -16603,6 +18022,25 @@ index 5c7f297aa..898fdac3c 100644
 +        splash.render(&snapshot, QPoint(), QRegion(), QWidget::IgnoreMask);
 +        QVERIFY(snapshot.pixelColor(edge / 2, 7).green() > 200);
 +        QVERIFY(snapshot.pixelColor(7, edge / 2).green() < 150);
++    }
++
++    // Copying the splash into a 32-bit window must not turn a clear corner
++    // into opaque black. A shallower window has no alpha channel.
++    void windowPixelsKeepClearCornersTransparent()
++    {
++        QImage rendered(8, 8, QImage::Format_ARGB32_Premultiplied);
++        rendered.fill(Qt::transparent);
++        rendered.setPixelColor(3, 3, QColor("#7ef6ff"));
++
++        const QImage deep = StartupSplash::pixelsForWindowDepth(rendered, 32);
++        QCOMPARE(deep.format(), QImage::Format_ARGB32_Premultiplied);
++        QCOMPARE(deep.pixelColor(0, 0).alpha(), 0);
++        QCOMPARE(deep.pixelColor(3, 3).alpha(), 255);
++        QCOMPARE(deep.pixelColor(3, 3).red(), rendered.pixelColor(3, 3).red());
++
++        const QImage shallow = StartupSplash::pixelsForWindowDepth(rendered, 24);
++        QCOMPARE(shallow.format(), QImage::Format_RGB32);
++        QCOMPARE(shallow.pixelColor(3, 3).red(), rendered.pixelColor(3, 3).red());
 +    }
 +
      // The splash belongs to launch: a later window (a Core switch) is told
@@ -17629,7 +19067,7 @@ index be55f6838..1675ff4f7 100644
                  if (!s.shown(hosts)) { missing << s.name; }
 diff --git a/tests/tst_usb_bcd_output.cpp b/tests/tst_usb_bcd_output.cpp
 new file mode 100644
-index 000000000..c775dc736
+index 000000000..3e81c7aca
 --- /dev/null
 +++ b/tests/tst_usb_bcd_output.cpp
 @@ -0,0 +1,453 @@
@@ -18262,6 +19700,51 @@ index 94a0ec3b2..1850e09db 100644
          QCoreApplication::processEvents();
          QCOMPARE(badge->font().pixelSize(), 7);
          QCOMPARE(badge->size(), QSize(30, 14));
+diff --git a/tests/tst_volts_amps_log.cpp b/tests/tst_volts_amps_log.cpp
+index 6b47d7d18..5ec26a100 100644
+--- a/tests/tst_volts_amps_log.cpp
++++ b/tests/tst_volts_amps_log.cpp
+@@ -66,6 +66,40 @@ private slots:
+                      .size(), 6);
+     }
+ 
++    void redPitayaLogsOnlyTheCalibratedPair()
++    {
++        QTemporaryDir dir;
++        RadioModel model;
++        RadioInfo info;
++        info.macAddress = QStringLiteral("AA:BB:CC:DD:EE:10");
++        info.boardType = HPSDRHW::OrionMKII;
++        info.modelOverride = HPSDRModel::REDPITAYA;
++        model.setLastRadioInfoForTest(info);
++        model.setHpsdrModelForTest(info.modelOverride);
++        model.setConnectionStateForTest(ConnectionState::Connected);
++        const QString path = dir.filePath(QStringLiteral("VALog.txt"));
++        model.voltsAmpsLogForTest()->setFilePath(path);
++        auto& cal = model.calibrationControllerMutable();
++        cal.setLogVoltsAmps(true);
++        model.handlePaTelemetryForTest(0, 0, 0, 2048, 1241, 0);
++        QFile file(path);
++        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
++        QVERIFY(!file.readAll().contains("adc0(v)="));
++        file.close();
++        cal.setDiyAdcReferenceVolts(3.3);
++        cal.setDiyVoltageDivider(11.0);
++        cal.setPaCurrentSensitivity(100.0);
++        cal.setPaCurrentOffset(330.0);
++        cal.setDiySensorsEnabled(true);
++        model.handlePaTelemetryForTest(0, 0, 0, 2048, 1241, 0);
++        const auto pair = model.paReadings();
++        QVERIFY(pair.paVolts && pair.paCurrentAmps);
++        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
++        QVERIFY(QString::fromUtf8(file.readAll()).contains(
++            QStringLiteral("volts=%1\tamps=%2").arg(QString::number(*pair.paVolts, 'f', 2),
++                                                    QString::number(*pair.paCurrentAmps, 'f', 2))));
++    }
++
+     // The station's own radio model logs its PA readings while the box is
+     // on, on a board that reads both volts and amps.
+     void radioModelLogsItsPaReadingsWhileTheBoxIsOn()
 diff --git a/tests/tst_waveform_native.cpp b/tests/tst_waveform_native.cpp
 index 97850e373..7e4ad51b8 100644
 --- a/tests/tst_waveform_native.cpp

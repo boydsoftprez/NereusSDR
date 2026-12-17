@@ -955,7 +955,7 @@ index 9589f1e51..f61344c81 100644
  include_directories(${SOURCE_DIR}/dnn ${SOURCE_DIR}/celt ${SOURCE_DIR}/include ${SOURCE_DIR})
  
 diff --git a/third_party/wdsp/CMakeLists.txt b/third_party/wdsp/CMakeLists.txt
-index 0e16474a6..eeb7effc6 100644
+index 0e16474a6..0fa4ae7bf 100644
 --- a/third_party/wdsp/CMakeLists.txt
 +++ b/third_party/wdsp/CMakeLists.txt
 @@ -1,6 +1,6 @@
@@ -991,10 +991,11 @@ index 0e16474a6..eeb7effc6 100644
      )
  else()
      target_link_libraries(wdsp_static PRIVATE pthread m)
-@@ -234,6 +238,7 @@ set(WDSP_EDITED_SOURCES
+@@ -234,6 +238,8 @@ set(WDSP_EDITED_SOURCES
      src/resample.c
      src/rnnr.c
      src/sbnr.c
++    src/shift.c
 +    src/siphon.c
      src/snb.c
      src/txgain_stub.c
@@ -297877,6 +297878,125 @@ index 2f9aa1c46..23d51ac51 100644
  		RXAbp1Set (channel);
  		LeaveCriticalSection (&ch[channel].csDSP);
  	}
+diff --git a/third_party/wdsp/src/shift.c b/third_party/wdsp/src/shift.c
+index 18307a8a2..5d2d7567c 100644
+--- a/third_party/wdsp/src/shift.c
++++ b/third_party/wdsp/src/shift.c
+@@ -24,11 +24,16 @@ warren@wpratt.com
+ 
+ */
+ 
++// Modification history (NereusSDR)
++// 2026-12-16: Sigi (DH1KLM), integrated by J.J. Boyd with OpenAI Codex.
++// Preserve oscillator phase and ramp small RX retunes over one block.
++
+ #include "comm.h"
+ 
+ void calc_shift (SHIFT a)
+ {
+ 	a->delta = TWOPI * a->shift / a->rate;
++	a->previous_delta = a->delta;
+ 	a->cos_delta = cos (a->delta);
+ 	a->sin_delta = sin (a->delta);
+ }
+@@ -55,6 +60,7 @@ void destroy_shift (SHIFT a)
+ void flush_shift (SHIFT a)
+ {
+ 	a->phase = 0.0;
++	a->previous_delta = a->delta;
+ }
+ 
+ void xshift (SHIFT a)
+@@ -65,6 +71,35 @@ void xshift (SHIFT a)
+ 		double I1, Q1, t1, t2;
+ 		double cos_phase = cos (a->phase);
+ 		double sin_phase = sin (a->phase);
++		// Decide from the last rendered block, after any coalesced writes.
++		// A large jump must not sweep through intervening stations.
++		if (a->previous_delta != a->delta &&
++			fabs (a->delta - a->previous_delta) > TWOPI * 5000.0 / a->rate)
++		{
++			a->previous_delta = a->delta;
++		}
++		// During a small RX retune, ease the phase increment over one
++		// input block. A hard frequency corner spreads strong out-of-band
++		// carriers into the receive passband even with continuous phase.
++		if (a->previous_delta != a->delta)
++		{
++			for (i = 0; i < a->size; ++i)
++			{
++				double t = (double)(i + 1) / a->size;
++				double w = t * t * t * (10.0 + t * (6.0 * t - 15.0));
++				I1 = a->in[2 * i];
++				Q1 = a->in[2 * i + 1];
++				a->out[2 * i] = I1 * cos_phase - Q1 * sin_phase;
++				a->out[2 * i + 1] = I1 * sin_phase + Q1 * cos_phase;
++				a->phase += a->previous_delta + w * (a->delta - a->previous_delta);
++				if (a->phase >= TWOPI) { a->phase -= TWOPI; }
++				if (a->phase < 0.0) { a->phase += TWOPI; }
++				cos_phase = cos (a->phase);
++				sin_phase = sin (a->phase);
++			}
++			a->previous_delta = a->delta;
++			return;
++		}
+ 		for (i = 0; i < a->size; i++)
+ 		{
+ 			I1 = a->in[2 * i + 0];
+@@ -124,4 +159,19 @@ void SetRXAShiftFreq (int channel, double fshift)
+ 	rxa[channel].shift.p->shift = fshift;
+ 	calc_shift (rxa[channel].shift.p);
+ 	LeaveCriticalSection (&ch[channel].csDSP);
+-}
+\ No newline at end of file
++}
++
++PORT
++void SetRXAShiftFreqSmooth (int channel, double fshift)
++{
++	SHIFT a;
++	double previous;
++	EnterCriticalSection (&ch[channel].csDSP);
++	a = rxa[channel].shift.p;
++	previous = a->previous_delta;
++	a->shift = fshift;
++	calc_shift (a);
++	a->previous_delta = previous;
++	a->run = 1;
++	LeaveCriticalSection (&ch[channel].csDSP);
++}
+diff --git a/third_party/wdsp/src/shift.h b/third_party/wdsp/src/shift.h
+index 897d1a8c6..d8af77251 100644
+--- a/third_party/wdsp/src/shift.h
++++ b/third_party/wdsp/src/shift.h
+@@ -24,6 +24,10 @@ warren@wpratt.com
+ 
+ */
+ 
++// Modification history (NereusSDR)
++// 2026-12-16: Sigi (DH1KLM), integrated by J.J. Boyd with OpenAI Codex.
++// Preserve oscillator phase and ramp small RX retunes over one block.
++
+ #ifndef _shift_h
+ #define _shift_h
+ 
+@@ -39,6 +43,7 @@ typedef struct _shift
+ 	double delta;
+ 	double cos_delta;
+ 	double sin_delta;
++	double previous_delta;
+ } shift, *SHIFT;
+ 
+ extern SHIFT create_shift (int run, int size, double* in, double* out, int rate, double fshift);
+@@ -60,5 +65,6 @@ extern void setSize_shift (SHIFT a, int size);
+ extern __declspec (dllexport) void SetRXAShiftRun (int channel, int run);
+ 
+ extern __declspec (dllexport) void SetRXAShiftFreq (int channel, double fshift);
++extern __declspec (dllexport) void SetRXAShiftFreqSmooth (int channel, double fshift);
+ 
+-#endif
+\ No newline at end of file
++#endif
 diff --git a/third_party/wdsp/src/siphon.c b/third_party/wdsp/src/siphon.c
 index 2b349df2d..6aec328b7 100644
 --- a/third_party/wdsp/src/siphon.c

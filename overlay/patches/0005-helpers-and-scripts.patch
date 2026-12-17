@@ -954,7 +954,7 @@ index 000000000..fca2753b4
 +} // namespace NereusSDR
 diff --git a/src/gui/instruments/HelperContent.cpp b/src/gui/instruments/HelperContent.cpp
 new file mode 100644
-index 000000000..e23de6a36
+index 000000000..1105d1ac4
 --- /dev/null
 +++ b/src/gui/instruments/HelperContent.cpp
 @@ -0,0 +1,1666 @@

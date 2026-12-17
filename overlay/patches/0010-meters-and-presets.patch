@@ -1,8 +1,30 @@
 diff --git a/src/gui/meters/ButtonBoxItem.cpp b/src/gui/meters/ButtonBoxItem.cpp
-index 5d94a05d2..482dffa46 100644
+index 5d94a05d2..536846c69 100644
 --- a/src/gui/meters/ButtonBoxItem.cpp
 +++ b/src/gui/meters/ButtonBoxItem.cpp
-@@ -105,6 +105,7 @@ mw0lge@grange-lane.co.uk
+@@ -7,6 +7,10 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-16 - A button whose buttonIconName is set draws that app icon,
++//                 scaled to the button, in place of its caption, over a
++//                 halo when buttonIconGlow names a colour. Brian
++//                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+ //   2026-10-26 - Colours at their defaults follow the workspace look when
+ //                 drawn (ItemColourLook.h); saved colours are unchanged.
+ //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+@@ -97,20 +101,33 @@ mw0lge@grange-lane.co.uk
+ //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+ 
+ #include "gui/styles/WorkspacePreview.h"
++#include "gui/widgets/AppIcon.h"
+ #include "ButtonBoxItem.h"
+ #include "ItemColourLook.h"
+ #include "ResponsiveText.h"
+ 
+ #include <QPainter>
++#include <QPainterPath>
++#include <QRadialGradient>
  #include <QMouseEvent>
  #include <QtMath>
  #include <QVariant>
@@ -10,7 +32,22 @@ index 5d94a05d2..482dffa46 100644
  #include <cmath>
  
  namespace NereusSDR {
-@@ -307,15 +308,21 @@ QRectF ButtonBoxItem::buttonRect(int index, const QRectF& area) const
+ namespace {
+ // The alpha an unavailable button's text, and a placeholder's body, take.
+ constexpr int kPlaceholderAlpha = 80;
++// NereusSDR-original: an icon drawn in place of a caption fills this share
++// of the button's shorter side.
++constexpr qreal kIconFraction = 0.9;
++// The glow behind such an icon: where (as a share of its radius) it is still
++// full strength, and how much darker it is at the button's corners.
++// The centre is lighter than the icon so it stands out against the light.
++constexpr qreal kIconGlowSolid = 0.22;
++constexpr int kIconGlowCoreLighter = 118;
++constexpr int kIconGlowEdgeDarker = 450;
+ bool hasFiniteButtonGeometry(const QRectF& rect)
+ {
+     return std::isfinite(rect.x()) && std::isfinite(rect.y())
+@@ -307,15 +324,21 @@ QRectF ButtonBoxItem::buttonRect(int index, const QRectF& area) const
      const float cellH = stackGrid
          ? static_cast<float>(area.height() * (1.0f - pad) / rows) : singleControl
          ? static_cast<float>(area.height() * (1.0f - pad)) : cellW * m_heightRatio;
@@ -34,7 +71,52 @@ index 5d94a05d2..482dffa46 100644
          bw, bh
      );
  }
-@@ -400,7 +407,8 @@ void ButtonBoxItem::paintButton(QPainter& p, int index, const QRectF& rect)
+@@ -392,6 +415,44 @@ void ButtonBoxItem::paintButton(QPainter& p, int index, const QRectF& rect)
+         paintIndicator(p, index, rect);
+     }
+ 
++    // NereusSDR-original: an icon in place of the caption, as large as the
++    // button allows, dimmed as an unavailable button's caption is.
++    const QString iconName = buttonIconName(index);
++    if (!iconName.isEmpty()) {
++        const int side = static_cast<int>(qMin(rect.width(), rect.height()) * kIconFraction);
++        if (side > 0) {
++            const qreal dpr = p.device() ? p.device()->devicePixelRatioF() : 1.0;
++            const QPixmap pixmap = AppIcon::pixmap(iconName, side, dpr);
++            QRectF target(0, 0, side, side);
++            target.moveCenter(rect.center());
++            const QColor glow = buttonIconGlow(index);
++            if (glow.isValid() && !placeholder) {
++                // The halo fills the button out to its corners, darkening
++                // there (never fading into the fill, whose colour would mix
++                // in), kept inside the button's rounded shape.
++                const qreal radius = std::hypot(rect.width(), rect.height()) / 2.0;
++                QRadialGradient halo(rect.center(), radius);
++                halo.setColorAt(0.0, glow.lighter(kIconGlowCoreLighter));
++                halo.setColorAt(kIconGlowSolid, glow.lighter(kIconGlowCoreLighter));
++                halo.setColorAt(1.0, glow.darker(kIconGlowEdgeDarker));
++                QPainterPath shape;
++                shape.addRoundedRect(rect, m_cornerRadius, m_cornerRadius);
++                p.save();
++                p.setPen(Qt::NoPen);
++                p.setBrush(halo);
++                p.drawPath(shape);
++                p.restore();
++            }
++            const qreal opacity = p.opacity();
++            if (!btn.enabled || placeholder) {
++                p.setOpacity(opacity * kPlaceholderAlpha / 255.0);
++            }
++            p.drawPixmap(target, pixmap, QRectF(pixmap.rect()));
++            p.setOpacity(opacity);
++        }
++        return;
++    }
++
+     // Text
+     if (!btn.text.isEmpty()) {
+         QColor textCol = btn.on && btn.indicatorType == IndicatorType::TextIconColour
+@@ -400,7 +461,8 @@ void ButtonBoxItem::paintButton(QPainter& p, int index, const QRectF& rect)
              textCol.setAlpha(kPlaceholderAlpha);
          }
          QFont font = WorkspacePreview::readableFont(p.font(), p.device());
@@ -44,11 +126,38 @@ index 5d94a05d2..482dffa46 100644
          font.setBold(true);
          font=fitObjectText(font,font.pixelSize(),btn.text,rect,false,Qt::TextSingleLine,p.device());
          p.setFont(font);
+@@ -409,6 +471,16 @@ void ButtonBoxItem::paintButton(QPainter& p, int index, const QRectF& rect)
+     }
+ }
+ 
++QString ButtonBoxItem::buttonIconName(int /*index*/) const
++{
++    return {};
++}
++
++QColor ButtonBoxItem::buttonIconGlow(int /*index*/) const
++{
++    return {};
++}
++
+ void ButtonBoxItem::paintIndicator(QPainter& p, int index, const QRectF& rect)
+ {
+     const ButtonState& btn = m_buttons[index];
 diff --git a/src/gui/meters/ButtonBoxItem.h b/src/gui/meters/ButtonBoxItem.h
-index 2dd81413b..b1a117ea7 100644
+index 2dd81413b..3f40a67e0 100644
 --- a/src/gui/meters/ButtonBoxItem.h
 +++ b/src/gui/meters/ButtonBoxItem.h
-@@ -151,6 +151,12 @@ public:
+@@ -9,6 +9,9 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-16 - buttonIconName: a subclass may draw an app icon in place
++//                 of a button's caption, with a glow (buttonIconGlow). Brian Sutton (W4KZO), AI-assisted
++//                 via Anthropic Claude Code.
+ //   2026-10-26 - Screenshot fix: placeholderReason, a button that only
+ //                 keeps its place in a fixed layout is drawn dimmed and
+ //                 never acts; a click says why. J.J. Boyd (KG4VCF),
+@@ -151,6 +154,12 @@ public:
      void setHeightRatio(float r) { m_heightRatio = r; }
      float heightRatio() const { return m_heightRatio; }
  
@@ -61,7 +170,20 @@ index 2dd81413b..b1a117ea7 100644
      // Button count
      int buttonCount() const { return m_buttonCount; }
  
-@@ -296,6 +302,8 @@ private:
+@@ -254,6 +263,12 @@ protected:
+     // Thetis face. A subclass may draw its own face without changing hits or clicks.
+     virtual void paintButton(QPainter& p, int index, const QRectF& rect);
+ 
++    // An app icon (AppIcon name) drawn in place of button `index`'s caption,
++    // scaled to the button; empty draws the caption. NereusSDR-original.
++    virtual QString buttonIconName(int index) const;
++    // A halo of this colour glows behind that icon; invalid draws none.
++    virtual QColor buttonIconGlow(int index) const;
++
+     // True while Fade on RX / TX covers the grid: a press does nothing
+     // (MeterManager.cs:9324-9325 [v2.10.3.15]).
+     bool inputFaded() const;
+@@ -296,6 +311,8 @@ private:
      float m_margin{0.0f};
      float m_cornerRadius{3.0f};
      float m_heightRatio{1.0f};
@@ -215,7 +337,7 @@ index c8d7ec0ec..326b59e19 100644
      virtual void resetRxSource();
      virtual void setPowerScale(int watts);
 diff --git a/src/gui/meters/MeterPoller.cpp b/src/gui/meters/MeterPoller.cpp
-index 381afeee2..73083fe28 100644
+index 381afeee2..04ea48255 100644
 --- a/src/gui/meters/MeterPoller.cpp
 +++ b/src/gui/meters/MeterPoller.cpp
 @@ -7,6 +7,8 @@
@@ -419,7 +541,25 @@ index 381afeee2..73083fe28 100644
  }
  void MeterPoller::publishContextReading(const QJsonObject& context, int binding, double value)
  {
-@@ -1018,7 +1121,13 @@ void MeterPoller::invalidateReadings(bool rx, bool tx, bool hardware)
+@@ -978,8 +1081,15 @@ void MeterPoller::refreshBindingSupport()
+         for(int binding:{MeterBinding::HwVolts,MeterBinding::HwAmps,MeterBinding::TxAlcGain,MeterBinding::TxAlcGroup}) { publishSupport(binding,Support::Unknown); }
+         invalidateReadings(true,true,true);
+     }
+-    publishSupport(MeterBinding::HwAmps,known?(model->boardCapabilities().hasPaAmpsTelemetry?Support::Supported:Support::Unsupported):Support::Unknown);
+-    publishSupport(MeterBinding::HwVolts,known?(model->boardCapabilities().hasPaVoltsTelemetry?Support::Supported:Support::Unsupported):Support::Unknown);
++    const auto readings = model ? model->paReadings() : RadioModel::PaReadings{};
++    const bool diyConfigured = model && model->diySensorSectionVisible();
++    const auto support = [known](bool available) {
++        return available ? Support::Supported : known ? Support::Unsupported : Support::Unknown;
++    };
++    publishSupport(MeterBinding::HwAmps, support(diyConfigured || readings.paCurrentAmps.has_value()
++        || (known && model->boardCapabilities().hasPaAmpsTelemetry)));
++    publishSupport(MeterBinding::HwVolts, support(diyConfigured || readings.paVolts.has_value()
++        || (known && model->boardCapabilities().hasPaVoltsTelemetry)));
+     if(m_remoteRole) {
+         const bool ready=known && model->isConnected() && m_remoteSnapshotReady && m_remoteSnapshotReady();
+         if(ready) {
+@@ -1018,7 +1128,13 @@ void MeterPoller::invalidateReadings(bool rx, bool tx, bool hardware)
              for (int b = MeterBinding::SignalPeak; b <= MeterBinding::PbSnr; ++b) { emit readingUpdated(context, b, kNoMeterReadingDbm); }
          }
      }
@@ -434,7 +574,7 @@ index 381afeee2..73083fe28 100644
      if (hardware) { for (int b = MeterBinding::HwVolts; b <= MeterBinding::HwTemperature; ++b) { publishGlobalReading(b, kNoMeterReadingDbm); } }
  }
  void MeterPoller::invalidateTxAudioReadings()
-@@ -1156,16 +1265,55 @@ void MeterPoller::poll()
+@@ -1156,16 +1272,55 @@ void MeterPoller::poll()
      // walk its items and push the latest value from the bound
      // endpoint's variable cache into each item with an MMIO
      // binding.
@@ -490,7 +630,25 @@ index 381afeee2..73083fe28 100644
                  const QString key = item->mmioSourceKey(index);
                  if (!sampled.contains(key)) {
                      sampled.insert(key);
-@@ -1651,8 +1799,21 @@ double MeterPoller::compressionReading(double rawTxaCompAv)
+@@ -1309,15 +1464,14 @@ void MeterPoller::pollHardwareTelemetry()
+     //   if (bNeedVolts) _RX1MeterValues[Reading.VOLTS] = _MKIIPAVolts;
+     //   if (bNeedAmps) _RX1MeterValues[Reading.AMPS] = _MKIIPAAmps;
+     // NereusSDR takes them from RadioModel::paReadings(), which the System
+-    // tile's PA row reads too (the G2E's supply volts, as its row shows).
++    // tile's PA row normally reads too. The meter scales are specifically for PA readings.
+     // HwTemperature (NereusSDR's own binding; Thetis has no temperature
+     // reading) is the PA temperature. Absent: the no-reading sentinel.
+     const RadioModel::PaReadings readings = model->paReadings();
+-    const RadioModel::PaRowVolts row = model->paRowVolts();
+     const auto valueOf = [](std::optional<double> v) {
+         return v ? *v : kNoMeterReadingDbm;
+     };
+-    const double volts = valueOf(row.volts);
++    const double volts = valueOf(readings.paVolts);
+     const double amps = valueOf(readings.paCurrentAmps);
+     const double temperature = valueOf(readings.paTemperatureCelsius);
+     publishGlobalReading(MeterBinding::HwVolts, volts);
+@@ -1651,8 +1805,21 @@ double MeterPoller::compressionReading(double rawTxaCompAv)
  void MeterPoller::setMainPowerMeter(MainPowerMeter* meter)
  {
      if (m_mainPowerMeter) { disconnect(m_mainPowerMeter, nullptr, this, nullptr); }
@@ -512,7 +670,7 @@ index 381afeee2..73083fe28 100644
          const auto publish = [this, meter] {
              publishGlobalReading(MeterBinding::TxPower, meter->forwardW());
              publishGlobalReading(MeterBinding::TxSwr, meter->swr());
-@@ -1699,6 +1860,7 @@ void MeterPoller::setRadioStatus(RadioStatus* status)
+@@ -1699,6 +1866,7 @@ void MeterPoller::setRadioStatus(RadioStatus* status)
      disconnect(m_statusDestroyed);
      for (int binding = MeterBinding::TxPower; binding <= MeterBinding::TxSwr; ++binding) { if (!m_mainPowerMeter || binding == MeterBinding::TxReversePower) { publishGlobalReading(binding, kNoMeterReadingDbm); } }
      m_radioStatus = status;
@@ -520,7 +678,7 @@ index 381afeee2..73083fe28 100644
      refreshBindingSupport();
      if (m_radioStatus) {
          m_statusDestroyed = connect(status, &QObject::destroyed, this, [this] { for (int binding = MeterBinding::TxPower; binding <= MeterBinding::TxSwr; ++binding) { if (!m_mainPowerMeter || binding == MeterBinding::TxReversePower) { publishGlobalReading(binding, kNoMeterReadingDbm); } } });
-@@ -1738,6 +1900,26 @@ QByteArray MeterPoller::waveformKey(const QJsonObject& context, WaveformKind kin
+@@ -1738,6 +1906,26 @@ QByteArray MeterPoller::waveformKey(const QJsonObject& context, WaveformKind kin
  }
  bool MeterPoller::eventFilter(QObject* watched, QEvent* event)
  {
@@ -1862,10 +2020,21 @@ index 56e06df32..76ff9c3e3 100644
      void paintButton(QPainter& painter, int index, const QRectF& rect) override;
  
 diff --git a/src/gui/meters/OtherButtonItem.cpp b/src/gui/meters/OtherButtonItem.cpp
-index d17a88d22..2dc18f355 100644
+index d17a88d22..a22457dd4 100644
 --- a/src/gui/meters/OtherButtonItem.cpp
 +++ b/src/gui/meters/OtherButtonItem.cpp
-@@ -64,6 +64,8 @@
+@@ -11,6 +11,10 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-16 - A Lock button standing alone as a container control draws
++//                 the app's padlock (lock / unlock icons, as the VFO flag
++//                 does) in place of its caption, glowing amber while locked. Brian Sutton (W4KZO),
++//                 AI-assisted via Anthropic Claude Code.
+ //   2026-10-26 - The PureSignal button reads "PS-A", Thetis's button text,
+ //                 as the editor's list does. J.J. Boyd (KG4VCF), AI-assisted
+ //                 via Anthropic Claude Code.
+@@ -64,6 +68,8 @@
  //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
  //   2026-11-06 - STACK+ and STACK- are offered (band stack plan Task 8).
  //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1874,7 +2043,7 @@ index d17a88d22..2dc18f355 100644
  // =================================================================
  
  // --- From MeterManager.cs ---
-@@ -198,11 +200,16 @@ mw0lge@grange-lane.co.uk
+@@ -198,11 +204,16 @@ mw0lge@grange-lane.co.uk
  //============================================================================================//
  
  #include "OtherButtonItem.h"
@@ -1891,7 +2060,17 @@ index d17a88d22..2dc18f355 100644
  #include <QJsonObject>
  
  #include <QMouseEvent>
-@@ -263,7 +270,8 @@ constexpr OtherButtonItem::ButtonId kReceiveButtons[] = {
+@@ -219,6 +230,9 @@ namespace {
+ // The record's id scheme (field 15): 2 = Thetis numbers. A record without
+ // it (or with another value) is read from field 8, the earlier numbering.
+ constexpr int kThetisIdScheme = 2;
++// NereusSDR-original: the glow behind the locked padlock, the warm gold of
++// its brass.
++const QColor kLockGlow{0xff, 0xc8, 0x3c};
+ constexpr int kSchemeField = 15;
+ constexpr int kFirstGroupField = 16;
+ constexpr int kMapField = kFirstGroupField + OtherButtonItem::kGroupCount;  // 28
+@@ -263,7 +277,8 @@ constexpr OtherButtonItem::ButtonId kReceiveButtons[] = {
      OtherButtonItem::ButtonId::Nr2, OtherButtonItem::ButtonId::Nr3,
      OtherButtonItem::ButtonId::Nr4, OtherButtonItem::ButtonId::Nb,
      OtherButtonItem::ButtonId::Nb1, OtherButtonItem::ButtonId::Nb2,
@@ -1901,7 +2080,7 @@ index d17a88d22..2dc18f355 100644
      OtherButtonItem::ButtonId::Rit0, OtherButtonItem::ButtonId::Xit,
      OtherButtonItem::ButtonId::Xit0, OtherButtonItem::ButtonId::LockA,
      OtherButtonItem::ButtonId::TuneStepUp, OtherButtonItem::ButtonId::TuneStepDown,
-@@ -363,6 +371,10 @@ OtherButtonItem::OtherButtonItem(QObject* parent)
+@@ -363,6 +378,10 @@ OtherButtonItem::OtherButtonItem(QObject* parent)
      applyAllSlots();
  
      connect(this, &ButtonBoxItem::buttonClicked, this, &OtherButtonItem::onButtonClicked);
@@ -1912,7 +2091,7 @@ index d17a88d22..2dc18f355 100644
      m_configNotifier = new ContentConfigNotifier(this);
  }
  
-@@ -378,7 +390,15 @@ QString OtherButtonItem::labelFor(int id) const
+@@ -378,7 +397,15 @@ QString OtherButtonItem::labelFor(int id) const
      const int old = OtherButtonCatalog::buttonIdToLegacy(static_cast<ButtonId>(id));
      if (old >= 0 && old < kCoreLabelCount) { return QString::fromLatin1(kCoreLabels[old]); }
      if (isMacroId(id)) {
@@ -1929,7 +2108,7 @@ index d17a88d22..2dc18f355 100644
      }
      // Ruling D2: Thetis's "LockA" names VFO A; NereusSDR locks the
      // container's slice, so the button reads "Lock".
-@@ -642,6 +662,100 @@ OtherButtonItem::MacroSettings& OtherButtonItem::macroSettings(int macroIndex)
+@@ -642,6 +669,100 @@ OtherButtonItem::MacroSettings& OtherButtonItem::macroSettings(int macroIndex)
      return m_macroSettings[macroIndex];
  }
  
@@ -2030,7 +2209,7 @@ index d17a88d22..2dc18f355 100644
  void OtherButtonItem::onButtonClicked(int index, Qt::MouseButton btn)
  {
      if (btn != Qt::LeftButton) { return; }
-@@ -651,7 +765,9 @@ void OtherButtonItem::onButtonClicked(int index, Qt::MouseButton btn)
+@@ -651,12 +772,37 @@ void OtherButtonItem::onButtonClicked(int index, Qt::MouseButton btn)
      // From Thetis MeterManager.cs:9404-9407 [v2.10.3.15]
      if (!isValidId(mapped)) { return; }
      if (isMacroId(mapped)) {
@@ -2041,7 +2220,35 @@ index d17a88d22..2dc18f355 100644
      } else {
          emit otherButtonClicked(mapped);
      }
-@@ -796,6 +912,34 @@ QString OtherButtonItem::serialize() const
+ }
+ 
++QString OtherButtonItem::buttonIconName(int index) const
++{
++    // NereusSDR-original: the frequency lock control is the VFO flag's
++    // padlock (VfoWidget's lock / unlock icons). In a grid of many buttons
++    // Lock keeps its caption.
++    if (index < 0 || index >= m_map.size()
++        || static_cast<ButtonId>(m_map[index]) != ButtonId::LockA
++        || !property("containerSingleControl").toBool()) {
++        return {};
++    }
++    return button(index).on ? QStringLiteral("lock") : QStringLiteral("unlock");
++}
++
++QColor OtherButtonItem::buttonIconGlow(int index) const
++{
++    // NereusSDR-original: the closed padlock glows the warm gold of its
++    // brass, so a locked frequency is plain at a glance.
++    if (buttonIconName(index) != QLatin1String("lock")) {
++        return {};
++    }
++    return kLockGlow;
++}
++
+ void OtherButtonItem::paint(QPainter& p, int widgetW, int widgetH)
+ {
+     ButtonBoxItem::paint(p, widgetW, widgetH);
+@@ -796,6 +942,34 @@ QString OtherButtonItem::serialize() const
          for (const short id : m_map) { ids.append(QString::number(id)); }
          out += ids.join(QLatin1Char(','));
      }
@@ -2076,7 +2283,7 @@ index d17a88d22..2dc18f355 100644
      return out;
  }
  
-@@ -848,6 +992,39 @@ bool OtherButtonItem::deserialize(const QString& data)
+@@ -848,6 +1022,39 @@ bool OtherButtonItem::deserialize(const QString& data)
          setVisibleBits(parts[8].toUInt() & ~power);
      }
      deserializeGridStyle(parts, 9);
@@ -2117,10 +2324,20 @@ index d17a88d22..2dc18f355 100644
  }
  
 diff --git a/src/gui/meters/OtherButtonItem.h b/src/gui/meters/OtherButtonItem.h
-index 08cf58239..0ffe8ceec 100644
+index 08cf58239..288f8f5a0 100644
 --- a/src/gui/meters/OtherButtonItem.h
 +++ b/src/gui/meters/OtherButtonItem.h
-@@ -50,6 +50,9 @@
+@@ -12,6 +12,9 @@
+ //
+ // =================================================================
+ // Modification history (NereusSDR):
++//   2026-12-16 - A Lock button standing alone as a container control draws
++//                 the app's padlock: closed and glowing when locked, open when not.
++//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+ //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
+ //                 (KG4VCF), with AI-assisted transformation via Anthropic
+ //                 Claude Code.
+@@ -50,6 +53,9 @@
  //   2026-11-06 - STACK+ and STACK- are named and offered (band stack plan
  //                 Task 8). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
  //                 Claude Code.
@@ -2130,7 +2347,7 @@ index 08cf58239..0ffe8ceec 100644
  // =================================================================
  
  // --- From MeterManager.cs ---
-@@ -142,6 +145,7 @@ mw0lge@grange-lane.co.uk
+@@ -142,6 +148,7 @@ mw0lge@grange-lane.co.uk
  #include "gui/UnbuiltFeatures.h"
  
  #include <QPointF>
@@ -2138,7 +2355,7 @@ index 08cf58239..0ffe8ceec 100644
  #include <QVector>
  
  #include <optional>
-@@ -174,7 +178,7 @@ public:
+@@ -174,7 +181,7 @@ public:
          Nr = 32, Nr1 = 33, Nr2 = 34, Nr3 = 35, Nr4 = 36,
          Anf = 37, Nb = 38, Nb1 = 39, Nb2 = 40, Snb = 41, Mnf = 42, MnfPlus = 43,
          Nf = 53,
@@ -2147,7 +2364,7 @@ index 08cf58239..0ffe8ceec 100644
          TuneStepUp = 77, TuneStepDown = 78, StackUp = 79, StackDown = 80,
          Avg = 96, PeakHold = 97, Ctun = 98,
          Spectrum = 99, Panadapter = 100, Scope = 101, Scope2 = 102, Phase = 103,
-@@ -203,7 +207,7 @@ public:
+@@ -203,7 +210,7 @@ public:
      // From Thetis ucOtherButtonsOptionsGrid.cs:524 [v2.10.3.15] (MACRO_BUTTONS_PERGROUP)
      static constexpr int kMacroCount = 31;
  
@@ -2156,7 +2373,7 @@ index 08cf58239..0ffe8ceec 100644
  
      struct MacroSettings {
          MacroType type{MacroType::Toggle};
-@@ -211,6 +215,17 @@ public:
+@@ -211,6 +218,17 @@ public:
          QString offText;
          QString catCommand;
          int containerVisibleId{-1};
@@ -2174,7 +2391,20 @@ index 08cf58239..0ffe8ceec 100644
      };
  
      explicit OtherButtonItem(QObject* parent = nullptr);
-@@ -302,6 +317,13 @@ private:
+@@ -287,6 +305,12 @@ public:
+     // The column counts this grid offers (Thetis setup.cs).
+     std::pair<int, int> columnRange() const override;
+ 
++    // A Lock button alone in a container (a single control) is the flag's
++    // padlock, larger: "lock" while locked, "unlock" otherwise.
++    QString buttonIconName(int index) const override;
++    // The padlock glows amber while locked.
++    QColor buttonIconGlow(int index) const override;
++
+ signals:
+     void otherButtonClicked(int buttonId);
+     void macroTriggered(int macroIndex);
+@@ -302,6 +326,13 @@ private:
      // field 8's mask from the current visibility.
      void updateLegacyBits();
      QString labelFor(int id) const;
@@ -2188,6 +2418,27 @@ index 08cf58239..0ffe8ceec 100644
  
      QVector<qint32> m_groups;
      QVector<short> m_map;        // slot -> id
+diff --git a/src/gui/meters/PowerMeterReference.h b/src/gui/meters/PowerMeterReference.h
+new file mode 100644
+index 000000000..25a17471a
+--- /dev/null
++++ b/src/gui/meters/PowerMeterReference.h
+@@ -0,0 +1,15 @@
++// no-port-check: NereusSDR-original automatic dial range selection.
++// Modification history (NereusSDR):
++// 2026-12-16: J.J. Boyd (KG4VCF) with OpenAI Codex. Keep the Red Pitaya
++// dial reference from DH1KLM #893 independent of the station PA rating.
++#pragma once
++#include "core/HpsdrModel.h"
++
++namespace NereusSDR {
++constexpr int meterReferenceWattsFor(HPSDRModel model) noexcept
++{
++    // Display preference from #893 (009893b3a), not a device capability.
++    constexpr int kRedPitayaDialWatts = 200;
++    return model == HPSDRModel::REDPITAYA ? kRedPitayaDialWatts : paMaxWattsFor(model);
++}
++} // namespace NereusSDR
 diff --git a/src/gui/meters/ResponsiveText.h b/src/gui/meters/ResponsiveText.h
 index 2d4057f8a..797231d6b 100644
 --- a/src/gui/meters/ResponsiveText.h
@@ -2820,7 +3071,7 @@ index 4d3560050..65260f149 100644
      QJsonObject m_unknown;
      bool m_staticDirty = true;
 diff --git a/src/gui/meters/presets/CompositePresetItem.cpp b/src/gui/meters/presets/CompositePresetItem.cpp
-index 180f9db99..4d1df5e0a 100644
+index 180f9db99..015f4439c 100644
 --- a/src/gui/meters/presets/CompositePresetItem.cpp
 +++ b/src/gui/meters/presets/CompositePresetItem.cpp
 @@ -1,5 +1,15 @@
@@ -4180,7 +4431,7 @@ index 180f9db99..4d1df5e0a 100644
          if(m_face==Face::Eye) { paintEye(p,r); }
          if(m_face==Face::History) { paintHistory(p,r); }
          if(m_face==Face::SignalText) {
-@@ -1762,10 +2590,10 @@ void CompositePresetItem::paintForLayer(QPainter& p,int width,int height,Layer l
+@@ -1762,7 +2590,7 @@ void CompositePresetItem::paintForLayer(QPainter& p,int width,int height,Layer l
  }
  bool CompositePresetItem::handleMousePress(QMouseEvent* event,int w,int h) {
      if(m_inert) { return false; } const TransientChildLayout childLayout(internalItems(),m_bands,m_modes); layoutChildren(w,h);
@@ -4189,10 +4440,6 @@ index 180f9db99..4d1df5e0a 100644
      for(MeterItem* child:internalItems()) { if(child->hitTest(event->position(),w,h) && child->handleMousePress(event,w,h)) { return true; } } return false;
  }
  bool CompositePresetItem::handleMouseRelease(QMouseEvent* e,int w,int h) { if(m_inert) { return false; } const TransientChildLayout childLayout(internalItems(),m_bands,m_modes); layoutChildren(w,h); bool result=false; for(MeterItem* child:internalItems()) { result=child->handleMouseRelease(e,w,h)||result; } return result; }
- bool CompositePresetItem::handleMouseMove(QMouseEvent* e,int w,int h) { if(m_inert) { return false; } const TransientChildLayout childLayout(internalItems(),m_bands,m_modes); layoutChildren(w,h); bool result=false; for(MeterItem* child:internalItems()) { result=child->handleMouseMove(e,w,h)||result; } return result; }
- bool CompositePresetItem::handleWheel(QWheelEvent* e,int w,int h) { if(m_inert) { return false; } const TransientChildLayout childLayout(internalItems(),m_bands,m_modes); layoutChildren(w,h); for(MeterItem* child:internalItems()) { if(child->hitTest(e->position(),w,h) && child->handleWheel(e,w,h)) { return true; } } return false; }
--} // namespace NereusSDR
-+} // namespace NereusSDR
 diff --git a/src/gui/meters/presets/CompositePresetItem.h b/src/gui/meters/presets/CompositePresetItem.h
 index 0d0bf3312..b91bea40f 100644
 --- a/src/gui/meters/presets/CompositePresetItem.h

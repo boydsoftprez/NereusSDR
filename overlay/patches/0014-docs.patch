@@ -148,10 +148,25 @@ index 000000000..1812817e0
 +(`NEREUS_GPU_SPECTRUM=OFF` on Windows); the application then renders the
 +spectrum/waterfall with QPainter and is stable.
 diff --git a/docs/architecture/2026-09-23-station-link-v1.md b/docs/architecture/2026-09-23-station-link-v1.md
-index 19c0536c6..d9c73e86d 100644
+index 19c0536c6..5ebe39f07 100644
 --- a/docs/architecture/2026-09-23-station-link-v1.md
 +++ b/docs/architecture/2026-09-23-station-link-v1.md
-@@ -1253,7 +1253,7 @@ table.
+@@ -1063,6 +1063,14 @@ it was built for: no capability entry, today's `start` and version 1 frames
+ byte for byte. The station does not declare it; the desktop's remote window
+ and the phone app do.
+ 
++**`manualRadioModel` 1** lets a desktop distinguish an explicit model from
++auto-detection when deciding whether to offer DIY sensor calibration. A Core
++sends the boolean `manualRadioModel` after the existing offers and before
++the optional `coreBuildInfo` entry. It includes this flag only
++when the peer declares the feature and the connected radio explicitly
++selected the reported model. Absence means no confirmed override. Changing
++the saved model for the next connection does not change this flag.
++
+ **`firmwareBeta` 1** (the radio's second firmware number): the client words
+ the firmware release of the Core's radio in full, as a window running that
+ radio does. A release is two numbers (22 and 14 read "22.14"), and
+@@ -1253,7 +1261,7 @@ table.
  | `radioHardwareVersion` | 14 |
  | `remotePgxlControlVersion` | 4 |
  | `remoteRfKitControlVersion` | 4 |
@@ -160,7 +175,7 @@ index 19c0536c6..d9c73e86d 100644
  | `accessoryDataVersion` | 3 |
  | `remoteTgxlControlVersion` | 4 |
  | `stationIdentityVersion` | 1 |
-@@ -1325,6 +1325,10 @@ table.
+@@ -1325,6 +1333,10 @@ table.
  | `bandStackVersion` | 1 |
  | `recordingsVersion` | 4 |
  | `txSsbModMonitorVersion` | 1 |
@@ -171,7 +186,7 @@ index 19c0536c6..d9c73e86d 100644
  
  <!-- /surface -->
  
-@@ -1755,7 +1759,11 @@ When a feature is off, its version is 0:
+@@ -1755,7 +1767,11 @@ When a feature is off, its version is 0:
    runs a station TCI server. Version 2 adds its four read-only option
    properties, the `tciClients` record stream, `setStationTciOptions`, and
    `disconnectStationTciClient`. The Core keeps the options; a window does
@@ -184,7 +199,7 @@ index 19c0536c6..d9c73e86d 100644
  - `stationCatVersion`: optional, sent only at agreed minor 11 to a peer
    whose hello declared `stationCat` 1, on a Core that runs CAT (the Local
    role: `nereusd`, or a desktop running its own radio) and keeps record
-@@ -2306,6 +2314,14 @@ When a feature is off, its version is 0:
+@@ -2306,6 +2322,14 @@ When a feature is off, its version is 0:
    window shows the panel disabled with "This Core does not send the SSB
    modulation monitor. Updating the Core may help.".
  
@@ -199,7 +214,7 @@ index 19c0536c6..d9c73e86d 100644
  - `mediaTunnelVersion` (Task 29 step 2b): 1 when media is on, after every
    previously emitted minor-11 entry (including conditional transmit
    readings). This unpublished field was ordered here at trunk integration
-@@ -2828,7 +2844,11 @@ older window sees only the values it was built for.
+@@ -2828,7 +2852,12 @@ older window sees only the values it was built for.
  | 120 | `bandStackVersion` | `i64` |
  | 121 | `recordingsVersion` | `i64` |
  | 122 | `txSsbModMonitorVersion` | `i64` |
@@ -208,11 +223,12 @@ index 19c0536c6..d9c73e86d 100644
 +| 124 | `hfAutoVersion` | `i64` |
 +| 125 | `audioToolsVersion` | `i64` |
 +| 126 | `usbBcdVersion` | `i64` |
-+| 127 | `coreBuildInfo` | `utf8` |
++| 127 | `manualRadioModel` | `bool` |
++| 128 | `coreBuildInfo` | `utf8` |
  
  <!-- /surface -->
  
-@@ -5710,8 +5730,16 @@ the take, so `slices` is `[{sliceId, letter, frequencyHz, mode, band,
+@@ -5710,8 +5739,16 @@ the take, so `slices` is `[{sliceId, letter, frequencyHz, mode, band,
  incarnation, controlRevision}]`; a peer below 2 is sent `takeBack` false
  and the entry without `incarnation` and `controlRevision`, exactly as
  before),
@@ -231,7 +247,18 @@ index 19c0536c6..d9c73e86d 100644
  (iPhone app plan Task 77 fix round 4) tells a device that its accepted
  `tx.tunerTune` ended without keying because the Power Genius did not go
  to standby for it (it never reported standby within 1.5 s, or was put
-@@ -6277,6 +6305,8 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
+@@ -6257,6 +6294,10 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
+ | 1. exact key (exception) | `Roundtable/SignalFormat` | operatorLocal |
+ | 1. exact key (exception) | `Roundtable/FirstRunSeen` | operatorLocal |
+ | 1. exact key (exception) | `Roundtable/WindowGeometry` | operatorLocal |
++| 1. exact key (exception) | `Roundtable/InspectorScale` | operatorLocal |
++| 1. exact key (exception) | `Roundtable/ChatWindowGeometry` | operatorLocal |
++| 1. exact key (exception) | `Roundtable/MessagesAlertColor` | operatorLocal |
++| 1. exact key (exception) | `Roundtable/ChatWindowTextScale` | operatorLocal |
+ | 2. prefix | `hardware/` | station |
+ | 2. prefix | `Slice` | station |
+ | 2. prefix | `Vfo` | station |
+@@ -6277,6 +6318,8 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
  | 2. prefix | `Snb` | station |
  | 2. prefix | `Rade` | station |
  | 2. prefix | `filters/` | station |
@@ -240,7 +267,15 @@ index 19c0536c6..d9c73e86d 100644
  | 2. prefix | `DisplayGridMax_` | station |
  | 2. prefix | `DisplayGridMin_` | station |
  | 2. prefix | `Tci` | operatorLocal |
-@@ -6328,6 +6358,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
+@@ -6284,6 +6327,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
+ | 2. prefix | `ConnectionTargets/` | operatorLocal |
+ | 2. prefix | `RemoteVax/` | operatorLocal |
+ | 2. prefix | `RemoteRigctld/` | operatorLocal |
++| 2. prefix | `Roundtable/InspectorScale/` | operatorLocal |
+ | 2. prefix | `SpotCollector` | operatorLocal |
+ | 2. prefix | `Wsjtx` | operatorLocal |
+ | 3. whole key | `DisplayFftSize` | station |
+@@ -6328,6 +6372,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
  | 3. whole key | `MultimeterDelayMs` | station |
  | 3. whole key | `NetworkWatchdogEnabled` | station |
  | 3. whole key | `LimitFiltersToSidebands` | station |
@@ -248,7 +283,7 @@ index 19c0536c6..d9c73e86d 100644
  | 3. whole key | `MoxTimeOutEnabled` | station |
  | 3. whole key | `MoxTimeOutSeconds` | station |
  | 3. whole key | `PingTimeOutEnabled` | station |
-@@ -6718,6 +6749,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
+@@ -6718,6 +6763,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
  | `rfkit.operate` | none | `accessoryTxVersion` | 1 | 11 |
  | `rfkit.standby` | none | `accessoryTxVersion` | 1 | 11 |
  | `rfkit.antenna` | `port` i64 | `accessoryTxVersion` | 1 | 11 |
@@ -256,7 +291,7 @@ index 19c0536c6..d9c73e86d 100644
  | `setStationTci` | `enabled` bool, `port` i64 | `stationTciVersion` | 1 | 11 |
  | `setStationTciOptions` | `emulateExpertSdr3` bool, `emulateSunSdr2Pro` bool, `cwluBecomesCw` bool, `sendInitialState` bool | `stationTciVersion` | 2 | 11 |
  | `disconnectStationTciClient` | `id` utf8 | `stationTciVersion` | 2 | 11 |
-@@ -6781,6 +6813,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
+@@ -6781,6 +6827,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
  | `resetLevelCalibration` | none | `radioHardwareVersion` | 12 | 11 |
  | `startLevelCalibration` | `levelDbm` f64, `frequencyHz` f64, `sliceId` i64 | `radioHardwareVersion` | 12 | 11 |
  | `cancelLevelCalibration` | none | `radioHardwareVersion` | 12 | 11 |
@@ -264,7 +299,7 @@ index 19c0536c6..d9c73e86d 100644
  | `dsp.filterResponse` | `sliceId` i64, `highResolution` bool | `dspInfoVersion` | 1 | 11 |
  | `records.subscribe` | `stream` utf8, `backlog` i64 | `recordStreamVersion` | 1 | 11 |
  | `records.unsubscribe` | `stream` utf8 | `recordStreamVersion` | 1 | 11 |
-@@ -6847,6 +6880,10 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
+@@ -6847,6 +6894,10 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
  | `station.settingsExport.begin` | none | `settingsBackupVersion` | 1 | 11 |
  | `station.settingsExport.read` | `transferId` utf8, `offset` i64 | `settingsBackupVersion` | 1 | 11 |
  | `station.settingsExport.cancel` | `transferId` utf8 | `settingsBackupVersion` | 1 | 11 |
@@ -275,7 +310,7 @@ index 19c0536c6..d9c73e86d 100644
  
  <!-- /surface -->
  
-@@ -7411,6 +7448,26 @@ These command groups need a sentence beyond the table:
+@@ -7411,6 +7462,26 @@ These command groups need a sentence beyond the table:
    and puts the receiver back; it is taken from any window and is accepted
    when nothing runs. "The Core could not read this request." answers
    arguments either verb does not take.
@@ -933,10 +968,22 @@ index 000000000..facb13a48
 +On iPhone and iPad, the tune row disappears on your current frequency.
 +Watch the time labels scroll with the live waterfall.
 diff --git a/docs/manual/03-receive.md b/docs/manual/03-receive.md
-index fa82ff1b6..41acad6d5 100644
+index fa82ff1b6..11f7d99d9 100644
 --- a/docs/manual/03-receive.md
 +++ b/docs/manual/03-receive.md
-@@ -43,7 +43,8 @@ the frequency display. Use explicit units when moving between MHz and kHz to
+@@ -36,6 +36,11 @@ offsets, RTTY mark and shift, and AGC-T AUTO.
+ 
+ ## Tune by frequency, signal position or step
+ 
++On the desktop, the receiver smooths small frequency changes to reduce audible
++clicks. When you tune rapidly, the frequency readout follows each step while
++Roundtable briefly hides **Earlier Turns**. The list returns about 200 ms
++after the last step and shows the history for the selected frequency.
++
+ For a known frequency, double-click the flag's frequency display, enter an
+ explicit value such as `7.260 MHz` or `7260 kHz`, and press **Enter**. Confirm
+ the displayed readback. Leaving the entry without submitting it returns to
+@@ -43,7 +48,8 @@ the frequency display. Use explicit units when moving between MHz and kHz to
  avoid an unintended interpretation.
  
  For an unknown signal, click its position in the spectrum or waterfall.
@@ -946,7 +993,7 @@ index fa82ff1b6..41acad6d5 100644
  Dragging empty space pans the view; dragging inside a receiver's passband,
  or near its center line, selects that receiver and slides it. Dragging a VFO
  flag sideways tunes its slice. The gesture table in [the window chapter](02-desktop-window.md)
-@@ -53,8 +54,8 @@ For small corrections, use the wheel over the VFO frequency field or over an
+@@ -53,8 +59,8 @@ For small corrections, use the wheel over the VFO frequency field or over an
  empty area of the band. The RX applet's **STEP** arrows move through the
  available step choices and wrap at the ends. The step button in the flag's
  **X/RIT** page cycles choices too. Choose a small step for fine alignment and
@@ -957,7 +1004,7 @@ index fa82ff1b6..41acad6d5 100644
  one step on every band.
  
  If a change is refused, check the lock icon and ownership text. Unlock a slice
-@@ -63,6 +64,40 @@ Core's message when the requested frequency requires moving a shared receive
+@@ -63,6 +69,40 @@ Core's message when the requested frequency requires moving a shared receive
  window. Changing a local display is not proof that the Core accepted a radio
  retune: use the final frequency and received audio as confirmation.
  
@@ -970,7 +1017,7 @@ index fa82ff1b6..41acad6d5 100644
 +of the band, the view follows the VFO as it approaches an edge. The band
 +buttons and band-stack recalls can still select a different band. Nereus
 +remembers B mode separately for each band and panadapter. It restores the
-+saved mode when you return to a band or when the receiver is ready after restart. The
++saved mode when you return to a band or when the receiver is ready after reconnecting, including after a restart or model change. The
 +footer shows the confirmed sample rate for three seconds when B is
 +activated or the receive rate changes. With B off, manual zoom-out keeps the current rate unless you enable
 +**View → Use highest sample rate on manual zoom out**. Protocol 1
@@ -998,7 +1045,7 @@ index fa82ff1b6..41acad6d5 100644
  ## Change bands and inspect the recalled state
  
  Use **Band > HF** and choose the named band, or select **GEN** for general
-@@ -130,6 +165,24 @@ through Huge. Check the highlighted segment and frequency scale. A band-plan
+@@ -130,6 +170,24 @@ through Huge. Check the highlighted segment and frequency scale. A band-plan
  label is operating context; it does not choose your receive mode or grant TX
  permission. Keep it legible without obscuring the passband.
  
@@ -1023,7 +1070,7 @@ index fa82ff1b6..41acad6d5 100644
  ## Select the mode before the filter
  
  Choose the mode in the RX applet, open the flag's mode tab and select it
-@@ -206,6 +259,12 @@ click for receive-only filter selection.
+@@ -206,6 +264,12 @@ click for receive-only filter selection.
  | **AUTO** | Derive AGC-T adjustment from the measured noise floor. In the RX applet, right-click **AUTO** to open **File > Settings... > DSP > AGC/ALC**; a left-click still turns it on and off. |
  | **SQL** and threshold | Switch the SSB-style squelch and set its threshold on a 0 to 100 scale. Check this when spectrum is active but audio is absent. |
  
@@ -1680,7 +1727,7 @@ index 2f887b067..aa0cf6d29 100644
  **Tune slice A here** moves your slice there and closes the box. It is grayed while you transmit, when no radio is connected, and when the slice is already there. **Messages** opens the Roundtable panel on that frequency. The **⋯** button offers the same choices plus **Read reports**. Click the same thing again, select **×**, or press Escape to close the box. Clicking another tag switches the box to it. Clicking or dragging the band still tunes as usual and leaves the box open. You can look at a frequency while you are transmitting.
  
 diff --git a/docs/manual/17-hardware-antennas-calibration.md b/docs/manual/17-hardware-antennas-calibration.md
-index 8ccc79580..545fe50e4 100644
+index 8ccc79580..3b58085c2 100644
 --- a/docs/manual/17-hardware-antennas-calibration.md
 +++ b/docs/manual/17-hardware-antennas-calibration.md
 @@ -44,7 +44,58 @@ The purpose is to keep the ADC in a usable range for current band conditions. If
@@ -1743,6 +1790,19 @@ index 8ccc79580..545fe50e4 100644
  
  ## Configure Hermes Lite 2 options and I/O
  
+@@ -68,6 +119,12 @@ Use **Reset** only when you intend to return receive level calibration and displ
+ 
+ The HPSDR diagnostic includes **Correction factor**, **Using external 10 MHz ref**, and a separate **10 MHz factor** with their own **Reset** controls. These fields affect frequency correction; use only a correction factor established for this radio/reference. The 10 MHz field becomes available when the external-reference option is selected. **TX Display Cal > Offset** adjusts the TX display calibration in dB, not RF output power. **Volts/Amps Calibration** contains hardware-specific **Sensitivity**, **Offset**, **Default**, and **Log Volts/Amps to VALog.txt** controls. These affect PA voltage/current calculation or logging; restore **Default** only when you intend to return board defaults. Do not use these diagnostic values as a substitute for RF power measurement.
+ 
++### Calibrate DIY voltage and current sensors
++
++Open **Settings → Hardware Config → Calibration**. Enable **DIY voltage and current calibration** for Anvelina or a Red Pitaya override with external sensors. Red Pitaya uses E2 pin 15 (AI2) for voltage and E2 pin 16 (AI3) for current. With a Hermes through ANAN‑200D model override, the panel shows J16 pin 12 for voltage and J16 pin 11 for current.
++
++The DIY section appears after selecting Hermes through ANAN-200D, Red Pitaya or Anvelina in **Edit Radio**. With **Auto-detect**, the DIY section is hidden. The ANAN Multi Meter offers the voltage and current scales for these manual model selections. The status bar shows reported PA voltage and current under **PA**. On a G2E with an inactive PA voltage input, **PSU** shows the separate supply voltage by itself.
++
+ ## Configure PA drive interpretation and read telemetry
+ 
+ Open **File > Settings... > PA > PA Gain** when a supported internal PA profile is available. The profile selector identifies the active profile. **New** creates an empty profile seeded from the connected radio's factory gain row; **Copy** duplicates the selected profile under a new name; **Delete** removes the selected profile but is disabled for the last remaining profile; **Reset Defaults** asks for confirmation and reseeds the active profile from factory values, clearing its drive-step adjustments and max-power columns. A warning appears when the active table differs from factory defaults. These profile lifecycle controls are disabled while the radio is transmitting.
 diff --git a/docs/manual/18-puresignal-diversity.md b/docs/manual/18-puresignal-diversity.md
 index b3b6a3ccd..77e2c9bb7 100644
 --- a/docs/manual/18-puresignal-diversity.md
