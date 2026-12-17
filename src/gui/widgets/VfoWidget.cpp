@@ -5306,7 +5306,8 @@ void VfoWidget::updateNrAvailability()
             button->setEnabled(false);
             button->setToolTip(tip);
         } else if (!bypass && button->property("preRadeTip").isValid()) {
-            button->setToolTip(button->property("preRadeTip").toString());
+            const QString savedTip = button->property("preRadeTip").toString();
+            button->setToolTip(savedTip);
             button->setProperty("preRadeTip", QVariant());
             button->setEnabled(true);
             if (button == m_nnrBtn) {
