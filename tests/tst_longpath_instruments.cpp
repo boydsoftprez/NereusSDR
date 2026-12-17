@@ -1,6 +1,10 @@
 // no-port-check: NereusSDR-original checks for the ported Longpath
 // instruments and their container-content registration (workspace preview).
 // Modification history (NereusSDR):
+//   2026-12-14 - Retain detail and smooth pan fallback frames in the dock.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-14 - Exercise the filter with a partial pan and interrupted detail.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Pace detailed filter display updates independently of delivery.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-26 - footerSetsItsValueSheetOnlyWhenTheColourChanges. J.J. Boyd
@@ -124,6 +128,7 @@
 #include "gui/instruments/ReadingSource.h"
 #include "gui/meters/MeterPoller.h"
 #include "gui/styles/WorkspacePreview.h"
+#include "gui/SpectrumWidget.h"
 #include "gui/widgets/BandwidthFilterPane.h"
 #include "models/MainPowerMeter.h"
 #include "models/RadioModel.h"
@@ -600,6 +605,59 @@ private slots:
         QTRY_VERIFY(!pane.movingForTest());
         pane.setMiniTrace({}, 0, 0);
         QVERIFY(pane.displayedTraceForTest().isEmpty());
+    }
+
+    void filterFallsBackToVisiblePanAndRecoversDetail()
+    {
+        RadioModel model;
+        model.addSlice();
+        SliceModel* slice = model.slices().at(0);
+        slice->setFrequency(7160000);
+        SpectrumWidget pan;
+        pan.setFrequencyRange(7159000, 10000);
+        QVector<float> pixels(1000, -120);
+        pixels[600] = -65; // At the VFO, with the rightmost 1 kHz off screen.
+        pan.setRenderedPixelsForTest(pixels);
+        LongpathContent::Sources sources;
+        sources.radio = &model;
+        sources.sliceForContext = [slice](const QJsonObject&) { return slice; };
+        sources.spectrumForSlice = [&pan](SliceModel*) { return &pan; };
+        ContainerContentRegistry registry;
+        LongpathContent::registerAll(registry, sources);
+        const ContentEntry entry = registry.makeEntry(QString::fromLatin1(LongpathContent::kFilterType));
+        QWidget parent;
+        std::unique_ptr<QWidget> widget(registry.createWidget(entry, &parent));
+        auto* pane = qobject_cast<BandwidthFilterPane*>(widget.get());
+        QVERIFY(pane);
+        parent.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&parent));
+        const QVector<float> bins(1024, -98);
+        pane->setMiniTrace(bins, 7160000, 20000);
+        QVERIFY(pane->hasMiniTrace());
+        pane->setMiniTrace({}, 0, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(!pane->traceForTest().isEmpty(), 500);
+        const auto& trace = pane->traceForTest();
+        QCOMPARE(*std::max_element(trace.cbegin(), trace.cend()), -65.0f);
+        // The pan already contains 900 samples across the visible 9 kHz.
+        // Do not decimate this to the old 58-point fallback on a narrow dock.
+        QVERIFY(trace.size() >= 300);
+        QTRY_VERIFY(pane->movingForTest());
+        const QVector<float> fallback = trace;
+        pane->setMiniTrace({}, 0, 0);
+        QCOMPARE(trace, fallback);
+        pan.setFrequencyRange(7161000, 10000);
+        pixels.fill(-113.0f);
+        pan.setRenderedPixelsForTest(pixels);
+        QTRY_COMPARE(trace, QVector<float>(fallback.size(), -113.0f));
+        pane->setMiniTrace(bins, 7160000, 20000);
+        QVERIFY(pane->hasMiniTrace());
+        QCOMPARE(pane->traceForTest(), QVector<float>(512, -98));
+        QTRY_VERIFY_WITH_TIMEOUT(!pane->hasMiniTrace() && !trace.isEmpty(), 2000);
+        pan.setFrequencyRange(7180000, 10000);
+        pan.setRenderedPixelsForTest(pixels);
+        QTRY_VERIFY(trace.isEmpty());
+        pane->setMiniTrace(bins, 7160000, 20000);
+        QCOMPARE(pane->traceForTest(), QVector<float>(512, -98));
     }
 
     void bandwidthFilterPaneSizes()

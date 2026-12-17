@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-14 - Identify the listener's own report in Live desk.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Pin the active turn above the auto-fitted dock history.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Fit the Roundtable history to a dedicated dock.
@@ -2735,6 +2737,13 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
     // Who is listed, and how the columns are arranged. A new dBm or age
     // does not change this, so the row widgets stay and only the sample
     // is rewritten. A stale edge is included: the colours change then.
+    const auto hasReading = [](const QJsonObject& reading) {
+        const QJsonValue field = reading.value(QStringLiteral("dbm"));
+        const double dbm = field.toDouble();
+        return reading.value(QStringLiteral("present")).toBool(true)
+            && field.isDouble() && std::isfinite(dbm)
+            && dbm >= RoundtableWire::kMinDbm && dbm <= RoundtableWire::kMaxDbm;
+    };
     QString heading = title;
     if (m_compactHistory && !activeTurn && !turn.isEmpty()) {
         // The most recent closed turn can still have useful reports. A quiet
@@ -2744,7 +2753,18 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
             : talkerNames.first();
         heading = QStringLiteral("LAST TURN · %1").arg(last);
     } else if (m_compactHistory && activeTurn && !keyed && kind != QLatin1String("doubled")) {
-        heading = QStringLiteral("HEARD BY · %1").arg(rows.size());
+        if (rows.isEmpty()) {
+            heading = QStringLiteral("RECEPTION");
+        } else if (rows.size() == 1 && rows.first().member.value(QStringLiteral("you")).toBool()) {
+            const QJsonObject reading = rows.first().member.value(QStringLiteral("reading")).toObject();
+            const bool current = reading.value(QStringLiteral("turn")).toInteger(-1)
+                    == turn.value(QStringLiteral("id")).toInteger(-2)
+                && now - reading.value(QStringLiteral("t")).toInteger() <= kStaleReadingMs
+                && hasReading(reading);
+            heading = current ? QStringLiteral("HEARD BY YOU") : QStringLiteral("RECEPTION");
+        } else {
+            heading = QStringLiteral("HEARD BY · %1").arg(rows.size());
+        }
     } else if (frequency && !turn.isEmpty()) {
         heading = kind == QLatin1String("doubled") ? QStringLiteral("COMBINED RF · HEARD BY")
                                                   : QStringLiteral("HEARD BY");
@@ -2818,9 +2838,7 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
                 const QJsonObject reading = member.value(QStringLiteral("reading")).toObject();
                 const QJsonValue dbmField = reading.value(QStringLiteral("dbm"));
                 const double dbm = dbmField.toDouble();
-                const bool present = reading.value(QStringLiteral("present")).toBool(true)
-                    && dbmField.isDouble() && std::isfinite(dbm)
-                    && dbm >= RoundtableWire::kMinDbm && dbm <= RoundtableWire::kMaxDbm;
+                const bool present = hasReading(reading);
                 const QString shown = present ? formatValue(dbm) : QStringLiteral("none");
                 const QString ageShown = ageText(now - reading.value(QStringLiteral("t")).toInteger());
                 auto* value = frame->findChild<QLabel*>(QStringLiteral("roundtableReadingValue"));
@@ -2879,17 +2897,19 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
     titleLabel->setWordWrap(true);
     titleLabel->setMinimumWidth(0);
     head->addWidget(titleLabel, 1);
-    if (!turn.isEmpty() && !rows.isEmpty()) {
+    if (!turn.isEmpty() && !rows.isEmpty() && (!m_compactHistory || rows.size() > 1)) {
         head->addWidget(makeLabel(body, byDistance ? QStringLiteral("nearest first")
                                                    : QStringLiteral("by callsign"),
                                   dim2Color(), kSmallPx));
     }
     col->addLayout(head);
 
-    if (others.isEmpty()) {
-        QLabel* lonely = makeLabel(body, QStringLiteral("Nobody else is here. Your readings of the next "
-                                                        "talker will appear here."),
-                                   dimColor(), kSmallPx);
+    if (others.isEmpty() && (!m_compactHistory || rows.isEmpty())) {
+        const QString message = m_compactHistory && !turn.isEmpty()
+            ? (activeTurn ? QStringLiteral("No reception reports for this turn yet.")
+                          : QStringLiteral("No reception reports for the last turn."))
+            : QStringLiteral("Nobody else is here. Your readings of the next talker will appear here.");
+        QLabel* lonely = makeLabel(body, message, dimColor(), kSmallPx);
         lonely->setObjectName(QStringLiteral("roundtableNobodyElse"));
         lonely->setWordWrap(true);
         lonely->setContentsMargins(8, 2, 8, 6);
@@ -3076,9 +3096,7 @@ void RoundtablePanel::rebuildReadings(const QJsonObject& room)
         const bool isYou = member.value(QStringLiteral("you")).toBool();
         const QJsonValue dbmField = reading.value(QStringLiteral("dbm"));
         const double dbm = dbmField.toDouble();
-        const bool present = reading.value(QStringLiteral("present")).toBool(true)
-            && dbmField.isDouble() && std::isfinite(dbm)
-            && dbm >= RoundtableWire::kMinDbm && dbm <= RoundtableWire::kMaxDbm;
+        const bool present = hasReading(reading);
 
         auto* rowWidget = new QFrame(body);
         rowWidget->setObjectName(QStringLiteral("roundtableReadingRow"));

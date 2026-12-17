@@ -34,6 +34,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-14 - Retain detail and smooth pan fallback frames in the dock.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-14 - Recover the visible part of a filter when detail stops.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-12 - Passband properties and signed frequency editor.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - Final review fix wave (I9): a new frequency instrument
@@ -905,7 +909,8 @@ void registerAll(ContainerContentRegistry& registry, const Sources& sources)
             auto* timer = new QTimer(pane);
             timer->setInterval(kTraceIntervalMs);
             QObject::connect(timer, &QTimer::timeout, pane, [guard, slicePtr, sources]() {
-                if (!guard || !guard->isVisible() || guard->hasMiniTrace()) { return; }
+                if (!guard || !guard->isVisible() || guard->hasFreshMiniTrace()) { return; }
+                if (guard->hasMiniTrace()) { guard->setMiniTrace({}, 0, 0); }
                 SliceModel* s = slicePtr->data();
                 SpectrumWidget* pan = (s && sources.spectrumForSlice) ? sources.spectrumForSlice(s) : nullptr;
                 const double f = s ? s->frequency() : 0.0;
@@ -956,8 +961,27 @@ void registerAll(ContainerContentRegistry& registry, const Sources& sources)
                 const int pts = qBound(
                     kTraceMinPoints, static_cast<int>(std::lround(guard->width() * dpr / kTraceDevicePxPerPoint)),
                     kTraceMaxPoints);
-                guard->setTrace(traceFromRendered(pan->renderedPixels(), pan->centerFrequency(),
-                                                  pan->bandwidth(), f - half, f + half, pts));
+                // Keep the filter axis fixed when the main pan is zoomed or
+                // off-centre. Only draw the frequency interval we can sample.
+                const double centre = pan->centerFrequency();
+                const double width = pan->bandwidth();
+                const double low = std::max(f - half, centre - width / 2.0);
+                const double high = std::min(f + half, centre + width / 2.0);
+                if (high <= low || !std::isfinite(centre) || !std::isfinite(width)) {
+                    guard->setTrace({});
+                    return;
+                }
+                const double left = (low - (f - half)) / guard->spanHz();
+                const double right = (high - (f - half)) / guard->spanHz();
+                // The original density was for a coarse overview. A zoomed
+                // pan has real detail available even in a small dock. Keep
+                // the peaks up to the existing trace geometry limit.
+                const QVector<float>& pixels = pan->renderedPixels();
+                const int available = qRound(pixels.size() * ((high - low) / width));
+                const int minimum = std::max(2, qRound(pts * (right - left)));
+                const int count = qBound(minimum, available, kTraceMaxPoints);
+                guard->setTrace(traceFromRendered(pixels, centre, width, low, high, count),
+                                left, right);
             });
             timer->start();
             return pane;
