@@ -6,9 +6,14 @@ RADE processing runs at the Core. Its availability depends on the Core build, in
 
 ## Receive with RADE
 
-Choose **RADE-U** or **RADE2-U** on any band, including 40, 80 and 160 meters.
+On desktop, choose **Mode > RADE V1 (USB)** or **Mode > RADE V2 (USB)**.
+The compact VFO shows **RADE-U** or **RADE2-U**. Use USB for new contacts
+on any band, including 40, 80 and 160 meters.
 [FreeDV recommends USB on all bands](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L314).
-If the other station uses LSB, choose **RADE-L** or **RADE2-L**.
+For a V1 station on LSB, choose **Mode > RADE on LSB > RADE V1 (LSB)**
+(**RADE-L**) at the other station’s dial frequency. For V2 on LSB, use
+**RADE V2 (LSB)** (**RADE2-L**). Match both the version and the sideband.
+The receiver does not automatically switch based on a signal lock.
 Your saved modes stay unchanged. When automatic mode selection is on, a
 FreeDV spot without a sideband uses USB. A spot marked RADEV2 selects
 RADE2. The spot's dial frequency stays as reported.
@@ -132,15 +137,16 @@ Use the **Show** menu to show or hide individual table columns. To filter a part
 
 On desktop, hover over the frequency to check the reported sideband.
 Double-click a station while receiving in RADE or RADE2.
-Nereus keeps your modem version and follows the station's dial and
-reported sideband, even if only the sideband changes. If the station
-gives no sideband, Nereus uses USB. Check the confirmation to see
-whether the sideband came from the station or the USB default. In other
-modes the dial changes and the mode stays as selected.
+Nereus follows the station's dial, reported sideband and declared transmit
+version (RADEV1 or RADEV2), even on the same dial. The confirmation shows
+which version was reported or kept. An unknown version or a receive-only
+station keeps your version. A missing sideband defaults to USB. If the Core
+cannot select V2, a move to V2 leaves the dial alone. In other modes
+only the dial changes. Check your transmit slice before pressing PTT.
 
 The Core reports the sideband of the listed receiver with its dial, including after reconnecting. With multiple RADE receivers, the first one in creation order supplies the station listing. Outgoing QSY requests share that sideband. Check it before inviting someone. A lock can appear as RADEV1 or RADEV2 with SNR and an empty callsign. Automatic end-of-over callsigns remain a V1 feature.
 
-An incoming QSY request on desktop shows the caller, dial and sideband. Choose **Change frequency** to follow it or **Cancel** to keep listening. The request expires after a minute. There is no automatic retune. An updated Core is needed for remote invitations. Reconnecting does not replay them.
+An incoming QSY request on desktop shows the caller, dial and sideband. The invitation carries no version, so it keeps the RADE version on the selected slice. Choose **Change frequency** to follow it or **Cancel** to keep listening. The request expires after a minute. There is no automatic retune. An updated Core is needed for remote invitations. Reconnecting does not replay them.
 
 Select a row, enter **Frequency (MHz)** and press **Send QSY** to send a request to that station; the local radio also tunes to the entered frequency. On phone, tap a station row to tune the active slice to its reported frequency; tap its **(i)** button for the details sheet, where the displayed metrics and tune/copy/lookup actions are available. Choose **Ask to QSY** to select your slice's current frequency, the station's reported frequency, or **Type one** in MHz, then press **Send QSY**. The Core passes the request to the other station's software and tunes your radio too. It cannot make the other operator move. Check the radio's displayed frequency afterward. Sending a request does not force the other operator to move or establish a contact. Use **Open Website** to open the reporter website and **OK** to close the window.
 

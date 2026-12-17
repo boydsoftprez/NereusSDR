@@ -58,7 +58,7 @@ private slots:
         vfo.setRadioModel(&link.remote);
         QComboBox* combo = nullptr;
         for (QComboBox* candidate : vfo.findChildren<QComboBox*>()) {
-            if (candidate->findText(QStringLiteral("RADE-U")) >= 0) { combo = candidate; break; }
+            if (candidate->findData(QStringLiteral("RADE-U")) >= 0) { combo = candidate; break; }
         }
         QVERIFY(combo);
         QSignalSpy requests(&vfo, &VfoWidget::modeChanged);
@@ -67,12 +67,12 @@ private slots:
         link.stationEnd->sendText(SessionMessages::encode(SessionMessages::capabilities(caps.toUpdates())));
         link.catalog(true);
         QTRY_VERIFY(link.remote.radeV2Enabled());
-        QTRY_VERIFY(combo->findText(QStringLiteral("RADE2-U")) >= 0);
+        QTRY_VERIFY(combo->findData(QStringLiteral("RADE2-U")) >= 0);
         for (const QJsonValue& flag : {QJsonValue(false), QJsonValue("true"), QJsonValue(1),
                                        QJsonValue(QJsonValue::Undefined)}) {
             link.catalog(flag);
             QTRY_VERIFY(!link.remote.radeV2Enabled());
-            QTRY_COMPARE(combo->findText(QStringLiteral("RADE2-U")), -1);
+            QTRY_COMPARE(combo->findData(QStringLiteral("RADE2-U")), -1);
             link.catalog(true);
             QTRY_VERIFY(link.remote.radeV2Enabled());
         }
@@ -98,7 +98,7 @@ private slots:
         QTRY_VERIFY(link.remote.radeV2Enabled());
         link.client.disconnectFromStation(QStringLiteral("gate test"));
         QVERIFY(!link.remote.radeV2Enabled());
-        QCOMPARE(combo->findText(QStringLiteral("RADE2-U")), -1);
+        QCOMPARE(combo->findData(QStringLiteral("RADE2-U")), -1);
         QCOMPARE(requests.count(), 0);
     }
     void inboundCurrentV2SurvivesWithoutOfferingNewV2Writes()

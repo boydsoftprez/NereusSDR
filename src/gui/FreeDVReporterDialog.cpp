@@ -2181,7 +2181,16 @@ void FreeDVReporterDialog::onRowDoubleClicked(const QModelIndex& proxyIdx) {
         return;
     }
     const QPointer<FreeDVReporterDialog> self(this);
-    const QString result = tuneStation(this, m_stationSlice, freqHz, freqIdx.data(Qt::UserRole + 1).toString());
+    // FreeDV backend FreeDVReporter.cpp:555-589,799-815 [@e78628c].
+    // Use the selected session's TX declaration, never its last RX report.
+    const QString sid = freqIdx.data(Qt::UserRole).toString();
+    const FreeDVStation station = m_stationModel ? m_stationModel->stationBySid(sid) : FreeDVStation{};
+    const bool current = !sid.isEmpty() && station.sid == sid && station.frequencyHz == freqHz
+        && station.sideband == freqIdx.data(Qt::UserRole + 1).toString()
+        && station.txMode == freqIdx.siblingAtColumn(kTxModeCol).data().toString();
+    const QString result = current
+        ? tuneStation(this, m_stationSlice, freqHz, station.sideband, station.rxOnly ? QString{} : station.txMode)
+        : tr("Station report changed. Select the station again.");
     if (self) {
         m_stationTuneResult->setText(result);
         m_stationTuneResult->show();
@@ -2203,10 +2212,16 @@ void FreeDVReporterDialog::offerQsy(QWidget* window, SliceProvider provider, con
     if (window->findChild<QMessageBox*>(name)) { return; }
     const DSPMode mode = slice->dspMode();
     const double dial = slice->frequency();
-    const QString detail = !isRadeDspMode(mode) ? tr("Keep the current mode")
+    QString detail = !isRadeDspMode(mode) ? tr("Keep the current mode")
         : sideband == QStringLiteral("LSB") ? tr("Reported LSB")
         : sideband == QStringLiteral("USB") ? tr("Reported USB")
         : tr("No sideband reported, using USB");
+    // FreeDV backend FreeDVReporter.cpp:109-125 [@e78628c]. A QSY
+    // request has neither a waveform nor a session ID to look one up.
+    if (isRadeDspMode(mode)) {
+        detail += isRade2DspMode(mode) ? tr(". No version sent. Keeping RADE V2.")
+                                      : tr(". No version sent. Keeping RADE V1.");
+    }
     auto* prompt = new QMessageBox(window);
     prompt->setObjectName(name);
     prompt->setAttribute(Qt::WA_DeleteOnClose);
@@ -2236,11 +2251,12 @@ void FreeDVReporterDialog::offerQsy(QWidget* window, SliceProvider provider, con
 }
 
 QString FreeDVReporterDialog::tuneStation(QObject* owner, const SliceProvider& provider,
-                                          quint64 freqHz, const QString& reportedSideband)
+                                          quint64 freqHz, const QString& reportedSideband,
+                                          const QString& txMode)
 {
     // See freedv/freedv-gui src/gui/dialogs/freedv_reporter.cpp:1759-1784
-    // [@810f8ae]. NereusSDR follows the sideband only inside the slice's
-    // current RADE waveform. A missing report uses USB on all bands
+    // [@810f8ae]. Only follow a station's mode from a RADE slice.
+    // A missing sideband uses USB on all bands
     // (USER_MANUAL.md:314 [@810f8ae]). Keep the reported dial unchanged.
     const QPointer<SliceModel> slice = provider();
     auto* radio = slice ? qobject_cast<RadioModel*>(slice->parent()) : nullptr;
@@ -2254,8 +2270,11 @@ QString FreeDVReporterDialog::tuneStation(QObject* owner, const SliceProvider& p
         return tr("Wait until the radio is receiving to tune.");
     }
     const DSPMode before = slice->dspMode();
-    const bool v2 = isRade2DspMode(before);
-    if (v2 && !radio->radeV2Enabled()) {
+    const bool reportedV1 = txMode == QStringLiteral("RADEV1");
+    const bool reportedV2 = txMode == QStringLiteral("RADEV2");
+    const bool v2 = isRadeDspMode(before) && (reportedV2 || (!reportedV1 && isRade2DspMode(before)));
+    const bool needsV2 = isRade2DspMode(before) || v2;
+    if (needsV2 && !radio->radeV2Enabled()) {
         return tr("This Core does not offer RADE2.");
     }
     const QPointer<QObject> self(owner);
@@ -2279,8 +2298,8 @@ QString FreeDVReporterDialog::tuneStation(QObject* owner, const SliceProvider& p
     }
     // A frequency change can synchronously change ownership or start TX.
     if (provider() != slice || slice->isReadOnlyListener() || radio->isTransmitting()
-        || (v2 && !radio->radeV2Enabled()) || slice->dspMode() != before) {
-        return tr("%1 · Sideband change skipped").arg(frequency);
+        || (needsV2 && !radio->radeV2Enabled()) || slice->dspMode() != before) {
+        return tr("%1 · Mode change skipped").arg(frequency);
     }
     const bool lower = reportedSideband == QLatin1String("LSB");
     const DSPMode target = v2 ? (lower ? DSPMode::RADE2_L : DSPMode::RADE2_U)
@@ -2289,11 +2308,14 @@ QString FreeDVReporterDialog::tuneStation(QObject* owner, const SliceProvider& p
         slice->setDspMode(target);
     }
     if (!self || !slice || slice->dspMode() != target) {
-        return tr("%1 · Could not select the sideband").arg(frequency);
+        return tr("%1 · Could not select the requested mode").arg(frequency);
     }
     const QString reason = lower || reportedSideband == QLatin1String("USB")
         ? tr("Reported %1").arg(reportedSideband) : tr("No sideband reported, using USB");
-    return tr("%1 · %2 · %3").arg(frequency, SliceModel::modeName(target), reason);
+    const QString version = v2 ? tr("RADE V2") : tr("RADE V1");
+    const QString source = reportedV1 || reportedV2 ? tr("Reported %1").arg(version)
+                                                     : tr("Kept %1").arg(version);
+    return tr("%1 · %2 · %3").arg(frequency, source, reason);
 }
 
 void FreeDVReporterDialog::onIdleSweepTick() {

@@ -381,7 +381,8 @@ private slots:
 
 private:
     static QString tuneStation(QObject* owner, const SliceProvider& provider,
-                               quint64 freqHz, const QString& reportedSideband);
+                               quint64 freqHz, const QString& reportedSideband,
+                               const QString& txMode = {});
     std::function<SliceModel*()> m_stationSlice;
     QLabel* m_stationTuneResult{nullptr};
     QTimer* m_stationTuneTimer{nullptr};

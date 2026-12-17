@@ -16574,13 +16574,16 @@ void MainWindow::buildMenuBar()
         { "RADE2-L", DSPMode::RADE2_L },
     };
 
+    QMenu* lower = new QMenu(tr("RADE on LSB"), modeMenu);
+    lower->setToolTipsVisible(true);
     m_modeActionGroup = new QActionGroup(this);
     m_modeActionGroup->setExclusive(true);
 
     for (int i = 0; i < 16; ++i) {
         DSPMode mode = modes[i].mode;
-        QAction* act = modeMenu->addAction(QString::fromUtf8(modes[i].label),
-                                           this, [this, mode]() {
+        QMenu* parentMenu = isRadeDspMode(mode) && !isRadeUpperDspMode(mode) ? lower : modeMenu;
+        const QString label = isRadeDspMode(mode) ? radePickerLabel(mode) : QString::fromUtf8(modes[i].label);
+        QAction* act = parentMenu->addAction(label, this, [this, mode]() {
             SliceModel* slice = activeSliceForWindow();
             if (slice) { slice->setDspMode(mode); }
         });
@@ -16594,6 +16597,7 @@ void MainWindow::buildMenuBar()
         m_modeActionGroup->addAction(act);
         m_modeActions[i] = act;
     }
+    modeMenu->addMenu(lower);
 
     connect(m_radioModel, &RadioModel::radeV2AvailabilityChanged, this, [this] {
         for (int index : {14, 15}) {

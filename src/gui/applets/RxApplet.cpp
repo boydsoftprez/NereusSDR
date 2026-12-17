@@ -406,21 +406,11 @@ RxApplet::RxApplet(SliceModel* slice, RadioModel* model, QWidget* parent)
     const auto refreshRadeV2Modes = [this] {
         const QSignalBlocker block(m_modeCombo);
         const bool enabled = m_model && m_model->radeV2Enabled();
-        for (const QString& name : {QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")}) {
-            const int index = m_modeCombo->findText(name);
-            if (enabled && index < 0) {
-                resetItemsBeforeRowChange(m_modeCombo);
-                m_modeCombo->addItem(name);
-            } else if (!enabled && index >= 0) {
-                resetItemsBeforeRowChange(m_modeCombo);
-                m_modeCombo->removeItem(index);
-            }
-        }
-        setRadeModeHints(m_modeCombo);
+        refreshRadeChoices(m_modeCombo, enabled);
         if (m_slice) {
             const QString name = SliceModel::modeName(m_slice->dspMode());
             m_modeCombo->setPlaceholderText(name);
-            m_modeCombo->setCurrentIndex(m_modeCombo->findText(name));
+            m_modeCombo->setCurrentIndex(modePickerIndex(m_modeCombo, name));
             if (isRade2DspMode(m_slice->dspMode())) { rebuildFilterButtons(m_slice->dspMode()); }
         }
     };
@@ -933,20 +923,14 @@ void RxApplet::buildUi()
     {
         m_modeCombo = new QComboBox(this);
         m_modeCombo->setFixedHeight(20);
-        // Mode list mirrors the MainWindow Mode menu (MainWindow.cpp
-        // 2960) -- the canonical Thetis 11 + NereusSDR-native RADE-U /
-        // RADE-L from Phase 3R Task J1.  Both spellings use a hyphen
-        // (SliceModel::modeName returns "RADE-U" / "RADE-L"), so combo
-        // text must match for modeFromName round-trip to work.
+        // RADE rows use stable keys and are added by refreshRadeChoices.
         m_modeCombo->addItems({
             QStringLiteral("USB"), QStringLiteral("LSB"),
             QStringLiteral("CWU"), QStringLiteral("CWL"),
             QStringLiteral("AM"),  QStringLiteral("SAM"),
             QStringLiteral("FM"),  QStringLiteral("DSB"),
             QStringLiteral("DIGU"),QStringLiteral("DIGL"),
-            QStringLiteral("DRM"),
-            QStringLiteral("RADE-U"), QStringLiteral("RADE-L"),
-            QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")
+            QStringLiteral("DRM")
         });
         applyComboStyle(m_modeCombo);
 
@@ -954,7 +938,8 @@ void RxApplet::buildUi()
         connect(m_modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
                 this, [this](int) {
             if (m_updatingFromModel || !m_slice || isListening()) { return; }
-            const QString name = m_modeCombo->currentText();
+            if (m_modeCombo->currentIndex() < 0) { return; }
+            const QString name = selectedModeKey(m_modeCombo);
             m_slice->setDspMode(SliceModel::modeFromName(name));
         });
         m_tuningRows->addWidget(m_modeCombo);
@@ -2161,7 +2146,7 @@ void RxApplet::syncFromModel()
     // Mode combo
     {
         const QString name = SliceModel::modeName(m_slice->dspMode());
-        const int idx = m_modeCombo->findText(name);
+        const int idx = modePickerIndex(m_modeCombo, name);
         m_modeCombo->setPlaceholderText(name);
         m_modeCombo->setCurrentIndex(idx);
     }
@@ -2259,7 +2244,7 @@ void RxApplet::connectSlice(SliceModel* s)
     connect(s, &SliceModel::dspModeChanged, this, [this](DSPMode mode) {
         m_updatingFromModel = true;
         const QString name = SliceModel::modeName(mode);
-        const int idx = m_modeCombo->findText(name);
+        const int idx = modePickerIndex(m_modeCombo, name);
         m_modeCombo->setPlaceholderText(name);
         m_modeCombo->setCurrentIndex(idx);
         m_updatingFromModel = false;

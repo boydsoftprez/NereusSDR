@@ -23,7 +23,7 @@ selects V2.
 | Know when to retune | [#1664 and #1675](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L963-L966) add arrows and optional signal-center display. | **Partial.** [The applet](../../src/gui/applets/RadeApplet.cpp) shows signed offset. [The modem](../../third_party/rade/src/rade_api.h) exposes mistune direction. The operator gets no coarse direction hint. | Show direction only when unlocked. Inject positive and negative offsets on both sidebands. Check arrow direction, disappearance on lock and unchanged dial frequency. |
 | Compare the signal and decoded voice | [#1501](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/src/playrec.cpp#L419-L427) records both streams. | **Missing.** [Waveform meters](../manual/15-rade-freedv.md#watch-the-rade-audio-in-a-container) show mic and decoded speech. There is no paired RADE input and output recording. | Evaluate an explicit per-slice capture. Replay a known gap and align both recordings by sample time. Verify another slice stays private. |
 | Identify a lock on Reporter | [The V2 GUI](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/src/freedv_interface.cpp#L48-L51) identifies its waveform as RADEV2. | **Bench.** The [bridge](../../src/core/FreeDVRadeReporterBridge.cpp) takes the listed receiver’s waveform and SNR together, gated by published dial and sideband. A V2 lock carries no callsign. | Use a [mock connection](../../tests/tst_freedv_rade_reporter_bridge.cpp) to check simultaneous V1 and V2, a dial change, loss of lock and receiver reuse. Never label V2 as V1. |
-| Follow a station to another frequency | [V2 Reporter](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L475-L482) shares sideband for tuning and QSY requests. | **Desktop bench.** [Reporter](../../src/core/FreeDVReporterClient.cpp) receives the optional sideband with station updates. Desktop station activation follows it within the selected RADE version. Outgoing requests use the listed sideband. An incoming request needs explicit acceptance and expires after a minute. | Verify optional sideband against a local server and an older peer. Preserve the dial when displaying center frequency. |
+| Follow a station to another frequency | [V2 Reporter](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L475-L482) shares sideband for tuning and QSY requests. | **Desktop bench.** [Reporter](../../src/core/FreeDVReporterClient.cpp) receives the optional sideband with station updates. Desktop station activation from RADE follows the session’s declared TX version and sideband. Invitations retain the slice’s version. Outgoing requests use the listed sideband. An incoming request needs explicit acceptance and expires after a minute. | Verify optional sideband against a local server and an older peer. Preserve the dial when displaying center frequency. |
 | Understand refused identification | [Maintenance changes](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L1024-L1032) explain rejection and retain viewing. | **Partial.** The [client](../../src/core/FreeDVReporterClient.cpp) handles connection errors. A refused identity has no equivalent automatic viewing fallback. | Simulate rejection, verify an actionable reason, no retry loop and no station uploads while viewing. |
 
 ## Dial and sideband
@@ -90,3 +90,28 @@ Open `build/listening/index.html`. The choice of microphone processing
 and the 8 kHz comparison are separate experiments. Each can be heard
 with normal or expanded playback. The WAVs include any codec timing
 differences, so the same elapsed time may land on a different word.
+
+## Selecting a version and sideband on desktop
+
+[FreeDV publishes its selected mode at startup](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/src/main.cpp#L3235-L3243).
+The [transmit report](https://github.com/freedv/freedv-backend/blob/e78628c533793530e76e2ab2cb67aacbd03d14c2/src/reporting/FreeDVReporter.cpp#L555-L589)
+belongs to one session. Last RX describes another operator. A [QSY
+request](https://github.com/freedv/freedv-backend/blob/e78628c533793530e76e2ab2cb67aacbd03d14c2/src/reporting/FreeDVReporter.cpp#L109-L125)
+omits the waveform and session ID. Keep the current version on acceptance.
+Never resolve an invitation through another session with a matching callsign.
+
+An offline test against the db007f224 library on an arm64 Mac and Pi 5
+used eight seconds of the bundled jh0pcf_kanda speech, an end marker and
+one second of silence. At the same dial the opposite sideband is already
+outside the demodulated audio fed to RADE by RxDspWorker. To test an
+inverted signal covering the same RF bandwidth, the probe mirrored the
+passband about 1500 Hz. Both clean V2 orientations locked in 300 ms.
+The reversed signal stayed locked for 8.825 seconds with 15.7 dB indicated
+SNR and no mistune warning on both hosts. A reversed V1 signal even
+produced an end marker. Do not switch sidebands based on sync alone.
+
+The Pi used about 32 ms of CPU per second for the clean V2 receiver
+and another 58 ms for a V1 receiver on that signal, excluding WDSP,
+speech synthesis and audio I/O. Neither decoder locked on the other
+version in this small test. Fading, interference and live mixed stations
+remain untested. Keep parallel decoding out of the normal receive path.

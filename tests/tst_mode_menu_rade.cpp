@@ -176,7 +176,7 @@ void TestModeMenuRade::vfoModeComboHasRadeUpperEntry()
     for (int i = 0; i < combo->count(); ++i) {
         items << combo->itemText(i);
     }
-    QVERIFY2(items.contains(QStringLiteral("RADE-U")),
+    QVERIFY2(items.contains(QStringLiteral("RADE V1 (USB)")),
              "Mode combo must include the RADE-U entry (Phase 3R L3)");
 }
 
@@ -190,7 +190,7 @@ void TestModeMenuRade::vfoModeComboHasRadeLowerEntry()
     for (int i = 0; i < combo->count(); ++i) {
         items << combo->itemText(i);
     }
-    QVERIFY2(items.contains(QStringLiteral("RADE-L")),
+    QVERIFY2(items.contains(QStringLiteral("RADE V1 (LSB)")),
              "Mode combo must include the RADE-L entry (Phase 3R L3)");
 }
 
@@ -201,7 +201,7 @@ void TestModeMenuRade::vfoModeComboChangesToRadeUpper()
     QVERIFY(combo != nullptr);
 
     QSignalSpy spy(&vfo, &VfoWidget::modeChanged);
-    combo->setCurrentText(QStringLiteral("RADE-U"));
+    combo->setCurrentText(QStringLiteral("RADE V1 (USB)"));
     QVERIFY2(spy.count() >= 1,
              "Selecting RADE-U in the combo must emit modeChanged");
     const DSPMode mode = qvariant_cast<DSPMode>(spy.last().at(0));
@@ -215,7 +215,7 @@ void TestModeMenuRade::vfoModeComboChangesToRadeLower()
     QVERIFY(combo != nullptr);
 
     QSignalSpy spy(&vfo, &VfoWidget::modeChanged);
-    combo->setCurrentText(QStringLiteral("RADE-L"));
+    combo->setCurrentText(QStringLiteral("RADE V1 (LSB)"));
     QVERIFY2(spy.count() >= 1,
              "Selecting RADE-L in the combo must emit modeChanged");
     const DSPMode mode = qvariant_cast<DSPMode>(spy.last().at(0));
@@ -271,7 +271,7 @@ void TestModeMenuRade::sidebandHintsMatchModes()
     QVERIFY(combo != nullptr);
     for (const QString& name : {QStringLiteral("RADE-U"), QStringLiteral("RADE-L"),
                                 QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")}) {
-        const int index = combo->findText(name);
+        const int index = combo->findData(name);
         QVERIFY(index >= 0);
         const QString hint = combo->itemData(index, Qt::ToolTipRole).toString();
         if (name.endsWith(QLatin1Char('U'))) {
@@ -288,7 +288,7 @@ void TestModeMenuRade::experimentalModesAreSelectable()
     QComboBox* combo = findModeCombo(&vfo);
     QVERIFY(combo != nullptr);
     for (const QString& name : {QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")}) {
-        const int index = combo->findText(name);
+        const int index = combo->findData(name);
         QVERIFY(index >= 0);
         QVERIFY(combo->itemData(index, Qt::ToolTipRole).toString().contains(QStringLiteral("Experimental")));
         QSignalSpy spy(&vfo, &VfoWidget::modeChanged);
@@ -306,11 +306,13 @@ void TestModeMenuRade::mainWindowExperimentalTooltipsAreVisible()
     int found = 0;
     for (QMenu* menu : window.findChildren<QMenu*>()) {
         for (QAction* action : menu->actions()) {
-            if (action->text() == QStringLiteral("RADE2-U")
-                || action->text() == QStringLiteral("RADE2-L")) {
+            if (action->text() == QStringLiteral("RADE V2 (USB)")
+                || action->text() == QStringLiteral("RADE V2 (LSB)")) {
+                QCOMPARE(menu->title() == QStringLiteral("RADE on LSB"),
+                         action->text().endsWith(QStringLiteral("(LSB)")));
                 QVERIFY(menu->toolTipsVisible());
                 QVERIFY(action->toolTip().contains(QStringLiteral("Experimental")));
-                QVERIFY(action->toolTip().contains(action->text().endsWith(QLatin1Char('U'))
+                QVERIFY(action->toolTip().contains(action->text().endsWith(QStringLiteral("(USB)"))
                     ? QStringLiteral("USB is recommended on all bands") : QStringLiteral("Use LSB")));
                 ++found;
             }
