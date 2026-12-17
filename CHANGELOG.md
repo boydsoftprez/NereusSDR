@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- **Sigi (DH1KLM)** improved tuning audio and Roundtable responsiveness
+  ([#896](https://github.com/boydsoftprez/NereusSDR/pull/896)), restored band
+  zoom after reconnects and restarts
+  ([#891](https://github.com/boydsoftprez/NereusSDR/pull/891)), and corrected
+  voltage and current readings and the Red Pitaya meter scale
+  ([#893](https://github.com/boydsoftprez/NereusSDR/pull/893)).
 - **ANAN multi meter** now has a right-click menu for signal source, needle
   motion, transmit group, readouts and the actual channel assignments.
   **Meter settings…** selects the clicked meter in Container Settings.

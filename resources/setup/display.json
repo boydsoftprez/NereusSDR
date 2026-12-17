@@ -1,5 +1,5 @@
 {
-  "version": 29,
+  "version": 31,
   "category": {
     "id": "display",
     "title": "Display",
@@ -1219,6 +1219,19 @@
               },
               "applies": "live",
               "requiresDescriptionVersion": 29,
+              "default": true,
+              "owner": "pan"
+            },
+            {
+              "id": "display.waterfallDefaults.showRxPassband",
+              "label": "RX Passband",
+              "tooltip": "Shade the RX filter passband and draw its edge lines on the panadapter and waterfall. The VFO line stays when this is off.",
+              "kind": "toggle",
+              "binding": {
+                "phone": "DisplayShowRxPassband"
+              },
+              "applies": "live",
+              "requiresDescriptionVersion": 31,
               "default": true,
               "owner": "pan"
             },

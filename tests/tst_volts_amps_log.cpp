@@ -66,6 +66,40 @@ private slots:
                      .size(), 6);
     }
 
+    void redPitayaLogsOnlyTheCalibratedPair()
+    {
+        QTemporaryDir dir;
+        RadioModel model;
+        RadioInfo info;
+        info.macAddress = QStringLiteral("AA:BB:CC:DD:EE:10");
+        info.boardType = HPSDRHW::OrionMKII;
+        info.modelOverride = HPSDRModel::REDPITAYA;
+        model.setLastRadioInfoForTest(info);
+        model.setHpsdrModelForTest(info.modelOverride);
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        const QString path = dir.filePath(QStringLiteral("VALog.txt"));
+        model.voltsAmpsLogForTest()->setFilePath(path);
+        auto& cal = model.calibrationControllerMutable();
+        cal.setLogVoltsAmps(true);
+        model.handlePaTelemetryForTest(0, 0, 0, 2048, 1241, 0);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        QVERIFY(!file.readAll().contains("adc0(v)="));
+        file.close();
+        cal.setDiyAdcReferenceVolts(3.3);
+        cal.setDiyVoltageDivider(11.0);
+        cal.setPaCurrentSensitivity(100.0);
+        cal.setPaCurrentOffset(330.0);
+        cal.setDiySensorsEnabled(true);
+        model.handlePaTelemetryForTest(0, 0, 0, 2048, 1241, 0);
+        const auto pair = model.paReadings();
+        QVERIFY(pair.paVolts && pair.paCurrentAmps);
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        QVERIFY(QString::fromUtf8(file.readAll()).contains(
+            QStringLiteral("volts=%1\tamps=%2").arg(QString::number(*pair.paVolts, 'f', 2),
+                                                    QString::number(*pair.paCurrentAmps, 'f', 2))));
+    }
+
     // The station's own radio model logs its PA readings while the box is
     // on, on a board that reads both volts and amps.
     void radioModelLogsItsPaReadingsWhileTheBoxIsOn()

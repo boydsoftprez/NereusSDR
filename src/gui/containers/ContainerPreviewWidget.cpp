@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original inert preview projection, no polling targets.
 // Modification history (NereusSDR):
+//   2026-12-16 - The frequency lock control previews at its own size.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-11-06 - Issue 743: the anchor's comment names the Qt bug it avoids,
 //                 QTBUG-139109. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-06 - Seeding a free canvas from a stack gives a Phone/CW copy its
@@ -235,7 +237,7 @@ void ContainerPreviewWidget::setDocument(const ContainerDocument& document)
             int height=document.layout==ContentLayout::VerticalStack ? 72 : 80;QSize minimum(24,24);
             for (auto* item : meter->items()) {
                 if(auto* bar=qobject_cast<BarPresetItem*>(item); bar && bar->setContainerFace(document.config.value("meterFace").toString("Classic"))) {meter->invalidatePresentation(bar);}
-                if (isSingleContainerControl(item)) { height=singleContainerControlSize().height(); minimum=singleContainerControlMinimum(); }
+                if (isSingleContainerControl(item)) { height=singleContainerControlSize(item).height(); minimum=singleContainerControlMinimum(item); }
                 const QSize stackSize=document.layout==ContentLayout::VerticalStack ? containerStackButtonSize(item) : QSize();
                 item->setProperty("containerStackGrid",!stackSize.isEmpty());
                 if (!stackSize.isEmpty()) { height=stackSize.height(); minimum=containerStackButtonMinimum(item); meter->setMinimumWidth(minimum.width()); }

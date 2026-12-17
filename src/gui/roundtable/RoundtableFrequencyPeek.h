@@ -36,11 +36,17 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13: The grip in the corner resizes it, and everything in it zooms
 //               with its width (scale, setScale, inspectorWidth, resized,
 //               Roundtable/InspectorScale), each workspace its own
 //               (setScaleWorkspace). Brian Sutton (W4KZO), AI-assisted via
 //               Claude Code / Opus 5.5.
+//   2026-12-15: Messages lights up in the operator's color while someone
+//               else's message waits (setMessagesUnread,
+//               Roundtable/MessagesAlertColor). Brian Sutton (W4KZO),
+//               AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-09: A drag follows the mouse in screen coordinates (m_pressGlobal,
 //               m_pressTopLeft, dragTo). On Windows, on a canvas, a picture of
 //               the view in a window of its own moves while the head is
@@ -77,6 +83,7 @@
 #include "gui/roundtable/RoundtableInspectorScale.h"
 #include "gui/roundtable/RoundtableTagLayout.h"
 
+#include <QColor>
 #include <QPoint>
 #include <QPointer>
 #include <QRect>
@@ -100,6 +107,14 @@ public:
     /// How far the grip zooms it, down and up.
     static constexpr double kMinScale = RoundtableInspectorScale::kMinimum;
     static constexpr double kMaxScale = RoundtableInspectorScale::kMaximum;
+    /// The color Messages lights up in while a message waits: a "#rrggbb"
+    /// name, this computer's own (SettingsScope OperatorLocal). Set on
+    /// Appearance > Colors & Theme.
+    static constexpr const char* kMessagesAlertColorKey = "Roundtable/MessagesAlertColor";
+    static constexpr const char* kDefaultMessagesAlertColor = "#e8a33d";
+    /// The saved color, or the default while unset or unreadable.
+    static QColor messagesAlertColor();
+    static QString messagesAlertStyle(const QColor& color);
 
     explicit RoundtableFrequencyPeek(QWidget* parent = nullptr);
     /// Anchored to `anchor` (its pan) but a child of `surface`, an ancestor of
@@ -135,6 +150,13 @@ public:
     /// (D23). `keyed` disables Tune at once and leaves the view open; so does no
     /// `connected` radio, with its own reason.
     void refresh(const RoundtableCardModel& model, std::optional<double> panDbm, bool keyed, bool connected = true);
+    /// Messages is showing this frequency's chat. The button stays down.
+    void setMessagesOpen(bool open);
+    /// Someone wrote in this frequency's chat since Messages was last pressed:
+    /// the button lights up in messagesAlertColor(), chat window open or not.
+    /// Another frequency, a fold's list or a close puts it out.
+    void setMessagesUnread(bool unread);
+    bool messagesUnread() const { return m_messagesUnread; }
     /// Closes, once: closed() follows only if it was open.
     void closePeek();
     /// How big it is drawn: 1 is the board's size. Everything zooms with it.
@@ -221,6 +243,8 @@ private:
     void open(quint64 hz, const QString& family, bool mine);
     void updateTuneButton();
     void fitToContents();
+    // Messages' sheet, lit up while a message waits.
+    void restyleMessages();
     void fitList();
     RoundtableDetailsPlacement placeFor(int logicalHeight, int minimumHeight);
     // The head's buttons for a view `logicalWidth` wide at 1x.
@@ -257,6 +281,10 @@ private:
     int m_fits = 0;
     QPushButton* m_tune{nullptr};
     QPushButton* m_messages{nullptr};
+    bool m_messagesOpen{false};
+    bool m_messagesUnread{false};
+    // The color Messages is lit in now, to follow a change made in Setup.
+    QColor m_alertColor;
     QToolButton* m_close{nullptr};
     QToolButton* m_more{nullptr};
     QPushButton* m_back{nullptr};

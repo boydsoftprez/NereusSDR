@@ -314,13 +314,13 @@ enum DisplayV12Fixture {
 
     @MainActor
     @Test func aDocumentAboveTheHighestIsRefusedAndThePhoneReadsDisplayAtTheCoresVersion() throws {
-        #expect(SetupDescription.highestVersion == 30)
+        #expect(SetupDescription.highestVersion == 31)
         var root = try Self.latest()
-        root["version"] = 31
+        root["version"] = 32
         #expect(throws: SetupDescription.ParseError.self) { try SetupDescriptionV12Tests.parse(root) }
         for (cap, version) in [7: 4, 11: 11, 12: 12, 24: 12, 25: 12, 26: 26, 27: 26, 28: 28] as [Int64: Int] {
             #expect(SetupDescriptionFeed.projectedVersion(maximum: cap, category: "display") == version, "\(cap)")
         }
-        #expect(SetupDescriptionFeed.projectedVersion(maximum: 31, category: "display") == nil)
+        #expect(SetupDescriptionFeed.projectedVersion(maximum: 32, category: "display") == nil)
     }
 }

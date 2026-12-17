@@ -2,6 +2,9 @@
 //   2026-12-13 - roundtableInspectorSpot takes the inspector's width, which
 //                its grip zooms. Brian Sutton (W4KZO), AI-assisted via Claude
 //                Code / Opus 5.5.
+//   2026-12-15 - setShowRxPassband(): hide the RX passband shading and its filter edge
+//                lines. Brian Sutton (W4KZO),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-12 - #864. Retire pending local rows on a diversity switch.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-02 - overlayDynamicUploadsForTest() and
@@ -856,6 +859,7 @@ public:
     void zoomToBand();
     /// Restore the saved fit for an incoming VFO without sending a pan gesture.
     void restoreBandZoom(double vfoHz);
+    void clearBandZoom();
 
     /// Re-aim the display window WITHOUT touching waterfall history.
     ///
@@ -2010,6 +2014,11 @@ public:
     bool showRxFilterOnWaterfall() const { return m_showRxFilterOnWaterfall; }
     void setShowTxFilterOnRxWaterfall(bool on);
     bool showTxFilterOnRxWaterfall() const { return m_showTxFilterOnRxWaterfall; }
+    // NereusSDR-native: show the RX passband shading and its filter edge
+    // lines (drawSliceMarker) on the panadapter and waterfall. Default on;
+    // the VFO line and triangle stay either way.
+    void setShowRxPassband(bool on);
+    bool showRxPassband() const { return m_showRxPassband; }
     void setShowRxZeroLineOnWaterfall(bool on);
     bool showRxZeroLineOnWaterfall() const { return m_showRxZeroLineOnWaterfall; }
     void setShowTxZeroLineOnWaterfall(bool on);
@@ -3769,6 +3778,7 @@ signals:
     // span is loaded; that centre is the transmitter's, not the pan's.
     // PanModels follows it to know the pan's band.
     void zoomPresetChanged();
+    void bandZoomPreferenceChanged(bool enabled);
     void manualZoomOutRequested();
     void centerFrequencyChanged(double centreHz);
 
@@ -5069,6 +5079,7 @@ private:
     bool  m_showTxFilterOnRxWaterfall{true};   // as loadSettings() defaults it
     bool  m_showRxZeroLineOnWaterfall{false};
     bool  m_showTxZeroLineOnWaterfall{false};
+    bool  m_showRxPassband{true};
 
     // ---- 3DSS stacked-trace mode state ----
     SpectrumRenderMode m_spectrumRenderMode{SpectrumRenderMode::Mode2D};
@@ -5771,7 +5782,7 @@ private:
     ///
     /// Menu actions go through it too. The hazard is the radio moving while
     /// keyed, which does not care whether the operator meant it.
-    void setZoomPreset(ZoomPreset preset);
+    void setZoomPreset(ZoomPreset preset, bool operatorChange = false);
     ZoomPreset m_zoomPreset{ZoomPreset::None};
     void requestTune(double hz);
 

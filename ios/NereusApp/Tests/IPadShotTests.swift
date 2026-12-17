@@ -658,7 +658,7 @@ struct IPadShotTests {
         }
     }
 
-    /// The Core describes Display at version 29 with display extras 4, as
+    /// The Core describes Display at version 31 with display extras 4, as
     /// DropSheetShotTests' pill shots have it, so the Display pill draws its
     /// rows; waits until the pill has the description.
     static func describeDisplayPill(_ model: AppModel, _ station: FakeStation) async throws {
@@ -667,7 +667,7 @@ struct IPadShotTests {
                   let value = model.mirror.capabilities[name] else { return nil }
             return LinkMessage.PropertyEntry(name: name, value: value.wireValue)
         }
-        properties.append(.init(name: "setupDescriptionVersion", value: .i64(29)))
+        properties.append(.init(name: "setupDescriptionVersion", value: .i64(31)))
         // A Core with media on sends display extras 4
         // (src/core/session/StationServer.cpp:4776-4784).
         properties.append(.init(name: "displayExtrasVersion", value: .i64(4)))

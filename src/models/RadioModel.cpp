@@ -10798,25 +10798,28 @@ RadioModel::PaReadings RadioModel::paReadings() const
     // The connection's cached volts, -1 until a status frame reported them
     // (RadioConnection::lastUserAdc0Volts / lastSupplyVolts). The user ADC0
     // volts are reported only by the boards that sense their PA drain.
+    const bool nativePaSensors = m_hardwareProfile.model != HPSDRModel::REDPITAYA;
     if (m_connection != nullptr) {
         const float paVolts = m_connection->lastUserAdc0Volts();
-        if (paVolts >= 0.0f) { readings.paVolts = static_cast<double>(paVolts); }
+        if (nativePaSensors && paVolts >= 0.0f) {
+            readings.paVolts = static_cast<double>(paVolts);
+        }
         const float supplyVolts = m_connection->lastSupplyVolts();
         if (supplyVolts >= 0.0f) { readings.supplyVolts = static_cast<double>(supplyVolts); }
     }
     // From Thetis clsHardwareSpecific.cs:255-264 [v2.10.3.15] HasAmps: only
     // the boards with a PA current sensor report amps.
     // //N1GP G2E added
-    if (m_paCurrentReported && boardCapabilities().hasPaAmpsTelemetry) {
+    if (nativePaSensors && m_paCurrentReported && boardCapabilities().hasPaAmpsTelemetry) {
         readings.paCurrentAmps = m_radioStatus.paCurrentAmps();
     }
     // Home-built (DIY) sensors on the user analog inputs: user ADC0 (AIN3)
     // volts and user ADC1 (AIN4) current (docs/protocols/openhpsdr-
     // protocol1-capture-reference.md:317-318), through Thetis's
     // convertToVolts / convertToAmps with the operator's ADC reference and
-    // divider and the Volts/Amps Calibration's offset and sensitivity. Only
-    // on radios with no PA sensing of their own (diySensorsActive), so a
-    // native reading is never replaced. A 12-bit reading is 0..4095; a raw
+    // divider and the Volts/Amps Calibration's offset and sensitivity.
+    // Anvelina can use separately calibrated sensors on those inputs.
+    // A 12-bit reading is 0..4095; a raw
     // value above that means no status frame since the connect.
     if (diySensorsActive()) {
         constexpr quint16 kMaxAdcCounts = 4095;   // convertToVolts' 4095.0f
@@ -10843,13 +10846,36 @@ RadioModel::PaRowVolts RadioModel::paRowVolts() const
 {
     const PaReadings readings = paReadings();
     PaRowVolts row;
-    if (m_hardwareProfile.model == HPSDRModel::ANAN_G2E) {
+    // Some G2E firmware leaves the PA voltage input effectively at zero.
+    // Prefer the Thetis PA input when it is populated, and fall back to supply voltage.
+    constexpr double kG2eInactivePaVolts = 1.0;
+    if (m_hardwareProfile.model == HPSDRModel::ANAN_G2E
+        && readings.paVolts.value_or(0.0) < kG2eInactivePaVolts) {
         row.volts = readings.supplyVolts;
-        row.supply = true;
+        row.supply = row.volts.has_value();
     } else {
         row.volts = readings.paVolts;
     }
     return row;
+}
+
+bool RadioModel::diySensorSectionVisible() const
+{
+    if (!isConnected()) { return false; }
+    switch (currentRadioInfo().modelOverride) {
+        case HPSDRModel::HERMES:
+        case HPSDRModel::ANAN10:
+        case HPSDRModel::ANAN100:
+        case HPSDRModel::ANAN10E:
+        case HPSDRModel::ANAN100B:
+        case HPSDRModel::ANAN100D:
+        case HPSDRModel::ANAN200D:
+        case HPSDRModel::REDPITAYA:
+        case HPSDRModel::ANVELINAPRO3:
+            return true;
+        default:
+            return false;
+    }
 }
 
 QString RadioModel::diySensorsUnavailableReason() const
@@ -10864,25 +10890,24 @@ QString RadioModel::diySensorsUnavailableReason() const
         return tr("The Hermes Lite 2 already uses its first sensor input for its own "
                   "PA current.");
     }
+    if (diySensorSectionVisible()) { return {}; }
     // From Thetis clsHardwareSpecific.cs:255-264 [v2.10.3.15] HasAmps: these
     // radios sense their own PA current (and volts), shown as before.
     // [original inline comment from clsHardwareSpecific.cs:250,260]: //N1GP G2E added
     if (boardCapabilities().hasPaAmpsTelemetry) {
         return tr("This radio measures its own PA voltage and current.");
     }
-    return {};
+    return tr("Select a supported model in Edit Radio to use home-built voltage and current sensors.");
 }
 
 bool RadioModel::diySensorsActive() const
 {
-    return m_calController.diySensorsEnabled() && diySensorsUnavailableReason().isEmpty();
+    return m_calController.diySensorsEnabled() && diySensorSectionVisible();
 }
 
 std::optional<double> RadioModel::paRowAmps() const
 {
-    if (!diySensorsActive()) {
-        return std::nullopt;
-    }
+    if (m_hardwareProfile.model == HPSDRModel::HERMESLITE) { return std::nullopt; }
     return paReadings().paCurrentAmps;
 }
 
@@ -11593,6 +11618,7 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
                                m_lastRadioInfo.name, m_lastRadioInfo.firmwareVersion,
                                m_lastRadioInfo.firmwareBetaVersion,
                                m_lastRadioInfo.protocol, m_lastRadioInfo.address,
+                               m_lastRadioInfo.modelOverride,
                                m_hardwareProfile.model, m_hardwareProfile.effectiveBoard,
                                m_hardwareProfile.caps);
     };
@@ -11630,6 +11656,9 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
     // connect uses picks it; and a Core with no radio (Unknown board) gives
     // Unknown, never Hermes.
     m_hardwareProfile = ::NereusSDR::profileForStation(caps.board, caps.hpsdrModel);
+    m_lastRadioInfo.modelOverride = caps.manualRadioModel && caps.radioConnected
+            && m_hardwareProfile.model == caps.hpsdrModel
+        ? caps.hpsdrModel : HPSDRModel::FIRST;
     m_calController.setHardwareModel(m_hardwareProfile.model);
     // Task 16: a Core running the HL2 receive-only kit shows receive only.
     applyRxOnly();
@@ -25609,9 +25638,19 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     //   // MW0LGE [2.9.0.7] changed volts to 150
     //   //G8NJJ need similar code for Saturn here, but rates from Ssaturn will be different
     //   while (chkPower.Checked && HardwareSpecific.HasVolts && HardwareSpecific.HasAmps)
-    if (m_voltsAmpsLog && boardCapabilities().hasPaVoltsTelemetry
-        && boardCapabilities().hasPaAmpsTelemetry) {
-        m_voltsAmpsLog->sample(userAdc0Raw, userAdc1Raw, paV, paA);
+    if (m_voltsAmpsLog && m_voltsAmpsLog->enabled()) {
+        // Log the same calibrated pair as the display. Red Pitaya's
+        // shared board profile does not imply onboard PA sensors.
+        if (diySensorsActive()) {
+            const PaReadings calibrated = paReadings();
+            if (calibrated.paVolts && calibrated.paCurrentAmps) {
+                m_voltsAmpsLog->sample(userAdc0Raw, userAdc1Raw, *calibrated.paVolts,
+                                      *calibrated.paCurrentAmps);
+            }
+        } else if (model != HPSDRModel::REDPITAYA && boardCapabilities().hasPaVoltsTelemetry
+                   && boardCapabilities().hasPaAmpsTelemetry) {
+            m_voltsAmpsLog->sample(userAdc0Raw, userAdc1Raw, paV, paA);
+        }
     }
 
     // HL2 firmware overloads the C&C status frame's exciter_power AIN5

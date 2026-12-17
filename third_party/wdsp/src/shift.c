@@ -24,11 +24,16 @@ warren@wpratt.com
 
 */
 
+// Modification history (NereusSDR)
+// 2026-12-16: Sigi (DH1KLM), integrated by J.J. Boyd with OpenAI Codex.
+// Preserve oscillator phase and ramp small RX retunes over one block.
+
 #include "comm.h"
 
 void calc_shift (SHIFT a)
 {
 	a->delta = TWOPI * a->shift / a->rate;
+	a->previous_delta = a->delta;
 	a->cos_delta = cos (a->delta);
 	a->sin_delta = sin (a->delta);
 }
@@ -55,6 +60,7 @@ void destroy_shift (SHIFT a)
 void flush_shift (SHIFT a)
 {
 	a->phase = 0.0;
+	a->previous_delta = a->delta;
 }
 
 void xshift (SHIFT a)
@@ -65,6 +71,35 @@ void xshift (SHIFT a)
 		double I1, Q1, t1, t2;
 		double cos_phase = cos (a->phase);
 		double sin_phase = sin (a->phase);
+		// Decide from the last rendered block, after any coalesced writes.
+		// A large jump must not sweep through intervening stations.
+		if (a->previous_delta != a->delta &&
+			fabs (a->delta - a->previous_delta) > TWOPI * 5000.0 / a->rate)
+		{
+			a->previous_delta = a->delta;
+		}
+		// During a small RX retune, ease the phase increment over one
+		// input block. A hard frequency corner spreads strong out-of-band
+		// carriers into the receive passband even with continuous phase.
+		if (a->previous_delta != a->delta)
+		{
+			for (i = 0; i < a->size; ++i)
+			{
+				double t = (double)(i + 1) / a->size;
+				double w = t * t * t * (10.0 + t * (6.0 * t - 15.0));
+				I1 = a->in[2 * i];
+				Q1 = a->in[2 * i + 1];
+				a->out[2 * i] = I1 * cos_phase - Q1 * sin_phase;
+				a->out[2 * i + 1] = I1 * sin_phase + Q1 * cos_phase;
+				a->phase += a->previous_delta + w * (a->delta - a->previous_delta);
+				if (a->phase >= TWOPI) { a->phase -= TWOPI; }
+				if (a->phase < 0.0) { a->phase += TWOPI; }
+				cos_phase = cos (a->phase);
+				sin_phase = sin (a->phase);
+			}
+			a->previous_delta = a->delta;
+			return;
+		}
 		for (i = 0; i < a->size; i++)
 		{
 			I1 = a->in[2 * i + 0];
@@ -123,5 +158,20 @@ void SetRXAShiftFreq (int channel, double fshift)
 	EnterCriticalSection (&ch[channel].csDSP);
 	rxa[channel].shift.p->shift = fshift;
 	calc_shift (rxa[channel].shift.p);
+	LeaveCriticalSection (&ch[channel].csDSP);
+}
+
+PORT
+void SetRXAShiftFreqSmooth (int channel, double fshift)
+{
+	SHIFT a;
+	double previous;
+	EnterCriticalSection (&ch[channel].csDSP);
+	a = rxa[channel].shift.p;
+	previous = a->previous_delta;
+	a->shift = fshift;
+	calc_shift (a);
+	a->previous_delta = previous;
+	a->run = 1;
 	LeaveCriticalSection (&ch[channel].csDSP);
 }

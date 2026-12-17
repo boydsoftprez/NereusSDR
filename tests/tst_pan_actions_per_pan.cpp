@@ -1396,6 +1396,34 @@ private slots:
         emit sw->frequencyClicked(14'351'000);
         QTRY_COMPARE(core->frequency(), 14'351'000.0);
     }
+
+    void remoteStartupRestoresBandZoomWithoutLocalStream()
+    {
+        // Use the mirror's initial frequency so no band crossing can
+        // restore B independently of the connection-time restore (#891).
+        AppSettings::instance().setValue(QStringLiteral("Pan/pan-0/BandZoom/20m"),
+                                         QStringLiteral("True"));
+        RemoteWindowHarness h;
+        SliceModel* core = h.station().sliceById(0);
+        QVERIFY(core);
+        core->setFrequency(14'225'000);
+        QVERIFY(h.start());
+        const QString id = QStringLiteral("pan-0");
+        SpectrumWidget* sw = h.panSpectrum(id);
+        QVERIFY(sw);
+        QCOMPARE(sw->zoomPreset(), SpectrumWidget::ZoomPreset::None);
+        QSignalSpy preferences(sw, &SpectrumWidget::bandZoomPreferenceChanged);
+        h.startStartupConnection();
+        QTRY_VERIFY(h.client()->stationLinkReady());
+        QTRY_VERIFY(sliceOnPan(h.window(), id));
+        SliceModel* mirror = sliceOnPan(h.window(), id);
+        QCOMPARE(h.remoteModel()->streamSampleRateHz(mirror->streamIndex()), 0);
+        QTRY_COMPARE(sw->zoomPreset(), SpectrumWidget::ZoomPreset::Band);
+        QCOMPARE(preferences.count(), 0);
+        QCOMPARE(core->frequency(), 14'225'000.0);
+        emit sw->frequencyClicked(14'351'000);
+        QCOMPARE(mirror->frequency(), 14'350'000.0);
+    }
 };
 
 // CI load round, 2026-10-26: the whole run took 66 to 69 s on a quiet

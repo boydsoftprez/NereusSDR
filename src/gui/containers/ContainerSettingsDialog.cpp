@@ -8,6 +8,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - A frequency lock added to a free canvas starts square.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-06 - Border is off unless chosen, and has a colour button.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-06 - Adding an entry on a free canvas takes the height its type
 //                 asks for, if it asks (newEntryCanvasSize). J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -2222,7 +2226,8 @@ void ContainerSettingsDialog::addNewItem(const QString& typeTag)
         for(auto& c:draft.containers) { if(c.id==m_selectedId) {if(c.locked) {m_transactionStatus->setText(tr("Arrangement is locked."));return;} c.contents.append(entry); if(c.layout==ContentLayout::FreeCanvas) {
             double bottom=0;for(const auto& sibling:c.contents) {if(auto rect=sibling.freeCanvasRect()) {bottom=qMax(bottom,rect->bottom());}}
             QSize initial(qMax(320,m_preview?m_preview->width():320),160);
-            if(typeTag.startsWith("control.")) {initial=singleContainerControlSize();}
+            if(typeTag==QLatin1String("control.lock")) {initial=frequencyLockControlSize();}
+            else if(typeTag.startsWith("control.")) {initial=singleContainerControlSize();}
             // A type may ask for its own height (a Phone/CW copy, to hold either page).
             else if(const QSize reported=m_manager->contentRegistry()->newEntryCanvasSize(entry); reported.isValid()) {initial=QSize(qMax(initial.width(),reported.width()),reported.height());}
             c.contents.last().setFreeCanvasRect(QRectF(QPointF(0,bottom+20),QSizeF(initial)));

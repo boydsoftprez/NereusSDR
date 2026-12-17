@@ -856,6 +856,7 @@ private:
     bool m_paCurrentPresent{false};
     bool m_paTempPresent{false};
     bool m_supplyPresent{false};
+    bool m_voltageIsDrain{false};
     void refreshPaReadings();
 
     // R-R3-49 / R-R3-32 (parity Task 33): the power, raw ADC and RF voltage

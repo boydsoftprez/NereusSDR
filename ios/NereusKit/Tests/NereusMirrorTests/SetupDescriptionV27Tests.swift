@@ -144,14 +144,14 @@ enum AppearanceV12Fixture {
 
     @MainActor
     @Test func aDocumentAboveTheHighestIsRefusedAndThePhoneReadsAppearanceAtTheCoresVersion() throws {
-        #expect(SetupDescription.highestVersion == 30)
+        #expect(SetupDescription.highestVersion == 31)
         #expect(SetupDescription.v27Version == 27)
         var root = try Self.latest()
-        root["version"] = 31
+        root["version"] = 32
         #expect(throws: SetupDescription.ParseError.self) { try SetupDescriptionV12Tests.parse(root) }
         for (cap, version) in [4: 4, 6: 4, 7: 7, 11: 7, 12: 12, 25: 12, 26: 12, 27: 27, 28: 27] as [Int64: Int] {
             #expect(SetupDescriptionFeed.projectedVersion(maximum: cap, category: "appearance") == version, "\(cap)")
         }
-        #expect(SetupDescriptionFeed.projectedVersion(maximum: 31, category: "appearance") == nil)
+        #expect(SetupDescriptionFeed.projectedVersion(maximum: 32, category: "appearance") == nil)
     }
 }

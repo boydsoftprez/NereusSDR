@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13: Fit without overwriting preferred zoom, keep the resize
 //               grip clear of actions and anchor drag calculations at press.
 //               J.J. Boyd (KG4VCF), AI-assisted via Codex.
@@ -17,6 +19,10 @@
 //               id when there is one (setScaleWorkspace), so each workspace
 //               keeps its own size. Brian Sutton (W4KZO), AI-assisted via
 //               Claude Code / Opus 5.5.
+//   2026-12-15: Messages lights up in Roundtable/MessagesAlertColor while a
+//               message waits (setMessagesUnread, restyleMessages); a change
+//               of color in Setup shows on the next refresh. Brian Sutton
+//               (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-09: On a canvas it asks for a native window on macOS
 //               (stackAboveNativeViews): with AA_DontCreateNativeWidgetSiblings
 //               (PR 844) it was drawn under the pan's native spectrum view,
@@ -310,8 +316,17 @@ RoundtableFrequencyPeek::RoundtableFrequencyPeek(QWidget* anchor, QWidget* surfa
     m_messages = new QPushButton(QStringLiteral("Messages"), this);
     m_messages->setObjectName(QStringLiteral("roundtablePeekMessages"));
     m_messages->setFocusPolicy(Qt::NoFocus);
-    m_messages->setStyleSheet(buttons);
-    connect(m_messages, &QPushButton::clicked, this, [this]() { emit messagesRequested(m_view.card.hz); });
+    m_messages->setCheckable(true);
+    m_messages->setToolTip(QStringLiteral("Messages"));
+    m_messages->setStyleSheet(buttons + QStringLiteral(
+        "QPushButton:checked { background: #2f5f92; border-color: #5e8db8; color: #ffffff; }"));
+    connect(m_messages, &QPushButton::clicked, this, [this]() {
+        // The click flips the check on its own. The window decides whether it is open.
+        m_messages->setChecked(m_messagesOpen);
+        // Pressed: what waited has been seen.
+        setMessagesUnread(false);
+        emit messagesRequested(m_view.card.hz);
+    });
     m_close = new QToolButton(this);
     m_close->setObjectName(QStringLiteral("roundtablePeekClose"));
     m_close->setFocusPolicy(Qt::NoFocus);
@@ -466,7 +481,7 @@ void RoundtableFrequencyPeek::applyScaleToChildren()
         w->setStyleSheet(base + extra);
     };
     restyle(m_tune, pushStyle(m_scale, 11, 8));
-    restyle(m_messages, pushStyle(m_scale, 11, 8));
+    restyleMessages();
     restyle(m_back, pushStyle(m_scale, 11, 7));
     const QString head = QStringLiteral("QToolButton { font-size: %1px; border-radius: %2px; }")
                              .arg(std::max(1, scaled(15)))
@@ -541,6 +556,58 @@ void RoundtableFrequencyPeek::gripReleased()
         AppSettings::instance().setValue(scaleKey(), QString::number(m_preferredScale, 'f', 3));
         emit moved();
     }
+}
+
+void RoundtableFrequencyPeek::setMessagesOpen(bool open)
+{
+    m_messagesOpen = open;
+    m_messages->setChecked(open);
+    if (!m_messagesUnread) {
+        m_messages->setToolTip(open ? QStringLiteral("Close messages") : QStringLiteral("Messages"));
+    }
+}
+
+QColor RoundtableFrequencyPeek::messagesAlertColor()
+{
+    const QColor saved = QColor::fromString(
+        AppSettings::instance().value(QLatin1String(kMessagesAlertColorKey)).toString());
+    return saved.isValid() ? saved : QColor::fromString(QLatin1String(kDefaultMessagesAlertColor));
+}
+
+QString RoundtableFrequencyPeek::messagesAlertStyle(const QColor& color)
+{
+    // Dark words on a light color, white on a dark one.
+    const QString words = color.lightnessF() > 0.55 ? QStringLiteral("#111114") : QStringLiteral("#ffffff");
+    return QStringLiteral("QPushButton, QPushButton:checked { background: %1; border-color: %2; color: %3; }"
+                          "QPushButton:hover:enabled { background: %4; color: %3; }")
+        .arg(color.name(), color.lighter(130).name(), words, color.lighter(115).name());
+}
+
+void RoundtableFrequencyPeek::restyleMessages()
+{
+    QString base = m_messages->property("roundtableBaseStyle").toString();
+    if (base.isEmpty()) {
+        base = m_messages->styleSheet();
+        m_messages->setProperty("roundtableBaseStyle", base);
+    }
+    QString lit;
+    if (m_messagesUnread) {
+        m_alertColor = messagesAlertColor();
+        lit = messagesAlertStyle(m_alertColor);
+    }
+    m_messages->setStyleSheet(base + pushStyle(m_scale, 11, 8) + lit);
+}
+
+void RoundtableFrequencyPeek::setMessagesUnread(bool unread)
+{
+    if (unread == m_messagesUnread) {
+        return;
+    }
+    m_messagesUnread = unread;
+    m_messages->setProperty("roundtableUnread", unread);
+    m_messages->setToolTip(unread ? QStringLiteral("New messages")
+                                  : (m_messagesOpen ? QStringLiteral("Close messages") : QStringLiteral("Messages")));
+    restyleMessages();
 }
 
 QString RoundtableFrequencyPeek::positionKey() const
@@ -653,6 +720,7 @@ void RoundtableFrequencyPeek::showFold(const QVector<RoundtableFoldRow>& rows)
     m_hoverRow = -1;
     m_view.card = RoundtableCardModel{};
     m_open = true;
+    setMessagesUnread(false);
     m_tune->hide();
     m_messages->hide();
     m_more->hide();
@@ -683,6 +751,8 @@ void RoundtableFrequencyPeek::open(quint64 hz, const QString& family, bool mine)
     if (!m_open || m_listing || m_view.card.hz != hz || m_view.family != family || m_view.mine != mine) {
         m_panPeak = RoundtablePeakTracker();
         m_scroll = 0;
+        // Another frequency's chat: what waited in the last one is not here.
+        setMessagesUnread(false);
     }
     m_listing = false;
     m_rows.clear();
@@ -726,6 +796,10 @@ void RoundtableFrequencyPeek::refresh(const RoundtableCardModel& model, std::opt
     if (!m_open || m_listing) {
         return;
     }
+    // A color chosen in Setup while it is lit shows now.
+    if (m_messagesUnread && messagesAlertColor() != m_alertColor) {
+        restyleMessages();
+    }
     // Values redraw in place; only structure takes the walk that sizes the view.
     const bool sameShape = roundtableCardSameStructure(model, m_view.card)
         && (m_view.mine || panDbm.has_value() == m_view.panDbm.has_value());
@@ -759,6 +833,7 @@ void RoundtableFrequencyPeek::closePeek()
     m_open = false;
     m_listing = false;
     m_rows.clear();
+    setMessagesUnread(false);
     // A drag cut short here is over; the release never comes to this widget.
     m_pressOffset.reset();
     m_dragging = false;

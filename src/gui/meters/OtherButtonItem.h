@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - A Lock button standing alone as a container control draws
+//                 the app's padlock: closed and glowing when locked, open when not.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -301,6 +304,12 @@ public:
 
     // The column counts this grid offers (Thetis setup.cs).
     std::pair<int, int> columnRange() const override;
+
+    // A Lock button alone in a container (a single control) is the flag's
+    // padlock, larger: "lock" while locked, "unlock" otherwise.
+    QString buttonIconName(int index) const override;
+    // The padlock glows amber while locked.
+    QColor buttonIconGlow(int index) const override;
 
 signals:
     void otherButtonClicked(int buttonId);

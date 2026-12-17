@@ -127,13 +127,18 @@ public enum TuneGestures {
     /// (one this phone may not change) gives way to the band.
     /// `placements` are in the order of `slices`, as ``FlagLayout`` gives them.
     public static func dragTarget(at point: CGPoint, slices: [BandSlice], placements: [FlagPlacement],
-                                  activeSliceId: Int?, geometry: BandGeometry, tunable: Set<Int>) -> DragTarget {
+                                  activeSliceId: Int?, geometry: BandGeometry, tunable: Set<Int>,
+                                  showRxPassband: Bool = true) -> DragTarget {
         let pairs = Array(zip(slices, placements))
         let activeFirst = pairs.sorted { a, b in
             (a.0.id == activeSliceId ? 0 : 1, a.0.id) < (b.0.id == activeSliceId ? 0 : 1, b.0.id)
         }
         let hit = activeFirst.first { $0.1.rect.contains(point) }?.0
-            ?? activeFirst.first { passbandContains(Double(point.x), slice: $0.0, geometry: geometry) }?.0
+            ?? activeFirst.first {
+                if showRxPassband { return passbandContains(Double(point.x), slice: $0.0, geometry: geometry) }
+                // A hidden filter leaves only the VFO line as a drag target.
+                return abs(Double(point.x) - geometry.x(forHz: $0.0.frequencyHz)) <= Double(passbandGrabPoints / 2)
+            }?.0
         guard let hit, tunable.contains(hit.id) else {
             return .band
         }

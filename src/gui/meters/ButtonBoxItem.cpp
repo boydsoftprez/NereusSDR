@@ -7,6 +7,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - A button whose buttonIconName is set draws that app icon,
+//                 scaled to the button, in place of its caption, over a
+//                 halo when buttonIconGlow names a colour. Brian
+//                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - Colours at their defaults follow the workspace look when
 //                 drawn (ItemColourLook.h); saved colours are unchanged.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -97,11 +101,14 @@ mw0lge@grange-lane.co.uk
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
 #include "gui/styles/WorkspacePreview.h"
+#include "gui/widgets/AppIcon.h"
 #include "ButtonBoxItem.h"
 #include "ItemColourLook.h"
 #include "ResponsiveText.h"
 
 #include <QPainter>
+#include <QPainterPath>
+#include <QRadialGradient>
 #include <QMouseEvent>
 #include <QtMath>
 #include <QVariant>
@@ -112,6 +119,15 @@ namespace NereusSDR {
 namespace {
 // The alpha an unavailable button's text, and a placeholder's body, take.
 constexpr int kPlaceholderAlpha = 80;
+// NereusSDR-original: an icon drawn in place of a caption fills this share
+// of the button's shorter side.
+constexpr qreal kIconFraction = 0.9;
+// The glow behind such an icon: where (as a share of its radius) it is still
+// full strength, and how much darker it is at the button's corners.
+// The centre is lighter than the icon so it stands out against the light.
+constexpr qreal kIconGlowSolid = 0.22;
+constexpr int kIconGlowCoreLighter = 118;
+constexpr int kIconGlowEdgeDarker = 450;
 bool hasFiniteButtonGeometry(const QRectF& rect)
 {
     return std::isfinite(rect.x()) && std::isfinite(rect.y())
@@ -399,6 +415,44 @@ void ButtonBoxItem::paintButton(QPainter& p, int index, const QRectF& rect)
         paintIndicator(p, index, rect);
     }
 
+    // NereusSDR-original: an icon in place of the caption, as large as the
+    // button allows, dimmed as an unavailable button's caption is.
+    const QString iconName = buttonIconName(index);
+    if (!iconName.isEmpty()) {
+        const int side = static_cast<int>(qMin(rect.width(), rect.height()) * kIconFraction);
+        if (side > 0) {
+            const qreal dpr = p.device() ? p.device()->devicePixelRatioF() : 1.0;
+            const QPixmap pixmap = AppIcon::pixmap(iconName, side, dpr);
+            QRectF target(0, 0, side, side);
+            target.moveCenter(rect.center());
+            const QColor glow = buttonIconGlow(index);
+            if (glow.isValid() && !placeholder) {
+                // The halo fills the button out to its corners, darkening
+                // there (never fading into the fill, whose colour would mix
+                // in), kept inside the button's rounded shape.
+                const qreal radius = std::hypot(rect.width(), rect.height()) / 2.0;
+                QRadialGradient halo(rect.center(), radius);
+                halo.setColorAt(0.0, glow.lighter(kIconGlowCoreLighter));
+                halo.setColorAt(kIconGlowSolid, glow.lighter(kIconGlowCoreLighter));
+                halo.setColorAt(1.0, glow.darker(kIconGlowEdgeDarker));
+                QPainterPath shape;
+                shape.addRoundedRect(rect, m_cornerRadius, m_cornerRadius);
+                p.save();
+                p.setPen(Qt::NoPen);
+                p.setBrush(halo);
+                p.drawPath(shape);
+                p.restore();
+            }
+            const qreal opacity = p.opacity();
+            if (!btn.enabled || placeholder) {
+                p.setOpacity(opacity * kPlaceholderAlpha / 255.0);
+            }
+            p.drawPixmap(target, pixmap, QRectF(pixmap.rect()));
+            p.setOpacity(opacity);
+        }
+        return;
+    }
+
     // Text
     if (!btn.text.isEmpty()) {
         QColor textCol = btn.on && btn.indicatorType == IndicatorType::TextIconColour
@@ -415,6 +469,16 @@ void ButtonBoxItem::paintButton(QPainter& p, int index, const QRectF& rect)
         p.setPen(textCol);
         p.drawText(rect, Qt::AlignCenter, btn.text);
     }
+}
+
+QString ButtonBoxItem::buttonIconName(int /*index*/) const
+{
+    return {};
+}
+
+QColor ButtonBoxItem::buttonIconGlow(int /*index*/) const
+{
+    return {};
 }
 
 void ButtonBoxItem::paintIndicator(QPainter& p, int index, const QRectF& rect)

@@ -877,6 +877,7 @@ bool validAppearanceEnvelope(const QJsonObject& root)
 // independent of the live resources: source tampering cannot define its own
 // validator. Older closed row literals and all compatibility passes stay intact.
 constexpr int kDisplayRebuildVersion = 29;
+constexpr int kRxPassbandVersion = 31;
 const QJsonObject& displayRebuildCategories()
 {
     static const QJsonObject categories = QJsonDocument::fromJson(QByteArray(
@@ -885,10 +886,40 @@ const QJsonObject& displayRebuildCategories()
     return categories;
 }
 
+// V31 adds one pan-local toggle after TX Filter. Build the closed contract
+// from the frozen V29 description so older peers keep their exact document.
+const QJsonObject& displayWithRxPassband()
+{
+    static const QJsonObject display = [] {
+        QJsonObject root = displayRebuildCategories().value(QStringLiteral("display")).toObject();
+        QJsonArray pages = root.value(QStringLiteral("pages")).toArray();
+        QJsonObject waterfall = pages.at(2).toObject();
+        QJsonArray sections = waterfall.value(QStringLiteral("sections")).toArray();
+        QJsonObject overlays = sections.at(2).toObject();
+        QJsonArray rows = overlays.value(QStringLiteral("controls")).toArray();
+        rows.insert(3, QJsonObject{
+            {"id", "display.waterfallDefaults.showRxPassband"}, {"label", "RX Passband"},
+            {"tooltip", "Shade the RX filter passband and draw its edge lines on the panadapter "
+                        "and waterfall. The VFO line stays when this is off."},
+            {"kind", "toggle"}, {"binding", QJsonObject{{"phone", "DisplayShowRxPassband"}}},
+            {"applies", "live"}, {"requiresDescriptionVersion", kRxPassbandVersion},
+            {"default", true}, {"owner", "pan"}});
+        overlays.insert(QStringLiteral("controls"), rows);
+        sections[2] = overlays;
+        waterfall.insert(QStringLiteral("sections"), sections);
+        pages[2] = waterfall;
+        root.insert(QStringLiteral("pages"), pages);
+        root.insert(QStringLiteral("version"), kRxPassbandVersion);
+        return root;
+    }();
+    return display;
+}
+
 bool validDisplayRebuildRow(const QJsonObject& control, const QString& category,
                             const QString& binding, const QString& kind = {})
 {
-    const QJsonObject expected = displayRebuildCategories().value(category).toObject();
+    const QJsonObject expected = category == QLatin1String("display")
+        ? displayWithRxPassband() : displayRebuildCategories().value(category).toObject();
     for (const QJsonValue& rawPage : expected.value(QStringLiteral("pages")).toArray()) {
         for (const QJsonValue& rawSection : rawPage.toObject().value(QStringLiteral("sections")).toArray()) {
             for (const QJsonValue& raw : rawSection.toObject().value(QStringLiteral("controls")).toArray()) {
@@ -917,6 +948,11 @@ QString loadCategory(const QString& id, const BoardCapabilities& caps, HPSDRMode
         return {};
     }
     QJsonObject root = document.object();
+    if (id == QLatin1String("display")
+        && root.value(QStringLiteral("version")) == QJsonValue(kRxPassbandVersion)) {
+        if (root != displayWithRxPassband()) { return {}; }
+        return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+    }
     if ((id == QLatin1String("display") || id == QLatin1String("appearance"))
         && root.value(QStringLiteral("version")) == QJsonValue(kDisplayRebuildVersion)) {
         // Only the prescribed V29 envelope admits scope metadata, anonymous
@@ -3319,12 +3355,19 @@ QString SetupDescription::fitCategoryForVersion(const QString& description, int 
     QJsonObject category = document.object();
     const QString categoryId = category.value(QStringLiteral("category")).toObject()
         .value(QStringLiteral("id")).toString();
+    if (categoryId == QLatin1String("display")
+        && category.value(QStringLiteral("version")) == QJsonValue(kRxPassbandVersion)) {
+        if (category != displayWithRxPassband()) { return {}; }
+        if (version >= kRxPassbandVersion) {
+            return QString::fromUtf8(QJsonDocument(category).toJson(QJsonDocument::Compact));
+        }
+        category = displayRebuildCategories().value(categoryId).toObject();
+    }
     // V29 regroups Display's pages and moves Trace/Fill out of Appearance.
     // An older peer keeps the complete cb2f35e4a category, including removed
     // controls, page/section order and closed wording. Restore that shape
     // first, then let the existing V28/V26 and older projections fit it.
     // The snapshots are resources, so this never reads installation files.
-    constexpr int kDisplayRebuildVersion = 29;
     if (version < kDisplayRebuildVersion
         && category.value(QStringLiteral("version")) == QJsonValue(kDisplayRebuildVersion)
         && (categoryId == QLatin1String("display") || categoryId == QLatin1String("appearance"))) {

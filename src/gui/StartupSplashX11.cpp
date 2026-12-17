@@ -12,13 +12,17 @@
 //               painted splash into it with xcb, as StartupSplashMac.mm
 //               does on macOS. The Qt event loop does not run. J.J. Boyd
 //               (KG4VCF), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-14: The copy keeps the splash's alpha on a 32-bit window.
+//               grab() on a 24-bit screen is opaque, and Format_RGB32
+//               forces the high byte opaque, so clear corners were black.
 // =================================================================
 
 #include "gui/StartupSplashX11.h"
 
+#include "gui/StartupSplash.h"
+
 #include <QGuiApplication>
 #include <QImage>
-#include <QPixmap>
 #include <QWidget>
 
 #if QT_CONFIG(xcb)
@@ -65,7 +69,8 @@ bool isViewable(xcb_connection_t* conn, xcb_window_t window)
 }
 
 // The window's depth, when its pixels are 32-bit little-endian words with
-// red, green and blue in the usual places (what QImage::Format_RGB32 holds);
+// red, green and blue in the usual places. Depth 32 keeps an alpha byte
+// in the high byte (Format_ARGB32_Premultiplied). Depth 24 ignores it.
 // 0 for anything else, which is left to Qt.
 uint8_t rgb32Depth(xcb_connection_t* conn, xcb_window_t window)
 {
@@ -120,6 +125,21 @@ uint8_t rgb32Depth(xcb_connection_t* conn, xcb_window_t window)
     return 0;
 }
 
+QImage renderSplash(QWidget* splash)
+{
+    const qreal dpr = splash->devicePixelRatio();
+    QImage image((QSizeF(splash->size()) * dpr).toSize(), QImage::Format_ARGB32_Premultiplied);
+    if (image.isNull()) {
+        return {};
+    }
+    image.setDevicePixelRatio(dpr);
+    image.fill(Qt::transparent);
+    // grab() targets a screen pixmap. On a 24-bit screen that pixmap has
+    // no alpha, so a clear corner is already black before it is copied.
+    splash->render(&image);
+    return image;
+}
+
 } // namespace
 #endif
 
@@ -155,10 +175,15 @@ void flushSplashWindowX11(QWidget* splash, bool waitForMap)
     if (depth == 0) {
         return;
     }
+    if (depth != 32) {
+        // No alpha channel: clip the square off so its corners are not black.
+        static_cast<StartupSplash*>(splash)->clipToRing();
+    }
 
-    // Paint the splash as Qt would and put those pixels into the window.
-    // grab() renders the widget without the window being exposed.
-    const QImage image = splash->grab().toImage().convertToFormat(QImage::Format_RGB32);
+    // Paint into an image that has an alpha channel, then keep that channel
+    // on a 32-bit window. Format_RGB32 would store a clear corner as opaque
+    // black.
+    const QImage image = StartupSplash::pixelsForWindowDepth(renderSplash(splash), depth);
     if (image.isNull()) {
         return;
     }

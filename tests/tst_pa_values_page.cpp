@@ -79,6 +79,21 @@ private slots:
     void pa_temperature_updates_on_signal();
     void adc_label_updates_on_paTelemetryUpdated();
     void supply_volts_updates_on_signal();
+    void supplyAndDrainHaveIndependentExtrema()
+    {
+        RadioModel model(RadioModel::Role::Remote);
+        PaValuesPage page(&model);
+        RadioModel::PaReadings readings;
+        readings.supplyVolts = 13.4;
+        model.applyCorePaReadings(readings);
+        QCOMPARE(page.supplyVoltsTextForTest(), QStringLiteral("13.4 V"));
+        readings.paVolts = 48.0;
+        model.applyCorePaReadings(readings);
+        QCOMPARE(page.supplyVoltsTextForTest(), QStringLiteral("48.0 V"));
+        readings.paVolts.reset();
+        model.applyCorePaReadings(readings);
+        QCOMPARE(page.supplyVoltsTextForTest(), QStringLiteral("13.4 V"));
+    }
     void adc_overload_label_shows_yes_on_adcOverflow();
     void null_model_constructs_safely();
 };
@@ -91,10 +106,13 @@ void TstPaValuesPage::page_constructs_with_metric_labels()
     RadioModel model;
     PaValuesPage page(&model);
 
-    const auto labels = page.findChildren<MetricLabel*>();
-    QVERIFY2(labels.size() >= 8,
+    int labelCount = 0;
+    for (const QWidget* child : page.findChildren<QWidget*>()) {
+        if (child->inherits("NereusSDR::MetricLabel")) { ++labelCount; }
+    }
+    QVERIFY2(labelCount >= 8,
              qPrintable(QStringLiteral("expected at least 8 MetricLabel children, got %1")
-                            .arg(labels.size())));
+                            .arg(labelCount)));
 }
 
 // ---------------------------------------------------------------------------

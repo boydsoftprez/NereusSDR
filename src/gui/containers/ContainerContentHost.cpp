@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-16 - The frequency lock control alone in a stack fills the view
+//                 and narrows to its own minimum. Brian Sutton (W4KZO),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-13 - Show the room status beside the pinned Live desk controls.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Isolate the docked filter pane on Metal.
@@ -870,7 +873,7 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
         item->setProperty("containerSourceContext", row.context);
         item->setProperty("containerEntryId", entry.id);
         connectItemConfigNotifier(item, entry.id);
-        int height = isSingleContainerControl(item) ? singleContainerControlSize().height() : 72;
+        int height = isSingleContainerControl(item) ? singleContainerControlSize(item).height() : 72;
         const QSize stackSize=document.layout==ContentLayout::VerticalStack ? containerStackButtonSize(item) : QSize();
         item->setProperty("containerStackGrid",!stackSize.isEmpty());
         if (!stackSize.isEmpty()) {
@@ -993,7 +996,7 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
                     item->clearStackMetadata();item->setRect(0,0,1,1);
                     item->setProperty("containerEntryId",entry.id);item->setProperty("containerSourceContext",row.context);
                     connectItemConfigNotifier(item,entry.id);
-                    QSize minimum = isSingleContainerControl(item) ? singleContainerControlMinimum() : QSize(24,24);
+                    QSize minimum = isSingleContainerControl(item) ? singleContainerControlMinimum(item) : QSize(24,24);
                     if(auto* face=qobject_cast<BarPresetItem*>(item)) {minimum=face->minimumFaceSize();}
                     if (auto* face = qobject_cast<WaveformMeterItem*>(item)) {
                         minimum = face->minimumFaceSize();
@@ -1526,7 +1529,11 @@ void ContainerContentHost::projectStackRows()
         if (shown == 1 && only->item) {
             if (only->item->property("containerStackGrid").toBool()) {
                 const int rows = containerStackButtonRows(qobject_cast<const ButtonBoxItem*>(only->item.data()));
-                fittedHeight = containerStackGridHeight(rows, available);
+                // The frequency lock alone takes the whole view, so its padlock
+                // grows with the container (upstream 2026-12-16).
+                fittedHeight = isFrequencyLockControl(only->item.data())
+                    ? qMax(frequencyLockControlMinimum().height(), available)
+                    : containerStackGridHeight(rows, available);
             } else if (isDialOnlyAnan(only->item)) {
                 // The face fits its aspect ratio inside the row, including the TX
                 // selector. Centering in a taller, scrolling row crops the dial.

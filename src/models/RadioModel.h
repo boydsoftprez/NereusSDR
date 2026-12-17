@@ -2222,12 +2222,11 @@ public:
     // the Hermes Lite 2 (its first user reading is its own PA current), or
     // a radio that senses its own PA current (HasAmps). In a remote window
     // it is about the Core's radio.
+    bool diySensorSectionVisible() const;
     QString diySensorsUnavailableReason() const;
     // True when the radio can use them and they are turned on for it.
     bool diySensorsActive() const;
-    // The PA row's amps, as the System tile shows them: the PA current only
-    // while DIY sensors are active (JJ, 2026-12-06: radios that report PA
-    // current natively keep their row as it was), absent otherwise.
+    // PA current for the System tile, from native telemetry or calibrated DIY inputs.
     std::optional<double> paRowAmps() const;
     // Remote window only: the Core's latest readings, or all absent when
     // its telemetry is out of date or the session ended.

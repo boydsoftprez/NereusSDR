@@ -630,6 +630,11 @@
             "value": 1
         },
         {
+            "kind": "bool",
+            "name": "manualRadioModel",
+            "value": true
+        },
+        {
             "kind": "utf8",
             "name": "coreBuildInfo",
             "value": "{\"productVersion\":\"0.5.2\",\"sourceTag\":\"link-surface@fixture\"}"
@@ -11053,6 +11058,22 @@
             {
                 "key": "Roundtable/WindowGeometry",
                 "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/InspectorScale",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/ChatWindowGeometry",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/MessagesAlertColor",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/ChatWindowTextScale",
+                "scope": "operatorLocal"
             }
         ],
         "operatorLocalKeys": [
@@ -11066,6 +11087,7 @@
             "ConnectionTargets/",
             "RemoteVax/",
             "RemoteRigctld/",
+            "Roundtable/InspectorScale/",
             "SpotCollector",
             "Wsjtx"
         ],

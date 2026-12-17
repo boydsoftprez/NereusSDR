@@ -2277,6 +2277,8 @@ set(GUI_SOURCES
     src/gui/DssRenderer.cpp
     src/gui/SpotHubDialog.cpp
     src/gui/SpotHubDialog.h
+    src/gui/roundtable/RoundtableChatWindow.cpp
+    src/gui/roundtable/RoundtableChatWindow.h
     src/gui/roundtable/RoundtableFirstRunDialog.cpp
     src/gui/roundtable/RoundtableFirstRunDialog.h
     src/gui/roundtable/RoundtableFrequencyPeek.cpp
