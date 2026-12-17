@@ -441,6 +441,7 @@ public:
 
     DSPMode mode() const { return static_cast<DSPMode>(m_mode.load()); }
     void setMode(DSPMode mode);
+    bool modemNoiseBypass() const { return isRadeDspMode(mode()); }
 
     // Translate a slice-facing DSPMode to the value that WDSP's SetRXAMode
     // should receive. RADE_U / RADE_L are NereusSDR-native (WdspTypes.h
@@ -740,9 +741,9 @@ public:
     NrSlot activeNr() const { return m_activeNr.load(std::memory_order_acquire); }
 
     // Accessors for post-WDSP filter atomics (filter classes land in Tasks 9-11).
-    bool dfnrActive() const { return m_dfnrActive.load(std::memory_order_acquire); }
-    bool bnrActive () const { return m_bnrActive .load(std::memory_order_acquire); }
-    bool mnrActive () const { return m_mnrActive .load(std::memory_order_acquire); }
+    bool dfnrActive() const { return !modemNoiseBypass() && m_dfnrActive.load(std::memory_order_acquire); }
+    bool bnrActive () const { return !modemNoiseBypass() && m_bnrActive .load(std::memory_order_acquire); }
+    bool mnrActive () const { return !modemNoiseBypass() && m_mnrActive .load(std::memory_order_acquire); }
 
     // DFNR — DeepFilterNet3 neural noise reduction (Sub-epic C-1, Task 9)
     // Tuning setters keep the value and forward it to the DeepFilterFilter
@@ -775,7 +776,7 @@ public:
 
     // SNB — Spectral Noise Blanker
     // From Thetis Project Files/Source/Console/radio.cs (SetRXASNBARun call site)
-    bool snbEnabled() const { return m_nb ? m_nb->snbEnabled() : false; }
+    bool snbEnabled() const { return m_snbRequested.load(); }
     void setSnbEnabled(bool enabled);
 
     // APF — Audio Peak Filter (CW narrow-peak filter via WDSP SPCW module)
@@ -1432,6 +1433,9 @@ private:
     void refreshNnrDiagnosticsOnLane(const QString* explanationOverride = nullptr);
     // The body setActiveNr always ran; returns false when NNR would not run.
     bool applyActiveNrOnLane(NrSlot slot);
+    // Only touched on the receive control lane, like the WDSP run flags.
+    NrSlot m_acceptedNrOnLane{NrSlot::Off};
+    bool m_modemBypassOnLane{false};
     // Sets the NR selection flags (m_activeNr and the ones kept with it).
     void storeActiveNrFlags(NrSlot slot);
     // Issue #650: true while a WDSP stage that writes Q = 0 is selected
@@ -1516,6 +1520,7 @@ private:
     std::atomic<bool> m_nbBypassed{false};
     std::atomic<bool> m_nrEnabled{false};
     std::atomic<bool> m_anfEnabled{false};
+    std::atomic<bool> m_snbRequested{false};
     // emnr: From Thetis radio.cs:2216 — rx_nr2_run default = 0
     std::atomic<bool> m_emnrEnabled{false};
     // apf: Audio Peak Filter — off by default

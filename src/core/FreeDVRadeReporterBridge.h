@@ -62,14 +62,17 @@
 //
 // 2026-05-15  J.J. Boyd (KG4VCF), with AI tooling assistance
 //   New port. Path B (RADE sync-only) rx_report upload bridge.
+// 2026-12-17  J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   Keep sync and SNR on the listed V1 receiver.
 //
 #ifndef NEREUSSDR_CORE_FREEDV_RADE_REPORTER_BRIDGE_H
 #define NEREUSSDR_CORE_FREEDV_RADE_REPORTER_BRIDGE_H
 
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QtGlobal>
-#include <limits>
+#include <functional>
 
 class QTimer;
 
@@ -92,6 +95,7 @@ public:
 
     explicit FreeDVRadeReporterBridge(FreeDVReporterClient* freedv,
                                       PskReporterClient*    psk,
+                                      std::function<int()> listedV1Slice,
                                       QObject*              parent = nullptr);
     ~FreeDVRadeReporterBridge() override;
 
@@ -108,13 +112,11 @@ public:
     // (handleSocketIOForTest, lastSentMessageForTest).
     void tickForTest();
     // Test seam: the station-wide sync state the bridge last heard.
-    bool syncedForTest() const { return m_synced; }
+    bool syncedForTest() const { return !m_lockedSnr.isEmpty(); }
 
 public slots:
-    // Mirror of RadioModel::radeSyncChanged + radeSnrChanged. The
-    // bridge collapses per-slice state into a single station-wide
-    // view (matches freedv-gui's single-`g_snr` design at
-    // main.cpp:121). Multi-slice RADE is a 3F future.
+    // Unlike freedv-gui's single `g_snr` (main.cpp:121), each receiver
+    // can lock independently. Only the listed V1 slice may report.
     void onRadeSyncChanged(int sliceId, bool synced);
     void onRadeSnrChanged(int sliceId, float snrDb);
 
@@ -132,8 +134,8 @@ private slots:
     void onTick();
 
 private:
-    bool shouldEmitPathB_() const;
-    int  roundedSnrDb_() const;  // (int)(snrDb + 0.5), matches upstream
+    bool shouldEmitPathB_(int sliceId) const;
+    int  roundedSnrDb_(int sliceId) const;  // (int)(snrDb + 0.5), matches upstream
 
     FreeDVReporterClient* m_freedv {nullptr};
     PskReporterClient*    m_psk    {nullptr};
@@ -145,9 +147,13 @@ private:
     //   `if (freq > 0 && m_reportCounter == 0)`.
     int m_reportCounter {0};
 
-    // Single-station collapsed RADE state (see slot doc above).
-    bool   m_synced    {false};
-    double m_snrDb     {std::numeric_limits<double>::quiet_NaN()};
+    // Read the station's choice at tick time, including when the
+    // published frequency changes without a new lock or SNR sample.
+    std::function<int()> m_listedV1Slice;
+    int m_reportingSlice {-1};
+    // Lock creates an entry. Its value stays NaN until that decoder
+    // supplies its first measurement. Loss of lock removes both.
+    QHash<int, double> m_lockedSnr;
 
     bool m_txActive         {false};
     bool m_reportingEnabled {false};
