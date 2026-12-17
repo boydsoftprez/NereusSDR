@@ -100,7 +100,7 @@ Tap **Modes** in the tab bar. It is a single vertically scrolling page, arranged
 
 | Section/control | What it does | How to confirm |
 |---|---|---|
-| **Mode** | Selects among modes the Core lists for this slice. **RADE2-U** and **RADE2-L** appear with an asterisk, and a note that they are experimental, only when the Core has turned them on | Selected mode button is lit; filter presets below update for that mode |
+| **Mode** | Selects among modes the Core lists for this slice. **RADE2-U** and **RADE2-L** appear with an asterisk, and a note that they are experimental, when the Core offers them (the default on updated Cores) | Selected mode button is lit; filter presets below update for that mode |
 | **Filter** presets and **Low/High** | Chooses a Core-listed filter or opens a number pad for an edge | Preset is lit; read both edges after the Core accepts the change |
 | **Front end** ATT / S-ATT / A-ATT | Chooses preamp/attenuator behavior; radio-provided preamp, step-attenuation range and antenna choices vary by Core/radio | Read selected button, dB value and antenna; unavailable hardware/features are omitted or explained |
 | **AGC** and **AGC-T** | Chooses the Core's AGC mode and threshold; **AUTO** enables automatic threshold control when offered | Lit AGC/AUTO and threshold readout; AUTO may show its selected threshold information |

@@ -21,7 +21,9 @@
 - **FreeDV** now uses the updated RADE 2.5 speech interface for RADE and
   RADE2. RADE handles damaged callsign symbols more reliably. RADE2 tracks
   clock drift to recognize the end of an over. Update the Core to get these
-  changes when operating remotely. RADE2 remains experimental.
+  changes when operating remotely. RADE2-U and RADE2-L now appear by
+  default on desktop and mobile when the Core supports them. For automatic
+  callsigns at the end of an over, use RADE-U or RADE-L.
 
 - **Sigi (DH1KLM)** improved tuning audio and Roundtable responsiveness
   ([#896](https://github.com/boydsoftprez/NereusSDR/pull/896)), restored band

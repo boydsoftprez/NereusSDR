@@ -335,7 +335,7 @@ bool RadeChannel::start(const QString& modelPath)
 {
     std::lock_guard<std::mutex> lock(m_codecMutex);  // RADE threads
     if (version() == Version::V2 && !RadeV2Feature::enabled()) {
-        qCWarning(lcRade) << "Experimental RADE V2 requires NEREUS_ENABLE_RADE_V2=1";
+        qCWarning(lcRade) << "RADE V2 is disabled by the Core startup configuration";
         return false;
     }
     if (m_active) {

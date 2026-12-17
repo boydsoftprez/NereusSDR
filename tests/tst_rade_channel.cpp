@@ -547,9 +547,7 @@ void TestRadeChannel::endOfOverWhileInactiveSendsNothing()
 
 void TestRadeChannel::initTestCase()
 {
-    // The V2 row needs the experimental opt-in, read once per process by
-    // RadeV2Feature; set it before any case asks, so a direct run of the
-    // binary matches ctest (tests/CMakeLists.txt sets it there too).
+    // Exercise both versions even when the launching shell disables V2.
     qputenv("NEREUS_ENABLE_RADE_V2", "1");
 }
 

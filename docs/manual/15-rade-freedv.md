@@ -1,8 +1,8 @@
 # RADE and FreeDV Reporter
 
-RADE receive and transmit controls use a RADE-U or RADE-L slice. The experimental RADE2-U and RADE2-L modes use the same controls; they are off until you turn them on (see [Turn on the experimental RADE2 modes](#turn-on-the-experimental-rade2-modes)). FreeDV Reporter is a separate station-presence and messaging tool. It lists stations and can tune to a selected frequency, but it is not a FreeDV voice decoder. FreeDV voice operation is not exposed as a separate mode in the mode menu. For VAX or TCI routing to an external digital application, see [chapter 9](09-tools.md).
+RADE receive and transmit controls use a RADE-U or RADE-L slice. The experimental RADE2-U and RADE2-L modes use the same controls and appear by default on updated Cores (see [Use the experimental RADE2 modes](#use-the-experimental-rade2-modes)). FreeDV Reporter is a separate station-presence and messaging tool. It lists stations and can tune to a selected frequency, but it is not a FreeDV voice decoder. FreeDV voice operation is not exposed as a separate mode in the mode menu. For VAX or TCI routing to an external digital application, see [chapter 9](09-tools.md).
 
-RADE processing runs at the Core. Its availability depends on the Core build, installed codec/model assets, receiver resources and current modem readiness. A phone can show Core RADE status and offer Core controls; the phone does not run the codec locally. If RADE-U or RADE-L is missing or disabled, read the capability/readiness reason. RADE2-U and RADE2-L are the one exception: they are hidden on purpose until the Core is started with them turned on.
+RADE processing runs at the Core. Its availability depends on the Core build, installed codec/model assets, receiver resources and current modem readiness. A phone can show Core RADE status and offer Core controls; the phone does not run the codec locally. If RADE-U or RADE-L is missing or disabled, read the capability/readiness reason. Remote devices show RADE2-U and RADE2-L when the connected Core advertises them.
 
 ## Receive with RADE
 
@@ -63,13 +63,11 @@ sample clocks to help it recognize the end of a transmission. This works
 automatically on the Core. When operating remotely, update the Core as
 well as the desktop app to use the new decoder.
 
-## Turn on the experimental RADE2 modes
+## Use the experimental RADE2 modes
 
-The [upstream modem](https://github.com/freedv/rade_c/tree/aae32b90a8f24188bd64f94b04a4e13e54cc7383) considers V1 and V2 stable waveforms. NereusSDR’s RADE2-U and RADE2-L controls remain experimental. They are off by default and do not appear in any mode list until you turn them on. Use RADE-U and RADE-L for everyday operation.
+The [upstream modem](https://github.com/freedv/rade_c/tree/aae32b90a8f24188bd64f94b04a4e13e54cc7383) considers V1 and V2 stable waveforms. NereusSDR’s RADE2-U and RADE2-L controls remain experimental. An updated desktop running its own Core and an updated headless Core both offer RADE2 by default. Match the version and sideband used by the other station. Choosing RADE2 does not change your saved RADE-U or RADE-L presets.
 
-To turn them on, start the Core with the environment variable `NEREUS_ENABLE_RADE_V2` set to `1` (a value such as true or yes leaves them off). The Core is the NereusSDR desktop app when it runs the radio itself, or `nereusd` on a Core computer; set the variable where that program starts, then restart it. A remote desktop or a phone follows the Core: it shows the modes only when the Core has them on.
-
-Once on:
+If RADE2 is missing on a remote desktop, iPhone or iPad, check the Core version first. An older Core may need an update. A station administrator can turn RADE2 off by setting `NEREUS_ENABLE_RADE_V2=0` where the Core starts and restarting it. Remove the override or set it to `1` and restart to restore both modes. Other nonnumeric values leave them off.
 
 * **RADE2-U** and **RADE2-L** appear in the **Mode** menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltip reads "Experimental RADE v2 speech mode". On the iPhone and iPad app they appear in the **Modes** page with an asterisk, and a note says "* RADE2 modes are experimental."
 * They use the same passband as RADE-U and RADE-L (RADE2-U is 650 to 2350 Hz, RADE2-L is -2350 to -650 Hz). Sync, SNR and Offset read as they do in RADE-U and RADE-L.
@@ -105,4 +103,4 @@ Check the service status after sending. If the message does not appear in statio
 
 ## If the list or RADE status is empty
 
-For an empty Reporter list, verify that the FreeDV Reporter tool/service is available and connected, then check the current band/exact-frequency and column filters, hidden columns, and idle timeout. Clear filters and choose **All** to restore the broadest view. For RADE, verify the slice is actually in RADE-U or RADE-L (or RADE2-U or RADE2-L when you have turned them on), the correct sideband is selected, and the Core reports the necessary codec/model readiness. The phone receive row is shown for the RADE modes: it reads the callsign or “RADE”, lock dot, SNR and signed offset when the Core sends sync status; an older Core shows a specific missing-status reason. On desktop, Profile and Reset vocoder are transmit-permission gated; the phone is a read-only receive row and does not expose those transmit controls. The FreeDV Reporter list is not a substitute for RADE Sync or Last RX, and Spot Hub's FreeDV source is a distinct view described in [chapter 16](16-spots-reporters.md).
+For an empty Reporter list, verify that the FreeDV Reporter tool/service is available and connected, then check the current band/exact-frequency and column filters, hidden columns, and idle timeout. Clear filters and choose **All** to restore the broadest view. For RADE, verify the slice is actually in RADE-U or RADE-L (or RADE2-U or RADE2-L when offered by the Core), the correct sideband is selected, and the Core reports the necessary codec/model readiness. The phone receive row is shown for the RADE modes: it reads the callsign or “RADE”, lock dot, SNR and signed offset when the Core sends sync status; an older Core shows a specific missing-status reason. On desktop, Profile and Reset vocoder are transmit-permission gated; the phone is a read-only receive row and does not expose those transmit controls. The FreeDV Reporter list is not a substitute for RADE Sync or Last RX, and Spot Hub's FreeDV source is a distinct view described in [chapter 16](16-spots-reporters.md).

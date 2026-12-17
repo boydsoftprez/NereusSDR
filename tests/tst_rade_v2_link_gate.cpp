@@ -120,6 +120,10 @@ private slots:
     {
         Link link(this);
         QVERIFY(link.connect());
+        if (!qEnvironmentVariableIsSet("NEREUS_ENABLE_RADE_V2")) {
+            QVERIFY(link.core.model->radeV2Enabled());
+            QTRY_VERIFY(link.remote.radeV2Enabled());
+        }
         const DSPMode original = link.core.model->sliceById(0)->dspMode();
         link.clientEnd->sendText(SessionMessages::encode(SessionMessages::propertyWrite("slice:0", {
             MirrorUpdate{0, "dspMode", MirrorWireKind::Enum, qlonglong(14)}}, 71)));
