@@ -4400,10 +4400,10 @@ index dee237e79..0f9e46b1c 100644
  }
  
 diff --git a/src/gui/setup/hardware/OcOutputsHfTab.cpp b/src/gui/setup/hardware/OcOutputsHfTab.cpp
-index d6537d7de..24840e61c 100644
+index d6537d7de..e0fe2b943 100644
 --- a/src/gui/setup/hardware/OcOutputsHfTab.cpp
 +++ b/src/gui/setup/hardware/OcOutputsHfTab.cpp
-@@ -87,6 +87,7 @@
+@@ -87,18 +87,22 @@
  //============================================================================================//
  
  #include "OcOutputsHfTab.h"
@@ -4411,7 +4411,12 @@ index d6537d7de..24840e61c 100644
  #include "IndicatorColumn.h"
  #include "HardwareTransmitGate.h"
  #include "gui/UnbuiltFeatures.h"
-@@ -98,7 +99,9 @@
+ #include "gui/setup/SetupFit.h"
+ 
+ #include "core/AppSettings.h"
++#include "core/HpsdrModel.h"
+ #include "core/OcMatrix.h"
+ #include "core/accessories/PennyLaneController.h"
  #include "gui/ComboStyle.h"
  #include "models/Band.h"
  #include "models/RadioModel.h"
@@ -4421,7 +4426,7 @@ index d6537d7de..24840e61c 100644
  #include <QCheckBox>
  #include <QComboBox>
  #include <QFrame>
-@@ -111,6 +114,7 @@
+@@ -111,13 +115,15 @@
  #include <QScrollArea>
  #include <QSignalBlocker>
  #include <QSpinBox>
@@ -4429,7 +4434,59 @@ index d6537d7de..24840e61c 100644
  #include <QVBoxLayout>
  
  namespace NereusSDR {
-@@ -317,95 +321,178 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
+ 
+ // Human-readable labels for each TXPinAction value.
+ // Mirrors Thetis enums.cs:443-457 TXPinActions [@501e3f5].
+-static const char* kActionLabels[7] = {
++static constexpr int kActionLabelsCount = 7;
++static const char* kActionLabels[kActionLabelsCount] = {
+     "MOX",             // TXPinAction::Mox
+     "Tune",            // TXPinAction::Tune
+     "TwoTone",         // TXPinAction::TwoTone
+@@ -127,6 +133,9 @@ static const char* kActionLabels[7] = {
+     "MOX+Tune+TwoTone" // TXPinAction::MoxTuneTwoTone
+ };
+ 
++// Pins 7..10 are the Anvelina Pro 3 DX outputs (P8..P11 in Setup, DX OUT
++// 7..10 / USEROUT7..10 on the wire).
++
+ // Returns true if the band should be greyed out (GEN/WWV have no OC sense)
+ static bool bandIsGrey(Band b)
+ {
+@@ -276,16 +285,29 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
+                 grid->addLayout(hdrRow);
+             }
+ 
+-            // One row per pin
++            // One row per pin (P1..P7, then the Anvelina Pro 3 extension
++            // P8..P11 = DX OUT 7..10)
+             for (int pin = 0; pin < kPinCount; ++pin) {
+                 auto* pinRow = new QHBoxLayout();
+                 auto* pinLbl = new QLabel(tr("Pin %1").arg(pin + 1), actionGroup);
++                if (pin >= kDxFirstPin) {
++                    pinLbl->setToolTip(tr("Anvelina DX OUT %1 (USEROUT%1)")
++                                           .arg(pin - kDxFirstPin + 7));
++                }
++                m_actionRowLabels[static_cast<std::size_t>(pin)] = pinLbl;
+                 pinRow->addWidget(pinLbl, 1);
+ 
+                 for (int a = 0; a < kActionCount; ++a) {
+                     auto* cb = new QCheckBox(actionGroup);
+-                    cb->setToolTip(tr("Pin %1: %2").arg(pin + 1)
+-                                        .arg(QString::fromUtf8(kActionLabels[a])));
++                    if (pin >= kDxFirstPin) {
++                        cb->setToolTip(tr("Pin %1 (Anvelina DX OUT %2): %3")
++                                           .arg(pin + 1)
++                                           .arg(pin - kDxFirstPin + 7)
++                                           .arg(QString::fromUtf8(kActionLabels[a])));
++                    } else {
++                        cb->setToolTip(tr("Pin %1: %2").arg(pin + 1)
++                                            .arg(QString::fromUtf8(kActionLabels[a])));
++                    }
+                     // Mutual-exclusion: only one action active per pin
+                     connect(cb, &QCheckBox::toggled, this,
+                             [this, pin, a](bool checked) {
+@@ -317,95 +339,185 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
          {
              auto* bcdGroup = new QGroupBox(tr("USB BCD output"), this);
              bcdGroup->setObjectName(QStringLiteral("ocUsbBcdGroup"));
@@ -4646,9 +4703,16 @@ index d6537d7de..24840e61c 100644
 +                row->addWidget(new QLabel(label, paGroup));
 +                for (int pin = 0; pin < kPinCount; ++pin) {
 +                    auto* cb = new QCheckBox(QString::number(pin + 1), paGroup);
-+                    cb->setToolTip(tr("Pin %1 follows xPA on %2")
-+                                       .arg(pin + 1)
-+                                       .arg(tx ? tr("transmit") : tr("receive")));
++                    if (pin >= kDxFirstPin) {
++                        cb->setToolTip(tr("Pin %1 (Anvelina DX OUT %2) follows xPA on %3")
++                                           .arg(pin + 1)
++                                           .arg(pin - kDxFirstPin + 7)
++                                           .arg(tx ? tr("transmit") : tr("receive")));
++                    } else {
++                        cb->setToolTip(tr("Pin %1 follows xPA on %2")
++                                           .arg(pin + 1)
++                                           .arg(tx ? tr("transmit") : tr("receive")));
++                    }
 +                    connect(cb, &QCheckBox::toggled, this, [this, pin, tx](bool on) {
 +                        if (m_syncing || !m_ocMatrix) { return; }
 +                        if (tx) {
@@ -4685,7 +4749,97 @@ index d6537d7de..24840e61c 100644
              bottomRow->addWidget(paGroup, 1);
              m_transmitWidgets.append(paGroup);
          }
-@@ -577,7 +664,10 @@ void OcOutputsHfTab::buildMatrixGrid(QGroupBox* group, bool tx)
+@@ -419,19 +531,29 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
+ 
+             auto* ledRow = new QHBoxLayout();
+             for (int pin = 0; pin < kPinCount; ++pin) {
+-                auto* pinCol = new QVBoxLayout();
+-                auto* led = new QFrame(ledGroup);
++                auto* cell = new QWidget(ledGroup);
++                auto* pinCol = new QVBoxLayout(cell);
++                pinCol->setContentsMargins(0, 0, 0, 0);
++                pinCol->setSpacing(2);
++                auto* led = new QFrame(cell);
+                 led->setFixedSize(12, 12);
+                 // Grey stub — Phase H will set to lit-green when OC pin is high
+                 led->setStyleSheet(QStringLiteral(
+                     "background: rgba(255,255,255,0.1);"
+                     "border: 1px solid rgba(255,255,255,0.2);"
+                     "border-radius: 6px;"));
+-                led->setToolTip(tr("OC pin %1: shows the last OC byte sent to the radio").arg(pin + 1));
++                if (pin >= kDxFirstPin) {
++                    led->setToolTip(tr("OC pin %1 (Anvelina DX OUT %2): shows the last OC byte sent to the radio")
++                                        .arg(pin + 1)
++                                        .arg(pin - kDxFirstPin + 7));
++                } else {
++                    led->setToolTip(tr("OC pin %1: shows the last OC byte sent to the radio").arg(pin + 1));
++                }
+                 m_leds[pin] = led;
++                m_ledCells[pin] = cell;
+                 pinCol->addWidget(led, 0, Qt::AlignHCenter);
+-                pinCol->addWidget(new QLabel(tr("%1").arg(pin + 1), ledGroup), 0, Qt::AlignHCenter);
+-                ledRow->addLayout(pinCol);
++                pinCol->addWidget(new QLabel(tr("%1").arg(pin + 1), cell), 0, Qt::AlignHCenter);
++                ledRow->addWidget(cell);
+             }
+             ledLayout->addLayout(ledRow);
+ 
+@@ -504,6 +626,9 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
+         connect(m_model, &RadioModel::connectionStateChanged,
+                 this, &OcOutputsHfTab::onLiveStateChanged);
+     }
++    // The Anvelina Pro 3 extension pins P8..P11 start hidden; OcOutputsTab
++    // shows them when the radio profile and the OC mode call for it.
++    setAnvelinaDxPinsVisible(false);
+     // Initial paint.
+     onLiveStateChanged();
+ }
+@@ -537,8 +662,10 @@ void OcOutputsHfTab::buildMatrixGrid(QGroupBox* group, bool tx)
+         grid->setColumnMinimumWidth(pin + 1, 28);
+     }
+     grid->setColumnStretch(kPinCount + 1, 1);
++    (tx ? m_txGrid : m_rxGrid) = grid;
+ 
+-    // Column header row: "Band" + "P1" … "P7"
++    // Column header row: "Band" + "P1" … "P7" (then, on the Anvelina Pro 3
++    // profile, the extended pins "P8" … "P11").
+     {
+         auto* bandHdr = new QLabel(tr("Band"), inner);
+         bandHdr->setFixedWidth(52);
+@@ -546,6 +673,11 @@ void OcOutputsHfTab::buildMatrixGrid(QGroupBox* group, bool tx)
+         for (int pin = 0; pin < kPinCount; ++pin) {
+             auto* lbl = new QLabel(tr("P%1").arg(pin + 1), inner);
+             lbl->setAlignment(Qt::AlignCenter);
++            if (pin >= kDxFirstPin) {
++                lbl->setToolTip(tr("Anvelina DX OUT %1 (USEROUT%1)")
++                                    .arg(pin - kDxFirstPin + 7));
++            }
++            m_pinHeaders[static_cast<std::size_t>(pin)] = lbl;
+             grid->addWidget(lbl, 0, pin + 1, Qt::AlignHCenter);
+         }
+     }
+@@ -568,16 +700,27 @@ void OcOutputsHfTab::buildMatrixGrid(QGroupBox* group, bool tx)
+         for (int pin = 0; pin < kPinCount; ++pin) {
+             auto* cb = new QCheckBox(inner);
+             cb->setEnabled(!grey);
+-            cb->setToolTip(tr("%1 OC pin %2, band %3")
+-                               .arg(tx ? tr("TX") : tr("RX"))
+-                               .arg(pin + 1)
+-                               .arg(bandLabel(band)));
++            if (pin >= kDxFirstPin) {
++                cb->setToolTip(tr("%1 OC pin %2 (Anvelina DX OUT %3), band %4")
++                                   .arg(tx ? tr("TX") : tr("RX"))
++                                   .arg(pin + 1)
++                                   .arg(pin - kDxFirstPin + 7)
++                                   .arg(bandLabel(band)));
++            } else {
++                cb->setToolTip(tr("%1 OC pin %2, band %3")
++                                   .arg(tx ? tr("TX") : tr("RX"))
++                                   .arg(pin + 1)
++                                   .arg(bandLabel(band)));
++            }
+             dest[bi][pin] = cb;
+ 
              // Capture band/pin/tx for the lambda (by value)
              connect(cb, &QCheckBox::toggled, this,
                      [this, band, pin, tx](bool checked) {
@@ -4697,7 +4851,7 @@ index d6537d7de..24840e61c 100644
                          if (m_ocMatrix) {
                              m_ocMatrix->setPin(band, pin, tx, checked);
                          }
-@@ -629,6 +719,16 @@ void OcOutputsHfTab::syncFromMatrix()
+@@ -629,6 +772,16 @@ void OcOutputsHfTab::syncFromMatrix()
          }
      }
  
@@ -4714,12 +4868,140 @@ index d6537d7de..24840e61c 100644
      m_syncing = false;
  }
  
+@@ -649,8 +802,13 @@ void OcOutputsHfTab::onMatrixChanged()
+ // until a byte is known.
+ void OcOutputsHfTab::onLiveStateChanged()
+ {
+-    if (!m_model || !m_model->bandOutputsKnown()) { setCurrentOcByte(0); return; }
++    if (!m_model || !m_model->bandOutputsKnown()) {
++        setCurrentOcByte(0);
++        setCurrentOcExtras(0);
++        return;
++    }
+     setCurrentOcByte(static_cast<quint8>(m_model->bandOutputsByte()));
++    setCurrentOcExtras(static_cast<quint8>(m_model->bandOutputsExtras()));
+ }
+ 
+ // ── setCurrentOcByte / repaintLiveLeds (Phase 3P-H Task 5b) ──────────────────
+@@ -661,9 +819,19 @@ void OcOutputsHfTab::setCurrentOcByte(quint8 byte)
+     repaintLiveLeds();
+ }
+ 
++void OcOutputsHfTab::setCurrentOcExtras(quint8 extras)
++{
++    m_currentOcExtras = extras;
++    repaintLiveLeds();
++}
++
+ bool OcOutputsHfTab::livePinLitForTest(int pin) const
+ {
+     if (pin < 0 || pin >= kPinCount) { return false; }
++    if (pin >= kDxFirstPin) {
++        const int bit = pin - kDxFirstPin + 1;  // byte 1397 bits 1..4
++        return ((m_currentOcExtras >> bit) & 0x01) != 0;
++    }
+     return (m_currentOcByte >> pin) & 0x01;
+ }
+ 
+@@ -671,7 +839,13 @@ void OcOutputsHfTab::repaintLiveLeds()
+ {
+     for (int pin = 0; pin < kPinCount; ++pin) {
+         if (!m_leds[pin]) { continue; }
+-        const bool lit = (m_currentOcByte >> pin) & 0x01;
++        bool lit = false;
++        if (pin >= kDxFirstPin) {
++            const int bit = pin - kDxFirstPin + 1;
++            lit = ((m_currentOcExtras >> bit) & 0x01) != 0;
++        } else {
++            lit = ((m_currentOcByte >> pin) & 0x01) != 0;
++        }
+         if (lit) {
+             m_leds[pin]->setStyleSheet(QStringLiteral(
+                 "background: #00cc44;"
+@@ -705,6 +879,31 @@ void OcOutputsHfTab::onResetClicked()
+ 
+ // ── Test seams ───────────────────────────────────────────────────────────────
+ 
++void OcOutputsHfTab::setAnvelinaDxPinsVisible(bool visible)
++{
++    m_dxPinsVisible = visible;
++    for (int pin = kDxFirstPin; pin < kPinCount; ++pin) {
++        if (m_pinHeaders[static_cast<std::size_t>(pin)]) {
++            m_pinHeaders[static_cast<std::size_t>(pin)]->setVisible(visible);
++        }
++        for (int bi = 0; bi < kBandCount; ++bi) {
++            if (m_rxPins[bi][pin]) { m_rxPins[bi][pin]->setVisible(visible); }
++            if (m_txPins[bi][pin]) { m_txPins[bi][pin]->setVisible(visible); }
++        }
++        if (m_actionRowLabels[static_cast<std::size_t>(pin)]) {
++            m_actionRowLabels[static_cast<std::size_t>(pin)]->setVisible(visible);
++        }
++        for (int a = 0; a < kActionCount; ++a) {
++            if (m_actionChecks[pin][a]) { m_actionChecks[pin][a]->setVisible(visible); }
++        }
++        if (m_txPinPaChecks[pin]) { m_txPinPaChecks[pin]->setVisible(visible); }
++        if (m_rxPinPaChecks[pin]) { m_rxPinPaChecks[pin]->setVisible(visible); }
++        if (m_ledCells[pin]) { m_ledCells[pin]->setVisible(visible); }
++        if (m_rxGrid) { m_rxGrid->setColumnMinimumWidth(pin + 1, visible ? 28 : 0); }
++        if (m_txGrid) { m_txGrid->setColumnMinimumWidth(pin + 1, visible ? 28 : 0); }
++    }
++}
++
+ bool OcOutputsHfTab::rxPinCheckedForTest(int bandIdx, int pin) const
+ {
+     if (bandIdx < 0 || bandIdx >= kBandCount) { return false; }
 diff --git a/src/gui/setup/hardware/OcOutputsHfTab.h b/src/gui/setup/hardware/OcOutputsHfTab.h
-index 8447efd5d..9072586c2 100644
+index 8447efd5d..6dc155b03 100644
 --- a/src/gui/setup/hardware/OcOutputsHfTab.h
 +++ b/src/gui/setup/hardware/OcOutputsHfTab.h
-@@ -215,13 +215,13 @@ private:
+@@ -107,6 +107,7 @@
+ class QCheckBox;
+ class QComboBox;
+ class QFrame;
++class QGridLayout;
+ class QGroupBox;
+ class QLabel;
+ class QPushButton;
+@@ -157,6 +158,16 @@ public:
+     // internally from onLiveStateChanged(). Exposed so test fixtures can
+     // inject a byte without spinning a full RadioModel + band change.
+     void setCurrentOcByte(quint8 byte);
++    // The Anvelina Pro 3 DX byte (byte 1397 bits 1..4, P8..P11 = DX OUT
++    // 7..10) the live-LED row shows; bit 1 = P8 .. bit 4 = P11.
++    void setCurrentOcExtras(quint8 extras);
++    quint8 currentOcExtrasForTest() const { return m_currentOcExtras; }
++
++    // The Anvelina Pro 3 extra OC pins P8..P11 (DX OUT 7..10) appear in
++    // the HF RX/TX matrices, TX pin action rows, xPA boxes and live LED row
++    // only on the Anvelina Pro 3 profile (HardwarePage/OcOutputsTab decides).
++    void setAnvelinaDxPinsVisible(bool visible);
++    bool anvelinaDxPinsVisibleForTest() const { return m_dxPinsVisible; }
+ 
+     // R-R3-46: the external PA group and "Allow hot switching" (both hidden
+     // until built) follow the transmit permission with its reason. Always
+@@ -203,28 +214,39 @@ private:
+ 
+     // RX / TX matrix grids: [per-band state slot][pinIdx 0-6] (Band.h:
+     // 160m .. XVTR at their numbers, 2 m at 14)
+-    static constexpr int kBandCount = kPerBandStateCount;
+-    static constexpr int kPinCount  = 7;
++    static constexpr int kBandCount        = kPerBandStateCount;
++    static constexpr int kStandardPinCount = 7;
++    static constexpr int kDxPinCount       = 4;
++    static constexpr int kPinCount         = kStandardPinCount + kDxPinCount;
++    static constexpr int kDxFirstPin       = kStandardPinCount;
+ 
+     std::array<std::array<QCheckBox*, kPinCount>, kBandCount> m_rxPins{};
+     std::array<std::array<QCheckBox*, kPinCount>, kBandCount> m_txPins{};
++    std::array<QLabel*, kPinCount> m_pinHeaders{};
++    QGridLayout* m_rxGrid{nullptr};
++    QGridLayout* m_txGrid{nullptr};
+ 
+     // TX pin action: [pinIdx 0-6] — one QCheckBox per (pin, action) pair
+     // Layout: kPinCount rows × kActionCount cols
+     static constexpr int kActionCount = 7;
      std::array<std::array<QCheckBox*, kActionCount>, kPinCount> m_actionChecks{};
++    std::array<QLabel*, kPinCount> m_actionRowLabels{};
  
      // USB BCD
 -    QCheckBox* m_usbBcdEnabled{nullptr};
@@ -4736,13 +5018,82 @@ index 8447efd5d..9072586c2 100644
 +    std::array<QCheckBox*, kPinCount> m_txPinPaChecks{};
 +    std::array<QCheckBox*, kPinCount> m_rxPinPaChecks{};
  
-     // Live OC pin state LEDs: [pinIdx 0-6]
+-    // Live OC pin state LEDs: [pinIdx 0-6]
++    // Live OC pin state LEDs: [pinIdx 0..10] (P1..P7, then Anvelina P8..P11)
      std::array<QFrame*, kPinCount> m_leds{};
++    std::array<QWidget*, kPinCount> m_ledCells{};
++
++    // The extra Anvelina Pro 3 pins are shown only on that model profile.
++    bool m_dxPinsVisible{false};
+ 
+     // Guard against feedback loops between matrix changed() and checkbox toggled()
+     bool m_syncing{false};
+@@ -235,6 +257,7 @@ private:
+     // RadioModel::bandOutputsChanged and connectionStateChanged; 0 (nothing
+     // lit) until a byte is known. The tab computes no byte of its own.
+     quint8 m_currentOcByte{0};
++    quint8 m_currentOcExtras{0};
+ };
+ 
+ } // namespace NereusSDR
 diff --git a/src/gui/setup/hardware/OcOutputsSwlTab.cpp b/src/gui/setup/hardware/OcOutputsSwlTab.cpp
-index 1e19146d0..3dfab3a87 100644
+index 1e19146d0..3730591d6 100644
 --- a/src/gui/setup/hardware/OcOutputsSwlTab.cpp
 +++ b/src/gui/setup/hardware/OcOutputsSwlTab.cpp
-@@ -210,7 +210,10 @@ void OcOutputsSwlTab::buildMatrixGrid(QGroupBox* group, bool tx)
+@@ -145,6 +145,7 @@ OcOutputsSwlTab::OcOutputsSwlTab(RadioModel* model, OcMatrix* ocMatrix,
+                 this, &OcOutputsSwlTab::onMatrixChanged);
+         syncFromMatrix();
+     }
++    setAnvelinaDxPinsVisible(false);
+ }
+ 
+ // ── Static helpers ───────────────────────────────────────────────────────────
+@@ -176,8 +177,9 @@ void OcOutputsSwlTab::buildMatrixGrid(QGroupBox* group, bool tx)
+         grid->setColumnMinimumWidth(pin + 1, 28);
+     }
+     grid->setColumnStretch(kSwlMatrixPinCount + 1, 1);
++    (tx ? m_txGrid : m_rxGrid) = grid;
+ 
+-    // Column header row: "Band" | P1..P7
++    // Column header row: "Band" | P1..P11
+     {
+         auto* bandHdr = new QLabel(tr("Band"), group);
+         bandHdr->setFixedWidth(52);
+@@ -185,6 +187,11 @@ void OcOutputsSwlTab::buildMatrixGrid(QGroupBox* group, bool tx)
+         for (int pin = 0; pin < kSwlMatrixPinCount; ++pin) {
+             auto* lbl = new QLabel(tr("P%1").arg(pin + 1), group);
+             lbl->setAlignment(Qt::AlignCenter);
++            if (pin >= kSwlDxFirstPin) {
++                lbl->setToolTip(tr("Anvelina DX OUT %1 (USEROUT%1)")
++                                    .arg(pin - kSwlDxFirstPin + 7));
++            }
++            m_pinHeaders[static_cast<std::size_t>(pin)] = lbl;
+             grid->addWidget(lbl, 0, pin + 1, Qt::AlignHCenter);
+         }
+     }
+@@ -200,17 +207,28 @@ void OcOutputsSwlTab::buildMatrixGrid(QGroupBox* group, bool tx)
+ 
+         for (int pin = 0; pin < kSwlMatrixPinCount; ++pin) {
+             auto* cb = new QCheckBox(group);
+-            cb->setToolTip(tr("%1 OC pin %2, SWL band %3")
+-                               .arg(tx ? tr("TX") : tr("RX"))
+-                               .arg(pin + 1)
+-                               .arg(bandLabel(band)));
++            if (pin >= kSwlDxFirstPin) {
++                cb->setToolTip(tr("%1 OC pin %2 (Anvelina DX OUT %3), SWL band %4")
++                                   .arg(tx ? tr("TX") : tr("RX"))
++                                   .arg(pin + 1)
++                                   .arg(pin - kSwlDxFirstPin + 7)
++                                   .arg(bandLabel(band)));
++            } else {
++                cb->setToolTip(tr("%1 OC pin %2, SWL band %3")
++                                   .arg(tx ? tr("TX") : tr("RX"))
++                                   .arg(pin + 1)
++                                   .arg(bandLabel(band)));
++            }
+             dest[row][pin] = cb;
+ 
+             // On user toggle, push the change to the shared OcMatrix.
              // Captures band/pin/tx by value for the lambda lifetime.
              connect(cb, &QCheckBox::toggled, this,
                      [this, band, pin, tx](bool checked) {
@@ -4754,8 +5105,84 @@ index 1e19146d0..3dfab3a87 100644
                          if (m_ocMatrix) {
                              m_ocMatrix->setPin(band, pin, tx, checked);
                          }
+@@ -291,6 +309,22 @@ bool OcOutputsSwlTab::txPinCheckedForTest(int swlBandRow, int pin) const
+            m_txPins[swlBandRow][pin]->isChecked();
+ }
+ 
++void OcOutputsSwlTab::setAnvelinaDxPinsVisible(bool visible)
++{
++    m_dxPinsVisible = visible;
++    for (int pin = kSwlDxFirstPin; pin < kSwlMatrixPinCount; ++pin) {
++        if (m_pinHeaders[static_cast<std::size_t>(pin)]) {
++            m_pinHeaders[static_cast<std::size_t>(pin)]->setVisible(visible);
++        }
++        for (int row = 0; row < kSwlMatrixBandCount; ++row) {
++            if (m_rxPins[row][pin]) { m_rxPins[row][pin]->setVisible(visible); }
++            if (m_txPins[row][pin]) { m_txPins[row][pin]->setVisible(visible); }
++        }
++        if (m_rxGrid) { m_rxGrid->setColumnMinimumWidth(pin + 1, visible ? 28 : 0); }
++        if (m_txGrid) { m_txGrid->setColumnMinimumWidth(pin + 1, visible ? 28 : 0); }
++    }
++}
++
+ void OcOutputsSwlTab::setTransmitPinsPermitted(bool permitted, const QString& reason)
+ {
+     HardwareTransmitGate::apply(m_txGroup, permitted, reason);
+diff --git a/src/gui/setup/hardware/OcOutputsSwlTab.h b/src/gui/setup/hardware/OcOutputsSwlTab.h
+index 40905ad5c..f6d2d988c 100644
+--- a/src/gui/setup/hardware/OcOutputsSwlTab.h
++++ b/src/gui/setup/hardware/OcOutputsSwlTab.h
+@@ -92,7 +92,9 @@
+ #include "models/Band.h"
+ 
+ class QCheckBox;
++class QGridLayout;
+ class QGroupBox;
++class QLabel;
+ class QPushButton;
+ 
+ namespace NereusSDR {
+@@ -103,8 +105,13 @@ class OcMatrix;
+ // Number of SWL bands handled by this tab (13 — Band::SwlFirst..SwlLast).
+ // From mi0bot enums.cs:310-322 [v2.10.3.13-beta2].
+ constexpr int kSwlMatrixBandCount = kSwlBandCount;
+-// Number of OC pins per band (mirrors HF tab).
+-constexpr int kSwlMatrixPinCount  = 7;
++// Number of OC pins per band (mirrors the HF tab): P1..P7, plus the four
++// Anvelina Pro 3 extension pins P8..P11 (DX OUT 7..10) shown only on that
++// profile in the extended-pins mode.
++constexpr int kSwlStandardPinCount = 7;
++constexpr int kSwlDxPinCount       = 4;
++constexpr int kSwlDxFirstPin       = kSwlStandardPinCount;
++constexpr int kSwlMatrixPinCount   = kSwlStandardPinCount + kSwlDxPinCount;
+ 
+ class OcOutputsSwlTab : public QWidget {
+     Q_OBJECT
+@@ -123,6 +130,11 @@ public:
+     // them (HardwarePage decides).
+     void setTransmitPinsPermitted(bool permitted, const QString& reason);
+ 
++    // The Anvelina Pro 3 extension pins P8..P11 (DX OUT 7..10) appear in
++    // the SWL RX/TX matrices only in the extended-pins mode on that profile.
++    void setAnvelinaDxPinsVisible(bool visible);
++    bool anvelinaDxPinsVisibleForTest() const { return m_dxPinsVisible; }
++
+ private slots:
+     void onMatrixChanged();
+     void onResetClicked();
+@@ -143,6 +155,10 @@ private:
+                kSwlMatrixBandCount> m_rxPins{};
+     std::array<std::array<QCheckBox*, kSwlMatrixPinCount>,
+                kSwlMatrixBandCount> m_txPins{};
++    std::array<QLabel*, kSwlMatrixPinCount> m_pinHeaders{};
++    QGridLayout* m_rxGrid{nullptr};
++    QGridLayout* m_txGrid{nullptr};
++    bool m_dxPinsVisible{false};
+ 
+     QPushButton* m_resetButton{nullptr};
+     QWidget*     m_txGroup{nullptr};
 diff --git a/src/gui/setup/hardware/OcOutputsTab.cpp b/src/gui/setup/hardware/OcOutputsTab.cpp
-index b4ffdd7f0..d489467d9 100644
+index b4ffdd7f0..be8a1f13d 100644
 --- a/src/gui/setup/hardware/OcOutputsTab.cpp
 +++ b/src/gui/setup/hardware/OcOutputsTab.cpp
 @@ -49,6 +49,10 @@
@@ -4769,7 +5196,29 @@ index b4ffdd7f0..d489467d9 100644
  // =================================================================
  
  //=================================================================
-@@ -199,9 +203,21 @@ OcOutputsTab::OcOutputsTab(RadioModel* model, QWidget* parent)
+@@ -149,6 +153,8 @@ OcOutputsTab::OcOutputsTab(RadioModel* model, QWidget* parent)
+     // Directly under User Dig Out, above the HF / SWL sub-tabs: like User
+     // Dig Out these are global outputs, not per band (Spec:
+     // Open_Collector_Anvelina_DX for Thetis (EU2AV, 2026-05-21), page 2).
++    buildDxModeRow();
++    layout->addWidget(m_dxModeRow);
+     buildDxGroup();
+     layout->addWidget(m_dxSection);
+ 
+@@ -192,6 +198,12 @@ OcOutputsTab::OcOutputsTab(RadioModel* model, QWidget* parent)
+     m_subTabs->addTab(SetupFit::scrollingTab(m_swlTab), tr("SWL"));
+ 
+     layout->addWidget(m_subTabs, 1);
++
++    // The HF / SWL tabs exist now; apply the Anvelina Pro 3 extension-pin
++    // visibility and mode from the model.
++    applyDxVisibility();
++    syncDxModeFromModel();
++    applyDxRunning();
+ }
+ 
+ // ── populate ─────────────────────────────────────────────────────────────────
+@@ -199,9 +211,21 @@ OcOutputsTab::OcOutputsTab(RadioModel* model, QWidget* parent)
  void OcOutputsTab::populate(const RadioInfo& info, const BoardCapabilities& caps)
  {
      // Route the MAC address into OcMatrix so per-MAC AppSettings keys are
@@ -4793,6 +5242,165 @@ index b4ffdd7f0..d489467d9 100644
          m_ocMatrix->load();  // fires OcMatrix::changed() → HF tab re-syncs
      }
  
+@@ -395,6 +419,63 @@ int dxOutputAt(int column)
+ 
+ } // namespace
+ 
++void OcOutputsTab::buildDxModeRow()
++{
++    m_dxModeRow = new QWidget(this);
++    m_dxModeRow->setObjectName(QStringLiteral("ocAnvelinaDxModeRow"));
++    auto* row = new QHBoxLayout(m_dxModeRow);
++    row->setContentsMargins(0, 0, 0, 0);
++    row->setSpacing(6);
++    row->addWidget(new QLabel(tr("Anvelina DX outputs operation:"), m_dxModeRow));
++
++    m_dxModeDxBtn = new QPushButton(tr("Anvelina DX Outputs"), m_dxModeRow);
++    m_dxModeDxBtn->setObjectName(QStringLiteral("ocAnvelinaDxModeDx"));
++    m_dxModeDxBtn->setCheckable(true);
++    m_dxModeDxBtn->setAutoDefault(false);
++    m_dxModeDxBtn->setToolTip(tr(
++        "Show the Anvelina DX Outputs group: manual DX OUT 7..10 switches, "
++        "names and All on / All off."));
++
++    m_dxModeExtBtn = new QPushButton(tr("Extended OC pins P8\u2013P11"), m_dxModeRow);
++    m_dxModeExtBtn->setObjectName(QStringLiteral("ocAnvelinaDxModeExtended"));
++    m_dxModeExtBtn->setCheckable(true);
++    m_dxModeExtBtn->setAutoDefault(false);
++    m_dxModeExtBtn->setToolTip(tr(
++        "Use the four outputs as OC pins P8..P11 (DX OUT 7..10): per-band "
++        "RX/TX matrices, TX pin actions, External PA and live OC pin state, "
++        "as the extension of P1..P7."));
++
++    row->addWidget(m_dxModeDxBtn);
++    row->addWidget(m_dxModeExtBtn);
++    row->addStretch();
++
++    if (m_model != nullptr) {
++        connect(m_dxModeDxBtn, &QPushButton::clicked, this, [this]() {
++            m_model->anvelinaDxOutputsMutable().setMode(AnvelinaDxOutputs::Mode::DxOutputs);
++        });
++        connect(m_dxModeExtBtn, &QPushButton::clicked, this, [this]() {
++            m_model->anvelinaDxOutputsMutable().setMode(AnvelinaDxOutputs::Mode::ExtendedPins);
++        });
++    }
++    syncDxModeFromModel();
++}
++
++void OcOutputsTab::syncDxModeFromModel()
++{
++    if (m_model == nullptr) {
++        return;
++    }
++    const bool extended = m_model->anvelinaDxOutputs().extendedPins();
++    if (m_dxModeDxBtn != nullptr) {
++        const QSignalBlocker block(m_dxModeDxBtn);
++        m_dxModeDxBtn->setChecked(!extended);
++    }
++    if (m_dxModeExtBtn != nullptr) {
++        const QSignalBlocker block(m_dxModeExtBtn);
++        m_dxModeExtBtn->setChecked(extended);
++    }
++}
++
+ void OcOutputsTab::buildDxGroup()
+ {
+     static_assert(kDxOutputs == AnvelinaDxOutputs::kOutputCount,
+@@ -515,6 +596,8 @@ void OcOutputsTab::syncDxFromModel()
+             }
+         }
+     }
++    syncDxModeFromModel();
++    applyDxVisibility();
+ }
+ 
+ void OcOutputsTab::setDxOutputsAvailable(bool available, const QString& reason)
+@@ -555,6 +638,21 @@ void OcOutputsTab::applyDxRunning()
+     if (m_dxReason != nullptr) {
+         m_dxReason->setVisible(m_dxAvailable && !running);
+     }
++    if (m_dxModeDxBtn != nullptr) {
++        m_dxModeDxBtn->setEnabled(m_dxAvailable);
++        m_dxModeDxBtn->setToolTip(m_dxAvailable
++            ? tr("Show the Anvelina DX Outputs group: manual DX OUT 7..10 switches, "
++                 "names and All on / All off.")
++            : m_dxUnavailableReason);
++    }
++    if (m_dxModeExtBtn != nullptr) {
++        m_dxModeExtBtn->setEnabled(m_dxAvailable);
++        m_dxModeExtBtn->setToolTip(m_dxAvailable
++            ? tr("Use the four outputs as OC pins P8..P11 (DX OUT 7..10): per-band "
++                 "RX/TX matrices, TX pin actions, External PA and live OC pin state, "
++                 "as the extension of P1..P7.")
++            : m_dxUnavailableReason);
++    }
+ }
+ 
+ void OcOutputsTab::applyDxVisibility()
+@@ -563,8 +661,23 @@ void OcOutputsTab::applyDxVisibility()
+     // DX connector. Its board reads OrionMKII, so the model decides.
+     const bool anvelina = m_model != nullptr
+         && m_model->hardwareProfile().model == HPSDRModel::ANVELINAPRO3;
++    // The mode button swaps the appearance: "Anvelina DX Outputs" shows the
++    // manual DX OUT 7..10 group; "Extended OC pins P8..P11" hides that
++    // group and brings P8..P11 out in the HF/SWL matrices, TX pin action
++    // mapping, External PA and live OC pin row.
++    const bool extended = anvelina && m_model != nullptr
++        && m_model->anvelinaDxOutputs().extendedPins();
++    if (m_dxModeRow != nullptr) {
++        m_dxModeRow->setVisible(anvelina);
++    }
+     if (m_dxSection != nullptr) {
+-        m_dxSection->setVisible(anvelina);
++        m_dxSection->setVisible(anvelina && !extended);
++    }
++    if (m_hfTab != nullptr) {
++        m_hfTab->setAnvelinaDxPinsVisible(extended);
++    }
++    if (m_swlTab != nullptr) {
++        m_swlTab->setAnvelinaDxPinsVisible(extended);
+     }
+ }
+ 
+diff --git a/src/gui/setup/hardware/OcOutputsTab.h b/src/gui/setup/hardware/OcOutputsTab.h
+index e8b234bab..51aec8c0c 100644
+--- a/src/gui/setup/hardware/OcOutputsTab.h
++++ b/src/gui/setup/hardware/OcOutputsTab.h
+@@ -168,6 +168,11 @@ public:
+     QPushButton* dxAllOnButtonForTest() const { return m_dxAllOn; }
+     QPushButton* dxAllOffButtonForTest() const { return m_dxAllOff; }
+     bool dxReasonVisibleForTest() const;
++    // Mode selector (Anvelina Pro 3 only): the two buttons and whether the
++    // selector row is shown.
++    QPushButton* dxModeDxButtonForTest() const { return m_dxModeDxBtn; }
++    QPushButton* dxModeExtendedButtonForTest() const { return m_dxModeExtBtn; }
++    bool dxModeRowVisibleForTest() const { return m_dxModeRow != nullptr && !m_dxModeRow->isHidden(); }
+ 
+ signals:
+     // Present for HardwarePage API compatibility. OcOutputsTab routes all
+@@ -189,6 +194,12 @@ private:
+ 
+     // ── Anvelina DX Outputs ────────────────────────────────────────────────
+     void buildDxGroup();
++    // The mode selector above the DX group: "Anvelina DX Outputs" (manual
++    // DX OUT 7..10 group shown) or "Extended OC pins P8..P11" (the same
++    // four outputs appear as P8..P11 in the HF/SWL matrices, TX pin action
++    // mapping, External PA and live OC pin row; the DX group is hidden).
++    void buildDxModeRow();
++    void syncDxModeFromModel();
+     // Mirror AnvelinaDxOutputs into the boxes and name fields, signals
+     // blocked (QSignalBlocker) so nothing writes back.
+     void syncDxFromModel();
+@@ -218,6 +229,9 @@ private:
+     // The section holds the group and the italic reason line under it; all
+     // state lives in RadioModel's AnvelinaDxOutputs.
+     static constexpr int kDxOutputs = 4;
++    QWidget*                                   m_dxModeRow{nullptr};
++    QPushButton*                               m_dxModeDxBtn{nullptr};
++    QPushButton*                               m_dxModeExtBtn{nullptr};
+     QWidget*                                   m_dxSection{nullptr};
+     QGroupBox*                                 m_dxGroup{nullptr};
+     std::array<QCheckBox*, kDxOutputs>         m_dxChecks{};
 diff --git a/src/gui/setup/hardware/RadioInfoTab.cpp b/src/gui/setup/hardware/RadioInfoTab.cpp
 index f4affe43c..b2ef58120 100644
 --- a/src/gui/setup/hardware/RadioInfoTab.cpp
