@@ -74,6 +74,29 @@ private slots:
         QVERIFY(m_b->setActiveNr(NrSlot::Off));
     }
 
+    void radeSnapshotRestoresSnbOnlyAfterLeavingModemMode()
+    {
+        const RxChannelState original = m_a->captureState();
+        m_a->setSnbEnabled(true);
+        QVERIFY(m_a->nb()->snbEnabled());
+        m_a->setMode(DSPMode::RADE2_L);
+        QVERIFY(!m_a->nb()->snbEnabled());
+        const RxChannelState saved = m_a->captureState();
+        QVERIFY(saved.snbEnabled);
+
+        // Start with the other receiver's blanker off, as on a fresh wrapper.
+        const RxChannelState other = m_b->captureState();
+        m_b->setSnbEnabled(false);
+        m_b->applyState(saved);
+        QVERIFY(m_b->snbEnabled());
+        QVERIFY(!m_b->nb()->snbEnabled());
+        m_b->setMode(DSPMode::LSB);
+        QVERIFY(m_b->nb()->snbEnabled());
+        QVERIFY(!m_a->nb()->snbEnabled());
+        m_b->applyState(other);
+        m_a->applyState(original);
+    }
+
     void completeTuningReachesBothRealModelsWhileDisabled()
     {
         const auto state = m_a->nnrDiagnostics();

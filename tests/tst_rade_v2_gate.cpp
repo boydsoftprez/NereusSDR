@@ -178,6 +178,31 @@ private slots:
             QVERIFY(expectV2() || entry.toObject().value(QStringLiteral("id")).toInt() < 14);
         }
     }
+    void vfoDisablesNoiseControlsUntilVoiceResumes()
+    {
+        VfoWidget vfo;
+        const QStringList labels = {QStringLiteral("NR1"), QStringLiteral("NNR"),
+                                    QStringLiteral("ANF"), QStringLiteral("SNB")};
+        for (const QString& name : labels) {
+            QPushButton* control = nullptr;
+            for (auto* button : vfo.findChildren<QPushButton*>()) {
+                if (button->text() == name) {
+                    control = button;
+                    break;
+                }
+            }
+            QVERIFY2(control, qPrintable(name));
+            QVERIFY(control->isEnabled());
+            vfo.setMode(DSPMode::RADE_L);
+            QVERIFY(!control->isEnabled());
+            QVERIFY(control->toolTip().contains(QStringLiteral("RADE")));
+            vfo.setMode(DSPMode::RADE2_U);
+            QVERIFY(!control->isEnabled());
+            vfo.setMode(DSPMode::USB);
+            QVERIFY(control->isEnabled());
+            QVERIFY(!control->toolTip().contains(QStringLiteral("Bypassed during RADE")));
+        }
+    }
     void desktopChoicesFollowOwnerGate()
     {
         RadioModel radio;

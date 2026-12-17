@@ -5311,6 +5311,9 @@ void VfoWidget::updateNrAvailability()
             button->setToolTip(button->property("preRadeTip").toString());
             button->setProperty("preRadeTip", QVariant());
             button->setEnabled(true);
+            if (button == m_nnrBtn) {
+                onNnrLimitChanged(m_slice ? m_slice->nnrLimit() : 0);
+            }
         }
     }
     // Shown always; disabled with the plain reason while it cannot run. A
