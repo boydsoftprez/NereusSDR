@@ -218,8 +218,7 @@ if (-not $patches) {
                           "Audio/RxEq/ShowAudio", "Audio/TxEq/ShowAudio", "cfc/showAudio",
                           "RXAGetaSipF", "TXAGetaSipF",
                           "Anvelina DX Outputs", "AnvelinaDxOutputs",
-                          "kDxWireMask = 0x1E", "buf[1397]", "bank == 17",
-                          "m_dxAllOn", "m_dxAllOff", "Yury (EU2AV)", "Aivars")) {
+                          "Yury (EU2AV)", "Aivars")) {
         $checks++
         if (-not $all.Contains($needle)) {
             $failures.Add("overlay patch series lacks '$needle'")

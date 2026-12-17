@@ -1,8 +1,26 @@
 diff --git a/src/core/AnvelinaDxOutputs.cpp b/src/core/AnvelinaDxOutputs.cpp
-index a11c27eef..6f17dc1f1 100644
+index a11c27eef..4fedbebeb 100644
 --- a/src/core/AnvelinaDxOutputs.cpp
 +++ b/src/core/AnvelinaDxOutputs.cpp
-@@ -86,7 +86,10 @@ quint8 AnvelinaDxOutputs::wireByte() const
+@@ -2,6 +2,8 @@
+ // src/core/AnvelinaDxOutputs.cpp  (NereusSDR)
+ // =================================================================
+ //
++// The Anvelina PRO3 DX open collector outputs and their specification were
++// designed and built by Yury (EU2AV) and Aivars (Anvelina Pro 3).
+ // Independently implemented from "Specification: Open_Collector_Anvelina_DX
+ // for Thetis" (Yuri EU2AV, 2026-05-21) and the Anvelina PRO3 gateware
+ // (n1gp-Anvelina_PROIII Orion.v:920-923 [@8e86a61]).
+@@ -12,6 +14,8 @@
+ //   2026-10-26 - Created: DX OUT 7..10 state, names and wire byte, per MAC
+ //                under hardware/<mac>/oc/dx/ (J.J. Boyd KG4VCF,
+ //                AI-assisted: Claude Code).
++//   2026-12-17 - Record the Anvelina Pro 3 DX capability credit: designed
++//                and built by Yury (EU2AV) and Aivars (Anvelina Pro 3).
+ // =================================================================
+ 
+ #include "AnvelinaDxOutputs.h"
+@@ -86,7 +90,10 @@ quint8 AnvelinaDxOutputs::wireByte() const
  
  void AnvelinaDxOutputs::setMacAddress(const QString& mac)
  {
@@ -14,7 +32,7 @@ index a11c27eef..6f17dc1f1 100644
  }
  
  QString AnvelinaDxOutputs::keyFor(int out, const char* field) const
-@@ -102,6 +105,7 @@ void AnvelinaDxOutputs::load()
+@@ -102,6 +109,7 @@ void AnvelinaDxOutputs::load()
      if (m_mac.isEmpty()) {
          return;
      }
@@ -22,7 +40,7 @@ index a11c27eef..6f17dc1f1 100644
      auto& s = AppSettings::instance();
      quint8 bits = 0;
      for (int out = kFirstOutput; out <= kLastOutput; ++out) {
-@@ -121,6 +125,7 @@ void AnvelinaDxOutputs::save()
+@@ -121,6 +129,7 @@ void AnvelinaDxOutputs::save()
      if (m_mac.isEmpty()) {
          return;
      }
@@ -31,10 +49,45 @@ index a11c27eef..6f17dc1f1 100644
      // Only the keys whose saved value differs, read with load()'s own
      // defaults (as OcMatrix::save does), so one click in a remote window is
 diff --git a/src/core/AnvelinaDxOutputs.h b/src/core/AnvelinaDxOutputs.h
-index ec26043d0..397a6cbf5 100644
+index ec26043d0..f86a2d123 100644
 --- a/src/core/AnvelinaDxOutputs.h
 +++ b/src/core/AnvelinaDxOutputs.h
-@@ -92,6 +92,10 @@ private:
+@@ -4,14 +4,16 @@
+ // src/core/AnvelinaDxOutputs.h  (NereusSDR)
+ // =================================================================
+ //
+-// The four Anvelina PRO3 DX open collector outputs (USEROUT7 .. USEROUT10),
+-// their on/off state and a name for each, saved per radio.
++// The Anvelina Pro 3 DX open-collector outputs (USEROUT7 .. USEROUT10), their
++// on/off state and a name for each, saved per radio.
+ //
+-// Independently implemented from "Specification: Open_Collector_Anvelina_DX
+-// for Thetis" (Yuri EU2AV, 2026-05-21) and the Anvelina PRO3 gateware
+-// (n1gp-Anvelina_PROIII Orion.v:920-923 [@8e86a61]). No upstream code is
+-// ported here: upstream Thetis carries the wire byte only (the codecs cite
+-// it), with no state, names or controls behind it.
++// The extended open-collector capability and its specification were designed
++// and built by Yury (EU2AV) and Aivars (Anvelina Pro 3):
++// "Specification: Open_Collector_Anvelina_DX for Thetis" (Yuri EU2AV,
++// 2026-05-21). Independently implemented from that specification and the
++// Anvelina PRO3 gateware (n1gp-Anvelina_PROIII Orion.v:920-923 [@8e86a61]).
++// No upstream code is ported here: upstream Thetis carries the wire byte only
++// (the codecs cite it), with no state, names or controls behind it.
+ //
+ // no-port-check: NereusSDR-original model. Comments name the spec and the
+ // gateware as the source of the bit layout; the Thetis wire byte is ported
+@@ -21,6 +23,10 @@
+ //   2026-10-26 - Created: DX OUT 7..10 state, names and wire byte, per MAC
+ //                under hardware/<mac>/oc/dx/ (J.J. Boyd KG4VCF,
+ //                AI-assisted: Claude Code).
++//   2026-12-17 - Document the Anvelina Pro 3 DX capability credit: designed
++//                and built by Yury (EU2AV) and Aivars (Anvelina Pro 3);
++//                specification "Open_Collector_Anvelina_DX for Thetis"
++//                (Yuri EU2AV, 2026-05-21).
+ // =================================================================
+ 
+ #include "core/NereusCoreExport.h"
+@@ -92,6 +98,10 @@ private:
      std::atomic<quint8> m_bits{0};
      std::array<QString, kOutputCount> m_labels{};
      QString m_mac;
