@@ -2,7 +2,7 @@
 
 Base: `9cf603d51`
 WD5Y tree: `HEAD`
-Generated: 2026-12-16 20:09
+Generated: 2026-12-16 20:41
 
 Apply in filename order with `git apply --3way` (or `overlay/apply.ps1`).
 

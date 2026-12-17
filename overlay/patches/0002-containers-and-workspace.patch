@@ -3897,10 +3897,10 @@ index e5ae1e4bf..ad40955cc 100644
          if (int(it.key()) < 0 || int(it.key()) > int(DockEdge::Bottom) || it.value().thickness < 0
              || collides(it.value().extensions, kStripFields)) {
 diff --git a/src/gui/containers/ContainerManager.cpp b/src/gui/containers/ContainerManager.cpp
-index fcfeffb88..8d42c79b7 100644
+index fcfeffb88..1e71c5e92 100644
 --- a/src/gui/containers/ContainerManager.cpp
 +++ b/src/gui/containers/ContainerManager.cpp
-@@ -1,3786 +1,6622 @@
+@@ -1,3786 +1,6685 @@
 -// =================================================================
 -// src/gui/containers/ContainerManager.cpp  (NereusSDR)
 -// =================================================================
@@ -10184,6 +10184,18 @@ index fcfeffb88..8d42c79b7 100644
 +            c->setProperty("userMinWidth", cfgMinW);
 +            c->setProperty("userMinHeight", cfgMinH);
 +            c->setProperty("userMinFree", cfgMinFree);
++            // WD5Y overlay: the width anchor also holds for a pallet inside a
++            // horizontal group (Main Panel 2 and the like): its width is the
++            // along-group extent there.
++            bool horizontalGroupChild = false;
++            if (!d.groupParentId.isEmpty()) {
++                for (const ContainerDocument& parent : document.containers) {
++                    if (parent.id == d.groupParentId) {
++                        horizontalGroupChild = parent.groupLayout == QLatin1String("horizontal");
++                        break;
++                    }
++                }
++            }
 +            if (!isGroupHost(d)) {
 +                // A single container has no group host to apply its floor, so
 +                // the manager raises the pallet's own minimum. Never LOWER it
@@ -10199,8 +10211,10 @@ index fcfeffb88..8d42c79b7 100644
 +                // WD5Y overlay: an anchored pallet sets min = max itself and
 +                // already raises that fixed width to the content floor, so a
 +                // plain minimum raise here would fight its maximum.
-+                const bool anchoredHere = c->isWidthAnchored() && c->isPanelDocked()
-+                    && (c->dockEdge() == DockEdge::Top || c->dockEdge() == DockEdge::Bottom);
++                const bool anchoredHere = d.config.value(QStringLiteral("anchorWidthPx")).toInt(0) > 0
++                    && (horizontalGroupChild
++                        || (d.dockMode == DockMode::PanelDocked
++                            && (d.edge == DockEdge::Top || d.edge == DockEdge::Bottom)));
 +                if (!anchoredHere && c->minimumWidth() < wantedFloor) {
 +                    c->setMinimumWidth(wantedFloor);
 +                }
@@ -10242,8 +10256,10 @@ index fcfeffb88..8d42c79b7 100644
 +            c->setBorder(d.config.value(QLatin1String(ContainerWidget::kBorderConfigKey)).toBool(false));
 +            c->setBorderColor(QColor(d.config.value("borderColor").toString())); c->setNoControls(d.config.value("noControls").toBool(false));
 +            c->setPinOnTop(d.config.value("pinOnTop").toBool(false));
-+            // WD5Y overlay: fixed width in a Top/Bottom strip (0 = flex).
-+            // Applied after setDockEdge, because only those strips can anchor.
++            // WD5Y overlay: fixed width in a Top/Bottom strip or a horizontal
++            // group (0 = flex). Applied after setDockEdge / setDockMode, and
++            // after the group membership is known.
++            c->setWidthAnchorAlongGroup(horizontalGroupChild);
 +            c->setAnchorWidthPx(d.config.value(QStringLiteral("anchorWidthPx")).toInt(0));
 +            c->endStyleBatch();
 +        }
@@ -10958,6 +10974,9 @@ index fcfeffb88..8d42c79b7 100644
 +            }
 +        }
 +        c->setGroupChildren(groupChildren);
++        // WD5Y overlay: the group's horizontal layout decides whether its
++        // children can anchor their width.
++        c->setGroupHorizontal(d.groupLayout == QLatin1String("horizontal"));
 +        gh->setContainers(children);
 +        // Restore the operator's split for this pallet from the last save.
 +        // The values are pixel weights and refit() rescales them to the
@@ -11073,6 +11092,46 @@ index fcfeffb88..8d42c79b7 100644
 +    if (document != m_store->snapshot()) {
 +        commitWorkspace(document, document.revision);
 +    }
++}
++
++void ContainerManager::setGroupWidthAnchored(const QString& containerId, bool on)
++{
++    // WD5Y overlay: every child pallet of a horizontal group (Main Panel 2 and
++    // the like) can hold a fixed width. "Anchor widths of all pallets" takes
++    // each child's current on-screen width; "Release all" clears the anchors
++    // so the row flexes again. The group or any of its children may ask.
++    if (!m_store || m_reconciling) { return; }
++    WorkspaceDocument document = m_store->snapshot();
++    QString groupId;
++    for (const ContainerDocument& c : document.containers) {
++        if (c.id != containerId) { continue; }
++        groupId = c.groupLayout == QLatin1String("horizontal") ? c.id : c.groupParentId;
++        break;
++    }
++    if (groupId.isEmpty()) { return; }
++    bool horizontal = false;
++    for (const ContainerDocument& c : document.containers) {
++        if (c.id == groupId) {
++            horizontal = c.groupLayout == QLatin1String("horizontal");
++            break;
++        }
++    }
++    if (!horizontal) { return; }
++    bool changed = false;
++    for (ContainerDocument& c : document.containers) {
++        if (c.groupParentId != groupId) { continue; }
++        const QString key = QStringLiteral("anchorWidthPx");
++        if (on) {
++            ContainerWidget* w = container(c.id);
++            const int px = (w && w->isVisible()) ? w->width() : 0;
++            if (px <= 0) { continue; }
++            if (c.config.value(key).toInt(0) != px) { c.config[key] = px; changed = true; }
++        } else if (c.config.contains(key)) {
++            c.config.remove(key);
++            changed = true;
++        }
++    }
++    if (changed) { commitWorkspace(document, document.revision); }
 +}
 +
 +void ContainerManager::setAllContainerLocks(bool locked)
@@ -12129,6 +12188,10 @@ index fcfeffb88..8d42c79b7 100644
 +            applet->showItemsDialog(container);
 +        }
 +    });
++    // WD5Y overlay: anchor all pallets of a horizontal group (Main Panel 2),
++    // or release them, from the group or one of its child pallets.
++    connect(container, &ContainerWidget::groupWidthAnchorRequested, this,
++            [this, id = container->id()](bool on) { setGroupWidthAnchored(id, on); });
 +    connect(container, &ContainerWidget::helperArrangeRequested, this,
 +            [this, container](bool on) {
 +        if (!container) { return; }
@@ -14310,7 +14373,7 @@ index fcfeffb88..8d42c79b7 100644
 +
 +} // namespace NereusSDR
 diff --git a/src/gui/containers/ContainerManager.h b/src/gui/containers/ContainerManager.h
-index 3f09ef171..98692cbd5 100644
+index 3f09ef171..b6076591b 100644
 --- a/src/gui/containers/ContainerManager.h
 +++ b/src/gui/containers/ContainerManager.h
 @@ -9,6 +9,38 @@
@@ -14393,7 +14456,7 @@ index 3f09ef171..98692cbd5 100644
      explicit ContainerManager(QWidget* dockParent, QSplitter* splitter,
                                QObject* parent = nullptr);
      ~ContainerManager() override;
-@@ -227,6 +273,23 @@ public:
+@@ -227,6 +273,26 @@ public:
      ContainerWorkspaceStore* workspaceStore() const;
      ContainerContentRegistry* contentRegistry() const;
      ContainerContentHost* contentHost(const QString& id) const;
@@ -14401,6 +14464,9 @@ index 3f09ef171..98692cbd5 100644
 +    // Group "Allow AmpView": ensure an AmpView helper container is a child of
 +    // the group (create it when needed), or release it when turned off.
 +    void setGroupAmpView(const QString& groupId, bool allow);
++    // WD5Y overlay: anchor every child pallet of a horizontal group at its
++    // current width (on), or clear their width anchors (off).
++    void setGroupWidthAnchored(const QString& containerId, bool on);
 +    // Universal locks, reachable from Containers > Locks.
 +    void setAllContainerLocks(bool locked);
 +    void setAllItemLocks(bool locked);
@@ -14417,7 +14483,7 @@ index 3f09ef171..98692cbd5 100644
      void reconcileWorkspace(const WorkspaceDocument& document);
      CommitResult commitWorkspace(const WorkspaceDocument& document, quint64 expectedRevision);
      // Shows or hides containers by Show on RX / TX, and hands the state to
-@@ -298,7 +361,39 @@ public:
+@@ -298,7 +364,39 @@ public:
      // Optional 8 px alignment for free and floating placement, saved in
      // the workspace arrangement. Off by default.
      void setGridAlignment(bool on);
@@ -14457,7 +14523,7 @@ index 3f09ef171..98692cbd5 100644
      // Test and preview seam: the target bands and a destination preview
      // at `edge`, `index`, as during a header drag.
      void showDropPreviewForTest(DockEdge edge, int index);
-@@ -310,6 +405,9 @@ public:
+@@ -310,6 +408,9 @@ public:
      // Whether a slice id exists, for the menu's enabled slices. MainWindow
      // sets it from the RadioModel; unset, every slice counts.
      void setSliceAvailability(std::function<bool(int sliceId)> available);
@@ -14467,7 +14533,7 @@ index 3f09ef171..98692cbd5 100644
      // Commits a container's source as Container Settings' Slice combo does:
      // `rxSource` 1..4 is a fixed slice (A to D), and
      // ContainerWidget::kActiveSliceSource follows the selected receiver.
-@@ -318,6 +416,31 @@ public:
+@@ -318,6 +419,31 @@ public:
  
      // --- Container lifecycle ---
      ContainerWidget* createContainer(int rxSource, DockMode mode);
@@ -14499,7 +14565,7 @@ index 3f09ef171..98692cbd5 100644
      void destroyContainer(const QString& id);
  
      // Create a new floating container that clones the user-editable
-@@ -425,6 +548,12 @@ public:
+@@ -425,6 +551,12 @@ public:
      // --- Visibility ---
      void setContainerVisible(const QString& id, bool visible);
  
@@ -14512,7 +14578,7 @@ index 3f09ef171..98692cbd5 100644
      // --- Containers > Hidden (both looks) ---
      // One hidden thing: a container (entryId empty) or an entry. `label`
      // is the container's name, or "Entry (Container)".
-@@ -441,14 +570,16 @@ public:
+@@ -441,14 +573,16 @@ public:
      // hidden by a macro, shown on receive, or on transmit while
      // transmitting; its placement and geometry are kept). Returns true
      // when saved.
@@ -14531,7 +14597,7 @@ index 3f09ef171..98692cbd5 100644
      void containerRemoved(const QString& id);
      // Emitted when a container's notes change (notes are the source
      // of the display title). MainWindow consumes this in commit 45 to
-@@ -471,6 +602,10 @@ signals:
+@@ -471,6 +605,10 @@ signals:
      // A header drag or grip resize ended, kept or cancelled.
      void containerDragFinished();
      void gridAlignmentChanged(bool on);
@@ -14542,7 +14608,7 @@ index 3f09ef171..98692cbd5 100644
  
  protected:
      bool eventFilter(QObject* watched, QEvent* event) override;
-@@ -500,6 +635,10 @@ private:
+@@ -500,6 +638,10 @@ private:
      // strip and neighbours there, or its free rect); one that is no longer
      // a window has none.
      void recordHomes(WorkspaceDocument& saved) const;
@@ -14553,7 +14619,7 @@ index 3f09ef171..98692cbd5 100644
      // Workspace preview: Return. Puts a window back at its home: in its
      // strip beside the neighbours it had (after the one before it, else
      // before the one after it, else at the end of that strip), or free at
-@@ -552,8 +691,35 @@ private:
+@@ -552,8 +694,35 @@ private:
      QPointer<ContainerWorkspaceStore> m_store;
      QPointer<ContainerContentRegistry> m_registry;
      std::function<bool(int)> m_sliceAvailable;
@@ -14589,7 +14655,7 @@ index 3f09ef171..98692cbd5 100644
      // Hide when slice not open: the open slice ids, once any is reported.
      QSet<int> m_openSlices;
      bool m_sliceOpenKnown = false;
-@@ -568,6 +734,13 @@ private:
+@@ -568,6 +737,13 @@ private:
      // disabled, hidden by a macro, or hidden on receive (on transmit while
      // transmitting). Containers > Hidden lists exactly these.
      bool hiddenByOwnFlags(const ContainerDocument& document) const;
@@ -14603,7 +14669,7 @@ index 3f09ef171..98692cbd5 100644
      // Bench fix 2026-10-16: a showing floating window whose header cannot
      // be reached is put back at its remembered place when that is on a
      // screen, else where displacedWindowRect says. Display only; nothing
-@@ -661,6 +834,7 @@ private:
+@@ -661,6 +837,7 @@ private:
      void setMeterFloating(ContainerWidget* container, FloatingContainer* form);
      void returnMeterFromFloating(ContainerWidget* container, FloatingContainer* form);
      void wireContainer(ContainerWidget* container);
@@ -14611,7 +14677,7 @@ index 3f09ef171..98692cbd5 100644
  
      // Windows D3D11 QRhiWidget (WA_NativeWindow) cannot survive the HWND
      // recreation that setParent() triggers when moving a container between
-@@ -671,10 +845,25 @@ private:
+@@ -671,10 +848,25 @@ private:
      QString extractMeterItems(ContainerWidget* container);
      void    installFreshMeter(ContainerWidget* container, const QString& payload);
  
@@ -14829,10 +14895,10 @@ index 81524995c..0bc49c8e7 100644
      ContainerDocument m_document;
      struct Surface { QPointer<MeterWidget> widget; QJsonObject context; };
 diff --git a/src/gui/containers/ContainerSettingsDialog.cpp b/src/gui/containers/ContainerSettingsDialog.cpp
-index e037639c5..2317c8402 100644
+index e037639c5..870dcd9bf 100644
 --- a/src/gui/containers/ContainerSettingsDialog.cpp
 +++ b/src/gui/containers/ContainerSettingsDialog.cpp
-@@ -1,3437 +1,4049 @@
+@@ -1,3437 +1,4065 @@
 -// =================================================================
 -// src/gui/containers/ContainerSettingsDialog.cpp  (NereusSDR)
 -// =================================================================
@@ -19604,10 +19670,8 @@ index e037639c5..2317c8402 100644
 +    m_anchorWidthCheck       = makeCheck(tr("Anchor width (fixed)"),
 +                                         m_container && m_container->isWidthAnchored());
 +    m_anchorWidthCheck->setObjectName("containerAnchorWidth");
-+    m_anchorWidthCheck->setToolTip(tr("Keep this pallet's width; the other pallets in the strip resize to fit. Offered in a Top or Bottom strip."));
-+    m_anchorWidthCheck->setVisible(
-+        m_container && m_container->isPanelDocked()
-+        && (m_container->dockEdge() == DockEdge::Top || m_container->dockEdge() == DockEdge::Bottom));
++    m_anchorWidthCheck->setToolTip(tr("Keep this pallet's width; the other pallets in the strip or horizontal group resize to fit. Offered in a Top or Bottom strip and in a horizontal group pallet such as Main Panel 2."));
++    m_anchorWidthCheck->setVisible(m_container && m_container->isWidthAnchorAvailable());
 +    m_hidesWhenRxNotUsedCheck = makeCheck(tr("Hide when slice not open"),
 +                                         m_container && m_container->containerHidesWhenRxNotUsed());
 +    m_noControlsCheck        = makeCheck(tr("No controls"),
@@ -21510,11 +21574,21 @@ index e037639c5..2317c8402 100644
 +        if(m_hidesWhenRxNotUsedCheck) { m_hidesWhenRxNotUsedCheck->setChecked(c.config.value("hidesWhenRxNotUsed").toBool()); }
 +        if(m_noControlsCheck) { m_noControlsCheck->setChecked(c.config.value("noControls").toBool()); }
 +        if(m_highlightCheck) { m_highlightCheck->setChecked(c.config.value("highlight").toBool()); }
-+        // WD5Y overlay: the width anchor is offered only where a container's
-+        // width runs along its strip (Top/Bottom).
++        // WD5Y overlay: the width anchor is offered where a container's width
++        // runs along its strip (Top/Bottom) or its horizontal group (Main 2).
 +        if(m_anchorWidthCheck) {
-+            const bool eligible = c.dockMode == DockMode::PanelDocked
-+                && (c.edge == DockEdge::Top || c.edge == DockEdge::Bottom);
++            bool horizontalGroupChild = false;
++            if (!c.groupParentId.isEmpty()) {
++                for (const auto& parent : m_editSession->draft().containers) {
++                    if (parent.id == c.groupParentId) {
++                        horizontalGroupChild = parent.groupLayout == QLatin1String("horizontal");
++                        break;
++                    }
++                }
++            }
++            const bool eligible = horizontalGroupChild
++                || (c.dockMode == DockMode::PanelDocked
++                    && (c.edge == DockEdge::Top || c.edge == DockEdge::Bottom));
 +            m_anchorWidthCheck->setVisible(eligible);
 +            m_anchorWidthCheck->setEnabled(eligible && !c.locked);
 +            m_anchorWidthCheck->setChecked(
@@ -21686,8 +21760,18 @@ index e037639c5..2317c8402 100644
 +            // A container not in a Top/Bottom strip keeps its saved anchor
 +            // for when it returns there.
 +            if (m_anchorWidthCheck) {
-+                const bool eligible = d.dockMode == DockMode::PanelDocked
-+                    && (d.edge == DockEdge::Top || d.edge == DockEdge::Bottom);
++                bool horizontalGroupChild = false;
++                if (!d.groupParentId.isEmpty()) {
++                    for (const auto& parent : document.containers) {
++                        if (parent.id == d.groupParentId) {
++                            horizontalGroupChild = parent.groupLayout == QLatin1String("horizontal");
++                            break;
++                        }
++                    }
++                }
++                const bool eligible = horizontalGroupChild
++                    || (d.dockMode == DockMode::PanelDocked
++                        && (d.edge == DockEdge::Top || d.edge == DockEdge::Bottom));
 +                if (eligible) {
 +                    const bool anchored = m_anchorWidthCheck->isChecked();
 +                    int px = d.config.value(QStringLiteral("anchorWidthPx")).toInt(0);
@@ -21803,9 +21887,7 @@ index e037639c5..2317c8402 100644
 +        m_container->setFillHeight(m_fillHeightCheck->isChecked());
 +    }
 +    // WD5Y overlay: the width anchor acts on the live pallet at once here.
-+    if (m_anchorWidthCheck && m_container->isPanelDocked()
-+        && (m_container->dockEdge() == DockEdge::Top
-+            || m_container->dockEdge() == DockEdge::Bottom)) {
++    if (m_anchorWidthCheck && m_container->isWidthAnchorAvailable()) {
 +        m_container->setWidthAnchored(m_anchorWidthCheck->isChecked());
 +    }
 +    if (m_hidesWhenRxNotUsedCheck) {
@@ -22425,10 +22507,10 @@ index cfbcaa220..42452d91a 100644
      QCheckBox*   m_noControlsCheck{nullptr};
      QCheckBox*   m_highlightCheck{nullptr};
 diff --git a/src/gui/containers/ContainerWidget.cpp b/src/gui/containers/ContainerWidget.cpp
-index 3cc35f4e5..b0964edb4 100644
+index 3cc35f4e5..d5cf0c4f8 100644
 --- a/src/gui/containers/ContainerWidget.cpp
 +++ b/src/gui/containers/ContainerWidget.cpp
-@@ -1,2451 +1,2981 @@
+@@ -1,2451 +1,3016 @@
 -// =================================================================
 -// src/gui/containers/ContainerWidget.cpp  (NereusSDR)
 -// =================================================================
@@ -25824,6 +25906,16 @@ index 3cc35f4e5..b0964edb4 100644
 +        }
 +    }
 +    if (!m_groupChildren.isEmpty()) {
++        if (m_groupHorizontal) {
++            // WD5Y overlay: anchor every pallet of a horizontal group (Main
++            // Panel 2) at its current width, or release them all again.
++            menu.addSeparator();
++            menu.addAction(tr("Anchor widths of all pallets"), this,
++                           [this] { emit groupWidthAnchorRequested(true); });
++            menu.addAction(tr("Release all pallet anchors"), this,
++                           [this] { emit groupWidthAnchorRequested(false); });
++            menu.addSeparator();
++        }
 +        auto* pop = menu.addMenu(tr("Pop Out Panel"));
 +        pop->setToolTip(tr("Pop a child out of this group into a floating window."));
 +        for (const auto& child : m_groupChildren) {
@@ -26006,21 +26098,28 @@ index 3cc35f4e5..b0964edb4 100644
 +        menu.addAction(isFloating() ? tr("Return") : tr("Pop Out"), this, [this] { m_btnFloat->click(); });
 +    }
 +    menu.addAction(tr("Container Settingsâ€¦"), this, [this] { emit settingsRequested(); });
-+    // WD5Y overlay: pin this pallet's width in a Top/Bottom strip. QSplitter
-+    // keeps a child whose minimum and maximum are equal, so the other pallets
-+    // take up a divider drag and this one holds its width. ContainerManager
-+    // saves the width in the workspace as config "anchorWidthPx".
-+    if (isPanelDocked()
-+        && (m_dockEdge == DockEdge::Top || m_dockEdge == DockEdge::Bottom)) {
++    // WD5Y overlay: pin this pallet's width in a Top/Bottom strip or in a
++    // horizontal group pallet (Main Panel 2 and the like). QSplitter keeps a
++    // child whose minimum and maximum are equal, so the other pallets take up
++    // a divider drag and this one holds its width. ContainerManager saves the
++    // width in the workspace as config "anchorWidthPx".
++    if (isWidthAnchorAvailable()) {
 +        QAction* anchor = menu.addAction(tr("Anchor width (fixed)"));
 +        anchor->setCheckable(true);
 +        anchor->setChecked(isWidthAnchored());
 +        anchor->setToolTip(
-+            tr("Keep this pallet's width; the other pallets in the strip resize to fit."));
++            tr("Keep this pallet's width; the other pallets in the strip or group resize to fit."));
 +        connect(anchor, &QAction::triggered, this, [this](bool on) {
 +            setWidthAnchored(on);
 +            emit widthAnchorRequested(isWidthAnchored());
 +        });
++        if (m_widthAnchorAlongGroup) {
++            // WD5Y overlay: one step for every pallet of this horizontal group.
++            menu.addAction(tr("Anchor widths of all pallets in this group"), this,
++                           [this] { emit groupWidthAnchorRequested(true); });
++            menu.addAction(tr("Release all pallet anchors in this group"), this,
++                           [this] { emit groupWidthAnchorRequested(false); });
++        }
 +    }
 +    if (m_helperKind == QLatin1String("helper.wavenode")) {
 +        auto* meters = menu.addMenu(tr("WaveNode meters"));
@@ -26146,13 +26245,31 @@ index 3cc35f4e5..b0964edb4 100644
 +// pallet at its width while a divider drag resizes the other pallets.
 +// Left/Right strips are vertical (their width is the strip thickness), so the
 +// anchor is offered only where width is the along-strip extent.
-+void ContainerWidget::applyWidthSizing()
++bool ContainerWidget::isWidthAnchorAvailable() const
 +{
++    // WD5Y overlay: an anchor fixes the width along the strip or group axis.
++    // That is a Top/Bottom edge strip, or a child of a horizontal group
++    // pallet such as Main Panel 2.
 +    const bool alongStrip = isPanelDocked()
 +        && (m_dockEdge == DockEdge::Top || m_dockEdge == DockEdge::Bottom);
-+    int floor = qMax(kMinContainerWidth, m_contentMinimumWidth);
++    return alongStrip || m_widthAnchorAlongGroup;
++}
++
++void ContainerWidget::setWidthAnchorAlongGroup(bool on)
++{
++    if (m_widthAnchorAlongGroup == on) { return; }
++    m_widthAnchorAlongGroup = on;
++    applyWidthSizing();
++}
++
++void ContainerWidget::applyWidthSizing()
++{
++    const bool anchorAllowed = isWidthAnchorAvailable();
++    // WD5Y overlay: a horizontal group child may be narrowed to the group's
++    // 120 px floor; strips and other modes keep the 260 px floor.
++    int floor = qMax(m_widthAnchorAlongGroup ? 120 : kMinContainerWidth, m_contentMinimumWidth);
 +    floor = qMax(floor, property("userMinWidth").toInt());
-+    if (alongStrip && m_anchorWidthPx > 0) {
++    if (anchorAllowed && m_anchorWidthPx > 0) {
 +        if (m_anchorWidthPx < floor) {
 +            m_anchorWidthPx = floor;
 +        }
@@ -26196,7 +26313,7 @@ index 3cc35f4e5..b0964edb4 100644
 +        return;
 +    }
 +    // Capture the width the operator sees now as the fixed width.
-+    setAnchorWidthPx(qMax(kMinContainerWidth, width()));
++    setAnchorWidthPx(qMax(m_widthAnchorAlongGroup ? 120 : kMinContainerWidth, width()));
 +}
 +// --- end WD5Y overlay: width anchor ---------------------------------------
 +
@@ -27862,7 +27979,7 @@ index 3cc35f4e5..b0964edb4 100644
 +
 +} // namespace NereusSDR
 diff --git a/src/gui/containers/ContainerWidget.h b/src/gui/containers/ContainerWidget.h
-index d0953f583..f65851be2 100644
+index d0953f583..31567a50e 100644
 --- a/src/gui/containers/ContainerWidget.h
 +++ b/src/gui/containers/ContainerWidget.h
 @@ -11,6 +11,51 @@
@@ -27981,7 +28098,7 @@ index d0953f583..f65851be2 100644
  
      // --- Axis Lock ---
      AxisLock axisLock() const { return m_axisLock; }
-@@ -289,9 +377,25 @@ public:
+@@ -289,9 +377,31 @@ public:
      bool isPinOnTop() const { return m_pinOnTop; }
      void setPinOnTop(bool pin);
  
@@ -27996,6 +28113,12 @@ index d0953f583..f65851be2 100644
 +    void setAnchorWidthPx(int px);
 +    // Capture the current width (on) or clear the anchor (off).
 +    void setWidthAnchored(bool on);
++    // WD5Y: the anchor holds in a Top/Bottom strip or for a child of a
++    // horizontal group pallet (Main Panel 2 and the like). ContainerManager
++    // sets the group member on reconcile.
++    bool isWidthAnchorAvailable() const;
++    bool isWidthAnchorInEffect() const { return isWidthAnchorAvailable() && m_anchorWidthPx > 0; }
++    void setWidthAnchorAlongGroup(bool on);
 +
      // --- Container Properties ---
      QColor backgroundColor() const {return m_backgroundColor;}
@@ -28007,7 +28130,7 @@ index d0953f583..f65851be2 100644
      // When set, a popped-out or floating window leaves the area around the
      // meter clear. Docked containers keep their background. The meter still
      // paints itself.
-@@ -307,6 +411,12 @@ public:
+@@ -307,6 +417,12 @@ public:
      static QColor userBackground(const QColor& configured);
      bool hasBorder() const { return m_border; }
      void setBorder(bool border);
@@ -28020,7 +28143,7 @@ index d0953f583..f65851be2 100644
      bool isLocked() const { return m_locked; }
      void setLocked(bool locked);
      bool isContainerEnabled() const { return m_enabled; }
-@@ -363,6 +473,11 @@ public:
+@@ -363,6 +479,11 @@ public:
      // while minimised) and 0 when it is hidden. A hidden header drawn
      // while arranging lies over the content and reserves nothing.
      int headerExtent() const;
@@ -28032,7 +28155,7 @@ index d0953f583..f65851be2 100644
      // App-level Arrange (ContainerManager::setArrangeMode): every header
      // shows, the outline and the inside resize handles appear. Not saved.
      void setArrangeActive(bool active);
-@@ -392,6 +507,11 @@ public:
+@@ -392,6 +513,11 @@ public:
      static constexpr int kActiveSliceSource = 0;
      // Whether a slice id (0 for A) exists; unset, every slice counts.
      void setSliceAvailability(std::function<bool(int sliceId)> available);
@@ -28044,7 +28167,7 @@ index d0953f583..f65851be2 100644
      // The saved choice the menu checks: Active slice, or rxSource().
      void setFollowsSelectedRx(bool follows) { m_followsSelectedRx = follows; }
      bool followsSelectedRx() const { return m_followsSelectedRx; }
-@@ -412,6 +532,27 @@ public:
+@@ -412,6 +538,30 @@ public:
      // (ContainerManager shows the destination preview): a panel-docked
      // container's, or any container's while arranging.
      bool edgeDragActive() const { return m_edgeDragging; }
@@ -28060,6 +28183,9 @@ index d0953f583..f65851be2 100644
 +    void setGroupTargets(const QList<QPair<QString, QString>>& targets);
 +    // The group host's children (id, name), for the "Pop Out Panel" submenu.
 +    void setGroupChildren(const QList<QPair<QString, QString>>& children);
++    // WD5Y overlay: whether this group pallet lays its children out
++    // horizontally (so their width is the along-group extent and can anchor).
++    void setGroupHorizontal(bool horizontal) { m_groupHorizontal = horizontal; }
 +    // Actions the embedded content's own menu can offer (AmpView's chart).
 +    void requestFloat();
 +    void requestSettings();
@@ -28072,7 +28198,7 @@ index d0953f583..f65851be2 100644
  
      // Minimised collapse state (runtime only; not persisted). Collapses
      // a floating container to just its title bar. From Thetis
-@@ -445,6 +586,10 @@ public:
+@@ -445,6 +595,10 @@ public:
      // (setup.cs:24443). Cleared on dialog close.
      bool isHighlighted() const { return m_highlighted; }
      void setHighlighted(bool highlighted);
@@ -28083,7 +28209,7 @@ index d0953f583..f65851be2 100644
  
      // --- Docked Position (overlay mode only) ---
      QPoint dockedLocation() const { return m_dockedLocation; }
-@@ -497,13 +642,33 @@ signals:
+@@ -497,13 +651,36 @@ signals:
      // a valid destination commits; Escape or a lost mouse grab cancels.
      void moveToEdgeRequested(DockEdge edge);
      void placeFreeRequested();
@@ -28111,13 +28237,16 @@ index d0953f583..f65851be2 100644
 +    // WD5Y overlay: the container menu asks for the WaveNode items window
 +    // (add from the catalog / delete items on the WaveNode face).
 +    void waveNodeItemsRequested();
++    // WD5Y overlay: anchor (on) every pallet of this horizontal group at its
++    // current width, or release (off) all of their width anchors.
++    void groupWidthAnchorRequested(bool on);
 +    // WD5Y overlay: the width anchor was pinned or cleared from the
 +    // container menu. The manager saves anchorWidthPx in the workspace.
 +    void widthAnchorRequested(bool on);
      void dockedMoved();
      void dockModeChanged(DockMode mode);
      void titleBarVisibilityChanged(bool visible);
-@@ -545,6 +710,8 @@ protected:
+@@ -545,6 +722,8 @@ protected:
      void mouseMoveEvent(QMouseEvent* event) override;
      void leaveEvent(QEvent* event) override;
      void resizeEvent(QResizeEvent* event) override;
@@ -28126,7 +28255,7 @@ index d0953f583..f65851be2 100644
      bool eventFilter(QObject* watched, QEvent* event) override;
  
  private:
-@@ -552,20 +719,29 @@ private:
+@@ -552,20 +731,29 @@ private:
      // the colour when the user chose one, an invalid colour for the default.
      void publishUserBackground();
      void updateChrome();
@@ -28156,11 +28285,13 @@ index d0953f583..f65851be2 100644
      void applyContentBackground();
      // The container's one style sheet: m_frameRule, then the rules for the
      // title bar, its label and buttons, the content holder (m_holderRule),
-@@ -605,6 +781,14 @@ private:
+@@ -605,6 +793,16 @@ private:
      QString m_id;
      int m_rxSource{1};
      int m_contentMinimumWidth{0};
-+    int m_anchorWidthPx{0};           // WD5Y overlay: fixed width in a strip
++    int m_anchorWidthPx{0};           // WD5Y overlay: fixed width in a strip / horizontal group
++    bool m_widthAnchorAlongGroup{false}; // WD5Y overlay: child of a horizontal group pallet
++    bool m_groupHorizontal{false};    // WD5Y overlay: this pallet is a horizontal group
 +    int m_frameInset{0};              // border width the content is held inside
 +    bool m_freeSizing{false};
 +    bool m_edgeMovesOffered{true};
@@ -28171,7 +28302,7 @@ index d0953f583..f65851be2 100644
  
      // --- State ---
      DockMode m_dockMode{DockMode::OverlayDocked};
-@@ -614,7 +798,7 @@ private:
+@@ -614,7 +812,7 @@ private:
      bool m_pinOnTop{false};
  
      // --- Properties (defaults from Thetis ucMeter.cs:95-103) ---
@@ -28180,7 +28311,7 @@ index d0953f583..f65851be2 100644
      bool m_noControls{false};
      bool m_locked{false};
      bool m_enabled{true};
-@@ -634,7 +818,10 @@ private:
+@@ -634,7 +832,10 @@ private:
      // The content host's reconciled signal, dropped when the content changes.
      QMetaObject::Connection m_reconciledConnection;
      bool m_highlighted{false};        // runtime only, not persisted
@@ -28191,7 +28322,7 @@ index d0953f583..f65851be2 100644
      bool m_clearFloatingBackground{false};
  
      // --- Drag/Resize state ---
-@@ -676,6 +863,9 @@ private:
+@@ -676,6 +877,9 @@ private:
      QString m_frameRule;
      QString m_chromeRules;
      QString m_holderRule;
@@ -28201,7 +28332,7 @@ index d0953f583..f65851be2 100644
      QWidget* m_content{nullptr};
      QWidget* m_resizeGrip{nullptr};
      QLabel* m_titleLabel{nullptr};
-@@ -683,6 +873,19 @@ private:
+@@ -683,6 +887,19 @@ private:
      QPushButton* m_btnAxis{nullptr};
      QPushButton* m_btnPin{nullptr};
      QPushButton* m_btnSettings{nullptr};
@@ -28221,7 +28352,7 @@ index d0953f583..f65851be2 100644
  
      // --- Workspace preview header ---
      WorkspaceGroupHeader* m_groupHeader{nullptr};
-@@ -699,6 +902,7 @@ private:
+@@ -699,6 +916,7 @@ private:
      bool m_followsSelectedRx{false};
      int m_sourceMenuRx{0};
      std::function<bool(int)> m_sliceAvailable;
@@ -29171,10 +29302,10 @@ index d4fc031be..48864f12d 100644
  }
 diff --git a/src/gui/containers/GroupContainerHost.cpp b/src/gui/containers/GroupContainerHost.cpp
 new file mode 100644
-index 000000000..84a385f61
+index 000000000..b8017bf97
 --- /dev/null
 +++ b/src/gui/containers/GroupContainerHost.cpp
-@@ -0,0 +1,631 @@
+@@ -0,0 +1,714 @@
 +// =================================================================
 +// src/gui/containers/GroupContainerHost.cpp  (NereusSDR)
 +// =================================================================
@@ -29196,6 +29327,22 @@ index 000000000..84a385f61
 +#include <cmath>
 +
 +namespace NereusSDR {
++
++namespace {
++// WD5Y overlay: an anchored pallet in a horizontal group keeps its fixed
++// width (ContainerWidget sets min = max); the other pallets take up the rest.
++bool isAnchoredChild(QWidget* w)
++{
++    const auto* c = qobject_cast<const ContainerWidget*>(w);
++    return c != nullptr && c->isWidthAnchorInEffect();
++}
++
++int anchoredWidth(QWidget* w)
++{
++    const auto* c = qobject_cast<const ContainerWidget*>(w);
++    return c != nullptr ? qMax(120, c->anchorWidthPx()) : 0;
++}
++} // namespace
 +
 +GroupContainerHost::GroupContainerHost(QWidget* parent)
 +    : QWidget(parent)
@@ -29334,6 +29481,13 @@ index 000000000..84a385f61
 +                w->setMinimumHeight(qMax(baseH, qMax(qRound(naturalH * 0.30),
 +                                                         qMax(w->minimumSizeHint().height(),
 +                                                              w->property("groupMinHeight").toInt()))));
++            } else if (isAnchoredChild(w)) {
++                // WD5Y overlay: an anchored pallet keeps its fixed width
++                // (min = max); the other pallets share what is left.
++                const int fixed = anchoredWidth(w);
++                w->setMinimumWidth(fixed);
++                w->setMaximumWidth(fixed);
++                w->setMinimumHeight(w->property("groupMinHeight").toInt());
 +            } else {
 +                // Horizontal fill: each child shrinks toward the 120 px floor
 +                // and its content fills the child (sets Fill Height below), so
@@ -29352,6 +29506,10 @@ index 000000000..84a385f61
 +            // shrink to the tier (otherwise its scrollbar is clipped).
 +            if (m_splitter->orientation() == Qt::Vertical) {
 +                w->setMinimumHeight(0);
++            } else if (isAnchoredChild(w)) {
++                const int fixed = anchoredWidth(w);
++                w->setMinimumWidth(fixed);
++                w->setMaximumWidth(fixed);
 +            } else {
 +                w->setMinimumWidth(0);
 +            }
@@ -29639,37 +29797,73 @@ index 000000000..84a385f61
 +            stretchTotal += base.at(i);
 +        }
 +    }
++    // WD5Y overlay: anchored children of a horizontal group keep their fixed
++    // width; the strip/group overflow test counts them at that width.
++    QList<bool> anchored;
++    int anchoredSum = 0;
++    int flexCount = 0;
++    for (int i = 0; i < m_splitter->count(); ++i) {
++        QWidget* w = m_splitter->widget(i);
++        const bool fixed = w != nullptr && isAnchoredChild(w);
++        anchored.append(fixed);
++        if (fixed) { anchoredSum += anchoredWidth(w); }
++        else { ++flexCount; }
++    }
 +    const int extra = viewport - (total + handles);
-+    const bool alongOverflow = !single && (total + handles > viewport);
++    const bool horizontalChildren = !vertical && !single;
++    const bool alongOverflow = !single
++        && (horizontalChildren ? (anchoredSum + 120 * flexCount + handles > viewport)
++                               : (total + handles > viewport));
 +    updateOverflowFlag(alongOverflow || (crossMin > crossViewport));
 +    int bodyW = vertical ? qMax(viewportW, crossMin) : (total + handles);
 +    int bodyH = vertical ? (total + handles) : qMax(viewportH, crossMin);
 +    QList<int> targets;
 +    if (single) {
 +        // One panel is the pallet: it fills, and its own Fill handles its
-+        // content (as Main Panel 1 did before it became a group).
-+        bodyW = vertical ? qMax(viewportW, crossMin) : viewportW;
-+        bodyH = vertical ? viewportH : qMax(viewportH, crossMin);
-+        targets.append(vertical ? bodyH : bodyW);
++        // content (as Main Panel 1 did before it became a group). An anchored
++        // single pallet of a horizontal group keeps its fixed width instead.
++        if (!vertical && isAnchoredChild(m_splitter->widget(0))) {
++            const int fixed = anchoredWidth(m_splitter->widget(0));
++            bodyW = qMax(viewportW, fixed);
++            bodyH = qMax(viewportH, crossMin);
++            targets.append(fixed);
++        } else {
++            bodyW = vertical ? qMax(viewportW, crossMin) : viewportW;
++            bodyH = vertical ? viewportH : qMax(viewportH, crossMin);
++            targets.append(vertical ? bodyH : bodyW);
++        }
 +    } else if (!vertical) {
-+        // Horizontal pallet: the children always fill the width, scaling
-+        // toward the 120 px floor, and the body height follows the pallet so
-+        // their heights scale with it. crossMin is only the small grip floor,
-+        // so this scales instead of scrolling.
-+        bodyW = viewportW;
++        // Horizontal pallet: flexible children fill the width, scaling toward
++        // the 120 px floor; anchored children keep their fixed width and the
++        // rest share what is left. The body height follows the pallet so their
++        // heights scale with it. crossMin is only the small grip floor, so
++        // this scales instead of scrolling unless even the floors do not fit.
 +        bodyH = qMax(viewportH, crossMin);
 +        const int available = qMax(1, viewportW - handles);
-+        const double ratio = total > 0 ? double(available) / total : 1.0;
-+        int sum = 0;
++        int flexBase = 0;
 +        for (int i = 0; i < base.size(); ++i) {
++            if (!anchored.at(i)) { flexBase += base.at(i); }
++        }
++        const int flexAvailable = qMax(120 * flexCount, available - anchoredSum);
++        const double ratio = flexBase > 0 ? double(flexAvailable) / flexBase : 1.0;
++        int sum = 0;
++        int lastFlexible = -1;
++        for (int i = 0; i < base.size(); ++i) {
++            if (anchored.at(i)) {
++                targets.append(anchoredWidth(m_splitter->widget(i)));
++                continue;
++            }
 +            const int target = qMax(120, qRound(base.at(i) * ratio));
 +            targets.append(target);
 +            sum += target;
++            lastFlexible = i;
 +        }
-+        if (!targets.isEmpty()) {
-+            const int last = targets.size() - 1;
-+            targets[last] = qMax(120, targets.at(last) + available - sum);
++        if (lastFlexible >= 0) {
++            targets[lastFlexible] = qMax(120, targets.at(lastFlexible) + flexAvailable - sum);
 +        }
++        int targetTotal = 0;
++        for (int value : targets) { targetTotal += value; }
++        bodyW = qMax(viewportW, targetTotal + handles);
 +    } else if (extra > 0 && stretchTotal > 0) {
 +        // Fill the pallet by growing only the panels that can stretch
 +        // without distorting (single-face meters, applet stacks). A
@@ -29753,17 +29947,33 @@ index 000000000..84a385f61
 +        m_manual = true;
 +        return;
 +    }
++    // WD5Y overlay: anchored children hold their fixed width and are left out
++    // of the share-out; the flexible children take up the rest.
++    QList<bool> anchored;
++    int anchoredTotal = 0;
++    for (int i = 0; i < sizes.size(); ++i) {
++        QWidget* w = m_splitter->widget(i);
++        const bool fixed = w != nullptr && isAnchoredChild(w);
++        anchored.append(fixed);
++        if (fixed) { anchoredTotal += sizes.at(i); }
++    }
++    if (anchored.value(pinned, false)) {
++        m_lastSizes = sizes;
++        m_userExtents = sizes;
++        m_manual = true;
++        return;
++    }
 +    int total = 0;
 +    for (int value : sizes) {
 +        total += value;
 +    }
 +    int otherSum = 0;
 +    for (int i = 0; i < m_lastSizes.size(); ++i) {
-+        if (i != pinned) {
++        if (i != pinned && !anchored.value(i, false)) {
 +            otherSum += m_lastSizes.at(i);
 +        }
 +    }
-+    const int remaining = total - sizes.at(pinned);
++    const int remaining = total - sizes.at(pinned) - anchoredTotal;
 +    if (otherSum <= 0 || remaining <= 0) {
 +        m_lastSizes = sizes;
 +        m_userExtents = sizes;
@@ -29778,6 +29988,10 @@ index 000000000..84a385f61
 +        if (i == pinned) {
 +            continue;
 +        }
++        if (anchored.value(i, false)) {
++            targets[i] = sizes.at(i);
++            continue;
++        }
 +        running += double(m_lastSizes.at(i)) * remaining / otherSum;
 +        int target = qRound(running) - assigned;
 +        target = qMax(1, target);
@@ -29790,7 +30004,7 @@ index 000000000..84a385f61
 +    }
 +    if (sum != total) {
 +        for (int i = sizes.size() - 1; i >= 0; --i) {
-+            if (i != pinned) {
++            if (i != pinned && !anchored.value(i, false)) {
 +                targets[i] = qMax(1, targets.at(i) + total - sum);
 +                break;
 +            }
