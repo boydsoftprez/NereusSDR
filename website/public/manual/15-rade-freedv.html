@@ -2,6 +2,12 @@
 <p>RADE receive and transmit controls use a RADE-U or RADE-L slice. The experimental RADE2-U and RADE2-L modes use the same controls and appear by default on updated Cores (see <a href="#use-the-experimental-rade2-modes">Use the experimental RADE2 modes</a>). FreeDV Reporter is a separate station-presence and messaging tool. It lists stations and can tune to a selected frequency, but it is not a FreeDV voice decoder. FreeDV voice operation is not exposed as a separate mode in the mode menu. For VAX or TCI routing to an external digital application, see <a href="/manual/09-tools.html">chapter 9</a>.</p>
 <p>RADE processing runs at the Core. Its availability depends on the Core build, installed codec/model assets, receiver resources and current modem readiness. A phone can show Core RADE status and offer Core controls; the phone does not run the codec locally. If RADE-U or RADE-L is missing or disabled, read the capability/readiness reason. Remote devices show RADE2-U and RADE2-L when the connected Core advertises them.</p>
 <h2 id="receive-with-rade">Receive with RADE</h2>
+<p>In all four RADE modes the Core temporarily bypasses noise reduction
+(including NNR), the spectral noise blanker (SNB) and automatic notch
+(ANF) on that slice. These filters would otherwise process the modem
+tones before voice decoding. The NR badge shows <strong>NR OFF</strong> while a saved
+noise reducer is bypassed. Leave RADE to resume your selections. Other
+slices and the shared NB1 and NB2 blankers keep their settings.</p>
 <p>RADE receive, modem synchronization and FreeDV Reporter service status are separate. A Reporter connection supplies station presence/messaging; it does not make a RADE slice synchronize or decode. You do not need the Reporter service connected to receive RADE audio.</p>
 <p>For a receive session:</p>
 <ol>

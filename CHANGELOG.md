@@ -8,6 +8,9 @@
   changes when operating remotely. RADE2-U and RADE2-L now appear by
   default on desktop and mobile when the Core supports them. For automatic
   callsigns at the end of an over, use RADE-U or RADE-L.
+  The Core temporarily bypasses per-slice noise reduction, SNB and ANF
+  before the modem. FreeDV Reporter uses the listed V1 receiver's lock
+  and signal reading together and skips V2 locks for V1 reports.
 
 - **Sigi (DH1KLM)** improved tuning audio and Roundtable responsiveness
   ([#896](https://github.com/boydsoftprez/NereusSDR/pull/896)), restored band

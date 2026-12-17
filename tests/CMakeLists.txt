@@ -5581,6 +5581,7 @@ target_compile_definitions(tst_tx_worker_rade_path_enum PRIVATE NEREUS_BUILD_TES
 # RADE branch.  Unit-tested here in isolation to pin the DSP
 # correctness contract.
 nereus_add_test(tst_rade_tx_filters)
+nereus_add_test(tst_rade_tx_conditioner ../src/core/RadeTxConditioner.cpp)
 
 # ── Phase 3M-1c TX pump v3 — TxMicSource (Thetis Inbound/cm_main port) ──
 # Verifies the ring + semaphore primitives that source the worker's

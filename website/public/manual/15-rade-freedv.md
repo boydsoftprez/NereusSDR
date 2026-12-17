@@ -6,6 +6,13 @@ RADE processing runs at the Core. Its availability depends on the Core build, in
 
 ## Receive with RADE
 
+In all four RADE modes the Core temporarily bypasses noise reduction
+(including NNR), the spectral noise blanker (SNB) and automatic notch
+(ANF) on that slice. These filters would otherwise process the modem
+tones before voice decoding. The NR badge shows **NR OFF** while a saved
+noise reducer is bypassed. Leave RADE to resume your selections. Other
+slices and the shared NB1 and NB2 blankers keep their settings.
+
 RADE receive, modem synchronization and FreeDV Reporter service status are separate. A Reporter connection supplies station presence/messaging; it does not make a RADE slice synchronize or decode. You do not need the Reporter service connected to receive RADE audio.
 
 For a receive session:

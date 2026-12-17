@@ -17,7 +17,7 @@ selects V2.
 | Operator task | FreeDV evidence | Nereus branch | Recommendation and test |
 | --- | --- | --- | --- |
 | Select a waveform | [V2 development](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L945-L951) favors USB. | **Covered.** Updated [Cores](../../src/core/RadeV2Feature.cpp) offer V1 and V2 by default on either sideband. Remote clients follow the Core. | Keep both. Reconnect desktop and phone to old, updated and explicitly disabled Cores. Check saved mode identity and both passbands. |
-| End a short over | [#1686](https://github.com/freedv/freedv-gui/pull/1686) preserves a short final buffer. | **Covered.** [RadeChannel](../../src/core/RadeChannel.cpp) drains held whole frames before the end marker and flushes resampler latency. [TxWorkerThread](../../src/core/TxWorkerThread.cpp) pads the final block. | Retain the [tail tests](../../tests/tst_rade_end_of_over_tail.cpp). Replay both modes with release on either side of a frame boundary. Check one marker and no speech leaking into the next over. |
+| End a short over | [#1686](https://github.com/freedv/freedv-gui/pull/1686) preserves a short final buffer. | **Partial.** The mic converter holds keyed samples at release. [RadeChannel](../../src/core/RadeChannel.cpp) drains held whole frames before the end marker and flushes resampler latency. [TxWorkerThread](../../src/core/TxWorkerThread.cpp) pads the final block. | Retain the [tail tests](../../tests/tst_rade_end_of_over_tail.cpp). Replay both modes with release on either side of a frame boundary. Check one marker and no speech leaking into the next over. |
 | Hear the first syllable | [#1562](https://github.com/freedv/freedv-gui/pull/1562) addresses startup gaps. [#1621](https://github.com/freedv/freedv-gui/pull/1621) covers late mic data. | **Partial.** The TX worker fills short pulls with silence. The new encoder resets between overs. Neither establishes first-syllable retention. | Feed a timed onset through local and delayed remote mic paths. Compare the first decoded sound and missing blocks across repeated short overs. |
 | Confirm the other station | [V2 development](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L963-L966) carries longer callsigns during a transmission. | **Partial.** [V1 text](../../src/core/RadeTextCodec.cpp) carries the callsign at the end. V2 carries voice and an end marker. Its modem symbol test does not populate Last RX. | Test independent V2 messages in both directions, including a slash, lost sync and a different next caller. Keep V1 decoding separate. |
 | Know when to retune | [#1664 and #1675](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L963-L966) add arrows and optional signal-center display. | **Partial.** [The applet](../../src/gui/applets/RadeApplet.cpp) shows signed offset. [The modem](../../third_party/rade/src/rade_api.h) exposes mistune direction. The operator gets no coarse direction hint. | Show direction only when unlocked. Inject positive and negative offsets on both sidebands. Check arrow direction, disappearance on lock and unchanged dial frequency. |
@@ -35,3 +35,44 @@ on a full 48 kHz path. Measure delay, CPU per receiver and missed playback
 deadlines on the Pi. Compare [development TX leveling and limiting](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/src/pipeline/TxRxThread.cpp#L232-L246)
 against the current leveler on matched speech. Test [8 kHz microphone recovery](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/src/freedv_interface.cpp#L372-L377)
 with known device rates. These comparisons are separate from the API change.
+
+## Listening comparison
+
+These experiments use the same microphone recording on each path. Only
+the replay tools use the new loudness controller, limiter, narrowband
+feature prediction and receive expansion. No live processing switch,
+profile change, network call or transmission is required to compare them.
+The player starts with average levels matched using attenuation only.
+
+| Test on three recorded voices in both versions | Observed | Decision |
+| --- | --- | --- |
+| K1, limiter alone, loudness control with limiter | All 18 ended once. No clipped mic input. On one V2 voice the limiter-only and combined WAV outputs reached the PCM ceiling on four and three samples respectively. | Keep K1 as the live baseline. Check decoded headroom and compare with levels matched. |
+| Simulated 8 kHz input, with and without prediction, versus original 16 kHz | All six predicted and six reference runs ended once. The untreated V2 Kanda sample ended early and reacquired. Untreated V2 Phyllis produced 400 ms extra audio. | Verify capture rate before selecting prediction. Recheck timing on independent recordings. |
+| Normal 16 → 24 → 48 kHz playback versus BBWENet 16 → 48 kHz | All 72 tracks rendered with three output samples per input sample. | Check intelligibility, processing cost and deadlines per slice on the Pi before live use. |
+| Mic boundaries | With 64-sample blocks the converter held 2,376 samples at 16 kHz at simulated release. A marker before press emerged inside the key interval. | Verify the gate and pre-encoder drain separately from the modem tail. This isolated test does not establish what a radio transmitted. |
+
+### Replay on macOS or Linux
+
+Use a checkout of rade_c at aae32b90 for the three recordings and a
+FreeDV backend checkout containing 8fbef7e for the reference predictor.
+The model stays outside the Nereus package. The two scripts require a
+C++20 compiler, FFmpeg, Python 3 and NumPy. Run from the repo root in Bash.
+The narrowband check returns a failure status for an unexpected end count
+after writing the tracks. Inspect the failure before rendering.
+
+```bash
+cmake --build build --target rade_tx_wav rade_rx_wav
+tools="$PWD/build/third_party/rade/src"
+voices=(../rade_c/wav/{mooneer,w0atn_phyllis,jh0pcf_kanda}.wav)
+python3 scripts/check-rade-tx.py "$tools" build/tx "${voices[@]}"
+python3 scripts/check-rade-narrowband.py ../freedv-backend "$tools" build/nb "${voices[@]}"
+c++ -O2 -std=c++20 -Ithird_party/r8brain -Ithird_party/rade/src \
+    scripts/check-rade-rx.cpp -L"$tools" -lrade -Wl,-rpath,"$tools" -o build/check-rade-rx
+python3 scripts/check-rade-listening.py build/check-rade-rx build/tx build/nb \
+    build/listening mooneer w0atn_phyllis jh0pcf_kanda
+```
+
+Open `build/listening/index.html`. The choice of microphone processing
+and the 8 kHz comparison are separate experiments. Each can be heard
+with normal or expanded playback. The WAVs include any codec timing
+differences, so the same elapsed time may land on a different word.
