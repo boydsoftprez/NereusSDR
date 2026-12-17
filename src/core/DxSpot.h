@@ -7,6 +7,8 @@
 // (see https://github.com/ten9876/AetherSDR/blob/main/LICENSE).
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - Carry each station's reported sideband with its dial.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-10  J.J. Boyd / KG4VCF  Phase 3J-2 Task B1. Extracted DxSpot
 //                                    from AetherSDR's DxClusterClient.h
 //                                    so that multiple spot-ingest clients
@@ -54,6 +56,7 @@ struct DxSpot {
     // when the Core served none or the spot is from this computer's own
     // sources. Never 0 for "not known".
     double  bearingDeg{-1.0};
+    QString reportedSideband; // FreeDV self-report, empty when unknown
 };
 
 }  // namespace NereusSDR

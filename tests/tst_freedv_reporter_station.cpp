@@ -374,6 +374,7 @@ private slots:
         fake.push(QStringLiteral("freq_change"),
                   QJsonObject{{QStringLiteral("sid"), QStringLiteral("sid-w1aw")},
                               {QStringLiteral("freq"), 14236000},
+                              {QStringLiteral("sideband"), QStringLiteral("LSB")},
                               {QStringLiteral("last_update"),
                                QStringLiteral("2026-09-27T12:00:05Z")}});
         fake.push(QStringLiteral("tx_report"),
@@ -394,6 +395,7 @@ private slots:
         QCOMPARE(w1aw.frequencyHz, quint64(14236000));
         QVERIFY(w1aw.transmitting);
         QCOMPARE(w1aw.txMode, QStringLiteral("RADEV1"));
+        QCOMPARE(w1aw.sideband, QStringLiteral("LSB"));
         QCOMPARE(w1aw.lastRxCallsign, QStringLiteral("VK5DGR"));
         QCOMPARE(w1aw.snrVal, 7);
         QVERIFY(w1aw.lastRxDate.isValid());

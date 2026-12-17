@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Follow a Reporter's sideband when tuning a RADE slice.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Reflect the RADE noise bypass in the DSP menu.
@@ -23638,6 +23640,13 @@ void MainWindow::openFreeDVReporter()
             m_radioModel->freeDvReporter(),
             this);
         m_freeDVReporterDialog->setQrzLookup([this](const QString& call) { showQrzLookup(call); });
+        m_freeDVReporterDialog->setStationSliceProvider([this]() -> SliceModel* {
+            if (!m_radioModel || (!m_radioModel->ownsLocalDsp()
+                && (!m_stationClient || !m_stationClient->isConnectionActive()))) {
+                return nullptr;
+            }
+            return activeSliceForWindow();
+        });
         // QSY: dialog -> reporter client -> network broadcast.
         // iPhone plan Task 22 / parity Task 20 (R-IOS-26): in a remote
         // window the list is the Core's, so the request names the row's
