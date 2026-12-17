@@ -29,6 +29,10 @@ made it on, and after you close and reopen NereusSDR every receiver comes
 back with its own L/R pan, binaural, squelch, APF, FM settings, DIGL and DIGU
 offsets, RTTY mark and shift, and AGC-T AUTO.</p>
 <h2 id="tune-by-frequency-signal-position-or-step">Tune by frequency, signal position or step</h2>
+<p>On the desktop, the receiver smooths small frequency changes to reduce audible
+clicks. When you tune rapidly, the frequency readout follows each step while
+Roundtable briefly hides <strong>Earlier Turns</strong>. The list returns about 200 ms
+after the last step and shows the history for the selected frequency.</p>
 <p>For a known frequency, double-click the flag's frequency display, enter an
 explicit value such as <code>7.260 MHz</code> or <code>7260 kHz</code>, and press <strong>Enter</strong>. Confirm
 the displayed readback. Leaving the entry without submitting it returns to
@@ -62,7 +66,7 @@ covers the band within 92% of the receive sample rate. If the widest supported r
 of the band, the view follows the VFO as it approaches an edge. The band
 buttons and band-stack recalls can still select a different band. Nereus
 remembers B mode separately for each band and panadapter. It restores the
-saved mode when you return to a band or when the receiver is ready after restart. The
+saved mode when you return to a band or when the receiver is ready after reconnecting, including after a restart or model change. The
 footer shows the confirmed sample rate for three seconds when B is
 activated or the receive rate changes. With B off, manual zoom-out keeps the current rate unless you enable
 <strong>View → Use highest sample rate on manual zoom out</strong>. Protocol 1
@@ -155,10 +159,9 @@ zoom. Select a switch, encoder ring, or push switch on the diagram to open its a
 <p>Choose the mode in the RX applet, open the flag's mode tab and select it
 there, or use the <strong>Mode</strong> menu. The current mode name is shown on the flag and
 changes the preset bank. The RX applet and the flag's mode list offer every
-mode except <strong>SPEC</strong>; only the <strong>Mode</strong> menu offers all 14, so choose <strong>SPEC</strong>
-there. When the experimental RADE2 modes are turned on (see
-<a href="/manual/15-rade-freedv.html#turn-on-the-experimental-rade2-modes">chapter 15</a>), each
-list gains <strong>RADE2-U</strong> and <strong>RADE2-L</strong>, and the <strong>Mode</strong> menu offers 16.</p>
+mode except <strong>SPEC</strong>. Choose <strong>SPEC</strong> from the <strong>Mode</strong> menu. Updated Cores
+offer 16 modes by default, including <strong>RADE2-U</strong> and <strong>RADE2-L</strong>. Older Cores
+or those with RADE2 disabled offer 14. See <a href="/manual/15-rade-freedv.html#use-the-experimental-rade2-modes">chapter 15</a>.</p>
 <table>
 <thead>
 <tr>
@@ -201,7 +204,7 @@ list gains <strong>RADE2-U</strong> and <strong>RADE2-L</strong>, and the <stron
 </tr>
 <tr>
 <td><strong>RADE2-U</strong>, <strong>RADE2-L</strong></td>
-<td>Experimental, and shown only after the Core turns them on. Same sideband and status checks as RADE-U and RADE-L; no callsign is decoded.</td>
+<td>Experimental, available by default on updated Cores. Same sideband and status checks as RADE-U and RADE-L; no callsign is decoded.</td>
 </tr>
 </tbody>
 </table>

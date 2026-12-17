@@ -20,6 +20,9 @@ resampling path. Standalone Codec2 (`e04e2e5`) is outside both RADE paths.
 With API 2.5, the clock comparison below again gave 1,571 valid frames
 and a recognized end marker in all seven PI cases. IIR missed the four
 outer cases. Use the library's PI default on V2. V1 timing is unchanged.
+The Core now offers both V2 sidebands by default. An explicit
+`NEREUS_ENABLE_RADE_V2=0` still disables V2. Remote clients use the station
+catalog and keep V2 hidden when the capability is missing.
 These results are from a synthetic channel. Independent radios remain a
 separate check.
 
@@ -28,7 +31,7 @@ separate check.
 NereusSDR base `218e409d95ca9f471cc2e0b198dc4b053f4a4cb3`.
 The Core owns RADE in standalone desktop and headless operation. A remote
 desktop or phone follows Core capabilities. V1 remains the default RADE
-waveform. V2 speech and end-of-over detection remain behind
+waveform. At this earlier revision, V2 speech and end-of-over detection required
 `NEREUS_ENABLE_RADE_V2=1` at the Core. No new mic, filter, routing, radio
 control, reporting or network settings are required.
 

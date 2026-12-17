@@ -5006,6 +5006,13 @@ if(TEST tst_rade_v2_link_gate)
         ENVIRONMENT "${_rade_link_on_env};NEREUS_ENABLE_RADE_V2=1"
         ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=set:offscreen"
         TIMEOUT 120 LABELS "${_rade_link_labels}")
+    string(REPLACE "test-home/tst_rade_v2_link_gate" "test-home/tst_rade_v2_link_gate_unset" _rade_link_default_env "${_rade_link_env}")
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/test-home/tst_rade_v2_link_gate_unset")
+    add_test(NAME tst_rade_v2_link_gate_unset COMMAND tst_rade_v2_link_gate)
+    set_tests_properties(tst_rade_v2_link_gate_unset PROPERTIES
+        ENVIRONMENT "${_rade_link_default_env}"
+        ENVIRONMENT_MODIFICATION "NEREUS_ENABLE_RADE_V2=unset:;QT_QPA_PLATFORM=set:offscreen"
+        TIMEOUT 120 LABELS "${_rade_link_labels}")
 endif()
 
 # The immutable process switch is exercised in separate processes.
