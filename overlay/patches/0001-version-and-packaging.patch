@@ -12746,10 +12746,10 @@ index 000000000..f88cf9305
 +never overlaps and applies in order.
 diff --git a/RELEASE-2026.12.14-wd5y.md b/RELEASE-2026.12.14-wd5y.md
 new file mode 100644
-index 000000000..56f457610
+index 000000000..d45525a4d
 --- /dev/null
 +++ b/RELEASE-2026.12.14-wd5y.md
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,76 @@
 +# NereusSDR 2026.12.14 — WD5Y Nereus overlay
 +
 +This release starts from the complete WD5Y 2026.12.13 tree and merges J.J.
@@ -12807,6 +12807,11 @@ index 000000000..56f457610
 +  readings beside it for binding, and deletes any item already on the face
 +  (**Delete selected item** is also in the Arrange menu). Patch groups
 +  `0002`/`0003`.
++- **WaveNode temperature readouts keep their placed positions.** Moving or
++  resizing `Temp 1` / `Temp 2` (bar and caption, in either temperature unit)
++  in Arrange now sticks across restart; previously the Fahrenheit copies
++  were forced back to the Celsius copies' original rectangle on every
++  rebuild. Patch group `0003`.
 +
 +## Verification
 +
