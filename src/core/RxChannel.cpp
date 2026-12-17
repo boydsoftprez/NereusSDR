@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Preserve requested SNB across a channel rebuild in RADE.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Display-only complex response of the RX passband, isolated
 //                from WDSP's shared impulse cache. J.J. Boyd (KG4VCF),
 //                AI-assisted via OpenAI Codex.
@@ -673,7 +675,12 @@ void RxChannel::setMode(DSPMode mode)
         return;
     }
 
+    const bool bypassChanged = modemNoiseBypass() != isRadeDspMode(mode);
     m_mode.store(val);
+    if (bypassChanged) {
+        // Only SNB is per channel. NB1/2 still serve the shared DDC stream.
+        setSnbEnabled(m_snbRequested.load());
+    }
 
 #ifdef HAVE_WDSP
     runKeyed(laneParameter("setMode"), 0, [=, this]() {
@@ -689,6 +696,22 @@ void RxChannel::setMode(DSPMode mode)
         // enum and triggers undefined behavior (review finding
         // 2026-05-12, PR #238).
         // From Thetis wdsp-integration.md section 4.2
+        const bool bypass = isRadeDspMode(mode);
+        if (m_modemBypassOnLane != bypass) {
+            // Restore the last accepted selection, never a pending model
+            // change. Keyed mode updates can collapse rapid sideband changes.
+            m_modemBypassOnLane = bypass;
+            if (!applyActiveNrOnLane(m_acceptedNrOnLane)) {
+                qCWarning(lcDsp) << "Could not resume NR on channel" << m_channelId;
+            }
+            if (!bypass && m_acceptedNrOnLane == NrSlot::Off) {
+                // The legacy ANR/EMNR toggles can run without a selected slot.
+                SetRXAANRRun(m_channelId, m_nrEnabled.load() ? 1 : 0);
+                SetRXAEMNRRun(m_channelId, m_emnrEnabled.load() ? 1 : 0);
+            }
+            SetRXAANFRun(m_channelId, !bypass && m_anfEnabled.load() ? 1 : 0);
+            refreshNnrDiagnosticsOnLane();
+        }
         SetRXAMode(m_channelId, static_cast<int>(wdspModeFor(mode)));
     });
 #endif
@@ -1091,7 +1114,7 @@ void RxChannel::setNrEnabled(bool enabled)
 #ifdef HAVE_WDSP
     applyEffectiveBinaural(BinauralStep::BeforeStageRun);
     runKeyed(laneParameter("setNrEnabled"), 0, [=, this]() {
-        SetRXAANRRun(m_channelId, enabled ? 1 : 0);
+        SetRXAANRRun(m_channelId, enabled && !m_modemBypassOnLane ? 1 : 0);
     });
 #endif
     applyEffectiveBinaural();
@@ -1108,7 +1131,7 @@ void RxChannel::setAnfEnabled(bool enabled)
 #ifdef HAVE_WDSP
     applyEffectiveBinaural(BinauralStep::BeforeStageRun);
     runKeyed(laneParameter("setAnfEnabled"), 0, [=, this]() {
-        SetRXAANFRun(m_channelId, enabled ? 1 : 0);
+        SetRXAANFRun(m_channelId, enabled && !m_modemBypassOnLane ? 1 : 0);
     });
 #endif
     applyEffectiveBinaural();
@@ -1132,7 +1155,7 @@ void RxChannel::setEmnrEnabled(bool enabled)
         // From Thetis Project Files/Source/Console/radio.cs:2216-2232
         //   WDSP.SetRXAEMNRRun(WDSP.id(thread, subrx), value)
         // WDSP third_party/wdsp/src/emnr.c:1283
-        SetRXAEMNRRun(m_channelId, enabled ? 1 : 0);
+        SetRXAEMNRRun(m_channelId, enabled && !m_modemBypassOnLane ? 1 : 0);
     });
 #else
     Q_UNUSED(enabled);
@@ -1817,6 +1840,10 @@ bool RxChannel::applyActiveNrOnLane(NrSlot slot)
     // R-R3-39: DFNR's instance is built at its first selection, here, on
     // the receive lane; any other selection re-reads the DFNR flag so a
     // build that raced a newer selection cannot leave DFNR running.
+    const NrSlot requested = slot;
+    if (m_modemBypassOnLane) {
+        slot = NrSlot::Off;
+    }
     ensureDfnrOnLane(slot);
 
     // Disable NNR before changing any retained NR run flag. Readiness and
@@ -1836,7 +1863,9 @@ bool RxChannel::applyActiveNrOnLane(NrSlot slot)
 
     // Channel lifetime is serialized by WdspEngine. If that boundary was
     // nevertheless lost, report bypass instead of a running NNR claim.
-    return slot != NrSlot::NNR || NnrAdapter::setRunning(m_channelId, true);
+    const bool accepted = slot != NrSlot::NNR || NnrAdapter::setRunning(m_channelId, true);
+    m_acceptedNrOnLane = accepted ? requested : NrSlot::Off;
+    return accepted;
 }
 
 bool RxChannel::setActiveNr(NrSlot slot)
@@ -2050,7 +2079,8 @@ void RxChannel::setSnbEnabled(bool enabled)
         if (enabled) {
             applyEffectiveBinaural(BinauralStep::BeforeStageRun, /*stageStarting=*/true);
         }
-        m_nb->setSnbEnabled(enabled);
+        m_snbRequested.store(enabled);
+        m_nb->setSnbEnabled(enabled && !modemNoiseBypass());
         applyEffectiveBinaural();
     }
 }
@@ -3299,7 +3329,7 @@ void RxChannel::processIq(float* inI, float* inQ,
     // R-R3-39: the flag first (acquire), then the instance (acquire); the
     // instance is published before the flag is ever set, so a set flag
     // means a fully built instance. No lock on this thread.
-    if (m_dfnrActive.load(std::memory_order_acquire)) {
+    if (dfnrActive()) {
         if (NereusSDR::DeepFilterFilter* dfnr =
                 m_dfnrInstance.load(std::memory_order_acquire)) {
             // 2026-10-22: timed for the slow NR call log (lock-free).
@@ -3316,7 +3346,7 @@ void RxChannel::processIq(float* inI, float* inQ,
     // outI/outQ are 48 kHz stereo float at this point.
     // Ported from AetherSDR src/core/MacNRFilter.{h,cpp} [@0cd4559]; retuned
     // for 48 kHz (LOG2N 9→10, FFT 512→1024, hop 256→512).
-    if (m_mnr && m_mnrActive.load(std::memory_order_acquire)) {
+    if (m_mnr && mnrActive()) {
         // 2026-10-22: timed for the slow NR call log (lock-free).
         const auto nrStart = std::chrono::steady_clock::now();
         m_mnr->process(outI, outQ, postCount);
@@ -3894,6 +3924,7 @@ RxChannelState RxChannel::captureState() const
     s.nnrTuning           = nnrTuning();
     s.nnrLimit            = nnrLimit();
     s.anfEnabled          = m_anfEnabled.load();
+    s.snbEnabled          = snbEnabled();
 
     // EQ
     s.eqEnabled           = m_eqEnabled;
@@ -3948,6 +3979,7 @@ void RxChannel::applyState(const RxChannelState& s)
     setNnrTuning(s.nnrTuning);
     setActiveNr(s.activeNr);
     setAnfEnabled(s.anfEnabled);
+    setSnbEnabled(s.snbEnabled);
 
     // EQ
     setEqEnabled(s.eqEnabled);

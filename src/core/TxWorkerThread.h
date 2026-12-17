@@ -10,6 +10,11 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-11-15 - Recording plan Task 10 by J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code: setOnAirSource, the on-air input
+//                 checked first in each block (a recording on the air).
 //   2026-09-28 - RADE end-of-over callsigns by J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code: radeAudioDrained,
 //                 armRadeAudioDrainedNotice and clearRadeAudio, so the
@@ -200,7 +205,11 @@ public:
 
     /// RADE threads: whether the RADE branch hands microphone blocks to
     /// the encoder (setRadeMicKeyed).
-    bool radeMicKeyed() const { return m_radeMicKeyed.load(std::memory_order_acquire); }
+    bool radeMicKeyed() const;
+    void releaseRadeMic();
+    bool radeMicDraining() const;
+    quint64 radeMicGeneration() const { return m_radeGate.load() & ~kPhaseMask; }
+    RadeChannel* radeMicTarget() const { return m_radeChannel.load(); }
 
 #ifdef NEREUS_BUILD_TESTS
     /// Test seam — drive one pump tick synchronously without standing up
@@ -246,12 +255,13 @@ signals:
     /// thread (RadioModel's affinity) while this worker lives on a
     /// dedicated QThread.  The queued delivery serialises across the
     /// thread boundary without holding any audio-thread lock.
-    void radeMicBlockReady(const QByteArray& speech16k);
+    void radeMicBlockReady(const QByteArray& speech16k, quint64 generation);
+    void radeMicFinished(quint64 generation);
 
     /// RADE end-of-over callsigns: the RADE audio queued before
     /// armRadeAudioDrainedNotice() has all gone through the TX chain.
     /// Emitted once per arming, from this worker's thread.
-    void radeAudioDrained();
+    void radeAudioDrained(quint64 generation);
 
     /// Phase 3F Sub-Epic J Task 9: internal anti-VOX handoff.  Carries an
     /// OWNED copy of one mixed anti-VOX reference block from
@@ -283,9 +293,8 @@ public slots:
     void setCurrentTxPath(TxPath path);
 
     // RADE threads (2026-09-30): the RADE branch emits radeMicBlockReady
-    // only while this is set. RadioModel sets it at MOX-on and clears it at
-    // MOX-off (moxStateChanged, the same edge that latches the path), as
-    // FreeDV runs its transmit pipeline only while transmitting. Any thread.
+    // for keyed input only. releaseRadeMic closes capture immediately
+    // and allows a bounded flush. False here cancels even queued blocks.
     void setRadeMicKeyed(bool keyed);
 
     // ── Phase 3R K-bench (source-first reframe): RADE mic substitute ────
@@ -432,7 +441,9 @@ private:
     /// Assumes the caller has already drained the block into m_in
     /// (or the caller is the worker loop, which does the drain itself).
     /// Performs PC mic override + driveOneTxBlockFromInterleaved.
-    void dispatchOneBlock();
+    void dispatchOneBlock(quint64 gate);
+    void flushRadeMic(quint64 gate);
+    void quantizeRadeMic(int count);
 
     TxChannel*    m_txChannel{nullptr};   // not owned
     AudioEngine*  m_audioEngine{nullptr}; // not owned
@@ -481,6 +492,7 @@ private:
     // RADE end-of-over callsigns: radeAudioDrained is owed once
     // m_radeAudioOverride empties (under m_radeAudioOverrideMutex).
     bool        m_radeDrainNoticeArmed{false};
+    quint64     m_radeDrainGeneration{0};
 
     // Phase 3R K-bench: RADE pre-encoder mic processing state.
     // Mic gain dB is read live from TransmitModel via setRadeMicGainDb;
@@ -542,7 +554,15 @@ private:
     // RADE threads (2026-09-30): the path stays latched at Rade after a
     // RADE over, and the pump runs unkeyed, so without this every mic block
     // (about 750 a second) was posted to the main thread's txEncode.
-    std::atomic<bool> m_radeMicKeyed{false};
+    // One atomic transition closes admission even if the first block
+    // races release. Queued audio carries the generation, never a pointer.
+    enum MicPhase : quint64 { Idle, Armed, Capturing, Draining };
+    static constexpr quint64 kPhaseMask = 3;
+    std::atomic<quint64> m_radeGate{Idle};
+    // Pump thread only, measured in 48 kHz input samples.
+    static constexpr int kInputPerOutput = 48000 / 16000;
+    int m_radeMicOwed{0};
+    quint64 m_flushedGate{Idle};
 };
 
 } // namespace NereusSDR

@@ -27,6 +27,7 @@
 #include <QtTest/QtTest>
 
 #include <cstring>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,7 @@ private slots:
     void decodeMatchesFreeDv();
     void roundTrip();
     void shortInputRejected();
+    void erasedSymbols();
 };
 
 void TestRadeTextCodec::encodeMatchesFreeDv()
@@ -118,6 +120,25 @@ void TestRadeTextCodec::shortInputRejected()
     // estimate then falls back to its floor.
     QVERIFY(radetext::decodeRx(syms.data(), radetext::kLdpcTotalSizeBits / 2, &text));
     QCOMPARE(QString::fromStdString(text), QStringLiteral("KG4VCF"));
+}
+
+void TestRadeTextCodec::erasedSymbols()
+{
+    std::vector<float> syms(RadeTextVectors::kEooFloats, 0.0f);
+    std::string text;
+    const int symbols = RadeTextVectors::kEooFloats / 2;
+    QVERIFY(!radetext::decodeRx(syms.data(), symbols, &text));
+
+    // Lose a complex symbol but retain the other 55 and the filler.
+    for (float lost : {0.0f, std::numeric_limits<float>::quiet_NaN(),
+                       std::numeric_limits<float>::infinity()}) {
+        radetext::generateTxString("KG4VCF", 6, syms.data(), RadeTextVectors::kEooFloats);
+        syms[0] = lost;
+        syms[1] = 0.0f;
+        syms.back() = lost;  // Damage a filler symbol used for the noise estimate too.
+        QVERIFY(radetext::decodeRx(syms.data(), symbols, &text));
+        QCOMPARE(QString::fromStdString(text), QStringLiteral("KG4VCF"));
+    }
 }
 
 QTEST_GUILESS_MAIN(TestRadeTextCodec)

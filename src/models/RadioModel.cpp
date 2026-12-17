@@ -20,6 +20,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-17 - Carry each station's reported sideband with its dial.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-17 - Scope sync-only RADE reports to the published V1 receiver.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Expose the active response tap count to the mini graph.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Publish the display route with its diversity pair.
@@ -2299,7 +2306,31 @@ mw0lge@grange-lane.co.uk
 
 namespace NereusSDR {
 
-// â”€â”€â”€ Phase 3P-H Task 4: per-board PA telemetry scaling â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+namespace {
+// The listed slice supplies both fields, including on a shared Core.
+// See freedv-gui src/ongui.cpp:2578-2594 [@810f8ae].
+QString reporterSideband(const SliceModel* slice)
+{
+    if (!slice) { return {}; }
+    const DSPMode mode = slice->dspMode();
+    if (isRadeUpperDspMode(mode) || mode == DSPMode::USB || mode == DSPMode::DIGU) {
+        return QStringLiteral("USB");
+    }
+    if (isRadeLowerDspMode(mode) || mode == DSPMode::LSB || mode == DSPMode::DIGL) {
+        return QStringLiteral("LSB");
+    }
+    return {};
+}
+
+// freedv-gui src/freedv_interface.cpp:50 and src/ongui.cpp:1821 [@810f8ae].
+QString reporterWaveform(const SliceModel* slice)
+{
+    if (!slice || !isRadeDspMode(slice->dspMode())) { return {}; }
+    return isRade2DspMode(slice->dspMode()) ? QStringLiteral("RADEV2") : QStringLiteral("RADEV1");
+}
+} // namespace
+
+// ─── Phase 3P-H Task 4: per-board PA telemetry scaling ─────────────────────
 //
 // The C&C / High-Priority status parsers (P1RadioConnection,
 // P2RadioConnection) emit raw 16-bit ADC counts.  Per-board conversion
@@ -5405,6 +5436,8 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // (SpotSourceHost::setFreedvStationList, from freedv-gui).
     if (m_role == Role::Local) {
         m_spotSourceHost->setFreedvStationList(m_freeDvStationModel.get());
+        connect(m_freeDvReporter.get(), &FreeDVReporterClient::qsyRequestReceived,
+                m_freeDvStationModel.get(), &FreeDVStationModel::qsyRequestReceived);
     }
     // Roundtable plan Task 10 (R-RT-12): Roundtable runs where the radio
     // is (the Core, or a window running its own radio), never in a remote
@@ -5428,19 +5461,47 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // is the operator's reportingEnabled checkbox -- we model that as
     // "reporter has been started", i.e. m_freeDvReporter is connected;
     // the bridge re-checks isConnected() inside shouldEmitPathB_).
+    // The sync-only payload has no frequency or slice ID. Until the
+    // dwell timer has published the new dial, it would identify the
+    // previous frequency. A second receiver may share a dial but use
+    // a different sideband or waveform.
+    const auto listedReceiver = [this]() -> FreeDVRadeReporterBridge::ListedReceiver {
+        const SliceModel* listed = freedvReportedSlice();
+        if (!listed || !isRadeDspMode(listed->dspMode()) || !m_freeDvReporter
+            || m_freedvLastPublishedHz == 0
+            || static_cast<quint64>(listed->frequency()) != m_freedvLastPublishedHz
+            || reporterSideband(listed) != m_freeDvReporter->lastReportedSideband()) {
+            return {};
+        }
+        if (listed->radeReceivePolicy()) {
+            const DSPMode detected = SliceModel::modeFromName(listed->radeDetectedMode());
+            if (!isRadeDspMode(detected)
+                || isRadeUpperDspMode(detected) != isRadeUpperDspMode(listed->dspMode())) {
+                return {};
+            }
+            return {listed->sliceIndex(), isRade2DspMode(detected)
+                ? QStringLiteral("RADEV2") : QStringLiteral("RADEV1")};
+        }
+        return {listed->sliceIndex(), reporterWaveform(listed)};
+    };
     m_radeReporterBridge = std::make_unique<FreeDVRadeReporterBridge>(
-        m_freeDvReporter.get(), m_pskReporter.get(), this);
+        m_freeDvReporter.get(), m_pskReporter.get(), listedReceiver, this);
     m_radeReporterBridge->setReportingEnabled(true);
     // A remote window's RADE status is the Core's, and the Core reports
     // it; the window reporting the same reception again would count it
     // twice.
     if (m_role == Role::Local) {
-        connect(this, &RadioModel::radeSyncChanged,
-                m_radeReporterBridge.get(),
-                &FreeDVRadeReporterBridge::onRadeSyncChanged);
+        connect(this, &RadioModel::radeSyncChanged, m_radeReporterBridge.get(),
+                [this](int id, bool synced) {
+                    const SliceModel* slice = sliceById(id);
+                    m_radeReporterBridge->onRadeSyncChanged(
+                        id, synced && slice);
+                });
         connect(this, &RadioModel::radeSnrChanged,
                 m_radeReporterBridge.get(),
                 &FreeDVRadeReporterBridge::onRadeSnrChanged);
+        connect(this, &RadioModel::sliceRemoved, m_radeReporterBridge.get(),
+                [this](int id) { m_radeReporterBridge->onRadeSyncChanged(id, false); });
     }
     if (m_moxController) {
         connect(m_moxController, &MoxController::moxStateChanged,
@@ -5549,7 +5610,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
                     static_cast<quint64>(listed->frequency());
                 qCInfo(lcDsp) << "FreeDVReporter: pushing initial freq="
                               << freqHz << "Hz";
-                m_freeDvReporter->setFrequency(freqHz);
+                m_freeDvReporter->setFrequency(freqHz, reporterSideband(listed));
 
                 // Phase 3J-1 closeout follow-up (2026-05-12): hide our
                 // station from the dashboard unless we connected while
@@ -5563,17 +5624,14 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
                 // first VFO move would always trigger the fast-path
                 // (delta from 0 -> band freq is huge), bypassing the
                 // dwell on what is usually a deliberate first tune.
+                m_freedvPendingHz = freqHz;
                 m_freedvLastPublishedHz = freqHz;
                 m_freedvWantedHz = freqHz;
                 if (m_freedvFreqDwellTimer) {
                     m_freedvFreqDwellTimer->stop();
                 }
-                const DSPMode m = listed->dspMode();
-                const QString modeStr =
-                    (isRadeDspMode(m) && !isRade2DspMode(m))
-                        ? QStringLiteral("RADEV1")
-                        : QString();
-                m_freeDvReporter->setTransmitting(false, modeStr);
+                m_freeDvReporter->setTransmitting(isTransmitting() && txBoundSlice() == listed,
+                                                    reporterWaveform(listed));
             });
 
     // 3M-1a (Codex review on PR #144): wire RF-Power-slider movements to
@@ -6383,7 +6441,17 @@ void RadioModel::onFreeDvReporterSpotReceived(const DxSpot& spot)
     const QString color = s.value(QStringLiteral("FreeDvSpotColor"),
                                   QStringLiteral("#FF8C00")).toString();
     const int idx = m_spotModel->dedupIndexFor(spot.dxCall, spot.freqMhz);
-    m_spotModel->applySpotStatus(idx, kvsFromSpot(spot, lifetime, color));
+    auto fields = kvsFromSpot(spot, lifetime, color);
+    // Unlike text cluster reports, FreeDV supplies a dial in whole Hz.
+    // Preserve that precision. An empty mode also clears a stale sideband
+    // on an existing spot if an older peer gives no sideband.
+    const QString dial = QString::number(spot.freqMhz, 'f', 6);
+    fields.insert(QStringLiteral("rx_freq"), dial);
+    fields.insert(QStringLiteral("tx_freq"), dial);
+    if (!spot.reportedSideband.isEmpty() || !fields.contains(QStringLiteral("mode"))) {
+        fields.insert(QStringLiteral("mode"), spot.reportedSideband);
+    }
+    m_spotModel->applySpotStatus(idx, fields);
 }
 
 void RadioModel::onPskReporterSpotReceived(const DxSpot& spot)
@@ -6552,6 +6620,21 @@ void RadioModel::applyStationRecordBatch(const RecordBatch& batch)
         if (entries != m_stationRadioEntries) {
             m_stationRadioEntries = entries;
             emit stationRadiosChanged();
+        }
+        return;
+    }
+    if (batch.stream == QLatin1String("freedvQsy")) {
+        // Invitations are transient. Ignore any backlog, including on reconnect.
+        if (!batch.reset && m_freeDvStationModel && batch.upserts.size() == 1) {
+            const QJsonObject& fields = batch.upserts.constFirst().fields;
+            const QString callsign = fields.value(QStringLiteral("callsign")).toString().trimmed();
+            const qint64 hz = fields.value(QStringLiteral("frequencyHz")).toInteger();
+            const QJsonValue message = fields.value(QStringLiteral("message"));
+            if (message.isString() && FreeDVReporterClient::validQsyRequest(callsign, hz, message.toString())) {
+                emit m_freeDvStationModel->qsyRequestReceived(
+                    callsign, static_cast<quint64>(hz), message.toString(),
+                    FreeDVStation::reportedSideband(fields.value(QStringLiteral("sideband")).toString()));
+            }
         }
         return;
     }
@@ -10482,11 +10565,46 @@ void RadioModel::wireTxWorkerRade(TxWorkerThread* worker)
                 worker->setCurrentTxPath(isRade ? TxWorkerThread::TxPath::Rade
                                                 : TxWorkerThread::TxPath::Wdsp);
             });
-    connect(worker, &TxWorkerThread::radeAudioDrained, this, [this]() {
-        if (m_moxController) {
-            m_moxController->onEndOfOverTailDone();
-        }
-    });
+    // moxStateChanged(false) is *after* the hardware teardown. Close
+    // capture on the actual release, before starting the bounded tail.
+    connect(m_moxController, &MoxController::moxChanging, worker,
+            [worker](int, bool, bool on) {
+                if (!on) {
+                    worker->releaseRadeMic();
+                }
+            });
+    // Both signals are queued to the same receiver by the pump. Thus the
+    // last admitted block and converter flush precede the end marker even
+    // when the model thread has not serviced earlier microphone events.
+    connect(worker, &TxWorkerThread::radeMicBlockReady, worker,
+            [this, worker](const QByteArray& pcm, quint64 generation) {
+                if (worker != m_txWorker.get() || generation != worker->radeMicGeneration()
+                    || (!worker->radeMicKeyed() && !worker->radeMicDraining())) {
+                    return;
+                }
+                if (SliceModel* const slice = txBoundSlice()) {
+                    const auto route = m_radeRxRoutes.constFind(slice->sliceIndex());
+                    if (route != m_radeRxRoutes.cend() && route->slice == slice
+                        && route->channel && route->channel == worker->radeMicTarget()) {
+                        route->channel->txEncode(pcm);
+                    }
+                }
+            }, Qt::QueuedConnection);
+    connect(worker, &TxWorkerThread::radeMicFinished, worker,
+            [this, worker](quint64 generation) {
+                if (worker == m_txWorker.get() && generation == worker->radeMicGeneration()
+                    && worker->radeMicDraining() && endOfOverTailActive()
+                    && !queueRadeEndOfOver()) {
+                    m_moxController->abortEndOfOverTail();
+                }
+            }, Qt::QueuedConnection);
+    connect(worker, &TxWorkerThread::radeAudioDrained, worker,
+            [this, worker](quint64 generation) {
+                if (m_moxController && m_txWorker.get() == worker
+                    && worker->radeMicGeneration() == generation) {
+                    m_moxController->onEndOfOverTailDone();
+                }
+            });
 }
 
 #ifdef NEREUS_BUILD_TESTS
@@ -10553,6 +10671,20 @@ bool RadioModel::startRadeEndOfOverTail()
     if (channel == nullptr || !channel->isActive()) {
         return false;
     }
+    // With no admitted mic block the existing synchronous path still
+    // applies. Otherwise the same one-second watchdog covers both drains.
+    return m_txWorker->radeMicDraining() || queueRadeEndOfOver();
+}
+
+bool RadioModel::queueRadeEndOfOver()
+{
+    if (!radeEndOfOverTailPermitted() || !m_wdspEngine) {
+        return false;
+    }
+    RadeChannel* const channel = m_wdspEngine->radeChannel(txBoundSlice()->sliceIndex());
+    if (!channel || channel != m_txWorker->radeMicTarget() || !channel->isActive()) {
+        return false;
+    }
     // The callsign FreeDV Reporter registers with at the Core, and only
     // while the operator's FreeDV reporting is on, as FreeDV does:
     // From freedv-gui src/main.cpp:2643-2653 [@a4ae053]
@@ -10608,13 +10740,19 @@ void RadioModel::finishRadeEndOfOverTailQueue()
                                       Qt::QueuedConnection, Q_ARG(QByteArray, flushed));
         }
     }
-    QMetaObject::invokeMethod(m_txWorker.get(), "armRadeAudioDrainedNotice",
-                              Qt::QueuedConnection);
+    TxWorkerThread* const worker = m_txWorker.get();
+    const quint64 generation = worker->radeMicGeneration();
+    QMetaObject::invokeMethod(worker, [worker, generation]() {
+        if (worker->radeMicGeneration() == generation) {
+            worker->armRadeAudioDrainedNotice();
+        }
+    }, Qt::QueuedConnection);
 }
 
 void RadioModel::dropRadeTxAudio()
 {
     if (m_txWorker) {
+        m_txWorker->setRadeMicKeyed(false);
         QMetaObject::invokeMethod(m_txWorker.get(), "clearRadeAudio",
                                   Qt::QueuedConnection);
     }
@@ -10656,6 +10794,9 @@ void RadioModel::onEndOfOverTailChanged(bool active)
         }
     }
     if (!active) {
+        if (m_txWorker) {
+            m_txWorker->setRadeMicKeyed(false);
+        }
         // The channel encodes the next over again.
         // Review Minor 5: a new key ended it. The end-of-over frame already
         // queued plays out whole ahead of the new over, as FreeDV's does:
@@ -10676,7 +10817,7 @@ void RadioModel::onEndOfOverTailChanged(bool active)
             if (SliceModel* const txSlice = txBoundSlice()) {
                 if (RadeChannel* const channel =
                         m_wdspEngine->radeChannel(txSlice->sliceIndex())) {
-                    if (channel->endOfOverQueued()) {
+                    if (channel->endOfOverQueued() || rekeyed) {
                         channel->dropTxAudio();
                     }
                 }
@@ -11674,6 +11815,7 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
     // R-R3-49 (parity Task 16): whether the Core sends its filter curve,
     // and (trunk merge) whether it says which noise reduction it runs.
     setStationDspInfoVersion(caps.dspInfoVersion);
+    setStationRadeAutoEnabled(caps.radeStatusVersion >= 3);
     // Parity Task 30: whether the Core applies TX Display's settings.
     setStationTxDisplayVersion(caps.txDisplayVersion);
     // Parity Task 33: whether the Core sends its transmit readings.
@@ -11706,6 +11848,19 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
 bool RadioModel::radeV2Enabled() const
 {
     return m_role == Role::Remote ? m_stationRadeV2Enabled : RadeV2Feature::enabled();
+}
+
+bool RadioModel::radeAutoAvailable() const
+{
+    return radeV2Enabled() && (m_role != Role::Remote || m_stationRadeAutoEnabled);
+}
+
+void RadioModel::setStationRadeAutoEnabled(bool enabled)
+{
+    if (m_role == Role::Remote && m_stationRadeAutoEnabled != enabled) {
+        m_stationRadeAutoEnabled = enabled;
+        emit radeV2AvailabilityChanged();
+    }
 }
 
 void RadioModel::setStationRadeV2Enabled(bool enabled)
@@ -12185,7 +12340,9 @@ void RadioModel::reportStationFilterResponse(quint32 commandId, bool accepted,
         it->command = 0;
         it->dirty = false;
         FilterResponse response;
-        if (accepted) {
+        // An edit arrived while the request was in flight. Never flash
+        // those old bins over the new handles while requesting the latest.
+        if (accepted && !again) {
             const auto values = filterResponseFromJson(json);
             if (values && std::isfinite(startHz) && std::isfinite(stepHz)
                 && stepHz > 0.0) {
@@ -19127,6 +19284,9 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
     connect(slice, &SliceModel::dspModeChanged, this, [this]() {
         if (m_role == Role::Local) {
             refreshFreedvReportedFrequency();
+            if (m_freeDvReporter && m_freeDvReporter->isConnected() && !isTransmitting()) {
+                m_freeDvReporter->setTransmitting(false, reporterWaveform(freedvReportedSlice()));
+            }
         }
     });
     connect(slice, &SliceModel::xitEnabledChanged, this, [this, slice]() {
@@ -19923,7 +20083,12 @@ void RadioModel::retireRadeRxRoute(int sliceId, quint64 serial)
     }
     if(m_radeWaveforms){m_radeWaveforms->retireEndpoint(sliceId,WaveformKind::DecodedSpeech);}
     m_waveformRxIdentities.remove(sliceId);
+    const QPointer<SliceModel> retired = it->slice;
     m_radeRxRoutes.erase(it);
+    if (retired) {
+        retired->setRadeVersionHint({});
+        retired->setRadeDetectedMode({});
+    }
     queueRadeRxRoute(sliceId, nullptr);
     if (m_receiveLayoutManaged && m_restoredRadeReceiveOwner == sliceId) {
         // The saved layout names one RADE receiver, the one chosen last. It
@@ -19956,13 +20121,8 @@ void RadioModel::refreshRadeTxSelection(bool keyed)
     }
     if (m_txWorker) {
         m_txWorker->setRadeChannel(txChannel);
-        // A TX worker made again after a reconnect or a recovery has none of
-        // the channels' old connections; the selected one hears it here.
-        if (txChannel != nullptr) {
-            connect(m_txWorker.get(), &TxWorkerThread::radeMicBlockReady,
-                    txChannel, &RadeChannel::txEncode,
-                    Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection));
-        }
+        // One generation-checked connection per worker in wireTxWorkerRade
+        // handles all routes, including a worker replaced on reconnect.
     }
 }
 
@@ -20205,11 +20365,6 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
         channel->setChannelId(sliceId);
         channel->startRxWorker();
         queueRadeRxRoute(sliceId, channel);
-        if (m_txWorker) {
-            connect(m_txWorker.get(), &TxWorkerThread::radeMicBlockReady,
-                    channel, &RadeChannel::txEncode,
-                    Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection));
-        }
         refreshRadeTxSelection(mox());
         return;
     }
@@ -20392,39 +20547,80 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
                 });
     }
 
-    // â”€â”€ Phase 3R K-bench: TX mic-feed plumbing â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    //
-    // TxWorkerThread emits radeMicBlockReady(QByteArray int16 mono 16k)
-    // every pump tick when m_currentTxPath == TxPath::Rade.  Route
-    // that into the channel's txEncode slot.  RadeChannel lives on
-    // the main thread (where this RadioModel does), so Qt's
-    // AutoConnection resolves to QueuedConnection (the worker emits
-    // from its own thread).  Setting the worker's m_radeChannel
-    // pointer makes the TxPath::Rade branch aware of the channel
-    // identity for diagnostic purposes; the actual mic-block transport
-    // is via the queued signal/slot which does its own thread-safe
-    // delivery.
-    //
-    // On unwire (channel destroyed by mode swap), Qt auto-disconnects
-    // the queued signal/slot (sender or receiver QObject destruction
-    // tears down the connection); the worker's m_radeChannel pointer
-    // is separately cleared via a channel->destroyed lambda below so
-    // a stale pointer can't leak into a subsequent TxPath::Rade tick.
-    //
-    // RADE threads (2026-09-30): every RADE channel hears the microphone
-    // blocks, but only the TX slice's encodes them (RadeChannel::
-    // setTxSelected, set by refreshRadeTxSelection), and that one channel is
-    // the worker's m_radeChannel.
-    if (m_txWorker) {
-        connect(m_txWorker.get(), &TxWorkerThread::radeMicBlockReady,
-                channel, &RadeChannel::txEncode,
-                Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection));
-    }
+    // The worker delivers speech to the selected route only. Replacing
+    // that route invalidates microphone blocks already in the event queue.
 
     // Route the slice before any codec callback: the decoder thread starts
     // and the DSP worker begins feeding it. Any number of slices may be
     // routed at once.
     const quint64 routeSerial = installRadeRxRoute(sliceId, channel, slice);
+    // NereusSDR receive advisory. Evidence belongs only to this route,
+    // dial and mode. It never feeds audio, Reporter, a VFO setter or PTT.
+    auto* expiry = new QTimer(channel);
+    expiry->setSingleShot(true);
+    expiry->setInterval(5000);
+    const QPointer<SliceModel> receiver(slice);
+    const auto current = [this, receiver, sliceId, routeSerial] {
+        return receiver && m_radeRxRoutes.value(sliceId).serial == routeSerial;
+    };
+    const auto resetSearch = [this, channel, receiver, expiry, current] {
+        if (!current()) {
+            return;
+        }
+        expiry->stop();
+        const int policy = radeAutoAvailable() ? receiver->radeReceivePolicy() : 0;
+        if (policy || (channel->receiveRevision() & 0xff)) {
+            receiver->setLastRadeRxCallsign({});
+        }
+        channel->setReceivePolicy(policy, policy != 0);
+        receiver->setRadeDetectedMode({});
+        channel->resetVersionSearch(!policy && !isTransmitting() && radeV2Enabled());
+        receiver->setRadeVersionHint({});
+    };
+    connect(slice, &SliceModel::radeReceivePolicyChanged, channel, resetSearch);
+    connect(channel, &RadeChannel::receiveModeDetected, channel,
+            [this, receiver, channel, current](quint32 revision, int version, bool upper) {
+        if (!current() || channel->receiveRevision() != revision || !receiver->radeReceivePolicy()
+            || !radeAutoAvailable() || isTransmitting()) {
+            return;
+        }
+        const DSPMode detected = version == 2 ? (upper ? DSPMode::RADE2_U : DSPMode::RADE2_L)
+                                              : (upper ? DSPMode::RADE_U : DSPMode::RADE_L);
+        receiver->setRadeDetectedMode(version ? SliceModel::modeName(detected) : QString{});
+    });
+    connect(slice, &SliceModel::frequencyChanged, channel, resetSearch);
+    connect(slice, &SliceModel::dspModeChanged, channel, resetSearch);
+    connect(this, &RadioModel::transmittingChanged, channel, resetSearch);
+    connect(this, &RadioModel::radeV2AvailabilityChanged, channel, resetSearch);
+    connect(expiry, &QTimer::timeout, channel, [receiver, current] {
+        if (current()) {
+            receiver->setRadeVersionHint({});
+        }
+    });
+    connect(slice, &SliceModel::radeSyncedChanged, channel, [resetSearch, receiver](bool synced) {
+        if (synced && receiver && !receiver->radeReceivePolicy()) {
+            resetSearch();
+        }
+    });
+    connect(channel, &RadeChannel::alternateVersionFound, channel,
+            [this, receiver, channel, current, expiry](int snr) {
+        if (!current() || receiver->radeReceivePolicy() || receiver->radeSynced() || isTransmitting() || !radeV2Enabled()) {
+            return;
+        }
+        const DSPMode mode = receiver->dspMode();
+        const bool v2 = isRade2DspMode(mode);
+        const bool upper = isRadeUpperDspMode(mode);
+        if (!isRadeDspMode(mode) || v2 != (channel->version() == RadeChannel::Version::V2)
+            || upper != channel->sidebandUpper()) {
+            return;
+        }
+        const DSPMode target = v2 ? (upper ? DSPMode::RADE_U : DSPMode::RADE_L)
+                                  : (upper ? DSPMode::RADE2_U : DSPMode::RADE2_L);
+        expiry->start();
+        receiver->setRadeVersionHint(QStringLiteral("%1|%2|%3").arg(SliceModel::modeName(target))
+            .arg(qRound64(receiver->frequency())).arg(snr));
+    });
+    resetSearch();
     // A closed decoder is no longer locked. Record the drop so the flag and
     // the FreeDV reporter hear it, and so the next decoder's first lock on
     // this slice (RadeChannel starts with m_synced false) is not dropped as
@@ -20456,7 +20652,11 @@ void RadioModel::onRadeTextDecoded(int sliceId, const QString& callsign,
         return;
     }
     const SliceModel* const currentSlice = sliceById(sliceId);
-    if (currentSlice && isRade2DspMode(currentSlice->dspMode())) {
+    const DSPMode received = currentSlice && currentSlice->radeReceivePolicy()
+        ? SliceModel::modeFromName(currentSlice->radeDetectedMode())
+        : (currentSlice ? currentSlice->dspMode() : DSPMode::RADE_U);
+    if (isRade2DspMode(received) || (currentSlice && currentSlice->radeReceivePolicy()
+                                   && !isRadeDspMode(received))) {
         return;  // V2 streaming callsigns are outside this experiment.
     }
     RxDecode decode;
@@ -20511,7 +20711,12 @@ void RadioModel::onRadeTextDecoded(int sliceId, const QString& callsign,
     // decoding this station. freedv-gui's addReceiveRecord truncates
     // SNR to (int) so we do the same. From freedv-gui
     // src/reporting/FreeDVReporter.cpp [@77e793a].
-    if (m_freeDvReporter && m_freeDvReporter->isConnected()) {
+    const SliceModel* listed = freedvReportedSlice();
+    if (m_freeDvReporter && m_freeDvReporter->isConnected() && listed
+        && listed->sliceIndex() == sliceId && isRadeDspMode(listed->dspMode())
+        && isRadeUpperDspMode(received) == isRadeUpperDspMode(listed->dspMode())
+        && static_cast<quint64>(listed->frequency()) == m_freedvLastPublishedHz
+        && reporterSideband(listed) == m_freeDvReporter->lastReportedSideband()) {
         // Wire mode "RADEV1" matches freedv-gui's FREEDV_MODE_RADE string
         // (freedv-gui src/freedv_interface.cpp:63 [@77e793a]).
         m_freeDvReporter->sendRxReport(
@@ -20644,8 +20849,10 @@ void RadioModel::publishFreedvFrequencyDwelled(quint64 hz)
     // honours the dwell once it has crossed the threshold once.
     const quint64 last = m_freedvLastPublishedHz;
     const quint64 delta = (hz > last) ? (hz - last) : (last - hz);
-    if (last == 0 || delta >= kFreedvFreqJumpHz) {
-        m_freeDvReporter->setFrequency(hz);
+    const QString sideband = reporterSideband(freedvReportedSlice());
+    if (last == 0 || delta >= kFreedvFreqJumpHz
+        || sideband != m_freeDvReporter->lastReportedSideband()) {
+        m_freeDvReporter->setFrequency(hz, sideband);
         m_freedvLastPublishedHz = hz;
         if (m_freedvFreqDwellTimer) {
             m_freedvFreqDwellTimer->stop();
@@ -20672,7 +20879,11 @@ void RadioModel::flushFreedvFrequencyDwell()
         || m_freedvPendingHz == m_freedvLastPublishedHz) {
         return;
     }
-    m_freeDvReporter->setFrequency(m_freedvPendingHz);
+    const SliceModel* listed = freedvReportedSlice();
+    if (!listed || static_cast<quint64>(listed->frequency()) != m_freedvPendingHz) {
+        return;
+    }
+    m_freeDvReporter->setFrequency(m_freedvPendingHz, reporterSideband(listed));
     qCInfo(lcDsp) << "FreeDVReporter: dwell-published"
                   << m_freedvPendingHz << "Hz"
                   << "(delta from prior published="
@@ -20714,6 +20925,18 @@ void RadioModel::updateFreedvReporterVisibility()
     // called, so only a change is sent (the client re-asserts its flag at
     // each connect itself).
     if (m_freeDvReporter->isHiddenFromView() == hide) { return; }
+    if (!hide && slice) {
+        // show_self replays the cache immediately. Seed all its fields
+        // from the listed slice first, even during a short tuning dwell.
+        const quint64 hz = static_cast<quint64>(slice->frequency());
+        if (m_freedvFreqDwellTimer) { m_freedvFreqDwellTimer->stop(); }
+        m_freedvPendingHz = hz;
+        m_freedvWantedHz = hz;
+        m_freedvLastPublishedHz = hz;
+        m_freeDvReporter->setFrequency(hz, reporterSideband(slice));
+        m_freeDvReporter->setTransmitting(isTransmitting() && txBoundSlice() == slice,
+                                          reporterWaveform(slice));
+    }
     m_freeDvReporter->setHiddenFromView(hide);
 }
 
@@ -20825,7 +21048,8 @@ void RadioModel::refreshFreedvReportedFrequency()
         return;
     }
     const quint64 hz = static_cast<quint64>(listed->frequency());
-    if (hz == m_freedvWantedHz) {
+    if (hz == m_freedvWantedHz && (!m_freeDvReporter
+        || reporterSideband(listed) == m_freeDvReporter->lastReportedSideband())) {
         return;
     }
     m_freedvWantedHz = hz;
@@ -24537,17 +24761,12 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
                                     || !m_freeDvReporter->isConnected()) {
                                     return;
                                 }
-                                QString mode;
-                                if (const SliceModel* const txSlice =
-                                        txBoundSlice()) {
-                                    const DSPMode m = txSlice->dspMode();
-                                    if (isRadeDspMode(m) && !isRade2DspMode(m)) {
-                                        // freedv-gui FREEDV_MODE_RADE
-                                        // wire string [@77e793a]
-                                        mode = QStringLiteral("RADEV1");
-                                    }
-                                }
-                                m_freeDvReporter->setTransmitting(active, mode);
+                                const SliceModel* listed = freedvReportedSlice();
+                                const SliceModel* tx = txBoundSlice();
+                                // A different slice transmitting must not turn the
+                                // listed operator's receiver into a false TX spot.
+                                m_freeDvReporter->setTransmitting(active && tx && tx == listed,
+                                                                  reporterWaveform(listed));
                             });
                 }
 

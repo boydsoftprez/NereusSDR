@@ -1,5 +1,7 @@
 ﻿// no-port-check: NereusSDR-original atomic layout transactions; no radio/model access.
 // Modification history (NereusSDR):
+//   2026-12-16 - ANAN insets, RX and TX modes, peak hold and face choices.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Per-meter ANAN menu and focused settings.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-05 - On a Blank Canvas, items returned to a hidden container
@@ -28,6 +30,7 @@
 #include "ContainerContentRegistry.h"
 #include "gui/meters/MeterItem.h"
 #include "gui/meters/MeterPoller.h"
+#include "gui/meters/presets/AnanDialOptions.h"
 #include <QJsonArray>
 #include <memory>
 #include <cmath>
@@ -715,8 +718,14 @@ ArrangeResult ContainerArrangeController::setAnanOption(const QString& id, const
     auto& entry = document.containers[source].contents[index];
     if (entry.typeId != "meter.ananMulti") { return failure(tr("Meter changed")); }
     auto properties = entry.config.value("properties").toObject();
-    if (key == "bindingId") {
+    // Instantaneous Signal and Signal Peak read the same source. Save
+    // both the binding and the presentation choice in one transaction.
+    const bool peak = key == "signalPeak";
+    const QString field = peak ? QStringLiteral("bindingId") : key;
+    if (field == "bindingId") {
         const int binding = value.toInt(-1);
+        if (peak && binding != MeterBinding::SignalPeak) { return failure(tr("Unknown peak source")); }
+        properties["signalPeak"] = peak;
         if (binding != MeterBinding::SignalAvg && binding != MeterBinding::SignalPeak
             && binding != MeterBinding::SignalMaxBin) {
             return failure(tr("Unknown signal source"));
@@ -727,20 +736,29 @@ ArrangeResult ContainerArrangeController::setAnanOption(const QString& id, const
             && !variable.isEmpty() && variable != "--DEFAULT--") {
             return failure(tr("Change the MMIO source in Meter settings"));
         }
-        if (entry.context.contains(key)) { entry.context[key] = value; }
+        if (entry.context.contains(field)) { entry.context[field] = value; }
         auto channels = properties.value("channels").toArray();
         if (!channels.isEmpty()) {
             auto signal = channels.first().toObject();
-            signal[key] = value;
+            signal[field] = value;
             channels[0] = signal;
             properties["channels"] = channels;
         }
     } else if (key == "displayGroup") {
         if (value.toInt(-1) < 0 || value.toInt() > 4) { return failure(tr("Unknown TX group")); }
-    } else if ((key != "smoothNeedles" && key != "showReadout") || !value.isBool()) {
+    } else if (key == "txInset") {
+        if (!AnanDial::txChoice(value.toInt(-1))) { return failure(tr("Unknown TX reading")); }
+        properties["showInsets"] = true;
+    } else if (key == "peakDecay") {
+        if (!AnanDial::validDecay(value.toInt())) { return failure(tr("Unknown peak decay")); }
+    } else if (key == "dialTheme") {
+        const int theme = value.toInt(-3);
+        if (!AnanDial::validTheme(theme)) { return failure(tr("Unknown meter face")); }
+    } else if ((key != "smoothNeedles" && key != "showReadout" && key != "showInsets"
+                && key != "rxPeakHold") || !value.isBool()) {
         return failure(tr("Unknown meter option"));
     }
-    properties[key] = value;
+    properties[field] = value;
     entry.config["properties"] = properties;
     return commit(document);
 }

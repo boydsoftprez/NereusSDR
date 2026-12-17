@@ -59,7 +59,7 @@
 #if _WIN32
 #define RADE_EXPORT __declspec(dllimport)
 #else
-#define RADE_EXPORT 
+#define RADE_EXPORT
 #endif // _WIN32
 #endif // IS_BUILDING_RADE_API
 
@@ -72,11 +72,6 @@ typedef struct {
   float imag;
 } RADE_COMP;
 #endif
-
-#include "rade_tx.h"
-#include "rade_rx.h"
-#include "rade_tx_v2.h"
-#include "rade_rx_v2.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -121,19 +116,10 @@ RADE_EXPORT void rade_initialize(void);
 // Should be called when done with RADE.
 RADE_EXPORT void rade_finalize(void);
 
-struct rade {
-    int flags;
-    int auxdata;
-    int bottleneck;
-
-    /* V1 state */
-    rade_tx_state    tx;
-    rade_rx_state    rx;
-
-    /* V2 state */
-    rade_tx_v2_state tx_v2;
-    rade_rx_v2_state rx_v2;
-};
+// The context is opaque: its layout (the transmitter and receiver state)
+// belongs to the library and changes between releases, and isn't part of
+// the API or ABI. Only use it through a pointer from rade_open().
+struct rade;
 
 // note single context only in this version, one context has one Tx, and one Rx
 RADE_EXPORT struct rade *rade_open(char model_file[], int flags);
@@ -181,13 +167,30 @@ RADE_EXPORT float rade_freq_offset(struct rade *r);
 // returns the current SNR estimate (in dB) of the Rx signal ( when rade_sync()!=0 )
 RADE_EXPORT float rade_snrdB_3k_est(struct rade *r);
 
+// V2 only: Tx/Rx sample clock offset (ppm) estimated by the Rx timing loop,
+// positive when the Rx sample clock is faster than the Tx. Updated while
+// rade_sync()!=0, settles ~30 seconds after acquisition, held after sync is
+// lost (e.g. end of over), reset on the next acquisition. V2 tracks offsets
+// up to +/-250 ppm; offsets beyond +/-125 ppm indicate out of spec hardware.
+// Returns 0 for V1.
+RADE_EXPORT float rade_clock_offset_ppm(struct rade *r);
+
+// V2 only: tuning indicator. The V2 receiver can only correct frequency offsets
+// within +/-31.25 Hz; larger offsets (up to about +/-94 Hz) are detected and the
+// receiver will not sync. While this is happening, returns +1 if the received
+// signal is too high in (audio) frequency, -1 if too low, 0 otherwise (no signal,
+// in sync, or not enough evidence yet). Typically available ~1.5 s after the signal
+// appears, and held for ~2 s after the last failed sync attempt. Intended for a
+// "tune up/down" style indicator. Returns 0 for V1.
+RADE_EXPORT int rade_mistune(struct rade *r);
+
 // V2 only: per-symbol receiver diagnostics, valid after each rade_rx() call.
 // Fields mirror rx2.py's diagnostic log (delta_hat/delta_hat_g/freq_offset/
 // gain/snr_est) -- useful for plotting sync/timing/AGC behaviour over a file,
 // e.g. to diagnose a false-sync-then-reacquire event. All fields are 0 for V1.
 struct rade_stats {
     int   sync;          // 0 = idle, 1 = sync
-    float delta_hat;      // IIR-smoothed timing offset (samples)
+    float delta_hat;      // tracked timing offset (samples)
     float delta_hat_g;    // instantaneous timing offset (samples)
     float freq_offset;    // IIR-smoothed frequency offset (Hz)
     float gain;           // AGC gain applied to the current symbol

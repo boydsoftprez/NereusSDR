@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+- **RADE Auto** on desktop listens for V1 and V2 on USB and LSB at the
+  current dial. Choose either receive setting independently. **Match TX**
+  copies a detected mode for your reply. Detection alone leaves transmit
+  unchanged. Remote operation requires an updated Core.
+- **FreeDV** now uses the updated RADE 2.5 speech interface for RADE and
+  RADE2. RADE handles damaged callsign symbols more reliably. RADE2 tracks
+  clock drift to recognize the end of an over. Update the Core to get these
+  changes when operating remotely. RADE2-U and RADE2-L now appear by
+  default on desktop and mobile when the Core supports them. For automatic
+  callsigns at the end of an over, use RADE-U or RADE-L.
+  The Core temporarily bypasses per-slice noise reduction, SNB and ANF
+  before the modem. FreeDV Reporter sends the listed receiver's dial,
+  sideband and waveform. On desktop, double-click a Reporter station in
+  RADE to follow its declared version and sideband. A QSY invitation
+  keeps your version and asks before tuning. Find both USB modes in
+  **Mode** and both LSB modes under **Mode > RADE on LSB**.
+  While the selected decoder is unlocked, an updated Core can suggest
+  the other RADE version on the same sideband. Choose **Try** to switch
+  or **Dismiss** to stay put. The VFO flag shows **NR off** during RADE.
+  Click **A- NNR** to clear saved NNR without changing modes.
+  Choose **Analog** on the RADE panel for an SSB check, then
+  **Return** to restore the original digital dial, mode and filter.
+
 - **Sigi (DH1KLM)** improved tuning audio and Roundtable responsiveness
   ([#896](https://github.com/boydsoftprez/NereusSDR/pull/896)), restored band
   zoom after reconnects and restarts

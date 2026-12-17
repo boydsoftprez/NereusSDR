@@ -14,6 +14,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-02 - levelBarPicture draws the panel and the bar through a
 //                 WidgetDevicePainter: a painter begun on the image drew
 //                 the bar's text grayscale on Linux, where the bar itself
@@ -511,6 +513,7 @@ warren@wpratt.com
 #include "gui/ScopedChildWidget.h"
 #include "gui/styles/RequestedStyleSheet.h"
 #include "gui/widgets/AppIcon.h"
+#include "gui/RadeModeHints.h"
 #include "gui/TuneStepLabel.h"
 #include "DspParamPopup.h"
 #include "GuardedSlider.h"
@@ -1650,9 +1653,12 @@ void VfoWidget::setRoundtableLine(const RoundtableFlagLine& line)
 //   < 5 dB  -> #e0e040 (yellow, marginal copy)
 //   >= 5 dB -> #00ff88 (green, solid copy)
 //   hollow / no SNR -> #505050 (grey)
-static QString radePrefixForCallsign(const QString& callsign)
+QString VfoWidget::radeStatusPrefix() const
 {
-    return callsign.isEmpty() ? QStringLiteral("RADE") : callsign;
+    if (radeAutoActive(m_slice)) {
+        return radeReceiveStatus(m_slice);
+    }
+    return m_lastRadeCallsign.isEmpty() ? QStringLiteral("RADE") : m_lastRadeCallsign;
 }
 
 void VfoWidget::setRadeActive(bool on)
@@ -1675,7 +1681,7 @@ void VfoWidget::setRadeActive(bool on)
     // callsign + (NaN) SNR + (false) sync caches and paints the
     // initial "RADE ○ ---" hollow-circle state.
     if (m_snrLabel) {
-        const QString prefix = radePrefixForCallsign(m_lastRadeCallsign);
+        const QString prefix = radeStatusPrefix();
         // RADE reason: a slice whose decoder is not working reads "off".
         m_snrLabel->setText(
             QString("%1 <font color='#505050'>○</font> %2")
@@ -1698,7 +1704,7 @@ void VfoWidget::setRadeSynced(bool synced)
         // RADE reason: no working decoder, so no sync or SNR to show.
         m_snrLabel->setText(
             QString("%1 <font color='#505050'>○</font> off")
-                .arg(radePrefixForCallsign(m_lastRadeCallsign)));
+                .arg(radeStatusPrefix()));
         return;
     }
     if (!synced) {
@@ -1712,7 +1718,7 @@ void VfoWidget::setRadeSynced(bool synced)
     // state.  When SNR is known, setRadeSnrLabel below has the richer
     // colorized render path.
     if (std::isnan(m_lastRadeSnrDb)) {
-        const QString prefix = radePrefixForCallsign(m_lastRadeCallsign);
+        const QString prefix = radeStatusPrefix();
         const QString color = synced ? QStringLiteral("#00ff88")
                                      : QStringLiteral("#505050");
         const QString glyph = synced ? QStringLiteral("●")
@@ -1749,7 +1755,7 @@ void VfoWidget::setRadeSnrLabel(float snrDb)
     if (!m_radeActive || !m_snrLabel) {
         return;
     }
-    const QString prefix = radePrefixForCallsign(m_lastRadeCallsign);
+    const QString prefix = radeStatusPrefix();
     const QString color = (snrDb < 5.0f) ? QStringLiteral("#e0e040")
                                          : QStringLiteral("#00ff88");
     m_snrLabel->setText(
@@ -2496,6 +2502,13 @@ void VfoWidget::buildDspTab()
                 showRxlPopup(m_rxlToggle->mapToGlobal(pos));
             });
     dspGrid->addWidget(m_rxlToggle, 2, 2);
+    m_radeBypassLabel = new QLabel(tr("NR off"), dspWidget);
+    m_radeBypassLabel->setObjectName(QStringLiteral("radeNoiseBypass"));
+    m_radeBypassLabel->setAlignment(Qt::AlignCenter);
+    m_radeBypassLabel->setStyleSheet(QStringLiteral("color: %1; font-size: 11px;")
+                                        .arg(QLatin1String(NereusSDR::Style::kAmberText)));
+    m_radeBypassLabel->hide();
+    dspGrid->addWidget(m_radeBypassLabel, 2, 3);
 
     // Uniform size for all 9 grid buttons: 64×26 px.
     // User directive: natural button size (not cramped), zero gaps between
@@ -2581,9 +2594,15 @@ void VfoWidget::buildDspTab()
             if (m_updatingFromModel || !m_slice) {
                 return;
             }
+            // During RADE the sole available action is to clear the saved choice.
+            const bool bypass = isRadeDspMode(m_currentMode) || isRadeDspMode(m_slice->dspMode());
+            if (bypass && (m_slice->activeNr() != slot || isListening() || m_slice->isReadOnlyListener())) {
+                onActiveNrChanged(m_slice->activeNr());
+                return;
+            }
             m_lastNrButton = btn;
             m_nrRefusal.clear();
-            const NereusSDR::NrSlot requested = on ? slot : NereusSDR::NrSlot::Off;
+            const NereusSDR::NrSlot requested = on && !bypass ? slot : NereusSDR::NrSlot::Off;
             m_nrClickInFlight = true;
             m_slice->setActiveNr(requested);
             m_nrClickInFlight = false;
@@ -2680,15 +2699,8 @@ void VfoWidget::buildModeTab()
             QStringLiteral("CWU"), QStringLiteral("FM"),
             QStringLiteral("DIGU"), QStringLiteral("DIGL"),
             QStringLiteral("SAM"), QStringLiteral("DSB"),
-            QStringLiteral("DRM"),
-            QStringLiteral("RADE-U"),  // Phase 3R L3, NereusSDR-native upper
-            QStringLiteral("RADE-L"),   // Phase 3R L3, NereusSDR-native lower
-            QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")
+            QStringLiteral("DRM")
         });
-        for (const QString& name : {QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")}) {
-            m_modeCmb->setItemData(m_modeCmb->findText(name),
-                QStringLiteral("Experimental RADE v2 speech mode"), Qt::ToolTipRole);
-        }
         m_modeCmb->setCurrentText(QStringLiteral("USB"));
         refreshRadeV2Modes();
         m_modeCmb->setStyleSheet(
@@ -2699,10 +2711,21 @@ void VfoWidget::buildModeTab()
                             "QComboBox QAbstractItemView { background: #1a2a3a; color: #c8d8e8;"
                             "selection-background-color: #0070c0; }"));
         connect(m_modeCmb, &QComboBox::currentTextChanged,
-                this, [this](const QString& text) {
-            if (!m_updatingFromModel) {
+                this, [this](const QString&) {
+            if (!m_updatingFromModel && m_modeCmb->currentIndex() >= 0) {
+                const QString text = selectedModeKey(m_modeCmb);
+                if (text == kRadeAutoKey) {
+                    if (!isListening()) { selectRadeAuto(m_radioModel, m_slice); }
+                    refreshRadePolicy();
+                    return;
+                }
+                if (radeAutoActive(m_slice) && (isListening() || !canChangeRade(m_radioModel, m_slice))) {
+                    refreshRadePolicy();
+                    return;
+                }
                 DSPMode mode = SliceModel::modeFromName(text);
                 m_currentMode = mode;
+                updateNrAvailability();
                 applyModeVisibility(mode);    // S1.9 — user-driven mode change
                 rebuildFilterButtons(mode);
                 updateTopLine();
@@ -2712,7 +2735,11 @@ void VfoWidget::buildModeTab()
                 }
                 updateSnrVisibility();        // Phase 3R L1 — paint SNR row
                 updateModeTabAccent();        // Phase 3R L3 — purple accent
-                emit modeChanged(mode);
+                if (radeAutoActive(m_slice) && mode == m_slice->dspMode()) {
+                    m_slice->setRadeReceivePolicy(0);
+                } else {
+                    emit modeChanged(mode);
+                }
             }
         });
         modeRow->addWidget(m_modeCmb, 1);  // stretch — combo fills available space
@@ -3199,36 +3226,36 @@ void VfoWidget::refreshRadeV2Modes()
     if (!m_modeCmb) { return; }
     const QSignalBlocker block(m_modeCmb);
     const bool enabled = m_radioModel ? m_radioModel->radeV2Enabled() : RadeV2Feature::enabled();
-    for (const QString& name : {QStringLiteral("RADE2-U"), QStringLiteral("RADE2-L")}) {
-        const int index = m_modeCmb->findText(name);
-        if (enabled && index < 0) {
-            resetItemsBeforeRowChange(m_modeCmb);
-            m_modeCmb->addItem(name);
-            m_modeCmb->setItemData(m_modeCmb->count() - 1,
-                QStringLiteral("Experimental RADE v2 speech mode"), Qt::ToolTipRole);
-        } else if (!enabled && index >= 0) {
-            resetItemsBeforeRowChange(m_modeCmb);
-            m_modeCmb->removeItem(index);
-        }
-    }
+    refreshRadeChoices(m_modeCmb, enabled, m_radioModel && m_radioModel->radeAutoAvailable());
     // A preserved disabled current V2 stays on the mode tab; the picker
     // has no selected fallback and refreshing never emits a mode request.
-    const QString currentName = SliceModel::modeName(m_currentMode);
-    m_modeCmb->setPlaceholderText(currentName);
-    m_modeCmb->setCurrentIndex(m_modeCmb->findText(currentName));
+    refreshRadePolicy();
     if (m_filterBtnContainer && isRade2DspMode(m_currentMode)) { rebuildFilterButtons(m_currentMode); }
+}
+
+void VfoWidget::refreshRadePolicy()
+{
+    if (!m_modeCmb) { return; }
+    const QSignalBlocker block(m_modeCmb);
+    const QString name = SliceModel::modeName(m_currentMode);
+    const bool automatic = isRadeDspMode(m_currentMode) && radeAutoActive(m_slice)
+        && m_radioModel && m_radioModel->radeAutoAvailable();
+    m_modeCmb->setPlaceholderText(name);
+    m_modeCmb->setCurrentIndex(modePickerIndex(m_modeCmb, automatic ? kRadeAutoKey : name));
+    if (m_tabButtons.size() > 2) {
+        m_tabButtons[2]->setText(automatic ? tr("Auto") : name);
+    }
+    if (m_radeActive && m_slice) {
+        setRadeSynced(m_slice->radeSynced());
+    }
 }
 
 void VfoWidget::setMode(DSPMode mode)
 {
     m_updatingFromModel = true;
     m_currentMode = mode;
-    QString name = SliceModel::modeName(mode);
-    m_modeCmb->setPlaceholderText(name);
-    m_modeCmb->setCurrentIndex(m_modeCmb->findText(name));
-    if (m_tabButtons.size() > 2) {
-        m_tabButtons[2]->setText(name);
-    }
+    updateNrAvailability();
+    refreshRadePolicy();
     rebuildFilterButtons(mode);
     applyModeVisibility(mode);    // S1.9 — model-driven mode change
     updateRxlToolTip();
@@ -3582,15 +3609,33 @@ void VfoWidget::setNr2Enabled(bool v)
 void VfoWidget::onActiveNrChanged(NereusSDR::NrSlot slot)
 {
     if (!m_nr1Btn) { return; }  // not yet built
-    QSignalBlocker b1(m_nr1Btn),  b2(m_nr2Btn),  b3(m_nr3Btn), b4(m_nr4Btn);
-    QSignalBlocker b5(m_dfnrBtn), b7(m_mnrBtn), b8(m_nnrBtn);
-    m_nr1Btn->setChecked(slot  == NereusSDR::NrSlot::NR1);
-    m_nr2Btn->setChecked(slot  == NereusSDR::NrSlot::NR2);
-    m_nr3Btn->setChecked(slot  == NereusSDR::NrSlot::NR3);
-    m_nr4Btn->setChecked(slot  == NereusSDR::NrSlot::NR4);
-    m_dfnrBtn->setChecked(slot == NereusSDR::NrSlot::DFNR);
-    m_mnrBtn->setChecked(slot  == NereusSDR::NrSlot::MNR);
-    m_nnrBtn->setChecked(slot  == NereusSDR::NrSlot::NNR);
+    const bool bypass = isRadeDspMode(m_currentMode);
+    const auto paint = [this, bypass, slot](QPushButton* button, NrSlot choice) {
+        const QSignalBlocker block(button);
+        button->setChecked(!bypass && slot == choice);
+        if (button->property("savedNrLabel").isValid()) {
+            button->setText(button->property("savedNrLabel").toString());
+            button->setProperty("savedNrLabel", QVariant());
+        }
+        if (bypass) {
+            const bool canClear = m_slice && slot == choice && !isListening() && !m_slice->isReadOnlyListener();
+            button->setEnabled(canClear);
+            if (canClear) {
+                button->setProperty("savedNrLabel", button->text());
+                button->setText(tr("× %1").arg(button->text()));
+                button->setToolTip(tr("Bypassed during RADE. Click to clear this saved choice so it stays off after RADE."));
+            } else {
+                button->setToolTip(tr("Bypassed during RADE to protect the modem signal. Your settings are saved."));
+            }
+        }
+    };
+    paint(m_nr1Btn, NrSlot::NR1);
+    paint(m_nr2Btn, NrSlot::NR2);
+    paint(m_nr3Btn, NrSlot::NR3);
+    paint(m_nr4Btn, NrSlot::NR4);
+    paint(m_dfnrBtn, NrSlot::DFNR);
+    paint(m_mnrBtn, NrSlot::MNR);
+    paint(m_nnrBtn, NrSlot::NNR);
 }
 
 void VfoWidget::onNnrLimitChanged(int limit)
@@ -3600,9 +3645,11 @@ void VfoWidget::onNnrLimitChanged(int limit)
     // the Core computer, a local one this computer.
     const QString reason = m_slice && limit != 0 ? m_slice->nnrLimitText()
         : m_slice && m_slice->activeNr() == NrSlot::NNR ? m_slice->nnrLoadWarning() : QString();
-    m_nnrLimitIndicator->setVisible(!reason.isEmpty());
+    m_nnrLimitIndicator->setVisible(!isRadeDspMode(m_currentMode) && !reason.isEmpty());
     m_nnrLimitIndicator->setToolTip(reason);
-    m_nnrBtn->setToolTip(reason.isEmpty() ? m_nnrToolTip : reason);
+    if (!isRadeDspMode(m_currentMode)) {
+        m_nnrBtn->setToolTip(reason.isEmpty() ? m_nnrToolTip : reason);
+    }
 }
 
 // Fix wave I3: say why a noise reducer did not turn on, at the button that
@@ -3740,6 +3787,7 @@ void VfoWidget::updateRxlToolTip()
 
 void VfoWidget::setSnbEnabled(bool v)
 {
+    v = v && !isRadeDspMode(m_currentMode);
     if (m_snbToggle && m_snbToggle->isChecked() != v) {
         m_updatingFromModel = true;
         m_snbToggle->setChecked(v);
@@ -4015,10 +4063,14 @@ void VfoWidget::setSlice(SliceModel* slice)
     if (m_slice) {
         disconnect(m_slice, &SliceModel::outputRouteChanged,
                    this, &VfoWidget::setOutputRoute);
+        disconnect(m_slice, &SliceModel::activeNrChanged, this, &VfoWidget::onActiveNrChanged);
+        disconnect(m_slice, &SliceModel::readOnlyListenerChanged, this, &VfoWidget::updateNrAvailability);
         disconnect(m_slice, &SliceModel::nnrLimitChanged,
                    this, &VfoWidget::onNnrLimitChanged);
         disconnect(m_slice, &SliceModel::nnrLoadWarningChanged, this, nullptr);
         disconnect(m_slice, &SliceModel::nrSelectionRefused, this, nullptr);
+        disconnect(m_slice, &SliceModel::radeReceivePolicyChanged, this, &VfoWidget::refreshRadePolicy);
+        disconnect(m_slice, &SliceModel::radeDetectedModeChanged, this, &VfoWidget::refreshRadePolicy);
         disconnect(m_slice, &SliceModel::radeReasonChanged,
                    this, &VfoWidget::setRadeReason);
         disconnect(m_slice, &SliceModel::rxLevelerModeChanged,
@@ -4050,7 +4102,7 @@ void VfoWidget::setSlice(SliceModel* slice)
     if (slice) {
         connect(slice, &SliceModel::activeNrChanged,
                 this, &VfoWidget::onActiveNrChanged);
-        onActiveNrChanged(slice->activeNr());
+        connect(slice, &SliceModel::readOnlyListenerChanged, this, &VfoWidget::updateNrAvailability);
         connect(slice, &SliceModel::nnrLimitChanged,
                 this, &VfoWidget::onNnrLimitChanged, Qt::UniqueConnection);
         connect(slice, &SliceModel::nnrLoadWarningChanged, this,
@@ -4058,6 +4110,7 @@ void VfoWidget::setSlice(SliceModel* slice)
         connect(slice, &SliceModel::nrSelectionRefused,
                 this, &VfoWidget::onNrSelectionRefused);
     }
+    updateNrAvailability();
     onNnrLimitChanged(slice ? slice->nnrLimit() : 0);
 
     // Phase 3R L1: SNR row binding. RadeChannel pushes snrDb via the
@@ -4074,10 +4127,13 @@ void VfoWidget::setSlice(SliceModel* slice)
     // RADE reason: why the slice's RADE decoder is not working, if it is
     // not (the Core's, mirrored, on a remote window).
     if (slice) {
+        connect(slice, &SliceModel::radeReceivePolicyChanged, this, &VfoWidget::refreshRadePolicy);
+        connect(slice, &SliceModel::radeDetectedModeChanged, this, &VfoWidget::refreshRadePolicy);
         connect(slice, &SliceModel::radeReasonChanged,
                 this, &VfoWidget::setRadeReason, Qt::UniqueConnection);
     }
     setRadeReason(slice ? slice->radeReason() : QString());
+    refreshRadePolicy();
 
     if (slice) {
         connect(slice, &SliceModel::rxLevelerModeChanged,
@@ -5527,6 +5583,36 @@ QString VfoWidget::nrCannotRunReason(NereusSDR::NrSlot slot) const
 
 void VfoWidget::updateNrAvailability()
 {
+    const bool bypass = isRadeDspMode(m_currentMode);
+    const QString tip = tr("Bypassed during RADE to protect the modem signal. Your settings are saved.");
+    if (m_radeBypassLabel) {
+        m_radeBypassLabel->setVisible(bypass);
+        m_radeBypassLabel->setToolTip(tip);
+        const QSignalBlocker anf(m_anfToggle);
+        const QSignalBlocker snb(m_snbToggle);
+        m_anfToggle->setChecked(!bypass && m_slice && m_slice->anfEnabled());
+        m_snbToggle->setChecked(!bypass && m_slice && m_slice->snbEnabled());
+        if (bypass) {
+            m_nnrLimitIndicator->hide();
+        }
+    }
+    for (auto* button : {m_nr1Btn, m_nr2Btn, m_nr3Btn, m_nr4Btn, m_nnrBtn,
+                         m_anfToggle, m_snbToggle}) {
+        if (!button) { continue; }
+        if (bypass && !button->property("preRadeTip").isValid()) {
+            button->setProperty("preRadeTip", button->toolTip());
+            button->setEnabled(false);
+            button->setToolTip(tip);
+        } else if (!bypass && button->property("preRadeTip").isValid()) {
+            const QString savedTip = button->property("preRadeTip").toString();
+            button->setToolTip(savedTip);
+            button->setProperty("preRadeTip", QVariant());
+            button->setEnabled(true);
+            if (button == m_nnrBtn) {
+                onNnrLimitChanged(m_slice ? m_slice->nnrLimit() : 0);
+            }
+        }
+    }
     // Shown always; disabled with the plain reason while it cannot run. A
     // slice holding one is turned off by the Core (RadioModel::
     // turnOffDfnrWithoutModel, turnOffNrThatCannotRun).
@@ -5542,11 +5628,12 @@ void VfoWidget::updateNrAvailability()
         if (!f.button) {
             continue;
         }
-        const QString reason = nrCannotRunReason(f.slot);
+        const QString reason = bypass ? tip : nrCannotRunReason(f.slot);
         f.button->setEnabled(reason.isEmpty());
         f.button->setToolTip(reason.isEmpty() ? *f.ownTip : reason);
         f.button->setAccessibleDescription(reason);
     }
+    onActiveNrChanged(m_slice ? m_slice->activeNr() : NrSlot::Off);
 }
 
 void VfoWidget::setRxBypassPermitted(bool permitted, const QString& reason)
@@ -5740,6 +5827,7 @@ void VfoWidget::applySliceAccess()
         holdForListening(control);
     }
     updateTransmitControlAvailability();
+    updateNrAvailability();
     applyAudioBinding();
 
     updateTopLine();

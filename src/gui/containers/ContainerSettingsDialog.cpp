@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-16 - A frequency lock added to a free canvas starts square.
 //                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-06 - Border is off unless chosen, and has a colour button.

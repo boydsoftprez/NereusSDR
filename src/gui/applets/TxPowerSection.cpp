@@ -29,6 +29,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-14 - Avoid repainting blank power and SWR bars on receive.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-25 - The row's parts (SectionParts), which a container copy
 //                 hides and orders from its entry config. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -336,8 +338,10 @@ void TxPowerSection::refreshPowerReadouts(const MainPowerMeter* meter,
     }
     if (!transmitting) {
         m_fwdPowerSmoothedW = 0.0;
-        m_fwdPowerGauge->clearValue();
-        m_swrGauge->clearValue();
+        // clearValue() also requests a new frame. Clear each reading once
+        // on return to receive, even when the 50 ms refresh keeps running.
+        if (m_fwdPowerGauge->hasValue()) { m_fwdPowerGauge->clearValue(); }
+        if (m_swrGauge->hasValue()) { m_swrGauge->clearValue(); }
         m_fwdPowerGauge->setCompactNote({}, {});
         return;
     }

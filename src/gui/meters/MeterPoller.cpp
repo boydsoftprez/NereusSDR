@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-16 - G2e supply fallback for the stock ANAN voltage needle.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-12 - Confirm a radio pair only on the same powerChanged delivery.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - Every data source (MMIO) variable an item reads is polled
@@ -998,7 +1000,11 @@ void MeterPoller::copyCachedReadings(MeterWidget* widget, const QJsonObject& con
         widget->updateMeterValue(b, std::isfinite(value) ? value : kNoMeterReadingDbm);
     }
     const bool sameCachedSession = m_cachedSessionId == (m_sessionIdSource ? m_sessionIdSource() : QString());
-    for (auto it = m_globalReadings.cbegin(); it != m_globalReadings.cend(); ++it) { widget->updateMeterValue(it.key(), remoteReady && sameCachedSession && acceptsGlobalReading(context) ? it.value() : kNoMeterReadingDbm); }
+    const bool deliver = remoteReady && sameCachedSession && acceptsGlobalReading(context);
+    for (auto it = m_globalReadings.cbegin(); it != m_globalReadings.cend(); ++it) {
+        widget->updateMeterValue(it.key(), deliver ? it.value() : kNoMeterReadingDbm,
+                                 deliver && it.key() == MeterBinding::HwVolts ? m_ananSupply : std::nullopt);
+    }
     for (int b = MeterBinding::TxPower; b <= MeterBinding::TxCfcPeak; ++b) {
         widget->setBindingUnavailable(b,globalAvailability(context,b));
         if (!m_globalReadings.contains(b)) { widget->updateMeterValue(b, kNoMeterReadingDbm); }
@@ -1029,17 +1035,19 @@ void MeterPoller::publishContextReading(const QJsonObject& context, int binding,
     }
     emit readingUpdated(context, binding, value);
 }
-void MeterPoller::publishGlobalReading(int binding, double value)
+void MeterPoller::publishGlobalReading(int binding, double value, std::optional<double> ananSupply)
 {
     refreshGlobalSession();
+    if (binding == MeterBinding::HwVolts) { m_ananSupply = ananSupply; }
     m_globalReadings[binding] = value;
     QSet<QByteArray> contexts;
     for (const auto& target : m_targets) {
         if (!target) { continue; }
         const QJsonObject context = m_targetContexts.value(target);
-        const double delivered = acceptsGlobalReading(context) ? value : kNoMeterReadingDbm;
+        const bool accepted = acceptsGlobalReading(context);
+        const double delivered = accepted ? value : kNoMeterReadingDbm;
         target->setBindingUnavailable(binding,globalAvailability(context,binding));
-        target->updateMeterValue(binding, delivered);
+        target->updateMeterValue(binding, delivered, accepted ? ananSupply : std::nullopt);
         if (!contexts.contains(contextKey(context))) { contexts.insert(contextKey(context)); emit readingUpdated(context, binding, delivered); }
     }
     for (auto it = m_knownContexts.cbegin(); it != m_knownContexts.cend(); ++it) {
@@ -1474,7 +1482,10 @@ void MeterPoller::pollHardwareTelemetry()
     const double volts = valueOf(readings.paVolts);
     const double amps = valueOf(readings.paCurrentAmps);
     const double temperature = valueOf(readings.paTemperatureCelsius);
-    publishGlobalReading(MeterBinding::HwVolts, volts);
+    // Use the same G2e source decision as the System tile. HwVolts stays
+    // raw for mapped meters, readingUpdated subscribers and exported data.
+    const auto row = model->paRowVolts();
+    publishGlobalReading(MeterBinding::HwVolts, volts, row.supply ? row.volts : std::nullopt);
     publishGlobalReading(MeterBinding::HwAmps, amps);
     publishGlobalReading(MeterBinding::HwTemperature, temperature);
 }

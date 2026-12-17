@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Separate both sidebands at one dial for automatic RADE RX.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Hand mixed blocks to the display before blanking.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
@@ -126,6 +128,8 @@ class AudioEngine;
 class Resampler;
 class DsrReplay;
 class RadeRxBridge;
+class RadeSidebands;
+class RxChannel;
 struct AudioPriorityToken;   // src/core/audio/RealtimeAudioPriority.h
 
 // RxDspWorker runs the per-receiver I/Q → WDSP → audio processing step
@@ -777,6 +781,10 @@ private:
     // own resamplers so no slice's filter state reaches another's.
     struct RadeRxRoute {
         std::shared_ptr<RadeRxBridge> bridge;
+        std::unique_ptr<RadeSidebands> sidebands;
+        quint32 revision{0};
+        int inputRate{0};
+        double shiftHz{0.0};
         quint32 epoch{0};
         quint32 seq{0};  // this route's block counter
         int fedBlocks{0};  // blocks fed so far, up to the late bound
@@ -790,9 +798,13 @@ private:
         // outSize frames from it, zero-padded when short.
         std::vector<float> play;
     };
+    // Capture the revision before either demodulator runs. Automatic mode
+    // fills the paired scratch here, manual uses the ordinary WDSP audio.
+    int prepareRadeRxBlock(int sliceIdx, const RxChannel& channel,
+                           const float* i, const float* q, int samples);
     // Routes one block of a RADE slice and delivers that slice's audio for
     // the block. Returns false when the slice has no route.
-    bool processRadeRxBlock(int sliceIdx, const float* audio48k, int outSize);
+    bool processRadeRxBlock(int sliceIdx, const float* audio48k, int outSize, int pairedFrames);
     // Sizes the RADE scratch below once, with a route, so the block path
     // never grows it (fix wave: no allocation on the DSP thread's blocks).
     void reserveRadeRxScratch();
@@ -806,7 +818,7 @@ private:
     std::atomic<int>            m_radeRxRouteCount{0};
     // RADE gaps: see setRadeModeSlices.
     std::atomic<quint32>        m_radeModeSlices{0};
-    // Scratch for the (audio, 0) pairs presented to the codec as
+    // Scratch for manual (audio, 0) or automatic (USB, LSB) pairs as
     // interleaved stereo float32 at 24 kHz (RadeChannel::processIq's input
     // convention), and for the speech coming back.
     std::vector<float>          m_radeRxIqScratch;

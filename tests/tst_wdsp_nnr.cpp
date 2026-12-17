@@ -45,6 +45,65 @@ private slots:
         QVERIFY(m_b);
     }
 
+    void radeBypassesOnlyTheModemReceiver()
+    {
+        const DSPMode initial = m_a->mode();
+        QVERIFY(m_a->setActiveNr(NrSlot::NNR));
+        QVERIFY(m_b->setActiveNr(NrSlot::NNR));
+        m_a->setSnbEnabled(true);
+        m_a->setAnfEnabled(true);
+        QVERIFY(m_a->nnrDiagnostics().running);
+        for (DSPMode mode : {DSPMode::RADE_U, DSPMode::RADE_L, DSPMode::RADE2_U, DSPMode::RADE2_L}) {
+            m_a->setMode(mode);
+            QVERIFY(m_a->modemNoiseBypass());
+            QVERIFY(!m_a->nnrDiagnostics().running);
+            QVERIFY(m_b->nnrDiagnostics().running);
+            QCOMPARE(m_a->activeNr(), NrSlot::NNR);
+            QVERIFY(m_a->snbEnabled());
+            QVERIFY(m_a->setActiveNr(NrSlot::MNR));
+            QVERIFY(!m_a->mnrActive());
+            QVERIFY(m_a->setActiveNr(NrSlot::NNR));
+            QVERIFY(!m_a->nnrDiagnostics().running);
+        }
+        m_a->setMode(initial);
+        QVERIFY(m_a->nnrDiagnostics().running);
+        QVERIFY(m_a->snbEnabled());
+        m_a->setMode(DSPMode::RADE2_U);
+        QVERIFY(m_a->setActiveNr(NrSlot::Off));
+        QVERIFY(!m_a->nnrDiagnostics().running);
+        m_a->setMode(initial);
+        QCOMPARE(m_a->activeNr(), NrSlot::Off);
+        QVERIFY(!m_a->nnrDiagnostics().running);
+        QVERIFY(m_b->nnrDiagnostics().running);
+        m_a->setSnbEnabled(false);
+        m_a->setAnfEnabled(false);
+        QVERIFY(m_a->setActiveNr(NrSlot::Off));
+        QVERIFY(m_b->setActiveNr(NrSlot::Off));
+    }
+
+    void radeSnapshotRestoresSnbOnlyAfterLeavingModemMode()
+    {
+        const RxChannelState original = m_a->captureState();
+        m_a->setSnbEnabled(true);
+        QVERIFY(m_a->nb()->snbEnabled());
+        m_a->setMode(DSPMode::RADE2_L);
+        QVERIFY(!m_a->nb()->snbEnabled());
+        const RxChannelState saved = m_a->captureState();
+        QVERIFY(saved.snbEnabled);
+
+        // Start with the other receiver's blanker off, as on a fresh wrapper.
+        const RxChannelState other = m_b->captureState();
+        m_b->setSnbEnabled(false);
+        m_b->applyState(saved);
+        QVERIFY(m_b->snbEnabled());
+        QVERIFY(!m_b->nb()->snbEnabled());
+        m_b->setMode(DSPMode::LSB);
+        QVERIFY(m_b->nb()->snbEnabled());
+        QVERIFY(!m_a->nb()->snbEnabled());
+        m_b->applyState(other);
+        m_a->applyState(original);
+    }
+
     void completeTuningReachesBothRealModelsWhileDisabled()
     {
         const auto state = m_a->nnrDiagnostics();

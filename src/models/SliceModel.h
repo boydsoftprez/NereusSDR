@@ -865,6 +865,12 @@ private:
     // reads it. Outbound, no WRITE. Declared last so every earlier
     // property keeps its wire ordinal.
     Q_PROPERTY(double rxLevelerGainDb READ rxLevelerGainDb NOTIFY rxLevelerGainDbChanged)
+    // Append-only, read-only RADE status 2. Empty while no alternate waveform
+    // is detected. The Core publishes mode key|dial Hz|SNR dB as one update.
+    Q_PROPERTY(QString radeVersionHint READ radeVersionHint NOTIFY radeVersionHintChanged)
+    // RADE status 3. Receive selection is independent of dspMode (the TX mode).
+    Q_PROPERTY(int radeReceivePolicy READ radeReceivePolicy WRITE setRadeReceivePolicy NOTIFY radeReceivePolicyChanged)
+    Q_PROPERTY(QString radeDetectedMode READ radeDetectedMode NOTIFY radeDetectedModeChanged)
 
 public:
     // Receive-layout admission bounds: general receive defaults, not a
@@ -1123,6 +1129,13 @@ public:
     /// Change-only; the slice's RadeChannel is the writer.
     void setRadeSynced(bool synced);
     void setRadeFreqOffsetHz(double hz);
+    QString radeVersionHint() const { return m_radeVersionHint; }
+    void setRadeVersionHint(const QString& hint);
+    // 0 follows dspMode. 1..9 are rows Auto/V1/V2 and columns Auto/USB/LSB.
+    int radeReceivePolicy() const { return m_radeReceivePolicy; }
+    void setRadeReceivePolicy(int policy);
+    QString radeDetectedMode() const { return m_radeDetectedMode; }
+    void setRadeDetectedMode(const QString& mode);
     /// See the radeReason Q_PROPERTY. Change-only; the Core's RadioModel
     /// is the writer (a remote window's, the Core's value as mirrored).
     QString radeReason() const { return m_radeReason; }
@@ -1916,6 +1929,9 @@ signals:
     void radeSyncedChanged(bool synced);
     /// The RADE decoder reported a new frequency offset (Hz).
     void radeFreqOffsetHzChanged(double hz);
+    void radeVersionHintChanged(const QString& hint);
+    void radeReceivePolicyChanged(int policy);
+    void radeDetectedModeChanged(const QString& mode);
     /// Why this RADE slice has no working decoder changed (empty: none).
     void radeReasonChanged(const QString& reason);
     /// The RX meter readings' measurement time moved.
@@ -2125,6 +2141,9 @@ private:
     // radeFreqOffsetHz).
     bool    m_radeSynced{false};
     double  m_radeFreqOffsetHz{0.0};
+    QString m_radeVersionHint;
+    int m_radeReceivePolicy{0};
+    QString m_radeDetectedMode;
     // Why this RADE slice has no working decoder (radeReason).
     QString m_radeReason;
     // When the RX meter readings were measured (meterReadingNs).

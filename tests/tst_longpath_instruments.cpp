@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original checks for the ported Longpath
 // instruments and their container-content registration (workspace preview).
 // Modification history (NereusSDR):
+//   2026-12-14 - Check the first fresh trace after a presentation pause.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14 - Retain detail and smooth pan fallback frames in the dock.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14 - Exercise the filter with a partial pan and interrupted detail.
@@ -567,6 +569,29 @@ private slots:
         pane.setMiniTrace(bins, 14200000, 20000);
         QCOMPARE(pane.traceForTest().size(), 205);
         QCOMPARE(*std::max_element(pane.traceForTest().cbegin(), pane.traceForTest().cend()), -50.0f);
+    }
+
+    void settledMiniTraceWakesOnFirstFreshFrame()
+    {
+        BandwidthFilterPane pane;
+        pane.setVfoFrequency(7180000);
+        pane.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&pane));
+        QVector<float> bins(1024, -110);
+        pane.setMiniTrace(bins, 7180000, 20000);
+        bins[512] = -100;
+        pane.setMiniTrace(bins, 7180000, 20000);
+        QTRY_VERIFY(!pane.movingForTest());
+        const float settled = pane.displayedTraceForTest().at(256);
+        QTest::qWait(40);
+        bins[512] = -50;
+        pane.setMiniTrace(bins, 7180000, 20000);
+        // No event loop turn between delivering the fresh frame and checking.
+        QVERIFY(pane.displayedTraceForTest().at(256) > settled);
+        QVERIFY(pane.displayedTraceForTest().at(256) <= pane.traceForTest().at(256));
+        const auto target = pane.traceForTest();
+        QTRY_VERIFY(!pane.movingForTest());
+        QCOMPARE(pane.displayedTraceForTest(), target);
     }
 
     void detailedTraceMovesWithoutResamplingOrReplaying()

@@ -1,4 +1,6 @@
 // Modification history (NereusSDR):
+//   2026-12-16 - G2e supply fallback for the stock ANAN voltage needle.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-12 - Track the approved workspace text minimum in paint caches.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
@@ -165,7 +167,8 @@ QString selectedEntry() const { return m_selectedEntry; }
 void setBackgroundTransparent(bool on);
     bool legacyEditEnabled() const { return m_legacyEdit; }
 
-    void updateMeterValue(int bindingId, double value);
+    void updateMeterValue(int bindingId, double value,
+                          std::optional<double> ananSupply = std::nullopt);
     // Hold: keep the last readings while no signal is present (the next
     // transmission updates them). Values that mean "no reading" are dropped
     // while it is on; real readings pass through.
@@ -376,6 +379,8 @@ QString m_selectedEntry;
     bool m_itemTxState{false};
 
     // Raw latest values seed new items; delivery still occurs on each poll.
+    void deliverReading(MeterItem* item, int binding, double value);
+    std::optional<double> m_ananSupply;
     QHash<int, double> m_lastBindingValue;
     struct MmioReading { double value; QString reason; MeterItem::BindingSupport support; };
     QHash<QString, MmioReading> m_lastMmioReading;

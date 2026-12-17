@@ -9,8 +9,8 @@
 //
 // Ported from freedv-gui's pipeline, now freedv-backend
 // src/pipeline/ldpc_encode.cpp and src/pipeline/ldpc_decode.cpp
-// [@f02e7e9]. The arithmetic follows upstream line for line, so a
-// NereusSDR station encodes and decodes the same codewords as FreeDV.
+// [@f02e7e9], with decoder storage from [@da56fe3] and numerical
+// guards adapted from src/pipeline/ldpc_code.h [@dd3fe1a].
 //
 // License (upstream):
 //   - freedv-backend (https://github.com/tmiw/freedv-backend) is the
@@ -94,6 +94,42 @@
 //
 //==========================================================================
 //
+// --- From freedv-backend src/pipeline/ldpc_code.h [@dd3fe1a] ---
+//==========================================================================
+// Name:            ldpc_code.h
+//
+// Purpose:         Generic encode/decode of systematic HRA-style LDPC(N, K)
+//                  codewords, parameterized on the parity check matrix.
+// Created:         October 4, 2026
+// Authors:         Mooneer Salem
+//
+// All rights reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions
+// are met:
+//
+// - Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//
+// - Redistributions in binary form must reproduce the above copyright
+// notice, this list of conditions and the following disclaimer in the
+// documentation and/or other materials provided with the distribution.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER
+// OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+// EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+// PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+// PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+// LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+// NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+// SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//
+//==========================================================================
+//
 // =================================================================
 // Modification history (NereusSDR):
 //   2026-09-28  J.J. Boyd / KG4VCF  RADE end-of-over callsigns. Port of
@@ -105,6 +141,9 @@
 //                 share them; (2) calc_likelihood and max_star get
 //                 internal linkage; (3) the symbol type is LdpcComp
 //                 (see RadeLdpc.h). AI tooling: Anthropic Claude Code.
+//   2026-12-13  J.J. Boyd / KG4VCF with OpenAI Codex. Adapted fixed-size
+//                 decoder messages from ldpc_decode.cpp [@da56fe3] and
+//                 numerical guards from ldpc_code.h [@dd3fe1a] to QPSK.
 // =================================================================
 
 #include "core/RadeLdpc.h"
@@ -112,6 +151,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <iterator>
 #include <vector>
 
 #include "core/RadeHra5656.h"
@@ -156,6 +196,16 @@ std::array<uint8_t, 112> ldpc_encode(const std::array<uint8_t, 56>& s)
 
 namespace {
 
+// From freedv-backend src/pipeline/ldpc_decode.cpp:43-53 [@da56fe3].
+// Each nonzero entry contributes one edge to the graph below.
+constexpr int E = [] {
+    int count = 0;
+    for (const auto& row : HRA_56_56)
+        for (const auto bit : row)
+            count += bit != 0;
+    return count;
+}();
+
 // From freedv-backend src/pipeline/ldpc_decode.cpp:43-66 [@f02e7e9]
 // ---- Tanner graph built from H = [H_a | H_b] ----
 struct LDPCGraph {
@@ -177,6 +227,7 @@ struct LDPCGraph {
         for (int i = 0; i < 56; i++)
             for (int j = 0; j < 112; j++)
                 if (HRA_56_56[i][j]) add(i, j);
+        assert(edges.size() == E);
     }
 };
 
@@ -190,10 +241,10 @@ float phi(float x)
 {
     if (x < 1e-10f) return LLR_MAX;
 
-    auto expx = std::exp((double)x);
-    if (expx < 1e-10f) return LLR_MAX;
-
-    return std::log((expx + 1.0f) / (expx - 1.0f));
+    // From freedv-backend src/pipeline/ldpc_code.h:305-314 [@dd3fe1a].
+    // At high confidence exp(x) overflows. The reciprocal stays bounded.
+    const double inverse = std::exp(-static_cast<double>(x));
+    return static_cast<float>(std::log((1.0 + inverse) / (1.0 - inverse)));
 }
 
 // From freedv-backend src/pipeline/ldpc_decode.cpp:179-204 [@f02e7e9]
@@ -232,18 +283,20 @@ LDPCDecodeResult ldpc_decode(const LdpcComp* syms,
                               float           noise_var,
                               int             max_iter)
 {
-    // NereusSDR: upstream's file-scope `static const int E` and
-    // `static std::vector<float> m_vc(E), m_cv(E, 0.0f);` (ldpc_decode.cpp
-    // :81-82) are locals here; every entry is written below before it is
-    // read, as upstream does.
-    const int E = (int)graph.edges.size();
-    std::vector<float> m_vc(E), m_cv(E, 0.0f);
+    // From freedv-backend src/pipeline/ldpc_decode.cpp:104-116 [@da56fe3].
+    // Each RX slice gets private scratch without allocating on every EOO.
+    float m_vc[E], m_cv[E];
 
     if (noise_var < 1e-10f) noise_var = 1e-10f;
 
     // Compute channel LLRs.
     float llr_ch[112];
     ldpc_linear_log_map(syms, amplitudes, noise_var, llr_ch);
+
+    // From freedv-backend src/pipeline/ldpc_code.h:144-159 [@dd3fe1a].
+    // No information would otherwise pass parity as the all-zero word.
+    if (std::all_of(std::begin(llr_ch), std::end(llr_ch), [](float x) { return x == 0; }))
+        return {};
 
     // m_vc[e]: variable-to-check message on edge e
     // m_cv[e]: check-to-variable message on edge e
@@ -360,10 +413,19 @@ void ldpc_linear_log_map(const LdpcComp* syms,
         mean_amp += amplitudes[k];
     }
     mean_amp /= NUM_SYMBOLS;
+    // From freedv-backend src/pipeline/ldpc_code.h:275-294 [@dd3fe1a].
+    if (!(mean_amp > 0) || !(noise_var > 0) || !std::isfinite(mean_amp)) {
+        std::fill_n(llr_out, NUM_SYMBOLS * NUM_BITS_PER_SYMBOL, 0.0f);
+        return;
+    }
     float EsNo = 1.0f / (2.0f * noise_var);
 
     for (int k = 0; k < NUM_SYMBOLS; k++) {
         const float a  = amplitudes[k];
+        if (!std::isfinite(syms[k].real) || !std::isfinite(syms[k].imag)) {
+            llr_out[2*k] = llr_out[2*k + 1] = 0.0f;
+            continue;
+        }
 
         float num[NUM_BITS_PER_SYMBOL];
         float den[NUM_BITS_PER_SYMBOL];

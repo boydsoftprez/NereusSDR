@@ -36,6 +36,11 @@ offsets, RTTY mark and shift, and AGC-T AUTO.
 
 ## Tune by frequency, signal position or step
 
+On the desktop, the receiver smooths small frequency changes to reduce audible
+clicks. When you tune rapidly, the frequency readout follows each step while
+Roundtable briefly hides **Earlier Turns**. The list returns about 200 ms
+after the last step and shows the history for the selected frequency.
+
 For a known frequency, double-click the flag's frequency display, enter an
 explicit value such as `7.260 MHz` or `7260 kHz`, and press **Enter**. Confirm
 the displayed readback. Leaving the entry without submitting it returns to
@@ -73,7 +78,7 @@ covers the band within 92% of the receive sample rate. If the widest supported r
 of the band, the view follows the VFO as it approaches an edge. The band
 buttons and band-stack recalls can still select a different band. Nereus
 remembers B mode separately for each band and panadapter. It restores the
-saved mode when you return to a band or when the receiver is ready after restart. The
+saved mode when you return to a band or when the receiver is ready after reconnecting, including after a restart or model change. The
 footer shows the confirmed sample rate for three seconds when B is
 activated or the receive rate changes. With B off, manual zoom-out keeps the current rate unless you enable
 **View → Use highest sample rate on manual zoom out**. Protocol 1
@@ -188,10 +193,9 @@ zoom. Select a switch, encoder ring, or push switch on the diagram to open its a
 Choose the mode in the RX applet, open the flag's mode tab and select it
 there, or use the **Mode** menu. The current mode name is shown on the flag and
 changes the preset bank. The RX applet and the flag's mode list offer every
-mode except **SPEC**; only the **Mode** menu offers all 14, so choose **SPEC**
-there. When the experimental RADE2 modes are turned on (see
-[chapter 15](15-rade-freedv.md#turn-on-the-experimental-rade2-modes)), each
-list gains **RADE2-U** and **RADE2-L**, and the **Mode** menu offers 16.
+mode except **SPEC**. Choose **SPEC** from the **Mode** menu. Updated Cores
+offer 16 modes by default, including **RADE2-U** and **RADE2-L**. Older Cores
+or those with RADE2 disabled offer 14. See [chapter 15](15-rade-freedv.md#use-the-experimental-rade2-modes).
 
 | Mode family | What to check in NereusSDR |
 | --- | --- |
@@ -203,7 +207,7 @@ list gains **RADE2-U** and **RADE2-L**, and the **Mode** menu offers 16.
 | **DRM** | A mode choice does not itself configure an external digital decoder or audio connection. |
 | **SPEC** | A receive/spectrum mode choice; it cannot be used for transmit. |
 | **RADE-U**, **RADE-L** | Correct sideband and RADE profile/status, using the digital-voice instructions. |
-| **RADE2-U**, **RADE2-L** | Experimental, and shown only after the Core turns them on. Same sideband and status checks as RADE-U and RADE-L; no callsign is decoded. |
+| **RADE2-U**, **RADE2-L** | Experimental, available by default on updated Cores. Same sideband and status checks as RADE-U and RADE-L; no callsign is decoded. |
 
 A mode label describes how the slice demodulates. It does not by itself
 select the transmitter, establish a software audio route or connect a

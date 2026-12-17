@@ -346,7 +346,7 @@ jobs:
           cp resources/icons/NereusSDR.iconset/icon_512x512.png   AppDir/usr/share/icons/hicolor/512x512/apps/nereussdr.png
 
           # The vendored RADE library (third_party/rade/src/CMakeLists.txt
-          # ports radae_nopy at b289102) builds librade.so.0.1 as a SHARED
+          # vendors rade_c at aae32b9) builds librade.so.0.1 as a SHARED
           # target in the CMake build tree with no install() declaration,
           # so the "Install to AppDir" cmake --install step does not copy
           # it into AppDir/usr/lib. linuxdeploy traces NEEDED ELF deps via

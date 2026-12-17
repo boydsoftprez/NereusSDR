@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Separate both sidebands at one dial for automatic RADE RX.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Hand mixed blocks to the display before blanking.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
@@ -181,6 +183,7 @@ warren@wpratt.com
 #include "core/spectrum/SpectrumFeedHold.h"
 #include "core/Resampler.h"
 #include "core/RadeRxWorker.h"
+#include "core/RadeSidebands.h"
 #include "core/audio/RealtimeAudioPriority.h"
 #include "core/platform/ThreadPlacement.h"
 #include "core/recordings/dsr/DsrReplay.h"
@@ -617,7 +620,16 @@ void RxDspWorker::feedExternalDiversityTarget(int samples)
             : nullptr;
     const int outSize = m_outSize.load(std::memory_order_relaxed);
 
-    if (target && m_audioEngine) {
+    // Automatic RADE needs the combined input as well. The ordinary chunk
+    // path owns the single blanking pass and emits sliceProcessed itself.
+    const int targetId = m_externalDiversityRoute.targetSliceId;
+    const auto route = m_radeRxRoutes.find(targetId);
+    const bool autoTarget = target && m_audioEngine && route != m_radeRxRoutes.end()
+        && route->second.bridge->receivePolicy() != 0;
+    if (autoTarget) {
+        processSliceChunk(targetId, m_externalDiversityOutputI.data(),
+                          m_externalDiversityOutputQ.data(), samples, outSize, false);
+    } else if (target && m_audioEngine) {
         const int scratchLen = qMax(samples, outSize);
         if (m_sliceOutI.size() < scratchLen) {
             // Route setup occurs after the target channel exists in
@@ -658,7 +670,7 @@ void RxDspWorker::feedExternalDiversityTarget(int samples)
 
     // The signal is the no-real-channel unit-test seam and the same
     // post-process observation point used by ordinary slice fan-out.
-    if (target || !m_audioEngine) {
+    if (!autoTarget && (target || !m_audioEngine)) {
         emit sliceProcessed(
             m_externalDiversityRoute.targetSliceId, samples);
     }
@@ -789,6 +801,8 @@ void RxDspWorker::setRadeRxRoute(int sliceId,
             RadeRxRoute route;
             route.bridge = std::move(bridge);
             route.epoch = route.bridge->nextEpoch();
+            route.revision = route.bridge->receiveRevision();
+            route.sidebands = std::make_unique<RadeSidebands>();
             // Made here, once per route, not on the block path.
             route.down = std::make_unique<Resampler>(48000.0, 24000.0, kRadeRxMaxBlockFrames);
             route.upL = std::make_unique<Resampler>(24000.0, 48000.0, kRadeRxMaxBlockFrames);
@@ -815,7 +829,7 @@ void RxDspWorker::reserveRadeRxScratch()
             v.resize(floats);
         }
     };
-    m_radeRxIqScratch.reserve(size_t(kRadeRxMaxBlockFrames) * 2);
+    atLeast(m_radeRxIqScratch, size_t(kRadeRxMaxBlockFrames) * 2);
     m_radeRxDueScratch.reserve(size_t(RadeRxBridge::kMaxRecordFrames) * 2);
     m_radeRxLegL.reserve(size_t(RadeRxBridge::kMaxRecordFrames));
     m_radeRxLegR.reserve(size_t(RadeRxBridge::kMaxRecordFrames));
@@ -833,8 +847,43 @@ void RxDspWorker::clearRadeRxRoutes()
     m_radeRxRouteCount.store(0, std::memory_order_release);
 }
 
+int RxDspWorker::prepareRadeRxBlock(int sliceIdx, const RxChannel& channel,
+                                    const float* i, const float* q, int samples)
+{
+    const auto it = m_radeRxRoutes.find(sliceIdx);
+    if (it == m_radeRxRoutes.end()) {
+        return 0;
+    }
+    RadeRxRoute& route = it->second;
+    const quint32 revision = route.bridge->receiveRevision();
+    const bool automatic = (revision & 0xff) != 0;
+    // Use this slice's applied shift (RadioModel::composedShiftHz includes
+    // RIT) and its DDC's rate, independent of the other streams.
+    const bool valid = automatic && channel.isActive() && channel.wdspInputSize() == samples;
+    const int rate = valid ? channel.sampleRate() : 0;
+    const double shift = valid ? channel.notchShiftHz() : 0.0;
+    if (route.revision != revision || route.inputRate != rate || route.shiftHz != shift) {
+        route.revision = revision;
+        route.inputRate = rate;
+        route.shiftHz = shift;
+        route.epoch = route.bridge->nextEpoch();
+        route.seq = 0;
+        route.fedBlocks = 0;
+        route.play.clear();
+        route.down->clear();
+        route.upL->clear();
+        route.upR->clear();
+        route.sidebands->reset(rate, shift);
+    }
+    if (!valid) {
+        return 0;
+    }
+    return route.sidebands->process(i, q, samples, m_radeRxIqScratch.data(),
+                                    RadeRxBridge::kMaxRecordFrames);
+}
+
 bool RxDspWorker::processRadeRxBlock(int sliceIdx, const float* audio48k,
-                                     int outSize)
+                                     int outSize, int pairedFrames)
 {
     auto it = m_radeRxRoutes.find(sliceIdx);
     if (it == m_radeRxRoutes.end() || outSize <= 0) {
@@ -851,10 +900,11 @@ bool RxDspWorker::processRadeRxBlock(int sliceIdx, const float* audio48k,
     // (Fix wave: built in setRadeRxRoute now, with the route.)
     // Downsample WDSP's outI (48 kHz mono real audio)
     // to 24 kHz.
-    const int inFrames = route.down->processInto(audio48k, outSize, m_radeRxDown.data(),
-                                                 int(m_radeRxDown.size()));
+    const bool automatic = (route.revision & 0xff) != 0;
+    const int inFrames = automatic ? pairedFrames
+        : route.down->processInto(audio48k, outSize, m_radeRxDown.data(), int(m_radeRxDown.size()));
     const quint32 seq = route.seq++;
-    if (inFrames > 0) {
+    if (!automatic && inFrames > 0) {
         // Build interleaved stereo float32 with audio in
         // the I (real) leg and zero in the Q (imag) leg
         // at 24 kHz. This matches AetherSDR's
@@ -862,15 +912,15 @@ bool RxDspWorker::processRadeRxBlock(int sliceIdx, const float* audio48k,
         // stereo PCM → average to mono → set imag=0)
         // and freedv-gui's RADEReceiveStep:201 pattern
         // (input short[] → RADE_COMP{re=sample, im=0}).
-        m_radeRxIqScratch.resize(size_t(inFrames) * 2);
         const float* srcAudio = m_radeRxDown.data();
         for (int i = 0; i < inFrames; ++i) {
             m_radeRxIqScratch[size_t(2 * i) + 0] = srcAudio[i];  // real = audio
             m_radeRxIqScratch[size_t(2 * i) + 1] = 0.0f;         // imag = 0
         }
-        if (bridge.pushInput(route.epoch, seq, m_radeRxIqScratch.data(), inFrames)) {
-            RadeRxWorker::wake(bridge);
-        }
+    }
+    if (inFrames > 0 && bridge.pushInput(route.epoch, seq, m_radeRxIqScratch.data(),
+                                         inFrames, route.revision)) {
+        RadeRxWorker::wake(bridge);
     }
 
     // ── Play ────────────────────────────────────────────────────────────
@@ -922,7 +972,9 @@ bool RxDspWorker::processRadeRxBlock(int sliceIdx, const float* audio48k,
                          route.play.begin() + std::ptrdiff_t(route.play.size() - keepMax));
     }
     m_radeRxOutScratch.assign(want, 0.0f);
-    const size_t take = std::min(want, route.play.size());
+    // A policy change during processIq also invalidates already-resampled speech.
+    const size_t take = route.revision == bridge.receiveRevision()
+        ? std::min(want, route.play.size()) : 0;
     std::copy(route.play.begin(), route.play.begin() + std::ptrdiff_t(take),
               m_radeRxOutScratch.begin());
     route.play.erase(route.play.begin(), route.play.begin() + std::ptrdiff_t(take));
@@ -1525,6 +1577,9 @@ bool RxDspWorker::processSliceChunk(int sliceIdx, float* inI, float* inQ,
     QVector<float>& outQ = m_sliceOutQ;
     const bool measureInput = m_audioEngine && m_audioEngine->rxDiagnosticsEnabled();
     float wdspInputPeak = -1.0f;
+    // Both real audio sidebands must be recovered before the single-side
+    // WDSP filter. The existing post-WDSP path below remains the manual one.
+    const int pairedFrames = prepareRadeRxBlock(sliceIdx, *rxCh, inI, inQ, inSize);
     rxCh->processIq(inI, inQ,
                     outI.data(), outQ.data(), inSize, outSize, measureInput ? &wdspInputPeak : nullptr);
     if (measureInput) { m_audioEngine->recordWdspInputPeak(sliceIdx, wdspInputPeak); }
@@ -1555,7 +1610,7 @@ bool RxDspWorker::processSliceChunk(int sliceIdx, float* inI, float* inQ,
     // (processRadeRxBlock), which also delivers the slice's
     // audio for this block.
     const bool routesToRade =
-        processRadeRxBlock(sliceIdx, outI.data(), outSize);
+        processRadeRxBlock(sliceIdx, outI.data(), outSize, pairedFrames);
     // One-shot tracer (off by default; enable with
     // QT_LOGGING_RULES="nereus.dsp.debug=true") to confirm
     // the RADE RX fork is reaching the codec during bench

@@ -87,6 +87,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-14 - Resume the settled display on its first new input.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-14 - Optional RX pane input recording for offline replay.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-14 - Retain detail and smooth pan fallback frames in the dock.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14 - Recover the visible part of a filter when detail stops.
@@ -138,6 +142,7 @@
 #include "gui/styles/WorkspacePreview.h"
 #include "core/RxChannel.h"
 #include "gui/widgets/BandwidthFilterPane.h"
+#include "gui/widgets/LongPathTrace.h"
 
 #include "gui/instruments/InstrumentStyle.h"
 #include "core/LogCategories.h"
@@ -182,6 +187,7 @@ constexpr int kPadBottom = 20;
 // Six leaves room to spare. tst_bandwidth_filter_pane_paint measures the
 // reach and fails if a trace ever changes a row outside the band.
 constexpr int kTraceBandBelow = 6;
+constexpr int kSettleMs = 100;
 
 // NereusSDR: the largest whole pixel ratio the kept ground picture is
 // made for, and the most device pixels it may hold (6 MB at four bytes
@@ -520,13 +526,22 @@ void BandwidthFilterPane::setTrace(const QVector<float>& dbm, double left, doubl
         }
     }
     if (paced) {
+        const bool settled = !m_frameTimer.isActive() && m_stepClock.isValid()
+            && m_lastTrace.isValid() && m_lastTrace.elapsed() >= kSettleMs;
         m_lastTrace.start();
         advanceAverage();
         if (m_displayTrace.size() == m_trace.size() && isVisible()) {
             // Never restart a running timer on input. A batch of new frames
             // replaces the target without postponing the next screen update.
             if (!m_frameTimer.isActive()) {
-                m_stepClock.start();
+                // A settled trace has already waited for a tick. Take the
+                // elapsed step now instead of adding another timer interval
+                // to the input gap. Subsequent frames stay on the same clock.
+                if (settled && m_stepClock.elapsed() >= m_frameTimer.interval()) {
+                    advanceDisplay();
+                } else {
+                    m_stepClock.start();
+                }
                 m_frameTimer.start();
             }
             return;
@@ -555,7 +570,6 @@ void BandwidthFilterPane::advanceDisplay()
 {
     // Time-based motion toward the latest real bins, with a hard stop.
     // A paused feed cannot keep animating or replay an old queue.
-    constexpr int kSettleMs = 100;
     constexpr double kResponseMs = 26.0;
     const qint64 elapsed = m_stepClock.restart();
     if (!isVisible() || m_lastTrace.elapsed() >= kSettleMs
@@ -640,7 +654,13 @@ void BandwidthFilterPane::setMiniTrace(const QVector<float>& bins, double centre
         update();
     }
     m_hasMiniTrace = true;
-    setTrace(bins.mid(first, count));
+    const QVector<float> cropped = bins.mid(first, count);
+    static LongPathTrace::Recorder capture(qEnvironmentVariable("NEREUS_CAPTURE_LONGPATH"));
+    if (capture.active() && !transmit && m_sourceSlice == 0 && isVisible()
+        && !capture.append(m_spanHz, m_low, m_high, cropped)) {
+        qCWarning(lcMeter) << "Could not save LongPath replay capture";
+    }
+    setTrace(cropped);
 }
 
 QString BandwidthFilterPane::traceLabel() const

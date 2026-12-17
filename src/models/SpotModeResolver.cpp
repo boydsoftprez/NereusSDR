@@ -18,8 +18,6 @@
 
 #include "models/SpotModeResolver.h"
 
-#include "models/Band.h"
-#include "models/BandDefaults.h"
 #include "models/SpotModel.h"
 
 #include <QMap>
@@ -134,12 +132,32 @@ QString resolveSpotRadioMode(const QString& explicitMode,
 // slice; a NereusSDR slice takes a DSPMode. See the header.
 std::optional<DSPMode> dspModeForSpot(const SpotData& spot)
 {
-    // A FreeDV spot is RADE, on the sideband of the band's own default:
-    // AetherSDR picks DIGL where the band's default mode is LSB and DIGU
-    // everywhere else (MainWindow_DigitalModes.cpp:340-350 [@1e0718ad]).
-    if (spot.source == QLatin1String("FreeDV")) {
-        const BandSeed seed = BandDefaults::seedFor(bandFromFrequency(spot.rxFreqMhz * 1.0e6));
-        return (seed.valid && seed.mode == DSPMode::LSB) ? DSPMode::RADE_L : DSPMode::RADE_U;
+    // FreeDV uses USB on every band (freedv/freedv-gui USER_MANUAL.md:314
+    // [@810f8ae]). Keep explicit sidebands. Unlike AetherSDR's analog
+    // band rule, this decision does not depend on the dial frequency.
+    const QString mode = spot.mode.trimmed().toUpper();
+    const bool freeDv = spot.source == QLatin1String("FreeDV");
+    if (freeDv || mode.startsWith(QLatin1String("RADE"))) {
+        // Reporter puts its waveform first, then an optional grid
+        // (FreeDVReporterClient.cpp:977,1054). Never scan arbitrary prose.
+        // RADEV1/RADEV2: freedv/freedv-gui src/freedv_interface.cpp:48-51 [@810f8ae].
+        const bool explicitLower = mode == QLatin1String("LSB") || mode == QLatin1String("DIGL");
+        const bool explicitUpper = mode == QLatin1String("USB") || mode == QLatin1String("DIGU");
+        const QString waveform = freeDv && (mode.isEmpty() || explicitLower || explicitUpper)
+            ? spot.comment.section(QLatin1Char(' '), 0, 0, QString::SectionSkipEmpty).toUpper()
+            : mode;
+        const bool v2 = waveform == QLatin1String("RADE2") || waveform == QLatin1String("RADEV2")
+            || waveform == QLatin1String("RADE2-U") || waveform == QLatin1String("RADE2-L");
+        const bool reportedLower = waveform == QLatin1String("RADE-L") || waveform == QLatin1String("RADE2-L")
+            || waveform == QLatin1String("LSB") || waveform == QLatin1String("DIGL");
+        const bool lower = explicitLower || (!explicitUpper && reportedLower);
+        if (v2) {
+            return lower ? DSPMode::RADE2_L : DSPMode::RADE2_U;
+        }
+        if (freeDv || waveform == QLatin1String("RADE") || waveform == QLatin1String("RADEV1")
+            || waveform == QLatin1String("RADE-U") || waveform == QLatin1String("RADE-L")) {
+            return lower ? DSPMode::RADE_L : DSPMode::RADE_U;
+        }
     }
     const QString radioMode = resolveSpotRadioMode(spot.mode, spot.comment, spot.rxFreqMhz);
     const bool upper = spot.rxFreqMhz >= 10.0;

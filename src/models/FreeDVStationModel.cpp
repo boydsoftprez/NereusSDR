@@ -22,6 +22,8 @@
 // copyright the freedv-gui contributors / FreeDV project).
 //
 // Modification history (NereusSDR)
+//   2026-12-17 - Carry each station's reported sideband with its dial.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-03  J.J. Boyd / KG4VCF  Keep UTC handling compatible with Qt 6.4.
 //                                    AI tooling: OpenAI Codex.
 //   2026-05-11  J.J. Boyd / KG4VCF  Phase 3J-2 Task D3. Initial create.
@@ -261,6 +263,9 @@ QJsonObject FreeDVStationModel::recordFields(const FreeDVStation& info,
         {QStringLiteral("messageChangedAtMs"), static_cast<double>(messageChangedAtMs)},
         {QStringLiteral("lastRxUtc"), utcText(info.lastRxDate)},
     };
+    if (!info.sideband.isEmpty()) {
+        fields.insert(QStringLiteral("sideband"), info.sideband);
+    }
     // stationFreedvVersion 2 (R-IOS-26): the station's band, as the desktop's
     // band filter finds it for this frequency (Band::bandFromFrequency),
     // numbered as the spots record numbers its band. None while the
@@ -285,6 +290,7 @@ FreeDVStation FreeDVStationModel::stationFromRecord(const QString& sid, const QJ
     const double hz = fields.value(QStringLiteral("frequencyHz")).toDouble();
     info.frequencyHz = hz > 0.0 ? static_cast<quint64>(std::llround(hz)) : 0;
     info.txMode = fields.value(QStringLiteral("txMode")).toString();
+    info.sideband = FreeDVStation::reportedSideband(fields.value(QStringLiteral("sideband")).toString());
     info.status = fields.value(QStringLiteral("status")).toString();
     info.rxOnly = info.status == QStringLiteral("RX Only");
     info.userMessage = fields.value(QStringLiteral("userMessage")).toString();
