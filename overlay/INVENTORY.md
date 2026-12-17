@@ -66,6 +66,20 @@ history. This inventory is the feature map used by the overlay.
 | Intel P-cores only | `src/core/platform/HybridCpu.*`, `GeneralOptionsPage.*` | Keeps Nereus and audio threads on P-cores |
 | CPU row cycler | `MainWindow`, `SystemTile` | CPU/Core row source and warning colour |
 
+### Anvelina Pro 3 DX open collector outputs (DX OUT 7–10)
+
+| Item | Where | Notes |
+|---|---|---|
+| Anvelina DX Outputs group | `src/gui/setup/hardware/OcOutputsTab.cpp/.h` (`buildDxGroup`, `applyDxVisibility`, `applyDxRunning`), `HardwarePage.cpp` (`setDxOutputsAvailable`) | Settings → Hardware Config → **OC Outputs**: **DX OUT 7..10** checkboxes, name fields, **All on** / **All off**; shown only when the radio model is `HPSDRModel::ANVELINAPRO3`; disabled with a note while stopped; remote gate (`radioHardwareVersion` 14). Group `0011` |
+| DX output model / persistence | `src/core/AnvelinaDxOutputs.cpp/.h`, `src/models/RadioModel.cpp` (`ocDx` reload), `src/core/RadioConnection.h` (`setOcExtrasByte`), `src/core/session/StationServer.cpp` | Per-radio state at `hardware/<mac>/oc/dx/out<7..10>/{enabled,label}`; `wireByte()` masked with `kDxWireMask` (`0x1E`, bits 1..4) |
+| Protocol 2 wire byte | `src/core/codec/P2CodecOrionMkII.cpp` (`buf[1397]`), `src/core/P2RadioConnection.cpp`, `src/core/codec/CodecContext.h` (`ocExtrasByte`, `kDxWireMask`) | Port 1027 high-priority C&C byte 1397: bit 1 = USEROUT7 … bit 4 = USEROUT10; bits 7:5 sent as 0; only for `ANVELINAPRO3`. Group `0009` |
+| Protocol 1 wire byte | `src/core/codec/P1CodecAnvelinaPro3.cpp` (bank 17 C1) | Bank 17 carries the same mask on Anvelina Pro 3 (follows the P2 spec by analogy). Group `0009` |
+| Tests | `tests/tst_anvelina_dx_outputs.cpp`, `tests/tst_oc_outputs_dx_group.cpp`, `tests/tst_p2_band_outputs_push.cpp`, `tests/tst_p1_codec_anvelina_pro3.cpp`, `tests/tst_remote_hl2_io.cpp` | Model, UI gating, wire byte, remote Core reload. Group `0012` |
+
+**Credit:** the Anvelina Pro 3 extended open collector capability and the
+*Specification: Open_Collector_Anvelina_DX for Thetis* (2026-05-21) were
+designed and built by **Yury (EU2AV)** and **Aivars (Anvelina Pro 3)**.
+
 ### Audio, EQ/CFC and TX behaviour
 
 | Item | Where | Notes |

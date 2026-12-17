@@ -65,6 +65,30 @@ All WD5Y 2026.12.14 additions remain unchanged:
 - **RX stage guards keep polling while the RX applet is hidden** behind a tab
   or hidden container (`m_rxEqBadgeRow->isHidden()`).
 
+### Anvelina Pro 3 DX open collector outputs (DX OUT 7–10)
+
+Settings → Hardware Config → **OC Outputs** carries the **Anvelina DX Outputs**
+group directly under **User Dig Out**. It is shown only when the radio's
+profile/model is **Anvelina Pro 3** — no other model has this extended open
+collector capability. The capability and its specification were designed and
+built by **Yury (EU2AV)** and **Aivars (Anvelina Pro 3)**:
+*Specification: Open_Collector_Anvelina_DX for Thetis* (Yuri EU2AV,
+2026-05-21).
+
+- **DX OUT 7 … DX OUT 10** switch USEROUT7 … USEROUT10: Protocol 2
+  high-priority port 1027 byte 1397 bits 1..4 (mask `0x1E`; bits 7:5 are
+  transmitted as 0, bit 0 reserved), and Protocol 1 bank 17 C1 by analogy.
+- The gateware drives the pins only while the radio runs (`run` = 1), so the
+  boxes and **All on** / **All off** are disabled with a note while the radio
+  is stopped; saved choices come back when it runs.
+- Each output has an operator name field, saved with its on/off state per
+  radio under `hardware/<mac>/oc/dx/out<7..10>/{enabled,label}`.
+- A remote window's group follows the Core (`ocDx` reload,
+  `radioHardwareVersion` 14).
+- The feature is carried in overlay groups `0009` (core model/codecs),
+  `0011` (OC Outputs tab) and `0012` (tests), and is guarded by
+  `overlay/verify.ps1`.
+
 ### EQ / CFC waveform enable toggle and persistence
 
 The WD5Y **Show audio** waveform/spectrum toggle is kept in all three audio

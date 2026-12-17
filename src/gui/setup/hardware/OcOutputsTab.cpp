@@ -49,6 +49,10 @@
 //                keystroke; setDxOutputsAvailable gates the group in a
 //                remote window at radioHardwareVersion 14 (J.J. Boyd
 //                KG4VCF, AI-assisted: Claude Code).
+//   2026-12-17 - Document the Anvelina Pro 3 DX Outputs group credit:
+//                designed and built by Yury (EU2AV) and Aivars (Anvelina
+//                Pro 3); specification "Open_Collector_Anvelina_DX for
+//                Thetis" (Yuri EU2AV, 2026-05-21).
 // =================================================================
 
 //=================================================================

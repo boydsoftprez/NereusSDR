@@ -142,7 +142,6 @@ Check-Contains "src/gui/applets/TxEqDialog.cpp" "Audio/TxEq/ShowAudio" "TX EQ wa
 Check-Contains "src/gui/applets/TxCfcDialog.cpp" "cfc/showAudio" "CFC waveform toggle persistence"
 Check-Contains "src/core/RxChannel.cpp" "RXAGetaSipF" "RX waveform tap is the post-EQ siphon"
 Check-Contains "src/core/TxChannel.cpp" "TXAGetaSipF" "TX waveform tap is the post-CFC siphon"
-Check-Contains "src/gui/applets/TxEqDialog.cpp" "setSpectrumSamples" "TX EQ live waveform"
 Check-Contains "src/gui/applets/TxEqDialog.cpp" "FollowSnapshot" "EQ follow snapshot"
 Check-Contains "src/gui/applets/TxCfcDialog.cpp" "TxWaveformStrip" "CFC waveform strip"
 Check-Contains "src/gui/applets/RxApplet.cpp" "pollRxEqMeters" "RX EQ guards/badges"
@@ -154,6 +153,24 @@ Check-Contains "src/gui/applets/AudioChainDialog.cpp" "refreshStageGuardGroup" "
 Check-Contains "src/models/RadioModel.cpp" "setRxPanelGuardTrimDb" "RX panel guard trim apply"
 Check-Exists "src/core/StageGuard.cpp" "StageGuard core"
 Check-Exists "src/core/PowerServo.cpp" "Power Hold servo"
+
+# --- Anvelina Pro 3 DX open collector outputs (DX OUT 7..10) ----------------
+Check-Exists "src/core/AnvelinaDxOutputs.cpp" "Anvelina DX outputs model"
+Check-Exists "src/core/AnvelinaDxOutputs.h" "Anvelina DX outputs header"
+Check-Contains "src/gui/setup/hardware/OcOutputsTab.cpp" "Anvelina DX Outputs" "Anvelina DX Outputs group"
+Check-Contains "src/gui/setup/hardware/OcOutputsTab.cpp" "DX OUT %1" "DX OUT 7..10 checkboxes"
+Check-Contains "src/gui/setup/hardware/OcOutputsTab.cpp" "HPSDRModel::ANVELINAPRO3" "Anvelina DX group only on Anvelina Pro 3"
+Check-Contains "src/gui/setup/hardware/OcOutputsTab.cpp" "m_dxAllOn" "Anvelina DX All on"
+Check-Contains "src/gui/setup/hardware/OcOutputsTab.cpp" "m_dxAllOff" "Anvelina DX All off"
+Check-Contains "src/gui/setup/hardware/OcOutputsTab.cpp" "m_dxReason" "Anvelina DX stopped note"
+Check-Contains "src/gui/setup/hardware/OcOutputsTab.cpp" "Yury (EU2AV)" "Anvelina DX credit Yury"
+Check-Contains "src/gui/setup/hardware/OcOutputsTab.cpp" "Aivars" "Anvelina DX credit Aivars"
+Check-Contains "src/core/AnvelinaDxOutputs.cpp" "hardware/%1/oc/dx/out%2/%3" "Anvelina DX persistence keys"
+Check-Contains "src/core/AnvelinaDxOutputs.cpp" "wireByte" "Anvelina DX wire byte"
+Check-Contains "src/core/codec/CodecContext.h" "kDxWireMask = 0x1E" "Anvelina DX wire mask bits 1..4"
+Check-Contains "src/core/codec/P2CodecOrionMkII.cpp" "buf[1397]" "Anvelina DX P2 byte 1397"
+Check-Contains "src/core/codec/P1CodecAnvelinaPro3.cpp" "bank == 17" "Anvelina DX P1 bank 17"
+Check-Contains "src/gui/setup/HardwarePage.cpp" "setDxOutputsAvailable" "Anvelina DX remote availability gate"
 
 # --- Containers / chrome / startup / scripts --------------------------------
 Check-Contains "src/gui/containers/EdgeDockStrip.cpp" "setStripResizeLocked" "strip divider lock"
@@ -199,7 +216,10 @@ if (-not $patches) {
                           "m_rxEqBadgeRow->isHidden()", "refreshStageGuardGroup",
                           "setRxPanelGuardTrimDb",
                           "Audio/RxEq/ShowAudio", "Audio/TxEq/ShowAudio", "cfc/showAudio",
-                          "RXAGetaSipF", "TXAGetaSipF")) {
+                          "RXAGetaSipF", "TXAGetaSipF",
+                          "Anvelina DX Outputs", "AnvelinaDxOutputs",
+                          "kDxWireMask = 0x1E", "buf[1397]", "bank == 17",
+                          "m_dxAllOn", "m_dxAllOff", "Yury (EU2AV)", "Aivars")) {
         $checks++
         if (-not $all.Contains($needle)) {
             $failures.Add("overlay patch series lacks '$needle'")

@@ -2,6 +2,8 @@
 // src/core/AnvelinaDxOutputs.cpp  (NereusSDR)
 // =================================================================
 //
+// The Anvelina PRO3 DX open collector outputs and their specification were
+// designed and built by Yury (EU2AV) and Aivars (Anvelina Pro 3).
 // Independently implemented from "Specification: Open_Collector_Anvelina_DX
 // for Thetis" (Yuri EU2AV, 2026-05-21) and the Anvelina PRO3 gateware
 // (n1gp-Anvelina_PROIII Orion.v:920-923 [@8e86a61]).
@@ -12,6 +14,8 @@
 //   2026-10-26 - Created: DX OUT 7..10 state, names and wire byte, per MAC
 //                under hardware/<mac>/oc/dx/ (J.J. Boyd KG4VCF,
 //                AI-assisted: Claude Code).
+//   2026-12-17 - Record the Anvelina Pro 3 DX capability credit: designed
+//                and built by Yury (EU2AV) and Aivars (Anvelina Pro 3).
 // =================================================================
 
 #include "AnvelinaDxOutputs.h"

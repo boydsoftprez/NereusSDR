@@ -40,6 +40,18 @@ The Thetis work is older still, starting 2023-01-14.
   persisted settings (`Audio/RxEq/ShowAudio`, `Audio/TxEq/ShowAudio`,
   `cfc/showAudio`). The waveform taps read the post-EQ RX siphon and
   post-CFC TX siphon (`RXAGetaSipF` / `TXAGetaSipF`).
+- **Anvelina Pro 3 DX open collector outputs (DX OUT 7..10)** in Settings ->
+  Hardware Config -> **OC Outputs**: shown only for the **Anvelina Pro 3**
+  radio profile (no other model has this extended OC capability). The DX
+  capability was designed and built by **Yury (EU2AV)** and **Aivars
+  (Anvelina Pro 3)**; specification "Open_Collector_Anvelina_DX for Thetis"
+  (Yuri EU2AV, 2026-05-21). The four outputs switch USEROUT7..USEROUT10 via
+  Protocol 2 high-priority byte 1397 bits 1..4 (mask `0x1E`; bits 7:5 sent as
+  0) and Protocol 1 bank 17 C1 by analogy; each has a saved name, **All on**
+  / **All off**, per-radio persistence at
+  `hardware/<mac>/oc/dx/out<7..10>/{enabled,label}`, and is disabled while
+  the radio is stopped (gateware holds USEROUTx = run ? bit : 0). The overlay
+  patch series and `overlay/verify.ps1` guard the feature.
 - Version, MSI defaults (1.12.17.0), title, docs and overlay patch series
   move to `2026.12.17-wd5y`; see `RELEASE-2026.12.17-wd5y.md`.
 
