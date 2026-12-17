@@ -1,8 +1,8 @@
-# WD5Y Nereus overlay inventory — day one to 2026.12.13
+# WD5Y Nereus overlay inventory — day one to 2026.12.17
 
 This is the human-readable inventory of every WD5Y addition carried by the
-2026.12.13 WD5Y Nereus overlay. The code is unchanged from the final
-2026.12.11 tree; this document adds the map that was missing.
+2026.12.17 WD5Y Nereus overlay. It carries every item from the 2026.12.13
+overlay plus the 2026.12.14 and 2026.12.17 additions listed below.
 
 ## Eras and dates
 
@@ -18,6 +18,15 @@ history. This inventory is the feature map used by the overlay.
 
 ## Release timeline
 
+- **2026.12.17-wd5y** — merges `upstream/main` `933f7c3ae` and
+  `codex/bench-20261213-spots-roundtable` `802704d79` into the 2026.12.14
+  WD5Y tree. Keeps every WD5Y addition (per-item text fit, width anchor,
+  WaveNode items dialog, temperature twin placement, RX guard hidden polling,
+  EQ/CFC waveform toggle persistence and post-EQ/post-CFC taps).
+- **2026.12.14-wd5y** — upstream `codex/bench-20261213-spots-roundtable`
+  `e58b5d6f8`; WaveNode independent item sizing, width anchor for strip
+  pallets and horizontal groups, WaveNode add/delete items dialog, Celsius/
+  Fahrenheit temperature twin placement and size, RX guard polling fix.
 - **2026.12.11-wd5y** — merged upstream `9cf603d51`; keeps every 12.8 change;
   final native WaveNode/HF-Auto panels, helper runtime, Output Spectrum,
   AmpView, stage badges, VFO work, CPU/GPU usage, and the 12.11 MSI/docs.
@@ -67,6 +76,7 @@ history. This inventory is the feature map used by the overlay.
 | Power Hold | `src/core/PowerServo.*`, `RadioModel.*`, `TxApplet.*`, `AudioToolsDialog.*` | Slow post-chain trim holding RF Power; radio/WaveNode sensor choice |
 | Audio guards | `AudioToolsDialog.*`, `AudioTools.*` | Temporary trims, reset, per-stage guard readings |
 | EQ waveform overlay | `TxEqDialog.*`, `ParametricEqWidget.*` | Live time-domain display, floor, hold, saved display settings |
+| Waveform toggle persistence | `RxEqDialog.*`, `TxEqDialog.*`, `TxCfcDialog.*` | **Show audio** checkbox restored from `Audio/RxEq/ShowAudio`, `Audio/TxEq/ShowAudio`, `cfc/showAudio` and saved on every toggle; waveform tap reads the post-EQ/post-CFC siphon |
 | CFC waveform and follow | `TxCfcDialog.*` | Time-domain strip, spectrum, follow edges, `cfc/*` settings |
 | Limit slider | `src/gui/widgets/LimitSlider.*`, `TxPowerSection.*` | Right-drag RF/tune power limit |
 | Pulsed tune (P-TU) | `TxKeyingSection.*`, `TxApplet.*`, `RadioModel.*` | Protection-aware pulsed tune |

@@ -1,8 +1,9 @@
-# WD5Y Nereus overlay groups (2026.12.14)
+# WD5Y Nereus overlay groups (2026.12.17)
 
-Base anchor: upstream `e58b5d6f8` (2026-12-11).
-WD5Y source: final 2026.12.11 tree (`c64ac896b`) plus the 12.13 version and
-documentation commit.
+Base anchor: upstream `9cf603d51`.
+WD5Y source: WD5Y 2026.12.14 (`2d3556d01`) plus the 2026.12.17 upstream merges
+(`main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `802704d79`) and
+the 2026.12.17 version/documentation commit.
 Every changed file belongs to exactly one group; the series applies in order.
 
 | Group | Feature | Patch | Files | Original era / release |
@@ -96,7 +97,14 @@ Every changed file belongs to exactly one group; the series applies in order.
   their 120 px floors do not fit.
 
 - 0001 also carries the MSI documentation staging (`build-msi.ps1`), the
-  release notes and the version bump to 2026.12.14.
+  release notes and the version bump to 2026.12.17.
+- **EQ / CFC waveform toggle persistence:** the **Show audio** checkbox is in
+  `RxEqDialog.*`, `TxEqDialog.*`, `TxCfcDialog.*` and `ParametricEqWidget.*`
+  (group `0007`). Its state is saved under `Audio/RxEq/ShowAudio`,
+  `Audio/TxEq/ShowAudio` and `cfc/showAudio`, restored when each dialog is
+  built, and drives the live waveform/spectrum timer. The waveform is read
+  from the post-EQ RX siphon (`RXAGetaSipF` in `RxChannel.*`) and post-CFC TX
+  siphon (`TXAGetaSipF` in `TxChannel.*`), both in group `0007`.
 - 0003 and 0004 are the two native helper panels; they can be applied alone to
   add just those pallets.
 - 0009 is large because `RadioModel`, `AudioEngine` and `TxChannel` carry many

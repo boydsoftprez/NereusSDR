@@ -1,14 +1,17 @@
-# WD5Y Nereus overlay — 2026.12.14
+# WD5Y Nereus overlay — 2026.12.17
 
 This folder is the complete **WD5Y Nereus overlay**: the WD5Y delta organised
 as an ordered patch series against a clean upstream NereusSDR checkout. It is
-the same code as the final WD5Y 2026.12.11 tree, re-versioned to 2026.12.14 and
-split into feature groups so it can be replayed onto a future upstream pull.
+the WD5Y 2026.12.17 tree (2026.12.14 WD5Y additions plus the 2026.12.13/16
+upstream merges) split into feature groups so it can be replayed onto a future
+upstream pull.
 
 ## Terms
 
 - **WD5Y Nereus overlay** — the whole WD5Y delta on top of upstream NereusSDR.
-- **Overlay base** — the upstream commit the overlay applies to (`e58b5d6f8`).
+- **Overlay base** — the upstream commit the overlay applies to (`9cf603d51`).
+  The 2026.12.17 tree additionally carries upstream `main` at `933f7c3ae` and
+  `codex/bench-20261213-spots-roundtable` at `802704d79`.
 - **Overlay group** — one patch in the series (a feature area).
 - **Overlay tree** — the WD5Y tree produced by applying the overlay.
 
@@ -16,11 +19,12 @@ split into feature groups so it can be replayed onto a future upstream pull.
 
 | Item | Value |
 |---|---|
-| Upstream anchor | `e58b5d6f8` (boydsoftprez/NereusSDR, 2026-12-11) |
-| WD5Y source | `c64ac896b` (final 2026.12.11-wd5y tree) |
-| Re-versioned tree | `wd5y/2026.12.14` |
+| Upstream anchor (overlay base) | `9cf603d51` (boydsoftprez/NereusSDR) |
+| Upstream merged in 2026.12.17 | `main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `802704d79` |
+| WD5Y source | `wd5y/2026.12.14` (`2d3556d01`) + 2026.12.17 merges |
+| Re-versioned tree | `wd5y/2026.12.17` |
 | Patch series | `overlay/patches/0001…0015` |
-| Verification | all patches apply to `e58b5d6f8`; the resulting code tree matches the WD5Y tree (the `overlay/` documentation folder is the series itself and is not part of the delta) |
+| Verification | all patches apply to `9cf603d51`; the resulting code tree matches the WD5Y tree (the `overlay/` documentation folder is the series itself and is not part of the delta) |
 
 No WD5Y feature is removed or rewritten by this organisation. The patches are
 a byte-for-byte split of the existing delta; applying all of them reconstructs

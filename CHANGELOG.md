@@ -29,6 +29,34 @@
   panadapter temporarily reduces the size so you can still reach the controls.
   Thanks to Brian Sutton, W4KZO ([#887](https://github.com/boydsoftprez/NereusSDR/pull/887)).
 
+## [2026.12.17] - 2026-12-17
+
+WD5Y release starting from the 2026.12.14 WD5Y overlay tree and merging
+upstream `main` at `933f7c3ae` (pull request #903 integration, 38 commits)
+and `codex/bench-20261213-spots-roundtable` at `802704d79`. Every WD5Y
+addition is kept; `wd5y/2026.12.14` is unchanged.
+
+### Upstream merge
+
+- **Tuning audio and Roundtable responsiveness (#896, #891), PA voltage and
+  current / Red Pitaya telemetry (#893), Frequency lock container control
+  (#902), transparent launch splash corners (#895), Roundtable chat window
+  with per-computer geometry and text zoom, unread Messages alert colour,
+  RX passband shading visibility and LongPath pan-detail recovery.**
+- Version, MSI (1.12.17.0), tree, title, solutions and shortcuts move to
+  `2026.12.17-wd5y`; see `RELEASE-2026.12.17-wd5y.md`.
+
+### WD5Y overlay
+
+- **Waveform enable toggle persistence.** The **Show audio** control in RX EQ,
+  TX EQ and CFC restores from and saves to `Audio/RxEq/ShowAudio`,
+  `Audio/TxEq/ShowAudio` and `cfc/showAudio`; the waveform reads the post-EQ
+  RX siphon (`RXAGetaSipF`) and post-CFC TX siphon (`TXAGetaSipF`).
+- All 2026.12.14 additions stay unchanged: WaveNode per-item text fit and
+  sizing, width anchor for strips and horizontal groups, WaveNode add/delete
+  items dialog, Celsius/Fahrenheit twin placement and size, RX guard polling
+  while hidden.
+
 ## [2026.12.1] - 2026-12-12
 
 Update the Core and desktop together. Start with the speaker volume low.

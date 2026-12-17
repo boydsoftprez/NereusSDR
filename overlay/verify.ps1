@@ -137,6 +137,12 @@ Check-Exists "src/core/platform/HybridCpu.cpp" "Intel P-core support"
 # --- EQ / CFC / guards / Power Hold ----------------------------------------
 Check-Contains "src/gui/applets/RxEqDialog.cpp" "setSpectrumSamples" "RX EQ live waveform"
 Check-Contains "src/gui/applets/TxEqDialog.cpp" "setSpectrumSamples" "TX EQ live waveform"
+Check-Contains "src/gui/applets/RxEqDialog.cpp" "Audio/RxEq/ShowAudio" "RX EQ waveform toggle persistence"
+Check-Contains "src/gui/applets/TxEqDialog.cpp" "Audio/TxEq/ShowAudio" "TX EQ waveform toggle persistence"
+Check-Contains "src/gui/applets/TxCfcDialog.cpp" "cfc/showAudio" "CFC waveform toggle persistence"
+Check-Contains "src/core/RxChannel.cpp" "RXAGetaSipF" "RX waveform tap is the post-EQ siphon"
+Check-Contains "src/core/TxChannel.cpp" "TXAGetaSipF" "TX waveform tap is the post-CFC siphon"
+Check-Contains "src/gui/applets/TxEqDialog.cpp" "setSpectrumSamples" "TX EQ live waveform"
 Check-Contains "src/gui/applets/TxEqDialog.cpp" "FollowSnapshot" "EQ follow snapshot"
 Check-Contains "src/gui/applets/TxCfcDialog.cpp" "TxWaveformStrip" "CFC waveform strip"
 Check-Contains "src/gui/applets/RxApplet.cpp" "pollRxEqMeters" "RX EQ guards/badges"
@@ -191,7 +197,9 @@ if (-not $patches) {
                           "temperatureCelsiusTwin", "temperatureTwinName",
                           "pollStageGuards", "stageGuardTrimDb",
                           "m_rxEqBadgeRow->isHidden()", "refreshStageGuardGroup",
-                          "setRxPanelGuardTrimDb")) {
+                          "setRxPanelGuardTrimDb",
+                          "Audio/RxEq/ShowAudio", "Audio/TxEq/ShowAudio", "cfc/showAudio",
+                          "RXAGetaSipF", "TXAGetaSipF")) {
         $checks++
         if (-not $all.Contains($needle)) {
             $failures.Add("overlay patch series lacks '$needle'")

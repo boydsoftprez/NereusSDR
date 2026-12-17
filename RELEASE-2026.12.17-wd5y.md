@@ -1,0 +1,103 @@
+# NereusSDR 2026.12.17 — WD5Y Nereus overlay
+
+This release starts from the complete WD5Y 2026.12.14 tree and merges J.J.
+Boyd's newest upstream work, keeping every WD5Y addition. The WD5Y
+2026.12.14 tree and branch `wd5y/2026.12.14` are untouched.
+
+## Upstream
+
+- Branch: `codex/bench-20261213-spots-roundtable`
+  - Commit: `802704d79` (2 commits on top of the 2026.12.14 anchor
+    `e58b5d6f8`): recover LongPath from interrupted detail, keep pan detail
+    smooth when the Core suspends its mini display, and show the listener's
+    own Roundtable report.
+- Branch: `main`
+  - Commit: `933f7c3ae` (pull request #903 integration; 38 commits since
+    `e58b5d6f8`).
+  - Scope: tuning-audio and Roundtable responsiveness (#896), band zoom after
+    reconnects/restarts (#891), PA voltage/current and Red Pitaya telemetry
+    (#893), Roundtable chat window with per-computer geometry and text zoom,
+    unread Messages alert colour, the Frequency lock container control,
+    transparent launch splash corners (#895), RX passband shading/filter edge
+    visibility toggle, ANAN multi meter/LongPath/Cross needle refinements,
+    WDSP shifter changes, tests and docs.
+
+## Merge policy
+
+- **WD5Y wins on redundancy.** Where J.J.'s tree duplicates a feature WD5Y
+  already has, the WD5Y implementation is kept and the duplicate is dropped.
+- J.J.'s code is taken only where it is a strict superset/clear improvement
+  and does not remove WD5Y behaviour.
+- Complementary features are kept from both sides.
+- Every WD5Y marker, member, function, settings key and helper payload stays.
+- WD5Y text files were normalised to LF (`6712175c9`) before the `main` merge
+  so upstream's LF files merge by content instead of whole-file conflicts.
+
+## What stays from WD5Y
+
+- Native WaveNode and HF-Auto panels, faces, controls and MMIO helpers.
+- Output Spectrum, AmpView, helper runtime, SDR Scripts/Denkovi/JRE.
+- RX/TX EQ, CFC, their live waveforms, EQ guards for RX and TX, stage guards
+  and Power Hold.
+- TX audio check, LimitSlider, P-TU, VFO per-digit toggle and mute/audio icon.
+- CPU/GPU usage, process usage window, Intel P-cores.
+- Containers: edge strips, divider lock, universal locks, minimums, memories,
+  width anchor and WaveNode items dialog.
+- Station 24-bit badge, startup quiet/retry, Anvelina wire facts.
+- Packaging: MSI + portable ZIP with helpers, container faces and docs.
+
+## WD5Y overlay items preserved in this tree
+
+All WD5Y 2026.12.14 additions remain unchanged:
+
+- **WaveNode independent item sizing (per-item fit / Arrange).** Text is
+  fitted to its own item box instead of scaling with the pallet width.
+- **Width anchor (fixed) for strip pallets and horizontal groups.** Top and
+  Bottom strip pallets and children of horizontal groups such as **Main Panel
+  2** keep a fixed width (`anchorWidthPx`), with **Anchor widths of all
+  pallets** / **Release all pallet anchors** on the group menu.
+- **Add or delete WaveNode items.** The WaveNode window adds text, readings,
+  round meters, control buttons, spacers or background panels from a catalog
+  with the WaveNode MMIO list, and deletes items on the face.
+- **WaveNode temperature readouts keep their placed positions and size.**
+  Celsius and Fahrenheit twins share one rectangle (`waveNodeTempPlaced`,
+  `temperatureTwinName`).
+- **RX stage guards keep polling while the RX applet is hidden** behind a tab
+  or hidden container (`m_rxEqBadgeRow->isHidden()`).
+
+### EQ / CFC waveform enable toggle and persistence
+
+The WD5Y **Show audio** waveform/spectrum toggle is kept in all three audio
+editors and saves its state so the choice survives closing and reopening the
+dialog and restarting NereusSDR:
+
+| Editor | Control | Persisted key |
+|---|---|---|
+| RX EQ (`RxEqDialog`) | **Show audio** (`RxEqSpectrumChk`) | `Audio/RxEq/ShowAudio` |
+| TX EQ (`TxEqDialog`) | **Show audio** (`TxEqSpectrumChk`) | `Audio/TxEq/ShowAudio` |
+| CFC (`TxCfcDialog`) | **Show audio** (`TxCfcSpectrumChk`) | `cfc/showAudio` |
+
+Each dialog reads its key when it is built, restores the checkbox, the live
+waveform/spectrum visibility and timer from it, and writes the key whenever
+the toggle changes. The displayed audio is taken **after** the filters:
+WDSP runs the RX equalizer (`xeqp`) before the RX display siphon (`xsiphon`),
+and runs TX pre-EQ plus CFC/post-EQ (`xeqp`, `xcfcomp`) before the TX siphon.
+Nereus reads those siphons with `RXAGetaSipF` / `TXAGetaSipF`
+(`RxChannel::readSiphonSamples`, `TxChannel::readSiphonSamples`).
+
+## Verification
+
+- Build: VS 18 2026, x64, Release.
+- Overlay: `overlay/verify.ps1` passes (including the waveform toggle keys
+  and post-EQ/post-CFC siphon taps); re-exported against the overlay base
+  `9cf603d51`; the resulting patch series reconstructs the WD5Y tree.
+- Radio/panels: checked by the same bench pass as 2026.12.14 (HF-Auto and
+  WaveNode render, helpers start, Output Spectrum live, Anvelina Pro 3
+  connects, ASIO audio opens).
+- MSI and portable ZIP built from this tree.
+
+## Overlay
+
+The WD5Y delta is re-exported as `overlay/patches/0001`–`0015` against the
+overlay base `9cf603d51` with the 2026.12.17 upstream merges folded in. See
+`overlay/README.md`, `GROUPS.md`, `INVENTORY.md` and `HELPERS.md`.

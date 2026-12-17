@@ -20,6 +20,31 @@ The Thetis work is older still, starting 2023-01-14.
 
 ---
 
+## 2026.12.17-wd5y (upstream 2026.12.13/16 merge)
+
+- Starts from the complete WD5Y 2026.12.14 overlay tree and merges
+  `upstream/codex/bench-20261213-spots-roundtable` at `802704d79` and
+  `upstream/main` at `933f7c3ae` (38 commits since `e58b5d6f8`), keeping every
+  WD5Y addition. `wd5y/2026.12.14` is left untouched.
+- Upstream: LongPath recovery and pan detail, listener Roundtable report,
+  tuning-audio/Roundtable responsiveness (#896), band zoom after reconnect
+  (#891), PA voltage/current and Red Pitaya telemetry (#893), Roundtable chat
+  window with per-computer geometry and zoom, unread Messages alert colour,
+  Frequency lock container control, transparent splash corners (#895), RX
+  passband shading visibility, ANAN multi meter/LongPath/Cross needle work.
+- WD5Y 2026.12.14 additions are carried forward unchanged: per-item text fit,
+  width anchor for strip pallets and horizontal groups, WaveNode add/delete
+  items dialog, Celsius/Fahrenheit twin placement and size, RX guard polling
+  while hidden.
+- RX EQ, TX EQ and CFC **Show audio** waveform/spectrum toggles keep their
+  persisted settings (`Audio/RxEq/ShowAudio`, `Audio/TxEq/ShowAudio`,
+  `cfc/showAudio`). The waveform taps read the post-EQ RX siphon and
+  post-CFC TX siphon (`RXAGetaSipF` / `TXAGetaSipF`).
+- Version, MSI defaults (1.12.17.0), title, docs and overlay patch series
+  move to `2026.12.17-wd5y`; see `RELEASE-2026.12.17-wd5y.md`.
+
+---
+
 ## 2026.12.13-wd5y (WD5Y Nereus overlay)
 
 - Re-versioned the final 2026.12.11 feature set to `2026.12.13-wd5y`.
