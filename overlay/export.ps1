@@ -58,7 +58,11 @@ try {
         @{ Id = "0015"; Name = "misc-gui-and-root"; Patterns = @('.') }
     )
 
-    $files = @(git diff --name-only $BaseRef $WipRef | Where-Object { $_ -notmatch "^overlay/" -and $_ -notmatch "^build/" -and $_ -notmatch "^bin/" })
+    # --no-renames: a moved or renamed file must appear under both its old
+    # path (deletion) and its new path (addition), or applying the series
+    # leaves the old file behind. The file list and the per-group diff use
+    # the same option so every changed path lands in exactly one group.
+    $files = @(git diff --name-only --no-renames $BaseRef $WipRef | Where-Object { $_ -notmatch "^overlay/" -and $_ -notmatch "^build/" -and $_ -notmatch "^bin/" })
     if ($LASTEXITCODE -ne 0) { throw "git diff failed" }
 
     $assigned = @{}
@@ -101,7 +105,7 @@ try {
         $groupFiles = $assigned[$group.Id]
         # Let git write the patch itself (byte-safe, binary included). The
         # pathspec file keeps long groups under the command-line limit.
-        $args = @('diff','--binary','--no-ext-diff',$BaseRef,$WipRef,'--') + $groupFiles
+        $args = @('diff','--binary','--no-ext-diff','--no-renames',$BaseRef,$WipRef,'--') + $groupFiles
         $proc = Start-Process -FilePath 'git' -ArgumentList $args -NoNewWindow -Wait -PassThru -RedirectStandardOutput $patchPath
         if ($proc.ExitCode -ne 0) { throw "git diff failed for group $($group.Id)" }
         $manifest.Add(("| {0} | ``{1}`` | {2} ``{3}`` | {4} |" -f $index, $patchName, $group.Id, $group.Name, $groupFiles.Count))
