@@ -140,7 +140,12 @@ Check-Contains "src/gui/applets/TxEqDialog.cpp" "setSpectrumSamples" "TX EQ live
 Check-Contains "src/gui/applets/TxEqDialog.cpp" "FollowSnapshot" "EQ follow snapshot"
 Check-Contains "src/gui/applets/TxCfcDialog.cpp" "TxWaveformStrip" "CFC waveform strip"
 Check-Contains "src/gui/applets/RxApplet.cpp" "pollRxEqMeters" "RX EQ guards/badges"
+Check-Contains "src/gui/applets/RxApplet.cpp" "m_rxEqBadgeRow->isHidden()" "RX guards poll while applet hidden by a tab"
 Check-Contains "src/core/TxChannel.cpp" "stageGuardTrimDb" "TX stage guard"
+Check-Contains "src/core/TxChannel.cpp" "pollStageGuards" "TX stage guard poll"
+Check-Contains "src/gui/applets/TxApplet.cpp" "pollStageGuards" "TX stage guard poll call"
+Check-Contains "src/gui/applets/AudioChainDialog.cpp" "refreshStageGuardGroup" "Audio Chain stage guard rows"
+Check-Contains "src/models/RadioModel.cpp" "setRxPanelGuardTrimDb" "RX panel guard trim apply"
 Check-Exists "src/core/StageGuard.cpp" "StageGuard core"
 Check-Exists "src/core/PowerServo.cpp" "Power Hold servo"
 
@@ -183,7 +188,10 @@ if (-not $patches) {
                           "addFaceEntry", "removeFaceEntry", "WAVENODEFACE",
                           "readoutsDismissed", "waveNodeItemsRequested",
                           "waveNodeTempPlaced", "temperatureItemPlaced",
-                          "temperatureCelsiusTwin", "temperatureTwinName")) {
+                          "temperatureCelsiusTwin", "temperatureTwinName",
+                          "pollStageGuards", "stageGuardTrimDb",
+                          "m_rxEqBadgeRow->isHidden()", "refreshStageGuardGroup",
+                          "setRxPanelGuardTrimDb")) {
         $checks++
         if (-not $all.Contains($needle)) {
             $failures.Add("overlay patch series lacks '$needle'")

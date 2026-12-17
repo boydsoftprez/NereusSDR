@@ -256,6 +256,25 @@ Do not remove or reword these while syncing upstream:
   rectangle to the twin, so switching the temperature unit lands on the same
   place and size. Never restore the old unconditional `unitRects` overwrite
   that sent a placed Fahrenheit item back to the Celsius position.
+- **RX / TX audio stage guards (groups 0006/0007):**
+  `StageGuard` (`step`, `adoptTrimDb`, `reset`), `TxChannel::pollStageGuards`,
+  `applyStageGuardTrim`, `stageGuardMeter`, `stageGuardTrimDb`,
+  `stageGuardHot`, `setStageGuardTestTrim`, `resetStageGuards`,
+  `txStageGuardEnabled`, `txStageGuardCeiling`, `m_stageGuardTrimDb`,
+  `m_eqGuardTrimDb` / `m_cfcGuardTrimDb` / `m_compGuardTrimDb`, the
+  `tx/stageGuard/<stage>/{enabled,ceilingDb}` and `rx/stageGuard/...` /
+  `rx/audioGuard` keys; `RxApplet::pollRxEqMeters` (`m_rxEqGuard`,
+  `m_rxPanelGuard`, `refreshRxEqBadges`, `m_rxGuardBadge`, `m_rxEqMeterTimer`),
+  `RxChannel::setEqPreampTrimDb`, `RadioModel::setRxPanelGuardTrimDb`,
+  `AudioEngine::setSliceGuardGain` (`m_sliceGuardGain`), and the Audio Chain
+  dialog's Stage guards group (`buildStageGuardGroup`,
+  `refreshStageGuardGroup`). `pollRxEqMeters` must keep polling while the RX
+  applet is hidden by an applet tab or hidden container (check
+  `m_rxEqBadgeRow->isHidden()`, never `isVisible()`); TX guards run from
+  `TxApplet::pollTxStageBadges` with no visibility check. The RX panel guard
+  defaults on, the other stage guards default off; ALC and the leveler are
+  never guarded. `tests/CMakeLists.txt` registers `tst_stage_guard` once
+  (`CORE_ONLY`).
 - **Width anchor (group 0002):** `ContainerWidget::setAnchorWidthPx`,
   `ContainerWidget::setWidthAnchored`, `ContainerWidget::applyWidthSizing`,
   `ContainerWidget::isWidthAnchorAvailable`,

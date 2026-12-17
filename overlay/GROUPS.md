@@ -70,6 +70,17 @@ Every changed file belongs to exactly one group; the series applies in order.
   Fahrenheit shows the temperature in the same place and size; only an
   untouched pair mirrors the Celsius copy.
 
+- **RX / TX audio stage guards (WD5Y):** `StageGuard.*` is in group `0009`
+  (core); the TX guard poll and trim application are in `TxChannel.*` and
+  `TxApplet.*` (group `0006`); the RX EQ and panel guard poll is in
+  `RxApplet.*` (group `0006`) with `RxChannel.*`, `AudioEngine.*` and
+  `RadioModel.*` (group `0009`); the Audio Chain Stage guards group is in
+  `AudioChainDialog.*` (group `0007`). After the tabbed-applet merge
+  `pollRxEqMeters` checks `m_rxEqBadgeRow->isHidden()` (not `isVisible()`),
+  so RX guards keep trimming when the RX applet is hidden behind another tab
+  or a hidden container. `tests/CMakeLists.txt` registers `tst_stage_guard`
+  once (`CORE_ONLY`); the merge had left a duplicate registration.
+
 - **Width anchor (WD5Y):** `ContainerWidget.*`, `ContainerManager.*`,
   `ContainerSettingsDialog.*` and `GroupContainerHost.cpp` are all in group
   `0002`. The container menu's **Anchor width (fixed)** (and the same

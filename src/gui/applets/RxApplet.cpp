@@ -3869,7 +3869,12 @@ void RxApplet::pollRxEqMeters()
     // Keep the row's visibility in step with the guard settings, including a
     // panel-only configuration where the RX EQ itself is off.
     refreshRxEqBadges();
-    if (!m_rxEqBadgeRow->isVisible()) {
+    // WD5Y overlay: the guards must keep trimming while the RX applet is not
+    // on screen (hidden behind another applet tab, collapsed or in a hidden
+    // container): the RX audio still flows. isHidden() checks the row's own
+    // explicit visibility only; isVisible() was false whenever an ancestor
+    // hid the applet, which stopped the RX stage guards silently.
+    if (m_rxEqBadgeRow->isHidden()) {
         return;
     }
 

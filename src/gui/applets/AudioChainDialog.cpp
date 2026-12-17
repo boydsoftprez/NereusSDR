@@ -983,9 +983,11 @@ void AudioChainDialog::refreshStageGuardGroup()
     const int index = slice ? slice->sliceIndex() : -1;
     const bool eqOn = m_model && m_model->rxEqModel().rxEqEnabled()
                       && !m_model->transmitModel().txAudioCheckEnabled();
+    // WD5Y overlay: the panel/output guard starts on (panel DAC protection),
+    // the same default as its checkbox and the RX guard poll.
     const bool panelOn =
         AppSettings::instance().value(QStringLiteral("rx/stageGuard/panel/enabled"),
-                                      QStringLiteral("False")).toString()
+                                      QStringLiteral("True")).toString()
         != QStringLiteral("False");
 
     for (const StageGuardRow& row : m_stageGuardRows) {
