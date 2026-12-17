@@ -2,6 +2,21 @@
 <p>RADE receive and transmit controls use a RADE-U or RADE-L slice. The experimental RADE2-U and RADE2-L modes use the same controls and appear by default on updated Cores (see <a href="#use-the-experimental-rade2-modes">Use the experimental RADE2 modes</a>). FreeDV Reporter is a separate station-presence and messaging tool. It lists stations and can tune to a selected frequency, but it is not a FreeDV voice decoder. FreeDV voice operation is not exposed as a separate mode in the mode menu. For VAX or TCI routing to an external digital application, see <a href="/manual/09-tools.html">chapter 9</a>.</p>
 <p>RADE processing runs at the Core. Its availability depends on the Core build, installed codec/model assets, receiver resources and current modem readiness. A phone can show Core RADE status and offer Core controls; the phone does not run the codec locally. If RADE-U or RADE-L is missing or disabled, read the capability/readiness reason. Remote devices show RADE2-U and RADE2-L when the connected Core advertises them.</p>
 <h2 id="receive-with-rade">Receive with RADE</h2>
+<p>Choose <strong>RADE-U</strong> or <strong>RADE2-U</strong> on any band, including 40, 80 and 160 meters.
+<a href="https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L314">FreeDV recommends USB on all bands</a>.
+If the other station uses LSB, choose <strong>RADE-L</strong> or <strong>RADE2-L</strong>.
+Your saved modes stay unchanged. When automatic mode selection is on, a
+FreeDV spot without a sideband uses USB. A spot marked RADEV2 selects
+RADE2. The spot's dial frequency stays as reported.</p>
+<h3 id="matching-the-dial-and-sideband">Matching the dial and sideband</h3>
+<p>For a RADE2 contact announced on <strong>7.177 MHz</strong>, start on <strong>7.177 MHz USB</strong>.
+The signal center is about 7.1785 MHz. A station on 7.177 MHz LSB occupies
+a different part of the band, centered near 7.1755 MHz. Match both the
+station's dial and its sideband. A sync indication alone can be misleading.</p>
+<p>The <a href="https://freedv.org/operating-convention-for-radev2/">FreeDV operating convention</a>
+uses the dial frequency. FreeDV's separate Analog button can shift the
+dial to 7.180 MHz LSB for an analog check of the same part of the band.
+Leave that offset out when entering a digital calling frequency in NereusSDR.</p>
 <p>In all four RADE modes the Core temporarily bypasses noise reduction
 (including NNR), the spectral noise blanker (SNB) and automatic notch
 (ANF) on that slice. These filters would otherwise process the modem
@@ -62,7 +77,7 @@ well as the desktop app to use the new decoder.</p>
 <p>The <a href="https://github.com/freedv/rade_c/tree/aae32b90a8f24188bd64f94b04a4e13e54cc7383">upstream modem</a> considers V1 and V2 stable waveforms. NereusSDR’s RADE2-U and RADE2-L controls remain experimental. An updated desktop running its own Core and an updated headless Core both offer RADE2 by default. Match the version and sideband used by the other station. Choosing RADE2 does not change your saved RADE-U or RADE-L presets.</p>
 <p>If RADE2 is missing on a remote desktop, iPhone or iPad, check the Core version first. An older Core may need an update. A station administrator can turn RADE2 off by setting <code>NEREUS_ENABLE_RADE_V2=0</code> where the Core starts and restarting it. Remove the override or set it to <code>1</code> and restart to restore both modes. Other nonnumeric values leave them off.</p>
 <ul>
-<li><strong>RADE2-U</strong> and <strong>RADE2-L</strong> appear in the <strong>Mode</strong> menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltip reads &quot;Experimental RADE v2 speech mode&quot;. On the iPhone and iPad app they appear in the <strong>Modes</strong> page with an asterisk, and a note says &quot;* RADE2 modes are experimental.&quot;</li>
+<li><strong>RADE2-U</strong> and <strong>RADE2-L</strong> appear in the <strong>Mode</strong> menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltips identify both modes as experimental and explain which sideband to choose. On the iPhone and iPad app they appear in the <strong>Modes</strong> page with an asterisk, and a note says &quot;* RADE2 modes are experimental.&quot;</li>
 <li>They use the same passband as RADE-U and RADE-L (RADE2-U is 650 to 2350 Hz, RADE2-L is -2350 to -650 Hz). Sync, SNR and Offset read as they do in RADE-U and RADE-L.</li>
 <li>They send and decode no callsign at the end of an over, so <strong>Last RX</strong> stays empty.</li>
 </ul>

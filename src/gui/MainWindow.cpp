@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Reflect the RADE noise bypass in the DSP menu.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-16 - Separate dial scale and PA rating. J.J. Boyd with OpenAI Codex.
@@ -1838,6 +1840,7 @@ warren@wpratt.com
 #include "core/PureSignal.h"
 #include "core/TwoToneController.h"
 #include "applets/PhoneCwApplet.h"
+#include "gui/RadeModeHints.h"
 #include "applets/RadeApplet.h"
 #include "applets/DisplayApplet.h"
 #include "applets/EqApplet.h"
@@ -16580,7 +16583,9 @@ void MainWindow::buildMenuBar()
         act->setCheckable(true);
         if (isRade2DspMode(mode)) {
             act->setVisible(m_radioModel->radeV2Enabled());
-            act->setToolTip(QStringLiteral("Experimental RADE v2 speech mode"));
+        }
+        if (isRadeDspMode(mode)) {
+            act->setToolTip(radeModeHint(mode));
         }
         m_modeActionGroup->addAction(act);
         m_modeActions[i] = act;

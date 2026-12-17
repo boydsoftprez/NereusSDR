@@ -12,6 +12,8 @@
 // keys a transmitter: MOX edges are the model's signal only.
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-09-21 -- Added by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via OpenAI Codex.
 //   2026-09-30 -- RADE threads: every RADE slice decodes at once, each on
@@ -888,7 +890,8 @@ private slots:
         QCOMPARE(worker->radeChannelForTest(), radeC);
 
         QByteArray speech16k(16000 * int(sizeof(int16_t)), '\0');
-        emit worker->radeMicBlockReady(speech16k);
+        worker->setRadeMicKeyed(true);
+        emit worker->radeMicBlockReady(speech16k, worker->radeMicGeneration());
         QCoreApplication::processEvents();
         QVERIFY2(radeC->radeTxCallCountForTest() > 0,
                  qPrintable(QStringLiteral("radeTxC=%1").arg(radeC->radeTxCallCountForTest())));

@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Scope sync-only RADE reports to the published V1 receiver.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Expose the active response tap count to the mini graph.
@@ -10166,11 +10168,46 @@ void RadioModel::wireTxWorkerRade(TxWorkerThread* worker)
                 worker->setCurrentTxPath(isRade ? TxWorkerThread::TxPath::Rade
                                                 : TxWorkerThread::TxPath::Wdsp);
             });
-    connect(worker, &TxWorkerThread::radeAudioDrained, this, [this]() {
-        if (m_moxController) {
-            m_moxController->onEndOfOverTailDone();
-        }
-    });
+    // moxStateChanged(false) is *after* the hardware teardown. Close
+    // capture on the actual release, before starting the bounded tail.
+    connect(m_moxController, &MoxController::moxChanging, worker,
+            [worker](int, bool, bool on) {
+                if (!on) {
+                    worker->releaseRadeMic();
+                }
+            });
+    // Both signals are queued to the same receiver by the pump. Thus the
+    // last admitted block and converter flush precede the end marker even
+    // when the model thread has not serviced earlier microphone events.
+    connect(worker, &TxWorkerThread::radeMicBlockReady, worker,
+            [this, worker](const QByteArray& pcm, quint64 generation) {
+                if (worker != m_txWorker.get() || generation != worker->radeMicGeneration()
+                    || (!worker->radeMicKeyed() && !worker->radeMicDraining())) {
+                    return;
+                }
+                if (SliceModel* const slice = txBoundSlice()) {
+                    const auto route = m_radeRxRoutes.constFind(slice->sliceIndex());
+                    if (route != m_radeRxRoutes.cend() && route->slice == slice
+                        && route->channel && route->channel == worker->radeMicTarget()) {
+                        route->channel->txEncode(pcm);
+                    }
+                }
+            }, Qt::QueuedConnection);
+    connect(worker, &TxWorkerThread::radeMicFinished, worker,
+            [this, worker](quint64 generation) {
+                if (worker == m_txWorker.get() && generation == worker->radeMicGeneration()
+                    && worker->radeMicDraining() && endOfOverTailActive()
+                    && !queueRadeEndOfOver()) {
+                    m_moxController->abortEndOfOverTail();
+                }
+            }, Qt::QueuedConnection);
+    connect(worker, &TxWorkerThread::radeAudioDrained, worker,
+            [this, worker](quint64 generation) {
+                if (m_moxController && m_txWorker.get() == worker
+                    && worker->radeMicGeneration() == generation) {
+                    m_moxController->onEndOfOverTailDone();
+                }
+            });
 }
 
 #ifdef NEREUS_BUILD_TESTS
@@ -10237,6 +10274,20 @@ bool RadioModel::startRadeEndOfOverTail()
     if (channel == nullptr || !channel->isActive()) {
         return false;
     }
+    // With no admitted mic block the existing synchronous path still
+    // applies. Otherwise the same one-second watchdog covers both drains.
+    return m_txWorker->radeMicDraining() || queueRadeEndOfOver();
+}
+
+bool RadioModel::queueRadeEndOfOver()
+{
+    if (!radeEndOfOverTailPermitted() || !m_wdspEngine) {
+        return false;
+    }
+    RadeChannel* const channel = m_wdspEngine->radeChannel(txBoundSlice()->sliceIndex());
+    if (!channel || channel != m_txWorker->radeMicTarget() || !channel->isActive()) {
+        return false;
+    }
     // The callsign FreeDV Reporter registers with at the Core, and only
     // while the operator's FreeDV reporting is on, as FreeDV does:
     // From freedv-gui src/main.cpp:2643-2653 [@a4ae053]
@@ -10292,13 +10343,19 @@ void RadioModel::finishRadeEndOfOverTailQueue()
                                       Qt::QueuedConnection, Q_ARG(QByteArray, flushed));
         }
     }
-    QMetaObject::invokeMethod(m_txWorker.get(), "armRadeAudioDrainedNotice",
-                              Qt::QueuedConnection);
+    TxWorkerThread* const worker = m_txWorker.get();
+    const quint64 generation = worker->radeMicGeneration();
+    QMetaObject::invokeMethod(worker, [worker, generation]() {
+        if (worker->radeMicGeneration() == generation) {
+            worker->armRadeAudioDrainedNotice();
+        }
+    }, Qt::QueuedConnection);
 }
 
 void RadioModel::dropRadeTxAudio()
 {
     if (m_txWorker) {
+        m_txWorker->setRadeMicKeyed(false);
         QMetaObject::invokeMethod(m_txWorker.get(), "clearRadeAudio",
                                   Qt::QueuedConnection);
     }
@@ -10340,6 +10397,9 @@ void RadioModel::onEndOfOverTailChanged(bool active)
         }
     }
     if (!active) {
+        if (m_txWorker) {
+            m_txWorker->setRadeMicKeyed(false);
+        }
         // The channel encodes the next over again.
         // Review Minor 5: a new key ended it. The end-of-over frame already
         // queued plays out whole ahead of the new over, as FreeDV's does:
@@ -10360,7 +10420,7 @@ void RadioModel::onEndOfOverTailChanged(bool active)
             if (SliceModel* const txSlice = txBoundSlice()) {
                 if (RadeChannel* const channel =
                         m_wdspEngine->radeChannel(txSlice->sliceIndex())) {
-                    if (channel->endOfOverQueued()) {
+                    if (channel->endOfOverQueued() || rekeyed) {
                         channel->dropTxAudio();
                     }
                 }
@@ -19500,13 +19560,8 @@ void RadioModel::refreshRadeTxSelection(bool keyed)
     }
     if (m_txWorker) {
         m_txWorker->setRadeChannel(txChannel);
-        // A TX worker made again after a reconnect or a recovery has none of
-        // the channels' old connections; the selected one hears it here.
-        if (txChannel != nullptr) {
-            connect(m_txWorker.get(), &TxWorkerThread::radeMicBlockReady,
-                    txChannel, &RadeChannel::txEncode,
-                    Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection));
-        }
+        // One generation-checked connection per worker in wireTxWorkerRade
+        // handles all routes, including a worker replaced on reconnect.
     }
 }
 
@@ -19749,11 +19804,6 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
         channel->setChannelId(sliceId);
         channel->startRxWorker();
         queueRadeRxRoute(sliceId, channel);
-        if (m_txWorker) {
-            connect(m_txWorker.get(), &TxWorkerThread::radeMicBlockReady,
-                    channel, &RadeChannel::txEncode,
-                    Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection));
-        }
         refreshRadeTxSelection(mox());
         return;
     }
@@ -19936,34 +19986,8 @@ void RadioModel::wireRadeChannel(int sliceId, RadeChannel* channel,
                 });
     }
 
-    // ── Phase 3R K-bench: TX mic-feed plumbing ──────────────────────────
-    //
-    // TxWorkerThread emits radeMicBlockReady(QByteArray int16 mono 16k)
-    // every pump tick when m_currentTxPath == TxPath::Rade.  Route
-    // that into the channel's txEncode slot.  RadeChannel lives on
-    // the main thread (where this RadioModel does), so Qt's
-    // AutoConnection resolves to QueuedConnection (the worker emits
-    // from its own thread).  Setting the worker's m_radeChannel
-    // pointer makes the TxPath::Rade branch aware of the channel
-    // identity for diagnostic purposes; the actual mic-block transport
-    // is via the queued signal/slot which does its own thread-safe
-    // delivery.
-    //
-    // On unwire (channel destroyed by mode swap), Qt auto-disconnects
-    // the queued signal/slot (sender or receiver QObject destruction
-    // tears down the connection); the worker's m_radeChannel pointer
-    // is separately cleared via a channel->destroyed lambda below so
-    // a stale pointer can't leak into a subsequent TxPath::Rade tick.
-    //
-    // RADE threads (2026-09-30): every RADE channel hears the microphone
-    // blocks, but only the TX slice's encodes them (RadeChannel::
-    // setTxSelected, set by refreshRadeTxSelection), and that one channel is
-    // the worker's m_radeChannel.
-    if (m_txWorker) {
-        connect(m_txWorker.get(), &TxWorkerThread::radeMicBlockReady,
-                channel, &RadeChannel::txEncode,
-                Qt::ConnectionType(Qt::QueuedConnection | Qt::UniqueConnection));
-    }
+    // The worker delivers speech to the selected route only. Replacing
+    // that route invalidates microphone blocks already in the event queue.
 
     // Route the slice before any codec callback: the decoder thread starts
     // and the DSP worker begins feeding it. Any number of slices may be
