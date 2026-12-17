@@ -102,6 +102,7 @@ history. This inventory is the feature map used by the overlay.
 | SWR Protect test | `WaveNodeSwrTest.h`, `WaveNodeApplet.cpp`, `ContainerSettingsDialog.*`, `ContainerWidget.cpp`, `MmioEndpoint.*`, `ExternalVariableEngine.*` | **Test SWR Protect** / **Reset SWR Test** in the right-click menus and the right-click Container Settings window, never on the face. Forces SWR just above the reported limit and shows `SWR TRIPPED` only while SWR Protect is on; Reset restores live readings and pulses `SWRRESET` (the face SWR Reset also clears it). Patch groups `0002`/`0003`/`0009`. |
 | Anvelina Exciter TX protect | `ContainerSettingsDialog.*`, `RadioModel.*`, `MoxController.*` | WaveNode settings checkboxes **Anvelina Exciter TX protect** and **Anvelina TUNE bypasses WaveNode SWR protect** (persisted as `Helpers/WaveNodeAnvelinaTxProtect`, `Helpers/WaveNodeAnvelinaTuneBypass`). While the connected Anvelina Pro 3 and `Zjjg` `swrtrip`/`swrstate` = `SWR TRIPPED`, the exciter is blocked from PTT, MOX and RF output (`MoxController::setWaveNodeExciterBlocked`). With TUNE bypass on, entering/staying in Anvelina TUNE lifts the block so the antenna tuner gets RF; ending TUNE re-applies it if the trip remains. Patch groups `0002`/`0009`. |
 | Per-item fit / Arrange | `TextOverlayItem.*`, `WaveNodeApplet.cpp` | WaveNode face text rows opt into `TextOverlayItem::setFitTextToItem`, so the selected line is scaled to the item's own rectangle (single line, centred) instead of the shared canvas width. **Arrange items** (right-click) then moves and resizes buttons, text and background panels independently: drag an item to move it, drag its lower-right corner to resize. A wider pallet no longer grows text past its row. Runtime only (the flag is re-set each face rebuild); every other container keeps Thetis's canvas-width scaling. Patch groups `0003`/`0010`. |
+| Add / delete items | `WaveNodeItemsDialog.*`, `WaveNodeApplet.*`, `ContainerWidget.*`, `ContainerManager.cpp` | Right-click the WaveNode face or the WaveNode container → **Add or delete items…** opens the WaveNode items window. Add from the item catalog: **Text row**, **Reading (FWD / SWR / REF)**, **Round meter (SWR / power)**, **Button** (MOX, Tune, Monitor, 2Tone, PureSignal, ANF, SNB, MNF, Peak, CTUN, VAX 1, VAX 2, Mute, Binaural, Duplex), **Spacer**, **Background panel**. The right-hand list shows the WaveNode data source values (`Zjjg`: `fwdpwr1..4`, `refpwr1..4`, `swr1..4`, averages, `tempC/F1..2`, `dcvolts`, `dcamps`, `band`, `swrstate`, `swrprotectstate`, `swrprotect`, `swrtrip`, `swrlimit`, plus every value the helper reports with its live reading). A text row becomes `%Zjjg.<value>%`; a reading or round meter binds `fwdpwrN`/`refpwrN`/`swrN` for the sensor of the chosen value. The bottom list shows the items on the face with **Delete selected item** (also **Delete selected item** in the Arrange right-click menu). Added items are saved with the face in the workspace `waveNodeFace` extension and selected in Arrange mode. Deleting a numeric readout sets the hidden face option `readoutsDismissed` so rebuild does not re-add it. Patch groups `0002`/`0003`. |
 
 ### HF-Auto
 
@@ -229,6 +230,21 @@ Do not remove or reword these while syncing upstream:
   `legacyGeometryEdited`) must keep resizing buttons, text and background
   panels independently; widening the pallet must not enlarge text past its
   row. Do not remove the fit opt-in or the Arrange corner grip.
+- **WaveNode add / delete items (groups 0002/0003):**
+  `WaveNodeItemsDialog`, `WaveNodeItemsDialog.h/.cpp` (group `0003`),
+  `WaveNodeApplet::faceEntries`, `WaveNodeApplet::addFaceEntry`,
+  `WaveNodeApplet::removeFaceEntry`, `WaveNodeApplet::showItemsDialog`,
+  `isFacePrefsEntry`, `readoutsDismissed`, `markReadoutsDismissed`,
+  `WAVENODEFACE`, the **Add or delete items…** and **Delete selected item**
+  right-click actions, `waveNodeItemsRequested` (`ContainerWidget.*`,
+  `ContainerManager.cpp`, group `0002`), the dialog widgets
+  (`waveNodeItemsCatalog`, `waveNodeItemsMmio`, `waveNodeItemsCurrent`,
+  `waveNodeItemsAdd`, `waveNodeItemsDelete`, `waveNodeItemsButtonChoice`) and
+  the **Text row** / **Reading** / **Round meter** / **Button** / **Spacer** /
+  **Background panel** catalog. Added items must stay bound to the `Zjjg`
+  values the same way the shipped face is (`fwdpwrN`, `refpwrN`, `swrN` in
+  the entry context; `%Zjjg.<value>%` for text rows). Deleting a readout must
+  keep it deleted across rebuilds (`WAVENODEFACE` option entry).
 - **Width anchor (group 0002):** `ContainerWidget::setAnchorWidthPx`,
   `ContainerWidget::setWidthAnchored`, `ContainerWidget::applyWidthSizing`,
   `m_anchorWidthPx`, the **Anchor width (fixed)** container-menu action,

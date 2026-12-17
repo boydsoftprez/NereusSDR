@@ -663,6 +663,9 @@ signals:
     void waveNodePanelStyleRequested(const QString& style);
     void waveNodeTempUnitRequested(const QString& unit);
     void helperArrangeRequested(bool enabled);
+    // WD5Y overlay: the container menu asks for the WaveNode items window
+    // (add from the catalog / delete items on the WaveNode face).
+    void waveNodeItemsRequested();
     // WD5Y overlay: the width anchor was pinned or cleared from the
     // container menu. The manager saves anchorWidthPx in the workspace.
     void widthAnchorRequested(bool on);

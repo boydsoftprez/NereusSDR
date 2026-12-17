@@ -2,6 +2,7 @@
 // See WaveNodeApplet.h for why this replaced the imported Thetis canvas.
 
 #include "WaveNodeApplet.h"
+#include "WaveNodeItemsDialog.h"
 #include "WaveNodeSwrTest.h"
 
 #include "core/AppSettings.h"
@@ -421,6 +422,9 @@ void WaveNodeApplet::setTempUnit(const QString& unit)
 
 void WaveNodeApplet::ensureReadoutItems()
 {
+    // WD5Y overlay: a readout the operator deleted in the items window stays
+    // gone; the face carries a hidden preference entry saying so.
+    if (readoutsDismissed()) { return; }
     auto has = [this](const QString& name) {
         return std::any_of(m_face.cbegin(), m_face.cend(),
                            [&name](const ContentEntry& entry) { return entry.name == name; });
@@ -583,6 +587,8 @@ void WaveNodeApplet::rebuild()
     }
 
     for (ContentEntry entry : m_face) {
+        // WD5Y overlay: the hidden preference entry draws nothing.
+        if (isFacePrefsEntry(entry)) { continue; }
         if (entry.name == QLatin1String("Temp 1 F")) {
             entry.canvasRect = unitRects.value(QStringLiteral("Temp 1 C"), entry.canvasRect);
         } else if (entry.name == QLatin1String("Temp 2 F")) {
@@ -709,6 +715,102 @@ void WaveNodeApplet::editTextEntry(ContentEntry& entry)
     rebuild();
 }
 
+// --- WD5Y overlay: add / delete WaveNode face items ------------------------
+bool WaveNodeApplet::isFacePrefsEntry(const ContentEntry& entry)
+{
+    return entry.typeId == QLatin1String("WAVENODEFACE");
+}
+
+bool WaveNodeApplet::readoutsDismissed() const
+{
+    for (const ContentEntry& entry : m_face) {
+        if (isFacePrefsEntry(entry)
+            && entry.config.value(QStringLiteral("readoutsDismissed")).toBool()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void WaveNodeApplet::markReadoutsDismissed()
+{
+    if (readoutsDismissed()) { return; }
+    ContentEntry prefs;
+    prefs.id = QStringLiteral("waveNodeFacePrefs");
+    prefs.typeId = QStringLiteral("WAVENODEFACE");
+    prefs.name = QStringLiteral("WaveNode face options");
+    prefs.config[QStringLiteral("readoutsDismissed")] = true;
+    prefs.visible = true;
+    m_face.append(prefs);
+}
+
+QVector<ContentEntry> WaveNodeApplet::faceEntries() const
+{
+    QVector<ContentEntry> result;
+    result.reserve(m_face.size());
+    for (const ContentEntry& entry : m_face) {
+        if (!isFacePrefsEntry(entry)) { result.append(entry); }
+    }
+    return result;
+}
+
+bool WaveNodeApplet::addFaceEntry(ContentEntry entry)
+{
+    if (!m_registry || entry.typeId.isEmpty() || isFacePrefsEntry(entry)) { return false; }
+    if (entry.id.isEmpty()) {
+        entry.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    }
+    // A readable, unique name: the item list and the Select item menu use it.
+    const QString base = entry.name.isEmpty() ? entry.typeId : entry.name;
+    QString name = base;
+    int suffix = 2;
+    const auto taken = [this](const QString& wanted) {
+        return std::any_of(m_face.cbegin(), m_face.cend(),
+                           [&wanted](const ContentEntry& e) { return e.name == wanted; });
+    };
+    while (taken(name)) {
+        name = QStringLiteral("%1 %2").arg(base).arg(suffix++);
+    }
+    entry.name = name;
+    entry.visible = true;
+    if (entry.paintOrder <= 0) {
+        int top = 0;
+        for (const ContentEntry& e : m_face) { top = qMax(top, e.paintOrder); }
+        entry.paintOrder = top + 1;
+    }
+    m_face.append(entry);
+    emit faceChanged(m_face);
+    rebuild();
+    // Show the new item the way Arrange does, selected so its grip is visible.
+    if (!m_editing) { setItemEditEnabled(true); }
+    if (m_canvas) { m_canvas->setSelectedEntry(entry.id); }
+    return true;
+}
+
+bool WaveNodeApplet::removeFaceEntry(const QString& id)
+{
+    for (int i = 0; i < m_face.size(); ++i) {
+        const ContentEntry& entry = m_face.at(i);
+        if (entry.id != id || isFacePrefsEntry(entry)) { continue; }
+        const bool wasReadout = entry.typeId == QLatin1String("WAVENODEREADOUT");
+        m_face.removeAt(i);
+        // The face re-adds the two numeric readouts for a face saved before
+        // they existed; a readout deleted on purpose must stay gone.
+        if (wasReadout) { markReadoutsDismissed(); }
+        emit faceChanged(m_face);
+        rebuild();
+        return true;
+    }
+    return false;
+}
+
+void WaveNodeApplet::showItemsDialog(QWidget* anchor)
+{
+    WaveNodeItemsDialog dialog(this, anchor ? anchor->window() : window());
+    dialog.exec();
+}
+// --- end WD5Y overlay: add / delete WaveNode face items --------------------
+
 void WaveNodeApplet::contextMenuEvent(QContextMenuEvent* event)
 {
     showContextMenu(event);
@@ -740,6 +842,14 @@ void WaveNodeApplet::showContextMenu(QContextMenuEvent* event)
     };
     addUnit(tr("Celsius"), QStringLiteral("C"));
     addUnit(tr("Fahrenheit"), QStringLiteral("F"));
+
+    // WD5Y overlay: add items from the catalog (text row, reading, round
+    // meter, button, spacer, background panel) and delete items already on
+    // the face; the items window lists the Zjjg MMIO values to bind them to.
+    menu.addSeparator();
+    QAction* items = menu.addAction(tr("Add or delete items…"));
+    items->setToolTip(tr("Add a text row, reading, meter, button, spacer or background panel to the WaveNode face, or delete an item. Lists the WaveNode (Zjjg) values for the reading items."));
+    connect(items, &QAction::triggered, this, [this] { showItemsDialog(window()); });
 
     menu.addSeparator();
     // WD5Y overlay: the SWR Protect test lives in menus/settings, never as
@@ -797,6 +907,22 @@ void WaveNodeApplet::showContextMenu(QContextMenuEvent* event)
                 if (m_canvas) { m_canvas->setSelectedEntry(id); }
             });
         }
+        // WD5Y overlay: delete the item selected in Arrange mode.
+        QAction* deleteSelected = menu.addAction(tr("Delete selected item"));
+        deleteSelected->setEnabled(!m_canvas->selectedEntry().isEmpty());
+        connect(deleteSelected, &QAction::triggered, this, [this] {
+            const QString id = m_canvas ? m_canvas->selectedEntry() : QString();
+            if (id.isEmpty()) { return; }
+            QString name;
+            for (const ContentEntry& entry : m_face) {
+                if (entry.id == id) { name = entry.name; break; }
+            }
+            const auto answer = QMessageBox::question(
+                this, tr("Delete item"),
+                tr("Delete \"%1\" from the WaveNode face?").arg(name.isEmpty() ? id : name),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+            if (answer == QMessageBox::Yes) { removeFaceEntry(id); }
+        });
     }
 
     menu.exec(event->globalPos());

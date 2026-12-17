@@ -4432,6 +4432,14 @@ void ContainerManager::wireContainer(ContainerWidget* container)
             [this](const QString& style) { setWaveNodePanelStyle(style); });
     connect(container, &ContainerWidget::waveNodeTempUnitRequested, this,
             [this](const QString& unit) { setWaveNodeTempUnit(unit); });
+    // WD5Y overlay: the container menu's WaveNode items window.
+    connect(container, &ContainerWidget::waveNodeItemsRequested, this,
+            [this, container] {
+        if (auto* applet = qobject_cast<WaveNodeApplet*>(
+                m_registry ? m_registry->singletonView(QStringLiteral("applet:wavenode")) : nullptr)) {
+            applet->showItemsDialog(container);
+        }
+    });
     connect(container, &ContainerWidget::helperArrangeRequested, this,
             [this, container](bool on) {
         if (!container) { return; }

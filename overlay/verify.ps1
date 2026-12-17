@@ -100,6 +100,23 @@ Check-Contains "src/gui/containers/ContainerManager.cpp" "anchorWidthPx" "contai
 Check-Contains "src/gui/containers/ContainerManager.cpp" "widthAnchorRequested" "container width anchor wiring"
 Check-Contains "src/gui/containers/ContainerSettingsDialog.cpp" "containerAnchorWidth" "Container Settings width anchor"
 
+# --- WaveNode add / delete items (WD5Y overlay) ------------------------------
+Check-Exists "src/gui/applets/WaveNodeItemsDialog.h" "WaveNode items dialog header"
+Check-Exists "src/gui/applets/WaveNodeItemsDialog.cpp" "WaveNode items dialog source"
+Check-Contains "src/gui/applets/WaveNodeItemsDialog.cpp" "waveNodeItemsCatalog" "WaveNode item catalog list"
+Check-Contains "src/gui/applets/WaveNodeItemsDialog.cpp" "waveNodeItemsMmio" "WaveNode MMIO value list"
+Check-Contains "src/gui/applets/WaveNodeItemsDialog.cpp" "WAVENODEREADOUT" "WaveNode reading item creation"
+Check-Contains "src/gui/applets/WaveNodeItemsDialog.cpp" "WAVENODEROUND" "WaveNode round meter item creation"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "addFaceEntry" "WaveNode add face item"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "removeFaceEntry" "WaveNode delete face item"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "Add or delete items" "WaveNode items menu action"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "WAVENODEFACE" "WaveNode face option entry"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "readoutsDismissed" "WaveNode deleted readout stays deleted"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "Delete selected item" "WaveNode delete selected item"
+Check-Contains "src/gui/containers/ContainerWidget.cpp" "waveNodeItemsRequested" "container menu items action"
+Check-Contains "src/gui/containers/ContainerManager.cpp" "showItemsDialog" "container menu opens items window"
+Check-Contains "CMakeLists.txt" "WaveNodeItemsDialog.cpp" "WaveNode items dialog in build"
+
 # --- VFO / CPU / GPU --------------------------------------------------------
 Check-Contains "src/gui/widgets/VfoWidget.cpp" "FrequencyDigitsLabel" "VFO per-digit toggle"
 Check-Contains "src/gui/widgets/VfoWidget.cpp" "followWheelDigit" "VFO wheel-digit follow"
@@ -151,7 +168,10 @@ if (-not $patches) {
                           "setWaveNodeExciterBlocked", "m_waveNodeExciterBlocked",
                           "setFitTextToItem", "fitSwapFont", "m_fitTextToItem",
                           "setAnchorWidthPx", "applyWidthSizing", "anchorWidthPx",
-                          "containerAnchorWidth")) {
+                          "containerAnchorWidth",
+                          "WaveNodeItemsDialog", "waveNodeItemsCatalog", "waveNodeItemsMmio",
+                          "addFaceEntry", "removeFaceEntry", "WAVENODEFACE",
+                          "readoutsDismissed", "waveNodeItemsRequested")) {
         $checks++
         if (-not $all.Contains($needle)) {
             $failures.Add("overlay patch series lacks '$needle'")
@@ -168,6 +188,9 @@ if (-not $patches) {
     Check-Contains "overlay\patches\0010-meters-and-presets.patch" "fitSwapFont" "per-item fit font in group 0010"
     Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "containerAnchorWidth" "width anchor settings in group 0002"
     Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "applyWidthSizing" "width anchor sizing in group 0002"
+    Check-Contains "overlay\patches\0003-wavenode.patch" "WaveNodeItemsDialog" "WaveNode items dialog in group 0003"
+    Check-Contains "overlay\patches\0003-wavenode.patch" "addFaceEntry" "WaveNode add item in group 0003"
+    Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "waveNodeItemsRequested" "WaveNode items menu action in group 0002"
 }
 
 if ($failures.Count -eq 0) {

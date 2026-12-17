@@ -2580,6 +2580,7 @@ set(GUI_SOURCES
     src/gui/applets/HfAutoPanel.cpp
     src/gui/applets/RotorApplet.cpp
     src/gui/applets/WaveNodeApplet.cpp
+    src/gui/applets/WaveNodeItemsDialog.cpp
     src/gui/applets/HfAutoApplet.cpp
     src/gui/applets/RoundtableApplet.cpp
     src/gui/applets/RoundtableControlsApplet.cpp

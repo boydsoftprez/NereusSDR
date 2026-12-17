@@ -55,6 +55,16 @@ Every changed file belongs to exactly one group; the series applies in order.
   pallet no longer grows it past its row. Every other container keeps Thetis's
   canvas-width scaling.
 
+- **WaveNode add / delete items (WD5Y):** `WaveNodeItemsDialog.h/.cpp` and
+  the `WaveNodeApplet.*` catalog / add / delete code are in group `0003`; the
+  **Add or delete items…** container-menu action and its signal live in
+  `ContainerWidget.*` and `ContainerManager.cpp` (group `0002`); the new
+  source file is listed in `CMakeLists.txt` (group `0001`). The window lists
+  the item catalog to add (text row, reading, round meter, button, spacer,
+  background panel) next to the `Zjjg` MMIO values with live readings, and
+  deletes items that are on the face. A deleted readout stays deleted on
+  rebuild.
+
 - **Width anchor (WD5Y):** `ContainerWidget.*`, `ContainerManager.*` and
   `ContainerSettingsDialog.*` are all in group `0002`. The container menu's
   **Anchor width (fixed)** (and the same checkbox in Container Settings) pins a

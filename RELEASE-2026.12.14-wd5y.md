@@ -44,6 +44,13 @@ Boyd's newest upstream branch, keeping every WD5Y addition.
   flex. Set from the pallet's right-click menu (**Anchor width (fixed)**) or
   the same checkbox in Container Settings; saved per container as
   `anchorWidthPx`. Patch group `0002`.
+- **Add or delete WaveNode items.** The WaveNode right-click menu (face or
+  container) has **Add or delete items…**. The window adds a text row,
+  numeric reading, round meter, control button, spacer or background panel
+  from a catalog, with the list of WaveNode (`Zjjg`) MMIO values and live
+  readings beside it for binding, and deletes any item already on the face
+  (**Delete selected item** is also in the Arrange menu). Patch groups
+  `0002`/`0003`.
 
 ## Verification
 

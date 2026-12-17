@@ -1,3 +1,13 @@
+//   2026-12-16 - WD5Y overlay: add / delete WaveNode face items. faceEntries,
+//                 addFaceEntry and removeFaceEntry let the WaveNode items
+//                 window add catalog items (text row, reading, round meter,
+//                 button, spacer, background panel) bound to Zjjg MMIO values
+//                 and delete existing items; the face stores readoutsDismissed
+//                 so a deleted readout is not re-added on rebuild. J.J. Boyd
+//                 (KG4VCF), AI-assisted via DeepSeek.
+//   2026-12-15 - WD5Y overlay: Arrange item cleanup and names in the Select
+//                 item menu; the face text rows opt into per-item fit.
+//                 J.J. Boyd (KG4VCF), AI-assisted via DeepSeek.
 // NereusSDR-original: the native WaveNode panel.
 //
 // The WaveNode face used to be an imported Thetis .dat canvas inside a helper
@@ -48,6 +58,15 @@ public:
     QString panelStyle() const { return m_style; }
     QString tempUnit() const { return m_unit; }
 
+    // WD5Y overlay: the items on the WaveNode face, and adding / deleting
+    // them from the items window. The face entries keep the operator's
+    // placement in the workspace (faceChanged).
+    QVector<ContentEntry> faceEntries() const;
+    bool addFaceEntry(ContentEntry entry);
+    bool removeFaceEntry(const QString& id);
+    void showItemsDialog(QWidget* anchor = nullptr);
+    bool isEditing() const { return m_editing; }
+
     // Both faces use the same presentation size, so switching meters never
     // changes the container/window size.
     QSize sizeHint() const override { return QSize(900, 320); }
@@ -72,6 +91,10 @@ private:
     void ensureReadoutItems();
     void showContextMenu(QContextMenuEvent* event);
     void editTextEntry(ContentEntry& entry);
+    // WD5Y overlay: hidden preference entry inside the face (no drawing item).
+    static bool isFacePrefsEntry(const ContentEntry& entry);
+    bool readoutsDismissed() const;
+    void markReadoutsDismissed();
 
     QVBoxLayout* m_layout{nullptr};
     MeterWidget* m_canvas{nullptr};
