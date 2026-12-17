@@ -7,6 +7,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17: The card's rows mark the talkers of a live turn that is not
+//               ending as keyed, as its head names them, when the server's
+//               member flag lags the turn. Brian Sutton (W4KZO), AI-assisted
+//               via Claude Code / Opus 5.5.
 //   2026-12-13: placeRoundtableDetails takes the details' width, which the
 //               inspector's grip zooms. Brian Sutton (W4KZO), AI-assisted via
 //               Claude Code / Opus 5.5.
@@ -930,6 +934,16 @@ RoundtableCardModel roundtableCardModelFor(const RoundtableModel* model, const Q
     const TurnPeople people = peopleOf(view, turn, scoped);
     card.keyed = people.names;
     card.keyedYou = people.you;
+    // The head and the rows say the same thing: a talker of a live turn that
+    // is not ending is keyed, whatever its member's own flag says. The live
+    // server has been seen to open a talking turn, and to carry it on through
+    // a VOX pause, with the talker's member still "keyed": false (logs of
+    // 2026-12-17); the turn is the server's own record of who is talking.
+    if (!chosen.historical && !turn.value(QStringLiteral("ending")).toBool()) {
+        for (RoundtableCardPerson& person : card.onFrequency) {
+            if (people.ids.contains(person.id)) { person.keyed = true; }
+        }
+    }
     const qint64 start = turn.value(QStringLiteral("start")).toInteger();
     if (chosen.historical) {
         card.kind = doubled ? Kind::LastDouble : Kind::LastTalker;

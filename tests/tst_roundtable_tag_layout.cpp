@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17: aLiveTurnsTalkerIsKeyedWhateverItsMemberFlagSays. Brian
+//               Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-12 - Keep click coordinates across a tag layer rebuild.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-30: yourLinesFontAloneRepaintsTheTagChild: a change of your
@@ -2100,6 +2102,50 @@ private slots:
         }
         // The link's note is on the line.
         QVERIFY(lineTexts(card, pan.widget.roundtableStripLineForTest()).contains(QStringLiteral("Offline since 14:32 UTC")));
+    }
+
+    // A talker of a live turn shows keyed even when the server's member flag
+    // lags the turn (logs of 2026-12-17); an ending turn's talker does not,
+    // and a station that is not talking stays as its member says.
+    void aLiveTurnsTalkerIsKeyedWhateverItsMemberFlagSays()
+    {
+        CardRig rig;
+        constexpr qint64 kHz = 7187500;
+        const QJsonObject talker = cardPerson("lsb-7187500", "a", "K4IO", kHz, false);
+        const QJsonObject listener = cardPerson("lsb-7187500", "b", "W1AW", kHz, false);
+        QJsonObject turn = cardTurn(21, "talking", kHz, "lsb-7187500", rig.now - 2000, {talker});
+        const auto keyedOf = [](const RoundtableCardModel& card, const QString& name) {
+            for (const RoundtableCardPerson& person : card.onFrequency) {
+                if (person.name == name) { return person.keyed; }
+            }
+            return false;
+        };
+
+        rig.view(kHz, {turn}, {}, {talker, listener});
+        RoundtableCardModel card = rig.card(kHz);
+        QCOMPARE(card.kind, RoundtableCardModel::Kind::Talking);
+        QCOMPARE(card.keyed, QStringList{QStringLiteral("K4IO")});
+        QVERIFY(keyedOf(card, QStringLiteral("K4IO")));
+        QVERIFY(!keyedOf(card, QStringLiteral("W1AW")));
+
+        // Unkeyed and ending: the row says so, as the server's turn does.
+        turn.insert("ending", true);
+        rig.view(kHz, {turn}, {}, {talker, listener});
+        card = rig.card(kHz);
+        QCOMPARE(card.kind, RoundtableCardModel::Kind::Talking);
+        QVERIFY(!keyedOf(card, QStringLiteral("K4IO")));
+
+        // Keyed again within the 3 seconds: the turn goes on and so does keyed.
+        turn.insert("ending", false);
+        rig.view(kHz, {turn}, {}, {talker, listener});
+        QVERIFY(keyedOf(rig.card(kHz), QStringLiteral("K4IO")));
+
+        // Ended: a Last talker is no one keyed.
+        turn.insert("end", rig.now - 500);
+        rig.view(kHz, {}, {turn}, {talker, listener});
+        card = rig.card(kHz);
+        QCOMPARE(card.kind, RoundtableCardModel::Kind::LastTalker);
+        QVERIFY(!keyedOf(card, QStringLiteral("K4IO")));
     }
 
     void aDroppedLinkCardFromTheModelDrawsNoGreen()
