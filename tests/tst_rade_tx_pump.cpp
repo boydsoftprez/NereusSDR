@@ -21,6 +21,8 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-11  J.J. Boyd / KG4VCF  Phase 3R K-bench follow-up:
 //                 initial test file. NereusSDR-native. Pins the
 //                 contracts the K2-K4 scaffolding deferred until
@@ -652,7 +654,8 @@ private slots:
         // This model has no RADE slice, so the edge latched the WDSP path;
         // a RADE TX slice would have latched Rade.
         w->setCurrentTxPath(TxWorkerThread::TxPath::Rade);
-        pump(50);
+        // Every new over now starts with a cold converter.
+        pump(300);
         QVERIFY2(micSpy.count() > 0,
                  qPrintable(QStringLiteral("keyed emits=%1").arg(micSpy.count())));
 

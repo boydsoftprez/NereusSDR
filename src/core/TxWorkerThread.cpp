@@ -10,6 +10,8 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-15 - Recording plan Task 10 by J.J. Boyd (KG4VCF), AI-assisted
 //                 via Anthropic Claude Code. The on-air input: a recording on
 //                 the air is pulled first in each block and replaces TCI and
@@ -144,6 +146,7 @@
 #include <QLoggingCategory>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <thread>
 
@@ -227,7 +230,10 @@ void TxWorkerThread::setMicSource(TxMicSource* src)
 // ---------------------------------------------------------------------------
 void TxWorkerThread::setRadeChannel(RadeChannel* channel)
 {
-    m_radeChannel.store(channel, std::memory_order_release);
+    RadeChannel* const previous = m_radeChannel.exchange(channel);
+    if (previous && previous != channel) {
+        setRadeMicKeyed(false);
+    }
 }
 
 void TxWorkerThread::setRemoteMicFeed(RemoteMicFeed* feed)
@@ -307,17 +313,19 @@ void TxWorkerThread::setRadeAudioBlock(const QByteArray& audio48k)
 
 void TxWorkerThread::armRadeAudioDrainedNotice()
 {
+    const quint64 generation = radeMicGeneration();
     bool drainedNow = false;
     {
         QMutexLocker lk(&m_radeAudioOverrideMutex);
         if (m_radeAudioOverride.isEmpty()) {
             drainedNow = true;
         } else {
+            m_radeDrainGeneration = generation;
             m_radeDrainNoticeArmed = true;
         }
     }
     if (drainedNow) {
-        emit radeAudioDrained();
+        emit radeAudioDrained(generation);
     }
 }
 
@@ -512,6 +520,7 @@ void TxWorkerThread::run()
 
         // Drain one block of kBlockFrames pairs (== 2*kBlockFrames doubles)
         // into m_in.  Equivalent to Thetis cmdata (cmbuffs.c:123-149).
+        const quint64 gate = m_radeGate.load();
         m_micSource->drainBlock(m_in.data());
 
         // Drain any queued cross-thread slot calls (setMicPreamp,
@@ -542,7 +551,7 @@ void TxWorkerThread::run()
             QCoreApplication::sendPostedEvents(m_txChannel, 0);
         }
 
-        dispatchOneBlock();
+        dispatchOneBlock(gate);
     }
 
     // Issue #258 — move m_txChannel back to this worker's creator thread
@@ -587,7 +596,7 @@ void TxWorkerThread::run()
     qCInfo(lcTxWorker) << "run: worker thread loop exited";
 }
 
-void TxWorkerThread::dispatchOneBlock()
+void TxWorkerThread::dispatchOneBlock(quint64 gate)
 {
     const quint64 rawToken = m_rawWaveform.bindingToken();
     const quint64 conditionedToken = m_conditionedWaveform.bindingToken();
@@ -735,6 +744,7 @@ void TxWorkerThread::dispatchOneBlock()
     //
     // No early-return-with-log scaffolding; the pump runs every tick.
     const TxPath path = m_currentTxPath.load(std::memory_order_acquire);
+    quint64 drainedGeneration = 0;
     bool radeDrained = false;   // RADE end-of-over callsigns (see below)
     if (path == TxPath::Rade) {
         // ── Phase 3R K-bench (source-first reframe) ──────────────────────
@@ -835,6 +845,28 @@ void TxWorkerThread::dispatchOneBlock()
         // Observer only: actual selected raw PCM, before conditioning/modem substitution.
         m_rawWaveform.appendFloat(rawToken, m_radeMicFloat.data(), kBlockFrames, 1,
                                   observationNs, observationStillValid());
+
+        // Select whole blocks only. The first accepted block owns a clean
+        // filter chain even if the mic monitor was running between overs.
+        // Discard a block straddling an edge, never splice in its successor.
+        const quint64 phase = gate & kPhaseMask;
+        bool capture = phase == Capturing && gate == m_radeGate.load();
+        if (phase == Armed) {
+            const quint64 capturing = (gate & ~kPhaseMask) | Capturing;
+            capture = m_radeGate.compare_exchange_strong(gate, capturing);
+            if (capture) {
+                gate = capturing;
+                m_radeResampler.reset();
+                m_radeHpf.reset();
+                m_radeLevelerPeakEnv = 0.0f;
+                m_radeMicOwed = 0;
+            }
+        }
+        // Finish before the unkeyed monitor touches the converter again,
+        // including when release raced this block's source selection.
+        if (!capture) {
+            flushRadeMic(m_radeGate.load());
+        }
 
         // ── Phase 3R K-bench: pre-RADE mic gain + leveler ──────────────
         //
@@ -946,21 +978,11 @@ void TxWorkerThread::dispatchOneBlock()
             m_radeMicFloat.data(), kBlockFrames,
             m_radeMic16k.data(),   kBlockFrames);
 
+        if (capture) {
+            m_radeMicOwed += kBlockFrames - kInputPerOutput * out16k;
+        }
         if (out16k > 0) {
-            // Step 4: float -> int16 conversion. RadeChannel::txEncode
-            // takes int16 mono at 16 kHz (per the I3 contract at
-            // RadeChannel.h:258-261 [Phase 3R I3]).
-            m_radeMicInt16.resize(static_cast<size_t>(out16k));
-            for (int i = 0; i < out16k; ++i) {
-                const float s = m_radeMic16k[static_cast<size_t>(i)];
-                const float scaled = s * 32767.0f
-                                      + (s >= 0.0f ? 0.5f : -0.5f);
-                int v = static_cast<int>(scaled);
-                if (v >  32767) { v =  32767; }
-                if (v < -32768) { v = -32768; }
-                m_radeMicInt16[static_cast<size_t>(i)] =
-                    static_cast<int16_t>(v);
-            }
+            quantizeRadeMic(out16k);
 
             // Observer only: exact encoder-input integers, also available unkeyed.
             m_conditionedWaveform.appendInt16(conditionedToken, m_radeMicInt16.data(), out16k, 1,
@@ -989,10 +1011,10 @@ void TxWorkerThread::dispatchOneBlock()
             // From freedv-gui src/pipeline/TxRxThread.cpp:754-755 [@a4ae053] (condition shortened)
             //   bool tmpHalfDuplex = g_half_duplex.load(std::memory_order_acquire);
             //   if (((g_nSoundCards == 2) && ((tmpHalfDuplex && g_tx.load(std::memory_order_acquire)) || !tmpHalfDuplex || ...
-            // The end-of-over tail needs no microphone: its frame and
-            // silence are queued whole at the release (queueEndOfOver).
-            if (m_radeMicKeyed.load(std::memory_order_acquire)) {
-                emit radeMicBlockReady(payload);
+            // A release after admission still owes this block. An abort
+            // or new over invalidates it even after it has been posted.
+            if (capture && (gate & ~kPhaseMask) == radeMicGeneration()) {
+                emit radeMicBlockReady(payload, gate & ~kPhaseMask);
             }
         }
         // r8brain warm-up tick (out16k == 0) just skips the RADE encode;
@@ -1027,6 +1049,7 @@ void TxWorkerThread::dispatchOneBlock()
             // block; it goes through the TX chain below.
             radeDrained = m_radeDrainNoticeArmed && m_radeAudioOverride.isEmpty();
             if (radeDrained) {
+                drainedGeneration = m_radeDrainGeneration;
                 m_radeDrainNoticeArmed = false;
             }
         }
@@ -1149,7 +1172,7 @@ void TxWorkerThread::dispatchOneBlock()
     // RADE end-of-over callsigns: the last of the tail's audio went into
     // the TX chain in this block.
     if (radeDrained) {
-        emit radeAudioDrained();
+        emit radeAudioDrained(drainedGeneration);
     }
 }
 
@@ -1165,8 +1188,9 @@ void TxWorkerThread::tickForTest()
     if (!m_micSource->waitForBlock(/*timeoutMs=*/100)) {
         return;
     }
+    const quint64 gate = m_radeGate.load();
     m_micSource->drainBlock(m_in.data());
-    dispatchOneBlock();
+    dispatchOneBlock(gate);
 }
 
 int TxWorkerThread::radeAudioQueuedSamplesForTest()
@@ -1182,7 +1206,7 @@ void TxWorkerThread::dispatchBlockForTest(const float* radioMic)
             radioMic != nullptr ? static_cast<double>(radioMic[i]) : 0.0;
         m_in[static_cast<size_t>(2 * i + 1)] = 0.0;
     }
-    dispatchOneBlock();
+    dispatchOneBlock(m_radeGate.load());
 }
 #endif
 
@@ -1367,7 +1391,83 @@ void TxWorkerThread::setCurrentTxPath(TxPath path)
 // RADE threads (2026-09-30), NereusSDR-original: see the header.
 void TxWorkerThread::setRadeMicKeyed(bool keyed)
 {
-    m_radeMicKeyed.store(keyed, std::memory_order_release);
+    // Model thread is the only writer of generations. The pump can
+    // only advance Armed to Capturing within the current generation.
+    if (keyed && radeMicKeyed()) {
+        return;
+    }
+    m_radeGate.store((radeMicGeneration() + kPhaseMask + 1) | (keyed ? Armed : Idle));
+}
+
+bool TxWorkerThread::radeMicKeyed() const
+{
+    const quint64 phase = m_radeGate.load() & kPhaseMask;
+    return phase == Armed || phase == Capturing;
+}
+
+bool TxWorkerThread::radeMicDraining() const
+{
+    return (m_radeGate.load() & kPhaseMask) == Draining;
+}
+
+void TxWorkerThread::releaseRadeMic()
+{
+    quint64 gate = m_radeGate.load();
+    while ((gate & kPhaseMask) == Armed || (gate & kPhaseMask) == Capturing) {
+        const MicPhase next = (gate & kPhaseMask) == Capturing ? Draining : Idle;
+        if (m_radeGate.compare_exchange_strong(gate, (gate & ~kPhaseMask) | next)) {
+            return;
+        }
+    }
+}
+
+void TxWorkerThread::quantizeRadeMic(int out16k)
+{
+    // Step 4: float -> int16 conversion. RadeChannel::txEncode
+    // takes int16 mono at 16 kHz (per the I3 contract at
+    // RadeChannel.h:258-261 [Phase 3R I3]).
+    m_radeMicInt16.resize(static_cast<size_t>(out16k));
+    for (int i = 0; i < out16k; ++i) {
+        const float s = m_radeMic16k[static_cast<size_t>(i)];
+        const float scaled = s * 32767.0f
+                              + (s >= 0.0f ? 0.5f : -0.5f);
+        int v = static_cast<int>(scaled);
+        if (v >  32767) { v =  32767; }
+        if (v < -32768) { v = -32768; }
+        m_radeMicInt16[static_cast<size_t>(i)] =
+            static_cast<int16_t>(v);
+    }
+}
+
+void TxWorkerThread::flushRadeMic(quint64 gate)
+{
+    if ((gate & kPhaseMask) != Draining || m_flushedGate == gate) {
+        return;
+    }
+    m_flushedGate = gate;
+    // Push only zeros through the converter, once, without waiting for
+    // 149 ms of fresh microphone data. Trim the rounded-up last block.
+    QByteArray tail;
+    tail.reserve(((m_radeMicOwed + kInputPerOutput - 1) / kInputPerOutput) * sizeof(int16_t));
+    const std::array<float, kBlockFrames> silence{};
+    const int limit = m_radeResampler.inputLatency() + kBlockFrames;
+    for (int fed = 0; fed < limit && m_radeMicOwed > 0; fed += kBlockFrames) {
+        if (gate != m_radeGate.load()) {
+            return;
+        }
+        const int available = m_radeResampler.process(silence.data(), kBlockFrames,
+                                                       m_radeMic16k.data(), kBlockFrames);
+        const int take = std::min(available, (m_radeMicOwed + kInputPerOutput - 1) / kInputPerOutput);
+        quantizeRadeMic(take);
+        tail.append(reinterpret_cast<const char*>(m_radeMicInt16.data()), take * sizeof(int16_t));
+        m_radeMicOwed -= take * kInputPerOutput;
+    }
+    if (gate == m_radeGate.load()) {
+        if (!tail.isEmpty()) {
+            emit radeMicBlockReady(tail, gate & ~kPhaseMask);
+        }
+        emit radeMicFinished(gate & ~kPhaseMask);
+    }
 }
 
 #ifdef NEREUS_BUILD_TESTS

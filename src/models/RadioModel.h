@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Expose the active response tap count to the mini graph.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Publish the display route with its diversity pair.
@@ -7560,6 +7562,7 @@ private:
     // FreeDV Reporter uses, on the TX-bound slice's RADE channel and arms
     // the TX worker's drained notice. False (no tail) otherwise.
     bool startRadeEndOfOverTail();
+    bool queueRadeEndOfOver();
     // Fix wave (RADE EOO): after the EOO's samples leave the channel (now,
     // or once the decoder releases the codec): flush the 24 -> 48 kHz
     // stage and arm the TX worker's drained notice.

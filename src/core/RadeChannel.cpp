@@ -84,6 +84,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-12 — J.J. Boyd (KG4VCF), gate experimental RADE V2 opt-in;
 //                AI-assisted implementation via OpenAI Codex.
 //   2026-09-30  J.J. Boyd / KG4VCF  Fix wave (RADE EOO): queueEndOfOver
@@ -1214,9 +1216,20 @@ RadeChannel::EndOfOverRun RadeChannel::runPendingEndOfOver()
         // From freedv-gui src/pipeline/TxRxThread.cpp:808-811 [@a4ae053]:
         //   // There may be recorded audio left to encode while ending TX. To handle this,
         //   // we keep reading from the FIFO until we have less than nsam_in_48 samples available.
-        // A partial frame left over is dropped with the over (resetTx), as
-        // FreeDV leaves it in its FIFO.
+        // NereusSDR differs here. Preserve the last keyed syllable even
+        // when release divides a speech frame or a modem feature group.
+        // From rade_c src/rade_speech.h and src/rade_api.h [@aae32b9].
         encodeSpeechLocked(modemOut);
+        if (!m_txAccum.isEmpty() || !m_txFeatAccum.isEmpty()) {
+            const int group = rade_n_features_in_out(m_rade);
+            const int have = static_cast<int>(m_txFeatAccum.size() / sizeof(float));
+            const int frames = (group - have) / RADE_SPEECH_NB_FEATURES;
+            const qsizetype target = frames * RADE_SPEECH_FRAME_SAMPLES * sizeof(int16_t);
+            if (target > m_txAccum.size()) {
+                m_txAccum.append(QByteArray(target - m_txAccum.size(), '\0'));
+                encodeSpeechLocked(modemOut);
+            }
+        }
 
         // From rade_c src/rade_api.h:138-159 [@aae32b9]: only V1 has
         // EOO text bits. V2 still sends rade_tx_eoo below.
