@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: BSD-2-Clause -- see LICENSE, and "Licence" in README.md */
 /*---------------------------------------------------------------------------*\
 
   real2iq.c

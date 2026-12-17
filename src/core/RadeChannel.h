@@ -194,6 +194,9 @@
 //                 when a value changes and every 100 blocks otherwise; the
 //                 tick log carries the decoder's slot and drop counters.
 //                 NereusSDR-original. AI tooling: Anthropic Claude Code.
+//   2026-12-17  J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//                 Use rade_c 2.5 speech handles for both versions and the
+//                 standard V2 PI clock loop. Reject invalid input pairs.
 // =================================================================
 
 #pragma once
@@ -217,14 +220,11 @@
 // RadeChannel.cpp; this declaration just publishes the symbol.
 Q_DECLARE_LOGGING_CATEGORY(lcRade)
 
-// Forward declarations for the upstream RADE / LPCNet / FARGAN handles.
-// We keep them as `struct ...*` and `void*` here per the AetherSDR
-// pattern (see RADEEngine.h:8-12 [@0cd4559]) so the freedv-gui /
-// opus headers do not bleed into every translation unit that
-// includes RadeChannel.h. The .cpp resolves them via the
-// third_party/rade headers at instantiation time.
+// Opaque handles from rade_c src/rade_api.h:121-125 and
+// src/rade_speech.h:102-123 [@aae32b9]. Opus state stays inside librade.
 struct rade;
-struct LPCNetEncState;
+struct rade_speech_enc;
+struct rade_speech_dec;
 
 namespace NereusSDR {
 
@@ -456,24 +456,13 @@ private:
     enum class EndOfOverRun { Sent, Busy, Failed, NothingPending };
     EndOfOverRun runPendingEndOfOver();
 
-    // Custom deleter for the opaque FARGANState handle so we can hold it
-    // in unique_ptr<void, FarganDeleter> without dragging the opus
-    // FARGAN header into the include surface. The operator() resolves
-    // to `delete static_cast<FARGANState*>(p)` in RadeChannel.cpp where
-    // fargan.h is included. NereusSDR-only refactor of AetherSDR's
-    // raw-void* pattern at RADEEngine.h:8-12 [@0cd4559] to comply with
-    // the project's "no raw new/delete" rule (CLAUDE.md).
-    struct FarganDeleter {
-        void operator()(void* p) const noexcept;
+    struct SpeechDeleter {
+        void operator()(rade_speech_enc* encoder) const noexcept;
+        void operator()(rade_speech_dec* decoder) const noexcept;
     };
-
-    // Upstream RADE / LPCNet / FARGAN handles. Opaque here; the .cpp
-    // resolves struct rade / LPCNetEncState / FARGANState* (held as
-    // void* per AetherSDR's pattern so the opus FARGAN header does
-    // not need to be visible at the include site).
-    struct rade*         m_rade{nullptr};
-    LPCNetEncState*      m_lpcnetEnc{nullptr};
-    std::unique_ptr<void, FarganDeleter> m_fargan;
+    struct rade* m_rade{nullptr};
+    std::unique_ptr<rade_speech_enc, SpeechDeleter> m_encoder;
+    std::unique_ptr<rade_speech_dec, SpeechDeleter> m_decoder;
 
     // RADE threads: guards the codec handles, resamplers and accumulators,
     // which the decoder thread (RX) and the main thread (TX, start, stop)
@@ -482,7 +471,6 @@ private:
 
     std::atomic<bool>    m_active{false};
     std::atomic<bool>    m_synced{false};
-    bool                 m_farganWarmedUp{false};
     std::atomic<int>     m_channelId{-1};
     std::atomic<int>     m_rxTickCount{0};  // per channel, was a static
     std::atomic<bool>    m_rxGated{false};

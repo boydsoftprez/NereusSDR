@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: BSD-2-Clause -- see LICENSE, and "Licence" in README.md */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

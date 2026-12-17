@@ -18,6 +18,11 @@
 - **Container Settings** keeps scrolling meters inside the live preview on
   Apple silicon Macs. The Classic ANAN and Cross needle dials now show watt
   markings such as 1333 and 2000 in plain numbers.
+- **FreeDV** now uses the updated RADE 2.5 speech interface for RADE and
+  RADE2. RADE handles damaged callsign symbols more reliably. RADE2 tracks
+  clock drift to recognize the end of an over. Update the Core to get these
+  changes when operating remotely. RADE2 remains experimental.
+
 - **Sigi (DH1KLM)** improved tuning audio and Roundtable responsiveness
   ([#896](https://github.com/boydsoftprez/NereusSDR/pull/896)), restored band
   zoom after reconnects and restarts

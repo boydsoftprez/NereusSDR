@@ -45,11 +45,15 @@
 #include <QtTest/QtTest>
 #include <QTemporaryFile>
 #include <QSignalSpy>
+#include <QScopeGuard>
 #include <QByteArray>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
+#include <memory>
 #include <random>
+#include <vector>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -58,6 +62,10 @@
 
 #include "core/RadeChannel.h"
 
+extern "C" {
+#include "rade_api.h"
+}
+
 using namespace NereusSDR;
 
 class TestRadeChannel : public QObject {
@@ -65,6 +73,9 @@ class TestRadeChannel : public QObject {
 
 private slots:
     void initTestCase();
+    void v2RecoversAfterInvalidInput();
+    void badSamplesPreserveSpeech_data();
+    void badSamplesPreserveSpeech();
     void observerPreservesActualDecoderOutput_data();
     void observerPreservesActualDecoderOutput();
     void initialState();
@@ -540,6 +551,133 @@ void TestRadeChannel::initTestCase()
     // RadeV2Feature; set it before any case asks, so a direct run of the
     // binary matches ctest (tests/CMakeLists.txt sets it there too).
     qputenv("NEREUS_ENABLE_RADE_V2", "1");
+}
+
+// Exercise the codec boundary before the Core resamplers. One damaged
+// block must not poison V2 acquisition for the rest of the session.
+void TestRadeChannel::v2RecoversAfterInvalidInput()
+{
+    rade_initialize();
+    const auto cleanup = qScopeGuard([] { rade_finalize(); });
+    char model[] = "dummy";
+    std::unique_ptr<struct rade, decltype(&rade_close)> handle(
+        rade_open(model, RADE_MODE_V2 | RADE_VERBOSE_0), rade_close);
+    auto* modem = handle.get();
+    QVERIFY(modem);
+    QCOMPARE(rade_n_eoo_bits(modem), 0);
+
+    std::vector<float> features(rade_n_features_in_out(modem));
+    std::vector<RADE_COMP> block(rade_nin_max(modem));
+    for (float bad : {std::numeric_limits<float>::quiet_NaN(),
+                      std::numeric_limits<float>::infinity(), 1e30f}) {
+        block[0].real = bad;
+        QCOMPARE(rade_rx(modem, features.data(), nullptr, nullptr, block.data()), 0);
+    }
+
+    const int frames = 100;
+    std::vector<RADE_COMP> air(frames * rade_n_tx_out(modem) +
+                               rade_n_tx_eoo_out(modem) + RADE_MODEM_SAMPLE_RATE);
+    int offset = 0;
+    for (int i = 0; i < frames; ++i)
+        offset += rade_tx(modem, air.data() + offset, features.data());
+    rade_tx_eoo(modem, air.data() + offset);
+
+    bool decoded = false;
+    bool ended = false;
+    for (size_t pos = 0; pos < air.size();) {
+        const int count = rade_nin(modem);
+        QVERIFY(count > 0 && count <= rade_nin_max(modem));
+        if (pos + count > air.size())
+            break;
+        int eoo = 0;
+        const int n = rade_rx(modem, features.data(), &eoo, nullptr, air.data() + pos);
+        if (n > 0) {
+            QCOMPARE(n, int(features.size()));
+            QVERIFY(std::all_of(features.begin(), features.end(),
+                                [](float value) { return std::isfinite(value); }));
+            decoded = true;
+        }
+        ended |= eoo != 0;
+        pos += count;
+    }
+    QVERIFY(decoded);
+    QVERIFY(ended);
+    QVERIFY(std::isfinite(rade_clock_offset_ppm(modem)));
+    QCOMPARE(rade_mistune(modem), 0);
+}
+
+// Compare corrupted 24 kHz input with a receiver given silence for the
+// same sample pairs. Both must still produce the same non-silent speech.
+void TestRadeChannel::badSamplesPreserveSpeech_data()
+{
+    QTest::addColumn<bool>("v2");
+    QTest::newRow("V1") << false;
+    QTest::newRow("V2") << true;
+}
+
+void TestRadeChannel::badSamplesPreserveSpeech()
+{
+    QFETCH(bool, v2);
+    const auto version = v2 ? RadeChannel::Version::V2 : RadeChannel::Version::V1;
+    RadeChannel tx, clean, noisy;
+    for (auto* channel : {&tx, &clean, &noisy}) {
+        channel->setVersion(version);
+        QVERIFY(channel->start("dummy"));
+    }
+    QByteArray air;
+    connect(&tx, &RadeChannel::txModemReady, this,
+            [&](const QByteArray& block) { air.append(block); });
+    for (int i = 0; i < 24; ++i) {
+        tx.txEncode(makeSyntheticSpeech16k(2000));
+    }
+    QVERIFY(tx.queueEndOfOver(QStringLiteral("KG4VCF")));
+    const auto* samples = reinterpret_cast<const float*>(air.constData());
+    const int frames = air.size() / (2 * int(sizeof(float)));
+    constexpr int kRate = 24000;
+    QVERIFY(frames > 2 * kRate);
+    QSignalSpy metrics(&noisy, &RadeChannel::snrChanged);
+    QByteArray expected;
+    QByteArray actual;
+    connect(&clean, &RadeChannel::rxSpeechReady, this,
+            [&](const QByteArray& pcm) { expected = pcm; });
+    connect(&noisy, &RadeChannel::rxSpeechReady, this,
+            [&](const QByteArray& pcm) { actual = pcm; });
+    bool speechAfterGap = false;
+    constexpr int kBlock = 1024;
+    for (int start = 0; start < frames; start += kBlock) {
+        const int count = std::min(kBlock, frames - start);
+        QByteArray iq(count * 2 * int(sizeof(float)), Qt::Uninitialized);
+        auto* leg = reinterpret_cast<float*>(iq.data());
+        for (int i = 0; i < count; ++i) {
+            leg[2 * i] = samples[2 * (start + i)];
+            leg[2 * i + 1] = 0.0f;
+        }
+        QByteArray damaged = iq;
+        if (start <= kRate && kRate < start + count) {
+            auto* bad = reinterpret_cast<float*>(damaged.data());
+            bad[0] = std::numeric_limits<float>::quiet_NaN();
+            bad[3] = std::numeric_limits<float>::infinity();
+            std::fill_n(reinterpret_cast<float*>(iq.data()), 4, 0.0f);
+        }
+        expected.clear();
+        actual.clear();
+        clean.processIq(iq);
+        noisy.processIq(damaged);
+        QCOMPARE(actual.size(), iq.size());
+        QCOMPARE(actual, expected);
+        const auto* decoded = reinterpret_cast<const float*>(actual.constData());
+        for (qsizetype i = 0; i < actual.size() / qsizetype(sizeof(float)); ++i) {
+            QVERIFY(std::isfinite(decoded[i]));
+            if (start > 2 * kRate && decoded[i] != 0.0f) {
+                speechAfterGap = true;
+            }
+        }
+    }
+    QVERIFY(speechAfterGap);
+    QVERIFY(!metrics.isEmpty());
+    for (const auto& entry : metrics) {
+        QVERIFY(std::isfinite(entry.at(0).toFloat()));
+    }
 }
 
 void TestRadeChannel::observerPreservesActualDecoderOutput_data()
