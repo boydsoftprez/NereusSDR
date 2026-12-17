@@ -3897,10 +3897,10 @@ index e5ae1e4bf..ad40955cc 100644
          if (int(it.key()) < 0 || int(it.key()) > int(DockEdge::Bottom) || it.value().thickness < 0
              || collides(it.value().extensions, kStripFields)) {
 diff --git a/src/gui/containers/ContainerManager.cpp b/src/gui/containers/ContainerManager.cpp
-index fcfeffb88..c52f97832 100644
+index fcfeffb88..8d42c79b7 100644
 --- a/src/gui/containers/ContainerManager.cpp
 +++ b/src/gui/containers/ContainerManager.cpp
-@@ -1,3786 +1,6614 @@
+@@ -1,3786 +1,6622 @@
 -// =================================================================
 -// src/gui/containers/ContainerManager.cpp  (NereusSDR)
 -// =================================================================
@@ -12121,6 +12121,14 @@ index fcfeffb88..c52f97832 100644
 +            [this](const QString& style) { setWaveNodePanelStyle(style); });
 +    connect(container, &ContainerWidget::waveNodeTempUnitRequested, this,
 +            [this](const QString& unit) { setWaveNodeTempUnit(unit); });
++    // WD5Y overlay: the container menu's WaveNode items window.
++    connect(container, &ContainerWidget::waveNodeItemsRequested, this,
++            [this, container] {
++        if (auto* applet = qobject_cast<WaveNodeApplet*>(
++                m_registry ? m_registry->singletonView(QStringLiteral("applet:wavenode")) : nullptr)) {
++            applet->showItemsDialog(container);
++        }
++    });
 +    connect(container, &ContainerWidget::helperArrangeRequested, this,
 +            [this, container](bool on) {
 +        if (!container) { return; }
@@ -22417,10 +22425,10 @@ index cfbcaa220..42452d91a 100644
      QCheckBox*   m_noControlsCheck{nullptr};
      QCheckBox*   m_highlightCheck{nullptr};
 diff --git a/src/gui/containers/ContainerWidget.cpp b/src/gui/containers/ContainerWidget.cpp
-index 3cc35f4e5..88b730a6a 100644
+index 3cc35f4e5..b0964edb4 100644
 --- a/src/gui/containers/ContainerWidget.cpp
 +++ b/src/gui/containers/ContainerWidget.cpp
-@@ -1,2451 +1,2975 @@
+@@ -1,2451 +1,2981 @@
 -// =================================================================
 -// src/gui/containers/ContainerWidget.cpp  (NereusSDR)
 -// =================================================================
@@ -26041,6 +26049,12 @@ index 3cc35f4e5..88b730a6a 100644
 +        addUnit(tr("Celsius"), QStringLiteral("C"));
 +        addUnit(tr("Fahrenheit"), QStringLiteral("F"));
 +
++        // WD5Y overlay: the WaveNode items window (add from the catalog with
++        // the Zjjg MMIO value list, delete items on the face).
++        menu.addSeparator();
++        QAction* items = menu.addAction(tr("Add or delete items…"));
++        connect(items, &QAction::triggered, this, [this] { emit waveNodeItemsRequested(); });
++
 +        // WD5Y overlay: test SWR Protect from the right-click menu, not from
 +        // a control on the WaveNode container face.
 +        menu.addSeparator();
@@ -27848,7 +27862,7 @@ index 3cc35f4e5..88b730a6a 100644
 +
 +} // namespace NereusSDR
 diff --git a/src/gui/containers/ContainerWidget.h b/src/gui/containers/ContainerWidget.h
-index d0953f583..6a4fa75d8 100644
+index d0953f583..f65851be2 100644
 --- a/src/gui/containers/ContainerWidget.h
 +++ b/src/gui/containers/ContainerWidget.h
 @@ -11,6 +11,51 @@
@@ -28069,7 +28083,7 @@ index d0953f583..6a4fa75d8 100644
  
      // --- Docked Position (overlay mode only) ---
      QPoint dockedLocation() const { return m_dockedLocation; }
-@@ -497,13 +642,30 @@ signals:
+@@ -497,13 +642,33 @@ signals:
      // a valid destination commits; Escape or a lost mouse grab cancels.
      void moveToEdgeRequested(DockEdge edge);
      void placeFreeRequested();
@@ -28094,13 +28108,16 @@ index d0953f583..6a4fa75d8 100644
 +    void waveNodePanelStyleRequested(const QString& style);
 +    void waveNodeTempUnitRequested(const QString& unit);
 +    void helperArrangeRequested(bool enabled);
++    // WD5Y overlay: the container menu asks for the WaveNode items window
++    // (add from the catalog / delete items on the WaveNode face).
++    void waveNodeItemsRequested();
 +    // WD5Y overlay: the width anchor was pinned or cleared from the
 +    // container menu. The manager saves anchorWidthPx in the workspace.
 +    void widthAnchorRequested(bool on);
      void dockedMoved();
      void dockModeChanged(DockMode mode);
      void titleBarVisibilityChanged(bool visible);
-@@ -545,6 +707,8 @@ protected:
+@@ -545,6 +710,8 @@ protected:
      void mouseMoveEvent(QMouseEvent* event) override;
      void leaveEvent(QEvent* event) override;
      void resizeEvent(QResizeEvent* event) override;
@@ -28109,7 +28126,7 @@ index d0953f583..6a4fa75d8 100644
      bool eventFilter(QObject* watched, QEvent* event) override;
  
  private:
-@@ -552,20 +716,29 @@ private:
+@@ -552,20 +719,29 @@ private:
      // the colour when the user chose one, an invalid colour for the default.
      void publishUserBackground();
      void updateChrome();
@@ -28139,7 +28156,7 @@ index d0953f583..6a4fa75d8 100644
      void applyContentBackground();
      // The container's one style sheet: m_frameRule, then the rules for the
      // title bar, its label and buttons, the content holder (m_holderRule),
-@@ -605,6 +778,14 @@ private:
+@@ -605,6 +781,14 @@ private:
      QString m_id;
      int m_rxSource{1};
      int m_contentMinimumWidth{0};
@@ -28154,7 +28171,7 @@ index d0953f583..6a4fa75d8 100644
  
      // --- State ---
      DockMode m_dockMode{DockMode::OverlayDocked};
-@@ -614,7 +795,7 @@ private:
+@@ -614,7 +798,7 @@ private:
      bool m_pinOnTop{false};
  
      // --- Properties (defaults from Thetis ucMeter.cs:95-103) ---
@@ -28163,7 +28180,7 @@ index d0953f583..6a4fa75d8 100644
      bool m_noControls{false};
      bool m_locked{false};
      bool m_enabled{true};
-@@ -634,7 +815,10 @@ private:
+@@ -634,7 +818,10 @@ private:
      // The content host's reconciled signal, dropped when the content changes.
      QMetaObject::Connection m_reconciledConnection;
      bool m_highlighted{false};        // runtime only, not persisted
@@ -28174,7 +28191,7 @@ index d0953f583..6a4fa75d8 100644
      bool m_clearFloatingBackground{false};
  
      // --- Drag/Resize state ---
-@@ -676,6 +860,9 @@ private:
+@@ -676,6 +863,9 @@ private:
      QString m_frameRule;
      QString m_chromeRules;
      QString m_holderRule;
@@ -28184,7 +28201,7 @@ index d0953f583..6a4fa75d8 100644
      QWidget* m_content{nullptr};
      QWidget* m_resizeGrip{nullptr};
      QLabel* m_titleLabel{nullptr};
-@@ -683,6 +870,19 @@ private:
+@@ -683,6 +873,19 @@ private:
      QPushButton* m_btnAxis{nullptr};
      QPushButton* m_btnPin{nullptr};
      QPushButton* m_btnSettings{nullptr};
@@ -28204,7 +28221,7 @@ index d0953f583..6a4fa75d8 100644
  
      // --- Workspace preview header ---
      WorkspaceGroupHeader* m_groupHeader{nullptr};
-@@ -699,6 +899,7 @@ private:
+@@ -699,6 +902,7 @@ private:
      bool m_followsSelectedRx{false};
      int m_sourceMenuRx{0};
      std::function<bool(int)> m_sliceAvailable;

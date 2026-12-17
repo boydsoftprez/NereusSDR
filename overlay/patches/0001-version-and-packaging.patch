@@ -11976,7 +11976,7 @@ index b7aa3c3aa..748f3e48f 100644
 +Initial alpha — RX-only, Protocol 2 (ANAN-G2), spectrum + waterfall,
 +container meter system, 12 applets, 47-page setup dialog.
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index f6b31db34..5d9b1c346 100644
+index f6b31db34..794871cd9 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -1,5 +1,17 @@
@@ -12248,18 +12248,19 @@ index f6b31db34..5d9b1c346 100644
      src/gui/applets/TxCfcDialog.cpp
      src/gui/applets/PhoneCwApplet.cpp
      src/gui/applets/PhoneCwSectionContent.cpp
-@@ -2474,7 +2577,10 @@ set(GUI_SOURCES
+@@ -2474,7 +2577,11 @@ set(GUI_SOURCES
      src/gui/applets/QrzApplet.cpp
      src/gui/applets/AccessoryReadouts.cpp
      src/gui/applets/TunerApplet.cpp
 +    src/gui/applets/HfAutoPanel.cpp
      src/gui/applets/RotorApplet.cpp
 +    src/gui/applets/WaveNodeApplet.cpp
++    src/gui/applets/WaveNodeItemsDialog.cpp
 +    src/gui/applets/HfAutoApplet.cpp
      src/gui/applets/RoundtableApplet.cpp
      src/gui/applets/RoundtableControlsApplet.cpp
      src/gui/applets/AmpApplet.cpp
-@@ -2499,6 +2605,10 @@ if(APPLE)
+@@ -2499,6 +2606,10 @@ if(APPLE)
      list(APPEND GUI_SOURCES src/gui/StartupSplashMac.mm)
      set_source_files_properties(src/gui/StartupSplashMac.mm
          PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
@@ -12270,7 +12271,7 @@ index f6b31db34..5d9b1c346 100644
      # The Intel present path talks to AppKit. The rest of the file is C++.
      set_source_files_properties(src/gui/SpectrumIntelPresent.cpp
          PROPERTIES LANGUAGE OBJCXX SKIP_PRECOMPILE_HEADERS ON)
-@@ -2540,6 +2650,20 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+@@ -2540,6 +2651,20 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
          message(STATUS "libudev not found: this build has no USB device support")
      endif()
  endif()
@@ -12291,7 +12292,7 @@ index f6b31db34..5d9b1c346 100644
  if(NEREUS_HIDAPI_AVAILABLE)
      set(NEREUS_HIDAPI_SOURCE third_party/hidapi/${NEREUS_HIDAPI_PLATFORM}/hid.c)
      list(APPEND GUI_SOURCES ${NEREUS_HIDAPI_SOURCE})
-@@ -2667,7 +2791,7 @@ endif()
+@@ -2667,7 +2792,7 @@ endif()
  # the remaining functions and the application-private GUI DLL.
  foreach(_nereus_shared_target NereusCore NereusSDRLib)
      set_target_properties(${_nereus_shared_target} PROPERTIES
@@ -12300,7 +12301,7 @@ index f6b31db34..5d9b1c346 100644
      # MSVC's command-line default emits unreferenced inline COMDATs, which
      # autoexport turns into import-library members (77,416 Core exports
      # exceeded LINK's 65,535-member limit in the Windows release build).
-@@ -2714,6 +2838,26 @@ else()
+@@ -2714,6 +2839,26 @@ else()
      target_link_libraries(NereusSDR PRIVATE NereusSDRLib)
  endif()
  
@@ -12327,7 +12328,7 @@ index f6b31db34..5d9b1c346 100644
  if(APPLE)
      set_target_properties(NereusSDR PROPERTIES
          BUILD_RPATH   "@executable_path/../Frameworks"
-@@ -2962,6 +3106,11 @@ function(nereus_apply_core_deps target)
+@@ -2962,6 +3107,11 @@ function(nereus_apply_core_deps target)
          target_compile_definitions(${target} PUBLIC HAVE_FFTW3)
      endif()
  
@@ -12339,7 +12340,7 @@ index f6b31db34..5d9b1c346 100644
      # Recordings: LAME encodes MP3 when found (NEREUS_HAVE_LAME); minimp3,
      # header only, decodes it. Their headers reach only the two files that
      # include them (set below the function), so a Homebrew or MSYS2 include
-@@ -3111,13 +3260,20 @@ function(nereus_apply_core_deps target)
+@@ -3111,13 +3261,20 @@ function(nereus_apply_core_deps target)
      endif()
  
      target_compile_definitions(${target} PUBLIC
@@ -12361,7 +12362,7 @@ index f6b31db34..5d9b1c346 100644
      if(APPLE)
          # QuartzCore commits the launch splash's layer without the Qt event loop.
          target_link_libraries(${target} PUBLIC "-framework Cocoa" "-framework QuartzCore")
-@@ -3168,6 +3324,16 @@ function(nereus_apply_gui_deps target)
+@@ -3168,6 +3325,16 @@ function(nereus_apply_gui_deps target)
              target_link_libraries(${target} PUBLIC PkgConfig::LIBUDEV)
          endif()
      endif()
@@ -12378,7 +12379,7 @@ index f6b31db34..5d9b1c346 100644
  
      nereus_apply_warnings(${target})
  endfunction()
-@@ -4166,3 +4332,65 @@ if(APPLE)
+@@ -4166,3 +4333,65 @@ if(APPLE)
          VERBATIM
      )
  endif()
@@ -12745,10 +12746,10 @@ index 000000000..f88cf9305
 +never overlaps and applies in order.
 diff --git a/RELEASE-2026.12.14-wd5y.md b/RELEASE-2026.12.14-wd5y.md
 new file mode 100644
-index 000000000..eee6342ed
+index 000000000..aabc53375
 --- /dev/null
 +++ b/RELEASE-2026.12.14-wd5y.md
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,67 @@
 +# NereusSDR 2026.12.14 — WD5Y Nereus overlay
 +
 +This release starts from the complete WD5Y 2026.12.13 tree and merges J.J.
@@ -12795,6 +12796,13 @@ index 000000000..eee6342ed
 +  flex. Set from the pallet's right-click menu (**Anchor width (fixed)**) or
 +  the same checkbox in Container Settings; saved per container as
 +  `anchorWidthPx`. Patch group `0002`.
++- **Add or delete WaveNode items.** The WaveNode right-click menu (face or
++  container) has **Add or delete items…**. The window adds a text row,
++  numeric reading, round meter, control button, spacer or background panel
++  from a catalog, with the list of WaveNode (`Zjjg`) MMIO values and live
++  readings beside it for binding, and deletes any item already on the face
++  (**Delete selected item** is also in the Arrange menu). Patch groups
++  `0002`/`0003`.
 +
 +## Verification
 +

@@ -2,7 +2,7 @@
 
 Base: `9cf603d51`
 WD5Y tree: `HEAD`
-Generated: 2026-12-16 19:50
+Generated: 2026-12-16 20:09
 
 Apply in filename order with `git apply --3way` (or `overlay/apply.ps1`).
 
@@ -10,7 +10,7 @@ Apply in filename order with `git apply --3way` (or `overlay/apply.ps1`).
 |---|---|---|---:|
 | 1 | `0001-version-and-packaging.patch` | 0001 `version-and-packaging` | 50 |
 | 2 | `0002-containers-and-workspace.patch` | 0002 `containers-and-workspace` | 54 |
-| 3 | `0003-wavenode.patch` | 0003 `wavenode` | 17 |
+| 3 | `0003-wavenode.patch` | 0003 `wavenode` | 19 |
 | 4 | `0004-hf-auto.patch` | 0004 `hf-auto` | 12 |
 | 5 | `0005-helpers-and-scripts.patch` | 0005 `helpers-and-scripts` | 8 |
 | 6 | `0006-rx-tx-applets.patch` | 0006 `rx-tx-applets` | 15 |
