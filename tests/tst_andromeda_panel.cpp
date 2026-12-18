@@ -52,6 +52,19 @@ private slots:
         const auto action = [face](int id, int gesture) {
             return face->findChild<QComboBox*>(QStringLiteral("andromedaAction:%1:%2").arg(id).arg(gesture));
         };
+        // macOS accessibility can set a checkable control directly without
+        // emitting clicked(). The assignment and highlight must still agree.
+        for (const int id : {246, 230, 101, 102, 201}) {
+            auto* target = button(id);
+            QVERIFY(target);
+            target->setChecked(true);
+            QCOMPARE(assignment->currentWidget()->objectName(), QStringLiteral("andromedaAssignment:%1").arg(id));
+            for (auto* other : face->findChildren<QAbstractButton*>()) {
+                if (other->objectName().startsWith(QStringLiteral("andromedaTarget:"))) {
+                    QCOMPARE(other->isChecked(), other == target);
+                }
+            }
+        }
         const int switchCodes[] = {
             46, 47, 48, 49, 50, 21, 22, 23, 24, 25, 26, 27, 28, 45, 30, 33,
             36, 39, 31, 34, 37, 40, 32, 35, 38, 41, 42, 43, 44, 0, 29

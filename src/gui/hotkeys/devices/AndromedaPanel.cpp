@@ -917,7 +917,6 @@ QWidget* AndromedaPanel::createSettings(QWidget* parent)
 
         constexpr int powerSwitchId = -1;
         auto pages = std::make_shared<QHash<int, QWidget*>>();
-        auto targets = std::make_shared<QHash<int, QAbstractButton*>>();
         const auto addAssignment = [=, this](int id, const QString& title, int shiftedId = 0) {
             auto* scroller = new AssignmentScroll(display);
             scroller->setObjectName(QStringLiteral("andromedaAssignment:%1").arg(id));
@@ -976,22 +975,19 @@ QWidget* AndromedaPanel::createSettings(QWidget* parent)
             display->addWidget(scroller);
             pages->insert(id, scroller);
         };
-        const auto selectControl = [display, pages, targets](int id) {
-            auto* content = pages->value(id);
-            if (!content) { return; }
-            for (auto it = targets->cbegin(); it != targets->cend(); ++it) {
-                it.value()->setChecked(it.key() == id);
-            }
-            display->setCurrentWidget(content);
-        };
         const auto addTarget = [=](QAbstractButton* button, int id, const QString& title, const QRect& rect, int shiftedId = 0) {
             addAssignment(id, title, shiftedId);
             button->setObjectName(QStringLiteral("andromedaTarget:%1").arg(id));
             button->setAccessibleName(title);
             button->setToolTip(title);
-            targets->insert(id, button);
+            button->setAutoExclusive(true);
             panel->place(button, rect);
-            connect(button, &QAbstractButton::clicked, variant, [selectControl, id] { selectControl(id); });
+            // Accessibility can select a control without a mouse click.
+            connect(button, &QAbstractButton::toggled, display, [display, pages, id](bool checked) {
+                if (checked) {
+                    display->setCurrentWidget(pages->value(id));
+                }
+            });
         };
         const auto addSwitch = [&](const QString& label, int id, const QRect& rect, const QString& title, int shiftedId = 0) {
             auto* cap = new FaceplateControl(FaceplateControl::Shape::Key, panel);
@@ -1064,7 +1060,7 @@ QWidget* AndromedaPanel::createSettings(QWidget* parent)
             addShaft(9, 13, {628, 45}, 241);
         }
 
-        selectControl(0);
+        vfo->setChecked(true);
         return variant;
     };
     auto* variants = new QStackedWidget(page);
