@@ -7,6 +7,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-18 - reconcileWorkspace places a free container already on the
+//                 laid-out canvas once, not first at its saved rect: the
+//                 canvas no longer twitches on a close or move. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-13 - Per-meter ANAN menu and focused settings.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - A free place already saved against a pane is kept when a
@@ -1602,11 +1606,19 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             // A window takes its size here and its place below, once its
             // height is known; a free or docked container takes its rect.
             if (d.geometry.isValid()) {
+                // A free container already on the laid-out canvas is placed
+                // once, by placeFreeContainers() below, from the place
+                // remembered above. Setting the saved rect here first showed
+                // it there for a frame (its native meter and spectrum windows
+                // move at once): with the layout scaled or anchored, the whole
+                // canvas twitched on every close or move.
+                const bool placedBelow = !fresh && d.dockMode == DockMode::OverlayDocked
+                    && dockParentLaidOut() && c->parentWidget() == m_dockParent;
                 if (d.dockMode == DockMode::Floating) {
                     if (windowSized) {
                         form->resize(form->fittedSize(d.geometry.size()));
                     }
-                } else {
+                } else if (!placedBelow) {
                     c->setGeometry(d.geometry);
                 }
             }
