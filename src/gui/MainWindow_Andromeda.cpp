@@ -109,7 +109,7 @@ QString menuLegend(int menu)
 {
     QStringList keys = kSoftKeys.at(menu);
     for (QString& key : keys) {
-        if (key.isEmpty()) { key = QStringLiteral("—"); }
+        if (key.isEmpty()) { key = QStringLiteral("–"); }
     }
     return keys.join(QStringLiteral(" | "));
 }
