@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-18: Cover a reused reference across rooms and a legacy double.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17: aLiveTurnsTalkerIsKeyedWhateverItsMemberFlagSays. Brian
 //               Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-12 - Keep click coordinates across a tag layer rebuild.
@@ -2113,6 +2115,7 @@ private slots:
         constexpr qint64 kHz = 7187500;
         const QJsonObject talker = cardPerson("lsb-7187500", "a", "K4IO", kHz, false);
         const QJsonObject listener = cardPerson("lsb-7187500", "b", "W1AW", kHz, false);
+        const QJsonObject neighbor = cardPerson("lsb-7188000", "a", "N3XYZ", 7188000, false);
         QJsonObject turn = cardTurn(21, "talking", kHz, "lsb-7187500", rig.now - 2000, {talker});
         const auto keyedOf = [](const RoundtableCardModel& card, const QString& name) {
             for (const RoundtableCardPerson& person : card.onFrequency) {
@@ -2121,12 +2124,14 @@ private slots:
             return false;
         };
 
-        rig.view(kHz, {turn}, {}, {talker, listener});
+        rig.view(kHz, {turn}, {}, {talker, listener, neighbor});
         RoundtableCardModel card = rig.card(kHz);
         QCOMPARE(card.kind, RoundtableCardModel::Kind::Talking);
         QCOMPARE(card.keyed, QStringList{QStringLiteral("K4IO")});
+        QCOMPARE(card.onFrequency.size(), 3);
         QVERIFY(keyedOf(card, QStringLiteral("K4IO")));
         QVERIFY(!keyedOf(card, QStringLiteral("W1AW")));
+        QVERIFY(!keyedOf(card, QStringLiteral("N3XYZ")));
 
         // Unkeyed and ending: the row says so, as the server's turn does.
         turn.insert("ending", true);
@@ -2146,6 +2151,29 @@ private slots:
         card = rig.card(kHz);
         QCOMPARE(card.kind, RoundtableCardModel::Kind::LastTalker);
         QVERIFY(!keyedOf(card, QStringLiteral("K4IO")));
+    }
+
+    void aLegacyDoubleKeepsTheMemberFlagsWhenOneOfThreeUnkeys()
+    {
+        CardRig rig;
+        const QString id = QStringLiteral("lsb-7185000");
+        const QJsonArray members{
+            QJsonObject{{"ref", "a"}, {"callsign", "K4IO"}, {"keyed", true}},
+            QJsonObject{{"ref", "b"}, {"callsign", "W1AW"}, {"keyed", true}},
+            QJsonObject{{"ref", "c"}, {"callsign", "N3XYZ"}, {"keyed", false}}};
+        const QJsonArray talkers{
+            QJsonObject{{"ref", "a"}, {"callsign", "K4IO"}},
+            QJsonObject{{"ref", "b"}, {"callsign", "W1AW"}},
+            QJsonObject{{"ref", "c"}, {"callsign", "N3XYZ"}}};
+        const QJsonObject turn{{"id", 5}, {"kind", "doubled"}, {"start", rig.now - 2000},
+                               {"end", QJsonValue::Null}, {"ending", false}, {"talkers", talkers}};
+        rig.model.applyRoom(QJsonObject{{"id", id}, {"members", members}, {"now", QJsonArray{turn}}});
+        const RoundtableCardModel card = roundtableCardModelFor(&rig.model, {}, id, 7185000, nullptr);
+        QCOMPARE(card.kind, RoundtableCardModel::Kind::Double);
+        QCOMPARE(card.onFrequency.size(), 3);
+        for (const RoundtableCardPerson& person : card.onFrequency) {
+            QCOMPARE(person.keyed, person.name != QStringLiteral("N3XYZ"));
+        }
     }
 
     void aDroppedLinkCardFromTheModelDrawsNoGreen()
