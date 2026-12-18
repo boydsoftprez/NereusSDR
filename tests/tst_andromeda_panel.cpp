@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Modification history (NereusSDR):
+//   2026-12-18 - Exercise assigned, locked and inhibited panel controls.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 #include "core/AppSettings.h"
+#include "core/MoxController.h"
+#include "core/TwoToneController.h"
+#include <QScopeGuard>
 #include "core/ConnectionState.h"
 #include "core/hotkeys/HotKeyBindings.h"
 #include "gui/MainWindow.h"
 #include "gui/hotkeys/devices/AndromedaPanel.h"
 #include "models/RadioModel.h"
+#include "models/BandPlanManager.h"
 #include "models/SliceModel.h"
 #include <QAbstractButton>
 #include <QComboBox>
@@ -45,6 +52,19 @@ private slots:
         const auto action = [face](int id, int gesture) {
             return face->findChild<QComboBox*>(QStringLiteral("andromedaAction:%1:%2").arg(id).arg(gesture));
         };
+        // macOS accessibility can set a checkable control directly without
+        // emitting clicked(). The assignment and highlight must still agree.
+        for (const int id : {246, 230, 101, 102, 201}) {
+            auto* target = button(id);
+            QVERIFY(target);
+            target->setChecked(true);
+            QCOMPARE(assignment->currentWidget()->objectName(), QStringLiteral("andromedaAssignment:%1").arg(id));
+            for (auto* other : face->findChildren<QAbstractButton*>()) {
+                if (other->objectName().startsWith(QStringLiteral("andromedaTarget:"))) {
+                    QCOMPARE(other->isChecked(), other == target);
+                }
+            }
+        }
         const int switchCodes[] = {
             46, 47, 48, 49, 50, 21, 22, 23, 24, 25, 26, 27, 28, 45, 30, 33,
             36, 39, 31, 34, 37, 40, 32, 35, 38, 41, 42, 43, 44, 0, 29
@@ -361,6 +381,95 @@ private slots:
             (slice->*set)(interior);
             panel->control(1, number, 1);
             QCOMPARE((slice->*get)(), interior);
+        }
+    }
+
+    void shiftedBandSelectionUsesTheBandButtonWithTuningLimits()
+    {
+        AppSettings::instance().setValue(QStringLiteral("Controller/Andromeda/Enabled"), QStringLiteral("False"));
+        AppSettings::instance().setValue(QStringLiteral("Controller/Andromeda/Transport"), QStringLiteral("USB"));
+        MainWindow window{RemoteStationOptions{}, nullptr, MainWindow::ConnectionStartup::Deferred};
+        auto* panel = window.findChild<AndromedaPanel*>();
+        QVERIFY(panel);
+        auto* radio = window.radioModel();
+        radio->setBoardForTest(HPSDRHW::Saturn);
+        radio->configureStreamPool(5, 5, 192000);
+        radio->setConnectionStateForTest(ConnectionState::Connected);
+        auto* slice = radio->sliceById(radio->addSlice(QStringLiteral("pan-0")));
+        QVERIFY(slice);
+        window.hotKeyBindings()->setEnabled(true);
+        slice->setFrequency(14'200'000);
+        const bool previousLimit = BandPlanManager::limitTuning();
+        const auto restoreLimit = qScopeGuard([previousLimit] { BandPlanManager::setLimitTuning(previousLimit); });
+        BandPlanManager::setLimitTuning(true);
+        panel->control(2, 29, 1); // Printed SW31: band shift.
+        panel->control(2, 29, 0);
+        // A saved press wins over the shifted default, even with a repeated
+        // down event. Removing the override exposes the normal band button.
+        auto& settings = AppSettings::instance();
+        const auto binding = QStringLiteral("Controller/Andromeda/Binding/USB/2/36/1");
+        const auto previous = settings.value(binding);
+        const auto restoreKey = qScopeGuard([&] {
+            if (previous.isValid()) { settings.setValue(binding, previous); }
+            else { settings.remove(binding); }
+        });
+        settings.setValue(binding, QStringLiteral("slice.lock"));
+        slice->setLocked(false);
+        panel->control(2, 36, 1);
+        panel->control(2, 36, 1);
+        panel->control(2, 36, 0);
+        QVERIFY(slice->locked());
+        QCOMPARE(slice->frequency(), 14'200'000.0);
+        settings.remove(binding);
+        panel->control(2, 36, 1);
+        panel->control(2, 36, 0);
+        QCOMPARE(slice->frequency(), 14'200'000.0);
+        slice->setLocked(false);
+        panel->control(2, 36, 1); // Shifted 17 m button.
+        panel->control(2, 36, 0);
+        QCOMPARE(bandFromFrequency(slice->frequency()), Band::Band17m);
+    }
+
+    void panelCyclesOffsetsAndHonoursTransmitInhibit()
+    {
+        auto& settings = AppSettings::instance();
+        settings.setValue(QStringLiteral("Controller/Andromeda/Enabled"), QStringLiteral("False"));
+        settings.setValue(QStringLiteral("Controller/Andromeda/Transport"), QStringLiteral("USB"));
+        MainWindow window{RemoteStationOptions{}, nullptr, MainWindow::ConnectionStartup::Deferred};
+        auto* panel = window.findChild<AndromedaPanel*>();
+        QVERIFY(panel);
+        auto* radio = window.radioModel();
+        radio->setBoardForTest(HPSDRHW::Saturn);
+        radio->configureStreamPool(5, 5, 192000);
+        radio->setConnectionStateForTest(ConnectionState::Connected);
+        auto* slice = radio->sliceById(radio->addSlice(QStringLiteral("pan-0")));
+        QVERIFY(slice);
+        window.hotKeyBindings()->setEnabled(true);
+        const auto press = [panel](int number) {
+            panel->control(2, number, 1);
+            panel->control(2, number, 0);
+        };
+        slice->setRitEnabled(false);
+        slice->setXitEnabled(false);
+        press(42);
+        QVERIFY(slice->ritEnabled() && !slice->xitEnabled());
+        press(42);
+        QVERIFY(!slice->ritEnabled() && slice->xitEnabled());
+        press(42);
+        QVERIFY(!slice->ritEnabled() && !slice->xitEnabled());
+
+        // The window uses the test connection state, with no hardware.
+        auto* mox = radio->moxController();
+        QVERIFY(mox && radio->twoToneController());
+        mox->setTxInhibited(true, QStringLiteral("Panel test inhibit"));
+        press(21); // RX
+        press(21); // VFO
+        press(21); // TX
+        for (int number : {47, 48, 50, 25, 26, 27}) {
+            press(number);
+            QVERIFY(!mox->isMox());
+            QVERIFY(!radio->isTune());
+            QVERIFY(!radio->twoToneController()->isActive());
         }
     }
 

@@ -1094,7 +1094,7 @@ void MainWindowHotKeyTargets::walkBand(SliceModel* slice, int direction)
     // The band the grid lights for this slice. GEN, XVTR and SWL have no row.
     const Band current = BandDefaults::bandGridBandFromFrequency(slice->frequency());
     const int from = static_cast<int>(bands.indexOf(current));
-    model->onBandButtonClicked(slice, bands[steppedIndex(from, direction, static_cast<int>(bands.size()))]);
+    m_window->pressBand(slice, bands[steppedIndex(from, direction, static_cast<int>(bands.size()))], Qt::NoModifier);
 }
 
 void MainWindowHotKeyTargets::selectNextSlice()
