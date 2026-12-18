@@ -1997,6 +1997,9 @@ private slots:
             settle();
             auto* clear = child<QPushButton>(&panel, QStringLiteral("roundtableMessagesClear"));
             QVERIFY(clear != nullptr && clear->isVisible());
+            // In the pinned footer, not the messages' head that scrolls away.
+            auto* footer = child<QWidget>(&panel, QStringLiteral("roundtableFooter"));
+            QVERIFY(footer != nullptr && footer->isAncestorOf(clear));
             QCOMPARE(shownRows(&panel).size(), 2);
             p.link.calls.clear();
             clear->click();

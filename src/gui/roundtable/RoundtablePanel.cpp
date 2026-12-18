@@ -1110,6 +1110,15 @@ RoundtablePanel::RoundtablePanel(RoundtableModel* model, QWidget* parent)
         m_counter->setObjectName(QStringLiteral("roundtableCounter"));
         m_counter->hide();
         hintRow->addWidget(m_counter, 0, Qt::AlignTop);
+        // Clear stays in the pinned footer: the messages' own head scrolls
+        // out of view at the newest message.
+        m_messagesClear = makeButton(m_footer, QStringLiteral("Clear"), linkStyle() + textFontRule());
+        m_messagesClear->setObjectName(QStringLiteral("roundtableMessagesClear"));
+        m_messagesClear->setToolTip(QStringLiteral("Hide these messages on this computer. "
+                                                   "Everyone else still sees them."));
+        connect(m_messagesClear, &QPushButton::clicked, this, &RoundtablePanel::clearMessages);
+        m_messagesClear->hide();
+        hintRow->addWidget(m_messagesClear, 0, Qt::AlignTop);
         foot->addLayout(hintRow);
     }
     m_dockActions->addWidget(m_footer, 1);
@@ -3731,13 +3740,6 @@ void RoundtablePanel::rebuildMessages(const QJsonObject& room)
         m_messagesTally = makeLabel(fresh, QString(), dim2Color(), textPx(kSmallPx), false, true);
         m_messagesTally->setObjectName(QStringLiteral("roundtableMessagesTally"));
         head->addWidget(m_messagesTally);
-        m_messagesClear = makeButton(fresh, QStringLiteral("Clear"), linkStyle() + textFontRule());
-        m_messagesClear->setObjectName(QStringLiteral("roundtableMessagesClear"));
-        m_messagesClear->setToolTip(QStringLiteral("Hide these messages on this computer. "
-                                                   "Everyone else still sees them."));
-        connect(m_messagesClear, &QPushButton::clicked, this, &RoundtablePanel::clearMessages);
-        head->addSpacing(6);
-        head->addWidget(m_messagesClear);
         col->addLayout(head);
         m_noMessages = makeLabel(fresh, QString(), dimColor(), textPx(kSmallPx));
         m_noMessages->setObjectName(QStringLiteral("roundtableNoMessages"));
