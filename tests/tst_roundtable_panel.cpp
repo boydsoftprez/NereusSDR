@@ -24,6 +24,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-18: A read message stays read when the room shows again and its
+//               history comes late; Clear hides the messages here only.
+//               Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14 - Exercise the lone listener in Roundtable Live desk.
@@ -96,6 +99,7 @@
 #include <QClipboard>
 #include <QJsonArray>
 #include <QFrame>
+#include <QMap>
 #include <QJsonObject>
 #include <QFontMetrics>
 #include <QLabel>
@@ -144,6 +148,7 @@
 #include "gui/styles/WorkspacePreview.h"
 #include "models/RadioModel.h"
 #include "models/RoundtableModel.h"
+#include "models/RoundtableReadMarks.h"
 #include "models/SliceModel.h"
 
 using namespace NereusSDR;
@@ -472,6 +477,19 @@ protected:
     }
 };
 
+// The message rows the panel shows, by message id, and whether each is new.
+QMap<qint64, bool> shownRows(QWidget* panel)
+{
+    QMap<qint64, bool> rows;
+    for (QFrame* row : panel->findChildren<QFrame*>(QStringLiteral("roundtableMessageRow"))) {
+        const QString key = row->property("navKey").toString();
+        if (key.startsWith(QLatin1String("m:")) && row->parentWidget() != nullptr) {
+            rows.insert(key.mid(2).toLongLong(), row->property("isNew").toBool());
+        }
+    }
+    return rows;
+}
+
 void settle()
 {
     for (int i = 0; i < 4; ++i) {
@@ -582,6 +600,8 @@ private slots:
         AppSettings::instance().remove(QStringLiteral("Roundtable/EarlierTurnsShown"));
         AppSettings::instance().remove(QLatin1String(RoundtableWindow::kGeometryKey));
         AppSettings::instance().remove(QStringLiteral("AppletroundtableFloating"));
+        // Each case starts with no saved read point (RoundtableReadMarks).
+        AppSettings::instance().remove(QLatin1String(RoundtableReadMarks::kSettingsKey));
     }
 
     void exactContextFollowsTuningAndModeWithoutRoomDwell()
@@ -1898,6 +1918,110 @@ private slots:
         QVERIFY(p.link.calls.contains(QStringLiteral("report station %1/b falseReadings").arg(kRoom)));
         menu->close();
         settle();
+    }
+
+    // A message read here stays read: the room showing again (a new launch,
+    // a return to the frequency) with its history arriving after the room
+    // marks only what came since as new.
+    void readMessagesStayReadWhenTheRoomShowsAgain()
+    {
+        Posed p;
+        p.model.applyRoom(talkingRoom());
+        QJsonArray messages{message(1, QStringLiteral("a"), QStringLiteral("W4ABC"), QStringLiteral("one")),
+                            message(2, QStringLiteral("b"), QStringLiteral("N3XYZ"), QStringLiteral("two"))};
+        {
+            RoundtablePanel panel(&p.model);
+            panel.resize(340, 1600);
+            panel.followSlice(0);
+            panel.show();
+            settle();
+            p.model.applyRoom(talkingRoom(messages));
+            settle();
+            QCOMPARE(shownRows(&panel), (QMap<qint64, bool>{{1, true}, {2, true}}));
+            panel.refreshNow();
+            g_now += RoundtablePanel::kOnScreenMs + 1;
+            panel.refreshNow();
+            QCOMPARE(shownRows(&panel), (QMap<qint64, bool>{{1, false}, {2, false}}));
+            QCOMPARE(RoundtableReadMarks::readThrough(kRoom), qint64(2));
+        }
+
+        // Shown again, its messages not there yet, then the history and one
+        // that came while it was away.
+        p.model.applyRoom(talkingRoom());
+        RoundtablePanel again(&p.model);
+        again.resize(340, 1600);
+        QSignalSpy arrived(&again, &RoundtablePanel::messageArrived);
+        again.followSlice(0);
+        again.show();
+        settle();
+        messages.append(message(3, QStringLiteral("a"), QStringLiteral("W4ABC"), QStringLiteral("three")));
+        p.model.applyRoom(talkingRoom(messages));
+        settle();
+        QCOMPARE(shownRows(&again), (QMap<qint64, bool>{{1, false}, {2, false}, {3, true}}));
+        QCOMPARE(arrived.size(), 1);
+        QVERIFY(again.messagesUnread());
+    }
+
+    // With a saved read point, others' messages past it that are already
+    // there when the room shows came while you were away: new. Yours are not.
+    void messagesWhileAwayAreNewOnShow()
+    {
+        RoundtableReadMarks::markRead(kRoom, 1);
+        Posed p;
+        p.model.applyRoom(talkingRoom(QJsonArray{
+            message(1, QStringLiteral("a"), QStringLiteral("W4ABC"), QStringLiteral("read")),
+            message(2, QStringLiteral("me"), QStringLiteral("KG4VCF"), QStringLiteral("mine")),
+            message(3, QStringLiteral("a"), QStringLiteral("W4ABC"), QStringLiteral("unread"))}));
+        RoundtablePanel panel(&p.model);
+        panel.resize(340, 1600);
+        panel.followSlice(0);
+        panel.show();
+        settle();
+        QCOMPARE(shownRows(&panel), (QMap<qint64, bool>{{1, false}, {2, false}, {3, true}}));
+        QVERIFY(panel.messagesUnread());
+    }
+
+    // Clear hides the room's messages on this computer only: nothing goes
+    // to the server, a later message shows, and the clear outlasts the panel.
+    void clearHidesTheMessagesHereOnly()
+    {
+        Posed p;
+        QJsonArray messages{message(1, QStringLiteral("a"), QStringLiteral("W4ABC"), QStringLiteral("one")),
+                            message(2, QStringLiteral("me"), QStringLiteral("KG4VCF"), QStringLiteral("two"))};
+        p.model.applyRoom(talkingRoom(messages));
+        {
+            RoundtablePanel panel(&p.model);
+            panel.resize(340, 1600);
+            panel.followSlice(0);
+            panel.show();
+            settle();
+            auto* clear = child<QPushButton>(&panel, QStringLiteral("roundtableMessagesClear"));
+            QVERIFY(clear != nullptr && clear->isVisible());
+            QCOMPARE(shownRows(&panel).size(), 2);
+            p.link.calls.clear();
+            clear->click();
+            settle();
+            QVERIFY(shownRows(&panel).isEmpty());
+            QVERIFY(!clear->isVisible());
+            QVERIFY(p.link.calls.isEmpty());
+            auto* none = child<QLabel>(&panel, QStringLiteral("roundtableNoMessages"));
+            QVERIFY(none != nullptr && none->isVisible());
+            QVERIFY(none->text().contains(QStringLiteral("since you cleared them")));
+            QCOMPARE(RoundtableReadMarks::clearedThrough(kRoom), qint64(2));
+            QCOMPARE(RoundtableReadMarks::readThrough(kRoom), qint64(2));
+
+            messages.append(message(3, QStringLiteral("a"), QStringLiteral("W4ABC"), QStringLiteral("three")));
+            p.model.applyRoom(talkingRoom(messages));
+            settle();
+            QCOMPARE(shownRows(&panel), (QMap<qint64, bool>{{3, true}}));
+            QVERIFY(clear->isVisible());
+        }
+        RoundtablePanel again(&p.model);
+        again.resize(340, 1600);
+        again.followSlice(0);
+        again.show();
+        settle();
+        QCOMPARE(shownRows(&again), (QMap<qint64, bool>{{3, true}}));
     }
 
     void fitsTheRightColumnAndTheMessagesColumn()

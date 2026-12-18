@@ -7,6 +7,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-18: The saved read point (a message read on this computer is
+//               not new again after a restart or a return to the room) and
+//               the messages' Clear (RoundtableReadMarks). Brian Sutton
+//               (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14 - Identify the listener's own report in Live desk.
@@ -122,6 +126,7 @@
 #include "gui/styles/WorkspaceStyle.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "models/RoundtableModel.h"
+#include "models/RoundtableReadMarks.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -157,6 +162,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <limits>
 #include <cmath>
 #include <initializer_list>
 #include <memory>
@@ -1706,6 +1712,9 @@ QList<qint64> RoundtablePanel::unreadMentionIds(const QJsonObject& room) const
     for (qsizetype i = messages.size() - 1; i >= 0 && count > 0; --i) {
         const QJsonObject message = messages.at(i).toObject();
         const qint64 id = message.value(QStringLiteral("id")).toInteger();
+        if (id <= m_clearedThrough) {
+            break;
+        }
         if (message.value(QStringLiteral("state")).toString(QStringLiteral("shown"))
                 != QLatin1String("shown")
             || mineMessage(room, message) || !names(message, mine)) {
@@ -1782,6 +1791,7 @@ void RoundtablePanel::rebuild()
         m_shownDraftKey = key;
         m_shownId = id;
         m_messagesUnread = false;
+        m_clearedThrough = 0;
         m_known.clear();
         m_new.clear();
         m_everOnScreen.clear();
@@ -3629,6 +3639,18 @@ void RoundtablePanel::rebuildMessages(const QJsonObject& room)
         }
         m_retainedMessages = messages;
     }
+    // Cleared on this computer: the messages through the mark stay hidden
+    // here only (RoundtableReadMarks).
+    m_clearedThrough = RoundtableReadMarks::clearedThrough(roomId());
+    if (m_clearedThrough > 0) {
+        QJsonArray left;
+        for (const QJsonValue& value : std::as_const(messages)) {
+            if (value.toObject().value(QStringLiteral("id")).toInteger() > m_clearedThrough) {
+                left.append(value);
+            }
+        }
+        messages = left;
+    }
     QStringList mineIds;
     for (const qint64 id : std::as_const(m_myMessages)) {
         mineIds.append(QString::number(id));
@@ -3652,21 +3674,36 @@ void RoundtablePanel::rebuildMessages(const QJsonObject& room)
                                  ? QApplication::focusWidget()->property("navKey").toString()
                                  : QString();
 
-    // Arrivals since the room first showed are new (U11).
+    // Arrivals since the room first showed are new (U11). A message at or
+    // below the room's saved read point was read on this computer before and
+    // is never new again, even when it comes late with the room's history.
+    // With a saved point, others' messages past it that were already there
+    // when the room showed came while you were away: they are new too.
+    const QString shownRoom = roomId();
+    const bool hasReadPoint = RoundtableReadMarks::hasReadMark(shownRoom);
+    const qint64 readThrough = RoundtableReadMarks::readThrough(shownRoom);
     bool someoneWrote = false;
+    qint64 newestShown = 0;
     for (const QJsonValue& value : messages) {
         const QJsonObject message = value.toObject();
         const qint64 id = message.value(QStringLiteral("id")).toInteger();
+        newestShown = std::max(newestShown, id);
         if (!m_known.contains(id)) {
             m_known.insert(id);
-            if (!m_firstShow) {
+            const bool isMine = mineMessage(room, message);
+            if (id > readThrough && (!m_firstShow || (hasReadPoint && !isMine))) {
                 m_new.insert(id);
-                if (!mineMessage(room, message)
+                if (!isMine
                     && !(m_model && m_model->muted(message.value(QStringLiteral("callsign")).toString()))) {
                     someoneWrote = true;
                 }
             }
         }
+    }
+    // A room's first show with no saved point: what is there counts as read,
+    // as it always has; the point starts there.
+    if (m_firstShow && !hasReadPoint && newestShown > 0) {
+        RoundtableReadMarks::markRead(shownRoom, newestShown);
     }
     if (someoneWrote) {
         m_messagesUnread = true;
@@ -3694,8 +3731,16 @@ void RoundtablePanel::rebuildMessages(const QJsonObject& room)
         m_messagesTally = makeLabel(fresh, QString(), dim2Color(), textPx(kSmallPx), false, true);
         m_messagesTally->setObjectName(QStringLiteral("roundtableMessagesTally"));
         head->addWidget(m_messagesTally);
+        m_messagesClear = makeButton(fresh, QStringLiteral("Clear"), linkStyle() + textFontRule());
+        m_messagesClear->setObjectName(QStringLiteral("roundtableMessagesClear"));
+        m_messagesClear->setToolTip(QStringLiteral("Hide these messages on this computer. "
+                                                   "Everyone else still sees them."));
+        connect(m_messagesClear, &QPushButton::clicked, this, &RoundtablePanel::clearMessages);
+        head->addSpacing(6);
+        head->addWidget(m_messagesClear);
         col->addLayout(head);
         m_noMessages = makeLabel(fresh, QString(), dimColor(), textPx(kSmallPx));
+        m_noMessages->setObjectName(QStringLiteral("roundtableNoMessages"));
         m_noMessages->setContentsMargins(8, 4, 8, 6);
         m_noMessages->hide();
         col->addWidget(m_noMessages);
@@ -3735,11 +3780,14 @@ void RoundtablePanel::rebuildMessages(const QJsonObject& room)
                                           : QString::number(messages.size()));
 
     if (messages.isEmpty()) {
-        m_noMessages->setText(QStringLiteral("No messages on %1 so far.").arg(headerFrequency(roomHz(roomId()))));
+        m_noMessages->setText(m_clearedThrough > 0
+            ? QStringLiteral("No messages on %1 since you cleared them.").arg(headerFrequency(roomHz(roomId())))
+            : QStringLiteral("No messages on %1 so far.").arg(headerFrequency(roomHz(roomId()))));
         m_noMessages->show();
     } else {
         m_noMessages->hide();
     }
+    m_messagesClear->setVisible(!messages.isEmpty());
 
     QHash<qint64, KeptRow> kept;
     QWidget* focusTarget = nullptr;
@@ -3846,6 +3894,9 @@ void RoundtablePanel::setTextScale(double scale)
     }
     if (m_messagesTally) {
         m_messagesTally->setStyleSheet(labelStyle(dim2Color(), textPx(kSmallPx), false, true));
+    }
+    if (m_messagesClear) {
+        m_messagesClear->setStyleSheet(linkStyle() + textFontRule());
     }
     if (m_noMessages) {
         m_noMessages->setStyleSheet(labelStyle(dimColor(), textPx(kSmallPx), false, false));
@@ -4234,6 +4285,7 @@ void RoundtablePanel::checkOnScreen()
     for (const qint64 messageId : unread) {
         watched.insert(messageId);
     }
+    bool read = false;
     for (const qint64 messageId : std::as_const(watched)) {
         QWidget* row = m_messageRows.value(messageId);
         if (!row || !area->viewport()->isAncestorOf(row)) {
@@ -4257,6 +4309,7 @@ void RoundtablePanel::checkOnScreen()
             continue;
         }
         if (m_new.remove(messageId)) {
+            read = true;
             row->setProperty("isNew", false);
             row->setStyleSheet(messageRowStyle(false, row->property("mention").toBool()));
             if (QLabel* mark = row->findChild<QLabel*>(QStringLiteral("roundtableNewMark"))) {
@@ -4276,6 +4329,9 @@ void RoundtablePanel::checkOnScreen()
             }
         }
     }
+    if (read) {
+        saveReadPoint();
+    }
     if (QLabel* tally = m_messages->findChild<QLabel*>(QStringLiteral("roundtableMessagesTally"))) {
         int waiting = 0;
         for (const qint64 messageId : std::as_const(m_new)) {
@@ -4283,11 +4339,67 @@ void RoundtablePanel::checkOnScreen()
                 ++waiting;
             }
         }
-        const int total = static_cast<int>(room.value(QStringLiteral("messages")).toArray().size());
+        // The rows shown: a cleared message is not counted.
+        const int total = static_cast<int>(m_messageRows.size());
         tally->setText(waiting > 0 ? QStringLiteral("%1, %2 new").arg(total).arg(waiting)
                                    : QString::number(total));
     }
     updatePills();
+}
+
+void RoundtablePanel::saveReadPoint()
+{
+    const QString id = roomId();
+    if (id.isEmpty() || m_known.isEmpty()) {
+        return;
+    }
+    // Ids increase with time (v1 design, "Turn id, message id and opening
+    // id"): every message older than the oldest one still new is read.
+    qint64 oldestNew = std::numeric_limits<qint64>::max();
+    for (const qint64 messageId : std::as_const(m_new)) {
+        oldestNew = std::min(oldestNew, messageId);
+    }
+    qint64 through = 0;
+    for (const qint64 messageId : std::as_const(m_known)) {
+        if (messageId < oldestNew) {
+            through = std::max(through, messageId);
+        }
+    }
+    RoundtableReadMarks::markRead(id, through);
+}
+
+void RoundtablePanel::clearMessages()
+{
+    const QString id = roomId();
+    if (!m_model || id.isEmpty() || m_known.isEmpty()) {
+        return;
+    }
+    qint64 newest = 0;
+    for (const qint64 messageId : std::as_const(m_known)) {
+        newest = std::max(newest, messageId);
+    }
+    // A cleared mention is read: read on one device is read on all (U6).
+    const QJsonObject room = m_model->room(id);
+    const QList<qint64> unread = unreadMentionIds(room);
+    qint64 mentionsThroughMs = -1;
+    for (const QJsonValue& value : room.value(QStringLiteral("messages")).toArray()) {
+        const QJsonObject message = value.toObject();
+        const qint64 messageId = message.value(QStringLiteral("id")).toInteger();
+        if (messageId <= newest && unread.contains(messageId)) {
+            m_mentionsMarked.insert(messageId);
+            mentionsThroughMs = std::max(mentionsThroughMs, message.value(QStringLiteral("t")).toInteger());
+        }
+    }
+    if (mentionsThroughMs >= 0) {
+        m_model->markMentionRead(mentionsThroughMs);
+    }
+    RoundtableReadMarks::clearThrough(id, newest);
+    for (auto it = m_new.begin(); it != m_new.end();) {
+        it = *it <= newest ? m_new.erase(it) : std::next(it);
+    }
+    m_messagesSignature.clear();
+    markMessagesSeen();
+    rebuildImmediately();
 }
 
 // ---------------------------------------------------------------- actions
