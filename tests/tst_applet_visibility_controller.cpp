@@ -1,5 +1,8 @@
 // Verify AppletVisibilityController state, persistence, and signal emission.
 // no-port-check: NereusSDR-original — no Thetis source.
+// Modification history (NereusSDR):
+//   2026-12-18 - Cover missing applets on a Blank Canvas.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 
 #include "gui/applets/SsbModMonitorApplet.h"
 
@@ -132,6 +135,7 @@ private slots:
     void unavailable_reason_reaches_the_registry();
     void ticking_during_transmit_shows_a_receive_only_container();
     void ticking_a_transmit_only_container_on_receive_and_transmit();
+    void canvas_applet_in_hidden_main_panel_pops_out_place_free_data();
     void canvas_applet_in_hidden_main_panel_pops_out_place_free();
     void canvas_pop_out_refused_shows_main_panel();
     void canvas_with_main_panel_shown_pops_nothing_out();
@@ -587,8 +591,16 @@ void TstAppletVisibilityController::ticking_a_transmit_only_container_on_receive
     }
 }
 
+void TstAppletVisibilityController::canvas_applet_in_hidden_main_panel_pops_out_place_free_data()
+{
+    QTest::addColumn<bool>("missing");
+    QTest::newRow("already in Main Panel") << false;
+    QTest::newRow("missing after workspace change") << true;
+}
+
 void TstAppletVisibilityController::canvas_applet_in_hidden_main_panel_pops_out_place_free()
 {
+    QFETCH(bool, missing);
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     AppSettings settings(dir.filePath(QStringLiteral("settings.xml")));
@@ -602,7 +614,17 @@ void TstAppletVisibilityController::canvas_applet_in_hidden_main_panel_pops_out_
     c.setCanvasPopOut([&arrange](WorkspaceDocument& draft, const QString& entryId) {
         return arrange.popOutOntoCanvasDraft(draft, entryId).ok;
     });
-    const ContainerDocument meters = *findContainer(store.snapshot(), QStringLiteral("meters"));
+    // A Blank Canvas copies only the Main Panel. If the rotor was in
+    // a separate window at that point, its registration outlives its entry.
+    if (missing) {
+        WorkspaceDocument without = store.snapshot();
+        without.containers[1].contents.removeLast();
+        QVERIFY(findType(without, QStringLiteral("applet:rotor")) == nullptr);
+        QCOMPARE(store.commit(without, without.revision).status, CommitStatus::Saved);
+    }
+    const WorkspaceDocument before = store.snapshot();
+    const ContainerDocument* meters = findContainer(before, QStringLiteral("meters"));
+    QVERIFY(meters != nullptr);
 
     QSignalSpy bring(&c, &AppletVisibilityController::bringOnScreenRequested);
     c.setVisible(QStringLiteral("Rotor"), true);
@@ -632,7 +654,9 @@ void TstAppletVisibilityController::canvas_applet_in_hidden_main_panel_pops_out_
     QVERIFY(c.isVisible(QStringLiteral("Rotor")));
     QCOMPARE(bring.count(), 1);
     // Nothing else changes.
-    QCOMPARE(*findContainer(after, QStringLiteral("meters")), meters);
+    const ContainerDocument* afterMeters = findContainer(after, QStringLiteral("meters"));
+    QVERIFY(afterMeters != nullptr);
+    QCOMPARE(*afterMeters, *meters);
     QCOMPARE(after.containers.size(), 3);
 }
 

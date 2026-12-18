@@ -5,6 +5,8 @@
 // NereusSDR-original. See header for attribution.
 //
 // Modification history (NereusSDR):
+//   2026-12-18 - Pop out newly inserted applets on a Blank Canvas too.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-17 - Blank Canvas: an applet ticked on (Containers > Applets,
 //                 QRZ lookup, Voice Keyer, CWX) that sits in the hidden Main
 //                 Panel pops out alone, Place Free, instead of bringing the
@@ -70,11 +72,14 @@ bool showContainer(ContainerDocument& c, bool transmitting)
     return changed;
 }
 
-ContainerDocument* containerHolding(WorkspaceDocument& document, const QString& type)
+ContainerDocument* containerHolding(WorkspaceDocument& document, const QString& type, QString& entryId)
 {
     for (auto& c : document.containers) {
         for (const auto& content : c.contents) {
-            if (content.typeId == type) { return &c; }
+            if (content.typeId == type) {
+                entryId = content.id;
+                return &c;
+            }
         }
     }
     return nullptr;
@@ -216,13 +221,14 @@ void AppletVisibilityController::setVisible(const QString& id, bool visible)
         WorkspaceDocument document = m_store->snapshot();
         bool found = false;
         bool changed = false;
-        QString entryId;
         const QString type = ContainerContentRegistry::appletTypeForVisibilityId(id);
         for (auto& c : document.containers) {
             for (auto& content : c.contents) {
                 if (content.typeId == type) {
                     changed = content.visible != visible;
-                    content.visible = visible; found = true; entryId = content.id; break;
+                    content.visible = visible;
+                    found = true;
+                    break;
                 }
             }
             if (found) { break; }
@@ -235,12 +241,15 @@ void AppletVisibilityController::setVisible(const QString& id, bool visible)
         // Bench fix 2026-10-16: ticked on, the applet is shown, so is the
         // container holding it. Unticking leaves the container alone.
         if (visible) {
-            ContainerDocument* holder = containerHolding(document, type);
+            // A workspace switch can leave a registered applet without an
+            // entry. Read its ID after placeInWorkspace has supplied one.
+            QString entryId;
+            ContainerDocument* holder = containerHolding(document, type, entryId);
             // Blank Canvas: the hidden Main Panel stays hidden, and the
             // applet pops out alone onto the canvas. Showing the Main Panel
             // covered the canvas with every applet in it (W4KZO 2026-12-17).
             // A refused pop-out (a locked Main Panel) shows it as before.
-            if (holder && found && document.arrangement.panAreaHidden
+            if (holder && document.arrangement.panAreaHidden
                 && holder->id == document.mainContainerId && !containerShown(*holder, m_transmitting)
                 && m_canvasPopOut && m_canvasPopOut(document, entryId)) {
                 changed = true;
