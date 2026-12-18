@@ -433,6 +433,8 @@ QString standardAssignment(bool saturn, int kind, int number, int gesture)
             : direction(Panel::tr("Raise RX2 AGC threshold"), Panel::tr("Lower RX2 AGC threshold"));
         case 5: return direction(Panel::tr("Raise high filter edge"), Panel::tr("Lower high filter edge"));
         case 6: return direction(Panel::tr("Raise low filter edge"), Panel::tr("Lower low filter edge"));
+        case 7: return direction(Panel::tr("Increase diversity gain"), Panel::tr("Decrease diversity gain"));
+        case 8: return direction(Panel::tr("Increase diversity phase"), Panel::tr("Decrease diversity phase"));
         case 9: return direction(Panel::tr("Increase RIT"), Panel::tr("Decrease RIT"));
         case 10: return direction(Panel::tr("Increase XIT"), Panel::tr("Decrease XIT"));
         case 11: return Panel::tr("Multifunction (volume, tuning or zoom)");
@@ -441,8 +443,8 @@ QString standardAssignment(bool saturn, int kind, int number, int gesture)
         }
     }
     if (gesture == 2) {
-        if (control == 31 || control == 34) { return Panel::tr("Show mode-key help"); }
-        if (control == 32 || control == 35) { return Panel::tr("Show filter-key help"); }
+        if (control == 31 || control == 34) { return Panel::tr("Open mode selection"); }
+        if (control == 32 || control == 35) { return Panel::tr("Open filter selection"); }
         return noAction;
     }
     if (control == 21) { return Panel::tr("Next softkey menu"); }
@@ -453,8 +455,9 @@ QString standardAssignment(bool saturn, int kind, int number, int gesture)
     case 1: return Panel::tr("Toggle RX1 mute");
     case 3: return Panel::tr("Toggle RX2 mute");
     case 5: return Panel::tr("Reset receive filter");
+    case 7: return Panel::tr("Toggle diversity");
     case 9: return Panel::tr("Clear RIT and XIT");
-    case 11: return Panel::tr("Select next multifunction mode");
+    case 11: return Panel::tr("Toggle multifunction selection mode");
     case 29: return Panel::tr("Toggle band shift");
     case 30: result = Panel::tr("Next band"); break;
     case 31: result = Panel::tr("Next mode"); break;
@@ -464,16 +467,21 @@ QString standardAssignment(bool saturn, int kind, int number, int gesture)
     case 35: result = Panel::tr("Previous filter"); break;
     case 36: result = Panel::tr("Copy VFO A to B"); break;
     case 37: result = Panel::tr("Copy VFO B to A"); break;
+    case 38: result = Panel::tr("Toggle split TX slice"); break;
+    case 42: return Panel::tr("Cycle RIT / XIT / Off");
     case 43: return Panel::tr("Switch receiver A/B");
     case 44: return Panel::tr("Toggle VFO lock");
     case 45: return Panel::tr("Toggle CTUN");
+    case 46: return Panel::tr("Start / stop radio");
     case 47: return Panel::tr("Toggle MOX");
     case 48: return Panel::tr("Toggle Tune");
+    case 49: return Panel::tr("Toggle PureSignal");
+    case 50: return Panel::tr("Toggle two-tone test");
     default: break;
     }
     if (!saturn && control >= 30 && control <= 41) {
         const Band band = bandFromUiIndex(control - 30);
-        if (hamBandRangeHz(band)) {
+        if (hamBandRangeHz(band) || band == Band::GEN) {
             return result.isEmpty() ? Panel::tr("Shift: select %1").arg(bandLabel(band))
                 : Panel::tr("%1 (Shift: %2)").arg(result, bandLabel(band));
         }
