@@ -184,8 +184,17 @@ master switch.
 
 Turn the main VFO to tune. The standard controls include receiver volume,
 AGC-T, filter edges, RIT/XIT offsets, band and mode selection, VFO copy,
-receiver selection, lock and CTUN. Band Shift selects bands through the normal band buttons, including with band-plan tuning limits enabled. Hold a mode or filter step button to open its selection menu. The RIT/XIT button cycles RIT, XIT and Off. The first softkey advances the menu.
-Press the multifunction button to enter selection mode, rotate the encoder to choose volume, tuning or zoom, and press it again to operate the chosen function. Select a switch, encoder ring, or push switch on the diagram to open its assignments in the panel display. The first choice shows the default action. USB and TCP assignments are saved separately.
+receiver selection, lock and CTUN. Band Shift selects bands through the normal
+band buttons, including with band-plan tuning limits enabled. A saved assignment
+for that press takes precedence over Band Shift. Hold a mode or filter step
+button to open its selection menu. The RIT/XIT button cycles RIT, XIT and Off.
+The first softkey advances the menu. A dash marks an unavailable action.
+
+Press the multifunction button to enter selection mode, rotate the encoder to
+choose volume, tuning or zoom, and press it again to operate the chosen function.
+Select a switch, encoder ring, or push switch on the diagram to open its
+assignments in the panel display. The first choice shows the default action.
+USB and TCP assignments are saved separately.
 
 ## Select the mode before the filter
 

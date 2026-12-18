@@ -1,4 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Ported from Thetis source:
+//   Project Files/Source/Console/Andromeda/Andromeda.cs [v2.10.3.15]
+//   Rev 5F assignments and softkey order. Routing and ownership are NereusSDR's.
+// Modification history (NereusSDR):
+//   2026-12-17 - Andromeda button mapping by Sigi (DH1KLM).
+//   2026-12-18 - Preserve assigned gestures, guard dial and drive changes and
+//                 mark unsupported keys. J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+// --- From Andromeda.cs ---
+//=================================================================
+// Andromeda.cs
+//=================================================================
+// Thetis is a C# implementation of a Software Defined Radio.
+// Copyright (C) 2019-2026  Laurence Barker, G8NJJ
+//
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation; either version 2
+// of the License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program; if not, write to the Free Software
+// Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+//
+// The author can be reached by email at  
+//
+// laurence@nicklebyhouse.co.uk
+//=================================================================
+
 #include "MainWindow.h"
 #include "SpectrumWidget.h"
 #include "gui/hotkeys/HotKeyDispatcher.h"
@@ -49,16 +82,37 @@ struct PanelState {
     QSet<int> down;
 };
 
+// From Thetis Andromeda.cs:1775-1854 [v2.10.3.15]
+// create the menus, in groups of 8
+// "" reserves a physical key whose action NereusSDR does not provide.
+// numerical parameter only for "menu" entries - points to next
 const std::array<QStringList, 8> kSoftKeys{{
-    {"Quick Menu", "Noise reduction", "Noise blanker", "Spectral noise blanker", "Auto notch", "AGC step", "Atten step", "Change antenna"},
-    {"RX Menu", "Diversity", "Diversity form", "Gain form", "Filter form", "Mute", "RX antenna", ""},
+    // menu 1 - quick access
+    {"Quick Menu", "Noise reduction", "Noise blanker", "Spectral noise blanker", "Auto notch", "AGC step", "Atten step", ""},
+    // menu 2 - RX
+    {"RX Menu", "Diversity", "Diversity form", "", "Filter form", "Mute", "", ""},
+    // menu 3 - VFO
     {"VFO Menu", "Band form", "Mode form", "Bandstack form", "Swap VFO", "Tune step form", "Band stack", ""},
-    {"TX Menu", "TX setup", "PureSignal form", "PureSignal", "MOX", "TUNE", "PS two tone", "ATU"},
-    {"Display Menu", "RX meter step", "TX meter step", "Display mode step", "Center", "Display setup", "Zoom", ""},
-    {"Audio Menu", "Quick record", "Quick play", "", "Audio setup", "VAC1", "VAC2", ""},
-    {"Setup Menu", "Duplex", "TX monitor", "RX2", "Sub RX", "Equaliser form", "Setup", "Extended Menu"},
-    {"Test Menu", "Quick save", "Quick restore", "Filter next", "Filter previous", "Band next", "Band previous", ""}
+    // menu 4 - TX
+    {"TX Menu", "TX setup", "PureSignal form", "PureSignal", "MOX", "TUNE", "PS two tone", ""},
+    // menu 5 - display
+    {"Display Menu", "", "", "", "Center", "Display setup", "Zoom", ""},
+    // menu 6 - audio
+    {"Audio Menu", "", "", "", "Audio setup", "VAC1", "VAC2", ""},
+    // menu 7 - setup
+    {"Setup Menu", "Duplex", "TX monitor", "", "", "", "Setup", "Extended Menu"},
+    // menu 8 - extended / test
+    {"Test Menu", "", "", "Filter next", "Filter previous", "Band next", "Band previous", ""}
 }};
+
+QString menuLegend(int menu)
+{
+    QStringList keys = kSoftKeys.at(menu);
+    for (QString& key : keys) {
+        if (key.isEmpty()) { key = QStringLiteral("—"); }
+    }
+    return keys.join(QStringLiteral(" | "));
+}
 }
 
 void MainWindow::setupAndromedaPanel()
@@ -176,8 +230,9 @@ void MainWindow::setupAndromedaPanel()
         if (kind == 2 && value == 0) { state->down.remove(number); return; }
         if (kind != 2 && value == 0) { return; }
         if (m_shuttingDown || !m_hotKeyDispatcher->enabled()) { return; }
+        const QString assigned = panel->binding(kind, number, kind == 2 ? value : (value > 0 ? 1 : -1));
         if (!m_radioModel->isConnected()) {
-            if (kind == 2 && value == 1 && !panel->isSaturnPanel() && number == 46
+            if (assigned.isEmpty() && kind == 2 && value == 1 && !panel->isSaturnPanel() && number == 46
                 && m_actConnect && m_actConnect->isEnabled()) {
                 m_actConnect->trigger();
             }
@@ -187,18 +242,6 @@ void MainWindow::setupAndromedaPanel()
             if (state->down.contains(number)) { return; }
             state->down.insert(number);
         }
-        auto* slice = m_hotKeyTargets->windowSlice();
-        auto* pan = activeSpectrumWidget();
-        const bool mayChangeSlice = slice && m_hotKeyTargets->sliceRefusal(slice).isEmpty();
-        // A shifted keypad press is an explicit band selection, not VFO tuning.
-        if (!panel->isSaturnPanel() && kind == 2 && value == 1
-            && state->shift && number >= 30 && number <= 41) {
-            if (mayChangeSlice && !slice->locked()) {
-                pressBand(slice, bandFromUiIndex(number - 30), Qt::NoModifier);
-            }
-            return;
-        }
-        const QString assigned = panel->binding(kind, number, kind == 2 ? value : (value > 0 ? 1 : -1));
         if (!assigned.isEmpty()) {
             if (const auto* action = HotKeyActionList::find(assigned);
                 action && action->gesture != HotKeyGesture::Hold
@@ -210,6 +253,19 @@ void MainWindow::setupAndromedaPanel()
                 } else {
                     turn(assigned, assigned, std::abs(value));
                 }
+            }
+            return;
+        }
+        auto* slice = m_hotKeyTargets->windowSlice();
+        auto* pan = activeSpectrumWidget();
+        const bool mayChangeSlice = slice && m_hotKeyTargets->sliceRefusal(slice).isEmpty();
+        // From Thetis Andromeda.cs:2619-2645 [v2.10.3.15] (zero-based grid).
+        // Explicit NereusSDR bindings take precedence over the shifted default.
+        // A shifted keypad press is an explicit band selection, not VFO tuning.
+        if (!panel->isSaturnPanel() && kind == 2 && value == 1
+            && state->shift && number >= 30 && number <= 41) {
+            if (mayChangeSlice && !slice->locked()) {
+                pressBand(slice, bandFromUiIndex(number - 30), Qt::NoModifier);
             }
             return;
         }
@@ -245,6 +301,10 @@ void MainWindow::setupAndromedaPanel()
             } else if (mayChangeSlice && number == 6) {
                 slice->setFilter(slice->filterLow() + value * 50, slice->filterHigh());
             } else if (number == 7 || number == 8) {
+                // From Thetis Andromeda.cs:1704-1705 [v2.10.3.15]
+                // 7A: diversity gain
+                // 7B: diversity phase
+                // Use the slice's dB and degree controls, independent of the tuner.
                 if (auto* target = m_radioModel->diversityTargetSlice();
                     target && m_hotKeyTargets->sliceRefusal(target).isEmpty()) {
                     if (number == 7) { target->setDiversityGainDb(target->diversityGainDb() + value * 0.1); }
@@ -265,7 +325,8 @@ void MainWindow::setupAndromedaPanel()
                 } else if (pan) {
                     pan->zoomBy(value > 0 ? 0.8 : 1.25);
                 }
-            } else if (number == 12 && transmitControlsPermitted()) {
+            } else if (number == 12 && windowHoldsTransmit()
+                       && transmitControlsPermitted() && transmitSettingsPermitted()) {
                 auto& tx = m_radioModel->transmitModel();
                 tx.setPower(std::clamp(tx.power() + value, 0,
                     rfPowerSliderMaxFor(m_radioModel->hardwareProfile().model)));
@@ -277,6 +338,7 @@ void MainWindow::setupAndromedaPanel()
         };
         const bool softKey = number >= 21 && number <= 28 && value == 1;
         const QString softAction = softKey ? kSoftKeys.at(state->menu).at(number - 21) : QString();
+        // From Thetis Andromeda.cs:4114-4136 [v2.10.3.15] — use the current slice's menus.
         if (value == 2 || softAction == QLatin1String("Mode form") || softAction == QLatin1String("Filter form")) {
             if (number == 31 || number == 34 || softAction == QLatin1String("Mode form")) {
                 if (mayChangeSlice && m_modeActionGroup) {
@@ -315,10 +377,10 @@ void MainWindow::setupAndromedaPanel()
             };
             if (number == 21) {
                 state->menu = state->menu >= 6 ? 0 : state->menu + 1;
-                notice(tr("Andromeda softkeys · %1").arg(kSoftKeys.at(state->menu).join(QStringLiteral(" | "))));
+                notice(tr("Andromeda softkeys · %1").arg(menuLegend(state->menu)));
             } else if (action == QLatin1String("Extended Menu")) {
                 state->menu = 7;
-                notice(tr("Andromeda softkeys · %1").arg(kSoftKeys.at(state->menu).join(QStringLiteral(" | "))));
+                notice(tr("Andromeda softkeys · %1").arg(menuLegend(state->menu)));
             } else if (keys.contains(action)) {
                 press(keys.value(action));
             } else if (action == QLatin1String("Diversity form")) {
@@ -331,20 +393,29 @@ void MainWindow::setupAndromedaPanel()
             } else if (action == QLatin1String("Spectral noise blanker") && mayChangeSlice) {
                 slice->setSnbEnabled(!slice->snbEnabled());
             } else if (action == QLatin1String("AGC step") && mayChangeSlice) {
-                slice->setAgcMode(static_cast<AGCMode>((static_cast<int>(slice->agcMode()) + 1) % 6));
+                // From Thetis Andromeda.cs:3757-3772 [v2.10.3.15]
+                // step the AGC setting
+                const auto next = slice->agcMode() == AGCMode::Custom ? AGCMode::Off
+                    : static_cast<AGCMode>(static_cast<int>(slice->agcMode()) + 1);
+                slice->setAgcMode(next);
             } else if (action == QLatin1String("Atten step") && mayChangeSlice) {
                 if (auto* att = m_radioModel->stepAttFacade()) {
                     const int current = att->attenuationDbForSlice(slice->sliceIndex());
-                    att->setAttenuationDbForSlice(slice->sliceIndex(), current >= 30 ? 0 : (current / 6 + 1) * 6);
+                    // From Thetis Andromeda.cs:3710-3729 [v2.10.3.15]
+                    // step the attenuation value in 6dB steps
+                    constexpr int kStepDb = 6;
+                    constexpr int kLastDb = 30;
+                    const int nextDb = current >= kLastDb ? 0 : (std::max(0, current) / kStepDb + 1) * kStepDb;
+                    att->setAttenuationDbForSlice(slice->sliceIndex(), nextDb);
                 }
-            } else if (action == QLatin1String("Band form") && mayChangeSlice) {
+            } else if (action == QLatin1String("Band form") && mayChangeSlice && !slice->locked()) {
                 auto* menu = new QMenu(this);
                 connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
                 const QPointer<SliceModel> target(slice);
                 for (int i = 0; i < 12; ++i) {
                     const Band band = bandFromUiIndex(i);
                     menu->addAction(bandLabel(band), this, [this, target, band] {
-                        if (target && m_hotKeyTargets->sliceRefusal(target).isEmpty()) {
+                        if (target && !target->locked() && m_hotKeyTargets->sliceRefusal(target).isEmpty()) {
                             pressBand(target, band, Qt::NoModifier);
                         }
                     });
@@ -396,11 +467,14 @@ void MainWindow::setupAndromedaPanel()
                 openSetupAtPage(QStringLiteral("Colors & Theme"));
             } else if (action == QLatin1String("TX setup")) {
                 openSetupAtPage(QStringLiteral("TX Profile"));
-            } else if (!action.isEmpty()) {
+            } else if (action.isEmpty()) {
+                notice(tr("Andromeda · F%1 is unavailable in this menu").arg(number - 20));
+            } else {
                 notice(tr("Andromeda · %1 is unavailable").arg(action));
             }
             return;
         }
+        // From Thetis Andromeda.cs:1641-1690 [v2.10.3.15] — physical button numbers.
         switch (number) {
         case 1: press(QStringLiteral("mute"), QLatin1Char('A')); break;
         case 3: press(QStringLiteral("mute"), QLatin1Char('B')); break;
@@ -441,6 +515,8 @@ void MainWindow::setupAndromedaPanel()
             }
             break;
         case 42:
+            // From Thetis Andromeda.cs:3606-3623 [v2.10.3.15]
+            // step off-RIT-XIT
             if (mayChangeSlice) {
                 const bool rit = slice->ritEnabled();
                 const bool xit = slice->xitEnabled();
