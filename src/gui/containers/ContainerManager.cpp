@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - placeNewCanvasPanel: a panel new to a Blank Canvas draft
+//                 is centred, then fitted clear of the others. Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-12 - A free place already saved against a pane is kept when a
 //                 workspace profile is applied, even if the card hangs past
 //                 that pane. Switching from a canvas workspace to a normal
@@ -3489,6 +3492,21 @@ void ContainerManager::fitNewCanvasPanel(WorkspaceDocument& draft, const QString
         panel.geometryPane = pane;
         return;
     }
+}
+
+void ContainerManager::placeNewCanvasPanel(WorkspaceDocument& draft, const QString& id) const
+{
+    if (!m_dockParent || !dockParentLaidOut()) {
+        return;
+    }
+    const QPoint centre = QRect(QPoint(0, 0), m_dockParent->size()).center();
+    for (ContainerDocument& panel : draft.containers) {
+        if (panel.id == id) {
+            panel.geometry.moveCenter(centre);
+            break;
+        }
+    }
+    fitNewCanvasPanel(draft, id);
 }
 
 bool ContainerManager::tidyCanvas()

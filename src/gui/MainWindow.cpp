@@ -11,6 +11,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Blank Canvas: the applet controller pops an applet out of
+//                 the hidden Main Panel onto the canvas, Place Free
+//                 (setCanvasPopOut). Brian Sutton (W4KZO), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-16 - Separate dial scale and PA rating. J.J. Boyd with OpenAI Codex.
 //   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
@@ -1718,6 +1722,7 @@ warren@wpratt.com
 #include "models/TransmitModel.h"
 #include "core/LogCategories.h"
 #include "containers/ContainerManager.h"
+#include "containers/ContainerArrangeController.h"
 #include "containers/EdgeDockStrip.h"
 #include "containers/PanadapterContent.h"
 #include "containers/PureSignalBenchContent.h"
@@ -15141,6 +15146,19 @@ void MainWindow::populateDefaultMeter()
     // header can be reached (bench fix 2026-10-16).
     connect(m_appletVis, &AppletVisibilityController::bringOnScreenRequested,
             m_containerManager, &ContainerManager::bringAppletOnScreen);
+    // Blank Canvas: an applet opened from the hidden Main Panel pops out
+    // alone, Place Free, instead of showing the whole Main Panel.
+    m_appletVis->setCanvasPopOut([manager = QPointer<ContainerManager>(m_containerManager)](
+                                     WorkspaceDocument& draft, const QString& entryId) {
+        if (manager.isNull() || manager->arrangeController() == nullptr) {
+            return false;
+        }
+        const ArrangeResult result = manager->arrangeController()->popOutOntoCanvasDraft(draft, entryId);
+        if (!result.ok) {
+            qCWarning(lcContainer) << "Canvas pop-out refused:" << result.error;
+        }
+        return result.ok;
+    });
     // The ticks read a container's transmit or receive flag as it shows.
     m_appletVis->setTransmitting(m_radioModel && m_radioModel->isTransmitting());
     if (m_radioModel) {

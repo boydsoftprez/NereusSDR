@@ -5,6 +5,11 @@
 // NereusSDR-original. See header for attribution.
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - Blank Canvas: an applet ticked on (Containers > Applets,
+//                 QRZ lookup, Voice Keyer, CWX) that sits in the hidden Main
+//                 Panel pops out alone, Place Free, instead of bringing the
+//                 whole Main Panel over the canvas. Brian Sutton (W4KZO),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-16 - Bench fix: an applet reads ticked only while its container
 //                 is shown too, and ticking it shows that container (its
 //                 hidden, disabled, receive and macro flags cleared) and asks
@@ -211,12 +216,13 @@ void AppletVisibilityController::setVisible(const QString& id, bool visible)
         WorkspaceDocument document = m_store->snapshot();
         bool found = false;
         bool changed = false;
+        QString entryId;
         const QString type = ContainerContentRegistry::appletTypeForVisibilityId(id);
         for (auto& c : document.containers) {
             for (auto& content : c.contents) {
                 if (content.typeId == type) {
                     changed = content.visible != visible;
-                    content.visible = visible; found = true; break;
+                    content.visible = visible; found = true; entryId = content.id; break;
                 }
             }
             if (found) { break; }
@@ -229,7 +235,16 @@ void AppletVisibilityController::setVisible(const QString& id, bool visible)
         // Bench fix 2026-10-16: ticked on, the applet is shown, so is the
         // container holding it. Unticking leaves the container alone.
         if (visible) {
-            if (ContainerDocument* holder = containerHolding(document, type); holder && showContainer(*holder, m_transmitting)) {
+            ContainerDocument* holder = containerHolding(document, type);
+            // Blank Canvas: the hidden Main Panel stays hidden, and the
+            // applet pops out alone onto the canvas. Showing the Main Panel
+            // covered the canvas with every applet in it (W4KZO 2026-12-17).
+            // A refused pop-out (a locked Main Panel) shows it as before.
+            if (holder && found && document.arrangement.panAreaHidden
+                && holder->id == document.mainContainerId && !containerShown(*holder, m_transmitting)
+                && m_canvasPopOut && m_canvasPopOut(document, entryId)) {
+                changed = true;
+            } else if (holder && showContainer(*holder, m_transmitting)) {
                 changed = true;
             }
         }

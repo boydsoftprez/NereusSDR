@@ -10,6 +10,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - setCanvasPopOut: on a Blank Canvas, an applet opened from
+//                 the hidden Main Panel pops out alone instead of showing the
+//                 whole Main Panel. Brian Sutton (W4KZO), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-16 - Bench fix: isVisible() is on only while the applet's
 //                 container is shown; setVisible(true) shows that container
 //                 and emits bringOnScreenRequested; setAvailable carries a
@@ -33,6 +37,7 @@
 #include <QStringList>
 #include <QHash>
 #include <QPointer>
+#include <functional>
 #include "gui/NereusGuiExport.h"
 
 namespace NereusSDR {
@@ -46,6 +51,14 @@ public:
     explicit AppletVisibilityController(QObject* parent = nullptr);
 
     void setWorkspaceAdapter(ContainerWorkspaceStore* store, ContainerContentRegistry* registry);
+    // Blank Canvas (main pan area off): ticking on an applet that sits in
+    // the hidden main container calls `popOut` with the draft and the
+    // entry's id instead of showing the whole main container over the
+    // canvas. `popOut` moves the entry into its own container in the draft
+    // and returns true; false leaves the draft alone, and the main
+    // container is shown as before.
+    using CanvasPopOut = std::function<bool(WorkspaceDocument&, const QString& entryId)>;
+    void setCanvasPopOut(CanvasPopOut popOut) { m_canvasPopOut = std::move(popOut); }
     QString storageError() const { return m_storageError; }
     // Register an applet's id, display name, and default visibility.
     // If an AppSettings key for this id already exists, the persisted
@@ -72,7 +85,9 @@ public slots:
     // With a workspace, true also shows the container holding the applet
     // (clears its hidden, disabled and macro flags, and its receive flag,
     // or its transmit flag while transmitting) and emits
-    // bringOnScreenRequested; false touches only the applet's entry.
+    // bringOnScreenRequested; false touches only the applet's entry. On a
+    // Blank Canvas an applet in the hidden main container is popped out
+    // instead (setCanvasPopOut).
     void setVisible(const QString& id, bool visible);
 
     // The radio's transmit state, as ContainerManager::setTransmitting
@@ -119,6 +134,7 @@ private:
     QPointer<ContainerWorkspaceStore> m_store;
     QPointer<ContainerContentRegistry> m_registry;
     QString m_storageError;
+    CanvasPopOut m_canvasPopOut;
     bool m_transmitting = false;
     static QString settingsKey(const QString& id);  // "AppletRxVisible" etc.
 
