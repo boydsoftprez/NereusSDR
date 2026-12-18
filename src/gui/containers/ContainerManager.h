@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - placeNewCanvasPanel: a panel new to a Blank Canvas draft
+//                 is centred, then fitted clear of the others. Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-13 - Per-meter ANAN menu and focused settings.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-10 - Scale to Window, per workspace: free containers are shown
@@ -337,6 +340,10 @@ public:
     void setGridAlignment(bool on);
     // Only New Container's editor supplies an id, never profile restore.
     void fitNewCanvasPanel(WorkspaceDocument& draft, const QString& id) const;
+    // A panel new to `draft` (its size set, its place not yet) is centred
+    // on the canvas, then fitted as fitNewCanvasPanel fits one. Left at
+    // the origin before the canvas has a size (placeNewlyFree centres it).
+    void placeNewCanvasPanel(WorkspaceDocument& draft, const QString& id) const;
     bool tidyCanvas();
     bool gridAlignment() const;
     /// Pan container plan phase 2: whether the console shows its own pan

@@ -12384,6 +12384,15 @@ nereus_add_test(tst_dsr_desktop_rewind)
 # disabled with the reason, and the Recordings window's whole-pan rows
 # (src/core/recordings/, src/gui/recordings/DsrSaveBox.cpp, DsrHoursMap.cpp).
 nereus_add_test(tst_dsr_save)
+# TIMEOUT 300: it runs WDSP over real stretches of the ring (sound only,
+# rewind replay), about 60 s alone on the Mac and 88 s on the Linux CI
+# shard. Started at the top of that shard beside about 40 other tests it
+# passed the default 120 s (PR 909's rerun, 2026-12-18), a timeout with no
+# test failing. 300 s is about three times the CI measurement; each function
+# stays well under the CI job's 240 s function watchdog.
+if(TEST tst_dsr_save)
+    set_tests_properties(tst_dsr_save PROPERTIES TIMEOUT 300)
+endif()
 # Recording plan Task 26: Setup > Cores > Digital Spectrum Recorder against a
 # fake access. On and its status, the hours at the receivers and rates now,
 # the in-use bar's moving head and red zone, each control sending its field,

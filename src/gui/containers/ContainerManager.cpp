@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - placeNewCanvasPanel: a panel new to a Blank Canvas draft
+//                 is centred, then fitted clear of the others. Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-18 - reconcileWorkspace places a free container already on the
 //                 laid-out canvas once, not first at its saved rect: the
 //                 canvas no longer twitches on a close or move. J.J. Boyd
@@ -3509,6 +3512,21 @@ void ContainerManager::fitNewCanvasPanel(WorkspaceDocument& draft, const QString
         panel.geometryPane = pane;
         return;
     }
+}
+
+void ContainerManager::placeNewCanvasPanel(WorkspaceDocument& draft, const QString& id) const
+{
+    if (!m_dockParent || !dockParentLaidOut()) {
+        return;
+    }
+    const QPoint centre = QRect(QPoint(0, 0), m_dockParent->size()).center();
+    for (ContainerDocument& panel : draft.containers) {
+        if (panel.id == id) {
+            panel.geometry.moveCenter(centre);
+            break;
+        }
+    }
+    fitNewCanvasPanel(draft, id);
 }
 
 bool ContainerManager::tidyCanvas()
