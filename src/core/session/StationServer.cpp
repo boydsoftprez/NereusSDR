@@ -1,6 +1,7 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-18 - Explain unavailable RADE receive selection. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-17 - Live FreeDV QSY requests. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-07: Zero beat: zeroBeatVersion 1 and the zeroBeat gate
 //               (peerGetsZeroBeat). Simo (IU3QEZ), AI-assisted via
@@ -9143,7 +9144,7 @@ void StationServer::handlePropertyWrite(SessionTransport* transport,
                     })
                     && (!peerGetsFeatureProperties(transport, QByteArrayLiteral("radeStatus"))
                         || !peerDeclares(transport, QByteArrayLiteral("radeStatus"), 3))) {
-                    refusal = QStringLiteral("This session did not negotiate RADE receive selection.");
+                    refusal = QStringLiteral("This connection does not support choosing how to receive RADE. Update the app and Core.");
                 }
                 // Fix wave I2 (ruling 8.11): the transmit slice is frozen
                 // while the station device keys it.
