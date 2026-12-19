@@ -379,6 +379,8 @@ private:
     QWidget* m_msgColumn = nullptr;
     QScrollArea* m_msgScroll = nullptr;
     QWidget* m_footer = nullptr;
+    QHBoxLayout* m_boxRow = nullptr;
+    QHBoxLayout* m_hintRow = nullptr;
     QPushButton* m_mentionPill = nullptr;
     QPushButton* m_newPill = nullptr;
     QWidget* m_notSent = nullptr;

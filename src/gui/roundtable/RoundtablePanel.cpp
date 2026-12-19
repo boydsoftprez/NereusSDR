@@ -1079,8 +1079,8 @@ RoundtablePanel::RoundtablePanel(RoundtableModel* model, QWidget* parent)
         m_notSent->hide();
         foot->addWidget(m_notSent);
 
-        auto* boxRow = new QHBoxLayout();
-        boxRow->setSpacing(5);
+        m_boxRow = new QHBoxLayout();
+        m_boxRow->setSpacing(5);
         m_box = new QPlainTextEdit(m_footer);
         m_box->setObjectName(QStringLiteral("roundtableBox"));
         m_box->setStyleSheet(inputStyle());
@@ -1095,23 +1095,23 @@ RoundtablePanel::RoundtablePanel(RoundtableModel* model, QWidget* parent)
             }
             updateFooter();
         });
-        boxRow->addWidget(m_box, 1);
+        m_boxRow->addWidget(m_box, 1);
         m_send = makeButton(m_footer, QStringLiteral("Send"), primaryStyle());
         m_send->setObjectName(QStringLiteral("roundtableSendBtn"));
         connect(m_send, &QPushButton::clicked, this, &RoundtablePanel::send);
-        boxRow->addWidget(m_send, 0, Qt::AlignBottom);
-        foot->addLayout(boxRow);
+        m_boxRow->addWidget(m_send, 0, Qt::AlignBottom);
+        foot->addLayout(m_boxRow);
 
-        auto* hintRow = new QHBoxLayout();
-        hintRow->setSpacing(6);
+        m_hintRow = new QHBoxLayout();
+        m_hintRow->setSpacing(6);
         m_hint = makeLabel(m_footer, QString(), dim2Color(), kSmallPx);
         m_hint->setObjectName(QStringLiteral("roundtableHint"));
         m_hint->setWordWrap(true);
-        hintRow->addWidget(m_hint, 1);
+        m_hintRow->addWidget(m_hint, 1);
         m_counter = makeLabel(m_footer, QString(), dimColor(), kSmallPx, false, true);
         m_counter->setObjectName(QStringLiteral("roundtableCounter"));
         m_counter->hide();
-        hintRow->addWidget(m_counter, 0, Qt::AlignTop);
+        m_hintRow->addWidget(m_counter, 0, Qt::AlignTop);
         // Clear stays in the pinned footer: the messages' own head scrolls
         // out of view at the newest message.
         m_messagesClear = makeButton(m_footer, QStringLiteral("Clear"), linkStyle() + textFontRule());
@@ -1122,8 +1122,8 @@ RoundtablePanel::RoundtablePanel(RoundtableModel* model, QWidget* parent)
         connect(m_messagesClear, &QPushButton::pressed, this, &RoundtablePanel::captureClearRange);
         connect(m_messagesClear, &QPushButton::clicked, this, &RoundtablePanel::clearCapturedMessages);
         m_messagesClear->hide();
-        hintRow->addWidget(m_messagesClear, 0, Qt::AlignRight | Qt::AlignTop);
-        foot->addLayout(hintRow);
+        m_hintRow->addWidget(m_messagesClear, 0, Qt::AlignRight | Qt::AlignTop);
+        foot->addLayout(m_hintRow);
     }
     m_dockActions->addWidget(m_footer, 1);
 
@@ -4237,6 +4237,14 @@ void RoundtablePanel::updateFooter()
         m_counter->show();
     } else {
         m_counter->hide();
+    }
+    // The live dock normally has no hint or counter. Keep Clear pinned at
+    // the right without adding a second row just for it in a short dock.
+    const bool inlineClear = m_hint->isHidden() && m_counter->isHidden();
+    QHBoxLayout* target = inlineClear ? m_boxRow : m_hintRow;
+    if (target->indexOf(m_messagesClear) < 0) {
+        (inlineClear ? m_hintRow : m_boxRow)->removeWidget(m_messagesClear);
+        target->addWidget(m_messagesClear, 0, Qt::AlignRight | (inlineClear ? Qt::AlignVCenter : Qt::AlignTop));
     }
     updatePills();
 }
