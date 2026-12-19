@@ -154,6 +154,16 @@ Check-Contains "src/models/RadioModel.cpp" "setRxPanelGuardTrimDb" "RX panel gua
 Check-Exists "src/core/StageGuard.cpp" "StageGuard core"
 Check-Exists "src/core/PowerServo.cpp" "Power Hold servo"
 
+# --- Text and text box items (2026-12-19) ----------------------------------
+Check-Contains "src/gui/applets/WaveNodeItemsDialog.cpp" "Text box" "WaveNode Text box catalog item"
+Check-Contains "src/gui/applets/WaveNodeItemsDialog.cpp" "waveNodeItemsEdit" "WaveNode edit selected text/box button"
+Check-Contains "src/gui/applets/WaveNodeItemsDialog.cpp" "setTextOverlayBox" "WaveNode text/box style helper"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "editFaceEntryText" "WaveNode text/box editor entry point"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "waveNodeTextBoxCheck" "WaveNode background box toggle"
+Check-Contains "src/gui/containers/ContainerSettingsDialog.cpp" "Text box" "Container Add Text box menu"
+Check-Contains "src/gui/containers/ContainerSettingsDialog.cpp" "styleOverlay" "Container Text/Text box preset"
+Check-Contains "src/gui/containers/ContainerContentHost.cpp" "Edit text / box" "Container quick text/box edit action"
+
 # --- PA voltage/current display smoothing (2026-12-18) ----------------------
 Check-Exists "src/core/PaReadingSmoother.h" "PA reading smoother header"
 Check-Contains "src/models/RadioModel.cpp" "m_paVoltsSmoother" "PA voltage smoothing state"
@@ -249,7 +259,9 @@ if (-not $patches) {
                           "setOcExtrasExtended", "bandOutputsExtras",
                           "PaReadingSmoother", "m_paVoltsSmoother",
                           "m_paCurrentSmoother", "paTileRefreshTimer",
-                          "tst_pa_reading_smoother")) {
+                          "tst_pa_reading_smoother", "Text box",
+                          "waveNodeItemsEdit", "editFaceEntryText",
+                          "styleOverlay", "Edit text / box")) {
         $checks++
         if (-not $all.Contains($needle)) {
             $failures.Add("overlay patch series lacks '$needle'")
@@ -272,6 +284,10 @@ if (-not $patches) {
     Check-Contains "overlay\patches\0008-chrome-and-status.patch" "paTileRefreshTimer" "PA tile pacing in group 0008"
     Check-Contains "overlay\patches\0009-models-and-core.patch" "PaReadingSmoother" "PA reading smoother in group 0009"
     Check-Contains "overlay\patches\0012-tests.patch" "tst_pa_reading_smoother" "PA reading smoother test in group 0012"
+    Check-Contains "overlay\patches\0003-wavenode.patch" "editFaceEntryText" "WaveNode text/box edit in group 0003"
+    Check-Contains "overlay\patches\0003-wavenode.patch" "Text box" "WaveNode Text box catalog in group 0003"
+    Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "styleOverlay" "Container Text/Text box preset in group 0002"
+    Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "Edit text / box" "Container quick text/box edit in group 0002"
 }
 
 if ($failures.Count -eq 0) {

@@ -5,8 +5,8 @@ as an ordered patch series against a clean upstream NereusSDR checkout. It is
 the WD5Y 2026.12.17 tree (2026.12.14 WD5Y additions plus the 2026.12.13/16
 upstream merges) split into feature groups so it can be replayed onto a future
 upstream pull. It also carries the 2026-12-18 post-release PA voltage/current
-reading smoothing update (`PaReadingSmoother`, see `GROUPS.md` and
-`INVENTORY.md`).
+reading smoothing update (`PaReadingSmoother`) and the 2026-12-19 text /
+text-box add, edit and delete update (see `GROUPS.md` and `INVENTORY.md`).
 
 ## Terms
 
@@ -24,7 +24,7 @@ reading smoothing update (`PaReadingSmoother`, see `GROUPS.md` and
 |---|---|
 | Upstream anchor (overlay base) | `9cf603d51` (boydsoftprez/NereusSDR) |
 | Upstream merged in 2026.12.17 | `main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `be22dc056` |
-| WD5Y source | `wd5y/2026.12.14` (`2d3556d01`) + 2026.12.17 merges + 2026-12-18 PA reading smoothing |
+| WD5Y source | `wd5y/2026.12.14` (`2d3556d01`) + 2026.12.17 merges + 2026-12-18 PA reading smoothing + 2026-12-19 text/box items |
 | Re-versioned tree | `wd5y/2026.12.17` |
 | Patch series | `overlay/patches/0001…0015` |
 | Verification | all patches apply to `9cf603d51`; the resulting code tree matches the WD5Y tree (the `overlay/` documentation folder is the series itself and is not part of the delta) |

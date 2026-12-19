@@ -124,6 +124,20 @@ Every changed file belongs to exactly one group; the series applies in order.
   built, and drives the live waveform/spectrum timer. The waveform is read
   from the post-EQ RX siphon (`RXAGetaSipF` in `RxChannel.*`) and post-CFC TX
   siphon (`TXAGetaSipF` in `TxChannel.*`), both in group `0007`.
+- **Text and text box items (WD5Y, 2026-12-19):**
+  `WaveNodeItemsDialog.h/.cpp` and `WaveNodeApplet.h/.cpp` are group `0003`:
+  the catalog adds **Text box** beside **Text**; **Edit text / box…** and
+  double-click selected item open the text editor (text, font size, text
+  colour, background box on/off and box colour) for `TEXTOVERLAY`, colour for
+  `SOLID`, and label/size/colour for `TEXT`; `WaveNodeApplet::updateFaceEntry`
+  and `editFaceEntryText` save the edit through the existing face record and
+  overrides. In ordinary containers, `ContainerSettingsDialog.h/.cpp` and
+  `ContainerContentHost.cpp` are group `0002`: the Add menu's Indicators
+  branch offers **Text** and **Text box** (`addNewItem("TEXTOVERLAY", true,
+  textBox)` styles a visible `Text` label with no box or a filled box), and
+  the item right-click menu offers **Edit text / box…** to open its existing
+  properties. Delete remains the existing Remove object action. No new
+  settings keys or wire fields.
 - **PA voltage/current reading smoothing (WD5Y, 2026-12-18):**
   `src/core/PaReadingSmoother.h` (new header), `src/models/RadioModel.h/.cpp`
   (`m_paVoltsSmoother`, `m_paCurrentSmoother`, `m_paVoltsSmoothed`,

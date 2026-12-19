@@ -1,9 +1,10 @@
-# WD5Y Nereus overlay inventory — day one to 2026.12.18
+# WD5Y Nereus overlay inventory — day one to 2026.12.19
 
 This is the human-readable inventory of every WD5Y addition carried by the
 2026.12.17 WD5Y Nereus overlay (including the 2026-12-18 post-release PA
-reading smoothing update). It carries every item from the 2026.12.13
-overlay plus the 2026.12.14 and 2026.12.17 additions listed below.
+reading smoothing and 2026-12-19 text / text-box add, edit and delete updates).
+It carries every item from the 2026.12.13 overlay plus the 2026.12.14 and
+2026.12.17 additions listed below.
 
 ## Eras and dates
 
@@ -27,6 +28,11 @@ history. This inventory is the feature map used by the overlay.
 - **2026-12-18 post-release update** — native PA drain voltage and current
   display smoothing (`PaReadingSmoother`) and 10 Hz status-bar PA tile pacing;
   see the PA display smoothing table below.
+- **2026-12-19 post-release update** — text and text-box add / edit / delete:
+  WaveNode items window **Text** / **Text box** catalog and **Edit text /
+  box…** (text, font size, colours, box on/off), plus Container Settings
+  **Text** / **Text box** choices and item right-click **Edit text / box…**;
+  see the text item table below.
 - **2026.12.14-wd5y** — upstream `codex/bench-20261213-spots-roundtable`
   `e58b5d6f8`; WaveNode independent item sizing, width anchor for strip
   pallets and horizontal groups, WaveNode add/delete items dialog, Celsius/
@@ -116,6 +122,15 @@ designed and built by **Yury (EU2AV)** and **Aivars (Anvelina Pro 3)**.
 | RF Power / Tune Power rows | `src/gui/applets/TxPowerSection.cpp/.h`, `TxApplet.cpp/.h`, `src/gui/widgets/LimitSlider.cpp/.h` | WD5Y LimitSlider right-drag power limit on RF Power and Tune Power, power hold target in the row's units; patch groups `0006` and `0015` |
 | Watt Meter tab | `PaSetupPages.cpp` (`PaWattMeterPage`) | Show PA values, reset peak/min, PA readout table and calibrated watt points; patch group `0011` |
 
+### Text and text box items (2026-12-19)
+
+| Item | Where | Notes |
+|---|---|---|
+| WaveNode text / text box catalog | `src/gui/applets/WaveNodeItemsDialog.cpp/.h` (`Kind::TextRow`, `Kind::TextBox`, `setTextOverlayBox`, `textOverlayHasBox`) | **Text** creates a plain `TEXTOVERLAY` label (background box off); **Text box** creates one with a filled background box. Both can bind `%Zjjg.<value>%` from the data-value list. Group `0003`. |
+| WaveNode text / box editor | `src/gui/applets/WaveNodeItemsDialog.cpp` (`m_editButton` / `waveNodeItemsEdit`, `onEdit`, double-click current item), `src/gui/applets/WaveNodeApplet.cpp/.h` (`editFaceEntryText`, `editTextEntry`, `updateFaceEntry`, `waveNodeTextEdit`, `waveNodeTextBoxCheck`, `waveNodeTextColour`, `waveNodeTextBoxColour`) | Edit text (both lines), font size, text colour, **Show background box** and box colour for `TEXTOVERLAY`; edit label/font size/text colour for `TEXT` readouts; edit colour for `SOLID` background panels. Applied through the existing face record/overrides; Arrange right-click also has **Edit text / box…**. Group `0003`. |
+| Container text / text box add | `src/gui/containers/ContainerSettingsDialog.cpp/.h` (`onAddItem` Indicators menu **Text** / **Text box**, `addNewItem(typeTag, styleOverlay, textBox)`) | Creates a visible `TEXTOVERLAY` label with the background box hidden or shown; a new item starts as **Text** and is editable in the properties panel. Existing **Text Readout** (`TEXT`) and **Text Overlay** remain. Group `0002`. |
+| Container quick edit / delete | `src/gui/containers/ContainerContentHost.cpp` (`addEntryActions` **Edit text / box…**) and Container Settings **Remove object** | Right-click a text, text box or background panel item to open Container Settings on that entry; Remove object/Delete deletes it. Group `0002`. |
+
 ### PA voltage/current display smoothing (2026-12-18)
 
 | Item | Where | Notes |
@@ -139,7 +154,7 @@ designed and built by **Yury (EU2AV)** and **Aivars (Anvelina Pro 3)**.
 | SWR Protect test | `WaveNodeSwrTest.h`, `WaveNodeApplet.cpp`, `ContainerSettingsDialog.*`, `ContainerWidget.cpp`, `MmioEndpoint.*`, `ExternalVariableEngine.*` | **Test SWR Protect** / **Reset SWR Test** in the right-click menus and the right-click Container Settings window, never on the face. Forces SWR just above the reported limit and shows `SWR TRIPPED` only while SWR Protect is on; Reset restores live readings and pulses `SWRRESET` (the face SWR Reset also clears it). Patch groups `0002`/`0003`/`0009`. |
 | Anvelina Exciter TX protect | `ContainerSettingsDialog.*`, `RadioModel.*`, `MoxController.*` | WaveNode settings checkboxes **Anvelina Exciter TX protect** and **Anvelina TUNE bypasses WaveNode SWR protect** (persisted as `Helpers/WaveNodeAnvelinaTxProtect`, `Helpers/WaveNodeAnvelinaTuneBypass`). While the connected Anvelina Pro 3 and `Zjjg` `swrtrip`/`swrstate` = `SWR TRIPPED`, the exciter is blocked from PTT, MOX and RF output (`MoxController::setWaveNodeExciterBlocked`). With TUNE bypass on, entering/staying in Anvelina TUNE lifts the block so the antenna tuner gets RF; ending TUNE re-applies it if the trip remains. Patch groups `0002`/`0009`. |
 | Per-item fit / Arrange | `TextOverlayItem.*`, `WaveNodeApplet.cpp` | WaveNode face text rows opt into `TextOverlayItem::setFitTextToItem`, so the selected line is scaled to the item's own rectangle (single line, centred) instead of the shared canvas width. **Arrange items** (right-click) then moves and resizes buttons, text and background panels independently: drag an item to move it, drag its lower-right corner to resize. A wider pallet no longer grows text past its row. Runtime only (the flag is re-set each face rebuild); every other container keeps Thetis's canvas-width scaling. Patch groups `0003`/`0010`. |
-| Add / delete items | `WaveNodeItemsDialog.*`, `WaveNodeApplet.*`, `ContainerWidget.*`, `ContainerManager.cpp` | Right-click the WaveNode face or the WaveNode container → **Add or delete items…** opens the WaveNode items window. Add from the item catalog: **Text row**, **Reading (FWD / SWR / REF)**, **Round meter (SWR / power)**, **Button** (MOX, Tune, Monitor, 2Tone, PureSignal, ANF, SNB, MNF, Peak, CTUN, VAX 1, VAX 2, Mute, Binaural, Duplex), **Spacer**, **Background panel**. The right-hand list shows the WaveNode data source values (`Zjjg`: `fwdpwr1..4`, `refpwr1..4`, `swr1..4`, averages, `tempC/F1..2`, `dcvolts`, `dcamps`, `band`, `swrstate`, `swrprotectstate`, `swrprotect`, `swrtrip`, `swrlimit`, plus every value the helper reports with its live reading). A text row becomes `%Zjjg.<value>%`; a reading or round meter binds `fwdpwrN`/`refpwrN`/`swrN` for the sensor of the chosen value. The bottom list shows the items on the face with **Delete selected item** (also **Delete selected item** in the Arrange right-click menu). Added items are saved with the face in the workspace `waveNodeFace` extension and selected in Arrange mode. Deleting a numeric readout sets the hidden face option `readoutsDismissed` so rebuild does not re-add it. Patch groups `0002`/`0003`. |
+| Add / edit / delete WaveNode text and items | `WaveNodeItemsDialog.*`, `WaveNodeApplet.*`, `ContainerWidget.*`, `ContainerManager.cpp` | Right-click the WaveNode face or the WaveNode container → **Add, edit or delete items…** opens the WaveNode items window. Add from the item catalog: **Text**, **Text box**, **Reading (FWD / SWR / REF)**, **Round meter (SWR / power)**, **Button** (MOX, Tune, Monitor, 2Tone, PureSignal, ANF, SNB, MNF, Peak, CTUN, VAX 1, VAX 2, Mute, Binaural, Duplex), **Spacer**, **Background panel**. Select an item under **Items on this face** and use **Edit text / box…** (or double-click) to edit text, font size, colours and box on/off; **Delete selected item** deletes it. The right-hand list shows the WaveNode data source values (`Zjjg`: `fwdpwr1..4`, `refpwr1..4`, `swr1..4`, averages, `tempC/F1..2`, `dcvolts`, `dcamps`, `band`, `swrstate`, `swrprotectstate`, `swrprotect`, `swrtrip`, `swrlimit`, plus every value the helper reports with its live reading). A text/text box becomes `%Zjjg.<value>%`; a reading or round meter binds `fwdpwrN`/`refpwrN`/`swrN` for the sensor of the chosen value. The bottom list shows the items on the face with **Edit text / box…** and **Delete selected item** (also **Edit text / box…** / **Delete selected item** in the Arrange right-click menu). Added items are saved with the face in the workspace `waveNodeFace` extension and selected in Arrange mode. Deleting a numeric readout sets the hidden face option `readoutsDismissed` so rebuild does not re-add it. Patch groups `0002`/`0003`. |
 
 ### HF-Auto
 
