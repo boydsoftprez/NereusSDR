@@ -26,6 +26,13 @@ struct PhoneRoundtableLayer: View {
     @State private var choices: [RoundtableTag] = []
     @State private var hold = PhoneReportHold<Reading>()
 
+    // Only the gesture fixture stops the countdown. XCTest can spend longer
+    // resolving a drag target than the full five seconds of the report.
+    #if DEBUG
+    private static let freezeLastTX = ProcessInfo.processInfo.arguments.contains(UITestBand.roundtableArgument)
+        && ProcessInfo.processInfo.arguments.contains("-NereusFreezeLastTX")
+    #endif
+
     private struct Reading: Equatable {
         let call: String
         let dbm: Double
@@ -97,11 +104,19 @@ struct PhoneRoundtableLayer: View {
                     if let turn = value.turn, hold.liveTurn == turn { reports(seconds: nil, shiftedPins: shifted) }
                 } else if let deadline = hold.deadline {
                     TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                        let left = hold.secondsLeft(at: ProcessInfo.processInfo.systemUptime)
+                        let now = ProcessInfo.processInfo.systemUptime
+                        #if DEBUG
+                        let left = hold.secondsLeft(at: Self.freezeLastTX ? deadline - 1 : now)
+                        #else
+                        let left = hold.secondsLeft(at: now)
+                        #endif
                         if left > 0 { reports(seconds: left, shiftedPins: shifted) }
                     }
                     .allowsHitTesting(false)
                     .task(id: deadline) {
+                        #if DEBUG
+                        if Self.freezeLastTX { return }
+                        #endif
                         let wait = max(0, deadline - ProcessInfo.processInfo.systemUptime)
                         try? await Task.sleep(for: .seconds(wait))
                         if !Task.isCancelled && hold.deadline == deadline { hold.dismiss() }

@@ -67,10 +67,22 @@ final class RoundtableUITests: XCTestCase {
         XCTAssertTrue(last.waitForExistence(timeout: 2))
         try save("phone-reports-frozen")
         XCTAssertTrue(last.waitForNonExistence(timeout: 6))
+    }
+
+    @MainActor
+    func testPhoneDragThroughLastTXDismissesReport() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "Phone-only overlay")
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch(frequency: true, keyed: true, freezeLastTX: true)
+        let ptt = app.buttons["ptt"]
+        let last = app.descendants(matching: .any)["roundtableLastTX"]
+        XCTAssertTrue(ptt.waitForExistence(timeout: 30))
+        waitUntil("Fixture PTT unavailable") { ptt.isEnabled }
         ptt.tap()
         XCTAssertTrue(app.staticTexts["N4XYZ"].waitForExistence(timeout: 5))
         ptt.tap()
-        XCTAssertTrue(last.waitForExistence(timeout: 2))
+        // Expiry cannot make this pass. The drag must dismiss the report.
+        XCTAssertTrue(last.waitForExistence(timeout: 10))
         let start = last.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 55, dy: 0)))
         XCTAssertTrue(last.waitForNonExistence(timeout: 1))
@@ -634,7 +646,8 @@ final class RoundtableUITests: XCTestCase {
     }
 
     @MainActor
-    private func launch(firstRun: Bool = false, frequency: Bool = false, keyed: Bool = false) -> XCUIApplication {
+    private func launch(firstRun: Bool = false, frequency: Bool = false, keyed: Bool = false,
+                        freezeLastTX: Bool = false) -> XCUIApplication {
         if UIDevice.current.userInterfaceIdiom == .pad {
             XCUIDevice.shared.orientation = .portrait
         }
@@ -644,6 +657,7 @@ final class RoundtableUITests: XCTestCase {
             + (firstRun ? ["-NereusRoundtableFirstRun"] : [])
             + (frequency ? ["-NereusRoundtableFrequency"] : [])
             + (keyed ? ["-NereusKeyedFixture"] : [])
+            + (freezeLastTX ? ["-NereusFreezeLastTX"] : [])
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
