@@ -219,6 +219,9 @@
 //   2026-12-16 - Roundtable/ChatWindowTextScale (the chat window's zoom)
 //                stays each computer's. Brian Sutton (W4KZO), AI-assisted via
 //                Claude Code / Opus 5.5.
+//   2026-12-18 - Roundtable/ChatReadMarks (how far the chat is read and
+//                cleared) stays each computer's. Brian Sutton (W4KZO),
+//                AI-assisted via Claude Code / Opus 5.5.
 // =================================================================
 
 #include "core/settings/SettingsScope.h"
@@ -350,6 +353,8 @@ const Rule kExceptions[] = {
     { "Roundtable/MessagesAlertColor", SettingsScope::OperatorLocal },
     // And how big it draws its messages (its zoom).
     { "Roundtable/ChatWindowTextScale", SettingsScope::OperatorLocal },
+    // And how far its messages are read and cleared (RoundtableReadMarks).
+    { "Roundtable/ChatReadMarks", SettingsScope::OperatorLocal },
 };
 
 // ---- 2. Prefixes ---------------------------------------------------------

@@ -113,6 +113,8 @@
 //               AI-assisted via Anthropic Claude Code.
 //   2026-12-16: Roundtable/ChatWindowTextScale. Brian Sutton (W4KZO),
 //               AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-18: Roundtable/ChatReadMarks. Brian Sutton (W4KZO),
+//               AI-assisted via Claude Code / Opus 5.5.
 #include <QtTest>
 #include <QDir>
 #include <QDirIterator>
@@ -704,6 +706,8 @@ private slots:
             << QStringLiteral("Roundtable/MessagesAlertColor") << int(SettingsScope::OperatorLocal);
         QTest::newRow("Roundtable/ChatWindowTextScale is OperatorLocal (this computer's zoom)")
             << QStringLiteral("Roundtable/ChatWindowTextScale") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("Roundtable/ChatReadMarks is OperatorLocal (this computer's read and cleared marks)")
+            << QStringLiteral("Roundtable/ChatReadMarks") << int(SettingsScope::OperatorLocal);
 
         // The other three FftPoolConfig knobs (MainWindow.cpp:1512's "the
         // four display AppSettings-sourced knobs"). MainWindow.cpp is
