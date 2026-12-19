@@ -80,6 +80,7 @@
 #include "models/PanadapterModel.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "core/RadeV2Feature.h"
 #include "models/TransmitModel.h"
 #include "models/TunerModel.h"
 #include "models/AmplifierModel.h"
@@ -297,17 +298,15 @@ private slots:
             QCOMPARE(slice.dspMode(), mode);
         }
 
-        // The two declared RADE V2 enumerators remain valid on the wire, but
-        // the default-off feature gate belongs to SliceModel and refuses a
-        // live transition. QMetaProperty::write reports delivery to the
-        // setter; the unchanged model value is the authority check.
+        // The wire domain includes V2 even on a Core whose administrator
+        // disabled it. Delivery and operational admission are separate.
         for (const DSPMode mode : {static_cast<DSPMode>(14), static_cast<DSPMode>(15)}) {
             const QVariant wire(static_cast<qlonglong>(mode));
             QVERIFY2(MirrorSchema::decode(*dsp, wire).isValid(),
                      qPrintable(QString::number(static_cast<int>(mode))));
             const DSPMode beforeBlockedWrite = slice.dspMode();
             QVERIFY(schema.write(*dsp, &slice, wire));
-            QCOMPARE(slice.dspMode(), beforeBlockedWrite);
+            QCOMPARE(slice.dspMode(), RadeV2Feature::enabled() ? mode : beforeBlockedWrite);
         }
 
         // Band carries a Count sentinel that is NOT a band. It must not

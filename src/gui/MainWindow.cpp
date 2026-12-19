@@ -15,6 +15,13 @@
 //                 the hidden Main Panel onto the canvas, Place Free
 //                 (setCanvasPopOut). Brian Sutton (W4KZO), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-17 - Follow a Reporter's sideband when tuning a RADE slice.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-17 - Reflect the RADE noise bypass in the DSP menu.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-16 - Separate dial scale and PA rating. J.J. Boyd with OpenAI Codex.
 //   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
@@ -1836,6 +1843,8 @@ warren@wpratt.com
 #include "core/PureSignal.h"
 #include "core/TwoToneController.h"
 #include "applets/PhoneCwApplet.h"
+#include "gui/RadeModeHints.h"
+#include "gui/RadeAnalogMonitor.h"
 #include "applets/RadeApplet.h"
 #include "applets/DisplayApplet.h"
 #include "applets/EqApplet.h"
@@ -9374,6 +9383,35 @@ QList<std::pair<QString, NereusSDR::NrSlot>> MainWindow::nrMenuEntries()
     };
 }
 
+void MainWindow::refreshNoiseMenu(const RadioModel& model, const SliceModel* slice,
+                                  QActionGroup& nr, QAction& anf, QAction& snb)
+{
+    const bool bypass = slice && isRadeDspMode(slice->dspMode());
+    const QString reason = bypass
+        ? tr("Bypassed during RADE to protect the modem signal. Your settings are saved.")
+        : QString();
+    for (QAction* action : nr.actions()) {
+        const NrSlot slot = static_cast<NrSlot>(action->data().toInt());
+        const bool clearSaved = bypass && slot == NrSlot::Off && slice->activeNr() != NrSlot::Off
+            && !slice->isReadOnlyListener();
+        const QString cannot = bypass && !clearSaved ? reason : model.nrCannotRunReason(slot);
+        const QSignalBlocker blocker(action);
+        action->setChecked(slice && (bypass ? NrSlot::Off : slice->activeNr()) == slot);
+        action->setEnabled(slice && cannot.isEmpty()
+                           && (slot != NrSlot::NNR || slice->nnrAvailable()));
+        action->setToolTip(clearSaved ? tr("Clear saved noise reduction. It will stay off after RADE.")
+                                     : cannot.isEmpty() ? action->text().remove(QLatin1Char('&')) : cannot);
+    }
+    const auto refreshToggle = [&](QAction& action, bool requested) {
+        const QSignalBlocker blocker(&action);
+        action.setChecked(!bypass && requested);
+        action.setEnabled(slice && !bypass);
+        action.setToolTip(bypass ? reason : action.text().remove(QLatin1Char('&')));
+    };
+    refreshToggle(anf, slice && slice->anfEnabled());
+    refreshToggle(snb, slice && slice->snbEnabled());
+}
+
 // Fix wave I3 (R-R3-21): a noise reducer a receiver would not turn on, for
 // example NR3 on a Core with no NR3 model. The receiver is unchanged; the
 // menu says why, in local and remote windows alike. Follow-up item 3: only
@@ -16190,20 +16228,14 @@ void MainWindow::buildMenuBar()
             a->setCheckable(true);
             m_nrGroup->addAction(a);
         }
-        connect(nrMenu, &QMenu::aboutToShow, this, [this]() {
-            const SliceModel* slice = activeSliceForWindow();
-            for (QAction* action : m_nrGroup->actions()) {
-                const NrSlot slot = static_cast<NrSlot>(action->data().toInt());
-                QSignalBlocker blocker(action);
-                action->setChecked(slice && slice->activeNr() == slot);
-                const QString cannot = m_radioModel->nrCannotRunReason(slot);
-                action->setEnabled(slice && cannot.isEmpty()
-                                   && (slot != NrSlot::NNR || slice->nnrAvailable()));
-                action->setToolTip(cannot.isEmpty() ? action->text().remove(QLatin1Char('&'))
-                                                    : cannot);
-            }
-        });
-        nrMenu->setToolTipsVisible(true);
+        // A remote mode change may arrive between opening DSP and NR.
+        const auto refreshNoise = [this]() {
+            refreshNoiseMenu(*m_radioModel, activeSliceForWindow(), *m_nrGroup,
+                             *m_anfAction, *m_snbAction);
+        };
+        dspMenu->setToolTipsVisible(true);
+        connect(dspMenu, &QMenu::aboutToShow, this, refreshNoise);
+        connect(nrMenu, &QMenu::aboutToShow, this, refreshNoise);
     }
 
     // ── NB submenu — Off/NB/NB2 mutual exclusion ───────────────────────────
@@ -16532,30 +16564,138 @@ void MainWindow::buildMenuBar()
         { "RADE2-L", DSPMode::RADE2_L },
     };
 
+    QMenu* lower = new QMenu(tr("RADE on LSB"), modeMenu);
+    lower->setToolTipsVisible(true);
     m_modeActionGroup = new QActionGroup(this);
     m_modeActionGroup->setExclusive(true);
 
     for (int i = 0; i < 16; ++i) {
         DSPMode mode = modes[i].mode;
-        QAction* act = modeMenu->addAction(QString::fromUtf8(modes[i].label),
-                                           this, [this, mode]() {
+        QMenu* parentMenu = isRadeDspMode(mode) && !isRadeUpperDspMode(mode) ? lower : modeMenu;
+        const QString label = isRadeDspMode(mode) ? radePickerLabel(mode) : QString::fromUtf8(modes[i].label);
+        QAction* act = parentMenu->addAction(label, this, [this, mode]() {
             SliceModel* slice = activeSliceForWindow();
-            if (slice) { slice->setDspMode(mode); }
+            if (slice && (!radeAutoActive(slice) || canChangeRade(m_radioModel, slice))) {
+                selectManualMode(slice, mode);
+            }
         });
         act->setCheckable(true);
         if (isRade2DspMode(mode)) {
             act->setVisible(m_radioModel->radeV2Enabled());
-            act->setToolTip(QStringLiteral("Experimental RADE v2 speech mode"));
+        }
+        if (isRadeDspMode(mode)) {
+            act->setToolTip(radeModeHint(mode));
         }
         m_modeActionGroup->addAction(act);
         m_modeActions[i] = act;
     }
+    modeMenu->addMenu(lower);
 
     connect(m_radioModel, &RadioModel::radeV2AvailabilityChanged, this, [this] {
         for (int index : {14, 15}) {
             if (m_modeActions[index]) { m_modeActions[index]->setVisible(m_radioModel->radeV2Enabled()); }
         }
     });
+
+    const auto controlledSlice = [this]() -> SliceModel* {
+        if (!m_radioModel || (!m_radioModel->ownsLocalDsp()
+            && (!m_stationClient || !m_stationClient->isConnectionActive()))) {
+            return nullptr;
+        }
+        return activeSliceForWindow();
+    };
+    auto* automatic = new QAction(tr("RADE Auto"), modeMenu);
+    automatic->setObjectName(QStringLiteral("radeAutoMode"));
+    automatic->setCheckable(true);
+    automatic->setToolTip(tr("Search V1 and V2 on both sidebands. Check Transmit in the RADE panel before using PTT."));
+    modeMenu->insertAction(m_modeActions[12], automatic);
+    connect(automatic, &QAction::triggered, this, [this, controlledSlice] {
+        selectRadeAuto(m_radioModel, controlledSlice());
+    });
+    auto* sidebands = new QMenu(tr("RADE sideband"), modeMenu);
+    sidebands->setToolTipsVisible(true);
+    modeMenu->insertMenu(lower->menuAction(), sidebands);
+    auto* sidebandGroup = new QActionGroup(sidebands);
+    const QStringList names = {tr("Auto"), tr("USB"), tr("LSB")};
+    for (int index = 0; index < names.size(); ++index) {
+        QAction* action = sidebands->addAction(names[index]);
+        action->setCheckable(true);
+        action->setData(index);
+        action->setToolTip(tr("Receive sideband only. Transmit stays on the selected version and sideband."));
+        sidebandGroup->addAction(action);
+        connect(action, &QAction::triggered, this, [this, controlledSlice, index] {
+            SliceModel* slice = controlledSlice();
+            if (canChangeRade(m_radioModel, slice) && m_radioModel->radeAutoAvailable()
+                && isRadeDspMode(slice->dspMode())) {
+                RadeReceiveChoice choice = RadeReceiveChoice::from(slice);
+                choice.sideband = index;
+                slice->setRadeReceivePolicy(choice.policy());
+            }
+        });
+    }
+    const auto refreshAuto = [this, controlledSlice, automatic, sidebands, sidebandGroup] {
+        SliceModel* slice = controlledSlice();
+        const bool offered = m_radioModel->radeAutoAvailable();
+        const bool enabled = offered && canChangeRade(m_radioModel, slice);
+        const bool active = offered && radeAutoActive(slice);
+        automatic->setVisible(offered);
+        automatic->setEnabled(enabled);
+        automatic->setChecked(active);
+        sidebands->menuAction()->setVisible(offered);
+        sidebands->setEnabled(enabled && isRadeDspMode(slice->dspMode()));
+        const int selected = slice && isRadeDspMode(slice->dspMode())
+            ? RadeReceiveChoice::from(slice).sideband : -1;
+        for (QAction* action : sidebandGroup->actions()) {
+            action->setChecked(selected == action->data().toInt());
+        }
+        for (int index = 12; index < 16; ++index) {
+            m_modeActions[index]->setChecked(!active && slice && static_cast<int>(slice->dspMode()) == index);
+        }
+    };
+    connect(modeMenu, &QMenu::aboutToShow, this, refreshAuto);
+    connect(m_radioModel, &RadioModel::radeV2AvailabilityChanged, this, refreshAuto);
+    refreshAuto();
+    auto* monitor = new RadeAnalogMonitor(this);
+    modeMenu->addSeparator();
+    QAction* analog = modeMenu->addAction(monitor->label(nullptr));
+    analog->setObjectName(QStringLiteral("radeAnalogAction"));
+    analog->setToolTip(tr("Switch this slice to SSB, then return to the saved RADE dial and filter."));
+    connect(modeMenu, &QMenu::aboutToShow, this, [=] {
+        SliceModel* slice = controlledSlice();
+        analog->setText(monitor->label(slice));
+        analog->setEnabled(slice && !slice->isReadOnlyListener()
+            && (isRadeDspMode(slice->dspMode()) || monitor->monitoring(slice)));
+    });
+    const auto toggleMonitor = [this, controlledSlice, monitor] {
+        const QPointer<SliceModel> slice = controlledSlice();
+        const QString reason = monitor->toggle(slice);
+        if (!reason.isEmpty()) {
+            showToast(reason, ToastSeverity::Warning, 5000);
+        } else if (slice && monitor->monitoring(slice)) {
+            const QString text = tr("Analog %1 · %2 MHz · Return from Mode").arg(
+                SliceModel::modeName(slice->dspMode()), QString::number(slice->frequency() / 1e6, 'f', 6));
+            if (StatusToast* toast = showToast(text, ToastSeverity::Info, 10000)) {
+                toast->setAction(tr("Return"), [this, controlledSlice, monitor, slice] {
+                    if (!slice || controlledSlice() != slice || !monitor->monitoring(slice)) { return; }
+                    const QString refusal = monitor->toggle(slice);
+                    if (!refusal.isEmpty()) { showToast(refusal, ToastSeverity::Warning, 5000); }
+                });
+            }
+        }
+    };
+    connect(analog, &QAction::triggered, this, toggleMonitor);
+    if (m_radeApplet) {
+        connect(m_radeApplet, &RadeApplet::analogMonitorRequested, this, toggleMonitor);
+    }
+
+    if (auto* stations = m_radioModel->freeDvStationModel()) {
+        connect(stations, &FreeDVStationModel::qsyRequestReceived, this,
+                [this, controlledSlice](const QString& call, quint64 hz, const QString& message,
+                                        const QString& sideband) {
+            FreeDVReporterDialog::offerQsy(this, controlledSlice, call, hz, message, sideband,
+                [this](const QString& result) { showToast(result, ToastSeverity::Info, 6000); });
+        });
+    }
 
     // Sync checked mode action when SliceModel reports a mode change.
     // Connection is deferred until slice 0 is available (sliceAdded signal).
@@ -23601,6 +23741,13 @@ void MainWindow::openFreeDVReporter()
             m_radioModel->freeDvReporter(),
             this);
         m_freeDVReporterDialog->setQrzLookup([this](const QString& call) { showQrzLookup(call); });
+        m_freeDVReporterDialog->setStationSliceProvider([this]() -> SliceModel* {
+            if (!m_radioModel || (!m_radioModel->ownsLocalDsp()
+                && (!m_stationClient || !m_stationClient->isConnectionActive()))) {
+                return nullptr;
+            }
+            return activeSliceForWindow();
+        });
         // QSY: dialog -> reporter client -> network broadcast.
         // iPhone plan Task 22 / parity Task 20 (R-IOS-26): in a remote
         // window the list is the Core's, so the request names the row's

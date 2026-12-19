@@ -10,3 +10,6 @@ resources/bandplans/** linguist-data
 # The Steinberg ASIO SDK is vendored byte for byte from its release archive
 # (CRLF line endings included); never convert it.
 third_party/asiosdk/** -text
+
+# Preserve upstream rade_c CRLF bytes in the OFDM sources.
+third_party/rade/src/rade_ofdm.[ch] -text whitespace=cr-at-eol

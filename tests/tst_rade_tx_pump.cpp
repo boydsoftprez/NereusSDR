@@ -12,17 +12,17 @@
 //      a non-empty payload after enough mic frames have been pushed
 //      through the 48 kHz -> 80 Hz HPF -> 48 -> 16 kHz r8brain path
 //      to clear the resampler warm-up.
-//   3. The TX pump's RADE branch does NOT call sendTxIq on the
-//      MockConnection (RADE bypasses the WDSP TXA chain entirely).
-//   4. RadioModel's txModemReady receiver routes the encoded
-//      baseband through 24 -> txSampleRate upsample into
-//      RadioConnection::sendTxIq with at least one non-zero call.
+//   3. RADE and ordinary voice both use the WDSP TXA chain.
+//   4. RadioModel queues modem audio at 48 kHz on the TX worker.
+//      Only a worker tick can deliver it to the mock connection.
 //   5. Selected PC mic with unavailable capture emits only silent RADE
 //      encoder input even when the radio mic block is loud.
 //
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-11  J.J. Boyd / KG4VCF  Phase 3R K-bench follow-up:
 //                 initial test file. NereusSDR-native. Pins the
 //                 contracts the K2-K4 scaffolding deferred until
@@ -36,6 +36,8 @@
 //                 hands the microphone to the encoder only while keyed
 //                 (setRadeMicKeyed, set and cleared at RadioModel's MOX
 //                 edges). AI tooling: Anthropic Claude Code.
+//   2026-12-13  J.J. Boyd / KG4VCF with OpenAI Codex. Exercise the
+//                 current worker handoff and TXA path after warm-up.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -387,18 +389,6 @@ private slots:
     // blocks to clear warm-up, at least one non-empty emission lands.
     void radePumpEmitsAfterWarmup()
     {
-        // 2026-05-12 (PR #238 P1 #4 follow-up): asserts the OLD K4
-        // contract that RADE branch never drives the WDSP TXA
-        // chain.  The K-bench reframe at TxWorkerThread.cpp:402-432
-        // intentionally routes RADE TX *through* WDSP TXA so TUNE
-        // and RADE share the modulator path.  Test needs rewriting
-        // against the new "RADE feeds I-leg of m_in, WDSP TXA
-        // modulates as ordinary SSB" contract — defer to a bench
-        // session.
-        QSKIP("Skipped: asserts pre-K-bench direct-sendTxIq contract; "
-              "K-bench routes RADE TX through WDSP TXA. Rewrite "
-              "deferred to bench follow-up.");
-
         AudioEngine engine;
         TxChannel ch(kChannelId, kBlockFrames, kBlockFrames);
         MockConnection conn;
@@ -458,8 +448,8 @@ private slots:
                  "(r8brain may be stuck in warm-up; expected at least one "
                  "post-warmup payload)");
 
-        // RADE branch must NOT have driven the WDSP TXA chain.
-        QCOMPARE(conn.callCount.load(), 0);
+        // Even during encoder warm-up, the modulator stays paced.
+        QCOMPARE(conn.callCount.load(), kBlockCount);
 
         src.stop();
     }
@@ -664,7 +654,8 @@ private slots:
         // This model has no RADE slice, so the edge latched the WDSP path;
         // a RADE TX slice would have latched Rade.
         w->setCurrentTxPath(TxWorkerThread::TxPath::Rade);
-        pump(50);
+        // Every new over now starts with a cold converter.
+        pump(300);
         QVERIFY2(micSpy.count() > 0,
                  qPrintable(QStringLiteral("keyed emits=%1").arg(micSpy.count())));
 
@@ -680,57 +671,31 @@ private slots:
         src.stop();
     }
 
-    // ── 4. RadioModel txModemReady -> sendTxIq routing ───────────────────
-    //
-    // RadeChannel emits txModemReady (24 kHz stereo float32). The K4 hook
-    // on RadioModel must:
-    //   - Take the L (or mono) channel as the real-valued modem baseband.
-    //   - Upsample 24 kHz -> txSampleRate (P1 default 48 kHz).
-    //   - Build interleaved I/Q with Q=0.
-    //   - Call m_connection->sendTxIq.
-    //
-    // We drive this with a synthetic 24 kHz stereo payload of N=2048
-    // frames (84 ms of audio). At txSampleRate=48 kHz the resampler
-    // emits roughly 4096 samples out, so sendTxIq must be called with
-    // a non-zero magnitude at least once.
-    void txModemReadyRoutesToSendTxIq()
+    // Wire the channel before the worker exists, as on an early mode change.
+    void txModemReadyQueuesForWdsp()
     {
-        // 2026-05-12 (PR #238 P1 #4 follow-up): asserts the OLD K4
-        // direct path "RadeChannel::txModemReady -> RadioModel
-        // lambda -> mockConn.sendTxIq".  K-bench reframe (see
-        // RadioModel::wireRadeChannel at the txModemReady connect
-        // site) replaces direct sendTxIq with a TxWorkerThread
-        // setRadeAudioBlock call so the WDSP TXA chain modulates
-        // RADE.  In a test fresh RadioModel with no TxWorker the
-        // lambda early-exits at the m_txWorker null check; no
-        // sendTxIq.  Re-author against the K-bench contract on
-        // bench (needs a real TxWorker fixture).
-        QSKIP("Skipped: asserts pre-K-bench direct-sendTxIq routing; "
-              "K-bench routes txModemReady through WDSP TXA via "
-              "TxWorker::setRadeAudioBlock. Rewrite deferred to "
-              "bench follow-up.");
-
-        // ORDER MATTERS: mockConn must outlive RadioModel because
-        // RadioModel::~RadioModel -> teardownConnection touches
-        // m_connection->thread().  Construct mockConn FIRST so it
-        // is destroyed AFTER model.
         MockConnection mockConn;
+        AudioEngine engine;
+        TxChannel ch(kChannelId, kBlockFrames, kBlockFrames);
+        ch.setConnection(&mockConn);
+        ch.setRunning(true);
+        TxMicSource src;
+        src.start();
+        RadeChannel local;
         RadioModel model;
-
         const int sliceId = model.addSlice();
         SliceModel* slice = model.sliceById(sliceId);
-        QVERIFY(slice != nullptr);
-
+        QVERIFY(slice);
         model.injectConnectionForTest(&mockConn);
-
-        // Friend test subclass exposing emit txModemReady (signals are
-        // emit-only from inside the class).
-        struct TestableRadeChannelLocal : public RadeChannel {
-            void fire(const QByteArray& iq) { emit txModemReady(iq); }
-        };
-
-        TestableRadeChannelLocal local;
         model.wireRadeChannel(sliceId, &local, slice);
+
+        auto owned = std::make_unique<TxWorkerThread>();
+        auto* worker = owned.get();
+        worker->setTxChannel(&ch);
+        worker->setAudioEngine(&engine);
+        worker->setMicSource(&src);
+        model.installTxWorkerForTest(std::move(owned));
+        worker->setCurrentTxPath(TxWorkerThread::TxPath::Rade);
 
         // 2048-frame stereo float32 24 kHz payload. L = R = sine
         // (RadeChannel's processMonoToStereo duplicates the mono modem
@@ -746,35 +711,23 @@ private slots:
             p[2 * i + 1] = s;
         }
 
-        const int beforeCalls = mockConn.callCount.load();
+        // Allow for the resampler's initial delay. The queued calls
+        // must leave the mock untouched until the worker actually runs.
+        for (int rep = 0; rep < 4; ++rep)
+            emit local.txModemReady(payload);
+        QCoreApplication::sendPostedEvents(worker, QEvent::MetaCall);
+        const int queued = worker->radeAudioQueuedSamplesForTest();
+        QVERIFY(queued > 4 * kFrames);
+        QVERIFY(queued <= 8 * kFrames);
+        QCOMPARE(mockConn.callCount.load(), 0);
 
-        // Drive multiple emissions to clear r8brain's 24 -> 48 kHz
-        // warm-up.  Each call passes 2048 input samples; r8brain at
-        // 2x upsample has roughly 100-200 input samples of warm-up
-        // latency, so the first emission may produce 0 output but the
-        // second is solid.
-        for (int rep = 0; rep < 4; ++rep) {
-            local.fire(payload);
-        }
-
-        // The connect is direct (RadeChannel lives on the main thread),
-        // so by this point the lambda has run synchronously and sendTxIq
-        // has been invoked.
-        const int afterCalls = mockConn.callCount.load();
-
-        QVERIFY2(afterCalls > beforeCalls,
-                 qPrintable(QString("sendTxIq call count did not advance: "
-                                    "before=%1 after=%2")
-                                .arg(beforeCalls).arg(afterCalls)));
-        QVERIFY2(mockConn.lastN.load() > 0,
-                 qPrintable(QString("sendTxIq last frame count = %1; "
-                                    "expected > 0")
-                                .arg(mockConn.lastN.load())));
-
-        // Clear the injected connection pointer before mockConn falls
-        // out of scope (the test fixture's order guarantees this, but
-        // the explicit clear makes the intent unambiguous).
+        std::vector<float> silence(kBlockFrames);
+        src.inbound(silence.data(), kBlockFrames);
+        worker->tickForTest();
+        QCOMPARE(worker->radeAudioQueuedSamplesForTest(), queued - kBlockFrames);
+        QCOMPARE(mockConn.callCount.load(), 1);
         model.injectConnectionForTest(nullptr);
+        src.stop();
     }
 };
 

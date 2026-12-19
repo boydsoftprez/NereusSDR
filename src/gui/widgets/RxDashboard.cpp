@@ -337,6 +337,9 @@ void RxDashboard::onModeChanged(int mode)
     const QString name = SliceModel::modeName(static_cast<DSPMode>(mode));
     m_modeBadge->setLabel(name.isEmpty() ? QStringLiteral("–") : name);
     m_modeBadge->setVariant(StatusBadge::Variant::Info);
+    if (m_slice) {
+        onNrChanged(static_cast<int>(m_slice->activeNr()));
+    }
     m_modeBadge->setToolTip(name.isEmpty()
         ? tr("Operating mode")
         : tr("Mode: %1").arg(name));
@@ -407,6 +410,13 @@ void RxDashboard::onNrChanged(int nrSlot)
     const QString name = (nrSlot > 0 && nrSlot < kNrCount)
         ? QString::fromLatin1(kNrLabels[nrSlot])
         : QStringLiteral("NR");
+    if (m_slice && isRadeDspMode(m_slice->dspMode())) {
+        m_nrBadge->setLabel(tr("NR OFF"));
+        m_nrBadge->setVariant(StatusBadge::Variant::Info);
+        m_nrBadge->setToolTip(tr("%1 is bypassed during RADE. Your selection is saved.").arg(name));
+        emit badgeAvailabilityChanged(8, true);
+        return;
+    }
     m_nrBadge->setLabel(name);
     // The slice words the reason for this window: a remote window names
     // the Core computer, a local one this computer.

@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Accept bare RADE2 as upper sideband, like RADE.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Persist the latest gain until AGC-T arrives.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Preserve a Max Gain edit across an early band save.
@@ -785,6 +787,10 @@ void SliceModel::setDspMode(DSPMode mode)
         }
     }
     if (holdsListenerWrite(dspMode(), mode)) { return; }
+    if (m_radeReceivePolicy && mode != m_dspMode && !(m_stationApplyProbe && m_stationApplyProbe())) {
+        const auto* radio = qobject_cast<RadioModel*>(parent());
+        if (m_locked || (radio && radio->isTransmitting())) { return; }
+    }
     const bool modeChanged = (m_dspMode != mode);
     const DSPMode oldMode = m_dspMode;
     m_dspMode = mode;
@@ -796,6 +802,15 @@ void SliceModel::setDspMode(DSPMode mode)
         return lifetime && lifetime->m_modeRevision == modeRevision;
     };
     const auto notifyMode = [&] { if (modeChanged) { emit dspModeChanged(mode); } };
+    // A new manual selection must also leave Auto. Do not infer policy
+    // from a mirrored TX update, which can arrive after a policy snapshot.
+    if (modeChanged && m_radeReceivePolicy && (!isRadeDspMode(mode)
+        || !(m_stationApplyProbe && m_stationApplyProbe()))) {
+        m_radeReceivePolicy = 0;
+        setRadeDetectedMode({});
+        emit radeReceivePolicyChanged(0);
+        if (!currentMode()) { return; }
+    }
 
     if (modeChanged) {
         // RADE threads (2026-09-30): the RADE start and stop below lives in
@@ -1823,6 +1838,43 @@ void SliceModel::setRadeFreqOffsetHz(double hz)
     }
     m_radeFreqOffsetHz = hz;
     emit radeFreqOffsetHzChanged(hz);
+}
+
+void SliceModel::setRadeReceivePolicy(int policy)
+{
+    if (policy == m_radeReceivePolicy || policy < 0 || policy > 9) {
+        return;
+    }
+    if (!(m_stationApplyProbe && m_stationApplyProbe())) {
+        const auto* radio = qobject_cast<RadioModel*>(parent());
+        if (m_locked || holdsListenerWrite(m_radeReceivePolicy, policy)
+            || (radio && radio->isTransmitting())
+            || (policy && (!isRadeDspMode(m_dspMode)
+                || !(radio ? radio->radeAutoAvailable() : RadeV2Feature::enabled())))) {
+            return;
+        }
+    }
+    m_radeReceivePolicy = policy;
+    setRadeDetectedMode({});
+    setRadeVersionHint({});
+    emit radeReceivePolicyChanged(policy);
+}
+
+void SliceModel::setRadeDetectedMode(const QString& mode)
+{
+    if (mode != m_radeDetectedMode) {
+        m_radeDetectedMode = mode;
+        emit radeDetectedModeChanged(mode);
+    }
+}
+
+void SliceModel::setRadeVersionHint(const QString& hint)
+{
+    if (m_radeVersionHint == hint) {
+        return;
+    }
+    m_radeVersionHint = hint;
+    emit radeVersionHintChanged(hint);
 }
 
 void SliceModel::setRadeReason(const QString& reason)
@@ -3566,7 +3618,10 @@ DSPMode SliceModel::modeFromName(const QString& name)
     if (name == QLatin1String("SAM"))  return DSPMode::SAM;
     if (name == QLatin1String("DRM"))  return DSPMode::DRM;
     // Phase 3R Task J1.  NereusSDR-native; not WDSP modes.
-    if (name == QLatin1String("RADE2-U")) { return DSPMode::RADE2_U; }
+    // FreeDV's default on all bands: freedv/freedv-gui USER_MANUAL.md:314 [@810f8ae].
+    if (name == QLatin1String("RADE2") || name == QLatin1String("RADE2-U")) {
+        return DSPMode::RADE2_U;
+    }
     if (name == QLatin1String("RADE2-L")) { return DSPMode::RADE2_L; }
     if (name == QLatin1String("RADE-U")) return DSPMode::RADE_U;
     if (name == QLatin1String("RADE-L")) return DSPMode::RADE_L;
@@ -4230,6 +4285,12 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
             const QPointer<SliceModel> lifetime(this);
             const quint64 revision = m_modeRevision;
             const quint64 filterRevision = m_modeFilterRevision;
+            if (m_radeReceivePolicy) {
+                m_radeReceivePolicy = 0;
+                setRadeDetectedMode({});
+                emit radeReceivePolicyChanged(0);
+                if (!lifetime || revision != m_modeRevision) { return; }
+            }
             applyRadeModeChange(oldMode, mode);
             if (!lifetime) { return; }
             // A newer mode or filter change owns the filter; the rest of

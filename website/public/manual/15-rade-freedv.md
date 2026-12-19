@@ -1,10 +1,86 @@
 # RADE and FreeDV Reporter
 
-RADE receive and transmit controls use a RADE-U or RADE-L slice. The experimental RADE2-U and RADE2-L modes use the same controls; they are off until you turn them on (see [Turn on the experimental RADE2 modes](#turn-on-the-experimental-rade2-modes)). FreeDV Reporter is a separate station-presence and messaging tool. It lists stations and can tune to a selected frequency, but it is not a FreeDV voice decoder. FreeDV voice operation is not exposed as a separate mode in the mode menu. For VAX or TCI routing to an external digital application, see [chapter 9](09-tools.md).
+RADE receive and transmit controls use a RADE-U or RADE-L slice. The experimental RADE2-U and RADE2-L modes use the same controls and appear by default on updated Cores (see [Use the experimental RADE2 modes](#use-the-experimental-rade2-modes)). FreeDV Reporter is a separate station-presence and messaging tool. It lists stations and can tune to a selected frequency, but it is not a FreeDV voice decoder. FreeDV voice operation is not exposed as a separate mode in the mode menu. For VAX or TCI routing to an external digital application, see [chapter 9](09-tools.md).
 
-RADE processing runs at the Core. Its availability depends on the Core build, installed codec/model assets, receiver resources and current modem readiness. A phone can show Core RADE status and offer Core controls; the phone does not run the codec locally. If RADE-U or RADE-L is missing or disabled, read the capability/readiness reason. RADE2-U and RADE2-L are the one exception: they are hidden on purpose until the Core is started with them turned on.
+RADE processing runs at the Core. Its availability depends on the Core build, installed codec/model assets, receiver resources and current modem readiness. A phone can show Core RADE status and offer Core controls; the phone does not run the codec locally. If RADE-U or RADE-L is missing or disabled, read the capability/readiness reason. Remote devices show RADE2-U and RADE2-L when the connected Core advertises them.
 
 ## Receive with RADE
+
+On desktop, choose **Mode > RADE V1 (USB)** or **Mode > RADE V2 (USB)**.
+The compact VFO shows **RADE-U** or **RADE2-U**. Use USB for new contacts
+on any band, including 40, 80 and 160 meters.
+[FreeDV recommends USB on all bands](https://github.com/freedv/freedv-gui/blob/810f8ae569a7c1824177490bd0cc9be0d4869319/USER_MANUAL.md#L314).
+For a V1 station on LSB, choose **Mode > RADE on LSB > RADE V1 (LSB)**
+(**RADE-L**) at the other station’s dial frequency. For V2 on LSB, use
+**RADE V2 (LSB)** (**RADE2-L**). Match both the version and the sideband.
+These manual choices keep receive and transmit together.
+Your saved modes stay unchanged. When automatic mode selection is on, a
+FreeDV spot without a sideband uses USB. A spot marked RADEV2 selects
+RADE2. The spot's dial frequency stays as reported.
+
+### Listen with RADE Auto on desktop
+
+Choose **Mode > RADE Auto** at the station’s dial frequency. Open the
+**RADE** panel and set **Receive** and **Sideband** to **Auto** to listen
+for V1 or V2 on either side of that dial. To narrow the search, fix one
+choice. For example, **V1** with **Auto** checks both sidebands for V1.
+Auto needs an updated Core with V2 enabled. It does not scan other dials.
+
+**Searching** means the decoder is waiting for enough evidence to play
+speech. It can miss the first second or more, short calls or weak signals.
+If you know the mode, choose it directly in **Mode** to leave Auto.
+Changing the dial starts a fresh search. Auto is a listening choice for
+the current session and leaves saved modes intact.
+
+Check **Transmit** before replying. Entering Auto keeps your current
+RADE transmit mode. From a different mode it starts with **V2 USB**.
+If the panel says **TX differs**, choose **Match TX** while the signal
+is locked or select **Transmit** yourself. Neither action keys the radio
+or changes the dial. Reporter keeps the station’s selected transmit
+sideband and skips FreeDV reception reports for the opposite sideband.
+
+### Matching the dial and sideband
+
+For a RADE2 contact announced on **7.177 MHz**, start on **7.177 MHz USB**.
+The signal center is about 7.1785 MHz. A station on 7.177 MHz LSB occupies
+a different part of the band, centered near 7.1755 MHz. Match both the
+station's dial and its sideband. A sync indication alone can be misleading.
+
+### Listen in analog and return
+
+While receiving, choose **Analog** on the desktop RADE panel or **Mode > Monitor RADE in analog**. This switches the slice to SSB using its normal voice filter. The radio stays in receive until you choose to transmit. If this is your transmit slice, check its mode before pressing PTT.
+
+| Starting dial and mode | Analog check | Return |
+| --- | --- | --- |
+| 7.177 MHz RADE2-U | 7.180 MHz LSB | 7.177 MHz RADE2-U |
+| 7.177 MHz RADE-L | 7.177 MHz LSB | 7.177 MHz RADE-L |
+| 14.236 MHz RADE-U | 14.236 MHz USB | 14.236 MHz RADE-U |
+
+Use **Return** in the notification or **Mode > Return to …** to restore the digital dial, version, sideband and filter. Each slice has its own return point in this window. Tuning manually, choosing another mode or losing control clears it. Finish the check before closing the window.
+
+The [FreeDV operating convention](https://freedv.org/operating-convention-for-radev2/) uses the dial frequency. Below 10 MHz except on 60 meters, checking a USB contact in analog LSB adds 3 kHz to listen to the same part of the band. Leave that offset out when entering a digital calling frequency. Explicit LSB contacts stay on LSB.
+
+### Receive processing
+
+In all four RADE modes the Core temporarily bypasses noise reduction
+(including NNR), the spectral noise blanker (SNB) and automatic notch
+(ANF) on that slice. These filters would otherwise process the modem
+tones before voice decoding. The NR badge shows **NR OFF** while a saved
+noise reducer is bypassed. In the VFO flag’s **DSP** tab, **× NNR** clears
+the saved NNR choice without leaving RADE. You can also use **DSP > NR > Off**.
+If you leave the choice saved, it resumes when you leave RADE. Other slices
+and the shared NB1 and NB2 blankers keep their settings.
+
+### Check for the other RADE version
+
+In manual mode, if your decoder cannot lock, an updated Core checks short samples of the
+selected sideband for the other RADE version. The desktop **RADE** panel
+can offer **Try RADE V1** or **Try RADE V2** with an estimated SNR.
+Choose **Dismiss** to keep listening as you are. Choosing **Try** changes
+the slice’s mode for reception and any later transmission. It keeps the dial
+and sideband and does not key the radio. A suggestion can miss a short
+transmission and cannot tell you whether the other operator is using LSB.
+Check the sideband with the operator if speech sounds distorted.
 
 RADE receive, modem synchronization and FreeDV Reporter service status are separate. A Reporter connection supplies station presence/messaging; it does not make a RADE slice synchronize or decode. You do not need the Reporter service connected to receive RADE audio.
 
@@ -57,15 +133,19 @@ What each meter needs to draw a trace, and what its message means:
 
 On a remote desktop the waveforms come from the Core. They need a 2026.10.1 Core; an older Core shows "This Core does not support exact waveform observation." While the Core starts the feed, a remote meter reads "Waiting for the Core waveform source." or "Waiting for observed Core PCM". The phone app has no waveform meter in this version.
 
-## Turn on the experimental RADE2 modes
+Both RADE versions use FreeDV’s updated speech encoder and decoder.
+RADE2 now tracks small differences between the transmitting and receiving
+sample clocks to help it recognize the end of a transmission. This works
+automatically on the Core. When operating remotely, update the Core as
+well as the desktop app to use the new decoder.
 
-RADE2-U and RADE2-L are an experimental second version of RADE. They are off by default and do not appear in any mode list until you turn them on. Use RADE-U and RADE-L for everyday operation.
+## Use the experimental RADE2 modes
 
-To turn them on, start the Core with the environment variable `NEREUS_ENABLE_RADE_V2` set to `1` (a value such as true or yes leaves them off). The Core is the NereusSDR desktop app when it runs the radio itself, or `nereusd` on a Core computer; set the variable where that program starts, then restart it. A remote desktop or a phone follows the Core: it shows the modes only when the Core has them on.
+The [upstream modem](https://github.com/freedv/rade_c/tree/aae32b90a8f24188bd64f94b04a4e13e54cc7383) considers V1 and V2 stable waveforms. NereusSDR’s RADE2-U and RADE2-L controls remain experimental. An updated desktop running its own Core and an updated headless Core both offer RADE2 by default. Match the version and sideband used by the other station. Choosing RADE2 does not change your saved RADE-U or RADE-L presets.
 
-Once on:
+If RADE2 is missing on a remote desktop, iPhone or iPad, check the Core version first. An older Core may need an update. A station administrator can turn RADE2 off by setting `NEREUS_ENABLE_RADE_V2=0` where the Core starts and restarting it. Remove the override or set it to `1` and restart to restore both modes. Other nonnumeric values leave them off.
 
-* **RADE2-U** and **RADE2-L** appear in the **Mode** menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltip reads "Experimental RADE v2 speech mode". On the iPhone and iPad app they appear in the **Modes** page with an asterisk, and a note says "* RADE2 modes are experimental."
+* **RADE2-U** and **RADE2-L** appear in the **Mode** menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltips identify both modes as experimental and explain which sideband to choose. On the iPhone and iPad app they appear in the **Modes** page with an asterisk, and a note says "* RADE2 modes are experimental."
 * They use the same passband as RADE-U and RADE-L (RADE2-U is 650 to 2350 Hz, RADE2-L is -2350 to -650 Hz). Sync, SNR and Offset read as they do in RADE-U and RADE-L.
 * They send and decode no callsign at the end of an over, so **Last RX** stays empty.
 
@@ -89,7 +169,20 @@ On desktop, use **Band** at the bottom for All or a listed amateur band, then **
 
 Use the **Show** menu to show or hide individual table columns. To filter a particular column, right-click its header or use **Filter > [column]**. Choose a comparison operator, enter a value in the column's displayed units, and inspect the reduced result list. Operators include greater/equal, greater, equal, not equal, less and less/equal. Reopen that column's filter menu and choose **Clear filter** to remove its condition. Several column filters can be active together. Use **Idle longer than** to hide stations older than 30 minutes, 1 hour or 2 hours, or choose **Never**. A hidden row is filtered from the list; it is not evidence that the station disconnected.
 
-On desktop, double-click a row or use its context menu to inspect/tune/copy as offered. Select a row, enter **Frequency (MHz)** and press **Send QSY** to send a request to that station; the local radio also tunes to the entered frequency. On phone, tap a station row to tune the active slice to its reported frequency; tap its **(i)** button for the details sheet, where the displayed metrics and tune/copy/lookup actions are available. Choose **Ask to QSY** to select your slice's current frequency, the station's reported frequency, or **Type one** in MHz, then press **Send QSY**. The Core passes the request to the other station's software and tunes your radio too. It cannot make the other operator move. Check the radio's displayed frequency afterward. Sending a request does not force the other operator to move or establish a contact. Use **Open Website** to open the reporter website and **OK** to close the window.
+On desktop, hover over the frequency to check the reported sideband.
+Double-click a station while receiving in RADE or RADE2.
+Nereus follows the station's dial, reported sideband and declared transmit
+version (RADEV1 or RADEV2), even on the same dial. The confirmation shows
+which version was reported or kept. An unknown version or a receive-only
+station keeps your version. A missing sideband defaults to USB. If the Core
+cannot select V2, a move to V2 leaves the dial alone. In other modes
+only the dial changes. Check your transmit slice before pressing PTT.
+
+The Core reports the sideband of the listed receiver with its dial, including after reconnecting. With multiple RADE receivers, the first one in creation order supplies the station listing. Outgoing QSY requests share that sideband. Check it before inviting someone. A lock can appear as RADEV1 or RADEV2 with SNR and an empty callsign. Automatic end-of-over callsigns remain a V1 feature.
+
+An incoming QSY request on desktop shows the caller, dial and sideband. The invitation carries no version, so it keeps the RADE version on the selected slice. Choose **Change frequency** to follow it or **Cancel** to keep listening. The request expires after a minute. There is no automatic retune. An updated Core is needed for remote invitations. Reconnecting does not replay them.
+
+Select a row, enter **Frequency (MHz)** and press **Send QSY** to send a request to that station; the local radio also tunes to the entered frequency. On phone, tap a station row to tune the active slice to its reported frequency; tap its **(i)** button for the details sheet, where the displayed metrics and tune/copy/lookup actions are available. Choose **Ask to QSY** to select your slice's current frequency, the station's reported frequency, or **Type one** in MHz, then press **Send QSY**. The Core passes the request to the other station's software and tunes your radio too. It cannot make the other operator move. Check the radio's displayed frequency afterward. Sending a request does not force the other operator to move or establish a contact. Use **Open Website** to open the reporter website and **OK** to close the window.
 
 ## Send or save a status message
 
@@ -99,4 +192,4 @@ Check the service status after sending. If the message does not appear in statio
 
 ## If the list or RADE status is empty
 
-For an empty Reporter list, verify that the FreeDV Reporter tool/service is available and connected, then check the current band/exact-frequency and column filters, hidden columns, and idle timeout. Clear filters and choose **All** to restore the broadest view. For RADE, verify the slice is actually in RADE-U or RADE-L (or RADE2-U or RADE2-L when you have turned them on), the correct sideband is selected, and the Core reports the necessary codec/model readiness. The phone receive row is shown for the RADE modes: it reads the callsign or “RADE”, lock dot, SNR and signed offset when the Core sends sync status; an older Core shows a specific missing-status reason. On desktop, Profile and Reset vocoder are transmit-permission gated; the phone is a read-only receive row and does not expose those transmit controls. The FreeDV Reporter list is not a substitute for RADE Sync or Last RX, and Spot Hub's FreeDV source is a distinct view described in [chapter 16](16-spots-reporters.md).
+For an empty Reporter list, verify that the FreeDV Reporter tool/service is available and connected, then check the current band/exact-frequency and column filters, hidden columns, and idle timeout. Clear filters and choose **All** to restore the broadest view. For RADE, verify the slice is actually in RADE-U or RADE-L (or RADE2-U or RADE2-L when offered by the Core), the correct sideband is selected, and the Core reports the necessary codec/model readiness. The phone receive row is shown for the RADE modes: it reads the callsign or “RADE”, lock dot, SNR and signed offset when the Core sends sync status; an older Core shows a specific missing-status reason. On desktop, Profile and Reset vocoder are transmit-permission gated; the phone is a read-only receive row and does not expose those transmit controls. The FreeDV Reporter list is not a substitute for RADE Sync or Last RX, and Spot Hub's FreeDV source is a distinct view described in [chapter 16](16-spots-reporters.md).

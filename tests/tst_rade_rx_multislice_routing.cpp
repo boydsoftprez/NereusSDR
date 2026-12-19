@@ -12,6 +12,8 @@
 // keys a transmitter: MOX edges are the model's signal only.
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-09-21 -- Added by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via OpenAI Codex.
 //   2026-09-30 -- RADE threads: every RADE slice decodes at once, each on
@@ -93,6 +95,7 @@
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <numbers>
 #include <optional>
 #include <thread>
 
@@ -552,6 +555,62 @@ private slots:
         QCOMPARE(bridge.takeDue(epoch, 6, out), 0);  // nothing: silence
     }
 
+    void pairedRouteRestartsOnRevisionAndReturnsToManualMono()
+    {
+        TwoSliceRig rig;
+        QVERIFY(rig.setUp());
+        auto bridge = std::make_shared<RadeRxBridge>();
+        rig.worker.setRadeRxRoute(rig.a, bridge);
+        RadeRxBridge::Header header;
+        std::vector<float> audio;
+        QVector<float> iq(2 * kFrames);
+        bridge->setReceiveRevision(0x101);
+        for (int block = 0; block < 16; ++block) {
+            for (int n = 0; n < kFrames; ++n) {
+                const double angle = 2 * std::numbers::pi * 1500 * (block * kFrames + n) / 48000;
+                iq[2 * n] = float(1e-5 * std::cos(angle));
+                iq[2 * n + 1] = float(1e-5 * std::sin(angle));  // LSB
+            }
+            rig.worker.processIqBatch(0, iq);
+            QVERIFY(bridge->popInput(header, audio));
+            QCOMPARE(header.revision, quint32(0x101));
+            QCOMPARE(header.seq, quint32(block));
+            QCOMPARE(header.frames, kFrames / 2);
+        }
+        double lower = 0.0;
+        for (int n = 0; n < header.frames; ++n) {
+            QVERIFY(std::abs(audio[2 * n]) < 0.0001f);
+            lower += std::abs(audio[2 * n + 1]);
+        }
+        QVERIFY(lower > 1.0);
+        // Same policy, new dial. Neither old FIR samples nor queued speech
+        // can enter the next route epoch.
+        const quint32 old = header.epoch;
+        bridge->setReceiveRevision(0x201);
+        iq.fill(0.0f);
+        rig.worker.processIqBatch(0, iq);
+        QVERIFY(bridge->popInput(header, audio));
+        QVERIFY(header.epoch != old);
+        QCOMPARE(header.seq, quint32(0));
+        QCOMPARE(header.revision, quint32(0x201));
+        for (float value : audio) {
+            QCOMPARE(value, 0.0f);
+        }
+        const quint32 paired = header.epoch;
+        bridge->setReceiveRevision(0x300);
+        bool sawMono = false;
+        for (int block = 0; block < 128 && !sawMono; ++block) {
+            rig.worker.processIqBatch(0, rig.iq);
+            sawMono = bridge->popInput(header, audio);
+        }
+        QVERIFY(sawMono);
+        QVERIFY(header.epoch != paired);
+        QCOMPARE(header.revision, quint32(0x300));
+        for (int n = 0; n < header.frames; ++n) {
+            QCOMPARE(audio[2 * n + 1], 0.0f);
+        }
+    }
+
     // Ruling 1: both RADE slices decode at once, each on its own thread,
     // which is not the main thread, and both reach the speakers.
     void twoRadeSlicesDecodeAtOnceOnTheirOwnThreads()
@@ -888,7 +947,8 @@ private slots:
         QCOMPARE(worker->radeChannelForTest(), radeC);
 
         QByteArray speech16k(16000 * int(sizeof(int16_t)), '\0');
-        emit worker->radeMicBlockReady(speech16k);
+        worker->setRadeMicKeyed(true);
+        emit worker->radeMicBlockReady(speech16k, worker->radeMicGeneration());
         QCoreApplication::processEvents();
         QVERIFY2(radeC->radeTxCallCountForTest() > 0,
                  qPrintable(QStringLiteral("radeTxC=%1").arg(radeC->radeTxCallCountForTest())));

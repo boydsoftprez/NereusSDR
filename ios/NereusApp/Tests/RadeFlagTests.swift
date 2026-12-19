@@ -1,5 +1,6 @@
 // NereusSDR for iOS: the RADE row on a slice's flag: its words, where they come from, and the flag it grows
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// 2026-12-18: Exercise the default V2 catalogue. J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 
 import Foundation
 import NereusBand
@@ -208,11 +209,7 @@ struct RadeRowMirrorTests {
 
     @Test("experimental sidebands show live reception without a text callsign", arguments: ["RADE2-U", "RADE2-L"])
     func experimentalReception(label: String) async throws {
-        // The suite fixture is the Core's default-off table; a Core with V2
-        // opted in publishes the RADE2 modes this row reads.
-        let raw = try #require(ModesTabBindingTests.catalogueObject(ModesTabBindingTests.anan))
-        let enabled = try #require(ModesTabBindingTests.radeV2Enabled(raw))
-        let json = String(decoding: try JSONSerialization.data(withJSONObject: enabled), as: UTF8.self)
+        let json = try #require(ModesTabBindingTests.catalogueJSON(ModesTabBindingTests.anan))
         let catalog = try #require(StationCatalog.parse(json: json))
         #expect(catalog.radeV2Enabled)
         let mode = try #require(Self.mode(label, in: catalog))
