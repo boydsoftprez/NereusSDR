@@ -108,6 +108,10 @@
 //               AI-assisted via Anthropic Claude Code.
 //   2026-10-15 - The AGC Max Gain spinner follows the slice the same way.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-19 - NR/ANF page: the Plugins sub-tab (extra plugin folder,
+//                 Rescan, plugins found) and selectPluginsTab (receive
+//                 plugins plan Task 9). Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -174,6 +178,10 @@
 #include "core/wdsp_api.h"
 #include "models/NotchModel.h"
 #include "models/RadioModel.h"
+#include "models/RxPluginController.h"
+#ifdef HAVE_PLUGIN_HOST
+#include "core/plugins/PluginHost.h"
+#endif
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 #include "gui/widgets/NnrControls.h"
@@ -183,6 +191,9 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
+#include <QHBoxLayout>
+#include <QLineEdit>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -2011,6 +2022,106 @@ void NrAnfSetupPage::rebuildForActiveSlice()
         }
         grpLay->addWidget(anfEnableChk);
 
+        tabLay->addStretch(1);
+    }
+
+    // ── Plugins tab (receive plugins plan Task 9, design V17) ─────────────
+    // The extra plugin folder, Rescan, and what the last scan found and
+    // could not read. Plain words only (design 4.9). The plugin itself is
+    // chosen with the VFO flag's FX button.
+    {
+        auto [tabPage, tabLay] = makeTab(tabs, "Plugins");
+        Q_UNUSED(tabPage)
+        QVBoxLayout* grpLay = makeGroup(tabLay, "Plugin folder");
+        auto* about = new QLabel(
+            tr("Plugins in the standard plugin folders, or this folder. Choose a plugin "
+               "for a slice with the FX button on its VFO flag."));
+        about->setStyleSheet(kInfoLbl);
+        about->setWordWrap(true);
+        grpLay->addWidget(about);
+#ifdef HAVE_PLUGIN_HOST
+        const QString reason = (model && model->rxPlugins())
+            ? model->rxPlugins()->cannotRunReason() : QString();
+        PluginCatalog& catalog = PluginCatalog::instance();
+        auto* folderRow = new QHBoxLayout;
+        auto* folderEdit = new QLineEdit(catalog.extraFolder());
+        folderEdit->setObjectName(QStringLiteral("pluginFolderEdit"));
+        folderEdit->setReadOnly(true);
+        folderEdit->setPlaceholderText(tr("No extra folder"));
+        auto* browse = new QPushButton(tr("Choose..."));
+        browse->setObjectName(QStringLiteral("pluginFolderBrowse"));
+        auto* clearFolder = new QPushButton(tr("Clear"));
+        folderRow->addWidget(folderEdit, 1);
+        folderRow->addWidget(browse);
+        folderRow->addWidget(clearFolder);
+        grpLay->addLayout(folderRow);
+
+        QVBoxLayout* foundLay = makeGroup(tabLay, "Plugins found");
+        auto* rescan = new QPushButton(tr("Rescan"));
+        rescan->setObjectName(QStringLiteral("pluginRescan"));
+        auto* status = new QLabel;
+        status->setStyleSheet(kInfoLbl);
+        status->setWordWrap(true);
+        auto* list = new QLabel;
+        list->setObjectName(QStringLiteral("pluginFoundList"));
+        list->setWordWrap(true);
+        list->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        foundLay->addWidget(rescan, 0, Qt::AlignLeft);
+        foundLay->addWidget(status);
+        foundLay->addWidget(list);
+
+        auto refresh = [status, list, rescan, &catalog]() {
+            if (catalog.isScanning()) {
+                status->setText(QCoreApplication::translate("NrAnfSetupPage", "Looking for plugins..."));
+                rescan->setEnabled(false);
+                return;
+            }
+            rescan->setEnabled(true);
+            QStringList lines;
+            for (const PluginDescriptor& d : catalog.plugins()) {
+                lines << (d.vendor.isEmpty() ? d.name : QStringLiteral("%1 (%2)").arg(d.name, d.vendor));
+            }
+            for (const PluginCatalog::Failure& f : catalog.failures()) {
+                lines << QCoreApplication::translate("NrAnfSetupPage", "Could not read %1: %2")
+                             .arg(f.module.isEmpty() ? QStringLiteral("-") : QFileInfo(f.module).fileName(),
+                                  f.reason);
+            }
+            list->setText(lines.isEmpty()
+                ? QCoreApplication::translate("NrAnfSetupPage",
+                      "Nothing yet: press Rescan, or open the chooser from FX.")
+                : lines.join(QLatin1Char('\n')));
+            status->clear();
+        };
+        connect(&catalog, &PluginCatalog::scanStarted, list, refresh);
+        connect(&catalog, &PluginCatalog::scanFinished, list, refresh);
+        connect(rescan, &QPushButton::clicked, list, [&catalog]() { catalog.startScan(true); });
+        connect(browse, &QPushButton::clicked, list, [this, folderEdit, &catalog]() {
+            const QString dir = QFileDialog::getExistingDirectory(
+                this, tr("Plugin folder"), catalog.extraFolder());
+            if (!dir.isEmpty()) {
+                catalog.setExtraFolder(dir);
+                folderEdit->setText(dir);
+                catalog.startScan();
+            }
+        });
+        connect(clearFolder, &QPushButton::clicked, list, [folderEdit, &catalog]() {
+            catalog.setExtraFolder(QString());
+            folderEdit->clear();
+            catalog.startScan();
+        });
+        refresh();
+        if (!reason.isEmpty()) {
+            for (QWidget* w : std::initializer_list<QWidget*>{folderEdit, browse, clearFolder, rescan}) {
+                w->setEnabled(false);
+                w->setToolTip(reason);
+            }
+            status->setText(reason);
+        }
+#else
+        auto* none = new QLabel(tr("Plugins are not part of this build."));
+        none->setStyleSheet(kInfoLbl);
+        grpLay->addWidget(none);
+#endif
         tabLay->addStretch(1);
     }
     tabs->setEnabled(slice != nullptr);
@@ -3927,6 +4038,17 @@ void MnfSetupPage::showEvent(QShowEvent* event)
     // connect), so re-resolve on every visit as well as on the signal.
     refreshMinNotchWidth();
     rebuildTable();
+}
+
+void NrAnfSetupPage::selectPluginsTab()
+{
+    if (!m_tabs) { return; }
+    for (int i = 0; i < m_tabs->count(); ++i) {
+        if (m_tabs->tabText(i) == QStringLiteral("Plugins")) {
+            m_tabs->setCurrentIndex(i);
+            return;
+        }
+    }
 }
 
 // ══════════════════════════════════════════════════════════════════════════════

@@ -113,6 +113,9 @@ void RxPluginController::attachSlice(SliceModel* slice)
 
 void RxPluginController::unload(Entry& entry, RxChannel* rx)
 {
+    if (!entry.loadedId.isEmpty() && entry.slice) {
+        emit pluginAboutToChange(entry.slice.data());
+    }
 #ifdef HAVE_PLUGIN_HOST
     if (rx != nullptr && rx->pluginSlot().plugin() != nullptr) {
         rx->pluginSlot().retire();

@@ -1395,6 +1395,9 @@
 //   2026-12-05 - J.J. Boyd (KG4VCF), rotor other-programs plan Task 1: the window's
 //                PstRotatorListener, made at startup and handed to Setup > Rotor. AI-assisted
 //                implementation via Anthropic Claude Code (Opus 5.5).
+//   2026-12-19 - Routes the FX panel's More Settings to Setup's NR/ANF
+//                 Plugins tab (receive plugins plan Task 9). Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -7636,6 +7639,22 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
         // (Task 18 polish 2026-04-23 — previously always opened NR1).
         if (auto* nrPage = dialog->findChild<NrAnfSetupPage*>()) {
             nrPage->selectSubtab(slot, sliceId);
+        }
+        dialog->show();
+    });
+    // Receive plugins plan Task 9: the FX panel's More Settings opens
+    // Setup's NR/ANF page on its Plugins tab.
+    connect(newFlag, &VfoWidget::openPluginSetupRequested, this, [this](int sliceId) {
+        if (!m_radioModel->sliceById(sliceId)) {
+            return;
+        }
+        auto* dialog = createSetupDialog();
+        if (dialog == nullptr) {
+            return;  // the gate refused and has already said why
+        }
+        dialog->selectPage(QStringLiteral("NR/ANF"));
+        if (auto* nrPage = dialog->findChild<NrAnfSetupPage*>()) {
+            nrPage->selectPluginsTab();
         }
         dialog->show();
     });

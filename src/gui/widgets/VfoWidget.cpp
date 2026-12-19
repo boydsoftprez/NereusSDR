@@ -267,6 +267,10 @@
 //                 they show on every flag, disabled with the reason until
 //                 FlagRecordPlay drives them. J.J. Boyd (KG4VCF), with
 //                 AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-19 - The FX button (the slice's receive plugin slot): row 2,
+//                 column 3 of the DSP grid, its quick controls and the
+//                 chooser (receive plugins plan Task 8). Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -536,6 +540,9 @@ warren@wpratt.com
 #include "gui/widgets/AntennaPickerMenu.h"
 #include "models/FilterPresetStore.h"
 #include "models/RadioModel.h"
+#include "models/RxPluginController.h"
+#include "gui/plugins/FxPanel.h"
+#include "gui/plugins/PluginChooserDialog.h"
 #include "models/recordings/RecordingsAccess.h"
 #include "core/RadeV2Feature.h"
 #include "core/dsp/DspAssetService.h"
@@ -2362,6 +2369,21 @@ void VfoWidget::buildDspTab()
             });
     dspGrid->addWidget(m_rxlToggle, 2, 2);
 
+    // Receive plugins plan Task 8 (design 4.8, V14-V16): FX, the slice's
+    // plugin slot, in the one free cell beside the NR buttons. Not in the
+    // NR group: the plugin runs after NR, so the two add up. Left-click
+    // turns it on and off (or opens the chooser when no plugin is chosen);
+    // right-click opens its quick controls, as DFNR's button does. Shown
+    // disabled with the reason when plugins cannot be chosen here.
+    m_fxBtn = makeToggle(QStringLiteral("FX"));
+    m_fxBtn->setObjectName(QStringLiteral("vfoFxButton"));
+    m_fxBtn->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_fxBtn, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
+        showFxPopup(m_fxBtn->mapToGlobal(pos));
+    });
+    connect(m_fxBtn, &QPushButton::clicked, this, [this](bool checked) { onFxClicked(checked); });
+    dspGrid->addWidget(m_fxBtn, 2, 3);
+
     // Uniform size for all 9 grid buttons: 64×26 px.
     // User directive: natural button size (not cramped), zero gaps between
     // buttons so their 1px borders abut forming a continuous "board" around
@@ -2370,7 +2392,7 @@ void VfoWidget::buildDspTab()
     // flag width.
     for (auto* btn : {m_nbButton, m_nr1Btn, m_nr2Btn, m_nr3Btn,
                       m_nr4Btn, m_dfnrBtn, m_mnrBtn, m_nnrBtn,
-                      m_anfToggle, m_snbToggle, m_rxlToggle}) {
+                      m_anfToggle, m_snbToggle, m_rxlToggle, m_fxBtn}) {
         if (btn) {
             btn->setFixedHeight(26);
             btn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -3883,6 +3905,22 @@ void VfoWidget::setSlice(SliceModel* slice)
                    this, &VfoWidget::setRxLevelerGainDb);
     }
     m_slice = QPointer<SliceModel>(slice);
+    // Receive plugins plan Task 8: FX follows this slice's plugin.
+    for (QMetaObject::Connection& conn : m_fxSliceConns) {
+        if (conn) {
+            disconnect(conn);
+            conn = {};
+        }
+    }
+    if (slice) {
+        m_fxSliceConns[0] = connect(slice, &SliceModel::rxPluginStatusChanged,
+                                    this, &VfoWidget::refreshFxButton);
+        m_fxSliceConns[1] = connect(slice, &SliceModel::rxPluginOnChanged,
+                                    this, &VfoWidget::refreshFxButton);
+        m_fxSliceConns[2] = connect(slice, &SliceModel::rxPluginIdChanged,
+                                    this, &VfoWidget::refreshFxButton);
+    }
+    refreshFxButton();
     if (m_fmContainer) {
         m_fmContainer->setSlice(slice);
     }
@@ -5283,6 +5321,8 @@ void VfoWidget::setRadioModel(RadioModel* model)
         // setRemoteVaxChannelStore) and RemoteVaxRouter feeds the channel
         // from the Core's receiver stream.
     }
+    // Receive plugins plan Task 8: whether FX can be chosen here.
+    refreshFxButton();
 }
 
 QString VfoWidget::nrCannotRunReason(NereusSDR::NrSlot slot) const
@@ -5971,6 +6011,135 @@ void VfoWidget::requestNrSetup(NrSlot slot)
 {
     emit openNrSetupRequested(slot);
     emit openNrSetupForSliceRequested(slot, m_slice ? m_slice->sliceIndex() : m_sliceIndex);
+}
+
+// ── Receive plugin slot (FX), receive plugins plan Task 8 ─────────────────
+// Design 4.8: the states, clicks and tooltips. Plain words only (4.9).
+
+void VfoWidget::refreshFxButton()
+{
+    if (!m_fxBtn) {
+        return;
+    }
+    using Status = SliceModel::RxPluginStatus;
+    const QString reason = (m_radioModel && m_radioModel->rxPlugins())
+        ? m_radioModel->rxPlugins()->cannotRunReason()
+        : tr("Plugins are not available in this window.");
+    bool checked = false;
+    bool warn = false;
+    QString tip;
+    if (!m_slice) {
+        tip = tr("FX: a plugin on this slice's receive audio.");
+    } else {
+        const QString name = m_slice->rxPluginName().isEmpty() ? tr("the plugin")
+                                                               : m_slice->rxPluginName();
+        switch (m_slice->rxPluginStatus()) {
+        case Status::None:
+            tip = tr("FX: a plugin on this slice's receive audio.\n"
+                     "Left-click chooses one; right-click shows its controls.");
+            break;
+        case Status::Off:
+            tip = tr("FX: %1 is off.\nLeft-click turns it on; right-click shows its controls.")
+                      .arg(name);
+            break;
+        case Status::On:
+            checked = true;
+            tip = tr("FX: %1 is on.\nLeft-click turns it off; right-click shows its controls.")
+                      .arg(name);
+            break;
+        case Status::Bypassed:
+            checked = true;
+            warn = true;
+            tip = tr("FX: %1. %2\nRight-click shows its controls.")
+                      .arg(name, m_slice->rxPluginStatusText());
+            break;
+        case Status::NotInstalled:
+            warn = true;
+            tip = tr("FX: %1 is not installed on this computer.\n"
+                     "Left-click chooses another; right-click shows its controls.")
+                      .arg(name);
+            break;
+        case Status::Unavailable:
+            warn = true;
+            tip = tr("FX: %1\nLeft-click chooses another; right-click shows its controls.")
+                      .arg(m_slice->rxPluginStatusText());
+            break;
+        }
+    }
+    if (!reason.isEmpty()) {
+        tip = reason;
+    }
+    {
+        QSignalBlocker block(m_fxBtn);
+        m_fxBtn->setChecked(checked && reason.isEmpty());
+    }
+    m_fxBtn->setEnabled(reason.isEmpty() && m_slice);
+    m_fxBtn->setToolTip(tip);
+    QString style = vfoDspToggleStyle() + QStringLiteral(
+        "QPushButton:disabled {"
+        "  background: %1; color: %2; border: 1px solid %3;"
+        "}").arg(NereusSDR::Style::kDisabledBg, NereusSDR::Style::kDisabledText,
+                 NereusSDR::Style::kDisabledBorder);
+    if (warn && reason.isEmpty()) {
+        // The style guide's warning colours (StyleConstants kAmber*).
+        style += QStringLiteral("QPushButton { color: %1; border: 1px solid %2; }"
+                                "QPushButton:checked { background: %3; }")
+                     .arg(QLatin1String(NereusSDR::Style::kAmberText),
+                          QLatin1String(NereusSDR::Style::kAmberBorder),
+                          QLatin1String(NereusSDR::Style::kAmberBg));
+    }
+    m_fxBtn->setStyleSheet(style);
+    m_fxBtn->setProperty("fxWarning", warn && reason.isEmpty());
+}
+
+void VfoWidget::onFxClicked(bool checked)
+{
+    using Status = SliceModel::RxPluginStatus;
+    if (!m_slice || !m_radioModel || !m_radioModel->rxPlugins()) {
+        refreshFxButton();
+        return;
+    }
+    const Status status = m_slice->rxPluginStatus();
+    if (status == Status::None || status == Status::NotInstalled || status == Status::Unavailable) {
+        refreshFxButton();   // nothing to turn on: choose one
+        openFxChooser();
+        return;
+    }
+    m_slice->setRxPluginOn(checked);
+    refreshFxButton();
+}
+
+void VfoWidget::openFxChooser()
+{
+    if (!m_slice || !m_radioModel || !m_radioModel->rxPlugins()
+        || !m_radioModel->rxPlugins()->cannotRunReason().isEmpty()) {
+        return;
+    }
+    const QString sliceName = tr("Slice %1").arg(QChar(QLatin1Char('A').unicode()
+                                                       + m_slice->sliceIndex()));
+    auto* dialog = new PluginChooserDialog(sliceName, nullptr, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    QPointer<SliceModel> slice(m_slice);
+    QPointer<RadioModel> model(m_radioModel);
+    connect(dialog, &QDialog::accepted, this, [dialog, slice, model]() {
+        if (slice && model && model->rxPlugins() && dialog->chosen()) {
+            model->rxPlugins()->choose(slice.data(), *dialog->chosen());
+        }
+    });
+    dialog->open();
+}
+
+void VfoWidget::showFxPopup(const QPoint& globalPos)
+{
+    if (!m_slice || !m_radioModel || !m_radioModel->rxPlugins()
+        || !m_radioModel->rxPlugins()->cannotRunReason().isEmpty()) {
+        return;
+    }
+    auto* p = new DspParamPopup(this);
+    const int sliceId = m_slice->sliceIndex();
+    FxPanel::populate(p, m_radioModel, m_slice, [this]() { openFxChooser(); },
+                      [this, sliceId]() { emit openPluginSetupRequested(sliceId); });
+    p->showAt(globalPos);
 }
 
 } // namespace NereusSDR

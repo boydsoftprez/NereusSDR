@@ -1926,6 +1926,10 @@ set(MODEL_SOURCES
 )
 
 set(GUI_SOURCES
+    # Receive plugins plan Tasks 8-11: FX panel, chooser, plugin windows.
+    src/gui/plugins/FxPanel.cpp
+    src/gui/plugins/PluginChooserDialog.cpp
+    src/gui/plugins/PluginWindows.cpp
     src/gui/GuiApplication.cpp
     src/gui/GuiApplication.h
     src/gui/PortalThemeChoice.h
@@ -2539,6 +2543,10 @@ if(APPLE)
     set_source_files_properties(src/gui/bandstack/BandStackReducedMotion.mm
         PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     # Launch splash: order the tool window on screen without the Qt loop.
+    # Receive plugins plan Task 10: the plugin's own window (NSWindow).
+    list(APPEND GUI_SOURCES src/gui/plugins/PluginEditorWindowMac.mm)
+    set_source_files_properties(src/gui/plugins/PluginEditorWindowMac.mm
+        PROPERTIES COMPILE_FLAGS "-fobjc-arc" SKIP_PRECOMPILE_HEADERS ON)
     list(APPEND GUI_SOURCES src/gui/StartupSplashMac.mm)
     set_source_files_properties(src/gui/StartupSplashMac.mm
         PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
@@ -2549,6 +2557,12 @@ if(APPLE)
     # The Intel present path talks to AppKit. The rest of the file is C++.
     set_source_files_properties(src/gui/SpectrumIntelPresent.cpp
         PROPERTIES LANGUAGE OBJCXX SKIP_PRECOMPILE_HEADERS ON)
+endif()
+# Receive plugins plan Tasks 10-11: the plugin's own window elsewhere.
+if(WIN32)
+    list(APPEND GUI_SOURCES src/gui/plugins/PluginEditorWindowWin.cpp)
+elseif(NOT APPLE)
+    list(APPEND GUI_SOURCES src/gui/plugins/PluginEditorWindowLinux.cpp)
 endif()
 # RtMidi: desktop only, never NereusCore or nereusd (R-HK-18). On Linux it needs
 # ALSA (found above); without it the build has no MIDI support and the device

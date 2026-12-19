@@ -83,8 +83,12 @@ public:
     void tickForTest() { tick(); }
 
 signals:
+    // The slice's plugin is about to be removed or replaced, and is still
+    // alive: detach its window now.
+    void pluginAboutToChange(NereusSDR::SliceModel* slice);
     // A slice's plugin was loaded, replaced or removed: any window or
-    // control holding the old one must let go.
+    // control holding the old one must let go. When its channel was
+    // rebuilt, the old plugin is already gone (it detached its own view).
     void pluginChanged(NereusSDR::SliceModel* slice);
 
 private:
