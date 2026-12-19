@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-18 - Drain on simulated second boundaries in the worker test.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-16 - Created. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code. Recording plan Task 23.
 //   2026-11-16 - Rows reduced to the pan's pixels as the live display
@@ -485,6 +487,10 @@ private slots:
         svc.pastRows(0, panView(), kStartNs, kStartNs + kNs, 4, refused);
         expectRefusal(RecordingService::kRewindGoneReason);
 
+        // The first drain timestamps queued samples relative to the clock.
+        // A timer tick before our first clock advance would put them in the
+        // previous hour. Drain only at the simulated one-second boundaries.
+        svc.holdWorkerRoundsForTest(true);
         svc.setRadioStreaming(true);
         svc.dsrRecorder()->setStream(0, kKeptCentreHz, kRate);
         for (int sec = 0; sec < 3; ++sec) {
@@ -501,9 +507,11 @@ private slots:
             clockMs += 1000;
             svc.pumpForTest();
         }
+        svc.holdWorkerRoundsForTest(false);
         const DsrRingFile& ring = svc.dsrRecorder()->ring();
         QVERIFY(ring.blockCount() >= 2);
         const qint64 oldest = ring.oldestUtcNs(0);
+        QCOMPARE(oldest, kStartNs);
 
         // Bad requests, in plain words, at once.
         DsrPanView bad = panView();
@@ -552,9 +560,15 @@ private slots:
         });
         QTRY_VERIFY(spectrumDone);
 
+        QList<DsrHour> hours;
         bool hoursDone = false;
-        svc.pastHours([&](const QList<DsrHour>& hours) { hoursDone = hours.size() == 1; });
+        svc.pastHours([&](const QList<DsrHour>& result) {
+            hours = result;
+            hoursDone = true;
+        });
         QTRY_VERIFY(hoursDone);
+        QCOMPARE(hours.size(), 1);
+        QCOMPARE(hours.first().startUtcNs, kStartNs);
     }
 
     // A past spectrum asked while a batch of rows is drawn is drawn and
