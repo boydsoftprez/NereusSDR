@@ -1,0 +1,183 @@
+# VST3 plugins on the receive chain
+
+Status: draft for review, 2026-12-19. Not approved; no code yet.
+
+Read at main `d1095bace`, Longpath `f1d5df643` (the plugin code below is also in the
+pinned `bb9f675c`), VST 3 public SDK `586dc5e` (vst3_public_sdk, 2026-08-11).
+
+**This touches the core RX path** (I/Q → WDSP → audio): a plugin runs inside
+`RxChannel::processIq`, after WDSP. CLAUDE.md asks for that to be flagged; it is flagged here and
+must be flagged again in every PR that lands it.
+
+## 1. Goal
+
+An operator can put a VST3 effect on a receiver's audio: a noise reducer, an EQ, a voice
+enhancer, anything that takes stereo audio and gives stereo audio back. The plugin runs in the
+Core, so what the operator hears from the speaker, VAX and TCI is the processed audio. On a
+desktop that runs its own Core, the plugin's own window opens. A remote or phone client sees the
+plugin's parameters as plain controls.
+
+Nothing changes for an operator who never chooses a plugin: no scan at startup, no extra CPU, no
+new warning.
+
+## 2. What you decided
+
+| Decision | Ruling |
+|---|---|
+| Where plugins run | In the Core, beside DFNR and MNR (2026-12-19, "I think the core is probably fine"). |
+| Where the plugin file lives | On the Core machine. The Core loads it; a client never does. |
+| Starting point | Longpath's plugin work, studied first (2026-12-19). See section 5 for what it gives us. |
+
+## 3. Veto list
+
+These are the calls I settled in this document without asking. Say the word and any of them changes.
+
+| # | Call | Why |
+|---|---|---|
+| V1 | **Format: VST3, using Steinberg's own SDK 3.8 or later, vendored in `third_party/vst3sdk/`** with only `pluginterfaces`, `base` and `public.sdk` (no VSTGUI). No JUCE. CLAP can come later behind the same interface. | The SDK is MIT since 3.8 (October 2025), which sits fine inside GPLv3. JUCE is AGPL or paid. VST3 is what you asked for and what Windows plugins ship as. |
+| V2 | **The insert point is after DFNR and MNR, before the TCI tap** (`RxChannel.cpp:3250-3280`, before `audioFrameReady` at 3297). | The plugin hears the audio the operator would hear, and its output reaches the speaker, VAX, TCI and recording alike. |
+| V3 | **One plugin slot per slice in the first version,** off and empty by default. A chain of several slots comes later. | Proves the host first. One slot covers "try my plugin". |
+| V4 | **Stereo in and out.** A plugin that offers only mono gets L+R mixed down and its output written to both sides, as DFNR does. | WDSP's output here is 48 kHz stereo float (`RxChannel.cpp:3292-3296`). |
+| V5 | **The plugin runs on the DSP thread, in the Core's process,** in the first version. A separate plugin process comes in phase 3. | A separate process costs at least one block of delay and a shared-memory ring. The precedent exists (`CaptureHelper`), but the host should work first. |
+| V6 | **A plugin that is too slow gets bypassed.** Each call is timed with the slow NR log NereusSDR already has (`WdspNoteNrCall`, a new stage). If it overruns its budget for a run of blocks, the slot is bypassed and the slice says so. | Every receiver runs one after another on the one `DspThread`, 64 samples (1.33 ms) at a time (`RadioModel.cpp:24628`). One slow plugin would stall every receiver, not only its own. |
+| V7 | **Output that is not a number never reaches the speaker.** NaN or Inf from the plugin: that block is passed through unprocessed, the plugin is reset, and the count is logged. | Longpath's rule 3. A plugin is the only code in the chain we have not read. |
+| V8 | **Latency is shown, not compensated.** | Receive audio has nothing to line up with. TCI and VAX users get the same delay, and seeing the number is enough. |
+| V9 | **Scanning happens only when the plugin page opens,** never at startup. It searches the SDK's standard folders plus one extra folder of the operator's choosing (your `~/VST Plugins`). | Longpath's rule 1. Loading unknown code at every start is a crash risk for operators who never use plugins. |
+| V10 | **Scanning runs in a short-lived helper process** (`nereusd --scan-plugins` or a small helper), results cached in `AppSettings`. Plugins whose bundle has `moduleinfo.json` are read without loading their code. | A plugin that crashes while loading then breaks the scan, not the Core. |
+| V11 | **The plugin's own window opens as a separate native window,** never embedded in a Qt widget. Plain controls built from the plugin's parameter list are always there too. | Longpath's call, for the reason they give: embedding foreign views in Qt is where such projects fail. The plain controls are also what remote clients get. |
+| V12 | **A missing plugin is not an error.** A saved slot whose plugin is not installed on this Core stays empty and the audio passes untouched, with no startup warning. | Longpath's rule 2. Settings move between machines; plugins do not. |
+| V13 | **Longpath's interface is ported, adapted to stereo.** Their German comments stay word for word, as the porting rule requires, with an English line under each. | The interface is small and sound (section 5). The comment rule leaves no room to translate in place. |
+
+## 4. How it works
+
+### 4.1 Parts
+
+| Part | Where | What it does |
+|---|---|---|
+| `AudioPlugin` | `src/core/plugins/AudioPlugin.h` | The format-free interface (ported from Longpath, see 5). |
+| `Vst3Plugin` | `src/core/plugins/Vst3Plugin.{h,cpp}` | One loaded VST3: module, component, controller, process data, parameter queue. |
+| `PluginHost` | `src/core/plugins/PluginHost.{h,cpp}` | Scan (through the helper), the cached list, load by identifier. |
+| `RxPluginSlot` | `src/core/plugins/RxPluginSlot.{h,cpp}` | The slot inside `RxChannel`: publish, bypass, the NaN guard, timing, retire. |
+| `IPluginEditorHost` | `src/core/plugins/` | Interface the GUI implements to open a native window (Rule R1: core includes no GUI header; as `ISpectrumSink` did). |
+| `PluginEditorWindow` | `src/gui/plugins/` | The native top-level window holding the plugin's `IPlugView`. |
+| Plain controls | `src/gui/` | Controls built from the parameter list. Where they sit in the slice's controls is your call (section 8). |
+
+### 4.2 Threads
+
+| Thread | Does |
+|---|---|
+| Main | Scan results, load and unload, the VST3 controller (`IEditController`), the plugin window. VST3 wants the controller and its view on the UI thread. |
+| DspThread | `IAudioProcessor::process` once per 64-sample block, per slice with a plugin. No locks, no allocation. |
+| Scan helper (process) | Loads each module once to read its factory, writes the list, exits. |
+
+Parameter changes from our controls or the plugin's window travel to the processor in the
+`IParameterChanges` queue of the next block, as the SDK intends. Nothing crosses threads except
+through that queue and atomics.
+
+### 4.3 Load, swap and unload
+
+The same pattern as DFNR (`RxChannel.h:1621-1639`): the plugin is built and fully set up
+(`setupProcessing`, `setActive`, `setProcessing`) on the main thread, then published with an atomic
+pointer (release), and only then is the slot's "on" flag set. The DSP thread reads the flag, then the
+pointer (acquire).
+
+DFNR is freed only with its channel. A plugin can be swapped at any time, so the slot adds one step:
+to retire a plugin, the main thread clears the flag and the pointer, then waits for the DSP thread's
+block counter to move on before it deletes the plugin. The audio thread never waits.
+
+### 4.4 Block size
+
+`setupProcessing` is told 48 kHz and a maximum block of 1024 samples. Each call passes exactly
+`postCount` samples, today always 64. The headroom means a later change to WDSP's output size does
+not require reloading plugins.
+
+### 4.5 Settings
+
+Per slice, beside the DFNR keys in `SliceModel` (`SliceModel.cpp:3977-3978`), PascalCase, booleans
+as `"True"`/`"False"`:
+
+| Key | Holds |
+|---|---|
+| `RxPluginId` | `vst3:<class id>`. Survives renames and updates. |
+| `RxPluginOn` | `"True"` or `"False"`. |
+| `RxPluginState` | Base64 of the component state and controller state. |
+
+Restoring sets the state blob. If the plugin gives no state, each parameter is set instead (Longpath
+does the same).
+
+### 4.6 Remote clients (phase 2)
+
+The Core sends the slot, the plugin's name and its parameter list. Values are mirrored both ways, as
+DFNR's tuning is (`MirrorPolicy.cpp:449-450`). The Core also sends which plugins it has installed, so
+a remote client chooses only from what that Core can load. The plugin's own window is not offered
+remotely: it would open on the Core's screen, or nowhere on `nereusd`.
+
+### 4.7 Where plugins are found
+
+The SDK's own search lists, read in `vst3_public_sdk` `586dc5e`:
+
+| OS | Folders |
+|---|---|
+| macOS | `~/Library/Audio/Plug-Ins/VST3`, `/Library/Audio/Plug-Ins/VST3`, the app bundle's `Contents/VST3` (`module_mac.mm:225-262`) |
+| Windows | the user and system `Common Files\VST3`, and `VST3` next to the program (`module_win32.cpp:555-610`) |
+| Linux | `~/.vst3`, `/usr/lib64/vst3`, `/usr/lib/vst3`, `/usr/local/lib64/vst3`, `/usr/local/lib/vst3`, the app folder (`module_linux.cpp:265-270`) |
+
+Plus one folder of the operator's choosing (V9).
+
+A plugin must be built for the Core's OS and CPU. `/Users/funsutton/VST Plugins/Clear.vst3` is a
+Windows x64 DLL in the older single-file form, so it can only be tested on a Windows Core. Whether
+the SDK's host accepts that older form is checked during phase 1 on Windows.
+
+## 5. What Longpath gives us
+
+Longpath (OE5SOS, GPL-3) hosts **Audio Units on the Mac only**, through Apple's AudioToolbox, in two
+insert slots of its **transmit** mic chain, in mono. It has no VST3 code, and its scan returns an
+empty list on Windows and Linux.
+
+| Piece | Longpath file | Use |
+|---|---|---|
+| The `AudioPlugin` interface: descriptor, parameter, `prepare`, `processMono`, `reset`, parameters, save and restore state, optional editor, latency | `src/core/strip/AudioPlugin.h` | **Port**, with `processStereo` added. Header byte for byte, Modification history, a row in `LONGPATH-PROVENANCE.md`. |
+| Its three rules: empty by default, missing is not an error, NaN means reset | the same file's header | **Take** (V7, V9, V12). |
+| A separate native window, plus plain controls always present | `AuPluginEditor.mm`, CHANGELOG "Plugins bekommen ihr eigenes Fenster" | **Take the decision** (V11); the code is AU and Cocoa only. |
+| The AU backend | `src/core/strip/AudioPluginAu.cpp` | **Later, optional** (phase 4), as a second backend on the Mac. |
+| `PluginPlacement` (which plugin belongs where, with descriptions) | `src/core/strip/PluginPlacement.cpp` | Not for now. It is tuned to transmit chain slots. |
+| Transmit chain slots | `StripChain` | Out of scope. This design covers receive only. |
+
+## 6. Phases
+
+1. **Local host.** Vendor the SDK. Port the interface. Build `Vst3Plugin`, the scan helper, the slot
+   in `RxChannel`, the plain controls and the native window on Mac and Windows. Settings saved.
+   Linux window (X11 embedding) last in this phase.
+2. **Remote.** The parameter list, values and the Core's installed plugins over the station link;
+   plain controls on remote clients and the phone.
+3. **Isolation.** Plugins run in a helper process with a shared-memory ring, so a crashing plugin
+   cannot take the Core down. Costs at least one block of delay.
+4. **More.** Several slots per slice, Longpath's AU backend on the Mac, CLAP.
+
+## 7. Tests
+
+* A fake `AudioPlugin` for the slot: publish and retire under a running DSP loop, NaN guard, overrun
+  bypass, missing plugin, settings round trip.
+* A real VST3 in CI: the SDK's own `again` sample, built in the test tree, loaded on all three OSes.
+  It also serves as the Mac test plugin, since `Clear.vst3` is Windows only.
+* Scan helper: a folder with a plugin that crashes on load. The scan reports it and the Core lives.
+* Following the test rule, only these tests run while working.
+
+## 8. Open questions for you
+
+1. **Where does the slot appear?** In the slice's DSP controls next to the NR choices, as its own
+   applet, or as a Setup page? This is visual design, your call.
+2. **Overrun bypass (V6):** bypass and say so, or only warn?
+3. **Licensing text:** the SDK's MIT notice goes in the about box and the attribution docs. Using the
+   word "VST" or its logo in the UI is optional under MIT but must then follow Steinberg's trademark
+   rules; I would say "VST3 plug-ins" only after reading them.
+4. **Per slice or per receiver:** this design says per slice (a slice owns its RX channel). Correct
+   for diversity and multi-RX setups?
+
+## Sources
+
+* VST 3 SDK licence: [VST 3 License](https://steinbergmedia.github.io/vst3_dev_portal/pages/VST+3+Licensing/VST3+License),
+  [VST 3.8.0 release notes](https://steinbergmedia.github.io/vst3_dev_portal/pages/Versions/Version+3.8.0.html).
+* SDK code: [steinbergmedia/vst3_public_sdk](https://github.com/steinbergmedia/vst3_public_sdk) at `586dc5e`
+  (`source/vst/hosting/`, `source/vst/moduleinfo/`, `samples/vst/again/`).
+* Longpath: [oe5sos/Longpath](https://github.com/oe5sos/Longpath) at `f1d5df643`.
