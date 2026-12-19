@@ -27,7 +27,8 @@
 //                  Save as WAV..., Clear. A message on the air keeps Clear,
 //                  Load WAV and Record disabled with "M<n> is on the air.";
 //                  Rename stays.
-//   Mic level      while recording.
+//   Record level   Sets the gain for new clips. The meter shows the
+//                  adjusted microphone level while recording.
 //   Repeat         Rpt and the wait between repeats.
 //   Import WAV...  fills the first empty message ("All eight messages are
 //                  full." when none is).
@@ -39,6 +40,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-19 - Add a local recording level beside the meter.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-16 - New for NereusSDR by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code. Recording plan
 //                 Task 12.
@@ -64,6 +67,7 @@ class QMenu;
 class QProgressBar;
 class QPushButton;
 class QSlider;
+class QSpinBox;
 class QTimer;
 
 namespace NereusSDR {
@@ -192,6 +196,7 @@ private:
     std::array<QPushButton*, kSlots> m_messages{};
     std::array<QFrame*, kSlots> m_progress{};
     QProgressBar* m_level = nullptr;
+    QSpinBox* m_recordLevel = nullptr;
     QPushButton* m_repeat = nullptr;
     QSlider* m_repeatSlider = nullptr;
     QLabel* m_repeatValue = nullptr;
