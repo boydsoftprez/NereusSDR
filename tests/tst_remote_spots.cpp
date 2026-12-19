@@ -57,6 +57,9 @@
 #include "core/AppSettings.h"
 #include "core/DxClusterClient.h"
 #include "core/SpotSourceHost.h"
+#include "core/SliceOwnership.h"
+#include "UnusedLoopbackPort.h"
+#include "models/StationTciModel.h"
 #include "core/WsjtxClient.h"
 #include "core/session/RecordStream.h"
 #include "core/station/StationRadios.h"
@@ -174,6 +177,49 @@ private slots:
     void init() { QVERIFY(RemoteWindowHarness::clearIsolatedProfile()); }
 
     void cleanupTestCase() { QVERIFY(RemoteWindowHarness::removeIsolatedProfile()); }
+
+#ifdef HAVE_WEBSOCKETS
+    void onlyTheControllingWindowCanReportALiveCoreSpot()
+    {
+        QList<bool> answers;
+        std::unique_ptr<RadioModel> core = makeCore();
+        core->enableStationTci(QStringLiteral("127.0.0.1"));
+        QString reason;
+        QVERIFY(core->setStationTciForStation(true, unusedLoopbackPort(), &reason));
+        addCoreSpot(*core, 712, QStringLiteral("JA1ABC"), 14.025);
+        Session s(core.get(), m_securityDir.path(), this);
+        s.window.attachStation(s.client.get());
+        QVERIFY(s.connect());
+        QTRY_COMPARE(s.client->capabilities().stationTciVersion, 3);
+        QTRY_VERIFY(s.window.stationTciModel()->listening());
+        connect(s.client.get(), &StationClient::commandResponse, &s.window,
+                [&answers](const SessionMessage& result) {
+            if (result.commandVerb == "notifyStationSpotClick") {
+                answers.append(result.accepted);
+            }
+        });
+        QTRY_COMPARE(s.window.spotModel()->spots().size(), 1);
+        const int index = s.window.spotModel()->spots().firstKey();
+        QVERIFY(index != 712);
+        QSignalSpy clicks(core->spotModel(), &SpotModel::spotClicked);
+        const QString call = QStringLiteral("JA1ABC");
+        const QByteArray owner = core->sliceOwnership()->mark(0).owner;
+        QVERIFY(!owner.isEmpty());
+        core->sliceOwnership()->setOwner(0, QByteArrayLiteral("anotherStation"));
+        s.client->notifyStationSpotClick(0, 712, call, 14025000);
+        QTRY_COMPARE(answers, (QList<bool>{false}));
+        core->sliceOwnership()->setOwner(0, owner);
+        s.client->notifyStationSpotClick(0, 712, call, 14025001);
+        s.client->notifyStationSpotClick(0, 712, QStringLiteral("K1ABC"), 14025000);
+        QVERIFY(s.window.spotModel()->reportClick(0, index, call, 14025000));
+        QTRY_COMPARE(answers, (QList<bool>{false, false, false, true}));
+        QTRY_COMPARE(clicks.size(), 1);
+        QCOMPARE(clicks.first().at(1).toInt(), 712);
+        QCOMPARE(clicks.first().at(2).toString(), call);
+        QCOMPARE(clicks.first().at(3).toLongLong(), 14025000);
+        s.window.attachStation(nullptr);
+    }
+#endif
 
     void theWindowShowsTheCoresSpots()
     {

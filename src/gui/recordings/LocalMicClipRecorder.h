@@ -7,7 +7,7 @@
 // =================================================================
 //
 // Records one voice keyer message from this computer's microphone, before
-// any processing, into a 48 kHz mono 16-bit WAV file on this computer
+// transmit processing, into a 48 kHz mono 16-bit WAV file on this computer
 // (V3). The voice keyer panel then puts the file into a message with
 // RecordingsAccess::importVoice, which sends it to the Core. Design:
 // docs/architecture/2026-11-15-recording-voice-keyer-dsr-design.md,
@@ -15,8 +15,8 @@
 //
 // The microphone is the one the transmitter reads (AudioEngine::pullTxMic
 // behind CompositeTxMicRouter's MicSource::Pc). Its clip tap copies what
-// the transmitter is given; nothing is taken from it, and no gain is
-// applied here. A clip stops itself at 2 minutes.
+// the transmitter is given. Only the recorder's private copy receives
+// the Record level adjustment. A clip stops itself at 2 minutes.
 //
 // Everything runs on the thread that owns the recorder: a timer takes what
 // the tap holds, resamples it to 48 kHz when the microphone runs at
@@ -24,6 +24,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-19 - Set the recording level independently for each clip.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-16 - New for NereusSDR by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code. Recording plan
 //                 Task 12.
@@ -71,12 +73,19 @@ public:
     static constexpr qint64 kMaxMs = 120000;      // V3: up to 2 minutes
     static constexpr int kPollMs = 40;
 
+    // From Thetis setup.designer.cs:32182-32209 [v2.10.3.15] — the recording
+    // input factor spans 0.01 to 8, initially 1. NereusSDR offers the whole
+    // dB values inside that interval (20 log10 of the amplitude ratio).
+    static constexpr int kMinRecordDb = -40;
+    static constexpr int kMaxRecordDb = 18;
+    static constexpr int kDefaultRecordDb = 0;
+
     explicit LocalMicClipRecorder(std::unique_ptr<MicClipSource> source, QObject* parent = nullptr);
     ~LocalMicClipRecorder() override;
 
     /// Starts a new clip (an unfinished one is dropped). Emits failed()
-    /// when no file can be made.
-    void start();
+    /// when no file can be made. The level is fixed for this clip.
+    void start(int recordDb = kDefaultRecordDb);
     /// Ends the clip: finished() with its file, or failed() when nothing
     /// was heard.
     void stop();
@@ -124,6 +133,7 @@ private:
     qint64 m_frames = 0;   // written, at 48 kHz
     int m_sourceRate = kSampleRateHz;
     float m_level = 0.0f;
+    float m_recordGain = 1.0f;
     int m_clips = 0;
     std::vector<float> m_in;
     std::vector<float> m_out;

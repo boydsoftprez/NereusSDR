@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // no-port-check: NereusSDR-original.
 // Modification history (NereusSDR):
+// 2026-12-19: iPhone Roundtable ruler and listener reports. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-24: Roundtable plan Task 17, the flag line read as the desktop's
 // roundtableFlagLineFor reads it. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-25: Roundtable plan Task 19, the line's hint names where it takes
@@ -59,7 +60,8 @@ struct RoundtableFlagLine: Equatable {
     /// while no stream has arrived and this frequency's own row has no one keyed.
     static func line(available: Bool, link: RoundtableModel.LinkState, summary: RoundtableModel.RoomSummary?,
                      room: RoundtableModel.Room?, mentions: Int,
-                     nearby: (state: String, names: [String], members: Int64)? = nil) -> RoundtableFlagLine? {
+                     nearby: (state: String, names: [String], members: Int64)? = nil,
+                     compact: Bool = false) -> RoundtableFlagLine? {
         guard available else {
             return nil
         }
@@ -78,7 +80,7 @@ struct RoundtableFlagLine: Equatable {
             break
         }
         let dimmed = link == .hidden
-        let lead = dimmed ? hiddenPrefix : prefix
+        let lead = dimmed ? hiddenPrefix : compact ? "" : prefix
         // D3: what the card shows, the turn within 5 kHz, even with nobody on this exact frequency.
         let live = room.flatMap(liveOnAir)
         let streamArrived = room.map { !$0.members.isEmpty || !$0.now.isEmpty } ?? false
@@ -105,6 +107,21 @@ struct RoundtableFlagLine: Equatable {
             $0.keyedNames.isEmpty ? $0.talkers : $0.keyedNames
         } ?? [])
         let glyph = glyph(ofState: truth.state)
+        if compact {
+            let names = truth.talkers.filter { !$0.isEmpty }
+            let detail: String
+            switch glyph {
+            case .talking:
+                detail = names.first.map { $0 + " · talking" } ?? "Unknown signal"
+            case .doubled:
+                detail = names.count >= 2 ? names.prefix(2).joined(separator: " + ") + " · Double" : "Double"
+            case .unknown:
+                detail = "Unknown signal"
+            default:
+                detail = "\(members) on frequency"
+            }
+            return RoundtableFlagLine(glyph: glyph, text: lead + detail, mentions: mentions, dimmed: dimmed)
+        }
         return RoundtableFlagLine(glyph: glyph, text: lead + "\(members) \u{00B7} " + label(glyph, talkers: truth.talkers),
                                   mentions: mentions, dimmed: dimmed)
     }
@@ -116,15 +133,15 @@ struct RoundtableFlagLine: Equatable {
             return nil
         }
         let turn = chosen.turn
-        if turn.kind == "doubled" { return ("doubled", []) }
         let names = turn.kind == "unknown" ? [] : RoundtableTagLayout.participants(of: turn, in: room)
             .filter { !$0.callsign.isEmpty }.map { RoundtableText.withNth($0.callsign, $0.nth) }
+        if turn.kind == "doubled" { return ("doubled", names) }
         return names.isEmpty ? ("unknown", []) : ("talking", names)
     }
 
     /// The line for a slice, read from the model.
     @MainActor
-    static func line(_ model: RoundtableModel, sliceId: Int64) -> RoundtableFlagLine? {
+    static func line(_ model: RoundtableModel, sliceId: Int64, compact: Bool = false) -> RoundtableFlagLine? {
         let roomId = model.sliceRooms[sliceId]
         // A frequency context has its own row: no source room carries its id.
         let rows = model.frequencyRows
@@ -132,7 +149,8 @@ struct RoundtableFlagLine: Equatable {
         let context = model.frequencyAvailable ? model.sliceContexts[sliceId] : nil
         return line(available: model.available, link: model.linkState, summary: summary,
                     room: roomId.flatMap(model.view(of:)), mentions: roomId.map { model.mentionCounts[$0] ?? 0 } ?? 0,
-                    nearby: context.flatMap { RoundtableTagLayout.nearbyOnAir(hz: $0.hz, family: $0.family, rows: rows) })
+                    nearby: context.flatMap { RoundtableTagLayout.nearbyOnAir(hz: $0.hz, family: $0.family, rows: rows) },
+                    compact: compact)
     }
 
     static func glyph(ofState state: String) -> Glyph {

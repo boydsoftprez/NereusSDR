@@ -50,7 +50,7 @@ sudo apt install -y ca-certificates curl gnupg avahi-daemon nano
 
 Use the matching Trixie package from the selected
 [release's Assets](https://github.com/boydsoftprez/NereusSDR/releases).
-The example below installs 2026.10.1. Copy the whole command block into the
+The example below installs 2026.12.2. Copy the whole command block into the
 terminal. It downloads the public signing key over HTTPS, checks its full
 fingerprint, then verifies the signed checksum list and the package before
 installing. Verification uses a temporary keyring.
@@ -58,7 +58,7 @@ installing. Verification uses a temporary keyring.
 ```sh
 (
 set -eu
-release_version=2026.10.1
+release_version=2026.12.2
 core_package="nereusd_${release_version}_arm64_trixie.deb"
 release_url="https://github.com/boydsoftprez/NereusSDR/releases/download/v${release_version}"
 GNUPGHOME=$(mktemp -d)

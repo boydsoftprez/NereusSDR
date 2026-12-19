@@ -37,6 +37,8 @@
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Exercise the Live desk at the bench dock size.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Fit the Roundtable history to a dedicated dock.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-16: keyingLeavesTheChatWindowWhereItIs. Brian Sutton (W4KZO),
 //               AI-assisted via Claude Code / Opus 5.5.
 //   2026-12-16: theChatWindowZoomsItsMessages. Brian Sutton (W4KZO),
@@ -140,6 +142,8 @@
 #include "gui/applets/AppletPanelWidget.h"
 #include "gui/applets/ModMonitorApplet.h"
 #include "gui/applets/RoundtableApplet.h"
+#include "gui/applets/RoundtableControlsApplet.h"
+#include "gui/containers/ContainerContentHost.h"
 #include "gui/containers/ContainerArrangeController.h"
 #include "gui/containers/ContainerContentRegistry.h"
 #include "gui/containers/ContainerManager.h"
@@ -1197,6 +1201,135 @@ private slots:
         auto* tx = child<QWidget>(&panel, "roundtableTxLine");
         QVERIFY(tx && tx->isVisible());
         QVERIFY(!child<QScrollArea>(&panel, "roundtableScroll")->isAncestorOf(tx));
+    }
+
+    void dockedRoomScrollsOnlyItsHistory()
+    {
+        const bool before = WorkspacePreview::enabled();
+        WorkspacePreview::setEnabledForTest(true);
+        const auto restore = qScopeGuard([before] { WorkspacePreview::setEnabledForTest(before); });
+        Posed p;
+        QJsonArray messages;
+        for (int i = 1; i <= 24; ++i) {
+            messages.append(message(i, "a", "W4ABC", QStringLiteral("Report %1").arg(i)));
+        }
+        p.model.applyRoom(talkingRoom(messages));
+        QWidget parent;
+        RoundtableApplet room(nullptr, &p.model, &parent);
+        RoundtableControlsApplet controls(nullptr, &p.model, &parent);
+        QWidget tx(&parent);
+        ContainerContentRegistry registry;
+        registry.attachSingleton("applet:TX", &tx);
+        registry.attachSingleton("applet:roundtable", &room);
+        registry.attachSingleton("applet:roundtable_controls", &controls);
+        ContainerDocument d;
+        d.id = "panels";
+        d.dockMode = DockMode::PanelDocked;
+        d.layout = ContentLayout::VerticalStack;
+        d.extensions["tabbedApplets"] = true;
+        d.contents = {registry.makeEntry("applet:TX"), registry.makeEntry("applet:roundtable"),
+                      registry.makeEntry("applet:roundtable_controls")};
+        QMenu menu;
+        ContainerContentHost host(registry);
+        host.setBannerMenu(&menu);
+        host.setContainerHeaderMode(HeaderMode::Hidden);
+        host.resize(416, 371);
+        host.reconcile(d);
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        host.revealApplet("applet:roundtable");
+        room.panel()->followSlice(0);
+        settle();
+        auto* outer = host.findChild<QScrollArea*>(QString(), Qt::FindDirectChildrenOnly);
+        auto* history = child<QScrollArea>(&room, "roundtableScroll");
+        auto* box = child<QPlainTextEdit>(&room, "roundtableBox");
+        QVERIFY(outer && history && box);
+        auto* desk = child<QWidget>(&room, "roundtableDesk");
+        auto* speaker = child<QLabel>(&room, "roundtableDeskSpeaker");
+        auto* signal = child<QLabel>(&room, "roundtableDeskSignal");
+        auto* toggle = child<QToolButton>(&room, "roundtableEarlierToggle");
+        auto* earlier = child<QWidget>(&room, "roundtableEarlier");
+        QVERIFY(desk && speaker && signal && toggle && earlier);
+        QVERIFY(desk->isVisible() && toggle->isVisible());
+        QCOMPARE(speaker->text(), QStringLiteral("W1TLK"));
+        QVERIFY(!history->isAncestorOf(desk));
+        QVERIFY(!earlier->isVisible());
+        room.panel()->setOwnReading(-73, g_now);
+        room.panel()->refreshNow();
+        settle();
+        QCOMPARE(signal->text(), QStringLiteral("S9"));
+        toggle->click();
+        settle();
+        QVERIFY(earlier->isVisible());
+        toggle->click();
+        settle();
+        QVERIFY(!earlier->isVisible());
+        box->setPlainText("draft");
+        // Allow for platforms with larger native scrollbars and controls.
+        const int shortHeight = qMax(246, host.height() - outer->viewport()->height()
+                                          + outer->widget()->minimumSizeHint().height());
+        for (const QSize size : {QSize(416, 371), QSize(368, shortHeight), QSize(288, 246), QSize(420, 590)}) {
+            host.resize(size);
+            settle();
+            QCOMPARE(outer->verticalScrollBar()->maximum(), 0);
+            QVERIFY(history->verticalScrollBar()->maximum() > 0);
+            QVERIFY(history->viewport()->height() > 0);
+            QVERIFY(box->isVisible() && controls.isVisible());
+            QCOMPARE(outer->horizontalScrollBar()->maximum(), 0);
+            const QPoint pinned = desk->mapTo(&host, QPoint());
+            QVERIFY(host.rect().contains(QRect(pinned, desk->size())));
+            const QPoint pos = box->mapTo(&host, QPoint());
+            auto* bar = history->verticalScrollBar();
+            bar->setValue(bar->value() == 0 ? bar->maximum() : 0);
+            settle();
+            QCOMPARE(box->mapTo(&host, QPoint()), pos);
+            QCOMPARE(desk->mapTo(&host, QPoint()), pinned);
+            QVERIFY(desk->isVisible());
+            QVERIFY(host.rect().contains(QRect(pos, box->size())));
+            QVERIFY(host.rect().contains(QRect(controls.mapTo(&host, QPoint()), controls.size())));
+        }
+        host.resize(416, 371);
+        settle();
+        room.createFloatingWindow();
+        settle();
+        QVERIFY(room.isPoppedOut());
+        QVERIFY(!desk->isVisible());
+        QVERIFY(!toggle->isVisible());
+        QVERIFY(earlier->isVisible());
+        QCOMPARE(room.panel()->minimumHeight(), 360);
+        room.dockFloatingWindow();
+        settle();
+        QVERIFY(!room.isPoppedOut());
+        QCOMPARE(outer->verticalScrollBar()->maximum(), 0);
+        host.revealApplet("applet:TX");
+        settle();
+        QVERIFY(room.isHidden());
+        host.revealApplet("applet:roundtable");
+        settle();
+        QCOMPARE(box->toPlainText(), "draft");
+        QVERIFY(desk->isVisible() && !earlier->isVisible());
+        QJsonObject quiet = talkingRoom(messages);
+        QJsonObject previous = quiet["now"].toArray().first().toObject();
+        previous["end"] = g_now;
+        quiet["earlier"] = QJsonArray{previous};
+        quiet["now"] = QJsonArray{};
+        p.model.applyRoom(quiet);
+        settle();
+        QCOMPARE(signal->text(), QStringLiteral("--"));
+        QVERIFY(!speaker->text().contains("W1TLK"));
+        QCOMPARE(texts(&room, QStringLiteral("roundtableReadingsTitle")),
+                 QStringList{QStringLiteral("LAST TURN · W1TLK")});
+        QCOMPARE(outer->verticalScrollBar()->maximum(), 0);
+        d.extensions["autoFit"] = false;
+        host.reconcile(d);
+        settle();
+        QCOMPARE(room.panel()->minimumHeight(), 360);
+        QVERIFY(outer->verticalScrollBar()->maximum() > 0);
+        d.extensions.remove("autoFit");
+        d.extensions.remove("tabbedApplets");
+        host.reconcile(d);
+        settle();
+        QCOMPARE(room.panel()->minimumHeight(), 360);
     }
 
     void sectionsInOrder()

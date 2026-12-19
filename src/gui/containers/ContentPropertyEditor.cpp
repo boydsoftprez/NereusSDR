@@ -1,5 +1,9 @@
 // no-port-check: NereusSDR-original contextual draft property editor.
 // Modification history (NereusSDR):
+//   2026-12-16 - ANAN insets, RX and TX modes, peak hold and face choices.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Classic dial finish availability.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-05 - Colour properties open Qt's colour dialog, not the macOS
@@ -96,6 +100,8 @@
 //   2026-10-20 - Integer and Color controls for declared content properties.
 //                 Brian Sutton, AI-assisted via xAI Grok.
 #include "ContentPropertyEditor.h"
+#include "DockPresentation.h"
+#include "gui/styles/WorkspacePreview.h"
 #include "ContainerSettingsDialog.h"
 #include "meter_property_editors/BaseItemEditor.h"
 #include "meter_property_editors/SignalTextItemEditor.h"
@@ -331,6 +337,8 @@ QString fieldLabel(QString key)
     if(key=="peakValueColor") {return QObject::tr("Peak value color");}
     if(key=="subNeedleColor") {return QObject::tr("Other needles color");}
     if(key=="classicDial") {return QObject::tr("Classic dial");}
+    if (key == "showInsets") { return QObject::tr("Show insets"); }
+    if (key == "smoothNeedles") { return QObject::tr("Smooth needles"); }
     if(key=="darkMode") {return QObject::tr("Dark mode");}
     if(key=="eyeScale") {return QObject::tr("Eye size");}
     if(key=="bezelScale") {return QObject::tr("Bezel size");}
@@ -681,6 +689,25 @@ void ContentPropertyEditor::setEntry(const ContentEntry& entry)
     connect(name,&QLineEdit::textEdited,this,[this](const QString& value){m_entry.name=value;publish();});
     auto* visible=new QCheckBox(common); visible->setObjectName("contentVisible"); visible->setChecked(entry.visible); form->addRow(tr("Visible"),visible);
     connect(visible,&QCheckBox::toggled,this,[this](bool value){m_entry.visible=value;publish();});
+    if (WorkspacePreview::enabled() && m_policy == ContentLayout::VerticalStack && entry.typeId.startsWith("applet:")) {
+        auto* group = new QComboBox(common);
+        group->setObjectName("appletTabGroup");
+        group->setEditable(true);
+        group->setInsertPolicy(QComboBox::NoInsert);
+        group->addItems(m_tabGroups);
+        group->setCurrentIndex(-1);
+        group->lineEdit()->setPlaceholderText(DockPresentation::defaultGroup(entry));
+        group->setEditText(entry.extensions.value("tabGroup").toString());
+        group->setToolTip(tr("Choose a group or type a new name. Clear to restore the default. Enable Group applets into tabs to show the tabs."));
+        group->setEnabled(!m_geometryLocked);
+        form->addRow(tr("Tab group"), group);
+        connect(group, &QComboBox::editTextChanged, this, [this](const QString& text) {
+            if (m_geometryLocked || m_loading) { return; }
+            if (text.trimmed().isEmpty()) { m_entry.extensions.remove("tabGroup"); }
+            else { m_entry.extensions.insert("tabGroup", text.trimmed()); }
+            publish();
+        });
+    }
     m_item.reset(m_registry.createMeterItem(entry,nullptr,ContentRenderMode::Preview));
     if(auto* bar=qobject_cast<BarPresetItem*>(m_item.get())) {bar->setContainerFace(m_defaults.value("meterFace").toString("Classic"));}
     if(m_item) {m_hydrated=m_registry.captureMeterItem(*m_item,entry);}
@@ -756,7 +783,12 @@ void ContentPropertyEditor::setEntry(const ContentEntry& entry)
             if(key=="bindingId" || QStringList{"x","y","w","h","channels","vfo","bands","modes","fadeRx","fadeTx"}.contains(key)) {return;}
             if(auto* widget=control(key,value,channel)) {target->addRow(fieldLabel(key),widget);}
         };
-        for(const auto& key:composite->editableFields()) { add(fields,key,props[key],-1); }
+        for (const auto& key : composite->editableFields()) {
+            // These are choices in the dial menu, never raw binding or theme numbers.
+            if (key == "txInset" || key == "peakDecay" || key == "dialTheme"
+                || key == "signalPeak" || key == "rxPeakHold") { continue; }
+            add(fields, key, props[key], -1);
+        }
         addFadeRows(fields);
         const auto channels=props["channels"].toArray();
         for(int i=0;i<channels.size();++i) {

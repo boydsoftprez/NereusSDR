@@ -14564,7 +14564,7 @@ void SpectrumWidget::showSpotClusterPopup(const SpotCluster& cluster, const QPoi
             // AetherSDR emits MHz; multiply by 1e6 to match the Hz signature.
             const double freqHz = spot.freqMhz * 1.0e6;
             // Rotor control plan Task 8: through tuneToSpot, for auto-turn.
-            tuneToSpot(freqHz, spot.callsign, spot.bearingDeg);
+            tuneToSpot(freqHz, spot.callsign, spot.bearingDeg, spot.index);
             if (spot.source == "Memory") {
                 emit spotTriggered(spot.index);
             }
@@ -16879,14 +16879,13 @@ void SpectrumWidget::mousePressEvent(QMouseEvent* event)
                 // Rotor control plan Task 8: through tuneToSpot, for
                 // auto-turn.
                 if (hr.markerIndex >= 0 && hr.markerIndex < m_spotMarkers.size()) {
-                    const SpotMarker& sm = m_spotMarkers[hr.markerIndex];
-                    tuneToSpot(hr.freqMhz * 1.0e6, sm.callsign, sm.bearingDeg);
+                    // Tuning can refresh the markers before the mode change.
+                    const SpotMarker sm = m_spotMarkers[hr.markerIndex];
+                    tuneToSpot(hr.freqMhz * 1.0e6, sm.callsign, sm.bearingDeg, sm.index);
+                    // Notify the radio that a spot was clicked (#341)
+                    emit spotTriggered(sm.index);
                 } else {
                     requestTune(hr.freqMhz * 1.0e6);
-                }
-                // Notify the radio that a spot was clicked (#341)
-                if (hr.markerIndex >= 0 && hr.markerIndex < m_spotMarkers.size()) {
-                    emit spotTriggered(m_spotMarkers[hr.markerIndex].index);
                 }
                 event->accept();
                 return;
@@ -17820,8 +17819,8 @@ void SpectrumWidget::buildSpotContextMenu(int markerIdx, QMenu& menu)
         return;
     }
     menu.addAction(QString("Tune to %1").arg(call), this,
-        [this, freqHz, call, bearing]() {
-            tuneToSpot(freqHz, call, bearing);
+        [this, freqHz, call, bearing, spotIndex]() {
+            tuneToSpot(freqHz, call, bearing, spotIndex);
         });
     // The reason a greyed Turn beam gives shows as its tooltip.
     menu.setToolTipsVisible(true);
@@ -17863,13 +17862,13 @@ void SpectrumWidget::buildSpotContextMenu(int markerIdx, QMenu& menu)
         });
 }
 
-void SpectrumWidget::tuneToSpot(double hz, const QString& call, double bearingDeg)
+void SpectrumWidget::tuneToSpot(double hz, QString call, double bearingDeg, int spotIndex)
 {
     // requestTune holds the tune while keyed; a tune that did not go out is
     // not a tune to the spot, so auto-turn does not hear of it.
     if (m_moxOverlay) { return; }
     requestTune(hz);
-    emit spotTuned(call, bearingDeg);
+    emit spotTuned(call, bearingDeg, spotIndex, hz);
 }
 
 void SpectrumWidget::requestTune(double hz)

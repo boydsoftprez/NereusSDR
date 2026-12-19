@@ -39,6 +39,24 @@ private slots:
         QVERIFY(model.m_miniFilterResponses.isEmpty());
     }
 
+    void supersededCurveNeverReachesTheDisplay()
+    {
+        RadioModel model(RadioModel::Role::Remote);
+        const int sliceId = model.addSliceWithStationId(0);
+        QVERIFY(sliceId >= 0);
+        model.setMiniFilterResponseSlices({sliceId});
+        auto& demand = model.m_miniFilterResponses[sliceId];
+        demand.command = 42;
+        demand.dirty = true;
+        bool published = false;
+        connect(&model, &RadioModel::miniFilterResponseChanged, &model, [&](int id) {
+            published |= !model.miniFilterResponse(id).magnitudesDb.isEmpty();
+        });
+        model.reportStationFilterResponse(42, true, {}, 0.0, 1.0, QStringLiteral("[0,-120]"));
+        QVERIFY(!published);
+        QVERIFY(model.miniFilterResponse(sliceId).magnitudesDb.isEmpty());
+    }
+
     void responseListenerCanReplaceDemandWithoutRevivingOldRequest()
     {
         RadioModel model(RadioModel::Role::Remote);

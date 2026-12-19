@@ -43,7 +43,7 @@ badge on each group:
 | **Band plan** | Choose from plans advertised by the Core. This changes the Core's plan for desktop and all devices. **Size** changes the plan's visual size on this phone. Check the selected plan and strip at the bottom of the band. |
 | **Core display groups** | The Core describes its analyzer groups and owns offered Sizing, FFT size, Hz/bin target, window, and frame-rate settings. These are shared. **Sizing** (Auto, Hz/bin, or Fixed) chooses whether the zoom, the Hz/bin target, or Size sets the FFT size; a control that is not in charge is gray (in **Auto** both are) and the page says which choice frees it. The two averaging times start at 1 ms where the Core offers that. Check the badge and bin-width readout; an older Core shows them grayed with an explanation. |
 | **Waterfall** | Choose palette and the levels: **Clarity**, **Auto**, **Floor**, **Manual** or **Scale** (Clarity, Auto and Floor work only when the Core sends display extras). **High level** and **Low level** are manual endpoints; Core levels can arrive later. **Color gain** and **Black level** refine contrast. |
-| **Waterfall: more** | Set detector/averaging when those are not in Core groups, update period, opacity, stop-on-transmit, timestamps/time zone, look-back depth, filter and zero-line overlays, or a custom gradient. Copy buttons transfer the visible scale endpoints to levels or back. The footer reports retained history for the current period. |
+| **Waterfall: more** | Set detector/averaging when those are not in Core groups, update period, opacity, stop-on-transmit, timestamps/time zone, look-back depth, filter and zero-line overlays, or a custom gradient. When offered, **RX Passband** hides or shows the shaded filter and edge lines on this pan. Copy buttons transfer the visible scale endpoints to levels or back. The footer reports retained history for the current period. |
 | **Spectrum / Spectrum: more** | Set fill, gradient, line width, spectrum height, trace/passband color and strength, classic peak hold, and zero line. Older-Core pages can expose detector, averaging, and decimation locally when supported. Calibration is disabled because the Core has already applied radio calibration. |
 | **Grid & Scales / Grid & Scales: more** | Set grid visibility/step and dBm top/bottom; show the dBm scale and choose frequency-label alignment. If the Core supplies a noise-floor estimate, the bottom can follow it and optionally preserve the range. |
 | **Noise floor / Peaks** | The noise-floor line and shift, active peak hold, and peak blobs require Core display extras. Classic peak hold is separate. Follow the disabled reason if extras are unavailable. |
@@ -85,7 +85,7 @@ The **Touch** group controls separate gestures:
 
 | Preference | Effect |
 | --- | --- |
-| **Drag a flag to tune** | Dragging a flag or passband tunes that slice in its step. Dragging the band still moves the view. |
+| **Drag a flag to tune** | Drag a flag or visible passband to tune that slice in its step. With **RX Passband** off, use the flag or VFO line. Dragging the band still moves the view. |
 | **Tap to tune on the band** | A tap tunes the active slice at the tapped position. |
 | **Pinch to zoom the band** | Enables pinch zoom. The waterfall's minus/plus buttons remain available. |
 | **Double-tap action** | Choose **Tune**, **Center** or **None**. Center is a view action; Tune requests a frequency change. |

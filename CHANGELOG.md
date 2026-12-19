@@ -2,40 +2,114 @@
 
 ## [Unreleased]
 
+### FreeDV digital voice
+
 - **RADE Auto** on desktop listens for V1 and V2 on USB and LSB at the
-  current dial. Choose either receive setting independently. **Match TX**
-  copies a detected mode for your reply. Detection alone leaves transmit
-  unchanged. Remote operation requires an updated Core.
+  current dial. Narrow the search by version or sideband. Detection leaves
+  transmit unchanged. Check **Transmit** before replying. **Match TX**
+  copies the detected mode while locked. Entering Auto from outside RADE
+  starts with V2 USB. Remote operation needs an updated Core.
+- **RADE and RADE2** use the RADE 2.5 speech interface. The Core resets
+  microphone processing at the start of each over and finishes the last
+  accepted speech samples on release. V2 tracks clock drift to recognize
+  the end of an over. V1 handles damaged callsign symbols more reliably
+  and remains the choice for automatic end-of-over callsigns.
+- **Choose USB on any band** for a new contact. Updated Cores offer
+  RADE2 by default on desktop and mobile. Saved LSB choices still work.
+  Find both USB modes in **Mode** and both LSB modes in **Mode > RADE on LSB**.
+  In manual mode, the RADE panel can suggest the other version on the same
+  sideband. Choose **Try** to switch or **Dismiss** to keep listening.
+- **Receive processing** temporarily bypasses noise reduction, SNB and ANF
+  on the RADE slice. Saved settings resume when you leave RADE. **× NNR**
+  clears a saved NNR choice. For an SSB check, choose **Analog** on the
+  RADE panel, then **Return** to restore the digital dial, mode and filter.
+- **FreeDV Reporter** sends the listed receiver's dial, sideband and waveform.
+  Double-click a station from a desktop RADE slice to follow its declared
+  version and sideband. An incoming QSY invitation keeps your version and
+  asks before tuning ([#907](https://github.com/boydsoftprez/NereusSDR/pull/907)).
 
-- **FreeDV** now uses the updated RADE 2.5 speech interface for RADE and
-  RADE2. RADE handles damaged callsign symbols more reliably. RADE2 tracks
-  clock drift to recognize the end of an over. Update the Core to get these
-  changes when operating remotely. RADE2-U and RADE2-L now appear by
-  default on desktop and mobile when the Core supports them. For automatic
-  callsigns at the end of an over, use RADE-U or RADE-L.
-  The Core temporarily bypasses per-slice noise reduction, SNB and ANF
-  before the modem. FreeDV Reporter sends the listed receiver's dial,
-  sideband and waveform. On desktop, double-click a Reporter station in
-  RADE to follow its declared version and sideband. A QSY invitation
-  keeps your version and asks before tuning. Find both USB modes in
-  **Mode** and both LSB modes under **Mode > RADE on LSB**.
-  While the selected decoder is unlocked, an updated Core can suggest
-  the other RADE version on the same sideband. Choose **Try** to switch
-  or **Dismiss** to stay put. The VFO flag shows **NR off** during RADE.
-  Click **× NNR** to clear saved NNR without changing modes.
-  Choose **Analog** on the RADE panel for an SSB check, then
-  **Return** to restore the original digital dial, mode and filter.
+### Roundtable
 
+- **Messages** opens a separate desktop chat window. Zoom with Ctrl and
+  the mouse wheel (Command on Mac). This computer remembers the window
+  size, zoom and which messages you read in each room. **Clear** hides
+  that room's history locally. New messages still arrive. Thanks to
+  Brian Sutton, W4KZO ([#912](https://github.com/boydsoftprez/NereusSDR/pull/912)).
+- **See who is talking.** The inspector marks the current talkers as keyed.
+  In a fitted dock, the speaker and **On your radio** reading stay in view
+  as you scroll. **LAST TURN** identifies reports from a finished turn.
+  Thanks to Brian Sutton, W4KZO ([#905](https://github.com/boydsoftprez/NereusSDR/pull/905)).
+- **Resize the Roundtable inspector** with its bottom corner grip. Double-click
+  the grip to reset it. Each desktop remembers the size per workspace. A small
+  panadapter temporarily reduces the size so you can still reach the controls.
+  Thanks to Brian Sutton, W4KZO ([#887](https://github.com/boydsoftprez/NereusSDR/pull/887)).
+
+### Tuning and station controls
+
+- **Voice keyer** on desktop adds **Record level** for new mic clips.
+  Start at 0 dB and check the meter before sending. The control leaves
+  live mic gain, existing messages and imported WAVs alone.
+
+- **ANF** on the VFO flag now reflects the saved automatic notch setting
+  even when the slice finishes restoring after the flag appears
+  ([#904](https://github.com/boydsoftprez/NereusSDR/issues/904)).
+- **TCI loggers** receive the callsign and frequency when you select a spot
+  on the desktop panadapter, even with automatic mode switching off
+  ([#889](https://github.com/boydsoftprez/NereusSDR/issues/889)).
+- **Andromeda / G2-V2** honors saved button assignments. Band Shift can
+  select a different band with band-plan tuning limits enabled. Thanks to
+  Sigi, DH1KLM ([#906](https://github.com/boydsoftprez/NereusSDR/pull/906)).
 - **Sigi (DH1KLM)** improved tuning audio and Roundtable responsiveness
   ([#896](https://github.com/boydsoftprez/NereusSDR/pull/896)), restored band
   zoom after reconnects and restarts
   ([#891](https://github.com/boydsoftprez/NereusSDR/pull/891)), and corrected
   voltage and current readings and the Red Pitaya meter scale
   ([#893](https://github.com/boydsoftprez/NereusSDR/pull/893)).
-- **Resize the Roundtable inspector** with its bottom corner grip. Double-click
-  the grip to reset it. Each desktop remembers the size per workspace. A small
-  panadapter temporarily reduces the size so you can still reach the controls.
-  Thanks to Brian Sutton, W4KZO ([#887](https://github.com/boydsoftprez/NereusSDR/pull/887)).
+
+### Workspaces and instruments
+
+- **Fit to dock** makes room for controls in a docked vertical stack.
+  **Group applets into tabs** lets you name groups and switch between
+  them while meters stay visible.
+- **Blank Canvas** opens an applet from the hidden Main Panel in its own
+  free container. Other panels stay put when you close a neighbor on a
+  scaled canvas. Thanks to Brian Sutton, W4KZO
+  ([#909](https://github.com/boydsoftprez/NereusSDR/pull/909),
+  [#910](https://github.com/boydsoftprez/NereusSDR/pull/910)).
+- **Frequency lock** adds a large padlock to a container. Turn off **RX Passband**
+  to hide the filter shading and edge lines while keeping the VFO line.
+  Thanks to Brian Sutton, W4KZO
+  ([#902](https://github.com/boydsoftprez/NereusSDR/pull/902)).
+- **ANAN multi meter** now has a right-click menu for signal source, needle
+  motion, transmit group, readouts and the actual channel assignments.
+  **Meter settings…** selects the clicked meter in Container Settings.
+- **LongPath Filter passband** follows the detailed transmit spectrum on the
+  transmitting slice. Other slices stay on receive. Waterfall updates no longer
+  move the trace a second time, and local frames tolerate small timing variations.
+- **ANAN multi meter** fits a compact single-meter stack when its title and
+  readouts are hidden. Needles move smoothly between samples while the readings,
+  peaks and calibration keep their existing behavior.
+- **Cross needle** has a black brushed alloy finish under **Classic dial → Dark mode**.
+  The SWR grid stays faint and unnumbered until the radio supplies a valid pair.
+- **Cross needle** now takes both readings from the RF2K-S in Operate
+  and returns to the radio in Standby. Custom bindings stay unchanged.
+- **Container Settings** keeps scrolling meters inside the live preview on
+  Apple silicon Macs. The Classic ANAN and Cross needle dials now show watt
+  markings such as 1333 and 2000 in plain numbers.
+
+### iPhone and iPad
+
+The mobile app updates separately from the desktop and Core.
+
+- **Roundtable on iPhone** marks activity with triangles on the frequency
+  scale. Tap to inspect without retuning. **HEARD BY** shows reports of
+  your transmission. **LAST TX** keeps the last readings for five seconds
+  after release, or until you tune, zoom, change slices or key again.
+- **Roundtable mentions** on desktop and mobile now point to the matching
+  message when several rooms share a frequency. Muted stations no longer
+  hide a mention from another caller.
+- **RX Passband** on iPhone and iPad lets you hide the passband on that
+  display when the connected Core offers the control.
 
 ## [2026.12.1] - 2026-12-12
 

@@ -41,6 +41,17 @@
 using namespace NereusSDR;
 using NereusSDR::Test::RemoteWindowHarness;
 
+namespace NereusSDR {
+class MiniDisplayTestAccess {
+public:
+    static void present(MainWindow& window, SliceModel* slice, const QVector<float>& trace, bool fresh)
+    {
+        window.presentMiniFrame(slice->sliceIndex(), trace, {}, slice->frequency(),
+                                40000, true, !fresh, fresh);
+    }
+};
+}
+
 class TestMiniDisplayComposition final : public QObject {
     Q_OBJECT
 private slots:
@@ -230,6 +241,26 @@ private slots:
         QTRY_COMPARE(window.miniProducerCountForTest(), 1);
         QTRY_VERIFY([&] { feed(); return pane->hasMiniTrace(); }());
         QCOMPARE(pane->traceForTest().size(), 256);
+        const QString rxLabel = pane->label();
+        const int low = slice->filterLow();
+        const int high = slice->filterHigh();
+        QVector<float> tx(1024, -110.0f);
+        tx[527] = -50.0f;
+        MiniDisplayTestAccess::present(window, slice, tx, true);
+        QVERIFY(pane->hasMiniTrace());
+        QCOMPARE(pane->label(), QStringLiteral("TX A"));
+        QCOMPARE(pane->traceForTest().size(), 128);
+        QCOMPARE(pane->traceForTest().at(79), -50.0f);
+        tx[527] = -100.0f;
+        MiniDisplayTestAccess::present(window, slice, tx, true);
+        const float once = pane->traceForTest().at(79);
+        QVERIFY(once < -50 && once > -100);
+        MiniDisplayTestAccess::present(window, slice, tx, false);
+        QCOMPARE(pane->traceForTest().at(79), once);
+        QCOMPARE(slice->filterLow(), low);
+        QCOMPARE(slice->filterHigh(), high);
+        QTRY_VERIFY([&] { feed(); return pane->traceForTest().size() == 256; }());
+        QCOMPARE(pane->label(), rxLabel);
         manager->setContainerVisible(dock->id(), false);
         QTRY_COMPARE(window.miniProducerCountForTest(), 0);
         QVERIFY(!pane->hasMiniTrace());

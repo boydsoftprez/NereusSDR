@@ -184,9 +184,17 @@ master switch.
 
 Turn the main VFO to tune. The standard controls include receiver volume,
 AGC-T, filter edges, RIT/XIT offsets, band and mode selection, VFO copy,
-receiver selection, lock and CTUN. The first softkey advances the menu.
-The multifunction button cycles the encoder between volume, tuning and
-zoom. Select a switch, encoder ring, or push switch on the diagram to open its assignments in the panel display. The first choice shows the default action. USB and TCP assignments are saved separately.
+receiver selection, lock and CTUN. Band Shift selects bands through the normal
+band buttons, including with band-plan tuning limits enabled. A saved assignment
+for that press takes precedence over Band Shift. Hold a mode or filter step
+button to open its selection menu. The RIT/XIT button cycles RIT, XIT and Off.
+The first softkey advances the menu. A dash marks an unavailable action.
+
+Press the multifunction button to enter selection mode, rotate the encoder to
+choose volume, tuning or zoom, and press it again to operate the chosen function.
+Select a switch, encoder ring, or push switch on the diagram to open its
+assignments in the panel display. The first choice shows the default action.
+USB and TCP assignments are saved separately.
 
 ## Select the mode before the filter
 
@@ -195,7 +203,9 @@ there, or use the **Mode** menu. The current mode name is shown on the flag and
 changes the preset bank. The RX applet and the flag's mode list offer every
 mode except **SPEC**. Choose **SPEC** from the **Mode** menu. Updated Cores
 offer 16 modes by default, including **RADE2-U** and **RADE2-L**. Older Cores
-or those with RADE2 disabled offer 14. See [chapter 15](15-rade-freedv.md#use-the-experimental-rade2-modes).
+or those with RADE2 disabled offer 14. On desktop, [RADE Auto](15-rade-freedv.md#listen-with-rade-auto-on-desktop)
+searches for the receive version and sideband at the current dial. Check
+**Transmit** in the RADE panel before replying.
 
 | Mode family | What to check in NereusSDR |
 | --- | --- |
@@ -346,7 +356,10 @@ another. Hardware setup and antenna routing are covered separately.
 ## Select noise treatment by the problem
 
 Open the flag's **DSP** tab. The NR bank selects one noise-reduction method;
-NB/NB2, SNB and the automatic notch are separate controls.
+NB/NB2, SNB and the automatic notch are separate controls. When you
+restore a slice, the **ANF** button follows its saved setting. In
+[RADE](15-rade-freedv.md#receive-processing), the Core bypasses ANF,
+SNB and noise reduction on that slice until you leave the mode.
 
 | Control | Implemented purpose and access |
 | --- | --- |

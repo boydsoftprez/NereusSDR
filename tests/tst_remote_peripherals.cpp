@@ -2012,7 +2012,7 @@ void RemotePeripheralsTest::oneTciSwitchDrivesTheCoresStationServer()
     // (StationTciController) and what the window's settings snapshot reads.
     StationServer server(&station, AppSettings::instance(), NereusSDR::Test::seedUpgradedCoreToken(dir.path()));
     // Version 2 includes the Core's TCI client record stream and options.
-    QCOMPARE(server.stationTciVersion(), 2);
+    QCOMPARE(server.stationTciVersion(), 3);
 
     auto window = std::make_unique<RadioModel>(RadioModel::Role::Remote);
     SettingsProxy proxy;
@@ -2033,7 +2033,7 @@ void RemotePeripheralsTest::oneTciSwitchDrivesTheCoresStationServer()
     server.acceptTransport(stationEnd);
     QVERIFY(completed.wait(5000) || !completed.isEmpty());
     NEREUS_TRY_VERIFY(client->stationTciAvailable());
-    QCOMPARE(client->capabilities().stationTciVersion, 2);
+    QCOMPARE(client->capabilities().stationTciVersion, 3);
     QVERIFY(client->stationTciServerAvailable());
     window->reportStationLinkStateChanged();
 

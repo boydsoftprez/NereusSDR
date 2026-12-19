@@ -1,6 +1,7 @@
 // =================================================================
 // src/gui/applets/Rf2ksApplet.h  (NereusSDR-native)
 // =================================================================
+//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-05-24  J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude.
 //   Layout patterns from src/gui/applets/AmpApplet.{h,cpp} (which is
 //   an AetherSDR port). The RF-Kit-specific content is original.
@@ -30,6 +31,7 @@
 #include <QSet>
 #include <QPushButton>
 
+class QBoxLayout;
 class QContextMenuEvent;
 class QLabel;
 class QMenu;
@@ -67,6 +69,7 @@ public:
 
     QString appletId()    const override { return QStringLiteral("RfKit"); }
     QString appletTitle() const override { return QStringLiteral("RF-Kit RF2K-S"); }
+    void setCompactDock(bool compact);
     // R-R3-47: fills the header, gauges and strip from the RfKitModel.
     void    syncFromModel() override { syncFromRfKit(); }
 
@@ -193,6 +196,9 @@ private:
     bool         m_connected{false};
 
     // Section B widgets.
+    QBoxLayout* m_powerRows{nullptr};
+    QBoxLayout* m_statusRows{nullptr};
+    int m_forwardHeight = 0;
     BarInstrument* m_fwdBar{nullptr};
     BarInstrument* m_refBar{nullptr};
     BarInstrument* m_swrBar{nullptr};

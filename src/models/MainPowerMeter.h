@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QElapsedTimer>
 #include <QHash>
+#include <optional>
 #include "core/HpsdrModel.h"
 #include "core/NereusCoreExport.h"
 
@@ -40,7 +41,10 @@ public:
     double forwardW() const { return m_forwardW; }
     double swr() const { return m_swr; }
     double driveW() const { return m_driveW; }
-    // Reflected power and measured amplifier drive always come from the
+    // The cross dial follows the selected output. Power Genius has no
+    // measured reverse watts in this model. Never substitute radio drive.
+    std::optional<double> outputReflectedW() const;
+    // The standalone Reverse Power binding and measured drive come from the
     // radio. Forward power and SWR follow the selected source.
     enum class Reading { Forward, Swr, Reflected, Drive };
     QString sourceDescription(bool transmitting, Reading reading = Reading::Forward) const;

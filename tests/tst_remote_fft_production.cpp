@@ -32,6 +32,7 @@
 #include <QSemaphore>
 #include <QThread>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -153,6 +154,162 @@ private slots:
         QSKIP("FFTEngine has no FFTW3 backend in this build");
 #endif
         qRegisterMetaType<MediaSourceKey>();
+    }
+
+    void wrappedWindowsMatchFreshTransforms()
+    {
+        constexpr int kSize = 4096;
+        constexpr int kHop = 701;
+        constexpr int kFrames = 16;
+        constexpr int kFps = 30;
+        QVector<float> input(2 * (kSize + (kFrames - 1) * kHop + 1));
+        std::mt19937 rng(277);
+        for (float& value : input) {
+            value = float(int(rng() % 2001) - 1000) / 1024.0f;
+        }
+        NereusSDR::FFTEngine streaming(0);
+        streaming.setFftSize(kSize);
+        streaming.setSampleRate(kFps * kHop);
+        streaming.setOutputFps(kFps);
+        streaming.setRemoteDisplayMode(true);
+        streaming.setFrameGapClockForTest(frameGapAlwaysPassedClock());
+        QSignalSpy linear(&streaming, &NereusSDR::FFTEngine::fftReadyLinear);
+        // The first frame uses the linear-only path. Connect an AGC-only
+        // consumer after the engine starts and disconnect it mid-stream.
+        // feedIQ uses an ineligible epoch. Use the same receiving epoch
+        // for the whole overlap, including before the listener connects.
+        constexpr quint64 kReceivingEpoch = 2;
+        streaming.feedIQForAutoAgc(input.first(2 * (kSize + 1)), kReceivingEpoch);
+        QCOMPARE(linear.size(), 1);
+        QVector<float> agc;
+        const auto connection = connect(&streaming, &NereusSDR::FFTEngine::autoAgcFrameReady,
+            this, [&agc](int, const QVector<float>& bins, quint64) { agc = bins; });
+
+        NereusSDR::FFTEngine reference(0);
+        reference.setFftSize(kSize);
+        reference.setSampleRate(kFps * kHop);
+        reference.setOutputFps(kFps);
+        reference.setFrameGapClockForTest(frameGapAlwaysPassedClock());
+        QSignalSpy dbm(&reference, &NereusSDR::FFTEngine::fftReady);
+        QSignalSpy power(&reference, &NereusSDR::FFTEngine::fftReadyLinear);
+        for (int i = 0; i < kFrames; ++i) {
+            if (i == 9) {
+                disconnect(connection);
+            }
+            agc.clear();
+            if (i > 0) {
+                streaming.feedIQForAutoAgc(
+                    input.mid(2 * (kSize + 1 + (i - 1) * kHop), 2 * kHop), kReceivingEpoch);
+            }
+            reference.resetInputHistory();
+            reference.feedIQ(input.mid(2 * i * kHop, 2 * (kSize + 1)));
+            QCOMPARE(linear.size(), 1);
+            QCOMPARE(power.size(), 1);
+            QCOMPARE(dbm.size(), 1);
+            QVERIFY(bitIdentical(linear.takeFirst().at(1).value<QVector<float>>(),
+                                 power.takeFirst().at(1).value<QVector<float>>()));
+            if (i > 0 && i < 9) {
+                QVERIFY(bitIdentical(agc, dbm.first().at(1).value<QVector<float>>()));
+            } else {
+                QVERIFY(agc.isEmpty());
+            }
+            dbm.clear();
+        }
+    }
+
+    void largeDisplayKeepsStrongAndWeakSignals()
+    {
+        NereusSDR::FFTEngine reference(0);
+        NereusSDR::FFTEngine display(0);
+        display.setRemoteDisplayMode(true);
+        for (NereusSDR::FFTEngine* engine : {&reference, &display}) {
+            engine->setWindowFunction(WindowFunction::Hann);
+            engine->setSampleRate(1536000);
+            engine->setOutputFps(60);
+            engine->setFrameGapClockForTest(frameGapAlwaysPassedClock());
+        }
+        QSignalSpy expected(&reference, &NereusSDR::FFTEngine::fftReadyLinear);
+        QSignalSpy actual(&display, &NereusSDR::FFTEngine::fftReadyLinear);
+        // Exercise both directions of a replan across the in-place boundary.
+        for (const int size : {65536, 131072, 262144, 65536}) {
+            QVector<float> iq = syntheticIq(size + 1, 0.25);
+            const QVector<float> weak = syntheticIq(size + 1, -0.125);
+            for (int i = 0; i < iq.size(); ++i) {
+                iq[i] += 0.001f * weak[i];
+            }
+            for (NereusSDR::FFTEngine* engine : {&reference, &display}) {
+                engine->setFftSize(size);
+                engine->feedIQ(iq);
+            }
+            QCOMPARE(expected.size(), 1);
+            QCOMPARE(actual.size(), 1);
+            const auto oldFrame = expected.takeFirst();
+            const auto newFrame = actual.takeFirst();
+            const auto oldPower = oldFrame.at(1).value<QVector<float>>();
+            const auto newPower = newFrame.at(1).value<QVector<float>>();
+            QCOMPARE(oldPower.size(), size);
+            QCOMPARE(newPower.size(), size);
+            QCOMPARE(oldFrame.at(2), newFrame.at(2));
+            QCOMPARE(oldFrame.at(3), newFrame.at(3));
+            const auto peak = [](const QVector<float>& bins, int first, int last) {
+                return int(std::max_element(bins.cbegin() + first,
+                                            bins.cbegin() + last) - bins.cbegin());
+            };
+            // The spectrum's I/Q swap reverses the two tone frequencies.
+            const int strongBin = size / 4;
+            const int weakBin = size * 5 / 8;
+            QCOMPARE(peak(newPower, 0, size), strongBin);
+            QCOMPARE(peak(newPower, size / 2, size), weakBin);
+            for (int bin : {strongBin, weakBin}) {
+                const double errorDb = 10.0 * std::log10(double(newPower[bin]) / oldPower[bin]);
+                QVERIFY2(std::abs(errorDb) < 0.01, qPrintable(QString::number(errorDb)));
+            }
+            double difference = 0;
+            double total = 0;
+            for (int i = 0; i < size; ++i) {
+                difference += std::abs(double(newPower[i]) - oldPower[i]);
+                total += oldPower[i];
+            }
+            QVERIFY(difference / total < 1.0e-5);
+        }
+    }
+
+    void displayGuardCountsTimeSpentComputing()
+    {
+        // During each 16 ms period the FFT takes 14 ms. The test clock
+        // returns the start on the first read and completion on a second.
+        for (bool display : {false, true}) {
+            constexpr int kSize = 4096;
+            constexpr int kHop = 1024;
+            NereusSDR::FFTEngine engine(0);
+            engine.setFftSize(kSize);
+            engine.setOutputFps(60);
+            engine.setSampleRate(kHop * 60);
+            engine.setRemoteDisplayMode(display);
+            qint64 clock = 0;
+            engine.setFrameGapClockForTest([&clock]() {
+                const qint64 result = clock;
+                clock += 14;
+                return result;
+            });
+            QSignalSpy frames(&engine, &NereusSDR::FFTEngine::fftReadyLinear);
+            engine.feedIQ(syntheticIq(kSize + 1, 0.125));
+            clock = 16;
+            engine.feedIQ(syntheticIq(kHop, 0.125));
+            clock = 32;
+            engine.feedIQ(syntheticIq(kHop, 0.125));
+            QCOMPARE(frames.size(), display ? 3 : 2);
+            QCOMPARE(engine.minimumGapSkips(), display ? 0ULL : 1ULL);
+            if (display) {
+                clock = 33;
+                engine.feedIQ(syntheticIq(kHop, 0.125));
+                QCOMPARE(frames.size(), 3);
+                QCOMPARE(engine.minimumGapSkips(), 1ULL);
+                clock = 37;
+                engine.feedIQ(syntheticIq(1, 0.125));
+                QCOMPARE(frames.size(), 4);
+            }
+        }
     }
 
     void sourceDoesNotStartBeforeExplicitActivation()

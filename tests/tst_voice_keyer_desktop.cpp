@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-19 - Check the local recording control, meter and saved samples.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-16 - New for NereusSDR by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code. Recording plan
 //                 Task 12.
@@ -36,6 +38,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QSpinBox>
 #include <QTest>
 #include <QVBoxLayout>
 
@@ -277,6 +280,71 @@ private slots:
         emit p.access.voiceImportFinished(6, true, QString());
         QVERIFY(!QFileInfo::exists(path));
         QCOMPARE(p.applet.statusForTest()->text(), QStringLiteral("Saved M6."));
+    }
+
+    void theRecordLevelChangesOnlyTheNextMicClip()
+    {
+        Panel p;
+        auto* level = p.applet.findChild<QSpinBox*>(QStringLiteral("VoiceKeyerRecordLevel"));
+        QVERIFY(level);
+        QVERIFY(level->isVisible());
+        QCOMPARE(level->minimum(), -40);
+        QCOMPARE(level->maximum(), 18);
+        QCOMPARE(level->value(), 0);
+        QCOMPARE(level->suffix(), QStringLiteral(" dB"));
+
+        // Use one recorder across different messages. Stop hands its actual
+        // WAV to the fake Core. Reading each file at the end checks that
+        // choosing another level leaves already recorded messages alone.
+        struct Clip {
+            int db;
+            float expectedPeak;
+        };
+        const Clip clips[] = {{0, 0.25f}, {6, 0.498816f}, {-20, 0.025f}, {18, 1.0f}, {0, 0.25f}};
+        int message = 0;
+        for (const Clip& clip : clips) {
+            ++message;
+            level->setValue(clip.db);
+            QCOMPARE(p.access.calls.size(), message - 1);
+            p.mic->samples = {0.25f, -0.25f, 0.0f};
+            p.mic->at = 0;
+            p.applet.recordButtonForTest()->click();
+            p.applet.messageButtonForTest(message)->click();
+            QVERIFY(!level->isEnabled());
+            QVERIFY(p.applet.recorderForTest());
+            p.applet.recorderForTest()->pumpForTest();
+            auto* meter = p.applet.levelForTest();
+            QCOMPARE(meter->value(), qRound(clip.expectedPeak * meter->maximum()));
+            QCOMPARE(p.mic->samples.front(), 0.25f);
+            p.applet.stopButtonForTest()->click();
+            QVERIFY(level->isEnabled());
+            QCOMPARE(p.access.calls.size(), message);
+            QCOMPARE(p.access.verbs().last(), QStringLiteral("importVoice"));
+            QVERIFY(!p.access.calls.last().imported);
+        }
+
+        int index = 0;
+        for (const Clip& clip : clips) {
+            const QString path = p.access.calls.at(index++).id.section(QLatin1Char('='), 0, 0);
+            QString error;
+            std::unique_ptr<AudioFileReader> wav = AudioFileReader::open(path, &error);
+            QVERIFY2(wav, qPrintable(error));
+            QCOMPARE(wav->channels(), 1);
+            QCOMPARE(wav->lengthFrames(), qint64(3));
+            float samples[3]{};
+            QCOMPARE(wav->read(samples, 3), 3);
+            // Allow signed 16-bit conversion and the reader's full-scale divisor.
+            constexpr float kPcmTolerance = 2.0f / 32768.0f;
+            QVERIFY(std::abs(samples[0] - clip.expectedPeak) <= kPcmTolerance);
+            QVERIFY(std::abs(samples[1] + clip.expectedPeak) <= kPcmTolerance);
+            QCOMPARE(samples[2], 0.0f);
+        }
+
+        level->setValue(12);
+        p.applet.setOpenChooserForTest([]() { return QStringLiteral("/tmp/Existing.wav"); });
+        p.applet.importButtonForTest()->click();
+        QVERIFY(p.access.calls.last().imported);
+        QCOMPARE(p.access.calls.last().id, QStringLiteral("/tmp/Existing.wav=Existing"));
     }
 
     void aRefusedSendShowsTheReason()

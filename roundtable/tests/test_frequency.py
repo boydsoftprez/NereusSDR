@@ -1,4 +1,5 @@
 # no-port-check: NereusSDR-original.
+# 2026-12-19: Reporter reply and rapid rekey regression from W4KZO. J.J. Boyd / KG4VCF, AI-assisted via Codex.
 # 2026-10-30: Frequency-first regressions. J.J. Boyd / KG4VCF, AI-assisted via Codex.
 import sqlite3
 
@@ -139,6 +140,37 @@ def test_last_talker_path_survives_unkey_and_departure(h):
     full = r.take()[-1]
     row = next(m for m in full["members"] if m["callsign"]=="W4XYZ")
     assert row["bearingDeg"] == before and row["reading"]["turn"] in [t["id"] for t in full["earlier"]]
+
+
+def test_reporter_reply_and_rekey_publish_current_key_state_in_frequency_deltas(h):
+    # W4KZO's 3.865 LSB sequence. The retained reading was made on receive.
+    hz = 3_865_000
+    speaker = station(h, "W4ECN", hz, "LSB")
+    reporter = station(h, "K4IO", hz, "LSB", address="192.0.2.2")
+    h.advance(10_000)  # Both joined, before idle presence expiry.
+    viewer = watch(h, hz, "lsb")
+    speaker.send(presence("W4ECN", "EM73", [slice_(0, hz, "LSB", True)]))
+    measured_at = h.clock.wall_ms()
+    reporter.send(reading(0, -80, measured_at))
+    h.advance(2000)
+    speaker.send(presence("W4ECN", "EM73", [slice_(0, hz, "LSB")]))
+    viewer.take()
+
+    turn_id = None
+    for keyed in (True, False, True):
+        reporter.send(presence("K4IO", "EM73", [slice_(0, hz, "LSB", keyed)]))
+        packets = [p for p in viewer.take() if p["type"] == "delta" and p.get("view") == "frequency"]
+        rows = [m for p in packets for m in p["members"] if m["callsign"] == "K4IO"]
+        assert [m["keyed"] for m in rows] == [keyed]
+        assert rows[0]["reading"]["t"] == measured_at
+        turns = [t for p in packets for t in p["turns"] if t["end"] is None]
+        assert len(turns) == 1 and turns[0]["kind"] == "talking"
+        assert [t["callsign"] for t in turns[0]["talkers"]] == ["K4IO"]
+        assert turns[0]["ending"] is (not keyed)
+        if turn_id is None:
+            turn_id = turns[0]["id"]
+        assert turns[0]["id"] == turn_id
+        h.advance(1000)
 
 
 def test_retained_measurement_keeps_current_key_state_during_overlap(h):

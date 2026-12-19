@@ -6917,6 +6917,13 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                     : QStringLiteral("This Core cannot share Roundtable with this app."), {}));
             break;
         }
+        if (message.commandVerb == "notifyStationSpotClick"
+            && (it->agreedMinor < kRadioIdentitySessionProtocolMinor || stationTciVersion() < 3)) {
+            send(transport, SessionMessages::commandResult(
+                message.commandVerb, message.commandId, false,
+                QStringLiteral("This Core cannot report spot clicks."), {}));
+            break;
+        }
         // Parity Task 23: the station TCI server's options and apps came
         // with stationTciVersion 2.
         if ((message.commandVerb == "setStationTciOptions"
@@ -15482,7 +15489,8 @@ int StationServer::stationTciVersion() const
     }
     // Parity Task 23: 2 with the record streams, which carry its apps
     // (`tciClients`); the options and the disconnect come with it.
-    return m_recordStreams.find(QStringLiteral("tciClients")) != m_recordStreams.end() ? 2 : 1;
+    // Version 3 lets a remote desktop report clicks on the Core's spots.
+    return m_recordStreams.find(QStringLiteral("tciClients")) != m_recordStreams.end() ? 3 : 1;
 }
 
 int StationServer::stationCatVersion() const

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // no-port-check: NereusSDR-original.
 // Modification history (NereusSDR):
+// 2026-12-19: Source-room mentions and phone QA. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-24: Roundtable plan Task 17, the room as the desktop's panel
 // shows it, on the phone. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-25: Roundtable plan Task 19, the room laid in a scroll it does not
@@ -236,12 +237,32 @@ enum RoundtableText {
     /// The mentions not yet read: the newest `count` messages that name you.
     static func unreadMentionIds(_ messages: [RoundtableModel.Message], count: Int, myRef: String?,
                                  callsign: String) -> [Int64] {
-        guard count > 0 else {
-            return []
+        unreadMentionIds(messages, counts: ["": count], fallback: "", muted: [],
+                         myRefs: Set([myRef].compactMap { $0 }), callsign: callsign)
+    }
+
+    /// Counts belong to posting rooms, even when the view combines several
+    /// of them (rooms.py:105-119). A muted sender cannot consume a count.
+    static func unreadMentionIds(_ messages: [RoundtableModel.Message], counts: [String: Int], fallback: String,
+                                 muted: Set<String>, myRefs: Set<String>, callsign: String) -> [Int64] {
+        var remaining = counts
+        var ids: [Int64] = []
+        for message in messages.reversed() {
+            let source = message.sourceRoom ?? fallback
+            guard let count = remaining[source], count > 0,
+                  !muted.contains(RoundtableModel.baseCallsign(message.callsign)) else { continue }
+            let mine: Bool
+            if let ref = message.ref, !myRefs.isEmpty {
+                mine = myRefs.contains((message.sourceRoom.map { $0 + "/" } ?? "") + ref)
+            } else {
+                mine = isMine(message, myRef: nil, callsign: callsign)
+            }
+            if isMention(message, mine: mine, callsign: callsign) {
+                ids.append(message.id)
+                remaining[source] = count - 1
+            }
         }
-        let mentions = messages.filter { isMention($0, mine: isMine($0, myRef: myRef, callsign: callsign),
-                                                   callsign: callsign) }
-        return Array(mentions.suffix(count).map(\.id))
+        return ids.reversed()
     }
 
     static func isMine(_ message: RoundtableModel.Message, myRef: String?, callsign: String) -> Bool {
@@ -690,8 +711,9 @@ struct RoundtableRoomView: View {
     static func unreadMentions(_ roundtable: RoundtableModel, room: RoundtableModel.Room,
                                stationCallsign: String) -> [Int64] {
         let you = room.members.first(where: \.you)
-        return RoundtableText.unreadMentionIds(room.messages, count: roundtable.mentionCounts[room.id] ?? 0,
-                                               myRef: you?.id, callsign: you?.callsign ?? stationCallsign)
+        return RoundtableText.unreadMentionIds(room.messages, counts: roundtable.mentionCounts, fallback: room.id,
+                                               muted: roundtable.mutedCalls, myRefs: Set(room.members.filter(\.you).map(\.id)),
+                                               callsign: you?.callsign ?? stationCallsign)
     }
 
     // MARK: Banner and read bar
@@ -1266,7 +1288,8 @@ struct RoundtableRoomView: View {
 
     private func messageRow(_ message: RoundtableModel.Message) -> some View {
         let mine = RoundtableText.isMine(message, myRef: myRef, callsign: callsign)
-        let mention = RoundtableText.isMention(message, mine: mine, callsign: callsign)
+        let mention = !roundtable.mutedCalls.contains(RoundtableModel.baseCallsign(message.callsign))
+            && RoundtableText.isMention(message, mine: mine, callsign: callsign)
         let fresh = isNew(message)
         let sender = room.members.first { $0.ref == message.ref && $0.sourceRoom == message.sourceRoom }
         return VStack(alignment: .leading, spacing: 3) {

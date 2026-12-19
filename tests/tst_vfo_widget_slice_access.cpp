@@ -24,9 +24,11 @@
 // the move; the radio's own transmission and a held reason still hold it.
 // =================================================================
 #include <QtTest/QtTest>
+#include <QtTest/qtestwheel.h>
 #include <QAction>
 #include <QApplication>
 #include <QContextMenuEvent>
+#include <QLabel>
 #include <QMetaProperty>
 #include <QTimer>
 #include <functional>
@@ -35,6 +37,7 @@
 #include <QSignalSpy>
 #include <QSlider>
 #include <QWheelEvent>
+#include <QWindow>
 #include "core/AppSettings.h"
 #include "gui/widgets/VfoLevelBar.h"
 #include "gui/widgets/VfoWidget.h"
@@ -226,6 +229,42 @@ private slots:
         QCOMPARE(mute.count(), 0);
         QVERIFY(!flag.frequencyEditOpen());
         QCOMPARE(slice.frequency(), 14'200'000.0);
+    }
+
+    void wheelOverFrequencyReadoutFollowsStepAndLock()
+    {
+        SliceModel slice(0);
+        slice.setFrequency(14'200'000.0);
+        VfoWidget flag;
+        flag.setSlice(&slice);
+        flag.setFrequency(slice.frequency());
+        flag.setStepHz(500);
+        wireLikeMainWindow(flag, slice);
+        flag.show();
+        QVERIFY(flag.windowHandle());
+        const QRect area = flag.frequencyAreaForTest();
+        auto* label = qobject_cast<QLabel*>(flag.childAt(area.center()));
+        QVERIFY(label);
+        QCOMPARE(label->text(), QStringLiteral("14.200.000"));
+
+        // Deliver through the window so the stacked readout has to pass the
+        // event on to its flag. Sending straight to the flag skips that path.
+        const auto scroll = [&flag, area](int x, int angle) {
+            const QPoint at(x, area.center().y());
+            QTest::wheelEvent(flag.windowHandle(), at, QPoint(0, angle));
+        };
+        QSignalSpy tuned(&slice, &SliceModel::frequencyChanged);
+        scroll(area.center().x(), 120);
+        QCOMPARE(slice.frequency(), 14'200'500.0);
+        scroll(area.right() - 12, -120);
+        QCOMPARE(slice.frequency(), 14'200'000.0);
+        flag.setStepHz(100);
+        scroll(area.right() - 12, 120);
+        QCOMPARE(label->text(), QStringLiteral("14.200.100"));
+        flag.setLocked(true);
+        scroll(area.center().x(), 120);
+        QCOMPARE(slice.frequency(), 14'200'100.0);
+        QCOMPARE(tuned.count(), 3);
     }
 
     void controlled_flag_still_tunes()

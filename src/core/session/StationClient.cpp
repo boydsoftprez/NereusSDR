@@ -2733,6 +2733,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     // unanswered commands would suppress completions for fresh requests
     // after reconnect (including the 4O3A master and C-Tune controls).
     m_pendingCommands.clear();
+    m_filterReadsAfterWrites.clear();
     if (!m_radioModel.isNull()) {
         // Fix wave GUI-I6: nothing of the retired session is on its way.
         m_radioModel->transmitModel().setTunePowerForTxBandWriteInFlight(false);
@@ -6041,6 +6042,10 @@ void StationClient::onWriteFlushTick()
     if (!m_forwardLocalChanges) {
         return;
     }
+    // Snapshot reads too. A request made while sending a write belongs
+    // with the next batch of edits, never ahead of them.
+    QList<SessionMessage> filterReads;
+    filterReads.swap(m_filterReadsAfterWrites);
     const QList<QPair<QByteArray, QList<MirrorUpdate>>> pending = m_outboundCoalescer.flush();
     for (const auto& batch : pending) {
         QObject* object = m_objects.value(batch.first).data();
@@ -6101,6 +6106,9 @@ void StationClient::onWriteFlushTick()
             send(SessionMessages::propertyWrite(batch.first, resolved, writeId));
         }
     }
+    for (const auto& read : filterReads) {
+        send(read);
+    }
 }
 
 // ── Commands and send ────────────────────────────────────────────────────
@@ -6117,7 +6125,15 @@ quint32 StationClient::invokeCommand(const QByteArray& verb,
     if (m_nextCommandId == 0) {
         ++m_nextCommandId;
     }
-    send(SessionMessages::commandInvoke(verb, id, arguments));
+    const auto message = SessionMessages::commandInvoke(verb, id, arguments);
+    // filterChanged also queues a mirrored property write. An immediate
+    // query can beat that write and leave LongPath and DSP Setup showing
+    // the previous filter indefinitely. Keep drag coalescing intact.
+    if (verb == QByteArrayLiteral("dsp.filterResponse") && m_forwardLocalChanges) {
+        m_filterReadsAfterWrites.append(message);
+    } else {
+        send(message);
+    }
     return id;
 }
 
@@ -7696,6 +7712,18 @@ StationClient::CommandOutcome StationClient::requestRfKitAddress(const QString& 
     return sendCommand("setRfKitAddress", -1,
                        { stringArgument("host", host), intArgument("port", port) },
                        QStringLiteral("the RF-Kit amplifier address"));
+}
+
+void StationClient::notifyStationSpotClick(int sliceId, int index, const QString& call, qint64 hz)
+{
+    if (!stationTciServerAvailable() || m_capabilities.stationTciVersion < 3
+        || !m_radioModel || !m_radioModel->stationTciModel()->listening()) {
+        return;
+    }
+    sendCommand("notifyStationSpotClick", sliceId,
+                {intArgument("sliceId", sliceId), intArgument("spotIndex", index),
+                 stringArgument("call", call), doubleArgument("hz", static_cast<double>(hz))},
+                QStringLiteral("the spot click"));
 }
 
 // R-R3-48 (stationTciVersion 1): the one TCI switch and port.
@@ -9318,7 +9346,10 @@ void StationClient::handleCommandResult(const SessionMessage& message)
         m_radioModel.isNull() ? nullptr : m_radioModel->micProfileManager();
     const bool txProfilePageRequest = pending.verb.startsWith("txProfile.") && pageProfiles
         && pageProfiles->stationRequestClaimed(message.commandId);
+    // A stale click is an optional logger event. Its rejection must not
+    // appear as a failed radio adjustment or roll back the tune.
     if (!message.accepted && !m_radioModel.isNull() && !ioBoardRequest
+        && pending.verb != "notifyStationSpotClick"
         && !filterResponseRequest && !spotRequest && !recordRequest && !radioRequest
         && !supportRequest && !txProfilePageRequest
         && !message.commandVerb.startsWith("ps3.") && !message.commandVerb.startsWith("dspAssets.")

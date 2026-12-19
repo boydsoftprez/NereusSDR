@@ -105,7 +105,10 @@ private slots:
         RemotePs3Harness harness;
         PureSignalApplet applet(&harness.radio);
 
-        button(applet, "PsAppletCalibrateBtn")->click();
+        auto* calibrate = button(applet, "PsAppletCalibrateBtn");
+        calibrate->click();
+        QVERIFY(!calibrate->isChecked());
+        QVERIFY(!calibrate->isCheckable());
         QCOMPARE(harness.requests.size(), 1);
         QCOMPARE(harness.requests.last().action, Ps3Action::Single);
 

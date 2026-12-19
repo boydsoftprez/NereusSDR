@@ -5,6 +5,8 @@
 // =================================================================
 
 // Modification history (NereusSDR):
+//   2026-12-14 - Reduce display FFT work and pace overlapping display frames.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Select combined I/Q only for the affected display.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-03: #720 review: AUTO sources retain the activation's receiving
@@ -990,12 +992,14 @@ void DaemonSpectrumSource::queueConfiguredActivation(
     quint64 generation, bool resetInputHistory)
 {
     const QSharedPointer<FrameState> state = entry.state;
+    const bool display = m_input == RadioInput::Display && !computesBinsDbm();
     QMetaObject::invokeMethod(entry.engine,
                               [engine = entry.engine, state, config, generation,
-                               resetInputHistory]() {
+                               resetInputHistory, display]() {
         if (!engine) {
             return;
         }
+        engine->setRemoteDisplayMode(display);
         applyEngineConfig(engine, config);
         if (resetInputHistory) {
             engine->resetInputHistory();

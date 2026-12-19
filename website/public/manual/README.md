@@ -1,9 +1,9 @@
 # NereusSDR User Manual
 
-This manual covers NereusSDR 2026.12.1. If you are updating a station,
-start with the [2026.12.1 upgrade guide](https://nereussdr.com/guides/upgrading-to-2026.12.1.html).
-Follow the steps to update the desktop and Core, check the receive level
-and try new panels while keeping your saved layout. The
+This manual covers NereusSDR 2026.12.2. If you are updating a station,
+start with the [2026.12.2 upgrade guide](https://nereussdr.com/guides/upgrading-to-2026.12.2.html).
+Follow the steps to update the desktop and Core, check FreeDV transmit
+settings and try the voice keyer recording level. The
 [changelog](https://github.com/boydsoftprez/NereusSDR/blob/main/CHANGELOG.md) lists the changes in each release.
 
 The iPhone and iPad app updates separately. Install TestFlight on your
