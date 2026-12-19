@@ -1,4 +1,5 @@
 // src/gui/widgets/RxDashboard.cpp
+// 2026-12-19: Show the full passband width. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-31: Measured NNR warning surfaces; J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //
 // Phase 3Q Sub-PR-5 (E.1) — RxDashboard widget
@@ -348,9 +349,9 @@ void RxDashboard::onModeChanged(int mode)
 
 void RxDashboard::onFilterChanged(int low, int high)
 {
-    // Display the total passband width (high − low for SSB/CW, or just high
-    // for AM/FM where low ≤ 0). Matches Thetis filter-width display convention.
-    const int passband = (low < 0) ? (high - low) : high;
+    // Match the VFO and LongPath even when both edges lie above zero.
+    // LongpathContent.cpp:658 uses the same two slice edges.
+    const int passband = high - low;
     QString text;
     QString tipDetail;
     if (passband >= 1000) {
