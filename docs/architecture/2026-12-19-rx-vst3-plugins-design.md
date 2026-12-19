@@ -29,6 +29,7 @@ new warning.
 | Starting point | Longpath's plugin work, studied first (2026-12-19). See section 5 for what it gives us. |
 | Where the slot appears | Next to the NR controls (2026-12-19). Section 4.8 says how. |
 | A plugin that is too slow | Bypassed, and the slice says so (2026-12-19). V6 and 4.8 say how. |
+| Per slice or per receiver | Per slice (2026-12-19), for diversity and multi-RX setups too. |
 
 ## 3. Veto list
 
@@ -211,8 +212,7 @@ empty list on Windows and Linux.
 3. **Licensing text:** the SDK's MIT notice goes in the about box and the attribution docs. Using the
    word "VST" or its logo in the UI is optional under MIT but must then follow Steinberg's trademark
    rules; I would say "VST3 plug-ins" only after reading them.
-4. **Per slice or per receiver:** this design says per slice (a slice owns its RX channel). Correct
-   for diversity and multi-RX setups?
+4. ~~**Per slice or per receiver:**~~ Answered 2026-12-19: per slice.
 
 ## Sources
 
