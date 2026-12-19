@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [2026.12.2] - 2026-12-19
+
+Update the desktop and Core together. See the
+[upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.2/docs/guides/upgrading-to-2026.12.2.md)
+before your first RADE reply. The phone app updates separately through
+[TestFlight](https://testflight.apple.com/join/61K3p3xn).
+
+**Field checks still open.** We verified RADE V1 USB on a receiving G2e,
+V1 LSB from a recording and V2 with simulated signals. Independent over-the-air
+V2 reception, physical Andromeda controls and OpsLog callsign entry still
+need confirmation. The iPhone Roundtable transmit display was tested with
+simulated reports.
+
 ### FreeDV digital voice
 
 - **RADE Auto** on desktop listens for V1 and V2 on USB and LSB at the

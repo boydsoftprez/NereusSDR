@@ -6,7 +6,16 @@ NereusSDR is an independent cross-platform SDR client deeply informed by the wor
 
 ---
 
-## Latest stable release: 2026.12.1
+## Latest stable release: 2026.12.2
+
+Update the desktop and Core together for RADE Auto, remote audio and
+LongPath. The desktop adds local Roundtable read history, voice keyer
+recording gain, dock fitting, ANAN meter controls and TCI spot selection.
+See the [upgrade checklist](guides/upgrading-to-2026.12.2.md) for receive
+and transmit mode checks. The iPhone Roundtable updates travel separately
+through TestFlight.
+
+### 2026.12.1
 
 2026.12.1 adds panadapters in containers, workspace placement and scaling,
 new slice defaults, per-band AGC-T, a combined diversity display, Zero Beat,

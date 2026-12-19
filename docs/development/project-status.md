@@ -7,6 +7,12 @@ verbatim from `CLAUDE.md` as of commit 86a1b20d6.
 
 ## Current status
 
+The desktop and Core are at **2026.12.2**. See the
+[release summary](../MASTER-PLAN.md), [upgrade checklist](../guides/upgrading-to-2026.12.2.md)
+and [release notes](../../CHANGELOG.md). iPhone and iPad builds ship separately.
+
+## Historical status before 2026.12.0
+
 2026.11.1 is the current desktop and Core release; the first table below lists what it adds
 to 2026.11.0, and the second what 2026.12.0, now being prepared, adds to 2026.11.1. 2026.11.0 combined the work since 2026.10.1,
 including remote display codec v2, audio-aligned remote RX meters, CW and
