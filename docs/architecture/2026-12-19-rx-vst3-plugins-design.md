@@ -1,6 +1,7 @@
 # VST3 plugins on the receive chain
 
-Status: approved 2026-12-19 ("Approve, write plan"). Plan: [2026-12-19-rx-vst3-plugins-plan.md](2026-12-19-rx-vst3-plugins-plan.md). No code yet.
+Status: approved 2026-12-19 ("Approve, write plan"). Plan: [2026-12-19-rx-vst3-plugins-plan.md](2026-12-19-rx-vst3-plugins-plan.md).
+Phase 1 built 2026-12-19 on `feature/rx-plugins`; the plan's status says what is checked and what is not.
 Where the plan's "Corrections to the spec" table differs from this document, the table is right; the
 lines it names are amended here.
 
@@ -45,7 +46,7 @@ These are the calls I settled in this document without asking. Say the word and 
 | V3 | **One plugin slot per slice in the first version,** off and empty by default. A chain of several slots comes later. | Proves the host first. One slot covers "try my plugin". |
 | V4 | **Stereo in and out.** A plugin that offers only mono gets L+R mixed down and its output written to both sides, as DFNR does. | WDSP's output here is 48 kHz stereo float (`RxChannel.cpp:3292-3296`). |
 | V5 | **The plugin runs on the DSP thread, in the Core's process,** in the first version. A separate plugin process comes in phase 3. | A separate process costs at least one block of delay and a shared-memory ring. The precedent exists (`CaptureHelper`), but the host should work first. |
-| V6 | **A plugin that is too slow gets bypassed.** Each call is timed with the slow NR log NereusSDR already has (`WdspNoteNrCall`, a new stage). If it overruns its budget for a run of blocks, the slot is bypassed and the slice says so (your ruling, 2026-12-19). The budget and the length of the run are set in the plan from measurements on the DSP thread, not guessed here. | Every receiver runs one after another on the one `DspThread`, 64 samples (1.33 ms) at a time (`RadioModel.cpp:24628`). One slow plugin would stall every receiver, not only its own. |
+| V6 | **A plugin that is too slow gets bypassed.** Each call is timed with the slow NR log NereusSDR already has (`WdspNoteNrCall`, a new stage). If its mean time per call over a window of 94 calls (125 ms) passes 333 us, a quarter of a block, the slot is bypassed and the slice says so (your ruling, 2026-12-19). Amended while building: a per-call limit would have bypassed Clear, which averages 124.5 us but spends up to a whole block on about one call in six (measurements in `RxPluginSlot.h`). | Every receiver runs one after another on the one `DspThread`, 64 samples (1.33 ms) at a time (`RadioModel.cpp:24628`). One slow plugin would stall every receiver, not only its own. |
 | V7 | **Output that is not a number never reaches the speaker.** NaN or Inf from the plugin: that block is passed through unprocessed, the plugin is reset, and the count is logged. | Longpath's rule 3. A plugin is the only code in the chain we have not read. |
 | V8 | **Latency is shown, not compensated.** | Receive audio has nothing to line up with. TCI and VAX users get the same delay, and seeing the number is enough. |
 | V9 | **Scanning happens only when the plugin chooser opens,** never at startup. It searches the SDK's standard folders plus one extra folder of the operator's choosing (your `~/VST Plugins`). | Longpath's rule 1. Loading unknown code at every start is a crash risk for operators who never use plugins. |

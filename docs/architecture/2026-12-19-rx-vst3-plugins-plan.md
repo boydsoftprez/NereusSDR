@@ -1,5 +1,11 @@
 # Receive plugins (VST3) Implementation Plan
 
+**Status:** phase 1 built 2026-12-19 on `feature/rx-plugins`, Tasks 0 to 12. All plugin
+tests pass on macOS (Apple Silicon). A9 checked by hand on macOS with Clear: it loads,
+prepares at 48 kHz and its own 824 x 548 window opens and closes. Not yet checked: the
+Windows and Linux files (CI compiles them), A9 on Windows with `Clear.vst3`, and a live
+radio run with a plugin on a slice.
+
 **Goal:** An operator can put one VST3 effect on each slice's receive audio, choose it from the FX button
 next to the NR controls, adjust it with plain controls or the plugin's own window, and have it saved with
 the slice. Nothing changes for an operator who never chooses a plugin.
@@ -71,6 +77,9 @@ These replace what the spec says; the spec is amended in the same commit as this
 | V6: a new NR stage in `WdspNoteNrCall` | The stage bits live twice: `src/core/wdsp_api.h:520-537` and `third_party/wdsp/src/dsplock.h:278`, guarded to stay equal. | Task 2 adds `WDSP_NR_STAGE_FX = 0x4000` to both, with a comment that this is NereusSDR's own stage. |
 | V10: "`nereusd --scan-plugins` or a small helper" | `nereus-audio-capture` is the precedent: its own executable, linked to `NereusCore`, copied into the app bundle's `Helpers/` (`CMakeLists.txt:2825`). | A helper, **`nereus-plugin-scan`**, built and bundled the same way. `nereusd` starts it too. |
 | 4.3: plugin reset on NaN | VST3 `setActive` is not for the audio thread. The interface's `reset()` cannot be called there. | On NaN the DSP thread passes the block dry and raises a flag; the main thread resets the plugin (`setProcessing(false)`, `setActive(false/true)`, `setProcessing(true)`) and clears the bypass. |
+| V6: bypass after a run of slow calls in a row | Measured while building Task 4: Clear averages 124.5 us per 64-sample block with spikes to 0.8-1.5 ms about one call in six. A per-call limit would bypass it for spikes it pays back at once. | The limit is on the mean over 94 calls (125 ms): 333 us, a quarter of a block. Spikes are forgiven; sustained load is not. Design V6 amended. |
+| 7: compare two WDSP channels sample for sample for A1 | Two channels started together may begin a few samples apart; a first run showed it. | A1 checks that a published plugin that is off is never called and the channel plays; that an idle slot leaves samples untouched, bit for bit, is tst_rx_plugin_slot's. |
+| 4.5: the saved state is the plugin's own | A change made while no audio runs (FX off) reaches only the plugin's controller; the processor's state lacks it. | The saved state also carries each automatable parameter's value from the controller; restoring applies them. |
 | 4.8: FX in a remote window | Remote control of plugins is phase 2 (spec 4.6). `RadioModel::m_role` tells a remote window apart (`RadioModel.cpp:13772`). | In phase 1 a remote window shows FX disabled, reason "Plugins can be chosen only on the computer running the Core." |
 
 ## Acceptance cases
@@ -177,7 +186,7 @@ Platform-free. One per `RxChannel`.
 4. **Timing:** elapsed time per call goes to `WdspNoteNrCall` with `WDSP_NR_STAGE_FX` and to the slot's
    overrun counter. Budget and run length are constants named in this file, set from measurements
    (step 6), each with a comment saying how it was measured.
-5. **Bypass:** after the run of overruns, `bypassed` is set with reason Overrun; NaN sets reason NotANumber.
+5. **Bypass:** when the mean over a window of calls passes the budget (see the corrections table), `bypassed` is set with reason Overrun; NaN sets reason NotANumber.
    Bypassed means dry, and the plugin is not called. Turning the slot off clears it.
 6. **Measure first:** before fixing the budget, time `adelay` and two real plugins on this Mac in a
    throwaway harness; record the numbers in the task report and in the constants' comments.

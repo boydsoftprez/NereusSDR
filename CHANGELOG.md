@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- **Audio plugins on receive.** A new FX button beside the noise reduction
+  buttons on each slice's VFO flag runs an audio effect plugin on that
+  slice's receive audio, after noise reduction, so the speaker, VAX, TCI and
+  recordings all hear it. Right-click FX to choose a plugin, adjust its
+  controls, or open its own window. Plugins come from the standard plugin
+  folders or a folder you choose in Setup, NR/ANF, Plugins. FX is off and
+  empty until you choose one, and nothing is scanned at startup. A plugin
+  that is too slow or misbehaves is bypassed and FX says why. This first
+  version works where NereusSDR runs its own Core; remote windows show FX
+  disabled for now.
 - **Sigi (DH1KLM)** improved tuning audio and Roundtable responsiveness
   ([#896](https://github.com/boydsoftprez/NereusSDR/pull/896)), restored band
   zoom after reconnects and restarts
