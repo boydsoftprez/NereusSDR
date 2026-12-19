@@ -2884,6 +2884,38 @@ if(WIN32)
 endif()
 # The desktop app always carries the helper built from the same revision.
 add_dependencies(NereusSDR nereus-audio-capture)
+
+# --------------------------------------------------------------------------
+# nereus-plugin-scan -- the receive plugin scan helper (receive plugins plan
+# Task 6; design V10). Reads plugin modules in its own process so one that
+# crashes cannot take NereusSDR down. Links NereusCore only, like
+# nereus-audio-capture, and is found beside its parent the same way
+# (locatePluginScanHelper). Not in the nereusd component: phase 1 chooses
+# plugins only in the desktop app.
+# --------------------------------------------------------------------------
+if(NEREUS_ENABLE_PLUGINS)
+    add_executable(nereus-plugin-scan src/plugin_scan_main.cpp)
+    target_link_libraries(nereus-plugin-scan PRIVATE NereusCore)
+    add_dependencies(NereusSDR nereus-plugin-scan)
+    if(APPLE)
+        set_target_properties(nereus-plugin-scan PROPERTIES
+            BUILD_RPATH "@executable_path/../Frameworks")
+        add_custom_command(TARGET NereusSDR POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Helpers"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:nereus-plugin-scan>" "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Helpers/"
+            # Ad hoc, as the capture helper is signed below; before the
+            # bundle's own signature, which does not re-sign nested code.
+            COMMAND codesign --force --sign - "$<TARGET_BUNDLE_CONTENT_DIR:NereusSDR>/Helpers/nereus-plugin-scan"
+            COMMENT "Copying and signing nereus-plugin-scan in NereusSDR.app/Contents/Helpers"
+            VERBATIM)
+    elseif(WIN32)
+        # Found beside NereusSDR.exe; a no-op when both build there.
+        add_custom_command(TARGET NereusSDR POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE:nereus-plugin-scan>" "$<TARGET_FILE_DIR:NereusSDR>"
+            COMMENT "Copying nereus-plugin-scan.exe next to NereusSDR.exe")
+    endif()
+endif()
 if(APPLE)
     # The macOS POST_BUILD below copies this build-tree binary into
     # NereusSDR.app/Contents/Helpers, so its rpath must find the bundle's
@@ -3164,10 +3196,12 @@ function(nereus_apply_core_deps target)
         target_link_libraries(${target} PRIVATE vst3sdk_hosting)
         target_compile_definitions(${target} PUBLIC HAVE_PLUGIN_HOST)
         set(_nereus_vst3_sources
-            src/core/plugins/Vst3Plugin.cpp)
+            src/core/plugins/Vst3Plugin.cpp
+            src/core/plugins/PluginScan.cpp)
         target_sources(${target} PRIVATE
             src/core/plugins/PluginLog.cpp
             src/core/plugins/RxPluginSlot.cpp
+            src/core/plugins/PluginHost.cpp
             ${_nereus_vst3_sources})
         set_source_files_properties(${_nereus_vst3_sources} PROPERTIES
             COMPILE_DEFINITIONS "${VST3SDK_BUILD_DEFINE}"
@@ -3638,6 +3672,9 @@ add_executable(nereus-media-probe EXCLUDE_FROM_ALL
 target_link_libraries(nereus-media-probe PRIVATE NereusCore)
 nereus_apply_warnings(nereus-media-probe)
 nereus_apply_warnings(nereus-audio-capture)
+if(NEREUS_ENABLE_PLUGINS)
+    nereus_apply_warnings(nereus-plugin-scan)
+endif()
 
 # Digital-mode decode bench codec stage (R-R3-43, R-R3-23). Developer
 # measurement tool, kept out of routine builds and installs: runs audio files
@@ -4019,6 +4056,11 @@ elseif(UNIX)
     set_target_properties(nereus-audio-capture PROPERTIES
         INSTALL_RPATH "$ORIGIN/${NEREUS_BIN_TO_LIB}"
     )
+    if(NEREUS_ENABLE_PLUGINS)
+        set_target_properties(nereus-plugin-scan PROPERTIES
+            INSTALL_RPATH "$ORIGIN/${NEREUS_BIN_TO_LIB}"
+        )
+    endif()
 endif()
 
 install(TARGETS NereusSDR
@@ -4095,6 +4137,14 @@ install(FILES
 # and would ship a microphone helper the daemon cannot use.
 if(NOT APPLE)
     install(TARGETS nereus-audio-capture
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    )
+endif()
+
+# nereus-plugin-scan -- the receive plugin scan helper (plan Task 6), found
+# beside NereusSDR like the capture helper; default component only.
+if(NEREUS_ENABLE_PLUGINS AND NOT APPLE)
+    install(TARGETS nereus-plugin-scan
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     )
 endif()

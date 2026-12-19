@@ -3332,6 +3332,14 @@ if(NEREUS_ENABLE_PLUGINS)
     # Task 5 (A1, A2): the slot in RxChannel::processIq, after DFNR and MNR
     # and before the TCI tap, on two real WDSP channels.
     nereus_add_test(tst_rx_channel_plugin_insert EXTRA_LABELS core)
+    # Task 6 (A7): the scan helper and catalog: adelay is found, a module
+    # that crashes while read is reported and the scan goes on, and an
+    # unchanged module comes from the cache.
+    nereus_add_test(tst_plugin_scan)
+    add_dependencies(tst_plugin_scan adelay crash_on_load nereus-plugin-scan)
+    target_compile_definitions(tst_plugin_scan PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
 endif()
 
 # R-R3-49, Sub-epic C-1: DFNR is offered only while it can run. No model (or

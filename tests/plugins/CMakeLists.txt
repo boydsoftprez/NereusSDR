@@ -66,9 +66,15 @@ else()
     list(APPEND _vst3_plugin_sdk_sources ${_sdk}/public.sdk/source/main/linuxmain.cpp)
 endif()
 
-# nereus_test_vst3_module(<name> <sources...>): one fixture plugin module.
+# nereus_test_vst3_module(<name> [BARE] <sources...>): one fixture plugin
+# module. BARE leaves the SDK's plugin-side sources out.
 function(nereus_test_vst3_module name)
-    add_library(${name} MODULE ${ARGN} ${_vst3_plugin_sdk_sources})
+    cmake_parse_arguments(_m "BARE" "" "" ${ARGN})
+    if(_m_BARE)
+        add_library(${name} MODULE ${_m_UNPARSED_ARGUMENTS})
+    else()
+        add_library(${name} MODULE ${_m_UNPARSED_ARGUMENTS} ${_vst3_plugin_sdk_sources})
+    endif()
     target_include_directories(${name} PRIVATE
         ${_sdk} ${CMAKE_CURRENT_SOURCE_DIR}/fixtures)
     target_compile_definitions(${name} PRIVATE
@@ -111,3 +117,7 @@ nereus_test_vst3_module(adelay
     ${_sdk}/public.sdk/samples/vst/adelay/source/adelaycontroller.cpp
     ${_sdk}/public.sdk/samples/vst/adelay/source/adelayprocessor.cpp
     ${_sdk}/public.sdk/samples/vst/adelay/source/factory.cpp)
+
+# A module that aborts when entered (Task 6, A7).
+nereus_test_vst3_module(crash_on_load BARE
+    ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/crash_on_load.cpp)

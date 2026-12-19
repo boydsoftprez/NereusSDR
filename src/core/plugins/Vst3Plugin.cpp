@@ -345,7 +345,7 @@ std::unique_ptr<Vst3Plugin> Vst3Plugin::load(const QString& modulePath,
         if (info.category() != kVstAudioEffectClass) {
             continue;
         }
-        const QString id = QString::fromStdString(info.ID().toString(false)).toUpper();
+        const QString id = QString::fromStdString(info.ID().toString()).toUpper();
         if (classIdHex.isEmpty() || id == classIdHex.toUpper()) {
             chosen = info;
             found = true;
@@ -382,7 +382,7 @@ std::unique_ptr<Vst3Plugin> Vst3Plugin::load(const QString& modulePath,
     }
 
     impl->descriptor.identifier = identifierFor(
-        QString::fromStdString(chosen.ID().toString(false)));
+        QString::fromStdString(chosen.ID().toString()));
     impl->descriptor.name = QString::fromStdString(chosen.name());
     impl->descriptor.vendor = QString::fromStdString(chosen.vendor());
     impl->descriptor.format = QStringLiteral("VST3");
