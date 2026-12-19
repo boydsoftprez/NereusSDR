@@ -29,6 +29,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-19 - Match all own slice refs and base callsigns in chat.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-19 - Scope read and Clear to the displayed room and messages.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-18: clearMessages and the saved read point: a message read on
@@ -276,8 +278,8 @@ private:
     void leavePanel();
 
     QString myCallsign(const QJsonObject& room) const;
-    QString myRef(const QJsonObject& room) const;
-    bool mineMessage(const QJsonObject& room, const QJsonObject& message) const;
+    QStringList myRefs(const QJsonObject& room) const;
+    bool mineMessage(const QStringList& refs, const QJsonObject& message) const;
     bool names(const QJsonObject& message, const QString& callsign) const;
     bool tunedHere() const;
     bool live() const;
