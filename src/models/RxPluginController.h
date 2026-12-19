@@ -21,6 +21,7 @@
 
 #pragma once
 
+#include "core/NereusCoreExport.h"
 #include "core/plugins/AudioPlugin.h"
 
 #include <QObject>
@@ -35,7 +36,7 @@ namespace NereusSDR {
 class RxChannel;
 class SliceModel;
 
-class RxPluginController : public QObject {
+class NEREUS_CORE_EXPORT RxPluginController : public QObject {
     Q_OBJECT
 
 public:

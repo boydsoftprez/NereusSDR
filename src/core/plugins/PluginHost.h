@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include "core/NereusCoreExport.h"
 #include "core/plugins/AudioPlugin.h"
 
 #include <QCoreApplication>
@@ -40,7 +41,7 @@ namespace NereusSDR {
 //   Windows  <appDir>/nereus-plugin-scan.exe
 QString locatePluginScanHelper(const QString& applicationDir = QCoreApplication::applicationDirPath());
 
-class PluginCatalog : public QObject {
+class NEREUS_CORE_EXPORT PluginCatalog : public QObject {
     Q_OBJECT
 
 public:
