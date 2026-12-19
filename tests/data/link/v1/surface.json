@@ -11046,6 +11046,10 @@
             {
                 "key": "Roundtable/ChatWindowTextScale",
                 "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/ChatReadMarks",
+                "scope": "operatorLocal"
             }
         ],
         "operatorLocalKeys": [
