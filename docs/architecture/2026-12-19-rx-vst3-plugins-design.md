@@ -1,6 +1,8 @@
 # VST3 plugins on the receive chain
 
-Status: draft for review, 2026-12-19. Not approved; no code yet.
+Status: approved 2026-12-19 ("Approve, write plan"). Plan: [2026-12-19-rx-vst3-plugins-plan.md](2026-12-19-rx-vst3-plugins-plan.md). No code yet.
+Where the plan's "Corrections to the spec" table differs from this document, the table is right; the
+lines it names are amended here.
 
 Read at main `d1095bace`, Longpath `f1d5df643` (the plugin code below is also in the
 pinned `bb9f675c`), VST 3 public SDK `586dc5e` (vst3_public_sdk, 2026-08-11).
@@ -47,7 +49,7 @@ These are the calls I settled in this document without asking. Say the word and 
 | V7 | **Output that is not a number never reaches the speaker.** NaN or Inf from the plugin: that block is passed through unprocessed, the plugin is reset, and the count is logged. | Longpath's rule 3. A plugin is the only code in the chain we have not read. |
 | V8 | **Latency is shown, not compensated.** | Receive audio has nothing to line up with. TCI and VAX users get the same delay, and seeing the number is enough. |
 | V9 | **Scanning happens only when the plugin chooser opens,** never at startup. It searches the SDK's standard folders plus one extra folder of the operator's choosing (your `~/VST Plugins`). | Longpath's rule 1. Loading unknown code at every start is a crash risk for operators who never use plugins. |
-| V10 | **Scanning runs in a short-lived helper process** (`nereusd --scan-plugins` or a small helper), results cached in `AppSettings`. Plugins whose bundle has `moduleinfo.json` are read without loading their code. | A plugin that crashes while loading then breaks the scan, not the Core. |
+| V10 | **Scanning runs in a short-lived helper process** (`nereus-plugin-scan`, built and bundled like `nereus-audio-capture`), results cached in `AppSettings`. Plugins whose bundle has `moduleinfo.json` are read without loading their code. | A plugin that crashes while loading then breaks the scan, not the Core. |
 | V11 | **The plugin's own window opens as a separate native window,** never embedded in a Qt widget. Plain controls built from the plugin's parameter list are always there too. | Longpath's call, for the reason they give: embedding foreign views in Qt is where such projects fail. The plain controls are also what remote clients get. |
 | V12 | **A missing plugin is not an error.** A saved slot whose plugin is not installed on this Core stays empty and the audio passes untouched, with no startup warning. | Longpath's rule 2. Settings move between machines; plugins do not. |
 | V13 | **Longpath's interface is ported, adapted to stereo.** Their German comments stay word for word, as the porting rule requires, with an English line under each. | The interface is small and sound (section 5). The comment rule leaves no room to translate in place. |
@@ -224,7 +226,7 @@ empty list on Windows and Linux.
 
 * A fake `AudioPlugin` for the slot: publish and retire under a running DSP loop, NaN guard, overrun
   bypass, missing plugin, settings round trip.
-* A real VST3 in CI: the SDK's own `again` sample, built in the test tree, loaded on all three OSes.
+* A real VST3 in CI: the SDK's own `adelay` sample (no VSTGUI; `again` needs it), built in the test tree, loaded on all three OSes.
   It also serves as the Mac test plugin, since `Clear.vst3` is Windows only.
 * Scan helper: a folder with a plugin that crashes on load. The scan reports it and the Core lives.
 * Following the test rule, only these tests run while working.
@@ -241,5 +243,5 @@ empty list on Windows and Linux.
 * VST 3 SDK licence: [VST 3 License](https://steinbergmedia.github.io/vst3_dev_portal/pages/VST+3+Licensing/VST3+License),
   [VST 3.8.0 release notes](https://steinbergmedia.github.io/vst3_dev_portal/pages/Versions/Version+3.8.0.html).
 * SDK code: [steinbergmedia/vst3_public_sdk](https://github.com/steinbergmedia/vst3_public_sdk) at `586dc5e`
-  (`source/vst/hosting/`, `source/vst/moduleinfo/`, `samples/vst/again/`).
+  (`source/vst/hosting/`, `source/vst/moduleinfo/`, `samples/vst/adelay/`).
 * Longpath: [oe5sos/Longpath](https://github.com/oe5sos/Longpath) at `f1d5df643`.
