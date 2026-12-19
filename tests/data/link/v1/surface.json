@@ -223,7 +223,7 @@
         {
             "kind": "i64",
             "name": "stationTciVersion",
-            "value": 2
+            "value": 3
         },
         {
             "kind": "i64",
@@ -497,7 +497,7 @@
         {
             "kind": "i64",
             "name": "radeStatusVersion",
-            "value": 1
+            "value": 3
         },
         {
             "kind": "i64",
@@ -2425,6 +2425,34 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "rfkit.antenna"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "spotIndex",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "call",
+                    "optional": false
+                },
+                {
+                    "kind": "f64",
+                    "name": "hz",
+                    "optional": false
+                }
+            ],
+            "capability": "stationTciVersion",
+            "capabilityVersion": 3,
+            "minMinor": 11,
+            "verb": "notifyStationSpotClick"
         },
         {
             "arguments": [
@@ -9013,6 +9041,24 @@
                     "kind": "f64",
                     "name": "rxLevelerGainDb",
                     "ordinal": 162
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "radeVersionHint",
+                    "ordinal": 163
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "radeReceivePolicy",
+                    "ordinal": 164
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "radeDetectedMode",
+                    "ordinal": 165
                 }
             ]
         },
@@ -11045,6 +11091,10 @@
             },
             {
                 "key": "Roundtable/ChatWindowTextScale",
+                "scope": "operatorLocal"
+            },
+            {
+                "key": "Roundtable/ChatReadMarks",
                 "scope": "operatorLocal"
             }
         ],

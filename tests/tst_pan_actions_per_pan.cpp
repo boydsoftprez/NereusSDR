@@ -1122,6 +1122,42 @@ private slots:
         QVERIFY(registry->controllerForPan(QStringLiteral("pan-1")) == nullptr);
     }
 
+    void spotLoggerUsesClickedPanEvenWithAutoModeOff()
+    {
+        std::unique_ptr<MainWindow> window = openLocalWindow(QStringLiteral("2v"));
+        const QString pan = QStringLiteral("pan-1");
+        QTRY_VERIFY(sliceOnPan(window.get(), pan));
+        SliceModel* slice = sliceOnPan(window.get(), pan);
+        SpectrumWidget* sw = appletFor(window.get(), pan)->spectrumWidget();
+        SpotModel* spots = window->radioModel()->spotModel();
+        QSignalSpy clicks(spots, &SpotModel::spotClicked);
+        spots->applySpotStatus(17, {{QStringLiteral("callsign"), QStringLiteral("w1aw")},
+                                    {QStringLiteral("tx_freq"), QStringLiteral("7.025001")}});
+        SpectrumWidget::SpotMarker marker;
+        marker.index = 17;
+        marker.callsign = QStringLiteral("w1aw");
+        marker.freqMhz = 7.025001;
+        sw->setSpotMarkers({marker});
+        AppSettings::instance().setValue(QStringLiteral("SpotAutoSwitchMode"), QStringLiteral("False"));
+        sw->clickSpotForTest(0);
+        AppSettings::instance().remove(QStringLiteral("SpotAutoSwitchMode"));
+        QCOMPARE(clicks.size(), 1);
+        QCOMPARE(clicks.first().at(0).toInt(), slice->sliceIndex());
+        QCOMPARE(clicks.first().at(2).toString(), QStringLiteral("W1AW"));
+        QCOMPARE(clicks.first().at(3).toLongLong(), 7025001);
+        emit sw->frequencyClicked(7025001);
+        QCOMPARE(clicks.size(), 1);
+        slice->setLocked(true);
+        sw->setSpotMarkers({marker});
+        sw->clickSpotForTest(0);
+        slice->setLocked(false);
+        QCOMPARE(clicks.size(), 1);
+        sw->setMoxOverlay(true);
+        sw->clickSpotForTest(0);
+        sw->setMoxOverlay(false);
+        QCOMPARE(clicks.size(), 1);
+    }
+
     // A left-click on a spot: the widget tunes the pan's slice, and the
     // slice takes the spot's mode (AetherSDR's spot click), on that pan only.
     void spotClickSetsItsOwnPansSliceMode()
@@ -1226,7 +1262,10 @@ private slots:
         spot.mode.clear();
         spot.source = QStringLiteral("FreeDV");
         spot.rxFreqMhz = 7.177;
+        QCOMPARE(dspModeForSpot(spot), std::optional<DSPMode>(DSPMode::RADE_U));
+        spot.mode = QStringLiteral("LSB");
         QCOMPARE(dspModeForSpot(spot), std::optional<DSPMode>(DSPMode::RADE_L));
+        spot.mode.clear();
         spot.rxFreqMhz = 5.354;
         QCOMPARE(dspModeForSpot(spot), std::optional<DSPMode>(DSPMode::RADE_U));
     }

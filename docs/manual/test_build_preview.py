@@ -67,9 +67,9 @@ class RendererTest(unittest.TestCase):
             expected = {'manual/index.html'} | {
                 'manual/'+p.stem+'.html' for p in (ROOT / 'docs/manual').glob('[0-9][0-9]-*.md')
             } | {'guides/'+name+'.html' for name in (
-                'install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'upgrading-to-2026.12.1', 'contributing-with-ai', 'remote-access')} | {'roundtable/api.html'}
+                'install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'upgrading-to-2026.12.1', 'upgrading-to-2026.12.2', 'contributing-with-ai', 'remote-access')} | {'roundtable/api.html'}
             self.assertEqual(set(pages), expected)
-            self.assertEqual(len(pages), 34)
+            self.assertEqual(len(pages), 35)
             site = ROOT / 'website/public'
             sitemap = ET.parse(site / 'sitemap.xml')
             listed = [el.text for el in sitemap.iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]
@@ -77,7 +77,7 @@ class RendererTest(unittest.TestCase):
                 [url for url in listed if urlsplit(url).path.startswith(('/manual/', '/guides/', '/roundtable/'))],
                 ['https://nereussdr.com/' + ('manual/' if name == 'manual/index.html' else name)
                  for name in pages])
-            version = '2026.12.1'
+            version = '2026.12.2'
             current = f'/guides/upgrading-to-{version}.html'
             index = (output / 'manual/index.html').read_text()
             self.assertIn(f'This manual covers NereusSDR {version}.', index)
@@ -123,6 +123,10 @@ class RendererTest(unittest.TestCase):
             self.assertIn('/#download', upgrade.links)
             self.assertIn('/guides/install-core-sbc.html', upgrade.links)
             self.assertIn('/guides/tx-eq-cfc.html', upgrade.links)
+            latest = pages[current.lstrip('/')]
+            self.assertIn('/guides/upgrading-to-2026.12.1.html', latest.links)
+            self.assertIn('/manual/15-rade-freedv.html', latest.links)
+            self.assertIn('/guides/recordings-and-spectrum-recorder.html#record-a-message', latest.links)
             maintenance = pages['guides/upgrading-to-2026.12.1.html']
             self.assertIn('/guides/upgrading-to-2026.12.0.html', maintenance.links)
             self.assertIn('/guides/install-core-sbc.html', maintenance.links)
@@ -134,7 +138,7 @@ class RendererTest(unittest.TestCase):
             self.assertFalse((output / 'manual/site.css').exists())
             manifest_path = output / 'manual/source-map.json'
             manifest = json.loads(manifest_path.read_text())
-            self.assertEqual(len(manifest['pages']), 34)
+            self.assertEqual(len(manifest['pages']), 35)
             for kind in ('pages', 'images', 'downloads'):
                 for entry in manifest[kind]:
                     original = ROOT / entry['source']
@@ -199,7 +203,7 @@ class RendererTest(unittest.TestCase):
         (manual / '01-start.md').write_text('# Start\n\n## Start here\n\n[here](#start-here)\n')
         guides = root / 'docs/guides'
         guides.mkdir()
-        for name in ('install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'upgrading-to-2026.12.1', 'contributing-with-ai'):
+        for name in ('install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'upgrading-to-2026.12.1', 'upgrading-to-2026.12.2', 'contributing-with-ai'):
             (guides / (name + '.md')).write_text('# Guide\n\n## Settings\n\n[manual](../manual/01-start.md?view=full#start-here)\n[notes](../manual/authoring.md)\n[code](../../src/?raw=1#part)\n[external](https://example.com/test.md?q=1#part)\n![image](../manual/images/picture.png)\n')
         (root / 'rendezvous').mkdir()
         (root / 'rendezvous/README.md').write_text('# Remote\n')
@@ -270,7 +274,7 @@ class RendererTest(unittest.TestCase):
             result = render(RENDERER, Path(directory))
             self.assertEqual(result.returncode, 0, result.stderr)
             index = Path(directory) / 'index.html'
-            self.assertIn('User manual<br>NereusSDR 2026.12.1', index.read_text())
+            self.assertIn('User manual<br>NereusSDR 2026.12.2', index.read_text())
             self.assertEqual(Page(index.read_text()).styles, ['site.css', 'manual.css'])
             check = subprocess.run([sys.executable, str(ROOT / 'docs/manual/check_manual.py'),
                                     '--preview', directory], capture_output=True, text=True)

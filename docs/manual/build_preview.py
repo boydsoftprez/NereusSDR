@@ -6,7 +6,7 @@ import argparse, hashlib, html, json, re, shutil
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 root = Path(__file__).resolve().parents[2]
 source = Path(__file__).resolve().parent
-manual_version = '2026.12.1'
+manual_version = '2026.12.2'
 parser = argparse.ArgumentParser(description='Render the manual Markdown as static review pages.')
 parser.add_argument('--output', type=Path, help='Preview directory, or site root with --website.')
 parser.add_argument('--website', action='store_true', help='Render the manual and how-tos into the static site.')
@@ -33,7 +33,7 @@ manual_files = [source/'README.md'] + sorted(source.glob('[0-9][0-9]-*.md'))
 files = list(manual_files)
 routes = {p.resolve(): 'manual/'+('index.html' if p.name=='README.md' else p.stem+'.html') for p in manual_files}
 if args.website:
-    for name in ('install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'upgrading-to-2026.12.1', 'contributing-with-ai'):
+    for name in ('install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'upgrading-to-2026.12.1', 'upgrading-to-2026.12.2', 'contributing-with-ai'):
         guide = root/'docs/guides'/f'{name}.md'
         files.append(guide)
         routes[guide.resolve()] = f'guides/{name}.html'

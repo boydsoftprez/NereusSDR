@@ -201,10 +201,11 @@ USB and TCP assignments are saved separately.
 Choose the mode in the RX applet, open the flag's mode tab and select it
 there, or use the **Mode** menu. The current mode name is shown on the flag and
 changes the preset bank. The RX applet and the flag's mode list offer every
-mode except **SPEC**; only the **Mode** menu offers all 14, so choose **SPEC**
-there. When the experimental RADE2 modes are turned on (see
-[chapter 15](15-rade-freedv.md#turn-on-the-experimental-rade2-modes)), each
-list gains **RADE2-U** and **RADE2-L**, and the **Mode** menu offers 16.
+mode except **SPEC**. Choose **SPEC** from the **Mode** menu. Updated Cores
+offer 16 modes by default, including **RADE2-U** and **RADE2-L**. Older Cores
+or those with RADE2 disabled offer 14. On desktop, [RADE Auto](15-rade-freedv.md#listen-with-rade-auto-on-desktop)
+searches for the receive version and sideband at the current dial. Check
+**Transmit** in the RADE panel before replying.
 
 | Mode family | What to check in NereusSDR |
 | --- | --- |
@@ -216,7 +217,7 @@ list gains **RADE2-U** and **RADE2-L**, and the **Mode** menu offers 16.
 | **DRM** | A mode choice does not itself configure an external digital decoder or audio connection. |
 | **SPEC** | A receive/spectrum mode choice; it cannot be used for transmit. |
 | **RADE-U**, **RADE-L** | Correct sideband and RADE profile/status, using the digital-voice instructions. |
-| **RADE2-U**, **RADE2-L** | Experimental, and shown only after the Core turns them on. Same sideband and status checks as RADE-U and RADE-L; no callsign is decoded. |
+| **RADE2-U**, **RADE2-L** | Experimental, available by default on updated Cores. Same sideband and status checks as RADE-U and RADE-L; no callsign is decoded. |
 
 A mode label describes how the slice demodulates. It does not by itself
 select the transmitter, establish a software audio route or connect a
@@ -355,7 +356,10 @@ another. Hardware setup and antenna routing are covered separately.
 ## Select noise treatment by the problem
 
 Open the flag's **DSP** tab. The NR bank selects one noise-reduction method;
-NB/NB2, SNB and the automatic notch are separate controls.
+NB/NB2, SNB and the automatic notch are separate controls. When you
+restore a slice, the **ANF** button follows its saved setting. In
+[RADE](15-rade-freedv.md#receive-processing), the Core bypasses ANF,
+SNB and noise reduction on that slice until you leave the mode.
 
 | Control | Implemented purpose and access |
 | --- | --- |

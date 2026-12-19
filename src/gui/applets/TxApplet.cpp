@@ -12,6 +12,7 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-16 - VOICE in each keying row (recording plan Task 12): a
 //                 VoiceButton per row on the model's recordings access,
 //                 gated with TUNE and MOX, with Take transmit in its box.
@@ -567,6 +568,21 @@ TxApplet::TxApplet(RadioModel* model, QWidget* parent)
         setTransmitChainSettingsPermitted(false);
         setTxProfilePermitted(false);
         setTxProcessingPermitted(false);
+    }
+}
+
+void TxApplet::setCompactDock(bool compact)
+{
+    // Each section owns its internal row gaps. Copies in other containers
+    // have their own spacing and should not follow this panel.
+    const int gap = compact ? 1 : txRowSpacing();
+    QLayout* column = m_micSourceBadge->parentWidget()->layout();
+    column->setSpacing(gap);
+    for (int i = 0; i < column->count(); ++i) {
+        QWidget* section = column->itemAt(i)->widget();
+        if (section && section->layout()) {
+            section->layout()->setSpacing(gap);
+        }
     }
 }
 

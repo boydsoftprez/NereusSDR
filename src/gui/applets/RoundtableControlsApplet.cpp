@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Show the room status beside the pinned Live desk controls.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-25: Created. Brian Sutton (W4KZO), AI-assisted via xAI Grok.
 //   2026-11-25: Roundtable, Start/Stop and Hide your status share one line,
 //               with a gap between the button and the checkbox. Brian Sutton
@@ -84,9 +86,9 @@ void RoundtableControlsApplet::build()
     layout->setSpacing(8);
     outer->addLayout(layout);
 
-    auto* name = new QLabel(QStringLiteral("Roundtable"), this);
-    name->setObjectName(QStringLiteral("roundtableControlsLabel"));
-    layout->addWidget(name);
+    m_status = new QLabel(this);
+    m_status->setObjectName(QStringLiteral("roundtableControlsLabel"));
+    layout->addWidget(m_status);
 
     m_start = new QPushButton(QStringLiteral("Start"), this);
     m_start->setObjectName(QStringLiteral("roundtableControlsStartBtn"));
@@ -103,7 +105,8 @@ void RoundtableControlsApplet::build()
     layout->addWidget(m_start);
 
     // Wider than the row spacing, so Stop and Hide your status read as two controls.
-    layout->addSpacing(28);
+    m_controlGap = new QSpacerItem(28, 0, QSizePolicy::Fixed);
+    layout->addSpacerItem(m_controlGap);
 
     m_hide = new QCheckBox(QStringLiteral("Hide your status"), this);
     m_hide->setObjectName(QStringLiteral("roundtableControlsHideChk"));
@@ -114,7 +117,8 @@ void RoundtableControlsApplet::build()
         }
     });
     layout->addWidget(m_hide);
-    layout->addStretch(1);
+    m_trailingGap = new QSpacerItem(0, 0, QSizePolicy::Expanding);
+    layout->addSpacerItem(m_trailingGap);
 
     // Why Roundtable did not start, or why a hide was refused, as Spot
     // Hub's Roundtable status says it. Hidden while there is nothing to say.
@@ -160,8 +164,34 @@ bool RoundtableControlsApplet::running() const
     return m_roundtable && m_roundtable->linkState() != RoundtableModel::LinkState::Off;
 }
 
+void RoundtableControlsApplet::setCompactDock(bool compact)
+{
+    m_compactDock = compact;
+    m_controlGap->changeSize(compact ? 0 : 28, 0, compact ? QSizePolicy::Expanding : QSizePolicy::Fixed);
+    m_trailingGap->changeSize(0, 0, compact ? QSizePolicy::Fixed : QSizePolicy::Expanding);
+    layout()->invalidate();
+    refresh();
+}
+
 void RoundtableControlsApplet::refresh()
 {
+    using Link = RoundtableModel::LinkState;
+    const Link state = m_roundtable ? m_roundtable->linkState() : Link::Off;
+    QString text = QStringLiteral("Roundtable");
+    if (m_compactDock) {
+        switch (state) {
+        case Link::Live: text = QStringLiteral("●  Live"); break;
+        case Link::Hidden: text = QStringLiteral("Hidden"); break;
+        case Link::Off: text = QStringLiteral("Off"); break;
+        case Link::Connecting: text = QStringLiteral("Joining"); break;
+        case Link::Reconnecting: text = QStringLiteral("Retrying"); break;
+        case Link::Offline: text = QStringLiteral("Offline"); break;
+        }
+    }
+    m_status->setText(text);
+    m_status->setStyleSheet(m_compactDock && state == Link::Live
+        ? QStringLiteral("color: %1;").arg(WorkspacePreview::statusColourName(Style::kGreenText, "ok"))
+        : QString());
     const bool on = running();
     m_start->setText(on ? QStringLiteral("Stop") : QStringLiteral("Start"));
     m_start->setAccessibleName(on ? QStringLiteral("Stop Roundtable")

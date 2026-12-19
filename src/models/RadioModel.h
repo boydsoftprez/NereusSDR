@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Expose the active response tap count to the mini graph.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Publish the display route with its diversity pair.
@@ -1483,6 +1485,8 @@ public:
     Role role() const { return m_role; }
     /// Local: immutable process opt-in. Remote: explicit current Core catalogue.
     bool radeV2Enabled() const;
+    bool radeAutoAvailable() const;
+    void setStationRadeAutoEnabled(bool enabled);
     void setStationRadeV2Enabled(bool enabled);
 
     void setReceiveOnlyStationPolicy(bool receiveOnly);
@@ -7560,6 +7564,7 @@ private:
     // FreeDV Reporter uses, on the TX-bound slice's RADE channel and arms
     // the TX worker's drained notice. False (no tail) otherwise.
     bool startRadeEndOfOverTail();
+    bool queueRadeEndOfOver();
     // Fix wave (RADE EOO): after the EOO's samples leave the channel (now,
     // or once the decoder releases the codec): flush the 24 -> 48 kHz
     // stage and arm the TX worker's drained notice.
@@ -9268,6 +9273,7 @@ private:
     // detachStation() above.
     NereusSDR::IStationLink* m_station{nullptr};
     bool m_stationRadeV2Enabled{false};
+    bool m_stationRadeAutoEnabled{false};
     // iPhone app plan Task 78.
     bool m_stationMayCloseLastSlice{false};
     QPointer<QObject> m_stationDevices;

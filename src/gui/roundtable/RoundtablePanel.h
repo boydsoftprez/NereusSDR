@@ -29,6 +29,15 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-19 - Match all own slice refs and base callsigns in chat.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-19 - Scope read and Clear to the displayed room and messages.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-18: clearMessages and the saved read point: a message read on
+//               this computer is not new again after a restart, and Clear
+//               hides the room's messages so far on this computer only
+//               (RoundtableReadMarks). Brian Sutton (W4KZO), AI-assisted via
+//               Claude Code / Opus 5.5.
 //   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Pin the active turn above the auto-fitted dock history.
@@ -160,6 +169,9 @@ public:
     bool isChatDetached() const { return m_chatDetached; }
     void markMessagesSeen();
     bool messagesUnread() const { return m_messagesUnread; }
+    /// Hides the shown room's messages so far, on this computer only (the
+    /// server and every other station keep them), and reads them.
+    void clearMessages();
     /// In its own window: no pop-out arrow, and Escape asks the window to
     /// step back (stepBackRequested) instead of leaving the panel.
     void setPopped(bool popped);
@@ -241,6 +253,10 @@ private:
     void updateFooter();
     void updatePills();
     void checkOnScreen();
+    // Moves the room's saved read point up past every message read so far.
+    void saveReadPoint();
+    void captureClearRange();
+    void clearCapturedMessages();
     void placeMessages();
     void updateMessagesButton();
     void updateBoxHeight();
@@ -262,8 +278,8 @@ private:
     void leavePanel();
 
     QString myCallsign(const QJsonObject& room) const;
-    QString myRef(const QJsonObject& room) const;
-    bool mineMessage(const QJsonObject& room, const QJsonObject& message) const;
+    QStringList myRefs(const QJsonObject& room) const;
+    bool mineMessage(const QStringList& refs, const QJsonObject& message) const;
     bool names(const QJsonObject& message, const QString& callsign) const;
     bool tunedHere() const;
     bool live() const;
@@ -297,9 +313,8 @@ private:
     // Buttons in a message row (Show, Unmute, ⋯) at textScale().
     QString textFontRule() const;
 
-    // Per room: the message ids already in view when the room first
-    // showed, the ones that arrived since (blue edge, "new"), and when each
-    // marked one came on screen.
+    // IDs in this room's snapshot only. History carried over while tuning
+    // must never advance another frequency's read or cleared mark.
     QSet<qint64> m_known;
     QSet<qint64> m_new;
     QSet<qint64> m_everOnScreen;
@@ -366,6 +381,8 @@ private:
     QWidget* m_msgColumn = nullptr;
     QScrollArea* m_msgScroll = nullptr;
     QWidget* m_footer = nullptr;
+    QHBoxLayout* m_boxRow = nullptr;
+    QHBoxLayout* m_hintRow = nullptr;
     QPushButton* m_mentionPill = nullptr;
     QPushButton* m_newPill = nullptr;
     QWidget* m_notSent = nullptr;
@@ -393,6 +410,13 @@ private:
     QPointer<QLabel> m_historyStatus;
     QPointer<QLabel> m_messagesCap;
     QPointer<QLabel> m_messagesTally;
+    QPointer<QPushButton> m_messagesClear;
+    QString m_clearRoom;
+    qint64 m_clearThrough = 0;
+    QSet<qint64> m_clearDisplayed;
+    // The shown room's cleared mark (RoundtableReadMarks), as the last
+    // rebuild read it: messages through it are hidden.
+    qint64 m_clearedThrough = 0;
     QPointer<QLabel> m_noMessages;
     QHash<qint64, KeptRow> m_keptMessageRows;
     // The band list as the panel shows it: which rooms, and how many are in

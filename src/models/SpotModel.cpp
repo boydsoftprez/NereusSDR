@@ -53,6 +53,7 @@
 #include <QDateTime>
 #include <QTimeZone>
 #include <cmath>
+#include <limits>
 
 namespace NereusSDR {
 
@@ -72,6 +73,32 @@ SpotModel::SpotModel(QObject* parent)
         expireOlderThan(QDateTime::currentMSecsSinceEpoch());
     });
     m_expireTimer.start();
+}
+
+// A menu can outlive a spot or a refresh of the same index. Use the same
+// heard-on frequency and whole hertz as SpotSourceHost::spotRecordFields.
+bool SpotModel::reportClick(int sliceId, int index, const QString& call, double hz)
+{
+    const auto it = m_spots.constFind(index);
+    if (sliceId < 0 || it == m_spots.cend() || it->source == QStringLiteral("Memory")
+        || !std::isfinite(hz) || hz < 0.5 || hz >= static_cast<double>(std::numeric_limits<qint64>::max())) {
+        return false;
+    }
+    const double mhz = it->rxFreqMhz > 0.0 ? it->rxFreqMhz : it->txFreqMhz;
+    const qint64 wholeHz = std::llround(hz);
+    const QString station = it->callsign.trimmed().toUpper();
+    if (station.isEmpty() || station != call.trimmed().toUpper()
+        || std::round(mhz * 1.0e6) != static_cast<double>(wholeHz)) {
+        return false;
+    }
+    // Cluster data is external. One call must stay one TCI field.
+    for (const QChar ch : station) {
+        if (!ch.isLetterOrNumber() && ch != u'/' && ch != u'-') {
+            return false;
+        }
+    }
+    emit spotClicked(sliceId, index, station, wholeHz);
+    return true;
 }
 
 // From AetherSDR src/models/SpotModel.cpp:6-52 [@0cd4559]

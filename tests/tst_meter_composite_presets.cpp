@@ -1,5 +1,14 @@
 // no-port-check: Independent numeric oracles and real native rendering fixtures.
 // Modification history (NereusSDR):
+//   2026-12-16 - Anchor the ANAN S reading while the over-S9 suffix changes.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-16 - ANAN insets, RX and TX modes, peak hold and face choices.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-13 - Check intermediate dial positions and preserve sampled readings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-13 - Check the black alloy cross dial. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-26 - A new clock face's time is its largest text (Thetis's
 //                 renderClock proportions). J.J. Boyd (KG4VCF), AI-assisted
 //                 via Anthropic Claude Code.
@@ -178,6 +187,265 @@ private:
     }
 
 private slots:
+    void ananSignalInsetStaysPutAcrossS9()
+    {
+        for (const bool classic : {true, false}) {
+            for (const QSize size : {QSize(360, 165), QSize(720, 330)}) {
+                QPointF anchor;
+                QPointF plusAnchor;
+                int pixels = 0;
+                for (const int level : {-127, -85, -73, -68, -53, -13, -73}) {
+                    AnanMultiMeterItem face;
+                    QVERIFY(face.applyConfiguration({{"classicDial", classic}, {"showReadout", false},
+                                                     {"showTitle", false}, {"bindingId", MeterBinding::SignalMaxBin},
+                                                     {"channels", settledChannels(face, false)}}));
+                    face.pushBindingValue(face.bindingId(), level);
+                    face.advanceMeter(0);
+                    TextPaintDevice device(size, 1);
+                    {
+                        QPainter painter(&device);
+                        face.paintForLayer(painter, size.width(), size.height(), MeterItem::Layer::OverlayDynamic);
+                    }
+                    const QString capture = qEnvironmentVariable("NEREUS_METER_CAPTURE_DIR");
+                    if (!capture.isEmpty() && size.width() == 720 && classic) {
+                        QVERIFY(rendered(face, size).save(capture + QString("/anan-level%1.png").arg(level)));
+                    }
+                    QString reading;
+                    for (const auto& text : device.texts()) {
+                        if (text.value.startsWith('S')) {
+                            if (!pixels) {
+                                anchor = text.bounds.topLeft();
+                                pixels = text.pixels;
+                            }
+                            QCOMPARE(text.bounds.topLeft(), anchor);
+                            QCOMPARE(text.pixels, pixels);
+                            reading += text.value;
+                        } else if (text.value.startsWith('+')) {
+                            if (plusAnchor.isNull()) { plusAnchor = text.bounds.topLeft(); }
+                            QCOMPARE(text.bounds.topLeft(), plusAnchor);
+                            reading += text.value;
+                        }
+                    }
+                    QCOMPARE(reading, CompositePresetItem::formatSignalReading(level, MeterItem::MeterUnit::S, false, false));
+                }
+            }
+        }
+    }
+
+    void ananInsetThemesAndCompactSizes()
+    {
+        AnanMultiMeterItem face;
+        const QString directory = qEnvironmentVariable("NEREUS_METER_CAPTURE_DIR");
+        for (int theme : {-2, -1, 0, 1, 2, 3, 4, 5}) {
+            QVERIFY(face.applyConfiguration({{"channels", settledChannels(face, false)},
+                                             {"dialTheme", theme}, {"classicDial", false},
+                                             {"showReadout", false}, {"showTitle", false},
+                                             {"bindingId", MeterBinding::SignalMaxBin}}));
+            face.pushBindingValue(face.bindingId(), -53);
+            face.pushHardwareVoltage(0, 13.3);
+            face.advanceMeter(0);
+            for (QSize size : {QSize(360, 165), QSize(720, 330)}) {
+                TextPaintDevice device(size, 1);
+                {
+                    QPainter painter(&device);
+                    face.paintForLayer(painter, size.width(), size.height(), MeterItem::Layer::OverlayDynamic);
+                }
+                QStringList labels;
+                for (const auto& text : device.texts()) {
+                    labels << text.value;
+                    QVERIFY(QRectF(QPointF(0, 0), size).contains(text.bounds));
+                    for (const auto& previous : device.texts()) {
+                        if (&previous == &text) { break; }
+                        QVERIFY(!previous.bounds.intersects(text.bounds));
+                    }
+                }
+                QVERIFY2(labels.contains("Max Bin"), qPrintable(labels.join(", ")));
+                QVERIFY2(labels.contains("-53 dBm"), qPrintable(labels.join(", ")));
+                QVERIFY(labels.join("").contains("S9+20"));
+                if (!directory.isEmpty()) {
+                    QVERIFY(rendered(face, size).save(directory + QString("/anan-theme-%1-%2.png").arg(theme).arg(size.width())));
+                }
+            }
+        }
+        QVERIFY(face.applyConfiguration({{"showInsets", false}}));
+        face.pushBindingValue(face.bindingId(), -53);
+        face.advanceMeter(0);
+        TextPaintDevice device(QSize(720,330), 1);
+        QPainter painter(&device);
+        face.paintForLayer(painter, 720, 330, MeterItem::Layer::OverlayDynamic);
+        painter.end();
+        QVERIFY(device.texts().isEmpty());
+    }
+
+    void ananPeakModesAndReset()
+    {
+        for (int rate : {5, 10, 20}) {
+            AnanMultiMeterItem face;
+            auto channels = settledChannels(face, false);
+            auto rx = channels.first().toObject();
+            rx["bindingId"] = MeterBinding::SignalPeak;
+            channels[0] = rx;
+            QVERIFY(face.applyConfiguration({{"channels", channels}, {"signalPeak", true},
+                                            {"rxPeakHold", true}, {"peakDecay", rate}}));
+            face.pushBindingValue(MeterBinding::SignalPeak, -53);
+            face.advanceMeter(0);
+            face.pushBindingValue(MeterBinding::SignalPeak, -95);
+            face.advanceMeter(500);
+            QCOMPARE(face.channelValue(0), -95.);
+            QCOMPARE(face.displayedNeedleValue(0), -58.);
+            QCOMPARE(face.ananHeldPeak().value_or(0), -53.);
+            face.advanceMeter(1500);
+            QCOMPARE(face.ananHeldPeak().value_or(0), -53. - rate * .5);
+            face.resetAnanPeak();
+            QVERIFY(!face.ananHeldPeak());
+            face.advanceMeter(1550);
+            QCOMPARE(face.displayedNeedleValue(0), -95.);
+            face.setBindingUnavailable(MeterBinding::SignalPeak, "stale");
+            QVERIFY(!face.ananHeldPeak());
+        }
+    }
+
+    void ananAnimatedPeakTracksInset()
+    {
+        AnanMultiMeterItem face;
+        QVERIFY(face.applyConfiguration({{"bindingId", MeterBinding::SignalPeak},
+                                         {"signalPeak", true}, {"channels", settledChannels(face, false)}}));
+        QSignalSpy motion(&face, &CompositePresetItem::needleMoved);
+        face.pushBindingValue(MeterBinding::SignalPeak, -53);
+        face.advanceMeter(0);
+        face.pushBindingValue(MeterBinding::SignalPeak, -95);
+        face.advanceMeter(500);
+        QTRY_VERIFY_WITH_TIMEOUT(!motion.isEmpty(), 1000);
+        QTRY_COMPARE_WITH_TIMEOUT(face.displayedNeedleValue(0), -58., 1000);
+        face.resetAnanPeak();
+        face.advanceMeter(600);
+        QCOMPARE(face.displayedNeedleValue(0), -95.);
+    }
+
+    void ananTxInsetSources()
+    {
+        AnanMultiMeterItem face;
+        const auto labels = [&] {
+            TextPaintDevice device(QSize(720, 330), 1);
+            QPainter painter(&device);
+            face.paintForLayer(painter, 720, 330, MeterItem::Layer::OverlayDynamic);
+            painter.end();
+            QStringList lines;
+            for (const auto& text : device.texts()) { lines << text.value; }
+            return lines;
+        };
+        const QMap<int, QString> readings{
+            {MeterBinding::TxPower, "13 W"}, {MeterBinding::TxSwr, "13.3"},
+            {MeterBinding::TxMic, "13 dB"}, {MeterBinding::TxComp, "13 dB"},
+            {MeterBinding::TxAlcGain, "13 dB"}, {MeterBinding::TxAlcGroup, "13 dB"},
+            {MeterBinding::HwVolts, "13.3 V"}, {MeterBinding::HwAmps, "13.3 A"}};
+        for (auto it = readings.cbegin(); it != readings.cend(); ++it) {
+            QVERIFY(face.applyConfiguration({{"classicDial", true}, {"showReadout", false},
+                                            {"showTitle", false}, {"txInset", it.key()}}));
+            QVERIFY(face.readingBindings().contains(it.key()));
+            face.resetForTxTransition(true);
+            if (it.key() == MeterBinding::HwVolts) {
+                face.pushHardwareVoltage(0, 13.3);
+                QVERIFY(labels().contains("PSU"));
+            } else {
+                face.pushBindingValue(it.key(), 13.3);
+            }
+            face.advanceMeter(0);
+            QVERIFY(labels().contains("TX"));
+            QVERIFY2(labels().contains(it.value()), qPrintable(labels().join(", ")));
+            const auto directory = qEnvironmentVariable("NEREUS_METER_CAPTURE_DIR");
+            if (!directory.isEmpty() && it.key() == MeterBinding::TxPower) {
+                QVERIFY(rendered(face, QSize(720, 330)).save(directory + "/anan-tx.png"));
+            }
+            face.setBindingUnavailable(it.key(), "offline");
+            QVERIFY(!labels().contains(it.value()));
+            face.resetForTxTransition(false);
+            QVERIFY(!labels().contains("TX"));
+        }
+        QVERIFY(!face.applyConfiguration({{"txInset", -1}}));
+        QVERIFY(!face.applyConfiguration({{"dialTheme", 100}}));
+        QVERIFY(!face.applyConfiguration({{"peakDecay", 1}}));
+    }
+
+    void ananSignalOverlayFollowsTheNeedle()
+    {
+        const QString directory = qEnvironmentVariable("NEREUS_METER_CAPTURE_DIR");
+        for (bool classic : {true, false}) {
+            for (bool dark : {true, false}) {
+                AnanMultiMeterItem face;
+                QVERIFY(face.applyConfiguration({{"classicDial", classic}, {"darkMode", dark},
+                                                 {"showReadout", false}, {"showTitle", false},
+                                                 {"channels", settledChannels(face, false)}}));
+                const QSize size(720, 330);
+                QVERIFY(face.applyConfiguration({{"bindingId", MeterBinding::SignalMaxBin}}));
+                auto labels = [&] {
+                    TextPaintDevice device(size, 1);
+                    QPainter painter(&device);
+                    face.paintForLayer(painter, size.width(), size.height(), MeterItem::Layer::OverlayDynamic);
+                    painter.end();
+                    QStringList result;
+                    for (const auto& text : device.texts()) { result << text.value; }
+                    return result;
+                };
+                QVERIFY(!labels().contains(QStringLiteral("S9")));
+                face.pushHardwareVoltage(0.0, 13.3);
+                face.pushBindingValue(face.bindingId(), -53);
+                face.advanceMeter(0);
+                QVERIFY(labels().contains(QStringLiteral("S9")));
+                QVERIFY(labels().contains(QStringLiteral("+20")));
+                QVERIFY(labels().contains(QStringLiteral("Max Bin")));
+                QVERIFY(labels().contains(QStringLiteral("-53 dBm")));
+                if (!directory.isEmpty()) {
+                    const QString file = QStringLiteral("/anan-s9-%1-%2.png").arg(classic).arg(dark);
+                    QVERIFY(rendered(face, size).save(directory + file));
+                }
+                face.pushBindingValue(face.bindingId(), -85);
+                face.advanceMeter(1000);
+                QVERIFY(labels().contains(QStringLiteral("S7")));
+                QVERIFY(!labels().contains(QStringLiteral("+20")));
+                face.resetForTxTransition(true);
+                QVERIFY(!labels().contains(QStringLiteral("S7")));
+            }
+        }
+    }
+
+    void ananSupplyLabelFollowsTheSensorOnBothFaces()
+    {
+        const QString directory = qEnvironmentVariable("NEREUS_METER_CAPTURE_DIR");
+        for (bool classic : {false, true}) {
+            for (bool readout : {false, true}) {
+                AnanMultiMeterItem face;
+                QVERIFY(face.applyConfiguration({{"classicDial", classic}, {"showReadout", readout},
+                                                {"channels", settledChannels(face, false)}}));
+                const QString saved = face.serialize();
+                const QSize size(720, readout ? 520 : 350);
+                auto countPsu = [&] {
+                    TextPaintDevice device(size, 1);
+                    paintBoth(face, device, size);
+                    int count = 0;
+                    for (const auto& text : device.texts()) {
+                        if (text.value == QStringLiteral("PSU")) { ++count; }
+                    }
+                    return count;
+                };
+                face.pushHardwareVoltage(0.0, 13.3);
+                face.advanceMeter(0);
+                QCOMPARE(face.channelValue(1), 13.3);
+                QCOMPARE(countPsu(), readout ? 2 : 1);
+                QCOMPARE(face.serialize(), saved);
+                if (!directory.isEmpty()) {
+                    const QString file = QStringLiteral("/g2e-psu-%1-%2.png").arg(classic).arg(readout);
+                    QVERIFY(rendered(face, size).save(directory + file));
+                }
+                face.pushHardwareVoltage(13.8, std::nullopt);
+                face.advanceMeter(1000);
+                QCOMPARE(countPsu(), 0);
+                QCOMPARE(face.channelValue(1), 13.8);
+                QCOMPARE(face.serialize(), saved);
+            }
+        }
+    }
+
     void ananIdleNeedlesRemainParkedWithoutMeasurements() {
         using Support=MeterItem::BindingSupport;
         // Independently recorded approved starting anchors, in source1855×848
@@ -221,7 +489,7 @@ private slots:
                             }
                             for(const auto& text:device.texts()) {
                                 if(text.value.startsWith("Peak ")) { QCOMPARE(text.value,QString("Peak --")); }
-                                else if(!QStringList{"Signal","Volts","Amps","Power","SWR","Compression","ALC group"}.contains(text.value)) { QVERIFY(text.value.startsWith("--")); }
+                                else if(!QStringList{"Signal","Volts","Amps","Power","SWR","Compression","ALC group","Sig Avg","TX"}.contains(text.value)) { QVERIFY(text.value.startsWith("--")); }
                             }
                         }
                     }
@@ -432,7 +700,7 @@ private slots:
             auto c=channels[i].toObject(); c["onlyWhenRx"]=false; c["onlyWhenTx"]=false;
             c["attack"]=1; c["decay"]=1; c["showHistory"]=false; channels[i]=c;
         }
-        QVERIFY(face.applyConfiguration({{"channels",channels},{"displayGroup",0},{"showPeakValue",true}}));
+        QVERIFY(face.applyConfiguration({{"showInsets",false},{"channels",channels},{"displayGroup",0},{"showPeakValue",true}}));
         for(int binding:face.readingBindings()) { face.setBindingSupport(binding,MeterItem::BindingSupport::Supported); }
         face.pushBindingValue(1,-85); face.pushBindingValue(200,13.8); face.pushBindingValue(201,8);
         face.pushBindingValue(100,70); face.pushBindingValue(102,1.6); face.pushBindingValue(109,20); face.pushBindingValue(110,0); face.advanceMeter(0);
@@ -490,7 +758,7 @@ private slots:
             auto c=channels[i].toObject(); c["onlyWhenRx"]=false; c["onlyWhenTx"]=false;
             c["attack"]=1; c["decay"]=1; c["showHistory"]=false; channels[i]=c;
         }
-        QVERIFY(face.applyConfiguration({{"channels",channels},{"displayGroup",0},{"showPeakValue",true}}));
+        QVERIFY(face.applyConfiguration({{"showInsets",false},{"channels",channels},{"displayGroup",0},{"showPeakValue",true}}));
         for(int binding:face.readingBindings()) { face.setBindingSupport(binding,MeterItem::BindingSupport::Supported); }
         int ordinary=0,larger=0;
         for(int pixels:{18,36}) {
@@ -633,8 +901,60 @@ private slots:
         }
         QCOMPARE(face.serialize(),saved);
     }
+    void directAnanNeedlesTrackSample()
+    {
+        MeterWidget meter;
+        auto* face = new AnanMultiMeterItem(&meter);
+        meter.addItem(face);
+        QVERIFY(face->applyConfiguration({{"smoothNeedles", false}}));
+        face->pushBindingValue(face->bindingId(), -110);
+        face->advanceMeter(0);
+        const double start = face->channelValue(0);
+        face->pushBindingValue(face->bindingId(), -50);
+        face->advanceMeter(120);
+        QVERIFY(start < face->channelValue(0));
+        QCOMPARE(face->displayedNeedleValue(0), face->channelValue(0));
+        QVERIFY(!face->applyConfiguration({{"smoothNeedles", "invalid"}}));
+    }
+    void ananPointerMovesBetweenSamples()
+    {
+        MeterWidget meter;
+        auto* face = new AnanMultiMeterItem(&meter);
+        meter.addItem(face);
+        const QString saved = face->serialize();
+        face->pushBindingValue(face->bindingId(), -110);
+        face->advanceMeter(0);
+        const double first = face->channelValue(0);
+        QCOMPARE(face->displayedNeedleValue(0), first);
+        QVector<double> positions;
+        const auto observer = connect(face, &CompositePresetItem::needleMoved, &meter, [&] {
+            positions.append(face->displayedNeedleValue(0));
+        });
+        QVERIFY(observer);
+        face->pushBindingValue(face->bindingId(), -50);
+        face->advanceMeter(120);
+        const double target = face->channelValue(0);
+        const double peak = face->channelPeak(0);
+        QVERIFY(first < target);
+        QCOMPARE(face->displayedNeedleValue(0), first);
+        QTRY_COMPARE(face->displayedNeedleValue(0), target);
+        QVERIFY(positions.size() >= 2);
+        QVERIFY(positions.first() > first && positions.first() < target);
+        QVERIFY(std::is_sorted(positions.cbegin(), positions.cend()));
+        QCOMPARE(face->channelValue(0), target);
+        QCOMPARE(face->channelPeak(0), peak);
+        face->pushBindingValue(face->bindingId(), -115);
+        face->advanceMeter(240);
+        QVERIFY(face->channelValue(0) < target);
+        face->resetForTxTransition(true);
+        QVERIFY(!face->channelHasReading(0));
+        QCOMPARE(face->displayedNeedleValue(0), face->channelValue(0));
+        face->resetForTxTransition(false);
+        QCOMPARE(face->serialize(), saved);
+    }
     void ananReadoutGeometryReservesOnlyPaintedRows() {
         AnanMultiMeterItem face;
+        QVERIFY(face.applyConfiguration({{"showInsets", false}}));
         const QString saved=face.serialize();
         for(const QSize size:{QSize(360,300),QSize(520,300),QSize(720,300)}) {
             TextPaintDevice device(size,1);
@@ -692,6 +1012,10 @@ private slots:
             const QRectF box=face.ananGroupControlRect(size.width(),size.height()); QVERIFY(QRectF(QPointF(),size).contains(box));
             QMouseEvent outside(QEvent::MouseButtonPress,box.topLeft()-QPointF(1,1),box.topLeft()-QPointF(1,1),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
             QVERIFY(!face.handleMousePress(&outside,size.width(),size.height())); QCOMPARE(face.configuration()["displayGroup"].toInt(),1);
+            QMouseEvent right(QEvent::MouseButtonPress, box.center(), box.center(), Qt::RightButton,
+                              Qt::RightButton, Qt::NoModifier);
+            QVERIFY(!face.handleMousePress(&right, size.width(), size.height()));
+            QCOMPARE(face.configuration()["displayGroup"].toInt(), 1);
             QMouseEvent inside(QEvent::MouseButtonPress,box.topLeft()+QPointF(1,1),box.topLeft()+QPointF(1,1),Qt::LeftButton,Qt::LeftButton,Qt::NoModifier);
             QVERIFY(face.handleMousePress(&inside,size.width(),size.height())); QCOMPARE(face.configuration()["displayGroup"].toInt(),2);
             face.setPreviewInert(true); QVERIFY(!face.handleMousePress(&inside,size.width(),size.height())); QCOMPARE(face.configuration()["displayGroup"].toInt(),2);
@@ -1087,6 +1411,137 @@ private slots:
         face.setBindingId(MeterBinding::SignalAvg);
         QVERIFY(face.calibratedPoint(0,-90)!=baseline);
     }
+    void classicWattTicksUsePlainNumbersAtAmplifierScale()
+    {
+        AnanMultiMeterItem anan;
+        CrossNeedleItem cross;
+        for (auto* face : QList<CompositePresetItem*>{&anan, &cross}) {
+            face->applyNewItemDefaults();
+            face->setRect(0, 0, 1, 1);
+            face->setPowerScale(100);
+            face->setPowerScale(1500, 2000.0);
+            const QString capture = qEnvironmentVariable("NEREUS_METER_CAPTURE_DIR");
+            if (!capture.isEmpty()) {
+                QVERIFY(QDir().mkpath(capture));
+                const QString name = face == &anan ? QStringLiteral("/anan.png") : QStringLiteral("/cross.png");
+                QVERIFY(rendered(*face, {720, 580}).save(capture + name));
+            }
+            TextPaintDevice device({720, 580}, 1);
+            paintBoth(*face, device, {720, 580});
+            QStringList labels;
+            for (const auto& run : device.texts()) {
+                labels.append(run.value);
+                QVERIFY2(!run.value.contains(QStringLiteral("e+"), Qt::CaseInsensitive), qPrintable(run.value));
+            }
+            QVERIFY2(labels.contains(QStringLiteral("2000")), qPrintable(labels.join(" ")));
+            if (face == &anan) {
+                QVERIFY(labels.contains(QStringLiteral("1333")));
+            } else {
+                QVERIFY(labels.contains(QStringLiteral("400")));
+                QVERIFY(!face->crossGuidesAvailable());
+            }
+        }
+    }
+
+    void classicDarkCrossAlloy()
+    {
+        CrossNeedleItem cross;
+        cross.applyNewItemDefaults();
+        cross.setRect(0, 0, 1, 1);
+        cross.setPowerScale(100);
+        QVERIFY(cross.applyConfiguration({{"channels", settledChannels(cross, false)}}));
+        const QRectF dial(0, 0, 1000, 782);
+        const QPointF tip = cross.needleTip(0, 60, dial);
+        const QString dir = qEnvironmentVariable("NEREUS_METER_CAPTURE_DIR");
+        if (!dir.isEmpty()) { QVERIFY(QDir().mkpath(dir)); }
+        QVERIFY(cross.applyConfiguration({{"darkMode", true}}));
+        QCOMPARE(cross.needleTip(0, 60, dial), tip);
+        cross.resetForTxTransition(true);
+        cross.setValue(60);
+        cross.pushBindingValue(MeterBinding::TxReversePower, 2.4);
+        cross.advanceMeter(200);
+        for (bool paired : {false, true}) {
+            if (paired) {
+                cross.confirmRadioPowerPair(60, 2.4);
+                cross.advanceMeter(400);
+            }
+            QCOMPARE(cross.crossGuidesAvailable(), paired);
+            for (const QSize size : {QSize(360, 260), QSize(960, 800)}) {
+                TextPaintDevice device(size, 1);
+                paintBoth(cross, device, size);
+                QStringList labels;
+                for (const auto& run : device.texts()) { labels.append(run.value); }
+                QVERIFY(labels.contains("NEREUS"));
+                QCOMPARE(labels.contains("SWR --"), !paired);
+                QCOMPARE(labels.contains("1.5"), paired);
+                const QImage face = rendered(cross, size);
+                // The countersinks, bright crowns and slots must survive at
+                // container size. Sample both lower corners away from the rim.
+                for (double x : {.09, .91}) {
+                    const double w = (size.height() - 2 * size.width() * .065) / .782;
+                    const QPointF centre(size.width() * .5 + w * (x - .5),
+                                         size.height() * .5 + w * .782 * .383);
+                    const int radius = qRound(.034 * w);
+                    int bright = 0;
+                    int dark = 0;
+                    for (int dy = -radius; dy <= radius; ++dy) {
+                        for (int dx = -radius; dx <= radius; ++dx) {
+                            const int level = qGray(face.pixel(centre.toPoint() + QPoint(dx, dy)));
+                            if (level > 165) { ++bright; }
+                            if (level < 35) { ++dark; }
+                        }
+                    }
+                    QVERIFY(bright > radius && dark > radius);
+                }
+                if (!dir.isEmpty()) {
+                    const QString name = paired ? "/alloy-pair-" : "/alloy-single-";
+                    QVERIFY(face.save(dir + name + QString::number(size.width()) + ".png"));
+                }
+            }
+        }
+        cross.resetForTxTransition(false);
+        cross.setPowerScale(1500, 2000.0);
+        QVERIFY(!cross.crossGuidesAvailable());
+        if (!dir.isEmpty()) {
+            QVERIFY(rendered(cross, {720, 580}).save(dir + "/alloy-amp.png"));
+        }
+    }
+
+    void classicCrossGuidesRequireConfirmationForTheDisplayedPair()
+    {
+        CrossNeedleItem cross;
+        cross.applyNewItemDefaults();
+        cross.setRect(0, 0, 1, 1);
+        cross.setPowerScale(100);
+        QVERIFY(cross.applyConfiguration({{"channels", settledChannels(cross, false)}}));
+        cross.resetForTxTransition(true);
+        cross.setValue(60);
+        cross.pushBindingValue(MeterBinding::TxReversePower, 2.4);
+        cross.advanceMeter(200);
+        const QString capture = qEnvironmentVariable("NEREUS_METER_CAPTURE_DIR");
+        for (bool paired : {false, true}) {
+            if (paired) {
+                cross.confirmRadioPowerPair(60, 2.4);
+                cross.advanceMeter(400);
+            }
+            QCOMPARE(cross.crossGuidesAvailable(), paired);
+            const QSize size(720, 580);
+            TextPaintDevice device(size, 1);
+            paintBoth(cross, device, size);
+            QStringList text;
+            for (const auto& run : device.texts()) {
+                text.append(run.value);
+            }
+            QCOMPARE(text.contains(QStringLiteral("SWR --")), !paired);
+            QCOMPARE(text.contains(QStringLiteral("1.5")), paired);
+            if (!capture.isEmpty()) {
+                QVERIFY(QDir().mkpath(capture));
+                const QString file = paired ? QStringLiteral("/paired.png") : QStringLiteral("/unpaired.png");
+                QVERIFY(rendered(cross, size).save(capture + file));
+            }
+        }
+    }
+
     void classicMilliwattScalesAndCustomUnits() {
         CrossNeedleItem face;
         face.applyNewItemDefaults();

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: BSD-2-Clause -- see LICENSE, and "Licence" in README.md */
 /*---------------------------------------------------------------------------*\
 
   rade_v1_text_test.c

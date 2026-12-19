@@ -15,9 +15,20 @@
 //                 the hidden Main Panel onto the canvas, Place Free
 //                 (setCanvasPopOut). Brian Sutton (W4KZO), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-17 - Follow a Reporter's sideband when tuning a RADE slice.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-17 - Reflect the RADE noise bypass in the DSP menu.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-16 - Separate dial scale and PA rating. J.J. Boyd with OpenAI Codex.
 //   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-14 - Pace remote Metal window updates on the display link.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - The Roundtable inspector's grip zooms it: a resize lines it
 //                up again by its new width (updateRoundtableInspectorSpot),
 //                and each workspace profile keeps its own size
@@ -1616,6 +1627,7 @@ warren@wpratt.com
 //============================================================================================//
 
 #include "MainWindow.h"
+#include "gui/WindowUpdatePacer.h"
 #include "StartupSplash.h"
 #include "TxHeldIndicator.h"
 #include "gui/ScopedChildWidget.h"
@@ -1836,6 +1848,8 @@ warren@wpratt.com
 #include "core/PureSignal.h"
 #include "core/TwoToneController.h"
 #include "applets/PhoneCwApplet.h"
+#include "gui/RadeModeHints.h"
+#include "gui/RadeAnalogMonitor.h"
 #include "applets/RadeApplet.h"
 #include "applets/DisplayApplet.h"
 #include "applets/EqApplet.h"
@@ -2103,6 +2117,7 @@ struct MainWindow::MiniProducer {
     quint64 streamEpoch{0};
     int binCount{0};
     QElapsedTimer cadence;
+    qint64 nextTraceNs{0};
     RadioModel::FilterResponse filterResponse;
     int responseTaps{0};
     int filterLow{0};
@@ -2843,6 +2858,11 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     // already had its say. It is a no-op in local direct mode.
     applyRemoteRoleGating();
 
+#if defined(Q_OS_MAC) && defined(NEREUS_GPU_SPECTRUM)
+    if (m_station.isRemote() && QGuiApplication::platformName() == QLatin1String("cocoa")) {
+        new WindowUpdatePacer(this);
+    }
+#endif
     ensureRemoteSession();
     traceStartup("after preparing session");
     if (startup == ConnectionStartup::Automatic) { startInitialConnection(); }
@@ -9374,6 +9394,35 @@ QList<std::pair<QString, NereusSDR::NrSlot>> MainWindow::nrMenuEntries()
     };
 }
 
+void MainWindow::refreshNoiseMenu(const RadioModel& model, const SliceModel* slice,
+                                  QActionGroup& nr, QAction& anf, QAction& snb)
+{
+    const bool bypass = slice && isRadeDspMode(slice->dspMode());
+    const QString reason = bypass
+        ? tr("Bypassed during RADE to protect the modem signal. Your settings are saved.")
+        : QString();
+    for (QAction* action : nr.actions()) {
+        const NrSlot slot = static_cast<NrSlot>(action->data().toInt());
+        const bool clearSaved = bypass && slot == NrSlot::Off && slice->activeNr() != NrSlot::Off
+            && !slice->isReadOnlyListener();
+        const QString cannot = bypass && !clearSaved ? reason : model.nrCannotRunReason(slot);
+        const QSignalBlocker blocker(action);
+        action->setChecked(slice && (bypass ? NrSlot::Off : slice->activeNr()) == slot);
+        action->setEnabled(slice && cannot.isEmpty()
+                           && (slot != NrSlot::NNR || slice->nnrAvailable()));
+        action->setToolTip(clearSaved ? tr("Clear saved noise reduction. It will stay off after RADE.")
+                                     : cannot.isEmpty() ? action->text().remove(QLatin1Char('&')) : cannot);
+    }
+    const auto refreshToggle = [&](QAction& action, bool requested) {
+        const QSignalBlocker blocker(&action);
+        action.setChecked(!bypass && requested);
+        action.setEnabled(slice && !bypass);
+        action.setToolTip(bypass ? reason : action.text().remove(QLatin1Char('&')));
+    };
+    refreshToggle(anf, slice && slice->anfEnabled());
+    refreshToggle(snb, slice && slice->snbEnabled());
+}
+
 // Fix wave I3 (R-R3-21): a noise reducer a receiver would not turn on, for
 // example NR3 on a Core with no NR3 model. The receiver is unchanged; the
 // menu says why, in local and remote windows alike. Follow-up item 3: only
@@ -10142,9 +10191,16 @@ void MainWindow::wireSpectrumSliceControls(SpectrumWidget* sw,
     // this pan's slice to it (frequencyClicked above); then the slice takes
     // the spot's mode, as AetherSDR does.
     // From AetherSDR src/gui/MainWindow_Wiring.cpp:4382-4437 [@1e0718ad].
-    // Its Memory branch (NereusSDR has no memory spots yet), its TCI spot
-    // notice (NereusSDR's TCI keeps no spots) and its FlexRadio
-    // "spot trigger" command have no counterpart here.
+    // Its Memory branch and FlexRadio "spot trigger" command have no
+    // counterpart here. TCI clients receive the spot through SpotModel.
+    // #889. The tuning signal also covers the cluster menu and is suppressed
+    // while keyed. It is independent of the optional automatic mode change.
+    connect(sw, &SpectrumWidget::spotTuned, this,
+            [this, panId](const QString& call, double, int index, double hz) {
+        if (SliceModel* slice = sliceForPan(panId); slice && !slice->locked()) {
+            m_radioModel->spotModel()->reportClick(slice->sliceIndex(), index, call, hz);
+        }
+    });
     connect(sw, &SpectrumWidget::spotTriggered, this,
             [this, panId](int spotIndex) {
         applySpotModeToSlice(m_radioModel, sliceForPan(panId), spotIndex);
@@ -11165,7 +11221,8 @@ void MainWindow::dispatchFftFrameToPans(int streamIndex,
         // RF window at twice MaxFilterWidth (console.cs:13221 = 10000 Hz).
         constexpr double kMiniRxSpanHz = 20'000.0;
         constexpr int kMiniPixels = FilterDisplayItem::kSpectrumPixels;
-        constexpr int kMiniFramePeriodMs = 1000 / 30;
+        constexpr qint64 kMiniFrameNs = 1'000'000'000LL / 30;
+        constexpr qint64 kJitterNs = kMiniFrameNs / 20;
         for (auto& [sliceId, producer] : m_miniProducers) {
             SliceModel* slice = producer->slice;
             if (!slice || slice->streamIndex() != streamIndex
@@ -11235,8 +11292,14 @@ void MainWindow::dispatchFftFrameToPans(int streamIndex,
                 producer->streamEpoch = slice->streamEpoch();
                 producer->binCount = binsLinear.size();
             }
-            if (producer->cadence.isValid()
-                && producer->cadence.elapsed() < kMiniFramePeriodMs) { continue; }
+            // Keep a 30 Hz schedule across slightly early callbacks. Restarting a
+            // stopwatch every frame can turn a 32 ms / 35 ms pair into 15 Hz.
+            if (!producer->cadence.isValid()) {
+                producer->cadence.start();
+                producer->nextTraceNs = 0;
+            }
+            const qint64 nowNs = producer->cadence.nsecsElapsed();
+            if (nowNs + kJitterNs < producer->nextTraceNs) { continue; }
             const auto [firstBin, lastBin] = SpectrumReducer::visibleBinRange(
                 binsLinear.size(), config);
             if (lastBin < firstBin) {
@@ -11255,7 +11318,8 @@ void MainWindow::dispatchFftFrameToPans(int streamIndex,
                 clearMiniSlice(sliceId);
                 continue;
             }
-            producer->cadence.restart();
+            producer->nextTraceNs = (nowNs >= producer->nextTraceNs + kMiniFrameNs
+                ? nowNs : producer->nextTraceNs) + kMiniFrameNs;
             presentMiniFrame(sliceId, trace, waterfall, centreHz,
                              kMiniRxSpanHz, false, true);
         }
@@ -12397,10 +12461,14 @@ void MainWindow::buildUI()
             [this](int) { watchSlicesForContainers(); });
     connect(m_radioModel, &RadioModel::transmittingChanged, this,
             [this](bool) {
-        for (const auto& [sliceId, producer] : m_miniProducers) {
-            producer->txTrace.clear();
-            producer->txWaterfall.clear();
-            clearMiniSlice(sliceId);
+        // RemoteMediaController invalidates only the slice whose context changes.
+        if (!m_remoteMedia) {
+            for (const auto& [sliceId, producer] : m_miniProducers) {
+                if (producer->slice == m_radioModel->txBoundSlice() || !producer->txTrace.isEmpty()
+                    || !producer->txWaterfall.isEmpty()) {
+                    clearMiniSlice(sliceId);
+                }
+            }
         }
         reconcileMiniDisplays();
     });
@@ -13260,13 +13328,14 @@ void MainWindow::buildUI()
                 if (it == m_miniProducers.end() || it->second->slice != slice) { return; }
                 MiniProducer& producer = *it->second;
                 (waterfall ? producer.txWaterfall : producer.txTrace) = dbm;
-                if (producer.txTrace.size() != 1024 || producer.txWaterfall.size() != 1024) {
+                if (producer.txTrace.size() != FilterDisplayItem::kSpectrumPixels
+                    || (waterfall && producer.txWaterfall.size() != FilterDisplayItem::kSpectrumPixels)) {
                     return;
                 }
                 const TxDisplayView view = feed->miniView();
                 presentMiniFrame(slice->sliceIndex(), producer.txTrace,
                                  producer.txWaterfall, view.centreHz(),
-                                 view.spanHz(), true, waterfall);
+                                 view.spanHz(), true, waterfall, !waterfall);
             };
             connect(feed, &TxDisplayFeed::miniTraceReady, this,
                     [showMiniTx](const QVector<float>& dbm) { showMiniTx(dbm, false); });
@@ -16190,20 +16259,14 @@ void MainWindow::buildMenuBar()
             a->setCheckable(true);
             m_nrGroup->addAction(a);
         }
-        connect(nrMenu, &QMenu::aboutToShow, this, [this]() {
-            const SliceModel* slice = activeSliceForWindow();
-            for (QAction* action : m_nrGroup->actions()) {
-                const NrSlot slot = static_cast<NrSlot>(action->data().toInt());
-                QSignalBlocker blocker(action);
-                action->setChecked(slice && slice->activeNr() == slot);
-                const QString cannot = m_radioModel->nrCannotRunReason(slot);
-                action->setEnabled(slice && cannot.isEmpty()
-                                   && (slot != NrSlot::NNR || slice->nnrAvailable()));
-                action->setToolTip(cannot.isEmpty() ? action->text().remove(QLatin1Char('&'))
-                                                    : cannot);
-            }
-        });
-        nrMenu->setToolTipsVisible(true);
+        // A remote mode change may arrive between opening DSP and NR.
+        const auto refreshNoise = [this]() {
+            refreshNoiseMenu(*m_radioModel, activeSliceForWindow(), *m_nrGroup,
+                             *m_anfAction, *m_snbAction);
+        };
+        dspMenu->setToolTipsVisible(true);
+        connect(dspMenu, &QMenu::aboutToShow, this, refreshNoise);
+        connect(nrMenu, &QMenu::aboutToShow, this, refreshNoise);
     }
 
     // ── NB submenu — Off/NB/NB2 mutual exclusion ───────────────────────────
@@ -16532,30 +16595,138 @@ void MainWindow::buildMenuBar()
         { "RADE2-L", DSPMode::RADE2_L },
     };
 
+    QMenu* lower = new QMenu(tr("RADE on LSB"), modeMenu);
+    lower->setToolTipsVisible(true);
     m_modeActionGroup = new QActionGroup(this);
     m_modeActionGroup->setExclusive(true);
 
     for (int i = 0; i < 16; ++i) {
         DSPMode mode = modes[i].mode;
-        QAction* act = modeMenu->addAction(QString::fromUtf8(modes[i].label),
-                                           this, [this, mode]() {
+        QMenu* parentMenu = isRadeDspMode(mode) && !isRadeUpperDspMode(mode) ? lower : modeMenu;
+        const QString label = isRadeDspMode(mode) ? radePickerLabel(mode) : QString::fromUtf8(modes[i].label);
+        QAction* act = parentMenu->addAction(label, this, [this, mode]() {
             SliceModel* slice = activeSliceForWindow();
-            if (slice) { slice->setDspMode(mode); }
+            if (slice && (!radeAutoActive(slice) || canChangeRade(m_radioModel, slice))) {
+                selectManualMode(slice, mode);
+            }
         });
         act->setCheckable(true);
         if (isRade2DspMode(mode)) {
             act->setVisible(m_radioModel->radeV2Enabled());
-            act->setToolTip(QStringLiteral("Experimental RADE v2 speech mode"));
+        }
+        if (isRadeDspMode(mode)) {
+            act->setToolTip(radeModeHint(mode));
         }
         m_modeActionGroup->addAction(act);
         m_modeActions[i] = act;
     }
+    modeMenu->addMenu(lower);
 
     connect(m_radioModel, &RadioModel::radeV2AvailabilityChanged, this, [this] {
         for (int index : {14, 15}) {
             if (m_modeActions[index]) { m_modeActions[index]->setVisible(m_radioModel->radeV2Enabled()); }
         }
     });
+
+    const auto controlledSlice = [this]() -> SliceModel* {
+        if (!m_radioModel || (!m_radioModel->ownsLocalDsp()
+            && (!m_stationClient || !m_stationClient->isConnectionActive()))) {
+            return nullptr;
+        }
+        return activeSliceForWindow();
+    };
+    auto* automatic = new QAction(tr("RADE Auto"), modeMenu);
+    automatic->setObjectName(QStringLiteral("radeAutoMode"));
+    automatic->setCheckable(true);
+    automatic->setToolTip(tr("Search V1 and V2 on both sidebands. Check Transmit in the RADE panel before using PTT."));
+    modeMenu->insertAction(m_modeActions[12], automatic);
+    connect(automatic, &QAction::triggered, this, [this, controlledSlice] {
+        selectRadeAuto(m_radioModel, controlledSlice());
+    });
+    auto* sidebands = new QMenu(tr("RADE sideband"), modeMenu);
+    sidebands->setToolTipsVisible(true);
+    modeMenu->insertMenu(lower->menuAction(), sidebands);
+    auto* sidebandGroup = new QActionGroup(sidebands);
+    const QStringList names = {tr("Auto"), tr("USB"), tr("LSB")};
+    for (int index = 0; index < names.size(); ++index) {
+        QAction* action = sidebands->addAction(names[index]);
+        action->setCheckable(true);
+        action->setData(index);
+        action->setToolTip(tr("Receive sideband only. Transmit stays on the selected version and sideband."));
+        sidebandGroup->addAction(action);
+        connect(action, &QAction::triggered, this, [this, controlledSlice, index] {
+            SliceModel* slice = controlledSlice();
+            if (canChangeRade(m_radioModel, slice) && m_radioModel->radeAutoAvailable()
+                && isRadeDspMode(slice->dspMode())) {
+                RadeReceiveChoice choice = RadeReceiveChoice::from(slice);
+                choice.sideband = index;
+                slice->setRadeReceivePolicy(choice.policy());
+            }
+        });
+    }
+    const auto refreshAuto = [this, controlledSlice, automatic, sidebands, sidebandGroup] {
+        SliceModel* slice = controlledSlice();
+        const bool offered = m_radioModel->radeAutoAvailable();
+        const bool enabled = offered && canChangeRade(m_radioModel, slice);
+        const bool active = offered && radeAutoActive(slice);
+        automatic->setVisible(offered);
+        automatic->setEnabled(enabled);
+        automatic->setChecked(active);
+        sidebands->menuAction()->setVisible(offered);
+        sidebands->setEnabled(enabled && isRadeDspMode(slice->dspMode()));
+        const int selected = slice && isRadeDspMode(slice->dspMode())
+            ? RadeReceiveChoice::from(slice).sideband : -1;
+        for (QAction* action : sidebandGroup->actions()) {
+            action->setChecked(selected == action->data().toInt());
+        }
+        for (int index = 12; index < 16; ++index) {
+            m_modeActions[index]->setChecked(!active && slice && static_cast<int>(slice->dspMode()) == index);
+        }
+    };
+    connect(modeMenu, &QMenu::aboutToShow, this, refreshAuto);
+    connect(m_radioModel, &RadioModel::radeV2AvailabilityChanged, this, refreshAuto);
+    refreshAuto();
+    auto* monitor = new RadeAnalogMonitor(this);
+    modeMenu->addSeparator();
+    QAction* analog = modeMenu->addAction(monitor->label(nullptr));
+    analog->setObjectName(QStringLiteral("radeAnalogAction"));
+    analog->setToolTip(tr("Switch this slice to SSB, then return to the saved RADE dial and filter."));
+    connect(modeMenu, &QMenu::aboutToShow, this, [=] {
+        SliceModel* slice = controlledSlice();
+        analog->setText(monitor->label(slice));
+        analog->setEnabled(slice && !slice->isReadOnlyListener()
+            && (isRadeDspMode(slice->dspMode()) || monitor->monitoring(slice)));
+    });
+    const auto toggleMonitor = [this, controlledSlice, monitor] {
+        const QPointer<SliceModel> slice = controlledSlice();
+        const QString reason = monitor->toggle(slice);
+        if (!reason.isEmpty()) {
+            showToast(reason, ToastSeverity::Warning, 5000);
+        } else if (slice && monitor->monitoring(slice)) {
+            const QString text = tr("Analog %1 · %2 MHz · Return from Mode").arg(
+                SliceModel::modeName(slice->dspMode()), QString::number(slice->frequency() / 1e6, 'f', 6));
+            if (StatusToast* toast = showToast(text, ToastSeverity::Info, 10000)) {
+                toast->setAction(tr("Return"), [this, controlledSlice, monitor, slice] {
+                    if (!slice || controlledSlice() != slice || !monitor->monitoring(slice)) { return; }
+                    const QString refusal = monitor->toggle(slice);
+                    if (!refusal.isEmpty()) { showToast(refusal, ToastSeverity::Warning, 5000); }
+                });
+            }
+        }
+    };
+    connect(analog, &QAction::triggered, this, toggleMonitor);
+    if (m_radeApplet) {
+        connect(m_radeApplet, &RadeApplet::analogMonitorRequested, this, toggleMonitor);
+    }
+
+    if (auto* stations = m_radioModel->freeDvStationModel()) {
+        connect(stations, &FreeDVStationModel::qsyRequestReceived, this,
+                [this, controlledSlice](const QString& call, quint64 hz, const QString& message,
+                                        const QString& sideband) {
+            FreeDVReporterDialog::offerQsy(this, controlledSlice, call, hz, message, sideband,
+                [this](const QString& result) { showToast(result, ToastSeverity::Info, 6000); });
+        });
+    }
 
     // Sync checked mode action when SliceModel reports a mode change.
     // Connection is deferred until slice 0 is available (sliceAdded signal).
@@ -18799,7 +18970,6 @@ void MainWindow::reconcileMiniDisplays()
             if (!pane->isVisible() || id < 0) { continue; }
             SliceModel* source = m_radioModel->sliceById(id);
             if (!source || source->streamIndex() < 0) { continue; }
-            if (m_radioModel->isTransmitting() && source == m_radioModel->txBoundSlice()) { continue; }
             panes[id].append(pane);
             wanted.try_emplace(id);
         }
@@ -18885,9 +19055,8 @@ void MainWindow::reconcileMiniDisplays()
         m_radioModel->setMiniFilterResponseSlices(responseSlices);
     } else if (TxDisplayFeed* feed = m_radioModel->txDisplayFeed()) {
         const SliceModel* tx = m_radioModel->txBoundSlice();
-        // The LongPath pane is RX only. Its presence must never start the TX analyzer.
-        const auto txItems = tx ? wanted.find(tx->sliceIndex()) : wanted.end();
-        feed->setLocalMiniDemand(txItems != wanted.end() && !txItems->second.isEmpty());
+        // The same TX analyzer serves visible filter panes and meter items.
+        feed->setLocalMiniDemand(tx && wanted.contains(tx->sliceIndex()));
     }
 }
 
@@ -18908,7 +19077,7 @@ void MainWindow::clearMiniSlice(int sliceId)
 void MainWindow::presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
                                   const QVector<float>& waterfallDbm,
                                   double centreHz, double spanHz,
-                                  bool transmit, bool advance)
+                                  bool transmit, bool advance, bool freshTrace)
 {
     auto found = m_miniProducers.find(sliceId);
     if (found == m_miniProducers.end() || !m_radioModel) { return; }
@@ -18918,7 +19087,7 @@ void MainWindow::presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
     bool highResolution = !producer.items.isEmpty() && AppSettings::instance().value(
         QStringLiteral("DspOptionsHighResFilterCharacteristics"),
         QStringLiteral("False")).toString() == QLatin1String("True");
-    highResolution = highResolution || producer.needsPaneResponse();
+    highResolution = highResolution || (!transmit && producer.needsPaneResponse());
     // A Thetis-look item showing its characteristic plots the same response.
     for (const auto& item : found->second->items) {
         if (item && item->thetisLook() && item->showCharacteristic()) {
@@ -18949,17 +19118,16 @@ void MainWindow::presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
     }
     for (const auto& pane : producer.panes) {
         if (!pane || pane->sourceSlice() != sliceId || !pane->isVisible()) { continue; }
-        if (transmit) {
-            pane->setMiniTrace({}, 0, 0);
-            continue;
-        }
-        pane->setMiniTrace(traceDbm, centreHz, spanHz);
-        if (pane->showResponse() && pane->hasMiniTrace()) {
+        // A waterfall-only update carries the last trace for a composite meter.
+        // Passing it through again would advance the pane's smoothing twice.
+        if (!freshTrace) { continue; }
+        pane->setMiniTrace(traceDbm, centreHz, spanHz, transmit);
+        if (!transmit && pane->showResponse() && pane->hasMiniTrace()) {
             const auto& curve = producer.filterResponse;
             pane->setResponse(curve.magnitudesDb, curve.startHz, curve.stepHz);
         }
     }
-    if (producer.items.isEmpty()) { return; }
+    if (producer.items.isEmpty() || waterfallDbm.size() != FilterDisplayItem::kSpectrumPixels) { return; }
     const double rxCentre = slice->frequency();
     const double txCentre = transmit ? double(m_radioModel->txFrequencyForSlice(slice)) : rxCentre;
     const auto& tx = m_radioModel->transmitModel();
@@ -23601,6 +23769,13 @@ void MainWindow::openFreeDVReporter()
             m_radioModel->freeDvReporter(),
             this);
         m_freeDVReporterDialog->setQrzLookup([this](const QString& call) { showQrzLookup(call); });
+        m_freeDVReporterDialog->setStationSliceProvider([this]() -> SliceModel* {
+            if (!m_radioModel || (!m_radioModel->ownsLocalDsp()
+                && (!m_stationClient || !m_stationClient->isConnectionActive()))) {
+                return nullptr;
+            }
+            return activeSliceForWindow();
+        });
         // QSY: dialog -> reporter client -> network broadcast.
         // iPhone plan Task 22 / parity Task 20 (R-IOS-26): in a remote
         // window the list is the Core's, so the request names the row's

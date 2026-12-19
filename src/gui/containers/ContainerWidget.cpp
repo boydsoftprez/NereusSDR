@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-06 - A style batch (beginStyleBatch / endStyleBatch) sets the
 //                 sheet once for a run of setters. With the workspace look
 //                 on, a clear-background container set it 6 to 7 times
@@ -935,6 +937,9 @@ void ContainerWidget::resizeEvent(QResizeEvent* event)
 
 void ContainerWidget::populateWorkspaceMenu(QMenu& menu)
 {
+    if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
+        host->addSingleMeterActions(menu);
+    }
     addQrzCollapseAction(menu);
     if (isOverlayDocked()) {
         menu.addAction(tr("Axis Lock %1 (cycle)").arg(m_btnAxis->text()), this,

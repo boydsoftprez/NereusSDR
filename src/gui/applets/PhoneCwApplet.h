@@ -9,6 +9,7 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-06 - PR 757 corrections: fitCopyToCurrentPage,
 //                 reportFreeCanvasSize, freeCanvasSizeFor, and the unread m_surface is gone. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -151,6 +152,7 @@ public:
 
     QString appletId()    const override { return QStringLiteral("PHCW"); }
     QString appletTitle() const override { return QStringLiteral("Phone / CW"); }
+    void setCompactDock(bool compact);
     void syncFromModel() override;
 
     // Remote-station presentation gate.  This affects only controls that
@@ -262,6 +264,7 @@ private:
     void stepCwBreakIn();
     // ── Shared ───────────────────────────────────────────────────────────────
     QStackedWidget* m_stack{nullptr};
+    int m_nativeStackMinimum = 0;
     QButtonGroup*   m_tabGroup{nullptr};
     QPushButton*    m_phoneTabBtn{nullptr};
     QPushButton*    m_cwTabBtn{nullptr};
@@ -339,6 +342,7 @@ private:
     // never reached WDSP.
 
     // #13 AM Carrier level slider (0-100) + inset "25"
+    QLabel*      m_amCarCaption{nullptr};
     QSlider*     m_amCarSlider{nullptr};
     QLabel*      m_amCarLabel{nullptr};
 

@@ -1,6 +1,7 @@
 // NereusSDR for iOS: what sits over the band: the flags and tags, the touches that pan, tune and zoom, the zoom buttons
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // Modification history (NereusSDR):
+// 2026-12-19: iPhone Roundtable ruler and listener reports. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-24: Roundtable plan Task 17, each flag's Roundtable line and the
 // dial's strip under the Roundtable sheet. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-25: Roundtable plan Task 18, Roundtable's tags along the foot of
@@ -207,6 +208,8 @@ struct BandGestureLayer: View {
     /// The open Roundtable sheet's top edge, in this band's points: the tags,
     /// the talker card, a flag, LIVE and SAVE it would cut are hidden whole. Nil: no sheet.
     var roundtableEdge: RoundtablePanelEdge?
+    var reportObstacles: [CGRect] = []
+    @State private var tuningStart = 0
     @Environment(\.uprightBandWidth) private var uprightWidth
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -479,7 +482,14 @@ struct BandGestureLayer: View {
             if let bandStack {
                 BandStackExpiryNoteLayer(model: bandStack, layout: layout, leadingInset: leadingInset)
             }
-            if let roundtable {
+            if let roundtable, UIDevice.current.userInterfaceIdiom == .phone {
+                PhoneRoundtableLayer(model: roundtable, geometry: geometry, layout: layout,
+                                     entries: slices.entries, active: slices.activeSliceId,
+                                     keyed: keyed, txSlice: txZeroLineSliceId, tuningStart: tuningStart,
+                                     leading: leadingInset, trailing: trailingInset, edge: roundtableEdge,
+                                     avoid: controls + reportObstacles + (dsr == nil ? [] : [dsrPlace.map, dsrPlace.strip]),
+                                     viewFrequency: viewRoundtable)
+            } else if let roundtable {
                 // Just above the band plan, clear of every flag and folded tag.
                 RoundtableTagLayer(roundtable: roundtable, sliceIds: entries.map { Int64($0.id) },
                                    geometryWidth: geometry.size.width, lowHz: geometry.lowHz,
@@ -921,6 +931,7 @@ struct BandGestureLayer: View {
             }
             return
         }
+        if dragger.target == nil { tuningStart &+= 1 }
         dragger.changed(from: start, translation: translation.width,
                         rise: translation.height, geometry: geometry, entries: entries,
                         placements: placements, band: band, slices: slices, dragToTune: settings.dragToTune,
@@ -1056,6 +1067,7 @@ struct BandGestureLayer: View {
         MagnifyGesture()
             .onChanged { value in
                 // Two fingers are a pinch, never a hold (``held(at:geometry:emptyBand:)``).
+                if !pinching { tuningStart &+= 1 }
                 let start = pinchStart ?? geometry
                 pinchStart = start
                 pinching = true
@@ -1097,6 +1109,7 @@ struct BandGestureLayer: View {
         }
         let hz = TuneGestures.tapped(atX: x, geometry: geometry, snap: settings.snapTapToStep,
                                      stepHz: snapStep(active))
+        if slices.isTunable(active) { tuningStart &+= 1 }
         slices.tap(to: hz)
         return slices.isTunable(active) ? hz : nil
     }
@@ -1111,8 +1124,10 @@ struct BandGestureLayer: View {
         switch TuneGestures.doubleTapped(action, atX: x, geometry: geometry, snap: settings.snapTapToStep,
                                          stepHz: step) {
         case .tune(let hz):
+            tuningStart &+= 1
             slices.tap(to: hz)
         case .view(let view):
+            tuningStart &+= 1
             band.requestView(view, byHand: true)
         case nil:
             break
@@ -1124,6 +1139,7 @@ struct BandGestureLayer: View {
     }
 
     private func zoom(by factor: Double, geometry: BandGeometry) {
+        tuningStart &+= 1
         let about = slices.active?.slice.frequencyHz ?? geometry.centerHz
         band.requestView(TuneGestures.zoomed(geometry, by: factor, aboutHz: about, spanLimits: spanLimits),
                          byHand: true)

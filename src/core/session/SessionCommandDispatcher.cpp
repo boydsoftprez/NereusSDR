@@ -472,6 +472,7 @@
 #include "core/StationRotorController.h"
 #include "models/BandGrid.h"
 #include "models/RadioModel.h"
+#include "models/SpotModel.h"
 #include "models/RotorModel.h"
 #include "models/StationTciModel.h"
 #include "models/StationCatModel.h"
@@ -1141,6 +1142,9 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
         {"rfkit.standby", {}, "accessoryTxVersion", 1, kRadioIdentitySessionProtocolMinor},
         {"rfkit.antenna", {arg("port", kInt)}, "accessoryTxVersion", 1,
          kRadioIdentitySessionProtocolMinor},
+        {"notifyStationSpotClick",
+         {arg("sliceId", kInt), arg("spotIndex", kInt), arg("call", kUtf8), arg("hz", kDouble)},
+         "stationTciVersion", 3, kRadioIdentitySessionProtocolMinor},
         {"setStationTci", {arg("enabled", kBool), arg("port", kInt)}, "stationTciVersion", 1,
          kRadioIdentitySessionProtocolMinor},
         // The Core's station TCI server's options and apps (R-R3-48,
@@ -1909,6 +1913,8 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
         handleSetRfKitTciMode(invoke);
     } else if (invoke.commandVerb == "setRfKitAddress") {
         handleSetRfKitAddress(invoke);
+    } else if (invoke.commandVerb == "notifyStationSpotClick") {
+        handleStationSpotClick(invoke);
     } else if (invoke.commandVerb == "setStationTci") {
         handleSetStationTci(invoke);
     } else if (invoke.commandVerb == "setStationTciOptions"
@@ -4078,6 +4084,34 @@ void SessionCommandDispatcher::handleSetStationTci(const SessionMessage& invoke)
         return;
     }
     emitResult(invoke.commandVerb, invoke.commandId, true, QString(), {});
+}
+
+// A paired window can report a click only for a slice it controls and a
+// spot the Core still has. The request neither retunes nor accepts TCI text.
+void SessionCommandDispatcher::handleStationSpotClick(const SessionMessage& invoke)
+{
+    int sliceId = -1;
+    int index = -1;
+    QString call;
+    double hz = 0.0;
+    const auto& args = invoke.arguments;
+    if (!hasExactlyArguments(args, {"sliceId", "spotIndex", "call", "hz"})
+        || !hasWireKind(args, "sliceId", MirrorWireKind::Int64)
+        || findIntArgument(args, "sliceId", &sliceId) != ArgumentStatus::Ok
+        || !hasWireKind(args, "spotIndex", MirrorWireKind::Int64)
+        || findIntArgument(args, "spotIndex", &index) != ArgumentStatus::Ok
+        || !findUtf8Argument(args, "call", &call)
+        || !hasWireKind(args, "hz", MirrorWireKind::Float64)
+        || !findFiniteDoubleArgument(args, "hz", &hz)) {
+        emitResult(invoke.commandVerb, invoke.commandId, false,
+                   QStringLiteral("The Core could not read this request."), {});
+        return;
+    }
+    const bool accepted = !m_requester.isEmpty() && m_radioModel->sliceById(sliceId)
+        && SliceAccessPolicy::mayChange(*m_radioModel->sliceOwnership(), m_requester, sliceId)
+        && m_radioModel->spotModel()->reportClick(sliceId, index, call, hz);
+    emitResult(invoke.commandVerb, invoke.commandId, accepted,
+               accepted ? QString() : QStringLiteral("The spot or receiver is no longer available."), {});
 }
 
 // Parity Task 23 (R-R3-48, R-R3-42, stationTciVersion 2): the station TCI

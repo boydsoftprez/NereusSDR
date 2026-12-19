@@ -1,5 +1,16 @@
 // no-port-check: NereusSDR-original. Remote daemon R3 receive display wiring.
 // Modification history (NereusSDR):
+//   2026-12-14 - Capture decoded RX display inputs before presentation.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-14 - Hold the mini display's dBm range between subscription
+//                plans. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-14 - Keep pending display wakeups through packet bursts and
+//                measure mini presentation lateness. J.J. Boyd (KG4VCF),
+//                AI-assisted via OpenAI Codex.
+//   2026-12-13 - Optional mini display cadence diagnostics.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+//   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-04: Pan container plan phase 3 (decision D4): a pan shown
 //               nowhere (PanadapterStack::isPanShown) is left out of the
 //               wanted displays, so its subscription is released and the
@@ -466,6 +477,8 @@
 #include "core/session/media/DisplayCodec.h"
 #include "core/session/media/AudioJitterBuffer.h"
 #include "gui/RemoteDisplayPresenter.h"
+#include "gui/widgets/LongPathTrace.h"
+#include "core/session/media/LibDataChannelMediaTransport.h"
 #include "core/session/media/DisplayBudget.h"
 #include "core/session/media/RemoteIqCodec.h"
 #include "core/session/media/WaveformCodec.h"
@@ -1361,6 +1374,48 @@ struct RemoteMediaController::Private {
         // so its contexts ask for no keyframe. Kept for the binding's life.
         bool decodedV2 = false;
         QVector<float> lastMiniTrace;
+        // Only for the desktop bench. Compare source spacing with delivery
+        // spacing without recording bin contents or per-frame log traffic.
+        struct MiniTiming {
+            qint64 start = -1;
+            qint64 last = 0;
+            qint64 producer = 0;
+            qint64 maxGap = 0;
+            qint64 maxSourceGap = 0;
+            int frames = 0;
+            int bursts = 0;
+            qint64 maxLateNs = 0;
+            int mapped = 0;
+            void record(int sliceId, int fps, qint64 now, qint64 source,
+                        std::optional<qint64> mapNs)
+            {
+                constexpr qint64 kNsPerMs = 1'000'000;
+                constexpr qint64 kWindowNs = 5'000 * kNsPerMs;
+                if (start < 0) {
+                    start = now;
+                } else {
+                    if (mapNs) {
+                        ++mapped;
+                        maxLateNs = qMax(maxLateNs, now - (source + *mapNs));
+                    }
+                    maxGap = qMax(maxGap, now - last);
+                    maxSourceGap = qMax(maxSourceGap, source - producer);
+                    if (now == last) { ++bursts; }
+                    ++frames;
+                }
+                if (now - start >= kWindowNs) {
+                    qCInfo(lcRemoteMedia) << "Mini display slice" << sliceId << "target fps" << fps
+                        << "fresh frames" << frames << "in ms" << (now - start) / kNsPerMs
+                        << "coalesced" << bursts << "source max ms" << maxSourceGap / kNsPerMs
+                        << "delivery max ms" << maxGap / kNsPerMs
+                        << "mapped" << mapped << "present late max ms" << maxLateNs / kNsPerMs;
+                    *this = {};
+                    start = now;
+                }
+                last = now;
+                producer = source;
+            }
+        } miniTiming;
         // R-DISP-RETUNE: the picture the Core says this binding's accepted
         // receive context continues (its pictureGeneration). The next
         // context carries on exactly when it states the same one. None from
@@ -1625,9 +1680,9 @@ struct RemoteMediaController::Private {
     };
     QHash<const SpectrumWidget*, DbmWindowState> dbmWindows;
     // R-DISP-HOLD: the mini display's held window, by slice. It follows the
-    // same hold rule; it has no drag to wait out, so it is taken at once.
+    // same hold rule and takes a new range on the first planner tick.
     // Forgotten when the slice's mini display is no longer wanted.
-    mutable QHash<int, DbmWindow> miniDbmWindows;
+    QHash<int, DbmWindow> miniDbmWindows;
 
     // Resolve the operator's requested view before both FFT sizing and
     // normalized dBm settlement; a clipped answer is not a deeper zoom.
@@ -1733,7 +1788,7 @@ struct RemoteMediaController::Private {
         return client && client->capabilities().displayExtrasVersion >= 1;
     }
 
-    QJsonObject requestMini(SliceModel* slice) const
+    QJsonObject requestMini(SliceModel* slice, bool planRange = false)
     {
         if (!client || client->capabilities().miniDisplayVersion < 1 || !model
             || !slice || slice->streamIndex() < 0 || slice->sampleRateHz() <= 0) { return {}; }
@@ -1758,9 +1813,14 @@ struct RemoteMediaController::Private {
             QString::number(ControlRanges::kDisplayFftWindowDefault)).toString().toInt(),
             int(WindowFunction::Count) - 1);
         SpectrumWidget* source = miniSettingsWidget(stack, slice->sliceIndex());
-        const double binWidthHz = double(slice->sampleRateHz()) / size;
+        // Only the planner changes the requested range. A transient grid
+        // move between ticks must not invalidate packets or queued frames.
+        // All other inputs, including the receiver and detector, stay live.
         DbmWindow dbm{-140.0, -40.0};
-        if (source) {
+        if (!planRange) {
+            dbm = miniDbmWindows.value(slice->sliceIndex(), dbm);
+        } else if (source) {
+            const double binWidthHz = double(slice->sampleRateHz()) / size;
             const auto held = miniDbmWindows.constFind(slice->sliceIndex());
             dbm = heldDbmWindow(source, binWidthHz,
                                 held == miniDbmWindows.cend()
@@ -1910,6 +1970,7 @@ struct RemoteMediaController::Private {
     DisplayDelayFollower displayDelay;
     std::optional<qint64> lastAudioDelayNs;
     QTimer* presentTimer = nullptr;
+    qint64 armedDisplayDueNs = 0; // meaningful only while presentTimer is active
     RemoteDisplayTelemetry displayCounters;
     // The pan's own entry in displayCounters.pans.
     RemoteDisplayPanTelemetry& displayPanCounters(const Binding& binding)
@@ -6393,7 +6454,7 @@ void RemoteMediaController::refreshLegacyMiniSubscriptions()
     std::sort(ids.begin(), ids.end());
     for (int sliceId : ids) {
         SliceModel* slice = d->model->sliceById(sliceId);
-        const QJsonObject desired = d->requestMini(slice);
+        const QJsonObject desired = d->requestMini(slice, /*planRange=*/true);
         if (desired.isEmpty()) { emit miniDisplayUnavailable(sliceId); continue; }
         auto found = std::find_if(d->bindings.begin(), d->bindings.end(),
             [sliceId](const auto& entry) {
@@ -6633,7 +6694,7 @@ void RemoteMediaController::refreshBudgetSubscriptions()
     std::sort(miniIds.begin(), miniIds.end());
     for (int sliceId : miniIds) {
         SliceModel* slice = d->model->sliceById(sliceId);
-        QJsonObject original = d->requestMini(slice);
+        QJsonObject original = d->requestMini(slice, /*planRange=*/true);
         if (original.isEmpty()) { emit miniDisplayUnavailable(sliceId); continue; }
         RemoteDisplayIntent intent;
         intent.panId = QStringLiteral("mini:%1").arg(sliceId);
@@ -9187,6 +9248,27 @@ void RemoteMediaController::receiveDisplay(const QByteArray& packet)
             binding.drawing ? binding.drawing->capture : binding.capture;
         for (int k = 0; k < frameCount; ++k) {
             const DisplayCodecFrame& frame = k == 0 ? decoded.frame : decoded.secondFrame;
+            static LongPathTrace::Recorder recorder(qEnvironmentVariable("NEREUS_CAPTURE_QUEUE"));
+            if (recorder.active() && binding.isMini() && binding.miniSliceId == 0
+                && !binding.transmit && !frame.traceCarried && frame.traceDbm.size() >= 2) {
+                // Split frames use the arrival of the message that released them.
+                // Keep relative times and bins only, never the network payload.
+                if (const auto ingress = LibDataChannelMediaTransport::displayIngressForTrace()) {
+                    using namespace std::chrono;
+                    static const auto origin = *ingress;
+                    const qint64 input = duration_cast<microseconds>(*ingress - origin).count();
+                    const qint64 owner = duration_cast<microseconds>(steady_clock::now() - origin).count();
+                    const auto map = d->displayDelay.mapNs();
+                    RemoteDisplayPresenter::Item probe;
+                    probe.producerNs = qint64(frame.producerTimestamp);
+                    const qint64 due = binding.presenter.dueNs(probe, arrivalNs, map);
+                    if (!recorder.appendFrame({input, qRound(context.exactSpanHz),
+                            binding.slice->filterLow(), binding.slice->filterHigh(), frame.traceDbm,
+                            owner, owner + (due - arrivalNs) / 1000})) {
+                        qCWarning(lcRemoteMedia) << "Could not save display queue trace";
+                    }
+                }
+            }
             binding.presenter.push(frame, capture, !frame.traceCarried);
         }
         d->displayCounters.itemsDropped += binding.presenter.counters().itemsDropped - droppedBefore;
@@ -9335,7 +9417,6 @@ std::optional<qint64> RemoteMediaController::displayMapNs()
 
 void RemoteMediaController::presentDueDisplay()
 {
-    d->presentTimer->stop();
     const std::optional<qint64> map = displayMapNs();
     const qint64 now = d->audio->nowNs();
     const QPointer<RemoteMediaController> self(this);
@@ -9381,18 +9462,23 @@ void RemoteMediaController::presentDueDisplay()
                     || item.frame.waterfallDbm.size() != given.codec.waterfallSamples) {
                     continue;
                 }
-                if (item.kind == RemoteDisplayPresenter::Kind::Frame) {
+                const bool wholeFrame = item.kind == RemoteDisplayPresenter::Kind::Frame;
+                if (wholeFrame) {
                     if (item.frame.traceDbm.size() != given.codec.traceSamples) {
                         continue;
                     }
                     mini.lastMiniTrace = item.frame.traceDbm;
                 }
                 if (mini.lastMiniTrace.isEmpty()) { continue; }
+                static const bool traceMini = qEnvironmentVariableIntValue("NEREUS_TRACE_MINI") == 1;
+                if (traceMini && wholeFrame && item.measurementCurrent) {
+                    mini.miniTiming.record(mini.miniSliceId, given.targetFps, now, item.producerNs, map);
+                }
                 emit miniDisplayFrame(mini.miniSliceId, mini.lastMiniTrace,
                     item.frame.waterfallDbm, given.exactCentreHz,
                     given.exactSpanHz, mini.transmit,
-                    item.kind == RemoteDisplayPresenter::Kind::Frame
-                        ? item.frame.waterfallAdvance : true);
+                    wholeFrame ? item.frame.waterfallAdvance : true,
+                    wholeFrame && item.measurementCurrent);
                 if (!self || d->connectionId != connectionId) { return; }
                 ++d->frames;
                 emit displayFrameReceived(id);
@@ -9607,6 +9693,15 @@ void RemoteMediaController::scheduleDisplayPresentation(std::optional<qint64> ma
         d->presentTimer->stop();
         return;
     }
+    // Packet arrival also runs this pass. Keep a pending wake for the
+    // same or an earlier deadline instead of cancelling it on every frame.
+    // A single-shot wake recomputes the audio map and checks takeDue again,
+    // so an early wake after a clock correction never plays a frame early.
+    if (d->presentTimer->isActive() && d->armedDisplayDueNs > now
+        && d->armedDisplayDueNs <= *next) {
+        return;
+    }
+    d->armedDisplayDueNs = *next;
     const qint64 waitMs = std::clamp<qint64>((*next - now + 999'999) / 1'000'000, 0, 1'000);
     d->presentTimer->start(int(waitMs));
 }

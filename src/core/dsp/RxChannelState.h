@@ -44,6 +44,7 @@ struct RxChannelState {
     // channel keeps the step the Core took. Never persisted.
     int    nnrLimit                 = 0;
     bool   anfEnabled               = false;
+    bool   snbEnabled               = false;  // Requested, including while RADE bypasses SNB.
 
     // EQ
     bool   eqEnabled                = false;

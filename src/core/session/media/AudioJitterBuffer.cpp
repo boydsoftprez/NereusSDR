@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original. Network queue policy; no DSP algorithm.
 //
 // Modification history (NereusSDR):
+//   2026-12-14: Mark the packet that rewound the queue for playback.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-10: hasReady(); takeReady() reads the same due time through
 //               nextDueNs() (R-AUD-15, bench regression). J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -195,7 +197,7 @@ AudioJitterBuffer::Admission AudioJitterBuffer::insert(
             m_rewound += back;
             m_nextTimestamp = timestamp;
             m_released.erase(std::prev(it.base()), m_released.end());
-            m_packets.try_emplace(m_nextIndex, Entry{packet, arrivalNs + m_holdNs, arrivalNs});
+            m_packets.try_emplace(m_nextIndex, Entry{packet, arrivalNs + m_holdNs, arrivalNs, true});
             return Admission::Rewound;
         }
         return Admission::Late;

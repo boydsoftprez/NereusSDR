@@ -15,6 +15,8 @@
 // §3 conversion clause), which is the model NereusSDR uses.
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - Carry each station's reported sideband with its dial.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-10  J.J. Boyd / KG4VCF  Phase 3J-2 Task B5. Created the
 //                                    NereusSDR per-sid station struct
 //                                    by porting the field list of
@@ -78,6 +80,17 @@ struct FreeDVStation {
     // UI hints (set by view layer, not the client)
     QColor foregroundColor;
     QColor backgroundColor;
+
+    // Optional on both the Internet and Core links. An absent sideband
+    // is unknown, so the UI can distinguish a default from a report.
+    QString sideband;
+
+    static QString reportedSideband(const QString& value)
+    {
+        // freedv-backend src/reporting/FreeDVReporter.cpp:783-796 [@e78628c].
+        return value == QStringLiteral("LSB") || value == QStringLiteral("USB")
+            ? value : QString();
+    }
 };
 
 }  // namespace NereusSDR

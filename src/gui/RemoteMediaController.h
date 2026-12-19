@@ -4,6 +4,8 @@
 // no-port-check: NereusSDR-original. Remote daemon R3 receive display wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-10: speaker RTP is delivered on the transport's playback thread.
 //               A window move no longer holds those packets on the GUI.
 //               Brian Sutton (W4KZO), AI-assisted via xAI Grok.
@@ -776,7 +778,8 @@ signals:
     void transmitFrameReceived(const QString& panId, const NereusSDR::DisplayCodecFrame& frame);
     void miniDisplayFrame(int sliceId, const QVector<float>& traceDbm,
                           const QVector<float>& waterfallDbm, double centreHz,
-                          double spanHz, bool transmit, bool waterfallAdvance);
+                          double spanHz, bool transmit, bool waterfallAdvance,
+                          bool freshTrace);
     void miniDisplayUnavailable(int sliceId);
     /// Once per accepted audio context, after playback was started or
     /// stopped for it. A malformed or stale context emits nothing.

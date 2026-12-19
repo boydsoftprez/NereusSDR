@@ -73,6 +73,7 @@
 #include "core/session/IStationLink.h"
 #include "core/session/SessionCommandDispatcher.h"
 #include "models/RadioModel.h"
+#include "models/SpotModel.h"
 #include "models/RfKitModel.h"
 #include "models/SliceModel.h"
 #include "models/StationTciModel.h"
@@ -132,6 +133,82 @@ class StationTciServerTest : public QObject {
 private slots:
     void init() { AppSettings::instance().clear(); }
     void cleanup() { AppSettings::instance().clear(); }
+
+    void hostRemapsOwnedSpotAfterServerRestart()
+    {
+        RadioModel model;
+        const int foreign = model.addSlice(QStringLiteral("pan-0"));
+        const int own = model.addSlice(QStringLiteral("pan-1"));
+        model.sliceOwnership()->setOwner(foreign, QByteArrayLiteral("anotherStation"));
+        model.sliceOwnership()->setOwner(own, SliceOwnership::stationDevice());
+        TciServer server(&model);
+        server.setDesktopHostMode(true);
+        QVERIFY(server.start(QHostAddress::LocalHost, 0));
+        server.stop();
+        QVERIFY(server.start(QHostAddress::LocalHost, 0));
+        TciApp app(server.port());
+        QTRY_VERIFY(app.has(QStringLiteral("ready;")));
+        SpotModel* spots = model.spotModel();
+        const QString call = QStringLiteral("K1ABC");
+        spots->applySpotStatus(5, {{QStringLiteral("callsign"), call},
+                                   {QStringLiteral("rx_freq"), QStringLiteral("7.025")}});
+        QVERIFY(spots->reportClick(foreign, 5, call, 7025000));
+        QVERIFY(spots->reportClick(own, 5, call, 7025000));
+        const QString mapped = QStringLiteral("rx_clicked_on_spot:0,0,K1ABC,7025000;");
+        QTRY_VERIFY(app.has(mapped));
+        QCOMPARE(app.frames.filter(QStringLiteral("clicked_on_spot:")),
+                 (QStringList{QStringLiteral("clicked_on_spot:K1ABC,7025000;"), mapped}));
+    }
+
+    void spotClicksReachEachLoggerOncePerClick()
+    {
+        RadioModel station;
+        const int a = station.addSlice(QStringLiteral("pan-0"));
+        const int b = station.addSlice(QStringLiteral("pan-1"));
+        SpotModel* spots = station.spotModel();
+        const QString call = QStringLiteral("  lb2eg/p ");
+        spots->applySpotStatus(8, {{QStringLiteral("callsign"), call},
+                                   {QStringLiteral("rx_freq"), QStringLiteral("14.025123")},
+                                   {QStringLiteral("tx_freq"), QStringLiteral("14.026000")}});
+        const quint16 port = freePort();
+        station.enableStationTci(QStringLiteral("127.0.0.1"));
+        QString reason;
+        QVERIFY(station.setStationTciForStation(true, port, &reason));
+        QVERIFY(spots->reportClick(a, 8, call, 14025123));
+        TciApp first(port);
+        TciApp second(port);
+        QTRY_VERIFY(first.has(QStringLiteral("ready;")));
+        QTRY_VERIFY(second.has(QStringLiteral("ready;")));
+
+        QVERIFY(!spots->reportClick(a, 8, call, 14026000));
+        QVERIFY(!spots->reportClick(a, 8, QStringLiteral("K1ABC"), 14025123));
+        QVERIFY(!spots->reportClick(a, 9, call, 14025123));
+        const QString malformed = QStringLiteral("K1ABC;start;");
+        spots->applySpotStatus(9, {{QStringLiteral("callsign"), malformed},
+                                   {QStringLiteral("rx_freq"), QStringLiteral("14.025123")}});
+        QVERIFY(!spots->reportClick(a, 9, malformed, 14025123));
+        QVERIFY(spots->reportClick(a, 8, call, 14025123));
+        QVERIFY(spots->reportClick(a, 8, call, 14025123));
+        QVERIFY(spots->reportClick(b, 8, call, 14025123));
+        const QString legacy = QStringLiteral("clicked_on_spot:LB2EG/P,14025123;");
+        const QString rx1 = QStringLiteral("rx_clicked_on_spot:0,0,LB2EG/P,14025123;");
+        const QString rx2 = QStringLiteral("rx_clicked_on_spot:1,1,LB2EG/P,14025123;");
+        for (TciApp* app : {&first, &second}) {
+            QTRY_VERIFY(app->has(rx2));
+            QCOMPARE(app->frames.filter(QStringLiteral("clicked_on_spot:")),
+                     (QStringList{legacy, rx1, legacy, rx1, legacy, rx2}));
+        }
+
+        AppSettings::instance().setValue(QStringLiteral("TciCopyRx2VfobToVfoa"), QStringLiteral("True"));
+        AppSettings::instance().setValue(QStringLiteral("TciForgetRx2VfoBOnDisconnect"), QStringLiteral("True"));
+        QVERIFY(spots->reportClick(b, 8, call, 14025123));
+        const QString rx2A = QStringLiteral("rx_clicked_on_spot:1,0,LB2EG/P,14025123;");
+        for (TciApp* app : {&first, &second}) {
+            QTRY_VERIFY(app->has(rx2A));
+            QCOMPARE(app->frames.filter(QStringLiteral("clicked_on_spot:")),
+                     (QStringList{legacy, rx1, legacy, rx1, legacy, rx2, legacy, rx2A}));
+        }
+    }
 
     void stationCwOptionReportsTheSameModeToBothClients_data()
     {

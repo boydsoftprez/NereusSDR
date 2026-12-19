@@ -149,8 +149,42 @@ Click any tag, your own line in the strip, or the Roundtable line on any slice's
 
 Drag the top row to move the box. In a regular workspace the box stays inside the panadapter and remembers its position between sessions. In a [Blank Canvas workspace](10-customize.md#build-a-workspace-on-a-blank-canvas), drag the box into open space beside the panadapter to clear the waterfall. It stays inside the canvas and moves or hides with the panadapter's container. The canvas remembers the box's position relative to the panadapter. Double-click the top row to put it back under the strip.
 
-**Tune slice A here** moves your slice there and closes the box. It is grayed while you transmit, when no radio is connected, and when the slice is already there. **Messages** opens the Roundtable panel on that frequency. The **⋯** button offers the same choices plus **Read reports**. Click the same thing again, select **×**, or press Escape to close the box. Clicking another tag switches the box to it. Clicking or dragging the band still tunes as usual and leaves the box open. You can look at a frequency while you are transmitting.
+Drag the striped grip in the bottom corner to resize the text, rows and buttons together. When the box opens to the left of the dial with its right edge fixed, look for the grip on the left. Double-click the grip to return to 100%.
+
+Each workspace on this computer remembers your preferred size from 75% to 200%. A small panadapter can temporarily show the box smaller. Scroll inside the box to see more stations. Your preferred size returns when there is room again. Copying or exporting a workspace includes that preference. Other desktops connected to the same Core keep their own sizes.
+
+**Tune slice A here** moves your slice there and closes the box. It is grayed while you transmit, when no radio is connected, and when the slice is already there. **Messages** opens a [separate chat window](#read-and-clear-roundtable-messages) for that frequency. The **⋯** button offers the same choices plus **Read reports**. Click the same thing again, select **×**, or press Escape to close the box. Clicking another tag switches the box to it. Clicking or dragging the band still tunes as usual and leaves the box open. You can look at a frequency while you are transmitting.
 
 Right-click a tag for **Open inspector**, **Tune slice A here**, **Messages** and **Signal**.
 
 A desktop signed in to a Core over the network shows the same reports.
+
+In a [fitted dock](10-customize.md#fit-a-dock-and-group-applets), the
+Roundtable panel keeps the current speaker and **On your radio** reading
+in view as you scroll. **LAST TURN** labels readings from a finished turn.
+In the inspector, **keyed** identifies the stations talking now. A station
+can stay on the frequency after it stops transmitting.
+
+### Read and clear Roundtable messages
+
+Click **Messages** in the inspector. Check the frequency in the window
+title. You can read without moving your receiver. To post, tune a slice
+to that frequency, type a message and choose **Send**. If sending is
+unavailable, check the reason beside the message box.
+
+**Messages** lights up for new arrivals even when the window is open.
+Choose **A message names you** to jump to a mention. Leave a new message
+fully in view for two seconds to mark it read. Reading the newest message
+leaves older messages you skipped unread. This computer remembers your
+place in each room when you restart.
+
+Choose **Clear** beside the message box to hide the current room’s history
+on this computer. Everyone else can still see those messages. Later
+arrivals stay visible. Reading or clearing a mention also acknowledges it
+on the station’s other devices.
+
+In the chat window, use **Ctrl** with **+**, **−** or the mouse wheel to
+change text size. **Ctrl+0** restores the usual size. Use **Command** on
+Mac. This computer remembers the window position, size and zoom. Click
+**Messages** again for the same frequency to close the window or bring
+back a minimized one.

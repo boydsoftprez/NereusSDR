@@ -643,10 +643,18 @@
             <div class="titlebar"><h3>RADE</h3></div>
             <div class="applet__body">
               <h4>FreeDV RADE digital voice, built in.</h4>
+<!-- cut:retire -->
               <p>RADE, FreeDV's machine-learning voice codec, runs as a native mode for receive and transmit with nothing else to install. The VFO shows SNR and, when it is sent, the other station's callsign.</p>
               <ul class="chips">
                 <li class="is-green">RADE</li><li>RX</li><li>TX</li><li>SNR</li><li>Callsign</li>
               </ul>
+<!-- /cut:retire -->
+<template data-pending="cut">
+              <p>On desktop, <a href="/manual/15-rade-freedv.html#listen-with-rade-auto-on-desktop">RADE Auto</a> listens for V1 and V2 on both sidebands at your dial frequency. Check Transmit before replying. Choose Match TX while locked to copy the detected version and sideband.</p>
+              <p>Choose USB on any band for a new contact. V1 carries callsigns at the end of an over.</p>
+              <ul class="chips">
+                <li class="is-green">RADE V1</li><li class="is-green">RADE V2</li><li>Auto RX</li><li>USB</li><li>LSB</li>
+              </ul></template>
             </div>
           </article>
         </div>
@@ -677,14 +685,24 @@
         <header class="section__head" data-reveal>
           <p class="eyebrow">Status</p>
           <h2 id="status-title">A new chapter <strong>for your station.</strong></h2>
+<!-- cut:retire -->
           <p>In 2026.12.1, new panels look for open space and leave your saved layout in place. To rearrange the free panels together, choose <strong>Containers &gt; Tidy Canvas</strong>.</p>
+<!-- /cut:retire -->
+<template data-pending="cut">
+          <p>In {{VERSION}}, listen for either version of FreeDV RADE, follow a Roundtable conversation in its own window and set the recording level for your next voice keyer message.</p></template>
         </header>
 
         <div class="status">
           <ol class="releases" reversed data-reveal aria-label="Release history">
+<template data-pending="cut">
+            <li class="is-latest">
+              <div><span class="ver">v{{VERSION}}</span><time data-release-history datetime="">Pending</time></div>
+              <p>FreeDV RADE V2 and automatic receive. Roundtable chat in a separate window. Voice keyer recording level and tabs for docked controls. <a href="https://github.com/boydsoftprez/NereusSDR/releases/tag/v{{VERSION}}">Read the release notes →</a> · <a href="/guides/upgrading-to-{{VERSION}}.html">Upgrade guide</a></p>
+            </li>
+</template>
             <li class="is-latest">
               <div><span class="ver">v2026.12.1</span><time data-release-history datetime="2026-12-13T05:33:29Z">13 Dec 2026</time></div>
-              <p>Smarter panel placement and scrolling on the desktop. Blank Canvas workspaces with movable panadapters. Defaults for new slices. Receive EQ and optional transmit audio guards. <a href="https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.12.1">Read the release notes →</a></p>
+              <p>Smarter panel placement and scrolling on the desktop. Blank Canvas workspaces with movable panadapters. Defaults for new slices. Receive EQ and optional transmit audio guards. <a href="https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.12.1">Read the release notes →</a><template data-pending="cut"> · <a href="/guides/upgrading-to-2026.12.1.html">Upgrade guide</a></template></p>
             </li>
 
             <li>
@@ -739,6 +757,7 @@
           </ol>
 
           <div data-reveal>
+<!-- cut:retire -->
             <div class="next">
               <div class="titlebar"><h3>New in 2026.12.1</h3></div>
               <div class="next__body"><ol>
@@ -755,6 +774,19 @@
                 <li><b>Keep Roundtable in reach</b><span>On iPhone and iPad, the tune row hides on your current frequency. On iPhone, LIVE and SAVE move up together in the waterfall. If space runs out, lower the sheet to bring both back. Time labels scroll with the live waterfall.</span></li>
               </ol></div>
             </div>
+<!-- /cut:retire -->
+<template data-pending="cut">
+            <div class="next">
+              <div class="titlebar"><h3>New in {{VERSION}}</h3></div>
+              <div class="next__body"><ol>
+                <li><b>Find a FreeDV signal</b><span>Set Receive and Sideband to Auto in the desktop <a href="/manual/15-rade-freedv.html">RADE panel</a>. Start from an ordinary voice mode and Transmit defaults to V2 USB. Enter from RADE and you keep your transmit choice.</span></li>
+                <li><b>Catch up on Roundtable</b><span>Open <a href="/manual/16-spots-reporters.html#read-and-clear-roundtable-messages">Messages</a> in its own window. Zoom with Ctrl and the mouse wheel, or Command on Mac. Brian Sutton (W4KZO) also made the inspector resizable.</span></li>
+                <li><b>Set your recording level</b><span>Start at 0 dB in the desktop <a href="/guides/recordings-and-spectrum-recorder.html#record-a-message">voice keyer</a>. Adjust the level for new microphone messages without changing existing clips, imported files or live microphone gain.</span></li>
+                <li><b>Keep meters in view</b><span>In a docked vertical stack, <a href="/manual/10-customize.html#fit-a-dock-and-group-applets">group applets into tabs</a>. Switch between sets of controls while your meters stay visible.</span></li>
+                <li><b>Return to a familiar band</b><span>Sigi (DH1KLM) restored band zoom after reconnects and restarts. Andromeda and G2-V2 panels use your saved button assignments.</span></li>
+                <li><b>Follow reports on iPhone</b><span>In the separate mobile update, tap a triangle to <a href="/manual/07-iphone-operate.html#read-roundtable-reports-without-retuning">inspect Roundtable activity</a> without retuning. LAST TX keeps reports in view for five seconds after release.</span></li>
+              </ol></div>
+            </div></template>
             <p class="capture-note">Update the Core and desktop together while the station is idle. The iPhone and iPad app updates separately. <a href="/guides/upgrading-to-2026.12.1.html">Read the upgrade guide →</a></p>
 
           </div>

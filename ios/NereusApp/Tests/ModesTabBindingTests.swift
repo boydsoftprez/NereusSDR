@@ -1,5 +1,6 @@
 // NereusSDR for iOS: the Modes tab against a Core: each radio's lists and ranges, and each control's write
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// 2026-12-18: Exercise the default V2 catalogue. J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 // 2026-10-26: CW transmit, the CW rows in CW write the Core's CW settings and
 //   the pitch, and the CW passband is drawn about the dial (R-CW-24, R-CW-50).
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -50,19 +51,17 @@ struct ModesTabBindingTests {
     private let answered = Answered()
     private let commandsAnswered = Answered()
 
-    @Test("Core V2 opt-in changes choices while preserving current state and closing stale writes")
+    @Test("Changing the Core V2 offer updates choices while preserving current state and closing stale writes")
     func radeV2CatalogTransition() async throws {
         let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
         let base = try #require(Self.catalogueObject(Self.anan))
-        let enabledRaw = try #require(Self.radeV2Enabled(base))
+        let disabled = try #require(Self.radeV2Disabled(base))
         let modes = model.main.modes
         var stalePreset: RxPanelModel.Preset?
         #expect(await settle { model.main.catalogFeed.revision == 2 })
-        for enabled in [true, false] {
-            let publishedRevision: Int64 = enabled ? 3 : 4
-            // The Core's ON table adds the V2 modes and their presets; its
-            // OFF table is the suite fixture's, which leaves both out.
-            let raw = enabled ? enabledRaw : base
+        for (index, enabled) in [false, true, false].enumerated() {
+            let publishedRevision = Int64(index + 3)
+            let raw = enabled ? base : disabled
             let json = String(decoding: try JSONSerialization.data(withJSONObject: raw), as: UTF8.self)
             await station.deliver(.delta(LinkMessage.Delta(key: "catalog", properties: [
                 .init(ordinal: 0, name: "json", value: .utf8(json)),
@@ -99,9 +98,8 @@ struct ModesTabBindingTests {
     @Test("preserved disabled V2 reads in every current-mode surface while choices stay absent")
     func disabledCurrentRadeV2LabelsAcrossConsumers() async throws {
         let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
-        var raw = try #require(Self.catalogueObject(Self.anan))
-        raw["radeV2Enabled"] = false
-        raw["modes"] = (raw["modes"] as? [[String: Any]])?.filter { ($0["id"] as? Int ?? 0) < 14 }
+        let base = try #require(Self.catalogueObject(Self.anan))
+        let raw = try #require(Self.radeV2Disabled(base))
         let json = String(decoding: try JSONSerialization.data(withJSONObject: raw), as: UTF8.self)
         #expect(await settle { model.main.catalogFeed.revision == 2 })
         await station.deliver(.delta(LinkMessage.Delta(key: "catalog", properties: [
@@ -131,7 +129,17 @@ struct ModesTabBindingTests {
     func hiddenModeCannotSendDirectWrite() async throws {
         let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
         let modes = model.main.modes
-        try #require(!modes.modes.contains { $0.id == 14 || $0.id == 15 })
+        let base = try #require(Self.catalogueObject(Self.anan))
+        let raw = try #require(Self.radeV2Disabled(base))
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: raw), as: UTF8.self)
+        #expect(await settle { model.main.catalogFeed.revision == 2 })
+        await station.deliver(.delta(LinkMessage.Delta(key: "catalog", properties: [
+            .init(ordinal: 0, name: "json", value: .utf8(json)),
+            .init(ordinal: 1, name: "revision", value: .i64(3)),
+        ])))
+        try #require(await settle {
+            model.main.catalogFeed.revision == 3 && !modes.modes.contains { $0.id == 14 || $0.id == 15 }
+        })
         let start = station.messages.count
         modes.selectMode(14)
         modes.selectMode(15)
@@ -366,7 +374,9 @@ struct ModesTabBindingTests {
 
         // The modes, in the Core's order, the slice's USB lit.
         #expect(modes.modes.map(\.label) == catalog.offeredModes.map(\.label))
-        #expect(modes.modes.count == 14)
+        #expect(catalog.radeV2Enabled)
+        #expect(modes.modes.count == 16)
+        #expect(modes.modes.suffix(2).map(\.label) == ["RADE2-U", "RADE2-L"])
         #expect(modes.modes.filter(\.lit).map(\.label) == ["USB"])
         #expect(modes.modeLabel == "USB")
         // USB's presets, as the Core lists them.
@@ -2392,28 +2402,20 @@ struct ModesTabBindingTests {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// A default-off suite catalogue as a Core with V2 opted in publishes it:
-    /// `radeV2Enabled` true, modes 14 RADE2-U and 15 RADE2-L, and their
-    /// presets, which are RADE-U's and RADE-L's (SliceModel's preset table
-    /// shares one case per sideband). Nil when the catalogue is not the
-    /// default-off table or lacks the V1 presets.
-    static func radeV2Enabled(_ object: [String: Any]) -> [String: Any]? {
-        guard object["radeV2Enabled"] as? Bool == false,
-              var modes = object["modes"] as? [[String: Any]],
-              !modes.contains(where: { ($0["id"] as? Int) == 14 || ($0["id"] as? Int) == 15 }),
+    /// Mirror a Core with V2 disabled by removing both sidebands and their presets.
+    private static func radeV2Disabled(_ object: [String: Any]) -> [String: Any]? {
+        guard object["radeV2Enabled"] as? Bool == true,
+              let modes = object["modes"] as? [[String: Any]],
               var presets = object["filterPresets"] as? [String: Any],
-              let upper = presets["RADE-U"], let lower = presets["RADE-L"] else {
+              presets.removeValue(forKey: "RADE2-U") != nil,
+              presets.removeValue(forKey: "RADE2-L") != nil else {
             return nil
         }
-        modes.append(["id": 14, "label": "RADE2-U", "sideband": "upper"])
-        modes.append(["id": 15, "label": "RADE2-L", "sideband": "lower"])
-        presets["RADE2-U"] = upper
-        presets["RADE2-L"] = lower
-        var enabled = object
-        enabled["radeV2Enabled"] = true
-        enabled["modes"] = modes
-        enabled["filterPresets"] = presets
-        return enabled
+        var disabled = object
+        disabled["radeV2Enabled"] = false
+        disabled["modes"] = modes.filter { ($0["id"] as? Int) != 14 && ($0["id"] as? Int) != 15 }
+        disabled["filterPresets"] = presets
+        return disabled
     }
 
     /// A suite catalogue, read as plain JSON for comparing with what the tab shows.

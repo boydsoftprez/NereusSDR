@@ -134,6 +134,10 @@ signals:
     void stationRemoved(const QString& sid);
     void cleared();
 
+    // Live invitation only. A station-list refresh must never trigger a retune.
+    void qsyRequestReceived(const QString& callsign, quint64 freqHz, const QString& message,
+                            const QString& sideband);
+
 private:
     // Stamp distanceKm / headingDeg onto `info` based on m_ourGrid +
     // info.gridSquare. No-op when either grid is empty / shorter than

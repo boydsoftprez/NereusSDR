@@ -1,5 +1,18 @@
 // Ported from Thetis MeterManager.cs [v2.10.3.15].
 // Modification history (NereusSDR):
+//   2026-12-16 - Anchor the ANAN S reading while the over-S9 suffix changes.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-16 - ANAN insets, RX and TX modes, peak hold and face choices.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-13 - Animate ANAN needles between measured readings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-13 - Black alloy cross dial. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-13 - Label classic watt scales in plain decimal notation.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-16 - G2e supply fallback for the stock ANAN voltage needle.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-12 - Exclude secondary MMIO needles from radio sample ages.
 //   2026-12-12 - Original procedural dials, grouped ANAN pointers and matched SWR guides.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -200,6 +213,8 @@ mw0lge@grange-lane.co.uk
 #include "CompositePresetItem.h"
 #include "gui/meters/ItemColourLook.h"
 #include "AnanFaceRenderer.h"
+#include "AnanDialOptions.h"
+#include "CrossDialAlloy.h"
 #include "../ResponsiveText.h"
 #include "gui/meters/MeterPoller.h"
 #include "core/LogCategories.h"
@@ -415,6 +430,13 @@ void CompositePresetItem::initialise() {
             QJsonObject n=channelConfig(attack,decay,history,show,c,QColor(c.red(),c.green(),c.blue(),64),offset,radius,length);
             n["displayGroup"]=group; n["onlyWhenRx"]=rx; n["onlyWhenTx"]=tx; return n;
         };
+        m_config["smoothNeedles"] = true;
+        m_config["showInsets"] = true;
+        m_config["signalPeak"] = false;
+        m_config["rxPeakHold"] = false;
+        m_config["peakDecay"] = 10;
+        m_config["txInset"] = MeterBinding::TxPower;
+        m_config["dialTheme"] = AnanDial::kOriginal;
         add("Signal",MeterBinding::SignalAvg,"dBm",kSignal,needle(.8,.2,4000,true,{233,51,50},1.65,0,true,false));
         add("Volts",MeterBinding::HwVolts,"V",kVolts,needle(.2,.2,500,false,Qt::black,.75,0,false,false));
         add("Amps",MeterBinding::HwAmps,"A",kAmps,needle(.2,.2,500,false,Qt::black,1.15,4,false,true));
@@ -456,6 +478,13 @@ QString CompositePresetItem::typeId() const {
     static const QStringList ids{"meter.powerSwr","meter.ananMulti","meter.crossNeedle","meter.magicEye","meter.signalText","meter.historyGraph","meter.vfoDisplay","meter.clock","meter.contest"}; return ids[int(m_face)];
 }
 void CompositePresetItem::configureDynamics() {
+    if (m_face == Face::Anan) {
+        if (m_motionTimer) { m_motionTimer->stop(); }
+        m_motion.fill(NeedleMotion{}, m_channels.size());
+        m_txInset.reset();
+        resetAnanPeak();
+    }
+    m_ananSupplyActive = false;
     m_radioPairConfirmed=false;
     m_crossInput={-1,-1};
     for(Channel& channel:m_channels) { const QJsonObject& c=channel.config; channel.dynamics.configure(c["attack"].toDouble(),c["decay"].toDouble(),c["updateIntervalMs"].toInt(),c["historyMs"].toInt(),c["ignoreHistoryMs"].toInt()); channel.dynamics.reset(channel.calibration.firstKey()-(m_aboveS9 && isReceiveSignalBinding(channel.binding)?20:0)); }
@@ -476,10 +505,72 @@ QSet<int> CompositePresetItem::readingBindings() const
             result.insert(id);
         }
     }
+    if (m_face == Face::Anan && m_config["showInsets"].toBool()) {
+        // Never subscribe to the radio behind a mapped MMIO needle.
+        const int binding = m_config["txInset"].toInt();
+        bool mapped = false;
+        for (const auto& channel : m_channels) {
+            if (channel.binding == binding) { mapped = true; break; }
+        }
+        if (!mapped) { result.insert(binding); }
+    }
     return result;
 }
-void CompositePresetItem::pushBindingValue(int binding,double reading) {
+void CompositePresetItem::pushBindingValue(int binding, double reading)
+{
+    pushSample(binding, reading, std::nullopt);
+}
+
+void CompositePresetItem::pushHardwareVoltage(double pa, std::optional<double> supply)
+{
+    pushSample(MeterBinding::HwVolts, pa, supply);
+}
+
+void CompositePresetItem::setAnanSupplyActive(bool active)
+{
+    if (m_ananSupplyActive == active) { return; }
+    m_ananSupplyActive = active;
+    m_motion[1] = {};
+    // A PA peak or previous needle position cannot describe a different sensor.
+    m_channels[1].dynamics.reset(m_channels[1].calibration.firstKey());
+    markPresentationDirty(true);
+}
+
+QString CompositePresetItem::channelDisplayName(int channel) const
+{
+    if (channel < 0 || channel >= m_channels.size()) { return {}; }
+    return channel == 1 && m_ananSupplyActive ? QStringLiteral("PSU") : m_channels[channel].name;
+}
+
+void CompositePresetItem::pushSample(int binding, double reading, std::optional<double> supply)
+{
+    if (binding == MeterBinding::TxReversePower && m_displayPowerTop > 0.0 && followsPowerOutput()) {
+        return;
+    }
+    if (binding == MeterBinding::HwVolts && m_face == Face::Anan) {
+        const Channel& volts = m_channels[1];
+        setAnanSupplyActive(supply && std::isfinite(*supply) && !isNoMeterReading(*supply)
+            && volts.binding == binding && !channelFromMmio(1)
+            && volts.name == QStringLiteral("Volts") && volts.units == QStringLiteral("V")
+            && bindingSupport(binding) != BindingSupport::Unsupported
+            && bindingUnavailableReason(binding).isEmpty());
+    }
     const bool available=bindingSupport(binding)!=BindingSupport::Unsupported && bindingUnavailableReason(binding).isEmpty() && std::isfinite(reading) && (hasMmioBinding() || !isNoMeterReading(reading));
+    if (m_face == Face::Anan) {
+        if (!available && binding == bindingId()) { resetAnanPeak(); }
+        if (m_tx && binding == m_config["txInset"].toInt()) {
+            std::optional<double> next;
+            if (binding == MeterBinding::HwVolts && m_ananSupplyActive) {
+                next = supply;
+            } else if (available && !isNoMeterReading(reading)) {
+                next = reading;
+            }
+            if (next != m_txInset) {
+                m_txInset = next;
+                markPresentationDirty(false);
+            }
+        }
+    }
     for(int i=0;i<m_channels.size();++i) {
         if(channelFromMmio(i) || readsOwnSource(i)) { continue; }
         if(binding==(i==0?bindingId():m_channels[i].binding)) {
@@ -489,7 +580,12 @@ void CompositePresetItem::pushBindingValue(int binding,double reading) {
                 if (!available || raw!=reading) { m_radioPairConfirmed=false; }
                 raw=available ? reading : -1;
             }
-            m_channels[i].dynamics.push(reading,available);
+            if (i == 1 && m_ananSupplyActive && supply) {
+                m_channels[i].dynamics.push(*supply, true);
+            } else {
+                m_channels[i].dynamics.push(reading, available);
+                if (!available && m_face == Face::Anan) { m_motion[i] = {}; }
+            }
             if(m_face==Face::Anan && bindingSupport(binding)==BindingSupport::Unknown && hadReading!=m_channels[i].dynamics.hasReading()) { markPresentationDirty(true); }
             if(i==0) { m_value=reading; }
         }
@@ -497,6 +593,8 @@ void CompositePresetItem::pushBindingValue(int binding,double reading) {
 }
 void CompositePresetItem::setBindingUnavailable(int binding,const QString& reason) {
     MeterItem::setBindingUnavailable(binding,reason);
+    if (!reason.isEmpty()) { clearAnanReading(binding); }
+    if (binding == MeterBinding::HwVolts && !reason.isEmpty()) { setAnanSupplyActive(false); }
     if(!reason.isEmpty()) {
         if (m_face==Face::Cross && readingBindings().contains(binding)) { m_radioPairConfirmed=false; }
         for(int i=0;i<m_channels.size();++i) {
@@ -504,6 +602,7 @@ void CompositePresetItem::setBindingUnavailable(int binding,const QString& reaso
             if(binding==(i==0?bindingId():m_channels[i].binding)) {
                 const bool hadReading=m_channels[i].dynamics.hasReading();
                 m_channels[i].dynamics.push(0,false);
+                if (m_face == Face::Anan) { m_motion[i] = {}; }
                 if(m_face==Face::Anan && bindingSupport(binding)==BindingSupport::Unknown && hadReading) { markPresentationDirty(true); }
             }
         }
@@ -512,13 +611,108 @@ void CompositePresetItem::setBindingUnavailable(int binding,const QString& reaso
 void CompositePresetItem::setBindingSupport(int binding,BindingSupport support) {
     if(bindingSupport(binding)==support) { return; }
     MeterItem::setBindingSupport(binding,support);
+    clearAnanReading(binding);
+    if (binding == MeterBinding::HwVolts) { setAnanSupplyActive(false); }
     if (m_face==Face::Cross && readingBindings().contains(binding)) { m_radioPairConfirmed=false; }
     for(int i=0;i<m_channels.size();++i) {
         if(readsOwnSource(i)) { continue; }
-        if(binding==(i==0?bindingId():m_channels[i].binding)) { m_channels[i].dynamics.push(0,false); }
+        if (binding == (i == 0 ? bindingId() : m_channels[i].binding)) {
+            m_channels[i].dynamics.push(0,false);
+            if (m_face == Face::Anan) { m_motion[i] = {}; }
+        }
     }
     markPresentationDirty(true);
 }
+void CompositePresetItem::clearAnanReading(int binding)
+{
+    if (m_face != Face::Anan) { return; }
+    if (binding == bindingId()) { resetAnanPeak(); }
+    if (binding == m_config["txInset"].toInt() && m_txInset) {
+        m_txInset.reset();
+        markPresentationDirty(false);
+    }
+}
+
+void CompositePresetItem::resetAnanPeak()
+{
+    if (m_signalPeak && !m_motion.isEmpty()) { m_motion[0] = {}; }
+    m_signalPeak.reset();
+    m_heldPeak.reset();
+    m_peakStart = -1;
+    m_holdUntil = -1;
+    markPresentationDirty(false);
+}
+
+bool CompositePresetItem::showSignalPeak() const
+{
+    return !m_tx && !hasMmioBinding() && bindingId() == MeterBinding::SignalPeak
+        && m_config["signalPeak"].toBool();
+}
+
+bool CompositePresetItem::advanceAnanPeaks(qint64 now, double level)
+{
+    // Match SMeterWidget's two independent indicators on the existing
+    // presentation clock. Never feed a held value into the measurement.
+    if (m_tx || hasMmioBinding() || !isReceiveSignalBinding(bindingId())) { return false; }
+    if (now < m_lastFrame) { resetAnanPeak(); }
+    const auto oldPeak = m_signalPeak;
+    const auto oldHold = m_heldPeak;
+    if (showSignalPeak()) {
+        constexpr qint64 kResetMs = 10000;
+        constexpr double kDecayDbPerMs = 0.5 / 50.0;
+        if (!m_signalPeak || now - m_peakStart >= kResetMs) {
+            m_peakStart = now;
+            m_signalPeak = level;
+        } else {
+            m_signalPeak = qMax(level, *m_signalPeak - (now - m_lastFrame) * kDecayDbPerMs);
+        }
+    }
+    if (m_config["rxPeakHold"].toBool()) {
+        constexpr qint64 kHoldMs = 1000; // SMeterWidget::m_peakHoldTimeMs
+        if (!m_heldPeak || level >= *m_heldPeak) {
+            m_heldPeak = level;
+            m_holdUntil = now + kHoldMs;
+        } else if (now > m_holdUntil) {
+            const double seconds = (now - qMax(m_holdUntil, m_lastFrame)) / 1000.0;
+            m_heldPeak = qMax(level, *m_heldPeak - seconds * m_config["peakDecay"].toInt());
+        }
+    }
+    return oldPeak != m_signalPeak || oldHold != m_heldPeak;
+}
+
+double CompositePresetItem::displayedNeedleValue(int index) const
+{
+    if (index < 0 || index >= m_channels.size()) { return 0.0; }
+    const auto& dynamics = m_channels[index].dynamics;
+    if (index >= m_motion.size() || !m_motion[index].ready || !dynamics.hasReading()) {
+        return dynamics.value();
+    }
+    return m_motion[index].shown;
+}
+
+void CompositePresetItem::animateNeedles()
+{
+    bool moving = false;
+    bool changed = false;
+    for (int i = 0; i < m_motion.size(); ++i) {
+        auto& motion = m_motion[i];
+        if (!motion.elapsed.isValid()) { continue; }
+        const auto& dynamics = m_channels[i].dynamics;
+        if (!dynamics.hasReading() || !channelVisible(i)) {
+            motion = {};
+            continue;
+        }
+        const double fraction = qMin(1.0, double(motion.elapsed.elapsed()) / motion.durationMs);
+        const double target = i == 0 && m_signalPeak ? *m_signalPeak : dynamics.value();
+        motion.shown = std::lerp(motion.start, target, fraction);
+        changed = true;
+        if (fraction >= 1.0) { motion.elapsed.invalidate(); }
+        else { moving = true; }
+    }
+    if (!moving) { m_motionTimer->stop(); }
+    if (changed) { emit needleMoved(); }
+}
+
 bool CompositePresetItem::advanceMeter(qint64 now) {
     bool changed=false;
     // A restarted presentation clock cannot retain samples from its future.
@@ -529,7 +723,39 @@ bool CompositePresetItem::advanceMeter(qint64 now) {
     }
     const auto oldSize=m_samples.size(); m_samples.removeIf([&](const Sample& sample) { return now-sample.time>=m_config["historyMs"].toInt(); }); changed=(m_samples.size()!=oldSize) || changed;
     const auto oldSize2=m_samples2.size(); m_samples2.removeIf([&](const Sample& sample) { return now-sample.time>=m_config["historyMs"].toInt(); }); changed=(m_samples2.size()!=oldSize2) || changed;
-    for(Channel& channel:m_channels) { changed=channel.dynamics.advance(now) || changed; }
+    for (int i = 0; i < m_channels.size(); ++i) {
+        Channel& channel = m_channels[i];
+        const double before = i == 0 && m_signalPeak ? *m_signalPeak : channel.dynamics.value();
+        changed = channel.dynamics.advance(now) || changed;
+        if (m_face != Face::Anan) { continue; }
+        auto& motion = m_motion[i];
+        if (!channelVisible(i) || !channel.dynamics.hasReading()) {
+            motion = {};
+            continue;
+        }
+        // Only the pointer interpolates. Readouts, peaks and the history fan
+        // keep their sampled values. Start a new source at its first reading.
+        if (i == 0) { changed = advanceAnanPeaks(now, channel.dynamics.value()) || changed; }
+        const double target = i == 0 && m_signalPeak ? *m_signalPeak : channel.dynamics.value();
+        constexpr int kFrameMs = 33; // SMeterWidget::kNeedleAnimationIntervalMs
+        const int interval = channel.config["updateIntervalMs"].toInt();
+        if (!motion.ready || !m_config["smoothNeedles"].toBool(true) || interval <= kFrameMs || !receivers(SIGNAL(needleMoved()))) {
+            motion.elapsed.invalidate();
+            motion.shown = target;
+            motion.ready = true;
+        } else if (before != target) {
+            motion.start = motion.shown;
+            motion.durationMs = qMin(interval, 3 * kFrameMs);
+            motion.elapsed.start();
+            if (!m_motionTimer) {
+                m_motionTimer = new QTimer(this);
+                m_motionTimer->setTimerType(Qt::PreciseTimer);
+                m_motionTimer->setInterval(kFrameMs);
+                connect(m_motionTimer, &QTimer::timeout, this, &CompositePresetItem::animateNeedles);
+            }
+            if (!m_motionTimer->isActive()) { m_motionTimer->start(); }
+        }
+    }
     if (m_face==Face::Cross) {
         const bool guides=crossGuidesAvailable();
         if (m_lastCrossGuides!=guides) {
@@ -552,12 +778,14 @@ void CompositePresetItem::resetForTxTransition(bool tx) { m_tx=tx; configureDyna
 void CompositePresetItem::resetRxSource()
 {
     if (hasMmioBinding()) { return; }
+    if (m_face == Face::Anan) { resetAnanPeak(); }
     bool changed = false;
     for (int i = 0; i < m_channels.size(); ++i) {
         const int binding = i == 0 ? bindingId() : m_channels[i].binding;
         if (binding < MeterBinding::SignalPeak || binding > MeterBinding::PbSnr) { continue; }
         if (channelFromMmio(i) || readsOwnSource(i)) { continue; }
         Channel& channel = m_channels[i];
+        if (m_face == Face::Anan) { m_motion[i] = {}; }
         channel.dynamics.reset(channel.calibration.firstKey() - (m_aboveS9 && isReceiveSignalBinding(binding) ? 20 : 0));
         if (i == 0) {
             m_value = kNoMeterReadingDbm;
@@ -586,9 +814,11 @@ int CompositePresetItem::mmioChannel(int index) const {
 void CompositePresetItem::setSecondaryValue(int index,double value) {
     const int i=mmioChannel(index);
     if(i<1) { return; }
+    if (i == 1) { setAnanSupplyActive(false); }
     const int binding=m_channels[i].binding;
     const bool hadReading=m_channels[i].dynamics.hasReading();
     m_channels[i].dynamics.push(value,std::isfinite(value));
+    if (m_face == Face::Anan && !std::isfinite(value)) { m_motion[i] = {}; }
     if(m_face==Face::Anan && bindingSupport(binding)!=BindingSupport::Supported && hadReading!=m_channels[i].dynamics.hasReading()) { markPresentationDirty(true); }
 }
 bool CompositePresetItem::trace2Shown() const {
@@ -746,6 +976,7 @@ void CompositePresetItem::applyNewItemDefaults() {
 void CompositePresetItem::setPowerScale(int watts) {
     if(watts>0 && (watts!=m_powerScale || m_displayPowerTop>0.0)) {
         m_radioPairConfirmed=false;
+        if (m_displayPowerTop > 0.0) { resetCrossPowerSource(); }
         m_powerScale=watts; m_displayPowerTop=0.0; m_legalMarkerW=0.0;
         markPresentationDirty(true);
     }
@@ -754,6 +985,7 @@ void CompositePresetItem::setPowerScale(int visualLimitWatts,double topWatts) {
     if(visualLimitWatts<=0 || topWatts<=0.0) { return; }
     if(m_displayPowerTop!=topWatts || m_legalMarkerW!=visualLimitWatts) {
         m_radioPairConfirmed=false;
+        if (m_displayPowerTop <= 0.0) { resetCrossPowerSource(); }
         m_displayPowerTop=topWatts; m_legalMarkerW=visualLimitWatts;
         markPresentationDirty(true);
     }
@@ -770,6 +1002,12 @@ double CompositePresetItem::powerBasisForChannel(int i) const {
     // From Thetis MeterManager.cs:27960,27985,28292 [v2.10.3.15]
     const double limit=m_config.value(QStringLiteral("powerLimitW")).toDouble(0.0);
     if(limit>0.0 && channel.config["normalisePower"].toBool()) { return limit; }
+    if (m_displayPowerTop > 0.0 && i == 1 && followsPowerOutput()
+        && channel.config["normalisePower"].toBool() && m_channels[0].calibration.lastKey() > 0.0) {
+        // Use the forward channel's basis for both calibrated scales, as
+        // on the radio. The default 100 and 20 endpoints stay in proportion.
+        return m_displayPowerTop * 100.0 / m_channels[0].calibration.lastKey();
+    }
     if(m_displayPowerTop>0.0 && (i==0?bindingId():channel.binding)==MeterBinding::TxPower
         && channel.calibration.lastKey()>0.0) {
         // Preserve every relative curve point; its existing endpoint maps
@@ -824,7 +1062,7 @@ QPointF CompositePresetItem::calibratedPoint(int i,double value) const {
     //[2.10.3.9]MW0LGE refactor for speed
     // The classic dials support sub-watt ranges. Preserve the raw input
     // until after the conversion so distinct milliwatt ticks stay distinct.
-    if (!m_config["classicDial"].toBool()) { value=std::round(value*100)/100; }
+    if (!usesVectorDial()) { value=std::round(value*100)/100; }
     const int binding=i==0 ? bindingId() : channel.binding;
     if(m_aboveS9 && isReceiveSignalBinding(binding)) { value+=20; }
     if(c["normalisePower"].toBool()) { value*=100.0/powerBasisForChannel(i); }
@@ -833,7 +1071,7 @@ QPointF CompositePresetItem::calibratedPoint(int i,double value) const {
 }
 QPointF CompositePresetItem::needlePivot(int i,const QRectF& r) const {
     const QJsonObject c=m_channels.value(i).config;
-    if(m_face==Face::Anan && !m_config["classicDial"].toBool()) { return AnanFace::toWidget(AnanFace::origin(i,c),r); }
+    if(m_face==Face::Anan && !usesVectorDial()) { return AnanFace::toWidget(AnanFace::origin(i,c),r); }
     return r.center()+QPointF(r.width()*c["offsetX"].toDouble(),r.height()*c["offsetY"].toDouble());
 }
 static std::pair<QPainterPath,QPainterPath> classicGlass(const QRectF& r, bool cross)
@@ -853,10 +1091,28 @@ static std::pair<QPainterPath,QPainterPath> classicGlass(const QRectF& r, bool c
     return {window,foot};
 }
 
+bool CompositePresetItem::followsPowerOutput() const
+{
+    return m_face == Face::Cross && !hasAnyMmioBinding() && bindingId() == MeterBinding::TxPower
+        && m_channels[1].binding == MeterBinding::TxReversePower;
+}
+
+void CompositePresetItem::updateOutputReflected(double watts)
+{
+    if (!followsPowerOutput() || m_displayPowerTop <= 0.0) {
+        return;
+    }
+    // This is an accessory reading, independent of the radio's reverse
+    // power binding. Mirrored values alone never confirm a common sample.
+    m_radioPairConfirmed = false;
+    const bool valid = std::isfinite(watts) && watts >= 0.0 && !isNoMeterReading(watts);
+    m_crossInput.setY(valid ? watts : -1.0);
+    m_channels[1].dynamics.push(valid ? watts : 0.0, valid);
+}
+
 void CompositePresetItem::resetCrossPowerSource()
 {
-    if (m_face!=Face::Cross || !m_config["classicDial"].toBool() || hasAnyMmioBinding() ||
-        bindingId()!=MeterBinding::TxPower || m_channels[1].binding!=MeterBinding::TxReversePower) { return; }
+    if (!followsPowerOutput()) { return; }
     // A gain/decay tail or held peak from the amplifier is not a radio sample.
     configureDynamics();
     markPresentationDirty(true);
@@ -864,7 +1120,7 @@ void CompositePresetItem::resetCrossPowerSource()
 
 void CompositePresetItem::confirmRadioPowerPair(double forward, double reflected)
 {
-    if (m_face != Face::Cross || !m_tx || !m_config["classicDial"].toBool()
+    if (m_face != Face::Cross || !m_tx || !usesVectorDial()
         || hasAnyMmioBinding() || bindingId() != MeterBinding::TxPower
         || m_channels[1].binding != MeterBinding::TxReversePower) {
         return;
@@ -882,7 +1138,7 @@ void CompositePresetItem::confirmRadioPowerPair(double forward, double reflected
 
 bool CompositePresetItem::crossGuidesAvailable() const
 {
-    if (m_face!=Face::Cross || !m_config["classicDial"].toBool() || !m_tx ||
+    if (m_face!=Face::Cross || !usesVectorDial() || !m_tx ||
         !m_radioPairConfirmed || m_displayPowerTop>0 || hasMmioBinding() || hasMmioBinding(1) ||
         bindingId()!=MeterBinding::TxPower || m_channels[1].binding!=MeterBinding::TxReversePower ||
         m_crossInput.x()<=0 || m_crossInput.y()<0 || m_crossInput.y()>=m_crossInput.x()) {
@@ -918,7 +1174,7 @@ double CompositePresetItem::crossFullScale(int i) const {
 QPointF CompositePresetItem::needleTip(int i,double value,const QRectF& r) const {
     const QJsonObject c=m_channels.value(i).config;
     const QPointF pivot=needlePivot(i,r);
-    if (m_face==Face::Cross && m_config["classicDial"].toBool() && i>=0 && i<m_channels.size()) {
+    if (m_face==Face::Cross && usesVectorDial() && i>=0 && i<m_channels.size()) {
         // Use the same linear relation between horizontal run per unit rise
         // and sqrt(watts) for ticks and needles. At fixed SWR the two square
         // roots are proportional. With level pivots, eliminating power from
@@ -934,7 +1190,7 @@ QPointF CompositePresetItem::needleTip(int i,double value,const QRectF& r) const
         return pivot+QPointF((i==0?-run:run)*rise*c["radiusX"].toDouble(),-rise*c["radiusY"].toDouble());
     }
     const QPointF target=calibratedPoint(i,value);
-    if(m_face==Face::Anan && !m_config["classicDial"].toBool() && i>=0 && i<m_channels.size()) {
+    if(m_face==Face::Anan && !usesVectorDial() && i>=0 && i<m_channels.size()) {
         const auto& calibration=m_channels[i].calibration;
         const double angle=AnanFace::angle(i,target,calibration.first(),calibration.last());
         return AnanFace::toWidget(AnanFace::atAngle(i,c,angle),r);
@@ -1029,7 +1285,7 @@ QStringList CompositePresetItem::editableFields() const {
     if(m_face==Face::SignalText) { fields.append({"showType","typeColor","showSubMarker","subMarkerColor","peakValueColor"}); }
     if(m_face==Face::PowerSwr || m_face==Face::Anan || m_face==Face::Cross || m_face==Face::SignalText) { fields.append("showPeakValue"); }
     if(m_face==Face::PowerSwr || m_face==Face::Anan || m_face==Face::Cross) { fields.append("highColor"); }
-    if(m_face==Face::Anan) { fields.append("displayGroup"); }
+    if (m_face == Face::Anan) { fields.append({"displayGroup", "smoothNeedles", "showInsets", "signalPeak", "rxPeakHold", "peakDecay", "txInset", "dialTheme"}); }
     if(m_face==Face::PowerSwr || m_face==Face::Anan || m_face==Face::Cross) { fields.append({"powerLimitW","peakHoldColor"}); }
     if(m_face==Face::PowerSwr || m_face==Face::Anan) { fields.append("peakValueColor"); }
     if(m_face==Face::Anan || m_face==Face::Cross) { fields.append({"powerScaleColor","subNeedleColor","shadow"}); }
@@ -1089,6 +1345,14 @@ bool CompositePresetItem::applyConfiguration(const QJsonObject& requested) {
     if(edit.contains("channels") && !edit.contains("bindingId") && !edit["channels"].toArray().isEmpty()) { next["bindingId"]=edit["channels"].toArray().first().toObject()["bindingId"]; }
     const QStringList editable=editableFields();
     for(auto i=edit.begin();i!=edit.end();++i) { if(m_config.contains(i.key()) && !editable.contains(i.key()) && i.key()!="schema" && i.key()!="kind" && i.value()!=m_config[i.key()]) { return false; } }
+    if (m_face == Face::Anan) {
+        for (const char* key : {"smoothNeedles", "showInsets", "signalPeak", "rxPeakHold"}) {
+            if (!next[key].isBool()) { return false; }
+        }
+        if (!AnanDial::txChoice(next["txInset"].toInt(-1))
+            || !AnanDial::validDecay(next["peakDecay"].toInt())
+            || !AnanDial::validTheme(next["dialTheme"].toInt(-3))) { return false; }
+    }
     if(next["schema"]!=1 || next["kind"]!=m_kind) { return false; }
     for(const QString& key:{QStringLiteral("x"),QStringLiteral("y"),QStringLiteral("w"),QStringLiteral("h"),QStringLiteral("minValue"),QStringLiteral("maxValue")}) { if(!next[key].isDouble() || !std::isfinite(next[key].toDouble()) || qAbs(next[key].toDouble())>std::numeric_limits<float>::max()) { return false; } }
     if(next["w"].toDouble()<=0 || next["h"].toDouble()<=0 || next["maxValue"].toDouble()<=next["minValue"].toDouble()) { return false; }
@@ -1280,14 +1544,37 @@ static QBrush meterGlass(const QRectF& window)
     return QBrush(light);
 }
 
+// Keep the dial in watts. Three significant figures are enough for
+// fractional ticks, but amplifier ticks need all their whole digits.
+static QString wattTick(double watts)
+{
+    if (watts == 0.0) {
+        return QStringLiteral("0");
+    }
+    const int decimals = std::clamp(2 - int(std::floor(std::log10(std::abs(watts)))), 0, 10);
+    QString number = QString::number(watts, 'f', decimals);
+    if (decimals > 0) {
+        while (number.endsWith(QLatin1Char('0'))) {
+            number.chop(1);
+        }
+        if (number.endsWith(QLatin1Char('.'))) {
+            number.chop(1);
+        }
+    }
+    return number;
+}
+
 // Original vector artwork. All positions are derived from the active needle
 // calibration, including the intersections on the reflected-power chart.
 void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool background) {
     if (r.isEmpty()) { return; }
     const bool cross = m_face == Face::Cross;
-    const bool dark = m_config["darkMode"].toBool();
+    const int theme = cross ? AnanDial::kOriginal : m_config["dialTheme"].toInt(AnanDial::kOriginal);
+    const auto* palette = theme >= 0 ? &VintageMeterFace::theme(theme) : nullptr;
+    const bool flat = theme == AnanDial::kFlat;
+    const bool dark = palette ? qGray(palette->faceTop) < 128 : flat || m_config["darkMode"].toBool();
     const double w = r.width();
-    const QColor ink = dark ? QColor("#f2eee1") : QColor("#212121");
+    const QColor ink = palette ? QColor::fromRgb(palette->ink) : dark ? QColor("#f2eee1") : QColor("#212121");
     const QColor red = dark ? QColor("#ff6552") : QColor("#c1221b");
     const QColor blue = dark ? QColor("#7fcfff") : QColor("#155484");
     const QColor green = dark ? QColor("#6edc91") : QColor("#19804c");
@@ -1298,7 +1585,12 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
     p.save();
     p.setRenderHint(QPainter::Antialiasing);
     const auto [window,foot]=classicGlass(r,cross);
-    if (background) {
+    const bool alloy = cross && dark;
+    if (background && flat) {
+        p.fillPath(window, QColor("#0c0c0e"));
+    } else if (background && alloy) {
+        CrossDialAlloy::drawHousing(p, r, window, foot);
+    } else if (background) {
         QLinearGradient rim(r.topLeft(),r.bottomLeft());
         rim.setColorAt(0,QColor("#797d7e"));
         rim.setColorAt(.09,QColor("#25292c"));
@@ -1311,7 +1603,14 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
         paper.setColorAt(0,dark?QColor("#262728"):QColor("#fffbe6"));
         paper.setColorAt(.72,dark?QColor("#161719"):QColor("#f4eaca"));
         paper.setColorAt(1,dark?QColor("#0c0d0e"):QColor("#c5af85"));
-        p.fillPath(window,paper);
+        if (palette) {
+            QLinearGradient card(r.topLeft(), r.bottomLeft());
+            card.setColorAt(0, QColor::fromRgb(palette->faceTop));
+            card.setColorAt(1, QColor::fromRgb(palette->faceBottom));
+            p.fillPath(window, card);
+        } else {
+            p.fillPath(window, paper);
+        }
         p.setClipPath(window,Qt::IntersectClip);
         // Fine horizontal grain, painted once on the static layer.
         for (int n=0; n<480; ++n) {
@@ -1333,6 +1632,9 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
         }
     }
     p.setClipPath(window.subtracted(foot),Qt::IntersectClip);
+    if (alloy) {
+        p.setClipPath(window.subtracted(foot.translated(0, -.005*w)), Qt::IntersectClip);
+    }
     if (!background) {
         for (int i=m_channels.size()-1; i>=0; --i) {
             const Channel& ch=m_channels[i];
@@ -1357,7 +1659,7 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
             const double minimum=ch.calibration.firstKey();
             const double parked=c["normalisePower"].toBool() ? minimum*powerBasisForChannel(i)/100. :
                 minimum-(m_aboveS9 && isReceiveSignalBinding(i==0 ? bindingId() : ch.binding) ? 20 : 0);
-            const QPointF end=tip(live ? ch.dynamics.value() : parked);
+            const QPointF end=tip(live ? displayedNeedleValue(i) : parked);
             if (faceShadow() && c["shadow"].toBool()) {
                 const QPointF shift(.005*w,.005*w);
                 p.setPen(QPen(QColor(0,0,0,55),width*1.5));
@@ -1367,6 +1669,11 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
             if (pointer==Qt::black) { pointer=cross ? (i==0 ? red : blue) : ink; }
             p.setPen(QPen(pointer,width,Qt::SolidLine,Qt::RoundCap));
             p.drawLine(pivot,end);
+            if (alloy) {
+                const QPointF offset(0, -.24 * width);
+                p.setPen(QPen(QColor(255, 255, 255, 128), .22 * width));
+                p.drawLine(pivot + offset, end + offset);
+            }
         }
         p.restore();
         return;
@@ -1379,7 +1686,31 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
         p.setPen(color);
         p.drawText(QRectF(pos.x()-.12*w,pos.y()-.04*w,.24*w,.08*w),Qt::AlignCenter,text);
     };
-    if (cross && crossGuidesAvailable()) {
+    const bool paired = cross && crossGuidesAvailable();
+    const bool referenceGrid = alloy && !paired && followsPowerOutput() &&
+        m_channels[0].units == "W" && m_channels[1].units == "W" &&
+        m_channels[0].config["normalisePower"].toBool() &&
+        m_channels[1].config["normalisePower"].toBool();
+    if (alloy) {
+        p.save();
+        QFont badge = p.font();
+        badge.setLetterSpacing(QFont::AbsoluteSpacing, w * .005);
+        p.setFont(badge);
+        label(at(.5, .276), QStringLiteral("NEREUS"), ink, .032);
+        p.setPen(QPen(blue, w * .002));
+        p.drawLine(at(.417, .31), at(.583, .31));
+        p.restore();
+    }
+    if (paired || referenceGrid) {
+        struct Guide {
+            QPainterPath line;
+            double swr;
+            QColor color;
+            QPointF center;
+        };
+        QList<Guide> guides;
+        QPainterPath mask;
+        mask.addRect(r);
         // Invert RadioStatus.cpp:216-243 to plot reflected watts for each SWR.
         for (double swr : {1.1,1.2,1.5,2.,3.,5.,8.}) {
             const double ratio=std::pow((swr-1)/(swr+1),2);
@@ -1397,35 +1728,56 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
                 if (forward.intersects(reverse,&point)!=QLineF::BoundedIntersection) { continue; }
                 if (curve.elementCount()==0) { curve.moveTo(point); } else { curve.lineTo(point); }
             }
-            p.setPen(QPen(band,w*.004));
-            p.setBrush(Qt::NoBrush);
-            if (!curve.isEmpty()) {
-                // Stagger numbers. Keep the lines continuous down to zero for low power.
-                const double position=swr==1.1 ? .85 : swr==1.2 ? .55 : swr==8 ? .74 : .61;
-                const QPointF center=curve.pointAtPercent(position);
-                QPainterPath visible;
-                visible.addRect(r);
-                visible.addEllipse(center,.024*w,.024*w);
-                p.save();
-                p.setClipPath(visible,Qt::IntersectClip);
-                p.drawPath(curve);
-                p.restore();
-                label(center,QString::number(swr),band==gold ? ink : band,.032);
+            if (curve.isEmpty()) { continue; }
+            if (referenceGrid) {
+                p.strokePath(curve, QPen(QColor(205, 215, 224, 88), w * .0022));
+                continue;
             }
+            // Cut every guide behind the numerals, including its neighbours.
+            // The three low-SWR lines are particularly close together.
+            double position = swr == 1.1 ? .85 : swr == 1.2 ? .55 : swr == 8 ? .74 : .61;
+            if (alloy) {
+                position = swr == 1.1 ? .9 : swr == 1.2 ? .55 : swr == 5 ? .52 : .84;
+            }
+            const QPointF center = curve.pointAtPercent(position);
+            guides.append(Guide{curve, swr, band, center});
+            const double halfWidth = swr < 2 ? .027*w : .017*w;
+            QPainterPath gap;
+            gap.addRect(center.x() - halfWidth, center.y() - .017*w, halfWidth*2, .034*w);
+            mask = mask.subtracted(gap);
         }
-        label(at(.26,.72),tr("SWR"),red,.04);
+        p.save();
+        p.setClipPath(mask, Qt::IntersectClip);
+        for (const auto& guide : guides) {
+            p.strokePath(guide.line, QPen(guide.color, w * .004));
+        }
+        p.restore();
+        for (const auto& guide : guides) {
+            label(guide.center, QString::number(guide.swr), guide.color == gold ? ink : guide.color,
+                  alloy ? .027 : .032);
+        }
+        if (paired) { label(at(.26,.72),tr("SWR"),red,.04); }
     }
     if (cross) {
         for (int i=0;i<2;++i) {
             const Channel& ch=m_channels[i];
             QString name=ch.name;
+            if (alloy && ch.units == "W" && name == (i == 0 ? "Forward" : "Reflected")) {
+                p.save();
+                p.translate(at(i == 0 ? .172 : .828, .16));
+                p.rotate(i == 0 ? -28 : 28);
+                label({}, i == 0 ? tr("FORWARD") : tr("REFLECTED"), ink, .033);
+                label({0, w * .039}, tr("WATTS"), blue, .023);
+                p.restore();
+                continue;
+            }
             if (i==0 && name=="Forward") { name=tr("FWD"); }
             if (i==1 && name=="Reflected") { name=tr("REF"); }
             const QRectF box(at(i==0?.025:.705,.058),QSizeF(.27*w,.075*w));
             p.setPen(i==0 ? red : blue);
             drawObjectText(p,box,(name+"  "+ch.units).trimmed(),.035*w);
         }
-        if (!crossGuidesAvailable()) { label(at(.26,.72),tr("SWR --"),ink,.031); }
+        if (!paired) { label(at(.26,.72),tr("SWR --"),ink,.031); }
     }
     const QStringList legends{"S","V","A","W","SWR","COMP","ALC"};
     for (int i=0; i<m_channels.size(); ++i) {
@@ -1441,16 +1793,17 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
         const auto mark=[&](double key) { return needleTip(i,raw(key),r); };
         const auto& cal=ch.calibration;
         const QColor powerInk=optionalColor("powerScaleColor",QColor("#808080"));
-        const QColor base=!watts ? ink : powerInk!=QColor("#808080") ? powerInk : cross && i==0 ? red : blue;
+        const QColor base=!watts ? ink : powerInk!=QColor("#808080") ? powerInk : alloy ? ink : cross && i==0 ? red : blue;
         if (!cross) {
             const double gap=i==5?.078:(i==4 || i==6)?.063:i==3?.05:.038;
             const QPointF origin=mark(cal.firstKey());
             static const QStringList names{"Signal","Volts","Amps","Power","SWR","Compression","ALC group"};
             static const QStringList units{"dBm","V","A","W","","dB","dB"};
-            const QString legend=ch.name!=names[i] || ch.units!=units[i]
-                ? (ch.name+" "+ch.units).trimmed() : legends[i];
-            const QPointF pos=i==1 ? mark(cal.lastKey())+QPointF(w*.04,0) : origin-QPointF(w*gap,0);
-            const double half=qMin(gap-.008,qMin(pos.x()-r.left(),r.right()-pos.x())/w-.01);
+            const bool supply = i == 1 && m_ananSupplyActive;
+            const QString legend = supply ? QStringLiteral("PSU")
+                : ch.name != names[i] || ch.units != units[i] ? (ch.name+" "+ch.units).trimmed() : legends[i];
+            const QPointF pos=i==1 ? mark(cal.lastKey())+QPointF(w*(supply ? .065 : .04),0) : origin-QPointF(w*gap,0);
+            const double half=qMin(supply ? .055 : gap-.008,qMin(pos.x()-r.left(),r.right()-pos.x())/w-.01);
             p.setPen(base);
             drawObjectText(p,QRectF(pos.x()-half*w,pos.y()-.022*w,2*half*w,.044*w),legend,.026*w);
         }
@@ -1493,21 +1846,27 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
             }
             p.setPen(QPen(pen,w*.003));
             p.drawLine(tip,tip-unit*w*(cross?.025:.015));
-            QString value=QString::number(watts?raw(key):key,'g',3);
+            QString value = watts ? wattTick(raw(key)) : QString::number(key, 'g', 3);
             if (signal) { value=key<=-73 ? QString::number((key+127)/6) : "+"+QString::number(key+73); }
             if (signal && (key<=-73 ? int((key+127)/6)%2==0 : int(key+73)%20!=0)) { continue; }
             if (cross) {
+                if (alloy && (key == (i == 0 ? 80 : 16))) {
+                    label(tip + unit * w * .044, value, pen, .029);
+                    continue;
+                }
                 if (i==0 && key>10 && (int(key)%10!=0 || (key>=50 && key!=60 && key!=100))) { continue; }
                 if (i==1 && ((key<1 && key!=0) || (key>2 && int(key)%2!=0) || (key>8 && key!=12 && key!=20))) { continue; }
             } else if ((i==3 && (key==30 || key==40 || key==60)) || (i==6 && key==-30)) {
                 continue;
             }
-            const double shift=cross ? .035 : .023;
-            const QPointF pos=cross && key==0 ? tip+QPointF(i==0?.04*w:-.04*w,-.016*w) : tip+unit*w*shift;
+            const double shift = alloy && value.size() >= 3 ? .045 : cross ? .035 : .023;
+            const double zeroInset = alloy ? .058 : .04;
+            const QPointF pos = cross && key == 0
+                ? tip + QPointF((i == 0 ? zeroInset : -zeroInset)*w, -.016*w) : tip + unit*w*shift;
             if (cross && key==cal.lastKey()) {
                 label(at(i==0?.44:.56,.09),value,pen,.032);
             } else {
-                label(pos,value,pen,cross?.034:.026);
+                label(pos,value,pen,alloy ? .029 : cross ? .034 : .026);
             }
         }
         if (hasLegalMarker(i)) {
@@ -1520,7 +1879,7 @@ void CompositePresetItem::paintClassicDial(QPainter& p, const QRectF& r, bool ba
 }
 void CompositePresetItem::paintNeedles(QPainter& p,const QRectF& outer,bool background) {
     if(m_face==Face::Anan) { paintAnan(p,outer,background); return; }
-    if(m_config["classicDial"].toBool()) {
+    if(usesVectorDial()) {
         const double line=qMin(outer.height()*.10,outer.width()*.065);
         const double header=m_config["showTitle"].toBool()?line:0;
         const double footer=m_config["showReadout"].toBool()?line:0;
@@ -1693,6 +2052,128 @@ void CompositePresetItem::paintNeedles(QPainter& p,const QRectF& outer,bool back
     }
     if(background && m_face==Face::Anan && m_tx) { p.setPen(ink); p.drawText(QRectF(outer.right()-100,outer.top()+2,96,22),Qt::AlignCenter,QStringList{"","Power/SWR","Compression","ALC group","Amps"}.value(m_config["displayGroup"].toInt())+" ▾"); }
 }
+bool CompositePresetItem::usesVectorDial() const
+{
+    // The shared palettes use ANAN's calibrated vector scales. Choosing
+    // Original again restores the saved artwork and light/dark preference.
+    return m_config["classicDial"].toBool()
+        || (m_face == Face::Anan && m_config["dialTheme"].toInt(AnanDial::kOriginal) != AnanDial::kOriginal);
+}
+
+void CompositePresetItem::paintAnanInsets(QPainter& p, const QRectF& skin)
+{
+    const bool vector = usesVectorDial();
+    const int theme = m_config["dialTheme"].toInt(AnanDial::kOriginal);
+    const bool dark = theme >= 0 ? qGray(VintageMeterFace::theme(theme).faceTop) < 128
+        : !vector || theme == AnanDial::kFlat || m_config["darkMode"].toBool();
+    const QColor ink = dark ? QColor("#f6f2df") : QColor("#202223");
+    const QColor accent = dark ? QColor("#ff6959") : QColor("#b51c14");
+    const QColor sourceInk = dark ? QColor("#86d5ff") : QColor("#145081");
+    const double w = skin.width();
+    const double h = skin.height();
+    const auto box = [&](double x, double y, double width, double height) {
+        return QRectF(skin.left() + x*w, skin.top() + y*h, width*w, height*h);
+    };
+    if (!m_tx && m_signalPeak && channelHasReading(0) && channelVisible(0)
+        && *m_signalPeak > channelValue(0) + 1.0) {
+        const QPointF tip = needleTip(0, *m_signalPeak, skin);
+        p.save();
+        p.setPen(Qt::NoPen);
+        p.setBrush(accent);
+        p.drawEllipse(tip, w * .007, w * .007);
+        p.restore();
+    }
+    if (!m_tx && m_heldPeak && channelHasReading(0) && channelVisible(0)) {
+        const QLineF mark(needlePivot(0, skin), needleTip(0, *m_heldPeak, skin));
+        p.save();
+        p.setPen(QPen(optionalColor("peakHoldColor", accent), qMax(1., w * .005)));
+        p.drawLine(mark.pointAt(.955), mark.p2());
+        p.restore();
+    }
+    if (!m_config["showInsets"].toBool() || w < 220) { return; }
+    QString source;
+    QString value;
+    QString signal;
+    if (m_tx) {
+        const auto* mode = AnanDial::txChoice(m_config["txInset"].toInt());
+        if (!mode) { return; }
+        source = mode->binding == MeterBinding::HwVolts && m_ananSupplyActive
+            ? QStringLiteral("PSU") : QString::fromLatin1(mode->title);
+        auto sample = m_txInset;
+        for (int i = 1; i < m_channels.size(); ++i) {
+            if (m_channels[i].binding == mode->binding && channelFromMmio(i)) {
+                sample = channelHasReading(i) ? std::optional<double>(channelValue(i)) : std::nullopt;
+                break;
+            }
+        }
+        value = sample ? QString::number(*sample, 'f', mode->decimals)
+            + QString::fromLatin1(mode->unit) : QStringLiteral("--");
+        signal = QStringLiteral("TX");
+    } else {
+        if (!ananChannelIncluded(0) || !channelVisible(0) || hasMmioBinding()) { return; }
+        switch (bindingId()) {
+        case MeterBinding::SignalMaxBin: source = QStringLiteral("Max Bin"); break;
+        case MeterBinding::SignalAvg: source = QStringLiteral("Sig Avg"); break;
+        case MeterBinding::SignalPeak:
+            source = showSignalPeak() ? QStringLiteral("Signal Peak") : QStringLiteral("Signal");
+            break;
+        default: return;
+        }
+        if (channelHasReading(0)) {
+            const double level = m_signalPeak.value_or(channelValue(0));
+            signal = formatSignalReading(level, MeterUnit::S, m_aboveS9, false);
+            value = QStringLiteral("%1 dBm").arg(level, 0, 'f', 0);
+        } else {
+            signal = QStringLiteral("--");
+            value = QStringLiteral("-- dBm");
+        }
+    }
+
+    // Stay clear of the printed ALC and voltage legends, including the
+    // wider PSU legend. Use the actual glyph metrics at compact dock sizes.
+    p.save();
+    QFont font = WorkspacePreview::readableFont(p.font(), p.device());
+    font.setBold(true);
+    font.setItalic(false);
+    const auto label = [&](const QRectF& area, const QString& line, double pixels, QColor color,
+                           const QString& fitText = {}, Qt::Alignment align = Qt::AlignCenter) {
+        font.setPixelSize(qMax(1, qRound(pixels)));
+        const QFontMetricsF metrics(font, p.device());
+        const double advance = metrics.horizontalAdvance(fitText.isEmpty() ? line : fitText);
+        const double fit = qMin(1., qMin(area.width() / qMax(1., advance),
+                                        area.height() / metrics.height()));
+        const int size = qFloor(font.pixelSize() * fit);
+        if (size < 7) { return; }
+        font.setPixelSize(size);
+        p.setFont(font);
+        p.setPen(color);
+        p.drawText(area, align, line);
+    };
+    const QRectF left = vector ? box(.027, .753, .185, .169) : box(.050, .704, .127, .155);
+    label(left.adjusted(0, 0, 0, -left.height() * .53), source, w*.028, sourceInk);
+    label(left.adjusted(0, left.height() * .47, 0, 0), value, w*.033, ink);
+    const QRectF right = vector ? box(.768, .705, .195, .155) : box(.818, .70, .128, .155);
+    const int plus = signal.indexOf(QLatin1Char('+'));
+    const double pixels = right.width() * .238;
+    if (m_tx || signal == QStringLiteral("--")) {
+        label(right, signal, pixels, m_tx ? accent : ink);
+    } else {
+        // Keep the S reading at the original center. Reserve the same space
+        // for every digit, then append the over-S9 value toward the bezel.
+        const double column = right.width();
+        const QRectF units = right.adjusted(.29 * column, 0, -.29 * column, 0);
+        const double suffixLeft = units.right() + .02 * column;
+        const double bezel = (vector ? .014 : .04) * w;
+        const QRectF excess(suffixLeft, right.top(), skin.right() - bezel - suffixLeft, right.height());
+        constexpr auto kAnchor = Qt::AlignLeft | Qt::AlignVCenter;
+        label(units, plus < 0 ? signal : signal.left(plus), pixels, ink, QStringLiteral("S8"), kAnchor);
+        if (plus >= 0) {
+            label(excess, signal.mid(plus), pixels, accent, QStringLiteral("+60"), kAnchor);
+        }
+    }
+    p.restore();
+}
+
 void CompositePresetItem::paintAnan(QPainter& p,const QRectF& outer,bool background) {
     using namespace AnanFace;
     const AnanFaceGeometry geometry=ananGeometry(outer,m_config["fontSize"].toInt(),m_config["showReadout"].toBool(),m_config["showPeakValue"].toBool(),ananReadoutCount(),ananReadoutCellWidth(outer.width()));
@@ -1725,13 +2206,13 @@ void CompositePresetItem::paintAnan(QPainter& p,const QRectF& outer,bool backgro
             if(!included(i) || !channelVisible(i)) { continue; }
             const Channel& channel=m_channels[i]; const bool available=channel.dynamics.hasReading();
             const QString unit=channel.units;
-            const int precision=m_config["classicDial"].toBool() && channel.config["normalisePower"].toBool()
+            const int precision=usesVectorDial() && channel.config["normalisePower"].toBool()
                 ? qBound(1,2-int(std::floor(std::log10(powerBasisForChannel(i)))),6) : 1;
             const QString value=available?(i==0 && unit==QStringLiteral("dBm")?signalReadout(channel.dynamics.value()):QString::number(channel.dynamics.value(),'f',precision)+" "+unit):QStringLiteral("-- ")+unit;
             const QRectF box(geometry.readout.left()+cell%columns*width,geometry.readout.top()+cell/columns*height,width,height);
             const double contentHeight=geometry.nameHeight+geometry.valueHeight+geometry.peakHeight;
             const double top=box.top()+qMax(0.0,(height-contentHeight)/2);
-            text(QRectF(box.left()+3,top,width-6,geometry.nameHeight),channel.name,qMax(11.0,geometry.readoutFont*.75),onDarkGlass(color(m_config,"titleColor")),Qt::AlignCenter,11);
+            text(QRectF(box.left()+3,top,width-6,geometry.nameHeight),channelDisplayName(i),qMax(11.0,geometry.readoutFont*.75),onDarkGlass(color(m_config,"titleColor")),Qt::AlignCenter,11);
             text(QRectF(box.left()+3,top+geometry.nameHeight,width-6,geometry.valueHeight),value,geometry.readoutFont,onDarkGlass(color(channel.config,"color")),Qt::AlignCenter,12);
             if(m_config["showPeakValue"].toBool()) {
                 text(QRectF(box.left()+3,top+geometry.nameHeight+geometry.valueHeight,width-6,geometry.peakHeight),available?QStringLiteral("Peak %1").arg(channel.dynamics.maxHistory(),0,'f',precision):QStringLiteral("Peak --"),qMax(11.0,geometry.readoutFont*.7),onDarkGlass(optionalColor("peakValueColor",color(m_config,"lowColor"))),Qt::AlignCenter,11);
@@ -1739,8 +2220,11 @@ void CompositePresetItem::paintAnan(QPainter& p,const QRectF& outer,bool backgro
             ++cell;
         }
     }
-    if(m_config["classicDial"].toBool()) {
+    // The open lower right of the face is clear of the RX needle sweep.
+    // Use the displayed reading, including Max Bin and the band correction.
+    if(usesVectorDial()) {
         paintClassicDial(p,skin,background);
+        if (!background) { paintAnanInsets(p, skin); }
         return;
     }
     const double scale=geometry.scale,fontRatio=m_config["fontSize"].toDouble()/18;
@@ -1859,12 +2343,13 @@ void CompositePresetItem::paintAnan(QPainter& p,const QRectF& outer,bool backgro
             const double pad=3*scale*grow;
             const QRectF destination=box.adjusted(-pad,-pad,pad,pad);
             p.save(); if (!channelVisible(i)) { p.setOpacity(p.opacity() * .22); }
-            const bool renamed=!identity.unit && channel.name!=defaultNames[i];
+            const QString displayName = channelDisplayName(i);
+            const bool renamed=!identity.unit && displayName!=defaultNames[i];
             const bool reunit=identity.unit && channel.units!=defaultUnits[i];
             const bool recolor=color(channel.config,"color")!=defaultNeedles[i] || color(m_config,"lowColor")!=QColor("#ff203040");
             if(renamed || reunit || recolor) {
                 QString label=identity.text;
-                if(renamed && j!=1) { label=channel.name.toUpper(); }
+                if(renamed && j!=1) { label=displayName.toUpper(); }
                 if(reunit) { label=channel.units; }
                 const QColor fallback=color(channel.config,"color")!=defaultNeedles[i]?onDarkGlass(color(channel.config,"color")):
                     color(m_config,"lowColor")!=QColor("#ff203040")?onDarkGlass(color(m_config,"lowColor")):QColor("#e5eef3");
@@ -2007,7 +2492,7 @@ void CompositePresetItem::paintAnan(QPainter& p,const QRectF& outer,bool backgro
                 p.drawLine(pivot,tip-direction*12*scale);
             };
             if(live && config["peakHold"].toBool()) { draw(channel.dynamics.maxHistory(),true); }
-            draw(live?channel.dynamics.value():raw(i,channel.calibration.firstKey()),false);
+            draw(live?displayedNeedleValue(i):raw(i,channel.calibration.firstKey()),false);
             p.restore();
         }
         // Foreground circles follow every channel's edited origin. Coincident
@@ -2030,6 +2515,7 @@ void CompositePresetItem::paintAnan(QPainter& p,const QRectF& outer,bool backgro
         // Restore the approved lower metal lip after needle stems and hubs.
         p.drawImage(QRectF(skin.left(),skin.top()+754*scale,skin.width(),(kHeight-754)*scale),art,QRectF(0,754,kWidth,kHeight-754));
     }
+    if (!background) { paintAnanInsets(p, skin); }
 }
 void CompositePresetItem::paintEye(QPainter& p,const QRectF& outer) {
     const double scale=objectTextScale(outer,{260,180});
@@ -2232,7 +2718,7 @@ void CompositePresetItem::paintForLayer(QPainter& p,int width,int height,Layer l
 }
 bool CompositePresetItem::handleMousePress(QMouseEvent* event,int w,int h) {
     if(m_inert) { return false; } const TransientChildLayout childLayout(internalItems(),m_bands,m_modes); layoutChildren(w,h);
-    if(m_face==Face::Anan && m_tx && ananGroupControlRect(w,h).contains(event->position())) { m_config["displayGroup"]=(m_config["displayGroup"].toInt()+1)%5; markPresentationDirty(true); return true; }
+    if(m_face==Face::Anan && m_tx && event->button()==Qt::LeftButton && ananGroupControlRect(w,h).contains(event->position())) { m_config["displayGroup"]=(m_config["displayGroup"].toInt()+1)%5; markPresentationDirty(true); return true; }
     for(MeterItem* child:internalItems()) { if(child->hitTest(event->position(),w,h) && child->handleMousePress(event,w,h)) { return true; } } return false;
 }
 bool CompositePresetItem::handleMouseRelease(QMouseEvent* e,int w,int h) { if(m_inert) { return false; } const TransientChildLayout childLayout(internalItems(),m_bands,m_modes); layoutChildren(w,h); bool result=false; for(MeterItem* child:internalItems()) { result=child->handleMouseRelease(e,w,h)||result; } return result; }

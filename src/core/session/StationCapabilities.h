@@ -480,7 +480,9 @@ struct StationCapabilities {
     int paProfileVersion = 0;
     /// RADE status: 1 means every slice carries `radeSynced` and
     /// `radeFreqOffsetHz`, the RADE decoder's sync and frequency offset the
-    /// VFO flag shows. Sent after radioModelsVersion, only to a peer at
+    /// VFO flag shows. Version 2 adds the read-only radeVersionHint.
+    /// Version 3 adds the receive policy and read-only detected mode.
+    /// Sent after radioModelsVersion, only to a peer at
     /// minor 11 whose hello declared radeStatus 1, on a Core with a radio
     /// model; any other peer's capabilities and slices are today's.
     int radeStatusVersion = 0;
@@ -527,6 +529,7 @@ struct StationCapabilities {
     /// parity Task 23, with recordStreamVersion 1) adds the `tciClients`
     /// record stream (the apps on that server), disconnectStationTciClient
     /// and setStationTciOptions, and the object's four option properties.
+    /// Version 3 adds notifyStationSpotClick for spots shared by this Core.
     int stationTciVersion = 0;
     /// R-R3-47 / R-R3-22: 1 means the Core mirrors its accessory records
     /// and settings as the read-only `accessoryData` object (fault

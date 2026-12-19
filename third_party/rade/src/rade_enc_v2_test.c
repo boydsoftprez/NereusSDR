@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: BSD-2-Clause -- see LICENSE, and "Licence" in README.md */
 /*
   rade_enc_v2_test.c  -- RADE V2 core encoder test tool.
   Reads feature vectors (float32) from stdin, runs CoreEncoderStatefull,
