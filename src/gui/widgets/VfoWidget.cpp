@@ -14,6 +14,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-19 - Follow ANF restored after a flag is bound (#904).
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-02 - levelBarPicture draws the panel and the bar through a
@@ -3920,6 +3922,7 @@ void VfoWidget::setSlice(SliceModel* slice)
         disconnect(m_slice, &SliceModel::outputRouteChanged,
                    this, &VfoWidget::setOutputRoute);
         disconnect(m_slice, &SliceModel::activeNrChanged, this, &VfoWidget::onActiveNrChanged);
+        disconnect(m_slice, &SliceModel::anfEnabledChanged, this, &VfoWidget::updateNrAvailability);
         disconnect(m_slice, &SliceModel::readOnlyListenerChanged, this, &VfoWidget::updateNrAvailability);
         disconnect(m_slice, &SliceModel::nnrLimitChanged,
                    this, &VfoWidget::onNnrLimitChanged);
@@ -3958,6 +3961,9 @@ void VfoWidget::setSlice(SliceModel* slice)
     if (slice) {
         connect(slice, &SliceModel::activeNrChanged,
                 this, &VfoWidget::onActiveNrChanged);
+        // Settings can restore ANF after the initial paint. Use the same
+        // signal-blocked refresh as a mode change so RADE stays bypassed.
+        connect(slice, &SliceModel::anfEnabledChanged, this, &VfoWidget::updateNrAvailability);
         connect(slice, &SliceModel::readOnlyListenerChanged, this, &VfoWidget::updateNrAvailability);
         connect(slice, &SliceModel::nnrLimitChanged,
                 this, &VfoWidget::onNnrLimitChanged, Qt::UniqueConnection);

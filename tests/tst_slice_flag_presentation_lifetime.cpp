@@ -17,6 +17,7 @@
 #include <QComboBox>
 #include <QPointer>
 #include <QPushButton>
+#include <QSignalSpy>
 #include <QSlider>
 #include <QTest>
 
@@ -82,6 +83,40 @@ class TestSliceFlagPresentationLifetime : public QObject {
     Q_OBJECT
 
 private slots:
+    void anfFollowsSettingsRestoredAfterFlagCreation()
+    {
+        SliceModel saved(0);
+        saved.setAnfEnabled(true);
+        saved.saveToSettings(Band::Band20m);
+
+        SliceModel restored(0);
+        VfoWidget flag;
+        flag.setSlice(&restored);
+        QPushButton* anf = buttonWithText(&flag, QStringLiteral("ANF"));
+        QVERIFY(anf);
+        QVERIFY(!anf->isChecked());
+        QSignalSpy writes(&flag, &VfoWidget::anfChanged);
+
+        // The flag can already be on screen when the slice restores ANF.
+        restored.restoreFromSettings(Band::Band20m);
+        QVERIFY(restored.anfEnabled());
+        QVERIFY(anf->isChecked());
+        restored.setAnfEnabled(false);
+        QVERIFY(!anf->isChecked());
+
+        // RADE bypasses the saved choice until the operator returns to voice.
+        flag.setMode(DSPMode::RADE_U);
+        restored.setAnfEnabled(true);
+        QVERIFY(!anf->isChecked());
+        flag.setMode(DSPMode::USB);
+        QVERIFY(anf->isChecked());
+        QCOMPARE(writes.count(), 0);
+
+        anf->click();
+        QCOMPARE(writes.count(), 1);
+        QCOMPARE(writes.first().first().toBool(), false);
+    }
+
     void removingFlagDisconnectsEveryPresentationEdge()
     {
         SliceModel slice(1);
