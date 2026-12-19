@@ -24,6 +24,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-19 - Test scoped slice ownership and portable mentions.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-19 - Cover read gaps, retuning and arrivals during Clear.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-18: A read message stays read when the room shows again and its
@@ -2296,6 +2298,84 @@ private slots:
         again.refreshNow();
         QCOMPARE(RoundtableReadMarks::readThrough(kRoom), qint64(31));
         QVERIFY(RoundtableReadMarks::readPoint(kRoom).ahead.isEmpty());
+    }
+
+    void frequencyViewRecognizesOurSecondSliceAndItsSourceRoom()
+    {
+        Posed p;
+        p.link.frequency = true;
+        p.model.applyRooms({{"frequencyVersion", 1}, {"rooms", p.model.rooms()}});
+        // At 3 kHz separation the two LSB slices are in separate RF rooms
+        // but both appear in our frequency view. Refs can repeat across rooms.
+        const QString secondRoom = QStringLiteral("lsb-7188000");
+        QJsonObject first = member("same", "KG4VCF", -1, QJsonValue::Null, true);
+        first["sourceRoom"] = kRoom;
+        QJsonObject second = member("ours", "KG4VCF", -1, QJsonValue::Null, true);
+        second["sourceRoom"] = secondRoom;
+        QJsonObject other = member("same", "W4ABC", 10, QJsonValue::Null);
+        other["sourceRoom"] = secondRoom;
+        QJsonObject mention = message(1, "same", "W4ABC", "KG4VCF calling");
+        mention["sourceRoom"] = secondRoom;
+        QJsonObject view = roomOf(kRoom, {}, {}, {mention}, {first, second, other});
+        view["view"] = "frequency";
+        p.model.applyRoom(view);
+        p.state.applyStationValue("mentionCounts", QStringLiteral("{\"%1\":1}").arg(secondRoom));
+        RoundtablePanel panel(&p.model);
+        panel.followSlice(0);
+        panel.setSliceContext(7185000, QStringLiteral("lsb"));
+        QSignalSpy arrived(&panel, &RoundtablePanel::messageArrived);
+
+        // Our reply came from another window, with no local post result.
+        QJsonObject reply = message(2, "ours", "KG4VCF", "KG4VCF here");
+        reply["sourceRoom"] = secondRoom;
+        view["messages"] = QJsonArray{mention, reply};
+        p.model.applyRoom(view);
+        settle();
+        QCOMPARE(shownRows(&panel), (QMap<qint64, bool>{{1, false}, {2, false}}));
+        QVERIFY(arrived.isEmpty());
+        QVERIFY(!panel.messagesUnread());
+
+        // A membership-only update must invalidate the cached ownership.
+        const auto unreadRow = [&panel]() {
+            for (QFrame* row : panel.findChildren<QFrame*>(QStringLiteral("roundtableMessageRow"))) {
+                if (row->property("unreadMention").toBool()) {
+                    return row->property("messageId").toLongLong();
+                }
+            }
+            return qint64(0);
+        };
+        QCOMPARE(unreadRow(), qint64(1));
+        second["you"] = false;
+        view["members"] = QJsonArray{first, second, other};
+        p.model.applyRoom(view);
+        settle();
+        QCOMPARE(unreadRow(), qint64(2));
+        second["you"] = true;
+        view["members"] = QJsonArray{first, second, other};
+        p.model.applyRoom(view);
+        settle();
+        QCOMPARE(unreadRow(), qint64(1));
+        p.link.calls.clear();
+        panel.clearMessages();
+        QCOMPARE(p.link.calls, QStringList{QStringLiteral("markMentionRead %1").arg(mention.value("t").toInteger())});
+    }
+
+    void clearAcknowledgesPortableCallsignByItsBase()
+    {
+        Posed p;
+        const QJsonObject own = member("me", "VE3/W4XYZ/P", -1, QJsonValue::Null, true);
+        const QJsonObject mention = message(1, "a", "W4ABC", "hi @w4xyz");
+        const QJsonObject unrelated = message(2, "a", "W4ABC", "W4XYZ/VE3ABC");
+        p.model.applyRoom(roomOf(kRoom, {}, {}, {mention, unrelated}, {own}));
+        p.state.applyStationValue("mentionCounts", QStringLiteral("{\"%1\":1}").arg(kRoom));
+        RoundtablePanel panel(&p.model);
+        panel.followSlice(0);
+        auto* pill = child<QPushButton>(&panel, QStringLiteral("roundtableMentionPill"));
+        QVERIFY(pill && !pill->isHidden());
+        p.link.calls.clear();
+        panel.clearMessages();
+        QCOMPARE(p.link.calls, QStringList{QStringLiteral("markMentionRead %1").arg(mention.value("t").toInteger())});
+        QVERIFY(pill->isHidden());
     }
 
     void clearAcknowledgesOnlyCountedMentionsFromTheSourceRoom()
