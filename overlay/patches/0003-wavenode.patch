@@ -493,10 +493,10 @@ HcmV?d00001
 
 diff --git a/src/gui/applets/WaveNodeApplet.cpp b/src/gui/applets/WaveNodeApplet.cpp
 new file mode 100644
-index 000000000..8b304f7d7
+index 000000000..e682cbb09
 --- /dev/null
 +++ b/src/gui/applets/WaveNodeApplet.cpp
-@@ -0,0 +1,1036 @@
+@@ -0,0 +1,1222 @@
 +// NereusSDR-original: the native WaveNode panel.
 +// See WaveNodeApplet.h for why this replaced the imported Thetis canvas.
 +
@@ -513,13 +513,20 @@ index 000000000..8b304f7d7
 +#include "gui/meters/MeterWidget.h"
 +#include "gui/meters/TextOverlayItem.h"
 +
++#include <QCheckBox>
++#include <QColorDialog>
 +#include <QContextMenuEvent>
 +#include <QCoreApplication>
++#include <QDialog>
++#include <QDialogButtonBox>
 +#include <QEvent>
 +#include <QFile>
++#include <QFormLayout>
 +#include <QInputDialog>
 +#include <QLineEdit>
 +#include <QMouseEvent>
++#include <QPushButton>
++#include <QSpinBox>
 +#include <QHash>
 +#include <QJsonArray>
 +#include <QJsonDocument>
@@ -1271,51 +1278,212 @@ index 000000000..8b304f7d7
 +        auto* mouse = static_cast<QMouseEvent*>(event);
 +        if (MeterItem* item = m_canvas->itemAt(mouse->position().toPoint())) {
 +            const QString id = item->property("containerEntryId").toString();
-+            for (ContentEntry& entry : m_face) {
-+                if (entry.id == id && entry.typeId == QLatin1String("TEXTOVERLAY")) {
-+                    editTextEntry(entry);
-+                    return true;
-+                }
-+            }
++            if (!id.isEmpty() && editFaceEntryText(id, this)) { return true; }
 +        }
 +    }
 +    return AppletWidget::eventFilter(watched, event);
 +}
 +
-+void WaveNodeApplet::editTextEntry(ContentEntry& entry)
++namespace {
++
++void saveTextEntryRecord(ContentEntry& entry, const QStringList& parts,
++                         const QStringList& clearedOverrides)
 +{
-+    QStringList parts = entry.config.value(QStringLiteral("legacyRecord")).toString()
-+                            .split(QLatin1Char('|'));
-+    if (parts.size() < 22) { return; }
-+    const QString oldText = QString::fromUtf8(
-+        QByteArray::fromBase64(parts.at(20).toLatin1()));
-+    bool ok = false;
-+    const QString text = QInputDialog::getText(
-+        this, tr("Edit text"), tr("Text:"), QLineEdit::Normal, oldText, &ok);
-+    if (!ok) { return; }
-+    const int oldSize = parts.at(13).toInt();
-+    const int size = QInputDialog::getInt(
-+        this, tr("Edit text"), tr("Font size:"),
-+        oldSize > 0 ? oldSize : 18, 6, 96, 1, &ok);
-+    if (!ok) { return; }
-+    const QString encoded = QString::fromLatin1(text.toUtf8().toBase64());
-+    parts[20] = encoded;
-+    parts[21] = encoded;
-+    parts[13] = QString::number(size);
-+    parts[16] = QString::number(size);
 +    entry.config[QStringLiteral("legacyRecord")] = parts.join(QLatin1Char('|'));
 +    QJsonObject overrides = entry.config.value(QStringLiteral("overrides")).toObject();
-+    for (const QString& key : {QStringLiteral("13"), QStringLiteral("16"),
-+                               QStringLiteral("20"), QStringLiteral("21")}) {
-+        overrides.remove(key);
-+    }
++    for (const QString& key : clearedOverrides) { overrides.remove(key); }
 +    if (overrides.isEmpty()) {
 +        entry.config.remove(QStringLiteral("overrides"));
 +    } else {
 +        entry.config[QStringLiteral("overrides")] = overrides;
 +    }
-+    emit faceChanged(m_face);
-+    rebuild();
++}
++
++QPushButton* makeColourSwatch(QWidget* parent, const QColor& colour)
++{
++    auto* button = new QPushButton(parent);
++    button->setFixedSize(52, 22);
++    button->setStyleSheet(QStringLiteral(
++        "QPushButton { background: %1; border: 1px solid #405060; border-radius: 3px; }")
++        .arg(colour.isValid() ? colour.name(QColor::HexArgb) : QStringLiteral("#202020")));
++    return button;
++}
++
++} // namespace
++
++// WD5Y overlay: edit the text, font size, colours and box of a WaveNode
++// text row / text box (`TEXTOVERLAY`), the label of a `TEXT` readout, or the
++// colour of a `SOLID` background panel. Returns true when the entry changed.
++bool WaveNodeApplet::editTextEntry(ContentEntry& entry, QWidget* parent)
++{
++    QWidget* const dialogParent = parent ? parent : this;
++    QStringList parts = entry.config.value(QStringLiteral("legacyRecord")).toString()
++                            .split(QLatin1Char('|'));
++
++    if (entry.typeId == QLatin1String("TEXTOVERLAY")) {
++        if (parts.size() < 22) { return false; }
++        const QString oldText = QString::fromUtf8(
++            QByteArray::fromBase64(parts.at(20).toLatin1()));
++        QColor textColour(parts.at(7));
++        if (!textColour.isValid()) { textColour = QColor(Qt::white); }
++        QColor boxColour(parts.at(9));
++        if (!boxColour.isValid()) { boxColour = QColor(0x20, 0x20, 0x20); }
++
++        QDialog dialog(dialogParent);
++        dialog.setWindowTitle(tr("Edit text"));
++        auto* form = new QFormLayout;
++        auto* textEdit = new QLineEdit(oldText, &dialog);
++        textEdit->setObjectName(QStringLiteral("waveNodeTextEdit"));
++        textEdit->setToolTip(tr("Plain text and %Zjjg.value% data tokens; both lines use this text."));
++        form->addRow(tr("Text:"), textEdit);
++
++        auto* fontSpin = new QSpinBox(&dialog);
++        fontSpin->setObjectName(QStringLiteral("waveNodeTextFontSize"));
++        fontSpin->setRange(6, 96);
++        const int oldSize = qRound(parts.at(13).toDouble());
++        fontSpin->setValue(oldSize > 0 ? oldSize : 18);
++        form->addRow(tr("Font size:"), fontSpin);
++
++        auto* textColourButton = makeColourSwatch(&dialog, textColour);
++        textColourButton->setObjectName(QStringLiteral("waveNodeTextColour"));
++        QObject::connect(textColourButton, &QPushButton::clicked, &dialog, [&]() {
++            const QColor chosen = QColorDialog::getColor(
++                textColour, &dialog, tr("Text colour"), QColorDialog::ShowAlphaChannel);
++            if (!chosen.isValid()) { return; }
++            textColour = chosen;
++            textColourButton->setStyleSheet(QStringLiteral(
++                "QPushButton { background: %1; border: 1px solid #405060; border-radius: 3px; }")
++                .arg(textColour.name(QColor::HexArgb)));
++        });
++        form->addRow(tr("Text color:"), textColourButton);
++
++        auto* boxCheck = new QCheckBox(tr("Show background box"), &dialog);
++        boxCheck->setObjectName(QStringLiteral("waveNodeTextBoxCheck"));
++        boxCheck->setChecked(parts.at(11).toInt() != 0);
++        form->addRow(QString(), boxCheck);
++
++        auto* boxColourButton = makeColourSwatch(&dialog, boxColour);
++        boxColourButton->setObjectName(QStringLiteral("waveNodeTextBoxColour"));
++        boxColourButton->setEnabled(boxCheck->isChecked());
++        QObject::connect(boxCheck, &QCheckBox::toggled, boxColourButton, &QWidget::setEnabled);
++        QObject::connect(boxColourButton, &QPushButton::clicked, &dialog, [&]() {
++            const QColor chosen = QColorDialog::getColor(
++                boxColour, &dialog, tr("Box colour"), QColorDialog::ShowAlphaChannel);
++            if (!chosen.isValid()) { return; }
++            boxColour = chosen;
++            boxColourButton->setStyleSheet(QStringLiteral(
++                "QPushButton { background: %1; border: 1px solid #405060; border-radius: 3px; }")
++                .arg(boxColour.name(QColor::HexArgb)));
++        });
++        form->addRow(tr("Box color:"), boxColourButton);
++
++        auto* buttons = new QDialogButtonBox(
++            QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
++        QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
++        QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
++        auto* layout = new QVBoxLayout(&dialog);
++        layout->addLayout(form);
++        layout->addWidget(buttons);
++        if (dialog.exec() != QDialog::Accepted) { return false; }
++
++        const QString encoded = QString::fromLatin1(textEdit->text().toUtf8().toBase64());
++        parts[20] = encoded;
++        parts[21] = encoded;
++        const int size = fontSpin->value();
++        parts[13] = QString::number(size);
++        parts[16] = QString::number(size);
++        parts[7] = textColour.name(QColor::HexArgb);
++        parts[8] = parts.at(7);
++        parts[9] = boxColour.name(QColor::HexArgb);
++        parts[10] = parts.at(9);
++        parts[11] = boxCheck->isChecked() ? QStringLiteral("1") : QStringLiteral("0");
++        saveTextEntryRecord(entry, parts,
++                            {QStringLiteral("7"), QStringLiteral("8"), QStringLiteral("9"),
++                             QStringLiteral("10"), QStringLiteral("11"), QStringLiteral("13"),
++                             QStringLiteral("16"), QStringLiteral("20"), QStringLiteral("21")});
++        return true;
++    }
++
++    if (entry.typeId == QLatin1String("SOLID")) {
++        if (parts.size() < 8) { return false; }
++        const QColor oldColour(parts.at(7));
++        const QColor chosen = QColorDialog::getColor(
++            oldColour.isValid() ? oldColour : QColor(Qt::black), dialogParent,
++            tr("Edit box color"), QColorDialog::ShowAlphaChannel);
++        if (!chosen.isValid()) { return false; }
++        parts[7] = chosen.name(QColor::HexArgb);
++        saveTextEntryRecord(entry, parts, {QStringLiteral("7")});
++        return true;
++    }
++
++    if (entry.typeId == QLatin1String("TEXT")) {
++        if (parts.size() < 13) { return false; }
++        QColor textColour(parts.at(8));
++        if (!textColour.isValid()) { textColour = QColor(Qt::white); }
++        QDialog dialog(dialogParent);
++        dialog.setWindowTitle(tr("Edit text"));
++        auto* form = new QFormLayout;
++        auto* textEdit = new QLineEdit(parts.at(7), &dialog);
++        textEdit->setObjectName(QStringLiteral("waveNodeTextEdit"));
++        form->addRow(tr("Text:"), textEdit);
++        auto* fontSpin = new QSpinBox(&dialog);
++        fontSpin->setObjectName(QStringLiteral("waveNodeTextFontSize"));
++        fontSpin->setRange(4, 128);
++        const int oldSize = parts.at(9).toInt();
++        fontSpin->setValue(oldSize > 0 ? oldSize : 13);
++        form->addRow(tr("Font size:"), fontSpin);
++        auto* textColourButton = makeColourSwatch(&dialog, textColour);
++        textColourButton->setObjectName(QStringLiteral("waveNodeTextColour"));
++        QObject::connect(textColourButton, &QPushButton::clicked, &dialog, [&]() {
++            const QColor chosen = QColorDialog::getColor(
++                textColour, &dialog, tr("Text colour"), QColorDialog::ShowAlphaChannel);
++            if (!chosen.isValid()) { return; }
++            textColour = chosen;
++            textColourButton->setStyleSheet(QStringLiteral(
++                "QPushButton { background: %1; border: 1px solid #405060; border-radius: 3px; }")
++                .arg(textColour.name(QColor::HexArgb)));
++        });
++        form->addRow(tr("Text color:"), textColourButton);
++        auto* buttons = new QDialogButtonBox(
++            QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
++        QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
++        QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
++        auto* layout = new QVBoxLayout(&dialog);
++        layout->addLayout(form);
++        layout->addWidget(buttons);
++        if (dialog.exec() != QDialog::Accepted) { return false; }
++        parts[7] = textEdit->text();
++        parts[8] = textColour.name(QColor::HexArgb);
++        parts[9] = QString::number(fontSpin->value());
++        saveTextEntryRecord(entry, parts,
++                            {QStringLiteral("7"), QStringLiteral("8"), QStringLiteral("9")});
++        return true;
++    }
++    return false;
++}
++
++bool WaveNodeApplet::updateFaceEntry(const ContentEntry& entry)
++{
++    if (isFacePrefsEntry(entry)) { return false; }
++    for (ContentEntry& existing : m_face) {
++        if (existing.id != entry.id) { continue; }
++        existing = entry;
++        emit faceChanged(m_face);
++        rebuild();
++        return true;
++    }
++    return false;
++}
++
++bool WaveNodeApplet::editFaceEntryText(const QString& id, QWidget* parent)
++{
++    for (ContentEntry& entry : m_face) {
++        if (entry.id != id || isFacePrefsEntry(entry)) { continue; }
++        ContentEntry edited = entry;
++        if (!editTextEntry(edited, parent)) { return false; }
++        return updateFaceEntry(edited);
++    }
++    return false;
 +}
 +
 +// --- WD5Y overlay: add / delete WaveNode face items ------------------------
@@ -1446,12 +1614,13 @@ index 000000000..8b304f7d7
 +    addUnit(tr("Celsius"), QStringLiteral("C"));
 +    addUnit(tr("Fahrenheit"), QStringLiteral("F"));
 +
-+    // WD5Y overlay: add items from the catalog (text row, reading, round
-+    // meter, button, spacer, background panel) and delete items already on
-+    // the face; the items window lists the Zjjg MMIO values to bind them to.
++    // WD5Y overlay: add items from the catalog (text, text box, reading,
++    // round meter, button, spacer, background panel), edit text and boxes,
++    // and delete items already on the face; the items window lists the Zjjg
++    // MMIO values to bind them to.
 +    menu.addSeparator();
-+    QAction* items = menu.addAction(tr("Add or delete items…"));
-+    items->setToolTip(tr("Add a text row, reading, meter, button, spacer or background panel to the WaveNode face, or delete an item. Lists the WaveNode (Zjjg) values for the reading items."));
++    QAction* items = menu.addAction(tr("Add, edit or delete items…"));
++    items->setToolTip(tr("Add a text label, text box, reading, meter, button, spacer or background panel to the WaveNode face, edit text/boxes or delete an item. Lists the WaveNode (Zjjg) values for the reading items."));
 +    connect(items, &QAction::triggered, this, [this] { showItemsDialog(window()); });
 +
 +    menu.addSeparator();
@@ -1510,9 +1679,26 @@ index 000000000..8b304f7d7
 +                if (m_canvas) { m_canvas->setSelectedEntry(id); }
 +            });
 +        }
++        // WD5Y overlay: edit the selected text, text box or background panel.
++        const QString selectedId = m_canvas->selectedEntry();
++        bool selectedEditable = false;
++        for (const ContentEntry& entry : m_face) {
++            if (entry.id == selectedId
++                && (entry.typeId == QLatin1String("TEXTOVERLAY")
++                    || entry.typeId == QLatin1String("TEXT")
++                    || entry.typeId == QLatin1String("SOLID"))) {
++                selectedEditable = true;
++                break;
++            }
++        }
++        QAction* editSelected = menu.addAction(tr("Edit text / box…"));
++        editSelected->setEnabled(selectedEditable);
++        connect(editSelected, &QAction::triggered, this, [this, selectedId] {
++            editFaceEntryText(selectedId, this);
++        });
 +        // WD5Y overlay: delete the item selected in Arrange mode.
 +        QAction* deleteSelected = menu.addAction(tr("Delete selected item"));
-+        deleteSelected->setEnabled(!m_canvas->selectedEntry().isEmpty());
++        deleteSelected->setEnabled(!selectedId.isEmpty());
 +        connect(deleteSelected, &QAction::triggered, this, [this] {
 +            const QString id = m_canvas ? m_canvas->selectedEntry() : QString();
 +            if (id.isEmpty()) { return; }
@@ -1535,10 +1721,10 @@ index 000000000..8b304f7d7
 +} // namespace NereusSDR
 diff --git a/src/gui/applets/WaveNodeApplet.h b/src/gui/applets/WaveNodeApplet.h
 new file mode 100644
-index 000000000..35aff3000
+index 000000000..4fff6c461
 --- /dev/null
 +++ b/src/gui/applets/WaveNodeApplet.h
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,112 @@
 +//   2026-12-16 - WD5Y overlay: add / delete WaveNode face items. faceEntries,
 +//                 addFaceEntry and removeFaceEntry let the WaveNode items
 +//                 window add catalog items (text row, reading, round meter,
@@ -1605,6 +1791,10 @@ index 000000000..35aff3000
 +    QVector<ContentEntry> faceEntries() const;
 +    bool addFaceEntry(ContentEntry entry);
 +    bool removeFaceEntry(const QString& id);
++    // WD5Y overlay: replace one face item (after editing its text/box) and
++    // open the text/box editor for an existing text, text box or panel item.
++    bool updateFaceEntry(const ContentEntry& entry);
++    bool editFaceEntryText(const QString& id, QWidget* parent = nullptr);
 +    void showItemsDialog(QWidget* anchor = nullptr);
 +    bool isEditing() const { return m_editing; }
 +
@@ -1631,7 +1821,7 @@ index 000000000..35aff3000
 +    void rebuild();
 +    void ensureReadoutItems();
 +    void showContextMenu(QContextMenuEvent* event);
-+    void editTextEntry(ContentEntry& entry);
++    bool editTextEntry(ContentEntry& entry, QWidget* parent = nullptr);
 +    // WD5Y overlay: hidden preference entry inside the face (no drawing item).
 +    static bool isFacePrefsEntry(const ContentEntry& entry);
 +    bool readoutsDismissed() const;
@@ -1649,10 +1839,10 @@ index 000000000..35aff3000
 +} // namespace NereusSDR
 diff --git a/src/gui/applets/WaveNodeItemsDialog.cpp b/src/gui/applets/WaveNodeItemsDialog.cpp
 new file mode 100644
-index 000000000..a3491dd14
+index 000000000..a13a73611
 --- /dev/null
 +++ b/src/gui/applets/WaveNodeItemsDialog.cpp
-@@ -0,0 +1,676 @@
+@@ -0,0 +1,766 @@
 +// =================================================================
 +// src/gui/applets/WaveNodeItemsDialog.cpp  (NereusSDR)
 +// =================================================================
@@ -1817,6 +2007,34 @@ index 000000000..a3491dd14
 +    return QString::fromUtf8(QByteArray::fromBase64(parts.at(20).toLatin1()));
 +}
 +
++bool textOverlayHasBox(const ContentEntry& entry)
++{
++    const QStringList parts = entry.config.value(QStringLiteral("legacyRecord"))
++                                  .toString().split(QLatin1Char('|'));
++    return parts.size() >= 22 && parts.at(0) == QLatin1String("TEXTOVERLAY")
++        && parts.at(11).toInt() != 0;
++}
++
++// Set a text overlay label against a filled box (text box) or as plain text.
++void setTextOverlayBox(ContentEntry& entry, bool box, const QColor& boxColour)
++{
++    QStringList parts = entry.config.value(QStringLiteral("legacyRecord"))
++                            .toString().split(QLatin1Char('|'));
++    if (parts.size() < 22 || parts.at(0) != QLatin1String("TEXTOVERLAY")) { return; }
++    parts[11] = box ? QStringLiteral("1") : QStringLiteral("0");
++    if (box) {
++        parts[9] = boxColour.name(QColor::HexArgb);
++        parts[10] = parts.at(9);
++    }
++    entry.config[QStringLiteral("legacyRecord")] = parts.join(QLatin1Char('|'));
++    QJsonObject overrides = entry.config.value(QStringLiteral("overrides")).toObject();
++    overrides.remove(QStringLiteral("9"));
++    overrides.remove(QStringLiteral("10"));
++    overrides.remove(QStringLiteral("11"));
++    if (overrides.isEmpty()) { entry.config.remove(QStringLiteral("overrides")); }
++    else { entry.config[QStringLiteral("overrides")] = overrides; }
++}
++
 +QString overlayDisplayName(const ContentEntry& entry)
 +{
 +    if (entry.name == QLatin1String("Overlay 14,60")) { return QStringLiteral("Amp-In caption"); }
@@ -1829,9 +2047,13 @@ index 000000000..a3491dd14
 +    return entry.typeId;
 +}
 +
-+QString typeDisplayName(const QString& typeId)
++QString typeDisplayName(const ContentEntry& entry)
 +{
-+    if (typeId == QLatin1String("TEXTOVERLAY")) { return QStringLiteral("text row"); }
++    const QString& typeId = entry.typeId;
++    if (typeId == QLatin1String("TEXTOVERLAY")) {
++        return textOverlayHasBox(entry) ? QStringLiteral("text box") : QStringLiteral("text");
++    }
++    if (typeId == QLatin1String("TEXT")) { return QStringLiteral("text readout"); }
 +    if (typeId == QLatin1String("WAVENODEREADOUT")) { return QStringLiteral("reading"); }
 +    if (typeId == QLatin1String("WAVENODEROUND")) { return QStringLiteral("round meter"); }
 +    if (typeId == QLatin1String("meter.crossNeedle")) { return QStringLiteral("cross-needle meter"); }
@@ -1854,9 +2076,14 @@ index 000000000..a3491dd14
 +    setStyleSheet(QLatin1String(kDialogStyle));
 +
 +    m_catalogItems = {
-+        {Kind::TextRow, QStringLiteral("Text row"),
-+         QStringLiteral("One line of text. With a data value selected it becomes a reading of that value, "
-+                        "for example %Zjjg.fwdpwr1%. Edit the text by double-clicking the row in Arrange mode.")},
++        {Kind::TextRow, QStringLiteral("Text"),
++         QStringLiteral("One line of plain text (no box). With a data value selected it becomes a live reading "
++                        "of that value, for example %Zjjg.fwdpwr1%. Select an item under \"Items on this face\" "
++                        "and use Edit text / box… (or double-click it) to change the words, size, colour and box.")},
++        {Kind::TextBox, QStringLiteral("Text box"),
++         QStringLiteral("Text inside a filled background box. With a data value selected it becomes a live reading "
++                        "of that value. Select it and use Edit text / box… (or double-click it) to edit the text, "
++                        "font size, text colour, box colour and whether the box is shown.")},
 +        {Kind::Reading, QStringLiteral("Reading (FWD / SWR / REF)"),
 +         QStringLiteral("Numeric block showing forward power, SWR and reflected power for one sensor (1-4). "
 +                        "The sensor comes from the selected data value; with none selected it is sensor 1.")},
@@ -1886,7 +2113,8 @@ index 000000000..a3491dd14
 +
 +    auto* intro = new QLabel(
 +        QStringLiteral("Add an item to the WaveNode face from the item list, optionally bound to a WaveNode "
-+                       "(Zjjg) data value. Select an item under \"Items on this face\" to delete it."),
++                       "(Zjjg) data value. Select an item under \"Items on this face\" to edit its text or "
++                       "box, or delete it."),
 +        this);
 +    intro->setObjectName(QStringLiteral("waveNodeItemsHint"));
 +    intro->setWordWrap(true);
@@ -1967,6 +2195,11 @@ index 000000000..a3491dd14
 +    root->addWidget(m_current);
 +
 +    auto* buttons = new QHBoxLayout;
++    m_editButton = new QPushButton(QStringLiteral("Edit text / box…"), this);
++    m_editButton->setObjectName(QStringLiteral("waveNodeItemsEdit"));
++    m_editButton->setToolTip(QStringLiteral("Edit the selected text, text box or background panel."));
++    m_editButton->setEnabled(false);
++    buttons->addWidget(m_editButton);
 +    m_deleteButton = new QPushButton(QStringLiteral("Delete selected item"), this);
 +    m_deleteButton->setObjectName(QStringLiteral("waveNodeItemsDelete"));
 +    buttons->addWidget(m_deleteButton);
@@ -1979,10 +2212,19 @@ index 000000000..a3491dd14
 +    connect(m_catalog, &QListWidget::currentRowChanged, this, [this](int) { updateDetails(); });
 +    connect(m_mmio, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem*, QTreeWidgetItem*) { updateDetails(); });
 +    connect(m_buttonChoice, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) { updateDetails(); });
-+    connect(m_current, &QListWidget::currentRowChanged, this, [this](int) {
-+        if (m_deleteButton) { m_deleteButton->setEnabled(m_current->currentItem() != nullptr); }
-+    });
++    const auto updateCurrentButtons = [this]() {
++        const QListWidgetItem* row = m_current ? m_current->currentItem() : nullptr;
++        const QString typeId = row ? row->data(Qt::UserRole + 2).toString() : QString();
++        const bool editable = row && (typeId == QLatin1String("TEXTOVERLAY")
++                                      || typeId == QLatin1String("TEXT")
++                                      || typeId == QLatin1String("SOLID"));
++        if (m_editButton) { m_editButton->setEnabled(editable); }
++        if (m_deleteButton) { m_deleteButton->setEnabled(row != nullptr); }
++    };
++    connect(m_current, &QListWidget::currentRowChanged, this, [updateCurrentButtons](int) { updateCurrentButtons(); });
++    connect(m_current, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem*) { onEdit(); });
 +    connect(m_addButton, &QPushButton::clicked, this, [this] { onAdd(); });
++    connect(m_editButton, &QPushButton::clicked, this, [this] { onEdit(); });
 +    connect(m_deleteButton, &QPushButton::clicked, this, [this] { onDelete(); });
 +    connect(m_closeButton, &QPushButton::clicked, this, &QDialog::accept);
 +
@@ -2097,9 +2339,11 @@ index 000000000..a3491dd14
 +    QString note;
 +    if (!valid) {
 +        note.clear();
-+    } else if (kind == Kind::TextRow) {
++    } else if (kind == Kind::TextRow || kind == Kind::TextBox) {
 +        if (variable.isEmpty()) {
-+            note = QStringLiteral("No data value selected: adds a plain text row.");
++            note = kind == Kind::TextBox
++                ? QStringLiteral("No data value selected: adds a plain text box.")
++                : QStringLiteral("No data value selected: adds a plain text label.");
 +        } else {
 +            const QString value = liveValue(variable);
 +            note = QStringLiteral("Will show %1%2.")
@@ -2131,7 +2375,7 @@ index 000000000..a3491dd14
 +    m_current->clear();
 +    const QVector<ContentEntry> entries = m_applet->faceEntries();
 +    for (const ContentEntry& entry : entries) {
-+        QString label = overlayDisplayName(entry) + QStringLiteral("  —  ") + typeDisplayName(entry.typeId);
++        QString label = overlayDisplayName(entry) + QStringLiteral("  —  ") + typeDisplayName(entry);
 +        QStringList details;
 +        if (!entry.visible) { details << QStringLiteral("hidden"); }
 +        const QString variable = entry.context.value(QStringLiteral("mmioVariable")).toString();
@@ -2147,12 +2391,40 @@ index 000000000..a3491dd14
 +        auto* row = new QListWidgetItem(label, m_current);
 +        row->setData(Qt::UserRole, entry.id);
 +        row->setData(Qt::UserRole + 1, entry.name);
++        row->setData(Qt::UserRole + 2, entry.typeId);
 +        if (entry.id == selectId) { m_current->setCurrentItem(row); }
 +    }
 +    if (m_current->currentItem() == nullptr && m_current->count() > 0) {
 +        m_current->setCurrentRow(0);
 +    }
-+    m_deleteButton->setEnabled(m_current->currentItem() != nullptr);
++    const auto updateButtons = [this]() {
++        const QListWidgetItem* row = m_current ? m_current->currentItem() : nullptr;
++        const QString typeId = row ? row->data(Qt::UserRole + 2).toString() : QString();
++        const bool editable = row && (typeId == QLatin1String("TEXTOVERLAY")
++                                      || typeId == QLatin1String("TEXT")
++                                      || typeId == QLatin1String("SOLID"));
++        if (m_editButton) { m_editButton->setEnabled(editable); }
++        if (m_deleteButton) { m_deleteButton->setEnabled(row != nullptr); }
++    };
++    updateButtons();
++}
++
++void WaveNodeItemsDialog::onEdit()
++{
++    if (!m_applet || !m_current) { return; }
++    const QListWidgetItem* row = m_current->currentItem();
++    if (!row) { return; }
++    const QString id = row->data(Qt::UserRole).toString();
++    const QString typeId = row->data(Qt::UserRole + 2).toString();
++    if (typeId != QLatin1String("TEXTOVERLAY") && typeId != QLatin1String("TEXT")
++        && typeId != QLatin1String("SOLID")) {
++        QMessageBox::information(this, QStringLiteral("WaveNode items"),
++                                 QStringLiteral("Select a text, text box or background panel item to edit."));
++        return;
++    }
++    if (m_applet->editFaceEntryText(id, this)) {
++        refreshCurrent(id);
++    }
 +}
 +
 +void WaveNodeItemsDialog::onAdd()
@@ -2216,6 +2488,10 @@ index 000000000..a3491dd14
 +        typeId = QStringLiteral("TEXTOVERLAY");
 +        rect = QRectF(0.355 + dx, 0.300 + dy, 0.280, 0.100);
 +        break;
++    case Kind::TextBox:
++        typeId = QStringLiteral("TEXTOVERLAY");
++        rect = QRectF(0.355 + dx, 0.300 + dy, 0.300, 0.125);
++        break;
 +    case Kind::Reading:
 +        typeId = QStringLiteral("WAVENODEREADOUT");
 +        rect = QRectF(0.355 + dx, 0.430 + dy, 0.250, 0.125);
@@ -2277,13 +2553,17 @@ index 000000000..a3491dd14
 +    }
 +
 +    switch (kind) {
-+    case Kind::TextRow: {
++    case Kind::TextRow:
++    case Kind::TextBox: {
 +        const QString token = variable.isEmpty()
 +            ? QStringLiteral("Text")
 +            : QStringLiteral("%Zjjg.%1%").arg(variable);
-+        entry.name = variable.isEmpty() ? QStringLiteral("Text")
-+                                        : QStringLiteral("Text ") + variable;
++        const bool box = kind == Kind::TextBox;
++        entry.name = variable.isEmpty()
++            ? (box ? QStringLiteral("Text box") : QStringLiteral("Text"))
++            : (box ? QStringLiteral("Text box ") : QStringLiteral("Text ")) + variable;
 +        setTextOverlayText(entry, token);
++        setTextOverlayBox(entry, box, QColor(0x16, 0x28, 0x34));
 +        break;
 +    }
 +    case Kind::Reading:
@@ -2331,23 +2611,27 @@ index 000000000..a3491dd14
 +} // namespace NereusSDR
 diff --git a/src/gui/applets/WaveNodeItemsDialog.h b/src/gui/applets/WaveNodeItemsDialog.h
 new file mode 100644
-index 000000000..4793396b2
+index 000000000..b2bb8c9c4
 --- /dev/null
 +++ b/src/gui/applets/WaveNodeItemsDialog.h
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,88 @@
 +// =================================================================
 +// src/gui/applets/WaveNodeItemsDialog.h  (NereusSDR)
 +// =================================================================
 +// WD5Y overlay: the WaveNode items window. Add an item from a catalog of
-+// item types (text row, numeric reading, round meter, button, spacer,
++// item types (text, text box, numeric reading, round meter, button, spacer,
 +// background panel) - optionally bound to one of the WaveNode (Zjjg)
-+// MMIO values listed with live readings - and delete items that are
-+// already on the WaveNode face.
++// MMIO values listed with live readings - edit text / text boxes / panels,
++// and delete items that are already on the WaveNode face.
 +//
 +// Modification history (NereusSDR):
 +//   2026-12-16 - WD5Y overlay: created for adding and deleting WaveNode face
 +//                 items with the item catalog and Zjjg MMIO variable list.
 +//                 J.J. Boyd (KG4VCF), AI-assisted via DeepSeek.
++//   2026-12-19 - Add Text box item, edit selected text / text box / panel
++//                 (text, font size, colours, box on/off) and double-click
++//                 editing in the items list. J.J. Boyd (KG4VCF), AI-assisted
++//                 via DeepSeek.
 +// =================================================================
 +#pragma once
 +
@@ -2374,6 +2658,7 @@ index 000000000..4793396b2
 +private:
 +    enum class Kind {
 +        TextRow,
++        TextBox,
 +        Reading,
 +        RoundMeter,
 +        Button,
@@ -2392,6 +2677,7 @@ index 000000000..4793396b2
 +    void refreshCurrent(const QString& selectId = QString());
 +    void updateDetails();
 +    void onAdd();
++    void onEdit();
 +    void onDelete();
 +
 +    QString selectedVariable() const;
@@ -2411,6 +2697,7 @@ index 000000000..4793396b2
 +    QLabel* m_mmioStatus{nullptr};
 +
 +    QListWidget* m_current{nullptr};
++    QPushButton* m_editButton{nullptr};
 +    QPushButton* m_deleteButton{nullptr};
 +    QPushButton* m_closeButton{nullptr};
 +};

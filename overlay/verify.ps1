@@ -113,7 +113,7 @@ Check-Contains "src/gui/applets/WaveNodeItemsDialog.cpp" "WAVENODEREADOUT" "Wave
 Check-Contains "src/gui/applets/WaveNodeItemsDialog.cpp" "WAVENODEROUND" "WaveNode round meter item creation"
 Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "addFaceEntry" "WaveNode add face item"
 Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "removeFaceEntry" "WaveNode delete face item"
-Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "Add or delete items" "WaveNode items menu action"
+Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "Add, edit or delete items" "WaveNode items menu action"
 Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "WAVENODEFACE" "WaveNode face option entry"
 Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "readoutsDismissed" "WaveNode deleted readout stays deleted"
 Check-Contains "src/gui/applets/WaveNodeApplet.cpp" "Delete selected item" "WaveNode delete selected item"
