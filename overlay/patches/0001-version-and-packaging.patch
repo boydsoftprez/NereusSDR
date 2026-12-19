@@ -575,10 +575,10 @@ index 8fa1336e8..1affb3b6d 100644
 +/bin/
 +/third_party/helpers/
 diff --git a/CHANGELOG.md b/CHANGELOG.md
-index b7aa3c3aa..a282c686f 100644
+index b7aa3c3aa..941950dbe 100644
 --- a/CHANGELOG.md
 +++ b/CHANGELOG.md
-@@ -1,5341 +1,6099 @@
+@@ -1,5341 +1,6126 @@
 -# Changelog
 -
 -## [Unreleased]
@@ -5973,6 +5973,33 @@ index b7aa3c3aa..a282c686f 100644
 +  the grip to reset it. Each desktop remembers the size per workspace. A small
 +  panadapter temporarily reduces the size so you can still reach the controls.
 +  Thanks to Brian Sutton, W4KZO ([#887](https://github.com/boydsoftprez/NereusSDR/pull/887)).
++
++## [2026.12.19] - 2026-12-19
++
++WD5Y release on the 2026.12.17-wd5y base (`upstream/main` `933f7c3ae` and
++`codex/bench-20261213-spots-roundtable` `be22dc056` merged into the WD5Y
++2026.12.14 overlay tree). Every WD5Y addition is kept; the published
++2026.12.17 release and tag are unchanged.
++
++### WD5Y overlay
++
++- **PA voltage/current reading smoothing.** Native PA drain voltage and
++  current run through `PaReadingSmoother`: first sample and sparse status
++  frames (>50 ms apart, such as receive) snap to the true reading, dense
++  keyed 1 ms telemetry uses a 250 ms time-weighted exponential filter with
++  no steady-state offset, and disconnects or calibration edits reset it. The
++  status-bar PA tile paints at most 10 Hz so the 1-decimal volt / 2-decimal
++  amp text stays steady. No settings keys or radio wire bytes changed.
++- **Text and text box items.** The WaveNode items window offers **Text** and
++  **Text box** catalog items, **Edit text / box…** (or double-click) for
++  text/box text, font size, colours, box on/off and box colour, plus colour
++  for `SOLID` panels and label/size/colour for `TEXT` readouts; Arrange adds
++  the same quick edit and delete. Container Settings **Add > Indicators**
++  adds **Text** and **Text box**, item right-click **Edit text / box…**
++  opens its existing properties, and Remove deletes it. Edits use existing
++  records/overrides; no new settings keys or wire changes.
++- Version, MSI (1.12.19.0), tree, title, solutions and shortcuts move to
++  `2026.12.19-wd5y`; see `RELEASE-2026.12.19-wd5y.md`.
 +
 +## [2026.12.17] - 2026-12-17
 +
@@ -12020,17 +12047,17 @@ index b7aa3c3aa..a282c686f 100644
 +Initial alpha — RX-only, Protocol 2 (ANAN-G2), spectrum + waterfall,
 +container meter system, 12 applets, 47-page setup dialog.
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index f6b31db34..6dbffc799 100644
+index f6b31db34..49fd9bf71 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -1,5 +1,17 @@
  cmake_minimum_required(VERSION 3.20)
 -project(NereusSDR VERSION 2026.12.0 LANGUAGES C CXX)
-+project(NereusSDR VERSION 2026.12.17 LANGUAGES C CXX)
++project(NereusSDR VERSION 2026.12.19 LANGUAGES C CXX)
 +
 +# The project version and every user-facing surface carry the WD5Y fork
 +# suffix in NEREUSSDR_DISPLAY_VERSION.
-+set(NEREUSSDR_DISPLAY_VERSION "2026.12.17-wd5y")
++set(NEREUSSDR_DISPLAY_VERSION "2026.12.19-wd5y")
 +
 +option(NEREUS_AUTO_EXPORT "Automatic DLL exports (disable for Debug object-limit workaround)" ON)
 +
@@ -13071,6 +13098,130 @@ index 000000000..85547a279
 +The WD5Y delta is re-exported as `overlay/patches/0001`–`0015` against the
 +overlay base `9cf603d51` with the 2026.12.17 upstream merges folded in. See
 +`overlay/README.md`, `GROUPS.md`, `INVENTORY.md` and `HELPERS.md`.
+diff --git a/RELEASE-2026.12.19-wd5y.md b/RELEASE-2026.12.19-wd5y.md
+new file mode 100644
+index 000000000..83cf2f049
+--- /dev/null
++++ b/RELEASE-2026.12.19-wd5y.md
+@@ -0,0 +1,118 @@
++# NereusSDR 2026.12.19 — WD5Y Nereus overlay
++
++This release updates the WD5Y 2026.12.17 tree with two focused WD5Y
++additions — PA voltage/current reading smoothing and add/edit/delete for text
++and text boxes in WaveNode and ordinary containers — and packages the complete
++tree as the Windows MSI and portable ZIP. The published `wd5y-2026.12.17`
++release, tag and branch are unchanged.
++
++## Upstream base (unchanged from 2026.12.17)
++
++- `upstream/main` at `933f7c3ae` (pull request #903 integration; 38 commits
++  since `e58b5d6f8`).
++- `upstream/codex/bench-20261213-spots-roundtable` at `be22dc056`: FreeDV/RADE
++  2.5 refresh (`RADE2` default on desktop and Core, per-slice RADE Auto
++  reception with separate explicit transmit selection, RADE analog checks,
++  live QSY invitations, waveform-aware Reporter updates and Reporter
++  dial/sideband following); ANAN multi-meter S-meter insets, RX/TX modes,
++  peak hold and face palettes, stable over-S9 S reading, and the reviewed
++  contributor fixes in the combined bench.
++- Every WD5Y addition from the 2026.12.14/2026.12.17 overlay tree is carried
++  forward unchanged.
++
++## What's new in 2026.12.19-wd5y
++
++### PA voltage/current reading smoothing
++
++The status-bar PA tile, PA Values page, meters and remote telemetry smooth
++native PA drain voltage and current through `PaReadingSmoother` (overlay group
++`0009`):
++
++- First sample and sparse status frames more than 50 ms apart (receive rate,
++  key/unkey) snap to the true reading, so RX and fast transitions have no
++  lag.
++- Dense keyed 1 ms telemetry uses a 250 ms time-weighted exponential filter;
++  steady values are unbiased (no offset) and SSB/keyed jitter is damped.
++- Disconnects and calibration edits reset the filter so the next sample is
++  true immediately.
++- The status-bar PA tile paints at most 10 Hz so the 1-decimal volt and
++  2-decimal amp text stays steady (overlay group `0008`).
++- Tests: `tests/tst_pa_reading_smoother.cpp` (group `0012`).
++- No settings keys or radio wire bytes changed.
++
++### Text and text box items
++
++Text and text boxes can now be added, edited and deleted in both ordinary
++containers and on the WaveNode face:
++
++- **WaveNode.** Right-click the face or its container and choose **Add, edit
++  or delete items…**. The catalog adds **Text** (plain label) and **Text
++  box** (label with a filled background box) beside the existing readings,
++  round meters, buttons, spacers and background panels. Select an item under
++  **Items on this face** and click **Edit text / box…** (or double-click it)
++  to edit the text, font size, text colour, **Show background box** and box
++  colour; **SOLID** background panels edit their colour and **TEXT** readouts
++  edit their label, size and colour. Arrange mode also offers **Edit text /
++  box…** and **Delete selected item**.
++- **Ordinary containers.** **Container Settings > + > Indicators** offers
++  **Text** and **Text box**, creating a visible `Text` overlay with the
++  background box hidden or shown. Right-click a text, text box or background
++  panel item to open Container Settings on that item (**Edit text / box…**);
++  **Remove object** deletes it.
++- Edits use the existing container/face records and overrides; there are no
++  new settings keys or radio wire changes. Overlay groups `0002` (containers)
++  and `0003` (WaveNode); documentation in `docs/manual/10-customize.md`.
++
++### Release and documentation
++
++- Version, MSI product/display version (1.12.19.0), title, collection and
++  shortcuts move to `2026.12.19-wd5y`; see `RELEASE-2026.12.19-wd5y.md`.
++- `WD5Y-README.md`, `CHANGELOG.md`, `README.md`, `docs/manual/10-customize.md`
++  and `overlay/` (`README.md`, `GROUPS.md`, `INVENTORY.md`, `UPSTREAM-PR.md`,
++  `verify.ps1`) describe the additions and the patch groups.
++
++## Included from 2026.12.17-wd5y
++
++The complete WD5Y overlay remains: native WaveNode and HF-Auto panels, faces,
++controls and MMIO helpers; Output Spectrum, AmpView, helper runtime, SDR
++Scripts/Denkovi/JRE; RX/TX EQ, CFC, live waveforms, EQ guards for RX and TX,
++stage guards and Power Hold; TX audio check, LimitSlider, P-TU, VFO per-digit
++toggle and mute/audio icon; CPU/GPU usage, process usage window, Intel P-cores;
++container edge strips, divider lock, universal locks, minimums, memories, width
++anchor and the WaveNode items dialog; station 24-bit badge, startup
++quiet/retry, Anvelina Pro 3 wire facts and DX open collector outputs (DX OUT
++7..10); MSI + portable ZIP packaging with helpers, container faces and docs.
++See `RELEASE-2026.12.17-wd5y.md` for the 2026.12.17 upstream merge details.
++
++## Merge policy
++
++- **WD5Y wins on redundancy.** Where an upstream tree duplicates a feature
++  WD5Y already has, the WD5Y implementation is kept and the duplicate dropped.
++- Upstream code is taken only where it is a strict superset/clear improvement
++  and does not remove WD5Y behaviour. Complementary features are kept from
++  both sides.
++- Every WD5Y marker, member, function, settings key and helper payload stays.
++
++## Overlay
++
++The WD5Y delta is exported against the overlay base `9cf603d51` as 15 ordered
++feature-group patches in `overlay/patches/0001`–`0015` with the 2026.12.17
++upstream merges folded in. Each patch is self-contained and can be applied
++individually with `git apply --3way`; `overlay/apply.ps1` applies the whole
++series to a clean checkout. See `overlay/README.md`, `overlay/GROUPS.md`,
++`overlay/INVENTORY.md`, `overlay/HELPERS.md` and `overlay/UPSTREAM-PR.md` for
++the group-by-group descriptions prepared for upstream review.
++
++## Verification
++
++- Build: Visual Studio 18 2026, x64, Release.
++- Overlay: `overlay/verify.ps1` passes (277 checks); re-exported against
++  `9cf603d51` and the resulting patch series reconstructs the WD5Y tree.
++- PA smoothing: `tst_pa_reading_smoother` unit tests cover first-sample
++  exactness, the 250 ms response, sparse-gap snap, reset, and RadioModel
++  volts/current plus voltage-only change signal.
++- Bench: PA voltage/current smoothing confirmed on the Anvelina Pro 3 with
++  live telemetry; text/text-box add, edit and delete verified in WaveNode and
++  ordinary containers.
++- Packaging: MSI and portable ZIP built from this tree with helpers, container
++  files and docs; the staged `bin\Release` binaries match the Release build.
 diff --git a/RELEASE-2026.12.5.md b/RELEASE-2026.12.5.md
 new file mode 100644
 index 000000000..f98094306
@@ -13662,10 +13813,10 @@ index 000000000..daa598885
 +projects named above. The names are recorded for attribution only.
 diff --git a/WD5Y-README.md b/WD5Y-README.md
 new file mode 100644
-index 000000000..fa094bc0d
+index 000000000..38d5ca383
 --- /dev/null
 +++ b/WD5Y-README.md
-@@ -0,0 +1,915 @@
+@@ -0,0 +1,926 @@
 +﻿# WD5Y Additions - Thetis and Nereus
 +
 +This file collects the WD5Y work from its start so it can be reviewed in one
@@ -13685,6 +13836,43 @@ index 000000000..fa094bc0d
 +2026-11-09/10. The private Nereus git history begins with the 2026-11-21 base
 +edition; the earlier work survives as those trees and the hand-off package.
 +The Thetis work is older still, starting 2023-01-14.
++
++---
++
++## 2026.12.19-wd5y (post-2026.12.17 update)
++
++- Same upstream base as 2026.12.17-wd5y: `upstream/main` at `933f7c3ae` and
++  `upstream/codex/bench-20261213-spots-roundtable` at `be22dc056` merged into
++  the complete WD5Y 2026.12.14 overlay tree; every WD5Y addition is kept. The
++  published 2026.12.17 tag and release stay intact.
++- **PA voltage/current reading smoothing (2026-12-18):** the status-bar PA
++  tile, PA Values page, meters and remote telemetry smooth native PA drain
++  voltage and current through `PaReadingSmoother` (group `0009`). First
++  sample and sparse status frames (>50 ms apart, such as receive) snap to
++  the true reading; dense keyed 1 ms telemetry uses a 250 ms time-weighted
++  exponential filter so steady inputs have no offset and SSB/keyed jitter
++  is damped. Disconnects and calibration edits reset the filter so the next
++  sample is true immediately; the status-bar tile paints at most 10 Hz so
++  the 1-decimal volt / 2-decimal amp text stays steady (group `0008`). No
++  settings keys or radio wire bytes changed.
++- **Text and text box items (2026-12-19):** the WaveNode items window
++  (**Add, edit or delete items…**) now offers **Text** (plain label) and
++  **Text box** (label with a filled background panel) in addition to the
++  existing reading, meter, button, spacer and background panel items. Select
++  an item under **Items on this face** and use **Edit text / box…** or
++  double-click it to change the words, font size, text colour, box on/off
++  and box colour; **SOLID** background panels edit their colour and **TEXT**
++  readouts edit their label, size and colour. Arrange mode also offers
++  **Edit text / box…** for the selected item. In ordinary containers,
++  **Container Settings > + > Indicators** now has **Text** and **Text box**
++  choices (creating a visible `Text` overlay with the box shown or hidden)
++  beside the existing Text Readout and Text Overlay; an item's right-click
++  **Edit text / box…** opens its existing properties, and Remove deletes it.
++  All edits use the existing container/face records and overrides (no new
++  settings keys or wire changes). The overlay patch series and
++  `overlay/verify.ps1` guard the feature.
++- Version, MSI defaults (1.12.19.0), title, docs and overlay patch series
++  move to `2026.12.19-wd5y`; see `RELEASE-2026.12.19-wd5y.md`.
 +
 +---
 +
@@ -13728,32 +13916,6 @@ index 000000000..fa094bc0d
 +  Protocol 1 bank 17 C1 by analogy; the gateware holds the pins off while
 +  stopped. The overlay patch series and `overlay/verify.ps1` guard the
 +  feature.
-+- **PA voltage/current reading smoothing (2026-12-18):** the status-bar PA
-+  tile, PA Values page, meters and remote telemetry smooth native PA drain
-+  voltage and current through `PaReadingSmoother` (group `0009`). First
-+  sample and sparse status frames (>50 ms apart, such as receive) snap to
-+  the true reading; dense keyed 1 ms telemetry uses a 250 ms time-weighted
-+  exponential filter so steady inputs have no offset and SSB/keyed jitter
-+  is damped. Disconnects and calibration edits reset the filter so the next
-+  sample is true immediately; the status-bar tile paints at most 10 Hz so
-+  the 1-decimal volt / 2-decimal amp text stays steady (group `0008`). No
-+  settings keys or radio wire bytes changed.
-+- **Text and text box items (2026-12-19):** the WaveNode items window
-+  (**Add, edit or delete items…**) now offers **Text** (plain label) and
-+  **Text box** (label with a filled background panel) in addition to the
-+  existing reading, meter, button, spacer and background panel items. Select
-+  an item under **Items on this face** and use **Edit text / box…** or
-+  double-click it to change the words, font size, text colour, box on/off
-+  and box colour; **SOLID** background panels edit their colour and **TEXT**
-+  readouts edit their label, size and colour. Arrange mode also offers
-+  **Edit text / box…** for the selected item. In ordinary containers,
-+  **Container Settings > + > Indicators** now has **Text** and **Text box**
-+  choices (creating a visible `Text` overlay with the box shown or hidden)
-+  beside the existing Text Readout and Text Overlay; an item's right-click
-+  **Edit text / box…** opens its existing properties, and Remove deletes it.
-+  All edits use the existing container/face records and overrides (no new
-+  settings keys or wire changes). The overlay patch series and
-+  `overlay/verify.ps1` guard the feature.
 +- Version, MSI defaults (1.12.17.0), title, docs and overlay patch series
 +  move to `2026.12.17-wd5y`; see `RELEASE-2026.12.17-wd5y.md`.
 +
@@ -15540,7 +15702,7 @@ index 000000000..8691e8af0
 +`/bigobj` is enabled for C++ so the large generated moc units build in Debug.
 diff --git a/packaging/windows/build-msi.ps1 b/packaging/windows/build-msi.ps1
 new file mode 100644
-index 000000000..c1b054ebe
+index 000000000..01c3e795c
 --- /dev/null
 +++ b/packaging/windows/build-msi.ps1
 @@ -0,0 +1,420 @@
@@ -15561,10 +15723,10 @@ index 000000000..c1b054ebe
 +param(
 +    [string]$BuildDir = "",
 +    [string]$Config = "Release",
-+[string]$Version = "2026.12.17",
++[string]$Version = "2026.12.19",
 +    # MSI ProductVersion must have major/minor < 256; the year-based release
 +    # version is shown through the DisplayVersion property instead.
-+[string]$MsiVersion = "1.12.17.0",
++[string]$MsiVersion = "1.12.19.0",
 +    [string]$DeployDir = "",
 +    [string]$OutFile = "",
 +    # The name the desktop/Start-menu shortcuts carry (the revision date).
@@ -15711,7 +15873,7 @@ index 000000000..c1b054ebe
 +# and licence texts ship in a docs folder beside the app.
 +$docsDest = Join-Path $DeployDir "docs"
 +New-Item -ItemType Directory -Path $docsDest -Force | Out-Null
-+foreach ($doc in @("README.md", "WD5Y-README.md", "RELEASE-2026.12.17-wd5y.md", "RELEASE-2026.12.14-wd5y.md", "RELEASE-2026.12.13-wd5y.md", "RELEASE-2026.12.11-wd5y.md",
++foreach ($doc in @("README.md", "WD5Y-README.md", "RELEASE-2026.12.19-wd5y.md", "RELEASE-2026.12.17-wd5y.md", "RELEASE-2026.12.14-wd5y.md", "RELEASE-2026.12.13-wd5y.md", "RELEASE-2026.12.11-wd5y.md",
 +                   "CHANGELOG.md", "Third_Party_Notices.md", "LICENSE",
 +                   "LICENSE-NOTICE", "LICENSE-DUAL-LICENSING")) {
 +    $source = Join-Path $root $doc
@@ -15966,7 +16128,7 @@ index 000000000..c1b054ebe
 +Write-Host "MSI:    $OutFile"
 diff --git a/packaging/windows/build-portable.ps1 b/packaging/windows/build-portable.ps1
 new file mode 100644
-index 000000000..d9b6d1c85
+index 000000000..c285bd44c
 --- /dev/null
 +++ b/packaging/windows/build-portable.ps1
 @@ -0,0 +1,32 @@
@@ -15982,7 +16144,7 @@ index 000000000..d9b6d1c85
 +param(
 +    [string]$DeployDir = "",
 +    [string]$OutFile = "",
-+    [string]$Version = "2026.12.17"
++    [string]$Version = "2026.12.19"
 +)
 +
 +$ErrorActionPreference = "Stop"
