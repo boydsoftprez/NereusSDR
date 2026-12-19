@@ -2,55 +2,127 @@
 
 ## [Unreleased]
 
-- **RADE Auto** on desktop listens for V1 and V2 on USB and LSB at the
-  current dial. Choose either receive setting independently. **Match TX**
-  copies a detected mode for your reply. Detection alone leaves transmit
-  unchanged. Remote operation requires an updated Core.
-- **FreeDV** now uses the updated RADE 2.5 speech interface for RADE and
-  RADE2. RADE handles damaged callsign symbols more reliably. RADE2 tracks
-  clock drift to recognize the end of an over. Update the Core to get these
-  changes when operating remotely. RADE2-U and RADE2-L now appear by
-  default on desktop and mobile when the Core supports them. For automatic
-  callsigns at the end of an over, use RADE-U or RADE-L.
-  The Core temporarily bypasses per-slice noise reduction, SNB and ANF
-  before the modem. FreeDV Reporter sends the listed receiver's dial,
-  sideband and waveform. On desktop, double-click a Reporter station in
-  RADE to follow its declared version and sideband. A QSY invitation
-  keeps your version and asks before tuning. Find both USB modes in
-  **Mode** and both LSB modes under **Mode > RADE on LSB**.
-  While the selected decoder is unlocked, an updated Core can suggest
-  the other RADE version on the same sideband. Choose **Try** to switch
-  or **Dismiss** to stay put. The VFO flag shows **NR off** during RADE.
-  Click **A- NNR** to clear saved NNR without changing modes.
-  Choose **Analog** on the RADE panel for an SSB check, then
-  **Return** to restore the original digital dial, mode and filter.
+## [2026.12.2] - 2026-12-19
 
+Update the desktop and Core together. See the
+[upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.2/docs/guides/upgrading-to-2026.12.2.md)
+before your first RADE reply. The phone app updates separately through
+[TestFlight](https://testflight.apple.com/join/61K3p3xn).
+
+**Field checks still open.** We verified RADE V1 USB on a receiving G2e,
+V1 LSB from a recording and V2 with simulated signals. Independent over-the-air
+V2 reception, physical Andromeda controls and OpsLog callsign entry still
+need confirmation. The iPhone Roundtable transmit display was tested with
+simulated reports.
+
+### FreeDV digital voice
+
+- **RADE Auto** on desktop listens for V1 and V2 on USB and LSB at the
+  current dial. Narrow the search by version or sideband. Detection leaves
+  transmit unchanged. Check **Transmit** before replying. **Match TX**
+  copies the detected mode while locked. Entering Auto from outside RADE
+  starts with V2 USB. Remote operation needs an updated Core.
+- **RADE and RADE2** use the RADE 2.5 speech interface. The Core resets
+  microphone processing at the start of each over and finishes the last
+  accepted speech samples on release. V2 tracks clock drift to recognize
+  the end of an over. V1 handles damaged callsign symbols more reliably
+  and remains the choice for automatic end-of-over callsigns.
+- **Choose USB on any band** for a new contact. Updated Cores offer
+  RADE2 by default on desktop and mobile. Saved LSB choices still work.
+  Find both USB modes in **Mode** and both LSB modes in **Mode > RADE on LSB**.
+  In manual mode, the RADE panel can suggest the other version on the same
+  sideband. Choose **Try** to switch or **Dismiss** to keep listening.
+- **Receive processing** temporarily bypasses noise reduction, SNB and ANF
+  on the RADE slice. Saved settings resume when you leave RADE. **├ù NNR**
+  clears a saved NNR choice. For an SSB check, choose **Analog** on the
+  RADE panel, then **Return** to restore the digital dial, mode and filter.
+- **FreeDV Reporter** sends the listed receiver's dial, sideband and waveform.
+  Double-click a station from a desktop RADE slice to follow its declared
+  version and sideband. An incoming QSY invitation keeps your version and
+  asks before tuning ([#907](https://github.com/boydsoftprez/NereusSDR/pull/907)).
+
+### Roundtable
+
+- **Messages** opens a separate desktop chat window. Zoom with Ctrl and
+  the mouse wheel (Command on Mac). This computer remembers the window
+  size, zoom and which messages you read in each room. **Clear** hides
+  that room's history locally. New messages still arrive. Thanks to
+  Brian Sutton, W4KZO ([#912](https://github.com/boydsoftprez/NereusSDR/pull/912)).
+- **See who is talking.** The inspector marks the current talkers as keyed.
+  In a fitted dock, the speaker and **On your radio** reading stay in view
+  as you scroll. **LAST TURN** identifies reports from a finished turn.
+  Thanks to Brian Sutton, W4KZO ([#905](https://github.com/boydsoftprez/NereusSDR/pull/905)).
+- **Resize the Roundtable inspector** with its bottom corner grip. Double-click
+  the grip to reset it. Each desktop remembers the size per workspace. A small
+  panadapter temporarily reduces the size so you can still reach the controls.
+  Thanks to Brian Sutton, W4KZO ([#887](https://github.com/boydsoftprez/NereusSDR/pull/887)).
+
+### Tuning and station controls
+
+- **Voice keyer** on desktop adds **Record level** for new mic clips.
+  Start at 0 dB and check the meter before sending. The control leaves
+  live mic gain, existing messages and imported WAVs alone.
+
+- **ANF** on the VFO flag now reflects the saved automatic notch setting
+  even when the slice finishes restoring after the flag appears
+  ([#904](https://github.com/boydsoftprez/NereusSDR/issues/904)).
+- **TCI loggers** receive the callsign and frequency when you select a spot
+  on the desktop panadapter, even with automatic mode switching off
+  ([#889](https://github.com/boydsoftprez/NereusSDR/issues/889)).
+- **Andromeda / G2-V2** honors saved button assignments. Band Shift can
+  select a different band with band-plan tuning limits enabled. Thanks to
+  Sigi, DH1KLM ([#906](https://github.com/boydsoftprez/NereusSDR/pull/906)).
 - **Sigi (DH1KLM)** improved tuning audio and Roundtable responsiveness
   ([#896](https://github.com/boydsoftprez/NereusSDR/pull/896)), restored band
   zoom after reconnects and restarts
   ([#891](https://github.com/boydsoftprez/NereusSDR/pull/891)), and corrected
   voltage and current readings and the Red Pitaya meter scale
   ([#893](https://github.com/boydsoftprez/NereusSDR/pull/893)).
+
+### Workspaces and instruments
+
+- **Fit to dock** makes room for controls in a docked vertical stack.
+  **Group applets into tabs** lets you name groups and switch between
+  them while meters stay visible.
+- **Blank Canvas** opens an applet from the hidden Main Panel in its own
+  free container. Other panels stay put when you close a neighbor on a
+  scaled canvas. Thanks to Brian Sutton, W4KZO
+  ([#909](https://github.com/boydsoftprez/NereusSDR/pull/909),
+  [#910](https://github.com/boydsoftprez/NereusSDR/pull/910)).
+- **Frequency lock** adds a large padlock to a container. Turn off **RX Passband**
+  to hide the filter shading and edge lines while keeping the VFO line.
+  Thanks to Brian Sutton, W4KZO
+  ([#902](https://github.com/boydsoftprez/NereusSDR/pull/902)).
 - **ANAN multi meter** now has a right-click menu for signal source, needle
   motion, transmit group, readouts and the actual channel assignments.
-  **Meter settings…** selects the clicked meter in Container Settings.
+  **Meter settingsΓÇª** selects the clicked meter in Container Settings.
 - **LongPath Filter passband** follows the detailed transmit spectrum on the
   transmitting slice. Other slices stay on receive. Waterfall updates no longer
   move the trace a second time, and local frames tolerate small timing variations.
 - **ANAN multi meter** fits a compact single-meter stack when its title and
   readouts are hidden. Needles move smoothly between samples while the readings,
   peaks and calibration keep their existing behavior.
-- **Cross needle** has a black brushed alloy finish under **Classic dial → Dark mode**.
+- **Cross needle** has a black brushed alloy finish under **Classic dial ΓåÆ Dark mode**.
   The SWR grid stays faint and unnumbered until the radio supplies a valid pair.
 - **Cross needle** now takes both readings from the RF2K-S in Operate
   and returns to the radio in Standby. Custom bindings stay unchanged.
 - **Container Settings** keeps scrolling meters inside the live preview on
   Apple silicon Macs. The Classic ANAN and Cross needle dials now show watt
   markings such as 1333 and 2000 in plain numbers.
-- **Resize the Roundtable inspector** with its bottom corner grip. Double-click
-  the grip to reset it. Each desktop remembers the size per workspace. A small
-  panadapter temporarily reduces the size so you can still reach the controls.
-  Thanks to Brian Sutton, W4KZO ([#887](https://github.com/boydsoftprez/NereusSDR/pull/887)).
+
+### iPhone and iPad
+
+The mobile app updates separately from the desktop and Core.
+
+- **Roundtable on iPhone** marks activity with triangles on the frequency
+  scale. Tap to inspect without retuning. **HEARD BY** shows reports of
+  your transmission. **LAST TX** keeps the last readings for five seconds
+  after release, or until you tune, zoom, change slices or key again.
+- **Roundtable mentions** on desktop and mobile now point to the matching
+  message when several rooms share a frequency. Muted stations no longer
+  hide a mention from another caller.
+- **RX Passband** on iPhone and iPad lets you hide the passband on that
+  display when the connected Core offers the control.
 
 ## [2026.12.19] - 2026-12-19
 
@@ -69,11 +141,11 @@ WD5Y release on the 2026.12.17-wd5y base (`upstream/main` `933f7c3ae` and
   status-bar PA tile paints at most 10 Hz so the 1-decimal volt / 2-decimal
   amp text stays steady. No settings keys or radio wire bytes changed.
 - **Text and text box items.** The WaveNode items window offers **Text** and
-  **Text box** catalog items, **Edit text / box…** (or double-click) for
+  **Text box** catalog items, **Edit text / boxΓÇª** (or double-click) for
   text/box text, font size, colours, box on/off and box colour, plus colour
   for `SOLID` panels and label/size/colour for `TEXT` readouts; Arrange adds
   the same quick edit and delete. Container Settings **Add > Indicators**
-  adds **Text** and **Text box**, item right-click **Edit text / box…**
+  adds **Text** and **Text box**, item right-click **Edit text / boxΓÇª**
   opens its existing properties, and Remove deletes it. Edits use existing
   records/overrides; no new settings keys or wire changes.
 - Version, MSI (1.12.19.0), tree, title, solutions and shortcuts move to
@@ -118,7 +190,7 @@ addition is kept; `wd5y/2026.12.14` is unchanged.
 
 Update the Core and desktop together. Start with the speaker volume low.
 A receiver with no saved AGC-T threshold now keeps its configured gain,
-which can make it louder. Explicit settings, including −20, still apply.
+which can make it louder. Explicit settings, including ΓêÆ20, still apply.
 The iPhone and iPad update is available separately through [TestFlight](https://testflight.apple.com/join/61K3p3xn).
 
 **Hardware checks still open.** We tested HF-Auto with simulated reports
@@ -132,12 +204,12 @@ the Intel Mac package. At 1200 px on Linux the disconnected message can
 still be clipped. Use **Click to connect** in the bottom bar to open
 Connections.
 
-[Upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.1/docs/guides/upgrading-to-2026.12.1.md) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.1/docs/guides/upgrading-to-2026.12.1.md) ┬╖ [User guide](https://nereussdr.com/manual/) ┬╖ [Discord](https://discord.gg/m35ERjwRe)
 
 ### Workspaces and instruments
 
 - **Build a workspace from a blank canvas.** Choose **Containers > Manage
-  Workspace Profiles… > New > Blank Canvas**. Add a panadapter with a waterfall
+  Workspace ProfilesΓÇª > New > Blank Canvas**. Add a panadapter with a waterfall
   to a container, put a second pan beside it or drag the Roundtable inspector
   off the pan to see more of the band. **PureSignal Bench** can live in a
   container alongside the meters. Thanks to Brian Sutton (W4KZO).
@@ -195,7 +267,7 @@ Connections.
   ([#855](https://github.com/boydsoftprez/NereusSDR/pull/855),
   [#863](https://github.com/boydsoftprez/NereusSDR/pull/863))
 - **Inspect a filter without zooming the whole band.** The LongPath
-  **Filter passband** can use the receiver’s own spectrum. Choose
+  **Filter passband** can use the receiverΓÇÖs own spectrum. Choose
   **Show WDSP filter shape** for the calculated response. Hover over a
   cutoff in a large panel to inspect the transition. Double-click the
   plot to pick a preset or edit the edges, width or centre. Changing the
@@ -217,7 +289,7 @@ Connections.
   track saves the last **Fixed** size. Clicking the selected sizing mode
   again keeps it highlighted. Disconnecting cancels any pending change.
   ([#296](https://github.com/boydsoftprez/NereusSDR/issues/296))
-- **Choose how a new slice opens.** Under **File > Settings… > General >
+- **Choose how a new slice opens.** Under **File > SettingsΓÇª > General >
   New Slice**, set the band, mode, filter, AGC, AGC-T, offset, noise
   controls, squelch, tuning step and volume for **+RX**, **Ctrl+R** and
   **Add slice**. Inherit individual noise reduction settings or replace
@@ -231,7 +303,7 @@ Connections.
   ([#816](https://github.com/boydsoftprez/NereusSDR/pull/816))
 - **Keep the right gain at startup and when changing bands.** A fresh
   receiver now starts with its configured gain and shows the corresponding
-  **AGC-T** value. A saved threshold, including −20, still takes precedence.
+  **AGC-T** value. A saved threshold, including ΓêÆ20, still takes precedence.
   The receiver remembers AGC-T by band. After an RF gain adjustment,
   returning AGC-T to its previous value now reapplies that threshold.
   If you change bands just after opening a receiver, the slider reflects
@@ -273,7 +345,7 @@ Connections.
   and the carrier in AM, SAM and FM. A pitch outside the filter
   falls back to the passband center. Display averaging can be on or off.
 - **Keep the transmit frequency unchanged.** Select **Zero Beat - RIT**
-  in **File > Settings… > General > Options** to apply the correction
+  in **File > SettingsΓÇª > General > Options** to apply the correction
   to RIT. An offset saved with RIT off is ignored. Retuning during the
   measurement cancels the correction. Remote windows need a Core with
   Zero Beat support. Contributed by Simo (IU3QEZ).
@@ -286,14 +358,14 @@ The audio tools and WaveNode meters adapt selected work by Joe Torrey
 [subsequent work](https://github.com/WD5Y/NereusSDR/tree/5b8117fb2970fcabd46bc6ebbc3b6c4d8799990e).
 Update the desktop and Core together for remote readings and controls.
 
-- **Find the first stage that overloads.** **Tools > Audio Chain…** shows
+- **Find the first stage that overloads.** **Tools > Audio ChainΓÇª** shows
   receive and transmit peaks and marks overloads. The inspector is
   read-only. On a paired Core, control the slice to see its receive levels
   or hold transmit control to see transmit levels.
-- On shared stations, **Audio Chain…** and **RX Equalizer…** open on the
+- On shared stations, **Audio ChainΓÇª** and **RX EqualizerΓÇª** open on the
   receiver selected in your window. Losing control clears its readings
   and makes the editor read-only.
-- **Equalize one receiver or all of them.** **Tools > RX Equalizer…** uses
+- **Equalize one receiver or all of them.** **Tools > RX EqualizerΓÇª** uses
   the graphic and parametric editors with independent receive settings and
   undo history. RX EQ starts off. Edit the shared curve, override or bypass
   it on one slice, or place it **After AGC and NR**. Digital modes bypass
@@ -322,7 +394,7 @@ Update the desktop and Core together for remote readings and controls.
   If another device takes transmit control, the check ends, its readings
   clear and the transmit block lifts. The host cannot change that
   operator's guard switches or reset their trims.
-- **Limit repeated high peaks.** **Tools > TX Audio Guards…** offers
+- **Limit repeated high peaks.** **Tools > TX Audio GuardsΓÇª** offers
   independent temporary trims for microphone drive, TX EQ, CFC and
   compressor. All four start off. You can reset the trims without changing
   the saved gains. Receive gain and EQ stay under your control.
@@ -330,7 +402,7 @@ Update the desktop and Core together for remote readings and controls.
   drive setting. The app shows measured watts separately and never adjusts
   drive to maintain a wattage target. Hover over **Power** or **SWR** to
   see the source and when a sample arrived, or whether its age is unknown.
-  **Tools > WaveNode…** reads a compatible meter provider on this computer
+  **Tools > WaveNodeΓÇª** reads a compatible meter provider on this computer
   or a paired Core. Choose the classic crossed needles or a round face,
   add the panel to a workspace or use the readings in existing meters.
   Both crossed scales share the multiplier shown below the needles.
@@ -338,16 +410,16 @@ Update the desktop and Core together for remote readings and controls.
 
 ### Station equipment
 
-- **Read a Palstar HF-Auto.** In **Tools > HF-Auto…**, choose the input
+- **Read a Palstar HF-Auto.** In **Tools > HF-AutoΓÇª**, choose the input
   for the window and its container meters. On Windows, macOS or Linux,
   select a serial port on **This computer**, even in a remote window.
   For a tuner at the station, the Core owner can set
-  `NEREUS_HF_AUTO_PORT` for `nereusd`. Select **Core · HF-Auto** in the
+  `NEREUS_HF_AUTO_PORT` for `nereusd`. Select **Core ┬╖ HF-Auto** in the
   paired window. Click **Start**. This read-only meter sends no commands
   to the tuner.
   Verify frequency, antenna, mode, power and SWR against the tuner display.
   The meter blanks stale or uncertain readings, power above 255 W and SWR
-  at zero power. **Capture…** records a local serial input for **Replay…**.
+  at zero power. **CaptureΓÇª** records a local serial input for **ReplayΓÇª**.
   **Demo** runs without a tuner. Contributed by JJ Boyd (KG4VCF).
 - **Send band data to an FTDI adapter.** On supported radios, use **USB
   BCD output** on the **HF** page of **OC Outputs** or **Hermes Lite
@@ -480,7 +552,7 @@ WD5Y release merging upstream `boydsoftprez/NereusSDR` main at `9cf603d51`
   The rest of the face does not move, resize, or change the pane size.
 - **Movable readouts and captions.** RF/SWR/REF is a separate item per side;
   Amp-In/Amp-Out are separate text items at the meter bottom. Right-click the
-  face → **Arrange items**, then use **Select item** to pick an item directly;
+  face ΓåÆ **Arrange items**, then use **Select item** to pick an item directly;
   drag it, use the lower-right grip to resize, and double-click text to edit
   the text and font.
 - **One temperature per module.** Celsius and Fahrenheit share the same
@@ -509,11 +581,11 @@ WD5Y release merging upstream `boydsoftprez/NereusSDR` main at `0ce18110d`
 - Version, MSI, tree, title, solutions and shortcuts move to
   `2026.12.8-wd5y`.
 
-### Patch 1.12.8.1 — bar scale labels
+### Patch 1.12.8.1 ΓÇö bar scale labels
 
 - **Adjustable range-label size.** Right-click an unlocked custom bar (for
   example the WaveNode Temp 1 C / Temp 1 F readouts) and choose **Scale label
-  size...**: `0` keeps the automatic fit, `1`–`40` pins the pixel size. Saved
+  size...**: `0` keeps the automatic fit, `1`ΓÇô`40` pins the pixel size. Saved
   with the bar.
 - **No clipping at the automatic size.** On a short bar the range labels shrink
   to their box instead of being chopped at the bottom; the 11 px workspace
@@ -687,7 +759,7 @@ Changes since desktop/Core 2026.11.1. Update the Core and desktop together.
 The iPhone and iPad app is delivered separately. Changes in that app are listed
 under **iPhone and iPad app** and reach phones and iPads with its next build.
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) ┬╖ [User guide](https://nereussdr.com/manual/) ┬╖ [Discord](https://discord.gg/m35ERjwRe)
 
 ### Recordings
 
@@ -825,7 +897,7 @@ Changes since 2026.11.28. Update the desktop and Core together.
   can leave the AF slider alone. It lifts only while a station shows above the
   noise, and lets go about a second after the voice stops. Turn it on with
   **RXL** on the flag's **DSP** tab; right-click it for the mode, the
-  listening target and the most it may lift, and **More Settings…** for the
+  listening target and the most it may lift, and **More SettingsΓÇª** for the
   rest. **File > Settings... > DSP > AGC/ALC** has a new **RX Leveler**
   section with **Off**, **Auto** and **Custom**. While it works, the flag
   shows how much, such as **RXL +12 dB**. It starts off, so nothing changes
@@ -838,11 +910,11 @@ Changes since 2026.11.28. Update the desktop and Core together.
 
 ### Transmit
 
-- **Export and import one TX profile.** **Export…** and **Import…** in
+- **Export and import one TX profile.** **ExportΓÇª** and **ImportΓÇª** in
   **File > Settings... > Audio > TX Profile** save the selected profile to a
   `.nereus-tx-profile` file and read one back. The file carries the profile's
   sound, not how your radio is wired. **Diagnostics > Export / Import** has
-  **Open TX Profile…**. In a remote window, importing needs a 2026.12.0
+  **Open TX ProfileΓÇª**. In a remote window, importing needs a 2026.12.0
   Core; exporting works with older ones. Written by Brian Sutton (W4KZO).
   ([#809](https://github.com/boydsoftprez/NereusSDR/pull/809))
 - **PureSignal on an early Hermes, ANAN-10 or ANAN-100.** With early firmware
@@ -879,8 +951,8 @@ Changes since 2026.11.28. Update the desktop and Core together.
   your browser.
   ([#824](https://github.com/boydsoftprez/NereusSDR/pull/824))
 - **Beam heading and distance, and Turn beam.** A finished lookup shows the
-  beam heading, the long-path heading and the distance, such as **Beam 47°
-  (long path 227°), 7,420 km (4,610 mi)**, from your grid square. **Turn
+  beam heading, the long-path heading and the distance, such as **Beam 47┬░
+  (long path 227┬░), 7,420 km (4,610 mi)**, from your grid square. **Turn
   beam** sends the rotor there. When you are signed in, the rotor aims at the
   station's QRZ location; otherwise it aims at the middle of the country, as before.
   ([#824](https://github.com/boydsoftprez/NereusSDR/pull/824))
@@ -962,7 +1034,7 @@ Changes since desktop/Core 2026.11.0. Update the Core and desktop together.
 The iPhone and iPad app is delivered separately. Changes in that app are listed
 under **iPhone and iPad app** and reach phones and iPads with its next build.
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) ┬╖ [User guide](https://nereussdr.com/manual/) ┬╖ [Discord](https://discord.gg/m35ERjwRe)
 
 ### Meters and containers
 
@@ -1049,7 +1121,7 @@ under **iPhone and iPad app** and reach phones and iPads with its next build.
   Roundtable is reconnecting or offline, the card and tags freeze in gray and
   say **Last known** instead of looking live.
   ([#741](https://github.com/boydsoftprez/NereusSDR/pull/741))
-- **S-meter choice from the flag.** A **⋯** button under the flag's lock opens
+- **S-meter choice from the flag.** A **Γï»** button under the flag's lock opens
   the flag's menu, which now has an **S-meter** item. It sets the meter choice
   for the S-meter panel and every flag in this window.
   ([#741](https://github.com/boydsoftprez/NereusSDR/pull/741))
@@ -1268,15 +1340,15 @@ These reach phones and iPads with the app's next build, not with this download.
 ### Desktop
 
 - **TX audio check (TX/N).** Ported from Thetis's no-MOX transmit audio
-  check. **Setup → General → Options** has the persistent switch, and the TX
-  applet's `LEV/EQ/CFC` row mirrors it as **TX/N**. It runs mic → EQ → CFC →
-  leveler → ALC with no RF, refuses MOX/PTT/VOX, mutes the receivers, and
+  check. **Setup ΓåÆ General ΓåÆ Options** has the persistent switch, and the TX
+  applet's `LEV/EQ/CFC` row mirrors it as **TX/N**. It runs mic ΓåÆ EQ ΓåÆ CFC ΓåÆ
+  leveler ΓåÆ ALC with no RF, refuses MOX/PTT/VOX, mutes the receivers, and
   keeps MON off until selected so the processed TX audio can be heard on its
   own. The transmitting panadapter and waterfall show the TX frequency view
   and audio spectrum while the check runs, and all state is restored on
   TX/Y.
-- **Intel P-Core option.** **Setup → General → Options** gains
-  **Intel P-Core enable — Nereus audio stability**, ported from Thetis's
+- **Intel P-Core option.** **Setup ΓåÆ General ΓåÆ Options** gains
+  **Intel P-Core enable ΓÇö Nereus audio stability**, ported from Thetis's
   P-cores-only process affinity. On an Intel hybrid CPU it restricts Nereus
   and the audio callback threads created inside it to the performance cores;
   unchecking restores every core. CPUs without a P/E split are unaffected.
@@ -1317,9 +1389,9 @@ These reach phones and iPads with the app's next build, not with this download.
 - Imported helper containers are tagged **HF-Auto** or **WaveNode**
   automatically and shown only while that helper is enabled, matching Thetis's
   LinkedHFAuto and LinkedWaveNode. The old per-container link checkboxes in
-  Container Settings are gone; **Containers → Helpers** is the single switch.
+  Container Settings are gone; **Containers ΓåÆ Helpers** is the single switch.
 - The bundled **WaveNode** and **Palstar HF-Auto Controller** helpers are
-  checkable entries in **Containers → Helpers** (with a status-bar segment),
+  checkable entries in **Containers ΓåÆ Helpers** (with a status-bar segment),
   beside the other container selections. Ticking one installs/starts it and
   shows its own container; unticking hides the container and disables its data
   source but leaves the program running. Enabling also re-opens the helper's
@@ -1330,7 +1402,7 @@ These reach phones and iPads with the app's next build, not with this download.
   imported from its Thetis layout, and the HF-Auto container carries Thetis's
   **TF (Tuner Follow)** switch. Both install into the per-user folder only when
   enabled; status, **Remove installed files** and **Reset helper containers**
-  stay on the **Setup → General → Options** page. The WaveNode helper is
+  stay on the **Setup ΓåÆ General ΓåÆ Options** page. The WaveNode helper is
   rebuilt as a static Release, so it no longer needs Visual Studio's debug
   runtime. Enabling either creates its MMIO source: `Zjjg.*` from WaveNode's
   UDP XML on 9388 (commands out on 9389) and `QxG4.*` from HF-Auto's UDP JSON
@@ -1364,7 +1436,7 @@ These reach phones and iPads with the app's next build, not with this download.
   content aspect, the document's exact item rectangles, and a readable
   minimum aspect (HF-Auto 0.50, WaveNode 0.39), and they clear stack metadata
   so rows keep their own slots.
-- The Thetis start/exit scripts sit in the same **Setup → General → Options**
+- The Thetis start/exit scripts sit in the same **Setup ΓåÆ General ΓåÆ Options**
   page ("Start and exit scripts"), with the Denkovi relay command-line tool
   bundled and seeded per user. Both scripts are opt-in: nothing is copied or
   run until **Run at NereusSDR start/exit** is ticked, and **Remove installed
@@ -1383,7 +1455,7 @@ These reach phones and iPads with the app's next build, not with this download.
 
 This is the combined desktop and Core release for 2026.11.0. See the [bench checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.11.0/docs/guides/bench-2026.11.0.md) for operating checks and recorded acceptance.
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) ┬╖ [User guide](https://nereussdr.com/manual/) ┬╖ [Discord](https://discord.gg/m35ERjwRe)
 
 Upgrading from 2026.10.1? Start with the [upgrade note](https://nereussdr.com/guides/upgrading-to-2026.11.0.html).
 
@@ -1430,15 +1502,15 @@ supported behavior.
   the format, or choose it in Roundtable settings; the choice stays local.
 - On iPhone, the retained return destination is labeled **Previous band**,
   including after taking a viewed slice.
-- NNR keeps the operator’s selected model running. A warning is based on fresh,
+- NNR keeps the operatorΓÇÖs selected model running. A warning is based on fresh,
   measured receive backlog or newly skipped input, with explicit **Use Standard**
   and **Turn NNR off** choices on desktop and iPhone. Leaving the warning alone
   keeps NNR running. Existing bounded input recovery stays in place; older Cores
   retain their separate actual-limit explanation and **Try again** action.
-- Brian Sutton — W4KZO (funsutton) is credited in desktop and iPhone About.
+- Brian Sutton ΓÇö W4KZO (funsutton) is credited in desktop and iPhone About.
 - Roundtable web reports show dBm to one decimal, keeping the signal and Age
   columns separate on phones; the original reported measurement stays precise.
-- Roundtable on iPhone recognizes the Core’s frequency directory, showing people
+- Roundtable on iPhone recognizes the CoreΓÇÖs frequency directory, showing people
   instead of retained empty rooms marked **Quiet / 0 stations** in the list and
   spectrum overlays. Quiet stations that are actually present remain visible.
 
@@ -1992,7 +2064,7 @@ supported behavior.
 
 This is the combined release candidate for 2026.10.2. The latest stable release remains 2026.10.1. See the [bench checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.10.2-rc1/docs/guides/bench-2026.10.2.md) for candidate acceptance.
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) ┬╖ [User guide](https://nereussdr.com/manual/) ┬╖ [Discord](https://discord.gg/m35ERjwRe)
 
 Upgrading from 2026.10.1? Start with the [upgrade note](https://nereussdr.com/guides/upgrading-to-2026.10.2.html).
 
@@ -2532,7 +2604,7 @@ to each other as before.
 
 ## [2026.10.1] - 2026-10-17
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) ┬╖ [User guide](https://nereussdr.com/manual/) ┬╖ [Discord](https://discord.gg/m35ERjwRe)
 
 Upgrading from 2026.10.0? Start with the [upgrade note](https://nereussdr.com/guides/upgrading-to-2026.10.1.html).
 
@@ -2692,7 +2764,7 @@ The workspace look is now the default.
   adjusted keeps its own value, marked with an amber dot, until you click the
   dot, choose **Reset this pan**, or set the value back to the default.
   Changing a default reaches every pan, including pans that are not open.
-  **Setup defaults →** on a pill tab opens the Setup page that holds that tab's
+  **Setup defaults ΓåÆ** on a pill tab opens the Setup page that holds that tab's
   defaults.
 - Child rows stay visible, grayed, with the reason they cannot act. Grid
   spacing follows Grid, averaging time follows averaging, and trace, fill,
@@ -2730,7 +2802,7 @@ The workspace look is now the default.
 - After a key or un-key every pan keeps its level. The FFT input is cleared on
   both, and Clarity waits before it measures again: about 11 seconds at a
   262144-point FFT and 48 kHz.
-- Setup's Waterfall page has **Edit Custom gradient…** for the receive
+- Setup's Waterfall page has **Edit Custom gradientΓÇª** for the receive
   waterfall, as Transmit Display has for transmit. Pick the Custom scheme to
   use it.
 - The phone's Setup shows the same Display pages from a 2026.10.1 Core, with
@@ -2769,7 +2841,7 @@ The workspace look is now the default.
   and **High**, the calibration stage, and the successful and attempted
   calibration counts. The applet's old gauges, lamps and iteration count are
   gone. Right-click an enabled button or the readouts in the applet, or press
-  **Details →**, to open the Bench.
+  **Details ΓåÆ**, to open the Bench.
 - The Bench has two button rows (**Two-tone**, **Single Cal**, **Start Auto**,
   **OFF**; **Apply Current**, **AmpView**, **Advanced**), a **Calibration**
   tab and an **IMD measurements** tab, and a **Calibration details** group in
@@ -2788,8 +2860,8 @@ The workspace look is now the default.
   **WORST IMD5** in dBc, with each product's dBm, dBc and MHz and derived
   OIP3 and OIP5.
 - A rail above the spectrum shows the measurement status (for example
-  **Waiting for two-tone TX** or **Products outside view · widen span**) with
-  **Enable DUP**, **Guides**, **Inspect** and **×** controls. **Inspect**
+  **Waiting for two-tone TX** or **Products outside view ┬╖ widen span**) with
+  **Enable DUP**, **Guides**, **Inspect** and **├ù** controls. **Inspect**
   opens the full readout beside the pan, or below a narrow one.
 - The waterfall draws the same guides during a measured test and tags rows
   **Correction applied** or **Correction off**, so you can see where
@@ -3025,7 +3097,7 @@ Advanced, and each control appears on one page only.
   power turns red past the 1500 W legal display marker; on the Tuner Genius XL
   panel the bar runs 0 to 200 W with its marker at 125 W, and 0 to 2000 W
   with the 1500 W marker when an amplifier is in OPERATE. SWR turns red past
-  2.5 and temperature past 80 °C. Reflected power has no limit marker. The
+  2.5 and temperature past 80 ┬░C. Reflected power has no limit marker. The
   RF2K-S line under the meters now shows only volts and amps.
 - Main power meters use a connected amplifier in OPERATE, with Power Genius
   XL taking precedence over RF2K-S. They show its forward power and SWR on
@@ -3241,7 +3313,7 @@ Advanced, and each control appears on one page only.
 
 **Your station. Wherever you operate.**
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) ┬╖ [User guide](https://nereussdr.com/manual/) ┬╖ [Discord](https://discord.gg/m35ERjwRe)
 
 Upgrading from 0.5.2? Start with the [upgrade checklist](https://nereussdr.com/guides/upgrading-to-2026.10.0.html).
 For a new station computer, follow the [Raspberry Pi OS Lite / Armbian Core install guide](https://nereussdr.com/guides/install-core-sbc.html).
@@ -3460,11 +3532,11 @@ dim at their calibrated starting points, with no invented readings or history.
 - Place the first owned receiver's flag within its newly created remote pan after the Core confirms receiver authority. Preserve pan views the operator has already moved or zoomed, and preserve listener views.
 - Keep remote automatic waterfall levels updating when peak hold is disabled, within the existing display-data budget.
 - Restart TX microphone pumping after live receiver reconfiguration (#331).
-- Keep the selected PC microphone’s level meter active while receiving in a remote desktop window. Preview audio is drained locally and never queued for a later PTT.
-- Preserve each waterfall row’s original RF window, so retained transmit history aligns correctly when returning to the receive display without losing the saved receive rows.
+- Keep the selected PC microphoneΓÇÖs level meter active while receiving in a remote desktop window. Preview audio is drained locally and never queued for a later PTT.
+- Preserve each waterfall rowΓÇÖs original RF window, so retained transmit history aligns correctly when returning to the receive display without losing the saved receive rows.
 - Match local NF-AGC precedence in remote windows when both waterfall AGC options are enabled.
-- Recover the remote transmit display when joining an already keyed station, and resolve missing or stale Core pan keys through the receiver’s unique host in the window.
-- Follow the transmit-bound receiver’s sideband for two-tone operation after a transmit handoff, even when a different receiver remains selected.
+- Recover the remote transmit display when joining an already keyed station, and resolve missing or stale Core pan keys through the receiverΓÇÖs unique host in the window.
+- Follow the transmit-bound receiverΓÇÖs sideband for two-tone operation after a transmit handoff, even when a different receiver remains selected.
 - Keep the DEXP threshold marker across restarts (#332).
 - Keep HL2 tune power independent across repeated TUNE cycles (#333).
 - Replay saved anti-VOX state to replacement transmit workers (#334).
@@ -3487,7 +3559,7 @@ Keep existing settings and profiles; let the application perform its migrations.
 - Update the Core and desktop together for the new controls and authority contracts. Older peers may lack capabilities and receive an explicit refusal.
 - The previously unused **Network Watchdog** now controls how long the application waits for radio data. Migration enables it once. Protocol 2 and HL2 hardware safety timers remain enabled independently.
 - The TCI frequency-update rate is now an interval in milliseconds, 0 to 1000, with 100 ms as the default. The old, unused messages-per-second value is discarded once.
-- Non-Atlas saved preamp Off/“-20dB” maps to SA -20. RX2 input attenuation follows its own board limit; ANAN-100D/200D RX2 is capped at 31 dB. Microphone boost is now on by default.
+- Non-Atlas saved preamp Off/ΓÇ£-20dBΓÇ¥ maps to SA -20. RX2 input attenuation follows its own board limit; ANAN-100D/200D RX2 is capped at 31 dB. Microphone boost is now on by default.
 - PS3 requires new compatible correction files, as described above.
 - Compressed per-receiver digital-app audio uses Opus at 48 kbit/s. Lossless availability follows the accepted path and fallback rules; the speaker/headphone mix has its own Core setting. File-based FT8 checks found a small weak-signal penalty with Opus and matching decodes with lossless. Other modes and live comparisons still need their recorded checks.
 - BNR is no longer offered. DFNR and macOS-dependent MNR remain visible with an unavailable reason when the Core cannot run them.
@@ -3532,7 +3604,7 @@ J.J. Boyd ~ KG4VCF
 ## [0.5.2] - 2026-05-24
 
 > [!IMPORTANT]
-> 📖 **Alpha testers, start here:** [docs/debugging/v0.5.2-alpha-tester-smoketest.md](https://github.com/boydsoftprez/NereusSDR/blob/main/docs/debugging/v0.5.2-alpha-tester-smoketest.md)
+> ≡ƒôû **Alpha testers, start here:** [docs/debugging/v0.5.2-alpha-tester-smoketest.md](https://github.com/boydsoftprez/NereusSDR/blob/main/docs/debugging/v0.5.2-alpha-tester-smoketest.md)
 
 > [!NOTE]
 > **A substantial release on top of v0.5.1.** Three pieces of work land together: external RF accessories (4O3A Power Genius XL amplifier + Tuner Genius XL antenna tuner over Ethernet, plus the Thetis analog S-Meter widget on the operator banner), a new SKU port (Apache Labs ANAN-G2E / HermesC10), and a new UI control for showing or hiding right-side applets, plus a polish tail (4O3A integration cleanup, TCI live-state push to clients, PS-A persistence, PA quit handling). 268 commits since v0.5.1.
@@ -3540,7 +3612,7 @@ J.J. Boyd ~ KG4VCF
 > 1. **Phase 3P-II: 4O3A external RF accessories + analog S-Meter port.** If you run a Power Genius XL amplifier or a Tuner Genius XL antenna tuner on the same LAN as your radio, NereusSDR can now talk to both. AmpApplet shows live forward / reflected power, SWR, and PGXL state. TunerApplet shows relay positions, antenna selection, and the autotune cycle. Setup > Network > Peripherals discovers PGXL / TGXL on the LAN, configures their hosts and ports, and shows live connection status; PGXL Advanced and TGXL Advanced sub-pages cover identity, hardware, network, pairing, diagnostics, fault history, and per-band tune memory. Setup > Transmit > PGXL Interlock optionally blocks MOX when the amp says no. The S-Meter on the right panel is now the Thetis-style analog needle with four RX modes (Signal / Signal Average / Signal Peak / Max Bin) and configurable peak hold.
 > 2. **ANAN-G2E (HermesC10) SKU port.** Apache Labs' newest radio in the ANAN family is now a first-class SKU on par with the rest of the family. Discovery recognises it (P1 wire byte `0x14`), the ConnectionPanel knows about it, PA telemetry reads sensibly on TX, and the P2 RX path streams cleanly. Closes a gateware-lockup crash that surfaced in early G2E testing (zero-rate on disabled DDCs, `SendStop` retry with bounds-check on the I/Q batch, Thetis-faithful disconnect via `CmdGeneral` winddown). Verified against Thetis v2.10.3.15.
 > 3. **Applet visibility controller.** The right-side applet panel gained a hamburger menu on its banner. Click it to show or hide individual applets: RX, TX, Phone/CW, EQ, FM, Digital, PureSignal, Diversity, CWX, DVK, CAT, Tuner, Amp, RADE, TCI. The same toggles also live under View > Containers > Applets in the menu bar, and the two stay in sync. Your toggle state persists across launches. Applets that don't apply to your current radio or mode (e.g. PureSignal on a board that doesn't support it, RADE applet when the slice isn't in RADE_U / RADE_L, Amp + Tuner when the 4O3A master toggle is off) hide automatically.
-> 4. **Polish tail + bench-found bug fixes.** The 4O3A integration got a long bench-fix sweep (handshake timing, LAN discovery broadcast subnet, macOS PGXL IPv6 connect fix, master-toggle gating, "AMP" → "Power Genius" rebrand). TCI's live-state push to connected clients got five PR-review-issue fixes and the remaining `ChangedHandlers` ports. PS-A `autoCalEnabled` now actually persists to disk (three-bug stack closed). PA profile lookup falls back to manifest backfill if a profile is missing, and clean disconnect-on-quit + SIGTERM handling were both hardened. **Highlights of the bench-reported bug fixes:** Chris Palmgren (W4ORS)'s P1 disconnect-crash report ([#258](https://github.com/boydsoftprez/NereusSDR/issues/258)) traced to two real bugs (ep6 reconnect-storm + TxChannel thread-affinity); his follow-up BSOD report ([#272](https://github.com/boydsoftprez/NereusSDR/issues/272)) cleared 7 Qt layout warnings and added SetupDialog timing instrumentation; ANAN-7000DLE Mk II operators' EXT1 RX-only routing bug ([#257](https://github.com/boydsoftprez/NereusSDR/issues/257)) was a missed Mk II BPF relay-split port; ANAN-10E operators on community P2 firmware ([#263](https://github.com/boydsoftprez/NereusSDR/issues/263)) hit a connect-then-disconnect-after-2s symptom that needed the HermesII / Hermes branches of Thetis `UpdateDDCs()` ported; US 60m TX at the standard USB dial frequency ([#271](https://github.com/boydsoftprez/NereusSDR/issues/271)) is now allowed (the channelized gate was 100 Hz off). Detail in the per-section bullets below.
+> 4. **Polish tail + bench-found bug fixes.** The 4O3A integration got a long bench-fix sweep (handshake timing, LAN discovery broadcast subnet, macOS PGXL IPv6 connect fix, master-toggle gating, "AMP" ΓåÆ "Power Genius" rebrand). TCI's live-state push to connected clients got five PR-review-issue fixes and the remaining `ChangedHandlers` ports. PS-A `autoCalEnabled` now actually persists to disk (three-bug stack closed). PA profile lookup falls back to manifest backfill if a profile is missing, and clean disconnect-on-quit + SIGTERM handling were both hardened. **Highlights of the bench-reported bug fixes:** Chris Palmgren (W4ORS)'s P1 disconnect-crash report ([#258](https://github.com/boydsoftprez/NereusSDR/issues/258)) traced to two real bugs (ep6 reconnect-storm + TxChannel thread-affinity); his follow-up BSOD report ([#272](https://github.com/boydsoftprez/NereusSDR/issues/272)) cleared 7 Qt layout warnings and added SetupDialog timing instrumentation; ANAN-7000DLE Mk II operators' EXT1 RX-only routing bug ([#257](https://github.com/boydsoftprez/NereusSDR/issues/257)) was a missed Mk II BPF relay-split port; ANAN-10E operators on community P2 firmware ([#263](https://github.com/boydsoftprez/NereusSDR/issues/263)) hit a connect-then-disconnect-after-2s symptom that needed the HermesII / Hermes branches of Thetis `UpdateDDCs()` ported; US 60m TX at the standard USB dial frequency ([#271](https://github.com/boydsoftprez/NereusSDR/issues/271)) is now allowed (the channelized gate was 100 Hz off). Detail in the per-section bullets below.
 
 > [!IMPORTANT]
 > **Existing users: no action required.** Saved radios, mic profiles, DSP settings, container layout, spectrum / waterfall settings, PA cal points, per-band tune power, spot-system identity, and FreeDV Reporter hidden state all carry forward. No `SettingsSchemaVersion` bump (last bump was v5 in v0.4.0). The new applet-visibility menu starts with every applet visible; toggle to taste and the state persists.
@@ -3646,7 +3718,7 @@ Twenty-five-commit bench-fix sweep after the Phase 3P-II baseline. Grouped by th
 *Handshake and interlock:*
 
 - **PGXL pre-standby on TGXL hardware TUNE.** Mirrors the captured SmartSDR pcap: PGXL drops into pre-standby during a TGXL autotune cycle and restores on completion. `UNKEY_REQUESTED` is now un-keyed before drain so the amp doesn't get stuck.
-- **Event-driven FlexAPI interlock chain.** Canonical `PTT_REQUESTED → ready ACK → TRANSMITTING` sequence ported from the SmartSDR pcap; broadcasts `amplifier= pttA + interlock TRANSMITTING` with handles; blocks-on-timeout per the FlexAPI spec; local MOX no longer rolls back on interlock-blocked.
+- **Event-driven FlexAPI interlock chain.** Canonical `PTT_REQUESTED ΓåÆ ready ACK ΓåÆ TRANSMITTING` sequence ported from the SmartSDR pcap; broadcasts `amplifier= pttA + interlock TRANSMITTING` with handles; blocks-on-timeout per the FlexAPI spec; local MOX no longer rolls back on interlock-blocked.
 - **PGXL / TGXL TUNE end-to-end.** TunerApplet TUNE orchestrates carrier + tune start + auto-drop. TGXL antenna buttons now appear on the 1x3 device variant. Parses `3way` key as an alias for `one_by_three` (bench-confirmed firmware variant).
 
 *Discovery and connection:*
@@ -3658,7 +3730,7 @@ Twenty-five-commit bench-fix sweep after the Phase 3P-II baseline. Grouped by th
 
 *Applet polish:*
 
-- **AmpApplet "AMP" → "Power Genius" rebrand.** Matches 4O3A's product line.
+- **AmpApplet "AMP" ΓåÆ "Power Genius" rebrand.** Matches 4O3A's product line.
 - **Bar graph zero-on-post-TX.** AmpApplet meters reset cleanly when MOX drops.
 - **TGXL identity labels populate.** Nickname / serial / firmware fields populate from the V-frame on connect.
 - **Master-toggle auto-connect gating.** PGXL + TGXL only auto-connect when the 4O3A master toggle is on.
@@ -3703,12 +3775,12 @@ Bug fixes that landed during the v0.5.2 cycle, mostly surfaced by alpha testers 
 
 **Reported by US 60m operators:**
 
-- **US 60m TX permitted at the standard USB dial frequencies** ([#271](https://github.com/boydsoftprez/NereusSDR/issues/271)). `BandPlanGuard::isValidTxFreq` channelized US 60m TX to `channel_center ± 1.4 kHz` using the FCC channel-center constants (5332.0 / 5348.0 / 5358.5 / 5373.0 / 5405.0 kHz, 2.8 kHz BW). But FCC 47 CFR §97.303(h) puts the USB suppressed-carrier dial 1.5 kHz BELOW channel center (e.g. 5330.5 kHz on Channel 1), 100 Hz outside the gate's lower edge. Any operator who tuned to the standard USB dial hit "Frequency outside TX-allowed range". Realigned with Thetis (`clsBandStackManager.cs:1063-1083 [v2.10.3.13]`): no channelization for US 60m, retained for UK (per-channel allocations) and Japan (10 Hz discrete); USB/CWL/CWU/DIGU mode restriction applied at the broad-range branch instead.
+- **US 60m TX permitted at the standard USB dial frequencies** ([#271](https://github.com/boydsoftprez/NereusSDR/issues/271)). `BandPlanGuard::isValidTxFreq` channelized US 60m TX to `channel_center ┬▒ 1.4 kHz` using the FCC channel-center constants (5332.0 / 5348.0 / 5358.5 / 5373.0 / 5405.0 kHz, 2.8 kHz BW). But FCC 47 CFR ┬º97.303(h) puts the USB suppressed-carrier dial 1.5 kHz BELOW channel center (e.g. 5330.5 kHz on Channel 1), 100 Hz outside the gate's lower edge. Any operator who tuned to the standard USB dial hit "Frequency outside TX-allowed range". Realigned with Thetis (`clsBandStackManager.cs:1063-1083 [v2.10.3.13]`): no channelization for US 60m, retained for UK (per-channel allocations) and Japan (10 Hz discrete); USB/CWL/CWU/DIGU mode restriction applied at the broad-range branch instead.
 
 **Other bench-found fixes:**
 
 - **Spot dedup by lifetime instead of fixed 60 s** ([#263](https://github.com/boydsoftprez/NereusSDR/issues/263) follow-up). On 20m, an operator observed `CT3MD x3`, `TC19TC x3`, `8P6PE x3` stacked on the panadapter overlay. `SpotModel::dedupIndexFor` had a fixed 60 s window that expired long before the typical 1800 s spot lifetime, so a re-emit of the same callsign at the same kHz past +60 s minted a fresh index. Worse, there was no expiration sweeper, so the prior entry stayed in `m_spots` and the overlay stacked N copies. Now `dedupIndexFor` reuses the existing index for as long as the prior spot is still alive (`addedMs + lifetimeSeconds*1000 > nowMs`); a 30 s `QTimer` sweeper drives `expireOlderThan` so aged spots actually leave `m_spots`. `removeSpot` and `clear` also drop the dedup cache slot.
-- **Step-attenuator state persists across restart** ([#259](https://github.com/boydsoftprez/NereusSDR/issues/259)). Three reinforcing root causes left Options → Step Attenuator RX1/RX2 Enable + value reverting to unchecked / 0 dB after closing and reopening NereusSDR on ANAN-10E: (1) `saveSettings()` never ran at app close because `teardownConnection` nulled `m_connection` before emitting `Disconnected`, so MainWindow's `if (connection())` guard around `saveSettings` was always false; (2) `loadSettings()` restored `m_stepAttEnabled` but did not emit `stepAttEnabledChanged`, so even after (1) the checkbox state didn't reflect the loaded value; (3) pre-load save clobber: `connectToRadio`'s teardown for a stale `m_connection` fired `saveSettings` BEFORE the matching `loadSettings`, persisting the controller's constructor defaults (`m_attDb=0`, `m_stepAttEnabled=true`) over the user's real saved state. All three closed; `markSettingsUnloaded()` gate on the controller blocks any pre-load save from clobbering the file.
+- **Step-attenuator state persists across restart** ([#259](https://github.com/boydsoftprez/NereusSDR/issues/259)). Three reinforcing root causes left Options ΓåÆ Step Attenuator RX1/RX2 Enable + value reverting to unchecked / 0 dB after closing and reopening NereusSDR on ANAN-10E: (1) `saveSettings()` never ran at app close because `teardownConnection` nulled `m_connection` before emitting `Disconnected`, so MainWindow's `if (connection())` guard around `saveSettings` was always false; (2) `loadSettings()` restored `m_stepAttEnabled` but did not emit `stepAttEnabledChanged`, so even after (1) the checkbox state didn't reflect the loaded value; (3) pre-load save clobber: `connectToRadio`'s teardown for a stale `m_connection` fired `saveSettings` BEFORE the matching `loadSettings`, persisting the controller's constructor defaults (`m_attDb=0`, `m_stepAttEnabled=true`) over the user's real saved state. All three closed; `markSettingsUnloaded()` gate on the controller blocks any pre-load save from clobbering the file.
 - **SetupDialog pre-load clobber + lazy stale state + hide RX2** ([#259](https://github.com/boydsoftprez/NereusSDR/issues/259) follow-up). Broader sweep of the same shape across the rest of Setup. Lazy SetupDialog construction no longer reads stale state. RX2 controls hidden on single-RX boards.
 - **Auto-Att RX1 state pulled fully on init** ([#260](https://github.com/boydsoftprez/NereusSDR/pull/260) review). `initFromController` was pulling only the active mode; missing fields surfaced as stale values on the Options page. Now pulls the full Auto-Att RX1 state.
 - **TCI `m_audioTapSources` dangling pointer guard.** `TciServer::stop()` crashed with `SIGSEGV` during `~MainWindow` teardown if the user had previously disconnected from a radio. `m_audioTapSources` was a `QSet<RxChannel*>` populated by `hookAudioAndIqTaps` and never pruned; `WdspEngine::shutdown()` (called from `teardownConnection`) destroyed all RxChannels, leaving the set full of dangling raw pointers. `stop()`'s loop then dereferenced freed memory in `QObject::disconnect`. Fixed via lifecycle hookup so destroyed RxChannels are removed from the set first.
@@ -3738,7 +3810,7 @@ Final pass on PureSignal persistence for ANAN-G2E and HermesC10 boards.
 - **ANAN-G2E port plan + design.** Full-parity design (Thetis v2.10.3.15) + TDD task breakdown.
 - **ANAN-G2E 12-row bench verification matrix** with 4 documented `DONE_WITH_CONCERNS` gaps for follow-up.
 - **Thetis version reference bumped to v2.10.3.15** in CLAUDE.md and inline `// From Thetis` cites.
-- **FLEX-8600 ↔ PGXL / TGXL capture notes.** Two analysis writeups paired with existing pcapng captures for the 4O3A integration. Documents the FLEX discovery beacon on `255.255.255.255:4992` and the bidirectional pairing model (amp client on FLEX:4992 SmartSDR API, radio client on TGXL:9010 native protocol).
+- **FLEX-8600 Γåö PGXL / TGXL capture notes.** Two analysis writeups paired with existing pcapng captures for the 4O3A integration. Documents the FLEX discovery beacon on `255.255.255.255:4992` and the bidirectional pairing model (amp client on FLEX:4992 SmartSDR API, radio client on TGXL:9010 native protocol).
 - **Applet visibility menu plan + design.**
 - **CLAUDE.md brought forward** from the stale "Pending next 0.4.x release" framing to the v0.5.0 / v0.5.1 / v0.5.2 cadence; status table rows for 3J-1 / 3J-2 / 3R / 3M-4 / 3P-II re-flagged with their actual shipped-or-pending state.
 - **README.md IMPORTANT block** rewritten for v0.5.2; smoketest link updated to the new `docs/debugging/v0.5.2-alpha-tester-smoketest.md`.
@@ -3795,14 +3867,14 @@ Final pass on PureSignal persistence for ANAN-G2E and HermesC10 boards.
 
 ### Phase 3J-1: TCI v2.0 WebSocket server
 
-Thetis-faithful port of the Transceiver Control Interface, so external programs can drive NereusSDR RX/TX over a WebSocket. Ported source-first from Thetis `v2.10.3.13 @501e3f51`, with AetherSDR informing the Qt6 class structure. The 9 documented divergences from upstream live in the design doc's §7 ledger.
+Thetis-faithful port of the Transceiver Control Interface, so external programs can drive NereusSDR RX/TX over a WebSocket. Ported source-first from Thetis `v2.10.3.13 @501e3f51`, with AetherSDR informing the Qt6 class structure. The 9 documented divergences from upstream live in the design doc's ┬º7 ledger.
 
 **Server core (`src/core/tci/`):**
 - 8 new classes: `TciServer` (lifecycle + listen socket + bind-interface), `TciProtocol` (text command dispatch), `TciClientSession` (per-client state), `TciBinaryFrame` (RX audio / TX audio / IQ framing), `TciSensorManager` (RX S-meter + TX power/SWR fan-out with per-client aggregation), `TciVfoCoalescer` (Layer-3 wheel-spin collapse), `TciSendQueue` (3-priority: status / sensor / spectrum), `TciVolume` (gain control mapped to pre-TXA / pre-resample scalars).
 - 62 dispatch commands across 8 families: session, VFO, filter, tune, audio, IQ, settings, spot. Selected examples: `protocol`, `iam`, `start`, `stop`, `close`, `vfo`, `mode`, `rit_offset`, `xit_offset`, `rx_filter_band`, `tx_filter_band`, `tune`, `mox`, `trx`, `audio_start`, `audio_samplerate`, `rx_audio_compression`, `iq_start`, `iq_samplerate`, `iq_swap`, `split_enable`, `agc_mode`, `volume`, `cw_pitch`, `keyer_speed`, `spot`, `spot_delete`, `spot_clear`, `spot_drx`.
 - 3-priority send queue keeps status replies ahead of bursty sensor or spectrum traffic.
 - Layer-3 VFO coalescer collapses wheel-acceleration spins (100+ ticks/sec) into one `vfo:` event per dwell window. Ported from Thetis `TCIVfoCoalescer.cs:1-200 [v2.10.3.13]`.
-- Init burst is byte-for-byte parity with Thetis (~98 wire frames) modulo one documented typo fix in §7.
+- Init burst is byte-for-byte parity with Thetis (~98 wire frames) modulo one documented typo fix in ┬º7.
 
 **Binary streams:**
 - **RX audio:** TCI clients negotiate 8 / 12 / 16 / 44.1 / 48 kHz. Non-48 kHz clients get a per-stream WDSP resampler, so FreeDV 8 kHz, Quisk, and JTDX 12 kHz all work end-to-end. Mirrors Thetis `cmaster.cs:1411-1444 [v2.10.3.13]`.
@@ -3882,25 +3954,25 @@ Thetis-faithful port of the Transceiver Control Interface, so external programs 
 - **Mode menu** gains RADE-U and RADE-L entries (14 entries total). Selecting Mode > RADE-U sets the active slice to `DSPMode::RADE_U`; selecting Mode > RADE-L sets `DSPMode::RADE_L`.
 - **`MicProfileManager`** ships a new RADE factory profile: Leveler enabled; ALC + CFC + CESSB + Phase Rotator all bypassed. Auto-selected on mode entry to RADE. Profile count 21 -> 22 (the existing 21 ported-from-Thetis profiles are untouched).
 
-### Bench-fix tail (2026-05-11 → 2026-05-12)
+### Bench-fix tail (2026-05-11 ΓåÆ 2026-05-12)
 
 Gaps surfaced when the 3J-2 + 3R drafts hit a real radio + a real DX cluster + a real WSJT-X feed. All ported source-first from freedv-gui / AetherSDR upstream where applicable.
 
-- **First-MOX modulation fix (audio_volume seed at connect).** `RadioModel::m_lastAudioVolume` started at 0 and only updated when the user moved the power slider OR engaged TUNE. First MOX without prior TUNE produced no RF — wire byte and `setTxFixedGain` IQ scalar both stayed at zero. Seed `setPowerUsingTargetDbm(bFromTune=false, bSetPower=true)` in the WDSP-init `txSetup` lambda after the existing `pushTxModeAndBandpass` seed; MOX now keys with full drive on the first press.
+- **First-MOX modulation fix (audio_volume seed at connect).** `RadioModel::m_lastAudioVolume` started at 0 and only updated when the user moved the power slider OR engaged TUNE. First MOX without prior TUNE produced no RF ΓÇö wire byte and `setTxFixedGain` IQ scalar both stayed at zero. Seed `setPowerUsingTargetDbm(bFromTune=false, bSetPower=true)` in the WDSP-init `txSetup` lambda after the existing `pushTxModeAndBandpass` seed; MOX now keys with full drive on the first press.
 - **Spot system: 10 missing client-lifecycle wires in `MainWindow::openSpotHub`.** Only the FreeDV Reporter Start/Stop signals were wired to the client. `connectRequested` / `disconnectRequested` / `rbnConnectRequested` / `rbnDisconnectRequested` / `wsjtxStart`/`Stop` / `spotCollectorStart`/`Stop` / `potaStart`/`Stop` emitted from the SpotHubDialog per-tab buttons fell on the floor. Auto-start via `restoreSpotClientAutoStartState` bypassed the broken UI wire entirely, which is why launch-time auto-connect appeared to work but every manual Connect / Start did nothing.
 - **Spot system: DX cluster DXSpider format parser.** `DxClusterClient::parseDxSpotLine` only matched the AetherSDR-ported `DX de SPOTTER: FREQ CALL ... TIMEZ` format. The default cluster host (NG7M-1 running DXSpider V1.57) sends `FREQ CALL DD-MMM-YYYY TIMEZ COMMENT <SPOTTER>` which never matched. Adds a second regex with fall-through; both formats now parse.
-- **Spot system: SpotModel → SpectrumWidget overlay bridge (`refreshSpots` lambda).** `SpectrumWidget::setSpotMarkers()` was defined but never called from anywhere — the entire panadapter spot overlay had no data source. AetherSDR's `refreshSpots` lambda on MainWindow that translates SpotModel state into SpectrumWidget markers never carried over in the port. Adds the lambda in MainWindow ctor; subscribes to `SpotModel::spotAdded`/`Updated`/`Removed`/`Cleared`/`Refreshed`.
-- **Spot system: SpotTableModel ownership moved RadioModel-side.** Table model was owned by `SpotHubDialog` and constructed only when the user opened Tools → Spot Hub for the first time. Auto-connected sources flowed past with nothing listening for the Spot List table. Moved ownership to RadioModel (sibling to SpotModel); client signals wired in RadioModel ctor; dialog takes a non-owning pointer. Fixes "auto-start spots don't appear until I disconnect+reconnect every source."
-- **Spot system: connect / start / stop UI feedback wired on all source tabs.** Status labels and button text never updated on DX Cluster / RBN / WSJT-X / SpotCollector / POTA / PSK Reporter tabs. Adds the matching slot blocks per tab; button flips Start ↔ Stop, status label flips Stopped ↔ Connected / "Listening on …" / "Polling api.pota.app" / "Auto-send every 5 minutes"; console widget on each tab also gets the raw-line stream now.
+- **Spot system: SpotModel ΓåÆ SpectrumWidget overlay bridge (`refreshSpots` lambda).** `SpectrumWidget::setSpotMarkers()` was defined but never called from anywhere ΓÇö the entire panadapter spot overlay had no data source. AetherSDR's `refreshSpots` lambda on MainWindow that translates SpotModel state into SpectrumWidget markers never carried over in the port. Adds the lambda in MainWindow ctor; subscribes to `SpotModel::spotAdded`/`Updated`/`Removed`/`Cleared`/`Refreshed`.
+- **Spot system: SpotTableModel ownership moved RadioModel-side.** Table model was owned by `SpotHubDialog` and constructed only when the user opened Tools ΓåÆ Spot Hub for the first time. Auto-connected sources flowed past with nothing listening for the Spot List table. Moved ownership to RadioModel (sibling to SpotModel); client signals wired in RadioModel ctor; dialog takes a non-owning pointer. Fixes "auto-start spots don't appear until I disconnect+reconnect every source."
+- **Spot system: connect / start / stop UI feedback wired on all source tabs.** Status labels and button text never updated on DX Cluster / RBN / WSJT-X / SpotCollector / POTA / PSK Reporter tabs. Adds the matching slot blocks per tab; button flips Start Γåö Stop, status label flips Stopped Γåö Connected / "Listening on ΓÇª" / "Polling api.pota.app" / "Auto-send every 5 minutes"; console widget on each tab also gets the raw-line stream now.
 - **PSK Reporter: source-first port from freedv-gui.** PSK Start button was wired to nothing. Maps Start to `setAutoSendIntervalSec(kReportingIntervalSec=300)` (= upstream `main.cpp:2597 [@77e793a]` `5 * 60 * 1000`). Stop disarms the timer. Dropped the NereusSDR-specific `FreeDvReporter/ReportToPsk` gate; replaced with `isAutoSendActive()` matching upstream's "PSK is in m_reporters[] iff enabled" semantics. Added WSJT-X spot fan-out into `m_pskReporter->reportDecode` matching freedv-gui's `main.cpp:1959-1966 [@77e793a]` `addReceiveRecord` loop. `restoreSpotClientAutoStartState` now arms the 5-min timer when `PskReporterAutoStart=True` (it previously only set identity).
-- **Spot overlay: 10-gap closure against AetherSDR audit.** (1) Hover tooltip with callsign / freq / mode / source / spotter / comment / timestamp. (2) `Qt::PointingHandCursor` over spot labels and cluster badges. (3) Right-click context menu (Tune to / Copy Callsign / Lookup on QRZ / Remove Spot) — new `spotRemoveRequested(int)` signal. (4) Cluster popup verified as already a verbatim port. (5) Memory-spot variant ("Apply <call>" instead of "Tune to <call>"). (6) Spot List ↔ panadapter bidirectional hover sync — `spotHoverIndexChanged` + `spotListHoverChanged`; halo paint around matched label. (7) Per-source panadapter visibility toggles — new "Show on panadapter" group on Display tab; persists under `SpotSourceVisible/<source>`. (8) `leaveEvent` override hides tooltip + clears hover state. (9) Hover-halo paint driven by `setHoverSpotIndexExternal`. (10) Per-source visibility mask gate in `drawSpotMarkers`.
-- **FreeDV Reporter: 4 missing-features port from upstream.** (a) `setHiddenFromView(bool)` — Socket.IO `hide_self` / `show_self` events. (b) Frequency display in kHz toggle (column header MHz ↔ kHz, cell format 4-dec MHz ↔ 1-dec kHz). (c) Sort column / order persistence. (d) Per-column width persistence as comma-joined CSV.
-- **FreeDV Reporter: distance/heading were always zero.** `FreeDVStationModel::setOurGridSquare()` was defined but no code path called it. Wires `User/GridSquare` → `setOurGridSquare` in RadioModel ctor; forwards on `SpotHubDialog::identitySaved` so columns recompute live when the user saves identity.
+- **Spot overlay: 10-gap closure against AetherSDR audit.** (1) Hover tooltip with callsign / freq / mode / source / spotter / comment / timestamp. (2) `Qt::PointingHandCursor` over spot labels and cluster badges. (3) Right-click context menu (Tune to / Copy Callsign / Lookup on QRZ / Remove Spot) ΓÇö new `spotRemoveRequested(int)` signal. (4) Cluster popup verified as already a verbatim port. (5) Memory-spot variant ("Apply <call>" instead of "Tune to <call>"). (6) Spot List Γåö panadapter bidirectional hover sync ΓÇö `spotHoverIndexChanged` + `spotListHoverChanged`; halo paint around matched label. (7) Per-source panadapter visibility toggles ΓÇö new "Show on panadapter" group on Display tab; persists under `SpotSourceVisible/<source>`. (8) `leaveEvent` override hides tooltip + clears hover state. (9) Hover-halo paint driven by `setHoverSpotIndexExternal`. (10) Per-source visibility mask gate in `drawSpotMarkers`.
+- **FreeDV Reporter: 4 missing-features port from upstream.** (a) `setHiddenFromView(bool)` ΓÇö Socket.IO `hide_self` / `show_self` events. (b) Frequency display in kHz toggle (column header MHz Γåö kHz, cell format 4-dec MHz Γåö 1-dec kHz). (c) Sort column / order persistence. (d) Per-column width persistence as comma-joined CSV.
+- **FreeDV Reporter: distance/heading were always zero.** `FreeDVStationModel::setOurGridSquare()` was defined but no code path called it. Wires `User/GridSquare` ΓåÆ `setOurGridSquare` in RadioModel ctor; forwards on `SpotHubDialog::identitySaved` so columns recompute live when the user saves identity.
 - **FreeDV Reporter: row highlight wins over selection.** Delegate paint was filling the highlight rect BEFORE `QStyledItemDelegate::paint`, which then overwrote it with the selection brush via `drawPrimitive(PE_PanelItemViewItem)`. Fix: stash bg in `opt.backgroundBrush` and re-point `QPalette::Highlight` so selection overlay coincides with the highlight color. Matches freedv-gui's `wxDataViewListCtrl` semantics where `reportData->backgroundColor` survives selection.
-- **FreeDV Reporter: messages weren't pushing on connect.** qso.freedv.org server doesn't always emit `connection_successful` after `role=report` auth (observed on bench — auth went out but the event never arrived). Belt-and-braces: also push cached message on the Socket.IO Connect ACK (`'0'` frame).
+- **FreeDV Reporter: messages weren't pushing on connect.** qso.freedv.org server doesn't always emit `connection_successful` after `role=report` auth (observed on bench ΓÇö auth went out but the event never arrived). Belt-and-braces: also push cached message on the Socket.IO Connect ACK (`'0'` frame).
 - **FreeDV Reporter: VFO-spin no longer DoS's qso.freedv.org.** New throttle on `RadioModel`: 7 s trailing dwell + 100 kHz band-jump fast-path + `MoxController::txAboutToBegin` force-flush. Constants `kFreedvFreqDwellMs` / `kFreedvFreqJumpHz`.
-- **VFO flag: RADE speaker callsign display.** SNR row shows `<callsign> ● <snr>dB` when the RADE decoder pulls a callsign from the EOO text channel. New `SliceModel::lastRadeRxCallsign` Q_PROPERTY (sticky-while-in-RADE, cleared on mode-off-RADE / RADE_U↔RADE_L sideband swap / debounced sync rise with `kRadeSyncDropClearDebounceMs=2000`). `VfoWidget::setRadeCallsign` composed alongside `setRadeSynced` + `setRadeSnrLabel` + `setRadeFreqOffset` through a unified renderer.
-- **First-time setup UX.** Settings tab gains an orange-on-dark "First-time setup" banner shown only when `User/Callsign` is empty. All callsign / grid placeholder text rewritten from passive ("your callsign") to action ("Enter Callsign Here — set under Settings tab"). Banner disappears the moment a callsign saves; existing users never see it.
+- **VFO flag: RADE speaker callsign display.** SNR row shows `<callsign> ΓùÅ <snr>dB` when the RADE decoder pulls a callsign from the EOO text channel. New `SliceModel::lastRadeRxCallsign` Q_PROPERTY (sticky-while-in-RADE, cleared on mode-off-RADE / RADE_UΓåöRADE_L sideband swap / debounced sync rise with `kRadeSyncDropClearDebounceMs=2000`). `VfoWidget::setRadeCallsign` composed alongside `setRadeSynced` + `setRadeSnrLabel` + `setRadeFreqOffset` through a unified renderer.
+- **First-time setup UX.** Settings tab gains an orange-on-dark "First-time setup" banner shown only when `User/Callsign` is empty. All callsign / grid placeholder text rewritten from passive ("your callsign") to action ("Enter Callsign Here ΓÇö set under Settings tab"). Banner disappears the moment a callsign saves; existing users never see it.
 
 ### Changed
 
@@ -3939,27 +4011,27 @@ All non-deferred rows must pass before v0.5.0 is tagged. Failed rows produce Git
 - Design doc: `docs/architecture/phase3j2-3r-spots-and-rade-design.md`
 - Implementation plan: `docs/architecture/phase3j2-3r-spots-and-rade-plan.md`
 
-### Phase 3J-1: TCI Server (Thetis port) — closeout
+### Phase 3J-1: TCI Server (Thetis port) ΓÇö closeout
 
-Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bind, Thetis-faithful) alongside Phase 3J-2 in this point release. Init burst (`sendInitialisationData` + `sendInitialRadioState`) ports approximately 98 wire frames byte-for-byte; 62 dispatch commands across 8 families (VFO, mode/filter, TRX, DSP, audio stream, IQ stream, stubs, bespoke `_ex`); three-priority send queue per client (Urgent / Binary / Control) with bounded-depth oldest-drop; 3-layer VFO coalescer; audio binary RX pipeline with WDSP resampler lifecycle per-(client, slice); TX audio binary inbound with single-client mutex; IQ binary stream pipeline with IQSwap + AlwaysStreamIQ flag effects; TciSensorManager with 4 wire formats and interval aggregation. Operator surfaces: 6 group boxes in Setup → Network → TCI Server, TciApplet + ClientChainApplet docked in Container #0, bottom status-bar 4-state `m_tciIndicator`. Verification: 18 ctest binaries (matrix runner, dispatch seam, lifecycle, init burst smoke + typo divergence + golden, priority queues, VFO coalescer, sensor formats, audio + IQ roundtrip, TX mutex, resampler lifecycle, volume math, server lifecycle, server ping, silent-error invariant, log window).
+Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bind, Thetis-faithful) alongside Phase 3J-2 in this point release. Init burst (`sendInitialisationData` + `sendInitialRadioState`) ports approximately 98 wire frames byte-for-byte; 62 dispatch commands across 8 families (VFO, mode/filter, TRX, DSP, audio stream, IQ stream, stubs, bespoke `_ex`); three-priority send queue per client (Urgent / Binary / Control) with bounded-depth oldest-drop; 3-layer VFO coalescer; audio binary RX pipeline with WDSP resampler lifecycle per-(client, slice); TX audio binary inbound with single-client mutex; IQ binary stream pipeline with IQSwap + AlwaysStreamIQ flag effects; TciSensorManager with 4 wire formats and interval aggregation. Operator surfaces: 6 group boxes in Setup ΓåÆ Network ΓåÆ TCI Server, TciApplet + ClientChainApplet docked in Container #0, bottom status-bar 4-state `m_tciIndicator`. Verification: 18 ctest binaries (matrix runner, dispatch seam, lifecycle, init burst smoke + typo divergence + golden, priority queues, VFO coalescer, sensor formats, audio + IQ roundtrip, TX mutex, resampler lifecycle, volume math, server lifecycle, server ping, silent-error invariant, log window).
 
 **Closeout items (PR #229 follow-up):**
-- TX-path resampler: `feedTxAudioFromTci` now honors the per-frame `srcRate` from the TX_AUDIO_STREAM binary header (was ignored — comment said "Phase 17 simplified scope: no rate conversion"). FreeDV at 8 kHz / Quisk / JTDX at 12 kHz / 24 kHz all play correctly on-air; WSJT-X 48 kHz path is unchanged. Mirrors Thetis `cmaster.cs:1411-1444 [v2.10.3.13]`.
+- TX-path resampler: `feedTxAudioFromTci` now honors the per-frame `srcRate` from the TX_AUDIO_STREAM binary header (was ignored ΓÇö comment said "Phase 17 simplified scope: no rate conversion"). FreeDV at 8 kHz / Quisk / JTDX at 12 kHz / 24 kHz all play correctly on-air; WSJT-X 48 kHz path is unchanged. Mirrors Thetis `cmaster.cs:1411-1444 [v2.10.3.13]`.
 - `QPointer<RadioModel>` on TciServer to survive child-destruction-order races during MainWindow shutdown. Fixes a `EXC_BAD_ACCESS` segfault in `TciServer::stop()` at `QObject::disconnect(m_model, ...)` when `RadioModel` was destroyed first.
 - HermesLiteBandwidthMonitor startup grace: silent-tick counter no longer advances until at least one ep6 byte has been recorded. Fixes false connect-time throttle trip (bench log showed trip at +104 ms after `Connected (metis-start sent)`).
-- Bind-interface dropdown on Setup → Network → TCI Server (QNetworkInterface-enumerated; LAN-exposure tooltip warning; persisted as `TciServerBindAddress`); diverges from Thetis free-text `IP:port` field per `feedback_source_first_ui_vs_dsp.md`.
-- TciLogWindow viewer ("Show Log…" button — Setup → Network → TCI Server): modeless QDialog with filter combo (All / In / Out) + Pause + Clear + auto-scroll, persisted geometry. New `TciServer::messageLogged` firehose signal feeds it; MainWindow owns the lazy-constructed window so it survives Setup close.
+- Bind-interface dropdown on Setup ΓåÆ Network ΓåÆ TCI Server (QNetworkInterface-enumerated; LAN-exposure tooltip warning; persisted as `TciServerBindAddress`); diverges from Thetis free-text `IP:port` field per `feedback_source_first_ui_vs_dsp.md`.
+- TciLogWindow viewer ("Show LogΓÇª" button ΓÇö Setup ΓåÆ Network ΓåÆ TCI Server): modeless QDialog with filter combo (All / In / Out) + Pause + Clear + auto-scroll, persisted geometry. New `TciServer::messageLogged` firehose signal feeds it; MainWindow owns the lazy-constructed window so it survives Setup close.
 - `tx_stream_audio_buffering` AppSettings value now flows into the init burst.
 - CW pitch (`CWPitch`) read from AppSettings (was hardcoded 600 Hz in three SliceModel sites).
 
-**Known divergences from Thetis:** init-burst typo fix (Thetis `TCIServer.cs:2374-2375` sends duplicate `if:1,1,...; × 2` copy-paste bug; NereusSDR emits the intended `if:1,0,...; if:1,1,...;` cross-product); Qt6 `QWebSocketServer` replaces Thetis's hand-rolled RFC 6455 framing; Slice A/B/C/D in UI mapped to `trx:N` at the TciProtocol layer boundary; UTF-8 outbound text on all platforms (vs Thetis-on-Windows `Encoding.Default` Windows-1252; ASCII content is byte-identical); single-class `ClientChainApplet` (vs AetherSDR's split); `MinimumRequiredRxSensorInterval` aggregation surfaced in Setup UI.
+**Known divergences from Thetis:** init-burst typo fix (Thetis `TCIServer.cs:2374-2375` sends duplicate `if:1,1,...; ├ù 2` copy-paste bug; NereusSDR emits the intended `if:1,0,...; if:1,1,...;` cross-product); Qt6 `QWebSocketServer` replaces Thetis's hand-rolled RFC 6455 framing; Slice A/B/C/D in UI mapped to `trx:N` at the TciProtocol layer boundary; UTF-8 outbound text on all platforms (vs Thetis-on-Windows `Encoding.Default` Windows-1252; ASCII content is byte-identical); single-class `ClientChainApplet` (vs AetherSDR's split); `MinimumRequiredRxSensorInterval` aggregation surfaced in Setup UI.
 
 ## [0.4.1-rc3] - 2026-05-09
 
 > [!NOTE]
-> **Bench diagnostic build.** rc2 bench data on the friend's ANAN-10E showed feedback ADC envelope still stuck at 0.0003 (-70 dBFS, ADC noise floor) despite the bank-16 ps_run fix landing. Either the friend isn't running rc2 (Gatekeeper / install path issue), or the chain `PS-A click → cmd-state → setPsEnabledWithFanOut → emit psEnabledChanged → cross-thread queued setPuresignalRun` is breaking somewhere we can't see without explicit logging. This rc adds two diagnostic log lines so the next bench bundle definitively answers both questions.
+> **Bench diagnostic build.** rc2 bench data on the friend's ANAN-10E showed feedback ADC envelope still stuck at 0.0003 (-70 dBFS, ADC noise floor) despite the bank-16 ps_run fix landing. Either the friend isn't running rc2 (Gatekeeper / install path issue), or the chain `PS-A click ΓåÆ cmd-state ΓåÆ setPsEnabledWithFanOut ΓåÆ emit psEnabledChanged ΓåÆ cross-thread queued setPuresignalRun` is breaking somewhere we can't see without explicit logging. This rc adds two diagnostic log lines so the next bench bundle definitively answers both questions.
 
-### Added (diagnostic — will be removed before final v0.4.1)
+### Added (diagnostic ΓÇö will be removed before final v0.4.1)
 - **Startup banner.** `qInfo("NereusSDR <ver> (v0.4.1-rc3 bench - bank-16 ps_run flush + setPuresignalRun diagnostic) starting")` at the top of main.cpp's QApplication construction. Confirms which RC the bundle was captured from (system-info.json's appVersion only carries the base "0.4.1" without the rc tag).
 - **`P1RadioConnection::setPuresignalRun` entry log.** `qCInfo(lcConnection) << "P1: setPuresignalRun(" << run << ") previous=" << m_puresignalRun;` Confirms whether the cross-thread queued call from `PureSignal::psEnabledChanged` actually reaches the connection thread when the user clicks PS-A. If this log line is missing from the next bench bundle, the chain is broken at the signal/slot wiring; if it appears with `(true)`, the wire-byte path is working as coded and the remaining issue is on the radio side.
 
@@ -3968,30 +4040,30 @@ Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bin
 > [!NOTE]
 > **Bench follow-up to rc1.** rc1 fixed the codec dispatch (PsccPump now activates correctly on Hermes-class boards) but exposed a second bug: `P1CodecStandard`'s bank 16 was a stub that wrote only C0 and zero-filled C1-C4. Thetis emits `puresignal_run` on TWO banks (bank 11 C2 bit 6 AND bank 16 C2 bit 6); without the bank-16 bit, the radio FPGA fires the bookkeeping but the PA-loopback physical path stays disengaged on every Hermes-class board. HL2's codec was fixed for this on 2026-05-07 (PR #212 follow-up) but the same fix never propagated to `P1CodecStandard`, which is why HL2 PS worked while Hermes / ANAN-10 / ANAN-10E / ANAN-100 / ANAN-100B all stayed broken even after rc1 landed.
 >
-> Bench data from a friend's ANAN-10E running rc1: `PsccPump` pumped 1361 blocks straight with TX envelope 0.20 (-14 dBFS) but feedback envelope stuck at 0.0003 (-70 dBFS — ADC noise floor); calcc reached `LCOLLECT` (state=4) but never converged because the FB ADC was deaf to the PA. After rc2, the FPGA loopback engages and the FB ADC sees the PA output at the expected -30 to -40 dB below TX.
+> Bench data from a friend's ANAN-10E running rc1: `PsccPump` pumped 1361 blocks straight with TX envelope 0.20 (-14 dBFS) but feedback envelope stuck at 0.0003 (-70 dBFS ΓÇö ADC noise floor); calcc reached `LCOLLECT` (state=4) but never converged because the FB ADC was deaf to the PA. After rc2, the FPGA loopback engages and the FB ADC sees the PA output at the expected -30 to -40 dB below TX.
 
 ### Fixed
-- **`P1CodecStandard` bank 16 missing `puresignal_run` bit.** Pre-fix the bank-16 compose was `out[0] = C0base | 0x24; return;` — only C0 written. Now writes the full 5 bytes per Thetis `networkproto1.c:657-666 [v2.10.3.13]`: `C0 = 0x24`, `C1 = 0` (BPF2 not yet plumbed), `C2 = (puresignal_run & 1) << 6`, `C3 = 0`, `C4 = 0`. Mirrors the same fix that landed in `P1CodecHl2` on 2026-05-07. Affects every P1 board dispatching through `P1CodecStandard`: HERMES, ANAN10, ANAN100, ANAN10E, ANAN100B, AnvelinaPro3 in P1 mode.
+- **`P1CodecStandard` bank 16 missing `puresignal_run` bit.** Pre-fix the bank-16 compose was `out[0] = C0base | 0x24; return;` ΓÇö only C0 written. Now writes the full 5 bytes per Thetis `networkproto1.c:657-666 [v2.10.3.13]`: `C0 = 0x24`, `C1 = 0` (BPF2 not yet plumbed), `C2 = (puresignal_run & 1) << 6`, `C3 = 0`, `C4 = 0`. Mirrors the same fix that landed in `P1CodecHl2` on 2026-05-07. Affects every P1 board dispatching through `P1CodecStandard`: HERMES, ANAN10, ANAN100, ANAN10E, ANAN100B, AnvelinaPro3 in P1 mode.
 
 ### Tests
-- `tst_p1_bank16_pursignal_run` (8 tests) — pins the `puresignal_run` bit emission on bank 16 C2 bit 6, for both Hermes-class and HermesII-class dispatch through `P1CodecStandard`. Includes no-clobber guards on other C2 bits.
+- `tst_p1_bank16_pursignal_run` (8 tests) ΓÇö pins the `puresignal_run` bit emission on bank 16 C2 bit 6, for both Hermes-class and HermesII-class dispatch through `P1CodecStandard`. Includes no-clobber guards on other C2 bits.
 
 ## [0.4.1-rc1] - 2026-05-09
 
 > [!NOTE]
-> **PureSignal hotfix.** PureSignal correction never landed on Hermes / ANAN-10 / ANAN-10E / ANAN-100 / ANAN-100B / AnvelinaPro3-on-P1 in v0.4.0 because `RadioModel` never pushed the connected hardware `HPSDRModel` into `ReceiverManager`, leaving the per-board codec dispatcher stuck on the safe Atlas default. The codec emitted an empty `PsDdcConfig`, `PsccPump` never activated, and calcc never received feedback samples. HL2 (P1CodecHl2) and G2 / G2-1K / 100D / 200D / 7000DLE / 8000DLE on P2 (P2CodecOrionMkII / P2CodecSaturn) were unaffected because their codecs ignore the model parameter — only `P1CodecStandard` and its `P1CodecAnvelinaPro3` subclass read it.
+> **PureSignal hotfix.** PureSignal correction never landed on Hermes / ANAN-10 / ANAN-10E / ANAN-100 / ANAN-100B / AnvelinaPro3-on-P1 in v0.4.0 because `RadioModel` never pushed the connected hardware `HPSDRModel` into `ReceiverManager`, leaving the per-board codec dispatcher stuck on the safe Atlas default. The codec emitted an empty `PsDdcConfig`, `PsccPump` never activated, and calcc never received feedback samples. HL2 (P1CodecHl2) and G2 / G2-1K / 100D / 200D / 7000DLE / 8000DLE on P2 (P2CodecOrionMkII / P2CodecSaturn) were unaffected because their codecs ignore the model parameter ΓÇö only `P1CodecStandard` and its `P1CodecAnvelinaPro3` subclass read it.
 >
-> **Step-att hygiene also fixed.** `setAttenuator` and `setPreamp` now flush bank 11 on the next EP2 frame (≤2.6 ms instead of ~22 ms worst case), matching peer-setter parity. `StepAttenuatorController` cross-thread connection pushes now marshal via `QMetaObject::invokeMethod` (closes a latent ARM64 thread-safety hazard).
+> **Step-att hygiene also fixed.** `setAttenuator` and `setPreamp` now flush bank 11 on the next EP2 frame (Γëñ2.6 ms instead of ~22 ms worst case), matching peer-setter parity. `StepAttenuatorController` cross-thread connection pushes now marshal via `QMetaObject::invokeMethod` (closes a latent ARM64 thread-safety hazard).
 
 ### Fixed
-- **PureSignal correction never lands on Hermes-class P1 boards.** `RadioModel::connectToRadio` now fans the connected `HPSDRModel` into both `TransmitModel` and `ReceiverManager` via the new `applyHpsdrModel()` helper. Without the `ReceiverManager` push, `P1CodecStandard::applyPureSignalDdcConfig` fell through its model switch's default branch and emitted an empty `PsDdcConfig` — keeping `PsccPump` inactive (its `wantActive` gate requires `ddcEnable` bit 0 set, `syncEnable` bit 1 set, and matching ps_rates — all zero in an empty cfg). Affects: HERMES, ANAN10, ANAN10E, ANAN100, ANAN100B, AnvelinaPro3 (P1 mode). HL2 / RedPitaya / G2 / G2-1K / 100D / 200D / 7000DLE / 8000DLE unaffected.
-- **`setAttenuator` + `setPreamp` missing bank-11 flush flag.** Both setters now set `m_forceBank11Next = true` before their state writes, matching the Codex P2 pattern used by every other bank-11 setter (`setMicTipRing` / `setMicBoost` / `setLineIn` / `setUserDigOut` / `setMicPTTDisabled` / `setPuresignalRun`). RX step-att and preamp UI changes now land within ≤2.6 ms instead of ~22 ms worst case.
+- **PureSignal correction never lands on Hermes-class P1 boards.** `RadioModel::connectToRadio` now fans the connected `HPSDRModel` into both `TransmitModel` and `ReceiverManager` via the new `applyHpsdrModel()` helper. Without the `ReceiverManager` push, `P1CodecStandard::applyPureSignalDdcConfig` fell through its model switch's default branch and emitted an empty `PsDdcConfig` ΓÇö keeping `PsccPump` inactive (its `wantActive` gate requires `ddcEnable` bit 0 set, `syncEnable` bit 1 set, and matching ps_rates ΓÇö all zero in an empty cfg). Affects: HERMES, ANAN10, ANAN10E, ANAN100, ANAN100B, AnvelinaPro3 (P1 mode). HL2 / RedPitaya / G2 / G2-1K / 100D / 200D / 7000DLE / 8000DLE unaffected.
+- **`setAttenuator` + `setPreamp` missing bank-11 flush flag.** Both setters now set `m_forceBank11Next = true` before their state writes, matching the Codex P2 pattern used by every other bank-11 setter (`setMicTipRing` / `setMicBoost` / `setLineIn` / `setUserDigOut` / `setMicPTTDisabled` / `setPuresignalRun`). RX step-att and preamp UI changes now land within Γëñ2.6 ms instead of ~22 ms worst case.
 - **`StepAttenuatorController` cross-thread connection pushes.** The three RX-side `m_connection->setAttenuator()` / `m_connection->setPreamp()` call sites (in `setAttenuation`, `setPreampMode`, and `applyAttToHardware`) now marshal via `QMetaObject::invokeMethod` so connection-thread state mutations happen on the connection thread. Latent ARM64 thread-safety hazard; previously worked on x86/x64 by accident due to atomic aligned-int writes. The four TX-side (`setTxStepAttenuation`) sites already followed this pattern.
 
 ### Tests
-- `tst_radio_model_hpsdr_model_push` (5 tests) — pins the `applyHpsdrModel` fan-out contract.
-- `tst_p1_step_att_flush_flag` (8 tests) — pins the bank-11 flush-flag pattern on `setAttenuator` + `setPreamp`.
-- `tst_step_att_cross_thread` (2 tests) — pins the `QMetaObject::invokeMethod` cross-thread marshalling on `setAttenuation` + `setPreampMode`.
+- `tst_radio_model_hpsdr_model_push` (5 tests) ΓÇö pins the `applyHpsdrModel` fan-out contract.
+- `tst_p1_step_att_flush_flag` (8 tests) ΓÇö pins the bank-11 flush-flag pattern on `setAttenuator` + `setPreamp`.
+- `tst_step_att_cross_thread` (2 tests) ΓÇö pins the `QMetaObject::invokeMethod` cross-thread marshalling on `setAttenuation` + `setPreampMode`.
 
 ## [0.4.0] - 2026-05-08
 
@@ -4049,7 +4121,7 @@ Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bin
 - **WF NF-AGC + Stop-on-TX + Delay readout + Copy** on the waterfall; W5 dropped.
 - **Spectrum Defaults overlay group** + decimation wire-up.
 - **`SpectrumPeaksPage`**: cross-link buttons + hint lines.
-- **`MultimeterPage`** + configurable `MeterPoller` + `HistoryGraphItem` duration setting + `MeterItem` unit-mode fan-out (S / dBm / µV).
+- **`MultimeterPage`** + configurable `MeterPoller` + `HistoryGraphItem` duration setting + `MeterItem` unit-mode fan-out (S / dBm / ┬╡V).
 - **Thetis-faithful averaging math + per-side time constants** + `DisplayAverageMode` split into Detector + Averaging (spectrum + waterfall).
 - **Logging & Performance page rename** + 3 perf-monitor toggles.
 - **`MeterStylesPage` VFO Flag group**: `SmallModeFilteronVFOs` toggle.
@@ -4090,7 +4162,7 @@ Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bin
 - **Combo + spinbox styling.** `RadioInfoTab`, `DiversityTab`, and `OcOutputsHfTab` were creating raw `QComboBox` / `QSpinBox` with `setMinimumWidth(120)` and no theme styling. Result: macOS-default combo-popup contrast (white-on-white selection), spinbox arrows missing entirely, controls stretching to full dialog width. `applyComboStyle` extended to put `spin-down.svg` on the dropdown arrow (was `image: none`); new sibling helper `gui/SpinBoxStyle.h` paints SVG up/down arrows directly per-widget so Setup-dialog cascade quirks can't drop them. All five combos + the one Hardware-tab spinbox now styled and width-capped at 160 px.
 
 ### NereusSDR-original deviations (justified inline)
-- **Anti-VOX source-selector dropped.** Thetis `chkAntiVoxSource` (RX vs VAC at `setup.designer.cs:44646-44657 [v2.10.3.13]`) does not map to NereusSDR's architecture: VAX feeds digital-mode apps with no mic-feedback path, so the audio output device is the only valid anti-VOX reference. Dropped `TransmitModel::antiVoxSourceVax`, `MoxController::setAntiVoxSourceVax`, the `antiVoxSourceWhatRequested` signal, the `chkAntiVoxSource` UI, and the rejected-VAX scaffolding. Setup -> Transmit -> DEXP/VOX now shows a static "Source: Audio Output Device(s)" info row instead. Existing users with `AntiVox_Source_VAX` persisted will see an orphan AppSettings key (harmless, ignored on load). Tap-point signpost comments added at `RxDspWorker.cpp` and `AudioEngine.h` for the future radio-speaker output work. Full rationale in `docs/architecture/phase3m-3a-iv-antivox-feed-design.md` §18.
+- **Anti-VOX source-selector dropped.** Thetis `chkAntiVoxSource` (RX vs VAC at `setup.designer.cs:44646-44657 [v2.10.3.13]`) does not map to NereusSDR's architecture: VAX feeds digital-mode apps with no mic-feedback path, so the audio output device is the only valid anti-VOX reference. Dropped `TransmitModel::antiVoxSourceVax`, `MoxController::setAntiVoxSourceVax`, the `antiVoxSourceWhatRequested` signal, the `chkAntiVoxSource` UI, and the rejected-VAX scaffolding. Setup -> Transmit -> DEXP/VOX now shows a static "Source: Audio Output Device(s)" info row instead. Existing users with `AntiVox_Source_VAX` persisted will see an orphan AppSettings key (harmless, ignored on load). Tap-point signpost comments added at `RxDspWorker.cpp` and `AudioEngine.h` for the future radio-speaker output work. Full rationale in `docs/architecture/phase3m-3a-iv-antivox-feed-design.md` ┬º18.
 - **PureSignal Setup pages retired** in favour of Thetis-parity PsForm dialog (Tools -> PureSignal). The previous setup-page model was a NereusSDR divergence; we never matched Thetis here.
 - **Active RX Count widget hidden** in single-RX builds. Re-exposes when Phase 3F multi-panadapter lands.
 - **VAX tap inverse-scaled by `1 / afGain`** post-PR #218. Deviates from the new "AF Gain through WDSP" architecture for the speaker path; preserves pre-PR-#218 calibrated VAX levels until per-bus processing diverges.
@@ -4121,9 +4193,9 @@ Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bin
 > [!NOTE]
 > **A substantial point release on top of v0.3.1.** Four pieces of work landed together:
 >
-> 1. **DEXP/VOX speech processor (3M-3a-iii).** VOX and DEXP work end-to-end for the first time. v0.3.1 had the menus and toggles in place but the WDSP DSP wasn't wired up. v0.3.2 ports the DEXP DSP from Thetis, connects the VOX callback to the MOX state machine, lands a dedicated Setup → Transmit → DEXP/VOX page mirroring Thetis 1:1, a live DexpPeakMeter strip, and a dedicated VOX row on the TxApplet.
+> 1. **DEXP/VOX speech processor (3M-3a-iii).** VOX and DEXP work end-to-end for the first time. v0.3.1 had the menus and toggles in place but the WDSP DSP wasn't wired up. v0.3.2 ports the DEXP DSP from Thetis, connects the VOX callback to the MOX state machine, lands a dedicated Setup ΓåÆ Transmit ΓåÆ DEXP/VOX page mirroring Thetis 1:1, a live DexpPeakMeter strip, and a dedicated VOX row on the TxApplet.
 > 2. **Hermes Lite 2 maturity push.** The RF and Tune Power sliders now match the mi0bot fork (the de facto HL2 console) exactly: RF Power 0 to 90 in steps of 6, Tune Power 0 to 99 in steps of 3, per-band Tune Power grid in dB. Connect-time init now matches Thetis (resolves cold-start and SSB MOX path issues). A-ATT label corrected, N2ADR default flipped to True, RX attenuator max capped at +31 dB, P1 ADC overload byte offset corrected, HL2 PA forward and reverse power readings (which were 16.7x over-read) fixed.
-> 3. **PA Setup parity + safety hotfix.** Setup → PA pages rebuilt for full Thetis parity: PA Gain page with 14-band gain grid + 14×9 drive-step adjust matrix + auto-cal sweep state machine; Watt Meter page with new toggles; PA Values page closes the 4-label gap from v0.3.1. The kernel of this work doubles as a **PA over-drive safety hotfix** for high-gain finals (notably the ANAN-8000DLE) at low TUNE-slider positions. See CAUTION below.
+> 3. **PA Setup parity + safety hotfix.** Setup ΓåÆ PA pages rebuilt for full Thetis parity: PA Gain page with 14-band gain grid + 14├ù9 drive-step adjust matrix + auto-cal sweep state machine; Watt Meter page with new toggles; PA Values page closes the 4-label gap from v0.3.1. The kernel of this work doubles as a **PA over-drive safety hotfix** for high-gain finals (notably the ANAN-8000DLE) at low TUNE-slider positions. See CAUTION below.
 > 4. **Persistence and stability fixes.** Per-band TX RF Power across band changes and restart (#192), OC matrix pin persistence (#191), mic-jack PTT default behavior (#182), TUN-off cold-start (#177), audio bus reconfigure on Settings open (#172), NR3 dev-build model path (#184, thanks **KM4BLG**). Plus step-attenuator MOX gating, SWR foldback topology correction, TX meter rescaling per-SKU.
 
 > [!CAUTION]
@@ -4133,7 +4205,7 @@ Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bin
 > **Existing users: no action required.** Saved radios, mic profiles, DSP settings, PA forward-power calibration, and per-band tune power carry forward exactly as they were. New PA Gain profiles seed automatically on first connect. Hermes Lite 2 users: existing per-band Tune Power values reinterpret as int (0-99 mi0bot encoding) to dB at the UI boundary; no migration step required.
 
 > [!IMPORTANT]
-> 📖 **Alpha testers, start here:** [docs/debugging/v0.3.2-alpha-tester-smoketest.md](https://github.com/boydsoftprez/NereusSDR/blob/main/docs/debugging/v0.3.2-alpha-tester-smoketest.md)
+> ≡ƒôû **Alpha testers, start here:** [docs/debugging/v0.3.2-alpha-tester-smoketest.md](https://github.com/boydsoftprez/NereusSDR/blob/main/docs/debugging/v0.3.2-alpha-tester-smoketest.md)
 >
 > Bench-test walkthrough for the new DEXP/VOX DSP, the HL2 mi0bot slider rework, the PA-cal forward-power verification, and the persistence-fix regression sweep. Returning testers: most of v0.3.1's surface didn't change, so the v0.3.1 doc is still the right reference for connection workflow, RX, the speech processor (TX EQ / Leveler / ALC / CFC), the filter preset store, the TX filter overlay, and the per-board PA cal grid.
 
@@ -4142,7 +4214,7 @@ Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bin
 - **Wire-byte vs IQ-scalar topology corrected** to MW0LGE-canonical (audio.cs:268 + cmaster.cs:1117): SWR foldback now applies to the IQ scalar only, NOT to the wire byte. Pre-hotfix code applied SWR to the wire byte (citing mi0bot NetworkIO.cs:209-211 [v2.10.3.14-beta1]); reverted to MW0LGE topology with inline citation at both call sites.
 
 ### Setup -> PA full parity surface
-- **PA Gain page** (Setup → PA → PA Gain): ported from Thetis tpGainByBand (setup.designer.cs:47386-47525 [v2.10.3.13]). 14-band gain spinbox grid, 14×9 drive-step adjust matrix, per-band max-power column, profile combo with New / Copy / Delete / Reset Defaults buttons, warning icon + label, chkPANewCal toggle, chkAutoPACalibrate with auto-cal sweep state machine (HF-only band loop, per-step settle via QTimer, FWD reading via RadioStatus, gain delta written into the active profile).
+- **PA Gain page** (Setup ΓåÆ PA ΓåÆ PA Gain): ported from Thetis tpGainByBand (setup.designer.cs:47386-47525 [v2.10.3.13]). 14-band gain spinbox grid, 14├ù9 drive-step adjust matrix, per-band max-power column, profile combo with New / Copy / Delete / Reset Defaults buttons, warning icon + label, chkPANewCal toggle, chkAutoPACalibrate with auto-cal sweep state machine (HF-only band loop, per-step settle via QTimer, FWD reading via RadioStatus, gain delta written into the active profile).
 - **Watt Meter page**: Thetis tpWattMeter parity. Existing PaCalibrationGroup + new chkPAValues "Show PA Values page" toggle + Reset PA Values button.
 - **PA Values page** (NereusSDR-spin promotion): closed the 4-label gap from v0.3.1 (Raw FWD power, Drive, FWD voltage, REV voltage) via the new public PaTelemetryScaling helpers (lifted from RadioModel.cpp private helpers). Running peak/min tracking on six telemetry values + in-page Reset button.
 - **Per-SKU visibility**: `BoardCapabilities`-driven. PA category hidden on RX-only SKUs; editor controls disabled with "no PA support" banner when `caps.hasPaProfile=false` (Atlas / RedPitaya); informational warnings for Ganymede 500 W follow-up and PureSignal recovery linkage. Mirrors Thetis comboRadioModel_SelectedIndexChanged (setup.cs:19812-20310 [v2.10.3.13]).
@@ -4151,11 +4223,11 @@ Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bin
 - **TwoToneController** routes through the new math kernel (`bTwoTone=true` so txMode=2 selects `_2ToneDrivePowerSource`; gain compensation applies during the IMD test).
 - **ATT-on-TX-on-power-change safety scaffolding** added: when PureSignal arrives in
   Phase 3M-4, the safety gate that forces TX attenuator to 31 dB on drive-power changes
-  (preventing RX frontend over-drive via the PS feedback DDC) will activate automatically —
+  (preventing RX frontend over-drive via the PS feedback DDC) will activate automatically ΓÇö
   no further wiring needed. **In v0.3.2 this subsystem has no observable behaviour**
   because PureSignal is not yet implemented; the predicate gating the safety check
   returns false unconditionally. The state and tests pre-stage the 3M-4 enablement.
-  See `docs/architecture/pa-calibration-hotfix.md` §5.
+  See `docs/architecture/pa-calibration-hotfix.md` ┬º5.
 - New `TransmitModel::computeAudioVolume(profile, band, sliderWatts)` math kernel (HL2 sentinel + Bypass-profile short-circuit + Thetis dBm math).
 - New `TransmitModel::setPowerUsingTargetDbm(...)` deep-parity wrapper (all txMode branches + drive-source enum routing + power_by_band write side-effect on txMode 0 + ATT-on-TX gate + audioVolumeChanged signal).
 - New `m_powerByBand[14]` per-band normal-mode power array (default 100 W per `limitPower_by_band` console.cs:1817 [v2.10.3.13]).
@@ -4163,7 +4235,7 @@ Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bin
 ### 3M-3a-iii: DEXP/VOX + AMSQ
 - **Full WDSP DEXP DSP** ported from Thetis `create_dexp` + `xdexp` driver. v0.3.1 had no DEXP DSP at all; the wrappers existed but the underlying DSP didn't. v0.3.2 lands the actual signal-processing block.
 - **Thetis-faithful VOX wiring**: WDSP `pushvox` callback routes through `MoxController::onVoxActive`; TXA pipeline pumps continuously while VOX is enabled (boot defaults `run_vox=0`, DEXP-meter MOX-or-VOX gate).
-- **Setup → Transmit → DEXP/VOX page** mirrors Thetis `tpDSPVOXDE` 1:1, with three group boxes (`grpDEXPVOX` + `grpDEXPLookAhead` + AMSQ NereusSDR-spin section), 2×2 grid layout, top-justified, dark page style.
+- **Setup ΓåÆ Transmit ΓåÆ DEXP/VOX page** mirrors Thetis `tpDSPVOXDE` 1:1, with three group boxes (`grpDEXPVOX` + `grpDEXPLookAhead` + AMSQ NereusSDR-spin section), 2├ù2 grid layout, top-justified, dark page style.
 - **DexpPeakMeter** widget: live VOX/DEXP peak strip on the Setup page.
 - **TxApplet** gains a dedicated VOX row (relocated from PhoneCwApplet during bench polish), exposing the consolidated VOX label + ON button as a single button.
 - **PhoneCwApplet** VOX + DEXP rows wired with right-click DspParamPopup quick controls.
@@ -4173,7 +4245,7 @@ Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bin
 
 ### HL2 TX UI parity with mi0bot-Thetis (#175)
 - **RF Power slider 0-90 step 6** (16-step output attenuator, 0.5 dB/step) on HL2; **Tune Power slider 0-99 step 3** (33 sub-steps; 0-51 = DSP audio gain modulation, 52-99 = PA attenuator territory); Fixed-mode Tune Power spinbox -16.5 to 0 dB in 0.5 dB increments.
-- **Setup → Transmit → Power** gains a new "Tune" group (`grpPATune` port) with 3 drive-source radios + TX TUN Meter combo + Fixed-mode spinbox + Reset Tune Power Defaults button, sitting above the existing per-band grid. The per-band Tune Power grid is now SKU-aware (HL2 dB / others W).
+- **Setup ΓåÆ Transmit ΓåÆ Power** gains a new "Tune" group (`grpPATune` port) with 3 drive-source radios + TX TUN Meter combo + Fixed-mode spinbox + Reset Tune Power Defaults button, sitting above the existing per-band grid. The per-band Tune Power grid is now SKU-aware (HL2 dB / others W).
 - **TX volume on the wire matches mi0bot exactly** via the new `setPowerUsingTargetDbm` HL2 sub-step DSP modulation and `computeAudioVolume` HL2 audio-volume formula `(hl2Power * gbb / 100) / 93.75` (`mi0bot-Thetis console.cs:47660-47673 + 47775-47778 [v2.10.3.13-beta2]`).
 - **Per-SKU PA UI constants** on `HpsdrModel` for HL2 mi0bot parity; per-SKU visibility wiring across PA Setup pages.
 - **Slider rescale + dB label + Thetis-faithful tooltips** on HL2 TxApplet.
@@ -4185,7 +4257,7 @@ Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bin
 - **A-ATT label, N2ADR default-True, dead-checkbox cleanup (#174)**: A-ATT label corrected, N2ADR default flipped to True, dead checkbox removed; N2ADR connect-time reconcile gated on `hasIoBoardHl2`.
 - **P1 ADC-overload byte offset (#176, PR #187)**: corrected.
 - **HL2 RX att max** capped at +31 instead of +32 (was off-by-one).
-- **Step-attenuator gating** during MOX (#175 follow-up): auto-att gated, `attenuationChanged` emits on MOX, HL2 TX wire fixed; TX→RX restore gated on stash-valid flag.
+- **Step-attenuator gating** during MOX (#175 follow-up): auto-att gated, `attenuationChanged` emits on MOX, HL2 TX wire fixed; TXΓåÆRX restore gated on stash-valid flag.
 
 ### TX persistence + behavior fixes
 - **Per-band RF power persists across band changes and app restart (#192)**: uses active-slice band; Codex P1 fix included. Default `powerByBand` corrected to 50 W per Thetis `power_by_band` parity.
@@ -4204,7 +4276,7 @@ Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bin
 
 ### NereusSDR-original deviations (justified inline)
 - **HL2 sentinel**: `gbb >= 99.5` short-circuits `computeAudioVolume` to a linear fallback (`clamp(sliderWatts/100, 0, 1)`). Preserves the pre-v0.3.2 HF-transmit behaviour on HL2, whose factory PA gain row at clsHardwareSpecific.cs:484 [v2.10.3.13-beta2 @c26a8a4] is 100.0 on HF as a "no compensation" marker (Thetis HL2 users live with `audio_volume ~= 0.0009`; NereusSDR's existing v0.3.1 users must not regress). Bypass profile (all-100.0 sentinel) trips the same fallback.
-- **NereusSDR-canonical PA profile serialization** (27-entry → 171-pipe-delimited fields). NOT byte-compatible with Thetis 423/507. Thetis profile-string import is a deferred follow-up.
+- **NereusSDR-canonical PA profile serialization** (27-entry ΓåÆ 171-pipe-delimited fields). NOT byte-compatible with Thetis 423/507. Thetis profile-string import is a deferred follow-up.
 - **PA Values page promoted to its own dialog page** (Thetis hosts `panelPAValues` inline on the Watt Meter page). Cross-page wiring routes Reset PA Values from the WattMeter page to the Values page's `resetPaValues()` slot.
 - **HL2 RF Power / Tune Power encoding**: ported from `mi0bot-Thetis` instead of canonical ramdor/Thetis (mi0bot is the authoritative HL2 fork). Per-band Tune Power values reinterpret as int 0-99 (mi0bot encoding) to dB at the UI boundary; matches mi0bot's polymorphic-key pattern.
 
@@ -4222,20 +4294,20 @@ Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bin
 ## [0.3.1] - 2026-05-03
 
 > [!NOTE]
-> **You can transmit SSB now, on every board including the Hermes Lite 2.** v0.3.0 was pulled within hours of release for a packaging fix and effectively never reached testers. v0.3.1 is the first build most users will see — it carries forward everything 0.3.0 was supposed to deliver (SSB voice transmit with broadcast-grade processing, the rebuilt VPN-reach connection workflow, the expanded HL2 configuration surface, status-bar redesign, signed/notarized macOS builds) **plus** the post-0.3.0 polish: per-profile TX bandwidth control, user-editable filter presets, TX filter overlay on the panadapter and waterfall, mode-aware filter grids, the per-board PA forward-power calibration system (Watt Meter / PA Values pages), the Setup IA reshape, and the Hermes Lite 2 ATT/filter safety audit closure that clears HL2 SSB transmit for bench testing.
+> **You can transmit SSB now, on every board including the Hermes Lite 2.** v0.3.0 was pulled within hours of release for a packaging fix and effectively never reached testers. v0.3.1 is the first build most users will see ΓÇö it carries forward everything 0.3.0 was supposed to deliver (SSB voice transmit with broadcast-grade processing, the rebuilt VPN-reach connection workflow, the expanded HL2 configuration surface, status-bar redesign, signed/notarized macOS builds) **plus** the post-0.3.0 polish: per-profile TX bandwidth control, user-editable filter presets, TX filter overlay on the panadapter and waterfall, mode-aware filter grids, the per-board PA forward-power calibration system (Watt Meter / PA Values pages), the Setup IA reshape, and the Hermes Lite 2 ATT/filter safety audit closure that clears HL2 SSB transmit for bench testing.
 
 > [!IMPORTANT]
-> 📖 **Alpha testers, start here:** [docs/debugging/v0.3.1-alpha-tester-smoketest.md](https://github.com/boydsoftprez/NereusSDR/blob/main/docs/debugging/v0.3.1-alpha-tester-smoketest.md)
+> ≡ƒôû **Alpha testers, start here:** [docs/debugging/v0.3.1-alpha-tester-smoketest.md](https://github.com/boydsoftprez/NereusSDR/blob/main/docs/debugging/v0.3.1-alpha-tester-smoketest.md)
 >
-> Walkthrough of what to try, what "success" looks like on your radio, and what's intentionally cold so you don't file bugs against it. v0.3.1 expands the v0.3.0 doc with the new TX bandwidth controls, filter preset editor, TX filter overlay, and **clears HL2 for bench-TX** with the ATT/filter safety steps the audit produced. Returning testers — receive-side coverage didn't move; the v0.2.3 doc is still the right reference for RX-side behavior.
+> Walkthrough of what to try, what "success" looks like on your radio, and what's intentionally cold so you don't file bugs against it. v0.3.1 expands the v0.3.0 doc with the new TX bandwidth controls, filter preset editor, TX filter overlay, and **clears HL2 for bench-TX** with the ATT/filter safety steps the audit produced. Returning testers ΓÇö receive-side coverage didn't move; the v0.2.3 doc is still the right reference for RX-side behavior.
 
 ### Upgrade Steps
 
-* **Existing users** — no action required. Your saved radios, mic profiles, DSP settings, and per-band Clarity memory carry forward. Mic profiles gain new `FilterLow` / `FilterHigh` keys; existing profiles get sensible defaults seeded automatically on first launch.
-* **Fresh installs** — the spectrum and waterfall ship 12 dB lower than they did in v0.2.3 so band noise no longer floods the bottom of the panadapter on a typical residential antenna. If you preferred the old look, Setup → Display → Reset to legacy defaults.
-* **macOS** — the DMG and PKG are Apple Developer ID-signed and notarized. Gatekeeper should accept both without right-click → Open. If you have an older alpha installed, uninstall it before installing v0.3.1.
-* **Hermes Lite 2** — N2ADR filter board options and step-attenuator settings are saved per radio (was global). Verify Setup → Hardware → Hermes Lite Options matches your prior config the first time you connect. **HL2 TX is now bench-cleared** — see the alpha-tester guide for the ATT/filter pre-flight checklist before keying up.
-* **Anyone running the v0.3.0 build that briefly published** — uninstall and replace with v0.3.1. The 0.3.0 artifacts shipped a Windows portable bundle with missing MinGW runtime DLLs; that's fixed in 0.3.1.
+* **Existing users** ΓÇö no action required. Your saved radios, mic profiles, DSP settings, and per-band Clarity memory carry forward. Mic profiles gain new `FilterLow` / `FilterHigh` keys; existing profiles get sensible defaults seeded automatically on first launch.
+* **Fresh installs** ΓÇö the spectrum and waterfall ship 12 dB lower than they did in v0.2.3 so band noise no longer floods the bottom of the panadapter on a typical residential antenna. If you preferred the old look, Setup ΓåÆ Display ΓåÆ Reset to legacy defaults.
+* **macOS** ΓÇö the DMG and PKG are Apple Developer ID-signed and notarized. Gatekeeper should accept both without right-click ΓåÆ Open. If you have an older alpha installed, uninstall it before installing v0.3.1.
+* **Hermes Lite 2** ΓÇö N2ADR filter board options and step-attenuator settings are saved per radio (was global). Verify Setup ΓåÆ Hardware ΓåÆ Hermes Lite Options matches your prior config the first time you connect. **HL2 TX is now bench-cleared** ΓÇö see the alpha-tester guide for the ATT/filter pre-flight checklist before keying up.
+* **Anyone running the v0.3.0 build that briefly published** ΓÇö uninstall and replace with v0.3.1. The 0.3.0 artifacts shipped a Windows portable bundle with missing MinGW runtime DLLs; that's fixed in 0.3.1.
 
 ### Breaking Changes
 
@@ -4243,12 +4315,12 @@ Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bin
 * The "OC Outputs" setup page is renamed to "Hermes Lite Control" when an HL2 is connected.
 * Default spectrum/waterfall levels shifted 12 dB lower (new installs only).
 * Clarity (adaptive noise-floor tuning) defaults to ON for new installs.
-* **PA / Watt Meter / PA Values** are now top-level Setup categories (previously bundled under Transmit). The Hardware → Calibration tab Group 5 was relabelled "PA Current (A) calculation" → "Volts/Amps Calibration".
-* Transmit → "Power & PA" was renamed to **Power**; the placeholder per-band PA gain group was removed (deferred to 3M-3 follow-up).
+* **PA / Watt Meter / PA Values** are now top-level Setup categories (previously bundled under Transmit). The Hardware ΓåÆ Calibration tab Group 5 was relabelled "PA Current (A) calculation" ΓåÆ "Volts/Amps Calibration".
+* Transmit ΓåÆ "Power & PA" was renamed to **Power**; the placeholder per-band PA gain group was removed (deferred to 3M-3 follow-up).
 
 ### New Features
 
-**You can transmit SSB voice — on every supported radio family, including Hermes Lite 2.** Microphone in, RF out. The HL2 ATT/filter safety audit closed during 0.3.1 polish — the step-attenuator and filter gating have been verified end-to-end on HL2 hardware. The MOX path is hardened with VOX, anti-VOX, and a two-tone test mode for measuring carrier suppression and IMD.
+**You can transmit SSB voice ΓÇö on every supported radio family, including Hermes Lite 2.** Microphone in, RF out. The HL2 ATT/filter safety audit closed during 0.3.1 polish ΓÇö the step-attenuator and filter gating have been verified end-to-end on HL2 hardware. The MOX path is hardened with VOX, anti-VOX, and a two-tone test mode for measuring carrier suppression and IMD.
 
 **Broadcast-grade transmit audio.** A full processing chain you can dial in or run from a preset:
 
@@ -4259,56 +4331,56 @@ Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bin
 * Controlled-envelope SSB (CESSB) for legal-limit power without flat-topping
 * Phase rotator for symmetric peak distribution
 
-**21 factory mic profiles** ported verbatim from Thetis (Heil PR40, Heil PR781, Yamaha CM500, Behringer XM8500, etc.) — drop-down on the TX applet, save your own with one click. Each profile now includes per-profile TX bandwidth (FilterLow/FilterHigh) seeded from sensible defaults.
+**21 factory mic profiles** ported verbatim from Thetis (Heil PR40, Heil PR781, Yamaha CM500, Behringer XM8500, etc.) ΓÇö drop-down on the TX applet, save your own with one click. Each profile now includes per-profile TX bandwidth (FilterLow/FilterHigh) seeded from sensible defaults.
 
 **Per-profile TX bandwidth control** *(new in 0.3.1 since rc1)*:
 
-* TxApplet gains TX BW low/high spinboxes and a live status label (e.g. `100 – 3100 Hz · 3.0 kHz`)
+* TxApplet gains TX BW low/high spinboxes and a live status label (e.g. `100 ΓÇô 3100 Hz ┬╖ 3.0 kHz`)
 * TX Filter group on TxProfileSetupPage for editing per-profile bandwidth
-* Debounced TX filter → WDSP path applies changes without keying glitches
+* Debounced TX filter ΓåÆ WDSP path applies changes without keying glitches
 * MicProfileManager extended with FilterLow/FilterHigh on every profile
 
 **User-editable filter preset store** *(new in 0.3.1 since rc1)*:
 
 * Filter presets are now editable per-mode (CW / SSB / AM / FM / DIGI)
-* New Setup → Filters → Filter Presets page with per-mode lists and edit dialog
+* New Setup ΓåÆ Filters ΓåÆ Filter Presets page with per-mode lists and edit dialog
 * `FilterPresetEditDialog` for adjusting low/high cut and naming presets
-* Mode-aware filter preset grid on RxApplet — buttons reflect the current mode
+* Mode-aware filter preset grid on RxApplet ΓÇö buttons reflect the current mode
 * Shift+click a preset on the TX applet to snap TX BW to match the active RX preset
 
 **TX filter overlay on the panadapter and waterfall** *(new in 0.3.1 since rc1)*:
 
-* TX bandwidth is drawn on the spectrum and waterfall during MOX/TUNE — orange when transmitting, cyan otherwise
+* TX bandwidth is drawn on the spectrum and waterfall during MOX/TUNE ΓÇö orange when transmitting, cyan otherwise
 * Z-ordered under bandplan and frequency labels so it doesn't obscure tick marks
-* TX/RX overlay color pickers in Setup → Display → Colors & Theme
+* TX/RX overlay color pickers in Setup ΓåÆ Display ΓåÆ Colors & Theme
 * Color pickers consolidated under one Colors & Theme section (was scattered across Spectrum / Waterfall / Grid)
 
 **Connection workflow rebuilt:**
 
-* Radios behind a VPN tunnel (WireGuard, ZeroTier, Tailscale) now connect — the unicast probe path doesn't require UDP broadcast.
+* Radios behind a VPN tunnel (WireGuard, ZeroTier, Tailscale) now connect ΓÇö the unicast probe path doesn't require UDP broadcast.
 * New 16-model picker organized by silicon family (Auto-detect, Atlas, Hermes, Hermes II, Angelia, Orion, Orion MkII, Hermes Lite 2, Saturn).
 * Auto-connect-on-launch with a per-radio toggle.
-* When the radio drops, the spectrum fades and shows a "DISCONNECTED" overlay you can click to open the connection panel — no more frozen-spectrum mystery.
+* When the radio drops, the spectrum fades and shows a "DISCONNECTED" overlay you can click to open the connection panel ΓÇö no more frozen-spectrum mystery.
 * Saved radios stay in the list permanently; only discovered-only entries age out.
 
 **Status bar redesign:**
 
-* The title bar now shows a compact strip: state dot · transmit Mbps · ping ms · receive Mbps · audio indicator. Hover for the full diagnostic tooltip.
-* The receive panel adapts to window width: at full width it shows mode, filter, AGC, NR, NB, APF, and squelch side-by-side; on narrow windows the less-critical badges drop out and a "…" overflow chip lists what was hidden.
+* The title bar now shows a compact strip: state dot ┬╖ transmit Mbps ┬╖ ping ms ┬╖ receive Mbps ┬╖ audio indicator. Hover for the full diagnostic tooltip.
+* The receive panel adapts to window width: at full width it shows mode, filter, AGC, NR, NB, APF, and squelch side-by-side; on narrow windows the less-critical badges drop out and a "ΓÇª" overflow chip lists what was hidden.
 * New ADC overload badge (yellow on any clip, red on level > 3, auto-clears).
-* New CPU readout — right-click to toggle between system-wide and this-process-only.
+* New CPU readout ΓÇö right-click to toggle between system-wide and this-process-only.
 
 **Per-board PA forward-power calibration** *(new in 0.3.1):*
 
 * `PaCalProfile` model with `PaCalBoardClass` enum (None / Anan10 / Anan100 / Anan8000); HL2 maps to Anan10.
 * `CalibrationController` persists 10 cal-points per board class, scoped per-MAC.
-* New Setup → PA → Watt Meter page hosts the calibration grid.
+* New Setup ΓåÆ PA ΓåÆ Watt Meter page hosts the calibration grid.
 * `alex_fwd` reading routed through `CalibratedPAPower` interpolation; SWR protection scaling factor applied at every `setTxDrive` site.
 
 **Setup IA reshape** *(new in 0.3.1):*
 
 * New top-level **PA** category in SetupDialog (gated on `caps.hasPaProfile`) with three sub-pages: PA Gain (placeholder for 3M-3 follow-up), Watt Meter (cal points), PA Values (9 live telemetry fields including FWD / REV / SWR / PA current / temperature / supply volts / ADC overload / raw ADC).
-* Hardware → Calibration tab is always visible; PA-specific groups self-gate at the new top-level.
+* Hardware ΓåÆ Calibration tab is always visible; PA-specific groups self-gate at the new top-level.
 
 **P1 wire-format parity expanded** *(new in 0.3.1):*
 
@@ -4321,15 +4393,15 @@ Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bin
 
 * Hermes Lite Options tab: I2C control, I/O pin state, real-time pin readout
 * N2ADR filter board: HERCULES toggle writes all 13 SWL pin-7 entries
-* SWL bands × 7-pins matrix on the OC Outputs page
-* Step attenuator now accepts the full signed −28..+32 dB range
+* SWL bands ├ù 7-pins matrix on the OC Outputs page
+* Step attenuator now accepts the full signed ΓêÆ28..+32 dB range
 * All HL2 settings persist per radio
-* **HL2 SSB transmit is bench-cleared** as of 0.3.1 — ATT/filter audit closed during polish
+* **HL2 SSB transmit is bench-cleared** as of 0.3.1 ΓÇö ATT/filter audit closed during polish
 
 **More accurate diagnostics:**
 
 * Network Diagnostics dialog with 4-section health grid
-* Ping/round-trip readout uses a min-filter window — sub-millisecond LAN connections now read correctly instead of showing a smeared average
+* Ping/round-trip readout uses a min-filter window ΓÇö sub-millisecond LAN connections now read correctly instead of showing a smeared average
 
 **Capability-gated UI cleanups** *(new in 0.3.1)*:
 
@@ -4347,28 +4419,28 @@ Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bin
 
 ### Bug Fixes
 
-* **PA voltage on ANAN-G2 and other MkII radios was off by ~20 %** — formula corrected to match Thetis. A live G2 reading 13.8 V was being displayed as 11.0 V; now reads correctly.
-* **HL2 mic_ptt was inverted on every non-HL2 P1 board** — eliminates rapid T/R relay clicking on TUNE/TX for Atlas, Hermes, HermesII, Angelia, Orion, OrionMkII, AnvelinaPro3, RedPitaya. Matches Thetis `networkproto1.c:597-598` direct polarity.
-* **Hermes Lite 2 PA enable** — the bit that turns on the HL2 power amplifier on transmit was missing in earlier builds; HL2 transmit now works on the wire (and is now bench-cleared as of 0.3.1).
-* **P2 ANAN transmit path** — a WDSP filter stage was incorrectly active on Protocol 2 and broke ANAN transmit; now gated to the protocols that need it.
-* **Hermes Lite 2 mic decimation** — radio-rate mic samples are now correctly down-converted to 48 kHz before reaching the transmit chain (PR #161, KM4BLG).
-* **Hermes Lite 2 N2ADR settings used to leak between radios** — now stored per-MAC.
-* **PA cal-point spinbox edits weren't persisting** *(0.3.1 since rc1)* — `PaCalibrationGroup` now routes spinbox edits through the controller's save() path.
-* **macOS .pkg filename was missing the -rcN suffix on pre-release tags** *(0.3.1 since rc1)* — release.yml now preserves the pre-release suffix in the .pkg artifact name.
-* **//MI0BOT author tag was being dropped during ports** *(0.3.1 since rc1)* — pre-commit hook now preserves verbatim near `mi0bot setup.cs:5463` cite.
-* **Network Diagnostics throughput showed 0.00 Mbps** for any real traffic — fixed a redundant unit conversion.
-* **Glyph rendering on macOS** — up/down arrows and em-dashes were rendering as garbage characters under certain font fallback paths. Switched to Unicode codepoints, sweep complete.
-* **TX filter coalescing was dropping mid-flight changes** *(0.3.1 since rc1)* — replaced a broken QTimer debounce with direct WDSP application; aligned tests with direct-apply behavior.
-* **TX filter and bandplan z-order on the spectrum** *(0.3.1 since rc1)* — TX/RX overlays now sit under bandplan and frequency labels.
-* **Spectrum overlay defaults** *(0.3.1 since rc1)* — TX overlay flags now default to True; spectrum repaints on MOX flip.
-* **AGC-T slider direction on VFO Flag** *(0.3.1 since rc1)* — now matches RxApplet (and Thetis) instead of inverting.
-* **Filter overlay color theming** *(0.3.1 since rc1)* — passband cyan in RX, orange in TX/TUNE, MOX-gated to avoid flicker.
+* **PA voltage on ANAN-G2 and other MkII radios was off by ~20 %** ΓÇö formula corrected to match Thetis. A live G2 reading 13.8 V was being displayed as 11.0 V; now reads correctly.
+* **HL2 mic_ptt was inverted on every non-HL2 P1 board** ΓÇö eliminates rapid T/R relay clicking on TUNE/TX for Atlas, Hermes, HermesII, Angelia, Orion, OrionMkII, AnvelinaPro3, RedPitaya. Matches Thetis `networkproto1.c:597-598` direct polarity.
+* **Hermes Lite 2 PA enable** ΓÇö the bit that turns on the HL2 power amplifier on transmit was missing in earlier builds; HL2 transmit now works on the wire (and is now bench-cleared as of 0.3.1).
+* **P2 ANAN transmit path** ΓÇö a WDSP filter stage was incorrectly active on Protocol 2 and broke ANAN transmit; now gated to the protocols that need it.
+* **Hermes Lite 2 mic decimation** ΓÇö radio-rate mic samples are now correctly down-converted to 48 kHz before reaching the transmit chain (PR #161, KM4BLG).
+* **Hermes Lite 2 N2ADR settings used to leak between radios** ΓÇö now stored per-MAC.
+* **PA cal-point spinbox edits weren't persisting** *(0.3.1 since rc1)* ΓÇö `PaCalibrationGroup` now routes spinbox edits through the controller's save() path.
+* **macOS .pkg filename was missing the -rcN suffix on pre-release tags** *(0.3.1 since rc1)* ΓÇö release.yml now preserves the pre-release suffix in the .pkg artifact name.
+* **//MI0BOT author tag was being dropped during ports** *(0.3.1 since rc1)* ΓÇö pre-commit hook now preserves verbatim near `mi0bot setup.cs:5463` cite.
+* **Network Diagnostics throughput showed 0.00 Mbps** for any real traffic ΓÇö fixed a redundant unit conversion.
+* **Glyph rendering on macOS** ΓÇö up/down arrows and em-dashes were rendering as garbage characters under certain font fallback paths. Switched to Unicode codepoints, sweep complete.
+* **TX filter coalescing was dropping mid-flight changes** *(0.3.1 since rc1)* ΓÇö replaced a broken QTimer debounce with direct WDSP application; aligned tests with direct-apply behavior.
+* **TX filter and bandplan z-order on the spectrum** *(0.3.1 since rc1)* ΓÇö TX/RX overlays now sit under bandplan and frequency labels.
+* **Spectrum overlay defaults** *(0.3.1 since rc1)* ΓÇö TX overlay flags now default to True; spectrum repaints on MOX flip.
+* **AGC-T slider direction on VFO Flag** *(0.3.1 since rc1)* ΓÇö now matches RxApplet (and Thetis) instead of inverting.
+* **Filter overlay color theming** *(0.3.1 since rc1)* ΓÇö passband cyan in RX, orange in TX/TUNE, MOX-gated to avoid flicker.
 
 ### Performance Improvements
 
-* Transmit mic resampler runs without periodic stalls (clean 720 → 256 sample re-blocking).
+* Transmit mic resampler runs without periodic stalls (clean 720 ΓåÆ 256 sample re-blocking).
 * PipeWire audio backend on Linux delivers lower latency and no stutter under load.
-* Spectrum overlay is cached and only invalidated on real changes — fewer unnecessary GPU uploads.
+* Spectrum overlay is cached and only invalidated on real changes ΓÇö fewer unnecessary GPU uploads.
 * AppletPanel scrollbar reserves a fixed 8 px gutter to prevent content clipping/repaint thrash *(0.3.1 since rc1)*.
 
 ### Other Changes
@@ -4378,12 +4450,12 @@ Phase 3J-1 ships the full TCI WebSocket server (port 50001 default, loopback bin
 * macOS builds use the Apple Silicon-native arm64 toolchain.
 * All published artifacts are GPG-signed; checksums file shipped alongside.
 * Bundled neural noise-reduction models (rnnoise + DeepFilterNet3) ship inside every release artifact.
-* Substantial style-constants consolidation pass — TitleBar, RxApplet, PhoneCwApplet, FmApplet, EqApplet, VaxApplet, VfoWidget, SpectrumOverlayPanel, all Setup pages, AboutDialog, SupportDialog, NetworkDiagnosticsDialog, AddCustomRadioDialog, GeneralOptionsPage, AppearanceSetupPages, TransmitSetupPages now use canonical `Style::*` palette helpers (`applyDarkPageStyle`, `kLineEditStyle`, `kButtonStyle`, `kSliderStyle`, `kComboStyle`, `kLabelMid`, `dspToggleStyle`, `doubleSpinBoxStyle`).
+* Substantial style-constants consolidation pass ΓÇö TitleBar, RxApplet, PhoneCwApplet, FmApplet, EqApplet, VaxApplet, VfoWidget, SpectrumOverlayPanel, all Setup pages, AboutDialog, SupportDialog, NetworkDiagnosticsDialog, AddCustomRadioDialog, GeneralOptionsPage, AppearanceSetupPages, TransmitSetupPages now use canonical `Style::*` palette helpers (`applyDarkPageStyle`, `kLineEditStyle`, `kButtonStyle`, `kSliderStyle`, `kComboStyle`, `kLabelMid`, `dspToggleStyle`, `doubleSpinBoxStyle`).
 * TxApplet visual cleanup: TUNE+MOX repositioned above VOX+MON for action-button prominence; NYI rows (ATU / MEM / Tune Mode / DUP / xPA) removed; SWR Prot LED wired to `SwrProtectionController`; SWR gauge wired to `powerChanged`.
 * RxApplet AF gain row dropped (the VFO flag and master cover the same surface); Mute relocated; AGC-T moved to its own full-width row (Option B from the polish plan).
 * PhoneCwApplet CW tab is now a stub until 3M-2 ships.
 * MainWindow hides ghost applets until their feature phases ship.
-* "Colour" → "Color" (American spelling) in user-visible strings; internal type names retain "Colour" for Thetis source parity.
+* "Colour" ΓåÆ "Color" (American spelling) in user-visible strings; internal type names retain "Colour" for Thetis source parity.
 * TxCfcDialog landed scalar-complete (profile combo + global spinboxes + 30 per-band spinboxes for F/COMP/POST-EQ across 10 bands) but is visually spartan; full Thetis-faithful `ucParametricEq` widget port is queued as a follow-up.
 
 ## [0.3.1-rc1] - 2026-05-02
@@ -4395,7 +4467,7 @@ ports the per-board PA forward-power calibration system, and restructures
 the Setup tree to mirror Thetis's information architecture.
 
 ### Fixes (RF-impacting)
-- **fix(p1/standard): mic_ptt direct polarity** — eliminates rapid T/R relay
+- **fix(p1/standard): mic_ptt direct polarity** ΓÇö eliminates rapid T/R relay
   clicking on TUNE/TX for every non-HL2 P1 board (Atlas, Hermes, HermesII,
   Angelia, Orion, OrionMkII, AnvelinaPro3, RedPitaya). Matches Thetis
   `networkproto1.c:597-598 [v2.10.3.13]` direct polarity.
@@ -4412,7 +4484,7 @@ the Setup tree to mirror Thetis's information architecture.
     Anan8000); HL2 maps to `Anan10` (mi0bot `setup.cs:5463-5466` byte-faithful).
   - `CalibrationController` persistence (per-MAC under
     `hardware/<mac>/paCalibration/calPoint{1..10}`).
-  - `PaCalibrationGroup` widget — 10 cal-point spinboxes per board class.
+  - `PaCalibrationGroup` widget ΓÇö 10 cal-point spinboxes per board class.
   - `alex_fwd` reading routed through `CalibratedPAPower` interpolation.
   - `TransmitModel::swrProtectFactor` applied at every `setTxDrive` scale site.
 - Three `BoardCapabilities` audit-gap closures:
@@ -4423,16 +4495,16 @@ the Setup tree to mirror Thetis's information architecture.
 ### Setup IA reshape (mirrors Thetis's information architecture)
 - New top-level **PA** category in `SetupDialog` (gated on `caps.hasPaProfile`),
   with three sub-pages:
-  - **PA Gain** — placeholder for 3M-3 work (per-band gain table + auto-cal)
-  - **Watt Meter** — hosts the migrated `PaCalibrationGroup`
-  - **PA Values** — 9 live telemetry fields (FWD / REV / SWR / PA current /
+  - **PA Gain** ΓÇö placeholder for 3M-3 work (per-band gain table + auto-cal)
+  - **Watt Meter** ΓÇö hosts the migrated `PaCalibrationGroup`
+  - **PA Values** ΓÇö 9 live telemetry fields (FWD / REV / SWR / PA current /
     temperature / supply volts / ADC overload / raw FWD-ADC / raw REV-ADC)
-- Hardware → Calibration tab Group 5 relabelled "PA Current (A) calculation"
-  → "Volts/Amps Calibration" (matches Thetis `groupBoxTS27` intent). Internal
+- Hardware ΓåÆ Calibration tab Group 5 relabelled "PA Current (A) calculation"
+  ΓåÆ "Volts/Amps Calibration" (matches Thetis `groupBoxTS27` intent). Internal
   members renamed to upstream `udAmpSens` / `udAmpVoff`.
-- Transmit → "Power & PA" renamed to **"Power"**; placeholder PA group
+- Transmit ΓåÆ "Power & PA" renamed to **"Power"**; placeholder PA group
   (per-band-gain + Fan Control NYI labels) removed.
-- Over-aggressive `setTabVisible` gate on Calibration tab dropped — tab is
+- Over-aggressive `setTabVisible` gate on Calibration tab dropped ΓÇö tab is
   now always visible; PA-specific groups self-gate at the new top-level.
 
 ### Imported from main (since v0.3.0)
@@ -4460,7 +4532,7 @@ the Setup tree to mirror Thetis's information architecture.
   - 9 Thetis Transmit-tab groups not yet ported (`grpPATune`, `chkPulsedTune`,
     `chkRecoverPAProfileFromTXProfile`, `chkLimitExtAmpOnOverload`,
     `udTXFilterLow/HighSave`, `grpTXAM`, `grpTXMonitor`, `grpTXFilter`,
-    `chkTXExpert`) — pre-existing gaps documented in TODO in `PowerPage`.
+    `chkTXExpert`) ΓÇö pre-existing gaps documented in TODO in `PowerPage`.
 
 ### Source citations
 Every wire-format change cites Thetis `[v2.10.3.13]` per `HOW-TO-PORT.md`.
@@ -4482,36 +4554,36 @@ J.J. Boyd ~ KG4VCF
 - feat(widget): ParametricEqWidget paintEvent + 10 draw helpers (Batch 3)
 - feat(widget): ParametricEqWidget axis math + ordering (Batch 2)
 - feat(widget): ParametricEqWidget skeleton + palette + ctor (Batch 1)
-- feat(chrome): finish 3Q chrome — SVG icons, glyph encoding, voltage source-first, CPU toggle
-- feat(hl2): Hl2OptionsTab — Hermes Lite Options + I2C Control + I/O Pin State
+- feat(chrome): finish 3Q chrome ΓÇö SVG icons, glyph encoding, voltage source-first, CPU toggle
+- feat(hl2): Hl2OptionsTab ΓÇö Hermes Lite Options + I2C Control + I/O Pin State
 - feat(hl2): N2ADR HERCULES toggle writes 13 SWL pin-7 entries (closes 30% gap)
-- feat(hl2): real OcOutputsSwlTab — 13 SWL bands × 7 pins matrix (mi0bot parity)
+- feat(hl2): real OcOutputsSwlTab ΓÇö 13 SWL bands ├ù 7 pins matrix (mi0bot parity)
 - feat(widgets): RxDashboard drop-priority on narrow window
-- feat(mainwindow): restyle right-side strip — PSU/PA/CPU MetricLabel + TX StatusBadge
+- feat(mainwindow): restyle right-side strip ΓÇö PSU/PA/CPU MetricLabel + TX StatusBadge
 - feat(model): extend Band enum with 13 SWL bands (mi0bot parity for HL2 N2ADR)
-- feat(widgets): add MetricLabel — labelled-metric pair for status strip
-- feat(mainwindow): swap m_callsignLabel for StationBlock — radio-name anchor
+- feat(widgets): add MetricLabel ΓÇö labelled-metric pair for status strip
+- feat(mainwindow): swap m_callsignLabel for StationBlock ΓÇö radio-name anchor
 - feat(mainwindow): replace m_statusConnInfo with RxDashboard (F.1)
-- feat(widgets): RxDashboard — RX1 + freq + mode/filter/AGC + active-only NR/NB/APF/SQL
-- feat(mainwindow): segment hover tooltip — aggregated diagnostic body
+- feat(widgets): RxDashboard ΓÇö RX1 + freq + mode/filter/AGC + active-only NR/NB/APF/SQL
+- feat(mainwindow): segment hover tooltip ΓÇö aggregated diagnostic body
 - feat(mainwindow): wire ConnectionSegment to RadioModel + AudioEngine
-- feat(titlebar): rebuild ConnectionSegment — single dot + RTT + audio pip
-- feat(hl2): relabel OC Outputs → "Hermes Lite Control" + extend visibility for HL2
-- feat(gui): NetworkDiagnosticsDialog — 4-section diagnostic grid
-- feat(hl2): bring-up carry-forward — sequenced I2C probe + persistence + diagnostic surface
-- feat(audio): flowStateChanged signal — Healthy/Underrun/Stalled/Dead FSM
+- feat(titlebar): rebuild ConnectionSegment ΓÇö single dot + RTT + audio pip
+- feat(hl2): relabel OC Outputs ΓåÆ "Hermes Lite Control" + extend visibility for HL2
+- feat(gui): NetworkDiagnosticsDialog ΓÇö 4-section diagnostic grid
+- feat(hl2): bring-up carry-forward ΓÇö sequenced I2C probe + persistence + diagnostic surface
+- feat(audio): flowStateChanged signal ΓÇö Healthy/Underrun/Stalled/Dead FSM
 - feat(connection): supplyVoltsChanged + userAdc0Changed signals
-- feat(connection): pingRttMeasured signal — RTT from C&C round-trip
-- feat(connection): rolling byte-rate counters for ▲▼ Mbps readout
-- feat(widgets): add StationBlock — clickable bordered radio-name anchor
-- feat(widgets): add StatusBadge — icon-prefix pill with 5 colour variants
+- feat(connection): pingRttMeasured signal ΓÇö RTT from C&C round-trip
+- feat(connection): rolling byte-rate counters for Γû▓Γû╝ Mbps readout
+- feat(widgets): add StationBlock ΓÇö clickable bordered radio-name anchor
+- feat(widgets): add StatusBadge ΓÇö icon-prefix pill with 5 colour variants
 - feat(profile): MicProfileManager live capture/apply for CFC/CPDR/CESSB/PhRot (3M-3a-ii G.2)
 - feat(applet): TxApplet PROC + CFC enable + TxCfcDialog (3M-3a-ii F + A)
 - feat(connection): cold-launch ConnectionPanel auto-open (3Q polish)
 - feat(setup): CFC page (PhRot + CFC + CESSB) + dashboard live status (3M-3a-ii E)
 - feat(connection): edit saved radio entries (3Q polish)
 - feat(profile): MicProfileManager bundles 41 CFC/CPDR/CESSB/PhRot keys (3M-3a-ii G)
-- feat(model): wire TM → TxChannel routing for CFC/CPDR/CESSB/PhRot (3M-3a-ii D)
+- feat(model): wire TM ΓåÆ TxChannel routing for CFC/CPDR/CESSB/PhRot (3M-3a-ii D)
 - feat(model): TransmitModel CFC/CPDR/CESSB/PhRot properties (3M-3a-ii C)
 - feat(tx): add TxChannel phrot Corner/Nstages/Reverse wrappers (3M-3a-ii B.2)
 - feat(tx): add TxChannel CFC + CPDR + CESSB wrappers (3M-3a-ii B)
@@ -4519,60 +4591,60 @@ J.J. Boyd ~ KG4VCF
 - feat(applet): TxEqDialog adds profile combo + Save/Save-As/Delete (3M-3a-i A.2)
 - feat(profile): port 20 Thetis factory TX profiles verbatim (3M-3a-i A.2)
 - feat(applet): wire EQ right-click + Tools menu to TxEqDialog launch (3M-3a-i A.1)
-- feat(applet): TxEqDialog scaffold — 10-band sliders + freq spinboxes + preamp + Nc/Mp/Ctfmode/Wintype (3M-3a-i A.1)
+- feat(applet): TxEqDialog scaffold ΓÇö 10-band sliders + freq spinboxes + preamp + Nc/Mp/Ctfmode/Wintype (3M-3a-i A.1)
 - feat(applet): TxApplet quick-toggle row [LEV] [EQ] [PROC] (3M-3a-i F)
 - feat(setup): AgcAlcSetupPage adds TX Leveler + TX ALC sections (3M-3a-i D)
-- feat(model): wire TransmitModel→TxChannel TX EQ + Lev + ALC routing (3M-3a-i Batch 2)
+- feat(model): wire TransmitModelΓåÆTxChannel TX EQ + Lev + ALC routing (3M-3a-i Batch 2)
 - feat(profile): MicProfileManager bundles 27 EQ/Lev/ALC keys (3M-3a-i G)
 - feat(model): TransmitModel TX EQ + Leveler + ALC properties (3M-3a-i C)
 - feat(tx): add TxChannel EQ + Leveler/ALC wrappers (3M-3a-i B)
 - feat(3m-1c): RadioModel TxMicSource lifecycle + AudioEngine PC override gate
 - feat(3m-1c): VOX defensive guards on all 5 DEXP-touching setters
-- feat(3m-1c): P2 port 1026 mic frame parsing → TxMicSource
-- feat(3m-1c): P1 EP6 mic16 extraction → TxMicSource
-- feat(3m-1c): TxMicSource — Thetis Inbound/cm_main port
-- feat(3m-1c): Phase L — cross-cutting wiring + 720→256 mic re-blocker
-- feat(3m-1c): Phase J — TxApplet 2-TONE button + profile combo + Setup TX Profile page (J.1-J.4)
-- feat(3m-1c): Phase I — TwoToneController activation handler (I.1-I.5)
-- feat(3m-1c): Phase H — Setup → Test → Two-Tone page
-- feat(3m-1c): Phase G — VFO Flag TX badge wire-up + Phase L routing demo
-- feat(3m-1c): Phase F — MicProfileManager class (load/save/delete/setActive)
-- feat(3m-1c): Phase E.2-E.6 — 12 TXA PostGen wrapper setters
-- feat(3m-1c): Phase E.1 — TxChannel push-driven refactor
-- feat(3m-1c): Phase D.1/D.2 — AudioEngine micBlockReady signal + clearMicBuffer
-- feat(3m-1c): Phase C.2/C.3/C.4 — multicast Pre/Post MOX state-change signals
-- feat(3m-1c): Phase B.3 — add DrivePowerSource enum + TwoToneDrivePowerSource property
-- feat(3m-1c): Phase B.2 — add 7 two-tone test properties to TransmitModel
-- feat(3m-1c): Phase B.1 — rename 15 TransmitModel keys to Thetis column names
+- feat(3m-1c): P2 port 1026 mic frame parsing ΓåÆ TxMicSource
+- feat(3m-1c): P1 EP6 mic16 extraction ΓåÆ TxMicSource
+- feat(3m-1c): TxMicSource ΓÇö Thetis Inbound/cm_main port
+- feat(3m-1c): Phase L ΓÇö cross-cutting wiring + 720ΓåÆ256 mic re-blocker
+- feat(3m-1c): Phase J ΓÇö TxApplet 2-TONE button + profile combo + Setup TX Profile page (J.1-J.4)
+- feat(3m-1c): Phase I ΓÇö TwoToneController activation handler (I.1-I.5)
+- feat(3m-1c): Phase H ΓÇö Setup ΓåÆ Test ΓåÆ Two-Tone page
+- feat(3m-1c): Phase G ΓÇö VFO Flag TX badge wire-up + Phase L routing demo
+- feat(3m-1c): Phase F ΓÇö MicProfileManager class (load/save/delete/setActive)
+- feat(3m-1c): Phase E.2-E.6 ΓÇö 12 TXA PostGen wrapper setters
+- feat(3m-1c): Phase E.1 ΓÇö TxChannel push-driven refactor
+- feat(3m-1c): Phase D.1/D.2 ΓÇö AudioEngine micBlockReady signal + clearMicBuffer
+- feat(3m-1c): Phase C.2/C.3/C.4 ΓÇö multicast Pre/Post MOX state-change signals
+- feat(3m-1c): Phase B.3 ΓÇö add DrivePowerSource enum + TwoToneDrivePowerSource property
+- feat(3m-1c): Phase B.2 ΓÇö add 7 two-tone test properties to TransmitModel
+- feat(3m-1c): Phase B.1 ΓÇö rename 15 TransmitModel keys to Thetis column names
 - feat(3n-5.5): wire Developer ID signing + notarization for macOS
-- feat(tx): wire WDSP Leveler stage with upstream defaults — pull from 3M-3a
-- feat(3m-1b): L.3 Mic-source HL2 force-Pc on connect — Phase L complete
+- feat(tx): wire WDSP Leveler stage with upstream defaults ΓÇö pull from 3M-3a
+- feat(3m-1b): L.3 Mic-source HL2 force-Pc on connect ΓÇö Phase L complete
 - feat(3m-1b): L.2 AppSettings persistence per-MAC for TransmitModel
 - feat(3m-1b): L.1 RadioModel owns Pc/Radio mic sources + composite router
-- feat(3m-1b): K.2 MOX rejection toast + tooltip override — Phase K complete
+- feat(3m-1b): K.2 MOX rejection toast + tooltip override ΓÇö Phase K complete
 - feat(3m-1b): K.1 BandPlanGuard SSB-mode allow-list for TX
-- feat(3m-1b): J.3 TxApplet MON toggle + volume slider + mic-source badge — Phase J complete
+- feat(3m-1b): J.3 TxApplet MON toggle + volume slider + mic-source badge ΓÇö Phase J complete
 - feat(3m-1b): J.2 TxApplet VOX toggle button + settings popup
 - feat(3m-1b): J.1 TxApplet Mic Gain slider
 - feat(3m-1b): I.4 Mic gain slider per-board range + I.3 nit fixes
 - feat(3m-1b): I.3 Radio Mic settings group with per-family layout
 - feat(3m-1b): I.2 PC Mic settings group on AudioTxInputPage
 - feat(3m-1b): I.1 AudioTxInputPage skeleton + TransmitModel::micSource
-- feat(3m-1b): H.5 mic_ptt extraction from P1/P2 status frames — Phase H complete
+- feat(3m-1b): H.5 mic_ptt extraction from P1/P2 status frames ΓÇö Phase H complete
 - feat(3m-1b): H.4 MoxController PTT-source dispatch (MIC/CAT/VOX/SPACE/X2)
 - feat(3m-1b): H.3 MoxController VOX hang-time + anti-VOX gain + anti-VOX source
 - feat(3m-1b): H.2 MoxController::setVoxThreshold with mic-boost-aware scaling
 - feat(3m-1b): H.1 MoxController::setVoxEnabled with voice-family mode-gate
-- feat(3m-1b): G.6 wire setMicXlr (P2-only byte-50 bit 5; P1 storage-only) — Phase G complete
+- feat(3m-1b): G.6 wire setMicXlr (P2-only byte-50 bit 5; P1 storage-only) ΓÇö Phase G complete
 - feat(3m-1b): G.5 wire setMicPTT (P1 case-11 C1 bit 6 + P2 byte-50 bit 2, polarity inverted)
 - feat(3m-1b): G.4 wire setMicBias (P1 case-11 C1 bit 5 + P2 byte-50 bit 4)
 - feat(3m-1b): G.3 wire setMicTipRing (P1 case-11 C1 bit 4 + P2 byte-50 bit 3, polarity inverted)
 - feat(3m-1b): G.2 wire setLineIn (P1 case-10 C2 bit 1 + P2 byte-50 bit 0)
 - feat(3m-1b): G.1 wire setMicBoost (P1 case-10 C2 bit 0 + P2 byte-50 bit 1)
-- feat(3m-1b): F.3 add CompositeTxMicRouter — selector with HL2 force-PC + MOX-locked switching
-- feat(3m-1b): F.2 add RadioMicSource — SPSC ring drained by audio thread
+- feat(3m-1b): F.3 add CompositeTxMicRouter ΓÇö selector with HL2 force-PC + MOX-locked switching
+- feat(3m-1b): F.2 add RadioMicSource ΓÇö SPSC ring drained by audio thread
 - feat(3m-1b): F.4 add RadioConnection::micFrameDecoded Qt signal
-- feat(3m-1b): F.1 add PcMicSource — TxMicRouter impl tapping AudioEngine::pullTxMic
+- feat(3m-1b): F.1 add PcMicSource ΓÇö TxMicRouter impl tapping AudioEngine::pullTxMic
 - feat(3m-1b): E.3 add AudioEngine::txMonitorBlockReady slot for TXA siphon mix
 - feat(3m-1b): E.2 add AudioEngine TX monitor enable + volume state
 - feat(3m-1b): E.1 add AudioEngine::pullTxMic for PcMicSource tap
@@ -4591,11 +4663,11 @@ J.J. Boyd ~ KG4VCF
 - feat(discovery): saved radios never age out; discovered-only at 60s (3Q-11)
 - feat(connection): auto-connect failure path + multi-flag handling (3Q-10)
 - feat(3m-1b): add BoardCapabilities::hasMicJack flag
-- feat(menu): role-based Radio menu — Connect/Disconnect mutually exclusive (3Q-9)
-- feat(spectrum): disconnect overlay — fade + DISCONNECTED + click-to-open (3Q-8)
+- feat(menu): role-based Radio menu ΓÇö Connect/Disconnect mutually exclusive (3Q-9)
+- feat(spectrum): disconnect overlay ΓÇö fade + DISCONNECTED + click-to-open (3Q-8)
 - feat(statusbar): verbose connection-info strip (3Q-7)
 - feat(titlebar): connection segment with state dot, rates, activity LED (3Q-6)
-- feat(connection): ConnectionPanel polish — pills, Last Seen, status strip (3Q-5)
+- feat(connection): ConnectionPanel polish ΓÇö pills, Last Seen, status strip (3Q-5)
 - feat(connection): rebuild Add Radio dialog with model-aware SKU picker (3Q-4)
 - feat(connection): structured ConnectFailure + frameReceived signal (3Q-3)
 - feat(discovery): add RadioDiscovery::probeAddress() unicast probe (3Q-2)
@@ -4607,7 +4679,7 @@ J.J. Boyd ~ KG4VCF
 - feat(3m-1a): G.4 RadioModel::setTune TUN orchestrator
 - feat(tx): G.3 TransmitModel tunePowerByBand[14] + per-MAC persistence (3M-1a)
 - feat(ui): G.2 wire Receive Only checkbox visibility from caps.isRxOnlySku (3M-1a)
-- feat(3m-1a): G.1 — RadioModel integration (MoxController + TxChannel + TxMicRouter)
+- feat(3m-1a): G.1 ΓÇö RadioModel integration (MoxController + TxChannel + TxMicRouter)
 - feat(safety): F.3 port SwrProtectionController source-first TODOs (3M-1a)
 - feat(tx): F.2 StepAttenuatorController TX-path activation (3M-1a)
 - feat(tx): F.1 RadioModel onMoxHardwareFlipped slot (3M-1a)
@@ -4616,11 +4688,11 @@ J.J. Boyd ~ KG4VCF
 - feat(tx): P1 setTrxRelay wire-byte emission (C3 bank 10 bit 7) (3M-1a Task E.4)
 - feat(tx): P1 setMox wire-byte emission (C0 byte 3 bit 0) (3M-1a Task E.3)
 - feat(tx): P1 sendTxIq wire format (EP2 zones, 16-bit I/Q) (3M-1a Task E.2)
-- feat(tx): RadioConnection TX virtuals — sendTxIq + setTrxRelay (3M-1a Task E.1)
+- feat(tx): RadioConnection TX virtuals ΓÇö sendTxIq + setTrxRelay (3M-1a Task E.1)
 - feat(tx): TxMicRouter interface + NullMicSource stub (3M-1a Task D.1)
 - feat(tx): TxChannel setRunning + 3M-1a active stages (3M-1a Task C.4)
 - feat(tx): TxChannel setTuneTone via gen1 PostGen (3M-1a Task C.3)
-- feat(tx): TxChannel skeleton — 31-stage TXA pipeline (3M-1a Task C.2)
+- feat(tx): TxChannel skeleton ΓÇö 31-stage TXA pipeline (3M-1a Task C.2)
 - feat(tx): WdspEngine TX channel API (3M-1a Task C.1)
 - feat(tx): MoxController setTune slot with manualMox flag (3M-1a Task B.5)
 - feat(tx): MoxController 6 phase signals with Codex P1 boundary (3M-1a Task B.4)
@@ -4633,17 +4705,17 @@ J.J. Boyd ~ KG4VCF
 - feat(spectrum): pan/zoom reproject + largeShift clear (E task 9)
 - feat(model): wire 3M-0 safety controllers into RadioModel + MainWindow
 - feat(ui): status-bar TX Inhibit indicator + PA Status badge
-- feat(setup): General → Options → prevent-different-band toggle
-- feat(setup): General → Hardware Configuration group
-- feat(setup): Block-TX antennas + Disable HF PA group boxes on Setup → Transmit
-- feat(setup): External TX Inhibit group box on Setup → Transmit
-- feat(setup): SWR Protection group box on Setup → Transmit
+- feat(setup): General ΓåÆ Options ΓåÆ prevent-different-band toggle
+- feat(setup): General ΓåÆ Hardware Configuration group
+- feat(setup): Block-TX antennas + Disable HF PA group boxes on Setup ΓåÆ Transmit
+- feat(setup): External TX Inhibit group box on Setup ΓåÆ Transmit
+- feat(setup): SWR Protection group box on Setup ΓåÆ Transmit
 - feat(spectrum): static "HIGH SWR" overlay (inert until 3M-1a)
 - feat(safety): per-board PA scaling table + MeterPoller telemetry routing
 - feat(radio-model): paTripped() live state + Ganymede CAT trip handler
 - feat(connection): setWatchdogEnabled(bool) stub on RadioConnection + P1/P2
-- feat(safety): TxInhibitMonitor — GPIO poll + 4-source inhibit aggregator
-- feat(safety): add SwrProtectionController — Phase 3M-0 Task 3
+- feat(safety): TxInhibitMonitor ΓÇö GPIO poll + 4-source inhibit aggregator
+- feat(safety): add SwrProtectionController ΓÇö Phase 3M-0 Task 3
 - feat(safety): BandPlanGuard with 60m channel tables + isValidTxFreq
 - feat(caps): isRxOnlySku + canDriveGanymede for 3M-0 safety net
 - feat(spectrum): paint timescale strip + LIVE button (E task 8)
@@ -4654,9 +4726,9 @@ J.J. Boyd ~ KG4VCF
 - feat(spectrum): add ring buffer write paths (sub-epic E task 3)
 - feat(spectrum): add scrollback math helpers + capacity tests (E task 2)
 - feat(spectrum): add scrollback state + method decls (sub-epic E task 1)
-- feat(view-menu): wire View → Band Plan to AetherSDR pattern
+- feat(view-menu): wire View ΓåÆ Band Plan to AetherSDR pattern
 - feat(setup-display): bandplan region + label-size controls
-- feat(mainwindow): wire BandPlanManager → SpectrumWidget
+- feat(mainwindow): wire BandPlanManager ΓåÆ SpectrumWidget
 - feat(spectrum): port drawBandPlan from AetherSDR
 - feat(spectrum): add BandPlanManager hookup + font-size knob
 - feat(radiomodel): own BandPlanManager + load on init
@@ -4664,7 +4736,7 @@ J.J. Boyd ~ KG4VCF
 - feat(bandplan): add rac-canada bandplan JSON
 
 ### Fixes
-- fix(p1/p2): gate WDSP CFIR on protocol — restore P2 ANAN TX path
+- fix(p1/p2): gate WDSP CFIR on protocol ΓÇö restore P2 ANAN TX path
 - fix(p1/hl2): align WDSP TX path + bank-17/11/10 wire bytes with Thetis
 - fix(p1/hl2): set bank 10 C2 bit 3 to enable HL2 PA on TX
 - fix(p1/hl2): decimate radio-rate mic to 48 kHz before TxMicSource
@@ -4687,38 +4759,38 @@ J.J. Boyd ~ KG4VCF
 - fix(connection): address Codex P1 + P2 review on PR #158
 - fix(diagnostics): RTT min-filter + PSU drop + Mbps fix + ship defaults + NYI honesty
 - fix(hl2): address Codex P1 + P2 review comments on PR #157
-- fix(chrome): partial layout-overflow fixes (WIP — ADC repositioning pending)
-- fix(chrome): badge content clipping + audio-pip QChar — render fix follow-up
-- fix(chrome): rendering issues — glyph fallbacks + min-widths + board code
-- fix(widgets): RxDashboard re-entry guard — segfault on resize
-- fix(hl2): signed −28..+32 dB step attenuator user range (mi0bot parity)
-- fix(widgets): StationBlock — clean short-circuit, single applyStyle in ctor
-- fix(widgets): StatusBadge — paint background + guard idempotent setters
+- fix(chrome): partial layout-overflow fixes (WIP ΓÇö ADC repositioning pending)
+- fix(chrome): badge content clipping + audio-pip QChar ΓÇö render fix follow-up
+- fix(chrome): rendering issues ΓÇö glyph fallbacks + min-widths + board code
+- fix(widgets): RxDashboard re-entry guard ΓÇö segfault on resize
+- fix(hl2): signed ΓêÆ28..+32 dB step attenuator user range (mi0bot parity)
+- fix(widgets): StationBlock ΓÇö clean short-circuit, single applyStyle in ctor
+- fix(widgets): StatusBadge ΓÇö paint background + guard idempotent setters
 - fix(settings): escape '+' and other non-NameChars in XML keys
 - fix(applet): wire PhoneCw PROC, drop duplicate from TxApplet (3M-3a-ii H)
 - fix(menu): Connect enablement reads connectionState, not isConnected (3Q polish)
 - fix(connection): manual entries seed m_lastSeenMs so pill+Last Seen are accurate (3Q polish)
-- fix(connection): force Disconnected state on teardown — strip + bar stuck "Connected" (3Q polish)
+- fix(connection): force Disconnected state on teardown ΓÇö strip + bar stuck "Connected" (3Q polish)
 - fix(connection): seed-from-saved entries also populate m_discoveredRadios (3Q polish)
-- fix(menu): Connect uses unicast probe — no listener leak on miss (3Q polish)
-- fix(connection): live-test polish — pill widget + name preservation + seed-from-disk (3Q polish)
+- fix(menu): Connect uses unicast probe ΓÇö no listener leak on miss (3Q polish)
+- fix(connection): live-test polish ΓÇö pill widget + name preservation + seed-from-disk (3Q polish)
 - fix(tx): push TX processing chain to WDSP on connect + profile activation
-- fix(3m-1c): two-tone level — convert dB→linear before TXPostGen mag
+- fix(3m-1c): two-tone level ΓÇö convert dBΓåÆlinear before TXPostGen mag
 - fix(3m-1c): marshal teardown setTxMicSource(nullptr) onto conn thread
-- fix(3m-1c): P1 setTxDrive — port stub to working setter (HL2 bench triage)
+- fix(3m-1c): P1 setTxDrive ΓÇö port stub to working setter (HL2 bench triage)
 - fix(3m-1c): refine C1 to sendPostedEvents + I3 invariant + test polish
 - fix(3m-1c): arm m_lastMicAt at TxMicSource attach (I3)
 - fix(3m-1c): zero-fill PC-mic short pulls in TxWorkerThread (I2)
 - fix(3m-1c): add QCoreApplication::processEvents to TxWorkerThread::run (C1)
 - fix(display): smooth spectrum repaint with timer-driven update loop
-- fix(3m-1c): route MoxController→TxChannel lambdas via Queued dispatch
+- fix(3m-1c): route MoxControllerΓåÆTxChannel lambdas via Queued dispatch
 - fix(3m-1c): bump silence-drive threshold past mic-burst gap (SSB voice fix)
-- fix(3m-1c): E.1 bench regression — restore TUN + SSB voice TX (no pump)
-- fix(3m-1c): Phase L fixup — add 5 missing 2-tone signal connects + initial pushes
-- fix(3m-1c): Phase K — initial-state-sync audit (TX monitor enable + volume)
+- fix(3m-1c): E.1 bench regression ΓÇö restore TUN + SSB voice TX (no pump)
+- fix(3m-1c): Phase L fixup ΓÇö add 5 missing 2-tone signal connects + initial pushes
+- fix(3m-1c): Phase K ΓÇö initial-state-sync audit (TX monitor enable + volume)
 - fix(3m-1c): correct chunk 1 attribution to AetherSDR + NereusSDR-native
-- fix(3m-1c): HL2 TX step att — apply 31-N inversion in P1CodecHl2
-- fix(3m-1c): HL2 PA scaling — add HermesLite case to paScalingFor
+- fix(3m-1c): HL2 TX step att ΓÇö apply 31-N inversion in P1CodecHl2
+- fix(3m-1c): HL2 PA scaling ΓÇö add HermesLite case to paScalingFor
 - fix(3n-5.5): use documented `list-keychains` (plural) for search-list write
 - fix(3m-1b): address Codex P1+P1+P2 review on PR #149
 - fix(tx): zero-fill partial mic-pull + skip fexchange2 on empty pull
@@ -4735,13 +4807,13 @@ J.J. Boyd ~ KG4VCF
 - fix(connection): live-test polish across Phase 3Q surface
 - fix(3m-1b): close deskhpsdr discover script regex coverage gaps
 - fix(3m-1b): add DL1YCF to deskhpsdr corpus via "by NAME" regex
-- fix(discovery): clean up Task 2 — unused captures + PROVENANCE row (3Q-2 follow-up)
-- fix(tx): wire TransmitModel::powerChanged → setTxDrive (Codex review)
+- fix(discovery): clean up Task 2 ΓÇö unused captures + PROVENANCE row (3Q-2 follow-up)
+- fix(tx): wire TransmitModel::powerChanged ΓåÆ setTxDrive (Codex review)
 - fix(tx): TxApplet per-band TUN-power slider + fwd-power gauge live data
-- fix(tx): TX I/Q UDP destination port 1028 → 1029 (first RF on the air!)
+- fix(tx): TX I/Q UDP destination port 1028 ΓåÆ 1029 (first RF on the air!)
 - fix(tx): reorder TxChannel ctor init list to match declaration order
 - fix(tx): TxChannel buffer size + P2 output rate (bench round 3)
-- fix(tx): bench fixes — re-enable P2 TX consumer + RX mute on MOX
+- fix(tx): bench fixes ΓÇö re-enable P2 TX consumer + RX mute on MOX
 - fix(tx): wire TxChannel TX I/Q production loop to RadioConnection
 - fix(safety): wire setAlexFwdLimit + setTunePowerSliderValue from setTune
 - fix(ui): H.1-H.4 review fixups (QPointer + band wiring + ATT test)
@@ -4779,7 +4851,7 @@ J.J. Boyd ~ KG4VCF
 - fix(spectrum): wire scrollback flush to disconnect signal (E task 4 review)
 - fix(spectrum): add m_wfTexFullUpload to viewport rebuild (E task 3 review)
 - fix(dsp-menu): full RX DSP parity in top menu, drop overlay flyout
-- fix(theme): suppress orange NYI badge — keep disable + tooltip only
+- fix(theme): suppress orange NYI badge ΓÇö keep disable + tooltip only
 - fix(theme): drop kSpinBoxStyle subcontrol override so app baseline arrows render
 - fix(build): link Qt6::Svg so macdeployqt bundles libqsvg.dylib
 
@@ -4792,31 +4864,31 @@ J.J. Boyd ~ KG4VCF
 - docs(plan): mark PROVENANCE rows as already-landed in Task 1
 - docs(3M-3a-ii-followup): ParametricEq port plan (10 batches)
 - docs(changelog): expand Phase 3Q section to cover full connect-flow rebuild
-- docs(arch): shell-chrome redesign verification matrix — 20 scenarios
-- docs(hl2): Phase 3L visibility brainstorm — design + lean implementation plan
-- docs(arch): shell-chrome redesign implementation plan — 9 sub-PRs
-- docs(arch): shell-chrome redesign spec — TitleBar/status-bar/STATION/segment
+- docs(arch): shell-chrome redesign verification matrix ΓÇö 20 scenarios
+- docs(hl2): Phase 3L visibility brainstorm ΓÇö design + lean implementation plan
+- docs(arch): shell-chrome redesign implementation plan ΓÇö 9 sub-PRs
+- docs(arch): shell-chrome redesign spec ΓÇö TitleBar/status-bar/STATION/segment
 - docs(3M-3a-ii): mark complete + queue ParametricEq widget hand-off
 - docs: CLAUDE.md mark 3M-3a-i Complete pending bench, 3M-3a-ii next
 - docs(arch): 3M-3a-i verification matrix extension + commit summary (3M-3a-i I)
-- docs(3m-3): pull forward — schedule swap with 3M-2 (HL2 audit gate)
-- docs(3m-1c): verification matrix — TX pump v3 + Stage-2 fixes + HL2 + Codex
+- docs(3m-3): pull forward ΓÇö schedule swap with 3M-2 (HL2 audit gate)
+- docs(3m-1c): verification matrix ΓÇö TX pump v3 + Stage-2 fixes + HL2 + Codex
 - docs(3m-1c): refresh v2-era doc comments to reflect v3 redesign (I1)
-- docs(3m-1c): plan v3 supersedes v2 — Thetis-faithful semaphore-wake
+- docs(3m-1c): plan v3 supersedes v2 ΓÇö Thetis-faithful semaphore-wake
 - docs(3m-1c): correct TxChannel cross-thread audit doc-comments
 - docs(3m-1c): TX pump redesign execution status + 720 misread corrections
 - docs(3m-1c): TX pump architecture redesign plan + post-code review amendment
-- docs(3m-1c): M.7 — post-code Thetis review
-- docs(3m-1c): M.6 — verification matrix update (22 new rows)
-- docs(3m-1c): C.1 finalize — update stale MoxController::moxChanged refs
+- docs(3m-1c): M.7 ΓÇö post-code Thetis review
+- docs(3m-1c): M.6 ΓÇö verification matrix update (22 new rows)
+- docs(3m-1c): C.1 finalize ΓÇö update stale MoxController::moxChanged refs
 - docs(3m-1c): implementation plan with TDD task list per chunk
 - docs(3m-1c): pre-code Thetis review for chunks 1-9
-- docs(3m-1c): chunk 0 — HL2 TX path desk-review vs mi0bot-Thetis
-- docs(3m-1c): add chunk 0 — HL2 TX path desk-review vs mi0bot-Thetis
-- docs(3m-1c): design spec — polish & persistence
-- docs(build): fix Arch PipeWire package name (libpipewire → pipewire)
-- docs(3m-1b): M.7 post-code Thetis review — Phase M autonomous tasks complete
-- docs(3m-1b): M.6 verification matrix extension — 17 rows for 3M-1b
+- docs(3m-1c): chunk 0 ΓÇö HL2 TX path desk-review vs mi0bot-Thetis
+- docs(3m-1c): add chunk 0 ΓÇö HL2 TX path desk-review vs mi0bot-Thetis
+- docs(3m-1c): design spec ΓÇö polish & persistence
+- docs(build): fix Arch PipeWire package name (libpipewire ΓåÆ pipewire)
+- docs(3m-1b): M.7 post-code Thetis review ΓÇö Phase M autonomous tasks complete
+- docs(3m-1b): M.6 verification matrix extension ΓÇö 17 rows for 3M-1b
 - docs(3m-1b): implementation plan for mic + SSB voice
 - docs(3m-1b): Thetis pre-code review for mic + SSB voice
 - docs(build): document missing Linux deps (qt6-svg, jack, alsa, pipewire)
@@ -4824,12 +4896,12 @@ J.J. Boyd ~ KG4VCF
 - docs: execution handoff prompt for Phase 3Q
 - docs: implementation plan for Phase 3Q (Connection Workflow Refactor)
 - docs: introduce Phase 3Q (Connection Workflow Refactor) design + master plan placement
-- docs(3m-1a): I.5 post-code Thetis review §2
+- docs(3m-1a): I.5 post-code Thetis review ┬º2
 - docs(3m-1a): I.4 verification matrix extension (TUNE-only First RF)
-- docs(p2): E.8 — annotate setWatchdogEnabled stub with §7.8 deferral
-- docs(3m-1a): add §7.11 — P1 16-bit vs P2 24-bit TX I/Q sample format
+- docs(p2): E.8 ΓÇö annotate setWatchdogEnabled stub with ┬º7.8 deferral
+- docs(3m-1a): add ┬º7.11 ΓÇö P1 16-bit vs P2 24-bit TX I/Q sample format
 - docs(tx): D.1 doc clarifications (zero-return + alloc constraint + wire breadcrumb)
-- docs(tx): C.2 fixups (stale Approach-A comments + 25→31 stage count)
+- docs(tx): C.2 fixups (stale Approach-A comments + 25ΓåÆ31 stage count)
 - docs(tx): fix off-by-one cmaster.c line cites in TX slew constants (C.1 fixup)
 - docs(tx): B.5 polish (typo + signal divider + contract notes)
 - docs(tx): correct B.4 phase-signal docs + typos (B.4 review fixups)
@@ -4845,32 +4917,32 @@ J.J. Boyd ~ KG4VCF
 - docs(architecture): Phase 3M-0 PA Safety Foundation implementation plan
 - docs(architecture): apply pre-code Thetis review corrections to 3M TX design
 - docs(architecture): Phase 3M TX epic master design
-- docs: audit phase status table — mark 3G-9b/c / 3G-13 / 3G-14 / 3P-H / 3P-I-b complete
-- docs(verify): retarget matrix rows 6-9 to View → Band Plan
+- docs: audit phase status table ΓÇö mark 3G-9b/c / 3G-13 / 3G-14 / 3P-H / 3P-I-b complete
+- docs(verify): retarget matrix rows 6-9 to View ΓåÆ Band Plan
 - docs(verify): 12-row manual matrix for bandplan port
 - docs(vax): surface VAX in README + add alpha-guide step 15
-- docs(plan): Phase 3G RX Epic sub-epic D — Bandplan overlay
+- docs(plan): Phase 3G RX Epic sub-epic D ΓÇö Bandplan overlay
 
 ### CI / Build
 - chore(attribution): fix CI tag-preservation FAILs on PR #161
-- chore(connection): strip 3Q diagnostic logging — root cause was duplicate app instances
+- chore(connection): strip 3Q diagnostic logging ΓÇö root cause was duplicate app instances
 - chore(attribution): regenerate contributor indexes after cfcomp PROVENANCE rows
 - chore(attribution): finish cfcomp.{c,h} provenance for Batch B.1 sync
-- chore(wdsp): partial sync cfcomp.{c,h} → Thetis v2.10.3.13 for Qg/Qe (3M-3a-ii B.1)
+- chore(wdsp): partial sync cfcomp.{c,h} ΓåÆ Thetis v2.10.3.13 for Qg/Qe (3M-3a-ii B.1)
 - chore: drop 3 unused includes (TxApplet/MainWindow/TransmitSetupPages)
 - chore(profile): drop unused kProfileSubpath const
 - chore(build): fix POST_BUILD PlistBuddy invocation for mic-permission gate
 - chore(ui): drop unused <gui/StyleConstants.h> from PhoneCwApplet.cpp
-- chore(3m-1b): L.1 cleanup — drop unused <memory> from ownership test
-- chore(3m-1b): J.3 cleanup — drop unused <cmath> from tst_tx_applet_mon
-- chore(3m-1b): J.2 cleanup — drop unused <functional> from VoxSettingsPopup.h
-- chore(3m-1b): I.4 cleanup — fix kUnknown field-designator order + drop unused include
-- chore(3m-1b): I.2 cleanup — remove unused <core/audio/CompositeTxMicRouter.h> in test
-- chore(3m-1b): H.2 cleanup — move <cmath> from .h to .cpp + drop unused <limits> in test
-- chore(3m-1b): F.2 cleanup — remove 2 unused includes
-- chore(3m-1b): D.3 cleanup — move <cmath> to .cpp + wdsp_api history
+- chore(3m-1b): L.1 cleanup ΓÇö drop unused <memory> from ownership test
+- chore(3m-1b): J.3 cleanup ΓÇö drop unused <cmath> from tst_tx_applet_mon
+- chore(3m-1b): J.2 cleanup ΓÇö drop unused <functional> from VoxSettingsPopup.h
+- chore(3m-1b): I.4 cleanup ΓÇö fix kUnknown field-designator order + drop unused include
+- chore(3m-1b): I.2 cleanup ΓÇö remove unused <core/audio/CompositeTxMicRouter.h> in test
+- chore(3m-1b): H.2 cleanup ΓÇö move <cmath> from .h to .cpp + drop unused <limits> in test
+- chore(3m-1b): F.2 cleanup ΓÇö remove 2 unused includes
+- chore(3m-1b): D.3 cleanup ΓÇö move <cmath> to .cpp + wdsp_api history
 - chore(3m-1b): D.2 move <stdexcept> include from TxChannel.h to .cpp
-- chore(3m-1b): D.1 cleanup — remove redundant public: label + unused include
+- chore(3m-1b): D.1 cleanup ΓÇö remove redundant public: label + unused include
 - chore(3m-1b): register deskhpsdr as recognised upstream
 - chore(tx): strip 3M-1a bench-debug instrumentation
 - chore(safety): add v-prefix to MW0LGE cite stamps
@@ -4883,18 +4955,18 @@ J.J. Boyd ~ KG4VCF
 - style(3m-1c): regroup AudioEngine public/public-slots blocks (I6)
 - style(3m-1c): TxWorkerThread::run uses unique_ptr<QTimer> for RAII
 - wip(tx): 5 wire-protocol fixes from first-RF debug session
-- wip(tx): bench-debug checkpoint — first-RF path almost there
+- wip(tx): bench-debug checkpoint ΓÇö first-RF path almost there
 - revert(setup-display): remove Bandplan Overlay group box
 - style(radiomodel): regroup BandPlanManager include with model headers
 
 ### Tests
-- test(gui): tst_network_diagnostics_dialog — 4 cases for null-safety + reset
-- test(widgets): tst_station_block — 5 cases for appearance + click signals
-- test(widgets): tst_status_badge — 8 cases for variant + signal coverage
+- test(gui): tst_network_diagnostics_dialog ΓÇö 4 cases for null-safety + reset
+- test(widgets): tst_station_block ΓÇö 5 cases for appearance + click signals
+- test(widgets): tst_status_badge ΓÇö 8 cases for variant + signal coverage
 - test(3m-1c): add cross-thread queued-delivery regression tests for C1
 - test(3m-1c): widen cross-thread race test to MoxController-routed setVoxRun
 - test(3m-1c): RadioModel TxWorkerThread ownership test
-- test(3m-1b): I.5 verify chk20dbMicBoost → VOX threshold scaling integration
+- test(3m-1b): I.5 verify chk20dbMicBoost ΓåÆ VOX threshold scaling integration
 - test(3m-1b): D.1 verify real mic-router drives fexchange2 with Q=0
 - test(3m-1b): close 3 minor C.3 review items
 - test(3m-1b): close idempotent-guard test coverage for C.2 mic-jack flags
@@ -4905,15 +4977,15 @@ J.J. Boyd ~ KG4VCF
 
 ### Refactors
 - refactor(3m-1c): TxWorkerThread semaphore-wake (no QTimer)
-- refactor(3m-1c): TxChannel fexchange2→fexchange0 + interleaved double + 64-block
-- refactor(3m-1c): TX pump architecture redesign — TxWorkerThread
-- refactor(ui): relocate Mic Gain slider TxApplet → PhoneCwApplet + wire mic level gauge
+- refactor(3m-1c): TxChannel fexchange2ΓåÆfexchange0 + interleaved double + 64-block
+- refactor(3m-1c): TX pump architecture redesign ΓÇö TxWorkerThread
+- refactor(ui): relocate Mic Gain slider TxApplet ΓåÆ PhoneCwApplet + wire mic level gauge
 - refactor(safety): name kPollIntervalMs constant per plan spec
 
 
 ## [Unreleased]
 
-### Added (Phase 3Q — Connection Workflow Refactor / connect-flow rebuild)
+### Added (Phase 3Q ΓÇö Connection Workflow Refactor / connect-flow rebuild)
 
 Triggered by an April 2026 user report: an HL2 across a WireGuard
 tunnel couldn't be reached through the existing manual-entry path,
@@ -4921,41 +4993,41 @@ and the disconnect state gave no feedback beyond a frozen spectrum.
 This entry covers the connect / discover / disconnect flow rebuild
 and the chrome layer that surrounds it.
 
-- **Single ConnectionState state machine** — `Disconnected → Probing →
-  Connecting → Connected → (Disconnected | LinkLost)` with broadcast
+- **Single ConnectionState state machine** ΓÇö `Disconnected ΓåÆ Probing ΓåÆ
+  Connecting ΓåÆ Connected ΓåÆ (Disconnected | LinkLost)` with broadcast
   scan and unicast probe as different *triggers* into the same path.
   Replaces the earlier broadcast-only-then-blind-connect flow.
 
-- **Unicast probe** — `RadioDiscovery::probeAddress(addr, port, timeout)`
+- **Unicast probe** ΓÇö `RadioDiscovery::probeAddress(addr, port, timeout)`
   with 1.5 s timeout, parallel P1 + P2 attempts, parses replies via the
   existing P1 / P2 reply helpers. Lets the Connect menu and the manual
   Add Radio dialog reach radios that aren't reachable via UDP broadcast
   (Layer-3 VPNs like WireGuard / ZeroTier / Tailscale).
 
-- **Add Radio dialog rebuild** — replaces the 9-board picker with a
+- **Add Radio dialog rebuild** ΓÇö replaces the 9-board picker with a
   16-SKU model dropdown organized by silicon family in `<optgroup>`s
   (Auto-detect first, then Atlas / Hermes (3) / Hermes II (2) /
   Angelia / Orion / Orion MkII (5) / Hermes Lite 2 / Saturn (2)).
-  Two action buttons — `Probe and connect now` and `Save offline`.
+  Two action buttons ΓÇö `Probe and connect now` and `Save offline`.
   Failure path keeps the dialog open with form preserved + red
   error band; success path auto-closes and lands the row in the
   table tagged "(probe)".
 
 - **ConnectionPanel polish.** Modal kept; status strip up top with
-  inline Disconnect; state-pill column (🟢 Online <60 s · 🟡 Stale
-  60 s–5 min · 🔴 Offline) replaces the bare `●`; Last Seen column
-  replaces MAC; single ↻ Scan in the table header replaces
+  inline Disconnect; state-pill column (≡ƒƒó Online <60 s ┬╖ ≡ƒƒí Stale
+  60 sΓÇô5 min ┬╖ ≡ƒö┤ Offline) replaces the bare `ΓùÅ`; Last Seen column
+  replaces MAC; single Γå╗ Scan in the table header replaces
   Start/Stop Discovery; Auto-connect-on-launch checkbox added to the
   detail panel; auto-opens on launch + on disconnect; auto-closes
   1 s after Connected.
 
-- **Radio menu rework.** `Connect (⌘K) · Disconnect (⌘⇧K) · Discover
-  Now · Manage Radios… · Antenna Setup… (NYI) · Transverters… (NYI) ·
+- **Radio menu rework.** `Connect (ΓîÿK) ┬╖ Disconnect (ΓîÿΓçºK) ┬╖ Discover
+  Now ┬╖ Manage RadiosΓÇª ┬╖ Antenna SetupΓÇª (NYI) ┬╖ TransvertersΓÇª (NYI) ┬╖
   Protocol Info` with state-aware enablement (Connect/Disconnect
   mutually exclusive; Protocol Info follows connection). Replaces
   the prior four-item-three-aliases set.
 
-- **Spectrum disconnect overlay** — 800 ms fade to ~40 % opacity +
+- **Spectrum disconnect overlay** ΓÇö 800 ms fade to ~40 % opacity +
   DISCONNECTED label + click-anywhere-to-open-panel. Multi-cue
   feedback closes the loop on the "spectrum just freezes when the
   radio drops" complaint.
@@ -4965,7 +5037,7 @@ and the chrome layer that surrounds it.
   from 15 s, long enough not to flap); the connected MAC stays
   exempt.
 
-- **Auto-connect-on-launch** — uses the existing per-radio
+- **Auto-connect-on-launch** ΓÇö uses the existing per-radio
   `AppSettings::autoConnect` flag; on failure the panel auto-opens
   with the target highlighted offline + a status-bar diagnostic.
   Multi-flag case picks most-recent-connected MAC + a one-time
@@ -4975,10 +5047,10 @@ and the chrome layer that surrounds it.
   `manual-<IP>-<port>` key get migrated under the real MAC on first
   probe success, preserving Name / Model / Auto-connect / Pin-to-MAC.
 
-### Added (Phase 3Q — chrome layer)
+### Added (Phase 3Q ΓÇö chrome layer)
 
 - **Title-bar ConnectionSegment.** Collapses the old verbose connection
-  text into a compact `[state dot] [▲ tx Mbps] [RTT ms] [▼ rx Mbps] [♪ audio]`
+  text into a compact `[state dot] [Γû▓ tx Mbps] [RTT ms] [Γû╝ rx Mbps] [ΓÖ¬ audio]`
   segment that lives in the macOS title bar. Click opens the connection
   panel, right-click pops Reconnect / Disconnect / Manage Radios, hover
   shows a multi-line diagnostic tooltip with full IP / MAC / protocol /
@@ -4998,15 +5070,15 @@ and the chrome layer that surrounds it.
 - **StationBlock anchor.** The center "STATION" cell becomes a clickable
   block bearing the connected radio's name (or "Click to connect" with
   a dashed-red border when offline). Click opens the connection panel;
-  right-click offers Disconnect / Edit radio… / Forget radio.
+  right-click offers Disconnect / Edit radioΓÇª / Forget radio.
 
 - **Right-side strip restyle.** CAT / TCI / PA voltage / CPU / PA-OK /
   TX status now use the new `MetricLabel` and `StatusBadge` widgets
   with consistent typography. Drop-priority shrinks the strip in a
   fixed order on narrow windows and surfaces dropped items via an
-  `OverflowChip` (`…`) with a hover tooltip.
+  `OverflowChip` (`ΓÇª`) with a hover tooltip.
 
-- **AdcOverloadBadge** — stacked `ADCx` / `OVERLOAD` two-row badge
+- **AdcOverloadBadge** ΓÇö stacked `ADCx` / `OVERLOAD` two-row badge
   living between PA-OK and TX. Yellow on any ADC level > 0, red on
   any > 3 (Thetis severity rules), 2 s auto-hide.
 
@@ -5023,25 +5095,25 @@ and the chrome layer that surrounds it.
   switch between system-wide CPU usage and this-process-only.
   Mirrors Thetis's `m_bShowSystemCPUUsage`. Persisted as
   `CpuShowSystem` (defaults to System). 1 s tick rate, 0.8 / 0.2
-  smoothing, integer percent display — all matching Thetis.
+  smoothing, integer percent display ΓÇö all matching Thetis.
 
 - **Min-filtered RTT.** The title-bar RTT readout now uses the
   2nd-smallest of a rolling 10-sample window instead of the mean.
   The previous mean-based smoother showed `~half_cadence` on
   sub-millisecond LAN connections (because the radio's status-packet
-  cadence — P1 2.6 ms, P2 100 ms — adds bracket noise to every
+  cadence ΓÇö P1 2.6 ms, P2 100 ms ΓÇö adds bracket noise to every
   measurement) and showed random low values on WAN connections
   (because lucky-aligned samples pulled the mean down). Same min-filter
   technique TCP BBR uses.
 
-### Changed (Phase 3Q — ship defaults aligned to live-radio testing)
+### Changed (Phase 3Q ΓÇö ship defaults aligned to live-radio testing)
 
 - **Spectrum / waterfall ship defaults shifted down 12 dB** to match a
-  typical residential HF noise floor: `DisplayGridMax -36→-48`,
-  `DisplayGridMin -104→-116`, `DisplayWfHighLevel -50→-62`,
-  `DisplayWfLowLevel -110→-122`, `DisplayWfBlackLevel 98→104`.
+  typical residential HF noise floor: `DisplayGridMax -36ΓåÆ-48`,
+  `DisplayGridMin -104ΓåÆ-116`, `DisplayWfHighLevel -50ΓåÆ-62`,
+  `DisplayWfLowLevel -110ΓåÆ-122`, `DisplayWfBlackLevel 98ΓåÆ104`.
   Dynamic range (68 dB grid, 60 dB waterfall) is unchanged. Earlier
-  defaults gave a noisy first-launch impression — band noise jammed
+  defaults gave a noisy first-launch impression ΓÇö band noise jammed
   the bottom of the panadapter and lit up the waterfall floor.
 
 - **Clarity defaults to ON** for fresh installs. Auto-tuning the noise
@@ -5050,20 +5122,20 @@ and the chrome layer that surrounds it.
 
 - **PSU widget removed from status bar and Network Diagnostics dialog.**
   Source-first audit against Thetis [v2.10.3.13] confirmed
-  `supply_volts` (AIN6) is dead data in Thetis —
+  `supply_volts` (AIN6) is dead data in Thetis ΓÇö
   `computeHermesDCVoltage()` exists but has zero callers, and the
   only voltage status indicator (`toolStripStatusLabel_Volts`) reads
-  `_MKIIPAVolts` which is `convertToVolts(getUserADC0)` — i.e. the
+  `_MKIIPAVolts` which is `convertToVolts(getUserADC0)` ΓÇö i.e. the
   PA drain voltage on AIN3. The PA volt label is now the sole supply
   indicator on MkII-class boards (Saturn / G2 / 8000D / 7000DLE /
   OrionMkII / Anvelina Pro 3), matching Thetis behaviour.
 
-### Fixed (Phase 3Q — bench-caught bugs)
+### Fixed (Phase 3Q ΓÇö bench-caught bugs)
 
 - **PA voltage formula correction.** `convertMkiiPaVolts` now uses
   5.0 V ADC reference and `(22+1)/1.1` divider per Thetis
   `convertToVolts` (`console.cs:24886-24892` [v2.10.3.13]). Prior
-  formula used 3.3 V × 25.5 — wrong on both axes; the combined error
+  formula used 3.3 V ├ù 25.5 ΓÇö wrong on both axes; the combined error
   was a 0.805 scaling factor (13.8 V actual displayed as 11.0 V).
   Verified live on ANAN-G2: now reads 13.3 V.
 
@@ -5073,11 +5145,11 @@ and the chrome layer that surrounds it.
   `RadioConnection::txByteRate / rxByteRate` API doc strengthened
   to flag the misleading "ByteRate" name (returns Mbps).
 
-- **Glyph encoding sweep.** Continuation of the v0.2.3 ebe9030 fix —
-  on the macOS compile path, `\xe2\x96…` byte-escape strings inside
+- **Glyph encoding sweep.** Continuation of the v0.2.3 ebe9030 fix ΓÇö
+  on the macOS compile path, `\xe2\x96ΓÇª` byte-escape strings inside
   `QString::asprintf` and `QStringLiteral` get misinterpreted as
   Latin-1 codepoints. Switched to `QChar(0x25B2)` / `QChar(0x25BC)` /
-  `QChar(0x2014)` for: TitleBar painted Mbps `▲ ▼` glyphs, RTT
+  `QChar(0x2014)` for: TitleBar painted Mbps `Γû▓ Γû╝` glyphs, RTT
   em-dash placeholder, RadioModel connection tooltip, and four
   em-dash sites in `AntennaAlexAlex2Tab`.
 
@@ -5088,14 +5160,14 @@ and the chrome layer that surrounds it.
   values, not the stale `-50 / -110 / 98 / -36` from earlier work.
 
 - **Network Diagnostics honesty.** Jitter / packet loss / packet gap
-  rows previously showed hardcoded `0 ms` / `0.0%` / `—` placeholders
+  rows previously showed hardcoded `0 ms` / `0.0%` / `ΓÇö` placeholders
   that read as "perfect network" rather than "not measured". All
   three now show em-dash with a "Not yet measured" tooltip until
   proper protocol-level instrumentation lands.
 
-### Added (Phase 3M-3a-ii follow-up — `ucParametricEq` Qt6 port)
+### Added (Phase 3M-3a-ii follow-up ΓÇö `ucParametricEq` Qt6 port)
 
-- **`src/gui/widgets/ParametricEqWidget`** (NEW, ~3160 LOC h+cpp) — full
+- **`src/gui/widgets/ParametricEqWidget`** (NEW, ~3160 LOC h+cpp) ΓÇö full
   Qt6 port of Thetis's `ucParametricEq.cs` (Richard Samphire MW0LGE,
   3396 LOC C# WinForms control). Five-batch port: skeleton + EqPoint /
   EqJsonState classes (B1), axis math + ordering + reset (B2),
@@ -5105,23 +5177,23 @@ and the chrome layer that surrounds it.
   inline; GPLv2 + Samphire dual-license header preserved byte-for-byte.
   47 named test slots across 5 test files (4 + 10 + 7 + 10 + 16).
 
-- **`src/core/ParaEqEnvelope`** (NEW, ~330 LOC h+cpp) — gzip + base64url
+- **`src/core/ParaEqEnvelope`** (NEW, ~330 LOC h+cpp) ΓÇö gzip + base64url
   envelope helper mirroring Thetis `Common.cs Compress_gzip` /
   `Decompress_gzip [v2.10.3.13]`. Byte-identical encode output with
   Thetis (verified via Python-fixture decode test). 9 test slots.
 
-- **`src/models/TransmitModel`** — new `txEqParaEqData` field (mirror of
+- **`src/models/TransmitModel`** ΓÇö new `txEqParaEqData` field (mirror of
   existing `cfcParaEqData` pattern), with getter / setter / signal.
 
-- **`src/core/MicProfileManager`** — new `TXParaEQData` bundle key
-  wired into capture + apply paths (50 → 51 keys; 91 → 92 total bundle
+- **`src/core/MicProfileManager`** ΓÇö new `TXParaEQData` bundle key
+  wired into capture + apply paths (50 ΓåÆ 51 keys; 91 ΓåÆ 92 total bundle
   keys). 8 test slots in `tst_mic_profile_manager_para_eq_round_trip`.
 
-- **`src/core/TxChannel::getCfcDisplayCompression`** (NEW) — WDSP
+- **`src/core/TxChannel::getCfcDisplayCompression`** (NEW) ΓÇö WDSP
   wrapper for live CFC compression display data, used by `TxCfcDialog`'s
   50 ms bar-chart timer. 6 test slots.
 
-- **`src/gui/applets/TxCfcDialog`** — full Thetis-verbatim rewrite.
+- **`src/gui/applets/TxCfcDialog`** ΓÇö full Thetis-verbatim rewrite.
   Drops the spartan profile combo (TxApplet hosts profile management).
   Embeds two cross-synced `ParametricEqWidget` instances (compression
   + post-EQ curves) with 50 ms live bar chart, 5/10/18-band radios,
@@ -5129,20 +5201,20 @@ and the chrome layer that surrounds it.
   Update` / `Log scale`), two reset buttons, OG CFC Guide LinkLabel.
   Hide-on-close. 21 test slots (was 12).
 
-- **`src/gui/applets/TxEqDialog`** — adds parametric panel behind
+- **`src/gui/applets/TxEqDialog`** ΓÇö adds parametric panel behind
   `Legacy EQ` toggle (persists via AppSettings
   `TxEqDialog/UsingLegacyEQ`). Drops profile combo. Fixes legacy
   band-column slider/spinbox/header styling regression with
   `Style::sliderVStyle()` / `kSpinBoxStyle` / `kTextPrimary`. 11 test
   slots.
 
-- **`CMakeLists`** — adds `find_package(ZLIB REQUIRED)` + `ZLIB::ZLIB`
+- **`CMakeLists`** ΓÇö adds `find_package(ZLIB REQUIRED)` + `ZLIB::ZLIB`
   link.
 
 - **Bench feedback (in-branch fixes before PR open):** dialog-level QSS
   block added to both `TxCfcDialog` and `TxEqDialog` constructors so the
   default Qt6 widgets (spinboxes / combos / radios / checkboxes /
-  group-boxes / labels / buttons) pick up the project dark theme — the
+  group-boxes / labels / buttons) pick up the project dark theme ΓÇö the
   rewrites had been inheriting the system Qt6 default style and rendered
   dark-on-dark. `TxEqDialog`'s parametric Reset button was a no-op
   because it called `setBandCount(currentCount)` which early-returns at
@@ -5162,7 +5234,7 @@ and the chrome layer that surrounds it.
   Verification matrix at
   [`docs/architecture/phase3m-3a-ii-followup-parametriceq-verification/README.md`](docs/architecture/phase3m-3a-ii-followup-parametriceq-verification/README.md).
 
-### Fixed (hermes-filter-debug — HL2 N2ADR + S-ATT bench bugs)
+### Fixed (hermes-filter-debug ΓÇö HL2 N2ADR + S-ATT bench bugs)
 
 Two HL2 bugs JJ caught while running on a Hermes Lite 2 the day after
 the 3Q chrome layer landed. Both were silent (no warnings, no logs);
@@ -5182,48 +5254,48 @@ through mi0bot to settle.
   (mi0bot `setup.cs:16085-16086 [v2.10.3.13-beta2]`) end-to-end on
   every connect; legacy `0..31` boards unaffected.
 
-- **N2ADR Filter board enable lost on app restart — and the Setup
+- **N2ADR Filter board enable lost on app restart ΓÇö and the Setup
   tab actively destroyed the persisted state.** Write side
   (`Hl2IoBoardTab::onN2adrToggled`) wrote to global
   `"hl2IoBoard/n2adrFilter"`; `HardwarePage::restoreSettings` read
   per-MAC `hardware/<mac>/hl2IoBoard/n2adrFilter`. Per-MAC was always
   empty, so restore defaulted `checked = false`, then unconditionally
-  fired `onN2adrToggled(false)` — wiping the global key AND the
-  OcMatrix every time the user opened Setup → HL2 I/O. Fix routes
-  the write through `settingChanged()` → `HardwarePage::wire()` →
+  fired `onN2adrToggled(false)` ΓÇö wiping the global key AND the
+  OcMatrix every time the user opened Setup ΓåÆ HL2 I/O. Fix routes
+  the write through `settingChanged()` ΓåÆ `HardwarePage::wire()` ΓåÆ
   `setHardwareValue(mac, ...)` (the path every other Hardware sub-tab
   uses). `RadioModel::connectToRadio` reads per-MAC.
   `restoreSettings` is no-op when the key is absent (a missing key
-  means "no explicit user intent yet" — leave the matrix alone).
+  means "no explicit user intent yet" ΓÇö leave the matrix alone).
   One-shot migration `AppSettings::migrateLegacyN2adrFilter`
   (called from `main.cpp`) copies any pre-existing global value
   into `hardware/<mac>/...` for every saved HL2, then deletes the
   global; non-HL2 saved radios are skipped (`chkHERCULES` on a
-  non-HERMESLITE radio is Apollo, not N2ADR — mi0bot
+  non-HERMESLITE radio is Apollo, not N2ADR ΓÇö mi0bot
   `setup.cs:14369-14412 [@c26a8a4]`).
 
   **Why per-MAC and not mirror upstream global:** mi0bot's effective
   per-radio semantic comes from per-DB-file scoping
   (`database.cs:64 [@c26a8a4]`); multi-radio Thetis users swap files
   via `ImportDatabase` (`database.cs:11237 [@c26a8a4]`). NereusSDR
-  achieves the same property via MAC scoping in one settings file —
+  achieves the same property via MAC scoping in one settings file ΓÇö
   matches every other HL2 setting (OcMatrix, HL2 Options, Alex,
   calibration).
 
   22 new unit tests added: persistence round-trip + multi-MAC
   isolation + 5 migration cases + behavioural regression guard for
   the matrix-wipe-on-Setup-open scenario + controller signed range
-  + RxApplet caps→spinbox propagation. **Codex review caught two
-  follow-ups (PR #160) addressed in-branch: P1 — preserve the
+  + RxApplet capsΓåÆspinbox propagation. **Codex review caught two
+  follow-ups (PR #160) addressed in-branch: P1 ΓÇö preserve the
   legacy global key when no HL2 saved radios exist yet so a future
-  migration run can still pick it up; P2 — reset the N2ADR checkbox
+  migration run can still pick it up; P2 ΓÇö reset the N2ADR checkbox
   to false on missing-key restore so a re-used `Hl2IoBoardTab`
   instance doesn't show stale state from the previously selected
   radio.**
 
-### Added (Phase 3M-3a-ii — TX Dynamics: CFC + CPDR + CESSB + Phase Rotator)
+### Added (Phase 3M-3a-ii ΓÇö TX Dynamics: CFC + CPDR + CESSB + Phase Rotator)
 
-- **CFC (Continuous Frequency Compressor) — 10-band freq compander.** New
+- **CFC (Continuous Frequency Compressor) ΓÇö 10-band freq compander.** New
   `TxChannel` wrappers expose the WDSP CFC stage (`SetTXACFCOMPRun`,
   `Position`, `profile`, `Precomp`, `PeqRun`, `PrePeq`). The
   `cfcomp.c` source under `third_party/wdsp/` was surgically re-synced to
@@ -5234,33 +5306,33 @@ through mi0bot to settle.
   full attribution chain logged in `docs/attribution/WDSP-PROVENANCE.md` and
   `docs/attribution/REMEDIATION-LOG.md`.
 
-- **CPDR (Compressor) — global enable + level dB.** TxChannel wrappers for
+- **CPDR (Compressor) ΓÇö global enable + level dB.** TxChannel wrappers for
   `SetTXACompressorRun` / `SetTXACompressorGain`; level slider on
-  PhoneCwApplet now maps `0..2` step → `0..20 dB` linear and drives the same
+  PhoneCwApplet now maps `0..2` step ΓåÆ `0..20 dB` linear and drives the same
   `cpdrLevelDb` model property used by the new dialog and Setup page.
 
-- **CESSB (Controlled-Envelope SSB) — overshoot envelope shaping.** TxChannel
+- **CESSB (Controlled-Envelope SSB) ΓÇö overshoot envelope shaping.** TxChannel
   wrapper for `SetTXAosctrlRun`. Gating preserved: CESSB requires CPDR
   (`TXASetupBPFilters: bp2.run = compressor.run && osctrl.run`).
 
-- **Phase Rotator (`phrot`).** Folded in from 3M-3a-i deferral — TxChannel
+- **Phase Rotator (`phrot`).** Folded in from 3M-3a-i deferral ΓÇö TxChannel
   wrappers for `SetTXAPhaseRotCorner` / `Nstages` / `Reverse`, fully
   controllable from the new CFC setup page.
 
-- **TransmitModel — 15 new properties.** `phaseRotatorEnabled/Reverse/FreqHz/Stages`,
+- **TransmitModel ΓÇö 15 new properties.** `phaseRotatorEnabled/Reverse/FreqHz/Stages`,
   `cfcEnabled/PostEqEnabled/PrecompDb/PostEqGainDb`, `cfcEqFreq[10]` /
   `cfcCompression[10]` / `cfcPostEqBandGain[10]`, opaque `cfcParaEqData` blob
   (for the future ParametricEq widget round-trip), global `cpdrOn`,
   `cpdrLevelDb`, `cessbOn`. All wired through `RadioModel::connectToRadio`
   with `pushTxProcessingChain` resync on connect / profile activation.
 
-- **MicProfileManager — bundles +41 keys (was 50 → 91).** 19 of 21 factory
+- **MicProfileManager ΓÇö bundles +41 keys (was 50 ΓåÆ 91).** 19 of 21 factory
   profiles ported byte-for-byte from `database.cs:9282-9418 [v2.10.3.13]`
   with **155 verbatim overrides** (incl. AM 10k's unique `PhRotStages=9`
   override at `database.cs:9314`). Live capture/apply paths handle the new
   keys so [Save] in `TxCfcDialog` round-trips.
 
-- **CfcSetupPage rewrite.** Setup → Transmit → CFC now exposes Phase Rotator
+- **CfcSetupPage rewrite.** Setup ΓåÆ Transmit ΓåÆ CFC now exposes Phase Rotator
   group (Enable / Reverse / Corner / Stages), CFC group (Enable / Post-EQ /
   Precomp / Post-EQ Gain / Open Dialog button), and CESSB group
   (Enable / status text). The "Open Dialog" button raises `TxCfcDialog`
@@ -5268,8 +5340,8 @@ through mi0bot to settle.
   `MainWindow::wireSetupDialog()`.
 
 - **TxCfcDialog (modeless).** Profile combo + Save / SaveAs / Delete / Reset
-  + Precomp / PostEQ-Gain global spinboxes + 10×3 per-band F / COMP / POST-EQ
-  spinbox grid. Landed scalar-complete but visually spartan — full
+  + Precomp / PostEQ-Gain global spinboxes + 10├ù3 per-band F / COMP / POST-EQ
+  spinbox grid. Landed scalar-complete but visually spartan ΓÇö full
   Thetis-faithful `ucParametricEq` widget port (3396-line C# WinForms
   UserControl, used by both CFC and EQ dialogs in Thetis) is queued as a
   separate sub-PR. Design hand-off doc:
@@ -5278,7 +5350,7 @@ through mi0bot to settle.
 - **PhoneCwApplet PROC integration.** PROC button/slider now drives `cpdrOn`
   and `cpdrLevelDb`; numeric "X dB" label replaces the old NOR/DX/DX+ tick
   marks; NyiOverlay dropped. Duplicate `[PROC]` button on TxApplet (added
-  during Batch 6 prep) was removed after JJ caught the redundancy — surfaced
+  during Batch 6 prep) was removed after JJ caught the redundancy ΓÇö surfaced
   the feedback memory `feedback_survey_before_adding_controls.md` to keep
   future GUI batches from blindly adding controls without surveying.
 
@@ -5292,16 +5364,16 @@ through mi0bot to settle.
   `docs/architecture/phase3m-0-verification/README.md`.
 
 - **Pre-emphasis** was de-scoped from this sub-PR to 3M-3b (FM-mode work) per
-  master design §7.2 ("run as written").
+  master design ┬º7.2 ("run as written").
 
-### Added (Phase 3G RX Epic Sub-epic E — Waterfall rewind / scrollback)
+### Added (Phase 3G RX Epic Sub-epic E ΓÇö Waterfall rewind / scrollback)
 
 - **Waterfall rewind / scrollback.** Drag up on the right-edge time-scale
   strip to pause the waterfall and scroll backward through up to ~8 minutes
-  of history at default refresh, or 20+ minutes at any period ≥ 73 ms. A
+  of history at default refresh, or 20+ minutes at any period ΓëÑ 73 ms. A
   bright-red "LIVE" button appears when paused; one click returns to
   real-time. Tick labels switch from elapsed seconds (live) to absolute
-  UTC timestamps (paused). Configurable depth via Setup → Display →
+  UTC timestamps (paused). Configurable depth via Setup ΓåÆ Display ΓåÆ
   Waterfall (60 s / 5 min / 15 min / 20 min, default 20 min, persisted as
   `DisplayWaterfallHistoryMs`).
 
@@ -5314,17 +5386,17 @@ through mi0bot to settle.
   refresh rates) is deferred to Phase 3M (Recording).
 
   Diverges from upstream by clearing history on band/zoom largeShift,
-  keeping the rewind window coherent with the current band — see
+  keeping the rewind window coherent with the current band ΓÇö see
   [`docs/architecture/phase3g-rx-epic-e-waterfall-scrollback-plan.md`](docs/architecture/phase3g-rx-epic-e-waterfall-scrollback-plan.md)
-  §authoring-time #3.
+  ┬ºauthoring-time #3.
 
   Closes the last item in the Phase 3G RX Experience Epic.
 
-## [0.3.0] — TBD
+## [0.3.0] ΓÇö TBD
 
 This release delivers the **Thetis Display + DSP Parity Audit** (the v0.3.0
 epic): every display control that existed in Thetis but was missing from
-NereusSDR's Setup → Display pages is now wired, two entirely new setup pages
+NereusSDR's Setup ΓåÆ Display pages is now wired, two entirely new setup pages
 are added (Spectrum Peaks and Multimeter), and the **WDSP channel rebuild
 infrastructure** lands as the engine that makes sample-rate and active-RX-count
 changes apply live without a disconnect/reconnect cycle. The DSP Options page
@@ -5333,7 +5405,7 @@ workflow. Totals: ~37 new source files, ~35 new test executables.
 
 ### Added
 
-**Setup → Display → Spectrum Peaks (new page)**
+**Setup ΓåÆ Display ΓåÆ Spectrum Peaks (new page)**
 - Active Peak Hold per-bin decay trace (5 controls): per-bin maximum tracking
   with configurable hold time + decay rate, optional fill, optional TX-state
   gating. Ported from Thetis `display.cs` `m_bActivePeakHold` /
@@ -5342,14 +5414,14 @@ workflow. Totals: ~37 new source files, ~35 new test executables.
   overlay on spectrum; defaults match Thetis `display.cs:8434-8435`
   (OrangeRed blob, Chartreuse text).
 
-**Setup → Display → Multimeter (new page, folded from Thetis Display→General)**
+**Setup ΓåÆ Display ΓåÆ Multimeter (new page, folded from Thetis DisplayΓåÆGeneral)**
 - 8 multimeter polling/display globals: delay, peak hold time, text hold time,
   average window, digital delay, show decimal, and signal history enable +
   duration.
-- S / dBm / µV unit selector with full fan-out across all MeterItem subclasses
+- S / dBm / ┬╡V unit selector with full fan-out across all MeterItem subclasses
   that display signal levels.
 
-**Setup → Display → Spectrum Defaults — new controls**
+**Setup ΓåÆ Display ΓåÆ Spectrum Defaults ΓÇö new controls**
 - New "Spectrum Overlays" group: ShowMHzOnCursor, ShowBinWidth,
   ShowNoiseFloor + position, DispNormalize, ShowPeakValueOverlay + position +
   delay + color.
@@ -5358,21 +5430,21 @@ workflow. Totals: ~37 new source files, ~35 new test executables.
 - Detector and Averaging Method split into separate combos (previously a single
   combined averaging-mode combo; matches Thetis layout).
 
-**Setup → Display → Waterfall Defaults — new controls**
+**Setup ΓåÆ Display ΓåÆ Waterfall Defaults ΓÇö new controls**
 - NF-AGC group: auto-tracks waterfall low/high thresholds to the live noise
   floor estimate so the waterfall stays calibrated as band conditions change.
 - Stop-on-TX: pauses waterfall scrolling during transmit.
 - Calculated-Delay readout: live millisecond estimate derived from FFT size /
   decimation / sample rate.
-- Copy spectrum min/max → waterfall thresholds button (and reverse direction).
-- Reverse Waterfall Scroll (W5) removed — see "Removed" below.
+- Copy spectrum min/max ΓåÆ waterfall thresholds button (and reverse direction).
+- Reverse Waterfall Scroll (W5) removed ΓÇö see "Removed" below.
 
-**Setup → Display → Grid & Scales — new controls**
+**Setup ΓåÆ Display ΓåÆ Grid & Scales ΓÇö new controls**
 - Noise-floor-aware grid: AdjustGridMinToNoiseFloor + offset + maintain-delta
   flag; auto-tracks grid min to live noise-floor estimate so the S-0 line stays
   at the noise floor as conditions change.
 
-**Setup → DSP → Options (new page)**
+**Setup ΓåÆ DSP ΓåÆ Options (new page)**
 - 18 controls ported from Thetis `setup.cs` DSP Options tab:
   per-mode (Phone / CW / Dig / FM) buffer-size combos, filter-size combos,
   and filter-type combos (LowLatency vs LinearPhase).
@@ -5386,10 +5458,10 @@ workflow. Totals: ~37 new source files, ~35 new test executables.
 - 3 warning icons driven by Thetis validity rules (buffer/filter size
   combinations that WDSP rejects).
 
-**WDSP channel rebuild infrastructure (Phase 1 — enables live-apply features)**
+**WDSP channel rebuild infrastructure (Phase 1 ΓÇö enables live-apply features)**
 - `RxChannel::rebuild()` and `TxChannel::rebuild()`: capture all DSP state,
   destroy the WDSP channel, recreate it with new `ChannelConfig` parameters,
-  and reapply the captured state — all without audio dropout on other channels.
+  and reapply the captured state ΓÇö all without audio dropout on other channels.
 - `WdspEngine::rebuildRxChannel()` / `rebuildTxChannel()`: engine-level
   orchestration that holds the audio lock, calls rebuild, and resumes.
 - Sample-rate live-apply: 48k / 96k / 192k / 384k can now switch while a
@@ -5403,15 +5475,15 @@ workflow. Totals: ~37 new source files, ~35 new test executables.
 **Per-band noise-floor priming (NereusSDR-original)**
 - Stores the last-seen noise-floor estimate per band in AppSettings; primes
   the `NoiseFloorEstimator` when the user changes band. Eliminates the visual
-  cold-start jump where the waterfall would appear fully white for 1–2 seconds
+  cold-start jump where the waterfall would appear fully white for 1ΓÇô2 seconds
   after a band change.
 
-**Relocations from Thetis Display→General (housekeeping)**
-- ANAN-8000DLE PA volts/amps toggle moved to Setup → Hardware → Radio Info tab
+**Relocations from Thetis DisplayΓåÆGeneral (housekeeping)**
+- ANAN-8000DLE PA volts/amps toggle moved to Setup ΓåÆ Hardware ΓåÆ Radio Info tab
   (capability-gated; only visible on ANAN-8000DLE SKUs).
-- CPU meter rate spinbox moved to Setup → General → Options.
-- "Small filter display on VFOs" moved to Setup → Appearance → Meter Styles.
-- Setup → Diagnostics → Logging page renamed "Logging & Performance"; new
+- CPU meter rate spinbox moved to Setup ΓåÆ General ΓåÆ Options.
+- "Small filter display on VFOs" moved to Setup ΓåÆ Appearance ΓåÆ Meter Styles.
+- Setup ΓåÆ Diagnostics ΓåÆ Logging page renamed "Logging & Performance"; new
   Performance group adds Spectral Warning LEDs toggle and Purge Buffers button.
 
 ### Changed
@@ -5428,16 +5500,16 @@ workflow. Totals: ~37 new source files, ~35 new test executables.
 On first launch of v0.3.0 the settings schema version is bumped from 2 to 3.
 The following keys are retired and reset to defaults automatically:
 
-- `DisplayAverageMode` → replaced by `DisplayDetectorMode` + `DisplayAveragingMethod`
-- `SpectrumPeakHold` → replaced by the new Active Peak Hold per-bin trace
-  (configure under Setup → Display → Spectrum Peaks)
-- `WaterfallReverseScroll` → removed (see below)
+- `DisplayAverageMode` ΓåÆ replaced by `DisplayDetectorMode` + `DisplayAveragingMethod`
+- `SpectrumPeakHold` ΓåÆ replaced by the new Active Peak Hold per-bin trace
+  (configure under Setup ΓåÆ Display ΓåÆ Spectrum Peaks)
+- `WaterfallReverseScroll` ΓåÆ removed (see below)
 
-No manual action required. Reconfigure your preferences under Setup → Display.
+No manual action required. Reconfigure your preferences under Setup ΓåÆ Display.
 
 ### Removed
 
-- **Reverse Waterfall Scroll (W5)** — removed after a source-first audit
+- **Reverse Waterfall Scroll (W5)** ΓÇö removed after a source-first audit
   found the Thetis feature is controlled by a single `chkWaveformReverseScroll`
   checkbox with no meaningful user base on NereusSDR (no persisted settings
   observed in the field). Can be reintroduced if users request it.
@@ -5447,7 +5519,7 @@ No manual action required. Reconfigure your preferences under Setup → Display.
 This release rounds out the **Phase 3G RX experience epic** (AetherSDR-style
 dBm scale strip, full Thetis Noise Blanker family port, cross-platform
 7-filter Noise Reduction stack), brings **Alex antenna integration** to
-feature-complete (3P-I-a + 3P-I-b — full `Alex.cs:310-413` composition,
+feature-complete (3P-I-a + 3P-I-b ΓÇö full `Alex.cs:310-413` composition,
 RX-only antennas with SKU-driven labels, P1 bank0 / P2 Alex0 wire-locked),
 and adds a **Linux PipeWire-native audio bridge** that supersedes the 0.2.2
 pactl/PulseAudio fallback on PipeWire systems. v0.2.3 also addresses three
@@ -5455,27 +5527,27 @@ ANAN-G2 bench bugs caught after 0.2.2 shipped (P2 first-packet HPF/LPF
 mismatch, band-crossing antenna-label desync, AlexController per-band
 persistence).
 
-### Added (Phase 3G RX Epic Sub-epic A — dBm scale strip)
+### Added (Phase 3G RX Epic Sub-epic A ΓÇö dBm scale strip)
 - New AetherSDR-style **dBm scale strip** rendered on the right edge of the
   spectrum widget. Wheel inside the strip zooms the dynamic range live;
   arrow clicks at top/bottom nudge the floor or ceiling and persist back to
   `PanadapterModel`. Hover shows a cursor crosshair with the dBm value at
   the pointer. The strip honors the calibration offset, so on-screen labels
   reflect the actual signal level the user reads, not raw FFT bins. New
-  `DisplayDbmScaleVisible` toggle in Setup → Display lets users hide the
+  `DisplayDbmScaleVisible` toggle in Setup ΓåÆ Display lets users hide the
   strip entirely. 17-row manual verification matrix at
   `docs/architecture/phase3g-rx-epic-a-verification.md`.
 - Pure dBm-strip geometry helpers split out of the renderer with their own
   unit tests so layout changes are caught at build time.
 
-### Added (Phase 3G RX Epic Sub-epic B — Noise Blanker family)
+### Added (Phase 3G RX Epic Sub-epic B ΓÇö Noise Blanker family)
 - Full port of Thetis's three-filter NB stack: **NB** (`nob.c`, Whitney),
   **NB2** (`nobII.c`, second-gen), and **SNB** (`snb.c`, spectral). New
   `NbFamily` wrapper on `RxChannel` owns the WDSP create/destroy lifecycle
-  and tuning. The VFO Flag gets a cycling NB button (`Off → NB → NB2 → Off`)
+  and tuning. The VFO Flag gets a cycling NB button (`Off ΓåÆ NB ΓåÆ NB2 ΓåÆ Off`)
   mirroring Thetis `chkNB` tri-state (`console.cs:43513-43560 [v2.10.3.13]`).
 - RxApplet gains Threshold (0-100) + Lag (0-20 ms) sliders, scaled to match
-  `setup.cs:8572, 16236 [v2.10.3.13]`. Setup → DSP → NB/SNB page is now
+  `setup.cs:8572, 16236 [v2.10.3.13]`. Setup ΓåÆ DSP ΓåÆ NB/SNB page is now
   interactive (previously greyed) and wires global defaults via AppSettings.
 - `NbMode` + full `NbTuning` struct persist per-slice-per-band under
   `Slice<N>/Band<key>/Nb{Mode,Threshold,TauMs,LeadMs,LagMs}`; `SnbEnabled`
@@ -5486,15 +5558,15 @@ persistence).
   `tst_rxchannel_nb2_polish` cover mode cycling, default parity, and
   per-band round-trip.
 
-### Added (Phase 3G RX Epic Sub-epic C-1 — 7-filter NR stack)
+### Added (Phase 3G RX Epic Sub-epic C-1 ΓÇö 7-filter NR stack)
 - Full noise-reduction stack on the VFO flag DSP grid: **NR1** (ANR, WDSP),
   **NR2** (EMNR including post2 cascade), **NR3** (RNNR/rnnoise with
   user-loadable .bin models), **NR4** (SBNR/libspecbleach), **DFNR**
-  (DeepFilterNet3 — cross-platform neural NR), **MNR** (Apple Accelerate
-  MMSE-Wiener — macOS-only native), and **ANF**. BNR (NVIDIA Broadcast) is
+  (DeepFilterNet3 ΓÇö cross-platform neural NR), **MNR** (Apple Accelerate
+  MMSE-Wiener ΓÇö macOS-only native), and **ANF**. BNR (NVIDIA Broadcast) is
   intentionally deferred (gRPC/NIM transport out of scope; tracked for
   follow-up).
-- Setup → DSP → NR/ANF page with sub-tabs for NR1, NR2, NR3, NR4, DFNR,
+- Setup ΓåÆ DSP ΓåÆ NR/ANF page with sub-tabs for NR1, NR2, NR3, NR4, DFNR,
   MNR, and ANF. NR1-NR4 sub-tabs mirror the Thetis `setup.designer.cs`
   layout byte-for-byte. The MNR sub-tab gains all 6 tuning knobs (Strength /
   Aggressiveness / Floor / Alpha / Bias / Gsmooth) with factory-default
@@ -5502,7 +5574,7 @@ persistence).
   (AttenLimit 100 dB, PostFilterBeta 0).
 - Right-clicking any NR button on the VFO flag opens a `DspParamPopup` (port
   of AetherSDR's pattern) with 3-6 quick-control sliders plus a "More
-  Settings…" entry point that deep-links into the matching Setup sub-tab.
+  SettingsΓÇª" entry point that deep-links into the matching Setup sub-tab.
 - Per-slice NR independence via `SliceModel::setActiveNr` mutual exclusion
   (only one of NR1/NR2/NR3/NR4/DFNR/MNR active per slice at a time; ANF is
   independent and can stack).
@@ -5511,7 +5583,7 @@ persistence).
   dual-license) into `third_party/wdsp/src/`.
 - Bundled `Default_large.bin` (3.4 MB) and `Default_small.bin` (1.5 MB)
   rnnoise models plus `DeepFilterNet3_onnx.tar.gz` (7.6 MB) into every
-  release artifact (Linux AppImage × 2 archs / macOS DMG / Windows ZIP +
+  release artifact (Linux AppImage ├ù 2 archs / macOS DMG / Windows ZIP +
   NSIS).
 - New `ModelPaths` helper (`src/core/ModelPaths.{h,cpp}`) resolves rnnoise
   + DFNR model paths per platform install layout (Resources/ on macOS,
@@ -5520,12 +5592,12 @@ persistence).
   DeepFilterNet3 Rust libdf for local development. CI workflows install
   Rust + invoke the appropriate script before `cmake -B build` so release
   artifacts always carry the runtime library.
-- The 4×2 DSP toggle grid on the VFO Flag was rewritten as a 3×4 grid that
+- The 4├ù2 DSP toggle grid on the VFO Flag was rewritten as a 3├ù4 grid that
   mirrors AetherSDR's pattern exactly: NR mutex (NR1-4 + DFNR + MNR
   alternating off the same row) + NB mutex + ANF/SNB independent toggles.
-  Buttons are 63×26 and fully fill the flag width.
+  Buttons are 63├ù26 and fully fill the flag width.
 
-### Added (Phase 3G RX Epic — band-button auto-mode, #118)
+### Added (Phase 3G RX Epic ΓÇö band-button auto-mode, #118)
 - New `RadioModel::onBandButtonClicked` handler funnels every band-button
   entry point (VFO Flag, RxApplet bands row, container `BandButtonItem`,
   spectrum overlay Band flyout) through one routing path. Closes #118.
@@ -5536,7 +5608,7 @@ persistence).
   back the seed-vs-restore decision and round-trip with case-sensitivity
   pinning tests.
 
-### Added (Phase 3P-I-a — Alex antenna integration core, #116)
+### Added (Phase 3P-I-a ΓÇö Alex antenna integration core, #116)
 - `AlexController`'s per-band antenna state now reaches the radio via
   `RadioConnection::setAntennaRouting`. Three triggers fire the pump:
   `AlexController::antennaChanged`, `PanadapterModel::bandChanged`, and
@@ -5577,11 +5649,11 @@ persistence).
   plus expanded byte-lock cases on `tst_p1_codec_standard` and
   `tst_p2_codec_orionmkii`.
 
-### Added (Phase 3P-I-b — RX-only antennas + SKU labels + XVTR, #117)
-- New `SkuUiProfile` (`src/core/SkuUiProfile.{h,cpp}`) — per-`HPSDRModel`
+### Added (Phase 3P-I-b ΓÇö RX-only antennas + SKU labels + XVTR, #117)
+- New `SkuUiProfile` (`src/core/SkuUiProfile.{h,cpp}`) ΓÇö per-`HPSDRModel`
   UI overlay describing RX-only labels + checkbox visibility. 14-case
-  switch ports Thetis `setup.cs:19832-20375` exactly: Hermes/ANAN10 →
-  "RX1/RX2/XVTR", ANAN100-class → "EXT2/EXT1/XVTR", 7000D/G2/etc. →
+  switch ports Thetis `setup.cs:19832-20375` exactly: Hermes/ANAN10 ΓåÆ
+  "RX1/RX2/XVTR", ANAN100-class ΓåÆ "EXT2/EXT1/XVTR", 7000D/G2/etc. ΓåÆ
   "BYPS/EXT1/XVTR". Pure UI overlay; doesn't touch the wire.
 - `AlexController` gains 6 flags (`rxOutOnTx` / `ext1OutOnTx` /
   `ext2OutOnTx` mutual-exclusion trio + `rxOutOverride` +
@@ -5592,7 +5664,7 @@ persistence).
   byte-locked against Thetis `networkproto1.c:453-468` +
   `netInterface.c:479-481`. Both `P1CodecStandard` and `P1CodecHl2` (which
   has its own bank0, not inherited) updated.
-- P2 Alex0 bits **8-11** (not 27-30 as the original plan said — bit 27 is
+- P2 Alex0 bits **8-11** (not 27-30 as the original plan said ΓÇö bit 27 is
   `_TR_Relay`; corrected against authoritative Thetis `network.h:263-307`)
   encode rxOnlyAnt (bits 8/9/10 for XVTR_Rx_In / Rx_2_In / Rx_1_In) and
   rxOut (bit 11 = K36 RL17 RX-Bypass-Out relay).
@@ -5602,48 +5674,48 @@ persistence).
   branch with Ext1/Ext2OnTx mapping, xvtrActive gating (derived from
   `band == Band::XVTR`), rx_out_override clamp. 6 new signal triggers
   wire flag changes to reapply composition.
-- Setup → Antenna Control tab gains 5 new TX-bypass checkboxes (RX
+- Setup ΓåÆ Antenna Control tab gains 5 new TX-bypass checkboxes (RX
   Bypass on TX, Ext 1 on TX, Ext 2 on TX, Disable RX Bypass relay,
   Use TX antenna for RX). SKU-driven visibility + per-SKU Ext2-on-TX
   tooltip variants. RX-only column sub-headers retargeted per SKU.
-- Setup → Antenna → Alex-2 Filters sub-tab now gates on `caps.hasAlex2`
+- Setup ΓåÆ Antenna ΓåÆ Alex-2 Filters sub-tab now gates on `caps.hasAlex2`
   (replaces the 3P-F hardcoded board check + hides the tab outright on
   non-BPF2 boards instead of leaving it gray).
 - The VFO Flag gains an optional grey **BYPS** 3rd button between blue RX
   and red TX antenna buttons, double-gated on `caps.hasRxBypassRelay &&
   SkuUiProfile.hasRxOutOnTx`. Toggles `AlexController::rxOutOnTx` with
   bidirectional sync to the Setup checkbox.
-- `AntennaButtonItem` meter gains `setHpsdrSku(HPSDRModel)` — button
+- `AntennaButtonItem` meter gains `setHpsdrSku(HPSDRModel)` ΓÇö button
   indices 3-5 (Thetis "Aux1/Aux2/XVTR" slots) now show SKU-specific
   labels from `SkuUiProfile.rxOnlyLabels`.
 - 32 new tests across `tst_sku_ui_profile`, `tst_antenna_labels`,
   `tst_alex_controller` (flag mutual-exclusion), the codec byte-lock
   suites, and `tst_antenna_routing_model` integration cases.
-- Verification doc: appended §7 per-SKU matrix (RX-only / XVTR /
-  Ext-on-TX) + §8 authoritative P1 bank0 C3 and P2 Alex0 bit-layout
+- Verification doc: appended ┬º7 per-SKU matrix (RX-only / XVTR /
+  Ext-on-TX) + ┬º8 authoritative P1 bank0 C3 and P2 Alex0 bit-layout
   reference.
 
-### Added (Phase 3O — Linux PipeWire-native audio bridge)
+### Added (Phase 3O ΓÇö Linux PipeWire-native audio bridge)
 - Native PipeWire audio bridge on Linux with live latency telemetry,
   separate sidetone / MON sinks, and per-slice output routing. Falls
   back to pactl / PulseAudio where PipeWire isn't present.
-- New `Setup → Audio → Output` page (Primary, Sidetone, Monitor cards
+- New `Setup ΓåÆ Audio ΓåÆ Output` page (Primary, Sidetone, Monitor cards
   + per-slice routing section). Real PipeWire terminology throughout:
   `quantum`, `node.name`, `media.role`, `xruns`, `process-cb CPU`,
   `stream state` (no cosmetic relabeling).
-- Setup → Audio → VAX page rebuilt: VAX is now a virtual source the
+- Setup ΓåÆ Audio ΓåÆ VAX page rebuilt: VAX is now a virtual source the
   system sees, not a device the user picks. Per-channel Rename + Copy
   node-name buttons.
-- New `AudioBackendStrip` header on every Setup → Audio sub-page —
+- New `AudioBackendStrip` header on every Setup ΓåÆ Audio sub-page ΓÇö
   shows the detected backend (PipeWire / Pactl / None) and Rescan +
   Open-logs buttons.
-- `Help → Diagnose audio backend…` menu item opens the same
+- `Help ΓåÆ Diagnose audio backendΓÇª` menu item opens the same
   detection-state dialog used at first launch when no audio backend
   is detected. The first-launch `VaxLinuxFirstRunDialog` walks the
   user through installing PipeWire / Pactl with copy-pasteable
   package commands.
 - New optional build dependency on Linux: `libpipewire-0.3-dev`
-  ≥ 0.3.50 (auto-detected via `pkg-config`). Without it the build
+  ΓëÑ 0.3.50 (auto-detected via `pkg-config`). Without it the build
   still succeeds and the legacy LinuxPipeBus FIFO path is used.
 - Lock-free SPSC byte ring (`AudioRingSpsc`) for cross-thread audio
   delivery, plus an RAII `PipeWireThreadLoop` wrapper over
@@ -5652,12 +5724,12 @@ persistence).
 - Manual verification matrix:
   `docs/architecture/linux-audio-verification/README.md`.
 
-### Added — UI / theme polish
+### Added ΓÇö UI / theme polish
 - App-wide dark `QPalette` + baseline QSS bootstrap installed at
-  startup so every window — not just the spectrum / VFO chrome —
+  startup so every window ΓÇö not just the spectrum / VFO chrome ΓÇö
   renders against the correct palette on Linux. Fixes the gray-on-gray
   Setup dialog that some Ubuntu users saw on first launch.
-- Setup → DSP → NR/ANF page: spinboxes replaced with sliders per the
+- Setup ΓåÆ DSP ΓåÆ NR/ANF page: spinboxes replaced with sliders per the
   user-facing directive that NR controls should feel continuous.
   DFNR + MNR sliders use the shared `addSliderRow` /
   `addDoubleSliderRow` helpers so all NR sub-tabs render identically.
@@ -5668,7 +5740,7 @@ persistence).
   `./setup-deepfilter.sh` (or `./setup-deepfilter.ps1` on Windows)
   before `cmake -B build`. `ENABLE_DFNR` auto-OFFs if the libdf is
   absent at configure time, so the build still succeeds without Rust
-  — just without DFNR.
+  ΓÇö just without DFNR.
 - `qt6-shadertools-dev` added to the Linux build prerequisites for
   Ubuntu 25.10 (Qt 6.8).
 - CI installs ALSA + JACK + PipeWire dev headers on Linux so
@@ -5692,14 +5764,14 @@ persistence).
   `m_rx[2].frequency == 0`. Caught on ANAN-G2 (Saturn) bench testing
   by KG4VCF.
 - **Band-crossing reapplied the wire antenna but kept the old UI label.**
-  `SliceModel::frequencyChanged` → `applyAlexAntennaForBand` was missing
-  the `refreshAntennasFromAlex` call that the click-driven path had —
+  `SliceModel::frequencyChanged` ΓåÆ `applyAlexAntennaForBand` was missing
+  the `refreshAntennasFromAlex` call that the click-driven path had ΓÇö
   so the relay switched but the VFO Flag / RxApplet buttons showed the
   previous band's antenna. Fixed + regression test
   `band_crossing_refreshes_slice_labels`.
 - **`AlexController` per-band antenna selection didn't persist across
   app restart.** `AlexController::save()` had zero production call
-  sites — only tests invoked it. User would pick ANT2 on 20m, quit,
+  sites ΓÇö only tests invoked it. User would pick ANT2 on 20m, quit,
   relaunch, and see ANT1 again. Hooked `antennaChanged` +
   `blockTxChanged` into the existing `scheduleSettingsSave()` coalescer
   via an `m_alexControllerDirty` flag so the 14-per-band emit burst
@@ -5707,7 +5779,7 @@ persistence).
   `teardownConnection()`.
 - **SpectrumOverlayPanel RX Ant / TX Ant combos in the ANT flyout now
   actually change the antenna.** Previously the combos rendered but
-  had no `currentTextChanged` handler — zombie controls. Wired through
+  had no `currentTextChanged` handler ΓÇö zombie controls. Wired through
   slice 0 via the same pattern as the VAX Ch combo with
   `m_updatingFromModel` echo guard.
 - **Latent 3P-I-a bug: `AlexController::setRxOnlyAnt(band, 0)` was
@@ -5724,7 +5796,7 @@ persistence).
 - **MNR's MMSE prior-SNR computation had a dimensional bug** in the
   post-filter application (caught while wiring the 6-knob tuning
   surface). Fixed in `src/core/MnrFilter.cpp`. Worth flagging upstream
-  to AetherSDR — maintainers may want to backport.
+  to AetherSDR ΓÇö maintainers may want to backport.
 - **`VfoWidget` removed raw `delete` calls** that bypassed Qt parent
   ownership. Closes #113.
 - **AudioEngine fallback now honors the requested `deviceName`** and
@@ -5742,21 +5814,21 @@ persistence).
   running.
 - Restored `//G8NJJ` author tag in the VfoWidget port from
   `setup.cs:6277` and preserved `//G8NJJ //MW0LGE //N1GP //DH1KLM`
-  tags across the 3P-I-b ports — caught by the
+  tags across the 3P-I-b ports ΓÇö caught by the
   `verify-inline-tag-preservation.py` corpus drift gate.
 
 ### Changed
 - `RadioModel` pushes the active slice's NR tuning state to its
-  `RxChannel` whenever any of the 7 NR knobs changes (Task 19) — keeps
+  `RxChannel` whenever any of the 7 NR knobs changes (Task 19) ΓÇö keeps
   WDSP/DFNR/MNR in sync with the model without requiring callers to
   reach into `RxChannel` directly.
 - `RxChannel` consumes the `NbFamily` facade rather than juggling
   WDSP NB lifecycle directly. `WdspEngine` is no longer involved in
-  per-channel NB create/destroy (it never should have been —
+  per-channel NB create/destroy (it never should have been ΓÇö
   duplicated lifecycle was a refactor leftover from 3-UI).
 
 ### Deprecated
-- `RadioConnection::setAntenna(int)` — use
+- `RadioConnection::setAntenna(int)` ΓÇö use
   `setAntennaRouting(AntennaRouting)`. Kept as a thin wrapper for one
   release cycle; scheduled for removal in 0.3.x.
 
@@ -5773,56 +5845,56 @@ persistence).
 
 ### Added
 - New `--profile <name>` / `-p <name>` CLI flag for running multiple NereusSDR instances against different radios concurrently. Each profile gets its own isolated `NereusSDR.settings` + log directory under `profiles/<name>/`; profile names are validated against `[A-Za-z0-9_-]+` to prevent path traversal. FFTW wisdom stays machine-scoped (shared across profiles). Main window title gains a `[<profile>]` suffix. `SupportDialog` / `SupportBundle` now read the same profile-scoped log directory `main.cpp` writes to. Without `--profile`, behavior is byte-for-byte unchanged. Closes #100.
-- New **Alex-1 Filters** per-row live-LED column mirroring Alex-2 — lights the matched HPF + LPF band for the current RX VFO. Ports Thetis `console.cs:setAlexHPF` / `setAlexLPF` first-match range logic including master-bypass and per-row bypass fallback. (Phase 3P-H)
-- **ADC Overload** status-bar label on MainWindow (left of STATION). Text format matches Thetis verbatim: `"ADCi Overload"` with three-space separator, trimmed. Yellow at levels 1-3, red at level > 3, 2 s single-shot auto-hide timer restarts on each event (matches `ucInfoBar._warningTimer`). RxApplet's per-ADC OVL badges removed from the visible layout — the status-bar indicator is now authoritative. Ports `console.cs:21323, 21359-21389` + `ucInfoBar.cs:911-933`. (Phase 3P-H)
-- New **attribution enforcement pipeline**: `scripts/discover-thetis-author-tags.py` walks upstream Thetis + mi0bot source, mechanically builds `docs/attribution/thetis-author-tags.json` (19 contributors discovered, with human-curated name/role fields). `scripts/verify-inline-tag-preservation.py` reads the corpus and fails commits that drop any developer-attribution tag (e.g. `//DH1KLM`, `//MW0LGE`) within ±10 port lines of a cite. `scripts/generate-contributor-indexes.py` regenerates `thetis-contributor-index.md` + `thetis-inline-mods-index.md` from the corpus + upstream walk — indexes now cover **151 upstream files, 2947 inline markers** (up from 30 files / 1458 markers). Old hand-curated indexes preserved as `-v020-snapshot.md`. CI runs `--drift` check so new upstream contributors block the PR until named. Pre-commit hook enforces strict mode locally. (Phase 3P-H attribution infra)
+- New **Alex-1 Filters** per-row live-LED column mirroring Alex-2 ΓÇö lights the matched HPF + LPF band for the current RX VFO. Ports Thetis `console.cs:setAlexHPF` / `setAlexLPF` first-match range logic including master-bypass and per-row bypass fallback. (Phase 3P-H)
+- **ADC Overload** status-bar label on MainWindow (left of STATION). Text format matches Thetis verbatim: `"ADCi Overload"` with three-space separator, trimmed. Yellow at levels 1-3, red at level > 3, 2 s single-shot auto-hide timer restarts on each event (matches `ucInfoBar._warningTimer`). RxApplet's per-ADC OVL badges removed from the visible layout ΓÇö the status-bar indicator is now authoritative. Ports `console.cs:21323, 21359-21389` + `ucInfoBar.cs:911-933`. (Phase 3P-H)
+- New **attribution enforcement pipeline**: `scripts/discover-thetis-author-tags.py` walks upstream Thetis + mi0bot source, mechanically builds `docs/attribution/thetis-author-tags.json` (19 contributors discovered, with human-curated name/role fields). `scripts/verify-inline-tag-preservation.py` reads the corpus and fails commits that drop any developer-attribution tag (e.g. `//DH1KLM`, `//MW0LGE`) within ┬▒10 port lines of a cite. `scripts/generate-contributor-indexes.py` regenerates `thetis-contributor-index.md` + `thetis-inline-mods-index.md` from the corpus + upstream walk ΓÇö indexes now cover **151 upstream files, 2947 inline markers** (up from 30 files / 1458 markers). Old hand-curated indexes preserved as `-v020-snapshot.md`. CI runs `--drift` check so new upstream contributors block the PR until named. Pre-commit hook enforces strict mode locally. (Phase 3P-H attribution infra)
 - **Attribution sweep commits** restore 74 historical `//DH1KLM` / `//MW0LGE` / `//G8NJJ` / `//W2PA` tags across 22 files (src + tests) that prior porting work had silently dropped. (Phase 3P-H sweep)
-- New **Diagnostics → Radio Status** dashboard consolidating Thetis's piecemeal readouts (Front Console, PA Settings, main meter) into a single 5-card layout: PA Status (temp/current/voltage with bar meters), Forward/Reflected/SWR, PTT Source (pill row for MOX/VOX/CAT/Mic/CW/Tune/2-Tone + 8-event history), Connection Quality summary, Settings Hygiene actions. (Phase 3P-H)
-- New **Diagnostics → Connection Quality**, **Settings Validation**, **Export / Import**, **Logs** sibling sub-tabs. Connection Quality shows live EP6/EP2 byte rates + throttle + sequence-gap counter from `HermesLiteBandwidthMonitor`. Settings Validation lists `SettingsHygiene::issues()` with per-row Reset / Forget / Re-validate; auto-refreshes on `issuesChanged()`. Export / Import round-trips the full AppSettings XML via QFile + QFileDialog. (Phase 3P-H)
-- `RadioStatus` aggregator (`src/core/RadioStatus.{h,cpp}`) — PA temperature/current/forward-reflected/SWR/active PttSource + 8-event PTT history. Variant `multi-source`; data shapes from Thetis `console.cs` status handlers `[@501e3f5]`. Owned by `RadioModel`. (Phase 3P-H)
-- `SettingsHygiene` (`src/core/SettingsHygiene.{h,cpp}`) — NereusSDR-original. Validates AppSettings against `BoardCapabilities` on connect and emits per-MAC mismatch records (severity Critical / Warning / Info). Powers the dashboard Reset / Forget actions. (Phase 3P-H)
-- `PttSource` enum (`src/core/PttSource.h`) — NereusSDR-original. Tracks the trigger that asserted MOX so the Radio Status dashboard highlights the active source. (Phase 3P-H)
+- New **Diagnostics ΓåÆ Radio Status** dashboard consolidating Thetis's piecemeal readouts (Front Console, PA Settings, main meter) into a single 5-card layout: PA Status (temp/current/voltage with bar meters), Forward/Reflected/SWR, PTT Source (pill row for MOX/VOX/CAT/Mic/CW/Tune/2-Tone + 8-event history), Connection Quality summary, Settings Hygiene actions. (Phase 3P-H)
+- New **Diagnostics ΓåÆ Connection Quality**, **Settings Validation**, **Export / Import**, **Logs** sibling sub-tabs. Connection Quality shows live EP6/EP2 byte rates + throttle + sequence-gap counter from `HermesLiteBandwidthMonitor`. Settings Validation lists `SettingsHygiene::issues()` with per-row Reset / Forget / Re-validate; auto-refreshes on `issuesChanged()`. Export / Import round-trips the full AppSettings XML via QFile + QFileDialog. (Phase 3P-H)
+- `RadioStatus` aggregator (`src/core/RadioStatus.{h,cpp}`) ΓÇö PA temperature/current/forward-reflected/SWR/active PttSource + 8-event PTT history. Variant `multi-source`; data shapes from Thetis `console.cs` status handlers `[@501e3f5]`. Owned by `RadioModel`. (Phase 3P-H)
+- `SettingsHygiene` (`src/core/SettingsHygiene.{h,cpp}`) ΓÇö NereusSDR-original. Validates AppSettings against `BoardCapabilities` on connect and emits per-MAC mismatch records (severity Critical / Warning / Info). Powers the dashboard Reset / Forget actions. (Phase 3P-H)
+- `PttSource` enum (`src/core/PttSource.h`) ΓÇö NereusSDR-original. Tracks the trigger that asserted MOX so the Radio Status dashboard highlights the active source. (Phase 3P-H)
 - `RadioModel` wires PA telemetry from both protocols into `RadioStatus` and runs `SettingsHygiene::validate()` on every `Connected` transition. P1 extracts PA fwd/rev/exciter/userADC0/userADC1/supply raws from `parseEp6Frame`'s C0 telemetry cases 0x08/0x10/0x18; P2 reads the same six fields from `processHighPriorityStatus` at documented offsets. Thetis per-board scaling (`computeAlexFwdPower` / `computeRefPower` / `convertToVolts` / `convertToAmps` `[@501e3f5]`) applied verbatim. (Phase 3P-H)
 - **Live LED wire-up across earlier-phase pages**: Alex-2 Filters HPF + LPF LED rows highlight the active filter for the current RX frequency (mirrors Thetis `setAlex2HPF` / `setAlex2LPF` first-match ranges); OC Outputs pin-state LED row reflects `OcMatrix::maskFor(band, isTx)` and flips on MOX; HL2 I/O register state table polls `IoBoardHl2::registerValue(idx)` at 40 ms + bandwidth meter lit from `HermesLiteBandwidthMonitor`. (Phase 3P-H)
 - Tests: `tst_ptt_source` (10), `tst_radio_status` (18), `tst_settings_hygiene` (11), `tst_p1_status_telemetry` (4), `tst_p2_status_telemetry` (3), `tst_radio_model_status_wiring` (4), `tst_alex2_live_leds` (5), `tst_oc_outputs_live_pins` (5), `tst_hl2_live_polling` (4). (Phase 3P-H)
-- New **Hardware → Calibration** Setup page (renamed from PA Calibration). Hosts 5 Thetis-1:1 group boxes: **Freq Cal** (frequency spinbox + Start button + accuracy helptext), **Level Cal** (reference freq/level + Rx1/Rx2 6m LNA offsets + Start/Reset), **HPSDR Freq Cal Diagnostic** (correction factor with 9 decimal places + Using external 10 MHz ref toggle + 10 MHz factor), **TX Display Cal** (dB offset), and the existing **PA Current (A) calculation** group (preserved exactly). Per-MAC persistence under `hardware/<mac>/cal/`. (Phase 3P-G)
+- New **Hardware ΓåÆ Calibration** Setup page (renamed from PA Calibration). Hosts 5 Thetis-1:1 group boxes: **Freq Cal** (frequency spinbox + Start button + accuracy helptext), **Level Cal** (reference freq/level + Rx1/Rx2 6m LNA offsets + Start/Reset), **HPSDR Freq Cal Diagnostic** (correction factor with 9 decimal places + Using external 10 MHz ref toggle + 10 MHz factor), **TX Display Cal** (dB offset), and the existing **PA Current (A) calculation** group (preserved exactly). Per-MAC persistence under `hardware/<mac>/cal/`. (Phase 3P-G)
 - `CalibrationController` model holds frequency correction factor (default 1.0), separate 10 MHz factor, using10MHzRef toggle, level offset, Rx1/Rx2 6m LNA offsets, TX display offset, PA current sensitivity/offset. `effectiveFreqCorrectionFactor()` returns factor10M when using10MHzRef, else factor. Per-MAC persistence. Ports `setup.cs:5137-5144; 14036-14050; 22690-22706; 14325; 17243; 18315` + `console.cs:9764-9844; 21022-21086` `[@501e3f5]`. (Phase 3P-G)
-- New **Hardware → HL2 I/O** Setup page replacing the Phase 3I empty placeholder. Diagnostic surface for HL2 owners: connection status (LED + I2C address + last-probe timestamp), N2ADR Filter enable, register state table (8 principal registers from the IoBoardHl2 33-register set), 12-step state machine visualizer (current step highlighted), I2C transaction log (monospace listing of recent enqueue/dequeue with timestamps), bandwidth monitor mini (EP6/EP2 byte-rate progress bars + LAN PHY throttle indicator). Auto-hides for non-HL2 boards. (Phase 3P-E)
-- `IoBoardHl2` model — 33-register enum + I2C TLV circular queue (32 slots per `network.h:MAX_I2C_QUEUE`) + 12-step UpdateIOBoard state machine with human-readable step descriptors. Closes the long-deferred Phase 3I-T12 work. (Phase 3P-E)
-- `HermesLiteBandwidthMonitor` — HL2 LAN PHY throttle detection layered on a faithful port of mi0bot's `bandwidth_monitor.{c,h}` two-pointer byte-rate compute. Tracks ep6 ingress + ep2 egress, flags throttle when ep6 stays silent for 3 consecutive ticks while ep2 has traffic. (Phase 3P-E)
-- New **Hardware → OC Outputs** Setup page with HF + SWL sub-sub-tabs (SWL placeholder). Hosts the full OC Outputs surface modeled 1:1 on Thetis: master toggles (Penny Ext Control, N2ADR Filter, Allow hot switching, Reset OC defaults), per-band RX matrix (14 × 7), per-band TX matrix (14 × 7), TX Pin Action mapping (7 pins × 7 actions per `enums.cs:443-457` TXPinActions), USB BCD output config, External PA control, and live OC pin state LED stubs (Phase H wires them to ep6 status). (Phase 3P-D)
-- New `OcMatrix` model (per-band × per-pin × per-mode bit storage + TX pin action mapping) backs the OC Outputs page. Per-MAC persistence under `hardware/<mac>/oc/{rx,tx}/<band>/pin<n>` and `.../actions/pin<n>/<action>`. Owned by `RadioModel`. (Phase 3P-D)
+- New **Hardware ΓåÆ HL2 I/O** Setup page replacing the Phase 3I empty placeholder. Diagnostic surface for HL2 owners: connection status (LED + I2C address + last-probe timestamp), N2ADR Filter enable, register state table (8 principal registers from the IoBoardHl2 33-register set), 12-step state machine visualizer (current step highlighted), I2C transaction log (monospace listing of recent enqueue/dequeue with timestamps), bandwidth monitor mini (EP6/EP2 byte-rate progress bars + LAN PHY throttle indicator). Auto-hides for non-HL2 boards. (Phase 3P-E)
+- `IoBoardHl2` model ΓÇö 33-register enum + I2C TLV circular queue (32 slots per `network.h:MAX_I2C_QUEUE`) + 12-step UpdateIOBoard state machine with human-readable step descriptors. Closes the long-deferred Phase 3I-T12 work. (Phase 3P-E)
+- `HermesLiteBandwidthMonitor` ΓÇö HL2 LAN PHY throttle detection layered on a faithful port of mi0bot's `bandwidth_monitor.{c,h}` two-pointer byte-rate compute. Tracks ep6 ingress + ep2 egress, flags throttle when ep6 stays silent for 3 consecutive ticks while ep2 has traffic. (Phase 3P-E)
+- New **Hardware ΓåÆ OC Outputs** Setup page with HF + SWL sub-sub-tabs (SWL placeholder). Hosts the full OC Outputs surface modeled 1:1 on Thetis: master toggles (Penny Ext Control, N2ADR Filter, Allow hot switching, Reset OC defaults), per-band RX matrix (14 ├ù 7), per-band TX matrix (14 ├ù 7), TX Pin Action mapping (7 pins ├ù 7 actions per `enums.cs:443-457` TXPinActions), USB BCD output config, External PA control, and live OC pin state LED stubs (Phase H wires them to ep6 status). (Phase 3P-D)
+- New `OcMatrix` model (per-band ├ù per-pin ├ù per-mode bit storage + TX pin action mapping) backs the OC Outputs page. Per-MAC persistence under `hardware/<mac>/oc/{rx,tx}/<band>/pin<n>` and `.../actions/pin<n>/<action>`. Owned by `RadioModel`. (Phase 3P-D)
 - **RxApplet preamp combo now populates per board** from `BoardCapabilities::preampItemsForBoard()` at construction time instead of hardcoded items. HL2 / OrionMKII / Saturn / Angelia-no-Alex show the 4-item anan100d set (Off / -10 / -20 / -30 dB); Alex-equipped boards (Hermes, Angelia, Orion) show the 7-item on_off+alex set; Atlas no-Alex shows the 2-item on_off set. On connect the combo was already repopulated (PR #34); this closes the pre-connect gap. Matches Thetis `SetComboPreampForHPSDR` (`console.cs:40755-40825 [@501e3f5]`). (Phase 3P-C)
 - **Hermes Lite 2 preamp combo corrected to 4 items** (anan100d set: 0dB / -10dB / -20dB / -30dB). Previously returned a 1-item table ("0dB" only). HL2 is not in Thetis's `SetComboPreampForHPSDR` switch (postdates it), but its LNA supports the same 4-level control as the anan100d set per mi0bot HL2 LNA design `[@c26a8a4]`. (Phase 3P-C)
-- New `tst_preamp_combo` (17 assertions) locks per-board combo contents 1:1 with Thetis and verifies the 7-mode `PreampMode` enum has correct integer indices (0=Off, 1=On, 2–6=Minus10–50). Also verifies `RxApplet.preampComboItemCountForTest()` reflects board caps at construction. (Phase 3P-C)
-- Hardware → Antenna / ALEX page split into three sub-sub-tabs — Antenna Control (placeholder for Phase F), **Alex-1 Filters**, and **Alex-2 Filters** — matching Thetis's General → Alex IA. Alex-1 page exposes per-band HPF/LPF bypass + edge editors and the **Saturn BPF1 panel** (gated on ANAN-G2 / G2-1K). Alex-2 page exposes per-band HPF/LPF for the RX2 board with live-LED indicator stubs (Phase H wires them). Per-MAC persistence under `hardware/<mac>/alex/...` and `.../alex2/...`. (Phase 3P-B)
-- ADC OVL badge in RxApplet now splits into OVL₀ + OVL₁ for dual-ADC boards (Orion-MKII family — boards with `BoardCapabilities::p2PreampPerAdc=true`). Single-ADC boards (HL2, Hermes, Angelia) keep a single badge. (Phase 3P-B)
+- New `tst_preamp_combo` (17 assertions) locks per-board combo contents 1:1 with Thetis and verifies the 7-mode `PreampMode` enum has correct integer indices (0=Off, 1=On, 2ΓÇô6=Minus10ΓÇô50). Also verifies `RxApplet.preampComboItemCountForTest()` reflects board caps at construction. (Phase 3P-C)
+- Hardware ΓåÆ Antenna / ALEX page split into three sub-sub-tabs ΓÇö Antenna Control (placeholder for Phase F), **Alex-1 Filters**, and **Alex-2 Filters** ΓÇö matching Thetis's General ΓåÆ Alex IA. Alex-1 page exposes per-band HPF/LPF bypass + edge editors and the **Saturn BPF1 panel** (gated on ANAN-G2 / G2-1K). Alex-2 page exposes per-band HPF/LPF for the RX2 board with live-LED indicator stubs (Phase H wires them). Per-MAC persistence under `hardware/<mac>/alex/...` and `.../alex2/...`. (Phase 3P-B)
+- ADC OVL badge in RxApplet now splits into OVLΓéÇ + OVLΓéü for dual-ADC boards (Orion-MKII family ΓÇö boards with `BoardCapabilities::p2PreampPerAdc=true`). Single-ADC boards (HL2, Hermes, Angelia) keep a single badge. (Phase 3P-B)
 - Per-ADC RX1 preamp toggle exposed in RxApplet for OrionMKII-family boards; routes to byte 1403 bit 1 in P2 CmdHighPriority via the new `P2RadioConnection::setRx1Preamp(bool)`. (Phase 3P-B)
-- ANAN-G2 / G2-1K can now use user-configured Saturn BPF1 band edges instead of Alex defaults via the new Hardware → Antenna/ALEX → Alex-1 Filters page; codec layer (`P2CodecSaturn`) reads the configured edges from `CodecContext.p2SaturnBpfHpfBits`. (Phase 3P-B)
-- New **Hardware → Antenna / ALEX → Antenna Control** sub-sub-tab — third sub-sub-tab alongside Phase B's Alex-1/Alex-2 Filters. Per-band antenna assignment grid (14 bands × TX/RX1/RX-only ports 1-3) with Block-TX safety toggles. Backed by AlexController model. (Phase 3P-F)
-- `AlexController` — per-band TX/RX/RX-only antenna arrays + Block-TX safety + SetAntennasTo1 force mode. Per-MAC persistence. Replaces Phase 3I Alex stubs. Ports `HPSDR/Alex.cs:30-106`. (Phase 3P-F)
-- `ApolloController` — Apollo PA + ATU + LPF accessory state model (present/filterEnabled/tunerEnabled). Per-MAC persistence. Capability-gated on `BoardCapabilities::hasApollo` (only HPSDR-kit per Thetis source). Ports `setup.cs:15566-15590`. (Phase 3P-F)
-- `PennyLaneController` — Penny external control master enable (companion to Phase D's OcMatrix which holds the per-pin/per-band masks). Per-MAC persistence. Ports `Penny.cs` + `console.cs:14899`. (Phase 3P-F)
-- `BoardCapabilities` extended with `hasApollo` / `hasAlex` / `hasPennyLane` per-board enable rules per Thetis `setup.cs:19834-20205` board-model if-ladder. Source-first correction caught: only HPSDR-kit enables Apollo (NOT all ANAN family — every ANAN board explicitly disables it in Thetis). (Phase 3P-F)
-- **VAX audio routing subsystem** — full port of AetherSDR's virtual-cable audio bus architecture as a NereusSDR-native multi-platform stack. Replaces the single-device QAudioSink output with `IAudioBus` abstract interface backed by 3 platform implementations: `PortAudioBus` (render + TX capture + device enumeration), `CoreAudioHalBus` (macOS HAL plugin bridge), `LinuxPipeBus` (pipewire/pulse module-pipe-source × 4 + module-pipe-sink × 1 under `nereussdr-vax-*` namespace). Per-slice VAX channel routing with up to 4 output channels + 1 TX input channel. (Phase 3O)
-- `IAudioBus` abstract interface (`src/audio/IAudioBus.h`) — unified render / capture / enumerate API across platform backends. `AudioEngine` now holds `IAudioBus` instances rather than `QAudioSink` directly; platform selection at startup via `Q_OS_*`. (Phase 3O Sub-Phase 1 + 4)
-- `MasterMixer` (`src/audio/MasterMixer.{h,cpp}`) — per-slice mute / volume / pan accumulation feeding the bus render path. Sits between slice audio output and the bus; master-mute API added to `AudioEngine`. (Phase 3O Sub-Phase 2)
-- `PortAudioBus` (`src/audio/PortAudioBus.{h,cpp}`) — PortAudio v19.7.0 vendored via CMake FetchContent. Windows audio backend (the one that owns virtual-cable driver interop) plus fallback on macOS/Linux. Render-only minimal scaffold → host-API + device enumeration → TX capture (input stream + `pull()`). (Phase 3O Sub-Phase 3)
-- `LinuxPipeBus` (`src/audio/LinuxPipeBus.{h,cpp}`) — PulseAudio / PipeWire named-pipe bus. Loads `module-pipe-source × 4` (RX destinations) + `module-pipe-sink × 1` (TX source) at startup under a `nereussdr-vax-*` namespace; render writes raw PCM to the pipes, capture reads from the sink's monitor. Auto-unloads modules on shutdown. (Phase 3O Sub-Phase 6)
-- **macOS VAX HAL plugin** (`hal-plugin/`) — full port of AetherSDR's `NereusSDRVAX.driver` CoreAudio HAL plugin. Exposes 4 virtual output devices (`NereusSDR VAX 1..4`) + 1 TX input device to the macOS audio system; app process communicates with the plugin via a shared-memory ring (`VaxShmBlock`) for low-latency sample handoff. `CoreAudioHalBus` wraps the plugin on the app side. Includes `packaging/macos/hal-installer.sh` that builds + signs + packages the driver into a `productbuild` `.pkg` with a postinstall restart of `coreaudiod` (with macOS 14.4+ `killall` fallback when `launchctl kickstart` returns EPERM). **Note:** the release pipeline cannot produce a redistributable notarized installer until Apple Developer ID credentials are in place, so **v0.2.2 does NOT attach the HAL plugin `.pkg` to the GitHub Release**. macOS users who want VAX routing today can self-sign locally — see [docs/debugging/alpha-tester-hl2-smoke-test.md](docs/debugging/alpha-tester-hl2-smoke-test.md) §"macOS notes" for step-by-step instructions. (Phase 3O Sub-Phase 5)
-- `VirtualCableDetector` (`src/audio/VirtualCableDetector.{h,cpp}`) — Windows-focused auto-detect of VB-Audio Virtual Cable, VAC, Voicemeeter, Dante Virtual Soundcard, and FlexRadio DAX virtual-cable families. Enumerates PortAudio devices against a family-signature table; reports detected cable pairs with suggested channel bindings. `rescan()` + rescan-diff helpers feed the VAX first-run wizard. (Phase 3O Sub-Phase 7)
-- `VaxChannelSelector` widget (`src/widgets/VaxChannelSelector.{h,cpp}`) — compact per-slice VAX channel button row (1-4 + Off) embedded in the VFO flag. `setSlice()` rebinds cleanly on slice reshuffle (e.g. RX2 enable/disable); prior bindings are disconnected before new ones attach. Tooltips explain each button's destination. (Phase 3O Sub-Phase 8)
-- `VaxFirstRunDialog` (`src/gui/VaxFirstRunDialog.{h,cpp}`) — launched on MainWindow startup when no VAX configuration has been persisted. Platform-specific: Windows runs `VirtualCableDetector` and offers to pre-fill channel bindings from detected virtual-cable pairs; macOS prompts for HAL-plugin install if absent; Linux checks for PulseAudio/PipeWire presence. "Apply suggested" maps detected pairs onto the first unassigned VAX slots. (Phase 3O Sub-Phase 10)
-- `MasterOutputWidget` (`src/widgets/MasterOutputWidget.{h,cpp}`) hosted in the new `TitleBar` strip at the top of the main window — global speaker-volume slider + master-mute button + right-click → device picker + scroll-wheel fine-tune. One source of truth for output routing across the app. (Phase 3O Sub-Phase 11)
-- `TitleBar` widget — thin strip above the main menu that hosts the menu bar, `MasterOutputWidget`, and the 💡 feature-request button (moved from menu corner). Keeps top chrome clean at narrow window widths. (Phase 3O Sub-Phase 11)
-- **Setup → Audio sub-tabs** — `AudioDevicesPage` (per-device driver API / buffer / format with live-reconfig), `AudioVaxPage` (4 channel strips with meter + gain + mute + device picker + Auto-detect QMenu wiring `VirtualCableDetector`), `AudioTciPage` (placeholder for Phase 3J TCI), `AudioAdvancedPage` (reset-all-audio-settings with confirmation dialog + IVAC feedback parity controls). Full Audio-nav refactor from the legacy single-page Setup → Audio. (Phase 3O Sub-Phase 12 Tasks 12.1–12.5)
-- `VaxApplet` (`src/gui/applets/VaxApplet.{h,cpp}`) — container-applet port from AetherSDR with per-channel RX gain slider + mute button + TX gain slider + level meter for all 4 VAX slots. `MeterSlider` widget (ported from AetherSDR) drives the sliders. (Phase 3O)
-- `SliceModel::vaxChannel` property (`VaxChannel` enum: `Off` / 1-4) — per-slice VAX routing persisted under `slice<N>/vaxChannel`. New `SliceModel::slicePrefix()` helper unifies settings-key composition for VAX + future slice-scoped fields. Clamped on load so invalid persisted values don't poison the engine. (Phase 3O)
-- `TransmitModel::txOwnerSlot` + `VaxSlot` enum — TX arbitration field so only the slice that armed TX actually transmits; `vaxSlotFromString` / `vaxSlotToString` round-trip with explicit `MicDirect` arm. Prevents ambiguous multi-slice MOX. (Phase 3O)
-- `AppSettings` VAX schema migration helper — `main.cpp` runs a one-shot migration from pre-3O `daxChannel` keys to `vaxChannel` keys (covers the Phase 3O DAX→VAX rebrand). Idempotent; subsequent launches are no-ops. (Phase 3O)
+- ANAN-G2 / G2-1K can now use user-configured Saturn BPF1 band edges instead of Alex defaults via the new Hardware ΓåÆ Antenna/ALEX ΓåÆ Alex-1 Filters page; codec layer (`P2CodecSaturn`) reads the configured edges from `CodecContext.p2SaturnBpfHpfBits`. (Phase 3P-B)
+- New **Hardware ΓåÆ Antenna / ALEX ΓåÆ Antenna Control** sub-sub-tab ΓÇö third sub-sub-tab alongside Phase B's Alex-1/Alex-2 Filters. Per-band antenna assignment grid (14 bands ├ù TX/RX1/RX-only ports 1-3) with Block-TX safety toggles. Backed by AlexController model. (Phase 3P-F)
+- `AlexController` ΓÇö per-band TX/RX/RX-only antenna arrays + Block-TX safety + SetAntennasTo1 force mode. Per-MAC persistence. Replaces Phase 3I Alex stubs. Ports `HPSDR/Alex.cs:30-106`. (Phase 3P-F)
+- `ApolloController` ΓÇö Apollo PA + ATU + LPF accessory state model (present/filterEnabled/tunerEnabled). Per-MAC persistence. Capability-gated on `BoardCapabilities::hasApollo` (only HPSDR-kit per Thetis source). Ports `setup.cs:15566-15590`. (Phase 3P-F)
+- `PennyLaneController` ΓÇö Penny external control master enable (companion to Phase D's OcMatrix which holds the per-pin/per-band masks). Per-MAC persistence. Ports `Penny.cs` + `console.cs:14899`. (Phase 3P-F)
+- `BoardCapabilities` extended with `hasApollo` / `hasAlex` / `hasPennyLane` per-board enable rules per Thetis `setup.cs:19834-20205` board-model if-ladder. Source-first correction caught: only HPSDR-kit enables Apollo (NOT all ANAN family ΓÇö every ANAN board explicitly disables it in Thetis). (Phase 3P-F)
+- **VAX audio routing subsystem** ΓÇö full port of AetherSDR's virtual-cable audio bus architecture as a NereusSDR-native multi-platform stack. Replaces the single-device QAudioSink output with `IAudioBus` abstract interface backed by 3 platform implementations: `PortAudioBus` (render + TX capture + device enumeration), `CoreAudioHalBus` (macOS HAL plugin bridge), `LinuxPipeBus` (pipewire/pulse module-pipe-source ├ù 4 + module-pipe-sink ├ù 1 under `nereussdr-vax-*` namespace). Per-slice VAX channel routing with up to 4 output channels + 1 TX input channel. (Phase 3O)
+- `IAudioBus` abstract interface (`src/audio/IAudioBus.h`) ΓÇö unified render / capture / enumerate API across platform backends. `AudioEngine` now holds `IAudioBus` instances rather than `QAudioSink` directly; platform selection at startup via `Q_OS_*`. (Phase 3O Sub-Phase 1 + 4)
+- `MasterMixer` (`src/audio/MasterMixer.{h,cpp}`) ΓÇö per-slice mute / volume / pan accumulation feeding the bus render path. Sits between slice audio output and the bus; master-mute API added to `AudioEngine`. (Phase 3O Sub-Phase 2)
+- `PortAudioBus` (`src/audio/PortAudioBus.{h,cpp}`) ΓÇö PortAudio v19.7.0 vendored via CMake FetchContent. Windows audio backend (the one that owns virtual-cable driver interop) plus fallback on macOS/Linux. Render-only minimal scaffold ΓåÆ host-API + device enumeration ΓåÆ TX capture (input stream + `pull()`). (Phase 3O Sub-Phase 3)
+- `LinuxPipeBus` (`src/audio/LinuxPipeBus.{h,cpp}`) ΓÇö PulseAudio / PipeWire named-pipe bus. Loads `module-pipe-source ├ù 4` (RX destinations) + `module-pipe-sink ├ù 1` (TX source) at startup under a `nereussdr-vax-*` namespace; render writes raw PCM to the pipes, capture reads from the sink's monitor. Auto-unloads modules on shutdown. (Phase 3O Sub-Phase 6)
+- **macOS VAX HAL plugin** (`hal-plugin/`) ΓÇö full port of AetherSDR's `NereusSDRVAX.driver` CoreAudio HAL plugin. Exposes 4 virtual output devices (`NereusSDR VAX 1..4`) + 1 TX input device to the macOS audio system; app process communicates with the plugin via a shared-memory ring (`VaxShmBlock`) for low-latency sample handoff. `CoreAudioHalBus` wraps the plugin on the app side. Includes `packaging/macos/hal-installer.sh` that builds + signs + packages the driver into a `productbuild` `.pkg` with a postinstall restart of `coreaudiod` (with macOS 14.4+ `killall` fallback when `launchctl kickstart` returns EPERM). **Note:** the release pipeline cannot produce a redistributable notarized installer until Apple Developer ID credentials are in place, so **v0.2.2 does NOT attach the HAL plugin `.pkg` to the GitHub Release**. macOS users who want VAX routing today can self-sign locally ΓÇö see [docs/debugging/alpha-tester-hl2-smoke-test.md](docs/debugging/alpha-tester-hl2-smoke-test.md) ┬º"macOS notes" for step-by-step instructions. (Phase 3O Sub-Phase 5)
+- `VirtualCableDetector` (`src/audio/VirtualCableDetector.{h,cpp}`) ΓÇö Windows-focused auto-detect of VB-Audio Virtual Cable, VAC, Voicemeeter, Dante Virtual Soundcard, and FlexRadio DAX virtual-cable families. Enumerates PortAudio devices against a family-signature table; reports detected cable pairs with suggested channel bindings. `rescan()` + rescan-diff helpers feed the VAX first-run wizard. (Phase 3O Sub-Phase 7)
+- `VaxChannelSelector` widget (`src/widgets/VaxChannelSelector.{h,cpp}`) ΓÇö compact per-slice VAX channel button row (1-4 + Off) embedded in the VFO flag. `setSlice()` rebinds cleanly on slice reshuffle (e.g. RX2 enable/disable); prior bindings are disconnected before new ones attach. Tooltips explain each button's destination. (Phase 3O Sub-Phase 8)
+- `VaxFirstRunDialog` (`src/gui/VaxFirstRunDialog.{h,cpp}`) ΓÇö launched on MainWindow startup when no VAX configuration has been persisted. Platform-specific: Windows runs `VirtualCableDetector` and offers to pre-fill channel bindings from detected virtual-cable pairs; macOS prompts for HAL-plugin install if absent; Linux checks for PulseAudio/PipeWire presence. "Apply suggested" maps detected pairs onto the first unassigned VAX slots. (Phase 3O Sub-Phase 10)
+- `MasterOutputWidget` (`src/widgets/MasterOutputWidget.{h,cpp}`) hosted in the new `TitleBar` strip at the top of the main window ΓÇö global speaker-volume slider + master-mute button + right-click ΓåÆ device picker + scroll-wheel fine-tune. One source of truth for output routing across the app. (Phase 3O Sub-Phase 11)
+- `TitleBar` widget ΓÇö thin strip above the main menu that hosts the menu bar, `MasterOutputWidget`, and the ≡ƒÆí feature-request button (moved from menu corner). Keeps top chrome clean at narrow window widths. (Phase 3O Sub-Phase 11)
+- **Setup ΓåÆ Audio sub-tabs** ΓÇö `AudioDevicesPage` (per-device driver API / buffer / format with live-reconfig), `AudioVaxPage` (4 channel strips with meter + gain + mute + device picker + Auto-detect QMenu wiring `VirtualCableDetector`), `AudioTciPage` (placeholder for Phase 3J TCI), `AudioAdvancedPage` (reset-all-audio-settings with confirmation dialog + IVAC feedback parity controls). Full Audio-nav refactor from the legacy single-page Setup ΓåÆ Audio. (Phase 3O Sub-Phase 12 Tasks 12.1ΓÇô12.5)
+- `VaxApplet` (`src/gui/applets/VaxApplet.{h,cpp}`) ΓÇö container-applet port from AetherSDR with per-channel RX gain slider + mute button + TX gain slider + level meter for all 4 VAX slots. `MeterSlider` widget (ported from AetherSDR) drives the sliders. (Phase 3O)
+- `SliceModel::vaxChannel` property (`VaxChannel` enum: `Off` / 1-4) ΓÇö per-slice VAX routing persisted under `slice<N>/vaxChannel`. New `SliceModel::slicePrefix()` helper unifies settings-key composition for VAX + future slice-scoped fields. Clamped on load so invalid persisted values don't poison the engine. (Phase 3O)
+- `TransmitModel::txOwnerSlot` + `VaxSlot` enum ΓÇö TX arbitration field so only the slice that armed TX actually transmits; `vaxSlotFromString` / `vaxSlotToString` round-trip with explicit `MicDirect` arm. Prevents ambiguous multi-slice MOX. (Phase 3O)
+- `AppSettings` VAX schema migration helper ΓÇö `main.cpp` runs a one-shot migration from pre-3O `daxChannel` keys to `vaxChannel` keys (covers the Phase 3O DAXΓåÆVAX rebrand). Idempotent; subsequent launches are no-ops. (Phase 3O)
 - `SpectrumOverlayPanel` VAX Ch combo now wires to slice 0 directly; changes propagate through `SliceModel::vaxChannel` (was: unwired stub). (Phase 3O)
 - Tests: `MasterOutputWidgetSignalRefreshTest` (with 50 ms timing assertion), audio-engine IAudioBus refactor coverage, VirtualCableDetector rescan helpers, `VaxFirstRunDialog` guard tests, `vaxSlotFromString` round-trip, SliceModel `VaxChannel` clamp-on-load. (Phase 3O)
-- **macOS alpha-tester guidance for code signing + VAX HAL plugin** — `docs/debugging/alpha-tester-hl2-smoke-test.md` now documents the v0.2.x signing state (ad-hoc codesign, no Developer ID, no notarization), the Gatekeeper right-click → Open workflow, the `xattr -dr com.apple.quarantine` fallback, and a step-by-step self-sign procedure for the VAX HAL plugin so testers can enable VAX routing on macOS today without the notarized `.pkg`.
+- **macOS alpha-tester guidance for code signing + VAX HAL plugin** ΓÇö `docs/debugging/alpha-tester-hl2-smoke-test.md` now documents the v0.2.x signing state (ad-hoc codesign, no Developer ID, no notarization), the Gatekeeper right-click ΓåÆ Open workflow, the `xattr -dr com.apple.quarantine` fallback, and a step-by-step self-sign procedure for the VAX HAL plugin so testers can enable VAX routing on macOS today without the notarized `.pkg`.
 
 ### Fixed
 - **Setup-dialog checkboxes and radio buttons now visible on the dark theme.** `SetupPage` base class applies `kCheckBoxStyle` + `kRadioButtonStyle` at the page root; previously system defaults rendered black-on-dark and were invisible. (Phase 3P-H)
@@ -5832,39 +5904,39 @@ persistence).
 - **Hermes Lite 2 bandpass filter now switches on band/VFO change.** P1RadioConnection was emitting `m_alexHpfBits=0`/`m_alexLpfBits=0` permanently because the filter bits were never recomputed from frequency. P2 had the right code; lifted into shared `src/core/codec/AlexFilterMap` and called from P1's `setReceiverFrequency`/`setTxFrequency`. (Phase 3P-A)
 - **Hermes Lite 2 step attenuator now actually attenuates.** P1's bank 11 C4 was using ramdor's 5-bit mask + 0x20 enable for every board; HL2 needs mi0bot's 6-bit mask + 0x40 enable + MOX TX/RX branch. Fixed via per-board codec subclasses (`P1CodecStandard` for Hermes/Orion, `P1CodecHl2` for HL2). RxApplet S-ATT slider range now widens to 0-63 dB on HL2 from `BoardCapabilities::attenuator.maxDb`. (Phase 3P-A)
 - **VFO frequency entry no longer rejects valid thousand-grouped input.** The prior parser treated `7,200` as two tokens and silently dropped the comma group; full rewrite now handles decimal / comma-grouped thousands / unit-suffix (`k`, `M`, `G`, `Hz`, `kHz`, `MHz`, `GHz`) inputs consistently, including the single-comma + unit + 3-digit tail case (`7,200kHz`) which is treated as thousands. Closes #73.
-- **RX-applet STEP ↑/↓ arrows now actually step the tuning ladder.** The arrows were rendering but their clicks were unwired; both now advance/retreat through the tuning-step ladder, and **500 Hz was added** between 100 Hz and 1 kHz to match Thetis's default ladder. Closes #69.
+- **RX-applet STEP Γåæ/Γåô arrows now actually step the tuning ladder.** The arrows were rendering but their clicks were unwired; both now advance/retreat through the tuning-step ladder, and **500 Hz was added** between 100 Hz and 1 kHz to match Thetis's default ladder. Closes #69.
 - **Receivers no longer leak across disconnect/reconnect cycles on the same radio.** `ReceiverManager` is now `reset()` on disconnect so the DDC-to-receiver map is clean when a second connect attempt runs; previously reconnecting the same rig would accumulate phantom receivers and crash WDSP channel allocation on the second attempt. Closes #75.
 - **HL2 I2C read responses now persist into the `IoBoardHl2` model.** The HL2 I/O Setup page's register table was reading a model whose register slots were never updated from ep6 I2C read-response frames; the parse path now writes the received byte into the model and emits a change signal so the page stays in sync with the radio's live register state.
-- **`FreqCorrectionFactor` now actually shifts the radio.** The Phase 3P-G Calibration page wrote the factor into the model correctly, but `P2CodecOrionMkII::hzToPhaseWord` never consulted it — the UI changed and the phase word didn't. Moved the multiplication into the codec so the dial on the Calibration page takes effect on the next tune.
+- **`FreqCorrectionFactor` now actually shifts the radio.** The Phase 3P-G Calibration page wrote the factor into the model correctly, but `P2CodecOrionMkII::hzToPhaseWord` never consulted it ΓÇö the UI changed and the phase word didn't. Moved the multiplication into the codec so the dial on the Calibration page takes effect on the next tune.
 - **`OcMatrix` state guarded with `QReadWriteLock` for cross-thread access.** Main-thread writes from the OC Outputs page were racing connection-thread reads at C&C compose time on boards with busy OC traffic; per-mask read/write locks remove the race. Default state remains byte-identical.
-- **RX1 preamp toggle queued onto the connection thread.** The per-ADC RX1 preamp combo was calling `P2RadioConnection::setRx1Preamp()` synchronously from the GUI thread — could race the codec's next C&C compose. Now invoked via queued connection so the codec sees a stable value at compose time.
+- **RX1 preamp toggle queued onto the connection thread.** The per-ADC RX1 preamp combo was calling `P2RadioConnection::setRx1Preamp()` synchronously from the GUI thread ΓÇö could race the codec's next C&C compose. Now invoked via queued connection so the codec sees a stable value at compose time.
 - **P1 bank scheduler ceiling now reads `codec->maxBank()`** instead of a hardcoded constant, so HL2 and Anvelina Pro 3 stop clipping at bank 10 and correctly reach bank 11 (S-ATT) / bank 17 (Anvelina Pro 3 extended) during compose cycles.
-- **HAL plugin shared-memory layout aligned across app + plugin** — `VaxShmBlock` struct was diverging in field order between `hal-plugin/` and `src/audio/`, causing garbled samples on macOS when the app wrote the plugin's read in-flight; now driven from a single shared header. Also: HAL plugin RX ring backlog clamped to prevent laps-reading garble when the app stalls. (Phase 3O Sub-Phase 5)
-- **Speakers-mutex scope narrowed to the push call only** in `AudioEngine` — previously held across format re-negotiation during live-reconfig, producing audible pops when the user switched output devices mid-stream.
-- **Saved speakers device is applied to the engine at startup** — on first-launch-with-saved-config the `AudioEngine` was initialised before the speakers device was re-read from AppSettings; startup path now pulls the saved device before engine init.
+- **HAL plugin shared-memory layout aligned across app + plugin** ΓÇö `VaxShmBlock` struct was diverging in field order between `hal-plugin/` and `src/audio/`, causing garbled samples on macOS when the app wrote the plugin's read in-flight; now driven from a single shared header. Also: HAL plugin RX ring backlog clamped to prevent laps-reading garble when the app stalls. (Phase 3O Sub-Phase 5)
+- **Speakers-mutex scope narrowed to the push call only** in `AudioEngine` ΓÇö previously held across format re-negotiation during live-reconfig, producing audible pops when the user switched output devices mid-stream.
+- **Saved speakers device is applied to the engine at startup** ΓÇö on first-launch-with-saved-config the `AudioEngine` was initialised before the speakers device was re-read from AppSettings; startup path now pulls the saved device before engine init.
 - **VAX selector now lives inside the VAX tab** (was rendering below the tab bar due to a layout-parent mixup); **VAX channel tags refresh on `sliceRemoved`** and **rebind on slice-0 reshuffle** (RX2 enable/disable cycles no longer orphan the VAX combo).
 - **Apply-suggested in the VAX first-run dialog now maps onto the first unassigned slots** instead of overwriting slot 0 every time.
 - **Windows CMake now auto-fetches `libfftw3-3.dll`** via a FetchContent fallback when the system package isn't present, fixing cold-build failures on fresh Windows setups.
-- **About dialog credits g0orx/wdsp** for the POSIX portability shim that made WDSP cross-platform — missed attribution surfaced by the Phase 3P-H discovery-driven corpus refresh.
+- **About dialog credits g0orx/wdsp** for the POSIX portability shim that made WDSP cross-platform ΓÇö missed attribution surfaced by the Phase 3P-H discovery-driven corpus refresh.
 
 ### Changed
-- **P2RadioConnection** `setReceiverFrequency` / `setTxFrequency` Hz→phase-word conversion now multiplies by `CalibrationController::effectiveFreqCorrectionFactor()` (defaults to 1.0 → byte-identical to pre-cal). Per-MAC freq correction lets users compensate per-radio reference oscillator drift. Ports `NetworkIO.cs:227-254` `FreqCorrectionFactor` + `Freq2PhaseWord()` `[@501e3f5]`. (Phase 3P-G)
+- **P2RadioConnection** `setReceiverFrequency` / `setTxFrequency` HzΓåÆphase-word conversion now multiplies by `CalibrationController::effectiveFreqCorrectionFactor()` (defaults to 1.0 ΓåÆ byte-identical to pre-cal). Per-MAC freq correction lets users compensate per-radio reference oscillator drift. Ports `NetworkIO.cs:227-254` `FreqCorrectionFactor` + `Freq2PhaseWord()` `[@501e3f5]`. (Phase 3P-G)
 - PA Calibration setup tab renamed to **Calibration**; the existing PA Current (A) group preserved exactly. (Phase 3P-G)
-- `P1CodecHl2` gains I2C intercept mode — when `IoBoardHl2`'s I2C queue has pending transactions, the next C&C frame's 5 bytes are overwritten with the I2C TLV payload (chip-address + control + register address + data) and the txn dequeued. Normal bank compose runs when queue is empty. Per mi0bot `networkproto1.c:898-943`. ep6 read path extended to parse I2C response frames (C0 bit 7 marker) back into IoBoardHl2 register state. (Phase 3P-E)
+- `P1CodecHl2` gains I2C intercept mode ΓÇö when `IoBoardHl2`'s I2C queue has pending transactions, the next C&C frame's 5 bytes are overwritten with the I2C TLV payload (chip-address + control + register address + data) and the txn dequeued. Normal bank compose runs when queue is empty. Per mi0bot `networkproto1.c:898-943`. ep6 read path extended to parse I2C response frames (C0 bit 7 marker) back into IoBoardHl2 register state. (Phase 3P-E)
 - `P1RadioConnection`'s ep6/ep2 packet sizes are now recorded into `HermesLiteBandwidthMonitor`; watchdog tick drives the periodic rate evaluation. The legacy sequence-gap fallback throttle heuristic remains as a safety net when the monitor isn't wired (test seam path). Closes long-open `TODO(3I-T12)` markers at `P1RadioConnection.cpp:892, 939, 1416-1462`. (Phase 3P-E)
 - `RadioModel` now owns the per-connection `IoBoardHl2` and `HermesLiteBandwidthMonitor` instances and pushes them to `P1RadioConnection` at connect time, mirroring the OcMatrix ownership pattern from Phase 3P-D. (Phase 3P-E)
 - `RxApplet` antenna buttons (Ant 1/2/3) now read from `AlexController::txAnt(currentBand)` / `rxAnt(currentBand)` and re-populate on band change. Click-to-select calls the controller setter, respecting Block-TX safety guards. Was: static placeholder buttons. (Phase 3P-F)
 - `RadioModel` now owns `AlexController`, `ApolloController`, `PennyLaneController` instances and pushes MAC + load on connect, mirroring Phase D's OcMatrix and Phase E's IoBoardHl2 + HermesLiteBandwidthMonitor ownership patterns. (Phase 3P-F)
-- `P1RadioConnection` and `P2RadioConnection` now source the OC byte at C&C compose time from `OcMatrix::maskFor(currentBand, mox)` (when the matrix is wired via `setOcMatrix()` — `RadioModel` pushes its `m_ocMatrix` to the connections at connect time) instead of the legacy `m_ocOutput` field. Falls through to legacy when the matrix is unset (test seams). Default state byte-identical: empty matrix → `maskFor()==0` matching legacy `m_ocOutput==0`. Regression-freeze gates (P1 + P2) still PASS byte-for-byte. (Phase 3P-D)
+- `P1RadioConnection` and `P2RadioConnection` now source the OC byte at C&C compose time from `OcMatrix::maskFor(currentBand, mox)` (when the matrix is wired via `setOcMatrix()` ΓÇö `RadioModel` pushes its `m_ocMatrix` to the connections at connect time) instead of the legacy `m_ocOutput` field. Falls through to legacy when the matrix is unset (test seams). Default state byte-identical: empty matrix ΓåÆ `maskFor()==0` matching legacy `m_ocOutput==0`. Regression-freeze gates (P1 + P2) still PASS byte-for-byte. (Phase 3P-D)
 - `P1RadioConnection`'s C&C compose layer refactored into per-board codec subclasses (`P1CodecStandard`, `P1CodecHl2`, `P1CodecAnvelinaPro3`, `P1CodecRedPitaya`) behind a stable `IP1Codec` interface. Behavior byte-identical for every non-HL2 board (regression-frozen via `tst_p1_regression_freeze` against a pre-refactor JSON baseline). Set `NEREUS_USE_LEGACY_P1_CODEC=1` to revert to the pre-refactor compose path for one release cycle as a rollback hatch.
 - `P2RadioConnection` now calls the shared `AlexFilterMap::computeHpf/Lpf` helpers instead of its own inline copies; byte output unchanged.
 - `BoardCapabilities::Attenuator` extended with `mask`, `enableBit`, and `moxBranchesAtt` fields capturing per-board ATT byte encoding parameters.
 - `P2RadioConnection`'s C&C compose layer refactored into per-board codec subclasses (`P2CodecOrionMkII` for the OrionMKII / 7000D / 8000D / AnvelinaPro3 family, `P2CodecSaturn` extending it for ANAN-G2 / G2-1K with the G8NJJ BPF1 override) behind the new `IP2Codec` interface. Behavior byte-identical to pre-refactor for all captured tuples (`tst_p2_regression_freeze` with 36 tuples). `NEREUS_USE_LEGACY_P2_CODEC=1` env var reverts to the pre-refactor compose path for one release cycle as a rollback hatch. (Phase 3P-B)
 - `BoardCapabilities` extended with `p2SaturnBpf1Edges` (per-band start/end MHz, empty default) and `p2PreampPerAdc` (true for OrionMKII family). `AlexFilterMap` shared between P1 and P2 codecs (was Phase A; Phase B is the first P2 consumer). (Phase 3P-B)
-- `AudioEngine` backend dispatch refactored — the engine holds `IAudioBus` instances rather than a raw `QAudioSink`; platform selection via `Q_OS_*` at startup. Default path (no VAX configuration) falls through to the Qt multimedia output, byte-identical to v0.2.1 audio output. (Phase 3O Sub-Phase 4 + 8.5)
-- **DAX → VAX UI rebrand (app-wide).** All user-facing "DAX" labels, enum values, settings keys, and doc strings renamed to "VAX". `AppSettings` first-launch migration covers persisted pre-rename keys. Internal identifiers (`VaxSlot`, `VaxChannel`, `vaxChannel`) follow the new name. (Phase 3O)
-- **TitleBar relocation**: the 💡 feature-request button moved from the menu-bar corner into the new `TitleBar` strip alongside `MasterOutputWidget` for a consistent top-chrome layout. (Phase 3O Sub-Phase 11)
-- `tune(display)` shipped current spectrum / waterfall defaults (smooth-fall value + Clarity Blue palette) as the out-of-box defaults; earlier v0.2.x installs can reset under Setup → Display.
+- `AudioEngine` backend dispatch refactored ΓÇö the engine holds `IAudioBus` instances rather than a raw `QAudioSink`; platform selection via `Q_OS_*` at startup. Default path (no VAX configuration) falls through to the Qt multimedia output, byte-identical to v0.2.1 audio output. (Phase 3O Sub-Phase 4 + 8.5)
+- **DAX ΓåÆ VAX UI rebrand (app-wide).** All user-facing "DAX" labels, enum values, settings keys, and doc strings renamed to "VAX". `AppSettings` first-launch migration covers persisted pre-rename keys. Internal identifiers (`VaxSlot`, `VaxChannel`, `vaxChannel`) follow the new name. (Phase 3O)
+- **TitleBar relocation**: the ≡ƒÆí feature-request button moved from the menu-bar corner into the new `TitleBar` strip alongside `MasterOutputWidget` for a consistent top-chrome layout. (Phase 3O Sub-Phase 11)
+- `tune(display)` shipped current spectrum / waterfall defaults (smooth-fall value + Clarity Blue palette) as the out-of-box defaults; earlier v0.2.x installs can reset under Setup ΓåÆ Display.
 
 ## [0.2.1] - 2026-04-19
 
@@ -5895,7 +5967,7 @@ persistence).
 
 ### Auto AGC-T (PR #53)
 
-- `NoiseFloorTracker` — lerp-based noise-floor estimator feeding the
+- `NoiseFloorTracker` ΓÇö lerp-based noise-floor estimator feeding the
   Auto-threshold timer with MOX guard and `agcCalOffset`.
 - AUTO button on the AGC-T slider row (VfoWidget + RxApplet) toggles
   auto-mode; periodic NF update keeps the threshold tracking.
@@ -5934,33 +6006,33 @@ plus Windows D3D11 container lifecycle fixes from issue #42.
   which caused bank 6 (RX4 / DDC3 frequency) to be dropped and bank 9
   (RX7 / DDC6) to alias onto bank 10's `0x12` TX-drive slot. Verified
   byte-for-byte against Thetis `networkproto1.c` cases 6 and 9.
-- **P1 EP2 send cadence (#38):** host→radio packets are now paced by a
+- **P1 EP2 send cadence (#38):** hostΓåÆradio packets are now paced by a
   dedicated 2 ms `Qt::PreciseTimer` with a `QElapsedTimer`-driven catch-up
   loop, yielding ~200-400 pps (target: Thetis' 380.95 pps from its 48 kHz
   audio clock). Previously we ran ~40 pps, starving the radio's audio DAC
   and stretching the 17-bank C&C round-robin to ~213 ms per cycle.
-- **Windows container float/dock rendering** — five interlocking issues in
+- **Windows container float/dock rendering** ΓÇö five interlocking issues in
   the meter container lifecycle on Windows D3D11 QRhi (#42):
-  - HWND collision on reparent — `E_ACCESSDENIED` →
+  - HWND collision on reparent ΓÇö `E_ACCESSDENIED` ΓåÆ
     `DXGI_ERROR_DEVICE_REMOVED` cascade from the old `MeterWidget`
     lingering under the parent HWND during `setParent()`. Old widget now
     detaches synchronously (`hide()` + `setParent(nullptr)`) before
     `deleteLater`; `ContainerManager` swaps the meter around each reparent
     so no `WA_NativeWindow` child is reparented.
-  - First float landed at `(0,0)` behind the main window —
+  - First float landed at `(0,0)` behind the main window ΓÇö
     `FloatingContainer::ensureVisiblePosition()` centers the form on the
     anchor's screen when saved geometry is missing, at origin, or
     off every connected screen.
-  - Use-after-free in `MeterPoller` — raw `MeterWidget*` targets dangled
+  - Use-after-free in `MeterPoller` ΓÇö raw `MeterWidget*` targets dangled
     when the reparent-swap destroyed them. Switched to
     `QVector<QPointer<MeterWidget>>` with null-guarded `poll()`.
-  - Progressive stack compression across reparent cycles —
+  - Progressive stack compression across reparent cycles ΓÇö
     `inferStackFromGeometry` merged touching row intervals into one
     cluster, collapsing N bar rows onto stack slot 0. Require strict
     overlap > 0.002 before merging.
-  - Empty band below the meter stack on resizable containers — Thetis's
+  - Empty band below the meter stack on resizable containers ΓÇö Thetis's
     fixed `kNormalRowHNorm = 0.05` assumes fixed-aspect containers; stack
-    now shares `(1 − bandTop)` equally among rows. 24 px floor preserved
+    now shares `(1 ΓêÆ bandTop)` equally among rows. 24 px floor preserved
     for small widgets.
 
 ### Known issues
@@ -5979,19 +6051,19 @@ Radio model selector and P1 protocol completion for RedPitaya and non-standard
 Hermes devices.
 
 ### Added
-- **Radio model selector** — per-MAC model override in ConnectionPanel detail panel;
+- **Radio model selector** ΓÇö per-MAC model override in ConnectionPanel detail panel;
   users can select their actual radio model (e.g. "Red Pitaya") when the discovery
   board byte is ambiguous (e.g. reports "Hermes")
-- **HardwareProfile engine** — port of Thetis clsHardwareSpecific.cs; maps 16
+- **HardwareProfile engine** ΓÇö port of Thetis clsHardwareSpecific.cs; maps 16
   HPSDRModel variants to correct ADC count, BPF, supply voltage, and board capabilities
-- **P1 C&C full 17-bank round-robin** — port of Thetis networkproto1.c WriteMainLoop
+- **P1 C&C full 17-bank round-robin** ΓÇö port of Thetis networkproto1.c WriteMainLoop
   cases 0-17; was only sending 3 of 17 banks with zeros for dither/random/preamp/Alex filters
 - **Radio Setup menu item** wired (was disabled NYI)
 - Auto-reconnect loads persisted model override from AppSettings
 
 ### Fixed
-- P1 bank 0 C3/C4 sent all zeros — dither, random, preamp, duplex now populated
-- P1 reconnect log spam (30-80 duplicate "Reconnected" lines per cycle → 1 line)
+- P1 bank 0 C3/C4 sent all zeros ΓÇö dither, random, preamp, duplex now populated
+- P1 reconnect log spam (30-80 duplicate "Reconnected" lines per cycle ΓåÆ 1 line)
 - SaturnMKII board byte falls back to Saturn-family model instead of Hermes
 - Null-guard on HardwareProfile caps pointer in P1/P2 connection setup
 
@@ -6004,10 +6076,10 @@ Hermes devices.
 About dialog and built-in issue reporter.
 
 ### Added
-- **About dialog** (Help → About NereusSDR) — version, build info, Qt/WDSP
+- **About dialog** (Help ΓåÆ About NereusSDR) ΓÇö version, build info, Qt/WDSP
   versions, heritage credits, license text, GPG fingerprint. Accessible from
   the menu bar and wired into the build.
-- **AI-assisted issue reporter** — click the lightbulb (💡) in the menu bar
+- **AI-assisted issue reporter** ΓÇö click the lightbulb (≡ƒÆí) in the menu bar
   corner to file a bug report or feature request directly from NereusSDR.
   Structured prompts guide you through the fields; submits to the GitHub
   issue tracker using the `bug_report.yml` and `feature_request.yml`
@@ -6023,50 +6095,50 @@ Major feature release: RX DSP parity, step attenuator, Clarity adaptive display.
 
 ### Phase 3G-10: RX DSP Parity + AetherSDR Flag Port (Complete)
 
-- **10 WDSP feature slices wired** end-to-end through SliceModel → RadioModel → RxChannel → WDSP: AGC advanced (threshold/hang/slope/attack/decay), EMNR (NR2), SNB, APF (SPCW module), squelch (SSB/AM/FM 3-variant), mute/audio pan/binaural, NB2 advanced params, RIT/XIT client offset, frequency lock, mode containers (FM OPT/DIG/RTTY)
+- **10 WDSP feature slices wired** end-to-end through SliceModel ΓåÆ RadioModel ΓåÆ RxChannel ΓåÆ WDSP: AGC advanced (threshold/hang/slope/attack/decay), EMNR (NR2), SNB, APF (SPCW module), squelch (SSB/AM/FM 3-variant), mute/audio pan/binaural, NB2 advanced params, RIT/XIT client offset, frequency lock, mode containers (FM OPT/DIG/RTTY)
 - **Per-slice-per-band persistence** via AppSettings (`Slice<N>/Band<key>/*` namespace) with legacy key migration and band-change save/restore cycle
-- **VfoWidget rewrite** — 4-tab layout (Audio/DSP/Mode/X-RIT), 4×2 DSP toggle grid, AGC 5-button row, S-meter level bar with dBm readout and cyan→green gradient, mode containers (FM/DIG/RTTY), tooltip coverage test
-- **AGC-T ↔ RF Gain bidirectional sync** — both control the same WDSP max_gain; `GetRXAAGCTop`/`GetRXAAGCThresh` readback prevents audio-breaking gain runaway
+- **VfoWidget rewrite** ΓÇö 4-tab layout (Audio/DSP/Mode/X-RIT), 4├ù2 DSP toggle grid, AGC 5-button row, S-meter level bar with dBm readout and cyanΓåÆgreen gradient, mode containers (FM/DIG/RTTY), tooltip coverage test
+- **AGC-T Γåö RF Gain bidirectional sync** ΓÇö both control the same WDSP max_gain; `GetRXAAGCTop`/`GetRXAAGCThresh` readback prevents audio-breaking gain runaway
 - **S-meter wired** to VfoWidget via MeterPoller `smeterUpdated` signal
-- **Thetis-first tooltip sweep** — 18 controls updated with verbatim Thetis text and source-line citations
+- **Thetis-first tooltip sweep** ΓÇö 18 controls updated with verbatim Thetis text and source-line citations
 - 17 new test files, widget library (VfoLevelBar, ScrollableLabel, GuardedComboBox, TriBtn, ResetSlider, CenterMarkSlider)
 
 ### Phase 3G-13: Step Attenuator & ADC Overload (PR #34)
 
 - **StepAttenuatorController** with Classic + Adaptive auto-attenuation modes, hysteresis, and per-MAC persistence
-- **P1/P2 ADC overflow detection** — `adcOverflow` signal from frame parsers, OVL status badge in RxApplet
-- **Setup → General → Options** page for step ATT configuration
+- **P1/P2 ADC overflow detection** ΓÇö `adcOverflow` signal from frame parsers, OVL status badge in RxApplet
+- **Setup ΓåÆ General ΓåÆ Options** page for step ATT configuration
 - **RxApplet ATT/S-ATT row** with per-model preamp items from Thetis `SetComboPreampForHPSDR`
 - 9 controller tests
 
 ### Phase 3G-9: Display Refactor
 
-- **Clarity Blue waterfall palette** — full-spectrum rainbow with deep-black noise floor
+- **Clarity Blue waterfall palette** ΓÇö full-spectrum rainbow with deep-black noise floor
 - **ClarityController** with cadence, EWMA, deadband + NoiseFloorEstimator percentile estimator
-- **Reset to Smooth Defaults** button on Setup → Display → Spectrum Defaults
+- **Reset to Smooth Defaults** button on Setup ΓåÆ Display ΓåÆ Spectrum Defaults
 - **Re-tune button + Clarity status badge** in spectrum overlay panel
 - **Per-band Clarity memory** in BandGridSettings
-- **Zoom persistence** — visible bandwidth saved/restored across restarts
+- **Zoom persistence** ΓÇö visible bandwidth saved/restored across restarts
 - Thetis-cited tooltips on 47 Spectrum/Waterfall/Grid setup controls
 - SliderRow/SliderRowD TDD factory helpers for setup pages
 
 ### Phase 3G-11: P1 Field Fixes
 
-- **P1 VFO frequency encoding** — encode as raw Hz, not NCO phase word
+- **P1 VFO frequency encoding** ΓÇö encode as raw Hz, not NCO phase word
 
 ### Fixes
 
-- Bidirectional AGC-T ↔ RF Gain sync (prevents audio runaway)
+- Bidirectional AGC-T Γåö RF Gain sync (prevents audio runaway)
 - AGC-T slider direction inverted to match Thetis (right = more gain)
 - RF Gain slider removed (redundant with AGC-T)
-- S-meter continuous gradient cyan→green at S9 boundary
+- S-meter continuous gradient cyanΓåÆgreen at S9 boundary
 - S-meter dBm readout with clipping fix
 - NYI overlays removed on live-wired FM/DIG/RTTY containers
 - Mode tab layout matches AetherSDR (combo fills row)
 - DSP grid equal-column stretch eliminates gap
-- AGC-T right-click context menu → Setup dialog
+- AGC-T right-click context menu ΓåÆ Setup dialog
 - Windows linker ODR violation resolved (TriBtn consolidation)
-- Waterfall AGC margin widened 3→12 dB
+- Waterfall AGC margin widened 3ΓåÆ12 dB
 
 ## [0.1.4] - 2026-04-14
 
@@ -6076,13 +6148,13 @@ relaxes an over-aggressive board firmware-version gate that rejected
 some legitimate radios.
 
 ### Fixes
-- **P1 Hermes DDC priming** — prime the DDC before sending `metis-start`
+- **P1 Hermes DDC priming** ΓÇö prime the DDC before sending `metis-start`
   on Hermes-class boards, declare `nddc=2`, and alternate the TX/RX1
   command banks. Resolves silent RX after connect on Hermes.
-- **Windows startup/shutdown crashes** — fix two latent crashes that
+- **Windows startup/shutdown crashes** ΓÇö fix two latent crashes that
   surfaced on Windows clean installs (cold-start init order and
   shutdown teardown ordering).
-- **Connect: drop unattested firmware floors** — remove per-board
+- **Connect: drop unattested firmware floors** ΓÇö remove per-board
   firmware-version minimums that were never verified against
   real-world firmware ranges and were blocking valid radios.
 
@@ -6090,13 +6162,13 @@ some legitimate radios.
 ## [0.1.3] - 2026-04-13
 
 Hotfix for the v0.1.2 Windows artifacts. Linux and macOS builds are
-functionally identical to v0.1.2 — only the Windows installer and
+functionally identical to v0.1.2 ΓÇö only the Windows installer and
 portable ZIP have changed.
 
 ### Fixes
-- **Windows NSIS installer** — fixed missing Qt6 DLL packaging that
+- **Windows NSIS installer** ΓÇö fixed missing Qt6 DLL packaging that
   caused startup crash on clean Windows installs.
-- **Windows portable ZIP** — same DLL fix as installer.
+- **Windows portable ZIP** ΓÇö same DLL fix as installer.
 
 
 ## [0.1.2] - 2026-04-13
@@ -6118,9 +6190,9 @@ First full cross-platform alpha release with all 6 build artifacts.
 
 ## [0.1.1] - 2026-04-12
 
-Internal milestone — Phase 3I Radio Connector complete.
+Internal milestone ΓÇö Phase 3I Radio Connector complete.
 
 ## [0.1.0] - 2026-04-10
 
-Initial alpha — RX-only, Protocol 2 (ANAN-G2), spectrum + waterfall,
+Initial alpha ΓÇö RX-only, Protocol 2 (ANAN-G2), spectrum + waterfall,
 container meter system, 12 applets, 47-page setup dialog.

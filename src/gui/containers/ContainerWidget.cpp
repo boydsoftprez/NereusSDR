@@ -12,6 +12,67 @@
 //                 and setWidthAnchored pin min = max so the other pallets
 //                 flex; the container menu gains "Anchor width (fixed)".
 //                 J.J. Boyd (KG4VCF), AI-assisted via DeepSeek.
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-06 - A style batch (beginStyleBatch / endStyleBatch) sets the
+//                 sheet once for a run of setters. With the workspace look
+//                 on, a clear-background container set it 6 to 7 times
+//                 per reconcile, each a full re-polish, so a drop in
+//                 Arrange froze the window for 2 to 3 s. Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-10 - The group header, resize edges and corner grip stack
+//                 above a native meter view (stackAboveNativeViews): with a
+//                 hidden header, Arrange draws them over the content, and on
+//                 macOS a meter's native view covered them -- no hand cursor
+//                 and no drag on a Clock or Band Buttons container. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-10 - moveEvent: a moved container re-places its native views
+//                 (followNativeViews). With native siblings off on macOS a
+//                 meter's Metal view is native and the container is not;
+//                 Qt left the view where the container had been, so a Clock
+//                 moved on the canvas showed an empty frame until a profile
+//                 switch. A raised container restacks them too
+//                 (restackNativeViews): a Clock raised over Tattletales drew
+//                 its frame on top and its face under the meters. Brian
+//                 Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+//   2026-12-10 - Scale to Window: setWindowScale multiplies the content
+//                 zoom shown; contentZoom() stays the operator's, as saved.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-10 - Copy to Workspace: the options and right-click menus list
+//                 the other workspace profiles and copy the container, whole,
+//                 into one. Brian Sutton (W4KZO), AI-assisted via Claude Code
+//                 / Opus 5.5.
+//   2026-12-05 - The Border setting shows: the content is held inside the
+//                 edge (it painted over it), the frame rule names the class
+//                 as Qt matches it (NereusSDR--ContainerWidget), and the
+//                 edge is a light #8b98a6 or the chosen colour, off unless
+//                 chosen. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Group selection in Arrange: a free container is selected
+//                 by Cmd/Shift-click on its header or a box drawn on the
+//                 canvas, shows the accent outline, and moves with the
+//                 others. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-05 - Publishes its content backdrop (glass plate gradient or
+//                 chosen background) for meter items that paint it behind
+//                 themselves: the panel-style band buttons. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Container zoom: a Place Free container's applets zoom
+//                 with it (WidgetZoom), set by the Arrange corner grip and
+//                 saved per container (config "zoom"). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Blank Canvas: no edge docking at all (JJ: remove it
+//                 entirely). No Move to Edge in the container menu, and no
+//                 edge or strip takes a drop while arranging. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - A free container's bottom edge (and the height of a width
+//                 drag on the corner outside Arrange) stops flush with the
+//                 bottom of its content. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-05 - Free sizing: a free container on a Blank Canvas (main pan
+//                 area off) resizes freely, narrower than its content, which
+//                 scrolls. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-03 - The QRZ fold is remembered with the container. The saved
 //                 place stays the expanded card. Brian Sutton (W4KZO),
 //                 AI-assisted via xAI Grok.
@@ -965,6 +1026,9 @@ void ContainerWidget::addGroupMenu(QMenu& menu)
 
 void ContainerWidget::populateWorkspaceMenu(QMenu& menu)
 {
+    if (auto* host = qobject_cast<ContainerContentHost*>(m_content)) {
+        host->addSingleMeterActions(menu);
+    }
     addQrzCollapseAction(menu);
     if (isOverlayDocked()) {
         menu.addAction(tr("Axis Lock %1 (cycle)").arg(m_btnAxis->text()), this,

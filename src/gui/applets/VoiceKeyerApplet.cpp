@@ -10,6 +10,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-19 - Choose the gain for the next local voice message.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-16 - New for NereusSDR by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code. Recording plan
 //                 Task 12.
@@ -44,6 +46,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSlider>
+#include <QSpinBox>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -252,7 +255,28 @@ void VoiceKeyerApplet::buildUi()
         "QProgressBar { background: #050507; border: 1px solid #1f1f23; border-radius: 2px; }"
         "QProgressBar::chunk { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #4caf6a,"
         " stop:0.7 #4caf6a, stop:0.71 #d8a55f, stop:0.9 #d8a55f, stop:0.91 #c25a5c, stop:1 #c25a5c); }"));
-    box->addWidget(m_level);
+    {
+        auto* row = new QHBoxLayout;
+        row->setSpacing(4);
+        auto* label = new QLabel(tr("Record level"), m_body);
+        label->setStyleSheet(QStringLiteral("QLabel { color: #c8d8e8; font-size: 11px; }"));
+        m_recordLevel = new QSpinBox(m_body);
+        m_recordLevel->setObjectName(QStringLiteral("VoiceKeyerRecordLevel"));
+        m_recordLevel->setAccessibleName(label->text());
+        m_recordLevel->setSuffix(tr(" dB"));
+        m_recordLevel->setRange(LocalMicClipRecorder::kMinRecordDb, LocalMicClipRecorder::kMaxRecordDb);
+        m_recordLevel->setValue(LocalMicClipRecorder::kDefaultRecordDb);
+        m_recordLevel->setStyleSheet(QString::fromLatin1(Style::kSpinBoxStyle));
+        m_recordLevel->setToolTip(tr("Adjust new microphone recordings only. "
+                                    "0 dB keeps the original level. Lower it if the meter reaches the end."));
+        m_recordLevel->setFocusPolicy(Qt::StrongFocus);
+        m_recordLevel->installEventFilter(this);
+        label->setBuddy(m_recordLevel);
+        row->addWidget(label);
+        row->addWidget(m_recordLevel);
+        row->addWidget(m_level, 1);
+        box->addLayout(row);
+    }
 
     {
         auto* row = new QHBoxLayout;
@@ -490,6 +514,7 @@ void VoiceKeyerApplet::refresh()
     m_body->setAccessibleDescription(why);
 
     const bool recording = m_recordingSlot > 0;
+    m_recordLevel->setEnabled(!recording);
     setButtonLook(m_record, recording ? (m_blinkOn ? "red" : "redDim") : (m_armed ? "red" : "plain"));
     m_record->setAccessibleDescription(recording ? QStringLiteral("Recording") : (m_armed ? QStringLiteral("On")
                                                                                          : QString()));
@@ -681,7 +706,7 @@ void VoiceKeyerApplet::startRecording(int n)
     m_recordingSlot = n;
     m_blinkOn = true;
     m_blinkTimer->start();
-    m_recorder->start();
+    m_recorder->start(m_recordLevel->value());
     refresh();
 }
 
@@ -884,6 +909,10 @@ void VoiceKeyerApplet::showRecordingForTest(int n, qint64 elapsedMs, float level
 
 bool VoiceKeyerApplet::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == m_recordLevel && event->type() == QEvent::Wheel && !m_recordLevel->hasFocus()) {
+        event->ignore();
+        return true;
+    }
     if (event->type() == QEvent::Resize && watched->property("message").isValid()) {
         refreshMessages();
     }

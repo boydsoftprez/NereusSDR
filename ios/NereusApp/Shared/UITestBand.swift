@@ -1,6 +1,7 @@
 // NereusSDR for iOS: a debug build's stand-in for the Core's band and one slice, for the UI tests of touches on the band
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // Modification history (NereusSDR):
+// 2026-12-19: Combined keyed and Roundtable fixture. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-24: Roundtable plan Task 17, a Roundtable room on slice A and the
 // hold PTT's record for the UI tests. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-25: Roundtable plan Task 18, the record of every ask to key, for
@@ -361,12 +362,18 @@ enum UITestBand {
             app.recordings.handle(.stateChanged(.ready))
         }
         if bandMenu || keyed {
-            linkForBandMenu(app, keyed: keyed, takesRegion: general != nil)
+            linkForBandMenu(app, keyed: keyed, takesRegion: general != nil,
+                            reports: roundtableFrequency && keyed ? app.records : nil)
         }
         if keyed {
             app.useBandFixtureLinkUpForTransmit()
         }
         if roundtable {
+            // The in-process Core has no readAt handler. Seed its own stream
+            // explicitly so the first batch is accepted before any read reply.
+            if roundtableFrequency {
+                app.records.want(RoundtableModel.frequencyStreamPrefix + roundtableRoomId, backlog: RoundtableModel.roomCapacity)
+            }
             holdLog = UITestHoldLog()
             let keys = UITestKeyLog()
             keyLog = keys
@@ -375,7 +382,7 @@ enum UITestBand {
             // The model wants the band list and slice A's room once it reads the object.
             _ = app.roundtable
             app.records.apply(LinkMessage.RecordBatch(stream: RoundtableModel.roomsStream, generation: 1, reset: true,
-                                                      upserts: roundtableFrequency ? frequencyDirectory(now: now)
+                                                      upserts: roundtableFrequency ? frequencyDirectory(now: now, clustered: arguments.contains("-NereusRoundtableCluster"))
                                                           : [roundtableSummary(now: now)], removes: []))
             app.records.apply(LinkMessage.RecordBatch(stream: (roundtableFrequency ? RoundtableModel.frequencyStreamPrefix
                                                                : RoundtableModel.roomStreamPrefix) + roundtableRoomId,
@@ -431,7 +438,8 @@ enum UITestBand {
     /// The settings proxy and the command client up as on a live link, and
     /// the Core's answers to what they send (``bandMenuArgument``).
     @MainActor
-    private static func linkForBandMenu(_ app: AppModel, keyed: Bool, takesRegion: Bool) {
+    private static func linkForBandMenu(_ app: AppModel, keyed: Bool, takesRegion: Bool,
+                                        reports: RecordStreamClient?) {
         let settings = app.settings
         let mirror = app.mirror
         let commands = app.commands
@@ -439,7 +447,7 @@ enum UITestBand {
         let sliceVerb = PanSheetModel.addSliceVerb
         let notchAtSliceVerb = PanSheetModel.addNotchVerb
         let selectBandVerb = PanSheetModel.selectBandVerb
-        app.useBandFixtureCommandSender { [weak settings] message in
+        app.useBandFixtureCommandSender { [weak settings, weak reports] message in
             switch message {
             case .settingsWrite(let write) where takesRegion && write.key == regionSetting:
                 Task { @MainActor in
@@ -464,7 +472,18 @@ enum UITestBand {
                 // The Core keys this device (epoch 1) and releases it.
                 let values: [LinkMessage.PropertyEntry]? = invoke.verb == "tx.key"
                     ? [.init(name: "epoch", value: .i64(1))] : nil
-                Task {
+                Task { @MainActor [weak reports] in
+                    if let reports {
+                        let now = Int64(Date().timeIntervalSince1970 * 1000)
+                        // The room can end before the unkey acknowledgement.
+                        // Do not start a different speaker while PTT is still
+                        // releasing, which correctly invalidates our sample.
+                        let keyed = invoke.verb == "tx.key"
+                        let records = frequencyRecords(now: now, transmitting: keyed)
+                            .filter { keyed || $0.id != "turn:12" }
+                        reports.apply(.init(stream: RoundtableModel.frequencyStreamPrefix + roundtableRoomId,
+                                            generation: 1, reset: true, upserts: records, removes: []))
+                    }
                     await commands.handle(.message(.commandResult(.init(verb: invoke.verb, id: invoke.id,
                                                                         accepted: true, reason: "",
                                                                         affected: [], values: values))))
@@ -592,7 +611,7 @@ enum UITestBand {
 
     /// The rooms stream on a server that reads frequencies: the capability, slice A's
     /// frequency, and a talker on each side of it to view.
-    private static func frequencyDirectory(now: Int64) -> [LinkMessage.RecordBatch.Record] {
+    private static func frequencyDirectory(now: Int64, clustered: Bool) -> [LinkMessage.RecordBatch.Record] {
         func station(_ call: String, _ hz: Double, room: String, keyed: Bool) -> LinkJSON {
             .object(["ref": .string(call), "sourceRoom": .string(room), "slice": .number(0), "hz": .number(hz),
                      "family": .string("lsb"), "callsign": .string(call), "nth": .number(1), "grid": .null,
@@ -610,16 +629,40 @@ enum UITestBand {
         var mine = roundtableSummary(now: now)
         mine.fields["stations"] = .array([station("K4ABC", sliceHz, room: roundtableRoomId, keyed: true),
                                           station("N4XYZ", sliceHz, room: roundtableRoomId, keyed: false)])
-        return [.init(id: "frequency-capability", fields: ["record": .string("frequency"), "version": .number(1)]),
-                mine, room(roundtableViewedRoom, "AA5ABC", roundtableViewedHz),
-                room(roundtableOtherRoom, "K1SAID", roundtableOtherHz)]
+        var rows: [LinkMessage.RecordBatch.Record] = [
+            .init(id: "frequency-capability", fields: ["record": .string("frequency"), "version": .number(1)]),
+            mine, room(roundtableViewedRoom, "AA5ABC", roundtableViewedHz),
+            room(roundtableOtherRoom, "K1SAID", roundtableOtherHz),
+        ]
+        if clustered {
+            rows.append(room("lsb-7225800", "W1AW", 7_225_800))
+            var both = room("lsb-7249000", "K0ABC", 7_249_000)
+            both.fields["state"] = .string("doubled")
+            both.fields["stations"] = .array([station("K0ABC", 7_249_000, room: both.id, keyed: true),
+                                               station("W6ABC", 7_249_000, room: both.id, keyed: true)])
+            rows.append(both)
+        }
+        return rows
     }
 
     /// Slice A's frequency, each record naming its source room as the server's do.
-    private static func frequencyRecords(now: Int64) -> [LinkMessage.RecordBatch.Record] {
+    private static func frequencyRecords(now: Int64, transmitting: Bool = false) -> [LinkMessage.RecordBatch.Record] {
         roundtableRecords(now: now).map { original in
             var record = original
             record.fields["sourceRoom"] = .string(roundtableRoomId)
+            if transmitting {
+                if record.fields["record"] == .string("member") {
+                    record.fields["keyed"] = record.fields["you"]
+                } else if record.fields["record"] == .string("reading") {
+                    record.fields["turn"] = .number(Double(now))
+                    record.fields["t"] = .number(Double(now))
+                } else if record.id == "turn:12" {
+                    record.fields["id"] = .number(Double(now))
+                    record.fields["start"] = .number(Double(now))
+                    record.fields["talkers"] = .array([.object(["ref": .string("y/4"),
+                                                                 "callsign": .string("KG4VCF"), "nth": .number(1)])])
+                }
+            }
             if record.fields["record"] == .string("turn") {
                 record.fields["hz"] = .number(sliceHz)
                 if case .array(let talkers)? = record.fields["talkers"] {

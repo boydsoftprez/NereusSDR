@@ -61,10 +61,12 @@ The voice keyer holds eight messages, M1 to M8, each up to 2 minutes, kept on th
 
 On the desktop, open the **Voice keyer** panel (**Containers > Applets > Voice keyer**), or press **VOICE** in the transmit row beside TUNE and MOX and choose **Voice keyer panel ›**. On the phone or iPad, open **Tools > Voice Keyer**.
 
+On the desktop, **Record level** beside the meter adjusts the next microphone recording. Start with **0 dB**. Raise it for a quiet clip or lower it if the meter reaches the end. The range is −40 to +18 dB. Set it before you start recording. This changes the new clip only. Your live mic gain, existing messages and imported files stay as they were. A newly opened instance of the panel starts at 0 dB.
+
 1. Press **Record**, then click the message to record into (on the phone, choose it on the Record card).
 2. Speak, then press **Stop**.
 
-Messages are recorded from the mic before processing, so each send gets your mic gain and your current EQ, compressor and other transmit settings, and sounds like your live voice. A message imported from a WAV file goes out at a fixed level, whatever the mic gain. On the desktop, recording needs this computer's mic as the transmit source. **Import WAV…** fills the first empty message from a WAV file. Right-click a message (the more button on the phone) for **Listen** (your speaker only), **Rename**, **Load WAV…**, **Save as WAV…** and **Clear**.
+Messages are recorded from the mic before processing, so each send gets your mic gain and your current EQ, compressor and other transmit settings, and uses the level you recorded. A message imported from a WAV file goes out at a fixed level, whatever the mic gain. On the desktop, recording needs this computer's mic as the transmit source. **Import WAV…** fills the first empty message from a WAV file. Right-click a message (the more button on the phone) for **Listen** (your speaker only), **Rename**, **Load WAV…**, **Save as WAV…** and **Clear**.
 
 ### Send a message
 

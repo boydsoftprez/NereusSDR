@@ -51,8 +51,11 @@ The first choice between **Go live** and **Stay hidden** applies to the
 station.
 
 1. On **Panadapter**, tap the [**Roundtable** line in the active slice flag](images/iphone-roundtable-initial-original.png).
-   The sheet lists stations on your frequency. The tune button stays hidden here.
-2. Tap a different station's frequency tag. Check **Viewing, not tuned** and
+   The line shows the current talker when known. The sheet lists stations
+   on your frequency. The tune button stays hidden here.
+2. On iPhone, tap a triangle along the bottom of the frequency scale to
+   inspect another frequency. If several are close together, choose one
+   from **Roundtable frequencies**. Check **Viewing, not tuned** and
    the offset from your slice. Your receiver stays where it was. You can
    read the messages, but posting requires a slice tuned to that frequency.
 3. Tap **Back to my slice** to return to your reports. Choose **Tune slice A
@@ -68,12 +71,23 @@ remembers where you left it. Tap the handle to switch between that height
 and the full sheet. As the sheet rises, [**LIVE** and **SAVE** move up
 together](images/iphone-roundtable-own-original.png) while there is room.
 If the waterfall gets too short, [both buttons disappear](images/iphone-roundtable-raised-original.png).
-Lower the sheet to see the buttons and any hidden flags or tags again.
+Lower the sheet to see the buttons and any hidden flags or markers again.
 Tap **×** to close the sheet.
 
 Check the **PTT** label before touching it. **PTT Hold** beside the message
 box is a press-and-hold control. Closing the sheet returns to the regular
 band controls.
+
+On iPhone, close the sheet and leave room on the waterfall for reports. With
+Roundtable live and your station visible, **HEARD BY** lists the stations
+reporting your transmission and their readings. **Waiting for reports**
+means no fresh reports have arrived. A plus count shows how many more
+reports there are than the screen can fit.
+
+After you release PTT, **LAST TX** holds those readings for five seconds.
+The countdown shows how long they will stay on screen. Tuning, zooming,
+switching slices or keying again clears the previous readings. If nobody
+reported your transmission, there is no **LAST TX** panel.
 
 On iPad, tap **Roundtable** on the slice flag to bring its applet into
 view in the applet column. With the column hidden, a service that supports frequency

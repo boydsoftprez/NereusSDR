@@ -19,6 +19,7 @@ you: a local desktop, another computer, or your phone or tablet.
 | What you want to do | Where to go |
 | --- | --- |
 | Install the desktop console and connect your radio | [Downloads](https://github.com/boydsoftprez/NereusSDR/releases) and [desktop setup](https://nereussdr.com/manual/01-desktop-connect.html) |
+| Upgrade from 2026.12.1 | [2026.12.2 upgrade checklist](docs/guides/upgrading-to-2026.12.2.md). Update both ends and check your RADE transmit choice. |
 | Upgrade from 2026.12.0 | [2026.12.1 upgrade checklist](docs/guides/upgrading-to-2026.12.1.md). Check your listening level and update the Core and desktop together. |
 | Upgrade from 2026.11.0 | [Release notes](CHANGELOG.md). Update the Core and desktop together. |
 | Upgrade from 2026.10.1 | [2026.11.0 upgrade note](https://nereussdr.com/guides/upgrading-to-2026.11.0.html), [release notes](CHANGELOG.md) and [bench checklist](docs/guides/bench-2026.11.0.md) |
@@ -36,11 +37,29 @@ together, from the first connection to shared stations, digital modes and
 accessories. Join Discord for questions and discussion; use GitHub Issues
 for bug reports and feature requests that need tracking.
 
-## Unreleased
+## What's new in 2026.12.2
 
+- **Find a FreeDV station.** On desktop, **RADE Auto** checks V1 and V2
+  on both sidebands at the same dial frequency. Check **Transmit** before
+  replying. **Match TX** copies the detected mode while locked.
+- **Follow Roundtable.** The desktop Live desk keeps the current speaker
+  in view. Messages stay read between launches. **Clear** affects only
+  that computer.
+- **Set your recording level.** Open **Voice keyer** and adjust **Record
+  level** before recording a new message. Live microphone gain stays put.
+- **Fit your desk.** Use **Fit to dock** or group applets into tabs.
+  Right-click an ANAN multi meter to choose the signal source and readouts.
+- **Use your logger.** Selecting a spot sends its callsign and receive
+  frequency to compatible TCI loggers.
 - **Desktop tuning.** Small frequency changes now use a smooth audio transition
   to reduce clicks. During rapid tuning, Roundtable refreshes **Earlier Turns**
   once you stop turning the dial.
+
+**Current desktop and Core release is 2026.12.2.** Get the packages from
+[GitHub Releases](https://github.com/boydsoftprez/NereusSDR/releases).
+Update both ends together. See the [release notes](CHANGELOG.md) for
+compatibility details. iPhone and iPad builds arrive separately through
+[TestFlight](https://testflight.apple.com/join/61K3p3xn).
 
 ## What's new in 2026.12.1
 
@@ -58,13 +77,6 @@ for bug reports and feature requests that need tracking.
   meter reads the tuner on Windows, macOS and Linux. The
   [equipment checks](docs/guides/upgrading-to-2026.12.1.md) explain how
   to compare readings and outputs on real hardware.
-
-**Current desktop and Core release is 2026.12.1.** Get the packages from
-[GitHub Releases](https://github.com/boydsoftprez/NereusSDR/releases).
-Update both ends together. Start at low volume because a new receiver can
-sound louder. See the [release notes](CHANGELOG.md) for test limits.
-For iPhone and iPad, get build 10837 or later through
-[TestFlight](https://testflight.apple.com/join/61K3p3xn).
 
 ## What's new in 2026.12.0
 
@@ -440,7 +452,7 @@ tuning inside the current receiver window. See [the receive guide](docs/manual/0
 - **Hot keys, knobs and MIDI.** Default keyboard keys tune, change band,
   mode and filter, and key the radio, with rebinding in Setup. MIDI
   controllers, USB knobs and Stream Deck, Ulanzi and StreamController
-  plugins use the same actions. The keyboard keys are built and ready for a
+  plugins use the same actions. Andromeda Band Shift follows the band buttons even when band-plan tuning limits are active; long mode and filter presses open selection menus. The keyboard keys are built and ready for a
   hardware run; the knobs, MIDI and deck plugins have been tried only with
   simulated input and are untested on real devices.
 - **Audio and digital applications.** Choose receiver mixes, station and

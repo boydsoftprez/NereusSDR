@@ -25,6 +25,8 @@
 //   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-07: Zero beat: zeroBeatVersion at 122, after txSsbModMonitorVersion;
 //   coreBuildInfo at 123. Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
+// 2026-12-18: Pin RADE receive selection after the receive leveler.
+//   J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 
 import Foundation
 import LinkTestSupport
@@ -370,7 +372,6 @@ import Testing
         let classes = try #require(try Self.surface()["mirrorClasses"] as? [String: Any])
         let slice = try #require(classes["SliceModel"] as? [String: Any])
         let properties = try #require(slice["properties"] as? [[String: Any]])
-        #expect(properties.count == 163)
         let warning = try #require(properties.first { $0["name"] as? String == "nnrLoadWarning" })
         #expect((warning["ordinal"] as? NSNumber)?.intValue == 155)
         #expect(warning["kind"] as? String == "utf8")
@@ -390,7 +391,8 @@ import Testing
 
     /// The receive leveler's six settings and its live gain are appended
     /// after the NNR warning, 156 to 162, so no earlier ordinal moves.
-    @Test func sliceReceiveLevelerPropertiesAreAppendedLast() throws {
+    /// The RADE version hint and Auto fields follow it at 163 to 165.
+    @Test func sliceReceiveLevelerAndRadePropertiesFollowNnrWarning() throws {
         let classes = try #require(try Self.surface()["mirrorClasses"] as? [String: Any])
         let slice = try #require(classes["SliceModel"] as? [String: Any])
         let properties = try #require(slice["properties"] as? [[String: Any]])
@@ -402,6 +404,9 @@ import Testing
             ("rxLevelerReleaseMs", 160, "i64", "bidirectional"),
             ("rxLevelerMaxCutDb", 161, "i64", "bidirectional"),
             ("rxLevelerGainDb", 162, "f64", "outbound"),
+            ("radeVersionHint", 163, "utf8", "outbound"),
+            ("radeReceivePolicy", 164, "i64", "bidirectional"),
+            ("radeDetectedMode", 165, "utf8", "outbound"),
         ]
         for (name, ordinal, kind, direction) in expected {
             let entry = try #require(properties.first { $0["name"] as? String == name }, "\(name)")
@@ -410,7 +415,8 @@ import Testing
             #expect(entry["direction"] as? String == direction, "\(name)")
         }
         let ordinals = properties.compactMap { ($0["ordinal"] as? NSNumber)?.intValue }
-        #expect(ordinals.max() == 162)
+        #expect(properties.count == 166)
+        #expect(ordinals.sorted() == Array(0...165))
     }
 
     /// The CFC profile the band editor reads (`cfcProfile` 1): the Core's

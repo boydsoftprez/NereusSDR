@@ -47,6 +47,12 @@ Open **File > Settings... > Display > Levels** for the waterfall's levels and **
 
 In the **Smoothing** group on **Waterfall**, **WF Detector** offers **Peak**, **Rosenfell**, **Average**, and **Sample** (waterfall has no RMS choice). These reduce FFT bins into each waterfall pixel/column. **WF Averaging** uses **None**, **Recursive**, **Time Window**, or **Log Recursive** to smooth successive waterfall frames/rows; its **WF Avg Time** is independent from the spectrum averaging time. Longer time suppresses rapid change and leaves more temporal persistence. Choose the detector for how narrow signals render, then adjust averaging while comparing a changing signal so detail does not smear more than you intend.
 
+To hide the shaded receive passband and its edges on the spectrum and
+waterfall, clear **RX Passband** under **Waterfall > Overlays**. On a pan’s
+**Display** panel, use **Waterfall > Overlays > Passband**. The VFO line
+and triangle remain visible. Turn the overlay back on to check the filter
+edges. The setting leaves your receive bandwidth unchanged.
+
 In **Overlays**, enable RX filter edges, TX filter edges on the RX waterfall, and/or RX/TX zero lines to compare passbands and center-frequency references against stored history. In the **Time** group, **Timestamp Position** chooses **None**, **Left**, or **Right** for each row; **Timestamp Mode** chooses **UTC** or **Local** (the pill says **Timestamp**; the phone says **Timestamp** and **Time Zone**). Enable a side and select the time basis, then compare a newly painted row to the desktop clock. Historical rows retain their own time; the label is not a live tuning indicator. **Depth** (the pill and phone say **Rewind**) requests 60 seconds, 5, 15, or 20 minutes. Read the rewind line under **Depth** ("Keeps ... at this Rate") after changing depth or update period: the ring is capped at 16,384 rows, so faster updates can shorten actual history. Update period also changes the waterfall's temporal detail. Set the requested depth, then adjust update period and check the effective readback again.
 
 Both waterfalls have a custom gradient editor. For the receive waterfall, choose **Custom** as the **Color Scheme** on **File > Settings... > Display > Waterfall**, then click **Edit Custom gradient…** (it is grayed, with a reason, until Custom is chosen). For the transmit waterfall, do the same on **Transmit Display**. In the editor, click to add a stop, drag a stop to move it, double-click it to change its color, or right-click a middle stop to remove it. The two end stops stay in place. Confirm the scheme remains **Custom** and inspect the live waterfall before relying on the gradient. The receive and transmit gradients are separate, and each is kept on this computer.
@@ -146,6 +152,18 @@ current committed state while retaining unrelated draft edits. Inspect the
 result and retry Apply. A storage/save failure leaves a reason and is not a
 successful commit; do not assume the preview is now the persisted layout.
 
+### Fit a dock and group applets
+
+Open **Containers > Edit Container** and choose **Vertical stack**.
+For a docked panel, leave **Fit to dock** checked to compact supported
+controls and meter rows. Scroll if they still need more room. Clear the
+box to keep their usual sizes.
+
+Select **Group applets into tabs**. Under **Contents**, select an applet
+and enter a name in **Tab group**. Give related applets the same name to
+show them together. Clear a name to return to the default group. Choose
+**Apply**, then switch tabs and check that the meters stay visible.
+
 ### Put TX applet rows or a large frequency readout in a container
 
 **Available** also lists the TX applet's rows as separate items: **TX
@@ -184,6 +202,11 @@ Buttons**, draws the band buttons with the raised look of the PureSignal
 button. It has the same settings as **Band Buttons**, plus a **Nereus colours**
 group: **Button text**, **Background top**, **Background bottom**, **Selected
 top** and **Selected bottom**.
+
+For a large copy of the slice flag’s padlock, add **Frequency lock** from
+the **Buttons** list. Click it to lock or unlock the slice frequency.
+The closed padlock glows amber. In a stack of its own, the button grows
+as you enlarge the container.
 
 **Frequency (Custom)** is a frequency readout you can size and style, beside
 the fixed **Frequency (Longpath)** item. Its properties are **Font size** (12
@@ -346,6 +369,10 @@ The workspace look is how the main window opens. Its container headers, Arrange 
    Scale Canvas to Window**. This setting starts off and is saved per
    workspace. Scaling stops at half size. Make the window larger if a
    control is still out of reach.
+
+To show just one applet from a hidden, unlocked Main Panel, select it in
+**Containers > Applets**. It opens in its own free container on the blank
+canvas. Choose **Return** to put it back in the Main Panel.
 
 ### Copy a whole container to another workspace
 

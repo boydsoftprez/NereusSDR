@@ -11,6 +11,72 @@
 //                 "anchorWidthPx") is applied on reconcile, saved on commit
 //                 and written at once from the container menu. J.J. Boyd
 //                 (KG4VCF), AI-assisted via DeepSeek.
+//   2026-12-17 - placeNewCanvasPanel: a panel new to a Blank Canvas draft
+//                 is centred, then fitted clear of the others. Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-18 - reconcileWorkspace places a free container already on the
+//                 laid-out canvas once, not first at its saved rect: the
+//                 canvas no longer twitches on a close or move. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-13 - Per-meter ANAN menu and focused settings.
+//                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-12 - A free place already saved against a pane is kept when a
+//                 workspace profile is applied, even if the card hangs past
+//                 that pane. Switching from a canvas workspace to a normal
+//                 one and back was reading those cards as new and centring
+//                 them in the other profile's smaller pane.
+//                 Brian Sutton (W4KZO), assisted by Grok Build.
+//   2026-12-06 - The reconcile's property setters run inside a style
+//                 batch, so each container's sheet is set once per
+//                 reconcile. A drop in Arrange froze the window for 2 to
+//                 3 s. Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-10 - Scale to Window, per workspace: free containers are shown
+//                 scaled to fit the pane, proportions kept and centred, no
+//                 smaller than half size; their content zooms with them.
+//                 Places are still saved at the size they were laid out
+//                 for. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code.
+//   2026-12-10 - Copy to Workspace: the options menu lists the other
+//                 workspace profiles and copies the container, whole, into
+//                 one. Brian Sutton (W4KZO), AI-assisted via Claude Code /
+//                 Opus 5.5.
+//   2026-12-06 - A container's Border is off unless chosen, in its own
+//                 colour (config borderColor). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Group selection and move in Arrange: Cmd/Shift-click a
+//                 free container's header or draw a box on the canvas;
+//                 dragging one selected container moves them all, kept on
+//                 the canvas and snapped as one, saved once. Esc or a click
+//                 on empty canvas clears. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-05 - Container zoom: a Place Free container's applets zoom
+//                 with it (WidgetZoom), set by the Arrange corner grip and
+//                 saved per container (config "zoom"). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Blank Canvas: no edge docking at all (JJ: remove it
+//                 entirely). No Move to Edge in the container menu, and no
+//                 edge or strip takes a drop while arranging. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - placeNewlyFree: a container made free by any commit (the
+//                 settings dialog's Placement included) whose place is not in
+//                 the pane is centred there. Bench report: a new container
+//                 set to Overlay never showed -- its window's screen place
+//                 was read as a place in the pane. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-05 - Free containers size freely while the main pan area is off
+//                 (ContainerWidget::setFreeSizing). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-04 - Main pan area off: the Top edge takes no drops (the top of
+//                 the canvas places containers), and createContainer gives a
+//                 new free container a centred place. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-04 - Canvas background colour per workspace (canvasColorChanged
+//                 follows each reconcile). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-04 - Pan container plan phase 2: WorkspaceArrangement::panAreaHidden,
+//                 the Containers > Show Main Pan Area switch, per workspace.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-07 - setTransmitting lays the edge strips out again (content
 //                 hints and strip layout, under the reconcile guard): a
 //                 container shown only on transmit or only on receive opens
@@ -1361,6 +1427,21 @@ void ContainerManager::fitNewCanvasPanel(WorkspaceDocument& draft, const QString
     }
 }
 
+void ContainerManager::placeNewCanvasPanel(WorkspaceDocument& draft, const QString& id) const
+{
+    if (!m_dockParent || !dockParentLaidOut()) {
+        return;
+    }
+    const QPoint centre = QRect(QPoint(0, 0), m_dockParent->size()).center();
+    for (ContainerDocument& panel : draft.containers) {
+        if (panel.id == id) {
+            panel.geometry.moveCenter(centre);
+            break;
+        }
+    }
+    fitNewCanvasPanel(draft, id);
+}
+
 // ---- from upstream: groupSelection ----
 QStringList ContainerManager::groupSelection() const
 {
@@ -2591,11 +2672,19 @@ void ContainerManager::reconcileWorkspace(const WorkspaceDocument& document)
             // A window takes its size here and its place below, once its
             // height is known; a free or docked container takes its rect.
             if (d.geometry.isValid()) {
+                // A free container already on the laid-out canvas is placed
+                // once, by placeFreeContainers() below, from the place
+                // remembered above. Setting the saved rect here first showed
+                // it there for a frame (its native meter and spectrum windows
+                // move at once): with the layout scaled or anchored, the whole
+                // canvas twitched on every close or move.
+                const bool placedBelow = !fresh && d.dockMode == DockMode::OverlayDocked
+                    && dockParentLaidOut() && c->parentWidget() == m_dockParent;
                 if (d.dockMode == DockMode::Floating) {
                     if (windowSized) {
                         form->resize(form->fittedSize(d.geometry.size()));
                     }
-                } else if (d.dockMode != DockMode::PanelDocked || !edgeMode()) {
+                } else if (!placedBelow && (d.dockMode != DockMode::PanelDocked || !edgeMode())) {
                     // In the workspace look a strip owns a panel-docked
                     // container's geometry. Re-applying the saved pre-dock
                     // rect here made every commit fight the strip and resize
@@ -4382,6 +4471,37 @@ void ContainerManager::followContentHeight(const QString& id)
     }
 }
 
+void ContainerManager::openContainerSettings(ContainerWidget* container, const QString& entryId)
+{
+    // The dialog opens once the menu that asked for it has returned,
+    // and belongs to the main window, never to the container's shell:
+    // Remove and Apply delete the container and its shell while the
+    // dialog is still open, and a dialog on the stack owned by the
+    // shell was freed with it (JJ 2026-10-09, "pointer being freed
+    // was not allocated").
+    QMetaObject::invokeMethod(this, [this, entryId, view = QPointer<ContainerWidget>(container)] {
+        if (!view || this->container(view->id()) != view.data()) {
+            return;
+        }
+        QWidget* shell = view->window();
+        QWidget* owner = m_dockParent ? m_dockParent->window() : nullptr;
+        // Owned by ScopedChildWidget: freed once even if the parent dies in exec().
+        ScopedChildWidget<ContainerSettingsDialog> dialogOwner(view.data(), owner, this);
+        ContainerSettingsDialog& dialog = *dialogOwner.get();
+        if (!entryId.isEmpty() && !dialog.selectDraftEntry(entryId)) { return; }
+        if (shell && shell != owner) {
+            // Over the shell, where it opened when the shell owned it.
+            if (shell->windowFlags().testFlag(Qt::WindowStaysOnTopHint)) {
+                dialog.setWindowFlag(Qt::WindowStaysOnTopHint);
+            }
+            QRect frame(QPoint(), dialog.size());
+            frame.moveCenter(shell->geometry().center());
+            dialog.move(frame.topLeft());
+        }
+        dialog.exec();
+    }, Qt::QueuedConnection);
+}
+
 void ContainerManager::wireContainer(ContainerWidget* container)
 {
     connect(container, &ContainerWidget::geometryInteractionStarted, this, [this, container] {
@@ -4520,34 +4640,7 @@ void ContainerManager::wireContainer(ContainerWidget* container)
         }
     });
     connect(container, &ContainerWidget::settingsRequested, this,
-            [this, container]() {
-        // The dialog opens once the menu that asked for it has returned,
-        // and belongs to the main window, never to the container's shell:
-        // Remove and Apply delete the container and its shell while the
-        // dialog is still open, and a dialog on the stack owned by the
-        // shell was freed with it (JJ 2026-10-09, "pointer being freed
-        // was not allocated").
-        QMetaObject::invokeMethod(this, [this, view = QPointer<ContainerWidget>(container)] {
-            if (!view || this->container(view->id()) != view.data()) {
-                return;
-            }
-            QWidget* shell = view->window();
-            QWidget* owner = m_dockParent ? m_dockParent->window() : nullptr;
-            // Owned by ScopedChildWidget: freed once even if the parent dies in exec().
-            ScopedChildWidget<ContainerSettingsDialog> dialogOwner(view.data(), owner, this);
-            ContainerSettingsDialog& dialog = *dialogOwner.get();
-            if (shell && shell != owner) {
-                // Over the shell, where it opened when the shell owned it.
-                if (shell->windowFlags().testFlag(Qt::WindowStaysOnTopHint)) {
-                    dialog.setWindowFlag(Qt::WindowStaysOnTopHint);
-                }
-                QRect frame(QPoint(), dialog.size());
-                frame.moveCenter(shell->geometry().center());
-                dialog.move(frame.topLeft());
-            }
-            dialog.exec();
-        }, Qt::QueuedConnection);
-    });
+            [this, container] { openContainerSettings(container); });
     connect(container, &ContainerWidget::notesChanged, this,
             [this, container](const QString& notes) {
         emit containerTitleChanged(container->id(), notes);
@@ -5898,6 +5991,7 @@ void ContainerManager::bringAppletOnScreen(const QString& typeId)
         if (!holds) {
             continue;
         }
+        if (auto* host = contentHost(d.id)) { host->revealApplet(typeId); }
         FloatingContainer* form = m_floatingForms.value(d.id);
         if (const ContainerWidget* c = container(d.id); c && c->isFloating() && form && form->isVisible()) {
             keepWindowReachable(d.id);

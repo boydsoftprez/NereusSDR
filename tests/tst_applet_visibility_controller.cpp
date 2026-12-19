@@ -1,5 +1,8 @@
 // Verify AppletVisibilityController state, persistence, and signal emission.
 // no-port-check: NereusSDR-original — no Thetis source.
+// Modification history (NereusSDR):
+//   2026-12-18 - Cover missing applets on a Blank Canvas.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 
 #include "gui/applets/SsbModMonitorApplet.h"
 
@@ -7,6 +10,7 @@
 #include <QSignalSpy>
 #include "gui/applets/AppletVisibilityController.h"
 #include "core/AppSettings.h"
+#include "gui/containers/ContainerArrangeController.h"
 #include "gui/containers/ContainerContentRegistry.h"
 #include "gui/containers/ContainerDocumentCodec.h"
 #include "gui/containers/ContainerWorkspaceStore.h"
@@ -92,6 +96,18 @@ const ContainerDocument* findContainer(const WorkspaceDocument& doc, const QStri
     return nullptr;
 }
 
+// A Blank Canvas workspace (main pan area off) whose Main Panel, the main
+// container, holds the applets and is hidden, beside one free container.
+WorkspaceDocument canvasWithHiddenMainPanel()
+{
+    WorkspaceDocument doc = workspaceWithoutRotor();
+    doc.arrangement.panAreaHidden = true;
+    doc.mainContainerId = QStringLiteral("panel");
+    doc.containers[1].visible = false;
+    doc.containers[1].contents.append(applet(QStringLiteral("applet:rotor"), false));
+    return doc;
+}
+
 } // namespace
 
 class TstAppletVisibilityController : public QObject {
@@ -119,6 +135,11 @@ private slots:
     void unavailable_reason_reaches_the_registry();
     void ticking_during_transmit_shows_a_receive_only_container();
     void ticking_a_transmit_only_container_on_receive_and_transmit();
+    void canvas_applet_in_hidden_main_panel_pops_out_place_free_data();
+    void canvas_applet_in_hidden_main_panel_pops_out_place_free();
+    void canvas_pop_out_refused_shows_main_panel();
+    void canvas_with_main_panel_shown_pops_nothing_out();
+    void normal_workspace_never_pops_out();
 };
 
 void TstAppletVisibilityController::default_visible_when_no_settings_key()
@@ -568,6 +589,141 @@ void TstAppletVisibilityController::ticking_a_transmit_only_container_on_receive
         QVERIFY(c.isVisible(QStringLiteral("Rotor")));
         QCOMPARE(bring.count(), 1);
     }
+}
+
+void TstAppletVisibilityController::canvas_applet_in_hidden_main_panel_pops_out_place_free_data()
+{
+    QTest::addColumn<bool>("missing");
+    QTest::newRow("already in Main Panel") << false;
+    QTest::newRow("missing after workspace change") << true;
+}
+
+void TstAppletVisibilityController::canvas_applet_in_hidden_main_panel_pops_out_place_free()
+{
+    QFETCH(bool, missing);
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    AppSettings settings(dir.filePath(QStringLiteral("settings.xml")));
+    saveWorkspace(settings, canvasWithHiddenMainPanel());
+    ContainerWorkspaceStore store(settings);
+    ContainerContentRegistry registry;
+    ContainerArrangeController arrange(store);
+    AppletVisibilityController c;
+    c.setWorkspaceAdapter(&store, &registry);
+    registerStationApplets(c);
+    c.setCanvasPopOut([&arrange](WorkspaceDocument& draft, const QString& entryId) {
+        return arrange.popOutOntoCanvasDraft(draft, entryId).ok;
+    });
+    // A Blank Canvas copies only the Main Panel. If the rotor was in
+    // a separate window at that point, its registration outlives its entry.
+    if (missing) {
+        WorkspaceDocument without = store.snapshot();
+        without.containers[1].contents.removeLast();
+        QVERIFY(findType(without, QStringLiteral("applet:rotor")) == nullptr);
+        QCOMPARE(store.commit(without, without.revision).status, CommitStatus::Saved);
+    }
+    const WorkspaceDocument before = store.snapshot();
+    const ContainerDocument* meters = findContainer(before, QStringLiteral("meters"));
+    QVERIFY(meters != nullptr);
+
+    QSignalSpy bring(&c, &AppletVisibilityController::bringOnScreenRequested);
+    c.setVisible(QStringLiteral("Rotor"), true);
+    const WorkspaceDocument after = store.snapshot();
+
+    // The Main Panel stays hidden, without the rotor.
+    const ContainerDocument* main = findContainer(after, QStringLiteral("panel"));
+    QVERIFY(main != nullptr);
+    QVERIFY(!main->visible);
+    QCOMPARE(main->contents.size(), 4);
+    // The rotor is alone in a pop-out container placed free on the canvas,
+    // remembering its place in the Main Panel.
+    QString holderId;
+    const ContentEntry* rotor = findType(after, QStringLiteral("applet:rotor"), &holderId);
+    QVERIFY(rotor != nullptr);
+    QVERIFY(rotor->visible);
+    QVERIFY(rotor->returnLocation.has_value());
+    QCOMPARE(rotor->returnLocation->containerId, QStringLiteral("panel"));
+    const ContainerDocument* shell = findContainer(after, holderId);
+    QVERIFY(shell != nullptr);
+    QVERIFY(shell->id != QStringLiteral("panel"));
+    QVERIFY(shell->popOutShell);
+    QCOMPARE(shell->dockMode, DockMode::OverlayDocked);
+    QVERIFY(shell->visible);
+    QCOMPARE(shell->contents.size(), 1);
+    QVERIFY(shell->geometry.isValid());
+    QVERIFY(c.isVisible(QStringLiteral("Rotor")));
+    QCOMPARE(bring.count(), 1);
+    // Nothing else changes.
+    const ContainerDocument* afterMeters = findContainer(after, QStringLiteral("meters"));
+    QVERIFY(afterMeters != nullptr);
+    QCOMPARE(*afterMeters, *meters);
+    QCOMPARE(after.containers.size(), 3);
+}
+
+void TstAppletVisibilityController::canvas_pop_out_refused_shows_main_panel()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    AppSettings settings(dir.filePath(QStringLiteral("settings.xml")));
+    saveWorkspace(settings, canvasWithHiddenMainPanel());
+    ContainerWorkspaceStore store(settings);
+    ContainerContentRegistry registry;
+    AppletVisibilityController c;
+    c.setWorkspaceAdapter(&store, &registry);
+    registerStationApplets(c);
+    c.setCanvasPopOut([](WorkspaceDocument&, const QString&) { return false; });
+
+    c.setVisible(QStringLiteral("Rotor"), true);
+    const WorkspaceDocument after = store.snapshot();
+    QVERIFY(findContainer(after, QStringLiteral("panel"))->visible);
+    QString holderId;
+    QVERIFY(findType(after, QStringLiteral("applet:rotor"), &holderId)->visible);
+    QCOMPARE(holderId, QStringLiteral("panel"));
+    QCOMPARE(after.containers.size(), 2);
+}
+
+void TstAppletVisibilityController::canvas_with_main_panel_shown_pops_nothing_out()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    AppSettings settings(dir.filePath(QStringLiteral("settings.xml")));
+    WorkspaceDocument doc = canvasWithHiddenMainPanel();
+    doc.containers[1].visible = true;
+    saveWorkspace(settings, doc);
+    ContainerWorkspaceStore store(settings);
+    ContainerContentRegistry registry;
+    AppletVisibilityController c;
+    c.setWorkspaceAdapter(&store, &registry);
+    registerStationApplets(c);
+    int calls = 0;
+    c.setCanvasPopOut([&calls](WorkspaceDocument&, const QString&) { ++calls; return true; });
+
+    c.setVisible(QStringLiteral("Rotor"), true);
+    QCOMPARE(calls, 0);
+    QString holderId;
+    QVERIFY(findType(store.snapshot(), QStringLiteral("applet:rotor"), &holderId)->visible);
+    QCOMPARE(holderId, QStringLiteral("panel"));
+}
+
+void TstAppletVisibilityController::normal_workspace_never_pops_out()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    AppSettings settings(dir.filePath(QStringLiteral("settings.xml")));
+    WorkspaceDocument doc = canvasWithHiddenMainPanel();
+    doc.arrangement.panAreaHidden = false;
+    saveWorkspace(settings, doc);
+    ContainerWorkspaceStore store(settings);
+    ContainerContentRegistry registry;
+    AppletVisibilityController c;
+    c.setWorkspaceAdapter(&store, &registry);
+    registerStationApplets(c);
+    int calls = 0;
+    c.setCanvasPopOut([&calls](WorkspaceDocument&, const QString&) { ++calls; return true; });
+
+    c.setVisible(QStringLiteral("Rotor"), true);
+    QCOMPARE(calls, 0);
+    QVERIFY(findContainer(store.snapshot(), QStringLiteral("panel"))->visible);
 }
 
 QTEST_MAIN(TstAppletVisibilityController)

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // no-port-check: NereusSDR-original.
 // Modification history (NereusSDR):
+// 2026-12-19: Share listener selection with iPhone rekey handling. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-25: Roundtable plan Task 18, the pan tags laid out by the desktop's
 // rules (src/gui/roundtable/RoundtableTagLayout.cpp), a tap that tunes and
 // the +N list. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -812,8 +813,8 @@ enum RoundtableTagLayout {
 
     /// D2, D9: the listeners with a usable reading of this turn, nearest first.
     /// Never a transmitter, and turn ids do not cross a source room.
-    private static func reporters(of turn: RoundtableModel.Turn, in view: RoundtableModel.Room,
-                                  historical: Bool) -> [RoundtableModel.Member] {
+    static func reporters(of turn: RoundtableModel.Turn, in view: RoundtableModel.Room,
+                          historical: Bool) -> [RoundtableModel.Member] {
         let talkers = talkerIds(of: turn, in: view)
         return view.members.filter { member in
             member.sourceRoom == turn.sourceRoom && !talkers.contains(member.id) && (historical || !member.keyed)

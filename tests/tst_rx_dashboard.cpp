@@ -1,4 +1,5 @@
 // tests/tst_rx_dashboard.cpp
+// 2026-12-19: Cover the filter badge's width. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //
 // Phase 3Q Sub-PR-5 (E.1) — RxDashboard widget tests.
 //
@@ -30,6 +31,37 @@ private slots:
         SliceModel slice;
         d.bindSlice(&slice);
         QCOMPARE(d.slice(), &slice);
+    }
+
+    void filterBadgeShowsWidthBetweenBothEdges() {
+        SliceModel slice;
+        slice.setDspMode(DSPMode::USB);
+        slice.setFilter(100, 3000);
+        RxDashboard dashboard;
+        dashboard.bindSlice(&slice);
+
+        StatusBadge* filter = nullptr;
+        for (StatusBadge* badge : dashboard.findChildren<StatusBadge*>()) {
+            if (badge->svgIcon() == QStringLiteral(":/icons/badge-filter.svg")) {
+                filter = badge;
+                break;
+            }
+        }
+        QVERIFY(filter);
+        QCOMPARE(filter->label(), QStringLiteral("2.9k"));
+        QVERIFY(filter->toolTip().contains(QStringLiteral("2.9 kHz")));
+
+        // Moving only the lower edge also changes the width and its units.
+        slice.setFilter(2200, 3000);
+        QCOMPARE(filter->label(), QStringLiteral("800"));
+        QVERIFY(filter->toolTip().contains(QStringLiteral("800 Hz")));
+
+        slice.setDspMode(DSPMode::LSB);
+        slice.setFilter(-3000, -100);
+        QCOMPARE(filter->label(), QStringLiteral("2.9k"));
+        slice.setDspMode(DSPMode::AM);
+        slice.setFilter(-3000, 3000);
+        QCOMPARE(filter->label(), QStringLiteral("6.0k"));
     }
 
     void rebindDisconnectsOldSlice() {

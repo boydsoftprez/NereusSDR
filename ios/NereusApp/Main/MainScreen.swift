@@ -1,6 +1,7 @@
 // NereusSDR for iOS: the main screen for listening: the toolbar, the band edge to edge, the RX panel and the sound notice
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // Modification history (NereusSDR):
+// 2026-12-19: iPhone Roundtable ruler and listener reports. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-24: Roundtable plan Task 17, the Roundtable line on each flag and
 // the Roundtable sheet over the band, with the hold PTT and the dial strip.
 // J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -177,6 +178,7 @@ struct MainScreen: View {
     @State private var roundtablePanelOwn = false
     /// Where the keyed gauges end on the band, while keyed.
     @State private var gaugesFoot: CGFloat?
+    @State private var reportObstacles: [CGRect] = []
     @State private var firstRunNoteSeen: Bool
     /// The arrangement the screen took last (an iPad's column, or not).
     @State private var layoutNow: IPadLayout = .phone
@@ -376,7 +378,8 @@ struct MainScreen: View {
                                    avoid: avoid, movedPtt: movedPtt, heldPtt: heldPtt,
                                    leadingInset: leadingInset, trailingInset: trailingInset, dialKind: dialKind,
                                    zoomBesideStrip: sideways && !layoutNow.isIPad,
-                                   gaugesFoot: { foot in gaugesFoot = foot })
+                                   gaugesFoot: { foot in gaugesFoot = foot },
+                                   reportObstacles: layoutNow.isIPad ? nil : { frames in reportObstacles = frames })
         if let flow {
             overlay.modifier(BandUnderCover(flow: flow) {})
         } else {
@@ -957,7 +960,7 @@ struct MainScreen: View {
     private var roundtableLines: [Int: RoundtableFlagLine] {
         var lines: [Int: RoundtableFlagLine] = [:]
         for entry in main.slices.entries {
-            if let line = RoundtableFlagLine.line(roundtable, sliceId: Int64(entry.id)) {
+            if let line = RoundtableFlagLine.line(roundtable, sliceId: Int64(entry.id), compact: !layoutNow.isIPad) {
                 lines[entry.id] = line
             }
         }
@@ -1271,7 +1274,8 @@ struct MainScreen: View {
                              bandStack: controls.bandStack, radioOnAir: transmit.coreOnAir,
                              recordings: app.recordingFlag, openAllRecordings: openAllRecordings,
                              openRecordingSettings: openRecordingSettings, dsr: first ? app.dsr : nil,
-                             savePanelHere: savePanelHere, sheetOver: sheetOver, roundtableEdge: roundtableEdge)
+                             savePanelHere: savePanelHere, sheetOver: sheetOver, roundtableEdge: roundtableEdge,
+                             reportObstacles: reportObstacles)
             if sideways {
                 // A flag's panel takes the whole band sideways: the arrows give way to it.
                 ColumnGate(flags: controls.flagControls) {

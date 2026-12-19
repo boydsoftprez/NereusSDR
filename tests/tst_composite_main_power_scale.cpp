@@ -6,6 +6,7 @@
 #include <QLineF>
 #include <QPainter>
 #include <QImage>
+#include <QUuid>
 #include "gui/meters/presets/CompositePresetItem.h"
 #include "gui/meters/MeterPoller.h"
 using namespace NereusSDR;
@@ -41,15 +42,20 @@ private slots:
         const QString saved = face.serialize();
         const QPointF original = face.calibratedPoint(powerIndex, radioEndpointW);
         QVERIFY(QLineF(original,endpoint).length()<1e-8);
-        const QPointF reverseBefore = faceType==int(CompositePresetItem::Face::Cross)
-            ? face.calibratedPoint(1, 4.0) : QPointF();
+        const bool cross = faceType == int(CompositePresetItem::Face::Cross);
+        const QPointF reverseBefore = cross ? face.calibratedPoint(1, 4.0) : QPointF();
+        const QPointF reverseEndpoint = cross ? face.calibratedPoint(1, 20.0) : QPointF();
         face.setPowerScale(1500,2000.0);
         QCOMPARE(face.legalMarkerW(),1500.0);
         QVERIFY(QLineF(face.calibratedPoint(powerIndex,2000.0),endpoint).length()<1e-8);
         QVERIFY(QLineF(face.calibratedPoint(powerIndex,1500.0),endpoint).length()>1e-3);
         QCOMPARE(face.serialize(),saved);
-        if (faceType==int(CompositePresetItem::Face::Cross)) {
-            QCOMPARE(face.calibratedPoint(1,4.0),reverseBefore);
+        if (cross) {
+            // Both stock needles follow the output. The reflected scale
+            // grows from 20 W to 400 W, keeping 4 W and 80 W at the same tick.
+            QCOMPARE(face.calibratedPoint(1, 80.0), reverseBefore);
+            QCOMPARE(face.calibratedPoint(1, 400.0), reverseEndpoint);
+            QVERIFY(face.calibratedPoint(1, 4.0) != reverseBefore);
         }
         face.resetForTxTransition(true);
         face.pushBindingValue(MeterBinding::TxPower,2300.0);
@@ -72,14 +78,29 @@ private slots:
         QCOMPARE(face.legalMarkerW(),1200.0);
         QVERIFY(marker1500 != render());  // same top/config/reading, moved visual marker
         QCOMPARE(face.calibratedPoint(powerIndex,1000.0),half);
+        if (cross) {
+            QCOMPARE(face.calibratedPoint(1, 80.0), reverseBefore);
+        }
         QCOMPARE(face.channelValue(powerIndex),2300.0);
         face.setPowerScale(100);
         QCOMPARE(face.legalMarkerW(),0.0);
         QCOMPARE(face.calibratedPoint(powerIndex,radioEndpointW),original);
+        if (cross) {
+            QCOMPARE(face.calibratedPoint(1, 4.0), reverseBefore);
+        }
         QCOMPARE(face.serialize(),saved);
         CompositePresetItem restored(static_cast<CompositePresetItem::Face>(faceType));
         QVERIFY(restored.deserialize(saved));
         QCOMPARE(restored.serialize(),saved);
+    }
+    void customReflectedSensorKeepsItsScale()
+    {
+        CompositePresetItem face(CompositePresetItem::Face::Cross);
+        face.setMmioBinding(1, QUuid::createUuid(), QStringLiteral("reflected"));
+        face.setPowerScale(100);
+        const QPointF reverseBefore = face.calibratedPoint(1, 4.0);
+        face.setPowerScale(1500, 2000.0);
+        QCOMPARE(face.calibratedPoint(1, 4.0), reverseBefore);
     }
 };
 QTEST_MAIN(TstCompositeMainPowerScale)

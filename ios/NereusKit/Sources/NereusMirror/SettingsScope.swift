@@ -11,6 +11,8 @@
 //   each device's own, as the Core's table. Brian Sutton (W4KZO), AI-assisted via Claude Code.
 // 2026-12-16: Roundtable/MessagesAlertColor and Roundtable/ChatWindowTextScale are
 //   each device's own, as the Core's table. Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+// 2026-12-18: Roundtable/ChatReadMarks (how far the desktop chat is read and cleared)
+//   is each device's own, as the Core's table. Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 
 /// Whether a setting key is kept by the Core (station-scoped, proxied to
 /// the app) or by each app itself (operator-local, never sent), by the
@@ -70,6 +72,7 @@ public enum SettingsScope: Sendable, Equatable {
         Rule(text: "Roundtable/ChatWindowGeometry", scope: .operatorLocal),
         Rule(text: "Roundtable/MessagesAlertColor", scope: .operatorLocal),
         Rule(text: "Roundtable/ChatWindowTextScale", scope: .operatorLocal),
+        Rule(text: "Roundtable/ChatReadMarks", scope: .operatorLocal),
         Rule(text: "Roundtable/SignalFormat", scope: .operatorLocal),
     ]
 

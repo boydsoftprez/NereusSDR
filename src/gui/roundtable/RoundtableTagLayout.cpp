@@ -7,6 +7,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-18: Keep explicit member flags for doubles. J.J. Boyd (KG4VCF),
+//               AI-assisted via OpenAI Codex.
+//   2026-12-17: The card's rows mark the talkers of a live turn that is not
+//               ending as keyed, as its head names them, when the server's
+//               member flag lags the turn. Brian Sutton (W4KZO), AI-assisted
+//               via Claude Code / Opus 5.5.
 //   2026-12-13: placeRoundtableDetails takes the details' width, which the
 //               inspector's grip zooms. Brian Sutton (W4KZO), AI-assisted via
 //               Claude Code / Opus 5.5.
@@ -930,6 +936,16 @@ RoundtableCardModel roundtableCardModelFor(const RoundtableModel* model, const Q
     const TurnPeople people = peopleOf(view, turn, scoped);
     card.keyed = people.names;
     card.keyedYou = people.you;
+    // A single talker's member flag can lag the turn (logs of 2026-12-17).
+    // On unkey the server marks the turn ending until a VOX rekey or timeout.
+    // Doubles retain departed talkers, so only the member flags say who is
+    // still keyed (roundtable/server/nereus_roundtable/turns.py, _key and _unkey).
+    if (!chosen.historical && turn.value(QStringLiteral("kind")).toString() == QLatin1String("talking")
+        && !turn.value(QStringLiteral("ending")).toBool()) {
+        for (RoundtableCardPerson& person : card.onFrequency) {
+            if (people.ids.contains(person.id)) { person.keyed = true; }
+        }
+    }
     const qint64 start = turn.value(QStringLiteral("start")).toInteger();
     if (chosen.historical) {
         card.kind = doubled ? Kind::LastDouble : Kind::LastTalker;

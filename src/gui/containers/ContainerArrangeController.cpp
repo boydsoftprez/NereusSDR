@@ -1,5 +1,9 @@
 ﻿// no-port-check: NereusSDR-original atomic layout transactions; no radio/model access.
 // Modification history (NereusSDR):
+//   2026-12-17 - popOutOntoCanvasDraft: on a Blank Canvas, an applet opened
+//                 from the hidden Main Panel pops out alone, Place Free,
+//                 instead of bringing the whole Main Panel over the canvas.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-16 - ANAN insets, RX and TX modes, peak hold and face choices.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Per-meter ANAN menu and focused settings.
@@ -79,6 +83,31 @@ void remember(ContentEntry& entry, const ContainerDocument& source, int index)
     entry.returnLocation = ReturnLocation{
         source.id, index > 0 ? source.contents[index - 1].id : QString(),
         index + 1 < source.contents.size() ? source.contents[index + 1].id : QString(), extensions};
+}
+// A pop-out shell holding the entry at `index` of `source`, which remembers
+// where it came from. Not yet given a place, nor taken out of `source`.
+ContainerDocument shellFor(const ContainerDocument& source, int index, DockMode mode)
+{
+    auto entry = source.contents[index];
+    remember(entry, source, index);
+    ContainerDocument shell;
+    shell.id = newId();
+    shell.name = entry.name;
+    shell.layout = ContentLayout::VerticalStack;
+    shell.dockMode = mode;
+    shell.popOutShell = true;
+    shell.autoHeight = true;
+    // Preserve effective source defaults for inherited entries without changing
+    // their explicit/inherited context choice. Ordinary Move still inherits its
+    // destination; a newly created shell begins with its source's defaults.
+    for (const QString& axis :
+         {QStringLiteral("sessionId"), QStringLiteral("sliceId"), QStringLiteral("rxSource")}) {
+        if (source.config.contains(axis)) {
+            shell.config[axis] = source.config[axis];
+        }
+    }
+    shell.contents = {entry};
+    return shell;
 }
 // Stable neighbor evidence forms a small precedence graph. Survivors are a hard
 // chain, return links precede historical live anchors, and stale cycles relax
@@ -370,25 +399,7 @@ ArrangeResult ContainerArrangeController::popOut(const QString& id)
     if (d.containers[source].locked) {
         return failure(tr("Arrangement is locked"));
     }
-    auto entry = d.containers[source].contents[index];
-    remember(entry, d.containers[source], index);
-    ContainerDocument shell;
-    shell.id = newId();
-    shell.name = entry.name;
-    shell.layout = ContentLayout::VerticalStack;
-    shell.dockMode = DockMode::Floating;
-    shell.popOutShell = true;
-    shell.autoHeight = true;
-    // Preserve effective source defaults for inherited entries without changing
-    // their explicit/inherited context choice. Ordinary Move still inherits its
-    // destination; a newly created shell begins with its source's defaults.
-    for (const QString& axis :
-         {QStringLiteral("sessionId"), QStringLiteral("sliceId"), QStringLiteral("rxSource")}) {
-        if (d.containers[source].config.contains(axis)) {
-            shell.config[axis] = d.containers[source].config[axis];
-        }
-    }
-    shell.contents = {entry};
+    ContainerDocument shell = shellFor(d.containers[source], index, DockMode::Floating);
     // The shell's usual spot, or the next one down and right when another
     // container already has it.
     constexpr QRect kPopOutShellRect(140, 140, 360, 300);
@@ -400,6 +411,29 @@ ArrangeResult ContainerArrangeController::popOut(const QString& id)
     d.containers[source].contents.removeAt(index);
     d.containers.append(shell);
     return commit(d);
+}
+ArrangeResult ContainerArrangeController::popOutOntoCanvasDraft(WorkspaceDocument& d,
+                                                                const QString& id) const
+{
+    const auto [source, index] = locate(d, id);
+    if (source < 0) {
+        return failure(tr("Entry is unavailable"));
+    }
+    if (d.containers[source].locked) {
+        return failure(tr("Arrangement is locked"));
+    }
+    // Place Free, the Blank Canvas default for a new container (W4KZO
+    // 2026-12-05), at the usual pop-out shell size.
+    constexpr QSize kCanvasShellSize(360, 300);
+    ContainerDocument shell = shellFor(d.containers[source], index, DockMode::OverlayDocked);
+    shell.geometry = QRect(QPoint(), kCanvasShellSize);
+    const QString shellId = shell.id;
+    d.containers[source].contents.removeAt(index);
+    d.containers.append(shell);
+    if (m_manager) {
+        m_manager->placeNewCanvasPanel(d, shellId);
+    }
+    return {true, {}};
 }
 ArrangeResult ContainerArrangeController::returnBatch(WorkspaceDocument& d, int source,
                                                       const QVector<ContentEntry>& entries)

@@ -47,6 +47,12 @@ Open **File > Settings... > Display > Levels** for the waterfall's levels and **
 
 In the **Smoothing** group on **Waterfall**, **WF Detector** offers **Peak**, **Rosenfell**, **Average**, and **Sample** (waterfall has no RMS choice). These reduce FFT bins into each waterfall pixel/column. **WF Averaging** uses **None**, **Recursive**, **Time Window**, or **Log Recursive** to smooth successive waterfall frames/rows; its **WF Avg Time** is independent from the spectrum averaging time. Longer time suppresses rapid change and leaves more temporal persistence. Choose the detector for how narrow signals render, then adjust averaging while comparing a changing signal so detail does not smear more than you intend.
 
+To hide the shaded receive passband and its edges on the spectrum and
+waterfall, clear **RX Passband** under **Waterfall > Overlays**. On a pan’s
+**Display** panel, use **Waterfall > Overlays > Passband**. The VFO line
+and triangle remain visible. Turn the overlay back on to check the filter
+edges. The setting leaves your receive bandwidth unchanged.
+
 In **Overlays**, enable RX filter edges, TX filter edges on the RX waterfall, and/or RX/TX zero lines to compare passbands and center-frequency references against stored history. In the **Time** group, **Timestamp Position** chooses **None**, **Left**, or **Right** for each row; **Timestamp Mode** chooses **UTC** or **Local** (the pill says **Timestamp**; the phone says **Timestamp** and **Time Zone**). Enable a side and select the time basis, then compare a newly painted row to the desktop clock. Historical rows retain their own time; the label is not a live tuning indicator. **Depth** (the pill and phone say **Rewind**) requests 60 seconds, 5, 15, or 20 minutes. Read the rewind line under **Depth** ("Keeps ... at this Rate") after changing depth or update period: the ring is capped at 16,384 rows, so faster updates can shorten actual history. Update period also changes the waterfall's temporal detail. Set the requested depth, then adjust update period and check the effective readback again.
 
 Both waterfalls have a custom gradient editor. For the receive waterfall, choose **Custom** as the **Color Scheme** on **File > Settings... > Display > Waterfall**, then click **Edit Custom gradient…** (it is grayed, with a reason, until Custom is chosen). For the transmit waterfall, do the same on **Transmit Display**. In the editor, click to add a stop, drag a stop to move it, double-click it to change its color, or right-click a middle stop to remove it. The two end stops stay in place. Confirm the scheme remains **Custom** and inspect the live waterfall before relying on the gradient. The receive and transmit gradients are separate, and each is kept on this computer.
@@ -146,6 +152,18 @@ current committed state while retaining unrelated draft edits. Inspect the
 result and retry Apply. A storage/save failure leaves a reason and is not a
 successful commit; do not assume the preview is now the persisted layout.
 
+### Fit a dock and group applets
+
+Open **Containers > Edit Container** and choose **Vertical stack**.
+For a docked panel, leave **Fit to dock** checked to compact supported
+controls and meter rows. Scroll if they still need more room. Clear the
+box to keep their usual sizes.
+
+Select **Group applets into tabs**. Under **Contents**, select an applet
+and enter a name in **Tab group**. Give related applets the same name to
+show them together. Clear a name to return to the default group. Choose
+**Apply**, then switch tabs and check that the meters stay visible.
+
 ### Put TX applet rows or a large frequency readout in a container
 
 **Available** also lists the TX applet's rows as separate items: **TX
@@ -184,6 +202,11 @@ Buttons**, draws the band buttons with the raised look of the PureSignal
 button. It has the same settings as **Band Buttons**, plus a **Nereus colours**
 group: **Button text**, **Background top**, **Background bottom**, **Selected
 top** and **Selected bottom**.
+
+For a large copy of the slice flag’s padlock, add **Frequency lock** from
+the **Buttons** list. Click it to lock or unlock the slice frequency.
+The closed padlock glows amber. In a stack of its own, the button grows
+as you enlarge the container.
 
 **Frequency (Custom)** is a frequency readout you can size and style, beside
 the fixed **Frequency (Longpath)** item. Its properties are **Font size** (12
@@ -324,6 +347,10 @@ The workspace look is how the main window opens. Its container headers, Arrange 
    workspace. Scaling stops at half size. Make the window larger if a
    control is still out of reach.
 
+To show just one applet from a hidden, unlocked Main Panel, select it in
+**Containers > Applets**. It opens in its own free container on the blank
+canvas. Choose **Return** to put it back in the Main Panel.
+
 ### Copy a whole container to another workspace
 
 Open the container’s options menu or right-click it and choose **Copy to
@@ -392,15 +419,29 @@ Add **Filter passband** to a container and select the receiver slice. Drag eithe
 
 Select **Filter passband** in **Contents** to set **Display span (Hz)** from 2,000 to 20,000 Hz. This changes the view only. **Show WDSP filter shape** draws a bright green line over the passband. Hover over either blue edge handle in a sufficiently large pane to inspect the response within 100 Hz of the cutoff. The dashed line marks the selected cutoff. It shows the main WDSP receive filter design before notch edits and phase conversion, with its peak at the top and −120 dB at the bottom. The signal trace uses the separate dBm scale. If the Core cannot provide the slice spectrum, the pane falls back to the panadapter trace and omits the response.
 
+When the selected slice transmits, the pane shows its TX spectrum and hides the receive filter response. The handles still adjust the receive filter. Other slices keep their receive traces. The receive response returns after transmission if enabled.
+
 ### Read the needle meters
 
-New **ANAN multi meter** and **Cross needle** items use a cream **Classic dial**. Select **Dark mode** for a brushed charcoal finish. For an existing layout, enable **Classic dial** in the meter’s **Contents** properties to switch faces. Clear it to restore the previous face.
+New **ANAN multi meter** and **Cross needle** items use a cream **Classic dial**. Select **Dark mode** for brushed charcoal on the ANAN or black brushed alloy with a polished lower edge on the Cross needle. For an existing layout, enable **Classic dial** in the meter’s **Contents** properties to switch faces. Clear it to restore the previous face.
 
-The **ANAN multi meter** shows the selected group’s pointers on a common pivot. With the standard bindings, receive shows signal strength and voltage. During transmit, click the group name to cycle through power and SWR, compression, ALC, current and all transmit readings. A parked pointer with two dashes in the readout has no measurement yet.
+Right-click an **ANAN multi meter** or open its header’s **…** menu. Changes apply to the meter you clicked.
 
-With the standard **Cross needle** bindings, the red pointer reads forward watts and blue reads reflected watts. The coloured SWR guides require an in-range pair from the same radio during transmission. Wait for the pointers to settle before estimating SWR from their intersection. The two pointers are smoothed independently. The radio’s reported SWR may use different averaging.
+* **RX Mode** selects Signal, Sig Avg, Signal Peak or Max Bin. Signal Peak follows a falling peak. Signal follows the current reading. Use **Meter settings…** to change a custom MMIO source.
+* **TX Mode** selects the transmit inset. Choose Power, SWR, Level, Compression, ALC Compression, ALC Group, Volts or Amps. **TX group** selects which analog needles appear during transmit.
+* **Show insets** puts the source and value at the lower left and the S reading (for example, **S9 +20**) or **TX** at the lower right. **Show readouts** controls the separate rows below the face.
+* **Peak Hold** adds a receive peak mark. After a second it falls at 20, 10 or 5 dB per second. **Reset** clears the current peak. **Needle motion** lets you choose Smooth for movement between readings or Direct for immediate movement at each sample.
+* **Meter Face** applies the standard meter’s colors to the ANAN scales. **ANAN original** returns to the artwork and dark mode selected in Meter settings.
 
-The **SWR --** label means the intersection cannot be used. The guides are available with a direct Protocol 2 radio connection. Protocol 1 and remote Core updates can repeat an older value for either pointer. Both readings still appear, with the guides off. Examples include amplifier forward power paired with radio reflected power, a custom sensor, an unavailable or over-range reading, or waiting for a new radio power update after a source or transmit change. A pointer stops at the end of its scale even when the digital value exceeds it.
+**Mapped readings** lists the actual receive and transmit assignments. **Meter settings…** opens Container Settings with that meter selected. If the signal uses a custom MMIO variable, change it there before selecting a radio signal source.
+
+The **ANAN multi meter** shows the selected group’s pointers on a common pivot. With the standard bindings, receive shows signal strength and voltage. During transmit, click the group name to cycle through power and SWR, compression, ALC, current and all transmit readings. A parked pointer with two dashes in the readout has no measurement yet. The pointers move between readings without changing the measured peaks. For a compact dial, put it alone in a vertical stack, turn off Auto height and hide the title and readout.
+
+With the standard **Cross needle** bindings, red reads forward watts and blue reads reflected watts. Both follow the active output. With an RF2K-S connected and in Operate, both readings come from the amplifier. With the amplifier in Standby or disconnected, both come from the radio. Power Genius takes priority in Operate and shows forward watts only because it supplies no measured reverse watts here. The separate **Reverse Power** binding continues to show radio power.
+
+The default RF2K-S scales are 2000 W forward and 400 W reflected. The radio uses its own scales. A custom power limit still takes precedence. The coloured SWR guides require an in-range pair from the same radio during transmission. Wait for the pointers to settle before estimating SWR from their intersection. The two pointers are smoothed independently. The radio’s reported SWR may use different averaging.
+
+The **SWR --** label means the intersection cannot be used. On the black alloy face, faint unnumbered lines remain as a reference pattern. Only the coloured, numbered guides indicate a usable pair. The guides are available with a direct Protocol 2 radio connection. Protocol 1 and remote Core updates can repeat an older value for either pointer. Both readings still appear, with the numbered guides off. Amplifier readings also leave the numbered guides off, as do custom sensors, missing or over-range readings, and the wait for a fresh pair after a source or transmit change. A pointer stops at the end of its scale even when the digital value exceeds it.
 
 ### Add and tune a Filter Display
 

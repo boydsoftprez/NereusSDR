@@ -70,6 +70,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-18 - Export the edit signal to Windows test clients.
+//                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-14 - Recover the visible part of a filter when detail stops.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13 - Pace detailed filter display updates independently of delivery.
@@ -119,6 +121,7 @@
 #include <QPen>
 #include <QPolygonF>
 #include <QString>
+#include "gui/NereusGuiExport.h"
 #include <QWidget>
 
 #include <array>
@@ -129,7 +132,7 @@
 namespace NereusSDR {
 
 // From Longpath src/gui/widgets/BandwidthFilterPane.h:61 [@551576e3]
-class BandwidthFilterPane : public QWidget
+class NEREUS_GUI_EXPORT BandwidthFilterPane : public QWidget
 {
     Q_OBJECT
 

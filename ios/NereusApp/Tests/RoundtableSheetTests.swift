@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // no-port-check: NereusSDR-original.
 // Modification history (NereusSDR):
+// 2026-12-19: Source-room mentions and phone QA. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-24: Roundtable plan Task 17, the phone's Roundtable sheet and its
 // press-and-hold PTT. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-10-25: Roundtable fix wave: the tap PTT after a cancelled drag, a
@@ -84,6 +85,19 @@ struct RoundtableSheetTests {
         } ?? []
         return RoundtableModel.Room(id: room, band: "40m", family: "lsb", hz: 7_236_400, members: members, now: now,
                                     earlier: [], messages: [])
+    }
+
+    @Test("The compact flag keeps identity, mentions, and hidden status")
+    func phoneFlag() {
+        func flag(_ summary: RoundtableModel.RoomSummary, hidden: Bool = false) -> RoundtableFlagLine? {
+            RoundtableFlagLine.line(available: true, link: hidden ? .hidden : .live, summary: summary, room: nil,
+                                    mentions: 2, compact: true)
+        }
+        #expect(flag(Self.summary(members: 4))?.text == "K4ABC · talking")
+        #expect(flag(Self.summary(members: 4))?.mentions == 2)
+        #expect(flag(Self.summary(members: 4, state: "quiet"), hidden: true)?.text == "Hidden · 4 on frequency")
+        #expect(flag(Self.summary(members: 4, state: "doubled", talkers: ["K4ABC", "N4XYZ"]))?.text
+                == "K4ABC + N4XYZ · Double")
     }
 
     @Test("the flag line is hidden without Roundtable or with it off, and says the link's state otherwise")
@@ -409,6 +423,18 @@ struct RoundtableSheetTests {
                         message(3, "K4QRS", "KG4VCF again"), message(4, "W9ABC", "KG4VCF gone", state: "deleted")]
         #expect(RoundtableText.unreadMentionIds(messages, count: 2, myRef: nil, callsign: "KG4VCF") == [1, 3])
         #expect(RoundtableText.unreadMentionIds(messages, count: 1, myRef: nil, callsign: "KG4VCF") == [3])
+        var mixed = [message(1, "N4XYZ", "KG4VCF old"), message(2, "K4QRS", "KG4VCF hi"),
+                     message(3, "N4XYZ", "KG4VCF copy"), message(4, "N3XYZ/P", "KG4VCF muted"),
+                     message(5, "K4QRS", "KG4VCF legacy"), message(6, "K4QRS", "KG4VCF gone", state: "deleted")]
+        for i in [0, 2, 3, 5] { mixed[i].sourceRoom = "a" }
+        mixed[1].sourceRoom = "b"
+        let muted = RoundtableModel.mutedCalls(" n3xyz, K5A, ")
+        #expect(muted == ["N3XYZ", "K5A"])
+        #expect(RoundtableText.unreadMentionIds(mixed, counts: ["a": 1, "b": 1, "legacy": 1],
+                                               fallback: "legacy", muted: muted, myRefs: [], callsign: "KG4VCF") == [2, 3, 5])
+        mixed[2].ref = "self"
+        #expect(RoundtableText.unreadMentionIds(mixed, counts: ["a": 1], fallback: "legacy", muted: muted,
+                                               myRefs: ["a/self"], callsign: "KG4VCF") == [1])
         // A word: nothing letter, digit or "/" before it, nothing letter or digit after.
         #expect(RoundtableText.names("KG4VCF", callsign: "KG4VCF"))
         #expect(RoundtableText.names("copy KG4VCF/P, 59", callsign: "KG4VCF"))
