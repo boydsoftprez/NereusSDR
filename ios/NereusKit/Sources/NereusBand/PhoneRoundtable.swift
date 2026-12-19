@@ -8,7 +8,7 @@ import Foundation
 
 /// PTT and the directory arrive independently. Freeze what was actually
 /// displayed, never a subsequent talker's readings. Times are monotonic seconds.
-public struct PhoneReportHold<Row> {
+public struct PhoneReportHold<Row: Equatable> {
     private var samples: [(row: Row, expiry: TimeInterval)] = []
     public private(set) var deadline: TimeInterval?
     public private(set) var liveTurn: String?
@@ -16,6 +16,8 @@ public struct PhoneReportHold<Row> {
     private var transmitting = false
     private var currentTurn: String?
     private var releasedTurn: String?
+    private var releasedRows: [Row] = []
+    private var rekeyCutoffMs: Int64?
 
     public init() {}
 
@@ -42,7 +44,9 @@ public struct PhoneReportHold<Row> {
     }
 
     public mutating func update(keyed: Bool, scope: String?, turn: String?, rows: [Row], now: TimeInterval,
-                                conflictingTurn: Bool = false, lifetime: (Row) -> TimeInterval = { _ in .infinity }) {
+                                conflictingTurn: Bool = false, wallNowMs: Int64? = nil,
+                                measuredAt: KeyPath<Row, Int64>? = nil,
+                                lifetime: (Row) -> TimeInterval = { _ in .infinity }) {
         if self.scope != scope {
             self = Self()
             self.scope = scope
@@ -51,23 +55,40 @@ public struct PhoneReportHold<Row> {
         expire(at: now)
         liveTurn = nil
         if keyed {
-            if !transmitting { dismiss() }
+            if !transmitting {
+                dismiss()
+                // turns.py:388-395,416-421 resumes the same turn within 3 s.
+                // Capture the wall-clock edge even if its room is not here yet.
+                rekeyCutoffMs = wallNowMs
+            }
             if conflictingTurn {
                 // A double or another speaker invalidates even the pending
                 // release sample. Ignore delayed repeats of the old turn.
                 releasedTurn = currentTurn ?? releasedTurn
                 currentTurn = nil
+                rekeyCutoffMs = nil
                 samples = []
-            } else if let turn, turn != releasedTurn {
+            } else if let turn {
                 currentTurn = turn
                 liveTurn = turn
                 samples = rows.compactMap { row in
+                    if turn == releasedTurn {
+                        // rooms.py:389 carries the reporter's Unix ms. A clock
+                        // slightly ahead is allowed (service.py:693-695), so
+                        // never replay an unchanged pre-release measurement.
+                        guard let rekeyCutoffMs, let measuredAt,
+                              row[keyPath: measuredAt] >= rekeyCutoffMs,
+                              !releasedRows.contains(row) else { return nil }
+                    }
                     let remaining = lifetime(row)
                     return remaining > 0 ? (row, now + remaining) : nil
                 }
             }
         } else if transmitting {
-            releasedTurn = currentTurn ?? releasedTurn
+            if let currentTurn {
+                releasedTurn = currentTurn
+                releasedRows = samples.map(\.row)
+            }
             currentTurn = nil
             if !samples.isEmpty { deadline = now + 5 }
         }

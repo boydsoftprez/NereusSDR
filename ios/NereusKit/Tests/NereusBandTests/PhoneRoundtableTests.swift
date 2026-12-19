@@ -73,6 +73,39 @@ struct PhoneRoundtableTests {
         #expect(hold.deadline == nil && hold.rows.isEmpty)
     }
 
+    @Test func oneSecondRekeyAcceptsOnlyNewSamplesOfTheResumedTurn() {
+        struct Report: Equatable {
+            let call: String
+            let t: Int64
+        }
+        let epoch: Int64 = 1_797_685_000_000
+        var hold = PhoneReportHold<Report>()
+        let turn = "room/42/1797685000000"
+        func update(_ uptime: Double, keyed: Bool, rows: [Report], visible: Bool = true) {
+            hold.update(keyed: keyed, scope: "A", turn: visible ? turn : nil, rows: rows,
+                        now: uptime, wallNowMs: epoch + Int64(uptime * 1000), measuredAt: \.t)
+        }
+        let old = Report(call: "A", t: epoch + 500)
+        let fastClock = Report(call: "B", t: epoch + 3_000)
+        update(0.8, keyed: true, rows: [old, fastClock])
+        update(1, keyed: false, rows: [], visible: false)
+        #expect(hold.rows == [old, fastClock])
+        update(2, keyed: true, rows: [], visible: false)
+        #expect(hold.rows.isEmpty && hold.deadline == nil)
+        let inGap = Report(call: "C", t: epoch + 1_999)
+        update(2.1, keyed: true, rows: [old, fastClock, inGap])
+        #expect(hold.rows.isEmpty)
+        // Keep the original rekey cutoff even if a report arrives later.
+        let fresh = Report(call: "A", t: epoch + 2_050)
+        update(2.5, keyed: true, rows: [fastClock, fresh, inGap])
+        #expect(hold.rows == [fresh])
+        let next = Report(call: "D", t: epoch + 2_800)
+        update(3, keyed: true, rows: [fresh, inGap, next])
+        #expect(hold.rows == [fresh, next])
+        update(3.5, keyed: false, rows: [], visible: false)
+        #expect(hold.rows == [fresh, next] && hold.deadline == 8.5)
+    }
+
     @Test func optimisticDialOrModeChangeCannotReadmitTheOldTurn() {
         for (hz, family) in [(7_237_400.0, "lsb"), (7_236_400.0, "usb")] {
             var hold = PhoneReportHold<Int>()

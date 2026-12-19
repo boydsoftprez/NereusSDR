@@ -355,8 +355,11 @@ final class RoundtableModel: ObservableObject {
     /// Held readings for the card (overlay design D12). Client side only.
     let peaks = RoundtablePeakTracker()
 
+    /// Same Unix-ms time base as the mirrored reading timestamps.
+    var reportTimeMs: Int64 { clock.nowMilliseconds }
+
     /// The card for one frequency or room, as every client's card reads it.
-    func cardData(context id: String, sampledAt: Int64? = nil) -> RoundtableCardData {
+    func cardData(context id: String) -> RoundtableCardData {
         let dash = id.firstIndex(of: "-")
         let rows = frequencyRows
         let summary = rows.first { $0.id == id }
@@ -364,8 +367,7 @@ final class RoundtableModel: ObservableObject {
                            hz: dash.flatMap { Int64(id[id.index(after: $0)...]) } ?? 0, state: "quiet", talkers: [],
                            members: 0, messages: 0, last: 0, folded: false, start: nil, heard: 0, readings: [],
                            lastMessage: nil, ended: nil)
-        return RoundtableTagLayout.cardData(summary: summary, view: view(of: id),
-                                            now: sampledAt ?? clock.nowMilliseconds,
+        return RoundtableTagLayout.cardData(summary: summary, view: view(of: id), now: clock.nowMilliseconds,
                                             link: linkState, linkSince: linkSince, peaks: peaks, directory: directory,
                                             rows: rows)
     }

@@ -62,18 +62,18 @@ struct PhoneRoundtableLayer: View {
         guard let room = model.view(of: id),
               let turn = RoundtableTagLayout.liveTurn(hz: room.hz, family: room.family, view: room)
         else { return result }
-        let now = RoundtableWallClock().nowMilliseconds
-        let card = model.cardData(context: id, sampledAt: now)
         guard turn.kind == "talking", RoundtableFlagLine.turnIsYours(room, turn, open: true),
-              !room.frequencyView || turn.hz == room.hz, card.kind == .you, !card.frozen else {
+              !room.frequencyView || turn.hz == room.hz else {
             result.conflictingTurn = true
             return result
         }
         result.turn = "\(id)/\(turn.sourceRoom ?? "")/\(turn.id)/\(turn.start)"
-        // Retain the measurement time, not its changing age, so identical
-        // refreshes of the same signal still advance its freshness deadline.
-        result.rows = card.rows.filter { !$0.you && !$0.old }.map {
-            Reading(call: $0.call, dbm: $0.dbm, measuredAt: now - $0.age)
+        // Use the same turn-scoped reporters as the card. Its display age
+        // clamps negative ages, so use the original mirror timestamp for rekeys.
+        result.rows = RoundtableTagLayout.reporters(of: turn, in: room, historical: false).compactMap { member in
+            guard !member.you, let reading = member.reading else { return nil }
+            return Reading(call: RoundtableText.withNth(member.callsign, member.nth),
+                           dbm: reading.dbm, measuredAt: reading.t)
         }
         return result
     }
@@ -104,9 +104,10 @@ struct PhoneRoundtableLayer: View {
         }
         .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
         .onChange(of: value, initial: true) { _, next in
-            let now = RoundtableWallClock().nowMilliseconds
+            let now = model.reportTimeMs
             hold.update(keyed: next.keyed, scope: next.scope, turn: next.turn, rows: next.rows,
-                        now: ProcessInfo.processInfo.systemUptime, conflictingTurn: next.conflictingTurn) { row in
+                        now: ProcessInfo.processInfo.systemUptime, conflictingTurn: next.conflictingTurn,
+                        wallNowMs: now, measuredAt: \.measuredAt) { row in
                 // Same strict age > staleReadingMs boundary as RoundtableTagLayout.cardData.
                 Double(RoundtableText.staleReadingMs + 1 - max(0, now - row.measuredAt)) / 1000
             }
