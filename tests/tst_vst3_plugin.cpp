@@ -169,7 +169,8 @@ private slots:
 
     // Plan Task 4 step 6: how long a plugin takes per 64-sample stereo block
     // on this machine, for RxPluginSlot's budget. Opt in with
-    // NEREUS_PLUGIN_TIMING=<module>[:<module>...]; adelay is always timed.
+    // NEREUS_PLUGIN_TIMING=<module>[<sep><module>...], <sep> being the PATH
+    // separator (";" on Windows, where paths contain ":"); adelay is always timed.
     // Prints the mean, median, 99th percentile and longest of 3750 blocks
     // (5 s of audio) after 100 warm-up blocks, with a 1 kHz tone at -20 dBFS.
     void timesPluginsPerBlock()
@@ -178,7 +179,7 @@ private slots:
         const QString extra =
             QProcessEnvironment::systemEnvironment().value(QStringLiteral("NEREUS_PLUGIN_TIMING"));
         if (!extra.isEmpty()) {
-            modules << extra.split(QLatin1Char(':'), Qt::SkipEmptyParts);
+            modules << extra.split(QDir::listSeparator(), Qt::SkipEmptyParts);
         }
         for (const QString& path : modules) {
             QString error;
