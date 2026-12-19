@@ -20,12 +20,26 @@ The Thetis work is older still, starting 2023-01-14.
 
 ---
 
-## 2026.12.19-wd5y (post-2026.12.17 update)
+## 2026.12.19-wd5y (post-2026.12.17 update + upstream 2026.12.2)
 
-- Same upstream base as 2026.12.17-wd5y: `upstream/main` at `933f7c3ae` and
-  `upstream/codex/bench-20261213-spots-roundtable` at `be22dc056` merged into
-  the complete WD5Y 2026.12.14 overlay tree; every WD5Y addition is kept. The
-  published 2026.12.17 tag and release stay intact.
+- Builds on the 2026.12.17-wd5y tree (`upstream/main` `933f7c3ae` and
+  `upstream/codex/bench-20261213-spots-roundtable` `be22dc056` merged into the
+  complete WD5Y 2026.12.14 overlay tree) and merges `upstream/main` at
+  `49005f8ae` (upstream 2026.12.2, 2026-12-19). Every WD5Y addition is kept;
+  the published 2026.12.17 tag and release stay intact.
+- Adopts upstream 2026.12.2: RADE Auto for V1/V2 on USB/LSB and the FreeDV
+  RADE 2.5 codec2 refresh, RADE receive bypass/NNR shortcut and Reporter/QSY
+  following; Roundtable chat read marks/Clear and live-talker inspector;
+  iPhone Roundtable transmit display/mentions/RX passband; Voice keyer Record
+  level, VFO ANF flag fix, TCI spot logger callsign/frequency, Andromeda
+  saved button assignments/Band Shift, Sigi tuning/Roundtable/band-zoom and
+  Red Pitaya meter fixes; **Fit to dock** and **Group applets into tabs**,
+  Blank Canvas panel pop-out and single-pass free-container placement,
+  Frequency lock padlock/RX Passband switch, ANAN multi-meter menu/compact
+  stack, LongPath passband and Cross needle updates; website/docs refresh.
+- Merge keeps WD5Y width anchor, fill-height, text/text-box editing, PA
+  reading smoothing, Anvelina DX outputs, helpers and overlay markers intact
+  alongside the upstream changes.
 - **PA voltage/current reading smoothing (2026-12-18):** the status-bar PA
   tile, PA Values page, meters and remote telemetry smooth native PA drain
   voltage and current through `PaReadingSmoother` (group `0009`). First

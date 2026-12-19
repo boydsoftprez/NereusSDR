@@ -18,19 +18,48 @@ through one large change.
 | Item | Value |
 |---|---|
 | Overlay base (patch anchor) | upstream `9cf603d51` |
-| Upstream merged in 2026.12.17 (unchanged in 2026.12.19) | `main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `be22dc056` |
-| WD5Y source | 2026.12.14 WD5Y tree (`2d3556d01`) + 2026.12.17 merges + 2026-12-18 PA reading smoothing + 2026-12-19 text/text-box items |
+| Upstream merged in 2026.12.17 | `main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `be22dc056` |
+| Upstream merged in 2026.12.19 (upstream 2026.12.2) | `main` `49005f8ae` |
+| WD5Y source | 2026.12.14 WD5Y tree (`2d3556d01`) + 2026.12.17 merges + 2026.12.19 upstream merge + 2026-12-18 PA reading smoothing + 2026-12-19 text/text-box items |
 | Release commit | `wd5y/2026.12.19` (`2026.12.19-wd5y`, tag `wd5y-2026.12.19`) |
 
-The patch series applies cleanly to `9cf603d51`; the 2026.12.17 upstream
-merges are already folded into the WD5Y tree and therefore into the patches.
-The previous `wd5y-2026.12.17` release is left intact.
+The patch series applies cleanly to `9cf603d51` and reconstructs the
+2026.12.19 WD5Y tree. The 2026.12.17 and 2026.12.19 upstream merges are
+already folded into the WD5Y tree and therefore into the patches. The previous
+`wd5y-2026.12.17` release is left intact.
 
 **Merge policy:** where upstream and WD5Y both implement the same thing, WD5Y
 wins and the duplicate is dropped; upstream changes are taken only where they
 are a strict improvement and keep WD5Y behaviour; complementary features are
 kept from both sides. Every WD5Y marker, member, function, settings key and
 helper payload stays.
+
+## Upstream 2026.12.2 adopted in this update
+
+`upstream/main` `49005f8ae` (PR #911/#907/#912 and 2026.12.2 release/docs)
+brings, and this branch keeps:
+
+- **FreeDV / RADE:** RADE Auto listening for V1 and V2 on USB/LSB with
+  version/sideband narrowing and **Match TX**, the RADE 2.5 codec2 speech
+  interface and receive bypass, X NNR clear, and FreeDV Reporter/QSY follow.
+- **Roundtable:** desktop chat read marks and **Clear**, live talkers marked
+  as keyed in the inspector, compact-dock/clear placement, and iPhone
+  Roundtable transmit display/mentions/RX passband.
+- **Tuning/controls:** Voice keyer Record level, VFO ANF saved-setting fix,
+  TCI spot logger callsign/frequency, Andromeda saved button assignments/Band
+  Shift, Sigi tuning/Roundtable/band-zoom and Red Pitaya meter fixes.
+- **Workspaces/instruments:** **Fit to dock**, **Group applets into tabs**,
+  Blank Canvas applet pop-out / `placeNewCanvasPanel` and single-pass free
+  container placement, Frequency lock padlock/RX Passband switch, ANAN
+  multi-meter menu/compact stack, LongPath passband, Cross needle updates,
+  website and manual/docs refresh.
+
+Conflict resolutions keep every WD5Y feature and marker: width anchor,
+fill-height, text/text-box editing, PA reading smoothing, Anvelina DX outputs,
+helper panels and overlay comments. The relocated `fitNewCanvasPanel` /
+`tidyCanvas` copies carry upstream's new `placeNewCanvasPanel`, and container
+placement combines WD5Y's strip-edge guard with upstream's `!placedBelow`
+once-per-reconcile guard.
 
 ## What's new in 2026.12.19-over-2026.12.17
 

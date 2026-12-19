@@ -1,10 +1,11 @@
 # WD5Y Nereus overlay inventory — day one to 2026.12.19
 
 This is the human-readable inventory of every WD5Y addition carried by the
-2026.12.19 WD5Y Nereus overlay (the 2026.12.17 tree plus the 2026-12-18 PA
-reading smoothing and 2026-12-19 text / text-box add, edit and delete updates).
-It carries every item from the 2026.12.13 overlay plus the 2026.12.14,
-2026.12.17 and 2026.12.19 additions listed below.
+2026.12.19 WD5Y Nereus overlay (the 2026.12.17 tree with `upstream/main`
+`49005f8ae`, upstream 2026.12.2, merged in, plus the 2026-12-18 PA reading
+smoothing and 2026-12-19 text / text-box add, edit and delete updates). It
+carries every item from the 2026.12.13 overlay plus the 2026.12.14, 2026.12.17
+and 2026.12.19 additions listed below.
 
 ## Eras and dates
 
@@ -22,11 +23,15 @@ history. This inventory is the feature map used by the overlay.
 
 - **2026.12.19-wd5y** — release on the 2026.12.17 base (`upstream/main`
   `933f7c3ae` and `codex/bench-20261213-spots-roundtable` `be22dc056` merged
-  into the 2026.12.14 WD5Y tree). Adds native PA drain voltage and current
-  display smoothing (`PaReadingSmoother`) and 10 Hz status-bar PA tile pacing
-  (see the PA display smoothing table below), plus text and text-box add /
-  edit / delete in the WaveNode items window and Container Settings (see the
-  text item table below). Keeps every 2026.12.17 addition.
+  into the 2026.12.14 WD5Y tree), updated with `upstream/main` `49005f8ae`
+  (upstream 2026.12.2, 2026-12-19: RADE Auto and FreeDV RADE 2.5 codec2
+  refresh, Roundtable chat read marks/Clear and live talkers, dock Fit to
+  dock/tabbed applets, Blank Canvas panel placement and reconcile fixes,
+  Andromeda/TCI spot fixes, website/docs). Adds native PA drain voltage and
+  current display smoothing (`PaReadingSmoother`) and 10 Hz status-bar PA
+  tile pacing (see the PA display smoothing table below), plus text and
+  text-box add / edit / delete in the WaveNode items window and Container
+  Settings (see the text item table below). Keeps every 2026.12.17 addition.
 - **2026.12.17-wd5y** — merges `upstream/main` `933f7c3ae` and
   `codex/bench-20261213-spots-roundtable` `be22dc056` into the 2026.12.14
   WD5Y tree. Keeps every WD5Y addition (per-item text fit, width anchor,

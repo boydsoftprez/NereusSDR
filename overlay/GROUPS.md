@@ -3,9 +3,11 @@
 Base anchor: upstream `9cf603d51`.
 WD5Y source: WD5Y 2026.12.14 (`2d3556d01`) plus the 2026.12.17 upstream merges
 (`main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `be22dc056`), the
-2026.12.17 version/documentation commit, the 2026-12-18 PA reading smoothing
-and the 2026-12-19 text/text-box items with the 2026.12.19 version/docs commit.
-Every changed file belongs to exactly one group; the series applies in order.
+2026.12.17 version/documentation commit, the 2026-12-18 PA reading smoothing,
+the 2026-12-19 text/text-box items, and `upstream/main` `49005f8ae`
+(upstream 2026.12.2, 2026-12-19) merged with the 2026.12.19 version/docs
+updates. Every changed file belongs to exactly one group; the series applies
+in order.
 
 | Group | Feature | Patch | Files | Original era / release |
 |---|---|---|---:|---|
@@ -118,6 +120,18 @@ Every changed file belongs to exactly one group; the series applies in order.
 
 - 0001 also carries the MSI documentation staging (`build-msi.ps1`), the
   release notes and the version bump to 2026.12.19.
+- **Upstream 2026.12.2 merge (2026-12-19):** `upstream/main` `49005f8ae`
+  merged into the WD5Y tree: upstream RADE Auto/FreeDV RADE 2.5 codec2
+  refresh, Roundtable chat read marks/Clear and live-talker inspector, dock
+  **Fit to dock** / **Group applets into tabs**, Blank Canvas
+  `placeNewCanvasPanel` / single-pass reconcile fixes, Andromeda/TCI spot
+  fixes, website and docs are adopted. Conflicts were resolved keeping every
+  WD5Y feature and marker: width anchor and fill-height, text/text-box
+  editing, PA reading smoothing, Anvelina DX outputs and helper panels stay.
+  The relocated `fitNewCanvasPanel` / `tidyCanvas` copies also carry
+  upstream's new `placeNewCanvasPanel`, and container placement keeps WD5Y's
+  strip-edge guard together with upstream's `!placedBelow` once-per-reconcile
+  guard. No WD5Y feature was removed.
 - **EQ / CFC waveform toggle persistence:** the **Show audio** checkbox is in
   `RxEqDialog.*`, `TxEqDialog.*`, `TxCfcDialog.*` and `ParametricEqWidget.*`
   (group `0007`). Its state is saved under `Audio/RxEq/ShowAudio`,

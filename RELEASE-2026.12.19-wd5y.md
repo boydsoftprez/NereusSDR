@@ -2,11 +2,41 @@
 
 This release updates the WD5Y 2026.12.17 tree with two focused WD5Y
 additions — PA voltage/current reading smoothing and add/edit/delete for text
-and text boxes in WaveNode and ordinary containers — and packages the complete
-tree as the Windows MSI and portable ZIP. The published `wd5y-2026.12.17`
-release, tag and branch are unchanged.
+and text boxes in WaveNode and ordinary containers — and merges J.J. Boyd's
+latest `upstream/main` (`49005f8ae`, upstream 2026.12.2, 2026-12-19) while
+keeping every WD5Y addition. The complete tree is packaged as the Windows MSI
+and portable ZIP. The published `wd5y-2026.12.17` release, tag and branch are
+unchanged.
 
-## Upstream base (unchanged from 2026.12.17)
+## Upstream merged in 2026.12.19 (upstream 2026.12.2)
+
+- `upstream/main` at `49005f8ae` (PR #914 website 2026.12.2, #911 combined
+  RADE Auto/LongPath/remote audio/TCI spots, #907 FreeDV RADE 2.5 codec2
+  refresh, #912 Roundtable chat read marks/Clear, and the 2026-12-18
+  canvas/Andromeda fixes).
+- **FreeDV / RADE:** RADE Auto listens for V1 and V2 on USB/LSB with
+  version/sideband narrowing and **Match TX**; RADE 2.5 codec2 speech
+  interface and receive bypass; X NNR clear; FreeDV Reporter/QSY following.
+- **Roundtable:** desktop chat read marks and **Clear**, live talkers marked
+  as keyed in the inspector, compact-dock/clear placement, and iPhone
+  Roundtable transmit display/mentions/RX passband.
+- **Tuning and controls:** Voice keyer Record level, VFO ANF saved-setting
+  fix, TCI spot logger callsign/frequency, Andromeda saved button
+  assignments/Band Shift, Sigi tuning/Roundtable/band-zoom and Red Pitaya
+  meter fixes.
+- **Workspaces and instruments:** **Fit to dock**, **Group applets into
+  tabs**, Blank Canvas applet pop-out / `placeNewCanvasPanel` and single-pass
+  free-container placement, Frequency lock padlock/RX Passband switch, ANAN
+  multi-meter menu/compact stack, LongPath passband and Cross needle updates,
+  plus the upstream website and manual/docs refresh.
+- Conflict resolutions keep WD5Y's width anchor, fill-height, text/text-box
+  editing, PA reading smoothing, Anvelina DX outputs, helper panels and
+  overlay markers. The relocated `fitNewCanvasPanel` / `tidyCanvas` copies
+  carry upstream's new `placeNewCanvasPanel`; container placement combines
+  WD5Y's strip-edge guard with upstream's `!placedBelow` once-per-reconcile
+  guard. No WD5Y feature was removed.
+
+## Upstream base carried from 2026.12.17
 
 - `upstream/main` at `933f7c3ae` (pull request #903 integration; 38 commits
   since `e58b5d6f8`).
@@ -65,11 +95,12 @@ containers and on the WaveNode face:
 
 ### Release and documentation
 
-- Version, MSI product/display version (1.12.19.0), title, collection and
-  shortcuts move to `2026.12.19-wd5y`; see `RELEASE-2026.12.19-wd5y.md`.
+- Release stays `2026.12.19-wd5y`, MSI product/display version `1.12.19.0`;
+  the rebuilt MSI and portable ZIP carry the updated tree.
 - `WD5Y-README.md`, `CHANGELOG.md`, `README.md`, `docs/manual/10-customize.md`
   and `overlay/` (`README.md`, `GROUPS.md`, `INVENTORY.md`, `UPSTREAM-PR.md`,
-  `verify.ps1`) describe the additions and the patch groups.
+  `verify.ps1`) describe the additions, the upstream 2026.12.2 merge and the
+  patch groups.
 
 ## Included from 2026.12.17-wd5y
 
@@ -97,22 +128,24 @@ See `RELEASE-2026.12.17-wd5y.md` for the 2026.12.17 upstream merge details.
 
 The WD5Y delta is exported against the overlay base `9cf603d51` as 15 ordered
 feature-group patches in `overlay/patches/0001`–`0015` with the 2026.12.17
-upstream merges folded in. Each patch is self-contained and can be applied
-individually with `git apply --3way`; `overlay/apply.ps1` applies the whole
-series to a clean checkout. See `overlay/README.md`, `overlay/GROUPS.md`,
-`overlay/INVENTORY.md`, `overlay/HELPERS.md` and `overlay/UPSTREAM-PR.md` for
-the group-by-group descriptions prepared for upstream review.
+merges and the 2026.12.19 `upstream/main` `49005f8ae` merge folded in. Each
+patch is self-contained and can be applied individually with
+`git apply --3way`; `overlay/apply.ps1` applies the whole series to a clean
+checkout. See `overlay/README.md`, `overlay/GROUPS.md`, `overlay/INVENTORY.md`,
+`overlay/HELPERS.md` and `overlay/UPSTREAM-PR.md` for the group-by-group
+descriptions prepared for upstream review.
 
 ## Verification
 
 - Build: Visual Studio 18 2026, x64, Release.
-- Overlay: `overlay/verify.ps1` passes (277 checks); re-exported against
-  `9cf603d51` and the resulting patch series reconstructs the WD5Y tree.
+- Overlay: `overlay/verify.ps1` passes; re-exported against `9cf603d51` and
+  the resulting patch series reconstructs the WD5Y tree.
 - PA smoothing: `tst_pa_reading_smoother` unit tests cover first-sample
   exactness, the 250 ms response, sparse-gap snap, reset, and RadioModel
   volts/current plus voltage-only change signal.
 - Bench: PA voltage/current smoothing confirmed on the Anvelina Pro 3 with
   live telemetry; text/text-box add, edit and delete verified in WaveNode and
-  ordinary containers.
+  ordinary containers; upstream 2026.12.2 changes merged and WD5Y overlay
+  benchmarked on the same station.
 - Packaging: MSI and portable ZIP built from this tree with helpers, container
   files and docs; the staged `bin\Release` binaries match the Release build.

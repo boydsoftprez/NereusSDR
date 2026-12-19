@@ -230,6 +230,18 @@ Check-Contains "RELEASE-2026.12.19-wd5y.md" "PaReadingSmoother" "2026.12.19 rele
 Check-Contains "RELEASE-2026.12.19-wd5y.md" "Text and text box items" "2026.12.19 release note text items"
 Check-Exists "overlay/UPSTREAM-PR.md" "upstream PR notes"
 Check-Contains "overlay/UPSTREAM-PR.md" "Overlay groups" "upstream PR group map"
+Check-Contains "WD5Y-README.md" "49005f8ae" "WD5Y README records upstream 2026.12.2 merge"
+Check-Contains "RELEASE-2026.12.19-wd5y.md" "49005f8ae" "release note records upstream 2026.12.2 merge"
+Check-Contains "overlay/UPSTREAM-PR.md" "Upstream merged in 2026.12.19" "PR guide records upstream 2026.12.2 merge"
+Check-Contains "src/gui/containers/ContainerManager.cpp" "placeNewCanvasPanel" "upstream 2026.12.2 placeNewCanvasPanel kept"
+Check-Contains "src/gui/containers/ContainerManager.cpp" "!placedBelow && (d.dockMode != DockMode::PanelDocked || !edgeMode())" "upstream single-pass placement and WD5Y strip guard combined"
+Check-Contains "src/gui/containers/ContainerContentHost.cpp" "restoreFitted" "WD5Y fill-height preserved through 2026.12.2 merge"
+Check-Contains "src/gui/MainWindow.cpp" "HelperApps.h" "WD5Y helper includes preserved after merge"
+Check-Contains "src/gui/meters/MeterWidget.cpp" "m_readingHold && isNoMeterReading(value)" "WD5Y reading hold preserved after merge"
+Check-Contains "src/gui/meters/presets/CompositePresetItem.cpp" "applyHeldPowerValues" "WD5Y held power values preserved after merge"
+Check-Contains "src/gui/containers/ContainerSettingsDialog.cpp" "Restore legacy canvas" "WD5Y restore legacy canvas kept after merge"
+Check-Contains "src/gui/containers/ContainerSettingsDialog.cpp" "setTabGroups" "upstream 2026.12.2 tab groups adopted"
+Check-Contains "src/gui/containers/ContainerSettingsDialog.cpp" "m_fitDock" "upstream 2026.12.2 fit-to-dock option adopted"
 
 # --- overlay patch series ---------------------------------------------------
 $patches = Get-ChildItem (Join-Path $root "overlay\patches") -Filter "*.patch" -ErrorAction SilentlyContinue
@@ -274,7 +286,9 @@ if (-not $patches) {
                           "tst_pa_reading_smoother", "Text box",
                           "waveNodeItemsEdit", "editFaceEntryText",
                           "styleOverlay", "Edit text / box",
-                          "VERSION 2026.12.19", "RELEASE-2026.12.19-wd5y.md")) {
+                          "VERSION 2026.12.19", "RELEASE-2026.12.19-wd5y.md",
+                          "49005f8ae", "placeNewCanvasPanel", "setTabGroups",
+                          "m_fitDock", "applyHeldPowerValues", "restoreFitted")) {
         $checks++
         if (-not $all.Contains($needle)) {
             $failures.Add("overlay patch series lacks '$needle'")
@@ -303,6 +317,12 @@ if (-not $patches) {
     Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "Edit text / box" "Container quick text/box edit in group 0002"
     Check-Contains "overlay\patches\0001-version-and-packaging.patch" "VERSION 2026.12.19" "2026.12.19 version in group 0001"
     Check-Contains "overlay\patches\0001-version-and-packaging.patch" "RELEASE-2026.12.19-wd5y.md" "2026.12.19 release note in group 0001"
+    Check-Contains "overlay\patches\0001-version-and-packaging.patch" "49005f8ae" "2026.12.2 merge recorded in group 0001"
+    Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "placeNewCanvasPanel" "upstream placeNewCanvasPanel in group 0002"
+    Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "setTabGroups" "upstream tab groups in group 0002"
+    Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "m_fitDock" "upstream fit-to-dock in group 0002"
+    Check-Contains "overlay\patches\0008-chrome-and-status.patch" "HelperApps.h" "WD5Y helper includes in group 0008"
+    Check-Contains "overlay\patches\0010-meters-and-presets.patch" "applyHeldPowerValues" "WD5Y held power values in group 0010"
 }
 
 if ($failures.Count -eq 0) {

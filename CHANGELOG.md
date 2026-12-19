@@ -126,10 +126,14 @@ The mobile app updates separately from the desktop and Core.
 
 ## [2026.12.19] - 2026-12-19
 
-WD5Y release on the 2026.12.17-wd5y base (`upstream/main` `933f7c3ae` and
-`codex/bench-20261213-spots-roundtable` `be22dc056` merged into the WD5Y
-2026.12.14 overlay tree). Every WD5Y addition is kept; the published
-2026.12.17 release and tag are unchanged.
+WD5Y release on the 2026.12.17-wd5y base, updated with `upstream/main`
+`49005f8ae` (upstream 2026.12.2: RADE Auto and FreeDV RADE 2.5 codec2
+refresh, Roundtable chat read marks/Clear and live-talker inspector, dock
+Fit to dock / tabbed applets, Blank Canvas panel placement/reconcile fixes,
+Andromeda/TCI spot fixes, website and docs). Adds native PA voltage/current
+display smoothing and WaveNode/container text and text-box add, edit and
+delete. Every WD5Y addition is kept; the published 2026.12.17 release and tag
+are unchanged.
 
 ### WD5Y overlay
 

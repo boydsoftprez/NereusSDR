@@ -4,18 +4,18 @@ This folder is the complete **WD5Y Nereus overlay**: the WD5Y delta organised
 as an ordered patch series against a clean upstream NereusSDR checkout. It is
 the WD5Y 2026.12.19 tree (the 2026.12.17 WD5Y additions plus the 2026-12-18
 PA voltage/current reading smoothing and 2026-12-19 text / text-box add, edit
-and delete updates) split into feature groups so it can be replayed onto a
-future upstream pull. The 2026.12.17 upstream merges remain folded in; see
-`GROUPS.md`, `INVENTORY.md` and `UPSTREAM-PR.md`.
+and delete updates) with `upstream/main` `49005f8ae` (upstream 2026.12.2)
+merged in, split into feature groups so it can be replayed onto a future
+upstream pull. See `GROUPS.md`, `INVENTORY.md` and `UPSTREAM-PR.md`.
 
 ## Terms
 
 - **WD5Y Nereus overlay** — the whole WD5Y delta on top of upstream NereusSDR.
 - **Overlay base** — the upstream commit the overlay applies to (`9cf603d51`).
-  The 2026.12.19 tree carries upstream `main` at `933f7c3ae` and
-  `codex/bench-20261213-spots-roundtable` at `be22dc056` folded in, unchanged
-  from 2026.12.17 (updated 2026-12-17: FreeDV/RADE 2.5 refresh, RADE Auto and
-  ANAN multi-meter work).
+  The 2026.12.19 tree carries upstream `main` at `49005f8ae` (2026.12.2,
+  2026-12-19) merged on top of the 2026.12.17 upstream merges (`main`
+  `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `be22dc056`) folded
+  into the WD5Y tree.
 - **Overlay group** — one patch in the series (a feature area).
 - **Overlay tree** — the WD5Y tree produced by applying the overlay.
 
@@ -24,8 +24,9 @@ future upstream pull. The 2026.12.17 upstream merges remain folded in; see
 | Item | Value |
 |---|---|
 | Upstream anchor (overlay base) | `9cf603d51` (boydsoftprez/NereusSDR) |
-| Upstream merged in 2026.12.17 (kept in 2026.12.19) | `main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `be22dc056` |
-| WD5Y source | `wd5y/2026.12.14` (`2d3556d01`) + 2026.12.17 merges + 2026-12-18 PA reading smoothing + 2026-12-19 text/box items |
+| Upstream merged in 2026.12.17 | `main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `be22dc056` |
+| Upstream merged in 2026.12.19 (upstream 2026.12.2) | `main` `49005f8ae` (RADE Auto/FreeDV RADE 2.5 refresh, Roundtable chat read/clear, dock Fit to dock/tabbed applets, Blank Canvas placement fixes, Andromeda/TCI fixes) |
+| WD5Y source | `wd5y/2026.12.14` (`2d3556d01`) + 2026.12.17 merges + 2026.12.19 upstream merge + 2026-12-18 PA reading smoothing + 2026-12-19 text/box items |
 | Re-versioned tree | `wd5y/2026.12.19` (`2026.12.19-wd5y`) |
 | Patch series | `overlay/patches/0001…0015` |
 | Verification | all patches apply to `9cf603d51`; the resulting code tree matches the WD5Y tree (the `overlay/` documentation folder is the series itself and is not part of the delta) |
