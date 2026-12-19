@@ -19,13 +19,13 @@ in order.
 | 0006 | RX/TX applets, stage badges, chain sections | `0006-rx-tx-applets.patch` | 15 | 2026-11-21 → 2026-12-11 |
 | 0007 | Audio tools, EQ/CFC, Power Hold, guards, DSP | `0007-audio-and-dsp.patch` | 31 | 2026-11-21 → 2026-12-11 |
 | 0008 | Main window, VFO flag, station/status chrome | `0008-chrome-and-status.patch` | 19 | 2026-11-21 → 2026-12-18 |
-| 0009 | Models, radio, core (Anvelina, TX/RX, audio engine, PA smoothing) | `0009-models-and-core.patch` | 190 | 2026-11-21 → 2026-12-18 |
+| 0009 | Models, radio, core (Anvelina, TX/RX, audio engine, PA smoothing) | `0009-models-and-core.patch` | 192 | 2026-11-21 → 2026-12-19 |
 | 0010 | Meters, presets, legacy items, WaveNode items | `0010-meters-and-presets.patch` | 23 | 2026-11-21 → 2026-12-11 |
 | 0011 | Setup pages and dialogs | `0011-setup-and-dialogs.patch` | 33 | 2026-11-21 → 2026-12-11 |
-| 0012 | Tests (including PA reading smoothing) | `0012-tests.patch` | 222 | 2026-11-21 → 2026-12-18 |
+| 0012 | Tests (including PA reading smoothing) | `0012-tests.patch` | 230 | 2026-11-21 → 2026-12-19 |
 | 0013 | Third-party WDSP/FFTW/helper payloads | `0013-third-party.patch` | 88 | 2026-11-21 → 2026-12-11 |
-| 0014 | Architecture and handoff documentation | `0014-docs.patch` | 46 | 2026-11-09 → 2026-12-19 |
-| 0015 | Remaining GUI files and root assets | `0015-misc-gui-and-root.patch` | 262 | 2026-11-21 → 2026-12-11 |
+| 0014 | Architecture and handoff documentation | `0014-docs.patch` | 51 | 2026-11-09 → 2026-12-19 |
+| 0015 | Remaining GUI files and root assets | `0015-misc-gui-and-root.patch` | 280 | 2026-11-21 → 2026-12-19 |
 
 ## Notes
 

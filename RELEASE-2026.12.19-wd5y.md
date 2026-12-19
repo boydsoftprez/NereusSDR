@@ -138,14 +138,14 @@ descriptions prepared for upstream review.
 ## Verification
 
 - Build: Visual Studio 18 2026, x64, Release.
-- Overlay: `overlay/verify.ps1` passes; re-exported against `9cf603d51` and
-  the resulting patch series reconstructs the WD5Y tree.
+- Overlay: `overlay/verify.ps1` passes (301 checks); re-exported against
+  `9cf603d51` and the resulting patch series reconstructs the WD5Y tree.
 - PA smoothing: `tst_pa_reading_smoother` unit tests cover first-sample
   exactness, the 250 ms response, sparse-gap snap, reset, and RadioModel
   volts/current plus voltage-only change signal.
 - Bench: PA voltage/current smoothing confirmed on the Anvelina Pro 3 with
   live telemetry; text/text-box add, edit and delete verified in WaveNode and
-  ordinary containers; upstream 2026.12.2 changes merged and WD5Y overlay
-  benchmarked on the same station.
+  ordinary containers; upstream 2026.12.2 changes merged with the WD5Y overlay
+  preserved.
 - Packaging: MSI and portable ZIP built from this tree with helpers, container
   files and docs; the staged `bin\Release` binaries match the Release build.

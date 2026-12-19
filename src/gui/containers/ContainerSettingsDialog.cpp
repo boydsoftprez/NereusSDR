@@ -4129,22 +4129,6 @@ QWidget* ContainerSettingsDialog::buildTypeSpecificEditor(MeterItem* item, QWidg
     return ed;
 }
 
-// ---- from upstream: ContainerSettingsDialog::selectDraftEntry ----
-bool ContainerSettingsDialog::selectDraftEntry(const QString& entryId)
-{
-    if (!m_editSession || !m_itemList || entryId.isEmpty()) { return false; }
-    for (const auto& container : m_editSession->draft().containers) {
-        if (container.id != m_selectedId) { continue; }
-        for (int i = 0; i < container.contents.size(); ++i) {
-            if (container.contents[i].id == entryId) {
-                m_itemList->setCurrentRow(i);
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
 // ---- from upstream: ContainerSettingsDialog::showBorderColour ----
 void ContainerSettingsDialog::showBorderColour(const QString& name)
 {
