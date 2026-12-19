@@ -3157,6 +3157,14 @@ function(nereus_apply_core_deps target)
         target_compile_definitions(${target} PUBLIC HAVE_MNR)
     endif()
 
+    # Receive plugins (plan Task 0). PRIVATE link: only Core sources reach
+    # the SDK. HAVE_PLUGIN_HOST is PUBLIC so the GUI can say plainly when a
+    # build has no plugin host, as HAVE_DFNR does above.
+    if(NEREUS_ENABLE_PLUGINS)
+        target_link_libraries(${target} PRIVATE vst3sdk_hosting)
+        target_compile_definitions(${target} PUBLIC HAVE_PLUGIN_HOST)
+    endif()
+
     # PortAudio (Phase 3O VAX): always linked; PortAudioBus is the cross-platform
     # IAudioBus fallback when no native low-latency backend is available.
     target_link_libraries(${target} PRIVATE portaudio_static)
@@ -3441,6 +3449,96 @@ if(ENABLE_DFNR)
                 EXCLUDE_FROM_ALL)
         endif()
     endif()
+endif()
+
+# --------------------------------------------------------------------------
+# Receive plugins: Steinberg's VST 3 SDK hosting classes (MIT), vendored in
+# third_party/vst3sdk (docs/attribution/VST3SDK-PROVENANCE.md). Built here as
+# one static library from upstream's own source lists in
+# cmake/modules/SMTG_VST3_SDK.cmake at v3.8.1_build_84: base (lines 19-89),
+# pluginterfaces (92-198), the parts of sdk_common the hosting code uses
+# (201-255) and sdk_hosting (342-395), plus the per-OS module loader that
+# upstream's hosting samples add themselves
+# (public.sdk/samples/vst-hosting/audiohost/CMakeLists.txt:22-49), the
+# moduleinfo.json parser and the memory stream for plugin state.
+# Linked into the Core only: both the desktop's Core and nereusd load
+# plugins (docs/architecture/2026-12-19-rx-vst3-plugins-design.md). The
+# plugin windows that need the GUI live in NereusSDRLib (plan Task 10).
+# No VSTGUI. HAVE_PLUGIN_HOST is applied by nereus_apply_core_deps().
+# --------------------------------------------------------------------------
+option(NEREUS_ENABLE_PLUGINS "Build the receive plugin host (VST 3 SDK, MIT)" ON)
+if(NEREUS_ENABLE_PLUGINS)
+    set(VST3SDK_DIR ${CMAKE_SOURCE_DIR}/third_party/vst3sdk)
+    add_library(vst3sdk_hosting STATIC
+        # base
+        ${VST3SDK_DIR}/base/source/baseiids.cpp
+        ${VST3SDK_DIR}/base/source/fbuffer.cpp
+        ${VST3SDK_DIR}/base/source/fdebug.cpp
+        ${VST3SDK_DIR}/base/source/fdynlib.cpp
+        ${VST3SDK_DIR}/base/source/fobject.cpp
+        ${VST3SDK_DIR}/base/source/fstreamer.cpp
+        ${VST3SDK_DIR}/base/source/fstring.cpp
+        ${VST3SDK_DIR}/base/source/timer.cpp
+        ${VST3SDK_DIR}/base/source/updatehandler.cpp
+        ${VST3SDK_DIR}/base/thread/source/fcondition.cpp
+        ${VST3SDK_DIR}/base/thread/source/flock.cpp
+        # pluginterfaces
+        ${VST3SDK_DIR}/pluginterfaces/base/conststringtable.cpp
+        ${VST3SDK_DIR}/pluginterfaces/base/coreiids.cpp
+        ${VST3SDK_DIR}/pluginterfaces/base/funknown.cpp
+        ${VST3SDK_DIR}/pluginterfaces/base/ustring.cpp
+        # sdk_common, the parts hosting uses (no clipboard, URL opening or
+        # thread checker: those are for plugin editors)
+        ${VST3SDK_DIR}/public.sdk/source/common/commoniids.cpp
+        ${VST3SDK_DIR}/public.sdk/source/common/commonstringconvert.cpp
+        ${VST3SDK_DIR}/public.sdk/source/common/memorystream.cpp
+        ${VST3SDK_DIR}/public.sdk/source/common/readfile.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/vstpresetfile.cpp
+        # sdk_hosting
+        ${VST3SDK_DIR}/public.sdk/source/vst/hosting/connectionproxy.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/hosting/eventlist.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/hosting/hostclasses.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/hosting/module.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/hosting/parameterchanges.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/hosting/pluginterfacesupport.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/hosting/processdata.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/utility/stringconvert.cpp
+        ${VST3SDK_DIR}/public.sdk/source/vst/vstinitiids.cpp
+        # moduleinfo.json, read without loading a plugin (plan Task 6)
+        ${VST3SDK_DIR}/public.sdk/source/vst/moduleinfo/moduleinfoparser.cpp
+    )
+    if(APPLE)
+        target_sources(vst3sdk_hosting PRIVATE
+            ${VST3SDK_DIR}/public.sdk/source/vst/hosting/module_mac.mm)
+        set_source_files_properties(
+            ${VST3SDK_DIR}/public.sdk/source/vst/hosting/module_mac.mm
+            PROPERTIES COMPILE_FLAGS "-fobjc-arc" SKIP_PRECOMPILE_HEADERS ON)
+        # module_mac.mm imports Cocoa (module_mac.mm:18-19).
+        target_link_libraries(vst3sdk_hosting PUBLIC
+            "-framework CoreFoundation" "-framework Cocoa")
+    elseif(WIN32)
+        target_sources(vst3sdk_hosting PRIVATE
+            ${VST3SDK_DIR}/public.sdk/source/vst/hosting/module_win32.cpp)
+        # module_win32.cpp:59 pulls Shell32 with a #pragma, which MinGW
+        # ignores; name it, and Ole32 for CoTaskMemFree.
+        target_link_libraries(vst3sdk_hosting PUBLIC shell32 ole32)
+    else()
+        target_sources(vst3sdk_hosting PRIVATE
+            ${VST3SDK_DIR}/public.sdk/source/vst/hosting/module_linux.cpp)
+        target_link_libraries(vst3sdk_hosting PUBLIC ${CMAKE_DL_LIBS})
+    endif()
+    target_include_directories(vst3sdk_hosting PUBLIC ${VST3SDK_DIR})
+    # Upstream's compile switches for base (SMTG_VST3_SDK.cmake:53-58).
+    target_compile_definitions(vst3sdk_hosting PUBLIC
+        "$<$<CONFIG:Debug>:DEVELOPMENT=1>"
+        "$<$<NOT:$<CONFIG:Debug>>:RELEASE=1>")
+    set_target_properties(vst3sdk_hosting PROPERTIES
+        POSITION_INDEPENDENT_CODE ON
+        CXX_STANDARD 17
+        CXX_STANDARD_REQUIRED ON)
+    message(STATUS "Receive plugin host (VST 3 SDK 3.8.1) enabled")
+else()
+    message(STATUS "Receive plugin host disabled (NEREUS_ENABLE_PLUGINS=OFF)")
 endif()
 
 # --------------------------------------------------------------------------
