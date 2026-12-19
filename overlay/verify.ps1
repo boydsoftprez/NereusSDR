@@ -154,6 +154,15 @@ Check-Contains "src/models/RadioModel.cpp" "setRxPanelGuardTrimDb" "RX panel gua
 Check-Exists "src/core/StageGuard.cpp" "StageGuard core"
 Check-Exists "src/core/PowerServo.cpp" "Power Hold servo"
 
+# --- PA voltage/current display smoothing (2026-12-18) ----------------------
+Check-Exists "src/core/PaReadingSmoother.h" "PA reading smoother header"
+Check-Contains "src/models/RadioModel.cpp" "m_paVoltsSmoother" "PA voltage smoothing state"
+Check-Contains "src/models/RadioModel.cpp" "m_paCurrentSmoother" "PA current smoothing state"
+Check-Contains "src/models/RadioModel.cpp" "paVoltsChanged" "PA voltage change announcement"
+Check-Contains "src/models/RadioModel.cpp" "m_paCurrentSmoother.reset()" "PA current smoother calibration reset"
+Check-Contains "src/gui/MainWindow.cpp" "paTileRefreshTimer" "PA tile 10 Hz refresh pacing"
+Check-Exists "tests/tst_pa_reading_smoother.cpp" "PA reading smoothing tests"
+
 # --- Anvelina Pro 3 DX open collector outputs (DX OUT 7..10) ----------------
 Check-Exists "src/core/AnvelinaDxOutputs.cpp" "Anvelina DX outputs model"
 Check-Exists "src/core/AnvelinaDxOutputs.h" "Anvelina DX outputs header"
@@ -237,7 +246,10 @@ if (-not $patches) {
                           "dxMaskFor", "ExtendedPins", "oc/dx/mode",
                           "Extended OC pins", "ocAnvelinaDxModeExtended",
                           "setAnvelinaDxPinsVisible", "composedOcExtrasByte",
-                          "setOcExtrasExtended", "bandOutputsExtras")) {
+                          "setOcExtrasExtended", "bandOutputsExtras",
+                          "PaReadingSmoother", "m_paVoltsSmoother",
+                          "m_paCurrentSmoother", "paTileRefreshTimer",
+                          "tst_pa_reading_smoother")) {
         $checks++
         if (-not $all.Contains($needle)) {
             $failures.Add("overlay patch series lacks '$needle'")
@@ -257,6 +269,9 @@ if (-not $patches) {
     Check-Contains "overlay\patches\0003-wavenode.patch" "WaveNodeItemsDialog" "WaveNode items dialog in group 0003"
     Check-Contains "overlay\patches\0003-wavenode.patch" "addFaceEntry" "WaveNode add item in group 0003"
     Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "waveNodeItemsRequested" "WaveNode items menu action in group 0002"
+    Check-Contains "overlay\patches\0008-chrome-and-status.patch" "paTileRefreshTimer" "PA tile pacing in group 0008"
+    Check-Contains "overlay\patches\0009-models-and-core.patch" "PaReadingSmoother" "PA reading smoother in group 0009"
+    Check-Contains "overlay\patches\0012-tests.patch" "tst_pa_reading_smoother" "PA reading smoother test in group 0012"
 }
 
 if ($failures.Count -eq 0) {

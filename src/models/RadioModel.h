@@ -1069,6 +1069,7 @@
 #include "core/accessories/ApolloController.h"
 #include "core/accessories/PennyLaneController.h"
 #include "core/CalibrationController.h"
+#include "core/PaReadingSmoother.h"
 #include "core/RadioDiscovery.h"
 #include "core/RadioConnection.h"
 #include "core/codec/CwWireState.h"   // CW transmit: the pushed wire state
@@ -10673,6 +10674,13 @@ private:
     quint16 m_diyVoltageRaw{0xffff};
     quint16 m_diyCurrentRaw{0xffff};
     bool m_paTemperatureReported{false};
+    // Display smoothing for native PA telemetry (PaReadingSmoother): the
+    // time-weighted EMA steadies the status tile/PA pages without biasing
+    // steady readings, and resets on disconnect or calibration edits so new
+    // conditions show their true value immediately.
+    PaReadingSmoother m_paVoltsSmoother;
+    PaReadingSmoother m_paCurrentSmoother;
+    double m_paVoltsSmoothed{0.0};
     // R-R3-46 (parity Task 6): the remote window's PA reload.
     QTimer* m_remotePaReloadTimer{nullptr};
     void reloadRemotePaState();

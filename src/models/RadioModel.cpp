@@ -3272,12 +3272,21 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // change with them.
     connect(&m_calController, &CalibrationController::diySensorsChanged,
             this, &RadioModel::paReadingsChanged);
+    // A calibration edit changes the current conversion; drop the old EMA
+    // state so the next telemetry sample shows the newly calibrated value
+    // at once instead of drifting from the previous calibration.
+    connect(&m_calController, &CalibrationController::changed, this, [this]() {
+        m_paCurrentSmoother.reset();
+    });
     connect(this, &RadioModel::connectionStateChanged, this,
             [this](ConnectionState state) {
         if (m_role != Role::Remote && state != ConnectionState::Connected) {
             m_paCurrentReported = false;
             m_diyVoltageRaw = m_diyCurrentRaw = 0xffff;
             m_paTemperatureReported = false;
+            m_paVoltsSmoother.reset();
+            m_paCurrentSmoother.reset();
+            m_paVoltsSmoothed = 0.0;
         }
         // The HL2 temperature average starts fresh on the next connection,
         // so a reconnect (perhaps to another radio) never averages in the
@@ -10940,11 +10949,15 @@ RadioModel::PaReadings RadioModel::paReadings() const
     // (RadioConnection::lastUserAdc0Volts / lastSupplyVolts). The user ADC0
     // volts are reported only by the boards that sense their PA drain.
     const bool nativePaSensors = m_hardwareProfile.model != HPSDRModel::REDPITAYA;
-    if (m_connection != nullptr) {
+    if (nativePaSensors && m_paVoltsSmoother.initialized()) {
+        readings.paVolts = m_paVoltsSmoothed;
+    } else if (m_connection != nullptr && nativePaSensors) {
         const float paVolts = m_connection->lastUserAdc0Volts();
-        if (nativePaSensors && paVolts >= 0.0f) {
+        if (paVolts >= 0.0f) {
             readings.paVolts = static_cast<double>(paVolts);
         }
+    }
+    if (m_connection != nullptr) {
         const float supplyVolts = m_connection->lastSupplyVolts();
         if (supplyVolts >= 0.0f) { readings.supplyVolts = static_cast<double>(supplyVolts); }
     }
@@ -25842,6 +25855,10 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
                                    quint16 userAdc1Raw, quint16 supplyRaw)
 {
     const HPSDRModel model = m_hardwareProfile.model;
+    const qint64 nowNs = m_paTelemetryNowNsForTest
+        ? *m_paTelemetryNowNsForTest
+        : static_cast<qint64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+              std::chrono::steady_clock::now().time_since_epoch()).count());
     // Parity Task 33 (R-R3-49, R-R3-32): the raw forward and reflected
     // readings as the radio reported them, transmitting or not, which the
     // local PA Values page shows and the Core sends in `txState`.
@@ -25860,7 +25877,25 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     // own public surface.
     const double fwdW   = NereusSDR::scaleFwdPowerWatts(model, fwdRaw);
     const double revW   = scaleRevPowerWatts(revRaw, model);
-    const double paV    = scalePaVolts(userAdc0Raw, model);
+    // Native PA drain voltage (AIN3): smooth the displayed reading with a
+    // time-weighted EMA that snaps on sparse frames (see PaReadingSmoother).
+    // Steady input passes unchanged; keyed 1 ms jitter is damped. Boards
+    // outside the MkII PA-sense list keep paV at 0 as scalePaVolts does.
+    const bool nativePaVolts =
+        model == HPSDRModel::ORIONMKII || model == HPSDRModel::ANAN8000D
+        || model == HPSDRModel::ANAN7000D || model == HPSDRModel::ANAN_G2E
+        || model == HPSDRModel::ANAN_G2 || model == HPSDRModel::ANAN_G2_1K
+        || model == HPSDRModel::ANVELINAPRO3;
+    const bool paVoltsHadValue = m_paVoltsSmoother.initialized();
+    const double paVoltsBefore = m_paVoltsSmoothed;
+    const double paV = nativePaVolts
+        ? m_paVoltsSmoother.smooth(scalePaVolts(userAdc0Raw, model), nowNs)
+        : 0.0;
+    if (nativePaVolts) {
+        m_paVoltsSmoothed = paV;
+    }
+    const bool paVoltsChanged = nativePaVolts
+        && (!paVoltsHadValue || qAbs(paV - paVoltsBefore) > 0.0005);
     // PA current: mi0bot convertToAmps (PaTelemetryScaling), with the
     // operator's volt calibration (AmpVoff / AmpSens) on the boards that
     // sense it. The HL2 reports its current on user ADC0:
@@ -25869,11 +25904,17 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     //   { _ampsQueue.Enqueue(NetworkIO.getUserADC0()); ... }
     //   else { ... _ampsQueue.Enqueue(adc1); }
     // Only boards with a current sensor (HasAmps) report it.
+    // Smooth the calibrated current the same way as voltage; calibration
+    // edits reset the EMA so the true new value lands on the next sample.
+    const bool hasPaAmps = boardCapabilities().hasPaAmpsTelemetry;
     const quint16 ampsRaw = (model == HPSDRModel::HERMESLITE) ? userAdc0Raw : userAdc1Raw;
-    const double paA = boardCapabilities().hasPaAmpsTelemetry
+    const double rawPaA = hasPaAmps
         ? NereusSDR::convertToAmps(model, static_cast<double>(ampsRaw),
                                    m_calController.paCurrentOffset(),
                                    m_calController.paCurrentSensitivity())
+        : 0.0;
+    const double paA = hasPaAmps
+        ? m_paCurrentSmoother.smooth(rawPaA, nowNs)
         : 0.0;
     const bool diyRawChanged = m_diyVoltageRaw != userAdc0Raw || m_diyCurrentRaw != userAdc1Raw;
     m_diyVoltageRaw = userAdc0Raw;
@@ -25947,10 +25988,6 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     double hl2TempC = 0.0;
     bool   hl2TempValid = false;
     if (model == HPSDRModel::HERMESLITE) {
-        const qint64 nowNs = m_paTelemetryNowNsForTest
-            ? *m_paTelemetryNowNsForTest
-            : static_cast<qint64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                  std::chrono::steady_clock::now().time_since_epoch()).count());
         const auto pushHl2Temp = [this](quint16 value) {
             m_hl2TempRing[static_cast<std::size_t>(m_hl2TempHead)] = value;
             m_hl2TempHead = (m_hl2TempHead + 1) % kHl2TempSamples;
@@ -25986,7 +26023,7 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
         hl2TempC = NereusSDR::scaleHermesLiteTempCelsius(avgQuantised);
         hl2TempValid = true;
     }
-    Q_UNUSED(paV);       // RadioStatus does not expose PA volts directly (per its design header)
+    // paV is now part of the smoothed PA reading / Volts-Amps log.
     Q_UNUSED(supplyRaw); // supply_volts surfaced via RadioConnection::supplyVoltsChanged signal (sub-PR-2 B.3)
 
     // From Thetis console.cs:6691-6724 CalibratedPAPower [v2.10.3.13] â€”
@@ -26057,7 +26094,7 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     // starting value, which emits nothing, so announce the flip here.
     const bool temperatureNow = m_paTemperatureReported || paTemp > 0.0 || hl2TempValid;
     if (!m_paCurrentReported || temperatureNow != m_paTemperatureReported
-        || (diyRawChanged && diySensorsActive())) {
+        || paVoltsChanged || (diyRawChanged && diySensorsActive())) {
         m_paCurrentReported = true;
         m_paTemperatureReported = temperatureNow;
         emit paReadingsChanged();

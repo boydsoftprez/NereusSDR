@@ -60,6 +60,16 @@ The Thetis work is older still, starting 2023-01-14.
   Protocol 1 bank 17 C1 by analogy; the gateware holds the pins off while
   stopped. The overlay patch series and `overlay/verify.ps1` guard the
   feature.
+- **PA voltage/current reading smoothing (2026-12-18):** the status-bar PA
+  tile, PA Values page, meters and remote telemetry smooth native PA drain
+  voltage and current through `PaReadingSmoother` (group `0009`). First
+  sample and sparse status frames (>50 ms apart, such as receive) snap to
+  the true reading; dense keyed 1 ms telemetry uses a 250 ms time-weighted
+  exponential filter so steady inputs have no offset and SSB/keyed jitter
+  is damped. Disconnects and calibration edits reset the filter so the next
+  sample is true immediately; the status-bar tile paints at most 10 Hz so
+  the 1-decimal volt / 2-decimal amp text stays steady (group `0008`). No
+  settings keys or radio wire bytes changed.
 - Version, MSI defaults (1.12.17.0), title, docs and overlay patch series
   move to `2026.12.17-wd5y`; see `RELEASE-2026.12.17-wd5y.md`.
 

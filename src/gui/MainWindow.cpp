@@ -18618,7 +18618,21 @@ void MainWindow::buildStatusBar()
         }
         refreshChromeBarForSystemTile();
     };
-    connect(m_radioModel, &RadioModel::paReadingsChanged, this, refreshPaRow);
+    // Refresh the status-bar PA tile at most 10 Hz while telemetry is dense
+    // (the radio emits a high-priority status frame every 1 ms keyed). The
+    // model's PaReadingSmoother keeps the value smooth; the paced paint
+    // keeps the 1-decimal volts / 2-decimal amps text from flickering on
+    // every frame. The first change after an idle gap paints immediately.
+    auto* paTileRefreshTimer = new QTimer(this);
+    paTileRefreshTimer->setSingleShot(true);
+    paTileRefreshTimer->setInterval(100);
+    connect(paTileRefreshTimer, &QTimer::timeout, this, refreshPaRow);
+    connect(m_radioModel, &RadioModel::paReadingsChanged, this,
+            [refreshPaRow, paTileRefreshTimer]() {
+        if (paTileRefreshTimer->isActive()) { return; }
+        refreshPaRow();
+        paTileRefreshTimer->start();
+    });
     refreshPaRow();
 
     // Live re-format on Ã‚Â°C / Ã‚Â°F toggle without waiting for the next

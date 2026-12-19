@@ -1,7 +1,8 @@
-# WD5Y Nereus overlay inventory — day one to 2026.12.17
+# WD5Y Nereus overlay inventory — day one to 2026.12.18
 
 This is the human-readable inventory of every WD5Y addition carried by the
-2026.12.17 WD5Y Nereus overlay. It carries every item from the 2026.12.13
+2026.12.17 WD5Y Nereus overlay (including the 2026-12-18 post-release PA
+reading smoothing update). It carries every item from the 2026.12.13
 overlay plus the 2026.12.14 and 2026.12.17 additions listed below.
 
 ## Eras and dates
@@ -23,6 +24,9 @@ history. This inventory is the feature map used by the overlay.
   WD5Y tree. Keeps every WD5Y addition (per-item text fit, width anchor,
   WaveNode items dialog, temperature twin placement, RX guard hidden polling,
   EQ/CFC waveform toggle persistence and post-EQ/post-CFC taps).
+- **2026-12-18 post-release update** — native PA drain voltage and current
+  display smoothing (`PaReadingSmoother`) and 10 Hz status-bar PA tile pacing;
+  see the PA display smoothing table below.
 - **2026.12.14-wd5y** — upstream `codex/bench-20261213-spots-roundtable`
   `e58b5d6f8`; WaveNode independent item sizing, width anchor for strip
   pallets and horizontal groups, WaveNode add/delete items dialog, Celsius/
@@ -111,6 +115,14 @@ designed and built by **Yury (EU2AV)** and **Aivars (Anvelina Pro 3)**.
 | Calibration controller | `src/core/CalibrationController.cpp/.h` | Loaded guard and WD5Y calibration state; patch group `0009` |
 | RF Power / Tune Power rows | `src/gui/applets/TxPowerSection.cpp/.h`, `TxApplet.cpp/.h`, `src/gui/widgets/LimitSlider.cpp/.h` | WD5Y LimitSlider right-drag power limit on RF Power and Tune Power, power hold target in the row's units; patch groups `0006` and `0015` |
 | Watt Meter tab | `PaSetupPages.cpp` (`PaWattMeterPage`) | Show PA values, reset peak/min, PA readout table and calibrated watt points; patch group `0011` |
+
+### PA voltage/current display smoothing (2026-12-18)
+
+| Item | Where | Notes |
+|---|---|---|
+| Native PA reading smoother | `src/core/PaReadingSmoother.h`, `src/models/RadioModel.h/.cpp` (`m_paVoltsSmoother`, `m_paCurrentSmoother`, `m_paVoltsSmoothed`, `paReadings`, `handlePaTelemetry`) | 250 ms time-weighted exponential filter for native PA drain volts and current; first sample and >50 ms gaps (RX status rate, key/unkey) snap to the true reading; steady input has no offset; resets on disconnect and `CalibrationController::changed`. Group `0009` |
+| Paced status-bar PA tile | `src/gui/MainWindow.cpp` (`buildStatusBar`, `paTileRefreshTimer`) | SystemTile PA row paints immediately on the first change, then at most 10 Hz while keyed telemetry is dense, so 1-decimal volts and 2-decimal amps text stays readable. Group `0008` |
+| Smoothing tests | `tests/tst_pa_reading_smoother.cpp`, `tests/CMakeLists.txt` | First-sample exactness, 250 ms response, sparse-gap snap, reset, RadioModel volts/current and voltage-only change signal. Group `0012` |
 
 ### WaveNode
 

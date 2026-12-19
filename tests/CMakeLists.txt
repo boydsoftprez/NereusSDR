@@ -4132,6 +4132,7 @@ nereus_add_test(tst_pa_scaling)
 # (computeAlexFwdPower) — RadioModel.cpp call-site migration deferred to
 # Phase 4 Agent 4A.
 nereus_add_test(tst_pa_telemetry_scaling)
+nereus_add_test(tst_pa_reading_smoother)
 nereus_add_test(tst_pa_temp_unit)
 nereus_add_test(tst_radio_model_hl2_temp_routing)
 # PR 840 (DH1KLM), reworked 2026-12-06: home-built (DIY) voltage and
