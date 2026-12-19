@@ -70,6 +70,22 @@ The Thetis work is older still, starting 2023-01-14.
   sample is true immediately; the status-bar tile paints at most 10 Hz so
   the 1-decimal volt / 2-decimal amp text stays steady (group `0008`). No
   settings keys or radio wire bytes changed.
+- **Text and text box items (2026-12-19):** the WaveNode items window
+  (**Add, edit or delete items…**) now offers **Text** (plain label) and
+  **Text box** (label with a filled background panel) in addition to the
+  existing reading, meter, button, spacer and background panel items. Select
+  an item under **Items on this face** and use **Edit text / box…** or
+  double-click it to change the words, font size, text colour, box on/off
+  and box colour; **SOLID** background panels edit their colour and **TEXT**
+  readouts edit their label, size and colour. Arrange mode also offers
+  **Edit text / box…** for the selected item. In ordinary containers,
+  **Container Settings > + > Indicators** now has **Text** and **Text box**
+  choices (creating a visible `Text` overlay with the box shown or hidden)
+  beside the existing Text Readout and Text Overlay; an item's right-click
+  **Edit text / box…** opens its existing properties, and Remove deletes it.
+  All edits use the existing container/face records and overrides (no new
+  settings keys or wire changes). The overlay patch series and
+  `overlay/verify.ps1` guard the feature.
 - Version, MSI defaults (1.12.17.0), title, docs and overlay patch series
   move to `2026.12.17-wd5y`; see `RELEASE-2026.12.17-wd5y.md`.
 

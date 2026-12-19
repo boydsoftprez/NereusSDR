@@ -2041,6 +2041,8 @@ void ContainerSettingsDialog::onAddItem()
     indicatorsMenu->setStyleSheet(menu->styleSheet());
     indicatorsMenu->addAction(QStringLiteral("LED Indicator"), this, [this]{ addNewItem(QStringLiteral("LED")); });
     indicatorsMenu->addAction(QStringLiteral("Text Readout"),  this, [this]{ addNewItem(QStringLiteral("TEXT")); });
+    indicatorsMenu->addAction(QStringLiteral("Text"),         this, [this]{ addNewItem(QStringLiteral("TEXTOVERLAY"), true, false); });
+    indicatorsMenu->addAction(QStringLiteral("Text box"),     this, [this]{ addNewItem(QStringLiteral("TEXTOVERLAY"), true, true); });
     indicatorsMenu->addAction(QStringLiteral("Clock"),         this, [this]{ addNewItem(QStringLiteral("CLOCK")); });
     indicatorsMenu->addAction(QStringLiteral("Text Overlay"),  this, [this]{ addNewItem(QStringLiteral("TEXTOVERLAY")); });
 
@@ -2204,7 +2206,7 @@ float ContainerSettingsDialog::nextStackYPos(const QVector<MeterItem*>& items)
     return yPos;
 }
 
-void ContainerSettingsDialog::addNewItem(const QString& typeTag)
+void ContainerSettingsDialog::addNewItem(const QString& typeTag, bool styleOverlay, bool textBox)
 {
     if(m_editSession) {
         saveCurrentDraft(); auto draft=m_editSession->draft(); ContentEntry entry;
@@ -2225,6 +2227,30 @@ void ContainerSettingsDialog::addNewItem(const QString& typeTag)
             m_editSession->setDraft(draft);loadCurrentDraft();return;
         }
         entry=m_manager->contentRegistry()->makeEntry(typeTag);
+        if (styleOverlay && typeTag == QLatin1String("TEXTOVERLAY")) {
+            QStringList parts = entry.config.value(QStringLiteral("legacyRecord"))
+                                    .toString().split(QLatin1Char('|'));
+            if (parts.size() >= 22) {
+                const QString label = QString::fromLatin1("Text").toUtf8().toBase64();
+                parts[20] = label;
+                parts[21] = label;
+                parts[11] = textBox ? QStringLiteral("1") : QStringLiteral("0");
+                if (textBox) {
+                    parts[9] = QStringLiteral("#ff162534");
+                    parts[10] = parts.at(9);
+                }
+                entry.config[QStringLiteral("legacyRecord")] = parts.join(QLatin1Char('|'));
+                QJsonObject overrides = entry.config.value(QStringLiteral("overrides")).toObject();
+                for (const QString& key : {QStringLiteral("9"), QStringLiteral("10"),
+                                           QStringLiteral("11"), QStringLiteral("20"),
+                                           QStringLiteral("21")}) {
+                    overrides.remove(key);
+                }
+                if (overrides.isEmpty()) { entry.config.remove(QStringLiteral("overrides")); }
+                else { entry.config[QStringLiteral("overrides")] = overrides; }
+                entry.name = textBox ? QStringLiteral("Text box") : QStringLiteral("Text");
+            }
+        }
         for(auto& c:draft.containers) { if(c.id==m_selectedId) {if(c.locked) {m_transactionStatus->setText(tr("Arrangement is locked."));return;} c.contents.append(entry); if(c.layout==ContentLayout::FreeCanvas) {
             double bottom=0;for(const auto& sibling:c.contents) {if(auto rect=sibling.freeCanvasRect()) {bottom=qMax(bottom,rect->bottom());}}
             QSize initial(qMax(320,m_preview?m_preview->width():320),160);
@@ -2261,6 +2287,17 @@ void ContainerSettingsDialog::addNewItem(const QString& typeTag)
         auto* item = static_cast<TextItem*>(createDefaultItem(typeTag));
         item->setRect(0.0f, yPos, 1.0f, 0.1f);
         item->setBindingId(0);
+        newItem = item;
+    } else if (typeTag == QLatin1String("TEXTOVERLAY") && styleOverlay) {
+        auto* item = static_cast<TextOverlayItem*>(createDefaultItem(typeTag));
+        item->setRect(0.0f, yPos, 1.0f, 0.12f);
+        item->setText1(QStringLiteral("Text"));
+        item->setText2(QStringLiteral("Text"));
+        item->setShowBackPanel(textBox);
+        if (textBox) {
+            item->setPanelBackColour1(QColor(0x16, 0x28, 0x34));
+            item->setPanelBackColour2(QColor(0x16, 0x28, 0x34));
+        }
         newItem = item;
     } else if (typeTag == QLatin1String("SCALE")) {
         auto* item = static_cast<ScaleItem*>(createDefaultItem(typeTag));

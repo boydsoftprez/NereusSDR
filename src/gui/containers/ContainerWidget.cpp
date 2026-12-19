@@ -1184,10 +1184,11 @@ void ContainerWidget::contextMenuEvent(QContextMenuEvent *event)
         addUnit(tr("Celsius"), QStringLiteral("C"));
         addUnit(tr("Fahrenheit"), QStringLiteral("F"));
 
-        // WD5Y overlay: the WaveNode items window (add from the catalog with
-        // the Zjjg MMIO value list, delete items on the face).
+        // WD5Y overlay: the WaveNode items window (add from the catalog,
+        // edit text/boxes, delete items on the face).
         menu.addSeparator();
-        QAction* items = menu.addAction(tr("Add or delete items…"));
+        QAction* items = menu.addAction(tr("Add, edit or delete items…"));
+        items->setToolTip(tr("Add a text label, text box, reading, meter, button, spacer or background panel to the WaveNode face, edit text/boxes or delete an item."));
         connect(items, &QAction::triggered, this, [this] { emit waveNodeItemsRequested(); });
 
         // WD5Y overlay: test SWR Protect from the right-click menu, not from

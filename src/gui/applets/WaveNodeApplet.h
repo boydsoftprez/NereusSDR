@@ -64,6 +64,10 @@ public:
     QVector<ContentEntry> faceEntries() const;
     bool addFaceEntry(ContentEntry entry);
     bool removeFaceEntry(const QString& id);
+    // WD5Y overlay: replace one face item (after editing its text/box) and
+    // open the text/box editor for an existing text, text box or panel item.
+    bool updateFaceEntry(const ContentEntry& entry);
+    bool editFaceEntryText(const QString& id, QWidget* parent = nullptr);
     void showItemsDialog(QWidget* anchor = nullptr);
     bool isEditing() const { return m_editing; }
 
@@ -90,7 +94,7 @@ private:
     void rebuild();
     void ensureReadoutItems();
     void showContextMenu(QContextMenuEvent* event);
-    void editTextEntry(ContentEntry& entry);
+    bool editTextEntry(ContentEntry& entry, QWidget* parent = nullptr);
     // WD5Y overlay: hidden preference entry inside the face (no drawing item).
     static bool isFacePrefsEntry(const ContentEntry& entry);
     bool readoutsDismissed() const;

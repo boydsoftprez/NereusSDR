@@ -2,15 +2,19 @@
 // src/gui/applets/WaveNodeItemsDialog.h  (NereusSDR)
 // =================================================================
 // WD5Y overlay: the WaveNode items window. Add an item from a catalog of
-// item types (text row, numeric reading, round meter, button, spacer,
+// item types (text, text box, numeric reading, round meter, button, spacer,
 // background panel) - optionally bound to one of the WaveNode (Zjjg)
-// MMIO values listed with live readings - and delete items that are
-// already on the WaveNode face.
+// MMIO values listed with live readings - edit text / text boxes / panels,
+// and delete items that are already on the WaveNode face.
 //
 // Modification history (NereusSDR):
 //   2026-12-16 - WD5Y overlay: created for adding and deleting WaveNode face
 //                 items with the item catalog and Zjjg MMIO variable list.
 //                 J.J. Boyd (KG4VCF), AI-assisted via DeepSeek.
+//   2026-12-19 - Add Text box item, edit selected text / text box / panel
+//                 (text, font size, colours, box on/off) and double-click
+//                 editing in the items list. J.J. Boyd (KG4VCF), AI-assisted
+//                 via DeepSeek.
 // =================================================================
 #pragma once
 
@@ -37,6 +41,7 @@ public:
 private:
     enum class Kind {
         TextRow,
+        TextBox,
         Reading,
         RoundMeter,
         Button,
@@ -55,6 +60,7 @@ private:
     void refreshCurrent(const QString& selectId = QString());
     void updateDetails();
     void onAdd();
+    void onEdit();
     void onDelete();
 
     QString selectedVariable() const;
@@ -74,6 +80,7 @@ private:
     QLabel* m_mmioStatus{nullptr};
 
     QListWidget* m_current{nullptr};
+    QPushButton* m_editButton{nullptr};
     QPushButton* m_deleteButton{nullptr};
     QPushButton* m_closeButton{nullptr};
 };

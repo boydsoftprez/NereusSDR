@@ -210,7 +210,7 @@ private:
     void refreshItemList();
     static QString typeTagDisplayName(const QString& tag);
 
-    void addNewItem(const QString& typeTag);
+    void addNewItem(const QString& typeTag, bool styleOverlay = false, bool textBox = false);
     static MeterItem* createDefaultItem(const QString& typeTag);
     void loadPresetByName(const QString& name);
     // Phase E — Thetis-parity "Add to Container" stacking flow.

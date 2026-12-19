@@ -2195,6 +2195,19 @@ void ContainerContentHost::addEntryActions(QMenu &menu, const QString &id)
     if (index < 0) {
         return;
     }
+    const ContentEntry& entry = m_document.contents.at(index);
+    // WD5Y overlay: quick access to the text / box editor for text items,
+    // text boxes (TEXTOVERLAY) and background colour panels (SOLID). Opens
+    // Container Settings on this entry, where its properties are editable.
+    if (entry.typeId == QLatin1String("TEXTOVERLAY")
+        || entry.typeId == QLatin1String("TEXT")
+        || entry.typeId == QLatin1String("SOLID")) {
+        auto* edit = menu.addAction(tr("Edit text / box…"));
+        connect(edit, &QAction::triggered, this, [this, id] {
+            emit meterSettingsRequested(id);
+        });
+        menu.addSeparator();
+    }
     const auto invoke = [](const ArrangeResult &result) {
         if (!result.ok) {
             qWarning() << result.error;

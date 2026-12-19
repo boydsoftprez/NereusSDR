@@ -162,6 +162,34 @@ QString textOverlayText(const ContentEntry& entry)
     return QString::fromUtf8(QByteArray::fromBase64(parts.at(20).toLatin1()));
 }
 
+bool textOverlayHasBox(const ContentEntry& entry)
+{
+    const QStringList parts = entry.config.value(QStringLiteral("legacyRecord"))
+                                  .toString().split(QLatin1Char('|'));
+    return parts.size() >= 22 && parts.at(0) == QLatin1String("TEXTOVERLAY")
+        && parts.at(11).toInt() != 0;
+}
+
+// Set a text overlay label against a filled box (text box) or as plain text.
+void setTextOverlayBox(ContentEntry& entry, bool box, const QColor& boxColour)
+{
+    QStringList parts = entry.config.value(QStringLiteral("legacyRecord"))
+                            .toString().split(QLatin1Char('|'));
+    if (parts.size() < 22 || parts.at(0) != QLatin1String("TEXTOVERLAY")) { return; }
+    parts[11] = box ? QStringLiteral("1") : QStringLiteral("0");
+    if (box) {
+        parts[9] = boxColour.name(QColor::HexArgb);
+        parts[10] = parts.at(9);
+    }
+    entry.config[QStringLiteral("legacyRecord")] = parts.join(QLatin1Char('|'));
+    QJsonObject overrides = entry.config.value(QStringLiteral("overrides")).toObject();
+    overrides.remove(QStringLiteral("9"));
+    overrides.remove(QStringLiteral("10"));
+    overrides.remove(QStringLiteral("11"));
+    if (overrides.isEmpty()) { entry.config.remove(QStringLiteral("overrides")); }
+    else { entry.config[QStringLiteral("overrides")] = overrides; }
+}
+
 QString overlayDisplayName(const ContentEntry& entry)
 {
     if (entry.name == QLatin1String("Overlay 14,60")) { return QStringLiteral("Amp-In caption"); }
@@ -174,9 +202,13 @@ QString overlayDisplayName(const ContentEntry& entry)
     return entry.typeId;
 }
 
-QString typeDisplayName(const QString& typeId)
+QString typeDisplayName(const ContentEntry& entry)
 {
-    if (typeId == QLatin1String("TEXTOVERLAY")) { return QStringLiteral("text row"); }
+    const QString& typeId = entry.typeId;
+    if (typeId == QLatin1String("TEXTOVERLAY")) {
+        return textOverlayHasBox(entry) ? QStringLiteral("text box") : QStringLiteral("text");
+    }
+    if (typeId == QLatin1String("TEXT")) { return QStringLiteral("text readout"); }
     if (typeId == QLatin1String("WAVENODEREADOUT")) { return QStringLiteral("reading"); }
     if (typeId == QLatin1String("WAVENODEROUND")) { return QStringLiteral("round meter"); }
     if (typeId == QLatin1String("meter.crossNeedle")) { return QStringLiteral("cross-needle meter"); }
@@ -199,9 +231,14 @@ WaveNodeItemsDialog::WaveNodeItemsDialog(WaveNodeApplet* applet, QWidget* parent
     setStyleSheet(QLatin1String(kDialogStyle));
 
     m_catalogItems = {
-        {Kind::TextRow, QStringLiteral("Text row"),
-         QStringLiteral("One line of text. With a data value selected it becomes a reading of that value, "
-                        "for example %Zjjg.fwdpwr1%. Edit the text by double-clicking the row in Arrange mode.")},
+        {Kind::TextRow, QStringLiteral("Text"),
+         QStringLiteral("One line of plain text (no box). With a data value selected it becomes a live reading "
+                        "of that value, for example %Zjjg.fwdpwr1%. Select an item under \"Items on this face\" "
+                        "and use Edit text / box… (or double-click it) to change the words, size, colour and box.")},
+        {Kind::TextBox, QStringLiteral("Text box"),
+         QStringLiteral("Text inside a filled background box. With a data value selected it becomes a live reading "
+                        "of that value. Select it and use Edit text / box… (or double-click it) to edit the text, "
+                        "font size, text colour, box colour and whether the box is shown.")},
         {Kind::Reading, QStringLiteral("Reading (FWD / SWR / REF)"),
          QStringLiteral("Numeric block showing forward power, SWR and reflected power for one sensor (1-4). "
                         "The sensor comes from the selected data value; with none selected it is sensor 1.")},
@@ -231,7 +268,8 @@ void WaveNodeItemsDialog::buildUi(const QVector<CatalogItem>& catalog)
 
     auto* intro = new QLabel(
         QStringLiteral("Add an item to the WaveNode face from the item list, optionally bound to a WaveNode "
-                       "(Zjjg) data value. Select an item under \"Items on this face\" to delete it."),
+                       "(Zjjg) data value. Select an item under \"Items on this face\" to edit its text or "
+                       "box, or delete it."),
         this);
     intro->setObjectName(QStringLiteral("waveNodeItemsHint"));
     intro->setWordWrap(true);
@@ -312,6 +350,11 @@ void WaveNodeItemsDialog::buildUi(const QVector<CatalogItem>& catalog)
     root->addWidget(m_current);
 
     auto* buttons = new QHBoxLayout;
+    m_editButton = new QPushButton(QStringLiteral("Edit text / box…"), this);
+    m_editButton->setObjectName(QStringLiteral("waveNodeItemsEdit"));
+    m_editButton->setToolTip(QStringLiteral("Edit the selected text, text box or background panel."));
+    m_editButton->setEnabled(false);
+    buttons->addWidget(m_editButton);
     m_deleteButton = new QPushButton(QStringLiteral("Delete selected item"), this);
     m_deleteButton->setObjectName(QStringLiteral("waveNodeItemsDelete"));
     buttons->addWidget(m_deleteButton);
@@ -324,10 +367,19 @@ void WaveNodeItemsDialog::buildUi(const QVector<CatalogItem>& catalog)
     connect(m_catalog, &QListWidget::currentRowChanged, this, [this](int) { updateDetails(); });
     connect(m_mmio, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem*, QTreeWidgetItem*) { updateDetails(); });
     connect(m_buttonChoice, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) { updateDetails(); });
-    connect(m_current, &QListWidget::currentRowChanged, this, [this](int) {
-        if (m_deleteButton) { m_deleteButton->setEnabled(m_current->currentItem() != nullptr); }
-    });
+    const auto updateCurrentButtons = [this]() {
+        const QListWidgetItem* row = m_current ? m_current->currentItem() : nullptr;
+        const QString typeId = row ? row->data(Qt::UserRole + 2).toString() : QString();
+        const bool editable = row && (typeId == QLatin1String("TEXTOVERLAY")
+                                      || typeId == QLatin1String("TEXT")
+                                      || typeId == QLatin1String("SOLID"));
+        if (m_editButton) { m_editButton->setEnabled(editable); }
+        if (m_deleteButton) { m_deleteButton->setEnabled(row != nullptr); }
+    };
+    connect(m_current, &QListWidget::currentRowChanged, this, [updateCurrentButtons](int) { updateCurrentButtons(); });
+    connect(m_current, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem*) { onEdit(); });
     connect(m_addButton, &QPushButton::clicked, this, [this] { onAdd(); });
+    connect(m_editButton, &QPushButton::clicked, this, [this] { onEdit(); });
     connect(m_deleteButton, &QPushButton::clicked, this, [this] { onDelete(); });
     connect(m_closeButton, &QPushButton::clicked, this, &QDialog::accept);
 
@@ -442,9 +494,11 @@ void WaveNodeItemsDialog::updateDetails()
     QString note;
     if (!valid) {
         note.clear();
-    } else if (kind == Kind::TextRow) {
+    } else if (kind == Kind::TextRow || kind == Kind::TextBox) {
         if (variable.isEmpty()) {
-            note = QStringLiteral("No data value selected: adds a plain text row.");
+            note = kind == Kind::TextBox
+                ? QStringLiteral("No data value selected: adds a plain text box.")
+                : QStringLiteral("No data value selected: adds a plain text label.");
         } else {
             const QString value = liveValue(variable);
             note = QStringLiteral("Will show %1%2.")
@@ -476,7 +530,7 @@ void WaveNodeItemsDialog::refreshCurrent(const QString& selectId)
     m_current->clear();
     const QVector<ContentEntry> entries = m_applet->faceEntries();
     for (const ContentEntry& entry : entries) {
-        QString label = overlayDisplayName(entry) + QStringLiteral("  —  ") + typeDisplayName(entry.typeId);
+        QString label = overlayDisplayName(entry) + QStringLiteral("  —  ") + typeDisplayName(entry);
         QStringList details;
         if (!entry.visible) { details << QStringLiteral("hidden"); }
         const QString variable = entry.context.value(QStringLiteral("mmioVariable")).toString();
@@ -492,12 +546,40 @@ void WaveNodeItemsDialog::refreshCurrent(const QString& selectId)
         auto* row = new QListWidgetItem(label, m_current);
         row->setData(Qt::UserRole, entry.id);
         row->setData(Qt::UserRole + 1, entry.name);
+        row->setData(Qt::UserRole + 2, entry.typeId);
         if (entry.id == selectId) { m_current->setCurrentItem(row); }
     }
     if (m_current->currentItem() == nullptr && m_current->count() > 0) {
         m_current->setCurrentRow(0);
     }
-    m_deleteButton->setEnabled(m_current->currentItem() != nullptr);
+    const auto updateButtons = [this]() {
+        const QListWidgetItem* row = m_current ? m_current->currentItem() : nullptr;
+        const QString typeId = row ? row->data(Qt::UserRole + 2).toString() : QString();
+        const bool editable = row && (typeId == QLatin1String("TEXTOVERLAY")
+                                      || typeId == QLatin1String("TEXT")
+                                      || typeId == QLatin1String("SOLID"));
+        if (m_editButton) { m_editButton->setEnabled(editable); }
+        if (m_deleteButton) { m_deleteButton->setEnabled(row != nullptr); }
+    };
+    updateButtons();
+}
+
+void WaveNodeItemsDialog::onEdit()
+{
+    if (!m_applet || !m_current) { return; }
+    const QListWidgetItem* row = m_current->currentItem();
+    if (!row) { return; }
+    const QString id = row->data(Qt::UserRole).toString();
+    const QString typeId = row->data(Qt::UserRole + 2).toString();
+    if (typeId != QLatin1String("TEXTOVERLAY") && typeId != QLatin1String("TEXT")
+        && typeId != QLatin1String("SOLID")) {
+        QMessageBox::information(this, QStringLiteral("WaveNode items"),
+                                 QStringLiteral("Select a text, text box or background panel item to edit."));
+        return;
+    }
+    if (m_applet->editFaceEntryText(id, this)) {
+        refreshCurrent(id);
+    }
 }
 
 void WaveNodeItemsDialog::onAdd()
@@ -561,6 +643,10 @@ ContentEntry WaveNodeItemsDialog::buildEntry(Kind kind, const QString& variable,
         typeId = QStringLiteral("TEXTOVERLAY");
         rect = QRectF(0.355 + dx, 0.300 + dy, 0.280, 0.100);
         break;
+    case Kind::TextBox:
+        typeId = QStringLiteral("TEXTOVERLAY");
+        rect = QRectF(0.355 + dx, 0.300 + dy, 0.300, 0.125);
+        break;
     case Kind::Reading:
         typeId = QStringLiteral("WAVENODEREADOUT");
         rect = QRectF(0.355 + dx, 0.430 + dy, 0.250, 0.125);
@@ -622,13 +708,17 @@ ContentEntry WaveNodeItemsDialog::buildEntry(Kind kind, const QString& variable,
     }
 
     switch (kind) {
-    case Kind::TextRow: {
+    case Kind::TextRow:
+    case Kind::TextBox: {
         const QString token = variable.isEmpty()
             ? QStringLiteral("Text")
             : QStringLiteral("%Zjjg.%1%").arg(variable);
-        entry.name = variable.isEmpty() ? QStringLiteral("Text")
-                                        : QStringLiteral("Text ") + variable;
+        const bool box = kind == Kind::TextBox;
+        entry.name = variable.isEmpty()
+            ? (box ? QStringLiteral("Text box") : QStringLiteral("Text"))
+            : (box ? QStringLiteral("Text box ") : QStringLiteral("Text ")) + variable;
         setTextOverlayText(entry, token);
+        setTextOverlayBox(entry, box, QColor(0x16, 0x28, 0x34));
         break;
     }
     case Kind::Reading:

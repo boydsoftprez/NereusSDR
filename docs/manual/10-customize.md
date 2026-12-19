@@ -249,6 +249,29 @@ specific operating procedure. **Presets…**, **Copy settings** and **Paste
 settings** from the earlier editor are hidden in this draft editor;
 choose its offered faces or duplicate a compatible ordinary object instead.
 
+### Add, edit and delete text and text boxes
+
+**In a container:** open **Container Settings** (**Containers > Edit Container**).
+The **+** menu under **Indicators** offers **Text** (a plain text label with
+no box) and **Text box** (text with a filled background box), beside the
+existing **Text Readout** and **Text Overlay** items. A new one starts as
+`Text`; select it under **Contents** to edit its words (for example a static
+caption or `%group%`/value tokens), font, colours, background box and padding
+in the properties panel. Right-click a text, text box or background panel item
+and choose **Edit text / box…** to open Container Settings on that item, or use
+**Remove object** to delete it. Changes are staged until **Apply**; check the
+preview before applying.
+
+**On the WaveNode face:** right-click the face or its container and choose
+**Add, edit or delete items…**. The item catalog includes **Text** and **Text
+box** in addition to readings, round meters, buttons, spacers and background
+panels. Select an item under **Items on this face** and click **Edit text /
+box…** (or double-click it) to change the text, font size, text colour, whether
+the box is shown, and the box colour; **SOLID** background panels edit their
+colour. Use **Delete selected item** (or the Arrange right-click **Edit text /
+box…** and **Delete selected item** actions) to change or remove it. Edits
+are saved with the WaveNode face in the workspace.
+
 ### Choose Classic or Modern bar meters
 
 Bar meters in a container have two faces. **Classic** is the familiar bar and is
