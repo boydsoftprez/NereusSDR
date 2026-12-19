@@ -387,29 +387,33 @@ private slots:
         QCOMPARE(w.a->filterHigh(), presets[1].high);
     }
 
-    void modeWalkGoesOnceAroundAndSkipsADisabledRade2()
+    void modeWalkFollowsTheCoreRade2Capability()
     {
         LocalWindow w;
         w.openA();
         if (QTest::currentTestFailed()) {
             return;
         }
-        QVERIFY2(!w.model->radeV2Enabled(), "this case is the default, RADE v2 off");
+        const bool v2 = w.model->radeV2Enabled();
         w.a->setDspMode(DSPMode::USB);
 
-        // The RX applet's list, less RADE2-U and RADE2-L.
-        const QList<DSPMode> expected = {
+        // The RX applet's list includes V2 only when the host offers it.
+        QList<DSPMode> expected = {
             DSPMode::LSB, DSPMode::CWU, DSPMode::CWL, DSPMode::AM, DSPMode::SAM, DSPMode::FM,
             DSPMode::DSB, DSPMode::DIGU, DSPMode::DIGL, DSPMode::DRM, DSPMode::RADE_U,
-            DSPMode::RADE_L, DSPMode::USB,
+            DSPMode::RADE_L,
         };
+        if (v2) {
+            expected << DSPMode::RADE2_U << DSPMode::RADE2_L;
+        }
+        expected << DSPMode::USB;
         for (const DSPMode mode : expected) {
             w.press("mode.next");
             QCOMPARE(w.a->dspMode(), mode);
         }
 
         w.press("mode.previous");
-        QCOMPARE(w.a->dspMode(), DSPMode::RADE_L);
+        QCOMPARE(w.a->dspMode(), v2 ? DSPMode::RADE2_L : DSPMode::RADE_L);
     }
 
     void bandWalkFollowsTheGridAndWraps()

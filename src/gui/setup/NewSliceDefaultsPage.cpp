@@ -10,6 +10,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-24 - The operator's defaults for a slice they open.
 //                NereusSDR-original. Brian Sutton (W4KZO), AI-assisted via
 //                xAI Grok.
@@ -23,6 +25,7 @@
 
 #include "core/ControlRanges.h"
 #include "core/WdspTypes.h"
+#include "gui/RadeModeHints.h"
 #include "gui/StyleConstants.h"
 #include "models/BandGrid.h"
 #include "models/NewSliceDefaults.h"
@@ -87,8 +90,12 @@ NewSliceDefaultsPage::NewSliceDefaultsPage(RadioModel* model, QWidget* parent)
     m_mode = addChoice(tr("Mode"), QStringLiteral("newSliceMode"));
     addItem(m_mode, tr("Follow slice or use selected band’s mode"), NewSliceDefaults::kFollowSlice);
     for (int mode = static_cast<int>(DSPMode::LSB);
-         mode <= static_cast<int>(DSPMode::RADE2_L); ++mode) {
+         mode < static_cast<int>(DSPMode::RADE_U); ++mode) {
         addItem(m_mode, SliceModel::modeName(static_cast<DSPMode>(mode)), mode);
+    }
+    for (DSPMode mode : {DSPMode::RADE_U, DSPMode::RADE2_U, DSPMode::RADE_L, DSPMode::RADE2_L}) {
+        addItem(m_mode, radePickerLabel(mode), static_cast<int>(mode));
+        m_mode->setItemData(m_mode->count() - 1, radeModeHint(mode), Qt::ToolTipRole);
     }
     m_mode->setToolTip(tr("Choosing a mode opens the new slice on that mode's usual filter."));
 

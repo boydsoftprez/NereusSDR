@@ -14,8 +14,8 @@
     },
     {
       "output": "manual/03-receive.md",
-      "output_sha256": "fcb6256f62d4b4d0fecbbffdfe18844ff2e8d63cb5ab384d47ad6bcddb0720ac",
-      "sha256": "fcb6256f62d4b4d0fecbbffdfe18844ff2e8d63cb5ab384d47ad6bcddb0720ac",
+      "output_sha256": "127dc43b9656c5f8d4ef425298e9c0fd1664c9fd358c462657726d59550acbcd",
+      "sha256": "127dc43b9656c5f8d4ef425298e9c0fd1664c9fd358c462657726d59550acbcd",
       "source": "docs/manual/03-receive.md"
     },
     {
@@ -38,8 +38,8 @@
     },
     {
       "output": "manual/07-iphone-operate.md",
-      "output_sha256": "7a1acf6ef531dd98f4a38d420cf65129fc1e14180214ab612991ecd3fec3f4dc",
-      "sha256": "7a1acf6ef531dd98f4a38d420cf65129fc1e14180214ab612991ecd3fec3f4dc",
+      "output_sha256": "187c93ebdfa16e8e2f4329983f2f63b3d477ecbfeb49bec73e539e8b102744e2",
+      "sha256": "187c93ebdfa16e8e2f4329983f2f63b3d477ecbfeb49bec73e539e8b102744e2",
       "source": "docs/manual/07-iphone-operate.md"
     },
     {
@@ -68,8 +68,8 @@
     },
     {
       "output": "manual/12-reference.md",
-      "output_sha256": "bb1d59918e2c10fe22a515e7f471fc20b68504306aa54f51a581825e8714f36d",
-      "sha256": "bb1d59918e2c10fe22a515e7f471fc20b68504306aa54f51a581825e8714f36d",
+      "output_sha256": "e9ad4a65de3afbca6e5dc989e4717bfe46e211c52573a65faf545ef66abd9c83",
+      "sha256": "e9ad4a65de3afbca6e5dc989e4717bfe46e211c52573a65faf545ef66abd9c83",
       "source": "docs/manual/12-reference.md"
     },
     {
@@ -86,8 +86,8 @@
     },
     {
       "output": "manual/15-rade-freedv.md",
-      "output_sha256": "38f2f4c8fa72136f4ca67c49ad2fe5e9ad63a5d1e3b2315f1ef1a79b4274173f",
-      "sha256": "38f2f4c8fa72136f4ca67c49ad2fe5e9ad63a5d1e3b2315f1ef1a79b4274173f",
+      "output_sha256": "f98407409811c7e0b5fa80c4ecf80af7dd9661f6d5b45b6309fcdc73b58b53f4",
+      "sha256": "f98407409811c7e0b5fa80c4ecf80af7dd9661f6d5b45b6309fcdc73b58b53f4",
       "source": "docs/manual/15-rade-freedv.md"
     },
     {
@@ -140,8 +140,8 @@
     },
     {
       "output": "manual/coverage.md",
-      "output_sha256": "ccd58467766c8af6c036f42ebf7ff4871a483b25f9441049fb021f3391605403",
-      "sha256": "ccd58467766c8af6c036f42ebf7ff4871a483b25f9441049fb021f3391605403",
+      "output_sha256": "43681085c053ffcceee035c3f9743c963205cdb1cbd85e5505641fb7c3049cae",
+      "sha256": "43681085c053ffcceee035c3f9743c963205cdb1cbd85e5505641fb7c3049cae",
       "source": "docs/manual/coverage.md"
     },
     {
@@ -522,8 +522,8 @@
     },
     {
       "output": "manual/03-receive.html",
-      "output_sha256": "0890083cad93f514b44a6e23a36afb05b288b1b1f2b116352be42d78e8af9e10",
-      "sha256": "fcb6256f62d4b4d0fecbbffdfe18844ff2e8d63cb5ab384d47ad6bcddb0720ac",
+      "output_sha256": "6d7d6f82c8502c2b6dd284cad56ab6b67ee67961996caf3b5c419862e445df43",
+      "sha256": "127dc43b9656c5f8d4ef425298e9c0fd1664c9fd358c462657726d59550acbcd",
       "source": "docs/manual/03-receive.md"
     },
     {
@@ -546,8 +546,8 @@
     },
     {
       "output": "manual/07-iphone-operate.html",
-      "output_sha256": "4e28e9d19eb5a8c265109edbd5ed4ad67bb774d9e1e072ddd0fd24208f19f0b5",
-      "sha256": "7a1acf6ef531dd98f4a38d420cf65129fc1e14180214ab612991ecd3fec3f4dc",
+      "output_sha256": "292f53ba0ec5185f1f1a81e6ac704e2258b947a0a02559f7a3641b4f91fda14b",
+      "sha256": "187c93ebdfa16e8e2f4329983f2f63b3d477ecbfeb49bec73e539e8b102744e2",
       "source": "docs/manual/07-iphone-operate.md"
     },
     {
@@ -576,8 +576,8 @@
     },
     {
       "output": "manual/12-reference.html",
-      "output_sha256": "44b9b53d07d87c314df061e962374b7ea1f3e02b4379748966de3155c6205582",
-      "sha256": "bb1d59918e2c10fe22a515e7f471fc20b68504306aa54f51a581825e8714f36d",
+      "output_sha256": "1d5b49831724007952b54d13bbdd65ed26c042032adc32d9f2868820dbd2a1a8",
+      "sha256": "e9ad4a65de3afbca6e5dc989e4717bfe46e211c52573a65faf545ef66abd9c83",
       "source": "docs/manual/12-reference.md"
     },
     {
@@ -594,8 +594,8 @@
     },
     {
       "output": "manual/15-rade-freedv.html",
-      "output_sha256": "c562c35290304d4de1b994894974390515366b11987a1cf72a443f31233ea3b4",
-      "sha256": "38f2f4c8fa72136f4ca67c49ad2fe5e9ad63a5d1e3b2315f1ef1a79b4274173f",
+      "output_sha256": "acd363b811e8f10996d44a71b663dbdb7cb5c307b012ca6ef5b1e4ed1ada5c7a",
+      "sha256": "f98407409811c7e0b5fa80c4ecf80af7dd9661f6d5b45b6309fcdc73b58b53f4",
       "source": "docs/manual/15-rade-freedv.md"
     },
     {

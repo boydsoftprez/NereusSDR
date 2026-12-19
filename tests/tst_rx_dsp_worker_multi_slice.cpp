@@ -9,9 +9,14 @@
 #include <QSignalSpy>
 #include <QThread>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstring>
+#include <numbers>
 #include <memory>
 #include "core/P2RadioConnection.h"
+#include "core/RadeSidebands.h"
 #include "core/ReceiverManager.h"
 #include "core/DspControlThread.h"
 #include "core/WdspEngine.h"
@@ -170,6 +175,63 @@ class TestRxDspWorkerMultiSlice : public QObject {
     }
 
 private slots:
+    void pairedRadeAudioRejectsTheMirrorAndKeepsTheAudioFrequency()
+    {
+        RadeSidebands demod;
+        // Off-centre slice, asymmetric shifts, partial decimation periods,
+        // and the edges of the RADE passband at every supported DDC rate.
+        for (int rate = 48000; rate <= 1536000; rate *= 2) {
+            for (int tone : {-2350, -1500, -650, 650, 1500, 2350}) {
+                const double shift = tone > 0 ? -5483 : 12365;
+                demod.reset(rate, shift);
+                std::array<float, 127> i{}, q{};
+                std::array<float, 128> output{};
+                double re = 0.0, im = 0.0, image = 0.0;
+                int frames = 0;
+                const int leg = tone < 0 ? 1 : 0;
+                for (int start = 0; start < rate / 10; start += 127) {
+                    const int size = std::min(127, rate / 10 - start);
+                    for (int n = 0; n < size; ++n) {
+                        const double angle = 2 * std::numbers::pi * (tone + shift) * (start + n) / rate;
+                        i[n] = float(1e-6 * std::cos(angle));
+                        q[n] = float(-1e-6 * std::sin(angle));
+                    }
+                    const int got = demod.process(i.data(), q.data(), size, output.data(), 64);
+                    for (int n = 0; n < got; ++n, ++frames) {
+                        if (frames < 1200) {
+                            continue;  // skip filter startup
+                        }
+                        const double angle = 2 * std::numbers::pi * tone * frames / 24000;
+                        re += output[2 * n + leg] * std::cos(angle);
+                        im += output[2 * n + leg] * std::sin(angle);
+                        const double other = output[2 * n + 1 - leg];
+                        image += other * other;
+                    }
+                }
+                QCOMPARE(frames, 2400);
+                QVERIFY(std::hypot(re, im) / 600 > 0.30);
+                QVERIFY(std::sqrt(image / 1200) < 0.0001);
+            }
+        }
+    }
+
+    void pairedRadeAudioClearsHistoryAndRejectsUnsupportedRates()
+    {
+        RadeSidebands demod;
+        std::array<float, 256> x{}, y{};
+        x.fill(0.1f);
+        demod.reset(48000, 1500);
+        QCOMPARE(demod.process(x.data(), x.data(), 256, y.data(), 127), 0);
+        QCOMPARE(demod.process(x.data(), x.data(), 256, y.data(), 128), 128);
+        QVERIFY(std::any_of(y.begin(), y.end(), [](float v) { return v != 0; }));
+        demod.reset(48000, 1500);
+        x.fill(0.0f);
+        QCOMPARE(demod.process(x.data(), x.data(), 256, y.data(), 128), 128);
+        QVERIFY(std::all_of(y.begin(), y.end(), [](float v) { return v == 0; }));
+        demod.reset(44100, 0);
+        QCOMPARE(demod.process(x.data(), x.data(), 256, y.data(), 128), 0);
+    }
+
     void streams_do_not_share_an_accumulator()
     {
         RxDspWorker worker;

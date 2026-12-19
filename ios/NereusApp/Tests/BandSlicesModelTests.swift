@@ -1,5 +1,6 @@
 // NereusSDR for iOS: the band's slices come from the mirror, and its touches reach the Core as writes and commands
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+// 2026-12-18: Exercise the default V2 catalogue. J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 // 2026-11-16: J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
 //   a slice's new meter reading publishes the readings alone, never the slice list.
 
@@ -339,15 +340,15 @@ struct BandSlicesModelTests {
         #expect(await settle { lastWrite(outbox, "frequency")?.properties.first?.value == .f64(7_250_000) })
     }
 
-    @Test("direct mode writes follow the Core's default-off catalogue")
+    @Test("direct mode writes accept both offered V2 sidebands and reject unknown modes")
     func directModeWriteRequiresCatalogueOffer() async {
-        let (model, _, outbox, _, _) = await makeAnsweredModel()
-        model.setMode(1, sliceId: 0)
-        #expect(await settle { lastWrite(outbox, "dspMode") != nil })
+        let (model, store, outbox, _, _) = await makeAnsweredModel()
+        for id in [14, 15] {
+            model.setMode(id, sliceId: 0)
+            #expect(await settle { lastWrite(outbox, "dspMode")?.properties.first?.value == .enumeration(Int64(id)) })
+            #expect(await answerWrite(store, outbox, "dspMode", accepted: true, reason: ""))
+        }
         let writes = outbox.messages.count
-
-        model.setMode(14, sliceId: 0)
-        model.setMode(15, sliceId: 0)
         model.setMode(999, sliceId: 0)
         for _ in 0..<100 {
             await Task.yield()

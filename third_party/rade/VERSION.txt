@@ -1,5 +1,5 @@
 freedv/rade_c
-commit c8a3dc156045cae2cd251e1a4be0c304c9ddf2f9
-date 2026-10-11
+commit aae32b90a8f24188bd64f94b04a4e13e54cc7383
+date 2026-12-16
 license BSD 2-Clause
 previous source peterbmarks/radae_nopy b2891023f3aecdf8b1793618000b1be6bcb2c4d1

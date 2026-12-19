@@ -317,7 +317,18 @@ private slots:
         row("band phone, lower", "", "", "POTA", 7.200, m(DSPMode::LSB));
         row("SSB below 10 MHz", "SSB", "", "POTA", 3.800, m(DSPMode::LSB));
         row("NFM is FM", "NFM", "", "Cluster", 29.600, m(DSPMode::FM));
-        row("FreeDV on 40 m", "", "", "FreeDV", 7.177, m(DSPMode::RADE_L));
+        row("FreeDV on 160 m", "", "RADEV1", "FreeDV", 1.900, m(DSPMode::RADE_U));
+        row("FreeDV on 80 m", "", "RADEV2 FN31", "FreeDV", 3.800, m(DSPMode::RADE2_U));
+        row("FreeDV on 40 m", "", "", "FreeDV", 7.177, m(DSPMode::RADE_U));
+        row("FreeDV explicit LSB", "LSB", "RADEV2 FN31", "FreeDV", 14.236, m(DSPMode::RADE2_L));
+        row("FreeDV legacy DIGL", "DIGL", "RADEV1 FN31", "FreeDV", 7.177, m(DSPMode::RADE_L));
+        row("FreeDV explicit USB", "USB", "RADE2-L FN31", "FreeDV", 7.177, m(DSPMode::RADE2_U));
+        row("FreeDV explicit mode wins", "RADE-L", "RADEV2 FN31", "FreeDV", 7.177, m(DSPMode::RADE_L));
+        row("FreeDV lower in report", "", "RADE2-L FN31", "FreeDV", 14.236, m(DSPMode::RADE2_L));
+        row("generic RADE", "RADE", "", "Cluster", 3.800, m(DSPMode::RADE_U));
+        row("generic RADE2", "rade2", "", "Cluster", 7.177, m(DSPMode::RADE2_U));
+        row("explicit RADE2 lower", "RADE2-L", "", "Cluster", 14.236, m(DSPMode::RADE2_L));
+        row("unrecognized mode", "RADE3", "", "Cluster", 14.236, -1);
         row("FreeDV on 20 m", "", "", "FreeDV", 14.236, m(DSPMode::RADE_U));
         row("unknown mode", "OTHR", "", "Cluster", 14.250, -1);
         row("below the bands", "", "", "Cluster", 0.500, -1);
@@ -341,6 +352,7 @@ private slots:
         const std::optional<DSPMode> desktop = SpotModeResolver::dspModeForSpot(spot);
         QCOMPARE(desktop ? static_cast<int>(*desktop) : -1, expected);
         const QJsonObject f = SpotSourceHost::spotRecordFields(spot, nullptr);
+        QCOMPARE(f.value(QStringLiteral("frequencyHz")).toInteger(), qRound64(mhz * 1.0e6));
         if (expected < 0) {
             QVERIFY(!f.contains(QStringLiteral("resolvedMode")));
         } else {

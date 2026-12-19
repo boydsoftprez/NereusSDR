@@ -63,6 +63,8 @@
 // =========================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//                Keep the dial and sideband together across QSY and reconnects.
 //   2026-05-10  J.J. Boyd / KG4VCF  Phase 3J-2 Task B5. Initial port.
 //                                    Replaces AetherSDR's "lacking"
 //                                    FreeDvClient with a freedv-gui-
@@ -159,6 +161,7 @@ public:
     // requestQSY (:104-119) and updateMessage (:122-130).
     void requestQSY(const QString& targetSid, quint64 freqHz,
                     const QString& message);
+    static bool validQsyRequest(const QString& callsign, qint64 hz, const QString& message);
     void updateMessage(const QString& message);
 
     // From freedv-gui src/reporting/FreeDVReporter.cpp:653-668 + 670-686 [@77e793a]
@@ -167,7 +170,9 @@ public:
     // Without these, NereusSDR shows as connected but never broadcasts
     // its operating frequency or transmit indicator — user bench-
     // reported 2026-05-11.
-    void setFrequency(quint64 freqHz);
+    // Omit the sideband only when it is unknown. This clears a previous choice.
+    void setFrequency(quint64 freqHz, const QString& sideband = {});
+    QString lastReportedSideband() const { return m_lastSideband; }
     void setTransmitting(bool tx, const QString& mode = QString());
 
     // From freedv-gui src/reporting/FreeDVReporter.cpp:167-185 [@77e793a]
@@ -227,6 +232,10 @@ signals:
     /// client tries again in `retryInMs`.
     void connectionLost(int retryInMs);
 
+    // A QSY request is an invitation. Only the operator may accept it.
+    void qsyRequestReceived(const QString& callsign, quint64 freqHz,
+                            const QString& message, const QString& sideband);
+
     // Station model signals (drive FreeDVStationModel)
     void stationAdded(const QString& sid, const NereusSDR::FreeDVStation& info);
     void stationUpdated(const QString& sid, const NereusSDR::FreeDVStation& info);
@@ -258,6 +267,7 @@ private:
     // dispatches in connect_(). FreeDVReporter.cpp:361-369 [@77e793a]).
     void onNewConnection(const QJsonObject& data);
     void onFreqChange(const QJsonObject& data);
+    void onQsyRequest(const QJsonObject& data);
     void onRxReport(const QJsonObject& data);
     void onTxReport(const QJsonObject& data);
     void onRemoveConnection(const QJsonObject& data);
@@ -318,6 +328,7 @@ private:
     // can re-push them after a reconnect (or after show_self toggles us
     // back from hidden).
     quint64 m_lastFrequency{0};
+    QString m_lastSideband;
     QString m_lastTxMode;
     bool    m_lastTxState{false};
     bool    m_hiddenFromView{false};

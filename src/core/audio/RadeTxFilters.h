@@ -25,6 +25,8 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
+//                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-11  J.J. Boyd / KG4VCF  Phase 3R Task K3. Initial
 //                 implementation. NereusSDR-native; HPF coefficient
 //                 derivation cites Robert Bristow-Johnson's "Audio
@@ -108,6 +110,8 @@ class RadeTx48to16 {
 public:
     RadeTx48to16();
     ~RadeTx48to16();
+    void reset();
+    int inputLatency() const;
 
     // Process `n` 48 kHz mono float samples and write up to `outMax`
     // 16 kHz output samples to `out`.  Returns the number of samples

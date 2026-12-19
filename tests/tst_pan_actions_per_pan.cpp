@@ -1226,7 +1226,10 @@ private slots:
         spot.mode.clear();
         spot.source = QStringLiteral("FreeDV");
         spot.rxFreqMhz = 7.177;
+        QCOMPARE(dspModeForSpot(spot), std::optional<DSPMode>(DSPMode::RADE_U));
+        spot.mode = QStringLiteral("LSB");
         QCOMPARE(dspModeForSpot(spot), std::optional<DSPMode>(DSPMode::RADE_L));
+        spot.mode.clear();
         spot.rxFreqMhz = 5.354;
         QCOMPARE(dspModeForSpot(spot), std::optional<DSPMode>(DSPMode::RADE_U));
     }
