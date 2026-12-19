@@ -52,6 +52,33 @@
   panadapter temporarily reduces the size so you can still reach the controls.
   Thanks to Brian Sutton, W4KZO ([#887](https://github.com/boydsoftprez/NereusSDR/pull/887)).
 
+## [2026.12.19] - 2026-12-19
+
+WD5Y release on the 2026.12.17-wd5y base (`upstream/main` `933f7c3ae` and
+`codex/bench-20261213-spots-roundtable` `be22dc056` merged into the WD5Y
+2026.12.14 overlay tree). Every WD5Y addition is kept; the published
+2026.12.17 release and tag are unchanged.
+
+### WD5Y overlay
+
+- **PA voltage/current reading smoothing.** Native PA drain voltage and
+  current run through `PaReadingSmoother`: first sample and sparse status
+  frames (>50 ms apart, such as receive) snap to the true reading, dense
+  keyed 1 ms telemetry uses a 250 ms time-weighted exponential filter with
+  no steady-state offset, and disconnects or calibration edits reset it. The
+  status-bar PA tile paints at most 10 Hz so the 1-decimal volt / 2-decimal
+  amp text stays steady. No settings keys or radio wire bytes changed.
+- **Text and text box items.** The WaveNode items window offers **Text** and
+  **Text box** catalog items, **Edit text / box…** (or double-click) for
+  text/box text, font size, colours, box on/off and box colour, plus colour
+  for `SOLID` panels and label/size/colour for `TEXT` readouts; Arrange adds
+  the same quick edit and delete. Container Settings **Add > Indicators**
+  adds **Text** and **Text box**, item right-click **Edit text / box…**
+  opens its existing properties, and Remove deletes it. Edits use existing
+  records/overrides; no new settings keys or wire changes.
+- Version, MSI (1.12.19.0), tree, title, solutions and shortcuts move to
+  `2026.12.19-wd5y`; see `RELEASE-2026.12.19-wd5y.md`.
+
 ## [2026.12.17] - 2026-12-17
 
 WD5Y release starting from the 2026.12.14 WD5Y overlay tree and merging

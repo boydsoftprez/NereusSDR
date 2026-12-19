@@ -1,20 +1,21 @@
-# WD5Y Nereus overlay — 2026.12.17
+# WD5Y Nereus overlay — 2026.12.19
 
 This folder is the complete **WD5Y Nereus overlay**: the WD5Y delta organised
 as an ordered patch series against a clean upstream NereusSDR checkout. It is
-the WD5Y 2026.12.17 tree (2026.12.14 WD5Y additions plus the 2026.12.13/16
-upstream merges) split into feature groups so it can be replayed onto a future
-upstream pull. It also carries the 2026-12-18 post-release PA voltage/current
-reading smoothing update (`PaReadingSmoother`) and the 2026-12-19 text /
-text-box add, edit and delete update (see `GROUPS.md` and `INVENTORY.md`).
+the WD5Y 2026.12.19 tree (the 2026.12.17 WD5Y additions plus the 2026-12-18
+PA voltage/current reading smoothing and 2026-12-19 text / text-box add, edit
+and delete updates) split into feature groups so it can be replayed onto a
+future upstream pull. The 2026.12.17 upstream merges remain folded in; see
+`GROUPS.md`, `INVENTORY.md` and `UPSTREAM-PR.md`.
 
 ## Terms
 
 - **WD5Y Nereus overlay** — the whole WD5Y delta on top of upstream NereusSDR.
 - **Overlay base** — the upstream commit the overlay applies to (`9cf603d51`).
-  The 2026.12.17 tree additionally carries upstream `main` at `933f7c3ae` and
-  `codex/bench-20261213-spots-roundtable` at `be22dc056` (updated 2026-12-17:
-  FreeDV/RADE 2.5 refresh, RADE Auto and ANAN multi-meter work).
+  The 2026.12.19 tree carries upstream `main` at `933f7c3ae` and
+  `codex/bench-20261213-spots-roundtable` at `be22dc056` folded in, unchanged
+  from 2026.12.17 (updated 2026-12-17: FreeDV/RADE 2.5 refresh, RADE Auto and
+  ANAN multi-meter work).
 - **Overlay group** — one patch in the series (a feature area).
 - **Overlay tree** — the WD5Y tree produced by applying the overlay.
 
@@ -23,9 +24,9 @@ text-box add, edit and delete update (see `GROUPS.md` and `INVENTORY.md`).
 | Item | Value |
 |---|---|
 | Upstream anchor (overlay base) | `9cf603d51` (boydsoftprez/NereusSDR) |
-| Upstream merged in 2026.12.17 | `main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `be22dc056` |
+| Upstream merged in 2026.12.17 (kept in 2026.12.19) | `main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `be22dc056` |
 | WD5Y source | `wd5y/2026.12.14` (`2d3556d01`) + 2026.12.17 merges + 2026-12-18 PA reading smoothing + 2026-12-19 text/box items |
-| Re-versioned tree | `wd5y/2026.12.17` |
+| Re-versioned tree | `wd5y/2026.12.19` (`2026.12.19-wd5y`) |
 | Patch series | `overlay/patches/0001…0015` |
 | Verification | all patches apply to `9cf603d51`; the resulting code tree matches the WD5Y tree (the `overlay/` documentation folder is the series itself and is not part of the delta) |
 
@@ -84,6 +85,8 @@ never overlaps and always applies in order.
 - `patches/MANIFEST.md` — generated group/file counts.
 - `GROUPS.md` — group → feature → files → original release/date.
 - `INVENTORY.md` — the full WD5Y item inventory from day one.
+- `UPSTREAM-PR.md` — short upstream reviewer guide: group map, what is new in
+  2026.12.19, suggested review order and how to take individual patches.
 - `export.ps1` — regenerate the series from any WD5Y tree and upstream anchor.
 - `apply.ps1` — apply the series to a clean checkout.
 - `HELPERS.md` — the compiled helper payload list and the independent release.

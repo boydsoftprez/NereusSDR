@@ -1,10 +1,10 @@
 # WD5Y Nereus overlay inventory — day one to 2026.12.19
 
 This is the human-readable inventory of every WD5Y addition carried by the
-2026.12.17 WD5Y Nereus overlay (including the 2026-12-18 post-release PA
+2026.12.19 WD5Y Nereus overlay (the 2026.12.17 tree plus the 2026-12-18 PA
 reading smoothing and 2026-12-19 text / text-box add, edit and delete updates).
-It carries every item from the 2026.12.13 overlay plus the 2026.12.14 and
-2026.12.17 additions listed below.
+It carries every item from the 2026.12.13 overlay plus the 2026.12.14,
+2026.12.17 and 2026.12.19 additions listed below.
 
 ## Eras and dates
 
@@ -13,26 +13,25 @@ It carries every item from the 2026.12.13 overlay plus the 2026.12.14 and
 | Thetis additions | 2023-01-14 → 2026-11-22 | Meter faces, cross-needle and round dials, stage badges, VFO ideas, EQ/CFC displays, container/panel model, helper handoffs |
 | HF-Auto / WaveNode handoff | 2026-11-09/10 | HF-Auto MMIO frontend, controller supervision, WaveNode USB reader and MMIO variable set |
 | Nereus working trees | 2026-10-08 → 2026-11-19 | Early Nereus experiments, preserved trees and snapshots |
-| Nereus releases | 2026-11-21 → 2026-12-11 | 12.3, 12.4, 12.5, 12.6, 12.7, 12.8, 12.11-wd5y |
+| Nereus releases | 2026-11-21 → 2026-12-19 | 12.3, 12.4, 12.5, 12.6, 12.7, 12.8, 12.11, 12.13, 12.14, 12.17 and 12.19-wd5y |
 
 The commits remain the authoritative record; `WD5Y-README.md` has the long-form
 history. This inventory is the feature map used by the overlay.
 
 ## Release timeline
 
+- **2026.12.19-wd5y** — release on the 2026.12.17 base (`upstream/main`
+  `933f7c3ae` and `codex/bench-20261213-spots-roundtable` `be22dc056` merged
+  into the 2026.12.14 WD5Y tree). Adds native PA drain voltage and current
+  display smoothing (`PaReadingSmoother`) and 10 Hz status-bar PA tile pacing
+  (see the PA display smoothing table below), plus text and text-box add /
+  edit / delete in the WaveNode items window and Container Settings (see the
+  text item table below). Keeps every 2026.12.17 addition.
 - **2026.12.17-wd5y** — merges `upstream/main` `933f7c3ae` and
-  `codex/bench-20261213-spots-roundtable` `802704d79` into the 2026.12.14
+  `codex/bench-20261213-spots-roundtable` `be22dc056` into the 2026.12.14
   WD5Y tree. Keeps every WD5Y addition (per-item text fit, width anchor,
   WaveNode items dialog, temperature twin placement, RX guard hidden polling,
   EQ/CFC waveform toggle persistence and post-EQ/post-CFC taps).
-- **2026-12-18 post-release update** — native PA drain voltage and current
-  display smoothing (`PaReadingSmoother`) and 10 Hz status-bar PA tile pacing;
-  see the PA display smoothing table below.
-- **2026-12-19 post-release update** — text and text-box add / edit / delete:
-  WaveNode items window **Text** / **Text box** catalog and **Edit text /
-  box…** (text, font size, colours, box on/off), plus Container Settings
-  **Text** / **Text box** choices and item right-click **Edit text / box…**;
-  see the text item table below.
 - **2026.12.14-wd5y** — upstream `codex/bench-20261213-spots-roundtable`
   `e58b5d6f8`; WaveNode independent item sizing, width anchor for strip
   pallets and horizontal groups, WaveNode add/delete items dialog, Celsius/

@@ -1,27 +1,28 @@
-# WD5Y Nereus overlay groups (2026.12.17)
+# WD5Y Nereus overlay groups (2026.12.19)
 
 Base anchor: upstream `9cf603d51`.
 WD5Y source: WD5Y 2026.12.14 (`2d3556d01`) plus the 2026.12.17 upstream merges
-(`main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `be22dc056`) and
-the 2026.12.17 version/documentation commit.
+(`main` `933f7c3ae`, `codex/bench-20261213-spots-roundtable` `be22dc056`), the
+2026.12.17 version/documentation commit, the 2026-12-18 PA reading smoothing
+and the 2026-12-19 text/text-box items with the 2026.12.19 version/docs commit.
 Every changed file belongs to exactly one group; the series applies in order.
 
 | Group | Feature | Patch | Files | Original era / release |
 |---|---|---|---:|---|
-| 0001 | Version, packaging, scripts, licences, release docs | `0001-version-and-packaging.patch` | 66 | 2026-11-21 → 2026-12-13 |
-| 0002 | Containers, edge strips, workspace, locks, minimums | `0002-containers-and-workspace.patch` | 55 | 2026-11-21 → 2026-12-11 |
-| 0003 | WaveNode panel, faces, readouts, USB reader, Output Spectrum | `0003-wavenode.patch` | 19 | 2026-11-23 → 2026-12-11 |
+| 0001 | Version, packaging, scripts, licences, release docs | `0001-version-and-packaging.patch` | 67 | 2026-11-21 → 2026-12-19 |
+| 0002 | Containers, edge strips, workspace, locks, minimums | `0002-containers-and-workspace.patch` | 55 | 2026-11-21 → 2026-12-19 |
+| 0003 | WaveNode panel, faces, readouts, USB reader, Output Spectrum | `0003-wavenode.patch` | 19 | 2026-11-23 → 2026-12-19 |
 | 0004 | HF-Auto panel, controls, MMIO bridge, follow | `0004-hf-auto.patch` | 12 | 2026-11-09/10 handoff → 2026-12-11 |
 | 0005 | Helper runtime, start/exit scripts, station options | `0005-helpers-and-scripts.patch` | 8 | 2026-11-21 → 2026-12-11 |
 | 0006 | RX/TX applets, stage badges, chain sections | `0006-rx-tx-applets.patch` | 15 | 2026-11-21 → 2026-12-11 |
 | 0007 | Audio tools, EQ/CFC, Power Hold, guards, DSP | `0007-audio-and-dsp.patch` | 31 | 2026-11-21 → 2026-12-11 |
-| 0008 | Main window, VFO flag, station/status chrome | `0008-chrome-and-status.patch` | 19 | 2026-11-21 → 2026-12-11 |
+| 0008 | Main window, VFO flag, station/status chrome | `0008-chrome-and-status.patch` | 19 | 2026-11-21 → 2026-12-18 |
 | 0009 | Models, radio, core (Anvelina, TX/RX, audio engine, PA smoothing) | `0009-models-and-core.patch` | 190 | 2026-11-21 → 2026-12-18 |
 | 0010 | Meters, presets, legacy items, WaveNode items | `0010-meters-and-presets.patch` | 23 | 2026-11-21 → 2026-12-11 |
 | 0011 | Setup pages and dialogs | `0011-setup-and-dialogs.patch` | 33 | 2026-11-21 → 2026-12-11 |
 | 0012 | Tests (including PA reading smoothing) | `0012-tests.patch` | 222 | 2026-11-21 → 2026-12-18 |
 | 0013 | Third-party WDSP/FFTW/helper payloads | `0013-third-party.patch` | 88 | 2026-11-21 → 2026-12-11 |
-| 0014 | Architecture and handoff documentation | `0014-docs.patch` | 46 | 2026-11-09 → 2026-12-11 |
+| 0014 | Architecture and handoff documentation | `0014-docs.patch` | 46 | 2026-11-09 → 2026-12-19 |
 | 0015 | Remaining GUI files and root assets | `0015-misc-gui-and-root.patch` | 262 | 2026-11-21 → 2026-12-11 |
 
 ## Notes
@@ -116,7 +117,7 @@ Every changed file belongs to exactly one group; the series applies in order.
   (2026-05-21).
 
 - 0001 also carries the MSI documentation staging (`build-msi.ps1`), the
-  release notes and the version bump to 2026.12.17.
+  release notes and the version bump to 2026.12.19.
 - **EQ / CFC waveform toggle persistence:** the **Show audio** checkbox is in
   `RxEqDialog.*`, `TxEqDialog.*`, `TxCfcDialog.*` and `ParametricEqWidget.*`
   (group `0007`). Its state is saved under `Audio/RxEq/ShowAudio`,

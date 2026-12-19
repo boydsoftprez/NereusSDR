@@ -219,6 +219,18 @@ Check-Contains "src/models/RadioModel.cpp" "m_txAudioCheckMuteSaved" "TX/N RX mu
 Check-Contains "src/gui/MainWindow.cpp" "scheduleAutoConnectRetry" "auto-connect retry"
 Check-Contains "src/models/RadioModel.cpp" "withDiscoveredWireFacts" "Anvelina wire facts"
 
+# --- 2026.12.19 release version and packaging ------------------------------
+Check-Contains "CMakeLists.txt" "VERSION 2026.12.19" "CMake project version 2026.12.19"
+Check-Contains "CMakeLists.txt" "2026.12.19-wd5y" "Display version 2026.12.19-wd5y"
+Check-Contains "packaging/windows/build-msi.ps1" '"2026.12.19"' "MSI release version 2026.12.19"
+Check-Contains "packaging/windows/build-msi.ps1" '"1.12.19.0"' "MSI product version 1.12.19.0"
+Check-Contains "packaging/windows/build-msi.ps1" "RELEASE-2026.12.19-wd5y.md" "MSI docs stage 2026.12.19 release note"
+Check-Contains "packaging/windows/build-portable.ps1" '"2026.12.19"' "Portable release version 2026.12.19"
+Check-Contains "RELEASE-2026.12.19-wd5y.md" "PaReadingSmoother" "2026.12.19 release note PA smoothing"
+Check-Contains "RELEASE-2026.12.19-wd5y.md" "Text and text box items" "2026.12.19 release note text items"
+Check-Exists "overlay/UPSTREAM-PR.md" "upstream PR notes"
+Check-Contains "overlay/UPSTREAM-PR.md" "Overlay groups" "upstream PR group map"
+
 # --- overlay patch series ---------------------------------------------------
 $patches = Get-ChildItem (Join-Path $root "overlay\patches") -Filter "*.patch" -ErrorAction SilentlyContinue
 if (-not $patches) {
@@ -261,7 +273,8 @@ if (-not $patches) {
                           "m_paCurrentSmoother", "paTileRefreshTimer",
                           "tst_pa_reading_smoother", "Text box",
                           "waveNodeItemsEdit", "editFaceEntryText",
-                          "styleOverlay", "Edit text / box")) {
+                          "styleOverlay", "Edit text / box",
+                          "VERSION 2026.12.19", "RELEASE-2026.12.19-wd5y.md")) {
         $checks++
         if (-not $all.Contains($needle)) {
             $failures.Add("overlay patch series lacks '$needle'")
@@ -288,6 +301,8 @@ if (-not $patches) {
     Check-Contains "overlay\patches\0003-wavenode.patch" "Text box" "WaveNode Text box catalog in group 0003"
     Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "styleOverlay" "Container Text/Text box preset in group 0002"
     Check-Contains "overlay\patches\0002-containers-and-workspace.patch" "Edit text / box" "Container quick text/box edit in group 0002"
+    Check-Contains "overlay\patches\0001-version-and-packaging.patch" "VERSION 2026.12.19" "2026.12.19 version in group 0001"
+    Check-Contains "overlay\patches\0001-version-and-packaging.patch" "RELEASE-2026.12.19-wd5y.md" "2026.12.19 release note in group 0001"
 }
 
 if ($failures.Count -eq 0) {
