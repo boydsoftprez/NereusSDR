@@ -70,7 +70,7 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="wrap hero__grid">
         <div class="hero__copy">
-          <p class="eyebrow">2026.12.1 is here · Free and open source</p>
+          <p class="eyebrow">2026.12.2 is here · Free and open source</p>
           <h1 id="hero-title">
             <span class="line">Your station.</span>
             <span class="line line--lit">Wherever you operate.</span>
@@ -84,12 +84,12 @@
           <div class="hero__cta">
             <a class="btn btn--primary" href="#download" data-os-cta>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg>
-              <span data-os-cta-label>Download <span data-release-version>v2026.12.1</span></span>
+              <span data-os-cta-label>Download <span data-release-version>v2026.12.2</span></span>
             </a>
             <a class="btn" href="https://testflight.apple.com/join/61K3p3xn">Join the iPhone &amp; iPad preview</a>
           </div>
           <p class="hero__meta">
-            <span><i class="led led--green" aria-hidden="true"></i><span>Latest <span data-release-version>v2026.12.1</span>, <time data-release-date datetime="2026-12-13T05:33:29Z">13 December 2026</time></span></span>
+            <span><i class="led led--green" aria-hidden="true"></i><span>Latest <span data-release-version>v2026.12.2</span>, <time data-release-date datetime="2026-12-19T21:30:19Z">19 December 2026</time></span></span>
             <span>GPLv3</span>
             <span>Built for real stations</span>
           </p>
@@ -173,7 +173,7 @@
           <li><span class="feature-index">03 / CONSOLE</span><h3>Your choice of screen</h3><p>macOS, Windows or Linux.<br>Native iPhone and iPad.</p></li>
         </ol>
         <div class="core__cards" data-reveal>
-          <article class="panel"><div class="titlebar"><h3>Single-board computers</h3></div><div class="panel__body"><h4>Keep the processing beside the radio.</h4><p>Development used a <strong>Raspberry Pi 4</strong> and a <strong>Radxa Rock 5C with 2 GB RAM</strong>. A station Core needs no local screen or GUI. Receiver count, DSP choices and display load depend on the radio and the computer's capacity.</p><p>The fresh-board guide covers 64-bit <strong>Raspberry Pi OS Lite</strong> and compatible <strong>Armbian Debian Trixie</strong>, using the published 2026.12.1 ARM64 Core package that matches your operating system. The guide also covers the sound card and the serial adapter a rotor or serial CAT uses.</p><a href="/guides/install-core-sbc.html">Install a station Core →</a></div></article>
+          <article class="panel"><div class="titlebar"><h3>Single-board computers</h3></div><div class="panel__body"><h4>Keep the processing beside the radio.</h4><p>Development used a <strong>Raspberry Pi 4</strong> and a <strong>Radxa Rock 5C with 2 GB RAM</strong>. A station Core needs no local screen or GUI. Receiver count, DSP choices and display load depend on the radio and the computer's capacity.</p><p>The fresh-board guide covers 64-bit <strong>Raspberry Pi OS Lite</strong> and compatible <strong>Armbian Debian Trixie</strong>, using the published 2026.12.2 ARM64 Core package that matches your operating system. The guide also covers the sound card and the serial adapter a rotor or serial CAT uses.</p><a href="/guides/install-core-sbc.html">Install a station Core →</a></div></article>
           <article class="panel"><div class="titlebar"><h3>Local and remote operation</h3></div><div class="panel__body"><h4>Connect from home or away.</h4><p>Find and pair with your Core on the LAN, choose an address on a VPN, or use the <strong>rendezvous (RV) service</strong> for an introduction across networks.</p><p>The station session connects directly where possible, through <strong>TURN</strong>, or through a separate <strong>WebSocket relay</strong> when needed. RV signalling handles the introduction; the Core runs the radio and DSP on every path.</p><p>Core Settings shows the selected Core and its control, audio and display paths.</p><a href="/manual/01-desktop-connect.html#connect-to-another-computers-core">Connect to a remote Core →</a></div></article>
           <article class="panel"><div class="titlebar"><h3>One station, several devices</h3></div><div class="panel__body"><h4>Up to four devices share a Core.</h4><p>Desktop and mobile clients use the same station, each with its own pans and slices. Receiver access is coordinated, other devices' slices are visible as markers, and one device holds transmit at a time.</p><p>The radio's available receivers and the Core's processing capacity set what the station can run together.</p><a href="/manual/08-shared-core.html">Operate with several devices →</a></div></article>
         </div>
@@ -643,18 +643,12 @@
             <div class="titlebar"><h3>RADE</h3></div>
             <div class="applet__body">
               <h4>FreeDV RADE digital voice, built in.</h4>
-<!-- cut:retire -->
-              <p>RADE, FreeDV's machine-learning voice codec, runs as a native mode for receive and transmit with nothing else to install. The VFO shows SNR and, when it is sent, the other station's callsign.</p>
-              <ul class="chips">
-                <li class="is-green">RADE</li><li>RX</li><li>TX</li><li>SNR</li><li>Callsign</li>
-              </ul>
-<!-- /cut:retire -->
-<template data-pending="cut">
+
               <p>On desktop, <a href="/manual/15-rade-freedv.html#listen-with-rade-auto-on-desktop">RADE Auto</a> listens for V1 and V2 on both sidebands at your dial frequency. Check Transmit before replying. Choose Match TX while locked to copy the detected version and sideband.</p>
               <p>Choose USB on any band for a new contact. V1 carries callsigns at the end of an over.</p>
               <ul class="chips">
                 <li class="is-green">RADE V1</li><li class="is-green">RADE V2</li><li>Auto RX</li><li>USB</li><li>LSB</li>
-              </ul></template>
+              </ul>
             </div>
           </article>
         </div>
@@ -671,7 +665,7 @@
           <p>Connect your radio, get comfortable with the console, or set up a Core beside the station. Follow the guide for the job in front of you.</p>
         </header>
         <div class="core__cards" data-reveal>
-          <article class="panel"><div class="titlebar"><h3>Operate your station</h3></div><div class="panel__body"><h4>Find the control you need.</h4><p>The user guide takes you through tuning, receivers, displays, audio, profiles and station tools on desktop and native mobile.</p><ul class="guide-links"><li><a href="/manual/">Read the user guide →</a></li><li><a href="/manual/01-desktop-connect.html">Start on the desktop →</a></li><li><a href="/manual/06-iphone-connect.html">Pair an iPhone or iPad →</a></li><li><a href="/guides/upgrading-to-2026.12.1.html">Upgrade to 2026.12.1 →</a></li><li><a href="/guides/upgrading-to-2026.11.0.html">Upgrade from 2026.10.1 →</a></li><li><a href="/guides/upgrading-to-2026.10.1.html">Upgrade from 2026.10.0 →</a></li><li><a href="/guides/upgrading-to-2026.10.0.html">Upgrade from 0.5.2 →</a></li><li><a href="/manual/11-troubleshooting.html">Troubleshoot operation →</a></li></ul></div></article>
+          <article class="panel"><div class="titlebar"><h3>Operate your station</h3></div><div class="panel__body"><h4>Find the control you need.</h4><p>The user guide takes you through tuning, receivers, displays, audio, profiles and station tools on desktop and native mobile.</p><ul class="guide-links"><li><a href="/manual/">Read the user guide →</a></li><li><a href="/manual/01-desktop-connect.html">Start on the desktop →</a></li><li><a href="/manual/06-iphone-connect.html">Pair an iPhone or iPad →</a></li><li><a href="/guides/upgrading-to-2026.12.2.html">Upgrade to 2026.12.2 →</a></li><li><a href="/guides/upgrading-to-2026.11.0.html">Upgrade from 2026.10.1 →</a></li><li><a href="/guides/upgrading-to-2026.10.1.html">Upgrade from 2026.10.0 →</a></li><li><a href="/guides/upgrading-to-2026.10.0.html">Upgrade from 0.5.2 →</a></li><li><a href="/manual/11-troubleshooting.html">Troubleshoot operation →</a></li></ul></div></article>
           <article class="panel"><div class="titlebar"><h3>Run a station Core</h3></div><div class="panel__body"><h4>Put the processing where it belongs.</h4><p>Prepare a fresh Pi OS Lite or Armbian Trixie system, install the matching Core package, start the service and connect your console.</p><ul class="guide-links"><li><a href="/guides/install-core-sbc.html">Install Core on an SBC →</a></li><li><a href="/manual/01-desktop-connect.html#connect-to-another-computers-core">Connect to a remote Core →</a></li><li><a href="/manual/08-shared-core.html">Share the station →</a></li><li><a href="/guides/remote-access.html#self-hosting">Host your own RV service →</a></li></ul></div></article>
           <article class="panel"><div class="titlebar"><h3>Shape your transmitted audio</h3></div><div class="panel__body"><h4>Make your voice sound like you.</h4><p>Work through EQ and CFC, keep the settings with your transmit profile, and understand the feedback and diversity tools available to your radio.</p><ul class="guide-links"><li><a href="/guides/tx-eq-cfc.html">Use the EQ and CFC editors →</a></li><li><a href="/guides/recordings-and-spectrum-recorder.html">Record contacts and use the voice keyer →</a></li><li><a href="/manual/14-voice-profiles.html">Set up voice profiles →</a></li><li><a href="/manual/18-puresignal-diversity.html">Use PureSignal and diversity →</a></li><li><a href="/manual/10-customize.html">Arrange controls and meters →</a></li></ul></div></article>
         </div>
@@ -685,24 +679,21 @@
         <header class="section__head" data-reveal>
           <p class="eyebrow">Status</p>
           <h2 id="status-title">A new chapter <strong>for your station.</strong></h2>
-<!-- cut:retire -->
-          <p>In 2026.12.1, new panels look for open space and leave your saved layout in place. To rearrange the free panels together, choose <strong>Containers &gt; Tidy Canvas</strong>.</p>
-<!-- /cut:retire -->
-<template data-pending="cut">
-          <p>In {{VERSION}}, listen for either version of FreeDV RADE, follow a Roundtable conversation in its own window and set the recording level for your next voice keyer message.</p></template>
+
+          <p>In 2026.12.2, listen for either version of FreeDV RADE, follow a Roundtable conversation in its own window and set the recording level for your next voice keyer message.</p>
         </header>
 
         <div class="status">
           <ol class="releases" reversed data-reveal aria-label="Release history">
-<template data-pending="cut">
+
             <li class="is-latest">
-              <div><span class="ver">v{{VERSION}}</span><time data-release-history datetime="">Pending</time></div>
-              <p>FreeDV RADE V2 and automatic receive. Roundtable chat in a separate window. Voice keyer recording level and tabs for docked controls. <a href="https://github.com/boydsoftprez/NereusSDR/releases/tag/v{{VERSION}}">Read the release notes →</a> · <a href="/guides/upgrading-to-{{VERSION}}.html">Upgrade guide</a></p>
+              <div><span class="ver">v2026.12.2</span><time data-release-history datetime="2026-12-19T21:30:19Z">19 Dec 2026</time></div>
+              <p>FreeDV RADE V2 and automatic receive. Roundtable chat in a separate window. Voice keyer recording level and tabs for docked controls. <a href="https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.12.2">Read the release notes →</a> · <a href="/guides/upgrading-to-2026.12.2.html">Upgrade guide</a></p>
             </li>
-</template>
-            <li class="is-latest">
-              <div><span class="ver">v2026.12.1</span><time data-release-history datetime="2026-12-13T05:33:29Z">13 Dec 2026</time></div>
-              <p>Smarter panel placement and scrolling on the desktop. Blank Canvas workspaces with movable panadapters. Defaults for new slices. Receive EQ and optional transmit audio guards. <a href="https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.12.1">Read the release notes →</a><template data-pending="cut"> · <a href="/guides/upgrading-to-2026.12.1.html">Upgrade guide</a></template></p>
+
+            <li>
+              <div><span class="ver">v2026.12.1</span><time datetime="2026-12-13T05:33:29Z">13 Dec 2026</time></div>
+              <p>Smarter panel placement and scrolling on the desktop. Blank Canvas workspaces with movable panadapters. Defaults for new slices. Receive EQ and optional transmit audio guards. <a href="https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.12.1">Read the release notes →</a> · <a href="/guides/upgrading-to-2026.12.1.html">Upgrade guide</a></p>
             </li>
 
             <li>
@@ -757,27 +748,9 @@
           </ol>
 
           <div data-reveal>
-<!-- cut:retire -->
+
             <div class="next">
-              <div class="titlebar"><h3>New in 2026.12.1</h3></div>
-              <div class="next__body"><ol>
-                <li><b>Keep your layout</b><span>New panels look for open space. Scroll inside a short panel to reach the last control. Tidy Canvas leaves docks and separate windows in place.</span></li>
-                <li><b>Build a Blank Canvas</b><span>Brian Sutton (W4KZO) brings the panadapter into a container. Place it beside your meters and resize it to fit your desk. Turn on Scale Canvas to Window to resize the layout with the window.</span></li>
-                <li><b>Open the next slice your way</b><span>Use General &gt; New Slice to pick a starting band or inherit the current frequency. Override just the noise reduction controls you want to change.</span></li>
-                <li><b>Check your listening level</b><span>A receiver with no saved AGC threshold keeps its configured gain. Start with the volume low on a fresh profile. Your chosen <a href="/manual/03-receive.html#set-receive-volume-and-agc-deliberately">AGC-T</a> still follows the band.</span></li>
-                <li><b>Center a signal</b><span>With 0 Beat from Simo (IU3QEZ), the Core checks four spectrum frames for the strongest nearby signal. Add the button to a panel or assign a shortcut.</span></li>
-                <li><b>Listen and compare</b><span>Try <a href="/manual/09-tools.html#compare-receive-eq-on-one-slice">graphic or parametric RX EQ</a> on one slice. Bypass it to hear the difference, or turn on Spectrum in the parametric editor to see the signal.</span></li>
-                <li><b>Inspect the receive filter</b><span>See the <a href="/manual/10-customize.html#adjust-the-longpath-filter-passband">filter shape</a> over the signal and hover over a cutoff for a closer look. Change the display span without changing what you hear. Double-click to edit the filter.</span></li>
-                <li><b>Choose your meter face</b><span>Try the cream or charcoal <a href="/manual/10-customize.html#read-the-needle-meters">ANAN and Cross Needle dials</a>. Saved layouts keep their faces. Cross Needle shows SWR guides when a direct Protocol 2 connection supplies both readings together. <a href="/assets/img/desktop-classic-dials.png">See examples with simulated readings</a>.</span></li>
-                <li><b>Compare power readings</b><span>The RF Power control sets relative drive. Select a <a href="/manual/09-tools.html#compare-radio-and-wavenode-readings">WaveNode source and sensor</a> to see measured forward power, reflected power and SWR.</span></li>
-                <li><b>Read your HF-Auto meter</b><span>Open <a href="/manual/09-tools.html#try-the-hf-auto-meter-on-the-desktop">Tools &gt; HF-Auto</a> to see tuner reports from this computer or a paired Core. The meter is read-only. Run Demo without a tuner, or capture a local serial stream for replay.</span></li>
-                <li><b>Keep Roundtable in reach</b><span>On iPhone and iPad, the tune row hides on your current frequency. On iPhone, LIVE and SAVE move up together in the waterfall. If space runs out, lower the sheet to bring both back. Time labels scroll with the live waterfall.</span></li>
-              </ol></div>
-            </div>
-<!-- /cut:retire -->
-<template data-pending="cut">
-            <div class="next">
-              <div class="titlebar"><h3>New in {{VERSION}}</h3></div>
+              <div class="titlebar"><h3>New in 2026.12.2</h3></div>
               <div class="next__body"><ol>
                 <li><b>Find a FreeDV signal</b><span>Set Receive and Sideband to Auto in the desktop <a href="/manual/15-rade-freedv.html">RADE panel</a>. Start from an ordinary voice mode and Transmit defaults to V2 USB. Enter from RADE and you keep your transmit choice.</span></li>
                 <li><b>Catch up on Roundtable</b><span>Open <a href="/manual/16-spots-reporters.html#read-and-clear-roundtable-messages">Messages</a> in its own window. Zoom with Ctrl and the mouse wheel, or Command on Mac. Brian Sutton (W4KZO) also made the inspector resizable.</span></li>
@@ -786,8 +759,8 @@
                 <li><b>Return to a familiar band</b><span>Sigi (DH1KLM) restored band zoom after reconnects and restarts. Andromeda and G2-V2 panels use your saved button assignments.</span></li>
                 <li><b>Follow reports on iPhone</b><span>In the separate mobile update, tap a triangle to <a href="/manual/07-iphone-operate.html#read-roundtable-reports-without-retuning">inspect Roundtable activity</a> without retuning. LAST TX keeps reports in view for five seconds after release.</span></li>
               </ol></div>
-            </div></template>
-            <p class="capture-note">Update the Core and desktop together while the station is idle. The iPhone and iPad app updates separately. <a href="/guides/upgrading-to-2026.12.1.html">Read the upgrade guide →</a></p>
+            </div>
+            <p class="capture-note">Update the Core and desktop together while the station is idle. The iPhone and iPad app updates separately. <a href="/guides/upgrading-to-2026.12.2.html">Read the upgrade guide →</a></p>
 
           </div>
         </div>
@@ -801,12 +774,12 @@
         <header class="section__head" data-reveal>
           <p class="eyebrow">Download</p>
           <h2 id="download-title">Get <strong>NereusSDR.</strong></h2>
-          <p>Desktop releases are free, with no account and no telemetry. Download 2026.12.1 for your desktop, install a headless Core at the station, or join the native iPhone and iPad public preview through TestFlight.</p>
+          <p>Desktop releases are free, with no account and no telemetry. Download 2026.12.2 for your desktop, install a headless Core at the station, or join the native iPhone and iPad public preview through TestFlight.</p>
         </header>
 
         <p class="dl-meta" data-reveal>
-          <span>Latest <b data-release-version>v2026.12.1</b>, released <time data-release-date datetime="2026-12-13T05:33:29Z">13 December 2026</time></span>
-          <a href="https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.12.1" data-release-notes>Release notes</a>
+          <span>Latest <b data-release-version>v2026.12.2</b>, released <time data-release-date datetime="2026-12-19T21:30:19Z">19 December 2026</time></span>
+          <a href="https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.12.2" data-release-notes>Release notes</a>
           <a href="https://github.com/boydsoftprez/NereusSDR/releases">All releases</a>
         </p>
 
@@ -821,14 +794,14 @@
               <span class="tag tag--p2 dl__yours">YOUR SYSTEM</span>
             </div>
             <ul class="dl__files">
-              <li><a data-asset="macOS-apple-silicon.dmg" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.1/NereusSDR-2026.12.1-macOS-apple-silicon.dmg">
-                <b>Apple Silicon · DMG</b><small>NereusSDR-2026.12.1-macOS-apple-silicon.dmg</small><span class="dl__size">133.6 MB</span></a></li>
-              <li><a data-asset="macOS-apple-silicon.pkg" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.1/NereusSDR-2026.12.1-macOS-apple-silicon.pkg">
-                <b>Apple Silicon · Installer</b><small>NereusSDR-2026.12.1-macOS-apple-silicon.pkg</small><span class="dl__size">130.5 MB</span></a></li>
-              <li><a data-asset="macOS-intel.dmg" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.1/NereusSDR-2026.12.1-macOS-intel.dmg">
-                <b>Intel · DMG</b><small>NereusSDR-2026.12.1-macOS-intel.dmg</small><span class="dl__size">129.9 MB</span></a></li>
-              <li><a data-asset="macOS-intel.pkg" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.1/NereusSDR-2026.12.1-macOS-intel.pkg">
-                <b>Intel · Installer</b><small>NereusSDR-2026.12.1-macOS-intel.pkg</small><span class="dl__size">126.9 MB</span></a></li>
+              <li><a data-asset="macOS-apple-silicon.dmg" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.2/NereusSDR-2026.12.2-macOS-apple-silicon.dmg">
+                <b>Apple Silicon · DMG</b><small>NereusSDR-2026.12.2-macOS-apple-silicon.dmg</small><span class="dl__size">136.7 MB</span></a></li>
+              <li><a data-asset="macOS-apple-silicon.pkg" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.2/NereusSDR-2026.12.2-macOS-apple-silicon.pkg">
+                <b>Apple Silicon · Installer</b><small>NereusSDR-2026.12.2-macOS-apple-silicon.pkg</small><span class="dl__size">133.6 MB</span></a></li>
+              <li><a data-asset="macOS-intel.dmg" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.2/NereusSDR-2026.12.2-macOS-intel.dmg">
+                <b>Intel · DMG</b><small>NereusSDR-2026.12.2-macOS-intel.dmg</small><span class="dl__size">133.0 MB</span></a></li>
+              <li><a data-asset="macOS-intel.pkg" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.2/NereusSDR-2026.12.2-macOS-intel.pkg">
+                <b>Intel · Installer</b><small>NereusSDR-2026.12.2-macOS-intel.pkg</small><span class="dl__size">130.0 MB</span></a></li>
             </ul>
             <p class="dl__note"><i class="led led--green" aria-hidden="true"></i>Signed with an Apple Developer ID and notarized, so it opens normally.</p>
           </article>
@@ -845,10 +818,10 @@
               <span class="tag tag--p2 dl__yours">YOUR SYSTEM</span>
             </div>
             <ul class="dl__files">
-              <li><a data-asset="Windows-x64-setup.exe" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.1/NereusSDR-2026.12.1-Windows-x64-setup.exe">
-                <b>Installer</b><small>NereusSDR-2026.12.1-Windows-x64-setup.exe</small><span class="dl__size">129.7 MB</span></a></li>
-              <li><a data-asset="Windows-x64-portable.zip" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.1/NereusSDR-2026.12.1-Windows-x64-portable.zip">
-                <b>Portable ZIP</b><small>NereusSDR-2026.12.1-Windows-x64-portable.zip</small><span class="dl__size">131.7 MB</span></a></li>
+              <li><a data-asset="Windows-x64-setup.exe" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.2/NereusSDR-2026.12.2-Windows-x64-setup.exe">
+                <b>Installer</b><small>NereusSDR-2026.12.2-Windows-x64-setup.exe</small><span class="dl__size">130.8 MB</span></a></li>
+              <li><a data-asset="Windows-x64-portable.zip" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.2/NereusSDR-2026.12.2-Windows-x64-portable.zip">
+                <b>Portable ZIP</b><small>NereusSDR-2026.12.2-Windows-x64-portable.zip</small><span class="dl__size">132.7 MB</span></a></li>
             </ul>
             <p class="dl__note"><i class="led led--amber" aria-hidden="true"></i>Not code-signed yet, so SmartScreen will warn you. Choose More info, then Run anyway.</p>
           </article>
@@ -863,16 +836,16 @@
               <span class="tag tag--p2 dl__yours">YOUR SYSTEM</span>
             </div>
             <ul class="dl__files">
-              <li><a data-asset="x86_64.AppImage" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.1/NereusSDR-2026.12.1-x86_64.AppImage">
-                <b>AppImage · x86_64</b><small>NereusSDR-2026.12.1-x86_64.AppImage</small><span class="dl__size">133.5 MB</span></a></li>
-              <li><a data-asset="aarch64.AppImage" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.1/NereusSDR-2026.12.1-aarch64.AppImage">
-                <b>AppImage · ARM64</b><small>NereusSDR-2026.12.1-aarch64.AppImage</small><span class="dl__size">153.9 MB</span></a></li>
+              <li><a data-asset="x86_64.AppImage" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.2/NereusSDR-2026.12.2-x86_64.AppImage">
+                <b>AppImage · x86_64</b><small>NereusSDR-2026.12.2-x86_64.AppImage</small><span class="dl__size">136.6 MB</span></a></li>
+              <li><a data-asset="aarch64.AppImage" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.2/NereusSDR-2026.12.2-aarch64.AppImage">
+                <b>AppImage · ARM64</b><small>NereusSDR-2026.12.2-aarch64.AppImage</small><span class="dl__size">157.0 MB</span></a></li>
             </ul>
             <p class="dl__note"><i class="led led--green" aria-hidden="true"></i>Built on Ubuntu 22.04 (x86_64) and 24.04 (ARM64). Mark the file executable, then run it.</p>
           </article>
         </div>
 
-        <p class="capture-note" data-reveal><strong>Headless Core packages:</strong> <a data-asset="arm64_trixie.deb" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.1/nereusd_2026.12.1_arm64_trixie.deb">Debian Trixie · ARM64</a> for Pi OS Lite and compatible Armbian, <a data-asset="arm64.deb" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.1/nereusd_2026.12.1_arm64.deb">Ubuntu · ARM64</a>, and <a data-asset="amd64.deb" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.1/nereusd_2026.12.1_amd64.deb">Ubuntu · AMD64</a>. Follow the <a href="/guides/install-core-sbc.html">Core installation guide</a> for setup and signature verification. For iPhone and iPad, <a href="https://testflight.apple.com/join/61K3p3xn">join the public TestFlight preview</a>; mobile installation is separate from desktop and Core packages.</p>
+        <p class="capture-note" data-reveal><strong>Headless Core packages:</strong> <a data-asset="arm64_trixie.deb" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.2/nereusd_2026.12.2_arm64_trixie.deb">Debian Trixie · ARM64</a> for Pi OS Lite and compatible Armbian, <a data-asset="arm64.deb" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.2/nereusd_2026.12.2_arm64.deb">Ubuntu · ARM64</a>, and <a data-asset="amd64.deb" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.2/nereusd_2026.12.2_amd64.deb">Ubuntu · AMD64</a>. Follow the <a href="/guides/install-core-sbc.html">Core installation guide</a> for setup and signature verification. For iPhone and iPad, <a href="https://testflight.apple.com/join/61K3p3xn">join the public TestFlight preview</a>; mobile installation is separate from desktop and Core packages.</p>
 
         <p class="radios__note" data-reveal>
           On first launch NereusSDR measures the fastest FFT plans for your processor. That can take up to
@@ -898,21 +871,21 @@
 <pre><code><span class="c"># macOS</span>
 curl -fsSLO https://nereussdr.com/nereussdr-signing-key.asc
 gpg --import nereussdr-signing-key.asc
-gpg --verify <span data-version-swap>NereusSDR-2026.12.1</span>-macOS-apple-silicon.dmg.asc</code></pre>
+gpg --verify <span data-version-swap>NereusSDR-2026.12.2</span>-macOS-apple-silicon.dmg.asc</code></pre>
               </div>
               <div class="code" role="tabpanel" id="v-linux" aria-labelledby="tab-v-linux">
                 <button class="copy" type="button" data-copy>Copy</button>
 <pre><code><span class="c"># Linux</span>
 curl -fsSLO https://nereussdr.com/nereussdr-signing-key.asc
 gpg --import nereussdr-signing-key.asc
-gpg --verify <span data-version-swap>NereusSDR-2026.12.1</span>-x86_64.AppImage.asc</code></pre>
+gpg --verify <span data-version-swap>NereusSDR-2026.12.2</span>-x86_64.AppImage.asc</code></pre>
               </div>
               <div class="code" role="tabpanel" id="v-win" aria-labelledby="tab-v-win">
                 <button class="copy" type="button" data-copy>Copy</button>
 <pre><code><span class="c"># Windows: PowerShell, with Gpg4win installed</span>
 curl.exe -fsSLO https://nereussdr.com/nereussdr-signing-key.asc
 gpg --import nereussdr-signing-key.asc
-gpg --verify <span data-version-swap>NereusSDR-2026.12.1</span>-Windows-x64-setup.exe.asc</code></pre>
+gpg --verify <span data-version-swap>NereusSDR-2026.12.2</span>-Windows-x64-setup.exe.asc</code></pre>
               </div>
             </div>
           </div>
@@ -934,7 +907,7 @@ cmake --build build
               </div>
               <p class="panel__foot">
                 Or take the signed source tarball from the release:
-                <a data-asset="source.tar.gz" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.1/NereusSDR-2026.12.1-source.tar.gz"><span data-version-swap>NereusSDR-2026.12.1</span>-source.tar.gz</a>
+                <a data-asset="source.tar.gz" href="https://github.com/boydsoftprez/NereusSDR/releases/download/v2026.12.2/NereusSDR-2026.12.2-source.tar.gz"><span data-version-swap>NereusSDR-2026.12.2</span>-source.tar.gz</a>
               </p>
             </div>
           </div>
@@ -1065,7 +1038,7 @@ cmake --build build
           <ul>
             <li><a href="#guides">Operator guides</a></li>
             <li><a href="/manual/">User guide</a></li>
-            <li><a href="/guides/upgrading-to-2026.12.1.html">Upgrade to 2026.12.1</a></li>
+            <li><a href="/guides/upgrading-to-2026.12.2.html">Upgrade to 2026.12.2</a></li>
             <li><a href="/guides/upgrading-to-2026.11.0.html">Upgrade to 2026.11.0</a></li>
             <li><a href="/guides/upgrading-to-2026.10.1.html">Upgrade to 2026.10.1</a></li>
             <li><a href="/guides/upgrading-to-2026.10.0.html">Upgrade to 2026.10.0</a></li>
