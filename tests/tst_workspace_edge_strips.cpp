@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original workspace preview four-edge strip regressions.
 // Modification history (NereusSDR):
+//   2026-12-19 - Check that end strips fit meter rows before scrolling at
+//                 their readable minimum. J.J. Boyd (KG4VCF), AI-assisted
+//                 via OpenAI Codex.
 //   2026-12-12 - A canvas profile applied over a normal one keeps free
 //                 places that hang past the pane they were saved against.
 //   2026-12-07 - A transmit-only container alone on an edge opens its strip
@@ -455,7 +458,8 @@ private slots:
                               f.container("main", DockEdge::Right)}));
             f.show();
             ContainerWidget* top = f.manager->container("top");
-            const int content = f.manager->contentHost("top")->preferredContentHeight();
+            ContainerContentHost* host = f.manager->contentHost("top");
+            const int content = host->preferredContentHeight();
             const int headerExtent = top->headerExtent();
             // A hidden header reserves no room.
             QCOMPARE(headerExtent, header == HeaderMode::Shown ? WorkspaceGroupHeader::kHeight : 0);
@@ -465,13 +469,25 @@ private slots:
             // The border, when on, is held outside the content.
             QCOMPARE(strip->height(), content + top->chromeExtent() + kPadding);
             QVERIFY(top->contentHolder()->height() >= content);
-            // Made smaller by the user, the content scrolls instead of clipping.
-            const int smaller = content + headerExtent + kPadding - 30;
+            auto* scroll = host->findChild<QScrollArea*>();
+            QVERIFY(scroll != nullptr);
+            QCOMPARE(scroll->verticalScrollBar()->maximum(), 0);
+
+            // Fit to dock absorbs a modest reduction across the three bars.
+            const int smaller = strip->height() - 30;
             f.area->setThickness(DockEdge::Top, smaller);
             settle();
             QCOMPARE(strip->height(), smaller);
-            auto* scroll = top->contentHolder()->findChild<QScrollArea*>();
-            QVERIFY(scroll != nullptr);
+            QVERIFY(host->preferredContentHeight() < content);
+            QVERIFY(host->preferredContentHeight() <= scroll->viewport()->height());
+            QCOMPARE(scroll->verticalScrollBar()->maximum(), 0);
+
+            // At 112 px of content the bars cannot shrink any further.
+            // The user must still be able to scroll to the last meter.
+            const int compact = EdgeDockStrip::kEndThicknessPx + top->chromeExtent() + kPadding;
+            f.area->setThickness(DockEdge::Top, compact);
+            settle();
+            QCOMPARE(strip->height(), compact);
             QVERIFY(scroll->verticalScrollBar()->maximum() > 0);
         }
         // 112 px stays the least a short container starts at.
