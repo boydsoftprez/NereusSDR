@@ -2907,7 +2907,10 @@ add_dependencies(NereusSDR nereus-audio-capture)
 # nereus-audio-capture, and is found beside its parent the same way
 # (locatePluginScanHelper). Not in the nereusd component: phase 1 chooses
 # plugins only in the desktop app.
+# The option has to be declared here: this target, and the warnings and
+# install rules below, are decided before the VST 3 SDK block.
 # --------------------------------------------------------------------------
+option(NEREUS_ENABLE_PLUGINS "Build the receive plugin host (VST 3 SDK, MIT)" ON)
 if(NEREUS_ENABLE_PLUGINS)
     add_executable(nereus-plugin-scan src/plugin_scan_main.cpp)
     target_link_libraries(nereus-plugin-scan PRIVATE NereusCore)
@@ -3524,7 +3527,6 @@ endif()
 # plugin windows that need the GUI live in NereusSDRLib (plan Task 10).
 # No VSTGUI. HAVE_PLUGIN_HOST is applied by nereus_apply_core_deps().
 # --------------------------------------------------------------------------
-option(NEREUS_ENABLE_PLUGINS "Build the receive plugin host (VST 3 SDK, MIT)" ON)
 if(NEREUS_ENABLE_PLUGINS)
     set(VST3SDK_DIR ${CMAKE_SOURCE_DIR}/third_party/vst3sdk)
     add_library(vst3sdk_hosting STATIC
