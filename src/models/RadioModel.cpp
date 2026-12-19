@@ -1755,6 +1755,10 @@
 //   2026-12-19 - nrStagesLogName names WDSP_NR_STAGE_FX "FX" (receive
 //                 plugins plan Task 2). Brian Sutton (W4KZO), AI-assisted
 //                 via Anthropic Claude Code.
+//   2026-12-19 - The receive plugin (FX) controller, m_rxPlugins, wired in
+//                 wireSliceSignals and activateSliceChannel (receive
+//                 plugins plan Task 7). Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -2104,6 +2108,7 @@ mw0lge@grange-lane.co.uk
 #include "core/AlexSettingsKeys.h"
 #include "models/PureSignalSettings.h"
 #include "models/CwKeyerController.h"
+#include "models/RxPluginController.h"
 #include "core/CwxSender.h"
 #include "core/safety/RemoteCwSafetyState.h"
 #include "core/CwSerialKeyInput.h"
@@ -2726,6 +2731,16 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
         }
     });
     m_dspAssets = new DspAssetService(AppSettings::instance(), role == Role::Local, this);
+    // Receive plugins plan Task 7: the FX slots. The hooks are read when
+    // used, so the engine may come later.
+    m_rxPlugins = new RxPluginController(
+        RxPluginController::Hooks{
+            [this](int sliceIndex) -> RxChannel* {
+                return m_wdspEngine ? m_wdspEngine->rxChannel(sliceIndex) : nullptr;
+            },
+            [this]() { return m_role == Role::Remote; },
+            [this](SliceModel* slice) { scheduleSettingsSave(slice); }},
+        this);
     connect(m_dspAssets, &DspAssetService::configurationChanged, this, [this]() {
         scheduleSettingsSave();
     });
@@ -13589,6 +13604,8 @@ void RadioModel::activateSliceChannel(SliceModel* slice)
     ch->setActive(true);
     if (!current()) { return; }
     if (auto* tools = findChild<AudioTools*>()) { tools->reload(); }
+    // Receive plugins plan Task 7: the slice's plugin, into this channel.
+    if (m_rxPlugins != nullptr) { m_rxPlugins->applyToChannel(slice); }
 }
 
 // NereusSDR-original acceptance boundary for the WDSP 2.10 controls.
@@ -27498,6 +27515,10 @@ void RadioModel::wireBandTrackingForTest(SliceModel* slice)
 // Called from wireConnectionSignals after connection is established.
 void RadioModel::wireSliceSignals(SliceModel* slice)
 {
+    // Receive plugins plan Task 7: the slice's FX slot follows its state.
+    if (slice != nullptr && m_rxPlugins != nullptr) {
+        m_rxPlugins->attachSlice(slice);
+    }
     // Every slice, not just the active one.
     //
     // This used to open `SliceModel* slice = m_activeSlice;` and run once,

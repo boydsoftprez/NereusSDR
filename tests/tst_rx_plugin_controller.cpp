@@ -1,0 +1,203 @@
+// =================================================================
+// tests/tst_rx_plugin_controller.cpp  (NereusSDR)
+// =================================================================
+// no-port-check: NereusSDR-original test.
+//
+// Receive plugins plan, Task 7:
+//   A6  a slice's plugin, FX on/off and plugin state survive a save and
+//       restore; a saved plugin that is not installed leaves the slot
+//       empty, says so on the slice, and logs no warning.
+//   RxPluginController loads the chosen plugin (Steinberg's adelay, found
+//   through the catalog) into the slice's channel, follows FX on and off,
+//   saves the plugin's state into the slice, loads it again into a new
+//   channel, and says why plugins cannot run in a remote window.
+// The channels have no WDSP side: the slot runs regardless, and nothing
+// here needs audio.
+//
+// Modification history (NereusSDR):
+//   2026-12-19 - Created for the receive plugins plan (Task 7). Brian
+//                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+// =================================================================
+#include <QtTest/QtTest>
+
+#include <atomic>
+#include <memory>
+
+#include "core/AppSettings.h"
+#include "core/DspControlThread.h"
+#include "core/RxChannel.h"
+#include "core/plugins/PluginHost.h"
+#include "models/Band.h"
+#include "models/RxPluginController.h"
+#include "models/SliceModel.h"
+
+using namespace NereusSDR;
+
+namespace {
+
+constexpr int kInSize = 64;
+constexpr int kRateHz = 48000;
+// adelay's Delay parameter (adelayids.h:24).
+constexpr quint32 kDelayId = 100;
+
+std::atomic<int> g_warnings{0};
+QtMessageHandler g_previous = nullptr;
+
+void countWarnings(QtMsgType type, const QMessageLogContext& context, const QString& message)
+{
+    if (type == QtWarningMsg || type == QtCriticalMsg) {
+        g_warnings.fetch_add(1);
+    }
+    if (g_previous != nullptr) {
+        g_previous(type, context, message);
+    }
+}
+
+} // namespace
+
+class TestRxPluginController : public QObject {
+    Q_OBJECT
+
+private:
+    QString m_adelayId;
+    std::unique_ptr<DspControlThread> m_lane;
+
+    std::unique_ptr<RxChannel> makeChannel(int id)
+    {
+        return std::make_unique<RxChannel>(id, kInSize, kRateHz, m_lane.get(), nullptr);
+    }
+
+private slots:
+    void initTestCase()
+    {
+#ifndef HAVE_PLUGIN_HOST
+        QSKIP("No plugin host in this build.");
+#endif
+        AppSettings::instance().clear();
+        PluginCatalog& catalog = PluginCatalog::instance();
+        catalog.setHelperPathForTest(QStringLiteral(NEREUS_PLUGIN_SCAN_HELPER));
+        catalog.setIncludeStandardFolders(false);
+        catalog.setExtraFolder(QStringLiteral(NEREUS_TEST_VST3_DIR));
+        QVERIFY(catalog.scanBlocking(true));
+        for (const PluginDescriptor& d : catalog.plugins()) {
+            if (d.name == QStringLiteral("ADelay")) {
+                m_adelayId = d.identifier;
+            }
+        }
+        QVERIFY(!m_adelayId.isEmpty());
+        m_lane = std::make_unique<DspControlThread>(DspLane::Receive);
+        m_lane->start();
+    }
+
+    void cleanupTestCase()
+    {
+        if (m_lane) {
+            m_lane->stop();
+        }
+    }
+
+    void settingsRoundTrip()   // A6
+    {
+        {
+            SliceModel slice(0);
+            slice.setRxPluginId(m_adelayId);
+            slice.setRxPluginOn(true);
+            slice.setRxPluginState(QByteArray("\x01\x02state", 7));
+            slice.saveToSettings(Band::GEN);
+        }
+        QCOMPARE(AppSettings::instance().value(QStringLiteral("Slice0/RxPluginOn")).toString(),
+                 QStringLiteral("True"));
+        SliceModel restored(0);
+        restored.restoreFromSettings(Band::GEN);
+        QCOMPARE(restored.rxPluginId(), m_adelayId);
+        QVERIFY(restored.rxPluginOn());
+        QCOMPARE(restored.rxPluginState(), QByteArray("\x01\x02state", 7));
+    }
+
+    void loadsFollowsOnOffAndSavesState()
+    {
+        auto channel = makeChannel(1);
+        RxChannel* rx = channel.get();
+        SliceModel slice(1);
+        int saves = 0;
+        RxPluginController controller(RxPluginController::Hooks{
+            [rx](int) { return rx; }, []() { return false; },
+            [&saves](SliceModel*) { ++saves; }});
+        controller.attachSlice(&slice);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::None);
+        QVERIFY(controller.cannotRunReason().isEmpty());
+
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        d.name = QStringLiteral("ADelay");
+        controller.choose(&slice, d);
+        QVERIFY(controller.plugin(&slice) != nullptr);
+        QVERIFY(rx->pluginSlot().isOn());
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::On);
+        QCOMPARE(slice.rxPluginName(), QStringLiteral("ADelay"));
+        QVERIFY(saves > 0);
+
+        slice.setRxPluginOn(false);
+        QVERIFY(!rx->pluginSlot().isOn());
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Off);
+
+        controller.setParameter(&slice, kDelayId, 0.25f);
+        controller.captureState(&slice);
+        QVERIFY(!slice.rxPluginState().isEmpty());
+
+        // A rebuilt channel gets the plugin again, with the saved state.
+        auto rebuilt = makeChannel(1);
+        RxChannel* rx2 = rebuilt.get();
+        RxPluginController again(RxPluginController::Hooks{
+            [rx2](int) { return rx2; }, []() { return false; }, [](SliceModel*) {}});
+        again.attachSlice(&slice);
+        again.applyToChannel(&slice);
+        QVERIFY(again.plugin(&slice) != nullptr);
+        QVERIFY(qAbs(again.plugin(&slice)->parameterValue(kDelayId) - 0.25f) < 1e-6f);
+
+        controller.clear(&slice);
+        QVERIFY(controller.plugin(&slice) == nullptr);
+        QVERIFY(rx->pluginSlot().hasRetiring());
+        controller.tickForTest();
+        QVERIFY(!rx->pluginSlot().hasRetiring());
+    }
+
+    void missingPluginIsQuiet()   // A6
+    {
+        auto channel = makeChannel(2);
+        RxChannel* rx = channel.get();
+        SliceModel slice(2);
+        RxPluginController controller(RxPluginController::Hooks{
+            [rx](int) { return rx; }, []() { return false; }, [](SliceModel*) {}});
+        g_warnings = 0;
+        g_previous = qInstallMessageHandler(countWarnings);
+        slice.setRxPluginId(QStringLiteral("vst3:0123456789ABCDEF0123456789ABCDEF"));
+        slice.setRxPluginOn(true);
+        controller.attachSlice(&slice);
+        controller.applyToChannel(&slice);
+        qInstallMessageHandler(g_previous);
+        QCOMPARE(g_warnings.load(), 0);
+        QVERIFY(controller.plugin(&slice) == nullptr);
+        QVERIFY(rx->pluginSlot().plugin() == nullptr);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::NotInstalled);
+        QVERIFY(!slice.rxPluginStatusText().isEmpty());
+    }
+
+    void remoteWindowSaysWhy()
+    {
+        SliceModel slice(3);
+        RxPluginController controller(RxPluginController::Hooks{
+            [](int) { return nullptr; }, []() { return true; }, [](SliceModel*) {}});
+        QVERIFY(!controller.cannotRunReason().isEmpty());
+        controller.attachSlice(&slice);
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        controller.choose(&slice, d);   // refused
+        QVERIFY(slice.rxPluginId().isEmpty());
+        slice.setRxPluginId(m_adelayId);   // a saved one, from another computer
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Unavailable);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestRxPluginController)
+#include "tst_rx_plugin_controller.moc"

@@ -3340,6 +3340,12 @@ if(NEREUS_ENABLE_PLUGINS)
     target_compile_definitions(tst_plugin_scan PRIVATE
         NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
         NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+    # Task 7 (A6): slice settings and RxPluginController.
+    nereus_add_test(tst_rx_plugin_controller)
+    add_dependencies(tst_rx_plugin_controller adelay nereus-plugin-scan)
+    target_compile_definitions(tst_rx_plugin_controller PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
 endif()
 
 # R-R3-49, Sub-epic C-1: DFNR is offered only while it can run. No model (or

@@ -926,6 +926,10 @@
 //   2026-11-30 - wireFrameAndMeterForwards (frameReceived posted only while
 //                 listened to) and setExternalDiversityFeed. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-19 - rxPlugins(): the receive plugin (FX) controller, wired
+//                 in wireSliceSignals and activateSliceChannel (receive
+//                 plugins plan Task 7). Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -1193,6 +1197,7 @@ class PureSignal;
 class PureSignalSettings;
 struct Ps3RoutingSnapshot;
 class DspAssetService;
+class RxPluginController;
 class PureSignalSessionFacade;
 class StepAttenuatorFacade;
 class AlexAntennaFacade;
@@ -4245,6 +4250,8 @@ public:
     PureSignal* pureSignal() const { return m_pureSignal.get(); }
     PureSignalSettings* pureSignalSettings() const { return m_pureSignalSettings; }
     DspAssetService* dspAssets() const { return m_dspAssets; }
+    // Receive plugins (FX), plan Task 7: each slice's plugin slot.
+    RxPluginController* rxPlugins() const { return m_rxPlugins; }
     PureSignalSessionFacade* pureSignalFacade() const { return m_pureSignalFacade; }
     Ps3RoutingSnapshot pureSignalRoutingSnapshot() const;
     bool applyNnrModelSelection(quint32 revision, QString* reason = nullptr);
@@ -9904,6 +9911,7 @@ private:
     // lambda alongside TwoToneController; reset() in teardown.
     PureSignalSettings* m_pureSignalSettings{nullptr};
     DspAssetService* m_dspAssets{nullptr};
+    RxPluginController* m_rxPlugins{nullptr};   // Qt parent: this
     PureSignalSessionFacade* m_pureSignalFacade{nullptr};
     StepAttenuatorFacade* m_stepAttFacade{nullptr};
     AlexAntennaFacade* m_alexAntennaFacade{nullptr};

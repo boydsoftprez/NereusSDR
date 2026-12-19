@@ -57,9 +57,13 @@ constexpr int32 kOutputChangeCapacity = 1024;
 // Edits from our controls and the plugin's window waiting for the next
 // block. A drag sends one per mouse move; 4096 is many seconds of them.
 constexpr int32 kEditCapacity = 4096;
-// Saved state: magic, then the component's and controller's streams.
+// Saved state: magic, version, the component's and controller's streams,
+// then every automatable parameter's value as the controller holds it. The
+// last part matters when no audio has run since a change (FX off, not
+// connected): the processor has not taken the change yet, so its own
+// state would lose it.
 constexpr quint32 kStateMagic = 0x4E565333u;  // "NVS3"
-constexpr quint32 kStateVersion = 1u;
+constexpr quint32 kStateVersion = 2u;
 
 QString fromTChar(const TChar* text)
 {
@@ -633,10 +637,21 @@ QByteArray Vst3Plugin::saveState() const
     if (m->controller) {
         m->controller->getState(&controllerState);
     }
+    QVector<QPair<quint32, double>> values;
+    if (m->controller) {
+        const int32 count = m->controller->getParameterCount();
+        for (int32 i = 0; i < count; ++i) {
+            ParameterInfo info{};
+            if (m->controller->getParameterInfo(i, info) == kResultOk
+                && (info.flags & ParameterInfo::kCanAutomate) != 0) {
+                values.push_back({info.id, m->controller->getParamNormalized(info.id)});
+            }
+        }
+    }
     QByteArray out;
     QDataStream ds(&out, QIODevice::WriteOnly);
     ds << kStateMagic << kStateVersion << streamBytes(componentState)
-       << streamBytes(controllerState);
+       << streamBytes(controllerState) << values;
     return out;
 }
 
@@ -647,7 +662,8 @@ bool Vst3Plugin::restoreState(const QByteArray& state)
     quint32 version = 0;
     QByteArray componentBytes;
     QByteArray controllerBytes;
-    ds >> magic >> version >> componentBytes >> controllerBytes;
+    QVector<QPair<quint32, double>> values;
+    ds >> magic >> version >> componentBytes >> controllerBytes >> values;
     if (ds.status() != QDataStream::Ok || magic != kStateMagic || version != kStateVersion) {
         return false;
     }
@@ -661,6 +677,14 @@ bool Vst3Plugin::restoreState(const QByteArray& state)
         if (!controllerBytes.isEmpty()) {
             MemoryStream controllerStream(controllerBytes.data(), controllerBytes.size());
             m->controller->setState(&controllerStream);
+        }
+    }
+    if (ok) {
+        for (const auto& [id, value] : values) {
+            if (m->controller) {
+                m->controller->setParamNormalized(id, value);
+            }
+            m->toProcessor.addChange(id, value, 0);
         }
     }
     if (wasActive) {

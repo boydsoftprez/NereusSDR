@@ -1909,6 +1909,7 @@ set(MODEL_SOURCES
     src/models/PureSignalSettings.cpp
     src/models/PureSignalSettings.h
     src/models/SliceModel.cpp
+    src/models/RxPluginController.cpp
     src/models/NewSliceDefaults.cpp
     src/models/PanadapterModel.cpp
     src/models/MeterModel.cpp
