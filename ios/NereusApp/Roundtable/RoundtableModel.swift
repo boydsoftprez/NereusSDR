@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 // no-port-check: NereusSDR-original.
 // Modification history (NereusSDR):
+// 2026-12-19: Source-room mentions and phone QA. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-24: Roundtable plan Task 16, the phone's link model, read as the
 // desktop's RoundtableModel reads a window's streams. J.J. Boyd (KG4VCF),
 // AI-assisted via Claude Code.
@@ -397,6 +398,15 @@ final class RoundtableModel: ObservableObject {
             }
         }
     }
+    /// A split TX may be outside both the active and inspected frequencies.
+    /// Share the existing readAt lifecycle without moving either selection.
+    private var reportSlice: Int64?
+    func followReports(on slice: Int64?) {
+        guard reportSlice != slice else { return }
+        reportSlice = slice
+        syncWants()
+    }
+
     /// The room the active slice is in, or nil.
     @Published private(set) var sliceRoomId: String?
     /// The room this phone reads (``read(_:)``), or nil.
@@ -411,7 +421,14 @@ final class RoundtableModel: ObservableObject {
     @Published private(set) var linkSince: Int64 = 0
     @Published private(set) var firstRunAnswered = false
     @Published private(set) var hidden = false
-    /// Room id to its mentions not yet read.
+    // RoundtableState.cpp:124-144,262: comma-separated base calls, excluded from counts.
+    @Published private(set) var mutedCalls: Set<String> = []
+    nonisolated static func mutedCalls(_ value: String) -> Set<String> {
+        Set(value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
+            .filter { !$0.isEmpty })
+    }
+
+    /// Posting room id to its mentions not yet read.
     @Published private(set) var mentionCounts: [String: Int] = [:]
     /// What this phone has typed in each room's box (not kept).
     @Published var drafts: [String: String] = [:]
@@ -622,6 +639,7 @@ final class RoundtableModel: ObservableObject {
             if !up {
                 // The Core forgets this phone's reading with the session.
                 readStream = nil
+                reportSlice = nil
                 resetFrequencyReads()
                 readAgain = readingRoomId != nil
             }
@@ -654,6 +672,8 @@ final class RoundtableModel: ObservableObject {
             serverFrequencyVersion = backendVersion
             builtRooms.removeAll()
         }
+        let muted = Self.mutedCalls(settings?.value("Roundtable/MuteList") ?? "")
+        if mutedCalls != muted { mutedCalls = muted }
         let units = settings?.value("Roundtable/DistanceUnits") == "km" ? "km" : "mi"
         if units != distanceUnits { distanceUnits = units }
         let bearing = settings?.value("Roundtable/ShowBearing") != "False"
@@ -762,8 +782,10 @@ final class RoundtableModel: ObservableObject {
             if let stream = readWanted { records.unwant(stream, by: readOwner) }
             readWanted = nil
             readStream = nil
+            let report = linkState == .live && firstRunAnswered && !hidden
+                ? reportSlice.flatMap { sliceContexts[$0]?.id } : nil
             let wanted = connected && records.streams[Self.roomsStream] != nil && linkState != .off
-                ? Set([activeContext?.id, readingRoomId].compactMap { $0 }) : []
+                ? Set([activeContext?.id, readingRoomId, report].compactMap { $0 }) : []
             syncFrequencyWants(wanted)
             return
         }
