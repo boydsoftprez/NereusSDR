@@ -3317,6 +3317,23 @@ nereus_add_test(tst_rx_channel_stop_feed REALTIME)
 # a connect's five channels load nothing.
 nereus_add_test(tst_rx_channel_dfnr_lazy)
 
+# Receive plugins plan Task 3 (A8): Vst3Plugin loads Steinberg's adelay
+# sample, built as a real plugin module by tests/plugins, runs it at 48 kHz
+# stereo in 64-sample blocks, and checks the delay sample by sample.
+if(NEREUS_ENABLE_PLUGINS)
+    add_subdirectory(plugins)
+    nereus_add_test(tst_vst3_plugin)
+    add_dependencies(tst_vst3_plugin adelay)
+    target_compile_definitions(tst_vst3_plugin PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}")
+    # Task 4 (A3, A4, A5): the slot's NaN guard, overrun bypass, and
+    # lock-free publish and retire, with FakeAudioPlugin.
+    nereus_add_test(tst_rx_plugin_slot)
+    # Task 5 (A1, A2): the slot in RxChannel::processIq, after DFNR and MNR
+    # and before the TCI tap, on two real WDSP channels.
+    nereus_add_test(tst_rx_channel_plugin_insert EXTRA_LABELS core)
+endif()
+
 # R-R3-49, Sub-epic C-1: DFNR is offered only while it can run. No model (or
 # no DFNR in the build) hides the VFO flag's DFNR button and refuses DFNR; a
 # model failing at a channel's first selection turns it off with the reason;

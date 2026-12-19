@@ -42,9 +42,10 @@ Kept at their upstream paths, so the SDK's own `#include` lines resolve with
 |---|---|
 | `LICENSE.txt`, `README.md` | Licence and upstream description. |
 | `pluginterfaces/base/`, `pluginterfaces/gui/`, `pluginterfaces/vst/`, its `LICENSE.txt`, `README.md` | The interfaces every host and plugin uses. |
+| `pluginterfaces/test/` | `itest.h`, which `public.sdk/source/vst/utility/testing.h` includes; the `adelay` fixture's factory uses it (plan Task 3). |
 | `base/source/`, `base/thread/`, its `LICENSE.txt`, `README.md` | The SDK's `base` library (the `base` target in upstream `cmake/modules/SMTG_VST3_SDK.cmake`). |
-| `public.sdk/source/common/` | The `sdk_common` target, plus `memorystream` (plugin state) and `pluginview`. |
-| `public.sdk/source/vst/hosting/` (without `test/`) | The `sdk_hosting` target and the per-OS module loaders (`module_mac.mm`, `module_win32.cpp`, `module_linux.cpp`), which hosts add themselves. |
+| `public.sdk/source/common/` | The `sdk_common` target (NereusSDR builds the thread checker with `PlugProvider`'s `ConnectionProxy`, not the clipboard or URL opener), plus `memorystream` (plugin state) and `pluginview`. |
+| `public.sdk/source/vst/hosting/` (without `test/`) | The `sdk_hosting` target, `plugprovider` (component and controller setup, as upstream's hosting samples use it) and the per-OS module loaders (`module_mac.mm`, `module_win32.cpp`, `module_linux.cpp`), which hosts add themselves. |
 | `public.sdk/source/vst/moduleinfo/` | Reading a bundle's `moduleinfo.json` without loading its code (plan Task 6). |
 | `public.sdk/source/vst/utility/` (without `test/`) | Utilities `sdk_hosting` and the plugin side use (`stringconvert`, `optional`, `uid`, `versionparser`, ...). |
 | `public.sdk/source/vst/*.cpp`, `*.h` (top level) | The plugin-side `sdk` target, for building `adelay` in tests, and `vstpresetfile`, `vstinitiids` for hosting. |

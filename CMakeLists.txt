@@ -3163,6 +3163,15 @@ function(nereus_apply_core_deps target)
     if(NEREUS_ENABLE_PLUGINS)
         target_link_libraries(${target} PRIVATE vst3sdk_hosting)
         target_compile_definitions(${target} PUBLIC HAVE_PLUGIN_HOST)
+        set(_nereus_vst3_sources
+            src/core/plugins/Vst3Plugin.cpp)
+        target_sources(${target} PRIVATE
+            src/core/plugins/PluginLog.cpp
+            src/core/plugins/RxPluginSlot.cpp
+            ${_nereus_vst3_sources})
+        set_source_files_properties(${_nereus_vst3_sources} PROPERTIES
+            COMPILE_DEFINITIONS "${VST3SDK_BUILD_DEFINE}"
+            SKIP_PRECOMPILE_HEADERS ON)
     endif()
 
     # PortAudio (Phase 3O VAX): always linked; PortAudioBus is the cross-platform
@@ -3502,14 +3511,20 @@ if(NEREUS_ENABLE_PLUGINS)
         ${VST3SDK_DIR}/public.sdk/source/vst/hosting/parameterchanges.cpp
         ${VST3SDK_DIR}/public.sdk/source/vst/hosting/pluginterfacesupport.cpp
         ${VST3SDK_DIR}/public.sdk/source/vst/hosting/processdata.cpp
+        # PlugProvider: upstream's component/controller setup, used by its
+        # hosting samples (public.sdk/samples/vst-hosting/editorhost)
+        ${VST3SDK_DIR}/public.sdk/source/vst/hosting/plugprovider.cpp
         ${VST3SDK_DIR}/public.sdk/source/vst/utility/stringconvert.cpp
         ${VST3SDK_DIR}/public.sdk/source/vst/vstinitiids.cpp
         # moduleinfo.json, read without loading a plugin (plan Task 6)
         ${VST3SDK_DIR}/public.sdk/source/vst/moduleinfo/moduleinfoparser.cpp
     )
     if(APPLE)
+        # ConnectionProxy (used by PlugProvider) needs the thread checker
+        # (connectionproxy.h:44); sdk_common's per-OS files.
         target_sources(vst3sdk_hosting PRIVATE
-            ${VST3SDK_DIR}/public.sdk/source/vst/hosting/module_mac.mm)
+            ${VST3SDK_DIR}/public.sdk/source/vst/hosting/module_mac.mm
+            ${VST3SDK_DIR}/public.sdk/source/common/threadchecker_mac.mm)
         set_source_files_properties(
             ${VST3SDK_DIR}/public.sdk/source/vst/hosting/module_mac.mm
             PROPERTIES COMPILE_FLAGS "-fobjc-arc" SKIP_PRECOMPILE_HEADERS ON)
@@ -3518,20 +3533,23 @@ if(NEREUS_ENABLE_PLUGINS)
             "-framework CoreFoundation" "-framework Cocoa")
     elseif(WIN32)
         target_sources(vst3sdk_hosting PRIVATE
-            ${VST3SDK_DIR}/public.sdk/source/vst/hosting/module_win32.cpp)
+            ${VST3SDK_DIR}/public.sdk/source/vst/hosting/module_win32.cpp
+            ${VST3SDK_DIR}/public.sdk/source/common/threadchecker_win32.cpp)
         # module_win32.cpp:59 pulls Shell32 with a #pragma, which MinGW
         # ignores; name it, and Ole32 for CoTaskMemFree.
         target_link_libraries(vst3sdk_hosting PUBLIC shell32 ole32)
     else()
         target_sources(vst3sdk_hosting PRIVATE
-            ${VST3SDK_DIR}/public.sdk/source/vst/hosting/module_linux.cpp)
+            ${VST3SDK_DIR}/public.sdk/source/vst/hosting/module_linux.cpp
+            ${VST3SDK_DIR}/public.sdk/source/common/threadchecker_linux.cpp)
         target_link_libraries(vst3sdk_hosting PUBLIC ${CMAKE_DL_LIBS})
     endif()
     target_include_directories(vst3sdk_hosting PUBLIC ${VST3SDK_DIR})
     # Upstream's compile switches for base (SMTG_VST3_SDK.cmake:53-58).
-    target_compile_definitions(vst3sdk_hosting PUBLIC
-        "$<$<CONFIG:Debug>:DEVELOPMENT=1>"
-        "$<$<NOT:$<CONFIG:Debug>>:RELEASE=1>")
+    # PRIVATE, and set per file on the NereusSDR sources that include SDK
+    # headers (nereus_apply_core_deps), so they reach no other Core file.
+    set(VST3SDK_BUILD_DEFINE "$<IF:$<CONFIG:Debug>,DEVELOPMENT=1,RELEASE=1>")
+    target_compile_definitions(vst3sdk_hosting PRIVATE ${VST3SDK_BUILD_DEFINE})
     set_target_properties(vst3sdk_hosting PROPERTIES
         POSITION_INDEPENDENT_CODE ON
         CXX_STANDARD 17

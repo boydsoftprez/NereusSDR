@@ -113,6 +113,11 @@
 //   2026-11-26 - laneKey() and a value form of runKeyed, for the meter
 //                 refresh. NereusSDR-original. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-19 - The receive plugin slot (FX): m_pluginSlot, run in
+//                 processIq after DFNR and MNR, before the TCI tap
+//                 (receive plugins plan Task 5). NereusSDR-original.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude
+//                 Code.
 // =================================================================
 
 //=================================================================
@@ -308,6 +313,10 @@ warren@wpratt.com
 
 #ifdef HAVE_MNR
 #include "MacNRFilter.h"
+#endif
+
+#ifdef HAVE_PLUGIN_HOST
+#include "core/plugins/RxPluginSlot.h"
 #endif
 
 #include <QList>
@@ -760,6 +769,14 @@ public:
     // at the channel's first DFNR selection, on the receive lane, and kept
     // until the channel is destroyed.
     bool dfnrLoaded() const;
+
+#ifdef HAVE_PLUGIN_HOST
+    // Receive plugins plan Task 5: this channel's plugin slot (FX), run on
+    // the DSP thread after DFNR and MNR and before the TCI tap. Main thread
+    // only (publish, on/off, retire, bypass); see RxPluginSlot.h.
+    RxPluginSlot& pluginSlot() { return m_pluginSlot; }
+    const RxPluginSlot& pluginSlot() const { return m_pluginSlot; }
+#endif
 
     // MNR — Apple Accelerate MMSE-Wiener spectral NR (Sub-epic C-1, Task 11).
     // macOS only (HAVE_MNR is defined only on Apple platforms). On other
@@ -1608,6 +1625,12 @@ private:
     std::atomic<bool> m_dfnrActive{false};
     std::atomic<bool> m_bnrActive{false};
     std::atomic<bool> m_mnrActive{false};
+
+#ifdef HAVE_PLUGIN_HOST
+    // Receive plugins plan Task 5: the plugin slot (lock-free; its own
+    // atomics carry on, published and bypass state).
+    RxPluginSlot m_pluginSlot;
+#endif
 
     // 2026-10-22: non-finite samples in fexchange2's output since the last
     // takeOutputNonFiniteSamples (written on the DSP thread, relaxed).

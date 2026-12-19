@@ -76,7 +76,7 @@
 //                 Added processStereo (with a mono fallback), the
 //                 plugin's own window as a native view the GUI attaches
 //                 (editorSize, attachEditor, detachEditor), parameter
-//                 display text, and PluginDescriptor::path.
+//                 display text, PluginDescriptor::path and pumpMainThread.
 // =================================================================
 
 #pragma once
@@ -223,6 +223,11 @@ public:
         return false;
     }
     virtual void detachEditor() {}
+
+    // NereusSDR: main thread, called about every 50 ms while the plugin is
+    // loaded. Hands the plugin's own output parameter changes (meters,
+    // values it moved itself) to its controller and to our controls.
+    virtual void pumpMainThread() {}
 
     // Wie viele Rahmen Verzoegerung das Plugin meldet. Beim Senden
     // belanglos, beim Mithoeren nicht -- deshalb wird es angezeigt.
