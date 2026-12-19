@@ -1,13 +1,22 @@
 diff --git a/docs/MASTER-PLAN.md b/docs/MASTER-PLAN.md
-index 1b01cf4a5..5aedf8985 100644
+index 1b01cf4a5..4ef004bed 100644
 --- a/docs/MASTER-PLAN.md
 +++ b/docs/MASTER-PLAN.md
-@@ -6,7 +6,17 @@ NereusSDR is an independent cross-platform SDR client deeply informed by the wor
+@@ -6,7 +6,26 @@ NereusSDR is an independent cross-platform SDR client deeply informed by the wor
  
  ---
  
 -## Latest stable release: 2026.12.0
-+## Latest stable release: 2026.12.1
++## Latest stable release: 2026.12.2
++
++Update the desktop and Core together for RADE Auto, remote audio and
++LongPath. The desktop adds local Roundtable read history, voice keyer
++recording gain, dock fitting, ANAN meter controls and TCI spot selection.
++See the [upgrade checklist](guides/upgrading-to-2026.12.2.md) for receive
++and transmit mode checks. The iPhone Roundtable updates travel separately
++through TestFlight.
++
++### 2026.12.1
 +
 +2026.12.1 adds panadapters in containers, workspace placement and scaling,
 +new slice defaults, per-band AGC-T, a combined diversity display, Zero Beat,
@@ -148,7 +157,7 @@ index 000000000..1812817e0
 +(`NEREUS_GPU_SPECTRUM=OFF` on Windows); the application then renders the
 +spectrum/waterfall with QPainter and is stable.
 diff --git a/docs/architecture/2026-09-23-station-link-v1.md b/docs/architecture/2026-09-23-station-link-v1.md
-index 19c0536c6..eaa79d2ec 100644
+index 19c0536c6..aeff54bb7 100644
 --- a/docs/architecture/2026-09-23-station-link-v1.md
 +++ b/docs/architecture/2026-09-23-station-link-v1.md
 @@ -850,7 +850,7 @@ remote window declares it too: its Manage Radios model choice is the
@@ -375,7 +384,7 @@ index 19c0536c6..eaa79d2ec 100644
  | `freedvStations` | 1000 | With `stationFreedvVersion` 1: one station FreeDV Reporter lists, as the Core hears it, `id` its FreeDV Reporter session id: the FreeDV Reporter dialog's 14 columns, `callsign`, `gridSquare` (strings), `distanceKm` and `headingDeg` (numbers, from the Core's own grid square; 0 with `headingCardinal` empty while either grid square is not known), `headingCardinal` (string, `N` to `NNW`), `version` (string), `frequencyHz` (number, whole Hz, 0 not known), `txMode` (string), `status` (string: `Active`, `TX` or `RX Only`), `userMessage` (string), `lastTxUtc` (string, ISO 8601 UTC, empty when never), `lastRxCallsign`, `lastRxMode` (strings), `snrDb` (number, -99 not known) and `lastUpdateUtc` (string, ISO 8601 UTC, empty when not known); then `transmitting` (boolean), `receivingFrom` (string: whom its latest receive report heard, the last callsign it named, while that report stands; empty once a frequency change clears it), `messageChangedAtMs` (number, the Core's clock in ms since the epoch when `userMessage` last changed, 0 never) and `lastRxUtc` (string, ISO 8601 UTC, when its latest receive report came, empty when none stands); with `stationFreedvVersion` 2, `band` (number, the Band as the `spots` record numbers it: 0 160 m, 1 80 m, 2 60 m, 3 40 m, 4 30 m, 5 20 m, 6 17 m, 7 15 m, 8 12 m, 9 10 m, 10 6 m, 11 GEN for a frequency outside those bands, 12 WWV within 5 kHz of 2.5, 5, 10, 15, 20 or 25 MHz, 27 2 m (144 to 148 MHz; a peer without `band2mVersion` 1 reads 11, section 6.1); each band's edges belong to it; absent while `frequencyHz` is 0). The list starts again (a reset) each time the Core's connection to FreeDV Reporter connects or ends |
  | `coreLog` | 200 | With `supportBundleVersion` 1: one line of the Core's log as its log file has it (`[HH:mm:ss.zzz] INF: text`, addresses already shortened), `id` its number in the Core's log (rising): `line` (string). Keys, tokens and pairing codes are removed as the support bundle removes them. The Core reads its log every 250 ms while a peer follows the stream, and only then; its first backlog is the newest lines at the first subscribe |
  | `txCfcCompression` | 1 | With `txReadingsVersion` 1: the CFC display, one record, `id` `"0"`, replaced each time the Core reads new data: `atMs` (number, when the Core read it, in milliseconds on its own monotonic clock) and `binsDbTenths` (string: the 1025 values of the CFC compression display, each rounded to a tenth of a dB, as little-endian int16 tenths, in base64). Bin `i` is `i * 48000 / 1024` Hz; a chart draws the bins over its own frequency range as the local CFC dialog does (Thetis's frmCFCConfig `timerTick`: `binsPerHz` = 1025 / 48000). The Core reads the display every 50 ms, Thetis's interval, only while at least one peer subscribes and its radio is on the air with CFC on, and sends a record only when WDSP says new data is ready |
-@@ -6257,6 +6326,10 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
+@@ -6257,6 +6326,11 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
  | 1. exact key (exception) | `Roundtable/SignalFormat` | operatorLocal |
  | 1. exact key (exception) | `Roundtable/FirstRunSeen` | operatorLocal |
  | 1. exact key (exception) | `Roundtable/WindowGeometry` | operatorLocal |
@@ -383,10 +392,11 @@ index 19c0536c6..eaa79d2ec 100644
 +| 1. exact key (exception) | `Roundtable/ChatWindowGeometry` | operatorLocal |
 +| 1. exact key (exception) | `Roundtable/MessagesAlertColor` | operatorLocal |
 +| 1. exact key (exception) | `Roundtable/ChatWindowTextScale` | operatorLocal |
++| 1. exact key (exception) | `Roundtable/ChatReadMarks` | operatorLocal |
  | 2. prefix | `hardware/` | station |
  | 2. prefix | `Slice` | station |
  | 2. prefix | `Vfo` | station |
-@@ -6277,6 +6350,8 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
+@@ -6277,6 +6351,8 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
  | 2. prefix | `Snb` | station |
  | 2. prefix | `Rade` | station |
  | 2. prefix | `filters/` | station |
@@ -395,7 +405,7 @@ index 19c0536c6..eaa79d2ec 100644
  | 2. prefix | `DisplayGridMax_` | station |
  | 2. prefix | `DisplayGridMin_` | station |
  | 2. prefix | `Tci` | operatorLocal |
-@@ -6284,6 +6359,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
+@@ -6284,6 +6360,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
  | 2. prefix | `ConnectionTargets/` | operatorLocal |
  | 2. prefix | `RemoteVax/` | operatorLocal |
  | 2. prefix | `RemoteRigctld/` | operatorLocal |
@@ -403,7 +413,7 @@ index 19c0536c6..eaa79d2ec 100644
  | 2. prefix | `SpotCollector` | operatorLocal |
  | 2. prefix | `Wsjtx` | operatorLocal |
  | 3. whole key | `DisplayFftSize` | station |
-@@ -6328,6 +6404,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
+@@ -6328,6 +6405,7 @@ computer, never sent). `classifySettingsKey` (`SettingsScope.cpp`) decides:
  | 3. whole key | `MultimeterDelayMs` | station |
  | 3. whole key | `NetworkWatchdogEnabled` | station |
  | 3. whole key | `LimitFiltersToSidebands` | station |
@@ -411,7 +421,7 @@ index 19c0536c6..eaa79d2ec 100644
  | 3. whole key | `MoxTimeOutEnabled` | station |
  | 3. whole key | `MoxTimeOutSeconds` | station |
  | 3. whole key | `PingTimeOutEnabled` | station |
-@@ -6718,6 +6795,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
+@@ -6718,6 +6796,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
  | `rfkit.operate` | none | `accessoryTxVersion` | 1 | 11 |
  | `rfkit.standby` | none | `accessoryTxVersion` | 1 | 11 |
  | `rfkit.antenna` | `port` i64 | `accessoryTxVersion` | 1 | 11 |
@@ -419,7 +429,7 @@ index 19c0536c6..eaa79d2ec 100644
  | `setStationTci` | `enabled` bool, `port` i64 | `stationTciVersion` | 1 | 11 |
  | `setStationTciOptions` | `emulateExpertSdr3` bool, `emulateSunSdr2Pro` bool, `cwluBecomesCw` bool, `sendInitialState` bool | `stationTciVersion` | 2 | 11 |
  | `disconnectStationTciClient` | `id` utf8 | `stationTciVersion` | 2 | 11 |
-@@ -6781,6 +6859,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
+@@ -6781,6 +6860,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
  | `resetLevelCalibration` | none | `radioHardwareVersion` | 12 | 11 |
  | `startLevelCalibration` | `levelDbm` f64, `frequencyHz` f64, `sliceId` i64 | `radioHardwareVersion` | 12 | 11 |
  | `cancelLevelCalibration` | none | `radioHardwareVersion` | 12 | 11 |
@@ -427,7 +437,7 @@ index 19c0536c6..eaa79d2ec 100644
  | `dsp.filterResponse` | `sliceId` i64, `highResolution` bool | `dspInfoVersion` | 1 | 11 |
  | `records.subscribe` | `stream` utf8, `backlog` i64 | `recordStreamVersion` | 1 | 11 |
  | `records.unsubscribe` | `stream` utf8 | `recordStreamVersion` | 1 | 11 |
-@@ -6847,6 +6926,10 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
+@@ -6847,6 +6927,10 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
  | `station.settingsExport.begin` | none | `settingsBackupVersion` | 1 | 11 |
  | `station.settingsExport.read` | `transferId` utf8, `offset` i64 | `settingsBackupVersion` | 1 | 11 |
  | `station.settingsExport.cancel` | `transferId` utf8 | `settingsBackupVersion` | 1 | 11 |
@@ -438,7 +448,7 @@ index 19c0536c6..eaa79d2ec 100644
  
  <!-- /surface -->
  
-@@ -7411,6 +7494,26 @@ These command groups need a sentence beyond the table:
+@@ -7411,6 +7495,26 @@ These command groups need a sentence beyond the table:
    and puts the receiver back; it is taken from any window and is accepted
    when nothing runs. "The Core could not read this request." answers
    arguments either verb does not take.
@@ -1290,6 +1300,23 @@ index 000000000..1e9c6fca6
 +  the duration of each corresponding retune.
 +* Exit 7 preserves the JSON when the panel or model follows a wrong room,
 +  final history is incomplete, no audio block ran, or any block failed.
+diff --git a/docs/development/project-status.md b/docs/development/project-status.md
+index 493a97760..410914195 100644
+--- a/docs/development/project-status.md
++++ b/docs/development/project-status.md
+@@ -7,6 +7,12 @@ verbatim from `CLAUDE.md` as of commit 86a1b20d6.
+ 
+ ## Current status
+ 
++The desktop and Core are at **2026.12.2**. See the
++[release summary](../MASTER-PLAN.md), [upgrade checklist](../guides/upgrading-to-2026.12.2.md)
++and [release notes](../../CHANGELOG.md). iPhone and iPad builds ship separately.
++
++## Historical status before 2026.12.0
++
+ 2026.11.1 is the current desktop and Core release; the first table below lists what it adds
+ to 2026.11.0, and the second what 2026.12.0, now being prepared, adds to 2026.11.1. 2026.11.0 combined the work since 2026.10.1,
+ including remote display codec v2, audio-aligned remote RX meters, CW and
 diff --git a/docs/development/upstream-pr-backlog.md b/docs/development/upstream-pr-backlog.md
 new file mode 100644
 index 000000000..13ad07922
@@ -1343,9 +1370,27 @@ index 2d8ffdf44..5e1557e20 100644
  
  On macOS NereusSDR gives a native window only to the widgets that need one:
 diff --git a/docs/guides/install-core-sbc.md b/docs/guides/install-core-sbc.md
-index 70bdeb82c..728bb0642 100644
+index 70bdeb82c..08aa7d3b0 100644
 --- a/docs/guides/install-core-sbc.md
 +++ b/docs/guides/install-core-sbc.md
+@@ -50,7 +50,7 @@ sudo apt install -y ca-certificates curl gnupg avahi-daemon nano
+ 
+ Use the matching Trixie package from the selected
+ [release's Assets](https://github.com/boydsoftprez/NereusSDR/releases).
+-The example below installs 2026.10.1. Copy the whole command block into the
++The example below installs 2026.12.2. Copy the whole command block into the
+ terminal. It downloads the public signing key over HTTPS, checks its full
+ fingerprint, then verifies the signed checksum list and the package before
+ installing. Verification uses a temporary keyring.
+@@ -58,7 +58,7 @@ installing. Verification uses a temporary keyring.
+ ```sh
+ (
+ set -eu
+-release_version=2026.10.1
++release_version=2026.12.2
+ core_package="nereusd_${release_version}_arm64_trixie.deb"
+ release_url="https://github.com/boydsoftprez/NereusSDR/releases/download/v${release_version}"
+ GNUPGHOME=$(mktemp -d)
 @@ -160,6 +160,65 @@ groups the Core does not belong to, so each needs a small systemd drop-in.
    `cat /sys/fs/cgroup/cgroup.subtree_control`. Check how heavily the board is
    loaded if audio breaks up.
@@ -1412,6 +1457,40 @@ index 70bdeb82c..728bb0642 100644
  ## 5. Pair a console
  
  Open NereusSDR on the desktop or the native iPhone/iPad app and choose the
+diff --git a/docs/guides/recordings-and-spectrum-recorder.md b/docs/guides/recordings-and-spectrum-recorder.md
+index 468cfaf3e..51d038a42 100644
+--- a/docs/guides/recordings-and-spectrum-recorder.md
++++ b/docs/guides/recordings-and-spectrum-recorder.md
+@@ -119,16 +119,24 @@ the Core.
+ 1. Open the **Voice keyer** panel from **Containers > Applets > Voice keyer**,
+    or press **VOICE** in the transmit row beside TUNE and MOX and choose
+    **Voice keyer panel ›**. On the phone or iPad, open **Tools > Voice Keyer**.
+-2. Press **Record**, then click the message to record into.
+-3. Speak, then press **Stop**.
++2. On desktop from 2026.12.2, set **Record level** before starting.
++   The default **0 dB** keeps the original level. This affects only new
++   microphone messages. Existing clips, imported files, contact recordings
++   and the live microphone keep their levels.
++3. Press **Record**, then click the message to record into.
++4. Speak, then press **Stop**. If the desktop meter reaches the end,
++   lower **Record level** and record again. The control locks during
++   recording. Each new panel starts at 0 dB.
+ 
+ Messages are recorded from the mic before processing, so each send gets your
+ current mic gain, EQ, compressor and other transmit settings. On the desktop,
+ recording needs this computer's mic as the transmit source. **Import WAV…**
+-fills the first empty message from a WAV file. Right-click a message for
+-**Listen**, **Rename**, **Load WAV…**, **Save as WAV…** and **Clear**.
++fills the first empty message from a WAV file. To check a message locally,
++right-click it and choose **Listen on your speaker**. A normal click
++transmits the message. The menu also offers **Rename…**, **Load WAV…**,
++**Save as WAV…** and **Clear**.
+ 
+-<figure class="screen"><a href="/assets/img/guides/2026-12-voice-keyer.png" aria-label="Open the full Voice keyer panel screenshot"><img src="/assets/img/guides/2026-12-voice-keyer.png" alt="The Voice keyer panel: Record and Stop buttons, the eight messages M1 to M8, the Rpt button with its wait in seconds, and Import WAV" loading="lazy"></a><figcaption><b>The Voice keyer panel</b><span>Eight messages kept on the Core. Click one to send it.</span></figcaption></figure>
++<figure class="screen"><a href="/assets/img/guides/2026-12-voice-keyer.png" aria-label="Open the full Voice keyer panel screenshot"><img src="/assets/img/guides/2026-12-voice-keyer.png" alt="The Voice keyer panel: Record and Stop buttons, the eight messages M1 to M8, the Rpt button with its wait in seconds, and Import WAV" loading="lazy"></a><figcaption><b>The Voice keyer panel</b><span>Eight messages kept on the Core. This earlier panel predates Record level.</span></figcaption></figure>
+ 
+ ### Send a message
+ 
 diff --git a/docs/guides/upgrading-to-2026.12.1.md b/docs/guides/upgrading-to-2026.12.1.md
 new file mode 100644
 index 000000000..facb13a48
@@ -1555,8 +1634,87 @@ index 000000000..facb13a48
 +
 +On iPhone and iPad, the tune row disappears on your current frequency.
 +Watch the time labels scroll with the live waterfall.
+diff --git a/docs/guides/upgrading-to-2026.12.2.md b/docs/guides/upgrading-to-2026.12.2.md
+new file mode 100644
+index 000000000..8ecc9e716
+--- /dev/null
++++ b/docs/guides/upgrading-to-2026.12.2.md
+@@ -0,0 +1,73 @@
++# Upgrading to NereusSDR 2026.12.2
++
++Use this checklist when moving from 2026.12.1. If you are coming from an
++older release, first review the [2026.12.1 upgrade guide](upgrading-to-2026.12.1.md),
++especially the check for receive volume and AGC-T.
++
++## Update the station while it is idle
++
++1. Close the console normally. Back up your settings and microphone
++   profiles, including the settings on a separate Core.
++2. Update the desktop and Core together. Reconnect and check both versions.
++   The iPhone and iPad app updates separately through TestFlight.
++3. Select a familiar band and check the active slice, speaker level and
++   noise controls. The VFO flag now shows your saved **ANF** setting even
++   when the slice finishes loading after the flag appears.
++
++## Check FreeDV before replying
++
++On desktop, tune to the other station's dial frequency. Choose
++**Mode > RADE Auto** and set **Receive** and **Sideband** to **Auto** in
++the **RADE** panel. An updated Core with V2 enabled can listen for V1
++and V2 on both sidebands at that dial. If you know the station's mode,
++choose it directly. Use USB for new contacts on any band. Saved LSB
++choices still work under **Mode > RADE on LSB**.
++
++**A receive lock leaves your transmit mode unchanged.** Entering Auto
++from another RADE mode keeps its transmit choice. From an ordinary voice
++mode it starts with V2 USB. Check **Transmit** before replying. While
++locked, choose **Match TX** to copy the detected version and sideband.
++This leaves the radio in receive.
++
++Noise reduction, SNB and ANF pause on the RADE slice. Their saved settings
++resume when you leave RADE. To check the signal in SSB, choose **Analog**,
++then **Return** to restore the digital dial, mode and filter. See
++[FreeDV operation](../manual/15-rade-freedv.md) for Reporter tuning,
++microphone setup and end-of-over callsigns.
++
++## Check a new voice keyer recording
++
++On desktop, open **Voice keyer**. **Record level** starts at **0 dB**,
++which keeps the original level. It applies only to new microphone clips
++for M1 through M8. Existing messages, imported files, contact recordings
++and live microphone gain stay unchanged.
++
++Set the level before recording. Right-click an empty slot and choose
++**Record into this message**. Speak normally and press **Stop**. If the
++meter reaches the end, lower the level and record again. To check the
++result, right-click the slot and choose **Listen on your speaker**.
++**A normal click on a recorded message sends it on the air.** See the
++[voice keyer guide](recordings-and-spectrum-recorder.md#record-a-message).
++
++## Catch up on Roundtable
++
++On desktop, open an inspector and choose **Messages**. The chat opens in
++its own window. Leave a message fully visible for two seconds to mark it
++read. **Clear** hides this room's history on this computer. Reading or
++clearing a mention also acknowledges it on your station's other devices.
++See [reading and clearing messages](../manual/16-spots-reporters.md#read-and-clear-roundtable-messages).
++
++On an updated iPhone, tap a triangle on the frequency scale to inspect
++activity without retuning. Close the sheet to see **HEARD BY** on the
++waterfall when stations report your transmission. **LAST TX** keeps
++those readings for five seconds after release. Tuning, zooming, changing
++slices or keying again clears them sooner. See
++[Roundtable on iPhone](../manual/07-iphone-operate.md#read-roundtable-reports-without-retuning).
++
++## Make room in a dock
++
++For a docked vertical stack, open **Containers > Edit Container** and
++check **Fit to dock**. To switch between sets of controls while keeping
++meters visible, choose **Group applets into tabs**. Give related applets
++the same **Tab group** name and choose **Apply**. See
++[desktop layout](../manual/10-customize.md#fit-a-dock-and-group-applets).
 diff --git a/docs/manual/03-receive.md b/docs/manual/03-receive.md
-index fa82ff1b6..4dba74a06 100644
+index fa82ff1b6..55101efcc 100644
 --- a/docs/manual/03-receive.md
 +++ b/docs/manual/03-receive.md
 @@ -36,6 +36,11 @@ offsets, RTTY mark and shift, and AGC-T AUTO.
@@ -1633,7 +1791,7 @@ index fa82ff1b6..4dba74a06 100644
  ## Change bands and inspect the recalled state
  
  Use **Band > HF** and choose the named band, or select **GEN** for general
-@@ -130,15 +170,32 @@ through Huge. Check the highlighted segment and frequency scale. A band-plan
+@@ -130,15 +170,42 @@ through Huge. Check the highlighted segment and frequency scale. A band-plan
  label is operating context; it does not choose your receive mode or grant TX
  permission. Keep it legible without obscuring the passband.
  
@@ -1651,9 +1809,17 @@ index fa82ff1b6..4dba74a06 100644
 +
 +Turn the main VFO to tune. The standard controls include receiver volume,
 +AGC-T, filter edges, RIT/XIT offsets, band and mode selection, VFO copy,
-+receiver selection, lock and CTUN. The first softkey advances the menu.
-+The multifunction button cycles the encoder between volume, tuning and
-+zoom. Select a switch, encoder ring, or push switch on the diagram to open its assignments in the panel display. The first choice shows the default action. USB and TCP assignments are saved separately.
++receiver selection, lock and CTUN. Band Shift selects bands through the normal
++band buttons, including with band-plan tuning limits enabled. A saved assignment
++for that press takes precedence over Band Shift. Hold a mode or filter step
++button to open its selection menu. The RIT/XIT button cycles RIT, XIT and Off.
++The first softkey advances the menu. A dash marks an unavailable action.
++
++Press the multifunction button to enter selection mode, rotate the encoder to
++choose volume, tuning or zoom, and press it again to operate the chosen function.
++Select a switch, encoder ring, or push switch on the diagram to open its
++assignments in the panel display. The first choice shows the default action.
++USB and TCP assignments are saved separately.
 +
  ## Select the mode before the filter
  
@@ -1666,11 +1832,13 @@ index fa82ff1b6..4dba74a06 100644
 -list gains **RADE2-U** and **RADE2-L**, and the **Mode** menu offers 16.
 +mode except **SPEC**. Choose **SPEC** from the **Mode** menu. Updated Cores
 +offer 16 modes by default, including **RADE2-U** and **RADE2-L**. Older Cores
-+or those with RADE2 disabled offer 14. See [chapter 15](15-rade-freedv.md#use-the-experimental-rade2-modes).
++or those with RADE2 disabled offer 14. On desktop, [RADE Auto](15-rade-freedv.md#listen-with-rade-auto-on-desktop)
++searches for the receive version and sideband at the current dial. Check
++**Transmit** in the RADE panel before replying.
  
  | Mode family | What to check in NereusSDR |
  | --- | --- |
-@@ -150,7 +207,7 @@ list gains **RADE2-U** and **RADE2-L**, and the **Mode** menu offers 16.
+@@ -150,7 +217,7 @@ list gains **RADE2-U** and **RADE2-L**, and the **Mode** menu offers 16.
  | **DRM** | A mode choice does not itself configure an external digital decoder or audio connection. |
  | **SPEC** | A receive/spectrum mode choice; it cannot be used for transmit. |
  | **RADE-U**, **RADE-L** | Correct sideband and RADE profile/status, using the digital-voice instructions. |
@@ -1679,7 +1847,7 @@ index fa82ff1b6..4dba74a06 100644
  
  A mode label describes how the slice demodulates. It does not by itself
  select the transmitter, establish a software audio route or connect a
-@@ -206,6 +263,12 @@ click for receive-only filter selection.
+@@ -206,6 +273,12 @@ click for receive-only filter selection.
  | **AUTO** | Derive AGC-T adjustment from the measured noise floor. In the RX applet, right-click **AUTO** to open **File > Settings... > DSP > AGC/ALC**; a left-click still turns it on and off. |
  | **SQL** and threshold | Switch the SSB-style squelch and set its threshold on a 0 to 100 scale. Check this when spectrum is active but audio is absent. |
  
@@ -1692,6 +1860,18 @@ index fa82ff1b6..4dba74a06 100644
  AF and AGC-T solve different problems. If audio is simply too loud, adjust
  AF or output volume. If background noise is being raised between signals,
  review AGC mode and AGC-T while holding AF steady. Changing AF alone cannot
+@@ -283,7 +356,10 @@ another. Hardware setup and antenna routing are covered separately.
+ ## Select noise treatment by the problem
+ 
+ Open the flag's **DSP** tab. The NR bank selects one noise-reduction method;
+-NB/NB2, SNB and the automatic notch are separate controls.
++NB/NB2, SNB and the automatic notch are separate controls. When you
++restore a slice, the **ANF** button follows its saved setting. In
++[RADE](15-rade-freedv.md#receive-processing), the Core bypasses ANF,
++SNB and noise reduction on that slice until you leave the mode.
+ 
+ | Control | Implemented purpose and access |
+ | --- | --- |
 diff --git a/docs/manual/04-slices.md b/docs/manual/04-slices.md
 index 53a4dce01..b2106ee95 100644
 --- a/docs/manual/04-slices.md
@@ -1786,7 +1966,7 @@ index f266d1df5..bcc0b789a 100644
  
  ## Start the Core
 diff --git a/docs/manual/07-iphone-operate.md b/docs/manual/07-iphone-operate.md
-index 095702122..c2a72217d 100644
+index 095702122..0553c4832 100644
 --- a/docs/manual/07-iphone-operate.md
 +++ b/docs/manual/07-iphone-operate.md
 @@ -27,7 +27,7 @@ Tap the link chip for connection and performance details under **Tools**. It is
@@ -1798,7 +1978,7 @@ index 095702122..c2a72217d 100644
  
  ## Tune and select a slice
  
-@@ -43,6 +43,44 @@ To choose what a flag's level shows, open the flag's **...** menu, tap **S-meter
+@@ -43,6 +43,58 @@ To choose what a flag's level shows, open the flag's **...** menu, tap **S-meter
  
  Tap/drag behavior is configurable under **Setup > General > Navigation > Touch**. **Drag a flag to tune** changes the flag/passband drag behavior; a drag on empty band pans the view. **Tap to tune on the band** tunes the active slice at a tapped frequency. **Double-tap action** selects **Tune**, **Center**, or **None**. **Snap tap-to-tune to step** rounds a tap to the nearest slice step when tap-to-tune or double-tap Tune is enabled. These settings apply to this phone.
  
@@ -1810,8 +1990,11 @@ index 095702122..c2a72217d 100644
 +station.
 +
 +1. On **Panadapter**, tap the [**Roundtable** line in the active slice flag](images/iphone-roundtable-initial-original.png).
-+   The sheet lists stations on your frequency. The tune button stays hidden here.
-+2. Tap a different station's frequency tag. Check **Viewing, not tuned** and
++   The line shows the current talker when known. The sheet lists stations
++   on your frequency. The tune button stays hidden here.
++2. On iPhone, tap a triangle along the bottom of the frequency scale to
++   inspect another frequency. If several are close together, choose one
++   from **Roundtable frequencies**. Check **Viewing, not tuned** and
 +   the offset from your slice. Your receiver stays where it was. You can
 +   read the messages, but posting requires a slice tuned to that frequency.
 +3. Tap **Back to my slice** to return to your reports. Choose **Tune slice A
@@ -1827,12 +2010,23 @@ index 095702122..c2a72217d 100644
 +and the full sheet. As the sheet rises, [**LIVE** and **SAVE** move up
 +together](images/iphone-roundtable-own-original.png) while there is room.
 +If the waterfall gets too short, [both buttons disappear](images/iphone-roundtable-raised-original.png).
-+Lower the sheet to see the buttons and any hidden flags or tags again.
++Lower the sheet to see the buttons and any hidden flags or markers again.
 +Tap **×** to close the sheet.
 +
 +Check the **PTT** label before touching it. **PTT Hold** beside the message
 +box is a press-and-hold control. Closing the sheet returns to the regular
 +band controls.
++
++On iPhone, close the sheet and leave room on the waterfall for reports. With
++Roundtable live and your station visible, **HEARD BY** lists the stations
++reporting your transmission and their readings. **Waiting for reports**
++means no fresh reports have arrived. A plus count shows how many more
++reports there are than the screen can fit.
++
++After you release PTT, **LAST TX** holds those readings for five seconds.
++The countdown shows how long they will stay on screen. Tuning, zooming,
++switching slices or keying again clears the previous readings. If nobody
++reported your transmission, there is no **LAST TX** panel.
 +
 +On iPad, tap **Roundtable** on the slice flag to bring its applet into
 +view in the applet column. With the column hidden, a service that supports frequency
@@ -1843,7 +2037,7 @@ index 095702122..c2a72217d 100644
  ## Use the dial or thumbwheel
  
  Open **Setup > General > Navigation**. Under **Tuning dial**, choose one of the listed choices:
-@@ -62,7 +100,7 @@ Tap **Modes** in the tab bar. It is a single vertically scrolling page, arranged
+@@ -62,7 +114,7 @@ Tap **Modes** in the tab bar. It is a single vertically scrolling page, arranged
  
  | Section/control | What it does | How to confirm |
  |---|---|---|
@@ -1852,7 +2046,7 @@ index 095702122..c2a72217d 100644
  | **Filter** presets and **Low/High** | Chooses a Core-listed filter or opens a number pad for an edge | Preset is lit; read both edges after the Core accepts the change |
  | **Front end** ATT / S-ATT / A-ATT | Chooses preamp/attenuator behavior; radio-provided preamp, step-attenuation range and antenna choices vary by Core/radio | Read selected button, dB value and antenna; unavailable hardware/features are omitted or explained |
  | **AGC** and **AGC-T** | Chooses the Core's AGC mode and threshold; **AUTO** enables automatic threshold control when offered | Lit AGC/AUTO and threshold readout; AUTO may show its selected threshold information |
-@@ -176,6 +214,7 @@ know, and Connection and performance remains useful for the phone's own link.
+@@ -176,6 +228,7 @@ know, and Connection and performance remains useful for the phone's own link.
  
  | Tool | Procedure and scope |
  | --- | --- |
@@ -2172,10 +2366,23 @@ index 8392c98ed..6da3439c8 100644
 +
  For RADE receive and FreeDV Reporter, see [chapter 15](15-rade-freedv.md). For Spot Hub sources, see [chapter 16](16-spots-reporters.md). For receiver noise reduction and filter setup, see [chapter 13](13-receiver-dsp.md).
 diff --git a/docs/manual/10-customize.md b/docs/manual/10-customize.md
-index 1b92576ef..cfaa10ac3 100644
+index 1b92576ef..66a97ffff 100644
 --- a/docs/manual/10-customize.md
 +++ b/docs/manual/10-customize.md
-@@ -88,9 +88,12 @@ A container can hold meters, existing applets and individual controls. Its
+@@ -47,6 +47,12 @@ Open **File > Settings... > Display > Levels** for the waterfall's levels and **
+ 
+ In the **Smoothing** group on **Waterfall**, **WF Detector** offers **Peak**, **Rosenfell**, **Average**, and **Sample** (waterfall has no RMS choice). These reduce FFT bins into each waterfall pixel/column. **WF Averaging** uses **None**, **Recursive**, **Time Window**, or **Log Recursive** to smooth successive waterfall frames/rows; its **WF Avg Time** is independent from the spectrum averaging time. Longer time suppresses rapid change and leaves more temporal persistence. Choose the detector for how narrow signals render, then adjust averaging while comparing a changing signal so detail does not smear more than you intend.
+ 
++To hide the shaded receive passband and its edges on the spectrum and
++waterfall, clear **RX Passband** under **Waterfall > Overlays**. On a pan’s
++**Display** panel, use **Waterfall > Overlays > Passband**. The VFO line
++and triangle remain visible. Turn the overlay back on to check the filter
++edges. The setting leaves your receive bandwidth unchanged.
++
+ In **Overlays**, enable RX filter edges, TX filter edges on the RX waterfall, and/or RX/TX zero lines to compare passbands and center-frequency references against stored history. In the **Time** group, **Timestamp Position** chooses **None**, **Left**, or **Right** for each row; **Timestamp Mode** chooses **UTC** or **Local** (the pill says **Timestamp**; the phone says **Timestamp** and **Time Zone**). Enable a side and select the time basis, then compare a newly painted row to the desktop clock. Historical rows retain their own time; the label is not a live tuning indicator. **Depth** (the pill and phone say **Rewind**) requests 60 seconds, 5, 15, or 20 minutes. Read the rewind line under **Depth** ("Keeps ... at this Rate") after changing depth or update period: the ring is capped at 16,384 rows, so faster updates can shorten actual history. Update period also changes the waterfall's temporal detail. Set the requested depth, then adjust update period and check the effective readback again.
+ 
+ Both waterfalls have a custom gradient editor. For the receive waterfall, choose **Custom** as the **Color Scheme** on **File > Settings... > Display > Waterfall**, then click **Edit Custom gradient…** (it is grayed, with a reason, until Custom is chosen). For the transmit waterfall, do the same on **Transmit Display**. In the editor, click to add a stop, drag a stop to move it, double-click it to change its color, or right-click a middle stop to remove it. The two end stops stay in place. Confirm the scheme remains **Custom** and inspect the live waterfall before relying on the gradient. The receive and transmit gradients are separate, and each is kept on this computer.
+@@ -88,9 +94,12 @@ A container can hold meters, existing applets and individual controls. Its
  layout arranges those views; it does not create a receiver or grant transmit
  rights. **View > Pan Layout** separately arranges panadapter windows.
  
@@ -2191,7 +2398,38 @@ index 1b92576ef..cfaa10ac3 100644
  
  ### Create and configure a source-associated container
  
-@@ -246,6 +249,29 @@ specific operating procedure. **Presets…**, **Copy settings** and **Paste
+@@ -143,6 +152,18 @@ current committed state while retaining unrelated draft edits. Inspect the
+ result and retry Apply. A storage/save failure leaves a reason and is not a
+ successful commit; do not assume the preview is now the persisted layout.
+ 
++### Fit a dock and group applets
++
++Open **Containers > Edit Container** and choose **Vertical stack**.
++For a docked panel, leave **Fit to dock** checked to compact supported
++controls and meter rows. Scroll if they still need more room. Clear the
++box to keep their usual sizes.
++
++Select **Group applets into tabs**. Under **Contents**, select an applet
++and enter a name in **Tab group**. Give related applets the same name to
++show them together. Clear a name to return to the default group. Choose
++**Apply**, then switch tabs and check that the meters stay visible.
++
+ ### Put TX applet rows or a large frequency readout in a container
+ 
+ **Available** also lists the TX applet's rows as separate items: **TX
+@@ -182,6 +203,11 @@ button. It has the same settings as **Band Buttons**, plus a **Nereus colours**
+ group: **Button text**, **Background top**, **Background bottom**, **Selected
+ top** and **Selected bottom**.
+ 
++For a large copy of the slice flag’s padlock, add **Frequency lock** from
++the **Buttons** list. Click it to lock or unlock the slice frequency.
++The closed padlock glows amber. In a stack of its own, the button grows
++as you enlarge the container.
++
+ **Frequency (Custom)** is a frequency readout you can size and style, beside
+ the fixed **Frequency (Longpath)** item. Its properties are **Font size** (12
+ to 160), **Fit font to the width**, **Font color**, **Center in the box**, and
+@@ -246,6 +272,29 @@ specific operating procedure. **Presets…**, **Copy settings** and **Paste
  settings** from the earlier editor are hidden in this draft editor;
  choose its offered faces or duplicate a compatible ordinary object instead.
  
@@ -2221,7 +2459,7 @@ index 1b92576ef..cfaa10ac3 100644
  ### Choose Classic or Modern bar meters
  
  Bar meters in a container have two faces. **Classic** is the familiar bar and is
-@@ -300,6 +326,36 @@ The workspace look is how the main window opens. Its container headers, Arrange
+@@ -300,6 +349,40 @@ The workspace look is how the main window opens. Its container headers, Arrange
  
  **Recordings and Voice keyer.** **Containers > Applets** also shows or hides the **Recordings** panel and the **Voice keyer** panel. Both start hidden. See [Recordings](21-recordings.md).
  
@@ -2246,6 +2484,10 @@ index 1b92576ef..cfaa10ac3 100644
 +   workspace. Scaling stops at half size. Make the window larger if a
 +   control is still out of reach.
 +
++To show just one applet from a hidden, unlocked Main Panel, select it in
++**Containers > Applets**. It opens in its own free container on the blank
++canvas. Choose **Return** to put it back in the Main Panel.
++
 +### Copy a whole container to another workspace
 +
 +Open the container’s options menu or right-click it and choose **Copy to
@@ -2258,7 +2500,7 @@ index 1b92576ef..cfaa10ac3 100644
  ### Copy a container item layout between containers
  
  Use **Save… / Load…** for the selected container's portable file, including
-@@ -353,6 +409,36 @@ or the optional second-axis selector does not provide missing telemetry.
+@@ -353,6 +436,36 @@ or the optional second-axis selector does not provide missing telemetry.
  
  **Microphone waveform** and **Decoded speech waveform** are meters for RADE digital voice. In **Containers > Edit Container**, set the container's **Slice** to a slice that is in a RADE mode, select the meter in **Available**, press **Add →**, and set its **Time span**, **Face Height** and **Trace Color** under **Appearance and waveform**. The microphone meter also has **Microphone stage**. They watch audio that is already running and change nothing. A meter on a slice that is not in a RADE mode reads "Select a RADE slice for this waveform". The full procedure, and what each waiting message means, is in [chapter 15](15-rade-freedv.md#watch-the-rade-audio-in-a-container).
  
@@ -2295,7 +2537,7 @@ index 1b92576ef..cfaa10ac3 100644
  ### Add and tune a Filter Display
  
  **Filter Display** is implemented and can be added from **Available > FilterDisplay** in the catalog (older editors group it under **Special**). It is a compact receiver display that draws a panadapter, waterfall, or both, with the current receive/transmit filter edges and notch markers. It needs live analyzer frames to show signal detail; without a feed it can still appear as a blank configured item. The display follows its effective source: the container's **Slice** unless **Advanced bindings > Source** overrides it. Check both before tuning its item.
-@@ -368,7 +454,11 @@ This item is a visual aid; it does not edit filter edges or notch frequencies. M
+@@ -368,7 +481,11 @@ This item is a visual aid; it does not edit filter edges or notch frequencies. M
  
  A **Rotator** item can render azimuth, elevation, or both. It shows the rotor of the window it sits in, which is set up under **File > Settings... > CAT & Network > Rotor** (see [chapter 8](08-shared-core.md#play-the-core-speaker) for how that rotor is shared). Drag the pointer to a new heading and let go to turn the rotor; the turn is sent on release, not while you drag. Set its display mode to **Azimuth**, **Elevation**, or **Both**. If no rotor is set up, the item stays a visual object with no live value.
  
@@ -2308,7 +2550,7 @@ index 1b92576ef..cfaa10ac3 100644
  
  The MMIO endpoint editor configures a data connection and exposes received variable values. It does not certify that a sender is connected or that arbitrary external devices are compatible. Start with a non-critical test value and confirm the value readback before relying on it at the operating position.
  
-@@ -412,7 +502,7 @@ On a Mac, Ctrl in this list is the Command key.
+@@ -412,7 +529,7 @@ On a Mac, Ctrl in this list is the Command key.
  | Comma / period (hold) | CW dot and dash, in CW mode. |
  | Slash (hold) | CW straight key, in CW mode. |
  
@@ -2364,9 +2606,18 @@ index 5d3952486..a5b2ba70c 100644
  
  Read the **Core isn't answering** sheet and its tried-path results. If it says local-network access is denied, open iOS **Settings > Privacy & Security > Local Network**, allow NereusSDR, then tap **Try again**. Otherwise check that the Core computer is awake, its NereusSDR Core switch is on, and the home internet or intended remote route is available. Reconnect on the same Wi-Fi first when at the station. If the app says the Core or app needs updating, follow the named side of the version message; the sheet says which one must be updated.
 diff --git a/docs/manual/12-reference.md b/docs/manual/12-reference.md
-index 4c7d136d4..32326bac5 100644
+index 4c7d136d4..f00002d91 100644
 --- a/docs/manual/12-reference.md
 +++ b/docs/manual/12-reference.md
+@@ -242,7 +242,7 @@ desktop build. Those are different from the explicit unbuilt surfaces above.
+ | Listen to two parts of a band or arrange multiple panes. | [Slices and panadapters](04-slices.md). |
+ | Prepare a microphone and make an over. | [Transmit](05-transmit.md), then [voice profiles](14-voice-profiles.md). |
+ | Connect a digital application. | [Complete VAX receive/TX/restore route](09-tools.md#worked-route-receive-through-vax-key-from-nereussdr). |
+-| Use RADE digital voice and find another station. | [RADE receive](15-rade-freedv.md#receive-with-rade), [short call](15-rade-freedv.md#prepare-and-transmit-rade), then [reporter connection](15-rade-freedv.md#open-freedv-reporter). |
++| Use RADE digital voice and find another station. | [RADE receive](15-rade-freedv.md#receive-with-rade), [RADE Auto](15-rade-freedv.md#listen-with-rade-auto-on-desktop), [short call](15-rade-freedv.md#prepare-and-transmit-rade), then [reporter connection](15-rade-freedv.md#open-freedv-reporter). |
+ | Watch the RADE microphone or decoded speech. | [Watch the RADE audio in a container](15-rade-freedv.md#watch-the-rade-audio-in-a-container). |
+ | Configure the radio front end, antenna or PA readings. | [Hardware/calibration](17-hardware-antennas-calibration.md). |
+ | Operate feedback calibration or two-ADC diversity. | [PureSignal/diversity](18-puresignal-diversity.md). |
 @@ -266,6 +266,6 @@ desktop build. Those are different from the explicit unbuilt surfaces above.
  
  **VAX**: Virtual audio channels for routing receive and transmit sound to digital-mode software on the computer running those channels.
@@ -2376,10 +2627,10 @@ index 4c7d136d4..32326bac5 100644
  
  **TXcontrol**: Ownership held by the desktop window that is allowed to control transmit. TCI transmit requires this ownership.
 diff --git a/docs/manual/15-rade-freedv.md b/docs/manual/15-rade-freedv.md
-index 1eec6323c..d21785553 100644
+index 1eec6323c..662880734 100644
 --- a/docs/manual/15-rade-freedv.md
 +++ b/docs/manual/15-rade-freedv.md
-@@ -1,11 +1,87 @@
+@@ -1,20 +1,97 @@
  # RADE and FreeDV Reporter
  
 -RADE receive and transmit controls use a RADE-U or RADE-L slice. The experimental RADE2-U and RADE2-L modes use the same controls; they are off until you turn them on (see [Turn on the experimental RADE2 modes](#turn-on-the-experimental-rade2-modes)). FreeDV Reporter is a separate station-presence and messaging tool. It lists stations and can tune to a selected frequency, but it is not a FreeDV voice decoder. FreeDV voice operation is not exposed as a separate mode in the mode menu. For VAX or TCI routing to an external digital application, see [chapter 9](09-tools.md).
@@ -2408,6 +2659,7 @@ index 1eec6323c..d21785553 100644
 +**RADE** panel and set **Receive** and **Sideband** to **Auto** to listen
 +for V1 or V2 on either side of that dial. To narrow the search, fix one
 +choice. For example, **V1** with **Auto** checks both sidebands for V1.
++You can also change the receive sideband from **Mode > RADE sideband**.
 +Auto needs an updated Core with V2 enabled. It does not scan other dials.
 +
 +**Searching** means the decoder is waiting for enough evidence to play
@@ -2469,7 +2721,48 @@ index 1eec6323c..d21785553 100644
  RADE receive, modem synchronization and FreeDV Reporter service status are separate. A Reporter connection supplies station presence/messaging; it does not make a RADE slice synchronize or decode. You do not need the Reporter service connected to receive RADE audio.
  
  For a receive session:
-@@ -57,15 +133,19 @@ What each meter needs to draw a trace, and what its message means:
+ 
+-1. Before entering RADE, select the intended slice in ordinary **USB** or **LSB** and verify its receive route with a known audible signal. Then choose **RADE-U** for an upper-sideband signal or **RADE-L** for a lower-sideband signal, tune to the RADE signal and check that the passband contains it. Silence while the RADE decoder warms up or has no decoded speech is expected; it is not by itself an audio-route fault.
++1. Before entering RADE, select the intended slice in ordinary **USB** or **LSB** and verify its receive route with a known audible signal. Choose the station’s RADE version and sideband or use [RADE Auto](#listen-with-rade-auto-on-desktop) on desktop. Tune to the reported dial frequency. Silence while the RADE decoder warms up or has no decoded speech is expected; it is not by itself an audio-route fault.
+ 2. Show the desktop **RADE** applet from the applet/container controls, or inspect the RADE row for that slice on iPhone/iPad. Keep the selected slice active while reading its status.
+ 3. Watch **Sync** and **SNR** together. Gray means not synchronized; yellow means synchronized below 5 dB SNR or a missing numeric estimate; green means synchronized at 5 dB SNR or higher. SNR by itself is not a lock indication. If Sync stays gray, recheck the sideband, tuning, passband and visible signal, then read any Core/build readiness reason. Do not require audible decoded speech before synchronization.
+ 4. When synchronization holds, listen for decoded RADE speech. Read **Offset** as the modem's signed frequency-offset estimate, not as a command to retune the VFO. If you need to tune the signal, use the receiver's frequency control and watch whether Sync improves.
+-5. Read **Last RX** only as a successfully decoded RADE text item. In this build the RADE text path carries the callsign in the end-of-over (EOO) field; it does not provide a grid square or a general text-message channel. A new callsign in **Last RX** confirms that text decode, not that the FreeDV Reporter service connected or that the received voice was intelligible. The RADE2-U and RADE2-L modes do not decode a callsign, so **Last RX** stays empty in them.
++5. Read **Last RX** only as a successfully decoded RADE text item. In this build the RADE text path carries the callsign in the end-of-over (EOO) field; it does not provide a grid square or a general text-message channel. A new callsign in **Last RX** confirms that text decode, not that the FreeDV Reporter service connected or that the received voice was intelligible. Only V1 carries a callsign at the end of an over. In Auto, check the detected receive version even if your transmit mode is V2.
+ 
+ The **RADE** applet also has a **Profile** selector for transmit setup and **Reset vocoder**. The profile changes the shared active microphone profile and may be unavailable while transmit settings are refused. Reset affects the active slice's transmit vocoder; it does not retune, repair a missing codec/model, or reset the receive filter. Use either only for its named purpose.
+ 
+@@ -22,11 +99,18 @@ The **RADE** applet also has a **Profile** selector for transmit setup and **Res
+ 
+ Use the built-in RADE mode and its normal NereusSDR transmit path; an external FreeDV Reporter connection does not key the radio. Prepare one short call in this order:
+ 
+-1. Select the slice you are authorized to transmit from and choose **RADE-U** or **RADE-L** for the intended sideband. Confirm that the mode is accepted and that the Core reports no modem/model readiness refusal. A RADE2-U or RADE2-L transmission does not send your callsign at the end of the over.
++1. Select your transmit slice. Choose **RADE-U** or **RADE-L** for V1,
++   **RADE2-U** or **RADE2-L** for V2. In Auto, verify **Transmit** in the
++   RADE panel. A receive lock alone leaves your transmit choice unchanged.
++   Check for a readiness warning before continuing.
+ 2. Before going on air, open **Setup > Audio > Microphone** and select the microphone source that will supply speech: **PC Mic**, **Radio Mic** when the radio supports it, or **VAX TX (virtual device)** on a supported host. Confirm that the selected source and its available input indication match the source you intend to speak into. See [chapter 5](05-transmit.md) for source-specific checks and [chapter 9](09-tools.md) for the VAX TX route.
+ 3. In the RADE applet's **Profile** selector, select the intended microphone profile while transmit settings are permitted. This uses the shared Mic Profile Manager, not a separate RADE profile store. If the station has a **RADE** profile, inspect that profile's leveler state: the RADE transmit path applies its own pre-codec mic gain/leveler and 80 Hz high-pass, then sends encoded modem audio through the WDSP TX modulator. The source specifically requires the RADE profile to disable the ordinary WDSP TXA Leveler so it does not act on the modem waveform. Do not use the ordinary SSB leveler/EQ recipe as a RADE tuning recipe; use [chapter 14](14-voice-profiles.md) to inspect and restore the shared profile.
+ 4. Confirm transmit ownership, selected slice, band, interlocks and power in [chapter 5](05-transmit.md). For this manual-key route, use NereusSDR's **MOX** control to key; do not depend on a Reporter connection or an undocumented external keying command. Speak a short call into the selected source and monitor the normal transmit state.
+-5. Turn **MOX** off at the end of the call. Confirm the TX indication clears and the selected slice returns to receive. During the other station's next over, listen for decoded RADE speech and, in RADE-U or RADE-L, watch for its callsign in **Last RX** when its EOO is decoded. That callsign is the peer's EOO readback; it is not an acknowledgment that the peer copied your transmission.
++5. Turn **MOX** off when you finish speaking. The Core can briefly hold
++   transmit while it sends the last speech samples and the end marker.
++   Wait for the TX indication to clear before changing modes. Listen for
++   the reply. A V1 callsign in **Last RX** identifies the sender but
++   cannot confirm that the other station heard you.
+ 6. If you changed the shared profile or TX source for the session, restore the previous active profile and source after the transmission, then verify their readbacks. If the Core refuses the profile or key request, follow the displayed refusal and do not repeat the request blindly.
+ 
+ The mode's receive **Sync**, signed **Offset**, decoded speech and **Last RX** answer different questions. Reporter **Connected** status only reports the separate station-presence service. For that service and its station list, continue with [Open FreeDV Reporter](#open-freedv-reporter).
+@@ -48,7 +132,7 @@ To show one:
+ What each meter needs to draw a trace, and what its message means:
+ 
+ * The microphone meter draws only when the container's slice is the transmit slice. On any other slice it reads "Microphone belongs to the current TX-bound slice".
+-* **Conditioned encoder input** has samples only while RADE transmit is running. Before the first RADE transmission it reads "Conditioned input has not started. Select Raw microphone for setup."; between transmissions it reads "Waiting for conditioned encoder input". Choose **Raw microphone** to see your microphone level before you key.
++* Choose **Raw microphone** to check the level before you key. If **Conditioned encoder input** says “Conditioned input has not started”, switch to **Raw microphone** for setup. Once the RADE path has run, the conditioned trace can also show microphone activity between transmissions. Check the TX indicator to see whether the radio is keyed.
+ * "Waiting for existing microphone stream" means the microphone path is not running yet. "Waiting for actual remote microphone PCM" means the microphone is on a remote device that has not sent audio. "TCI input waveform is unavailable in this phase" means the transmit source is a TCI program, which this meter does not show.
+ * The decoded speech meter reads "Waiting for actual decoded speech" until the decoder has produced speech, and "Decoder gated while this slice transmits" while the slice is transmitting.
+ * A trace is marked " · clipped" when samples went past full scale, and " · observation gaps" when some audio was missed on the way to the meter. Gaps do not mean the audio itself was damaged.
+@@ -57,17 +141,21 @@ What each meter needs to draw a trace, and what its message means:
  
  On a remote desktop the waveforms come from the Core. They need a 2026.10.1 Core; an older Core shows "This Core does not support exact waveform observation." While the Core starts the feed, a remote meter reads "Waiting for the Core waveform source." or "Waiting for observed Core PCM". The phone app has no waveform meter in this version.
  
@@ -2492,9 +2785,12 @@ index 1eec6323c..d21785553 100644
 -* **RADE2-U** and **RADE2-L** appear in the **Mode** menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltip reads "Experimental RADE v2 speech mode". On the iPhone and iPad app they appear in the **Modes** page with an asterisk, and a note says "* RADE2 modes are experimental."
 +* **RADE2-U** and **RADE2-L** appear in the **Mode** menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltips identify both modes as experimental and explain which sideband to choose. On the iPhone and iPad app they appear in the **Modes** page with an asterisk, and a note says "* RADE2 modes are experimental."
  * They use the same passband as RADE-U and RADE-L (RADE2-U is 650 to 2350 Hz, RADE2-L is -2350 to -650 Hz). Sync, SNR and Offset read as they do in RADE-U and RADE-L.
- * They send and decode no callsign at the end of an over, so **Last RX** stays empty.
+-* They send and decode no callsign at the end of an over, so **Last RX** stays empty.
++* A V2 transmission carries no end-of-over callsign. When Auto receives V1, **Last RX** can show a decoded V1 callsign even with **Transmit** set to V2.
  
-@@ -89,7 +169,20 @@ On desktop, use **Band** at the bottom for All or a listed amateur band, then **
+ If a slice comes back in RADE2-U or RADE2-L while the Core has them off, for example from a saved setting, the slice shows the reason "Experimental RADE V2 is disabled. Start the Core with NEREUS_ENABLE_RADE_V2=1 to enable it." and does not start.
+ 
+@@ -89,7 +177,22 @@ On desktop, use **Band** at the bottom for All or a listed amateur band, then **
  
  Use the **Show** menu to show or hide individual table columns. To filter a particular column, right-click its header or use **Filter > [column]**. Choose a comparison operator, enter a value in the column's displayed units, and inspect the reduced result list. Operators include greater/equal, greater, equal, not equal, less and less/equal. Reopen that column's filter menu and choose **Clear filter** to remove its condition. Several column filters can be active together. Use **Idle longer than** to hide stations older than 30 minutes, 1 hour or 2 hours, or choose **Never**. A hidden row is filtered from the list; it is not evidence that the station disconnected.
  
@@ -2506,7 +2802,9 @@ index 1eec6323c..d21785553 100644
 +which version was reported or kept. An unknown version or a receive-only
 +station keeps your version. A missing sideband defaults to USB. If the Core
 +cannot select V2, a move to V2 leaves the dial alone. In other modes
-+only the dial changes. Check your transmit slice before pressing PTT.
++only the dial changes. Following a station from RADE Auto switches the
++slice to manual reception on the chosen mode. Select **Mode > RADE Auto**
++to resume searching. Check your transmit slice before pressing PTT.
 +
 +The Core reports the sideband of the listed receiver with its dial, including after reconnecting. With multiple RADE receivers, the first one in creation order supplies the station listing. Outgoing QSY requests share that sideband. Check it before inviting someone. A lock can appear as RADEV1 or RADEV2 with SNR and an empty callsign. Automatic end-of-over callsigns remain a V1 feature.
 +
@@ -2516,29 +2814,63 @@ index 1eec6323c..d21785553 100644
  
  ## Send or save a status message
  
-@@ -99,4 +192,4 @@ Check the service status after sending. If the message does not appear in statio
+@@ -99,4 +202,4 @@ Check the service status after sending. If the message does not appear in statio
  
  ## If the list or RADE status is empty
  
 -For an empty Reporter list, verify that the FreeDV Reporter tool/service is available and connected, then check the current band/exact-frequency and column filters, hidden columns, and idle timeout. Clear filters and choose **All** to restore the broadest view. For RADE, verify the slice is actually in RADE-U or RADE-L (or RADE2-U or RADE2-L when you have turned them on), the correct sideband is selected, and the Core reports the necessary codec/model readiness. The phone receive row is shown for the RADE modes: it reads the callsign or “RADE”, lock dot, SNR and signed offset when the Core sends sync status; an older Core shows a specific missing-status reason. On desktop, Profile and Reset vocoder are transmit-permission gated; the phone is a read-only receive row and does not expose those transmit controls. The FreeDV Reporter list is not a substitute for RADE Sync or Last RX, and Spot Hub's FreeDV source is a distinct view described in [chapter 16](16-spots-reporters.md).
 +For an empty Reporter list, verify that the FreeDV Reporter tool/service is available and connected, then check the current band/exact-frequency and column filters, hidden columns, and idle timeout. Clear filters and choose **All** to restore the broadest view. For RADE, verify the slice is actually in RADE-U or RADE-L (or RADE2-U or RADE2-L when offered by the Core), the correct sideband is selected, and the Core reports the necessary codec/model readiness. The phone receive row is shown for the RADE modes: it reads the callsign or “RADE”, lock dot, SNR and signed offset when the Core sends sync status; an older Core shows a specific missing-status reason. On desktop, Profile and Reset vocoder are transmit-permission gated; the phone is a read-only receive row and does not expose those transmit controls. The FreeDV Reporter list is not a substitute for RADE Sync or Last RX, and Spot Hub's FreeDV source is a distinct view described in [chapter 16](16-spots-reporters.md).
 diff --git a/docs/manual/16-spots-reporters.md b/docs/manual/16-spots-reporters.md
-index 2f887b067..aa0cf6d29 100644
+index 2f887b067..de08e5aac 100644
 --- a/docs/manual/16-spots-reporters.md
 +++ b/docs/manual/16-spots-reporters.md
-@@ -147,7 +147,11 @@ To change the units, open the **Roundtable** tab in Spot Hub and set **Signal fo
+@@ -147,10 +147,44 @@ To change the units, open the **Roundtable** tab in Spot Hub and set **Signal fo
  
  Click any tag, your own line in the strip, or the Roundtable line on any slice's flag. A box opens over the waterfall, just under the strip and lined up with your line, showing that frequency. When the waterfall is too short for it, the box opens upward over the spectrum instead. Your radio does not move. When it is not your frequency, the box says **Viewing** and how far away it is, with **‹ Back to my slice**. It lists who is **On frequency**, with **keyed** and each station's offset, then the readings with distance and bearing. A **Your pan** row first shows the strongest signal your own panadapter sees in that sideband while someone is on the air there. It shows a dash while nobody is on the air, while you transmit, or when the frequency is off your pan.
  
 -To move the box, drag it by its top row. It opens where you left it after you close it, switch panadapters or restart, and it never goes off the panadapter. Every panadapter uses the same spot. Double-click the top row to put it back under the strip.
 +Drag the top row to move the box. In a regular workspace the box stays inside the panadapter and remembers its position between sessions. In a [Blank Canvas workspace](10-customize.md#build-a-workspace-on-a-blank-canvas), drag the box into open space beside the panadapter to clear the waterfall. It stays inside the canvas and moves or hides with the panadapter's container. The canvas remembers the box's position relative to the panadapter. Double-click the top row to put it back under the strip.
-+
+ 
+-**Tune slice A here** moves your slice there and closes the box. It is grayed while you transmit, when no radio is connected, and when the slice is already there. **Messages** opens the Roundtable panel on that frequency. The **⋯** button offers the same choices plus **Read reports**. Click the same thing again, select **×**, or press Escape to close the box. Clicking another tag switches the box to it. Clicking or dragging the band still tunes as usual and leaves the box open. You can look at a frequency while you are transmitting.
 +Drag the striped grip in the bottom corner to resize the text, rows and buttons together. When the box opens to the left of the dial with its right edge fixed, look for the grip on the left. Double-click the grip to return to 100%.
 +
 +Each workspace on this computer remembers your preferred size from 75% to 200%. A small panadapter can temporarily show the box smaller. Scroll inside the box to see more stations. Your preferred size returns when there is room again. Copying or exporting a workspace includes that preference. Other desktops connected to the same Core keep their own sizes.
++
++**Tune slice A here** moves your slice there and closes the box. It is grayed while you transmit, when no radio is connected, and when the slice is already there. **Messages** opens a [separate chat window](#read-and-clear-roundtable-messages) for that frequency. The **⋯** button offers the same choices plus **Read reports**. Click the same thing again, select **×**, or press Escape to close the box. Clicking another tag switches the box to it. Clicking or dragging the band still tunes as usual and leaves the box open. You can look at a frequency while you are transmitting.
  
- **Tune slice A here** moves your slice there and closes the box. It is grayed while you transmit, when no radio is connected, and when the slice is already there. **Messages** opens the Roundtable panel on that frequency. The **⋯** button offers the same choices plus **Read reports**. Click the same thing again, select **×**, or press Escape to close the box. Clicking another tag switches the box to it. Clicking or dragging the band still tunes as usual and leaves the box open. You can look at a frequency while you are transmitting.
+ Right-click a tag for **Open inspector**, **Tune slice A here**, **Messages** and **Signal**.
  
+ A desktop signed in to a Core over the network shows the same reports.
++
++In a [fitted dock](10-customize.md#fit-a-dock-and-group-applets), the
++Roundtable panel keeps the current speaker and **On your radio** reading
++in view as you scroll. **LAST TURN** labels readings from a finished turn.
++In the inspector, **keyed** identifies the stations talking now. A station
++can stay on the frequency after it stops transmitting.
++
++### Read and clear Roundtable messages
++
++Click **Messages** in the inspector. Check the frequency in the window
++title. You can read without moving your receiver. To post, tune a slice
++to that frequency, type a message and choose **Send**. If sending is
++unavailable, check the reason beside the message box.
++
++**Messages** lights up for new arrivals even when the window is open.
++Choose **A message names you** to jump to a mention. Leave a new message
++fully in view for two seconds to mark it read. Reading the newest message
++leaves older messages you skipped unread. This computer remembers your
++place in each room when you restart.
++
++Choose **Clear** beside the message box to hide the current room’s history
++on this computer. Everyone else can still see those messages. Later
++arrivals stay visible. Reading or clearing a mention also acknowledges it
++on the station’s other devices.
++
++In the chat window, use **Ctrl** with **+**, **−** or the mouse wheel to
++change text size. **Ctrl+0** restores the usual size. Use **Command** on
++Mac. This computer remembers the window position, size and zoom. Click
++**Messages** again for the same frequency to close the window or bring
++back a minimized one.
 diff --git a/docs/manual/17-hardware-antennas-calibration.md b/docs/manual/17-hardware-antennas-calibration.md
 index 8ccc79580..dc454e6bc 100644
 --- a/docs/manual/17-hardware-antennas-calibration.md
@@ -2662,8 +2994,48 @@ index a0598d1d0..3af0a3d36 100644
  
  Desktop setup pages live at **File > Settings... > CAT & Network**. 4O3A devices are under **4O3A**. RF2K-S is under **RF-Kit**. The desktop's right-side applets show live operation: **Amp**, **Tuner**, **RF-Kit** and **Rotor**. The phone uses **Radio > Power Genius XL**, **Tuner Genius**, or **RF2K-S**. The phone pages show the Core's device records and use the same shared controls where its Core connection and capability catalog support them.
  
+diff --git a/docs/manual/20-phone-preferences.md b/docs/manual/20-phone-preferences.md
+index 231b01492..f9d0142b3 100644
+--- a/docs/manual/20-phone-preferences.md
++++ b/docs/manual/20-phone-preferences.md
+@@ -43,7 +43,7 @@ badge on each group:
+ | **Band plan** | Choose from plans advertised by the Core. This changes the Core's plan for desktop and all devices. **Size** changes the plan's visual size on this phone. Check the selected plan and strip at the bottom of the band. |
+ | **Core display groups** | The Core describes its analyzer groups and owns offered Sizing, FFT size, Hz/bin target, window, and frame-rate settings. These are shared. **Sizing** (Auto, Hz/bin, or Fixed) chooses whether the zoom, the Hz/bin target, or Size sets the FFT size; a control that is not in charge is gray (in **Auto** both are) and the page says which choice frees it. The two averaging times start at 1 ms where the Core offers that. Check the badge and bin-width readout; an older Core shows them grayed with an explanation. |
+ | **Waterfall** | Choose palette and the levels: **Clarity**, **Auto**, **Floor**, **Manual** or **Scale** (Clarity, Auto and Floor work only when the Core sends display extras). **High level** and **Low level** are manual endpoints; Core levels can arrive later. **Color gain** and **Black level** refine contrast. |
+-| **Waterfall: more** | Set detector/averaging when those are not in Core groups, update period, opacity, stop-on-transmit, timestamps/time zone, look-back depth, filter and zero-line overlays, or a custom gradient. Copy buttons transfer the visible scale endpoints to levels or back. The footer reports retained history for the current period. |
++| **Waterfall: more** | Set detector/averaging when those are not in Core groups, update period, opacity, stop-on-transmit, timestamps/time zone, look-back depth, filter and zero-line overlays, or a custom gradient. When offered, **RX Passband** hides or shows the shaded filter and edge lines on this pan. Copy buttons transfer the visible scale endpoints to levels or back. The footer reports retained history for the current period. |
+ | **Spectrum / Spectrum: more** | Set fill, gradient, line width, spectrum height, trace/passband color and strength, classic peak hold, and zero line. Older-Core pages can expose detector, averaging, and decimation locally when supported. Calibration is disabled because the Core has already applied radio calibration. |
+ | **Grid & Scales / Grid & Scales: more** | Set grid visibility/step and dBm top/bottom; show the dBm scale and choose frequency-label alignment. If the Core supplies a noise-floor estimate, the bottom can follow it and optionally preserve the range. |
+ | **Noise floor / Peaks** | The noise-floor line and shift, active peak hold, and peak blobs require Core display extras. Classic peak hold is separate. Follow the disabled reason if extras are unavailable. |
+@@ -85,7 +85,7 @@ The **Touch** group controls separate gestures:
+ 
+ | Preference | Effect |
+ | --- | --- |
+-| **Drag a flag to tune** | Dragging a flag or passband tunes that slice in its step. Dragging the band still moves the view. |
++| **Drag a flag to tune** | Drag a flag or visible passband to tune that slice in its step. With **RX Passband** off, use the flag or VFO line. Dragging the band still moves the view. |
+ | **Tap to tune on the band** | A tap tunes the active slice at the tapped position. |
+ | **Pinch to zoom the band** | Enables pinch zoom. The waterfall's minus/plus buttons remain available. |
+ | **Double-tap action** | Choose **Tune**, **Center** or **None**. Center is a view action; Tune requests a frequency change. |
+diff --git a/docs/manual/21-recordings.md b/docs/manual/21-recordings.md
+index f056edd63..e93eb8bfc 100644
+--- a/docs/manual/21-recordings.md
++++ b/docs/manual/21-recordings.md
+@@ -61,10 +61,12 @@ The voice keyer holds eight messages, M1 to M8, each up to 2 minutes, kept on th
+ 
+ On the desktop, open the **Voice keyer** panel (**Containers > Applets > Voice keyer**), or press **VOICE** in the transmit row beside TUNE and MOX and choose **Voice keyer panel ›**. On the phone or iPad, open **Tools > Voice Keyer**.
+ 
++On the desktop, **Record level** beside the meter adjusts the next microphone recording. Start with **0 dB**. Raise it for a quiet clip or lower it if the meter reaches the end. The range is −40 to +18 dB. Set it before you start recording. This changes the new clip only. Your live mic gain, existing messages and imported files stay as they were. A newly opened instance of the panel starts at 0 dB.
++
+ 1. Press **Record**, then click the message to record into (on the phone, choose it on the Record card).
+ 2. Speak, then press **Stop**.
+ 
+-Messages are recorded from the mic before processing, so each send gets your mic gain and your current EQ, compressor and other transmit settings, and sounds like your live voice. A message imported from a WAV file goes out at a fixed level, whatever the mic gain. On the desktop, recording needs this computer's mic as the transmit source. **Import WAV…** fills the first empty message from a WAV file. Right-click a message (the more button on the phone) for **Listen** (your speaker only), **Rename**, **Load WAV…**, **Save as WAV…** and **Clear**.
++Messages are recorded from the mic before processing, so each send gets your mic gain and your current EQ, compressor and other transmit settings, and uses the level you recorded. A message imported from a WAV file goes out at a fixed level, whatever the mic gain. On the desktop, recording needs this computer's mic as the transmit source. **Import WAV…** fills the first empty message from a WAV file. Right-click a message (the more button on the phone) for **Listen** (your speaker only), **Rename**, **Load WAV…**, **Save as WAV…** and **Clear**.
+ 
+ ### Send a message
+ 
 diff --git a/docs/manual/README.md b/docs/manual/README.md
-index d8dc5db81..50962b649 100644
+index d8dc5db81..ef4b87587 100644
 --- a/docs/manual/README.md
 +++ b/docs/manual/README.md
 @@ -1,22 +1,21 @@
@@ -2686,10 +3058,10 @@ index d8dc5db81..50962b649 100644
 -Check your application's build and the Core's offered capabilities when a
 -control described here is absent. [Verification and build scope](verification.md)
 -records the exact source and capture baselines.
-+This manual covers NereusSDR 2026.12.1. If you are updating a station,
-+start with the [2026.12.1 upgrade guide](https://nereussdr.com/guides/upgrading-to-2026.12.1.html).
-+Follow the steps to update the desktop and Core, check the receive level
-+and try new panels while keeping your saved layout. The
++This manual covers NereusSDR 2026.12.2. If you are updating a station,
++start with the [2026.12.2 upgrade guide](https://nereussdr.com/guides/upgrading-to-2026.12.2.html).
++Follow the steps to update the desktop and Core, check FreeDV transmit
++settings and try the voice keyer recording level. The
 +[changelog](https://github.com/boydsoftprez/NereusSDR/blob/main/CHANGELOG.md) lists the changes in each release.
 +
 +The iPhone and iPad app updates separately. Install TestFlight on your
@@ -2724,14 +3096,14 @@ index d8dc5db81..50962b649 100644
  | [19. Amplifiers and tuners](19-amplifiers-tuners.md) | Configure and operate supported PGXL, TGXL and RF-Kit accessories with their interlocks and readbacks, and set up and turn a rotor. |
  | [20. Phone preferences and session care](20-phone-preferences.md) | Choose touch/audio routes, manage background listening, screen/sleep/data use and time-outs, choose whether tuning to a spot turns the beam, and recover interruptions. |
 diff --git a/docs/manual/build_preview.py b/docs/manual/build_preview.py
-index e2fc886ba..fbfae6186 100644
+index e2fc886ba..6ec9c9b1f 100644
 --- a/docs/manual/build_preview.py
 +++ b/docs/manual/build_preview.py
 @@ -6,6 +6,7 @@ import argparse, hashlib, html, json, re, shutil
  from urllib.parse import quote, unquote, urlsplit, urlunsplit
  root = Path(__file__).resolve().parents[2]
  source = Path(__file__).resolve().parent
-+manual_version = '2026.12.1'
++manual_version = '2026.12.2'
  parser = argparse.ArgumentParser(description='Render the manual Markdown as static review pages.')
  parser.add_argument('--output', type=Path, help='Preview directory, or site root with --website.')
  parser.add_argument('--website', action='store_true', help='Render the manual and how-tos into the static site.')
@@ -2740,7 +3112,7 @@ index e2fc886ba..fbfae6186 100644
  routes = {p.resolve(): 'manual/'+('index.html' if p.name=='README.md' else p.stem+'.html') for p in manual_files}
  if args.website:
 -    for name in ('install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'contributing-with-ai'):
-+    for name in ('install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'upgrading-to-2026.12.1', 'contributing-with-ai'):
++    for name in ('install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'upgrading-to-2026.12.1', 'upgrading-to-2026.12.2', 'contributing-with-ai'):
          guide = root/'docs/guides'/f'{name}.md'
          files.append(guide)
          routes[guide.resolve()] = f'guides/{name}.html'
@@ -2766,7 +3138,7 @@ index e2fc886ba..fbfae6186 100644
      destination.parent.mkdir(parents=True, exist_ok=True)
      destination.write_text(page)
 diff --git a/docs/manual/coverage.md b/docs/manual/coverage.md
-index 0dee06786..d6ae2db82 100644
+index 0dee06786..72dee8908 100644
 --- a/docs/manual/coverage.md
 +++ b/docs/manual/coverage.md
 @@ -77,7 +77,7 @@ Scoped correction review completed at `d1608a3de75e5c307187966110f2e51e8ecb0d17`
@@ -2774,10 +3146,19 @@ index 0dee06786..d6ae2db82 100644
  | C052 | Client Chain applet | [2](02-desktop-window.md), [9](09-tools.md), [19](19-amplifiers-tuners.md) | **Covered in source draft**: [Inspect the desktop TCI client chain](09-tools.md#inspect-the-desktop-tci-client-chain). |
  | C053 | VFO DIG / RTTY controls; phone Modes > DIG / RTTY | [3](03-receive.md), [9](09-tools.md) | **Covered in source draft**: [Set DIG and RTTY offsets](09-tools.md#set-dig-and-rtty-offsets). |
 -| C054 | Mode > RADE-U/RADE-L (and RADE2-U/RADE2-L when turned on); RADE applet / flag; Microphone waveform and Decoded speech waveform meters | [15](15-rade-freedv.md), [10](10-customize.md) | **Covered in source draft**: [Receive with RADE](15-rade-freedv.md#receive-with-rade); [Watch the RADE audio in a container](15-rade-freedv.md#watch-the-rade-audio-in-a-container); [Turn on the experimental RADE2 modes](15-rade-freedv.md#turn-on-the-experimental-rade2-modes). |
-+| C054 | Mode > RADE-U/RADE-L (and RADE2-U/RADE2-L when supported by the Core); RADE applet / flag; Microphone waveform and Decoded speech waveform meters | [15](15-rade-freedv.md), [10](10-customize.md) | **Covered in source draft**: [Receive with RADE](15-rade-freedv.md#receive-with-rade); [Watch the RADE audio in a container](15-rade-freedv.md#watch-the-rade-audio-in-a-container); [Use the experimental RADE2 modes](15-rade-freedv.md#use-the-experimental-rade2-modes). |
++| C054 | RADE V1 and V2, Auto and analog monitoring, RADE applet and flag, Microphone waveform and Decoded speech waveform meters | [15](15-rade-freedv.md), [10](10-customize.md) | **Covered in source draft**: [Receive with RADE](15-rade-freedv.md#receive-with-rade), [RADE Auto](15-rade-freedv.md#listen-with-rade-auto-on-desktop), [Analog](15-rade-freedv.md#listen-in-analog-and-return), [Watch the RADE audio in a container](15-rade-freedv.md#watch-the-rade-audio-in-a-container), [Use the experimental RADE2 modes](15-rade-freedv.md#use-the-experimental-rade2-modes). |
  | C055 | Tools > FreeDV Reporter; Spot Hub FreeDV source | [15](15-rade-freedv.md), [16](16-spots-reporters.md) | **Covered in source draft**: [Open FreeDV Reporter](15-rade-freedv.md#open-freedv-reporter); [Connect the source that supplies the spot](16-spots-reporters.md#connect-the-source-that-supplies-the-spot). Phone Spot Hub FreeDV is supported; phone WSJT-X/SpotCollector listeners remain unavailable. |
  | C056 | Tools > Spot Hub > operator identity | [16](16-spots-reporters.md) | **Covered in source draft**: [Set the identity before connecting](16-spots-reporters.md#set-the-identity-before-connecting). |
  | C057 | Spot Hub DX Cluster | [16](16-spots-reporters.md) | **Covered in source draft**: [Connect the source that supplies the spot](16-spots-reporters.md#connect-the-source-that-supplies-the-spot). |
+@@ -158,7 +158,7 @@ Scoped correction review completed at `d1608a3de75e5c307187966110f2e51e8ecb0d17`
+ | C132 | Flag Record and Play; Recordings panel and window; Voice keyer panel and VOICE; F1 to F8; Cores > Recordings; Cores > Digital Spectrum Recorder; phone and iPad Recordings, Voice Keyer, Recording settings and recorder pages | [5](05-transmit.md), [7](07-iphone-operate.md), [10](10-customize.md), [12](12-reference.md), [21](21-recordings.md) | **Covered in source draft**: [Recordings, the voice keyer and the Digital Spectrum Recorder](21-recordings.md). Needs a Core with recordings. |
+ | C133 | Receive leveler: flag DSP RXL, its right-click menu, DSP > AGC/ALC RX Leveler, phone Modes RXL | [3](03-receive.md), [7](07-iphone-operate.md), [13](13-receiver-dsp.md) | **Covered in source draft**: [Even out station loudness with RXL](13-receiver-dsp.md#even-out-station-loudness-with-rxl). |
+ | C134 | QRZ panel: sign-in, Remember password, Stay logged in, Lookup, Open on QRZ.com; Lookup on QRZ on spot labels and Spot List; Look up on QRZ.com in FreeDV Reporter; beam heading and Turn beam; Rotor TURN TO aiming at the QRZ location | [12](12-reference.md), [16](16-spots-reporters.md), [19](19-amplifiers-tuners.md) | **Covered in source draft**: [Look up a callsign on QRZ](16-spots-reporters.md#look-up-a-callsign-on-qrz); [Aim the beam from a lookup](16-spots-reporters.md#aim-the-beam-from-a-lookup); [Turn the rotor](19-amplifiers-tuners.md#turn-the-rotor). Desktop only. |
+-| C135 | Roundtable controls panel (Start/Stop, Hide your status); dragging the Roundtable frequency view and double-click to put it back | [16](16-spots-reporters.md) | **Covered in source draft**: [Start Roundtable](16-spots-reporters.md#start-roundtable); [Look at a frequency without tuning](16-spots-reporters.md#look-at-a-frequency-without-tuning). The drag text was written against PR 831 before it merged. |
++| C135 | Roundtable controls, inspector, desktop chat and iPhone reports | [7](07-iphone-operate.md), [16](16-spots-reporters.md) | **Covered in source draft**: [Start Roundtable](16-spots-reporters.md#start-roundtable), [Look at a frequency without tuning](16-spots-reporters.md#look-at-a-frequency-without-tuning). See also [desktop messages and Clear](16-spots-reporters.md#read-and-clear-roundtable-messages) and [iPhone reports](07-iphone-operate.md#read-roundtable-reports-without-retuning). |
+ | C136 | Launch splash with step names and progress bar | [1](01-desktop-connect.md) | **Covered in source draft**: [Install and make the first start](01-desktop-connect.md#install-and-make-the-first-start). |
+ | C137 | TX Profile Export… and Import…; Diagnostics > Export / Import Open TX Profile… | [11](11-troubleshooting.md), [14](14-voice-profiles.md) | **Covered in source draft**: [Export or import one TX profile](14-voice-profiles.md#export-or-import-one-tx-profile). |
+ | C138 | PureSignal two-receiver layout (ANAN-10E, ANAN-100B, two-receiver Hermes, ANAN-10, ANAN-100) | [18](18-puresignal-diversity.md) | **Covered in source draft**: [Confirm the PureSignal path and station state](18-puresignal-diversity.md#confirm-the-puresignal-path-and-station-state). Nothing to set; not yet tried on an ANAN-10E or ANAN-100B. |
 diff --git a/docs/manual/images/README.md b/docs/manual/images/README.md
 index 569588a52..f812e0293 100644
 --- a/docs/manual/images/README.md
@@ -56223,7 +56604,7 @@ literal 0
 HcmV?d00001
 
 diff --git a/docs/manual/test_build_preview.py b/docs/manual/test_build_preview.py
-index c88769501..2cc9b2cfc 100644
+index c88769501..6714a2879 100644
 --- a/docs/manual/test_build_preview.py
 +++ b/docs/manual/test_build_preview.py
 @@ -8,6 +8,7 @@ import subprocess
@@ -56239,10 +56620,10 @@ index c88769501..2cc9b2cfc 100644
                  'manual/'+p.stem+'.html' for p in (ROOT / 'docs/manual').glob('[0-9][0-9]-*.md')
              } | {'guides/'+name+'.html' for name in (
 -                'install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'contributing-with-ai', 'remote-access')} | {'roundtable/api.html'}
-+                'install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'upgrading-to-2026.12.1', 'contributing-with-ai', 'remote-access')} | {'roundtable/api.html'}
++                'install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'upgrading-to-2026.12.1', 'upgrading-to-2026.12.2', 'contributing-with-ai', 'remote-access')} | {'roundtable/api.html'}
              self.assertEqual(set(pages), expected)
 -            self.assertEqual(len(pages), 33)
-+            self.assertEqual(len(pages), 34)
++            self.assertEqual(len(pages), 35)
 +            site = ROOT / 'website/public'
 +            sitemap = ET.parse(site / 'sitemap.xml')
 +            listed = [el.text for el in sitemap.iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]
@@ -56250,7 +56631,7 @@ index c88769501..2cc9b2cfc 100644
 +                [url for url in listed if urlsplit(url).path.startswith(('/manual/', '/guides/', '/roundtable/'))],
 +                ['https://nereussdr.com/' + ('manual/' if name == 'manual/index.html' else name)
 +                 for name in pages])
-+            version = '2026.12.1'
++            version = '2026.12.2'
 +            current = f'/guides/upgrading-to-{version}.html'
 +            index = (output / 'manual/index.html').read_text()
 +            self.assertIn(f'This manual covers NereusSDR {version}.', index)
@@ -56272,10 +56653,14 @@ index c88769501..2cc9b2cfc 100644
                  self.assertEqual(page.canonical, ['https://nereussdr.com/' + route])
                  self.assertEqual(page.styles, ['/assets/css/site.css', '/manual/manual.css'])
                  self.assertIn('/favicon.ico', page.icons)
-@@ -97,12 +123,18 @@ class RendererTest(unittest.TestCase):
+@@ -97,12 +123,22 @@ class RendererTest(unittest.TestCase):
              self.assertIn('/#download', upgrade.links)
              self.assertIn('/guides/install-core-sbc.html', upgrade.links)
              self.assertIn('/guides/tx-eq-cfc.html', upgrade.links)
++            latest = pages[current.lstrip('/')]
++            self.assertIn('/guides/upgrading-to-2026.12.1.html', latest.links)
++            self.assertIn('/manual/15-rade-freedv.html', latest.links)
++            self.assertIn('/guides/recordings-and-spectrum-recorder.html#record-a-message', latest.links)
 +            maintenance = pages['guides/upgrading-to-2026.12.1.html']
 +            self.assertIn('/guides/upgrading-to-2026.12.0.html', maintenance.links)
 +            self.assertIn('/guides/install-core-sbc.html', maintenance.links)
@@ -56288,40 +56673,47 @@ index c88769501..2cc9b2cfc 100644
              manifest_path = output / 'manual/source-map.json'
              manifest = json.loads(manifest_path.read_text())
 -            self.assertEqual(len(manifest['pages']), 33)
-+            self.assertEqual(len(manifest['pages']), 34)
++            self.assertEqual(len(manifest['pages']), 35)
              for kind in ('pages', 'images', 'downloads'):
                  for entry in manifest[kind]:
                      original = ROOT / entry['source']
-@@ -167,7 +199,7 @@ class RendererTest(unittest.TestCase):
+@@ -167,7 +203,7 @@ class RendererTest(unittest.TestCase):
          (manual / '01-start.md').write_text('# Start\n\n## Start here\n\n[here](#start-here)\n')
          guides = root / 'docs/guides'
          guides.mkdir()
 -        for name in ('install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'contributing-with-ai'):
-+        for name in ('install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'upgrading-to-2026.12.1', 'contributing-with-ai'):
++        for name in ('install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'upgrading-to-2026.12.1', 'upgrading-to-2026.12.2', 'contributing-with-ai'):
              (guides / (name + '.md')).write_text('# Guide\n\n## Settings\n\n[manual](../manual/01-start.md?view=full#start-here)\n[notes](../manual/authoring.md)\n[code](../../src/?raw=1#part)\n[external](https://example.com/test.md?q=1#part)\n![image](../manual/images/picture.png)\n')
          (root / 'rendezvous').mkdir()
          (root / 'rendezvous/README.md').write_text('# Remote\n')
-@@ -238,7 +270,7 @@ class RendererTest(unittest.TestCase):
+@@ -238,7 +274,7 @@ class RendererTest(unittest.TestCase):
              result = render(RENDERER, Path(directory))
              self.assertEqual(result.returncode, 0, result.stderr)
              index = Path(directory) / 'index.html'
 -            self.assertIn('User manual<br>NereusSDR 2026.12.0', index.read_text())
-+            self.assertIn('User manual<br>NereusSDR 2026.12.1', index.read_text())
++            self.assertIn('User manual<br>NereusSDR 2026.12.2', index.read_text())
              self.assertEqual(Page(index.read_text()).styles, ['site.css', 'manual.css'])
              check = subprocess.run([sys.executable, str(ROOT / 'docs/manual/check_manual.py'),
                                      '--preview', directory], capture_output=True, text=True)
 diff --git a/docs/manual/verification.md b/docs/manual/verification.md
-index 168f6f7de..1cca0a406 100644
+index 168f6f7de..239c7c488 100644
 --- a/docs/manual/verification.md
 +++ b/docs/manual/verification.md
-@@ -7,7 +7,13 @@ captures and live operating checks. Passing one does not establish the others.
+@@ -7,7 +7,20 @@ captures and live operating checks. Passing one does not establish the others.
  
  ## Current availability
  
 -Availability updated for 2026.10.1: published desktop and Core packages are on the [NereusSDR releases page](https://github.com/boydsoftprez/NereusSDR/releases), and 2026.10.1 is the release this manual describes. The native iPhone/iPad app is available through the [public TestFlight preview](https://testflight.apple.com/join/61K3p3xn). The user manual is served at [nereussdr.com/manual/](https://nereussdr.com/manual/). This availability update does not change the source/capture identities or claim additional live station acceptance below.
-+The 2026.12.1 manual covers the desktop and Core changes in the [upgrade checklist](https://nereussdr.com/guides/upgrading-to-2026.12.1.html). Check the [NereusSDR releases page](https://github.com/boydsoftprez/NereusSDR/releases) for published packages. The iPhone and iPad app updates separately through [TestFlight](https://testflight.apple.com/join/61K3p3xn). The public manual is at [nereussdr.com/manual/](https://nereussdr.com/manual/).
++The 2026.12.2 manual covers the desktop and Core changes in the [upgrade checklist](https://nereussdr.com/guides/upgrading-to-2026.12.2.html). Check the [NereusSDR releases page](https://github.com/boydsoftprez/NereusSDR/releases) for published packages. The iPhone and iPad app updates separately through [TestFlight](https://testflight.apple.com/join/61K3p3xn). The public manual is at [nereussdr.com/manual/](https://nereussdr.com/manual/).
 +
 +### December 2026 checks
++
++On 19 December the combined bench through `c29cddedf` was checked against the
++Roundtable, RADE and Voice keyer instructions. The Mac walk used the desktop
++widgets with simulated data for Clear, a later incoming message and explicit
++Match TX. The phone simulator opened another frequency without moving slice A.
++The recording test read back WAV samples from a synthetic microphone. These
++checks did not transmit over the air.
 +
 +The 12 December pass compared the instructions with the combined desktop and Core source through `a896bbba8`. During integration a Mac connected to a Raspberry Pi 5 Core and G2e over the local network for receive-only checks. Separate workspace checks covered panel placement, the Roundtable inspector and scrolling with native meters.
 +
