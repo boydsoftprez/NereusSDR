@@ -9,8 +9,9 @@ import Foundation
 /// PTT and the directory arrive independently. Freeze what was actually
 /// displayed, never a subsequent talker's readings. Times are monotonic seconds.
 public struct PhoneReportHold<Row> {
-    public private(set) var rows: [Row] = []
+    private var samples: [(row: Row, expiry: TimeInterval)] = []
     public private(set) var deadline: TimeInterval?
+    public private(set) var liveTurn: String?
     private var scope: String?
     private var transmitting = false
     private var currentTurn: String?
@@ -18,22 +19,57 @@ public struct PhoneReportHold<Row> {
 
     public init() {}
 
-    public mutating func update(keyed: Bool, scope: String?, turn: String?, rows: [Row], now: TimeInterval) {
+    /// BandSlicesModel may already display a drag while the room is still
+    /// keyed to the previous frequency or mode family in the mirror.
+    public static func matchesDial(hz: Double, family: String?, contextHz: Int64, contextFamily: String) -> Bool {
+        hz.rounded() == Double(contextHz) && family == contextFamily
+    }
+
+    /// When the room ends just before PTT, the last sample is eligible for
+    /// release but must no longer appear as a live measurement.
+    public var rows: [Row] {
+        liveTurn != nil || deadline != nil ? samples.map(\.row) : []
+    }
+
+    public var nextExpiry: TimeInterval? {
+        guard transmitting, let expiry = samples.map(\.expiry).min(), expiry.isFinite else { return nil }
+        return expiry
+    }
+
+    public mutating func expire(at now: TimeInterval) {
+        guard transmitting else { return }
+        samples.removeAll { $0.expiry <= now }
+    }
+
+    public mutating func update(keyed: Bool, scope: String?, turn: String?, rows: [Row], now: TimeInterval,
+                                conflictingTurn: Bool = false, lifetime: (Row) -> TimeInterval = { _ in .infinity }) {
         if self.scope != scope {
             self = Self()
             self.scope = scope
         }
         guard scope != nil else { return }
+        expire(at: now)
+        liveTurn = nil
         if keyed {
             if !transmitting { dismiss() }
-            if let turn, turn != releasedTurn {
+            if conflictingTurn {
+                // A double or another speaker invalidates even the pending
+                // release sample. Ignore delayed repeats of the old turn.
+                releasedTurn = currentTurn ?? releasedTurn
+                currentTurn = nil
+                samples = []
+            } else if let turn, turn != releasedTurn {
                 currentTurn = turn
-                self.rows = rows
+                liveTurn = turn
+                samples = rows.compactMap { row in
+                    let remaining = lifetime(row)
+                    return remaining > 0 ? (row, now + remaining) : nil
+                }
             }
         } else if transmitting {
             releasedTurn = currentTurn ?? releasedTurn
             currentTurn = nil
-            if !self.rows.isEmpty { deadline = now + 5 }
+            if !samples.isEmpty { deadline = now + 5 }
         }
         transmitting = keyed
     }
@@ -45,7 +81,7 @@ public struct PhoneReportHold<Row> {
 
     public mutating func dismiss() {
         guard !transmitting else { return }
-        rows = []
+        samples = []
         deadline = nil
     }
 }

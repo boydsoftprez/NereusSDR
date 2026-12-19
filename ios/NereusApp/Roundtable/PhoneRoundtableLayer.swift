@@ -28,12 +28,14 @@ struct PhoneRoundtableLayer: View {
     private struct Reading: Equatable {
         let call: String
         let dbm: Double
+        let measuredAt: Int64
     }
 
     private struct Sample: Equatable {
         var scope: String?
         var keyed = false
         var turn: String?
+        var conflictingTurn = false
         var rows: [Reading] = []
     }
 
@@ -41,18 +43,38 @@ struct PhoneRoundtableLayer: View {
     private var sample: Sample {
         guard model.available, model.firstRunAnswered, !model.hidden,
               model.linkState == .live else { return Sample() }
-        let dials = entries.map { "\($0.id):\($0.slice.frequencyHz)" }.joined(separator: ",")
+        let dials = entries.map { "\($0.id):\($0.slice.frequencyHz):\($0.modeLabel)" }.joined(separator: ",")
         let scope = "\(model.connectionGeneration)/\(active ?? -1)/\(dials)"
         var result = Sample(scope: scope, keyed: keyed)
-        guard keyed, let txSlice, let id = model.sliceRooms[Int64(txSlice)],
-              let room = model.view(of: id),
-              let turn = RoundtableTagLayout.liveTurn(hz: room.hz, family: room.family, view: room),
-              RoundtableFlagLine.turnIsYours(room, turn, open: true),
-              !room.frequencyView || turn.hz == room.hz else { return result }
-        let card = model.cardData(context: id)
-        guard card.kind == .you, !card.frozen else { return result }
+        guard keyed, let txSlice, let id = model.sliceRooms[Int64(txSlice)] else { return result }
+        // The displayed dial moves before the mirror acknowledges a drag.
+        // The old room must not repopulate the freshly reset scope.
+        if model.frequencyAvailable {
+            guard let entry = entries.first(where: { $0.id == txSlice }),
+                  let context = model.sliceContexts[Int64(txSlice)], context.id == id,
+                  PhoneReportHold<Reading>.matchesDial(hz: entry.slice.frequencyHz,
+                      family: RoundtableModel.family(ofMode: entry.modeLabel),
+                      contextHz: context.hz, contextFamily: context.family) else {
+                result.conflictingTurn = true
+                return result
+            }
+        }
+        guard let room = model.view(of: id),
+              let turn = RoundtableTagLayout.liveTurn(hz: room.hz, family: room.family, view: room)
+        else { return result }
+        let now = RoundtableWallClock().nowMilliseconds
+        let card = model.cardData(context: id, sampledAt: now)
+        guard turn.kind == "talking", RoundtableFlagLine.turnIsYours(room, turn, open: true),
+              !room.frequencyView || turn.hz == room.hz, card.kind == .you, !card.frozen else {
+            result.conflictingTurn = true
+            return result
+        }
         result.turn = "\(id)/\(turn.sourceRoom ?? "")/\(turn.id)/\(turn.start)"
-        result.rows = card.rows.filter { !$0.you && !$0.old }.map { Reading(call: $0.call, dbm: $0.dbm) }
+        // Retain the measurement time, not its changing age, so identical
+        // refreshes of the same signal still advance its freshness deadline.
+        result.rows = card.rows.filter { !$0.you && !$0.old }.map {
+            Reading(call: $0.call, dbm: $0.dbm, measuredAt: now - $0.age)
+        }
         return result
     }
 
@@ -65,7 +87,7 @@ struct PhoneRoundtableLayer: View {
             }
             if value.scope != nil, edge == nil {
                 if keyed {
-                    if hold.deadline == nil { reports(seconds: nil) }
+                    if let turn = value.turn, hold.liveTurn == turn { reports(seconds: nil) }
                 } else if let deadline = hold.deadline {
                     TimelineView(.periodic(from: .now, by: 0.25)) { _ in
                         let left = hold.secondsLeft(at: ProcessInfo.processInfo.systemUptime)
@@ -82,8 +104,18 @@ struct PhoneRoundtableLayer: View {
         }
         .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
         .onChange(of: value, initial: true) { _, next in
+            let now = RoundtableWallClock().nowMilliseconds
             hold.update(keyed: next.keyed, scope: next.scope, turn: next.turn, rows: next.rows,
-                        now: ProcessInfo.processInfo.systemUptime)
+                        now: ProcessInfo.processInfo.systemUptime, conflictingTurn: next.conflictingTurn) { row in
+                // Same strict age > staleReadingMs boundary as RoundtableTagLayout.cardData.
+                Double(RoundtableText.staleReadingMs + 1 - max(0, now - row.measuredAt)) / 1000
+            }
+        }
+        .task(id: hold.nextExpiry) {
+            guard let expiry = hold.nextExpiry else { return }
+            let wait = max(0, expiry - ProcessInfo.processInfo.systemUptime)
+            try? await Task.sleep(for: .seconds(wait))
+            if !Task.isCancelled { hold.expire(at: ProcessInfo.processInfo.systemUptime) }
         }
         .onChange(of: value.keyed ? txSlice : nil, initial: true) { _, slice in
             model.followReports(on: slice.map(Int64.init))
@@ -170,7 +202,8 @@ struct PhoneRoundtableLayer: View {
         let bounds = CGRect(x: leading + 5, y: waterfall.minY + 10,
                             width: max(0, waterfall.width - leading - trailing - 10),
                             height: max(0, waterfall.height - 15))
-        let count = hold.rows.count
+        let readings = hold.rows
+        let count = readings.count
         if let panel = PhoneRoundtableLayout.panel(in: bounds, avoiding: avoid, count: count) {
             let narrow = panel.frame.width < 165
             let format: RoundtableSignalFormat = narrow && model.signalFormat == .both ? .sUnits : model.signalFormat
@@ -191,7 +224,7 @@ struct PhoneRoundtableLayer: View {
                 } else {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: panel.columns),
                               spacing: 0) {
-                        ForEach(Array(hold.rows.prefix(panel.capacity).enumerated()), id: \.offset) { _, row in
+                        ForEach(Array(readings.prefix(panel.capacity).enumerated()), id: \.offset) { _, row in
                             reportRow(row, format: format, frozen: seconds != nil)
                         }
                     }

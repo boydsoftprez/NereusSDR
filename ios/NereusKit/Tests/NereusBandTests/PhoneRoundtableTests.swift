@@ -14,12 +14,49 @@ struct PhoneRoundtableTests {
         hold.update(keyed: true, scope: "A", turn: "room/1", rows: [1], now: 0)
         hold.update(keyed: true, scope: "A", turn: "room/1", rows: [2], now: 1)
         hold.update(keyed: true, scope: "A", turn: nil, rows: [], now: 2)
+        #expect(hold.rows.isEmpty) // No live turn while waiting for the PTT event.
         hold.update(keyed: false, scope: "A", turn: nil, rows: [], now: 3)
         hold.update(keyed: false, scope: "A", turn: "other", rows: [9], now: 5)
         #expect(hold.rows == [2])
         #expect(hold.secondsLeft(at: 3) == 5)
         #expect(hold.secondsLeft(at: 7.99) == 1)
         #expect(hold.secondsLeft(at: 8) == 0)
+    }
+
+    @Test func conflictingTurnClearsLiveAndPendingReports() {
+        var hold = PhoneReportHold<Int>()
+        hold.update(keyed: true, scope: "A", turn: "our turn", rows: [1], now: 0)
+        hold.update(keyed: true, scope: "A", turn: nil, rows: [], now: 1)
+        hold.update(keyed: true, scope: "A", turn: nil, rows: [], now: 2, conflictingTurn: true)
+        #expect(hold.rows.isEmpty)
+        hold.update(keyed: true, scope: "A", turn: "our turn", rows: [1], now: 3)
+        #expect(hold.rows.isEmpty)
+        hold.update(keyed: false, scope: "A", turn: nil, rows: [], now: 4)
+        #expect(hold.rows.isEmpty && hold.deadline == nil)
+    }
+
+    @Test func staleListenersExpireIndividuallyEvenWithoutAnotherBatch() {
+        var hold = PhoneReportHold<Int>()
+        hold.update(keyed: true, scope: "A", turn: "first", rows: [1, 4], now: 10) { Double($0) }
+        #expect(hold.nextExpiry == 11)
+        hold.expire(at: 11)
+        #expect(hold.rows == [4] && hold.nextExpiry == 14)
+        hold.update(keyed: true, scope: "A", turn: nil, rows: [], now: 12)
+        #expect(hold.rows.isEmpty && hold.nextExpiry == 14)
+        // Unkey can beat a delayed timer callback.
+        hold.update(keyed: false, scope: "A", turn: nil, rows: [], now: 14)
+        #expect(hold.rows.isEmpty && hold.deadline == nil)
+    }
+
+    @Test func newTurnReplacesReportsAndFreshAtReleaseGetsFullFiveSeconds() {
+        var hold = PhoneReportHold<Int>()
+        hold.update(keyed: true, scope: "A", turn: "first", rows: [1], now: 0)
+        hold.update(keyed: true, scope: "A", turn: "second", rows: [], now: 1)
+        #expect(hold.rows.isEmpty)
+        hold.update(keyed: true, scope: "A", turn: "second", rows: [2], now: 2) { _ in 1 }
+        hold.update(keyed: false, scope: "A", turn: nil, rows: [], now: 2.5)
+        hold.expire(at: 3)
+        #expect(hold.rows == [2] && hold.nextExpiry == nil && hold.deadline == 7.5)
     }
 
     @Test func rekeyNeverReplaysPreviousTurn() {
@@ -34,6 +71,23 @@ struct PhoneRoundtableTests {
         hold.update(keyed: false, scope: "A", turn: nil, rows: [], now: 4)
         hold.dismiss()
         #expect(hold.deadline == nil && hold.rows.isEmpty)
+    }
+
+    @Test func optimisticDialOrModeChangeCannotReadmitTheOldTurn() {
+        for (hz, family) in [(7_237_400.0, "lsb"), (7_236_400.0, "usb")] {
+            var hold = PhoneReportHold<Int>()
+            let old = "A/7236400/lsb"
+            let shown = "A/\(hz)/\(family)"
+            hold.update(keyed: true, scope: old, turn: "first", rows: [1], now: 0)
+            #expect(hold.rows == [1])
+            let matches = PhoneReportHold<Int>.matchesDial(hz: hz, family: family,
+                                                           contextHz: 7_236_400, contextFamily: "lsb")
+            #expect(!matches)
+            hold.update(keyed: true, scope: shown, turn: "first", rows: [1], now: 1, conflictingTurn: !matches)
+            #expect(hold.rows.isEmpty)
+            hold.update(keyed: false, scope: shown, turn: nil, rows: [], now: 2)
+            #expect(hold.rows.isEmpty && hold.deadline == nil)
+        }
     }
 
     @Test func disconnectAndRetuneInvalidateReports() {

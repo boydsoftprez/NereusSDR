@@ -475,7 +475,12 @@ enum UITestBand {
                 Task { @MainActor [weak reports] in
                     if let reports {
                         let now = Int64(Date().timeIntervalSince1970 * 1000)
-                        let records = frequencyRecords(now: now, transmitting: invoke.verb == "tx.key")
+                        // The room can end before the unkey acknowledgement.
+                        // Do not start a different speaker while PTT is still
+                        // releasing, which correctly invalidates our sample.
+                        let keyed = invoke.verb == "tx.key"
+                        let records = frequencyRecords(now: now, transmitting: keyed)
+                            .filter { keyed || $0.id != "turn:12" }
                         reports.apply(.init(stream: RoundtableModel.frequencyStreamPrefix + roundtableRoomId,
                                             generation: 1, reset: true, upserts: records, removes: []))
                     }
