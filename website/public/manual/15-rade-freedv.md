@@ -24,6 +24,7 @@ Choose **Mode > RADE Auto** at the station’s dial frequency. Open the
 **RADE** panel and set **Receive** and **Sideband** to **Auto** to listen
 for V1 or V2 on either side of that dial. To narrow the search, fix one
 choice. For example, **V1** with **Auto** checks both sidebands for V1.
+You can also change the receive sideband from **Mode > RADE sideband**.
 Auto needs an updated Core with V2 enabled. It does not scan other dials.
 
 **Searching** means the decoder is waiting for enough evidence to play
@@ -86,11 +87,11 @@ RADE receive, modem synchronization and FreeDV Reporter service status are separ
 
 For a receive session:
 
-1. Before entering RADE, select the intended slice in ordinary **USB** or **LSB** and verify its receive route with a known audible signal. Then choose **RADE-U** for an upper-sideband signal or **RADE-L** for a lower-sideband signal, tune to the RADE signal and check that the passband contains it. Silence while the RADE decoder warms up or has no decoded speech is expected; it is not by itself an audio-route fault.
+1. Before entering RADE, select the intended slice in ordinary **USB** or **LSB** and verify its receive route with a known audible signal. Choose the station’s RADE version and sideband or use [RADE Auto](#listen-with-rade-auto-on-desktop) on desktop. Tune to the reported dial frequency. Silence while the RADE decoder warms up or has no decoded speech is expected; it is not by itself an audio-route fault.
 2. Show the desktop **RADE** applet from the applet/container controls, or inspect the RADE row for that slice on iPhone/iPad. Keep the selected slice active while reading its status.
 3. Watch **Sync** and **SNR** together. Gray means not synchronized; yellow means synchronized below 5 dB SNR or a missing numeric estimate; green means synchronized at 5 dB SNR or higher. SNR by itself is not a lock indication. If Sync stays gray, recheck the sideband, tuning, passband and visible signal, then read any Core/build readiness reason. Do not require audible decoded speech before synchronization.
 4. When synchronization holds, listen for decoded RADE speech. Read **Offset** as the modem's signed frequency-offset estimate, not as a command to retune the VFO. If you need to tune the signal, use the receiver's frequency control and watch whether Sync improves.
-5. Read **Last RX** only as a successfully decoded RADE text item. In this build the RADE text path carries the callsign in the end-of-over (EOO) field; it does not provide a grid square or a general text-message channel. A new callsign in **Last RX** confirms that text decode, not that the FreeDV Reporter service connected or that the received voice was intelligible. The RADE2-U and RADE2-L modes do not decode a callsign, so **Last RX** stays empty in them.
+5. Read **Last RX** only as a successfully decoded RADE text item. In this build the RADE text path carries the callsign in the end-of-over (EOO) field; it does not provide a grid square or a general text-message channel. A new callsign in **Last RX** confirms that text decode, not that the FreeDV Reporter service connected or that the received voice was intelligible. Only V1 carries a callsign at the end of an over. In Auto, check the detected receive version even if your transmit mode is V2.
 
 The **RADE** applet also has a **Profile** selector for transmit setup and **Reset vocoder**. The profile changes the shared active microphone profile and may be unavailable while transmit settings are refused. Reset affects the active slice's transmit vocoder; it does not retune, repair a missing codec/model, or reset the receive filter. Use either only for its named purpose.
 
@@ -98,11 +99,18 @@ The **RADE** applet also has a **Profile** selector for transmit setup and **Res
 
 Use the built-in RADE mode and its normal NereusSDR transmit path; an external FreeDV Reporter connection does not key the radio. Prepare one short call in this order:
 
-1. Select the slice you are authorized to transmit from and choose **RADE-U** or **RADE-L** for the intended sideband. Confirm that the mode is accepted and that the Core reports no modem/model readiness refusal. A RADE2-U or RADE2-L transmission does not send your callsign at the end of the over.
+1. Select your transmit slice. Choose **RADE-U** or **RADE-L** for V1,
+   **RADE2-U** or **RADE2-L** for V2. In Auto, verify **Transmit** in the
+   RADE panel. A receive lock alone leaves your transmit choice unchanged.
+   Check for a readiness warning before continuing.
 2. Before going on air, open **Setup > Audio > Microphone** and select the microphone source that will supply speech: **PC Mic**, **Radio Mic** when the radio supports it, or **VAX TX (virtual device)** on a supported host. Confirm that the selected source and its available input indication match the source you intend to speak into. See [chapter 5](05-transmit.md) for source-specific checks and [chapter 9](09-tools.md) for the VAX TX route.
 3. In the RADE applet's **Profile** selector, select the intended microphone profile while transmit settings are permitted. This uses the shared Mic Profile Manager, not a separate RADE profile store. If the station has a **RADE** profile, inspect that profile's leveler state: the RADE transmit path applies its own pre-codec mic gain/leveler and 80 Hz high-pass, then sends encoded modem audio through the WDSP TX modulator. The source specifically requires the RADE profile to disable the ordinary WDSP TXA Leveler so it does not act on the modem waveform. Do not use the ordinary SSB leveler/EQ recipe as a RADE tuning recipe; use [chapter 14](14-voice-profiles.md) to inspect and restore the shared profile.
 4. Confirm transmit ownership, selected slice, band, interlocks and power in [chapter 5](05-transmit.md). For this manual-key route, use NereusSDR's **MOX** control to key; do not depend on a Reporter connection or an undocumented external keying command. Speak a short call into the selected source and monitor the normal transmit state.
-5. Turn **MOX** off at the end of the call. Confirm the TX indication clears and the selected slice returns to receive. During the other station's next over, listen for decoded RADE speech and, in RADE-U or RADE-L, watch for its callsign in **Last RX** when its EOO is decoded. That callsign is the peer's EOO readback; it is not an acknowledgment that the peer copied your transmission.
+5. Turn **MOX** off when you finish speaking. The Core can briefly hold
+   transmit while it sends the last speech samples and the end marker.
+   Wait for the TX indication to clear before changing modes. Listen for
+   the reply. A V1 callsign in **Last RX** identifies the sender but
+   cannot confirm that the other station heard you.
 6. If you changed the shared profile or TX source for the session, restore the previous active profile and source after the transmission, then verify their readbacks. If the Core refuses the profile or key request, follow the displayed refusal and do not repeat the request blindly.
 
 The mode's receive **Sync**, signed **Offset**, decoded speech and **Last RX** answer different questions. Reporter **Connected** status only reports the separate station-presence service. For that service and its station list, continue with [Open FreeDV Reporter](#open-freedv-reporter).
@@ -124,7 +132,7 @@ To show one:
 What each meter needs to draw a trace, and what its message means:
 
 * The microphone meter draws only when the container's slice is the transmit slice. On any other slice it reads "Microphone belongs to the current TX-bound slice".
-* **Conditioned encoder input** has samples only while RADE transmit is running. Before the first RADE transmission it reads "Conditioned input has not started. Select Raw microphone for setup."; between transmissions it reads "Waiting for conditioned encoder input". Choose **Raw microphone** to see your microphone level before you key.
+* Choose **Raw microphone** to check the level before you key. If **Conditioned encoder input** says “Conditioned input has not started”, switch to **Raw microphone** for setup. Once the RADE path has run, the conditioned trace can also show microphone activity between transmissions. Check the TX indicator to see whether the radio is keyed.
 * "Waiting for existing microphone stream" means the microphone path is not running yet. "Waiting for actual remote microphone PCM" means the microphone is on a remote device that has not sent audio. "TCI input waveform is unavailable in this phase" means the transmit source is a TCI program, which this meter does not show.
 * The decoded speech meter reads "Waiting for actual decoded speech" until the decoder has produced speech, and "Decoder gated while this slice transmits" while the slice is transmitting.
 * A trace is marked " · clipped" when samples went past full scale, and " · observation gaps" when some audio was missed on the way to the meter. Gaps do not mean the audio itself was damaged.
@@ -147,7 +155,7 @@ If RADE2 is missing on a remote desktop, iPhone or iPad, check the Core version 
 
 * **RADE2-U** and **RADE2-L** appear in the **Mode** menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltips identify both modes as experimental and explain which sideband to choose. On the iPhone and iPad app they appear in the **Modes** page with an asterisk, and a note says "* RADE2 modes are experimental."
 * They use the same passband as RADE-U and RADE-L (RADE2-U is 650 to 2350 Hz, RADE2-L is -2350 to -650 Hz). Sync, SNR and Offset read as they do in RADE-U and RADE-L.
-* They send and decode no callsign at the end of an over, so **Last RX** stays empty.
+* A V2 transmission carries no end-of-over callsign. When Auto receives V1, **Last RX** can show a decoded V1 callsign even with **Transmit** set to V2.
 
 If a slice comes back in RADE2-U or RADE2-L while the Core has them off, for example from a saved setting, the slice shows the reason "Experimental RADE V2 is disabled. Start the Core with NEREUS_ENABLE_RADE_V2=1 to enable it." and does not start.
 
@@ -176,7 +184,9 @@ version (RADEV1 or RADEV2), even on the same dial. The confirmation shows
 which version was reported or kept. An unknown version or a receive-only
 station keeps your version. A missing sideband defaults to USB. If the Core
 cannot select V2, a move to V2 leaves the dial alone. In other modes
-only the dial changes. Check your transmit slice before pressing PTT.
+only the dial changes. Following a station from RADE Auto switches the
+slice to manual reception on the chosen mode. Select **Mode > RADE Auto**
+to resume searching. Check your transmit slice before pressing PTT.
 
 The Core reports the sideband of the listed receiver with its dial, including after reconnecting. With multiple RADE receivers, the first one in creation order supplies the station listing. Outgoing QSY requests share that sideband. Check it before inviting someone. A lock can appear as RADEV1 or RADEV2 with SNR and an empty callsign. Automatic end-of-over callsigns remain a V1 feature.
 

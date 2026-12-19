@@ -119,16 +119,24 @@ the Core.
 1. Open the **Voice keyer** panel from **Containers > Applets > Voice keyer**,
    or press **VOICE** in the transmit row beside TUNE and MOX and choose
    **Voice keyer panel ›**. On the phone or iPad, open **Tools > Voice Keyer**.
-2. Press **Record**, then click the message to record into.
-3. Speak, then press **Stop**.
+2. On desktop from 2026.12.2, set **Record level** before starting.
+   The default **0 dB** keeps the original level. This affects only new
+   microphone messages. Existing clips, imported files, contact recordings
+   and the live microphone keep their levels.
+3. Press **Record**, then click the message to record into.
+4. Speak, then press **Stop**. If the desktop meter reaches the end,
+   lower **Record level** and record again. The control locks during
+   recording. Each new panel starts at 0 dB.
 
 Messages are recorded from the mic before processing, so each send gets your
 current mic gain, EQ, compressor and other transmit settings. On the desktop,
 recording needs this computer's mic as the transmit source. **Import WAV…**
-fills the first empty message from a WAV file. Right-click a message for
-**Listen**, **Rename**, **Load WAV…**, **Save as WAV…** and **Clear**.
+fills the first empty message from a WAV file. To check a message locally,
+right-click it and choose **Listen on your speaker**. A normal click
+transmits the message. The menu also offers **Rename…**, **Load WAV…**,
+**Save as WAV…** and **Clear**.
 
-<figure class="screen"><a href="/assets/img/guides/2026-12-voice-keyer.png" aria-label="Open the full Voice keyer panel screenshot"><img src="/assets/img/guides/2026-12-voice-keyer.png" alt="The Voice keyer panel: Record and Stop buttons, the eight messages M1 to M8, the Rpt button with its wait in seconds, and Import WAV" loading="lazy"></a><figcaption><b>The Voice keyer panel</b><span>Eight messages kept on the Core. Click one to send it.</span></figcaption></figure>
+<figure class="screen"><a href="/assets/img/guides/2026-12-voice-keyer.png" aria-label="Open the full Voice keyer panel screenshot"><img src="/assets/img/guides/2026-12-voice-keyer.png" alt="The Voice keyer panel: Record and Stop buttons, the eight messages M1 to M8, the Rpt button with its wait in seconds, and Import WAV" loading="lazy"></a><figcaption><b>The Voice keyer panel</b><span>Eight messages kept on the Core. This earlier panel predates Record level.</span></figcaption></figure>
 
 ### Send a message
 

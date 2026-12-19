@@ -203,7 +203,9 @@ there, or use the **Mode** menu. The current mode name is shown on the flag and
 changes the preset bank. The RX applet and the flag's mode list offer every
 mode except **SPEC**. Choose **SPEC** from the **Mode** menu. Updated Cores
 offer 16 modes by default, including **RADE2-U** and **RADE2-L**. Older Cores
-or those with RADE2 disabled offer 14. See [chapter 15](15-rade-freedv.md#use-the-experimental-rade2-modes).
+or those with RADE2 disabled offer 14. On desktop, [RADE Auto](15-rade-freedv.md#listen-with-rade-auto-on-desktop)
+searches for the receive version and sideband at the current dial. Check
+**Transmit** in the RADE panel before replying.
 
 | Mode family | What to check in NereusSDR |
 | --- | --- |
@@ -354,7 +356,10 @@ another. Hardware setup and antenna routing are covered separately.
 ## Select noise treatment by the problem
 
 Open the flag's **DSP** tab. The NR bank selects one noise-reduction method;
-NB/NB2, SNB and the automatic notch are separate controls.
+NB/NB2, SNB and the automatic notch are separate controls. When you
+restore a slice, the **ANF** button follows its saved setting. In
+[RADE](15-rade-freedv.md#receive-processing), the Core bypasses ANF,
+SNB and noise reduction on that slice until you leave the mode.
 
 | Control | Implemented purpose and access |
 | --- | --- |
