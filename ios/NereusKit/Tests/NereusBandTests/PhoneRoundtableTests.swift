@@ -150,6 +150,29 @@ struct PhoneRoundtableTests {
         #expect(PhoneRoundtableLayout.groups(xs: positions(zoom), bounds: bounds).count == 2)
     }
 
+    @Test func landscapeVFOLeavesItsTriangleAndBothListenerRowsVisible() throws {
+        // 17e landscape capture. Normalize screenshot coordinates by the
+        // measured 330-pixel VFO width, working relative to its bottom edge.
+        let scale = 330 / FlagLayout.flagSize.width
+        let flag = CGRect(x: 0, y: -160, width: FlagLayout.flagSize.width, height: 160)
+        let top = (CGFloat(561) - 571) / scale
+        let slot = CGRect(x: (430 - 518) / scale, y: top, width: (661 - 430) / scale, height: 105)
+        let hud = CGRect(x: slot.maxX + 3, y: top, width: 330, height: 104)
+        let ruler = CGRect(x: -240, y: top - 28, width: 640, height: 27)
+        let groups = PhoneRoundtableLayout.groups(xs: [-100, 0], bounds: ruler, avoiding: [flag])
+        let active = try #require(groups.last)
+        #expect(active.frame.midX == 0 && active.pins.midX == 0)
+        #expect(active.pins.minY >= flag.maxY && active.frame.minY >= flag.maxY)
+        #expect(active.frame.contains(active.pins))
+        #expect(groups.first?.frame.minY == ruler.minY)
+        let before = try #require(PhoneRoundtableLayout.panel(in: slot, avoiding: [hud], count: 2))
+        #expect(before.frame.intersects(flag))
+        let panel = try #require(PhoneRoundtableLayout.panel(in: slot,
+            avoiding: [hud, flag, active.pins], count: 2))
+        #expect(panel.frame.minY >= active.pins.maxY && panel.capacity == 2)
+        #expect(slot.contains(panel.frame) && !panel.frame.intersects(hud))
+    }
+
     @Test func shortLandscapeKeepsAListenerBesideTheGauges() throws {
         let safe = CGRect(x: 52, y: 10, width: 620, height: 105)
         let controls = [CGRect(x: 215, y: 0, width: 330, height: 115),

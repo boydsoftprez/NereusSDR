@@ -19,6 +19,7 @@ struct PhoneRoundtableLayer: View {
     let leading: CGFloat
     let trailing: CGFloat
     let edge: RoundtablePanelEdge?
+    let flags: [CGRect]
     let avoid: [CGRect]
     let viewFrequency: ((String) -> Void)?
 
@@ -81,17 +82,23 @@ struct PhoneRoundtableLayer: View {
     var body: some View {
         let display = RoundtableTagLayout.display(model)
         let value = sample
+        let visible = display == .live || display == .dimmed
+        let tags = visible ? rulerTags : []
+        let xs = tags.map { CGFloat(geometry.x(forHz: Double($0.hz))) }
+        let scale = layout.frequencyScale
+        let bounds = CGRect(x: leading, y: scale.minY, width: max(0, scale.width - leading - trailing),
+                            height: scale.height + 9)
+        let groups = PhoneRoundtableLayout.groups(xs: xs, bounds: bounds, avoiding: flags)
+        let shifted = groups.filter { $0.pins.maxY > bounds.maxY }.map(\.pins)
         ZStack(alignment: .topLeading) {
-            if display == .live || display == .dimmed {
-                ruler(dimmed: display == .dimmed)
-            }
+            ruler(tags: tags, xs: xs, groups: groups, dimmed: display == .dimmed)
             if value.scope != nil, edge == nil {
                 if keyed {
-                    if let turn = value.turn, hold.liveTurn == turn { reports(seconds: nil) }
+                    if let turn = value.turn, hold.liveTurn == turn { reports(seconds: nil, shiftedPins: shifted) }
                 } else if let deadline = hold.deadline {
                     TimelineView(.periodic(from: .now, by: 0.25)) { _ in
                         let left = hold.secondsLeft(at: ProcessInfo.processInfo.systemUptime)
-                        if left > 0 { reports(seconds: left) }
+                        if left > 0 { reports(seconds: left, shiftedPins: shifted) }
                     }
                     .allowsHitTesting(false)
                     .task(id: deadline) {
@@ -140,17 +147,14 @@ struct PhoneRoundtableLayer: View {
         return RoundtableTagLayout.frequencyText(tag.hz) + " · " + who
     }
 
-    private func ruler(dimmed: Bool) -> some View {
+    private var rulerTags: [RoundtableTag] {
         let mine = Set(entries.compactMap { model.sliceRooms[Int64($0.id)] })
-        let tags = RoundtableTagLayout.tags(rooms: model.frequencyRows, mine: mine,
-                                            mentionCounts: model.mentionCounts, room: model.view(of:))
-        let xs = tags.map { CGFloat(geometry.x(forHz: Double($0.hz))) }
-        let scale = layout.frequencyScale
-        // Keep the scale's numbers legible. The tip touches the lower edge
-        // and the base extends into the first few points of the waterfall.
-        let bounds = CGRect(x: leading, y: scale.minY, width: max(0, scale.width - leading - trailing),
-                            height: scale.height + 9)
-        let groups = PhoneRoundtableLayout.groups(xs: xs, bounds: bounds)
+        return RoundtableTagLayout.tags(rooms: model.frequencyRows, mine: mine,
+                                        mentionCounts: model.mentionCounts, room: model.view(of:))
+    }
+
+    private func ruler(tags: [RoundtableTag], xs: [CGFloat], groups: [PhoneRoundtableLayout.Group],
+                       dimmed: Bool) -> some View {
         return ForEach(groups, id: \.indices) { group in
             let frame = group.frame
             if !RoundtablePanelEdge.hides(frame, under: edge) {
@@ -173,7 +177,7 @@ struct PhoneRoundtableLayer: View {
                             .foregroundStyle(pinColour(tag))
                             .frame(width: width, height: 10)
                             .shadow(color: .black, radius: 1)
-                            .offset(x: x, y: scale.height - 2)
+                            .offset(x: x, y: group.pins.minY - frame.minY)
                         }
                     }
                     .frame(width: frame.width, height: frame.height, alignment: .topLeading)
@@ -198,14 +202,14 @@ struct PhoneRoundtableLayer: View {
         }
     }
 
-    @ViewBuilder private func reports(seconds: Int?) -> some View {
+    @ViewBuilder private func reports(seconds: Int?, shiftedPins: [CGRect]) -> some View {
         let waterfall = layout.waterfall
         let bounds = CGRect(x: leading + 5, y: waterfall.minY + 10,
                             width: max(0, waterfall.width - leading - trailing - 10),
                             height: max(0, waterfall.height - 15))
         let readings = hold.rows
         let count = readings.count
-        if let panel = PhoneRoundtableLayout.panel(in: bounds, avoiding: avoid, count: count) {
+        if let panel = PhoneRoundtableLayout.panel(in: bounds, avoiding: avoid + flags + shiftedPins, count: count) {
             let narrow = panel.frame.width < 165
             let format: RoundtableSignalFormat = narrow && model.signalFormat == .both ? .sUnits : model.signalFormat
             let extra = max(0, count - panel.capacity)

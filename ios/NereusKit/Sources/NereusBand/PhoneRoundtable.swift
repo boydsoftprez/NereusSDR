@@ -111,11 +111,12 @@ public enum PhoneRoundtableLayout {
     public struct Group: Equatable {
         public let indices: [Int]
         public let frame: CGRect
+        public let pins: CGRect
     }
 
     /// The ink stays on the dial. Only the tap targets are grouped. Bound
     /// each group by its first pin so a dense band cannot become one button.
-    public static func groups(xs: [CGFloat], bounds: CGRect) -> [Group] {
+    public static func groups(xs: [CGFloat], bounds: CGRect, avoiding flags: [CGRect] = []) -> [Group] {
         let visible = xs.indices.filter { xs[$0] >= bounds.minX && xs[$0] <= bounds.maxX }
             .sorted { xs[$0] == xs[$1] ? $0 < $1 : xs[$0] < xs[$1] }
         var groups: [[Int]] = []
@@ -133,8 +134,15 @@ public enum PhoneRoundtableLayout {
             let left = i == 0 ? bounds.minX : (xs[groups[i - 1].last ?? indices[0]] + start) / 2
             let right = i + 1 == groups.count ? bounds.maxX : (end + xs[groups[i + 1][0]]) / 2
             let x = max(left, start - 22)
-            return Group(indices: indices, frame: CGRect(x: x, y: bounds.minY, width: min(right, end + 22) - x,
-                                                         height: bounds.height))
+            var frame = CGRect(x: x, y: bounds.minY, width: min(right, end + 22) - x, height: bounds.height)
+            // The dial lies on the edge of its VFO. Keep the full glyph
+            // (including a double) and its tap target clear of the flag.
+            var pins = CGRect(x: start - 9, y: bounds.maxY - 11, width: end - start + 18, height: 10)
+            for flag in flags.sorted(by: { $0.maxY < $1.maxY }) where flag.intersects(pins) {
+                frame.origin.y = flag.maxY
+                pins.origin.y = frame.minY + 2
+            }
+            return Group(indices: indices, frame: frame, pins: pins)
         }
     }
 

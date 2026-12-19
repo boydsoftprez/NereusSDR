@@ -487,6 +487,7 @@ struct BandGestureLayer: View {
                                      entries: slices.entries, active: slices.activeSliceId,
                                      keyed: keyed, txSlice: txZeroLineSliceId, tuningStart: tuningStart,
                                      leading: leadingInset, trailing: trailingInset, edge: roundtableEdge,
+                                     flags: flagAndTagRects,
                                      avoid: controls + reportObstacles + (dsr == nil ? [] : [dsrPlace.map, dsrPlace.strip]),
                                      viewFrequency: viewRoundtable)
             } else if let roundtable {
