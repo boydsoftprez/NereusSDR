@@ -255,6 +255,9 @@
 //                 exported from third_party/wdsp/src/dsplock.c; no Thetis
 //                 counterpart. AI-assisted implementation via Anthropic
 //                 Claude Code.
+//   2026-12-19 - WDSP_NR_STAGE_FX, the receive plugin slot's stage (receive
+//                 plugins plan Task 2). Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
 // =================================================================
 
 /*  wdsp.cs
@@ -516,7 +519,8 @@ long long TakeChannelDspIntervalMaxBlockUs(int channel);
 // NNR model bits are the model that ran at the call's start. When WDSP's
 // worker applied an NNR limit inside the call, WDSP_NR_NNR_LIMIT_APPLIED is
 // set with the model before (FROM) and after (TO); neither bit of a pair
-// means NNR off. DFNR and MNR are NereusSDR's stages after fexchange2.
+// means NNR off. DFNR, MNR and FX (the receive plugin slot) are NereusSDR's
+// stages after fexchange2.
 #ifndef NEREUS_WDSP_NR_STAGES_DEFINED
 #define NEREUS_WDSP_NR_STAGES_DEFINED
 enum {
@@ -533,6 +537,7 @@ enum {
     WDSP_NR_NNR_TO_PREMIUM = 0x0400,
     WDSP_NR_STAGE_DFNR = 0x1000,
     WDSP_NR_STAGE_MNR = 0x2000,
+    WDSP_NR_STAGE_FX = 0x4000,             // the receive plugin slot
     WDSP_NR_STAGE_MASK = 0xFFFF
 };
 #endif

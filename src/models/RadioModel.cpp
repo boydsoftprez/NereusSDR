@@ -1752,6 +1752,9 @@
 //                 of about 4 ms (SpectrumFeedHold), sent early before a gap,
 //                 a rate change, a stopped stream and a disconnect. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-19 - nrStagesLogName names WDSP_NR_STAGE_FX "FX" (receive
+//                 plugins plan Task 2). Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -17504,6 +17507,7 @@ QString RadioModel::nrStagesLogName(int stages)
         {WDSP_NR_STAGE_NNR_PREMIUM, "NNR Premium"},
         {WDSP_NR_STAGE_DFNR, "DFNR"},
         {WDSP_NR_STAGE_MNR, "MNR"},
+        {WDSP_NR_STAGE_FX, "FX"},
     };
     QStringList names;
     for (const Stage& stage : kStages) {
