@@ -29,6 +29,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-19 - Scope read and Clear to the displayed room and messages.
+//                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-18: clearMessages and the saved read point: a message read on
 //               this computer is not new again after a restart, and Clear
 //               hides the room's messages so far on this computer only
@@ -251,6 +253,8 @@ private:
     void checkOnScreen();
     // Moves the room's saved read point up past every message read so far.
     void saveReadPoint();
+    void captureClearRange();
+    void clearCapturedMessages();
     void placeMessages();
     void updateMessagesButton();
     void updateBoxHeight();
@@ -307,9 +311,8 @@ private:
     // Buttons in a message row (Show, Unmute, ⋯) at textScale().
     QString textFontRule() const;
 
-    // Per room: the message ids already in view when the room first
-    // showed, the ones that arrived since (blue edge, "new"), and when each
-    // marked one came on screen.
+    // IDs in this room's snapshot only. History carried over while tuning
+    // must never advance another frequency's read or cleared mark.
     QSet<qint64> m_known;
     QSet<qint64> m_new;
     QSet<qint64> m_everOnScreen;
@@ -404,6 +407,9 @@ private:
     QPointer<QLabel> m_messagesCap;
     QPointer<QLabel> m_messagesTally;
     QPointer<QPushButton> m_messagesClear;
+    QString m_clearRoom;
+    qint64 m_clearThrough = 0;
+    QSet<qint64> m_clearDisplayed;
     // The shown room's cleared mark (RoundtableReadMarks), as the last
     // rebuild read it: messages through it are hidden.
     qint64 m_clearedThrough = 0;
