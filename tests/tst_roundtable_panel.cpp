@@ -2137,6 +2137,18 @@ private slots:
             QVERIFY(footer != nullptr && footer->isAncestorOf(clear));
             QCOMPARE(shownRows(&panel).size(), 2);
             QVERIFY(footer->rect().contains(clear->geometry()));
+            auto* box = child<QPlainTextEdit>(&panel, QStringLiteral("roundtableBox"));
+            QVERIFY(box);
+            QVERIFY(clear->geometry().top() > box->geometry().bottom());
+            panel.setCompactHistory(true);
+            settle();
+            QVERIFY(clear->isVisible());
+            QVERIFY(footer->rect().contains(clear->geometry()));
+            QVERIFY(clear->geometry().left() > box->geometry().right());
+            QVERIFY(clear->geometry().center().y() <= box->geometry().bottom());
+            panel.setCompactHistory(false);
+            settle();
+            QVERIFY(clear->geometry().top() > box->geometry().bottom());
             const QString capture = qEnvironmentVariable("NEREUS_ROUNDTABLE_CAPTURE_DIR");
             if (!capture.isEmpty()) {
                 QVERIFY(panel.grab().save(capture + QStringLiteral("/desktop-before-clear.png")));
