@@ -2857,6 +2857,88 @@ index 4cce7bc45..8e51c78b7 100644
      // Plan Task 14 fix wave (M2, M3): a high-priority packet when that byte
      // differs from the one last sent, as Thetis's SetOCBits.
      void pushBandOutputsIfChanged();
+diff --git a/src/core/PaReadingSmoother.h b/src/core/PaReadingSmoother.h
+new file mode 100644
+index 000000000..c8396c9cb
+--- /dev/null
++++ b/src/core/PaReadingSmoother.h
+@@ -0,0 +1,76 @@
++#pragma once
++
++// =================================================================
++// src/core/PaReadingSmoother.h  (NereusSDR)
++// =================================================================
++//
++// Time-weighted exponential smoother for the PA drain voltage and current
++// readings. Matches the slow analogue-meter damping Thetis applies through
++// its averaged PA volt/amp readings while staying independent of the status
++// frame rate (200 ms in receive, 1 ms keyed).
++//
++// no-port-check: NereusSDR-original utility. Thetis's readMKIIPAVoltsAmps
++// / computeMKIIPAVoltsAmps average a queue of samples; this is a local
++// time-constant filter with the same purpose and no ported upstream code.
++//
++// Modification history (NereusSDR):
++//   2026-12-18 - Created for the PA reading smoothing request: voltage and
++//                current follow fast jitter smoothly while steady and slow
++//                inputs read true, and sparse (>50 ms) status frames snap
++//                directly so RX/TX transitions never lag. J.J. Boyd (KG4VCF),
++//                AI-assisted via Anthropic Claude Code.
++// =================================================================
++
++#include <QtGlobal>
++
++#include <cmath>
++
++namespace NereusSDR {
++
++class PaReadingSmoother {
++public:
++    // 250 ms time constant: one e-fold in 250 ms, 95% settled in ~750 ms
++    // of 1 ms keyed frames; steady input is passed without offset.
++    static constexpr double kDefaultTimeConstantNs = 250.0 * 1000.0 * 1000.0;
++
++    // Status frames in receive arrive ~200 ms apart, P1 about 100 ms apart;
++    // a gap this long means there is no dense stream to average, so snap to
++    // the new reading instead of carrying an old keyed reading into receive.
++    static constexpr qint64 kDefaultMaxGapNs = 50LL * 1000 * 1000;
++
++    void reset() noexcept
++    {
++        m_initialized = false;
++        m_value = 0.0;
++        m_lastNowNs = 0;
++    }
++
++    bool initialized() const noexcept { return m_initialized; }
++    double value() const noexcept { return m_value; }
++
++    double smooth(double sample, qint64 nowNs,
++                  double tauNs = kDefaultTimeConstantNs,
++                  qint64 maxGapNs = kDefaultMaxGapNs) noexcept
++    {
++        if (!m_initialized || nowNs <= m_lastNowNs
++            || (maxGapNs > 0 && nowNs - m_lastNowNs > maxGapNs)
++            || tauNs <= 0.0) {
++            m_initialized = true;
++            m_value = sample;
++            m_lastNowNs = nowNs;
++            return m_value;
++        }
++        const double dt = static_cast<double>(nowNs - m_lastNowNs);
++        m_lastNowNs = nowNs;
++        const double alpha = 1.0 - std::exp(-dt / tauNs);
++        m_value += alpha * (sample - m_value);
++        return m_value;
++    }
++
++private:
++    bool   m_initialized{false};
++    double m_value{0.0};
++    qint64 m_lastNowNs{0};
++};
++
++}  // namespace NereusSDR
 diff --git a/src/core/PaTelemetryScaling.cpp b/src/core/PaTelemetryScaling.cpp
 index e447a0e70..6824bb309 100644
 --- a/src/core/PaTelemetryScaling.cpp
@@ -18568,10 +18650,10 @@ index 000000000..085daa3ef
 +
 +} // namespace NereusSDR
 diff --git a/src/models/RadioModel.cpp b/src/models/RadioModel.cpp
-index 61a3b6fdd..34766ebc4 100644
+index 61a3b6fdd..081560264 100644
 --- a/src/models/RadioModel.cpp
 +++ b/src/models/RadioModel.cpp
-@@ -1,41819 +1,43267 @@
+@@ -1,41819 +1,43304 @@
 -// 2026-10-02 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex:
 -// merge native EQ/CFC transactions with latest Core/remote profile ownership.
 -// 2026-09-27: shared TX filter geometry and validated band-edge admission.
@@ -63665,12 +63747,21 @@ index 61a3b6fdd..34766ebc4 100644
 +    // change with them.
 +    connect(&m_calController, &CalibrationController::diySensorsChanged,
 +            this, &RadioModel::paReadingsChanged);
++    // A calibration edit changes the current conversion; drop the old EMA
++    // state so the next telemetry sample shows the newly calibrated value
++    // at once instead of drifting from the previous calibration.
++    connect(&m_calController, &CalibrationController::changed, this, [this]() {
++        m_paCurrentSmoother.reset();
++    });
 +    connect(this, &RadioModel::connectionStateChanged, this,
 +            [this](ConnectionState state) {
 +        if (m_role != Role::Remote && state != ConnectionState::Connected) {
 +            m_paCurrentReported = false;
 +            m_diyVoltageRaw = m_diyCurrentRaw = 0xffff;
 +            m_paTemperatureReported = false;
++            m_paVoltsSmoother.reset();
++            m_paCurrentSmoother.reset();
++            m_paVoltsSmoothed = 0.0;
 +        }
 +        // The HL2 temperature average starts fresh on the next connection,
 +        // so a reconnect (perhaps to another radio) never averages in the
@@ -71333,11 +71424,15 @@ index 61a3b6fdd..34766ebc4 100644
 +    // (RadioConnection::lastUserAdc0Volts / lastSupplyVolts). The user ADC0
 +    // volts are reported only by the boards that sense their PA drain.
 +    const bool nativePaSensors = m_hardwareProfile.model != HPSDRModel::REDPITAYA;
-+    if (m_connection != nullptr) {
++    if (nativePaSensors && m_paVoltsSmoother.initialized()) {
++        readings.paVolts = m_paVoltsSmoothed;
++    } else if (m_connection != nullptr && nativePaSensors) {
 +        const float paVolts = m_connection->lastUserAdc0Volts();
-+        if (nativePaSensors && paVolts >= 0.0f) {
++        if (paVolts >= 0.0f) {
 +            readings.paVolts = static_cast<double>(paVolts);
 +        }
++    }
++    if (m_connection != nullptr) {
 +        const float supplyVolts = m_connection->lastSupplyVolts();
 +        if (supplyVolts >= 0.0f) { readings.supplyVolts = static_cast<double>(supplyVolts); }
 +    }
@@ -86235,6 +86330,10 @@ index 61a3b6fdd..34766ebc4 100644
 +                                   quint16 userAdc1Raw, quint16 supplyRaw)
 +{
 +    const HPSDRModel model = m_hardwareProfile.model;
++    const qint64 nowNs = m_paTelemetryNowNsForTest
++        ? *m_paTelemetryNowNsForTest
++        : static_cast<qint64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
++              std::chrono::steady_clock::now().time_since_epoch()).count());
 +    // Parity Task 33 (R-R3-49, R-R3-32): the raw forward and reflected
 +    // readings as the radio reported them, transmitting or not, which the
 +    // local PA Values page shows and the Core sends in `txState`.
@@ -86253,7 +86352,25 @@ index 61a3b6fdd..34766ebc4 100644
 +    // own public surface.
 +    const double fwdW   = NereusSDR::scaleFwdPowerWatts(model, fwdRaw);
 +    const double revW   = scaleRevPowerWatts(revRaw, model);
-+    const double paV    = scalePaVolts(userAdc0Raw, model);
++    // Native PA drain voltage (AIN3): smooth the displayed reading with a
++    // time-weighted EMA that snaps on sparse frames (see PaReadingSmoother).
++    // Steady input passes unchanged; keyed 1 ms jitter is damped. Boards
++    // outside the MkII PA-sense list keep paV at 0 as scalePaVolts does.
++    const bool nativePaVolts =
++        model == HPSDRModel::ORIONMKII || model == HPSDRModel::ANAN8000D
++        || model == HPSDRModel::ANAN7000D || model == HPSDRModel::ANAN_G2E
++        || model == HPSDRModel::ANAN_G2 || model == HPSDRModel::ANAN_G2_1K
++        || model == HPSDRModel::ANVELINAPRO3;
++    const bool paVoltsHadValue = m_paVoltsSmoother.initialized();
++    const double paVoltsBefore = m_paVoltsSmoothed;
++    const double paV = nativePaVolts
++        ? m_paVoltsSmoother.smooth(scalePaVolts(userAdc0Raw, model), nowNs)
++        : 0.0;
++    if (nativePaVolts) {
++        m_paVoltsSmoothed = paV;
++    }
++    const bool paVoltsChanged = nativePaVolts
++        && (!paVoltsHadValue || qAbs(paV - paVoltsBefore) > 0.0005);
 +    // PA current: mi0bot convertToAmps (PaTelemetryScaling), with the
 +    // operator's volt calibration (AmpVoff / AmpSens) on the boards that
 +    // sense it. The HL2 reports its current on user ADC0:
@@ -86262,11 +86379,17 @@ index 61a3b6fdd..34766ebc4 100644
 +    //   { _ampsQueue.Enqueue(NetworkIO.getUserADC0()); ... }
 +    //   else { ... _ampsQueue.Enqueue(adc1); }
 +    // Only boards with a current sensor (HasAmps) report it.
++    // Smooth the calibrated current the same way as voltage; calibration
++    // edits reset the EMA so the true new value lands on the next sample.
++    const bool hasPaAmps = boardCapabilities().hasPaAmpsTelemetry;
 +    const quint16 ampsRaw = (model == HPSDRModel::HERMESLITE) ? userAdc0Raw : userAdc1Raw;
-+    const double paA = boardCapabilities().hasPaAmpsTelemetry
++    const double rawPaA = hasPaAmps
 +        ? NereusSDR::convertToAmps(model, static_cast<double>(ampsRaw),
 +                                   m_calController.paCurrentOffset(),
 +                                   m_calController.paCurrentSensitivity())
++        : 0.0;
++    const double paA = hasPaAmps
++        ? m_paCurrentSmoother.smooth(rawPaA, nowNs)
 +        : 0.0;
 +    const bool diyRawChanged = m_diyVoltageRaw != userAdc0Raw || m_diyCurrentRaw != userAdc1Raw;
 +    m_diyVoltageRaw = userAdc0Raw;
@@ -86340,10 +86463,6 @@ index 61a3b6fdd..34766ebc4 100644
 +    double hl2TempC = 0.0;
 +    bool   hl2TempValid = false;
 +    if (model == HPSDRModel::HERMESLITE) {
-+        const qint64 nowNs = m_paTelemetryNowNsForTest
-+            ? *m_paTelemetryNowNsForTest
-+            : static_cast<qint64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-+                  std::chrono::steady_clock::now().time_since_epoch()).count());
 +        const auto pushHl2Temp = [this](quint16 value) {
 +            m_hl2TempRing[static_cast<std::size_t>(m_hl2TempHead)] = value;
 +            m_hl2TempHead = (m_hl2TempHead + 1) % kHl2TempSamples;
@@ -86379,7 +86498,7 @@ index 61a3b6fdd..34766ebc4 100644
 +        hl2TempC = NereusSDR::scaleHermesLiteTempCelsius(avgQuantised);
 +        hl2TempValid = true;
 +    }
-+    Q_UNUSED(paV);       // RadioStatus does not expose PA volts directly (per its design header)
++    // paV is now part of the smoothed PA reading / Volts-Amps log.
 +    Q_UNUSED(supplyRaw); // supply_volts surfaced via RadioConnection::supplyVoltsChanged signal (sub-PR-2 B.3)
 +
 +    // From Thetis console.cs:6691-6724 CalibratedPAPower [v2.10.3.13] â€”
@@ -86450,7 +86569,7 @@ index 61a3b6fdd..34766ebc4 100644
 +    // starting value, which emits nothing, so announce the flip here.
 +    const bool temperatureNow = m_paTemperatureReported || paTemp > 0.0 || hl2TempValid;
 +    if (!m_paCurrentReported || temperatureNow != m_paTemperatureReported
-+        || (diyRawChanged && diySensorsActive())) {
++        || paVoltsChanged || (diyRawChanged && diySensorsActive())) {
 +        m_paCurrentReported = true;
 +        m_paTemperatureReported = temperatureNow;
 +        emit paReadingsChanged();
@@ -103659,7 +103778,7 @@ index 61a3b6fdd..34766ebc4 100644
 +
 +} // namespace NereusSDR
 diff --git a/src/models/RadioModel.h b/src/models/RadioModel.h
-index a20e1869b..0b307f950 100644
+index a20e1869b..885471e88 100644
 --- a/src/models/RadioModel.h
 +++ b/src/models/RadioModel.h
 @@ -12,6 +12,26 @@
@@ -103732,7 +103851,15 @@ index a20e1869b..0b307f950 100644
  #include "core/TuneMemoryStore.h"
  #include "models/RotorCommandSink.h"
  #include "models/TunerModel.h"
-@@ -1108,6 +1125,7 @@ namespace NereusSDR { class VoltsAmpsLog; }
+@@ -1052,6 +1069,7 @@
+ #include "core/accessories/ApolloController.h"
+ #include "core/accessories/PennyLaneController.h"
+ #include "core/CalibrationController.h"
++#include "core/PaReadingSmoother.h"
+ #include "core/RadioDiscovery.h"
+ #include "core/RadioConnection.h"
+ #include "core/codec/CwWireState.h"   // CW transmit: the pushed wire state
+@@ -1108,6 +1126,7 @@ namespace NereusSDR { class VoltsAmpsLog; }
  // Receive leveler tests, friends below (global scope, as QtTest declares them).
  class TestDsrRewind;
  class TstAudioEngineRxLeveler;
@@ -103740,7 +103867,7 @@ index a20e1869b..0b307f950 100644
  
  namespace NereusSDR {
  
-@@ -1126,6 +1144,11 @@ class AudioEngine;
+@@ -1126,6 +1145,11 @@ class AudioEngine;
  class MasterMixAudioTap;
  class WdspEngine;
  class RxDspWorker;
@@ -103752,7 +103879,7 @@ index a20e1869b..0b307f950 100644
  class DspControlThread;
  class NoiseFloorTracker;
  // Remote Daemon R2 Task 12: per-slice S-meter QTimer (src/core/meters/).
-@@ -1184,6 +1207,7 @@ class TxWorkerThread;
+@@ -1184,6 +1208,7 @@ class TxWorkerThread;
  // iPhone app plan Task 36: the remote microphone ring.
  class RemoteMicFeed;
  class TxDisplayFeed;
@@ -103760,7 +103887,7 @@ index a20e1869b..0b307f950 100644
  class TransmitState;
  // Stage C2 filter preset editor — user-override layer over Thetis defaults.
  class FilterPresetStore;
-@@ -1243,11 +1267,6 @@ class RoundtableModel;
+@@ -1243,11 +1268,6 @@ class RoundtableModel;
  class StationTciController;
  class StationTciModel;
  class StationCatController;
@@ -103772,7 +103899,7 @@ index a20e1869b..0b307f950 100644
  class StationCatModel;
  class CatControl;
  class SliceOwnership;
-@@ -1439,6 +1458,15 @@ public:
+@@ -1439,6 +1459,15 @@ public:
      // locally.
      enum class Role { Local, Remote };
  
@@ -103788,7 +103915,7 @@ index a20e1869b..0b307f950 100644
      explicit RadioModel(QObject* parent = nullptr);
      // Remote-daemon R2 Task 4: explicit-role overload. Two constructors
      // sharing a defaulted trailing QObject* stay unambiguous as long as
-@@ -1457,6 +1485,8 @@ public:
+@@ -1457,6 +1486,8 @@ public:
      Role role() const { return m_role; }
      /// Local: immutable process opt-in. Remote: explicit current Core catalogue.
      bool radeV2Enabled() const;
@@ -103797,7 +103924,7 @@ index a20e1869b..0b307f950 100644
      void setStationRadeV2Enabled(bool enabled);
  
      void setReceiveOnlyStationPolicy(bool receiveOnly);
-@@ -1660,6 +1690,10 @@ public:
+@@ -1660,6 +1691,10 @@ public:
      /// Band stack plan Task 6: the Core refused a bandStack.* verb. Routed to
      /// stationBandStackRefused, which RemoteBandStackAccess turns into refused().
      void reportStationBandStackRefused(const QString& reason);
@@ -103808,7 +103935,7 @@ index a20e1869b..0b307f950 100644
  
      /// R-R3-47 / R-R3-22 / R-R3-48: the Core refused an accessory request,
      /// with its own reason. `device` says what it was about: "pgxl",
-@@ -1917,7 +1951,7 @@ public:
+@@ -1917,7 +1952,7 @@ public:
      ReceiverManager*  receiverManager()  { noteLocalDspHandOut("receiverManager"); return m_receiverManager; }
      AudioEngine*      audioEngine()      { noteLocalDspHandOut("audioEngine");     return m_audioEngine;     }
      WdspEngine*       wdspEngine()       { noteLocalDspHandOut("wdspEngine");      return m_wdspEngine;      }
@@ -103817,7 +103944,7 @@ index a20e1869b..0b307f950 100644
      // R-R3-23 / R-R3-36: this computer's own sound devices. The same
      // AudioEngine audioEngine() returns, handed out WITHOUT bumping the
      // local-DSP audit below. A remote window's engine is not inert for this
-@@ -2186,6 +2220,18 @@ public:
+@@ -2186,6 +2221,18 @@ public:
          bool supply = false;   // true: supply volts ("PSU"), else PA volts ("PA")
      };
      PaRowVolts paRowVolts() const;
@@ -103836,7 +103963,7 @@ index a20e1869b..0b307f950 100644
      // Remote window only: the Core's latest readings, or all absent when
      // its telemetry is out of date or the session ended.
      void applyCorePaReadings(const PaReadings& readings);
-@@ -2293,6 +2339,7 @@ public:
+@@ -2293,6 +2340,7 @@ public:
      // Core: the curve for `sliceId`'s receiver (dsp.filterResponse). With
      // `highResolution` false no curve is wanted and an empty one is taken.
      // False with `reason` when there is no such slice or receiver.
@@ -103844,7 +103971,7 @@ index a20e1869b..0b307f950 100644
      bool filterResponseForStation(int sliceId, bool highResolution, FilterResponse* out,
                                    QString* reason) const;
      // The JSON text of `magnitudesDb` (rounded to 0.001 dB) and back.
-@@ -2371,6 +2418,9 @@ public:
+@@ -2371,6 +2419,9 @@ public:
      // from the Core (remotely); a display shows no pins until then, since a
      // Core that predates these properties never sends them.
      int  bandOutputsByte()  const { return m_bandOutputsByte; }
@@ -103854,7 +103981,7 @@ index a20e1869b..0b307f950 100644
      int  bandOutputsBand()  const { return m_bandOutputsBand; }
      bool bandOutputsKeyed() const { return m_bandOutputsKeyed; }
      bool bandOutputsKnown() const;
-@@ -2380,9 +2430,15 @@ public:
+@@ -2380,9 +2431,15 @@ public:
      // Remote role: the session ended; nothing is known until the next one.
      void clearStationBandOutputs();
      // Test seam: stands in for the connection's report (local role).
@@ -103871,7 +103998,7 @@ index a20e1869b..0b307f950 100644
      }
      // Test seam: the production connection -> model report, for a test that
      // injects a connection (injectConnectionForTest does no wiring).
-@@ -2952,6 +3008,7 @@ public:
+@@ -2952,6 +3009,7 @@ public:
      /// iPhone app Task 74: the placement policy's state, read to plan a pan
      /// move or a take on a copy before anything changes.
      const NereusSDR::SliceStreamAllocator& streamAllocator() const { return m_streamAllocator; }
@@ -103879,7 +104006,7 @@ index a20e1869b..0b307f950 100644
      /// iPhone app Task 74 (ruling 6.9): the slice cap every device shares.
      int sliceCapForDevices() const { return sliceChannelLimit(); }
  
-@@ -3446,7 +3503,10 @@ public:
+@@ -3446,7 +3504,10 @@ public:
      // `newReceiver` is for a slice someone asked for (+RX, a device's
      // request). It is a copy of the slice the operator is on, with lock,
      // mute, RIT and XIT off, and reads nothing the letter saved; with no
@@ -103891,7 +104018,7 @@ index a20e1869b..0b307f950 100644
      // removed, unless a saved layout is held. Without it a letter's
      // preferences, RIT and XIT come back. The remote client only sends the verb; the Core mints
      // the slice and mirrors it back.
-@@ -3613,6 +3673,8 @@ public:
+@@ -3613,6 +3674,8 @@ public:
      /// sliceKeysAreHeld for the slice, as the band click does.
      void saveBandMemory(SliceModel* slice, NereusSDR::Band band);
  
@@ -103900,7 +104027,7 @@ index a20e1869b..0b307f950 100644
      // Panadapter management (client-side)
      QList<PanadapterModel*> panadapters() const { return m_panadapters; }
      int addPanadapter();
-@@ -3679,6 +3741,17 @@ public:
+@@ -3679,6 +3742,17 @@ public:
      /// Task 28: the transmit display's feed, owned here; null without a TX
      /// analyzer.
      TxDisplayFeed* txDisplayFeed() const { return m_txDisplayFeed.get(); }
@@ -103918,7 +104045,7 @@ index a20e1869b..0b307f950 100644
      class ClarityController* clarityController() const;
      void setClarityController(class ClarityController* c);
      bool clarityEnabled() const { return m_clarityEnabled; }
-@@ -4247,27 +4320,6 @@ public:
+@@ -4247,27 +4321,6 @@ public:
      RoundtableState*      roundtableState()     const { return m_roundtableState; }
      RoundtableModel*      roundtableModel()     const { return m_roundtableModel; }
  
@@ -103946,7 +104073,7 @@ index a20e1869b..0b307f950 100644
      /// Parity Task 19 (R-IOS-25): a remote window applies the Core's
      /// `spots` stream (the Core's cluster, RBN, POTA and PSK Reporter
      /// spots) into its SpotModel and Spot List, beside its own WSJT-X and
-@@ -4433,6 +4485,34 @@ public:
+@@ -4433,6 +4486,34 @@ public:
      // in TxChannel drives fexchange2 → sendTxIq (SPSC ring) while running.
      // Wired by 3M-1a Task G.1 (bench fix: TUNE carrier now reaches the radio).
      TxChannel* txChannel() const { return m_txChannel; }
@@ -103981,7 +104108,7 @@ index a20e1869b..0b307f950 100644
  
      // ── AM Mod Monitor (NereusSDR-original) ───────────────────────────────
      /// source 0 = TX I/Q leaving WDSP, 1 = PureSignal feedback receiver.
-@@ -4505,6 +4585,19 @@ public:
+@@ -4505,6 +4586,19 @@ public:
      // channel.
      RxChannel* rxChannelForSlice(int sliceIndex) const;
  
@@ -104001,7 +104128,7 @@ index a20e1869b..0b307f950 100644
      // Phase 3P-II: PGXL / TGXL / Tuner accessors.
      // PgxlConnection and TgxlConnection are QObject children of RadioModel
      // (constructed once in the ctor with parent=this). TunerModel is likewise
-@@ -5057,6 +5150,11 @@ public:
+@@ -5057,6 +5151,11 @@ public:
      // tune power) to the step being adjusted (setup.cs:24210-24222
      // [v2.10.3.15]). Max power and use-max: nothing more.
      void applyPaEditOnAir(PaProfileAction action, int step);
@@ -104013,7 +104140,7 @@ index a20e1869b..0b307f950 100644
      // R-R3-49 (parity Task 3): the RADE applet's Reset vocoder. Clears the
      // RADE transmit vocoder of the active slice's RADE channel
      // (RadeChannel::resetTx), as the local button does. Keys nothing.
-@@ -5253,6 +5351,15 @@ public:
+@@ -5253,6 +5352,15 @@ public:
      void clearStationLevelCal();
      // The Core's run (created on first use). Null on a Remote model.
      class LevelCalibrationService* levelCalibrationServiceForTest();
@@ -104029,7 +104156,7 @@ index a20e1869b..0b307f950 100644
      // Recompute rxMeterOffsetDb() and emit rxMeterOffsetChanged if it moved.
      void refreshRxMeterOffset();
      // Level Cal: moves a one-value calibration of an earlier build to the
-@@ -5298,6 +5405,8 @@ signals:
+@@ -5298,6 +5406,8 @@ signals:
      void levelCalStateChanged();
      // Remote window: the Core refused a start this window sent.
      void levelCalibrationRefused(const QString& reason);
@@ -104038,7 +104165,7 @@ index a20e1869b..0b307f950 100644
      // Emitted when rxMeterOffsetDb() changes (model swap, preamp change,
      // step-att enable/disable, attenuator dB change, or AppSettings
      // RX1_MeterCalOffsetDb override).  MeterPoller connects this to
-@@ -6098,6 +6207,17 @@ public:
+@@ -6098,6 +6208,17 @@ public:
      // in CI) but broke macOS / Windows where the option defaults OFF.
      bool isTune() const noexcept { return m_isTuning; }
  
@@ -104056,7 +104183,7 @@ index a20e1869b..0b307f950 100644
      // Connection
      void connectToRadio(const RadioInfo& info);
      // Same selected radio, retaining live receiver state and active selection.
-@@ -6943,6 +7063,12 @@ signals:
+@@ -6943,6 +7064,12 @@ signals:
      void rfKitEnabledChanged(bool enabled);
      // R-R3-49: isTransmitting() changed.
      void transmittingChanged(bool transmitting);
@@ -104069,7 +104196,7 @@ index a20e1869b..0b307f950 100644
      // ssbModFeedbackInUse() changed.
      void ssbModFeedbackInUseChanged(bool inUse);
      // RADE end-of-over callsigns: endOfOverTailActive() changed.
-@@ -7013,6 +7139,10 @@ signals:
+@@ -7013,6 +7140,10 @@ signals:
      // been reached; `reason` is sliceCapReason()'s words. MainWindow shows
      // it as a toast.
      void sliceAddRejected(QString reason);
@@ -104080,7 +104207,7 @@ index a20e1869b..0b307f950 100644
      /// See reportStationBandStackRefused().
      void stationBandStackRefused(const QString& reason);
      /// R-R3-47 / R-R3-22: the Core refused a request for an accessory's own
-@@ -7290,6 +7420,9 @@ signals:
+@@ -7290,6 +7421,9 @@ signals:
      // Subscribers should uncheck the TUN button and display `reason` to the user.
      void tuneRefused(const QString& reason);
  
@@ -104090,7 +104217,7 @@ index a20e1869b..0b307f950 100644
      /// iPhone app plan, desktop remote transmit (R-IOS-13): the Core
      /// refused a MOX, TUNE or two-tone press from this remote window (or its
      /// release). Shown as a local refusal is; the buttons follow the Core.
-@@ -7410,6 +7543,9 @@ private slots:
+@@ -7410,6 +7544,9 @@ private slots:
      // reassigned anywhere in baseline Thetis — effectively no-op.
      void pumpAudioVolume(double audioVolume);
  
@@ -104100,7 +104227,7 @@ index a20e1869b..0b307f950 100644
      /// Recompute the drive byte through the NORMAL (non-tune) power path.
      ///
      /// Ports the restore mi0bot performs on every MOX-to-TX transition, at
-@@ -7496,6 +7632,7 @@ private:
+@@ -7496,6 +7633,7 @@ private:
      // FreeDV Reporter uses, on the TX-bound slice's RADE channel and arms
      // the TX worker's drained notice. False (no tail) otherwise.
      bool startRadeEndOfOverTail();
@@ -104108,7 +104235,7 @@ index a20e1869b..0b307f950 100644
      // Fix wave (RADE EOO): after the EOO's samples leave the channel (now,
      // or once the decoder releases the codec): flush the 24 -> 48 kHz
      // stage and arm the TX worker's drained notice.
-@@ -7728,6 +7865,10 @@ private:
+@@ -7728,6 +7866,10 @@ private:
      void flushNotchEditPush();
  
      QTimer* m_notchEditTimer{nullptr};
@@ -104119,7 +104246,7 @@ index a20e1869b..0b307f950 100644
      QSet<int> m_pendingNotchEdits;
  
      // R-R3-21: coalesces remote DSP > Options RX writes into one apply per
-@@ -7864,6 +8005,7 @@ private:
+@@ -7864,6 +8006,7 @@ private:
      // time they change (applyHl2Options). Nothing without one.
      void connectHl2OptionsToConnection();
      void onBandOutputsComposed(quint8 ocByte, int band, bool keyed);
@@ -104127,7 +104254,7 @@ index a20e1869b..0b307f950 100644
      void onAlexLpfBitsComposed(quint8 bits);
      void resetBandOutputs();
  
-@@ -7892,6 +8034,16 @@ private:
+@@ -7892,6 +8035,16 @@ private:
      // (console.cs:25470, 29364-29371).
      void applyTxKeyBlock();
  
@@ -104144,7 +104271,7 @@ index a20e1869b..0b307f950 100644
      // Task 16: recompute isRxOnly from the setting and the board, push it
      // to MoxController through applyTxKeyBlock, and emit rxOnlyChanged on
      // a change.
-@@ -8348,9 +8500,9 @@ public:
+@@ -8348,9 +8501,9 @@ public:
      /// so no queued raw-I/Q delivery can process against a torn-down slot.
      void stopExternalDiversityRoute();
      /// 2026-11-30: tells ReceiverManager which hardware DDCs the route reads
@@ -104156,7 +104283,7 @@ index a20e1869b..0b307f950 100644
      void setExternalDiversityFeed(int primaryDdc, int secondaryDdc, bool active);
  
      /// Streams the codec left without a DDC while slices are still bound to
-@@ -8483,6 +8635,7 @@ private:
+@@ -8483,6 +8636,7 @@ private:
      };
      friend class ::TstAudioEngineRxLeveler;   // the leveler's RadioModel half
      friend class ::TestDsrRewind;             // no live bins while rewound
@@ -104164,7 +104291,7 @@ index a20e1869b..0b307f950 100644
      QHash<int, RxLevelerTrack> m_rxLevelerTracks;
      // Per slice id, RxLevelerParams::resetCount: bumped by resetRxStationGate
      // (a retune, a mode or filter change, a receiver made on the id) and
-@@ -8496,6 +8649,7 @@ private:
+@@ -8496,6 +8650,7 @@ private:
      // change, and when a worker is attached.
      quint32 radeModeSliceMask() const;
      void publishRadeModeSlices();
@@ -104172,7 +104299,7 @@ index a20e1869b..0b307f950 100644
      int addSliceImpl(int requestedId, const QString& initialPanId,
                       const ReceiveSliceState* restoreSeed = nullptr,
                       bool bindRestored = false,
-@@ -8845,6 +8999,7 @@ private:
+@@ -8845,6 +9000,7 @@ private:
      // m_bandOutputsFields: bits 0-2 = byte, band, keyed received (remote);
      // all three set by a local report.
      int      m_bandOutputsByte{0};
@@ -104180,7 +104307,7 @@ index a20e1869b..0b307f950 100644
      int      m_bandOutputsBand{-1};
      bool     m_bandOutputsKeyed{false};
      unsigned m_bandOutputsFields{0};
-@@ -9110,6 +9265,7 @@ private:
+@@ -9110,6 +9266,7 @@ private:
      class FftEnginePool*      m_fftEnginePool{nullptr};
      class TxAnalyzer*         m_txAnalyzer{nullptr};
      std::unique_ptr<TxDisplayFeed> m_txDisplayFeed;
@@ -104188,7 +104315,7 @@ index a20e1869b..0b307f950 100644
      QPointer<class ClarityController> m_clarityController;
      bool m_clarityEnabled{true};
      class StepAttenuatorController* m_stepAttController{nullptr};
-@@ -9203,6 +9359,7 @@ private:
+@@ -9203,6 +9360,7 @@ private:
      // detachStation() above.
      NereusSDR::IStationLink* m_station{nullptr};
      bool m_stationRadeV2Enabled{false};
@@ -104196,7 +104323,7 @@ index a20e1869b..0b307f950 100644
      // iPhone app plan Task 78.
      bool m_stationMayCloseLastSlice{false};
      QPointer<QObject> m_stationDevices;
-@@ -9362,6 +9519,7 @@ private:
+@@ -9362,6 +9520,7 @@ private:
      int m_settingsWriteObserverId = 0;
      bool m_materializingPendingBandSettings = false;
      // Phase 3P-I-a — dirty flag for AlexController persistence.
@@ -104204,7 +104331,7 @@ index a20e1869b..0b307f950 100644
      // AlexController::antennaChanged can fire 14× during load(); the
      // flag + scheduleSettingsSave() timer coalesces them into a single
      // write at flush time. Set from the antennaChanged/blockTxChanged
-@@ -9418,6 +9576,11 @@ private:
+@@ -9418,6 +9577,11 @@ private:
      bool m_stationLevelCalSucceeded{false};
      // The start this window sent, whose refusal it reports.
      quint32 m_levelCalStartCommandId{0};
@@ -104216,7 +104343,7 @@ index a20e1869b..0b307f950 100644
  
  #ifdef NEREUS_BUILD_TESTS
      std::optional<BoardCapabilities> m_testWidebandCaps;
-@@ -9524,12 +9687,37 @@ private:
+@@ -9524,12 +9688,37 @@ private:
      //   Cite: Thetis console.cs:30010 [v2.10.3.13] — _tuning = true.
      bool m_isTuning{false};
  
@@ -104254,7 +104381,7 @@ index a20e1869b..0b307f950 100644
  
      // ── Issue #177 fix — Thetis-faithful TUN-off ordering ────────────────────
      //
-@@ -9558,9 +9746,10 @@ private:
+@@ -9558,9 +9747,10 @@ private:
      quint64 m_tuneCycleSerial{0};
      quint64 m_tuneAcceptedGeneration{0};
      bool m_tuneCycleGuarded{false};
@@ -104268,7 +104395,7 @@ index a20e1869b..0b307f950 100644
      // CAT review X5: the serial of a setTune(true) still setting up (0 when
      // none), so a newer request that cuts it short gets its off finished.
      quint64 m_tuneStartingSerial{0};
-@@ -9682,6 +9871,25 @@ private:
+@@ -9682,6 +9872,25 @@ private:
      TxChannel* m_txChannel{nullptr};
      QPointer<TxChannel> m_txEqProfileChannel;
      QList<QMetaObject::Connection> m_txEqProfileConnections;
@@ -104294,15 +104421,23 @@ index a20e1869b..0b307f950 100644
      void bindTxEqProfileChannel(TxChannel* channel);
      void replayTxEqProfile();
      QPointer<TxChannel> m_cfcProfileChannel;
-@@ -10462,6 +10670,8 @@ private:
+@@ -10462,7 +10671,16 @@ private:
      // SetI2CPollingPause).
      void updateIoBoardPollingPause();
      bool m_paCurrentReported{false};
 +    quint16 m_diyVoltageRaw{0xffff};
 +    quint16 m_diyCurrentRaw{0xffff};
      bool m_paTemperatureReported{false};
++    // Display smoothing for native PA telemetry (PaReadingSmoother): the
++    // time-weighted EMA steadies the status tile/PA pages without biasing
++    // steady readings, and resets on disconnect or calibration edits so new
++    // conditions show their true value immediately.
++    PaReadingSmoother m_paVoltsSmoother;
++    PaReadingSmoother m_paCurrentSmoother;
++    double m_paVoltsSmoothed{0.0};
      // R-R3-46 (parity Task 6): the remote window's PA reload.
      QTimer* m_remotePaReloadTimer{nullptr};
+     void reloadRemotePaState();
 diff --git a/src/models/RfKitModel.cpp b/src/models/RfKitModel.cpp
 index 612a840f1..03a6d2c62 100644
 --- a/src/models/RfKitModel.cpp

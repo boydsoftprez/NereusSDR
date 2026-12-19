@@ -20,10 +20,10 @@ index 61250a3f0..06a1983b9 100644
  
      for (const auto* entry : kRoster) {
 diff --git a/src/gui/MainWindow.cpp b/src/gui/MainWindow.cpp
-index 163cbf185..b1a5aa5c2 100644
+index 163cbf185..9887ce2a3 100644
 --- a/src/gui/MainWindow.cpp
 +++ b/src/gui/MainWindow.cpp
-@@ -1,24263 +1,26984 @@
+@@ -1,24263 +1,26998 @@
 -// =================================================================
 -// src/gui/MainWindow.cpp  (NereusSDR)
 -// =================================================================
@@ -42907,7 +42907,21 @@ index 163cbf185..b1a5aa5c2 100644
 +        }
 +        refreshChromeBarForSystemTile();
 +    };
-+    connect(m_radioModel, &RadioModel::paReadingsChanged, this, refreshPaRow);
++    // Refresh the status-bar PA tile at most 10 Hz while telemetry is dense
++    // (the radio emits a high-priority status frame every 1 ms keyed). The
++    // model's PaReadingSmoother keeps the value smooth; the paced paint
++    // keeps the 1-decimal volts / 2-decimal amps text from flickering on
++    // every frame. The first change after an idle gap paints immediately.
++    auto* paTileRefreshTimer = new QTimer(this);
++    paTileRefreshTimer->setSingleShot(true);
++    paTileRefreshTimer->setInterval(100);
++    connect(paTileRefreshTimer, &QTimer::timeout, this, refreshPaRow);
++    connect(m_radioModel, &RadioModel::paReadingsChanged, this,
++            [refreshPaRow, paTileRefreshTimer]() {
++        if (paTileRefreshTimer->isActive()) { return; }
++        refreshPaRow();
++        paTileRefreshTimer->start();
++    });
 +    refreshPaRow();
 +
 +    // Live re-format on Ã‚Â°C / Ã‚Â°F toggle without waiting for the next

@@ -12524,7 +12524,7 @@ index f6b31db34..6dbffc799 100644
 +                "${CMAKE_SOURCE_DIR}/bin/WaveNode/WaveNode.exe")
 +endif()
 diff --git a/README.md b/README.md
-index c41cd494b..e0b2fbd11 100644
+index c41cd494b..fd5d8adb9 100644
 --- a/README.md
 +++ b/README.md
 @@ -19,6 +19,7 @@ you: a local desktop, another computer, or your phone or tablet.
@@ -12673,7 +12673,7 @@ index c41cd494b..e0b2fbd11 100644
 +brew install qt@6 ninja cmake pkgconf fftw openssl@3 libftdi libusb lame
  ```
  
-+The status bar shows reported PA voltage and current on supported ANAN models. On G2E, the separate supply voltage appears as PSU when the PA voltage input is inactive. Manually selected Hermes through ANAN-200D models, Anvelina, and Red Pitaya can use [DIY sensor calibration](docs/manual/17-hardware-antennas-calibration.md#calibrate-diy-voltage-and-current-sensors).
++The status bar shows reported PA voltage and current on supported ANAN models. NereusSDR smooths native PA drain voltage and current with a 250 ms time-weighted filter: steady values read true, keyed jitter is damped, and sparse receive or key/unkey samples snap straight to the reported value without lag. On G2E, the separate supply voltage appears as PSU when the PA voltage input is inactive. Manually selected Hermes through ANAN-200D models, Anvelina, and Red Pitaya can use [DIY sensor calibration](docs/manual/17-hardware-antennas-calibration.md#calibrate-diy-voltage-and-current-sensors).
 +
 +**Developer builds and release packages**
 +
@@ -13662,10 +13662,10 @@ index 000000000..daa598885
 +projects named above. The names are recorded for attribution only.
 diff --git a/WD5Y-README.md b/WD5Y-README.md
 new file mode 100644
-index 000000000..6f8ecd738
+index 000000000..1fc1c2904
 --- /dev/null
 +++ b/WD5Y-README.md
-@@ -0,0 +1,889 @@
+@@ -0,0 +1,899 @@
 +﻿# WD5Y Additions - Thetis and Nereus
 +
 +This file collects the WD5Y work from its start so it can be reviewed in one
@@ -13728,6 +13728,16 @@ index 000000000..6f8ecd738
 +  Protocol 1 bank 17 C1 by analogy; the gateware holds the pins off while
 +  stopped. The overlay patch series and `overlay/verify.ps1` guard the
 +  feature.
++- **PA voltage/current reading smoothing (2026-12-18):** the status-bar PA
++  tile, PA Values page, meters and remote telemetry smooth native PA drain
++  voltage and current through `PaReadingSmoother` (group `0009`). First
++  sample and sparse status frames (>50 ms apart, such as receive) snap to
++  the true reading; dense keyed 1 ms telemetry uses a 250 ms time-weighted
++  exponential filter so steady inputs have no offset and SSB/keyed jitter
++  is damped. Disconnects and calibration edits reset the filter so the next
++  sample is true immediately; the status-bar tile paints at most 10 Hz so
++  the 1-decimal volt / 2-decimal amp text stays steady (group `0008`). No
++  settings keys or radio wire bytes changed.
 +- Version, MSI defaults (1.12.17.0), title, docs and overlay patch series
 +  move to `2026.12.17-wd5y`; see `RELEASE-2026.12.17-wd5y.md`.
 +

@@ -1,5 +1,5 @@
 diff --git a/tests/CMakeLists.txt b/tests/CMakeLists.txt
-index ba37a9d30..5dc283e86 100644
+index ba37a9d30..923439ea9 100644
 --- a/tests/CMakeLists.txt
 +++ b/tests/CMakeLists.txt
 @@ -818,6 +818,9 @@ nereus_add_test(tst_widget_style_scoping)
@@ -98,8 +98,11 @@ index ba37a9d30..5dc283e86 100644
  
  # ── Phase 3P-H Task 5a: Alex-2 Filters live LED selection ────────────────────
  # Verifies AntennaAlexAlex2Tab::updateActiveLeds() follows Thetis
-@@ -4112,6 +4134,13 @@ nereus_add_test(tst_pa_scaling)
+@@ -4110,8 +4132,16 @@ nereus_add_test(tst_pa_scaling)
+ # (computeAlexFwdPower) — RadioModel.cpp call-site migration deferred to
+ # Phase 4 Agent 4A.
  nereus_add_test(tst_pa_telemetry_scaling)
++nereus_add_test(tst_pa_reading_smoother)
  nereus_add_test(tst_pa_temp_unit)
  nereus_add_test(tst_radio_model_hl2_temp_routing)
 +# PR 840 (DH1KLM), reworked 2026-12-06: home-built (DIY) voltage and
@@ -112,7 +115,7 @@ index ba37a9d30..5dc283e86 100644
  
  # ── Phase 3M-0 Task 8: SpectrumWidget "HIGH SWR" overlay state ───────────────
  # Verifies setHighSwrOverlay(active, foldback) stores state, foldback flag
-@@ -4175,6 +4204,23 @@ endif()
+@@ -4175,6 +4205,23 @@ endif()
  # and a fake spectrum: offsets, refusals, cancel and full restore.
  nereus_add_test(tst_level_calibration_run)
  
@@ -136,7 +139,7 @@ index ba37a9d30..5dc283e86 100644
  # ── Phase 3M-1a H.3: TxApplet wiring model-layer contracts ───────────────────
  # Verifies TransmitModel::setPower/tunePowerForBand round-trips, powerChanged
  # and tunePowerByBandChanged signals, MoxController default states,
-@@ -4295,6 +4341,9 @@ nereus_add_test(tst_phone_applet_vax_toggle)
+@@ -4295,6 +4342,9 @@ nereus_add_test(tst_phone_applet_vax_toggle)
  # default values from TransmitModel, bidirectional binding (UI → model
  # and model → UI), the m_updatingFromModel echo guard, and the
  # instance() singleton pattern.
@@ -146,7 +149,7 @@ index ba37a9d30..5dc283e86 100644
  nereus_add_test(tst_tx_eq_dialog)
  
  # R-R3-49 (parity Task 4, group A fix wave): the TX EQ arrays the TX
-@@ -4960,6 +5009,13 @@ if(TEST tst_rade_v2_link_gate)
+@@ -4960,6 +5010,13 @@ if(TEST tst_rade_v2_link_gate)
          ENVIRONMENT "${_rade_link_on_env};NEREUS_ENABLE_RADE_V2=1"
          ENVIRONMENT_MODIFICATION "QT_QPA_PLATFORM=set:offscreen"
          TIMEOUT 120 LABELS "${_rade_link_labels}")
@@ -160,7 +163,7 @@ index ba37a9d30..5dc283e86 100644
  endif()
  
  # The immutable process switch is exercised in separate processes.
-@@ -5122,6 +5178,11 @@ nereus_add_test(tst_radio_model_dexp_routing)
+@@ -5122,6 +5179,11 @@ nereus_add_test(tst_radio_model_dexp_routing)
  # all-steps-fire, slot connectable via QObject::connect.
  nereus_add_test(tst_radio_model_mox_hardware_flip)
  target_compile_definitions(tst_radio_model_mox_hardware_flip PRIVATE NEREUS_BUILD_TESTS)
@@ -172,7 +175,7 @@ index ba37a9d30..5dc283e86 100644
  
  # Task 33 (R-IOS-03): RadioModel::stopAllTx, ported from Thetis console.cs
  # StopAllTx. MOX, TUNE and two-tone each end with all four keying states
-@@ -5523,6 +5584,7 @@ target_compile_definitions(tst_tx_worker_rade_path_enum PRIVATE NEREUS_BUILD_TES
+@@ -5523,6 +5585,7 @@ target_compile_definitions(tst_tx_worker_rade_path_enum PRIVATE NEREUS_BUILD_TES
  # RADE branch.  Unit-tested here in isolation to pin the DSP
  # correctness contract.
  nereus_add_test(tst_rade_tx_filters)
@@ -180,7 +183,7 @@ index ba37a9d30..5dc283e86 100644
  
  # ── Phase 3M-1c TX pump v3 — TxMicSource (Thetis Inbound/cm_main port) ──
  # Verifies the ring + semaphore primitives that source the worker's
-@@ -6402,6 +6464,8 @@ nereus_add_test(tst_system_tile)
+@@ -6402,6 +6465,8 @@ nereus_add_test(tst_system_tile)
  # reading in the warning colour, and shows this computer only (with the
  # reason) when the Core's reading is unavailable.
  nereus_add_test(tst_cpu_row_cycler)
@@ -189,7 +192,7 @@ index ba37a9d30..5dc283e86 100644
  
  # ── Shell-Chrome Redesign sub-PR-1: StationBlock widget ───────────────────
  # 5 tests: default/setRadioName/empty-name appearance switching, click +
-@@ -7985,6 +8049,18 @@ nereus_add_test(tst_spot_auto_start)
+@@ -7985,6 +8050,18 @@ nereus_add_test(tst_spot_auto_start)
  # follows freedv-gui src/pipeline/RADE{Receive,Transmit}Step.{h,cpp}
  # [@77e793a]. I1 ships skeleton bodies only; no DSP yet.
  nereus_add_test(tst_rade_channel)
@@ -208,7 +211,7 @@ index ba37a9d30..5dc283e86 100644
  if(TEST tst_rade_channel)
      set_property(TEST tst_rade_channel APPEND PROPERTY ENVIRONMENT "NEREUS_ENABLE_RADE_V2=1")
  endif()
-@@ -8073,11 +8149,8 @@ nereus_add_test(tst_rade_channel_model_wiring)
+@@ -8073,11 +8150,8 @@ nereus_add_test(tst_rade_channel_model_wiring)
  #   wdspPathStillReachesSendTxIq      With TxPath::Wdsp the worker still
  #                                     drives the WDSP TXA chain.  RADE
  #                                     branch must be opt-in.
@@ -222,7 +225,7 @@ index ba37a9d30..5dc283e86 100644
  nereus_add_test(tst_rade_tx_pump)
  target_compile_definitions(tst_rade_tx_pump PRIVATE NEREUS_BUILD_TESTS)
  
-@@ -10279,6 +10352,11 @@ nereus_add_test(tst_antenna_kept
+@@ -10279,6 +10353,11 @@ nereus_add_test(tst_antenna_kept
      fakes/LoopbackTransport.cpp
      EXTRA_LABELS session)
  target_compile_definitions(tst_antenna_kept PRIVATE NEREUS_BUILD_TESTS)
@@ -234,7 +237,7 @@ index ba37a9d30..5dc283e86 100644
  nereus_add_test(tst_radio_bound_antenna_rows
      fakes/LoopbackTransport.cpp
      EXTRA_LABELS session)
-@@ -10415,12 +10493,6 @@ nereus_add_test(tst_roundtable_panel_rebuild)
+@@ -10415,12 +10494,6 @@ nereus_add_test(tst_roundtable_panel_rebuild)
  # own window stays on its own arrow), the container snaps, and a rooms
  # refresh leaves the saved workspace alone (offscreen).
  nereus_add_test(tst_roundtable_containers fakes/RemoteWindowHarness.cpp)
@@ -247,7 +250,7 @@ index ba37a9d30..5dc283e86 100644
  # Roundtable plan Task 14: the Roundtable tags on a panadapter: where they
  # go, which fold into +N (your room and rooms that name you never do, a
  # lone neighbor moves aside, folds widen only when the tags don't fit),
-@@ -10793,18 +10865,6 @@ nereus_add_test(tst_bandstack_link
+@@ -10793,18 +10866,6 @@ nereus_add_test(tst_bandstack_link
  target_compile_definitions(tst_bandstack_link PRIVATE
      NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
  
@@ -266,7 +269,7 @@ index ba37a9d30..5dc283e86 100644
  # Band stack plan Task 7: the panel shell and its place beside the pans, both
  # looks, real MainWindow offscreen.
  nereus_add_test(tst_bandstack_panel
-@@ -11386,31 +11446,8 @@ endif()
+@@ -11386,31 +11447,8 @@ endif()
  # the audio functions as _audio and _audio2, every other function as the
  # rest, _part2 and _part3 (the test's main() places them; the limit is not
  # raised).
@@ -299,7 +302,7 @@ index ba37a9d30..5dc283e86 100644
  
  # iPhone app plan, desktop remote transmit (R-IOS-13, R-R3-42): the window's
  # side of the transmit verbs (copies, epochs, releases) on its own.
-@@ -12063,6 +12100,7 @@ nereus_add_test(tst_display_popup_binding)
+@@ -12063,6 +12101,7 @@ nereus_add_test(tst_display_popup_binding)
  nereus_add_test(tst_display_setup_binding)
  nereus_add_test(tst_display_setup_assembly)
  nereus_add_test(tst_display_band_edges)
@@ -307,7 +310,7 @@ index ba37a9d30..5dc283e86 100644
  
  # ── 3D stacked-trace spectrum plan, Task 22: DisplayApplet ───────────────
  # Pins the left-panel display-controls applet: RadioModel::
-@@ -12140,13 +12178,6 @@ if(Qt6WebSockets_FOUND)
+@@ -12140,13 +12179,6 @@ if(Qt6WebSockets_FOUND)
          fakes/RemoteWindowHarness.cpp fakes/LoopbackTransport.cpp fakes/FakeCaptureChild.cpp)
      target_compile_definitions(tst_hot_key_transmit PRIVATE NEREUS_BUILD_TESTS)
      target_link_libraries(tst_hot_key_transmit PRIVATE Qt6::WebSockets)
@@ -321,7 +324,7 @@ index ba37a9d30..5dc283e86 100644
  endif()
  nereus_add_test(tst_cw_soft_paddle)
  nereus_add_test(tst_hot_key_router fakes/RemoteWindowHarness.cpp)
-@@ -12162,13 +12193,6 @@ if(Qt6WebSockets_FOUND)
+@@ -12162,13 +12194,6 @@ if(Qt6WebSockets_FOUND)
          fakes/RemoteWindowHarness.cpp fakes/LoopbackTransport.cpp fakes/FakeCaptureChild.cpp)
      target_compile_definitions(tst_hot_key_cw PRIVATE NEREUS_BUILD_TESTS)
      target_link_libraries(tst_hot_key_cw PRIVATE Qt6::WebSockets)
@@ -335,7 +338,7 @@ index ba37a9d30..5dc283e86 100644
  endif()
  nereus_add_test(tst_cat_settings CORE_ONLY)
  nereus_add_test(tst_cat_headless CORE_ONLY)
-@@ -12219,101 +12243,6 @@ nereus_add_test(tst_cat_rigctld CORE_ONLY)
+@@ -12219,101 +12244,6 @@ nereus_add_test(tst_cat_rigctld CORE_ONLY)
  nereus_add_test(tst_remote_rigctld)
  target_compile_definitions(tst_remote_rigctld PRIVATE NEREUS_BUILD_TESTS)
  
@@ -13846,6 +13849,171 @@ index 46b21c809..a86556afb 100644
      void repeatedConstruction_data()
      {
          QTest::addColumn<QString>("path");
+diff --git a/tests/tst_pa_reading_smoother.cpp b/tests/tst_pa_reading_smoother.cpp
+new file mode 100644
+index 000000000..33a9c77ca
+--- /dev/null
++++ b/tests/tst_pa_reading_smoother.cpp
+@@ -0,0 +1,159 @@
++// no-port-check: test file. Verifies NereusSDR's PA voltage/current display
++// smoothing (PaReadingSmoother) and its integration in RadioModel.
++#include <QtTest/QtTest>
++#include <QSignalSpy>
++
++#include "core/AppSettings.h"
++#include "core/CalibrationController.h"
++#include "core/ConnectionState.h"
++#include "core/HpsdrModel.h"
++#include "core/PaReadingSmoother.h"
++#include "core/PaTelemetryScaling.h"
++#include "models/RadioModel.h"
++
++using namespace NereusSDR;
++
++class TstPaReadingSmoother : public QObject {
++    Q_OBJECT
++
++private slots:
++    void initTestCase() { AppSettings::instance().clear(); }
++    void init()         { AppSettings::instance().clear(); }
++
++    void firstSampleExactAndTimeWeightedResponse()
++    {
++        PaReadingSmoother s;
++        constexpr qint64 kMs = 1000LL * 1000;
++        const qint64 t0 = 1000 * kMs;
++
++        QVERIFY(!s.initialized());
++        QCOMPARE(s.smooth(10.0, t0), 10.0);
++        QVERIFY(s.initialized());
++
++        // One time constant (250 ms): 1 - 1/e of the step.
++        const double afterTau = s.smooth(20.0, t0 + 250 * kMs);
++        const double expected = 10.0 + (1.0 - std::exp(-1.0)) * 10.0;
++        QVERIFY2(qAbs(afterTau - expected) < 1e-9,
++                 qPrintable(QString::number(afterTau, 'f', 9)));
++
++        // A steady input reads true (no bias).
++        const double atTau = afterTau;
++        const double steady = s.smooth(20.0, t0 + 500 * kMs);
++        QVERIFY(steady > atTau);
++        const double settled = s.smooth(20.0, t0 + 10000 * kMs);
++        QVERIFY2(qAbs(settled - 20.0) < 1e-9,
++                 qPrintable(QString::number(settled, 'f', 9)));
++    }
++
++    void sparseFramesSnapAndResetIsInstant()
++    {
++        PaReadingSmoother s;
++        constexpr qint64 kMs = 1000LL * 1000;
++        const qint64 t0 = 1000 * kMs;
++        s.smooth(10.0, t0);
++        s.smooth(20.0, t0 + 10 * kMs);
++
++        // A gap longer than 50 ms has no dense stream to average (RX frames
++        // are ~200 ms apart): snap so unkey never leaves a stale keyed value.
++        QCOMPARE(s.smooth(3.0, t0 + 10 * kMs + 51 * kMs), 3.0);
++        QCOMPARE(s.smooth(7.0, t0 + 10 * kMs + 102 * kMs), 7.0);
++
++        s.reset();
++        QVERIFY(!s.initialized());
++        QCOMPARE(s.smooth(42.0, 1 * kMs), 42.0);
++    }
++
++    void radioModelSmoothsVoltsAndCurrentButSnapsOnGaps()
++    {
++        RadioModel model;
++        model.setBoardForTest(HPSDRHW::Saturn);
++        model.setHpsdrModelForTest(HPSDRModel::ANAN_G2);
++        model.setConnectionStateForTest(ConnectionState::Connected);
++        auto& cal = model.calibrationControllerMutable();
++        cal.setPaCurrentSensitivity(100.0);
++        cal.setPaCurrentOffset(330.0);
++
++        constexpr qint64 kMs = 1000LL * 1000;
++        const qint64 t0 = 1000 * kMs;
++        model.setPaTelemetryNowNsForTest(t0);
++        model.handlePaTelemetryForTest(0, 0, 0, 558, 1000, 0);
++
++        const double v0 = convertToVolts(558.0);
++        const double a0 = convertToAmps(HPSDRModel::ANAN_G2, 1000.0, 330.0, 100.0);
++        RadioModel::PaReadings readings = model.paReadings();
++        QVERIFY(readings.paVolts && readings.paCurrentAmps);
++        QVERIFY2(qAbs(*readings.paVolts - v0) < 1e-6,
++                 qPrintable(QString::number(*readings.paVolts, 'f', 6)));
++        QVERIFY2(qAbs(*readings.paCurrentAmps - a0) < 1e-6,
++                 qPrintable(QString::number(*readings.paCurrentAmps, 'f', 6)));
++
++        // Dense keyed stream: 1 ms later the display moves toward the new
++        // sample by the EMA weight instead of jumping.
++        QSignalSpy changed(&model, &RadioModel::paReadingsChanged);
++        model.setPaTelemetryNowNsForTest(t0 + 1 * kMs);
++        model.handlePaTelemetryForTest(0, 0, 0, 600, 1200, 0);
++        const double alpha = 1.0 - std::exp(-1.0 / 250.0);
++        const double v1Raw = convertToVolts(600.0);
++        const double a1Raw = convertToAmps(HPSDRModel::ANAN_G2, 1200.0, 330.0, 100.0);
++        const double v1 = v0 + alpha * (v1Raw - v0);
++        const double a1 = a0 + alpha * (a1Raw - a0);
++        readings = model.paReadings();
++        QVERIFY(readings.paVolts && readings.paCurrentAmps);
++        QVERIFY2(qAbs(*readings.paVolts - v1) < 1e-6,
++                 qPrintable(QString::number(*readings.paVolts, 'f', 6)));
++        QVERIFY2(qAbs(*readings.paCurrentAmps - a1) < 1e-6,
++                 qPrintable(QString::number(*readings.paCurrentAmps, 'f', 6)));
++        QVERIFY(changed.count() >= 1);
++        changed.clear();
++
++        // Sparse RX-style frame after a gap: true value immediately.
++        model.setPaTelemetryNowNsForTest(t0 + 62 * kMs);
++        model.handlePaTelemetryForTest(0, 0, 0, 540, 800, 0);
++        readings = model.paReadings();
++        QVERIFY(readings.paVolts && readings.paCurrentAmps);
++        QVERIFY2(qAbs(*readings.paVolts - convertToVolts(540.0)) < 1e-6,
++                 qPrintable(QString::number(*readings.paVolts, 'f', 6)));
++        QVERIFY2(qAbs(*readings.paCurrentAmps
++                      - convertToAmps(HPSDRModel::ANAN_G2, 800.0, 330.0, 100.0)) < 1e-6,
++                 qPrintable(QString::number(*readings.paCurrentAmps, 'f', 6)));
++
++        // Calibration edits reset the current EMA: next sample is exact.
++        cal.setPaCurrentSensitivity(50.0);
++        model.setPaTelemetryNowNsForTest(t0 + 63 * kMs);
++        model.handlePaTelemetryForTest(0, 0, 0, 540, 800, 0);
++        readings = model.paReadings();
++        QVERIFY(readings.paCurrentAmps);
++        const double calibrated = convertToAmps(HPSDRModel::ANAN_G2, 800.0, 330.0, 50.0);
++        QVERIFY2(qAbs(*readings.paCurrentAmps - calibrated) < 1e-6,
++                 qPrintable(QString::number(*readings.paCurrentAmps, 'f', 6)));
++    }
++
++    void voltageOnlyChangeAnnouncesPaReadingsChanged()
++    {
++        RadioModel model;
++        model.setBoardForTest(HPSDRHW::Saturn);
++        model.setHpsdrModelForTest(HPSDRModel::ANAN_G2);
++        model.setConnectionStateForTest(ConnectionState::Connected);
++        auto& cal = model.calibrationControllerMutable();
++        cal.setPaCurrentSensitivity(100.0);
++        cal.setPaCurrentOffset(330.0);
++
++        constexpr qint64 kMs = 1000LL * 1000;
++        const qint64 t0 = 1000 * kMs;
++        model.setPaTelemetryNowNsForTest(t0);
++        model.handlePaTelemetryForTest(0, 0, 0, 558, 0, 0);
++        QVERIFY(model.paReadings().paCurrentAmps);
++        QCOMPARE(*model.paReadings().paCurrentAmps, 0.0);
++
++        QSignalSpy changed(&model, &RadioModel::paReadingsChanged);
++        model.setPaTelemetryNowNsForTest(t0 + 1 * kMs);
++        model.handlePaTelemetryForTest(0, 0, 0, 600, 0, 0);
++        QVERIFY(model.paReadings().paVolts);
++        QVERIFY(*model.paReadings().paVolts > convertToVolts(558.0));
++        QCOMPARE(*model.paReadings().paCurrentAmps, 0.0);
++        QVERIFY(changed.count() >= 1);
++    }
++};
++
++QTEST_GUILESS_MAIN(TstPaReadingSmoother)
++#include "tst_pa_reading_smoother.moc"
 diff --git a/tests/tst_pa_telemetry_scaling.cpp b/tests/tst_pa_telemetry_scaling.cpp
 index 3344f370c..a716bce31 100644
 --- a/tests/tst_pa_telemetry_scaling.cpp
