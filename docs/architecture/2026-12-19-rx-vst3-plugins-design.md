@@ -30,6 +30,7 @@ new warning.
 | Where the slot appears | Next to the NR controls (2026-12-19). Section 4.8 says how. |
 | A plugin that is too slow | Bypassed, and the slice says so (2026-12-19). V6 and 4.8 say how. |
 | Per slice or per receiver | Per slice (2026-12-19), for diversity and multi-RX setups too. |
+| The VST name | Plain words only (2026-12-19). Section 4.9 says what that covers. |
 
 ## 3. Veto list
 
@@ -170,6 +171,29 @@ Row 2:  ANF | SNB  | RXL | FX     <- new, the one empty cell
 Other places the NR controls appear (`RxDashboard`, the new-slice defaults page) do not get FX in
 phase 1.
 
+### 4.9 Names and notices
+
+Your ruling: plain words only. Steinberg's usage guidelines make the VST name and logo optional under
+the SDK's MIT licence, but once "VST" is used, product material needs the ® symbol at first use, the
+sentence "VST is a registered trademark of Steinberg Media Technologies GmbH." in credits and
+documentation, and the VST Compatible logo beside the word, in the about box and on every web page
+about the feature
+([usage guidelines](https://steinbergmedia.github.io/vst3_dev_portal/pages/VST+3+Licensing/Usage+guidelines.html),
+read 2026-12-19). We avoid all of that by not using the name.
+
+| Where | Says |
+|---|---|
+| The flag button | **FX** |
+| Its panel, the chooser, Setup's NR/ANF page, tooltips, status text | "plugin", "plugins", "plugin folder" |
+| Help text for the folder | "plugins in the standard plugin folders, or this folder" |
+| CHANGELOG, README, release notes, website | The same plain words. No "VST", no logo. |
+| Code, file names, this design doc, the plan, commit messages | `Vst3Plugin`, `third_party/vst3sdk/` and the like are fine: developer material, not product material. |
+| Settings values | `vst3:<class id>` in `RxPluginId` is a stored identifier, never shown. |
+
+The MIT notice is a separate duty, and it stays: Steinberg's copyright line and the MIT text ship in
+`third_party/vst3sdk/` and in our attribution docs, and the about box lists the SDK among the other
+third-party libraries, by its licence and copyright holder without the VST name or logo.
+
 ## 5. What Longpath gives us
 
 Longpath (OE5SOS, GPL-3) hosts **Audio Units on the Mac only**, through Apple's AudioToolbox, in two
@@ -209,9 +233,7 @@ empty list on Windows and Linux.
 
 1. ~~**Where does the slot appear?**~~ Answered 2026-12-19: next to the NR controls (V14-V17, 4.8).
 2. ~~**Overrun bypass (V6):**~~ Answered 2026-12-19: bypass and say so.
-3. **Licensing text:** the SDK's MIT notice goes in the about box and the attribution docs. Using the
-   word "VST" or its logo in the UI is optional under MIT but must then follow Steinberg's trademark
-   rules; I would say "VST3 plug-ins" only after reading them.
+3. ~~**Licensing text:**~~ Answered 2026-12-19: plain words only (4.9).
 4. ~~**Per slice or per receiver:**~~ Answered 2026-12-19: per slice.
 
 ## Sources
