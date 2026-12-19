@@ -27,6 +27,7 @@ new warning.
 | Where plugins run | In the Core, beside DFNR and MNR (2026-12-19, "I think the core is probably fine"). |
 | Where the plugin file lives | On the Core machine. The Core loads it; a client never does. |
 | Starting point | Longpath's plugin work, studied first (2026-12-19). See section 5 for what it gives us. |
+| Where the slot appears | Next to the NR controls (2026-12-19). Section 4.8 says how. |
 
 ## 3. Veto list
 
@@ -42,11 +43,15 @@ These are the calls I settled in this document without asking. Say the word and 
 | V6 | **A plugin that is too slow gets bypassed.** Each call is timed with the slow NR log NereusSDR already has (`WdspNoteNrCall`, a new stage). If it overruns its budget for a run of blocks, the slot is bypassed and the slice says so. | Every receiver runs one after another on the one `DspThread`, 64 samples (1.33 ms) at a time (`RadioModel.cpp:24628`). One slow plugin would stall every receiver, not only its own. |
 | V7 | **Output that is not a number never reaches the speaker.** NaN or Inf from the plugin: that block is passed through unprocessed, the plugin is reset, and the count is logged. | Longpath's rule 3. A plugin is the only code in the chain we have not read. |
 | V8 | **Latency is shown, not compensated.** | Receive audio has nothing to line up with. TCI and VAX users get the same delay, and seeing the number is enough. |
-| V9 | **Scanning happens only when the plugin page opens,** never at startup. It searches the SDK's standard folders plus one extra folder of the operator's choosing (your `~/VST Plugins`). | Longpath's rule 1. Loading unknown code at every start is a crash risk for operators who never use plugins. |
+| V9 | **Scanning happens only when the plugin chooser opens,** never at startup. It searches the SDK's standard folders plus one extra folder of the operator's choosing (your `~/VST Plugins`). | Longpath's rule 1. Loading unknown code at every start is a crash risk for operators who never use plugins. |
 | V10 | **Scanning runs in a short-lived helper process** (`nereusd --scan-plugins` or a small helper), results cached in `AppSettings`. Plugins whose bundle has `moduleinfo.json` are read without loading their code. | A plugin that crashes while loading then breaks the scan, not the Core. |
 | V11 | **The plugin's own window opens as a separate native window,** never embedded in a Qt widget. Plain controls built from the plugin's parameter list are always there too. | Longpath's call, for the reason they give: embedding foreign views in Qt is where such projects fail. The plain controls are also what remote clients get. |
 | V12 | **A missing plugin is not an error.** A saved slot whose plugin is not installed on this Core stays empty and the audio passes untouched, with no startup warning. | Longpath's rule 2. Settings move between machines; plugins do not. |
 | V13 | **Longpath's interface is ported, adapted to stereo.** Their German comments stay word for word, as the porting rule requires, with an English line under each. | The interface is small and sound (section 5). The comment rule leaves no room to translate in place. |
+| V14 | **The button is labelled FX** and sits in the empty cell of the flag's DSP grid, row 2, column 3, after ANF, SNB and RXL. | The only free cell beside the NR buttons. "FX" avoids the VST trademark question (8.3) and stays right if CLAP or AU come later. |
+| V15 | **FX is not in the NR group.** Choosing NR2 does not turn FX off, and FX does not turn NR off. | The plugin runs after NR (V2), so the two add up. The NR buttons are one-of-many; FX is on its own, like ANF and SNB. |
+| V16 | **Left-click turns FX on and off; right-click opens its quick controls,** as DFNR's button does. With no plugin chosen yet, left-click opens the chooser instead. | The same gesture as every NR button, so nothing new to learn. |
+| V17 | **The extra plugin folder is set on Setup's NR/ANF page** (`NrAnfSetupPage`), with a Rescan button. | Setup is where folders and paths live; the flag stays for quick use. |
 
 ## 4. How it works
 
@@ -60,7 +65,8 @@ These are the calls I settled in this document without asking. Say the word and 
 | `RxPluginSlot` | `src/core/plugins/RxPluginSlot.{h,cpp}` | The slot inside `RxChannel`: publish, bypass, the NaN guard, timing, retire. |
 | `IPluginEditorHost` | `src/core/plugins/` | Interface the GUI implements to open a native window (Rule R1: core includes no GUI header; as `ISpectrumSink` did). |
 | `PluginEditorWindow` | `src/gui/plugins/` | The native top-level window holding the plugin's `IPlugView`. |
-| Plain controls | `src/gui/` | Controls built from the parameter list. Where they sit in the slice's controls is your call (section 8). |
+| FX button and quick controls | `src/gui/widgets/VfoWidget.cpp` | The FX cell in the flag's DSP grid and its right-click panel (4.8). |
+| Plain controls | `src/gui/plugins/` | Controls built from the parameter list, shown in the FX panel. |
 
 ### 4.2 Threads
 
@@ -128,6 +134,40 @@ A plugin must be built for the Core's OS and CPU. `/Users/funsutton/VST Plugins/
 Windows x64 DLL in the older single-file form, so it can only be tested on a Windows Core. Whether
 the SDK's host accepts that older form is checked during phase 1 on Windows.
 
+### 4.8 On screen: next to the NR controls
+
+The slice flag's DSP grid (`VfoWidget.cpp:2215-2363`) today is:
+
+```
+Row 0:  NB  | NR1  | NR2 | NR3
+Row 1:  NR4 | DFNR | MNR | NNR
+Row 2:  ANF | SNB  | RXL | FX     <- new, the one empty cell
+```
+
+**FX button.** Checkable, same style as its neighbours (`vfoDspToggleStyle`).
+
+| State | Looks | Left-click | Right-click |
+|---|---|---|---|
+| No plugin chosen | Unchecked | Opens the chooser | Opens the FX panel |
+| Plugin chosen, off | Unchecked; tooltip names the plugin | Turns it on | Opens the FX panel |
+| Plugin on | Checked | Turns it off | Opens the FX panel |
+| Bypassed for overruns (V6) or NaN (V7) | Checked, with the warning colour; tooltip says why | Turns it off (and clears the bypass on the next on) | Opens the FX panel |
+| Plugin saved but not installed on this Core (V12) | Unchecked; tooltip says "not installed on this Core" | Opens the chooser | Opens the FX panel |
+
+**FX panel** (right-click), the same kind of popup DFNR's quick controls use:
+
+* The plugin's name and maker, and a **Change** button that opens the chooser.
+* Its plain controls, one per parameter (V11).
+* Its latency in milliseconds (V8).
+* **Open window** when the plugin has its own view and the Core runs in this desktop app. On a
+  remote client this button is not shown.
+
+**Chooser.** A list of the plugins the Core found, by name and maker, with a search box. The scan
+(V9, V10) runs when the chooser first opens; a Rescan button is also on Setup's NR/ANF page (V17).
+
+Other places the NR controls appear (`RxDashboard`, the new-slice defaults page) do not get FX in
+phase 1.
+
 ## 5. What Longpath gives us
 
 Longpath (OE5SOS, GPL-3) hosts **Audio Units on the Mac only**, through Apple's AudioToolbox, in two
@@ -165,8 +205,7 @@ empty list on Windows and Linux.
 
 ## 8. Open questions for you
 
-1. **Where does the slot appear?** In the slice's DSP controls next to the NR choices, as its own
-   applet, or as a Setup page? This is visual design, your call.
+1. ~~**Where does the slot appear?**~~ Answered 2026-12-19: next to the NR controls (V14-V17, 4.8).
 2. **Overrun bypass (V6):** bypass and say so, or only warn?
 3. **Licensing text:** the SDK's MIT notice goes in the about box and the attribution docs. Using the
    word "VST" or its logo in the UI is optional under MIT but must then follow Steinberg's trademark
